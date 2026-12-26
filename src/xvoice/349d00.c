@@ -9,6 +9,11 @@ void ScaleAndCompress(const float *in, int count, float scale, float *out);
 void NellySquareLawPeaks(float *heights, float *frequencies, int count, float limit, float *peak_heights, float *peak_frequencies, int *peak_count);
 void NellyRefineC0(float pitch, float *heights, float *frequencies, int count, float *, float *refined, float *error);
 
+static __inline float square(float value)
+{
+	return value * value;
+}
+
 static __inline int round_to_int(float value)
 {
 	int result;
@@ -46,7 +51,7 @@ float ModifyPv(float peak, float voicing, float previous_voicing, float pitch, f
 	if (peak >= 0.449999988f)
 	{
 		peak -= 0.449999988f;
-		if (pitch * 0.5f * peak < 1.0f)
+		if (peak * (pitch * 0.5f) < 1.0f)
 			peak += 0.071428575f;
 		if (peak > result)
 			result = peak;
@@ -69,12 +74,10 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	float old = *pitch;
 	float spacing = 512.0f / old;
 	float limit = old * 0.16796875f;
-	float top, height, height_2, refined, unknown, error, ratio;
+	float top, height, height_2, refined, unknown, error, ratio, result;
 	int number, bins, used, i, k, peak_count;
 
-	if (limit < 0.0f)
-		limit -= 1.0f;
-	number = (int)limit;
+	number = limit >= 0.0f ? (int)limit : (int)(limit - 1.0f);
 	if (number < 5)
 		number = 5;
 	top = (number + 0.125f) * spacing;
@@ -101,9 +104,8 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 
 			if (heights[k] < scaled[at])
 			{
-				ratio = heights[k] / scaled[at];
-				ratio = ratio * ratio;
-				heights[k] = ratio * ratio * heights[k];
+				ratio = square(heights[k] / scaled[at]);
+				heights[k] = square(ratio) * heights[k];
 			}
 		}
 		NellySquareLawPeaks(heights, frequencies, used, 54.4f, peak_heights, peak_frequencies, &peak_count);
@@ -114,7 +116,8 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 		refined = old;
 		error = 0.0f;
 	}
-	*state = function_349d00(4.5f - *state * 0.5f, 13.0f, error);
+	result = function_349d00(4.5f - *state * 0.5f, 13.0f, error);
+	*state = result;
 	*pitch = refined;
-	*voicing = *state;
+	*voicing = result;
 }
