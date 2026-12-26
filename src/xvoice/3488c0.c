@@ -72,7 +72,6 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 	state->correlation_sum = correlation_sum;
 	state->best = best;
 
-
 	if (best > 80)
 	{
 		x = (float)(offset - (count >> 1)) * (160 - best) * 0.0125f;

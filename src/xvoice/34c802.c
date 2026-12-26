@@ -311,7 +311,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	float spectrum[256];
 	float mixed[160];
 	float shaped[17];
-	float *synthesis, *out_history, *residual;
+	float *synthesis, *out_history, *residual, *overlap;
 	float tilt, gain, scale, best, value, energy, in_sum, out_sum, *from;
 	short extra;
 	short rest;
@@ -334,6 +334,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		return WMAV_BAD_ARGUMENT;
 	out_history = state + 16;
 	residual = out_history + OLD_RESIDUAL;
+	overlap = residual + OVERLAP;
 	if (prvLibFirFilter(residual, input, filter, state, count, order))
 		goto done;
 	gain = 0.0f;
@@ -382,22 +383,22 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 			if (rest <= count)
 			{
 				for (i = 0; i < *left; i++)
-					mixed[i] = synthesis[i] + residual[OVERLAP + i];
+					mixed[i] = synthesis[i] + overlap[i];
 				for (i = rest; i < count; i++)
 					mixed[i] = synthesis[i];
 				*left = 0;
 				for (i = 0; i < 160; i++)
-					residual[OVERLAP + i] = 0.0f;
+					overlap[i] = 0.0f;
 			}
 			else
 			{
 				for (i = 0; i < count; i++)
-					mixed[i] = synthesis[i] + residual[OVERLAP + i];
+					mixed[i] = synthesis[i] + overlap[i];
 				*left = rest - count;
 				for (i = 0; i < *left; i++)
-					residual[OVERLAP + i] = residual[OVERLAP + count + i];
+					overlap[i] = overlap[count + i];
 				for (i = *left; i < 160; i++)
-					residual[OVERLAP + i] = 0.0f;
+					overlap[i] = 0.0f;
 			}
 		}
 		else
@@ -426,35 +427,35 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		if (rest <= count)
 		{
 			for (i = 0; i < *left; i++)
-				mixed[i] = residual[OVERLAP + i] + spectrum[i];
+				mixed[i] = overlap[i] + spectrum[i];
 			for (i = rest; i < count; i++)
 				mixed[i] = spectrum[i];
 			for (i = 0; i < extra; i++)
-				residual[OVERLAP + i] = spectrum[count + i];
+				overlap[i] = spectrum[count + i];
 			for (i = extra; i < 160; i++)
-				residual[OVERLAP + i] = 0.0f;
+				overlap[i] = 0.0f;
 			*left = extra;
 		}
 		else
 		{
 			for (i = 0; i < count; i++)
-				mixed[i] = residual[OVERLAP + i] + spectrum[i];
+				mixed[i] = overlap[i] + spectrum[i];
 			rest = MIN(rest - count, extra);
 			for (i = 0; i < rest; i++)
-				residual[OVERLAP + i] = residual[OVERLAP + count + i] + spectrum[count + i];
+				overlap[i] = overlap[count + i] + spectrum[count + i];
 			if (rest == *left - count)
 			{
 				for (i = rest; i < extra; i++)
-					residual[OVERLAP + i] = spectrum[count + i];
+					overlap[i] = spectrum[count + i];
 			}
 			else
 			{
 				for (i = rest; i < *left - count; i++)
-					residual[OVERLAP + i] = residual[OVERLAP + count + i];
+					overlap[i] = overlap[count + i];
 			}
 			rest = MAX(*left - count, extra);
 			for (i = rest; i < 160; i++)
-				residual[OVERLAP + i] = 0.0f;
+				overlap[i] = 0.0f;
 			*left = rest;
 		}
 	}

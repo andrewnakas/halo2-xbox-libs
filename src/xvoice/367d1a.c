@@ -41,10 +41,10 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 #define MIRROR(candidates, count) \
 	for (i = count; i < count * 2; i++) \
 	{ \
-		for (j = 0; j < candidates[i - count].count; j++) \
+		for (k = 0; k < candidates[i - count].count; k++) \
 		{ \
-			candidates[i].positions[j] = candidates[i - count].positions[j]; \
-			candidates[i].signs[j] = -candidates[i - count].signs[j]; \
+			candidates[i].positions[k] = candidates[i - count].positions[k]; \
+			candidates[i].signs[k] = -candidates[i - count].signs[k]; \
 		} \
 		candidates[i].correlation = -candidates[i - count].correlation; \
 		candidates[i].energy = candidates[i - count].energy; \
@@ -130,7 +130,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 	float old_correlation, old_energy;
 	int i, j, k, m;
 	short p, q, old_count;
-	float difference, difference_energy, sum, cross, change;
+	float difference, difference_energy, sum, cross, change, first;
 	const short *positions;
 	const int *signs;
 
@@ -152,8 +152,8 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 		{
 			for (p = track[0]; p < end; p += step)
 			{
-				correlation = target[p] * 2.0f;
-				energy = matrix[p * FRAME + p] * 4.0f;
+				correlation = (float)(target[p] * 2.0f);
+				energy = (float)(matrix[p * FRAME + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -164,9 +164,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				}
 				for (q = p + step; q < end; q += step)
 				{
-					correlation = target[p];
-					difference = correlation - target[q];
-					correlation = correlation + target[q];
+					first = target[p];
+					difference = first - target[q];
+					correlation = first + target[q];
 					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
 					cross = matrix[p * FRAME + q] * 2.0f;
 					difference_energy = sum - cross;
@@ -198,7 +198,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
+					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
@@ -257,7 +257,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
+					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
@@ -317,7 +317,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = (float)(target[p] * 2.0f);
-				energy = matrix[p * FRAME + p] * 4.0f;
+				energy = (float)(matrix[p * FRAME + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -329,9 +329,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				}
 				for (q = p + step; q < end; q += step)
 				{
-					correlation = target[p];
-					difference = correlation - target[q];
-					correlation = correlation + target[q];
+					first = target[p];
+					difference = first - target[q];
+					correlation = first + target[q];
 					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
 					cross = matrix[p * FRAME + q] * 2.0f;
 					difference_energy = sum - cross;
@@ -365,7 +365,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
+					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
@@ -427,7 +427,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
+					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
 					square = correlation * correlation;

@@ -2,10 +2,7 @@
 // so the functions the game calls need callers here as well: the stand-ins below pass their arguments the way the game does.
 // @flags /O2 /Ob1 /Gz
 // @ltcg
-// @taken
-// @free 0x400000
-// @free 0x400750
-// @free 0x400900
+// @nopin
 // @with 3f5240.cpp
 // @with 3f6840.cpp
 // @with 3f7ca0.cpp
@@ -22,11 +19,15 @@
 // @with 401c33.cpp
 // @with 403280.cpp
 // @with 403400.cpp
-// @with later_callers.cpp
 #include "d3d8_lib.h"
 
 extern dword arguments[16];
 
+// the linker walks the calls from here: the game reaches the library's call cycle of the push buffer through this function first
+void first_caller()
+{
+	function_3f8ad0();
+}
 
 void caller_a()
 {

@@ -983,11 +983,14 @@ void c_stack::function_3de6a1(s_socket *socket, dword confirmed)
 		socket->field_7f = 0;
 		if (socket->confirmed != socket->send_next)
 		{
-			dword due = socket->field_dc + first_packet(socket)->send_time;
-			if (due <= time)
+			s_stream_packet *packet = first_packet(socket);
+			if (packet->send_time + socket->field_dc <= time)
 				function_3de021(socket);
 			else
+			{
+				dword due = packet->send_time + socket->field_dc;
 				socket->repeat_time = function_3cff61(&socket->timer, due - time);
+			}
 		}
 		if (socket->sending_size < (dword)socket->send_size)
 		{
@@ -1222,4 +1225,155 @@ long c_stack::function_3dec98(s_socket *socket, dword address, s_port port, long
 done:
 	irql.lower();
 	return result;
+}
+
+long c_stack::function_3deee1(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword size)
+{
+	if (!function_3dd22b(options, size, &size))
+		return 0;
+	s_socket *child = function_3dda6e(socket);
+	if (child != 0)
+	{
+		child->state = k_state_answered;
+		child->remote_sequence = _byteswap_ulong(tcp->sequence);
+		child->receive_next = child->remote_sequence + 1;
+		child->field_bc = size;
+		child->set(0x400000);
+		long result = function_3dec98(child, address, port, 1);
+		child->clear(0x400000);
+		if (FAILED(result))
+		{
+			if (child->flags & 0x800000)
+				function_3cd81b(child);
+			else
+				function_3cef53(child, 1);
+		}
+		else
+			LINK_INSERT_LAST(&sockets, (LIST_ENTRY *)child);
+	}
+	return 1;
+}
+
+void c_stack::function_3def9e(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, s_tcp_fields *tcp, byte *data, dword size)
+{
+	dword options_size = ((tcp->offset >> 2) & 0x3c) - sizeof(s_tcp_header);
+	s_socket *socket = function_3ceeb8(destination.value, ip->source.value, source.value, 1, tcp->flags & k_start);
+	if ((packet->flags & 7) < 4 && !(packet->flags & 0x2000000) && (socket == 0 || !(socket->flags & 0x2000000)))
+		return;
+	byte state;
+	if (socket == 0)
+		goto reject;
+	state = socket->state;
+	if (state >= k_state_open && !(tcp->flags & (k_finish | k_start | k_reset)))
+	{
+			socket = function_3de91e(socket, tcp, data, size);
+			if (socket == 0)
+				return;
+			if (tcp->flags & k_push)
+				socket->unanswered += k_answer_now;
+	}
+	else
+	{
+		if (state == k_state_closed)
+			goto reject;
+			byte flags = tcp->flags;
+			long confirms = flags & k_confirm;
+			switch ((dword)state)
+			{
+			default:
+			{
+				dword sequence = _byteswap_ulong(tcp->sequence);
+				dword first, end;
+				if (!function_3dd1d2(socket, sequence, sequence + ((flags >> 1) & 1) + (flags & 1) + size, &first, &end))
+				{
+					if (!(flags & k_reset))
+						socket->unanswered += k_answer_now;
+					break;
+				}
+				if (flags & k_reset)
+				{
+					function_3dd914(socket, NET_ERROR(0x2746));
+					return;
+				}
+				if (flags & k_start)
+				{
+					if (sequence != first)
+						return;
+					function_3dd914(socket, NET_ERROR(0x2746));
+					goto reject;
+				}
+				if (!(flags & k_confirm))
+					return;
+				if (socket->state == k_state_answered)
+				{
+					dword confirmed = _byteswap_ulong(tcp->acknowledge);
+					if (!is_after(confirmed, socket->confirmed) || is_after(confirmed, socket->send_next))
+						goto reject;
+					function_3ddd6b(socket, tcp);
+				}
+				socket = function_3de91e(socket, tcp, data, size);
+				if (socket == 0)
+					return;
+				if (tcp->flags & k_finish)
+					function_3ddca2(socket, end - 1);
+				break;
+			}
+			case k_state_asked:
+				if (confirms)
+				{
+					dword confirmed = _byteswap_ulong(tcp->acknowledge);
+					if (!is_after(confirmed, socket->confirmed) || is_after(confirmed, socket->send_next))
+						goto reject;
+				}
+				if (flags & k_reset)
+				{
+					if (confirms)
+						function_3dd914(socket, NET_ERROR(0x2746));
+					return;
+				}
+				if (!(flags & k_start))
+					return;
+				if (!function_3de391(socket, tcp, data - options_size, options_size))
+					goto reject;
+				break;
+			case k_state_listening:
+				if (flags & k_reset)
+					return;
+				if (confirms)
+					goto reject;
+				if (!(flags & k_start))
+					return;
+				if (!function_3deee1(socket, tcp, ip->source.value, source, data - options_size, options_size))
+					goto reject;
+				break;
+			}
+	}
+	if (socket->unanswered > 0)
+	{
+		if (socket->unanswered < socket->field_cc * 2 && socket->receive_window != 0)
+			function_3cfefc(&socket->timer, time);
+		else
+			function_3ddb4c(socket);
+	}
+	return;
+reject:
+	byte asked = tcp->flags;
+	if (!(asked & k_reset))
+	{
+		dword sequence, confirmed;
+		byte flags;
+		if (asked & k_confirm)
+		{
+			sequence = _byteswap_ulong(tcp->acknowledge);
+			confirmed = 0;
+			flags = 0;
+		}
+		else
+		{
+			confirmed = _byteswap_ulong(tcp->sequence) + ((asked >> 1) & 1) + size + (asked & 1);
+			sequence = 0;
+			flags = k_confirm;
+		}
+		function_3ddab2(socket, ip->source, destination.value, source.value, sequence, confirmed, flags);
+	}
 }

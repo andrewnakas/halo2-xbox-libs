@@ -183,8 +183,10 @@ void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 	{
 		PASS_2(COEFFICIENT_1)
 	}
-	BITS_STORE(stream);
+	stream->from = from;
+	stream->bits = bits;
 	block[1] = coefficients[1];
+	stream->left = left;
 	COPY(1, 2)
 	COPY(2, 4)
 	COPY(3, 6)

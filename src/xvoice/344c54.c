@@ -94,9 +94,9 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 		{
 			first_converted = encoder->field_4754 + here->field_4;
 			first_out = encoder->field_4760 + here->field_4;
+			index = i + 1;
 			count = music;
 			both = 1;
-			index = i + 1;
 			filter = v;
 			direction = 5;
 		}
@@ -108,33 +108,32 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 				continue;
 			after_music = here[-1].field_14 == 1;
 			next = here[1].type;
-			if (after_music == 1 && next != 1)
-				continue;
-			if (after_music == 1)
+			if (after_music == 1 && next == 1)
 			{
 				converted = encoder->field_4754 + here->field_4;
 				out = encoder->field_4760 + here->field_4;
 				count = music * 2;
 				goto convert;
 			}
-			count = music * 2;
+			if (after_music == 1)
+				continue;
 			if (next == 0)
-				count -= here[1].field_c;
+				count = music * 2 - here[1].field_c;
 			else
-				count -= here->field_c;
+				count = music * 2 - here->field_c;
 			index = i;
 			filter = v + steps * 5;
 			direction = -5;
 		}
-		info = &encoder->superframes[index];
-		position = info->field_4 + info->field_10;
+		info = encoder->superframes + index;
+		position = info->field_10 + info->field_4;
+		out = encoder->field_4760 + position;
 		half = samples / 2;
 		in = encoder->field_474c + (position - half);
-		out = encoder->field_4760 + position;
 		memset(state, 0, sizeof(state));
 		dspLatticeFilterWithPoleZero(in, out, state, k, filter, half, 4);
 		in += half;
-		converted = encoder->field_4754 + (info->field_4 + info->field_10);
+		converted = encoder->field_4754 + position;
 		filter += direction;
 		for (n = 0; n < steps; n++)
 		{
@@ -148,8 +147,8 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 		}
 		if (both)
 		{
-			out = first_out;
 			converted = first_converted;
+			out = first_out;
 		}
 convert:
 		for (j = 0; j < count; j++)

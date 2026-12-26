@@ -663,13 +663,13 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		times = 2;
 	else
 		times = 1;
+	block = converter->pixel_size * times * 16;
 	TO_2 = TO + pitch;
 	FROM = (u8 *)planes + from_y * plane_width + from_x;
 	FROM_2 = FROM + plane_width;
 	ALPHA = (u8 *)alpha + from_y * plane_width + from_x;
 	ALPHA_2 = ALPHA + plane_width;
 	edge = width & 15;
-	block = converter->pixel_size * times * 16;
 	color_step_16 = (plane_width >> 1) - 8;
 	color_step_32 = (plane_width >> 1) - 16;
 	row_step = plane_width * 15 - width + edge;
@@ -678,12 +678,12 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	if (flags & 0x10000)
 	{
 		FROM_U = (u8 *)planes + plane_width * plane_height;
-		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
+		FROM_V = (u8 *)planes + plane_width * plane_height + (plane_width >> 1) * (plane_height >> 1);
 	}
 	else
 	{
 		FROM_V = (u8 *)planes + plane_width * plane_height;
-		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
+		FROM_U = (u8 *)planes + plane_width * plane_height + (plane_width >> 1) * (plane_height >> 1);
 	}
 	FROM_U += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
 	FROM_V += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);

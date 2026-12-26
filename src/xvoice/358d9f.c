@@ -226,11 +226,11 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	}
 	memset(positions, 0, sizeof(positions));
 	number = 0;
-	for (tries = 0; number < size && tries < 500; tries++)
+	tries = 0;
+	while (number < size && tries < 500)
 	{
-		from = at;
-		while (from < 0)
-			from += pitch;
+		tries++;
+		from = wrap(at, pitch);
 		if (from >= count)
 		{
 			for (from = 0; from < count; from++)

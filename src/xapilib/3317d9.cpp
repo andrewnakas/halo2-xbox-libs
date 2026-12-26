@@ -294,16 +294,20 @@ extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 
 extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, int result_size)
 {
-	const BYTE *from = (const BYTE *)text;
 	int count = 0;
-	int used = 0;
+	const BYTE *from = (const BYTE *)text;
+	WCHAR *to = result;
+	int used;
 	DWORD letter;
 	WORD more;
 
 	if (size == -1)
 		size = strlen(text) + 1;
-	while (used < size)
+	if (size > 0)
 	{
+		used = 0;
+		do
+		{
 		letter = 0;
 		more = data_462ce0[*from];
 		if (from - (const BYTE *)text + more > size)
@@ -339,29 +343,35 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 		{
 			count++;
 			if (count <= result_size)
-				*result++ = (WCHAR)letter;
+				*to++ = (WCHAR)letter;
 		}
 		else if (letter > data_462de8)
 		{
 			count++;
 			if (count <= result_size)
-				*result++ = (WCHAR)data_462de0;
+				*to++ = (WCHAR)data_462de0;
 		}
 		else
 		{
 			letter -= data_462df0;
 			count++;
 			if (count <= result_size)
-				*result++ = (WCHAR)((letter >> data_462dec) + data_462df8);
+				*to++ = (WCHAR)((letter >> data_462dec) + data_462df8);
 			count++;
 			if (count <= result_size)
-				*result++ = (WCHAR)((letter & data_462df4) + data_462dfc);
+				*to++ = (WCHAR)((letter & data_462df4) + data_462dfc);
 		}
+		} while (used < size);
 	}
-	if (result_size != 0 && result_size < count)
+
+	if (result_size != 0)
 	{
-		SetLastError(ERROR_BUFFER_TOO_SMALL);
-		return 0;
+		if (result_size < count)
+		{
+			SetLastError(ERROR_BUFFER_TOO_SMALL);
+			return 0;
+		}
+		return count;
 	}
 	return count;
 }
@@ -460,14 +470,17 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 
 	if (code_page == CODE_PAGE_7)
 	{
-bad:
 		SetLastError(ERROR_PARAMETER);
-		return 0;
+		count = 0;
+		goto done;
 	}
 	if (code_page == CODE_PAGE_8)
 		return UnicodeToUTF8(text, size, result, result_size);
 	if (default_letter != 0)
-		goto bad;
+	{
+		SetLastError(ERROR_PARAMETER);
+		return 0;
+	}
 	if (used_default != 0)
 		*used_default = FALSE;
 	if (size == -1)
@@ -482,16 +495,18 @@ bad:
 		return 0;
 	}
 	to.Buffer = result;
-	to.Length = 0;
+	from.Buffer = (WCHAR *)text;
 	to.MaximumLength = (USHORT)result_size;
 	from.Length = (USHORT)(size * 2) - 2;
+	to.Length = 0;
 	from.MaximumLength = (USHORT)(size * 2);
-	from.Buffer = (WCHAR *)text;
 	status = RtlUnicodeStringToAnsiString(&to, &from, FALSE);
 	if (NT_SUCCESS(status))
 		return count;
 	SetLastError(RtlNtStatusToDosError(status));
 	return 0;
+done:
+	return count;
 }
 
 // ---- can this memory be used?

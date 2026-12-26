@@ -1,8 +1,7 @@
-// Online library: the last two requests to the ticket service, then the search for a home gateway: answers to the multicast search,
+// Online library: the search for a home gateway: answers to the multicast search,
 // reading its description and its replies (a small XML reader), and the text that asks it to forward a port.
 // @flags /O1 /Oi
 #include "xl.h"
-// @symbol __alloca_probe 0x320560
 
 extern "C"
 {
@@ -15,7 +14,6 @@ extern "C"
 	char *__cdecl strncpy(char *, const char *, unsigned int);
 	int __cdecl _stricmp(const char *, const char *);
 	int __cdecl _strnicmp(const char *, const char *, unsigned int);
-	void *__cdecl _alloca(unsigned int);
 	unsigned short __cdecl _byteswap_ushort(unsigned short);
 	char *__stdcall lstrcpynA(char *, const char *, int);
 }
@@ -24,82 +22,6 @@ extern "C"
 struct c_client;
 
 #pragma pack(push, 4)
-struct s_arena                    // memory for one message: taken from the front, given back in sections
-{
-	byte *start;
-	byte *end;                    // 0x4
-	byte *next;                   // 0x8
-	byte *spare;                  // 0xc: for a copy that has to outlive a section, when it is small
-	dword spare_size;             // 0x10
-	dword depth;                  // 0x14
-	byte *marks[8];               // 0x18
-	c_client *client;             // 0x38
-};
-
-struct s_data { dword size; byte *data; };
-struct s_key { long type; dword size; const void *data; };
-struct s_checksum { long type; dword size; const void *data; };
-struct s_data_item { s_data_item *next; long type; dword size; byte *data; };
-struct s_ticket_part;
-
-struct s_request_body             // 0x70 bytes
-{
-	byte flags;
-	dword option_bits;            // 0x4
-	dword *options;               // 0x8
-	byte unknown_0c[8];
-	void *realm;                  // 0x14
-	byte service[0x16];           // 0x18
-	byte from[0xe];               // 0x2e
-	byte till[0x10];              // 0x3c
-	dword nonce;                  // 0x4c
-	const dword *encryptions;     // 0x50
-	byte unknown_54[0x70 - 0x54];
-};
-
-struct s_request_message          // 0x80 bytes
-{
-	byte flags;
-	long version;                 // 0x4
-	long type;                    // 0x8
-	s_data_item *items;           // 0xc
-	s_request_body body;          // 0x10
-};
-
-struct s_ticket
-{
-	byte unknown_000[0xb0];
-	byte realm[0x40];             // 0xb0
-	byte name[0x18];              // 0xf0
-	byte service[0x18];           // 0x108
-	byte unknown_120[0x20];
-	byte key[0x24];               // 0x140
-	dword size;                   // 0x164
-	byte data[1];                 // 0x168
-};
-
-struct s_services_ticket
-{
-	byte unknown_000[0x30];
-	dword count;                  // 0x30: up to 12 in ids, more in short_ids and long_ids
-	union
-	{
-		dword ids[12];            // 0x34
-		struct { byte short_ids[0x20]; dword long_ids[4]; };
-	};
-	byte unknown_64[0x74 - 0x64];
-	long tries;                   // 0x74
-	dword nonces[8];              // 0x78
-	qword times[8];               // 0x98
-	byte unknown_d8[0x248 - 0xd8];
-	byte realm[0x40];             // 0x248
-	byte name[0x18];              // 0x288
-	byte service[0x18];           // 0x2a0
-	byte key[0x24];               // 0x2b8
-	dword size;                   // 0x2dc
-	byte data[0x400];             // 0x2e0
-};
-
 struct s_socket_address { word family; word port; dword address; byte unknown_08[8]; };
 struct s_network_address { byte unknown_00[10]; byte id[6]; byte unknown_10[0x14]; };
 struct s_network_status { dword unknown_00; byte address[4]; byte unknown_08[0x34]; };
@@ -180,8 +102,6 @@ struct c_client
 	byte unknown_00[0xc4];
 	s_logon *current;             // 0xc4
 
-	HRESULT function_3c4ad8(s_ticket *console, byte *out, dword *size, s_services_ticket *ticket);
-	HRESULT function_3c4e48(s_services_ticket *ticket, qword *time, const void *data, dword data_size, byte *out, dword *size);
 	HRESULT function_3c5081(s_gateway *task, word *port);
 	void function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *going);
 	void function_3c51a6(char *text, char **names, char **values, dword size, dword *count);
@@ -209,219 +129,20 @@ void __stdcall function_2d6f90(s_sha *sha);
 dword __stdcall function_3314b0();
 long __cdecl function_32173b(const char *);
 int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
-void __stdcall function_3c262e(void *out, long, const void *time);
-dword __stdcall function_3c2702(dword bits);
-void __stdcall function_3c2722(void *time);
-HRESULT __stdcall function_3c2c49(s_arena *arena, s_key *key, dword nonce, s_data_item **items);
-HRESULT __stdcall function_3c2e3f(s_arena *arena, const void *message, long type, dword *size, byte **out);
-HRESULT __stdcall function_3c2fb9(s_arena *arena, const void *data, dword size, long type, void **out);
-HRESULT __stdcall function_3c3057(s_arena *arena, void *out, long type, const char *, const char *);
-HRESULT __stdcall function_3c3205(s_arena *arena, s_request_body *body, s_checksum *checksum);
-HRESULT __stdcall function_3c34b5(s_arena *arena, long, s_data_item **items);
-HRESULT __stdcall function_3c3aff(s_arena *arena, s_key *key, s_ticket *console, dword nonce, s_services_ticket *ticket, s_data_item **items);
-HRESULT __stdcall function_3c4956(s_arena *arena, const void *realm, const void *name, s_key *key, dword nonce, qword *time, void *ticket, dword flags, s_checksum *checksum, long, dword *size, byte **data);
 void __stdcall function_3cd0b5(s_network_status *);
-void __stdcall function_3cd0c0(void *, dword size);
 dword __stdcall function_3cd17d(s_network_address *);
 long __stdcall function_3cd193(long socket);
 long __stdcall function_3cd263(long socket, s_buffer *, long count, dword *sent, long, const s_socket_address *, long, s_overlapped *, long);
 dword __stdcall function_3ce01e(const char *);
 
-extern const dword data_466ca0[2];
-extern const qword data_466ca8;
 extern const char *const data_466cb0[22];
 extern const char *const data_466d08[8];
 extern const char *const data_466d28[3];
 extern const char *const data_466d34[5];
 
-#define NOT_BUILT 0xc000009a
 #define BAD_ANSWER 0x80151918
 #define IP_SERVICE "urn:schemas-upnp-org:service:WANIPConnection:1"
 #define DIALUP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
-
-// memory of an arena, 0 when there is not enough
-__forceinline byte *take(s_arena *arena, dword size)
-{
-	byte *memory = arena->next;
-	arena->next = memory + size;
-	if (arena->next > arena->end)
-	{
-		arena->next = memory;
-		memory = 0;
-	}
-	return memory;
-}
-
-__forceinline void open_section(s_arena *arena)
-{
-	arena->marks[arena->depth] = arena->next;
-	arena->depth++;
-}
-
-// gives back and clears everything taken since the section was opened
-__forceinline void close_section(s_arena *arena)
-{
-	arena->depth--;
-	byte *start = arena->marks[arena->depth];
-	dword size = arena->next - start;
-	arena->next = start;
-	memset(start, 0, size);
-}
-
-__forceinline void set_up(s_arena *arena, void *memory, dword size, byte *spare, dword spare_size)
-{
-	arena->start = (byte *)memory;
-	arena->end = arena->start + size;
-	arena->spare_size = 0;
-	arena->next = arena->start;
-	arena->depth = 0;
-	memset(memory, 0, size);
-	arena->spare = spare;
-	if (spare != 0)
-		arena->spare_size = spare_size;
-}
-
-#define ALIGNED(size) (((size) + 3) & ~3)
-
-// a result that has to outlive the section it was made in: keep a copy on the stack (or in the spare block), then restore it
-#define KEEP(arena, copy, from, size) \
-	{ \
-		dword block_ = (arena)->spare_size >= (size) ? 0 : (dword)_alloca(size); \
-		copy = (byte *)block_; \
-	} \
-	if (copy == 0) \
-		copy = (arena)->spare; \
-	memcpy(copy, from, size)
-#define RESTORE(arena, to, copy, size) \
-	if (copy != 0) \
-	{ \
-		byte *memory_ = take(arena, ALIGNED(size)); \
-		*(to) = memory_; \
-		memcpy(memory_, copy, size); \
-	}
-
-HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_services_ticket *ticket)
-{
-	HRESULT result;
-	char name[16];
-	s_arena arena;
-	s_checksum checksum;
-	s_request_message message;
-	struct { s_key key; dword options; s_data_item item; dword size; byte *data; void *part; } local;
-	local.part = 0;
-	set_up(&arena, _alloca(3000), 3000, out, *size);
-	memset(&local.item, 0, sizeof(local.item));
-	memset(&checksum, 0, sizeof(checksum));
-	arena.client = this;
-	memset(&message, 0, sizeof(message));
-	memcpy(ticket->service, console->service, sizeof(ticket->service));
-	function_3c262e(message.body.from, 0, &data_466ca8);
-	function_3c262e(message.body.till, 0, &data_466ca8);
-	function_3cd0c0(&message.body.nonce, 4);
-	message.body.encryptions = data_466ca0;
-	if (function_3c1133(name, sizeof(name), "S%u", ticket->count <= 12 ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
-		goto failed;
-	if (function_3c3057(&arena, message.body.service, 2, "gs", name) != 0)
-		goto failed;
-	message.body.flags |= 0x40;
-	local.options = function_3c2702(0x10000);
-	message.body.option_bits = 32;
-	message.body.options = &local.options;
-	message.body.realm = ticket->service;
-	local.key.type = 0x17;
-	local.key.size = 16;
-	local.key.data = console->key;
-	open_section(&arena);
-	result = function_3c3205(&arena, &message.body, &checksum);
-	if (FAILED(result))
-		goto close;
-	if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &local.part) != 0)
-		goto not_built;
-	function_3c2722(&ticket->times[ticket->tries]);
-	if (function_3c4956(&arena, console->realm, console->name, &local.key, message.body.nonce, &ticket->times[ticket->tries], local.part, 0, &checksum, 1, &local.item.size, &local.item.data) != 0)
-	{
-not_built:
-		result = NOT_BUILT;
-close:
-		close_section(&arena);
-		goto done;
-	}
-	byte *copy;
-	dword item_size;
-	{
-		dword block = arena.spare_size >= local.item.size ? 0 : (dword)_alloca(local.item.size);
-		copy = (byte *)block;
-	}
-	item_size = local.item.size;
-	if (copy == 0)
-		copy = arena.spare;
-	memcpy(copy, local.item.data, item_size);
-	close_section(&arena);
-	RESTORE(&arena, &local.item.data, copy, item_size);
-	local.item.next = 0;
-	local.item.type = 1;
-	message.flags |= 0x80;
-	message.items = &local.item;
-	result = function_3c34b5(&arena, 0, &message.items);
-	if (FAILED(result))
-		goto done;
-	result = function_3c2c49(&arena, &local.key, message.body.nonce, &message.items);
-	if (FAILED(result))
-		goto done;
-	if (FAILED(function_3c3aff(&arena, &local.key, console, message.body.nonce, ticket, &message.items)))
-		goto failed;
-	local.size = *size;
-	local.data = out;
-	message.version = 5;
-	message.type = 12;
-	if (function_3c2e3f(&arena, &message, 0x31, &local.size, &local.data) != 0)
-	{
-failed:
-		result = NOT_BUILT;
-		goto done;
-	}
-	*size = local.size;
-	ticket->nonces[ticket->tries] = message.body.nonce;
-	ticket->tries++;
-	result = 0;
-done:
-	return result;
-}
-
-HRESULT c_client::function_3c4e48(s_services_ticket *ticket, qword *time, const void *data, dword data_size, byte *out, dword *size)
-{
-	HRESULT result = 0;
-	void *part = 0;
-	s_arena arena;
-	s_key key;
-	s_checksum checksum;
-	byte *place;
-	set_up(&arena, _alloca(2000), 2000, out, *size);
-	arena.client = this;
-	function_3c2722(time);
-	key.type = 0x17;
-	key.size = 16;
-	key.data = ticket->key;
-	if (function_3c2fb9(&arena, ticket->data, ticket->size, 0x1d, &part) != 0)
-	{
-		result = NOT_BUILT;
-		goto done;
-	}
-	memset(&checksum, 0, sizeof(checksum));
-	checksum.type = -131;
-	checksum.data = data;
-	checksum.size = data_size;
-	place = out;
-	{
-		dword left = *size;
-		if (function_3c4956(&arena, ticket->realm, ticket->name, &key, 0, time, part, 0x20000000, &checksum, 0, &left, &place) != 0)
-			result = NOT_BUILT;
-		else
-			*size = left;
-	}
-done:
-	return result;
-}
 
 void __stdcall function_3c4f59(char **text)
 {

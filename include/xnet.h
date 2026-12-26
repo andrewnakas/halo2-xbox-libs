@@ -1422,6 +1422,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3de391(s_socket *socket, const s_tcp_fields *tcp, const byte *options, dword size);
 	void function_3de6a1(s_socket *socket, dword confirmed);
 	s_socket *function_3de91e(s_socket *socket, const s_tcp_fields *tcp, byte *data, dword size);
+	long function_3deee1(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword size);
 	void function_3dc841();
 	void function_3dc87d(s_packet *packet, s_ip_address gateway);
 	void function_3dce32();

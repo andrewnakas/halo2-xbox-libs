@@ -704,3 +704,13 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 		function_3f6f40(device);
 	function_3f8100(viewport);
 }
+
+// the render states that have a function of their own, from number 136 on
+extern void (__stdcall *const data_403af8[])(dword) =
+{
+	function_3f5cc0, function_3f5c70, function_3f5370, function_3f5ba0, function_3f5bf0, function_3f5c10,
+	function_3f54a0, function_3f54f0, function_3f5590, function_3f5640, function_3f5450, function_3f53d0,
+	function_3f56c0, function_3f59b0, function_3f5b40, function_3f52f0, function_3f5ac0, function_3f5b00,
+	function_3f5a60, function_3f5a90, function_3f5330, function_3f5730, function_3f5b20, function_3f57a0,
+	function_3f5830, function_3f5870, function_3f58e0, function_3f5950, function_3f5970, function_3f5990,
+};

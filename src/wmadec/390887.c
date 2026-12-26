@@ -782,38 +782,38 @@ void __stdcall function_391a1c(s_codec *codec)
 // the response of the filter at i, n - i, n + i and 2n - i; x and y are the sine and the cosine of the angle
 void __stdcall function_391a77(long i, const float *filter, float *to, long n, float x, float y)
 {
-	float difference, sum, a, b, c, d, e, f, g, h, k, l;
-	float double_sine, double_cosine, plus, minus, real, imaginary;
+	float difference, sum, a, b, c, d, f, g, h, k, l;
+	float double_sine, double_cosine, plus, minus, real, imaginary, last;
 
 	difference = y - x;
 	sum = x + y;
-	a = difference * filter[2] + sum * filter[3];
-	b = sum * filter[2] - difference * filter[3];
-	double_sine = x * y * 2;
-	double_cosine = 1.0f - x * x * 2;
+	a = (float)(difference * filter[2]) + (float)(sum * filter[3]);
+	b = (float)(sum * filter[2]) - (float)(difference * filter[3]);
+	double_sine = (float)((float)(x * y) * 2);
+	double_cosine = 1.0f - (float)((float)(x * x) * 2);
 	minus = double_cosine - double_sine;
 	plus = double_cosine + double_sine;
-	c = plus * filter[1] + minus * filter[0];
-	d = plus * filter[0] - minus * filter[1];
-	e = double_cosine * x + double_sine * y;
-	f = double_cosine * y - double_sine * x;
-	difference = f - e;
-	sum = f + e;
-	g = difference * filter[4] + sum * filter[5];
-	h = sum * filter[4] - difference * filter[5];
+	c = (float)(plus * filter[1]) + (float)(minus * filter[0]);
+	d = (float)(plus * filter[0]) - (float)(minus * filter[1]);
+	minus = (float)(double_cosine * x) + (float)(double_sine * y);
+	f = (float)(double_cosine * y) - (float)(double_sine * x);
+	difference = f - minus;
+	sum = f + minus;
+	g = (float)(difference * filter[4]) + (float)(sum * filter[5]);
+	h = (float)(sum * filter[4]) - (float)(difference * filter[5]);
 	k = filter[6] + filter[7];
 	l = filter[6] - filter[7];
 
-	real = (k + g + c + a) * 0.5f;
-	imaginary = (l + h + d + b) * 0.5f;
-	to[i] = get_root(imaginary * imaginary + real * real);
-	real = (b - c - h + k) * 0.5f;
-	imaginary = (d + a - g - l) * 0.5f;
-	to[n - i] = get_root(imaginary * imaginary + real * real);
-	real = (k - (c + b) + h) * 0.5f;
-	imaginary = (a - d - g + l) * 0.5f;
-	to[n + i] = get_root(imaginary * imaginary + real * real);
-	imaginary = (h - d + b - l) * 0.5f;
-	real = (c - a - g + k) * 0.5f;
-	to[n * 2 - i] = get_root(real * real + imaginary * imaginary);
+	real = (float)((k + g + c + a) * 0.5f);
+	imaginary = (float)((l + h + d + b) * 0.5f);
+	to[i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
+	real = (float)((b - c - h + k) * 0.5f);
+	imaginary = (float)((d + a - g - l) * 0.5f);
+	to[n - i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
+	real = (float)((k - (c + b) + h) * 0.5f);
+	imaginary = (float)((a - d - g + l) * 0.5f);
+	to[n + i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
+	imaginary = (float)((h - d + b - l) * 0.5f);
+	last = (float)((c - a - g + k) * 0.5f);
+	to[n * 2 - i] = get_root((float)(last * last) + (float)(imaginary * imaginary));
 }
