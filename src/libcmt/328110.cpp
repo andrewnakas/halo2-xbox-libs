@@ -256,7 +256,8 @@ static int __cdecl function_328354(int *opened, int *result, const char *name, i
 	*result = file;
 	if ((handle = CreateFileA(name, access, share, 0, creation, attributes, 0)) == -1)
 	{
-		_dosmaperr(GetLastError());
+		unsigned long error = GetLastError();
+		_dosmaperr(error);
 		return -1;
 	}
 	_set_osfhnd(file, handle);

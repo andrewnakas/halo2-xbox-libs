@@ -469,9 +469,9 @@ dword c_stack::function_3d17c7(void *out)
 			memcpy(console->online_id, server->outside.online_id, sizeof(console->online_id));
 			result |= 0x80;
 		}
+		if (link_state & 0x80000000)
+			result |= 0x8000;
 	}
-	if (link_state & 0x80000000)
-		result |= 0x8000;
 	irql.lower();
 	return result;
 }
@@ -534,7 +534,7 @@ long c_stack::function_3d19ad(dword index, long messages, dword count)
 				break;
 			dword own = *entry;
 			dword stamp = own & 0xffffff00;
-			if (stamp > 0 && (((own >> 2) & 0x1f) != place || (own & 3) != size - 1))
+			if ((own & 0xffffff00) > 0 && (((own >> 2) & 0x1f) != place || (own & 3) != size - 1))
 				break;
 			if (stamp > 0)
 				memcpy(list, entry, size * 4);
@@ -544,8 +544,8 @@ long c_stack::function_3d19ad(dword index, long messages, dword count)
 				if (size > 1)
 					memset(list + 1, 0, size * 4 - 4);
 			}
-			left -= size;
 			list += size;
+			left -= size;
 		}
 		result = 1;
 	}
@@ -580,8 +580,8 @@ long c_stack::function_3d1a9b(dword index, long messages, dword count)
 				memcpy(entry, list, size * 4);
 				changed = 1;
 			}
-			left -= size;
 			list += size;
+			left -= size;
 		}
 		if (changed)
 			for (long i = 0; i < 3; i++)

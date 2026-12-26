@@ -220,7 +220,7 @@ bool c_find::delete_allocation_32d6a0(void *address, c_cache *parent)
 		c_cache *cache = page->cache;
 		long version = page->version;
 		if (thread_safe != 0)
-			prefetch_block(cache, sizeof(c_cache));
+			prefetch_once(cache, sizeof(c_cache));
 		if (missed)
 			insert_lookaside_32d1f0(address, page, version);
 		else

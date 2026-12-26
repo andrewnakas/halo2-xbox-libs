@@ -420,7 +420,7 @@ void cFFT(float *a, float *b, int log_count, int inverse)
 			{
 				k = i + half;
 				t = c * re[k] - s * im[k];
-				u = s * re[k] + (float)(c * im[k]);
+				u = (s * re[k]) + (c * im[k]);
 				re[k] = re[i] - t;
 				im[k] = im[i] - u;
 				re[i] = t + re[i];

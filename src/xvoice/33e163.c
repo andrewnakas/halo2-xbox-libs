@@ -391,14 +391,14 @@ float dspMultiCheck(float a, float b)
 		factor = (int)(a / b + 0.5f);
 		product = factor * b;
 		larger = a > product ? a : product;
-		return (float)fabs(a - product) / larger;
+		return (float)(fabs(a - product) / larger);
 	}
 	else
 	{
 		factor = (int)(b / a + 0.5f);
 		product = factor * a;
 		larger = b > product ? b : product;
-		return (float)fabs(b - product) / larger;
+		return (float)(fabs(b - product) / larger);
 	}
 }
 

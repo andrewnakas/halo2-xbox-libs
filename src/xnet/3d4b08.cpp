@@ -574,7 +574,9 @@ void c_stack::function_3d586b(s_packet *packet, s_ip_header *ip, s_udp_header *u
 		return;
 	if (_byteswap_ushort(udp->size) != size || udp->destination == 0 || udp->source == 0)
 		return;
-	if (udp->destination == NETWORK_ORDER(3074) || udp->destination == this->port)
+	if (udp->destination == NETWORK_ORDER(3074))
+		function_3d52d8(packet, ip, udp, size);
+	else if (udp->destination == this->port)
 		function_3d52d8(packet, ip, udp, size);
 	else if (ip->destination.value != 0x1000000)
 	{

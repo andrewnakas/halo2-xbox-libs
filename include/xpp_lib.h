@@ -20,6 +20,7 @@ struct s_request;
 struct s_host;
 struct c_node;
 struct s_unit;
+struct s_driver;
 
 // ---- requests to the host controller
 
@@ -76,6 +77,15 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 			s_setup setup;        // 0x28
 		};
 	};
+};
+
+struct s_transfer_request         // the first 0x28 bytes, enough for a transfer
+{
+	byte size;                    // 0x0
+	byte function;                // 0x1
+	word unknown_02;
+	long status;                  // 0x4
+	byte unknown_08[0x20];
 };
 
 struct s_close_request            // the first 0x1c bytes of a request, enough to close an endpoint
@@ -167,7 +177,11 @@ struct c_node                     // 0x20 bytes
 	byte field_7;
 	void *endpoint;               // 0x8: the control endpoint
 	s_controller *controller;     // 0xc
-	c_node *next;                 // 0x10
+	union
+	{
+		c_node *next;             // 0x10
+		s_driver *driver;
+	};
 	dword slot;                   // 0x14
 	union
 	{
@@ -202,14 +216,33 @@ struct c_node                     // 0x20 bytes
 	void function_40b60b();
 	void function_40c295(byte port, byte value);
 	void function_40c4e6();
+	void function_40c65d(byte port);
 	void function_40c6d4();
+	void function_40c719();
 	void function_40c8b2(long status);
+	void function_40ca3e(dword kind);
 };
 
 #pragma pack(push, 1)
 struct s_interface_descriptor
 {
 	byte length, type, number, alternate, endpoint_count, class_code, subclass, protocol, string;
+};
+
+struct s_device_descriptor
+{
+	byte length, type;
+	word version;
+	byte class_code, subclass, protocol, packet_size;
+};
+
+struct s_configuration
+{
+	byte length, type;
+	word total_length;
+	byte interface_count;         // 0x4
+	byte value;                   // 0x5
+	byte unknown_06[0x4a];
 };
 
 struct s_endpoint_descriptor
@@ -238,8 +271,8 @@ struct c_nodes                    // 0xe8 bytes: all nodes, and the state of the
 	byte field_7b;
 	c_node *waiting;              // 0x7c
 	c_node *current;              // 0x80
-	byte unknown_84[8];
-	byte configuration[0x50];     // 0x8c
+	s_device_descriptor device;   // 0x84: its first 8 bytes
+	s_configuration configuration;    // 0x8c
 	byte *interface_descriptor;   // 0xdc
 	c_node *nodes;                // 0xe0
 	dword field_e4;
@@ -347,6 +380,8 @@ struct s_host                     // 0x4e0 bytes
 
 // ---- device drivers
 
+struct s_public_type;
+
 struct s_driver                   // describes one driver of a device or interface class
 {
 	byte field_0;
@@ -357,7 +392,7 @@ struct s_driver                   // describes one driver of a device or interfa
 	void (__stdcall *attach)(c_node *);    // 0x8
 	void (__stdcall *detach)(c_node *);    // 0xc
 	dword field_10;
-	void *field_14;
+	s_public_type **types;        // 0x14
 };
 
 // ---- input devices
@@ -491,6 +526,14 @@ struct s_transfer                 // 0x37 bytes: one SCSI command
 	s_command command;            // 0x18
 };
 
+struct s_command_status           // 0xd bytes: the answer to a command
+{
+	dword signature;              // 0x0
+	dword tag;                    // 0x4
+	dword residue;                // 0x8
+	byte status;                  // 0xc: 0 good, 1 failed, 2 out of step
+};
+
 struct s_unit                     // 0x170 bytes: the extension of a memory unit's device object
 {
 	DEVICE_OBJECT *device;        // 0x0
@@ -508,12 +551,13 @@ struct s_unit                     // 0x170 bytes: the extension of a memory unit
 	void *out_endpoint;           // 0x20
 	void *in_endpoint;            // 0x24
 	s_transfer transfer;          // 0x28
-	byte unknown_5f[0x70 - 0x5f];
+	s_command_status status;      // 0x5f
+	dword moved;                  // 0x6c: bytes requested so far, or the status while the unit is reset
 	KTIMER timer;                 // 0x70
 	KDPC dpc;                     // 0x98
 	dword unknown_b4;
 	s_request request;            // 0xb8
-	byte unknown_e8[0x110 - 0xe8];
+	s_transfer_request second_request;    // 0xe8
 	s_close_request close_request;    // 0x110
 	KEVENT closed;                // 0x12c
 	dword unknown_13c;
@@ -572,7 +616,9 @@ extern s_unit_globals data_480fd8;
 	((r)->size = 0x28, (r)->function = 0x41, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = (endpoint_), \
 	(r)->buffer = (buffer_), (r)->length = (length_), (r)->direction = (direction_), (r)->short_ok = (short_ok_), (r)->immediate = 0)
 #define SET_CONTROL(r, buffer_, length_, direction_, short_ok_, done_, context_, setup_type_, setup_request_, value_, index_, setup_length_) \
-	((r)->size = 0x30, (r)->function = 0x40, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = 0, \
+	SET_CONTROL_ON(r, 0, buffer_, length_, direction_, short_ok_, done_, context_, setup_type_, setup_request_, value_, index_, setup_length_)
+#define SET_CONTROL_ON(r, endpoint_, buffer_, length_, direction_, short_ok_, done_, context_, setup_type_, setup_request_, value_, index_, setup_length_) \
+	((r)->size = 0x30, (r)->function = 0x40, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = (endpoint_), \
 	(r)->buffer = (buffer_), (r)->length = (length_), (r)->direction = (direction_), (r)->short_ok = (short_ok_), (r)->immediate = 0, \
 	(r)->setup.type = (setup_type_), (r)->setup.request = (setup_request_), (r)->setup.value = (value_), (r)->setup.index = (index_), \
 	(r)->setup.length = (setup_length_))
@@ -619,6 +665,19 @@ long __stdcall function_40b753(dword value);
 byte __stdcall function_40b76d(dword value);
 void __fastcall function_40d70e(s_unit *unit);
 void __stdcall function_40c178(DEVICE_OBJECT *device, IRP *irp);
+
+byte __fastcall function_40c3f7(s_controller *controller);
+void __fastcall function_40c428(s_controller *controller, byte address);
+void __stdcall function_40c37b(long status, void *node);
+void __stdcall function_40c4e1(long status, void *node);
+void __stdcall function_40c55c(c_node *node);
+void __stdcall function_40c5ae(s_request *request, void *node);
+void __stdcall function_40c7ad(long status, void *node);
+void __stdcall function_40c7e0(s_request *request, void *node);
+void __stdcall function_40e092(c_node *hub, dword port, c_node *node, byte enable);
+void __stdcall function_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context);
+void __stdcall function_40eae9(s_host *host, dword port);
+void __stdcall function_409862(s_public_type *type, dword port, byte connected);
 
 extern s_driver *data_4086d4[];   // the drivers of the classes, collected by the linker
 extern s_driver *data_4086ec[];

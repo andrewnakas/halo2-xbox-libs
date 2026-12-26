@@ -580,18 +580,19 @@ HRESULT c_hardware::function_3848b6()
 
 union u_input { dword value; struct { dword low : 5; dword mode : 3; dword rest : 24; }; };
 
-// lets the processor run idle, and waits until it does
+struct s_empty_notifier : c_notifier { s_empty_notifier() { entries = 0; count = 0; } };
 long c_hardware::function_384a36(long idle)
 {
-	c_notifier notifier;
-	c_irql_lock lock;
 	long tries = 667;
+	s_empty_notifier notifier;
+	c_irql_lock lock;
+	long result;
 	if (idle)
 	{
-		idle = 0;
+		result = 0;
 		if (!((volatile u_input *)0xfe801100)->mode && (APU(0x2000) & 0x18))
 		{
-			idle = 1;
+			result = 1;
 			APU_WAIT(4)
 			APU(0x2010c) = 0;
 			if (data_387280[4].address)
@@ -600,8 +601,12 @@ long c_hardware::function_384a36(long idle)
 				notifier.count = 1;
 				notifier.function_3808e4();
 				APU(0x20104) = 2;
-				while (!notifier.function_37f407(0) && tries--)
+				while (!notifier.function_37f407(0))
+				{
 					KeStallExecutionProcessor(1);
+					if (!tries--)
+						break;
+				}
 				notifier.function_3808e4();
 			}
 			else
@@ -613,7 +618,7 @@ long c_hardware::function_384a36(long idle)
 		APU_WAIT(4)
 		APU(0x2010c) = 1;
 	}
-	return idle;
+	return result;
 }
 
 void c_hardware::function_384b2e()

@@ -25,9 +25,15 @@ c_cache::c_cache(long allocation, long size, long chunk, long page, bool reuse, 
 void c_cache::create_tables_32e0f0()
 {
 	if (deleted == 0)
-		deleted = (s_deleted *)new_pages->new_special_32ba90(cache_size * sizeof(s_deleted));
+	{
+		long size = cache_size * sizeof(s_deleted);
+		deleted = (s_deleted *)new_pages->new_special_32ba90(size);
+	}
 	if (ready == 0)
-		ready = (void **)new_pages->new_special_32ba90(cache_size * sizeof(void *));
+	{
+		long size = cache_size * sizeof(void *);
+		ready = (void **)new_pages->new_special_32ba90(size);
+	}
 	if (ready != 0 && deleted != 0)
 	{
 		cache_active = true;
@@ -89,8 +95,7 @@ void c_cache::delete_all_32e300()
 
 c_page *c_cache::find_child_page_32e320(void *address, c_find *find)
 {
-	dword mask = ~(allocation_size - 1);
-	return find->find_page_32d9c0((void *)((dword)address & mask), this);
+	return find->find_page_32d9c0((void *)((dword)address & ~(allocation_size - 1)), this);
 }
 
 c_page *c_cache::find_parent_page_32e340(void *address, c_find *find)
@@ -166,7 +171,7 @@ void *c_cache::new_allocation_32e500()
 		result = new_allocation_32fbd0(false, -1);
 	}
 	release();
-	prefetch(result);
+	prefetch(result, 0x20);
 	return result;
 }
 

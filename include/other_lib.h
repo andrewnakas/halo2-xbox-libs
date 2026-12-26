@@ -233,19 +233,23 @@ struct c_area_source
 
 extern bool data_462cc0;                // the processor has prefetch instructions
 
-inline void prefetch(void *address)
+inline void prefetch(void *address, long size)
 {
 	if (data_462cc0)
 	{
-		__asm
+		for (; size > 0; size -= 0x20)
 		{
-			mov eax, address
-			prefetcht0 [eax]
+			__asm
+			{
+				mov eax, address
+				prefetcht0 [eax]
+			}
+			address = (byte *)address + 0x20;
 		}
 	}
 }
 
-inline void prefetch_block(void *address, long size)
+inline void prefetch_once(void *address, long size)
 {
 	if (data_462cc0)
 	{

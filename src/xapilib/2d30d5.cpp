@@ -717,12 +717,12 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		size -= address;
 	else
 		size = 0;
-	if (size != 0 && (range = RtlpCreateUnCommittedRange(segment)) != 0)
-	{
-		status = NtFreeVirtualMemory((void **)&address, &size, 0x4000);
-		RtlpDestroyUnCommittedRange(segment, range);
-		if (NT_SUCCESS(status))
-		{
+	if (size == 0) {RtlpInsertFreeBlock(heap, block, units); return; }
+ range = RtlpCreateUnCommittedRange(segment);
+ if (range == 0) {RtlpInsertFreeBlock(heap, block, units); return; }
+	status = NtFreeVirtualMemory((void **)&address, &size, 0x4000);
+	RtlpDestroyUnCommittedRange(segment, range);
+ if (NT_SUCCESS(status)) {
 			RtlpInsertUnCommittedPages(segment, address, size);
 			segment->uncommitted_pages += size / PAGE;
 			if (leading != 0)
@@ -752,10 +752,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 			}
 			else if (next != 0)
 				next->previous_size = 0;
-			return;
-		}
-	}
-	RtlpInsertFreeBlock(heap, block, units);
+} else RtlpInsertFreeBlock(heap, block, units); 
 }
 
 HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)

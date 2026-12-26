@@ -66,7 +66,7 @@ dword __stdcall function_389dcb(s_stream *stream)
 		payload->object_time = *(dword *)(data + 4);
 		payload->is_compressed = 0;
 	}
-payload->payload_header_size = payload->replicated_size + header->offset_size + 3;
+	payload->payload_header_size = payload->replicated_size + header->offset_size + 3;
 	if (header->has_many_payloads)
 	{
 		switch (header->payload_length_type)
@@ -89,7 +89,8 @@ payload->payload_header_size = payload->replicated_size + header->offset_size + 
 	{
 		if (header->packet_length > 0)
 			size = header->packet_length - header->padding - payload->payload_header_size - header->parse_offset;
-		else size = stream->packet_size - header->padding - payload->payload_header_size - header->parse_offset;
+		else
+			size = stream->packet_size - header->padding - payload->payload_header_size - header->parse_offset;
 	}
 	if (total == 0)
 		total = (word)size;
@@ -293,7 +294,7 @@ long __stdcall function_38a4e3(s_decoder *decoder)
 	dword size;
 	dword number, header;
 	long skip = 0, result;
-	long samples, overlap;
+	long channels, samples, overlap;
 	short i;
 
 	decoder->state = 0;
@@ -345,7 +346,10 @@ long __stdcall function_38a4e3(s_decoder *decoder)
 	if (decoder->is_packet_lost)
 	{
 		codec = decoder->codec;
-{long channels = codec->channel_count;samples = channels * codec->frame_samples;size = samples * 2;overlap = samples / 8 + channels * 2;}
+		channels = codec->channel_count;
+		samples = channels * codec->frame_samples;
+		size = samples * 2;
+		overlap = samples / 8 + channels * 2;
 		while (skip > 24)
 		{
 			result = function_38d1cd(&decoder->bits, 24);
@@ -431,16 +435,21 @@ long __stdcall function_38a6bd(s_decoder *decoder, word *count)
 			function_38c773(codec, count);
 			decoder->codec->block_index++;
 		case 5:
-			if (decoder->is_frame_done != 0) {
-			if (codec->has_packet_headers)
+			if (decoder->is_frame_done != 0)
 			{
-				memcpy(&codec->blocks, &codec->next_blocks, sizeof(s_blocks));
-				memcpy(&codec->next_blocks, &codec->later_blocks, sizeof(s_blocks));
+				if (codec->has_packet_headers)
+				{
+					memcpy(&codec->blocks, &codec->next_blocks, sizeof(s_blocks));
+					memcpy(&codec->next_blocks, &codec->later_blocks, sizeof(s_blocks));
+				}
+				decoder->frames_left--;
+				decoder->state = 1;
+				if (decoder->frames_left <= 0)
+					result = 4;
+				goto done;
 			}
-			decoder->frames_left--;
-			decoder->state = 1;
-if (decoder->frames_left <= 0) result = 4; goto done;
- } decoder->state = 2; goto done;
+			decoder->state = 2;
+			goto done;
 		}
 	}
 done:
@@ -495,7 +504,17 @@ long __stdcall function_38a886(s_decoder *decoder, dword *size)
 			}
 		}
 		codec->gain = function_38c0d5(codec->field_344);
-for (i = 0; i < codec->channel_count; i++) {if (codec->channels[i].is_coded == 0) memset(codec->channels[i].output, 0, codec->block_samples * sizeof(float)); else { result = codec->dequantize(codec, &codec->channels[i], codec->channels[i].field_2c); if (result < 0) goto done; }}
+		for (i = 0; i < codec->channel_count; i++)
+		{
+			if (codec->channels[i].is_coded == 0)
+				memset(codec->channels[i].output, 0, codec->block_samples * sizeof(float));
+			else
+			{
+				result = codec->dequantize(codec, &codec->channels[i], codec->channels[i].field_2c);
+				if (result < 0)
+					goto done;
+			}
+		}
 		if (codec->channel_count == 2 && codec->field_338 == 1 && (codec->channels[0].is_coded || codec->channels[1].is_coded))
 		{
 			left = codec->channels[0].spectrum;
@@ -542,13 +561,38 @@ long __stdcall function_38aaef(s_decoder *decoder, long size, long first, long s
 	s_codec *codec = decoder->codec;
 	s_blocks *next = &codec->next_blocks;
 	long index;
-	if (size == 0) { decoder->is_frame_done = 1; return 0; }
-	if (first != 0) { codec->blocks.count = 1; codec->blocks.sizes[0] = first; }
-	if (second != 0) { next->starts[0] = 0; next->sizes[0] = second; next->count = 1; }
+	if (size == 0)
+	{
+		decoder->is_frame_done = 1;
+		return 0;
+	}
+	if (first != 0)
+	{
+		codec->blocks.count = 1;
+		codec->blocks.sizes[0] = first;
+	}
+	if (second != 0)
+	{
+		next->starts[0] = 0;
+		next->sizes[0] = second;
+		next->count = 1;
+	}
 	index = codec->block_index;
 	if (codec->next_blocks.starts[index] + codec->next_blocks.sizes[index] >= codec->frame_samples)
-	{ decoder->is_frame_done = 1; codec->later_blocks.starts[0] = 0; codec->later_blocks.sizes[0] = size; codec->later_blocks.count = 1; }
-	else { next->starts[index + 1] = next->starts[index] + next->sizes[index]; next->sizes[index + 1] = size; if (next->starts[index + 1] + size > codec->frame_samples) return 0x80040002; next->count++; }
+	{
+		decoder->is_frame_done = 1;
+		codec->later_blocks.starts[0] = 0;
+		codec->later_blocks.sizes[0] = size;
+		codec->later_blocks.count = 1;
+	}
+	else
+	{
+		next->starts[index + 1] = next->starts[index] + next->sizes[index];
+		next->sizes[index + 1] = size;
+		if (next->starts[index + 1] + size > codec->frame_samples)
+			return 0x80040002;
+		next->count++;
+	}
 	return 0;
 }
 
@@ -675,6 +719,7 @@ long __stdcall function_38ae77(s_decoder *decoder, dword version, dword block_sa
 	long result = 0;
 	s_codec *codec = decoder->codec;
 	long samples;
+	long *frame = &samples;
 
 	if (codec == 0)
 	{
@@ -690,7 +735,9 @@ long __stdcall function_38ae77(s_decoder *decoder, dword version, dword block_sa
 	codec->field_3f4 = function_38f46b;
 	if (codec->status == 3)
 		goto done;
-{ long *p = &samples; *p = function_38b086(sample_rate, byte_rate * 8, channels, version);result = function_38caf0(codec, version, samples, sample_rate, channels, byte_rate, block_size, options, field_28);}	if (result < 0)
+	*frame = function_38b086(sample_rate, byte_rate * 8, channels, version);
+	result = function_38caf0(codec, version, samples, sample_rate, channels, byte_rate, block_size, options, field_28);
+	if (result < 0)
 		goto done;
 	function_38a2d3(codec);
 	if (channels == 1)
@@ -777,8 +824,19 @@ long __stdcall function_38b086(long sample_rate, dword bit_rate, long channels, 
 		samples = 0x800;
 	else
 		return 0;
-size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
-if (size == 0 && samples * bit_rate == 0) { bit_rate = sample_rate; size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8; }
-if (size <= 1) { while (size == 0) { samples *= 2; size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8; } }
+	size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
+	if (size == 0 && samples * bit_rate == 0)
+	{
+		bit_rate = sample_rate;
+		size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
+	}
+	if (size <= 1)
+	{
+		while (size == 0)
+		{
+			samples *= 2;
+			size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
+		}
+	}
 	return samples;
 }

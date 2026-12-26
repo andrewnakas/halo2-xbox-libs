@@ -127,11 +127,10 @@ void __stdcall wmavencDelete(s_wmav_encoder *encoder)
 HRESULT prvPutEncodingBits(s_wmav_encoder *encoder, int speech, s_wmav_packet_info *info)
 {
 	int bits, i, k;
-	s_wmav_time_stamp *stamp;
 
 	encoder->superframe_count = 0;
 	bits = encoder->field_327c;
-	encoder->field_460c = (short)bits;
+	encoder->field_460c = (short)encoder->field_327c;
 	for (i = 0; i < 0x640; i++)
 	{
 		if (encoder->superframe_bits[i] == -1)
@@ -155,8 +154,7 @@ HRESULT prvPutEncodingBits(s_wmav_encoder *encoder, int speech, s_wmav_packet_in
 		if (info->field_8 < encoder->time_stamps[k + 1].sample)
 			break;
 	}
-	stamp = &encoder->time_stamps[k];
-	encoder->superframe_times[encoder->superframe_count] = (info->field_8 - stamp->sample) * 10000000 / encoder->samples_per_second + stamp->time;
+	encoder->superframe_times[encoder->superframe_count] = (info->field_8 - encoder->time_stamps[k].sample) * 10000000 / encoder->samples_per_second + encoder->time_stamps[k].time;
 	prvInsertBits(encoder->buffer, encoder->buffer_bits, speech, 1);
 	encoder->buffer_bits++;
 	if (speech == 1)
@@ -176,7 +174,9 @@ HRESULT prvPutEncodingBits(s_wmav_encoder *encoder, int speech, s_wmav_packet_in
 	}
 	prvMoveBits(encoder->field_3280, encoder->field_4608, encoder->buffer, encoder->buffer_bits, bits);
 	encoder->buffer_bits += bits;
-	return encoder->buffer_bits < encoder->buffer_size * 8 ? WMAV_OK : WMAV_FAIL;
+	if (encoder->buffer_bits >= encoder->buffer_size * 8)
+		return WMAV_FAIL;
+	return WMAV_OK;
 }
 
 // fills a packet with the first bits of the buffer
@@ -187,6 +187,7 @@ HRESULT prvOutputPacketBits(s_wmav_encoder *encoder, byte *packet, dword size, d
 	int room = size * 8 - encoder->header_bits;
 	int number, i, count, next, max, width, used;
 	dword bytes;
+	int *bits;
 
 	room = MIN(encoder->buffer_bits + encoder->left_bits, room);
 	if (encoder->left_bits + encoder->header_bits > (int)(size * 8))
@@ -202,7 +203,9 @@ HRESULT prvOutputPacketBits(s_wmav_encoder *encoder, byte *packet, dword size, d
 	width = encoder->field_50;
 	max = (1 << encoder->field_58) - 1;
 	room -= encoder->left_bits;
-	if (room < 0 || encoder->left_bits >= 1 << encoder->field_64)
+	if (room < 0)
+		return WMAV_FAIL;
+	if (encoder->left_bits >= 1 << encoder->field_64)
 		return WMAV_FAIL;
 	for (i = 0; i < 0x640; i++)
 	{
@@ -233,13 +236,14 @@ HRESULT prvOutputPacketBits(s_wmav_encoder *encoder, byte *packet, dword size, d
 		if (rest > 0)
 			prvInsertBits(packet, used, 0, rest);
 		bytes++;
-		if (bytes < size)
-			memset(packet + bytes, 0, size - bytes);
+		for (; bytes < size; bytes++)
+			packet[bytes] = 0;
 	}
 	*written = size;
 	if (count == max - 1)
 		next = i + 1;
-	if (encoder->superframe_bits[next] == -1)
+	bits = &encoder->superframe_bits[next];
+	if (*bits == -1)
 	{
 		if (encoder->buffer_bits <= room)
 		{
@@ -257,26 +261,26 @@ HRESULT prvOutputPacketBits(s_wmav_encoder *encoder, byte *packet, dword size, d
 	}
 	else if (count == max - 1)
 	{
-		if (encoder->superframe_bits[next] <= room)
+		if (*bits <= room)
 		{
-			prvMoveBits(encoder->buffer, encoder->superframe_bits[next], encoder->buffer, 0, encoder->buffer_bits - encoder->superframe_bits[next]);
-			encoder->buffer_bits -= encoder->superframe_bits[next];
+			prvMoveBits(encoder->buffer, *bits, encoder->buffer, 0, encoder->buffer_bits - *bits);
+			encoder->buffer_bits -= *bits;
 			encoder->left_bits = 0;
 		}
 		else
 		{
-			prvMoveBits(encoder->buffer, room, encoder->left_buffer, 0, encoder->superframe_bits[next] - room);
-			prvMoveBits(encoder->buffer, encoder->superframe_bits[next], encoder->buffer, 0, encoder->buffer_bits - encoder->superframe_bits[next]);
-			encoder->left_bits = encoder->superframe_bits[next] - room;
-			encoder->buffer_bits -= encoder->superframe_bits[next];
+			prvMoveBits(encoder->buffer, room, encoder->left_buffer, 0, *bits - room);
+			prvMoveBits(encoder->buffer, *bits, encoder->buffer, 0, encoder->buffer_bits - *bits);
+			encoder->left_bits = *bits - room;
+			encoder->buffer_bits -= *bits;
 		}
 	}
 	else
 	{
-		prvMoveBits(encoder->buffer, room, encoder->left_buffer, 0, encoder->superframe_bits[next] - room);
-		prvMoveBits(encoder->buffer, encoder->superframe_bits[next], encoder->buffer, 0, encoder->buffer_bits - encoder->superframe_bits[next]);
-		encoder->left_bits = encoder->superframe_bits[next] - room;
-		encoder->buffer_bits -= encoder->superframe_bits[next];
+		prvMoveBits(encoder->buffer, room, encoder->left_buffer, 0, *bits - room);
+		prvMoveBits(encoder->buffer, *bits, encoder->buffer, 0, encoder->buffer_bits - *bits);
+		encoder->left_bits = *bits - room;
+		encoder->buffer_bits -= *bits;
 	}
 	if ((dword)encoder->left_bits > 0)
 	{

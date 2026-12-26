@@ -259,16 +259,3 @@ void __stdcall function_3fd970(float *scale, s_surface *depth)
 		__assume(0);
 	}
 }
-
-void __stdcall function_3f9f00(s_surface *target, s_surface *texture, float scale);
-
-// these two stand for the later callers, which make the linker start with these functions
-void __stdcall later_caller_2(s_surface *surface)
-{
-	function_3f9f00(surface, surface, 1.0f);
-}
-
-void __stdcall later_caller()
-{
-	function_3fa970(1, 2);
-}

@@ -643,12 +643,10 @@ HRESULT c_client::function_3a94b5(s_pending *pending)
 {
 	HRESULT result;
 	qword uploaded;
-	qword time;
 	dword size;
 	s_send_reply *data;
 	dword status;
 	qword end, start;
-	wchar name[0x100];
 	switch (pending->state)
 	{
 	case 1:
@@ -722,6 +720,8 @@ bad:
 		pending->context->file_count--;
 		if (pending->context->file_count > 0)
 		{
+			qword time;
+			wchar name[0x100];
 			file--;
 			info = (s_file_info *)(pending->context->data + pending->context->attributes.items[file->index].attribute.offset);
 			MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
@@ -732,9 +732,9 @@ bad:
 				result = function_3acd01(2, pending->user, name, time, file->data, info->size, 0x40000000, pending->event, &file->task);
 			if (FAILED(result))
 				goto finished;
-			result = 0;
-			goto done;
+			goto sent;
 		}
+		{
 		long field_0, field_4;
 		const char *url;
 		byte *body = pending->data;
@@ -746,9 +746,9 @@ bad:
 			field_0 = 0x12;
 			field_4 = 1;
 			url = "/xpnfront/xmessaging.srf";
-			reply_size = send->user_count * 12 + 0x126;
 			body_size = send->attributes_size + send->user_count * 8 + 0x4e;
 			reply = body + body_size;
+			reply_size = send->user_count * 12 + 0x126;
 		}
 		else
 		{
@@ -762,25 +762,28 @@ bad:
 			reply = body + body_size;
 		}
 		result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
-		if (SUCCEEDED(result))
-			goto started;
-		break;
-	}
-	case 2:
-		result = pending->request.result;
-		goto done;
-	default:
-		goto done;
-	}
+		if (FAILED(result))
+		{
 finished:
 	release_context(pending);
 	pending->request.result = result;
 	pending->state = 2;
-	goto done;
-started:
-	pending->request_open = 1;
-	pending->state = 1;
-	result = 0;
+	return result;
+		}
+		else
+		{
+			pending->request_open = 1;
+			pending->state = 1;
+sent:
+			result = 0;
+		}
+		break;
+	}
+	}
+	case 2:
+		result = pending->request.result;
+		break;
+	}
 done:
 	return result;
 }

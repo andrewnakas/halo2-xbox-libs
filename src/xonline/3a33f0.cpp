@@ -927,6 +927,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					else
 						task->state = 15;
 					again = 1;
+					break;
 				}
 				else if (FAILED(result))
 				{
@@ -942,6 +943,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							task->saved_services = 0;
 							task->state = 9;
 							again = 1;
+							break;
 						}
 						else
 						{
@@ -958,6 +960,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						task->saved_services = 0;
 						task->state = 11;
 						again = 1;
+						break;
 					}
 					else if (result == 0x80151915)
 					{
@@ -970,6 +973,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							task->saved_services = 0;
 							task->state = 11;
 							again = 1;
+							break;
 						}
 						else
 						{
@@ -983,7 +987,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						goto done;
 					}
 				}
-				break;
+				goto done;
 			case 15:
 			{
 				if (task->field_54 != 0)
@@ -1136,6 +1140,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						task->saved_services = 0;
 						task->state = 13;
 						again = 1;
+						break;
 					}
 					else
 					{
@@ -1154,8 +1159,9 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					else
 						task->state = 19;
 					again = 1;
+					break;
 				}
-				break;
+				goto done;
 			}
 			case 17:
 			{
