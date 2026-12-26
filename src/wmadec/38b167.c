@@ -2,14 +2,17 @@
 // the values of the low rates, and the output of samples.
 // @flags /O1 /Oi /Ob1
 // @symbol __CIpow 0x372d48
+// @symbol _memmove 0x320890
 #include "wmadec_lib.h"
 
+
+void *__cdecl memmove(void *, const void *, unsigned int);
 double __cdecl pow(double, double);
 #pragma intrinsic(pow)
 
 extern const word data_39b67c[25];      // the edges of the critical bands in Hz
-extern const float data_39b3e8[];       // step sizes: 10 ^ (n / 20) divided by a power of two
-extern const float data_39b630[];       // these powers of two
+extern const float data_39b430[];       // step sizes: 10 ^ ((n + 18) / 20) divided by a power of two
+extern const float data_39b638[];       // these powers of two
 extern const float data_39b248[];       // weights: 10 ^ (-n / 20) times a power of two
 
 long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *values);
@@ -26,6 +29,12 @@ static __forceinline long round_float(float x)
 		fistp result
 	}
 	return result[0];
+}
+
+// the same helper as in 38f400.c: every source file has its own copy, the linker keeps one
+static dword __stdcall function_3901a2(float value)
+{
+	__asm cvttss2si eax, value
 }
 
 void __stdcall function_38b167(void *memory)
@@ -58,6 +67,7 @@ void __stdcall function_38b192(void *memory)
 s_codec *function_38b19f(void)
 {
 	s_codec *codec = (s_codec *)malloc(sizeof(s_codec));
+	dword *pair;
 
 	if (codec == 0)
 		return 0;
@@ -68,7 +78,7 @@ s_codec *function_38b19f(void)
 	codec->field_10 = 0;
 	codec->field_14 = 0;
 	codec->packet_bits = 0;
-	*(dword *)&codec->run = 0;
+	codec->run = 0;
 	codec->level = 0;
 	codec->is_negative = 0;
 	codec->last_index = 0;
@@ -168,34 +178,33 @@ s_codec *function_38b19f(void)
 	codec->dequantize = function_39091b;
 	codec->field_3f0 = 0;
 	codec->field_3f4 = 0;
-	codec->field_408 = 0;
-	codec->field_40c = 0;
+	pair = (dword *)&codec->field_408;
+	pair[0] = 0;
+	pair[1] = 0;
 	return codec;
 }
 
-static __forceinline void release(void **memory)
-{
-	if (*memory != 0)
-		function_38b192(*memory);
-	*memory = 0;
-}
+#define RELEASE(memory) \
+	if ((memory) != 0) \
+		function_38b192(memory); \
+	(memory) = 0
 
 void __stdcall function_38b43f(s_codec *codec)
 {
-	release((void **)&codec->channels);
-	release((void **)&codec->samples);
+	RELEASE(codec->channels);
+	RELEASE(codec->samples);
 	function_38b167(codec->spectra);
-	release((void **)&codec->field_3e4);
+	RELEASE(codec->field_3e4);
 	codec->field_3e0 = 0;
-	release((void **)&codec->band_counts);
-	release((void **)&codec->all_band_edges);
-	release((void **)&codec->field_3a8);
-	release((void **)&codec->field_3cc);
-	release((void **)&codec->field_3d0);
-	release((void **)&codec->field_3d4);
-	release((void **)&codec->field_3d8);
-	release((void **)&codec->field_3dc);
-	release((void **)&codec->field_39c);
+	RELEASE(codec->band_counts);
+	RELEASE(codec->all_band_edges);
+	RELEASE(codec->field_3a8);
+	RELEASE(codec->field_3cc);
+	RELEASE(codec->field_3d0);
+	RELEASE(codec->field_3d4);
+	RELEASE(codec->field_3d8);
+	RELEASE(codec->field_3dc);
+	RELEASE(codec->field_39c);
 	function_38b192(codec);
 }
 
@@ -203,7 +212,7 @@ void __stdcall function_38b555(s_codec *codec)
 {
 	long *edges = codec->all_band_edges;
 	float period = 1.0f / codec->sample_rate;
-	long i, k, n, size, edge;
+	long i, k, n, size, edge, is_known;
 	float scale;
 	long *last;
 
@@ -228,183 +237,184 @@ void __stdcall function_38b555(s_codec *codec)
 		{
 			edges[0] = 0;
 			size = codec->field_318 / (1 << i);
-			if (codec->sample_rate >= 44100 && size == 0x400)
+			is_known = 1;
+			if (codec->sample_rate >= 44100)
 			{
-				codec->band_counts[i] = 17;
-				edges[1] = 5;
-				edges[2] = 12;
-				edges[3] = 18;
-				edges[4] = 25;
-				edges[5] = 34;
-				edges[6] = 46;
-				edges[7] = 54;
-				edges[8] = 63;
-				edges[9] = 86;
-				edges[10] = 102;
-				edges[11] = 123;
-				edges[12] = 149;
-				edges[13] = 179;
-				edges[14] = 221;
-				edges[15] = 279;
-				edges[16] = 360;
-				edges[17] = 512;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
+				if (size == 0x400)
+				{
+					codec->band_counts[i] = 17;
+					edges[1] = 5;
+					edges[2] = 12;
+					edges[3] = 18;
+					edges[4] = 25;
+					edges[5] = 34;
+					edges[6] = 46;
+					edges[7] = 54;
+					edges[8] = 63;
+					edges[9] = 86;
+					edges[10] = 102;
+					edges[11] = 123;
+					edges[12] = 149;
+					edges[13] = 179;
+					edges[14] = 221;
+					edges[15] = 279;
+					edges[16] = 360;
+					edges[17] = 512;
+				}
+				else if (size == 0x200)
+				{
+					codec->band_counts[i] = 15;
+					edges[1] = 5;
+					edges[2] = 11;
+					edges[3] = 17;
+					edges[4] = 23;
+					edges[5] = 31;
+					edges[6] = 37;
+					edges[7] = 43;
+					edges[8] = 51;
+					edges[9] = 62;
+					edges[10] = 74;
+					edges[11] = 89;
+					edges[12] = 110;
+					edges[13] = 139;
+					edges[14] = 180;
+					edges[15] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 12;
+					edges[1] = 4;
+					edges[2] = 9;
+					edges[3] = 12;
+					edges[4] = 16;
+					edges[5] = 21;
+					edges[6] = 26;
+					edges[7] = 37;
+					edges[8] = 45;
+					edges[9] = 55;
+					edges[10] = 70;
+					edges[11] = 90;
+					edges[12] = 128;
+				}
+				else is_known = 0;
 			}
-			else if (codec->sample_rate >= 44100 && size == 0x200)
+			else if (codec->sample_rate >= 32000)
 			{
-				codec->band_counts[i] = 15;
-				edges[1] = 5;
-				edges[2] = 11;
-				edges[3] = 17;
-				edges[4] = 23;
-				edges[5] = 31;
-				edges[6] = 37;
-				edges[7] = 43;
-				edges[8] = 51;
-				edges[9] = 62;
-				edges[10] = 74;
-				edges[11] = 89;
-				edges[12] = 110;
-				edges[13] = 139;
-				edges[14] = 180;
-				edges[15] = 256;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
+				if (size == 0x400)
+				{
+					codec->band_counts[i] = 16;
+					edges[1] = 6;
+					edges[2] = 13;
+					edges[3] = 20;
+					edges[4] = 29;
+					edges[5] = 41;
+					edges[6] = 55;
+					edges[7] = 74;
+					edges[8] = 101;
+					edges[9] = 141;
+					edges[10] = 170;
+					edges[11] = 205;
+					edges[12] = 246;
+					edges[13] = 304;
+					edges[14] = 384;
+					edges[15] = 496;
+					edges[16] = 512;
+				}
+				else if (size == 0x200)
+				{
+					codec->band_counts[i] = 15;
+					edges[1] = 5;
+					edges[2] = 10;
+					edges[3] = 15;
+					edges[4] = 20;
+					edges[5] = 28;
+					edges[6] = 37;
+					edges[7] = 50;
+					edges[8] = 70;
+					edges[9] = 85;
+					edges[10] = 102;
+					edges[11] = 123;
+					edges[12] = 152;
+					edges[13] = 192;
+					edges[14] = 248;
+					edges[15] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 11;
+					edges[1] = 4;
+					edges[2] = 9;
+					edges[3] = 14;
+					edges[4] = 19;
+					edges[5] = 25;
+					edges[6] = 35;
+					edges[7] = 51;
+					edges[8] = 76;
+					edges[9] = 96;
+					edges[10] = 124;
+					edges[11] = 128;
+				}
+				else is_known = 0;
 			}
-			else if (codec->sample_rate >= 44100 && size == 0x100)
+			else if (codec->sample_rate >= 22050)
 			{
-				codec->band_counts[i] = 12;
-				edges[1] = 4;
-				edges[2] = 9;
-				edges[3] = 12;
-				edges[4] = 16;
-				edges[5] = 21;
-				edges[6] = 26;
-				edges[7] = 37;
-				edges[8] = 45;
-				edges[9] = 55;
-				edges[10] = 70;
-				edges[11] = 90;
-				edges[12] = 128;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
+				if (size == 0x200)
+				{
+					codec->band_counts[i] = 14;
+					edges[1] = 5;
+					edges[2] = 12;
+					edges[3] = 18;
+					edges[4] = 25;
+					edges[5] = 34;
+					edges[6] = 46;
+					edges[7] = 63;
+					edges[8] = 86;
+					edges[9] = 102;
+					edges[10] = 123;
+					edges[11] = 149;
+					edges[12] = 179;
+					edges[13] = 221;
+					edges[14] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 10;
+					edges[1] = 5;
+					edges[2] = 11;
+					edges[3] = 17;
+					edges[4] = 23;
+					edges[5] = 31;
+					edges[6] = 43;
+					edges[7] = 62;
+					edges[8] = 89;
+					edges[9] = 110;
+					edges[10] = 128;
+				}
+				else is_known = 0;
 			}
-			else if (codec->sample_rate >= 32000 && size == 0x400)
-			{
-				codec->band_counts[i] = 16;
-				edges[1] = 6;
-				edges[2] = 13;
-				edges[3] = 20;
-				edges[4] = 29;
-				edges[5] = 41;
-				edges[6] = 55;
-				edges[7] = 74;
-				edges[8] = 101;
-				edges[9] = 141;
-				edges[10] = 170;
-				edges[11] = 205;
-				edges[12] = 246;
-				edges[13] = 304;
-				edges[14] = 384;
-				edges[15] = 496;
-				edges[16] = 512;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
-			}
-			else if (codec->sample_rate >= 32000 && size == 0x200)
-			{
-				codec->band_counts[i] = 15;
-				edges[1] = 5;
-				edges[2] = 10;
-				edges[3] = 15;
-				edges[4] = 20;
-				edges[5] = 28;
-				edges[6] = 37;
-				edges[7] = 50;
-				edges[8] = 70;
-				edges[9] = 85;
-				edges[10] = 102;
-				edges[11] = 123;
-				edges[12] = 152;
-				edges[13] = 192;
-				edges[14] = 248;
-				edges[15] = 256;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
-			}
-			else if (codec->sample_rate >= 32000 && size == 0x100)
-			{
-				codec->band_counts[i] = 11;
-				edges[1] = 4;
-				edges[2] = 9;
-				edges[3] = 14;
-				edges[4] = 19;
-				edges[5] = 25;
-				edges[6] = 35;
-				edges[7] = 51;
-				edges[8] = 76;
-				edges[9] = 96;
-				edges[10] = 124;
-				edges[11] = 128;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
-			}
-			else if (codec->sample_rate >= 22050 && size == 0x200)
-			{
-				codec->band_counts[i] = 14;
-				edges[1] = 5;
-				edges[2] = 12;
-				edges[3] = 18;
-				edges[4] = 25;
-				edges[5] = 34;
-				edges[6] = 46;
-				edges[7] = 63;
-				edges[8] = 86;
-				edges[9] = 102;
-				edges[10] = 123;
-				edges[11] = 149;
-				edges[12] = 179;
-				edges[13] = 221;
-				edges[14] = 256;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
-			}
-			else if (codec->sample_rate >= 22050 && size == 0x100)
-			{
-				codec->band_counts[i] = 10;
-				edges[1] = 5;
-				edges[2] = 11;
-				edges[3] = 17;
-				edges[4] = 23;
-				edges[5] = 31;
-				edges[6] = 43;
-				edges[7] = 62;
-				edges[8] = 89;
-				edges[9] = 110;
-				edges[10] = 128;
-				for (k = 0; k < codec->band_counts[i]; k++)
-					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
-			}
-			else
+			else is_known = 0;
+			if (is_known == 0)
 			{
 				n = 1;
+				k = 0;
 				last = edges;
 				scale = size * period;
-				for (k = 0; k < 25; k++)
+				do
 				{
-					edge = function_3901a2((data_39b67c[k] * scale + 2.0f) * 0.25f) << 2;
+					edge = function_3901a2((data_39b67c[k++] * scale + 2.0f) * 0.25f) << 2;
 					if (edge > *last)
 					{
 						n++;
-						last[1] = edge;
-						last++;
+						*++last = edge;
 					}
-					if (*last > size / 2)
-						break;
-				}
+				} while (k < 25 && *last <= size / 2);
 				edges[n - 1] = size / 2;
 				codec->band_counts[i] = n - 1;
+			}
+			else
+			{
+				for (k = 0; k < codec->band_counts[i]; k++)
+					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
 			}
 			edges += 26;
 		}
@@ -416,21 +426,22 @@ void __stdcall function_38b555(s_codec *codec)
 // writes samples of one channel: the overlap is windowed by an oscillator, the rest is copied
 long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, short *count, long unused)
 {
+	long limit = codec->field_a0;
 	long channels = codec->channel_count;
 	long is_changed = 0;
-	long limit = codec->field_a0;
 	long middle = codec->field_390;
 	long last = codec->field_394;
 	float sine = channel->sine;
 	float cosine = channel->cosine;
 	float old_sine = channel->old_sine;
 	float old_cosine = channel->old_cosine;
+	long position = channel->position;
 	float step = channel->step;
-	float next_sine, next_cosine;
+	short *out = to;
 	float *spectrum = channel->spectrum_middle;
 	word *overlap = (word *)channel->field_48;
-	long position = channel->position;
-	long end = position + *count;
+	long end = *count + position;
+	float next_sine, next_cosine;
 	long done, left, signs, sample, n;
 	short *bits;
 
@@ -460,11 +471,11 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 				sample = (signs & 0x8000 ? 0xffff0000 : 0) | *overlap;
 				signs <<= 1;
 				left--;
-				sample = round_float(sample - sine * *spectrum++);
+				sample = round_float((float)((double)-sine * *spectrum++) + sample);
 				sample = sample < -32768 ? -32768 : sample > 32767 ? 32767 : sample;
-				*to = (short)sample;
+				*out = (short)sample;
 				overlap += channels;
-				to += channels;
+				out += channels;
 				(*count)++;
 				next_sine = cosine * step + old_sine;
 				next_cosine = old_cosine - step * sine;
@@ -493,11 +504,11 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 				sample = (signs & 0x8000 ? 0xffff0000 : 0) | *overlap;
 				signs <<= 1;
 				left--;
-				sample = round_float(sample + sine * *--spectrum);
+				sample = round_float((float)(sample + (double)sine * *--spectrum));
 				sample = sample < -32768 ? -32768 : sample > 32767 ? 32767 : sample;
-				*to = (short)sample;
+				*out = (short)sample;
 				overlap += channels;
-				to += channels;
+				out += channels;
 				(*count)++;
 				next_sine = cosine * step + old_sine;
 				next_cosine = old_cosine - step * sine;
@@ -522,8 +533,8 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 					sample = -32768;
 				else if (sample > 32767)
 					sample = 32767;
-				*to = (short)sample;
-				to += channels;
+				*out = (short)sample;
+				out += channels;
 				(*count)++;
 			} while (--n);
 		}
@@ -547,12 +558,14 @@ long __stdcall function_38bdfe(s_codec *codec)
 {
 	long result = 0;
 	long *size = &codec->next_blocks.sizes[codec->block_index];
-	long index, before, after;
+	long index, before, after, current;
+	s_channel *channel;
 
-	codec->field_384 = *size;
+	current = *size;
+	codec->field_384 = current;
 	if (codec->next_blocks.count > 1)
 	{
-		LOG2(index, codec->frame_samples / *size);
+		LOG2(index, codec->frame_samples / current);
 		codec->size_index = index;
 		if (index >= codec->size_count)
 		{
@@ -570,22 +583,22 @@ long __stdcall function_38bdfe(s_codec *codec)
 	}
 	codec->first_line = codec->frame_first_line * *size / codec->frame_samples;
 	codec->last_line = codec->frame_last_line * *size / codec->frame_samples;
-	codec->field_98 = *size * 2;
-	codec->field_a0 = *size / 2;
-	codec->block_samples = *size;
 	codec->field_9c = *size;
-	codec->channels[0].field_20 = codec->last_line - codec->first_line;
-	codec->channels[0].spectrum = codec->spectra + (codec->frame_samples - codec->field_9c);
-	codec->channels[0].output = codec->channels[0].spectrum;
+	codec->field_98 = codec->field_9c * 2;
+	codec->field_a0 = codec->field_9c / 2;
+	codec->block_samples = codec->field_9c;
+	channel = &codec->channels[0];
+	channel->field_20 = codec->last_line - codec->first_line;
+	channel->output = channel->spectrum = codec->spectra + (codec->frame_samples - codec->field_9c);
 	if (codec->channel_count == 2)
 	{
-		codec->channels[1].field_20 = codec->channels[0].field_20;
-		codec->channels[1].spectrum = codec->spectra + (codec->frame_samples * 2 - codec->field_9c);
-		codec->channels[1].output = codec->channels[1].spectrum;
+		channel = &codec->channels[1];
+		channel->field_20 = codec->channels[0].field_20;
+		channel->output = channel->spectrum = codec->spectra + (codec->frame_samples * 2 - codec->field_9c);
 	}
 	if (codec->field_30 == 1)
 	{
-		codec->field_3c4 = function_3901a2(codec->field_98 * codec->noise_frequency / codec->sample_rate + 0.5f);
+		codec->field_3c4 = function_3901a2(((float)codec->field_98 * codec->noise_frequency) / ((float)codec->sample_rate) + 0.5f);
 		if (codec->field_3c4 > codec->block_samples)
 			codec->field_3c4 = codec->block_samples;
 		codec->field_3c0 = codec->field_3cc[codec->size_index];
@@ -647,6 +660,8 @@ void __stdcall function_38c069(s_codec *codec, long rate)
 // 10 ^ (step / 20)
 float __stdcall function_38c0d5(long step)
 {
+	float value;
+
 	if (step < 0x12)
 	{
 		if (step < 0)
@@ -654,7 +669,7 @@ float __stdcall function_38c0d5(long step)
 		return 0.869439781f * (1 << ((step >> 3) + 1));
 	}
 	if (step < 0x92)
-		return data_39b3e8[step] * data_39b630[step >> 3];
+		return data_39b430[step - 0x12] * data_39b638[(step >> 3) - 2];
 	return (float)pow(10.0, step * 0.05f);
 }
 
@@ -671,12 +686,22 @@ long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *ch
 {
 	long result;
 	float *spectrum = channel->spectrum;
+	short *position = &codec->field_74;
+	long *band_end = &codec->band_end;
 	long *edges;
 	long ratio, shift, bands, n, i, k;
 	float weight, value;
 
-	if (codec->field_7c <= 0 || codec->next_blocks.sizes[codec->block_index] <= 0)
-		return 0x80040002;
+	if (codec->field_7c <= 0)
+	{
+		result = 0x80040002;
+		goto done;
+	}
+	if (codec->next_blocks.sizes[codec->block_index] <= 0)
+	{
+		result = 0x80040002;
+		goto done;
+	}
 	ratio = (codec->field_7c << 12) / codec->next_blocks.sizes[codec->block_index];
 	LOG2(shift, ratio);
 	LOG2(n, codec->frame_samples / codec->field_7c);
@@ -686,68 +711,65 @@ long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *ch
 	i = 0;
 	codec->level = 0;
 	codec->last_index = channel->field_20 - 1;
-	codec->band_end = -1;
-	while ((codec->field_74 * ratio) >> 12 >= edges[i + 1])
+	*band_end = -1;
+	while ((*position * ratio) >> 12 >= edges[i + 1])
 		i++;
-	result = ((long (__stdcall *)(s_decoder *, s_channel *, dword *))codec->field_3f4)(decoder, channel, size);
+	result = codec->field_3f4(decoder, channel, size);
 	if (result < 0)
 		goto done;
-	codec->field_74 += codec->run + 1;
-	while (codec->field_74 < codec->last_index && i < bands)
+	*position += (short)codec->run + 1;
+	while (*position < codec->last_index && i < bands)
 	{
-		while ((codec->field_74 * ratio) >> 12 >= edges[i + 1])
+		while ((*position * ratio) >> 12 >= edges[i + 1])
 			i++;
 		if (i >= bands)
 			break;
-		if (codec->field_74 == codec->band_end)
+		if (*position == *band_end)
 		{
-			value = codec->level * weight;
+			value = (float)codec->level * weight;
 			weight = function_38c146(codec, channel, i);
 		}
 		else
 		{
 			weight = function_38c146(codec, channel, i);
-			value = codec->level * weight;
+			value = (float)((double)codec->level * weight);
 		}
 		if (shift > 12)
-			codec->band_end = (edges[i + 1] + (1 << (shift - 13))) >> (shift - 12);
+			*band_end = (edges[i + 1] + (1 << (shift - 13))) >> (shift - 12);
 		else
-			codec->band_end = edges[i + 1] << (12 - shift);
-		codec->band_end--;
-		if (codec->band_end > codec->last_index)
-			codec->band_end = codec->last_index;
+			*band_end = edges[i + 1] << (12 - shift);
+		(*band_end)--;
+		if (*band_end > codec->last_index)
+			*band_end = codec->last_index;
 		for (;;)
 		{
-			if (codec->is_negative)
-				value = -value;
-			spectrum[codec->field_74] = value;
-			result = ((long (__stdcall *)(s_decoder *, s_channel *, dword *))codec->field_3f4)(decoder, channel, size);
+			spectrum[*position] = codec->is_negative ? -value : value;
+			result = codec->field_3f4(decoder, channel, size);
 			if (result < 0)
 				goto done;
-			codec->field_74 += codec->run + 1;
-			if (codec->field_74 >= codec->band_end)
+			*position += (short)codec->run + 1;
+			if (*position >= *band_end)
 				break;
-			value = codec->level * weight;
+			value = (float)codec->level * weight;
 		}
 		i++;
 	}
-	n = codec->field_74;
-	if (n == codec->last_index)
+	if (*position == codec->last_index)
 	{
-		if (n >= codec->band_end)
+		if (*position >= *band_end)
 		{
-			for (i = i - 1; i < bands && (codec->field_74 * ratio) >> 12 >= edges[i + 1]; i++)
-				;
+			while (i - 1 < bands && (*position * ratio) >> 12 >= edges[i])
+				i++;
+			i--;
 			if (i <= bands)
 				weight = function_38c146(codec, channel, i);
 		}
-		value = codec->level * weight;
-		if (codec->is_negative)
-			value = -value;
-		spectrum[n] = value;
+		value = (float)codec->level * weight;
+		spectrum[*position] = codec->is_negative ? -value : value;
 	}
-	for (k = 0; k < codec->first_line; k++)
-		spectrum[k] = 0.0f;
+	n = codec->first_line;
+	for (k = 0; k < n; k++)
+		((long *)spectrum)[k] = 0;
 	memset(spectrum + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
 done:
 	return result;
@@ -788,7 +810,7 @@ void __stdcall function_38c4c0(s_codec *codec, word *count, word size, byte *to)
 {
 	if (*count > codec->samples_to_drop)
 	{
-		memcpy(to, to + codec->samples_to_drop * size, (*count - codec->samples_to_drop) * size);
+		memmove(to, to + codec->samples_to_drop * size, (*count - codec->samples_to_drop) * size);
 		*count -= (word)codec->samples_to_drop;
 		codec->samples_to_drop = 0;
 	}

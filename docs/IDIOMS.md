@@ -184,3 +184,34 @@
 - `xor r,r; push r; push [low]` for a 64-bit argument, where ours has `push 0` = the parameter is a union/structure of 8 bytes by value, filled in a local (`at.value = low;`) or an inline function (3b2024, 3b2cbb).
 - `mov eax,[m]; lea ecx,[..]; push ecx; push eax` where ours pushes `[m]` directly, only for some of the arguments = the call sits in a `__forceinline` member with exactly these as parameters; constants are written inside it (3b260d, 3b22c5).
 - Two parameter slots swapped between a result variable and an inlined helper's operand: the slots go by the number of times the source names a variable; `goto done` with one `return result;` instead of several returns (3b2e89).
+- `lea ebp,[esp - 0x68]; sub esp,N` (biased frame) where ours has `mov ebp,esp`: a work buffer passed to functions is declared as a plain array (`byte context[0x74];`), not as a structure (2d2938, 2d2afe).
+- Equal tails, retail keeps the FIRST copy and later errors jump back to it, ours keeps the last: mix the two styles, `return 0;` at one end and `result = 0; goto done; ... done: return result;` at the other
+  (either way round: 2d2a1d, 2d3115), or close the function with an if/else instead of a plain last statement (2d2488).
+- A variable needs a higher register priority: write a statement that names it into both arms of an if/else (or the same failure call at every exit instead of one shared `goto fail`); the copies are merged again
+  (2d1404 `*target = 0;`, 2d3fc2 the final call at three exits: 60 rows).
+- A variable needs a LOWER priority: `if (a) return 0; if (b) return 0;` instead of `a || b`, or following checks written into both arms, in the region where it only lives (2d426c, 1060 bytes); or use two variables,
+  one for the search and one for the found item (2d32e9: 73 rows to 1).
+- `dec eax; je A; dec eax; jne A` in a switch: `case 1: goto current; default: current: ...` (2d2488, 2d2582).
+- `mov eax,fs:[0x28]` whose value is not used = `if (current_irql() < 2) current_thread();` with inline functions that are one `__asm mov` each (2d1d3e).
+- `cmp [g],0; jne; ...; mov eax,[g]; test eax,eax` where ours tests a register once = the first test reads the global through a volatile pointer (2d0834).
+- A constant string copied byte by byte (`mov dl,[ecx]; mov [eax+ecx],dl`) and not with `movsd` = the source is a named `extern const char x[]`, not a literal (2d28db).
+- `shr ecx,16; and ecx,15; shl ecx,16` not folded: the bit field gets `(word)(limit >> 16)` (2d1e10). The order of the stores into a structure passed by value follows the source.
+- `test dword [m], 0x18`, a small mask that is NOT narrowed to `test byte` = the comparison has the constant in front: `0 != (x & 0x18)`, `0 == (x & 0x10)` (384a36; the same shape stands in 330c15).
+- `shr eax,12; shl eax,12` kept = `x / 0x1000 * 0x1000`; `x >> 12 << 12` becomes one `and`, also with a sum in between (3848b6).
+- `and [ebp-4],0` for a local that is only passed by address, missing in ours = our compiler saw that the callee never reads it: the callee stands in another source file (383c74).
+- A `mov ecx,esi` in front of a call to a function that never reads ecx = that function is a member; its own callers keep ecx free for `this` (3835e0, 383436).
+- `fld [parameter]; fmul [global]` where ours loads the global first = the global is a `const float x = 8388608.0f;` defined in the file, not `extern float` (383243, 38329a). It stays a named variable in .data.
+- `or [ecx],4` on the variable just stored, where ours keeps the value in a register = `if (a) *p = 2; else *p = 1;` instead of `*p = a ? 2 : 1;` (3828d6).
+- Two constants for the compares of a `switch` loaded in swapped order (`mov edi,0x100; mov ebx,0x200`) = the order of the `case`s in the source (3321d5: ascending, though the blocks come out descending).
+- `[ecx + eax]` in a whole loop where ours has `[eax + ecx]` (index and base swapped) hangs on how often the source names the array in the loop: `dword *p = &a[i].x[j]; *p = ...;` instead of twice `a[i].x[j]` (3838a4).
+- Of two neighbouring members of one structure, retail stores the first before it changes the second (`mov [m+2],ax; inc [m]`), or loads a member again after a store to another one, where ours swaps or shares them:
+  one of them is used through a local pointer to the member itself, `short *index = &decoder->field_26;` ... `(*index)++` (38f70e, 38f83c, 38f5c2). It folds to `[reg+disp]`, but nothing is moved across it.
+- `rep stosw` alone = `memset(p, 0, count * 2)` with a signed `long count` and /O1; with an unsigned count (or a loop) it becomes `rep stosd` and a tail (38fb92).
+- /O2 ltcg: `xor ecx,eax; test ecx,0xfffffff` in front of a loop whose own test is `and eax,0xfffffff; cmp eax,ecx` = one `while ((a & M) != (b & M))`; the compiler rewrites only the first copy of the test (3fc530).
+- /O2 ltcg: which of two scratch registers a parameter gets can change when another caller joins the link (3fae60 lost ecx/edx when 400d90 was added), so judge a leaf function only with all of its callers present.
+- `test esi, 1` (6 bytes) where ours has the variable in ebx and `test bl, 1`, all registers of the function rotated = constant on the left, `if (0 == (state & 1))`; the other form is narrowed to a byte before registers are chosen (3b594b, the only one in the online library).
+- `cmp eax, <zero register>; jl` to the cleanup with nothing stored, where ours has `test eax,eax` = the call goes to the result variable and leaves by `break`; the test behind the switch is threaded away (3b3f83).
+- `lea r,[eax+esi+K]` against `[esi+eax+K]` (base and index swapped) can hang on any other statement of a large function: how an unrelated comparison is written (`2 > x`), or an exit changed from `goto` to `break` (3b3f83); let `./xl search` find it.
+- Return blocks in the wrong order (`return 0` behind `ret`, jumping back) = the first test is split, `if (p == 0) return 0; if (p->count > K) return 0; for (..) if (..) return 0; return 1;`, instead of one `||` (3b572c, 3b56b7).
+- `mov edi,[m]; add esi,edi; lea edx,[edi+0xc]` where ours reuses one register: the pointer behind the header is set before the end pointer that is made from the same value (3b317e).
+- Registers of a whole function shifted by one after a `memset` of its object: the pointer to an inner structure is taken after the `memset`, not in the declarations (3b2e89).

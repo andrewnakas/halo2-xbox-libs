@@ -794,7 +794,7 @@ HRESULT c_client::function_3ba40f(dword service, long field_4, const char *path,
 	{
 		result = function_3a38b7(service, &request->address);
 		if (FAILED(result))
-			return result;
+			goto done;
 	}
 	if (options != 0)
 		request->flags = options->flags;
@@ -806,14 +806,16 @@ HRESULT c_client::function_3ba40f(dword service, long field_4, const char *path,
 	request->field_24 = field_4;
 	result = function_3c164b(service, field_4, request, headers_size + body_size, &request->delay, &request->field_2c);
 	if (FAILED(result))
-		return result;
+		goto done;
 	request->flags |= 0x10000;
-	if (request->delay > request->timeout)
-		request->delay = request->timeout;
+	if (request->delay > timeout)
+		request->delay = timeout;
 	request->transfer.body = body;
 	request->transfer.body_size = body_size;
 	request->size = body_size;
-	return function_3ba3f3(path, headers, headers_size, request);
+	result = function_3ba3f3(path, headers, headers_size, request);
+done:
+	return result;
 }
 
 HRESULT c_client::function_3ba54a(dword service, long field_4, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long pool, s_request **out)

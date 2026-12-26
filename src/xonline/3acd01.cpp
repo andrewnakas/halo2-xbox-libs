@@ -519,8 +519,8 @@ HRESULT c_client::function_3ad01c(s_name_task *task, const byte *name, long)
 {
 	dword size = 0x198;
 	function_3c7292(name, &size);
-	memcpy(task->name, name, size);
 	s_name_query *query = &task->query;
+	memcpy(task->name, name, size);
 	task->name_size = size;
 	task->field_5a0 = 1;
 	task->reply = query;
@@ -570,67 +570,80 @@ HRESULT c_client::function_3ad1b1(s_files_task *task)
 {
 	HRESULT result;
 	task->file_count++;
+	s_cabinet *cabinet = &task->cabinet;
 	task->folder_count = 2;
-	task->cabinet.signature = 'FCSM';
-	task->cabinet.reserved_4 = 0;
-	task->cabinet.reserved_c = 0;
-	task->cabinet.files_offset = task->folder_count * sizeof(s_folder) + 0x180;
-	task->cabinet.reserved_14 = 0;
-	task->cabinet.version = 0x103;
-	task->cabinet.folder_count = (word)task->folder_count;
-	task->cabinet.file_count = (word)task->file_count;
-	task->cabinet.flags = 4;
-	task->cabinet.set = 0;
-	task->cabinet.index = 0;
-	task->cabinet.reserve = 0x158;
-	task->cabinet.folder_reserve = 0x1c;
-	task->cabinet.data_reserve = 0;
-	task->position.low = (task->field_20c + task->file_count * 16 + task->cabinet.files_offset + 0x20f) & ~0x1ff;
+	cabinet->signature = 'FCSM';
+	cabinet->reserved_4 = 0;
+	cabinet->reserved_c = 0;
+	cabinet->files_offset = task->folder_count * sizeof(s_folder) + 0x180;
+	cabinet->reserved_14 = 0;
+	cabinet->version = 0x103;
+	cabinet->folder_count = (word)task->folder_count;
+	cabinet->file_count = (word)task->file_count;
+	cabinet->flags = 4;
+	cabinet->set = 0;
+	cabinet->index = 0;
+	cabinet->reserve = 0x158;
+	cabinet->folder_reserve = 0x1c;
+	cabinet->data_reserve = 0;
+	task->position.low = (task->field_20c + task->file_count * 16 + cabinet->files_offset + 0x20f) & ~0x1ff;
 	dword blocks = (task->signature_size + 0x7fff) >> 15;
 	task->field_1ec = task->signature_size + blocks * 8;
-	task->folders[0].block_count = (word)blocks;
 	dword rounded = (task->field_1ec + 0x1ff) & ~0x1ff;
 	task->folders[0].offset = task->position.low - task->field_1ec + rounded;
+	task->folders[0].block_count = (word)blocks;
 	task->folder = 1;
 	task->file_index = 1;
 	task->position.low += rounded;
 	task->position.high = 0;
 	task->folders[0].compression = 0;
+	task->folders[1].offset = task->position.low;
 	task->folder_size = 0;
 	task->used = 0;
-	task->folders[1].offset = task->position.low;
 	task->folders[1].block_count = 0;
 	task->folders[1].compression = 0;
-	task->cabinet.size = task->packed_size + task->position.low;
+	cabinet->size = task->packed_size + task->position.low;
 	task->packed_size = task->folders[1].offset;
-	task->files_position.low = task->cabinet.files_offset;
-	task->files_position.high = 0;
+	task->files_position.value = cabinet->files_offset;
 	task->names_size = task->names_offset;
 	task->names_offset = 0;
 	strcpy(task->path, task->directory);
 	strcat(task->path, "$.$$$");
+	qword available, unused;
 	void *file = CreateFileA(task->path, 0xc0000000, 3, 0, 2, 0x60000000, 0);
 	if (file == (void *)-1)
-		return LAST_ERROR();
-	qword available, unused;
-	task->file = CreateFileA(task->path, 0x40000000, 3, 0, 3, 0, 0);
-	if (task->file == (void *)-1 || !GetDiskFreeSpaceExA("U:\\", &available, &unused, 0))
-		result = LAST_ERROR();
-	else if (available < (qword)(long)task->cabinet.size)
-		result = 0x80070070;
-	else
 	{
-		function_2d6f90(&task->folder_sha);
-		task->write.file = file;
-		function_2d6f90(&task->files_sha);
-		result = ::function_3ab708(task, 0, "contentmeta.xbx", task->signature_size, 0, 0);
-		if (SUCCEEDED(result))
-		{
-			task->step = 5;
-			return result;
-		}
+		result = LAST_ERROR();
+		goto done;
 	}
-	CloseHandle(file);
+	task->file = CreateFileA(task->path, 0x40000000, 3, 0, 3, 0, 0);
+	if (task->file == (void *)-1)
+	{
+		result = LAST_ERROR();
+		goto failed;
+	}
+	if (!GetDiskFreeSpaceExA("T:\\", &available, &unused, 0))
+	{
+		result = LAST_ERROR();
+		goto failed;
+	}
+	if (available < (qword)(long)task->cabinet.size)
+	{
+		result = 0x80070070;
+		goto failed;
+	}
+	task->write.file = file;
+	function_2d6f90(&task->folder_sha);
+	function_2d6f90(&task->files_sha);
+	result = ::function_3ab708(task, 0, "contentmeta.xbx", task->signature_size, 0, 0);
+	if (FAILED(result))
+	{
+failed:
+		CloseHandle(file);
+	}
+	else
+		task->step = 5;
+done:
 	return result;
 }
 
@@ -776,14 +789,13 @@ HRESULT c_client::function_3ad7c0(s_match_task *task)
 					s_match_entry *entry = (s_match_entry *)next;
 					if (entry->id == 0)
 						goto bad;
-					byte users = entry->user_count;
-					if (users == 0 || users > 4)
+					if (entry->user_count == 0 || entry->user_count > 4)
 						goto bad;
 					left -= sizeof(s_match_entry);
 					next += sizeof(s_match_entry);
-					if (left < users * sizeof(s_match_user))
+					if (left < entry->user_count * sizeof(s_match_user))
 						goto bad;
-					for (byte j = 0; j < users; j++)
+					for (byte j = 0; j < entry->user_count; j++)
 					{
 						if (((s_match_user *)next)->id == 0)
 							goto bad;
@@ -819,7 +831,7 @@ HRESULT c_client::function_3ad8da(s_match_task *task)
 	case 0:
 		result = function_3c690d(&task->request);
 		if (result == 0)
-			return 0;
+			break;
 		if (FAILED(result))
 		{
 			if (result == 0x8007274c)
@@ -836,7 +848,7 @@ HRESULT c_client::function_3ad8da(s_match_task *task)
 		task->datagram_open = 0;
 		task->request.result = result;
 		task->state = 1;
-		break;
+		return result;
 	case 1:
 		result = task->request.result;
 		break;
@@ -850,18 +862,19 @@ HRESULT c_client::function_3ad8da(s_match_task *task)
 HRESULT c_client::function_3ad95a(s_match_task *task)
 {
 	HRESULT result;
+	byte *data;
+	dword length;
 	switch (task->state)
 	{
 	case 0:
 		if (task->request_open)
 		{
-			byte *data;
 			dword size;
 			qword start, end;
 			dword status;
 			result = function_3b065b(&task->request);
 			if (result == 0)
-				return 0;
+				break;
 			if (SUCCEEDED(result))
 				result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
 			else
@@ -875,28 +888,29 @@ HRESULT c_client::function_3ad95a(s_match_task *task)
 				task->request_open = 0;
 				memset(&task->request, 0, sizeof(task->request));
 				*task->flags = task->small_flags;
-				result = function_3c6669(2, task->data, task->small_size, task->data + task->small_size, 0x3ac8, 3, 1000, task->event, &task->request, (s_address *)&address, 0);
+				byte *body = task->data;
+				byte *reply = body + task->small_size;
+				result = function_3c6669(2, body, task->small_size, reply, 0x3ac8, 3, 1000, task->event, &task->request, (s_address *)&address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
-					return 0;
+					result = 0;
+					break;
 				}
 			}
 		}
 		else
 		{
-			byte *data;
-			dword size;
 			result = function_3c690d(&task->request);
 			if (result == 0)
-				return 0;
+				break;
 			if (FAILED(result))
 			{
 				if (result == 0x8007274c)
 					result = 0x8015b101;
 			}
 			else
-				result = function_3c65f4(&task->request, &data, &size);
+				result = function_3c65f4(&task->request, &data, &length);
 		}
 		if (task->datagram_open)
 		{
@@ -905,7 +919,7 @@ HRESULT c_client::function_3ad95a(s_match_task *task)
 		}
 		task->request.result = result;
 		task->state = 1;
-		break;
+		return result;
 	case 1:
 		result = task->request.result;
 		break;
@@ -974,9 +988,8 @@ HRESULT c_client::function_3adbb2(dword body_size, dword reply_size, match_callb
 	(*out)->request_open = 0;
 	(*out)->datagram_open = 0;
 	(*out)->billing = 0;
-	byte *data = (*out)->data;
-	*body = data;
-	*reply = data + body_size;
+	*body = (*out)->data;
+	*reply = (byte *)*body + body_size;
 	return 0;
 }
 
@@ -991,11 +1004,12 @@ HRESULT c_client::function_3adc57(const s_session *session, word seconds, dword 
 		return 0x80150005;
 	*out = 0;
 	s_match_task *task = 0;
-	s_match_body *body;
 	void *reply;
+	dword left;
 	s_address address;
-	dword billing = flags & 0x10;
+	s_match_body *body;
 	dword size = 0x1a;
+	dword billing = flags & 0x10;
 	if (billing)
 		size = 0x170;
 	HRESULT result = function_3ad723(&address, session->id);
@@ -1025,7 +1039,7 @@ HRESULT c_client::function_3adc57(const s_session *session, word seconds, dword 
 			size = 0x1a;
 			if (billing)
 			{
-				dword left = 0x156;
+				left = 0x156;
 				result = function_3afd37(15, event, &task->request, body->billing, &left, &task->billing);
 				if (FAILED(result))
 					goto done;

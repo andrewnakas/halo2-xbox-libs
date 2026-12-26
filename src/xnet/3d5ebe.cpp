@@ -45,21 +45,21 @@ void c_stack::function_3d5ebe()
 {
 	function_3d5e4b();
 	volatile dword *chip = &CHIP(0);
-	CHIP(0x144) = 0x10;
+	chip[0x144 / 4] = 0x10;
 	KeStallExecutionProcessor(10);
-	CHIP(0x144) = 0;
+	chip[0x144 / 4] = 0;
 	KeStallExecutionProcessor(10);
-	CHIP(0x184) = 0;
-	CHIP(0x4) = 0;
-	CHIP(0x200) = 0;
-	CHIP(0x8) = 0;
-	CHIP(0x100) = 0;
-	CHIP(0x104) = 0;
-	CHIP(0x10c) = 0;
-	CHIP(0x110) = 0;
-	CHIP(0x88) = CHIP(0x88);
-	CHIP(0x98) = CHIP(0x98);
-	CHIP(0x180) = CHIP(0x180);
+	chip[0x184 / 4] = 0;
+	chip[0x4 / 4] = 0;
+	chip[0x200 / 4] = 0;
+	chip[0x8 / 4] = 0;
+	chip[0x100 / 4] = 0;
+	chip[0x104 / 4] = 0;
+	chip[0x10c / 4] = 0;
+	chip[0x110 / 4] = 0;
+	chip[0x88 / 4] = chip[0x88 / 4];
+	chip[0x98 / 4] = chip[0x98 / 4];
+	chip[0x180 / 4] = chip[0x180 / 4];
 	chip[0] = chip[0];
 }
 
@@ -73,8 +73,7 @@ byte c_stack::function_3d5f3c()
 void c_stack::function_3d5f55(long, long first)
 {
 	CHIP(0x188);
-	long update = first == 0;
-	dword link = PhyGetLinkState((BOOLEAN)update);
+	dword link = ((dword (__stdcall *)(long))PhyGetLinkState)(first == 0);
 	if (first == 0)
 	{
 		if (link == chip_link)
@@ -138,9 +137,11 @@ void c_stack::function_3d607a()
 		if ((control & 0x10000) && (!(control & 0x40000000) || (control & 0x3f800000) == 0x20000000) && (flags & 0x1000))
 		{
 			byte *data = (byte *)(block->address - physical_offset);
-			dword packet_flags = 0;
 			dword type = ((s_ethernet_header *)data)->type;
 			dword size = control & 0xffff;
+			dword packet_flags = 0;
+			byte *start = data;
+			s_ethernet_header *header;
 			if ((control & 0x60040000) == 0x60040000 && size > 0)
 				size--;
 			if (size >= 42)
@@ -151,12 +152,14 @@ void c_stack::function_3d607a()
 					if (*(dword *)(data + 14) != 0x3aaaa || *(word *)(data + 18) != 0)
 						goto next;
 					type = *(word *)(data + 20);
-					memcpy(data + 8, data, 12);
 					data += 8;
+					memcpy(data, start, 12);
 					size -= 8;
-					((s_ethernet_header *)data)->type = (word)type;
+					header = (s_ethernet_header *)data;
+					header->type = (word)type;
 				}
-				s_ethernet_header *header = (s_ethernet_header *)data;
+				else
+					header = (s_ethernet_header *)start;
 				data += sizeof(*header);
 				size -= sizeof(*header);
 				if (*(dword *)&header->destination.bytes[0] == 0xffffffff && *(word *)&header->destination.bytes[4] == 0xffff)
@@ -212,8 +215,8 @@ void c_stack::function_3d62a0(s_packet *packet)
 		return;
 	}
 	byte *data = packet->function_3d03ea();
-	s_chip_block *block = next_send;
 	dword size = raw_size(packet);
+	s_chip_block *block = next_send;
 	chip_packets.function_3cfe92(packet);
 	MmLockUnlockBufferPages(data, size, 0);
 	block->address = MmGetPhysicalAddress(data);
@@ -259,10 +262,11 @@ void c_stack::function_3d63fb(const s_mac *wanted)
 	}
 	else
 	{
+		s_mac *current = &mac;
 		s_mac copy = own_mac;
 		if (wanted != 0 && (*(const dword *)&wanted->bytes[0] != 0 || *(const word *)&wanted->bytes[4] != 0) && !(wanted->bytes[0] & 1))
 			copy = *wanted;
-		if (memcmp(&mac, &copy, 6) != 0)
+		if (memcmp(current, &copy, 6) != 0)
 		{
 			function_3d5e4b();
 			CHIP(0xa8) = *(dword *)&copy.bytes[0];
@@ -405,6 +409,9 @@ inline s_driver *installed_driver()
 
 long c_stack::function_3d6726(void *parameters_)
 {
+	volatile dword *chip = &CHIP(0);
+	dword size, type;
+	byte random, seed;
 	long result = function_3d087b(parameters_);
 	if (result < 0)
 		return result;
@@ -434,22 +441,25 @@ long c_stack::function_3d6726(void *parameters_)
 		KeInitializeDpc(&chip_dpc, function_3d671a, this);
 		KeInitializeInterrupt(&data_484850, (PKSERVICE_ROUTINE)function_3d606e, this, chip_vector, chip_irql, LevelSensitive, 1);
 		function_3d5ebe();
-		receive_count = parameters.field_7;
-		if (receive_count > 0x800 / sizeof(s_chip_block))
+		dword count = parameters.field_7;
+		receive_count = count;
+		if (count > 0x800 / sizeof(s_chip_block))
 			receive_count = 0x800 / sizeof(s_chip_block);
-		max_send_count = parameters.max_sends + 1;
-		if (max_send_count > 0x800 / sizeof(s_chip_block))
+		count = parameters.max_sends + 1;
+		max_send_count = count;
+		if (count > 0x800 / sizeof(s_chip_block))
 			max_send_count = 0x800 / sizeof(s_chip_block);
 		// one page for the blocks, then 2048 bytes for each packet
-		s_chip_block *blocks = (s_chip_block *)MmAllocateContiguousMemoryEx((receive_count + 1 + 1) * 0x800, 0, 0xffffffff, 0, 4);
+		dword total = (receive_count + 2) * 0x800;
+		s_chip_block *blocks = (s_chip_block *)MmAllocateContiguousMemoryEx(total, 0, 0xffffffff, 0, 4);
 		if (blocks == 0)
 			return NET_ERROR(k_error_no_buffers);
 		memset(blocks, 0, 0x1000);
 		physical_offset = MmGetPhysicalAddress(blocks) - (dword)blocks;
-		first_send = done_send = next_send = blocks;
+		next_send = done_send = first_send = blocks;
 		last_send = blocks + max_send_count - 1;
 		max_send_count--;
-		first_receive = next_receive = blocks + 0x800 / sizeof(s_chip_block);
+		next_receive = first_receive = blocks + 0x800 / sizeof(s_chip_block);
 		last_receive = first_receive + receive_count - 1;
 		dword address = (dword)blocks + physical_offset + 0x1002;
 		for (s_chip_block *block = first_receive; block <= last_receive; block++)
@@ -458,52 +468,48 @@ long c_stack::function_3d6726(void *parameters_)
 			block->control = k_receive_control;
 			address += 0x800;
 		}
-		dword type, size;
 		if (FAILED(ExQueryNonVolatileSetting_2d6f9c(0x101, &type, &own_mac, 6, &size)) || size != 6)
 		{
-			byte random;
 			function_3d038e(&random, 1);
 			own_mac.bytes[1] = 0x50;
 			own_mac.bytes[2] = 0xf2;
 			own_mac.bytes[5] = random & 0x3e;
 		}
 		chip_speed = 100;
-		CHIP(0xa8) = *(dword *)&own_mac.bytes[0];
-		CHIP(0xac) = *(word *)&own_mac.bytes[4];
-		CHIP(0xb8) = 0xffffffff;
-		CHIP(0xbc) = 0xffff;
-		CHIP(0xb0) = 0xffffffff;
-		CHIP(0xb4) = 0xffff;
+		chip[0xa8 / 4] = *(dword *)&own_mac.bytes[0];
+		chip[0xac / 4] = *(word *)&own_mac.bytes[4];
+		chip[0xb8 / 4] = 0xffffffff;
+		chip[0xbc / 4] = 0xffff;
+		chip[0xb0 / 4] = 0xffffffff;
+		chip[0xb4 / 4] = 0xffff;
 		mac = own_mac;
-		CHIP(0x90) = 0x5ee;
-		CHIP(0x8c) = 0x7f0020;
-		CHIP(0x80) = 0x3b0f3e;
-		byte seed;
+		chip[0x90 / 4] = 0x5ee;
+		chip[0x8c / 4] = 0x7f0020;
+		chip[0x80 / 4] = 0x3b0f3e;
 		function_3d038e(&seed, 1);
-		if (seed == 0)
-			seed++;
-		CHIP(0x9c) = seed | 0x7f00;
-		CHIP(0xa0) = 0x16070f;
-		CHIP(0xa4) = 0x16;
-		CHIP(0x100) = (dword)first_send + physical_offset;
-		CHIP(0x104) = (dword)first_receive + physical_offset;
-		CHIP(0x108) = ((receive_count - 1) << 16) | max_send_count;
-		CHIP(0x140) = 0x300010;
-		CHIP(0x13c) = 0x300010;
-		CHIP(0x188) = 0x1040000;
-		CHIP(0x18c) = 0x105;
+		seed += seed == 0;
+		chip[0x9c / 4] = seed | 0x7f00;
+		chip[0xa0 / 4] = 0x16070f;
+		chip[0xa4 / 4] = 0x16;
+		chip[0x100 / 4] = (dword)first_send + physical_offset;
+		chip[0x104 / 4] = *(volatile dword *)&physical_offset + (dword)first_receive;
+		chip[0x108 / 4] = ((receive_count << 16) - 0x10000) | max_send_count;
+		chip[0x140 / 4] = 0x300010;
+		chip[0x13c / 4] = 0x300010;
+		chip[0x188 / 4] = 0x1040000;
+		chip[0x18c / 4] = 0x105;
 		KeStallExecutionProcessor(50);
 		result = PhyInitialize(0, 0);
 		if (result < 0)
 			return result;
-		CHIP(0x188) |= 0x100000;
+		chip[0x188 / 4] |= 0x100000;
 		KeStallExecutionProcessor(50);
 		function_3d5f55(0, 1);
 		function_3d5e23();
-		CHIP(0x180) = CHIP(0x180);
-		CHIP(0x0) = CHIP(0x0);
-		CHIP(0x184) = 8;
-		CHIP(0x4) = 0x5f;
+		chip[0x180 / 4] = chip[0x180 / 4];
+		chip[0x0 / 4] = chip[0x0 / 4];
+		chip[0x184 / 4] = 8;
+		chip[0x4 / 4] = 0x5f;
 		if (!KeConnectInterrupt(&data_484850))
 			return 0xc000016e;
 		HalRegisterShutdownNotification(&shutdown, 1);
@@ -518,34 +524,39 @@ extern "C" unsigned int __cdecl strlen(const char *);
 // "www.name.com" becomes 3 "www" 4 "name" 3 "com" 0
 long s_wire_name::function_3d6b06(const char *name)
 {
+	long good = 0;
+	byte *label = labels;
 	dword size = strlen(name);
 	if (size + 2 <= 255)
 	{
-		labels[0] = '.';
-		memcpy(labels + 1, name, size + 1);
-		byte *label = labels;
-		while (*label != 0)
+	labels[0] = '.';
+	memcpy(labels + 1, name, size + 1);
+	while (*label != 0)
+	{
+		byte *end = label + 1;
+		while (*end != 0 && *end != '.')
+			end++;
+		dword count = end - label - 1;
+		if (count > 63)
 		{
-			byte *end = label + 1;
-			while (*end != 0 && *end != '.')
-				end++;
-			dword count = end - label - 1;
-			if (count > 63)
-			{
-				*end = 0;
-				goto failed;
-			}
-			if (count == 0 && *end != 0)
-				goto failed;
-			*label = (byte)count;
-			label = end;
+			*end = 0;
+			goto failed;
 		}
-		if (labels[0] != 0)
-			return 1;
+		if (count == 0 && *end != 0)
+			goto failed;
+		*label = (byte)count;
+		label = end;
+	}
+	if (labels[0] != 0)
+		good = 1;
 	}
 failed:
-	labels[0] = 0;
-	return 0;
+	if (good == 0)
+	{
+		labels[0] = 0;
+		return 0;
+	}
+	return 1;
 }
 
 // a part that starts with two set bits points back to an earlier place; returns the end of the name in the message
@@ -598,17 +609,17 @@ dword s_wire_name::function_3d6c63()
 	return size;
 }
 
+struct s_label { byte size; char text[1]; __forceinline const s_label *next() const { return (const s_label *)(text + size); } __forceinline bool last() const { return size == 0; } };
 long s_wire_name::function_3d6c7a(const byte *other)
 {
-	const byte *label = labels;
-	while (*label != 0)
+	const s_label *a = (const s_label *)labels;
+	const s_label *b = (const s_label *)other;
+	while (!a->last() && !b->last())
 	{
-		if (*other == 0)
-			break;
-		if (*label != *other || _strnicmp((const char *)label + 1, (const char *)other + 1, *label) != 0)
+		if (a->size != b->size || _strnicmp(a->text, b->text, a->size) != 0)
 			return 0;
-		label += *label + 1;
-		other += *other + 1;
+		a = a->next();
+		b = b->next();
 	}
 	return 1;
 }
@@ -669,7 +680,7 @@ void c_stack::function_3d6d6b(s_lookup *lookup)
 		function_3d6cc7(lookup, 11001);
 		return;
 	}
-	dword server = field_8e0[lookup->tries % count].value;
+	s_ip_address server = field_8e0[lookup->tries % count];
 	dword size = lookup->name->function_3d6c63();
 	s_packet *packet = function_3d0732('uTEN', 0x10040003, size + 16, 0, 0, 0);
 	if (packet == 0)
@@ -680,9 +691,9 @@ void c_stack::function_3d6d6b(s_lookup *lookup)
 	s_name_message *message = (s_name_message *)(udp + 1);
 	memset(message, 0, sizeof(*message));
 	message->id = lookup->id;
+	byte *question = (byte *)(message + 1);
 	message->flags = _byteswap_ushort(0x100);
 	message->question_count = _byteswap_ushort(1);
-	byte *question = (byte *)(message + 1);
 	memcpy(question, lookup->name, size);
 	question += size;
 	((word *)question)[0] = _byteswap_ushort(1);
@@ -709,13 +720,12 @@ void c_stack::function_3d6e80(s_packet *packet, s_udp_header *udp, dword size)
 			break;
 	if (lookup == 0 || !lookup->waiting)
 		return;
-	word code = flags & 0xf;
-	if (code == 3)
+	if ((flags & 0xf) == 3)
 	{
 		function_3d6cc7(lookup, 11001);
 		return;
 	}
-	if (code != 0)
+	if ((flags & 0xf) != 0)
 		return;
 	const byte *end = (const byte *)message + size;
 	const byte *part = (const byte *)(message + 1);
@@ -728,7 +738,7 @@ void c_stack::function_3d6e80(s_packet *packet, s_udp_header *udp, dword size)
 	part += 4;
 	if (!name.function_3d6c7a(lookup->name->labels))
 		return;
-	dword found = 0;
+	long found = 0;
 	for (word answers = _byteswap_ushort(message->answer_count); answers > 0; answers--)
 	{
 		part = name.function_3d6b8c(message, end, part);
@@ -745,7 +755,7 @@ void c_stack::function_3d6e80(s_packet *packet, s_udp_header *udp, dword size)
 		if (_byteswap_ushort(type) == 1 && _byteswap_ushort(kind) == 1 && content_size == 4)
 		{
 			lookup->result.addresses[found++] = *(const dword *)part;
-			if (found == 8)
+			if (found - 8 == 0)
 				break;
 		}
 		part += content_size;
@@ -766,9 +776,15 @@ void c_stack::function_3d705c(s_timer *timer)
 		function_3d6d6b(lookup);
 }
 
-long c_stack::function_3d7084(long name, long event_, long out)
+__forceinline void stop_timer(s_timer *timer, timer_callback callback)
 {
-	void *event = (void *)event_;
+	timer->next = 0;
+	timer->time = 0xffffffff;
+	timer->callback = callback;
+}
+
+long c_stack::function_3d7084(long name, long event, long out)
+{
 	s_wire_name wire;
 	if (!wire.function_3d6b06((const char *)name))
 		return k_error_fault;
@@ -778,7 +794,8 @@ long c_stack::function_3d7084(long name, long event_, long out)
 		return k_error_no_buffers;
 	if (event != 0)
 	{
-		lookup->event = (KEVENT *)(ObReferenceObjectByHandle(event, &ExEventObjectType, &event) == 0 ? event : 0);
+		void *object;
+		lookup->event = ObReferenceObjectByHandle((HANDLE)event, &ExEventObjectType, &object) == 0 ? (KEVENT *)object : 0;
 		if (lookup->event == 0)
 		{
 			function_3d0265(lookup);
@@ -786,9 +803,9 @@ long c_stack::function_3d7084(long name, long event_, long out)
 		}
 	}
 	memcpy(lookup + 1, &wire, size);
-	lookup->name = (s_wire_name *)(lookup + 1);
 	lookup->id = _byteswap_ushort((word)increment(&packet_id));
-	lookup->timer.initialize(&c_stack::function_3d705c);
+	lookup->name = (s_wire_name *)(lookup + 1);
+	stop_timer(&lookup->timer, &c_stack::function_3d705c);
 	lookup->waiting = 1;
 	lookup->result.status = 0x2734;
 	*(s_lookup_result **)out = &lookup->result;

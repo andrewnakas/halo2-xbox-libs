@@ -477,16 +477,15 @@ HRESULT c_effects::function_37e229(byte *)
 		return result;
 	for (dword i = 0; i < layout->count; i++)
 	{
-		s_effect_entry *entry = &layout->entries[i];
-		result = function_383f1f(table + i * 8, code, entry->field_4, code, 0);
+		result = function_383f1f(table + i * 8, code, layout->entries[i].field_4, code, 0);
 		result = HRESULT_FROM_WIN32(result);
 		if (FAILED(result))
 			return result;
-		code += entry->field_4;
-		entry->field_0 += image->size - 0x17c6818;
-		entry->field_10 += 0xfe836000;
-		entry->data += ((long)0xfe82f9e8 / 4 - memory->program.field_4) * 4;
-		entry->field_18 += (dword)processor->scratch.address - 0xc000;
+		code += layout->entries[i].field_4;
+		layout->entries[i].field_0 += image->size - 0x17c6818;
+		layout->entries[i].field_10 += 0xfe836000;
+		*(dword **)&layout->entries[i].data += 0xffa0be7a - memory->program.field_4;
+		layout->entries[i].field_18 += (dword)processor->scratch.address - 0xc000;
 	}
 	memcpy(description, layout, size);
 	memory->program.command = 3;
@@ -554,14 +553,15 @@ c_effects::~c_effects()
 HRESULT c_effects::function_37e496(void *in, dword size, void **out)
 {
 	s_effect_memory *source = (s_effect_memory *)in;
+	s_effect_program *from = &source->program;
 	s_effect_program *program = &((s_effect_memory *)processor->memory->address)->program;
 	memset(program, 0, 0x18);
-	program->field_0 = source->program.field_0;
-	program->field_4 = source->program.field_4;
-	program->field_8 = source->program.field_8;
-	program->field_c = source->program.field_c;
-	program->field_14 = source->program.field_14;
-	processor->function_383d79(0x818, source->program.code, size - 0x818);
+	program->field_0 = from->field_0;
+	program->field_4 = from->field_4;
+	program->field_8 = from->field_8;
+	program->field_c = from->field_c;
+	program->field_14 = from->field_14;
+	processor->function_383d79(0x818, from->code, size - 0x818);
 	HRESULT result = function_37e229((byte *)in);
 	if (SUCCEEDED(result))
 	{
@@ -712,9 +712,7 @@ void c_processor::function_37e835()
 {
 	volatile dword *mark = (volatile dword *)data_387280[2].address;
 	dword tries = 100;
-	dword number = data_387104 + 1;
-	data_387104 = number;
-	*mark = ~number;
+	*mark = ~++data_387104;
 	function_384494(1);
 	APU(0x1324) = data_387280[2].physical;
 	APU(0x1334) = data_387104;

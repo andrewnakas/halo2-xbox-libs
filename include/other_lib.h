@@ -321,9 +321,10 @@ struct c_find_link : c_new_page_link
 // @symbol ??0c_find_link@@QAE@XZ 0x32f010
 // @symbol ??1c_find_link@@QAE@XZ 0x32f070
 
-struct c_page : c_find_link             // 0x3c bytes and the bit map
+struct c_public_find_link : c_find_link { c_list public_link; };
+
+struct c_page : c_public_find_link      // 0x3c bytes and the bit map
 {
-	c_list public_link;             // 0x18
 	byte *address;                  // 0x20
 	long size;                      // 0x24
 	long version;                   // 0x28
@@ -360,8 +361,8 @@ struct c_page : c_find_link             // 0x3c bytes and the bit map
 	static c_page *from_private_link(c_list *link) { return from_link(link, 0x10); }
 	static c_page *from_public_link(c_list *link) { return from_link(link, 0x18); }
 };
-// @symbol ??0c_page@@QAE@PAXPAUc_cache@@J1J@Z 0x32f0d0
 // @symbol ??1c_page@@QAE@XZ 0x32f6e0
+// @symbol ??0c_page@@QAE@PAXPAUc_cache@@J1J@Z 0x32f0d0
 
 // ---- buckets and caches
 

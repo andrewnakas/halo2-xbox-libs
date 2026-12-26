@@ -30,7 +30,7 @@ void __stdcall function_403280(s_patch *patch)
 		}
 		next = patch->next;
 		patch->next = -1;
-		if ((long)target < 0)
+		if (target & 0x80000000)
 			patch->target = target & ~0x40000000;
 		patch = (s_patch *)next;
 	}
@@ -50,15 +50,6 @@ dword __stdcall function_403360(dword argument, dword flags, dword place)
 	dword input;
 	switch (argument & 0xf)
 	{
-	case 0:
-combined:
-		input = 4;
-		break;
-	case 1:
-		input = 12;
-		if (flags & 0x10)
-			goto combined;
-		break;
 	case 2:
 	{
 		dword stage = flags & 3;
@@ -72,11 +63,21 @@ combined:
 		input = 1;
 		break;
 	case 4:
-		data_404fe0.flags |= 0x40;
+	{
+		dword changed = data_404fe0.flags | 0x40;
 		input = 5;
+		data_404fe0.flags = changed;
 		break;
+	}
 	case 5:
 		input = 13;
+		break;
+	case 1:
+		input = 12;
+		if (!(flags & 0x10))
+			break;
+	case 0:
+		input = 4;
 		break;
 	default:
 		__assume(0);

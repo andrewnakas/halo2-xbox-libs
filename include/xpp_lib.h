@@ -17,6 +17,7 @@ extern "C"
 #define LOBYTE(x) ((byte)(x))
 
 struct s_request;
+struct s_isochronous_buffer;
 struct s_host;
 struct c_node;
 struct s_unit;
@@ -68,6 +69,24 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 			};
 		} close;
 		dword state;              // 0x14
+		struct                    // open an isochronous endpoint
+		{
+			byte address;         // 0x14
+			byte number;          // 0x15
+			word packet_size;     // 0x16
+			word repeat;          // 0x18
+		} open_isochronous;
+		struct                    // a buffer for an isochronous endpoint
+		{
+			byte delay;           // 0x14
+			byte unknown_15[3];
+			s_isochronous_buffer *buffer;    // 0x18
+		} attach;
+		struct                    // start an isochronous endpoint
+		{
+			dword frame;          // 0x14
+			byte at_once;         // 0x18
+		} start;
 		struct                    // a transfer
 		{
 			dword length;         // 0x14
@@ -393,7 +412,9 @@ struct s_transfer_descriptor      // 0x20 bytes
 		dword value;
 		struct
 		{
-			dword unused : 18;
+			dword unused : 16;
+			dword isochronous : 1;
+			dword unused_17 : 1;
 			dword rounding : 1;
 			dword direction : 2;  // 0 setup, 1 out, 2 in
 			dword delay : 3;
@@ -435,7 +456,8 @@ struct s_isochronous_descriptor   // 0x40 bytes
 		struct
 		{
 			dword frame : 16;
-			dword unused : 5;
+			dword isochronous : 1;    // set by us, to tell the two kinds of descriptors apart
+			dword unused : 4;
 			dword delay : 3;
 			dword count : 3;
 			dword unused_27 : 1;
@@ -466,7 +488,27 @@ struct s_resources                // 0x28 bytes: where the host controller sits
 	KIRQL irql;                   // 0x24
 };
 
-struct s_port_changes { word current; word changed; };   // one bit per port of the root hub
+struct s_port_changes { word changed; word connected; };   // one bit per port of the root hub
+
+struct s_shared                   // what the controller reads and writes in memory
+{
+	dword periodic[32];           // 0x0: the first endpoint for each of 32 frames
+	word frame;                   // 0x80
+	word unknown_82;
+	dword done_head;              // 0x84
+};
+
+union s_frame_interval
+{
+	dword value;
+	struct
+	{
+		dword interval : 14;
+		dword unused : 2;
+		dword largest_packet : 15;
+		dword toggle : 1;
+	};
+};
 
 struct s_interval                 // 0x10 bytes: the endpoints polled every n frames
 {
@@ -482,7 +524,11 @@ struct s_host                     // 0x4e0 bytes
 {
 	volatile s_registers *registers;   // 0x0
 	dword resource;               // 0x4
-	void *hcca;                   // 0x8
+	union
+	{
+		void *hcca;               // 0x8
+		s_shared *shared;
+	};
 	s_interval intervals[64];     // 0xc: a tree, 0 = the root (every frame), 32..63 the leaves
 	s_endpoint *control_list;     // 0x40c
 	s_endpoint *bulk_list;        // 0x410
@@ -797,6 +843,115 @@ struct s_unit_globals
 extern s_unit_globals data_480fd8;
 
 
+// ---- communicators (the headset at a controller)
+
+struct s_media_packet             // 0x18 bytes
+{
+	byte *data;                   // 0x0
+	dword size;                   // 0x4
+	dword *done;                  // 0x8
+	dword *status;                // 0xc
+	void *context;                // 0x10
+	void *time;                   // 0x14
+};
+
+struct s_packet_entry : s_media_packet    // 0x1c bytes
+{
+	s_packet_entry *next;         // 0x18
+};
+
+struct s_packet_list
+{
+	s_packet_entry *first;
+	s_packet_entry *last;
+
+	void function_41085a(s_packet_entry *entry);
+	s_packet_entry *function_410876();
+};
+
+class c_communicator;
+
+struct s_voice_transfer           // 0x14 bytes: up to 8 frames in one descriptor
+{
+	c_communicator *owner;        // 0x0
+	s_packet_entry *packet;       // 0x4
+	byte *data;                   // 0x8
+	dword length;                 // 0xc: bytes of this packet
+	byte split;                   // 0x10: goes on in the next packet, uses the block
+	signed char phase;            // 0x11: at the first frame
+	byte bit;                     // 0x12: in the mask of idle transfers
+	byte last;                    // 0x13: ends the packet
+};
+
+struct s_voice_stream             // 0x380 bytes: what an open communicator needs
+{
+	union
+	{
+		s_packet_entry *entries;  // 0x0
+		s_voice_stream *next;
+	};
+	s_packet_list waiting;        // 0x4
+	s_packet_list free;           // 0xc
+	signed char frame_size;       // 0x14: bytes in a millisecond
+	signed char period;           // 0x15: one frame in so many has a sample more, 0 = none
+	signed char phase;            // 0x16
+	byte idle;                    // 0x17: one bit per transfer
+	s_voice_transfer transfers[2];    // 0x18
+	s_packet_entry *next_packet;  // 0x40: the second packet of a transfer
+	byte *next_data;              // 0x44
+	dword rest;                   // 0x48: bytes for it
+	byte block[0x304];            // 0x4c
+	KEVENT closed;                // 0x350
+	s_close_request close_request;    // 0x360
+	void *endpoint;               // 0x37c
+};
+
+// @symbol ??_7c_communicator@@6B@ 0x417544
+class c_communicator              // 0x1c bytes: one direction of a headset
+{
+public:
+	c_node *node;                 // 0x4
+	word packet_size;             // 0x8
+	byte number;                  // 0xa: of the endpoint
+	union
+	{
+		byte flags;               // 0xb
+		struct
+		{
+			byte connected : 1;
+			byte used : 1;
+			byte busy : 1;        // 4: somebody waits for a request
+			byte removed : 1;     // 8
+			byte input : 1;       // 0x10
+			byte open : 1;        // 0x20
+			byte closing : 1;     // 0x40
+			byte wide : 1;        // 0x80: another subclass, with other rates
+		};
+	};
+	long references;              // 0xc
+	void *callback;               // 0x10
+	void *context;                // 0x14
+	s_voice_stream *stream;       // 0x18
+
+	c_communicator() : node(0), packet_size(0), number(0), flags(0), references(0), callback(0), context(0), stream(0) {}
+	virtual dword __stdcall function_41058f();
+	virtual dword __stdcall function_4112dc();
+	virtual long __stdcall function_4105ab(dword *info);
+	virtual long __stdcall function_410603(dword *status);
+	virtual long __stdcall function_410e77(const s_media_packet *in, const s_media_packet *out);
+	virtual long __stdcall function_4105fe();
+	virtual long __stdcall function_4105f6();
+	long function_410646(byte rate, KIRQL irql);
+	long function_410755(byte rate, KIRQL irql);
+	long function_41088c(dword count, dword rate);
+	void function_4109de();
+	void function_410df6();
+	void function_411173();
+	void function_4111ce();
+};
+extern c_communicator data_4842b0[4];     // from the headset
+extern c_communicator data_484320[4];     // to the headset
+
 // ---- filling a request
 
 #define SET_OPEN_CONTROL(r) \
@@ -826,6 +981,12 @@ __forceinline void start_timer(KTIMER *timer, int64 time, KDPC *dpc)
 	LARGE_INTEGER due;
 	due.QuadPart = time;
 	KeSetTimer(timer, due, dpc);
+}
+
+// the controller counts 16 bits; bit 15 tells whether the high part is up to date
+__forceinline dword whole_frame(dword frame, dword high)
+{
+	return ((frame & 0x7fff) | high) + ((frame ^ high) & 0x8000);
 }
 
 extern c_nodes data_484090;
@@ -878,6 +1039,30 @@ void __stdcall function_40e179(s_request *request, void *node);
 void __stdcall function_40e19b(c_node *node);
 void __stdcall function_40e55b(c_node *node);
 void __stdcall function_40e62e(s_request *request, void *node);
+void __fastcall function_40eb31(s_host *host);
+dword __fastcall function_40ec9a(dword count, dword value);
+void __fastcall function_40ecb0(s_host *host, dword address, byte index);
+void __fastcall function_40f136(s_host *host);
+void __fastcall function_40f249(s_host *host, s_endpoint *endpoint, s_request *request);
+void __fastcall function_40f2c5(s_host *host, s_endpoint *endpoint);
+void __fastcall function_40f2f7(s_host *host, s_transfer_descriptor *descriptor);
+void __fastcall function_40f3eb(s_host *host, s_transfer_descriptor *descriptor);
+byte __fastcall function_40f497(s_host *host, dword frame);
+void __fastcall function_40f599(s_host *host, s_endpoint *endpoint);
+byte __fastcall function_40f5ef(s_host *host, dword frame);
+byte __fastcall function_40f676(s_host *host, dword frame);
+void *__stdcall function_40f866();
+s_transfer_descriptor *__stdcall function_40fec2(byte index);
+byte __stdcall function_40fee2(word count);
+byte __stdcall function_40ff01(word count);
+dword __fastcall function_40ff20(s_request *request, s_endpoint *endpoint);
+dword __fastcall function_40ff52(byte **buffer, dword *left, dword *count);
+void __fastcall function_40ff8c(s_host *host, s_endpoint *endpoint, s_request *request);
+void __fastcall function_40fa69(s_host *host, s_request *request);
+void __fastcall function_40fdd2(s_host *host, s_isochronous_descriptor *descriptor);
+void __fastcall function_41028a(s_host *host, s_endpoint *endpoint);
+void __fastcall function_4102dd(s_host *host);
+void __fastcall function_41032a(s_host *host);
 long __stdcall function_40dc12(s_host *host, s_request *request);
 long __stdcall function_40daa1(s_host *host, s_request *request);
 void __stdcall function_40b040(s_request *request);

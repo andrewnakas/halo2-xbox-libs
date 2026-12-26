@@ -122,20 +122,22 @@ bool c_page::multiple_new_32f3b0(long *actual, void **addresses, long requested)
 		for (; first_free < words; first_free++)
 		{
 			long word = first_free;
-			long bit = 0;
+			long base = word * 16;
+			dword &bits = vector[word];
 			dword mask = 0x80000000;
-			while ((vector[word] & 0xaaaaaaaa) != 0xaaaaaaaa)
+			long bit = 0;
+			while ((bits & 0xaaaaaaaa) != 0xaaaaaaaa)
 			{
 				for (; vector[word] & mask; mask >>= 2)
 					bit++;
 				if (bit < 16)
 				{
-					long index = word * 16 + bit;
+					long index = base + bit;
 					if (index >= cache->allocations)
 						break;
 					allocated++;
 					available--;
-					vector[word] |= mask;
+					bits |= mask;
 					if (available <= 0)
 						cache->remove_page_32f9f0(this);
 					addresses[requested - *actual - 1] = cache->address_of(address, index);
@@ -196,11 +198,11 @@ bool c_page::walk_32f5d0(s_allocation *allocation, c_find *find)
 		{
 			c_page *page = allocation->page;
 			long count = allocation->cache->allocations;
-			long i = allocation->index + (fresh ? 0 : 1);
-			for (; i < count; i++)
+			long start = allocation->index;
+			for (long i = fresh ? 0 : 1; start + i < count; i++)
 			{
 				bool exact;
-				void *found = page->cache->address_of(page->address, i);
+				void *found = page->cache->address_of(page->address, start + i);
 				allocation->address = found;
 				
 				long index = page->cache->index_of((byte *)allocation->address - page->address, &exact);
@@ -226,6 +228,7 @@ bool c_page::walk_32f5d0(s_allocation *allocation, c_find *find)
 	return false;
 }
 
+// what somebody remembers about the page is out of date
 c_page::~c_page()
 {
 	version++;

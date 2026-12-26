@@ -18,9 +18,10 @@ void __stdcall function_3ff920(s_device *device)
 	float most = as_float(data_407498[123]);
 	float size = as_float(data_407498[116]);
 	dword scaled = data_407498[119];
-	push_dword *push = start;
+	push_dword *push;
 	if (scaled == 0)
 	{
+		push = start;
 		size = size * device->field_964;
 		if (size < least)
 			size = least;
@@ -179,7 +180,7 @@ void __stdcall function_3ffe00(s_device *device, dword changed)
 				detail = -4096;
 			else if (detail > 4095)
 				detail = 4095;
-			dword border = states[12] < 0x19 ? states[10] : 0xc0000000;
+			dword border = states[12] >= 0x19 ? 0xc0000000 : states[10];
 			dword filter = data_4039c4[states[5] + minimum * 3] | detail & 0x1fff | magnify << 24 | border | kernel;
 			push_dword *push = begin_push(device);
 			push_2(push, 0x81b08 + i * 64, address, control);
@@ -201,10 +202,11 @@ void __stdcall function_400000(s_device *device)
 		float density = as_float(data_407498[96]);
 		dword kind = (data_407498[97] == 0) + 1;
 		dword formula;
+		float bias, scale;
 		if (data_407498[93] == 0)
 		{
-			start = 1.0f;
-			end = 1.0f;
+			bias = 1.0f;
+			scale = 1.0f;
 			formula = 0x2601;
 			kind = 0;
 		}
@@ -212,25 +214,27 @@ void __stdcall function_400000(s_device *device)
 		{
 			float slope = start != end ? 1.0f / (end - start) : 8192.0f;
 			formula = 0x2601;
-			start = end * slope + 1.0f;
-			end = -slope;
-		}
-		else if (data_407498[93] == 1)
-		{
-			start = 1.5f;
-			formula = 0x800;
-			end = density * -0.090168074f;
+			bias = end * slope + 1.0f;
+			scale = -slope;
 		}
 		else
 		{
-			start = 1.5f;
-			formula = 0x801;
-			end = density * -0.212330028f;
+			bias = 1.5f;
+			if (data_407498[93] == 1)
+			{
+				formula = 0x800;
+				scale = density * -0.090168074f;
+			}
+			else
+			{
+				formula = 0x801;
+				scale = density * -0.212330028f;
+			}
 		}
 		push_dword *push = begin_push(device);
 		push_2(push, 0x802a0, kind, 1);
 		push_1(push + 3, 0x4029c, formula);
-		push_3(push + 5, 0xc09c0, as_dword(start), as_dword(end), 0);
+		push_3(push + 5, 0xc09c0, as_dword(bias), as_dword(scale), 0);
 		if (device->pixel_shader != 0 && device->field_788 != 0)
 			device->put = push + 9;
 		else
@@ -256,9 +260,10 @@ void __stdcall function_400000(s_device *device)
 // where the colours of the material come from
 dword __stdcall function_4005c0()
 {
+	dword sources = 0;
 	if (data_407498[105] == 0)
-		return 0;
-	dword sources = data_407498[106];
+		return sources;
+	sources = data_407498[106];
 	sources = sources << 2 | data_407498[107];
 	sources = sources << 2 | data_407498[108];
 	sources = sources << 2 | data_407498[109];
@@ -296,45 +301,56 @@ struct s_light
 
 __forceinline s_material *materials_of(s_device *device) { return (s_material *)((byte *)device + 0xf00); }
 
-__forceinline void push_product(push_dword *push, const float *a, const float *b)
-{
-	((float *)push)[0] = a[0] * b[0];
-	((float *)push)[1] = a[1] * b[1];
-	((float *)push)[2] = a[2] * b[2];
-}
-
-__forceinline void push_three(push_dword *push, const float *a)
-{
-	((float *)push)[0] = a[0];
-	((float *)push)[1] = a[1];
-	((float *)push)[2] = a[2];
-}
-
 push_dword *__stdcall function_400660(push_dword *push, const s_light *light, dword sources, dword index)
 {
 	dword sides = data_4076cc;
-	const s_material *material = materials_of(data_407488);
+	s_device *device = data_407488;
+	const s_material *material = materials_of(device);
 	push[0] = (index + 0x4820) << 7;
 	for (;;)
 	{
 		if (!(sources & 0xc))
-			push_product(push + 1, material->ambient, light->ambient);
+		{
+			((float *)push)[1] = material->ambient[0] * light->ambient[0];
+			((float *)push)[2] = material->ambient[1] * light->ambient[1];
+			((float *)push)[3] = material->ambient[2] * light->ambient[2];
+		}
 		else
-			push_three(push + 1, light->ambient);
+		{
+			((float *)push)[1] = light->ambient[0];
+			((float *)push)[2] = light->ambient[1];
+			((float *)push)[3] = light->ambient[2];
+		}
 		if (!(sources & 0x30))
-			push_product(push + 4, material->diffuse, light->diffuse);
+		{
+			((float *)push)[4] = material->diffuse[0] * light->diffuse[0];
+			((float *)push)[5] = material->diffuse[1] * light->diffuse[1];
+			((float *)push)[6] = material->diffuse[2] * light->diffuse[2];
+		}
 		else
-			push_three(push + 4, light->diffuse);
+		{
+			((float *)push)[4] = light->diffuse[0];
+			((float *)push)[5] = light->diffuse[1];
+			((float *)push)[6] = light->diffuse[2];
+		}
 		if (!(sources & 0xc0))
-			push_product(push + 7, material->specular, light->specular);
+		{
+			((float *)push)[7] = material->specular[0] * light->specular[0];
+			((float *)push)[8] = material->specular[1] * light->specular[1];
+			((float *)push)[9] = material->specular[2] * light->specular[2];
+		}
 		else
-			push_three(push + 7, light->specular);
+		{
+			((float *)push)[7] = light->specular[0];
+			((float *)push)[8] = light->specular[1];
+			((float *)push)[9] = light->specular[2];
+		}
 		push += 10;
 		if (sides-- == 0)
 			break;
 		push[0] = (index + 0x9030) << 6;
 		sources >>= 8;
-		material = materials_of(data_407488) + 1;
+		material = materials_of(device) + 1;
 	}
 	return push;
 }
@@ -355,8 +371,9 @@ push_dword *__stdcall function_400900(push_dword *push)
 	((float *)push)[5] = d;
 	((float *)push)[6] = c + 1.0f - d;
 	push += 7;
-	for (; sides != 0; sides--)
+	while (sides != 0)
 	{
+		sides--;
 		power = materials_of(device)[1].power;
 		push[0] = 0x181e28;
 		function_3fd6b0(power, &a, &b);
@@ -372,8 +389,228 @@ push_dword *__stdcall function_400900(push_dword *push)
 	return push;
 }
 
+// light from everywhere, for each side
+push_dword *__stdcall function_400750(push_dword *push, dword sources)
+{
+	dword sides = data_4076cc;
+	const s_material *material = materials_of(data_407488);
+	dword color = data_407498[115];
+	dword base_method = 0xc0a10, factor_method = 0xc03a8, alpha_method = 0x403b4;
+	for (;;)
+	{
+		float red = (float)(color >> 16 & 0xff) * 0.003921569f;
+		float green = (float)(color >> 8 & 0xff) * 0.003921569f;
+		float blue = (float)(color & 0xff) * 0.003921569f;
+		float factor_red, factor_green, factor_blue;
+		if (sources & 0xc)
+		{
+			factor_red = red;
+			factor_green = green;
+			factor_blue = blue;
+			red = material->emissive[0];
+			green = material->emissive[1];
+			blue = material->emissive[2];
+		}
+		else if (sources & 3)
+		{
+			red = red * material->ambient[0];
+			green = green * material->ambient[1];
+			blue = blue * material->ambient[2];
+			factor_red = factor_green = factor_blue = 1.0f;
+		}
+		else
+		{
+			red = red * material->ambient[0] + material->emissive[0];
+			green = green * material->ambient[1] + material->emissive[1];
+			blue = blue * material->ambient[2] + material->emissive[2];
+			factor_red = factor_green = factor_blue = 0.0f;
+		}
+		((dword *)push)[0] = base_method;
+		((float *)push)[1] = red;
+		((float *)push)[2] = green;
+		((float *)push)[3] = blue;
+		((dword *)push)[4] = factor_method;
+		((float *)push)[5] = factor_red;
+		((float *)push)[6] = factor_green;
+		((float *)push)[7] = factor_blue;
+		((dword *)push)[8] = alpha_method;
+		((float *)push)[9] = material->diffuse[3];
+		push += 10;
+		if (sides-- == 0)
+			break;
+		material = materials_of(data_407488) + 1;
+		color = data_407498[114];
+		sources >>= 8;
+		base_method = 0xc17a0;
+		factor_method = 0xc17b0;
+		alpha_method = 0x417ac;
+	}
+	return push;
+}
+
+// room for the next light; the position is put back first
+__forceinline push_dword *next_push(s_device *device, push_dword *push)
+{
+	device->put = push;
+	if (push < device->limit)
+		return push;
+	return function_3faae0(data_408648 >> 1, data_408648);
+}
+
+void __stdcall function_400a20(s_device *device, dword changed)
+{
+	push_dword *push = begin_push(device);
+	const dword *lights = (const dword *)((byte *)device + 0x7ac);      // eight pointers, then the first enabled light and the colour sources
+	if (changed & 0x1000)
+	{
+		dword specular = data_407498[103] != 0 || (device->flags & 0x40) ? 1 : 0;
+		if (!(device->vertex_shader->flags & 0x12) && data_407498[102] != 0 && (device->field_1928 & ~0x10) != 1)
+		{
+			dword control = 1;
+			if (specular != 0)
+			{
+				if (data_407498[104] != 0 && lights[8] != 0)
+					control = 0x10001;
+				push = function_400900(push);
+			}
+			push_1(push, 0x40294, control);
+			push_1(push + 2, 0x40314, 1);
+			push_1(push + 4, 0x403b8, 1);
+			dword sources = function_4005c0();
+			((dword *)lights)[9] = sources;
+			push_1(push + 6, 0x40298, sources);
+			push = function_400750(push + 8, sources);
+		}
+		else
+		{
+			push_1(push, 0x40314, 0);
+			push_1(push + 2, 0x403b8, specular);
+			push_1(push + 4, 0x40294, 0x20001);
+			push += 6;
+		}
+	}
+	if (changed & 0xff8000)
+	{
+		dword sources = lights[9];
+		push_1(push, 0x403bc, lights[8]);
+		push += 2;
+		for (dword i = 0; i < 8; i++)
+		{
+			const s_light *light = ((const s_light *const *)lights)[i];
+			if (light == 0)
+				continue;
+			if (!(changed & (0x10000 << i)))
+			{
+				if (changed & 0x8000)
+					push = function_400660(next_push(device, push), light, sources, i);
+				continue;
+			}
+			push = function_400660(next_push(device, push), light, sources, i);
+			dword method = 0x41024 + i * 128;
+			if (light->kind == 3)
+			{
+				float direction[3], half[3];
+				function_3fd020(direction, (const float *)light + 27, 0.0f, device->matrices[0]);
+				function_3fcfe0(direction);
+				half[0] = direction[0];
+				half[1] = direction[1];
+				half[2] = direction[2] - 1.0f;
+				function_3fcfe0(half);
+				push[0] = method;
+				((float *)push)[1] = 1e30f;
+				push[2] = method + 0x140004;
+				((float *)push)[3] = half[0];
+				((float *)push)[4] = half[1];
+				((float *)push)[5] = half[2];
+				((float *)push)[6] = direction[0];
+				((float *)push)[7] = direction[1];
+				((float *)push)[8] = direction[2];
+				push += 9;
+			}
+			else
+			{
+				float position[3];
+				push[0] = method;
+				((float *)push)[1] = ((const float *)light)[19];
+				function_3fd020(position, light->position, 1.0f, device->matrices[0]);
+				push[2] = method + 0x140038;
+				((float *)push)[3] = position[0];
+				((float *)push)[4] = position[1];
+				((float *)push)[5] = position[2];
+				((float *)push)[6] = ((const float *)light)[21];
+				((float *)push)[7] = ((const float *)light)[22];
+				((float *)push)[8] = ((const float *)light)[23];
+				push += 9;
+				if (light->kind == 2)
+				{
+					float direction[3];
+					function_3fd020(direction, (const float *)light + 27, 0.0f, device->matrices[0]);
+					float scale = function_3fcf80(direction[2] * direction[2] + direction[1] * direction[1] + direction[0] * direction[0])
+						* ((const float *)light)[33];
+					push[0] = method + 0x18001c;
+					((float *)push)[1] = ((const float *)light)[30];
+					((float *)push)[2] = ((const float *)light)[31];
+					((float *)push)[3] = ((const float *)light)[32];
+					((float *)push)[4] = direction[0] * scale;
+					((float *)push)[5] = direction[1] * scale;
+					((float *)push)[6] = scale * direction[2];
+					((float *)push)[7] = ((const float *)light)[34];
+					push += 8;
+				}
+			}
+		}
+	}
+	device->put = push;
+}
+
+struct __declspec(align(16)) s_matrix { float m[16]; };
+
+__forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix)
+{
+	s_matrix inverse;
+	function_3fd180(matrix, inverse.m, data_4076d0 == 0);
+	push[0] = method;
+	memcpy((dword *)push + 1, inverse.m, 48);
+	return push + 13;
+}
+
+// world, view and projection
+void __stdcall function_400d90(dword changed, s_device *device)
+{
+	if ((int)changed < 0 || (device->vertex_shader->flags & 0x12) || (device->field_1928 & ~0x10) == 1)
+		return;
+	push_dword *push = begin_push(device);
+	s_matrix model;
+	function_3fd080(model.m, device->matrices[6], device->matrices[0]);
+	function_3fae60(push, 0x400480, (const dword (*)[4])model.m);
+	push += 17;
+	if (device->field_950 != 0 || data_407498[102] != 0)
+		push = push_inverse(push, 0x300580, model.m);
+	if (data_4076bc == 0)
+	{
+		s_matrix all;
+		function_3fd080(all.m, model.m, device->matrix_980);
+		function_3fae60(push, 0x400680, (const dword (*)[4])all.m);
+		device->put = push + 17;
+		return;
+	}
+	function_3fae60(push, 0x400680, (const dword (*)[4])device->matrix_980);
+	device->put = push + 17;
+	push = begin_push(device);
+	for (dword method = 0x4004c0; method < 0x400580; method += 0x40)
+	{
+		s_matrix world;
+		function_3fd080(world.m, (const float *)((byte *)device + method - 0x3ff6a0), device->matrices[0]);
+		function_3fae60(push, method, (const dword (*)[4])world.m);
+		push += 17;
+		if (device->field_950 != 0 || data_407498[102] != 0)
+			push = push_inverse(push, method - 0xfff00, world.m);
+	}
+	device->put = push;
+}
+
 void __stdcall function_3ffa80(s_device *device);
-s_device *__stdcall function_403400(s_device *device, dword changed);
+dword __stdcall function_403400(s_device *device, dword changed);
 void __stdcall function_4001f0(s_device *device);
 void __stdcall function_400a20(s_device *device, dword changed);
 void __stdcall function_400d90(dword changed, s_device *device);
@@ -386,7 +623,7 @@ void __stdcall function_400fa0()
 	if (changed & 0x100)
 		function_3ff920(device);
 	if (changed & 0x800)
-		changed = (dword)function_403400(device, changed);
+		changed = function_403400(device, changed);
 	if (changed & 0x4000)
 		function_3ffa80(device);
 	if (changed & 0xf)
@@ -416,29 +653,30 @@ void __stdcall function_401030(s_device *device, dword base)
 		return;
 	const s_shader *shader = device->vertex_shader;
 	device->field_20 = base;
-	const byte *numbers = (const byte *)data_475cb4 + (shader->flags & 0x10);
-	push_dword *push = begin_push(device);
+	const byte *numbers = (const byte *)((shader->flags & 0x10) + (dword)data_475cb4);
+	push_dword *start = begin_push(device);
+	push_dword *push = start;
 	if (changed & 0x10)
 	{
-		push[0] = 0x401760;
-		push++;
+		start[0] = 0x401760;
+		push = start + 1;
 		for (dword i = 0; i < 16; i++)
 		{
-			const s_shader::s_slot *slot = &shader->slots[numbers[i]];
-			*push++ = (data_408458[slot->stream].stride << 8) + slot->format;
+			dword number = numbers[i];
+			*push++ = (data_408458[shader->slots[number].stream].stride << 8) + shader->slots[number].format;
 		}
 	}
 	if (base == 0)
 	{
 		for (dword i = 0; i < 16; i++)
 		{
-			const s_shader::s_slot *slot = &shader->slots[numbers[i]];
-			if (slot->format != 2)
+			const s_shader *slots = (const s_shader *)((const byte *)shader + numbers[i] * 16);
+			if (slots->slots[0].format != 2)
 			{
-				const s_stream_source *stream = &data_408458[slot->stream];
+				const s_stream_source *stream = &data_408458[slots->slots[0].stream];
 				if (stream->buffer != 0)
 				{
-					push_1(push, 0x41720 + i * 4, stream->buffer->data + slot->offset + stream->offset);
+					push_1(push, 0x41720 + i * 4, stream->buffer->data + slots->slots[0].offset + stream->offset);
 					push += 2;
 				}
 			}
@@ -448,13 +686,13 @@ void __stdcall function_401030(s_device *device, dword base)
 	{
 		for (dword i = 0; i < 16; i++)
 		{
-			const s_shader::s_slot *slot = &shader->slots[numbers[i]];
-			if (slot->format != 2)
+			const s_shader *slots = (const s_shader *)((const byte *)shader + numbers[i] * 16);
+			if (slots->slots[0].format != 2)
 			{
-				const s_stream_source *stream = &data_408458[slot->stream];
+				const s_stream_source *stream = &data_408458[slots->slots[0].stream];
 				if (stream->buffer != 0)
 				{
-					push_1(push, 0x41720 + i * 4, stream->stride * base + stream->buffer->data + slot->offset + stream->offset);
+					push_1(push, 0x41720 + i * 4, stream->stride * base + stream->buffer->data + slots->slots[0].offset + stream->offset);
 					push += 2;
 				}
 			}
@@ -463,8 +701,6 @@ void __stdcall function_401030(s_device *device, dword base)
 	device->put = push;
 }
 
-extern dword data_408668, data_40869c;
-
 void __stdcall function_4011e0(dword width, dword height, dword format, dword data, dword pitch, s_surface *surface)
 {
 	function_3fde00(width, height, 1, 1, format, pitch, 0, 0, &surface->format, &surface->size);
@@ -472,36 +708,4 @@ void __stdcall function_4011e0(dword width, dword height, dword format, dword da
 	surface->lock = 0;
 	surface->data = data;
 	surface->parent = 0;
-}
-
-void __stdcall function_4015e0()
-{
-	if ((data_407488->field_8d8 & 0x10) && (data_40869c & 0x70) && data_408668 == 0xffffffff)
-	{
-		data_408668 = data_407498[127];
-		switch (data_40869c >> 4 & 7)
-		{
-		case 1:
-			data_407498[127] = 1;
-			break;
-		case 2:
-			data_407498[127] = 2;
-			break;
-		case 3:
-			data_407498[127] = 4;
-			break;
-		case 4:
-			data_407498[127] = 0x80000000;
-			break;
-		case 5:
-			data_407498[127] = 0x80000001;
-			break;
-		case 6:
-			data_407498[127] = 0x80000002;
-			break;
-		case 7:
-			data_407498[127] = 0x80000004;
-			break;
-		}
-	}
 }

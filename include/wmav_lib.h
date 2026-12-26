@@ -205,6 +205,124 @@ typedef struct s_wmav_stream    // 0x24 bytes: the bit stream of a packet
 	int field_20;
 } s_wmav_stream;
 
+typedef struct s_wmav_bits      // 8 bytes: what a speech mode costs
+{
+	dword bits;                  // 0x0   of one frame
+	int field_4;                 // 0x4
+} s_wmav_bits;
+
+typedef struct s_wmav_mode_set  // 0x38 bytes: the modes a class of speech may use, cheapest first
+{
+	int level;                   // 0x0   the one in use
+	int field_4;                 // 0x4
+	int modes[12];               // 0x8   -1: none
+} s_wmav_mode_set;
+
+typedef struct s_wmav_rate_control // 0x13c bytes
+{
+	int field_0;                 // 0x0
+	float bits_per_sample;       // 0x4
+	int field_8;                 // 0x8
+	int field_c;                 // 0xc
+	int field_10;                // 0x10
+	int bits_per_part;           // 0x14
+	int levels[4];               // 0x18  one per class
+	int average_levels[4];       // 0x28
+	int field_38;                // 0x38
+	int field_3c;                // 0x3c  a mode
+	int counts[4];               // 0x40  parts of each class
+	int field_50;                // 0x50
+	int music_bits;              // 0x54  bits of a music superframe
+	int music_count;             // 0x58
+	s_wmav_mode_set sets[4];     // 0x5c
+} s_wmav_rate_control;
+
+typedef struct s_wmav_mode_choice // 0x14 bytes: modes to try for a frame
+{
+	word count;                  // 0x0
+	word modes[9];               // 0x2
+} s_wmav_mode_choice;
+
+typedef struct s_wmav_memory    // 0x17b8 bytes: what the excitation search keeps from packet to packet
+{
+	float post_filter[0x307];    // 0x0   state of the post filter
+	float field_c1c[16];         // 0xc1c
+	float field_c5c[16];         // 0xc5c
+	float field_c9c[16];         // 0xc9c
+	float field_cdc[48];         // 0xcdc
+	float field_d9c[16];         // 0xd9c
+	float field_ddc[16];         // 0xddc
+	float field_e1c[8];          // 0xe1c
+	float field_e3c[0xa0];       // 0xe3c
+	float field_10bc[16];        // 0x10bc
+	float field_10fc[10];        // 0x10fc
+	float field_1124;            // 0x1124
+	word field_1128;             // 0x1128
+	word field_112a;             // 0x112a
+	float field_112c;            // 0x112c last pitch
+	word field_1130;             // 0x1130
+	word field_1132;             // 0x1132
+	float excitation[0x1a0];     // 0x1134
+	word field_17b4;             // 0x17b4 seed of the noise
+	word field_17b6;             // 0x17b6
+} s_wmav_memory;
+
+typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation is searched; add fields as they become known
+{
+	word order;                  // 0x0
+	dword samples_per_second;    // 0x4
+	word field_8;                // 0x8   samples of a frame
+	int field_c;                 // 0xc   samples of the old excitation
+	int max_lag;                 // 0x10
+	int min_lag;                 // 0x14
+	word field_18;               // 0x18
+	float field_1c;              // 0x1c
+	float *output;               // 0x20
+	float *input;                // 0x24
+	float *field_28;             // 0x28
+	float field_2c;              // 0x2c
+	float pitch;                 // 0x30
+	word type;                   // 0x34  class of the frame
+	float field_38[10];          // 0x38
+	float field_60[16];          // 0x60
+	float field_a0;              // 0xa0
+	word field_a4;               // 0xa4
+	word field_a6;               // 0xa6
+	float field_a8[0xa0];        // 0xa8
+	float field_328[16];         // 0x328
+	float field_368[16];         // 0x368
+	byte unknown_3a8[0x10];
+	word field_3b8;              // 0x3b8
+	float *field_3bc;            // 0x3bc
+	float *field_3c0;            // 0x3c0
+	float *field_3c4;            // 0x3c4
+	float *field_3c8;            // 0x3c8
+	float field_3cc[48];         // 0x3cc
+	float *field_48c;            // 0x48c
+	word seed;                   // 0x490
+	float field_494[8];          // 0x494
+	word field_4b4;              // 0x4b4
+	s_wmav_bits *mode_bits;      // 0x4b8
+	float excitation[0x240];     // 0x4bc
+	float field_dbc[0xa0];       // 0xdbc
+	byte unknown_103c[0x143a - 0x103c];
+	word pitches[1];             // 0x143a  one per part of the frame
+	word field_143c;             // 0x143c
+	byte unknown_143e[0x1458 - 0x143e];
+	word field_1458;             // 0x1458
+	byte unknown_145a[0x1468 - 0x145a];
+	word field_1468;             // 0x1468  0 no pitch, 2 pitch per part
+	byte unknown_146a[0x1474 - 0x146a];
+	word field_1474;             // 0x1474
+	byte unknown_1476[0x1988 - 0x1476];
+	int field_1988;              // 0x1988
+	byte unknown_198c[0x1998 - 0x198c];
+	byte packet[0x1388];         // 0x1998
+	int field_2d20;              // 0x2d20
+	int field_2d24;              // 0x2d24
+	byte unknown_2d28[0x3fa8 - 0x2d28];
+} s_wmav_search;
+
 typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 {
 	dword samples_per_second;       // 0x0
@@ -256,7 +374,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_4618;                 // 0x4618
 	word field_461c;                // 0x461c
 	byte unknown_461e[2];
-	int field_4620;                 // 0x4620  samples of a superframe
+	int field_4620;               // 0x4620  samples of a superframe
 	int field_4624;                 // 0x4624
 	int field_4628;                 // 0x4628
 	int field_462c;                 // 0x462c
@@ -278,17 +396,18 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	byte unknown_466c[4];
 	int field_4670;                 // 0x4670
 	byte unknown_4674[0x50];
-	void *rate_control;             // 0x46c4
-	byte unknown_46c8[0x3c];
+	s_wmav_rate_control *rate_control; // 0x46c4
+	s_wmav_mode_choice mode_choices[3]; // 0x46c8  one per frame
 	void *field_4704;               // 0x4704
-	void *field_4708;               // 0x4708
-	void *field_470c;               // 0x470c
-	void *field_4710;               // 0x4710
+	dword *field_4708;              // 0x4708  most bits for each frame
+	dword *field_470c;              // 0x470c  bits wanted for each frame
+	int *field_4710;                // 0x4710
 	byte unknown_4714[0x10];
 	int field_4724;                 // 0x4724
 	int field_4728;                 // 0x4728
 	float field_472c;               // 0x472c
-	byte unknown_4730[8];
+	int field_4730;                 // 0x4730
+	float field_4734;               // 0x4734  share of speech
 	dword input_size;                // 0x4738  samples, history included
 	dword input_count;              // 0x473c
 	int field_4740;                 // 0x4740
@@ -311,7 +430,8 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	float window[0x400];            // 0x47d8
 	word field_57d8;                // 0x57d8
 	word field_57da;                // 0x57da
-	byte unknown_57dc[0x28];
+	word field_57dc[10];            // 0x57dc  indices of the spectrum
+	word field_57f0[10];            // 0x57f0  their widths
 	float **field_5804;             // 0x5804
 	float **field_5808;             // 0x5808
 	float **field_580c;             // 0x580c
@@ -329,11 +449,11 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	float field_5944;               // 0x5944
 	float field_5948[5];           // 0x5948
 	float field_595c;               // 0x595c
-	void *field_5960;               // 0x5960
+	float *field_5960;              // 0x5960  pitch of each frame
 	byte unknown_5964[4];
-	void *field_5968;               // 0x5968
+	float *field_5968;              // 0x5968
 	byte *field_596c;               // 0x596c
-	void *field_5970;               // 0x5970
+	int *field_5970;                // 0x5970  class of each frame
 	int field_5974;                 // 0x5974
 	int field_5978;                 // 0x5978
 	int field_597c;                 // 0x597c
@@ -343,9 +463,9 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	float field_598c;               // 0x598c
 	byte unknown_5990[4];
 	int field_5994;                 // 0x5994  max_lag + 8
-	byte field_5998[0x17b8];        // 0x5998  state of the excitation search
-	void *field_7150;               // 0x7150
-	void *mode_bits;                // 0x7154
+	s_wmav_memory field_5998[1];    // 0x5998  state of the excitation search
+	s_wmav_search *field_7150;      // 0x7150  one, or four at 8000 Hz
+	s_wmav_bits *mode_bits;         // 0x7154  by mode
 	int field_7158;                 // 0x7158
 	float *field_715c;              // 0x715c
 	float *output;                  // 0x7160
@@ -367,14 +487,14 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	word field_71a4;                // 0x71a4
 	byte unknown_71a6[2];
 	int field_71a8;                 // 0x71a8
-	byte unknown_71ac[2];
+	word field_71ac;                // 0x71ac
 	word field_71ae;                // 0x71ae
-	byte unknown_71b0[0x2000];
+	float field_71b0[0x800];        // 0x71b0  end of the music
 	int field_91b0[32];             // 0x91b0
 	void *field_9230;               // 0x9230
 	byte unknown_9234[0x10];
 	dword field_9244;               // 0x9244  samples of a superframe
-	int field_9248;                 // 0x9248
+	int field_9248;               // 0x9248
 	int field_924c;                 // 0x924c
 	byte unknown_9250[4];
 	void *real_fft;                 // 0x9254

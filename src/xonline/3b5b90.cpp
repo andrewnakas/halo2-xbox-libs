@@ -231,6 +231,15 @@ s_friend *c_client::function_3b5465(s_friend_list *list, qword id)
 	return 0;
 }
 
+long c_client::function_3b5414(qword id)
+{
+	dword i;
+	for (i = 0; i < 4; i++)
+		if (states[i].id == id)
+			break;
+	return i;
+}
+
 HRESULT c_client::function_3b5b90(long user, s_friend *who)
 {
 	if (this == 0)
@@ -260,16 +269,20 @@ HRESULT c_client::function_3b5bd8(long user, s_user_id who)
 	body->target = who.id;
 	s_change *change;
 	if (states[user].changes == 0)
+	{
 		change = states[user].changes = (s_change *)function_3c20a0(sizeof(s_change), 0x8035);
+		if (change == 0)
+			return 0x8007000e;
+	}
 	else
 	{
 		s_change *last = states[user].changes;
 		while (last->next != 0)
 			last = last->next;
 		change = last->next = (s_change *)function_3c20a0(sizeof(s_change), 0x8035);
+		if (change == 0)
+			return 0x8007000e;
 	}
-	if (change == 0)
-		return 0x8007000e;
 	change->block = 1;
 	change->id = who.id;
 	function_2d61cb(blocked_task->event);
@@ -292,16 +305,20 @@ HRESULT c_client::function_3b5cf4(long user, s_user_id who)
 	body->target = who.id;
 	s_change *change;
 	if (states[user].changes == 0)
+	{
 		change = states[user].changes = (s_change *)function_3c20a0(sizeof(s_change), 0x8035);
+		if (change == 0)
+			return 0x8007000e;
+	}
 	else
 	{
 		s_change *last = states[user].changes;
 		while (last->next != 0)
 			last = last->next;
 		change = last->next = (s_change *)function_3c20a0(sizeof(s_change), 0x8035);
+		if (change == 0)
+			return 0x8007000e;
 	}
-	if (change == 0)
-		return 0x8007000e;
 	change->block = 0;
 	change->id = who.id;
 	function_2d61cb(blocked_task->event);
@@ -329,15 +346,19 @@ HRESULT c_client::function_3b5e30(s_task *task)
 			function_2d61cb(task->event);
 			break;
 		}
-		result = function_3b50bb(task);
-		if (result != 0)
+		else
 		{
-			if (result == 1 && blocked_task != 0)
-				result = function_3b065b(blocked_task);
-			function_2d61cb(task->event);
-			break;
+			result = function_3b50bb(task);
+			if (result != 0)
+			{
+				if (result == 1 && blocked_task != 0)
+					result = function_3b065b(blocked_task);
+				function_2d61cb(task->event);
+				goto finish;
+			}
+			else
+				task->state = 1;
 		}
-		task->state = 1;
 	case 1:
 		result = function_3b065b(blocked_file_task);
 		if (result != 0x1500f0)
@@ -381,6 +402,7 @@ HRESULT c_client::function_3b5e30(s_task *task)
 		done = 1;
 		break;
 	}
+finish:
 	if (SUCCEEDED(result) && !done)
 		result = 0;
 	else
@@ -399,7 +421,7 @@ HRESULT c_client::function_3b5fd4(s_task *task)
 	case 10:
 		result = function_3b065b(blocked_file_task);
 		if (result != 0x1500f0)
-			break;
+			goto finish;
 		for (i = 0; i < 4; i++)
 			if (states[i].changes != 0)
 			{
@@ -415,10 +437,9 @@ HRESULT c_client::function_3b5fd4(s_task *task)
 	case 3:
 		result = function_3b065b(blocked_file_task);
 		if (result != 0x1500f0)
-			break;
+			goto finish;
 		function_3b5123(task);
 		task->state = 7;
-		result = 0;
 		break;
 	case 7:
 		for (i = 0; i < 4; i++)
@@ -435,13 +456,13 @@ HRESULT c_client::function_3b5fd4(s_task *task)
 		if (result != 0)
 		{
 			function_2d61cb(task->event);
-			break;
+			goto finish;
 		}
 		task->state = 1;
 	case 1:
 		result = function_3b065b(blocked_file_task);
 		if (result != 0x1500f0)
-			break;
+			goto finish;
 		memset(&task->transfer, 0, sizeof(task->transfer));
 		task->transfer.buffer = task->list;
 		task->transfer.current = task->list;
@@ -459,12 +480,11 @@ HRESULT c_client::function_3b5fd4(s_task *task)
 		else
 			function_2d61cb(task->event);
 		task->state = 2;
-		result = 0;
 		break;
 	case 2:
 		result = function_3b065b(blocked_file_task);
 		if (result != 0x1500f0)
-			break;
+			goto finish;
 		{
 			s_blocked_list *list = task->list;
 			while (states[task->user].changes != 0)
@@ -484,19 +504,20 @@ HRESULT c_client::function_3b5fd4(s_task *task)
 		if (FAILED(result))
 			goto failed;
 		task->state = 10;
-		result = 0;
 		break;
 	}
-	if (FAILED(result))
+	result = 0;
+finish:
+	if (SUCCEEDED(result))
 	{
+done:
+		result = 0;
+		if ((task->requests == 0 && task->state == 7) || task->state == 12)
+			result = 0x1500f2;
+	}
+	else
 failed:
 		function_3b529e(task);
-		return result;
-	}
-done:
-	result = 0;
-	if ((task->requests == 0 && task->state == 7) || task->state == 12)
-		result = 0x1500f2;
 	return result;
 }
 
@@ -606,15 +627,13 @@ HRESULT c_client::function_3b647e(s_friend_list *list, dword index)
 
 HRESULT c_client::function_3b6554(void *, long user, long valid, s_message *message)
 {
-	word i = 0;
 	if (valid && message->type == 3)
 	{
 		s_friend_list *list = states[user].friends;
 		if (list != 0)
 		{
-			qword id = message->id;
-			for (; i < list->count; i++)
-				if (list->friends[i].id == id)
+			for (word i = 0; i < list->count; i++)
+				if (list->friends[i].id == message->id)
 				{
 					if (list->friends[i].flags & 0x8000000)
 					{
@@ -715,11 +734,11 @@ HRESULT c_client::function_3b67c2(s_friend_list *list, qword id, dword title, dw
 			list->count++;
 		list->friends[i].version = -1;
 	}
-	list->friends[i].session = session;
 	list->friends[i].id = id;
+	list->friends[i].flags = (list->friends[i].flags & 0xfc000000) | flags;
+	list->friends[i].session = session;
 	list->friends[i].title_id = title;
 	list->friends[i].data_size = (byte)size + (byte)more_size;
-	list->friends[i].flags = (list->friends[i].flags & 0xfc000000) | flags;
 	if (memcmp(&list->friends[i].session, &list->friends[i].invited_session, 8) != 0)
 		list->friends[i].flags &= ~0x8000000;
 	else if (memcmp(&list->friends[i].session, data_48482c, 8) != 0)
@@ -825,11 +844,11 @@ void c_client::function_3b6bf2(s_friend_list *list, qword id, dword title, qword
 	for (dword i = 0; i < list->count; i++)
 		if (list->friends[i].id == id)
 		{
-			list->friends[i].flags |= 0x8000000;
+			list->friends[i].session = session;
 			list->friends[i].field_20 = field_20;
 			list->friends[i].title_id = title;
-			list->friends[i].session = session;
 			list->friends[i].invited_session = session;
+			list->friends[i].flags |= 0x8000000;
 			function_3b647e(list, i);
 			break;
 		}

@@ -450,6 +450,7 @@ HRESULT prvSpeechDecoderInit(s_wmav_decoder *decoder, s_wmav_format *format)
 	HRESULT result;
 	short i;
 	int bits, count;
+	word frames;
 	float range;
 
 	if (decoder == 0 || format == 0 || decoder->ready)
@@ -510,7 +511,8 @@ HRESULT prvSpeechDecoderInit(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->field_6 = format->field_a;
 	decoder->field_8 = format->field_e;
 	decoder->field_a = format->field_10;
-	decoder->field_c = format->field_12;
+	frames = format->field_12;
+	decoder->field_c = frames;
 	decoder->field_e = format->field_18;
 	decoder->field_b4 = 1;
 	if (decoder->order == 10)

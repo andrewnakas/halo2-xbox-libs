@@ -27,7 +27,7 @@ struct s_secure_header            // UDP, then the index of the channel
 	dword index;                  // 0x8
 };
 
-struct s_server_request           // 0x18 bytes: 0x5802
+struct s_server_request           // 0x7c bytes: 0x5802
 {
 	s_attribute header;
 	word field_4;
@@ -35,6 +35,8 @@ struct s_server_request           // 0x18 bytes: 0x5802
 	dword index;                  // 0x8
 	s_block8 nonce;               // 0xc
 	dword field_14;
+	s_attribute number_header;    // 0x18
+	byte number[0x60];            // 0x1c
 };
 
 struct s_direct_request           // 0x20 bytes: 0x5808
@@ -149,11 +151,10 @@ void c_stack::function_3d2100(s_packet *packet, s_channel *channel, s_route **ro
 				if (packet->has_datagram() || packet->has_stream())
 				{
 					dword now = KeTickCount;
-					dword last = send_tick;
-					if ((long)(last - now) < 0)
-						last = now;
-					dword next = (packet->size + 26) * 8000 / send_rate;
-					next = last + next + 1;
+					dword next = send_tick;
+					if ((long)(next - now) < 0)
+						next = now;
+					next = next + (packet->size + 26) * 8000 / send_rate + 1;
 					if ((long)(next - send_ahead - now) < 0)
 						send_tick = next;
 					else
@@ -232,25 +233,27 @@ void c_stack::function_3d23ec(s_channel *channel)
 	s_attribute *attribute = (s_attribute *)(request + 1);
 	byte digest[20];
 	XcHMAC_2d6f96(session->key, 16, request, (byte *)attribute - (byte *)request, 0, 0, digest);
-	dword ticket_size = expected - 4;
-	s_block8 now;
-	if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
-		return;
-	channel->server.times[channel->server.count & 7] = now;
-	channel->server.count++;
-	attribute->type = 0x5882;
-	attribute->size = (word)(ticket_size + 4);
-	if (padding > 0)
 	{
-		padding += expected - attribute->size;
-		attribute = (s_attribute *)((byte *)attribute + attribute->size);
-		attribute->size = (word)padding;
-		attribute->type = 0x5886;
-		function_3d038e(attribute + 1, padding - 4);
+		dword ticket_size = expected - 4;
+		s_block8 now;
+		if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
+			return;
+		channel->server.times[channel->server.count & 7] = now;
+		channel->server.count++;
+		attribute->type = 0x5882;
+		attribute->size = (word)(ticket_size + 4);
+		if (padding > 0)
+		{
+			padding += expected - attribute->size;
+			s_attribute *filler = (s_attribute *)((byte *)attribute + attribute->size);
+			filler->size = (word)padding;
+			filler->type = 0x5886;
+			function_3d038e(filler + 1, padding - 4);
+		}
+		else
+			packet->size += (word)(attribute->size - expected);
+		function_3d1db3(packet, 0);
 	}
-	else
-		packet->size += (word)(attribute->size - expected);
-	function_3d1db3(packet, 0);
 }
 
 void c_stack::function_3d25bb(s_channel *channel)
@@ -262,7 +265,7 @@ void c_stack::function_3d25bb(s_channel *channel)
 	const byte *public_number = session->public_number;
 	dword expected = session->ticket_size + 4;
 	dword field_d8 = session->field_d8;
-	dword total = expected + sizeof(s_server_request) + 0x64;
+	dword total = expected + sizeof(s_server_request);
 	dword padding = total + 4 < 0x534 ? 0x534 - total : 0;
 	s_packet *packet = function_3d0732('qTEN', 0x40003, padding + total + 4, 0, 0, 0);
 	if (packet == 0)
@@ -275,7 +278,7 @@ void c_stack::function_3d25bb(s_channel *channel)
 	open->destination = k_port;
 	open->index = 0;
 	request->header.type = 0x5802;
-	request->header.size = sizeof(*request);
+	request->header.size = 0x18;
 	request->field_4 = 0;
 	request->to_gateway = 0;
 	if (server == channel)
@@ -283,32 +286,34 @@ void c_stack::function_3d25bb(s_channel *channel)
 	request->index = channel->address;
 	request->field_14 = field_d8;
 	request->nonce = channel->nonce;
+	s_attribute *number = &request->number_header;
+	number->type = 0x5880;
+	number->size = 0x64;
+	memcpy(request->number, public_number, sizeof(request->number));
 	s_attribute *attribute = (s_attribute *)(request + 1);
-	attribute->type = 0x5880;
-	attribute->size = 0x64;
-	memcpy(attribute + 1, public_number, 0x60);
-	attribute = (s_attribute *)((byte *)attribute + 0x64);
 	byte digest[20];
 	XcHMAC_2d6f96(session_key, 16, request, (byte *)attribute - (byte *)request, 0, 0, digest);
-	dword ticket_size = expected - 4;
-	s_block8 now;
-	if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
-		return;
-	channel->server.times[channel->server.count & 7] = now;
-	channel->server.count++;
-	attribute->type = 0x5882;
-	attribute->size = (word)(ticket_size + 4);
-	if (padding > 0)
 	{
-		padding += expected - attribute->size;
-		attribute = (s_attribute *)((byte *)attribute + attribute->size);
-		attribute->size = (word)padding;
-		attribute->type = 0x5886;
-		function_3d038e(attribute + 1, padding - 4);
+		dword ticket_size = expected - 4;
+		s_block8 now;
+		if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
+			return;
+		channel->server.times[channel->server.count & 7] = now;
+		channel->server.count++;
+		attribute->type = 0x5882;
+		attribute->size = (word)(ticket_size + 4);
+		if (padding > 0)
+		{
+			padding += expected - attribute->size;
+			s_attribute *filler = (s_attribute *)((byte *)attribute + attribute->size);
+			filler->size = (word)padding;
+			filler->type = 0x5886;
+			function_3d038e(filler + 1, padding - 4);
+		}
+		else
+			packet->size += (word)(attribute->size - expected);
+		function_3d1db3(packet, 0);
 	}
-	else
-		packet->size += (word)(attribute->size - expected);
-	function_3d1db3(packet, 0);
 }
 
 void c_stack::function_3d27a0(s_channel *channel, word type, const void *data, dword size, const void *more, dword more_size)
@@ -712,7 +717,7 @@ void c_stack::function_3d3236()
 void c_stack::function_3d3286(s_channel *channel, long direct)
 {
 	word online = channel->is_online;
-	if (online && logon_state < 6)
+	if (channel->is_online && logon_state < 6)
 		return;
 	dword size = sizeof(s_key_message) + 0x18;
 	if (!online)
@@ -750,12 +755,12 @@ void c_stack::function_3d3286(s_channel *channel, long direct)
 			invite.type = 0x5804;
 			invite.size = sizeof(invite);
 			invite.field_4 = 0;
-			invite.flags = 1;
 			invite.key_id = key->id;
 			invite.index = channel->address;
 			invite.nonce = channel->nonce;
 			invite.address = server->outside.address;
 			invite.port = *online_port(server);
+			invite.flags = 1;
 			function_3d0003(key->key, 16, &invite, 0x22, &invite + 1, 0, invite.digest, sizeof(invite.digest));
 			function_3d27a0(server, 0x5304, channel->console.online_id, sizeof(channel->console.online_id), &invite, invite.size);
 		}
@@ -773,8 +778,8 @@ void c_stack::function_3d3286(s_channel *channel, long direct)
 		open->destination = k_port;
 	}
 	open->index = 0;
-	s_security_key *key = channel->key;
 	s_key_message *message = (s_key_message *)(open + 1);
+	s_security_key *key = channel->key;
 	memset(message, 0, sizeof(*message));
 	message->field_4 = 0;
 	message->size = sizeof(*message);
@@ -801,16 +806,16 @@ void c_stack::function_3d3286(s_channel *channel, long direct)
 	}
 	function_3d038e(&message->vector, sizeof(message->vector));
 	function_3d0b83(1, key->cipher_key, sizeof(key->cipher_key), &message->vector, message->consoles, sizeof(message->consoles));
-	s_attribute *attribute = (s_attribute *)((byte *)message + message->size);
+	s_attribute *number = (s_attribute *)((byte *)message + message->size);
 	if (channel->flags & _channel_online)
-		attribute = (s_attribute *)message;
+		number = (s_attribute *)message;
 	else
 	{
-		attribute->type = 0x5880;
-		attribute->size = 0x64;
-		memcpy(attribute + 1, key->public_number, sizeof(key->public_number));
+		number->type = 0x5880;
+		number->size = 0x64;
+		memcpy(number + 1, key->public_number, sizeof(key->public_number));
 	}
-	attribute = (s_attribute *)((byte *)attribute + attribute->size);
+	s_attribute *attribute = (s_attribute *)((byte *)number + number->size);
 	attribute->type = 0x5881;
 	attribute->size = 0x18;
 	function_3d0003(key->key, 16, message, (byte *)attribute - (byte *)message, 0, 0, attribute + 1, 20);

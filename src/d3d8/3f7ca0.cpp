@@ -149,6 +149,71 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 	touch_resource(device, target);
 }
 
+extern const dword data_403f10[10];    // what each matrix changes in data_407490
+
+void __stdcall function_3f7ff0(dword index, const float *matrix)
+{
+	s_device *device = data_407488;
+	memcpy(device->matrices[index], matrix, 64);
+	data_407490 |= data_403f10[index];
+	if (index == 1)
+	{
+		if (matrix[10] != matrix[11] && matrix[10] != 0.0f)
+		{
+			device->field_93c = matrix[15] - matrix[14] / matrix[10] * matrix[11];
+			*(float *)&device->field_940 = (matrix[15] - matrix[14]) / (matrix[10] - matrix[11]) * matrix[11] + matrix[15];
+		}
+		else
+		{
+			device->field_93c = 0.0f;
+			*(float *)&device->field_940 = 1.0f;
+		}
+		device->flags &= ~2;
+		device->field_944 = 1.0f / *(float *)&device->field_940;
+		if (matrix[3] == 0.0f && matrix[7] == 0.0f && matrix[11] == 0.0f && ((const dword *)matrix)[15] == 0x3f800000)
+			device->flags |= 2;
+		function_3f6840();
+		function_3f6f40(device);
+	}
+}
+
+void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *rectangles);
+
+__forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
+
+void __stdcall function_3f8100(void *data)
+{
+	const s_viewport *viewport = (const s_viewport *)data;
+	s_device *device = data_407488;
+	if (viewport != 0)
+	{
+		const s_surface *surface = device->render_target;
+		if (surface == device->back_buffer)
+			surface = device->front_buffer;
+		dword left = larger(viewport->x, 0);
+		dword top = larger(viewport->y, 0);
+		dword right = viewport->x + viewport->width < surface->width() ? viewport->x + viewport->width : surface->width();
+		dword bottom = viewport->y + viewport->height < surface->height() ? viewport->y + viewport->height : surface->height();
+		dword most = device->field_954;
+		if ((dword)function_3fcf00((float)right * device->field_95c + 0.5f) > most)
+			right = function_3fcf00((float)most / device->field_95c);
+		most = device->field_958;
+		if ((dword)function_3fcf00((float)bottom * device->field_960 + 0.5f) > most)
+			bottom = function_3fcf00((float)most / device->field_960);
+		device->viewport_x = left;
+		device->viewport_width = right - left;
+		device->viewport_y = top;
+		device->viewport_height = bottom - top;
+		device->viewport_near = viewport->near_z;
+		device->viewport_far = viewport->far_z;
+		data_407490 |= 0x100;
+	}
+	function_3f8760(0, 0, 0);
+	function_3f6840();
+	push_dword *push = begin_push(device);
+	device->put = function_3f6190(device, push);
+}
+
 void __stdcall function_3f8320(dword stage, s_surface *texture)
 {
 	s_device *device = data_407488;

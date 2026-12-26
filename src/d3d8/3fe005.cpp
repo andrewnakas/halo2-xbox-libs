@@ -325,9 +325,10 @@ int s_miniport::function_3fe86a(dword index, dword offset)
 	s_registers *registers = this->registers;
 	dword saved;
 	function_3fe927(&saved);
+	dword address;
 	volatile dword *first = &REGISTER(registers, 0x100240 + index * 16);
-	dword address = index * 4 + 0x10 & 0x1ffc | 0xea0000;
 	volatile dword *second = &REGISTER(registers, 0x400900 + index * 16);
+	address = index * 4 + 0x10 & 0x1ffc | 0xea0000;
 	do
 	{
 		function_4022b8();

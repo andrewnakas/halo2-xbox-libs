@@ -293,8 +293,8 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 	int i, position;
 	dword size;
 
-	if (prvCheckConfig(&format->samples_per_second, &format->channels, &format->bytes_per_second, &format->field_a, &format->field_18, &format->field_28))
-		return WMAV_FAIL;
+	if (!prvCheckConfig(&format->samples_per_second, &format->channels, &format->bytes_per_second, &format->field_a, &format->field_18, &format->field_28))
+	{
 	rate = prvGetRateEntry(format->samples_per_second, format->channels, format->bytes_per_second);
 	if (rate == 0)
 		return WMAV_BAD_FORMAT;
@@ -304,50 +304,29 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 	tree = prvGetSpeechModeTreeInfo(format->samples_per_second, format->bytes_per_second, format->field_28);
 	if (tree == 0)
 		return WMAV_BAD_FORMAT;
-	if (format->field_a != rate->field_4)
-		return WMAV_FAIL;
-	if (format->field_10 != rate->layout->field_0)
-		return WMAV_FAIL;
-	if (format->field_12 != rate->layout->field_2)
-		return WMAV_FAIL;
-	if (format->field_14 != rate->layout->field_4)
-		return WMAV_FAIL;
-	if (format->field_16 != rate->layout->field_6)
-		return WMAV_FAIL;
-	if (format->field_1c != rate->field_14 * format->field_14 * format->field_12 * format->field_10)
-		return WMAV_FAIL;
-	if (format->field_e != 2)
-		return WMAV_FAIL;
-	if (format->field_20 != format->field_18)
-		return WMAV_FAIL;
-	if (format->field_18 > rate->field_14)
-		return WMAV_FAIL;
-	if ((format->flags & 1) != postfilter->field_8)
-		return WMAV_FAIL;
-	if (((format->flags >> 1) & 1) != postfilter->field_c)
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 2) & 0xf) != postfilter->field_10)
-		return WMAV_FAIL;
-	if (((format->flags >> 6) & 1) != postfilter->field_14)
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 7) & 0xf) != postfilter->field_18)
-		return WMAV_FAIL;
-	if (((format->flags >> 11) & 1) != (dword)(format->field_28 != 1))
-		return WMAV_FAIL;
-	if (((format->flags >> 12) & 1) != (dword)(rate->analysis->order == 16))
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 13) & 1) != rate->analysis->field_e)
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 14) & 1) != rate->analysis->field_c)
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 15) & 0xf) != format->field_18)
-		return WMAV_FAIL;
-	if (!(format->flags & 0x80000))
-		return WMAV_FAIL;
-	if (!(format->flags & 0x100000))
-		return WMAV_FAIL;
-	if ((word)((format->flags >> 21) & 7) != postfilter->field_1a)
-		return WMAV_FAIL;
+	if (format->field_a == rate->field_4
+		&& format->field_10 == rate->layout->field_0
+		&& format->field_12 == rate->layout->field_2
+		&& format->field_14 == rate->layout->field_4
+		&& format->field_16 == rate->layout->field_6
+		&& format->field_1c == rate->field_14 * format->field_14 * format->field_12 * format->field_10
+		&& format->field_e == 2
+		&& format->field_20 == format->field_18
+		&& format->field_18 <= rate->field_14
+		&& (format->flags & 1) == postfilter->field_8
+		&& ((format->flags >> 1) & 1) == postfilter->field_c
+		&& (word)((format->flags >> 2) & 0xf) == postfilter->field_10
+		&& ((format->flags >> 6) & 1) == postfilter->field_14
+		&& (word)((format->flags >> 7) & 0xf) == postfilter->field_18
+		&& ((format->flags >> 11) & 1) == (dword)(format->field_28 != 1)
+		&& ((format->flags >> 12) & 1) == (dword)(rate->analysis->order == 16)
+		&& (word)((format->flags >> 13) & 1) == rate->analysis->field_e
+		&& (word)((format->flags >> 14) & 1) == rate->analysis->field_c
+		&& (word)((format->flags >> 15) & 0xf) == format->field_18
+		&& (format->flags & 0x80000)
+		&& (format->flags & 0x100000)
+		&& (word)((format->flags >> 21) & 7) == postfilter->field_1a)
+	{
 	position = 0;
 	bits[0] = 0;
 	bits[1] = 0;
@@ -356,18 +335,18 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 		prvInsertBits((byte *)bits, position, tree->modes[i].field_2, 3);
 		position += 3;
 	}
-	if (format->mode_tree[0] != bits[0])
-		return WMAV_FAIL;
-	if (format->mode_tree[1] != bits[1])
-		return WMAV_FAIL;
-	if (format->field_30 != 0)
-		return WMAV_FAIL;
+	if (format->mode_tree[0] == bits[0]
+		&& format->mode_tree[1] == bits[1]
+		&& format->field_30 == 0)
+	{
 	if (prvBufferSizeBits(format->samples_per_second, format->bytes_per_second, format->field_a, format->field_18 + format->field_20 + 1,
 		format->field_12, 0, format->field_28 == 1, &size))
 		return WMAV_BAD_FORMAT;
-	if (format->field_2c != size)
-		return WMAV_FAIL;
-	return WMAV_OK;
+	return format->field_2c != size ? WMAV_FAIL : WMAV_OK;
+	}
+	}
+	}
+	return WMAV_FAIL;
 }
 
 void cFFT(float *a, float *b, int log_count, int inverse)

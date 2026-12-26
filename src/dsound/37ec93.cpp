@@ -434,6 +434,8 @@ void c_hardware_stream::function_37f5eb()
 		start_timer(1, 0, 0);
 }
 
+struct s_piece { dword address, value; };
+
 // cuts a packet into pieces of continuous memory and adds them to a part, as many as fit
 dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 {

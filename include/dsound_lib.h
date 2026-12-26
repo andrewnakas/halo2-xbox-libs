@@ -634,7 +634,11 @@ extern c_shared_heap *data_38710c;
 
 struct s_voice_registers                       // 0x80 bytes, a voice as the processor keeps it
 {
-	volatile dword field_00[32];
+	union
+	{
+		volatile dword field_00[32];
+		struct { dword unknown_00[31]; volatile dword next_number : 16; volatile dword : 16; };   // 0x7c, the voice after this one
+	};
 };
 extern s_voice_registers *data_3872b0;
 
@@ -827,8 +831,10 @@ public:
 
 	c_notifier() : entries(0), count(0) {}
 	long function_37f407(dword index);
+	void clear() { entries = 0; count = 0; }
 	void function_3808e4();
-	void function_381a92(dword voice);
+	void function_381a74(dword first, dword count);
+	void function_381a92(word voice);
 };
 
 struct s_voice_timer              // 0x20 bytes, see c_hardware_buffer
@@ -870,19 +876,63 @@ public:
 	union
 	{
 		dword field_14;           // 0x14, from here on values of voice registers
-		struct { dword : 16; dword channels : 5; dword : 6; dword stereo : 1; dword sample_size : 4; };
+		struct { dword : 16; dword channels : 5; dword : 4; dword loops : 1; dword : 1; dword stereo : 1; dword sample_size : 4; };
 	};
-	dword field_18;
-	dword field_1c;
-	dword field_20;
-	dword field_24;
-	dword field_28;
-	dword field_2c;
-	dword field_30;
-	dword field_34;
-	dword field_38;
-	dword field_3c;
-	dword field_40;
+	union
+	{
+		dword field_18;
+		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1; dword filter_mode : 2; dword filter_kind : 3; dword : 11; };
+	};
+	union
+	{
+		dword field_1c;
+		struct { dword envelope_2_delay : 12; dword envelope_2_attack : 12; dword envelope_pitch : 8; };
+	};
+	union
+	{
+		dword field_20;
+		struct { dword envelope_2_hold : 12; dword envelope_2_decay : 12; dword envelope_2_sustain : 8; };
+	};
+	union
+	{
+		dword field_24;
+		struct { dword envelope_delay : 12; dword envelope_attack : 12; dword envelope_filter : 8; };
+	};
+	union
+	{
+		dword field_28;
+		struct { dword envelope_hold : 12; dword envelope_decay : 12; dword envelope_sustain : 8; };
+	};
+	union
+	{
+		dword field_2c;
+		struct { dword lfo_delay : 15; dword : 1; dword lfo_2_delay : 15; dword : 1; };
+	};
+	union
+	{
+		dword field_30;
+		struct { dword envelope_2_release : 12; dword lfo_delta : 10; dword lfo_2_delta : 10; };
+	};
+	union
+	{
+		dword field_34;
+		struct { byte lfo_pitch, lfo_filter, lfo_volume, lfo_2_pitch; };
+	};
+	union
+	{
+		dword field_38;
+		struct { dword filter_0 : 16; dword filter_1 : 16; };
+	};
+	union
+	{
+		dword field_3c;
+		struct { dword filter_2 : 16; dword filter_3 : 16; };
+	};
+	union
+	{
+		dword field_40;
+		struct { dword : 24; dword envelope_mode : 4; dword envelope_2_mode : 4; };
+	};
 	s_list list_44;               // 0x44
 	s_list list_4c;               // 0x4c
 	s_list list_54;               // 0x54
@@ -930,7 +980,7 @@ public:
 	HRESULT function_381c23();
 	HRESULT function_381ce4();
 	HRESULT function_381d7c();
-	HRESULT function_382032();
+	void function_382032();
 	HRESULT function_3820b7();
 	HRESULT function_3821c4();
 };

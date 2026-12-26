@@ -30,18 +30,6 @@ void __fastcall function_409628(s_host *host);
 void __stdcall function_409689(s_host *host);
 void __stdcall function_409694(s_host *host);
 
-union s_frame_interval
-{
-	dword value;
-	struct
-	{
-		dword interval : 14;
-		dword unused : 2;
-		dword largest_packet : 15;
-		dword toggle : 1;
-	};
-};
-
 long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources)
 {
 	index--;
@@ -123,8 +111,8 @@ void __fastcall function_4093b3(s_host *host)
 		status.value = registers->root_port[i];
 		if (status.value & 1)
 		{
+			changes.connected |= mask;
 			changes.changed |= mask;
-			changes.current |= mask;
 		}
 		status.current = 0;
 		registers->root_port[i] = status.value;

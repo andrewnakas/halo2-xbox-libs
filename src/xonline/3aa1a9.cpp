@@ -921,10 +921,12 @@ HRESULT c_client::function_3aa54d(long user, s_context *context, dword count, co
 		body->user_count = (word)count;
 		body->kind = context->kind;
 		memset(body->name, 0, sizeof(body->name));
-		strncpy(body->name, function_3a0f6c()[user].name, sizeof(body->name));
+		s_user *me = function_3a0f6c();
+		strncpy(body->name, me[user].name, sizeof(body->name));
 		qword *ids = body->users;
+		const s_user_id *next = to;
 		for (dword i = 0; i < count; i++)
-			*ids++ = to[i].id;
+			*ids++ = (next++)->id;
 		if (context->attributes.count > 0)
 		{
 			memcpy(ids, &context->attributes, header);

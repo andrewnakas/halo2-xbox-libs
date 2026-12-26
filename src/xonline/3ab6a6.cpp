@@ -685,7 +685,7 @@ HRESULT c_client::function_3ac130(s_files_task *task)
 	if (!DuplicateHandle(0, data_466d54, 0, &file, 0, 0, 2))
 	{
 		result = LAST_ERROR();
-		goto done;
+		goto close;
 	}
 	if (!XcsWriteSignatureFile())
 	{
@@ -695,7 +695,7 @@ HRESULT c_client::function_3ac130(s_files_task *task)
 	if (!GetFileSizeEx(file, &size))
 	{
 		result = LAST_ERROR();
-		goto done;
+		goto close;
 	}
 	function_2d6f90(&task->folder_sha);
 	from = 0;
@@ -734,6 +734,7 @@ HRESULT c_client::function_3ac130(s_files_task *task)
 	task->step = 12;
 	result = 0;
 done:
+close:
 	if (file != (void *)-1)
 		CloseHandle(file);
 	return result;

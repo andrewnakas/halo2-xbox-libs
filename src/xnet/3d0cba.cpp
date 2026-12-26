@@ -730,10 +730,11 @@ void c_stack::function_3d1db3(s_packet *packet, s_route **cache)
 		if (online_state == 0x16)
 		{
 			packet->flags |= 0x80000;
-			s_ppp_header *header = (s_ppp_header *)packet->function_3d03ea();
-			header->ethernet.destination = ppp_mac;
-			header->ethernet.source = mac;
-			header->ethernet.type = ppp_type;
+			s_ethernet_header *ethernet = (s_ethernet_header *)packet->function_3d03ea();
+			struct s_ppp { byte version, code; word session, size, protocol; } *header = (s_ppp *)(ethernet + 1);
+			ethernet->destination = ppp_mac;
+			ethernet->source = mac;
+			ethernet->type = ppp_type;
 			header->version = 0x11;
 			header->code = 0;
 			header->session = ppp_session;

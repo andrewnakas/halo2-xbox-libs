@@ -85,7 +85,7 @@ float __stdcall function_380168(s_vector *vector)
 		return 0.0f;
 	if (3.4028235e+38f == vector->x || 3.4028235e+38f == vector->z)
 		return 3.4028235e+38f;
-	float distance = length(vector->x, vector->z);
+	float distance = (float)sqrt(vector->x * vector->x + vector->z * vector->z);
 	float scale = 1.0f / distance;
 	vector->x *= scale;
 	vector->z *= scale;
@@ -162,10 +162,12 @@ HRESULT c_page_pool::function_38029c(word count)
 s_pages *c_page_pool::function_380327(dword base, word count)
 {
 	s_pages *found = 0;
+	s_pages *range;
+	s_list *end;
 	if (largest && largest->count >= count)
 	{
-		s_pages *range;
-		for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
+		end = &ranges;
+		for (range = (s_pages *)end->next; range != (s_pages *)end; range = (s_pages *)range->entry.next)
 		{
 			if (!range->references && range->count >= count && (!found || range->count < found->count))
 				found = range;
@@ -184,7 +186,8 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 			if (found == largest)
 			{
 				largest = 0;
-				for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
+				end = &ranges;
+				for (range = (s_pages *)end->next; range != (s_pages *)end; range = (s_pages *)range->entry.next)
 				{
 					if (!range->references && (!largest || range->count > largest->count))
 						largest = range;
@@ -314,23 +317,29 @@ s_heap_block *c_shared_heap::function_380688(s_heap_block *block, s_heap_block *
 // shows memory of the title to the voices; memory that is shown already is only counted
 s_pages *c_page_pool::function_3806be(void *data, dword size)
 {
-	c_irql_lock lock;
-	dword base = (dword)data & ~0xfff;
-	word count = (word)((((dword)data & 0xfff) + size + 0xfff) >> 12);
+	c_irql_level level;
+	dword start = (dword)data;
+	dword count = ((start & 0xfff) + size + 0xfff) >> 12;
+	dword base = start & ~0xfff;
+	s_pages *found;
+	level.function_379c90();
 	for (s_pages *range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 	{
-		if (range->references && base == range->base && count == range->count)
+		if (range->references && base == range->base && (word)count == range->count)
 		{
 			range->references++;
-			return range;
+			found = range;
+			goto done;
 		}
 	}
-	s_pages *found = function_380327(base, count);
+	found = function_380327(base, (word)count);
 	if (found)
 	{
-		lock.function_379cb2();
-		function_380419(found->first, base, count);
+		level.function_379cb2();
+		function_380419(found->first, base, (word)count);
 	}
+done:
+	level.function_379cb2();
 	return found;
 }
 
@@ -502,135 +511,20 @@ void c_hardware_voice::function_380a5e()
 			memset(&data_3872b0[voices[i]], 0, sizeof(s_voice_registers));
 			data_3872b0[voices[i]].field_00[31] = voices[i];
 		}
-		notifier.entries = 0;
-		notifier.count = 0;
+		notifier.clear();
 		processor->function_37e7c8(this);
 		function_3824ea(&flags, 0x10);
 	}
 }
 
-// the numbers of the eight mix bins, those that are not used filled up with others
-void c_hardware_voice::function_380ae6(dword *bins, dword *more_bins)
-{
-	dword used[8];
-	dword count, i;
-	for (count = 0; count < settings->mixbin_count; count++)
-		used[count] = settings->mixbins[count];
-	for (dword mixbin = 0; count < 8; mixbin++)
-	{
-		for (i = 0; i < count; i++)
-		{
-			if (mixbin == used[i])
-				break;
-		}
-		if (i >= count)
-			used[count++] = mixbin;
-	}
-	*bins = 0;
-	for (i = 0; i < 3; i++)
-		*bins |= used[i] << i * 5;
-	for (; i < 6; i++)
-		*bins |= used[i] << i * 5 + 1;
-	*more_bins &= ~0x3ff;
-	for (; i < 8; i++)
-		*more_bins |= used[i] << i * 5 - 30;
-}
-
-inline long limit(long value, long low, long high) { return value < low ? low : value > high ? high : value; }
-
-// the volumes of the eight mix bins as the voices take them: 12 bits each, of the last two four bits in each value
-void c_hardware_voice::function_380b97(dword *volumes)
-{
-	dword values[8];
-	long placed = 0;
-	long all, front, rear, center, low;
-	if (settings->result_3d && (settings->flags & 0x1000000))
-	{
-		all = settings->result_3d->cone_volume + settings->result_3d->distance_volume;
-		all = limit(all, -10000, 0);
-		front = settings->result_3d->field_1c + settings->result_3d->field_14 + settings->result_3d->front_volume + all;
-		front = limit(front, -10000, 0);
-		rear = settings->result_3d->field_1c + settings->result_3d->rear_volume + all;
-		rear = limit(rear, -10000, 0);
-		center = settings->result_3d->field_1c + settings->result_3d->field_18 + settings->result_3d->front_volume + all;
-		center = limit(center, -10000, 0);
-		low = settings->result_3d->field_20 + all;
-		low = limit(low, -10000, 0);
-		placed = 1;
-	}
-	dword each = settings->mixbin_count / voice_count;
-	for (dword v = 0; v < voice_count; v++)
-	{
-		for (dword i = 0; i < 8; i++)
-		{
-			if (i >= v * each && i < (v + 1) * each)
-			{
-				values[i] = -(settings->volumes[settings->mixbins[i]] + settings->volume);
-				if (placed)
-				{
-					switch (settings->mixbins[i])
-					{
-					default:
-						values[i] -= all;
-						break;
-					case 6:
-					case 7:
-						values[i] -= front;
-						break;
-					case 8:
-					case 9:
-						values[i] -= rear;
-						break;
-					case 10:
-						values[i] -= low;
-						break;
-					case 2:
-						values[i] -= center;
-						break;
-					}
-				}
-				values[i] = values[i] * 64 / 100;
-				if (values[i] > 0xfff)
-					values[i] = 0xfff;
-			}
-			else
-				values[i] = 0xfff;
-		}
-		volumes[v] = values[1] << 20 | (values[7] & 0xf) << 16 | (values[0] & 0xfff) << 4 | values[6] & 0xf;
-		volumes[v + 3] = values[3] << 20 | (values[7] >> 4 & 0xf) << 16 | (values[2] & 0xfff) << 4 | values[6] >> 4 & 0xf;
-		volumes[v + 6] = values[5] << 20 | (values[7] >> 8 & 0xf) << 16 | (values[4] & 0xfff) << 4 | values[6] >> 8 & 0xf;
-	}
-}
-
-void c_hardware_voice::function_380deb(dword *pitch)
-{
-	long value;
-	if (settings->flags & 0x182000)
-		value = 0;
-	else
-	{
-		value = settings->pitch;
-		if (settings->result_3d && (settings->flags & 0x1000000))
-			value += settings->result_3d->doppler_pitch;
-		if (settings->output && settings->output->hardware)
-		{
-			c_hardware_buffer *output = settings->output->hardware;
-			value += output->settings->pitch;
-			if (output->settings->result_3d)
-				value += output->settings->result_3d->doppler_pitch;
-		}
-		value = limit(value, -32767, 8191);
-	}
-	*pitch = value << 16;
-}
-
 // which of the processor's lists the voice belongs into and after which other voice
 void c_hardware_voice::function_380e6d(byte *list, c_hardware_voice **after)
 {
-	if (settings->output && settings->output->hardware && (((c_hardware_voice *)settings->output->hardware)->settings->flags & 0x82000))
+	c_hardware_buffer *output;
+	if (settings->output && (output = settings->output->hardware) != 0 && (((c_hardware_voice *)output)->settings->flags & 0x82000))
 	{
 		*list = 2;
-		s_list *entry = settings->output->hardware->list_4c.prev;
+		s_list *entry = output->list_4c.prev;
 		if (&processor->active[2] == entry)
 			*after = 0;
 		else
@@ -639,17 +533,30 @@ void c_hardware_voice::function_380e6d(byte *list, c_hardware_voice **after)
 	else
 	{
 		if (settings->flags & 0x182000)
+		{
 			*list = 2;
+			*after = 0;
+		}
 		else if (settings->flags & 0x200010)
+		{
 			*list = 1;
+			*after = 0;
+		}
 		else
+		{
 			*list = 0;
-		*after = 0;
+			*after = 0;
+		} 
 	}
 }
 
 struct s_list_registers { dword top, current, next; };
 extern const s_list_registers data_38699c[3];
+
+inline void set_next(dword number, dword next)
+{
+	data_3872b0[number].field_00[31] = data_3872b0[number].field_00[31] & 0xffff0000 | next;
+}
 
 // takes the voice out of the list that the processor works through
 void c_hardware_voice::function_380ee1(long report)
@@ -687,8 +594,9 @@ void c_hardware_voice::function_380ee1(long report)
 		top = after_number;
 		APU(data_38699c[list_index].top) = after_number;
 	}
+	dword i;
 	long is_current = 0, is_next = 0;
-	for (dword i = 0; i < voice_count; i++)
+	for (i = 0; i < voice_count; i++)
 	{
 		if (current == voices[i])
 			is_current = 1;
@@ -715,10 +623,9 @@ void c_hardware_voice::function_380ee1(long report)
 	}
 	else if (is_next)
 	{
-		if (after)
-			next = after_number;
-		else
-			next = top;
+		if (!after)
+			after_number = top;
+		next = after_number;
 		APU(data_38699c[list_index].next) = next;
 	}
 	function_379c60(&list_4c);

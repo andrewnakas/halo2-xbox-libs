@@ -148,8 +148,9 @@ int nciDecodeSCMR3200(s_nci_codec *codec, s_nci_io *io, float *out)
 	float a[12];
 	word check;
 	dword position;
-	byte bits, request;
+	byte bits;
 	s_nelly_decoder *state;
+	float *from;
 	int result, i;
 
 	if (codec == 0 || codec->magic != 0xface)
@@ -195,15 +196,18 @@ int nciDecodeSCMR3200(s_nci_codec *codec, s_nci_io *io, float *out)
 	}
 	NellyFadeSC(state->fade, &params);
 	NellyDecodeSC(state, &params, io->input, &io->field_4, a, b);
-	request = voxGetDecReqDataFlagSC(state);
-	UpdateFadeStateSC(state->fade, request);
+	i = voxGetDecReqDataFlagSC(state);
+	UpdateFadeStateSC(state->fade, i);
 	if (state->field_80 != 0)
 	{
 		*out = params.gain;
+		from = b;
 		for (i = 0; i < 12; i++)
-			*++out = b[i];
+			out[i + 1] = *from++;
+		out += 13;
+		from = a;
 		for (i = 0; i < 12; i++)
-			*++out = a[i];
+			*out++ = *from++;
 	}
 	return 0;
 }

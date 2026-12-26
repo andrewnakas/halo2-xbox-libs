@@ -181,6 +181,7 @@ struct s_create_task : s_task     // 0x960 bytes
 {
 	byte reply_data[0x134];       // 0x1a0
 	s_team_properties team;       // 0x2d4
+	word unknown_95a[3];
 };
 
 struct s_team_index { qword id; dword flags; s_team_entry *entry; };
@@ -362,8 +363,8 @@ HRESULT c_client::function_3ae3c2(s_team_list *list, dword *count, s_user_id *te
 		{
 			n = list->reply_data.count;
 			memset(teams, 0, n * sizeof(s_user_id));
-			memset(list->index, 0, sizeof(list->index));
 			s_team_entry *entry = (s_team_entry *)list->reply_data.entries;
+			memset(list->index, 0, sizeof(list->index));
 			for (i = 0; i < n; i++)
 			{
 				teams[i].id = entry->id;
@@ -375,9 +376,10 @@ HRESULT c_client::function_3ae3c2(s_team_list *list, dword *count, s_user_id *te
 		*count = n;
 		if (n > 0)
 		{
+			long user = list->body->user;
 			s_message *messages;
 			dword message_count = 0;
-			function_3a8ea5(list->body->user, &messages, &message_count);
+			function_3a8ea5(user, &messages, &message_count);
 			if (message_count > 0)
 			{
 				for (i = 0; i < n; i++)
@@ -417,8 +419,8 @@ HRESULT c_client::function_3ae52a(s_member_list *list, dword *count, s_user_id *
 		{
 			n = list->reply_data.count;
 			memset(members, 0, n * sizeof(s_user_id));
-			memset(list->index, 0, sizeof(list->index));
 			s_member_entry *entry = (s_member_entry *)list->reply_data.entries;
+			memset(list->index, 0, sizeof(list->index));
 			for (i = 0; i < n; i++)
 			{
 				members[i].id = entry->id;
@@ -430,9 +432,10 @@ HRESULT c_client::function_3ae52a(s_member_list *list, dword *count, s_user_id *
 		*count = n;
 		if (n > 0)
 		{
+			long user = list->body->user;
 			s_message *messages;
 			dword message_count = 0;
-			function_3a8ea5(list->body->user, &messages, &message_count);
+			function_3a8ea5(user, &messages, &message_count);
 			if (message_count > 0)
 			{
 				for (i = 0; i < n; i++)
@@ -641,39 +644,40 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_blob *bl
 {
 	if (this == 0)
 		return 0x80150005;
-	HRESULT result = function_3a5e69("XOnlineTeamCreate", user);
-	if (FAILED(result))
-		return result;
-	s_user *its = &function_3a0f6c()[user];
-	if (its->no_teams)
-		return 0x80154005;
-	if (team == 0)
-		return 0x80070057;
-	result = function_3ae79c("XOnlineTeamCreate", team);
-	if (FAILED(result))
-		return result;
-
-	s_team_create *create;
+	s_user *its;
+	s_team_create *create = 0;
 	s_create_task *task;
 	s_team_body *body;
 	dword name_size, size_20, size_220, size_420;
 	byte *data;
 	const wchar *names[4];
-	create = (s_team_create *)function_3c20a0(sizeof(s_team_create), 0x808d);
-	if (create == 0)
+	HRESULT result = function_3a5e69("XOnlineTeamCreate", user);
+	if (FAILED(result))
+		goto done;
+	its = &function_3a0f6c()[user];
+	if (its->no_teams)
 	{
-		result = 0x8007000e;
+		result = 0x80154005;
 		goto done;
 	}
+	if (team == 0)
+	{
+		result = 0x80070057;
+		goto done;
+	}
+	result = function_3ae79c("XOnlineTeamCreate", team);
+	if (FAILED(result))
+		goto done;
+
+	create = (s_team_create *)function_3c20a0(sizeof(s_team_create), 0x808d);
+	if (create == 0)
+		goto no_memory;
 	function_3b064a(create);
 	create->run = &c_client::function_3ae6fa;
 	create->cleanup = &c_client::function_3ae6bc;
 	task = (s_create_task *)function_3c20a0(sizeof(s_create_task), 0x8086);
 	if (task == 0)
-	{
-		result = 0x8007000e;
-		goto done;
-	}
+		goto no_memory;
 	function_3c661e(task, &data_56b1f0, event);
 	task->release = &c_client::function_3ae699;
 	task->tag = 0x8086;
@@ -686,6 +690,7 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_blob *bl
 	task->body = body;
 	if (body == 0)
 	{
+no_memory:
 		result = 0x8007000e;
 		goto done;
 	}

@@ -141,10 +141,9 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		if (phase == step)
 			phase = 0;
 	}
+	work[k++] = 0.0f;
 	work[k] = 0.0f;
-	to = &work[k + 1];
-	*to++ = 0.0f;
-	*to = 0.0f;
+	work[k + 1] = 0.0f;
 	count = size / step;
 	lag_high = sub->max_lag / step;
 	if (lag_high * step > sub->max_lag)
@@ -413,7 +412,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 {
 	int voiced_count = pcp->field_24;
-	int hangover = pcp->field_28;
+	int old_hangover = pcp->field_28;
+	int hangover;
 	int active_count = pcp->field_2c;
 	float last_energy = pcp->last_energy;
 	float field_34 = pcp->field_34;
@@ -872,6 +872,8 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	{
 		if (active_count < 3)
 			hangover = 0;
+		else
+			hangover = old_hangover;
 		hangover--;
 		if (hangover > 0)
 		{

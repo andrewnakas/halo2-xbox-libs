@@ -4,12 +4,12 @@
 #include "xpp_lib.h"
 
 struct s_hub_descriptor { byte length, type, port_count; };
+struct s_hub_configuration { byte length, type; word total_length; byte interface_count, value; byte rest[0x2a]; };
 
 extern union
 {
-	dword alignment;
 	byte bytes[0x30];
-	s_configuration configuration;
+	s_hub_configuration configuration;
 	s_hub_descriptor hub;
 } data_484178;                    // the descriptor of the configuration, later of the hub
 extern s_request data_4841a8;     // resets and disables a port
@@ -427,9 +427,10 @@ void __stdcall function_40e4f0(s_request *request, void *context)
 void __stdcall function_40e55b(c_node *node)
 {
 	s_hub *hub = (s_hub *)node->function_40b12a();
-	byte waiting = hub->waiting;
-	byte mask = 1;
+	byte waiting, mask;
+	mask = 1;
 	hub->port = 0;
+	waiting = hub->waiting;
 	do
 	{
 		if (waiting & mask)
@@ -522,10 +523,9 @@ void __stdcall function_40e805(s_request *request, void *context)
 	{
 		dword offset = 0;
 		byte *descriptor = data_484178.bytes;
-		word total = data_484178.configuration.total_length;
-		if (total <= sizeof(data_484178) && request->length >= total)
+		if (data_484178.configuration.total_length <= sizeof(data_484178) && request->length >= data_484178.configuration.total_length)
 		{
-			dword length = total;
+			dword length = data_484178.configuration.total_length;
 			do
 			{
 				offset += *descriptor;
@@ -584,9 +584,9 @@ void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
 	byte mask = 1;
 	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
 	{
-		if (changes->current & mask)
+		if (changes->changed & mask)
 		{
-			if (changes->changed & mask)
+			if (changes->connected & mask)
 			{
 				if (mask & host->connected)
 					function_40c79a(host, i + 1);

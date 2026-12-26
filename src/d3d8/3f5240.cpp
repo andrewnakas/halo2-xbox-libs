@@ -523,7 +523,8 @@ void __stdcall function_3f6060(s_vector4 *offset, s_vector4 *scale)
 	float depth = (device->viewport_far - device->viewport_near) * device->field_948;
 	float near_depth = device->viewport_near * device->field_948;
 	offset->x = half_width + x;
-	offset->y = -half_height + y;
+	float upper = -half_height;
+	offset->y = upper + y;
 	offset->z = near_depth;
 	offset->w = 0.0f;
 	scale->x = half_width;

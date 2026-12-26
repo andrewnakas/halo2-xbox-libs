@@ -121,6 +121,120 @@ __declspec(naked) void __stdcall function_3fd080(float *result, const float *a, 
 	}
 }
 
+// the inverse of a matrix; without `normalize` only the direction of the result is right
+dword __stdcall function_3fd180(const float *matrix, float *result, dword normalize)
+{
+	float x0 = matrix[0], y0 = matrix[1];
+	float x1 = matrix[4], y1 = matrix[5];
+	float x2 = matrix[8], y2 = matrix[9];
+	float x3 = matrix[12], y3 = matrix[13];
+	float d01 = y1 * x0 - x1 * y0;
+	float z0 = matrix[2];
+	float w0 = matrix[3];
+	float z1 = matrix[6];
+	float d02 = y2 * x0 - x2 * y0;
+	float d03 = y3 * x0 - x3 * y0;
+	float d12 = y2 * x1 - x2 * y1;
+	float d13 = y3 * x1 - x3 * y1;
+	float w1 = matrix[7];
+	float z2 = matrix[10];
+	float w2 = matrix[11];
+	float d23 = y3 * x2 - x3 * y2;
+	float z3 = matrix[14];
+	float w3 = matrix[15];
+	float a33 = z0 * d12 - z1 * d02 + z2 * d01;
+	float a32 = z1 * d03 - z3 * d01 - z0 * d13;
+	float a31 = z0 * d23 - z2 * d03 + z3 * d02;
+	float a30 = z2 * d13 - z3 * d12 - z1 * d23;
+	float a23 = d02 * w1 - d01 * w2 - d12 * w0;
+	float a22 = d13 * w0 - d03 * w1 + d01 * w3;
+	float a21 = d03 * w2 - d02 * w3 - d23 * w0;
+	float a20 = d23 * w1 - d13 * w2 + d12 * w3;
+	d01 = z0 * w1 - z1 * w0;
+	d02 = z0 * w2 - z2 * w0;
+	d03 = z0 * w3 - z3 * w0;
+	d12 = z1 * w2 - z2 * w1;
+	d13 = z1 * w3 - z3 * w1;
+	x0 = matrix[0];
+	x1 = matrix[4];
+	d23 = z2 * w3 - z3 * w2;
+	x2 = matrix[8];
+	x3 = matrix[12];
+	y0 = matrix[1];
+	y1 = matrix[5];
+	y2 = matrix[9];
+	y3 = matrix[13];
+	float a03 = d02 * y1 - d01 * y2 - d12 * y0;
+	float a02 = d13 * y0 - d03 * y1 + d01 * y3;
+	float a01 = d03 * y2 - d02 * y3 - d23 * y0;
+	float a00 = d23 * y1 - d13 * y2 + d12 * y3;
+	float a13 = d12 * x0 - d02 * x1 + d01 * x2;
+	float a12 = x1 * d03 - d01 * x3 - d13 * x0;
+	float a11 = d23 * x0 - d03 * x2 + d02 * x3;
+	float a10 = d13 * x2 - d12 * x3 - d23 * x1;
+	float determinant = a03 * x3 + a02 * x2 + a01 * x1 + a00 * x0;
+	if (determinant == 0.0f)
+		return 0xffffffff;
+	if (normalize != 0)
+	{
+		float scale = function_3fcf80(determinant * determinant);
+		scale = as_float(as_dword(determinant) & 0x80000000 | as_dword(scale));
+		result[0] = scale * a00;
+		result[4] = scale * a10;
+		result[1] = scale * a01;
+		result[8] = scale * a20;
+		result[2] = scale * a02;
+		result[12] = scale * a30;
+		result[3] = scale * a03;
+		result[5] = scale * a11;
+		result[9] = scale * a21;
+		result[6] = scale * a12;
+		result[13] = scale * a31;
+		result[7] = scale * a13;
+		result[10] = scale * a22;
+		result[14] = scale * a32;
+		result[11] = scale * a23;
+		result[15] = scale * a33;
+	}
+	else
+	{
+		dword sign = as_dword(determinant) & 0x80000000;
+		*(dword *)&a00 ^= sign;
+		result[0] = a00;
+		*(dword *)&a10 ^= sign;
+		result[4] = a10;
+		*(dword *)&a01 ^= sign;
+		result[1] = a01;
+		*(dword *)&a20 ^= sign;
+		result[8] = a20;
+		*(dword *)&a02 ^= sign;
+		result[2] = a02;
+		*(dword *)&a30 ^= sign;
+		result[12] = a30;
+		*(dword *)&a03 ^= sign;
+		result[3] = a03;
+		*(dword *)&a11 ^= sign;
+		result[5] = a11;
+		*(dword *)&a21 ^= sign;
+		result[9] = a21;
+		*(dword *)&a12 ^= sign;
+		result[6] = a12;
+		*(dword *)&a31 ^= sign;
+		result[13] = a31;
+		*(dword *)&a13 ^= sign;
+		result[7] = a13;
+		*(dword *)&a22 ^= sign;
+		result[10] = a22;
+		*(dword *)&a32 ^= sign;
+		result[14] = a32;
+		*(dword *)&a23 ^= sign;
+		result[11] = a23;
+		*(dword *)&a33 ^= sign;
+		result[15] = a33;
+	}
+	return 0;
+}
+
 extern const float data_4042b8[], data_404238[];
 
 // the two factors that stand for a specular power

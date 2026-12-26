@@ -341,7 +341,7 @@ extern byte data_475cbd[];
 extern s_resource *data_405f68[4];
 
 // render states, by number. Their address escapes (the game writes them), so no load moves over a store to them.
-extern dword data_407498[166];
+extern dword data_407498[167];
 #define data_4075cc data_407498[77]
 #define data_4075d0 data_407498[78]
 #define data_4075d4 data_407498[79]

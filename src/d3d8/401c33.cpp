@@ -300,12 +300,13 @@ void s_miniport::function_402451()
 	REGISTER(registers, 0x3000) = 0;
 	REGISTER(registers, 0x3050) = 0;
 	REGISTER(registers, 0x3200) = 0;
-	REGISTER(registers, 0x3250) = 0;
+	volatile dword *busy = &REGISTER(registers, 0x3250);
+	*busy = 0;
 	REGISTER(registers, 0x3220) = 0;
 	function_4024d6(1);
 	REGISTER(registers, 0x3210) = 0;
 	REGISTER(registers, 0x3270) = 0;
-	REGISTER(registers, 0x3250) = 1;
+	*busy = 1;
 	REGISTER(registers, 0x3200) = 1;
 	REGISTER(registers, 0x2500) = 1;
 	REGISTER(registers, 0x2500) = 0;

@@ -147,6 +147,13 @@ struct s_timer
 	}
 };
 
+struct s_port
+{
+	word value;
+	s_port() {}
+	s_port(word port) : value(port) {}
+};
+
 struct s_packet                   // the header of every packet buffer
 {
 	byte *data;                   // 0x0
@@ -169,6 +176,7 @@ struct s_packet                   // the header of every packet buffer
 	byte *function_3d03ea();
 	byte *function_3d03fe();
 	void function_3d040e(word source, word destination);
+	void function_3d040e(s_port source, s_port destination);   // the same one: its callers pass structures
 	byte *function_3d0501();
 	byte *function_3d0542();
 	byte *function_3d0821();
@@ -186,13 +194,6 @@ struct s_packet_list
 	void function_3d057e(s_packet_list *other);
 	void function_3d05a7(c_stack *stack);
 	void function_3d05c4(c_stack *stack);
-};
-
-struct s_port
-{
-	word value;
-	s_port() {}
-	s_port(word port) : value(port) {}
 };
 
 enum                              // s_socket::flags
@@ -235,7 +236,7 @@ struct s_ip_address               // in network order: the low byte is the first
 
 struct s_client_session           // what the online library knows about a service
 {
-	byte unknown_00[0x60];
+	byte private_number[0x60];
 	byte public_number[0x60];     // 0x60
 	byte key[16];                 // 0xc0
 	dword field_d0;
@@ -822,7 +823,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	s_chip_block *done_send;      // 0x230
 	s_chip_block *next_send;      // 0x234
 	s_packet_list chip_packets;   // 0x238: on their way out
-	dword receive_count;          // 0x240
+	long receive_count;           // 0x240
 	s_chip_block *first_receive;  // 0x244
 	s_chip_block *last_receive;   // 0x248
 	s_chip_block *next_receive;   // 0x24c
@@ -911,10 +912,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	// the port that others see: a given one or the one that the server has seen
 	__forceinline const word *online_port(const s_channel *channel)
 	{
-		const word *result = &field_91e;
-		if (*result == 0 || !(field_8cd & 1))
-			result = &channel->outside.port;
-		return result;
+		return field_91e != 0 && (field_8cd & 1) ? &field_91e : &channel->outside.port;
 	}
 	__forceinline s_client_session *client_session(dword id) { return client != 0 ? client->function_3a3a09(id) : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list
@@ -1155,6 +1153,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3d3a13(void *);
 	long function_3d3b16(long, long, long);
 	long function_3d3c01(long);
+	long function_3d3c01(const qword *ids);   // the same one
 	long function_3d3d5c(long, long);
 	long function_3d4cf3(long, long, long);
 	long function_3d4e14(long, long, long);

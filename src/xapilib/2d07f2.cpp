@@ -800,10 +800,76 @@ NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name)
 	return XapiValidateDiskPartitionEx(name, 0x4000);
 }
 
+// FALSE when the title cannot run: the dashboard then gets the reason and its two parameters
+__forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *parameter_2)
+{
+	NTSTATUS status;
+	DWORD rating;
+	BOOL ready = TRUE;
+
+	if (data_55f148 == 0)
+	{
+		*reason = 1;
+		*parameter_1 = 1;
+		return FALSE;
+	}
+	if (!(EXECUTABLE->flags & 8) && !NT_SUCCESS(XapiFormatFATVolume(&data_4618d8)))
+	{
+		*reason = 1;
+		*parameter_1 = 2;
+		ready = FALSE;
+		goto done;
+	}
+	if (!(XboxHardwareInfo.Flags & 8))
+	{
+		status = IoCreateSymbolicLink(&data_4618c8, &data_4618d0);
+		if (!NT_SUCCESS(status) && status != 0xc0000035)
+		{
+			*reason = 1;
+			*parameter_1 = 1;
+			return FALSE;
+		}
+	}
+	if (!(EXECUTABLE->flags & 0x18))
+	{
+		const WCHAR *title = EXECUTABLE->certificate->title_name;
+		status = XapiSetupPerTitleDriveLetters(EXECUTABLE->certificate->title_id, title);
+		if (!NT_SUCCESS(status))
+		{
+			if (status == 0xc000007f)            // the disk is full
+			{
+				*reason = 2;
+				*parameter_1 = 'T';
+				*parameter_2 = 16;
+			}
+			else
+			{
+				*reason = 1;
+				*parameter_1 = 2;
+			}
+			return FALSE;
+		}
+	}
+	if (!(EXECUTABLE->flags & 8) && (EXECUTABLE->flags & 1))
+	{
+		if (!XMountUtilityDrive(EXECUTABLE->flags & 2))
+			XapiBootToDash(1, 2, 0);
+	}
+	rating = EXECUTABLE->certificate->rating;
+	if (rating < XGetParentalControlSetting())
+	{
+		*reason = 1;
+		*parameter_1 = 4;
+		*parameter_2 = rating;
+		return FALSE;
+	}
+done:
+	return ready;
+}
+
 void WINAPI XapiInitProcess(void)
 {
 	s_heap_parameters parameters;
-	NTSTATUS status;
 	DWORD reason, parameter_1;
 	DWORD parameter_2 = 0;
 	PLAUNCH_DATA_PAGE page = 0;
@@ -813,73 +879,22 @@ void WINAPI XapiInitProcess(void)
 	memset(&parameters, 0, sizeof(parameters));
 	parameters.length = sizeof(parameters);
 	data_55f148 = RtlCreateHeap(2, 0, EXECUTABLE->heap_reserve, EXECUTABLE->heap_commit, 0, &parameters);
-	if (data_55f148 == 0)
+	if (prepare_drives(&reason, &parameter_1, &parameter_2))
 	{
-		reason = 1;
-		parameter_1 = 1;
-		goto dash;
+		if (LaunchDataPage != 0 && *LaunchDataPage != 0)
+		{
+			page = *LaunchDataPage;
+			s_saved_d_drive *saved = (s_saved_d_drive *)page->Pad;
+			if (saved->valid & 1)
+				page->Header.dwLaunchDataType = saved->type;
+		}
+		XapipUpdateRebootIfNecessary();
+		if (page != 0 && page->Header.dwLaunchDataType == -1)
+		{
+			*LaunchDataPage = 0;
+			MmFreeContiguousMemory(page);
+		}
 	}
-	if (!(EXECUTABLE->flags & 8) && !NT_SUCCESS(XapiFormatFATVolume(&data_4618d8)))
-	{
-volume:
-		reason = 1;
-		parameter_1 = 2;
-dash:
+	else
 		XapiBootToDash(reason, parameter_1, parameter_2);
-		return;
-	}
-	if (!(XboxHardwareInfo.Flags & 8))
-	{
-		status = IoCreateSymbolicLink(&data_4618c8, &data_4618d0);
-		if (!NT_SUCCESS(status) && status != 0xc0000035)
-		{
-			reason = 1;
-			parameter_1 = 1;
-			goto dash;
-		}
-	}
-	if (!(EXECUTABLE->flags & 0x18))
-	{
-		status = XapiSetupPerTitleDriveLetters(EXECUTABLE->certificate->title_id, EXECUTABLE->certificate->title_name);
-		if (!NT_SUCCESS(status))
-		{
-			if (status == 0xc000007f)
-			{
-				reason = 2;
-				parameter_1 = 'T';
-				parameter_2 = 16;
-			}
-			else
-				goto volume;
-			goto dash;
-		}
-	}
-	if (!(EXECUTABLE->flags & 8) && (EXECUTABLE->flags & 1))
-	{
-		if (!XMountUtilityDrive(EXECUTABLE->flags & 2))
-			XapiBootToDash(1, 2, 0);
-	}
-	{
-		DWORD rating = EXECUTABLE->certificate->rating;
-		if (rating < XGetParentalControlSetting())
-		{
-			reason = 1;
-			parameter_1 = 4;
-			parameter_2 = rating;
-			goto dash;
-		}
-	}
-	if (LaunchDataPage != 0 && *LaunchDataPage != 0)
-	{
-		page = *LaunchDataPage;
-		s_saved_d_drive *saved = (s_saved_d_drive *)page->Pad;
-		if (saved->valid & 1)
-			page->Header.dwLaunchDataType = saved->type;
-	}
-	XapipUpdateRebootIfNecessary();
-	if (page != 0 && page->Header.dwLaunchDataType == -1)
-	{
-		LaunchDataPage[0] = 0;
-		MmFreeContiguousMemory(page);
-	}
 }

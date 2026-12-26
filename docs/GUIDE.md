@@ -16,7 +16,7 @@ Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
 | `./xl asm FILE VA` | our code of one function |
 | `./xl lib src/DIR` | what is matched, near and not written in a folder |
 | `./xl search FILE VA [MINUTES] [JOBS]` | random small rewrites of one near function (about 70 variants a second), no tokens. Run it in the background (2 jobs by default, about 18 lanes share 12 cores) for 5 minutes when < 15 rows are wrong, go on with other work, read its last lines later; a better version stands in build/search_VA.cpp |
-| `./xl trace FILE VA [--split] [--order] [--frame] [-v]` | what the compiler decided for a function: register priorities and ties, splits, instruction order, frame slots (waits for one of two machine-wide slots). For a stubborn register swap it tells which value needs one use more or less |
+| `./xl trace FILE VA [--split] [--order] [--frame] [-v]` | what the compiler decided for a function: register priorities and ties, splits, instruction order, frame slots. For a stubborn register swap it tells which value needs one use more or less |
 | `./xl like VA` / `./xl grep 'REGEX'` | matched functions with similar code or a given instruction pattern, to copy the spelling |
 
 Ready scripts for stubborn functions (run with `../.venv/bin/python`, from `tools/`):
@@ -67,11 +67,12 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
 so small functions of other files must be visible, see `dsound_lib.h`). xnet: `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists,
 error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec: `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give the same code there;
-shared structures in `wmadec_lib.h`). xapi, xapilib: `/O1`-like code
-(not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
+shared structures in `wmadec_lib.h`). xapilib: `/O1 /Oi` (checked on 2d07f2..2d4690; `/Ob1`, `/G6`, `/Gy`, `/GX` change nothing there; C and C++
+give the same code), all functions `extern "C"` and `__stdcall`; `xapi_lib.h` has the executable's header, the processor block behind `fs`, heap and content structures and the prototypes. xapi: `/O1`-like code (not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
 complete, classes in `xhv_lib.h`; from 337550 on the C codecs, `/O2` (checked on 337550, 337570 only). bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
-`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. libcmt: `/O1` without
+`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b, 3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link,
+main file `src/d3d8/d3d8.cpp`. libcmt: `/O1` without
 `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++ classes also need `/GX`; qsort `/O2`;
 helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread data, format strings), `crt_eh.h`, `crt_exception.h`.
 Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`). When you find the flags of a

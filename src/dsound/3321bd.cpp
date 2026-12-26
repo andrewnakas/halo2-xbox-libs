@@ -143,14 +143,14 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 	float gain = function_38c0d5(codec->gain);
 	float factor = 1.0f / channel->divisor;
 	const short *levels = channel->levels;
+	float scale = factor * gain;
 	float *out = channel->out;
+	long band = 0;
+	long n = 0;
 	const byte *is_empty = channel->is_empty;
+	long i = 0;
 	const long *band_gains = channel->band_gains;
 	const float *band_levels = channel->band_levels;
-	float scale = factor * gain;
-	long band = 0;
-	long i = 0;
-	long n = 0;
 	if (!codec->has_noise)
 	{
 		memset(out, 0, codec->first_line * sizeof(float));
@@ -168,17 +168,17 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 			float value = random * noise;
 			out[i] = value * weights[codec->first_line] * scale;
 		}
-		long middle = codec->noise_line;
-		for (; i < middle; i++, n++)
+		end = codec->noise_line;
+		for (; i < end; i++, n++)
 		{
-			long random = next_random(codec);
-			float value = random * noise;
+			float value = next_random(codec) * noise;
 			if (i >= codec->bands[band + 1])
 				band++;
 			out[i] = (levels[n] + value) * weights[i] * scale;
 		}
 		long k = 0;
-		while (i < codec->last_line)
+		if (i < codec->last_line)
+		do
 		{
 			if (i >= codec->bands[band + 1])
 				band++;
@@ -188,8 +188,8 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 				float level = function_38c0d5(band_gains[k]) * band_levels[k] * factor * 1.86264515e-9f;
 				for (; i < end; i++)
 				{
-					long random = next_random(codec);
-					out[i] = random * weights[i] * level;
+					float value = next_random(codec) * weights[i];
+					out[i] = value * level;
 				}
 				k++;
 			}
@@ -205,9 +205,10 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 					out[i] = value * weights[i] * scale;
 				}
 			}
-		}
-		float last = scale * weights[codec->last_line - 1] * noise;
+		} while (i < codec->last_line);
 		end = codec->block_samples;
+		float last = scale * weights[codec->last_line - 1];
+		last *= noise;
 		for (; i < end; i++)
 		{
 			long random = next_random(codec);

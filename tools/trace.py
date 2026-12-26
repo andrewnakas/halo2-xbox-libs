@@ -26,5 +26,8 @@ t = re.sub(r'\n\s*\n+', '\n', t)
 open(src, 'w').write('// @flags ' + ' '.join(fl + ['/GL-']) + '\n' + t)
 W5 = os.path.join(cc.W, 'work5')
 env = dict(os.environ, H2M_ROOT=W5, H2REPO=W5, RETAIL_XBE=os.path.join(cc.W, 'default.xbe'), OBJCMP_FLAGS=' '.join(fl + ['/GL-'] + (['/TC'] if ext == '.c' else [])))
-r = subprocess.run(['memgate', '--need', '1', '--max', '2', '--name', 'xltrace', '--', os.path.join(cc.W, '.venv/bin/python'),
+r = subprocess.run([os.path.join(cc.W, '.venv/bin/python'),  # one small compile: no need for a heavy-job slot
+                   
                     os.path.join(cc.W, 'localtools/h2m.py'), 'trace', src, '--sym', sym, *rest], cwd=W5, env=env, stdin=subprocess.DEVNULL)
+import shutil
+shutil.rmtree(d, ignore_errors=True)

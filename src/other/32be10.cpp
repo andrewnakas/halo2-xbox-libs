@@ -406,14 +406,14 @@ void *c_heap::resize_32cc40(void *address, long new_size, long move, long *space
 				long change = actual - size;
 				if ((move > 0 && ABSOLUTE(change) >= move) || (move < 0 && (change > 0 || change <= move)))
 					result = cache->new_allocation_32e500();
-				else if (change > 0)
-					return 0;
-				else
+				else if (change <= 0)
 				{
 					if (space != 0)
 						*space = size;
 					return address;
 				}
+				else
+					return 0;
 			}
 			else
 			{
@@ -423,14 +423,14 @@ void *c_heap::resize_32cc40(void *address, long new_size, long move, long *space
 					actual = new_size;
 					result = external_cache->new_allocation_32e630(false, new_size);
 				}
-				else if (change > 0)
-					return 0;
-				else
+				else if (change <= 0)
 				{
 					if (space != 0)
 						*space = size;
 					return address;
 				}
+				else
+					return 0;
 			}
 			if (result != 0)
 			{
@@ -441,9 +441,9 @@ void *c_heap::resize_32cc40(void *address, long new_size, long move, long *space
 					report_failure_32ae60("Deleting allocation in Resize", true);
 				if (zero)
 				{
-					long rest = actual - used;
-					if (rest > 0)
-						memset((byte *)result + used, 0, rest);
+					actual -= used;
+					if (actual > 0)
+						memset((byte *)result + used, 0, actual);
 				}
 			}
 			return result;

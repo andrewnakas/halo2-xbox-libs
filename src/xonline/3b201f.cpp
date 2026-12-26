@@ -1,5 +1,5 @@
 // Online library: the installer of downloaded packages. A package is a cabinet that arrives over a transfer or stands on the
-// disk; one function per state of the installer. Behind it: the list of recently used teams' ids and the packing of
+// disk; one function per state of the installer. Behind it: the list of recently used ids and the packing of
 // statistics requests and answers.
 // @flags /O1 /Oi
 #include "xl.h"
@@ -158,8 +158,6 @@ struct s_install                  // 0x29fc0 bytes: the transfer that brings the
 	s_package package;            // 0x290
 };
 
-struct s_statistics_view;
-
 struct s_statistic                // 0x10 bytes
 {
 	dword id;                     // bits 20-23: its type
@@ -194,14 +192,12 @@ struct s_answer
 	byte *body;                   // 0x40
 };
 
-struct s_entries_head { dword total; byte unknown_04[8]; };
-
 struct c_client
 {
 	byte unknown_0000[0x13a0];
 	long installs;                // 0x13a0
 	byte unknown_13a4[0x1b7c - 0x13a4];
-	qword recent_teams[4];        // 0x1b7c
+	qword recent_ids[4];        // 0x1b7c
 
 	void function_3b201f(s_install *task);
 	HRESULT function_3b2024(s_install *task);
@@ -221,6 +217,7 @@ struct c_client
 	HRESULT function_3b317e(s_answer *answer, byte ***rows, dword *count);
 	HRESULT function_3b31f8(s_answer_row *row, long, const s_column *columns, byte *out);
 	HRESULT function_3b32f9(dword rows, dword count, const s_column *columns);
+	dword function_3b3356(long wanted_only, dword count, const s_statistic *statistics);
 
 	void function_3b064a(void *task);
 	HRESULT function_3b065b(void *task);
@@ -233,7 +230,7 @@ struct c_client
 	HRESULT function_3b1790(s_install *task);
 	HRESULT function_3b1f63(s_install *task, byte *data);
 	void function_3b1f84(s_install *task);
-	HRESULT function_3c133c(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, s_large offset, long);
+	HRESULT function_3c133c(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, qword offset, long);
 	HRESULT function_3c1d7f(s_install *task, void **event);
 	HRESULT function_3c2195(s_transfer *transfer, long read);
 	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
@@ -382,9 +379,9 @@ HRESULT c_client::function_3b22c5(s_install *task)
 			CloseHandle(package->file.file);
 			package->file.file = (void *)-1;
 		}
+		dword version = package->field_18;
 		dword size = 0x200;
-		result = function_3c7ef2(package->field_c, package->field_10, package->field_14, package->folder_id, package->entry_name,
-			package->field_18, &size, package->path);
+		result = function_3c7ef2(package->field_c, package->field_10, package->field_14, package->folder_id, package->entry_name, version, &size, package->path);
 		if (FAILED(result))
 			return result;
 		package->file.file = CreateFileA(package->path, 0xc0000000, 1, 0, 4, 0x68000080, 0);
@@ -583,7 +580,7 @@ next:
 		{
 			task->used = task->data_size;
 			task->field_ac = task->data;
-			result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, 0, at_position(0), 0);
+			result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, 0, 0, 0);
 			if (FAILED(result))
 				goto done;
 			size = 0x200;
@@ -653,7 +650,7 @@ HRESULT c_client::function_3b2a0a(s_install *task)
 	package->file.file = (void *)-1;
 	task->used = task->data_size;
 	task->field_ac = task->data;
-	result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, &time, at_position(package->folders[folder].offset), 0);
+	result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, &time, at_position(package->folders[folder].offset).value, 0);
 	if (FAILED(result))
 		goto failed;
 	package->state = 15;
@@ -762,11 +759,11 @@ HRESULT c_client::function_3b2cbb(s_install *task)
 HRESULT c_client::function_3b2e12(s_package *package)
 {
 	HRESULT result = 0;
-	long state = package->state;
 	s_install *task = (s_install *)((byte *)package - 0x290);
-	if (state < 19)
+	long state = task->package.state;
+	if (task->package.state < 19)
 		result = (this->*data_56b508[state])(task);
-	else if (state != 19)
+	else if (task->package.state != 19)
 		result = 0x80004005;
 	if (FAILED(result))
 	{
@@ -848,17 +845,17 @@ HRESULT c_client::function_3b303d(qword id, long add)
 {
 	for (dword i = 0; i < 4; i++)
 	{
-		if (recent_teams[i] != 0 && memcmp(&id, &recent_teams[i], sizeof(id)) == 0)
+		if (recent_ids[i] != 0 && memcmp(&id, &recent_ids[i], sizeof(id)) == 0)
 		{
-			memmove(&recent_teams[1], recent_teams, i * sizeof(id));
-			recent_teams[0] = id;
+			memmove(&recent_ids[1], recent_ids, i * sizeof(id));
+			recent_ids[0] = id;
 			return 0;
 		}
 	}
 	if (!add)
 		return 0x80155100;
-	memmove(&recent_teams[1], recent_teams, 3 * sizeof(id));
-	recent_teams[0] = id;
+	memmove(&recent_ids[1], recent_ids, 3 * sizeof(id));
+	recent_ids[0] = id;
 	return 0;
 }
 
@@ -867,10 +864,10 @@ HRESULT c_client::function_3b30b6(qword id)
 	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	for (dword i = 0; i < 4; i++)
 	{
-		if (recent_teams[i] != 0 && memcmp(&id, &recent_teams[i], sizeof(id)) == 0)
+		if (recent_ids[i] != 0 && memcmp(&id, &recent_ids[i], sizeof(id)) == 0)
 		{
-			memmove(&recent_teams[i], &recent_teams[i + 1], (3 - i) * sizeof(id));
-			recent_teams[3] = *(qword *)none;
+			memmove(&recent_ids[i], &recent_ids[i + 1], (3 - i) * sizeof(id));
+			recent_ids[3] = *(qword *)none;
 			return 0;
 		}
 	}
@@ -899,8 +896,8 @@ HRESULT c_client::function_3b317e(s_answer *answer, byte ***rows, dword *count)
 	else
 	{
 		byte *body = answer->body;
-		byte *end = answer->data + (dword)body;
 		byte *row = body + 12;
+		byte *end = answer->data + (dword)body;
 		for (dword i = 0; i < answer->row_count; i++)
 		{
 			if (row + 0x54 > end)
@@ -923,38 +920,37 @@ HRESULT c_client::function_3b31f8(s_answer_row *row, long, const s_column *colum
 {
 	if (this == 0)
 		return 0x80150005;
-	const char *text;
-	dword i;
-	for (i = 0; i < row->count; i++)
+	byte *to = out;
+	for (dword i = 0; i < row->count; i++)
 	{
 		const byte *value = (byte *)row + row->offsets[i];
 		switch (*(dword *)value)
 		{
 		case 0:
-			((dword *)out)[0] = *(dword *)(value + 4);
-			((dword *)out)[1] = *(dword *)(value + 8);
-			out += 8;
+			((dword *)to)[0] = *(dword *)(value + 4);
+			((dword *)to)[1] = *(dword *)(value + 8);
+			to += 8;
 			break;
 		case 0x100000:
 		{
-			text = (const char *)value + 6;
-			MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), (wchar *)out, MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), 0, 0));
-			out += columns[i].size;
+			const char *text = (const char *)value + 6;
+			MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), (wchar *)to, MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), 0, 0));
+			to += columns[i].size;
 			break;
 		}
 		case 0x200000:
-			*(word *)out = *(word *)(value + 4);
-			out += 2;
-			memcpy(out, value + 6, *(word *)(value + 4));
-			out += columns[i].size;
+			*(word *)to = *(word *)(value + 4);
+			to += 2;
+			memcpy(to, value + 6, *(word *)(value + 4));
+			to += columns[i].size;
 			break;
 		case 0xf00000:
 			if (columns[i].type == 0x200000)
 			{
-				*(word *)out = 0;
-				out += 2;
+				*(word *)to = 0;
+				to += 2;
 			}
-			out += columns[i].size;
+			to += columns[i].size;
 			break;
 		}
 	}
@@ -985,7 +981,7 @@ HRESULT c_client::function_3b32f9(dword rows, dword count, const s_column *colum
 	return size * rows + 0x5c;
 }
 
-dword __stdcall function_3b3356(long wanted_only, dword count, const s_statistic *statistics)
+dword c_client::function_3b3356(long wanted_only, dword count, const s_statistic *statistics)
 {
 	dword size = 0;
 	for (dword i = 0; i < count; i++)

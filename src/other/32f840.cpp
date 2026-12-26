@@ -143,17 +143,19 @@ void c_bucket::insert_page_32fa40(c_page *page)
 	active_pages++;
 	if (first_page() != 0)
 	{
-		if (page->address < last_page()->address)
+		byte *address = page->address;
+		c_page *last = last_page();
+		if (address < last->address)
 		{
 			for (c_page *other = first_page(); other != 0; other = other->next())
-				if (page->address < other->address)
+				if (address < other->address)
 				{
 					other->bucket_link.insert_before_32ef00(&pages, &page->bucket_link);
 					break;
 				}
 		}
 		else
-			last_page()->bucket_link.insert_after_32ef50(&pages, &page->bucket_link);
+			last->bucket_link.insert_after_32ef50(&pages, &page->bucket_link);
 	}
 	else
 		page->bucket_link.insert_32eed0(&pages);

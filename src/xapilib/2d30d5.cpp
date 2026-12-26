@@ -756,6 +756,21 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 } else RtlpInsertFreeBlock(heap, block, units); 
 }
 
+// a setting that is not given gets its default; what follows is written into both arms
+#define DEFAULT_THEN(field, value, next) \
+	if (settings.field == 0) \
+	{ \
+		settings.field = value; \
+		next \
+	} \
+	else \
+	{ \
+		next \
+	}
+#define LIMIT_DIRECT_THRESHOLD \
+	if (settings.direct_threshold == 0 || settings.direct_threshold > 0xff000) \
+		settings.direct_threshold = 0xff000;
+
 HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)
 {
 	s_heap_parameters settings;
@@ -791,14 +806,9 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		settings.segment_reserve = data_461d60;
 	if (settings.segment_commit == 0)
 		settings.segment_commit = data_461d64;
-	if (settings.decommit_block_threshold == 0)
-		settings.decommit_block_threshold = data_461d6c;
-	if (settings.decommit_total_threshold == 0)
-		settings.decommit_total_threshold = data_461d68;
-	if (settings.maximum_size == 0)
-		settings.maximum_size = 0x7ffdefff;
-	if (settings.direct_threshold == 0 || settings.direct_threshold > 0xff000)
-		settings.direct_threshold = 0xff000;
+	DEFAULT_THEN(decommit_block_threshold, data_461d6c,
+		DEFAULT_THEN(decommit_total_threshold, data_461d68,
+			DEFAULT_THEN(maximum_size, 0x7ffdefff, LIMIT_DIRECT_THRESHOLD)))
 	if (commit == 0)
 	{
 		commit = PAGE;
@@ -838,9 +848,14 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			if (settings.initial_reserve == 0)
 				return 0;
 			if (settings.initial_commit > settings.initial_reserve)
+			{
 				return 0;
-			if (flags & 2)
-				return 0;
+			}
+			else
+			{
+				if (flags & 2)
+					return 0;
+			}
 			committed = base;
 			uncommitted = (BYTE *)base + settings.initial_commit;
 			reserve = settings.initial_reserve;
@@ -890,7 +905,10 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		if (!NT_SUCCESS(NtAllocateVirtualMemory(&committed, 0, &commit, 0x1000, 4)))
 		{
 			if (base == 0)
+			{
 				NtFreeVirtualMemory((void **)&heap, &reserve, 0x8000);
+				return 0;
+			}
 			return 0;
 		}
 		uncommitted = (BYTE *)uncommitted + commit;
@@ -919,7 +937,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->entry.flags = BLOCK_BUSY;
 	heap->signature = 0xeeffeeff;
 	heap->flags = flags;
-	heap->forced_flags = heap->flags & 0x6001007d;
+	heap->forced_flags = flags & 0x6001007d;
 	heap->field_170 = 0xffff;
 	heap->header_size = (WORD)(header_end - (BYTE *)heap);
 	heap->field_3c = 0;

@@ -101,6 +101,8 @@ typedef struct                  // 0xb4 bytes: speech parameters of a frame
 	float field_84[12];          // 0x84
 } s_nelly_params;
 
+typedef struct { float pitch; float voicing[9]; } s_nelly_half;   // field_0 or field_28 of s_nelly_params and what follows
+
 typedef struct s_circular_buffer s_circular_buffer;
 
 typedef struct                  // 0x54 bytes

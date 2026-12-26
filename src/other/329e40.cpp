@@ -13,6 +13,8 @@ extern "C" int __cdecl atexit(void (__cdecl *function)());
 struct s_cache_size { long allocation_size; long cache_size; long chunk_size; long page_size; };
 
 // @symbol ??0c_front_end@@QAE@PBUs_cache_size@@0JJJJPBJPAUc_area_source@@_N3JJ3@Z 0x32a850
+// the bit that says that the shared lock was made
+// @symbol ?$S1@?BD@???0c_front_end@@QAE@PBUs_cache_size@@0JJJJPBJPAUc_area_source@@_N3JJ3@Z@4IA 0x480fb4
 // @symbol ??1c_front_end@@UAE@XZ 0x32ac90
 // @symbol ??_Gc_front_end@@UAEPAXI@Z 0x32ae00
 // @symbol ??_7c_front_end@@6B@ 0x454980
@@ -210,8 +212,6 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 	long page_size_count = count_entries((const byte *)page_sizes, sizeof(long));
 	long i;
 
-	cache_count = small_count + large_count;
-	size = cache_count * (sizeof(c_cache) + sizeof(c_cache *)) + sizeof(c_thread_safe) + sizeof(c_find) + sizeof(c_new_pages) + sizeof(c_heap);
 	table = 0;
 	caches = 0;
 	heap = 0;
@@ -220,6 +220,8 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 	public_find = 0;
 	source = area_source;
 	single_image = single;
+	cache_count = small_count + large_count;
+	size = cache_count * (sizeof(c_cache) + sizeof(c_cache *)) + sizeof(c_thread_safe) + sizeof(c_find) + sizeof(c_new_pages) + sizeof(c_heap);
 	state = ALIVE;
 
 	if (c_sizes::is_power_of_two_32ee00(mask + 1) && small_count >= 1 && large_count >= 3 && small_stride > 0
@@ -235,11 +237,15 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 			caches = (c_cache *)memory;
 			memory += cache_count * sizeof(c_cache);
 			for (i = 0; i < small_count; i++)
-				new (&caches[i]) c_cache(small_sizes[i].allocation_size, small_sizes[i].cache_size, small_sizes[i].chunk_size,
-					small_sizes[i].page_size, recycle, thread_safe);
+			{
+				const s_cache_size *entry = &small_sizes[i];
+				new (&caches[i]) c_cache(entry->allocation_size, entry->cache_size, entry->chunk_size, entry->page_size, recycle, thread_safe);
+			}
 			for (i = 0; i < large_count; i++)
-				new (&caches[small_count + i]) c_cache(large_sizes[i].allocation_size, large_sizes[i].cache_size, large_sizes[i].chunk_size,
-					large_sizes[i].page_size, recycle, thread_safe);
+			{
+				const s_cache_size *entry = &large_sizes[i];
+				new (&caches[i + small_count]) c_cache(entry->allocation_size, entry->cache_size, entry->chunk_size, entry->page_size, recycle, thread_safe);
+			}
 
 			table = (c_cache **)memory;
 			memory += cache_count * sizeof(c_cache *);
