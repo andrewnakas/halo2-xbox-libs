@@ -237,10 +237,12 @@ void c_stack::function_3d97a0()
 		memcpy(field_8e0, field_8f8, sizeof(field_8e0));
 	}
 	s_ip_address *own = &address;
-	if (own->value != 0 && online_state != 0x16)
+	dword value = own->value;
+	if (value != 0 && online_state != 0x16)
 	{
 		s_ip_address *own_mask = (s_ip_address *)&mask;
-		function_3d1114(own->value & own_mask->value, *own_mask, *own, 8, 1);
+		dword bits = own_mask->value;
+		function_3d1114(value & bits, *own_mask, *own, 8, 1);
 		for (dword i = 0; i < 4; i++)
 		{
 			if (field_8d0[i].value == 0)
@@ -956,9 +958,9 @@ void c_stack::function_3da86a(byte state)
 		{
 			field_8f8[0] = field_8f8[1];
 			field_8f8[1].value = 0;
-			if (field_8f8[0].value == 0)
-				link_state |= 0x1000000;
 		}
+		if (field_8f8[0].value == 0)
+			link_state |= 0x1000000;
 	}
 	function_3da4de(state, 0);
 }

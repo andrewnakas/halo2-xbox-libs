@@ -439,7 +439,8 @@ HRESULT __stdcall function_3f8ad0()
 	if (device->field_938 == 0)
 		return 0x80004005;
 	s_miniport *miniport = &device->miniport;
-	while (((volatile dword *)miniport)[(miniport->flip_count & 1) * 3 + 0x5d] != 0)
+	dword index = miniport->flip_count & 1;
+	while (miniport->flips[index].pending != 0)
 		;
 	s_surface *surface = device->front_buffer;
 	dword format = surface->format_code();

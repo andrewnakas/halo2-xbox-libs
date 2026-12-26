@@ -14,28 +14,27 @@ float QuadraticPeak(float before, float middle, float after, float *height);
 
 float TDPitchRefine(const float *samples, int count, float pitch, float *peak, float share)
 {
-	float width, best, before, after, last, value, result, energy;
+	float near_peak[3];         // before the peak, the last one, behind the peak
+	float x, width, best, value, result, energy;
 	int range, first, end, i, best_i, lag, left;
 	const float *at;
 
-	share = pitch * share;
-	ROUND(range, share)
+	x = pitch * share;
+	ROUND(range, x)
 	if (range > 4)
 		range = 4;
 	width = (float)range;
-	share = pitch - width;
-	ROUND(first, share)
-	share = width + pitch;
-	ROUND(end, share)
+	x = pitch - width;
+	ROUND(first, x)
+	x = width + pitch;
+	ROUND(end, x)
 	if (first < 8)
 		first = 8;
 	if (end > 160)
 		end = 160;
 	best = -3.402823466e+38f;
 	best_i = 0;
-	after = 0.0f;
-	last = 0.0f;
-	before = 0.0f;
+	near_peak[0] = near_peak[1] = near_peak[2] = 0.0f;
 	at = samples + first;
 	left = count - first;
 	i = 0;
@@ -46,18 +45,18 @@ float TDPitchRefine(const float *samples, int count, float pitch, float *peak, f
 		{
 			best = value;
 			best_i = i;
-			before = last;
+			near_peak[0] = near_peak[1];
 		}
 		else if (best_i + 1 == i)
-			after = value;
-		last = value;
+			near_peak[2] = value;
+		near_peak[1] = value;
 		i++;
 		left--;
 		at++;
 	} while (i + first <= end);
 	lag = best_i + first;
 	if (lag > first && lag < end)
-		result = lag + QuadraticPeak(before, best, after, peak);
+		result = lag + QuadraticPeak(near_peak[0], best, near_peak[2], peak);
 	else
 	{
 		result = (float)lag;

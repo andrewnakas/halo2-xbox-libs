@@ -904,7 +904,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 			pixels[order[63]] = *colors.read++; \
 	}
 
-#define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
+#define MOVED(from) ((from) + *(s8 *)motion_x.read++ + *(s8 *)motion_y.read++ * pitch)
 
 // decodes one plane; returns the end of its data
 static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mask_start, u32 width, u32 height, u32 pitch, u32 step,
@@ -921,14 +921,14 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 	const u8 *moved, *from;
 	u8 *to, *mask;
 
+	x = 0;
+	BITS_START(stream, data);
 	row_end = pitch * 8 - width;
 	to = to_start;
 	from = from_start;
 	mask = mask_start;
-	x = 0;
-	BITS_START(stream, data);
-	unchanged = 0;
 	mask_pitch = pitch / (16 / step);
+	unchanged = 0;
 	read_color_row = read_signed_colors_3e5b00;
 	if (!(flags & 0x8000))
 		read_color_row = read_colors_3e5dd0;
@@ -1028,13 +1028,12 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						value = *colors.read++;
 						FOUR_TIMES(value);
 						line = to;
-						line_2 = line + pitch;
 						for (i = 0; i < 8; i++)
 						{
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
 						line_2 = line + pitch;
+						FILL_16(line, value);
+						line = line_2 + pitch;
+						FILL_16(line_2, value);
 						}
 						break;
 					}
@@ -1176,13 +1175,12 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				mask[x >> 1] = 1;
 				FOUR_TIMES(value);
 				line = to;
-				line_2 = line + pitch;
 				for (i = 0; i < 4; i++)
 				{
-				FILL_8(line, value);
-				FILL_8(line_2, value);
-				line = line_2 + pitch;
 				line_2 = line + pitch;
+				FILL_8(line, value);
+				line = line_2 + pitch;
+				FILL_8(line_2, value);
 				}
 				break;
 			}
@@ -1207,21 +1205,17 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				FOUR_TIMES(first);
 				FOUR_TIMES(second);
 				line = to;
+				for (i = 0; i < 4; i++)
+				{
+				bits = *patterns.read++;
 				line_2 = line + pitch;
-				PATTERN_8(line);
-				PATTERN_8(line_2);
+				((u32 *)line)[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first);
+				((u32 *)line)[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first);
+				bits = *patterns.read++;
 				line = line_2 + pitch;
-				line_2 = line + pitch;
-				PATTERN_8(line);
-				PATTERN_8(line_2);
-				line = line_2 + pitch;
-				line_2 = line + pitch;
-				PATTERN_8(line);
-				PATTERN_8(line_2);
-				line = line_2 + pitch;
-				line_2 = line + pitch;
-				PATTERN_8(line);
-				PATTERN_8(line_2);
+				((u32 *)line_2)[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first);
+				((u32 *)line_2)[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first);
+				}
 				break;
 			}
 			case 9:                // as they are

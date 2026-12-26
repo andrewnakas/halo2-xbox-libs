@@ -20,19 +20,16 @@ typedef signed char s8;
 	*end++ = (u8)ENTRY(place, 32 + FOUR); \
 	*end++ = (u8)ENTRY(place, 48 + FOUR);
 
-// a coefficient with `count - 1` more bits below its highest one, and its sign
+// a coefficient with `count` more bits below its highest one, and its sign
 #define COEFFICIENT(place) \
-	BITS_GET(value, s32, count, BITS_MASK(count)) \
+	BITS_GET(value, s16, count, BITS_MASK(count)) \
 	value |= high; \
 	BITS_GET_1(bit) \
-	value = (s16)value; \
-	if (bit) \
-		value = -value; \
-	coefficients[place] = (s16)value;
+	coefficients[place] = (u16)(bit ? -value : value);
 
 #define COEFFICIENT_1(place) \
 	BITS_GET_1(bit) \
-	coefficients[place] = bit ? -1 : 1;
+	coefficients[place] = (u16)(bit ? -1 : 1);
 
 #define PLACE(READ) \
 	BITS_GET_1(bit) \
@@ -44,6 +41,8 @@ typedef signed char s8;
 	}
 
 #define PASS(READ) \
+	{ \
+	u8 place; \
 	at = start; \
 	while (at < end) \
 	{ \
@@ -83,6 +82,7 @@ typedef signed char s8;
 			} \
 		} \
 		at++; \
+	} \
 	}
 
 #define COPY(to, from) ((u32 *)block)[to] = ((u32 *)coefficients)[from];
@@ -91,13 +91,12 @@ typedef signed char s8;
 void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 {
 	__int64 cleared[16] = { 0 };
-	s16 *coefficients = (s16 *)cleared;
+	u16 *coefficients = (u16 *)cleared;
 	u8 list[132];
 	u8 *start, *end, *at;
-	u8 total, place;
-	u32 count, bit;
-	s16 high;
-	s32 value;
+	u8 total, count;
+	u32 bit;
+	s16 high, value;
 	BITS_LOCALS;
 
 	BITS_LOAD(stream);
@@ -110,8 +109,10 @@ void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 	start[3] = ENTRY(1, ONE);
 	start[4] = ENTRY(2, ONE);
 	start[5] = ENTRY(3, ONE);
-	high = (s16)(1 << (total - 1));
-	for (count = total; count > 1; )
+	high = 1;
+	high <<= total - 1;
+	count = total;
+	while (count > 1)
 	{
 		count--;
 		PASS(COEFFICIENT)

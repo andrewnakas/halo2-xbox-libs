@@ -123,6 +123,9 @@ void prvComputeModifiedTarget(float *out, const float *in, const s_shift_limits 
 		prvResModIntplFilter(out + i, out + i, in[i]);
 }
 
+#define SCALED(value, factor) ((short)((float)((value) * (factor))))
+#define SCALED2(value, factor) ((short)((float)(((value) * (factor)))))
+
 // where the next pulse lies, which piece around it is shifted, and how far it may go to either side
 void prvFindShiftLimits(short *first, short *last, short *left, short *right, short shift, float pitch, float gain, const float *residual,
 	const float *energy, short *voiced, short start, short part, const s_shift_limits *limits)
@@ -151,7 +154,7 @@ void prvFindShiftLimits(short *first, short *last, short *left, short *right, sh
 	if (index < start)
 	{
 		at = index - shift;
-		from = at + (short)(pitch * 0.7f);
+		from = at + SCALED2(pitch, 0.7f);
 		to = at + ahead;
 		to = MIN(to, count);
 		float_max(&energy[from], (short)(to - from), &index);

@@ -116,7 +116,7 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 	BOOL last = FALSE;
 	const WCHAR *other_section;
 	DWORD name_length;
-	WCHAR *fill, *line, *next, *end;
+	WCHAR *fill, *next, *line, *text;
 	int length;
 	DWORD room;
 
@@ -138,7 +138,6 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 	}
 	other_section = language == 2 ? L"[JP]" : 0;
 	name_length = wcslen(name);
-again:
 	fill = buffer;
 	for (;;)
 	{
@@ -147,7 +146,8 @@ again:
 		if (room == 0)
 		{
 			cut = TRUE;
-			goto again;
+			fill = buffer;
+			continue;
 		}
 		if (room > *left / 2)
 			room = *left / 2;
@@ -155,13 +155,12 @@ again:
 			read = 0;
 		*left -= read;
 		fill += read / 2;
-		end = fill;
 		if (read != 0)
 			next = buffer;
 		else
 		{
 			last = TRUE;
-			next = end;
+			next = fill;
 process:
 			*next = 0;
 			length = next - line;
@@ -189,10 +188,11 @@ process:
 				line += name_length;
 				if (*line == '=')
 				{
+					text = line + 1;
 					length += -1 - name_length;
 					if (length > count - 1)
 						length = count - 1;
-					memcpy(value, line + 1, length * 2);
+					memcpy(value, text, length * 2);
 					value[length] = 0;
 					if (found & IN_LANGUAGE)
 						return TRUE;
@@ -203,13 +203,13 @@ process:
 		if (last)
 			return (found >> 2) & 1;
 		line = next;
-		for (; next <= end - 2; next++)
+		for (; next <= fill - 2; next++)
 			if (wcsncmp(next, LINE_END, 2) == 0)
 				break;
-		if (next <= end - 2)
+		if (next <= fill - 2)
 			goto process;
-		memmove(buffer, line, (BYTE *)end - (BYTE *)line);
-		fill = end - (line - buffer);
+		memmove(buffer, line, (BYTE *)fill - (BYTE *)line);
+		fill -= line - buffer;
 	}
 }
 
@@ -436,8 +436,8 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 			if (!ReadFile(file, fill, room * 2, &read, 0) || read == 0)
 				break;
 		}
-		full = FALSE;
 		bytes = read + (fill - buffer) * 2;
+		full = FALSE;
 		if (skip_line)
 		{
 			end = wcsstr(buffer, LINE_END);

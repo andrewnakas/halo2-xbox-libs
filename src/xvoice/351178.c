@@ -314,13 +314,13 @@ HRESULT prvDequantLSP10Resid(const byte *data, int *position, const float *lsp, 
 	{
 		if (kind == 0)
 		{
-			a = data_42ebb8[(short)indices[0] * 20 + i] * data_42d564 + data_42d568;
-			b = data_42ebb8[(short)indices[0] * 20 + 10 + i] * data_42d564 + data_42d568;
+			a = data_42ebb8[(short)indices[0] * 20 + i] * data_42d564 + (double)data_42d568;
+			b = data_42ebb8[(short)indices[0] * 20 + 10 + i] * data_42d564 + (double)data_42d568;
 		}
 		else
 		{
-			a = data_42e6b8[(short)indices[0] * 20 + i] * data_42d55c + data_42d560;
-			b = data_42e6b8[(short)indices[0] * 20 + 10 + i] * data_42d55c + data_42d560;
+			a = data_42e6b8[(short)indices[0] * 20 + i] * data_42d55c + (double)data_42d560;
+			b = data_42e6b8[(short)indices[0] * 20 + 10 + i] * data_42d55c + (double)data_42d560;
 		}
 		out[i] = (1.0f - a) * lsp[i] + a * previous[i];
 		out[i + 10] = (1.0f - b) * lsp[i] + b * previous[i];
@@ -363,13 +363,13 @@ HRESULT prvDequantLSP16Resid(const byte *data, int *position, const float *lsp, 
 	{
 		if (kind == 0)
 		{
-			a = data_42deb8[(short)indices[0] * 32 + i] * data_42d554 + data_42d558;
-			b = data_42deb8[(short)indices[0] * 32 + 16 + i] * data_42d554 + data_42d558;
+			a = data_42deb8[(short)indices[0] * 32 + i] * data_42d554 + (double)data_42d558;
+			b = data_42deb8[(short)indices[0] * 32 + 16 + i] * data_42d554 + (double)data_42d558;
 		}
 		else
 		{
-			a = data_42d6b8[(short)indices[0] * 32 + i] * data_42d54c + data_42d550;
-			b = data_42d6b8[(short)indices[0] * 32 + 16 + i] * data_42d54c + data_42d550;
+			a = data_42d6b8[(short)indices[0] * 32 + i] * data_42d54c + (double)data_42d550;
+			b = data_42d6b8[(short)indices[0] * 32 + 16 + i] * data_42d54c + (double)data_42d550;
 		}
 		out[i] = (1.0f - a) * lsp[i] + a * previous[i];
 		out[i + 16] = (1.0f - b) * lsp[i] + b * previous[i];

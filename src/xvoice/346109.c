@@ -67,12 +67,16 @@ void prvOLASpeechAndMusicOutputs(s_wmav_decoder *decoder)
 	float *out = decoder->field_260;
 	short count = decoder->field_f58;
 	short i;
+	int value;
+	float rest;
 	float weight, step;
 
 	step = weight = 1.0f / (count + 1);
 	for (i = 0; i < count; i++)
 	{
-		out[i] = (float)((1.0 - weight) * music[i] + weight * out[i]);
+		value = music[i];
+		rest = (float)(1.0 - weight);
+		out[i] = value * rest + weight * out[i];
 		weight = (float)(weight + step);
 	}
 }
@@ -103,7 +107,8 @@ void prvGhostSpeechDecoder(s_wmav_decoder *decoder)
 void prvGhostPostFilterDecoder(s_wmav_decoder *decoder)
 {
 	float *state = (float *)&decoder->field_2a0[0x261];
-	const float *in = decoder->field_260;
+	const float *end = decoder->field_260;
+	const float *in;
 	float filtered[80];
 	float filter[16];
 	word history, gain, mode;
@@ -128,7 +133,7 @@ void prvGhostPostFilterDecoder(s_wmav_decoder *decoder)
 		}
 		gain = decoder->field_1b6[0];
 		dspLSPtoLPC_WMSP(decoder->field_114[0], filter, decoder->order);
-		in -= history;
+		in = end - history;
 		float_clear_WMSP((float *)decoder->field_2a0, 0x307);
 		for (i = 0; i < history; i += 80)
 			apf(in + i, filtered, filter, (float *)decoder->field_2a0, gain, 80, mode, decoder->order, (word)decoder->field_1e0,
@@ -558,12 +563,18 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 	*samples = decoder->field_c * decoder->field_a;
 	(*end)++;
 	if (size < *end)
-		goto need_data;
+	{
+		*end = size;
+		return WMAV_NEED_DATA;
+	}
 	if (prvExtractBits(data, *end - 1, 1))
 	{
 		*end += 12;
 		if (size < *end)
-			goto need_data;
+		{
+			*end = size;
+			return WMAV_NEED_DATA;
+		}
 		*samples = prvExtractBits(data, *end - 12, 12);
 		if (*samples > (dword)(decoder->field_c * decoder->field_a))
 			return WMAV_FAIL;
@@ -573,7 +584,10 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 		*end += decoder->field_19c;
 	rate = decoder->samples_per_second;
 	if (size < *end)
-		goto need_data;
+	{
+		*end = size;
+		return WMAV_NEED_DATA;
+	}
 	for (i = 0; i < frames; i++)
 	{
 		if (decoder->field_b4 == 0)
@@ -586,32 +600,36 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 		}
 	}
 	*left = *end;
-	if (size < *end + 1)
-		goto need_data;
-	flag = (short)prvExtractBits(data, *end, 1);
-	(*end)++;
-	if (flag)
+	if (size >= *end + 1)
 	{
-		if (size < *end + 4)
-			goto need_data;
-		code = (short)prvExtractBits(data, *end, 4);
-		*end += 4;
-		more = data_430d20[code] + *end;
-		if (size < more)
-			goto need_data;
-		*end = more;
+		flag = (short)prvExtractBits(data, *end, 1);
+		(*end)++;
+		if (flag)
+		{
+			if (size < *end + 4)
+			{
+				*end = size;
+				return WMAV_NEED_DATA;
+			}
+			code = (short)prvExtractBits(data, *end, 4);
+			*end += 4;
+			more = data_430d20[code] + *end;
+			if (size < more)
+			{
+				*end = size;
+				return WMAV_NEED_DATA;
+			}
+			*end = more;
+		}
+		if (size < *end)
+			return WMAV_NEED_DATA;
+		return WMAV_OK;
 	}
-	if (size < *end)
-		result = WMAV_NEED_DATA;
 	else
-		result = WMAV_OK;
-	goto done;
-need_data:
-	result = WMAV_NEED_DATA;
-fail:
-	*end = size;
-done:
-	return result;
+	{
+		*end = size;
+		return WMAV_NEED_DATA;
+	}
 }
 
 HRESULT prvExcDecSpSuperframe(s_wmav_decoder *decoder)

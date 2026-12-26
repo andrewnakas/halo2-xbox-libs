@@ -174,8 +174,10 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 		if (size == 0)
 			function_3cc319(unpacker);
 	}
-	dword end = unpacker->window_position != 0 ? unpacker->window_position : unpacker->window_size;
-	function_3cc983(unpacker, total, end - total + unpacker->window);
+	if (unpacker->window_position == 0)
+		function_3cc983(unpacker, total, unpacker->window + unpacker->window_size - total);
+	else
+		function_3cc983(unpacker, total, unpacker->window + unpacker->window_position - total);
 	return total;
 }
 

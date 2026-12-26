@@ -111,7 +111,7 @@ extern const s32 data_43d0a0[][64];    // differences
 	s32 t0, t1, t2, t3, t4, t5, t6, t7, t10, t11, t12, t13; \
 	s32 z5, z10, z11, z12, z13;
 
-static void transform_3eb3a0(const s16 *in, const s32 *table, u8 *out, u32 pitch)
+static void transform_3eb3a0(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 {
 	LOCALS
 
@@ -176,7 +176,7 @@ static void transform_twice_3eb6d0(u8 *out, u32 pitch, const s16 *in, const s32 
 
 void __stdcall function_3eba70(u8 *out, u32 pitch, const s16 *in, u32 quality)
 {
-	transform_3eb3a0(in, data_43c080[quality], out, pitch);
+	transform_3eb3a0(out, pitch, in, data_43c080[quality]);
 }
 
 void __stdcall function_3ebaa0(u8 *out, u32 pitch, const s16 *in, u32 quality)

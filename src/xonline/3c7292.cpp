@@ -384,16 +384,19 @@ HRESULT __stdcall function_3c72f2(s_file_name *name)
 HRESULT __stdcall function_3c7306(const char *path, char *out, dword *size)
 {
 	dword length = strlen(path);
-	for (const char *at = path + length - 1; at >= path; at--)
+	const char *at = path + length - 1;
+	while (at >= path)
 	{
 		if (*at == '/')
 		{
-			length = length - (at - path);
-			if (length < *size)
-				strcpy(out, at + 1);
-			*size = length;
+			dword count = &path[length] - at;
+			at++;
+			if (count < *size)
+				strcpy(out, at);
+			*size = count;
 			return 0;
 		}
+		at--;
 	}
 	return 0x8015c008;
 }
@@ -526,12 +529,6 @@ HRESULT c_client::function_3c7394(long kind, word what, dword user, const char *
 	return result;
 }
 
-__forceinline void copy_text(char *out, const char *text)
-{
-	while ((*out++ = *text++) != 0)
-		;
-}
-
 HRESULT c_client::function_3c75b1(dword kind, const char *name, char *out, dword *size)
 {
 	HRESULT result = function_3c737a(kind);
@@ -565,12 +562,13 @@ HRESULT c_client::function_3c75b1(dword kind, const char *name, char *out, dword
 				result = TOO_SMALL;
 			else
 				*(word *)(out + length - 1) = '\\';
+			*size = length;
 		}
-		*size = length;
+		else
+			*size = length;
+		return result;
 	}
-	else
-		result = BAD_KIND;
-	return result;
+	return BAD_KIND;
 }
 
 // removes the oldest package when there are too many; 1 = there are more
@@ -1181,12 +1179,6 @@ void c_client::function_3c8489(s_resolve_task *task)
 }
 
 // is the first name the beginning of the second one, up to a point
-__forceinline long same_letter(wchar a, wchar b)
-{
-	wchar wanted = towlower(a);
-	return towlower(b) == wanted;
-}
-
 long __stdcall function_3c8536(const wchar *name, const wchar *prefix)
 {
 	dword length = wcslen(name);
@@ -1194,7 +1186,7 @@ long __stdcall function_3c8536(const wchar *name, const wchar *prefix)
 		return 0;
 	while (*prefix != 0)
 	{
-		if (!same_letter(*prefix++, *name++))
+		if (towlower(*name++) != towlower(*prefix++))
 			return 0;
 	}
 	wchar last = *name;

@@ -3,6 +3,7 @@
 #include "wmav_lib.h"
 
 double sqrt(double);
+void *memset(void *, int, unsigned int);
 int abs(int);
 int printf(const char *, ...);
 
@@ -11,12 +12,12 @@ float _Stof(const float *a, const float *b, short count);
 void function_3423b6(float *out, const float *in, const float *filter, short count);
 float function_3425b3(const float *a, const float *b, short count);
 float x_corr_float(const float *a, const float *b, short count);
-void float_clear_WMSP(float *values, word count);
-void float_copy_WMSP(const float *from, float *to, word count);
-void float_add(const float *a, const float *b, float *out, word count);
-void float_sub(const float *a, const float *b, float *out, word count);
-void float_preset(float *values, float value, word count);
-void short_preset(short *values, short value, word count);
+void float_clear_WMSP(float *values, short count);
+void float_copy_WMSP(const float *from, float *to, short count);
+void float_add(const float *a, const float *b, float *out, short count);
+void float_sub(const float *a, const float *b, float *out, short count);
+void float_preset(float *values, float value, short count);
+void short_preset(short *values, short value, short count);
 float fabs_SpType(float value);
 int search_tracks(const float *target, const float *filter, short count, float *out, float *gain, short **tracks, short *track_sizes,
 	short track_count, short *pulses, short *widths, short *found);
@@ -134,9 +135,214 @@ void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short co
 	*gain = limit;
 }
 
-void fcbsrch_one_pulse(const float *target, const float *filter, short count, short *codes, short *index, float *gain, short pitch,
-	const float *correlation, float energy, short part, const short *pitches, const short *ends, short start, short window,
-	const float *target_correlation, const float *code_correlation, float cross, short no_pitch, short *last, short *far_mode);
+#define NONE ((short)0xff01)
+
+static __forceinline float correlate(const float *a, const float *b, word count)
+{
+	float sum = 0.0f;
+
+	for (; count; count--)
+		sum += *a++ * *b++;
+	return sum;
+}
+
+void fcbsrch_one_pulse(const float *target, const float *filter, short count, float *codes, short *index, float *gain, short pitch,
+	const float *pitch_code, float energy, short part, const short *counts, short start, short window, const float *pitch_filtered,
+	const float *target_filtered, float cross, short no_pitch, short *last, short *mode)
+{
+	float with_noise[80];
+	float with_target[80];
+	float with_pitch[80];
+	float sum[80];
+	float train[80];
+	short allowed[80];
+	short positions[32];
+	float best, sum_pitch, sum_target, sum_energy, sign, total, first, second, a, b, value, inverse;
+	float twice = 0.0f;
+	float best_sign = 1.0f;
+	short best_at = 0;
+	short best_number = 0;
+	short best_code = 0;
+	short at = 0;
+	short size, mark, number, tries, i, k, from;
+
+	if (start != NONE)
+	{
+		while (start + window - 1 < 0)
+			start += pitch;
+	}
+	if (counts[0] == 0)
+	{
+		*mode = 1;
+		size = 16;
+		mark = 0;
+		if (start != NONE)
+			at = start - 8;
+	}
+	else
+	{
+		*mode = 0;
+		if (part == 0)
+		{
+			size = 32;
+			mark = 0;
+			if (start != NONE)
+				at = start - 16;
+		}
+		else if (part == 1)
+		{
+			size = 8;
+			mark = 1;
+			if (start != NONE)
+				at = *last - 4;
+		}
+		else
+		{
+			size = 16;
+			mark = 0;
+			if (start != NONE)
+				at = start - 8;
+		}
+	}
+	short_preset(allowed, 1, count);
+	if (start != NONE)
+	{
+		for (k = 0; k < 10; k++)
+		{
+			for (i = 0; i < window; i++)
+			{
+				if (start + i >= 0 && start + i < count)
+					allowed[start + i] = mark;
+			}
+			start += pitch;
+		}
+	}
+	memset(positions, 0, sizeof(positions));
+	number = 0;
+	for (tries = 0; number < size && tries < 500; tries++, at++)
+	{
+		from = at;
+		while (from < 0)
+			from += pitch;
+		if (from >= count)
+		{
+			for (from = 0; from < count; from++)
+			{
+				if (allowed[from] != 0)
+					break;
+			}
+		}
+		if (from < count && allowed[from] != 0)
+		{
+			allowed[from] = 0;
+			positions[number] = from;
+			number++;
+		}
+		at++;
+	}
+	size = size < number ? size : number;
+	best = -3.402823466e+38f;
+	float_clear_WMSP(train, count);
+	for (i = 0; i < count; i += pitch)
+		float_add(&train[i], filter, &train[i], count - i);
+	for (i = 0; i < size; i++)
+	{
+		from = positions[i];
+		with_target[from] = function_3425b3(&target[from], train, count - from);
+		with_pitch[from] = function_3425b3(&pitch_code[from], train, count - from);
+		with_noise[from] = function_3425b3(train, train, count - from);
+	}
+	for (k = 0; k < 4; k++)
+	{
+		float_clear_WMSP(sum, count);
+		sum_pitch = 0.0f;
+		sum_target = 0.0f;
+		for (i = 0; i < count; i++)
+		{
+			if (codes[k * 80 + i] == 1.0f)
+			{
+				float_add(&sum[i], filter, &sum[i], count - i);
+				sum_target += target_filtered[i];
+				sum_pitch += pitch_filtered[i];
+			}
+			else if (codes[k * 80 + i] == -1.0f)
+			{
+				float_sub(&sum[i], filter, &sum[i], count - i);
+				sum_target -= target_filtered[i];
+				sum_pitch -= pitch_filtered[i];
+			}
+		}
+		sum_energy = function_3425b3(sum, sum, count);
+		sign = 1.0f;
+		for (number = 0; number < size * 2; number++)
+		{
+			from = positions[number >> 1];
+			if (sign > 0.0f)
+			{
+				first = sum_target + with_target[from];
+				second = sum_pitch + with_pitch[from];
+				twice = correlate(&sum[from], train, count - from);
+				twice *= 2.0f;
+				total = sum_energy + with_noise[from] + twice;
+			}
+			else
+			{
+				first = sum_target - with_target[from];
+				second = sum_pitch - with_pitch[from];
+				total = sum_energy + with_noise[from] - twice;
+			}
+			if (total == 0.0f)
+			{
+				printf("div by zero!");
+				total = 1.0f;
+			}
+			a = energy * total - second * second;
+			b = cross * total - second * first;
+			fabs_SpType(a);
+			if (fabs_SpType(a) > 1e-32f)
+				a = b / a;
+			else
+			{
+				a = 0.0f;
+				b = 0.0f;
+			}
+			if (a < 0.0f || no_pitch != 0)
+			{
+				inverse = 1.0f / total;
+				value = (first * first) * inverse;
+				a = 0.0f;
+			}
+			else if (a > 1.36f)
+			{
+				b = first - second * 1.36f;
+				a = 1.36f;
+				inverse = 1.0f / total;
+				value = (b * b) * inverse;
+			}
+			else
+			{
+				inverse = 1.0f / total;
+				value = (a * b) * inverse + first * first;
+			}
+			if (value > best)
+			{
+				best = value;
+				*gain = (first - a * second) * inverse;
+				best_at = from;
+				best_number = number;
+				best_sign = sign;
+				best_code = k;
+			}
+			sign = -sign;
+		}
+	}
+	index[0] = index[best_code * 4];
+	index[1] = best_number;
+	float_copy_WMSP(&codes[best_code * 80], codes, count);
+	for (from = best_at; from < count; from += pitch)
+		codes[from] += best_sign;
+	*last = from - count;
+}
 
 void gen_codevec_24(float *out, short *signs, const short *signs_of, short code, short count, const short *positions, short pitch)
 {

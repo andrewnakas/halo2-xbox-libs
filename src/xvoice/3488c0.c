@@ -24,15 +24,17 @@ void GetFrameSpCBM(s_circular_buffer *buffer, int offset, int count, float *samp
 
 int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, float *samples)
 {
+	float *energies = state->energy;
+	float *correlations = state->correlation;
 	int index = state->index;
-	float energy = state->energy[index];
-	float correlation = state->correlation[index];
+	float energy = energies[index];
+	float correlation = correlations[index];
 	float energy_sum = state->energy_sum;
-	float correlation_sum = state->correlation_sum;
-	int last = state->best - 150;
 	int best = 0;
-	float best_change = 0.16f;
+	int last = state->best - 150;
+	float correlation_sum = state->correlation_sum;
 	float best_level = 1.0f;
+	float best_change = 0.16f;
 	int i, shift;
 	float x;
 
@@ -48,10 +50,10 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 		correlation = scaled * samples[1] + correlation * 0.968994141f;
 		change = (float)fabs(energy_sum * correlation - correlation_sum * energy);
 		level = energy_sum * energy;
-		energy_sum = energy_sum + energy - state->energy[index];
-		correlation_sum = correlation_sum + correlation - state->correlation[index];
-		state->energy[index] = energy;
-		state->correlation[index] = correlation;
+		energy_sum = energy_sum + energy - energies[index];
+		correlation_sum = correlation_sum + correlation - correlations[index];
+		energies[index] = energy;
+		correlations[index] = correlation;
 		if (i >= last)
 		{
 			a = change * best_level;

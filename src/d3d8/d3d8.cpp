@@ -27,13 +27,10 @@
 
 extern dword arguments[16];
 
-void function_3f6cf0(const s_shader::s_slot *slots, dword address);
-void function_3f7b30(s_surface *target, s_surface *depth);
-HRESULT function_3f77c0(const s_parameters *parameters);
 
 void caller_a()
 {
-	function_3f7b30((s_surface *)arguments[0], (s_surface *)arguments[1]);
+	function_3f7b30((s_surface *)arguments[0], (s_surface *)arguments[1], 0);
 }
 
 void caller_b()

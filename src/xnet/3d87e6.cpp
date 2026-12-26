@@ -61,12 +61,6 @@ struct s_owned_packet             // a packet that is used again and again
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-// 0 = on the same network, 0x80 = through the online service
-__forceinline byte kind_of(const s_block8 *id)
-{
-	return *(const byte *)id & 0xe0;
-}
-
 __forceinline void stop_timer(s_timer *timer, timer_callback callback)
 {
 	timer->next = 0;
@@ -425,8 +419,7 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 	dword i;
 	for (i = 0; i < console_count; i++, target++)
 	{
-		byte kind = kind_of(&target->key_id);
-		if (kind != 0 && kind != 0x80)
+		if ((*(byte *)&target->key_id & 0xe0) != 0 && (*(byte *)&target->key_id & 0xe0) != 0x80)
 			function_3d832c(set, target, 6);
 		else if (memcmp(&mac, &target->console.mac, 6) == 0)
 		{
@@ -456,9 +449,9 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 			}
 			function_3d832c(set, target, 6);
 		}
-		else if (kind == 0x80)
+		else if ((*(byte *)&target->key_id & 0xe0) == 0x80)
 		{
-			if (logon_state == 6 && target->console.address != 0 && target->console.online_address != 0 && target->console.online_port != 0)
+			if (logon_state == 6 && target->console.address != 0 && target->console.online_address != 0 && *(volatile word *)&target->console.online_port != 0)
 			{
 				if (target->console.online_address == server->outside.address)
 				{
@@ -479,7 +472,8 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 		else
 			function_3d832c(set, target, data_only ? 5 : 4);
 	}
-	for (; i < set->target_count; i++, target++)
+	dword target_count = set->target_count;
+	for (; i < target_count; i++, target++)
 	{
 		target->through = 1;
 		s_ip_address to = addresses[i - console_count];
@@ -489,17 +483,26 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 			if (channel != 0 && (channel->flags & _channel_server))
 				to = channel->remote_address;
 		}
-		if (to.function_3d0846() && to.value != address.value)
+		if (!to.function_3d0846() || to.value == address.value)
 		{
+			function_3d832c(set, target, 6);
+			continue;
+		}
 			dword service = services[i - console_count];
 			s_client_session *session = client_session(service);
-			if (session != 0)
+			if (session == 0)
 			{
+				function_3d832c(set, target, 6);
+				continue;
+			}
 				s_channel *channel = function_3d13d1(to, service, session);
 				if (channel == 0)
 					channel = function_3d41fe(to.value, service);
-				if (channel != 0 && channel->state != _channel_closed)
+				if (channel == 0 || channel->state == _channel_closed)
 				{
+					function_3d832c(set, target, 6);
+					continue;
+				}
 					channel->field_128++;
 					target->channel = channel;
 					if (channel->state == _channel_new)
@@ -508,10 +511,7 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 						function_3d832c(set, target, 3);
 					else
 						function_3d832c(set, target, data_only ? 5 : 4);
-					continue;
-				}
-			}
-		}
+				continue;
 		function_3d832c(set, target, 6);
 	}
 	*out = &set->result_count;

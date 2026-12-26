@@ -711,7 +711,8 @@ HRESULT __stdcall function_3f77c0(const s_parameters *parameters)
 	s_device *device = data_407488;
 	function_3fa970(device->time, 2);
 	s_miniport *miniport = &device->miniport;
-	while (((volatile dword *)miniport)[(device->miniport.flip_count & 1) * 3 + 0x5d] != 0)
+	dword index = miniport->flip_count & 1;
+	while (miniport->flips[index].pending != 0)
 		;
 	function_3fc720(device);
 	HRESULT hr = function_3fc930(parameters, device);
@@ -777,7 +778,7 @@ void __stdcall function_3f7870(s_surface *target, s_surface *depth)
 	function_3f57a0(data_407714);
 }
 
-void __stdcall function_3f7b30(s_surface *target, s_surface *depth)
+void __stdcall function_3f7b30(s_surface *target, s_surface *depth, dword flags)
 {
 	s_device *device = data_407488;
 	add_internal_reference(target);

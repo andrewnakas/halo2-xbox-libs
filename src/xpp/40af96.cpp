@@ -644,10 +644,9 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 void __stdcall function_40bc9e(s_unit *unit, long status)
 {
 	IRP *irp = unit->irp;
-	s_io_stack *stack = STACK(irp);
 	dword state = unit->flags & STATE;
+	s_io_stack *stack = STACK(irp);
 	dword offset;
-
 	if (status >= 0)
 		state += STEP;
 	else if ((state == 2 * STEP || state == 3 * STEP) && status == 0xc000003e)
@@ -676,17 +675,16 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 			transfer->command.code[0] = 0x2a;
 			transfer->direction = 6;
 			transfer->skip_head = unit->block_size - unit->head;
-			transfer->skip_tail = unit->block_size;
-			transfer->skip_tail -= unit->tail;
+			transfer->skip_tail = unit->block_size - unit->tail;
 			transfer->buffer = (byte *)stack->buffer_offset;
-			transfer->length = unit->block_size;
+			unit->transfer.length = unit->block_size;
 			offset = stack->offset - transfer->skip_head;
 		}
 		break;
 	case 3 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = data_480fd8.block + transfer->length;
+			transfer->buffer = data_480fd8.block + unit->transfer.length;
 			transfer->length = unit->tail;
 			offset = stack->offset + stack->length;
 		}
@@ -697,8 +695,9 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 			transfer->direction = 1;
 			transfer->command.code[0] = 0x28;
 			transfer->buffer = data_480fd8.block;
-			transfer->length = unit->block_size - unit->head;
-			offset = stack->offset - transfer->length;
+			dword part = unit->block_size - unit->head;
+			unit->transfer.length = part;
+			offset = stack->offset - part;
 		}
 		break;
 	default:
@@ -706,7 +705,7 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 	}
 	s_transfer *transfer = &unit->transfer;
 	transfer->command.address = function_40b656(offset >> unit->block_shift);
-	transfer->command.count = swap_word((word)(transfer->length >> unit->block_shift));
+	transfer->command.count = swap_word((word)(unit->transfer.length >> unit->block_shift));
 	function_40d70e(unit);
 }
 

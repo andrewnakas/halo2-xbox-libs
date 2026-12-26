@@ -202,7 +202,8 @@ void __stdcall function_3fc530(s_device *device)
 		WAIT_UNTIL_READ(device, device->push_start)
 	}
 	s_miniport *miniport = &device->miniport;
-	while (((volatile dword *)miniport)[(miniport->flip_count & 1) * 3 + 0x5d] != 0)
+	dword index = miniport->flip_count & 1;
+	while (miniport->flips[index].pending != 0)
 		;
 	function_3fc720(device);
 	if (device->push_start != 0)

@@ -8,7 +8,7 @@ double __cdecl sqrt(double);
 
 extern const float data_3971c8[], data_3991c8[], data_39a1c8[], data_39a9c8[], data_39adc8[], data_39afc8[];
 extern const dword data_392830[33];     // the lowest n bits
-extern dword data_563560;               // 1 = the processor has SSE
+extern dword data_563560;               // not 0 = the transform must do without SSE
 
 long __stdcall prvInverseQuantizeLowRate_XDS(s_codec *codec, s_channel *channel, long *values);
 long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword size);

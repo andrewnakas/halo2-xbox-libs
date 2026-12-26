@@ -338,7 +338,8 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	char date[40];
 	char range[12];
 	dword date_size;
-	int length;
+	int length = 0;
+	HRESULT result;
 	if (time != 0)
 	{
 		date_size = sizeof(date);
@@ -364,11 +365,10 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	word high = version->high;
 	word low = version->low;
 	const char *format = flags & 0x4000000 ? "GET %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "GET %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
-	char *text = out;
+	char *text = *(char *volatile *)&out;
 	length = function_3c1133(text, left, format, path, service, high, low, BUILD);
 	if (length < 0)
 	{
-too_small:
 		*size = needed + 100;
 		return TOO_SMALL;
 	}
@@ -378,7 +378,11 @@ too_small:
 	{
 		length = function_3c1133(text, left, "Content-type: xon/%x\r\n", service);
 		if (length < 0)
-			goto too_small;
+		{
+			*size = needed + 100;
+			result = TOO_SMALL;
+			goto done;
+		}
 		left -= length;
 		text += length;
 	}
@@ -386,7 +390,11 @@ too_small:
 	{
 		length = function_3c1133(text, left, "Host: %d.%d.%d.%d\r\n", ((byte *)&address)[0], ((byte *)&address)[1], ((byte *)&address)[2], ((byte *)&address)[3]);
 		if (length < 0)
-			goto too_small;
+		{
+			*size = needed + 100;
+			result = TOO_SMALL;
+			goto done;
+		}
 		left -= length;
 		text += length;
 	}
@@ -394,12 +402,20 @@ too_small:
 	{
 		length = function_3c1133(text, left, "If-Range: %s\r\n", date);
 		if (length < 0)
-			goto too_small;
+		{
+			*size = needed + 100;
+			result = TOO_SMALL;
+			goto done;
+		}
 		left -= length;
 		text += length;
 		length = function_3c1133(text, left, "Range: bytes=%s-\r\n", range);
 		if (length < 0)
-			goto too_small;
+		{
+			*size = needed + 100;
+			result = TOO_SMALL;
+			goto done;
+		}
 		left -= length;
 		text += length;
 	}
@@ -410,9 +426,15 @@ too_small:
 	}
 	length = function_3c1133(text, left, "\r\n");
 	if (length < 0)
-		goto too_small;
+	{
+		*size = needed + 100;
+		result = TOO_SMALL;
+		goto done;
+	}
 	*size = text - out + length;
 	return 0;
+done:
+	return result;
 }
 
 HRESULT c_client::function_3c1515(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content, dword flags)

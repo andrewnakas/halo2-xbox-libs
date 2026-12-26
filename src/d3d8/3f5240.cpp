@@ -5,7 +5,7 @@
 HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *parameters);
 void __stdcall function_3fc530(s_device *device);
 
-HRESULT __stdcall function_3f5240(dword flags, s_device **result, const s_parameters *parameters)
+HRESULT __stdcall function_3f5240(dword adapter, dword type, void *window, dword flags, const s_parameters *parameters, s_device **result)
 {
 	if (data_40864c == 0)
 		data_40864c = 0x80000;

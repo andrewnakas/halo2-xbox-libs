@@ -461,7 +461,15 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte unknown_31;
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
-	byte unknown_34[2];
+	union
+	{
+		byte unknown_34[2];
+		struct
+		{
+			byte wait_seconds;        // 0x34: half of the time that a closed stream waits for late packets
+			byte start_seconds;       // 0x35: of a new stream
+		};
+	};
 	byte field_36;
 	byte field_37;
 	byte field_38;
@@ -1397,6 +1405,23 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	s_packet *function_3dd6d3(s_socket *socket, dword address, word port, word remote_port, dword flags, dword size, dword header, packet_callback release);
 	void function_3dd744(s_packet *packet);
 	void function_3dd756(s_socket *socket, s_stream_packet *packet, long again);
+	// 3dda6e
+	s_socket *function_3dda6e(s_socket *socket);
+	void function_3ddab2(s_socket *socket, s_ip_address address, word port, word remote_port, dword sequence, dword confirmed, byte flags);
+	void function_3ddb17(s_socket *socket);
+	void function_3ddb4c(s_socket *socket);
+	long function_3ddbd3(s_socket *socket);
+	void function_3ddc34(s_socket *socket);
+	void function_3ddca2(s_socket *socket, dword sequence);
+	void function_3ddd6b(s_socket *socket, const s_tcp_fields *tcp);
+	long function_3ddf2a(s_socket *socket);
+	s_socket *function_3de021(s_socket *socket);
+	void function_3de0f0(s_socket *socket, s_packet *packet, byte flags, dword size);
+	long function_3de265(s_socket *socket, long answer);
+	long function_3de348(s_socket *socket);
+	long function_3de391(s_socket *socket, const s_tcp_fields *tcp, const byte *options, dword size);
+	void function_3de6a1(s_socket *socket, dword confirmed);
+	s_socket *function_3de91e(s_socket *socket, const s_tcp_fields *tcp, byte *data, dword size);
 	void function_3dc841();
 	void function_3dc87d(s_packet *packet, s_ip_address gateway);
 	void function_3dce32();

@@ -1108,10 +1108,18 @@ HRESULT c_client::function_3c99e5(s_request *request, HRESULT **results, dword *
 	return 0;
 }
 
+__forceinline const s_title_key *find_title_key()
+{
+	const s_title_key *key = 0;
+	if (data_48480c != 0)
+		key = data_48480c->get_title_key();
+	return key;
+}
+
 void *__stdcall function_3c9a23(dword flags)
 {
-	const s_title_key *key;
-	if (data_48480c == 0 || (key = data_48480c->get_title_key()) == 0)
+	const s_title_key *key = find_title_key();
+	if (key == 0)
 	{
 		SetLastError(0x15);
 		return (void *)-1;
@@ -1128,9 +1136,14 @@ void *__stdcall function_3c9a23(dword flags)
 	return hash;
 }
 
+__forceinline bool has_title_key()
+{
+	return data_48480c != 0 && data_48480c->get_title_key() != 0;
+}
+
 dword __stdcall function_3c9a7c(s_title_hash *hash, const void *data, dword size)
 {
-	if (data_48480c == 0 || data_48480c->get_title_key() == 0)
+	if (!has_title_key())
 		return 0x15;
 	function_2d6f8a(hash->context, data, size);
 	return 0;

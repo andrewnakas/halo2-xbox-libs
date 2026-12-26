@@ -769,7 +769,7 @@ dword __stdcall function_3fb690(const s_surface *resource)
 	}
 }
 
-dword __stdcall function_3fb710(s_resource *resource)
+dword __fastcall function_3fb710(s_resource *resource)
 {
 	s_device *device = data_407488;
 	s_resource *parent = parent_of(resource);

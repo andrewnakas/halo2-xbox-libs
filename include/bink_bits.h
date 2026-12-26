@@ -30,8 +30,8 @@ typedef struct s_bits
 	left = (stream)->left
 
 #define BITS_STORE(stream) \
-	(stream)->bits = bits; \
 	(stream)->from = from; \
+	(stream)->bits = bits; \
 	(stream)->left = left
 
 // reads a number of `count` bits

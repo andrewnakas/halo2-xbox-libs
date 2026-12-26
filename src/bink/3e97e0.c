@@ -444,9 +444,9 @@ static void compare_start_3e9be0(void)
 static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 from_x, s32 from_y, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
 {
-	u32 mode, offset, state, start, odd, even, part, at, left, fast;
-	s32 row_y, last, step, color_step, rest, row;
 	u8 *swapped;
+	u32 mode, state, start, odd, even, part, at, left, fast;
+	s32 row_y, last, step, color_step, rest, row;
 
 	mode = flags & 0x70000000;
 	row = pitch;
@@ -490,10 +490,9 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		pitch *= 2;
 	prepare_3e97e0(width, height, converter, &pitch, flags, &rest);
 	TO_2 = TO + pitch;
-	offset = from_y * plane_width;
-	FROM = planes + offset + from_x;
+	FROM = planes + from_y * plane_width + from_x;
 	FROM_2 = FROM + plane_width;
-	ALPHA = alpha + offset + from_x;
+	ALPHA = alpha + from_y * plane_width + from_x;
 	ALPHA_2 = ALPHA + plane_width;
 	step = plane_width - width;
 	color_step = (plane_width >> 1) - (width >> 1);
@@ -509,9 +508,8 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		FROM_V = planes + plane_width * plane_height;
 		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
 	}
-	offset = (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
-	FROM_U += offset;
-	FROM_V += offset;
+	FROM_U += (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
+	FROM_V += (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
 	if (flags & 0x800)
 	{
 		swapped = FROM;
@@ -574,11 +572,11 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 chosen:
 		if (part != 0)
 		{
-			at = data_484b10(part, from_x);
 			left = width - part;
+			at = data_484b10(part, from_x);
 		}
 		fast = (left >> 2) & (~data_484b2c >> 2);
-		even = left - fast * 4;
+		even = left - (fast << 2);
 		if (fast != 0)
 		{
 			if (at & 1)
@@ -598,7 +596,7 @@ chosen:
 		TO = TO_2 + rest;
 		TO_2 = TO + pitch;
 	}
-	if (row_y <= last)
+	if (last >= row_y)
 		data_484b30(from_x, width);
 	if (data_5637dc)
 		__asm emms
@@ -633,7 +631,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
 {
 	s_convert_place saved;
-	u32 offset, old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
+	u32 old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
 	s32 old_pitch, rest_16, rest_32, pitch_16, color_step_16, color_step_32, row_step, color_row_step, to_step, last_x, last_y, at_x, at_y;
 	u8 *swapped, *block_mask;
 
@@ -666,10 +664,9 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	else
 		times = 1;
 	TO_2 = TO + pitch;
-	offset = from_y * plane_width;
-	FROM = (u8 *)planes + offset + from_x;
+	FROM = (u8 *)planes + from_y * plane_width + from_x;
 	FROM_2 = FROM + plane_width;
-	ALPHA = (u8 *)alpha + offset + from_x;
+	ALPHA = (u8 *)alpha + from_y * plane_width + from_x;
 	ALPHA_2 = ALPHA + plane_width;
 	edge = width & 15;
 	block = converter->pixel_size * times * 16;
@@ -688,9 +685,8 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		FROM_V = (u8 *)planes + plane_width * plane_height;
 		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
 	}
-	offset = (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
-	FROM_U += offset;
-	FROM_V += offset;
+	FROM_U += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
+	FROM_V += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
 	if (flags & 0x800)
 	{
 		swapped = FROM;

@@ -61,13 +61,11 @@ float VoicingLD(float pitch, const s_complex *spectrum, int band)
 		for (; at < 112 && start < end; at += 32)
 		{
 			power += SQR(p->re) + SQR(p->im);
-			{
-			float x = p->re - re * data_43a670[at + 112];
-			float y = p->im - im * data_43a670[at + 112];
+			x = p->re - re * data_43a670[at + 112];
+			y = p->im - im * data_43a670[at + 112];
 			rest += SQR(x) + SQR(y);
-			}
-			p++;
 			start++;
+			p++;
 		}
 		for (; start < end; start++)
 		{

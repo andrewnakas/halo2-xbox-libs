@@ -171,12 +171,6 @@ __forceinline long load(s_interval *interval)
 	return interval->below + interval->own;
 }
 
-__forceinline long load_of(s_host *host, byte index)
-{
-	s_interval *interval = &host->intervals[index];
-	return interval->below + interval->own;
-}
-
 long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 {
 	byte index, last, end, i;

@@ -14,17 +14,9 @@ void *memset(void *, int, unsigned int);
 
 typedef int (*t_fft)(float *values, int bits);
 
-typedef struct                  // 0xc1c bytes: what lasts from frame to frame
-{
-	float in_history[16];        // 0x0
-	float out_history[16];       // 0x40
-	float old_residual[416];     // 0x80
-	float residual[160];         // 0x700
-	float gain;                  // 0x980
-	float in[3];                 // 0x984 last samples of the high-pass filter
-	float out[3];                // 0x990
-	float overlap[160];          // 0x99c what the filter adds to the next frames
-} s_post_filter;
+// 0xc1c bytes last from frame to frame: input and output of the prediction filter, the old residual, the new one (160 values),
+// and behind that: loudness, high-pass filter, what the formant filter adds to the next frames
+enum { OLD_RESIDUAL = 432, GAIN = 160, IN_1 = 161, IN_2 = 162, OUT_1 = 164, OUT_2 = 165, OVERLAP = 167 };
 
 void float_clear_WMSP(float *values, word count);
 void float_copy_WMSP(const float *from, float *to, word count);
@@ -82,7 +74,7 @@ void function_34c802(float *spectrum, const float *response)
 static HRESULT function_34c850(const float *filter, word order, float *tilt)
 {
 	float value = filter[0];
-	float energy = value * value + 1.0f;
+	float energy = (float)(value * value) + 1.0f;
 	float product = filter[0] * filter[1];
 	int i;
 
@@ -109,6 +101,7 @@ static HRESULT function_34c8cf(float *response, short count, int level, t_fft fo
 {
 	float work[128];
 	float tilt, energy, gain;
+	HRESULT result;
 	short i;
 
 	inverse(response, 7);
@@ -116,8 +109,9 @@ static HRESULT function_34c8cf(float *response, short count, int level, t_fft fo
 	if (level)
 	{
 		response[count - 1] = 0.0f;
-		if (function_34c850(response, count, &tilt) != WMAV_OK)
-			return WMAV_FAIL;
+		result = function_34c850(response, count, &tilt);
+		if (result != WMAV_OK)
+			return result;
 		tilt = (float)(tilt * -0.2);
 		work[0] = response[0];
 		for (i = 1; i < count - 1; i++)
@@ -146,11 +140,11 @@ __forceinline HRESULT inverse_fft(t_fft inverse, float *values)
 
 // the formant filter: spectrum of the prediction filter, its logarithm flattened, back with minimum phase
 static HRESULT function_34c9dc(const float *filter, float *response, short count, word class_index, int level, t_fft forward, t_fft inverse,
-	short order, short mode)
+	word order, short mode)
 {
 	float spectrum[130];
 	float phase[130];
-	float high, low, range, power = 1.47f, beta = 0.25f, scale, factor, value;
+	float most, least, range, power = 1.47f, beta = 0.25f, scale, factor, value;
 	float *phases, *amplitudes;
 	short i;
 	HRESULT result;
@@ -201,22 +195,22 @@ static HRESULT function_34c9dc(const float *filter, float *response, short count
 		fmul data_430d84
 		fstp dword ptr [edi + 4]
 	}
-	high = -15.0f;
-	low = 15.0f;
+	most = -15.0f;
+	least = 15.0f;
 	for (i = 0; i < 65; i++)
 	{
-		if (high < spectrum[i])
-			high = spectrum[i];
-		if (low > spectrum[i])
-			low = spectrum[i];
+		if (most < spectrum[i])
+			most = spectrum[i];
+		if (least > spectrum[i])
+			least = spectrum[i];
 	}
-	range = high - low;
+	range = most - least;
 	power = range / power;
-	if (high == low)
+	if (most == least)
 		return WMAV_FAIL;
 	range = (float)(1.0 / range);
 	factor = power * 0.05f;
-	power = (float)(log(10.0) * 0.05 * power);
+	power = (float)((log(10.0) * 0.05) * power);
 	__asm
 	{
 		lea esi, spectrum
@@ -224,7 +218,7 @@ static HRESULT function_34c9dc(const float *filter, float *response, short count
 	next_power:
 		fld beta
 		fld dword ptr [esi]
-		fsub low
+		fsub least
 		fmul range
 		fadd data_430d78
 		fyl2x
@@ -309,7 +303,7 @@ static HRESULT function_34c9dc(const float *filter, float *response, short count
 	return function_34c8cf(response, count, level, forward, inverse);
 }
 
-HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *state, short lag, short count, short mode, word order,
+HRESULT apf(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
 	short history, short min_lag, short max_lag, word class_index, int level, byte bits, t_fft forward, t_fft inverse, short *left, int enabled)
 {
 	float work[176];
@@ -317,16 +311,16 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	float spectrum[256];
 	float mixed[160];
 	float shaped[17];
-	float *synthesis;
+	float *synthesis, *out_history, *residual;
 	float tilt, gain, scale, best, value, energy, in_sum, out_sum, *from;
 	short extra;
 	short rest;
 	int best_lag;
-	int i, length;
+	int i, total;
 
 	if (!enabled)
 	{
-		float_copy_WMSP(in, out, count);
+		float_copy_WMSP(input, out, count);
 		return WMAV_OK;
 	}
 	if (count < 16 || count > 160 || (count > 80 && mode != 0) || mode < 0 || mode > 3 || order <= 1 || order > 16)
@@ -336,26 +330,30 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	else
 		extra = 0;
 	memset(work, 0, sizeof(work));
-	if (state == 0 || in == 0 || out == 0 || filter == 0)
+	if (state == 0 || input == 0 || out == 0 || filter == 0)
 		return WMAV_BAD_ARGUMENT;
-	if (prvLibFirFilter(state->residual, in, filter, state->in_history, count, order))
-		return WMAV_OK;
+	out_history = state + 16;
+	residual = out_history + OLD_RESIDUAL;
+	if (prvLibFirFilter(residual, input, filter, state, count, order))
+		goto done;
 	gain = 0.0f;
 	if (mode == 2)
 	{
 		best_lag = lag;
 		best = 0.0f;
-		for (i = (short)MAX(best_lag - 3, min_lag); i <= (short)MIN(best_lag + 3, max_lag); i++)
+		for (i = (short)MAX(min_lag, lag - 3); i <= (short)MIN(max_lag, lag + 3); i++)
 		{
-			value = _Stof(state->residual, state->residual - i, count);
+			value = _Stof(residual, residual - i, count);
 			if (best < value)
 			{
 				best = value;
 				best_lag = i;
 			}
 		}
-		energy = _Stof(state->residual - best_lag, state->residual - best_lag, count);
-		if (best * energy == 0.0f || best < 0.0f)
+		energy = _Stof(residual - best_lag, residual - best_lag, count);
+		if (best * energy == 0.0f)
+			gain = 0.0f;
+		else if (best < 0.0f)
 			gain = 0.0f;
 		else if (best > energy)
 			gain = 1.0f;
@@ -364,13 +362,13 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	}
 	scale = (float)(1.0 / (0.6f * gain + 1.0));
 	for (i = 0; i < count; i++)
-		mixed[i] = (gain * state->residual[i - best_lag] * 0.6f + state->residual[i]) * scale;
+		mixed[i] = (gain * residual[i - best_lag] * 0.6f + residual[i]) * scale;
 	synthesis = &work[order];
-	prvLibIirFilter(synthesis, mixed, filter, state->out_history, count, order, 1, 1);
+	prvLibIirFilter(synthesis, mixed, filter, out_history, count, order, 1, 1);
 	for (i = 0; i < order; i++)
 		shaped[i] = filter[i];
 	if (function_34c850(shaped, order, &tilt) != WMAV_OK)
-		return WMAV_OK;
+		goto done;
 	tilt = (float)(tilt * -0.7);
 	shaped[0] = tilt + filter[0];
 	for (i = 1; i < order; i++)
@@ -384,22 +382,22 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 			if (rest <= count)
 			{
 				for (i = 0; i < *left; i++)
-					mixed[i] = synthesis[i] + state->overlap[i];
+					mixed[i] = synthesis[i] + residual[OVERLAP + i];
 				for (i = rest; i < count; i++)
 					mixed[i] = synthesis[i];
 				*left = 0;
 				for (i = 0; i < 160; i++)
-					state->overlap[i] = 0.0f;
+					residual[OVERLAP + i] = 0.0f;
 			}
 			else
 			{
 				for (i = 0; i < count; i++)
-					mixed[i] = synthesis[i] + state->overlap[i];
+					mixed[i] = synthesis[i] + residual[OVERLAP + i];
 				*left = rest - count;
 				for (i = 0; i < *left; i++)
-					state->overlap[i] = state->overlap[count + i];
+					residual[OVERLAP + i] = residual[OVERLAP + count + i];
 				for (i = *left; i < 160; i++)
-					state->overlap[i] = 0.0f;
+					residual[OVERLAP + i] = 0.0f;
 			}
 		}
 		else
@@ -411,63 +409,63 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	else
 	{
 		if (function_34c9dc(shaped, response, extra, class_index, level, forward, inverse, order + 1, mode) != WMAV_OK)
-			return WMAV_OK;
+			goto done;
 		float_copy_WMSP(synthesis, spectrum, count);
 		for (i = count; i < 256; i++)
 			spectrum[i] = 0.0f;
 		if (forward(spectrum, 7) != 0)
-			return WMAV_OK;
+			goto done;
 		function_34c802(spectrum, response);
 		spectrum[1] = 0.0f;
 		spectrum[129] = 0.0f;
 		if (inverse(spectrum, 7) != 0)
-			return WMAV_OK;
+			goto done;
 		for (i = 128; i < 256; i++)
 			spectrum[i] = 0.0f;
 		rest = *left;
 		if (rest <= count)
 		{
 			for (i = 0; i < *left; i++)
-				mixed[i] = state->overlap[i] + spectrum[i];
+				mixed[i] = residual[OVERLAP + i] + spectrum[i];
 			for (i = rest; i < count; i++)
 				mixed[i] = spectrum[i];
 			for (i = 0; i < extra; i++)
-				state->overlap[i] = spectrum[count + i];
+				residual[OVERLAP + i] = spectrum[count + i];
 			for (i = extra; i < 160; i++)
-				state->overlap[i] = 0.0f;
+				residual[OVERLAP + i] = 0.0f;
 			*left = extra;
 		}
 		else
 		{
 			for (i = 0; i < count; i++)
-				mixed[i] = state->overlap[i] + spectrum[i];
+				mixed[i] = residual[OVERLAP + i] + spectrum[i];
 			rest = MIN(rest - count, extra);
 			for (i = 0; i < rest; i++)
-				state->overlap[i] = state->overlap[count + i] + spectrum[count + i];
+				residual[OVERLAP + i] = residual[OVERLAP + count + i] + spectrum[count + i];
 			if (rest == *left - count)
 			{
 				for (i = rest; i < extra; i++)
-					state->overlap[i] = spectrum[count + i];
+					residual[OVERLAP + i] = spectrum[count + i];
 			}
 			else
 			{
 				for (i = rest; i < *left - count; i++)
-					state->overlap[i] = state->overlap[count + i];
+					residual[OVERLAP + i] = residual[OVERLAP + count + i];
 			}
 			rest = MAX(*left - count, extra);
 			for (i = rest; i < 160; i++)
-				state->overlap[i] = 0.0f;
+				residual[OVERLAP + i] = 0.0f;
 			*left = rest;
 		}
 	}
 	from = mixed;
-	length = count;
+	total = count;
 	__asm
 	{
 		fldz
 		fldz
-		mov ecx, length
-		mov esi, in
+		mov ecx, total
+		mov esi, input
 		mov edi, from
 	next_sum:
 		fld dword ptr [esi]
@@ -488,13 +486,13 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	{
 		double step = value * 0.01;
 
-		gain = state->gain;
+		gain = residual[GAIN];
 		for (i = 0; i < count; i++)
 		{
 			gain = (float)(0.99 * gain + step);
 			mixed[i] *= gain;
 		}
-		state->gain = gain;
+		residual[GAIN] = gain;
 	}
 	if (bits <= 8)
 	{
@@ -503,18 +501,19 @@ HRESULT apf(const float *in, float *out, const float *filter, s_post_filter *sta
 	}
 	else
 	{
-		out[0] = 0.939805806f * state->in[1] + -1.879583359f * state->in[0] + 0.939805806f * mixed[0] - -1.933073521f * state->out[0]
-			- 0.935891986f * state->out[1];
-		out[1] = 0.939805806f * state->in[0] + 0.939805806f * mixed[1] + -1.879583359f * mixed[0] - -1.933073521f * out[0]
-			- 0.935891986f * state->out[0];
+		out[0] = 0.939805806f * residual[IN_2] + -1.879583359f * residual[IN_1] + 0.939805806f * mixed[0] - -1.933073521f * residual[OUT_1]
+			- 0.935891986f * residual[OUT_2];
+		out[1] = 0.939805806f * residual[IN_1] + 0.939805806f * mixed[1] + -1.879583359f * mixed[0] - -1.933073521f * out[0]
+			- 0.935891986f * residual[OUT_1];
 		for (i = 2; i < count; i++)
 			out[i] = 0.939805806f * mixed[i] + -1.879583359f * mixed[i - 1] + 0.939805806f * mixed[i - 2] - -1.933073521f * out[i - 1]
 				- 0.935891986f * out[i - 2];
-		state->in[0] = mixed[count - 1];
-		state->in[1] = mixed[count - 2];
-		state->out[0] = out[count - 1];
-		state->out[1] = out[count - 2];
+		residual[IN_1] = mixed[count - 1];
+		residual[IN_2] = mixed[count - 2];
+		residual[OUT_1] = out[count - 1];
+		residual[OUT_2] = out[count - 2];
 	}
-	float_copy_WMSP(&state->residual[count - history], state->residual - history, history);
+	float_copy_WMSP(&residual[count - history], residual - history, history);
+done:
 	return WMAV_OK;
 }

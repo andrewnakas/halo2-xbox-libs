@@ -256,13 +256,12 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 	short *overlap = codec->channels[0].field_48;
 	word *left_bits, *right_bits;
 	dword left_signs, right_signs;
-	const float *save;
 	float value;
-	long done, room, room2, i, sample, n;
+	long done, room, i, sample, n;
 
 	*count = 0;
 	done = (overlap - codec->channels[0].samples) >> (channels - 1);
-	left_bits = (word *)codec->channels[0].overlap + ((dword)(15 + done) >> 4);
+	left_bits = (word *)codec->channels[0].overlap + ((dword)(done + 15) >> 4);
 	room = 16 - (done & 15);
 	if (room == 16)
 		left_signs = *left_bits++;
@@ -270,8 +269,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 		left_signs = left_bits[-1];
 	done = (overlap + 1 - codec->channels[1].samples) >> (channels - 1);
 	right_bits = (word *)codec->channels[1].overlap + ((dword)(done + 15) >> 4);
-	room = 16 - (done & 15);
-	if (room == 16)
+	if (16 - (done & 15) == 16)
 		right_signs = *right_bits++;
 	else
 		right_signs = right_bits[-1];
@@ -307,7 +305,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 		{
 			add esi, 64
 			add edi, 64
-			mov save, ebx
+			mov limit, ebx
 			mov ebx, left_bits
 			movd mm0, [ebx]
 			pslld mm0, 16
@@ -320,7 +318,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 			psrld mm1, 16
 			add ebx, 2
 			mov right_bits, ebx
-			mov ebx, save
+			mov ebx, limit
 			dec eax
 			jne fade_in
 			mov overlap, esi
@@ -368,7 +366,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 		{
 			add esi, 64
 			add edi, 64
-			mov save, ebx
+			mov limit, ebx
 			mov ebx, left_bits
 			movd mm0, [ebx]
 			pslld mm0, 16
@@ -381,7 +379,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 			psrld mm1, 16
 			add ebx, 2
 			mov right_bits, ebx
-			mov ebx, save
+			mov ebx, limit
 			dec eax
 			jne fade_back
 			mov overlap, esi

@@ -326,12 +326,12 @@ struct s_device
 	dword unknown_2494[3];
 };
 
-extern s_device data_404fe0;
-extern s_device *data_407488;
-extern dword data_408648;      // push buffer size
+extern "C" s_device data_404fe0;
+extern "C" s_device *data_407488;
+extern "C" dword data_408648;      // push buffer size
 extern dword data_40864c;
-extern dword data_407490;      // state that has to be sent before the next draw
-extern dword data_404dd0[4][32];     // texture stage states
+extern "C" dword data_407490;      // state that has to be sent before the next draw
+extern "C" dword data_404dd0[4][32];     // texture stage states
 extern dword data_404e40[4][32];
 extern dword data_405918;
 extern const byte data_403a50[];     // properties of each surface format
@@ -341,7 +341,7 @@ extern byte data_475cbd[];
 extern s_resource *data_405f68[4];
 
 // render states, by number. Their address escapes (the game writes them), so no load moves over a store to them.
-extern dword data_407498[167];
+extern "C" dword data_407498[167];
 #define data_4075cc data_407498[77]
 #define data_4075d0 data_407498[78]
 #define data_4075d4 data_407498[79]
@@ -380,9 +380,84 @@ extern dword data_407498[167];
 #define data_407728 data_407498[164]
 #define data_40772c data_407498[165]
 
+// the library's public functions (C names; the game calls them)
+extern "C"
+{
+	HRESULT __stdcall function_3f5240(dword adapter, dword type, void *window, dword flags, const s_parameters *parameters, s_device **result);
+	void __stdcall function_3f52f0(dword value);
+	void __stdcall function_3f5330(dword value);
+	void __stdcall function_3f5370(dword value);
+	void __stdcall function_3f53d0(dword value);
+	void __stdcall function_3f5450(dword value);
+	void __stdcall function_3f54a0(dword value);
+	void __stdcall function_3f54f0(dword value);
+	void __stdcall function_3f5590(dword value);
+	void __stdcall function_3f5640(dword value);
+	void __stdcall function_3f56c0(dword value);
+	void __stdcall function_3f5730(dword value);
+	void __stdcall function_3f57a0(dword value);
+	void __stdcall function_3f5830(dword value);
+	void __stdcall function_3f5870(dword value);
+	void __stdcall function_3f58e0(dword value);
+	void __stdcall function_3f5950(dword value);
+	void __stdcall function_3f5970(dword value);
+	void __stdcall function_3f5990(dword value);
+	void __stdcall function_3f59b0(dword value);
+	void __stdcall function_3f5a60(dword value);
+	void __stdcall function_3f5a90(dword value);
+	void __stdcall function_3f5ac0(dword value);
+	void __stdcall function_3f5b00(dword value);
+	void __stdcall function_3f5b20(dword value);
+	void __stdcall function_3f5b40(dword value);
+	void __stdcall function_3f5ba0(dword value);
+	void __stdcall function_3f5bf0(dword value);
+	void __stdcall function_3f5c10(dword value);
+	void __stdcall function_3f5c70(dword value);
+	void __fastcall function_3f5cf0(dword method, dword value);
+	void __stdcall function_3f5d20(dword stage, dword value);
+	void __stdcall function_3f5e30(dword stage, dword type, dword value);
+	void __stdcall function_3f5ea0(dword stage, dword value);
+	void __stdcall function_3f5ef0(dword stage, dword value);
+	void __stdcall function_3f6c60(const dword *code, dword address);
+	void __stdcall function_3f6cf0(const s_shader::s_slot *slots, dword address);
+	void __stdcall function_3f6e10(dword mode);
+	void __fastcall function_3f71d0(dword index, const float *value);
+	void __fastcall function_3f7230(dword index, const float *value);
+	void __fastcall function_3f7280(dword index, const float *matrix);
+	void __fastcall function_3f7330(dword index, const void *values, dword count);
+	HRESULT __stdcall function_3f77c0(const s_parameters *parameters);
+	void __stdcall function_3f7870(s_surface *target, s_surface *depth);
+	void __stdcall function_3f7b30(s_surface *target, s_surface *depth, dword flags);
+	void __stdcall function_3f8100(void *data);
+	void __stdcall function_3f8320(dword stage, s_surface *texture);
+	void __stdcall function_3f84d0(dword stage, s_resource *palette);
+	HRESULT __stdcall function_3f85d0(dword index);
+	HRESULT __stdcall function_3f8630(dword index, dword *pixels, dword *time);
+	void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *rectangles);
+	HRESULT __stdcall function_3f8ad0();
+	void __stdcall function_3f8c70(dword enable);
+	void __stdcall function_3f8cc0(const dword *pattern);
+	dword __stdcall function_3f9d00(dword flags);
+	void __stdcall function_3f9df0(float scale_x, float scale_y);
+	void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil);
+	void __stdcall function_3fa3d0(s_pixel_shader *shader);
+	push_dword *__stdcall function_3fac20();
+	push_dword *__stdcall function_3fae10(dword count);
+	void __stdcall function_3faed0(dword type, dword start, dword count);
+	void __stdcall function_3fafa0(dword type, dword count, const word *indices);
+	void __stdcall function_3fb280(dword index, dword a, dword b);
+	void __stdcall function_3fb2d0(int index, dword a, dword b, dword c, dword d);
+	void __stdcall function_3fb330(dword index, short a, short b);
+	void __stdcall function_3fb380(dword index, byte a, byte b, byte c, byte d);
+	void __stdcall function_3fb3e0(dword index, dword color);
+	void __stdcall function_3fb440(dword type);
+	void __stdcall function_3fb480();
+	dword __stdcall function_3fb640(s_resource *resource);
+	dword __fastcall function_3fb710(s_resource *resource);
+}
+
 int __stdcall function_3fcf00(float value);
 push_dword *__stdcall function_3faae0(dword wanted, dword size);
-push_dword *__stdcall function_3fac20();
 void __stdcall function_3fac30(s_device *device);
 dword __stdcall function_3fa680(dword flags);
 void __stdcall function_3fa970(dword time, dword flags);
@@ -396,8 +471,6 @@ void __stdcall function_3f6440();
 void __stdcall function_3f6520(s_device *device, void *viewport);
 void __stdcall function_3f6840();
 void __stdcall function_3f6f40(s_device *device);
-void __stdcall function_3f8100(void *viewport);
-void __fastcall function_3f5cf0(dword method, dword value);
 
 // a method and its values
 __forceinline void push_1(push_dword *push, dword method, dword a)
@@ -465,28 +538,23 @@ __forceinline dword as_dword(float value) { return *(dword *)&value; }
 __forceinline float as_float(dword value) { return *(float *)&value; }
 
 dword __stdcall function_3f7600(s_surface *surface);
-void __stdcall function_3f7870(s_surface *target, s_surface *depth);
 void __stdcall function_3f6d50(dword handle, dword address);
-void __stdcall function_3f6e10(dword flags);
 void __stdcall function_3f7ff0(dword index, const float *matrix);
-void __stdcall function_3f57a0(dword value);
 void __stdcall function_3fad50(s_resource *resource);
 void __stdcall function_3fae60(push_dword *push, dword method, const dword (*matrix)[4]);
 void __stdcall function_3fb520(s_resource *resource);
 void __stdcall function_3fb5a0(s_resource *resource);
 dword __stdcall function_3fb600(s_resource *resource);
-dword __stdcall function_3fb640(s_resource *resource);
 void __stdcall function_3fc720(s_device *device);
 HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *device);
 dword __stdcall function_3fd860(s_surface *target, s_surface *depth);
 void __stdcall function_3fd970(float *scale, s_surface *depth);
-void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil);
 void __stdcall function_3fd080(float *result, const float *a, const float *b);
 
 extern s_stream_source data_408458[16];
 extern s_shader data_408340;         // the shader of the current vertex format
 extern s_shader data_408518;
-extern dword data_407738[192][4];    // vertex shader constants
+extern "C" dword data_407738[192][4];    // vertex shader constants
 extern const float data_403a98[16];  // the identity matrix
 extern const s_viewport data_403b88;
 

@@ -158,28 +158,28 @@ long c_stack::function_3d4e14(long address, long user_id, long out)
 	long error;
 	s_irql irql;
 	irql.raise();
-	s_client_session *user = client != 0 ? client->function_3a3a09(user_id) : 0;
+	s_client_session *user = client_session(user_id);
 	if (user != 0)
 	{
 		s_channel *channel = function_3d13d1(*(s_ip_address *)&address, user_id, user);
 		if (channel == 0)
 			channel = function_3d41fe(address, user_id);
+		error = 0;
 		if (channel == 0)
 			error = 0x2776;
 		else
 		{
 			channel->flags |= _channel_bit_10;
 			*(dword *)out = channel->address;
-			error = 0;
 		}
-	irql.lower();
-	return error;
+		irql.lower();
+		return error;
 	}
 	else
 	{
-	error = k_error_invalid;
-	irql.lower();
-	return error;
+		error = k_error_invalid;
+		irql.lower();
+		return error;
 	}
 }
 
