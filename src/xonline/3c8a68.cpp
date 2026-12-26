@@ -964,9 +964,9 @@ HRESULT c_client::function_3c95f7(char *path, char *target, dword capacity, dwor
 HRESULT c_client::function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash)
 {
 	hash->size = size;
-	hash->flags = plain;
 	hash->done = 0;
 	hash->key = key;
+	hash->flags = plain;
 	hash->key_size = key_size;
 	memcpy(hash->digest, digest->hash, sizeof(hash->digest));
 	if (plain & 1)

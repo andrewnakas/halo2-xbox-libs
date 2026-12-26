@@ -334,14 +334,16 @@ long __stdcall is_digit_3ca376(char c)
 
 long __stdcall function_3ca38e(const char *text, dword count)
 {
+	const char *at = text;
 	long value = 0;
-	for (; count != 0; text++)
+	while (count != 0)
 	{
-		char c = *text;
+		char c = *at;
 		count--;
 		if (c == 0)
 			break;
 		value = value * 10 + c - '0';
+		at++;
 	}
 	return value;
 }
@@ -782,24 +784,22 @@ long __stdcall function_3caca7(s_decoder *decoder, dword *tag)
 {
 	*tag = 0;
 	byte *start = decoder->at;
-	byte *end = decoder->buffer + decoder->size;
-	byte *next = start;
-	if (next + 1 <= end)
+	byte *next = start + 1;
+	if (next <= decoder->buffer + decoder->size)
 	{
-		dword value = *next;
-		dword number = value & 0x1f;
-		dword kind = value & 0xc0;
-		next++;
+		dword kind = *start & 0xc0;
+		dword number = *start & 0x1f;
 		decoder->at = next;
 		if (number == 0x1f)
 		{
+			dword value;
 			number = 0;
 			do
 			{
-				if (next + 1 > end)
+				next++;
+				if (next > decoder->buffer + decoder->size)
 					return 0;
 				value = *decoder->at;
-				next++;
 				decoder->at = next;
 				if (number & 0xe0000000)
 				{
@@ -998,14 +998,15 @@ long __stdcall function_3cb028(s_arena *arena, s_asn_module *module, s_encoder *
 			}
 			if (!(encoder->flags & 8) && parent != 0)
 			{
-				if ((encoder->rules & 3) || (encoder->rules & 0x700))
-				{
-					if (!function_3ca7de(encoder, 1))
-						return 0xfffffc12;
-					*encoder->buffer = 0;
-				}
+				if (encoder->rules & 3)
+					;
+				else if (encoder->rules & 0x700)
+					;
 				else
 					return 0xfffffc0b;
+				if (!function_3ca7de(encoder, 1))
+					return 0xfffffc12;
+				*encoder->buffer = 0;
 			}
 			if (parent != 0)
 				parent->child = encoder;
@@ -1443,35 +1444,34 @@ long __stdcall function_3cb944(s_encoder *encoder, dword tag, dword value)
 	return 0;
 }
 
-long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
+long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth);
+
+__forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
 {
 	long constructed, open;
 	dword length;
-	if (depth-- == 0)
+	if (!(function_3caacd(decoder, tag, &constructed) && function_3cab5f(decoder, &length, &open)))
+		return 0;
+	if (constructed == 0)
 	{
-		function_3ca359(decoder, 0xfffffc15);
-		return -1;
-	}
-	if (function_3caacd(decoder, tag, &constructed) && function_3cab5f(decoder, &length, &open))
-	{
-		if (!constructed)
+		value->length = length;
+		if (in_place)
 		{
-			value->length = length;
-			if (in_place)
-			{
-				value->data = decoder->at;
-				decoder->at += length;
-				return 1;
-			}
-			if (length != 0)
-			{
-				value->data = decoder->at;
-				decoder->at += length;
-				return 1;
-			}
-			value->data = 0;
+			value->data = decoder->at;
+			decoder->at += length;
 			return 1;
 		}
+		if (length != 0)
+		{
+			value->data = decoder->at;
+			decoder->at += length;
+			return 1;
+		}
+		value->data = 0;
+		return 1;
+	}
+	else
+	{
 		s_decoder *inner;
 		byte *end;
 		value->length = 0;
@@ -1502,7 +1502,16 @@ long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, lo
 		}
 		return function_3cae33(decoder, inner, end);
 	}
-	return 0;
+}
+
+long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
+{
+	if (depth-- == 0)
+	{
+		function_3ca359(decoder, 0xfffffc15);
+		return -1;
+	}
+	return read_parts(decoder, tag, value, in_place, depth);
 }
 
 long __stdcall function_3cbb06(s_decoder *decoder, dword tag, s_bytes *value, long in_place)

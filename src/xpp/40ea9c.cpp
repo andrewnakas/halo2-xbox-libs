@@ -179,7 +179,7 @@ __forceinline long load_of(s_host *host, byte index)
 
 long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 {
-	byte index, z2, z, i;
+	byte index, last, end, i;
 	word best;
 	if (endpoint->type == 3)
 	{
@@ -189,8 +189,8 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 			;
 		best = 12000;
 		i = size;
-		z = (size << 1) - 1;
-		for (; i <= z; i++)
+		end = (size << 1) - 1;
+		for (; i <= end; i++)
 		{
 			word load = tree[i].own + tree[i].above + tree[i].below;
 			if (load < best)
@@ -212,33 +212,34 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 	interval->own += endpoint->bandwidth;
 	if (index == 0)
 	{
-		z2 = 1;
+		last = 1;
 		i = 1;
 	}
 	else
 	{
-		i = z2 = index;
+		i = last = index;
 		i <<= 1;
-		z2 = z2 * 2 + 1;
+		last = last * 2 + 1;
 	}
-	while (z2 <= 64)
+	while (last <= 64)
 	{
-		for (byte j = i; j <= z2; j++)
+		for (byte j = i; j <= last; j++)
 			at(host->intervals, j)->above += endpoint->bandwidth;
 		i <<= 1;
-		z2 = z2 * 2 + 1;
+		last = last * 2 + 1;
 	}
 	i = index;
 	s_interval *tree = host->intervals;
 	while (i > 1)
 	{
+		byte beside = *(volatile byte *)&i ^ 1;
+		s_interval *other = &host->intervals[beside];
 		s_interval *one = &host->intervals[i];
-		byte other_ = i ^ 1;
-		if (load(one) <= load_of(host, other_))
+		if (load(one) <= load(other))
 			break;
-		byte up_ = i >> 1;
-		tree[up_].below = (word)load(one);
-		i = up_;
+		byte parent = i >> 1;
+		tree[parent].below = (word)load(one);
+		i = parent;
 	}
 	if (i == 1)
 		host->intervals[0].below = load(&host->intervals[1]);
@@ -271,14 +272,15 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 
 void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 {
+	byte first, last;
 	word bandwidth = endpoint->bandwidth;
 	s_endpoint *before = 0;
 	byte index = endpoint->interval_index;
-	s_interval *interval = at(host->intervals, index);
+	s_interval *interval = &host->intervals[index];
 	s_endpoint *entry = interval->first;
 	do
 	{
-		if (endpoint == entry)
+		if (entry == endpoint)
 			break;
 		before = entry;
 		entry = entry->next;
@@ -298,12 +300,12 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 			while (1)
 			{
 				above >>= 1;
-				if (at(host->intervals, above)->first != 0)
+				if (host->intervals[above].first != 0)
 					break;
 				if (above == 0)
 					break;
 			}
-			after = at(host->intervals, above)->first;
+			after = host->intervals[above].first;
 			if (after != 0)
 				address = after->address;
 		}
@@ -319,10 +321,10 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 		before->next_address = address;
 	}
 	interval->own -= bandwidth;
-	byte first, last;
 	if (index == 0)
 	{
-		first = last = 1;
+		last = 1;
+		first = 1;
 	}
 	else
 	{
@@ -335,26 +337,27 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 		for (byte i = first; i <= last; i++)
 			at(host->intervals, i)->above -= endpoint->bandwidth;
 		first *= 2;
-		last = (last << 1) + 1;
+		last = last * 2 + 1;
 	}
-	while (index > 1)
+	s_interval *tree = host->intervals;
+	if (index > 1)
+	do
 	{
-		byte above = index >> 1;
-		byte other = index ^ 1;
-		long other_load = load(at(host->intervals, other));
-		long own_load = load(at(host->intervals, index));
-		s_interval *up = &host->intervals[above];
-		if (own_load <= other_load)
-		{
-			if (other_load == up->below)
-				break;
-			index = other;
-		}
-		up->below = load(at(host->intervals, index));
-		index = above;
+		first = index ^ 1;
+		s_interval *neighbour = at(host->intervals, first);
+		long other_load = load(neighbour);
+		if (load(at(host->intervals, index)) > other_load)
+			;
+		else if (tree[index >> 1].below == other_load)
+			break;
+		else
+			index = first;
+		tree[index >> 1].below = (word)(load(at(host->intervals, index)));
+		index >>= 1;
 	}
+	while (index > 1);
 	if (index == 1)
-		at(host->intervals, 0)->below = load(at(host->intervals, 1));
+		host->intervals[0].below = load(&host->intervals[1]);
 }
 
 // ---- interrupt

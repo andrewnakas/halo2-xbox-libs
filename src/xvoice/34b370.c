@@ -25,7 +25,7 @@ void PreOutputManagerSC(const float *in, int count, short *out)
 void PostOutputManagerSC(float *buffer, int *held, int count, short *out, short *written)
 {
 	int old = *held;
-	int room, i, k;
+	int room, i, k, rest;
 	float x;
 
 	if (old + count < 160)
@@ -33,10 +33,9 @@ void PostOutputManagerSC(float *buffer, int *held, int count, short *out, short 
 		*written = 0;
 		for (i = 0; i < old; i++)
 			buffer[i] = (float)out[i];
+		rest = old;
 		if (count > old)
-			*held = count;
-		else
-			*held = old;
+			rest = count;
 	}
 	else
 	{
@@ -49,8 +48,8 @@ void PostOutputManagerSC(float *buffer, int *held, int count, short *out, short 
 			ROUND(k, x)
 			out[i] = (short)k;
 		}
-		count -= room;
-		memcpy(buffer, buffer + room, count * sizeof(float));
-		*held = count;
+		rest = count - room;
+		memcpy(buffer, buffer + room, rest * sizeof(float));
 	}
+	*held = rest;
 }

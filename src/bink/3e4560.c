@@ -211,9 +211,7 @@ static u32 decode_3e4a40(u32 transform_size, float scale, u32 channels, s32 *wor
 	float *to = lines;
 	u32 i, j, value;
 
-	stream.bits = 0;
-	stream.from = (const u32 *)in;
-	stream.left = 0;
+	BITS_START(stream, in);
 	if (type & 1)
 	{
 		stream.bits = *stream.from >> 2;
@@ -240,7 +238,7 @@ static u32 decode_3e4a40(u32 transform_size, float scale, u32 channels, s32 *wor
 		convert_mono_3e4680(out, scale, lines, transform_size);
 	else
 		convert_stereo_3e46d0(out, scale, lines, transform_size);
-	return (u32)(((u8 *)stream.from - in) * 8) >> 3;
+	return (u32)(((u8 *)stream.from - (u8 *)stream.start) * 8) >> 3;
 }
 
 void *__stdcall function_3e4e00(u32 rate, u32 channels, s32 type)

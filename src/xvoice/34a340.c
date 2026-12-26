@@ -38,10 +38,11 @@ void linearinterp(float spacing, float *envelope, int count)
 {
 	float work[328];
 	float last = (float)(count - 1);
-	float position, slope;
+	float position;
+	double slope;
 	float *positions;
 	int *indices;
-	int number, i, k;
+	int number, i, k, at;
 
 	number = (int)(last / spacing) + 1;
 	if (number > 80)
@@ -51,17 +52,16 @@ void linearinterp(float spacing, float *envelope, int count)
 	position = 0.0f;
 	for (i = 0; i < number; i++)
 	{
-		ROUND(k, position)
-		work[i] = fLog2(envelope[k]);
-		indices[i] = k;
+		ROUND(at, position)
+		work[i] = fLog2(envelope[at]);
+		indices[i] = at;
 		positions[i] = position;
 		position += spacing;
 	}
 	work[number] = fLog2(envelope[count - 1]);
 	indices[number] = count;
 	positions[number] = last;
-	number++;
-	for (i = 1; i < number; i++)
+	for (i = 1; i < number + 1; i++)
 	{
 		slope = (work[i] - work[i - 1]) / (positions[i] - positions[i - 1]);
 		for (k = indices[i - 1]; k < indices[i]; k++)

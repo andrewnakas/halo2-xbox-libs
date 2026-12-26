@@ -496,32 +496,32 @@ HRESULT c_client::function_3c164b(dword service, dword method, s_request *reques
 				if (m->flags & 1)
 					left += call->delay;
 				left -= now;
-				if (left > 0)
+				if (left <= 0)
+					goto store;
+				if (m->flags & 2)
 				{
-					if (m->flags & 2)
-					{
-						result = 0x80150011;
-						if (!(m->flags & 1))
-							goto done;
-						wait = left;
-					}
-					else if (m->flags & 4)
-					{
-						wait = left;
-						s_request *other = call->request;
-						if (other != 0 && !(other->flags & 0x20000))
-						{
-							other->flags |= 0x20000;
-							function_2d61cb(other->event);
-						}
-					}
-					else if (m->flags & 1)
-						wait = left;
+					result = 0x80150011;
+					if (!(m->flags & 1))
+						goto done;
+					wait = left;
 				}
+				else if (m->flags & 4)
+				{
+					wait = left;
+					s_request *other = call->request;
+					if (other != 0 && !(other->flags & 0x20000))
+					{
+						other->flags |= 0x20000;
+						function_2d61cb(other->event);
+					}
+				}
+				else if (m->flags & 1)
+					wait = left;
 			}
 		}
 		else
 			request = 0;
+store:
 		count = m->count++;
 		s_call *call = &m->calls[last];
 		call->time = now;
@@ -713,9 +713,9 @@ HRESULT c_client::function_3c1b68(s_request *request, dword size, long *body)
 	*body = 0;
 	if (request->head & 3)
 	{
-		dword left = request->used + size;
 		byte *text = request->buffer;
 		byte *line = text;
+		dword left = request->used + size;
 		if (request->head & 2)
 		{
 			size = left;
@@ -786,10 +786,10 @@ HRESULT c_client::function_3c1b68(s_request *request, dword size, long *body)
 		}
 		if (request->head & 3)
 		{
-			left -= (dword)line;
-			left += (dword)text;
-			request->used = left;
-			memmove(request->buffer, line, left);
+			byte *end = text + left;
+			size = end - line;
+			request->used = size;
+			memmove(request->buffer, line, size);
 		}
 	}
 done:

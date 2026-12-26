@@ -328,6 +328,14 @@ ASM = re.compile(r'@asm\s+0x([0-9a-fA-F]+)')
 BAD = re.compile(r'\b_emit\b|__asm\s*\{?\s*db\b')
 
 
+def intel_set():
+    """functions of another compiler, given as assembly"""
+    out = set()
+    for p in sources():
+        out |= {int(x, 16) for x in re.findall(r'@asm\s+0x([0-9a-fA-F]+)\s+intel', open(p, encoding='utf-8', errors='replace').read())}
+    return out
+
+
 def asm_set():
     out = set()
     for p in sources():
@@ -479,9 +487,11 @@ def stat():
         elif s:
             t[4] += 1
     tot = [sum(t[k] for t in T.values()) for k in range(6)]
+    IN = intel_set()
     print(f'{"library":15}{"functions":>10}{"matched":>9}{"near":>6}{"bytes":>9}{"matched":>9}{"asm":>13}')
     for k, t in sorted(T.items(), key=lambda x: -x[1][1]) + [('all', tot)]:
         print(f'{k:15}{t[0]:10}{t[2]:9}{t[4]:6}{t[1]:9}{t[3]:9}  {100 * t[3] / t[1]:5.1f}%{t[5]:4}')
+    print(f'asm: hand-written in retail {tot[5] - len(IN & A)}, output of another compiler {len(IN & A)}')
 
 
 if __name__ == '__main__':

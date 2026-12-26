@@ -699,9 +699,9 @@ struct s_reassembly               // 0x44 bytes in front of the packet's data
 
 void c_stack::function_3d5b66(s_packet *packet, s_ip_header *ip, dword header_size, dword size)
 {
-	s_packet *whole = reassemblies.head;
 	dword first = _byteswap_ushort(ip->fragment);
 	long more = (first >> 13) & 1;
+	s_packet *whole = reassemblies.head;
 	first &= 0x1fff;
 	dword id = (_byteswap_ushort(ip->id) << 16) | ip->protocol;
 #define PART ((s_reassembly *)whole)

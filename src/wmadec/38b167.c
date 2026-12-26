@@ -12,7 +12,7 @@ double __cdecl pow(double, double);
 
 extern const word data_39b67c[25];      // the edges of the critical bands in Hz
 extern const float data_39b430[];       // step sizes: 10 ^ ((n + 18) / 20) divided by a power of two
-extern const float data_39b638[];       // these powers of two
+extern const float data_39b630[];       // powers of two from 16 on
 extern const float data_39b248[];       // weights: 10 ^ (-n / 20) times a power of two
 
 long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *values);
@@ -648,11 +648,14 @@ void __stdcall function_38c069(s_codec *codec, long rate)
 	codec->noise_mask = (1 << codec->noise_bits) - 1;
 }
 
+static __forceinline float times_power(double value, long power)
+{
+	return (float)value * data_39b630[power];
+}
+
 // 10 ^ (step / 20)
 float __stdcall function_38c0d5(long step)
 {
-	float value;
-
 	if (step < 0x12)
 	{
 		if (step < 0)
@@ -660,7 +663,7 @@ float __stdcall function_38c0d5(long step)
 		return 0.869439781f * (1 << ((step >> 3) + 1));
 	}
 	if (step < 0x92)
-		return data_39b430[step - 0x12] * data_39b638[(step >> 3) - 2];
+		return times_power(data_39b430[step - 0x12], step >> 3);
 	return (float)pow(10.0, step * 0.05f);
 }
 

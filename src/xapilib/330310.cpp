@@ -44,7 +44,7 @@ extern "C" DWORD WINAPI XGetVideoStandard(void)
 {
 	ULONG type, value;
 	if (NT_SUCCESS(function_2d6f9c(XC_FACTORY_AV_REGION, &type, &value, sizeof(value), 0)))
-		return (BYTE)(value >> 8);
+		return ((BYTE *)&value)[1];
 	return 0;
 }
 
@@ -56,8 +56,14 @@ extern "C" DWORD WINAPI XGetVideoFlags(void)
 		value = (value >> 16) & 0x5f;
 	else
 		value = 0;
-	if (function_3321bd() != 1 || XGetVideoStandard() == 3)
+	switch (function_3321bd())
+	{
+	case 1:
+		if (XGetVideoStandard() != 3)
+			break;
+	default:
 		value &= ~0xe;
+	}
 	return value;
 }
 
@@ -378,20 +384,12 @@ extern "C" char WINAPI HexDigitToChar(int digit)
 extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWORD)
 {
 	unsigned __int64 hash = 0;
-	int shift, i;
+	int i;
 
-	while (*name != 0)
-	{
-		hash = hash * 0x10000 + *name;
-		hash = hash % 0xffffffffffc5;
-		name++;
-	}
-	i = 11;
-	for (shift = 0; shift <= 44; shift += 4)
-	{
-		text[i] = HexDigitToChar((int)(hash >> shift) & 15);
-		i--;
-	}
+	for (i = 0; name[i] != 0; i++)
+		hash = (hash * 0x10000 + name[i]) % 0xffffffffffc5;
+	for (i = 11; i >= 0; i--)
+		text[i] = HexDigitToChar((int)(hash >> ((11 - i) * 4)) & 15);
 	text[12] = 0;
 }
 
@@ -402,9 +400,12 @@ extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rew
 
 	if (rewind)
 		SetFilePointer(file, 0, 0, 0);
+	BOOL result;
 	if ((!ReadFile(file, &signature, sizeof(signature), &read, 0) || read != sizeof(signature)) && signature != 0xfeff)
-		return FALSE;
-	return TRUE;
+		result = FALSE;
+	else
+		result = TRUE;
+	return result;
 }
 
 #define META_BUFFER 140
@@ -517,8 +518,9 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 extern "C" DWORD WINAPI XapiVerifyGameName(const char *path, const WCHAR *name)
 {
 	WCHAR text[DISPLAY_NAME_SIZE];
-	DWORD error = 0;
+	DWORD error;
 	HANDLE file = CreateFileA(path, 0x80100000, 0, 0, 4, 4, 0);
+	error = 0;
 	if (file != INVALID_HANDLE_VALUE)
 	{
 		if (!XapiValidateAndSkipUnicodeSignature(file, TRUE) || !XapiFindValueInMetaFile(file, NAME_KEY, text, DISPLAY_NAME_SIZE)
@@ -629,17 +631,17 @@ remove:
 extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 {
 	char path[PATH_SIZE + 64];
-	char *start;
+	DWORD start;
 	DWORD length, error;
 
 	strcpy(path, "\\??\\");
-	start = path + strlen(path);
-	strcpy(start, root);
+	start = strlen(path);
+	strcpy(path + start, root);
 	length = strlen(path);
 	XapiSaveGameHashEncode(name, path + length, sizeof(path) - 13 - length);
 	length = strlen(path);
 	strcpy(path + length, data_416fb8);
-	error = XapiVerifyGameName(start, name);
+	error = XapiVerifyGameName(path + start, name);
 	path[length] = 0;
 	if (error == 0)
 	{
@@ -717,6 +719,7 @@ extern "C" BOOL WINAPI XFindNextSaveGame(s_find_save *save, s_find_save_data *da
 extern "C" BOOL WINAPI XFindClose(void *find)
 {
 	HANDLE handle;
+	BOOL result = FALSE;
 	switch (*(DWORD *)find)
 	{
 	case FIND_CONTENT:
@@ -728,9 +731,9 @@ extern "C" BOOL WINAPI XFindClose(void *find)
 		break;
 	case FIND_NOTHING:
 		function_0122c0(find, MEMORY_ATTRIBUTES);
-		return TRUE;
+		result = TRUE;
 	default:
-		return FALSE;
+		return result;
 	}
 	function_0122c0(find, MEMORY_ATTRIBUTES);
 	return CloseHandle(handle);
@@ -778,10 +781,10 @@ extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
 	MmQueryStatistics(&statistics);
 	status->length = sizeof(*status);
 	status->load = 0;
-	status->physical = statistics.TotalPhysicalPages << 12;
-	status->physical_free = statistics.AvailablePages << 12;
 	status->page_file = 0;
 	status->page_file_free = 0;
+	status->physical = statistics.TotalPhysicalPages << 12;
+	status->physical_free = statistics.AvailablePages << 12;
 	status->address_space = 0x7ffe0000;
 	status->address_space_free = 0x7ffe0000 - statistics.VirtualMemoryBytesReserved;
 }
@@ -831,22 +834,23 @@ extern "C" void WINAPI XboxTimeZoneDateToSystemTime(const BYTE *date, s_system_t
 
 DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight)
 {
-	s_user_settings settings;
+	BYTE data[256];
+	s_user_settings *settings = (s_user_settings *)data;
 	ULONG type;
 	DWORD error;
 
-	error = XQueryValue(XC_MAX_OS, &type, &settings, sizeof(settings), 0);
+	error = XQueryValue(XC_MAX_OS, &type, data, sizeof(data), 0);
 	if (error != 0)
 		return error;
-	zone->bias = settings.bias;
-	XboxTimeZoneNameToWstr(settings.standard_name, zone->standard_name);
-	XboxTimeZoneNameToWstr(settings.daylight_name, zone->daylight_name);
-	XboxTimeZoneDateToSystemTime(settings.standard_date, &zone->standard_date);
-	XboxTimeZoneDateToSystemTime(settings.daylight_date, &zone->daylight_date);
-	zone->standard_bias = settings.standard_bias;
-	zone->daylight_bias = settings.daylight_bias;
+	zone->bias = settings->bias;
+	XboxTimeZoneNameToWstr(settings->standard_name, zone->standard_name);
+	XboxTimeZoneNameToWstr(settings->daylight_name, zone->daylight_name);
+	XboxTimeZoneDateToSystemTime(settings->standard_date, &zone->standard_date);
+	XboxTimeZoneDateToSystemTime(settings->daylight_date, &zone->daylight_date);
+	zone->standard_bias = settings->standard_bias;
+	zone->daylight_bias = settings->daylight_bias;
 	if (daylight != 0)
-		*daylight = ~(settings.flags >> 1) & 1;
+		*daylight = ~(settings->flags >> 1) & 1;
 	return 0;
 }
 
@@ -917,6 +921,7 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	SHORT number, week, best;
 	WORD weekday, month, year;
 	BOOLEAN same_month;
+	BOOLEAN ok;
 
 	FileTimeToSystemTime((const s_file_time *)now, &today);
 	if (cutover->year != 0)
@@ -925,7 +930,8 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 			return FALSE;
 		if (result->QuadPart < now->QuadPart)
 			return FALSE;
-		return TRUE;
+		ok = TRUE;
+		goto done;
 	}
 	number = cutover->day;
 	if (number > 5 || number == 0)
@@ -947,7 +953,6 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	}
 	else
 		year = today.year;
-again:
 	wanted.Year = year;
 	wanted.Month = month;
 	wanted.Day = 1;
@@ -956,33 +961,45 @@ again:
 	wanted.Second = cutover->second;
 	wanted.Milliseconds = cutover->milliseconds;
 	wanted.Weekday = 0;
-	if (!RtlTimeFieldsToTime(&wanted, &time))
-		return FALSE;
-	RtlTimeToTimeFields(&time, &actual);
-	if (actual.Weekday > (SHORT)weekday)
-		wanted.Day += weekday - actual.Weekday + 7;
-	else if (actual.Weekday < (SHORT)weekday)
-		wanted.Day += weekday - actual.Weekday;
-	best = wanted.Day;
-	week = 1;
-	while (week < number)
+	while (RtlTimeFieldsToTime(&wanted, &time))
 	{
-		wanted.Day += 7;
-		if (!RtlTimeFieldsToTime(&wanted, &time))
-			break;
 		RtlTimeToTimeFields(&time, &actual);
-		week++;
-		best = actual.Day;
+		if (actual.Weekday > (SHORT)weekday)
+			wanted.Day += weekday - actual.Weekday + 7;
+		else if (actual.Weekday < (SHORT)weekday)
+			wanted.Day += weekday - actual.Weekday;
+		best = wanted.Day;
+		week = 1;
+		while (week < number)
+		{
+			wanted.Day += 7;
+			if (!RtlTimeFieldsToTime(&wanted, &time))
+				break;
+			RtlTimeToTimeFields(&time, &actual);
+			week++;
+			best = actual.Day;
+		}
+		wanted.Day = best;
+		if (!RtlTimeFieldsToTime(&wanted, &time))
+			return FALSE;
+		if (same_month && (wanted.Day < today.day || (wanted.Day == today.day && time.QuadPart < now->QuadPart)))
+		{
+			same_month = FALSE;
+			year++;
+			wanted.Year = year;
+			wanted.Month = month;
+			wanted.Day = 1;
+			wanted.Hour = cutover->hour;
+			wanted.Minute = cutover->minute;
+			wanted.Second = cutover->second;
+			wanted.Milliseconds = cutover->milliseconds;
+			wanted.Weekday = 0;
+			continue;
+		}
+		*result = time;
+		return TRUE;
 	}
-	wanted.Day = best;
-	if (!RtlTimeFieldsToTime(&wanted, &time))
-		return FALSE;
-	if (same_month && (wanted.Day < today.day || (wanted.Day == today.day && time.QuadPart < now->QuadPart)))
-	{
-		same_month = FALSE;
-		year++;
-		goto again;
-	}
-	*result = time;
-	return TRUE;
+	return FALSE;
+done:
+	return ok;
 }

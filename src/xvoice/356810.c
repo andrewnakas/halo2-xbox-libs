@@ -14,11 +14,8 @@ float powerpoly_125(float value)
 
 	x.number = value;
 	if (x.bits <= 0x358637bd)
-	{
 		x.bits = 0x358637bd;
-		range = 5;
-	}
-	else if (x.bits > 0x3a83126f)
+	if (x.bits > 0x3a83126f)
 	{
 		if (x.bits > 0x3c23d70a)
 			range = x.bits <= 0x3dcccccd;
@@ -34,13 +31,13 @@ float powerpoly_125(float value)
 	}
 	else
 		range = 3;
-	scaled = x.number * data_43aa1c[range];
 	p = data_43aa38[range];
-	result = scaled * *p++;
-	result = result + *p++;
-	result = result * scaled + *p++;
-	result = result * scaled + *p++;
-	result = result * scaled + *p++;
-	result = result * scaled + *p++;
+	scaled = x.number * data_43aa1c[range];
+	result = *p++ * scaled;
+	result = (result + *p++) * scaled;
+	result = (result + *p++) * scaled;
+	result = (result + *p++) * scaled;
+	result = (result + *p++) * scaled;
+	result = result + *p;
 	return result;
 }

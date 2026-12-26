@@ -16,14 +16,20 @@ void NellyAsToCs(float gain, const float *filter, int order, float *cepstrum, in
 	{
 		sum = -(n * filter[n]);
 		for (k = 1; k < n; k++)
-			sum -= filter[k] * cepstrum[n - k];
+		{
+			float term = filter[k] * cepstrum[n - k];
+			sum -= term;
+		}
 		cepstrum[n] = sum;
 	}
 	for (; n <= last; n++)
 	{
 		sum = 0.0f;
 		for (k = 1; k <= order; k++)
-			sum -= filter[k] * cepstrum[n - k];
+		{
+			float term = filter[k] * cepstrum[n - k];
+			sum -= term;
+		}
 		cepstrum[n] = sum;
 	}
 	for (n = 1; n <= last; n++)

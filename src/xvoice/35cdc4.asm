@@ -511,7 +511,7 @@ _TEXT	segment para public 'CODE'
 
 ; int *createTabBitRev(int order): table for BitRev1 and BitRev2 (35eb50) with 2^(order - 2) entries and an end: pairs that change places, a 0,
 ; indexes that stay, a 0. 0 if there is no memory
-; @asm 0x35cdc4
+; @asm 0x35cdc4 intel
 	public _ipps_createTabBitRev
 _ipps_createTabBitRev	proc near
 order	textequ <[ebx + 8]>
@@ -602,7 +602,7 @@ _ipps_createTabBitRev	endp
 	fill 2
 
 ; int *createTabBitRevNorm(int order): for each index below 2^(order - 2) twice the index with its bits reversed, then a 0
-; @asm 0x35cec4
+; @asm 0x35cec4 intel
 	public _ipps_createTabBitRevNorm
 _ipps_createTabBitRevNorm	proc near
 order	textequ <[ebx + 8]>
@@ -665,7 +665,7 @@ _ipps_createTabBitRevNorm	endp
 
 ; float *createTabTwdBase_32f(int order): sines of k/2^order turns for a quarter of a turn, both ends included; the upper half by the cosine
 ; of the rest
-; @asm 0x35cf74
+; @asm 0x35cf74 intel
 	public _ipps_createTabTwdBase_32f
 _ipps_createTabTwdBase_32f	proc near
 order	textequ <[ebx + 8]>
@@ -760,7 +760,7 @@ _ipps_createTabTwdBase_32f	endp
 
 ; float *createTabTwd_L2(int order, const float *sine, int sine_order): factors of the radix-2 steps for transforms of order 11 and more,
 ; the longest first: for each group of 4 four cosines, then four negated sines
-; @asm 0x35d034
+; @asm 0x35d034 intel
 	public _createTabTwd_L2
 _createTabTwd_L2	proc near
 order	textequ <[ebx + 8]>
@@ -937,25 +937,25 @@ no_memory:
 _createTabTwd_L2	endp
 	fill 4
 
-; @asm 0x35d264
+; @asm 0x35d264 intel
 	blocks_l2 _cFftFwd_BlkStep_L2, _ipps_cRadix4Fwd_32fc, _ipps_cFftFwd_Step_R2_32fc, 8
 	fill 14
 
-; @asm 0x35d3a4
+; @asm 0x35d3a4 intel
 	blocks_l2 _cFftInv_BlkStep_L2, _ipps_cRadix4Inv_32fc, _ipps_cFftInv_Step_R2_32fc, 12
 	fill 14
 
-; @asm 0x35d4e4
+; @asm 0x35d4e4 intel
 	start_l2 _c_fft_forward_l2_35d4e4, _cFftFwd_BlkStep_L2
 	fill 15
 
-; @asm 0x35d534
+; @asm 0x35d534 intel
 	start_l2 _c_fft_inverse_l2_35d534, _cFftInv_BlkStep_L2
 	fill 15
 
 ; int createTabTwd_Step(spec *spec, int order, const float *sine, int sine_order, int level): tables of a long transform and of all levels
 ; below it; returns 0 or -9 (no memory)
-; @asm 0x35d584
+; @asm 0x35d584 intel
 	public _createTabTwd_Step
 _createTabTwd_Step	proc near
 spec	textequ <[ebx + 8]>
@@ -1350,7 +1350,7 @@ _createTabTwd_Step	endp
 
 ; int createTabTwd_Large_32f(spec *spec, int order, const float *sine, int sine_order): all tables of a transform of order 11 and more;
 ; returns 0 or -9
-; @asm 0x35da74
+; @asm 0x35da74 intel
 	public _ipps_createTabTwd_Large_32f
 _ipps_createTabTwd_Large_32f	proc near
 spec	textequ <[ebx + 8]>
@@ -1395,25 +1395,25 @@ no_memory:
 _ipps_createTabTwd_Large_32f	endp
 	fill 10
 
-; @asm 0x35db14
+; @asm 0x35db14 intel
 	blocks _cFftFwd_BlkStep, _ipps_cRadix4Fwd_32fc, _cFftFwd_BlkStep_L2, 8, 1
 	fill 15
 
-; @asm 0x35de04
+; @asm 0x35de04 intel
 	start_large _c_fft_forward_large_35de04, _c_fft_forward_l2_35d4e4, _cFftFwd_BlkStep
 	fill 5
 
-; @asm 0x35de74
+; @asm 0x35de74 intel
 	blocks _cFftInv_BlkStep, _ipps_cRadix4Inv_32fc, _cFftInv_BlkStep_L2, 12, 0
 	fill 15
 
-; @asm 0x35e164
+; @asm 0x35e164 intel
 	start_large _c_fft_inverse_large_35e164, _c_fft_inverse_l2_35d534, _cFftInv_BlkStep
 	fill 5
 
 ; float *createTabTwd_L1_32f(int order, const float *sine, int sine_order): factors of the radix-4 passes (include/ipps_fft.inc), the shortest
 ; pass first: for each group of 4 the third, the second and the fourth quarter's. The angles k, 2k, 3k are looked up by quadrant
-; @asm 0x35e1d4
+; @asm 0x35e1d4 intel
 	public _ipps_createTabTwd_L1_32f
 _ipps_createTabTwd_L1_32f	proc near
 order	textequ <[ebx + 8]>
@@ -1770,7 +1770,7 @@ _ipps_createTabTwd_L1_32f	endp
 	fill 4
 
 ; byte *ippsMalloc_8u(int count): memory at a multiple of 32; what malloc returned stands in front of it
-; @asm 0x35e6b4
+; @asm 0x35e6b4 intel
 	public _ippsMalloc_8u@4
 _ippsMalloc_8u@4	proc near
 count	textequ <[ebx + 8]>
@@ -1802,7 +1802,7 @@ _ippsMalloc_8u@4	endp
 	fill 8
 
 ; dword *ippsMalloc_32u(int count): the same for elements of 4 bytes
-; @asm 0x35e6f4
+; @asm 0x35e6f4 intel
 	public _ippsMalloc_32u@4
 _ippsMalloc_32u@4	proc near
 count	textequ <[ebx + 8]>
@@ -1834,7 +1834,7 @@ _ippsMalloc_32u@4	endp
 	fill 4
 
 ; void ippsFree(void *memory)
-; @asm 0x35e734
+; @asm 0x35e734 intel
 	public _ippsFree@4
 _ippsFree@4	proc near
 memory	textequ <[ebx + 8]>
@@ -1857,7 +1857,7 @@ _ippsFree@4	endp
 
 ; float *createTabTwdRealRec_32f(int order, const float *sine): factors for cRealRecombine (3659b0), halved: cos/2 and 1/2 - sin/2.
 ; For more than 8 elements in groups of 4 each and one angle further on
-; @asm 0x35e764
+; @asm 0x35e764 intel
 	public _ipps_createTabTwdRealRec_32f
 _ipps_createTabTwdRealRec_32f	proc near
 order	textequ <[ebx + 8]>
@@ -2004,7 +2004,7 @@ _ipps_createTabTwdRealRec_32f	endp
 	fill 2
 
 ; float *createTabTwdCcsRec_32f(int order, const float *sine): the same for the function 365c20: cos and -sin
-; @asm 0x35e994
+; @asm 0x35e994 intel
 	public _ipps_createTabTwdCcsRec_32f
 _ipps_createTabTwdCcsRec_32f	proc near
 order	textequ <[ebx + 8]>

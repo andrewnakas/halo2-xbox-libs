@@ -15,21 +15,21 @@ void PostFilter(float *magnitude, float gain, const float *reflection)
 	float envelope[5];
 	float before, after, product, base, k, square, twice, level, change;
 	int index, new_index;
-	int i, part;
+	int i, part, n, m;
 
 	ippsMinIndx_32f(magnitude, 64, &before, &index);
 	product = 1.0f;
-	for (i = 1; i < 12; i++)
-		product *= 1.0f - reflection[i] * reflection[i];
+	for (part = 1; part < 12; part++)
+		product *= 1.0f - reflection[part] * reflection[part];
 	base = gain - fLog2(product) * 0.5f;
 	k = reflection[0];
 	square = k * k + 1.0f;
 	twice = reflection[0] * -2.0f;
-	for (i = 0, part = 0; i <= 4; i++)
+	for (n = 0, part = 0; n <= 4; n++)
 	{
 		k = twice * data_4652dc[part] + square;
 		part += 32;
-		envelope[i] = base - fLog2(k) * 0.5f;
+		envelope[n] = base - fLog2(k) * 0.5f;
 	}
 	for (i = 1; i < 64; i++)
 	{

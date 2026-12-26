@@ -1,5 +1,6 @@
 // Online library: signing in at the ticket services. Conversions of times and names, encrypted data with a checksum, the
-// entries that prove who asks, coding and decoding of the messages, and checking the first answers.
+// items that prove who asks, coding and decoding of the messages, the two requests (console and services) and their answers.
+// The two halves (to 3c36e6 and behind it) are one source: the second needs the bodies of the first.
 // @flags /O1 /Oi
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -21,6 +22,7 @@ extern "C"
 #define NO_MEMORY 60
 #define NOT_BUILT ((long)0xc000009a)
 #define NOT_ACCEPTED ((long)0xc000006d)
+#define OUT_OF_SPACE ((long)0xafff003c)
 
 struct c_client;
 struct s_coder;                   // of the message coder
@@ -79,6 +81,221 @@ struct s_encrypted                // encrypted data, as it stands in a message
 	byte *data;                   // 0x10
 };
 
+struct s_checksum { dword kind; dword size; byte *data; };
+
+struct s_ticket { dword body[11]; };
+
+struct s_console                  // the console's (or a user's) account
+{
+	qword id;
+	dword unknown_08;
+	char name[24];                // 0xc
+	char domain[20];              // 0x24
+	char realm[24];               // 0x38
+	byte key[16];                 // 0x50
+};
+
+struct s_console_task             // signing in: the first request
+{
+	qword id;
+	qword users[4];               // 0x8
+	int64 start;                  // 0x28
+	int64 end;                    // 0x30
+	dword type_count;             // 0x38
+	dword types[8];               // 0x3c
+	byte key[16];                 // 0x5c
+	byte session_key[16];         // 0x6c
+	dword extra_size;             // 0x7c
+	byte extra[40];               // 0x80
+	s_console_task *saved;        // 0xa8: an earlier one, its ticket is renewed
+	byte *answer;                 // 0xac
+	char service[64];             // 0xb0
+	char name[24];                // 0xf0
+	char realm[24];               // 0x108
+	byte unknown_120[0x20];
+	byte ticket_key[16];          // 0x140
+	byte unknown_150[0x14];
+	dword ticket_size;            // 0x164
+	byte ticket[1024];            // 0x168
+};
+
+struct s_address { dword address; word port; word unknown_6; dword id; };
+
+#pragma pack(push, 4)
+struct s_service_task             // the second one: tickets for up to 12 services
+{
+	byte unknown_000[0x30];
+	dword count;                  // 0x30
+	union
+	{
+		dword ids[12];            // 0x34
+		struct { byte short_ids[32]; dword long_ids[4]; };
+	};
+	int64 start;                  // 0x64
+	int64 end;                    // 0x6c
+	dword type_count;             // 0x74
+	dword types[8];               // 0x78
+	byte unknown_098[0xd8 - 0x98];
+	long result;                  // 0xd8
+	byte unknown_0dc[0x1b8 - 0xdc];
+	dword field_1b8;
+	dword field_1bc;
+	word ports[12];               // 0x1c0
+	word more_ports[4];           // 0x1d8
+	dword field_1e0[4];
+	dword field_1f0[4];
+	dword addresses[12];          // 0x200
+	dword more_addresses[4];      // 0x230
+	byte unknown_240[8];
+	char service[64];             // 0x248
+	char name[24];                // 0x288
+	byte unknown_2a0[24];
+	byte ticket_key[16];          // 0x2b8
+	byte unknown_2c8[0x14];
+	dword ticket_size;            // 0x2dc
+	byte ticket[1024];            // 0x2e0
+};
+#pragma pack(pop)
+
+struct s_short_answer { dword id; dword address; dword port; };
+
+struct s_service_answer           // 0xe0 bytes
+{
+	long result;
+	dword field_4[4];
+	dword field_14[4];
+	dword field_24;
+	byte unknown_28[0x20];
+	dword field_48;
+	byte unknown_4c[4];
+	union
+	{
+		s_short_answer entries[12];   // 0x50
+		struct
+		{
+			struct { byte id; byte unknown_1; word port; dword address; } small_entries[12];   // 0x50
+			s_short_answer large_entries[4];   // 0xb0
+		};
+	};
+};
+
+struct s_request_body             // 0x70 bytes
+{
+	byte flags;
+	dword option_bits;            // 0x4
+	dword *options;               // 0x8
+	s_name name;                  // 0xc
+	const char *realm;            // 0x14
+	s_name service;               // 0x18
+	byte unknown_20[0x2e - 0x20];
+	s_time till;                  // 0x2e
+	byte unknown_3c[0x4c - 0x3c];
+	dword nonce;                  // 0x4c
+	const void *encryptions;      // 0x50
+	byte unknown_54[0x70 - 0x54];
+};
+
+struct s_request                  // 0x80 bytes
+{
+	byte flags;
+	long version;                 // 0x4
+	long type;                    // 0x8
+	s_proof *items;               // 0xc
+	s_request_body body;          // 0x10
+};
+
+struct s_reply
+{
+	byte flags;
+	long version;                 // 0x4
+	long type;                    // 0x8
+	s_proof *items;               // 0xc
+	const char *realm;            // 0x10
+	s_name name;                  // 0x14
+	byte ticket[44];              // 0x1c
+	s_encrypted part;             // 0x48
+};
+
+struct s_reply_part
+{
+	byte flags;
+	long key_kind;                // 0x4
+	dword key_size;               // 0x8
+	byte *key;                    // 0xc
+	byte unknown_10[4];
+	dword nonce;                  // 0x14
+	byte unknown_18[0x3e - 0x18];
+	s_time start;                 // 0x3e
+	s_time end;                   // 0x4c
+};
+
+struct s_error
+{
+	byte flags;
+	byte unknown_01[0x20 - 1];
+	s_time time;                  // 0x20
+	long microseconds;            // 0x30
+	dword code;                   // 0x34
+	byte unknown_38[0x50 - 0x38];
+	dword nonce_size;             // 0x50
+	dword *nonce;                 // 0x54
+	dword extra_size;             // 0x58
+	byte *extra;                  // 0x5c
+};
+
+struct s_wrapped { long version; long type; s_encrypted data; };
+
+struct s_receipt                  // what a service says about the time it was asked
+{
+	byte flags;
+	s_time time;                  // 0x2
+	long microseconds;            // 0x10
+	long kind;                    // 0x14
+	dword size;                   // 0x18
+	byte *data;                   // 0x1c
+};
+
+struct s_stamp { word flags; s_time time; long microseconds; };
+
+struct s_console_part { byte unknown_00[8]; qword users[4]; };
+
+struct s_service_request          // 0x6c bytes
+{
+	word version;
+	word size;                    // 0x2
+	dword library[2];             // 0x4
+	dword title_id;               // 0xc
+	dword title_version;          // 0x10
+	dword field_14;
+	s_data users[4];              // 0x18
+	dword count;                  // 0x38
+	dword ids[12];                // 0x3c
+};
+
+struct s_authenticator            // 0x48 bytes
+{
+	byte flags;
+	long version;                 // 0x4
+	const char *realm;            // 0x8
+	s_name name;                  // 0xc
+	s_checksum checksum;          // 0x14
+	long microseconds;            // 0x20
+	s_time time;                  // 0x24
+	byte unknown_32[0x40 - 0x32];
+	dword number;                 // 0x40
+	byte unknown_44[4];
+};
+
+struct s_ticket_use               // 0x50 bytes
+{
+	long version;
+	long type;                    // 0x4
+	dword option_bits;            // 0x8
+	dword *options;               // 0xc
+	s_ticket ticket;              // 0x10
+	s_encrypted authenticator;    // 0x3c
+};
+
 struct s_md5                      // 0x70 bytes
 {
 	qword unknown_00[11];
@@ -102,6 +319,13 @@ struct c_client
 	dword field_c;                // 0xc
 	byte unknown_10[0xa0 - 0x10];
 	byte messages[4];             // 0xa0: description of all messages for the coder
+
+	long function_3c36e6(s_service_task *task, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size);
+	long function_3c3d33(long second, const s_console *console, byte *out, dword *out_size, s_console_task *task);
+	long function_3c406d(const byte *data, dword size, s_console_task *task);
+	long function_3c43f3(const s_console_task *console, const byte *data, dword size, s_service_task *task);
+	void function_3cf97a();
+	void *function_3c20e5(dword size, dword tag);
 };
 
 // memory of an arena, 0 when there is not enough
@@ -515,7 +739,7 @@ long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword type, s_p
 	return result;
 }
 
-void __stdcall function_3c2d74(const s_key *key, const byte *message, void *digest)
+void __stdcall function_3c2d74(const s_key *key, const s_console_task *saved, void *digest)
 {
 	s_md5 context;
 	byte signature[16];
@@ -523,7 +747,7 @@ void __stdcall function_3c2d74(const s_key *key, const byte *message, void *dige
 	function_3c2813(key->data, key->size, "signaturekey", 13, 0, 0, signature);
 	function_3dfc5e(&context);
 	function_3dfc9c(&context, &prefix, 4);
-	function_3dfc9c(&context, message + 0x140, 16);
+	function_3dfc9c(&context, saved->ticket_key, 16);
 	function_3dfdca(&context);
 	function_3c2813(signature, 16, context.digest, 16, 0, 0, digest);
 }
@@ -712,8 +936,6 @@ long __stdcall function_3c3154(s_arena *arena, const void *key, dword key_size, 
 	return 0;
 }
 
-struct s_checksum { dword kind; dword size; byte *data; };
-
 long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *out)
 {
 	s_data coded = { 0, 0 };
@@ -742,23 +964,7 @@ long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *ou
 	return result;
 }
 
-struct s_console_sign_in          // the state of signing in the console
-{
-	byte unknown_00[0x38];
-	dword type_count;             // 0x38
-	dword types[8];               // 0x3c
-	byte unknown_5c[0xac - 0x5c];
-	byte *answer;                 // 0xac
-};
-
-struct s_user_sign_in             // and of the users
-{
-	byte unknown_00[0x74];
-	dword type_count;             // 0x74
-	dword types[8];               // 0x78
-};
-
-long __stdcall function_3c32e0(s_arena *arena, const s_item *item, const s_key *key, s_console_sign_in *task)
+long __stdcall function_3c32e0(s_arena *arena, const s_item *item, const s_key *key, s_console_task *task)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
@@ -796,7 +1002,7 @@ bad:
 	return result;
 }
 
-long __stdcall function_3c33c9(s_arena *arena, const s_item *item, const s_key *key, s_user_sign_in *task, byte *out)
+long __stdcall function_3c33c9(s_arena *arena, const s_item *item, const s_key *key, s_service_task *task, byte *out)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
@@ -890,17 +1096,9 @@ done:
 	return result;
 }
 
-struct s_ticket { dword body[11]; };
 struct s_ticket_list { s_ticket_list *next; s_ticket ticket; };
 
-struct s_saved_ticket             // a ticket got earlier
-{
-	byte unknown_00[0x164];
-	dword size;                   // 0x164
-	byte data[1024];              // 0x168
-};
-
-long __stdcall function_3c3558(s_arena *arena, const s_saved_ticket *saved, s_proof **list)
+long __stdcall function_3c3558(s_arena *arena, const s_console_task *saved, s_proof **list)
 {
 	long result = 0;
 	s_proof *proof = (s_proof *)take(arena, sizeof(s_proof));
@@ -910,7 +1108,7 @@ long __stdcall function_3c3558(s_arena *arena, const s_saved_ticket *saved, s_pr
 	{
 		open_section(arena);
 		s_ticket *ticket = 0;
-		if (function_3c2fb9(arena, saved->data, saved->size, 29, (void **)&ticket) != 0)
+		if (function_3c2fb9(arena, saved->ticket, saved->ticket_size, 29, (void **)&ticket) != 0)
 			goto failed;
 		s_ticket_list *tickets = (s_ticket_list *)take(arena, sizeof(s_ticket_list));
 		if (tickets == 0)
@@ -933,6 +1131,686 @@ failed:
 		proof->next = *list;
 		*list = proof;
 	}
+done:
+	return result;
+}
+
+void __stdcall function_3cfc76(long, long);
+extern "C" char *__cdecl strchr(const char *, int);
+extern const byte data_466ca0[];       // the kinds of encryption the console knows
+extern const int64 data_466ca8;        // the end of time
+extern const dword data_56bde0[2];     // version of the library
+
+// takes over a block; results go to the caller's buffer if there is one
+__forceinline void open_arena(s_arena *arena, void *memory, dword size, byte *spare, dword spare_size)
+{
+	arena->start = (byte *)memory;
+	arena->end = arena->start + size;
+	arena->spare_size = 0;
+	arena->next = arena->start;
+	arena->depth = 0;
+	memset(arena->start, 0, size);
+	arena->spare = spare;
+	if (spare != 0)
+		arena->spare_size = spare_size;
+}
+
+// checks the receipt of a service: it must hold one of the times it was asked at, and ends with data for the console
+long c_client::function_3c36e6(s_service_task *task, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size)
+{
+	s_arena arena;
+	long result;
+	s_wrapped *message = 0;
+	s_receipt *receipt = 0;
+	open_arena(&arena, _alloca(2000), 2000, 0, 0);
+	arena.client = this;
+	if (function_3c2fb9(&arena, data, size, 33, (void **)&message) != 0)
+	{
+		result = NOT_BUILT;
+		goto done;
+	}
+	if (message->version != 5 || message->type != 15)
+		return NOT_ACCEPTED;
+	{
+		s_key key;
+		key.kind = 23;
+		key.size = 16;
+		key.data = task->ticket_key;
+		long error = function_3c3021(&arena, &message->data, &key, 12, &message->data.size, message->data.data);
+		if (error != 0)
+		{
+			result = error == NO_MEMORY ? NOT_BUILT : NOT_ACCEPTED;
+			goto done;
+		}
+	}
+	if (function_3c2fb9(&arena, message->data.data, message->data.size, 34, (void **)&receipt) != 0)
+	{
+		result = NOT_BUILT;
+		goto done;
+	}
+	dword i;
+	for (i = 0; i < count; i++)
+	{
+		s_time time;
+		long microseconds;
+		function_3c262e(&time, &microseconds, times);
+		times++;
+		if (microseconds == receipt->microseconds && memcmp(&time, &receipt->time, sizeof(time)) == 0)
+			break;
+	}
+	if (i == count || !(receipt->flags & 0x80) || receipt->kind != -131 || receipt->size != out_size)
+	{
+		result = NOT_ACCEPTED;
+		goto done;
+	}
+	memcpy(out, receipt->data, out_size);
+	result = 0;
+done:
+	return result;
+}
+
+// decrypts a part of a message and decodes it
+long __stdcall function_3c3852(s_arena *arena, const s_encrypted *from, const s_key *key, dword type, void **value)
+{
+	*value = 0;
+	byte *data = take(arena, ALIGNED(from->size));
+	if (data == 0)
+		return NO_MEMORY;
+	dword size = from->size;
+	long result = function_3c3021(arena, from, key, type == 43 ? 3 : 8, &size, data);
+	if (result == 0)
+	{
+		result = function_3c2fb9(arena, data, size, type, value);
+		if (result != 0 && type == 45)
+			result = function_3c2fb9(arena, data, size, 46, value);
+	}
+	if (result != 0 && *value != 0)
+		*value = 0;
+	return result;
+}
+
+long __stdcall function_3c38ea(s_arena *arena, s_encrypted *out, dword size, const void *data, dword kind, dword usage, const s_key *key)
+{
+	long result = 0;
+	out->kind = 23;
+	if (function_3c3154(arena, key->data, key->size, usage, data, size, out->data, &out->size) < 0)
+		result = NO_MEMORY;
+	return result;
+}
+
+// proof: the time, encrypted with the key
+long __stdcall function_3c3929(s_arena *arena, const s_key *key, const int64 *time, s_proof **list)
+{
+	s_stamp stamp = { 0 };
+	s_encrypted sealed;
+	memset(&sealed, 0, sizeof(sealed));
+	long result = 0;
+	byte *data = 0;
+	dword bytes = 0;
+	s_proof *proof = (s_proof *)take(arena, sizeof(s_proof));
+	if (proof == 0)
+		result = NOT_BUILT;
+	else
+	{
+		open_section(arena);
+		function_3c262e(&stamp.time, &stamp.microseconds, time);
+		stamp.flags = 0x80;
+		if (function_3c2e3f(arena, &stamp, 9, &bytes, &data) != 0)
+			goto failed;
+		sealed.size = bytes + sizeof(s_sealed);
+		sealed.data = take(arena, ALIGNED(sealed.size));
+		if (sealed.data == 0)
+		{
+			result = OUT_OF_SPACE;
+			goto drop;
+		}
+		if (function_3c38ea(arena, &sealed, bytes, data, key->kind, 1, key) != 0)
+			goto failed;
+		if (function_3c2e3f(arena, &sealed, 6, &proof->item.size, &proof->item.data) != 0)
+		{
+failed:
+			result = NOT_BUILT;
+drop:
+			drop_section(arena);
+			goto done;
+		}
+		dword size = proof->item.size;
+		byte *copy;
+		KEEP(arena, copy, proof->item.data, size);
+		close_section(arena);
+		RESTORE(arena, &proof->item.data, copy, size);
+		proof->item.type = 2;
+		proof->next = *list;
+		*list = proof;
+	}
+done:
+	return result;
+}
+
+// what the console wants to know about the services, encrypted
+long __stdcall function_3c3aff(s_arena *arena, const s_key *key, const s_console_task *console, dword type, const s_service_task *task, s_proof **list)
+{
+	long result = 0;
+	s_encrypted sealed;
+	memset(&sealed, 0, sizeof(sealed));
+	s_service_request *request = (s_service_request *)_alloca(sizeof(s_service_request));
+	memset(request, 0, sizeof(s_service_request));
+	s_proof *proof = (s_proof *)take(arena, sizeof(s_proof));
+	if (proof == 0)
+		result = NOT_BUILT;
+	else
+	{
+		byte digest[16];
+		s_key request_key;
+		open_section(arena);
+		c_client *client = arena->client;
+		request->version = 1;
+		request->size = sizeof(s_service_request);
+		request->library[0] = data_56bde0[0];
+		request->library[1] = data_56bde0[1];
+		request->title_id = client->title_id;
+		request->title_version = client->title_version;
+		request->field_14 = client->field_c;
+		for (dword i = 0; i < 4; i++)
+			request->users[i] = ((s_data *)console->users)[i];
+		memcpy(request->ids, task->ids, sizeof(request->ids));
+		request->count = task->count;
+		function_3c2a0f(arena, key, type, digest);
+		request_key.data = digest;
+		request_key.kind = 23;
+		request_key.size = 16;
+		sealed.size = sizeof(s_service_request) + sizeof(s_sealed);
+		sealed.data = take(arena, sizeof(s_service_request) + sizeof(s_sealed));
+		if (sealed.data == 0)
+		{
+			result = OUT_OF_SPACE;
+			goto drop;
+		}
+		if (function_3c38ea(arena, &sealed, sizeof(s_service_request), request, request_key.kind, 0x4b1, &request_key) != 0)
+			goto failed;
+		if (function_3c2e3f(arena, &sealed, 6, &proof->item.size, &proof->item.data) != 0)
+		{
+failed:
+			result = NOT_BUILT;
+drop:
+			drop_section(arena);
+			goto done;
+		}
+		dword size = proof->item.size;
+		byte *copy;
+		KEEP(arena, copy, proof->item.data, size);
+		close_section(arena);
+		RESTORE(arena, &proof->item.data, copy, size);
+		proof->item.type = 0xc9;
+		proof->next = *list;
+		*list = proof;
+	}
+done:
+	return result;
+}
+
+// builds the first request
+long c_client::function_3c3d33(long second, const s_console *console, byte *out, dword *out_size, s_console_task *task)
+{
+	s_arena arena;
+	s_request request;
+	s_key console_key;
+	s_key session_key;
+	int64 time;
+	dword options;
+	char name[64];
+	s_data coded;
+	open_arena(&arena, _alloca(2000), 2000, out, *out_size);
+	memset(&request, 0, sizeof(request));
+	request.items = 0;
+	arena.client = this;
+	console_key.kind = 23;
+	console_key.size = 16;
+	console_key.data = (byte *)console->key;
+	if (task->saved != 0)
+	{
+		function_3c2d74(&console_key, task->saved, task->session_key);
+		if (function_3c3558(&arena, task->saved, &request.items) < 0)
+			return NOT_BUILT;
+	}
+	else
+		memcpy(task->session_key, console->key, 16);
+	session_key.kind = 23;
+	session_key.size = 16;
+	session_key.data = task->session_key;
+	long result = function_3c34b5(&arena, 1, &request.items);
+	if (result < 0)
+		return result;
+	function_3c2722(&time);
+	result = function_3c3929(&arena, &session_key, &time, &request.items);
+	if (result < 0)
+		return result;
+	result = function_3c2c49(&arena, &console_key, request.body.nonce, &request.items);
+	if (result < 0)
+		return result;
+	result = function_3c2a94(&arena, console->name, &console_key, &request.items);
+	if (result < 0)
+		return result;
+	if (task->extra_size != 0)
+	{
+		result = function_3c2bba(&arena, task->extra_size, task->extra, &request.items);
+		if (result < 0)
+			return result;
+	}
+	if (request.items != 0)
+		request.flags |= 0x80;
+	options = function_3c2702(0x10000);
+	request.body.option_bits = 32;
+	request.body.options = &options;
+	function_3cd0c0(&request.body.nonce, 4);
+	function_3c262e(&request.body.till, 0, &data_466ca8);
+	if (console->domain[0] != 0)
+	{
+		if (function_3c1133(name, sizeof(name), "%s@%s", console->name, console->domain) < 0)
+			return NOT_BUILT;
+	}
+	else
+		lstrcpynA(name, console->name, sizeof(name));
+	char *blank;
+	while ((blank = strchr(name, ' ')) != 0)
+		*blank = '_';
+	if (function_3c3057(&arena, &request.body.name, 10, name, 0) != 0)
+		return NOT_BUILT;
+	request.body.flags |= 0x80;
+	const char *realm = "XBOX.COM";
+	if (second == 0)
+		realm = console->realm;
+	lstrcpynA(task->realm, realm, sizeof(task->realm));
+	if (function_3c3057(&arena, &request.body.service, 2, "krbtgt", realm) != 0)
+		return NOT_BUILT;
+	request.body.flags |= 0x40;
+	request.body.realm = console->realm;
+	coded.size = *out_size;
+	coded.data = out;
+	request.version = 5;
+	request.type = 10;
+	request.body.encryptions = data_466ca0;
+	if (function_3c2e3f(&arena, &request, 48, &coded.size, &coded.data) != 0)
+		return NOT_BUILT;
+	*out_size = coded.size;
+	dword count = 0;
+	if (task->saved != 0)
+	{
+		task->id = task->saved->id;
+		for (dword i = 0; i < 4; i++)
+		{
+			if (task->saved->users[i] != 0)
+				task->users[count++] = task->saved->users[i];
+		}
+	}
+	if (second == 0)
+		task->users[count] = console->id;
+	task->types[task->type_count++] = request.body.nonce;
+	memcpy(task->key, console->key, 16);
+	return 0;
+}
+
+// reads the answer to it
+long c_client::function_3c406d(const byte *data, dword size, s_console_task *task)
+{
+	s_arena arena;
+	long result = 0;
+	s_reply *reply = 0;
+	s_reply_part *part = 0;
+	byte *ticket;
+	s_error *error = 0;
+	open_arena(&arena, _alloca(2000), 2000, 0, 0);
+	arena.client = this;
+	if (function_3c2fb9(&arena, data, size, 43, (void **)&reply) != 0)
+	{
+		if (function_3c2fb9(&arena, data, size, 5, (void **)&error) != 0)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		dword code = error->code;
+		result = code | 0xafff0000;
+		dword i = task->type_count;
+		if ((error->flags & 8) && error->nonce_size == 4 && error->nonce != 0)
+		{
+			for (i = 0; i < task->type_count; i++)
+				if (memcmp(&task->types[i], error->nonce, 4) == 0)
+					break;
+		}
+		if (i == task->type_count)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		if ((error->flags & 4) && error->extra_size != 0 && error->extra != 0 && error->extra_size <= sizeof(task->extra))
+		{
+			task->extra_size = error->extra_size;
+			memcpy(task->extra, error->extra, error->extra_size);
+		}
+		if (code == 37)
+		{
+			int64 time;
+			function_3c257a(&time, &error->time, error->microseconds);
+			function_3c276c(time);
+			function_3cf97a();
+			function_3cfc76(1, 0);
+		}
+	}
+	else
+	{
+		s_key key;
+		key.kind = 23;
+		key.size = 16;
+		key.data = task->session_key;
+		if (reply->flags & 0x80)
+		{
+			open_section(&arena);
+			s_item *item = function_3c2559(0xcb, reply->items);
+			if (item != 0)
+			{
+				task->answer = (byte *)function_3c20e5(0x54, 0x2010);
+				if (task->answer == 0)
+					goto not_built;
+				long error = function_3c32e0(&arena, item, &key, task);
+				if (error != 0)
+				{
+					result = error;
+					goto failed;
+				}
+			}
+			close_section(&arena);
+		}
+		open_section(&arena);
+		task->ticket_size = 0;
+		ticket = 0;
+		if (function_3c2e3f(&arena, reply->ticket, 29, &task->ticket_size, &ticket) != 0)
+		{
+not_built:
+			result = NOT_BUILT;
+failed:
+			close_section(&arena);
+			goto done;
+		}
+		if (task->ticket_size > sizeof(task->ticket))
+		{
+			close_section(&arena);
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		memcpy(task->ticket, ticket, task->ticket_size);
+		close_section(&arena);
+		if (function_3c3852(&arena, &reply->part, &key, 45, (void **)&part) != 0)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		dword i;
+		for (i = 0; i < task->type_count; i++)
+			if (task->types[i] == part->nonce)
+				break;
+		if (i == task->type_count || part->key_kind != 23 || part->key_size != 16)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		memcpy(task->ticket_key, part->key, 16);
+		if (function_3c277c(&reply->name, sizeof(task->service), task->service) != 0 || strlen(reply->realm) > 23)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		lstrcpynA(task->name, reply->realm, sizeof(task->name));
+		function_3c257a(&task->end, &part->end, 0);
+		function_3c257a(&task->start, &part->start, 0);
+	}
+done:
+	return result;
+}
+
+// reads the answer to the request for the services
+long c_client::function_3c43f3(const s_console_task *console, const byte *data, dword size, s_service_task *task)
+{
+	s_arena arena;
+	long result = 0;
+	s_reply *reply = 0;
+	s_reply_part *part = 0;
+	byte *ticket;
+	open_arena(&arena, _alloca(3000), 3000, 0, 0);
+	arena.client = this;
+	if (function_3c2fb9(&arena, data, size, 44, (void **)&reply) != 0)
+	{
+		s_error *error = 0;
+		if (function_3c2fb9(&arena, data, size, 5, (void **)&error) != 0)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		result = error->code | 0xafff0000;
+		dword i = task->type_count;
+		if ((error->flags & 8) && error->nonce_size == 4 && error->nonce != 0)
+		{
+			for (i = 0; i < task->type_count; i++)
+				if (memcmp(&task->types[i], error->nonce, 4) == 0)
+					break;
+		}
+		if (i == task->type_count)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		if (error->code == 37)
+		{
+			int64 time;
+			function_3c257a(&time, &error->time, error->microseconds);
+			function_3c276c(time);
+			function_3cf97a();
+			function_3cfc76(1, 0);
+		}
+	}
+	else
+	{
+		s_key key;
+		key.kind = 23;
+		key.size = 16;
+		key.data = (byte *)console->ticket_key;
+		s_item *item = function_3c2559(0xca, reply->items);
+		if (item == 0)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		s_service_answer *answer = (s_service_answer *)_alloca(sizeof(s_service_answer));
+		long error = function_3c33c9(&arena, item, &key, task, (byte *)answer);
+		if (error != 0)
+		{
+			result = error;
+			goto done;
+		}
+		task->result = answer->result;
+		if (answer->result >= 0)
+		{
+			dword i, j;
+			task->field_1b8 = answer->field_48;
+			if (task->count <= 12)
+			{
+				for (i = 0; i < task->count; i++)
+				{
+					for (j = 0; j < task->count; j++)
+					{
+						if (task->ids[i] == answer->entries[j].id)
+						{
+							task->addresses[i] = answer->entries[j].address;
+							((word *)task->more_addresses)[i] = (word)answer->entries[j].port;
+							break;
+						}
+					}
+				}
+			}
+			else
+			{
+				for (i = 0; i < 12; i++)
+				{
+					if (task->short_ids[i] != 0)
+					{
+						for (j = 0; j < 12; j++)
+						{
+							if (task->short_ids[i] == answer->small_entries[j].id)
+							{
+								task->addresses[i] = answer->small_entries[j].address;
+								task->ports[i] = answer->small_entries[j].port;
+								break;
+							}
+						}
+					}
+				}
+				for (i = 0; i < 4; i++)
+				{
+					if (task->long_ids[i] != 0)
+					{
+						for (j = 0; j < 4; j++)
+						{
+							if (task->long_ids[i] == answer->large_entries[j].id)
+							{
+								task->more_addresses[i] = answer->large_entries[j].address;
+								task->more_ports[i] = (word)answer->large_entries[j].port;
+								break;
+							}
+						}
+					}
+				}
+			}
+			for (i = 0; i < 4; i++)
+			{
+				task->field_1f0[i] = answer->field_14[i];
+				task->field_1e0[i] = answer->field_4[i];
+			}
+			task->field_1bc = answer->field_24;
+		}
+		open_section(&arena);
+		ticket = 0;
+		task->ticket_size = 0;
+		if (function_3c2e3f(&arena, reply->ticket, 29, &task->ticket_size, &ticket) != 0)
+		{
+			result = NOT_BUILT;
+			close_section(&arena);
+			goto done;
+		}
+		if (task->ticket_size > sizeof(task->ticket))
+		{
+			close_section(&arena);
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		memcpy(task->ticket, ticket, task->ticket_size);
+		close_section(&arena);
+		if (function_3c3852(&arena, &reply->part, &key, 46, (void **)&part) != 0)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		dword k;
+		for (k = 0; k < task->type_count; k++)
+			if (task->types[k] == part->nonce)
+				break;
+		if (k == task->type_count || part->key_kind != 23 || part->key_size != 16)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		memcpy(task->ticket_key, part->key, 16);
+		if (function_3c277c(&reply->name, sizeof(task->service), task->service) != 0 || strlen(reply->realm) > 23)
+		{
+			result = NOT_ACCEPTED;
+			goto done;
+		}
+		lstrcpynA(task->name, reply->realm, sizeof(task->name));
+		function_3c257a(&task->end, &part->end, 0);
+		function_3c257a(&task->start, &part->start, 0);
+	}
+done:
+	return result;
+}
+
+// room for encrypted data of a size
+__forceinline long reserve(s_arena *arena, s_encrypted *out, dword size)
+{
+	long result = 0;
+	out->size = size + sizeof(s_sealed);
+	out->data = take(arena, ALIGNED(out->size));
+	if (out->data == 0)
+		result = NO_MEMORY;
+	return result;
+}
+
+// proof that the sender knows the key of a ticket: who, when, and a checksum of the message
+long __stdcall function_3c486f(s_arena *arena, const s_key *key, dword kind, dword number, const int64 *time, const char *name, const char *realm, const s_checksum *checksum, byte for_service, s_encrypted *out)
+{
+	s_authenticator authenticator;
+	out->data = 0;
+	memset(&authenticator, 0, sizeof(authenticator));
+	authenticator.version = 5;
+	authenticator.realm = realm;
+	long result = function_3c30c3(arena, name, &authenticator.name);
+	if (result == 0)
+	{
+		function_3c262e(&authenticator.time, &authenticator.microseconds, time);
+		authenticator.flags |= 0x20;
+		authenticator.number = number;
+		if (checksum != 0)
+		{
+			authenticator.checksum = *checksum;
+			authenticator.flags |= 0x80;
+		}
+		dword size = 0;
+		byte *data = 0;
+		result = function_3c2e3f(arena, &authenticator, 31, &size, &data);
+		if (result == 0)
+		{
+			result = reserve(arena, out, size);
+			if (result == 0)
+				result = function_3c38ea(arena, out, size, data, kind, for_service == 0 ? 11 : 7, key);
+		}
+	}
+	return result;
+}
+
+long __stdcall function_3c4956(s_arena *arena, const char *name, const char *realm, const s_key *key, dword number, const int64 *time, const s_ticket *ticket, dword option_bits, const s_checksum *checksum, long for_service, dword *size, byte **data)
+{
+	s_ticket_use message;
+	s_kept kept;
+	long result;
+	long no_data = *data == 0;
+	dword options;
+	memset(&message, 0, sizeof(message));
+	message.version = 5;
+	message.type = 14;
+	options = function_3c2702(option_bits);
+	message.option_bits = 32;
+	message.options = &options;
+	message.ticket = *ticket;
+	kept.data = 0;
+	open_section(arena);
+	result = function_3c486f(arena, key, key->kind, number, time, name, realm, checksum, (byte)for_service, &message.authenticator);
+	if (result != 0)
+		goto failed;
+	result = function_3c2e3f(arena, &message, 32, size, data);
+	if (result != 0)
+	{
+failed:
+		drop_section(arena);
+		goto done;
+	}
+	if (no_data)
+	{
+		dword bytes = *size;
+		byte *copy;
+		KEEP(arena, copy, *data, bytes);
+		kept.to = data;
+		kept.size = bytes;
+		kept.data = copy;
+	}
+	close_section(arena);
+	RESTORE(arena, kept.to, kept.data, kept.size);
 done:
 	return result;
 }

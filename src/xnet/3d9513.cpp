@@ -1445,7 +1445,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 		long other = 0;
 		byte *option = message->data;
 		dword left = size - 4;
-		dword data_size = left;
+		dword rest = size - 4;
 		while (left > 0)
 		{
 			if (left < 2)
@@ -1471,7 +1471,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 			if (!unknown && !other)
 			{
 				option = message->data;
-				left = data_size;
+				left = size - 4;
 				while (left > 0)
 				{
 					byte option_size = option[1];
@@ -1480,7 +1480,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 					left -= option_size;
 				}
 				link_state |= 0x8000;
-				function_3da1ad(protocol, 2, message->id, message->data, data_size, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+				function_3da1ad(protocol, 2, message->id, message->data, size - 4, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 				if (*state == 4)
 					return;
 				if (*state == 2)
@@ -1495,13 +1495,12 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 			{
 				if (*state == 4)
 					return;
+				left = rest;
 				option = message->data;
-				left = data_size;
-				byte *out;
 				if (unknown)
 				{
 					byte *data = message->data;
-					out = data;
+					byte *out = data;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1519,7 +1518,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 				else
 				{
 					byte answer[0x1c];
-					out = answer;
+					byte *out = answer;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1546,7 +1545,7 @@ next:
 			ppp_id = ppp_next_id++;
 			state_tries = 0;
 			option = message->data;
-			left = data_size;
+			left = size - 4;
 			while (left > 0)
 			{
 				byte option_size = option[1];

@@ -48,6 +48,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
   kernel API names are fine for the functions that are imported or already named. Describe what code does.
 - No `_emit`, no `db`, no naked/inline-assembly copy of code a compiler made. Real hand-written assembly in retail (string
   and 64-bit helpers of libcmt, MMX/SSE kernels) may be written as assembly: mark it `// @asm 0xVA` above the function.
+- Code of another compiler (Intel's: `mov ebx,esp; and esp,-16` frames, its own fillers) cannot come from any source here: write it as MASM and
+  mark it `; @asm 0xVA intel`, with the evidence in the file's head comment. It is counted apart from hand-written assembly.
 - Prefer structs with named or `field_1c` members over raw offset casts; a raw cast is fine where the type is unknown.
 - Every function matters: a chunk is done when all of its functions match. Write the whole chunk in one pass, check, fix. When a
   function resists after ~8 different ideas, generate variants with a small script (your scratch copies are `src/<lib>/w_*.cpp`,

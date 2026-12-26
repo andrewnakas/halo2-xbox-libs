@@ -28,42 +28,45 @@ float VoicingLD(float pitch, const s_complex *spectrum, int band)
 	int step = round_to_int(spacing * 32768.0f);
 	int half = step >> 1;
 	int end = (half + 0x4000) >> 15;
-	int position = 0x4000;
+	int position = 0;
 	int i;
 
 	for (i = 1; i <= count; i++)
 	{
 		float power = 1e-16f;
 		float rest;
-		float value;
+		float value, x, y;
 		float re, im;
-		int start = end;
+		int start;
 		int at;
 		const s_complex *p;
 
 		position += step;
-		re = spectrum[position >> 15].re;
-		im = spectrum[position >> 15].im;
-		at = start * 32 - ((position - 0x3e00) >> 10);
-		end = (position + half) >> 15;
+		re = spectrum[(position + 0x4000) >> 15].re;
+		im = spectrum[(position + 0x4000) >> 15].im;
+		start = end;
+		end = (position + half + 0x4000) >> 15;
+		at = start * 32 - ((position + 0x200) >> 10);
 		p = &spectrum[start];
 		for (; at <= -112; at += 32)
 		{
-			power += square(p->re, p->im);
+			power += p->re * p->re + p->im * p->im;
 			p++;
 			start++;
 		}
 		rest = power;
 		for (; at < 112 && start < end; at += 32)
 		{
-			power += square(p->re, p->im);
-			rest += square(p->re - re * data_43a670[at + 112], p->im - im * data_43a670[at + 112]);
+			power += p->re * p->re + p->im * p->im;
+			x = p->re - re * data_43a670[at + 112];
+			y = p->im - im * data_43a670[at + 112];
+			rest += x * x + y * y;
 			p++;
 			start++;
 		}
 		for (; start < end; start++)
 		{
-			value = square(p->re, p->im);
+			value = p->re * p->re + p->im * p->im;
 			power += value;
 			rest += value;
 			p++;

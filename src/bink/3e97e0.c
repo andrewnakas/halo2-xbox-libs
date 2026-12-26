@@ -771,3 +771,190 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	if (data_5637dc)
 		__asm emms
 }
+
+// ---- the tables of the converters
+
+static s32 data_57a064;            // the tables of colour differences and of gray are filled
+static s32 data_57a054;            // the tables for 32 bits are filled
+static u32 data_57a050 = 0xffffffff;   // the 16-bit format that the tables are filled for
+
+static u32 data_466db0[2] = { 0, 0 };  // what the converters multiply and mask with, twice each
+static u32 data_466db8[2] = { 0, 0 };
+static u32 data_466dc0[2] = { 0, 0 };
+
+// place of the parts of a 16-bit pixel: position, and the bits that are lost
+static u32 data_57a018[2];         // blue
+static u32 data_57a020[2];         // green
+static u32 data_57a028[2];         // red
+static u32 data_57a030[2];         // blue
+static u32 data_57a038[2];         // green
+static u32 data_57a040[2];         // red
+
+static s32 data_570f40[256];       // brightness, times four
+static u32 data_571760[768 + 4];   // a part of the pixel for -256..511, limited to what the format can hold
+static u32 data_572370[768 + 4];
+static u32 data_572f80[768];
+static u32 data_574fc0[768 + 4];   // the same for two pixels
+static u32 data_575bd0[768 + 4];
+static u32 data_5767e0[768];
+static u32 data_5743b0[768];       // 32 bits
+static u32 data_5777f0[256];       // gray, two pixels of 16 bits
+
+#define LEVEL(i) (((i) - 16) * 32173 / 32768)
+
+static void test_clock_3eaab0(void)
+{
+	data_57a048 = -1;
+	__try
+	{
+		__asm rdtsc
+		data_57a048 = 1;
+	}
+	__except (1)
+	{
+		data_57a048 = -1;
+	}
+}
+
+#define FORMAT(blue_lost, green_lost, green_at, red_lost, red_at, a, b, c) \
+	data_57a030[0] = blue_lost; \
+	data_57a018[0] = 0; \
+	data_57a038[0] = green_lost; \
+	data_57a020[0] = green_at; \
+	data_57a040[0] = red_lost; \
+	data_57a028[0] = red_at; \
+	data_466db8[0] = b; \
+	data_466db8[1] = b; \
+	data_466dc0[0] = c; \
+	data_466dc0[1] = c; \
+	data_466db0[0] = a; \
+	data_466db0[1] = a;
+
+#define FILL(table, value) \
+	for (i = 0; i < 256; i++) \
+		(table)[i] = value;
+
+void __stdcall function_3eab30(u32 surface)
+{
+	s32 i, y, red, green, blue;
+
+	if (data_57a048 == 0)
+		test_clock_3eaab0();
+	switch (surface)
+	{
+	case 8:
+	case 9:
+		FORMAT(3, 3, 5, 3, 10, 0x4210421, 0x25422542, 0x7fe07fe0)
+		break;
+	case 10:
+		FORMAT(3, 2, 5, 3, 11, 0x8410841, 0x25422542, 0x7fe07fe0)
+		break;
+	case 7:
+		FORMAT(4, 4, 4, 4, 8, 0x1110111, 0x12a112a1, 0x7ff07ff0)
+		break;
+	case 12:
+		FORMAT(2, 2, 6, 4, 12, 0x11041104, 0x12a112a1, 0x7ff07ff0)
+		break;
+	case 11:
+		FORMAT(2, 3, 6, 3, 11, 0x8420842, 0x25422542, 0x7fe07fe0)
+		break;
+	default:
+		data_57a030[0] = 0;
+		data_57a018[0] = 0;
+		data_57a038[0] = 0;
+		data_57a020[0] = 0;
+		data_57a040[0] = 0;
+		data_57a028[0] = 0;
+		break;
+	}
+	if (data_57a030[0] != 0)
+	{
+		if (data_57a050 != surface)
+		{
+			if (data_57a050 == -1)
+			{
+				for (i = 0; i <= 16; i++)
+					data_570f40[i] = 0;
+				for (i = 17; i <= 234; i++)
+					data_570f40[i] = LEVEL(i) * 4;
+				for (i = 235; i < 256; i++)
+					data_570f40[i] = 255 * 4;
+			}
+			FILL(data_571760, 0)
+			FILL(data_571760 + 256, i >> data_57a030[0])
+			blue = (1 << (8 - data_57a030[0])) - 1;
+			FILL(data_571760 + 512, blue)
+			FILL(data_572370, 0)
+			FILL(data_572370 + 256, (i >> data_57a038[0]) << data_57a020[0])
+			green = ((1 << (8 - data_57a038[0])) - 1) << data_57a020[0];
+			FILL(data_572370 + 512, green)
+			FILL(data_572f80, 0)
+			FILL(data_572f80 + 256, (i >> data_57a040[0]) << data_57a028[0])
+			red = ((1 << (8 - data_57a040[0])) - 1) << data_57a028[0];
+			FILL(data_572f80 + 512, red)
+			FILL(data_574fc0, 0)
+			FILL(data_574fc0 + 256, (i >> data_57a030[0]) * 0x10001)
+			blue *= 0x10001;
+			FILL(data_574fc0 + 512, blue)
+			FILL(data_575bd0, 0)
+			FILL(data_575bd0 + 256, ((i >> data_57a038[0]) << data_57a020[0]) * 0x10001)
+			green *= 0x10001;
+			FILL(data_575bd0 + 512, green)
+			FILL(data_5767e0, 0)
+			FILL(data_5767e0 + 256, ((i >> data_57a040[0]) << data_57a028[0]) * 0x10001)
+			red *= 0x10001;
+			FILL(data_5767e0 + 512, red)
+			data_57a050 = surface;
+		}
+	}
+	else
+	{
+		if (data_57a054 != 1)
+		{
+			for (i = 0; i < 256; i++)
+			{
+				y = i <= 16 ? 0 : i >= 235 ? 255 : LEVEL(i);
+				data_573fa0[i] = &data_5743b0[256 + y];
+				data_5743b0[i] = 0;
+				data_5743b0[256 + i] = i;
+				data_5743b0[512 + i] = 255;
+				data_577bf0[i] = (((y << 8) | y) << 8) | y;
+			}
+			data_57a054 = 1;
+		}
+	}
+	if (!data_57a064)
+	{
+		for (i = 0; i < 256; i++)
+			TABLE(1)[i] = (128 - i) * 26635 / 32768;
+		for (i = 0; i < 256; i++)
+			TABLE(2)[i] = (128 - i) * 12804 / 32768;
+		for (i = 0; i < 256; i++)
+			TABLE(3)[i] = (i - 128) * 52253 / 32768;
+		for (i = 0; i < 256; i++)
+			TABLE(0)[i] = (i - 128) * 66084 / 32768;
+		for (i = 0; i < 256; i++)
+			TABLE(5)[i] = (TABLE(1)[i] & 0xffff) * 0x10001;
+		for (i = 0; i < 256; i++)
+			TABLE(6)[i] = (TABLE(2)[i] & 0xffff) * 0x10001;
+		for (i = 0; i < 256; i++)
+			TABLE(7)[i] = (TABLE(3)[i] & 0xffff) * 0x10001;
+		for (i = 0; i < 256; i++)
+			TABLE(4)[i] = (TABLE(0)[i] & 0xffff) * 0x10001;
+		for (i = 0; i <= 16; i++)
+			data_5773f0[i] = 0;
+		for (i = 17; i <= 234; i++)
+		{
+			y = LEVEL(i);
+			data_5773f0[i] = ((y >> data_57a040[0]) << data_57a028[0]) | ((y >> data_57a038[0]) << data_57a020[0]) | (y >> data_57a030[0]);
+		}
+		for (i = 235; i < 256; i++)
+			data_5773f0[i] = 255;
+		for (i = 0; i < 256; i++)
+		{
+			y = data_5773f0[i];
+			data_5777f0[i] = (y << 16) | y;
+		}
+		data_57a064 = 1;
+	}
+}

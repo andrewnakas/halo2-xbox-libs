@@ -25,9 +25,9 @@ __forceinline s_segment *previous_segment(s_socket *socket, s_segment *segment)
 // the one behind; the first one for 0
 __forceinline s_segment *next_segment(s_socket *socket, s_segment *segment)
 {
-	if (segment != 0)
-		return segment_or_none(segment->link.Flink, &socket->received);
-	return segment_or_none(socket->received.Flink, &socket->received);
+	if (segment == 0)
+		return segment_or_none(socket->received.Flink, &socket->received);
+	return segment_or_none(segment->link.Flink, &socket->received);
 }
 
 __forceinline s_stream_packet *first_packet(s_socket *socket)
@@ -43,18 +43,35 @@ __forceinline s_socket *child_or_none(LIST_ENTRY *entry, const LIST_ENTRY *list)
 	return entry != list ? SOCKET_OF_LINK(entry) : 0;
 }
 
+// sequence numbers wrap around
+__forceinline bool is_before(dword a, const dword &b)
+{
+	return (long)(a - b) < 0;
+}
+
+__forceinline bool is_after(const dword &a, dword b)
+{
+	return (long)(a - b) > 0;
+}
+
+__forceinline dword first_sequence(const s_segment *segment)
+{
+	return segment->end_sequence - segment->size;
+}
+
 // the part of the data that lies in the window; 0 if there is none
 long c_stack::function_3dd1d2(s_socket *socket, dword start, dword end, dword *from, dword *to)
 {
-	dword &next = socket->receive_next;
-	dword limit = next + socket->receive_window;
-	*from = (long)(start - next) < 0 ? next : start;
-	*to = (long)(end - limit) > 0 ? limit : end;
-	return (long)(*from - *to) < 0 || (*from == *to && start == end);
+	dword limit = socket->receive_next + socket->receive_window;
+	*from = is_before(start, socket->receive_next) ? socket->receive_next : start;
+	*to = is_after(end, limit) ? limit : end;
+	return is_before(*from, *to) || (*from == *to && start == end);
 }
 
-long c_stack::function_3dd22b(const byte *options, dword size, dword *most)
+long c_stack::function_3dd22b(const byte *start, dword total, dword *most)
 {
+	const byte *options = start;
+	dword size = total;
 	*most = 0x200;
 	while (size != 0)
 	{
@@ -114,7 +131,7 @@ void s_socket::function_3dd2c2(s_segment *segment, s_segment *after)
 dword c_stack::function_3dd2ef(s_socket *socket)
 {
 	dword end = socket->send_window + socket->window_start;
-	return socket->state >= k_state_open && (long)(socket->send_next - end) > 0 ? end : socket->send_next;
+	return socket->state >= k_state_open && is_after(socket->send_next, end) ? end : socket->send_next;
 }
 
 void c_stack::function_3dd31e(s_socket *socket, dword size)
@@ -163,13 +180,12 @@ void c_stack::function_3dd35d(s_socket *socket)
 dword c_stack::function_3dd418(s_socket *socket, dword sequence, s_segment *segment)
 {
 	s_segment *before = previous_segment(socket, 0);
-	while ((before = previous_segment(socket, before)) != 0)
-		if (before->end_sequence == sequence)
-			break;
+	while (before = previous_segment(socket, before), before != 0 && before->end_sequence != sequence)
+		;
 	s_segment *behind = next_segment(socket, before);
-	long overlap = behind->size - behind->end_sequence + segment->end_sequence;
-	if (overlap > 0)
+	if (is_after(segment->end_sequence, first_sequence(behind)))
 	{
+		dword overlap = segment->end_sequence - first_sequence(behind);
 		segment->size -= overlap;
 		segment->end_sequence -= overlap;
 	}
@@ -178,7 +194,7 @@ dword c_stack::function_3dd418(s_socket *socket, dword sequence, s_segment *segm
 	dword total = size;
 	do
 	{
-		if (segment->end_sequence != behind->end_sequence - behind->size)
+		if (segment->end_sequence != first_sequence(behind))
 			break;
 		total += behind->size;
 		segment = behind;
@@ -193,16 +209,15 @@ dword c_stack::function_3dd418(s_socket *socket, dword sequence, s_segment *segm
 void c_stack::function_3dd4ca(s_socket *socket, dword sequence, s_segment *segment)
 {
 	s_segment *before = previous_segment(socket, 0);
-	if (before != 0 && (long)(sequence - before->end_sequence) < 0)
+	if (before != 0 && is_before(sequence, before->end_sequence))
 	{
-		do
-			before = segment_or_none(before->link.Blink, &socket->received);
-		while (before != 0 && (long)(sequence - before->end_sequence) < 0);
+		while (before = previous_segment(socket, before), before != 0 && is_before(sequence, before->end_sequence))
+			;
 		s_segment *behind = next_segment(socket, before);
-		long overlap = behind->size - behind->end_sequence + segment->end_sequence;
-		if (overlap > 0)
+		if (is_after(segment->end_sequence, first_sequence(behind)))
 		{
-			if ((dword)overlap >= segment->size)
+			dword overlap = segment->end_sequence - first_sequence(behind);
+			if (overlap >= segment->size)
 			{
 				function_3d0265(segment);
 				return;
@@ -249,9 +264,7 @@ dword c_stack::function_3dd620(s_socket *socket, s_receive_request *request)
 	do
 	{
 		s_segment *segment = segment_or_none(socket->received.Flink, &socket->received);
-		dword part = segment->size;
-		if (part >= request->size)
-			part = request->size;
+		dword part = segment->size < request->size ? segment->size : request->size;
 		memcpy(request->data, (byte *)segment + segment->start, part);
 		socket->received_size -= part;
 		request->data += part;

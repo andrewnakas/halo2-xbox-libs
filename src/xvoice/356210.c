@@ -47,7 +47,7 @@ static int function_3562b0(const float *costs, int *found, int *chosen)
 	float last = -1.0f;
 	float limit;
 
-	do
+	while (count < 5)
 	{
 		float value;
 		int index;
@@ -60,15 +60,17 @@ static int function_3562b0(const float *costs, int *found, int *chosen)
 		if (last * 0.84f <= value)
 			best = count;
 		last = value;
-		limit = data_42cae8[i] * 0.833333313f;
 		count++;
+		limit = data_42cae8[i] * 0.833333313f;
 		if (limit < data_42cae8[0])
 			break;
 		while (data_42cae8[i] > limit)
 			i--;
 		while (i >= 0 && costs[i] < costs[i + 1])
 			i--;
-	} while (i >= 0 && count < 5);
+		if (i < 0)
+			break;
+	}
 	*chosen = best;
 	return count;
 }
@@ -192,7 +194,7 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 	float costs[PITCHES];
 	int found[6];
 	float scale, best, old;
-	int found_count, selected, at, i, n, index;
+	int selected, found_count, at, i, n, index;
 
 	scale = 10.0f / (ippNellyDotProd(magnitudes, magnitudes, count) + 1e-06f);
 	CalcCostFuncBulk(costs, peaks, peak_count, magnitudes, count, scale);

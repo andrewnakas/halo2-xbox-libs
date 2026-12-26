@@ -77,12 +77,8 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	top = (number + 0.125f) * spacing;
 	if (top > 160.0f)
 		top = 160.0f;
-	{
-		int at;
-
-		ROUND(at, top)
-		bins = at + 1;
-	}
+	ROUND(bins, top)
+	bins++;
 	for (i = 0; i < count; i++)
 	{
 		if (frequencies[i] > top)

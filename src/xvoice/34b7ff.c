@@ -200,8 +200,8 @@ void prvWarpPiece(float *out, const float *residual, const float *target, float 
 	float work[167];
 	float at_zero = 0.0f;
 	float before, middle = 0.0f, current = 0.0f;
-	float offset = 0.0f;
 	short count = last - first;
+	float offset = 0.0f;
 	float energy = _Stof(&target[first], &target[first], count);
 	float best, weight, slope, curve, peak, value;
 	short i, j;
@@ -230,20 +230,20 @@ void prvWarpPiece(float *out, const float *residual, const float *target, float 
 			{
 				slope = (current - before) * 0.5f;
 				curve = (before + current) * 0.5f - middle;
-				if (fabs(curve) >= fabs(slope) && curve < 0.0f)
+				if (fabs(slope) <= fabs(curve) && curve < 0.0f)
 				{
 					peak = (float)(slope * -0.5 / curve);
-					value = (float)(peak * slope * 0.5 + middle);
+					value = (float)((double)peak * slope * 0.5 + middle);
 				}
 				else if (slope > 0.0f)
 				{
-					peak = 0.5f;
 					value = (float)(curve * 0.25 + slope * 0.5 + middle);
+					peak = 0.5f;
 				}
 				else
 				{
-					peak = -0.5f;
 					value = (float)(middle - slope * 0.5 + curve * 0.25);
+					peak = -0.5f;
 				}
 				if (value > best)
 				{
@@ -252,10 +252,10 @@ void prvWarpPiece(float *out, const float *residual, const float *target, float 
 				}
 			}
 		}
-		if ((energy != 0.0f && at_zero != 0.0f ? best / sqrt(energy * at_zero) : 0.0) < threshold)
+		if ((energy != 0.0f && at_zero != 0.0f ? (float)(best / sqrt(energy * at_zero)) : 0.0f) < threshold)
 			offset = 0.0f;
 	}
-	offset = 1.0f / count * offset;
+	offset = (1.0f / count) * offset;
 	for (j = 0; j < count; j++)
 		openACBFilter(&out[first + j], &residual[first + j], j * offset + *shift);
 	*shift += count * offset;
