@@ -140,11 +140,9 @@ struct s_mirror_list              // the answer to a question for servers
 	s_mirror first;               // 0x13c: each as long as its text
 };
 
-struct s_install                  // the transfer that brings a package, with the package
+struct s_package
 {
-	byte unknown_000[0x30];
-	s_address address;            // 0x30
-	byte unknown_3c[0x29c - 0x3c];
+	byte unknown_290[0x29c - 0x290];
 	dword title_id;               // 0x29c
 	qword id;                     // 0x2a0
 	byte unknown_2a8[4];
@@ -159,7 +157,16 @@ struct s_install                  // the transfer that brings a package, with th
 	dword mirror;                 // 0x604
 	byte unknown_608[0x21e9c - 0x608];
 	s_mirror mirrors[65];         // 0x21e9c
-	byte unknown_29e94[0x29fb4 - 0x29e94];
+	byte unknown_29e94[0x29fb0 - 0x29e94];
+};
+
+struct s_install                  // the transfer that brings a package, with the package
+{
+	byte unknown_000[0x30];
+	s_address address;            // 0x30
+	byte unknown_3c[0x290 - 0x3c];
+	s_package package;            // 0x290
+	void *upload;                 // 0x29fb0
 	dword needed;                 // 0x29fb4
 	dword missing;                // 0x29fb8
 };
@@ -303,21 +310,6 @@ struct c_client
 	void function_3c210d(void *);
 	HRESULT function_3c8a68(dword id, dword *address);
 	HRESULT function_3c8ab3(const wchar *name, long, long, void *event, void **task);
-	__forceinline HRESULT write_head(s_request *request, const char *url, qword length)
-	{
-		request->used = request->buffer_size;
-		return function_3c1515(request->address.id, url, request->address.address, request->buffer, &request->used, 0, 0, length, request->flags);
-	}
-	__forceinline HRESULT write_head2(dword service, const char *url, dword address, byte *buffer, dword size, dword *used, qword length, dword flags)
-	{
-		*used = size;
-		return function_3c1515(service, url, address, buffer, used, 0, 0, length, flags);
-	}
-	__forceinline HRESULT write_head3(s_request *request, const char *url, const char *headers, dword headers_size, qword length)
-	{
-		request->used = request->buffer_size;
-		return function_3c1515(request->address.id, url, request->address.address, request->buffer, &request->used, headers, headers_size, length, request->flags);
-	}
 };
 
 int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
@@ -665,8 +657,8 @@ HRESULT c_client::function_3c77a3(s_range *task)
 				goto done;
 			function_3b0670(task->rights_task);
 			task->rights_task = 0;
-			request->used = request->buffer_size;
-			result = function_3c1515(request->address.id, task->url, request->address.address, request->buffer, &request->used, 0, 0, request->size + task->size + added, request->flags);
+			qword length = request->size + task->size + added;
+			result = function_3c1515(request->address.id, task->url, request->address.address, request->buffer, &(request->used = request->buffer_size), 0, 0, length, request->flags);
 			if (FAILED(result))
 				goto done;
 			memcpy(request->buffer + request->used, task->body, task->size + added);
@@ -706,35 +698,32 @@ HRESULT c_client::function_3c7955(long kind, dword user, char *out, dword *size,
 	*task = 0;
 	if (kind == 3)
 	{
-		dword mask = 1 << user;
-		result = function_3ae9ae(mask, out, size);
+		result = function_3ae9ae(1 << user, out, size);
 		if (result == 0x80152102)
 		{
-			result = function_3afcc9(mask, event, 0, out, space, task);
-			if (FAILED(result))
+			result = function_3afcc9(1 << user, event, 0, out, space, task);
+			if (SUCCEEDED(result))
+				result = 0x80152102;
+			else
 				goto failed;
-			result = 0x80152102;
-			goto done;
 		}
-		if (FAILED(result))
+		else if (FAILED(result))
 			goto failed;
-		if (*size > space)
+		else if (*size > space)
 		{
 			result = TOO_SMALL;
-			goto failed;
-		}
-		result = 0;
-		goto done;
 failed:
-		if (*task != 0)
-		{
-			function_3b0670(*task);
-			*task = 0;
+			if (*task != 0)
+			{
+				function_3b0670(*task);
+				*task = 0;
+			}
 		}
+		else
+			result = 0;
 	}
 	else
 		*size = 0;
-done:
 	return result;
 }
 
@@ -842,10 +831,7 @@ HRESULT c_client::function_3c7b28(long kind, dword user, s_file_task *task, cons
 		goto failed;
 	result = function_3c7955(kind, user, file + file_size, &space, event, &range->rights_task);
 	if (SUCCEEDED(result))
-	{
-		length = file_size;
-		length += space;
-	}
+		length = *(volatile dword *)&file_size + space;
 	else if (result == 0x80152102)
 		length = file_size;
 	else
@@ -1066,31 +1052,33 @@ HRESULT c_client::function_3c817c(void *file, dword size)
 HRESULT c_client::function_3c81d1(const char *text, dword length, qword *out)
 {
 	HRESULT result;
+	dword count = length;
 	qword value = 0;
-	if (length == 0)
-		length = strlen(text);
-	if (length > 16)
-		goto bad;
-	for (dword i = 0; i < length; i++)
+	if (count == 0)
+		count = strlen(text);
+	if (count <= 16)
 	{
-		qword digit = text[length - i - 1];
-		if (digit >= '0' && digit <= '9')
-			digit -= '0';
-		else if (digit >= 'a' && digit <= 'f')
-			digit -= 'a' - 10;
-		else if (digit >= 'A' && digit <= 'F')
-			digit -= 'A' - 10;
-		else
+		for (dword i = 0; i < count; i++)
 		{
-bad:
-			result = 0x8007000d;
-			goto done;
+			qword digit = text[count - i - 1];
+			if (digit >= '0' && digit <= '9')
+				digit -= '0';
+			else if (digit >= 'a' && digit <= 'f')
+				digit -= 'a' - 10;
+			else if (digit >= 'A' && digit <= 'F')
+				digit -= 'A' - 10;
+			else
+				goto bad;
+			value |= digit << (i * 4);
 		}
-		value |= digit << (i * 4);
+		*out = value;
+		result = 0;
 	}
-	*out = value;
-	result = 0;
-done:
+	else
+	{
+bad:
+		result = 0x8007000d;
+	}
 	return result;
 }
 
@@ -1098,23 +1086,24 @@ HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
 {
 	HRESULT result;
 	long found = 0;
+	s_package *package = &task->package;
 	s_mirror_list *list = (s_mirror_list *)data;
 	if (list->count == 0)
 	goto bad;
-	memcpy(task->key, list->key, sizeof(task->key));
-	memcpy(task->public_key, list->public_key, sizeof(task->public_key));
-	task->folder_id = list->folder_id;
-	task->total = list->size;
-	task->field_5fc = task->needed = list->needed;
-	result = function_3c8036(task->title_id, task->id, list->needed, &task->missing);
+	memcpy(package->key, list->key, sizeof(package->key));
+	memcpy(package->public_key, list->public_key, sizeof(package->public_key));
+	package->folder_id = list->folder_id;
+	package->total = list->size;
+	package->field_5fc = task->needed = list->needed;
+	result = function_3c8036(package->title_id, package->id, list->needed, &task->missing);
 	if (FAILED(result))
 		goto done;
 	if (list->count > 16)
 		list->count = 16;
 	{
-		s_mirror *out = task->mirrors;
-		task->mirror_count = 0;
-		task->mirror = 0;
+		s_mirror *out = package->mirrors;
+		package->mirror_count = 0;
+		package->mirror = 0;
 		dword offset = 0x13c;
 		for (dword i = 0; i < list->count; i++)
 		{
@@ -1136,8 +1125,8 @@ HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
 				{
 					if (!found)
 					{
-						memcpy(task->url, path, path_length);
-						task->url[path_length] = 0;
+						memcpy(package->url, path, path_length);
+						package->url[path_length] = 0;
 						task->address.id = 0;
 						task->address.unknown_a = 0;
 						task->address.address = address;
@@ -1150,7 +1139,7 @@ HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
 						out->length = mirror->length;
 						strncpy(out->url, url, mirror->length + 1);
 						out++;
-						task->mirror_count++;
+						package->mirror_count++;
 					}
 				}
 			}
@@ -1189,15 +1178,6 @@ void c_client::function_3c8489(s_resolve_task *task)
 		function_3c210d(task);
 	else
 		function_3c20d2(task, 0x50);
-}
-
-HRESULT c_client::function_3c850a(s_resolve_task *task, s_server *out)
-{
-	if (this == 0)
-		return 0x80150005;
-	if (task->state == 9)
-		*out = task->record.server;
-	return task->result;
 }
 
 // is the first name the beginning of the second one, up to a point

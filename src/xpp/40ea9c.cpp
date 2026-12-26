@@ -273,9 +273,10 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 {
 	byte first, last;
-	word bandwidth = endpoint->bandwidth;
 	s_endpoint *before = 0;
+	word bandwidth = endpoint->bandwidth;
 	byte index = endpoint->interval_index;
+	byte place = endpoint->interval_index;
 	s_interval *interval = &host->intervals[index];
 	s_endpoint *entry = interval->first;
 	do
@@ -288,32 +289,32 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 	while (entry != 0);
 	dword address;
 	s_endpoint *after = entry->next;
-	if (after != 0)
-		address = after->address;
-	else
+	if (after == 0)
 	{
 		interval->last = before;
 		address = 0;
 		if (index != 0)
 		{
-			byte above = index;
+			last = index;
 			while (1)
 			{
-				above >>= 1;
-				if (host->intervals[above].first != 0)
+				last >>= 1;
+				if (at(host->intervals, last)->first != 0)
 					break;
-				if (above == 0)
+				if (last == 0)
 					break;
 			}
-			after = host->intervals[above].first;
+			after = at(host->intervals, last)->first;
 			if (after != 0)
 				address = after->address;
 		}
 	}
+	else
+		address = after->address;
 	if (before == 0)
 	{
 		interval->first = entry->next;
-		function_40ecb0(host, address, index);
+		function_40ecb0(host, address, place);
 	}
 	else
 	{
@@ -336,26 +337,24 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 	{
 		for (byte i = first; i <= last; i++)
 			at(host->intervals, i)->above -= endpoint->bandwidth;
-		first *= 2;
-		last = last * 2 + 1;
+		last <<= 1;
+		first <<= 1;
+		last++;
 	}
 	s_interval *tree = host->intervals;
-	if (index > 1)
-	do
+	while (index > 1)
 	{
-		first = index ^ 1;
-		s_interval *neighbour = at(host->intervals, first);
-		long other_load = load(neighbour);
-		if (load(at(host->intervals, index)) > other_load)
-			;
-		else if (tree[index >> 1].below == other_load)
-			break;
-		else
-			index = first;
-		tree[index >> 1].below = (word)(load(at(host->intervals, index)));
-		index >>= 1;
+		byte beside = index ^ 1;
+		first = index >> 1;
+		if ((tree[index].below + tree[index].own) <= (tree[beside].below + tree[beside].own))
+		{
+			if ((tree[beside].below + tree[beside].own) == tree[first].below)
+				break;
+			index = beside;
+		}
+		tree[first].below = (word)(tree[index].below + tree[index].own);
+		index = first;
 	}
-	while (index > 1);
 	if (index == 1)
 		host->intervals[0].below = load(&host->intervals[1]);
 }

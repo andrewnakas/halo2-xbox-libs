@@ -157,8 +157,9 @@ static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float
 		BITS_GET(size, u32, 4, 15);
 		if (size == 0)
 		{
-			memset(to, 0, (end - at) * 4);
-			to += end - at;
+			at = end - at;
+			memset(to, 0, at * 4);
+			to += at;
 			at = end;
 			while (at > bands[band] * 2)
 			{
@@ -181,11 +182,10 @@ static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float
 				if (value)
 				{
 					BITS_GET_1(sign);
-					*to = (s32)value * (sign ? minus_level : level);
+					*to++ = (s32)value * (sign ? minus_level : level);
 				}
 				else
-					*to = 0.0f;
-				to++;
+					*to++ = 0.0f;
 				at++;
 			}
 		}
@@ -196,28 +196,31 @@ static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float
 #define GET_FLOAT(result, stream) \
 	{ \
 		BITS_GET_FROM(stream, value, u32, 29, 0x1fffffff); \
-		result = (s32)((value & ~0x10000000) >> 5) * data_570e90[value & 31]; \
+		line = (s32)((value & ~0x10000000) >> 5) * data_570e90[value & 31]; \
 		if (value & 0x10000000) \
-			result = -result; \
+			line = -line; \
+		result = line; \
 	}
 
 // decodes a block; returns the bytes it took
 static u32 decode_3e4a40(u32 transform_size, float scale, u32 channels, s32 *work, float *table, s16 *out, u8 *in, u32 band_count,
 	const u32 *bands, s32 type)
 {
-	float levels[25];
+	float levels[26];
 	float lines[0x1000];
 	s_bits stream;
-	float *to = lines;
+	float *to;
+	float line;
 	u32 i, j, value;
 
 	BITS_START(stream, in);
 	if (type & 1)
 	{
 		stream.bits = *stream.from >> 2;
-		stream.from++;
 		stream.left = 30;
+		stream.from++;
 	}
+	to = lines;
 	for (i = 0; i < channels; i++)
 	{
 		GET_FLOAT(to[0], stream);

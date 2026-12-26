@@ -1,6 +1,7 @@
 // The values of a block made into the spectrum: the weights stretched over a block of another size, values multiplied and noise
 // mixed in; the transform back to samples; the line spectrum (LSP) form of the weights.
 // @flags /O1 /Oi /Ob1
+// @symbol __CIpow 0x372d48
 #include "wmadec_lib.h"
 
 double __cdecl sqrt(double);
@@ -19,6 +20,9 @@ extern float data_55f160[0x100];
 
 // the number of the highest bit
 #define GET_LOG(log, value) for (log = 0; (dword)(value) >> log > 1; log++)
+
+// a product, rounded to float
+#define MUL(a, b) ((float)((a) * (b)))
 
 // 10^(x/20) from two tables
 __forceinline float get_power(long x)
@@ -116,7 +120,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	float *to = channel->spectrum;
 	s_block_ratio ratio;
 	long *edges, *old_edges, *edge;
-	long end, stop, count, next, mapped, position;
+	long end, stop, count, position;
 	double gain;
 	float scale, weight;
 
@@ -159,7 +163,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	{
 		if (bands[band] == 1)
 		{
-			weight = weights[noise_band] * function_38c0d5(steps[noise_band]);
+			weight = MUL(function_38c0d5(steps[noise_band]), weights[noise_band]);
 			edge = &edges[band + 1];
 			stop = *edge < codec->last_line ? *edge : codec->last_line;
 			while (line < stop)
@@ -213,19 +217,20 @@ void __stdcall function_390ef1(float *values, long bits)
 	long count = 1 << bits;
 	long size = count * 2;
 	long step = size;
-	long half, i, j, k;
+	long half, middle, i, j, k;
 	double angle = 1.0 / count;
+	float t13;
 	float cosine = (float)cos(angle * 3.141592653589793);
-	float twice = (float)(sin(angle * -3.141592653589793) * 2);
+	float twice = (float)(sin((float)(angle * -3.141592653589793)) * 2);
 	float sine = twice * 0.5f;
-	float a, b, c, d, w, x, y, z;
+	float a, b, c, d, w, y, z;
 	float *p, *q;
 
 	while (step > 4)
 	{
 		half = step >> 1;
 		w = 1.0f;
-		x = 0.0f;
+		t13 = 0.0f;
 		y = 1.0f - sine * twice;
 		z = twice * cosine;
 		sine = z;
@@ -235,41 +240,53 @@ void __stdcall function_390ef1(float *values, long bits)
 		{
 			p = &values[i];
 			q = &values[i + half];
-			a = p[0] - q[0];
-			p[0] = p[0] + q[0];
-			q[0] = a;
-			b = p[1] - q[1];
-			p[1] = p[1] + q[1];
-			q[1] = b;
-			c = p[2] - q[2];
-			p[2] = p[2] + q[2];
-			d = p[3] - q[3];
-			p[3] = q[3] + p[3];
-			q[2] = c * y - d * z;
-			q[3] = c * z + d * y;
+			a = *p - *q;
+			*p += *q;
+			*q = a;
+			p++;
+			q++;
+			a = *p - *q;
+			*p += *q;
+			*q = a;
+			p++;
+			q++;
+			a = *p - *q;
+			*p += *q;
+			p++;
+			q++;
+			b = *p - *q;
+			*p += *q;
+			q[-1] = a * y - b * z;
+			q[0] = a * z + b * y;
 		}
 		for (j = 4; j < half; j += 4)
 		{
 			w -= twice * z;
-			x += twice * y;
-			y -= twice * x;
+			t13 += twice * y;
+			y -= twice * t13;
 			z += twice * w;
 			for (i = j; i <= size; i += step)
 			{
 				p = &values[i];
 				q = &values[i + half];
-				a = p[0] - q[0];
-				p[0] = q[0] + p[0];
-				b = p[1] - q[1];
-				p[1] = q[1] + p[1];
-				q[0] = a * w - b * x;
-				q[1] = a * x + b * w;
-				c = p[2] - q[2];
-				p[2] = q[2] + p[2];
-				d = p[3] - q[3];
-				p[3] = q[3] + p[3];
-				q[2] = c * y - d * z;
-				q[3] = c * z + d * y;
+				a = *p - *q;
+				*p += *q;
+				p++;
+				q++;
+				b = *p - *q;
+				*p += *q;
+				q[-1] = a * w - b * t13;
+				q[0] = a * t13 + b * w;
+				p++;
+				q++;
+				a = *p - *q;
+				*p += *q;
+				p++;
+				q++;
+				b = *p - *q;
+				*p += *q;
+				q[-1] = a * y - b * z;
+				q[0] = a * z + b * y;
 			}
 		}
 		step = half;
@@ -278,42 +295,58 @@ void __stdcall function_390ef1(float *values, long bits)
 	{
 		for (i = 0; i < size; i += 4)
 		{
-			a = values[i] - values[i + 2];
-			values[i] = values[i + 2] + values[i];
-			values[i + 2] = a;
-			b = values[i + 1] - values[i + 3];
-			values[i + 1] = values[i + 3] + values[i + 1];
-			values[i + 3] = b;
+			p = &values[i];
+			q = &values[i + 2];
+			a = *p - *q;
+			*p += *q;
+			*q = a;
+			p++;
+			q++;
+			a = *p - *q;
+			*p += *q;
+			*q = a;
 		}
 	}
 	if (size > 4)
 	{
-		half = count / 2;
+		middle = count / 2;
 		j = 0;
 		for (i = 0; i < count; i += 4)
 		{
 			if (i < j)
 			{
-				a = values[i];
-				values[i] = values[j];
-				values[j] = a;
-				a = values[i + 1];
-				values[i + 1] = values[j + 1];
-				values[j + 1] = a;
-				a = values[i + count + 2];
-				values[i + count + 2] = values[j + count + 2];
-				values[j + count + 2] = a;
-				a = values[i + count + 3];
-				values[i + count + 3] = values[j + count + 3];
-				values[j + count + 3] = a;
+				p = &values[i];
+				q = &values[j];
+				a = *p;
+				*p = *q;
+				*q = a;
+				p++;
+				q++;
+				a = *p;
+				*p = *q;
+				*q = a;
+				p += count + 1;
+				q += count + 1;
+				a = *p;
+				*p = *q;
+				*q = a;
+				p++;
+				q++;
+				a = *p;
+				*p = *q;
+				*q = a;
 			}
-			a = values[i + 2];
-			values[i + 2] = values[j + count];
-			values[j + count] = a;
-			a = values[i + 3];
-			values[i + 3] = values[j + count + 1];
-			values[j + count + 1] = a;
-			k = half;
+			p = &values[i + 2];
+			q = &values[j + count];
+			a = *p;
+			*p = *q;
+			*q = a;
+			p++;
+			q++;
+			a = *p;
+			*p = *q;
+			*q = a;
+			k = middle;
 			while (k <= j)
 			{
 				j -= k;

@@ -1029,36 +1029,13 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						FOUR_TIMES(value);
 						line = to;
 						line_2 = line + pitch;
+						for (i = 0; i < 8; i++)
+						{
 						FILL_16(line, value);
 						FILL_16(line_2, value);
 						line = line_2 + pitch;
 						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
-						line = line_2 + pitch;
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						FILL_16(line_2, value);
+						}
 						break;
 					}
 					case 8:
@@ -1200,20 +1177,13 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				FOUR_TIMES(value);
 				line = to;
 				line_2 = line + pitch;
+				for (i = 0; i < 4; i++)
+				{
 				FILL_8(line, value);
 				FILL_8(line_2, value);
 				line = line_2 + pitch;
 				line_2 = line + pitch;
-				FILL_8(line, value);
-				FILL_8(line_2, value);
-				line = line_2 + pitch;
-				line_2 = line + pitch;
-				FILL_8(line, value);
-				FILL_8(line_2, value);
-				line = line_2 + pitch;
-				line_2 = line + pitch;
-				FILL_8(line, value);
-				FILL_8(line_2, value);
+				}
 				break;
 			}
 			case 7:                // moved, with a transformed difference

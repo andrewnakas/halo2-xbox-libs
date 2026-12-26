@@ -420,9 +420,13 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 	BOOL full = FALSE;
 	WCHAR *fill, *text, *end;
 	int length;
+	DWORD rest;
 
+	skip_line = FALSE;
+	found = FALSE;
 	fill = buffer;
 	room = META_BUFFER;
+	full = FALSE;
 	name_length = wcslen(name);
 	buffer[META_BUFFER] = 0;
 	for (;;)
@@ -444,10 +448,10 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 			offset = (BYTE *)end - (BYTE *)buffer + 4;
 			if (offset < bytes)
 			{
-				bytes -= offset;
-				memmove(buffer, (BYTE *)buffer + offset, bytes);
-				fill = (WCHAR *)((BYTE *)buffer + bytes);
-				room = META_BUFFER - bytes / 2;
+				rest = bytes - offset;
+				memmove(buffer, (BYTE *)buffer + offset, rest);
+				fill = (WCHAR *)((BYTE *)buffer + rest);
+				room = META_BUFFER - rest / 2;
 			}
 			skip_line = FALSE;
 			continue;
@@ -455,7 +459,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 		text = wcsstr(buffer, name);
 		if (text != 0 && text[name_length] == '=')
 		{
-			text += name_length + 1;
+			text = text + name_length + 1;
 			end = wcsstr(text, LINE_END);
 			if (end == 0)
 			{
@@ -464,9 +468,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 				room = META_BUFFER;
 				continue;
 			}
-			length = end - text;
-			if (count - 1 < length)
-				length = count - 1;
+			length = count - 1 < end - text ? count - 1 : end - text;
 			wcsncpy(value, text, length);
 			value[length] = 0;
 			offset = (BYTE *)end - (BYTE *)buffer + 4;
@@ -556,7 +558,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	IO_STATUS_BLOCK io;
 	LARGE_INTEGER allocation;
 	HANDLE file;
-	DWORD length, error, wrong, left, written;
+	DWORD length, error, wrong, left;
 	NTSTATUS status;
 
 	strcpy(path, root);
@@ -580,9 +582,10 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 			strcpy(path + length, data_416fb8);
 			wrong = XapiVerifyGameName(path, name);
 			path[length] = 0;
-			if (wrong != 0)
+			if (wrong == 0)
+				XapiTouchDirectoryTimestamp(path);
+			else
 				return ERROR_CANNOT_MAKE;
-			XapiTouchDirectoryTimestamp(path);
 		}
 		if (disposition == 1 || wrong != 0)
 			return error;
@@ -591,24 +594,25 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	{
 		strcpy(path + length, data_416fb8);
 		RtlInitAnsiString(&string, path);
-		allocation.QuadPart = 1;
 		InitializeObjectAttributes(&attributes, &string, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
+		allocation.QuadPart = 1;
 		status = NtCreateFile(&file, 0xc0100000, &attributes, &io, &allocation, 4, 0, 3, 0x22);
 		path[length] = 0;
 		if (!NT_SUCCESS(status))
 		{
 			error = RtlNtStatusToDosError(status);
-			goto remove;
+			RemoveDirectoryA(path);
+			return error;
 		}
 		_snwprintf(text, 152, flags & 1 ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls", 0xfeff, NAME_KEY, '=', name, LINE_END, L"NoCopy=1\r\n");
 		left = wcslen(text) * 2;
 		while (left != 0)
 		{
+			DWORD written;
 			if (!WriteFile(file, text, left, &written, 0))
 			{
 				error = GetLastError();
 				CloseHandle(file);
-remove:
 				RemoveDirectoryA(path);
 				return error;
 			}
@@ -965,10 +969,17 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	{
 		RtlTimeToTimeFields(&time, &actual);
 		if (actual.Weekday > (SHORT)weekday)
+		{
 			wanted.Day += weekday - actual.Weekday + 7;
+			best = wanted.Day;
+		}
 		else if (actual.Weekday < (SHORT)weekday)
+		{
 			wanted.Day += weekday - actual.Weekday;
-		best = wanted.Day;
+			best = wanted.Day;
+		}
+		else
+			best = wanted.Day;
 		week = 1;
 		while (week < number)
 		{

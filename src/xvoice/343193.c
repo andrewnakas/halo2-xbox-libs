@@ -262,7 +262,9 @@ void prvCheckConditionForUnvoiced(s_wmav_encoder *encoder, int superframe, int f
 
 	if (encoder->samples_per_second == 16000 && encoder->field_5970[frame] > 1)
 	{
-		sub = &encoder->sub_pcp[superframe * encoder->field_10 + frame];
+		int part = superframe * encoder->field_10 + frame;
+
+		sub = &encoder->sub_pcp[part];
 		level = (sub->energy - encoder->pcp.noise_level) / (encoder->pcp.speech_level - encoder->pcp.noise_level);
 		left = 1.0f;
 		for (i = 0; i < encoder->field_4788; i++)
@@ -270,7 +272,7 @@ void prvCheckConditionForUnvoiced(s_wmav_encoder *encoder, int superframe, int f
 			value = encoder->field_580c[frame][i];
 			left = (float)(left * (1.0f - value * value));
 		}
-		if (left > 0.2f && (level < 0.2f || encoder->sub_pcp[superframe * encoder->field_10 + frame].correlation < 0.9f))
+		if (left > 0.2f && (level < 0.2f || encoder->sub_pcp[part].correlation < 0.9f))
 			encoder->field_5970[frame] = 1;
 	}
 	if (encoder->samples_per_second == 8000 && (encoder->bytes_per_second == 500 || encoder->bytes_per_second == 625) && encoder->field_5970[frame] > 1)

@@ -14,8 +14,8 @@ typedef struct s_bits
 #define BITS_START(stream, data) \
 	(stream).start = (const u32 *)(data); \
 	(stream).from = (const u32 *)(data); \
-	(stream).bits = 0; \
-	(stream).left = 0
+	(stream).left = 0; \
+	(stream).bits = 0
 
 #define BITS_MASK(count) (0xffffffff >> (32 - (count)))
 
@@ -25,8 +25,8 @@ typedef struct s_bits
 	u32 left
 
 #define BITS_LOAD(stream) \
-	bits = (stream)->bits; \
 	from = (stream)->from; \
+	bits = (stream)->bits; \
 	left = (stream)->left
 
 #define BITS_STORE(stream) \

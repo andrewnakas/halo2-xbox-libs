@@ -49,6 +49,7 @@ static float function_34aca0(int count, const float *x, const float *y)
 	float imaginary[8];
 	float real[8];
 	float first, second, turns;
+	float circle = 6.283185482f;
 	int i, j, k, n;
 
 	memset(real, 0, sizeof(real));
@@ -65,7 +66,7 @@ static float function_34aca0(int count, const float *x, const float *y)
 	second = (float)atan2(imaginary[2], real[2]);
 	turns = (first * 2.0f - second) * 0.159154937f;
 	ROUND(n, turns)
-	return ((n * 6.283185482f + second) * 0.5f + first) * 0.5f;
+	return ((n * circle + second) * 0.5f + first) * 0.5f;
 }
 
 // the phase they have in common

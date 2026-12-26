@@ -111,16 +111,16 @@ void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short co
 			}
 		}
 		filtered = cross * cross;
-		if (energy * best < filtered * best_energy)
+		if (filtered * best_energy > energy * best)
 		{
 			best = filtered;
 			best_i = k;
-			best_cross = cross;
-			best_energy = energy;
+			*(int *)&best_cross = *(int *)&cross;
+			*(int *)&best_energy = *(int *)&energy;
 		}
-		swap = now;
-		now = last;
-		last = swap;
+		swap = last;
+		last = now;
+		now = swap;
 		noise--;
 	}
 	for (i = 0; i < count; i++)
@@ -170,8 +170,9 @@ void gen_codevec_16(float *out, short *signs, const short *signs_of, short code,
 	for (i = 0; i < 4; i++)
 	{
 		bits = code & 3;
-		sign = signs_of[(short)(bits * 4 + i)];
-		at = positions[(short)(bits * 4 + i)];
+		at = bits * 4 + i;
+		sign = signs_of[at];
+		at = positions[at];
 		if (at >= 0)
 		{
 			for (; at < count; at += pitch)
@@ -186,13 +187,13 @@ void gen_codevec_16(float *out, short *signs, const short *signs_of, short code,
 
 void gen_codevec_2p(float *out, short code, short count)
 {
-	short distance = 1;
-	short sign, first, second, limit;
+	short limit, distance, first, second, sign;
 
 	if (code < 0)
 		code = 0;
 	sign = code % 2 == 0 ? 1 : -1;
 	first = code / 2;
+	distance = 1;
 	for (limit = count - 1; first >= limit; limit -= 2)
 	{
 		first -= limit;

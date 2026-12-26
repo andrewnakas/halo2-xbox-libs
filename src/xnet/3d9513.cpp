@@ -1604,12 +1604,9 @@ void c_stack::function_3db9b5(s_packet *packet, word protocol)
 		if (digest)
 		{
 			if (message->code == 3)
-			{
-				if (online_state == 0x14)
-					function_3da86a(0x15);
-			}
+				goto accepted;
 			else if (message->code == 4)
-				function_3db0a1(0x80010000);
+				goto refused;
 			else if (message->code == 1)
 			{
 				if (size < 5 || size < (dword)message->data[0] + 5)
@@ -1630,11 +1627,15 @@ void c_stack::function_3db9b5(s_packet *packet, word protocol)
 		{
 			if (message->code == 2)
 			{
+accepted:
 				if (online_state == 0x14)
 					function_3da86a(0x15);
 			}
 			else if (message->code == 3)
+			{
+refused:
 				function_3db0a1(0x80010000);
+			}
 		}
 		return;
 	}

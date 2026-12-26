@@ -558,18 +558,12 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 	*samples = decoder->field_c * decoder->field_a;
 	(*end)++;
 	if (size < *end)
-	{
-		*end = size;
-		return WMAV_NEED_DATA;
-	}
+		goto need_data;
 	if (prvExtractBits(data, *end - 1, 1))
 	{
 		*end += 12;
 		if (size < *end)
-		{
-			*end = size;
-			return WMAV_NEED_DATA;
-		}
+			goto need_data;
 		*samples = prvExtractBits(data, *end - 12, 12);
 		if (*samples > (dword)(decoder->field_c * decoder->field_a))
 			return WMAV_FAIL;
@@ -579,10 +573,7 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 		*end += decoder->field_19c;
 	rate = decoder->samples_per_second;
 	if (size < *end)
-	{
-		*end = size;
-		return WMAV_NEED_DATA;
-	}
+		goto need_data;
 	for (i = 0; i < frames; i++)
 	{
 		if (decoder->field_b4 == 0)
@@ -596,32 +587,31 @@ HRESULT prvFakeExcDecSpSuperframe(s_wmav_decoder *decoder, const byte *data, int
 	}
 	*left = *end;
 	if (size < *end + 1)
-	{
-		*end = size;
-		return WMAV_NEED_DATA;
-	}
+		goto need_data;
 	flag = (short)prvExtractBits(data, *end, 1);
 	(*end)++;
 	if (flag)
 	{
 		if (size < *end + 4)
-		{
-			*end = size;
-			return WMAV_NEED_DATA;
-		}
+			goto need_data;
 		code = (short)prvExtractBits(data, *end, 4);
 		*end += 4;
 		more = data_430d20[code] + *end;
 		if (size < more)
-		{
-			*end = size;
-			return WMAV_NEED_DATA;
-		}
+			goto need_data;
 		*end = more;
 	}
 	if (size < *end)
-		return WMAV_NEED_DATA;
-	return WMAV_OK;
+		result = WMAV_NEED_DATA;
+	else
+		result = WMAV_OK;
+	goto done;
+need_data:
+	result = WMAV_NEED_DATA;
+fail:
+	*end = size;
+done:
+	return result;
 }
 
 HRESULT prvExcDecSpSuperframe(s_wmav_decoder *decoder)

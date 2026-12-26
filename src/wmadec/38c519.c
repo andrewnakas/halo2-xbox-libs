@@ -643,7 +643,8 @@ long __stdcall function_38d23f(s_bit_reader *bits, dword high, dword count, dwor
 long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 {
 	long result;
-	dword high, left, rest;
+	byte *data;
+	dword left, part, rest, all;
 
 	if (bits->bits_left <= 24 && bits->size <= 0)
 	{
@@ -662,18 +663,22 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 		*value = (bits->bits >> bits->bits_left) & data_392830[count];
 		return 0;
 	}
-	high = data_392830[bits->bits_left] & bits->bits;
+	part = data_392830[bits->bits_left] & bits->bits;
 	rest = count - bits->bits_left;
 	if (bits->size >= 4)
 	{
+		data = bits->data;
+		all = READ_DWORD(data);
+		bits->bits = all;
 		bits->size -= 4;
-		bits->bits = READ_DWORD(bits->data);
-		bits->data += 4;
+		bits->data = data + 4;
 		bits->bits_left = 32 - rest;
-		*value = (bits->bits >> bits->bits_left) | (high << rest);
-		return 0;
+		*value = (all >> (32 - rest)) | (part << rest);
+		result = 0;
 	}
-	return function_38d23f(bits, high, rest, value);
+	else
+		result = function_38d23f(bits, part, rest, value);
+	return result;
 }
 
 #define SAVE_1 \

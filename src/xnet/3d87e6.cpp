@@ -346,8 +346,8 @@ s_probe_set *c_stack::function_3d8f61(dword target_count, dword answers, dword b
 		wanted = MIN(answers, 64);
 		probe_count = parameters.probe_tries + wanted + 2;
 	}
-	dword data_size = parameters.probe_data_size * 4;
 	dword probe_size = probe_count * sizeof(s_probe);
+	dword data_size = parameters.probe_data_size * 4;
 	dword sort_size = probe_count != 0 ? probe_count * (2 * sizeof(dword) + sizeof(s_probe_group)) : 0;
 	dword size = target_count * (sizeof(s_probe_target) + sizeof(s_quality) + data_size + probe_size) + sort_size + 0x68;
 	s_probe_set *set = (s_probe_set *)ExAllocatePoolWithTag(size, 'HTEN');
@@ -358,7 +358,10 @@ s_probe_set *c_stack::function_3d8f61(dword target_count, dword answers, dword b
 	stop_timer(&set->timer, &c_stack::function_3d8f3e);
 	LINK_INITIALIZE(&set->ready);
 	LINK_INITIALIZE(&set->waiting);
-	set->event = event != 0 && ObReferenceObjectByHandle((HANDLE)event, &ExEventObjectType, &event) == 0 ? (KEVENT *)event : 0;
+	{
+		void *object;
+		set->event = event != 0 && ObReferenceObjectByHandle((HANDLE)event, &ExEventObjectType, &object) == 0 ? (KEVENT *)object : 0;
+	}
 	set->flags = flags;
 	set->bits_per_second = bits != 0 ? MIN(MAX(bits, 4000), 100000000) : parameters.unknown_49 * 1000;
 	set->next_tick = KeTickCount;

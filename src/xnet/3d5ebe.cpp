@@ -583,6 +583,7 @@ const byte *s_wire_name::function_3d6b8c(const void *message, const byte *end, c
 	const byte *behind = 0;
 	const byte *start = from;
 	byte *out = labels;
+	const byte *last = labels + 255;
 	while (start >= (const byte *)message && start < end)
 	{
 		const byte *in = start;
@@ -591,7 +592,7 @@ const byte *s_wire_name::function_3d6b8c(const void *message, const byte *end, c
 		{
 			if ((count & 0xc0) != 0)
 				goto failed;
-			if (labels + 255 - out <= count)
+			if (last - out <= count)
 				goto failed;
 			*out++ = count;
 			if (count <= 0)
