@@ -298,13 +298,13 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 	if (has_f)
 		task->services[count++].id = 0xe;
 
-	for (i = 0; i < count - 1; i++)
-		for (j = i + 1; j < count; j++)
-			if (task->services[i].id > task->services[j].id)
+	for (j = 0; j < count - 1; j++)
+		for (i = j + 1; i < count; i++)
+			if (task->services[j].id > task->services[i].id)
 			{
-				dword id = task->services[i].id;
-				task->services[i].id = task->services[j].id;
-				task->services[j].id = id;
+				dword id = task->services[j].id;
+				task->services[j].id = task->services[i].id;
+				task->services[i].id = id;
 			}
 	for (i = 0; i < 16; i++)
 		task->services[i].result = 1;
@@ -625,7 +625,7 @@ HRESULT c_client::function_3a5a13(s_name_task *task)
 	case 0:
 		result = function_3b065b(&task->request);
 		if (result == 0)
-			break;
+			return 0;
 		if (SUCCEEDED(result))
 		{
 			byte *data;
@@ -754,7 +754,7 @@ HRESULT c_client::function_3a5e69(long, long index)
 	else
 	{
 		user += index;
-		if (((dword *)&user->id)[0] == 0 && ((dword *)&user->id)[1] == 0)
+		if (((dword *)&user->id)[0] == 0 && ((dword *)&user->id)[1] == 0)   // tested by halves
 			result = 0x80150003;
 		else if (user->flags & 3)
 			result = 0x80150004;
@@ -959,6 +959,7 @@ void c_peer_list::function_3a5f7c(long slot)
 	slots[slot].peer = 0;
 }
 
+// the named result keeps the three-way value of the byte compare
 inline int compare_keys(const byte *a, const byte *b) { int order = memcmp(a, b, 8); return order; }
 
 HRESULT c_peer_list::function_3a5fa9(long slot)
@@ -1107,8 +1108,9 @@ HRESULT c_peer_list::function_3a6281()
 		result = 0x80004005;
 	else
 	{
+		qword *ids = body->ids;
 		for (dword i = 0; i < slot_count; i++)
-			((qword *)((byte *)body + 0x2a))[i] = slots[i].peer->id;
+			ids[i] = slots[i].peer->id;
 		task->reply = task->reply_data;
 		task->reply_size = 0x124;
 		task->field_164 = 0;

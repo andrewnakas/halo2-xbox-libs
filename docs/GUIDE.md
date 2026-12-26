@@ -23,7 +23,7 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 
 ## Files
 - One source per chunk of `./xl plan`: `src/<library>/<start address>.cpp`, first a line saying what the code does, then
-  `// @flags /O1` (or what fits the library), `#include "xl.h"` (types, HRESULT macros, xuid_t, try_lock). `.c` files work too.
+  `// @flags /O1 /Oi` (or what fits the library; find out with 3-4 small functions first, and see the table below), `#include "xl.h"` (types, HRESULT macros, xuid_t, try_lock). `.c` files work too.
 - Structures shared by several files of a library go to `include/<library>.h`. Only the lane that owns the library edits it.
 - **Names carry the retail address**: functions `function_3b065b`, data `data_48480c`, members
   `c_client::function_3b0670`. The referee resolves relocations through that suffix. A better name is fine if the suffix
@@ -39,10 +39,24 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - No `_emit`, no `db`, no naked/inline-assembly copy of code a compiler made. Real hand-written assembly in retail (string
   and 64-bit helpers of libcmt, MMX/SSE kernels) may be written as assembly: mark it `// @asm 0xVA` above the function.
 - Prefer structs with named or `field_1c` members over raw offset casts; a raw cast is fine where the type is unknown.
-- Keep going: write the whole chunk in one pass, check, fix. At most ~5 checks on one stubborn function; leave it in the file
-  as it stands (it is recorded as near), note the reason in one comment line only if you know it, go on. Breadth first.
+- Every function matters: a chunk is done when all of its functions match. Write the whole chunk in one pass, check, fix. When a
+  function resists after ~8 different ideas, generate variants with a small script (your scratch copies are `src/<lib>/w_*.cpp`,
+  they are ignored by the tools; delete them at the end) and try 20-60 combinations; then leave it in the file as it stands
+  (it is recorded as near) and go on. Breadth first, stubborn ones at the end.
+- A pure register or operand-order difference usually comes from something EARLIER in the function (a variable shared or not between
+  loops, a condition written the other way round, a value named or not), not from the row that differs.
+- Retail calls a function that our compiler inlines: it was in another source file. Put it into a second file
+  (`<start>_b.cpp`), or put `#pragma auto_inline(off)` at the top of the file if the library inlines nothing by itself.
+  `__declspec(noinline)` is a last resort. The other way round (retail has the body inline) write an `inline` helper.
+- Leave out a type or name you are unsure about; call it by offset. No comments about your attempts in the source.
 - Do not commit, do not edit tools/ or config/, do not run anything else heavy. Other lanes work in other folders.
 - Do not print big things twice. Prefer `./xl q` after the first check, and `./xl check FILE VA` for the one you work on.
+
+## Libraries and flags known so far
+xonline: `/O1 /Oi`. xnet, dsound, wmadec, xapi, xapilib, libcmt: `/O1`-like code (not yet checked for more). xvoice: C++ part `/O1`, the
+codec parts `/O2`. bink: `/O2`; its file-local functions take arguments in registers because all their callers are in the same file:
+`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. When you find the flags of a
+library, or of a part of it, correct this paragraph.
 
 ## What the compiler does (VC 7.1, /O1)
 Everything here was measured. Add new facts (one line each, with an example address) to `docs/IDIOMS.md`; read it first.

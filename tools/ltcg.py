@@ -114,6 +114,8 @@ def build(path, text, tmp):
         if k:
             pins += PIN.findall(t)
         o = os.path.join(tmp, f'{k}.obj')
+        if not cc.FL.search(t[:3000]):
+            t = '// @flags ' + ' '.join(cc.flags_of(text)) + '\n' + t
         fl = cc.flags_of(t)
         m = cc.compile_file(f, o, () if '/GL-' in fl else ('/GL',), t)
         if not os.path.exists(o):

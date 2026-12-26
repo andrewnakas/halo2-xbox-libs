@@ -61,6 +61,8 @@ class Referee:
         if name in BYNAME:
             return BYNAME[name]
         b = None if self.lenient else base_name(name)
+        if b and b in self.local:
+            return self.local[b]
         if b:
             m = SUFFIX.search(b)
             if m:

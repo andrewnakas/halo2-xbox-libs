@@ -72,6 +72,7 @@ struct s_blob { dword field_0; word length; byte data[1]; };
 
 struct s_invite { dword low, high; byte unknown_08[0xc]; dword field_14; byte unknown_18[4]; byte type; byte unknown_1d[0x17]; };
 
+struct s_scratch { qword q0, q1; dword d0, d1; };
 struct s_entry { byte key; byte type; word offset; };
 
 struct s_info
@@ -626,13 +627,10 @@ dword __stdcall function_3a8574(byte kind, word value)
 
 HRESULT c_client::function_3a85d4(s_object *object, word key, dword size, void *buffer, dword *out_size, dword *out_high)
 {
-	word i = 0;
+	word i;
 	s_info *info;
 	dword high;
-	dword unused_d;
-	dword unused_a;
-	qword unused_c;
-	qword unused_b;
+	s_scratch scratch;
 	HRESULT result;
 	word count;
 	s_entry *entry;
@@ -647,7 +645,7 @@ HRESULT c_client::function_3a85d4(s_object *object, word key, dword size, void *
 	high = 0;
 	if (object->type != 2)
 		return 0x80150009;
-	result = function_3b9d63((byte *)object + 0x1c, &info, &unused_a, (dword *)&unused_b, (dword *)&unused_c, &unused_d, 0);
+	result = function_3b9d63((byte *)object + 0x1c, &info, &scratch.d0, (dword *)&scratch.q0, (dword *)&scratch.q1, &scratch.d1, 0);
 	if (FAILED(result))
 		return result;
 	if (out_size)
@@ -658,7 +656,7 @@ HRESULT c_client::function_3a85d4(s_object *object, word key, dword size, void *
 	{
 		count = info->entry_count;
 		base = (byte *)&info->entries[count];
-		for (; i < count; i++)
+		for (i = 0; i < count; i++)
 		{
 			if (info->entries[i].key == (byte)key)
 				break;
@@ -739,7 +737,7 @@ HRESULT c_client::function_3a85d4(s_object *object, word key, dword size, void *
 HRESULT c_client::function_3a87b3(s_object *object, dword key, dword a, dword size, dword b, dword c)
 {
 	s_info *info;
-	dword unused_a, unused_b, unused_c, unused_d;
+	s_scratch scratch;
 	HRESULT result;
 	word i;
 	word count;
@@ -753,11 +751,12 @@ HRESULT c_client::function_3a87b3(s_object *object, dword key, dword a, dword si
 	info = 0;
 	if (object->type != 2)
 		return 0x80150009;
-	result = function_3b9d63((byte *)object + 0x1c, &info, &unused_a, &unused_b, &unused_c, &unused_d, 0);
+	result = function_3b9d63((byte *)object + 0x1c, &info, &scratch.d1, (dword *)&scratch.q0, (dword *)&scratch.q1, &scratch.d0, 0);
 	if (FAILED(result))
 		return result;
+	result = 0x80155a03;
 	if (info->valid == 0)
-		return 0x80155a03;
+		return result;
 	count = info->entry_count;
 	base = (byte *)&info->entries[count];
 	for (i = 0; i < count; i++)
@@ -766,7 +765,7 @@ HRESULT c_client::function_3a87b3(s_object *object, dword key, dword a, dword si
 			break;
 	}
 	if (i >= count)
-		return 0x80155a03;
+		return result;
 	entry = &info->entries[i];
 	if (entry->type != 9)
 		return 0x8015000c;
@@ -795,7 +794,9 @@ HRESULT c_client::function_3a88e3(byte kind, word a, word b, dword c, dword d, d
 	switch (kind)
 	{
 	case 1:
+		break;
 	case 2:
+		break;
 	case 3:
 		break;
 	case 4:
@@ -803,12 +804,17 @@ HRESULT c_client::function_3a88e3(byte kind, word a, word b, dword c, dword d, d
 			return 0x80070057;
 		break;
 	case 5:
+		if (!(flags & 0x80))
+			return 0x80070057;
+		break;
 	case 6:
 		if (!(flags & 0x80))
 			return 0x80070057;
 		break;
 	case 7:
 		return 0x80070057;
+	default:
+		break;
 	}
 	context = (s_context *)function_3c209b(a * 4 + 0x10e9, 0x93);
 	if (context)
@@ -850,4 +856,126 @@ HRESULT c_client::function_3a89dd(s_context *context)
 		function_3c20d2(context->buffer, 0x93);
 	function_3c20d2(context, 0x93);
 	return 0;
+}
+
+struct s_triple { dword a, b, c; };
+
+HRESULT c_client::function_3a8a17(s_context *context, word key, dword aux, const void *value, dword flags)
+{
+	HRESULT result = 0;
+	s_context_entry *slot;
+	word *item;
+	dword size;
+	const void *data;
+	s_triple triple;
+	word available;
+
+	if (this == 0)
+		return 0x80150005;
+	item = &context->items[context->count * 2];
+	item[0] = key;
+	size = 0;
+	switch ((key >> 8) - 1)
+	{
+	case 0:
+		item[1] = 0;
+		goto finish;
+	case 1:
+		item[1] = 0;
+		*(byte *)&item[1] = *(byte *)value;
+		goto finish;
+	case 2:
+		item[1] = *(word *)value;
+		goto finish;
+	case 3:
+	case 10:
+		size = 4;
+		data = value;
+		goto append;
+	case 4:
+	case 6:
+		size = 8;
+		data = value;
+		goto append;
+	case 5:
+		size = WideCharToMultiByte(0xfde9, 0, (const word *)value, wcslen((const word *)value) + 1, 0, 0, 0, 0) + 2;
+		data = value;
+		goto check;
+	case 7:
+		size = aux + 2;
+		data = value;
+		goto check;
+	case 8:
+		if (context->entry_count >= 16)
+			return 0x80150001;
+		slot = &context->entries[context->entry_count];
+		slot->field_0 = 0;
+		slot->field_4 = context->count;
+		if (flags & 2)
+		{
+			strncpy(slot->text, (const char *)value, 0x104);
+			triple.a = 0;
+		}
+		else
+		{
+			slot->value = (dword)value;
+			triple.a = aux;
+		}
+		context->entry_count++;
+		triple.b = flags;
+		triple.c = 0x44;
+		size = 0x50;
+		data = 0;
+		goto append;
+	case 9:
+		item[1] = 0;
+		if (*(dword *)value != 0)
+			*(byte *)&item[1] = 1;
+		else
+			*(byte *)&item[1] = 0;
+	check:
+		if ((word)size == 0)
+			goto finish;
+	append:
+		available = context->capacity - context->used;
+		if (available < (word)size)
+		{
+			dword new_capacity = context->capacity - available + size;
+			if ((word)new_capacity + context->count * 4 + 8 > 0x1000)
+				return 0x80155a08;
+			byte *buffer = (byte *)function_3c209b((word)new_capacity, 0x93);
+			if (buffer == 0)
+				return 0x80150008;
+			memcpy(buffer, context->buffer, context->used);
+			function_3c20d2(context->buffer, 0x93);
+			context->buffer = buffer;
+			context->capacity = (word)new_capacity;
+			result = 0;
+		}
+		item[1] = context->used;
+		switch (*(byte *)((byte *)item + 1) - 6)
+		{
+		case 0:
+			*(word *)(context->buffer + context->used) = (word)(size - 2);
+			WideCharToMultiByte(0xfde9, 0, (const word *)data, aux >> 1, (char *)(context->buffer + context->used + 2), (word)size, 0, 0);
+			break;
+		case 2:
+			*(word *)(context->buffer + context->used) = (word)aux;
+			memcpy(context->buffer + context->used + 2, data, (word)aux);
+			break;
+		case 3:
+			memcpy(context->buffer + context->used, &triple, 12);
+			break;
+		default:
+			memcpy(context->buffer + context->used, data, (word)size);
+			break;
+		}
+		goto finish;
+	default:
+		break;
+	}
+finish:
+	context->count++;
+	context->used += (word)size;
+	return result;
 }
