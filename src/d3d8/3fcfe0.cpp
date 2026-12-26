@@ -533,7 +533,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			dword h = height;
 			dword d = depth;
 			dword total = 0;
-			for (dword i = ((const byte *)&surface->format)[2] & 0xf; i != 0; i--)
+			for (dword i = (surface->format & 0xf0000) >> 16; i != 0; i--)
 			{
 				total += (1 << (larger(w, least) + larger(h, least))) * bits >> 3;
 				if (w > 0)
@@ -555,7 +555,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			if (depth > 0)
 				depth--;
 		}
-		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | *(const volatile dword *)&surface->format & 0xfffff;
+		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
 		width = larger(width, least);
 		height = larger(height, least);
 		pitch = bytes_for(surface->format_code(), 1 << width, bits);

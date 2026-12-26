@@ -617,9 +617,9 @@ void __stdcall function_3f7440(dword handle, dword count, const s_stream *stream
 
 __forceinline dword bits_of(dword format) { return data_403a50[format] & 0x3c; }
 
-__forceinline dword bytes_for(dword format, dword width)
+__forceinline dword bytes_for(int format, dword width)
 {
-	switch ((int)((format & 0xff00) >> 8))
+	switch (format)
 	{
 	case 0xc:
 		return width * 2;
@@ -627,20 +627,34 @@ __forceinline dword bytes_for(dword format, dword width)
 	case 0xf:
 		return width * 4;
 	default:
-		return bits_of((format & 0xff00) >> 8) * width >> 3;
+		return bits_of(format) * width >> 3;
 	}
 }
 
 __forceinline dword pitch_of(const s_surface *surface)
 {
 	if (surface->size == 0)
-		return bytes_for(surface->format, 1 << ((surface->format >> 20) & 0xf));
+		return bytes_for(FORMAT_CODE(surface), 1 << (surface->format >> 20 & 0xf));
 	return (((const byte *)&surface->size)[3] + 1) * 64;
 }
 
 dword __stdcall function_3f7600(s_surface *surface)
 {
-	return pitch_of(surface);
+	if (surface->size == 0)
+	{
+		dword width = 1 << (surface->format >> 20 & 0xf);
+		switch ((int)FORMAT_CODE(surface))
+		{
+		case 0xc:
+			return width * 2;
+		case 0xe:
+		case 0xf:
+			return width * 4;
+		default:
+			return (data_403a50[FORMAT_CODE(surface)] & 0x3c) * width >> 3;
+		}
+	}
+	return (((const byte *)&surface->size)[3] + 1) * 64;
 }
 
 __forceinline bool is_compressed(int format)

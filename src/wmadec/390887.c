@@ -222,18 +222,18 @@ void __stdcall function_390ef1(float *values, long bits)
 	long step = size;
 	long half, middle, i, j, k;
 	double angle = 1.0 / count;
-	float t13;
+	float x;
 	float cosine = (float)cos(angle * 3.141592653589793);
 	float twice = (float)(sin((float)(angle * -3.141592653589793)) * 2);
 	float sine = twice * 0.5f;
-	float a, b, c, d, w, y, z;
+	float a, b, w, y, z;
 	float *p, *q;
 
 	while (step > 4)
 	{
 		half = step >> 1;
 		w = 1.0f;
-		t13 = 0.0f;
+		x = 0.0f;
 		y = 1.0f - sine * twice;
 		z = twice * cosine;
 		sine = z;
@@ -249,7 +249,7 @@ void __stdcall function_390ef1(float *values, long bits)
 			p++;
 			q++;
 			a = *p - *q;
-			*p += *q;
+			*p = (float)(*p + *q);
 			*q = a;
 			p++;
 			q++;
@@ -265,8 +265,8 @@ void __stdcall function_390ef1(float *values, long bits)
 		for (j = 4; j < half; j += 4)
 		{
 			w -= twice * z;
-			t13 += twice * y;
-			y -= twice * t13;
+			x += twice * y;
+			y -= twice * x;
 			z += twice * w;
 			for (i = j; i <= size; i += step)
 			{
@@ -276,14 +276,14 @@ void __stdcall function_390ef1(float *values, long bits)
 				*p += *q;
 				p++;
 				q++;
-				b = *p - *q;
+				b = (float)(*p - *q);
 				*p += *q;
-				q[-1] = a * w - b * t13;
-				q[0] = a * t13 + b * w;
+				q[-1] = a * w - b * x;
+				q[0] = a * x + b * w;
 				p++;
 				q++;
-				a = *p - *q;
-				*p += *q;
+				a = (float)(*p - *q);
+				*p = (*q + *p);
 				p++;
 				q++;
 				b = *p - *q;

@@ -132,9 +132,27 @@ static HRESULT function_34c8cf(float *response, short count, int level, t_fft fo
 	return forward(response, 7);
 }
 
-__forceinline HRESULT inverse_fft(t_fft inverse, float *values)
+// a spectrum turned by a quarter: from the logarithm of the amplitudes to the phases of minimum phase
+static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 {
-	inverse(values, 7);
+	float value;
+	HRESULT result;
+	short i;
+
+	for (i = 0; i < 64; i++)
+		phase[128 - i] = phase[i];
+	result = forward(phase, 7);
+	if (result != WMAV_OK)
+		return result;
+	for (i = 1; i < 64; i++)
+	{
+		value = phase[2 * i];
+		phase[2 * i] = -phase[2 * i + 1];
+		phase[2 * i + 1] = value;
+	}
+	phase[0] = 0.0f;
+	phase[1] = 0.0f;
+	inverse(phase, 7);
 	return WMAV_OK;
 }
 
@@ -261,20 +279,7 @@ static HRESULT function_34c9dc(const float *filter, float *response, short count
 		fstp dword ptr [esi - 4]
 		jne next_exp
 	}
-	for (i = 0; i < 64; i++)
-		phase[128 - i] = phase[i];
-	result = forward(phase, 7);
-	if (result != WMAV_OK)
-		return result;
-	for (i = 1; i < 64; i++)
-	{
-		value = phase[2 * i];
-		phase[2 * i] = -phase[2 * i + 1];
-		phase[2 * i + 1] = value;
-	}
-	phase[0] = 0.0f;
-	phase[1] = 0.0f;
-	result = inverse_fft(inverse, phase);
+	result = turn_phase(phase, forward, inverse);
 	if (result != WMAV_OK)
 		return result;
 	phases = phase;

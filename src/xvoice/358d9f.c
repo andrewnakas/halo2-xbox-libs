@@ -400,11 +400,13 @@ void gen_codevec_16(float *out, short *signs, const short *signs_of, short code,
 
 void gen_codevec_2p(float *out, short code, short count)
 {
-	short limit, distance, first, second, sign;
+	short limit, distance, first;
+	short at[2], sign[2];
 
 	if (code < 0)
 		code = 0;
-	sign = code % 2 == 0 ? 1 : -1;
+	sign[0] = 1;
+	sign[1] = code % 2 == 0 ? 1 : -1;
 	first = code / 2;
 	distance = 1;
 	for (limit = count - 1; first >= limit; limit -= 2)
@@ -412,10 +414,11 @@ void gen_codevec_2p(float *out, short code, short count)
 		first -= limit;
 		distance += 2;
 	}
-	second = distance + first;
+	at[0] = first;
+	at[1] = distance + first;
 	float_clear_WMSP(out, count);
-	out[first] = 1.0f;
-	out[second] = sign;
+	out[at[0]] = sign[0];
+	out[at[1]] = sign[1];
 }
 
 void preset_sign(short *signs, const float *target, const float *filter, short count)

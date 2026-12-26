@@ -15,14 +15,14 @@ u32 __stdcall function_3e89b0(u8 *plane, u8 *old_plane, u8 *alpha, u8 *old_alpha
 	if (file_flags & 0x100000)
 	{
 		if (flags & 0x100000)
-			decode_plane_3e6ae0(data + 4, alpha, old_alpha, (width + 7) & ~7, (height + 7) & ~7, plane_width, mask, 1, tables, flags, &changed);
+			decode_plane_3e6ae0(alpha, old_alpha, mask, (width + 7) & ~7, (height + 7) & ~7, plane_width, 1, tables, data + 4, flags, &changed);
 		data += *(u32 *)data;
 	}
 	changed = 0;
 	key_frame = flags & 0x8000;
 	if (!key_frame)
 		data += 4;
-	next = decode_plane_3e6ae0(data, plane, old_plane, (width + 7) & ~7, (height + 7) & ~7, plane_width, mask, 1, tables, flags, &changed);
+	next = decode_plane_3e6ae0(plane, old_plane, mask, (width + 7) & ~7, (height + 7) & ~7, plane_width, 1, tables, data, flags, &changed);
 	if (!key_frame)
 		next = data - 4 + *(u32 *)(data - 4);
 	result = changed >> 2;
@@ -35,10 +35,10 @@ u32 __stdcall function_3e89b0(u8 *plane, u8 *old_plane, u8 *alpha, u8 *old_alpha
 		width = (width + 1) >> 1;
 		height = (height + 1) >> 1;
 		plane_width >>= 1;
-		next = decode_plane_3e6ae0(next, plane, old_plane, (width + 7) & ~7, (height + 7) & ~7, plane_width, mask, 2, tables, flags, &changed);
+		next = decode_plane_3e6ae0(plane, old_plane, mask, (width + 7) & ~7, (height + 7) & ~7, plane_width, 2, tables, next, flags, &changed);
 		changed = 0;
 		size = plane_width * plane_height;
-		decode_plane_3e6ae0(next, plane + size, old_plane + size, (width + 7) & ~7, (height + 7) & ~7, plane_width, mask, 2, tables, flags, &changed);
+		decode_plane_3e6ae0(plane + size, old_plane + size, mask, (width + 7) & ~7, (height + 7) & ~7, plane_width, 2, tables, next, flags, &changed);
 		result = changed;
 	}
 	if (data_5637dc)

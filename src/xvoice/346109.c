@@ -75,7 +75,7 @@ void prvOLASpeechAndMusicOutputs(s_wmav_decoder *decoder)
 	for (i = 0; i < count; i++)
 	{
 		value = music[i];
-		rest = (float)(1.0 - weight);
+		rest = ((float)(1.0 - weight));
 		out[i] = value * rest + weight * out[i];
 		weight = (float)(weight + step);
 	}

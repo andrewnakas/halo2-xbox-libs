@@ -20,8 +20,11 @@ struct s_surface : s_resource    // textures and surfaces
 
 	__forceinline dword width() const { return size == 0 ? 1 << ((format >> 20) & 0xf) : (size & 0xfff) + 1; }
 	__forceinline dword height() const { return size == 0 ? 1 << ((format >> 24) & 0xf) : ((size >> 12) & 0xfff) + 1; }
-	__forceinline dword format_code() const { return ((const byte *)&format)[1]; }
+	__forceinline dword format_code() const { return (format & 0xff00) >> 8; }
 };
+
+// the number of a surface's format; the compiler reads it from memory each time, if no variable stands between
+#define FORMAT_CODE(surface) (((surface)->format & 0xff00) >> 8)
 
 struct s_fence { dword time; push_dword *push; };
 

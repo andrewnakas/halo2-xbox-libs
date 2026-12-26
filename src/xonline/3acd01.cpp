@@ -372,7 +372,7 @@ struct c_client
 	HRESULT function_3bad83(const char *name, dword count, const void *items, dword *size, dword *);
 	HRESULT function_3badc9(dword title_id, dword count, const void *items, byte *out, dword size);
 	dword function_3cf9a6();
-	HRESULT function_3c1515(long, const char *url, dword address, void *out, dword *size, long, long, dword body_size, long, dword);
+	HRESULT function_3c1515(dword service, const char *path, dword address, void *out, dword *size, const char *headers, dword headers_size, qword content, dword flags);
 	void function_3c1f83(void *request);
 	void *function_3c209b(dword size, dword tag);
 	void *function_3c20a0(dword size, dword tag);
@@ -1064,6 +1064,15 @@ done:
 	return result;
 }
 
+// a 64-bit value from its halves
+static __forceinline qword large(dword low, dword high)
+{
+	s_large value;
+	value.low = low;
+	value.high = high;
+	return value.value;
+}
+
 HRESULT c_client::function_3adde5(const s_session *session, word seconds, void *event, s_match_task **out)
 {
 	if (this == 0)
@@ -1079,8 +1088,7 @@ HRESULT c_client::function_3adde5(const s_session *session, word seconds, void *
 		result = function_3adbb2(size, 0x100, &c_client::function_3ad8da, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
-			const dword &body_size = size - 0x100;
-			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, body_size, 0, address.field_0);
+			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, large(0x1a, 0), address.field_0);
 			if (SUCCEEDED(result))
 			{
 				s_match_body *body = (s_match_body *)(start + size);
@@ -1228,7 +1236,7 @@ HRESULT c_client::function_3adf1f(const s_session *session, dword count, const v
 		goto done;
 	task->request.status = 0;
 	head_size = 0x100;
-	result = function_3c1515(16, data_465488, address.address, start, &head_size, 0, 0, small_size, 0, address.field_0);
+	result = function_3c1515(16, data_465488, address.address, start, &head_size, 0, 0, small_size, address.field_0);
 	if (FAILED(result))
 		goto done;
 	body = (s_match_body *)(start + head_size);
