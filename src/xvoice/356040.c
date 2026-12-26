@@ -17,11 +17,6 @@ static __inline int round_to_int(float value)
 	return result;
 }
 
-static __inline float square(float re, float im)
-{
-	return re * re + im * im;
-}
-
 float VoicingLD(float pitch, const s_complex *spectrum, int band)
 {
 	float sum = 0.0f;

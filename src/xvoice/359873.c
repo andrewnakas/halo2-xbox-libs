@@ -69,7 +69,7 @@ static __forceinline void accumulate(const float *from, float *to, short count)
 // out[i] = sum of in[i + k] * filter[k]
 static __forceinline void correlate_all(const float *in, const float *filter, float *out, short count)
 {
-	word left = count;
+	short left = count;
 	const float *a, *b;
 	word n;
 
@@ -287,11 +287,15 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	float first, second, total, a, b, value, inverse;
 	short mask, shift, tracks, code_count, bits, at, i, k, difference, left;
 	const short *sign;
+	float *to, *pitch_to;
 	short code = 0;
 
 	copy(filter, response, count);
 	for (k = 1; k * pitch < count; k++)
-		accumulate(filter, &response[k * pitch], count - k * pitch);
+	{
+		at = k * pitch;
+		accumulate(filter, &response[at], count - at);
+	}
 	for (i = 0; i < number; i++)
 	{
 		at = start + i;
@@ -337,6 +341,8 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		code_count = 256;
 	}
 	sign = signs;
+	to = with_target;
+	pitch_to = with_pitch;
 	for (i = 0; i < number; i++)
 	{
 		at = positions[i];
@@ -347,8 +353,8 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			const float *pitch_with = &pitch_code[at];
 			word n;
 
-			first = 0.0f;
 			second = 0.0f;
+			first = 0.0f;
 			for (n = count - at; n; n--)
 			{
 				first += *with++ * *from;
@@ -356,20 +362,22 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			}
 			if (*sign++ < 0)
 			{
-				with_target[i] = -first;
-				with_pitch[i] = -second;
+				*to = -first;
+				*pitch_to = -second;
 			}
 			else
 			{
-				with_target[i] = first;
-				with_pitch[i] = second;
+				*to = first;
+				*pitch_to = second;
 			}
 		}
 		else
 		{
-			with_target[i] = 0.0f;
-			with_pitch[i] = 0.0f;
+			*to = 0.0f;
+			*pitch_to = 0.0f;
 		}
+		to++;
+		pitch_to++;
 	}
 	for (i = 0; i < 24; i++)
 	{
@@ -380,12 +388,14 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	{
 		for (k = 0; k <= i; k++)
 		{
-			if (positions[i] >= 0 && positions[k] >= 0)
+			difference = positions[i];
+			at = positions[k];
+			if (difference >= 0 && at >= 0)
 			{
-				difference = positions[i] - positions[k];
+				difference -= at;
 				if (difference < 0)
 					difference = -difference;
-				left = count - positions[i] < count - positions[k] ? count - positions[i] : count - positions[k];
+				left = count - positions[i] < count - at ? count - positions[i] : count - at;
 				products[k * number + i] = function_3425b3(response, &response[difference], left);
 				if (signs[i] != signs[k])
 					products[k * number + i] = -products[k * number + i];

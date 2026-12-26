@@ -300,10 +300,11 @@ void c_stack::function_3df850(s_packet *packet)
 
 void c_stack::function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *more, dword more_size)
 {
+	s_ip_address to = ip->destination;
 	s_ip_address from = ip->source;
-	long split = (packet->flags & 7) == 7;
 	long found = 0;
-	if (ip->destination.value == 0xffffffff)
+	long split = (packet->flags & 7) == 7;
+	if (to.value == 0xffffffff)
 	{
 		for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
 		{

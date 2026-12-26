@@ -5,9 +5,10 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT+'/tools')
 import xl
 TMP=ROOT+'/build/var'
+EXT='.cpp'
 os.makedirs(TMP, exist_ok=True)
 def score(text, va, k):
-    p=f'{TMP}/w_{os.getpid()}_{k}.cpp'
+    p=f'{TMP}/w_{os.getpid()}_{k}{EXT}'
     open(p,'w').write(text)
     try:
         t,o,msg=xl.build(p)
@@ -30,6 +31,7 @@ def save(path,text):
     open(path,'w').write(text)
 def run(file, va, subs, limit=200, top=12, write=False, jobs=3):
     path=file if '/' in file else ROOT+'/src/xonline/'+file
+    global EXT; EXT=os.path.splitext(path)[1]
     whole=open(path).read()
     import re
     m=re.search(r'^[^\n;/]*function_%x\([^;\n]*\)\n\{'%va, whole, re.M)
@@ -57,6 +59,7 @@ def run(file, va, subs, limit=200, top=12, write=False, jobs=3):
     return res
 def show(file, va, subs, combo, keep=None):
     path=file if '/' in file else ROOT+'/src/xonline/'+file
+    global EXT; EXT=os.path.splitext(path)[1]
     whole=open(path).read()
     import re
     m=re.search(r'^[^\n;/]*function_%x\([^;\n]*\)\n\{'%va, whole, re.M)

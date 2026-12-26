@@ -494,7 +494,7 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 	int next_best, next_second;
 	int trend;
 	float pitch, value, other_pitch, other_value;
-	float result, result_value, larger, difference, offset, factor;
+	float result, result_value, larger, offset, factor, best_value;
 	int i, k;
 
 	if (IS_VOICED(last_type))
@@ -546,11 +546,8 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 		dspMinCostIndex(sub[0].costs, 5, &next_best, &next_second);
 	}
 	trend = 0;
-	if (voiced == 0 || voiced == 1)
-		trend = 1;
-	else if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
-		(next_energy - last_energy > 8.0f || third_energy - energy > 8.0f)) || next_energy - energy > 12.0f ||
-		third_energy - next_energy > 12.0f)
+	if (voiced == 0 || voiced == 1 || (energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
+		(next_energy - last_energy > 8.0f || third_energy - energy > 8.0f)) || next_energy - energy > 12.0f || third_energy - next_energy > 12.0f)
 		trend = 1;
 	else if (!IS_VOICED(next_type) || !IS_VOICED(third_type) || (energy - last_energy < 0.0f && next_energy - energy < 0.0f &&
 		third_energy - next_energy < 0.0f && (next_energy - last_energy < -8.0f || third_energy - energy < -8.0f)))
@@ -786,13 +783,13 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 	encoder->field_5984 = voiced;
 	sub[0].pitch = result;
 	sub[0].field_8 = sub[0].candidates[0];
-	other_pitch = sub[0].candidate_values[0];
+	best_value = sub[0].candidate_values[0];
 	for (i = 1; i < 5; i++)
 	{
-		if (sub[0].candidate_values[i] > other_pitch)
+		if (sub[0].candidate_values[i] > best_value)
 		{
 			sub[0].field_8 = sub[0].candidates[i];
-			other_pitch = sub[0].candidate_values[i];
+			best_value = sub[0].candidate_values[i];
 		}
 	}
 	for (i = 4; i >= 0; i--)
@@ -800,13 +797,13 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 		k = (int)(sub[0].field_8 / sub[0].candidates[i] + 0.5f);
 		if (k != 1)
 		{
-			difference = (float)(absv(k * sub[0].candidates[i] - sub[0].field_8) / sub[0].field_8);
-			if (difference < 0.2f)
+			value = (float)(absv(k * sub[0].candidates[i] - sub[0].field_8) / sub[0].field_8);
+			if (value < 0.2f)
 			{
 				factor = sub[0].field_8 > 90.0f ? 0.8f : 0.85f;
-				if (sub[0].candidate_values[i] > other_pitch * factor)
+				if (sub[0].candidate_values[i] > best_value * factor)
 				{
-					other_pitch = sub[0].candidate_values[i];
+					best_value = sub[0].candidate_values[i];
 					sub[0].field_8 = sub[0].candidates[i];
 				}
 			}
@@ -814,12 +811,12 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 			if (offset / sub[0].candidates[i] < 0.2f)
 			{
 				if (sub[0].field_8 > 90.0f)
-					factor = difference < 0.2f ? 0.5f : 0.7f;
+					factor = value < 0.2f ? 0.5f : 0.7f;
 				else
-					factor = difference < 0.2f ? 0.55f : 0.75f;
-				if (sub[0].candidate_values[i] > other_pitch * factor)
+					factor = value < 0.2f ? 0.55f : 0.75f;
+				if (sub[0].candidate_values[i] > best_value * factor)
 				{
-					other_pitch = sub[0].candidate_values[i];
+					best_value = sub[0].candidate_values[i];
 					sub[0].field_8 = sub[0].candidates[i];
 				}
 			}

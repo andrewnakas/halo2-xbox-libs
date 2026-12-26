@@ -147,11 +147,11 @@ static void transform_twice_3eb6d0(u8 *out, u32 pitch, const s16 *in, const s32 
 	u32 step;
 	u32 p0, p1, p2, p3;
 
+	line = out;
 	next = out + pitch;
 	step = pitch * 2;
 	COLUMNS
 	from = block;
-	line = out;
 	for (i = 8; i != 0; i--)
 	{
 		ROW

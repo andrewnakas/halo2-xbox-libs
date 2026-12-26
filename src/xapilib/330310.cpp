@@ -220,49 +220,45 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD fl
 	s_content_header header;
 	BOOL valid = FALSE;
 	int length;
+	DWORD name_length;
 	char *end;
 	HANDLE file;
 	DWORD read, left;
 
 	if (0 == (data->file.attributes & 0x10))
 		return FALSE;
-	if (strlen(data->file.name) != 16)
+	name_length = strlen(data->file.name);
+	if (name_length != 16)
 		return FALSE;
 	strcpy(data->directory, directory);
 	strcpy(data->directory + directory_length, data->file.name);
-	length = directory_length + 16;
+	length = directory_length + name_length;
 	if ((DWORD)length < PATH_SIZE - 1)
 	{
-		data->directory[length] = '\\';
-		data->directory[length + 1] = 0;
+		data->directory[directory_length + 16] = '\\';
+		data->directory[directory_length + 16 + 1] = 0;
 	}
 	if (length < PATH_SIZE - 16)
 	{
-		end = data->directory + length;
+		end = data->directory + directory_length + name_length;
 		strcpy(end, data_416ef4);
 		file = CreateFileA(data->directory, 0x80000000, 1, 0, 3, 0x80, 0);
 		if (file != INVALID_HANDLE_VALUE)
 		{
-			if (ReadFile(file, &header, sizeof(header), &read, 0) && read == sizeof(header))
-			{
+			valid = ReadFile(file, &header, sizeof(header), &read, 0) && read == sizeof(header);
+			if (valid)
 				valid = header.magic == 0x46534358;
-				if (valid)
-				{
-					data->offering[0] = header.offering[0];
-					data->offering[1] = header.offering[1];
-					data->offering[2] = header.offering[2];
-					valid = header.flags & 1;
-					if (valid)
-					{
-						if (flags != 0)
-							valid = header.offering[2] & flags;
-						if (valid)
-							valid = header.locations.size > 0 && SetFilePointer(file, header.locations.offset, 0, 0) != 0xffffffff;
-					}
-				}
+			if (valid)
+			{
+				data->offering[0] = header.offering[0];
+				data->offering[1] = header.offering[1];
+				data->offering[2] = header.offering[2];
+				valid = header.flags & 1;
 			}
-			else
-				valid = FALSE;
+			if (valid && flags != 0)
+				valid = header.offering[2] & flags;
+			if (valid)
+				valid = header.locations.size > 0 && SetFilePointer(file, header.locations.offset, 0, 0) != 0xffffffff;
 			left = header.locations.size - 2;
 			if (valid)
 			{

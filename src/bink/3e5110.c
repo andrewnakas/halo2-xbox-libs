@@ -881,20 +881,21 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	((u32 *)(to))[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first); \
 	((u32 *)(to))[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first)
 
-#define GET_FLAG(value) \
-	if (left != 0) \
+#define GET_NUMBER(value, type, count, mask) \
+	if (left >= (count)) \
 	{ \
-		value = bits & 1; \
-		bits >>= 1; \
-		left--; \
+		value = bits & (mask); \
+		bits >>= (count); \
+		left -= (count); \
 	} \
 	else \
 	{ \
-		u32 next = *from; \
+		value = bits; \
+		bits = *from; \
+		value = (value | (bits << left)) & (mask); \
+		bits >>= (count) - left; \
+		left += 32 - (count); \
 		from++; \
-		value = next & 1; \
-		bits = next >> 1; \
-		left = 31; \
 	}
 
 // fills the local array `pixels` along one of the orders: runs of one color, or that many different ones
@@ -903,7 +904,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 		i = 0; \
 		do \
 		{ \
-			GET_FLAG(value); \
+			BITS_GET_1(value); \
 			if (value) \
 			{ \
 				u8 color = *colors.read++; \
@@ -920,7 +921,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 			pixels[order[63]] = *colors.read++; \
 	}
 
-#define MOVED(from) ((from) + *(s8 *)motion_x.read++ + *(s8 *)motion_y.read++ * pitch)
+#define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
 
 // decodes one plane; returns the end of its data
 static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mask_start, u32 width, u32 height, u32 pitch, u32 step,
@@ -999,7 +1000,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						BITS_LOCALS;
 
 						BITS_LOAD(&stream);
-						BITS_GET(value, u32, 4, 15);
+						GET_NUMBER(value, u32, 4, 15);
 						order = data_43e108[value];
 						READ_RUNS;
 						line = to;
@@ -1142,9 +1143,9 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 					}
 					}
 				}
-				to += 8;
 				from += 8;
 				left -= 8;
+				to += 8;
 				mask[x >> 1] = 1;
 				x += step;
 				mask[x >> 1] = 1;
@@ -1160,7 +1161,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				BITS_LOCALS;
 
 				BITS_LOAD(&stream);
-				BITS_GET(value, u32, 4, 15);
+				GET_NUMBER(value, u32, 4, 15);
 				order = data_43e108[value];
 				mask[x >> 1] = 1;
 				READ_RUNS;

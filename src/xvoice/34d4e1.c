@@ -95,7 +95,6 @@ int prvContinueTesting(s_wmav_encoder *encoder, word tried, s_wmav_search **sear
 void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 {
 	s_wmav_bits *bits = encoder->mode_bits;
-	s_wmav_mode_choice *choice = &encoder->mode_choices[frame];
 	const s_mode_row *table;
 	s_wmav_sub_pcp *sub;
 	word picks[3];
@@ -103,7 +102,7 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 	float level, enough, enough_high;
 	int type, best, i, k, wide, changed, wanted, most;
 
-	memset(choice->tested, 0, sizeof(choice->tested));
+	memset(encoder->mode_choices[frame].tested, 0, sizeof(encoder->mode_choices[frame].tested));
 	if (encoder->samples_per_second != 8000)
 		return;
 	if (encoder->bytes_per_second != 500 && encoder->bytes_per_second != 625)
@@ -113,7 +112,7 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 	{
 	case 0:
 	case 1:
-		break;
+		return;
 	case 2:
 	case 3:
 		sub = &encoder->sub_pcp[(encoder->superframes[superframe].field_4 / encoder->field_e + frame) * encoder->field_14];
@@ -140,15 +139,15 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 		{
 			if (type == 2)
 			{
-				choice->count = 1;
-				choice->modes[0] = 3;
+				encoder->mode_choices[frame].count = 1;
+				encoder->mode_choices[frame].modes[0] = 3;
 				best = 3;
 			}
 			else
 			{
-				choice->count = 2;
-				choice->modes[0] = 3;
-				choice->modes[1] = 5;
+				encoder->mode_choices[frame].count = 2;
+				encoder->mode_choices[frame].modes[0] = 3;
+				encoder->mode_choices[frame].modes[1] = 5;
 				best = 5;
 			}
 			encoder->field_472c = 6.0f;
@@ -167,10 +166,10 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 			}
 			if (best < 3)
 				best = 3;
-			choice->count = table[best].count;
-			choice->modes[0] = table[best].modes[0];
-			choice->modes[1] = table[best].modes[1];
-			choice->modes[2] = table[best].modes[2];
+			encoder->mode_choices[frame].count = table[best].count;
+			encoder->mode_choices[frame].modes[0] = table[best].modes[0];
+			encoder->mode_choices[frame].modes[1] = table[best].modes[1];
+			encoder->mode_choices[frame].modes[2] = table[best].modes[2];
 			encoder->field_472c = enough;
 		}
 		else
@@ -218,10 +217,10 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 				else if (best < 5 && bits[5].bits < (dword)encoder->field_4710[frame])
 					best = 5;
 			}
-			choice->count = table[best].count;
-			choice->modes[0] = table[best].modes[0];
-			choice->modes[1] = table[best].modes[1];
-			choice->modes[2] = table[best].modes[2];
+			encoder->mode_choices[frame].count = table[best].count;
+			encoder->mode_choices[frame].modes[0] = table[best].modes[0];
+			encoder->mode_choices[frame].modes[1] = table[best].modes[1];
+			encoder->mode_choices[frame].modes[2] = table[best].modes[2];
 			encoder->field_472c = enough_high;
 		}
 		if (encoder->field_4730 == 1)
@@ -229,10 +228,10 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 			count = 0;
 			for (i = 0; i < 3; i++)
 				picks[i] = 9999;
-			for (k = 0; k < choice->count; k++)
+			for (k = 0; k < encoder->mode_choices[frame].count; k++)
 			{
-				if (bits[choice->modes[k]].bits <= (dword)encoder->field_4710[frame])
-					picks[count++] = choice->modes[k];
+				if (bits[encoder->mode_choices[frame].modes[k]].bits <= (dword)encoder->field_4710[frame])
+					picks[count++] = encoder->mode_choices[frame].modes[k];
 			}
 			if (count == 0)
 			{
@@ -246,15 +245,15 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 						best = i;
 					}
 				}
-				choice->count = 1;
-				choice->modes[0] = best;
+				encoder->mode_choices[frame].count = 1;
+				encoder->mode_choices[frame].modes[0] = best;
 			}
 			else
 			{
-				choice->count = count;
-				choice->modes[0] = picks[0];
-				choice->modes[1] = picks[1];
-				choice->modes[2] = picks[2];
+				encoder->mode_choices[frame].count = count;
+				encoder->mode_choices[frame].modes[0] = picks[0];
+				encoder->mode_choices[frame].modes[1] = picks[1];
+				encoder->mode_choices[frame].modes[2] = picks[2];
 			}
 		}
 		else if (bits[best].bits > (dword)encoder->field_4710[frame])
@@ -269,8 +268,8 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 					best = i;
 				}
 			}
-			choice->count = 1;
-			choice->modes[0] = best;
+			encoder->mode_choices[frame].count = 1;
+			encoder->mode_choices[frame].modes[0] = best;
 		}
 		break;
 	}

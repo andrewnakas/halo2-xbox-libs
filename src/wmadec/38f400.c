@@ -341,8 +341,8 @@ void __stdcall function_38fa5c(s_decoder *decoder)
 {
 	float energies[25];
 	float *weights, *to, *p;
-	float sum, value;
-	byte *bands, *band;
+	float sum;
+	byte *bands;
 	long *edge;
 	long i, j, n;
 	long first, last, begin, end, k;

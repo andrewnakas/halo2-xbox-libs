@@ -248,6 +248,10 @@ struct c_client
 	HRESULT function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
 	HRESULT function_3c9ea1(s_file_list *list);
 
+	__forceinline void *allocate(long in_pool, dword size, dword tag)
+	{
+		return in_pool ? function_3c20f9(size, tag) : function_3c20a0(size, tag);
+	}
 	const s_title_key *get_title_key() { return title_key_ready ? &title_key : 0; }
 
 	void function_3b064a(void *task);
@@ -307,7 +311,7 @@ HRESULT c_client::function_3c8ab3(const wchar *name, long direct, long in_pool, 
 	HRESULT result;
 	if (this == 0)
 		return 0x80150005;
-	s_name_task *task = (s_name_task *)(in_pool ? function_3c20f9(sizeof(s_name_task), 0x50) : function_3c20a0(sizeof(s_name_task), 0x50));
+	s_name_task *task = (s_name_task *)allocate(in_pool, sizeof(s_name_task), 0x50);
 	if (task == 0)
 	{
 		result = 0x8007000e;
@@ -331,7 +335,7 @@ HRESULT c_client::function_3c8ab3(const wchar *name, long direct, long in_pool, 
 		task->file_task = 0;
 	}
 	task->in_pool = in_pool;
-	task->request = in_pool ? function_3c20f9(0x150, 0x50) : function_3c20a0(0x150, 0x50);
+	task->request = allocate(in_pool, 0x150, 0x50);
 	if (task->request == 0)
 	{
 		result = 0x8007000e;

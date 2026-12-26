@@ -24,6 +24,9 @@ extern float data_55f160[0x100];
 // a product, rounded to float
 #define MUL(a, b) ((float)((a) * (b)))
 
+// a product: the parentheses count, without them the compiler sorts sums of products another way
+#define TIMES(a, b) ((a) * (b))
+
 // 10^(x/20) from two tables
 __forceinline float get_power(long x)
 {
@@ -787,33 +790,33 @@ void __stdcall function_391a77(long i, const float *filter, float *to, long n, f
 
 	difference = y - x;
 	sum = x + y;
-	a = (float)(difference * filter[2]) + (float)(sum * filter[3]);
-	b = (float)(sum * filter[2]) - (float)(difference * filter[3]);
-	double_sine = (float)((float)(x * y) * 2);
-	double_cosine = 1.0f - (float)((float)(x * x) * 2);
+	a = TIMES(difference, filter[2]) + TIMES(sum, filter[3]);
+	b = TIMES(sum, filter[2]) - TIMES(difference, filter[3]);
+	double_sine = TIMES(TIMES(x, y), 2);
+	double_cosine = 1.0f - TIMES(TIMES(x, x), 2);
 	minus = double_cosine - double_sine;
 	plus = double_cosine + double_sine;
-	c = (float)(plus * filter[1]) + (float)(minus * filter[0]);
-	d = (float)(plus * filter[0]) - (float)(minus * filter[1]);
-	minus = (float)(double_cosine * x) + (float)(double_sine * y);
-	f = (float)(double_cosine * y) - (float)(double_sine * x);
-	difference = f - minus;
-	sum = f + minus;
-	g = (float)(difference * filter[4]) + (float)(sum * filter[5]);
-	h = (float)(sum * filter[4]) - (float)(difference * filter[5]);
+	c = TIMES(plus, filter[1]) + TIMES(minus, filter[0]);
+	d = TIMES(plus, filter[0]) - TIMES(minus, filter[1]);
+	plus = TIMES(double_cosine, x) + TIMES(double_sine, y);
+	f = TIMES(double_cosine, y) - TIMES(double_sine, x);
+	difference = f - plus;
+	sum = f + plus;
+	g = TIMES(difference, filter[4]) + TIMES(sum, filter[5]);
+	h = TIMES(sum, filter[4]) - TIMES(difference, filter[5]);
 	k = filter[6] + filter[7];
 	l = filter[6] - filter[7];
 
-	real = (float)((k + g + c + a) * 0.5f);
-	imaginary = (float)((l + h + d + b) * 0.5f);
-	to[i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
-	real = (float)((b - c - h + k) * 0.5f);
-	imaginary = (float)((d + a - g - l) * 0.5f);
-	to[n - i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
-	real = (float)((k - (c + b) + h) * 0.5f);
-	imaginary = (float)((a - d - g + l) * 0.5f);
-	to[n + i] = get_root((float)(imaginary * imaginary) + (float)(real * real));
-	imaginary = (float)((h - d + b - l) * 0.5f);
-	last = (float)((c - a - g + k) * 0.5f);
-	to[n * 2 - i] = get_root((float)(last * last) + (float)(imaginary * imaginary));
+	real = TIMES(k + g + c + a, 0.5f);
+	imaginary = TIMES((float)(l + h + d + b), 0.5f);
+	to[i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
+	real = TIMES(b - c - h + k, 0.5f);
+	imaginary = TIMES(d + a - g - l, 0.5f);
+	to[n - i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
+	real = TIMES(k - (c + b) + h, 0.5f);
+	imaginary = TIMES(a - d - g + l, 0.5f);
+	to[n + i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
+	imaginary = TIMES((float)(h - d + b) - l, 0.5f);
+	last = TIMES(c - a - g + k, 0.5f);
+	to[n * 2 - i] = get_root(TIMES(last, last) + TIMES(imaginary, imaginary));
 }

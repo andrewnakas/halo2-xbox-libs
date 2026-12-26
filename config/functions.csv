@@ -4946,7 +4946,8 @@ va,size,owner,name,row
 003dfc5e,62,xdk:xnet,,003dfc5e
 003dfc9c,302,xdk:xnet,,003dfc9c
 003dfdca,180,xdk:xnet,,003dfdca
-003dfe80,332,xdk:xnet,,003dfe80
+003dfe80,16,xdk:xnet,,003dfe80
+003dfe90,316,xdk:xnet,,003dfe90
 003dffcc,350,xdk:xnet,,003dffcc
 003e0400,28,third:bink,,003e0400
 003e0420,37,third:bink,,003e0420

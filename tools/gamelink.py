@@ -5,6 +5,7 @@ retail's own, and compares both with retail. Code of the game: the objects of an
   gamelink.py q [VA...]         score of the last link, one line for each function that does not match; also writes config/gamelink_matched.csv
   gamelink.py check VA...       wrong rows side by side
   gamelink.py asm VA...         our code
+  gamelink.py gcheck VA...      the same for functions of the game
   gamelink.py game              which of the game's functions differ, against the link with stand-ins only
   -d DIR                        other work folder (default build/gamelink); -s DIR other sources than src/d3d8"""
 import collections, concurrent.futures, csv, datetime, hashlib, json, os, re, shutil, struct, subprocess, sys
@@ -211,9 +212,8 @@ def save(good):
             h.write(f'{v:06x},{old.get(f"{v:06x}", day)}\n')
 
 
-def game(out, exe='game.exe', mp='game.map', stubs=()):
-    """the game's functions whose bytes, relocated operands aside, equal retail's"""
-    img = ltcg.Image(os.path.join(out, exe), os.path.join(out, mp))
+def game_names(img):
+    """the game's functions in the image: retail address -> (address, size, name); of several with one name the nearest to retail"""
     rep = json.load(open(os.path.join(TREE, 'build', 'report.json')))
     byname = collections.defaultdict(list)
     for n, a in img.sym.items():
@@ -221,8 +221,7 @@ def game(out, exe='game.exe', mp='game.map', stubs=()):
         m = re.match(r'\?\?([01])(\w+)@@', n)
         if m:
             byname[('~' if m[1] == '1' else '') + m[2]].append(a)
-    R = ltcg.LtcgReferee(img, '', set(stubs))
-    good, bad = set(), {}
+    out = {}
     for k, r in rep.items():
         va, n = int(k, 16), r['size']
         if va not in xbe.RAW or not r['name'] or LO <= va < HI:
@@ -237,14 +236,23 @@ def game(out, exe='game.exe', mp='game.map', stubs=()):
             if best is None or w < best[0]:
                 best = (w, a)
         if best:
-            a = best[1]
-            ours = img.rd(a, n)
-            mask = {q for o, *_ in R.relocs(a, n, va) for q in range(o, o + 4)}
-            w = sum(1 for q in range(n) if q not in mask and ours[q] != theirs[q])
-            if w:
-                bad[va] = (w, r['name'])
-            else:
-                good.add(va)
+            out[va] = (best[1], n, r['name'])
+    return out
+
+
+def game(out, exe='game.exe', mp='game.map', stubs=()):
+    """the game's functions whose bytes, relocated operands aside, equal retail's"""
+    img = ltcg.Image(os.path.join(out, exe), os.path.join(out, mp))
+    R = ltcg.LtcgReferee(img, '', set(stubs))
+    good, bad = set(), {}
+    for va, (a, n, name) in game_names(img).items():
+        ours, theirs = img.rd(a, n), xbe.rd(va, n)
+        mask = {q for o, *_ in R.relocs(a, n, va) for q in range(o, o + 4)}
+        w = sum(1 for q in range(n) if q not in mask and ours[q] != theirs[q])
+        if w:
+            bad[va] = (w, name)
+        else:
+            good.add(va)
     return good, bad
 
 
@@ -271,6 +279,15 @@ def main():
             save(r[2])
     elif cmd == 'check':
         score(out, vas, True, 400)
+    elif cmd == 'gcheck':
+        import xl
+        R = load(out)
+        G = game_names(R.i)
+        for v in vas:
+            a, n, name = G[v]
+            w, text = xl.side(R, dict(name=name), a, R, v, limit=400)
+            print(f'-- {v:06x} {name}: {w} wrong rows')
+            print('\n'.join(text))
     elif cmd == 'asm':
         import xl
         R = load(out)

@@ -4,6 +4,8 @@
 
 #define PITCHES 0x59
 
+typedef struct { int value; } s_pitch_index;    // place of a pitch in the table
+
 int __stdcall ippsMinIndx_32f(const float *values, int count, float *value, int *index);
 float ippNellyDotProd(const float *a, const float *b, int count);
 float CalcCostFunc(float pitch, const int *peaks, int peak_count, const float *magnitudes, int count, float scale);
@@ -122,32 +124,32 @@ static void function_3563b0(const float *costs, int *found, int *found_count, in
 }
 
 // adds the pitch near the last one if it is good enough
-static void function_3564c0(int *found, const float *costs, int index, int *found_count, int *chosen)
+static void function_3564c0(int *found, const float *costs, s_pitch_index index, int *found_count, int *chosen)
 {
-	int count = *found_count;
 	int best = *chosen;
+	int count = *found_count;
 	int present = 0;
 	int i, k;
 	float value, limit;
 
 	for (i = 0; i < count; i++)
 	{
-		if (index == found[i])
+		if (index.value == found[i])
 			present = 1;
-		if (index > found[i])
+		if (index.value > found[i])
 			break;
 	}
 	if (!present)
 	{
-		value = costs[index];
+		value = costs[index.value];
 		limit = costs[found[best]] * 0.84f;
 		if ((i == count && value >= costs[found[0]] * 0.72f) || (i > best && value >= limit))
 		{
 			for (k = count; k > i; k--)
 				found[k] = found[k - 1];
-			found[i] = index;
 			if (value >= limit)
 				best = i;
+			found[i] = index.value;
 			count++;
 		}
 	}
@@ -193,8 +195,8 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 {
 	float costs[PITCHES];
 	int found[6];
-	float scale, best, old;
-	int selected, found_count, at, i, n, index;
+	float scale, best, old, cost;
+	int found_count, selected, at, i, n, index;
 
 	scale = 10.0f / (ippNellyDotProd(magnitudes, magnitudes, count) + 1e-06f);
 	CalcCostFuncBulk(costs, peaks, peak_count, magnitudes, count, scale);
@@ -204,7 +206,12 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 	costs[at] = old;
 	found_count = function_3562b0(costs, found, &selected);
 	function_3563b0(costs, found, &found_count, &selected);
-	function_3564c0(found, costs, at, &found_count, &selected);
+	{
+		s_pitch_index wanted;
+
+		wanted.value = at;
+		function_3564c0(found, costs, wanted, &found_count, &selected);
+	}
 	costs[at] = best;
 	n = 0;
 	for (i = 0; i < found_count; i++)
@@ -214,11 +221,11 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 			if (i == selected)
 				*chosen = n;
 			index = found[i];
-			best = costs[index];
-			pitches[n] = function_356590(index, peaks, peak_count, magnitudes, count, scale, &best);
-			if (index == at && value > best)
-				best = (best + value) * 0.5f;
-			values[n] = best;
+			cost = costs[index];
+			pitches[n] = function_356590(index, peaks, peak_count, magnitudes, count, scale, &cost);
+			if (index == at && value > cost)
+				cost = (cost + value) * 0.5f;
+			values[n] = cost;
 			n++;
 		}
 	}

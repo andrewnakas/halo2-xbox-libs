@@ -46,7 +46,7 @@ def score(main, name, text, vas):
 
 
 def hashlines(R, F, vas):
-    return hash(tuple(R.i.rd(F[v][1], R.size(F[v][1])) for v in vas if v in F)) if len(vas) < 9 else 0
+    return hash(tuple(R.i.rd(F[v][1], R.size(F[v][1])) for v in vas if v in F))
 
 
 def one(j):

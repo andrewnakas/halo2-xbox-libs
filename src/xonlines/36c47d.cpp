@@ -241,6 +241,7 @@ s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size
 	}
 	else
 	{
+		table = &data_5637d0;
 		if (flags & 2)
 		{
 			if ((dword)index < data_4848c0)
@@ -259,8 +260,6 @@ s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size
 			}
 			data_4848c0 = index + 1;
 		}
-		place = flags;
-		table = &data_5637d0;
 	}
 	if (!XcspGrowTable(table, place + 1))
 		return 0;

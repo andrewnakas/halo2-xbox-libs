@@ -340,8 +340,8 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	};
 	word field_1468;             // 0x1468  0 no pitch, 2 pitch per part
 	word unknown_146a;
-	int field_146c;              // 0x146c
-	int field_1470;              // 0x1470
+	union { int field_146c; float weight_in; };   // 0x146c factor of the filter's zeros
+	union { int field_1470; float weight_out; };  // 0x1470 and of its poles
 	word field_1474;             // 0x1474
 	word unknown_1476;
 	float field_1478[80];        // 0x1478 residual, half a frame in front of it
@@ -349,9 +349,9 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	word field_1978[8];          // 0x1978 samples of each part
 	int field_1988;              // 0x1988
 	float field_198c;            // 0x198c signal to noise, dB
-	byte unknown_1990[4];
-	word field_1994;             // 0x1994
-	word unknown_1996;
+	int field_1990;              // 0x1990 the epoch is known
+	word field_1994;             // 0x1994 width of the window around an epoch
+	word field_1996;             // 0x1996 epoch
 	byte packet[0x1388];         // 0x1998
 	int field_2d20;              // 0x2d20
 	int field_2d24;              // 0x2d24

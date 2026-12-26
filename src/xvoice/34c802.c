@@ -311,13 +311,13 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	float spectrum[256];
 	float mixed[160];
 	float shaped[17];
-	float *synthesis, *out_history, *residual, *overlap;
-	float tilt, gain, scale, best, value, energy, in_sum, out_sum, *from;
 	short extra;
-	short rest;
-	int best_lag;
-	int i, total;
+	float tilt, gain, scale, best, value, energy, in_sum, out_sum, *from;
 	int j, k;
+	int best_lag;
+	short rest;
+	int i, total;
+	float *synthesis, *out_history, *residual, *overlap;
 
 	if (!enabled)
 	{
@@ -367,8 +367,8 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	synthesis = &work[order];
 	prvLibIirFilter(synthesis, mixed, filter, out_history, count, order, 1, 1);
 	overlap = residual + OVERLAP;
-	for (i = 0; i < order; i++)
-		shaped[i] = filter[i];
+	for (k = 0; k < order; k++)
+		shaped[k] = filter[k];
 	if (function_34c850(shaped, order, &tilt) != WMAV_OK)
 		goto done;
 	tilt = (float)(tilt * -0.7);
@@ -384,7 +384,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 			if (rest <= count)
 			{
 				for (i = 0; i < *left; i++)
-					mixed[i] = synthesis[i] + overlap[i];
+					mixed[i] = overlap[i] + synthesis[i];
 				for (i = rest; i < count; i++)
 					mixed[i] = synthesis[i];
 				*left = 0;
@@ -393,11 +393,11 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 			}
 			else
 			{
-				for (i = 0; i < count; i++)
-					mixed[i] = synthesis[i] + overlap[i];
+				for (k = 0; k < count; k++)
+					mixed[k] = synthesis[k] + overlap[k];
 				*left = rest - count;
-				for (i = 0; i < *left; i++)
-					overlap[i] = overlap[count + i];
+				for (j = 0; j < *left; j++)
+					overlap[j] = overlap[count + j];
 				for (i = *left; i < 160; i++)
 					overlap[i] = 0.0f;
 			}
@@ -427,10 +427,10 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		rest = *left;
 		if (rest <= count)
 		{
-			for (i = 0; i < *left; i++)
+			for (i = 0; i < rest; i++)
 				mixed[i] = overlap[i] + spectrum[i];
-			for (i = rest; i < count; i++)
-				mixed[i] = spectrum[i];
+			for (k = rest; k < count; k++)
+				mixed[k] = spectrum[k];
 			for (i = 0; i < extra; i++)
 				overlap[i] = spectrum[count + i];
 			for (i = extra; i < 160; i++)
@@ -439,8 +439,8 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		}
 		else
 		{
-			for (i = 0; i < count; i++)
-				mixed[i] = overlap[i] + spectrum[i];
+			for (j = 0; j < count; j++)
+				mixed[j] = spectrum[j] + overlap[j];
 			rest = MIN(rest - count, extra);
 			for (i = 0; i < rest; i++)
 				overlap[i] = overlap[count + i] + spectrum[count + i];
@@ -489,17 +489,17 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		double step = value * 0.01;
 
 		gain = residual[GAIN];
-		for (i = 0; i < count; i++)
+		for (k = 0; k < count; k++)
 		{
 			gain = (float)(0.99 * gain + step);
-			mixed[i] *= gain;
+			mixed[k] *= gain;
 		}
 		residual[GAIN] = gain;
 	}
 	if (bits <= 8)
 	{
-		for (i = 0; i < count; i++)
-			out[i] = mixed[i];
+		for (k = 0; k < count; k++)
+			out[k] = mixed[k];
 	}
 	else
 	{

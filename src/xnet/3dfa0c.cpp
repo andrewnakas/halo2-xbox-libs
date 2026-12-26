@@ -166,8 +166,9 @@ long __stdcall function_3dfc9c(s_md5 *md5, const byte *data, dword size)
 	while (left >= 4);
 	while (left != 0)
 	{
-		*part |= *in++ << (position & 0x1f);
+		dword value = *in++ << (position & 0x1f);
 		position += 8;
+		*part |= value;
 		left--;
 	}
 	return result;
