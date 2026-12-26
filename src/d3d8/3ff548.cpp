@@ -57,7 +57,8 @@ const s_video_mode *__stdcall function_3ff638()
 	for (; i < 185; i++)
 	{
 		mode = &data_4043e0[i];
-		if ((mode->flags & 0xff) == 0 || (mode->flags & 0xff) == cable)
+		dword wanted = mode->flags & 0xff;
+		if (wanted == 0 || wanted == cable)
 			break;
 	}
 	return mode;

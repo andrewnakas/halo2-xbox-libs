@@ -19,15 +19,10 @@
 // @with 401c33.cpp
 // @with 403280.cpp
 // @with 403400.cpp
+// @with inlined.cpp
 #include "d3d8_lib.h"
 
 extern dword arguments[16];
-
-// the linker walks the calls from here: the game reaches the library's call cycle of the push buffer through this function first
-void first_caller()
-{
-	function_3f8ad0();
-}
 
 void caller_a()
 {

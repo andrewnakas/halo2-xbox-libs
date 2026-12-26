@@ -294,17 +294,31 @@ class LtcgReferee:
                 out[v] = (n, a)
         return out
 
+    def beside(self, ours, theirs):
+        """a table that is indexed with a number that starts at K is addressed K entries before its start: the same distance from a symbol whose
+        retail address is known"""
+        import bisect
+        k = bisect.bisect_right(self.i.sorted, ours)
+        while k < len(self.i.sorted) and self.i.sorted[k] - ours <= 0x400:
+            a = self.i.sorted[k]
+            if any(self.address(n) == theirs + a - ours for n in self.i.at[a]):
+                return True
+            k += 1
+        return False
+
     def target(self, ours, theirs, size_hint=4, depth=0):
         n, o = self.where(ours)
         if n is not None:
             v = self.address(n)
             if v is not None:
-                if v + o == theirs:
+                if v + o == theirs or self.beside(ours, theirs):
                     return None
                 return f'{n}+{o:x} is not the target; retail refers to {listing.name_of(theirs) or "data_%06x" % theirs}'
         a, b = self.i.rd(ours, 64), xbe.rd(theirs, 64)
         z = a.find(b'\0')
         need = max(size_hint, z + 1 if z >= 4 and listing.printable(a[:z]) else 0)
+        if self.beside(ours, theirs):
+            return None
         ok = bool(a)
         for k in range(0, need, 4):
             if ours + k in self.i.rel:  # a pointer in the data: follow it

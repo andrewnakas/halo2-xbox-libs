@@ -261,25 +261,26 @@ void __stdcall function_400000(s_device *device)
 dword __stdcall function_4005c0()
 {
 	dword sources = 0;
-	if (data_407498[105] == 0)
-		return sources;
-	sources = data_407498[106];
-	sources = sources << 2 | data_407498[107];
-	sources = sources << 2 | data_407498[108];
-	sources = sources << 2 | data_407498[109];
-	sources = sources << 2 | data_407498[110];
-	sources = sources << 2 | data_407498[111];
-	sources = sources << 2 | data_407498[112];
-	sources = sources << 2 | data_407498[113];
-	dword flags = data_407488->vertex_shader->flags;
-	if (!(flags & 0x400))
-		sources &= ~0x55;
-	if (!(flags & 0x800))
-		sources &= ~0xaa;
-	if (!(flags & 0x1000))
-		sources &= ~0x5500;
-	if (!(flags & 0x2000))
-		sources &= ~0xaa00;
+	if (data_407498[105] != 0)
+	{
+		sources = data_407498[106];
+		sources = sources << 2 | data_407498[107];
+		sources = sources << 2 | data_407498[108];
+		sources = sources << 2 | data_407498[109];
+		sources = sources << 2 | data_407498[110];
+		sources = sources << 2 | data_407498[111];
+		sources = sources << 2 | data_407498[112];
+		sources = sources << 2 | data_407498[113];
+		dword flags = data_407488->vertex_shader->flags;
+		if (!(flags & 0x400))
+			sources &= ~0x55;
+		if (!(flags & 0x800))
+			sources &= ~0xaa;
+		if (!(flags & 0x1000))
+			sources &= ~0x5500;
+		if (!(flags & 0x2000))
+			sources &= ~0xaa00;
+	}
 	return sources;
 }
 

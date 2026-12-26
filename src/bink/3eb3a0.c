@@ -43,15 +43,14 @@ extern const s32 data_43d0a0[][64];    // differences
 		v7 = coefficient[56]; v6 = coefficient[48]; v5 = coefficient[40]; v4 = coefficient[32]; v3 = coefficient[24]; v2 = coefficient[16]; v1 = coefficient[8]; \
 		if ((v1 | v2 | v3 | v4 | v5 | v6 | v7) == 0) \
 		{ \
-			t0 = TIMES(coefficient[0], table[0]); \
-			to[0] = t0; \
-			to[8] = t0; \
-			to[16] = t0; \
-			to[24] = t0; \
-			to[32] = t0; \
-			to[40] = t0; \
-			to[48] = t0; \
-			to[56] = t0; \
+			to[0] = TIMES(coefficient[0], table[0]); \
+			to[8] = TIMES(coefficient[0], table[0]); \
+			to[16] = TIMES(coefficient[0], table[0]); \
+			to[24] = TIMES(coefficient[0], table[0]); \
+			to[32] = TIMES(coefficient[0], table[0]); \
+			to[40] = TIMES(coefficient[0], table[0]); \
+			to[48] = TIMES(coefficient[0], table[0]); \
+			to[56] = TIMES(coefficient[0], table[0]); \
 			coefficient++; \
 			table++; \
 			to++; \
@@ -106,7 +105,7 @@ extern const s32 data_43d0a0[][64];    // differences
 	u8 *line; \
 	const s32 *from; \
 	s32 i; \
-	s16 v0, v1, v2, v3, v4, v5, v6, v7; \
+	s16 v1, v2, v3, v4, v5, v6, v7; \
 	s32 t0, t1, t2, t3, t4, t5, t6, t7, t10, t11, t12, t13; \
 	s32 z5, z10, z11, z12, z13;
 

@@ -405,12 +405,13 @@ void c_stack::function_3d9a57()
 		out += 4;
 	}
 	*out++ = 0xff;
-	if (out < options + 0x3c)
+	if (out - options < 0x3c)
 		out = options + 0x3c;
 	packet->size = (word)(out - options + 0x10c);
 	lease->udp.source = 0x4400;
 	lease->udp.destination = 0x4300;
-	function_3d409b(packet, online_state == 13 ? lease_server.value : 0xffffffff, 17, 0);
+	s_ip_address to(online_state == 13 ? lease_server.value : 0xffffffff);
+	function_3d409b(packet, to, 17, 0);
 }
 
 // the other fields of the message can hold options too
@@ -496,6 +497,7 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 	byte type = option[0];
 	long of_link = protocol == 0x21c0;
 	byte *out = answer != 0 ? *answer : 0;
+	long result;
 	if (of_link)
 	{
 		if (type == 1)
@@ -515,6 +517,8 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				else
 					ppp_refused |= 2;
 			}
+			result = 3;
+			goto done;
 		}
 		else if (type == 5)
 		{
@@ -537,7 +541,8 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 						*(dword *)(out + 2) = ~magic;
 						*answer = out + 6;
 					}
-					return 2;
+					result = 2;
+					goto done;
 				}
 			}
 			else if (apply && code != 2)
@@ -547,6 +552,7 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				else
 					ppp_magic = function_3d03bb();
 			}
+			return 3;
 		}
 		else if (code == 1 && type == 3)
 		{
@@ -559,6 +565,8 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 			{
 				if (apply && out == 0)
 					ppp_refused = (digest ? 8 : 0) | (plain ? 4 : 0) | (ppp_refused & 0xc);
+				result = 3;
+				goto done;
 			}
 			else
 			{
@@ -573,15 +581,15 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				return 2;
 			}
 		}
-		else
-			return 1;
 	}
 	else if (code == 1)
 	{
-		if (type != 3)
-			return 1;
-		if (size != 6)
-			return 0;
+		if (type == 3)
+		{
+			if (size != 6)
+				goto bad;
+			return 3;
+		}
 	}
 	else
 	{
@@ -600,7 +608,10 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 			bit = type == 0x81 ? 0x20 : 0x40;
 		}
 		if (size != 6)
+		{
+bad:
 			return 0;
+		}
 		if (apply)
 		{
 			s_ip_address value = *(s_ip_address *)(option + 2);
@@ -612,8 +623,11 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 					ppp_refused |= bit;
 			}
 		}
+		return 3;
 	}
-	return 3;
+	return 1;
+done:
+	return result;
 }
 
 void c_stack::function_3da1ad(word protocol, byte code, byte id, const void *a, dword a_size, const void *b, dword b_size,

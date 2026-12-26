@@ -317,6 +317,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	short rest;
 	int best_lag;
 	int i, total;
+	int j, k;
 
 	if (!enabled)
 	{
@@ -341,13 +342,13 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	{
 		best_lag = lag;
 		best = 0.0f;
-		for (i = (short)MAX(min_lag, lag - 3); i <= (short)MIN(max_lag, lag + 3); i++)
+		for (k = (short)MAX(min_lag, lag - 3); k <= (short)MIN(max_lag, lag + 3); k++)
 		{
-			value = _Stof(residual, residual - i, count);
+			value = _Stof(residual, residual - k, count);
 			if (best < value)
 			{
 				best = value;
-				best_lag = i;
+				best_lag = k;
 			}
 		}
 		energy = _Stof(residual - best_lag, residual - best_lag, count);

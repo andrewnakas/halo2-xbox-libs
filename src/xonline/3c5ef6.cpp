@@ -1179,7 +1179,7 @@ HRESULT c_client::function_3c71b6(s_install *task, const byte *data)
 	memcpy(task->head, data, sizeof(task->head));
 	result = function_3b1165(task->head);
 	if (FAILED(result))
-		goto done;
+		return result;
 	result = 0;
 done:
 	return result;

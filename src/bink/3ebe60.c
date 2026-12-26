@@ -243,7 +243,19 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	BITS_LOCALS;
 
 	BITS_LOAD(stream);
-	BITS_GET(count, u8, 3, 7)
+	if (left >= 3)
+	{
+		count = (u8)(bits & 7);
+		bits >>= 3;
+		left -= 3;
+	}
+	else
+	{
+		count = (u8)(((*from << left) | bits) & 7);
+		bits = *from >> (3 - left);
+		left += 29;
+		from++;
+	}
 	count++;
 	start = list + 68;
 	end = start + 4;

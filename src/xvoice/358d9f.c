@@ -170,7 +170,7 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	short best_at = 0;
 	short best_number = 0;
 	short best_code = 0;
-	short at = 0;
+	int at = 0;
 	short size, mark, number, tries, i, k, from;
 
 	if (start != NONE)
@@ -178,6 +178,7 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		while (start + window - 1 < 0)
 			start += pitch;
 	}
+	at = 0;
 	if (counts[0] == 0)
 	{
 		*mode = 1;
@@ -218,8 +219,9 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		{
 			for (i = 0; i < window; i++)
 			{
-				if (start + i >= 0 && start + i < count)
-					allowed[start + i] = mark;
+				at = start + i;
+				if (at >= 0 && at < count)
+					allowed[at] = mark;
 			}
 			start += pitch;
 		}
@@ -230,7 +232,15 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	while (number < size && tries < 500)
 	{
 		tries++;
-		from = wrap(at, pitch);
+		if (at < 0)
+		{
+			from = at;
+			do
+				from += pitch;
+			while (from < 0);
+		}
+		else
+			from = at;
 		if (from >= count)
 		{
 			for (from = 0; from < count; from++)

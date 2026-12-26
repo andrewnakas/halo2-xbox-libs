@@ -243,8 +243,19 @@ typedef struct s_wmav_rate_control // 0x13c bytes
 
 typedef struct s_wmav_mode_choice // 0x14 bytes: modes to try for a frame
 {
-	word count;                  // 0x0
-	word modes[9];               // 0x2
+	union
+	{
+		struct
+		{
+			word count;          // 0x0
+			word modes[9];       // 0x2
+		};
+		struct
+		{
+			word unknown_0[4];
+			int tested[3];       // 0x8   the mode was tried
+		};
+	};
 } s_wmav_mode_choice;
 
 typedef struct s_wmav_memory    // 0x17b8 bytes: what the excitation search keeps from packet to packet
@@ -337,7 +348,10 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	float field_15b8[240];       // 0x15b8
 	word field_1978[8];          // 0x1978 samples of each part
 	int field_1988;              // 0x1988
-	byte unknown_198c[0x1998 - 0x198c];
+	float field_198c;            // 0x198c signal to noise, dB
+	byte unknown_1990[4];
+	word field_1994;             // 0x1994
+	word unknown_1996;
 	byte packet[0x1388];         // 0x1998
 	int field_2d20;              // 0x2d20
 	int field_2d24;              // 0x2d24

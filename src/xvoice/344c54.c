@@ -94,11 +94,11 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 		{
 			first_converted = encoder->field_4754 + here->field_4;
 			first_out = encoder->field_4760 + here->field_4;
-			index = i + 1;
 			count = music;
 			both = 1;
-			filter = v;
+			index = i + 1;
 			direction = 5;
+			filter = v;
 		}
 		else
 		{
@@ -125,15 +125,13 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 			filter = v + steps * 5;
 			direction = -5;
 		}
-		info = encoder->superframes + index;
-		position = info->field_10 + info->field_4;
-		out = encoder->field_4760 + position;
-		half = samples / 2;
-		in = encoder->field_474c + (position - half);
+		info = &encoder->superframes[index];
+		in = encoder->field_474c + (info->field_4 + info->field_10) - samples / 2;
+		out = encoder->field_4760 + (info->field_4 + info->field_10);
 		memset(state, 0, sizeof(state));
-		dspLatticeFilterWithPoleZero(in, out, state, k, filter, half, 4);
-		in += half;
-		converted = encoder->field_4754 + position;
+		dspLatticeFilterWithPoleZero(in, out, state, k, filter, samples / 2, 4);
+		in += samples / 2;
+		converted = encoder->field_4754 + (info->field_4 + info->field_10);
 		filter += direction;
 		for (n = 0; n < steps; n++)
 		{

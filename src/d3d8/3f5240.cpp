@@ -235,22 +235,22 @@ void __stdcall function_3f5990(dword value)
 	function_3f6440();
 }
 
+__forceinline void set_simple(dword state, dword method, dword value)
+{
+	function_3f5cf0(method, value);
+	data_407498[state] = value;
+}
+
 void __stdcall function_3f59b0(dword value)
 {
 	dword enable = value != 0;
 	float units = -(float)value;
-	dword bits = as_dword(units * 0.25f);
-	function_3f5cf0(0x40384, bits);
-	data_4075cc = bits;
-	bits = as_dword(units);
-	function_3f5cf0(0x40388, bits);
-	data_4075d0 = bits;
-	function_3f5cf0(0x40330, enable);
-	data_4075d4 = enable;
-	function_3f5cf0(0x40334, enable);
-	data_4075d8 = enable;
-	function_3f5cf0(0x40338, enable);
-	data_4075dc = enable;
+	float slope = units * 0.25f;
+	set_simple(77, 0x40384, as_dword(slope));
+	set_simple(78, 0x40388, as_dword(units));
+	set_simple(79, 0x40330, enable);
+	set_simple(80, 0x40334, enable);
+	set_simple(81, 0x40338, enable);
 	data_4076ec = value;
 }
 

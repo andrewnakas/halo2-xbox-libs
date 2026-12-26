@@ -258,7 +258,7 @@ void __stdcall function_3fd6b0(float power, float *a, float *b)
 }
 
 // number of the lowest bit
-dword __stdcall function_3fd770(dword value)
+dword __fastcall function_3fd770(dword value)
 {
 	__asm
 	{

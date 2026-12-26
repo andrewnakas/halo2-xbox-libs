@@ -428,6 +428,7 @@ extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const cha
 	UNICODE_STRING to;
 	NTSTATUS status;
 	int count;
+	int length;
 
 	if (code_page == CODE_PAGE_7)
 	{
@@ -437,22 +438,23 @@ extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const cha
 	if (code_page == CODE_PAGE_8)
 		return UTF8ToUnicode(text, size, result, result_size);
 	if (size == -1)
-		size = strlen(text);
-	size++;
+		length = strlen(text) + 1;
+	else
+		length = size + 1;
 	if (result_size == 0)
-		return (USHORT)size;
-	count = (USHORT)size;
+		return (USHORT)length;
+	count = (USHORT)length;
 	if (result_size < count)
 	{
 		SetLastError(ERROR_BUFFER_TOO_SMALL);
 		return 0;
 	}
-	from.Length = (USHORT)(size - 1);
-	from.MaximumLength = (USHORT)size;
 	from.Buffer = (char *)text;
-	to.Length = (USHORT)((size - 1) * 2);
-	to.MaximumLength = (USHORT)(result_size * 2);
+	from.Length = (USHORT)(length - 1);
+	from.MaximumLength = (USHORT)length;
 	to.Buffer = result;
+	to.Length = (USHORT)((length - 1) * 2);
+	to.MaximumLength = (USHORT)(result_size * 2);
 	status = RtlAnsiStringToUnicodeString(&to, &from, FALSE);
 	if (NT_SUCCESS(status))
 		return count;

@@ -48,7 +48,7 @@ long c_stack::function_3df2f3(s_socket *socket, s_receive_request *request)
 	LINK_REMOVE(&entry->link);
 	socket->received_size -= entry->size;
 	irql.lower();
-	tell_address(request, entry->address, entry->port);
+	tell_address(request, *(s_ip_address *)&entry->address, entry->port);
 	dword size = entry->size;
 	if (size <= request->size)
 	{
@@ -72,10 +72,11 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 	dword address;
 	word port;
 	s_route **route;
-	if (request->address != 0)
+	const s_address *to = request->address;
+	if (to != 0)
 	{
-		address = request->address->address;
-		port = request->address->port;
+		address = to->address;
+		port = to->port;
 		route = 0;
 	}
 	else
@@ -103,7 +104,7 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 		open_size = size - secret_size - 2;
 		size = secret_size;
 	}
-	if (address != 0 && (byte)address == 0)
+	if (address != 0 && (address & 0xff) == 0)
 		flags |= split ? 7 : 6;
 	else if (address == 0xffffffff)
 	{
@@ -124,9 +125,14 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 		if (socket->flags & 0x2000000)
 			flags |= 0x10000000;
 	}
-	if (open_size + size > (address != 0 && (byte)address == 0 ? 0x518 : 0x554))
+	if (address != 0 && (address & 0xff) == 0)
+	{
+		if (open_size + size > 0x518)
+			return NET_ERROR(0x2738);
+	}
+	else if (open_size + size > 0x554)
 		return NET_ERROR(0x2738);
-	if ((flags & 7) >= 6)
+	if (((dword)flags & 7) >= 6)
 		flags |= function_3d04b9(socket->port, port) << 16;
 	else if (split)
 	{
@@ -154,14 +160,14 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 	irql.raise();
 	socket->sending_size += request->size;
 	LINK_INSERT_LAST(&socket->sending, &packet->link);
-	function_3d409b(packet, address, 0x11, route);
+	function_3d409b(packet, *(s_ip_address *)&address, 0x11, route);
 	irql.lower();
 	return 0;
 }
 
 long c_stack::function_3df61c(s_socket *socket, dword address, s_port port)
 {
-	if ((address == 0 && port.value != 0) || (address != 0 && port.value == 0))
+	if ((address != 0 || port.value != 0) && (address == 0 || port.value == 0))
 		return NET_ERROR(0x2741);
 	if (s_ip_address(address).multicast() && address != 0xffffffff)
 		return NET_ERROR(0x2741);
@@ -190,9 +196,12 @@ long c_stack::function_3df61c(s_socket *socket, dword address, s_port port)
 	{
 		if (!(socket->flags & _socket_bound))
 		{
-			status = function_3cdbe1(socket, 0);
-			if (FAILED(status))
+			long result = function_3cdbe1(socket, 0);
+			if (FAILED(result))
+			{
+				status = result;
 				goto done;
+			}
 		}
 		socket->remote_address.value = address;
 		socket->remote_port = port.value;
@@ -213,19 +222,19 @@ void c_stack::function_3df710(s_socket *socket, s_ip_address address, word port,
 	if (split)
 	{
 		first_size = size;
-		buffers[0].size = 2;
 		buffers[0].data = (char *)&first_size;
-		buffers[1].size = size;
+		buffers[0].size = 2;
 		buffers[1].data = (char *)data;
-		buffers[2].size = more_size;
+		buffers[1].size = size;
 		buffers[2].data = (char *)more;
+		buffers[2].size = more_size;
 		count = 3;
 		total = size + more_size + 2;
 	}
 	else
 	{
-		buffers[0].size = size;
 		buffers[0].data = (char *)data;
+		buffers[0].size = size;
 		count = 1;
 	}
 	s_receive_request *request = socket->receive;
@@ -293,6 +302,7 @@ void c_stack::function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, 
 {
 	s_ip_address from = ip->source;
 	long split = (packet->flags & 7) == 7;
+	long found = 0;
 	if (ip->destination.value == 0xffffffff)
 	{
 		for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
@@ -301,8 +311,13 @@ void c_stack::function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, 
 				&& (socket->remote_address.value == from.value || socket->remote_address.value == 0)
 				&& (socket->remote_port == source.value || socket->remote_port == 0) && (socket->flags & 0x20000)
 				&& ((packet->flags & 7) >= 4 || (socket->flags & 0x2000000)))
+			{
 				function_3df710(socket, from, source.value, data, size, 0, 0, 0);
+				found = 1;
+			}
 		}
+		if (!found)
+			return;
 	}
 	else
 	{

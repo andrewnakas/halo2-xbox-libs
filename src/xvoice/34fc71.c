@@ -45,13 +45,14 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 	int i, n;
 	float scale = 512.0f;
 
+	// |A(e^jw)|^2 of the prediction filter at each frequency; sine and cosine interpolated from the table
 	__asm
 	{
 			movsx ebx, order
 			mov i, ebx
 			mov edi, weights
 			mov edx, lsp
-		l1d:
+		next_weight:
 			fld dword ptr [edx]
 			fadd st, st(0)
 			add edx, 4
@@ -61,7 +62,7 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 			mov esi, lpc
 			lea ebx, [data_434928]
 			fld st(2)
-		l37:
+		next_term:
 			fld st(0)
 			fmul scale
 			fist n
@@ -70,7 +71,7 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 			fsub st, st(1)
 			mov eax, n
 			test eax, 0x200
-			jne l83
+			jne second_half
 			and eax, 0x1ff
 			fld dword ptr [ebx + eax*4 + 0x400]
 			fmul st, st(1)
@@ -87,8 +88,8 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 			fmul dword ptr [esi]
 			add esi, 4
 			fsubp st(4), st
-			jmp lb4
-		l83:
+			jmp term_done
+		second_half:
 			and eax, 0x1ff
 			fld dword ptr [ebx + eax*4 + 0x400]
 			fmul st, st(1)
@@ -105,12 +106,12 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 			fmul dword ptr [esi]
 			add esi, 4
 			faddp st(4), st
-		lb4:
+		term_done:
 			fstp st(0)
 			fstp st(0)
 			fadd st, st(3)
 			dec ecx
-			jne l37
+			jne next_term
 			fstp st(0)
 			fmul st, st(0)
 			fxch st(1)
@@ -122,7 +123,7 @@ void prvCalculatePA_LSPWeights(const float *lsp, const float *lpc, float *weight
 			fstp st(0)
 			dec ebx
 			mov i, ebx
-			jne l1d
+			jne next_weight
 	}
 	for (i = 0; i < order; i++)
 	{
@@ -169,15 +170,16 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 			sum = sums[i];
 			for (k = 0; k < sizes[stage]; k++)
 			{
+				// distance = sum of weights * (sum + bias + gain * vector - target)^2, in ways of their own for order 5, 6, 10 and multiples of 4
 				__asm
 				{
 					mov eax, sse
 					cmp eax, 0
-					je l38a
+					je no_sse
 					mov edi, from
 					mov ecx, order
 					cmp ecx, 5
-					jne l164
+					jne not_five
 					mov esi, gain
 					movss xmm0, [esi]
 					fld dword ptr [esi]
@@ -220,10 +222,10 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fstp distance
 					fstp st(0)
 					fstp st(0)
-					jmp l3cf
-				l164:
+					jmp measured
+				not_five:
 					cmp ecx, 6
-					jne l204
+					jne not_six
 					mov esi, gain
 					movss xmm0, [esi]
 					fld dword ptr [esi]
@@ -275,10 +277,10 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fstp distance
 					fstp st(0)
 					fstp st(0)
-					jmp l3cf
-				l204:
+					jmp measured
+				not_six:
 					cmp ecx, 0xa
-					jne l2c9
+					jne not_ten
 					mov esi, gain
 					movss xmm0, [esi]
 					fld dword ptr [esi]
@@ -341,13 +343,13 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fstp distance
 					fstp st(0)
 					fstp st(0)
-					jmp l3cf
-				l2c9:
+					jmp measured
+				not_ten:
 					mov eax, ecx
 					shr eax, 2
 					shl eax, 2
 					cmp eax, ecx
-					jne l348
+					jne any_order
 					mov esi, gain
 					movss xmm0, [esi]
 					shufps xmm0, xmm0, 0
@@ -359,7 +361,7 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov edx, sum
 					xorps xmm7, xmm7
 					shr ecx, 2
-				l2fa:
+				next_four:
 					movups xmm2, xmmword ptr [edx]
 					addps xmm2, xmm1
 					add edx, 0x10
@@ -376,7 +378,7 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					add esi, 0x10
 					dec ecx
 					addps xmm7, xmm2
-					jne l2fa
+					jne next_four
 					movaps xmm0, xmm7
 					shufps xmm0, xmm0, 0xe
 					addps xmm7, xmm0
@@ -384,8 +386,8 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					shufps xmm0, xmm0, 1
 					addps xmm7, xmm0
 					movss distance, xmm7
-					jmp l3cf
-				l348:
+					jmp measured
+				any_order:
 					mov esi, gain
 					fld dword ptr [esi]
 					mov esi, bias
@@ -395,10 +397,10 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov edi, target
 					mov ebx, from
 					mov edx, sum
-					jmp l364
-				l362:
+					jmp next_term
+				add_term:
 					faddp st(1), st
-				l364:
+				next_term:
 					fld dword ptr [edx + ecx*4 - 4]
 					fadd st, st(2)
 					fld dword ptr [ebx + ecx*4 - 4]
@@ -408,13 +410,13 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fmul st, st(0)
 					fmul dword ptr [esi + ecx*4 - 4]
 					dec ecx
-					jne l362
+					jne add_term
 					faddp st(1), st
 					fstp distance
 					fstp st(0)
 					fstp st(0)
-					jmp l3cf
-				l38a:
+					jmp measured
+				no_sse:
 					xor eax, eax
 					mov esi, gain
 					fld dword ptr [esi]
@@ -426,10 +428,10 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov edi, target
 					mov ebx, from
 					mov edx, sum
-					jmp l3ab
-				l3a9:
+					jmp next_term_x87
+				add_term_x87:
 					faddp st(1), st
-				l3ab:
+				next_term_x87:
 					fld dword ptr [edx + ecx*4 - 4]
 					fadd st, st(2)
 					fld dword ptr [ebx + ecx*4 - 4]
@@ -439,14 +441,15 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fmul st, st(0)
 					fmul dword ptr [esi + ecx*4 - 4]
 					dec ecx
-					jne l3a9
+					jne add_term_x87
 					faddp st(1), st
 					fstp distance
 					fstp st(0)
 					fstp st(0)
-				l3cf:
+				measured:
 				}
 				from += order;
+				// put the distance into the sorted list of the best eight, with the path that leads to it
 				__asm
 				{
 					fld distance
@@ -455,42 +458,42 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					fcom dword ptr [esi + ecx*4]
 					fnstsw ax
 					test ah, 1
-					je l549
-				l3ee:
+					je too_far
+				next_place:
 					fcom dword ptr [esi + ecx*4 - 4]
 					fnstsw ax
 					test ah, 1
-					je l3fc
+					je found_place
 					dec ecx
-					jne l3ee
-				l3fc:
+					jne next_place
+				found_place:
 					neg ecx
 					add ecx, 8
 					mov eax, stage
 					cmp eax, 0
-					je l479
+					je first_stage
 					cmp eax, 1
-					je l4a8
+					je second_stage
 					cmp eax, 2
-					je l4f2
+					je third_stage
 					lea edi, best
 					lea ebx, paths
 					dec ecx
-					je l444
-				l427:
+					je place_free
+				move_down:
 					fld dword ptr [edi + 0x18]
 					fstp dword ptr [edi + 0x1c]
 					sub edi, 4
 					mov edx, 4
-				l435:
+				move_index:
 					mov eax, [ebx + 0x6c]
 					mov [ebx + 0x7c], eax
 					sub ebx, 4
 					dec edx
-					jne l435
+					jne move_index
 					dec ecx
-					jne l427
-				l444:
+					jne move_down
+				place_free:
 					fstp dword ptr [edi + 0x1c]
 					mov eax, i
 					mov edx, 4
@@ -499,24 +502,24 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					lea esi, old_paths
 					mov ecx, stage
 					dec ecx
-					jl l46e
-				l45f:
+					jl store_last
+				copy_index:
 					mov eax, [esi + edx*4]
 					mov [ebx + 0x70], eax
 					add esi, 4
 					add ebx, 4
 					dec ecx
-					jge l45f
-				l46e:
+					jge copy_index
+				store_last:
 					mov eax, k
 					mov [ebx + 0x70], eax
-					jmp l54b
-				l479:
+					jmp inserted
+				first_stage:
 					lea edi, best
 					lea ebx, paths
 					dec ecx
-					je l49a
-				l485:
+					je place_free_1
+				move_down_1:
 					fld dword ptr [edi + 0x18]
 					fstp dword ptr [edi + 0x1c]
 					sub edi, 4
@@ -524,18 +527,18 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov [ebx + 0x70], eax
 					sub ebx, 0x10
 					dec ecx
-					jne l485
-				l49a:
+					jne move_down_1
+				place_free_1:
 					fstp dword ptr [edi + 0x1c]
 					mov eax, k
 					mov [ebx + 0x70], eax
-					jmp l54b
-				l4a8:
+					jmp inserted
+				second_stage:
 					lea edi, best
 					lea ebx, paths
 					dec ecx
-					je l4cf
-				l4b4:
+					je place_free_2
+				move_down_2:
 					fld dword ptr [edi + 0x18]
 					fstp dword ptr [edi + 0x1c]
 					sub edi, 4
@@ -545,8 +548,8 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov [ebx + 0x74], eax
 					sub ebx, 0x10
 					dec ecx
-					jne l4b4
-				l4cf:
+					jne move_down_2
+				place_free_2:
 					fstp dword ptr [edi + 0x1c]
 					mov eax, i
 					mov edx, 4
@@ -557,13 +560,13 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov [ebx + 0x70], eax
 					mov eax, k
 					mov [ebx + 0x74], eax
-					jmp l54b
-				l4f2:
+					jmp inserted
+				third_stage:
 					lea edi, best
 					lea ebx, paths
 					dec ecx
-					je l51f
-				l4fe:
+					je place_free_3
+				move_down_3:
 					fld dword ptr [edi + 0x18]
 					fstp dword ptr [edi + 0x1c]
 					sub edi, 4
@@ -575,8 +578,8 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov [ebx + 0x78], eax
 					sub ebx, 0x10
 					dec ecx
-					jne l4fe
-				l51f:
+					jne move_down_3
+				place_free_3:
 					fstp dword ptr [edi + 0x1c]
 					mov eax, i
 					mov edx, 4
@@ -589,10 +592,10 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 					mov [ebx + 0x74], eax
 					mov eax, k
 					mov [ebx + 0x78], eax
-					jmp l54b
-				l549:
+					jmp inserted
+				too_far:
 					fstp st(0)
-				l54b:
+				inserted:
 				}
 			}
 		}
@@ -635,7 +638,7 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 	float best_a[16], best_b[16], a[16], b[16];
 	HRESULT result;
 	int n = 0;
-	int kind, i, j, index, last_frame;
+	int kind, i, j, k, l, m, index, last_frame;
 	float scale, bias, error, least, weight, difference_a, difference_b;
 	const word *table;
 
@@ -665,11 +668,11 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		widths[i] = 0;
 		indices[i] = 0;
 	}
-	for (i = 0; i < frames; i++)
+	for (l = 0; l < frames; l++)
 	{
 		for (j = 0; j < order; j++)
-			residual[i][j] = lsps[i][j] - data_42d5b8[kind][j];
-		prvCalculatePA_LSPWeights(lsps[i], lpcs[i], weights[i], order);
+			residual[l][j] = lsps[l][j] - data_42d5b8[kind][j];
+		prvCalculatePA_LSPWeights(lsps[l], lpcs[l], weights[l], order);
 	}
 	last_frame = frames - 1;
 	if (order == 10)
@@ -769,8 +772,8 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 			bias = data_42d550;
 			break;
 		}
-		for (i = 0; i < order; i++)
-			last[i] = previous[i] - data_42d5b8[kind][i];
+		for (l = 0; l < order; l++)
+			last[l] = previous[l] - data_42d5b8[kind][l];
 		least = 1e30f;
 		index = 0;
 		for (i = 0; i < data_42d494; i++)
@@ -879,14 +882,14 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		}
 		else
 			return WMAV_FAIL;
-		for (i = 0; i < order; i++)
+		for (k = 0; k < order; k++)
 		{
-			out[0][i] = data_42d5b8[kind][i] - pair[i * 2] + best_a[i];
-			out[1][i] = data_42d5b8[kind][i] - pair[i * 2 + 1] + best_b[i];
+			out[0][k] = data_42d5b8[kind][k] - pair[k * 2] + best_a[k];
+			out[1][k] = data_42d5b8[kind][k] - pair[k * 2 + 1] + best_b[k];
 		}
 	}
-	for (i = 0; i < order; i++)
-		out[last_frame][i] += data_42d5b8[kind][i];
+	for (m = 0; m < order; m++)
+		out[last_frame][m] += data_42d5b8[kind][m];
 	for (i = 0; i < frames; i++)
 	{
 		prvStabilizeLSP_WMSP(out[i], samples_per_second, order);

@@ -1496,6 +1496,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3db9b5(s_packet *packet, word protocol);
 	void function_3dbbe6(s_timer *timer);
 	void function_3dbf00(s_packet *packet, dword type);
+	void function_3dbf00(s_packet *packet, word type);   // the same one
 	void function_3dbb61();
 	void function_3dd052(dword bits);
 	s_socket *function_3dd914(s_socket *socket, dword status);

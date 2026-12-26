@@ -50,7 +50,7 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			lea edi, work
 			mov edx, window
 			sub edi, 0x10
-		l37:
+		window_four:
 			movups xmm0, xmmword ptr [esi]
 			movups xmm1, xmmword ptr [edx]
 			add edi, 0x10
@@ -59,7 +59,7 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			add edx, 0x10
 			dec ecx
 			movups xmmword ptr [edi], xmm0
-			jne l37
+			jne window_four
 			fldz
 			fst dword ptr [edi + 0x10]
 			fst dword ptr [edi + 0x14]
@@ -77,14 +77,14 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			mov esi, samples
 			mov edi, window
 			lea edx, work
-			jmp l7b
-		l77:
+			jmp next_product
+		store_product:
 			fstp dword ptr [edx + ecx*4 + 4]
-		l7b:
+		next_product:
 			fld dword ptr [esi + ecx*4]
 			fmul dword ptr [edi + ecx*4]
 			dec ecx
-			jge l77
+			jge store_product
 			fstp dword ptr [edx + ecx*4 + 4]
 		}
 		work[total] = 0.0f;
@@ -99,18 +99,18 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			mov ecx, eax
 			shr ecx, 2
 			test eax, 3
-			je lc7
+			je whole
 			add ecx, 1
-		lc7:
+		whole:
 			xor ebx, ebx
 			mov edi, correlation
-		lcc:
+		four_lags:
 			xorps xmm7, xmm7
 			lea esi, work
 			lea edx, [esi + ebx*4]
 			mov eax, total
 			sub eax, ebx
-		ldd:
+		next_sample:
 			movups xmm0, xmmword ptr [edx]
 			movss xmm1, [esi]
 			shufps xmm1, xmm1, 0
@@ -119,12 +119,12 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			add esi, 4
 			dec eax
 			addps xmm7, xmm0
-			jne ldd
+			jne next_sample
 			movups xmmword ptr [edi], xmm7
 			add edi, 0x10
 			add ebx, 4
 			dec ecx
-			jne lcc
+			jne four_lags
 		}
 	}
 	else
@@ -137,25 +137,25 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 			mov edx, correlation
 			lea esi, work
 			lea edi, work
-		l11a:
+		one_lag:
 			cmp ecx, count
 			jge ready
 			mov eax, ebx
 			fldz
-			jmp l127
-		l125:
+			jmp next_product_x87
+		add_product:
 			faddp st(1), st
-		l127:
+		next_product_x87:
 			fld dword ptr [esi + eax*4]
 			fmul dword ptr [edi + eax*4]
 			dec eax
-			jge l125
+			jge add_product
 			faddp st(1), st
 			dec ebx
 			add edi, 4
 			fstp dword ptr [edx + ecx*4]
 			inc ecx
-			jmp l11a
+			jmp one_lag
 		ready:
 		}
 	}
@@ -167,14 +167,14 @@ void dspAutocorrelation(const float *samples, float *correlation, int count, int
 		dec ecx
 		mov esi, correlation
 		mov edi, lag_window
-		jmp l151
-	l14d:
+		jmp next_lag
+	store_lag:
 		fstp dword ptr [esi + ecx*4 + 4]
-	l151:
+	next_lag:
 		fld dword ptr [esi + ecx*4]
 		fmul dword ptr [edi + ecx*4]
 		dec ecx
-		jge l14d
+		jge store_lag
 		fstp dword ptr [esi + ecx*4 + 4]
 	done:
 	}
@@ -613,7 +613,7 @@ void prvAcbDecoder(float *excitation, word count, float *output, float lag)
 				sub eax, ecx
 				lea esi, [ebx + eax*4]
 				movsx ecx, count
-			l8e:
+			next_sample:
 				xorps xmm7, xmm7
 				movups xmm4, xmmword ptr [esi]
 				mulps xmm4, xmm0
@@ -639,7 +639,7 @@ void prvAcbDecoder(float *excitation, word count, float *output, float lag)
 				addps xmm7, xmm5
 				movss [edi], xmm7
 				movss [edx], xmm7
-				jne l8e
+				jne next_sample
 			}
 		}
 		else

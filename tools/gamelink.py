@@ -70,7 +70,7 @@ def header():
 def compile_all(src, out):
     os.makedirs(out, exist_ok=True)
     main = open(os.path.join(src, 'd3d8.cpp')).read()
-    files = ['inlined.cpp'] + [f for f in ltcg.WITH.findall(main) if f != 'later_callers.cpp']
+    files = ltcg.WITH.findall(main)
     hdr = os.path.join(out, 'names.h')
     text = header()
     if not os.path.exists(hdr) or open(hdr).read() != text:
@@ -138,10 +138,7 @@ def defined(objs, out):
 def link(src, out):
     objs = compile_all(src, out)
     have, miss = defined(objs, out)
-    main = open(os.path.join(src, 'd3d8.cpp')).read()
-    free = {int(x, 16) for x in ltcg.FREE.findall(main)}
-    pins = [n for n, v in have.items() if v and v in xbe.ROWS and v not in free and ltcg.taken(v)]
-    print('functions of the library', sum(1 for v in have.values() if v), 'pinned', len(pins))
+    print('functions of the library', sum(1 for v in have.values() if v))
     funcs, datas = json.load(open(os.path.join(GAME, 'stubs.json')))
     funcs, datas = [n for n in funcs if n not in have], [n for n in datas if n not in have]
     gone = {n for n in ltcg.Image(os.path.join(GAME, 'map.exe'), os.path.join(GAME, 'map.map')).sym}
@@ -151,9 +148,9 @@ def link(src, out):
     exe, mp, st = (os.path.join(out, n) for n in ('new.exe', 'new.map', 'stub.obj'))
     libs = [cc.win(os.path.join(XDK, 'lib', l)) for l in ('libcmt.lib', 'libcpmt.lib')]
     for k in range(2):
-        open(st, 'wb').write(ltcg.stub_obj(funcs, datas, pins))
+        open(st, 'wb').write(ltcg.stub_obj(funcs, datas, []))
         r = run_link(['/LTCG', '/NODEFAULTLIB', '/ENTRY:entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/FORCE', '/OUT:' + cc.win(exe),
-                      '/INCLUDE:_xl_pins', '@' + cc.win(os.path.join(GAME, 'objects.rsp')), *map(cc.win, objs), cc.win(st), *libs], out, 'link.log')
+                      '@' + cc.win(os.path.join(GAME, 'objects.rsp')), *map(cc.win, objs), cc.win(st), *libs], out, 'link.log')
         more = {a or b for a, b in ltcg.UNRES.findall(r)}
         print('open names', len(more), sorted(more)[:20])
         for l in r.splitlines():
