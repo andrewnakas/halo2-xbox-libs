@@ -451,8 +451,8 @@ HRESULT c_client::function_3af833(s_send_task *task)
 		result = function_3ae9ae(task->mask, body + body_size, &size);
 		if (FAILED(result))
 			return result;
-		char *head = target->head;
 		body_size += size;
+		char *head = target->head;
 		target->body_size = body_size;
 		target->content_size = body_size;
 		target->head_size = target->head_capacity;

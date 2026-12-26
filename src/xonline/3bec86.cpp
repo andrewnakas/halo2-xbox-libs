@@ -174,7 +174,7 @@ struct c_cache                    // 0x8c8 bytes
 	HRESULT function_3c0864(c_range *part, const byte **data, s_transfer *transfer);
 	HRESULT function_3c0f67(dword kind, long (__stdcall *compare)(const void *, const void *), void *event, c_client *client);
 
-	__forceinline HRESULT write_blocks(byte *data, dword count, dword position, s_transfer *transfer);
+	__forceinline HRESULT write_blocks(dword count, s_transfer *transfer);
 	__forceinline HRESULT read_head(s_transfer *transfer);
 };
 
@@ -388,7 +388,7 @@ long c_cache::function_3beed3(dword index)
 {
 	if (index < head->latest)
 	{
-		dword size = data_56bab0[kind].key_size + data_56bab0[kind].data_size;
+		dword size = data_56bab0[kind].data_size + data_56bab0[kind].key_size;
 		dword start = (size + 6) * index + sizeof(s_cache_head);
 		dword end = start + size + 5;
 		range.first_block = start / CONTENT;
@@ -689,11 +689,14 @@ __forceinline HRESULT c_client::write(s_transfer *transfer)
 	return function_3c2195(transfer, 0);
 }
 
-// signs blocks and writes them
-__forceinline HRESULT c_cache::write_blocks(byte *data, dword count, dword position, s_transfer *transfer)
+// signs the first blocks and writes them
+__forceinline HRESULT c_cache::write_blocks(dword count, s_transfer *transfer)
 {
-	function_3bf0bb(data, 0, count - 1);
-	client->function_3c21f5(file, data, count * BLOCK, at_position(position), event, transfer);
+	s_large position;
+	position.low = 0;
+	position.high = 0;
+	function_3bf0bb(blocks, 0, count - 1);
+	client->function_3c21f5(file, blocks, count * BLOCK, position, event, transfer);
 	return client->write(transfer);
 }
 
@@ -706,7 +709,7 @@ __forceinline HRESULT c_cache::read_head(s_transfer *transfer)
 HRESULT c_cache_task::function_3bf6d2()
 {
 	transfer = &cache->transfer;
-	HRESULT result = cache->write_blocks(cache->blocks, cache->block_count, 0, transfer);
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
 	if (FAILED(result))
 	{
 		transfer = 0;
@@ -742,7 +745,7 @@ HRESULT c_cache_task::function_3bf751()
 HRESULT c_cache_task::function_3bf79f()
 {
 	transfer = &cache->transfer;
-	HRESULT result = cache->write_blocks(cache->blocks, cache->block_count, 0, transfer);
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
 	if (FAILED(result))
 	{
 		cache->function_3bee68();
@@ -863,17 +866,12 @@ HRESULT c_cache::function_3bfa36()
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
 	function_3c1133(path, sizeof(path), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\LocalCache%02d.bin", client->suffix(), kind);
-	for (;;)
+again:
+	RtlInitAnsiString(&name, path);
+	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
+	status = NtCreateFile(&file, 0xc0100080, &attributes, &io, 0, 0x80, 1, 3, 0x68);
+	if (file == (void *)-1)
 	{
-		RtlInitAnsiString(&name, path);
-		InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
-		status = NtCreateFile(&file, 0xc0100080, &attributes, &io, 0, 0x80, 1, 3, 0x68);
-		if (file != (void *)-1)
-		{
-			if (io.Information == 1)
-				SetLastError(0xb7);
-			break;
-		}
 		if (status == 0xc000003a)
 		{
 			char folder[100];
@@ -884,12 +882,15 @@ HRESULT c_cache::function_3bfa36()
 			if (status >= 0)
 			{
 				NtClose(directory);
-				continue;
+				goto again;
 			}
+			result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
 		}
-		result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
-		break;
+		else
+			result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
 	}
+	else if (io.Information == 1)
+		SetLastError(0xb7);
 	return result;
 }
 
@@ -916,8 +917,9 @@ HRESULT c_cache::function_3bfbf0(long *bad)
 		for (dword i = 0; i < block_count; i++)
 		{
 			byte digest[20];
-			XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), blocks + i * BLOCK, CONTENT, 0, 0, digest);
-			if (memcmp(digest, blocks + i * BLOCK + CONTENT, BLOCK - CONTENT) != 0)
+			byte *block = blocks + i * BLOCK;
+			XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), block, CONTENT, 0, 0, digest);
+			if (memcmp(digest, block + CONTENT, BLOCK - CONTENT) != 0)
 				return 0;
 		}
 		*bad = 0;
@@ -929,19 +931,21 @@ HRESULT c_cache::function_3bfbf0(long *bad)
 long c_cache::function_3bfcdd(long copy, s_query *query)
 {
 	void *key = query->key;
+	byte *found = buffer;
 	query->found = 0;
 	if (data_56bab0[kind].latest == 0)
 		return 0;
 	function_3beed3(0);
-	if (blocks[range.first_block * BLOCK + range.first_offset] != EMPTY)
+	if ((blocks + range.first_block * BLOCK)[range.first_offset] != EMPTY)
 	{
-		function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, buffer);
-		query->found = function_3bf5a5(key, buffer + 5);
+		function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, found);
+		found += 5;
+		query->found = function_3bf5a5(key, found);
 		if (query->found != 0)
 		{
 			byte first, last;
 			if (copy != 0)
-				memcpy(query->key, buffer + 5, data_56bab0[kind].key_size);
+				memcpy(query->key, found, data_56bab0[kind].key_size);
 			function_3bf20a(blocks, &range, 1, &first);
 			range.function_3bed09(1);
 			function_3bf20a(blocks, &range, 4, &entry);
@@ -974,9 +978,9 @@ long c_cache::function_3bfcdd(long copy, s_query *query)
 // looks for a key in the table; when it is not there, the place for a new entry: an empty one or the oldest
 long c_cache::function_3bfe71(long copy, s_query *query, long first)
 {
-	c_range best;
 	dword oldest = 0xffffffff;
 	long empty = 0;
+	c_range best;
 	void *key = query->key;
 	query->found = 0;
 	if (first == 1)
@@ -996,18 +1000,20 @@ long c_cache::function_3bfe71(long copy, s_query *query, long first)
 		}
 		else
 		{
-			function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, buffer);
-			query->found = function_3bf5a5(key, buffer + 5);
+			byte *here = buffer;
+			function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, here);
+			byte *here_key = here + 5;
+			query->found = function_3bf5a5(key, here_key);
 			if (query->found != 0)
 			{
 				entry = range.index;
 				if (copy != 0)
-					memcpy(query->key, buffer + 5, data_56bab0[kind].key_size);
+					memcpy(query->key, here_key, data_56bab0[kind].key_size);
 				query->more = data_56bab0[kind].data_size > 0;
 			}
 			else if (empty == 0)
 			{
-				dword age = *(dword *)(buffer + 1);
+				dword age = *(dword *)(here + 1);
 				if (age < oldest)
 				{
 					best = range;
@@ -1294,7 +1300,7 @@ HRESULT c_cache_task::function_3c06f6()
 {
 	cache->function_3bf94e();
 	transfer = &cache->transfer;
-	HRESULT result = cache->write_blocks(cache->blocks, cache->block_count, 0, transfer);
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
 	if (FAILED(result))
 	{
 		transfer = 0;
@@ -1310,7 +1316,7 @@ HRESULT c_cache_task::function_3c077d()
 {
 	cache->function_3c030e(key, data);
 	transfer = &cache->transfer;
-	HRESULT result = cache->write_blocks(cache->blocks, cache->function_3bf115(cache->table), 0, transfer);
+	HRESULT result = cache->write_blocks(cache->function_3bf115(cache->table), transfer);
 	if (FAILED(result))
 	{
 		transfer = 0;
@@ -1352,7 +1358,9 @@ HRESULT c_cache::function_3c0864(c_range *part, const byte **data, s_transfer *t
 	*data = function_3c007a(*data, &place, 4, 1, buffer);
 	if (part->first_block == block_count - 1)
 		memcpy(blocks + part->first_block * BLOCK + part->first_offset, buffer + part->first_offset, CONTENT - part->first_offset);
-	return write_blocks(buffer, count, position, transfer);
+	function_3bf0bb(buffer, 0, count - 1);
+	client->function_3c21f5(file, buffer, count * BLOCK, at_position(position), event, transfer);
+	return client->write(transfer);
 }
 
 HRESULT c_client::function_3c0936(c_cache *cache, c_cache_task *task, s_query *query)
