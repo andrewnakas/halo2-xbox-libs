@@ -130,18 +130,18 @@ void WINAPI XapiRestrictCodeSelectorLimit(void)
 	{
 		s_selector selector;
 		DWORD limit = (KERNEL_IMAGE + section->address) >> 12;
-		selector.limit_low = (WORD)limit;
 		selector.base_low = 0;
 		selector.base_middle = 0;
 		selector.type = 0x1b;
 		selector.privilege = 0;
 		selector.present = 1;
-		selector.limit_high = limit >> 16 & 0xf;
+		selector.limit_high = (WORD)(limit >> 16);
 		selector.system = 0;
 		selector.reserved = 0;
 		selector.wide = 1;
 		selector.pages = 1;
 		selector.base_high = 0;
+		selector.limit_low = (WORD)limit;
 		data_55f140 = XapiChangeCodeSelectorLimit(selector);
 	}
 }
@@ -816,25 +816,6 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 		return TRUE;
 }
 
-struct s_content_options                     // 0x70 bytes
-{
-	WORD size;
-	WORD version;
-	BYTE unknown_04[0x6c];
-};
-
-struct s_loaded_content                      // the block that holds the signatures of a piece of content
-{
-	DWORD magic;                             // 0x0
-	BYTE *field_4;
-	BYTE *field_8;
-	DWORD *files;                            // 0xc
-	s_content_options *options;              // 0x10
-	BYTE digest[20];                         // 0x14
-	s_content_options options_data;          // 0x28
-	BYTE files_data[1];                      // 0x98
-};
-
 extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_content_header *header, s_loaded_content *content)
 {
 	s_content_options *options = content->options;
@@ -931,12 +912,13 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	HANDLE source = INVALID_HANDLE_VALUE;
 	HANDLE target = INVALID_HANDLE_VALUE;
 	void *buffer = 0;
+	BOOLEAN remove;
 
 	if (source_path != 0)
 	{
 		source = CreateFileA(source_path, 0x80000000, 1, 0, 3, 0, 0);
 		if (source == INVALID_HANDLE_VALUE)
-			return result;
+			goto leave;
 		left = GetFileSize(source, 0);
 		if (left == 0xffffffff)
 			goto done;
@@ -969,7 +951,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	{
 		target = CreateFileA(target_path, 0xc0000000, 0, 0, 3, 0, 0);
 		if (target == INVALID_HANDLE_VALUE)
-			return result;
+			goto leave;
 	}
 	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & 1, &header))
 		goto remove;
@@ -982,7 +964,10 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		return FALSE;
 	{
 		offset.QuadPart = 0;
-		NTSTATUS status = NtWriteFile(target, 0, 0, 0, &io, &header, header.header_size > sizeof(header) ? sizeof(header) : header.header_size, &offset);
+		DWORD size = header.header_size;
+		if (size > sizeof(header))
+			size = sizeof(header);
+		NTSTATUS status = NtWriteFile(target, 0, 0, 0, &io, &header, size, &offset);
 		if (!NT_SUCCESS(status))
 		{
 			XapiSetLastNTError(status);
@@ -1002,11 +987,12 @@ remove:
 	{
 		if (source_path != 0)
 		{
-			BOOLEAN remove = TRUE;
+			remove = TRUE;
 			NtSetInformationFile(target, &io, &remove, sizeof(remove), FileDispositionInformation);
 		}
 		CloseHandle(target);
 	}
+leave:
 	return result;
 }
 

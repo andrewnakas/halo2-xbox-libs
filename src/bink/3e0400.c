@@ -62,7 +62,7 @@ extern u32 data_56cfb8;            // buffer size for the next movie, -1 for non
 extern u32 data_56cfbc;            // simulated read rate for the next movie, -1 for none
 extern sound_system data_56cfa0;
 extern sound_open data_56cfa4;
-extern s32 data_56cfa8;            // open sound tracks
+extern volatile s32 data_56cfa8;            // open sound tracks
 extern s_thread *data_56cfac;      // reads files
 extern s_thread *data_56cfb0;      // feeds the sound
 extern u32 data_56cfc0;            // sound tracks for the next movie
@@ -73,7 +73,7 @@ extern open_file data_56cfe4;
 #define OFFSET(movie, index) ((movie)->offsets[index] & ~1)
 #define BUFFER_PERCENT(movie) (((movie)->io.used + 1) * 100 / ((movie)->io.capacity + 1))
 #define TRACK_RATE(type) ((type) & 0xffff)
-#define TRACK_BITS(type) ((((type) >> 30) & 1) * 8 + 8)
+#define TRACK_BITS(type) (((((type) >> 30) & 1) + 1) << 3)
 #define TRACK_CHANNELS(type) ((((type) >> 29) & 1) + 1)
 
 // a * b / c with 64 bits between
@@ -134,7 +134,7 @@ void __stdcall function_3e0420(const char *text)
 }
 
 // chooses the sound system; fails while tracks of another one are open
-s32 __stdcall function_3e0450(sound_system system, void *parameter)
+__forceinline s32 __stdcall function_3e0450(sound_system system, void *parameter)
 {
 	sound_open open;
 
@@ -388,7 +388,7 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	s_movie local;
 	s_movie *movie;
 	open_file open = function_3e9190;
-	u32 in_memory, i, j, count, rate, size, simulate;
+	u32 in_memory, i, j, count, rate, size, simulate, n;
 	s32 all_keys;
 
 	if (!(flags & 0x4000))
@@ -426,6 +426,7 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 		goto failed;
 	}
 
+	local.file_flags = header.flags;
 	local.width = header.width;
 	local.height = header.height;
 	local.picture_width = header.width;
@@ -435,7 +436,6 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.plane_width = local.color_width * 2;
 	local.plane_height = local.color_height * 2;
 	local.mask_pitch = local.plane_width / 16;
-	local.file_flags = header.flags;
 	local.flags = ((header.flags & 0x20000) | flags) & 0x8fffffff;
 	if (!(header.flags & 0x100000))
 		local.flags &= ~0x100000;
@@ -627,9 +627,10 @@ failed:
 	movie->open_time = function_3e4560() - movie->open_time;
 	movie->sounds[0].speed = 0x10000;
 	movie->sound_count = 0;
-	if (movie->track_count != 0 && data_56cfc0 != 0)
+	count = data_56cfc0;
+	if (movie->track_count != 0 && count != 0)
 	{
-		for (i = 0; i < data_56cfc0; i++)
+		for (i = 0; i < count; i++)
 		{
 			for (j = 0; (s32)j < movie->track_count; j++)
 			{
@@ -644,55 +645,57 @@ failed:
 	}
 	data_56cfc4[0] = 0;
 	data_56cfc0 = 1;
-	for (i = 0; i < movie->sound_count;)
+	for (n = 0; n < movie->sound_count;)
 	{
-		movie->sounds[i].data = 0;
-		if (movie->track_types[movie->track_indices[i]] & 0x90000000)
+		movie->sounds[n].data = 0;
+		if (movie->track_types[movie->track_indices[n]] & 0x90000000)
 		{
-			if (data_56cfa4 != 0 || function_3e0450(function_3e3c90, 0))
+			if (data_56cfa4 == 0)
+				function_3e0450(function_3e3c90, 0);
+			if (data_56cfa4 != 0)
 			{
-				rate = TRACK_RATE(movie->track_types[movie->track_indices[i]]);
+				rate = TRACK_RATE(movie->track_types[movie->track_indices[n]]);
 				if (local.frame_rate != 0 && local.frame_rate_divisor != 0)
 					rate = (u32)((float)(s32)rate * (s32)local.file_rate_divisor * (s32)local.frame_rate
 						/ ((float)(s32)local.file_rate * (s32)local.frame_rate_divisor));
-				if (data_56cfa4(&movie->sounds[i], rate, TRACK_BITS(movie->track_types[movie->track_indices[i]]),
-					TRACK_CHANNELS(movie->track_types[movie->track_indices[i]]), movie->flags, movie))
+				if (data_56cfa4(&movie->sounds[n], rate, TRACK_BITS(movie->track_types[movie->track_indices[n]]),
+					TRACK_CHANNELS(movie->track_types[movie->track_indices[n]]), movie->flags, movie))
 				{
-					if (movie->sounds[i].size_mask == 0)
-						movie->sounds[i].size_mask = 0xffffffff;
-					movie->sounds[i].size = (movie->track_sizes[movie->track_indices[i]] + 255) & ~255;
-					movie->sounds[i].data = (u8 *)allocate_3e0400(movie, movie->sounds[i].size);
-					if (movie->sounds[i].data == 0)
-						movie->sounds[i].close(&movie->sounds[i]);
+					if (movie->sounds[n].size_mask == 0)
+						movie->sounds[n].size_mask = 0xffffffff;
+					movie->sounds[n].size = (movie->track_sizes[movie->track_indices[n]] + 255) & ~255;
+					movie->sounds[n].data = (u8 *)allocate_3e0400(movie, movie->sounds[n].size);
+					if (movie->sounds[n].data == 0)
+						movie->sounds[n].close(&movie->sounds[n]);
 					else
 					{
 						data_56cfa8++;
-						movie->sounds[i].to_8_bits = TRACK_BITS(movie->track_types[movie->track_indices[i]]) == 8;
-						movie->sounds[i].data_end = movie->sounds[i].data + movie->sounds[i].size;
-						movie->sounds[i].write = movie->sounds[i].data;
-						movie->sounds[i].read = movie->sounds[i].data;
-						movie->sounds[i].first_size = scale(750 - movie->sounds[i].latency,
-							rate * TRACK_CHANNELS(movie->track_types[movie->track_indices[i]]) * 2, 1000) & ~3;
-						if (movie->sounds[i].first_size > movie->sounds[i].size)
-							movie->sounds[i].first_size = movie->sounds[i].size;
-						movie->sounds[i].decoder = function_3e4e00(TRACK_RATE(movie->track_types[movie->track_indices[i]]),
-							TRACK_CHANNELS(movie->track_types[movie->track_indices[i]]),
-							!(movie->track_types[movie->track_indices[i]] & 0x80000000) && (movie->track_types[movie->track_indices[i]] & 0x10000000));
-						movie->sounds[i].first_frame = movie->frame_count - movie->file_rate * 3 / (movie->file_rate_divisor * 4);
-						movie->sounds[i].filled = 0;
+						movie->sounds[n].to_8_bits = TRACK_BITS(movie->track_types[movie->track_indices[n]]) == 8;
+						movie->sounds[n].data_end = movie->sounds[n].data + movie->sounds[n].size;
+						movie->sounds[n].write = movie->sounds[n].data;
+						movie->sounds[n].read = movie->sounds[n].data;
+						movie->sounds[n].first_size = scale(750 - movie->sounds[n].latency,
+							rate * TRACK_CHANNELS(movie->track_types[movie->track_indices[n]]) * 2, 1000) & ~3;
+						if (movie->sounds[n].first_size > movie->sounds[n].size)
+							movie->sounds[n].first_size = movie->sounds[n].size;
+						movie->sounds[n].decoder = function_3e4e00(TRACK_RATE(movie->track_types[movie->track_indices[n]]),
+							TRACK_CHANNELS(movie->track_types[movie->track_indices[n]]),
+							!(movie->track_types[movie->track_indices[n]] & 0x80000000) && (movie->track_types[movie->track_indices[n]] & 0x10000000));
+						movie->sounds[n].first_frame = movie->frame_count - movie->file_rate * 3 / (movie->file_rate_divisor * 4);
+						movie->sounds[n].filled = 0;
 					}
 				}
 			}
 		}
-		if (movie->sounds[i].speed == 0)
-			movie->sounds[i].speed = 0x10000;
-		if (movie->sounds[i].data == 0)
+		if (movie->sounds[n].speed == 0)
+			movie->sounds[n].speed = 0x10000;
+		if (movie->sounds[n].data == 0)
 		{
 			movie->sound_count--;
-			memcpy(&movie->track_indices[i], &movie->track_indices[i + 1], (movie->sound_count - i) * 4);
+			memcpy(&movie->track_indices[n], &movie->track_indices[n + 1], (movie->sound_count - n) * 4);
 		}
 		else
-			i++;
+			n++;
 	}
 	if (movie->sound_count != 0)
 	{
@@ -729,7 +732,7 @@ failed:
 }
 
 // reads some more of the file while there is time
-static __inline void read_more(s_movie *movie)
+static __forceinline void read_more(s_movie *movie)
 {
 	if (movie->preloaded == 0 && movie->io.reading == 0)
 	{
@@ -755,9 +758,12 @@ static __inline void read_more(s_movie *movie)
 s32 __stdcall function_3e1a10(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 from_x, u32 from_y, u32 width, u32 height, u32 flags)
 {
 	s32 late = 0;
+	s32 whole;
 	u32 surface, now, due, time;
 
-	if (movie == 0 || to == 0)
+	if (movie == 0)
+		return 0;
+	if (to == 0)
 		return 0;
 	from_x = scale(from_x, movie->picture_width, movie->width);
 	width = scale(width, movie->picture_width, movie->width);
@@ -813,15 +819,19 @@ s32 __stdcall function_3e1a10(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 			else
 			{
 				movie->late_count = 0;
-				movie->mask_kept = 0;
+				goto on_time;
 			}
 		}
 		else
+		{
+on_time:
 			movie->mask_kept = 0;
+		}
 	}
 	read_more(movie);
 	movie->blit_flags = flags;
-	if ((s32)flags < 0 || movie->changed_blocks < movie->many_blocks)
+	whole = (flags & 0x80000000) || movie->changed_blocks < movie->many_blocks;
+	if (whole)
 	{
 		switch (surface)
 		{
@@ -1119,8 +1129,8 @@ s32 __stdcall function_3e2870(s_movie *movie)
 {
 	s32 locked = 0;
 	s32 track, sound, previous;
-	u8 *data, *in, *out;
-	u32 size, left, out_size, space, part, sound_end, now;
+	u8 *data;
+	u32 size, sound_end, now;
 
 	if (movie == 0)
 		return 0;
@@ -1173,8 +1183,9 @@ s32 __stdcall function_3e2870(s_movie *movie)
 		sound = find_track(movie, track);
 		if (sound != -1 && size != 0)
 		{
-			in = data;
-			left = *(u32 *)in;
+			u8 *in = data;
+			u32 left = *(u32 *)in;
+
 			in += 4;
 			if (!locked)
 			{
@@ -1183,6 +1194,9 @@ s32 __stdcall function_3e2870(s_movie *movie)
 			}
 			while (left != 0)
 			{
+				u8 *out;
+				u32 out_size, space, over, part;
+
 				space = movie->sounds[sound].size - movie->sounds[sound].filled;
 				function_3e5030(movie->sounds[sound].decoder, &out, &out_size, in, &in);
 				if (out_size > left)
@@ -1190,8 +1204,9 @@ s32 __stdcall function_3e2870(s_movie *movie)
 				left -= out_size;
 				if (out_size > space)
 				{
-					movie->sounds[sound].read += out_size - space;
-					add_to(&movie->sounds[sound].filled, space - out_size);
+					over = out_size - space;
+					movie->sounds[sound].read += over;
+					add_to(&movie->sounds[sound].filled, -(s32)over);
 					if (movie->sounds[sound].read > movie->sounds[sound].data_end)
 						movie->sounds[sound].read -= movie->sounds[sound].size;
 				}
@@ -1232,8 +1247,8 @@ s32 __stdcall function_3e2870(s_movie *movie)
 	}
 	if (movie->sound_count != 0)
 		feed_sounds_3e0530(movie);
-	movie->played++;
 	movie->field_b4 = -1;
+	movie->played++;
 	start_sync_3e07f0(movie);
 	now = function_3e4560();
 	movie->decoded_time = now;

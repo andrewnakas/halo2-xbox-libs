@@ -77,21 +77,21 @@ static dword next_block_387e3a(s_stream *stream)
 			}
 			if (error != 0)
 				return 4;
-			if (!stream->has_correction || !stream->has_opaque_data)
+			if (!stream->header.has_correction || !stream->header.has_opaque_data)
 			{
 				stream->state = 4;
 				stream->payload_index = 0;
 			}
 			break;
 		case 9:
-			if (stream->payload_stream != stream->stream_number)
+			if (stream->payload.payload_stream != stream->stream_number)
 			{
 				stream->state = 8;
 				break;
 			}
-			stream->sub_payload_used = 0;
+			stream->payload.sub_payload_used = 0;
 			stream->read_position = stream->data_offset + stream->packet;
-			stream->sub_payload_state = 1;
+			stream->payload.sub_payload_state = 1;
 			stream->is_new_block = 1;
 			stream->block_left = stream->block_size;
 			if (stream->is_protected)
@@ -99,7 +99,7 @@ static dword next_block_387e3a(s_stream *stream)
 			stream->state = 6;
 			return 0;
 		case 4:
-			if (stream->payload_index >= stream->payload_count)
+			if (stream->payload_index >= stream->header.payload_count)
 			{
 				stream->state = 3;
 				break;
@@ -109,26 +109,26 @@ static dword next_block_387e3a(s_stream *stream)
 				stream->state = 8;
 				break;
 			}
-			stream->data_offset = stream->payload_header_size - stream->payload_size + stream->payload_offset;
-			if (stream->replicated_size != 1)
+			stream->data_offset = stream->payload.payload_header_size - stream->payload.payload_size + stream->payload.payload_offset;
+			if (stream->payload.replicated_size != 1)
 			{
 				stream->state = 5;
-				stream->is_compressed = 0;
+				stream->payload.is_compressed = 0;
 			}
 			else
 			{
 				stream->state = 9;
-				stream->is_compressed = 1;
+				stream->payload.is_compressed = 1;
 			}
 			break;
 		case 5:
-			if (stream->payload_stream != stream->stream_number)
+			if (stream->payload.payload_stream != stream->stream_number)
 			{
 				stream->state = 8;
 				break;
 			}
 			stream->read_position = stream->data_offset + stream->packet;
-			stream->object_left = stream->payload_size - stream->block_size;
+			stream->object_left = stream->payload.payload_size - stream->block_size;
 			stream->is_new_block = 1;
 			stream->block_left = stream->block_size;
 			if (stream->is_protected)
@@ -228,6 +228,7 @@ dword __stdcall function_38812a(s_stream *stream, s_stream_info *info)
 
 dword __stdcall function_388205(s_stream *stream, s_texts *texts)
 {
+	dword position;
 	int size;
 
 	if (stream == 0 || texts == 0)
@@ -265,8 +266,9 @@ dword __stdcall function_388205(s_stream *stream, s_texts *texts)
 		{
 			if (stream->author_size > 0)
 			{
+				position = stream->texts + stream->title_size;
 				size = MINIMUM(stream->author_size, texts->author_size);
-				if (function_388bb6(stream, stream->texts + stream->title_size, size, texts->author) != size)
+				if (function_388bb6(stream, position, size, texts->author) != size)
 					return 3;
 			}
 			else
@@ -283,8 +285,9 @@ dword __stdcall function_388205(s_stream *stream, s_texts *texts)
 		{
 			if (stream->copyright_size > 0)
 			{
+				position = stream->texts + stream->title_size + stream->author_size;
 				size = MINIMUM(stream->copyright_size, texts->copyright_size);
-				if (function_388bb6(stream, stream->texts + stream->title_size + stream->author_size, size, texts->copyright) != size)
+				if (function_388bb6(stream, position, size, texts->copyright) != size)
 					return 3;
 			}
 			else
@@ -301,8 +304,9 @@ dword __stdcall function_388205(s_stream *stream, s_texts *texts)
 		{
 			if (stream->description_size > 0)
 			{
+				position = stream->texts + stream->title_size + stream->author_size + stream->copyright_size;
 				size = MINIMUM(stream->description_size, texts->description_size);
-				if (function_388bb6(stream, stream->texts + stream->title_size + stream->author_size + stream->copyright_size, size, texts->description) != size)
+				if (function_388bb6(stream, position, size, texts->description) != size)
 					return 3;
 			}
 			else
@@ -319,8 +323,9 @@ dword __stdcall function_388205(s_stream *stream, s_texts *texts)
 		{
 			if (stream->rating_size > 0)
 			{
+				position = stream->texts + stream->title_size + stream->author_size + stream->copyright_size + stream->description_size;
 				size = MINIMUM(stream->rating_size, texts->rating_size);
-				if (function_388bb6(stream, stream->texts + stream->title_size + stream->author_size + stream->copyright_size + stream->description_size, size, texts->rating) != size)
+				if (function_388bb6(stream, position, size, texts->rating) != size)
 					return 3;
 			}
 			else
@@ -352,17 +357,17 @@ dword __stdcall function_388463(s_stream *stream, dword time)
 		stream->packet = stream->packet_size * index + stream->first_packet;
 		if (function_3899c3(stream) != 0)
 			result = stream->duration;
-		else if (stream->has_correction && stream->has_opaque_data)
+		else if (stream->header.has_correction && stream->header.has_opaque_data)
 			result = stream->duration;
 		else
 		{
 			stream->payload_index = 0;
 			if (function_389dcb(stream) != 0)
 				result = stream->duration;
-			else if (stream->replicated_size == 1)
+			else if (stream->payload.replicated_size == 1)
 				result = stream->duration;
 			else
-				result = stream->object_time - stream->preroll;
+				result = stream->payload.object_time - stream->preroll;
 		}
 	}
 	else
@@ -472,22 +477,24 @@ end_of_stream:
 dword __stdcall function_3886b0(s_stream *stream, short *left, short *right, dword count)
 {
 	word got = (word)count;
-	short *from;
+	short *to_left, *to_right;
 	dword i;
 
 	if (stream == 0 || stream->decoder == 0 || left == 0)
 		return 0;
 	if (right != 0 && right != left + 1 && stream->channels > 1)
 	{
-		from = left;
+		to_right = right;
+		to_left = left;
 		got = (word)count >> 1;
 		if (function_38a1cc(stream->decoder, &got, left, stream->channels * count * 2) == 0 && got > 0)
 		{
-			for (i = got; i != 0; i--)
+			i = got;
+			do
 			{
-				*left++ = *from++;
-				*right++ = *from++;
-			}
+				*to_left++ = *left++;
+				*to_right++ = *left++;
+			} while (--i != 0);
 		}
 	}
 	else
@@ -515,109 +522,115 @@ long __stdcall function_388777(byte **out, dword *size, void *context, byte *cop
 	*size = 0;
 	for (;;)
 	{
-		if (stream->is_compressed == 1)
+		switch (stream->payload.is_compressed)
 		{
-			switch (stream->sub_payload_state)
+		case 1:
+			for (;;)
 			{
-			case 1:
-				READ_PACKET(stream->read_position, 1);
-				stream->read_position++;
-				stream->block_left = stream->block_size;
-				stream->is_new_block = 1;
-				stream->sub_payload_size = *data;
-				stream->sub_payload_left = stream->sub_payload_size;
-				if (stream->sub_payload_left > 0)
-					stream->sub_payload_left -= (word)stream->block_left;
-				if (stream->sub_payload_total > stream->sub_payload_size)
-					stream->sub_payload_used = stream->sub_payload_size + 1;
-				else if (stream->sub_payload_total == stream->sub_payload_size)
-					stream->sub_payload_used = stream->sub_payload_size;
-				stream->sub_payload_state = 2;
-				continue;
-			case 2:
-				if (stream->block_left != 0)
-					break;
-				if (stream->sub_payload_left == 0)
+				switch (stream->payload.sub_payload_state)
 				{
-					stream->sub_payload_state = 3;
-					continue;
-				}
-				break;
-			case 3:
-				if (stream->sub_payload_total > stream->sub_payload_used)
-				{
+				case 1:
 					READ_PACKET(stream->read_position, 1);
 					stream->read_position++;
 					stream->block_left = stream->block_size;
 					stream->is_new_block = 1;
-					stream->sub_payload_size = *data;
-					stream->sub_payload_left = stream->sub_payload_size;
-					if (stream->sub_payload_left > 0)
-						stream->sub_payload_left -= (word)stream->block_left;
-					stream->sub_payload_used += stream->sub_payload_size + 1;
-					stream->sub_payload_state = 2;
+					stream->payload.sub_payload_size = *data;
+					stream->payload.sub_payload_left = stream->payload.sub_payload_size;
+					if (stream->payload.sub_payload_left > 0)
+						stream->payload.sub_payload_left -= (word)stream->block_left;
+					if (stream->payload.sub_payload_total > stream->payload.sub_payload_size)
+						stream->payload.sub_payload_used = stream->payload.sub_payload_size + 1;
+					else if (stream->payload.sub_payload_total == stream->payload.sub_payload_size)
+						stream->payload.sub_payload_used = stream->payload.sub_payload_size;
+					stream->payload.sub_payload_state = 2;
+					break;
+				case 2:
+					if (stream->block_left != 0)
+						goto read_block;
+					if (stream->payload.sub_payload_left == 0)
+					{
+						stream->payload.sub_payload_state = 3;
+						break;
+					}
+					if (stream->block_left == 0)
+					{
+						if (stream->payload.sub_payload_left == 0)
+							return 3;
+						if (stream->payload.sub_payload_left > 0)
+							stream->payload.sub_payload_left -= (word)stream->block_size;
+						stream->block_left = stream->block_size;
+						stream->is_new_block = 1;
+					}
+					goto read_block;
+				case 3:
+					if (stream->payload.sub_payload_total > stream->payload.sub_payload_used)
+					{
+						READ_PACKET(stream->read_position, 1);
+						stream->read_position++;
+						stream->block_left = stream->block_size;
+						stream->is_new_block = 1;
+						stream->payload.sub_payload_size = *data;
+						stream->payload.sub_payload_left = stream->payload.sub_payload_size;
+						if (stream->payload.sub_payload_left > 0)
+							stream->payload.sub_payload_left -= (word)stream->block_left;
+						stream->payload.sub_payload_used += stream->payload.sub_payload_size + 1;
+						stream->payload.sub_payload_state = 2;
+						break;
+					}
+					stream->payload.sub_payload_state = 4;
+					break;
+				case 4:
+					state = stream->state;
+					stream->object_left = 0;
+					stream->payload.sub_payload_state = 0;
+					stream->payload.is_compressed = 0;
+					stream->state = 8;
+					error = next_block_387e3a(stream);
+					if (error == 0x12)
+					{
+						*size = 0;
+						return 0;
+					}
+					stream->state = state;
+					if (error != 0)
+						return 3;
+					break;
+				default:
+					return 3;
 				}
-				else
-					stream->sub_payload_state = 4;
-				continue;
-			case 4:
-				state = stream->state;
-				stream->object_left = 0;
-				stream->sub_payload_state = 0;
-				stream->is_compressed = 0;
-				stream->state = 8;
-				error = next_block_387e3a(stream);
-				if (error == 0x12)
-				{
-					*size = 0;
-					return 0;
-				}
-				stream->state = state;
-				if (error == 0)
-					continue;
-				return 3;
-			default:
-				return 3;
 			}
+		default:
 			if (stream->block_left == 0)
 			{
-				if (stream->sub_payload_left == 0)
-					return 3;
-				if (stream->sub_payload_left > 0)
-					stream->sub_payload_left -= (word)stream->block_size;
-				stream->block_left = stream->block_size;
-				stream->is_new_block = 1;
+				if (stream->object_left == 0)
+				{
+					state = stream->state;
+					stream->state = 8;
+					error = next_block_387e3a(stream);
+					if (error == 0x12)
+					{
+						*size = 0;
+						return 0;
+					}
+					stream->state = state;
+					if (stream->payload.is_compressed == 1)
+						continue;
+					if (error != 0)
+						return 3;
+				}
+				if (stream->block_left == 0)
+				{
+					if (stream->object_left == 0)
+						return 3;
+					stream->object_left -= stream->block_size;
+					stream->block_left = stream->block_size;
+					stream->is_new_block = 1;
+				}
 			}
-			break;
+			goto read_block;
 		}
-		if (stream->block_left != 0)
-			break;
-		if (stream->object_left == 0)
-		{
-			state = stream->state;
-			stream->state = 8;
-			error = next_block_387e3a(stream);
-			if (error == 0x12)
-			{
-				*size = 0;
-				return 0;
-			}
-			stream->state = state;
-			if (stream->is_compressed == 1)
-				continue;
-			if (error != 0)
-				return 3;
-		}
-		if (stream->block_left == 0)
-		{
-			if (stream->object_left == 0)
-				return 3;
-			stream->object_left -= stream->block_size;
-			stream->block_left = stream->block_size;
-			stream->is_new_block = 1;
-		}
-		break;
 	}
+read_block:
 	if (stream->block_left < 0x80)
 		wanted = stream->block_left;
 	*size = function_387cea(stream, stream->packet_reader, stream->read_position, wanted, out);
@@ -664,11 +677,9 @@ dword __stdcall function_388aa9(s_stream *stream)
 }
 
 // a time in units of 100 ns as milliseconds
-dword __stdcall function_388b7d(dword low, dword high)
+dword __stdcall function_388b7d(s_size time)
 {
-	float value = high * 429496.7296f;
-
-	return low / 10000 + function_3901a2(value);
+	return time.low / 10000 + function_3901a2(time.high * 429496.7296f);
 }
 
 dword __stdcall function_388bb6(s_stream *stream, dword position, dword size, byte *to)
@@ -759,7 +770,7 @@ dword __stdcall function_388dd1(s_stream *stream, dword size, dword load)
 		return 1;
 	stream->packet_size = largest;
 	stream->packet_count = packets.low;
-	stream->duration = function_388b7d(duration.low, duration.high);
+	stream->duration = function_388b7d(duration);
 	stream->packet += size;
 	stream->preroll = preroll.low;
 	return 0;
@@ -770,7 +781,7 @@ dword __stdcall function_388e8a(s_stream *stream, dword size, dword load)
 	byte *data;
 	s_guid type, correction;
 	dword type_size, correction_size, offset, count;
-	word flags;
+	word flags, options;
 
 	if (stream == 0)
 		return 2;
@@ -808,7 +819,8 @@ dword __stdcall function_388e8a(s_stream *stream, dword size, dword load)
 				stream->byte_rate = *(dword *)(data + 8);
 				stream->block_size = *(word *)(data + 0xc);
 				stream->channels = *(word *)(data + 2);
-				stream->options = *(word *)(data + 0x14);
+				options = *(word *)(data + 0x14);
+				stream->options = options;
 				stream->block_samples = *(word *)(data + 0x12);
 				break;
 			case 0x161:
@@ -819,8 +831,9 @@ dword __stdcall function_388e8a(s_stream *stream, dword size, dword load)
 				stream->byte_rate = *(dword *)(data + 8);
 				stream->block_size = *(word *)(data + 0xc);
 				stream->channels = *(word *)(data + 2);
+				options = *(word *)(data + 0x16);
 				stream->block_samples = *(dword *)(data + 0x12);
-				stream->options = *(word *)(data + 0x16);
+				stream->options = options;
 				break;
 			default:
 				return 1;
@@ -858,7 +871,7 @@ dword __stdcall function_388e8a(s_stream *stream, dword size, dword load)
 dword __stdcall function_389181(s_stream *stream, dword size)
 {
 	byte *data;
-	dword offset, count, got;
+	dword offset, count, got, left;
 
 	if (stream == 0)
 		return 2;
@@ -868,18 +881,18 @@ dword __stdcall function_389181(s_stream *stream, dword size)
 		return 3;
 	if (READ_HEADER(stream->packet, 4) != 4)
 		return 3;
+	offset = 4;
 	GET_DWORD(stream->secret_size);
 	count = stream->secret_size;
-	offset = 4;
 	if (count != 0)
 	{
-		if (count + 4 > size)
+		if (count + offset > size)
 			return 3;
-		got = READ_HEADER(stream->packet + 4, count);
+		got = READ_HEADER(stream->packet + offset, count);
 		if (got != count)
 			return 3;
-		memcpy(stream->secret, data, got);
 		offset += got;
+		memcpy(stream->secret, data, got);
 	}
 	if (offset + 4 > size)
 		return 3;
@@ -921,13 +934,14 @@ dword __stdcall function_389181(s_stream *stream, dword size)
 	GET_DWORD(count);
 	if (count != 0)
 	{
+		left = count;
 		if (count + offset > size)
 			return 3;
-		while (count > 0)
+		while (left > 0)
 		{
-			got = READ_HEADER(stream->packet + offset, count);
+			got = READ_HEADER(stream->packet + offset, left);
 			offset += got;
-			count -= got;
+			left -= got;
 		}
 	}
 	stream->packet += size;
@@ -959,7 +973,7 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 {
 	s_attribute_list *list;
 	byte *data;
-	dword left, offset, done, part, total;
+	dword left, offset, total, part, got, done;
 	word i;
 	int count;
 
@@ -975,20 +989,18 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 		if (READ_HEADER(stream->packet, 2) != 2)
 			return 3;
 		left = size - 2;
-		list->count = *(short *)data;
-		data += 2;
-		offset = 2;
-		count = list->count;
+		{ short value = *(short *)data; data += 2; offset = 2; count = value; list->count = value; }
 		list->items = (s_attribute *)malloc(count * sizeof(s_attribute));
 		if (list->items == 0)
 			return 5;
 		for (i = 0; i < count; i++)
 		{
-			if (READ_HEADER(stream->packet + offset, 2) != 2)
+			got = READ_HEADER(stream->packet + offset, 2);
+			if (got != 2)
 				return 3;
-			offset += 2;
-			left -= 2;
+			offset += got;
 			list->items[i].name_size = *(short *)data;
+			left -= 2;
 			data += 2;
 			if (left < (dword)(list->items[i].name_size + 4))
 				return 3;
@@ -999,23 +1011,14 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 			total = list->items[i].name_size + 4;
 			if (total > 0x80)
 			{
-				done = 0;
-				do
-				{
-					part = total > 0x80 ? 0x80 : total;
-					if (READ_HEADER(stream->packet + offset, part) != part)
-						return 3;
-					memcpy(list->items[i].name + done, data, part);
-					total -= part;
-					offset += part;
-					done += part;
-				} while (total > 0);
+done = 0; do {part = 0x80; if (total <= 0x80) part = total;got = READ_HEADER(stream->packet + offset, part); if (got != part) return 3;memcpy(list->items[i].name + done, data, got);total -= got; offset += got; done += got;} while (total > 0);
 			}
 			else
 			{
-				if (READ_HEADER(stream->packet + offset, total) != total)
+				got = READ_HEADER(stream->packet + offset, total);
+				if (got != total)
 					return 3;
-				offset += total;
+				offset += got;
 				memcpy(list->items[i].name, data, list->items[i].name_size);
 			}
 			data += list->items[i].name_size;
@@ -1031,26 +1034,14 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 			list->items[i].value = (byte *)malloc(list->items[i].value_size);
 			if (list->items[i].value == 0)
 				return 5;
-			total = list->items[i].value_size;
-			if (total > 0x80)
-			{
-				done = 0;
-				do
-				{
-					part = total > 0x80 ? 0x80 : total;
-					if (READ_HEADER(stream->packet + offset, part) != part)
-						return 3;
-					memcpy(list->items[i].value + done, data, part);
-					offset += part;
-					done += part;
-					total -= part;
-				} while (total > 0);
-			}
+total = list->items[i].value_size;
+if (total > 0x80) { done = 0; do { part = 0x80; if (total <= 0x80) part = total; got = READ_HEADER(stream->packet + offset, part); if (got != part) return 3; total -= got;memcpy(list->items[i].value + (done), data, got);offset += got; done += got; } while (total > 0); }
 			else
 			{
-				if (READ_HEADER(stream->packet + offset, total) != total)
+				got = READ_HEADER(stream->packet + offset, total);
+				if (got != total)
 					return 3;
-				offset += total;
+				offset += got;
 				memcpy(list->items[i].value, data, list->items[i].value_size);
 			}
 			data += list->items[i].value_size;
@@ -1171,6 +1162,7 @@ dword __stdcall function_38985a(s_stream *stream, dword load)
 
 dword __stdcall function_3899c3(s_stream *stream)
 {
+	s_packet_header *header = &stream->header;
 	byte *data;
 	byte value;
 
@@ -1178,137 +1170,137 @@ dword __stdcall function_3899c3(s_stream *stream)
 		return 2;
 	if (READ_PACKET(stream->packet, 1) != 1)
 		return 3;
-	stream->has_opaque_data = 0;
-	stream->parse_offset = 0;
+	header->has_opaque_data = 0;
+	header->parse_offset = 0;
 	value = *data;
-	stream->correction_size = 0;
-	stream->has_correction = (value & 0x80) == 0x80;
-	if (stream->has_correction)
+	header->correction_size = 0;
+	header->has_correction = (value & 0x80) == 0x80;
+	if (header->has_correction)
 	{
 		if (value & 0x10)
 		{
-			stream->has_opaque_data = 1;
+			header->has_opaque_data = 1;
 			return 0;
 		}
 		if (value & 0x60)
 			return 1;
-		stream->correction_size = value & 0xf;
-		if (stream->correction_size != 2)
+		header->correction_size = value & 0xf;
+		if (header->correction_size != 2)
 			return 1;
-		stream->parse_offset = 3;
-		READ_PACKET(stream->packet + stream->parse_offset, 1);
+		header->parse_offset = 3;
+		READ_PACKET(stream->packet + header->parse_offset, 1);
 		value = *data;
 	}
-	stream->flags_offset = stream->parse_offset;
-	stream->packet_length_type = (value >> 5) & 3;
-	if (stream->packet_length_type != 0 && stream->packet_length_type != 2)
+	header->flags_offset = header->parse_offset;
+	header->packet_length_type = (value >> 5) & 3;
+	if (header->packet_length_type != 0 && header->packet_length_type != 2)
 		return 1;
-	stream->padding_type = (value >> 3) & 3;
-	if (stream->padding_type == 3)
+	header->padding_type = (value >> 3) & 3;
+	if (header->padding_type == 3)
 		return 1;
-	stream->sequence_type = (value >> 1) & 3;
-	stream->has_many_payloads = value & 1;
-	stream->parse_offset++;
-	READ_PACKET(stream->packet + stream->parse_offset, 1);
+	header->sequence_type = (value >> 1) & 3;
+	header->has_many_payloads = value & 1;
+	header->parse_offset++;
+	READ_PACKET(stream->packet + header->parse_offset, 1);
 	value = *data;
-	stream->offset_size = 4;
-	stream->offset_type = 3;
+	header->offset_size = 4;
+	header->offset_type = 3;
 	if (value != 0x5d)
 	{
 		if ((value & 0xc0) != 0x40)
 			return 1;
 		if ((value & 0x30) != 0x10)
 			return 1;
-		stream->offset_type = (value >> 2) & 3;
-		if (stream->offset_type == 0)
+		header->offset_type = (value >> 2) & 3;
+		if (header->offset_type == 0)
 			return 1;
-		if (stream->offset_type < 3)
-			stream->offset_size = stream->offset_type;
+		if (header->offset_type < 3)
+			header->offset_size = header->offset_type;
 		if ((value & 3) != 1)
 			return 1;
 	}
-	stream->parse_offset++;
-	stream->length_offset = stream->parse_offset;
-	switch (stream->packet_length_type)
+	header->parse_offset++;
+	header->length_offset = header->parse_offset;
+	switch (header->packet_length_type)
 	{
 	case 1:
-		READ_PACKET(stream->packet + stream->parse_offset, 1);
-		stream->packet_length = *data;
-		stream->parse_offset++;
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->packet_length = *data;
+		header->parse_offset++;
 		break;
 	case 2:
-		READ_PACKET(stream->packet + stream->parse_offset, 2);
-		stream->packet_length = *(word *)data;
-		stream->parse_offset += 2;
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->packet_length = *(word *)data;
+		header->parse_offset += 2;
 		break;
 	case 3:
-		READ_PACKET(stream->packet + stream->parse_offset, 4);
-		stream->packet_length = *(dword *)data;
-		stream->parse_offset += 4;
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->packet_length = *(dword *)data;
+		header->parse_offset += 4;
 		break;
 	}
-	stream->sequence_offset = stream->parse_offset;
-	switch (stream->sequence_type)
+	header->sequence_offset = header->parse_offset;
+	switch (header->sequence_type)
 	{
 	case 1:
-		READ_PACKET(stream->packet + stream->parse_offset, 1);
-		stream->sequence = *data;
-		stream->parse_offset++;
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->sequence = *data;
+		header->parse_offset++;
 		break;
 	case 2:
-		READ_PACKET(stream->packet + stream->parse_offset, 2);
-		stream->sequence = *(word *)data;
-		stream->parse_offset += 2;
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->sequence = *(word *)data;
+		header->parse_offset += 2;
 		break;
 	case 3:
-		READ_PACKET(stream->packet + stream->parse_offset, 4);
-		stream->sequence = *(dword *)data;
-		stream->parse_offset += 4;
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->sequence = *(dword *)data;
+		header->parse_offset += 4;
 		break;
 	}
-	stream->padding_offset = stream->parse_offset;
-	switch (stream->padding_type)
+	header->padding_offset = header->parse_offset;
+	switch (header->padding_type)
 	{
 	case 1:
-		READ_PACKET(stream->packet + stream->parse_offset, 1);
-		stream->padding = *data;
-		stream->parse_offset++;
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->padding = *data;
+		header->parse_offset++;
 		break;
 	case 2:
-		READ_PACKET(stream->packet + stream->parse_offset, 2);
-		stream->padding = *(word *)data;
-		stream->parse_offset += 2;
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->padding = *(word *)data;
+		header->parse_offset += 2;
 		break;
 	case 3:
-		READ_PACKET(stream->packet + stream->parse_offset, 4);
-		stream->padding = *(dword *)data;
-		stream->parse_offset += 4;
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->padding = *(dword *)data;
+		header->parse_offset += 4;
 		break;
 	}
-	if (READ_PACKET(stream->parse_offset + stream->packet, 6) != 6)
+	if (READ_PACKET(header->parse_offset + stream->packet, 6) != 6)
 		return 3;
-	stream->send_time = *(dword *)data;
-	stream->parse_offset += 4;
-	stream->send_duration = *(word *)(data + 4);
-	stream->parse_offset += 2;
-	stream->payload_length_type = 0;
-	stream->payload_length_size = 0;
-	stream->payload_flags_offset = 0;
-	stream->payload_count = 1;
-	if (stream->has_many_payloads)
+	header->send_time = *(dword *)data;
+	header->parse_offset += 4;
+	header->send_duration = *(word *)(data + 4);
+	header->parse_offset += 2;
+	header->payload_length_type = 0;
+	header->payload_length_size = 0;
+	header->payload_flags_offset = 0;
+	header->payload_count = 1;
+	if (header->has_many_payloads)
 	{
-		if (READ_PACKET(stream->packet + stream->parse_offset, 1) != 1)
+		if (READ_PACKET(stream->packet + header->parse_offset, 1) != 1)
 			return 3;
 		value = *data;
-		stream->payload_flags_offset = stream->parse_offset;
-		stream->payload_length_type = value >> 6;
-		if (stream->payload_length_type != 2 && stream->payload_length_type != 1)
+		header->payload_flags_offset = header->parse_offset;
+		header->payload_length_type = value >> 6;
+		if (header->payload_length_type != 2 && header->payload_length_type != 1)
 			return 1;
-		stream->payload_length_size = stream->payload_length_type;
-		stream->payload_count = value & 0x3f;
-		if (stream->payload_count == 0)
+		header->payload_length_size = header->payload_length_type;
+		header->payload_count = value & 0x3f;
+		if (header->payload_count == 0)
 			return 1;
-		stream->parse_offset++;
+		header->parse_offset++;
 	}
 	return 0;
 }

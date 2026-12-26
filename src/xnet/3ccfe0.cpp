@@ -335,6 +335,8 @@ __forceinline void *c_stack::operator new(unsigned int size)
 	return result;
 }
 
+__forceinline c_stack::c_stack() {}
+
 struct s_start                    // what the start of the stack needs
 {
 	const byte *parameters;
@@ -587,7 +589,7 @@ void c_stack::function_3cd863(s_socket *socket)
 	while (socket->received.Flink != &socket->received)
 	{
 		LIST_ENTRY *entry = socket->received.Flink;
-		link_remove(entry);
+		LINK_REMOVE(entry);
 		function_3d0265(entry);
 	}
 	socket->received_size = 0;
@@ -1125,7 +1127,7 @@ void c_stack::function_3ce2e6(s_socket *socket)
 	while (socket->sending.Flink != &socket->sending)
 	{
 		LIST_ENTRY *entry = socket->sending.Flink;
-		link_remove(entry);
+		LINK_REMOVE(entry);
 		function_3cd848(PACKET_OF_LINK(entry));
 	}
 	socket->sending_size = 0;
@@ -1155,42 +1157,42 @@ long c_stack::function_3ce35a(dword handle, long level, long option, const char 
 		{
 		case 0x80:
 			if (!(socket->flags & _socket_stream))
-				goto unsupported;
+				{ irql.lower(); error = k_error_protocol_option; goto out; }
 			socket->linger = *(const dword *)value;
 			break;
 		case 0x20:
 			if (socket->flags & (_socket_stream | _socket_raw))
-				goto unsupported;
+				{ irql.lower(); error = k_error_protocol_option; goto out; }
 			socket->change(0x20000, number ? 0x20000 : 0);
-			break;
+			goto ok;
 		case 4:
 			if ((socket->flags & 0x80000) && number)
-				goto invalid;
+				{ irql.lower(); error = k_error_invalid; goto done; }
 			socket->change(0x80000, number ? 0x80000 : 0);
-			break;
+			goto ok;
 		case -5:
 			if ((socket->flags & 0x100000) && number)
-				goto invalid;
+				{ irql.lower(); error = k_error_invalid; goto out; }
 			socket->change(0x100000, number ? 0x100000 : 0);
-			break;
+			goto ok;
 		case ~0x80:
 			if (!(socket->flags & _socket_stream))
-				goto unsupported;
+				{ irql.lower(); error = k_error_protocol_option; goto out; }
 			socket->linger_on = number == 0;
 			break;
 		case 0x1001:
 			error = function_3cd9f9(socket, number, socket->receive_size);
 			if (FAILED(error))
-				goto invalid;
-			break;
+				{ irql.lower(); error = k_error_invalid; goto done; }
+			goto ok;
 		default:
 unsupported:
 			irql.lower();
 			error = k_error_protocol_option;
-			goto done;
+			goto out2;
 		case 0x4001:
 			if (socket->flags & _socket_raw)
-				goto unsupported;
+				{ irql.lower(); error = k_error_protocol_option; goto out; }
 			if (size == 4 && value == field_aec)
 				socket->set(0x2000000);
 			break;
@@ -1203,25 +1205,34 @@ unsupported:
 		case 0x1002:
 			error = function_3cd9f9(socket, socket->send_size, number);
 			if (FAILED(error))
-				goto invalid;
+				{ irql.lower(); error = k_error_invalid; goto done; }
 			break;
 		}
+ok:
 		irql.lower();
 		break;
-invalid:
-		irql.lower();
 	}
 	default:
 		error = k_error_invalid;
 		break;
 	case 6:
-		if (!(socket->flags & _socket_stream) || option != 1)
+		if (!(socket->flags & _socket_stream))
+			goto bad_option;
+		switch (option)
+		{
+		default:
+bad_option:
 			error = k_error_protocol_option;
-		else
+			break;
+		case 1:
 			socket->change(0x200000, number ? 0x200000 : 0);
+			break;
+		}
 		break;
+
+out2: ; out: ;
 	}
-done:
+out3: ; done:
 	socket->signature = k_socket_free;
 	if (report_error(error))
 		return -1;

@@ -103,13 +103,12 @@ c_page *c_page::find_page_32f2c0(void *wanted, s_allocation *allocation, c_find 
 			allocation->cache = cache;
 			allocation->exact = exact;
 			allocation->page = this;
-			allocation->allocated_mask = allocated_mask;
 			allocation->divided_mask = divided_mask;
 			allocation->vector = &vector[word];
 			allocation->index = index;
+			allocation->allocated_mask = allocated_mask;
 			allocation->word = word;
-			allocation->shift = shift;
-		}
+			allocation->shift = shift;		}
 	}
 	return this;
 }
@@ -197,17 +196,33 @@ bool c_page::walk_32f5d0(s_allocation *allocation, c_find *find)
 		{
 			c_page *page = allocation->page;
 			long count = allocation->cache->allocations;
-			for (long i = allocation->index + (fresh ? 0 : 1); i < count; i++)
+			long i = allocation->index + (fresh ? 0 : 1);
+			for (; i < count; i++)
 			{
-				allocation->address = page->cache->address_of(page->address, i);
-				page->find_page_32f2c0(allocation->address, allocation, find, false);
-				if (*allocation->vector & allocation->allocated_mask)
+				bool exact;
+				void *found = page->cache->address_of(page->address, i);
+				allocation->address = found;
+				
+				long index = page->cache->index_of((byte *)allocation->address - page->address, &exact);
+				long word = index / 16;
+				long shift = (15 - (index - word * 16)) * 2;
+				allocation->address = found;
+				allocation->cache = page->cache;
+				allocation->exact = exact;
+				allocation->page = page;
+				allocation->allocated_mask = 2 << shift;
+				allocation->divided_mask = 1 << shift;
+				allocation->vector = &page->vector[word];
+				allocation->index = index;
+				allocation->word = word;
+				allocation->shift = shift;
+				if (!(*allocation->vector & allocation->divided_mask))
 					return true;
 			}
 		}
 		fresh = true;
 	}
-	while (allocation->cache->new_pages->walk_32bbb0(allocation, find));
+	while (allocation->cache->walk(allocation, find));
 	return false;
 }
 

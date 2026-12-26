@@ -1,12 +1,5 @@
 // Direct3D: device creation, the render states (each writes its method and value to the push buffer and keeps a copy), texture stage states.
 // @flags /O2 /Ob1 /Gz
-// @ltcg
-// @taken
-// @with 3fa5e0.cpp
-// @with 3fbc10.cpp
-// @free 0x400000
-// @free 0x400750
-// @free 0x400900
 #include "d3d8_lib.h"
 
 HRESULT __stdcall function_3fbc10(s_device *device, void *parameters);

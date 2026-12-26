@@ -128,6 +128,25 @@ struct s_content_header                      // 0x88 bytes
 	s_content_section options;               // 0x6c
 };
 
+struct s_content_options                     // 0x70 bytes
+{
+	WORD size;
+	WORD version;
+	BYTE unknown_04[0x6c];
+};
+
+struct s_loaded_content                      // the block that holds the signatures of a piece of content
+{
+	DWORD magic;                             // 0x0
+	BYTE *field_4;
+	BYTE *field_8;
+	DWORD *files;                            // 0xc
+	s_content_options *options;              // 0x10
+	BYTE digest[20];                         // 0x14
+	s_content_options options_data;          // 0x28
+	BYTE files_data[1];                      // 0x98
+};
+
 typedef BYTE sha_context[0x74];
 
 struct s_thread_notify
@@ -136,7 +155,109 @@ struct s_thread_notify
 	void (WINAPI *routine)(BOOL create);
 };
 
-struct s_heap_parameters { DWORD length; DWORD fields[11]; };
+// ---- the heap: blocks of 16-byte units in up to 64 segments; free blocks hang in lists by size
+
+struct s_heap;
+
+struct s_heap_parameters                     // 0x30 bytes
+{
+	DWORD length;
+	SIZE_T segment_reserve;                  // 0x4
+	SIZE_T segment_commit;                   // 0x8
+	SIZE_T decommit_block_threshold;         // 0xc
+	SIZE_T decommit_total_threshold;         // 0x10
+	SIZE_T maximum_size;                     // 0x14
+	SIZE_T direct_threshold;                 // 0x18
+	SIZE_T initial_commit;                   // 0x1c
+	SIZE_T initial_reserve;                  // 0x20
+	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x24
+	DWORD unknown_28[2];
+};
+
+#define BLOCK_BUSY 1
+#define BLOCK_EXTRA 2                        // the last unit holds more facts
+#define BLOCK_FILLED 4
+#define BLOCK_DIRECT 8                       // memory straight from the kernel
+#define BLOCK_LAST 0x10                      // last block of committed memory
+
+struct s_heap_block                          // one unit
+{
+	WORD size;                               // in units, with this header
+	WORD previous_size;
+	BYTE segment;
+	BYTE flags;
+	BYTE unused_bytes;
+	BYTE tag;
+	LIST_ENTRY free;                         // 0x8
+};
+
+struct s_heap_range                          // reserved memory that is not committed
+{
+	s_heap_range *next;
+	ULONG_PTR address;
+	SIZE_T size;
+	DWORD unknown_c;
+};
+
+struct s_heap_range_page                     // storage for ranges
+{
+	s_heap_range_page *next;
+	SIZE_T reserved;
+	SIZE_T committed;
+	DWORD unknown_c;
+};
+
+struct s_heap_segment                        // 0x48 bytes
+{
+	s_heap_block entry;
+	DWORD signature;                         // 0x10
+	DWORD flags;                             // 0x14
+	s_heap *heap;                            // 0x18
+	SIZE_T largest_range;                    // 0x1c
+	void *base;                              // 0x20
+	DWORD page_count;                        // 0x24
+	s_heap_block *first;                     // 0x28
+	s_heap_block *end;                       // 0x2c
+	DWORD uncommitted_pages;                 // 0x30
+	DWORD range_count;                       // 0x34
+	s_heap_range *ranges;                    // 0x38
+	DWORD unknown_3c;
+	s_heap_block *last;                      // 0x40
+	DWORD unknown_44;
+};
+
+struct s_heap                                // 0x590 bytes
+{
+	s_heap_block entry;
+	DWORD signature;                         // 0x10
+	DWORD flags;                             // 0x14
+	DWORD forced_flags;                      // 0x18
+	DWORD direct_threshold;                  // 0x1c, in units
+	SIZE_T segment_reserve;                  // 0x20
+	SIZE_T segment_commit;                   // 0x24
+	DWORD decommit_block_threshold;          // 0x28, in units
+	DWORD decommit_total_threshold;          // 0x2c, in units
+	DWORD total_free;                        // 0x30, in units
+	SIZE_T maximum_size;                     // 0x34
+	WORD field_38;
+	WORD header_size;                        // 0x3a
+	void *field_3c;
+	DWORD unknown_40[2];
+	s_heap_range_page *range_pages;          // 0x48
+	s_heap_range *unused_ranges;             // 0x4c
+	DWORD alignment_round;                   // 0x50
+	DWORD alignment_mask;                    // 0x54
+	LIST_ENTRY direct_blocks;                // 0x58
+	s_heap_segment *segments[64];            // 0x60
+	BYTE free_bits[16];                      // 0x160: which free lists have blocks
+	WORD field_170;
+	WORD unknown_172[5];
+	void *field_17c;
+	LIST_ENTRY free_lists[128];              // 0x180: by size; the first holds the large blocks in order
+	RTL_CRITICAL_SECTION *lock;              // 0x580
+	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584
+	DWORD unknown_588[2];
+};
 
 extern "C"
 {
@@ -165,6 +286,19 @@ extern "C"
 	BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory);
 	HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters);
 	HANDLE WINAPI RtlDestroyHeap(HANDLE heap);
+	SIZE_T WINAPI RtlSizeHeap(HANDLE heap, ULONG flags, void *memory);
+	s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment);
+	void WINAPI RtlpDestroyUnCommittedRange(s_heap_segment *segment, s_heap_range *range);
+	void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR address, SIZE_T size);
+	s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *address);
+	NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment);
+	s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed);
+	void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size);
+	void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block);
+	BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *block, SIZE_T bytes, SIZE_T units);
+	BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end);
+	s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size);
+	void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units);
 	void *WINAPI RtlAllocateHeap(HANDLE heap, ULONG flags, SIZE_T size);
 	BOOLEAN WINAPI RtlFreeHeap(HANDLE heap, ULONG flags, void *memory);
 	void *WINAPI LocalAlloc(UINT flags, SIZE_T size);
@@ -223,6 +357,7 @@ extern "C"
 	BOOL WINAPI DeleteFileA(const char *path);
 	NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root);
 
+	s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD title_id, const char *path);
 	void WINAPI XapiComputeContentMetadataFileName(const char *directory, char *path);
 	void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key);
 	BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest);

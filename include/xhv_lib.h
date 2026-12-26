@@ -8,6 +8,7 @@ extern "C"
 {
 	void *__cdecl memcpy(void *, const void *, unsigned int);
 	void *__cdecl memset(void *, int, unsigned int);
+	int __cdecl memcmp(const void *, const void *, unsigned int);
 	int __stdcall QueryPerformanceCounter(LARGE_INTEGER *);
 	int __stdcall QueryPerformanceFrequency(LARGE_INTEGER *);
 	DWORD __stdcall GetLastError();
@@ -157,7 +158,7 @@ struct s_wma_format             // 0x40 bytes
 	word channels;               // 0x8
 	word block_align;            // 0xa
 	word tag;                    // 0xc
-	word field_e;
+	word bytes_per_frame;        // 0xe
 	byte unknown_10[8];
 	word field_18;
 	word unknown_1a;
@@ -172,12 +173,32 @@ struct s_wma_format             // 0x40 bytes
 	DWORD field_3c;
 };
 
+#pragma pack(push, 1)
+struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail
+{
+	word tag;                    // 0x0
+	word channels;               // 0x2
+	DWORD samples_per_second;    // 0x4
+	DWORD bytes_per_second;      // 0x8
+	word block_align;            // 0xc
+	word bits_per_sample;        // 0xe
+	word extra_size;             // 0x10
+	word valid_bits;             // 0x12
+	DWORD channel_mask;          // 0x14
+	DWORD field_18, field_1c;
+	word field_20;
+	word field_22;
+	DWORD field_24, field_28, field_2c;
+	DWORD field_30, field_34, field_38, field_3c;
+};
+#pragma pack(pop)
+
 struct s_wma_encoder;
 struct s_wma_decoder;
 extern "C"
 {
-	int __cdecl nciEncodeSCMR3200WithDownsampling(tagNciCodecBlock *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
-	int __cdecl nciDecodeSCMR3200(tagNciCodecBlock *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
+	int __cdecl nciEncodeSCMR3200WithDownsampling(void *codec, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
+	int __cdecl nciDecodeSCMR3200(void *codec, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
 	int __stdcall nciCreateVoiceFont(tagVoicePropertiesBlock *, const _XHV_VOICE_MASK *);
 	word __cdecl nciCreateVoiceFontSCMR3200(tagVoicePropertiesBlock *, const _XHV_VOICE_MASK *);
 	int __cdecl nciInitEncodeSCMR3200(tagNciCodecBlock **, DWORD);
@@ -211,6 +232,12 @@ again:
 		cmpxchg [ecx], edx
 		jne again
 	}
+}
+
+// not zero while a deferred procedure call runs on this processor
+inline DWORD in_deferred_call()
+{
+	__asm mov eax, fs:[0x58]
 }
 
 inline LONG increment(volatile LONG *target)
@@ -251,6 +278,12 @@ namespace XHVNamespace
 void *__stdcall XHVSysAlloc(unsigned int size, DWORD tag);
 void __stdcall XHVSysFree(void *, DWORD tag);
 HRESULT __stdcall InitializeCustomStack();
+int __stdcall CallDecoderWithStack(void *stack, int (__cdecl *function)(void *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *),
+	tagNciCodecBlock *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
+int __stdcall CallWMAVoiceDecodeWithStack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
+	void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *);
+int __stdcall CallWMAVoiceGetPCMWithStack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),
+	void *, DWORD *, byte *, DWORD, DWORD *, __int64 *);
 void __stdcall ReleaseCustomStack();
 
 #define XHV_HEAP(tag) \
@@ -517,7 +550,7 @@ public:
 		lists(0), memory(0), free_list(0), first(0), last(0), output_time(0), start_time(0), start_index(0xffff), in_use(0),
 		started(0), losses(0), synchronized(1), out_of_range(0), max_out_of_range(0)
 	{
-		frequency = 0;
+		frequency.QuadPart = 0;
 	}
 	~CNetworkQueue() { Shutdown(); }
 	HRESULT InitializeQueue(QueueConfig *);
@@ -572,7 +605,7 @@ public:
 	byte unknown_85[3];
 	DWORD late;                  // 0x88
 	DWORD unknown_8c;
-	ULONGLONG frequency;         // 0x90
+	LARGE_INTEGER frequency;     // 0x90
 	BOOL synchronized;           // 0x98
 	BackupBuffer backup;         // 0x9c
 	DWORD out_of_range;          // 0xa4
@@ -856,6 +889,8 @@ public:
 extern KTIMER data_484248;
 extern KDPC data_484270;
 extern XHVNamespace::CXHVEngine *data_48428c;
+extern ULONGLONG data_484398;        // time the first queue started
+extern ULONGLONG data_4843a0;        // its packet time
 extern s_wave_format data_484290;
 extern BOOL data_484390;             // some mode plays through the headphones
 extern void *data_484394;            // top of the stack the codecs run on

@@ -354,7 +354,7 @@ def grep(rx):
 
 def lib(d):
     fs = [p for p in sources() if os.path.abspath(p).startswith(os.path.abspath(d))]
-    tot = [0, 0, 0]
+    tot, got = [0, 0, 0], set()
     for p in fs:
         _, res, cr, msg = one(p)
         if res is None:
@@ -362,11 +362,18 @@ def lib(d):
             continue
         ok = [v for v, w in res.items() if w == 0]
         near = sorted(((w, v) for v, w in res.items() if w), key=lambda x: x[1])
-        span = [v for v in xbe.ORDER if res and min(res) <= v <= max(res) and xbe.ROWS[v]['status'] != 'matched']
-        miss = [v for v in span if v not in res and not any(lo <= v < hi for lo, hi in cr)]
+        got |= set(res) | {v for v in xbe.ORDER for lo, hi in cr if lo <= v < hi}
+        miss = []
         tot = [tot[0] + len(ok), tot[1] + len(near), tot[2] + len(miss)]
-        print(f'{os.path.basename(p)}: {len(ok)} matched' + (', near ' + ' '.join(f'{v:x}:{w}' for w, v in near) if near else '') + (f', not written: ' + ' '.join(f'{v:x}' for v in miss[:30]) if miss else ''))
-    print(f'matched {tot[0]}, near {tot[1]}, not written {tot[2]}')
+        print(f'{os.path.basename(p)}: {len(ok)} matched' + (', near ' + ' '.join(f'{v:x}:{w}' for w, v in near) if near else '') + '')
+    st = status()
+    own = collections.Counter(xbe.ROWS[v]['owner'] for v in got if xbe.ROWS[v]['status'] != 'matched').most_common(1)[0][0]
+    R = [v for v in xbe.ORDER if xbe.ROWS[v]['owner'] == own]
+    # gaps inside what this folder covers: open functions with written ones on both sides within 40 functions
+    idx = {v: k for k, v in enumerate(R)}
+    have = sorted(idx[v] for v in got if v in idx)
+    miss = [v for v in R if v not in got and st.get(v, ('',))[0] != 'matched' and any(idx[v] - 40 <= k < idx[v] for k in have) and any(idx[v] < k <= idx[v] + 40 for k in have)]
+    print(f'matched {tot[0]}, near {tot[1]}' + (f', not written between them ({len(miss)}): ' + ' '.join(f'{v:x}' for v in miss[:60]) if miss else ''))
 
 
 def everything():

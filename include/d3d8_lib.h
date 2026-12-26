@@ -25,11 +25,22 @@ struct s_surface : s_resource    // textures and surfaces
 
 struct s_fence { dword time; push_dword *push; };
 
-struct s_shader
+struct s_shader              // a vertex shader; its handle is the address + 1
 {
+	struct s_slot { dword stream, offset, format, field_c; };
+
 	dword field_0;
 	dword flags;
+	dword field_8;
+	dword program_size;      // dwords
+	dword field_10;
+	s_slot slots[16];
+	dword program[1];
 };
+
+struct s_stream { s_resource *buffer; dword stride, offset; };
+
+struct s_viewport { dword x, y, width, height; float near_z, far_z; };
 
 struct s_channel            // the user registers of the push buffer channel
 {
@@ -56,7 +67,7 @@ struct s_device
 	push_dword *put;             // next free dword of the push buffer
 	push_dword *limit;
 	dword flags;
-	dword unknown_c[4];
+	dword field_c[4];
 	dword field_1c;
 	dword field_20;
 	dword *push_start;
@@ -83,14 +94,16 @@ struct s_device
 	dword unknown_788[2];
 	dword field_790;
 	s_shader *vertex_shader;
-	byte unknown_798[0x934 - 0x798];
+	dword vertex_shader_handle;
+	dword field_79c;
+	byte unknown_7a0[0x934 - 0x7a0];
 	s_registers *registers;
 	dword field_938;
 	float field_93c;
 	dword field_940;
 	float field_944;
 	float field_948;
-	dword field_94c;
+	dword depth_pitch;
 	dword field_950;
 	dword field_954;
 	dword field_958;
@@ -101,8 +114,13 @@ struct s_device
 	float field_96c;
 	float field_970;
 	dword unknown_974[3];
-	float matrix_980[0x140];
-	byte unknown_e80[0xee0 - 0xe80];
+	float matrix_980[16];
+	byte unknown_9c0[0xb00 - 0x9c0];
+	dword input_shader;
+	dword stream_count;
+	s_stream streams[16];
+	byte unknown_bc8[0xc60 - 0xbc8];
+	float matrices[10][16];
 	dword viewport_x;
 	dword viewport_y;
 	dword viewport_width;
@@ -111,7 +129,14 @@ struct s_device
 	float viewport_far;
 	float field_ef8;
 	float field_efc;
-	byte unknown_f00[0x19fc - 0xf00];
+	byte unknown_f00[0xf88 - 0xf00];
+	s_resource *textures[4];
+	byte unknown_f98[0x10a8 - 0xf98];
+	dword program[136][4];       // a copy of the vertex programs
+	dword field_1928;
+	dword field_192c[8];
+	dword field_194c[8];
+	byte unknown_196c[0x19fc - 0x196c];
 	void (__cdecl *callback)(dword);
 	dword callback_time;
 	s_surface *render_target;
@@ -120,7 +145,9 @@ struct s_device
 	dword field_1a10;
 	s_surface *back_buffer;
 	s_surface *front_buffer;
-	byte unknown_1a1c[0x1c08 - 0x1a1c];
+	dword field_1a1c;
+	s_surface *field_1a20;
+	byte unknown_1a24[0x1c08 - 0x1a24];
 	float field_1c08;
 	float field_1c0c;
 	float field_1c10;
@@ -245,6 +272,19 @@ __forceinline void push_4(push_dword *push, dword method, dword a, dword b, dwor
 	push[4] = d;
 }
 
+__forceinline push_dword *push_and_wait(push_dword *push, dword method, dword a)
+{
+	push[0] = 0x40100;
+	push[1] = 0;
+	push[2] = method;
+	push[3] = a;
+	push[4] = 0x40100;
+	push[5] = 0;
+	push[6] = 0x40110;
+	push[7] = 0;
+	return push + 8;
+}
+
 __forceinline void push_vector(push_dword *push, dword method, const float *v)
 {
 	((dword *)push)[0] = method;
@@ -254,12 +294,94 @@ __forceinline void push_vector(push_dword *push, dword method, const float *v)
 	((float *)push)[4] = v[3];
 }
 
+__forceinline void push_color(push_dword *push, dword method, float x, float y, float z, float w)
+{
+	((dword *)push)[0] = method;
+	((float *)push)[1] = x;
+	((float *)push)[2] = y;
+	((float *)push)[3] = z;
+	((float *)push)[4] = w;
+}
+
 __forceinline dword as_dword(float value) { return *(dword *)&value; }
 __forceinline float as_float(dword value) { return *(float *)&value; }
+
+HRESULT __stdcall function_3ff6b1(void *miniport, dword width, dword height, dword a, dword b, dword format, dword pitch);
+dword __stdcall function_3f7600(s_surface *surface);
+void __stdcall function_3f7870(s_surface *target, s_surface *depth);
+void __stdcall function_3f6d50(dword handle, dword address);
+void __stdcall function_3f6e10(dword flags);
+void __stdcall function_3f7ff0(dword index, const float *matrix);
+void __stdcall function_3f57a0(dword value);
+void __stdcall function_3fad50(s_resource *resource);
+void __stdcall function_3fae60(push_dword *push, dword method, const dword (*matrix)[4]);
+void __stdcall function_3fb520(s_resource *resource);
+void __stdcall function_3fb5a0(s_resource *resource);
+dword __stdcall function_3fb600(s_resource *resource);
+dword __stdcall function_3fb640(s_resource *resource);
+void __stdcall function_3fc720(s_device *device);
+HRESULT __stdcall function_3fc930(void *parameters);
+dword __stdcall function_3fd860(s_surface *target, s_surface *depth);
+void __stdcall function_3fd970(float *scale, s_surface *depth);
+void __stdcall function_3f9fc0(dword count, const void *rectangles, dword flags, dword color, float z, dword stencil);
+void __stdcall function_3fd080(float *result, const float *a, const float *b);
+
+extern dword data_407738[192][4];    // vertex shader constants
+extern const float data_403a98[16];  // the identity matrix
+extern const s_viewport data_403b88;
+
+__forceinline s_resource *parent_of(const s_resource *resource)
+{
+	return (resource->common & 0x70000) == 0x50000 ? ((const s_surface *)resource)->parent : 0;
+}
+
+// the device keeps its own count of references at bit 19
+__forceinline void add_internal_reference(s_resource *resource)
+{
+	if (!(resource->common & 0x780000))
+	{
+		s_resource *parent = parent_of(resource);
+		if (parent != 0)
+			parent->common += 0x80000;
+	}
+	resource->common += 0x80000;
+}
+
+__forceinline void release_internal_reference(s_resource *resource)
+{
+	resource->common -= 0x80000;
+	if (!(resource->common & 0x78ffff))
+		function_3fb520(resource);
+}
+
+__forceinline void touch(s_device *device, s_surface *surface)
+{
+	s_resource *resource = surface;
+	if (surface->parent != 0)
+		resource = surface->parent;
+	resource->lock = device->time;
+}
 
 __forceinline push_dword *begin_push(s_device *device)
 {
 	if (device->put < device->limit)
 		return device->put;
 	return function_3faae0(data_408648 >> 1, data_408648);
+}
+
+// room for `count` dwords in one piece
+__forceinline push_dword *reserve_push(dword count)
+{
+	s_device *device = data_407488;
+	push_dword *push = device->put;
+	if (push + count < device->limit + 0x80)
+		return push;
+	dword size = data_408648;
+	dword wanted = data_408648 >> 1;
+	dword bytes = count * 4 + 0x204;
+	if (bytes > wanted)
+		wanted = bytes;
+	if (bytes > size)
+		size = bytes;
+	return function_3faae0(wanted, size);
 }

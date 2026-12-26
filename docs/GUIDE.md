@@ -50,12 +50,15 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
   (`<start>_b.cpp`), or put `#pragma auto_inline(off)` at the top of the file if the library inlines nothing by itself.
   `__declspec(noinline)` is a last resort. The other way round (retail has the body inline) write an `inline` helper.
 - Leave out a type or name you are unsure about; call it by offset. No comments about your attempts in the source.
+- Scratch files: make your own subfolder `build/lane_<your name>/`, never use shared names.
+- Before respelling a stubborn function: is the body of a callee (or caller) visible in retail's source file? Paste neighbouring files
+  together into one `w_*.cpp` and check that; library source files are often larger than our chunks (37c825 fell that way at once).
 - Do not commit, do not edit tools/ or config/, do not run anything else heavy. Other lanes work in other folders.
 - Do not print big things twice. Prefer `./xl q` after the first check, and `./xl check FILE VA` for the one you work on.
 
 ## Libraries and flags known so far
-xonline: `/O1 /Oi`. dsound: `/O1 /Oi` with `#pragma auto_inline(off)` behind the includes and helpers (its files are parts of one source: nothing
-unmarked is inlined, but small functions of other files must be visible, see `dsound_lib.h`). xnet, wmadec, xapi, xapilib: `/O1`-like code
+xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
+so small functions of other files must be visible, see `dsound_lib.h`). xnet, wmadec, xapi, xapilib: `/O1`-like code
 (not yet checked for more). xvoice: C++ part `/O1`, the
 codec parts `/O2`. bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:

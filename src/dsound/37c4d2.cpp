@@ -1,6 +1,6 @@
 // The sound library: the rest of the 3-D methods of buffers, setting up the settings objects, buffers, streams and the device,
 // working out where a voice stands relative to the listener, and the functions that create all of them.
-// @flags /O1 /Oi
+// @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
 extern "C"
@@ -13,8 +13,6 @@ extern "C"
 
 inline c_voice *voice_of_entry(s_list *entry) { return (c_voice *)((byte *)entry - 0x14); }
 inline bool differ(const s_vector *a, const s_vector *b) { return memcmp(a, b, sizeof(s_vector)) != 0; }
-
-#pragma auto_inline(off)
 
 HRESULT __stdcall c_buffer::function_37c4d2(const s_voice_reverb_values *reverb, dword deferred)
 {
@@ -139,6 +137,48 @@ c_voice_settings::~c_voice_settings()
 	FREE(envelopes);
 }
 
+// stands in this file because the compiler looks into it: function_37c825 comes out differently without its body
+extern s_mixbins data_38589c;     // for voices placed in space
+extern s_mixbins data_38577c;     // none
+extern s_mixbins *data_38576c[];  // by the number of channels / 2
+
+void c_voice_settings::function_37bc89(const s_mixbins *in)
+{
+	if (!in)
+	{
+		if (flags & 0x200010)
+			in = &data_38589c;
+		else if (output)
+			in = &data_38577c;
+		else
+			in = data_38576c[format.channels >> 1];
+	}
+	for (dword i = 0; i < in->count; i++)
+	{
+		mixbins[i] = (byte)in->entries[i].mixbin;
+		volumes[mixbins[i]] = in->entries[i].volume;
+	}
+	mixbin_count = in->count;
+	if (output && (output->buffer_settings->flags & 0x82000))
+		function_37a500(output->buffer_settings->input_mixbin);
+	if (flags & 0x10)
+	{
+		if (mixbin_count >= 5 && mixbins[4] == 2)
+		{
+			if (!(voice_3d->flags & 2))
+			{
+				voice_3d->flags |= 2;
+				voice_3d->dirty |= 0x4000000;
+			}
+		}
+		else if (voice_3d->flags & 2)
+		{
+			voice_3d->flags &= ~2;
+			voice_3d->dirty |= 0x4000000;
+		}
+	}
+}
+
 static dword __fastcall function_379d9d(dword mask)
 {
 	__asm bsf eax, ecx
@@ -150,7 +190,7 @@ long __stdcall function_379f7a(dword rate);
 // takes over the format; true if the mix bins were set from its channel mask
 long c_voice_settings::function_37c825(const s_wave_format *in, long set_mixbins)
 {
-/*V*/	long done = 0;
+	long done = 0;
 	dword mask = function_37da87(&format, in);
 	if (mask && !(flags & 0x200010) && set_mixbins)
 	{
@@ -160,10 +200,9 @@ long c_voice_settings::function_37c825(const s_wave_format *in, long set_mixbins
 		bins.entries = entries;
 		while (mask && bins.count < 8)
 		{
-			dword *mixbin = &entries[bins.count].mixbin;
-			*mixbin = function_379d9d(mask);
+			entries[bins.count].mixbin = function_379d9d(mask);
 			entries[bins.count].volume = 0;
-			mask &= ~(1UL << *mixbin);
+			mask &= ~(1 << entries[bins.count].mixbin);
 			bins.count++;
 		}
 		function_37bc89(&bins);
@@ -171,7 +210,7 @@ long c_voice_settings::function_37c825(const s_wave_format *in, long set_mixbins
 	}
 	pitch = function_379f7a(format.rate);
 	return done;
-/*E*/}
+}
 
 // uses the title's memory, or allocates its own if there is only a size
 HRESULT c_buffer_settings::function_37c8ab(void *in, dword in_size)

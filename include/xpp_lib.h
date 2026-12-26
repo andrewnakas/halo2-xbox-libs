@@ -231,7 +231,7 @@ struct c_nodes                    // 0xe8 bytes: all nodes, and the state of the
 	c_node *nodes;                // 0xe0
 	dword field_e4;
 
-	void function_4090db(byte node_count, byte field);
+	void function_4090db(dword node_count, dword field);
 	c_node *function_40aff0();
 	void function_40c263(c_node *node);
 };
@@ -263,6 +263,54 @@ struct s_registers                // OHCI
 	dword root_status;            // 0x50
 	dword root_port[4];           // 0x54
 };
+
+struct s_endpoint                 // 0x30 bytes: what the controller reads (OHCI), and our own part
+{
+	union
+	{
+		dword value;
+		struct
+		{
+			dword address : 7;
+			dword number : 4;
+			dword direction : 2;
+			dword low_speed : 1;
+			dword skip : 1;
+			dword isochronous : 1;
+			dword packet_size : 11;
+			dword unused : 5;
+		};
+	} control;                    // 0x0
+	dword tail;                   // 0x4
+	dword head;                   // 0x8
+	dword next_address;           // 0xc
+	byte field_10;
+	byte type;                    // 0x11
+	byte unknown_12[2];
+	dword address;                // 0x14: of this structure, for the controller
+	s_endpoint *next;             // 0x18
+	byte unknown_1c[0x14];
+};
+
+struct s_transfer_descriptor      // 0x20 bytes
+{
+	byte unknown_00[0x10];
+	dword address;                // 0x10
+	byte unknown_14[0xc];
+};
+
+struct s_resources                // 0x28 bytes: where the host controller sits
+{
+	byte unknown_00[0x10];
+	byte type;                    // 0x10: 3 = memory
+	dword address;                // 0x14
+	dword length;                 // 0x18
+	dword vector;                 // 0x1c
+	dword unknown_20;
+	KIRQL irql;                   // 0x24
+};
+
+struct s_port_changes { word current; word changed; };   // one bit per port of the root hub
 
 struct s_host                     // 0x4e0 bytes
 {
@@ -304,7 +352,7 @@ struct s_driver                   // describes one driver of a device or interfa
 struct s_input;
 struct s_input_device;
 
-struct s_public_type { dword current; dword changed; dword previous; };
+struct s_public_type { dword current; volatile dword changed; dword previous; };   // one bit per port
 
 #pragma pack(push, 1)
 struct s_report { byte size; void *initial; };
@@ -325,8 +373,7 @@ struct s_input_type               // 0x2c bytes
 	void (__fastcall *close)(s_input *);       // 0x1c
 	void (__stdcall *removed)();               // 0x20
 	void (__fastcall *new_data)(s_input *);    // 0x24
-	byte flags;                   // 0x28
-	byte unknown_29[3];
+	dword flags;                  // 0x28
 };
 
 struct s_input_device             // 0x16 bytes
@@ -475,14 +522,33 @@ __forceinline void init_event(KEVENT *event, byte type, long state)
 	InitializeListHead(&event->Header.WaitListHead);
 }
 
-extern LIST_ENTRY data_480fdc;    // requests that need the shared block
-extern byte data_480fe4[];        // the shared block
+struct s_unit_globals
+{
+	s_unit *free;                 // 0x0
+	LIST_ENTRY waiting;           // 0x4: requests that need the shared block
+	byte block[0x3000];           // 0xc: the shared block
+	s_unit_slot *slots;           // 0x300c
+};
+extern s_unit_globals data_480fd8;
 
 
 extern c_nodes data_484090;
-extern s_unit_slot *data_483fe4;
 
 void *__stdcall function_40c1e9(dword size, dword tag);
+void __stdcall function_408c57(dword count, s_preallocation *types);
+void __stdcall function_408cd0(s_resources *resources, dword size);
+void __stdcall function_40917e(s_pool_need *pool);
+void __stdcall function_40918a();
+long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources);
+s_endpoint *__stdcall function_40d73c();
+void __stdcall function_40ebf0(s_transfer_descriptor *descriptor);
+void __fastcall function_40ec0d(s_host *host, s_endpoint *endpoint);
+void __fastcall function_40ea0d(s_host *host, s_port_changes *changes);
+void __fastcall function_40a85e(s_input *input);
+dword __fastcall function_40abf2(s_input_type *type, dword port, s_input **input, s_polling *polling);
+void __fastcall function_40a4f7(c_node *node, s_request *request, KEVENT *event);
+void __stdcall function_409c2d(s_unit *unit);
+
 long __stdcall function_40dc12(s_host *host, s_request *request);
 void __stdcall function_40daa1(s_host *host, s_request *request);
 void __stdcall function_40b040(s_request *request);

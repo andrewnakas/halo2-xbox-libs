@@ -57,6 +57,10 @@ typedef struct s_stream_info
 
 typedef struct s_stream s_stream;
 typedef struct s_decoder s_decoder;
+typedef struct s_codec s_codec;
+typedef struct s_channel s_channel;
+
+typedef struct s_decoder_handle { s_decoder *decoder; } s_decoder_handle;
 
 #pragma pack(push, 2)
 typedef struct s_attribute       // 0xe bytes
@@ -88,6 +92,59 @@ typedef struct s_texts           // the five texts of the content description, s
 	byte *rating;                // 0x1a
 } s_texts;
 #pragma pack(pop)
+
+typedef struct s_packet_header   // 0x48 bytes, at 0xdc of the stream (function_3899c3)
+{
+	dword has_opaque_data;       // 0xdc
+	dword parse_offset;          // 0xe0
+	dword has_correction;        // 0xe4
+	byte correction_size;        // 0xe8
+	byte packet_length_type;     // 0xe9
+	word unknown_ea;
+	dword flags_offset;          // 0xec
+	byte padding_type;           // 0xf0
+	byte sequence_type;          // 0xf1
+	word unknown_f2;
+	dword has_many_payloads;     // 0xf4
+	byte offset_size;            // 0xf8
+	byte offset_type;            // 0xf9
+	word unknown_fa;
+	dword length_offset;         // 0xfc
+	dword packet_length;         // 0x100
+	dword sequence_offset;       // 0x104
+	dword sequence;              // 0x108
+	dword padding_offset;        // 0x10c
+	dword padding;               // 0x110
+	dword send_time;             // 0x114
+	word send_duration;          // 0x118
+	byte payload_length_type;    // 0x11a
+	byte payload_length_size;    // 0x11b
+	dword payload_flags_offset;  // 0x11c
+	dword payload_count;         // 0x120
+} s_packet_header;
+
+typedef struct s_payload_header  // 0x24 bytes, at 0x124 of the stream (function_389dcb)
+{
+	word payload_offset;         // 0x124
+	word payload_header_size;    // 0x126
+	byte payload_stream;         // 0x128
+	byte object_number;          // 0x129
+	word unknown_12a;
+	dword object_offset;         // 0x12c
+	dword object_size;           // 0x130
+	dword object_time;           // 0x134
+	byte replicated_size;        // 0x138
+	byte unknown_139;
+	word payload_size;           // 0x13a
+	word sub_payload_used;       // 0x13c
+	word sub_payload_total;      // 0x13e
+	byte sub_payload_state;      // 0x140
+	byte is_compressed;          // 0x141
+	byte sub_payload_size;       // 0x142
+	byte unknown_143;
+	word sub_payload_left;       // 0x144
+	word unknown_146;
+} s_payload_header;
 
 struct s_stream                  // 0x160 bytes
 {
@@ -135,60 +192,14 @@ struct s_stream                  // 0x160 bytes
 	dword is_new_block;          // 0xd4
 	dword block_left;            // 0xd8
 
-	// the header of a packet (function_3899c3)
-	dword has_opaque_data;       // 0xdc
-	dword parse_offset;          // 0xe0
-	dword has_correction;        // 0xe4
-	byte correction_size;        // 0xe8
-	byte packet_length_type;     // 0xe9
-	word unknown_ea;
-	dword flags_offset;          // 0xec
-	byte padding_type;           // 0xf0
-	byte sequence_type;          // 0xf1
-	word unknown_f2;
-	dword has_many_payloads;     // 0xf4
-	byte offset_size;            // 0xf8
-	byte offset_type;            // 0xf9
-	word unknown_fa;
-	dword length_offset;         // 0xfc
-	dword packet_length;         // 0x100
-	dword sequence_offset;       // 0x104
-	dword sequence;              // 0x108
-	dword padding_offset;        // 0x10c
-	dword padding;               // 0x110
-	dword send_time;             // 0x114
-	word send_duration;          // 0x118
-	byte payload_length_type;    // 0x11a
-	byte payload_length_size;    // 0x11b
-	dword payload_flags_offset;  // 0x11c
-	dword payload_count;         // 0x120
-
-	// the header of a payload (function_389dcb)
-	word payload_offset;         // 0x124
-	word payload_header_size;    // 0x126
-	byte payload_stream;         // 0x128
-	byte object_number;          // 0x129
-	word unknown_12a;
-	dword object_offset;         // 0x12c
-	dword object_size;           // 0x130
-	dword object_time;           // 0x134
-	byte replicated_size;        // 0x138
-	byte unknown_139;
-	word payload_size;           // 0x13a
-	word sub_payload_used;       // 0x13c
-	word sub_payload_total;      // 0x13e
-	byte sub_payload_state;      // 0x140
-	byte is_compressed;          // 0x141
-	byte sub_payload_size;       // 0x142
-	byte unknown_143;
-	word sub_payload_left;       // 0x144
-	word unknown_146;
+	s_packet_header header;      // 0xdc
+	s_payload_header payload;    // 0x124
 	dword payload_index;         // 0x148
 	word data_offset;            // 0x14c
 	word unknown_14e;
 	dword is_protected;          // 0x150
 	dword samples_done;          // 0x154
-	s_decoder *decoder;          // 0x158
+	s_decoder_handle *decoder;   // 0x158
 	byte field_15c;
 	byte field_15d;
 	byte field_15e;
@@ -205,23 +216,209 @@ dword __stdcall function_388533(s_stream *stream);
 dword __stdcall function_3886b0(s_stream *stream, short *left, short *right, dword count);
 long __stdcall function_388777(byte **data, dword *size, void *stream, byte *copy);
 dword __stdcall function_388aa9(s_stream *stream);
-dword __stdcall function_388b7d(dword low, dword high);
 dword __stdcall function_388bb6(s_stream *stream, dword position, dword size, byte *to);
 dword __stdcall function_3899c3(s_stream *stream);
 dword __stdcall function_389dcb(s_stream *stream);
 
-// ---- the decoder's interface (38a0c5 ... 38a1f6)
+// ---- the decoder
 
 typedef long (__stdcall *data_callback)(byte **data, dword *size, void *context, byte *copy);
 
-long __stdcall function_38a0c5(s_decoder **out, void *context, data_callback read, word version, word block_samples,
+typedef struct s_bit_reader      // 0x138 bytes
+{
+	data_callback read;          // 0x0
+	void *context;               // 0x4
+	s_decoder *decoder;          // 0x8
+	dword packet_header;         // 0xc
+	byte unknown_10[0x24 - 0x10];
+	dword bits_left;             // 0x24
+	byte unknown_28[0x134 - 0x28];
+	void *get_bits;              // 0x134
+} s_bit_reader;
+
+typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
+{
+	long count;                  // 0x0
+	long sizes[16];              // 0x4
+	long starts[16];             // 0x44
+	long field_84;
+	long field_88;
+	byte unknown_8c[0xd0 - 0x8c];
+} s_blocks;
+
+struct s_channel                 // 0x70 bytes
+{
+	dword field_0;
+	long *field_4;
+	byte *field_8;
+	dword *field_c;
+	dword *field_10;
+	const void *code_lengths;    // 0x14
+	const void *table_18;
+	const void *table_1c;
+	dword field_20;
+	dword is_coded;              // 0x24
+	dword field_28;
+	long *field_2c;
+	float *spectrum;             // 0x30
+	dword field_34;
+	short position;              // 0x38
+	word unknown_3a;
+	float *spectrum_middle;      // 0x3c
+	short *samples;              // 0x40
+	short *overlap;              // 0x44
+	short *field_48;
+	dword field_4c, field_50, field_54, field_58, field_5c;
+	float *output;               // 0x60
+	dword *field_64;
+	long *field_68;
+	float field_6c;
+};
+
+struct s_codec
+{
+	float gain;                  // 0x0
+	long packet_number;          // 0x4
+	long field_8;
+	byte unknown_0c[0x30 - 0xc];
+	dword field_30;
+	byte unknown_34[0x44 - 0x34];
+	dword field_44;
+	dword status;                // 0x48
+	dword field_4c, field_50;
+	dword unknown_54;
+	word channel_count;          // 0x58
+	word unknown_5a;
+	dword unknown_5c;
+	long block_samples;          // 0x60
+	dword has_packet_headers;    // 0x64
+	byte unknown_68[0x70 - 0x68];
+	long block_index;            // 0x70
+	short field_74;
+	word unknown_76;
+	dword field_78;
+	byte unknown_7c[0x9c - 0x7c];
+	word field_9c;
+	word unknown_9e;
+	dword unknown_a0;
+	s_blocks blocks;             // 0xa4
+	s_blocks next_blocks;        // 0x174
+	s_blocks later_blocks;       // 0x244
+	byte unknown_314[0x31c - 0x314];
+	long frame_samples;          // 0x31c
+	dword unknown_320;
+	long first_line;             // 0x324
+	long last_line;              // 0x328
+	byte unknown_32c[0x334 - 0x32c];
+	dword field_334;
+	dword field_338;
+	dword table_index;           // 0x33c
+	dword unknown_340;
+	dword field_344;
+	dword unknown_348;
+	float scale;                 // 0x34c
+	long field_350;
+	dword unknown_354;
+	dword field_358, field_35c, field_360, field_364, field_368;
+	byte unknown_36c[0x394 - 0x36c];
+	long field_394;
+	long field_398;
+	dword unknown_39c;
+	s_channel *channels;         // 0x3a0
+	float *spectra;              // 0x3a4
+	long *field_3a8;
+	byte unknown_3ac[0x3b4 - 0x3ac];
+	short *samples;              // 0x3b4
+	byte unknown_3b8[0x3d0 - 0x3b8];
+	byte *field_3d0;
+	dword *field_3d4;
+	dword *field_3d8;
+	dword *field_3dc;
+	dword unknown_3e0;
+	long *field_3e4;
+	dword frame_count;           // 0x3e8
+	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, long *values);   // 0x3ec
+	dword unknown_3f0;
+	void *field_3f4;
+	dword unknown_3f8;
+	void (__stdcall *transform)(s_codec *codec, float *values, float scale, long);    // 0x3fc
+};
+
+struct s_decoder                 // 0x1a0 bytes
+{
+	s_codec *codec;              // 0x0
+	dword is_packet_lost;        // 0x4
+	short frames_left;           // 0x8
+	word unknown_0a;
+	dword *data;                 // 0xc
+	word data_size;              // 0x10
+	word unknown_12;
+	long state;                  // 0x14
+	long block_state;            // 0x18
+	long header_state;           // 0x1c
+	dword field_20;
+	short channel;               // 0x24
+	short field_26;
+	long is_at_end;              // 0x28
+	dword is_frame_done;         // 0x2c
+	s_bit_reader bits;           // 0x30
+	dword field_168, field_16c, field_170, field_174, field_178, field_17c, field_180;
+	dword field_184, field_188, field_18c, field_190, field_194;
+	long (__stdcall *decode_block)(s_decoder *decoder, dword *size);   // 0x198
+	long (__stdcall *read_values)(s_decoder *decoder, s_channel *channels, dword *size);   // 0x19c
+};
+
+// the interface to the parser
+long __stdcall function_38a0c5(s_decoder_handle **out, void *context, data_callback read, word version, word block_samples,
 	word sample_rate, word channels, word byte_rate, word block_size, word options, dword field_28);
-long __stdcall function_38a13f(s_decoder **decoder);
-long __stdcall function_38a16b(s_decoder *decoder);
-long __stdcall function_38a189(s_decoder *decoder);
-long __stdcall function_38a1a7(s_decoder *decoder);
-long __stdcall function_38a1cc(s_decoder *decoder, word *count, short *to, dword size);
+long __stdcall function_38a13f(s_decoder_handle **handle);
+long __stdcall function_38a16b(s_decoder_handle *handle);
+long __stdcall function_38a189(s_decoder_handle *handle);
+long __stdcall function_38a1a7(s_decoder_handle *handle);
+long __stdcall function_38a1cc(s_decoder_handle *handle, word *count, short *to, dword size);
 dword __stdcall function_3901a2(float value);
+
+void __stdcall function_38a1f6(s_decoder *decoder);
+s_decoder *__stdcall function_38a21a(dword, dword);
+void __stdcall function_38a2d3(s_codec *codec);
+long __stdcall function_38a4af(s_decoder *decoder);
+long __stdcall function_38a4e3(s_decoder *decoder);
+long __stdcall function_38a6bd(s_decoder *decoder, word *count);
+long __stdcall function_38a855(s_decoder *decoder, word *count, short *to, dword size);
+long __stdcall function_38a886(s_decoder *decoder, dword *size);
+long __stdcall function_38aaef(s_decoder *decoder, long size, long first, long second);
+long __stdcall function_38abac(s_decoder *decoder, dword *size);
+long __stdcall function_38ae2a(byte **data, dword *size, void *context, byte *copy);
+long __stdcall function_38ae77(s_decoder *decoder, dword version, dword block_samples, dword sample_rate, word channels,
+	dword byte_rate, dword block_size, word options, dword field_28, data_callback read, void *context, dword *out);
+long __stdcall function_38b086(long sample_rate, dword bit_rate, long channels, long version);
+
+dword function_38b17f(void);
+void __stdcall function_38b182(dword, dword, dword);
+void *__stdcall function_38b185(dword size);
+void __stdcall function_38b192(void *memory);
+s_codec *function_38b19f(void);
+void __stdcall function_38b43f(s_codec *codec);
+float __stdcall function_38c0d5(dword);
+long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size);
+void __stdcall function_38c519(dword, dword, s_channel *channel, dword);
+void __stdcall function_38c557(float *spectrum, long count, s_channel *channel, dword);
+void __stdcall function_38c773(s_codec *codec, word *count);
+long __stdcall function_38ca58(s_codec *codec, word *count, short *to, dword size);
+long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
+	dword byte_rate, dword block_size, word options, dword field_28);
+void __stdcall function_38ce1a(s_bit_reader *bits, dword has_packet_headers);
+void __stdcall function_38ce55(s_bit_reader *bits);
+long __stdcall function_38ce6e(s_bit_reader *bits, dword *left);
+void __stdcall function_38cffa(s_bit_reader *bits);
+long __stdcall function_38d1cd(s_bit_reader *bits, long count);
+void __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long);
+long __stdcall function_38fb92(s_decoder *decoder, dword *size);
+void function_38d059(void);
+void function_38d0da(void);
+void function_38f46b(void);
+long __stdcall function_390118(s_decoder *decoder, s_channel *channels, dword *size);
+long __stdcall function_390138(s_decoder *decoder, s_channel *channels, dword *size);
 
 #ifdef __cplusplus
 }

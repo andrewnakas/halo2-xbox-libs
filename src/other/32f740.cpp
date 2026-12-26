@@ -32,12 +32,12 @@ void c_connections::connect_32f7c0(c_heap *new_heap, c_new_pages *pages, c_cache
 {
 	if (!active)
 	{
+		active = true;
 		heap = new_heap;
 		new_pages = pages;
 		parent = new_parent;
 		private_find = new_private;
 		public_find = new_public;
-		active = true;
 	}
 	else if (public_find != new_public || new_pages != pages || parent != new_parent)
 		report_failure_32ae60("Sharing violation in UpdateConnections", true);

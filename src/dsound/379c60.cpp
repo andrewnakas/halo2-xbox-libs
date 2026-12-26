@@ -1,8 +1,7 @@
 // The sound library: locks, reference counts, unit conversion, the calls into the 3-D sound functions the title registered,
 // and the methods of the device, of buffers and of streams that take the library's lock.
-// @flags /O1 /Oi
+// @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
-#pragma auto_inline(off)
 
 extern "C" void *memcpy(void *, const void *, unsigned int);
 extern "C" double log10(double);

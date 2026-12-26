@@ -51,7 +51,6 @@ public:
 	~c_library_lock() { if (locked) RtlLeaveCriticalSection(&data_386b18); }
 };
 
-// (assembly is inlined only if it stands before any `#pragma auto_inline(off)`)
 inline byte current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
 inline dword current_dpc() { __asm mov eax, fs:[0x58] }
 
@@ -335,7 +334,7 @@ public:
 	s_segment *segments;          // 0xd8
 	dword segment_count;          // 0xdc
 
-	c_buffer_settings() {}        // the bodies are written out because generated ones are not inlined
+	c_buffer_settings() {}
 	virtual ~c_buffer_settings();
 	HRESULT function_37a68d(dword count, const s_segment *segments);
 	void function_37c1b3(dword start, dword length);

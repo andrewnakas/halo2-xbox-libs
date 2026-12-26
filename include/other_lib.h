@@ -210,13 +210,6 @@ struct c_thread_safe                    // 0x24 bytes
 	bool release_global_32ece0(bool force);
 
 	bool must_lock() { return active && GetCurrentThreadId() != engaged_by; }
-	void claim(c_spinlock *other) { if (must_lock()) other->claim(); }
-	void release(c_spinlock *other) { if (must_lock()) other->release(); }
-	void claim_exclusive(c_sharelock *other) { if (must_lock()) other->claim_exclusive(); }
-	void claim_shared(c_sharelock *other) { if (must_lock()) other->claim_shared(); }
-	void upgrade(c_sharelock *other) { if (must_lock()) other->upgrade(); }
-	void release_exclusive(c_sharelock *other) { if (must_lock()) other->release_exclusive(); }
-	void release_shared(c_sharelock *other) { if (must_lock()) other->release_shared(); }
 };
 // @symbol ??0c_thread_safe@@QAE@_N@Z 0x32ec10
 // @symbol ??1c_thread_safe@@QAE@XZ 0x32ed60
@@ -235,6 +228,38 @@ struct c_area_source
 // @symbol ??1c_area_source@@UAE@XZ 0x329e10
 // @symbol ??_Gc_area_source@@UAEPAXI@Z 0x329e20
 // @symbol ??_7c_area_source@@6B@ 0x41661c
+
+// ---- processor cache lines
+
+extern bool data_462cc0;                // the processor has prefetch instructions
+
+inline void prefetch(void *address)
+{
+	if (data_462cc0)
+	{
+		__asm
+		{
+			mov eax, address
+			prefetcht0 [eax]
+		}
+	}
+}
+
+inline void prefetch_block(void *address, long size)
+{
+	if (data_462cc0)
+	{
+		for (; size > 0; size -= 0x20)
+		{
+			__asm
+			{
+				mov eax, address
+				prefetchnta [eax]
+			}
+			address = (byte *)address + 0x20;
+		}
+	}
+}
 
 // ---- lists
 
@@ -296,7 +321,7 @@ struct c_page : c_find_link             // 0x3c bytes and the bit map
 	c_list public_link;             // 0x18
 	byte *address;                  // 0x20
 	long size;                      // 0x24
-	volatile long version;          // 0x28
+	long version;                   // 0x28
 	short allocated;                // 0x2c
 	short available;                // 0x2e
 	short first_free;               // 0x30
@@ -317,9 +342,18 @@ struct c_page : c_find_link             // 0x3c bytes and the bit map
 	void *new_allocation_32f500(bool divided);
 	bool walk_32f5d0(s_allocation *allocation, c_find *find);
 
-	static c_page *from_new_page_link(c_list *link) { return link == 0 ? 0 : (c_page *)((byte *)link - 8); }
-	static c_page *from_private_link(c_list *link) { return link == 0 ? 0 : (c_page *)((byte *)link - 0x10); }
-	static c_page *from_public_link(c_list *link) { return link == 0 ? 0 : (c_page *)((byte *)link - 0x18); }
+	static c_page *from_link(c_list *link, long offset)
+	{
+		c_page *page;
+		if (link != 0)
+			page = (c_page *)((byte *)link - offset);
+		else
+			page = 0;
+		return page;
+	}
+	static c_page *from_new_page_link(c_list *link) { return from_link(link, 0x8); }
+	static c_page *from_private_link(c_list *link) { return from_link(link, 0x10); }
+	static c_page *from_public_link(c_list *link) { return from_link(link, 0x18); }
 };
 // @symbol ??0c_page@@QAE@PAXPAUc_cache@@J1J@Z 0x32f0d0
 // @symbol ??1c_page@@QAE@XZ 0x32f6e0
@@ -413,6 +447,17 @@ struct c_cache : c_bucket               // 0x88 bytes
 	c_cache(long allocation_size, long cache_size, long chunk_size, long page_size, bool recycle, c_thread_safe *thread_safe);
 	~c_cache();
 
+	__forceinline void claim() { if (thread_safe->must_lock()) spinlock.claim(); }
+	__forceinline void release() { if (thread_safe->must_lock()) spinlock.release(); }
+	void grow_fill()
+	{
+		if (fill < cache_size)
+		{
+			fill *= 2;
+			if (fill > cache_size)
+				fill = cache_size;
+		}
+	}
 	void create_tables_32e0f0();
 	void *create_data_page_32e160();
 	bool delete_allocation_32e1f0(void *address, c_page *page, long version);
@@ -425,6 +470,7 @@ struct c_cache : c_bucket               // 0x88 bytes
 	void release_space_32e6d0(long maximum_pages);
 	bool search_32e760(void *address);
 	bool truncate_32e840();
+	bool walk(s_allocation *allocation, c_find *find);
 	void update_32ea10(c_heap *heap, c_new_pages *new_pages, c_cache *parent, c_find *private_find, c_find *public_find);
 	bool delete_data_page_32eaa0(void *address);
 };
@@ -442,7 +488,7 @@ struct c_new_pages : c_environment, c_sizes // 0x50 bytes
 		c_list external;        // 0x4: pages with memory of their own
 		c_list free;            // 0xc
 		c_list internal;        // 0x14: pages inside pages of a larger cache
-		long vector_bytes;      // 0x1c
+		long vector_size;       // 0x1c
 	};
 
 	long special_used;              // 0x4
@@ -464,6 +510,9 @@ struct c_new_pages : c_environment, c_sizes // 0x50 bytes
 	c_new_pages(const long *sizes, c_area_source *source, long count, c_thread_safe *thread_safe);
 	~c_new_pages();
 
+	__forceinline void claim() { if (thread_safe->must_lock()) spinlock.claim(); }
+	__forceinline void release() { if (thread_safe->must_lock()) spinlock.release(); }
+	void *new_area(long mask, long size, bool commit);
 	void delete_page_32b2c0(c_page *page);
 	short find_group_32b400(short allocations);
 	void resize_blocks_32b430();
@@ -471,8 +520,8 @@ struct c_new_pages : c_environment, c_sizes // 0x50 bytes
 	void delete_all_32b850(bool recycle);
 	void *new_special_32ba90(long size);
 	bool walk_32bbb0(s_allocation *allocation, c_find *find);
-	void *verify_new_area(long mask, long size, bool commit);
 };
+inline bool c_cache::walk(s_allocation *allocation, c_find *find) { return new_pages->walk_32bbb0(allocation, find); }
 // @symbol ??0c_new_pages@@QAE@PBJPAUc_area_source@@JPAUc_thread_safe@@@Z 0x32b0e0
 // @symbol ??1c_new_pages@@QAE@XZ 0x32bd20
 // @symbol ??_Gc_new_pages@@QAEPAXI@Z 0x32a7d0
@@ -484,7 +533,7 @@ struct c_find : c_environment, c_sizes  // 0x7c bytes
 	struct s_lookaside { dword address; c_page *page; };
 
 	long hash_size;                 // 0x4
-	dword hash_mask;                // 0x8
+	long hash_mask;                 // 0x8
 	long hash_shift;                // 0xc
 	bool shared;                    // 0x10: the table of all heaps, pages hang in it by their public link
 	bool can_grow;                  // 0x11
@@ -492,7 +541,7 @@ struct c_find : c_environment, c_sizes  // 0x7c bytes
 	dword single_mask;              // 0x18
 	dword page_mask;                // 0x1c
 	long lookaside_use;             // 0x20
-	dword lookaside_mask;           // 0x24
+	long lookaside_mask;            // 0x24
 	long lookaside_shift;           // 0x28
 	long lookaside_threshold;       // 0x2c
 	c_list *hash;                   // 0x30
@@ -507,6 +556,16 @@ struct c_find : c_environment, c_sizes  // 0x7c bytes
 	c_find(long hash_size, long lookaside_size, long threshold, bool shared, bool can_grow, c_area_source *source, c_thread_safe *thread_safe);
 	~c_find();
 
+	__forceinline void claim_exclusive() { if (thread_safe->must_lock()) sharelock.claim_exclusive(); }
+	__forceinline void claim_shared() { if (thread_safe->must_lock()) sharelock.claim_shared(); }
+	__forceinline void upgrade() { if (thread_safe->must_lock()) sharelock.upgrade(); }
+	__forceinline void release_exclusive() { if (thread_safe->must_lock()) sharelock.release_exclusive(); }
+	__forceinline void release_shared() { if (thread_safe->must_lock()) sharelock.release_shared(); }
+	void clear_lookaside() { lookaside_use = 0; }
+
+	c_list *get_list(void *address) { return &hash[((dword)address * 0xb0b38edb >> hash_shift) & hash_mask]; }
+	s_lookaside *get_lookaside(dword address) { return &lookaside[(address * 0xb0b38edb >> lookaside_shift) & lookaside_mask]; }
+	bool find_lookaside(void *address, c_page **page);
 	void delete_page_32cff0(c_page *page);
 	bool known_32d140(void *address, c_cache *top_cache);
 	void insert_lookaside_32d1f0(void *address, c_page *page, long version);
@@ -573,6 +632,3 @@ struct c_heap : c_environment, c_sizes  // 0x58 bytes
 // @symbol ??1c_heap@@QAE@XZ 0x32c3e0
 // @symbol ??_Gc_heap@@QAEPAXI@Z 0x32a7b0
 // @symbol ??_Gc_thread_safe@@QAEPAXI@Z 0x32a830
-
-// the environment of the processor says that prefetch instructions exist
-extern bool data_462cc0;

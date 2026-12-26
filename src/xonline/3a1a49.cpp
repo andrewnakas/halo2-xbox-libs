@@ -418,45 +418,52 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	HRESULT result;
 	byte data[0x5c0];
 	dword size = sizeof(data);
-	char serial[12];
-	byte key[16];
+	struct { dword a; char serial[20]; byte key[24]; } identity;
 	byte digest[20];
 	s_user user;
 	long unknown = 0;
 
-	if (FAILED(function_3a0bc4(serial)))
+	if (FAILED(function_3a0bc4(identity.serial)))
 		unknown = 1;
 	if (XboxHardwareInfo.flags & 2)
 		unknown = 1;
 	dword type, type_size;
-	if (!unknown && memcmp(XboxHDKey, data_56aec4, 16) != 0 && function_2d6f9c(0x102, &type, key, 16, &type_size) == 0)
+	if (!unknown)
 	{
-		byte cipher[0x104];
-		function_2d6f96(data_56ae44, 16, XboxHDKey, 16, 0, 0, digest);
-		function_36d1ee(cipher, 20, digest);
-		function_36d1e8(cipher, 16, key);
+		if (memcmp(XboxHDKey, data_56aec4, 16) == 0 || function_2d6f9c(0x102, &type, identity.key, 16, &type_size) != 0)
+			unknown = 1;
+		else
+		{
+			byte cipher[0x104];
+			function_2d6f96(data_56ae44, 16, XboxHDKey, 16, 0, 0, digest);
+			function_36d1ee(cipher, 20, digest);
+			function_36d1e8(cipher, 16, identity.key);
+		}
 	}
-	else
+	if (unknown)
 	{
-		if ((*(s_certificate **)0x10118)->domain == 0)
+		if ((*(s_certificate **)0x10118)->domain != 0)
+		{
+		s_network_address address;
+		function_3cd17d(&address);
+		function_2d6f96(this->serial, 12, address.ethernet, 6, 0, 0, digest);
+		for (dword i = 0; i < 12; i++)
+			identity.serial[i] = digest[i] % 10 + '0';
+		identity.serial[9] = '9';
+		identity.serial[8] = '9';
+		memcpy(identity.key, data_56aea0, 16);
+		}
+		else
 		{
 			current->unknown_console = 1;
 			result = 0x80151905;
 			goto done;
 		}
-		s_network_address address;
-		function_3cd17d(&address);
-		function_2d6f96(this->serial, 12, address.ethernet, 6, 0, 0, digest);
-		for (dword i = 0; i < 12; i++)
-			serial[i] = digest[i] % 10 + '0';
-		serial[9] = '9';
-		serial[8] = '9';
-		memcpy(key, data_56aea0, 16);
 	}
 
 	memset(&user, 0, sizeof(user));
-	memcpy(user.name, serial, 12);
-	memcpy(user.key, key, 16);
+	memcpy(user.name, identity.serial, 12);
+	memcpy(user.key, identity.key, 16);
 	memcpy(user.realm, "MACS.XBOX.COM", 14);
 	if (task->ticket == 0)
 	{
@@ -473,30 +480,26 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	{
 		current->no_memory = 1;
 		result = 0x80150008;
+		goto done;
 	}
-	else
+	s_address address;
+	address.family = 2;
+	address.address = task->addresses->list[task->attempt % task->addresses->count];
+	address.port = 0x5800;
+	s_buffer buffer;
+	buffer.size = size;
+	buffer.data = data;
+	task->send.event = task->event;
+	if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 	{
-		s_address address;
-		address.family = 2;
-		address.address = task->addresses->list[task->attempt % task->addresses->count];
-		address.port = 0x5800;
-		s_buffer buffer;
-		buffer.size = size;
-		buffer.data = data;
-		task->send.event = task->event;
-		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
-		{
-			current->machine_state = 4;
-			current->error = function_3cd718();
-			result = 0x80151906;
-		}
-		else
-		{
-			current->machine_state = 1;
-			task->deadline = function_3314b0() + data_4653ec[task->attempt];
-			function_3cf990(task->timer, task->event, data_4653ec[task->attempt]);
-		}
+		current->machine_state = 4;
+		current->error = function_3cd718();
+		result = 0x80151906;
+		goto done;
 	}
+	current->machine_state = 1;
+	task->deadline = function_3314b0() + data_4653ec[task->attempt];
+	function_3cf990(task->timer, task->event, data_4653ec[task->attempt]);
 done:
 	return result;
 }
@@ -734,9 +737,10 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 {
 	HRESULT result;
 	int64 now;
-	for (;;)
+	long again;
+	do
 	{
-		long again = 0;
+		again = 0;
 		switch (task->state)
 		{
 		case 2:
@@ -745,7 +749,8 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			if (ticket_file_state != 2 && ticket_file_state != 4)
 			{
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			current->ticket_cache = 1;
 			task->ticket = (s_ticket *)function_3c20f9(sizeof(s_ticket), 0x2014);
@@ -764,94 +769,117 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			task->query.data_size = 0x4b8;
 			task->query.data = task->ticket->saved;
 			task->query.key = task->ticket;
-			if (FAILED(function_3c048b(ticket_file, &task->query)) || !task->query.found)
+			if (SUCCEEDED(function_3c048b(ticket_file, &task->query)) && task->query.found)
+			{
+				function_3303f3(&now);
+				if (task->ticket->end >= now)
+				{
+					if (task->query.pending)
+					{
+						task->state = FAILED(function_3c0936(ticket_file, ticket_file_task, &task->query)) ? 4 : 3;
+						again = 1;
+					}
+					else if (function_3a1308(task->ticket->key, task->ticket->digest))
+					{
+						s_ticket *ticket = task->ticket;
+						if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+						{
+							if (task->cache_only)
+							{
+								task->state = 4;
+								again = 1;
+							}
+							else
+							{
+								task->ticket = 0;
+								task->old_ticket = ticket;
+								current->ticket_cache = 0;
+								task->state = 5;
+								again = 1;
+							}
+						}
+						else if (task->cache_only)
+						{
+							current->ticket_cache = 2;
+							task->cached = 1;
+							task->result = 0x1500f0;
+						}
+						else
+						{
+							current->ticket_cache = 0;
+							task->state = 5;
+							again = 1;
+						}
+					}
+					else
+					{
+						function_3c0540(ticket_file, &task->query);
+						task->state = 4;
+						again = 1;
+					}
+				}
+				else
+				{
+					function_3c0540(ticket_file, &task->query);
+					task->state = 4;
+					again = 1;
+				}
+			}
+			else
 			{
 				task->state = 4;
 				again = 1;
 			}
-			else
-			{
-				function_3303f3(&now);
-				if (task->ticket->end < now)
-				{
-					function_3c0540(ticket_file, &task->query);
-					task->state = 4;
-					continue;
-				}
-				if (task->query.pending)
-				{
-					task->state = FAILED(function_3c0936(ticket_file, ticket_file_task, &task->query)) ? 4 : 3;
-					continue;
-				}
-				if (!function_3a1308(task->ticket->key, task->ticket->digest))
-				{
-					function_3c0540(ticket_file, &task->query);
-					task->state = 4;
-					continue;
-				}
-				s_ticket *ticket = task->ticket;
-				if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
-				{
-					if (task->cache_only)
-					{
-						task->state = 4;
-						continue;
-					}
-					task->ticket = 0;
-					task->old_ticket = ticket;
-				}
-				else if (task->cache_only)
-				{
-					current->ticket_cache = 2;
-					task->cached = 1;
-					task->result = 0x1500f0;
-					break;
-				}
-				current->ticket_cache = 0;
-				task->state = 5;
-				continue;
-			}
-			if (again)
-				continue;
 			break;
 		case 3:
 			result = function_3b065b(ticket_file_task);
 			if (result == 0x1500f0)
 			{
-				if (!function_3a1308(task->ticket->key, task->ticket->digest))
+				if (function_3a1308(task->ticket->key, task->ticket->digest))
+				{
+					function_3303f3(&now);
+					s_ticket *ticket = task->ticket;
+					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					{
+						if (task->cache_only)
+						{
+							task->state = 4;
+							again = 1;
+						}
+						else
+						{
+							task->ticket = 0;
+							task->old_ticket = ticket;
+							current->ticket_cache = 0;
+							task->state = 5;
+							again = 1;
+						}
+					}
+					else if (task->cache_only)
+					{
+						current->ticket_cache = 2;
+						task->cached = 1;
+						task->result = 0x1500f0;
+						ticket_file_dirty = 1;
+					}
+					else
+					{
+						current->ticket_cache = 0;
+						task->state = 5;
+						again = 1;
+					}
+				}
+				else
 				{
 					function_3c0540(ticket_file, &task->query);
 					task->state = 4;
-					continue;
+					again = 1;
 				}
-				function_3303f3(&now);
-				s_ticket *ticket = task->ticket;
-				if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
-				{
-					if (task->cache_only)
-					{
-						task->state = 4;
-						continue;
-					}
-					task->ticket = 0;
-					task->old_ticket = ticket;
-				}
-				else if (task->cache_only)
-				{
-					current->ticket_cache = 2;
-					task->cached = 1;
-					task->result = 0x1500f0;
-					ticket_file_dirty = 1;
-					break;
-				}
-				current->ticket_cache = 0;
-				task->state = 5;
-				continue;
 			}
-			if (FAILED(result))
+			else if (FAILED(result))
 			{
 				task->state = 4;
-				continue;
+				again = 1;
 			}
 			break;
 		case 4:
@@ -882,10 +910,9 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			else
 				again = 1;
 			task->state = 7;
-			if (again)
-				continue;
 			break;
 		case 7:
+			result = 0;
 			if (task->request != 0)
 			{
 				result = function_3a174c(task->request);
@@ -906,31 +933,37 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 						task->ticket = 0;
 					}
 				}
-				else if (FAILED(result))
-				{
-					if (task->user > user_count && result == 0x80151908)
-						result = 0x80151914;
-					task->result = result;
-					break;
-				}
 			}
-			if (task->request != 0)
-				break;
-			if (task->user == user_count)
+			if (SUCCEEDED(result))
 			{
-				result = function_3a1ad1(1, task->ticket, &task->machine, task->event, &task->request);
-				if (FAILED(result))
+				if (task->request == 0)
 				{
-					task->result = result;
-					break;
+					if (task->user == user_count)
+					{
+						result = function_3a1ad1(1, task->ticket, &task->machine, task->event, &task->request);
+						if (FAILED(result))
+						{
+							task->result = result;
+							break;
+						}
+						task->ticket = 0;
+						task->user++;
+					}
+					else
+					{
+						task->state = 99;
+						task->result = 0x1500f0;
+						again = 1;
+					}
 				}
-				task->ticket = 0;
-				task->user++;
-				break;
 			}
-			task->state = 99;
-			task->result = 0x1500f0;
-			continue;
+			else
+			{
+				if (task->user > user_count && result == 0x80151908)
+					result = 0x80151914;
+				task->result = result;
+			}
+			break;
 		case 99:
 			if (task->result == 0x1500f0 && !task->cached && !task->saved &&
 				(ticket_file_state == 2 || ticket_file_state == 4 || ticket_file_state == 6))
@@ -946,8 +979,8 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			}
 			break;
 		}
-		break;
 	}
+	while (again);
 	if (task->result != 0)
 	{
 		task->state = 99;
@@ -970,26 +1003,33 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 
 HRESULT c_client::function_3a2a72(const s_machine *machine, dword cache_only, void *event, s_console_task **out)
 {
+	HRESULT result;
 	*out = 0;
 	s_console_task *task = (s_console_task *)function_3c20f9(sizeof(s_console_task), 0x2017);
 	if (task == 0)
 	{
-		current->no_memory = 1;
-		*out = 0;
-		return 0x80150008;
+	current->no_memory = 1;
+	result = 0x80150008;
+	goto done;
 	}
-	function_3b064a(task);
-	task->result = 0;
-	task->event = event;
-	task->state = 7;
-	task->run = &c_client::function_3a23e4;
-	task->cleanup = &c_client::function_3a0e21;
-	task->cache_only = cache_only;
-	task->machine = *machine;
-	task->state = 2;
-	function_3a23e4(task);
-	*out = task;
-	return 0;
+function_3b064a(task);
+task->result = 0;
+task->event = event;
+task->state = 7;
+task->run = &c_client::function_3a23e4;
+task->cleanup = &c_client::function_3a0e21;
+task->cache_only = cache_only;
+task->machine = *machine;
+task->state = 2;
+function_3a23e4(task);
+*out = task;
+result = 0;
+done:
+if (FAILED(result))
+{
+*out = 0;
+}
+return result;
 }
 
 HRESULT c_client::function_3a2b04(s_services_task *task)
@@ -1043,8 +1083,10 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			current->services_lookup = 2;
 		}
 	}
-	for (;;)
+	long again;
+	do
 	{
+		again = 0;
 		switch (task->state)
 		{
 		case 2:
@@ -1053,7 +1095,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			if (services_file_state != 2 && services_file_state != 4)
 			{
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			current->services_cache = 1;
 			memset(&task->query, 0, sizeof(task->query));
@@ -1063,25 +1106,29 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			if (FAILED(function_3c048b(services_file, &task->query)) || !task->query.found)
 			{
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			function_3303f3(&now);
 			if (task->ticket->end < now)
 			{
 				function_3c0540(services_file, &task->query);
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			if (task->query.pending)
 			{
 				task->state = FAILED(function_3c0936(services_file, services_file_task, &task->query)) ? 4 : 3;
-				continue;
+				again = 1;
+				break;
 			}
 			if (!function_3a1308(task->ticket->key, task->ticket->digest))
 			{
 				function_3c0540(services_file, &task->query);
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			{
 				s_services_ticket *ticket = task->ticket;
@@ -1090,7 +1137,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					if (task->cache_only)
 					{
 						task->state = 4;
-						continue;
+						again = 1;
+						break;
 					}
 					s_services_ticket *new_ticket = task->new_ticket;
 					task->new_ticket = 0;
@@ -1106,8 +1154,9 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				}
 				current->services_cache = 0;
 				task->state = 5;
-				continue;
+				again = 1;
 			}
+			break;
 		case 3:
 			result = function_3b065b(services_file_task);
 			if (result == 0x1500f0)
@@ -1116,7 +1165,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				{
 					function_3c0540(services_file, &task->query);
 					task->state = 4;
-					continue;
+					again = 1;
+					break;
 				}
 				s_services_ticket *ticket = task->ticket;
 				if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
@@ -1124,7 +1174,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					if (task->cache_only)
 					{
 						task->state = 4;
-						continue;
+						again = 1;
+						break;
 					}
 					s_services_ticket *new_ticket = task->new_ticket;
 					task->new_ticket = 0;
@@ -1141,12 +1192,14 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				}
 				current->services_cache = 0;
 				task->state = 5;
-				continue;
+				again = 1;
+				break;
 			}
 			if (FAILED(result))
 			{
 				task->state = 4;
-				continue;
+				again = 1;
+				break;
 			}
 			break;
 		case 4:
@@ -1203,7 +1256,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					{
 						task->refused++;
 						task->state = 5;
-						continue;
+						again = 1;
+						break;
 					}
 					current->services_state = 3;
 					current->error = result;
@@ -1249,7 +1303,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					current->services_state = 2;
 					task->result = 0x1500f0;
 					task->state = 99;
-					continue;
+					again = 1;
+					break;
 				}
 			}
 			else if (FAILED(result))
@@ -1306,8 +1361,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			}
 			break;
 		}
-		break;
 	}
+	while (again);
 	if (task->result != 0)
 	{
 		task->state = 99;

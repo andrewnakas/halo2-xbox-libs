@@ -51,16 +51,33 @@ struct s_irql
 	void lower() { KfLowerIrql(value); }
 };
 
-inline void link_remove(LIST_ENTRY *entry)
-{
-	LIST_ENTRY *next = entry->Flink;
-	LIST_ENTRY *previous = entry->Blink;
-	previous->Flink = next;
-	next->Blink = previous;
-}
-
-// a macro: retail stores Blink through the owner, not through a pointer to the entry
+// macros: retail reaches a link inside a structure through the structure, not through a pointer to the link
 #define LINK_INITIALIZE(head) ((head)->Flink = (head)->Blink = (head))
+#define LINK_REMOVE(entry) \
+	{ \
+		LIST_ENTRY *next_ = (entry)->Flink; \
+		LIST_ENTRY *previous_ = (entry)->Blink; \
+		previous_->Flink = next_; \
+		next_->Blink = previous_; \
+	}
+#define LINK_INSERT_FIRST(head, entry) \
+	{ \
+		LIST_ENTRY *head_ = (head); \
+		LIST_ENTRY *next_ = head_->Flink; \
+		(entry)->Flink = next_; \
+		(entry)->Blink = head_; \
+		next_->Blink = (entry); \
+		head_->Flink = (entry); \
+	}
+#define LINK_INSERT_LAST(head, entry) \
+	{ \
+		LIST_ENTRY *head_ = (head); \
+		LIST_ENTRY *previous_ = head_->Blink; \
+		(entry)->Flink = head_; \
+		(entry)->Blink = previous_; \
+		previous_->Flink = (entry); \
+		head_->Blink = (entry); \
+	}
 
 struct s_overlapped               // the caller's request block
 {
@@ -109,6 +126,13 @@ struct s_timer
 	s_timer *previous;            // 0x4
 	dword time;                   // 0x8
 	timer_callback callback;      // 0xc
+
+	void initialize(timer_callback function)
+	{
+		time = 0xffffffff;
+		next = 0;
+		callback = function;
+	}
 };
 
 struct s_packet                   // the header of every packet buffer
@@ -119,10 +143,17 @@ struct s_packet                   // the header of every packet buffer
 	dword flags;                  // 0x8
 	s_packet *next;               // 0xc
 	packet_callback release;      // 0x10
-	LIST_ENTRY link;              // 0x14
-	byte unknown_1c[8];
+	union
+	{
+		LIST_ENTRY link;          // 0x14: in s_socket::sending
+		byte timer_data[0x10];    // 0x14: a s_timer
+	};
 	long references;              // 0x24
 
+	__forceinline long has_datagram() const { return (flags & 7) == 3 || (flags & 7) == 6; }
+	__forceinline long has_stream() const { return (flags & 7) == 2 || (flags & 7) == 5; }
+	s_timer *timer() { return (s_timer *)timer_data; }
+	void function_3cfd9b(dword *size, dword *padding, dword *common, dword *extra, dword *rest, byte *code, byte *units);
 	byte *function_3d03ea();
 	byte *function_3d03fe();
 	void function_3d040e(word source, word destination);
@@ -176,6 +207,10 @@ struct s_ip_address               // in network order: the low byte is the first
 	dword value;
 
 	__declspec(noinline) s_ip_address() {}
+	__forceinline long class_a() const { return (value & 0x80) == 0; }
+	__forceinline long class_b() const { return (value & 0xc0) == 0x80; }
+	__forceinline long class_c() const { return (value & 0xe0) == 0xc0; }
+	__forceinline long multicast() const { return (value & 0xf0) == 0xe0; }
 	bool host_or_none() const { return value == 0 || (value & 0xff) != 0; }
 	void function_3d05e3(dword *mask);
 	long function_3d0846();
@@ -239,7 +274,7 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 	void function_3cd7e7(dword mask, dword bits);
 	s_socket *function_3dd8e5();
 	long waits() { return function_3dd8e5() != 0; }
-	bool connected() { return (flags & _socket_connected) != 0; }
+	__forceinline long closed_status() { return FAILED(status) ? status : NET_ERROR(0x274a); }
 
 	void set(dword bits) { function_3cd7e7(0xffffffff, bits); }
 	void clear(dword bits) { function_3cd7e7(~bits, 0); }
@@ -277,6 +312,7 @@ struct s_received                 // data waiting in a datagram socket
 	byte data[1];                 // 0x14
 };
 
+#define BLOCK_OF_LINK(entry) ((s_heap_block *)((byte *)(entry) - 8))
 #define PACKET_OF_LINK(entry) ((s_packet *)((byte *)(entry) - 0x14))
 
 struct s_select_entry             // 0x14 bytes
@@ -302,14 +338,15 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 	dword end_magic;              // 0x1e8
 };
 
-struct s_heap_block               // 32 bytes units, header 8 bytes
+struct s_heap_block               // 32 bytes, the unit of the heap; a block is one or more of them
 {
-	byte unused;
+	byte unused;                  // bytes at the end that were not asked for
 	byte used;                    // 0x1
 	word tag;                     // 0x2
-	word size;                    // 0x4
+	word size;                    // 0x4: in units
 	word previous_size;           // 0x6
-	LIST_ENTRY link;              // 0x8
+	LIST_ENTRY link;              // 0x8: of a free block; the data starts here
+	byte unknown_10[16];
 };
 
 // the network adapter; the functions behind the table are 3d6660, 3d6671, 3d66b3, 3d603f
@@ -370,7 +407,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	dword unknown_d4c;
 
 	void *operator new(unsigned int size);
-	__forceinline c_stack() {}
+	c_stack();
 	bool started() { return this != 0 && winsock_count > 0; }
 	__forceinline long start_error() { return this == 0 || winsock_count <= 0 ? k_error_not_started : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list
@@ -455,6 +492,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3d087b(void *parameters);
 	void function_3d0a14();
 	void function_3d0a25(s_packet *packet);
+	void function_3d0a59(s_timer *timer);
 	void function_3d0a69(void *);
 	long function_3d0a95(void *id, void *key);
 	byte *function_3d0abc(const void *id);
@@ -545,6 +583,22 @@ long __stdcall function_3cfb30(s_settings *settings);
 long __stdcall function_3cfbdc(s_settings *settings);
 long __stdcall function_3cfc76(long, long);
 void __stdcall function_3dcfe2(LARGE_INTEGER *counter);
+void __stdcall function_3d0003(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *out, dword out_size);
+long __stdcall function_3d0043(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *digest, dword digest_size);
+dword __stdcall function_3dd082(void *buffer, dword size);
+long __stdcall function_3cd0aa(void *settings, dword);
+
+// imports of the kernel that are called through small jumps
+void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);
+void __stdcall XcSHAUpdate_2d6f8a(void *context, const void *data, dword size);
+void __stdcall XcSHAInit_2d6f90(void *context);
+void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
+void __stdcall XcRC4Crypt_36d1e8(void *state, dword size, void *data);
+void __stdcall XcRC4Key_36d1ee(void *state, dword key_size, const void *key);
+void __stdcall XcBlockCryptCBC_36d1f4(dword cipher, dword size, void *out, const void *in, const void *table, dword encrypt, void *feedback);
+void __stdcall XcKeyTable_36d1fa(dword cipher, void *table, const void *key);
+void __stdcall XcDESKeyParity_36d200(void *key, dword size);
+
 dword __stdcall function_3cd695(const s_buffer *buffers, dword count);
 
 // 0 or the thread's error code for a status

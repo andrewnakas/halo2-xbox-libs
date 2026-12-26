@@ -62,10 +62,7 @@ HRESULT CRemoteTalker::SubmitIncomingVoicePacket(void *data, DWORD size)
 	HRESULT result = 0;
 	DWORD count = size / 10;
 	for (DWORD i = 0; i < count; i++)
-	{
-		result = queue->InputProcess((byte *)data);
-		data = (byte *)data + 10;
-	}
+		result = queue->InputProcess((byte *)data + i * 10);
 	return result;
 }
 

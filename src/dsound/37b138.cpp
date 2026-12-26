@@ -1,6 +1,6 @@
 // The sound library: methods of buffers and streams that take the library's lock, the functions the title calls,
-// loading the effects image, effect parameters, mix bins and output of a voice, the 3-D parameters of a voice.
-// @flags /O1 /Oi
+// loading the effects image, effect parameters, the output of a voice, the 3-D parameters of a voice.
+// @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
 extern "C"
@@ -24,7 +24,6 @@ extern "C"
 
 inline dword parameters_size() { return sizeof(((s_reverb_program *)0)->parameters); }
 
-#pragma auto_inline(off)
 // @symbol __CIpow 0x372d48
 // @symbol __CIsinh 0x372d2c
 
@@ -498,48 +497,7 @@ HRESULT __stdcall function_37ba6f(dword effect, const s_effect_description *desc
 	return result;
 }
 
-// ---- mix bins and output
-
-extern s_mixbins data_38589c;     // for voices placed in space
-extern s_mixbins data_38577c;     // none
-extern s_mixbins *data_38576c[];  // by the number of channels / 2
-
-void c_voice_settings::function_37bc89(const s_mixbins *in)
-{
-	if (!in)
-	{
-		if (flags & 0x200010)
-			in = &data_38589c;
-		else if (output)
-			in = &data_38577c;
-		else
-			in = data_38576c[format.channels >> 1];
-	}
-	for (dword i = 0; i < in->count; i++)
-	{
-		mixbins[i] = (byte)in->entries[i].mixbin;
-		volumes[mixbins[i]] = in->entries[i].volume;
-	}
-	mixbin_count = in->count;
-	if (output && (output->buffer_settings->flags & 0x82000))
-		function_37a500(output->buffer_settings->input_mixbin);
-	if (flags & 0x10)
-	{
-		if (mixbin_count >= 5 && mixbins[4] == 2)
-		{
-			if (!(voice_3d->flags & 2))
-			{
-				voice_3d->flags |= 2;
-				voice_3d->dirty |= 0x4000000;
-			}
-		}
-		else if (voice_3d->flags & 2)
-		{
-			voice_3d->flags &= ~2;
-			voice_3d->dirty |= 0x4000000;
-		}
-	}
-}
+// ---- the output of a voice
 
 void c_voice_settings::function_37bd54(c_buffer *new_output)
 {

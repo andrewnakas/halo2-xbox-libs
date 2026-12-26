@@ -419,7 +419,10 @@ HRESULT c_client::function_3a0904(dword *heap_size)
 {
 	byte settings[0x1ec];
 
-	heap = HeapCreate(0, 0x1000, heap_size != 0 && *heap_size != 0 ? *heap_size : 0x20000);
+	if (heap_size != 0 && *heap_size != 0)
+		heap = HeapCreate(0, 0x1000, *heap_size);
+	else
+		heap = HeapCreate(0, 0x1000, 0x20000);
 	if (heap == 0)
 		return 0x8007000e;
 
@@ -752,22 +755,21 @@ long c_client::function_3a0fb8()
 	}
 	if (address.value != 0 && other)
 	{
-		switch (function_3cfbd1(address.value, single))
-		{
+	switch (function_3cfbd1(address.value, single))
+	{
 		case 0:
 		case 1:
-			result = 1;
+			return 1;
+		case 3:
+			result = 3;
 			break;
 		case 2:
 			result = 2;
 			break;
-		case 3:
-			result = 3;
-			break;
-		}
+	}
 	}
 	else
-		return 1;
+		result = 1;
 	return result;
 }
 
@@ -849,32 +851,25 @@ long __stdcall function_3a11ae() { return data_48480c->function_3a0fb8(); }
 
 struct s_feedback { dword words[2]; };
 
-// ciphers the block with the keys of all users, then with the key of the hard disk; the digest is of the plain block
-void c_client::function_3a11b9(byte *block, byte *digest)
+__forceinline void cipher_block(byte *block, const byte *secret, const byte *start, long encrypt)
 {
 	byte key[24];
 	byte table[0x180];
+	s_feedback feedback = *(const s_feedback *)start;
+	function_2d6f96(data_56ae6c, 16, secret, 16, 0, 0, key);
+	function_2d6f96(data_56ae58, 16, secret, 16, 0, 0, key + 4);
+	function_36d200(key, sizeof(key));
+	function_36d1fa(1, table, key);
+	function_36d1f4(1, 16, block, block, table, encrypt, &feedback);
+}
 
+// ciphers the block with the keys of all users, then with the key of the hard disk; the digest is of the plain block
+void c_client::function_3a11b9(byte *block, byte *digest)
+{
 	function_2d6f96(data_56ae8c, 16, block, 16, 0, 0, digest);
 	for (dword i = 0; i < user_count; i++)
-	{
-		const byte *secret = user_list[i]->key;
-		s_feedback feedback = *(const s_feedback *)data_56ae28;
-		function_2d6f96(data_56ae6c, 16, secret, 16, 0, 0, key);
-		function_2d6f96(data_56ae58, 16, secret, 16, 0, 0, key + 4);
-		function_36d200(key, sizeof(key));
-		function_36d1fa(1, table, key);
-		function_36d1f4(1, 16, block, block, table, 1, &feedback);
-	}
-	{
-		const byte *secret = XboxHDKey;
-		s_feedback feedback = *(const s_feedback *)data_56ae80;
-		function_2d6f96(data_56ae6c, 16, secret, 16, 0, 0, key);
-		function_2d6f96(data_56ae58, 16, secret, 16, 0, 0, key + 4);
-		function_36d200(key, sizeof(key));
-		function_36d1fa(1, table, key);
-		function_36d1f4(1, 16, block, block, table, 1, &feedback);
-	}
+		cipher_block(block, user_list[i]->key, data_56ae28, 1);
+	cipher_block(block, XboxHDKey, data_56ae80, 1);
 }
 
 // the way back; tells whether the digest fits

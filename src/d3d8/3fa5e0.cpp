@@ -31,26 +31,8 @@ extern "C" void __stdcall XMemFreeDefault(void *block, dword attributes);
 void __stdcall function_0122c0(void *block, dword attributes);
 void __stdcall function_401030(s_device *device, dword base);
 void __stdcall function_400fa0();
-void __stdcall function_3f6e10(dword flags);
-void __stdcall function_3f7ff0(dword index, const float *matrix);
 void __stdcall function_3f5f30(dword stage, dword type, dword value);
 void __stdcall function_3f5d20(dword stage, dword value);
-
-__forceinline push_dword *reserve_push(dword count)
-{
-	s_device *device = data_407488;
-	push_dword *push = device->put;
-	if (push + count < device->limit + 0x80)
-		return push;
-	dword size = data_408648;
-	dword wanted = data_408648 >> 1;
-	dword bytes = count * 4 + 0x204;
-	if (bytes > wanted)
-		wanted = bytes;
-	if (bytes > size)
-		size = bytes;
-	return function_3faae0(wanted, size);
-}
 
 HRESULT __stdcall function_3fa5e0(s_device *device)
 {
@@ -390,11 +372,6 @@ void __stdcall function_3face0(s_device *device)
 	}
 }
 
-__forceinline s_resource *parent_of(const s_resource *resource)
-{
-	return (resource->common & 0x70000) == 0x50000 ? ((const s_surface *)resource)->parent : 0;
-}
-
 // the device itself holds the resource, or its parent
 __forceinline bool is_set(const s_resource *resource)
 {
@@ -489,16 +466,131 @@ void __stdcall function_3faed0(dword type, dword start, dword count)
 	device->put = push + 6;
 }
 
-__forceinline void copy_indices(push_dword *push, const word *indices, dword count)
+// the copy loops are assembly in retail
+void __stdcall function_3fafa0(dword type, dword count, const word *indices)
 {
+	s_device *device = data_407488;
+	function_401030(device, device->field_1c);
+	device->flags |= 0x800;
+	push_dword *push = reserve_push(0x209);
+	push_1(push, 0x417fc, type);
+	push += 2;
+	dword unaligned = (dword)-(int)push >> 2 & 7;
+	if (count >= unaligned * 2 + 0x3e)
+	{
+		if (unaligned != 0)
+		{
+			unaligned--;
+			*push = (unaligned << 18) + 0x40001800;
+			__asm
+			{
+				mov esi, indices
+				mov edi, push
+				add edi, 4
+				mov ecx, unaligned
+				rep movsd
+			}
+			indices += unaligned * 2;
+			push += unaligned + 1;
+			count -= unaligned * 2;
+		}
+		dword words;
+		dword rest = count - count / 0x3fe * 0x3fe;
+		if (rest >= 0x3e)
+			words = ((rest >> 1) + 1 & ~0xf) - 1;
+		else
+			words = 0x1ff;
+		do
+		{
+			*push = (words << 18) + 0x40001800;
+			__asm
+			{
+				mov esi, indices
+				mov edi, push
+				mov ecx, words
+				sub ecx, 0fh
+				shr ecx, 4
+				prefetchnta [esi + 3ch]
+				prefetchnta [esi + 5ch]
+				mov eax, [esi]
+				movq mm1, [esi + 4]
+				movq mm2, [esi + 0ch]
+				movq mm3, [esi + 14h]
+				movq mm4, [esi + 1ch]
+				movq mm5, [esi + 24h]
+				movq mm6, [esi + 2ch]
+				movq mm7, [esi + 34h]
+				nop
+				nop
+				mov [edi + 4], eax
+				movntq [edi + 8], mm1
+				movntq [edi + 10h], mm2
+				movntq [edi + 18h], mm3
+				movntq [edi + 20h], mm4
+				movntq [edi + 28h], mm5
+				movntq [edi + 30h], mm6
+				movntq [edi + 38h], mm7
+				add esi, 3ch
+				add edi, 40h
+				align 16
+again:
+				prefetchnta [esi + 40h]
+				prefetchnta [esi + 60h]
+				movq mm0, [esi]
+				movq mm1, [esi + 8]
+				movq mm2, [esi + 10h]
+				movq mm3, [esi + 18h]
+				movq mm4, [esi + 20h]
+				movq mm5, [esi + 28h]
+				movq mm6, [esi + 30h]
+				movq mm7, [esi + 38h]
+				nop
+				nop
+				movntq [edi], mm0
+				movntq [edi + 8], mm1
+				movntq [edi + 10h], mm2
+				movntq [edi + 18h], mm3
+				movntq [edi + 20h], mm4
+				movntq [edi + 28h], mm5
+				movntq [edi + 30h], mm6
+				movntq [edi + 38h], mm7
+				add esi, 40h
+				add edi, 40h
+				dec ecx
+				jne again
+			}
+			count -= words * 2;
+			indices += words * 2;
+			device->put = push + words + 1;
+			push = reserve_push(0x204);
+			words = 0x1ff;
+		}
+		while (count >= 0x3fe);
+		__asm emms
+	}
+	dword words = count >> 1;
+	*push = (words << 18) + 0x40001800;
 	__asm
 	{
 		mov esi, indices
 		mov edi, push
 		add edi, 4
-		mov ecx, count
+		mov ecx, words
 		rep movsd
 	}
+	indices += words * 2;
+	push += words + 1;
+	if (count & 1)
+	{
+		push_1(push, 0x41808, *indices);
+		push += 2;
+	}
+	push_1(push, 0x417fc, 0);
+	device->put = push + 2;
+	dword flags = device->flags;
+	device->flags = flags & ~0x1800;
+	if (flags & 0x1000)
+		function_3fa680(1);
 }
 
 void __stdcall function_3fb280(dword index, dword a, dword b)
@@ -645,8 +737,6 @@ void __stdcall function_3fb5a0(s_resource *resource)
 	resource->common -= 0x80000;
 }
 
-dword __stdcall function_3fb600(s_resource *resource);
-
 __forceinline dword add_reference(s_resource *resource)
 {
 	if (!(resource->common & 0xffff))
@@ -742,9 +832,127 @@ s_surface *__stdcall function_3fb7a0(dword data, s_resource *parent, dword forma
 	return surface;
 }
 
-extern dword data_40410c[];
-void function_3fba30()
+void __stdcall function_3fb810()
 {
-	for (dword i = 57; i < 166; i++)
-		data_407498[i] = data_40410c[i];
+	s_device *device = data_407488;
+	push_dword *push = begin_push(device);
+	push_3(push, 0xc0180, 2, 3, 3);
+	push[4] = 0x180190;
+	push[5] = 4;
+	push[6] = 9;
+	push[7] = 10;
+	push[8] = 3;
+	push[9] = 3;
+	push[10] = 8;
+	push_1(push + 11, 0x401a8, 12);
+	push_1(push + 13, 0x41d6c, 0);
+	device->put = push + 15;
+	push = begin_push(device);
+	push_1(push, 0x409fc, 1);
+	push_color(push + 2, 0x100a50, 0.0f, 0.0f, 0.0f, 1.0f);
+	push_1(push + 7, 0x416bc, 1);
+	push_1(push + 9, 0x41e78, 0x210000);
+	push_1(push + 11, 0x41d80, 1);
+	push_1(push + 13, 0x41e68, 0x7f800000);
+	device->put = push + 15;
+	function_3f6e10(0);
+}
+
+void __stdcall function_3fb910()
+{
+	s_device *device = data_407488;
+	push_dword *push = begin_push(device);
+	push_1(push, 0x40000, 0xd);
+	push_1(push + 2, 0x42000, 0xe);
+	push_1(push + 4, 0x44000, 0x10);
+	push_1(push + 6, 0x46000, 0x11);
+	push_1(push + 8, 0x4a000, 0x12);
+	push += 10;
+	push_1(push, 0x42180, 7);
+	push_1(push + 2, 0x442fc, 3);
+	memset(device->field_194c, 0, sizeof(device->field_194c));
+	memset(device->field_192c, 0, sizeof(device->field_192c));
+	device->field_192c[0] = 0;
+	device->field_192c[1] = 3;
+	push_2(push + 4, 0x86184, 3, 0xb);
+	push += 7;
+	push[0] = 0x1c4184;
+	push[1] = 0x19;
+	push[2] = 0x19;
+	push[3] = 0x19;
+	push[4] = 0x19;
+	push[5] = 0x19;
+	push[6] = 0x19;
+	push[7] = 0x11;
+	push += 8;
+	device->put = push;
+	function_3fb810();
+}
+
+extern void (__stdcall *const data_403af8[])(dword);      // the render states that have a function of their own, from number 136 on
+extern const dword data_404080[];              // the first value of each render state
+extern const byte data_404060[32];             // and of each texture stage state
+extern const dword data_43e640[];
+extern const dword data_43e6f0[];
+
+__forceinline void set_render_state(int state, dword value)
+{
+	if (state < 92)
+	{
+		function_3f5cf0(data_43e6f0[state], value);
+		data_407498[state] = value;
+	}
+	else if (state < 136)
+	{
+		data_407490 |= data_43e640[state - 92];
+		data_407498[state] = value;
+	}
+	else
+		data_403af8[state - 136](value);
+}
+
+__forceinline void clear_texture(dword stage)
+{
+	s_device *device = data_407488;
+	s_resource *texture = device->textures[stage];
+	if (texture != 0)
+	{
+		texture->lock = device->time;
+		release_internal_reference(texture);
+	}
+	device->textures[stage] = 0;
+	push_dword *push = begin_push(device);
+	push_1(push, 0x41b0c + stage * 64, 0);
+	device->put = push + 2;
+	device->field_c[stage] = 0x80000000;
+	data_407490 |= 0x4800;
+}
+
+void __stdcall function_3fba30()
+{
+	s_device *device = data_407488;
+	for (dword i = 0; i < 10; i++)
+		function_3f7ff0(i, data_403a98);
+	for (dword state = 57; state < 166; state++)
+	{
+		if (state != 154 && state != 126 && state != 127)
+			set_render_state(state, data_404080[state - 57]);
+	}
+	set_render_state(143, device->field_1a20 != 0);
+	for (dword stage = 0; stage < 4; stage++)
+	{
+		for (dword type = 0; type < 32; type++)
+			function_3f5f30(stage, type, data_404060[type]);
+		function_3f5d20(stage, stage);
+		clear_texture(stage);
+	}
+	device = data_407488;
+	data_404dd0[0][12] = 4;
+	data_404dd0[0][16] = 2;
+	data_407490 |= 0x800;
+	device->field_ef8 = 0.53125f;
+	device->field_efc = 0.53125f;
+	function_3f6f40(device);
+	push_dword *push = begin_push(device);
+	device->put = function_3f6190(device, push);
 }

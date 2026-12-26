@@ -1,5 +1,5 @@
 // USB host stack: walking the tree of nodes; small helpers of the memory units.
-// @flags /O1 /Oi
+// @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
@@ -36,9 +36,9 @@ dword __stdcall function_40b656(dword value)
 
 void __stdcall function_40b710()
 {
-	if (!IsListEmpty(&data_480fdc))
+	if (!IsListEmpty(&data_480fd8.waiting))
 	{
-		IRP *irp = CONTAINING_RECORD(data_480fdc.Flink, IRP, Tail.Overlay.ListEntry);
+		IRP *irp = CONTAINING_RECORD(data_480fd8.waiting.Flink, IRP, Tail.Overlay.ListEntry);
 		s_unit *unit = (s_unit *)STACK(irp)->device->DeviceExtension;
 		unit->transfer.done(unit, 0);
 	}

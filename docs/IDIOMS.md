@@ -30,10 +30,13 @@
 - /O2 ltcg: push-buffer stores in strict source order = the pointer is `volatile dword *`; an argument with a branch (`a && b ? 1 : 0`) computed before the method store = a `__forceinline push_1(push, method, value)` helper (3f54f0, 3f5590).
 - /O2 ltcg: retail keeps a store to a global before a load through a pointer, ours hoists the load: the global is an element of an array that somebody indexes with a variable (3f5a60: make the render states one array).
 - /O2 ltcg: a float parameter copied `mov [esp+c],ebx; fld [esp+c]` = `as_float(value)`, a forced inline helper around `*(float *)&value` (3f5730).
-- `#pragma auto_inline(off)` also stops functions DEFINED behind it, even `inline`/`__forceinline` ones and template instances: put helpers (always those with `__asm`)
-  in front of it. Constructors and destructors the compiler generates count as behind it: write `c_x() {}` / `virtual ~c_x() {}` out if retail has them inline (37cf56, 37d03d).
+- Retail inlines nothing that is not marked, yet calls tiny functions of the same file: add `/Ob1` to the flags (all of dsound). Better than `#pragma auto_inline(off)`,
+  which also stops `inline`/`__forceinline` functions DEFINED behind it, template instances and the constructors/destructors the compiler generates.
 - A guard object (constructor takes a lock, destructor releases it) gives the release block again before every early `return` (37b198, all of dsound).
   An empty guard object whose methods are visible and ignore `this` gets its address from a parameter's slot: `lea ecx,[ebp+8]; call` (379f7a, 37b138).
+- A stubborn function that ignores every respelling: look at its CALLEES. One that stands earlier in the same retail source changes registers, constants and reloads
+  in the caller when its body is visible (it shows whether a passed pointer escapes). Quick test: paste the neighbour files in front into one scratch source (37c825:
+  about 1900 generated respellings gave nothing, the body of 37bc89 in the file gave the match at once).
 - A register that stays alive over a call (`lea edx,[..]; call f; mov [edx],eax`) or a global not read again after a call = the callee stands in the same
   file: define it there too, `static` or `__declspec(noinline)` in the class (37c825, 37ba6f).
 - `mov [x],K` behind `test byte [guard],1; jne; or [guard],1` = a local `static` whose initial value comes from an inline function returning the constant (37ba6f).
@@ -58,3 +61,4 @@
 - Inline assembly: `align 4` pads like the assembler (`lea ecx,[ecx+0]`), but from ten bytes on it writes a jump; `cmp al, dl` is `3A /r` there, `38 /r` from ml.exe (3217c0, 3238e0).
 - /O2 ltcg: two equal tails that retail does NOT merge: write their two stores in opposite order (tails are merged before the scheduler sorts them) (3fa880).
 - /O2 ltcg: ring searches and the like: give `segments`, `mask`, `end` names before the loop; the spill slots then come out (3fa780). A call result passed on: nest the calls, `f(a, g(b))`, and put the computed parameter last (3fa970).
+- /O2 ltcg: the linker compiles callees before callers, starting from the LAST function of the LAST object. In a call cycle the function that is entered first keeps its stack convention for the calls that are compiled before it: keep the `@with` files in address order; while the end of the library is missing, end the last file with a small stand-in caller of the function that retail entered first (3fa970 -> 3fa680 -> 3faae0 -> 3fa970).

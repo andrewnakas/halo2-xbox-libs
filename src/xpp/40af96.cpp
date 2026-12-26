@@ -1,5 +1,5 @@
 // USB host stack: the list of needs, the tree of nodes, the dispatch of requests; the disk requests of the memory units.
-// @flags /O1 /Oi
+// @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
@@ -346,17 +346,18 @@ send:
 	return result;
 }
 
+__forceinline long is_built_in_hub(c_node *node) { return node->type == 1 && (node->port & 0x7f) == 1; }
+
 void c_node::function_40b5c9(c_node **path, dword depth)
 {
-	if (path[1]->type != 1 || (path[1]->port & 0x7f) != 1)
+	if (!is_built_in_hub(path[1]))
 		slot = 0x20;
 	else if (depth == 1)
 		slot = 0;
 	else
 	{
-		c_node **rest = path + 1;
-		*rest = path[0];
-		function_40b46a(rest, depth - 1);
+		path[1] = path[0];
+		function_40b46a(path + 1, depth - 1);
 	}
 }
 
@@ -364,13 +365,14 @@ void c_node::function_40b60b()
 {
 	c_node *path[6];
 	dword i = 5;
-	path[5] = this;
+	c_node *node = this;
+	path[i] = this;
 	do
 	{
-		c_node *node = path[i]->function_40b0d2();
 		i--;
-		path[i] = node;
+		path[i] = path[i + 1]->function_40b0d2();
 	} while (path[i]->type != 0);
+
 	dword depth = 5 - i;
 	c_node **start = &path[i];
 	if (XboxHardwareInfo.Flags & 1)
@@ -512,38 +514,38 @@ void __fastcall function_40b969(s_unit *unit, IRP *irp)
 	function_40d70e(unit);
 }
 
-static const char data_4114fc[] = "951F0EF630DC46d9_CORRUPT_SECTOR";
+#define MARK ((const dword *)"951F0EF630DC46d9_CORRUPT_SECTOR")
 
 void __stdcall function_40b9ea(s_unit *unit, long status)
 {
-	s_transfer *transfer = &unit->transfer;
-	byte *sector = transfer->buffer;
-	byte *end = sector + transfer->length;
+	byte *sector = unit->transfer.buffer;
+	byte *end = sector + unit->transfer.length;
 	for (; sector < end; sector += 0x1000)
 	{
-		dword i;
-		for (i = 0; i < 8; i++)
-			if (((dword *)sector)[i] != ((const dword *)data_4114fc)[i])
-				goto next;
+		dword i = 0;
+		while (((dword *)sector)[i] == MARK[i])
 		{
-			dword old = MmQueryAddressProtect(sector);
-			dword writable = 0xffffffff;
-			if (status >= 0)
-				status = 0xc000003e;
-			if ((old & 6) == 2)
+			if (++i == 8)
 			{
-				writable = (old & ~2) | 4;
-				MmSetAddressProtect(sector, 0x20, writable);
+				dword old = MmQueryAddressProtect(sector);
+				dword writable = 0xffffffff;
+				if (status >= 0)
+					status = 0xc000003e;
+				if (2 == (old & 6))
+				{
+								writable = (old & ~2) | 4;
+					MmSetAddressProtect(sector, 0x20, writable);
+				}
+				do
+				{
+					i--;
+					((dword *)sector)[i] = 'LIAF';
+				} while (i != 0);
+				if (writable != 0xffffffff)
+					MmSetAddressProtect(sector, 0x20, old);
+				break;
 			}
-			do
-			{
-				i--;
-				((dword *)sector)[i] = 'LIAF';
-			} while (i != 0);
-			if (writable != 0xffffffff)
-				MmSetAddressProtect(sector, 0x20, old);
 		}
-next:	;
 	}
 	function_40b6d0(unit, status);
 }
@@ -579,13 +581,23 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 	{
 	case 6 * STEP:
 		unit->flags &= ~STATE;
-		RemoveEntryList(data_480fdc.Flink);
+		RemoveEntryList(data_480fd8.waiting.Flink);
 		irp->IoStatus.Information = stack->length;
 		irp->IoStatus.Status = status;
 		IofCompleteRequest(irp, 0);
 		function_40b710();
 		IoStartNextPacket(unit->device);
 		return;
+	case 4 * STEP:
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->buffer = data_480fd8.block;
+			transfer->length = unit->block_size - unit->tail;
+			transfer->direction = 1;
+			transfer->command.code[0] = 0x28;
+			offset = stack->offset + stack->length;
+		}
+		break;
 	case 5 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
@@ -596,16 +608,6 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 			transfer->buffer = (byte *)(stack->buffer_offset - unit->tail + stack->length);
 			transfer->length = unit->block_size;
 			offset = stack->offset - unit->tail + stack->length;
-		}
-		break;
-	case 4 * STEP:
-		{
-			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = data_480fe4;
-			transfer->direction = 1;
-			transfer->length = unit->block_size - unit->tail;
-			transfer->command.code[0] = 0x28;
-			offset = stack->offset + stack->length;
 		}
 		break;
 	case 3 * STEP:
@@ -623,9 +625,9 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 	case 2 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = data_480fe4;
-			transfer->direction = 1;
+			transfer->buffer = data_480fd8.block;
 			transfer->length = unit->block_size - unit->head;
+			transfer->direction = 1;
 			transfer->command.code[0] = 0x28;
 			offset = stack->offset - transfer->length;
 		}
@@ -661,7 +663,7 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 	{
 	case 5 * STEP:
 		unit->flags &= ~STATE;
-		RemoveEntryList(data_480fdc.Flink);
+		RemoveEntryList(data_480fd8.waiting.Flink);
 		irp->IoStatus.Information = stack->length;
 		irp->IoStatus.Status = status;
 		IofCompleteRequest(irp, 0);
@@ -683,7 +685,7 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 	case 3 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = data_480fe4 + transfer->length;
+			transfer->buffer = data_480fd8.block + transfer->length;
 			transfer->length = unit->tail;
 			offset = stack->offset + stack->length;
 		}
@@ -693,7 +695,7 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 			s_transfer *transfer = &unit->transfer;
 			transfer->direction = 1;
 			transfer->command.code[0] = 0x28;
-			transfer->buffer = data_480fe4;
+			transfer->buffer = data_480fd8.block;
 			transfer->length = unit->block_size - unit->head;
 			offset = stack->offset - transfer->length;
 		}
@@ -749,14 +751,14 @@ void __stdcall function_40be76(s_unit *unit, long status)
 	else
 		transfer->done = function_40bab8;
 	unit->flags |= STEP;
-	if (IsListEmpty(&data_480fdc))
+	if (IsListEmpty(&data_480fd8.waiting))
 	{
-		InsertHeadList(&data_480fdc, &irp->Tail.Overlay.ListEntry);
+		InsertHeadList(&data_480fd8.waiting, &irp->Tail.Overlay.ListEntry);
 		transfer->done(unit, 0);
 	}
 	else
 	{
-		InsertTailList(&data_480fdc, &irp->Tail.Overlay.ListEntry);
+		InsertTailList(&data_480fd8.waiting, &irp->Tail.Overlay.ListEntry);
 	}
 }
 

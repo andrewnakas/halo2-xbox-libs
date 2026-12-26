@@ -69,6 +69,7 @@ struct c_client
 {
 	HRESULT function_3a85d4(s_query *query, word key, dword size, void *value, dword *value_size, dword *value_flags);
 	HRESULT function_3a87b3(s_query *query, word key, void *buffer, dword size, dword, dword);
+	HRESULT function_3a88c7(dword a, dword b, dword c, dword d);
 	HRESULT function_3a88e3(byte kind, word limit, word capacity, qword id, dword flags, word field_20, s_context **out);
 	HRESULT function_3a89dd(s_context *context);
 	HRESULT function_3a8a17(s_context *context, word key, dword size, const void *value, dword flags);
@@ -100,20 +101,21 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 	if (value_size != 0)
 		*value_size = 0;
 	result = 0x80155a03;
-	if (results->result_count == 0)
-		return result;
+	if (results->result_count > 0)
+	{
 	word count = results->count;
 	byte *data = (byte *)&results->attributes[count];
-	word i;
-	for (i = 0; i < count; i++)
-		if (results->attributes[i].id == (byte)key)
-			break;
-	if (i < count)
+	for (word i = 0; i < count; i++)
+	{
+	if (results->attributes[i].id == (byte)key)
 	{
 		s_attribute *attribute = &results->attributes[i];
 		word type = attribute->type;
 		if ((byte)type != (byte)(key >> 8))
-			return 0x8015000c;
+		{
+			result = 0x8015000c;
+			goto done;
+		}
 		const void *source;
 		dword length;
 		long flag;
@@ -139,10 +141,13 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 		case 6:
 		{
 			byte *text = data + attribute->offset;
-			source = 0;
 			int written = MultiByteToWideChar(0xfde9, 0, (char *)text + 2, *(word *)text, (wchar *)value, size >> 1);
 			if (written < 0)
-				return 0x80004005;
+			{
+				result = 0x80004005;
+				goto done;
+			}
+			source = 0;
 			length = written;
 			break;
 		}
@@ -190,7 +195,11 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 			*value_size = length;
 		if (value_flags != 0)
 			*value_flags = attached;
+		goto done;
 	}
+	}
+	}
+done:
 	return result;
 }
 
@@ -208,34 +217,48 @@ HRESULT c_client::function_3a87b3(s_query *query, word key, void *buffer, dword 
 		return 0x80150009;
 	HRESULT result = function_3b9d63(&query->request, &results, &results_size, &start, &end, &status, 0);
 	if (FAILED(result))
-		return result;
+		goto done;
 	result = 0x80155a03;
-	if (results->result_count == 0)
-		return result;
-	word count = results->count;
-	byte *data = (byte *)&results->attributes[count];
-	word i;
-	for (i = 0; i < count; i++)
-		if (results->attributes[i].id == (byte)key)
-			break;
-	if (i < count)
+	if (results->result_count > 0)
 	{
-		s_attribute *attribute = &results->attributes[i];
-		if (attribute->type != 9)
-			return 0x8015000c;
-		s_attachment *file = (s_attachment *)(data + attribute->offset);
-		if (file->flags & 2)
-			return 0x8015000c;
-		if (file->size > size)
-			return 0x80150001;
-		if (MultiByteToWideChar(0, 0, file->name, -1, name, 0x100) <= 1)
-			return 0x80150007;
-		result = function_3c6f4d(2, query->field_14, name, buffer, size, 0, field_18, field_1c);
+		word count = results->count;
+		byte *data = (byte *)&results->attributes[count];
+		for (word i = 0; i < count; i++)
+		{
+			if (results->attributes[i].id == (byte)key)
+			{
+				s_attribute *attribute = &results->attributes[i];
+				if (attribute->type != 9)
+				{
+					result = 0x8015000c;
+					goto done;
+				}
+				s_attachment *file = (s_attachment *)(data + attribute->offset);
+				if (file->flags & 2)
+				{
+					result = 0x8015000c;
+					goto done;
+				}
+				if (file->size > size)
+				{
+					result = 0x80150001;
+					goto done;
+				}
+				if (MultiByteToWideChar(0, 0, file->name, -1, name, 0x100) <= 1)
+				{
+					result = 0x80150007;
+					goto done;
+				}
+				result = function_3c6f4d(2, query->field_14, name, buffer, size, 0, field_18, field_1c);
+				goto done;
+			}
+		}
 	}
+done:
 	return result;
 }
 
-HRESULT __stdcall function_3a88c7(dword a, dword b, dword c, dword d)
+HRESULT c_client::function_3a88c7(dword a, dword b, dword c, dword d)
 {
 	return function_3c70c5(a, b, c, d, 0, 0);
 }
@@ -328,7 +351,7 @@ HRESULT c_client::function_3a89dd(s_context *context)
 
 HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size, const void *value, dword flags)
 {
-	HRESULT result = 0;
+	HRESULT result;
 	if (this == 0)
 		return 0x80150005;
 	word size = 0;
@@ -336,7 +359,7 @@ HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size
 	s_file_info info;
 	s_attribute *item = &context->items[context->count].attribute;
 	*(word *)item = key;
-	switch (key >> 8)
+	switch ((byte)(key >> 8))
 	{
 	case 1:
 		item->offset = 0;
@@ -353,19 +376,22 @@ HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size
 		size = 4;
 		source = value;
 		break;
+	case 6:
+	{
+		int length = wcslen((const wchar *)value) + 1;
+		size = WideCharToMultiByte(0xfde9, 0, (const wchar *)value, length, 0, 0, 0, 0) + 2;
+		source = value;
+		break;
+	}
 	case 5:
 	case 7:
 		size = 8;
 		source = value;
 		break;
-	case 6:
-		size = WideCharToMultiByte(0xfde9, 0, (const wchar *)value, wcslen((const wchar *)value) + 1, 0, 0, 0, 0) + 2;
-		source = value;
-		break;
 	case 8:
 		size = value_size + 2;
 		source = value;
-		break;
+		goto check;
 	case 9:
 		if (context->file_count >= 16)
 		{
@@ -398,6 +424,7 @@ HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size
 			*(byte *)&item->offset = 0;
 		break;
 	}
+check:
 	if (size > 0)
 	{
 		word left = context->capacity - context->used;
@@ -420,27 +447,35 @@ HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size
 			context->data = data;
 			context->capacity = capacity;
 		}
-		item->offset = context->used;
+		word offset = context->used;
+		item->offset = offset;
 		switch (item->type)
 		{
 		case 6:
-			*(word *)(context->data + context->used) = size - 2;
-			WideCharToMultiByte(0xfde9, 0, (const wchar *)source, value_size >> 1, (char *)(context->data + context->used) + 2, size, 0, 0);
+		{
+			byte *to = context->data + offset;
+			*(word *)to = size - 2;
+			WideCharToMultiByte(0xfde9, 0, (const wchar *)source, value_size >> 1, (char *)to + 2, size, 0, 0);
 			break;
+		}
 		case 8:
-			*(word *)(context->data + context->used) = (word)value_size;
-			memcpy(context->data + context->used + 2, source, (word)value_size);
+		{
+			byte *to = context->data + offset;
+			*(word *)to = (word)value_size;
+			memcpy(to + 2, source, (word)value_size);
 			break;
+		}
 		case 9:
-			*(s_file_info *)(context->data + context->used) = info;
+			*(s_file_info *)(context->data + offset) = info;
 			break;
 		default:
-			memcpy(context->data + context->used, source, size);
+			memcpy(context->data + offset, source, size);
 			break;
 		}
 	}
 	context->count++;
 	context->used += size;
+	result = 0;
 done:
 	return result;
 }

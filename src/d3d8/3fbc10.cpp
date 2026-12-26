@@ -11,3 +11,9 @@ __declspec(naked) int __stdcall function_3fcf00(float value)
 		ret 4
 	}
 }
+
+// stands for the later callers, which make the linker start with this function
+void __stdcall later_caller()
+{
+	function_3fa970(1, 2);
+}

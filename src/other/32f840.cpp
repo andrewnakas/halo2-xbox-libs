@@ -168,7 +168,7 @@ bool c_bucket::multiple_delete_32fab0(s_deleted *deleted, long *actual, long cou
 		void *address = deleted[i].address;
 		c_page *page = deleted[i].page;
 		s_allocation allocation;
-		if (page->version == deleted[i].version && page->find_page_32f2c0(address, &allocation, private_find, false) != 0
+		if (deleted[i].version == page->version && page->find_page_32f2c0(address, &allocation, private_find, false) != 0
 			&& page->delete_allocation_32f180(&allocation))
 			++*actual;
 	}
@@ -219,15 +219,18 @@ void *c_bucket::new_allocation_32fbd0(bool divided, long size)
 
 void c_bucket::release_space_32fc30(long maximum_pages)
 {
-	long count = active_pages;
-	c_page *previous;
-	for (c_page *page = last_page(); count > maximum_pages && page != 0; page = previous)
+	if (active_pages > maximum_pages)
 	{
-		previous = page->previous();
-		if (page->allocated <= 0)
+		long count = active_pages;
+		c_page *previous;
+		for (c_page *page = last_page(); count > maximum_pages && page != 0; page = previous)
 		{
-			count--;
-			new_pages->delete_page_32b2c0(page);
+			previous = page->previous();
+			if (page->allocated <= 0)
+			{
+				count--;
+				new_pages->delete_page_32b2c0(page);
+			}
 		}
 	}
 }
