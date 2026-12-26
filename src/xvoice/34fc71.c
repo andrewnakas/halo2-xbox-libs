@@ -151,9 +151,15 @@ HRESULT prvMSVQ8(const float *target, const float *weights, float *out, const fl
 	int kept;
 	int stage, i, k, m, count;
 
-	memset(paths, 0, sizeof(paths));
-	memset(old_paths, 0, sizeof(old_paths));
-	memset(sums, 0, sizeof(sums));
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 4; k++)
+			paths[i][k] = 0;
+	for (i = 0; i < 8; i++)
+		for (k = 0; k < 4; k++)
+			old_paths[i][k] = 0;
+	for (i = 0; i < 8; i++)
+		for (m = 0; m < 32; m++)
+			sums[i][m] = 0.0f;
 	vectors = codebook;
 	gain = gains;
 	kept = 1;

@@ -85,13 +85,13 @@ void prvGhostSpeechDecoder(s_wmav_decoder *decoder)
 {
 	float history[16];
 	float filter[16];
-	const float *in;
+	float *in;
 	float *out;
-	int order, i;
+	int i, order;
 
 	if (decoder->order > 1 && decoder->order <= 16)
 	{
-		in = decoder->field_260 - decoder->field_1e0;
+		in = (float *)((byte *)decoder->field_260 - (decoder->field_1e0 << 2));
 		out = decoder->field_1dc;
 		order = decoder->order;
 		for (i = 0; i < order; i++)
@@ -277,6 +277,7 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 
 	pitch = 0.0f;
 	old_gain = 0.0f;
+	scale = 1.0f;
 	gain = 0.0f;
 	last = 0;
 	frame = decoder->field_d8;
@@ -484,7 +485,7 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 				return result;
 			old_gain = data_430418[gain_index];
 			scale = data_430218[gain_index];
-			gain *= scale;
+			gain = (float)(gain * scale);
 			scale = MIN(MAX(scale, 0.05f), 5.0f);
 			float_mul(fresh, gain, fresh, count);
 			break;

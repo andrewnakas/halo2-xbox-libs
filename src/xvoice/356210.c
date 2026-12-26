@@ -196,7 +196,7 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 	float costs[PITCHES];
 	int found[6];
 	float scale, best, old, cost;
-	int found_count, selected, at, i, n, index;
+	int found_count, selected, at, i, n, index, last;
 
 	scale = 10.0f / (ippNellyDotProd(magnitudes, magnitudes, count) + 1e-06f);
 	CalcCostFuncBulk(costs, peaks, peak_count, magnitudes, count, scale);
@@ -216,7 +216,8 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 	n = 0;
 	for (i = 0; i < found_count; i++)
 	{
-		if (i == 0 || i == found_count - 1 || i == selected)
+		last = i == 0 ? 0 : found_count - 1;
+		if (i == last || i == selected)
 		{
 			if (i == selected)
 				*chosen = n;

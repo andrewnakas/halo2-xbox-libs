@@ -122,10 +122,11 @@ void __stdcall function_401230()
 	function_3f9f00(&target, front, scales[shift]);
 	function_3fb640(front);
 	function_3fa970(data_407488->time, 2);
-	s_picture_file *file = *(s_picture_file **)device->unknown_8dc;
-	QueryPerformanceCounter((LARGE_INTEGER *)&file->time);
-	QueryPerformanceFrequency((LARGE_INTEGER *)&file->frequency);
-	file->next_frame = data_408678;
+	LARGE_INTEGER *times = *(LARGE_INTEGER **)device->unknown_8dc;
+	QueryPerformanceCounter(times);
+	times++;
+	QueryPerformanceFrequency(times);
+	((dword *)times)[4] = data_408678;
 	if (data_40869c & 0x80)
 	{
 		dword bytes = data_408654 + 0x1ff & ~0x1ff;
@@ -188,13 +189,15 @@ struct s_bitmap_header
 // does what the other computer asks for
 void __stdcall function_401690()
 {
+	OBJECT_ATTRIBUTES again;
 	s_device *device = data_407488;
-	if (data_408668 != 0xffffffff && !(device->field_8d8 & 0x10))
+	if (data_408668 != 0xffffffff && (device->field_8d8 & 0x10))
 	{
 		data_407498[127] = data_408668;
 		data_408668 = 0xffffffff;
 	}
-	switch (device->field_8d4 & 0xff000000)
+	dword command = device->field_8d4;
+	switch (command & 0xff000000)
 	{
 	case 0x23000000:
 		if ((data_40869c & 0x80) && data_408698 != 0)
@@ -212,16 +215,19 @@ void __stdcall function_401690()
 		break;
 	case 0x21000000:
 	{
-		s_command *command = *(s_command **)device->unknown_8dc;
-		data_40869c = command->wanted;
-		data_408664 = command->field_8;
-		data_408688 = command->field_c;
+		const s_command *order = *(s_command **)device->unknown_8dc;
+		dword wanted = order->wanted;
+		dword value_8 = order->field_8;
+		dword milliseconds = order->milliseconds;
+		dword value_c = order->field_c;
+		data_40869c = wanted;
+		data_408664 = value_8;
+		data_408688 = value_c;
 		data_408668 = 0xffffffff;
-		dword milliseconds = command->milliseconds;
 		LARGE_INTEGER frequency;
 		QueryPerformanceFrequency(&frequency);
-		data_408670 = 0;
 		data_408680 = frequency.QuadPart * milliseconds / 1000;
+		data_408670 = 0;
 		s_surface *front = data_407488->front_buffer;
 		add_reference(front);
 		dword shift = data_40869c & 3;
@@ -283,8 +289,11 @@ void __stdcall function_401690()
 		break;
 	}
 	case 0x28000000:
-		while (device->field_8d4 != 0)
+		while (command != 0)
+		{
 			function_2d6426(1);
+			command = device->field_8d4;
+		}
 	case 0:
 		function_401230();
 		break;
@@ -292,13 +301,16 @@ void __stdcall function_401690()
 	{
 		dword *data = *(dword **)device->unknown_8dc;
 		data_408658 = data[0];
-		if (data_408658 != 1)
+		switch (data_408658)
 		{
+		case 1:
+			sprintf((char *)data[1], "%s:%s", "1.00.5849.1", "Release");
+			device->field_8d4 = 0x43000000;
+			break;
+		default:
 			device->field_8d4 = 0x44000004;
-			return;
+			break;
 		}
-		sprintf((char *)data[1], "%s:%s", "1.00.5849.1", "Release");
-		device->field_8d4 = 0x43000000;
 		break;
 	}
 	case 0x29000000:
@@ -313,11 +325,10 @@ void __stdcall function_401690()
 		data_408664 &= ~1;
 		NtClose(data_408698);
 		data_408698 = (void *)-1;
-		OBJECT_ATTRIBUTES attributes;
-		attributes.RootDirectory = 0;
-		attributes.Attributes = 0x40;
-		attributes.ObjectName = &data_475d78;
-		NTSTATUS status = NtCreateFile(&data_408698, 0x80110000, &attributes, &data_40865c, 0, 0, 0, 1, 0xc);
+		again.RootDirectory = 0;
+		again.Attributes = 0x40;
+		again.ObjectName = &data_475d78;
+		NTSTATUS status = NtCreateFile(&data_408698, 0x80110000, &again, &data_40865c, 0, 0, 0, 1, 0xc);
 		if (status < 0)
 		{
 			function_403320("Unable to re-open movie cache file, status=%08x\n", status);

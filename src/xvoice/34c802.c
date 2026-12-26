@@ -308,6 +308,50 @@ static HRESULT function_34c9dc(const float *filter, float *response, short count
 	return function_34c8cf(response, count, level, forward, inverse);
 }
 
+// keeps the loudness of the input
+__forceinline void function_loudness(const float *input, float *values, float *loudness, int count)
+{
+	float in_sum, out_sum, ratio, gain;
+	double step;
+	int i;
+
+	__asm
+	{
+		fldz
+		fldz
+		mov ecx, count
+		mov esi, input
+		mov edi, values
+	next_sum:
+		fld dword ptr [esi]
+		fabs
+		faddp st(1), st
+		add esi, 4
+		fld dword ptr [edi]
+		fabs
+		add edi, 4
+		dec ecx
+		faddp st(2), st
+		jne next_sum
+		fstp in_sum
+		fstp out_sum
+	}
+	ratio = out_sum == 0.0f ? 0.0f : in_sum / out_sum;
+	if (count > 0)
+	{
+		step = ratio * 0.01;
+		gain = *loudness;
+		i = 0;
+		do
+		{
+			gain = (float)(0.99 * gain + step);
+			values[i] *= gain;
+			i++;
+		} while (i < count);
+		*loudness = gain;
+	}
+}
+
 HRESULT apf(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
 	short history, short min_lag, short max_lag, word class_index, int level, byte bits, t_fft forward, t_fft inverse, short *left, int enabled)
 {
@@ -317,12 +361,15 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	float mixed[160];
 	float shaped[17];
 	short extra;
-	float tilt, gain, scale, best, value, energy, in_sum, out_sum, *from;
+	float tilt, gain, scale, best, value, energy;
 	int j, k;
 	int best_lag;
 	short rest;
-	int i, total;
+	int i;
+	const float *coefficients = filter;
+	float a = 0.939805806f, b = -1.879583359f, c = -1.933073521f, d = 0.935891986f;
 	float *synthesis, *out_history, *residual, *overlap;
+	int size;
 
 	if (!enabled)
 	{
@@ -369,18 +416,19 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	scale = (float)(1.0 / (0.6f * gain + 1.0));
 	for (i = 0; i < count; i++)
 		mixed[i] = (gain * residual[i - best_lag] * 0.6f + residual[i]) * scale;
-	synthesis = &work[order];
-	prvLibIirFilter(synthesis, mixed, filter, out_history, count, order, 1, 1);
-	overlap = residual + OVERLAP;
+	size = order;
+	synthesis = &work[size];
+	prvLibIirFilter(synthesis, mixed, coefficients, out_history, count, order, 1, 1);
 	for (k = 0; k < order; k++)
-		shaped[k] = filter[k];
+		shaped[k] = coefficients[k];
+	overlap = residual + OVERLAP;
 	if (function_34c850(shaped, order, &tilt) != WMAV_OK)
 		goto done;
 	tilt = (float)(tilt * -0.7);
-	shaped[0] = tilt + filter[0];
+	shaped[0] = tilt + coefficients[0];
 	for (i = 1; i < order; i++)
-		shaped[i] = tilt * filter[i - 1] + filter[i];
-	shaped[order] = tilt * filter[order - 1];
+		shaped[i] = tilt * coefficients[i - 1] + coefficients[i];
+	shaped[order] = tilt * coefficients[order - 1];
 	if (mode == 0)
 	{
 		rest = *left;
@@ -400,7 +448,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 			{
 				for (k = 0; k < count; k++)
 					mixed[k] = synthesis[k] + overlap[k];
-				*left = rest - count;
+				*left -= count;
 				for (j = 0; j < *left; j++)
 					overlap[j] = overlap[count + j];
 				for (i = *left; i < 160; i++)
@@ -465,42 +513,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 			*left = rest;
 		}
 	}
-	from = mixed;
-	total = count;
-	__asm
-	{
-		fldz
-		fldz
-		mov ecx, total
-		mov esi, input
-		mov edi, from
-	next_sum:
-		fld dword ptr [esi]
-		fabs
-		faddp st(1), st
-		add esi, 4
-		fld dword ptr [edi]
-		fabs
-		add edi, 4
-		dec ecx
-		faddp st(2), st
-		jne next_sum
-		fstp in_sum
-		fstp out_sum
-	}
-	value = out_sum == 0.0f ? 0.0f : in_sum / out_sum;
-	if (count > 0)
-	{
-		double step = value * 0.01;
-
-		gain = residual[GAIN];
-		for (k = 0; k < count; k++)
-		{
-			gain = (float)(0.99 * gain + step);
-			mixed[k] *= gain;
-		}
-		residual[GAIN] = gain;
-	}
+	function_loudness(input, mixed, &residual[GAIN], count);
 	if (bits <= 8)
 	{
 		for (k = 0; k < count; k++)
@@ -508,13 +521,13 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	}
 	else
 	{
-		out[0] = (0.939805806f * mixed[0]) + (-1.879583359f * residual[IN_1]) + (0.939805806f * residual[IN_2]) - (-1.933073521f * residual[OUT_1])
-			- (0.935891986f * residual[OUT_2]);
-		out[1] = (0.939805806f * mixed[1]) + (-1.879583359f * mixed[0]) + (0.939805806f * residual[IN_1]) - (-1.933073521f * out[0])
-			- (0.935891986f * residual[OUT_1]);
+		out[0] = (a * mixed[0]) + (b * residual[IN_1]) + (a * residual[IN_2]) - (c * residual[OUT_1])
+			- (d * residual[OUT_2]);
+		out[1] = (a * mixed[1]) + (b * mixed[0]) + (a * residual[IN_1]) - (c * out[0])
+			- (d * residual[OUT_1]);
 		for (i = 2; i < count; i++)
-			out[i] = (0.939805806f * mixed[i]) + (-1.879583359f * mixed[i - 1]) + (0.939805806f * mixed[i - 2]) - (-1.933073521f * out[i - 1])
-				- (0.935891986f * out[i - 2]);
+			out[i] = (a * mixed[i]) + (b * mixed[i - 1]) + (a * mixed[i - 2]) - (c * out[i - 1])
+				- (d * out[i - 2]);
 		residual[IN_1] = mixed[count - 1];
 		residual[IN_2] = mixed[count - 2];
 		residual[OUT_1] = out[count - 1];

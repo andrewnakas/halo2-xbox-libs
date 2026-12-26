@@ -129,7 +129,7 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 	float *values = sub->values;
 	float *peaks = sub->peaks;
 	int step = sub->step;
-	int lag_low, lag_high, count, i, j, k, m, n, overlap, first, last, lag, start, end, flag, phase;
+	int lag_low, lag_high, count, i, j, k, m, overlap, first, last, lag, start, end, flag, phase;
 	float sum, value, energy_a, energy_b, best, t, u;
 	const float *p;
 	const float *from;
@@ -298,13 +298,12 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		p = samples;
 		if (overlap > 1)
 		{
-			n = m - overlap;
-			for (j = 0; j < n; j++)
+			for (j = 0; j < m - overlap; j++)
 			{
 				t = *p++;
 				energy_a += t * t;
 			}
-			for (j = n; j < m; j++)
+			for (j = m - overlap; j < m; j++)
 			{
 				t = *p++;
 				value = t * t;
@@ -324,8 +323,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 				t = p[0];
 				energy_a += t * t;
 				t = p[last];
-				energy_b += t * t;
 				p++;
+				energy_b += t * t;
 			}
 		}
 		if (energy_a < 1e-6f)
@@ -396,10 +395,13 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 			sub->correlation = best;
 			sub->pitch = sub->candidates[i];
 		}
-		else if (best > sub->correlation)
+		else
 		{
-			sub->correlation = best;
-			sub->pitch = sub->candidates[i];
+			if (best > sub->correlation)
+			{
+				sub->correlation = best;
+				sub->pitch = sub->candidates[i];
+			}
 		}
 	}
 	if (i == 0)

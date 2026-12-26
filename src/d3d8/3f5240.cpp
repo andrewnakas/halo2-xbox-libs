@@ -3,7 +3,6 @@
 #include "d3d8_lib.h"
 
 HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *parameters);
-void __stdcall function_3fc530(s_device *device);
 
 HRESULT __stdcall function_3f5240(dword adapter, dword type, void *window, dword flags, const s_parameters *parameters, s_device **result)
 {
@@ -17,7 +16,7 @@ HRESULT __stdcall function_3f5240(dword adapter, dword type, void *window, dword
 	HRESULT hr = function_3fbc10(&data_404fe0, parameters);
 	if (FAILED(hr))
 	{
-		function_3fc530(&data_404fe0);
+		data_404fe0.function_3fc530();
 		if (result != 0)
 			*result = 0;
 		memset(&data_404fe0, 0, sizeof(data_404fe0));

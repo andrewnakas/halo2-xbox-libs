@@ -11,7 +11,8 @@ extern dword data_405030;
 extern s_fence data_405244[];     // what waits for the end of a frame
 
 void __cdecl function_403320(const char *text, ...);
-void __stdcall function_403280(void *entry);
+struct s_patch;
+void __stdcall function_403280(s_patch *patch);
 
 // @asm 0x3feab0
 dword s_miniport::function_3feab0()
@@ -356,6 +357,17 @@ void s_miniport::function_3ff240(dword data)
 		}
 		break;
 	}
+	case 13:
+		data_405030--;
+		function_403280((s_patch *)((byte *)data_405244 + argument * 20));
+		function_3fade0();
+		break;
+	case 12:
+		data_405030--;
+	case 14:
+		function_403280((s_patch *)(argument | 0x80000000));
+		function_3fade0();
+		break;
 	case 5:
 		KeSetEvent((PKEVENT)&event_1a4, 1, 0);
 		break;
@@ -373,20 +385,6 @@ void s_miniport::function_3ff240(dword data)
 		REGISTER(registers, REGISTER(registers, 0x401a88)) = REGISTER(registers, 0x40186c);
 		break;
 	case 11:
-		break;
-	case 12:
-		data_405030--;
-		function_403280((void *)(argument | 0x80000000));
-		function_3fade0();
-		break;
-	case 13:
-		data_405030--;
-		function_403280((byte *)data_405244 + argument * 20);
-		function_3fade0();
-		break;
-	case 14:
-		function_403280((void *)(argument | 0x80000000));
-		function_3fade0();
 		break;
 	default:
 		report_error(3, 0, 0, data);

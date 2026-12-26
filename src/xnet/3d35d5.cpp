@@ -363,7 +363,7 @@ long c_stack::function_3d3c01(const qword *ids)
 	}
 	{
 		logon_state = 7;
-		struct s_watch { s_service services[4]; union { byte changes[4]; dword any_change; }; } *watch = (s_watch *)services;
+		struct s_watch { s_service services[4]; union { byte changes[4]; dword any_change; }; };
 		s_service new_services[4];
 		byte new_changes[4];
 		memset(new_services, 0, sizeof(new_services));
@@ -371,6 +371,7 @@ long c_stack::function_3d3c01(const qword *ids)
 		for (dword i = 0; i < 4; i++)
 		{
 			dword j = 0;
+			s_watch *watch = (s_watch *)services;
 			for (s_service *service = services; service < &services[4]; service++, j++)
 				if (*(qword *)&service->id != 0 && *(qword *)&service->id == ids[i])
 				{

@@ -624,3 +624,6 @@
 - `call f; xor eax,eax; test eax,eax; jne out` in straight code = the end of an inlined `static` function with an error exit further up, `result = g(); if (result) return result; ..; f(); return 0;`, called as
   `result = h(); if (result) return result;`: its error exit jumps out directly, the zero of its last line is tested without need (34c9dc; about 40 other spellings of the zero were all folded).
 - A clearing loop over three dwords, `lea edi,[..]; xor eax,eax; stosd` x3, against `memset`, `xor eax,eax; lea edi`: the loop's counter also changes which parameter slots are free for locals (34d66d: 172 rows to 67).
+- A parameter loaded in the prologue (`mov ebx,[ebp+8]`) although a loop runs before its first use = an initialiser at the top reads a member through it, `bits = encoder->mode_bits;`; in a function that stores nothing the
+  member stays an operand at its later uses, `mov eax,[edx+K]`, so no trace of the variable is left (34d4e1: 62 rows to 28).
+- `mov eax,[esi+ecx*4]; lea edx,[eax+K]` (two registers) for an address used three times = `list[i]->x` written out each time; `mov ecx,[..]; add ecx,K` in one register = a pointer variable, with a higher priority (34d4e1).

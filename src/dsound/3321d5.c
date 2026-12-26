@@ -6,6 +6,9 @@
 
 void *__cdecl memset(void *, int, unsigned int);
 
+// a product, always in parentheses of its own (as in the rest of the decoder)
+#define TIMES(a, b) ((a) * (b))
+
 typedef struct s_window_step { float field_0, field_4; float unknown_08[6]; float field_20; } s_window_step;
 extern const s_window_step *const data_39b200[];   // by the size of the block / 128
 
@@ -142,7 +145,7 @@ long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_chann
 	float gain = function_38c0d5(codec->gain);
 	float factor = 1.0f / channel->divisor;
 	const short *levels = channel->levels;
-	float scale = factor * gain;
+	float scale = TIMES(factor, gain);
 	float *out = channel->out;
 	long band = 0;
 	long n = 0;
@@ -154,29 +157,29 @@ long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_chann
 	{
 		memset(out, 0, codec->first_line * sizeof(float));
 		for (i = codec->first_line; i < codec->last_line; i++, n++)
-			out[i] = levels[n] * weights[i] * scale;
+			out[i] = TIMES(TIMES(levels[n], weights[i]), scale);
 		memset(out + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
 	}
 	else
 	{
 		long k;
 		float last;
-		float noise = codec->noise_level * 1.86264515e-9f;
+		float noise = TIMES(codec->noise_level, 1.86264515e-9f);
 		long end = codec->first_line;
 		for (; i < end; i++)
 		{
 			long random = next_random(codec);
-			float value = random * noise;
-			out[i] = value * weights[codec->first_line] * scale;
+			float value = TIMES(random, noise);
+			out[i] = TIMES(TIMES(value, weights[codec->first_line]), scale);
 		}
 		end = codec->noise_line;
 		for (; i < end; i++, n++)
 		{
 			long random = next_random(codec);
-			float value = random * noise;
+			float value = TIMES(random, noise);
 			if (i >= codec->bands[band + 1])
 				band++;
-			out[i] = (levels[n] + value) * weights[i] * scale;
+			out[i] = TIMES(TIMES(levels[n] + value, weights[i]), scale);
 		}
 		k = 0;
 		if (i < codec->last_line)
@@ -187,11 +190,11 @@ long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_chann
 			end = codec->bands[band + 1] < codec->last_line ? codec->bands[band + 1] : codec->last_line;
 			if (is_empty[band] == 1)
 			{
-				float level = function_38c0d5(band_gains[k]) * band_levels[k] * factor * 1.86264515e-9f;
+				float level = TIMES(TIMES(TIMES(function_38c0d5(band_gains[k]), band_levels[k]), factor), 1.86264515e-9f);
 				for (; i < end; i++)
 				{
-					float value = next_random(codec) * weights[i];
-					out[i] = value * level;
+					float value = TIMES(next_random(codec), weights[i]);
+					out[i] = TIMES(value, level);
 				}
 				k++;
 			}
@@ -202,19 +205,19 @@ long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_chann
 				for (; i < end; i++, n++)
 				{
 					long random = next_random(codec);
-					float value = random * noise;
+					float value = TIMES(random, noise);
 					value += levels[n];
-					out[i] = value * weights[i] * scale;
+					out[i] = TIMES(TIMES(value, weights[i]), scale);
 				}
 			}
 		} while (i < codec->last_line);
 		end = codec->block_samples;
-		last = scale * weights[codec->last_line - 1];
-		last *= noise;
+		last = TIMES(scale, weights[codec->last_line - 1]);
+		last = TIMES(last, noise);
 		for (; i < end; i++)
 		{
 			long random = next_random(codec);
-			out[i] = random * last;
+			out[i] = TIMES(random, last);
 		}
 	}
 	return 0;

@@ -17,7 +17,6 @@ extern const dword data_404050[4];   // bytes of a palette of each size
 
 extern "C" __declspec(dllimport) void __stdcall AvSendTVEncoderOption(void *registers, dword option, dword value, dword *result);
 
-void __stdcall function_3fc530(s_device *device);
 s_surface *__stdcall function_3fb7a0(dword data, s_resource *parent, dword format, dword size);
 void __stdcall function_3fdb20(const s_surface *surface, dword level, s_description *description);
 void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes, dword *out_format, dword *out_size);
@@ -40,7 +39,7 @@ dword __stdcall D3DDevice_Release()
 	dword count = device->field_938;
 	if (count == 1)
 	{
-		function_3fc530(device);
+		device->function_3fc530();
 		memset(device, 0, sizeof(*device));
 		data_407488 = 0;
 		return 0;

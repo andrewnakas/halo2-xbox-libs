@@ -9,7 +9,8 @@ extern "C"
 	void *memset(void *, int, unsigned int);
 	unsigned int strlen(const char *);
 	int strcmp(const char *, const char *);
-	char *__cdecl strchr(const char *, int);   // @symbol _strchr 0x3219f0
+	// @symbol _strchr 0x3219f0
+	char *__cdecl strchr(const char *, int);
 	char *__cdecl strtok(char *, const char *);
 	char *__cdecl strncpy(char *, const char *, unsigned int);
 	int __cdecl _stricmp(const char *, const char *);
@@ -162,15 +163,15 @@ void __stdcall function_3c4f59(char **text)
 void __stdcall function_3c4fa1(char *text, s_headers *headers)
 {
 	char *at = text;
+	char *start = at;
 	char *line;
-	char *next;
 	for (;;)
 	{
-		line = at;
+		line = start;
 		for (; *at != '\n'; at++)
 			if (*at == 0)
 				return;
-		headers->rest = next = at + 1;
+		headers->rest = at + 1;
 		if (at > text + 1 && at[-1] == '\r')
 		{
 			at[-1] = 0;
@@ -203,7 +204,7 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 				}
 			}
 		}
-		at = next;
+		start = ++at;
 	}
 }
 

@@ -45,7 +45,7 @@ struct s_debug_data
 	s_surface *front_buffer;
 	s_miniport *miniport;
 	dword field_10;
-	dword *command;
+	volatile dword *command;
 	dword *arguments;
 	void *question;
 	dword signature;
@@ -191,8 +191,9 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 	return 0;
 }
 
-void __stdcall function_3fc530(s_device *device)
+void s_device::function_3fc530()
 {
+	s_device *device = this;
 	if (device->put != 0)
 	{
 		function_3fa970(data_407488->time, 2);
@@ -384,15 +385,13 @@ HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *devi
 		dword full_height = height * samples_y;
 		dword pitch = function_3fd820(format, full_width);
 		dword size = function_3fde00(full_width, full_height, 1, 1, format, pitch, 0, 0, &surface_format, &surface_size);
-		if (separate)
-			count = 1;
-		dword total = round_to_pages(count * size, pitch);
-		void *memory = XMemAllocDefault(total, 0xbe800000);
-		if (memory == 0)
+		dword pictures = separate ? 1 : count;
+		dword total = round_to_pages(pictures * size, pitch);
+		dword address = (dword)XMemAllocDefault(total, 0xbe800000);
+		if (address == 0)
 			return 0x8007000e;
-		device->buffer_memory = memory;
-		dword address = (dword)memory;
-		for (dword i = 0; i < count; i++)
+		device->buffer_memory = (void *)address;
+		for (dword i = 0; i < pictures; i++)
 		{
 			(&device->back_buffer)[i] = &device->buffer_headers[i];
 			make_surface(&device->buffer_headers[i], address, surface_format, surface_size);
@@ -410,11 +409,10 @@ HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *devi
 		if (separate)
 		{
 			size = function_3fde00(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
-			memory = XMemAllocDefault(size * extra, 0xbe800000);
-			if (memory == 0)
+			address = (dword)XMemAllocDefault(extra * size, 0xbe800000);
+			if (address == 0)
 				return 0x8007000e;
-			device->extra_memory = memory;
-			address = (dword)memory;
+			device->extra_memory = (void *)address;
 			for (dword i = 1; i <= extra; i++)
 			{
 				(&device->back_buffer)[i] = &device->buffer_headers[i];
@@ -427,18 +425,18 @@ HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *devi
 			pitch = function_3fd820(depth_format, full_width);
 			size = function_3fde00(full_width, full_height, 1, 1, depth_format, pitch, 0, 0, &surface_format, &surface_size);
 			total = round_to_pages(size, pitch);
-			memory = XMemAllocDefault(total, 0xbe800000);
-			if (memory == 0)
+			address = (dword)XMemAllocDefault(total, 0xbe800000);
+			if (address == 0)
 				return 0x8007000e;
-			device->depth_memory = memory;
+			device->depth_memory = (void *)address;
 			device->field_1a20 = &device->depth_header;
-			make_surface(&device->depth_header, (dword)memory, surface_format, surface_size);
+			make_surface(&device->depth_header, address, surface_format, surface_size);
 			if (full_width != 1920)
 			{
 				s_tile tile;
 				memset(&tile, 0, sizeof(tile));
 				tile.flags = 0x80000001;
-				tile.memory = (dword)memory;
+				tile.memory = address;
 				tile.size = total;
 				tile.pitch = function_3f7600(device->field_1a20);
 				if ((data_403a50[depth_format] & 0x3c) == 0x20)

@@ -438,23 +438,13 @@ void s_miniport::function_402868(dword instance, dword channel, dword hash, dwor
 #define WORD(n) (((volatile dword *)registers)[base + (n)])
 #define STATE(offset) WORD((offset) / 4)
 
-__forceinline void set_four(s_registers *registers, dword index, dword a, dword b, dword c, dword d)
-{
-	volatile dword *words = (volatile dword *)registers;
-	words[index++] = a;
-	words[index++] = b;
-	words[index++] = c;
-	words[index] = d;
-}
-
-// the first state of the graphics engine
 void s_miniport::function_402898()
 {
 	s_registers *registers = this->registers;
 	dword instance = unknown_138[channel_number];
 	dword base = (instance + 0x70000) * 4;
 	dword i;
-	WORD(0) |= 1;
+	set_register(&REGISTER(registers, (instance + 0x70000) * 16), REGISTER(registers, (instance + 0x70000) * 16) | 1);
 	STATE(0x33c) = 0xffff0000;
 	STATE(0x340) = 0;
 	STATE(0x344) = 0;
@@ -592,9 +582,9 @@ void s_miniport::function_402898()
 	STATE(0x554) = 0;
 	STATE(0x558) = 0;
 	for (i = 0; i < 8; i++)
-		STATE(0x55c + i * 4) = 0x7ff0000;
+		WORD(0x55c / 4 + i) = 0x7ff0000;
 	for (i = 0; i < 8; i++)
-		STATE(0x57c + i * 4) = 0x7ff0000;
+		WORD(0x57c / 4 + i) = 0x7ff0000;
 	STATE(0x59c) = 0;
 	STATE(0x5a0) = 0;
 	STATE(0x5a4) = 0x4b7fffff;
@@ -632,27 +622,27 @@ void s_miniport::function_402898()
 	STATE(0x624) = 0;
 	STATE(0x628) = 0;
 	for (i = 0; i < 35; i++)
-		STATE(0x62c + i * 4) = 0;
+		WORD(0x62c / 4 + i) = 0;
 	for (i = 0; i < 29; i++)
-		STATE(0x6b8 + i * 4) = 0;
+		WORD(0x6b8 / 4 + i) = 0;
 	for (i = 0; i < 29; i++)
-		STATE(0x72c + i * 4) = 0;
+		WORD(0x72c / 4 + i) = 0;
 	for (i = 0; i < 29; i++)
-		STATE(0x7a0 + i * 4) = 0;
+		WORD(0x7a0 / 4 + i) = 0;
 	for (i = 0; i < 2; i++)
-		STATE(0x814 + i * 4) = 0;
+		WORD(0x814 / 4 + i) = 0;
 	for (i = 0; i < 128; i++)
-		STATE(0x81c + i * 4) = 0;
+		WORD(0x81c / 4 + i) = 0;
 	for (i = 0; i < 128; i++)
-		STATE(0xa1c + i * 4) = 0;
+		WORD(0xa1c / 4 + i) = 0;
 	for (i = 0; i < 128; i++)
-		STATE(0xc1c + i * 4) = 0;
+		WORD(0xc1c / 4 + i) = 0;
 	for (i = 0; i < 128; i++)
-		STATE(0xe1c + i * 4) = 0;
+		WORD(0xe1c / 4 + i) = 0;
 	for (i = 0; i < 192; i++)
-		STATE(0x101c + i * 4) = 0;
+		WORD(0x101c / 4 + i) = 0;
 	for (i = 0; i < 480; i++)
-		STATE(0x131c + i * 4) = 0;
+		WORD(0x131c / 4 + i) = 0;
 	dword next = 0x1a9c / 4;
 	for (i = 0; i < 136; i++)
 	{
@@ -687,19 +677,64 @@ void s_miniport::function_402898()
 	for (i = 0; i < 15; i++)
 		WORD(next++) = 0;
 	WORD(next) = 0;
-	set_four(registers, base + part_a + 0xe0, 0x3f800000, 0, 0, 0);
-	set_four(registers, base + part_a + 0xf0, 0x40000000, 0x3f800000, 0x3f000000, 0);
-	set_four(registers, base + part_a + 0xf4, 0x40000000, 0x3f800000, 0, 0xbf800000);
-	set_four(registers, base + part_a + 0xf8, 0, 0xbf800000, 0, 0);
-	set_four(registers, base + part_a + 0xfc, 0, 0, 0, 0);
-	set_four(registers, base + part_b + 0x58, 0, 0, 0, 0);
-	set_four(registers, base + part_b + 0x40, 0, 0, 0xfe000, 0);
-	set_four(registers, base + part_b + 0x44, 0, 0, 0, 0);
-	set_four(registers, base + part_b + 0x4c, 0, 0, 0, 0);
-	set_four(registers, base + part_b + 0x60, 0, 0x3f8, 0, 0);
-	WORD(part_d) = 0x2fe000;
+	next = part_a + 0xe0;
+	WORD(next++) = 0x3f800000;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_a + 0xf0;
+	WORD(next++) = 0x40000000;
+	WORD(next++) = 0x3f800000;
+	WORD(next++) = 0x3f000000;
+	WORD(next++) = 0;
+	next = part_a + 0xf4;
+	WORD(next++) = 0x40000000;
+	WORD(next++) = 0x3f800000;
+	WORD(next++) = 0;
+	WORD(next++) = 0xbf800000;
+	next = part_a + 0xf8;
+	WORD(next++) = 0;
+	WORD(next++) = 0xbf800000;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_a + 0xe4;
+	WORD(next++) = 0;
+	WORD(next++) = 0x3f800000;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_a + 0xfc;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_b + 0x58;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_b + 0x40;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0xfe000;
+	WORD(next++) = 0;
+	next = part_b + 0x44;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_b + 0x4c;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	next = part_b + 0x60;
+	WORD(next++) = 0;
+	WORD(next++) = 0x3f8;
+	WORD(next++) = 0;
+	WORD(next++) = 0;
+	WORD(part_d + 1) = 0x2fe000;
 	for (i = 0; i < 4; i++)
-		WORD(part_e + i) = 0x1c527c;
+		WORD(part_e + 4 + i) = 0x1c527c;
 	for (i = 0; i < 4; i++)
 		WORD(part_e + 8 + i) = 0x1c527c;
 }

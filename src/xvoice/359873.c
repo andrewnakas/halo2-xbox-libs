@@ -100,7 +100,6 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 	short signs[2];
 	short positions[2];
 	int result;
-	short size;
 	short i, k;
 
 	widths[0] = 3;
@@ -131,10 +130,10 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 			widths[i] = 3;
 		break;
 	}
-	for (i = 0, size = count / 5; i < 5; i++)
+	for (i = 0; i < 5; i++)
 	{
 		track_list[i] = tracks[i];
-		sizes[i] = size;
+		sizes[i] = count / 5;
 		for (k = 0; k < sizes[i]; k++)
 			tracks[i][k] = i + k * 5;
 	}

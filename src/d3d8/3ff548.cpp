@@ -68,12 +68,8 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 {
 	s_registers *registers = miniport->registers;
 	miniport->field_820 = interval;
-	dword high = REGISTER(registers, 0x9410);
-	dword low = REGISTER(registers, 0x9400);
-	high = REGISTER(registers, 0x9410);
-	qword time = ((qword)high << 32 | low) + interval;
-	miniport->field_828 = time;
-	miniport->function_3fe98d(time, 1);
+	miniport->field_828 = chip_time(registers) + interval;
+	miniport->function_3fe98d(miniport->field_828, 1);
 }
 
 #define SAME_BIT(a, b) (!((~(a) ^ ~(b)) & 1))
@@ -92,14 +88,18 @@ HRESULT s_miniport::function_3ff6b1(dword width, dword height, dword refresh, dw
 		interlace &= ~0x20;
 	if (cable == 4)
 		wide = settings & 0xe0000;
-	if (refresh == 50)
+	switch (refresh)
 	{
-		if ((flags & 0x200) && (settings & 0x400000))
+	case 50:
+		if ((flags & 0x200) && (rate & 0x400000))
+		{
 			start_timer(this, 0x1312d00);
-		rate = 0x800000;
-	}
-	else if (refresh == 60)
-	{
+			rate = 0x400000;
+		}
+		else
+			rate = 0x800000;
+		break;
+	case 60:
 		if ((flags & 0x200) && (rate & 0x800000))
 		{
 			start_timer(this, 0xfe9156);
@@ -107,14 +107,13 @@ HRESULT s_miniport::function_3ff6b1(dword width, dword height, dword refresh, dw
 		}
 		else
 			rate = 0x400000;
+		break;
 	}
 	dword video = 0;
 	if (cable != 0)
 	{
-		for (;; mode++)
+		for (; (mode->flags & 0xff) == first; mode++)
 		{
-			if ((mode->flags & 0xff) != first)
-				return 0x80004005;
 			if (cable == 4 && !(wide & mode->flags) && (mode->flags & 0xe0000))
 				continue;
 			if (mode->width != width || mode->height != height)
@@ -125,18 +124,17 @@ HRESULT s_miniport::function_3ff6b1(dword width, dword height, dword refresh, dw
 				continue;
 			if (interlace != 0 && !((interlace & 0x20) && (mode->flags & 0x200000)) && !((interlace & 0x40) && !(mode->flags & 0x200000)))
 				continue;
-			break;
+			goto found;
 		}
+		return 0x80004005;
+found:
 		video = mode->mode;
 		if (video == 0)
 			return 0x80004005;
 		if (!(settings & rate))
 			video = 0;
-		if (cable != 4 || !(((const byte *)&mode->flags)[2] & 6))
-		{
-			if ((flags & 0x10) && !(settings & 0x10000))
-				video = 0;
-		}
+		if (!(cable == 4 && (mode->flags & 0x60000)) && (flags & 0x10) && !(settings & 0x10000))
+			video = 0;
 		if (video == 0)
 			return 0x80004005;
 	}

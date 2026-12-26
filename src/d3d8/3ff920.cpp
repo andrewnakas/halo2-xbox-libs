@@ -270,14 +270,14 @@ dword __stdcall function_4005c0()
 		sources = sources << 2 | data_407498[111];
 		sources = sources << 2 | data_407498[112];
 		sources = sources << 2 | data_407498[113];
-		dword flags = data_407488->vertex_shader->flags;
-		if (!(flags & 0x400))
+		const s_shader *shader = data_407488->vertex_shader;
+		if (!(shader->flags & 0x400))
 			sources &= ~0x55;
-		if (!(flags & 0x800))
+		if (!(shader->flags & 0x800))
 			sources &= ~0xaa;
-		if (!(flags & 0x1000))
+		if (!(shader->flags & 0x1000))
 			sources &= ~0x5500;
-		if (!(flags & 0x2000))
+		if (!(shader->flags & 0x2000))
 			sources &= ~0xaa00;
 	}
 	return sources;

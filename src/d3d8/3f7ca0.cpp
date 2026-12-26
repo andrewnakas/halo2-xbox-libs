@@ -101,6 +101,7 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		}
 		else
 		{
+			from = one_rectangle;
 			for (dword i = 0; i < part; i++)
 			{
 				one_rectangle[i].top = 0;
@@ -108,7 +109,6 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 				one_rectangle[i].left = 0;
 				one_rectangle[i].right = source->width();
 			}
-			from = one_rectangle;
 		}
 		const s_point *to;
 		if (points != 0)
@@ -118,12 +118,12 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		}
 		else
 		{
+			to = one_point;
 			for (dword i = 0; i < part; i++)
 			{
 				one_point[i].x = from[i].left;
 				one_point[i].y = from[i].top;
 			}
-			to = one_point;
 		}
 		if (whole)
 		{
@@ -139,8 +139,11 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		for (dword i = 0; i < part; i++)
 		{
 			push_dword *push = begin_push(device);
-			push_3(push, 0xc4300, from[i].top << 16 | from[i].left & 0xffff, to[i].y << 16 | to[i].x & 0xffff,
-				(from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff);
+			dword source_place = from[i].top << 16 | from[i].left & 0xffff;
+			dword target_place = to->y << 16 | to->x & 0xffff;
+			dword extent = (from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff;
+			push_3(push, 0xc4300, source_place, target_place, extent);
+			to++;
 			device->put = push + 4;
 		}
 	}
@@ -237,18 +240,17 @@ void __stdcall function_3f8320(dword stage, s_surface *texture)
 	push_dword *start = begin_push(device);
 	push_2(start, 0x81b00 + stage * 64, texture->data, texture->format);
 	push_dword *push = start + 3;
-	dword size = texture->size;
-	if (size != 0)
+	if (texture->size != 0)
 	{
-		dword width = (size & 0xfff) + 1;
-		dword height = ((size >> 12) & 0xfff) + 1;
-		dword pitch = ((size >> 24) + 1) << 6;
+		dword width = (texture->size & 0xfff) + 1;
+		dword height = ((texture->size & 0xfff000) >> 12) + 1;
+		dword pitch = (((texture->size & 0xff000000) >> 24) + 1) * 64;
 		push_1(push, 0x41b10 + stage * 64, pitch << 16);
 		push_1(push + 2, 0x41b1c + stage * 64, width << 16 | height);
 		push += 4;
 	}
 	dword format = texture->format & 0x20f4;
-	if (device->field_c[stage] != format)
+	if (device->field_c[stage] != (texture->format & 0x20f4))
 	{
 		if (format & 0x2000)
 		{
@@ -257,8 +259,8 @@ void __stdcall function_3f8320(dword stage, s_surface *texture)
 			if (code >= 0x2a00 && code <= 0x3100)
 				format |= 0x40000000;
 		}
-		data_407490 |= 0x4000;
 		device->field_c[stage] = format;
+		data_407490 |= 0x4000;
 		if (old == 0)
 		{
 			push_1(push, 0x41b0c + stage * 64, device->field_774[stage]);

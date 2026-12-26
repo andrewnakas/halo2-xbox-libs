@@ -23,7 +23,7 @@ word prvSelectWinner(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav_m
 	short result, best, cheapest;
 	short least;
 	float most;
-	float *ratio;
+	s_wmav_bits *bits = encoder->mode_bits;
 
 	for (i = 0; i < choice->count; i++)
 	{
@@ -52,23 +52,22 @@ word prvSelectWinner(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav_m
 				{
 					if (choice->tested[i])
 					{
-						ratio = &searches[i]->field_198c;
-						if (most < *ratio)
+						if (most < searches[i]->field_198c)
 						{
-							most = *ratio;
+							most = searches[i]->field_198c;
 							best = i;
 						}
-						if (*ratio > encoder->field_472c && (int)encoder->mode_bits[choice->modes[i]].bits < least)
+						if (searches[i]->field_198c > encoder->field_472c && (int)bits[choice->modes[i]].bits < least)
 						{
-							least = (short)encoder->mode_bits[choice->modes[i]].bits;
 							cheapest = i;
+							least = (short)bits[choice->modes[i]].bits;
 						}
 					}
 				}
-				if (searches[cheapest]->field_198c > encoder->field_472c)
-					result = cheapest;
-				else
+				if (searches[cheapest]->field_198c <= encoder->field_472c)
 					result = best;
+				else
+					result = cheapest;
 			}
 		}
 	}

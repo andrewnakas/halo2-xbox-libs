@@ -337,24 +337,54 @@ HRESULT c_client::function_3bad83(dword title_id, dword count, s_change *changes
 	return 0;
 }
 
+// These two also stand in 3ba6a3.cpp: they do not keep the address of the cursor, as 3badc9 shows.
+void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword size)
+{
+	byte *to = *cursor;
+	*to++ = type;
+	if (size > 0)
+	{
+		memcpy(to, data, size);
+		to += size;
+	}
+	*cursor = to;
+}
+
+void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword room)
+{
+	function_3ba726(cursor, 2, &column->id, 2);
+	switch (column->type)
+	{
+	case 0:
+		{
+			byte *to = *cursor;
+			*to++ = 0;
+			*cursor = to;
+		}
+		break;
+	case 1:
+		function_3ba726(cursor, 3, &column->value, 4);
+		break;
+	case 2:
+		function_3ba726(cursor, 4, &column->value, 8);
+		break;
+	case 3:
+		function_3ba726(cursor, 5, &column->value, 8);
+		break;
+	}
+}
+
 __forceinline void put_word(byte **cursor, word value)
 {
 	function_3ba726(cursor, 2, &value, 2);
 }
 
-__forceinline byte *reserve(byte **cursor, dword size)
-{
-	byte *at = *cursor;
-	*cursor += size;
-	return at;
-}
-
 void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword room)
 {
-	qword ids[4];
 	out->title_id = title_id;
-	byte *cursor = out->data;
 	out->count = (word)count;
+	byte *cursor = out->data;
+	qword ids[4];
 	for (dword i = 0; i < count; i++)
 	{
 		s_change *change = &changes[i];
@@ -442,7 +472,7 @@ void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s
 				switch (value->type)
 				{
 				case 0:
-					*reserve(&cursor, 1) = 0;
+					*cursor++ = 0;
 					break;
 				case 1:
 					function_3ba726(&cursor, 1, &value->value, 1);
@@ -461,7 +491,7 @@ void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s
 					break;
 				case 6:
 					{
-						*reserve(&cursor, 1) = 6;
+						*cursor++ = 6;
 						int length = wcslen(value->text);
 						length = WideCharToMultiByte(65001, 0, value->text, length, (char *)cursor + 2, (byte *)out - cursor + room, 0, 0);
 						byte *to = cursor;

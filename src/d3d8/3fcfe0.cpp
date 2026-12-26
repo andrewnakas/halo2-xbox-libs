@@ -316,64 +316,64 @@ dword __stdcall function_3fd820(dword format, dword width)
 	return pitch;
 }
 
-__forceinline dword twiddled(const s_surface *target)
-{
-	return (target->format & 0xf00000 | 0x2000) >> 4 | target->format & 0xf000000;
-}
+// the size bits of a format without lines
+#define SWIZZLED_SIZE(surface) (((surface)->format & 0xf00000 | 0x2000) >> 4 | (surface)->format & 0xf000000)
 
 // the format of the picture and of the depth buffer, as the graphics chip wants it
 dword __stdcall function_3fd860(s_surface *target, s_surface *depth)
 {
 	dword mode;
+	bool swizzled;
 	int code = target->format_code();
 	switch (code)
 	{
 	case 6:
 		mode = 8;
-		mode |= twiddled(target);
+		swizzled = true;
 		break;
 	case 0x12:
 		mode = 8;
-		mode |= 0x100;
+		swizzled = false;
 		break;
 	case 7:
 		mode = 4;
-		mode |= twiddled(target);
+		swizzled = true;
 		break;
 	case 0x1e:
 		mode = 4;
-		mode |= 0x100;
+		swizzled = false;
 		break;
 	case 5:
 		mode = 3;
-		mode |= twiddled(target);
+		swizzled = true;
 		break;
 	case 0x11:
 		mode = 3;
-		mode |= 0x100;
+		swizzled = false;
 		break;
-	case 0:
-	case 1:
-	case 2:
 	case 3:
 		mode = 1;
-		mode |= twiddled(target);
+		swizzled = true;
 		break;
 	case 0x1c:
 		mode = 1;
-		mode |= 0x100;
+		swizzled = false;
 		break;
 	case 0x13:
 		mode = 9;
-		mode |= 0x100;
+		swizzled = false;
 		break;
 	case 0x17:
 		mode = 10;
-		mode |= 0x100;
+		swizzled = false;
 		break;
 	default:
 		__assume(0);
 	}
+	if (swizzled)
+		mode |= SWIZZLED_SIZE(target);
+	else
+		mode |= 0x100;
 	if (depth != 0)
 	{
 		switch (depth->format_code())
@@ -383,16 +383,17 @@ dword __stdcall function_3fd860(s_surface *target, s_surface *depth)
 		case 0x2e:
 		case 0x2f:
 			mode |= 0x20;
-			break;
+			return mode;
 		case 0x2c:
 		case 0x2d:
 		case 0x30:
 		case 0x31:
 			mode |= 0x10;
-			break;
+			return mode;
 		}
+		return mode;
 	}
-	else if ((data_403a50[code] & 0x3c) == 0x20)
+	if ((data_403a50[code] & 0x3c) == 0x20)
 		mode |= 0x20;
 	else
 		mode |= 0x10;
@@ -512,6 +513,20 @@ void __stdcall function_3fdb20(const s_surface *surface, dword level, s_descript
 	description->bytes = bytes;
 }
 
+__forceinline dword level_bytes(int format, dword width, dword bits)
+{
+	switch (format)
+	{
+	case 0xc:
+		return (1 << width) * 2;
+	case 0xe:
+	case 0xf:
+		return (1 << width) * 4;
+	default:
+		return (1 << width) * bits >> 3;
+	}
+}
+
 // where one level of one face of a texture is
 void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes, dword *out_format,
 	dword *out_size)
@@ -558,7 +573,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
 		width = larger(width, least);
 		height = larger(height, least);
-		pitch = bytes_for(surface->format_code(), 1 << width, bits);
+		pitch = level_bytes(surface->format_code(), width, bits);
 		bytes = (1 << (height + width)) * bits >> 3;
 		*out_format = new_format;
 		*out_size = surface->size;
@@ -592,13 +607,13 @@ dword __stdcall function_3fde00(dword width, dword height, dword depth, dword le
 		line_height = 0;
 		dword least = is_compressed(format) ? 2 : 0;
 		if (levels == 0)
-			levels = larger(log_width, larger(log_height, log_depth)) + 1;
+			levels = MAXIMUM(log_width, MAXIMUM(log_height, log_depth)) + 1;
 		dword w = log_width;
 		dword h = log_height;
 		dword d = log_depth;
 		for (dword i = levels; i != 0; i--)
 		{
-			bytes += (1 << (larger(h, least) + larger(w, least) + d)) * bits >> 3;
+			bytes += (1 << (MAXIMUM(w, least) + MAXIMUM(h, least) + d)) * bits >> 3;
 			if (w > 0)
 				w--;
 			if (h > 0)
@@ -611,9 +626,7 @@ dword __stdcall function_3fde00(dword width, dword height, dword depth, dword le
 	}
 	else
 	{
-		log_width = 0;
-		log_height = 0;
-		log_depth = 0;
+		log_width = log_height = log_depth = 0;
 		if (levels == 0)
 			levels = 1;
 		if (pitch == 0)
@@ -622,7 +635,7 @@ dword __stdcall function_3fde00(dword width, dword height, dword depth, dword le
 		line_height = height;
 		bytes = height * pitch;
 	}
-	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0) + 2) << 4 | (cube != 0 ? 4 : 0) | 9;
+	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0 ? 3 : 2)) << 4 | (cube != 0 ? 4 : 0) | 9;
 	if (line_width != 0)
 		*out_size = (((pitch >> 6) - 1) << 12 | line_height - 1) << 12 | line_width - 1;
 	else

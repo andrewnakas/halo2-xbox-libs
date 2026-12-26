@@ -36,6 +36,7 @@ float VoicingLD(float pitch, const s_complex *spectrum, int band)
 		float re, im;
 		int start;
 		int at;
+		int j;
 		const s_complex *p;
 
 		position += step;
@@ -46,23 +47,24 @@ float VoicingLD(float pitch, const s_complex *spectrum, int band)
 		im = p->im;
 		at = start * 32 - ((position + 0x200) >> 10);
 		p = &spectrum[start];
+		j = start;
 		for (; at <= -112; at += 32)
 		{
 			power += SQR(p->re) + SQR(p->im);
 			p++;
-			start++;
+			j++;
 		}
 		rest = power;
-		for (; at < 112 && start < end; at += 32)
+		for (; at < 112 && j < end; at += 32)
 		{
 			power += SQR(p->re) + SQR(p->im);
 			x = p->re - re * data_43a670[at + 112];
 			y = p->im - im * data_43a670[at + 112];
 			rest += SQR(x) + SQR(y);
-			start++;
+			j++;
 			p++;
 		}
-		for (; start < end; start++)
+		for (; j < end; j++)
 		{
 			value = SQR(p->re) + SQR(p->im);
 			power += value;
