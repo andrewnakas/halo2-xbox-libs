@@ -661,11 +661,17 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 		scale_x = 1.0f;
 		scale_y = 1.0f;
 		mode = data_407704;
-		width = device->render_target->width();
-		height = device->render_target->height();
+		s_surface *target = device->render_target;
+		dword w = target->width();
+		dword h = target->height();
+		width = w;
+		height = h;
 	}
 	dword format = device->field_1a0c;
+	dword columns = width, rows = height;
 	device->flags &= ~0x8000;
+#define width columns
+#define height rows
 	if (mode != 0 && !(format & 0x200))
 	{
 		device->flags |= 0x8000;

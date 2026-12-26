@@ -322,7 +322,6 @@ void s_miniport::function_4024d6(dword channel)
 	dword b = READ(registers, 0x3200);
 	dword c = READ(registers, 0x3250);
 	dword contexts = field_128;
-	dword bits;
 	REGISTER(registers, 0x2500) = 0;
 	REGISTER(registers, 0x3200) = 0;
 	REGISTER(registers, 0x3250) = 0;
@@ -343,31 +342,31 @@ void s_miniport::function_4024d6(dword channel)
 	context[12] = READ(registers, 0x324c);
 	if (READ(registers, 0x3204) & 0x100)
 	{
-		bits = READ(registers, 0x2508);
-		dword changed = bits & ~(1 << old);
+		dword pending = READ(registers, 0x2508);
+		dword changed = pending & ~(1 << old);
 		if (READ(registers, 0x3240) != READ(registers, 0x3244))
 			changed |= 1 << old;
 		REGISTER(registers, 0x2508) = changed;
 	}
 	REGISTER(registers, 0x3204) = channel & 0x1f;
-	bits = 1 << channel;
-	if ((field_104 & bits) && channel != 1)
+	dword bit = 1 << channel;
+	if ((field_104 & bit) && channel != 1)
 		set_register(&REGISTER(registers, 0x3204), READ(registers, 0x3204) | 0x100);
 	context = &REGISTER(registers, channel * 64 + contexts);
-	REGISTER(registers, 0x3240) = context[0];
-	REGISTER(registers, 0x3244) = context[1];
-	REGISTER(registers, 0x3248) = context[2];
-	REGISTER(registers, 0x322c) = context[3];
-	REGISTER(registers, 0x3228) = context[4];
-	REGISTER(registers, 0x3224) = context[5];
-	REGISTER(registers, 0x3280) = context[6];
-	REGISTER(registers, 0x3254) = context[7];
-	REGISTER(registers, 0x3268) = context[8];
-	REGISTER(registers, 0x3264) = context[9];
-	REGISTER(registers, 0x3260) = context[10];
-	REGISTER(registers, 0x326c) = context[11];
-	REGISTER(registers, 0x324c) = context[12];
-	if ((field_104 & bits) && channel != 1)
+	REGISTER(registers, 0x3240) = READ(context, 0);
+	REGISTER(registers, 0x3244) = READ(context, 0x4);
+	REGISTER(registers, 0x3248) = READ(context, 0x8);
+	REGISTER(registers, 0x322c) = READ(context, 0xc);
+	REGISTER(registers, 0x3228) = READ(context, 0x10);
+	REGISTER(registers, 0x3224) = READ(context, 0x14);
+	REGISTER(registers, 0x3280) = READ(context, 0x18);
+	REGISTER(registers, 0x3254) = READ(context, 0x1c);
+	REGISTER(registers, 0x3268) = READ(context, 0x20);
+	REGISTER(registers, 0x3264) = READ(context, 0x24);
+	REGISTER(registers, 0x3260) = READ(context, 0x28);
+	REGISTER(registers, 0x326c) = READ(context, 0x2c);
+	REGISTER(registers, 0x324c) = READ(context, 0x30);
+	if ((field_104 & bit) && channel != 1)
 		REGISTER(registers, 0x3220) = 1;
 	REGISTER(registers, 0x204c) = 0x1fffff;
 	REGISTER(registers, 0x3250) = c;

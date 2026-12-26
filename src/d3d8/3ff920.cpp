@@ -134,7 +134,7 @@ extern const dword data_4039c4[];
 
 void __stdcall function_3ffe00(s_device *device, dword changed)
 {
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < 4; i++, changed >>= 1)
 	{
 		if (changed & 1)
 		{
@@ -186,7 +186,6 @@ void __stdcall function_3ffe00(s_device *device, dword changed)
 			push_1(push + 3, 0x41b14 + i * 64, filter);
 			device->put = push + 5;
 		}
-		changed >>= 1;
 	}
 }
 
