@@ -206,8 +206,9 @@ void __fastcall function_409628(s_host *host)
 	host->registers->bulk_head = 0;
 	host->registers->bulk_current = 0;
 	host->registers->done_head = 0;
-	host->field_416 = 0x2772;
-	host->registers->periodic_start = 0x2a29;
+	volatile s_host *shared = host;
+	shared->field_416 = 0x2772;
+	shared->registers->periodic_start = 0x2a29;
 	host->field_414 = 0x236f;
 	host->registers->low_speed_threshold = function_40b054(8, 3, 1);
 }

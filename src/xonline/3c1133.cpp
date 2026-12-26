@@ -417,6 +417,7 @@ too_small:
 
 HRESULT c_client::function_3c1515(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content, dword flags)
 {
+	char *text = out;
 	int length;
 	dword needed = strlen(path) + 53;
 	if (!(flags & 0x10000000))
@@ -441,7 +442,7 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 		return TOO_SMALL;
 	}
 	left -= length;
-	char *text = out + length;
+	text = out + length;
 	if (!(flags & 0x10000000))
 	{
 		length = function_3c1133(text, left, "Content-type: xon/%x\r\n", service);

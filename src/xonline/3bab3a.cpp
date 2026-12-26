@@ -193,6 +193,7 @@ struct c_client
 	HRESULT function_3ba7b3(s_stats_task *task, void **units, void **head, dword *count);
 	HRESULT function_3ba817(s_stats_task *task, dword count, s_row *rows, dword room, byte *out);
 	void function_3baaa7(const xuid_t *users, qword *ids);
+	dword function_3bab3a(dword count, const s_column *columns, const s_change *);
 	HRESULT function_3bab61(dword, dword count, s_change *changes, dword index, dword *size, dword *group);
 	HRESULT function_3bad83(dword, dword count, s_change *changes, dword *size, dword *group);
 	void function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword room);
@@ -227,7 +228,7 @@ dword __stdcall function_3ba6ff(const s_column *column);
 void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword size);
 void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword room);
 
-dword __stdcall function_3bab3a(dword count, const s_column *columns, const s_change *)
+dword c_client::function_3bab3a(dword count, const s_column *columns, const s_change *)
 {
 	dword size = 0;
 	for (dword i = 0; i < count; i++)

@@ -258,12 +258,13 @@ int prvBitRateControl_GetSpeechBits(s_wmav_encoder *encoder, const int *levels, 
 
 int prvBitRateControl_AdjustBitRateAndMode(s_wmav_encoder *encoder, int *levels, int first, int last_superframe, int bits, int low, int high)
 {
-	const s_wmav_bits *mode_bits = encoder->mode_bits;
-	s_wmav_rate_control *control = encoder->rate_control;
+	int best = 0;
 	int result = bits;
 	int start = bits;
 	int last = bits;
-	int best = 0;
+	int current = bits;
+	const s_wmav_bits *mode_bits = encoder->mode_bits;
+	s_wmav_rate_control *control = encoder->rate_control;
 	int first_state = 1;
 	int state;
 	int delta[4];
@@ -294,11 +295,11 @@ int prvBitRateControl_AdjustBitRateAndMode(s_wmav_encoder *encoder, int *levels,
 		switch (state)
 		{
 		case 0:
-			return result;
+			goto done;
 		case 1:
-			return result;
+			goto done;
 		case 2:
-			return result;
+			goto done;
 		case 3:
 			change = 0;
 			for (i = 0; i < 4; i++)
@@ -320,20 +321,20 @@ int prvBitRateControl_AdjustBitRateAndMode(s_wmav_encoder *encoder, int *levels,
 					break;
 				}
 			}
-			bits += change;
-			if (bits - last == 0)
+			current += change;
+			if (current - last == 0)
 			{
 				state = 2;
-				result = bits;
+				result = current;
 			}
-			else if (bits > high)
+			else if (current > high)
 			{
 				state = 1;
 				result = last;
 			}
 			else
 				state = 7;
-			last = bits;
+			last = current;
 			break;
 		case 7:
 			for (i = 0; i < 4; i++)
@@ -348,27 +349,29 @@ int prvBitRateControl_AdjustBitRateAndMode(s_wmav_encoder *encoder, int *levels,
 					break;
 				}
 			}
-			if (bits > low)
+			if (current > low)
 			{
 				state = 1;
-				result = bits;
+				result = current;
 			}
 			else
 				state = 4;
 			break;
 		case 4:
-			change = (int)((float)(bits - start) / total * (dword)encoder->field_9248);
+			change = (int)((float)(current - start) / total * (dword)encoder->field_9248);
 			control->music_bits += change;
-			bits += control->music_count * change;
-			if (bits <= low && bits <= high)
+			current += control->music_count * change;
+			if (current <= low && current <= high)
 				state = 3;
 			else
 			{
 				state = 1;
-				result = MIN(bits, high);
+				result = current;
+				if (result >= high)
+					result = high;
 			}
-			last = bits;
-			start = bits;
+			last = current;
+			start = current;
 			break;
 		case 5:
 			for (i = 0; i < 4; i++)
@@ -382,51 +385,52 @@ int prvBitRateControl_AdjustBitRateAndMode(s_wmav_encoder *encoder, int *levels,
 					{
 						delta[i] = (mode_bits[control->sets[i].modes[levels[i]]].bits - mode_bits[control->sets[i].modes[level]].bits) / encoder->field_14;
 						levels[i] = level;
-						bits -= control->counts[i] * delta[i];
+						current -= control->counts[i] * delta[i];
 					}
 				}
 			}
 			best = control->sets[0].modes[levels[0]];
 			for (i = 1; i < 4; i++)
 				best = control->sets[i].modes[levels[i]];
-			if (bits < low)
+			if (current < low)
 			{
 				state = 1;
-				result = bits;
+				result = current;
 			}
 			else if (best == control->sets[0].modes[0])
 			{
 				state = 0;
-				result = bits;
+				result = current;
 			}
-			else if (bits - last == 0)
+			else if (current - last == 0)
 			{
 				state = 2;
-				result = bits;
+				result = current;
 			}
 			else
 				state = 6;
-			last = bits;
+			last = current;
 			break;
 		case 6:
-			change = (int)((float)(start - bits) / total * (dword)encoder->field_9248);
+			change = (int)((float)(start - current) / total * (dword)encoder->field_9248);
 			control->music_bits -= change;
-			bits -= control->music_count * change;
-			if (bits < low)
+			current -= control->music_count * change;
+			if (current < low)
 			{
 				state = 1;
-				result = bits;
+				result = current;
 			}
 			else
 				state = 5;
-			start = bits;
-			last = bits;
+			start = current;
+			last = current;
 			break;
 		default:
 			state = 0;
 			break;
 		}
 	}
+done:
 	return result;
 }
 

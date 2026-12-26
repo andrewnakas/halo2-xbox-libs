@@ -40,7 +40,10 @@ def one(ft):
     w = os.path.join(d, 'w.cpp')
     lines = ['#include "' + cc.win(p) + '"', '#pragma auto_inline(off)', '#pragma inline_depth(0)']
     # destructors that the compiler writes only where something calls them
-    lines += [f'void xl_use_{k}({c} *p) {{ p->~{c}(); }}' for k, c in enumerate(sorted(set(re.findall(r'@retail\s+0x[0-9a-fA-F]+\s+destructor\s+(\w+)', t))))]
+    cs = sorted(set(re.findall(r'@retail\s+0x[0-9a-fA-F]+\s+destructor\s+(\w+)', t)))
+    plain = list(lines)
+    if cs:  # a copy brings the vtable, and with it the destructor
+        lines[1:1] = ['#include <new>'] + [f'void xl_use_{k}(void *p, {c} const *q) {{ ::new (p) {c}(*q); }}' for k, c in enumerate(cs)]
     open(w, 'w').write('\n'.join(lines) + '\n')
     try:
         fl = [x for x in flags if x not in ('/GL', '/GL-')]
@@ -48,6 +51,10 @@ def one(ft):
             fl.insert(0, '/Gr')
         msg = cc.compile_file(w, obj, ['/I' + cc.win(os.path.join(TREE, 'include')), '/I' + cc.win(os.path.join(TREE, 'src')), '/I' + cc.win(os.path.join(os.environ['XDK_DIR'], 'include'))],
                               '// @flags ' + ' '.join(fl))
+        if not os.path.exists(obj) and cs:
+            open(w, 'w').write('\n'.join(plain) + '\n')
+            msg = cc.compile_file(w, obj, ['/I' + cc.win(os.path.join(TREE, 'include')), '/I' + cc.win(os.path.join(TREE, 'src')), '/I' + cc.win(os.path.join(os.environ['XDK_DIR'], 'include'))],
+                                  '// @flags ' + ' '.join(fl))
         if not os.path.exists(obj):
             return f, None, msg[:300]
         data = open(obj, 'rb').read()
@@ -99,5 +106,17 @@ with ThreadPoolExecutor(5) as ex:
 print('functions verified', ok, 'with target trouble', bad, 'credited rows', len(credit), collections.Counter(xbe.ROWS[v]['owner'] for v in credit))
 for x in fails:
     print(x[0], x[1], x[2][:300])
+if ONLY:
+    print('credited:', ' '.join(f'{v:x}' for v in sorted(credit)))
+import csv as _csv
+ST = os.path.join(xbe.ROOT, 'config', 'status.csv')
+rows = {r[0]: r for r in _csv.reader(open(ST))}
+for v, f in credit.items():
+    k = f'{v:08x}'
+    if k not in rows or rows[k][1] != 'matched':
+        rows[k] = [k, 'matched', '0', 'upstream:' + f]
+with open(ST, 'w') as g:
+    for k in sorted(rows):
+        g.write(','.join(rows[k]) + '\n')
 if not ONLY:
   json.dump({f'{v:x}': f for v, f in credit.items()}, open(os.path.join(xbe.ROOT, 'build', 'havok_credit.json'), 'w'))

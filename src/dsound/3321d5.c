@@ -121,12 +121,17 @@ long __stdcall prvAdaptTrigToSubframeConfig_XDS(s_block_codec *codec)
 float __stdcall function_38c0d5(long gain);
 
 // the difference between two numbers of a linear congruential generator
+__forceinline long next_number(long *seed)
+{
+	*seed = *seed * 0x19660d + 0x3c6ef35f;
+	return *seed;
+}
+
 __forceinline long next_random(s_block_codec *codec)
 {
 	long x, random;
-	codec->seed = codec->seed * 0x19660d + 0x3c6ef35f;
-	x = codec->seed >> 2;
-	x = x + (x >> 2);
+	x = next_number(&codec->seed) >> 2;
+	x += x >> 2;
 	random = x - codec->last_random;
 	codec->last_random = x;
 	return random;
@@ -167,7 +172,8 @@ long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_chann
 		end = codec->noise_line;
 		for (; i < end; i++, n++)
 		{
-			float value = next_random(codec) * noise;
+			long random = next_random(codec);
+			float value = random * noise;
 			if (i >= codec->bands[band + 1])
 				band++;
 			out[i] = (levels[n] + value) * weights[i] * scale;

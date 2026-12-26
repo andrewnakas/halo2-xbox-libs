@@ -476,13 +476,18 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 		}
 		written += length;
 		to->bytes += length;
+		#ifndef last
 		to->count++;
+		#endif
+		#undef last
 	}
 	if (written >= size)
 		function_37e612(&to->packets, &packet->entry);
 	else
 		packet->position += written;
 	return written;
+	#undef data
+	#undef size
 }
 
 // tells the processor that a part is filled

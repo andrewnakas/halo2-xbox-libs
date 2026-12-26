@@ -283,3 +283,12 @@
 - `mov ecx,[m]; cmp edi,ecx` at the head and foot of a loop, with ecx used again in the body, where ours has `cmp edi,[m]` and loads inside = the loop is turned by hand: `if (i < p->last) do { ... } while (i < p->last);` (332368: 61 rows to 16).
 - Locals set to 0 at the top of a function: their place among the loads of the other locals decides which zero register each gets and with that the registers of the whole function; try the permutations by script (332368: 117 rows to 61).
 - The slot of a limit that several loops use: one variable for all of them has one slot, separate variables get slots of their own (332368).
+- A callee that never reads ecx, called where ecx still holds `this` from the function's start, looks like a free function in the listing but may be a member: declare it as one. The extra use of `this` in that block changed the
+  priorities of the whole function (`limit = function_3cf9a6() - 0x100` in 3adf1f: 29 rows to 0, found with `./xl trace -v`).
+- `cmp [p],0; je L; mov r,..; jmp M; L: mov r,[p]` = the variable gets no value in the other branch (`dword x; if (p) x = ..;`), its home is the slot of the tested parameter; with `else x = 0` ours has `xor` (3bb89b).
+- `xor eax,eax; mov al,[m]; push eax` (or `mov ax,[m]`) where ours has `movzx` = the parameter itself is declared `byte` / `word`, in a prototype or in an inline helper that takes the value (3bc8a6).
+- `static __stdcall` functions whose callers are all in the file get arguments in eax/ecx/edx/edi at /O1 too (the rest is popped by the callee); the caller, or a small stand-in for it, must be in the file (3bbd6c, 3bbe52, 3bceaa).
+- `return result;` in the middle of a function changes which value lives in esi for the whole function; `goto done; .. done: return result;` gave a parameter its register back (3ba40f: 13 rows).
+- `[ecx+esi+4]` where ours has `[esi+ecx+4]`, nothing else wrong: the order of base and index hangs on the variables declared in the whole function; give an EARLIER loop its own counters, or a moving row pointer (3bb567).
+- A block that a loop reaches by a forward jump behind the loop's own end, and that jumps back = `if (..) goto found; .. continue; found: ..` inside the outer loop (3bbacf).
+- `inc [m]; cmp [m],8; jb; mov [m],0` where ours keeps the index in a register = the wrap is an inline helper with a pointer parameter (3bb9e2).

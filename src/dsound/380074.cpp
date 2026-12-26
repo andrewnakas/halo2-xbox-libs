@@ -158,10 +158,6 @@ HRESULT c_page_pool::function_38029c(word count)
 	return result;
 }
 
-__forceinline bool larger(const s_pages *range, const s_pages *best) { return !best || range->count > best->count; }
-__forceinline long larger_2(const s_pages *range, const s_pages *best) { if (!best) return 1; return range->count > best->count; }
-__forceinline bool larger_3(const s_pages *range, const s_pages *best) { if (!best) return true; if (range->count > best->count) return true; return false; }
-__forceinline bool larger_4(const s_pages *best, const s_pages *range) { return !best || range->count > best->count; }
 
 // takes a range out of the smallest free one that is large enough
 s_pages *c_page_pool::function_380327(dword base, word count)
@@ -197,8 +193,6 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 						largest = range;
 					range = (s_pages *)range->entry.next;
 				}
-				#undef range
-				#undef largest
 			}
 		}
 	}
@@ -559,18 +553,12 @@ void c_hardware_voice::function_380e6d(byte *list, c_hardware_voice **after)
 struct s_list_registers { dword top, current, next; };
 extern const s_list_registers data_38699c[3];
 
-inline void set_next(dword number, dword next)
-{
-	data_3872b0[number].field_00[31] = data_3872b0[number].field_00[31] & 0xffff0000 | next;
-}
-
 // takes the voice out of the list that the processor works through
 void c_hardware_voice::function_380ee1(long report)
 {
 	dword top = APU(data_38699c[list_index].top);
 	dword current = APU(data_38699c[list_index].current);
 	dword next = APU(data_38699c[list_index].next);
-	dword top_register = data_38699c[list_index].top;
 	s_list *list = &processor->active[list_index];
 	c_hardware_voice *before, *after;
 	dword before_number, after_number;
@@ -595,17 +583,15 @@ void c_hardware_voice::function_380ee1(long report)
 		after_number = after->voices[0];
 	}
 	if (before)
-	{
-		volatile dword *link = &data_3872b0[before_number].field_00[31];
-		*link = *link & 0xffff0000 | after_number;
-	}
+		data_3872b0[before_number].field_00[31] = data_3872b0[before_number].field_00[31] & 0xffff0000 | after_number;
 	else
 	{
 		top = after_number;
-		APU(top_register) = after_number;
+		APU(data_38699c[list_index].top) = top;
 	}
+	dword i = 0;
 	long is_current = 0, is_next = 0;
-	for (dword i = 0; i < voice_count; i++)
+	for (; i < voice_count; i++)
 	{
 		if (current == voices[i])
 			is_current = 1;

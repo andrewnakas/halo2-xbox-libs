@@ -104,6 +104,12 @@ struct s_owned_packet             // a packet that is used again and again
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
+// 0 = on the same network, 0x80 = through the online service
+__forceinline byte kind_of(const s_block8 *id)
+{
+	return *(const byte *)id & 0xe0;
+}
+
 __forceinline void stop_timer(s_timer *timer, timer_callback callback)
 {
 	timer->next = 0;
@@ -465,13 +471,12 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 	dword i;
 	for (i = 0; i < console_count; i++, target++)
 	{
-		const s_block8 *id = &target->key_id;
-		byte kind = *(byte *)id & 0xe0;
+		byte kind = kind_of(&target->key_id);
 		if (kind != 0 && kind != 0x80)
 			function_3d832c(set, target, 6);
 		else if (memcmp(&mac, &target->console.mac, 6) == 0)
 		{
-			s_security_key *key = (s_security_key *)function_3d0abc(id);
+			s_security_key *key = (s_security_key *)function_3d0abc(&target->key_id);
 			if (key != 0)
 			{
 				s_listener *listener = (s_listener *)key->field_f0;
@@ -484,8 +489,8 @@ long c_stack::function_3d915c(dword console_count, const s_console_address **con
 					{
 						memcpy(target->data, listener->data, listener->data_size);
 						result->data = target->data;
-						result->flags |= 8;
 						result->data_size = (word)listener->data_size;
+						result->flags |= 8;
 					}
 					result->sent = (word)set->field_50;
 					result->received = (word)set->field_50;

@@ -371,6 +371,7 @@ struct c_client
 	HRESULT function_3ba40f(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, const s_address *, void *billing);
 	HRESULT function_3bad83(const char *name, dword count, const void *items, dword *size, dword *);
 	HRESULT function_3badc9(dword title_id, dword count, const void *items, byte *out, dword size);
+	dword function_3cf9a6();
 	HRESULT function_3c1515(long, const char *url, dword address, void *out, dword *size, long, long, dword body_size, long, dword);
 	void function_3c1f83(void *request);
 	void *function_3c209b(dword size, dword tag);
@@ -403,7 +404,6 @@ void function_3c77a3();
 void function_3c791a();
 long __stdcall function_3cd0c0(void *out, dword size);
 long __stdcall function_3cd11a(const s_machine *machine, void *id);
-int __stdcall function_3cf9a6();
 
 #define LAST_ERROR() HRESULT_FROM_WIN32(GetLastError())
 
@@ -418,7 +418,7 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 	if (team)
 		length = 0x1368;
 	s_block_task *task = (s_block_task *)(pooled ? function_3c20f9(length, 0x20a8) : function_3c20a0(length, 0x20a8));
-	byte *body = task->body;
+	byte *const &body = task->body;
 	byte *file = body + 0x1000;
 	task->upload.pooled = pooled;
 	result = function_3a38b7(15, task->upload.unknown_30);
@@ -1076,7 +1076,8 @@ HRESULT c_client::function_3adde5(const s_session *session, word seconds, void *
 		result = function_3adbb2(size, 0x100, &c_client::function_3ad8da, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
-			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, 0x1a, 0, address.field_0);
+			const dword &body_size = 0x1a;
+			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, body_size, 0, address.field_0);
 			if (SUCCEEDED(result))
 			{
 				s_match_body *body = (s_match_body *)(start + size);
@@ -1108,6 +1109,9 @@ HRESULT c_client::function_3adf1f(const s_session *session, dword count, const v
 	if (this == 0)
 		return 0x80150005;
 	HRESULT result;
+	dword head_size;
+	s_match_body *body;
+	byte *next;
 	s_match_task *task = 0;
 	dword limit = function_3cf9a6() - 0x100;
 	*out = 0;
@@ -1180,7 +1184,7 @@ HRESULT c_client::function_3adf1f(const s_session *session, dword count, const v
 	{
 		result = function_3bad83("XOnlineArbitrationReport", count, items, &items_size, &unused);
 		if (FAILED(result))
-			return result;
+			goto done;
 		all_flags |= 0x100;
 		part = items_size + 4;
 		if (data_size > 0)
@@ -1213,18 +1217,18 @@ HRESULT c_client::function_3adf1f(const s_session *session, dword count, const v
 	s_address address;
 	result = function_3ad723(&address, session->id);
 	if (FAILED(result))
-		return result;
+		goto done;
 	byte *start;
 	void *reply;
 	result = function_3adbb2(size + 0x100, 0x3ac8, &c_client::function_3ad95a, event, &task, (void **)&start, &reply);
 	if (FAILED(result))
 		goto done;
 	task->request.status = 0;
-	dword head_size = 0x100;
+	head_size = 0x100;
 	result = function_3c1515(16, data_465488, address.address, start, &head_size, 0, 0, small_size, 0, address.field_0);
 	if (FAILED(result))
 		goto done;
-	s_match_body *body = (s_match_body *)(start + head_size);
+	body = (s_match_body *)(start + head_size);
 	body->version = 1;
 	body->flags = (word)all_flags;
 	body->title_id = title_id;
@@ -1233,7 +1237,7 @@ HRESULT c_client::function_3adf1f(const s_session *session, dword count, const v
 	task->small_size = head_size + small_size;
 	task->flags = &body->flags;
 	task->small_flags = (word)small_flags;
-	byte *next = body->data;
+	next = body->data;
 	if (groups != 0)
 	{
 		if (groups->machine_count > 0)

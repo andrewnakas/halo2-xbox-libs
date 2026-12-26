@@ -16,18 +16,19 @@ extern const float *const data_46446c[6];
 extern const s_codebook data_42bb2c, data_42bf7c, data_42c2d8, data_42c5ac, data_42c840;
 extern const s_small_codebook *const data_464484[2];
 
-static void function_347b10(const float *vector, const float *matrix, int columns, float *out, int rows)
+static void function_347b10(const float *matrix, const float *vector, int columns, float *out, int rows)
 {
 	int i, j;
 	float sum;
 
 	for (i = 0; i < rows; i++)
 	{
+		const float *row = matrix + i * columns;
+
 		sum = 0.0f;
 		for (j = 0; j < columns; j++)
-			sum += matrix[j] * vector[j];
+			sum += row[j] * vector[j];
 		out[i] = sum;
-		matrix += columns;
 	}
 }
 
@@ -60,23 +61,22 @@ void NellyMSVQEncPred(float *spectrum, int *codes, int count, float voicing)
 	n = 0;
 	for (k = 0; k < 6; k++)
 	{
-		function_347b10(residual, predictors[k], n, prediction, 2);
+		function_347b10(predictors[k], residual, n, prediction, 2);
 		for (i = 0; i < 2; i++)
 			residual[n + i] -= prediction[i];
 		if (k < 4)
-			RS2StageVQ2Enc(codes, &residual[n], 2, books[k]->count, books[k]->a, books[k]->b, books[k]->count_2, books[k]->a_2, books[k]->b_2,
+			RS2StageVQ2Enc(&codes[n], &residual[n], 2, books[k]->count, books[k]->a, books[k]->b, books[k]->count_2, books[k]->a_2, books[k]->b_2,
 				books[k]->field_18, books[k]->field_1c);
 		else
 		{
-			codes[0] = Dim2VectorQuantize(&residual[n], data_464484[k - 4]->values, data_464484[k - 4]->count);
-			codes[1] = 0;
-			Dim2VectorLUT(codes[0], data_464484[k - 4]->values, data_464484[k - 4]->count, &residual[n]);
+			codes[n] = Dim2VectorQuantize(&residual[n], data_464484[k - 4]->values, data_464484[k - 4]->count);
+			codes[n + 1] = 0;
+			Dim2VectorLUT(codes[n], data_464484[k - 4]->values, data_464484[k - 4]->count, &residual[n]);
 		}
 		for (i = 0; i < 2; i++)
 		{
 			residual[n] += prediction[i];
 			n++;
-			codes++;
 		}
 	}
 	for (i = 0; i < count; i++)
@@ -111,16 +111,15 @@ void NellyMSVQDecPred(int *codes, float *spectrum, int count, float voicing)
 	for (k = 0; k < 6; k++)
 	{
 		if (k < 4)
-			RS2StageVQ2Dec(codes, &residual[n], books[k]->count, books[k]->a, books[k]->b, books[k]->count_2, books[k]->a_2, books[k]->b_2,
+			RS2StageVQ2Dec(&codes[n], &residual[n], books[k]->count, books[k]->a, books[k]->b, books[k]->count_2, books[k]->a_2, books[k]->b_2,
 				books[k]->field_18, books[k]->field_1c);
 		else
-			Dim2VectorLUT(codes[0], data_464484[k - 4]->values, data_464484[k - 4]->count, &residual[n]);
-		function_347b10(residual, predictors[k], n, prediction, 2);
+			Dim2VectorLUT(codes[n], data_464484[k - 4]->values, data_464484[k - 4]->count, &residual[n]);
+		function_347b10(predictors[k], residual, n, prediction, 2);
 		for (i = 0; i < 2; i++)
 		{
 			residual[n] += prediction[i];
 			n++;
-			codes++;
 		}
 	}
 	for (i = 0; i < count; i++)

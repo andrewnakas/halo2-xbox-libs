@@ -22,11 +22,12 @@ static __inline int round_to_int(float value)
 
 int NellyQuanPitchSC3(float pitch)
 {
-	if (pitch <= 8.0f)
-		pitch = 8.0f;
-	else if (pitch > 160.0f)
-		pitch = 160.0f;
-	return round_to_int((float)((5.075173854827881 - log(pitch)) * 85.12109375f));
+	float level;
+
+	pitch = pitch > 8.0f ? pitch : 8.0f;
+	pitch = pitch > 160.0f ? 160.0f : pitch;
+	level = (float)(5.075173854827881 - log(pitch));
+	return round_to_int(level * 85.12109375f);
 }
 
 float NellyUnQuanPitchSC3(int code)
@@ -47,7 +48,7 @@ int QuanPvSC3(float previous, float first, float second)
 	float a = previous - first;
 	float b = data_42ca88[code] - first;
 
-	if (a * a > b * b)
+	if (b * b < a * a)
 		near_second = 1;
 	return code + near_second * 8;
 }

@@ -25,6 +25,15 @@ struct s_short_packet             // the part of a packet that the receiver fill
 	void *release;
 };
 
+struct s_label                    // a part of a name
+{
+	byte size;
+	char text[1];
+
+	const s_label *next() const { return (const s_label *)(text + size); }
+	bool last() const { return size == 0; }
+};
+
 extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);
 
 void __stdcall function_3d660b(HAL_SHUTDOWN_REGISTRATION *registration);
@@ -609,7 +618,6 @@ dword s_wire_name::function_3d6c63()
 	return size;
 }
 
-struct s_label { byte size; char text[1]; __forceinline const s_label *next() const { return (const s_label *)(text + size); } __forceinline bool last() const { return size == 0; } };
 long s_wire_name::function_3d6c7a(const byte *other)
 {
 	const s_label *a = (const s_label *)labels;

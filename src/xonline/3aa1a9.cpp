@@ -1171,7 +1171,8 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 							body->number = first;
 							body->field_2c = 0;
 							body->field_30 = 0;
-							result = function_3ba40f(0x12, 2, "/xpnfront/xmessaging.srf", body->reply, first_size + 0x158, 0, 0, body, 0x34, 30000, pending->event, &pending->request, 0, 0);
+							void *const &answer = body->reply;
+							result = function_3ba40f(0x12, 2, "/xpnfront/xmessaging.srf", answer, first_size + 0x158, 0, 0, body, 0x34, 30000, pending->event, &pending->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								pending->request_open = 1;
@@ -1242,7 +1243,8 @@ HRESULT c_client::function_3aae77(s_pending *pending)
 							body->number = number;
 							body->field_2c = 0;
 							body->field_30 = 0;
-							result = function_3ba40f(0x12, 2, "/xpnfront/xmessaging.srf", body->reply, message_size + 0x158, 0, 0, body, 0x34, 30000, pending->event, &pending->request, 0, 0);
+							void *const &answer = body->reply;
+							result = function_3ba40f(0x12, 2, "/xpnfront/xmessaging.srf", answer, message_size + 0x158, 0, 0, body, 0x34, 30000, pending->event, &pending->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								pending->request_open = 1;
@@ -1402,7 +1404,8 @@ void c_client::function_3ab2b5(s_logon_task *task)
 						s_pending *pending = list->first;
 						list->first = pending->next;
 						byte *body = pending->data;
-						HRESULT result = function_3ba40f(0x12, 0, "/xpnfront/xmessaging.srf", body + 0x30, 0x100, 0, 0, body, 0x30, 30000, pending->event, &pending->request, 0, 0);
+						void *const &answer = body + 0x30;
+						HRESULT result = function_3ba40f(0x12, 0, "/xpnfront/xmessaging.srf", answer, 0x100, 0, 0, body, 0x30, 30000, pending->event, &pending->request, 0, 0);
 						if (FAILED(result))
 						{
 							function_3a936e(pending);

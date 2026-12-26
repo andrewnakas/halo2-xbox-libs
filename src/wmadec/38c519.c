@@ -660,7 +660,8 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 
 #define SAVE_1 \
 	{ \
-		value = *--window; \
+		wide = *--window; \
+		value = (float)wide; \
 		value *= *--spectrum; \
 		sample = round_float(value); \
 		if (sample < -65536) \
@@ -674,7 +675,8 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 
 #define SAVE_2 \
 	{ \
-		value = -*--window; \
+		wide = -*--window; \
+		value = (float)wide; \
 		value *= *spectrum++; \
 		sample = round_float(value); \
 		if (sample < -65536) \
@@ -703,6 +705,7 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 	long n = codec->field_a0 * 3 - position;
 	long i, rest, sample;
 	float value;
+	double wide;
 
 	if (n < 0)
 		n = 0;

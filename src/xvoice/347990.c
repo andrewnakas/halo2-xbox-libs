@@ -4,10 +4,11 @@
 
 void BitPackCBuffer(s_bit_buffer *buffer, short value, int count)
 {
+	byte *data = buffer->data;
 	word *position = buffer->write;
-	byte *at = buffer->data + *position;
-	int size = buffer->size;
+	word size = buffer->size;
 	byte *bit = buffer->write_bit;
+	byte *at = data + *position;
 
 	if (*bit == 0)
 		*at = (byte)value;
@@ -18,7 +19,7 @@ void BitPackCBuffer(s_bit_buffer *buffer, short value, int count)
 	{
 		at++;
 		(*position)++;
-		if (*position >= (word)size)
+		if (*position >= size)
 		{
 			*position = 0;
 			at = buffer->data;
@@ -30,7 +31,7 @@ void BitPackCBuffer(s_bit_buffer *buffer, short value, int count)
 	{
 		*bit = 0;
 		(*position)++;
-		if (*position >= (word)size)
+		if (*position >= size)
 			*position = 0;
 	}
 }
@@ -58,19 +59,18 @@ void BitUnpackCBuffer(s_bit_buffer *buffer, byte *value, int count)
 			at = buffer->data;
 		}
 		*value |= ((mask >> left) & *at) << left;
-		*bit = total - 8;
+		total -= 8;
 	}
 	else
 	{
 		*value = (*at >> *bit) & mask;
 		if (total == 8)
 		{
-			*bit = 0;
+			total = 0;
 			(*position)++;
 			if (*position >= size)
 				*position = 0;
 		}
-		else
-			*bit = total;
 	}
+	*bit = total;
 }

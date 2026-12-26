@@ -1270,6 +1270,8 @@
 00373e8b,matched,0,upstream:havok_swept_shape_create.cpp
 00373ea0,matched,0,upstream:unknown_2dc0e0.cpp
 00373eb1,matched,0,upstream:unknown_2dc0e0.cpp
+00373ec0,matched,0,upstream:havok_array_service_destroy.cpp
+00373ec8,matched,0,upstream:havok_array_service_destroy.cpp
 00373ee0,matched,0,upstream:unknown_2dddf0.cpp
 00373eeb,matched,0,upstream:unknown_2dddf0.cpp
 00373f00,matched,0,upstream:unknown_2de7b0.cpp
@@ -1447,6 +1449,8 @@
 003748a0,matched,0,upstream:unknown_2edd00.cpp
 003748a8,matched,0,upstream:unknown_2edd00.cpp
 003748b3,matched,0,upstream:unknown_2edd00.cpp
+003748c0,matched,0,upstream:havok_shape_list_agent_destructor.cpp
+003748c8,matched,0,upstream:havok_shape_list_agent_destructor.cpp
 003748e0,matched,0,upstream:unknown_2eded0.cpp
 003748e8,matched,0,upstream:unknown_2eded0.cpp
 00374900,matched,0,upstream:unknown_2eded0.cpp
@@ -1510,6 +1514,8 @@
 00374c00,matched,0,upstream:unknown_2f8ff0.cpp
 00374c08,matched,0,upstream:unknown_2f8ff0.cpp
 00374c13,matched,0,upstream:unknown_2f8ff0.cpp
+00374c20,matched,0,upstream:havok_multiray_agent_destruction.cpp
+00374c28,matched,0,upstream:havok_multiray_agent_destruction.cpp
 00374c40,matched,0,upstream:havok_multiray_convex_registration.cpp
 00374c4b,matched,0,upstream:havok_multiray_convex_registration.cpp
 00374c60,matched,0,upstream:unknown_2f93e0.cpp
@@ -1766,6 +1772,10 @@
 003759eb,matched,0,upstream:havok_joint_description_factories.cpp
 00375a00,matched,0,upstream:unknown_312920.cpp
 00375a11,matched,0,upstream:unknown_312920.cpp
+00375a20,matched,0,upstream:havok_joint_description_factories.cpp
+00375a2b,matched,0,upstream:havok_joint_description_factories.cpp
+00375a40,matched,0,upstream:havok_joint_description_factories.cpp
+00375a51,matched,0,upstream:havok_joint_description_factories.cpp
 00375a60,matched,0,upstream:unknown_313550.cpp
 00375a68,matched,0,upstream:unknown_313550.cpp
 00375a80,matched,0,upstream:havok_joint_description_factories.cpp

@@ -220,10 +220,6 @@ void __stdcall function_37dc5a(dword mode, const s_vector *listener, const s_vec
 }
 
 struct s_range { float from, to; };
-inline float product(float a, float b) { return a * b; }
-inline float mix_volatile(const volatile s_range *range, float share) { return share * (range->to - range->from) + range->from; }
-inline float between(const s_range *range, float share) { return (range->to - range->from) * share + range->from; }
-inline float between_values(float from, float to, float share) { return (to - from) * share + from; }
 
 void __stdcall function_37dca5(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume)
 {
@@ -257,8 +253,8 @@ void __stdcall function_37dca5(float rolloff, float min_distance, float max_dist
 					range.to = points[index];
 					position -= index * step;
 				}
-				*volume = function_379d54(mix_volatile(&range, inverse * position));
-				#undef inverse
+				float share = inverse * position;
+				*volume = function_379d54(share * (range.to - range.from) + range.from);
 			}
 			else
 				*volume = function_37db07((distance / min_distance - 1.0f) * rolloff);
@@ -307,8 +303,6 @@ void __stdcall function_37debf(dword mode, const s_vector *listener, const s_vec
 
 inline float dot(const s_vector *a, const s_vector *b) { return a->x * b->x + a->y * b->y + a->z * b->z; }
 
-inline float dot_2(const s_vector *a, const s_vector *b) { return a->z * b->z + a->y * b->y + a->x * b->x; }
-inline float dot_3(const s_vector *a, const s_vector *b) { return a->y * b->y + a->z * b->z + a->x * b->x; }
 
 extern const s_vector data_385804;   // straight ahead
 extern const s_vector data_385a48;   // to the right

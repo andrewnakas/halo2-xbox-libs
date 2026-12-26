@@ -731,7 +731,7 @@ dword __fastcall function_40abf2(s_input_type *type, dword port, s_input **out, 
 	dword result = 0;
 	long failed = 0;
 	s_input *input;
-	s_input *abandoned = 0;
+	s_input *abandoned;
 	*out = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_input_device *device = function_40a0d1(type, port);
@@ -754,12 +754,12 @@ gone:
 	type->free_count--;
 	input = data_483ff0;
 	data_483ff0 = input->next;
+	abandoned = input;
 	memset(input, 0, sizeof(*input));
 	input->device = device;
 	input->type = type;
 	input->flags = input->flags & ~0x18 | (polling->flags & 1) << 3;
 	device->input = input;
-	abandoned = input;
 	failed = 1;
 	long status;
 	status = function_40a13b(input, polling);
