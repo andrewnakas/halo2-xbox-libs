@@ -561,7 +561,7 @@ void c_hardware_voice::function_380ee1(long report)
 	c_hardware_voice *before, *after;
 	dword before_number, after_number;
 	volatile dword *link;
-	dword number, value;
+	dword value;
 	if (list == list_4c.prev)
 	{
 		before = 0;
@@ -610,9 +610,11 @@ void c_hardware_voice::function_380ee1(long report)
 		if (after)
 		{
 			current = after_number;
-			after_number = data_3872b0[after_number].field_00[31] & 0xffff;
-			if (after_number == 0xffff)
-				after_number = top;
+			next = data_3872b0[after_number].field_00[31];
+			next &= 0xffff;
+			if (next == 0xffff)
+				next = top;
+			after_number = next;
 		}
 		else
 		{
@@ -624,9 +626,11 @@ void c_hardware_voice::function_380ee1(long report)
 	}
 	else if (is_next)
 	{
-		if (!after)
-			after_number = top;
-		APU(data_38699c[list_index].next) = after_number;
+		if (after)
+			next = after_number;
+		else
+			next = top;
+		APU(data_38699c[list_index].next) = next;
 	}
 	function_379c60(&list_4c);
 	list_index = 0xff;

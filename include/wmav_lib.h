@@ -149,11 +149,11 @@ typedef struct s_wmav_sub_pcp   // 0x138 bytes: the same, one part of a frame
 {
 	int type;                    // 0x0   0 silence, 1 unvoiced, 2 voiced, 3 transition
 	float pitch;                 // 0x4
-	int field_8;                 // 0x8
+	float field_8;               // 0x8   pitch, multiples excluded
 	float correlation;           // 0xc   of the best pitch
 	float candidates[5];         // 0x10  pitch lags, best first
 	float candidate_values[5];   // 0x24  their correlations
-	byte unknown_38[0x4c - 0x38];
+	float costs[5];              // 0x38  of the candidates, for the pitch track
 	float energy;                // 0x4c  dB
 	float field_50;              // 0x50
 	float zero_crossings;        // 0x54

@@ -1,0 +1,281 @@
+// Online library: the reader for the file list of a cabinet: reads the list from the disk block by block, checks and decrypts it
+// with the running hash, and gives out one entry with its name at a time.
+// @flags /O1 /Oi
+#include "xl.h"
+// @symbol _memmove 0x320890
+
+extern "C"
+{
+	void *memmove(void *, const void *, unsigned int);
+	void *memset(void *, int, unsigned int);
+	int __stdcall CloseHandle(void *);
+}
+
+#pragma pack(push, 4)
+union s_large { struct { dword low; long high; }; int64 value; };
+
+struct s_digest { byte hash[20]; dword nonce[2]; };
+
+struct s_hash                     // 0x1a0 bytes
+{
+	dword size;                   // 0x0: -1 unknown
+	dword done;                   // 0x4
+	dword flags;                  // 0x8: 1 no key, no encryption
+	const byte *key;              // 0xc
+	dword key_size;               // 0x10
+	byte digest[20];              // 0x14
+	byte context[0x74];           // 0x28
+	byte cipher[0x104];           // 0x9c
+};
+
+struct s_transfer                 // an asynchronous read or write, 0x34 bytes
+{
+	byte unknown_00[0x34];
+};
+
+struct s_cabinet_file
+{
+	dword size;
+	dword offset;
+	word folder;                  // 0x8
+	word date;                    // 0xa: with time, the place in the target file
+	word time;                    // 0xc
+	word attributes;              // 0xe
+};
+
+struct s_file_list                // 0xa3c bytes
+{
+	void *file;
+	dword unknown_04;
+	s_large offset;               // 0x8
+	byte *buffer;                 // 0x10
+	dword buffer_size;            // 0x14
+	word index;                   // 0x18
+	word count;                   // 0x1a
+	word start;                   // 0x1c
+	word end;                     // 0x1e
+	word unknown_20;
+	byte flags;                   // 0x22: 1 reading, 2 the first block
+	byte padding;                 // 0x23
+	byte own_buffer[0x840];       // 0x24
+	s_hash hash;                  // 0x864
+	s_transfer transfer;          // 0xa04
+	void *event;                  // 0xa38
+};
+#pragma pack(pop)
+
+struct c_client
+{
+	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
+	HRESULT function_3c9be7(s_file_list *list);
+	void function_3c9c81(void **file);
+	HRESULT function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
+	HRESULT function_3c9ea1(s_file_list *list);
+
+	HRESULT function_3b065b(void *task);
+	HRESULT function_3c2195(s_transfer *transfer, long read);
+	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
+	HRESULT function_3c224d(s_transfer *transfer, dword *size, byte **data);
+	HRESULT function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
+	HRESULT function_3c9760(s_hash *hash, byte *data, dword size);
+	HRESULT function_3c97bf(s_hash *hash);
+	HRESULT function_3c981a(const s_hash *hash, dword *left);
+};
+
+void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
+
+HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list)
+{
+	list->file = file;
+	list->offset.value = offset;
+	list->count = count;
+	list->flags = (byte)flags | 2;
+	list->event = event;
+	list->padding = 0;
+	list->index = 0;
+	list->start = 0;
+	list->end = 0;
+	if (buffer != 0)
+	{
+		list->buffer = buffer;
+		list->buffer_size = buffer_size;
+	}
+	else
+	{
+		list->buffer = list->own_buffer;
+		list->buffer_size = sizeof(list->own_buffer);
+	}
+	return function_3c96ab(key, key_size, size, (flags >> 2) & 1, digest, &list->hash);
+}
+
+HRESULT c_client::function_3c9be7(s_file_list *list)
+{
+	if (list->index < list->count)
+		return 0x800700ea;
+	if ((list->hash.flags & 1) && list->hash.size > list->hash.done)
+	{
+		byte zeros[0x100];
+		dword left = list->hash.size - list->hash.done;
+		memset(zeros, 0, sizeof(zeros));
+		while (left != 0)
+		{
+			dword part = left > sizeof(zeros) ? sizeof(zeros) : left;
+			function_2d6f8a(list->hash.context, zeros, part);
+			left -= part;
+		}
+		list->hash.done = list->hash.size;
+	}
+	return function_3c97bf(&list->hash);
+}
+
+void c_client::function_3c9c81(void **file)
+{
+	if (*file != (void *)-1 && *file != 0)
+	{
+		CloseHandle(*file);
+		*file = (void *)-1;
+	}
+}
+
+HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length)
+{
+	HRESULT result;
+	if (list->index >= list->count)
+		return 0x103;
+	if (list->flags & 1)
+	{
+		dword size;
+		byte *data = 0;
+		s_transfer *transfer = &list->transfer;
+		result = function_3b065b(transfer);
+		if (result == 0)
+			return 0x3e5;
+		list->flags &= ~1;
+		if (FAILED(result))
+			return result;
+		result = function_3c224d(transfer, &size, &data);
+		if (FAILED(result))
+			return result;
+		if (size == 0)
+			return 0x8007000d;
+		list->offset.value += size;
+		if (list->flags & 2)
+		{
+			size -= list->end;
+			list->flags &= ~2;
+		}
+		dword left;
+		result = function_3c981a(&list->hash, &left);
+		if (FAILED(result))
+			return result;
+		if (size > left)
+			size = left;
+		result = function_3c9760(&list->hash, list->buffer + list->end, size);
+		if (FAILED(result))
+			return result;
+		list->end += (word)size;
+	}
+	if (list->start < list->end)
+	{
+		byte *at = list->buffer + list->start;
+		word left = list->end - list->start;
+		if (left > sizeof(s_cabinet_file))
+		{
+			byte *text = at + sizeof(s_cabinet_file);
+			byte *next = text;
+			left -= sizeof(s_cabinet_file);
+			while (left != 0)
+			{
+				left--;
+				if (*next++ == 0)
+				{
+					*index = list->index;
+					list->index++;
+					*entry = (s_cabinet_file *)at;
+					*name = (const char *)text;
+					*name_length = next - text;
+					list->start = next - list->buffer;
+					return 0;
+				}
+			}
+		}
+	}
+	dword kept = list->end - list->start;
+	list->padding = -(byte)kept & 3;
+	if (kept != 0)
+		memmove(list->buffer + list->padding, list->buffer + list->start, kept);
+	kept += list->padding;
+	list->start = list->padding;
+	list->end = (word)kept;
+	dword wanted = (list->buffer_size - kept) & ~0x1ff;
+	if (wanted == 0)
+		return 0x8007000d;
+	if (list->flags & 2)
+	{
+		dword first = list->offset.low & ~0x1ff;
+		list->start = (word)list->offset.low - (word)first;
+		list->end = list->start;
+		list->offset.low = first;
+		kept = 0;
+	}
+	function_3c21f5(list->file, list->buffer + kept, wanted, list->offset, list->event, &list->transfer);
+	result = function_3c2195(&list->transfer, 1);
+	if (FAILED(result))
+		return result;
+	list->flags |= 1;
+	return 0x3e5;
+}
+
+HRESULT c_client::function_3c9ea1(s_file_list *list)
+{
+	HRESULT result;
+	if (list->flags & 1)
+	{
+		dword size, left;
+		byte *data = 0;
+		result = function_3b065b(&list->transfer);
+		if (result == 0)
+			return 0x3e5;
+		list->flags &= ~1;
+		if (FAILED(result))
+			return result;
+		result = function_3c224d(&list->transfer, &size, &data);
+		if (FAILED(result))
+			return result;
+		if (size == 0)
+			return 0x8007000d;
+		list->offset.value += size;
+		if (list->flags & 2)
+		{
+			size -= list->end;
+			list->flags &= ~2;
+		}
+		result = function_3c981a(&list->hash, &left);
+		if (FAILED(result))
+			return result;
+		if (size > left)
+			size = left;
+		result = function_3c9760(&list->hash, list->buffer + list->end, size);
+		if (FAILED(result))
+			return result;
+		list->end += (word)size;
+		left -= size;
+		if (left == 0)
+			return function_3c97bf(&list->hash);
+	}
+	list->start = 0;
+	list->end = 0;
+	if (list->flags & 2)
+	{
+		dword first = list->offset.low & ~0x1ff;
+		list->start = (word)list->offset.low - (word)first;
+		list->end = list->start;
+		list->offset.low = first;
+	}
+	function_3c21f5(list->file, list->buffer, list->buffer_size & ~0x1ff, list->offset, list->event, &list->transfer);
+	result = function_3c2195(&list->transfer, 1);
+	if (FAILED(result))
+		return result;
+	list->flags |= 1;
+	return 0x3e5;
+}

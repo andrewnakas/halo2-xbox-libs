@@ -365,6 +365,7 @@ long c_stack::function_3d3c01(const qword *ids)
 	}
 	{
 		logon_state = 7;
+		struct s_watch { s_service services[4]; union { byte changes[4]; dword any_change; }; } *watch = (s_watch *)services;
 		s_service new_services[4];
 		byte new_changes[4];
 		memset(new_services, 0, sizeof(new_services));
@@ -375,7 +376,7 @@ long c_stack::function_3d3c01(const qword *ids)
 			for (s_service *service = services; service < &services[4]; service++, j++)
 				if (*(qword *)&service->id != 0 && *(qword *)&service->id == ids[i])
 				{
-					new_changes[i] = changes[j];
+					new_changes[i] = watch->changes[j];
 					new_services[i] = *service;
 					memset(service, 0, sizeof(*service));
 					break;
@@ -727,7 +728,7 @@ void c_stack::function_3d430a(s_packet *packet, s_ip_address address, word port,
 		return;
 	const byte *id = (const byte *)&message->key_id;
 	byte type = *id & 0xe0;
-	if (type == 0x80 && server == 0)
+	if ((*id & 0xe0) == 0x80 && server == 0)
 		return;
 	s_channel *channel = 0;
 	s_security_key *key;
@@ -916,13 +917,14 @@ void c_stack::function_3d480f(s_packet *packet, s_ip_address address, word port,
 	else
 		return;
 	channel->remote_nonce = message->remote_nonce;
-	function_3d152d(channel, 0, session_key, 16, session->private_number, session->public_number, number, 1);
+	function_3d152d(channel, 0, session_key, 16, ((s_client_session *volatile &)session)->private_number, session->public_number, number, 1);
 	function_3d0b83(0, channel->receive.cipher_key, 24, &channel->remote_nonce, message->online_id, 0x20);
 	if (message->zero != 0)
 		return;
 	channel->remote_index = message->remote_index;
-	channel->keep_alive_delay = message->keep_alive_delay * 5;
-	channel->lost_delay = message->lost_delay * 5;
+	struct s_times { dword receive, send, keep_alive, keep_alive_delay, lost_delay; } *times = (s_times *)&channel->receive_time;
+	times->keep_alive_delay = message->keep_alive_delay * 5;
+	times->lost_delay = message->lost_delay * 5;
 	memcpy(channel->outside.online_id, message->online_id, sizeof(channel->outside.online_id));
 	channel->outside.address = message->address;
 	channel->outside.port = message->port;

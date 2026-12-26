@@ -42,6 +42,14 @@ __forceinline long map_line(long line, long log)
 	return line << (6 - log);
 }
 
+// x^(-1/4)
+__forceinline float get_root(float x)
+{
+	long bits = *(long *)&x;
+
+	return data_55f560[(bits >> 11) & 0xfff] * data_55f160[(bits >> 23) & 0xff];
+}
+
 // the next number of a random sequence
 __forceinline long get_noise(s_codec *codec)
 {
@@ -547,4 +555,43 @@ void __stdcall function_391a1c(s_codec *codec)
 		value.bits = i << 23;
 		data_55f160[i] = (float)(1.0 / sqrt(sqrt(value.real)));
 	}
+}
+
+// the response of the filter at i, n - i, n + i and 2n - i; x and y are the sine and the cosine of the angle
+void __stdcall function_391a77(long i, const float *filter, float *to, long n, float x, float y)
+{
+	float difference, sum, a, b, c, d, e, f, g, h, k, l;
+	float double_sine, double_cosine, plus, minus, real, imaginary;
+
+	difference = y - x;
+	sum = x + y;
+	a = difference * filter[2] + sum * filter[3];
+	b = sum * filter[2] - difference * filter[3];
+	double_sine = x * y * 2;
+	double_cosine = 1.0f - x * x * 2;
+	minus = double_cosine - double_sine;
+	plus = double_cosine + double_sine;
+	c = plus * filter[1] + minus * filter[0];
+	d = plus * filter[0] - minus * filter[1];
+	e = double_cosine * x + double_sine * y;
+	f = double_cosine * y - double_sine * x;
+	difference = f - e;
+	sum = f + e;
+	g = difference * filter[4] + sum * filter[5];
+	h = sum * filter[4] - difference * filter[5];
+	k = filter[6] + filter[7];
+	l = filter[6] - filter[7];
+
+	real = (k + g + c + a) * 0.5f;
+	imaginary = (l + h + d + b) * 0.5f;
+	to[i] = get_root(imaginary * imaginary + real * real);
+	real = (b - c - h + k) * 0.5f;
+	imaginary = (d + a - g - l) * 0.5f;
+	to[n - i] = get_root(imaginary * imaginary + real * real);
+	real = (k - (c + b) + h) * 0.5f;
+	imaginary = (a - d - g + l) * 0.5f;
+	to[n + i] = get_root(imaginary * imaginary + real * real);
+	imaginary = (h - d + b - l) * 0.5f;
+	real = (c - a - g + k) * 0.5f;
+	to[n * 2 - i] = get_root(real * real + imaginary * imaginary);
 }

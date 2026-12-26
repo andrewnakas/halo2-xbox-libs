@@ -97,12 +97,19 @@ void function_34077e(s_wmav_encoder *encoder)
 		if (encoder->superframes[count].field_c + encoder->superframes[count].field_4 > encoder->field_4740)
 			encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
 		if (encoder->superframes[count].field_c == 0)
+		{
 			encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
+			encoder->superframes[count].type = 1;
+			encoder->superframes[count].field_10 = -1;
+			encoder->superframes[count].field_14 = 0;
+		}
 		else
-			count = count + 1;
-		encoder->superframes[count].type = 1;
-		encoder->superframes[count].field_10 = -1;
-		encoder->superframes[count].field_14 = 0;
+		{
+			count++;
+			encoder->superframes[count].type = 1;
+			encoder->superframes[count].field_10 = -1;
+			encoder->superframes[count].field_14 = 0;
+		}
 	}
 	encoder->field_4614 = 0;
 	while (encoder->superframes[encoder->field_4614].field_4 < (encoder->field_18 + 1) * superframe && encoder->field_4614 < count)

@@ -50,13 +50,28 @@ __forceinline bool is_empty(const s_mac *mac)
 	return *(dword *)mac == 0 && *(word *)(mac->bytes + 4) == 0;
 }
 
+// ones in front, zeros behind
+__forceinline bool is_mask(dword mask)
+{
+	dword zeros = ~_byteswap_ulong(mask);
+	return (zeros & (zeros + 1)) == 0;
+}
+
+__forceinline void set_broadcast(s_mac *mac)
+{
+	*(dword *)mac = 0xffffffff;
+	*(word *)(mac->bytes + 4) = 0xffff;
+}
+
 // the other fields of the message can hold options too
 long s_lease_message::function_3d9c89(dword size, byte code, dword wanted, long several, const byte **out, dword *out_size)
 {
 	byte overload = 0;
-	if (function_3d961a(options, size - 0xf0, code, wanted, several, out, out_size, &overload)
-		|| ((overload & 1) && function_3d961a(file, sizeof(file), code, wanted, several, out, out_size, 0))
-		|| ((overload & 2) && function_3d961a(server_name, sizeof(server_name), code, wanted, several, out, out_size, 0)))
+	if (function_3d961a(options, size - 0xf0, code, wanted, several, out, out_size, &overload))
+		return 1;
+	if ((overload & 1) && function_3d961a(file, sizeof(file), code, wanted, several, out, out_size, 0))
+		return 1;
+	if ((overload & 2) && function_3d961a(server_name, sizeof(server_name), code, wanted, several, out, out_size, 0))
 		return 1;
 	return 0;
 }
@@ -75,7 +90,7 @@ void c_stack::function_3d9d1a()
 		s_ppp_header *header = (s_ppp_header *)packet->function_3d03ea();
 		s_tag *tag = (s_tag *)&header->protocol;
 		if (search)
-			memset(&header->ethernet.destination, 0xff, sizeof(header->ethernet.destination));
+			set_broadcast(&header->ethernet.destination);
 		else
 			header->ethernet.destination = ppp_mac;
 		header->ethernet.source = mac;
@@ -114,8 +129,8 @@ void c_stack::function_3d9ecf(const s_mac *to, word type, word session)
 		header->ethernet.destination = *to;
 		header->ethernet.source = mac;
 		header->ethernet.type = type;
-		header->size = 0;
 		header->session = session;
+		header->size = 0;
 		header->version = 0x11;
 		header->code = 0xa7;
 		function_3dc87d(packet, 0);
@@ -149,16 +164,20 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				else
 					ppp_refused |= 2;
 			}
-			return 3;
 		}
-		if (type == 5)
+		else if (type == 5)
 		{
 			if (size != 6)
 				return 0;
 			dword magic = *(dword *)(option + 2);
 			if (code == 1)
 			{
-				if (magic == ppp_magic)
+				if (magic != ppp_magic)
+				{
+					if (apply && out == 0)
+						ppp_remote_magic = magic;
+				}
+				else
 				{
 					if (out != 0)
 					{
@@ -169,8 +188,6 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 					}
 					return 2;
 				}
-				if (apply && out == 0)
-					ppp_remote_magic = magic;
 			}
 			else if (apply && code != 2)
 			{
@@ -179,9 +196,8 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				else
 					ppp_magic = function_3d03bb();
 			}
-			return 3;
 		}
-		if (code == 1 && type == 3)
+		else if (code == 1 && type == 3)
 		{
 			if (size < 4)
 				return 0;
@@ -192,61 +208,61 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 			{
 				if (apply && out == 0)
 					ppp_refused = (digest ? 8 : 0) | (plain ? 4 : 0) | (ppp_refused & 0xc);
-				return 3;
-			}
-			if (out != 0)
-			{
-				out[0] = 3;
-				out[1] = 5;
-				*(word *)(out + 2) = 0x23c2;
-				out[4] = 5;
-				*answer = out + 5;
-			}
-			return 2;
-		}
-	}
-	else
-	{
-		if (code == 1)
-		{
-			if (type == 3)
-			{
-				if (size != 6)
-					return 0;
-				return 3;
-			}
-		}
-		else if (type == 3 || type == 0x81 || type == 0x83)
-		{
-			s_ip_address *to;
-			byte bit;
-			if (type == 3)
-			{
-				to = &field_8f0;
-				bit = 0x10;
 			}
 			else
 			{
-				to = &field_8f8[type != 0x81];
-				bit = type != 0x81 ? 0x40 : 0x20;
-			}
-			if (size != 6)
-				return 0;
-			if (apply)
-			{
-				s_ip_address value = *(s_ip_address *)(option + 2);
-				if (code != 2)
+				if (out != 0)
 				{
-					if (code != 4 && value.function_3d0846())
-						*to = value;
-					else
-						ppp_refused |= bit;
+					out[0] = 3;
+					out[1] = 5;
+					*(word *)(out + 2) = 0x23c2;
+					out[4] = 5;
+					*answer = out + 5;
 				}
+				return 2;
 			}
-			return 3;
+		}
+		else
+			return 1;
+	}
+	else if (code == 1)
+	{
+		if (type != 3)
+			return 1;
+		if (size != 6)
+			return 0;
+	}
+	else
+	{
+		s_ip_address *to;
+		byte bit;
+		if (type != 3 && type != 0x81 && type != 0x83)
+			return 1;
+		if (type == 3)
+		{
+			to = &field_8f0;
+			bit = 0x10;
+		}
+		else
+		{
+			to = &field_8f8[type != 0x81];
+			bit = type == 0x81 ? 0x20 : 0x40;
+		}
+		if (size != 6)
+			return 0;
+		if (apply)
+		{
+			s_ip_address value = *(s_ip_address *)(option + 2);
+			if (code != 2)
+			{
+				if (code != 4 && value.function_3d0846())
+					*to = value;
+				else
+					ppp_refused |= bit;
+			}
 		}
 	}
-	return 1;
+	return 3;
 }
 
 void c_stack::function_3da1ad(word protocol, byte code, byte id, const void *a, dword a_size, const void *b, dword b_size,
@@ -323,6 +339,14 @@ void c_stack::function_3da37f(const s_mac *to, word type, word session)
 	}
 }
 
+__forceinline byte *add_option(byte *out, byte type, const void *value)
+{
+	out[0] = type;
+	out[1] = 6;
+	*(dword *)(out + 2) = *(const dword *)value;
+	return out + 6;
+}
+
 // asks for our options
 void c_stack::function_3da404()
 {
@@ -340,10 +364,7 @@ void c_stack::function_3da404()
 		}
 		if (!(ppp_refused & 1))
 		{
-			out[0] = 5;
-			out[1] = 6;
-			*(dword *)(out + 2) = ppp_magic;
-			out += 6;
+			out = add_option(out, 5, &ppp_magic);
 		}
 		protocol = 0x21c0;
 	}
@@ -351,24 +372,15 @@ void c_stack::function_3da404()
 	{
 		if (!(ppp_refused & 0x10))
 		{
-			out[0] = 3;
-			out[1] = 6;
-			*(dword *)(out + 2) = field_8f0.value;
-			out += 6;
+			out = add_option(out, 3, &field_8f0);
 		}
 		if (!(ppp_refused & 0x20))
 		{
-			out[0] = 0x81;
-			out[1] = 6;
-			*(dword *)(out + 2) = field_8f8[0].value;
-			out += 6;
+			out = add_option(out, 0x81, &field_8f8[0]);
 		}
 		if (!(ppp_refused & 0x40))
 		{
-			out[0] = 0x83;
-			out[1] = 6;
-			*(dword *)(out + 2) = field_8f8[1].value;
-			out += 6;
+			out = add_option(out, 0x83, &field_8f8[1]);
 		}
 		protocol = 0x2180;
 	}
@@ -380,7 +392,7 @@ void c_stack::function_3da404()
 void c_stack::function_3da4de(byte state, long again)
 {
 restart:
-	transaction += online_state != state;
+	transaction += state != online_state;
 	online_state = state;
 	if (again == 0)
 		state_tries = 0;
@@ -389,6 +401,15 @@ restart:
 	function_3dcd20(0, 0, 0);
 	switch (online_state)
 	{
+	case 0xc:
+		if (!(link_state & 0x800))
+		{
+			state_flags |= 8;
+			if (logon_event != 0)
+				KeSetEvent((KEVENT *)logon_event, 1, 0);
+		}
+		function_3d97a0();
+		break;
 	case 0:
 	case 5:
 	case 0x16:
@@ -400,6 +421,34 @@ restart:
 	case 0xb:
 		function_3dcd20(field_8f0, field_8f0, 0);
 		break;
+	case 0x19:
+		function_3dcd20(field_8f0, field_8f0, 1);
+		break;
+	case 0x18:
+		if (state_tries == 0)
+		{
+			if (state_attempts++ >= parameters.guess_attempts)
+			{
+				link_state |= 0x80000000;
+				again = 0;
+				state = 0;
+				goto restart;
+			}
+			((byte *)&field_8f0)[0] = 169;
+			((byte *)&field_8f0)[1] = 254;
+			if (state_attempts == 1)
+			{
+				((byte *)&field_8f0)[2] = (byte)((mac.bytes[0] ^ mac.bytes[2] ^ mac.bytes[4]) % 254 + 1);
+				((byte *)&field_8f0)[3] = (byte)((mac.bytes[1] ^ mac.bytes[3] ^ mac.bytes[5]) % 254 + 1);
+			}
+			else
+			{
+				((byte *)&field_8f0)[2] = (byte)(function_3d03bb() % 254 + 1);
+				((byte *)&field_8f0)[3] = (byte)(function_3d03bb() % 254 + 1);
+			}
+		}
+		function_3dcd20(0, field_8f0, 1);
+		break;
 	case 3:
 		function_3dcd20(field_8f0, field_908[0], 0);
 		break;
@@ -408,15 +457,17 @@ restart:
 		{
 			if (parameters.field_5 & 4)
 			{
-				state = 0x17;
 				again = 0;
+				state = 0x17;
 				goto restart;
 			}
 			link_state |= 0xc0000000;
-			state = 0;
 			again = 0;
+			state = 0;
 			goto restart;
 		}
+		function_3d9a57();
+		break;
 	case 4:
 	case 8:
 	case 0xa:
@@ -425,21 +476,14 @@ restart:
 	case 0xf:
 		function_3d9a57();
 		break;
-	case 0xc:
-		if (!(link_state & 0x800))
-		{
-			state_flags |= 8;
-			if (logon_event != 0)
-				KeSetEvent((KEVENT *)logon_event, 1, 0);
-		}
-		function_3d97a0();
-		break;
 	case 0x11:
 		if (state_tries == 0 && state_attempts++ >= parameters.ppp_attempts)
 		{
 			function_3db0a1(0xc0000000);
 			return;
 		}
+		function_3d9d1a();
+		break;
 	case 0x12:
 		function_3d9d1a();
 		break;
@@ -449,35 +493,6 @@ restart:
 		break;
 	case 0x14:
 		function_3da2f5();
-		break;
-	case 0x18:
-		if (state_tries == 0)
-		{
-			if (state_attempts++ >= parameters.guess_attempts)
-			{
-				link_state |= 0x80000000;
-				state = 0;
-				again = 0;
-				goto restart;
-			}
-			byte *bytes = (byte *)&field_8f0;
-			bytes[0] = 169;
-			bytes[1] = 254;
-			if (state_attempts == 1)
-			{
-				bytes[2] = (byte)((mac.bytes[0] ^ mac.bytes[2] ^ mac.bytes[4]) % 254 + 1);
-				bytes[3] = (byte)((mac.bytes[1] ^ mac.bytes[3] ^ mac.bytes[5]) % 254 + 1);
-			}
-			else
-			{
-				bytes[2] = (byte)(function_3d03bb() % 254 + 1);
-				bytes[3] = (byte)(function_3d03bb() % 254 + 1);
-			}
-		}
-		function_3dcd20(0, field_8f0, 1);
-		break;
-	case 0x19:
-		function_3dcd20(field_8f0, field_8f0, 1);
 		break;
 	}
 	dword when = 0xffffffff;
@@ -495,6 +510,12 @@ restart:
 	case 0xb:
 	case 0x19:
 		when = time + parameters.ask_seconds * 5;
+		break;
+	case 0x1a:
+		when = time + parameters.check_time * 5 / 5;
+		break;
+	case 0x18:
+		when = time + parameters.guess_time * 5 / 5;
 		break;
 	case 4:
 	case 8:
@@ -514,7 +535,10 @@ restart:
 			{
 				dword half = (end - when) / 2;
 				dword least = parameters.renew_seconds * 5;
-				when += half < least ? least : half;
+				if (half >= least)
+					when += half;
+				else
+					when += least;
 				if (when > end)
 					when = end;
 			}
@@ -529,12 +553,6 @@ restart:
 	case 0x14:
 	case 0x15:
 		when = time + parameters.ppp_seconds * 5;
-		break;
-	case 0x18:
-		when = time + parameters.guess_time * 5 / 5;
-		break;
-	case 0x1a:
-		when = time + parameters.check_time * 5 / 5;
 		break;
 	}
 	if (when < time)
@@ -640,7 +658,8 @@ void c_stack::function_3daa3a()
 			if (channel->state != _channel_free && !(channel->flags & _channel_local))
 				function_3d2a9b(channel, 0);
 	}
-	function_3ce268(0);
+	s_ip_address none(0);
+	function_3ce268(none);
 	function_3d63fb(0);
 	function_3d0265(ppp_offers);
 	memset(&online_state, 0, 0x1a0);
@@ -656,14 +675,13 @@ void c_stack::function_3daa3a()
 long c_stack::function_3daaff(void *data, dword start_flags)
 {
 	s_settings *settings = (s_settings *)data;
-	long result;
 	s_irql irql;
 	irql.raise();
 	if (settings == 0)
 	{
 		state_flags &= ~2;
-		result = 0;
-		goto done;
+		irql.lower();
+		return 0;
 	}
 	function_3daa3a();
 	link_state = 0;
@@ -677,8 +695,9 @@ long c_stack::function_3daaff(void *data, dword start_flags)
 			ppp_offers = (s_ppp_offers *)function_3d0233(parameters.max_ppp_offers * sizeof(s_ppp_offer) + 4, 'JTEN');
 			if (ppp_offers == 0)
 			{
-				result = k_error_no_buffers;
-				goto failed;
+				function_3da4de(0, 0);
+				irql.lower();
+				return k_error_no_buffers;
 			}
 			state_flags |= 4;
 		}
@@ -688,15 +707,12 @@ long c_stack::function_3daaff(void *data, dword start_flags)
 		field_918 = settings->port_mac;
 		field_91e = _byteswap_ushort(settings->port);
 	}
-	result = 0;
 	if (!(PhyGetLinkState(0) & 1))
 	{
 		link_state |= 0x80000010;
-failed:
 		function_3da4de(0, 0);
-done:
 		irql.lower();
-		return result;
+		return 0;
 	}
 	if (settings->ways & 1)
 	{
@@ -743,6 +759,8 @@ done:
 		ppp_old_session = settings->field_19a;
 		ppp_receive_time = time;
 		function_3da4de(link_state & 0x80000000 ? 0 : 0x10, 0);
+		irql.lower();
+		return 0;
 	}
 	else if (settings->ways & 4)
 	{
@@ -755,8 +773,7 @@ done:
 			field_8f0.value = 0;
 			link_state |= 0x80000100;
 		}
-		dword bits = ~_byteswap_ulong(field_8f4.value);
-		if (field_8f4.value == 0 || (bits & (bits + 1)) != 0)
+		if (field_8f4.value == 0 || !is_mask(field_8f4.value))
 		{
 			field_8f4 = field_8f0.function_3d05e3();
 			link_state |= 0x80000200;
@@ -767,9 +784,15 @@ done:
 			link_state |= 0x80000400;
 		}
 		function_3da4de(field_8f0.value != 0, 0);
+		irql.lower();
+		return 0;
 	}
 	else if (parameters.field_5 & 2)
+	{
 		function_3da4de(0x17, 0);
+		irql.lower();
+		return 0;
+	}
 	else
 	{
 		if (!function_3d953a(host_name, sizeof(host_name), settings->host_name, sizeof(settings->host_name)))
@@ -790,8 +813,7 @@ done:
 					goto bad_lease;
 				if (!((s_ip_address *)&settings->lease_address)->function_3d0846())
 					goto bad_lease;
-				dword bits = ~_byteswap_ulong(settings->lease_mask);
-				if ((bits & (bits + 1)) != 0)
+				if (!is_mask(settings->lease_mask))
 					goto bad_lease;
 				if (!((s_ip_address *)&settings->lease_server)->function_3d0846())
 					goto bad_lease;

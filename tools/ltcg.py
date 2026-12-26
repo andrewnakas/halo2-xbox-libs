@@ -78,7 +78,7 @@ def stub_obj(funcs, datas, pins):
 
 def run(tool, args, cwd):
     with open(os.path.join(cwd, tool + '.log'), 'w+b') as log:
-        subprocess.run(['wine', os.path.join(cc.BIN, tool + '.exe'), '/nologo', *args], env=cc.ENV, stdout=log, stderr=subprocess.STDOUT,
+        subprocess.run(['wine', os.path.join(cc.BIN, tool + '.exe'), '/nologo', *args], env=cc.env(), stdout=log, stderr=subprocess.STDOUT,
                        stdin=subprocess.DEVNULL, timeout=300, cwd=cwd)
         log.seek(0)
         return log.read().decode('latin1').replace('\r', '')

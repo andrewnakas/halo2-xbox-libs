@@ -36,10 +36,10 @@ dword __fastcall function_40ff52(byte **buffer, dword *left, dword *count)
 void __fastcall function_40ff8c(s_host *host, s_endpoint *endpoint, s_request *request)
 {
 	dword packet_size = endpoint->control.packet_size;
-	byte index = (byte)host->index;
 	dword left = request->length;
 	dword count = 0;
 	byte toggle = 0;
+	byte index = (byte)host->index;
 	dword rest_address = 0;
 	dword rest = 0;
 	s_transfer_descriptor *last = 0;
@@ -61,6 +61,7 @@ void __fastcall function_40ff8c(s_host *host, s_endpoint *endpoint, s_request *r
 		((dword *)setup)[0] = ((dword *)&request->setup)[0];
 		((dword *)setup)[1] = ((dword *)&request->setup)[1];
 		descriptor = function_40fec2(index);
+		toggle = 2;
 		first->control.condition = 14;
 		first->control.toggle = 2;
 		first->control.delay = 7;
@@ -70,75 +71,78 @@ void __fastcall function_40ff8c(s_host *host, s_endpoint *endpoint, s_request *r
 		first->buffer = setup->address;
 		first->next = descriptor->address;
 		first->end = setup->address + 7;
-		toggle = 2;
 		first->endpoint = endpoint;
 		first->flags = 0;
 		first->kind = 1;
 		first->length = 0;
 		first->request = request;
 	}
-	byte *buffer;
-	if (left != 0)
 	{
-		MmLockUnlockBufferPages(request->buffer, left, 0);
-		buffer = (byte *)request->buffer;
-	}
-	else
-		request->direction = 1;
-	if (left != 0)
-	{
-		do
+		byte *buffer;
+		if (left != 0)
 		{
-			dword address = function_40ff52(&buffer, &left, &count);
-			while (rest + count >= packet_size || count != 0 && left == 0)
-			{
-				if (rest != 0)
-				{
-					dword take = packet_size - rest;
-					descriptor->buffer = rest_address;
-					if (count < take)
-						take = count;
-					address += take;
-					descriptor->length = (byte)(rest + take);
-					count -= take;
-					rest = 0;
-				}
-				else if (count < packet_size)
-				{
-					descriptor->buffer = address;
-					address += count;
-					descriptor->length = (byte)count;
-					count = 0;
-				}
-				else
-				{
-					descriptor->buffer = address;
-					address += packet_size;
-					descriptor->length = (byte)packet_size;
-					count -= packet_size;
-				}
-				descriptor->end = address - 1;
-				toggle ^= 1;
-				descriptor->control.condition = 14;
-				descriptor->control.rounding = 0;
-				descriptor->control.toggle = toggle;
-				descriptor->control.delay = 7;
-				descriptor->control.errors = 0;
-				descriptor->control.direction = request->direction;
-				descriptor->endpoint = endpoint;
-				descriptor->flags = 0;
-				descriptor->kind = 0;
-				descriptor->request = request;
-				last = descriptor;
-				descriptor = function_40fec2(index);
-				last->next = descriptor->address;
-			}
-			rest_address = address;
-			rest = count;
+			MmLockUnlockBufferPages(request->buffer, left, 0);
+			buffer = (byte *)request->buffer;
 		}
-		while (left != 0);
-		if (last != 0 && request->short_ok)
-			last->control.rounding = 1;
+		else
+			request->direction = 1;
+		if (left != 0)
+		{
+			do
+			{
+				dword address = function_40ff52(&buffer, &left, &count);
+				while (count + rest >= packet_size || count != 0 && left == 0)
+				{
+					if (rest != 0)
+					{
+						dword take = packet_size - rest;
+						descriptor->buffer = rest_address;
+						if (count < take)
+							take = count;
+						descriptor->length = (byte)(rest + take);
+						address += take;
+						count -= take;
+						rest = 0;
+					}
+					else
+					{
+						descriptor->buffer = address;
+						if (count < packet_size)
+						{
+							descriptor->length = (byte)count;
+							address += count;
+							count = 0;
+						}
+						else
+						{
+							descriptor->length = (byte)packet_size;
+							address += packet_size;
+							count -= packet_size;
+						}
+					}
+					descriptor->end = address - 1;
+					descriptor->control.condition = 14;
+					descriptor->control.rounding = 0;
+					toggle ^= 1;
+					descriptor->control.toggle = toggle;
+					descriptor->endpoint = endpoint;
+					descriptor->flags = 0;
+					descriptor->kind = 0;
+					descriptor->control.delay = 7;
+					descriptor->control.direction = request->direction;
+					descriptor->control.errors = 0;
+					descriptor->request = request;
+					last = descriptor;
+					descriptor = function_40fec2(index);
+					last->next = descriptor->address;
+				}
+				rest_address = address;
+				rest = count;
+			}
+			while (left != 0);
+			if (last != 0 && request->short_ok)
+				last->control.rounding = 1;
+		}
 	}
 	if (endpoint->type == 0)
 	{

@@ -418,8 +418,10 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 	if (team)
 		length = 0x1368;
 	s_block_task *task = (s_block_task *)(pooled ? function_3c20f9(length, 0x20a8) : function_3c20a0(length, 0x20a8));
-	byte *const &body = task->body;
-	byte *file = body + 0x1000;
+	byte *volatile body;
+	byte *next = task->body;
+	body = next;
+	byte *file = next + 0x1000;
 	task->upload.pooled = pooled;
 	result = function_3a38b7(15, task->upload.unknown_30);
 	if (FAILED(result))
@@ -445,7 +447,8 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 	dword space = 0x198;
 	if (team)
 		space += 0x54;
-	result = function_3c7b28(kind, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, task->wait, function_3c77a3, function_3c791a, 0);
+	void *wait = task->wait;
+	result = function_3c7b28(kind, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, wait, function_3c77a3, function_3c791a, 0);
 	if (FAILED(result))
 		goto failed;
 	*out = task;

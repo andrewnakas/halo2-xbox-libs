@@ -337,9 +337,9 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte time_to_live;            // 0x17
 	byte lease_attempts;          // 0x18: how often a lease is asked for from the start
 	byte offer_tries;             // 0x19
-	byte request_tries;           // 0x1a
-	byte renew_tries;             // 0x1b
-	byte reboot_tries;            // 0x1c
+	byte reboot_tries;            // 0x1a: with the address of the last time
+	byte request_tries;           // 0x1b
+	byte inform_tries;            // 0x1c
 	byte lease_seconds;           // 0x1d: between the messages for a lease
 	byte unknown_1e;
 	byte renew_seconds;           // 0x1f
@@ -1062,6 +1062,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3ce193(s_socket *socket, dword mask, long timeout);
 	void function_3ce216(s_socket *socket, void *request, dword status);
 	void function_3ce268(dword address);
+	void function_3ce268(s_ip_address address);   // the same one
 	void function_3ce2e6(s_socket *socket);
 	long function_3ce35a(dword handle, long level, long option, const char *value, long size);
 	// 3ce595

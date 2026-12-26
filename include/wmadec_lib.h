@@ -236,7 +236,9 @@ dword __stdcall function_389dcb(s_stream *stream);
 
 typedef long (__stdcall *data_callback)(byte **data, dword *size, void *context, byte *copy);
 
-typedef struct s_bit_reader      // 0x138 bytes
+typedef struct s_bit_reader s_bit_reader;
+
+struct s_bit_reader              // 0x138 bytes
 {
 	data_callback read;          // 0x0
 	void *context;               // 0x4
@@ -252,8 +254,8 @@ typedef struct s_bit_reader      // 0x138 bytes
 	dword has_packet_headers;    // 0x2c
 	dword is_first;              // 0x30: the next packet may have any number
 	byte buffer[0x100];          // 0x34
-	void *get_bits;              // 0x134
-} s_bit_reader;
+	long (__stdcall *get_bits)(s_bit_reader *bits, dword count, dword *value);   // 0x134
+};
 
 typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 {
@@ -520,6 +522,7 @@ void __stdcall function_3917c1(s_codec *codec, float *a, long a_count, float *b,
 void __stdcall function_3918c0(s_codec *codec, byte *indices, float *sums, float *differences, long count);
 void __stdcall function_3919e6(s_codec *codec, byte *indices, float *to, long count);
 void __stdcall function_391a1c(s_codec *codec);
+void __stdcall function_391a77(long i, const float *filter, float *to, long n, float x, float y);
 long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel);
 long __stdcall function_392447(const word *tree, s_bit_reader *bits, dword *length, dword *value, dword *rest);
 

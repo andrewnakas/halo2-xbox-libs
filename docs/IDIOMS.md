@@ -303,3 +303,64 @@
 - `lea r,[i*16+p]; [r+0x10]` with `inc i; shl i,4` in ours = the compiler folds an offset equal to the element size into the index; a local pointer to the array, used twice, stops that (40ed27).
 - `mov r, [m]` as a word, not as a dword, when a word is compared and widened afterwards: write the member out at each use, no local copy (40e805).
 - Dynamic initialisers of global objects are `_$E1`, `_$E3`, ... in the object file; map them with `// @symbol _$E1 0x41130f`.
+- `lea r,[a+b+1]` with a and b swapped: the first register is the variable that the sum goes back into: `next = next + delay + 1;`, not `next = last + delay + 1;` with a new variable (3d2100, 3d1cef).
+- The same masked value tested twice in a row (`jbe L; ..; L: cmp [stamp],0; jbe`) where ours jumps past the second test = the first condition writes the expression, `(own & 0xffffff00) > 0`, the second the variable (3d19ad).
+- Loads and their stores stay together in retail (`mov eax,[a]; mov [b],eax; push 0x18`) where ours moves the next instruction between them = the parts of a buffer have pointers of different structure types:
+  `ethernet->type = ..; ppp->version = ..` with `ppp = (s_ppp *)(ethernet + 1)`, `number = &request->number_header`; the pointers cost no register (3d1db3, 3d25bb, 3d37e6).
+- A frame too large by the size of a local whose address is passed: retail's local shares its slot with a spilled register = declare it in an inner block that starts where it is used (3d23ec, 3d25bb).
+- `push ecx; mov eax,esp; mov [eax],x` for a one-dword structure by value = the plain dword is passed and the constructor converts; an explicit `s_address(x)` gives a plain push (3d27a0, 3d1db3).
+- `xor edx,edx; mov dl,[p]; shr dl,2; and edx,1; je` = `if (p->bit)` with a 1-bit field of a word; `test dx,dx` later = a word variable that holds it (3d298f, 3d3286).
+- `lea edx,[a]; cmp [edx],0; je L; test [flag],1; jne M; L: lea edx,[b]; M: mov cx,[edx]` = `*(a != 0 && flag ? &a : &b)`; written with an `if` the registers of the function differ (3d3286).
+- `mov cx,[m]; ...; movzx ecx,cx` where ours has `movzx ecx,[m]` = a named `word` with a store to memory between its load and its use (3d40d3).
+- `mov ebx,[m]; and bl,7; cmp bl,4` = `(flags & 7) >= 4` on the dword; a `byte` variable loads the byte only (3d3ff7).
+- `return` value known from a comparison: `if (p->size != 0x18) return; if (offset + p->size != size)` compiles to `add ecx,0x18` with its own copy of the offset; `offset + 0x18` shares it with later uses (3d430a).
+- Search loop for a free or the oldest entry: the loop variable of the second loop is the one of the first, the best entry a new variable (3d40d3).
+- `fild a; ..; fild b; fdivp` where ours has `fidiv` = both integers are cast by hand, `(float)a * x / (float)b` (38bdfe); `fstp [w]; fild n; fmul [w]` where ours has `fst [w]; fimul` = `(float)((double)n * w)` (38c180).
+- The operand order of a product of two floats loaded through local pointers follows the order in which the POINTERS are declared, not the order in the expression (38d3c3: 170 rows).
+- A float expression whose first instructions stand one or two rows earlier than ours between the integer code = one more float/double conversion in it; `wide = value; value = (float)wide;` with a `double wide` costs no instruction but moves it (38d3c3: 230 rows).
+- `fistp [m]; mov eax,[m]` with an 8-byte slot, the value then always in eax = a forced inline helper with `__int64 result` whose assembly ends in `mov eax, dword ptr result` and that has no `return` (38caf0, 38d3c3).
+- `mov ecx,edx; shl bl,cl; mov cl,dl; shr eax,cl` = `(byte)(x << n) >> n`; `x <<= n; x >> n` gives one `mov cl,dl` (38cffa). `xor ecx,ecx; mov cl,[a]; sub cl,dl; shr r,cl` = `r >> (byte)((byte)a - (byte)b)` (38d059).
+- A short function that is called although its callers keep values in ecx/edx over the call: a static function of a header, every source file has its own copy; define it there again (3901a2 in 38b555).
+- The order of a group of plain stores (`x->a = n; x->b = n * 2; ...`) in the source moves only a few of them, but it decides which constant or value gets the callee-saved register for the rest of the function (38caf0: 60 rows).
+- The operands of a sum, `sub eax,[a]; add eax,esi` or `sub esi,[a]; add esi,eax`, follow the order in which the variables get their FIRST value in the function, not the expression: `char *text = out;` at the top instead of at its first use, or a new variable for the last length (3c1515).
+- `mov eax,[p+10]; lea ecx,[..]; push ecx; push K; push eax; call f` where ours has `push [p+10]` = f is called through a `__forceinline` wrapper with the same parameters (3c235c, 3c2429, 3c248a).
+- A flag test `mov eax,[flags]; mov [ebp-4],eax; and [ebp-4],K; jne`, tested again later from the slot = the expression `!(flags & K)` written twice, not a named variable (3c133c, 3c1515). `this->state` compared again and again, with a copy only for the last test, gives other registers than the copy used everywhere (3c1dd5).
+- A section that is closed after a failure begins with `mov ecx,[p+8]` before `dec [p+14]`, after success behind it = the failure path reads the member through a pointer to it (`byte **next = &p->next; end = *next; p->depth--; ...`) (3c2e3f, 3c3558).
+- `jb L1; xor edx,edx; jmp L2; L1: _alloca; L2: test edx,edx` not threaded = the choice between 0 and `_alloca` is made in a `dword`, then cast to the pointer: `dword b = limit >= size ? 0 : (dword)_alloca(size); p = (byte *)b;` (3c3558).
+- `lea edx,[esi+0x34]; ...; push edx` where ours adds to the dying register (`add esi,0x34; push esi`), with the stores before the call shifted too = the address was computed before the pushes: bind it to a constant reference,
+  `void *const &answer = body->reply;` (from an array or a pointer sum). Named locals, inline helpers and pointers to locals are all folded back into the argument (3aaa12, 3aae77, 3ab2b5). `const dword &total = a + b;` does the same for sums
+  that ours merges with a later constant (3ab2b5).
+- A local that retail stores to its slot and ours recomputes at the use (`mov [ebp-18],eax; add eax,0x1000` against `lea eax,[esi+0x117c]`): `byte *volatile body; next = task->body; body = next; file = next + 0x1000;` (3acd01).
+- `add [m],1` / `sub [m],1` instead of `inc` / `dec`, or `mov ax,[m]; or ax,K; mov [m],ax` beside `and [m],K`, or a load whose value nobody uses = the member is `volatile` (37e6d4, 37f51f, 382303).
+- `or word [ecx],dx; ret` = `void __fastcall set(word *flags, word bits) { *flags |= bits; }` on a plain pointer (3808be). A caller keeps ecx over such a call only if the callee is a plain function
+  defined in front of it in the same file; `inline` / `__declspec(noinline)` copies from a header do not count (3811fa).
+- A loop with its test at the top (`je` out, `jmp` back at the end, no constant kept in a register), where ours enters by a jump to the test = the condition is a `__forceinline bool take(list, T **out)`
+  with `return false;` and `return true;` (37e898).
+- A start-up function `mov [p],offset x; ret` (11 bytes) = `dword &p = x;` behind a file-scope object whose constructor comes to nothing, `static s_setup setup;` with `s_setup() { if (inline_zero()) f(); }`;
+  without that object the reference is initialised data (37daca, 3808a8). Such functions stand behind the last function of their retail source: they show where a source ends.
+- A parameter that is only read is loaded at its first use; `mov ebx,[ebp+8]` in the prologue, before calls that do not use it = the function assigns the parameter: `data = (void *)((dword)data & ~0xfff);` (3806be).
+- A local's value loaded in front of `mov [register],1` and stored behind it = the local's address went to functions whose bodies the compiler saw (nothing keeps it), so put these in front in the same file
+  (381ce4, 381c23, 3820b7); not moved = the callee stands in another file (3826e4).
+- Sums and products of vector components that load in the wrong order: give a pointer parameter a second name, `const s_vector *v = b;`, and use it in some of the terms; generate the mixes, there are few (37db87, 37def9).
+- `fmul 45.0; fmul 4.0` that ours folds into one constant = a cast between them: `(float)(x * 45.0f) * 4.0f` (37dbc4).
+- A loop over records that starts at `&entries[0]` where ours starts at one of the fields: `layout->entries[i].x` written out at each use instead of a pointer to the entry (37e229).
+  `(K - x) << 2` with K = address / 4 and its sign = arithmetic on a `dword *` member, not on a dword (37e229).
+- `mov ebx,[parameter]` in front of an inline `memset` and `this` spilled to the stack = a pointer into the parameter's record is made before the `memset` (37e496).
+- `xor ecx,[m]; and ecx,K; xor [m],ecx` = a bit field; a field of one bit set by `or` and `and` in two arms = `if (a) x.bit = 1; else x.bit = 0;` (37feb7, 38094b). Two halves put together where the first store
+  survives in one arm only = `m = a & 0xffff; m |= b << 16;` (381710).
+- 0 and 1 stored in two arms where ours makes `setne` = each arm has one more store (380e6d: `*after = 0;` written in all three).
+- Registers wrong in a whole function (380ee1: 64 rows, 37f618: 53): temporaries of two similar statements as ONE pair of variables of the function (`link = ..; value = *link & M | n; *link = value;`), masks as own
+  statements (`x = *p; x &= 0xffff;`), and a last value that goes into another variable than the one it is made from. Such variants move the priorities; a count of wrong rows that does not fall may still be a step.
+- `while (count) { ..; count--; }` gives `test; je`, `for (i = 0; i < count; i++)` gives `jbe` with the same loop (380419).
+- One pair of operands `[eax + ebx]` that stays swapped whatever its own statement looks like: the order also follows the number of temporaries made BEFORE it; one more nested inline helper or one more named value in an earlier loop flips it (332368).
+- The loop end (`i++; test`) and the epilogue stand in the MIDDLE of a loop body, one arm of the chain behind the `ret` = the arm that is written twice (and merged) stood last in the source:
+  `if (p == 0) {A; X} else if (p->valid) {B} else {X}`. Written as `else if (!p->valid) {X} else {B}`, B falls into the loop end and stays in front of it (3ae9ae: 29 rows).
+- `cmp r,zero` with a fresh `xor zero,zero` in front of the last test, `test r,r` in retail = all exits go to ONE label in front of `if (result != 0) {...}`; a second label inside the block gives the `cmp` (3b0ca0).
+- Two temporaries in swapped registers late in a function: `if (p == 0) return K; { ... }` instead of `if (p != 0) { ... } return K;` (3af833), and `{ result = E; goto done; }` written out at every
+  exit instead of `goto no_memory` (3aebbb). Retail has both forms side by side (3aefe2 needs the `goto no_memory`): try both before touching registers.
+- `je L; mov K; ...` with an error in the middle of a `switch`, other failures jumping back to it = the failure written once with `||` (`if (a || !f() || b != c) { result = K; goto done; }`) and again in `default:` (3b17f6).
+- `cmp n,i; jbe; ...; sub n,i` before a loop that moves elements up, everything with moving pointers = `for (j = n; j > i; j--) { k = j - i; a[i + k] = a[i + k - 1]; }`; plain `a[j] = a[j - 1]` keeps an index (3b094c).
+- `lea r,[p+K]; mov [r],v` where the same address is passed to a call later, stores before it in source order = `dword *used = &p->used; p->used = v; f(.., used, ..)`: pointer made first, store by name (3b14d3).
+- A push of a member moved behind stores of other members = the last store goes through a pointer to the member, `qword *to = &body->owner; *to = id;` (3af467).
+- `x == K ? A : B` and `x != K ? B : A` differ: `sete; dec; and; add` belongs to the constant that is NOT chosen by the `sete` (3b1c78).
+- A 2-bit flag read by `mov al,[m]` instead of `mov eax,[m]` = the bit field has type `byte` (3b177c).

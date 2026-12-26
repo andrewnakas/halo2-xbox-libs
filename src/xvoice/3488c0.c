@@ -3,6 +3,7 @@
 #include "nelly_lib.h"
 
 double fabs(double);
+void *memset(void *, int, unsigned int);
 
 typedef struct                  // 0x30 bytes
 {
@@ -72,6 +73,7 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 	state->correlation_sum = correlation_sum;
 	state->best = best;
 
+
 	if (best > 80)
 	{
 		shift = round_to_int((float)(offset - (count >> 1)) * (160 - best) * 0.0125f);
@@ -85,4 +87,27 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 			shift = -40;
 	}
 	return shift;
+}
+
+short NellyInitEstOnset(s_onset **out)
+{
+	s_onset *state = NCISysAlloc(sizeof(s_onset), 0x800a);
+
+	*out = state;
+	if (state == 0)
+		return 1;
+	state->best = 0;
+	state->energy_sum = 0.0f;
+	state->correlation_sum = 0.0f;
+	state->index = 0;
+	memset(state->energy, 0, sizeof(state->energy));
+	memset(state->correlation, 0, sizeof(state->correlation));
+	return 0;
+}
+
+short NellyFreeEstOnset(s_onset **state)
+{
+	if (*state != 0)
+		NCISysFree(*state, 0x800a);
+	return 0;
 }

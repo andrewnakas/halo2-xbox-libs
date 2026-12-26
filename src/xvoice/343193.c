@@ -34,7 +34,7 @@ void prvLibInterpolLSPs(float *out, const float *from, const float *to, float we
 	short i;
 
 	for (i = 0; i < order; i++)
-		out[i] = (float)((1.0 - weight) * from[i] + weight * to[i]);
+		out[i] = (float)(1.0 - weight) * from[i] + weight * to[i];
 }
 
 static void function_3431d5(const float *x, float *f, int count)
@@ -42,18 +42,19 @@ static void function_3431d5(const float *x, float *f, int count)
 	short i, j;
 	float b;
 
-	b = -2.0f * x[0];
+	b = -(2.0f * x[0]);
 	f[0] = b;
-	f[1] = -2.0f * x[1] * b + 2.0f;
+	b = -(2.0f * x[1]);
+	f[1] = b * f[0] + 2.0f;
 	f[0] -= 2.0f * x[1];
-	for (i = 1; i + 1 < count; i++)
+	for (i = 2; i < count; i++)
 	{
-		b = -2.0f * x[i + 1];
-		f[i + 1] = 2.0f * f[i - 1] + b * f[i];
-		for (j = i; j > 1; j--)
-			f[j] = b * f[j - 1] + f[j] + f[j - 2];
+		b = -(2.0f * x[i]);
+		f[i] = 2.0f * f[i - 2] + b * f[i - 1];
+		for (j = i - 1; j > 1; j--)
+			f[j] = (b * f[j - 1] + f[j]) + f[j - 2];
 		f[1] = b * f[0] + f[1] + 1.0f;
-		f[0] -= 2.0f * x[i + 1];
+		f[0] -= 2.0f * x[i];
 	}
 }
 
@@ -63,15 +64,14 @@ void openACBFilter(float *out, const float *excitation, float lag)
 	short part = (short)((whole - lag) * 8.0f + 4.5f);
 	const float *from;
 	const float *filter;
-	int i;
+	short i;
 
 	whole -= part / 8;
 	part %= 8;
-	from = excitation - 8 - whole;
-	filter = data_430a40[part];
+	excitation += -8 - whole;
 	*out = 0.0f;
-	for (i = 16; i >= 0; i--)
-		*out += filter[i] * from[i];
+	for (i = 0; i < 17; i++)
+		*out += data_430a40[part][16 - i] * excitation[16 - i];
 }
 
 void prvStabilizeLSP_WMSP(float *lsp, dword samples_per_second, word count)
@@ -89,7 +89,7 @@ void prvStabilizeLSP_WMSP(float *lsp, dword samples_per_second, word count)
 		work[i] = rate * lsp[i];
 	work[0] = MAX(work[0], low);
 	for (i = 0; i < order - 1; i++)
-		work[i + 1] = MAX(work[i] + distance, work[i + 1]);
+		work[i + 1] = MAX(work[i + 1], work[i] + distance);
 	work[order - 1] = MIN(work[order - 1], high);
 	for (i = 0; i < order; i++)
 		lsp[i] = 1.0f / rate * work[i];
@@ -97,10 +97,10 @@ void prvStabilizeLSP_WMSP(float *lsp, dword samples_per_second, word count)
 	{
 		if (lsp[i] < lsp[i - 1])
 		{
-			for (i = 0; i + 1 < order; i++)
+			for (i = 1; i < order; i++)
 			{
-				value = lsp[i + 1];
-				for (j = i; j >= 0 && value < lsp[j]; j--)
+				value = lsp[i];
+				for (j = i - 1; j >= 0 && value < lsp[j]; j--)
 					lsp[j + 1] = lsp[j];
 				lsp[j + 1] = value;
 			}
@@ -112,11 +112,12 @@ void prvStabilizeLSP_WMSP(float *lsp, dword samples_per_second, word count)
 void dspLSPtoLPC_WMSP(const float *lsp, float *filter, int order)
 {
 	float even[8], odd[8], sum[8], difference[8];
-	int half = order / 2;
+	int half;
 	int i;
 
 	if (order % 2 == 0)
 	{
+		half = order / 2;
 		for (i = 0; i < half; i++)
 		{
 			even[i] = (float)cosine(lsp[2 * i] * 6.283185482f);
@@ -267,9 +268,9 @@ void prvCheckConditionForUnvoiced(s_wmav_encoder *encoder, int superframe, int f
 		for (i = 0; i < encoder->field_4788; i++)
 		{
 			value = encoder->field_580c[frame][i];
-			left *= 1.0f - value * value;
+			left = (float)(left * (1.0f - value * value));
 		}
-		if (left > 0.2f && (level < 0.2f || sub->correlation < 0.9f))
+		if (left > 0.2f && (level < 0.2f || encoder->sub_pcp[superframe * encoder->field_10 + frame].correlation < 0.9f))
 			encoder->field_5970[frame] = 1;
 	}
 	if (encoder->samples_per_second == 8000 && (encoder->bytes_per_second == 500 || encoder->bytes_per_second == 625) && encoder->field_5970[frame] > 1)
@@ -284,7 +285,7 @@ void prvCheckConditionForUnvoiced(s_wmav_encoder *encoder, int superframe, int f
 			for (i = 0; i < encoder->field_4788; i++)
 			{
 				value = encoder->field_580c[frame][i];
-				left *= 1.0f - value * value;
+				left = (float)(left * (1.0f - value * value));
 			}
 			crossings = MIN(encoder->sub_pcp[part].zero_crossings, encoder->sub_pcp[part + 1].zero_crossings);
 			value = MAX(encoder->sub_pcp[part].field_58, encoder->sub_pcp[part + 1].field_58);
@@ -297,7 +298,7 @@ void prvCheckConditionForUnvoiced(s_wmav_encoder *encoder, int superframe, int f
 int prvPitchClassParameters(s_wmav_encoder *encoder)
 {
 	int part = encoder->field_e / encoder->field_14;
-	float correlation[17];
+	float correlation[20];
 	int quarter, i, k, first, result;
 	float value;
 
@@ -314,8 +315,7 @@ int prvPitchClassParameters(s_wmav_encoder *encoder)
 		encoder->sub_pcp[0].field_74 = 1.0f;
 		for (k = 0; k < encoder->field_4788; k++)
 		{
-			value = encoder->sub_pcp[0].field_f8[k];
-			encoder->sub_pcp[0].field_74 *= 1.0f - value * value;
+			encoder->sub_pcp[0].field_74 *= 1.0f - encoder->sub_pcp[0].field_f8[k] * encoder->sub_pcp[0].field_f8[k];
 		}
 		result = dspLPCtoLSP(encoder->sub_pcp[0].field_78, encoder->sub_pcp[0].field_b8, encoder->field_5858, encoder->order);
 		if (result)
@@ -341,8 +341,7 @@ int prvPitchClassParameters(s_wmav_encoder *encoder)
 			encoder->sub_pcp[i].field_74 = 1.0f;
 			for (k = 0; k < encoder->field_4788; k++)
 			{
-				value = encoder->sub_pcp[i].field_f8[k];
-				encoder->sub_pcp[i].field_74 *= 1.0f - value * value;
+				encoder->sub_pcp[i].field_74 *= 1.0f - encoder->sub_pcp[i].field_f8[k] * encoder->sub_pcp[i].field_f8[k];
 			}
 			result = dspLPCtoLSP(encoder->sub_pcp[i].field_78, encoder->sub_pcp[i].field_b8, encoder->field_5858, encoder->order);
 			if (result)
@@ -381,8 +380,7 @@ int prvPitchClassParameters(s_wmav_encoder *encoder)
 			encoder->sub_pcp[i].field_74 = 1.0f;
 			for (k = 0; k < encoder->field_4788; k++)
 			{
-				value = encoder->sub_pcp[i].field_f8[k];
-				encoder->sub_pcp[i].field_74 *= 1.0f - value * value;
+				encoder->sub_pcp[i].field_74 *= 1.0f - encoder->sub_pcp[i].field_f8[k] * encoder->sub_pcp[i].field_f8[k];
 			}
 			result = dspLPCtoLSP(encoder->sub_pcp[i].field_78, encoder->sub_pcp[i].field_b8, encoder->field_5858, encoder->order);
 			if (result)
@@ -401,4 +399,448 @@ int prvPitchClassParameters(s_wmav_encoder *encoder)
 		}
 	}
 	return 0;
+}
+
+#define IS_VOICED(type) ((type) == 2 || (type) == 3)
+
+void dspClassSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
+{
+	float step, large_step;
+	float energy, last_energy, next_energy, third_energy;
+	int silence, voiced;
+	int type, last_type, next_type;
+	int count, i;
+
+	if (encoder->pcp.speech_level - encoder->pcp.noise_level > 30.0f)
+	{
+		step = 8.0f;
+		large_step = 12.0f;
+	}
+	else
+	{
+		step = 5.0f;
+		large_step = 10.0f;
+	}
+	silence = encoder->field_5980;
+	energy = sub[0].energy;
+	type = sub[0].type;
+	last_type = encoder->field_5978;
+	last_energy = encoder->field_598c;
+	next_type = sub[1].type;
+	next_energy = sub[1].energy;
+	third_energy = sub[2].energy;
+	if (last_type == 2)
+		voiced = encoder->field_597c + 1;
+	else
+		voiced = 0;
+	if (voiced > 500)
+		voiced = 500;
+	if (silence > 20 && type != 0)
+	{
+		count = 0;
+		for (i = 1; i <= 5; i++)
+		{
+			if (sub[i].type == 0)
+				count++;
+		}
+		if (count >= 4 && energy < encoder->pcp.noise_level * 0.6f + encoder->pcp.speech_level * 0.4f)
+			type = 0;
+	}
+	if (IS_VOICED(last_type) && type == 0)
+		type = 1;
+	if (last_type == 2 && next_type == 2 && type == 1)
+		type = 2;
+	if (voiced <= 1 && (IS_VOICED(next_type) || IS_VOICED(sub[2].type)))
+	{
+		if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
+			(next_energy - last_energy > step || third_energy - energy > step)) || energy - last_energy > step ||
+			next_energy - energy > large_step)
+			type = 3;
+	}
+	if (IS_VOICED(last_type) && !(IS_VOICED(next_type) && IS_VOICED(sub[2].type)))
+	{
+		if (energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&
+			(next_energy - last_energy < -step || third_energy - energy < -step))
+			type = 3;
+	}
+	if ((last_type == 0 || last_type == 1) && (next_type == 0 || next_type == 1) && type == 2)
+		type = 3;
+	sub[0].type = type;
+	if (type == 0)
+		silence++;
+	else
+		silence = 0;
+	if (silence > 500)
+		silence = 500;
+	encoder->field_597c = voiced;
+	encoder->field_5980 = silence;
+}
+
+void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
+{
+	float last_pitch = encoder->field_5940;
+	float last_energy = encoder->field_598c;
+	float energy = sub[0].energy;
+	int next_type = sub[1].type;
+	float next_energy = sub[1].energy;
+	int last_type = encoder->field_5978;
+	int voiced = encoder->field_5984;
+	int third_type = sub[2].type;
+	float third_energy = sub[2].energy;
+	int best, second;
+	int last_best, last_second;
+	int next_best, next_second;
+	int trend;
+	float pitch, value, other_pitch, other_value;
+	float result, result_value, larger, difference, offset, factor;
+	int i, k;
+
+	if (IS_VOICED(last_type))
+	{
+		voiced++;
+		if (voiced > 500)
+			voiced = 500;
+	}
+	else
+		voiced = 0;
+	for (i = 0; i < 5; i++)
+		sub[0].costs[i] = (1.0f - sub[0].candidate_values[i]) * 100.0f;
+	dspMinCostIndex(sub[0].costs, 5, &best, &second);
+	last_best = last_second = -1;
+	if (IS_VOICED(last_type))
+	{
+		for (i = 0; i < 5; i++)
+		{
+			sub[0].costs[i] = (1.0f - sub[0].candidate_values[i]) * 100.0f;
+			sub[0].costs[i] += (float)absv(last_pitch - sub[0].candidates[i]);
+		}
+		dspMinCostIndex(sub[0].costs, 5, &last_best, &last_second);
+	}
+	next_best = next_second = -1;
+	if (IS_VOICED(next_type))
+	{
+		if (IS_VOICED(third_type))
+		{
+			for (i = 0; i < 5; i++)
+			{
+				k = dspTrackPitch(sub[1].candidates[i], &sub[2]);
+				sub[1].costs[i] = (1.0f - sub[1].candidate_values[i]) * 100.0f;
+				sub[1].costs[i] += (float)absv(sub[1].candidates[i] - sub[2].candidates[k]);
+				sub[1].costs[i] += (1.0f - sub[2].candidate_values[k]) * 100.0f;
+			}
+		}
+		else
+		{
+			for (i = 0; i < 5; i++)
+				sub[1].costs[i] = (1.0f - sub[1].candidate_values[i]) * 100.0f;
+		}
+		for (i = 0; i < 5; i++)
+		{
+			k = dspTrackPitch(sub[0].candidates[i], &sub[1]);
+			sub[0].costs[i] = (1.0f - sub[0].candidate_values[i]) * 100.0f;
+			sub[0].costs[i] += (float)absv(sub[0].candidates[i] - sub[1].candidates[k]);
+			sub[0].costs[i] += sub[1].costs[k];
+		}
+		dspMinCostIndex(sub[0].costs, 5, &next_best, &next_second);
+	}
+	trend = 0;
+	if (voiced == 0 || voiced == 1)
+		trend = 1;
+	else if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
+		(next_energy - last_energy > 8.0f || third_energy - energy > 8.0f)) || next_energy - energy > 12.0f ||
+		third_energy - next_energy > 12.0f)
+		trend = 1;
+	else if (!IS_VOICED(next_type) || !IS_VOICED(third_type) || (energy - last_energy < 0.0f && next_energy - energy < 0.0f &&
+		third_energy - next_energy < 0.0f && (next_energy - last_energy < -8.0f || third_energy - energy < -8.0f)))
+		trend = 2;
+	pitch = sub[0].candidates[best];
+	value = sub[0].candidate_values[best];
+	other_pitch = sub[0].candidates[second];
+	other_value = sub[0].candidate_values[second];
+	if (trend == 1)
+	{
+		if (next_best < 0)
+		{
+			pitch = sub[0].candidates[best];
+			value = sub[0].candidate_values[best];
+			if (last_best < 0)
+			{
+				other_pitch = sub[0].candidates[second];
+				other_value = sub[0].candidate_values[second];
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[last_best];
+				other_value = sub[0].candidate_values[last_best];
+			}
+		}
+		else
+		{
+			pitch = sub[0].candidates[next_best];
+			value = sub[0].candidate_values[next_best];
+			if (best != next_best)
+			{
+				other_pitch = sub[0].candidates[best];
+				other_value = sub[0].candidate_values[best];
+			}
+			else if (last_best >= 0)
+			{
+				other_pitch = sub[0].candidates[last_best];
+				other_value = sub[0].candidate_values[last_best];
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[next_second];
+				other_value = sub[0].candidate_values[next_second];
+				if (sub[0].candidate_values[next_best] - sub[0].candidate_values[next_second] > 0.35f)
+				{
+					if (sub[0].candidate_values[next_best] - sub[0].candidate_values[second] < 0.35f)
+					{
+						other_pitch = sub[0].candidates[second];
+						other_value = sub[0].candidate_values[second];
+					}
+					else
+					{
+						other_pitch = pitch;
+						other_value = value;
+					}
+				}
+			}
+		}
+	}
+	else if (trend == 2)
+	{
+		if (last_best < 0)
+		{
+			pitch = sub[0].candidates[best];
+			value = sub[0].candidate_values[best];
+			if (next_best < 0)
+			{
+				other_pitch = sub[0].candidates[second];
+				other_value = sub[0].candidate_values[second];
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+		}
+		else
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			if (best != last_best)
+			{
+				other_pitch = sub[0].candidates[best];
+				other_value = sub[0].candidate_values[best];
+			}
+			else if (next_best < 0)
+			{
+				other_pitch = sub[0].candidates[last_second];
+				other_value = sub[0].candidate_values[last_second];
+				if (sub[0].candidate_values[last_best] - sub[0].candidate_values[last_second] > 0.35)
+				{
+					if (sub[0].candidate_values[last_best] - sub[0].candidate_values[second] < 0.35)
+					{
+						other_pitch = sub[0].candidates[second];
+						other_value = sub[0].candidate_values[second];
+					}
+					else
+					{
+						other_pitch = pitch;
+						other_value = value;
+					}
+				}
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+		}
+	}
+	else if (voiced > 0)
+	{
+		if (next_best == last_best)
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			if (best != last_best)
+			{
+				other_pitch = sub[0].candidates[best];
+				other_value = sub[0].candidate_values[best];
+			}
+			else
+			{
+				other_pitch = pitch;
+				other_value = value;
+			}
+		}
+		else if (last_best == best)
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			if (next_best >= 0)
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+				if (sub[0].candidate_values[last_best] - sub[0].candidate_values[next_best] > 0.35 &&
+					sub[0].candidate_values[last_best] - sub[0].candidate_values[last_second] < 0.35)
+				{
+					other_pitch = sub[0].candidates[last_second];
+					other_value = sub[0].candidate_values[last_second];
+				}
+			}
+			else if (sub[0].candidate_values[last_second] > sub[0].candidate_values[second])
+			{
+				other_pitch = sub[0].candidates[last_second];
+				other_value = sub[0].candidate_values[last_second];
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[second];
+				other_value = sub[0].candidate_values[second];
+			}
+		}
+		else if (last_best == second)
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			if (next_best == best || next_best == last_second || next_best == second)
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+			else
+			{
+				other_pitch = sub[0].candidates[best];
+				other_value = sub[0].candidate_values[best];
+			}
+		}
+		else if (last_best == next_second)
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			other_pitch = sub[0].candidates[next_best];
+			other_value = sub[0].candidate_values[next_best];
+		}
+		else if (next_best == best)
+		{
+			pitch = sub[0].candidates[next_best];
+			value = sub[0].candidate_values[next_best];
+			other_pitch = sub[0].candidates[last_best];
+			other_value = sub[0].candidate_values[last_best];
+		}
+		else if (last_best >= 0)
+		{
+			pitch = sub[0].candidates[last_best];
+			value = sub[0].candidate_values[last_best];
+			other_pitch = sub[0].candidates[best];
+			other_value = sub[0].candidate_values[best];
+		}
+		else if (next_best >= 0)
+		{
+			pitch = sub[0].candidates[next_best];
+			value = sub[0].candidate_values[next_best];
+			other_pitch = sub[0].candidates[best];
+			other_value = sub[0].candidate_values[best];
+		}
+		else
+		{
+			pitch = sub[0].candidates[best];
+			value = sub[0].candidate_values[best];
+			other_pitch = sub[0].candidates[second];
+			other_value = sub[0].candidate_values[second];
+		}
+	}
+	result = pitch;
+	result_value = value;
+	if (other_pitch < pitch && dspMultiCheck(pitch, other_pitch) < 0.1f)
+	{
+		if (other_value > value || other_value > 0.9f || (other_value > value - 0.1f &&
+			fabs(other_pitch - last_pitch) / MAX(other_pitch, last_pitch) < 0.1f))
+		{
+			result = other_pitch;
+			result_value = other_value;
+		}
+	}
+	if (last_type == 2)
+	{
+		larger = MAX(result, last_pitch);
+		if (fabs(result - last_pitch) / larger > 0.3f)
+		{
+			if (!IS_VOICED(next_type) || !IS_VOICED(third_type))
+			{
+				k = dspTrackPitch(last_pitch, sub);
+				if (k >= 0 && sub[0].candidate_values[k] > 0.4f)
+					result = last_pitch;
+			}
+		}
+	}
+	encoder->field_5978 = sub[0].type;
+	encoder->field_598c = sub[0].energy;
+	encoder->field_5940 = result;
+	encoder->field_5944 = result_value;
+	encoder->field_5984 = voiced;
+	sub[0].pitch = result;
+	sub[0].field_8 = sub[0].candidates[0];
+	other_pitch = sub[0].candidate_values[0];
+	for (i = 1; i < 5; i++)
+	{
+		if (sub[0].candidate_values[i] > other_pitch)
+		{
+			sub[0].field_8 = sub[0].candidates[i];
+			other_pitch = sub[0].candidate_values[i];
+		}
+	}
+	for (i = 4; i >= 0; i--)
+	{
+		k = (int)(sub[0].field_8 / sub[0].candidates[i] + 0.5f);
+		if (k != 1)
+		{
+			difference = (float)(absv(k * sub[0].candidates[i] - sub[0].field_8) / sub[0].field_8);
+			if (difference < 0.2f)
+			{
+				factor = sub[0].field_8 > 90.0f ? 0.8f : 0.85f;
+				if (sub[0].candidate_values[i] > other_pitch * factor)
+				{
+					other_pitch = sub[0].candidate_values[i];
+					sub[0].field_8 = sub[0].candidates[i];
+				}
+			}
+			offset = (float)absv(sub[0].candidates[i] - encoder->field_5948[0]);
+			if (offset / sub[0].candidates[i] < 0.2f)
+			{
+				if (sub[0].field_8 > 90.0f)
+					factor = difference < 0.2f ? 0.5f : 0.7f;
+				else
+					factor = difference < 0.2f ? 0.55f : 0.75f;
+				if (sub[0].candidate_values[i] > other_pitch * factor)
+				{
+					other_pitch = sub[0].candidate_values[i];
+					sub[0].field_8 = sub[0].candidates[i];
+				}
+			}
+		}
+	}
+	if (sub[0].type == 2)
+	{
+		if (sub[0].correlation >= 0.8f)
+		{
+			for (i = 1; i < 4; i++)
+				encoder->field_5948[i] = encoder->field_5948[i + 1];
+			encoder->field_5948[4] = sub[0].pitch;
+		}
+		else
+		{
+			for (i = 1; i < 5; i++)
+				encoder->field_5948[i] = encoder->field_5948[i] * 0.95f + 2.0f;
+		}
+		value = encoder->field_5948[1];
+		for (i = 2; i < 5; i++)
+			value += encoder->field_5948[i];
+		encoder->field_5948[0] = value * 0.25f;
+	}
+	if (sub[0].correlation < 0.5f)
+		sub[0].field_8 = encoder->field_5948[0];
 }

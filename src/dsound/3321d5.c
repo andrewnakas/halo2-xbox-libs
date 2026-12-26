@@ -1,5 +1,5 @@
-// Two parts of the audio decoder that this title's build replaced and that retail keeps beside the voice library: the window
-// of a block, and the values of a block at a low rate, with noise in the empty bands.
+// Two parts of the audio decoder that stand beside the voice library: the window of a block, and the values of a block
+// at a low rate, with noise in the empty bands.
 // @flags /O1 /Oi /Ob1
 #define inline __inline
 #include "xl.h"

@@ -660,9 +660,10 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 
 #define SAVE_1 \
 	{ \
-		wide = *--window; \
+		value = *--window; \
+		value = (float)(value * (double)*--spectrum); \
+		wide = value; \
 		value = (float)wide; \
-		value *= *--spectrum; \
 		sample = round_float(value); \
 		if (sample < -65536) \
 			sample = -65536; \
@@ -718,7 +719,7 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 		sign_count = 0;
 		*overlap++ = (short)signs;
 	}
-	for (; rest > 0; rest++)
+	for (; rest > 0; rest++, position++)
 	{
 		SAVE_1
 		sign_count++;
@@ -727,21 +728,20 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 			*overlap++ = (short)signs;
 			sign_count = 0;
 		}
-		position++;
 	}
 	n = end - position;
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
 	n >>= 4;
-	for (i = 0; i < n; i++)
+	for (i = n; i > 0; i--)
 	{
 		TIMES_16(SAVE_2)
 		position++;
 		sign_count = 0;
 		*overlap++ = (short)signs;
 	}
-	for (i = 0; i < rest; i++)
+	for (i = rest; i > 0; i--)
 	{
 		SAVE_2
 		sign_count++;

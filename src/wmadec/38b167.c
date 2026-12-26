@@ -413,23 +413,24 @@ void __stdcall function_38b555(s_codec *codec)
 // writes samples of one channel: the overlap is windowed by an oscillator, the rest is copied
 long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, short *count, long unused)
 {
-	long limit = codec->field_a0;
 	long channels = codec->channel_count;
 	long is_changed = 0;
+	long limit = codec->field_a0;
 	long middle = codec->field_390;
 	long last = codec->field_394;
 	float sine = channel->sine;
 	float cosine = channel->cosine;
 	float old_sine = channel->old_sine;
 	float old_cosine = channel->old_cosine;
-	long position = channel->position;
 	float step = channel->step;
-	short *out = to;
 	float *spectrum = channel->spectrum_middle;
 	word *overlap = (word *)channel->field_48;
-	long end = *count + position;
-	float next_sine, next_cosine;
-	long done, left, signs, sample, n;
+	long position = channel->position;
+	short *out = to;
+	long end = position + *count;
+	float next_sine, next_cosine, value3, value, value2;
+	double wide;
+	long i, done, left, signs, sample, n;
 	short *bits;
 
 	*count = 0;
@@ -443,79 +444,77 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 	if (position < limit)
 	{
 		n = limit < end ? limit : end;
-		if (position < n)
+		for (; position < n; position++)
 		{
-			n -= position;
 			is_changed = 1;
-			position += n;
-			do
-			{
 				if (left == 0)
 				{
 					signs = *bits++;
 					left = 16;
 				}
-				sample = (signs & 0x8000 ? 0xffff0000 : 0) | *overlap;
+				wide = -sine;
+				value2 = (float)wide;
+				wide = value2 * *spectrum++;
+				value3 = (float)wide;
+				sample = *overlap | (signs & 0x8000 ? 0xffff0000 : 0);
 				signs <<= 1;
 				left--;
-				sample = round_float((float)((double)-sine * *spectrum++) + sample);
-				sample = sample < -32768 ? -32768 : sample > 32767 ? 32767 : sample;
+				value = (float)(value3 + sample);
+				sample = round_float(value);
+				if (sample < -32768)
+					sample = -32768;
+				else if (sample > 32767)
+					sample = 32767;
 				*out = (short)sample;
 				overlap += channels;
 				out += channels;
 				(*count)++;
-				next_sine = cosine * step + old_sine;
-				next_cosine = old_cosine - step * sine;
+				next_sine = cosine * step; next_sine += old_sine;
+				next_cosine = (float)(step * (double)sine); next_cosine = old_cosine - next_cosine;
 				old_sine = sine;
 				sine = next_sine;
 				old_cosine = cosine;
 				cosine = next_cosine;
-			} while (--n);
 		}
 	}
 	if (position < middle)
 	{
 		n = middle < end ? middle : end;
-		if (position < n)
+		for (; position < n; position++)
 		{
-			n -= position;
 			is_changed = 1;
-			position += n;
-			do
-			{
 				if (left == 0)
 				{
 					signs = *bits++;
 					left = 16;
 				}
-				sample = (signs & 0x8000 ? 0xffff0000 : 0) | *overlap;
+				value = (float)((long)(*overlap | (signs & 0x8000 ? 0xffff0000 : 0)) + sine * *--spectrum);
 				signs <<= 1;
 				left--;
-				sample = round_float((float)(sample + (double)sine * *--spectrum));
-				sample = sample < -32768 ? -32768 : sample > 32767 ? 32767 : sample;
+				sample = round_float(value);
+				if (sample < -32768)
+					sample = -32768;
+				else if (sample > 32767)
+					sample = 32767;
 				*out = (short)sample;
 				overlap += channels;
 				out += channels;
 				(*count)++;
-				next_sine = cosine * step + old_sine;
-				next_cosine = old_cosine - step * sine;
+				next_sine = cosine * step; next_sine += old_sine;
+				next_cosine = (float)(step * (double)sine); next_cosine = old_cosine - next_cosine;
 				old_sine = sine;
 				sine = next_sine;
 				old_cosine = cosine;
 				cosine = next_cosine;
-			} while (--n);
 		}
 	}
 	if (position < last)
 	{
 		n = last < end ? last : end;
-		if (position < n)
+		for (; position < n; position++)
 		{
-			n -= position;
-			position += n;
-			do
-			{
-				sample = round_float(*--spectrum);
+				spectrum--; value = *spectrum;
+				sample = round_float(value);
 				if (sample < -32768)
 					sample = -32768;
 				else if (sample > 32767)
@@ -523,7 +522,6 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 				*out = (short)sample;
 				out += channels;
 				(*count)++;
-			} while (--n);
 		}
 	}
 	if (left != 0)

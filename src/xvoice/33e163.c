@@ -122,6 +122,7 @@ void dspPitchLPF(const float *samples, float *out, int size, int count, dword sa
 	}
 }
 
+
 void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_pcp *sub)
 {
 	float *values = sub->values;
@@ -277,6 +278,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 			if (first < sub->min_lag)
 				first = sub->min_lag;
 			last = (int)(step + sub->candidates[i] + 2.0f);
+			if (last > sub->max_lag)
+				last = sub->max_lag;
 		}
 		else
 		{
@@ -284,9 +287,9 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 			if (first < sub->min_lag)
 				first = sub->min_lag;
 			last = (int)(sub->candidates[i] + 4.0f);
+			if (last > sub->max_lag)
+				last = sub->max_lag;
 		}
-		if (last > sub->max_lag)
-			last = sub->max_lag;
 		m = size - last;
 		energy_a = 0.0f;
 		energy_b = 0.0f;
@@ -390,7 +393,7 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		if (i == 0)
 		{
 			sub->correlation = best;
-			sub->pitch = sub->candidates[0];
+			sub->pitch = sub->candidates[i];
 		}
 		else if (best > sub->correlation)
 		{
@@ -412,7 +415,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 
 void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 {
-	int voiced_count = pcp->field_24;
+	int old_voiced_count = pcp->field_24;
+	int voiced_count;
 	int old_hangover = pcp->field_28;
 	int hangover;
 	int active_count = pcp->field_2c;
@@ -539,6 +543,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
+	found = type;
+	last_energy = *energy;
+	if (type != 0)
+		hangover = 6;
+	else
+	{
+		if (active_count < 3)
+			hangover = 0;
+		else
+			hangover = old_hangover;
+		hangover--;
+		if (hangover <= 0)
+			hangover = 0;
+		else
+		{
+			if (*energy < factor * range + noise)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 2.0f)
+				type = 3;
+			else
+				type = 1;
+		}
+	}
+	sub->type = type;
+	if (found != 0)
+		active_count++;
+	else
+		active_count = 0;
 	}
 	else if (pcp->samples_per_second == 11025)
 	{
@@ -648,6 +686,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
+	found = type;
+	last_energy = *energy;
+	if (type != 0)
+		hangover = 6;
+	else
+	{
+		if (active_count < 3)
+			hangover = 0;
+		else
+			hangover = old_hangover;
+		hangover--;
+		if (hangover <= 0)
+			hangover = 0;
+		else
+		{
+			if (*energy < factor * range + noise)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 2.0f)
+				type = 3;
+			else
+				type = 1;
+		}
+	}
+	sub->type = type;
+	if (found != 0)
+		active_count++;
+	else
+		active_count = 0;
 	}
 	else if (pcp->samples_per_second == 16000)
 	{
@@ -757,6 +829,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
+	found = type;
+	last_energy = *energy;
+	if (type != 0)
+		hangover = 6;
+	else
+	{
+		if (active_count < 3)
+			hangover = 0;
+		else
+			hangover = old_hangover;
+		hangover--;
+		if (hangover <= 0)
+			hangover = 0;
+		else
+		{
+			if (*energy < factor * range + noise)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 2.0f)
+				type = 3;
+			else
+				type = 1;
+		}
+	}
+	sub->type = type;
+	if (found != 0)
+		active_count++;
+	else
+		active_count = 0;
 	}
 	else
 	{
@@ -866,17 +972,20 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-	}
-	last_energy = *energy;
 	found = type;
-	if (type == 0)
+	last_energy = *energy;
+	if (type != 0)
+		hangover = 6;
+	else
 	{
 		if (active_count < 3)
 			hangover = 0;
 		else
 			hangover = old_hangover;
 		hangover--;
-		if (hangover > 0)
+		if (hangover <= 0)
+			hangover = 0;
+		else
 		{
 			if (*energy < factor * range + noise)
 				type = 1;
@@ -891,18 +1000,16 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-		else
-			hangover = 0;
 	}
-	else
-		hangover = 6;
 	sub->type = type;
 	if (found != 0)
 		active_count++;
 	else
 		active_count = 0;
+	}
 	if (active_count > 500)
 		active_count = 500;
+	voiced_count = old_voiced_count;
 	if (voiced_count > 500)
 		voiced_count = 500;
 	if (type == 2)
@@ -912,7 +1019,7 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 		{
 			a = (float)pow(10.0, speech * 0.1f);
 			b = (float)pow(10.0, *energy * 0.1f);
-			pcp->speech_level = 10.0f * (float)log10(a * 0.9f + b * 0.1f);
+			pcp->speech_level = 10.0f * (float)log10((a * 0.9f) + b * 0.1f);
 		}
 		if (pcp->speech_level < *energy)
 			pcp->speech_level = *energy;
@@ -980,6 +1087,7 @@ int dspTrackPitch(float pitch, s_wmav_sub_pcp *sub)
 {
 	int best = -1;
 	int nearest = -1;
+	volatile int *closest = &nearest;
 	float best_value = 0.0f;
 	float larger, difference;
 	int i;
@@ -996,8 +1104,8 @@ int dspTrackPitch(float pitch, s_wmav_sub_pcp *sub)
 				best = i;
 			}
 		}
-		if (nearest < 0 || absv(difference) < absv(sub->candidates[nearest] - pitch))
-			nearest = i;
+		if (*closest < 0 || absv(difference) < absv(sub->candidates[*closest] - pitch))
+			*closest = i;
 	}
 	if (best < 0)
 		best = nearest;

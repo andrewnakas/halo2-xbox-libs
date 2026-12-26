@@ -432,6 +432,20 @@ void c_hardware_stream::function_37f5eb()
 		start_timer(1, 0, 0);
 }
 
+__forceinline void put_3(dword place, dword address, dword kind, dword samples)
+{
+	dword slot = place & 63;
+	kind = kind & 0xffff0000 | samples;
+	place &= 0x3fffc0;
+	APU(0x20190) = place;
+	(&APU(0x20600))[slot * 2] = address;
+	(&APU(0x20604))[slot * 2] = kind;
+}
+
+__forceinline dword whole_1(c_hardware_voice *voice, dword *bytes) { dword samples = voice->function_37f425(*bytes); *bytes = voice->function_37f43e(samples); return samples; }
+__forceinline void whole_2(c_hardware_voice *voice, dword *bytes, dword *samples) { *bytes = voice->function_37f43e(*samples = voice->function_37f425(*bytes)); }
+__forceinline dword whole_3(c_hardware_voice *voice, dword samples, dword *bytes) { *bytes = voice->function_37f43e(samples); return samples; }
+
 // cuts a packet into pieces of continuous memory and adds them to a part, as many as fit
 dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 {
@@ -449,20 +463,15 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 	{
 		dword length;
 		dword address = function_384588(data + written, size - written < most ? size - written : most, 0, &length);
-		dword samples = function_37f425(length);
-		length = function_37f43e(samples);
+		dword samples = whole_1(this, &length);
 		if (!samples)
 			break;
 		dword step = settings->format.bits * 2 / 8;
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
-			dword place = (number + voices[i] * 2) * 16 + to->count;
-			dword value = field_84 & 0xffff0000 | samples;
-			APU(0x20190) = place & 0x3fffc0;
-			(&APU(0x20600))[(place & 63) * 2] = address;
+			put_3((number + voices[i] * 2) * 16 + to->count, address, field_84, samples);
 			address += step;
-			(&APU(0x20604))[(place & 63) * 2] = value;
 		}
 		written += length;
 		to->bytes += length;
@@ -584,14 +593,16 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	c_irql_level level;
 	s_list *entry;
 	s_list *done = &finished;
+	s_list *end = list;
+	#define CLOSE end = 0;
 	level.function_379c90();
-	if (done == list)
+	if (done == end)
 	{
 		while (true)
 		{
-			entry = function_37f3ec(&free, list);
+			entry = function_37f3ec(&free, end);
 			level.function_379cb2();
-			if (entry == list)
+			if (entry == end)
 				break;
 			function_37f850((s_stream_packet *)entry, status);
 			level.function_379c90();
@@ -599,10 +610,13 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	}
 	else
 	{
-		while ((entry = function_37f3ec(done, list)) != list)
+		while ((entry = function_37f3ec(done, end)) != end)
 			((s_stream_packet *)entry)->status = status;
 		level.function_379cb2();
 	}
+	CLOSE
+	#undef CLOSE
+	#undef end
 }
 
 void c_hardware_stream::function_37fae6()

@@ -1,5 +1,5 @@
 """Compile a source of this tree with VC 7.1 (13.10.3077) under Wine."""
-import hashlib, os, re, subprocess, sys, tempfile
+import hashlib, os, random, re, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image as xbe
 ROOT = xbe.ROOT
@@ -7,6 +7,16 @@ W = os.path.dirname(ROOT)
 BIN = os.path.join(W, 'vs2003', 'msvc71', 'bin')
 ENV = dict(os.environ, WINEPREFIX=os.path.join(W, 'vs2003', 'wineprefix'), WINEDEBUG='-all',
            INCLUDE=';'.join('Z:' + p.replace('/', '\\') for p in (os.path.join(ROOT, 'include'), os.path.join(W, 'vs2003', 'msvc71', 'include'))))
+# several wine prefixes (vs2003/wp1..), one server each: a single wineserver serialises the compilers of all lanes.
+# vs2003/warm.sh keeps their servers running
+POOL = [p for p in (os.path.join(W, 'vs2003', f'wp{k}') for k in range(1, 9)) if os.path.exists(os.path.join(p, 'system.reg'))]
+
+
+def env():
+    e = dict(ENV, WINEPREFIX=random.choice(POOL)) if POOL else dict(ENV)
+    return e
+
+
 DEFAULT = '/O1'
 FL = re.compile(r'^\s*(?://|/\*)\s*@flags\s+(.+?)\s*(?:\*/)?\s*$', re.M)
 
@@ -33,7 +43,7 @@ def compile_file(path, obj, extra=(), text=None):
         try:
             # a file, not a pipe: wine's services outlive the compiler and would keep a pipe open
             with open(obj + '.log', 'w+b') as log:
-                p = subprocess.run(args, env=ENV, stdout=log, stderr=subprocess.STDOUT, timeout=60, stdin=subprocess.DEVNULL,
+                p = subprocess.run(args, env=env(), stdout=log, stderr=subprocess.STDOUT, timeout=60, stdin=subprocess.DEVNULL,
                                    cwd=os.path.dirname(os.path.abspath(obj)))
                 log.seek(0)
                 text_out = log.read()

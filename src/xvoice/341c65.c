@@ -563,13 +563,13 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 		{
 			left = to[to_byte];
 			left >>= 8 - to_bit;
-			shift = 8 - to_bit;
-			bits = left << shift;
+			bits = left << (8 - to_bit);
 			for (; done < to_bit + count - 8; done += 8)
 			{
 				to[to_byte] = (from[from_byte] >> to_bit) | bits;
 				to_byte++;
-				bits = from[from_byte++] << shift;
+				window = from[from_byte++];
+				bits = window << (8 - to_bit);
 				to[to_byte] = (byte)bits;
 			}
 			if (done < count)
@@ -583,8 +583,7 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 			next = from[from_byte++];
 			for (; done < from_bit + count - 8; done += 8)
 			{
-				window = (next << 8) + from[from_byte++];
-				next = window;
+				next = window = (next << 8) + from[from_byte++];
 				to[to_byte++] = (byte)(window >> (8 - from_bit));
 			}
 			if (done < count)
@@ -595,8 +594,7 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 			left = to[to_byte];
 			low_shift = 8 - to_bit;
 			left >>= low_shift;
-			shift = 16 - to_bit;
-			bits = left << shift;
+			bits = left << (16 - to_bit);
 			window = from[from_byte++];
 			for (; done < count + to_bit - 8; done += 8)
 			{
@@ -607,7 +605,7 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 				to[to_byte++] = next >> 8;
 				to[to_byte] = (byte)next;
 				bits = next >> low_shift;
-				bits = bits << shift;
+				bits = bits << (16 - to_bit);
 			}
 			if (done < count)
 			{
@@ -659,7 +657,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 	}
 	if (g_SupportSSE1() && (word)order == 10)
 	{
-		float k3[4], value, k4[4];
+		float m11[4], temp, m10[4];
 
 		__asm
 		{
@@ -672,10 +670,10 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			fld dword ptr [ebx + 8]
 			movss xmm0, [ebx + 0xc]
 			shufps xmm0, xmm0, 0
-			movups k3, xmm0
+			movups m11, xmm0
 			movss xmm1, [ebx + 0x10]
 			shufps xmm1, xmm1, 0
-			movups k4, xmm1
+			movups m10, xmm1
 			movss xmm2, [ebx + 0x14]
 			shufps xmm2, xmm2, 0
 			movss xmm3, [ebx + 0x18]
@@ -720,7 +718,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			subps xmm7, xmm0
 			faddp st(1), st
 			movups xmm0, [edi + 0x14]
-			movups xmm1, k4
+			movups xmm1, m10
 			mulps xmm0, xmm1
 			fld dword ptr [edi + 0x24]
 			fmul st, st(6)
@@ -728,22 +726,22 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			faddp st(1), st
 			dec ecx
 			movups xmm0, [edi + 0x18]
-			movups xmm1, k3
+			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(1), st
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe6
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(2), st
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe7
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(3), st
-			movss value, xmm7
+			movss temp, xmm7
 			fst dword ptr [edi + 0x28]
 			fmul st, st(5)
 			fsubp st(1), st
@@ -755,7 +753,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			fsubp st(1), st
 			fst dword ptr [edi + 0x30]
 			fmul st, st(3)
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(1), st
 			fld dword ptr [edi + 0x2c]
 			fmul st, st(3)
@@ -772,7 +770,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 	}
 	else if (g_SupportSSE1() && (word)order == 16)
 	{
-		float k10[4], k6[4], k5[4], k8[4], k3[4], value, k4[4], k7[4], k9[4];
+		float m14[4], m15[4], m0[4], m6[4], m11[4], temp, m2[4], m4[4], m10[4];
 
 		__asm
 		{
@@ -785,28 +783,28 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			fld dword ptr [ebx + 8]
 			movss xmm0, [ebx + 0xc]
 			shufps xmm0, xmm0, 0
-			movups k3, xmm0
+			movups m11, xmm0
 			movss xmm1, [ebx + 0x10]
 			shufps xmm1, xmm1, 0
-			movups k4, xmm1
+			movups m2, xmm1
 			movss xmm2, [ebx + 0x14]
 			shufps xmm2, xmm2, 0
-			movups k5, xmm2
+			movups m0, xmm2
 			movss xmm3, [ebx + 0x18]
 			shufps xmm3, xmm3, 0
-			movups k6, xmm3
+			movups m15, xmm3
 			movss xmm4, [ebx + 0x1c]
 			shufps xmm4, xmm4, 0
-			movups k7, xmm4
+			movups m4, xmm4
 			movss xmm5, [ebx + 0x20]
 			shufps xmm5, xmm5, 0
-			movups k8, xmm5
+			movups m6, xmm5
 			movss xmm6, [ebx + 0x24]
 			shufps xmm6, xmm6, 0
-			movups k9, xmm6
+			movups m10, xmm6
 			movss xmm7, [ebx + 0x28]
 			shufps xmm7, xmm7, 0
-			movups k10, xmm7
+			movups m14, xmm7
 			movss xmm2, [ebx + 0x2c]
 			shufps xmm2, xmm2, 0
 			movss xmm3, [ebx + 0x30]
@@ -851,7 +849,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			subps xmm7, xmm0
 			faddp st(1), st
 			movups xmm0, [edi + 0x14]
-			movups xmm1, k10
+			movups xmm1, m14
 			mulps xmm0, xmm1
 			fld dword ptr [edi + 0x3c]
 			fmul st, st(6)
@@ -859,46 +857,46 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			faddp st(1), st
 			dec ecx
 			movups xmm0, [edi + 0x18]
-			movups xmm1, k9
+			movups xmm1, m10
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x1c]
-			movups xmm1, k8
+			movups xmm1, m6
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x20]
-			movups xmm1, k7
+			movups xmm1, m4
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x24]
-			movups xmm1, k6
+			movups xmm1, m15
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x28]
-			movups xmm1, k5
+			movups xmm1, m0
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x2c]
-			movups xmm1, k4
+			movups xmm1, m2
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
 			movups xmm0, [edi + 0x30]
-			movups xmm1, k3
+			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(1), st
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe6
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(2), st
-			movss value, xmm7
+			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe7
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(3), st
-			movss value, xmm7
+			movss temp, xmm7
 			fst dword ptr [edi + 0x40]
 			fmul st, st(5)
 			fsubp st(1), st
@@ -910,7 +908,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			fsubp st(1), st
 			fst dword ptr [edi + 0x48]
 			fmul st, st(3)
-			fld dword ptr value
+			fld dword ptr temp
 			fsubrp st(1), st
 			fld dword ptr [edi + 0x44]
 			fmul st, st(3)
@@ -951,22 +949,25 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 			add edi, 4
 			dec ecx
 			jne one_sample
-			movsx eax, word ptr save
-			cmp eax, 0
-			je done
-			movsx ecx, word ptr order
-			mov edx, to
-			movsx eax, word ptr count
-			lea esi, [edx + eax*4]
-			mov edi, history
-		save_one:
-			sub esi, 4
-			mov eax, [esi]
-			mov [edi], eax
-			add edi, 4
-			dec ecx
-			jne save_one
 		}
+	}
+	__asm
+	{
+		movsx eax, word ptr save
+		cmp eax, 0
+		je done
+		movsx ecx, word ptr order
+		mov edx, to
+		movsx eax, word ptr count
+		lea esi, [edx + eax*4]
+		mov edi, history
+	save_one:
+		sub esi, 4
+		mov eax, [esi]
+		mov [edi], eax
+		add edi, 4
+		dec ecx
+		jne save_one
 	}
 done:
 	;

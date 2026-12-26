@@ -1,6 +1,5 @@
 // Online library: the second half of the teams (a member by id, sending the team data in front of a request), the exported
-// forwarders, statistics requests (attributes packed and unpacked), starting another title or the online dashboard, the calls
-// through the two pointers of a task, and the accounts of the console: signed, checked and listed, the last used first.
+// forwarders, statistics requests (attributes packed and unpacked), and starting another title or the online dashboard.
 // @flags /O1 /Oi
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -442,7 +441,9 @@ HRESULT c_client::function_3af833(s_send_task *task)
 		}
 	}
 	s_request *target = task->target;
-	if (target != 0)
+	if (target == 0)
+		return 0x1500f0;
+	else
 	{
 		char url[0x100];
 		dword size = 0x156;
@@ -452,23 +453,28 @@ HRESULT c_client::function_3af833(s_send_task *task)
 		if (FAILED(result))
 			return result;
 		body_size += size;
-		char *head = target->head;
 		target->body_size = body_size;
 		target->content_size = body_size;
 		target->head_size = target->head_capacity;
 		char *to = url;
-		const char *from = head;
+		const char *from = target->head;
 		while (*from != ' ')
 		{
 			if (*from == 0 || *from == '\n' || *from == '\r')
-				{ result = 0x80150007; goto done; }
+			{
+				result = 0x80150007;
+				goto done;
+			}
 			from++;
 		}
 		from++;
 		while (*from != ' ')
 		{
 			if (*from == 0 || *from == '\n' || *from == '\r')
-				{ result = 0x80150007; goto done; }
+			{
+				result = 0x80150007;
+				goto done;
+			}
 			*to = *from;
 			from++;
 			to++;

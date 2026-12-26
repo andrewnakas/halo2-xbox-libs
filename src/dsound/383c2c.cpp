@@ -223,8 +223,7 @@ HRESULT c_hardware::function_3840c1()
 	APU(0x3024) = 0;
 	APU(0x3028) = 0x2000;
 	s_page_entry *table = (s_page_entry *)data_387280[9].address;
-	dword offset = 0;
-	for (dword i = 0; i < 2; i++, table++)
+	for (dword i = 0, offset = 0; i < 2; i++, table++)
 	{
 		dword address = data_387280[0].physical + offset;
 		offset += 0x1000;

@@ -702,13 +702,19 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_blob *bl
 
 	create = (s_team_create *)function_3c20a0(sizeof(s_team_create), 0x808d);
 	if (create == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	function_3b064a(create);
 	create->run = &c_client::function_3ae6fa;
 	create->cleanup = &c_client::function_3ae6bc;
 	task = (s_create_task *)function_3c20a0(sizeof(s_create_task), 0x8086);
 	if (task == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	function_3c661e(task, &data_56b1f0, event);
 	task->release = &c_client::function_3ae699;
 	task->tag = 0x8086;
@@ -721,7 +727,6 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_blob *bl
 	task->body = body;
 	if (body == 0)
 	{
-no_memory:
 		result = 0x8007000e;
 		goto done;
 	}

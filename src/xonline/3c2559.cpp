@@ -4,6 +4,7 @@
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
 // @symbol _memmove 0x320890
+// @symbol __alloca_probe 0x320560
 
 extern "C"
 {
@@ -48,12 +49,12 @@ struct s_key
 struct s_name_part { s_name_part *next; const char *text; };
 struct s_name { long kind; s_name_part *parts; };
 
+struct s_item { dword type; dword size; byte *data; };
+
 struct s_proof                    // one element of the list that goes with a request
 {
 	s_proof *next;
-	dword type;                   // 0x4
-	dword size;                   // 0x8
-	byte *data;                   // 0xc
+	s_item item;                  // 0x4
 };
 
 struct s_time                     // 14 bytes: as it stands in a message
@@ -132,11 +133,25 @@ __forceinline void close_section(s_arena *arena)
 	memset(start, 0, size);
 }
 
+// the same after a failure
+__forceinline void drop_section(s_arena *arena)
+{
+	byte **next = &arena->next;
+	byte *end = *next;
+	arena->depth--;
+	byte *start = arena->marks[arena->depth];
+	*next = start;
+	memset(start, 0, end - start);
+}
+
 #define ALIGNED(size) (((size) + 3) & ~3)
 
 // a result that has to outlive the section it was made in: keep a copy on the stack (or in the spare block), then restore it
 #define KEEP(arena, copy, from, size) \
-	copy = (size) > (arena)->spare_size ? (byte *)_alloca(size) : 0; \
+	{ \
+		dword block_ = (arena)->spare_size >= (size) ? 0 : (dword)_alloca(size); \
+		copy = (byte *)block_; \
+	} \
 	if (copy == 0) \
 		copy = (arena)->spare; \
 	memcpy(copy, from, size)
@@ -188,16 +203,16 @@ __forceinline long is_unset(const s_time *time)
 	return 0;
 }
 
-// what stands behind the link of an entry of the wanted type
-void *__stdcall function_3c2559(dword type, s_proof *list)
+// looks for an item of a type
+s_item *__stdcall function_3c2559(dword type, s_proof *list)
 {
 	while (list != 0)
 	{
-		if (list->type == type)
+		if (list->item.type == type)
 			break;
 		list = list->next;
 	}
-	return list != 0 ? &list->type : 0;
+	return list != 0 ? &list->item : 0;
 }
 
 void __stdcall function_3c257a(int64 *out, const s_time *time, long microseconds)
@@ -301,11 +316,11 @@ long __stdcall function_3c277c(const s_name *name, dword size, char *out)
 	else
 	{
 		char *text = out + strlen(out) + 1;
-		char *end = out + size;
+		out += size;
 		for (s_name_part *part = name->parts; part != 0; part = part->next)
 		{
 			dword length = strlen(part->text) + 1;
-			if (text + length + 1 > end)
+			if (text + length + 1 > out)
 			{
 				result = NO_MEMORY;
 				goto done;
@@ -407,13 +422,8 @@ long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *ke
 			byte digest[20];
 			char text[16];
 			memset(text, 0, sizeof(text));
-			char *to = text;
-			for (dword i = 0; i < 16 && *name != 0; i++)
-			{
-				*to = (char)toupper(*name);
-				to++;
-				name++;
-			}
+			for (dword i = 0; i < 16 && name[i] != 0; i++)
+				text[i] = (char)toupper(name[i]);
 			function_2d6f96(key->data, key->size, text, 16, 0, 0, data + 8);
 			function_2d6f96(key->data, key->size, text, 16, text, 16, digest);
 			function_3c2722((int64 *)data);
@@ -421,9 +431,9 @@ long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *ke
 			function_2d6f8a(context, digest, 8);
 			function_2d6f8a(context, data, 8);
 			function_2d6f84(context, data + 0x1c);
-			proof->type = 0xcc;
-			proof->size = 0x30;
-			proof->data = data;
+			proof->item.type = 0xcc;
+			proof->item.size = 0x30;
+			proof->item.data = data;
 			proof->next = *list;
 			*list = proof;
 		}
@@ -445,9 +455,9 @@ long __stdcall function_3c2bba(s_arena *arena, dword size, const void *from, s_p
 		else
 		{
 			memcpy(data, from, size);
-			proof->size = size;
-			proof->type = 0xcd;
-			proof->data = data;
+			proof->item.size = size;
+			proof->item.type = 0xcd;
+			proof->item.data = data;
 			proof->next = *list;
 			*list = proof;
 		}
@@ -486,10 +496,10 @@ long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword type, s_p
 			else
 			{
 				function_2d6f96(digest, 16, data + 0x14, length, 0, 0, data);
-				proof->data = data;
-				proof->size = length + 0x14;
+				proof->item.data = data;
+				proof->item.size = length + 0x14;
 				close_section(arena);
-				proof->type = 0xce;
+				proof->item.type = 0xce;
 				proof->next = *list;
 				*list = proof;
 			}
@@ -525,7 +535,7 @@ long __stdcall function_3c2dfe(s_arena *arena, s_coder **encoder, s_coder **deco
 	return result;
 }
 
-struct s_kept { byte *data; byte **to; dword size; };
+struct s_kept { dword unknown_0; byte *data; byte **to; dword size; };
 
 // codes a message
 long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dword *size, byte **data)
@@ -545,8 +555,7 @@ long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dw
 		if (error < 0)
 		{
 			result = NO_MEMORY;
-			close_section(arena);
-			goto done;
+			goto failed;
 		}
 		if (*data != 0)
 		{
@@ -557,7 +566,8 @@ long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dw
 				*size = 0;
 				*data = 0;
 				result = NOT_BUILT;
-				close_section(arena);
+failed:
+				drop_section(arena);
 				goto done;
 			}
 		}
@@ -565,10 +575,12 @@ long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dw
 		{
 			*size = encoder->size;
 			*data = encoder->buffer;
+			dword bytes = *size;
+			const byte *from = *data;
 			byte *copy;
-			kept.size = *size;
-			KEEP(arena, copy, *data, kept.size);
+			KEEP(arena, copy, from, bytes);
 			kept.to = data;
+			kept.size = bytes;
 			kept.data = copy;
 		}
 		function_3c26dd(encoder, 0);
@@ -618,8 +630,8 @@ long __stdcall function_3c3057(s_arena *arena, s_name *name, long kind, const ch
 		result = NO_MEMORY;
 	else
 	{
-		part->next = 0;
 		part->text = first;
+		part->next = 0;
 		name->parts = part;
 		if (second != 0)
 		{
@@ -638,12 +650,12 @@ long __stdcall function_3c3057(s_arena *arena, s_name *name, long kind, const ch
 }
 
 // a name from its text, see 3c277c
-long __stdcall function_3c30c3(s_arena *arena, const char *text, s_name *name)
+long __stdcall function_3c30c3(s_arena *arena, const char *from, s_name *name)
 {
 	long result = 0;
 	memset(name, 0, sizeof(*name));
-	name->kind = function_32173b(text);
-	text = &text[strlen(text)] + 1;
+	name->kind = function_32173b(from);
+	const char *text = from + strlen(from) + 1;
 	s_name_part *last = 0;
 	while (*text != 0)
 	{
@@ -687,8 +699,8 @@ struct s_checksum { dword kind; dword size; byte *data; };
 
 long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *out)
 {
-	long result = 0;
 	s_data coded = { 0, 0 };
+	long result = 0;
 	memset(out, 0, sizeof(*out));
 	out->data = take(arena, 16);
 	if (out->data == 0)
@@ -729,79 +741,77 @@ struct s_user_sign_in             // and of the users
 	dword types[8];               // 0x78
 };
 
-long __stdcall function_3c32e0(s_arena *arena, const s_data *data, const s_key *key, s_console_sign_in *task)
+long __stdcall function_3c32e0(s_arena *arena, const s_item *item, const s_key *key, s_console_sign_in *task)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
-	long result = function_3c2fb9(arena, data->data, data->size, 6, (void **)&message);
+	long result = function_3c2fb9(arena, item->data, item->size, 6, (void **)&message);
 	if (result == 0)
 	{
-		if (message->size == 0x6c)
+		dword i;
+		dword size;
+		if (message->size != 0x6c)
+			goto bad;
+		for (i = 0; i < task->type_count; i++)
 		{
-			dword i;
-			dword size;
-			for (i = 0; i < task->type_count; i++)
+			byte digest[16];
+			s_key answer_key;
+			answer_key.kind = 23;
+			answer_key.size = 16;
+			answer_key.data = digest;
+			function_3c2a0f(arena, key, task->types[i], digest);
+			if (function_3c3021(arena, message, &answer_key, 0x4b3, &size, task->answer) == 0)
 			{
-				byte digest[16];
-				s_key answer_key;
-				answer_key.kind = 23;
-				answer_key.size = 16;
-				answer_key.data = digest;
-				function_3c2a0f(arena, key, task->types[i], digest);
-				if (function_3c3021(arena, message, &answer_key, 0x4b3, &size, task->answer) == 0)
-				{
-					if (size != 0x54)
-						goto bad;
-					break;
-				}
+				if (size != 0x54)
+					goto bad;
+				break;
 			}
-			if (i != task->type_count)
-				result = 0;
-			else
-				goto bad;
 		}
-		else
+		if (i == task->type_count)
+		{
 bad:
 			result = NOT_ACCEPTED;
+		}
+		else
+			result = 0;
 	}
 	close_section(arena);
 	return result;
 }
 
-long __stdcall function_3c33c9(s_arena *arena, const s_data *data, const s_key *key, s_user_sign_in *task, byte *out)
+long __stdcall function_3c33c9(s_arena *arena, const s_item *item, const s_key *key, s_user_sign_in *task, byte *out)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
-	long result = function_3c2fb9(arena, data->data, data->size, 6, (void **)&message);
+	long result = function_3c2fb9(arena, item->data, item->size, 6, (void **)&message);
 	if (result == 0)
 	{
-		if (message->size == 0xf8)
+		dword i;
+		dword size;
+		if (message->size != 0xf8)
+			goto bad;
+		for (i = 0; i < task->type_count; i++)
 		{
-			dword i;
-			dword size;
-			for (i = 0; i < task->type_count; i++)
+			byte digest[16];
+			s_key answer_key;
+			answer_key.kind = 23;
+			answer_key.size = 16;
+			answer_key.data = digest;
+			function_3c2a0f(arena, key, task->types[i], digest);
+			if (function_3c3021(arena, message, &answer_key, 0x4b2, &size, out) == 0)
 			{
-				byte digest[16];
-				s_key answer_key;
-				answer_key.kind = 23;
-				answer_key.size = 16;
-				answer_key.data = digest;
-				function_3c2a0f(arena, key, task->types[i], digest);
-				if (function_3c3021(arena, message, &answer_key, 0x4b2, &size, out) == 0)
-				{
-					if (size != 0xe0)
-						goto bad;
-					break;
-				}
+				if (size != 0xe0)
+					goto bad;
+				break;
 			}
-			if (i != task->type_count)
-				result = 0;
-			else
-				goto bad;
 		}
-		else
+		if (i == task->type_count)
+		{
 bad:
 			result = NOT_ACCEPTED;
+		}
+		else
+			result = 0;
 	}
 	close_section(arena);
 	return result;
@@ -821,11 +831,15 @@ struct s_wish_list { void *first; long kind; dword unknown_08; long value; };
 
 long __stdcall function_3c34b5(s_arena *arena, long all, s_proof **list)
 {
+	long result = 0;
 	s_wish wish;
 	dword parts[4];
 	s_proof *proof = (s_proof *)take(arena, sizeof(s_proof));
 	if (proof == 0)
-		return NOT_BUILT;
+	{
+		result = NOT_BUILT;
+		goto done;
+	}
 	memset(&wish, 0, sizeof(wish));
 	if (all != 0)
 	{
@@ -839,20 +853,24 @@ long __stdcall function_3c34b5(s_arena *arena, long all, s_proof **list)
 	}
 	else
 		wish.yes = 0;
-	if (function_3c2e3f(arena, &wish, 28, &proof->size, &proof->data) != 0)
-		return NOT_BUILT;
-	proof->type = 0x83;
-	if (*list == 0)
-		*list = proof;
-	else
+	if (function_3c2e3f(arena, &wish, 28, &proof->item.size, &proof->item.data) != 0)
+	{
+		result = NOT_BUILT;
+		goto done;
+	}
+	proof->item.type = 0x83;
+	if (*list != 0)
 	{
 		s_proof *last = *list;
 		while (last->next != 0)
 			last = last->next;
 		last->next = proof;
 	}
+	else
+		*list = proof;
 	proof->next = 0;
-	return 0;
+done:
+	return result;
 }
 
 struct s_ticket { dword body[11]; };
@@ -873,8 +891,8 @@ long __stdcall function_3c3558(s_arena *arena, const s_saved_ticket *saved, s_pr
 		result = NOT_BUILT;
 	else
 	{
-		s_ticket *ticket = 0;
 		open_section(arena);
+		s_ticket *ticket = 0;
 		if (function_3c2fb9(arena, saved->data, saved->size, 29, (void **)&ticket) != 0)
 			goto failed;
 		s_ticket_list *tickets = (s_ticket_list *)take(arena, sizeof(s_ticket_list));
@@ -882,19 +900,19 @@ long __stdcall function_3c3558(s_arena *arena, const s_saved_ticket *saved, s_pr
 			goto failed;
 		tickets->ticket = *ticket;
 		tickets->next = 0;
-		if (function_3c2e3f(arena, &tickets, 41, &proof->size, &proof->data) != 0)
+		if (function_3c2e3f(arena, &tickets, 41, &proof->item.size, &proof->item.data) != 0)
 		{
 failed:
-			close_section(arena);
 			result = NOT_BUILT;
+			drop_section(arena);
 			goto done;
 		}
-		dword size = proof->size;
+		dword size = proof->item.size;
 		byte *copy;
-		KEEP(arena, copy, proof->data, size);
+		KEEP(arena, copy, proof->item.data, size);
 		close_section(arena);
-		RESTORE(arena, &proof->data, copy, size);
-		proof->type = 0x82;
+		RESTORE(arena, &proof->item.data, copy, size);
+		proof->item.type = 0x82;
 		proof->next = *list;
 		*list = proof;
 	}

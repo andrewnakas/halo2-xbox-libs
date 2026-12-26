@@ -412,11 +412,10 @@ HRESULT c_client::function_3c4e48(s_services_ticket *ticket, qword *time, const 
 
 void __stdcall function_3c4f59(char **text)
 {
-	char *end = *text;
-	if (*end != 0)
+	if (**text != 0)
 	{
-		char *start = end;
-		end = start + strlen(start) - 1;
+		char *start = *text;
+		char *end = start + strlen(*text) - 1;
 		while (*start == ' ' || *start == '\t')
 			start++;
 		*text = start;
@@ -428,16 +427,15 @@ void __stdcall function_3c4f59(char **text)
 
 void __stdcall function_3c4fa1(char *text, s_headers *headers)
 {
-	char *next;
-	char *line = text;
 	char *at = text;
+	char *line = text;
+	char *volatile next;
 	for (;;)
 	{
 		for (; *at != '\n'; at++)
 			if (*at == 0)
 				return;
-		next = at + 1;
-		headers->rest = next;
+		headers->rest = next = at + 1;
 		if (at > text + 1 && at[-1] == '\r')
 		{
 			at[-1] = 0;
@@ -471,7 +469,7 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 			}
 		}
 		at = next;
-		line = next;
+		line = at;
 	}
 }
 
@@ -596,6 +594,7 @@ char *c_client::function_3c52c1(char *name, s_element *elements, s_element *elem
 {
 	char *rest;
 	dword i;
+	dword size;
 	if (element != 0)
 	{
 		for (i = 0; i < element->attribute_count; i++)
@@ -604,36 +603,38 @@ char *c_client::function_3c52c1(char *name, s_element *elements, s_element *elem
 			if (length >= 7 && _strnicmp(element->names[i], "xmlns:", 6) == 0)
 			{
 				length -= 6;
-				if (strlen(element->values[i]) != 0 && _strnicmp(name, element->names[i] + 6, length) == 0)
+				if ((size = strlen(element->values[i])) != 0 && _strnicmp(name, element->names[i] + 6, length) == 0)
 				{
 					rest = name + length;
 					if (*rest == ':')
 						rest++;
-					return rest;
+					goto done;
 				}
 			}
 		}
 	}
-	while (count > 0)
+	for (dword n = count; n > 0; )
 	{
-		count--;
-		for (i = 0; i < elements[count].attribute_count; i++)
+		n--;
+		for (i = 0; i < elements[n].attribute_count; i++)
 		{
-			dword length = strlen(elements[count].names[i]);
-			if (length >= 7 && _strnicmp(elements[count].names[i], "xmlns:", 6) == 0)
+			dword length = strlen(elements[n].names[i]);
+			if (length >= 7 && _strnicmp(elements[n].names[i], "xmlns:", 6) == 0)
 			{
 				length -= 6;
-				if (strlen(elements[count].values[i]) != 0 && _strnicmp(name, elements[count].names[i] + 6, length) == 0)
+				if ((size = strlen(elements[n].values[i])) != 0 && _strnicmp(name, elements[n].names[i] + 6, length) == 0)
 				{
 					rest = name + length;
 					if (*rest == ':')
 						rest++;
-					return rest;
+					goto done;
 				}
 			}
 		}
 	}
-	return name;
+	rest = name;
+done:
+	return rest;
 }
 
 long c_client::function_3c542e(char *name, const char *wanted, s_element *elements, s_element *element, dword count)
@@ -732,19 +733,19 @@ HRESULT c_client::function_3c558b(s_gateway *task)
 	address.address = function_3ce01e("239.255.255.250");
 	address.port = 0x6c07;
 	task->overlapped.event = task->event;
-	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n\r\n";
-	buffer.data = text;
+	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
 	buffer.length = task->body_size;
+	buffer.data = text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == -1)
 	{
 		result = 0x80151919;
 		goto done;
 	}
-	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANPPPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n\r\n";
-	buffer.data = text;
+	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANPPPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
 	buffer.length = task->body_size;
+	buffer.data = text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == -1)
 	{
 		result = 0x80151919;
@@ -988,16 +989,17 @@ void c_client::function_3c5c99(s_gateway *task)
 	function_2d6f90(&sha);
 	function_2d6f8a(&sha, address.id, sizeof(address.id));
 	function_2d6f84(&sha, hash);
-	dword step = (hash[0] & 0x7fff) + 1;
 	dword port = 3074;
+	dword step = (hash[0] & 0x7fff) + 1;
 	long left = task->tries;
-	left -= task->port != 3074;
-	while (left != 0)
+	for (;;)
 	{
+		left -= port != task->port;
+		if (left == 0)
+			break;
 		if (port >= 5000)
 			port -= 5000;
 		port = (port + step) % 43391 + 5000;
-		left -= port != task->port;
 	}
 	task->outer_port = (word)port;
 }
@@ -1022,7 +1024,7 @@ HRESULT c_client::function_3c5d34(s_gateway *task)
 	if (answer.result == 0)
 	{
 		s_socket_address address;
-		if (function_3c5479(answer.url, &task->address, _byteswap_ushort(task->location_port), &address, &path) == 0)
+		if (function_3c5479(answer.url, &task->address, (word)((task->location_port & 0xff) << 8 | (task->location_port >> 8 & 0xff)), &address, &path) == 0)
 		{
 			if (address.port != 0)
 			{
