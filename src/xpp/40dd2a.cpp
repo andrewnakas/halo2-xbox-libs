@@ -3,7 +3,15 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern byte data_484178[0x30];    // the descriptor of the configuration, later of the hub
+struct s_hub_descriptor { byte length, type, port_count; };
+
+extern union
+{
+	dword alignment;
+	byte bytes[0x30];
+	s_configuration configuration;
+	s_hub_descriptor hub;
+} data_484178;                    // the descriptor of the configuration, later of the hub
 extern s_request data_4841a8;     // resets and disables a port
 extern c_node *data_4841d8;       // the device behind that port
 extern KDPC data_484208;
@@ -479,7 +487,7 @@ void __stdcall function_40e6de(s_request *request, void *context)
 		function_40e19b(node);
 		return;
 	}
-	hub->port_count = data_484178[2];
+	hub->port_count = data_484178.hub.port_count;
 	if (hub->port_count > 7)
 		hub->port_count = 7;
 	function_40de7e(3);
@@ -500,7 +508,7 @@ void __stdcall function_40e789(s_request *request, void *context)
 		return;
 	}
 	c_node *node = (c_node *)context;
-	SET_CONTROL(request, data_484178, 8, 2, 1, function_40e6de, node, 0xa0, 6, 0x2900, 0, 8);
+	SET_CONTROL(request, &data_484178, 8, 2, 1, function_40e6de, node, 0xa0, 6, 0x2900, 0, 8);
 	function_40de7e(0);
 	node->function_40b4df(request);
 }
@@ -513,8 +521,8 @@ void __stdcall function_40e805(s_request *request, void *context)
 	if (request->status >= 0)
 	{
 		dword offset = 0;
-		byte *descriptor = data_484178;
-		word total = ((s_configuration *)data_484178)->total_length;
+		byte *descriptor = data_484178.bytes;
+		word total = data_484178.configuration.total_length;
 		if (total <= sizeof(data_484178) && request->length >= total)
 		{
 			dword length = total;
@@ -523,7 +531,7 @@ void __stdcall function_40e805(s_request *request, void *context)
 				offset += *descriptor;
 				if (*descriptor == 0 || offset >= length)
 					goto failed;
-				descriptor = &data_484178[offset];
+				descriptor = &data_484178.bytes[offset];
 			}
 			while (descriptor[1] != 5);
 			s_endpoint_descriptor *endpoint = (s_endpoint_descriptor *)descriptor;
@@ -536,7 +544,7 @@ void __stdcall function_40e805(s_request *request, void *context)
 			if (node->function_40b4df(request) >= 0)
 			{
 				hub->endpoint = request->endpoint;
-				SET_CONTROL(request, 0, 0, 0, 0, function_40e789, node, 0, 9, ((s_configuration *)data_484178)->value, 0, 0);
+				SET_CONTROL(request, 0, 0, 0, 0, function_40e789, node, 0, 9, data_484178.configuration.value, 0, 0);
 				function_40de7e(0);
 				node->function_40b4df(request);
 				return;
@@ -562,7 +570,7 @@ void __stdcall function_40e92b(c_node *node)
 		hub->errors = 0;
 		SET_OPEN_CONTROL(&hub->request);
 		node->function_40b4df(&hub->request);
-		SET_CONTROL(&hub->request, data_484178, 0x30, 2, 1, function_40e805, node, 0x80, 6, 0x200, 0, 0x30);
+		SET_CONTROL(&hub->request, &data_484178, 0x30, 2, 1, function_40e805, node, 0x80, 6, 0x200, 0, 0x30);
 		KeInitializeDpc(&data_484208, function_40de0d, node);
 		function_40de7e(0);
 		node->function_40b4df(&hub->request);
@@ -574,7 +582,7 @@ void __stdcall function_40e92b(c_node *node)
 void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
 {
 	byte mask = 1;
-	for (byte i = 0; i < host->port_count; i++)
+	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
 	{
 		if (changes->current & mask)
 		{
@@ -592,6 +600,5 @@ void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
 				function_40c79a(host, i + 1);
 			}
 		}
-		mask <<= 1;
 	}
 }

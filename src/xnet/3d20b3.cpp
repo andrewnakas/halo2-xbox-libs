@@ -170,10 +170,8 @@ void c_stack::function_3d2100(s_packet *packet, s_channel *channel, s_route **ro
 			ethernet->source = mac;
 			ethernet->type = 8;
 		}
-		dword now = time;
-		channel->sent_count++;
-		channel->send_time = now;
-		sequence = channel->sent_count;
+		channel->send_time = time;
+		sequence = ++channel->sent_count;
 		ip->destination = channel->remote_address;
 		header->destination = channel->remote_port;
 		index = &header->index;
@@ -395,7 +393,7 @@ void c_stack::function_3d298f(s_channel *channel)
 {
 	word to_server = channel->is_server;
 	channel->state = _channel_renewing;
-	channel->tries = to_server ? parameters.server_tries : parameters.connect_tries;
+	channel->tries = channel->is_server ? parameters.server_tries : parameters.connect_tries;
 	dword now = time;
 	function_3cfefc(&channel->timer, now + (to_server ? parameters.server_seconds : parameters.connect_seconds) * 5);
 	s_client_session *session = client->function_3a3a09(channel->client_id);
@@ -428,10 +426,10 @@ void c_stack::function_3d2a9b(s_channel *channel, dword reason)
 	long renewing = channel->state == _channel_renewing;
 	channel->state = _channel_closed;
 	channel->flags &= _channel_local | _channel_online | _channel_server | _channel_bit_10;
+	channel->tries = 0;
 	channel->sent_count = 0;
 	channel->field_c = 0;
 	channel->field_10 = 0;
-	channel->tries = 0;
 	memset(&channel->nonce, 0, sizeof(channel->nonce));
 	memset(&channel->remote_nonce, 0, sizeof(channel->remote_nonce));
 	function_3cfefc(&channel->timer, 0xffffffff);

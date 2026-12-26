@@ -841,10 +841,10 @@ struct s_voice_timer              // 0x20 bytes, see c_hardware_buffer
 	qword time;                   // 0x18
 };
 
-// Changes to a voice's flags in one instruction, because the interrupt changes them too. The bodies stand here because the
-// callers know that ecx survives.
-__declspec(noinline) inline void __fastcall function_3808be(volatile word *flags, word set) { *(word *)flags |= set; }
-__declspec(noinline) inline void __fastcall function_3824ea(volatile word *flags, word kept) { *(word *)flags &= kept; }
+// Changes to a voice's flags in one instruction, because the interrupt changes them too. Callers that count on ecx surviving
+// need a plain definition in front of them in the same file.
+void __fastcall function_3808be(volatile word *flags, word set);
+void __fastcall function_3824ea(volatile word *flags, word kept);
 
 // @symbol ??_7c_hardware_voice@@6B@ 0x417254
 // @symbol ??_Gc_hardware_voice@@UAEPAXI@Z 0x3824cf

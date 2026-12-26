@@ -434,11 +434,8 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 	byte hash[0x14];
 	memset(hash, 0, sizeof(hash));
 	void *signature = XCalculateSignatureBegin(4);
-	if (signature == (void *)-1)
+	if (signature != (void *)-1)
 	{
-		result = 0x80004005;
-		goto failed;
-	}
 	XCalculateSignatureUpdate(signature, data, size);
 	XCalculateSignatureEnd(signature, hash);
 	length = 0x198;
@@ -453,6 +450,9 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 		goto failed;
 	*out = task;
 	goto done;
+	}
+	else
+		result = 0x80004005;
 failed:
 	if (pooled)
 		function_3c210d(task);
@@ -503,11 +503,15 @@ HRESULT c_client::function_3acec8(void *task, dword *percent, qword *out_done, q
 		}
 	}
 	else
-		return 0x80070057;
+	{
+		result = 0x80070057;
+		goto done;
+	}
 	if (out_done != 0)
 		*out_done = done;
 	if (out_total != 0)
 		*out_total = total;
+done:
 	return result;
 }
 
@@ -637,7 +641,8 @@ HRESULT c_client::function_3ad491(s_files_task *task)
 	if (task->file_index < task->file_count && task->names_offset < task->names_size)
 	{
 		s_large size;
-		file = CreateFileA(task->names + task->names_offset, 0x80000000, 1, 0, 3, 0x60000000, 0);
+		const char *name = task->names + task->names_offset;
+		file = CreateFileA(name, 0x80000000, 1, 0, 3, 0x60000000, 0);
 		if (file == (void *)-1)
 		{
 			result = LAST_ERROR();
@@ -695,13 +700,15 @@ done:
 
 int c_client::function_3ad6ed(const s_group *group)
 {
-	int length = 0;
+	int length;
 	if (group->text != 0)
 	{
 		length = strlen(group->text);
 		if (length > 0x100)
 			return 0;
 	}
+	else
+		length = 0;
 	return length + (group->user_count + group->machine_count) * 8 + 3;
 }
 
@@ -745,7 +752,7 @@ HRESULT c_client::function_3ad7c0(s_match_task *task)
 	case 0:
 		result = function_3b065b(&task->request);
 		if (result == 0)
-			break;
+			return 0;
 		if (SUCCEEDED(result))
 		{
 			byte *data;
@@ -812,7 +819,7 @@ HRESULT c_client::function_3ad8da(s_match_task *task)
 	case 0:
 		result = function_3c690d(&task->request);
 		if (result == 0)
-			break;
+			return 0;
 		if (FAILED(result))
 		{
 			if (result == 0x8007274c)
@@ -854,7 +861,7 @@ HRESULT c_client::function_3ad95a(s_match_task *task)
 			dword status;
 			result = function_3b065b(&task->request);
 			if (result == 0)
-				break;
+				return 0;
 			if (SUCCEEDED(result))
 				result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
 			else
@@ -872,8 +879,7 @@ HRESULT c_client::function_3ad95a(s_match_task *task)
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
-					result = 0;
-					break;
+					return 0;
 				}
 			}
 		}
@@ -883,7 +889,7 @@ HRESULT c_client::function_3ad95a(s_match_task *task)
 			dword size;
 			result = function_3c690d(&task->request);
 			if (result == 0)
-				break;
+				return 0;
 			if (FAILED(result))
 			{
 				if (result == 0x8007274c)
@@ -922,11 +928,12 @@ HRESULT c_client::function_3adac5(qword *id)
 
 byte *c_client::function_3adaea(byte count, const s_machine *machines, byte *out)
 {
+	const s_machine *machine = machines;
 	for (byte i = 0; i < count; i++)
 	{
-		function_3cd11a(machines, out);
+		function_3cd11a(machine, out);
 		out += sizeof(qword);
-		machines++;
+		machine++;
 	}
 	return out;
 }
@@ -967,8 +974,9 @@ HRESULT c_client::function_3adbb2(dword body_size, dword reply_size, match_callb
 	(*out)->request_open = 0;
 	(*out)->datagram_open = 0;
 	(*out)->billing = 0;
-	*body = (*out)->data;
-	*reply = (*out)->data + body_size;
+	byte *data = (*out)->data;
+	*body = data;
+	*reply = data + body_size;
 	return 0;
 }
 

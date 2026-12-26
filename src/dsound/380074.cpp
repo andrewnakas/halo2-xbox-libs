@@ -15,6 +15,9 @@ void __stdcall function_37e612(s_list *list, s_list *entry);
 inline void wait_for_room(dword count) { while (APU(0x20010) >> 2 < count) {} }
 inline c_hardware_voice *active_voice(s_list *entry) { return (c_hardware_voice *)((byte *)entry - 0x4c); }
 
+void __fastcall function_3808be(volatile word *flags, word set) { *(word *)flags |= set; }
+void __fastcall function_3824ea(volatile word *flags, word kept) { *(word *)flags &= kept; }
+
 // ---- streams
 
 HRESULT c_hardware_stream::function_380074(dword how)

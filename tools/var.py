@@ -28,7 +28,7 @@ def save(path,text):
     assert len(text)>1000
     shutil.copy(path, f"{TMP}/../bak_{os.path.basename(path)}_{int(time.time())}")
     open(path,'w').write(text)
-def run(file, va, subs, limit=200, top=12, write=False, jobs=5):
+def run(file, va, subs, limit=200, top=12, write=False, jobs=3):
     path=file if '/' in file else ROOT+'/src/xonline/'+file
     whole=open(path).read()
     import re

@@ -15,7 +15,8 @@ Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
 | `./xl q FILE` | same, one line per function that does not match |
 | `./xl asm FILE VA` | our code of one function |
 | `./xl lib src/DIR` | what is matched, near and not written in a folder |
-| `./xl search FILE VA [MINUTES] [JOBS]` | random small rewrites of one near function (about 70 variants a second), no tokens. Run it in the background with 2 jobs and 5 minutes when < 15 rows are wrong, go on with other work, read its last lines later; a better version stands in build/search_VA.cpp |
+| `./xl search FILE VA [MINUTES] [JOBS]` | random small rewrites of one near function (about 70 variants a second), no tokens. Run it in the background (2 jobs by default, about 18 lanes share 12 cores) for 5 minutes when < 15 rows are wrong, go on with other work, read its last lines later; a better version stands in build/search_VA.cpp |
+| `./xl trace FILE VA [--split] [--order] [--frame] [-v]` | what the compiler decided for a function: register priorities and ties, splits, instruction order, frame slots (waits for one of two machine-wide slots). For a stubborn register swap it tells which value needs one use more or less |
 | `./xl like VA` / `./xl grep 'REGEX'` | matched functions with similar code or a given instruction pattern, to copy the spelling |
 
 Ready scripts for stubborn functions (run with `../.venv/bin/python`, from `tools/`):

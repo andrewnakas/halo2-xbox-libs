@@ -221,4 +221,4 @@ def main(path, va, minutes=5.0, jobs=4, seed=None):
 
 if __name__ == '__main__':
     a = sys.argv
-    main(a[1], int(a[2], 16), float(a[3]) if len(a) > 3 else 5, int(a[4]) if len(a) > 4 else 4)
+    main(a[1], int(a[2], 16), float(a[3]) if len(a) > 3 else 5, int(a[4]) if len(a) > 4 else 2)

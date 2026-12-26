@@ -36,6 +36,11 @@ __forceinline dword raw_size(const s_packet *packet)
 	return packet->size + ((packet->flags >> 19) & 1) * 8 + 14;
 }
 
+__forceinline s_packet *first_packet(const s_packet_list *list)
+{
+	return list->head;
+}
+
 void c_stack::function_3d5ebe()
 {
 	function_3d5e4b();
@@ -177,11 +182,9 @@ next:
 
 void c_stack::function_3d61d3()
 {
-	for (;;)
+	s_packet *packet;
+	while ((packet = first_packet(&chip_packets)) != 0)
 	{
-		s_packet *packet = chip_packets.head;
-		if (packet == 0)
-			break;
 		s_chip_block *block = done_send;
 		if (packet->flags & 0x20000000)
 			block = block == last_send ? first_send : block + 1;

@@ -808,8 +808,8 @@ HRESULT c_client::function_3ba40f(dword service, long field_4, const char *path,
 	if (FAILED(result))
 		return result;
 	request->flags |= 0x10000;
-	if (request->delay > timeout)
-		request->delay = timeout;
+	if (request->delay > request->timeout)
+		request->delay = request->timeout;
 	request->transfer.body = body;
 	request->transfer.body_size = body_size;
 	request->size = body_size;

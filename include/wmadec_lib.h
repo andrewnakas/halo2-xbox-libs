@@ -244,20 +244,19 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	long field_84;
 	long field_88;
 	dword field_8c;
-	dword field_90;
-	byte unknown_94[0xd0 - 0x94];
+	union { dword field_90; long is_coded[16]; };   // 0x90: 1 = the block has its own exponents
 } s_blocks;
 
 struct s_channel                 // 0x70 bytes
 {
-	dword field_0;
+	short *field_0;              // the values as they were read
 	long *field_4;
 	byte *field_8;
 	dword *field_c;
 	dword *field_10;
-	const void *code_lengths;    // 0x14
-	const void *table_18;
-	const void *table_1c;
+	const word *code_lengths;    // 0x14: the code tree
+	const word *table_18;        // the run and the level of each code
+	const word *table_1c;
 	dword field_20;
 	dword is_coded;              // 0x24
 	dword field_28;
@@ -290,8 +289,7 @@ struct s_codec
 	long field_10;               // 0x10: field_0c / 32 and % 32
 	long field_14;
 	dword packet_bits;           // 0x18
-	short run;                   // 0x1c: zeros before the value just read
-	word unknown_1e;
+	long run;                    // 0x1c: zeros before the value just read
 	short level;                 // 0x20: size of the value just read
 	word unknown_22;
 	dword is_negative;           // 0x24
@@ -380,8 +378,8 @@ struct s_codec
 	dword frame_count;           // 0x3e8
 	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, long *values);   // 0x3ec
 	dword field_3f0;
-	void *field_3f4;
-	void *field_3f8;
+	long (__stdcall *field_3f4)(s_decoder *decoder, s_channel *channel, dword *size);   // reads run and level
+	long (__stdcall *field_3f8)(s_codec *codec, short *to, short *count, dword);
 	void (__stdcall *transform)(s_codec *codec, float *values, float scale, long);    // 0x3fc
 	void *field_400;
 	dword field_404;
@@ -447,9 +445,9 @@ void *__stdcall function_38b185(dword size);
 void __stdcall function_38b192(void *memory);
 s_codec *function_38b19f(void);
 void __stdcall function_38b43f(s_codec *codec);
-float __stdcall function_38c0d5(dword);
+float __stdcall function_38c0d5(long step);
 long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size);
-void __stdcall function_38c519(dword values, long count, s_channel *channel, dword);
+void __stdcall function_38c519(short *values, long count, s_channel *channel, dword);
 void __stdcall function_38c557(float *spectrum, long count, s_channel *channel, dword);
 void __stdcall function_38c773(s_codec *codec, word *count);
 long __stdcall function_38ca58(s_codec *codec, word *count, short *to, dword size);
@@ -464,9 +462,32 @@ void __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long);
 long __stdcall function_38fb92(s_decoder *decoder, dword *size);
 void function_38d059(void);
 void function_38d0da(void);
-void function_38f46b(void);
-long __stdcall function_390118(s_decoder *decoder, s_channel *channels, dword *size);
+long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, short *count, dword);
+long __stdcall function_38ca0c(s_codec *codec, short *to, short *count, dword);
+long __stdcall function_38d15e(s_bit_reader *bits, dword count);
+long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value);
+long __stdcall function_38bdfe(s_codec *codec);
+void __stdcall function_38c069(s_codec *codec, long);
+float __stdcall function_38c146(s_codec *codec, s_channel *channel, long band);
+long __stdcall function_38f400(s_codec *codec, short *to, short *count, dword);
+long __stdcall function_38f46b(s_decoder *decoder, s_channel *channel, dword *size);
+long __stdcall function_38f5c2(s_decoder *decoder, s_channel *channel, long first, long end, dword *size);
+void __stdcall function_38f63f(s_decoder *decoder, s_channel *channel);
+long __stdcall function_38f70e(s_decoder *decoder, dword *size);
+long __stdcall function_38f83c(s_decoder *decoder, dword *size);
+void __stdcall function_38fa5c(s_decoder *decoder);
+long __stdcall function_390118(s_decoder *decoder, s_channel *channel, dword *size);
 long __stdcall function_390138(s_decoder *decoder, s_channel *channels, dword *size);
+long __stdcall function_390507(s_codec *codec);
+void __stdcall function_390887(s_codec *codec, s_channel *channel);
+long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *values);
+void __stdcall function_390ef1(float *values, long bits);
+void __stdcall function_3911d1(float *values, long bits);
+long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long *);
+void __stdcall function_3919e6(s_codec *codec, byte *indices, float *to, long count);
+void __stdcall function_391a1c(s_codec *codec);
+long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel);
+long __stdcall function_392447(const word *tree, s_bit_reader *bits, dword *length, dword *value, dword *rest);
 
 #ifdef __cplusplus
 }

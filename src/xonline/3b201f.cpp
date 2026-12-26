@@ -166,11 +166,9 @@ struct s_statistic                // 0x10 bytes
 	dword wanted;
 	union
 	{
-		struct { dword low, high; };
-		const wchar *text;
-		dword size;
+		qword value;
+		struct { const wchar *text; dword size; };
 	};
-	dword field_c;
 };
 
 struct s_column { dword type; dword size; };
@@ -446,7 +444,7 @@ HRESULT c_client::function_3b2460(s_install *task)
 		{
 			if (package->position > package->size)
 			{
-				result = function_3c817c(file->file, package->size);
+				result = function_3c817c(package->file.file, package->size);
 				if (FAILED(result))
 					return result;
 			}
@@ -457,15 +455,15 @@ HRESULT c_client::function_3b2460(s_install *task)
 		package->state = 10;
 		return 0;
 	}
-	dword bytes;
-	if (package->left >= package->size - package->position)
+	dword bytes = package->left;
+	if (bytes >= package->size - package->position)
 	{
 		package->block = package->size - package->position;
 		bytes = (package->block + 0x1ff) & ~0x1ff;
 	}
 	else
 	{
-		bytes = package->left & ~0x1ff;
+		bytes &= ~0x1ff;
 		package->block = bytes;
 	}
 	if (package->allocated < package->position + bytes)
@@ -473,7 +471,7 @@ HRESULT c_client::function_3b2460(s_install *task)
 		dword wanted = (package->size + 0x1ff) & ~0x1ff;
 		if (wanted - package->allocated > 0x200000)
 			wanted = package->allocated + 0x200000;
-		result = function_3c817c(file->file, wanted);
+		result = function_3c817c(package->file.file, wanted);
 		if (FAILED(result))
 			return result;
 		package->allocated = wanted;
@@ -625,7 +623,7 @@ HRESULT c_client::function_3b2a0a(s_install *task)
 	qword time;
 	HRESULT result = function_3b065b(&package->file);
 	if (result == 0)
-		return result;
+		goto done;
 	if (FAILED(result))
 		goto failed;
 	result = function_3c224d(&package->file, &size, &data);
@@ -659,10 +657,12 @@ HRESULT c_client::function_3b2a0a(s_install *task)
 	if (FAILED(result))
 		goto failed;
 	package->state = 15;
-	return result;
+	goto done;
 failed:
 	function_3b148c(package);
-	return 0;
+	result = 0;
+done:
+	return result;
 }
 
 HRESULT c_client::function_3b2b92(s_install *task)
@@ -678,8 +678,8 @@ HRESULT c_client::function_3b2b92(s_install *task)
 		goto failed;
 	if (package->entry->folder != package->folder)
 		return 0;
-	package->position = 0;
 	package->size = package->entry->size;
+	package->position = 0;
 	if (package->entry->attributes & 0x8000)
 	{
 		dword offset = package->entry->time << 16 | package->entry->date;
@@ -898,8 +898,9 @@ HRESULT c_client::function_3b317e(s_answer *answer, byte ***rows, dword *count)
 		result = 0x8015511e;
 	else
 	{
-		byte *end = answer->data + (dword)answer->body;
-		byte *row = answer->body + 12;
+		byte *body = answer->body;
+		byte *end = answer->data + (dword)body;
+		byte *row = body + 12;
 		for (dword i = 0; i < answer->row_count; i++)
 		{
 			if (row + 0x54 > end)
@@ -922,7 +923,9 @@ HRESULT c_client::function_3b31f8(s_answer_row *row, long, const s_column *colum
 {
 	if (this == 0)
 		return 0x80150005;
-	for (dword i = 0; i < row->count; i++)
+	const char *text;
+	dword i;
+	for (i = 0; i < row->count; i++)
 	{
 		const byte *value = (byte *)row + row->offsets[i];
 		switch (*(dword *)value)
@@ -934,7 +937,7 @@ HRESULT c_client::function_3b31f8(s_answer_row *row, long, const s_column *colum
 			break;
 		case 0x100000:
 		{
-			const char *text = (const char *)value + 6;
+			text = (const char *)value + 6;
 			MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), (wchar *)out, MultiByteToWideChar(65001, 0, text, *(word *)(value + 4), 0, 0));
 			out += columns[i].size;
 			break;
@@ -999,7 +1002,7 @@ dword __stdcall function_3b3356(long wanted_only, dword count, const s_statistic
 			size += WideCharToMultiByte(65001, 0, statistics[i].text, lstrlenW(statistics[i].text) + 1, 0, 0, 0, 0) + 2;
 			break;
 		case 0x200000:
-			size += statistics[i].field_c + 2;
+			size += statistics[i].size + 2;
 			break;
 		}
 	}
