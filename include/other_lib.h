@@ -6,17 +6,17 @@
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
+	void *__cdecl memcpy(void *, const void *, unsigned int);
+	void *__cdecl memset(void *, int, unsigned int);
 	dword __stdcall GetCurrentThreadId();
 }
 
 // @symbol ??2@YAPAXI@Z 0x321374
 // @symbol ??3@YAXPAX@Z 0x321379
 // @symbol ??3@YAXPAX0@Z 0x175f40
-void operator delete(void *);
-inline void *operator new(unsigned int, void *address) { return address; }
-void operator delete(void *, void *);
+void __cdecl operator delete(void *);
+inline void *__cdecl operator new(unsigned int, void *address) { return address; }
+void __cdecl operator delete(void *, void *);
 
 // ---- atomic helpers
 
@@ -76,12 +76,12 @@ inline long atomic_compare_exchange(volatile long *address, long value, long exp
 
 // ---- base classes without data
 
-void report_failure_32ae60(const char *message, bool print);
+void __cdecl report_failure_32ae60(const char *message, bool print);
 
 struct c_sizes
 {
-	static bool get_shift_32edd0(long size, long *shift);
-	static bool is_power_of_two_32ee00(long size);
+	static bool __cdecl get_shift_32edd0(long size, long *shift);
+	static bool __cdecl is_power_of_two_32ee00(long size);
 };
 
 // counts its objects; the first one fills in the limits of the system

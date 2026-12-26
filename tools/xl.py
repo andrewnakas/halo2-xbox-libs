@@ -256,7 +256,47 @@ def sources():
     return sorted(out)
 
 
+def source_key(path, seen=None):
+    """hash of a source with everything of ours that it includes or links"""
+    import hashlib
+    top = seen is None
+    seen = {} if top else seen
+    path = os.path.abspath(path)
+    if path in seen or not os.path.exists(path):
+        return ''
+    t = open(path, encoding='utf-8', errors='replace').read()
+    seen[path] = hashlib.sha1(t.encode()).hexdigest()
+    for m in re.findall(r'^\s*#\s*include\s+["<]([^">]+)[">]|^\s*//\s*@with\s+(\S+)|^\s*include\s+(\S+)', t, re.M):
+        n = next(x for x in m if x).replace('\\', '/')
+        for d in (os.path.dirname(path), os.path.join(ROOT, 'include')):
+            source_key(os.path.join(d, n), seen)
+    if top:
+        fn = os.path.getmtime(os.path.join(ROOT, 'config', 'functions.csv'))
+        tools = [os.path.getmtime(os.path.join(ROOT, 'tools', x)) for x in ('referee.py', 'ltcg.py', 'coff.py', 'cc.py')]
+        return hashlib.sha1(repr((sorted(seen.items()), fn, tools)).encode()).hexdigest()
+    return ''
+
+
 def one(path):
+    """the result of a source, kept in build/cache until it, its headers or the referee change"""
+    import pickle
+    key = source_key(path)
+    f = os.path.join(ROOT, 'build', 'cache', key[:2], key)
+    if os.path.exists(f):
+        try:
+            return (path, *pickle.load(open(f, 'rb')))
+        except Exception:
+            pass
+    r = _one(path)
+    if r[1] is not None:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        t = f'{f}.{os.getpid()}'
+        pickle.dump(r[1:], open(t, 'wb'))
+        os.replace(t, f)
+    return r
+
+
+def _one(path):
     try:
         text, o, msg = build(path)
         if BAD.search(text):

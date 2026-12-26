@@ -387,10 +387,10 @@ struct s_codec
 	dword field_3f0;
 	long (__stdcall *field_3f4)(s_decoder *decoder, s_channel *channel, dword *size);   // reads run and level
 	long (__stdcall *field_3f8)(s_codec *codec, short *to, short *count, dword);
-	void (__stdcall *transform)(s_codec *codec, float *values, float scale, long);    // 0x3fc
-	void *field_400;
+	long (__stdcall *transform)(s_codec *codec, float *values, float scale, long *);  // 0x3fc
+	void (__stdcall *field_400)(float *values, long bits);   // 0x400
 	dword field_404;
-	qword field_408;
+	union { qword field_408; struct { long last_noise, noise_seed; }; };   // 0x408
 	const float *windows[6];     // 0x410: for each block size
 	const float *window;         // 0x428
 	const float *old_window;     // 0x42c
@@ -491,6 +491,10 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *values)
 void __stdcall function_390ef1(float *values, long bits);
 void __stdcall function_3911d1(float *values, long bits);
 long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long *);
+void __stdcall function_391656(s_codec *codec, float *a, float *b, float *to, long count);
+void __stdcall function_3916ae(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count);
+void __stdcall function_3917c1(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count);
+void __stdcall function_3918c0(s_codec *codec, byte *indices, float *sums, float *differences, long count);
 void __stdcall function_3919e6(s_codec *codec, byte *indices, float *to, long count);
 void __stdcall function_391a1c(s_codec *codec);
 long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel);

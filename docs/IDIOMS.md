@@ -215,3 +215,5 @@
 - Return blocks in the wrong order (`return 0` behind `ret`, jumping back) = the first test is split, `if (p == 0) return 0; if (p->count > K) return 0; for (..) if (..) return 0; return 1;`, instead of one `||` (3b572c, 3b56b7).
 - `mov edi,[m]; add esi,edi; lea edx,[edi+0xc]` where ours reuses one register: the pointer behind the header is set before the end pointer that is made from the same value (3b317e).
 - Registers of a whole function shifted by one after a `memset` of its object: the pointer to an inner structure is taken after the `memset`, not in the declarations (3b2e89).
+- /O2: two callee-saved registers swapped in a loop, nothing else wrong = an assignment that changes nothing (`moved = 0;` once more in the restart block of the loop) stands in the source: it vanishes, but counts when registers are given out (3e35c0).
+- /O2: a block of a loop that stands behind the `ret` and jumps back = the loop body calls an inlined helper that returns a value, `if (helper(..)) { .. }`: its failing path skips the caller's block (3e26e0: split call, both arms and result between helper and caller in all ways, one of them fits).

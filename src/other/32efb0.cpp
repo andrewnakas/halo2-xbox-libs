@@ -3,6 +3,14 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
+c_find_link::c_find_link()
+{
+}
+
+c_find_link::~c_find_link()
+{
+}
+
 c_page::c_page(void *page_address, c_cache *page_cache, long page_size, c_cache *page_parent, long page_version)
 {
 	short elements = page_cache->allocations;
@@ -108,7 +116,8 @@ c_page *c_page::find_page_32f2c0(void *wanted, s_allocation *allocation, c_find 
 			allocation->index = index;
 			allocation->allocated_mask = allocated_mask;
 			allocation->word = word;
-			allocation->shift = shift;		}
+			allocation->shift = shift;
+		}
 	}
 	return this;
 }
@@ -204,7 +213,7 @@ bool c_page::walk_32f5d0(s_allocation *allocation, c_find *find)
 				bool exact;
 				void *found = page->cache->address_of(page->address, start + i);
 				allocation->address = found;
-				
+
 				long index = page->cache->index_of((byte *)allocation->address - page->address, &exact);
 				long word = index / 16;
 				long shift = (15 - (index - word * 16)) * 2;

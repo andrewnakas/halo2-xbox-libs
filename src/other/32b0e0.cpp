@@ -148,31 +148,28 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 				blocks[block_count++] = block;
 				for (long i = 0; i < count; i++)
 				{
-					c_page *unused = (c_page *)block;
+					c_page *unused = (c_page *)(block + i * bytes);
 					new (unused) c_page(0, cache, 0, 0, 0);
 					unused->~c_page();
 					unused->new_page_link.insert_32eed0(&group->free);
-					block += bytes;
 				}
 			}
 		}
 	}
 	if (group->free.first != 0)
 	{
-		c_cache *parent = cache->parent;
 		void *address;
-		page = c_page::from_new_page_link(group->free.first);
+		c_cache *parent = cache->parent;
+		page = (c_page *)((byte *)group->free.first - 8);
 		page->new_page_link.remove_32ee80(&group->free);
 		release();
 		if (cache->parent != NO_PARENT && size == -1)
 			address = cache->parent->create_data_page_32e160();
 		else
 		{
-			long mask = top_cache->page_size - 1;
-			if (size == -1)
-				size = cache->page_size;
+			size = size == -1 ? cache->page_size : size;
 			parent = NO_PARENT;
-			address = new_area(mask, size, true);
+			address = new_area(top_cache->page_size - 1, size, true);
 		}
 		claim();
 		if (address != 0)
@@ -180,7 +177,7 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 			new (page) c_page(address, cache, size, parent, version += 2);
 			cache->insert_page_32fa40(page);
 			cache->insert_in_find_32f790(page);
-			page->new_page_link.insert_32eed0(cache->parent == NO_PARENT ? &group->external : &group->internal);
+			page->new_page_link.insert_32eed0(cache->parent != NO_PARENT ? &group->internal : &group->external);
 		}
 		else
 		{

@@ -547,13 +547,16 @@ failed:
 
 HRESULT c_client::function_3b1165(const s_cabinet *head)
 {
-	HRESULT result;
-	if (head->signature != 'FCSM' || head->version != 0x103 || (head->flags & 7) != 4 || head->number != 0
-		|| head->head_extra != 0x158 || head->folder_extra != 0x1c)
-		result = 0x8007000d;
-	else
-		result = 0;
-	return result;
+	bool bad = head->signature != 'FCSM' || head->version != 0x103 || (head->flags & 7) != 4 || head->number != 0
+		|| head->head_extra != 0x158 || head->folder_extra != 0x1c;
+	if (bad)
+		return 0x8007000d;
+	return 0;
+}
+
+__forceinline bool is_signed(const byte *signature, const void *key, const byte *digest)
+{
+	return (function_36d212(key) & 0x7fffffff) <= 0x4000 && function_36d20c(signature, key, digest);
 }
 
 HRESULT c_client::function_3b11a5(const s_package *package, const byte *head, const byte *signature)
@@ -566,18 +569,15 @@ HRESULT c_client::function_3b11a5(const s_package *package, const byte *head, co
 	function_2d6f8a(context, &size, sizeof(size));
 	function_2d6f8a(context, head, size);
 	function_2d6f84(context, digest);
-	HRESULT result;
-	if ((function_36d212(key) & 0x7fffffff) > 0x4000 || !function_36d20c(signature, key, digest))
-		result = 0x8007000d;
-	else
-		result = 0;
-	return result;
+	if (!is_signed(signature, key, digest))
+		return 0x8007000d;
+	return 0;
 }
 
 HRESULT c_client::function_3b1229(s_install *task)
 {
-	s_request *request = &task->request;
 	dword status = 0;
+	s_request *request = &task->request;
 	byte *data;
 	dword size;
 	qword total;
@@ -617,7 +617,7 @@ HRESULT c_client::function_3b1298(s_install *task, const byte *data)
 	result = function_3b1165(&package->head);
 	if (FAILED(result))
 		goto done;
-	result = 0;
+	return 0;
 done:
 	return result;
 }
@@ -656,8 +656,8 @@ HRESULT c_client::function_3b13de(s_package *package, dword index)
 	memset(&package->checksum, 0, 8);
 	package->left = 0;
 	package->block = 0;
-	dword end = index == package->head.folder_count - 1 ? package->head.size : folder[1].offset;
-	HRESULT result = function_3c96ab(package->key, sizeof(package->key), end - folder->offset, package->plain, folder->digest, package->hash);
+	dword size = (index == package->head.folder_count - 1 ? package->head.size : folder[1].offset) - folder->offset;
+	HRESULT result = function_3c96ab(package->key, sizeof(package->key), size, package->plain, folder->digest, package->hash);
 	if (FAILED(result))
 		return result;
 	function_3c98fd(package->unpacker);
@@ -809,9 +809,9 @@ HRESULT c_client::function_3b17f6(s_install *task)
 {
 	HRESULT result = 0;
 	s_package *package = &task->package;
-	const byte *data;
 	dword size;
 	dword folder;
+	const byte *data;
 	char path[0x104];
 	if (package->entry == 0)
 	{
@@ -841,15 +841,16 @@ HRESULT c_client::function_3b17f6(s_install *task)
 			result = 0x1500f0;
 			goto done;
 		}
+		dword entry_size = package->entry->size;
 		if (package->entry->attributes & 0x8000)
 		{
-			package->size += package->entry->size;
+			package->size += entry_size;
 			package->flags |= 0x20000000;
 		}
 		else
 		{
 			package->position = 0;
-			package->size = package->entry->size;
+			package->size = entry_size;
 			package->state = 11;
 		}
 		folder = package->entry->folder;
@@ -871,10 +872,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 				if (FAILED(result))
 					goto done;
 				if (!XInstallContentSignaturesEx(package->field_c, 0, path, 1))
-				{
-					result = HRESULT_FROM_WIN32(GetLastError());
-					goto done;
-				}
+					goto not_installed;
 				if (package->flags & 0x4000000)
 				{
 					length = 0x200;
@@ -883,6 +881,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 						goto done;
 					if (!XInstallContentSignaturesWithFileName(package->field_c, 0, path, 3))
 					{
+not_installed:
 						result = HRESULT_FROM_WIN32(GetLastError());
 						goto done;
 					}
@@ -1014,8 +1013,8 @@ HRESULT c_client::function_3b1cba(s_install *task)
 	void *signatures = 0;
 	if (!task->package.plain)
 	{
-		char *path = (char *)task->package.output;
 		dword size = 0x8200;
+		char *path = (char *)task->package.output;
 		if (SUCCEEDED(function_3c7d1d(task->package.field_c, task->package.field_10, task->package.field_14, task->package.folder_id, task->package.field_18, &size, path)))
 		{
 			path[--size] = 0;

@@ -351,9 +351,16 @@ long c_stack::function_3d3c01(const qword *ids)
 	long result;
 	s_irql irql;
 	irql.raise();
-	if (ids == 0 || logon_state != 6)
+	if (ids == 0)
+	{
 		result = 0;
-	else
+		goto done;
+	}
+	if (logon_state != 6)
+	{
+		result = 0;
+		goto done;
+	}
 	{
 		logon_state = 7;
 		s_service new_services[4];
@@ -394,6 +401,7 @@ long c_stack::function_3d3c01(const qword *ids)
 		function_3d192c();
 		result = 1;
 	}
+done:
 	irql.lower();
 	return result;
 }

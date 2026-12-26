@@ -1,0 +1,545 @@
+// The values of a block made into the spectrum: the weights stretched over a block of another size, values multiplied and noise
+// mixed in; the transform back to samples; the line spectrum (LSP) form of the weights.
+// @flags /O1 /Oi /Ob1
+#include "wmadec_lib.h"
+
+double __cdecl sqrt(double);
+double __cdecl pow(double, double);
+double __cdecl sin(double);
+double __cdecl cos(double);
+#pragma intrinsic(sqrt, pow, sin, cos)
+
+extern const float data_39b248[], data_39b364[];
+extern const float *const data_39b200[];
+extern const float data_3a0308[][16], data_3a0348[];
+extern float data_55f560[0x1000];
+extern float data_55f160[0x100];
+
+// the number of the highest bit
+#define GET_LOG(log, value) for (log = 0; (dword)(value) >> log > 1; log++)
+
+// 10^(x/20) from two tables
+__forceinline float get_power(long x)
+{
+	if (x <= 0)
+	{
+		if (x < -72)
+			x = -71;
+		return *(data_39b248 - x) / (float)(1 << (-x >> 2));
+	}
+	if (x >= 50)
+		x = 50;
+	return data_39b364[x] * (float)(1 << (x >> 2));
+}
+
+__forceinline long get_noise(s_codec *codec)
+{
+	long value, noise;
+
+	codec->noise_seed = codec->noise_seed * 0x19660d + 0x3c6ef35f;
+	value = codec->noise_seed >> 2;
+	value += value >> 2;
+	noise = value - codec->last_noise;
+	codec->last_noise = value;
+	return noise;
+}
+
+void __stdcall function_390887(s_codec *codec, s_channel *channel)
+{
+	long *values = channel->field_2c;
+	long old_size = codec->next_blocks.sizes[codec->block_index - 1];
+	long size = codec->next_blocks.sizes[codec->block_index];
+	long ratio, i, j;
+
+	if (old_size > size)
+	{
+		ratio = old_size / size;
+		for (i = 0; i < codec->block_samples; i++)
+			values[i] = values[i * ratio];
+	}
+	else if (old_size < size)
+	{
+		ratio = size / old_size;
+		for (i = codec->block_samples / ratio - 1; i >= 0; i--)
+			for (j = 0; j < ratio; j++)
+				values[i * ratio + j] = values[i];
+	}
+}
+
+long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
+{
+	short *input = channel->field_0;
+	byte *bands = channel->field_8;
+	long *steps = (long *)channel->field_10;
+	float *weights = (float *)channel->field_c;
+	long *levels = channel->field_4;
+	long largest = channel->field_34;
+	float *to = channel->spectrum;
+	s_block_ratio ratio;
+	long *edges, *old_edges, *edge;
+	long i, band = 0, old_band = 0, line = 0, n = 0, log = 0;
+	long end, stop, count, old_count;
+	double gain;
+	float scale, weight;
+
+	ratio.ratio = (codec->field_7c << 6) / codec->next_blocks.sizes[codec->block_index];
+	GET_LOG(log, ratio.ratio);
+	ratio.log = log;
+	count = codec->frame_samples / codec->field_7c;
+	GET_LOG(i, count);
+	old_edges = codec->all_band_edges + i * 26;
+	GET_LOG(i, count);
+	ratio.bands = codec->band_counts[i];
+	edges = codec->all_band_edges + codec->size_index * 26;
+	function_3901ab(codec, channel, edges, old_edges, ratio);
+	while ((0 << log) >> 6 >= old_edges[old_band + 1])
+		old_band++;
+	while (edges[band + 1] <= 0)
+		band++;
+	if (codec->first_line > 0)
+	{
+		gain = codec->gain;
+		for (; line < codec->first_line; line++)
+			to[line] = (float)(get_noise(codec) * 1.862645149e-9f * codec->field_340 * pow(10.0, (levels[old_band] - largest) * 0.0625f) * gain);
+	}
+	while (line < codec->field_3c4)
+	{
+		while ((line << log) >> 6 >= old_edges[old_band + 1])
+			old_band++;
+		if (old_band >= ratio.bands)
+			end = ratio.bands;
+		else
+		{
+			if (log > 6)
+				end = (old_edges[old_band + 1] + (1 << (log - 7))) >> (log - 6);
+			else
+				end = old_edges[old_band + 1] << (6 - log);
+			if (end > codec->field_3c4)
+				end = codec->field_3c4;
+		}
+		scale = function_38c146(codec, channel, old_band);
+		for (; line < end; line++)
+			to[line] = (input[n++] + get_noise(codec) * 3.725290298e-11f) * scale;
+		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
+			old_band++;
+		while (line >= edges[band + 1])
+			band++;
+	}
+	while (line < codec->last_line)
+	{
+		if (bands[band] == 1)
+		{
+			weight = function_38c0d5(*steps) * *weights;
+			edge = &edges[band + 1];
+			stop = *edge < codec->last_line ? *edge : codec->last_line;
+			while (line < stop)
+			{
+				scale = get_power(levels[old_band] - largest) * weight;
+				while ((line << log) >> 6 >= old_edges[old_band + 1])
+					old_band++;
+				if (old_band >= ratio.bands)
+					end = ratio.bands;
+				else
+				{
+					if (log > 6)
+						end = (old_edges[old_band + 1] + (1 << (log - 7))) >> (log - 6);
+					else
+						end = old_edges[old_band + 1] << (6 - log);
+					if (end > stop)
+						end = stop;
+				}
+				for (; line < end; line++)
+					to[line] = get_noise(codec) * 1.862645149e-9f * scale;
+				if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
+					old_band++;
+			}
+			steps++;
+			weights++;
+		}
+		else
+		{
+			while ((line << log) >> 6 >= old_edges[old_band + 1])
+				old_band++;
+			if (old_band >= ratio.bands)
+				end = ratio.bands;
+			else
+			{
+				if (log > 6)
+					end = (old_edges[old_band + 1] + (1 << (log - 7))) >> (log - 6);
+				else
+					end = old_edges[old_band + 1] << (6 - log);
+				if (end > codec->last_line)
+					end = codec->last_line;
+			}
+			edge = &edges[band + 1];
+			if (end > *edge)
+				end = *edge;
+			scale = function_38c146(codec, channel, old_band);
+			for (; line < end; line++)
+				to[line] = (input[n++] + get_noise(codec) * 3.725290298e-11f) * scale;
+		}
+		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
+			old_band++;
+		while (line >= edges[band + 1])
+			band++;
+	}
+	count = codec->block_samples;
+	if (line < count)
+	{
+		stop = ((codec->last_line - 1) << log) >> 6;
+		while (stop < old_edges[old_band])
+			old_band--;
+		scale = function_38c146(codec, channel, old_band) * 0.02f;
+		for (; line < count; line++)
+			to[line] = get_noise(codec) * 1.862645149e-9f * scale;
+	}
+	return 0;
+}
+
+// the Fourier transform of 2^bits complex values, for memory that is not aligned
+void __stdcall function_390ef1(float *values, long bits)
+{
+	long count = 1 << bits;
+	long size = count * 2;
+	long step = size;
+	long half, i, j, k;
+	double angle = 1.0 / count;
+	float cosine = (float)cos(angle * 3.141592653589793);
+	float twice = (float)(sin(angle * -3.141592653589793) * 2);
+	float sine = twice * 0.5f;
+	float a, b, c, d, w, x, y, z;
+	float *p, *q;
+
+	while (step > 4)
+	{
+		half = step >> 1;
+		w = 1.0f;
+		x = 0.0f;
+		y = 1.0f - sine * twice;
+		z = twice * cosine;
+		sine = z;
+		cosine = y;
+		twice = z + z;
+		for (i = 0; i < size; i += step)
+		{
+			p = &values[i];
+			q = &values[i + half];
+			a = p[0] - q[0];
+			p[0] = p[0] + q[0];
+			q[0] = a;
+			b = p[1] - q[1];
+			p[1] = p[1] + q[1];
+			q[1] = b;
+			c = p[2] - q[2];
+			p[2] = p[2] + q[2];
+			d = p[3] - q[3];
+			p[3] = q[3] + p[3];
+			q[2] = c * y - d * z;
+			q[3] = c * z + d * y;
+		}
+		for (j = 4; j < half; j += 4)
+		{
+			w -= twice * z;
+			x += twice * y;
+			y -= twice * x;
+			z += twice * w;
+			for (i = j; i <= size; i += step)
+			{
+				p = &values[i];
+				q = &values[i + half];
+				a = p[0] - q[0];
+				p[0] = q[0] + p[0];
+				b = p[1] - q[1];
+				p[1] = q[1] + p[1];
+				q[0] = a * w - b * x;
+				q[1] = a * x + b * w;
+				c = p[2] - q[2];
+				p[2] = q[2] + p[2];
+				d = p[3] - q[3];
+				p[3] = q[3] + p[3];
+				q[2] = c * y - d * z;
+				q[3] = c * z + d * y;
+			}
+		}
+		step = half;
+	}
+	if (step > 2)
+	{
+		for (i = 0; i < size; i += 4)
+		{
+			a = values[i] - values[i + 2];
+			values[i] = values[i + 2] + values[i];
+			values[i + 2] = a;
+			b = values[i + 1] - values[i + 3];
+			values[i + 1] = values[i + 3] + values[i + 1];
+			values[i + 3] = b;
+		}
+	}
+	if (size > 4)
+	{
+		half = count / 2;
+		j = 0;
+		for (i = 0; i < count; i += 4)
+		{
+			if (i < j)
+			{
+				a = values[i];
+				values[i] = values[j];
+				values[j] = a;
+				a = values[i + 1];
+				values[i + 1] = values[j + 1];
+				values[j + 1] = a;
+				a = values[i + count + 2];
+				values[i + count + 2] = values[j + count + 2];
+				values[j + count + 2] = a;
+				a = values[i + count + 3];
+				values[i + count + 3] = values[j + count + 3];
+				values[j + count + 3] = a;
+			}
+			a = values[i + 2];
+			values[i + 2] = values[j + count];
+			values[j + count] = a;
+			a = values[i + 3];
+			values[i + 3] = values[j + count + 1];
+			values[j + count + 1] = a;
+			k = half;
+			while (k <= j)
+			{
+				j -= k;
+				k /= 2;
+			}
+			j += k;
+		}
+	}
+}
+
+long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long *out)
+{
+	long count = codec->block_samples;
+	long bits, half, quarter, i;
+	const float *table;
+	double period, angle, gain;
+	float *first, *last, *middle;
+	float a, b, c, d, cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
+	float start_cosine, start_sine;
+
+	half = count / 2;
+	GET_LOG(bits, count);
+	gain = scale;
+	last = &values[count - 1];
+	middle = last;
+	first = values;
+	if (count >= 64 && count <= 2048)
+	{
+		table = data_39b200[count >> 7];
+		cosine = scale * table[1];
+		sine = -(scale * table[0]);
+		old_cosine = scale * table[3];
+		old_sine = scale * table[2];
+		start_sine = table[4];
+		start_cosine = table[5];
+		twice = -table[10];
+	}
+	else
+	{
+		period = 1.0 / count;
+		angle = period * -0.7853981633974483;
+		cosine = (float)(cos(angle) * gain);
+		sine = (float)(sin(angle) * gain);
+		angle = period * 2.356194490192345;
+		old_cosine = (float)(cos(angle) * gain);
+		old_sine = (float)(sin(angle) * gain);
+		angle = period * -3.141592653589793;
+		twice = (float)(sin(angle) * 2);
+		start_cosine = (float)cos(angle);
+		start_sine = twice * -0.5f;
+	}
+	quarter = half / 2;
+	for (i = quarter; i > 0; i--)
+	{
+		b = *last;
+		*middle = first[1];
+		a = first[0];
+		middle -= 2;
+		last -= 2;
+		first[0] = a * cosine - b * sine;
+		first[1] = a * sine + b * cosine;
+		first += 2;
+		next_cosine = old_cosine - twice * sine;
+		next_sine = old_sine + twice * cosine;
+		old_cosine = cosine;
+		old_sine = sine;
+		cosine = next_cosine;
+		sine = next_sine;
+	}
+	for (i = quarter; i > 0; i--)
+	{
+		a = first[0];
+		b = first[1];
+		first[0] = a * cosine - b * sine;
+		first[1] = a * sine + b * cosine;
+		first += 2;
+		next_cosine = old_cosine - twice * sine;
+		next_sine = old_sine + twice * cosine;
+		old_cosine = cosine;
+		old_sine = sine;
+		cosine = next_cosine;
+		sine = next_sine;
+	}
+	codec->field_400(values, bits - 1);
+	cosine = 1.0f;
+	sine = 0.0f;
+	first = values;
+	last = &values[count - 2];
+	old_cosine = start_cosine;
+	old_sine = start_sine;
+	for (i = quarter; i > 0; i--)
+	{
+		a = first[0];
+		c = last[0];
+		b = first[1];
+		d = last[1];
+		first[0] = a * cosine - b * sine;
+		last[1] = -sine * a - b * cosine;
+		next_cosine = old_cosine - twice * sine;
+		next_sine = old_sine + twice * cosine;
+		old_cosine = cosine;
+		old_sine = sine;
+		cosine = next_cosine;
+		sine = next_sine;
+		first[1] = c * cosine + d * sine;
+		last[0] = -sine * c + d * cosine;
+		first += 2;
+		last -= 2;
+	}
+	if (out != 0)
+		*out = 0;
+	return 0;
+}
+
+// the sum and the difference polynomial make the polynomial of the filter
+void __stdcall function_391656(s_codec *codec, float *a, float *b, float *to, long count)
+{
+	long i;
+
+	for (i = 1; i <= count / 2; i++)
+	{
+		to[i - 1] = -((b[i] + a[i]) * 0.5f);
+		to[count - i] = -((a[i] - b[i]) * 0.5f);
+	}
+}
+
+// the product of two symmetrical polynomials with an odd number of coefficients
+void __stdcall function_3916ae(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count)
+{
+	float product[100];
+	long i, j, total;
+
+	for (i = 0; i < a_count && i < b_count; i++)
+	{
+		product[i] = 0.0f;
+		for (j = 0; j <= i; j++)
+			product[i] += a[j] * b[i - j];
+	}
+	total = a_count + b_count;
+	for (i = a_count; i < total / 2; i++)
+	{
+		product[i] = 0.0f;
+		for (j = 0; j < a_count; j++)
+			product[i] += a[j] * b[i - j];
+	}
+	*count = total - 1;
+	for (i = 0; i < *count / 2; i++)
+	{
+		to[i] = product[i];
+		to[*count - i - 1] = product[i];
+	}
+	to[*count / 2] = product[*count / 2];
+}
+
+// the same for an even number
+void __stdcall function_3917c1(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count)
+{
+	float product[100];
+	long i, j, total;
+
+	for (i = 0; i < a_count && i < b_count; i++)
+	{
+		product[i] = 0.0f;
+		for (j = 0; j <= i; j++)
+			product[i] += a[j] * b[i - j];
+	}
+	total = a_count + b_count;
+	for (i = a_count; i < total / 2; i++)
+	{
+		product[i] = 0.0f;
+		for (j = 0; j < a_count; j++)
+			product[i] += a[j] * b[i - j];
+	}
+	*count = total - 1;
+	for (i = 0; i < *count / 2; i++)
+	{
+		to[i] = product[i];
+		to[*count - i - 1] = product[i];
+	}
+}
+
+void __stdcall function_3918c0(s_codec *codec, byte *indices, float *sums, float *differences, long count)
+{
+	float factor[3];
+	float product[100];
+	long i, half;
+	long terms;
+
+	factor[2] = 1.0f;
+	factor[0] = 1.0f;
+	product[1] = 1.0f;
+	product[0] = 1.0f;
+	terms = 2;
+	for (i = 0; i < count; i += 2)
+	{
+		factor[1] = data_3a0308[i][indices[i]];
+		function_3917c1(codec, factor, 3, product, terms, product, &terms);
+	}
+	half = count / 2;
+	for (i = 1; i <= half; i++)
+		sums[i] = product[i];
+	product[0] = 1.0f;
+	product[1] = data_3a0308[1][indices[1]];
+	product[2] = 1.0f;
+	terms = 3;
+	for (i = 3; i < count; i += 2)
+	{
+		factor[1] = data_3a0308[i][indices[i]];
+		function_3916ae(codec, factor, 3, product, terms, product, &terms);
+	}
+	for (i = 1; i <= half; i++)
+		differences[i] = product[i] - product[i - 1];
+}
+
+void __stdcall function_3919e6(s_codec *codec, byte *indices, float *to, long count)
+{
+	float sums[12];
+	float differences[12];
+
+	function_3918c0(codec, indices, sums, differences, count);
+	function_391656(codec, sums, differences, to, count);
+}
+
+// the tables of x^(-1/4): one for the mantissa, one for the exponent
+void __stdcall function_391a1c(s_codec *codec)
+{
+	union { float real; long bits; } value;
+	long i;
+
+	for (i = 0; i < 0x1000; i++)
+	{
+		value.bits = (i | 0x7f000) << 11;
+		data_55f560[i] = (float)(1.0 / sqrt(sqrt(value.real)));
+	}
+	for (i = 1; i < 0xff; i++)
+	{
+		value.bits = i << 23;
+		data_55f160[i] = (float)(1.0 / sqrt(sqrt(value.real)));
+	}
+}

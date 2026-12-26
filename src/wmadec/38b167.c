@@ -214,7 +214,6 @@ void __stdcall function_38b555(s_codec *codec)
 	float period = 1.0f / codec->sample_rate;
 	long i, k, n, size, edge, is_known;
 	float scale;
-	long *last;
 
 	if (codec->field_44 == 1)
 	{
@@ -396,18 +395,17 @@ void __stdcall function_38b555(s_codec *codec)
 			if (is_known == 0)
 			{
 				n = 1;
-				k = 0;
-				last = edges;
 				scale = size * period;
+				k = 0;
 				do
 				{
 					edge = function_3901a2((data_39b67c[k++] * scale + 2.0f) * 0.25f) << 2;
-					if (edge > *last)
+					if (edge > edges[n - 1])
 					{
+						edges[n] = edge;
 						n++;
-						*++last = edge;
 					}
-				} while (k < 25 && *last <= size / 2);
+				} while (k < 25 && edges[n - 1] <= size / 2);
 				edges[n - 1] = size / 2;
 				codec->band_counts[i] = n - 1;
 			}

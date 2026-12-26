@@ -54,9 +54,9 @@ void __fastcall function_40ff8c(s_host *host, s_endpoint *endpoint, s_request *r
 		descriptor = function_40fec2(index);
 		endpoint->head = ADDRESS(descriptor->address) | endpoint->head & 0xf;
 	}
+	s_transfer_descriptor *first = descriptor;
 	if (endpoint->type == 0)
 	{
-		s_transfer_descriptor *first = descriptor;
 		s_transfer_descriptor *setup = function_40fec2(0xfe - index);
 		((dword *)setup)[0] = ((dword *)&request->setup)[0];
 		((dword *)setup)[1] = ((dword *)&request->setup)[1];

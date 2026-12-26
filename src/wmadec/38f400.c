@@ -728,7 +728,7 @@ void __stdcall function_3901ab(s_codec *codec, s_channel *channel, long *edges, 
 long __stdcall function_390507(s_codec *codec)
 {
 	long rate = codec->sample_rate;
-	float half = rate * 0.5f;
+	float half = codec->sample_rate * 0.5f;
 	float scale;
 	long *edges;
 	long i, j, line;

@@ -564,6 +564,7 @@ void c_hardware_voice::function_380ee1(long report)
 	dword top = APU(data_38699c[list_index].top);
 	dword current = APU(data_38699c[list_index].current);
 	dword next = APU(data_38699c[list_index].next);
+	dword top_register = data_38699c[list_index].top;
 	s_list *list = &processor->active[list_index];
 	c_hardware_voice *before, *after;
 	dword before_number, after_number;
@@ -588,15 +589,17 @@ void c_hardware_voice::function_380ee1(long report)
 		after_number = after->voices[0];
 	}
 	if (before)
-		data_3872b0[before_number].field_00[31] = data_3872b0[before_number].field_00[31] & 0xffff0000 | after_number;
+	{
+		volatile dword *link = &data_3872b0[before_number].field_00[31];
+		*link = *link & 0xffff0000 | after_number;
+	}
 	else
 	{
 		top = after_number;
-		APU(data_38699c[list_index].top) = after_number;
+		APU(top_register) = after_number;
 	}
-	dword i;
 	long is_current = 0, is_next = 0;
-	for (i = 0; i < voice_count; i++)
+	for (dword i = 0; i < voice_count; i++)
 	{
 		if (current == voices[i])
 			is_current = 1;
@@ -609,24 +612,23 @@ void c_hardware_voice::function_380ee1(long report)
 		if (after)
 		{
 			current = after_number;
-			next = data_3872b0[after_number].field_00[31] & 0xffff;
-			if (next == 0xffff)
-				next = top;
+			after_number = data_3872b0[after_number].field_00[31] & 0xffff;
+			if (after_number == 0xffff)
+				after_number = top;
 		}
 		else
 		{
 			current = 0xffff;
-			next = top;
+			after_number = top;
 		}
 		APU(data_38699c[list_index].current) = current;
-		APU(data_38699c[list_index].next) = next;
+		APU(data_38699c[list_index].next) = after_number;
 	}
 	else if (is_next)
 	{
 		if (!after)
 			after_number = top;
-		next = after_number;
-		APU(data_38699c[list_index].next) = next;
+		APU(data_38699c[list_index].next) = after_number;
 	}
 	function_379c60(&list_4c);
 	list_index = 0xff;

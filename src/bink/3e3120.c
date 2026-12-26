@@ -254,9 +254,10 @@ static s32 __stdcall lock_3e3530(s_sound *sound, u8 **data, u32 *size)
 static void start_3e35c0(s_sound_output *output)
 {
 	u32 play, write, time;
-	s32 moved = 0;
+	s32 moved;
 
 	output->playing = 1;
+	moved = 0;
 	function_37b6df(output->buffer, 0, 0, 1);
 	output->paused = 0;
 	time = function_3e4560();
@@ -268,6 +269,7 @@ static void start_3e35c0(s_sound_output *output)
 			moved = 1;
 		else if (!moved && function_3e4560() - time > 50)
 		{
+			moved = 0;
 			function_37b6df(output->buffer, 0, 0, 1);
 			output->paused = 0;
 			time = function_3e4560();
