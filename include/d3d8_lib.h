@@ -67,20 +67,26 @@ struct s_flip { volatile dword pending; dword field_4, field_8; };
 struct s_miniport           // the display side of the driver
 {
 	s_registers *registers;
-	dword field_4;
+	dword display_pitch;
 	dword display_mode;
-	byte unknown_c[0x174 - 0xc];
+	dword display_format;
+	byte unknown_10[0x174 - 0x10];
 	s_flip flips[2];
-	byte unknown_18c[0x1a4 - 0x18c];
+	byte unknown_18c[0x194 - 0x18c];
+	dword event_194[4];
 	dword event_1a4[4];
-	byte unknown_1b4[8];
+	dword field_1b4;
+	dword field_1b8;
 	dword flip_count;
-	byte unknown_1c0[0x1dc - 0x1c0];
+	dword field_1c0;
+	byte unknown_1c4[0x1dc - 0x1c4];
 	byte gamma[2][0x300];
 	byte unknown_7dc[8];
 	dword gamma_index;
 	byte unknown_7e8[0x800 - 0x7e8];
 };
+
+struct s_pixel_shader { dword field_0, field_4; const dword *definition; };
 
 struct s_tile { dword flags; dword memory; dword size, pitch, depth_start, depth_offset; };
 
@@ -115,14 +121,18 @@ struct s_device
 	dword field_76c;
 	dword *field_770;
 	dword field_774[4];
-	dword field_784;
-	dword unknown_788[2];
+	struct s_pixel_shader *pixel_shader;
+	dword field_788;
+	dword field_78c;
 	dword field_790;
 	s_shader *vertex_shader;
 	dword vertex_shader_handle;
 	dword field_79c;
 	byte unknown_7a0[0x7d4 - 0x7a0];
-	struct s_report *reports[88];
+	struct s_report *reports[64];
+	dword field_8d4;
+	dword field_8d8;
+	byte unknown_8dc[0x934 - 0x8dc];
 	s_registers *registers;
 	dword field_938;
 	float field_93c;
@@ -163,19 +173,25 @@ struct s_device
 	dword field_1928;
 	dword field_192c[8];
 	dword field_194c[8];
-	byte unknown_196c[0x197c - 0x196c];
+	dword field_196c;
+	dword field_1970;
+	dword swap_times[2];
 	dword stipple[32];
 	void (__cdecl *callback)(dword);
 	dword callback_time;
 	s_surface *render_target;
 	s_surface *depth_buffer;
 	dword field_1a0c;
-	dword field_1a10;
-	s_surface *back_buffer;
+	dword buffer_count;
+	s_surface *back_buffer;      // the first of the `buffer_count` buffers
 	s_surface *front_buffer;
-	dword field_1a1c;
+	s_surface *third_buffer;
 	s_surface *field_1a20;
-	byte unknown_1a24[0x1ac0 - 0x1a24];
+	byte unknown_1a24[0x1a90 - 0x1a24];
+	s_surface *saved_target;
+	s_surface *saved_depth;
+	s_surface *saved_textures[4];
+	s_viewport saved_viewport;
 	s_tile tiles[8];
 	s_rectangle scissors[8];
 	dword scissor_count;
@@ -351,7 +367,7 @@ void __stdcall function_3fc720(s_device *device);
 HRESULT __stdcall function_3fc930(void *parameters);
 dword __stdcall function_3fd860(s_surface *target, s_surface *depth);
 void __stdcall function_3fd970(float *scale, s_surface *depth);
-void __stdcall function_3f9fc0(dword count, const void *rectangles, dword flags, dword color, float z, dword stencil);
+void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil);
 void __stdcall function_3fd080(float *result, const float *a, const float *b);
 
 extern dword data_407738[192][4];    // vertex shader constants
@@ -361,6 +377,33 @@ extern const s_viewport data_403b88;
 __forceinline s_resource *parent_of(const s_resource *resource)
 {
 	return (resource->common & 0x70000) == 0x50000 ? ((const s_surface *)resource)->parent : 0;
+}
+
+__forceinline dword add_reference(s_resource *resource)
+{
+	if (!(resource->common & 0xffff))
+	{
+		s_resource *parent = parent_of(resource);
+		if (parent != 0)
+			function_3fb600(parent);
+	}
+	return ++resource->common & 0xffff;
+}
+
+__forceinline dword release_reference(s_resource *resource)
+{
+	if ((resource->common & 0xffff) == 1)
+	{
+		s_resource *parent = parent_of(resource);
+		if (parent != 0)
+			function_3fb640(parent);
+		if (!(resource->common & 0x780000))
+		{
+			function_3fb520(resource);
+			return 0;
+		}
+	}
+	return --resource->common & 0xffff;
 }
 
 // the device keeps its own count of references at bit 19

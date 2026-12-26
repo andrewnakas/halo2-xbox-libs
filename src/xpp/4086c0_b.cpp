@@ -123,7 +123,8 @@ void c_needs::function_408f92()
 	node_count = 0x10;
 	if (data_4086f0)
 		node_count = 0x30;
-	node_count += (normal[0].field_2 + more[0].field_2 + other[0].field_2) * 4 + 3;
+	s_need *needs = normal;       // the three lists in one
+	node_count += (needs[0].field_2 + needs[5].field_2 + needs[10].field_2) * 4 + 3;
 	raise(&field_a1, normal[0].field_2);
 	raise(&field_a1, other[0].field_2);
 	raise(&field_a1, more[0].field_2);

@@ -772,49 +772,46 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			if (SUCCEEDED(function_3c048b(ticket_file, &task->query)) && task->query.found)
 			{
 				function_3303f3(&now);
-				if (task->ticket->end >= now)
+				if (task->ticket->end < now)
 				{
-					if (task->query.pending)
+					function_3c0540(ticket_file, &task->query);
+					task->state = 4;
+					again = 1;
+				}
+				else if (task->query.pending)
+				{
+					task->state = FAILED(function_3c0936(ticket_file, ticket_file_task, &task->query)) ? 4 : 3;
+					again = 1;
+				}
+				else if (function_3a1308(task->ticket->key, task->ticket->digest))
+				{
+					s_ticket *ticket = task->ticket;
+					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						task->state = FAILED(function_3c0936(ticket_file, ticket_file_task, &task->query)) ? 4 : 3;
-						again = 1;
-					}
-					else if (function_3a1308(task->ticket->key, task->ticket->digest))
-					{
-						s_ticket *ticket = task->ticket;
-						if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+						if (task->cache_only)
 						{
-							if (task->cache_only)
-							{
-								task->state = 4;
-								again = 1;
-							}
-							else
-							{
-								task->ticket = 0;
-								task->old_ticket = ticket;
-								current->ticket_cache = 0;
-								task->state = 5;
-								again = 1;
-							}
-						}
-						else if (task->cache_only)
-						{
-							current->ticket_cache = 2;
-							task->cached = 1;
-							task->result = 0x1500f0;
+							task->state = 4;
+							again = 1;
 						}
 						else
 						{
+							task->ticket = 0;
+							task->old_ticket = ticket;
 							current->ticket_cache = 0;
 							task->state = 5;
 							again = 1;
 						}
 					}
+					else if (task->cache_only)
+					{
+						current->ticket_cache = 2;
+						task->cached = 1;
+						task->result = 0x1500f0;
+					}
 					else
 					{
-						function_3c0540(ticket_file, &task->query);
-						task->state = 4;
+						current->ticket_cache = 0;
+						task->state = 5;
 						again = 1;
 					}
 				}
@@ -1103,57 +1100,64 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			task->query.data_size = 0x528;
 			task->query.data = task->ticket->saved;
 			task->query.key = task->ticket;
-			if (FAILED(function_3c048b(services_file, &task->query)) || !task->query.found)
+			if (SUCCEEDED(function_3c048b(services_file, &task->query)) && task->query.found)
 			{
-				task->state = 4;
-				again = 1;
-				break;
-			}
-			function_3303f3(&now);
-			if (task->ticket->end < now)
-			{
-				function_3c0540(services_file, &task->query);
-				task->state = 4;
-				again = 1;
-				break;
-			}
-			if (task->query.pending)
-			{
-				task->state = FAILED(function_3c0936(services_file, services_file_task, &task->query)) ? 4 : 3;
-				again = 1;
-				break;
-			}
-			if (!function_3a1308(task->ticket->key, task->ticket->digest))
-			{
-				function_3c0540(services_file, &task->query);
-				task->state = 4;
-				again = 1;
-				break;
-			}
-			{
-				s_services_ticket *ticket = task->ticket;
-				if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+				function_3303f3(&now);
+				if (task->ticket->end < now)
 				{
-					if (task->cache_only)
+					function_3c0540(services_file, &task->query);
+					task->state = 4;
+					again = 1;
+				}
+				else if (task->query.pending)
+				{
+					task->state = FAILED(function_3c0936(services_file, services_file_task, &task->query)) ? 4 : 3;
+					again = 1;
+				}
+				else if (function_3a1308(task->ticket->key, task->ticket->digest))
+				{
+					s_services_ticket *ticket = task->ticket;
+					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						task->state = 4;
-						again = 1;
-						break;
+						if (task->cache_only)
+						{
+							task->state = 4;
+							again = 1;
+						}
+						else
+						{
+							s_services_ticket *new_ticket = task->new_ticket;
+							task->new_ticket = 0;
+							task->old_ticket = ticket;
+							task->ticket = new_ticket;
+							current->services_cache = 0;
+							task->state = 5;
+							again = 1;
+						}
 					}
-					s_services_ticket *new_ticket = task->new_ticket;
-					task->new_ticket = 0;
-					task->old_ticket = ticket;
-					task->ticket = new_ticket;
+					else if (task->cache_only)
+					{
+						current->services_cache = 2;
+						task->cached = 1;
+						task->result = 0x1500f0;
+					}
+					else
+					{
+						current->services_cache = 0;
+						task->state = 5;
+						again = 1;
+					}
 				}
-				else if (task->cache_only)
+				else
 				{
-					current->services_cache = 2;
-					task->cached = 1;
-					task->result = 0x1500f0;
-					break;
+					function_3c0540(services_file, &task->query);
+					task->state = 4;
+					again = 1;
 				}
-				current->services_cache = 0;
-				task->state = 5;
+			}
+			else
+			{
+				task->state = 4;
 				again = 1;
 			}
 			break;
@@ -1161,45 +1165,52 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			result = function_3b065b(services_file_task);
 			if (result == 0x1500f0)
 			{
-				if (!function_3a1308(task->ticket->key, task->ticket->digest))
+				if (function_3a1308(task->ticket->key, task->ticket->digest))
+				{
+					s_services_ticket *ticket = task->ticket;
+					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					{
+						if (task->cache_only)
+						{
+							task->state = 4;
+							again = 1;
+						}
+						else
+						{
+							s_services_ticket *new_ticket = task->new_ticket;
+							task->new_ticket = 0;
+							task->old_ticket = ticket;
+							task->ticket = new_ticket;
+							current->services_cache = 0;
+							task->state = 5;
+							again = 1;
+						}
+					}
+					else if (task->cache_only)
+					{
+						current->services_cache = 2;
+						task->cached = 1;
+						task->result = 0x1500f0;
+						services_file_dirty = 1;
+					}
+					else
+					{
+						current->services_cache = 0;
+						task->state = 5;
+						again = 1;
+					}
+				}
+				else
 				{
 					function_3c0540(services_file, &task->query);
 					task->state = 4;
 					again = 1;
-					break;
 				}
-				s_services_ticket *ticket = task->ticket;
-				if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
-				{
-					if (task->cache_only)
-					{
-						task->state = 4;
-						again = 1;
-						break;
-					}
-					s_services_ticket *new_ticket = task->new_ticket;
-					task->new_ticket = 0;
-					task->old_ticket = ticket;
-					task->ticket = new_ticket;
-				}
-				else if (task->cache_only)
-				{
-					current->services_cache = 2;
-					task->cached = 1;
-					task->result = 0x1500f0;
-					services_file_dirty = 1;
-					break;
-				}
-				current->services_cache = 0;
-				task->state = 5;
-				again = 1;
-				break;
 			}
-			if (FAILED(result))
+			else if (FAILED(result))
 			{
 				task->state = 4;
 				again = 1;
-				break;
 			}
 			break;
 		case 4:

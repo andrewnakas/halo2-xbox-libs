@@ -31,43 +31,43 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 {
 	unsigned char tenth[12] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xfb, 0x3f };
 	u_long_double number, copy;
-	int result = 1;
 	unsigned short sign, exponent;
+	int result = 1;
 	short power;
 	int shift, i, n;
 	char *p, round;
-	sign = value.exponent & 0x8000;
-	exponent = value.exponent & 0x7fff;
+	exponent = value.exponent;
+	sign = exponent & 0x8000;
+	exponent &= 0x7fff;
 	if (sign)
 		out->sign = '-';
 	else
 		out->sign = ' ';
 	if (exponent == 0 && value.high == 0 && value.low == 0)
-		return write_zero(out);
+		goto zero;
 	if (exponent == 0x7fff)
 	{
 		out->exponent = 1;
 		if ((value.high != 0x80000000 || value.low != 0) && !(value.high & 0x40000000))
 		{
 			strcpy(out->digits, "1#SNAN");
-			out->length = 6;
+			out->length = 6; result = 0;
 		}
 		else if (sign && value.high == 0xc0000000 && value.low == 0)
 		{
 			strcpy(out->digits, "1#IND");
-			out->length = 5;
+			out->length = 5; result = 0;
 		}
 		else if (value.high == 0x80000000 && value.low == 0)
 		{
 			strcpy(out->digits, "1#INF");
-			out->length = 5;
+			out->length = 5; result = 0;
 		}
 		else
 		{
 			strcpy(out->digits, "1#QNAN");
-			out->length = 6;
+			out->length = 6; result = 0;
 		}
-		result = 0;
 	}
 	else
 	{
@@ -88,7 +88,10 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		{
 			digits += power;
 			if (digits <= 0)
+			{
+zero:
 				return write_zero(out);
+			}
 		}
 		if (digits > MAX_DIGITS)
 			digits = MAX_DIGITS;

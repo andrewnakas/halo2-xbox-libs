@@ -110,21 +110,19 @@ void __stdcall function_409d08(s_request *, void *context)
 	{
 		void *endpoint = unit->in_endpoint;
 		unit->in_endpoint = 0;
-		unit->close_request.function = 0x43;
-		unit->close_request.endpoint = endpoint;
+		SET_CLOSE(&unit->close_request, endpoint, function_409d08, unit);
 		unit->flags &= ~0x40000;
 	}
 	else if (unit->flags & 0x20000)
 	{
 		void *endpoint = unit->out_endpoint;
 		unit->out_endpoint = 0;
-		unit->close_request.function = 0x43;
-		unit->close_request.endpoint = endpoint;
+		SET_CLOSE(&unit->close_request, endpoint, function_409d08, unit);
 		unit->flags &= ~0x20000;
 	}
 	else if (unit->flags & 0x10000)
 	{
-		unit->close_request.function = 0xc3;
+		SET_CLOSE_CONTROL(&unit->close_request, function_409d08, unit);
 		unit->flags &= ~0x10000;
 	}
 	else
@@ -145,9 +143,6 @@ void __stdcall function_409d08(s_request *, void *context)
 		}
 		return;
 	}
-	unit->close_request.size = 0x1c;
-	unit->close_request.done = function_409d08;
-	unit->close_request.context = unit;
 	slot->node->function_40b4df((s_request *)&unit->close_request);
 }
 
@@ -738,6 +733,7 @@ dword __fastcall function_40abf2(s_input_type *type, dword port, s_input **out, 
 	dword result = 0;
 	long failed = 0;
 	s_input *input;
+	s_input *abandoned = 0;
 	*out = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_input_device *device = function_40a0d1(type, port);
@@ -745,60 +741,71 @@ dword __fastcall function_40abf2(s_input_type *type, dword port, s_input **out, 
 	{
 gone:
 		result = 0x48f;
+		goto done;
 	}
-	else if (device->input != 0)
-		result = 0x20;
-	else if (type->free_count == 0)
-		result = 14;
-	else
+	if (device->input != 0)
 	{
-		type->free_count--;
-		input = data_483ff0;
-		data_483ff0 = input->next;
-		memset(input, 0, sizeof(*input));
-		input->device = device;
-		input->type = type;
-		input->flags = input->flags & ~0x18 | (polling->flags & 1) << 3;
-		device->input = input;
-		failed = 1;
-		long status = function_40a13b(input, polling);
+		result = 0x20;
+		goto done;
+	}
+	if (type->free_count == 0)
+	{
+		result = 14;
+		goto done;
+	}
+	type->free_count--;
+	input = data_483ff0;
+	data_483ff0 = input->next;
+	memset(input, 0, sizeof(*input));
+	input->device = device;
+	input->type = type;
+	input->flags = input->flags & ~0x18 | (polling->flags & 1) << 3;
+	device->input = input;
+	abandoned = input;
+	failed = 1;
+	long status;
+	status = function_40a13b(input, polling);
+	if (status >= 0)
+	{
+		if (type->open != 0)
+			status = type->open(input) ? 0 : 0x80000100;
 		if (status >= 0)
 		{
-			if (type->open != 0)
-				status = type->open(input) ? 0 : 0x80000100;
-			if (status >= 0)
+			memcpy(input->report_data, type->in->initial, type->in->size);
+			memcpy(input->data, input->report_data, sizeof(input->data));
+			if (!(type->flags & 0x40))
 			{
-				memcpy(input->report_data, type->in->initial, type->in->size);
-				memcpy(input->data, input->report_data, sizeof(input->data));
-				if (!(type->flags & 0x40))
+				KEVENT event;
+				INIT_EVENT(&event, 1, 0);
+				dword size = device->in_size;
+				SET_CONTROL(&input->request, input->report, size, 2, 1, function_40a4e6, &event,
+					0xa1, 1, 0x100, device->interface_number, (word)size);
+				device->node->function_40b4df(&input->request);
+				KfLowerIrql(irql);
+				function_40a4f7(device->node, &input->request, &event);
+				irql = KeRaiseIrqlToDpcLevel();
+				if (input->device == 0 || device->flags & 2)
 				{
-					KEVENT event;
-					INIT_EVENT(&event, 1, 0);
-					SET_CONTROL(&input->request, input->report, device->in_size, 2, 1, function_40a4e6, &event,
-						0xa1, 1, 0x100, device->interface_number, device->in_size);
-					device->node->function_40b4df(&input->request);
-					KfLowerIrql(irql);
-					function_40a4f7(device->node, &input->request, &event);
-					irql = KeRaiseIrqlToDpcLevel();
-					if (input->device == 0 || device->flags & 2)
-						goto gone;
-					if (input->request.status >= 0)
-						type->new_data(input);
+					result = 0x48f;
+					goto done;
 				}
-				SET_INTERRUPT(&input->request, input->in_endpoint, input->report, device->in_size, 2, 1, function_40a297, input);
-				device->errors = 0;
-				if (input->flags & 8)
-					device->node->function_40b4df(&input->request);
-				failed = 0;
-				*out = input;
+				if (input->request.status >= 0)
+					type->new_data(input);
 			}
+			SET_INTERRUPT(&input->request, input->in_endpoint, input->report, device->in_size, 2, 1, function_40a297, input);
+			device->errors = 0;
+			if (input->flags & 8)
+				device->node->function_40b4df(&input->request);
+			failed = 0;
+			*out = input;
+			goto done;
 		}
-		if (status < 0)
-			result = function_40b149(status);
 	}
+	result = function_40b149(status);
+done:
 	KfLowerIrql(irql);
 	if (failed)
-		function_40a85e(input);
+		function_40a85e(abandoned);
 	return result;
 }
 

@@ -219,6 +219,8 @@ struct s_ip_address               // in network order: the low byte is the first
 // @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
 // @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
 
+struct c_client { dword function_3a3a5f(long user); };
+
 struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 {
 	s_socket *next;
@@ -273,7 +275,6 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 
 	void function_3cd7e7(dword mask, dword bits);
 	s_socket *function_3dd8e5();
-	long waits() { return function_3dd8e5() != 0; }
 	__forceinline long closed_status() { return FAILED(status) ? status : NET_ERROR(0x274a); }
 
 	void set(dword bits) { function_3cd7e7(0xffffffff, bits); }
@@ -393,7 +394,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	byte unknown_acc[8];
 	word security_key_count;      // 0xad4
 	byte unknown_ad6[0xaec - 0xad6];
-	void *field_aec;              // 0xaec
+	c_client *client;             // 0xaec: the online library
 	byte unknown_af0[0xd1c - 0xaf0];
 	void *field_d1c;              // 0xd1c
 	byte unknown_d20[0xd30 - 0xd20];
@@ -576,7 +577,6 @@ extern "C"
 
 s_socket *__stdcall function_3cd748(dword handle);
 void __stdcall function_2d6426(dword milliseconds);
-dword __stdcall function_3a3a5f(long user);
 HANDLE __stdcall function_3cf8ae();
 long __stdcall function_3cf8fc(HANDLE disk);
 long __stdcall function_3cfb30(s_settings *settings);

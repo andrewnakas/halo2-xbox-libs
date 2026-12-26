@@ -737,17 +737,6 @@ void __stdcall function_3fb5a0(s_resource *resource)
 	resource->common -= 0x80000;
 }
 
-__forceinline dword add_reference(s_resource *resource)
-{
-	if (!(resource->common & 0xffff))
-	{
-		s_resource *parent = parent_of(resource);
-		if (parent != 0)
-			function_3fb600(parent);
-	}
-	return ++resource->common & 0xffff;
-}
-
 dword __stdcall function_3fb600(s_resource *resource)
 {
 	return add_reference(resource);
@@ -755,18 +744,7 @@ dword __stdcall function_3fb600(s_resource *resource)
 
 dword __stdcall function_3fb640(s_resource *resource)
 {
-	if ((resource->common & 0xffff) == 1)
-	{
-		s_resource *parent = parent_of(resource);
-		if (parent != 0)
-			function_3fb640(parent);
-		if (!(resource->common & 0x780000))
-		{
-			function_3fb520(resource);
-			return 0;
-		}
-	}
-	return --resource->common & 0xffff;
+	return release_reference(resource);
 }
 
 dword __stdcall function_3fb690(const s_surface *resource)

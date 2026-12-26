@@ -10,7 +10,9 @@ c_find::c_find(long hash_entries, long lookaside_entries, long threshold, bool a
 	if (is_power_of_two_32ee00(mask + 1) && threshold >= 0 && hash_entries >= 0x400 && get_shift_32edd0(hash_entries, &hash_mask)
 		&& lookaside_entries >= 0x80 && get_shift_32edd0(lookaside_entries, &lookaside_mask))
 	{
-		long size = hash_entries * sizeof(c_list) + lookaside_entries * sizeof(s_lookaside);
+		long hash_bytes = hash_entries * sizeof(c_list);
+		long lookaside_bytes = lookaside_entries * sizeof(s_lookaside);
+		long size = hash_bytes + lookaside_bytes;
 		hash_size = hash_entries;
 		hash_shift = 32 - hash_mask;
 		hash_mask = (1 << hash_mask) - 1;
@@ -34,8 +36,9 @@ c_find::c_find(long hash_entries, long lookaside_entries, long threshold, bool a
 				new (&hash[i]) c_list;
 			for (i = 0; i < lookaside_size; i++)
 			{
-				lookaside[i].address = -1;
-				lookaside[i].page = (c_page *)-1;
+				s_lookaside *entry = &lookaside[i];
+				entry->address = -1;
+				entry->page = (c_page *)-1;
 			}
 			page_count = 0;
 		}
@@ -148,7 +151,9 @@ bool c_find::walk_32d3f0(bool *is_active, void **address, c_cache *top_cache, lo
 		bool missed = !find_lookaside(start, &page);
 		if (missed)
 			page = top_cache->find_parent_page_32e340(start, this);
-		if (page != 0 && (page = page->find_page_32f2c0(start, &allocation, this, true)) != 0 && allocation.exact)
+		if (page == 0 || (page = page->find_page_32f2c0(start, &allocation, this, true)) == 0 || !allocation.exact)
+			result = false;
+		else
 		{
 			result = page->walk_32f5d0(&allocation, this);
 			if (result)
@@ -160,8 +165,6 @@ bool c_find::walk_32d3f0(bool *is_active, void **address, c_cache *top_cache, lo
 					missed = ((dword)start & ~page_mask) == ((dword)allocation.address & ~page_mask);
 			}
 		}
-		else
-			result = false;
 		if (missed && result)
 		{
 			insert_lookaside_32d1f0(start, page, page->version);
@@ -188,7 +191,9 @@ bool c_find::walk_32d3f0(bool *is_active, void **address, c_cache *top_cache, lo
 
 c_find::~c_find()
 {
-	long size = hash_size * sizeof(c_list) + lookaside_size * sizeof(s_lookaside);
+	long hash_bytes = hash_size * sizeof(c_list);
+	long lookaside_bytes = lookaside_size * sizeof(s_lookaside);
+	long size = hash_bytes + lookaside_bytes;
 	for (long i = 0; i < hash_size; i++)
 		hash[i].~c_list();
 	source->delete_area_329d30(hash, size, false);
@@ -273,7 +278,8 @@ void c_find::grow_32da70()
 		long new_hash_size = hash_size * 2;
 		long new_lookaside_size = lookaside_size * 2;
 		long new_hash_bytes = new_hash_size * sizeof(c_list);
-		long old_size = hash_size * sizeof(c_list) + lookaside_size * sizeof(s_lookaside);
+		long old_lookaside_bytes = lookaside_size * sizeof(s_lookaside);
+		long old_size = hash_size * sizeof(c_list) + old_lookaside_bytes;
 		long new_hash_shift;
 		long new_lookaside_shift;
 		if (is_power_of_two_32ee00(mask + 1) && new_hash_size > 0 && get_shift_32edd0(new_hash_size, &new_hash_shift)
@@ -283,7 +289,7 @@ void c_find::grow_32da70()
 			long i;
 			release_exclusive();
 			c_list *new_hash = (c_list *)source->new_area_329d80(mask, new_hash_bytes + new_lookaside_size * sizeof(s_lookaside), false);
-			s_lookaside *new_lookaside = (s_lookaside *)((byte *)new_hash + new_hash_bytes);
+			s_lookaside *new_lookaside = (s_lookaside *)(new_hash + new_hash_size);
 			if (new_hash != 0)
 			{
 				for (i = 0; i < new_hash_size; i++)
@@ -314,7 +320,7 @@ void c_find::grow_32da70()
 					{
 						while (list->first != 0)
 						{
-							c_page *page = (c_page *)((byte *)list->first - 0x10);
+							c_page *page = c_page::from_private_link(list->first);
 							c_list *target = get_list(page->address);
 							page->private_link.remove_32ee80(list);
 							page->private_link.insert_32eed0(target);
@@ -324,7 +330,7 @@ void c_find::grow_32da70()
 					{
 						while (list->first != 0)
 						{
-							c_page *page = (c_page *)((byte *)list->first - 0x18);
+							c_page *page = c_page::from_public_link(list->first);
 							c_list *target = get_list(page->address);
 							page->public_link.remove_32ee80(list);
 							page->public_link.insert_32eed0(target);

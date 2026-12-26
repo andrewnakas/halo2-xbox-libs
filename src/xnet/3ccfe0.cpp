@@ -285,9 +285,11 @@ long c_stack::function_3cd2a6(long, void *data, void *event)
 		return k_error_not_started;
 	long error = k_error_access;
 	dword count = 1;
-	dword user = field_aec != 0 ? function_3a3a5f(1) : 0;
+	dword user = client != 0 ? client->function_3a3a5f(1) : 0;
+	dword users[1];
+	users[0] = user;
 	if (user != 0)
-		error = function_3d915c(0, 0, 0, 0, 1, &user, &count, 0x18, 0, 0x80000000, data, event);
+		error = function_3d915c(0, 0, 0, 0, 1, users, &count, 0x18, 0, 0x80000000, data, event);
 	return error;
 }
 
@@ -696,6 +698,8 @@ long c_stack::function_3cd9f9(s_socket *socket, long send_size, long receive_siz
 		status = NET_ERROR(k_error_invalid);
 	else
 		socket->receive_size = receive_size;
+	if (FAILED(status) && send_size == 0)
+		return status;
 	return status;
 }
 
@@ -841,29 +845,29 @@ done:
 long c_stack::function_3cdcfa(s_fd_set *set, s_select_entry *entries, long count, dword events)
 {
 	long set_count = set != 0 ? set->count & 0xffff : 0;
-	for (long i = 0; i < set_count; i++, count++)
+	for (long i = 0; i < set_count; i++)
 	{
 		dword handle = set->sockets[i];
-		s_select_entry *entry = &entries[count];
-		entry->handle = handle;
-		entry->set = set;
-		entry->events = events;
+		long n = count + i;
+		entries[n].handle = handle;
+		entries[n].set = set;
+		entries[n].events = events;
 		long j;
-		for (j = 0; j < count; j++)
+		for (j = 0; j < n; j++)
 			if (entries[j].handle == handle)
 				break;
-		if (j == count)
+		if (j == n)
 		{
-			entry->all_events = events;
-			entry->socket = function_3cd748(handle);
-			if (entry->socket == 0)
+			entries[n].all_events = events;
+			entries[n].socket = function_3cd748(handle);
+			if (entries[n].socket == 0)
 				return GetLastError();
 		}
 		else
 		{
 			entries[j].all_events |= events;
-			entry->all_events = 0;
-			entry->socket = entries[j].socket;
+			entries[n].all_events = 0;
+			entries[n].socket = entries[j].socket;
 		}
 	}
 	return 0;
@@ -884,7 +888,10 @@ dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 		long waiting = socket->function_3dd8e5() != 0;
 		ready = socket->received_size ? 0x800 : 0;
 		ready |= socket->state >= 7 ? 0x8800 : 0;
-		ready |= waiting ? 0x2000 : 0;
+		if (wait < 0)
+			ready |= waiting ? 0x2000 : 0;
+		else
+			ready |= waiting ? 0x2000 : 0;
 		if (socket->flags & _socket_connected)
 		{
 			if (socket->sending_size < (dword)socket->send_size)
@@ -967,7 +974,6 @@ long c_stack::function_3cdf52(s_socket *socket, s_send_request *request)
 			kept->overlapped->status = status = k_status_pending;
 		}
 	}
-	done:
 	irql.lower();
 	return status;
 }
@@ -1068,17 +1074,21 @@ word __stdcall function_3ce184(word x)
 
 long c_stack::function_3ce193(s_socket *socket, dword mask, long timeout)
 {
-	
 	dword ready = function_3cddd8(socket, mask, 1);
-	if (ready & 0x10000) goto failed;
-		if (ready != 0)
-			return 0;
-		LARGE_INTEGER time;
-		time.QuadPart = (int64)timeout * -10000;
-		long status = KeWaitForSingleObject(&socket->event, (KWAIT_REASON)6, 1, 0, timeout != 0 ? &time : 0) != 0 ? NET_ERROR(0x274c) : 0;
-		socket->clear(0x1f800);
-		if (SUCCEEDED(status)) { failed: return socket->status; } return status;
-	
+	if (ready & 0x10000)
+		goto failed;
+	if (ready != 0)
+		return 0;
+	LARGE_INTEGER time;
+	time.QuadPart = (int64)timeout * -10000;
+	long status = KeWaitForSingleObject(&socket->event, (KWAIT_REASON)6, 1, 0, timeout != 0 ? &time : 0) != 0 ? NET_ERROR(0x274c) : 0;
+	socket->clear(0x1f800);
+	if (SUCCEEDED(status))
+	{
+failed:
+		return socket->status;
+	}
+	return status;
 }
 
 void c_stack::function_3ce216(s_socket *socket, void *data, dword status)
@@ -1157,43 +1167,70 @@ long c_stack::function_3ce35a(dword handle, long level, long option, const char 
 		{
 		case 0x80:
 			if (!(socket->flags & _socket_stream))
-				{ irql.lower(); error = k_error_protocol_option; goto out; }
+			{
+				irql.lower();
+				error = k_error_protocol_option;
+				goto bad;
+			}
 			socket->linger = *(const dword *)value;
 			break;
 		case 0x20:
 			if (socket->flags & (_socket_stream | _socket_raw))
-				{ irql.lower(); error = k_error_protocol_option; goto out; }
+			{
+				irql.lower();
+				error = k_error_protocol_option;
+				goto bad;
+			}
 			socket->change(0x20000, number ? 0x20000 : 0);
-			goto ok;
+			goto good;
 		case 4:
 			if ((socket->flags & 0x80000) && number)
-				{ irql.lower(); error = k_error_invalid; goto done; }
+			{
+				irql.lower();
+				error = k_error_invalid;
+				goto done;
+			}
 			socket->change(0x80000, number ? 0x80000 : 0);
-			goto ok;
+			goto good;
 		case -5:
 			if ((socket->flags & 0x100000) && number)
-				{ irql.lower(); error = k_error_invalid; goto out; }
+			{
+				irql.lower();
+				error = k_error_invalid;
+				goto bad;
+			}
 			socket->change(0x100000, number ? 0x100000 : 0);
-			goto ok;
+			goto good;
 		case ~0x80:
 			if (!(socket->flags & _socket_stream))
-				{ irql.lower(); error = k_error_protocol_option; goto out; }
+			{
+				irql.lower();
+				error = k_error_protocol_option;
+				goto bad;
+			}
 			socket->linger_on = number == 0;
 			break;
 		case 0x1001:
 			error = function_3cd9f9(socket, number, socket->receive_size);
 			if (FAILED(error))
-				{ irql.lower(); error = k_error_invalid; goto done; }
-			goto ok;
+			{
+				irql.lower();
+				error = k_error_invalid;
+				goto done;
+			}
+			goto good;
 		default:
-unsupported:
 			irql.lower();
 			error = k_error_protocol_option;
-			goto out2;
+			goto bad_default;
 		case 0x4001:
 			if (socket->flags & _socket_raw)
-				{ irql.lower(); error = k_error_protocol_option; goto out; }
-			if (size == 4 && value == field_aec)
+			{
+				irql.lower();
+				error = k_error_protocol_option;
+				goto bad;
+			}
+			if (size == 4 && (void *)value == client)
 				socket->set(0x2000000);
 			break;
 		case 0x1006:
@@ -1205,10 +1242,14 @@ unsupported:
 		case 0x1002:
 			error = function_3cd9f9(socket, socket->send_size, number);
 			if (FAILED(error))
-				{ irql.lower(); error = k_error_invalid; goto done; }
+			{
+				irql.lower();
+				error = k_error_invalid;
+				goto done;
+			}
 			break;
 		}
-ok:
+good:
 		irql.lower();
 		break;
 	}
@@ -1229,10 +1270,10 @@ bad_option:
 			break;
 		}
 		break;
-
-out2: ; out: ;
+bad_default: ;
+bad: ;
 	}
-out3: ; done:
+done:
 	socket->signature = k_socket_free;
 	if (report_error(error))
 		return -1;

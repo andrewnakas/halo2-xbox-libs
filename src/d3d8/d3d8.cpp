@@ -9,6 +9,7 @@
 // @with 3f5240.cpp
 // @with 3f6840.cpp
 // @with 3f7ca0.cpp
+// @with 3f90f0.cpp
 // @with 3fa5e0.cpp
 // @with 3fbc10.cpp
 #include "d3d8_lib.h"

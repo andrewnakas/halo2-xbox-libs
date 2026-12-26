@@ -102,9 +102,8 @@ long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources)
 		}
 	}
 	KfLowerIrql(irql);
-	KINTERRUPT *interrupt = &data_55f000.interrupts[index];
-	KeInitializeInterrupt(interrupt, (PKSERVICE_ROUTINE)function_40f07c, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
-	KeConnectInterrupt(interrupt);
+	KeInitializeInterrupt(&data_55f000.interrupts[index], (PKSERVICE_ROUTINE)function_40f07c, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
+	KeConnectInterrupt(&data_55f000.interrupts[index]);
 	host->shutdown.NotificationRoutine = function_40da66;
 	host->shutdown.Priority = 1;
 	InitializeListHead(&host->shutdown.ListEntry);
@@ -183,10 +182,11 @@ void s_pool_need::function_409463()
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
 	data_55f000.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
+	byte *end;
 	memset(memory, 0, size);
 	data_55f000.areas[0] = memory;
 	data_55f000.endpoints = 0;
-	byte *end = memory + size;
+	end = memory + size;
 	memory += 0x100;
 	data_55f000.field_2c = field_e;
 	data_55f000.isochronous_endpoints = 0;

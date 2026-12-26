@@ -560,9 +560,11 @@ SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 
 BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end)
 {
-	DWORD page_count, uncommitted_pages;
 	s_heap_block *first;
-	WORD previous_size, size;
+	DWORD uncommitted_pages;
+	WORD size;
+	WORD previous_size;
+	DWORD page_count;
 	SIZE_T committed;
 
 	page_count = ((BYTE *)end - (BYTE *)base) / PAGE;
@@ -585,21 +587,21 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 	segment->entry.previous_size = previous_size;
 	segment->entry.size = size;
 	segment->entry.flags = BLOCK_BUSY;
-	segment->entry.segment = index;
-	segment->signature = 0xffeeffee;
 	segment->flags = flags;
 	segment->heap = heap;
 	segment->base = base;
-	segment->first = first;
 	segment->end = (s_heap_block *)((BYTE *)base + page_count * PAGE);
+	segment->entry.segment = index;
+	segment->signature = 0xffeeffee;
+	segment->first = first;
 	segment->page_count = page_count;
 	segment->uncommitted_pages = uncommitted_pages;
 	if (uncommitted_pages != 0)
 		RtlpInsertUnCommittedPages(segment, (ULONG_PTR)uncommitted, uncommitted_pages * PAGE);
 	heap->segments[index] = segment;
 	first->previous_size = segment->entry.size;
-	segment->last = first;
 	first->flags = BLOCK_LAST;
+	segment->last = first;
 	first->segment = index;
 	RtlpInsertFreeBlock(heap, first, (s_heap_block *)uncommitted - first);
 	return TRUE;

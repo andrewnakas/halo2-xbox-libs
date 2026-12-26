@@ -252,7 +252,10 @@ class LtcgReferee:
         for r in range(a, a + n - 3):
             if r in self.i.rel:
                 out.append((r - a, 'abs', struct.unpack_from('<I', ours, r - a)[0], struct.unpack_from('<I', theirs, r - a)[0]))
+        table = {o for o, kind, x, t in out if a <= x < a + n}
         while k < n:
+            if k in table:  # a jump table, which stands behind the code
+                break
             i = next(listing.MD.disasm(ours[k:k + 16], a + k, 1), None)
             if i is None:
                 k += 1

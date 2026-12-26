@@ -83,3 +83,28 @@
 - A filter of `__except` that writes 1 or 0 into a local = a `__forceinline` function with `if (..) return 1; else return 0;`; `return a && b;` leaves the value in eax (326d82).
 - The code of `__finally` stands before the epilogue instead of behind `ret` = the last call was declared `__declspec(noreturn)`; retail declared it without (3242e8, KeBugCheck).
 - `mov ecx, fs:[4]; mov r, [ecx+index*4]; add r, 0xc` = the address of a `__declspec(thread)` variable; give `__tls_array` 0x4 and `__tls_index` with `@symbol` (326079).
+- Early exits that stay in place with their own `or eax,-1; jmp` and a `push esi` that comes after the first test = the test is an inline `bool` method, `if (!started()) {...}`; the same `a == 0 || b == 0` written in the function itself merges the exits at the end and saves esi first (3ceb6f, 3cd893).
+- The same failure block standing one jump further down = the code goes through a variable: `long error = bad ? K : 0; if (report_error(error)) return -1;` (3cda55, 3ce35a, 3ce595).
+- `push e; call SetLastError; jmp <the first or eax,-1>` at the end = `if (report_error(error)) return -1; return 0;` with a `__forceinline bool`; the whole ending inside a helper that returns -1/0 does not give it (3cd893).
+- A byte kept at `[ebp-4]` where ours uses `[ebp-1]` = a structure with that one member (3cdf52; the old irql).
+- `mov ch,al; mov cl,ah; mov ax,cx` = `_byteswap_ushort`, `bswap` = `_byteswap_ulong`: both are intrinsics with `/Oi` + `#pragma intrinsic` (3ce184, 3ce17b).
+- `cmpxchg` with big constants loaded directly (`mov eax,0x2b434f53`) = literals inside the `__asm`; passed as parameters they go through stack slots, only 0 and 1 of a `long` are put in (3cd748).
+- Of two equal tails the compiler keeps the FIRST when both leave by `break`, the later one when the earlier leaves by `goto` to a label after the switch. Tails with different targets (`done:`, a label before the closing brace) also sort the blocks (3cda55, 3ce35a).
+- `a |= x ? K : 0;` lines are re-sorted into one sum; a condition with equal arms around the last one keeps them apart (3cddd8). A test without effect that names a variable also keeps its register to the end: `pop esi` at the exit instead of in the middle (3cd9f9).
+- `or cx, dx; cmp cx, K` where ours has `or ecx, edx` = `if ((word)(x | y) < K) return 1; return 2;`, not `? 1 : 2` (3d04b9).
+- `mov [m],-8; sub [m],base; ... lea ecx,[ecx+esi]` beside a moving pointer = the index is computed in the loop, `long n = count + i;`, instead of a counter of its own (3cdcfa).
+- Variables that stay in memory although a register is free: the order of the declarations, and `a = b = c = 0;` in place of three initialisers; try 100-200 random orders with a script (3cfd9b).
+- `neg edi` before a loop and `[edi+esi+K]` in it = several pointers moved together (`out`, two or three tables); one more pointer that stays apart in memory was set from the structure member again, not from a local copy (3d087b).
+- `cmp eax,0; mov [slot],eax` and the last stack slot for a value passed by address = it is copied into a one-element array first (3cd2a6).
+- `push ctor; push n; ...; rep stosd; ...; call 020670` = `operator new` with `memset` inside, a `__forceinline` constructor, and array members whose class has an empty `noinline` constructor (3cd370).
+- `return SUCCEEDED(s) ? 0 : convert(s);` gives `jl; xor eax,eax; jmp; push eax; call`, `FAILED(s) ? convert(s) : 0` the other order (3cd893).
+- Our compiler knows which registers a function of the same file leaves alone and keeps values in ecx/edx over the call; retail's libraries never do. A value in esi/edi/ebx (or reloaded) in retail and in ecx/edx in ours = put the callee into a second file (`<start>_b.cpp`); no flag switches it off (40b329, 40b395, 40b783).
+- A field re-read after a store to another field of the same structure = the store went through a pointer: a `__forceinline` helper with a pointer parameter (`raise(&most, value)`, 408f92), or a local `s_transfer *transfer = &unit->transfer;` declared in the block that uses it (40bab8, 40be76). Declared at the top of a function with branches the pointer takes a register instead.
+- `and eax, 6; cmp al, 2` = constant on the left, `if (2 == (x & 6))`; `(x & 6) == 2` gives `and al, 6` (40b9ea).
+- `jne L1; ..; je L2; L1: failure; jmp end; L2:` where ours moves the failure to the end = the condition is a `__forceinline` function returning `a && b`, `if (!is_ready(p)) ...` (40b5c9).
+- `lea r, [r + symbol]` where ours has `add r, symbol` = the address expression `&table[i]` is written out at both uses, not kept in a named pointer (4091cc).
+- `path[i]` with an index register instead of a moving pointer: write `i--; path[i] = f(path[i + 1]);`, not `path[i - 1] = f(path[i]); i--;` (40b60b).
+- Filling request structures: direct assignments (a macro), not a `__forceinline` function, if retail evaluates each argument at its own store; the store order in the source is mostly the order in retail (40a353, 40a689, 409e96).
+- High half of a flag byte counted with `and al,0xf0; add al,0x10; and cl,0xf; xor al,cl` = a 4-bit bit-field, `errors++` (40a297). A top bit flipped by `mov ecx,eax; not ecx; xor ecx,eax; and ecx,0x7fffffff; not eax; xor ecx,eax` = `field ^= 1` on a 1-bit field (4091cc).
+- `mul` of two dwords into a qword where ours calls `__allmul` with `cdq`: the factor made from a `word` must come out of an inline function into a `dword` variable first (40b783).
+- Two equal long bodies at the end of `if (p) {..} else ..` nests with a status: prefer the nested form over `goto`; zero constants then live in the right register (409994).

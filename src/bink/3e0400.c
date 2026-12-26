@@ -71,11 +71,18 @@ static u32 data_56cfc4[8];
 static open_file data_56cfe4;
 
 #define ALWAYS -1
-#define OFFSET(movie, index) ((movie)->offsets[index] & ~1)
 #define BUFFER_PERCENT(movie) (((movie)->io.used + 1) * 100 / ((movie)->io.capacity + 1))
 #define TRACK_RATE(type) ((type) & 0xffff)
 #define TRACK_BITS(type) (((((type) >> 30) & 1) + 1) << 3)
 #define TRACK_CHANNELS(type) ((((type) >> 29) & 1) + 1)
+
+// where a frame starts: its entry without the key frame bit
+static __inline u32 frame_offset(u32 entry)
+{
+	u32 key = entry & 1;
+
+	return entry ^ key;
+}
 
 // a * b / c with 64 bits between
 static __inline u32 scale(u32 a, u32 b, u32 c)
@@ -288,9 +295,9 @@ static void go_to_frame_3e0820(s_movie *movie, u32 frame)
 		}
 	}
 	if (movie->preloaded != 0)
-		movie->frame_data = OFFSET(movie, frame) - OFFSET(movie, 0) + movie->preloaded;
+		movie->frame_data = frame_offset(movie->offsets[frame]) - frame_offset(movie->offsets[0]) + movie->preloaded;
 	else
-		movie->io.read_frame(&movie->io, frame, OFFSET(movie, frame), movie->frame_data, OFFSET(movie, frame + 1) - OFFSET(movie, frame));
+		movie->io.read_frame(&movie->io, frame, frame_offset(movie->offsets[frame]), movie->frame_data, frame_offset(movie->offsets[frame + 1]) - frame_offset(movie->offsets[frame]));
 	if (movie->sound_count != 0)
 		feed_sounds_3e0530(movie);
 	movie->frame = frame + 1;
@@ -583,7 +590,7 @@ failed:
 	else
 		simulate = 0;
 	if (in_memory)
-		movie->preloaded = (u8 *)name + OFFSET(movie, 0);
+		movie->preloaded = (u8 *)name + frame_offset(movie->offsets[0]);
 	else
 	{
 		movie->io_buffer_size = movie->io.buffer_size(&movie->io, movie->io_buffer_size);
@@ -594,7 +601,7 @@ failed:
 		}
 		if (flags & 0x2000)
 		{
-			size = movie->file_size - OFFSET(movie, 0) + 8;
+			size = movie->file_size - frame_offset(movie->offsets[0]) + 8;
 			movie->preloaded = (u8 *)allocate_3e0400(movie, size);
 			if (movie->preloaded == 0)
 			{
@@ -603,7 +610,7 @@ failed:
 				goto no_memory;
 			}
 			movie->io.set_buffer(&movie->io, 0, 0, movie->file_size + 8, simulate);
-			movie->io.read_frame(&movie->io, 0, OFFSET(movie, 0), movie->preloaded, size);
+			movie->io.read_frame(&movie->io, 0, frame_offset(movie->offsets[0]), movie->preloaded, size);
 			movie->io.close(&movie->io);
 			movie->io.time_1 = 0;
 		}

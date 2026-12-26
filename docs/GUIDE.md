@@ -58,7 +58,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 
 ## Libraries and flags known so far
 xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
-so small functions of other files must be visible, see `dsound_lib.h`). xnet, wmadec, xapi, xapilib: `/O1`-like code
+so small functions of other files must be visible, see `dsound_lib.h`). xnet: `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists,
+error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec, xapi, xapilib: `/O1`-like code
 (not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
 complete, classes in `xhv_lib.h`; from 337550 on the C codecs, `/O2` (checked on 337550, 337570 only). bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
@@ -67,6 +68,10 @@ complete, classes in `xhv_lib.h`; from 337550 on the C codecs, `/O2` (checked on
 helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread data, format strings), `crt_eh.h`, `crt_exception.h`.
 Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`). When you find the flags of a
 library, or of a part of it, correct this paragraph.
+
+XPP (4086c0..4117c0: USB host stack, host controller, input devices, memory units): `/O1 /Oi /Ob1`, C++, structures in `xpp_lib.h`. Only what is marked inline is inlined; the
+nodes of the device tree are a class with `__thiscall` members, almost everything else is `__stdcall`, small helpers `__fastcall`. Most small functions
+were in other source files than their callers (see the note on ecx/edx in IDIOMS), so a chunk here usually needs a `_b.cpp`.
 
 ## What the compiler does (VC 7.1, /O1)
 Everything here was measured. Add new facts (one line each, with an example address) to `docs/IDIOMS.md`; read it first.

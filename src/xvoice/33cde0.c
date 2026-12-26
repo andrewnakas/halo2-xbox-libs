@@ -197,6 +197,7 @@ word seekForward(byte *data, int read, int write, int size, int count, int *step
 	int passed;
 	int *step;
 	int last;
+	int rest;
 
 	if (read == write)
 		return 0xffff;
@@ -209,28 +210,32 @@ word seekForward(byte *data, int read, int write, int size, int count, int *step
 		step = steps;
 		do
 		{
-			int rest = size - read;
-			if (rest > *step)
-				read += *step;
-			else
+			
+			rest = size - read;
+			if (rest <= *step)
 			{
 				if (write > read)
 					return 0xffff;
 				read = *step - rest;
 				passed = 1;
 			}
+			else
+				read += *step;
 			step++;
 			if (passed && read > write)
 				return 0xffff;
 			if (read != 0)
-				last = data[read - 1];
+				last = data[read - 1] & 0x80;
 			else
-				last = data[size - 1];
-			last &= 0x80;
+				last = data[size - 1] & 0x80;
 			if (*step == 0 && last)
 				return 0xfffe;
-			if (write == read && last)
-				return 0xffff;
+			if (write == read)
+			{
+				if (last)
+					return 0xffff;
+				break;
+			}
 		} while (last);
 	}
 	return read;

@@ -46,7 +46,7 @@ typedef struct s_wmav_layout    // how a superframe is divided
 	word field_2;                // frames of a superframe
 	word field_4;
 	word field_6;
-	float field_8;
+	dword field_8;
 	word field_c;
 } s_wmav_layout;
 
@@ -172,11 +172,11 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	word field_14;                  // 0x14
 	word field_16;                  // 0x16
 	word field_18;                  // 0x18
-	byte unknown_1a[0x2];
+	byte unknown_1a[2];
 	dword field_1c;                 // 0x1c
 	int field_20;                   // 0x20
 	word field_24;                  // 0x24  3 nothing encoded yet, 1 running, 2 flushed
-	byte unknown_26[0x2];
+	byte unknown_26[2];
 	int ready;                      // 0x28
 	int field_2c;                   // 0x2c  the caller wants the samples back
 	dword field_30;                 // 0x30
@@ -189,7 +189,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int header_bits;                // 0x4c
 	int field_50;                   // 0x50  width of the packet number
 	word packet_number;             // 0x54
-	byte unknown_56[0x2];
+	byte unknown_56[2];
 	int field_58;                   // 0x58  width of the superframe count
 	int field_5c;                   // 0x5c
 	int field_60;                   // 0x60
@@ -209,7 +209,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_4614;                 // 0x4614
 	int field_4618;                 // 0x4618
 	word field_461c;                // 0x461c
-	byte unknown_461e[0x2];
+	byte unknown_461e[2];
 	int field_4620;                 // 0x4620  samples of a superframe
 	int field_4624;                 // 0x4624
 	int field_4628;                 // 0x4628
@@ -222,14 +222,14 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	void *field_4644;               // 0x4644
 	void *field_4648;               // 0x4648
 	void *field_464c;               // 0x464c
-	byte unknown_4650[0x4];
+	byte unknown_4650[4];
 	void *field_4654;               // 0x4654
 	void *field_4658;               // 0x4658
 	void *field_465c;               // 0x465c
 	void *field_4660;               // 0x4660
 	void *field_4664;               // 0x4664
 	void *field_4668;               // 0x4668
-	byte unknown_466c[0x4];
+	byte unknown_466c[4];
 	int field_4670;                 // 0x4670
 	byte unknown_4674[0x50];
 	void *rate_control;             // 0x46c4
@@ -242,8 +242,8 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_4724;                 // 0x4724
 	int field_4728;                 // 0x4728
 	float field_472c;               // 0x472c
-	byte unknown_4730[0x8];
-	int input_size;                 // 0x4738  samples, history included
+	byte unknown_4730[8];
+	dword input_size;                // 0x4738  samples, history included
 	dword input_count;              // 0x473c
 	int field_4740;                 // 0x4740
 	int history;                    // 0x4744  samples kept in front of the input
@@ -281,11 +281,10 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int min_lag;                    // 0x593c
 	float field_5940;               // 0x5940
 	float field_5944;               // 0x5944
-	float field_5948;               // 0x5948
-	float field_594c[4];            // 0x594c
+	float field_5948[5];           // 0x5948
 	float field_595c;               // 0x595c
 	void *field_5960;               // 0x5960
-	byte unknown_5964[0x4];
+	byte unknown_5964[4];
 	void *field_5968;               // 0x5968
 	byte *field_596c;               // 0x596c
 	void *field_5970;               // 0x5970
@@ -296,7 +295,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_5984;                 // 0x5984
 	float *field_5988;              // 0x5988
 	float field_598c;               // 0x598c
-	byte unknown_5990[0x4];
+	byte unknown_5990[4];
 	int field_5994;                 // 0x5994  max_lag + 8
 	byte field_5998[0x17b8];        // 0x5998  state of the excitation search
 	void *field_7150;               // 0x7150
@@ -308,21 +307,21 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_7168;                 // 0x7168
 	word field_716c;                // 0x716c
 	byte field_716e;                // 0x716e
-	byte unknown_716f[0x1];
+	byte unknown_716f[1];
 	int field_7170;                 // 0x7170
 	word field_7174;                // 0x7174
 	word field_7176;                // 0x7176
 	float field_7178;               // 0x7178
 	float field_717c;               // 0x717c
 	word field_7180;                // 0x7180
-	byte unknown_7182[0x2];
+	byte unknown_7182[2];
 	s_wmav_encoder_functions music; // 0x7184
 	void *music_encoder;            // 0x719c
 	int field_71a0;                 // 0x71a0
 	word field_71a4;                // 0x71a4
-	byte unknown_71a6[0x2];
+	byte unknown_71a6[2];
 	int field_71a8;                 // 0x71a8
-	byte unknown_71ac[0x2];
+	byte unknown_71ac[2];
 	word field_71ae;                // 0x71ae
 	byte unknown_71b0[0x2000];
 	int field_91b0[32];             // 0x91b0
@@ -331,12 +330,12 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	dword field_9244;               // 0x9244  samples of a superframe
 	int field_9248;                 // 0x9248
 	int field_924c;                 // 0x924c
-	byte unknown_9250[0x4];
+	byte unknown_9250[4];
 	void *real_fft;                 // 0x9254
 	void *complex_fft;              // 0x9258
 	s_wmav_time_stamp *time_stamps; // 0x925c
 	word time_stamp_count;          // 0x9260
-	byte unknown_9262[0x6];
+	byte unknown_9262[6];
 	int64 superframe_times[0x640];  // 0x9268
 } s_wmav_encoder;
 
@@ -375,17 +374,17 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	void *field_8c;                 // 0x8c
 	dword field_90;                 // 0x90
 	int field_94;                   // 0x94
-	byte unknown_98[0x4];
+	byte unknown_98[4];
 	word field_9c;                  // 0x9c  width of the packet number
 	word packet_number;             // 0x9e
 	word field_a0;                  // 0xa0  packet number of the last packet
 	word field_a2;                  // 0xa2  width of the superframe count
 	int field_a4;                   // 0xa4
 	word field_a8;                  // 0xa8  width of the count of left over bits
-	byte unknown_aa[0x2];
+	byte unknown_aa[2];
 	dword field_ac;                 // 0xac
 	word field_b0;                  // 0xb0
-	byte unknown_b2[0x2];
+	byte unknown_b2[2];
 	int field_b4;                   // 0xb4
 	dword bits_used;                // 0xb8
 	dword field_bc;                 // 0xbc  bits to skip in the next packet
@@ -394,24 +393,24 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	dword field_c8;                 // 0xc8
 	word field_cc;                  // 0xcc
 	word field_ce;                  // 0xce
-	byte unknown_d0[0x6];
+	byte unknown_d0[6];
 	word field_d6;                  // 0xd6
-	byte unknown_d8[0x2];
+	byte unknown_d8[2];
 	short mode_tree[25];            // 0xda
 	word order;                     // 0x10c
-	byte unknown_10e[0x2];
+	byte unknown_10e[2];
 	float **field_110;              // 0x110
 	float **field_114;              // 0x114
 	float field_118[16];            // 0x118
 	float field_158[16];            // 0x158
-	byte unknown_198[0x4];
+	byte unknown_198[4];
 	word field_19c;                 // 0x19c
 	word field_19e;                 // 0x19e
 	word field_1a0;                 // 0x1a0
 	word field_1a2;                 // 0x1a2
 	int max_lag;                    // 0x1a4
 	int min_lag;                    // 0x1a8
-	byte unknown_1ac[0x2];
+	byte unknown_1ac[2];
 	word field_1ae;                 // 0x1ae
 	word field_1b0;                 // 0x1b0
 	word field_1b2;                 // 0x1b2
@@ -425,7 +424,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	short field_1d4;                // 0x1d4
 	short field_1d6;                // 0x1d6
 	short field_1d8;                // 0x1d8
-	byte unknown_1da[0x2];
+	byte unknown_1da[2];
 	float *field_1dc;               // 0x1dc
 	int field_1e0;                  // 0x1e0
 	byte unknown_1e4[0x16];
@@ -444,17 +443,17 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	int sample_count;               // 0x280
 	int field_284;                  // 0x284
 	word field_288;                 // 0x288
-	byte unknown_28a[0x2];
+	byte unknown_28a[2];
 	int field_28c;                  // 0x28c
 	word field_290;                 // 0x290
 	word field_292;                 // 0x292
 	float field_294;                // 0x294
 	word field_298;                 // 0x298
-	byte unknown_29a[0x6];
+	byte unknown_29a[6];
 	dword field_2a0[0x307];         // 0x2a0
-	byte unknown_ebc[0x4];
+	byte unknown_ebc[4];
 	byte field_ec0;                 // 0xec0
-	byte unknown_ec1[0x3];
+	byte unknown_ec1[3];
 	int field_ec4;                  // 0xec4
 	int field_ec8;                  // 0xec8
 	float field_ecc;                // 0xecc
@@ -462,7 +461,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	float field_ed4[32];            // 0xed4
 	short *field_f54;               // 0xf54
 	word field_f58;                 // 0xf58
-	byte unknown_f5a[0x2];
+	byte unknown_f5a[2];
 	void *music_decoder;            // 0xf5c
 	int field_f60;                  // 0xf60
 	int field_f64;                  // 0xf64
@@ -476,7 +475,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	int field_f9c;                  // 0xf9c
 	int field_fa0;                  // 0xfa0
 	s_wmav_decoder_functions functions;// 0xfa4
-	byte unknown_fc4[0x4];
+	byte unknown_fc4[4];
 } s_wmav_decoder;
 
 // memory
@@ -487,7 +486,7 @@ void prvInsertBits(byte *to, int position, dword value, int count);
 void prvMoveBits(byte *to, int to_position, const byte *from, int from_position, int count);
 dword prvExtractBits(const byte *from, int position, int count);
 // tables
-const s_wmav_rate *prvGetRateEntry(dword samples_per_second, word channels, dword bytes_per_second);
+const s_wmav_rate *prvGetRateEntry(dword samples_per_second, int channels, dword bytes_per_second);
 const s_wmav_mode_tree *prvGetSpeechModeTreeInfo(dword samples_per_second, dword bytes_per_second, int mode);
 const s_wmav_postfilter *prvGetPostfilterInfo(dword samples_per_second, dword bytes_per_second, int mode);
 HRESULT prvCheckFormat(s_wmav_format *format);

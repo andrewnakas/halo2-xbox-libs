@@ -49,6 +49,7 @@ inline void list_insert_head(s_list *list, s_list *entry)
 
 #define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))
 void __stdcall function_379c60(s_list *entry);
+s_list *__stdcall list_remove_379c60(s_list *entry);   // the same function; its callers use that the entry stays in eax
 
 // ---- locks
 
@@ -415,6 +416,7 @@ public:
 	dword field_24;
 
 	c_signal_processor(long kind);
+	void *operator new(unsigned int size) { return function_37d952(object_tag, size, 1); }
 	void function_383c46();
 	void function_383c74(dword reserved);
 	void function_383d27(const struct s_block *blocks, dword count, dword *offset);
@@ -601,14 +603,35 @@ public:
 };
 extern c_shared_heap *data_38710c;
 
+// a count that stands in the table of the library's statistics
+struct s_statistic
+{
+	dword *value;
+	s_statistic(dword *address) : value(address) {}
+};
+
 struct s_voice_registers                       // 0x80 bytes, a voice as the processor keeps it
 {
-	dword field_00[32];
+	volatile dword field_00[32];
 };
 extern s_voice_registers *data_3872b0;
 
 struct s_voice_timer;
 class c_hardware_voice;
+
+// `mov edx,value; mov ecx,p; mov eax,[ecx]; again: cmpxchg [ecx],edx; jne again`: puts in the value, returns the old one
+inline dword exchange(volatile dword *p, dword value)
+{
+	__asm
+	{
+		mov edx, value
+		mov ecx, p
+		mov eax, [ecx]
+	again:
+		cmpxchg [ecx], edx
+		jne again
+	}
+}
 
 // @symbol ??_7c_processor@@6Bc_object@@@ 0x417200
 // @symbol ??_7c_processor@@6Bc_hardware@@@ 0x4171fc
@@ -730,7 +753,7 @@ struct s_reverb_program          // 0x220 bytes, the state of the reverb effect
 		{
 			dword taps[5];        // 0x118, in samples, as all up to 0x164
 			dword tap;            // 0x12c
-			dword pairs[4][2];    // 0x130
+			struct { dword first, second; } pairs[4];   // 0x130
 			dword field_150[4];
 			dword field_160;
 			long signs[4][2];     // 0x164, from here on 24-bit fractions
@@ -756,6 +779,8 @@ public:
 	void function_3832d2(float seconds);
 	void function_38336c(float diffusion);
 	void function_3833e9();
+	void function_383436(long volume, long high_volume, float frequency, float rate, float *a, float *b);
+	void function_3835e0(s_reverb_filter *out, dword samples, float decay, float ratio, float frequency);
 	void function_38357f(long volume, float frequency);
 	void function_3837ba(float decay, float ratio, float frequency);
 	void function_3838a4(const s_reverb *reverb, s_reverb_program *program);
@@ -851,6 +876,14 @@ public:
 	dword function_37f425(dword bytes);
 	dword function_37f43e(dword samples);
 	void function_380a5e();
+	void function_380ae6(dword *bins, dword *more_bins);
+	void function_380b97(dword *volumes);
+	void function_380deb(dword *pitch);
+	void function_380e6d(byte *list, c_hardware_voice **after);
+	void function_380ee1(long report);
+	void function_3810bd();
+	void function_3812e0(const s_voice_3d *voice, const s_voice_3d_result *result);
+	void function_381e2a();
 	void function_381122();
 	void function_3811a6();
 	HRESULT function_3811fa(dword flags);
@@ -966,8 +999,19 @@ public:
 	HRESULT function_37ffa6(const void *packet);
 	HRESULT function_380074(dword);
 	virtual ~c_hardware_stream();
-	void function_37f460();
-	void function_37f51f();
+	long function_37f460();
+	HRESULT function_37f51f(dword flags);
+	void function_37f5eb();
+	dword function_37f618(dword part, s_stream_packet *packet);
+	void function_37f77b(dword part);
+	void function_37f850(s_stream_packet *packet, dword status);
+	void function_37f89c();
+	long function_37fa09(dword part);
+	void function_37fa70(s_list *list, dword status);
+	void function_37fae6();
+	void function_37fb3b(dword part, dword status);
+	void function_37fcde();
+	dword function_37fcee();
 	virtual HRESULT set_format();
 	virtual dword poll();
 	virtual long start_timer(dword index, qword time, dword value);

@@ -149,7 +149,7 @@ void __stdcall function_3f5640(dword value)
 void __stdcall function_3f56c0(dword value)
 {
 	s_device *device = data_407488;
-	if (device->field_784 == 0)
+	if (device->pixel_shader == 0)
 	{
 		push_dword *push = begin_push(device);
 		*push++ = 0x400a60;
@@ -434,7 +434,7 @@ void __stdcall function_3f5d20(dword stage, dword value)
 void __stdcall function_3f5e30(dword stage, dword type, dword value)
 {
 	s_device *device = data_407488;
-	dword unit = device->field_784 != 0 ? stage : stage + 1;
+	dword unit = device->pixel_shader != 0 ? stage : stage + 1;
 	if (unit & 3)
 	{
 		push_dword *push = begin_push(device);
@@ -496,7 +496,7 @@ struct s_six { dword values[6]; };
 
 push_dword *__stdcall function_3f5ff0(push_dword *push, s_device *device)
 {
-	dword stage = device->field_784 != 0;
+	dword stage = device->pixel_shader != 0;
 	for (dword method = 0x181b68; method <= 0x181be8; method += 0x40, stage++)
 	{
 		push[0] = method;

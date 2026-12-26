@@ -1061,6 +1061,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					ticket_count = task->ticket_count;
 					memcpy(tickets, task->tickets, ticket_count * sizeof(tickets[0]));
 					task->ticket_count = 0;
+					result = 0;
 					for (i = 0; i < 16; i++)
 					{
 						dword id = services[i].id;
@@ -1070,11 +1071,16 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							dword address;
 							if (function_3cd316(its, id, &address) != 0)
 							{
-								task->status = 0x8015190e;
-								goto done;
+								result = 0x8015190e;
+								break;
 							}
 							services[i].address = address;
 						}
+					}
+					if (FAILED(result))
+					{
+						task->status = result;
+						break;
 					}
 					qword ids[4];
 					for (i = 0; i < 4; i++)
@@ -1288,7 +1294,6 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 				{
 					function_2d61cb(logon->event);
 					task->status = 0x1513f1;
-					break;
 				}
 				memcpy(users, task->users, sizeof(users));
 				online_users = users;

@@ -218,16 +218,61 @@ void c_audio_file::function_3873e4()
 
 HRESULT __stdcall c_audio_file::function_3873fa()
 {
-HRESULT result = 0;
-dword read;
-function_3873e4();
-RtlEnterCriticalSection(&lock);
-buffer_position = 0; wanted_position = 0; if (callback == 0) {
-SetFilePointer(file, 0, 0, 0); overlapped.offset = 0; overlapped.offset_high = 0;
-int ok = ReadFile(file, buffer, buffer_size, &read, is_asynchronous ? &overlapped : 0); if (!ok && !is_asynchronous) {RtlLeaveCriticalSection(&lock); return HRESULT_FROM_WIN32(GetLastError());}
- if (is_asynchronous) { ok = GetOverlappedResult(file, &overlapped, &read, 1); if (!ok) {RtlLeaveCriticalSection(&lock); return HRESULT_FROM_WIN32(GetLastError());} }
- }
-if (function_3880de(&stream, this) != 0) {result = 0x80004005; RtlLeaveCriticalSection(&lock); return result;} if (function_388aa9(stream) != 0) {result = 0x80004005; RtlLeaveCriticalSection(&lock); return result;} if (function_38812a(stream, &info) != 0) {result = 0x80004005; RtlLeaveCriticalSection(&lock); return result;} if (info.is_protected != 0) {result = 0x80004005; RtlLeaveCriticalSection(&lock); return result;} needs_block = 1;RtlLeaveCriticalSection(&lock); return result;
+	HRESULT result = 0;
+	dword read;
+
+	function_3873e4();
+	RtlEnterCriticalSection(&lock);
+	buffer_position = 0;
+	wanted_position = 0;
+	if (callback == 0)
+	{
+		SetFilePointer(file, 0, 0, 0);
+		overlapped.offset = 0;
+		overlapped.offset_high = 0;
+		int ok = ReadFile(file, buffer, buffer_size, &read, is_asynchronous ? &overlapped : 0);
+		if (!ok && !is_asynchronous)
+		{
+			RtlLeaveCriticalSection(&lock);
+			return HRESULT_FROM_WIN32(GetLastError());
+		}
+		if (is_asynchronous)
+		{
+			ok = GetOverlappedResult(file, &overlapped, &read, 1);
+			if (!ok)
+			{
+				RtlLeaveCriticalSection(&lock);
+				return HRESULT_FROM_WIN32(GetLastError());
+			}
+		}
+	}
+	if (function_3880de(&stream, this) != 0)
+	{
+		result = 0x80004005;
+		RtlLeaveCriticalSection(&lock);
+		return result;
+	}
+	if (function_388aa9(stream) != 0)
+	{
+		result = 0x80004005;
+		RtlLeaveCriticalSection(&lock);
+		return result;
+	}
+	if (function_38812a(stream, &info) != 0)
+	{
+		result = 0x80004005;
+		RtlLeaveCriticalSection(&lock);
+		return result;
+	}
+	if (info.is_protected != 0)
+	{
+		result = 0x80004005;
+		RtlLeaveCriticalSection(&lock);
+		return result;
+	}
+	needs_block = 1;
+	RtlLeaveCriticalSection(&lock);
+	return result;
 }
 
 HRESULT __stdcall function_387503(c_audio_file *file, const s_packet *packet)
@@ -452,26 +497,28 @@ HRESULT __stdcall c_audio_file::function_387a4b(const s_packet *in, const s_pack
 		if (list_is_empty(&free_packets))
 		{
 			result = 0x8007000e;
-leave:
 			RtlLeaveCriticalSection(&lock);
-			return result;
 		}
-		s_queued_packet *entry = (s_queued_packet *)free_packets.Blink;
-		list_remove(&entry->link);
-		queued_count++;
-		entry->owner = this;
-		entry->packet = *out;
-		if (list_is_empty(&queued_packets))
+		else
 		{
+			s_queued_packet *entry = (s_queued_packet *)free_packets.Blink;
+			list_remove(&entry->link);
+			queued_count++;
+			entry->owner = this;
+			entry->packet = *out;
+			if (!list_is_empty(&queued_packets))
+			{
+				list_insert_last(&queued_packets, &entry->link);
+				RtlLeaveCriticalSection(&lock);
+				if (out->status)
+					*out->status = 0x8000000a;
+				return 0;
+			}
 			list_insert_last(&queued_packets, &entry->link);
-			result = 0;
-			goto leave;
+			RtlLeaveCriticalSection(&lock);
+			return 0;
 		}
-		list_insert_last(&queued_packets, &entry->link);
-		RtlLeaveCriticalSection(&lock);
-		if (out->status)
-			*out->status = 0x8000000a;
-		return 0;
+		return result;
 	}
 	result = function_3875f3(buffer, buffer_size, 0, 0);
 	if (FAILED(result))

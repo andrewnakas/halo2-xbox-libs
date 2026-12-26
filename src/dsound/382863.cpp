@@ -26,17 +26,14 @@ HRESULT c_hardware_buffer::function_382863(dword *in)
 	if ((flags & 3) == 3)
 	{
 		if (mode == 0)
-			result = function_3811fa(flags & ~0x44);
-		else if (mode == 1)
-			result = function_3811fa(flags & ~0x40 | 4);
-		else if (mode == 2)
-			result = function_3811fa(flags & ~4 | 0x40);
-		else
-			result = 0x80004005;
+			return function_3811fa(flags & ~0x44);
+		if (mode == 1)
+			return function_3811fa(flags & ~0x40 | 4);
+		if (mode == 2)
+			return function_3811fa(flags & ~4 | 0x40);
+		return 0x80004005;
 	}
-	else
-		result = mode;
-	return result;
+	return mode;
 }
 
 HRESULT c_hardware_buffer::function_3828d6(dword *status)
@@ -44,7 +41,10 @@ HRESULT c_hardware_buffer::function_3828d6(dword *status)
 	dword state = flags;
 	if ((state & 3) == 3)
 	{
-		*status = (state & 0x444) ? 2 : 1;
+		if (state & 0x444)
+			*status = 2;
+		else
+			*status = 1;
 		if (state & 0x200)
 			*status |= 4;
 	}
@@ -160,10 +160,11 @@ HRESULT c_hardware_buffer::function_382b7e()
 	{
 		function_3808be(&flags, 0x100);
 		pages = processor->pages.function_3806be(settings->data, settings->size);
-		result = HRESULT_FROM_POINTER(pages);
-		if (SUCCEEDED(result))
-			function_3824ee(settings->play_start);
+		if (!pages)
+			result = 0x8007000e;
 		else
+			function_3824ee(settings->play_start);
+		if (FAILED(result))
 			function_382560();
 	}
 	return result;
@@ -421,8 +422,8 @@ void c_hardware_buffer::handle(dword message, dword value)
 // ---- the reverb
 
 struct s_comb { float volume, base, delay, line, slope; };
-extern float data_3869e0;         // 8388608
-extern float data_3869e4;         // 65536
+const float data_3869e0 = 8388608.0f;
+const float data_3869e4 = 65536.0f;
 extern s_comb data_3869e8[4];
 extern float data_386a38[4][2];
 extern float data_386a68[2][4];
@@ -464,7 +465,7 @@ void c_reverb_converter::function_3831b5(float time)
 	float factor = time < 2.5f ? (time - 0.8f) * 0.588235259f : 1.0f;
 	for (long i = 0; i < 4; i++)
 		for (long j = 0; j < 2; j++)
-			program->pairs[i][j] = function_379d4b(factor * data_386a68[j][i] * 24000.0f);
+			(&program->pairs[i].first)[j] = function_379d4b(factor * data_386a68[j][i] * 24000.0f);
 	program->field_160 = function_379d4b(factor * 24000.0f);
 }
 
@@ -481,9 +482,9 @@ void c_reverb_converter::function_38327c(float seconds)
 
 void c_reverb_converter::function_38329a(float volume)
 {
-	volume *= data_3869e4;
-	program->field_19c = function_379d4b(volume);
-	program->field_1a0 = function_379d4b(volume);
+	float factor = volume * data_3869e4;
+	program->field_19c = function_379d4b(factor);
+	program->field_1a0 = function_379d4b(factor);
 }
 
 void c_reverb_converter::function_3832d2(float seconds)
@@ -520,7 +521,7 @@ void c_reverb_converter::function_3833e9()
 }
 
 // the two coefficients of a low-pass filter with a volume at 0 Hz and one at a given frequency
-void __stdcall function_383436(long volume, long high_volume, float frequency, float rate, float *a, float *b)
+void c_reverb_converter::function_383436(long volume, long high_volume, float frequency, float rate, float *a, float *b)
 {
 	double angle = frequency / rate * 6.283185482f;
 	if (volume <= -10000)
@@ -551,16 +552,18 @@ void __stdcall function_383436(long volume, long high_volume, float frequency, f
 
 long __stdcall function_3834f3(long volume, long high_volume, float frequency, float rate)
 {
+	long result = 0;
 	if (volume > -10000 && high_volume != 0)
 	{
 		double c = cos(frequency / rate * 6.283185482f);
 		double high = function_383167(high_volume * 2);
 		float pole = (float)((1.0 - c * high - sqrt(2.0 * ((1.0 - c) * high) - (1.0 - c * c) * high * high)) / (1.0 - high));
 		if (pole >= 1.0f)
-			return 0xffff;
-		return function_379d4b(pole * data_3869e4);
+			result = 0xffff;
+		else
+			result = function_379d4b(pole * data_3869e4);
 	}
-	return 0;
+	return result;
 }
 
 void c_reverb_converter::function_38357f(long volume, float frequency)
@@ -571,10 +574,11 @@ void c_reverb_converter::function_38357f(long volume, float frequency)
 	program->filters[0].field_8 = function_379d4b(b * data_3869e0);
 }
 
-void __stdcall function_3835e0(s_reverb_filter *out, dword samples, float decay, float ratio, float frequency)
+void c_reverb_converter::function_3835e0(s_reverb_filter *out, dword samples, float decay, float ratio, float frequency)
 {
 	float a, b;
-	float volume = samples * 4.1667e-05f / decay * -6000.0f;
+	float volume = samples * (1.0f / 24000.0f);
+	volume = volume / decay * -6000.0f;
 	long low = function_379d4b(volume);
 	if (ratio < 1.0f)
 		volume /= ratio;
@@ -587,7 +591,7 @@ void __stdcall function_3835e0(s_reverb_filter *out, dword samples, float decay,
 void __stdcall function_38368b(float distance, float room_rolloff, float hf_reference, const s_voice_reverb *reverb, long *a, long *b, long *c, long *d)
 {
 	const s_voice_reverb_values *values = &reverb->values;
-	float level = distance * values->field_10 * room_rolloff;
+	distance = distance * values->field_10 * room_rolloff;
 	float obstruction = values->field_14 * values->field_18;
 	float occlusion = *(long *)&values->field_1c * values->field_20;
 	*a = function_379d4b(obstruction + occlusion) + values->field_0;
@@ -599,13 +603,13 @@ void __stdcall function_38368b(float distance, float room_rolloff, float hf_refe
 	else if (high > 0)
 		high = 0;
 	float room = occlusion;
-	if (level > 1.0f)
+	if (distance > 1.0f)
 	{
 		long volume;
-		if (level <= 1e-05f)
+		if (distance <= 1e-05f)
 			volume = -10000;
 		else
-			volume = function_379d4b((float)log10(level) * 2000.0f);
+			volume = function_379d4b((float)log10(distance) * 2000.0f);
 		room = volume + occlusion;
 	}
 	*b = function_379d4b(room) + values->field_8;
@@ -640,24 +644,23 @@ void c_reverb_converter::function_3837ba(float decay, float ratio, float frequen
 
 void c_reverb_converter::function_3838a4(const s_reverb *reverb, s_reverb_program *to)
 {
-	const s_reverb_values *values = &reverb->values;
 	long i, j;
 	dword k;
 	program = to;
-	float diffusion = values->field_24 * 0.01f;
-	float time = (2.0f - values->field_28 * 0.01f) * ((values->field_c - 1.0f) * 5.0f);
+	float diffusion = reverb->values.field_24 * 0.01f;
+	float time = (2.0f - reverb->values.field_28 * 0.01f) * ((reverb->values.field_c - 1.0f) * 5.0f);
 	if (time < 1.0f)
 		time = 1.0f;
 	if (time > 60.0f)
 		time = 60.0f;
 	function_3833e9();
-	function_38357f(values->field_4, values->field_2c);
-	function_383243(function_383167(values->field_14 + values->field_0));
-	function_38327c(values->field_18);
-	function_38329a(function_383167(values->field_1c + values->field_0));
-	function_3832d2(values->field_20);
+	function_38357f(reverb->values.field_4, reverb->values.field_2c);
+	function_383243(function_383167(reverb->values.field_14 + reverb->values.field_0));
+	function_38327c(reverb->values.field_18);
+	function_38329a(function_383167(reverb->values.field_1c + reverb->values.field_0));
+	function_3832d2(reverb->values.field_20);
 	function_3831b5(time);
-	function_3837ba(values->field_c, values->field_10, values->field_2c);
+	function_3837ba(reverb->values.field_c, reverb->values.field_10, reverb->values.field_2c);
 	function_38336c(diffusion);
 
 	// everything in units of four samples, no line longer than its memory
@@ -665,9 +668,8 @@ void c_reverb_converter::function_3838a4(const s_reverb *reverb, s_reverb_progra
 		program->lines[k].end = (program->lines[k].end + 1) & ~3;
 	for (i = 0; i < 5; i++)
 		program->taps[i] = (program->taps[i] + 1) & ~3;
-	for (i = 0; i < 4; i++)
-		for (j = 0; j < 2; j++)
-			program->pairs[i][j] = (program->pairs[i][j] + 1) & ~3;
+	for (i = 0; i < 8; i++)
+		(&program->pairs[0].first)[i] = ((&program->pairs[0].first)[i] + 1) & ~3;
 	program->tap = (program->tap + 1) & ~3;
 	for (i = 0; i < 4; i++)
 		program->field_150[i] = (program->field_150[i] + 1) & ~3;
@@ -681,20 +683,20 @@ void c_reverb_converter::function_3838a4(const s_reverb *reverb, s_reverb_progra
 	dword previous = 0;
 	for (i = 0; i < 4; i++)
 	{
-		dword last = program->pairs[i][1];
-		dword longest = program->pairs[i][0] > last ? program->pairs[i][0] : program->pairs[i][1];
+		dword last = program->pairs[i].second;
+		dword longest = program->pairs[i].first > program->pairs[i].second ? program->pairs[i].first : program->pairs[i].second;
 		if (longest - previous > program->lines[i].end)
 		{
 			float scale = (float)program->lines[i].end / (float)(longest - previous);
-			program->pairs[i][0] = function_379d4b((float)(program->pairs[i][0] - previous) * scale);
-			program->pairs[i][1] = function_379d4b((float)(program->pairs[i][1] - previous) * scale);
+			program->pairs[i].first = function_379d4b((float)(program->pairs[i].first - previous) * scale);
+			program->pairs[i].second = function_379d4b((float)(program->pairs[i].second - previous) * scale);
 			for (j = 0; j < 2; j++)
-				program->pairs[i][j] = (program->pairs[i][j] + 1) & ~3;
+				(&program->pairs[i].first)[j] = ((&program->pairs[i].first)[j] + 1) & ~3;
 		}
 		else
 		{
-			program->pairs[i][0] -= previous;
-			program->pairs[i][1] -= previous;
+			program->pairs[i].first -= previous;
+			program->pairs[i].second -= previous;
 		}
 		previous = last;
 	}
@@ -703,20 +705,19 @@ void c_reverb_converter::function_3838a4(const s_reverb *reverb, s_reverb_progra
 			program->field_150[i] = program->lines[i + 4].end;
 	if (program->field_160 > program->lines[12].end)
 		program->field_160 = program->lines[12].end;
-	for (i = 0; i < 4; i++)
-		for (j = 0; j < 2; j++)
-		{
-			if (program->signs[i][j] > 0x7fffff)
-				program->signs[i][j] = 0x7fffff;
-			else if (program->signs[i][j] < -0x7fffff)
-				program->signs[i][j] = -0x7fffff;
-		}
+	for (i = 0; i < 8; i++)
+	{
+		if (program->signs[0][i] > 0x7fffff)
+			program->signs[0][i] = 0x7fffff;
+		else if (program->signs[0][i] < -0x7fffff)
+			program->signs[0][i] = -0x7fffff;
+	}
 
 	for (k = 0; k < 5; k++)
 		program->taps[k] <<= 2;
 	program->tap <<= 2;
 	for (k = 0; k < 8; k++)
-		program->pairs[0][k] <<= 2;
+		(&program->pairs[0].first)[k] <<= 2;
 	for (k = 0; k < 4; k++)
 		program->field_150[k] <<= 2;
 	program->field_160 <<= 2;

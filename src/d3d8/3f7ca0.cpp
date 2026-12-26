@@ -20,7 +20,7 @@ push_dword *__stdcall function_3f6b70(push_dword *push, const dword *program, dw
 void __stdcall function_3face0(s_device *device);
 void __stdcall function_400fa0();
 void __stdcall function_3f5f30(dword stage, dword type, dword value);
-void __stdcall function_3fa3d0(dword mode);
+void __stdcall function_3fa3d0(s_pixel_shader *shader);
 dword __stdcall function_3fd780(dword format);
 dword __stdcall function_3fde00(dword width, dword height, dword a, dword b, dword format, dword c, dword d, dword e, dword *out_size, dword *out_format);
 void __stdcall function_3fe67f(s_miniport *miniport, dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
@@ -175,9 +175,9 @@ void __stdcall function_3f8320(dword stage, s_surface *texture)
 		return;
 	}
 	texture->common += 0x80000;
-	push_dword *push = begin_push(device);
-	push_2(push, 0x81b00 + stage * 64, texture->data, texture->format);
-	push += 3;
+	push_dword *start = begin_push(device);
+	push_2(start, 0x81b00 + stage * 64, texture->data, texture->format);
+	push_dword *push = start + 3;
 	dword size = texture->size;
 	if (size != 0)
 	{
@@ -283,7 +283,7 @@ void __stdcall function_3f8690(dword index, const s_tile *tile)
 	if (tile != 0 && tile->memory != 0)
 	{
 		s_tile copy = *tile;
-		if ((int)copy.flags >= 0)
+		if (!(copy.flags & 0x80000000))
 		{
 			copy.depth_offset = 0;
 			copy.depth_start = 0;
@@ -304,47 +304,46 @@ void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *
 	float scale_x = device->field_95c;
 	float scale_y = device->field_960;
 	push_dword *push = begin_push(device);
-	if (count == 0 || count == 1 && exclusive == 0)
+	dword x, y, width, height;
+	if (count == 0)
 	{
-		dword x, y, width, height;
-		if (count == 0)
-		{
-			x = function_3fcf00((float)device->viewport_x * scale_x + 0.5f);
-			y = function_3fcf00((float)device->viewport_y * scale_y + 0.5f);
-			width = function_3fcf00((float)device->viewport_width * scale_x + 0.5f);
-			height = function_3fcf00((float)device->viewport_height * scale_y + 0.5f);
-		}
-		else
-		{
-			x = function_3fcf00((float)rectangles->left * scale_x + 0.5f);
-			y = function_3fcf00((float)rectangles->top * scale_y + 0.5f);
-			width = function_3fcf00((float)rectangles->right * scale_x + 0.5f) - x;
-			height = function_3fcf00((float)rectangles->bottom * scale_y + 0.5f) - y;
-		}
-		push_2(push, 0x80200, width << 16 | x, height << 16 | y);
-		push_1(push + 3, 0x402b4, 0);
-		push_1(push + 5, 0x402c0, device->field_954 << 16);
-		push_1(push + 7, 0x402e0, device->field_958 << 16);
-		push += 9;
+		x = function_3fcf00((float)device->viewport_x * scale_x + 0.5f);
+		y = function_3fcf00((float)device->viewport_y * scale_y + 0.5f);
+		width = function_3fcf00((float)device->viewport_width * scale_x + 0.5f);
+		height = function_3fcf00((float)device->viewport_height * scale_y + 0.5f);
+	}
+	else if (count == 1 && exclusive == 0)
+	{
+		x = function_3fcf00((float)rectangles->left * scale_x + 0.5f);
+		y = function_3fcf00((float)rectangles->top * scale_y + 0.5f);
+		width = function_3fcf00((float)rectangles->right * scale_x + 0.5f) - x;
+		height = function_3fcf00((float)rectangles->bottom * scale_y + 0.5f) - y;
 	}
 	else
+		goto several;
+	push_2(push, 0x80200, width << 16 | x, height << 16 | y);
+	push_1(push + 3, 0x402b4, 0);
+	push_1(push + 5, 0x402c0, device->field_954 << 16);
+	push_1(push + 7, 0x402e0, device->field_958 << 16);
+	push += 9;
+	goto done;
+several:
+	push_2(push, 0x80200, device->field_954 << 16, device->field_958 << 16);
+	push_1(push + 3, 0x402b4, exclusive);
+	push += 5;
+	for (dword i = 0; i < count; i++)
 	{
-		push_2(push, 0x80200, device->field_954 << 16, device->field_958 << 16);
-		push_1(push + 3, 0x402b4, exclusive);
-		push += 5;
-		for (dword i = 0; i < count; i++)
-		{
-			float low = (float)rectangles[i].left * scale_x;
-			float high = (float)rectangles[i].right * scale_x;
-			dword last = function_3fcf00(high + 0.5f) - 1;
-			push_1(push, 0x402c0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
-			low = (float)rectangles[i].top * scale_y;
-			high = (float)rectangles[i].bottom * scale_y;
-			last = function_3fcf00(high + 0.5f) - 1;
-			push_1(push + 2, 0x402e0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
-			push += 4;
-		}
+		float low = (float)rectangles[i].left * scale_x;
+		float high = (float)rectangles[i].right * scale_x;
+		dword last = function_3fcf00(high + 0.5f) - 1;
+		push_1(push, 0x402c0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
+		low = (float)rectangles[i].top * scale_y;
+		high = (float)rectangles[i].bottom * scale_y;
+		last = function_3fcf00(high + 0.5f) - 1;
+		push_1(push + 2, 0x402e0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
+		push += 4;
 	}
+done:
 	device->put = push;
 	memcpy(device->scissors, rectangles, count * sizeof(s_rectangle));
 	device->scissor_count = count;
@@ -384,7 +383,9 @@ HRESULT __stdcall function_3f8ad0()
 		;
 	s_surface *surface = device->front_buffer;
 	dword format = surface->format_code();
-	s_surface *copy = function_3f8a50(surface->width(), surface->height(), format);
+	dword width = surface->width();
+	dword height = surface->height();
+	s_surface *copy = function_3f8a50(width, height, format);
 	if (copy == 0)
 		return 0x80004005;
 	function_3f7ca0(surface, 0, 0, copy, 0);
@@ -399,7 +400,8 @@ HRESULT __stdcall function_3f8ad0()
 	data_408640 = 0;
 	data_40863c = 0;
 	function_3fea5b(miniport);
-	MmPersistContiguousMemory(copy, MmQueryAllocationSize(copy), 1);
+	dword size = MmQueryAllocationSize(copy);
+	MmPersistContiguousMemory(copy, size, 1);
 	AvSetSavedDataAddress(copy);
 	return 0;
 }
@@ -449,8 +451,8 @@ HRESULT __cdecl function_3f8d20(dword question, dword *answer)
 	}
 	if (kind == 0x8a000000)
 	{
-		dword stage = (question >> 8) & 0xffff;
 		dword type = question & 0xff;
+		dword stage = (question >> 8) & 0xffff;
 		if (stage >= 4 || type >= 32)
 			return 0x80070057;
 		*answer = data_404dd0[stage][type];
@@ -484,7 +486,7 @@ HRESULT __cdecl function_3f8d20(dword question, dword *answer)
 		*answer = (dword)device->back_buffer;
 		return 0;
 	case 0x88000003:
-		*answer = device->field_1a1c;
+		*answer = (dword)device->third_buffer;
 		return 0;
 	case 0x88000004:
 		*answer = (dword)device->depth_buffer;
@@ -535,12 +537,12 @@ void __stdcall function_3f8f60()
 	{
 		int state = data_403f90[i].number;
 		dword value = data_403f90[i].value;
-		if (state < 92 && (data_407488->flags & 0x10) || data_407498[state] != value)
+		if (state < 92 && (data_407488->flags & 0x10) || value != data_407498[state])
 			set_render_state(state, value);
 	}
 	for (dword i = 0; i < 11; i++)
 	{
-		if (data_404dd0[0][data_403f38[i].number] != data_403f38[i].value)
+		if (data_403f38[i].value != data_404dd0[0][data_403f38[i].number])
 			function_3f5f30(0, data_403f38[i].number, data_403f38[i].value);
 	}
 	function_3fa3d0(0);

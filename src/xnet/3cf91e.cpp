@@ -758,7 +758,6 @@ s_packet *c_stack::function_3d0732(dword tag, dword flags, dword size, dword ext
 		total += 20;
 		if (type >= 4)
 		{
-			
 			dword padding = ((size + 7) & ~7) - size;
 			total += 24;
 			flags |= padding << 4;
@@ -831,27 +830,29 @@ long c_stack::function_3d087b(void *start_data)
 	s_random_start *start = (s_random_start *)start_data;
 	function_3dd052(0x20);
 	parameters = data_3e01f0;
-	const byte *given = start->parameters;
-	if (given != 0 && (given[0] == 12 || given[0] == 0x4c))
+	if (start->parameters != 0 && (start->parameters[0] == 12 || start->parameters[0] == 0x4c))
 	{
-		const byte *in = given;
-		const byte *standard = (const byte *)&data_3e01f0;
-		const byte *lowest = data_3e0240;
+		// 0 stands for the default, everything else is kept within its limits
 		const byte *highest = data_3e0290;
+		const byte *lowest = data_3e0240;
+		const byte *standard = (const byte *)&data_3e01f0;
+		const byte *in = start->parameters;
 		byte *out = (byte *)&parameters;
-		for (long i = given[0] - 1; i >= 0; i--)
+		for (long i = start->parameters[0] - 1; i >= 0; i--)
 		{
-			long at = out - (byte *)&parameters;
 			if (*in == 0)
-				*out = standard[at];
-			else if (*in < lowest[at])
-				*out = lowest[at];
-			else if (*in > highest[at])
-				*out = highest[at];
+				*out = *standard;
+			else if (*in < *lowest)
+				*out = *lowest;
+			else if (*in > *highest)
+				*out = *highest;
 			else
 				*out = *in;
 			in++;
+			lowest++;
 			out++;
+			standard++;
+			highest++;
 		}
 	}
 	function_3d031b(start);
