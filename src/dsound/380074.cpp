@@ -158,16 +158,19 @@ HRESULT c_page_pool::function_38029c(word count)
 	return result;
 }
 
+__forceinline bool larger(const s_pages *range, const s_pages *best) { return !best || range->count > best->count; }
+__forceinline long larger_2(const s_pages *range, const s_pages *best) { if (!best) return 1; return range->count > best->count; }
+__forceinline bool larger_3(const s_pages *range, const s_pages *best) { if (!best) return true; if (range->count > best->count) return true; return false; }
+__forceinline bool larger_4(const s_pages *best, const s_pages *range) { return !best || range->count > best->count; }
+
 // takes a range out of the smallest free one that is large enough
 s_pages *c_page_pool::function_380327(dword base, word count)
 {
 	s_pages *found = 0;
 	s_pages *range;
-	s_list *end;
 	if (largest && largest->count >= count)
 	{
-		end = &ranges;
-		for (range = (s_pages *)end->next; range != (s_pages *)end; range = (s_pages *)range->entry.next)
+		for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 		{
 			if (!range->references && range->count >= count && (!found || range->count < found->count))
 				found = range;
@@ -186,12 +189,16 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 			if (found == largest)
 			{
 				largest = 0;
-				end = &ranges;
-				for (range = (s_pages *)end->next; range != (s_pages *)end; range = (s_pages *)range->entry.next)
+				range = (s_pages *)ranges.next;
+				while (range != (s_pages *)&ranges)
 				{
-					if (!range->references && (!largest || range->count > largest->count))
+					s_pages *best = largest;
+					if (!range->references && (!best || range->count > best->count))
 						largest = range;
+					range = (s_pages *)range->entry.next;
 				}
+				#undef range
+				#undef largest
 			}
 		}
 	}

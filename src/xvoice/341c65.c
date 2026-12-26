@@ -11,7 +11,7 @@ double fabs(double);
 int g_SupportSSE1(void);
 float x_corr_float(const float *a, const float *b, word count);
 void prvLibInterpolLSPs(float *out, const float *from, const float *to, float weight, word order);
-void dspLSPtoLPC_WMSP(const float *lsp, float *filter, word order);
+void dspLSPtoLPC_WMSP(const float *lsp, float *filter, int order);
 void apf(const float *in, float *out, const float *filter, float *state, word gain, word count, word mode, word order, word lag, word min_lag,
 	word max_lag, word field_716c, int field_7168, byte field_716e, void *real_fft, void *complex_fft, word *field_7180, int field_7164,
 	float field_717c);
@@ -162,7 +162,7 @@ void prvExEBlockSynthSpch(int field_2c, s_wmav_memory *memory, void *real_fft, v
 	int field_7170, short field_7176, short field_7174, float field_7178, word field_716c, int field_7164, int field_7168, byte field_716e,
 	float field_717c)
 {
-	float filtered[0xa0];
+	float filtered[16 + 0xa0];   // the filter puts its history in front
 	float filter[16];
 	float lsp[16];
 	float *in, *out;
@@ -177,7 +177,7 @@ void prvExEBlockSynthSpch(int field_2c, s_wmav_memory *memory, void *real_fft, v
 		if (field_2c)
 		{
 			excitation = search->excitation + search->field_c;
-			in = filtered;
+			in = filtered + 16;
 			out = search->output;
 			for (i = 0; i < search->field_1474; i++)
 			{
@@ -196,7 +196,7 @@ void prvExEBlockSynthSpch(int field_2c, s_wmav_memory *memory, void *real_fft, v
 				search->field_4b4 = search->field_3a8[i];
 				count = search->field_1978[i];
 				prvLibIirFilter(in, excitation, search->field_123c[i], search->field_48c, count, search->order, 1, 1);
-				if (in + count <= filtered + 0xa0)
+				if (in + count <= filtered + 16 + 0xa0)
 					apf(in, out, search->field_123c[i], memory->post_filter, search->pitches[i + 1], count, search->field_3a8[i], search->order,
 						(word)search->field_c, (word)search->min_lag, (word)search->max_lag, field_716c, field_7168, field_716e, real_fft,
 						complex_fft, field_7180, field_7164, field_717c);
@@ -208,17 +208,18 @@ void prvExEBlockSynthSpch(int field_2c, s_wmav_memory *memory, void *real_fft, v
 	}
 	else if (field_2c)
 	{
-		excitation = search->excitation + search->field_c;
-		in = filtered;
+		const float *from = search->excitation + search->field_c;
+		float *to = filtered + 16;
+
 		for (i = 0; i < search->field_1474; i++)
 		{
 			count = search->field_1978[i];
-			prvLibIirFilter(in, excitation, search->field_123c[i], search->field_48c, count, search->order, 1, 1);
-			in += count;
-			excitation += count;
+			prvLibIirFilter(to, from, search->field_123c[i], search->field_48c, count, search->order, 1, 1);
+			from += count;
+			to += count;
 		}
-		in = filtered;
-		out = search->output;
+		excitation = filtered + 16;
+		in = search->output;
 		switch (search->field_1450)
 		{
 		case 0:
@@ -232,15 +233,15 @@ void prvExEBlockSynthSpch(int field_2c, s_wmav_memory *memory, void *real_fft, v
 			break;
 		}
 		search->field_4b4 = mode;
-		for (i = 1; i <= field_7176; i++)
+		for (i = 0; i < field_7176; i++)
 		{
-			prvLibInterpolLSPs(lsp, search->field_3bc, search->field_3c4, i * field_7178, search->order);
+			prvLibInterpolLSPs(lsp, search->field_3bc, search->field_3c4, (i + 1) * field_7178, search->order);
 			dspLSPtoLPC_WMSP(lsp, filter, search->order);
-			apf(in, out, filter, memory->post_filter, search->field_143c, field_7174, mode, search->order, (word)search->field_c,
+			apf(excitation, in, filter, memory->post_filter, search->field_143c, field_7174, mode, search->order, (word)search->field_c,
 				(word)search->min_lag, (word)search->max_lag, field_716c, field_7168, field_716e, real_fft, complex_fft, field_7180, field_7164,
 				field_717c);
-			out += field_7174;
 			in += field_7174;
+			excitation += field_7174;
 		}
 	}
 }
@@ -538,12 +539,14 @@ void fast_convolve(float *out, const float *a, const float *b, short count)
 
 void prvMoveBits(const byte *from, int from_position, byte *to, int to_position, int count)
 {
-	int done = 0;
+	int done;
 	int from_byte, from_bit, to_byte, to_bit;
-	word bits, window;
+	int shift, low_shift;
+	word bits, next, window;
 
 	if (count < 1)
 		return;
+	done = 0;
 	from_byte = from_position / 8;
 	from_bit = from_position - from_byte * 8;
 	to_byte = to_position / 8;
@@ -558,47 +561,58 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 		else
 		{
 			bits = (byte)(to[to_byte] >> (8 - to_bit));
-			bits <<= 8 - to_bit;
+			shift = 8 - to_bit;
+			bits <<= shift;
 			for (; done < to_bit + count - 8; done += 8)
 			{
-				to[to_byte] = (byte)bits | (from[from_byte] >> to_bit);
-				bits = from[from_byte++] << (8 - to_bit);
-				to[++to_byte] = (byte)bits;
+				to[to_byte] = (from[from_byte] >> to_bit) | bits;
+				bits = from[from_byte];
+				bits <<= shift;
+				from_byte++;
+				to_byte++;
+				to[to_byte] = (byte)bits;
 			}
 			if (done < count)
-				to[to_byte] = (byte)bits | (from[from_byte] >> to_bit);
+				to[to_byte] = (from[from_byte] >> to_bit) | bits;
 		}
 	}
 	else
 	{
 		if (to_bit == 0)
 		{
-			window = from[from_byte++];
+			next = from[from_byte++];
 			for (; done < from_bit + count - 8; done += 8)
 			{
-				window = (window << 8) + from[from_byte++];
+				window = (next << 8) + from[from_byte++];
 				to[to_byte++] = (byte)(window >> (8 - from_bit));
+				next = window;
 			}
 			if (done < count)
-				to[to_byte] = (byte)((word)(window << 8) >> (8 - from_bit));
+				to[to_byte] = (byte)((word)(next << 8) >> (8 - from_bit));
 		}
 		else
 		{
 			bits = (byte)(to[to_byte] >> (8 - to_bit));
-			bits <<= 16 - to_bit;
+			shift = 16 - to_bit;
+			bits <<= shift;
 			window = from[from_byte++];
 			for (; done < to_bit + count - 8; done += 8)
 			{
 				window = (window << 8) + from[from_byte++];
-				bits |= (word)(window << from_bit) >> to_bit;
-				to[to_byte++] = (byte)(bits >> 8);
-				to[to_byte] = (byte)bits;
-				bits = (bits >> (8 - to_bit)) << (16 - to_bit);
+				next = window << from_bit;
+				next >>= to_bit;
+				next |= bits;
+				to[to_byte++] = next >> 8;
+				to[to_byte] = (byte)next;
+				bits = next >> (8 - to_bit);
+				bits <<= shift;
 			}
 			if (done < count)
 			{
 				window = (window << 8) + from[from_byte];
-				to[to_byte] = (byte)(((word)(window << from_bit) >> to_bit) >> 8) | (byte)(bits >> 8);
+				next = window << from_bit;
+				next >>= to_bit;
+				to[to_byte] = (next >> 8) | (bits >> 8);
 			}
 		}
 	}

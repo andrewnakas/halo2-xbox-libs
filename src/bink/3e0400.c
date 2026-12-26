@@ -489,10 +489,10 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.file_size = header.size;
 	local.track_count = header.track_count;
 	local.largest_frame = header.largest_frame;
-	local.mask_size = local.color_width * 2 / 16 * (local.color_height * 2) / 16;
-	local.many_blocks = local.mask_pitch * local.plane_height / 64;
 	local.file_rate = header.frame_rate;
 	local.file_rate_divisor = header.frame_rate_divisor;
+	local.mask_size = local.color_width * 2 / 16 * (local.color_height * 2) / 16;
+	local.many_blocks = local.mask_pitch * local.plane_height / 64;
 	local.history_count = (header.frame_rate + header.frame_rate_divisor / 2) / header.frame_rate_divisor;
 	if (local.history_count == 0)
 		local.history_count = 1;

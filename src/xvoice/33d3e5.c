@@ -175,7 +175,12 @@ HRESULT prvCheckConfig(dword *samples_per_second, word *channels, dword *bytes_p
 			for (j = 0; j < count; j++)
 			{
 				if (bytes_per_second != 0)
-					bytes_ok = list[j].bits_per_second == *bytes_per_second * 8;
+				{
+					if (list[j].bits_per_second == *bytes_per_second * 8)
+						bytes_ok = 1;
+					else
+						bytes_ok = 0;
+				}
 				if (field_a != 0)
 					field_a_ok = list[j].field_4 == *field_a;
 				if (field_18 != 0)
@@ -289,6 +294,7 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 	const s_wmav_rate *rate;
 	const s_wmav_postfilter *postfilter;
 	const s_wmav_mode_tree *tree;
+	const s_wmav_analysis *analysis;
 	dword bits[2];
 	int i, position;
 	dword size;
@@ -318,10 +324,12 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 		&& (word)((format->flags >> 2) & 0xf) == postfilter->field_10
 		&& ((format->flags >> 6) & 1) == postfilter->field_14
 		&& (word)((format->flags >> 7) & 0xf) == postfilter->field_18
-		&& ((format->flags >> 11) & 1) == (dword)(format->field_28 != 1)
-		&& ((format->flags >> 12) & 1) == (dword)(rate->analysis->order == 16)
-		&& (word)((format->flags >> 13) & 1) == rate->analysis->field_e
-		&& (word)((format->flags >> 14) & 1) == rate->analysis->field_c
+		&& ((format->flags >> 11) & 1) == (dword)(format->field_28 != 1))
+	{
+	analysis = rate->analysis;
+	if (((format->flags >> 12) & 1) == (dword)(analysis->order == 16)
+		&& (word)((format->flags >> 13) & 1) == analysis->field_e
+		&& (word)((format->flags >> 14) & 1) == analysis->field_c
 		&& (word)((format->flags >> 15) & 0xf) == format->field_18
 		&& (format->flags & 0x80000)
 		&& (format->flags & 0x100000)
@@ -343,6 +351,7 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 		format->field_12, 0, format->field_28 == 1, &size))
 		return WMAV_BAD_FORMAT;
 	return format->field_2c != size ? WMAV_FAIL : WMAV_OK;
+	}
 	}
 	}
 	}

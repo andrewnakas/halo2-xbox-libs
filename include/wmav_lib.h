@@ -549,7 +549,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	void *field_8c;                 // 0x8c
 	dword field_90;                 // 0x90
 	int field_94;                   // 0x94
-	byte unknown_98[4];
+	int field_98;                   // 0x98
 	word field_9c;                  // 0x9c  width of the packet number
 	word packet_number;             // 0x9e
 	short field_a0;                 // 0xa0  packet number of the last packet

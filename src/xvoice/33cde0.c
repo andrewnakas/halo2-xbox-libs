@@ -92,14 +92,16 @@ static void function_33cf60(s_nelly_decoder *decoder)
 	}
 }
 
-static void function_33cfb0(s_nelly_decoder *decoder, s_nelly_params *params, float *magnitude, float *phase)
+static void function_33cfb0(s_nelly_decoder *decoder, const s_nelly_params *params, const float *magnitude, const float *phase)
 {
+	int i;
+
 	if (decoder->field_60)
 	{
-		decoder->field_84 = decoder->field_8c;
-		decoder->field_88 = decoder->field_90;
-		decoder->field_8c = 0;
-		decoder->field_90 = 0;
+		for (i = 0; i < 2; i++)
+			(&decoder->field_84)[i] = (&decoder->field_8c)[i];
+		for (i = 0; i < 2; i++)
+			(&decoder->field_8c)[i] = 0;
 		memcpy(decoder->field_1c, magnitude, 65 * sizeof(float));
 		memcpy(decoder->field_20, phase, 65 * sizeof(float));
 		memcpy(decoder->field_28, &params->field_28, sizeof(decoder->field_28));

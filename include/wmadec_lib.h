@@ -16,6 +16,18 @@ int __cdecl memcmp(const void *, const void *, unsigned int);
 void *__cdecl malloc(unsigned int);
 void __cdecl free(void *);
 
+// rounds to the nearest integer
+static __forceinline long round_float(float x)
+{
+	__int64 result;
+	__asm
+	{
+		fld x
+		fistp dword ptr result
+		mov eax, dword ptr result
+	}
+}
+
 typedef struct s_overlapped
 {
 	dword internal;

@@ -4,8 +4,14 @@
 
 word VFntCopyLocBlockToExpBlock(const s_voice_font *from, s_voice_font_block *to)
 {
+	dword sum;
+	int i;
+
 	to->field_0 = from->field_0;
-	to->field_4 = from->field_8 + from->field_0 + from->field_a;
+	sum = from->field_0;
+	for (i = 0; i < 2; i++)
+		sum += (&from->field_8)[i];
+	to->field_4 = sum;
 	*(dword *)&to->field_8 = *(dword *)&from->field_8;
 	to->field_c = from->field_c;
 	to->field_10 = from->field_10;
@@ -29,6 +35,8 @@ word VFntCopyLocBlockToExpBlock(const s_voice_font *from, s_voice_font_block *to
 word VFntCopyExpBlockToLocBlock(const s_voice_font_block *from, s_voice_font *to)
 {
 	dword result = 0;
+	dword sum;
+	int i;
 
 	to->field_0 = from->field_0;
 	to->field_4 = from->field_4;
@@ -49,7 +57,10 @@ word VFntCopyExpBlockToLocBlock(const s_voice_font_block *from, s_voice_font *to
 	to->field_50 = from->field_44;
 	to->field_4c = from->field_40;
 	to->field_48 = from->field_3c;
-	if (from->field_4 != to->field_8 + to->field_0 + to->field_a)
+	sum = to->field_0;
+	for (i = 0; i < 2; i++)
+		sum += (&to->field_8)[i];
+	if (sum != from->field_4)
 		result = NCI_ERROR_FONT_CHECK;
 	return (word)result;
 }

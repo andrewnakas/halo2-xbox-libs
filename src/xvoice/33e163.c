@@ -16,7 +16,8 @@ extern const s_low_pass data_462fd0, data_462fe4, data_462ff8, data_46300c;
 void dspSmoothEnergy(s_wmav_pcp *pcp, float energy)
 {
 	int limit, i, count;
-	float ratio, old, difference, a, b, weight, value;
+	float ratio, old, difference, value;
+	double share; float weight;
 
 	ratio = (float)pcp->field_4 / pcp->field_6;
 	pcp->field_40++;
@@ -25,15 +26,16 @@ void dspSmoothEnergy(s_wmav_pcp *pcp, float energy)
 		pcp->field_40 = limit;
 	old = pcp->minimum;
 	difference = energy - pcp->minimum;
-	b = (float)(difference * difference);
-	a = (float)(old * old);
-	if ((b + a) > 0.0f)
-		weight = (float)((a * 0.8f) / (float)(b + a));
+	difference = (float)(difference * difference);
+	old = (float)(old * old);
+	if ((difference + old) > 0.0f)
+		share = (float)((float)(old * 0.8f) / (difference + old));
 	else
-		weight = 0.0f;
+		share = 0.0;
+	weight = (float)share;
 	if (weight < 0.05f)
 		weight = 0.05f;
-	pcp->smoothed = (1.0f - weight) * energy + weight * pcp->smoothed;
+	pcp->smoothed = (float)((1.0f - weight) * energy + weight * pcp->smoothed);
 	pcp->energies[pcp->energy_index] = pcp->smoothed;
 	pcp->energy_index++;
 	if (pcp->energy_index >= pcp->energy_count)

@@ -20,17 +20,6 @@ void __stdcall prvAdaptTrigToSubframeConfig_XDS(s_codec *codec);
 
 #define LOG2(r, x) for (r = 0; (dword)(x) >> r > 1; r++)
 
-static __forceinline long round_float(float x)
-{
-	long result[2];
-	__asm
-	{
-		fld x
-		fistp result
-	}
-	return result[0];
-}
-
 // the same helper as in 38f400.c: every source file has its own copy, the linker keeps one
 static dword __stdcall function_3901a2(float value)
 {

@@ -635,8 +635,10 @@ s_channel *c_stack::function_3d40d3()
 	channel_number++;
 	if (channel_number == 0)
 		channel_number = 1;
-	channel->address = _byteswap_ulong((channel_number << 8) | (byte)(channel - channels));
+	byte place = (byte)(channel - channels);
+	word number = channel_number;
 	channel->state = _channel_new;
+	channel->address = _byteswap_ulong((number << 8) | place);
 	function_3d14fb(channel);
 	return channel;
 }
@@ -865,6 +867,9 @@ void c_stack::function_3d430a(s_packet *packet, s_ip_address address, word port,
 	}
 }
 
+// the cipher works on blocks of 8 bytes
+__forceinline bool is_whole(dword size) { return (size & 7) == 0; }
+
 void c_stack::function_3d480f(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
 	s_server_answer *message = (s_server_answer *)data;
@@ -925,10 +930,9 @@ void c_stack::function_3d480f(s_packet *packet, s_ip_address address, word port,
 	if (channel == server)
 	{
 		const s_attribute *question = function_3d00b4(&message->header, size, 0x5887);
-		dword question_size;
-		if (question != 0 && question->size >= 0x11c && question->size <= 0x91c && ((question_size = question->size - 4) & 7) == 0)
+		if (question != 0 && question->size >= 0x11c && question->size <= 0x91c && is_whole(question->size - 4))
 		{
-			function_3d0b83(0, channel->receive.cipher_key, 24, &channel->remote_nonce, (void *)(question + 1), question_size);
+			function_3d0b83(0, channel->receive.cipher_key, 24, &channel->remote_nonce, (void *)(question + 1), question->size - 4);
 			memcpy(field_d1c, question, question->size);
 			memset((byte *)field_d1c + 0x91c, 0, 0x12c);
 			logon_state = 3;

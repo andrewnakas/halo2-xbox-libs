@@ -55,19 +55,15 @@ long __stdcall function_409e96(dword port, dword which, STRING *name);
 void __stdcall function_409e29(dword port, dword which);
 DEVICE_OBJECT *__stdcall function_409ceb(dword port, dword which);
 
-__forceinline byte letter_of(dword port, dword which) { return (byte)((port + 0x23) * 2 + which); }
-__forceinline dword bit_of(byte letter) { return 1 << letter - 0x46; }
-
 dword __stdcall function_41136f(dword port, dword which, void *to, dword offset, dword length)
 {
 	long status;
 	char buffer[0x40];
+	STRING name;
 	byte letter = (byte)((port + 0x23) * 2 + which);
 	RtlEnterCriticalSection(&data_408920);
-	dword mask = 1 << letter - 'F';
-	if (!(data_480108 & mask))
+	if (!(data_480108 & 1 << letter - 'F'))
 	{
-		STRING name;
 		name.Length = 0;
 		name.MaximumLength = sizeof(buffer) - 2;
 		name.Buffer = buffer;
@@ -110,7 +106,7 @@ dword __stdcall function_41136f(dword port, dword which, void *to, dword offset,
 					status = 0xc000009a;
 			}
 		}
-		if (!(data_480108 & mask))
+		if (!(data_480108 & 1 << letter - 'F'))
 			function_409e29(port, which);
 	}
 	RtlLeaveCriticalSection(&data_408920);

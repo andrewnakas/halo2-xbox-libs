@@ -105,6 +105,11 @@ void function_40c47f()
 		function_40e092(hub, node->port & ~0x80, node, 0);
 }
 
+void c_node::function_40c4e1(long status, c_node *node)
+{
+	function_40c37b(status, node);
+}
+
 void c_node::function_40c4e6()
 {
 	if (field_7 != 0xff)

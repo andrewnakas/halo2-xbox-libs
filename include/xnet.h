@@ -643,7 +643,8 @@ struct s_quality                  // 0x18 bytes: what the caller sees of one tar
 struct s_probe                    // 0x28 bytes: times of one pair of messages
 {
 	int64 sent_time;
-	byte unknown_08[0x10];
+	int64 first_time;             // 0x8: when the answers came
+	int64 second_time;            // 0x10
 	dword times[2];               // 0x18
 	dword down_gap;               // 0x20
 	dword up_gap;                 // 0x24
@@ -657,17 +658,25 @@ struct s_probe_target             // 0xac bytes
 	byte tries;                   // 0xd
 	word port;                    // 0xe
 	dword address;                // 0x10
-	s_channel *through;           // 0x14: probes go through this channel
+	long through;                 // 0x14: 1 = the probes go through a channel
 	s_block8 key_id;              // 0x18
 	byte key[16];                 // 0x20
 	byte cipher_key[24];          // 0x30
-	byte unknown_48[10];
-	s_mac mac;                    // 0x52
-	byte online_id[20];           // 0x58
+	union
+	{
+		s_console_address console;    // 0x48
+		struct
+		{
+			byte unknown_48[10];
+			s_mac mac;            // 0x52
+			byte online_id[20];   // 0x58
+		};
+	};
 	byte coded_address[0x24];     // 0x6c
 	dword coded_zero;             // 0x90
 	s_channel *channel;           // 0x94
-	byte unknown_98[8];
+	dword unknown_98;
+	byte *data;                   // 0x9c
 	dword sent;                   // 0xa0
 	dword received;               // 0xa4
 	s_probe *probes;              // 0xa8
@@ -803,6 +812,7 @@ struct s_select_entry             // 0x14 bytes
 	dword all_events;             // 0x10: 0 if an earlier entry has the same socket
 };
 
+#pragma pack(push, 4)
 struct s_settings                 // 0x1ec bytes, kept on the disk
 {
 	dword random[5];              // 0x0
@@ -810,12 +820,32 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 	byte unknown_18[0x10];
 	byte digest[0x14];            // 0x28
 	dword magic;                  // 0x3c: start of the protected part
-	byte unknown_40[0x194 - 0x40];
-	byte field_194[6];            // 0x194
+	word ways;                    // 0x40: 1 = own mac, 2 = PPP, 4 = fixed address, 8 = fixed name servers
+	s_mac mac;                    // 0x42
+	dword address;                // 0x48
+	dword mask;                   // 0x4c
+	dword router;                 // 0x50
+	dword name_servers[2];        // 0x54
+	char host_name[0x28];         // 0x5c
+	char ppp_user[0x40];          // 0x84
+	char ppp_password[0x40];      // 0xc4
+	char ppp_server_name[0x28];   // 0x104
+	char ppp_service[0x28];       // 0x12c
+	int64 lease_date;             // 0x154: from here on the last lease
+	dword lease_time;             // 0x15c
+	dword lease_address;          // 0x160
+	dword lease_mask;             // 0x164
+	dword lease_server;           // 0x168
+	dword lease_routers[4];       // 0x16c
+	dword lease_name_servers[4];  // 0x17c
+	s_mac port_mac;               // 0x18c: the router to which the port was given
+	word port;                    // 0x192
+	byte field_194[6];            // 0x194: of the last PPP session
 	word field_19a;
 	byte unknown_19c[0x1e8 - 0x19c];
 	dword end_magic;              // 0x1e8
 };
+#pragma pack(pop)
 
 struct s_heap_block               // 32 bytes, the unit of the heap; a block is one or more of them
 {
@@ -1186,12 +1216,20 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3d8bc0(s_packet *packet, s_channel *channel, void *message, dword size);
 	void function_3db0f1(s_packet *packet, s_udp_header *udp, dword size);
 	void function_3dcd64(s_packet *packet, dword size);
+	void function_3dcd20(s_ip_address target, s_ip_address source, long);
 	void function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *more, dword more_size);
 	void function_3dffcc(s_packet *packet, s_ip_header *ip, void *data, dword size);
 	void function_3d64ac();
 	void function_3d8269(void *);
 	void function_3d8af1(s_packet *packet, s_ip_address address, word port, void *message, dword size);
 	void function_3d8e9f(s_channel *channel);
+	void function_3d8f3e(s_timer *timer);
+	void function_3d8f4e(s_packet *packet);
+	s_probe_set *function_3d8f61(dword target_count, dword answers, dword bits, dword flags, void *event);
+	long function_3d953a(char *to, dword to_size, const char *from, dword from_size);
+	long function_3d9596(const char *a, dword a_size, const char *b, dword b_size);
+	void function_3d97a0();
+	void function_3d9a57();
 	void function_3d9513();
 	void function_3da37f(const s_mac *, word, word);
 	void function_3daa3a();
@@ -1243,9 +1281,12 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3d83a7(long, long, long, long, long);
 	long function_3d8567(void *);
 	long function_3d915c(long, long, long, long, long, void *, void *, long, long, dword, void *, void *);
+	long function_3d915c(dword console_count, const s_console_address **consoles, const s_block8 **ids, const void **keys,
+		dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits, dword flags, void *event, void **out);   // the same one
 	long function_3d96b0(void *);
 	long function_3d9873(void *settings);
 	long function_3d99be(void *settings, long);
+	long function_3d99be(void *settings, word port);   // the same one
 	long function_3daaff(void *settings, dword);
 	void function_3dbb61();
 	void function_3dd052(dword bits);

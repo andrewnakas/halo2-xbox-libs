@@ -319,34 +319,37 @@ void __stdcall function_390ef1(float *values, long bits)
 long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long *out)
 {
 	long count = codec->block_samples;
-	long bits, half, quarter, i;
+	long half = count / 2;
+	long bits, quarter, i;
 	const float *table;
-	double period, angle, gain;
+	double gain;
 	float *first, *last, *middle;
 	float a, b, c, d, cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
-	float start_cosine, start_sine;
+	float c2;
+	float outer_cosine, outer_sine;
 
-	half = count / 2;
 	GET_LOG(bits, count);
 	gain = scale;
-	last = &values[count - 1];
-	middle = last;
 	first = values;
+	last = &values[count - 1];
+	middle = &values[count - 1];
 	if (count >= 64 && count <= 2048)
 	{
 		table = data_39b200[count >> 7];
 		cosine = scale * table[1];
-		sine = -(scale * table[0]);
+		sine = -scale * table[0];
 		old_cosine = scale * table[3];
 		old_sine = scale * table[2];
-		start_sine = table[4];
-		start_cosine = table[5];
+		outer_cosine = table[5];
+		outer_sine = table[4];
 		twice = -table[10];
 	}
 	else
 	{
-		period = 1.0 / count;
-		angle = period * -0.7853981633974483;
+		float size = (float)count;
+		double period = 1.0f / size;
+		double angle = period * -0.7853981633974483;
+
 		cosine = (float)(cos(angle) * gain);
 		sine = (float)(sin(angle) * gain);
 		angle = period * 2.356194490192345;
@@ -354,11 +357,10 @@ long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long 
 		old_sine = (float)(sin(angle) * gain);
 		angle = period * -3.141592653589793;
 		twice = (float)(sin(angle) * 2);
-		start_cosine = (float)cos(angle);
-		start_sine = twice * -0.5f;
+		outer_cosine = (float)cos(angle);
+		outer_sine = twice * -0.5f;
 	}
-	quarter = half / 2;
-	for (i = quarter; i > 0; i--)
+	for (i = 0; i < half / 2; i++)
 	{
 		b = *last;
 		*middle = first[1];
@@ -371,11 +373,11 @@ long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long 
 		next_cosine = old_cosine - twice * sine;
 		next_sine = old_sine + twice * cosine;
 		old_cosine = cosine;
-		old_sine = sine;
 		cosine = next_cosine;
+		old_sine = sine;
 		sine = next_sine;
 	}
-	for (i = quarter; i > 0; i--)
+	for (i = 0; i < half / 2; i++)
 	{
 		a = first[0];
 		b = first[1];
@@ -385,8 +387,8 @@ long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long 
 		next_cosine = old_cosine - twice * sine;
 		next_sine = old_sine + twice * cosine;
 		old_cosine = cosine;
-		old_sine = sine;
 		cosine = next_cosine;
+		old_sine = sine;
 		sine = next_sine;
 	}
 	codec->field_400(values, bits - 1);
@@ -394,24 +396,24 @@ long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long 
 	sine = 0.0f;
 	first = values;
 	last = &values[count - 2];
-	old_cosine = start_cosine;
-	old_sine = start_sine;
-	for (i = quarter; i > 0; i--)
+	for (i = 0; i < half / 2; i++)
 	{
 		a = first[0];
-		c = last[0];
 		b = first[1];
+		c = last[0];
 		d = last[1];
 		first[0] = a * cosine - b * sine;
-		last[1] = -sine * a - b * cosine;
-		next_cosine = old_cosine - twice * sine;
-		next_sine = old_sine + twice * cosine;
-		old_cosine = cosine;
-		old_sine = sine;
+		c2 = -sine;
+		last[1] = c2 * a - b * cosine;
+		next_cosine = outer_cosine - twice * sine;
+		next_sine = outer_sine + twice * cosine;
+		outer_cosine = cosine;
+		outer_sine = sine;
 		cosine = next_cosine;
 		sine = next_sine;
 		first[1] = c * cosine + d * sine;
-		last[0] = -sine * c + d * cosine;
+		c2 = -sine;
+		last[0] = c2 * c + d * cosine;
 		first += 2;
 		last -= 2;
 	}

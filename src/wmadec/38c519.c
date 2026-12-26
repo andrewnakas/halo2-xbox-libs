@@ -16,17 +16,6 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LOG2(r, x) for (r = 0; (dword)(x) >> r > 1; r++)
 
-static __forceinline long round_float(float x)
-{
-	long result[2];
-	__asm
-	{
-		fld x
-		fistp result
-	}
-	return result[0];
-}
-
 // is there a value in the block that is not zero?
 void __stdcall function_38c519(short *values, long count, s_channel *channel, dword status)
 {
@@ -295,101 +284,103 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	dword byte_rate, dword block_size, word options, word field_28)
 {
 	long result;
-	long n, half, size;
+	long n, half, size, k;
 
 	codec->field_44 = version;
 	codec->field_334 = options & 1;
 	codec->field_6c = options & 0x20;
-	if (channels > 2)
-		goto unknown;
-	codec->has_packet_headers = (options >> 1) & 1;
-	codec->field_68 = codec->has_packet_headers && (options & 4);
-	if (codec->field_68)
+	if (channels <= 2)
 	{
-		codec->max_blocks = (options >> 3) & 3;
-		if ((long)byte_rate / channels >= 4000)
-			codec->max_blocks = 8 << codec->max_blocks;
+		codec->has_packet_headers = (options >> 1) & 1;
+		codec->field_68 = codec->has_packet_headers && (options & 4);
+		if (codec->field_68)
+		{
+			codec->max_blocks = (options >> 3) & 3;
+			if ((long)byte_rate / channels >= 4000)
+				codec->max_blocks = 8 << codec->max_blocks;
+			else
+				codec->max_blocks = 2 << codec->max_blocks;
+		}
 		else
-			codec->max_blocks = 2 << codec->max_blocks;
+			codec->max_blocks = 1;
+		if (codec->max_blocks > frame_samples / 128)
+			codec->max_blocks = frame_samples / 128;
+		if (codec->field_334 == 0)
+			codec->field_340 = 0.04f;
+		else
+			codec->field_340 = 0.02f;
+		if (field_28 == 0)
+		{
+			codec->sample_rate = sample_rate;
+			codec->channel_count = channels;
+			codec->sample_size = 2;
+			codec->block_samples = frame_samples;
+			codec->bits_per_line = codec->bits_per_sample = (long)byte_rate * 8.0f / (long)(channels * sample_rate);
+			if (channels > 1)
+				codec->bits_per_line *= 1.6f;
+			codec->field_318 = frame_samples * 2;
+			codec->frame_samples = frame_samples;
+			codec->field_320 = frame_samples / 2;
+			codec->field_98 = codec->field_318;
+			codec->field_9c = codec->frame_samples;
+			codec->field_a0 = codec->field_320;
+			codec->field_38c = 0;
+			codec->field_394 = codec->frame_samples;
+			codec->field_398 = codec->field_318;
+			codec->field_390 = codec->frame_samples;
+			codec->field_84 = codec->field_318 / codec->max_blocks;
+			codec->field_88 = codec->frame_samples / codec->max_blocks;
+			codec->field_8c = codec->field_320 / codec->max_blocks;
+			LOG2(k, codec->max_blocks);
+			codec->size_count = k + 1;
+			LOG2(n, codec->block_samples);
+			codec->frame_bits = n;
+			if (version == 1)
+				codec->frame_first_line = 3;
+			else
+				codec->frame_first_line = 0;
+			codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
+			codec->first_line = codec->frame_first_line;
+			codec->table_index = 3;
+			if (codec->bits_per_line < 0.72f)
+			{
+				if ((long)sample_rate >= 32000)
+					codec->table_index = 1;
+			}
+			else if (codec->bits_per_line < 1.16f)
+			{
+				if ((long)sample_rate >= 32000)
+					codec->table_index = 2;
+			}
+			result = function_38c5d1(codec);
+			if (result < 0)
+				goto done;
+			codec->packet_bits = block_size << 3;
+			size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);
+			LOG2(n, size);
+			codec->packet_number = 0;
+			codec->field_8 = n + 2;
+			codec->field_0c = codec->field_8 + 11;
+			codec->field_10 = codec->field_0c / 32;
+			codec->field_14 = codec->field_0c % 32;
+			function_391a1c(codec);
+			if (codec->field_334 == 1)
+				codec->dequantize = codec->field_30 ? function_39091b : 0;
+			else
+				codec->dequantize = prvInverseQuantizeLowRate_XDS;
+			codec->frame_count = 0;
+			codec->field_3f8 = function_38ca0c;
+			codec->transform = function_3913cd;
+			codec->field_400 = data_563560 ? function_390ef1 : function_3911d1;
+			codec->field_3f8 = function_38f400;
+			if (codec->channel_count == 2)
+				codec->field_3f8 = function_38ea85;
+		}
+		else
+			result = 0x80040000;
 	}
 	else
-		codec->max_blocks = 1;
-	if (codec->max_blocks > frame_samples / 128)
-		codec->max_blocks = frame_samples / 128;
-	if (codec->field_334 == 0)
-		codec->field_340 = 0.04f;
-	else
-		codec->field_340 = 0.02f;
-	if (field_28 != 0)
-		goto unknown;
-	codec->sample_rate = sample_rate;
-	codec->channel_count = channels;
-	codec->sample_size = 2;
-	codec->block_samples = frame_samples;
-	codec->bits_per_line = codec->bits_per_sample = (long)byte_rate * 8.0f / (long)(channels * sample_rate);
-	if (channels > 1)
-		codec->bits_per_line *= 1.6f;
-	half = frame_samples / 2;
-	codec->field_318 = frame_samples * 2;
-	codec->field_98 = frame_samples * 2;
-	codec->field_398 = frame_samples * 2;
-	codec->field_38c = 0;
-	codec->field_320 = half;
-	codec->field_a0 = half;
-	codec->frame_samples = frame_samples;
-	codec->field_9c = frame_samples;
-	codec->field_394 = frame_samples;
-	codec->field_390 = frame_samples;
-	codec->field_84 = codec->field_318 / codec->max_blocks;
-	codec->field_88 = frame_samples / codec->max_blocks;
-	codec->field_8c = half / codec->max_blocks;
-	LOG2(n, codec->max_blocks);
-	codec->size_count = n + 1;
-	LOG2(n, codec->block_samples);
-	codec->frame_bits = n;
-	if (version == 1)
-		codec->frame_first_line = 3;
-	else
-		codec->frame_first_line = 0;
-	codec->first_line = codec->frame_first_line;
-	codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
-	codec->table_index = 3;
-	if (codec->bits_per_line < 0.72f)
-	{
-		if ((long)sample_rate >= 32000)
-			codec->table_index = 1;
-	}
-	else if (codec->bits_per_line < 1.16f)
-	{
-		if ((long)sample_rate >= 32000)
-			codec->table_index = 2;
-	}
-	result = function_38c5d1(codec);
-	if (result < 0)
-		goto done;
-	codec->packet_bits = block_size << 3;
-	size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);
-	LOG2(n, size);
-	codec->packet_number = 0;
-	codec->field_8 = n + 2;
-	codec->field_0c = codec->field_8 + 11;
-	codec->field_10 = codec->field_0c / 32;
-	codec->field_14 = codec->field_0c % 32;
-	function_391a1c(codec);
-	if (codec->field_334 == 1)
-		codec->dequantize = codec->field_30 ? function_39091b : 0;
-	else
-		codec->dequantize = prvInverseQuantizeLowRate_XDS;
-	codec->frame_count = 0;
-	codec->field_3f8 = function_38ca0c;
-	codec->transform = function_3913cd;
-	codec->field_400 = data_563560 ? function_390ef1 : function_3911d1;
-	codec->field_3f8 = function_38f400;
-	if (codec->channel_count == 2)
-		codec->field_3f8 = function_38ea85;
-	goto done;
-unknown:
-	result = 0x80040000;
+		result = 0x80040000;
 done:
 	return result;
 }
@@ -669,7 +660,9 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 
 #define SAVE_1 \
 	{ \
-		sample = round_float(*--window * *--spectrum); \
+		value = *--window; \
+		value *= *--spectrum; \
+		sample = round_float(value); \
 		if (sample < -65536) \
 			sample = -65536; \
 		else if (sample > 65535) \
@@ -681,7 +674,9 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 
 #define SAVE_2 \
 	{ \
-		sample = round_float(-*--window * *spectrum++); \
+		value = -*--window; \
+		value *= *spectrum++; \
+		sample = round_float(value); \
 		if (sample < -65536) \
 			sample = -65536; \
 		else if (sample > 65535) \
@@ -700,27 +695,25 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 	long signs = 0;
 	dword sign_count = 0;
 	long end = codec->field_398;
-	const float *window = codec->old_window;
 	long position = channel->position;
 	float *spectrum = channel->spectrum_middle;
+	const float *window = codec->old_window;
 	short *overlap = channel->overlap;
 	short *to = channel->samples;
 	long n = codec->field_a0 * 3 - position;
-	long rest, sample;
+	long i, rest, sample;
+	float value;
 
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
 	n >>= 4;
-	if (n > 0)
+	for (i = 0; i < n; i++)
 	{
+		TIMES_16(SAVE_1)
+		position += 16;
 		sign_count = 0;
-		position += n << 4;
-		do
-		{
-			TIMES_16(SAVE_1)
-			*overlap++ = (short)signs;
-		} while (--n);
+		*overlap++ = (short)signs;
 	}
 	for (; rest > 0; rest++)
 	{
@@ -728,8 +721,8 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 		sign_count++;
 		if (sign_count >= 16)
 		{
-			sign_count = 0;
 			*overlap++ = (short)signs;
+			sign_count = 0;
 		}
 		position++;
 	}
@@ -738,29 +731,23 @@ long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused)
 		n = 0;
 	rest = n & 15;
 	n >>= 4;
-	if (n > 0)
+	for (i = 0; i < n; i++)
 	{
+		TIMES_16(SAVE_2)
+		position++;
 		sign_count = 0;
-		position += n;
-		do
-		{
-			TIMES_16(SAVE_2)
-			*overlap++ = (short)signs;
-		} while (--n);
+		*overlap++ = (short)signs;
 	}
-	if (rest > 0)
+	for (i = 0; i < rest; i++)
 	{
-		position += rest;
-		do
+		SAVE_2
+		sign_count++;
+		if (sign_count >= 16)
 		{
-			SAVE_2
-			sign_count++;
-			if (sign_count >= 16)
-			{
-				sign_count = 0;
-				*overlap++ = (short)signs;
-			}
-		} while (--rest);
+			*overlap++ = (short)signs;
+			sign_count = 0;
+		}
+		position++;
 	}
 	channel->position = (short)position;
 	return 0;

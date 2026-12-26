@@ -186,10 +186,10 @@ long __stdcall function_37db3e(float factor)
 
 void __stdcall function_37db87(const s_vector *a, const s_vector *b, s_vector *product)
 {
-	const s_vector *v = b, *u = a;
-	product->x = v->y * u->z - v->z * u->y;
-	product->y = u->x * v->z - v->x * u->z;
-	product->z = v->x * u->y - u->x * v->y;
+	const s_vector *v = b;
+	product->x = b->y * a->z - v->z * a->y;
+	product->y = a->x * b->z - b->x * a->z;
+	product->z = b->x * a->y - a->x * v->y;
 }
 
 // the angle between two directions
@@ -220,6 +220,8 @@ void __stdcall function_37dc5a(dword mode, const s_vector *listener, const s_vec
 }
 
 struct s_range { float from, to; };
+inline float product(float a, float b) { return a * b; }
+inline float mix_volatile(const volatile s_range *range, float share) { return share * (range->to - range->from) + range->from; }
 inline float between(const s_range *range, float share) { return (range->to - range->from) * share + range->from; }
 inline float between_values(float from, float to, float share) { return (to - from) * share + from; }
 
@@ -235,10 +237,13 @@ void __stdcall function_37dca5(float rolloff, float min_distance, float max_dist
 				distance = max_distance;
 			if (points && count)
 			{
-				s_range range;
+				volatile s_range range;
+				volatile float inverse;
 				float position = distance - min_distance;
 				float step = (max_distance - min_distance) / count;
-				dword index = (dword)(1.0f / step * position);
+				float once = 1.0f / step;
+				inverse = once;
+				dword index = (dword)(once * position);
 				if (index >= count)
 					index = count - 1;
 				if (index == 0)
@@ -252,7 +257,8 @@ void __stdcall function_37dca5(float rolloff, float min_distance, float max_dist
 					range.to = points[index];
 					position -= index * step;
 				}
-				*volume = function_379d54(between(&range, 1.0f / step * position));
+				*volume = function_379d54(mix_volatile(&range, inverse * position));
+				#undef inverse
 			}
 			else
 				*volume = function_37db07((distance / min_distance - 1.0f) * rolloff);

@@ -434,7 +434,13 @@ void c_hardware_stream::function_37f5eb()
 		start_timer(1, 0, 0);
 }
 
-struct s_piece { dword address, value; };
+inline dword min_of(dword a, dword b) { return a < b ? a : b; }
+inline void write_piece(dword place, dword address, dword value)
+{
+	APU(0x20190) = place & 0x3fffc0;
+	(&APU(0x20600))[(place & 63) * 2] = address;
+	(&APU(0x20604))[(place & 63) * 2] = value;
+}
 
 // cuts a packet into pieces of continuous memory and adds them to a part, as many as fit
 dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)

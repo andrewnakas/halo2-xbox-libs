@@ -64,6 +64,16 @@ struct c_range                    // 0x18 bytes: a piece of the content of a fil
 
 	c_range() : index(0), size(0), first_block(0), first_offset(0), last_block(0), last_offset(0) {}
 	c_range(const c_range &other);
+	__forceinline void set(dword start, dword size, dword index)
+	{
+		dword end = start + size - 1;
+		first_block = start / CONTENT;
+		first_offset = start % CONTENT;
+		last_block = end / CONTENT;
+		last_offset = end % CONTENT;
+		this->size = end - start + 1;
+		this->index = index;
+	}
 	c_range &operator=(const c_range &other);
 	void function_3bed09(dword count);
 	void function_3bed39(dword count);
@@ -248,6 +258,18 @@ __forceinline dword whole_blocks(dword size)
 	return size;
 }
 
+__forceinline dword contents_size(dword kind)
+{
+	return whole_blocks(data_56bab0[kind].data_size + 2);
+}
+
+__forceinline long is_signed(const byte *data, dword index)
+{
+	byte digest[20];
+	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + index * BLOCK, CONTENT, 0, 0, digest);
+	return memcmp(digest, data + index * BLOCK + CONTENT, BLOCK - CONTENT) == 0;
+}
+
 HRESULT c_client::function_3bec86(c_cache *cache, long (__stdcall *compare)(const void *, const void *))
 {
 	HRESULT result = 0;
@@ -397,15 +419,7 @@ long c_cache::function_3beed3(dword index)
 {
 	if (index < head->latest)
 	{
-		dword size = data_56bab0[kind].data_size + data_56bab0[kind].key_size;
-		dword start = (size + 6) * index + sizeof(s_cache_head);
-		dword end = start + size + 5;
-		range.first_block = start / CONTENT;
-		range.first_offset = start % CONTENT;
-		range.last_block = end / CONTENT;
-		range.last_offset = end % CONTENT;
-		range.size = end - start + 1;
-		range.index = index;
+		range.set((data_56bab0[kind].key_size + data_56bab0[kind].data_size + 6) * index + sizeof(s_cache_head), data_56bab0[kind].key_size + data_56bab0[kind].data_size + 6, index);
 		return 1;
 	}
 	return 0;
@@ -429,13 +443,7 @@ long c_cache::function_3bef50(dword index)
 			start += left;
 		else
 			start += room;
-		dword end = start + size - 1;
-		range.first_block = start / CONTENT;
-		range.first_offset = start % CONTENT;
-		range.last_block = end / CONTENT;
-		range.last_offset = end % CONTENT;
-		range.size = end - start + 1;
-		range.index = index;
+		range.set(start, size, index);
 		return 1;
 	}
 	return 0;
@@ -443,18 +451,10 @@ long c_cache::function_3bef50(dword index)
 
 long c_cache::function_3bf00a()
 {
-	dword index = entry;
-	if (index < head->entries)
+	if (entry < head->entries)
 	{
-		dword size = data_56bab0[kind].data_size + 2;
-		dword start = whole_blocks(size) * index + contents;
-		dword end = start + whole_blocks(size) - 1;
-		range.first_block = start / CONTENT;
-		range.first_offset = start % CONTENT;
-		range.last_block = end / CONTENT;
-		range.last_offset = end % CONTENT;
-		range.size = end - start + 1;
-		range.index = index;
+		dword start = contents_size(kind) * entry + contents;
+		range.set(start, contents_size(kind), entry);
 		return 1;
 	}
 	return 0;
@@ -546,8 +546,7 @@ const byte *c_cache::function_3bf263(const byte *from, const c_range *place, byt
 dword c_cache::function_3bf2d9(s_query *query, long rest)
 {
 	dword count;
-	dword present = range.last_block - range.first_block;
-	if (present >= 4)
+	if (range.last_block - range.first_block >= 4)
 	{
 		if (rest != 0)
 			count = range.last_block - query->size / BLOCK - range.first_block + 1;
@@ -555,7 +554,7 @@ dword c_cache::function_3bf2d9(s_query *query, long rest)
 			count = query->size / BLOCK;
 	}
 	else
-		count = present + 1;
+		count = range.last_block - range.first_block + 1;
 	return count * BLOCK;
 }
 
@@ -617,9 +616,7 @@ HRESULT c_cache::function_3bf475(s_query *query, long rest)
 	}
 	for (dword i = place.first_block; i < place.last_block; i++)
 	{
-		byte digest[20];
-		XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + i * BLOCK, CONTENT, 0, 0, digest);
-		if (memcmp(digest, data + i * BLOCK + CONTENT, BLOCK - CONTENT) != 0)
+		if (!is_signed(data, i))
 		{
 			query->found = 0;
 			return 0x80004005;
@@ -914,7 +911,7 @@ dword c_cache::function_3bfba2()
 {
 	dword size = contents;
 	if (data_56bab0[kind].data_size != 0)
-		size += whole_blocks(data_56bab0[kind].data_size + 2) * data_56bab0[kind].entries;
+		size += contents_size(kind) * data_56bab0[kind].entries;
 	return function_3bf115(size);
 }
 
@@ -931,10 +928,7 @@ HRESULT c_cache::function_3bfbf0(long *bad)
 	{
 		for (dword i = 0; i < block_count; i++)
 		{
-			byte digest[20];
-			byte *block = i * BLOCK + blocks;
-			XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), block, CONTENT, 0, 0, digest);
-			if (memcmp(digest, block + CONTENT, BLOCK - CONTENT) != 0)
+			if (!is_signed(blocks, i))
 				return 0;
 		}
 		*bad = 0;
@@ -1506,15 +1500,20 @@ HRESULT c_cache_task::function_3c0af3()
 				state = 1;
 			}
 		}
-		else if (state == 6 && data_56bab0[cache->kind].latest != 0)
+		else if (state == 6)
 		{
-			transfer = (s_transfer *)&cache->task;
-			error = client->function_3c0971(cache, &cache->task, key, data);
-			if (SUCCEEDED(error))
+			if (data_56bab0[cache->kind].latest != 0)
 			{
-				result = 0;
-				state = 5;
+				transfer = (s_transfer *)&cache->task;
+				error = client->function_3c0971(cache, &cache->task, key, data);
+				if (SUCCEEDED(error))
+				{
+					result = 0;
+					state = 5;
+				}
 			}
+			else
+				state = 1;
 		}
 		else
 			state = 1;

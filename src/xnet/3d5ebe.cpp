@@ -271,7 +271,7 @@ void c_stack::function_3d63fb(const s_mac *wanted)
 			function_3d5e4b();
 			CHIP(0xa8) = *(dword *)&copy.bytes[0];
 			CHIP(0xac) = *(word *)&copy.bytes[4];
-			mac = copy;
+			*current = copy;
 			function_3d5e23();
 		}
 	}

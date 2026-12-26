@@ -13,6 +13,14 @@ void __fastcall function_40d70e(s_unit *unit)
 	KfLowerIrql(irql);
 }
 
+s_endpoint *__stdcall function_40d73c()
+{
+	s_endpoint *endpoint = data_55f000.endpoints;
+	if (endpoint != 0)
+		data_55f000.endpoints = endpoint->next;
+	return endpoint;
+}
+
 long __fastcall function_40d74f(s_host *host, s_request *request)
 {
 	long result = 0;

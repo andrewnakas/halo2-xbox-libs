@@ -175,7 +175,10 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				if (previous == 0)
 					entry = segment->first;
 				else
-					{ entry = (s_heap_block *)previous->size; entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address); }
+				{
+					entry = (s_heap_block *)previous->size;
+					entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address);
+				}
 				while (!(entry->flags & BLOCK_LAST))
 				{
 					before = entry;
@@ -718,42 +721,53 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		size -= address;
 	else
 		size = 0;
-	if (size == 0) {RtlpInsertFreeBlock(heap, block, units); return; }
- range = RtlpCreateUnCommittedRange(segment);
- if (range == 0) {RtlpInsertFreeBlock(heap, block, units); return; }
+	if (size == 0)
+	{
+		RtlpInsertFreeBlock(heap, block, units);
+		return;
+	}
+	range = RtlpCreateUnCommittedRange(segment);
+	if (range == 0)
+	{
+		RtlpInsertFreeBlock(heap, block, units);
+		return;
+	}
 	status = NtFreeVirtualMemory((void **)&address, &size, 0x4000);
 	RtlpDestroyUnCommittedRange(segment, range);
- if (NT_SUCCESS(status)) {
-			RtlpInsertUnCommittedPages(segment, address, size);
-			segment->uncommitted_pages += size / PAGE;
-			if (leading != 0)
-			{
-				block->flags = BLOCK_LAST;
-				block->size = leading;
-				heap->total_free += leading;
-				segment->last = block;
-				INSERT_FREE_BLOCK(heap, block, leading)
-			}
-			else if (previous != 0)
-			{
-				previous->flags |= BLOCK_LAST;
-				segment->last = previous;
-			}
-			else if ((ULONG_PTR)segment->last >= address && (ULONG_PTR)segment->last < address + size)
-				segment->last = segment->first;
-			if (trailing != 0)
-			{
-				rest->previous_size = 0;
-				rest->segment = segment->entry.segment;
-				rest->flags = 0;
-				rest->size = trailing;
-				(rest + trailing)->previous_size = trailing;
-				INSERT_FREE_BLOCK(heap, rest, trailing)
-				heap->total_free += trailing;
-			}
-			else if (next != 0)
-				next->previous_size = 0;
-} else RtlpInsertFreeBlock(heap, block, units); 
+	if (NT_SUCCESS(status))
+	{
+		RtlpInsertUnCommittedPages(segment, address, size);
+		segment->uncommitted_pages += size / PAGE;
+		if (leading != 0)
+		{
+			block->flags = BLOCK_LAST;
+			block->size = leading;
+			heap->total_free += leading;
+			segment->last = block;
+			INSERT_FREE_BLOCK(heap, block, leading)
+		}
+		else if (previous != 0)
+		{
+			previous->flags |= BLOCK_LAST;
+			segment->last = previous;
+		}
+		else if ((ULONG_PTR)segment->last >= address && (ULONG_PTR)segment->last < address + size)
+			segment->last = segment->first;
+		if (trailing != 0)
+		{
+			rest->previous_size = 0;
+			rest->segment = segment->entry.segment;
+			rest->flags = 0;
+			rest->size = trailing;
+			(rest + trailing)->previous_size = trailing;
+			INSERT_FREE_BLOCK(heap, rest, trailing)
+			heap->total_free += trailing;
+		}
+		else if (next != 0)
+			next->previous_size = 0;
+	}
+	else
+		RtlpInsertFreeBlock(heap, block, units);
 }
 
 // a setting that is not given gets its default; what follows is written into both arms
