@@ -73,7 +73,7 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - Do not print big things twice. Prefer `./xl q` after the first check, and `./xl check FILE VA` for the one you work on.
 
 ## Libraries and flags known so far
-xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
+xonline: `/O1 /Oi` (also its ASN.1 coder 3c9fe2..3cc048 and its LZX unpacker 3cc049..3ccfd3, each one source whose functions see each other; and xonlines, 36c47d..36d1d6). dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
 so small functions of other files must be visible, see `dsound_lib.h`). xnet: `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists,
 error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec: `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give the same code there;
 shared structures in `wmadec_lib.h`). xapilib: `/O1 /Oi` (checked on 2d07f2..2d4690; `/Ob1`, `/G6`, `/Gy`, `/GX` change nothing there; C and C++

@@ -74,6 +74,8 @@ void s_miniport::function_401d96()
 	*(dword *)((byte *)this + 0x140) = instance;
 }
 
+__forceinline void set_register8(volatile byte *place, byte value) { *place = value; }
+
 void s_miniport::function_401e96()
 {
 	s_registers *registers = this->registers;
@@ -82,8 +84,8 @@ void s_miniport::function_401e96()
 	REGISTER8(registers, 0x6013d4) = 0x1f;
 	REGISTER8(registers, 0x6013d5) = 0x57;
 	REGISTER8(registers, 0x6013d4) = 0x52;
-	byte value = REGISTER8(registers, 0x6013d5);
-	REGISTER8(registers, 0x6013d4) = 0x52;
+	byte value = READ8(registers, 0x6013d5);
+	set_register8(&REGISTER8(registers, 0x6013d4), 0x52);
 	value += 4;
 	REGISTER8(registers, 0x6013d5) = value;
 	REGISTER(registers, 0x8088) = READ(registers, 0x8088) & 0xfffff43f | 0x400;

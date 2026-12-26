@@ -156,10 +156,11 @@ int s_miniport::function_3fe374(dword handle, dword kind, dword address, dword l
 	function_3fe32d(address, &base, &place, 0);
 	dword value = base | 3;
 	dword instance = next_instance++;
-	dword type = 2;
+	dword type;
 	switch (kind)
 	{
 	case 2:
+		type = 2;
 		break;
 	case 3:
 		type = 3;
@@ -283,14 +284,20 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 		REGISTER(slot, 0x100248) = pitch;
 		REGISTER(slot, 0x400904) = last;
 		REGISTER(slot, 0x400908) = pitch;
-		dword value;
 		if (second_bank)
-			*second = value = memory | 3;
+		{
+			*second = memory | 3;
+			*first = memory | 3;
+			REGISTER(registers, 0x400750) = address_a;
+			REGISTER(registers, 0x400754) = memory | 3;
+		}
 		else
-			*second = value = memory | 1;
-		*first = value;
-		REGISTER(registers, 0x400750) = address_a;
-		REGISTER(registers, 0x400754) = value;
+		{
+			*second = memory | 1;
+			*first = memory | 1;
+			REGISTER(registers, 0x400750) = address_a;
+			REGISTER(registers, 0x400754) = memory | 1;
+		}
 		REGISTER(registers, 0x400750) = address_b;
 		REGISTER(registers, 0x400754) = last;
 		REGISTER(registers, 0x400750) = address_c;

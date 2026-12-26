@@ -164,9 +164,9 @@ HRESULT find_all_epochs(s_wmav_search *search, short *starts, short *counts, sho
 	short peak, width, index, next, half_width, at, i;
 	word half;
 
+	half = search->field_8 >> 1;
 	width = search->field_1994;
 	peak = search->field_1996;
-	half = search->field_8 >> 1;
 	voiced = 0;
 	if (search->field_18 == 2 || search->field_18 == 3)
 		voiced = 1;
@@ -217,10 +217,8 @@ HRESULT find_all_epochs(s_wmav_search *search, short *starts, short *counts, sho
 	}
 	counts[0] = counts[1] = 0;
 	starts[0] = starts[1] = NONE;
-	found_first = 0;
-	found_second = 0;
-	late_first = 0;
-	late_second = 0;
+	found_first = found_second = 0;
+	late_first = late_second = 0;
 	for (i = 0; i < 11; i++)
 	{
 		if (epochs[i] >= 0 && epochs[i] < half)

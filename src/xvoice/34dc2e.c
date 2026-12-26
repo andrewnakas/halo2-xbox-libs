@@ -1,6 +1,7 @@
 // Speech codec "wmav": one hypothesis of the encoder. A frame is coded in the mode of the search state, part by part: adaptive code book,
 // fixed code book, gains, their bits; the signal to noise ratio it reaches decides between the hypotheses.
 // @flags /O1 /Oi
+// @symbol _SpType_mul 0x3425b8
 #include "wmav_lib.h"
 
 double sqrt(double);
@@ -16,6 +17,7 @@ void float_copy_WMSP(const float *from, float *to, word count);
 void float_sub(const float *a, const float *b, float *out, word count);
 void float_add(const float *a, const float *b, float *out, word count);
 void float_mul(const float *a, float factor, float *out, word count);
+void SpType_mul(const float *a, float factor, float *out, word count);   // the same code, one address
 void SpType_muladd(const float *a, float factor, const float *b, float *out, word count);
 void function_3423b6(float *out, const float *in, const float *filter, short count);
 float function_3425b3(const float *a, const float *b, short count);
@@ -73,8 +75,7 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 	short index, code_index, joint_index, difference, pitch, unused;
 	short samples, count, per_part, low, high, codes;
 	word width;
-	short i;
-	int k;
+	short i, k;
 	HRESULT result;
 
 	InsertBits(search->packet, &search->field_3fa4, 0, (1 << (byte)search->field_3fa6) - 1, 1);
@@ -222,8 +223,7 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 		case 5:
 		case 6:
 			size = count;
-			predicted = (float)(173.520004272f / sqrt(MAX(function_3425b3(&search->field_2fe4[688 + offset], &search->field_2fe4[688 + offset], count) / size,
-				1.0f)));
+			predicted = 173.520004272f / (float)sqrt(MAX(function_3425b3(&search->field_2fe4[688 + offset], &search->field_2fe4[688 + offset], count) / (float)count, 1.0f));
 			for (k = 0; k < 8; k++)
 				predicted = (float)(power(search->field_494[k], data_430a20[k]) * predicted);
 			q_gain_joint_fcb_acb(energy, filtered, impulse, goal, &search->field_2fe4[688 + offset], count, &pitch_gain, &gain, &joint_index, &spare,
@@ -242,17 +242,18 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 		case 0:
 		case 1:
 			float_mul(code, gain, &search->field_2fe4[688 + offset], count);
+			float_copy_WMSP(&search->field_2fe4[688 + offset], out, count);
 			break;
 		case 2:
 		case 4:
 		case 5:
 		case 6:
-			float_mul(&search->field_2fe4[688 + offset], gain, &search->field_2fe4[688 + offset], count);
+			SpType_mul(&search->field_2fe4[688 + offset], gain, &search->field_2fe4[688 + offset], count);
+			float_copy_WMSP(&search->field_2fe4[688 + offset], out, count);
 			break;
 		default:
 			return WMAV_FAIL;
 		}
-		float_copy_WMSP(&search->field_2fe4[688 + offset], out, count);
 		float_clear_WMSP(&search->field_2fe4[848 + offset], count);
 		if (search->field_1468 == 0)
 		{
@@ -273,9 +274,10 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 			function_3423b6(synthesis, excitation, impulse, count);
 			for (k = 0; k < count; k++)
 			{
-				error = goal[k] - synthesis[k];
+				size = goal[k];
+				error = size - synthesis[k];
 				noise += error * error;
-				signal += goal[k] * goal[k];
+				signal += size * size;
 			}
 		}
 		result = zero_input(ringing, filter, formant, excitation, count, 1, search->field_3cc, search->weight_in, search->weight_out, search->order);
@@ -285,6 +287,7 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 		excitation += count;
 	}
 	search->field_198c = (float)(log10(signal / noise) * 10.0);
-	float_copy_WMSP(&search->excitation[samples], search->excitation, (word)search->field_c);
+	excitation = search->excitation;
+	float_copy_WMSP(excitation + samples, excitation, (word)search->field_c);
 	return WMAV_OK;
 }

@@ -441,15 +441,17 @@ void preset_sign(short *signs, const float *target, const float *filter, short c
 
 void QuantizeSignalPeak(short *peak, short *index)
 {
+	short difference;
 	short i;
-	short distance;
+	int distance;
 	int best = 100;
 
 	*index = 0;
+	best = 100;
 	for (i = 0; i < 0x5e; i++)
 	{
-		distance = *peak - data_430058[i];
-		distance *= distance;
+		difference = *peak - data_430058[i];
+		distance = (short)(difference * difference);
 		if (distance < best)
 		{
 			best = distance;

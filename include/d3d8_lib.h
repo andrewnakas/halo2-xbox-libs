@@ -136,7 +136,7 @@ struct s_miniport           // the display side of the driver
 	s_event event_1a4;
 	dword field_1b4;
 	dword field_1b8;
-	volatile dword flip_count;
+	dword flip_count;
 	dword retrace_count;
 	dword field_1c4;
 	dword field_1c8;
