@@ -698,15 +698,15 @@ void __stdcall function_410c10(void *result_, void *context)
 			{
 				if (status & 0xfff)
 				{
-					word got = result->status[i] & 0xfff;
+					dword got = result->status[i]; got &= 0xfff;
 					size -= got;
+					size = (dword)size >> 1;
 					data += got - 2;
 					word sample = *(word *)data;
 					data += 2;
-					size = (dword)size >> 1;
-					for (dword j = 0; j < (dword)size; j++)
+					for (dword j = 0; j != size; j++)
 					{
-						*(word *)data = sample;
+						*(word *)data = (word)sample;
 						data += 2;
 					}
 				}
@@ -728,22 +728,22 @@ void __stdcall function_410c10(void *result_, void *context)
 				memcpy(stream->next_data, stream->block + transfer->length, stream->rest);
 		}
 	}
-	dword done = 0;
 	if (packet->done != 0)
 		*packet->done += transfer->length;
 	if (transfer->split && stream->next_packet != 0 && stream->next_packet->done != 0)
 		*stream->next_packet->done += stream->rest;
 	dword last = transfer->last;
 	stream->idle |= transfer->bit;
-	if (last)
+	if (last != 0)
 	{
+		dword done = 0;
 		s_media_packet copy = *packet;
 		if (copy.done != 0)
 			done = *copy.done;
 		stream->free.function_41085a(packet);
 		function_37f3a8(&copy, done, communicator->callback, communicator->context, 0);
 	}
-	if (communicator->open)
+	if (communicator->flags & 0x20)
 		communicator->function_4109de();
 }
 

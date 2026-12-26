@@ -57,8 +57,8 @@ void c_processor::function_37ed36(c_hardware_voice *voice)
 HRESULT c_processor::function_37ed47()
 {
 	HRESULT result = 0;
-	dword value = 0;
 	word *numbers = 0;
+	dword value = 0;
 	if (paused_count)
 	{
 		numbers = (word *)function_37d952(data_tag, paused_count * 2, 1);
@@ -95,7 +95,7 @@ HRESULT c_processor::function_37ed47()
 		}
 		if (numbers)
 			function_37d9ba(numbers);
-	}
+	} 
 	return result;
 }
 
@@ -586,11 +586,11 @@ long c_hardware_stream::function_37fa09(dword number)
 void c_hardware_stream::function_37fa70(s_list *list, dword status)
 {
 	c_irql_level level;
-	s_list *done = &finished;
-	long back = done == list;
 	s_list *entry;
+	s_list *done = &finished;
+	list = list;
 	level.function_379c90();
-	if (back)
+	if (done == list)
 	{
 		while (true)
 		{
@@ -600,7 +600,7 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 				break;
 			function_37f850((s_stream_packet *)entry, status);
 			level.function_379c90();
-		}
+		} 
 	}
 	else
 	{

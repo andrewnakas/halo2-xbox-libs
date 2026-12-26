@@ -39,6 +39,8 @@ def one(ft):
     flags = build.file_flags(t, f, config)
     w = os.path.join(d, 'w.cpp')
     lines = ['#include "' + cc.win(p) + '"', '#pragma auto_inline(off)', '#pragma inline_depth(0)']
+    # destructors that the compiler writes only where something calls them
+    lines += [f'void xl_use_{k}({c} *p) {{ p->~{c}(); }}' for k, c in enumerate(sorted(set(re.findall(r'@retail\s+0x[0-9a-fA-F]+\s+destructor\s+(\w+)', t))))]
     open(w, 'w').write('\n'.join(lines) + '\n')
     try:
         fl = [x for x in flags if x not in ('/GL', '/GL-')]
@@ -56,12 +58,14 @@ def one(ft):
     o = coff.Obj(data)
     out = []
     marks = {int(x, 16) for x in re.findall(r'@retail\s+0x([0-9a-fA-F]+)', t)}
-    for y, s in o.functions():
-        if s['name'] != '.text':
+    fs = [(y, s) for y, s in o.functions() if s['name'] == '.text']
+    for v in sorted(marks):
+        if v not in xbe.ROWS:
             continue
-        n = s['size']
         best = None
-        for v in [v for v in marks if v in xbe.ROWS and abs(xbe.ROWS[v]['n'] - n) < 1200 and xbe.ROWS[v]['n'] <= n]:
+        for y, s in fs:
+            if not xbe.ROWS[v]['n'] <= s['size'] < xbe.ROWS[v]['n'] + 1200:
+                continue
             R = Referee(o, '', lenient=True)
             R.local = {}
             r = R.function(y, s, v)
@@ -70,9 +74,7 @@ def one(ft):
                 break
             if r[0] == 'targets' and best is None:
                 best = (v, None, r[1])
-        if best and best[1] is not None:
-            out.append(best)
-        elif best:
+        if best:
             out.append(best)
     return f, out, ''
 

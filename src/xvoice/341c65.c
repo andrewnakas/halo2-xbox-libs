@@ -138,7 +138,8 @@ void dspLatticeFilterWithPoleZero(const short *in, float *out, float *state, con
 
 	for (i = 0; i < count; i++)
 	{
-		forward = in[i] + 1e-6f;
+		forward = in[i];
+		forward += 1e-6f;
 		sum = 0.0f;
 		for (j = order - 1; j >= 0; j--)
 		{
@@ -148,8 +149,7 @@ void dspLatticeFilterWithPoleZero(const short *in, float *out, float *state, con
 			sum += backward * v[j + 1];
 		}
 		state[0] = forward;
-		sum += forward * v[0];
-		out[i] = sum;
+		out[i] = forward * v[0] + sum;
 	}
 }
 
@@ -347,17 +347,16 @@ void convolve(float *to, const float *a, const float *b, short count)
 	else
 	{
 		const float *x, *y;
+		float *at = to;
 		short i, j;
 
-		for (i = 0; i < count; i++)
+		for (i = 0; i < count; i++, at++)
 		{
-			*to = 0.0f;
+			*at = 0.0f;
 			y = b;
-			x = a;
+			x = a + i;
 			for (j = 0; j <= i; j++)
-				*to += *x-- * *y++;
-			a++;
-			to++;
+				*at += *y++ * *x--;
 		}
 	}
 }

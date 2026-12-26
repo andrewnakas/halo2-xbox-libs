@@ -25,11 +25,10 @@ void dspSmoothEnergy(s_wmav_pcp *pcp, float energy)
 		pcp->field_40 = limit;
 	old = pcp->minimum;
 	difference = energy - pcp->minimum;
-	difference = difference * difference;
-	a = old * old;
-	b = difference + a;
-	if (b > 0.0f)
-		weight = a * 0.8f / b;
+	b = (float)(difference * difference);
+	a = (float)(old * old);
+	if ((b + a) > 0.0f)
+		weight = (float)((a * 0.8f) / (float)(b + a));
 	else
 		weight = 0.0f;
 	if (weight < 0.05f)
@@ -37,9 +36,9 @@ void dspSmoothEnergy(s_wmav_pcp *pcp, float energy)
 	pcp->smoothed = (1.0f - weight) * energy + weight * pcp->smoothed;
 	pcp->energies[pcp->energy_index] = pcp->smoothed;
 	pcp->energy_index++;
-	count = pcp->energy_count;
-	if (pcp->energy_index >= count)
+	if (pcp->energy_index >= pcp->energy_count)
 		pcp->energy_index = 0;
+	count = pcp->energy_count;
 	if (pcp->field_40 == limit - 1)
 		count = limit - 1;
 	value = pcp->energies[0];

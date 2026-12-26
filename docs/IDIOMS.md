@@ -247,3 +247,18 @@
 - /O2: `cmovge` appears only with /arch:SSE (32e360).
 - /O2 /GX: the unwind block of `new (&a[i + n]) T` computes the address again with the operands in source order, `i + n` is not `n + i` (32a850). The guard word of a static local is `?$S1@?BD@???0c_x@@...@4IA`; the letters behind `@?` count the scopes, read the name from the object and map it with `// @symbol`.
 - /O2: a function of 60 blocks with all callee-saved registers rotated: `./xl trace` shows the priorities. A returned variable that lives through the whole function loses its register: give the inner block its own pointer (`fresh = ..; page = fresh;`). A name for the loaded value (`alignment = p->size; mask = alignment - 1;`) lowers the priority of `mask` (32b4c0: 114 rows to 0).
+- Order of two commutative operands (`[edx+eax+5]`, `movzx [a]; imul [b]`), wrong in the whole function and deaf to every respelling = the NUMBER of distinct variables and members in it. One more local flips it: an entry point
+  that takes `void *handle` / `const void *in` and copies it to a typed local (339e42, 339a62), a loop with an index of its own (337f67), a member read through a local (33ac36). Test: add or delete any one store and see if the pair turns.
+- A member is loaded again though nothing was stored, or its address is not shared, or an out variable gets the slot of the other dead parameter = the source has a local pointer to a member: `word *count = &x->count;` (33975f), `dword *used = &x->bits_used;` (33b6a4, 33b7a7).
+- Zeros stored in descending or mixed order, sharing one register = a chained assignment, `a = b = c = d = 0;` stores d first (337f67).
+- `fld qword [0.0185]; fmul; fadd dword [0.2f]` = the product is cast, `(float)(x * 0.0185) + 0.2f`; without the cast both constants are doubles (337f67, 33ac36).
+- `array[i].member` written out twice instead of a pointer `p = &array[i]` can turn the registers of a whole function (3391ea); the other way round, an element used in several blocks wants `int *p = &a[i];` (3393a2).
+- The failure block stands at the very end = `fail:` label at the end AND the last test written `if (ok) { .. } else goto fail;` (33a289, 33b3e8). A block in the middle that ours has at the end = one `if (..) return X;` for each test instead of `||` (3393a2).
+- `*stop = 1;` merged from several exits, registers different from ours = every exit has its own `{ *stop = 1; return x; }` (33b6a4).
+- `min` as `cmp a,b; jae; mov b,a` in one register, stored once = a temporary for the inner minimum: `t = MIN(a, b); r = MIN(c, t);` (339e42).
+- Slots of dead parameters go to the outermost variables that are declared first; variables of two disjoint blocks share one slot, so a 2-byte local over the upper half of an `int` = two blocks (33bb13).
+- /O2: a loop of 12 float copies that is unrolled completely = `*out++ = *from++`, or `out[i + 1] = *from++`; `out[i + 1] = b[i]` is unrolled by six only (337950).
+- /O2: `cmp [flag],0` between `fld` and the store of the same statement = the statement stands in both branches of the `if` (33c6e0).
+- /O2: `mov eax, K` (not `mov ax, K`) and a last `mov ax, si` in a function that returns a word = one exit, `return result;` behind if/else; separate `return K;` give `mov ax, K` (33bf10).
+- /O2: `[ebp]`, `[ebp+4]` for members at +28, +2c = a pointer to the inner structure (33c050, 33c750).
+- /O2: `movzx eax, al` after another load, where ours converts first = the byte result goes to an `int` local (337950); `xor r,r; mov rx,[m]` where retail has `movzx` = the parameter is an `int`, not a `word` (337670).

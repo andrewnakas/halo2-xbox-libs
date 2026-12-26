@@ -346,6 +346,8 @@ long c_stack::function_3d3b16(long address, long ids_in, long handle)
 	irql.lower();
 }
 
+struct s_changes { byte bits[4]; };
+
 long c_stack::function_3d3c01(const qword *ids)
 {
 	long result;
@@ -373,15 +375,15 @@ long c_stack::function_3d3c01(const qword *ids)
 			for (s_service *service = services; service < &services[4]; service++, j++)
 				if (*(qword *)&service->id != 0 && *(qword *)&service->id == ids[i])
 				{
-					new_services[i] = *service;
 					new_changes[i] = changes[j];
+					new_services[i] = *service;
 					memset(service, 0, sizeof(*service));
 					break;
 				}
 			*(qword *)&new_services[i].id = ids[i];
 		}
-		any_change = *(dword *)new_changes;
 		memcpy(services, new_services, sizeof(services));
+		any_change = *(dword *)new_changes;
 		s_channel *channel = channels;
 		for (dword count = parameters.max_channels; count > 0; count--)
 		{

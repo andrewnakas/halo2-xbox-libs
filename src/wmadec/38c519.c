@@ -295,17 +295,13 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	dword byte_rate, dword block_size, word options, word field_28)
 {
 	long result;
-	long n, half;
-	float bits;
+	long n, half, size;
 
 	codec->field_44 = version;
 	codec->field_334 = options & 1;
 	codec->field_6c = options & 0x20;
 	if (channels > 2)
-	{
-		result = 0x80040000;
-		goto done;
-	}
+		goto unknown;
 	codec->has_packet_headers = (options >> 1) & 1;
 	codec->field_68 = codec->has_packet_headers && (options & 4);
 	if (codec->field_68)
@@ -325,10 +321,7 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	else
 		codec->field_340 = 0.02f;
 	if (field_28 != 0)
-	{
-		result = 0x80040000;
-		goto done;
-	}
+		goto unknown;
 	codec->sample_rate = sample_rate;
 	codec->channel_count = channels;
 	codec->sample_size = 2;
@@ -375,8 +368,8 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	if (result < 0)
 		goto done;
 	codec->packet_bits = block_size << 3;
-	bits = codec->frame_samples * codec->bits_per_sample * 0.125f;
-	LOG2(n, round_float(bits));
+	size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);
+	LOG2(n, size);
 	codec->packet_number = 0;
 	codec->field_8 = n + 2;
 	codec->field_0c = codec->field_8 + 11;
@@ -384,9 +377,9 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	codec->field_14 = codec->field_0c % 32;
 	function_391a1c(codec);
 	if (codec->field_334 == 1)
-		codec->dequantize = prvInverseQuantizeLowRate_XDS;
-	else
 		codec->dequantize = codec->field_30 ? function_39091b : 0;
+	else
+		codec->dequantize = prvInverseQuantizeLowRate_XDS;
 	codec->frame_count = 0;
 	codec->field_3f8 = function_38ca0c;
 	codec->transform = function_3913cd;
@@ -394,6 +387,9 @@ long __stdcall function_38caf0(s_codec *codec, dword version, long frame_samples
 	codec->field_3f8 = function_38f400;
 	if (codec->channel_count == 2)
 		codec->field_3f8 = function_38ea85;
+	goto done;
+unknown:
+	result = 0x80040000;
 done:
 	return result;
 }

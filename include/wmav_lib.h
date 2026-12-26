@@ -209,7 +209,7 @@ typedef struct s_wmav_bits      // 8 bytes: what a speech mode costs
 {
 	dword bits;                  // 0x0   of one frame
 	word field_4;                // 0x4   of them for the mode and one more number
-	word field_6;                // 0x6   code of the mode, 0xffff none
+	short field_6;               // 0x6   code of the mode, -1 none
 } s_wmav_bits;
 
 typedef struct s_wmav_mode_set  // 0x38 bytes: the modes a class of speech may use, cheapest first

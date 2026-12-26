@@ -711,7 +711,7 @@ HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
 		const char *path;
 		dword path_length;
 		dword length = mirror->length;
-		if (SUCCEEDED(function_3c17a8(mirror->url, length, &path, &path_length)) && path != mirror->url && path_length != 0)
+		if (SUCCEEDED(function_3c17a8(mirror->url, mirror->length, &path, &path_length)) && path != mirror->url && path_length != 0)
 		{
 			memcpy(task->package.url, path, path_length);
 			task->package.url[path_length] = 0;
@@ -722,7 +722,7 @@ HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
 				dword *next = &task->package.mirror;
 				*next = i + 1;
 				dword *used = &task->used;
-				*used = task->data_size;
+				task->used = task->data_size;
 				task->status = 0;
 				task->result = 0;
 				if (FAILED(function_3c133c(task->service, task->package.url, task->address, task->head, used, 0, 0, start, offset, 0)))

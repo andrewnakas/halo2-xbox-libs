@@ -95,7 +95,8 @@ struct c_cache_task               // 0x38 bytes
 	void function_3bee0f();
 	void function_3bee1f();
 	HRESULT function_3bf6d2();
-	HRESULT function_3bf751();
+	HRESULT run_save_3bf751();
+	HRESULT run_format_3bf751();
 	HRESULT function_3bf79f();
 	HRESULT function_3bf82d();
 	HRESULT function_3bf887();
@@ -171,6 +172,14 @@ struct c_cache                    // 0x8c8 bytes
 	void function_3c030e(const void *key, const void *data);
 	void function_3c03e8();
 	HRESULT function_3c0848();
+	__forceinline long next_part()
+	{
+		if (range.last_block - range.first_block < 4)
+			return 0;
+		range.first_block += 4;
+		range.first_offset = 0;
+		return 1;
+	}
 	HRESULT function_3c0864(c_range *part, const byte **data, s_transfer *transfer);
 	HRESULT function_3c0f67(dword kind, long (__stdcall *compare)(const void *, const void *), void *event, c_client *client);
 
@@ -721,7 +730,7 @@ HRESULT c_cache_task::function_3bf6d2()
 	return result;
 }
 
-HRESULT c_cache_task::function_3bf751()
+HRESULT c_cache_task::run_save_3bf751()
 {
 	if (state != 1)
 	{
@@ -866,31 +875,37 @@ HRESULT c_cache::function_3bfa36()
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
 	function_3c1133(path, sizeof(path), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\LocalCache%02d.bin", client->suffix(), kind);
-again:
-	RtlInitAnsiString(&name, path);
-	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtCreateFile(&file, 0xc0100080, &attributes, &io, 0, 0x80, 1, 3, 0x68);
-	if (file == (void *)-1)
+	long again;
+	do
 	{
-		if (status == 0xc000003a)
+		again = 0;
+		RtlInitAnsiString(&name, path);
+		InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
+		status = NtCreateFile(&file, 0xc0100080, &attributes, &io, 0, 0x80, 1, 3, 0x68);
+		if (file == (void *)-1)
 		{
-			char folder[100];
-			function_3c1133(folder, sizeof(folder), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\", client->suffix());
-			RtlInitAnsiString(&name, folder);
-			InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
-			status = NtCreateFile(&directory, 0x100001, &attributes, &io, 0, 0x80, 3, 2, 0x4021);
-			if (status >= 0)
+			if (status == 0xc000003a)
 			{
-				NtClose(directory);
-				goto again;
+				char folder[100];
+				function_3c1133(folder, sizeof(folder), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\", client->suffix());
+				RtlInitAnsiString(&name, folder);
+				InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
+				status = NtCreateFile(&directory, 0x100001, &attributes, &io, 0, 0x80, 3, 2, 0x4021);
+				if (status >= 0)
+				{
+					NtClose(directory);
+					again = 1;
+				}
+				else
+					result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
 			}
-			result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
+			else
+				result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
 		}
-		else
-			result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
+		else if (io.Information == 1)
+			SetLastError(0xb7);
 	}
-	else if (io.Information == 1)
-		SetLastError(0xb7);
+	while (again);
 	return result;
 }
 
@@ -917,7 +932,7 @@ HRESULT c_cache::function_3bfbf0(long *bad)
 		for (dword i = 0; i < block_count; i++)
 		{
 			byte digest[20];
-			byte *block = blocks + i * BLOCK;
+			byte *block = i * BLOCK + blocks;
 			XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), block, CONTENT, 0, 0, digest);
 			if (memcmp(digest, block + CONTENT, BLOCK - CONTENT) != 0)
 				return 0;
@@ -1014,7 +1029,7 @@ long c_cache::function_3bfe71(long copy, s_query *query, long first)
 			else if (empty == 0)
 			{
 				dword age = *(dword *)(here + 1);
-				if (age < oldest)
+				if (oldest > age)
 				{
 					best = range;
 					oldest = age;
@@ -1056,12 +1071,12 @@ const byte *c_cache::function_3c007a(const byte *data, c_range *place, dword blo
 		if (first != 0)
 		{
 			memset(out + 1, 0, place->size);
-			place->size = data_56bab0[kind].data_size % (4 * CONTENT);
+			place->size = data_56bab0[kind].data_size % (4u * CONTENT);
 		}
 		else
 		{
 			memset(out, 0, place->size);
-			place->size = (data_56bab0[kind].data_size + 1) % (4 * CONTENT);
+			place->size = (data_56bab0[kind].data_size + 1) % (4u * CONTENT);
 		}
 	}
 	return function_3bf263(data, place, out);
@@ -1073,7 +1088,8 @@ void c_cache::function_3c012b(const void *key)
 	byte *to = blocks + range.first_block * BLOCK + range.first_offset;
 	to[0] = mark;
 	memcpy(to + 5, key, data_56bab0[kind].key_size);
-	*(dword *)(to + 1) = head->next_age++;
+	dword age = head->next_age++;
+	*(dword *)(to + 1) = age;
 }
 
 HRESULT c_cache::function_3c018c(const void *key, s_transfer *transfer)
@@ -1108,8 +1124,8 @@ HRESULT c_cache::function_3c01f3(s_query *query, s_transfer *transfer)
 
 HRESULT c_cache::function_3c02af(s_query *query, s_transfer *transfer)
 {
-	dword done = query->size / BLOCK;
-	client->function_3c21f5(file, buffer, (range.last_block - range.first_block - done + 1) * BLOCK, at_position((range.first_block + done) * BLOCK), event, transfer);
+	client->function_3c21f5(file, buffer, (range.last_block - range.first_block - query->size / BLOCK + 1) * BLOCK,
+		at_position((range.first_block + query->size / BLOCK) * BLOCK), event, transfer);
 	return client->function_3c2195(transfer, 1);
 }
 
@@ -1118,7 +1134,8 @@ void c_cache::function_3c030e(const void *key, const void *data)
 	if (data_56bab0[kind].latest == 0)
 		return;
 	function_3beed3(0);
-	byte *to = blocks + range.first_block * BLOCK + range.first_offset;
+	c_range *place = &range;
+	byte *to = blocks + place->first_block * BLOCK + place->first_offset;
 	function_3bf537(blocks, &range);
 	*(dword *)(to + 1) = entry;
 	range.function_3bed09(4);
@@ -1202,7 +1219,10 @@ HRESULT c_client::function_3c0540(c_cache *cache, s_query *query)
 	else
 	{
 		cache->busy = 1;
-		if (cache->function_3bfcdd(0, query) != 0 || cache->function_3bfe71(0, query, 1) != 0)
+		long found = cache->function_3bfcdd(0, query);
+		if (found == 0)
+			found = cache->function_3bfe71(0, query, 1);
+		if (found != 0)
 			cache->function_3c03e8();
 		cache->busy = 0;
 	}
@@ -1350,8 +1370,10 @@ HRESULT c_cache::function_3c0848()
 
 HRESULT c_cache::function_3c0864(c_range *part, const byte **data, s_transfer *transfer)
 {
+	s_large position;
+	position.low = part->first_block * BLOCK;
+	position.high = 0;
 	dword count = part->last_block - part->first_block + 1;
-	dword position = part->first_block * BLOCK;
 	c_range place(*part);
 	place.last_block -= place.first_block;
 	place.first_block = 0;
@@ -1359,7 +1381,7 @@ HRESULT c_cache::function_3c0864(c_range *part, const byte **data, s_transfer *t
 	if (part->first_block == block_count - 1)
 		memcpy(blocks + part->first_block * BLOCK + part->first_offset, buffer + part->first_offset, CONTENT - part->first_offset);
 	function_3bf0bb(buffer, 0, count - 1);
-	client->function_3c21f5(file, buffer, count * BLOCK, at_position(position), event, transfer);
+	client->function_3c21f5(file, buffer, count * BLOCK, position, event, transfer);
 	return client->write(transfer);
 }
 
@@ -1542,52 +1564,73 @@ HRESULT c_cache_task::function_3c0c28()
 HRESULT c_cache_task::function_3c0c8b()
 {
 	c_range part;
-	HRESULT error;
-	if (state == 1)
-		return result;
-	cache->function_3bf1c1(&part);
-	result = client->function_3b065b(transfer);
-	if (result != 0)
+	if (state != 1)
 	{
-		if (FAILED(result))
-			state = 1;
-		else
+		cache->function_3bf1c1(&part);
+		result = client->function_3b065b(transfer);
+		if (result != 0)
 		{
-			error = function_3bede1((part.last_block - part.first_block + 1) * BLOCK);
-			if (FAILED(error))
-				goto failed;
-			transfer = 0;
-			if (state == 2)
+			if (FAILED(result))
+				state = 1;
+			else
 			{
-				transfer = &cache->transfer;
-				error = cache->function_3c0864(&part, (const byte **)&data, transfer);
-				if (FAILED(error))
-					goto failed;
-				result = 0;
-				state = 3;
-			}
-			else if (cache->range.last_block - cache->range.first_block >= 4)
-			{
-				cache->range.first_block += 4;
-				cache->range.first_offset = 0;
-				cache->function_3bf1c1(&part);
-				transfer = &cache->transfer;
-				error = function_3c0be2(&part);
+				HRESULT error = function_3bede1((part.last_block - part.first_block + 1) * BLOCK);
+				if (SUCCEEDED(error))
+				{
+					transfer = 0;
+					if (state == 2)
+					{
+						transfer = &cache->transfer;
+						error = cache->function_3c0864(&part, (const byte **)&data, transfer);
+						if (SUCCEEDED(error))
+						{
+							result = 0;
+							state = 3;
+						}
+					}
+					else if (cache->next_part())
+					{
+						cache->function_3bf1c1(&part);
+						transfer = &cache->transfer;
+						error = function_3c0be2(&part);
+						if (SUCCEEDED(error))
+							result = 0;
+					}
+					else
+						state = 1;
+				}
 				if (FAILED(error))
 				{
-failed:
 					result = error;
 					state = 1;
 				}
-				else
-					result = 0;
 			}
-			else
-				state = 1;
 		}
+		if (state == 1)
+			transfer = 0;
 	}
-	if (state == 1)
-		transfer = 0;
+	return result;
+}
+
+// the linker folded this one with run_save
+HRESULT c_cache_task::run_format_3bf751()
+{
+	if (state != 1)
+	{
+		result = client->function_3b065b(transfer);
+		if (result != 0)
+		{
+			state = 1;
+			if (SUCCEEDED(result))
+			{
+				HRESULT error = function_3bede1(cache->block_count * BLOCK);
+				if (FAILED(error))
+					result = error;
+			}
+		}
+		if (state == 1)
+			function_3bee0f();
+	}
 	return result;
 }
 
@@ -1598,9 +1641,9 @@ HRESULT c_client::function_3c0d98(c_cache_task *task)
 	{
 	case 0: result = task->function_3c0a56(); break;
 	case 1: result = task->function_3c0af3(); break;
-	case 2: result = task->function_3bf751(); break;
+	case 2: result = task->run_save_3bf751(); break;
 	case 3: result = task->function_3c060e(); break;
-	case 4: result = task->function_3bf751(); break;
+	case 4: result = task->run_format_3bf751(); break;
 	case 5: result = task->function_3bf82d(); break;
 	case 6: result = task->function_3c0c8b(); break;
 	case 7: result = task->function_3bf8d7(); break;
@@ -1698,41 +1741,42 @@ HRESULT c_client::function_3c0ff8(dword kind, long (__stdcall *compare)(const vo
 	c_cache *cache = (c_cache *)(pooled != 0 ? function_3c20f9(sizeof(c_cache), 0x8012) : function_3c20a0(sizeof(c_cache), 0x8012));
 	caches[kind] = cache;
 	if (cache == 0)
-	{
 		result = 0x8007000e;
-		goto done;
-	}
-	cache->pooled = pooled;
-	result = cache->function_3c0f67(kind, compare, event, this);
-	if (SUCCEEDED(result))
+	else
 	{
+		cache->pooled = pooled;
+		result = cache->function_3c0f67(kind, compare, event, this);
+		if (FAILED(result))
+			goto done;
 		task = (c_cache_task *)(pooled != 0 ? function_3c20e5(sizeof(c_cache_task), 0x8011) : function_3c209b(sizeof(c_cache_task), 0x8011));
 		if (task == 0)
-			result = 0x8007000e;
-		else
 		{
-			task->function_3c0e3b(cache, event, this);
-			task->pooled = pooled;
-			cache->open_task = task;
-			result = task->function_3c09ad();
-			if (SUCCEEDED(result))
+			result = 0x8007000e;
+			goto done;
+		}
+		task->function_3c0e3b(cache, event, this);
+		task->pooled = pooled;
+		cache->open_task = task;
+		result = task->function_3c09ad();
+done:
+		if (FAILED(result))
+		{
+			cache->function_3bee68();
+			if (task != 0)
 			{
-				*out_task = task;
-				cache->busy = 1;
-				*out = cache;
-				goto done;
+				if (pooled != 0)
+					function_3c210d(task);
+				else
+					function_3c20d2(task, 0x8011);
 			}
 		}
-	}
-	cache->function_3bee68();
-	if (task != 0)
-	{
-		if (pooled != 0)
-			function_3c210d(task);
 		else
-			function_3c20d2(task, 0x8011);
+		{
+			cache->busy = 1;
+			*out_task = task;
+			*out = cache;
+		}
 	}
-done:
 	return result;
 }
 

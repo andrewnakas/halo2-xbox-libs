@@ -1052,6 +1052,7 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 					{
 						long known[125], added[125];
 						qword now;
+	long listed;
 						word *count = &reply->count;
 						if (size < *count * sizeof(s_message) + 0x26)
 							goto bad;
@@ -1104,7 +1105,7 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 									entry->flags &= ~0x200000;
 									list->new_count--;
 								}
-								if (visible(entry))
+								if (function_3a9e39(entry, &listed))
 									function_3a9c60(pending->user, entry);
 							}
 						}
@@ -1120,7 +1121,7 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 							if (!function_3a851f(message, &now))
 							{
 								*entry = *message;
-								if (added[i] && visible(entry))
+								if (added[i] && function_3a9e39(entry, &listed))
 								{
 									long untold = 1;
 									for (dword k = 0; k < 8; k++)

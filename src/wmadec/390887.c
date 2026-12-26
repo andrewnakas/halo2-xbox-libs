@@ -98,6 +98,7 @@ __forceinline long get_end(long band, long *edges, long bands, long log, long li
 
 long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 {
+	long i, band = 0, old_band = 0, n = 0, noise_band = 0, line = 0, log = 0;
 	short *input = channel->field_0;
 	byte *bands = channel->field_8;
 	long *steps = (long *)channel->field_10;
@@ -107,7 +108,6 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	float *to = channel->spectrum;
 	s_block_ratio ratio;
 	long *edges, *old_edges, *edge;
-	long i, band = 0, old_band = 0, n = 0, noise_band = 0, line = 0, log = 0;
 	long end, stop, count, next, mapped, position;
 	double gain;
 	float scale, weight;

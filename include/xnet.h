@@ -228,6 +228,7 @@ struct s_ip_address               // in network order: the low byte is the first
 	bool host_or_none() const { return value == 0 || (value & 0xff) != 0; }
 	s_ip_address(dword address) : value(address) {}
 	void function_3d05e3(dword *mask);
+	s_ip_address function_3d05e3();   // the same one
 	long function_3d0846();
 };
 // @symbol ??0s_stack_entry@@QAE@XZ 0x3cd272
@@ -328,11 +329,38 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte max_channels;            // 0xe
 	byte probe_data_size;         // 0xf: in units of 4 bytes
 	byte max_sends;               // 0x10: blocks of the chip
-	byte unknown_11[4];
+	byte ask_tries;               // 0x11: for an address
+	byte ask_seconds;             // 0x12
+	byte unknown_13[2];
 	byte reassembly_seconds;      // 0x15
 	byte service_type;            // 0x16
 	byte time_to_live;            // 0x17
-	byte unknown_18[0x32 - 0x18];
+	byte lease_attempts;          // 0x18: how often a lease is asked for from the start
+	byte offer_tries;             // 0x19
+	byte request_tries;           // 0x1a
+	byte renew_tries;             // 0x1b
+	byte reboot_tries;            // 0x1c
+	byte lease_seconds;           // 0x1d: between the messages for a lease
+	byte unknown_1e;
+	byte renew_seconds;           // 0x1f
+	byte min_lease_minutes;       // 0x20
+	byte max_lease_days;          // 0x21
+	byte min_saved_hours;         // 0x22: a lease that is kept on the disk
+	byte max_saved_days;          // 0x23
+	byte ppp_find_seconds;        // 0x24
+	byte ppp_attempts;            // 0x25
+	byte max_ppp_offers;          // 0x26
+	byte ppp_find_tries;          // 0x27
+	byte ppp_session_tries;       // 0x28
+	byte ppp_option_tries;        // 0x29
+	byte ppp_seconds;             // 0x2a
+	byte ppp_echo_seconds;        // 0x2b
+	byte ppp_lost_time;           // 0x2c: in units of 10 seconds
+	byte guess_attempts;          // 0x2d: of an address of our own
+	byte guess_tries;             // 0x2e
+	byte guess_time;              // 0x2f: in ticks
+	byte check_time;              // 0x30: in ticks
+	byte unknown_31;
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
 	byte unknown_34[2];
@@ -746,6 +774,23 @@ struct s_challenge                // 0xa54 bytes: a question of the server and t
 	void *device;                 // 0xa50
 };
 
+struct s_ppp_offer                // 0x18c bytes: a server for connections by PPP
+{
+	char name[0x28];
+	dword service_count;          // 0x28
+	char *services[8];            // 0x2c
+	char service_names[8][0x28];  // 0x4c
+};
+struct s_ppp_offers
+{
+	dword count;                  // of the offers, or the size of the parts of the message
+	union
+	{
+		s_ppp_offer offers[1];
+		byte parts[1];
+	};
+};
+
 #define BLOCK_OF_LINK(entry) ((s_heap_block *)((byte *)(entry) - 8))
 #define PACKET_OF_LINK(entry) ((s_packet *)((byte *)(entry) - 0x14))
 
@@ -839,24 +884,57 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	s_packet_list reassemblies;   // 0x8bc
 	dword reassembly_count;       // 0x8c4
 	byte online_state;            // 0x8c8
-	byte unknown_8c9[3];
-	byte field_8cc;
-	byte field_8cd;
+	byte state_tries;             // 0x8c9
+	byte state_attempts;          // 0x8ca
+	byte unknown_8cb;
+	union
+	{
+		struct { byte field_8cc, field_8cd; };
+		word state_flags;         // 0x8cc
+	};
 	word port;                    // 0x8ce
 	s_ip_address field_8d0[4];
 	s_ip_address field_8e0[4];
-	byte unknown_8f0[8];
+	s_ip_address field_8f0;       // 0x8f0: from here on what was offered
+	s_ip_address field_8f4;       // 0x8f4: the mask
 	s_ip_address field_8f8[4];
 	s_ip_address field_908[4];
-	byte unknown_918[6];
+	s_mac field_918;              // 0x918: the router to which the port was given
 	word field_91e;
-	byte unknown_920[0xa54 - 0x920];
+	dword lease_start;            // 0x920
+	dword renew_time;             // 0x924: seconds, as the next two
+	dword rebind_time;            // 0x928
+	dword lease_time;             // 0x92c
+	s_ip_address lease_server;    // 0x930
+	s_mac lease_mac;              // 0x934
+	char host_name[0x28];         // 0x93a
+	char ppp_user[0x40];          // 0x962
+	char ppp_password[0x40];      // 0x9a2
+	char ppp_server_name[0x28];   // 0x9e2
+	char ppp_service[0x28];       // 0xa0a
+	s_ppp_offers *ppp_offers;     // 0xa34
+	byte ppp_link;                // 0xa38: 1 = asked, 2 = our options stand, 3 = the other ones, 4 = both
+	byte ppp_refused;             // 0xa39: bits of our options
+	byte ppp_id;                  // 0xa3a
+	byte ppp_next_id;             // 0xa3b
+	byte ppp_logon;               // 0xa3c
+	byte ppp_ip;                  // 0xa3d: as ppp_link
+	word ppp_receive_size;        // 0xa3e
+	word ppp_send_size;           // 0xa40
+	word unknown_a42;
+	dword ppp_magic;              // 0xa44
+	dword ppp_remote_magic;       // 0xa48
+	s_mac ppp_old_mac;            // 0xa4c: of the session before
+	word ppp_old_session;         // 0xa52
 	s_mac ppp_mac;                // 0xa54
 	word ppp_session;             // 0xa5a
 	word ppp_type;                // 0xa5c
-	byte unknown_a5e[0xa78 - 0xa5e];
+	word unknown_a5e;
+	dword ppp_receive_time;       // 0xa60
+	dword ppp_echo_time;          // 0xa64
+	s_timer state_timer;          // 0xa68
 	dword link_state;             // 0xa78
-	dword unknown_a7c;
+	dword transaction;            // 0xa7c
 	LIST_ENTRY routes;            // 0xa80
 	dword cached_destination;     // 0xa88
 	s_route *cached_route;        // 0xa8c
