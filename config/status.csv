@@ -1302,7 +1302,7 @@
 00349030,matched,0,src/xvoice/349010.c
 00349070,matched,0,src/xvoice/349010.c
 00349090,matched,0,src/xvoice/349010.c
-00349170,near,8,src/xvoice/349010.c
+00349170,matched,0,src/xvoice/349010.c
 00349310,matched,0,src/xvoice/349310.c
 003495b0,matched,0,src/xvoice/349310.c
 003495f0,matched,0,src/xvoice/349310.c
@@ -1366,7 +1366,7 @@
 0034c8cf,matched,0,src/xvoice/34c802.c
 0034c9dc,near,16,src/xvoice/34c802.c
 0034ccbf,near,181,src/xvoice/34c802.c
-0034d4e1,near,52,src/xvoice/34d4e1.c
+0034d4e1,near,62,src/xvoice/34d4e1.c
 0034d60e,matched,0,src/xvoice/34d4e1.c
 0034d66d,near,348,src/xvoice/34d4e1.c
 0034fc71,matched,0,src/xvoice/34fc71.c
@@ -1453,7 +1453,7 @@
 003597a8,near,19,src/xvoice/358d9f.c
 003597fc,matched,0,src/xvoice/358d9f.c
 00359873,near,80,src/xvoice/359873.c
-00359e04,near,272,src/xvoice/359873.c
+00359e04,near,256,src/xvoice/359873.c
 0035bb50,matched,0,src/xvoice/35bb50.asm
 0035bd62,matched,0,src/xvoice/35bb50.asm
 0035be95,matched,0,src/xvoice/35bb50.asm
@@ -4897,11 +4897,12 @@
 003df710,matched,0,src/xnet/3df28f.cpp
 003df850,matched,0,src/xnet/3df28f.cpp
 003df8d3,near,13,src/xnet/3df28f.cpp
-003dfa0c,near,1,src/xnet/3dfa0c.cpp
+003dfa0c,matched,0,src/xnet/3dfa0c.cpp
 003dfc5e,matched,0,src/xnet/3dfa0c.cpp
-003dfc9c,near,85,src/xnet/3dfa0c.cpp
-003dfdca,near,16,src/xnet/3dfa0c.cpp
-003dffcc,near,9,src/xnet/3dfa0c.cpp
+003dfc9c,near,2,src/xnet/3dfa0c.cpp
+003dfdca,matched,0,src/xnet/3dfa0c.cpp
+003dfe80,near,100,src/xnet/3dfe80.asm
+003dffcc,matched,0,src/xnet/3dfa0c.cpp
 003e0400,matched,0,src/bink/3e0400.c
 003e0420,matched,0,src/bink/3e0400.c
 003e0450,matched,0,src/bink/3e0400.c

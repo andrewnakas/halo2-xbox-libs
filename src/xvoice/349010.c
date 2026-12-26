@@ -87,9 +87,9 @@ float NellyLDPDA(const float *spectrum, s_pitch_state *state)
 	}
 	last = SelectPitchCandidates(magnitudes, count, peaks, peak_count, pitches, values, state->pitch, state->field_4, &chosen);
 	band = FindBand4VoicLD(count, pitches[last - 1]);
-	last--;
-	for (i = last; i >= 0; i--)
+	for (i = last - 1; i >= 0; i--)
 		voicing[i] = VoicingLD(pitches[i], spectrum, band);
+	last--;
 	best = 0;
 	if (chosen < last)
 	{

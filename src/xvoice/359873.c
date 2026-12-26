@@ -36,24 +36,29 @@ static __forceinline short wrap(short at, short pitch)
 	return at;
 }
 
-static __forceinline float correlate(const float *a, const float *b, word count)
+static __forceinline float correlate(const float *a, const float *b, short count)
 {
 	float sum = 0.0f;
+	word i;
 
-	for (; count; count--)
+	for (i = count; i; i--)
 		sum += *a++ * *b++;
 	return sum;
 }
 
-static __forceinline void copy(const float *from, float *to, word count)
+static __forceinline void copy(const float *from, float *to, short count)
 {
-	for (; count; count--)
+	word i;
+
+	for (i = count; i; i--)
 		*to++ = *from++;
 }
 
-static __forceinline void accumulate(const float *from, float *to, word count)
+static __forceinline void accumulate(const float *from, float *to, short count)
 {
-	for (; count; count--)
+	word i;
+
+	for (i = count; i; i--)
 	{
 		*to = *from + *to;
 		to++;
@@ -62,7 +67,7 @@ static __forceinline void accumulate(const float *from, float *to, word count)
 }
 
 // out[i] = sum of in[i + k] * filter[k]
-static __forceinline void correlate_all(const float *in, const float *filter, float *out, word count)
+static __forceinline void correlate_all(const float *in, const float *filter, float *out, short count)
 {
 	word left = count;
 	const float *a, *b;
@@ -279,14 +284,11 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	short best_codes[4];
 	short positions[24];
 	short signs[24];
-	short all_signs[80];
-	float with_target[24];
-	float with_pitch[24];
 	float first, second, total, a, b, value, inverse;
-	short mask, shift, tracks, code_count, bits, code, at, i, k, difference, left;
+	short mask, shift, tracks, code_count, bits, at, i, k, difference, left;
 	const short *sign;
+	short code = 0;
 
-	code = 0;
 	copy(filter, response, count);
 	for (k = 1; k * pitch < count; k++)
 		accumulate(filter, &response[k * pitch], count - k * pitch);
@@ -305,14 +307,21 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		positions[i] = at;
 	}
 	correlate_all(filtered, filter, correlation, count);
-	preset_sign(all_signs, signal, correlation, count);
-	for (i = 0; i < number; i++)
 	{
-		if (positions[i] >= 0)
-			signs[i] = all_signs[positions[i]];
-		else
-			signs[i] = 1;
+		short all_signs[80];
+
+		preset_sign(all_signs, signal, correlation, count);
+		for (i = 0; i < number; i++)
+		{
+			if (positions[i] >= 0)
+				signs[i] = all_signs[positions[i]];
+			else
+				signs[i] = 1;
+		}
 	}
+	{
+	float with_target[24];
+	float with_pitch[24];
 	if (number == 24)
 	{
 		mask = 7;
@@ -330,7 +339,6 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	sign = signs;
 	for (i = 0; i < number; i++)
 	{
-		second = 0.0f;
 		at = positions[i];
 		if (at >= 0)
 		{
@@ -340,6 +348,7 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			word n;
 
 			first = 0.0f;
+			second = 0.0f;
 			for (n = count - at; n; n--)
 			{
 				first += *with++ * *from;
@@ -347,14 +356,20 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			}
 			if (*sign++ < 0)
 			{
-				first = -first;
-				second = -second;
+				with_target[i] = -first;
+				with_pitch[i] = -second;
+			}
+			else
+			{
+				with_target[i] = first;
+				with_pitch[i] = second;
 			}
 		}
 		else
-			first = 0.0f;
-		with_target[i] = first;
-		with_pitch[i] = second;
+		{
+			with_target[i] = 0.0f;
+			with_pitch[i] = 0.0f;
+		}
 	}
 	for (i = 0; i < 24; i++)
 	{
@@ -391,7 +406,7 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			products[k * number + i] = products[i * number + k];
 	}
 	float_preset(best, -3.402823466e+38f, 4);
-	for (code = 0; code < code_count; code++)
+	for (; code < code_count; code++)
 	{
 		first = 0.0f;
 		second = 0.0f;
@@ -404,7 +419,7 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			picks[i] = at;
 			first += with_target[at];
 			second += with_pitch[at];
-			total += products[at * number + at];
+			total += products[at * (number + 1)];
 		}
 		for (i = 0; i < tracks; i++)
 		{
@@ -465,5 +480,6 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			gen_codevec_16(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
 		else
 			gen_codevec_24(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
+	}
 	}
 }

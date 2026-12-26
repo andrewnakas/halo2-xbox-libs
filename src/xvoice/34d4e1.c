@@ -47,6 +47,7 @@ word prvSelectWinner(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav_m
 				best = last;
 				cheapest = last;
 				most = searches[last]->field_198c;
+				least = 0x7fff;
 				for (i = 0; i < choice->count; i++)
 				{
 					if (choice->tested[i])

@@ -1,5 +1,6 @@
 // The movie player's inverse cosine transform (after Arai, Agui and Nakajima) of one block of 8x8 coefficients:
-// as it is, doubled in both directions, or added to a picture.
+// as it is, doubled in both directions, or added to a picture. The steps and their order are those of the Independent JPEG Group's
+// public fast integer transform (jidctfst.c), with 11 bits behind the point; written here from the machine code.
 // @flags /O2
 #include "bink_lib.h"
 
@@ -40,7 +41,13 @@ extern const s32 data_43d0a0[][64];    // differences
 	to = block; \
 	for (i = 8; i != 0; i--) \
 	{ \
-		v7 = coefficient[56]; v6 = coefficient[48]; v5 = coefficient[40]; v4 = coefficient[32]; v3 = coefficient[24]; v2 = coefficient[16]; v1 = coefficient[8]; \
+		v7 = coefficient[56]; \
+		v6 = coefficient[48]; \
+		v5 = coefficient[40]; \
+		v4 = coefficient[32]; \
+		v3 = coefficient[24]; \
+		v2 = coefficient[16]; \
+		v1 = coefficient[8]; \
 		if ((v1 | v2 | v3 | v4 | v5 | v6 | v7) == 0) \
 		{ \
 			to[0] = TIMES(coefficient[0], table[0]); \
@@ -56,26 +63,24 @@ extern const s32 data_43d0a0[][64];    // differences
 			to++; \
 			continue; \
 		} \
-		{ \
-			t0 = TIMES(coefficient[0], table[0]); \
-			t1 = TIMES(v2, table[16]); \
-			t2 = TIMES(v4, table[32]); \
-			t3 = TIMES(v6, table[48]); \
-			EVEN \
-			t4 = TIMES(v1, table[8]); \
-			t5 = TIMES(v3, table[24]); \
-			t6 = TIMES(v5, table[40]); \
-			t7 = TIMES(v7, table[56]); \
-			ODD \
-			to[0] = t0 + t7; \
-			to[56] = t0 - t7; \
-			to[8] = t1 + t6; \
-			to[48] = t1 - t6; \
-			to[16] = t2 + t5; \
-			to[40] = t2 - t5; \
-			to[32] = t3 + t4; \
-			to[24] = t3 - t4; \
-		} \
+		t0 = TIMES(coefficient[0], table[0]); \
+		t1 = TIMES(v2, table[16]); \
+		t2 = TIMES(v4, table[32]); \
+		t3 = TIMES(v6, table[48]); \
+		EVEN \
+		t4 = TIMES(v1, table[8]); \
+		t5 = TIMES(v3, table[24]); \
+		t6 = TIMES(v5, table[40]); \
+		t7 = TIMES(v7, table[56]); \
+		ODD \
+		to[0] = t0 + t7; \
+		to[56] = t0 - t7; \
+		to[8] = t1 + t6; \
+		to[48] = t1 - t6; \
+		to[16] = t2 + t5; \
+		to[40] = t2 - t5; \
+		to[32] = t3 + t4; \
+		to[24] = t3 - t4; \
 		coefficient++; \
 		table++; \
 		to++; \

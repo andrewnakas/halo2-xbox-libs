@@ -3,6 +3,8 @@
 // @flags /O1 /Oi
 #include "xnet.h"
 
+#define MINIMUM(a, b) ((a) < (b) ? (a) : (b))
+
 enum { k_md5_magic = 0x2035444d };    // "MD5 "
 
 struct s_md5
@@ -45,7 +47,7 @@ long __stdcall function_3dfa0c(s_md5 *md5)
 	dword c = md5->state[2];
 	dword d = md5->state[3];
 	const dword *constant = data_3e0300;
-	for (i = 0; i < 16; i++)
+	for (i = 0; i != 16; i++)
 	{
 		dword part = md5->block[i];
 		md5->block[i] = 0;
@@ -118,42 +120,41 @@ long __stdcall function_3dfc5e(s_md5 *md5)
 
 long __stdcall function_3dfc9c(s_md5 *md5, const byte *data, dword size)
 {
-	long result = 1;
+	const byte *in = data;
+	dword left = size;
 	dword position = md5->bits_low & 0x1ff;
-	dword bits = size << 3;
+	dword bits = left << 3;
+	long result = 1;
+	dword *part;
 	if (md5->magic != k_md5_magic)
 		return 0;
 	md5->bits_low += bits;
-	md5->bits_high += (md5->bits_low < bits) + (size >> 29);
+	md5->bits_high += (md5->bits_low < bits) + (left >> 29);
 	dword shift = position & 0x1f;
 	if (shift != 0)
 	{
-		dword *part = &md5->block[position >> 5];
-		while (size != 0)
+		part = &md5->block[position >> 5];
+		while (shift != 0 && left != 0)
 		{
-			*part |= *data << shift;
+			*part |= *in++ << shift;
 			position += 8;
-			data++;
-			size--;
+			left--;
 			shift = position & 0x1f;
-			if (shift == 0)
-				break;
 		}
 	}
-	dword *part;
 	do
 	{
 		dword index = position >> 5;
-		dword count = size >> 2;
-		if (count >= 16 - index)
-			count = 16 - index;
+		dword count = MINIMUM(left >> 2, 16 - index);
 		part = &md5->block[index];
-		size -= count * 4;
+		left -= count * 4;
 		position += count << 5;
-		for (; count != 0; count--)
+		while (count != 0)
 		{
-			*part++ = ((data[3] << 8 | data[2]) << 8 | data[1]) << 8 | data[0];
-			data += 4;
+			*part = ((in[3] << 8 | in[2]) << 8 | in[1]) << 8 | in[0];
+			part++;
+			in += 4;
+			count--;
 		}
 		if (position == 0x200)
 		{
@@ -162,11 +163,12 @@ long __stdcall function_3dfc9c(s_md5 *md5, const byte *data, dword size)
 			part -= 16;
 		}
 	}
-	while (size >= 4);
-	for (; size != 0; size--)
+	while (left >= 4);
+	while (left != 0)
 	{
-		*part |= *data++ << (position & 0x1f);
+		*part |= *in++ << (position & 0x1f);
 		position += 8;
+		left--;
 	}
 	return result;
 }
@@ -184,16 +186,13 @@ long __stdcall function_3dfdca(s_md5 *md5)
 	md5->block[14] = low;
 	md5->block[15] = high;
 	result = result && function_3dfa0c(md5);
-	byte *out = md5->digest;
-	const dword *in = md5->state;
 	for (long i = 0; i < 4; i++)
 	{
-		dword value = in[i];
-		out[0] = (byte)value;
-		out[1] = (byte)(value >> 8);
-		out[2] = (byte)(value >> 16);
-		out[3] = (byte)(value >> 24);
-		out += 4;
+		dword value = md5->state[i];
+		md5->digest[i * 4] = (byte)value;
+		md5->digest[i * 4 + 1] = (byte)(value >> 8);
+		md5->digest[i * 4 + 2] = (byte)(value >> 16);
+		md5->digest[i * 4 + 3] = (byte)(value >> 24);
 	}
 	md5->magic = 0;
 	return result;
@@ -234,8 +233,9 @@ void c_stack::function_3dffcc(s_packet *packet, s_ip_header *ip, void *data, dwo
 		s_packet *answer = function_3d0732('kTEN', 0x10040001, size, 0, 0, 0);
 		if (answer != 0)
 		{
-			memcpy(answer->data, ip, size + sizeof(*ip));
-			message = (s_control_message *)(answer->data + sizeof(*ip));
+			byte *to = answer->data;
+			memcpy(to, ip, size + sizeof(*ip));
+			message = (s_control_message *)(to + sizeof(*ip));
 			message->type = 0;
 			message->checksum = 0;
 			message->checksum = (word)~function_3dfe90(0, message, size);
