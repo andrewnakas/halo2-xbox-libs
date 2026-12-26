@@ -732,7 +732,7 @@ void c_hardware_voice::function_3812e0(const s_voice_3d *voice, const s_voice_3d
 	const s_head_filter *filters[2];
 	if (!voice && settings->voice_3d)
 		voice = settings->voice_3d;
-	if (!result)
+	if (!result && settings->result_3d)
 		result = settings->result_3d;
 	if (result && (!voice || voice->values.mode != 2))
 		function_3808c2(result->azimuth, result->elevation, (data_386b04 & 0xffff) == 2 || (data_386b04 & 0x10000) ? 1 : 0, filters);
@@ -748,12 +748,13 @@ void c_hardware_voice::function_3812e0(const s_voice_3d *voice, const s_voice_3d
 	dword i;
 	for (i = 0; i < 15; i++)
 		(&APU(0x20400))[i] = right[i * 2 + 1] << 24 | left[i * 2 + 1] << 16 | right[i * 2] << 8 | left[i * 2];
+	dword last = right[i * 2] << 8 | left[i * 2];
 	long delay;
 	if (result)
 		delay = result->azimuth >= 0.0f ? left[31] : -right[31];
 	else
 		delay = 0;
-	APU(0x2043c) = delay << 25 | right[i * 2] << 8 | left[i * 2];
+	APU(0x2043c) = delay << 25 | last;
 	APU(0x202f8) = voices[0];
 	APU(0x2031c) = number;
 }

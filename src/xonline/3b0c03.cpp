@@ -882,7 +882,8 @@ HRESULT c_client::function_3b17f6(s_install *task)
 					if (!XInstallContentSignaturesWithFileName(package->field_c, 0, path, 3))
 					{
 not_installed:
-						result = HRESULT_FROM_WIN32(GetLastError());
+						HRESULT error = HRESULT_FROM_WIN32(GetLastError());
+						result = error;
 						goto done;
 					}
 				}
@@ -915,50 +916,41 @@ not_installed:
 	}
 	if (package->left == 0)
 	{
-		if (size < package->packed_size)
+		if (size >= package->packed_size)
 		{
-			result = 0x1500f0;
-			goto move;
-		}
-		result = function_3c9760(package->hash, data, package->packed_size);
-		if (FAILED(result))
-			goto done;
-		dword method = package->folders[package->folder].method;
-		switch (method & 15)
+			result = function_3c9760(package->hash, data, package->packed_size);
+			if (FAILED(result))
+				goto done;
+			dword method = package->folders[package->folder].method;
+			switch (method & 15)
 		{
 		case 0:
 			memcpy(package->output, data, package->packed_size);
 			package->left = package->packed_size;
 			break;
+		default:
+			result = 0x8007000d;
+			goto done;
 		case 3:
-		{
-			dword window = 1 << ((method >> 8) & 0x1f);
-			if (window > 0x8000)
-			{
-				result = 0x8007000d;
-				goto done;
-			}
-			if (!function_3c997f(package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->left))
-			{
-				result = 0x8007000d;
-				goto done;
-			}
-			if (package->unpacked_size != package->left)
+			folder = 1 << ((method >> 8) & 0x1f);
+			if (folder > 0x8000 || !function_3c997f(package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->left) || package->unpacked_size != package->left)
 			{
 				result = 0x8007000d;
 				goto done;
 			}
 			break;
 		}
-		default:
-			result = 0x8007000d;
-			goto done;
-		}
 		package->left += package->block;
-		package->block = 0;
-		package->unpacked_size = (word)package->left;
-		data += package->packed_size;
-		size -= package->packed_size;
+			package->block = 0;
+			package->unpacked_size = (word)package->left;
+			data += package->packed_size;
+			size -= package->packed_size;
+		}
+		else
+		{
+			result = 0x1500f0;
+			goto move;
+		}
 	}
 	package->state = 12;
 move:

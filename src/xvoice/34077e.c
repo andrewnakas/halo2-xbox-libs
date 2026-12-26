@@ -122,7 +122,7 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 		dword input_count = encoder->input_count;
 		int parts = encoder->field_e / encoder->field_14;
 		s_wmav_rate_control *control = encoder->rate_control;
-		int base, bits, low, high, extra, count;
+		int base, bits, low, high, extra, count, reached, limit;
 		float range, bottom;
 
 		prvBitRateControl_SetAvgMode(encoder);
@@ -144,10 +144,10 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 		}
 		if (bits < high)
 		{
-			bits = prvBitRateControl_AdjustBitRateAndMode(encoder, control->average_levels, superframe, encoder->field_4614, bits, high, high);
+			reached = prvBitRateControl_AdjustBitRateAndMode(encoder, control->average_levels, superframe, encoder->field_4614, bits, high, high);
 			count = (int)((float)(dword)(encoder->field_9248 * control->music_count) / parts + (control->counts[2] + control->counts[3]));
 			if (count != 0)
-				extra = (high - bits) / count;
+				extra = (high - reached) / count;
 			else
 				extra = 0;
 		}
@@ -160,7 +160,7 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 		range = (float)(control->field_8 - control->field_c);
 		bottom = (float)control->field_c;
 		high = (int)(range * 0.99f + bottom);
-		low = (int)(range * 0.9f + bottom);
+		limit = (int)(range * 0.9f + bottom);
 		if (superframe == encoder->field_4618 - 1)
 		{
 			bits = prvBitRateControl_GetExpectBits(encoder, control->levels, superframe, superframe + 1, 1) + base;
@@ -184,9 +184,9 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 		else
 		{
 			bits = prvBitRateControl_GetExpectBits(encoder, control->levels, superframe, encoder->field_4618, 0) + base;
-			if (bits > low)
+			if (bits > limit)
 			{
-				prvBitRateControl_AdjustBitRateAndMode(encoder, control->levels, superframe, encoder->field_4618, bits, low, low);
+				prvBitRateControl_AdjustBitRateAndMode(encoder, control->levels, superframe, encoder->field_4618, bits, limit, limit);
 				if ((dword)control->levels[2] < (dword)control->field_38 || (dword)control->levels[3] < (dword)control->field_38)
 				{
 					int levels[4];
@@ -219,7 +219,8 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 		int speech = 0;
 		int seen = 0;
 		int i;
-		float total, a, b;
+		int total;
+		float a, b;
 
 		for (i = superframe; i < encoder->field_4614; i++)
 		{
@@ -231,9 +232,9 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 			else if (seen == 0)
 				music += encoder->field_9248;
 		}
-		total = (float)(encoder->superframes[encoder->field_4614].field_4 - info->field_4);
-		a = speech / total;
-		b = 1.0f - music / total;
+		total = encoder->superframes[encoder->field_4614].field_4 - info->field_4;
+		a = (float)((float)speech / (float)total);
+		b = (float)(1.0f - (float)music / (float)total);
 		encoder->field_4734 = MAX(a, b);
 	}
 	return WMAV_OK;
@@ -392,11 +393,11 @@ void prvExEOLASpeechAndMusicOutputs(s_wmav_encoder *encoder, int superframe)
 		out = encoder->output + count * superframe;
 		music = encoder->field_71b0;
 		count = MIN(count, encoder->field_71ac);
-		weight = step = 1.0f / (count + 1);
+		step = weight = 1.0f / (count + 1);
 		for (i = 0; i < count; i++)
 		{
-			out[i] = (float)((1.0 - weight) * music[i] + weight * out[i]);
-			weight += step;
+			out[i] = ((float)(1.0 - weight)) * music[i] + weight * out[i];
+			weight = (weight + step);
 		}
 	}
 }

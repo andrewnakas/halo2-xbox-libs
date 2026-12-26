@@ -70,6 +70,7 @@ done:
 
 HRESULT prvDecodeLastMusicSuperframeState(s_wmav_decoder *decoder, int *stop)
 {
+	dword *used = &decoder->bits_used;
 	HRESULT result;
 	dword added;
 
@@ -87,7 +88,7 @@ HRESULT prvDecodeLastMusicSuperframeState(s_wmav_decoder *decoder, int *stop)
 			*stop = 1;
 			return WMAV_NEED_DATA;
 		}
-		decoder->bits_used += added;
+		*used += added;
 	}
 	if (decoder->stream.bit_count >= decoder->field_cc)
 	{

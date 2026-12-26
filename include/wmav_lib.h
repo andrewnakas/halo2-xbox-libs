@@ -208,7 +208,8 @@ typedef struct s_wmav_stream    // 0x24 bytes: the bit stream of a packet
 typedef struct s_wmav_bits      // 8 bytes: what a speech mode costs
 {
 	dword bits;                  // 0x0   of one frame
-	int field_4;                 // 0x4
+	word field_4;                // 0x4   of them for the mode and one more number
+	word field_6;                // 0x6   code of the mode, 0xffff none
 } s_wmav_bits;
 
 typedef struct s_wmav_mode_set  // 0x38 bytes: the modes a class of speech may use, cheapest first
@@ -291,7 +292,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	float field_a8[0xa0];        // 0xa8
 	float field_328[16];         // 0x328
 	float field_368[16];         // 0x368
-	byte unknown_3a8[0x10];
+	word field_3a8[8];           // 0x3a8 field_1458s as the post filter wants it
 	word field_3b8;              // 0x3b8
 	float *field_3bc;            // 0x3bc
 	float *field_3c0;            // 0x3c0
@@ -305,16 +306,24 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	s_wmav_bits *mode_bits;      // 0x4b8
 	float excitation[0x240];     // 0x4bc
 	float field_dbc[0xa0];       // 0xdbc
-	byte unknown_103c[0x143a - 0x103c];
+	byte unknown_103c[0x123c - 0x103c];
+	float field_123c[7][16];     // 0x123c filter of each part, up to 8
+	byte unknown_13fc[0x143a - 0x13fc];
 	word pitches[1];             // 0x143a  one per part of the frame
 	word field_143c;             // 0x143c
-	byte unknown_143e[0x1458 - 0x143e];
-	word field_1458;             // 0x1458
-	byte unknown_145a[0x1468 - 0x145a];
+	byte unknown_143e[0x1450 - 0x143e];
+	short field_1450;            // 0x1450
+	byte unknown_1452[6];
+	union
+	{
+		word field_1458;         // 0x1458
+		word field_1458s[8];     // one per part
+	};
 	word field_1468;             // 0x1468  0 no pitch, 2 pitch per part
 	byte unknown_146a[0x1474 - 0x146a];
 	word field_1474;             // 0x1474
-	byte unknown_1476[0x1988 - 0x1476];
+	byte unknown_1476[0x1978 - 0x1476];
+	word field_1978[8];          // 0x1978 samples of each part
 	int field_1988;              // 0x1988
 	byte unknown_198c[0x1998 - 0x198c];
 	byte packet[0x1388];         // 0x1998

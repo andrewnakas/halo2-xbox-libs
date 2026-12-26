@@ -230,9 +230,16 @@ typedef struct s_bit_reader      // 0x138 bytes
 	void *context;               // 0x4
 	s_decoder *decoder;          // 0x8
 	dword packet_header;         // 0xc
-	byte unknown_10[0x24 - 0x10];
+	byte *packet;                // 0x10: the packet as the reader gave it
+	long packet_size;            // 0x14
+	byte *data;                  // 0x18
+	long size;                   // 0x1c
+	dword bits;                  // 0x20: the lowest bits_left bits are not read yet
 	dword bits_left;             // 0x24
-	byte unknown_28[0x134 - 0x28];
+	long number;                 // 0x28: of the packet, 0 to 15
+	dword has_packet_headers;    // 0x2c
+	dword is_first;              // 0x30: the next packet may have any number
+	byte buffer[0x100];          // 0x34
 	void *get_bits;              // 0x134
 } s_bit_reader;
 
@@ -451,6 +458,10 @@ void *__stdcall function_38b185(dword size);
 void __stdcall function_38b192(void *memory);
 s_codec *function_38b19f(void);
 void __stdcall function_38b43f(s_codec *codec);
+void __stdcall function_38b555(s_codec *codec);
+long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, short *count, long unused);
+void __stdcall function_38c440(s_codec *codec);
+void __stdcall function_38c4c0(s_codec *codec, word *count, word size, byte *to);
 float __stdcall function_38c0d5(long step);
 float __stdcall function_38c146(s_codec *codec, s_channel *channel, long band);
 long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size);
@@ -464,11 +475,11 @@ void __stdcall function_38ce1a(s_bit_reader *bits, dword has_packet_headers);
 void __stdcall function_38ce55(s_bit_reader *bits);
 long __stdcall function_38ce6e(s_bit_reader *bits, dword *left);
 void __stdcall function_38cffa(s_bit_reader *bits);
-long __stdcall function_38d1cd(s_bit_reader *bits, long count);
-void __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long);
+long __stdcall function_38d1cd(s_bit_reader *bits, dword count);
+long __stdcall function_38d3c3(s_codec *codec, s_channel *channel, long unused);
 long __stdcall function_38fb92(s_decoder *decoder, dword *size);
-void function_38d059(void);
-void function_38d0da(void);
+long __stdcall function_38d059(s_bit_reader *bits, dword count, dword *value);
+long __stdcall function_38d0da(s_bit_reader *bits, dword count, dword *value);
 long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, short *count, dword);
 long __stdcall function_38ca0c(s_codec *codec, short *to, short *count, dword);
 long __stdcall function_38d15e(s_bit_reader *bits, dword count);
