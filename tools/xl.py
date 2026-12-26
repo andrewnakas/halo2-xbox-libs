@@ -22,6 +22,15 @@ STATUS = os.path.join(ROOT, 'config', 'status.csv')
 
 def build(path, extra=(), tag=''):
     text = open(path, encoding='utf-8', errors='replace').read()
+    if re.search(r'^\s*//\s*@ltcg\b', text, re.M):
+        import ltcg, shutil
+        os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
+        tmp = tempfile.mkdtemp(dir=os.path.join(ROOT, 'build'))
+        try:
+            img, stubs, msg = ltcg.build(path, text, tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return text, (ltcg.LtcgReferee(img, text, stubs) if img else None), msg
     os.makedirs(os.path.join(ROOT, 'build'), exist_ok=True)
     fd, obj = tempfile.mkstemp(suffix='.obj', dir=os.path.join(ROOT, 'build'))
     os.close(fd)
@@ -36,6 +45,11 @@ def build(path, extra=(), tag=''):
 
 def find(o, text):
     """retail address -> (symbol, section) for each function of the object that has an address"""
+    if hasattr(o, 'functions') and hasattr(o, 'stubs'):
+        F = {}
+        for v, (n, a) in o.functions().items():
+            F[v] = (dict(name=n), a)
+        return o, F
     R = Referee(o, text)
     out = {}
     for y, s in o.functions():
@@ -47,6 +61,8 @@ def find(o, text):
 
 def norm_ours(o, y, s, R):
     """our code as listing lines"""
+    if isinstance(s, int):
+        return o.lines(y, s, next(v for v, (n, a) in o.functions().items() if a == s)), None
     hi = min([z['value'] for z in s['syms'] if (z['typ'] >> 4) == 2 and z['value'] > y['value']] + [s['size']])
     lo = y['value']
     code = s['data'][lo:hi]
@@ -211,7 +227,7 @@ def report(path, only=(), quiet=False, limit=60, extra=()):
         print(f'-- {va:06x} {listing.name_of(va)[:60]}: {wrong} wrong rows; {k}: {t[:400]}')
         if not quiet:
             print('\n'.join(rows))
-    none = [y['name'] for y, s in o.functions() if R.address(y['name']) not in xbe.ROWS and not y['name'].startswith(('$', '__eh', '__un', '__catch')) and s['name'] == '.text']
+    none = [] if hasattr(o, 'stubs') else [y['name'] for y, s in o.functions() if R.address(y['name']) not in xbe.ROWS and not y['name'].startswith(('$', '__eh', '__un', '__catch')) and s['name'] == '.text']
     if none:
         print('without an address (emitted, not checked): ' + ', '.join(none[:12]))
     return res, R

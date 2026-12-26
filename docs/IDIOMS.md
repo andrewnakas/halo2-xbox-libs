@@ -8,3 +8,5 @@
 - `mov eax,0; mov ecx,offset; mov edx,1; cmpxchg [ecx],edx` = `try_lock(&data)` in `while (try_lock(&x)) sleep(0);` (3a0d36).
 - `neg ecx; sbb ecx,ecx; and ecx,eax` with eax = p - K = a cast to a base class at another offset, null stays null (dsound 37c6e5).
 - Product order in float sums follows the source: write `b->z * a->y`, not `a->y * b->z`, if retail loads b->z first.
+- `((s_user *)base)[i].a` with a 0x70-byte struct compiles to `imul edx,i,0x70; mov r,[edx+eax]`, the retail addressing of a per-user table (3a6374).
+- A function whose last act is a call and that returns nothing in retail: `return callee(...);` with the callee returning HRESULT leaves eax alone; `callee(...); return 0;` adds `xor eax,eax` (3a67ab).

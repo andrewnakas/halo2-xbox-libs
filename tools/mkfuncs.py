@@ -85,7 +85,8 @@ for v in T:
     parts = [v]
     if ok and r['owner'] not in ('eh',) and L:
         br = [(i.address, i.operands[0].imm) for i in L if (i.mnemonic[0] == 'j' or i.mnemonic.startswith('loop')) and i.operands[0].type == X86_OP_IMM and v <= i.operands[0].imm < e]
-        tt = [(min(tab), xbe.u32(t)) for t in tab] if tab else []
+        jt = [i.address for i in L if i.mnemonic == 'jmp' and i.operands[0].type == X86_OP_MEM and i.operands[0].mem.scale == 4]
+        tt = [(j, xbe.u32(t)) for t in tab for j in jt] + [(min(tab), xbe.u32(t)) for t in tab] if tab else []
         for k in range(1, len(L)):
             p = L[k].address
             if L[k - 1].mnemonic not in ('ret', 'jmp') or L[k].mnemonic in ('int3', 'nop'):

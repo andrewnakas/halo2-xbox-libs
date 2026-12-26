@@ -29,14 +29,20 @@ def compile_file(path, obj, extra=(), text=None):
             '/I' + win(os.path.join(ROOT, 'include')), '/Fo' + win(obj), win(path)]
     for k in range(3):
         try:
-            p = subprocess.run(args, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, stdin=subprocess.DEVNULL,
-                               cwd=os.path.dirname(os.path.abspath(obj)))
+            # a file, not a pipe: wine's services outlive the compiler and would keep a pipe open
+            with open(obj + '.log', 'w+b') as log:
+                p = subprocess.run(args, env=ENV, stdout=log, stderr=subprocess.STDOUT, timeout=60, stdin=subprocess.DEVNULL,
+                                   cwd=os.path.dirname(os.path.abspath(obj)))
+                log.seek(0)
+                text_out = log.read()
         except subprocess.TimeoutExpired:
             continue
-        out = p.stdout.decode('latin1').replace('\r', '')
+        out = text_out.decode('latin1').replace('\r', '')
         if p.returncode in (0, 1, 2) or os.path.exists(obj):
             break
     else:
         out = 'compiler did not answer'
+    if os.path.exists(obj + '.log'):
+        os.remove(obj + '.log')
     lines = [l for l in out.splitlines() if l.strip() and l.strip() != os.path.basename(path) and ':err:' not in l]
     return '\n'.join(l.replace(win(path), os.path.basename(path)) for l in lines)

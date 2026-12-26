@@ -120,6 +120,9 @@ def printable(b):
     return all(32 <= c < 127 or c in (9, 10, 13) for c in b)
 
 
+DATA_SECS = ('.rdata', '.data', 'XON_RD', 'BINKDATA', '.data1', 'DOLBY')
+
+
 def datum(va, floaty=0):
     """what stands at a data address, for reading"""
     s = xbe.sec_of(va)
@@ -227,14 +230,16 @@ def show(va, n=None, offsets=False):
                 x = None
                 if op.type == X86_OP_MEM and (op.mem.disp & 0xffffffff) >= 0x12000 and xbe.sec_of(op.mem.disp & 0xffffffff):
                     x = op.mem.disp & 0xffffffff
+                    if op.mem.base and x not in tables and xbe.sec_of(x) not in DATA_SECS:
+                        x = None  # an offset into a large structure
                     fl = op.size if i.mnemonic[0] == 'f' and not i.mnemonic.startswith('fi') and op.size in (4, 8) else (4 if i.mnemonic.endswith('ss') else 0)
                 elif op.type == X86_OP_IMM and i.mnemonic[0] not in 'jcl' and xbe.sec_of(op.imm & 0xffffffff) and i.size >= 5:
                     x = op.imm & 0xffffffff
                     fl = 0
                     if i.mnemonic in ('and', 'or', 'test', 'imul', 'shl', 'shr'):
                         x = None
-                    elif i.mnemonic not in ('push', 'mov', 'cmp') and i.size > 6:
-                        pass
+                    elif x not in xbe.ROWS and xbe.sec_of(x) not in DATA_SECS:
+                        x = None  # a number that looks like an address inside code
                 if x is not None:
                     if x in tables:
                         nm = ('table_' if tables[x] == 4 else 'bytes_') + f'{x:06x}'

@@ -1,0 +1,301 @@
+"""Sources whose library was built with link-time code generation (`// @ltcg` in the source): compile with /GL, link a small
+image with stand-ins for everything outside, and compare the functions of that image with retail.
+
+`// @with FILE` lines add further sources to the link (their functions give and take register conventions).
+Functions that code of another library or the game calls keep their standard convention (a stand-in object takes their address);
+`// @free 0xVA` undoes that for one function, `// @pin NAME` asks for it."""
+import os, re, struct, subprocess, sys, tempfile, shutil
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import image as xbe, cc, listing
+from referee import symbols_in, Referee, base_name, SUFFIX, BYNAME
+
+WITH = re.compile(r'^\s*//\s*@with\s+(\S+)', re.M)
+PIN = re.compile(r'^\s*//\s*@pin\s+(\S+)', re.M)
+FREE = re.compile(r'^\s*//\s*@free\s+0x([0-9a-f]+)', re.M)
+UNRES = re.compile(r'unresolved external symbol (?:".*?" \((\S+)\)|(\S+))')
+STEP = 0x20000
+
+
+def stub_obj(funcs, datas, pins):
+    """a COFF object: code stubs, far apart zero data, and a table that takes the pins' addresses"""
+    names = [(n, 1, 16 * k) for k, n in enumerate(funcs)] + [(n, 2, STEP * k + 0x8000) for k, n in enumerate(datas)]
+    code = b''.join(b'\xc3' + b'\xcc' * 15 for _ in funcs) or b'\xc3'
+    bss = STEP * (len(datas) + 1)
+    table = b'\0' * 4 * max(1, len(pins))
+    strtab, syms = b'', []
+
+    def sym(name, value, sec, typ, cls=2):
+        nonlocal strtab
+        if len(name) <= 8:
+            f = name.encode('latin1').ljust(8, b'\0')
+        else:
+            f = struct.pack('<II', 0, len(strtab) + 4)
+            strtab += name.encode('latin1') + b'\0'
+        syms.append(f + struct.pack('<IhHBB', value & 0xffffffff, sec, typ, cls, 0))
+    for n, s, v in names:
+        sym(n, v, s, 0x20 if s == 1 else 0)
+    first_pin = len(syms)
+    for n in pins:
+        sym(n, 0, 0, 0x20)
+    sym('_xl_pins', 0, 3, 0)
+    ptr = 20 + 40 * 3
+    c0 = ptr
+    t0 = c0 + len(code)
+    r0 = t0 + len(table)
+    s0 = r0 + 10 * len(pins)
+    head = struct.pack('<HHIIIHH', 0x14c, 3, 0, s0, len(syms), 0, 0)
+    h = lambda nm, size, raw, rel, nrel, ch: nm.ljust(8, b'\0') + struct.pack('<IIIIIIHHI', 0, 0, size, raw, rel, 0, nrel, 0, ch)
+    head += h(b'.text', len(code), c0, 0, 0, 0x60500020)
+    head += h(b'.bss', bss, 0, 0, 0, 0xC0500080)
+    head += h(b'.data', len(table), t0, r0 if pins else 0, len(pins), 0xC0300040)
+    rel = b''.join(struct.pack('<IIH', 4 * k, first_pin + k, 6) for k in range(len(pins)))
+    return head + code + table + rel + b''.join(syms) + struct.pack('<I', len(strtab) + 4) + strtab
+
+
+def run(tool, args, cwd):
+    with open(os.path.join(cwd, tool + '.log'), 'w+b') as log:
+        subprocess.run(['wine', os.path.join(cc.BIN, tool + '.exe'), '/nologo', *args], env=cc.ENV, stdout=log, stderr=subprocess.STDOUT,
+                       stdin=subprocess.DEVNULL, timeout=300, cwd=cwd)
+        log.seek(0)
+        return log.read().decode('latin1').replace('\r', '')
+
+
+class Image:
+    """the linked image, with its symbols and base relocations"""
+
+    def __init__(self, exe, mapfile):
+        d = self.d = open(exe, 'rb').read()
+        pe = struct.unpack_from('<I', d, 0x3c)[0]
+        n, opt = struct.unpack_from('<H', d, pe + 6)[0], struct.unpack_from('<H', d, pe + 20)[0]
+        self.base = struct.unpack_from('<I', d, pe + 24 + 28)[0]
+        self.secs = []
+        for i in range(n):
+            o = pe + 24 + opt + 40 * i
+            vs, va, rs, ro = struct.unpack_from('<IIII', d, o + 8)
+            self.secs.append((d[o:o + 8].rstrip(b'\0').decode(), va + self.base, vs, ro, rs))
+        self.rel = set()
+        for nm, va, vs, ro, rs in self.secs:
+            if nm == '.reloc':
+                p = ro
+                while p < ro + min(rs, vs) - 7:
+                    page, size = struct.unpack_from('<II', d, p)
+                    if size < 8:
+                        break
+                    for k in range(p + 8, p + size, 2):
+                        e = struct.unpack_from('<H', d, k)[0]
+                        if e >> 12 == 3:
+                            self.rel.add(self.base + page + (e & 0xfff))
+                    p += size
+        self.sym = {}
+        self.at = {}
+        for l in open(mapfile, encoding='latin1'):
+            m = re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8})\s', l)
+            if m:
+                self.sym.setdefault(m[1], int(m[2], 16))
+                self.at.setdefault(int(m[2], 16), []).append(m[1])
+        self.sorted = sorted(self.at)
+
+    def rd(self, va, n):
+        for nm, a, vs, ro, rs in self.secs:
+            if a <= va < a + vs:
+                o = va - a
+                b = self.d[ro + o:ro + max(o, min(rs, o + n))]
+                return b + b'\0' * (n - len(b))
+        return b''
+
+
+def build(path, text, tmp):
+    """returns (Image, stub names, messages)"""
+    msgs, objs = [], []
+    pins = PIN.findall(text)
+    files = [path] + [os.path.join(os.path.dirname(path), f) for f in WITH.findall(text)]
+    for k, f in enumerate(files):
+        t = open(f, encoding='utf-8', errors='replace').read()
+        if k:
+            pins += PIN.findall(t)
+        o = os.path.join(tmp, f'{k}.obj')
+        fl = cc.flags_of(t)
+        m = cc.compile_file(f, o, () if '/GL-' in fl else ('/GL',), t)
+        if not os.path.exists(o):
+            return None, None, m
+        if m:
+            msgs.append(m)
+        objs.append(o)
+    exe, mp = os.path.join(tmp, 'x.exe'), os.path.join(tmp, 'x.map')
+    base = ['/LTCG', '/NODEFAULTLIB', '/ENTRY:xl_entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/OPT:NOREF,NOICF',
+            '/FORCE:UNRESOLVED', '/OUT:' + cc.win(exe)]
+    funcs, datas = ['_xl_entry'], []
+    for round_ in range(3):
+        st = os.path.join(tmp, 'stub.obj')
+        open(st, 'wb').write(stub_obj(funcs, datas, pins))
+        for f in (exe, mp):
+            if os.path.exists(f):
+                os.remove(f)
+        out = run('link', base + ['/INCLUDE:_xl_pins'] + [cc.win(o) for o in objs] + [cc.win(st)], tmp)
+        miss = []
+        for a, b in UNRES.findall(out):
+            n = a or b
+            if n not in miss and n not in funcs and n not in datas:
+                miss.append(n)
+        if round_ == 0 and os.path.exists(mp):  # functions that code of another owner calls keep the standard convention
+            R = Referee.__new__(Referee)
+            R.local, R.lenient = symbols_in(text), False
+            free = set(FREE.findall(text))
+            for l in open(mp, encoding='latin1'):
+                m = re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8}) f', l)
+                if m and m[1] not in funcs and m[1] not in pins:
+                    v = R.address(m[1])
+                    if v in xbe.ROWS and f'{v:x}' not in free and any(xbe.ROWS[c]['owner'] != xbe.ROWS[v]['owner'] for c in listing.callers(v)):
+                        pins.append(m[1])
+                        miss = miss or [None]
+        if not miss:
+            break
+        for n in filter(None, miss):
+            data = n.startswith('__imp_') or '@@3' in n or '@@2' in n or re.match(r'_\w*data_[0-9a-f]{5,6}$', n) or n.startswith('??_7')
+            (datas if data else funcs).append(n)
+    if not os.path.exists(exe) or not os.path.exists(mp):
+        return None, None, out[:3000]
+    return Image(exe, mp), set(funcs) | set(datas), '\n'.join(msgs)
+
+
+class LtcgReferee:
+    def __init__(self, img, text, stubs):
+        self.i = img
+        self.stubs = stubs
+        self.local = symbols_in(text)
+        self.credit = set()
+        self.R = Referee.__new__(Referee)
+        self.R.local, self.R.lenient = self.local, False
+
+    def address(self, name):
+        return self.R.address(name)
+
+    def where(self, a):
+        """image address -> (symbol, offset)"""
+        import bisect
+        k = bisect.bisect_right(self.i.sorted, a) - 1
+        if k < 0:
+            # data symbols stand in the middle of their stand-in block, so a negative offset is possible
+            return None, 0
+        b = self.i.sorted[k]
+        if k + 1 < len(self.i.sorted):
+            nx = self.i.sorted[k + 1]
+            if any(n in self.stubs for n in self.i.at[nx]) and nx - a <= 0x8000 and a - b >= 0x8000:
+                return self.i.at[nx][0], a - nx
+        return self.i.at[b][0], a - b
+
+    def functions(self):
+        out = {}
+        for n, a in self.i.sym.items():
+            if n in self.stubs:
+                continue
+            v = self.address(n)
+            if v in xbe.ROWS and v not in out:
+                out[v] = (n, a)
+        return out
+
+    def target(self, ours, theirs, size_hint=4):
+        n, o = self.where(ours)
+        if n is not None:
+            v = self.address(n)
+            if v is not None:
+                if v + o == theirs:
+                    return None
+                return f'{n}+{o:x} is not the target; retail refers to {listing.name_of(theirs) or "data_%06x" % theirs}'
+        a, b = self.i.rd(ours, 64), xbe.rd(theirs, 64)
+        z = a.find(b'\0')
+        need = max(size_hint, z + 1 if z >= 4 and listing.printable(a[:z]) else 0)
+        if a[:need] == b[:need] and a:
+            return None
+        return f'{n}+{o:x} ({a[:need].hex()}) differs from retail\'s data_{theirs:06x} ({b[:need].hex()})'
+
+    def relocs(self, a, n, va):
+        """(offset, kind, our target, retail's target)"""
+        ours, theirs = self.i.rd(a, n), xbe.rd(va, n)
+        out = []
+        k = 0
+        for r in range(a, a + n - 3):
+            if r in self.i.rel:
+                out.append((r - a, 'abs', struct.unpack_from('<I', ours, r - a)[0], struct.unpack_from('<I', theirs, r - a)[0]))
+        while k < n:
+            i = next(listing.MD.disasm(ours[k:k + 16], a + k, 1), None)
+            if i is None:
+                k += 1
+                continue
+            if (i.mnemonic in ('call', 'jmp') or i.mnemonic[0] == 'j') and i.size >= 5 and i.operands[0].type == 2:
+                t = i.operands[0].imm & 0xffffffff
+                if not a <= t < a + n:
+                    q = k + i.size - 4
+                    out.append((q, 'rel', t, (va + k + i.size + struct.unpack_from('<i', theirs, q)[0]) & 0xffffffff))
+            k += i.size
+        return out
+
+    def size(self, a):
+        import bisect
+        k = bisect.bisect_right(self.i.sorted, a)
+        e = self.i.sorted[k] if k < len(self.i.sorted) else a + 0x1000
+        b = self.i.rd(a, e - a)
+        n = len(b)
+        while n and b[n - 1] == 0xcc:
+            n -= 1
+        return n
+
+    def function(self, y, a, va):
+        n = xbe.ROWS[va]['n']
+        ours, theirs = self.i.rd(a, n), xbe.rd(va, n)
+        m = self.size(a)
+        rel = self.relocs(a, n, va)
+        mask = {q for o, *_ in rel for q in range(o, o + 4)}
+        bad = [k for k in range(n) if k not in mask and ours[k:k + 1] != theirs[k:k + 1]]
+        if bad:
+            return ('bytes' if m == n else 'size'), f'code: bytes differ at +{bad[0]:x} ({len(bad)} bytes)' + (f'; {m} bytes, retail {n}' if m != n else '')
+        errs = []
+        for o, kind, x, t in rel:
+            if a <= x < a + n and va <= t < va + n:
+                if x - a != t - va:
+                    errs.append(f'+{o:x}: label')
+                continue
+            e = self.target(x, t)
+            if e:
+                errs.append(f'+{o:x}: {e}')
+        return ('targets', '; '.join(errs[:6])) if errs else None
+
+    def lines(self, y, a, va):
+        """our code as listing lines"""
+        n = max(self.size(a), 1)
+        rel = {o: x for o, k, x, t in self.relocs(a, n, va) if k == 'abs'}
+        L = []
+        k = 0
+        code = self.i.rd(a, n)
+        while k < n:
+            i = next(listing.MD.disasm(code[k:k + 16], a + k, 1), None)
+            if i is None:
+                L.append((k, 'db', code[k:k + 1].hex(), None))
+                k += 1
+                continue
+            op, lab = i.op_str, None
+            r = next((o for o in rel if k <= o < k + i.size), None)
+            if r is not None:
+                x = rel[r]
+                if a <= x < a + n:
+                    nm = f'@{x - a:x}'
+                else:
+                    s, o = self.where(x)
+                    v = self.address(s) if s else None
+                    nm = (listing.name_of(v + o) or f'data_{v + o:06x}') if v is not None else f'{s}+{o:x}'
+                    if v is None:
+                        q = re.match(r'__real@(\w{8})$', s or '')
+                        nm = f'data_{x:06x}'
+                op = re.sub(r'0x%x(?![0-9a-f])' % x, nm, op)
+            elif i.mnemonic[0] == 'j' or i.mnemonic in ('call',) or i.mnemonic.startswith('loop'):
+                if i.operands and i.operands[0].type == 2:
+                    t = i.operands[0].imm & 0xffffffff
+                    if a <= t < a + n and i.mnemonic != 'call':
+                        lab, op = t - a, 'L'
+                    else:
+                        s, o = self.where(t)
+                        v = self.address(s) if s else None
+                        op = (listing.name_of(v) if v is not None else None) or str(s)
+            L.append((k, i.mnemonic, op, lab))
+            k += i.size
+        return L
