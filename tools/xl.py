@@ -458,6 +458,12 @@ def everything():
     for v, x in credit.items():
         if best.get(v, ('', 1))[1]:
             best[v] = x
+    gl = os.path.join(ROOT, 'config', 'gamelink_matched.csv')  # verified in the whole-game link (tools/gamelink.py)
+    if os.path.exists(gl):
+        for l in open(gl):
+            m = re.match(r'(?:0x)?([0-9a-f]{5,8}),', l)
+            if m and int(m[1], 16) in xbe.ROWS and best.get(int(m[1], 16), ('', 1))[1]:
+                best[int(m[1], 16)] = ('matched', 0, 'gamelink')
     lost = [v for v, x in old.items() if x[0] == 'matched' and best.get(v, ('',))[0] != 'matched' and x[2].startswith('src/')]
     for v, x in old.items():
         if not x[2].startswith('src/') and best.get(v, ('', 1))[1]:
