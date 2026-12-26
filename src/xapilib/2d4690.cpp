@@ -515,8 +515,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 					else if (block->flags & BLOCK_EXTRA)
 					{
 						old_extra = (s_heap_extra *)(block + block->size - 1);
-							new_extra = (s_heap_extra *)(block + units - 1);
-							*new_extra = *old_extra;
+						new_extra = (s_heap_extra *)(block + units - 1);
+						*new_extra = *old_extra;
 						block->unused_bytes = (BYTE)(bytes - size);
 					}
 					else

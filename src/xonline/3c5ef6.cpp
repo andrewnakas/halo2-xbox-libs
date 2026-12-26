@@ -228,6 +228,8 @@ struct s_file_task                // reading a file into memory
 
 struct s_check { byte digest[0x14]; byte signature[0x64]; };
 
+struct s_content_head { byte data[0x60]; };    // of the content's signature
+
 struct s_install                  // 0x29fc0 bytes, here with the two tasks behind it: 0x2a2fc
 {
 	void *run;
@@ -252,7 +254,7 @@ struct s_install                  // 0x29fc0 bytes, here with the two tasks behi
 	byte unknown_2a8[0x5f4 - 0x2a8];
 	const char *path;             // 0x5f4
 	byte unknown_5f8[0x608 - 0x5f8];
-	byte head[0x60];              // 0x608
+	s_content_head head;          // 0x608
 	byte unknown_668[0x19c9c - 0x668];
 	char output[0x8200];          // 0x19c9c
 	s_check check;                // 0x21e9c
@@ -1176,11 +1178,10 @@ HRESULT c_client::function_3c71b6(s_install *task, const byte *data)
 	result = function_3ba40f(12, 1, "/xsig/VerifySignature.ashx", task->check_reply, 0x817d, 0, 0, &task->check, sizeof(task->check), 10000, task->event, &task->request, 0, 0);
 	if (FAILED(result))
 		goto done;
-	memcpy(task->head, data, sizeof(task->head));
-	result = function_3b1165(task->head);
+	result = function_3b1165(&(task->head = *(const s_content_head *)data));
 	if (FAILED(result))
-		return result;
-	result = 0;
+		goto done;
+	return 0;
 done:
 	return result;
 }

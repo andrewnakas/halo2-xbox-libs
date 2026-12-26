@@ -29,17 +29,10 @@ extern const short data_430058[0x5e];    // epochs
 
 #define NONE ((short)0xff01)
 
-static __forceinline short wrap(short at, short pitch)
-{
-	while (at < 0)
-		at += pitch;
-	return at;
-}
-
 static __forceinline float correlate(const float *a, const float *b, short count)
 {
 	float sum = 0.0f;
-	word i;
+	short i;
 
 	for (i = count; i; i--)
 		sum += *a++ * *b++;
@@ -48,7 +41,7 @@ static __forceinline float correlate(const float *a, const float *b, short count
 
 static __forceinline void copy(const float *from, float *to, short count)
 {
-	word i;
+	short i;
 
 	for (i = count; i; i--)
 		*to++ = *from++;
@@ -56,7 +49,7 @@ static __forceinline void copy(const float *from, float *to, short count)
 
 static __forceinline void accumulate(const float *from, float *to, short count)
 {
-	word i;
+	short i;
 
 	for (i = count; i; i--)
 	{
@@ -291,11 +284,8 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	short code = 0;
 
 	copy(filter, response, count);
-	for (k = 1; k * pitch < count; k++)
-	{
-		at = k * pitch;
+	for (k = 1, at = pitch; k * pitch < count; k++, at += pitch)
 		accumulate(filter, &response[at], count - at);
-	}
 	for (i = 0; i < number; i++)
 	{
 		at = start + i;
@@ -324,172 +314,168 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		}
 	}
 	{
-	float with_target[24];
-	float with_pitch[24];
-	if (number == 24)
-	{
-		mask = 7;
-		tracks = 3;
-		shift = 3;
-		code_count = 512;
-	}
-	else
-	{
-		mask = 3;
-		tracks = 4;
-		shift = 2;
-		code_count = 256;
-	}
-	sign = signs;
-	to = with_target;
-	pitch_to = with_pitch;
-	for (i = 0; i < number; i++)
-	{
-		at = positions[i];
-		if (at >= 0)
-		{
-			const float *from = response;
-			const float *with = &target[at];
-			const float *pitch_with = &pitch_code[at];
-			word n;
+		float with_target[24];
+		float with_pitch[24];
 
-			second = 0.0f;
+		if (number == 24)
+		{
+			mask = 7;
+			tracks = 3;
+			shift = 3;
+			code_count = 512;
+		}
+		else
+		{
+			mask = 3;
+			tracks = 4;
+			shift = 2;
+			code_count = 256;
+		}
+		sign = signs;
+		to = with_target;
+		pitch_to = with_pitch;
+		for (i = 0; i < number; i++)
+		{
+			at = positions[i];
+			if (at >= 0)
+			{
+				const float *from = response;
+				const float *with = &target[at];
+				const float *pitch_with = &pitch_code[at];
+				word n;
+
+				second = 0.0f;
+				first = 0.0f;
+				for (n = count - at; n; n--)
+				{
+					first += *with++ * *from;
+					second += *pitch_with++ * *from++;
+				}
+				if (*sign++ < 0)
+				{
+					*to++ = -first;
+					*pitch_to++ = -second;
+				}
+				else
+				{
+					*to++ = first;
+					*pitch_to++ = second;
+				}
+			}
+			else
+			{
+				*to++ = 0.0f;
+				*pitch_to++ = 0.0f;
+			}
+		}
+		for (i = 0; i < 24; i++)
+		{
+			for (k = 0; k < 24; k++)
+				products[k * 24 + i] = 0.0f;
+		}
+		for (i = 0; i < number; i++)
+		{
+			for (k = 0; k <= i; k++)
+			{
+				if (positions[i] >= 0 && positions[k] >= 0)
+				{
+					difference = positions[i] - positions[k];
+					difference = difference < 0 ? -difference : difference;
+					left = count - positions[k] < count - positions[i] ? count - positions[k] : count - positions[i];
+					products[k * number + i] = function_3425b3(response, &response[difference], left);
+					if (signs[i] != signs[k])
+						products[k * number + i] = -products[k * number + i];
+				}
+				else
+					products[k * number + i] = 0.0f;
+			}
+		}
+		for (i = 0; i < number; i++)
+		{
+			products[i * number + i] *= 0.5f;
+			if (products[i * number + i] < 1e-06f)
+				products[i * number + i] = 1e-06f;
+		}
+		for (i = 0; i < number; i++)
+		{
+			for (k = i + 1; k < number; k++)
+				products[k * number + i] = products[i * number + k];
+		}
+		float_preset(best, -3.402823466e+38f, 4);
+		for (; code < code_count; code++)
+		{
 			first = 0.0f;
-			for (n = count - at; n; n--)
+			second = 0.0f;
+			total = 0.0f;
+			bits = code;
+			for (i = 0; i < tracks; i++)
 			{
-				first += *with++ * *from;
-				second += *pitch_with++ * *from++;
+				at = (bits & mask) * tracks + i;
+				bits >>= shift;
+				picks[i] = at;
+				first += with_target[at];
+				second += with_pitch[at];
+				total += products[at * (number + 1)];
 			}
-			if (*sign++ < 0)
+			for (i = 0; i < tracks; i++)
 			{
-				*to = -first;
-				*pitch_to = -second;
+				for (k = 0; k < i; k++)
+					total += products[picks[i] * number + picks[k]];
+			}
+			total *= 2.0f;
+			a = energy * total - second * second;
+			b = cross * total - second * first;
+			if (fabs_SpType(a) > 1e-32f)
+				a = b / a;
+			else
+			{
+				a = 0.0f;
+				b = 0.0f;
+			}
+			if (a < 0.0f || no_pitch != 0)
+			{
+				inverse = 1.0f / total;
+				value = (first * first) * inverse;
+				a = 0.0f;
+			}
+			else if (a > 1.36f)
+			{
+				b = first - second * 1.36f;
+				inverse = 1.0f / total;
+				value = (b * b) * inverse;
+				a = 1.36f;
 			}
 			else
 			{
-				*to = first;
-				*pitch_to = second;
+				inverse = 1.0f / total;
+				value = (a * b + first * first) * inverse;
 			}
-		}
-		else
-		{
-			*to = 0.0f;
-			*pitch_to = 0.0f;
-		}
-		to++;
-		pitch_to++;
-	}
-	for (i = 0; i < 24; i++)
-	{
-		for (k = 0; k < 24; k++)
-			products[k * 24 + i] = 0.0f;
-	}
-	for (i = 0; i < number; i++)
-	{
-		for (k = 0; k <= i; k++)
-		{
-			difference = positions[i];
-			at = positions[k];
-			if (difference >= 0 && at >= 0)
+			if (value > best[3])
 			{
-				difference -= at;
-				if (difference < 0)
-					difference = -difference;
-				left = count - positions[i] < count - at ? count - positions[i] : count - at;
-				products[k * number + i] = function_3425b3(response, &response[difference], left);
-				if (signs[i] != signs[k])
-					products[k * number + i] = -products[k * number + i];
+				for (i = 3; i >= 0; i--)
+				{
+					if (value <= best[i])
+						break;
+				}
+				i++;
+				for (k = 3; k >= i + 1; k--)
+				{
+					best[k] = best[k - 1];
+					best_codes[k] = best_codes[k - 1];
+					gains[k] = gains[k - 1];
+				}
+				best[i] = value;
+				best_codes[i] = code;
+				gains[i] = (first - a * second) * inverse;
 			}
+		}
+		for (i = 0; i < 4; i++)
+		{
+			float_clear_WMSP(&codes[i * 80], count);
+			if (number == 16)
+				gen_codevec_16(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
 			else
-				products[k * number + i] = 0.0f;
+				gen_codevec_24(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
 		}
-	}
-	for (i = 0; i < number; i++)
-	{
-		products[i * number + i] *= 0.5f;
-		if (products[i * number + i] < 1e-06f)
-			products[i * number + i] = 1e-06f;
-	}
-	for (i = 0; i < number; i++)
-	{
-		for (k = i + 1; k < number; k++)
-			products[k * number + i] = products[i * number + k];
-	}
-	float_preset(best, -3.402823466e+38f, 4);
-	for (; code < code_count; code++)
-	{
-		first = 0.0f;
-		second = 0.0f;
-		total = 0.0f;
-		bits = code;
-		for (i = 0; i < tracks; i++)
-		{
-			at = (bits & mask) * tracks + i;
-			bits >>= shift;
-			picks[i] = at;
-			first += with_target[at];
-			second += with_pitch[at];
-			total += products[at * (number + 1)];
-		}
-		for (i = 0; i < tracks; i++)
-		{
-			for (k = 0; k < i; k++)
-				total += products[picks[i] * number + picks[k]];
-		}
-		total *= 2.0f;
-		a = energy * total - second * second;
-		b = cross * total - second * first;
-		if (fabs_SpType(a) > 1e-32f)
-			a = b / a;
-		else
-		{
-			a = 0.0f;
-			b = 0.0f;
-		}
-		if (a < 0.0f || no_pitch != 0)
-		{
-			inverse = 1.0f / total;
-			value = (first * first) * inverse;
-			a = 0.0f;
-		}
-		else if (a > 1.36f)
-		{
-			b = first - second * 1.36f;
-			inverse = 1.0f / total;
-			value = (b * b) * inverse;
-			a = 1.36f;
-		}
-		else
-		{
-			inverse = 1.0f / total;
-			value = (a * b + first * first) * inverse;
-		}
-		if (value > best[3])
-		{
-			for (i = 3; i >= 0; i--)
-			{
-				if (value <= best[i])
-					break;
-			}
-			i++;
-			for (k = 3; k >= i + 1; k--)
-			{
-				best[k] = best[k - 1];
-				best_codes[k] = best_codes[k - 1];
-				gains[k] = gains[k - 1];
-			}
-			best[i] = value;
-			best_codes[i] = code;
-			gains[i] = (first - a * second) * inverse;
-		}
-	}
-	for (i = 0; i < 4; i++)
-	{
-		float_clear_WMSP(&codes[i * 80], count);
-		if (number == 16)
-			gen_codevec_16(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
-		else
-			gen_codevec_24(&codes[i * 80], &index[i * 4], signs, best_codes[i], count, positions, pitch);
-	}
 	}
 }

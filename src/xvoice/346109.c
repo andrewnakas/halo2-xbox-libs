@@ -147,10 +147,9 @@ HRESULT prvOverlapAPF(s_wmav_decoder *decoder, const short *in, short *out, word
 {
 	float weighted[16];
 	float filter[16];
-	float residual_buffer[16 + 64];
-	float input_buffer[16 + 64];
-	float *residual = residual_buffer + 16;
-	float *input = input_buffer + 16;
+	float buffers[2][16 + 64];
+	float *residual = buffers[1] + 16;
+	float *input = buffers[0] + 16;
 	float *memory = decoder->field_ed4;
 	float *old_memory = memory + 16;
 	float weight, share, last;
@@ -174,7 +173,7 @@ HRESULT prvOverlapAPF(s_wmav_decoder *decoder, const short *in, short *out, word
 	{
 		memcpy(memory, decoder->field_21c, decoder->order * sizeof(float));
 		memcpy(old_memory, decoder->field_21c, decoder->order * sizeof(float));
-		weight = 0.002227172f;
+		weight = 0.0022271716f;
 	}
 	else
 		weight = decoder->field_ecc;
@@ -196,7 +195,7 @@ HRESULT prvOverlapAPF(s_wmav_decoder *decoder, const short *in, short *out, word
 					share = (float)(share + 0.01076923f);
 				}
 			}
-			prvLibIirFilter(residual, residual, weighted, old_memory, 64, decoder->order, 1, 1);
+			prvLibIirFilter(residual, residual, weighted, memory + 16, 64, decoder->order, 1, 1);
 			memcpy(input, residual, 64 * sizeof(float));
 		}
 		result = apf(input, residual, filter, (float *)decoder->field_2a0, decoder->field_1ae, 64, mode, decoder->order, (word)(decoder->max_lag + 8),
@@ -207,7 +206,7 @@ HRESULT prvOverlapAPF(s_wmav_decoder *decoder, const short *in, short *out, word
 		for (i = 0; i < 64; i++)
 		{
 			out[done + i] = (short)((float)(1.0 - weight) * residual[i] + weight * input[i] + 0.5f);
-			weight += 0.002227172f;
+			weight += 0.0022271716f;
 		}
 		decoder->field_ec8++;
 	}
@@ -222,16 +221,17 @@ HRESULT prvUpdateSpeechHistoryBuffer(s_wmav_decoder *decoder, const short *sampl
 	word history = (word)(decoder->field_1e0 + decoder->order);
 	float *out = decoder->field_260 - history;
 	word i = 0, j;
+	int first;
 
-	if (count > history)
+	if (history < count)
 	{
-		count -= history;
+		first = (word)count - history;
 		for (; i < history; i++)
-			out[i] = samples[(word)(count + i)];
+			out[i] = samples[(word)(first + i)];
 	}
 	else
 	{
-		for (; i < history - count; i++)
+		for (; i < (int)history - count; i++)
 			out[i] = out[(word)(i + count)];
 		for (j = 0; i < history; i++, j++)
 			out[i] = samples[j];

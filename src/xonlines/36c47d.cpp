@@ -325,8 +325,9 @@ int __cdecl XcspCompareFiles(const void *a, const void *b)
 
 __forceinline void set_name(s_file *file, const char *name, const dword &length)
 {
+	dword *to = &file->name_length;
 	file->name = (char *)(file + 1);
-	file->name_length = length;
+	*to = length;
 	memcpy((char *)file->name, name, length);
 }
 
@@ -335,10 +336,9 @@ s_file *__stdcall XcspLookupFile(const char *name, dword size)
 	s_file wanted;
 	s_file *key = &wanted;
 	wanted.name = name;
-	wanted.name_length = strlen(name);
-	dword count = data_563610.count;
+	key->name_length = strlen(name);
 	dword i;
-	for (i = 0; i < count; i++)
+	for (i = 0; i < data_563610.count; i++)
 	{
 		s_file *file = (s_file *)data_563610.entries[i];
 		if (XcspCompareFiles(&file, &key) == 0)
@@ -352,8 +352,8 @@ s_file *__stdcall XcspLookupFile(const char *name, dword size)
 		data_563610.count--;
 		return 0;
 	}
-	set_name(file, name, wanted.name_length);
 	data_563610.entries[i] = file;
+	set_name(file, name, wanted.name_length);
 	file->size = size;
 	return file;
 }

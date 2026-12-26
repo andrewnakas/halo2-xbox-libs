@@ -566,46 +566,48 @@ void __stdcall function_400a20(s_device *device, dword changed)
 
 struct __declspec(align(16)) s_matrix { float m[16]; };
 
-__forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix)
+__forceinline push_dword *push_matrix(push_dword *push, dword method, const float *matrix)
 {
-	s_matrix inverse;
-	function_3fd180(matrix, inverse.m, data_4076d0 == 0);
+	function_3fae60(push, method, (const dword (*)[4])matrix);
+	return push + 17;
+}
+
+// the inverse of a matrix for the normals
+__forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix, float *inverse)
+{
+	function_3fd180(matrix, inverse, data_4076d0 == 0);
 	push[0] = method;
-	memcpy((dword *)push + 1, inverse.m, 48);
+	memcpy((dword *)push + 1, inverse, 48);
 	return push + 13;
 }
 
 // world, view and projection
 void __stdcall function_400d90(dword changed, s_device *device)
 {
-	if ((int)changed < 0 || (device->vertex_shader->flags & 0x12) || (device->field_1928 & ~0x10) == 1)
+	struct { s_matrix model, inverse, world, all; } m;
+	if ((changed & 0x80000000) || (device->vertex_shader->flags & 0x12) || (device->field_1928 & ~0x10) == 1)
 		return;
 	push_dword *push = begin_push(device);
-	s_matrix model;
-	function_3fd080(model.m, device->matrices[6], device->matrices[0]);
-	function_3fae60(push, 0x400480, (const dword (*)[4])model.m);
-	push += 17;
+	function_3fd080(m.model.m, device->matrices[6], device->matrices[0]);
+	push = push_matrix(push, 0x400480, m.model.m);
 	if (device->field_950 != 0 || data_407498[102] != 0)
-		push = push_inverse(push, 0x300580, model.m);
+		push = push_inverse(push, 0x300580, m.model.m, m.inverse.m);
 	if (data_4076bc == 0)
 	{
-		s_matrix all;
-		function_3fd080(all.m, model.m, device->matrix_980);
-		function_3fae60(push, 0x400680, (const dword (*)[4])all.m);
-		device->put = push + 17;
+		function_3fd080(m.all.m, m.model.m, device->matrix_980);
+		push = push_matrix(push, 0x400680, m.all.m);
+		device->put = push;
 		return;
 	}
-	function_3fae60(push, 0x400680, (const dword (*)[4])device->matrix_980);
-	device->put = push + 17;
-	push = begin_push(device);
+	device->put = push_matrix(push, 0x400680, device->matrix_980);
+	push_dword *start = begin_push(device);
+	push = start;
 	for (dword method = 0x4004c0; method < 0x400580; method += 0x40)
 	{
-		s_matrix world;
-		function_3fd080(world.m, (const float *)((byte *)device + method - 0x3ff6a0), device->matrices[0]);
-		function_3fae60(push, method, (const dword (*)[4])world.m);
-		push += 17;
+		function_3fd080(m.world.m, (const float *)((byte *)device + method - 0x3ff6a0), device->matrices[0]);
+		push = push_matrix(push, method, m.world.m);
 		if (device->field_950 != 0 || data_407498[102] != 0)
-			push = push_inverse(push, method - 0xfff00, world.m);
+			push = push_inverse(push, method - 0xfff00, m.world.m, m.inverse.m);
 	}
 	device->put = push;
 }

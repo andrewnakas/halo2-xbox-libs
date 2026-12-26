@@ -255,57 +255,81 @@ NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 
 // ---- free blocks
 
-// takes a block out of its list; a list that becomes empty loses its bit
-#define UNLINK_FREE_BLOCK(heap, block) \
+#define SET_FREE_BIT(heap, block) \
+	{ \
+		DWORD bit_byte = (block)->size >> 3; \
+		DWORD bit_mask = 1 << ((block)->size & 7); \
+		(heap)->free_bits[bit_byte] |= bit_mask; \
+	}
+
+#define CLEAR_FREE_BIT(heap, block) \
+	{ \
+		DWORD bit_byte = (block)->size >> 3; \
+		DWORD bit_mask = 1 << ((block)->size & 7); \
+		(heap)->free_bits[bit_byte] ^= bit_mask; \
+	}
+
+#define REMOVE_ANY_BLOCK(heap, block) \
 	{ \
 		LIST_ENTRY *next_entry = (block)->free.Flink; \
 		LIST_ENTRY *previous_entry = (block)->free.Blink; \
 		previous_entry->Flink = next_entry; \
 		next_entry->Blink = previous_entry; \
 		if (next_entry == previous_entry && (block)->size < FREE_LIST_LIMIT) \
-			(heap)->free_bits[(DWORD)(block)->size / 8] ^= 1 << ((block)->size & 7); \
+			CLEAR_FREE_BIT(heap, block) \
 	}
 
 // the comparison's result is not used
-#define CHECK_FILL_PATTERN(block) \
-	if ((block)->flags & BLOCK_FILLED) \
-	{ \
-		SIZE_T fill_size = ((block)->size << 4) - 0x18; \
-		if (((block)->flags & BLOCK_EXTRA) && fill_size > 4) \
-			fill_size -= 4; \
-		RtlCompareMemoryUlong((BYTE *)(block) + 0x18, fill_size, FILL_PATTERN); \
-	}
-
 #define REMOVE_FREE_BLOCK(heap, block) \
 	{ \
-		UNLINK_FREE_BLOCK(heap, block) \
-		CHECK_FILL_PATTERN(block) \
+		REMOVE_ANY_BLOCK(heap, block) \
+		if ((block)->flags & BLOCK_FILLED) \
+		{ \
+			SIZE_T fill_size = ((block)->size << 4) - 0x18; \
+			SIZE_T fill_found; \
+			if (((block)->flags & BLOCK_EXTRA) && fill_size > 4) \
+				fill_size -= 4; \
+			fill_found = RtlCompareMemoryUlong((BYTE *)(block) + 0x18, fill_size, FILL_PATTERN); \
+		} \
 	}
 
-// small blocks have a list for each size, large ones share the first list in rising order
 #define INSERT_FREE_BLOCK(heap, block, units) \
 	{ \
-		LIST_ENTRY *place, *list; \
+		LIST_ENTRY *place, *item; \
+		s_heap_block *other; \
 		(block)->flags &= ~(BLOCK_BUSY | BLOCK_EXTRA | BLOCK_FILLED); \
 		if ((units) < FREE_LIST_LIMIT) \
 		{ \
 			place = &(heap)->free_lists[units]; \
 			if (IsListEmpty(place)) \
-				(heap)->free_bits[(DWORD)(block)->size / 8] |= 1 << ((block)->size & 7); \
+				SET_FREE_BIT(heap, block) \
 		} \
 		else \
 		{ \
-			list = &(heap)->free_lists[0]; \
-			place = list->Flink; \
-			while (list != place) \
+			place = &(heap)->free_lists[0]; \
+			item = place->Flink; \
+			while (place != item) \
 			{ \
-				if ((units) <= CONTAINING_RECORD(place, s_heap_block, free)->size) \
+				other = CONTAINING_RECORD(item, s_heap_block, free); \
+				if ((units) <= other->size) \
 					break; \
-				place = place->Flink; \
+				item = item->Flink; \
 			} \
+			place = item; \
 		} \
 		InsertTailList(place, &(block)->free) \
 	}
+
+__forceinline void copy_smaller(void *to, const void *from, SIZE_T count, SIZE_T limit)
+{
+	if (count >= limit)
+		count = limit;
+	memmove(to, from, count);
+}
+__forceinline void copy_smaller2(void *to, const void *from, SIZE_T count, SIZE_T limit)
+{
+	memmove(to, from, count < limit ? count : limit);
+}
 
 s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed)
 {

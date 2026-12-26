@@ -45,9 +45,8 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 	float_clear_WMSP(neighbours, 80);
 	sum = 0.0f;
 	from = filter;
-	total = 0.0f;
-	total += from[0] * from[0];
-	from++;
+	x = *from++;
+	total = x * x;
 	last = count - 1;
 	energy_to = &energies[count - 1];
 	*energy_to-- = total;
@@ -60,7 +59,8 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		from++;
 		*to-- = sum;
 		*energy_to-- = total;
-	}	sign = -1;
+	}
+	sign = -1;
 	at = -1;
 	distance = 1;
 	left = last;

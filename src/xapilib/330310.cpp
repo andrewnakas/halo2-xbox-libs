@@ -30,12 +30,10 @@ extern "C"
 #define LINE_END L"\r\n"
 #define MEMORY_ATTRIBUTES 0x24830000
 
-#define ERROR_ACCESS 5
 #define ERROR_MEMORY 8
 #define ERROR_NO_MORE_FILES 18
 #define ERROR_CANNOT_MAKE 82
 #define ERROR_ALREADY_EXISTS 183
-#define ERROR_NOT_FOUND 1168
 #define ERROR_WRONG_NAME 1169
 
 // ---- settings
@@ -411,9 +409,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 {
 	WCHAR buffer[META_BUFFER + 1];
 	DWORD read, room, offset, bytes, name_length;
-	BOOL skip_line = FALSE;
-	BOOL found = FALSE;
-	BOOL full = FALSE;
+	BOOL skip_line, found, full;
 	WCHAR *fill, *text, *end;
 	int length;
 	DWORD rest;

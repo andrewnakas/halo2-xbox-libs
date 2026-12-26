@@ -381,14 +381,17 @@ void c_stack::function_3d9a57()
 		out += 8;
 		*out++ = 0x37;
 		if (online_state == 4)
+		{
 			*out++ = 1;
+			*out++ = 6;
+		}
 		else
 		{
 			*out++ = 3;
 			*out++ = 1;
 			*out++ = 3;
+			*out++ = 6;
 		}
-		*out++ = 6;
 	}
 	if (field_8f0.value != 0 && (online_state == 8 || online_state == 9 || online_state == 10 || online_state == 15))
 	{
@@ -405,7 +408,7 @@ void c_stack::function_3d9a57()
 		out += 4;
 	}
 	*out++ = 0xff;
-	if (out - options < 0x3c)
+	if (out < options + 0x3c)
 		out = options + 0x3c;
 	packet->size = (word)(out - options + 0x10c);
 	lease->udp.source = 0x4400;
@@ -489,6 +492,11 @@ void c_stack::function_3d9ecf(const s_mac *to, word type, word session)
 	}
 }
 
+__forceinline long is_address(byte type)
+{
+	return type == 3 || type == 0x81 || type == 0x83;
+}
+
 // one option of a message, code: 1 = the other side asks, 2 = it agrees, 3 = it wants another value, 4 = it refuses.
 // 0 = bad, 1 = unknown, 2 = other value wanted, 3 = good
 long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte **answer, long apply)
@@ -541,8 +549,7 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 						*(dword *)(out + 2) = ~magic;
 						*answer = out + 6;
 					}
-					result = 2;
-					goto done;
+					return 2;
 				}
 			}
 			else if (apply && code != 2)
@@ -552,7 +559,8 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 				else
 					ppp_magic = function_3d03bb();
 			}
-			return 3;
+			result = 3;
+			goto done;
 		}
 		else if (code == 1 && type == 3)
 		{
@@ -588,15 +596,14 @@ long c_stack::function_3d9f44(const byte *option, word protocol, byte code, byte
 		{
 			if (size != 6)
 				goto bad;
-			return 3;
+			result = 3;
+			goto done;
 		}
 	}
-	else
+	else if (is_address(type))
 	{
 		s_ip_address *to;
 		byte bit;
-		if (type != 3 && type != 0x81 && type != 0x83)
-			return 1;
 		if (type == 3)
 		{
 			to = &field_8f0;
@@ -623,7 +630,8 @@ bad:
 					ppp_refused |= bit;
 			}
 		}
-		return 3;
+		result = 3;
+		goto done;
 	}
 	return 1;
 done:

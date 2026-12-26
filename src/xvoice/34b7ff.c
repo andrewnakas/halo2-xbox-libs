@@ -11,6 +11,7 @@ int abs(int);
 #pragma intrinsic(fabs, sqrt, memcpy, abs)
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define SCALED(value, factor) ((short)((float)(((value) * (factor)))))
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
 
 void float_clear_WMSP(float *values, word count);
@@ -123,9 +124,6 @@ void prvComputeModifiedTarget(float *out, const float *in, const s_shift_limits 
 		prvResModIntplFilter(out + i, out + i, in[i]);
 }
 
-#define SCALED(value, factor) ((short)((float)((value) * (factor))))
-#define SCALED2(value, factor) ((short)((float)(((value) * (factor)))))
-
 // where the next pulse lies, which piece around it is shifted, and how far it may go to either side
 void prvFindShiftLimits(short *first, short *last, short *left, short *right, short shift, float pitch, float gain, const float *residual,
 	const float *energy, short *voiced, short start, short part, const s_shift_limits *limits)
@@ -136,9 +134,9 @@ void prvFindShiftLimits(short *first, short *last, short *left, short *right, sh
 	short index;
 
 	at = start - shift;
-	from = at - (short)(pitch * 0.3f);
-	ahead = (short)(pitch * 1.3f);
-	to = at + ahead;
+	from = at - SCALED(pitch, 0.3f);
+	ahead = SCALED(pitch, 1.3f);
+	to = at + SCALED(pitch, 1.3f);
 	to = MIN(to, count);
 	float_max(&energy[from], (short)(to - from), &index);
 	index += from + shift;
@@ -146,7 +144,7 @@ void prvFindShiftLimits(short *first, short *last, short *left, short *right, sh
 	{
 		at = index - shift;
 		from = at - ahead;
-		to = at - (short)(pitch * 0.7f);
+		to = at - SCALED(pitch, 0.7f);
 		to = MIN(to, count);
 		float_max(&energy[from], (short)(to - from), &index);
 		index += from + shift;
@@ -154,7 +152,7 @@ void prvFindShiftLimits(short *first, short *last, short *left, short *right, sh
 	if (index < start)
 	{
 		at = index - shift;
-		from = at + SCALED2(pitch, 0.7f);
+		from = at + SCALED(pitch, 0.7f);
 		to = at + ahead;
 		to = MIN(to, count);
 		float_max(&energy[from], (short)(to - from), &index);

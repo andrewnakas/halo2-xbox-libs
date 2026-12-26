@@ -136,18 +136,12 @@ void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short co
 
 #define NONE ((short)0xff01)
 
-static __forceinline short wrap(short at, short pitch)
-{
-	while (at < 0)
-		at += pitch;
-	return at;
-}
-
-static __forceinline float correlate(const float *a, const float *b, word count)
+static __forceinline float correlate(const float *a, const float *b, short count)
 {
 	float sum = 0.0f;
+	short i;
 
-	for (; count; count--)
+	for (i = count; i; i--)
 		sum += *a++ * *b++;
 	return sum;
 }
@@ -226,9 +220,8 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	memset(positions, 0, sizeof(positions));
 	number = 0;
 	tries = 0;
-	while (number < size && tries < 500)
+	for (; number < size && tries < 500; tries++)
 	{
-		tries++;
 		if (at < 0)
 		{
 			from = at;
@@ -444,7 +437,7 @@ void QuantizeSignalPeak(short *peak, short *index)
 	short difference;
 	short i;
 	int distance;
-	int best = 100;
+	int best;
 
 	*index = 0;
 	best = 100;
