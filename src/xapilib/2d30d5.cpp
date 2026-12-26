@@ -148,7 +148,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {
 	s_heap_range *range, *previous, **link;
-	s_heap_block *last, *block, *before;
+	s_heap_block *last, *block, *before, *entry;
 	void *address;
 	NTSTATUS status;
 
@@ -173,21 +173,22 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 			if (!(last->flags & BLOCK_LAST) || (ULONG_PTR)(last + last->size) != range->address)
 			{
 				if (previous == 0)
-					last = segment->first;
+					entry = segment->first;
 				else
-					last = (s_heap_block *)(previous->address + previous->size);
-				while (!(last->flags & BLOCK_LAST))
+					entry = (s_heap_block *)(previous->address + previous->size);
+				while (!(entry->flags & BLOCK_LAST))
 				{
-					before = last;
-					last += last->size;
-					if (last >= segment->end || last->size == 0)
+					before = entry;
+					entry += entry->size;
+					if (entry >= segment->end || entry->size == 0)
 					{
-						if (last != (s_heap_block *)address)
+						if (entry != (s_heap_block *)address)
 							return 0;
-						last = before;
+						entry = before;
 						break;
 					}
 				}
+				last = entry;
 			}
 			last->flags &= ~BLOCK_LAST;
 			range->address += *size;

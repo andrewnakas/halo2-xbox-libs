@@ -1,0 +1,214 @@
+// Code that retail keeps beside the voice library: the video mode of the system controller, and two parts of the audio decoder
+// that the title's build replaced: the window of a block, and the values of a block at a low rate with noise in the empty bands.
+// @flags /O1 /Oi /Ob1
+#include "xl.h"
+
+extern "C"
+{
+	void *memset(void *, int, unsigned int);
+	__declspec(dllimport) extern dword HalBootSMCVideoMode;
+}
+
+dword function_3321bd()
+{
+	return HalBootSMCVideoMode;
+}
+
+struct s_window_step { float field_0, field_4; float unknown_08[6]; float field_20; };
+extern const s_window_step *const data_39b200[];   // by the size of the block / 128
+
+struct s_block_codec
+{
+	byte unknown_000[0x30];
+	long has_noise;               // 0x30
+	byte unknown_034[0x60 - 0x34];
+	long block_samples;           // 0x60
+	byte unknown_064[0x324 - 0x64];
+	long first_line;              // 0x324
+	long last_line;               // 0x328
+	byte unknown_32c[0x340 - 0x32c];
+	float noise_level;            // 0x340
+	long gain;                    // 0x344
+	byte unknown_348[0x354 - 0x348];
+	const long *bands;            // 0x354, first lines of the bands
+	float left[5];                // 0x358, the window's recursion at the two ends of the block
+	float right[5];               // 0x36c
+	long previous_size;           // 0x380
+	long size;                    // 0x384
+	long next_size;               // 0x388
+	byte unknown_38c[0x3c4 - 0x38c];
+	long noise_line;              // 0x3c4, from here on empty bands are filled as a whole
+	byte unknown_3c8[0x408 - 0x3c8];
+	long last_random;             // 0x408
+	long seed;                    // 0x40c
+	const float *windows[6];      // 0x410, for 2048, 1024 ... 64 samples
+	const float *left_window;     // 0x428
+	const float *right_window;    // 0x42c
+};
+
+struct s_block_channel
+{
+	const short *levels;          // 0x0
+	dword unknown_04;
+	const byte *is_empty;         // 0x8, one per band
+	const float *band_levels;     // 0xc
+	const long *band_gains;       // 0x10
+	byte unknown_14[0x60 - 0x14];
+	float *out;                   // 0x60
+	dword unknown_64[2];
+	float divisor;                // 0x6c
+};
+
+extern "C" long __stdcall prvAdaptTrigToSubframeConfig_XDS(s_block_codec *codec)
+{
+	long size = codec->previous_size < codec->size ? codec->previous_size : codec->size;
+	switch (size)
+	{
+	case 0x800:
+		codec->left_window = codec->windows[0];
+		break;
+	case 0x400:
+		codec->left_window = codec->windows[1];
+		break;
+	case 0x200:
+		codec->left_window = codec->windows[2];
+		break;
+	case 0x100:
+		codec->left_window = codec->windows[3];
+		break;
+	case 0x80:
+		codec->left_window = codec->windows[4];
+		break;
+	case 0x40:
+		codec->left_window = codec->windows[5];
+		break;
+	default:
+		return 0x80040002;
+	}
+	const s_window_step *step = data_39b200[size >> 7];
+	codec->left[0] = step->field_0;
+	codec->left[1] = step->field_4;
+	codec->left[2] = -step->field_0;
+	codec->left[3] = step->field_4;
+	codec->left[4] = step->field_20 * 2.0f;
+
+	size = codec->next_size >= codec->size ? codec->size : codec->next_size;
+	switch (size)
+	{
+	case 0x800:
+		codec->right_window = codec->windows[0] + 0x800;
+		break;
+	case 0x400:
+		codec->right_window = codec->windows[1] + 0x400;
+		break;
+	case 0x200:
+		codec->right_window = codec->windows[2] + 0x200;
+		break;
+	case 0x100:
+		codec->right_window = codec->windows[3] + 0x100;
+		break;
+	case 0x80:
+		codec->right_window = codec->windows[4] + 0x80;
+		break;
+	case 0x40:
+		codec->right_window = codec->windows[5] + 0x40;
+		break;
+	default:
+		return 0x80040002;
+	}
+	step = data_39b200[size >> 7];
+	codec->right[0] = step->field_4;
+	codec->right[1] = -step->field_0;
+	codec->right[2] = step->field_4;
+	codec->right[3] = step->field_0;
+	codec->right[4] = step->field_20 * 2.0f;
+	return 0;
+}
+
+float __stdcall function_38c0d5(long gain);
+
+// the difference between two numbers of a linear congruential generator
+#define NEXT_RANDOM(codec, x, random) \
+	(codec)->seed = (codec)->seed * 0x19660d + 0x3c6ef35f; \
+	x = (codec)->seed >> 2; \
+	x = x + (x >> 2); \
+	random = x - (codec)->last_random; \
+	(codec)->last_random = x
+
+extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_channel *channel, const float *weights)
+{
+	float gain = function_38c0d5(codec->gain);
+	float factor = 1.0f / channel->divisor;
+	const short *levels = channel->levels;
+	float *out = channel->out;
+	const byte *is_empty = channel->is_empty;
+	const long *band_gains = channel->band_gains;
+	const float *band_levels = channel->band_levels;
+	float scale = factor * gain;
+	long band = 0;
+	long i = 0;
+	long n = 0;
+	long x, random;
+	if (!codec->has_noise)
+	{
+		memset(out, 0, codec->first_line * sizeof(float));
+		for (i = codec->first_line; i < codec->last_line; i++)
+			out[i] = levels[n++] * weights[i] * scale;
+		memset(out + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
+	}
+	else
+	{
+		float noise = codec->noise_level * 1.86264515e-9f;
+		long end = codec->first_line;
+		for (; i < end; i++)
+		{
+			NEXT_RANDOM(codec, x, random);
+			out[i] = random * noise * weights[codec->first_line] * scale;
+		}
+		end = codec->noise_line;
+		for (; i < end; i++)
+		{
+			NEXT_RANDOM(codec, x, random);
+			float value = random * noise;
+			if (i >= codec->bands[band + 1])
+				band++;
+			out[i] = (levels[n] + value) * weights[i] * scale;
+			n++;
+		}
+		while (i < codec->last_line)
+		{
+			if (i >= codec->bands[band + 1])
+				band++;
+			end = codec->bands[band + 1] < codec->last_line ? codec->bands[band + 1] : codec->last_line;
+			if (is_empty[band] == 1)
+			{
+				float level = function_38c0d5(*band_gains) * *band_levels * factor * 1.86264515e-9f;
+				for (; i < end; i++)
+				{
+					NEXT_RANDOM(codec, x, random);
+					out[i] = random * weights[i] * level;
+				}
+				band_gains++;
+				band_levels++;
+			}
+			else
+			{
+				if (codec->last_line < end)
+					end = codec->last_line;
+				for (; i < end; i++)
+				{
+					NEXT_RANDOM(codec, x, random);
+					out[i] = (random * noise + levels[n]) * weights[i] * scale;
+					n++;
+				}
+			}
+		}
+		float last = scale * weights[codec->last_line - 1] * noise;
+		for (; i < codec->block_samples; i++)
+		{
+			NEXT_RANDOM(codec, x, random);
+			out[i] = random * last;
+		}
+	}
+	return 0;
+}

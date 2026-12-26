@@ -34,6 +34,7 @@ HRESULT wmavGetPCMWrap(s_wmav_decoder *decoder, dword *samples, short *out, dwor
 		if (decoder->sample_read >= decoder->sample_count)
 		{
 			int produced, unused;
+			word used;
 
 			if (decoder->functions.get_pcm == 0)
 				goto fail;
@@ -55,11 +56,12 @@ HRESULT wmavGetPCMWrap(s_wmav_decoder *decoder, dword *samples, short *out, dwor
 				result = prvOverlapAPF(decoder, decoder->samples, decoder->samples, produced);
 			if (result < 0)
 				goto done;
-			if (decoder->field_ce > 0)
+			used = decoder->field_ce;
+			if (used > 0)
 			{
-				if (decoder->sample_count < decoder->field_ce)
+				if (decoder->sample_count < used)
 					goto fail;
-				result = prvSetupOLAMusicOutput(decoder, (word)decoder->sample_count, decoder->field_ce);
+				result = prvSetupOLAMusicOutput(decoder, (word)decoder->sample_count, used);
 				if (result < 0)
 					goto done;
 				decoder->sample_count = decoder->field_ce;
@@ -333,7 +335,7 @@ HRESULT prvGetBitsFromInputBitStream(s_wmav_stream *stream, dword *added)
 
 HRESULT prvUpdateBitStreamParamByBitsUsed(s_wmav_stream *stream, dword *used)
 {
-	dword bits, rest;
+	dword bits;
 
 	stream->read = stream->data + (*used >> 3);
 	stream->left = stream->size - (*used >> 3);
@@ -348,10 +350,9 @@ HRESULT prvUpdateBitStreamParamByBitsUsed(s_wmav_stream *stream, dword *used)
 	else
 	{
 		stream->bits = *stream->read++;
-		rest = 8 - bits;
-		stream->bit_count = rest;
+		stream->bit_count = 8 - bits;
 		stream->left--;
-		*used += rest;
+		*used += stream->bit_count;
 	}
 	if (stream->left < 0)
 		return WMAV_FAIL;

@@ -50,7 +50,7 @@ error_result	textequ <qword ptr [ebp - 76h]>
 saved_control_address	textequ <[ebp - 0a4h]>
 
 _TEXT	segment para public 'CODE'
-; sinh: with t = e^x - 1, or without the 1, from the next function but two
+; sinh = (e^x - e^-x) / 2
 ; @asm 0x3732d0
 	public __fFSINH
 __fFSINH	proc near

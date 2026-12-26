@@ -123,6 +123,18 @@ def printable(b):
 DATA_SECS = ('.rdata', '.data', 'XON_RD', 'BINKDATA', '.data1', 'DOLBY')
 
 
+def is_data(x):
+    """a data section, or the tables that stand behind the functions of a library's own section"""
+    s = xbe.sec_of(x)
+    if s in DATA_SECS:
+        return True
+    if s is None or s == '.text':
+        return False
+    import bisect
+    k = bisect.bisect_right(xbe.ORDER, x) - 1
+    return x >= xbe.ORDER[k] + xbe.ROWS[xbe.ORDER[k]]['n'] + 16
+
+
 def datum(va, floaty=0):
     """what stands at a data address, for reading"""
     s = xbe.sec_of(va)
@@ -230,7 +242,7 @@ def show(va, n=None, offsets=False):
                 x = None
                 if op.type == X86_OP_MEM and (op.mem.disp & 0xffffffff) >= 0x12000 and xbe.sec_of(op.mem.disp & 0xffffffff):
                     x = op.mem.disp & 0xffffffff
-                    if op.mem.base and x not in tables and xbe.sec_of(x) not in DATA_SECS:
+                    if op.mem.base and x not in tables and not is_data(x):
                         x = None  # an offset into a large structure
                     fl = op.size if i.mnemonic[0] == 'f' and not i.mnemonic.startswith('fi') and op.size in (4, 8) else (4 if i.mnemonic.endswith('ss') else 0)
                 elif op.type == X86_OP_IMM and i.mnemonic[0] not in 'jcl' and xbe.sec_of(op.imm & 0xffffffff) and i.size >= 5:
@@ -238,7 +250,7 @@ def show(va, n=None, offsets=False):
                     fl = 0
                     if i.mnemonic in ('and', 'or', 'test', 'imul', 'shl', 'shr'):
                         x = None
-                    elif x not in xbe.ROWS and xbe.sec_of(x) not in DATA_SECS:
+                    elif x not in xbe.ROWS and not is_data(x):
                         x = None  # a number that looks like an address inside code
                 if x is not None:
                     if x in tables:

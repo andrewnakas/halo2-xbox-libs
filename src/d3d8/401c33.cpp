@@ -11,17 +11,16 @@ __forceinline dword clock_rate(s_miniport *miniport, dword divider, dword multip
 
 void s_miniport::function_401c33()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	dword value = REGISTER(registers, 0x200);
-	miniport->field_154 = value;
+	field_154 = value;
 	if (value == 0)
 		REGISTER(registers, 0x200) = value;
-	miniport->field_158 = REGISTER(registers, 0x140);
+	field_158 = REGISTER(registers, 0x140);
 	REGISTER(registers, 0x200) = 0xffffffff;
-	s_clock *clocks = (s_clock *)miniport->unknown_c4 + 0;
-	clocks = (s_clock *)((byte *)miniport + 0xd0);
-	dword *rates = (dword *)((byte *)miniport + 0xc4);
+	s_clock *clocks = (s_clock *)unknown_c4 + 0;
+	clocks = (s_clock *)((byte *)this + 0xd0);
+	dword *rates = (dword *)((byte *)this + 0xc4);
 	dword divider = REGISTER(registers, 0x680504) & 0xff;
 	dword multiplier = REGISTER8(registers, 0x680505);
 	dword shift = REGISTER(registers, 0x680504) >> 16 & 7;
@@ -29,7 +28,7 @@ void s_miniport::function_401c33()
 	clocks[0].multiplier = multiplier;
 	clocks[0].one = 1;
 	clocks[0].shift = shift;
-	rates[0] = clock_rate(miniport, divider, multiplier, shift);
+	rates[0] = clock_rate(this, divider, multiplier, shift);
 	divider = REGISTER(registers, 0x680508) & 0xff;
 	multiplier = REGISTER8(registers, 0x680509);
 	shift = REGISTER(registers, 0x680508) >> 16 & 7;
@@ -37,7 +36,7 @@ void s_miniport::function_401c33()
 	clocks[1].multiplier = multiplier;
 	clocks[1].one = 1;
 	clocks[1].shift = shift;
-	rates[1] = clock_rate(miniport, divider, multiplier, shift);
+	rates[1] = clock_rate(this, divider, multiplier, shift);
 	divider = REGISTER(registers, 0x680500) & 0xff;
 	multiplier = REGISTER8(registers, 0x680501);
 	shift = REGISTER(registers, 0x680500) >> 16 & 7;
@@ -45,40 +44,38 @@ void s_miniport::function_401c33()
 	clocks[2].multiplier = multiplier;
 	clocks[2].one = 1;
 	clocks[2].shift = shift;
-	rates[2] = clock_rate(miniport, divider, multiplier, shift);
+	rates[2] = clock_rate(this, divider, multiplier, shift);
 }
 
 void s_miniport::function_401d96()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	miniport->field_14c = REGISTER(registers, 0x100200);
-	miniport->field_150 = REGISTER(registers, 0x100204);
-	miniport->field_b0 = ((REGISTER(registers, 0x1218) & 0x100) != 0x100) + 2;
+	s_registers *registers = this->registers;
+	field_14c = REGISTER(registers, 0x100200);
+	field_150 = REGISTER(registers, 0x100204);
+	field_b0 = ((REGISTER(registers, 0x1218) & 0x100) != 0x100) + 2;
 	dword offset;
 	dword end = (dword)MmClaimGpuInstanceMemory(0x5000, (SIZE_T *)&offset);
-	miniport->field_10 = end - 0x5000;
+	field_10 = end - 0x5000;
 	dword address = offset + 0x700000;
-	miniport->field_130 = address;
+	field_130 = address;
 	REGISTER(registers, 0x2210) = offset >> 8 & 0x1f0 | 0x3000000;
 	address += 0x1000;
-	miniport->field_128 = address;
+	field_128 = address;
 	address += 0x80;
-	miniport->field_12c = address;
-	REGISTER(registers, 0x2214) = (address & 0x1fc00 | 0x200) << 7 | miniport->field_128 >> 8 & 0x1fc;
-	miniport->next_instance = (address + 0x20 - 0x700000) >> 4;
+	field_12c = address;
+	REGISTER(registers, 0x2214) = (address & 0x1fc00 | 0x200) << 7 | field_128 >> 8 & 0x1fc;
+	next_instance = (address + 0x20 - 0x700000) >> 4;
 	set_register(&REGISTER(registers, 0x100214), REGISTER(registers, 0x100214) & ~1);
 	for (dword i = 0x700000; i < 0x705000; i += 4)
 		REGISTER(registers, offset + i) = 0;
-	dword instance = miniport->next_instance;
-	miniport->next_instance = instance + 8;
-	*(dword *)((byte *)miniport + 0x140) = instance;
+	dword instance = next_instance;
+	next_instance = instance + 8;
+	*(dword *)((byte *)this + 0x140) = instance;
 }
 
 void s_miniport::function_401e96()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	REGISTER8(registers, 0x6013d4) = 0x1f;
 	byte locked = REGISTER8(registers, 0x6013d5);
 	REGISTER8(registers, 0x6013d4) = 0x1f;
@@ -105,8 +102,7 @@ void s_miniport::function_401e96()
 
 void s_miniport::function_401f65()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	for (dword i = 0; i < 2; i++)
 	{
 		REGISTER(registers, 0x8910 + i * 4) = 0x1000;
@@ -120,9 +116,8 @@ void s_miniport::function_401f65()
 
 void s_miniport::function_401f9b()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	dword instance = *(dword *)((byte *)miniport + 0x140);
+	s_registers *registers = this->registers;
+	dword instance = *(dword *)((byte *)this + 0x140);
 	REGISTER(registers, 0x400780) = instance & 0xffff;
 	for (dword i = 0; i < 2; i++)
 		REGISTER(registers, (instance + 0x70000) * 16 + i * 4) = 0;
@@ -130,18 +125,17 @@ void s_miniport::function_401f9b()
 
 void s_miniport::function_401fcb()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	miniport->unknown_120[0] = 0xff;
-	miniport->unknown_120[1] = 0x800000;
-	miniport->field_11c = 0x1111111;
+	s_registers *registers = this->registers;
+	unknown_120[0] = 0xff;
+	unknown_120[1] = 0x800000;
+	field_11c = 0x1111111;
 	REGISTER(registers, 0x3210) = 0;
 	REGISTER(registers, 0x3270) = 0;
 	REGISTER(registers, 0x3240) = 0;
 	REGISTER(registers, 0x3244) = 0;
 	REGISTER(registers, 0x3058) = 0;
 	REGISTER(registers, 0x3258) = 0;
-	REGISTER(registers, 0x2504) = miniport->field_104;
+	REGISTER(registers, 0x2504) = field_104;
 	REGISTER(registers, 0x2508) = 0;
 	REGISTER(registers, 0x250c) = 0;
 	REGISTER(registers, 0x3228) = 0;
@@ -151,9 +145,8 @@ void s_miniport::function_401fcb()
 
 void s_miniport::function_40203c()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	dword *settings = (dword *)((byte *)miniport + 0x7ec);
+	s_registers *registers = this->registers;
+	dword *settings = (dword *)((byte *)this + 0x7ec);
 	set_register(&REGISTER(registers, 0x200), REGISTER(registers, 0x200) & ~0x1000);
 	set_register(&REGISTER(registers, 0x200), REGISTER(registers, 0x200) | 0x1000);
 	settings[0] = 0;
@@ -178,8 +171,8 @@ void s_miniport::function_40203c()
 	REGISTER(registers, 0x400098) = settings[8];
 	REGISTER(registers, 0x40009c) = settings[9];
 	REGISTER(registers, 0x400b88) = settings[10];
-	REGISTER(registers, 0x400780) = *(dword *)((byte *)miniport + 0x140) & 0xffff;
-	miniport->function_4022b8();
+	REGISTER(registers, 0x400780) = *(dword *)((byte *)this + 0x140) & 0xffff;
+	function_4022b8();
 	dword value;
 	for (int i = 0; i < 8; i++)
 	{
@@ -221,14 +214,13 @@ void s_miniport::function_40203c()
 	REGISTER(registers, 0x400158) = 0;
 	REGISTER(registers, 0x400144) = 0x10000000;
 	REGISTER(registers, 0x400764) = 0x8000000;
-	miniport->function_4022f7(miniport->field_134);
+	function_4022f7(field_134);
 }
 
 // waits until the graphics engine is idle, with the interrupts that it needs
 void s_miniport::function_4022b8()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	dword busy = REGISTER(registers, 0x400700);
 	if (busy == 0)
 		return;
@@ -236,9 +228,9 @@ void s_miniport::function_4022b8()
 	{
 		dword status = REGISTER(registers, 0x100);
 		if (status & 0x1000)
-			miniport->function_3feff0();
+			function_3feff0();
 		if (status & 0x1000000)
-			miniport->function_3fed90();
+			function_3fed90();
 	}
 	while (REGISTER(registers, 0x400700) != 0);
 }
@@ -246,17 +238,16 @@ void s_miniport::function_4022b8()
 
 void s_miniport::function_4022f7(dword channel)
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	dword pending = REGISTER(registers, 0x400100);
 	if (pending != 0)
-		miniport->function_3feff0();
+		function_3feff0();
 	dword access = REGISTER(registers, 0x400720);
 	REGISTER(registers, 0x400720) = 0;
-	miniport->function_4022b8();
-	if (miniport->field_134 != channel)
-		miniport->function_402418(miniport->field_134);
-	miniport->field_134 = channel;
+	function_4022b8();
+	if (field_134 != channel)
+		function_402418(field_134);
+	field_134 = channel;
 	if (channel == 2)
 	{
 		REGISTER(registers, 0x400144) = 0x10000100;
@@ -264,7 +255,7 @@ void s_miniport::function_4022f7(dword channel)
 		REGISTER(registers, 0x400720) = access | 1;
 		return;
 	}
-	if (miniport->contexts[channel] != 0)
+	if (contexts[channel] != 0)
 	{
 		REGISTER(registers, 0x400080) = 0x70000;
 		dword value = REGISTER(registers, 0x400080);
@@ -277,9 +268,9 @@ void s_miniport::function_4022f7(dword channel)
 	set_register(&REGISTER(registers, 0x400084), REGISTER(registers, 0x400084) | 0x1000000);
 	dword bits = (channel & 0x1f) << 24;
 	REGISTER(registers, 0x400148) = bits;
-	REGISTER(registers, 0x400784) = miniport->unknown_138[channel] & 0xffff;
+	REGISTER(registers, 0x400784) = unknown_138[channel] & 0xffff;
 	REGISTER(registers, 0x400788) = 1;
-	miniport->function_4022b8();
+	function_4022b8();
 	REGISTER(registers, 0x400148) = REGISTER(registers, 0x400148) & 0xe0ffffff | bits;
 	REGISTER(registers, 0x400144) = 0x10010100;
 	set_register(&REGISTER(registers, 0x400764), REGISTER(registers, 0x400764) & 0xcfffffff);
@@ -287,31 +278,29 @@ void s_miniport::function_4022f7(dword channel)
 
 void s_miniport::function_402418(dword channel)
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	if (channel != 2)
 	{
-		REGISTER(registers, 0x400784) = miniport->unknown_138[channel] & 0xffff;
+		REGISTER(registers, 0x400784) = unknown_138[channel] & 0xffff;
 		REGISTER(registers, 0x400788) = 2;
-		miniport->function_4022b8();
+		function_4022b8();
 		REGISTER(registers, 0x400144) = 0x10000000;
 	}
 }
 
 void s_miniport::function_402451()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	REGISTER(registers, 0x3224) = 0xf0078;
 	REGISTER(registers, 0x2044) = 0x101ffff;
-	REGISTER(registers, 0x2040) = miniport->unknown_120[0] & 0x3ff;
+	REGISTER(registers, 0x2040) = unknown_120[0] & 0x3ff;
 	REGISTER(registers, 0x2500) = 0;
 	REGISTER(registers, 0x3000) = 0;
 	REGISTER(registers, 0x3050) = 0;
 	REGISTER(registers, 0x3200) = 0;
 	REGISTER(registers, 0x3250) = 0;
 	REGISTER(registers, 0x3220) = 0;
-	miniport->function_4024d6(1);
+	function_4024d6(1);
 	REGISTER(registers, 0x3210) = 0;
 	REGISTER(registers, 0x3270) = 0;
 	REGISTER(registers, 0x3250) = 1;
@@ -323,12 +312,11 @@ void s_miniport::function_402451()
 // makes another channel the current one of the queue
 void s_miniport::function_4024d6(dword channel)
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	dword a = REGISTER(registers, 0x2500);
 	dword b = REGISTER(registers, 0x3200);
 	dword c = REGISTER(registers, 0x3250);
-	dword contexts = miniport->field_128;
+	dword contexts = field_128;
 	REGISTER(registers, 0x2500) = 0;
 	REGISTER(registers, 0x3200) = 0;
 	REGISTER(registers, 0x3250) = 0;
@@ -358,7 +346,7 @@ void s_miniport::function_4024d6(dword channel)
 	}
 	REGISTER(registers, 0x3204) = channel & 0x1f;
 	dword bit = 1 << channel;
-	if ((miniport->field_104 & bit) && channel != 1)
+	if ((field_104 & bit) && channel != 1)
 		set_register(&REGISTER(registers, 0x3204), REGISTER(registers, 0x3204) | 0x100);
 	context = &REGISTER(registers, channel * 64 + contexts);
 	REGISTER(registers, 0x3240) = context[0];
@@ -374,7 +362,7 @@ void s_miniport::function_4024d6(dword channel)
 	REGISTER(registers, 0x3260) = context[10];
 	REGISTER(registers, 0x326c) = context[11];
 	REGISTER(registers, 0x324c) = context[12];
-	if ((miniport->field_104 & bit) && channel != 1)
+	if ((field_104 & bit) && channel != 1)
 		REGISTER(registers, 0x3220) = 1;
 	REGISTER(registers, 0x204c) = 0x1fffff;
 	REGISTER(registers, 0x3250) = c;
@@ -384,16 +372,15 @@ void s_miniport::function_4024d6(dword channel)
 
 void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_graphics_object *object)
 {
-	s_miniport *miniport = this;
-	dword channel = miniport->channel_number;
-	s_registers *registers = miniport->registers;
+	dword channel = channel_number;
+	s_registers *registers = this->registers;
 	dword i = REGISTER(registers, 0x2500);
 	REGISTER(registers, 0x2500) = 0;
 	for (i = 0; i < 0xdfc; i++)
-		((volatile dword *)registers)[miniport->field_108[1] * 4 + 0x1c0000 + i] = 0;
-	((volatile dword *)registers)[*(dword *)((byte *)miniport + 0x140) * 4 + 0x1c0000 + channel] = miniport->field_108[1];
-	miniport->unknown_138[channel] = miniport->field_108[1];
-	volatile dword *context = &REGISTER(registers, channel * 64 + miniport->field_128);
+		((volatile dword *)registers)[field_108[1] * 4 + 0x1c0000 + i] = 0;
+	((volatile dword *)registers)[*(dword *)((byte *)this + 0x140) * 4 + 0x1c0000 + channel] = field_108[1];
+	unknown_138[channel] = field_108[1];
+	volatile dword *context = &REGISTER(registers, channel * 64 + field_128);
 	for (i = 0; i < 16; i++)
 		context[i] = 0;
 	context[3] = object->instance;
@@ -412,12 +399,12 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 	dword control = (((requests & 0x1f) << 3 | size & 7) << 10 | trigger & 0x1f) << 3;
 	context[5] = control;
 	dword bit = 1 << channel;
-	miniport->field_104 |= bit;
-	REGISTER(registers, 0x2504) = miniport->field_104;
+	field_104 |= bit;
+	REGISTER(registers, 0x2504) = field_104;
 	REGISTER(registers, 0x3200) = 0;
 	REGISTER(registers, 0x3250) = 0;
 	REGISTER(registers, 0x3204) = channel & 0x1f;
-	if (miniport->field_104 & bit)
+	if (field_104 & bit)
 		set_register(&REGISTER(registers, 0x3204), REGISTER(registers, 0x3204) | 0x100);
 	REGISTER(registers, 0x3240) = 0;
 	REGISTER(registers, 0x3244) = 0;
@@ -426,20 +413,19 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 	REGISTER(registers, 0x3228) = 0;
 	REGISTER(registers, 0x3280) = 0;
 	REGISTER(registers, 0x3224) = control;
-	if (miniport->field_104 & bit)
+	if (field_104 & bit)
 		REGISTER(registers, 0x3220) = 1;
 	REGISTER(registers, 0x3250) = 1;
 	REGISTER(registers, 0x3200) = 1;
 	REGISTER(registers, 0x2500) = 1;
-	miniport->field_108[0] |= bit;
+	field_108[0] |= bit;
 }
 
 // enters an object in the table of handles
 void s_miniport::function_402868(dword instance, dword channel, dword hash, dword handle, dword type)
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	volatile dword *entry = &REGISTER(registers, miniport->field_130 + hash * 8);
+	s_registers *registers = this->registers;
+	volatile dword *entry = &REGISTER(registers, field_130 + hash * 8);
 	entry[0] = handle;
 	entry[1] = ((channel | 0xffffff80) << 8 | type) << 16 | instance & 0xffff;
 }
@@ -459,9 +445,8 @@ __forceinline void set_four(s_registers *registers, dword index, dword a, dword 
 // the first state of the graphics engine
 void s_miniport::function_402898()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	dword instance = miniport->unknown_138[miniport->channel_number];
+	s_registers *registers = this->registers;
+	dword instance = unknown_138[channel_number];
 	dword base = (instance + 0x70000) * 4;
 	dword i;
 	WORD(0) |= 1;

@@ -165,3 +165,4 @@
 - An expression that appears in both arms of `c ? f(a + b, k) : g(a + b, k)` instead of a variable in front of it changes the registers of the whole function (3a9299).
 - `add [m],eax; mov eax,[global]; adc [m+4],edx` at /O1 too: the global is `static` in this file, not `extern` (3a84d8).
 - One address for two functions: the linker folded equal bodies (3a9208 returns the user of a message task and the flags of an attribute buffer; 3a9044's callers keep the full register of its `word` result).
+- Two operands loaded in swapped registers (`movzx cx,[a]; movzx ax,[b]`) that no respelling of the sum changes: an EARLIER statement stored one of them; store it from a named local (`value = *data; ...; p->b = value;`) and test the local (389dcb).

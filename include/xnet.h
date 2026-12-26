@@ -476,7 +476,11 @@ enum                              // s_channel::flags
 #pragma pack(push, 2)
 struct s_channel              // 0x130 bytes: an entry of c_stack::channels
 {
-	word flags;
+	union
+	{
+		word flags;
+		struct { word is_local : 1; word is_online : 1; word is_server : 1; word is_closing : 1; };
+	};
 	byte state;                   // 0x2
 	byte tries;                   // 0x3
 	dword address;                // 0x4: made up; the program names the other side with it
@@ -514,6 +518,38 @@ struct s_channel              // 0x130 bytes: an entry of c_stack::channels
 	};
 	dword field_128;
 	const s_block8 *ticket_id;    // 0x12c
+};
+#pragma pack(pop)
+
+struct s_key_message              // 0x80 bytes, attributes follow: 0x5800 asks for a channel, 0x5801 answers
+{
+	word type;
+	word size;                    // 0x2
+	word field_4;
+	word field_6;
+	s_block8 key_id;              // 0x8
+	dword index;                  // 0x10: address of the channel on the side that asks
+	dword remote_index;           // 0x14: on the other side
+	s_block8 nonce;               // 0x18
+	s_block8 remote_nonce;        // 0x20
+	int64 time;                   // 0x28
+	s_block8 vector;              // 0x30: from here on encrypted
+	s_console_address consoles[2];   // 0x38: the side that asks first
+};
+
+#pragma pack(push, 2)
+struct s_invite_message           // 0x2e bytes: 0x5804 goes by way of the server, 0x5805 comes back directly
+{
+	word type;
+	word size;                    // 0x2
+	word field_4;
+	word flags;                   // 0x6
+	s_block8 key_id;              // 0x8
+	s_block8 nonce;               // 0x10
+	dword index;                  // 0x18
+	dword address;                // 0x1c
+	word port;                    // 0x20
+	byte digest[12];              // 0x22
 };
 #pragma pack(pop)
 
@@ -1178,8 +1214,10 @@ long __stdcall function_3cfb30(s_settings *settings);
 long __stdcall function_3cfbdc(s_settings *settings);
 long __stdcall function_3cfc76(long, long);
 void __stdcall function_3dcfe2(LARGE_INTEGER *counter);
+void __stdcall function_3cff82(const void *a, dword a_size, const void *b, dword b_size, const void *c, dword c_size, void *out, dword out_size);
 void __stdcall function_3d0003(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *out, dword out_size);
 long __stdcall function_3d0043(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *digest, dword digest_size);
+long __stdcall function_3d00de(const byte *number);
 dword __stdcall function_3dd082(void *buffer, dword size);
 long __stdcall function_3cd0aa(void *settings, dword);
 

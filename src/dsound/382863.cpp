@@ -684,14 +684,18 @@ void c_reverb_converter::function_3838a4(const s_reverb *reverb, s_reverb_progra
 	for (i = 0; i < 4; i++)
 	{
 		dword last = program->pairs[i].second;
-		dword longest = program->pairs[i].first > program->pairs[i].second ? program->pairs[i].first : program->pairs[i].second;
+		dword first = program->pairs[i].first;
+		dword longest = first > program->pairs[i].second ? first : program->pairs[i].second;
 		if (longest - previous > program->lines[i].end)
 		{
 			float scale = (float)program->lines[i].end / (float)(longest - previous);
 			program->pairs[i].first = function_379d4b((float)(program->pairs[i].first - previous) * scale);
 			program->pairs[i].second = function_379d4b((float)(program->pairs[i].second - previous) * scale);
 			for (j = 0; j < 2; j++)
-				(&program->pairs[i].first)[j] = ((&program->pairs[i].first)[j] + 1) & ~3;
+			{
+				dword *value = &program->pairs[i].first + j;
+				*value = (*value + 1) & ~3;
+			}
 		}
 		else
 		{

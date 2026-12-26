@@ -58,15 +58,16 @@ HRESULT c_processor::function_37ed47()
 {
 	HRESULT result = 0;
 	dword value = 0;
+	word *numbers = 0;
 	if (paused_count)
 	{
-		word *numbers = (word *)function_37d952(data_tag, paused_count * 2, 1);
+		numbers = (word *)function_37d952(data_tag, paused_count * 2, 1);
 		result = HRESULT_FROM_POINTER(numbers);
 		if (SUCCEEDED(result))
 		{
 			c_irql_lock lock;
-			dword i, count = 0;
 			busy++;
+			dword i, count = 0;
 			for (i = 0; i < 256; i++)
 			{
 				c_hardware_voice *voice = voices[i];
@@ -584,8 +585,9 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 {
 	c_irql_level level;
 	s_list *entry;
+	s_list *done = &finished;
 	level.function_379c90();
-	if (&finished == list)
+	if (done == list)
 	{
 		for (;;)
 		{
@@ -599,7 +601,7 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	}
 	else
 	{
-		while ((entry = function_37f3ec(&finished, list)) != list)
+		while ((entry = function_37f3ec(done, list)) != list)
 			((s_stream_packet *)entry)->status = status;
 		level.function_379cb2();
 	}
@@ -811,7 +813,12 @@ HRESULT c_hardware_stream::set_format()
 	return result;
 }
 
+inline void fill_packet(s_packet *out, const s_packet *packet) { *out = *packet; }
+inline void fill(s_stream_packet *out, const s_packet *packet) { out->packet = *packet; out->position = 0; out->status = 0x8000000a; }
+inline void fill2(s_stream_packet *out, const s_packet *packet) { fill_packet(&out->packet, packet); out->position = 0; out->status = 0x8000000a; }
 inline void lock_packet(s_packet *packet) { MmLockUnlockBufferPages(packet->data, packet->size, 0); }
+inline void lock_packet2(s_stream_packet *packet) { MmLockUnlockBufferPages(packet->packet.data, packet->packet.size, 0); }
+inline void lock_packet3(void *data, dword size) { MmLockUnlockBufferPages(data, size, 0); }
 
 // takes a packet of the title
 HRESULT c_hardware_stream::function_37ffa6(const void *in)

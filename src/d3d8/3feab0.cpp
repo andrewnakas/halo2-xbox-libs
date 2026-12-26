@@ -94,25 +94,24 @@ void __stdcall function_3febe0(void *call, s_miniport *miniport, void *a, void *
 // shows the pictures whose time has come
 dword s_miniport::function_3fecc0()
 {
-	s_miniport *miniport = this;
 	dword count = 0;
-	s_registers *registers = miniport->registers;
-	while (miniport->flips[miniport->flip_count & 1].pending != 0)
+	s_registers *registers = this->registers;
+	while (flips[flip_count & 1].pending != 0)
 	{
-		dword index = miniport->flip_count & 1;
-		if (miniport->retrace_count != miniport->flips[index].field_4)
+		dword index = flip_count & 1;
+		if (retrace_count != flips[index].field_4)
 			break;
-		miniport->flips[index].pending = 0;
-		data_408650 = miniport->flips[index].field_8;
-		miniport->function_3ff548(data_408650);
-		index = miniport->flip_count & 1;
-		if (miniport->gamma_pending[index] == 1)
+		flips[index].pending = 0;
+		data_408650 = flips[index].field_8;
+		function_3ff548(data_408650);
+		index = flip_count & 1;
+		if (gamma_pending[index] == 1)
 		{
-			miniport->function_3ff5c6(miniport->gamma[index]);
-			miniport->gamma_pending[index] = 0;
+			function_3ff5c6(gamma[index]);
+			gamma_pending[index] = 0;
 		}
 		set_register(&REGISTER(registers, 0x40071c), REGISTER(registers, 0x40071c) | 2);
-		miniport->flip_count++;
+		flip_count++;
 		count++;
 	}
 	return count;
@@ -122,35 +121,34 @@ struct s_retrace { dword count, flips, kind; };
 
 dword s_miniport::function_3fed90()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
-	dword now = miniport->function_3feab0();
-	if (miniport->field_1d8 != 0)
-		miniport->field_1d4 = now - miniport->field_1d8;
-	miniport->field_1d8 = now;
-	miniport->retrace_count++;
+	s_registers *registers = this->registers;
+	dword now = function_3feab0();
+	if (field_1d8 != 0)
+		field_1d4 = now - field_1d8;
+	field_1d8 = now;
+	retrace_count++;
 	byte saved = REGISTER8(registers, 0x6013d4);
 	dword kind = 0;
-	if (miniport->function_3fecc0() != 0)
+	if (function_3fecc0() != 0)
 		kind = 1;
-	else if (miniport->retrace_count == miniport->field_1c4)
+	else if (retrace_count == field_1c4)
 	{
-		miniport->field_1c4++;
+		field_1c4++;
 		kind = 2;
 	}
-	if (!(miniport->field_1b4 & 0x1000000))
-		read_field(miniport);
+	if (!(field_1b4 & 0x1000000))
+		read_field(this);
 	do
 		REGISTER(registers, 0x600100) = 1;
 	while (REGISTER(registers, 0x100) & 0x1000000);
-	KeSetEvent((PKEVENT)miniport->event_194, 1, 0);
-	if (miniport->retrace_callback != 0)
+	KeSetEvent((PKEVENT)event_194, 1, 0);
+	if (retrace_callback != 0)
 	{
 		s_retrace data;
-		data.count = miniport->retrace_count;
-		data.flips = miniport->flip_count;
+		data.count = retrace_count;
+		data.flips = flip_count;
 		data.kind = kind;
-		miniport->retrace_callback(&data);
+		retrace_callback(&data);
 	}
 	REGISTER8(registers, 0x6013d4) = saved;
 	return 0;
@@ -158,40 +156,39 @@ dword s_miniport::function_3fed90()
 
 dword s_miniport::function_3feea0()
 {
-	s_miniport *miniport = this;
-	REGISTER(miniport->registers, 0x9100) = 1;
-	if (miniport->next_alarm == -1 || miniport->alarms[miniport->next_alarm] == 0)
+	REGISTER(registers, 0x9100) = 1;
+	if (next_alarm == -1 || alarms[next_alarm] == 0)
 	{
-		REGISTER(miniport->registers, 0x9140) = 0;
-		miniport->timer_running = 0;
+		REGISTER(registers, 0x9140) = 0;
+		timer_running = 0;
 		return 0;
 	}
 	int round = 0;
 	do
 	{
-		int index = miniport->next_alarm;
-		miniport->next_alarm = (index + 1) % 2;
-		miniport->alarms[index] = 0;
-		if (index == miniport->user_alarm)
+		int index = next_alarm;
+		next_alarm = (index + 1) % 2;
+		alarms[index] = 0;
+		if (index == user_alarm)
 		{
-			void (__cdecl *callback)(void *) = miniport->alarm_callback;
-			miniport->user_alarm = -1;
+			void (__cdecl *callback)(void *) = alarm_callback;
+			user_alarm = -1;
 			if (callback != 0)
 			{
-				miniport->alarm_callback = 0;
-				callback(miniport->alarm_context);
+				alarm_callback = 0;
+				callback(alarm_context);
 			}
 		}
-		else if (miniport->field_820 > 0)
+		else if (field_820 > 0)
 		{
-			miniport->field_828 += miniport->field_820;
-			miniport->function_3fe98d(miniport->field_828, 1);
-			miniport->function_3fed90();
+			field_828 += field_820;
+			function_3fe98d(field_828, 1);
+			function_3fed90();
 		}
-		qword time = miniport->alarms[miniport->next_alarm];
+		qword time = alarms[next_alarm];
 		if (time == 0)
 			break;
-		s_registers *registers = miniport->registers;
+		s_registers *registers = this->registers;
 		dword high = REGISTER(registers, 0x9410);
 		dword low = REGISTER(registers, 0x9400);
 		high = REGISTER(registers, 0x9410);
@@ -205,8 +202,7 @@ dword s_miniport::function_3feea0()
 
 dword s_miniport::function_3feff0()
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	REGISTER(registers, 0x400720) = 0;
 	dword status = REGISTER(registers, 0x400100);
 	dword method = REGISTER(registers, 0x400704) & 0x1ffc;
@@ -215,9 +211,9 @@ dword s_miniport::function_3feff0()
 	{
 		dword channel = method >> 20 & 0x1f;
 		REGISTER(registers, 0x400100) = 0x1000;
-		while (REGISTER(miniport->registers, 0x400700) != 0)
+		while (REGISTER(this->registers, 0x400700) != 0)
 			;
-		miniport->function_4022f7(channel);
+		function_4022f7(channel);
 		status = REGISTER(registers, 0x400100);
 		if (status == 0)
 			goto done;
@@ -229,7 +225,7 @@ dword s_miniport::function_3feff0()
 		if (!(source & 0x40))
 		{
 			if (method == 0x100)
-				miniport->function_3ff240(data);
+				function_3ff240(data);
 			else
 				function_3ff500(0, source, method, data);
 		}
@@ -307,8 +303,7 @@ struct s_swap { dword count, picture, late, time, frame_time; };
 // a command that the push buffer gives to the processor
 void s_miniport::function_3ff240(dword data)
 {
-	s_miniport *miniport = this;
-	s_registers *registers = miniport->registers;
+	s_registers *registers = this->registers;
 	dword argument = data >> 5;
 	switch (data & 0x1f)
 	{
@@ -317,48 +312,48 @@ void s_miniport::function_3ff240(dword data)
 		dword interval = argument & 7;
 		dword address = argument & ~0xf;
 		dword wait = argument & 8;
-		dword picture = miniport->field_1c8 + interval;
-		int distance = picture - miniport->retrace_count;
+		dword picture = field_1c8 + interval;
+		int distance = picture - retrace_count;
 		dword late = 0;
 		int time = 0;
 		if (distance <= 0)
 		{
 			if (interval != 0)
 				late = 1 - distance;
-			picture = miniport->retrace_count;
+			picture = retrace_count;
 			if (wait == 0)
-				picture = miniport->retrace_count + 1;
-			distance = picture - miniport->retrace_count;
+				picture = retrace_count + 1;
+			distance = picture - retrace_count;
 		}
-		miniport->field_1c4 = picture + interval;
-		miniport->field_1c8 = picture;
-		if (miniport->field_1d4 != 0)
+		field_1c4 = picture + interval;
+		field_1c8 = picture;
+		if (field_1d4 != 0)
 		{
-			dword now = miniport->function_3feab0();
-			time = miniport->field_1d4 * distance + miniport->field_1d8 - now;
+			dword now = function_3feab0();
+			time = field_1d4 * distance + field_1d8 - now;
 			if (time < 0)
 				time = 0;
 		}
-		dword index = miniport->field_1cc & 1;
-		miniport->flips[index].pending = 1;
-		miniport->flips[index].field_4 = picture;
-		miniport->flips[index].field_8 = address;
-		miniport->field_1cc++;
-		miniport->function_3fecc0();
-		if (miniport->swap_callback != 0)
+		dword index = field_1cc & 1;
+		flips[index].pending = 1;
+		flips[index].field_4 = picture;
+		flips[index].field_8 = address;
+		field_1cc++;
+		function_3fecc0();
+		if (swap_callback != 0)
 		{
 			s_swap swap;
-			swap.count = miniport->field_1cc;
+			swap.count = field_1cc;
 			swap.picture = picture;
 			swap.late = late;
 			swap.time = time;
-			swap.frame_time = miniport->field_1d4 * interval;
-			miniport->swap_callback(&swap);
+			swap.frame_time = field_1d4 * interval;
+			swap_callback(&swap);
 		}
 		break;
 	}
 	case 5:
-		KeSetEvent((PKEVENT)miniport->event_1a4, 1, 0);
+		KeSetEvent((PKEVENT)event_1a4, 1, 0);
 		break;
 	case 6:
 	case 7:

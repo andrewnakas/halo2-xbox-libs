@@ -1066,9 +1066,29 @@ void __stdcall function_3e2680(s_movie *movie, u32 id, const u32 *bins, const s3
 	}
 }
 
+// turns one track on or off; a track that does not start gets its ring emptied
+static __forceinline s32 switch_sound(s_movie *movie, u32 i, s32 on, s32 *any)
+{
+	s32 plays = movie->sounds[i].turn_on(&movie->sounds[i], on != 0);
+
+	if (plays)
+		*any = 1;
+	else if (movie->sound_on)
+	{
+		movie->sounds[i].write = movie->sounds[i].data;
+		movie->sounds[i].read = movie->sounds[i].data;
+		movie->sounds[i].filled = 0;
+		if (movie->frame != 1 || movie->decoded_frame == 1)
+			add_silence_3e04a0(&movie->sounds[i]);
+		movie->sound_on = 0;
+	}
+	return plays;
+}
+
+// turns the sound on or off; returns 1 if a track plays
 s32 __stdcall function_3e26e0(s_movie *movie, s32 on)
 {
-	s32 result = 0;
+	s32 any = 0;
 
 	if (movie != 0)
 	{
@@ -1084,31 +1104,18 @@ s32 __stdcall function_3e26e0(s_movie *movie, s32 on)
 					locked = 1;
 					function_3e41b0(data_56cfb0, &movie->sound_item);
 				}
-				if (movie->sounds[i].turn_on(&movie->sounds[i], on != 0))
+				if (switch_sound(movie, i, on, &any) && movie->sound_on == 0)
 				{
-					result = 1;
-					if (movie->sound_on == 0)
-					{
-						movie->sound_on = 1;
-						movie->sync_time = 0;
-						movie->delay = 0;
-					}
-				}
-				else if (movie->sound_on)
-				{
-					movie->sounds[i].write = movie->sounds[i].data;
-					movie->sounds[i].read = movie->sounds[i].data;
-					movie->sounds[i].filled = 0;
-					if (movie->frame != 1 || movie->decoded_frame == 1)
-						add_silence_3e04a0(&movie->sounds[i]);
-					movie->sound_on = 0;
+					movie->sound_on = 1;
+					movie->sync_time = 0;
+					movie->delay = 0;
 				}
 			}
 		}
 		if (locked)
 			function_3e4240(data_56cfb0, &movie->sound_item);
 	}
-	return result;
+	return any;
 }
 
 void __stdcall function_3e2820(void *allocate, void *release)

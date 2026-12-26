@@ -182,10 +182,13 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 {
 	if (small_count >= 1 && large_count >= 3)
 	{
+		c_cache *first_small = small_caches[0];
+		c_cache *first_large = large_caches[0];
+		c_cache *last_large = large_caches[large_count - 3];
 		cache_count = small_count + large_count;
-		minimum_size = small_caches[0]->allocation_size;
-		large_size = large_caches[0]->allocation_size;
-		maximum_size = large_caches[large_count - 3]->allocation_size;
+		minimum_size = first_small->allocation_size;
+		large_size = first_large->allocation_size;
+		maximum_size = last_large->allocation_size;
 		caches = small_caches;
 		external_cache = large_caches[large_count - 1];
 		new_pages = pages;
@@ -206,9 +209,9 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 
 			maximum_free_pages = maximum_free_space / top_cache->allocation_size;
 			smallest_mask = top_cache->allocation_size - 1;
+			thread_safe = lock;
 			small_table_size = small_entries * sizeof(c_cache *);
 			large_table_size = large_entries * sizeof(c_cache *);
-			thread_safe = lock;
 
 			for (i = 0; i < small_count; i++)
 			{
@@ -263,22 +266,20 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 			small_table = (c_cache **)source->new_area_329d80(source->get_page_size_329d60() - 1, small_table_size + large_table_size, false);
 			if (small_table != 0)
 			{
-				c_cache **current = small_caches;
-				long size = small_stride;
-				for (i = 0; i < small_entries; i++, size += small_stride)
+				long k = 0;
+				for (i = 0; i < small_entries; i++)
 				{
-					if (size > (*current)->allocation_size)
-						current++;
-					small_table[i] = *current;
+					if ((i + 1) * small_stride > small_caches[k]->allocation_size)
+						k++;
+					small_table[i] = small_caches[k];
 				}
 				large_table = (c_cache **)((byte *)small_table + small_table_size);
-				current = large_caches;
-				size = large_stride;
-				for (i = 0; i < large_entries; i++, size += large_stride)
+				k = 0;
+				for (i = 0; i < large_entries; i++)
 				{
-					if (size > (*current)->allocation_size)
-						current++;
-					large_table[i] = *current;
+					if ((i + 1) * large_stride > large_caches[k]->allocation_size)
+						k++;
+					large_table[i] = large_caches[k];
 				}
 				for (i = 0; i < cache_count - 1; i++)
 				{

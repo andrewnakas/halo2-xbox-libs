@@ -17,6 +17,7 @@ dword __stdcall function_389dcb(s_stream *stream)
 	dword size;
 	word total = 0;
 	dword offset;
+	byte value;
 
 	if (stream == 0)
 		return 2;
@@ -42,9 +43,10 @@ dword __stdcall function_389dcb(s_stream *stream)
 	}
 	offset = header->offset_size + 2;
 	READ_PACKET(stream->packet + header->parse_offset + offset, 1);
-	payload->replicated_size = *data;
+	value = *data;
 	payload->object_time = 0xffffffff;
-	if (payload->replicated_size == 1)
+	payload->replicated_size = value;
+	if (value == 1)
 	{
 		payload->object_size = 0;
 		payload->object_time = payload->object_offset;
@@ -59,14 +61,14 @@ dword __stdcall function_389dcb(s_stream *stream)
 				total = 0;
 		}
 	}
-	else if (payload->replicated_size >= 8)
+	else if (value >= 8)
 	{
 		READ_PACKET(stream->packet + header->parse_offset + offset + 1, 8);
 		payload->object_size = *(dword *)data;
 		payload->object_time = *(dword *)(data + 4);
 		payload->is_compressed = 0;
 	}
-	payload->payload_header_size = payload->replicated_size + header->offset_size + 3;
+	payload->payload_header_size = header->offset_size + payload->replicated_size + 3;
 	if (header->has_many_payloads)
 	{
 		switch (header->payload_length_type)

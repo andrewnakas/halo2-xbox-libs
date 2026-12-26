@@ -182,7 +182,8 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 				product.words[0] |= 1;
 		}
 	}
-	if (product.words[0] > 0x8000 || (product.parts[0] & 0x1ffff) == 0x18000)
+	bool round_up = product.words[0] > 0x8000 || (product.parts[0] & 0x1ffff) == 0x18000;
+	if (round_up)
 	{
 		if (product.number.low == 0xffffffff)
 		{

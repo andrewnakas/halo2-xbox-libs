@@ -25,7 +25,7 @@ _TEXT	segment para public 'CODE'
 __trandisp1	proc near
 	cmp byte ptr [edx + 0eh], 5
 	jne usual_control
-	mov bx, saved_control   ; exponential functions keep the precision that is set
+	mov bx, saved_control   ; function 5 keeps the precision that is set
 	or bh, 2   ; 53 bits at least, no exceptions
 	and bh, 0feh
 	mov bl, 3fh

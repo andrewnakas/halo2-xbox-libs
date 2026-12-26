@@ -444,19 +444,20 @@ HRESULT c_client::function_3ab8c8(s_files_task *task, byte kind, dword value, by
 HRESULT c_client::function_3ab9f4(s_each *each)
 {
 	s_files_task *task = (s_files_task *)((byte *)each - 0x1424);
+	s_find *find = (s_find *)((byte *)each - 0x378);
 	byte hash[0x14] = { 0 };
-	dword length = task->find.folder_length + strlen(task->find.found.name);
+	dword length = find->folder_length + strlen(find->found.name);
 	if (length + task->names_offset >= 0x10000)
 		return 0x80070044;
-	strcpy(task->names + task->names_offset, task->find.folder);
-	strcpy(task->names + (task->names_offset + task->find.folder_length), task->find.found.name);
+	strcpy(task->names + task->names_offset, find->folder);
+	strcpy(&task->names[task->names_offset + find->folder_length], find->found.name);
 	const char *name = task->names + task->names_offset + strlen(task->directory);
 	if (_stricmp(name, "contentmeta.xbx") != 0 && _stricmp(name, "$.$$$") != 0)
 	{
-		task->unknown_1e4 += task->find.found.size;
-		task->disk_size += (task->find.found.size + 0x3fff) & ~0x3fff;
-		task->packed_size += task->find.found.size + ((task->find.found.size + 0x7fff) >> 15) * 8;
-		if (!XcsRegisterSignatureWithData(-1, 1, hash, sizeof(hash), name, 0, task->find.found.size, hash, task->find.found.size))
+		task->unknown_1e4 += find->found.size;
+		task->disk_size += (find->found.size + 0x3fff) & ~0x3fff;
+		task->packed_size += find->found.size + ((find->found.size + 0x7fff) >> 15) * 8;
+		if (!XcsRegisterSignatureWithData(-1, 1, hash, sizeof(hash), name, 0, find->found.size, hash, find->found.size))
 			return LAST_ERROR();
 		task->names_offset += length + 1;
 		task->field_20c += strlen(name) + 1;
@@ -477,17 +478,26 @@ HRESULT c_client::function_3abb72(s_files_task *task)
 			s_file_attributes information;
 			strcpy(task->path, task->directory);
 			strcat(task->path, "contentmeta.xbx");
-			if (XcsWriteSignatureFile() && GetFileAttributesExA(task->path, 0, &information))
+			if (XcsWriteSignatureFile())
 			{
-				task->signature_size = information.size;
-				task->disk_size += (information.size + 0x3fff) & ~0x3fff;
-				if (task->packed_size > *(dword *)((byte *)task + task->name_length + 0x6a))
+				if (GetFileAttributesExA(task->path, 0, &information))
 				{
-					result = 0x8015c003;
-					goto done;
+					task->signature_size = information.size;
+					task->disk_size += (information.size + 0x3fff) & ~0x3fff;
+					if (task->packed_size > *(dword *)((byte *)task + task->name_length + 0x6a))
+					{
+						result = 0x8015c003;
+						goto done;
+					}
+					task->step = 1;
+					result = 0;
 				}
-				task->step = 1;
-				result = 0;
+				else
+				{
+					result = LAST_ERROR();
+					if (SUCCEEDED(result))
+						result = 0x80004005;
+				}
 			}
 			else
 			{
@@ -671,6 +681,7 @@ HRESULT c_client::function_3ac130(s_files_task *task)
 	HRESULT result;
 	void *file = (void *)-1;
 	int64 size;
+	dword from, to, count;
 	if (!DuplicateHandle(0, data_466d54, 0, &file, 0, 0, 2))
 	{
 		result = LAST_ERROR();
@@ -687,9 +698,8 @@ HRESULT c_client::function_3ac130(s_files_task *task)
 		goto done;
 	}
 	function_2d6f90(&task->folder_sha);
-	dword from = 0;
-	dword to = task->folders[0].offset;
-	dword count;
+	from = 0;
+	to = task->folders[0].offset;
 	do
 	{
 		s_overlapped overlapped;

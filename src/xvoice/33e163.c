@@ -410,6 +410,518 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 	}
 }
 
+void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
+{
+	int voiced_count = pcp->field_24;
+	int hangover = pcp->field_28;
+	int active_count = pcp->field_2c;
+	float last_energy = pcp->last_energy;
+	float field_34 = pcp->field_34;
+	float speech = pcp->speech_level;
+	float noise = pcp->noise_level;
+	float range, a, b;
+	float factor = 0.2f;
+	const float *energy = &sub->energy;
+	int type, found;
+
+	range = speech - noise;
+	if (range < 15.0f)
+	{
+		noise = speech - 15.0f;
+		range = 15.0f;
+	}
+	if (pcp->samples_per_second == 8000)
+	{
+		if (*energy < 30.0f)
+			type = 0;
+		else if (factor * range + noise > *energy)
+		{
+			if (sub->field_58 > 2.5f)
+				type = 3;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (0.5f * range + noise > *energy)
+		{
+			if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings > 0.5)
+				type = 1;
+			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (factor > sub->zero_crossings)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			{
+				if (sub->correlation < 0.6f)
+					type = 1;
+				else
+					type = 2;
+			}
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+				type = 1;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+				type = 2;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.5f)
+		{
+			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 > 1.5f)
+				type = 3;
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+				type = 1;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.7f)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->correlation < 0.3f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+			else if (sub->correlation > 0.6f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else if (0.7f * range + noise < *energy)
+					type = 2;
+				else
+					type = 1;
+			}
+			else
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+		}
+		else
+		{
+			if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.85f)
+				type = 2;
+			else
+				type = 1;
+		}
+	}
+	else if (pcp->samples_per_second == 11025)
+	{
+		if (*energy < 30.0f)
+			type = 0;
+		else if (factor * range + noise > *energy)
+		{
+			if (sub->field_58 > 2.5f)
+				type = 3;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (0.5f * range + noise > *energy)
+		{
+			if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings > 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (factor > sub->zero_crossings)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			{
+				if (sub->correlation < 0.6f)
+					type = 1;
+				else
+					type = 2;
+			}
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+				type = 1;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+				type = 2;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.5f)
+		{
+			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 > 1.5f)
+				type = 3;
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+				type = 1;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.7f)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->correlation < 0.3f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+			else if (sub->correlation > 0.6f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else if (0.7f * range + noise < *energy)
+					type = 2;
+				else
+					type = 1;
+			}
+			else
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+		}
+		else
+		{
+			if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.85f)
+				type = 2;
+			else
+				type = 1;
+		}
+	}
+	else if (pcp->samples_per_second == 16000)
+	{
+		if (*energy < 30.0f)
+			type = 0;
+		else if (factor * range + noise > *energy)
+		{
+			if (sub->field_58 > 2.5f)
+				type = 3;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (0.5f * range + noise > *energy)
+		{
+			if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings > 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (factor > sub->zero_crossings)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			{
+				if (sub->correlation < 0.6f)
+					type = 1;
+				else
+					type = 2;
+			}
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+				type = 1;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+				type = 2;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.5f)
+		{
+			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 > 1.5f)
+				type = 3;
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+				type = 1;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.7f)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->correlation < 0.3f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+			else if (sub->correlation > 0.6f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else if (0.7f * range + noise < *energy)
+					type = 2;
+				else
+					type = 1;
+			}
+			else
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+		}
+		else
+		{
+			if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.85f)
+				type = 2;
+			else
+				type = 1;
+		}
+	}
+	else
+	{
+		if (*energy < 30.0f)
+			type = 0;
+		else if (factor * range + noise > *energy)
+		{
+			if (sub->field_58 > 2.5)
+				type = 3;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (0.5f * range + noise > *energy)
+		{
+			if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings > 0.5)
+				type = 1;
+			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+				type = 1;
+			else
+				type = 0;
+		}
+		else if (factor > sub->zero_crossings)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			{
+				if (sub->correlation < 0.6)
+					type = 1;
+				else
+					type = 2;
+			}
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+				type = 1;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+				type = 2;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.5f)
+		{
+			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.6f)
+				type = 2;
+			else if (sub->field_58 > 1.5f)
+				type = 3;
+			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+				type = 1;
+			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+				type = 1;
+			else
+				type = 3;
+		}
+		else if (sub->zero_crossings < 0.7f)
+		{
+			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+				type = 1;
+			else if (sub->correlation > 0.7f)
+				type = 2;
+			else if (sub->correlation < 0.3f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+			else if (sub->correlation > 0.6f)
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else if (0.7f * range + noise < *energy)
+					type = 2;
+				else
+					type = 1;
+			}
+			else
+			{
+				if (sub->field_58 > 1.6f)
+					type = 3;
+				else
+					type = 1;
+			}
+		}
+		else
+		{
+			if (sub->field_58 > 1.7f)
+				type = 3;
+			else if (sub->correlation > 0.85f)
+				type = 2;
+			else
+				type = 1;
+		}
+	}
+	last_energy = *energy;
+	found = type;
+	if (type == 0)
+	{
+		if (active_count < 3)
+			hangover = 0;
+		hangover--;
+		if (hangover > 0)
+		{
+			if (*energy < factor * range + noise)
+				type = 1;
+			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				type = 1;
+			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				type = 2;
+			else if (fabs(last_energy - *energy) > 25.0)
+				type = 3;
+			else if (sub->field_58 > 2.0f)
+				type = 3;
+			else
+				type = 1;
+		}
+		else
+			hangover = 0;
+	}
+	else
+		hangover = 6;
+	sub->type = type;
+	if (found != 0)
+		active_count++;
+	else
+		active_count = 0;
+	if (active_count > 500)
+		active_count = 500;
+	if (voiced_count > 500)
+		voiced_count = 500;
+	if (type == 2)
+	{
+		voiced_count++;
+		if (voiced_count > 3)
+		{
+			a = (float)pow(10.0, speech * 0.1f);
+			b = (float)pow(10.0, *energy * 0.1f);
+			pcp->speech_level = 10.0f * (float)log10(a * 0.9f + b * 0.1f);
+		}
+		if (pcp->speech_level < *energy)
+			pcp->speech_level = *energy;
+	}
+	else
+		voiced_count = 0;
+	pcp->field_24 = voiced_count;
+	pcp->field_2c = active_count;
+	pcp->field_28 = hangover;
+	pcp->last_energy = last_energy;
+}
+
 float dspMultiCheck(float a, float b)
 {
 	int factor;
