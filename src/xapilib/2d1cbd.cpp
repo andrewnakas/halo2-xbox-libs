@@ -18,6 +18,7 @@ extern "C"
 	extern LIST_ENTRY data_46191c;
 	extern OBJECT_STRING data_461924;        // "\\??\\W:"
 	extern const s_tls_directory data_411a30;
+	extern const char data_411aac[];         // "\\ContentMeta.xbx"
 
 	void WINAPI _cinit(void);
 	void WINAPI _rtinit(void);
@@ -135,7 +136,7 @@ void WINAPI XapiRestrictCodeSelectorLimit(void)
 		selector.type = 0x1b;
 		selector.privilege = 0;
 		selector.present = 1;
-		selector.limit_high = limit >> 16;
+		selector.limit_high = limit >> 16 & 0xf;
 		selector.system = 0;
 		selector.reserved = 0;
 		selector.wide = 1;
@@ -347,12 +348,13 @@ DWORD WINAPI GetCurrentThreadId(void)
 
 BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAPPED *overlapped)
 {
+	LARGE_INTEGER offset;
+	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	if (read != 0)
 		*read = 0;
 	if (overlapped != 0)
 	{
-		LARGE_INTEGER offset;
 		offset.LowPart = overlapped->Offset;
 		offset.HighPart = overlapped->OffsetHigh;
 		overlapped->Internal = 0x103;
@@ -376,7 +378,6 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 	}
 	else
 	{
-		IO_STATUS_BLOCK io;
 		status = NtReadFile(file, 0, 0, 0, &io, buffer, size, 0);
 		if (status == 0x103)
 		{
@@ -403,12 +404,13 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 
 BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *written, OVERLAPPED *overlapped)
 {
+	LARGE_INTEGER offset;
+	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	if (written != 0)
 		*written = 0;
 	if (overlapped != 0)
 	{
-		LARGE_INTEGER offset;
 		offset.LowPart = overlapped->Offset;
 		offset.HighPart = overlapped->OffsetHigh;
 		overlapped->Internal = 0x103;
@@ -425,7 +427,6 @@ BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *writte
 	}
 	else
 	{
-		IO_STATUS_BLOCK io;
 		status = NtWriteFile(file, 0, 0, 0, &io, (void *)buffer, size, 0);
 		if (status == 0x103)
 		{
@@ -492,7 +493,9 @@ DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWO
 		position.CurrentByteOffset = large;
 		break;
 	case 1:
+		goto current;
 	default:
+current:
 		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
 		if (!NT_SUCCESS(status))
 		{
@@ -530,10 +533,13 @@ DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWO
 			SetLastError(0);
 		return position.CurrentByteOffset.LowPart;
 	}
-	XapiSetLastNTError(status);
-	if (distance_high != 0)
-		*distance_high = -1;
-	return 0xffffffff;
+	else
+	{
+		XapiSetLastNTError(status);
+		if (distance_high != 0)
+			*distance_high = -1;
+		return 0xffffffff;
+	}
 }
 
 BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER *new_position, DWORD method)
@@ -549,7 +555,9 @@ BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER 
 		position.CurrentByteOffset = distance;
 		break;
 	case 1:
+		goto current;
 	default:
+current:
 		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
 		if (!NT_SUCCESS(status))
 		{
@@ -717,7 +725,7 @@ void WINAPI XapiComputeContentMetadataFileName(const char *directory, char *path
 {
 	DWORD length = strlen(directory);
 	strcpy(path, directory);
-	strcpy(path + length, "\\ContentMeta.xbx");
+	strcpy(path + length, data_411aac);
 }
 
 void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key)
@@ -728,21 +736,25 @@ void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key)
 BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest)
 {
 	BYTE buffer[512];
-	s_sha_context context;
+	sha_context context;
 	BYTE key[20];
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 
 	XComputeContentSignatureKey(title_id != 0 ? title_id : header->title_id, key);
-	DWORD size = header->header_size < sizeof(*header) ? header->header_size : sizeof(*header);
-	XShaHmacInitialize(key, sizeof(key), &context);
-	function_2d64bb(&context, &header->magic, size - sizeof(header->signature));
+	DWORD size = sizeof(*header);
+	if (header->header_size < size)
+		size = header->header_size;
+	XShaHmacInitialize(key, sizeof(key), context);
+	function_2d64bb(context, &header->magic, size - sizeof(header->signature));
 	if (file != 0 && header->header_size > sizeof(*header))
 	{
 		DWORD left = header->header_size - sizeof(*header);
 		while (left != 0)
 		{
-			DWORD part = left < sizeof(buffer) ? left : sizeof(buffer);
+			DWORD part = sizeof(buffer);
+			if (left < part)
+				part = left;
 			status = NtReadFile(file, 0, 0, 0, &io, buffer, part, 0);
 			if (!NT_SUCCESS(status))
 			{
@@ -754,11 +766,11 @@ BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_con
 				XapiSetLastNTError(0xc0000011);
 				return FALSE;
 			}
-			function_2d64bb(&context, buffer, part);
+			function_2d64bb(context, buffer, part);
 			left -= part;
 		}
 	}
-	XShaHmacComputeFinal(&context, key, sizeof(key), digest);
+	XShaHmacComputeFinal(context, key, sizeof(key), digest);
 	return TRUE;
 }
 
@@ -774,25 +786,14 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 
 	offset.QuadPart = 0;
 	status = NtReadFile(file, 0, 0, 0, &io, header, FIRST_READ, &offset);
-	if (NT_SUCCESS(status))
-	{
-		if (io.Information == FIRST_READ)
-		{
-			size = header->header_size;
-			if (size > sizeof(*header))
-				size = sizeof(*header);
-			status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + FIRST_READ, size - FIRST_READ, 0);
-			if (!NT_SUCCESS(status))
-				goto failed;
-			if (io.Information == size - FIRST_READ)
-				goto loaded;
-		}
-		status = 0xc0000010;
-	}
-failed:
-	XapiSetLastNTError(status);
-	return FALSE;
-loaded:
+	if (!NT_SUCCESS(status)) goto failed;
+	if (io.Information != FIRST_READ) goto bad;
+	size = header->header_size;
+	if (size > sizeof(*header))
+		size = sizeof(*header);
+	status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + FIRST_READ, size - FIRST_READ, 0);
+	if (!NT_SUCCESS(status)) goto failed;
+	if (io.Information != size - FIRST_READ) { bad: status = 0xc0000010; failed: XapiSetLastNTError(status); return FALSE; }
 	if (header->magic != 0x46534358)
 	{
 		SetLastError(13);
@@ -809,8 +810,10 @@ loaded:
 			SetLastError(5);
 			return FALSE;
 		}
+		return TRUE;
 	}
-	return TRUE;
+	else
+		return TRUE;
 }
 
 struct s_content_options                     // 0x70 bytes
@@ -836,7 +839,7 @@ extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_conte
 {
 	s_content_options *options = content->options;
 	OVERLAPPED overlapped;
-	s_sha_context context;
+	sha_context context;
 	DWORD read;
 
 	if (header->flags & 0x80000000)
@@ -849,10 +852,10 @@ extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_conte
 			goto failed;
 		if (read != sizeof(*options) || options->size != sizeof(*options) || options->version != 1)
 			goto failed;
-		function_2d6f90(&context);
-		function_2d6f8a(&context, &header->title_id, header->header_size - 0x24);
-		function_2d6f8a(&context, options, 12);
-		function_2d6f84(&context, content->digest);
+		function_2d6f90(context);
+		function_2d6f8a(context, &header->title_id, header->header_size - 0x24);
+		function_2d6f8a(context, options, 12);
+		function_2d6f84(context, content->digest);
 	}
 	return TRUE;
 failed:
@@ -948,7 +951,9 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		}
 		while (left != 0)
 		{
-			DWORD part = left < 0x4000 ? left : 0x4000;
+			DWORD part = 0x4000;
+			if (left < part)
+				part = left;
 			if (!ReadFile(source, buffer, part, &count, 0) || count != part)
 				goto done;
 			if (!WriteFile(target, buffer, part, &count, 0))
@@ -1028,7 +1033,7 @@ extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD title_id, const char *path)
 {
-	s_sha_context context;
+	sha_context context;
 	s_content_header header;
 	BYTE digest[20];
 	OVERLAPPED overlapped;
@@ -1052,8 +1057,8 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 		goto failed;
 	}
 	content->options = &content->options_data;
-	*(DWORD *)&content->options_data = 0;
-	*(DWORD *)content->digest = 0;
+	memset(content->options, 0, sizeof(DWORD));
+	memset(content->digest, 0, sizeof(DWORD));
 	content->files = (DWORD *)((BYTE *)content->options + sizeof(s_content_options));
 	if (!XapiVerifyAndLoadOptionalSectionData(file, &header, content))
 		goto failed;
@@ -1064,9 +1069,9 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 	content->field_4 = (BYTE *)content->files + content->files[2];
 	content->field_8 = (BYTE *)content->files + content->files[2];
 	CloseHandle(file);
-	function_2d6f90(&context);
-	function_2d6f8a(&context, content->files, header.files.size);
-	function_2d6f84(&context, digest);
+	function_2d6f90(context);
+	function_2d6f8a(context, content->files, header.files.size);
+	function_2d6f84(context, digest);
 	if (memcmp(digest, header.files.digest, sizeof(digest)) == 0)
 	{
 		content->magic = 0x66736378;

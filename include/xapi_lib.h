@@ -128,7 +128,7 @@ struct s_content_header                      // 0x88 bytes
 	s_content_section options;               // 0x6c
 };
 
-struct s_sha_context { BYTE state[0x74]; };
+typedef BYTE sha_context[0x74];
 
 struct s_thread_notify
 {
@@ -227,11 +227,11 @@ extern "C"
 	void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key);
 	BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest);
 	BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL verify, s_content_header *header);
-	void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, s_sha_context *context);
-	void WINAPI XShaHmacComputeFinal(s_sha_context *context, const BYTE *key, DWORD key_size, BYTE *digest);
-	void WINAPI function_2d64bb(s_sha_context *context, const void *data, DWORD size);
-	void WINAPI function_2d6f84(s_sha_context *context, BYTE *digest);
-	void WINAPI function_2d6f8a(s_sha_context *context, const void *data, DWORD size);
-	void WINAPI function_2d6f90(s_sha_context *context);
+	void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context);
+	void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size, BYTE *digest);
+	void WINAPI function_2d64bb(BYTE *context, const void *data, DWORD size);
+	void WINAPI function_2d6f84(BYTE *context, BYTE *digest);
+	void WINAPI function_2d6f8a(BYTE *context, const void *data, DWORD size);
+	void WINAPI function_2d6f90(BYTE *context);
 	void WINAPI function_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
 }

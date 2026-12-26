@@ -238,6 +238,8 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 
 	void function_3cd7e7(dword mask, dword bits);
 	s_socket *function_3dd8e5();
+	long waits() { return function_3dd8e5() != 0; }
+	bool connected() { return (flags & _socket_connected) != 0; }
 
 	void set(dword bits) { function_3cd7e7(0xffffffff, bits); }
 	void clear(dword bits) { function_3cd7e7(~bits, 0); }
@@ -310,6 +312,16 @@ struct s_heap_block               // 32 bytes units, header 8 bytes
 	LIST_ENTRY link;              // 0x8
 };
 
+// the network adapter; the functions behind the table are 3d6660, 3d6671, 3d66b3, 3d603f
+struct s_adapter
+{
+	virtual void function_3d6660();
+	virtual void function_3d6671();
+	virtual void function_3d66b3();
+	virtual void function_3d603f();
+};
+// @symbol ??_7s_adapter@@6B@ 0x43b8f0
+
 struct c_stack                    // 0xd50 bytes, one object: data_48481c
 {
 	dword flags;                  // 0x0
@@ -324,7 +336,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	dword time;                   // 0x1d8: in ticks of 0.2 s
 	dword last_tick_count;        // 0x1dc
 	byte unknown_1e0[0x264 - 0x1e0];
-	void *vtable_264;             // 0x264
+	s_adapter adapter;            // 0x264
 	byte unknown_268[0x2a0 - 0x268];
 	s_stack_entry field_2a0[64];  // 0x2a0
 	byte unknown_8a0[0x8bc - 0x8a0];
@@ -358,6 +370,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	dword unknown_d4c;
 
 	void *operator new(unsigned int size);
+	__forceinline c_stack() {}
 	bool started() { return this != 0 && winsock_count > 0; }
 	__forceinline long start_error() { return this == 0 || winsock_count <= 0 ? k_error_not_started : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list

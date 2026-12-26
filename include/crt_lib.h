@@ -100,3 +100,45 @@ inline s_file_handle *file_handle(int handle)
 
 // evaluates its argument several times
 #define ASCII_LOWER(c) ((c) >= 'A' && (c) <= 'Z' ? (c) + 0x20 : (c))
+
+// ---- shared by _output and _woutput, the interpreters of format strings
+
+enum                              // flags of a conversion
+{
+	FORMAT_SIGN = 1,              // '+'
+	FORMAT_SPACE = 2,             // ' '
+	FORMAT_LEFT = 4,              // '-'
+	FORMAT_ZEROS = 8,             // '0'
+	FORMAT_LONG = 0x10,
+	FORMAT_SHORT = 0x20,
+	FORMAT_SIGNED = 0x40,         // the conversion has a sign
+	FORMAT_ALTERNATE = 0x80,      // '#'
+	FORMAT_NEGATIVE = 0x100,
+	FORMAT_OCTAL_ZERO = 0x200,    // the octal number begins with 0
+	FORMAT_WIDE = 0x800,
+	FORMAT_64 = 0x8000
+};
+
+enum format_state { IN_TEXT, AFTER_PERCENT, IN_FLAGS, IN_WIDTH, AFTER_DOT, IN_PRECISION, IN_SIZE, AT_TYPE };
+
+enum
+{
+	FORMAT_BUFFER = 512,          // characters
+	FLOAT_LENGTH = 0x15d          // the longest number besides its decimals
+};
+
+struct s_counted_string { short length; short capacity; char *text; };
+struct s_double_bits { unsigned long low, high; };
+
+extern "C"
+{
+	extern const char data_415718[];                    // class of each character from ' ' on (low half), and the state
+	                                                    // that follows from class and state (high half)
+	// the floating point part, linked in through pointers
+	extern void (__cdecl *data_462720)(s_double_bits *, char *text, int type, int precision, int upper_case);
+	extern void (__cdecl *data_462724)(char *);         // removes zeros at the end
+	extern void (__cdecl *data_46272c)(char *);         // adds a decimal point
+}
+
+#define FORMAT_CLASS(c) ((c) < ' ' || (c) > 'x' ? 0 : data_415718[(c) - ' '] & 0xf)
+#define NEXT_STATE(kind, state) ((format_state)(data_415718[(kind) * 8 + (state)] >> 4))

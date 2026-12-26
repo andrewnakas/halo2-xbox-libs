@@ -25,7 +25,36 @@
 - Wrong temporaries late in a function with several i/j loops: swap the roles of i and j in an EARLIER loop, or let a loop declare its own (3a4fd5: 5 rows fixed).
 - `test r,r` + `and [m],0` where ours has `cmp r,zero` + `mov [m],zero`: assign the result first (`result = p; head = p->next; p->next = 0;`) (3a5d78).
 - 64-bit test against 0: `mov; or; jne` = `id == 0` on a qword; `cmp [m],r; jne; cmp [m+4],r` = the two halves tested apart (3a5e69).
-- /O2 ltcg: `// @taken` in the main source = only functions whose address retail takes keep their declared convention (the d3d8 render-state table); all others get registers. `/d2inlT40`: `inline` helpers stay calls, use `__forceinline`.
+- /O2 ltcg: `// @taken` in the main source = only functions whose address retail takes keep their declared convention (the d3d8 render-state table); all others get registers. d3d8 = `/O2 /Ob1 /Gz` (nothing is inlined that is not marked), helpers `__forceinline`.
+- /O2 ltcg: a loop on a hardware register: read it into a named local (`do value = r->x; while (value & 0x10000);`), otherwise registers and shared constants differ (3fade0, 3fa900).
 - /O2 ltcg: push-buffer stores in strict source order = the pointer is `volatile dword *`; an argument with a branch (`a && b ? 1 : 0`) computed before the method store = a `__forceinline push_1(push, method, value)` helper (3f54f0, 3f5590).
 - /O2 ltcg: retail keeps a store to a global before a load through a pointer, ours hoists the load: the global is an element of an array that somebody indexes with a variable (3f5a60: make the render states one array).
 - /O2 ltcg: a float parameter copied `mov [esp+c],ebx; fld [esp+c]` = `as_float(value)`, a forced inline helper around `*(float *)&value` (3f5730).
+- `#pragma auto_inline(off)` also stops functions DEFINED behind it, even `inline`/`__forceinline` ones and template instances: put helpers (always those with `__asm`)
+  in front of it. Constructors and destructors the compiler generates count as behind it: write `c_x() {}` / `virtual ~c_x() {}` out if retail has them inline (37cf56, 37d03d).
+- A guard object (constructor takes a lock, destructor releases it) gives the release block again before every early `return` (37b198, all of dsound).
+  An empty guard object whose methods are visible and ignore `this` gets its address from a parameter's slot: `lea ecx,[ebp+8]; call` (379f7a, 37b138).
+- A register that stays alive over a call (`lea edx,[..]; call f; mov [edx],eax`) or a global not read again after a call = the callee stands in the same
+  file: define it there too, `static` or `__declspec(noinline)` in the class (37c825, 37ba6f).
+- `mov [x],K` behind `test byte [guard],1; jne; or [guard],1` = a local `static` whose initial value comes from an inline function returning the constant (37ba6f).
+- A loop that sets bytes to one value becomes `lea edi; mov eax,0x01010101; rep stosd; stosw; stosb`; `memset` has the `mov eax` before the `lea edi` (37cc6a).
+- `mov eax,[esi]; push arg; push eax; call` where a plain call gives `push arg; push [esi]` = the call sits in an inline member function of the pointed-to class (37c70f, 37d5f1).
+- Outer loop counting 0,8,16.. with a pointer moving along = `i * 8` and `array[i]` with one index `i`; writing both variables by hand swaps `lea [ecx+eax]` (37d5f1).
+- `sub ecx,esi; add [eax+K],ecx; mov [eax+K2],esi`: keep the old value in a local, store the new one, then use the difference (37a629).
+- Wrong home of a small local ([ebp+8] instead of [ebp-4]): declare it one scope further out (37c70f).
+- `call [eax+4]` with `sub [esp+4],K; jmp` thunks = stdcall virtual methods of a class with two bases; name the method the same in both bases (37b184).
+- A derived class with nothing but a generated destructor shares the vtable of its base (the linker folds equal functions and tables): give both names the same address (37cc6a).
+- A shared block with a `jne` BACKWARDS into it (first test falls into it, second jumps up) = the block written twice, the second time inside `else`: `if (a) { X } else { if (b) { X } return y; }`; `if (a) {X} if (b) {X}` merges into one `||` (320fc6).
+- `and r, K; je` in front of a compare chain that skips everything = the switch has a `case 0:` with a statement without effect (`result |= 0;`); an empty `case 0: break;` disappears (32116c).
+- A call that never returns stands at the end of the code, behind the returns = `switch (x) { case K: stop(); default: return 0; }`; with `if` it stays in line (322ca3).
+- A derived destructor called instead of inlined, though it is one store and a jump: the file has `/GX`; constructors declared `throw()` then keep functions free of an EH frame (3202df, 32031e).
+- `call f` followed by more code where ours ends in `jmp f`: f only throws, and our compiler saw it in the same file; use a second file (3202bb).
+- Every parameter reloaded before each use (`mov eax,[ebp+8]; mov eax,[eax+4]`), but short `/Os` forms = `#pragma optimize("g", off)` around the function (3221cb, 322104).
+- A filter in `__except` that copies `[ebp-14]` from local to local = a `__forceinline` filter function (322cd2).
+- A callback called with ecx = object: a pointer to member of a `struct __single_inheritance x;`, `((x *)p->*callback)()` (322d01).
+- `mov eax, 0xffff; cmp si, ax; je` to a plain return = `if (c == WEOF) return WEOF;`, the constant serves both (321846).
+- `movsx` of a vararg passed to an unsigned short parameter = a named `short` local between them; a cast alone gives `movzx` (323158).
+- Two 8-byte stack slots swapped: a local `char[5]` sorts behind a double, `char[6]` before it (323158).
+- Inline assembly: `align 4` pads like the assembler (`lea ecx,[ecx+0]`), but from ten bytes on it writes a jump; `cmp al, dl` is `3A /r` there, `38 /r` from ml.exe (3217c0, 3238e0).
+- /O2 ltcg: two equal tails that retail does NOT merge: write their two stores in opposite order (tails are merged before the scheduler sorts them) (3fa880).
+- /O2 ltcg: ring searches and the like: give `segments`, `mask`, `end` names before the loop; the spill slots then come out (3fa780). A call result passed on: nest the calls, `f(a, g(b))`, and put the computed parameter last (3fa970).

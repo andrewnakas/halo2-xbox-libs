@@ -144,9 +144,9 @@ struct s_movie_io                  // 0x13c bytes
 	u32 field_24;
 	volatile s32 player_works;     // 0x28
 	u32 field_2c;
-	u32 time_1;                    // 0x30
-	u32 time_2;                    // 0x34
-	u32 time_3;                    // 0x38
+	volatile u32 time_1;             // 0x30
+	volatile u32 time_2;             // 0x34
+	volatile u32 time_3;             // 0x38
 	u32 field_3c;
 	u32 field_40;
 	u32 capacity;                  // 0x44

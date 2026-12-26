@@ -63,7 +63,8 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	BOOL headphone;              // 0x20
 };
 
-struct s_wave_format
+#pragma pack(push, 1)
+struct s_wave_format            // 0x12 bytes
 {
 	word tag, channels;
 	DWORD samples_per_second;
@@ -71,6 +72,7 @@ struct s_wave_format
 	word block_align, bits_per_sample;
 	word extra_size;
 };
+#pragma pack(pop)
 
 struct _XMEDIAPACKET            // 0x18 bytes
 {
@@ -197,6 +199,53 @@ void __stdcall function_3375b0(tagNciCodecBlock **);
 void __stdcall function_3375c0(tagNciCodecBlock **);
 HRESULT __stdcall function_337f67(s_wma_encoder *, s_wma_format *);
 
+// interlocked helpers
+inline LONG exchange(volatile LONG *target, LONG value)
+{
+	__asm
+	{
+		mov edx, value
+		mov ecx, target
+		mov eax, [ecx]
+again:
+		cmpxchg [ecx], edx
+		jne again
+	}
+}
+
+inline LONG increment(volatile LONG *target)
+{
+	__asm
+	{
+		mov eax, 1
+		mov ecx, target
+		xadd [ecx], eax
+		inc eax
+	}
+}
+
+inline LONG decrement(volatile LONG *target)
+{
+	__asm
+	{
+		mov eax, 0xffffffff
+		mov ecx, target
+		xadd [ecx], eax
+		dec eax
+	}
+}
+
+inline void *set_if_empty(void **slot, void *value)
+{
+	__asm
+	{
+		mov eax, 0
+		mov ecx, slot
+		mov edx, value
+		cmpxchg [ecx], edx
+	}
+}
+
 namespace XHVNamespace
 {
 void *__stdcall XHVSysAlloc(unsigned int size, DWORD tag);
@@ -313,6 +362,7 @@ public:
 	};
 	CMicrophoneProxy(BOOL custom_detection);
 	~CMicrophoneProxy();
+	void function_3361a4();      // does nothing
 	HRESULT InitializeMicrophoneProxy();
 	HRESULT EnableEncoding();
 	void DisableEncoding();
@@ -451,6 +501,7 @@ struct DLBufferList             // 0x18 bytes
 
 struct BackupBuffer
 {
+	BackupBuffer() : data(0), used(0) {}
 	void Shutdown();
 	BOOL Initialize(DWORD size);
 	byte *data;
@@ -462,7 +513,12 @@ class CNetworkQueue             // 0xb0 bytes
 public:
 	XHV_HEAP(0x8024)
 	enum StateOfPacket { packet_valid, packet_late, packet_out_of_range };
-	CNetworkQueue();
+	CNetworkQueue() :
+		lists(0), memory(0), free_list(0), first(0), last(0), output_time(0), start_time(0), start_index(0xffff), in_use(0),
+		started(0), losses(0), synchronized(1), out_of_range(0), max_out_of_range(0)
+	{
+		frequency = 0;
+	}
 	~CNetworkQueue() { Shutdown(); }
 	HRESULT InitializeQueue(QueueConfig *);
 	HRESULT Flush();

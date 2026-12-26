@@ -243,7 +243,7 @@ def sources():
     for d, _, fs in os.walk(os.path.join(ROOT, 'src')):
         if os.path.basename(d) == 'orig':  # public sources taken as they are; another file links them
             continue
-        out += [os.path.join(d, f) for f in fs if f.endswith(('.cpp', '.c')) and not f.startswith('w_')]
+        out += [os.path.join(d, f) for f in fs if f.endswith(('.cpp', '.c', '.asm')) and not f.startswith('w_')]
     return sorted(out)
 
 

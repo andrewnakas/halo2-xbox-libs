@@ -378,7 +378,9 @@ long __stdcall function_3cd370(c_stack **slot, void *a, const byte *parameters, 
 		stack->disk = function_3cf8ae();
 		function_3cfbdc(&settings);
 		memcpy(start.random, settings.random, sizeof(start.random));
-		error = error_of(stack->function_3cd7a0(&start));
+		long status = stack->function_3cd7a0(&start);
+		if (FAILED(status))
+			error = RtlNtStatusToDosError(status);
 		if (error == 0)
 		{
 			memcpy(settings.random, start.random, sizeof(start.random));
@@ -874,11 +876,13 @@ dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 	{
 		if (socket->status < 0 && (mask != 0x10000 || !(socket->flags & 0x100)))
 		{
-			ready = 0x10000;
-			goto done;
+			irql.lower();
+			return 0x10000;
 		}
 		long waiting = socket->function_3dd8e5() != 0;
-		ready = (socket->received_size ? 0x800 : 0) | (socket->state >= 7 ? 0x8800 : 0) | (waiting ? 0x2000 : 0);
+		ready = socket->received_size ? 0x800 : 0;
+		ready |= socket->state >= 7 ? 0x8800 : 0;
+		ready |= waiting ? 0x2000 : 0;
 		if (socket->flags & _socket_connected)
 		{
 			if (socket->sending_size < (dword)socket->send_size)
@@ -899,7 +903,6 @@ dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 		socket->change(0x1f800, mask);
 		socket->event.Header.SignalState = 0;
 	}
-done:
 	irql.lower();
 	return ready;
 }
@@ -959,9 +962,10 @@ long c_stack::function_3cdf52(s_socket *socket, s_send_request *request)
 			kept->overlapped->bytes = 0;
 			kept->overlapped->flags = 0;
 			kept->overlapped->request = kept;
-			status = kept->overlapped->status = k_status_pending;
+			kept->overlapped->status = status = k_status_pending;
 		}
 	}
+	done:
 	irql.lower();
 	return status;
 }
@@ -980,36 +984,33 @@ dword __stdcall function_3ce01e(const byte *text)
 		if (c == 0)
 			goto done;
 		dword value = 0;
-		if (c == '0')
+		if (c == '0' && (text[1] == 'x' || text[1] == 'X'))
 		{
-			if (text[1] == 'x' || text[1] == 'X')
+			text += 2;
+			const byte *start = text;
+			for (;; text++)
 			{
-				text += 2;
-				const byte *start = text;
-				for (;; text++)
-				{
-					c = *text;
-					if (c >= '0' && c <= '9')
-						value = (value << 4) + c - '0';
-					else if (c >= 'a' && c <= 'f')
-						value = (value << 4) + c - 'a' + 10;
-					else if (c >= 'A' && c <= 'F')
-						value = (value << 4) + c - 'A' + 10;
-					else
-						break;
-				}
-				if (start == text)
-					return 0xffffffff;
+				c = *text;
+				if (c >= '0' && c <= '9')
+					value = (value << 4) + c - '0';
+				else if (c >= 'a' && c <= 'f')
+					value = (value << 4) + c - 'a' + 10;
+				else if (c >= 'A' && c <= 'F')
+					value = (value << 4) + c - 'A' + 10;
+				else
+					break;
 			}
-			else
+			if (start == text)
+				return 0xffffffff;
+		}
+		else if (c == '0')
+		{
+			do
 			{
-				do
-				{
-					value = value * 8 + c - '0';
-					c = *++text;
-				}
-				while (c >= '0' && c <= '7');
+				value = value * 8 + c - '0';
+				c = *++text;
 			}
+			while (c >= '0' && c <= '7');
 		}
 		else if (c >= '1' && c <= '9')
 		{
@@ -1065,19 +1066,17 @@ word __stdcall function_3ce184(word x)
 
 long c_stack::function_3ce193(s_socket *socket, dword mask, long timeout)
 {
+	
 	dword ready = function_3cddd8(socket, mask, 1);
-	if (!(ready & 0x10000))
-	{
+	if (ready & 0x10000) goto failed;
 		if (ready != 0)
 			return 0;
 		LARGE_INTEGER time;
 		time.QuadPart = (int64)timeout * -10000;
 		long status = KeWaitForSingleObject(&socket->event, (KWAIT_REASON)6, 1, 0, timeout != 0 ? &time : 0) != 0 ? NET_ERROR(0x274c) : 0;
 		socket->clear(0x1f800);
-		if (FAILED(status))
-			return status;
-	}
-	return socket->status;
+		if (SUCCEEDED(status)) { failed: return socket->status; } return status;
+	
 }
 
 void c_stack::function_3ce216(s_socket *socket, void *data, dword status)

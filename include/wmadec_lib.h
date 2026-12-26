@@ -1,8 +1,10 @@
 // Shared declarations of the audio decoder library (src/wmadec): the stream file (header, packets, payloads),
 // the reader interface between the file object and the parser, and the decoder's state.
 #pragma once
+#ifndef __cplusplus
+#define inline __inline
+#endif
 #include "xl.h"
-#include <xboxkrnl/xboxkrnl.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -136,7 +138,7 @@ struct s_stream                  // 0x160 bytes
 	// the header of a packet (function_3899c3)
 	dword has_opaque_data;       // 0xdc
 	dword parse_offset;          // 0xe0
-	dword has_no_correction;     // 0xe4
+	dword has_correction;        // 0xe4
 	byte correction_size;        // 0xe8
 	byte packet_length_type;     // 0xe9
 	word unknown_ea;
@@ -201,12 +203,25 @@ dword __stdcall function_388205(s_stream *stream, s_texts *texts);
 dword __stdcall function_388463(s_stream *stream, dword time);
 dword __stdcall function_388533(s_stream *stream);
 dword __stdcall function_3886b0(s_stream *stream, short *left, short *right, dword count);
-long __stdcall function_388777(s_stream *stream);
+long __stdcall function_388777(byte **data, dword *size, void *stream, byte *copy);
 dword __stdcall function_388aa9(s_stream *stream);
 dword __stdcall function_388b7d(dword low, dword high);
 dword __stdcall function_388bb6(s_stream *stream, dword position, dword size, byte *to);
 dword __stdcall function_3899c3(s_stream *stream);
 dword __stdcall function_389dcb(s_stream *stream);
+
+// ---- the decoder's interface (38a0c5 ... 38a1f6)
+
+typedef long (__stdcall *data_callback)(byte **data, dword *size, void *context, byte *copy);
+
+long __stdcall function_38a0c5(s_decoder **out, void *context, data_callback read, word version, word block_samples,
+	word sample_rate, word channels, word byte_rate, word block_size, word options, dword field_28);
+long __stdcall function_38a13f(s_decoder **decoder);
+long __stdcall function_38a16b(s_decoder *decoder);
+long __stdcall function_38a189(s_decoder *decoder);
+long __stdcall function_38a1a7(s_decoder *decoder);
+long __stdcall function_38a1cc(s_decoder *decoder, word *count, short *to, dword size);
+dword __stdcall function_3901a2(float value);
 
 #ifdef __cplusplus
 }

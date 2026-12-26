@@ -218,7 +218,8 @@ va,size,owner,name,row
 003205a1,67,xdk:libcmt,__stricmp,003205a1
 003205e4,59,xdk:libcmt,__SEH_prolog,003205e4
 0032061f,17,xdk:libcmt,__SEH_epilog,0032061f
-00320630,218,xdk:libcmt,,00320630
+00320630,8,xdk:libcmt,,00320630
+00320638,210,xdk:libcmt,__except_handler3,00320638
 0032070a,27,xdk:libcmt,__seh_longjmp_unwind@4,0032070a
 00320725,112,xdk:libcmt,__snwprintf,00320725
 00320795,88,xdk:libcmt,_sprintf,00320795
@@ -232,7 +233,8 @@ va,size,owner,name,row
 00320c24,34,xdk:libcmt,__unwind_handler,00320c24
 00320c46,104,xdk:libcmt,__local_unwind2,00320c46
 00320cae,35,xdk:libcmt,__abnormal_termination,00320cae
-00320cd1,33,xdk:libcmt,,00320cd1
+00320cd1,9,xdk:libcmt,,00320cd1
+00320cda,24,xdk:libcmt,__NLG_Notify,00320cda
 00320d00,104,xdk:libcmt,__aulldiv,00320d00
 00320d70,170,xdk:libcmt,__alldiv,00320d70
 00320e1a,50,xdk:libcmt,_wcscmp,00320e1a
@@ -260,7 +262,14 @@ va,size,owner,name,row
 003216e3,88,xdk:libcmt,_atol,003216e3
 0032173b,5,xdk:libcmt,,0032173b
 00321740,121,xdk:libcmt,__atoi64,00321740
-003217c0,750,xdk:libcmt,_strstr,003217c0
+003217c0,134,xdk:libcmt,_strstr,003217c0
+00321846,71,xdk:libcmt,_towlower,00321846
+0032188d,49,xdk:libcmt,_tolower,0032188d
+003218be,49,xdk:libcmt,_toupper,003218be
+003218f0,70,xdk:libcmt,_strspn,003218f0
+00321940,64,xdk:libcmt,_strpbrk,00321940
+00321980,86,xdk:libcmt,__vsnprintf,00321980
+003219e0,206,xdk:libcmt,,003219e0
 00321aae,56,xdk:libcmt,_time,00321aae
 00321ae6,82,xdk:libcmt,__fsopen,00321ae6
 00321b38,10,xdk:libcpmt,$L17877,00321b38
@@ -323,8 +332,7 @@ va,size,owner,name,row
 00322b81,87,xdk:libcmt,_vsprintf,00322b81
 00322bd8,20,xdk:libcmt,,00322bd8
 00322bec,183,xdk:libcmt,_acos,00322bec
-00322ca3,47,xdk:libcmt,?__ArrayUnwind@@YGXPAXIHP6EX0@Z@Z,00322ca3
-00322cd2,47,xdk:libcmt,,00322cd2
+00322ca3,94,xdk:libcmt,?__ArrayUnwind@@YGXPAXIHP6EX0@Z@Z,00322ca3
 00322d01,72,xdk:libcmt,??_M@YGXPAXIHP6EX0@Z@Z,00322d01
 00322d49,24,xdk:libcmt,,00322d49
 00322d61,74,xdk:libcmt,??_L@YGXPAXIHP6EX0@Z1@Z,00322d61

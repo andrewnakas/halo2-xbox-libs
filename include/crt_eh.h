@@ -74,4 +74,4 @@ extern "C"
 }
 
 void __cdecl _inconsistency();
-void __cdecl terminate();
+__declspec(noreturn) void __cdecl terminate();

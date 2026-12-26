@@ -341,7 +341,7 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 	struct { DWORD count; DWORD versions[16]; } known;
 	BYTE digest[20];
 	OVERLAPPED overlapped;
-	s_sha_context context;
+	sha_context context;
 	s_certificate certificate;
 	DWORD i;
 
@@ -362,9 +362,9 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 		goto bad;
 	if (!ReadFile(file, &known, sizeof(known), &size, &overlapped) || size != sizeof(known))
 		goto bad;
-	function_2d6f90(&context);
-	function_2d6f8a(&context, &known, sizeof(known));
-	function_2d6f84(&context, digest);
+	function_2d6f90(context);
+	function_2d6f8a(context, &known, sizeof(known));
+	function_2d6f84(context, digest);
 	if (memcmp(digest, header.locations.digest, sizeof(digest)) != 0)
 		goto bad;
 	if (known.count > 16)

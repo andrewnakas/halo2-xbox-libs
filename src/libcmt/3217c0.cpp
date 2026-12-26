@@ -686,17 +686,17 @@ extern "C"
 	void __cdecl _forcdecpt();
 	void __cdecl _positive();
 	void __cdecl _setdefaultprecision();
-	extern void (__cdecl *data_462720[6])();
 }
 
 void function_322ac0()
 {
-	data_462720[0] = _cfltcvt;
-	data_462720[1] = _cropzeros;
-	data_462720[2] = _fassign;
-	data_462720[3] = _forcdecpt;
-	data_462720[4] = _positive;
-	data_462720[5] = _cfltcvt;
+	void (__cdecl **functions)() = (void (__cdecl **)())&data_462720;
+	functions[0] = _cfltcvt;
+	functions[1] = _cropzeros;
+	functions[2] = _fassign;
+	functions[3] = _forcdecpt;
+	functions[4] = _positive;
+	functions[5] = _cfltcvt;
 }
 
 extern "C" void __cdecl _fpmath(int set_precision)

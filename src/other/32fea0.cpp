@@ -91,7 +91,7 @@ c_sharelock::~c_sharelock()
 }
 
 // false when the time is over
-inline bool c_sharelock::sleep(long *waiting, void **semaphore, long timeout)
+inline bool c_sharelock::sleep(volatile long *waiting, void **semaphore, long timeout)
 {
 	if (*semaphore != 0 || create_semaphore_32ff50(semaphore))
 	{

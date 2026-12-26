@@ -485,17 +485,6 @@ extern "C" HRESULT __stdcall XHVEngineCreate(_XHV_RUNTIME_PARAMS *params, CXHVEn
 	return result;
 }
 
-inline long decrement(volatile long *value)
-{
-	__asm
-	{
-		mov eax, 0xffffffff
-		mov ecx, value
-		xadd [ecx], eax
-		dec eax
-	}
-}
-
 ULONG CXHVEngine::Release()
 {
 	ULONG count = decrement(&references);

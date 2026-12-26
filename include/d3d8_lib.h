@@ -44,7 +44,7 @@ struct s_registers          // the graphics chip
 	volatile dword field_3240;
 	volatile dword field_3244;
 	byte unknown_3248[0x100410 - 0x3248];
-	volatile struct { dword unknown : 16, flush : 1, rest : 15; } field_100410;
+	volatile dword field_100410;
 	byte unknown_100414[0x400700 - 0x100414];
 	volatile dword field_400700;
 	byte unknown_400704[0x400b10 - 0x400704];

@@ -150,7 +150,7 @@ long __stdcall function_379f7a(dword rate);
 // takes over the format; true if the mix bins were set from its channel mask
 long c_voice_settings::function_37c825(const s_wave_format *in, long set_mixbins)
 {
-	long done = 0;
+/*V*/	long done = 0;
 	dword mask = function_37da87(&format, in);
 	if (mask && !(flags & 0x200010) && set_mixbins)
 	{
@@ -171,7 +171,7 @@ long c_voice_settings::function_37c825(const s_wave_format *in, long set_mixbins
 	}
 	pitch = function_379f7a(format.rate);
 	return done;
-}
+/*E*/}
 
 // uses the title's memory, or allocates its own if there is only a size
 HRESULT c_buffer_settings::function_37c8ab(void *in, dword in_size)
@@ -349,9 +349,10 @@ c_device_settings::c_device_settings()
 	if ((configuration & 0xffff) > 2 || (configuration & 0xfffc0000))
 		configuration = XGetAudioFlags();
 	data_386b04 = configuration;
-/*V*/	memset(headroom, 1, 31);
+	for (dword i = 0; i < 31; i++)
+		headroom[i] = 1;
 	headroom[31] = 0;
-/*E*/	function_37a110(0);
+	function_37a110(0);
 }
 
 HRESULT __stdcall c_device::function_37cd15()
@@ -650,18 +651,17 @@ HRESULT __stdcall c_device::function_37d5f1()
 		result = HRESULT_FROM_POINTER(noise_data);
 		if (SUCCEEDED(result))
 		{
-			dword first = 0;
-			for (s_buffer **buffer = noise; SUCCEEDED(result) && first < 32; first += 8, buffer++)
+			for (dword i = 0; SUCCEEDED(result) && i < 4; i++)
 			{
-				for (dword i = 0; i < 8; i++)
-					entries[i].mixbin = i + first;
+				for (dword j = 0; j < 8; j++)
+					entries[j].mixbin = i * 8 + j;
 				if (entries[7].mixbin == 31)
 					bins.count--;
-				result = function_37d159(&description, buffer, 0);
+				result = function_37d159(&description, &noise[i], 0);
 				if (SUCCEEDED(result))
-					result = (*buffer)->set_data(noise_data, 0x40);
+					result = noise[i]->set_data(noise_data, 0x40);
 				if (SUCCEEDED(result))
-					result = (*buffer)->play(0, 0, 1);
+					result = noise[i]->play(0, 0, 1);
 			}
 		}
 	}

@@ -544,8 +544,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			dword size = 0;
 			function_3c2282(&task->receive, &size, 0, 0);
 			result = function_3c406d(task->reply, size, task->ticket);
-			dword code = (word)result;
-			if (code == 0x25 || code == 0x19)
+			if ((result & 0xffff) == 0x25 || (result & 0xffff) == 0x19)
 			{
 				if (task->refused < 2)
 				{
@@ -594,7 +593,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			{
 				current->machine_state = 3;
 				current->error = result;
-				if (code == 0x18 || code == 6 || code == 0x12)
+				if ((result & 0xffff) == 0x18 || (result & 0xffff) == 6 || (result & 0xffff) == 0x12)
 				{
 					current->refused_console = 1;
 					task->result = 0x80151905;
@@ -1176,19 +1175,19 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				}
 				result = function_3a2b04(task);
 				if (FAILED(result))
-					task->result = result;
-				else
 				{
-					result = function_3c248a(&task->receive, 0);
-					if (FAILED(result))
-					{
-						current->services_state = 4;
-						current->error = result;
-						task->result = 0x8015190a;
-					}
-					else
-						task->state = 8;
+					task->result = result;
+					break;
 				}
+				result = function_3c248a(&task->receive, 0);
+				if (FAILED(result))
+				{
+					current->services_state = 4;
+					current->error = result;
+					task->result = 0x8015190a;
+					break;
+				}
+				task->state = 8;
 			}
 			break;
 		case 8:
@@ -1209,6 +1208,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					current->services_state = 3;
 					current->error = result;
 					task->result = 0x8015190a;
+					break;
 				}
 				else if (result == 0xc000006d)
 				{
@@ -1218,6 +1218,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 						current->services_state = 4;
 						current->error = result;
 						task->result = 0x8015190a;
+						break;
 					}
 				}
 				else if (result == 0xc000009a)
@@ -1229,11 +1230,13 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				{
 					current->services_state = 3;
 					current->error = result;
-					dword code = result & 0xffff;
-					if (code == 0x14 || code == 0x20 || code == 0x1f)
+					if ((result & 0xffff) == 0x14 || (result & 0xffff) == 0x20 || (result & 0xffff) == 0x1f)
+					{
 						task->result = 0x80151915;
-					else
-						task->result = 0x8015190a;
+						break;
+					}
+					task->result = 0x8015190a;
+					break;
 				}
 				else if (FAILED(task->ticket->status))
 				{

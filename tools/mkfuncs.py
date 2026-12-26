@@ -120,6 +120,18 @@ for v in T:
             q -= 1
         out.append((p, q - p, r['owner'], r['name'] if p == v else '', v))
     done = e
+OV = {}
+for l in open(os.path.join(xbe.ROOT, 'config', 'bounds.csv')):
+    if not l.startswith('#') and l.strip():
+        a, n, name = l.strip().split(',', 2)
+        OV[int(a, 16)] = (int(n), name)
+base = {x[0]: x for x in out}
+out = [x for x in out if x[0] not in OV and not any(a <= x[0] < a + n for a, (n, _) in OV.items())]
+for a, (n, name) in OV.items():
+    k = bisect.bisect_right(S, a) - 1
+    own = base.get(a) or (a, n, xbe.ROWS[S[k]]['owner'], '', S[k])
+    out.append((a, n, own[2], name or own[3], own[4]))
+out.sort()
 rows = {}
 with open(os.path.join(xbe.ROOT, 'config', 'functions.csv'), 'w') as f:
     f.write('va,size,owner,name,row\n')

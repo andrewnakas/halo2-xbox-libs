@@ -1,0 +1,14 @@
+# function extents found by the lanes: va,size,name (name may be empty); they replace what tools/mkfuncs.py derives
+320630,8,
+320638,210,__except_handler3
+320cd1,9,
+320cda,24,__NLG_Notify
+3217c0,134,_strstr
+321846,71,_towlower
+32188d,49,_tolower
+3218be,49,_toupper
+3218f0,70,_strspn
+321940,64,_strpbrk
+321980,86,__vsnprintf
+3219e0,206,
+322ca3,94,?__ArrayUnwind@@YGXPAXIHP6EX0@Z@Z

@@ -54,10 +54,15 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - Do not print big things twice. Prefer `./xl q` after the first check, and `./xl check FILE VA` for the one you work on.
 
 ## Libraries and flags known so far
-xonline: `/O1 /Oi`. xnet, dsound, wmadec, xapi, xapilib, libcmt: `/O1`-like code (not yet checked for more). xvoice: C++ part `/O1`, the
+xonline: `/O1 /Oi`. dsound: `/O1 /Oi` with `#pragma auto_inline(off)` behind the includes and helpers (its files are parts of one source: nothing
+unmarked is inlined, but small functions of other files must be visible, see `dsound_lib.h`). xnet, wmadec, xapi, xapilib: `/O1`-like code
+(not yet checked for more). xvoice: C++ part `/O1`, the
 codec parts `/O2`. bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
-`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. When you find the flags of a
+`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. libcmt: `/O1` without
+`/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++ classes also need `/GX`; qsort `/O2`;
+helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread data, format strings), `crt_eh.h`, `crt_exception.h`.
+Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`). When you find the flags of a
 library, or of a part of it, correct this paragraph.
 
 ## What the compiler does (VC 7.1, /O1)

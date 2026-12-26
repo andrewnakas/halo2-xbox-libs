@@ -137,9 +137,9 @@ void *c_node::function_40b223()
 
 void *c_node::function_40b229(byte in_type, byte in, byte skip)
 {
-	s_endpoint_descriptor *result = 0;
 	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)data_484090.interface_descriptor;
 	byte *end = data_484090.configuration + *(word *)(data_484090.configuration + 2);
+	s_endpoint_descriptor *result = 0;
 	do
 	{
 		if (descriptor->length == 0)
@@ -381,21 +381,11 @@ void c_node::function_40b60b()
 
 // ---- memory units: the disk requests
 
-dword __stdcall function_40b656(dword value)
-{
-	dword swapped;
-	((byte *)&swapped)[0] = ((byte *)&value)[3];
-	((byte *)&swapped)[1] = ((byte *)&value)[2];
-	((byte *)&swapped)[2] = ((byte *)&value)[1];
-	((byte *)&swapped)[3] = ((byte *)&value)[0];
-	return swapped;
-}
-
 __forceinline word swap_word(word value)
 {
 	word swapped;
-	((byte *)&swapped)[0] = (byte)(value >> 8);
-	((byte *)&swapped)[1] = (byte)value;
+	((byte *)&swapped)[0] = HIBYTE(value);
+	((byte *)&swapped)[1] = LOBYTE(value);
 	return swapped;
 }
 
@@ -423,50 +413,14 @@ long __stdcall function_40b676(DEVICE_OBJECT *device, IRP *irp)
 
 void __stdcall function_40b6d0(s_unit *unit, long status)
 {
+	s_transfer *transfer = &unit->transfer;
 	unit->irp->IoStatus.Status = status;
 	if (IS_ERROR(status))
 		unit->irp->IoStatus.Information = 0;
 	else
-		unit->irp->IoStatus.Information = unit->length;
+		unit->irp->IoStatus.Information = transfer->length;
 	IofCompleteRequest(unit->irp, 0);
 	IoStartNextPacket(unit->device);
-}
-
-extern LIST_ENTRY data_480fdc;    // requests that need the shared block
-extern byte data_480fe4[];        // the shared block
-
-struct s_buffer { byte *data; dword length; };
-
-void __stdcall function_40b710()
-{
-	if (!IsListEmpty(&data_480fdc))
-	{
-		IRP *irp = CONTAINING_RECORD(data_480fdc.Flink, IRP, Tail.Overlay.ListEntry);
-		s_unit *unit = (s_unit *)STACK(irp)->device->DeviceExtension;
-		unit->done(unit, 0);
-	}
-}
-
-struct s_mark { dword words[8]; };
-
-void __fastcall function_40b72c(s_buffer *buffer)
-{
-	for (dword i = 0; i < buffer->length; i += 0x1000)
-		memcpy(buffer->data + i, "951F0EF630DC46d9_CORRUPT_SECTOR", 32);
-}
-
-long __stdcall function_40b753(dword value)
-{
-	return value > 1 && !(value & (value - 1));
-}
-
-byte __stdcall function_40b76d(dword value)
-{
-	byte count = 0;
-	for (dword mask = 1; count < 32; count++, mask <<= 1)
-		if (value & mask)
-			break;
-	return count;
 }
 
 struct s_capacity                 // as the unit sends it, high byte first
@@ -478,7 +432,7 @@ struct s_capacity                 // as the unit sends it, high byte first
 
 void __stdcall function_40b783(s_unit *unit, long status)
 {
-	s_capacity *capacity = (s_capacity *)unit->buffer;
+	s_capacity *capacity = (s_capacity *)unit->transfer.buffer;
 	IRP *irp = unit->irp;
 	s_io_stack *stack = STACK(irp);
 
@@ -489,7 +443,7 @@ void __stdcall function_40b783(s_unit *unit, long status)
 	}
 	else
 	{
-		word size = swap_word(capacity->block_size);
+		dword size = swap_word(capacity->block_size);
 		dword block_size = swap_word(capacity->erase_blocks) * size;
 		dword blocks = function_40b656(capacity->last_block) + 1;
 		qword total = (qword)blocks * size;
@@ -498,7 +452,7 @@ void __stdcall function_40b783(s_unit *unit, long status)
 		if (function_40b753(size) && size <= 0x1000 && block_size <= 0x4000 && !(block_size & 0xfff) && blocks != 0
 			&& total >= block_size && total <= 0x100000000)
 		{
-			unit->partition_size = total;
+			unit->partition_size.QuadPart = total;
 			unit->block_size = block_size;
 			unit->block_shift = function_40b76d(size);
 			unit->geometry.MediaType = FixedMedia;
@@ -512,7 +466,7 @@ void __stdcall function_40b783(s_unit *unit, long status)
 				{
 					PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
 					memset(partition, 0, sizeof(*partition));
-					*(qword *)&partition->PartitionLength = unit->partition_size;
+					partition->PartitionLength = unit->partition_size;
 					partition->RecognizedPartition = 1;
 					unit->irp->IoStatus.Information = sizeof(*partition);
 					unit->irp->IoStatus.Status = 0;
@@ -540,20 +494,21 @@ struct s_verify { LARGE_INTEGER offset; dword length; };
 
 void __fastcall function_40b969(s_unit *unit, IRP *irp)
 {
+	s_transfer *transfer = &unit->transfer;
 	s_verify *verify = *(s_verify **)&STACK(irp)->buffer_offset;
-	unit->command.code[0] = 0x2f;
+	transfer->command.code[0] = 0x2f;
 	dword block = (dword)(verify->offset.QuadPart >> unit->block_shift);
-	dword count = verify->length >> unit->block_shift;
-	unit->buffer = 0;
-	unit->length = 0;
-	unit->done = function_40b6d0;
-	unit->timeout = (word)((verify->length >> 16) * 100);
-	unit->direction = 0;
-	unit->retries = 2;
-	memset(unit->command.code, 0, 16);
-	unit->command.code[0] = 0x2f;
-	unit->command.address = function_40b656(block);
-	unit->command.count = swap_word((word)count);
+	dword blocks = verify->length >> unit->block_shift;
+	transfer->buffer = 0;
+	transfer->length = 0;
+	transfer->done = function_40b6d0;
+	transfer->timeout = (word)((verify->length >> 16) * 100);
+	transfer->direction = 0;
+	transfer->retries = 2;
+	memset(transfer->command.code, 0, 16);
+	transfer->command.code[0] = 0x2f;
+	transfer->command.address = function_40b656(block);
+	transfer->command.count = swap_word((word)blocks);
 	function_40d70e(unit);
 }
 
@@ -561,8 +516,9 @@ static const char data_4114fc[] = "951F0EF630DC46d9_CORRUPT_SECTOR";
 
 void __stdcall function_40b9ea(s_unit *unit, long status)
 {
-	byte *sector = unit->buffer;
-	byte *end = sector + unit->length;
+	s_transfer *transfer = &unit->transfer;
+	byte *sector = transfer->buffer;
+	byte *end = sector + transfer->length;
 	for (; sector < end; sector += 0x1000)
 	{
 		dword i;
@@ -605,14 +561,14 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 	if (status >= 0)
 	{
 		state += STEP;
-		if (state == 2 * STEP && !(unit->flags_3 & 2))
+		if (state == 2 * STEP && !(unit->flags & 0x2000000))
 			state = 4 * STEP;
-		if (state == 4 * STEP && !(unit->flags_3 & 4))
+		if (state == 4 * STEP && !(unit->flags & 0x4000000))
 			state = 6 * STEP;
 	}
 	else if ((state == 2 * STEP || state == 4 * STEP) && status == 0xc000003e)
 	{
-		function_40b72c((s_buffer *)&unit->buffer);
+		function_40b72c(&unit->transfer);
 		status = 0;
 		state += STEP;
 	}
@@ -631,42 +587,55 @@ void __stdcall function_40bab8(s_unit *unit, long status)
 		IoStartNextPacket(unit->device);
 		return;
 	case 5 * STEP:
-		unit->skip_head = 0;
-		unit->direction = 6;
-		unit->skip_tail = unit->tail;
-		unit->command.code[0] = 0x2a;
-		unit->buffer = (byte *)(stack->buffer_offset - unit->tail + stack->length);
-		unit->length = unit->block_size;
-		offset = stack->offset - unit->tail + stack->length;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->skip_head = 0;
+			transfer->direction = 6;
+			transfer->skip_tail = unit->tail;
+			transfer->command.code[0] = 0x2a;
+			transfer->buffer = (byte *)(stack->buffer_offset - unit->tail + stack->length);
+			transfer->length = unit->block_size;
+			offset = stack->offset - unit->tail + stack->length;
+		}
 		break;
 	case 4 * STEP:
-		unit->buffer = data_480fe4;
-		unit->direction = 1;
-		unit->length = unit->block_size - unit->tail;
-		unit->command.code[0] = 0x28;
-		offset = stack->offset + stack->length;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->buffer = data_480fe4;
+			transfer->direction = 1;
+			transfer->length = unit->block_size - unit->tail;
+			transfer->command.code[0] = 0x28;
+			offset = stack->offset + stack->length;
+		}
 		break;
 	case 3 * STEP:
-		unit->skip_head = unit->length;
-		unit->direction = 6;
-		unit->skip_tail = unit->block_size;
-		unit->buffer = (byte *)stack->buffer_offset;
-		unit->length = unit->block_size;
-		unit->command.code[0] = 0x2a;
-		offset = stack->offset - unit->skip_head;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->skip_head = transfer->length;
+			transfer->direction = 6;
+			transfer->skip_tail = unit->block_size;
+			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->length = unit->block_size;
+			transfer->command.code[0] = 0x2a;
+			offset = stack->offset - transfer->skip_head;
+		}
 		break;
 	case 2 * STEP:
-		unit->buffer = data_480fe4;
-		unit->direction = 1;
-		unit->length = unit->block_size - unit->head;
-		unit->command.code[0] = 0x28;
-		offset = stack->offset - unit->length;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->buffer = data_480fe4;
+			transfer->direction = 1;
+			transfer->length = unit->block_size - unit->head;
+			transfer->command.code[0] = 0x28;
+			offset = stack->offset - transfer->length;
+		}
 		break;
 	default:
 		return;
 	}
-	unit->command.address = function_40b656(offset >> unit->block_shift);
-	unit->command.count = swap_word((word)(unit->length >> unit->block_shift));
+	s_transfer *transfer = &unit->transfer;
+	transfer->command.address = function_40b656(offset >> unit->block_shift);
+	transfer->command.count = swap_word((word)(transfer->length >> unit->block_shift));
 	function_40d70e(unit);
 }
 
@@ -681,7 +650,7 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 		state += STEP;
 	else if ((state == 2 * STEP || state == 3 * STEP) && status == 0xc000003e)
 	{
-		function_40b72c((s_buffer *)&unit->buffer);
+		function_40b72c(&unit->transfer);
 		status = 0;
 		state += STEP;
 	}
@@ -700,57 +669,69 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 		IoStartNextPacket(unit->device);
 		return;
 	case 4 * STEP:
-		unit->command.code[0] = 0x2a;
-		unit->direction = 6;
-		unit->skip_head = unit->block_size - unit->head;
-		unit->skip_tail = unit->block_size - unit->tail;
-		unit->buffer = (byte *)stack->buffer_offset;
-		unit->length = unit->block_size;
-		offset = stack->offset - unit->skip_head;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->command.code[0] = 0x2a;
+			transfer->direction = 6;
+			transfer->skip_head = unit->block_size - unit->head;
+			transfer->skip_tail = unit->block_size - unit->tail;
+			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->length = unit->block_size;
+			offset = stack->offset - transfer->skip_head;
+		}
 		break;
 	case 3 * STEP:
-		unit->buffer = data_480fe4 + unit->length;
-		unit->length = unit->tail;
-		offset = stack->offset + stack->length;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->buffer = data_480fe4 + transfer->length;
+			transfer->length = unit->tail;
+			offset = stack->offset + stack->length;
+		}
 		break;
 	case 2 * STEP:
-		unit->direction = 1;
-		unit->command.code[0] = 0x28;
-		unit->buffer = data_480fe4;
-		unit->length = unit->block_size - unit->head;
-		offset = stack->offset - unit->length;
+		{
+			s_transfer *transfer = &unit->transfer;
+			transfer->direction = 1;
+			transfer->command.code[0] = 0x28;
+			transfer->buffer = data_480fe4;
+			transfer->length = unit->block_size - unit->head;
+			offset = stack->offset - transfer->length;
+		}
 		break;
 	default:
 		return;
 	}
-	unit->command.address = function_40b656(offset >> unit->block_shift);
-	unit->command.count = swap_word((word)(unit->length >> unit->block_shift));
+	s_transfer *transfer = &unit->transfer;
+	transfer->command.address = function_40b656(offset >> unit->block_shift);
+	transfer->command.count = swap_word((word)(transfer->length >> unit->block_shift));
 	function_40d70e(unit);
 }
 
 long __fastcall function_40be19(s_unit *unit, IRP *)
 {
+	s_transfer *transfer = &unit->transfer;
 	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), '__UM');
 	if (capacity == 0)
 	{
 		unit->irp->IoStatus.Information = 0;
 		return 0xc000009a;
 	}
-	unit->buffer = (byte *)capacity;
-	unit->length = sizeof(s_capacity);
-	unit->done = function_40b783;
-	unit->timeout = 10;
-	unit->retries = 2;
-	unit->direction = 1;
-	memset(unit->command.code, 0, 16);
-	unit->command.code[0] = 0x25;
+	transfer->buffer = (byte *)capacity;
+	transfer->length = sizeof(s_capacity);
+	transfer->done = function_40b783;
+	transfer->timeout = 10;
+	transfer->retries = 2;
+	transfer->direction = 1;
+	memset(transfer->command.code, 0, 16);
+	transfer->command.code[0] = 0x25;
 	function_40d70e(unit);
 	return 0x103;
 }
 
 void __stdcall function_40be76(s_unit *unit, long status)
 {
-	unit->flags_3 &= 0xf;
+	s_transfer *transfer = &unit->transfer;
+	unit->flags &= ~STATE;
 	IRP *irp = unit->irp;
 	if (IS_ERROR(status))
 	{
@@ -760,18 +741,18 @@ void __stdcall function_40be76(s_unit *unit, long status)
 		IoStartNextPacket(unit->device);
 		return;
 	}
-	memset(unit->command.code, 0, 16);
-	unit->timeout = 8;
-	unit->retries = 2;
-	if (unit->flags_3 & 8)
-		unit->done = function_40bc9e;
+	memset(transfer->command.code, 0, 16);
+	transfer->timeout = 8;
+	transfer->retries = 2;
+	if (unit->flags & 0x8000000)
+		transfer->done = function_40bc9e;
 	else
-		unit->done = function_40bab8;
-	unit->flags_3 |= 0x10;
+		transfer->done = function_40bab8;
+	unit->flags |= STEP;
 	if (IsListEmpty(&data_480fdc))
 	{
 		InsertHeadList(&data_480fdc, &irp->Tail.Overlay.ListEntry);
-		unit->done(unit, 0);
+		transfer->done(unit, 0);
 	}
 	else
 	{
@@ -792,11 +773,11 @@ void __stdcall function_40bf18(s_unit *unit, IRP *irp)
 		{
 			PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
 			memset(partition, 0, sizeof(*partition));
-			if (unit->partition_size == 0)
+			if (unit->partition_size.QuadPart == 0)
 				result = function_40be19(unit, irp);
 			else
 			{
-				*(qword *)&partition->PartitionLength = unit->partition_size;
+				partition->PartitionLength = unit->partition_size;
 				partition->RecognizedPartition = 1;
 				irp->IoStatus.Information = sizeof(*partition);
 				result = 0;
@@ -807,13 +788,16 @@ void __stdcall function_40bf18(s_unit *unit, IRP *irp)
 		function_40b969(unit, irp);
 		return;
 	case 0x70000:
-		if (unit->partition_size == 0)
-			result = function_40be19(unit, irp);
-		else
 		{
-			*(DISK_GEOMETRY *)irp->UserBuffer = unit->geometry;
-			irp->IoStatus.Information = sizeof(DISK_GEOMETRY);
-			result = 0;
+			DISK_GEOMETRY *geometry = (DISK_GEOMETRY *)irp->UserBuffer;
+			if (unit->partition_size.QuadPart == 0)
+				result = function_40be19(unit, irp);
+			else
+			{
+				result = 0;
+				*geometry = unit->geometry;
+				irp->IoStatus.Information = sizeof(*geometry);
+			}
 		}
 		break;
 	}
@@ -832,7 +816,7 @@ void __fastcall function_40bfe8(s_unit *unit, IRP *irp)
 	dword offset = stack->offset;
 	dword length = stack->length;
 
-	if ((offset & 0xfff) || (length & 0xfff) || *(int64 *)&stack->offset + length > (int64)unit->partition_size)
+	if ((offset & 0xfff) || (length & 0xfff) || *(int64 *)&stack->offset + length > unit->partition_size.QuadPart)
 		irp->IoStatus.Status = 0xc000000d;
 	else if (length == 0)
 		irp->IoStatus.Status = 0;
@@ -851,15 +835,14 @@ void __fastcall function_40bfe8(s_unit *unit, IRP *irp)
 		IoStartNextPacket(unit->device);
 		return;
 	}
-	memset(unit->command.code, 0, 16);
+	memset(unit->transfer.command.code, 0, 16);
 	if (stack->major == 3)
 	{
-		dword block_size = unit->block_size;
-		unit->flags_3 &= 0xf1;
-		dword part = offset % block_size;
+		unit->flags &= ~0xe000000;
+		dword part = offset % unit->block_size;
 		if (part != 0)
 		{
-			unit->head = block_size - part;
+			unit->head = unit->block_size - part;
 			if (unit->head > length)
 			{
 				unit->flags |= 0x8000000;
@@ -872,11 +855,11 @@ void __fastcall function_40bfe8(s_unit *unit, IRP *irp)
 			length -= unit->head;
 			unit->flags |= 0x2000000;
 		}
-		part = length % block_size;
+		part = length % unit->block_size;
 		if (part != 0)
 		{
 			length -= part;
-			unit->flags_3 |= 4;
+			unit->flags |= 0x4000000;
 			unit->tail = part;
 		}
 		if (length == 0)
@@ -884,26 +867,27 @@ void __fastcall function_40bfe8(s_unit *unit, IRP *irp)
 			function_40be76(unit, 0);
 			return;
 		}
-		if (unit->flags_3 & 0xe)
-			unit->done = function_40be76;
+		if (unit->flags & 0xe000000)
+			unit->transfer.done = function_40be76;
 		else
-			unit->done = function_40b6d0;
-		unit->direction = 2;
-		unit->command.code[0] = 0x2a;
+			unit->transfer.done = function_40b6d0;
+		unit->transfer.direction = 2;
+		unit->transfer.command.code[0] = 0x2a;
 	}
 	else
 	{
-		unit->done = function_40b9ea;
-		unit->direction = 1;
-		unit->command.code[0] = 0x28;
+		unit->transfer.done = function_40b9ea;
+		unit->transfer.direction = 1;
+		unit->transfer.command.code[0] = 0x28;
 	}
 	dword shift = unit->block_shift;
-	unit->buffer = buffer;
-	unit->length = length;
-	unit->timeout = 8;
-	unit->retries = 2;
-	unit->command.address = function_40b656(offset >> shift);
-	unit->command.count = swap_word((word)(length >> shift));
+	s_transfer *transfer = &unit->transfer;
+	transfer->buffer = buffer;
+	transfer->length = length;
+	transfer->timeout = 8;
+	transfer->retries = 2;
+	transfer->command.address = function_40b656(offset >> shift);
+	transfer->command.count = swap_word((word)(length >> shift));
 	function_40d70e(unit);
 }
 

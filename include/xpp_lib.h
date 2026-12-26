@@ -404,6 +404,19 @@ struct s_command                  // the SCSI command in its wrapper: 0x1f bytes
 	byte unknown_18[7];
 };
 
+struct s_transfer                 // 0x37 bytes: one SCSI command
+{
+	byte *buffer;                 // 0x0
+	dword length;                 // 0x4
+	void (__stdcall *done)(s_unit *, long);    // 0x8
+	word timeout;                 // 0xc
+	byte retries;                 // 0xe
+	byte direction;               // 0xf
+	dword skip_head;              // 0x10
+	dword skip_tail;              // 0x14
+	s_command command;            // 0x18
+};
+
 struct s_unit                     // 0x170 bytes: the extension of a memory unit's device object
 {
 	DEVICE_OBJECT *device;        // 0x0
@@ -413,26 +426,14 @@ struct s_unit                     // 0x170 bytes: the extension of a memory unit
 		s_unit_slot *slot;        // 0x8
 		s_unit *next;
 	};
-	union
-	{
-		dword flags;              // 0xc
-		struct { byte flags_0, flags_1, flags_2, flags_3; };
-	};
+	dword flags;                  // 0xc: high four bits = step of a write with partial blocks
 	IRP *irp;                     // 0x10
 	dword unknown_14;
 	dword head;                   // 0x18
 	dword tail;                   // 0x1c
 	void *out_endpoint;           // 0x20
 	void *in_endpoint;            // 0x24
-	byte *buffer;                 // 0x28
-	dword length;                 // 0x2c
-	void (__stdcall *done)(s_unit *, long);    // 0x30
-	word timeout;                 // 0x34
-	byte retries;                 // 0x36
-	byte direction;               // 0x37
-	dword skip_head;              // 0x38
-	dword skip_tail;              // 0x3c
-	s_command command;            // 0x40
+	s_transfer transfer;          // 0x28
 	byte unknown_5f[0x70 - 0x5f];
 	KTIMER timer;                 // 0x70
 	KDPC dpc;                     // 0x98
@@ -445,7 +446,7 @@ struct s_unit                     // 0x170 bytes: the extension of a memory unit
 	DISK_GEOMETRY geometry;       // 0x140
 	dword block_shift;            // 0x158
 	dword unknown_15c;
-	qword partition_size;         // 0x160
+	LARGE_INTEGER partition_size; // 0x160
 	dword block_size;             // 0x168
 	dword unknown_16c;
 };
@@ -474,6 +475,10 @@ __forceinline void init_event(KEVENT *event, byte type, long state)
 	InitializeListHead(&event->Header.WaitListHead);
 }
 
+extern LIST_ENTRY data_480fdc;    // requests that need the shared block
+extern byte data_480fe4[];        // the shared block
+
+
 extern c_nodes data_484090;
 extern s_unit_slot *data_483fe4;
 
@@ -486,6 +491,11 @@ long __stdcall function_40b1b7(long status);
 word __stdcall function_40b054(word size, byte kind, byte low_speed);
 s_driver *__stdcall function_40b09d(dword kind);
 void __stdcall function_40a4e6(s_request *request, void *event);
+dword __stdcall function_40b656(dword value);
+void __stdcall function_40b710();
+void __fastcall function_40b72c(s_transfer *transfer);
+long __stdcall function_40b753(dword value);
+byte __stdcall function_40b76d(dword value);
 void __fastcall function_40d70e(s_unit *unit);
 void __stdcall function_40c178(DEVICE_OBJECT *device, IRP *irp);
 

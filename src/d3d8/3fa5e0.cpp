@@ -1,5 +1,5 @@
 // Direct3D: the push buffer (allocation, fences, waiting for space), drawing from arrays, reference counts of resources, first state of the device.
-// @flags /O2 /Gz /d2inlT40
+// @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
 #undef min
@@ -42,9 +42,9 @@ __forceinline push_dword *reserve_push(dword count)
 	push_dword *push = device->put;
 	if (push + count < device->limit + 0x80)
 		return push;
-	dword bytes = count * 4 + 0x204;
 	dword size = data_408648;
-	dword wanted = size >> 1;
+	dword wanted = data_408648 >> 1;
+	dword bytes = count * 4 + 0x204;
 	if (bytes > wanted)
 		wanted = bytes;
 	if (bytes > size)
@@ -81,7 +81,8 @@ dword __stdcall function_3fa680(dword flags)
 	push_dword *push = begin_push(device);
 	dword time = device->time;
 	push[0] = 0x4a310;
-	push[1] = (time & 0x1f | (dword)push << 3) << 2 | device->wraps & 3;
+	dword low = time & 0x1f;
+	push[1] = ((dword)push << 3 | low) << 2 | device->wraps & 3;
 	push[2] = 0x41d70;
 	push[3] = time;
 	push[4] = 0x41d90;
@@ -114,7 +115,7 @@ __forceinline dword unwrap(s_device *device, push_dword *push)
 	return (dword)push;
 }
 
-dword __stdcall function_3fa750(s_device *device, push_dword *get, s_fence *fence)
+dword __stdcall function_3fa750(s_device *device, s_fence *fence, push_dword *get)
 {
 	dword from = unwrap(device, get);
 	int distance = unwrap(device, fence->push) - from;
@@ -156,12 +157,14 @@ s_fence *__stdcall function_3fa780(dword time)
 	}
 	else
 	{
-		s_fence *fence = &device->segments[segment];
+		s_fence *segments = device->segments;
+		s_fence *fence = &segments[segment];
 		dword start = unwrap(device, fence->push);
-		dword end = (device->segment + 1) & device->segment_mask;
-		for (dword i = (segment + 1) & device->segment_mask; i != end; i = (i + 1) & device->segment_mask)
+		dword mask = device->segment_mask;
+		dword end = (device->segment + 1) & mask;
+		for (dword i = (segment + 1) & mask; i != end; i = (i + 1) & mask)
 		{
-			if (unwrap(device, device->segments[i].push) < start)
+			if (unwrap(device, segments[i].push) < start)
 				return 0;
 		}
 		return fence;
@@ -179,14 +182,13 @@ push_dword *__stdcall function_3fa880(s_device *device)
 	}
 	dword reference = device->registers->field_400b10;
 	dword behind = (device->wraps - reference) & 3;
-	get = (dword *)((reference >> 5) & 0x7fffffc | 0x80000000);
 	dword cached = device->wraps - device->cached_wraps;
-	if (!(cached < behind || cached == behind && device->cached_get > get))
-	{
-		device->cached_wraps = device->wraps - behind;
-		device->cached_get = get;
-	}
-	return device->cached_get;
+	get = (dword *)((reference >> 5) & 0x7fffffc | 0x80000000);
+	if (cached < behind || cached == behind && device->cached_get > get)
+		return device->cached_get;
+	device->cached_get = get;
+	device->cached_wraps = device->wraps - behind;
+	return get;
 }
 
 push_dword *__stdcall function_3fa900(s_device *device, dword wait)
@@ -220,7 +222,8 @@ push_dword *__stdcall function_3fa900(s_device *device, dword wait)
 void __stdcall function_3fa970(dword time, dword flags)
 {
 	s_device *device = data_407488;
-	if (device->time - time >= device->time - *device->gpu_time)
+	dword gpu_time = *device->gpu_time;
+	if (device->time - time >= device->time - gpu_time)
 		return;
 	if (time == device->time)
 		function_3fa680(0);
@@ -236,7 +239,7 @@ void __stdcall function_3fa970(dword time, dword flags)
 			__asm emms
 			device->callback_time = time;
 			device->callback(flags);
-			if (function_3fa750(device, function_3fa900(device, 0), fence) < 0x2000)
+			if (function_3fa750(device, fence, function_3fa900(device, 0)) < 0x2000)
 				goto spin;
 		}
 		push_dword *push = fence->push;
@@ -249,18 +252,21 @@ void __stdcall function_3fa970(dword time, dword flags)
 		push[6] = 0x40100;
 		push[7] = 5;
 		function_3fade0();
-		if (function_3fa750(device, function_3fa900(device, 1), fence) >= 0x2000)
+		if (function_3fa750(device, fence, function_3fa900(device, 1)) < 0x2000)
+		{
+			push[4] = 0x40100;
+			push[5] = 0;
+			push[6] = 0x40100;
+			push[7] = 0;
+			function_3fade0();
+			time = fence->time;
+		}
+		else
 		{
 			while (KeWaitForSingleObject(device->event_1dcc, (KWAIT_REASON)6, 1, 0, 0) != 0)
 				;
 			return;
 		}
-		push[4] = 0x40100;
-		push[5] = 0;
-		push[6] = 0x40100;
-		push[7] = 0;
-		function_3fade0();
-		time = fence->time;
 	}
 spin:
 	if (device->callback != 0)
@@ -269,8 +275,9 @@ spin:
 		device->callback_time = time;
 		device->callback(flags | 0x80000000);
 	}
-	while (device->time - time < device->time - *device->gpu_time)
-		;
+	do
+		gpu_time = *device->gpu_time;
+	while (device->time - time < device->time - gpu_time);
 }
 
 push_dword *__stdcall function_3faae0(dword wanted, dword size)
@@ -338,9 +345,12 @@ push_dword *__stdcall function_3fac20()
 __forceinline int channel_busy()
 {
 	s_registers *registers = data_407488->registers;
-	if (registers->field_3240 != registers->field_3244)
+	dword a = registers->field_3240;
+	dword b = registers->field_3244;
+	if (a != b)
 		return 1;
-	return registers->field_400700 != 0;
+	dword c = registers->field_400700;
+	return c != 0;
 }
 
 void __stdcall function_3fac30(s_device *device)
@@ -423,9 +433,11 @@ void __stdcall function_3fade0()
 {
 	s_registers *registers = data_407488->field_1c28;
 	__asm sfence
-	registers->field_100410.flush = 1;
-	while (registers->field_100410.flush)
-		;
+	registers->field_100410 |= 0x10000;
+	dword value;
+	do
+		value = registers->field_100410;
+	while (value & 0x10000);
 }
 
 push_dword *__stdcall function_3fae10(dword count)
@@ -588,21 +600,28 @@ void __stdcall function_3fb4d0(s_resource *owner)
 void __stdcall function_3fb520(s_resource *resource)
 {
 	dword type = resource->common & 0x70000;
-	if (type != 0x50000 || (int)resource->common < 0)
+	if (type != 0x50000 || (resource->common & 0x80000000))
 		function_3fad50(resource);
 	function_3fb4d0(resource);
+	dword block;
 	if (type == 0x50000)
 	{
-		if ((int)resource->common < 0)
-			XMemFreeDefault((void *)(resource->data | 0x80000000), 0xa1800000);
+		if (!(resource->common & 0x80000000))
+			goto header;
 	}
 	else if (type == 0x20000)
 	{
-		if ((int)resource->common >= 0)
-			XMemFreeDefault((void *)resource->data, 0xa1800000);
+		if (resource->common & 0x80000000)
+			goto header;
+		block = resource->data;
+		goto release;
 	}
-	else if (type != 0x10000 && type != 0x60000)
-		XMemFreeDefault((void *)(resource->data | 0x80000000), 0xa1800000);
+	else if (type == 0x10000 || type == 0x60000)
+		goto header;
+	block = resource->data | 0x80000000;
+release:
+	XMemFreeDefault((void *)block, 0xa1800000);
+header:
 	function_0122c0(resource, 0x24800000);
 }
 
@@ -626,7 +645,9 @@ void __stdcall function_3fb5a0(s_resource *resource)
 	resource->common -= 0x80000;
 }
 
-dword __stdcall function_3fb600(s_resource *resource)
+dword __stdcall function_3fb600(s_resource *resource);
+
+__forceinline dword add_reference(s_resource *resource)
 {
 	if (!(resource->common & 0xffff))
 	{
@@ -635,6 +656,11 @@ dword __stdcall function_3fb600(s_resource *resource)
 			function_3fb600(parent);
 	}
 	return ++resource->common & 0xffff;
+}
+
+dword __stdcall function_3fb600(s_resource *resource)
+{
+	return add_reference(resource);
 }
 
 dword __stdcall function_3fb640(s_resource *resource)
@@ -671,8 +697,11 @@ dword __stdcall function_3fb690(const s_surface *resource)
 		return (resource->format & 0xf0) > 0x20 ? 4 : 3;
 	case 0x50000:
 		return (resource->format & 0xf0) > 0x20 ? 2 : 1;
+	case 0x60000:
+		return 10;
+	default:
+		__assume(0);
 	}
-	return 10;
 }
 
 dword __stdcall function_3fb710(s_resource *resource)
@@ -687,8 +716,13 @@ dword __stdcall function_3fb710(s_resource *resource)
 	}
 	if (is_set(resource))
 		return 1;
-	if (resource->lock != 0 && device->time - resource->lock < device->time - *device->gpu_time)
-		return 1;
+	dword time = resource->lock;
+	if (time != 0)
+	{
+		dword gpu_time = *device->gpu_time;
+		if (device->time - time < device->time - gpu_time)
+			return 1;
+	}
 	resource->lock = 0;
 	return 0;
 }
@@ -696,16 +730,15 @@ dword __stdcall function_3fb710(s_resource *resource)
 s_surface *__stdcall function_3fb7a0(dword data, s_resource *parent, dword format, dword size)
 {
 	s_surface *surface = (s_surface *)XMemAllocDefault(sizeof(s_surface), 0x64800000);
-	if (surface != 0)
-	{
-		surface->common = 0x1050001;
-		surface->data = data & 0xfffffff;
-		surface->format = format;
-		surface->size = size;
-		surface->parent = parent;
-		surface->lock = 0;
-		function_3fb600(parent);
-	}
+	if (surface == 0)
+		return 0;
+	surface->common = 0x1050001;
+	surface->data = data & 0xfffffff;
+	surface->format = format;
+	surface->size = size;
+	surface->parent = parent;
+	surface->lock = 0;
+	add_reference(parent);
 	return surface;
 }
 

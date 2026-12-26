@@ -27,6 +27,8 @@ def compile_file(path, obj, extra=(), text=None):
         os.remove(obj)
     args = ['wine', os.path.join(BIN, 'cl.exe'), '/nologo', '/c', *flags_of(text), *extra,
             '/I' + win(os.path.join(ROOT, 'include')), '/Fo' + win(obj), win(path)]
+    if path.endswith('.asm'):
+        args = ['wine', os.path.join(BIN, 'ml.exe'), '/nologo', '/c', '/coff', '/Fo' + win(obj), win(path)]
     for k in range(3):
         try:
             # a file, not a pipe: wine's services outlive the compiler and would keep a pipe open

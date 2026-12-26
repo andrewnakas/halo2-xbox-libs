@@ -1,5 +1,5 @@
 // Direct3D: device creation, the render states (each writes its method and value to the push buffer and keeps a copy), texture stage states.
-// @flags /O2 /Gz /d2inlT40
+// @flags /O2 /Ob1 /Gz
 // @ltcg
 // @taken
 // @with 3fa5e0.cpp

@@ -6,6 +6,7 @@
 // @symbol ??1c_audio_file@@QAE@XZ 0x387900
 // @symbol ??_Gc_audio_file@@QAEPAXI@Z 0x387a2b
 #include "wmadec_lib.h"
+#include <xboxkrnl/xboxkrnl.h>
 #pragma warning(disable: 4035)
 
 inline long increment(long *value)

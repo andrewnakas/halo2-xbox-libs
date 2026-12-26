@@ -17,3 +17,12 @@ private:
 	const char *text;
 	int owns_text;
 };
+
+class type_info
+{
+public:
+	virtual ~type_info();
+private:
+	void *name;                   // the readable name, made when it is first asked for
+	char decorated[1];
+};

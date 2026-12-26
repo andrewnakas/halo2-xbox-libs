@@ -3,12 +3,31 @@
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
+
 CLocalTalker::CLocalTalker() :
-	port(-1), removed(1), change(0), packet_index(0), packet_count(0), field_50(0), microphone(0), headphone(0),
-	microphone_buffer(0), headphone_buffer(0), proxy(0), mode(0), packets(0), max_packets(0), field_44(0), field_48(0),
-	field_4c(0), field_54(0), field_58(0), field_5c(0), field_60(0), mail_state(0), mail_buffer(0), mail_written(0),
-	mail_size(0), mail_max_time(0), mail_time(0)
+	port(-1), removed(1), change(0), packet_index(0), packet_count(0), field_50(0)
 {
+	microphone = 0;
+	headphone = 0;
+	microphone_buffer = 0;
+	headphone_buffer = 0;
+	proxy = 0;
+	mode = 0;
+	packets = 0;
+	max_packets = 0;
+	field_44 = 0;
+	field_48 = 0;
+	field_4c = 0;
+	field_54 = 0;
+	field_58 = 0;
+	field_5c = 0;
+	field_60 = 0;
+	mail_state = 0;
+	mail_buffer = 0;
+	mail_written = 0;
+	mail_size = 0;
+	mail_max_time = 0;
+	mail_time = 0;
 }
 
 void CLocalTalker::function_334b23()
@@ -138,26 +157,19 @@ void CLocalTalker::HeadphoneCallbackWork(void *context)
 	{
 		data_48428c->GetSRCInfo((word)port, &size, &buffer, &position);
 		DWORD available = (position - source_offset + size) % size;
-		short *from = (short *)((byte *)buffer + source_offset);
-		short *to = (short *)packet.buffer;
+		word *to = (word *)packet.buffer;
+		DWORD *from = (DWORD *)((byte *)buffer + source_offset);
 		DWORD count = 0x140;
-		DWORD left = size - source_offset;
-		if (left < 0x500)
+		if (size - source_offset < 0x500)
 		{
-			DWORD first = left / 4;
-			for (count = first; count > 0; count--)
-			{
-				*to++ = from[1];
-				from += 2;
-			}
-			from = (short *)buffer;
+			DWORD first = (size - source_offset) / 4;
+			for (DWORD i = 0; i < first; i++)
+				*to++ = (word)(*from++ >> 16);
+			from = (DWORD *)buffer;
 			count = 0x140 - first;
 		}
-		for (; count > 0; count--)
-		{
-			*to++ = from[1];
-			from += 2;
-		}
+		for (DWORD i = 0; i < count; i++)
+			*to++ = (word)(*from++ >> 16);
 		if (available >= 0x500)
 			source_offset = (source_offset + 0x500) % size;
 		else

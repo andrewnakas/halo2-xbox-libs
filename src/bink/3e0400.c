@@ -160,36 +160,35 @@ s32 __stdcall function_3e0450(sound_system system, void *parameter)
 // fills the start of an empty ring with silence; returns its milliseconds
 static u32 add_silence_3e04a0(s_sound *sound)
 {
-	u32 size, time, part, rest;
+	u32 size, time, part;
+	u8 *read;
 
 	if (sound->filled < sound->first_size)
 	{
 		size = sound->first_size - sound->filled;
 		time = size * 1000 / (sound->channels * sound->bits * sound->rate / 8);
-		rest = size;
 		sound->read -= size;
 		if (sound->read < sound->data)
 		{
 			part = sound->data - sound->read;
-			sound->read += sound->size;
-			rest -= part;
-			memset(sound->data, 0, rest);
-			rest = part;
+			sound->read = sound->read + sound->size;
+			memset(sound->data, 0, size - part);
+			memset(sound->read, 0, part);
 		}
-		memset(sound->read, 0, rest);
+		else
+			memset(sound->read, 0, size);
 		sound->filled += size;
 		return time;
 	}
 	return 0;
 }
 
-static __inline u8 *copy_as_8_bits(u8 *to, const u8 *from, u32 size)
+static __inline u8 *copy_as_8_bits(const u16 *from, u8 *to, u32 size)
 {
 	size >>= 1;
 	while (size)
 	{
-		*to++ = from[1] + 0x80;
-		from += 2;
+		*to++ = (u8)((*from++ >> 8) + 128);
 		size--;
 	}
 	return to;
@@ -227,7 +226,7 @@ static void feed_sounds_3e0530(s_movie *movie)
 				if (end != 0)
 				{
 					if (movie->sounds[i].to_8_bits)
-						to = copy_as_8_bits(to, movie->sounds[i].read, end);
+						to = copy_as_8_bits((const u16 *)movie->sounds[i].read, to, end);
 					else
 					{
 						memcpy(to, movie->sounds[i].read, end);
@@ -235,7 +234,7 @@ static void feed_sounds_3e0530(s_movie *movie)
 					}
 				}
 				if (movie->sounds[i].to_8_bits)
-					copy_as_8_bits(to, movie->sounds[i].data, size - end);
+					copy_as_8_bits((const u16 *)movie->sounds[i].data, to, size - end);
 				else
 					memcpy(to, movie->sounds[i].data, size - end);
 				movie->sounds[i].read = movie->sounds[i].data - end + size;
@@ -243,7 +242,7 @@ static void feed_sounds_3e0530(s_movie *movie)
 			else
 			{
 				if (movie->sounds[i].to_8_bits)
-					copy_as_8_bits(to, movie->sounds[i].read, size);
+					copy_as_8_bits((const u16 *)movie->sounds[i].read, to, size);
 				else
 					memcpy(to, movie->sounds[i].read, size);
 				movie->sounds[i].read += size;
@@ -930,7 +929,9 @@ s32 __stdcall function_3e2330(s_movie *movie)
 	u32 sync, now;
 	s32 due, time;
 
-	if (movie == 0 || (movie->played == 0 && movie->paused == 0) || movie->error)
+	if (movie == 0)
+		return 0;
+	if ((movie->played == 0 && movie->paused == 0) || movie->error)
 		return 0;
 	sync = movie->sync_time;
 	if (sync == 0)
@@ -971,11 +972,9 @@ s32 __stdcall function_3e2330(s_movie *movie)
 				}
 			}
 			if (movie->delay < movie->delay_step)
-			{
 				movie->delay = 0;
-				return 0;
-			}
-			movie->delay -= movie->delay_step;
+			else
+				movie->delay -= movie->delay_step;
 			return 0;
 		}
 	}
@@ -1123,7 +1122,9 @@ s32 __stdcall function_3e2870(s_movie *movie)
 	u8 *data, *in, *out;
 	u32 size, left, out_size, space, part, sound_end, now;
 
-	if (movie == 0 || movie->decoded_frame == movie->frame)
+	if (movie == 0)
+		return 0;
+	if (movie->decoded_frame == movie->frame)
 		return 0;
 	if (movie->resync)
 	{
@@ -1268,8 +1269,11 @@ void __stdcall function_3e2e50(s_movie *movie)
 		movie->sound_skips++;
 		function_3e41e0(data_56cfb0, &movie->sound_item, data_56cfac, &movie->io.item);
 		function_3e26e0(movie, 0);
-		while (BUFFER_PERCENT(movie) < 90 && movie->io.read_ahead(&movie->io))
-			;
+		while (BUFFER_PERCENT(movie) < 90)
+		{
+			if (!movie->io.read_ahead(&movie->io))
+				break;
+		}
 		movie->sync_time = 0;
 		movie->delay = 0;
 		function_3e26e0(movie, 1);
@@ -1285,10 +1289,7 @@ void __stdcall function_3e2e50(s_movie *movie)
 		movie->blit_time += now - movie->decoded_time;
 		movie->decoded_time = 0;
 	}
-	if (movie->frame >= movie->frame_count)
-		go_to_frame_3e0820(movie, 1);
-	else
-		go_to_frame_3e0820(movie, movie->frame + 1);
+	go_to_frame_3e0820(movie, movie->frame >= movie->frame_count ? 1 : movie->frame + 1);
 	movie->io.player_works = 0;
 }
 

@@ -1,5 +1,5 @@
 // Direct3D: setting up and shutting down the device.
-// @flags /O2 /Gz /d2inlT40
+// @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
 // @asm 0x3fcf00

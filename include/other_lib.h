@@ -21,7 +21,7 @@ void operator delete(void *, void *);
 // ---- atomic helpers
 
 #pragma warning(disable: 4405)
-inline long atomic_add(long *address, long value)
+inline long atomic_add(volatile long *address, long value)
 {
 	__asm
 	{
@@ -31,7 +31,7 @@ inline long atomic_add(long *address, long value)
 	}
 }
 
-inline long atomic_increment(long *address)
+inline long atomic_increment(volatile long *address)
 {
 	__asm
 	{
@@ -42,7 +42,7 @@ inline long atomic_increment(long *address)
 	}
 }
 
-inline long atomic_decrement(long *address)
+inline long atomic_decrement(volatile long *address)
 {
 	__asm
 	{
@@ -53,7 +53,7 @@ inline long atomic_decrement(long *address)
 	}
 }
 
-inline long atomic_exchange(long *address, long value)
+inline long atomic_exchange(volatile long *address, long value)
 {
 	__asm
 	{
@@ -63,7 +63,7 @@ inline long atomic_exchange(long *address, long value)
 	}
 }
 
-inline long atomic_compare_exchange(long *address, long value, long expected)
+inline long atomic_compare_exchange(volatile long *address, long value, long expected)
 {
 	__asm
 	{
@@ -106,8 +106,8 @@ struct c_spinlock : c_environment       // 0x14 bytes
 	long maximum_spins;             // 0x0
 	long maximum_waiting;           // 0x4
 	void *semaphore;                // 0x8
-	long active;                    // 0xc
-	long waiting;                   // 0x10
+	volatile long active;           // 0xc
+	volatile long waiting;          // 0x10
 
 	c_spinlock(long maximum_spins = 0x1000, long maximum_waiting = 0x100);
 	~c_spinlock();
@@ -138,12 +138,12 @@ struct c_sharelock : c_environment      // 0x20 bytes
 {
 	long maximum_spins;             // 0x0
 	long maximum_shared;            // 0x4
-	long exclusive;                 // 0x8: writers that hold or want the lock
-	long total;                     // 0xc: everybody that holds or wants the lock
+	volatile long exclusive;        // 0x8: writers that hold or want the lock
+	volatile long total;            // 0xc: everybody that holds or wants the lock
 	void *shared_semaphore;         // 0x10
-	long shared_waiting;            // 0x14
+	volatile long shared_waiting;   // 0x14
 	void *exclusive_semaphore;      // 0x18
-	long exclusive_waiting;         // 0x1c
+	volatile long exclusive_waiting; // 0x1c
 
 	c_sharelock(long maximum_spins = 0x1000, long maximum_shared = 0x100);
 	~c_sharelock();
@@ -152,7 +152,7 @@ struct c_sharelock : c_environment      // 0x20 bytes
 	void wake_all_32ffd0();
 	bool wait_exclusive_330160(long timeout);
 	bool wait_shared_330260(long timeout);
-	bool sleep(long *waiting, void **semaphore, long timeout);
+	bool sleep(volatile long *waiting, void **semaphore, long timeout);
 
 	bool upgrade(long timeout = -1)
 	{
@@ -262,14 +262,16 @@ struct c_heap;
 struct c_new_pages;
 struct c_page;
 
+#define NO_PARENT ((c_cache *)-1)
+
 struct s_allocation                     // where an address stands: 0x28 bytes
 {
 	void *address;                  // 0x0
 	c_cache *cache;                 // 0x4
 	bool exact;                     // 0x8: the address is the start of an allocation
 	c_page *page;                   // 0xc
-	dword parent_mask;              // 0x10: the bit that says: in use by a smaller cache
-	dword mask;                     // 0x14: the bit that says: allocated
+	dword allocated_mask;           // 0x10
+	dword divided_mask;             // 0x14: set when the allocation is a page of a smaller cache
 	dword *vector;                  // 0x18
 	long index;                     // 0x1c
 	long word;                      // 0x20
@@ -294,20 +296,22 @@ struct c_page : c_find_link             // 0x3c bytes and the bit map
 	c_list public_link;             // 0x18
 	byte *address;                  // 0x20
 	long size;                      // 0x24
-	long version;                   // 0x28
+	volatile long version;          // 0x28
 	short allocated;                // 0x2c
 	short available;                // 0x2e
 	short first_free;               // 0x30
 	c_cache *cache;                 // 0x34
-	c_page *parent;                 // 0x38
+	c_cache *parent;                // 0x38: of its cache, NO_PARENT for a page with an area of its own
 	dword vector[1];                // 0x3c: two bits for each allocation
 
-	c_page(void *address, c_bucket *bucket, long size, c_page *parent, long version);
+	c_page(void *address, c_cache *cache, long size, c_cache *parent, long version);
 	~c_page();
 
 	long get_size_32f160();
 	bool delete_allocation_32f180(s_allocation *allocation);
 	void delete_all_32f210();
+	c_page *next() { return (c_page *)bucket_link.first; }
+	c_page *previous() { return (c_page *)bucket_link.last; }
 	c_page *find_page_32f2c0(void *address, s_allocation *allocation, c_find *find, bool recursive);
 	bool multiple_new_32f3b0(long *actual, void **addresses, long requested);
 	void *new_allocation_32f500(bool divided);
@@ -317,7 +321,7 @@ struct c_page : c_find_link             // 0x3c bytes and the bit map
 	static c_page *from_private_link(c_list *link) { return link == 0 ? 0 : (c_page *)((byte *)link - 0x10); }
 	static c_page *from_public_link(c_list *link) { return link == 0 ? 0 : (c_page *)((byte *)link - 0x18); }
 };
-// @symbol ??0c_page@@QAE@PAXPAUc_bucket@@JPAU0@J@Z 0x32f0d0
+// @symbol ??0c_page@@QAE@PAXPAUc_cache@@J1J@Z 0x32f0d0
 // @symbol ??1c_page@@QAE@XZ 0x32f6e0
 
 // ---- buckets and caches
@@ -362,8 +366,13 @@ struct c_bucket : c_connections         // 0x58 bytes
 	short size_key;                 // 0x56
 
 	c_bucket(long allocation_size, long chunk_size, long page_size);
+	c_page *first_page() { return (c_page *)pages.first; }
+	c_page *last_page() { return (c_page *)pages.last; }
 	~c_bucket();
 
+	void use_chunks();
+	void *address_of(byte *base, long index) { return (this->*get_address)(base, index); }
+	long index_of(long offset, bool *exact) { return (this->*get_index)(offset, exact); }
 	void *get_address_shift_32f840(byte *address, long index);
 	void *get_address_multiply_32f850(byte *address, long index);
 	void *get_chunk_address_shift_32f860(byte *address, long index);
@@ -458,7 +467,7 @@ struct c_new_pages : c_environment, c_sizes // 0x50 bytes
 	void delete_page_32b2c0(c_page *page);
 	short find_group_32b400(short allocations);
 	void resize_blocks_32b430();
-	c_page *create_page_32b4c0(c_bucket *bucket, long size);
+	c_page *create_page_32b4c0(c_cache *cache, long size);
 	void delete_all_32b850(bool recycle);
 	void *new_special_32ba90(long size);
 	bool walk_32bbb0(s_allocation *allocation, c_find *find);
@@ -505,7 +514,7 @@ struct c_find : c_environment, c_sizes  // 0x7c bytes
 	bool walk_32d3f0(bool *active, void **address, c_cache *top_cache, long *size);
 	bool delete_allocation_32d6a0(void *address, c_cache *cache);
 	bool find_details_32d870(void *address, s_allocation *allocation, c_cache *top_cache, long *size);
-	c_page *find_page_32d9c0(void *address, c_page *parent);
+	c_page *find_page_32d9c0(void *address, c_cache *parent);
 	void grow_32da70();
 	void insert_page_32deb0(c_page *page);
 };

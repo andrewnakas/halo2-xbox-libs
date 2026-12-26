@@ -410,6 +410,11 @@ HRESULT c_machine_task::function_3a08e5(dword *out)
 	return 0;
 }
 
+__forceinline long get_settings(long handle, dword kind, void *data, dword size)
+{
+	return function_3cf9d6(handle, kind, data, size);
+}
+
 HRESULT c_client::function_3a0904(dword *heap_size)
 {
 	byte settings[0x1ec];
@@ -439,7 +444,7 @@ HRESULT c_client::function_3a0904(dword *heap_size)
 		function_3a10f7();
 	else
 		field_72c = 1;
-	if (function_3cf9d6(field_94, (domain[0] == 'VRSG' ? 12 : 0) + 1, settings, sizeof(settings)) != 0)
+	if (get_settings(field_94, (domain[0] == 'VRSG' ? 12 : 0) + 1, settings, sizeof(settings)) != 0)
 	{
 		memcpy(&machine_low, settings, 0x70);
 		if (function_3b07d9(&machine_low, data_56ae28) == 0)
@@ -552,7 +557,11 @@ HRESULT __stdcall function_3a0c39(dword *heap_size)
 		function_2d6426(0);
 	HRESULT result = 0;
 	if (function_3cd58d(0x200, network) != 0)
-		result = last_error();
+	{
+		result = HRESULT_FROM_WIN32(GetLastError());
+		if (SUCCEEDED(result))
+			result = 0x80004005;
+	}
 	if (result == 0)
 	{
 		c_client *client = data_48480c;
@@ -775,10 +784,10 @@ HRESULT c_client::function_3a105a(s_logon_record *record)
 		record->size = sizeof(*record) / 4 - 0x35;
 		record->version = 1;
 		record->total_size = sizeof(*record);
-		s_user *source = online_users;
-		if (source == 0)
-			source = logon->users;
-		memcpy(record->users, source, sizeof(record->users));
+		if (online_users != 0)
+			memcpy(record->users, online_users, sizeof(record->users));
+		else
+			memcpy(record->users, logon->users, sizeof(record->users));
 		dword *list = record->services;
 		dword count = 0;
 		for (dword i = 0; i < 16; i++)
