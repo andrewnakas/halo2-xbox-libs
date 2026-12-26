@@ -757,10 +757,11 @@ s_packet *c_stack::function_3d0732(dword tag, dword flags, dword size, dword ext
 		total += 20;
 		if (type >= 4)
 		{
+			
 			dword padding = ((size + 7) & ~7) - size;
-			size += padding;
 			total += 24;
 			flags |= padding << 4;
+			size += padding;
 			if (type > 4)
 			{
 				dword more = ((flags >> 16) & 3) * 2;

@@ -760,25 +760,25 @@ bad:
 		}
 		byte *reply = body + body_size;
 		result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
-		if (FAILED(result))
-		{
-finished:
-			release_context(pending);
-			pending->request.result = result;
-			pending->state = 2;
-		}
-		else
-		{
-			pending->request_open = 1;
-			pending->state = 1;
-			result = 0;
-		}
+		if (SUCCEEDED(result))
+			goto started;
 		break;
 	}
 	case 2:
 		result = pending->request.result;
-		break;
+		goto done;
+	default:
+		goto done;
 	}
+finished:
+	release_context(pending);
+	pending->request.result = result;
+	pending->state = 2;
+	goto done;
+started:
+	pending->request_open = 1;
+	pending->state = 1;
+	result = 0;
 done:
 	return result;
 }

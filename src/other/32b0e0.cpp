@@ -83,7 +83,7 @@ void c_new_pages::delete_page_32b2c0(c_page *page)
 
 	if (size == -1)
 	{
-		if (!cache->parent->delete_data_page_32eaa0(address))
+		if (!cache->get_parent()->delete_data_page_32eaa0(address))
 			report_failure_32ae60("Deleting data page in DeletePage", true);
 	}
 	else
@@ -128,7 +128,8 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 	s_group *group = &groups[key];
 	if (group->free.first == 0)
 	{
-		long bytes = (sizeof(c_page) + (group->vector_size - 1) * sizeof(dword) + 0x1f) & ~0x1f;
+		long header = sizeof(c_page) + (group->vector_size - 1) * sizeof(dword);
+		long bytes = (header + 0x1f) & ~0x1f;
 		long count = page_size / bytes;
 		if (block_count >= maximum_blocks)
 		{

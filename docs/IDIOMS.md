@@ -62,3 +62,14 @@
 - /O2 ltcg: two equal tails that retail does NOT merge: write their two stores in opposite order (tails are merged before the scheduler sorts them) (3fa880).
 - /O2 ltcg: ring searches and the like: give `segments`, `mask`, `end` names before the loop; the spill slots then come out (3fa780). A call result passed on: nest the calls, `f(a, g(b))`, and put the computed parameter last (3fa970).
 - /O2 ltcg: the linker compiles callees before callers, starting from the LAST function of the LAST object. In a call cycle the function that is entered first keeps its stack convention for the calls that are compiled before it: keep the `@with` files in address order; while the end of the library is missing, end the last file with a small stand-in caller of the function that retail entered first (3fa970 -> 3fa680 -> 3faae0 -> 3fa970).
+- `mov [m],0` (7 bytes) or `mov [m],eax` where ours has `and [m],0` / `and [m],eax`: the member is `volatile` (334c25, 3335e0).
+- 64-bit test against 0 as `cmp [m],r; jne; cmp [m+4],r` also comes from the constant on the left, `0 == time` / `0 != time`; `0.0 == x` likewise loads x first (336236, 3365bb, 336326).
+- `mov dx,[eax+2]; add eax,4` in a copy loop, without a pointer moved by 2 before it = `(word)(*from++ >> 16)` with a dword pointer (334d1f).
+- `x ? 0 : K` as `neg; sbb; and; add` where retail branches (`jne; mov eax,K; jmp; xor eax,eax`): one more condition whose arms are equal keeps the branch (3348d4).
+- A result that lives on the stack in ours but in a register in retail (or a constant shared in one): fill arrays with a `for` loop instead of `memset`; the bytes of the fill stay the same, the registers of the whole function change (335ef0).
+- `test eax,eax; jne; ret` returning the null itself, and `mov eax,[m]; test; je end; ...; end: ret` = `if (p == 0) return 0;` with the null test first, or one variable for pointer and result (3348c8, 332706).
+- Success code behind the `ret`, jumping back to the epilogue = `goto done; ... done: if (FAILED(result)) clean_up(); return result;`: the compiler threads the jump past the test (335ef0, 336116, 3374b0).
+- `(x + 0x1000 - w) & 0xfff` loses the 0x1000; retail keeps `lea r,[x+0x1000]` when the sum has a name of its own (336384).
+- Constructor stores out of declaration order: the first group is the initialiser list (always in declaration order), the rest are assignments in the body (334ac9).
+- A copy of doubles by integer moves (`mov edx,[m]; mov [n],edx` twice) = `*(qword *)&a = *(qword *)&b`; a plain assignment gives `fld; fstp` (3369eb).
+- The vector helpers `??_H` (020670) and `??_I` (0318d0) that /O1 files emit for `new[]`/`delete[]` differ from retail's /O2 copies; map them with `// @symbol`, their "near" rows mean nothing.

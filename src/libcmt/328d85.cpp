@@ -246,8 +246,8 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 					state = AFTER_E_SIGN;
 					break;
 				case '-':
-					exponent_sign = -1;
 					state = AFTER_E_SIGN;
+					exponent_sign = -1;
 					break;
 				case '0':
 					state = AFTER_E_ZERO;
@@ -257,21 +257,6 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 					p = start;
 					break;
 				}
-			}
-			break;
-
-		case AFTER_E_SIGN:
-			if (c >= '1' && c <= '9')
-			{
-				state = IN_EXPONENT;
-				p--;
-			}
-			else if (c == '0')
-				state = AFTER_E_ZERO;
-			else
-			{
-				state = AT_END;
-				p = start;
 			}
 			break;
 
@@ -291,10 +276,26 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		case AFTER_E_SIGN:
+			if (c >= '1' && c <= '9')
+			{
+				state = IN_EXPONENT;
+				p--;
+			}
+			else if (c == '0')
+				state = AFTER_E_ZERO;
+			else
+			{
+				state = AT_END;
+				p = start;
+			}
+			break;
+
 		case IN_EXPONENT:
 			{
-				int value = 0;
+				int value;
 				has_exponent = 1;
+				value = 0;
 				for (; IS_DIGIT(c); c = *p++)
 				{
 					value = value * 10 + (c - '0');
@@ -322,8 +323,8 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 					state = AFTER_E_SIGN;
 					break;
 				case '-':
-					exponent_sign = -1;
 					state = AFTER_E_SIGN;
+					exponent_sign = -1;
 					break;
 				default:
 					state = AT_END;
@@ -366,27 +367,30 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				exponent += scale;
 			if (!has_point)
 				exponent -= decimals;
-			if (exponent > MAX_EXPONENT)
+			if (exponent <= MAX_EXPONENT)
+			{
+				if (exponent >= -MAX_EXPONENT)
+				{
+					__multtenpow12(&parsed, exponent, multiply);
+					extra = parsed.extra;
+					low = parsed.low;
+					high = parsed.high;
+					top = parsed.exponent;
+				}
+				else
+				{
+					result = NUMBER_UNDERFLOW;
+					extra = top = 0;
+					high = low = 0;
+				}
+			}
+			else
 			{
 				low = 0;
 				top = 0x7fff;
 				high = 0x80000000;
 				extra = 0;
 				result = NUMBER_OVERFLOW;
-			}
-			else if (exponent < -MAX_EXPONENT)
-			{
-				result = NUMBER_UNDERFLOW;
-				extra = top = 0;
-				high = low = 0;
-			}
-			else
-			{
-				__multtenpow12(&parsed, exponent, multiply);
-				extra = parsed.extra;
-				low = parsed.low;
-				high = parsed.high;
-				top = parsed.exponent;
 			}
 		}
 		else

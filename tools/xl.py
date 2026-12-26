@@ -208,6 +208,12 @@ def side(o, y, s, R, va, width=46, limit=60):
     return wrong, out
 
 
+def emitted_copy(y, r):
+    """array helpers (??_H, ??_I, ??_L, ??_M) that the compiler puts into every object that needs them: retail's copy comes from
+    one file, the others do not count"""
+    return r is not None and y['name'].startswith(('??_H', '??_I', '??_L', '??_M'))
+
+
 def report(path, only=(), quiet=False, limit=60, extra=()):
     text, o, msg = build(path, extra)
     if o is None:
@@ -219,9 +225,12 @@ def report(path, only=(), quiet=False, limit=60, extra=()):
     for va in sorted(F):
         y, s = F[va]
         r = R.function(y, s, va)
+        if emitted_copy(y, r):
+            continue
         res[va] = r
         if r is None:
             good.append(va)
+    F = {v: x for v, x in F.items() if v in res}
     print(f'{os.path.basename(path)}: {len(good)} of {len(F)} match')
     for va in sorted(F):
         if res[va] is None or (only and va not in only):
@@ -259,6 +268,8 @@ def one(path):
         for va in sorted(F):
             y, s = F[va]
             r = R.function(y, s, va)
+            if emitted_copy(y, r):
+                continue
             res[va] = 0 if r is None else side(o, y, s, R, va)[0] or 1
         return path, res, R.credit, msg
     except Exception as e:

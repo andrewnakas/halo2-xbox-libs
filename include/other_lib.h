@@ -371,6 +371,7 @@ struct c_connections : c_environment, c_sizes // 0x18 bytes
 
 	c_connections();
 	~c_connections();
+	c_cache *get_parent() { return parent; }
 	void delete_from_find_32f760(c_page *page);
 	void insert_in_find_32f790(c_page *page);
 	void connect_32f7c0(c_heap *heap, c_new_pages *new_pages, c_cache *parent, c_find *private_find, c_find *public_find);

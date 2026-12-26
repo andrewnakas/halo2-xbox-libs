@@ -59,8 +59,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 ## Libraries and flags known so far
 xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
 so small functions of other files must be visible, see `dsound_lib.h`). xnet, wmadec, xapi, xapilib: `/O1`-like code
-(not yet checked for more). xvoice: C++ part `/O1`, the
-codec parts `/O2`. bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
+(not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
+complete, classes in `xhv_lib.h`; from 337550 on the C codecs, `/O2` (checked on 337550, 337570 only). bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
 `static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. libcmt: `/O1` without
 `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++ classes also need `/GX`; qsort `/O2`;

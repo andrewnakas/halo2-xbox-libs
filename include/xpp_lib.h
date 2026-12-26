@@ -352,7 +352,7 @@ struct s_driver                   // describes one driver of a device or interfa
 struct s_input;
 struct s_input_device;
 
-struct s_public_type { dword current; volatile dword changed; dword previous; };   // one bit per port
+struct s_public_type { dword current; dword changed; dword previous; };   // one bit per port
 
 #pragma pack(push, 1)
 struct s_report { byte size; void *initial; };

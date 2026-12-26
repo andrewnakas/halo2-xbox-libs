@@ -234,14 +234,14 @@ void __stdcall function_3f6e10(dword mode)
 		push_1(push, 0x41ea4, 60);
 		push[2] = 0x300b80;
 		memcpy((dword *)push + 3, data_403ca0, sizeof(data_403ca0));
-		push += 15;
-		function_3fae60(push, 0x400840, (const dword (*)[4])data_403a98);
-		function_3fae60(push + 17, 0x400880, (const dword (*)[4])data_403a98);
-		function_3fae60(push + 34, 0x4008c0, (const dword (*)[4])data_403a98);
-		function_3fae60(push + 51, 0x400900, (const dword (*)[4])data_403a98);
-		push_color(push + 68, 0x1009d0, 0.0f, 0.0f, 1.0f, 0.0f);
-		push_color(push + 73, 0x100a50, 0.0f, 0.0f, 0.0f, 1.0f);
-		device->put = push + 78;
+		push_dword *matrices = push + 15;
+		function_3fae60(matrices, 0x400840, (const dword (*)[4])data_403a98);
+		function_3fae60(matrices + 17, 0x400880, (const dword (*)[4])data_403a98);
+		function_3fae60(matrices + 34, 0x4008c0, (const dword (*)[4])data_403a98);
+		function_3fae60(matrices + 51, 0x400900, (const dword (*)[4])data_403a98);
+		push_color(matrices + 68, 0x1009d0, 0.0f, 0.0f, 1.0f, 0.0f);
+		push_color(matrices + 73, 0x100a50, 0.0f, 0.0f, 0.0f, 1.0f);
+		device->put = matrices + 78;
 	}
 }
 
@@ -686,7 +686,7 @@ void function_3f76e0()
 	data_48004c[1] = -100000000.0f;
 	data_48004c[2] = 100000000.0f;
 	data_48004c[3] = 100000000.0f;
-	values[4] = 0;
+	data_48004c[4] = 0.0f;
 	values[5] = 0xff;
 	values[6] = 0x80004;
 	values[7] = 0xffffff;

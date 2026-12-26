@@ -65,7 +65,8 @@ s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment)
 			if (!NT_SUCCESS(NtAllocateVirtualMemory((void **)&page, 0, &committed, 0x1000, 4)))
 			{
 				NtFreeVirtualMemory((void **)&page, &reserved, 0x8000);
-				return 0;
+				range = 0;
+				goto done;
 			}
 			page->next = segment->heap->range_pages;
 			segment->heap->range_pages = page;
@@ -87,6 +88,7 @@ s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment)
 	}
 	range = *link;
 	*link = range->next;
+done:
 	return range;
 }
 

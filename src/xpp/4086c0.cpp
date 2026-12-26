@@ -313,74 +313,77 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 	s_input_device *device = input->device;
 	dword size;
 
-	if (device == 0 || device->flags & 2)
-		goto gone;
-	memset(capabilities, 0, sizeof(*capabilities));
-	capabilities->subtype = device->subtype;
-	if (device->type->flags & 1)
+	if (device != 0 && !(device->flags & 2))
 	{
-		result = 5;
-		goto done;
+		memset(capabilities, 0, sizeof(*capabilities));
+		capabilities->subtype = device->subtype;
+		if (device->type->flags & 1)
+			result = 5;
+		else
+		{
+			size = device->type->out->size;
+			init_event(&event, 0, 0);
+			request.size = 0x30;
+			request.function = 0x40;
+			request.done = function_40a4e6;
+			request.context = &event;
+			request.endpoint = 0;
+			request.buffer = capabilities->out;
+			request.length = size + 2;
+			request.direction = 2;
+			request.short_ok = 1;
+			request.immediate = 0;
+			request.setup.type = 0xc1;
+			request.setup.request = 1;
+			request.setup.value = 0x200;
+			request.setup.index = device->interface_number;
+			request.setup.length = (word)(size + 2);
+			device->node->function_40b4df(&request);
+			KfLowerIrql(irql);
+			function_40a4f7(device->node, &request, &event);
+			irql = KeRaiseIrqlToDpcLevel();
+			if (input->device != 0 && !(device->flags & 2))
+			{
+				if (request.status >= 0)
+				{
+					size = device->type->in->size;
+					request.size = 0x30;
+					request.function = 0x40;
+					request.done = function_40a4e6;
+					request.context = &event;
+					request.endpoint = 0;
+					request.buffer = (byte *)capabilities + 1;
+					request.length = size + 2;
+					request.direction = 2;
+					request.short_ok = 1;
+					request.immediate = 0;
+					request.setup.type = 0xc1;
+					request.setup.request = 1;
+					request.setup.value = 0x100;
+					request.setup.index = device->interface_number;
+					request.setup.length = (word)(size + 2);
+					init_event(&event, 0, 0);
+					device->node->function_40b4df(&request);
+					KfLowerIrql(irql);
+					function_40a4f7(device->node, &request, &event);
+					irql = KeRaiseIrqlToDpcLevel();
+					if (input->device != 0 && !(device->flags & 2))
+					{
+						if (request.status < 0)
+							result = function_40b149(request.status);
+					}
+					else
+						result = 0x48f;
+				}
+				else
+					result = function_40b149(request.status);
+			}
+			else
+				result = 0x48f;
+		}
 	}
-
-	size = device->type->out->size;
-	init_event(&event, 0, 0);
-	request.size = 0x30;
-	request.function = 0x40;
-	request.done = function_40a4e6;
-	request.context = &event;
-	request.endpoint = 0;
-	request.buffer = capabilities->out;
-	request.length = size + 2;
-	request.direction = 2;
-	request.short_ok = 1;
-	request.immediate = 0;
-	request.setup.type = 0xc1;
-	request.setup.request = 1;
-	request.setup.value = 0x200;
-	request.setup.index = device->interface_number;
-	request.setup.length = (word)(size + 2);
-	device->node->function_40b4df(&request);
-	KfLowerIrql(irql);
-	function_40a4f7(device->node, &request, &event);
-	irql = KeRaiseIrqlToDpcLevel();
-	if (input->device == 0 || device->flags & 2)
-		goto gone;
-	if (request.status < 0)
-		goto failed;
-
-	size = device->type->in->size;
-	request.size = 0x30;
-	request.function = 0x40;
-	request.done = function_40a4e6;
-	request.context = &event;
-	request.endpoint = 0;
-	request.buffer = (byte *)capabilities + 1;
-	request.length = size + 2;
-	request.direction = 2;
-	request.short_ok = 1;
-	request.immediate = 0;
-	request.setup.type = 0xc1;
-	request.setup.request = 1;
-	request.setup.value = 0x100;
-	request.setup.index = device->interface_number;
-	request.setup.length = (word)(size + 2);
-	init_event(&event, 0, 0);
-	device->node->function_40b4df(&request);
-	KfLowerIrql(irql);
-	function_40a4f7(device->node, &request, &event);
-	irql = KeRaiseIrqlToDpcLevel();
-	if (input->device == 0 || device->flags & 2)
-		goto gone;
-	if (request.status < 0)
-	{
-failed:
-		result = function_40b149(request.status);
-	}
-	goto done;
-gone:
-	result = 0x48f;
-done:
+	else
+		result = 0x48f;
 	capabilities->reserved = 0;
 	KfLowerIrql(irql);
 	return result;
