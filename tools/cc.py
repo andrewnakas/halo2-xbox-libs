@@ -1,0 +1,42 @@
+"""Compile a source of this tree with VC 7.1 (13.10.3077) under Wine."""
+import hashlib, os, re, subprocess, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import image as xbe
+ROOT = xbe.ROOT
+W = os.path.dirname(ROOT)
+BIN = os.path.join(W, 'vs2003', 'msvc71', 'bin')
+ENV = dict(os.environ, WINEPREFIX=os.path.join(W, 'vs2003', 'wineprefix'), WINEDEBUG='-all',
+           INCLUDE=';'.join('Z:' + p.replace('/', '\\') for p in (os.path.join(ROOT, 'include'), os.path.join(W, 'vs2003', 'msvc71', 'include'))))
+DEFAULT = '/O1'
+FL = re.compile(r'^\s*(?://|/\*)\s*@flags\s+(.+?)\s*(?:\*/)?\s*$', re.M)
+
+
+def win(p):
+    return 'Z:' + os.path.abspath(p).replace('/', '\\')
+
+
+def flags_of(text):
+    m = FL.search(text[:3000])
+    return (m[1] if m else DEFAULT).split()
+
+
+def compile_file(path, obj, extra=(), text=None):
+    """returns the compiler's messages ('' if clean); obj is absent on failure"""
+    text = text if text is not None else open(path, encoding='utf-8', errors='replace').read()
+    if os.path.exists(obj):
+        os.remove(obj)
+    args = ['wine', os.path.join(BIN, 'cl.exe'), '/nologo', '/c', *flags_of(text), *extra,
+            '/I' + win(os.path.join(ROOT, 'include')), '/Fo' + win(obj), win(path)]
+    for k in range(3):
+        try:
+            p = subprocess.run(args, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90, stdin=subprocess.DEVNULL,
+                               cwd=os.path.dirname(os.path.abspath(obj)))
+        except subprocess.TimeoutExpired:
+            continue
+        out = p.stdout.decode('latin1').replace('\r', '')
+        if p.returncode in (0, 1, 2) or os.path.exists(obj):
+            break
+    else:
+        out = 'compiler did not answer'
+    lines = [l for l in out.splitlines() if l.strip() and l.strip() != os.path.basename(path) and ':err:' not in l]
+    return '\n'.join(l.replace(win(path), os.path.basename(path)) for l in lines)
