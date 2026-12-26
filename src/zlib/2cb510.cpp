@@ -1,9 +1,8 @@
 // zlib 1.1.4 (Jean-loup Gailly, Mark Adler; zlib licence, see orig/README), which D3DX brings along. The version is in retail's own strings.
 // The sources stand unchanged in orig/; this file links them and calls the two entries the game uses.
-// @flags /O2 /Gd /G6 
+// @flags /O2 /Gz /arch:SSE /d2inlT40
 // @ltcg
-// @with orig/compress.c
-// @with orig/uncompr.c
+// @nopin
 // @with orig/deflate.c
 // @with orig/inflate.c
 // @with orig/trees.c
@@ -14,6 +13,7 @@
 // @with orig/infcodes.c
 // @with orig/infutil.c
 // @with orig/inffast.c
+// @symbol _z_errmsg 0x475dc0
 // @symbol compress2 0x2cb510
 // @symbol uncompress 0x2cb5b0
 // @symbol deflateInit2_ 0x2cb640
@@ -66,12 +66,76 @@
 // @symbol inflate_codes 0x2cfd70
 // @symbol inflate_fast 0x2d0460
 extern "C" {
+// the header declares the original two with fewer parameters
+#define compress2 zlib_compress2
+#define uncompress zlib_uncompress
 #include "orig/zlib.h"
+#undef compress2
+#undef uncompress
+
+// D3DX's versions of zlib's two one-call entries: the caller also gives the allocator
+int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length, int level,
+	alloc_func allocate, free_func release, voidpf opaque)
+{
+	z_stream stream;
+	int result;
+
+	stream.next_in = (Bytef *)source;
+	stream.avail_in = (uInt)source_length;
+	stream.next_out = target;
+	stream.avail_out = (uInt)*target_length;
+	stream.zalloc = allocate;
+	stream.zfree = release;
+	stream.opaque = opaque;
+	result = deflateInit(&stream, level);
+	if (result != Z_OK)
+		return result;
+	result = deflate(&stream, Z_FINISH);
+	if (result != Z_STREAM_END)
+	{
+		deflateEnd(&stream);
+		return result == Z_OK ? Z_BUF_ERROR : result;
+	}
+	*target_length = stream.total_out;
+	result = deflateEnd(&stream);
+	return result;
 }
+
+int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length,
+	alloc_func allocate, free_func release, voidpf opaque)
+{
+	z_stream stream;
+	int result;
+
+	stream.next_in = (Bytef *)source;
+	stream.avail_in = (uInt)source_length;
+	stream.next_out = target;
+	stream.avail_out = (uInt)*target_length;
+	stream.zalloc = allocate;
+	stream.zfree = release;
+	stream.opaque = opaque;
+	result = inflateInit(&stream);
+	if (result != Z_OK)
+		return result;
+	result = inflate(&stream, Z_FINISH);
+	if (result != Z_STREAM_END)
+	{
+		inflateEnd(&stream);
+		return result == Z_OK ? Z_BUF_ERROR : result;
+	}
+	*target_length = stream.total_out;
+	result = inflateEnd(&stream);
+	return result;
+}
+}
+
 extern Bytef *source_a, *target_a;
 extern uLongf length_a;
 extern uLong source_length_a;
 extern int level_a, result_a;
+extern alloc_func allocate_a;
+extern free_func release_a;
+extern voidpf opaque_a;
 // stand-ins for the game's callers
-void call_compress() { result_a = compress2(target_a, &length_a, source_a, source_length_a, level_a); }
-void call_uncompress() { result_a = uncompress(target_a, &length_a, source_a, source_length_a); }
+void call_compress() { result_a = compress2(target_a, &length_a, source_a, source_length_a, level_a, allocate_a, release_a, opaque_a); }
+void call_uncompress() { result_a = uncompress(target_a, &length_a, source_a, source_length_a, allocate_a, release_a, opaque_a); }

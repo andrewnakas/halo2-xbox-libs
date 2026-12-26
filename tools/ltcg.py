@@ -3,7 +3,8 @@ image with stand-ins for everything outside, and compare the functions of that i
 
 `// @with FILE` lines add further sources to the link (their functions give and take register conventions).
 Functions that code of another library or the game calls keep their standard convention (a stand-in object takes their address);
-`// @free 0xVA` undoes that for one function, `// @pin NAME` asks for it."""
+`// @free 0xVA` undoes that for one function, `// @nopin` for all, `// @pin NAME` asks for it. `// @taken`: only functions whose
+address retail itself takes keep it (callers outside count as LTCG code of the same link, which is what the game is)."""
 import os, re, struct, subprocess, sys, tempfile, shutil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image as xbe, cc, listing
@@ -14,6 +15,29 @@ PIN = re.compile(r'^\s*//\s*@pin\s+(\S+)', re.M)
 FREE = re.compile(r'^\s*//\s*@free\s+0x([0-9a-f]+)', re.M)
 UNRES = re.compile(r'unresolved external symbol (?:".*?" \((\S+)\)|(\S+))')
 STEP = 0x20000
+
+
+TAKE = re.compile(rb'(?:\x68|[\xb8-\xbf]|\xc7[\x40-\x47].|\xc7\x44\x24.|\xc7[\x00-\x03\x06\x07]|\xc7\x05....|\xc7[\x80-\x87]....)$', re.S)
+
+
+def taken(va, cache={}):
+    """does retail take the address of this function (a pointer in data, or an immediate of push/mov)?"""
+    if va not in cache:
+        cache[va] = False
+        p, w = -1, struct.pack('<I', va)
+        while not cache[va]:
+            p = xbe.D.find(w, p + 1)
+            if p < 0:
+                break
+            for nm, a, vs, ro, rs in xbe.SECS:
+                if ro <= p < ro + min(vs, rs) and nm != '.XTLID':
+                    k = a + p - ro
+                    import bisect
+                    i = bisect.bisect_right(xbe.ORDER, k) - 1
+                    f = xbe.ORDER[i] if i >= 0 else None
+                    code = f is not None and k < f + xbe.ROWS[f]['n']
+                    cache[va] = bool(TAKE.search(xbe.D[p - 8:p])) if code else k % 4 == 0
+    return cache[va]
 
 
 def stub_obj(funcs, datas, pins):
@@ -139,7 +163,7 @@ def build(path, text, tmp):
             n = a or b
             if n not in miss and n not in funcs and n not in datas:
                 miss.append(n)
-        if round_ == 0 and os.path.exists(mp):  # functions that code of another owner calls keep the standard convention
+        if round_ == 0 and os.path.exists(mp) and '@nopin' not in text:  # functions that code of another owner calls keep the standard convention
             R = Referee.__new__(Referee)
             R.local, R.lenient = symbols_in(text), False
             free = set(FREE.findall(text))
@@ -147,7 +171,8 @@ def build(path, text, tmp):
                 m = re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8}) f', l)
                 if m and m[1] not in funcs and m[1] not in pins:
                     v = R.address(m[1])
-                    if v in xbe.ROWS and f'{v:x}' not in free and any(xbe.ROWS[c]['owner'] != xbe.ROWS[v]['owner'] for c in listing.callers(v)):
+                    if v in xbe.ROWS and f'{v:x}' not in free and (taken(v) if '@taken' in text else
+                                                                   any(xbe.ROWS[c]['owner'] != xbe.ROWS[v]['owner'] for c in listing.callers(v))):
                         pins.append(m[1])
                         miss = miss or [None]
         if not miss:
@@ -196,7 +221,7 @@ class LtcgReferee:
                 out[v] = (n, a)
         return out
 
-    def target(self, ours, theirs, size_hint=4):
+    def target(self, ours, theirs, size_hint=4, depth=0):
         n, o = self.where(ours)
         if n is not None:
             v = self.address(n)
@@ -207,7 +232,15 @@ class LtcgReferee:
         a, b = self.i.rd(ours, 64), xbe.rd(theirs, 64)
         z = a.find(b'\0')
         need = max(size_hint, z + 1 if z >= 4 and listing.printable(a[:z]) else 0)
-        if a[:need] == b[:need] and a:
+        ok = bool(a)
+        for k in range(0, need, 4):
+            if ours + k in self.i.rel:  # a pointer in the data: follow it
+                x, y = struct.unpack_from('<I', a, k)[0], struct.unpack_from('<I', b, k)[0]
+                if depth > 3 or self.target(x, y, 4, depth + 1):
+                    ok = False
+            elif a[k:min(k + 4, need)] != b[k:min(k + 4, need)]:
+                ok = False
+        if ok:
             return None
         return f'{n}+{o:x} ({a[:need].hex()}) differs from retail\'s data_{theirs:06x} ({b[:need].hex()})'
 
@@ -232,6 +265,20 @@ class LtcgReferee:
             k += i.size
         return out
 
+    def widths(self, a, n):
+        """how many bytes the instruction at each absolute operand reads there"""
+        out, k, code = {}, 0, self.i.rd(a, n)
+        while k < n:
+            i = next(listing.MD.disasm(code[k:k + 16], a + k, 1), None)
+            if i is None:
+                k += 1
+                continue
+            for op in i.operands:
+                if op.type == 3 and i.disp_offset and a + k + i.disp_offset in self.i.rel:
+                    out[k + i.disp_offset] = op.size
+            k += i.size
+        return out
+
     def size(self, a):
         import bisect
         k = bisect.bisect_right(self.i.sorted, a)
@@ -252,12 +299,13 @@ class LtcgReferee:
         if bad:
             return ('bytes' if m == n else 'size'), f'code: bytes differ at +{bad[0]:x} ({len(bad)} bytes)' + (f'; {m} bytes, retail {n}' if m != n else '')
         errs = []
+        width = self.widths(a, n)
         for o, kind, x, t in rel:
             if a <= x < a + n and va <= t < va + n:
                 if x - a != t - va:
                     errs.append(f'+{o:x}: label')
                 continue
-            e = self.target(x, t)
+            e = self.target(x, t, width.get(o, 4))
             if e:
                 errs.append(f'+{o:x}: {e}')
         return ('targets', '; '.join(errs[:6])) if errs else None
