@@ -572,8 +572,8 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 chosen:
 		if (part != 0)
 		{
-			left = width - part;
 			at = data_484b10(part, from_x);
+			left = width - part;
 		}
 		fast = (left >> 2) & (~data_484b2c >> 2);
 		even = left - (fast << 2);
@@ -596,7 +596,7 @@ chosen:
 		TO = TO_2 + rest;
 		TO_2 = TO + pitch;
 	}
-	if (last >= row_y)
+	if (row_y <= last)
 		data_484b30(from_x, width);
 	if (data_5637dc)
 		__asm emms

@@ -702,10 +702,16 @@ void prvDecodeFcbIndex(short code, short tracks, short pulses, short *positions,
 		a = (code >> bits) & (tracks - 1);
 		positions[0] = a;
 		sign = code >> (bits * 2) == 1 ? 1 : -1;
-		signs[0] = sign;
 		if (a < b)
-			sign = -sign;
-		signs[1] = sign;
+		{
+			signs[0] = sign;
+			signs[1] = -sign;
+		}
+		else
+		{
+			signs[0] = sign;
+			signs[1] = sign;
+		}
 	}
 	else
 	{

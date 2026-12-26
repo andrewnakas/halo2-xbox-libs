@@ -24,6 +24,8 @@ Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
 Ready scripts for stubborn functions (run with `../.venv/bin/python`, from `tools/`):
 - `from var import run; run('src/x/y.cpp', 0x3a174c, [(old_text, [new_1, new_2]), ...])`: all combinations of the replacements, sorted by
   wrong rows (`write=True` keeps the best). Write a few lines with your ideas instead of trying them one by one.
+- `tools/lane/evolve.py GEN.py SECONDS [JOBS]`: hill climbing over whole bodies written by a generator `gen(R)`, where `R([a, b, c])` picks one spelling
+  (examples g_bc9e.py, g_93b3.py). For functions with many independent choices this beats everything else.
 - `order.py FILE VA`: which pieces of retail stand where in ours (block order problems). `gram.py FILE VA`: distance that ignores block order.
 - `flip.py FILE VA SECONDS SEED`: tries `break` / `goto done` / fall-through at every exit of a task state machine.
 

@@ -1119,21 +1119,24 @@ __forceinline const s_title_key *find_title_key()
 void *__stdcall function_3c9a23(dword flags)
 {
 	const s_title_key *key = find_title_key();
+	s_title_hash *hash;
 	if (key == 0)
 	{
 		SetLastError(0x15);
-		return (void *)-1;
+		goto failed;
 	}
-	s_title_hash *hash = (s_title_hash *)LocalAlloc(0, sizeof(s_title_hash));
+	hash = (s_title_hash *)LocalAlloc(0, sizeof(s_title_hash));
 	if (hash == 0)
 	{
 		SetLastError(8);
-		return (void *)-1;
+		goto failed;
 	}
 	hash->flags = flags;
 	hash->key = key->key;
 	function_2d6f90(hash->context);
 	return hash;
+failed:
+	return (void *)-1;
 }
 
 __forceinline bool has_title_key()

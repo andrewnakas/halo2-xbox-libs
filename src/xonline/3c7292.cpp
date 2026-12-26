@@ -294,7 +294,7 @@ struct c_client
 	HRESULT function_3b99e0(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request);
 	HRESULT function_3ba40f(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
 	void function_3ba6a3(word *length, char *out, const wchar *text);
-	HRESULT function_3bec86(void *file, long (__stdcall *compare)(const wchar *, const wchar *));
+	HRESULT function_3bec86(void *file, long (__stdcall *compare)(const void *, const void *));
 	void function_3bf685(void *file);
 	HRESULT function_3c048b(void *file, s_query *query);
 	HRESULT function_3c04ed(void *file, s_query *query);
@@ -1179,18 +1179,18 @@ void c_client::function_3c8489(s_resolve_task *task)
 }
 
 // is the first name the beginning of the second one, up to a point
-long __stdcall function_3c8536(const wchar *name, const wchar *prefix)
+long __stdcall function_3c8536(const void *a, const void *b)
 {
-	dword length = wcslen(name);
-	if (wcslen(prefix) > length)
+	const wchar *name = (const wchar *)a;
+	const wchar *prefix = (const wchar *)b;
+	if (wcslen(prefix) > wcslen(name))
 		return 0;
 	while (*prefix != 0)
 	{
 		if (towlower(*name++) != towlower(*prefix++))
 			return 0;
 	}
-	wchar last = *name;
-	if (last != 0 && last != '.')
+	if (*name != 0 && *name != '.')
 		return 0;
 	return 1;
 }
