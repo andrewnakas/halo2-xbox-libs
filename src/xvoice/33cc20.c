@@ -5,10 +5,11 @@
 void *__cdecl memcpy(void *, const void *, unsigned int);
 extern float data_418874[12];
 
-void NellyFadeSC(s_nelly_fade *fade, s_nelly_params *p0)
+void NellyFadeSC(s_nelly_fade *fade, s_nelly_params *frame)
 {
-	s_nelly_params *params = p0;
-	int n; float f;
+	s_nelly_params *params = frame;
+	float excess;
+
 	if (fade->field_0 == 0)
 	{
 		params->gain = fade->gain;
@@ -30,12 +31,12 @@ void NellyFadeSC(s_nelly_fade *fade, s_nelly_params *p0)
 		fade->field_10 = 1;
 	if (fade->field_10 > 0)
 	{
-		fade->field_10 = fade->field_10 - 1;
+		fade->field_10--;
 		if (params->gain > fade->gain)
 		{
-			f = params->gain - fade->gain;
-			f *= 1.0f - fade->field_10;
-			params->gain = f + fade->gain;
+			excess = params->gain - fade->gain;
+			excess *= 1.0f - fade->field_10;
+			params->gain = excess + fade->gain;
 		}
 	}
 	fade->field_4 = fade->field_0;

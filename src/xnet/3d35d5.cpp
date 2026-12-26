@@ -346,8 +346,6 @@ long c_stack::function_3d3b16(long address, long ids_in, long handle)
 	irql.lower();
 }
 
-struct s_changes { byte bits[4]; };
-
 long c_stack::function_3d3c01(const qword *ids)
 {
 	long result;

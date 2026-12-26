@@ -478,9 +478,15 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 			}
 		}
 		if (task->length + 1 == task->size)
+		{
 			result = 0x1500f0;
+			/*X0*/
+		}
 		else
+		{
 			result = function_3c8bc4(task->path, &task->length);
+			/*X1*/
+		}
 	}
 	else
 	{
@@ -502,9 +508,13 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->length--;
 					task->path[task->length] = 0;
 					task->flags |= 0x40000000;
+					/*X2*/
 				}
 				else
+				{
 					result = HRESULT_FROM_WIN32(error);
+					/*X3*/
+				}
 				goto done;
 			}
 		}
@@ -520,8 +530,14 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->length--;
 					task->path[task->length] = 0;
 					task->flags |= 0x40000000;
+					/*X4*/
 				}
-				else if (strlen(task->name) + task->length < task->capacity)
+				else if (strlen(task->name) + task->length >= task->capacity)
+				{
+					result = 0x8007007a;
+					/*X5*/
+				}
+				else
 				{
 					strcpy(task->path + task->length, task->name);
 					task->length += task->name_length;
@@ -530,12 +546,14 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->path[task->length] = 0;
 					task->name[0] = 0;
 					task->name_length = 0;
+					/*X6*/
 				}
-				else
-					result = 0x8007007a;
 			}
 			else
+			{
 				result = HRESULT_FROM_WIN32(GetLastError());
+				/*X7*/
+			}
 			goto done;
 		}
 		if (found.attributes & 0x10)
@@ -562,20 +580,21 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					lstrcpynA(task->name, found.name, 0x200);
 			}
 		}
+		else if (strlen(found.name) + task->length >= task->capacity)
+		{
+			result = 0x8007007a;
+			/*X8*/
+		}
 		else
 		{
-			if (strlen(found.name) + task->length >= task->capacity)
-			{
-				result = 0x8007007a;
-				goto done;
-			}
 			strcpy(task->path + task->length, found.name);
 			if (!function_3c8d39(&task->kept_files, task->path) && !DeleteFileA(task->path))
 			{
 				result = HRESULT_FROM_WIN32(GetLastError());
-				goto done;
+				/*X9*/
 			}
-			task->path[task->length] = 0;
+			else
+				task->path[task->length] = 0;
 		}
 	}
 done:
@@ -607,30 +626,25 @@ HRESULT c_client::function_3c904d(s_folder_task *task)
 		else if (!FindNextFileA(task->find, &found))
 		{
 			error = GetLastError();
-			if (error != 0x12)
+			if (error == 0x12)
 			{
-				result = HRESULT_FROM_WIN32(error);
+no_more:
+				if (task->next_task != 0)
+				{
+					result = function_3b065b(task->next_task);
+					if (result == 0)
+						goto done;
+					if (FAILED(result))
+						goto done;
+				}
+				result = 0x1500f0;
 				goto done;
 			}
-no_more:
-			if (task->next_task != 0)
-			{
-				result = function_3b065b(task->next_task);
-				if (result == 0)
-					goto done;
-				if (FAILED(result))
-					goto done;
-			}
-			result = 0x1500f0;
+			result = HRESULT_FROM_WIN32(error);
 			goto done;
 		}
 		long folder = (found.attributes >> 4) & 1;
-		if (folder)
-		{
-			if (!(task->flags & 2))
-				goto done;
-		}
-		else if (!(task->flags & 1))
+		if (!((folder && (task->flags & 2)) || (!folder && (task->flags & 1))))
 			goto done;
 		task->size = strlen(found.name);
 		if (task->size >= task->capacity)
@@ -768,40 +782,40 @@ HRESULT c_client::function_3c92c3(s_walk_task *task)
 	else if (!FindNextFileA(*find, &task->found))
 	{
 		error = GetLastError();
-		if (error != 0x12)
+		if (error == 0x12)
 		{
-			result = HRESULT_FROM_WIN32(GetLastError());
-			goto failed;
-		}
-		CloseHandle(*find);
-		*find = (void *)-1;
+			CloseHandle(*find);
+			*find = (void *)-1;
 up:
-		if (depth == 0)
-		{
-			task->state = 3;
-			return 0;
-		}
-		task->length--;
-		task->depth = depth - 1;
-		task->path[task->length] = 0;
-		result = function_3c8bc4(task->path, &task->length);
-		if (FAILED(result))
-			goto failed;
-		task->path[task->length] = '\\';
-		task->length++;
-		task->path[task->length] = 0;
-		if (task->target != 0)
-		{
-			task->target_length--;
-			task->target[task->target_length] = 0;
-			result = function_3c8bc4(task->target, &task->target_length);
+			if (depth == 0)
+			{
+				task->state = 3;
+				return 0;
+			}
+			task->depth = depth - 1;
+			task->length--;
+			task->path[task->length] = 0;
+			result = function_3c8bc4(task->path, &task->length);
 			if (FAILED(result))
 				goto failed;
-			task->target[task->target_length] = '\\';
-			task->target_length++;
-			task->target[task->target_length] = 0;
+			task->path[task->length] = '\\';
+			task->length++;
+			task->path[task->length] = 0;
+			if (task->target != 0)
+			{
+				task->target_length--;
+				task->target[task->target_length] = 0;
+				result = function_3c8bc4(task->target, &task->target_length);
+				if (FAILED(result))
+					goto failed;
+				task->target[task->target_length] = '\\';
+				task->target_length++;
+				task->target[task->target_length] = 0;
+			}
+			return 0;
 		}
-		return 0;
+		result = HRESULT_FROM_WIN32(GetLastError());
+		goto failed;
 	}
 	{
 		dword length = strlen(task->found.name);
@@ -950,8 +964,8 @@ HRESULT c_client::function_3c95f7(char *path, char *target, dword capacity, dwor
 HRESULT c_client::function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash)
 {
 	hash->size = size;
-	hash->done = 0;
 	hash->flags = plain;
+	hash->done = 0;
 	hash->key = key;
 	hash->key_size = key_size;
 	memcpy(hash->digest, digest->hash, sizeof(hash->digest));

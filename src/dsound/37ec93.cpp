@@ -463,7 +463,8 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 	{
 		dword length;
 		dword address = function_384588(data + written, size - written < most ? size - written : most, 0, &length);
-		dword samples = whole_1(this, &length);
+		long samples = function_37f425(length);
+		length = function_37f43e(samples);
 		if (!samples)
 			break;
 		dword step = settings->format.bits * 2 / 8;
@@ -473,6 +474,7 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 			put_3((number + voices[i] * 2) * 16 + to->count, address, field_84, samples);
 			address += step;
 		}
+		#undef samples
 		written += length;
 		to->bytes += length;
 		to->count++;

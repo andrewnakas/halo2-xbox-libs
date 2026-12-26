@@ -364,3 +364,18 @@
 - A push of a member moved behind stores of other members = the last store goes through a pointer to the member, `qword *to = &body->owner; *to = id;` (3af467).
 - `x == K ? A : B` and `x != K ? B : A` differ: `sete; dec; and; add` belongs to the constant that is NOT chosen by the `sete` (3b1c78).
 - A 2-bit flag read by `mov al,[m]` instead of `mov eax,[m]` = the bit field has type `byte` (3b177c).
+- `fld a; fmul b; fld c; fmul d; faddp` in an order that no order of the sum in the source gives = parentheses around the product that comes first: `(s * a) + c * b`; without them float sums are sorted by the compiler (33dc2e, 33ffbb). `(1.0f / a) * b` keeps the division that `1.0f / a * b` folds into `b / a` (33f70f).
+- Two divisions by one float variable become one `fld1; fdiv` and two `fmul`; retail with `fdiv [m]` twice = the divisor is an int (`x / n`, `y / n`), or each quotient is cast: `(float)((float)a / total)` (33e311, 3409e7).
+- An x87 value that is copied instead of used up (`fld st(0); fmul st(1); fstp st(1)`, `fdiv st(1); fstp st(1)`) = the result is cast, `(float)(x * x)` (33e163, 33f1f3), or the expression stands in the source twice and has no variable: `1.0f / count` written at both places (33f5bb), `(left >> 3)` as `mov [t],r; sar [t],3; fild [t]` (33fe5c).
+- `push N; pop ecx; ..; dec ecx; jne` with moving pointers where ours counts up and compares = the loop index is `short` (340de2, 34193a).
+- /O2: a loop of two turns over a two-element array is unrolled. `movzx a; movzx c; movzx b; add; lea` = `for (i = 0; i < 2; i++) sum += v[i];`, which no order of a written sum gives (33cad0, 33cb70); the same for copying and clearing two fields (33cfb0).
+- A search loop that jumps past the block behind it without comparing the index again = a flag, `all = 1; for (..) if (..) { all = 0; break; } if (all) ..` (33f910, 33ffbb).
+- The body of a test placed between `je body` of one condition and the inverted jump of the next = not `if (a || b) X else if (c) Y` but X written twice: `if (a) X else if (b) X else if (c) Y` (33ffbb).
+- Ours keeps a float constant on the x87 stack and spills variables, retail loads the constant each time and keeps the variables = the code behind an if/else chain is written in every branch (33e9a1: the names of the variables count four times).
+- A bool as `cmp; sete` whose operands are computed in the other order = `if (a == b) ok = 1; else ok = 0;` instead of `ok = a == b;` (33d5a1).
+- A counter that retail reads from its slot at every use although registers are free, `or [m],-1` at the start = it is used through `volatile int *slot = &counter;` in the loop only (33f2e8).
+- `mov eax,[p]; ..; mov [p],eax` that stores a parameter to its own slot = `int current = p;`, a variable of its own for the rest of the function; the order of the start values is the order of the declarations (33fab3).
+- C with `__asm` blocks: variables named in a block live in memory, x87 constants are loaded again behind it; a loop without a test in front (`fldz; mov ecx,[n]; fld; fmul; add; add; faddp; dec; jne`) is such a block (33e42e).
+- A value of `a[n]` that retail loads before the index of the store, `mov edx,[ebp+eax*4-5c]; mov ecx,[esi+c]; mov [esi+ecx*4+10],edx`, ours after it: `const long *const &number = &added.numbers[n]; list[count] = *number;` (3ab2b5).
+- Two loops in different blocks whose `word` counters share a slot in retail = one counter declared at the top of the function (3ab2b5: 10 rows).
+- `push K; pop eax; ...; push eax` for a constant used once: still open (3adde5); `const dword &part = size - 0x100;` with `size` constant gives all registers of the function, but computes the value from memory.

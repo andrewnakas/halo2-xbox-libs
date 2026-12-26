@@ -294,11 +294,11 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 		byte *state = protocol == 0x21c0 ? &ppp_link : &ppp_ip;
 		if (*state == 0)
 			return;
-		size -= 4;
+		dword data_size = size - 4;
 		long unknown = 0;
 		long other = 0;
 		byte *option = message->data;
-		dword left = size;
+		dword left = data_size;
 		while (left > 0)
 		{
 			if (left < 2)
@@ -324,7 +324,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 			if (!unknown && !other)
 			{
 				option = message->data;
-				left = size;
+				left = data_size;
 				while (left > 0)
 				{
 					byte option_size = option[1];
@@ -333,7 +333,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 					left -= option_size;
 				}
 				link_state |= 0x8000;
-				function_3da1ad(protocol, 2, message->id, message->data, size, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+				function_3da1ad(protocol, 2, message->id, message->data, data_size, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 				if (*state == 4)
 					return;
 				if (*state == 2)
@@ -349,7 +349,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 				if (*state == 4)
 					return;
 				option = message->data;
-				left = size;
+				left = data_size;
 				if (unknown)
 				{
 					byte *out = message->data;
@@ -397,7 +397,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 			ppp_id = ppp_next_id++;
 			state_tries = 0;
 			option = message->data;
-			left = size;
+			left = data_size;
 			while (left > 0)
 			{
 				byte option_size = option[1];
@@ -528,49 +528,60 @@ void c_stack::function_3dbbe6(s_timer *timer)
 			function_3da4de(4, 0);
 		break;
 	case 2:
-		if (state_tries < parameters.ask_tries)
-			goto again;
-		if (field_908[0].value != 0)
-			function_3da4de(3, 0);
-		else if (state_flags & 0x40)
-			function_3da4de(5, 0);
+		if (state_tries >= parameters.ask_tries)
+		{
+			if (field_908[0].value != 0)
+				function_3da4de(3, 0);
+			else if (state_flags & 0x40)
+				function_3da4de(5, 0);
+			else
+				function_3da4de(4, 0);
+		}
 		else
-			function_3da4de(4, 0);
+			goto again;
 		break;
 	case 3:
-		if (state_tries < parameters.ask_tries)
+		if (state_tries >= parameters.ask_tries)
+		{
+			link_state |= 0x80001000;
+			function_3da4de(state_flags & 0x40 ? 5 : 4, 0);
+		}
+		else
 			goto again;
-		link_state |= 0x80001000;
-		function_3da4de(state_flags & 0x40 ? 5 : 4, 0);
 		break;
 	case 4:
-		if (state_tries < parameters.inform_tries)
+		if (state_tries >= parameters.inform_tries)
+			function_3da4de(5, 0);
+		else
 			goto again;
-		function_3da4de(5, 0);
 		break;
 	case 6:
 		function_3da4de(state_flags & 0x10 ? 7 : 9, 0);
 		break;
 	case 8:
-		if (state_tries < parameters.reboot_tries)
+		if (state_tries >= parameters.reboot_tries)
+			function_3da4de(9, 0);
+		else
 			goto again;
-		function_3da4de(9, 0);
 		break;
 	case 9:
-		if (state_tries < parameters.offer_tries)
-			goto again;
-		if (state_flags & 0x10)
+		if (state_tries >= parameters.offer_tries)
 		{
-			link_state |= 0x800;
-			function_3da4de(0xc, 0);
+			if (state_flags & 0x10)
+			{
+				link_state |= 0x800;
+				function_3da4de(0xc, 0);
+			}
+			else if (parameters.field_5 & 4)
+				function_3da4de(0x17, 0);
+			else
+			{
+				link_state |= 0xc0000000;
+				function_3da4de(0, 0);
+			}
 		}
-		else if (parameters.field_5 & 4)
-			function_3da4de(0x17, 0);
 		else
-		{
-			link_state |= 0xc0000000;
-			function_3da4de(0, 0);
-		}
+			goto again;
 		break;
 	case 0xa:
 		if (state_tries >= parameters.request_tries)
@@ -580,31 +591,37 @@ void c_stack::function_3dbbe6(s_timer *timer)
 			function_3da4de(9, 0);
 		}
 		else
+		{
 again:
 			function_3da4de(online_state, 1);
+		}
 		break;
 	case 7:
-		if ((state_flags & 1) && state_tries < parameters.ask_tries)
+		if (!(state_flags & 1) || state_tries >= parameters.ask_tries)
+			function_3da4de(8, 0);
+		else
 			goto again;
-		function_3da4de(8, 0);
 		break;
 	case 0xb:
-		if ((state_flags & 1) && state_tries < parameters.ask_tries)
+		if (!(state_flags & 1) || state_tries >= parameters.ask_tries)
+			function_3da4de(0xc, 0);
+		else
 			goto again;
-		function_3da4de(0xc, 0);
 		break;
 	case 0xc:
 		function_3da4de(0xd, 0);
 		break;
 	case 0xd:
-		if (time < lease_start + rebind_time * 5)
+		if (time >= lease_start + rebind_time * 5)
+			function_3da4de(0xe, 0);
+		else
 			goto again;
-		function_3da4de(0xe, 0);
 		break;
 	case 0xe:
-		if (time < lease_start + lease_time * 5)
+		if (time >= lease_start + lease_time * 5)
+			function_3db0a1(0);
+		else
 			goto again;
-		function_3db0a1(0);
 		break;
 	case 0xf:
 		state_flags &= ~0x10;
@@ -616,17 +633,21 @@ again:
 		function_3da86a(0x11);
 		break;
 	case 0x11:
-		if (state_tries < parameters.ppp_find_tries)
-			goto again;
-		if (!(state_flags & 4) || ppp_offers->count == 0)
-			function_3db0a1(0xc0000000);
+		if (state_tries >= parameters.ppp_find_tries)
+		{
+			if (!(state_flags & 4) || ppp_offers->count == 0)
+				function_3db0a1(0xc0000000);
+			else
+				function_3da4de(0, 0);
+		}
 		else
-			function_3da4de(0, 0);
+			goto again;
 		break;
 	case 0x12:
-		if (state_tries < parameters.ppp_session_tries)
+		if (state_tries >= parameters.ppp_session_tries)
+			function_3da4de(0x11, 0);
+		else
 			goto again;
-		function_3da4de(0x11, 0);
 		break;
 	case 0x13:
 	case 0x14:
@@ -656,14 +677,16 @@ again:
 		function_3da4de(0x18, 0);
 		break;
 	case 0x18:
-		if (state_tries < parameters.guess_tries)
+		if (state_tries >= parameters.guess_tries)
+			function_3da4de(0x19, 0);
+		else
 			goto again;
-		function_3da4de(0x19, 0);
 		break;
 	case 0x19:
-		if (state_tries < parameters.guess_tries)
+		if (state_tries >= parameters.guess_tries)
+			function_3da4de(0x1b, 0);
+		else
 			goto again;
-		function_3da4de(0x1b, 0);
 		break;
 	case 0x1a:
 		function_3da4de(0x18, 0);

@@ -17,7 +17,8 @@ void dspSmoothEnergy(s_wmav_pcp *pcp, float energy)
 {
 	int limit, i, count;
 	float ratio, old, difference, value;
-	double share; float weight;
+	double share;
+	float weight;
 
 	ratio = (float)pcp->field_4 / pcp->field_6;
 	pcp->field_40++;
@@ -543,40 +544,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-	found = type;
-	last_energy = *energy;
-	if (type != 0)
-		hangover = 6;
-	else
-	{
-		if (active_count < 3)
-			hangover = 0;
-		else
-			hangover = old_hangover;
-		hangover--;
-		if (hangover <= 0)
-			hangover = 0;
+		found = type;
+		last_energy = *energy;
+		if (type != 0)
+			hangover = 6;
 		else
 		{
-			if (*energy < factor * range + noise)
-				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
-				type = 2;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->field_58 > 2.0f)
-				type = 3;
+			if (active_count < 3)
+				hangover = 0;
 			else
-				type = 1;
+				hangover = old_hangover;
+			hangover--;
+			if (hangover <= 0)
+				hangover = 0;
+			else
+			{
+				if (*energy < factor * range + noise)
+					type = 1;
+				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+					type = 1;
+				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+					type = 2;
+				else if (fabs(last_energy - *energy) > 25.0)
+					type = 3;
+				else if (sub->field_58 > 2.0f)
+					type = 3;
+				else
+					type = 1;
+			}
 		}
-	}
-	sub->type = type;
-	if (found != 0)
-		active_count++;
-	else
-		active_count = 0;
+		sub->type = type;
+		if (found != 0)
+			active_count++;
+		else
+			active_count = 0;
 	}
 	else if (pcp->samples_per_second == 11025)
 	{
@@ -686,40 +687,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-	found = type;
-	last_energy = *energy;
-	if (type != 0)
-		hangover = 6;
-	else
-	{
-		if (active_count < 3)
-			hangover = 0;
-		else
-			hangover = old_hangover;
-		hangover--;
-		if (hangover <= 0)
-			hangover = 0;
+		found = type;
+		last_energy = *energy;
+		if (type != 0)
+			hangover = 6;
 		else
 		{
-			if (*energy < factor * range + noise)
-				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
-				type = 2;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->field_58 > 2.0f)
-				type = 3;
+			if (active_count < 3)
+				hangover = 0;
 			else
-				type = 1;
+				hangover = old_hangover;
+			hangover--;
+			if (hangover <= 0)
+				hangover = 0;
+			else
+			{
+				if (*energy < factor * range + noise)
+					type = 1;
+				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+					type = 1;
+				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+					type = 2;
+				else if (fabs(last_energy - *energy) > 25.0)
+					type = 3;
+				else if (sub->field_58 > 2.0f)
+					type = 3;
+				else
+					type = 1;
+			}
 		}
-	}
-	sub->type = type;
-	if (found != 0)
-		active_count++;
-	else
-		active_count = 0;
+		sub->type = type;
+		if (found != 0)
+			active_count++;
+		else
+			active_count = 0;
 	}
 	else if (pcp->samples_per_second == 16000)
 	{
@@ -829,40 +830,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-	found = type;
-	last_energy = *energy;
-	if (type != 0)
-		hangover = 6;
-	else
-	{
-		if (active_count < 3)
-			hangover = 0;
-		else
-			hangover = old_hangover;
-		hangover--;
-		if (hangover <= 0)
-			hangover = 0;
+		found = type;
+		last_energy = *energy;
+		if (type != 0)
+			hangover = 6;
 		else
 		{
-			if (*energy < factor * range + noise)
-				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
-				type = 2;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->field_58 > 2.0f)
-				type = 3;
+			if (active_count < 3)
+				hangover = 0;
 			else
-				type = 1;
+				hangover = old_hangover;
+			hangover--;
+			if (hangover <= 0)
+				hangover = 0;
+			else
+			{
+				if (*energy < factor * range + noise)
+					type = 1;
+				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+					type = 1;
+				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+					type = 2;
+				else if (fabs(last_energy - *energy) > 25.0)
+					type = 3;
+				else if (sub->field_58 > 2.0f)
+					type = 3;
+				else
+					type = 1;
+			}
 		}
-	}
-	sub->type = type;
-	if (found != 0)
-		active_count++;
-	else
-		active_count = 0;
+		sub->type = type;
+		if (found != 0)
+			active_count++;
+		else
+			active_count = 0;
 	}
 	else
 	{
@@ -972,40 +973,40 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			else
 				type = 1;
 		}
-	found = type;
-	last_energy = *energy;
-	if (type != 0)
-		hangover = 6;
-	else
-	{
-		if (active_count < 3)
-			hangover = 0;
-		else
-			hangover = old_hangover;
-		hangover--;
-		if (hangover <= 0)
-			hangover = 0;
+		found = type;
+		last_energy = *energy;
+		if (type != 0)
+			hangover = 6;
 		else
 		{
-			if (*energy < factor * range + noise)
-				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
-				type = 2;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->field_58 > 2.0f)
-				type = 3;
+			if (active_count < 3)
+				hangover = 0;
 			else
-				type = 1;
+				hangover = old_hangover;
+			hangover--;
+			if (hangover <= 0)
+				hangover = 0;
+			else
+			{
+				if (*energy < factor * range + noise)
+					type = 1;
+				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+					type = 1;
+				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+					type = 2;
+				else if (fabs(last_energy - *energy) > 25.0)
+					type = 3;
+				else if (sub->field_58 > 2.0f)
+					type = 3;
+				else
+					type = 1;
+			}
 		}
-	}
-	sub->type = type;
-	if (found != 0)
-		active_count++;
-	else
-		active_count = 0;
+		sub->type = type;
+		if (found != 0)
+			active_count++;
+		else
+			active_count = 0;
 	}
 	if (active_count > 500)
 		active_count = 500;

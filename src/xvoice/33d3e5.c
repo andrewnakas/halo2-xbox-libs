@@ -301,59 +301,59 @@ HRESULT prvCheckFormat(s_wmav_format *format)
 
 	if (!prvCheckConfig(&format->samples_per_second, &format->channels, &format->bytes_per_second, &format->field_a, &format->field_18, &format->field_28))
 	{
-	rate = prvGetRateEntry(format->samples_per_second, format->channels, format->bytes_per_second);
-	if (rate == 0)
-		return WMAV_BAD_FORMAT;
-	postfilter = prvGetPostfilterInfo(format->samples_per_second, format->bytes_per_second, format->field_28);
-	if (postfilter == 0)
-		return WMAV_BAD_FORMAT;
-	tree = prvGetSpeechModeTreeInfo(format->samples_per_second, format->bytes_per_second, format->field_28);
-	if (tree == 0)
-		return WMAV_BAD_FORMAT;
-	if (format->field_a == rate->field_4
-		&& format->field_10 == rate->layout->field_0
-		&& format->field_12 == rate->layout->field_2
-		&& format->field_14 == rate->layout->field_4
-		&& format->field_16 == rate->layout->field_6
-		&& format->field_1c == rate->field_14 * format->field_14 * format->field_12 * format->field_10
-		&& format->field_e == 2
-		&& format->field_20 == format->field_18
-		&& format->field_18 <= rate->field_14
-		&& (format->flags & 1) == postfilter->field_8
-		&& ((format->flags >> 1) & 1) == postfilter->field_c
-		&& (word)((format->flags >> 2) & 0xf) == postfilter->field_10
-		&& ((format->flags >> 6) & 1) == postfilter->field_14
-		&& (word)((format->flags >> 7) & 0xf) == postfilter->field_18
-		&& ((format->flags >> 11) & 1) == (dword)(format->field_28 != 1))
-	{
-	analysis = rate->analysis;
-	if (((format->flags >> 12) & 1) == (dword)(analysis->order == 16)
-		&& (word)((format->flags >> 13) & 1) == analysis->field_e
-		&& (word)((format->flags >> 14) & 1) == analysis->field_c
-		&& (word)((format->flags >> 15) & 0xf) == format->field_18
-		&& (format->flags & 0x80000)
-		&& (format->flags & 0x100000)
-		&& (word)((format->flags >> 21) & 7) == postfilter->field_1a)
-	{
-	position = 0;
-	bits[0] = 0;
-	bits[1] = 0;
-	for (i = 0; i < 17; i++)
-	{
-		prvInsertBits((byte *)bits, position, tree->modes[i].field_2, 3);
-		position += 3;
-	}
-	if (format->mode_tree[0] == bits[0]
-		&& format->mode_tree[1] == bits[1]
-		&& format->field_30 == 0)
-	{
-	if (prvBufferSizeBits(format->samples_per_second, format->bytes_per_second, format->field_a, format->field_18 + format->field_20 + 1,
-		format->field_12, 0, format->field_28 == 1, &size))
-		return WMAV_BAD_FORMAT;
-	return format->field_2c != size ? WMAV_FAIL : WMAV_OK;
-	}
-	}
-	}
+		rate = prvGetRateEntry(format->samples_per_second, format->channels, format->bytes_per_second);
+		if (rate == 0)
+			return WMAV_BAD_FORMAT;
+		postfilter = prvGetPostfilterInfo(format->samples_per_second, format->bytes_per_second, format->field_28);
+		if (postfilter == 0)
+			return WMAV_BAD_FORMAT;
+		tree = prvGetSpeechModeTreeInfo(format->samples_per_second, format->bytes_per_second, format->field_28);
+		if (tree == 0)
+			return WMAV_BAD_FORMAT;
+		if (format->field_a == rate->field_4
+			&& format->field_10 == rate->layout->field_0
+			&& format->field_12 == rate->layout->field_2
+			&& format->field_14 == rate->layout->field_4
+			&& format->field_16 == rate->layout->field_6
+			&& format->field_1c == rate->field_14 * format->field_14 * format->field_12 * format->field_10
+			&& format->field_e == 2
+			&& format->field_20 == format->field_18
+			&& format->field_18 <= rate->field_14
+			&& (format->flags & 1) == postfilter->field_8
+			&& ((format->flags >> 1) & 1) == postfilter->field_c
+			&& (word)((format->flags >> 2) & 0xf) == postfilter->field_10
+			&& ((format->flags >> 6) & 1) == postfilter->field_14
+			&& (word)((format->flags >> 7) & 0xf) == postfilter->field_18
+			&& ((format->flags >> 11) & 1) == (dword)(format->field_28 != 1))
+		{
+			analysis = rate->analysis;
+			if (((format->flags >> 12) & 1) == (dword)(analysis->order == 16)
+				&& (word)((format->flags >> 13) & 1) == analysis->field_e
+				&& (word)((format->flags >> 14) & 1) == analysis->field_c
+				&& (word)((format->flags >> 15) & 0xf) == format->field_18
+				&& (format->flags & 0x80000)
+				&& (format->flags & 0x100000)
+				&& (word)((format->flags >> 21) & 7) == postfilter->field_1a)
+			{
+				position = 0;
+				bits[0] = 0;
+				bits[1] = 0;
+				for (i = 0; i < 17; i++)
+				{
+					prvInsertBits((byte *)bits, position, tree->modes[i].field_2, 3);
+					position += 3;
+				}
+				if (format->mode_tree[0] == bits[0]
+					&& format->mode_tree[1] == bits[1]
+					&& format->field_30 == 0)
+				{
+					if (prvBufferSizeBits(format->samples_per_second, format->bytes_per_second, format->field_a, format->field_18 + format->field_20 + 1,
+						format->field_12, 0, format->field_28 == 1, &size))
+						return WMAV_BAD_FORMAT;
+					return format->field_2c != size ? WMAV_FAIL : WMAV_OK;
+				}
+			}
+		}
 	}
 	return WMAV_FAIL;
 }

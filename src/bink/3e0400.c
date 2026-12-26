@@ -434,22 +434,22 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 		goto failed;
 	}
 
-	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
-	local.plane_width = ((header.width + 1) / 2 + 7 & ~7) * 2;
 	local.width = header.width;
-	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
 	local.height = header.height;
 	local.picture_width = header.width;
 	local.picture_height = header.height;
 	local.file_flags = header.flags;
-	local.mask_pitch = local.color_width * 2 / 16;
-	local.plane_height = ((header.height + 1) / 2 + 7 & ~7) * 2;
+	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
+	local.plane_width = local.color_width * 2;
+	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
+	local.plane_height = local.color_height * 2;
+	local.mask_pitch = local.plane_width / 16;
 	local.flags = ((header.flags & 0x20000) | flags) & 0x8fffffff;
 	if (!(header.flags & 0x100000))
 		local.flags &= ~0x100000;
 	if ((flags & 0x70000000) != 0x70000000)
 	{
-		if ((flags & 0x70000000) != 0)
+		if (flags & 0x70000000)
 			local.flags |= flags & 0x70000000;
 		else
 			local.flags |= header.flags & 0x70000000;
@@ -491,8 +491,8 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.largest_frame = header.largest_frame;
 	local.file_rate = header.frame_rate;
 	local.file_rate_divisor = header.frame_rate_divisor;
-	local.mask_size = local.color_width * 2 / 16 * (local.color_height * 2) / 16;
-	local.many_blocks = local.mask_pitch * local.plane_height / 64;
+	local.mask_size = local.plane_width / 16 * (local.color_height * 2) / 16;
+	local.many_blocks = local.mask_pitch * (local.color_height * 2) / 16 / 4;
 	local.history_count = (header.frame_rate + header.frame_rate_divisor / 2) / header.frame_rate_divisor;
 	if (local.history_count == 0)
 		local.history_count = 1;

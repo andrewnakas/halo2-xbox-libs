@@ -284,7 +284,8 @@ void __stdcall function_38b555(s_codec *codec)
 					edges[11] = 90;
 					edges[12] = 128;
 				}
-				else is_known = 0;
+				else
+					is_known = 0;
 			}
 			else if (codec->sample_rate >= 32000)
 			{
@@ -342,7 +343,8 @@ void __stdcall function_38b555(s_codec *codec)
 					edges[10] = 124;
 					edges[11] = 128;
 				}
-				else is_known = 0;
+				else
+					is_known = 0;
 			}
 			else if (codec->sample_rate >= 22050)
 			{
@@ -378,9 +380,11 @@ void __stdcall function_38b555(s_codec *codec)
 					edges[9] = 110;
 					edges[10] = 128;
 				}
-				else is_known = 0;
+				else
+					is_known = 0;
 			}
-			else is_known = 0;
+			else
+				is_known = 0;
 			if (is_known == 0)
 			{
 				n = 1;
@@ -428,9 +432,9 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 	long position = channel->position;
 	short *out = to;
 	long end = position + *count;
-	float next_sine, next_cosine, value3, value, value2;
+	float next_sine, next_cosine, value;
 	double wide;
-	long i, done, left, signs, sample, n;
+	long done, left, signs, high, sample, n;
 	short *bits;
 
 	*count = 0;
@@ -447,34 +451,33 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 		for (; position < n; position++)
 		{
 			is_changed = 1;
-				if (left == 0)
-				{
-					signs = *bits++;
-					left = 16;
-				}
-				wide = -sine;
-				value2 = (float)wide;
-				wide = value2 * *spectrum++;
-				value3 = (float)wide;
-				sample = *overlap | (signs & 0x8000 ? 0xffff0000 : 0);
-				signs <<= 1;
-				left--;
-				value = (float)(value3 + sample);
-				sample = round_float(value);
-				if (sample < -32768)
-					sample = -32768;
-				else if (sample > 32767)
-					sample = 32767;
-				*out = (short)sample;
-				overlap += channels;
-				out += channels;
-				(*count)++;
-				next_sine = cosine * step; next_sine += old_sine;
-				next_cosine = (float)(step * (double)sine); next_cosine = old_cosine - next_cosine;
-				old_sine = sine;
-				sine = next_sine;
-				old_cosine = cosine;
-				cosine = next_cosine;
+			if (left == 0)
+			{
+				signs = *bits++;
+				left = 16;
+			}
+			high = signs & 0x8000 ? 0xffff0000 : 0;
+			signs <<= 1;
+			left--;
+			wide = -sine;
+			value = (float)wide * *spectrum++ + (*overlap | high);
+			sample = round_float(value);
+			if (sample < -32768)
+				sample = -32768;
+			else if (sample > 32767)
+				sample = 32767;
+			*out = (short)sample;
+			overlap += channels;
+			out += channels;
+			(*count)++;
+			next_sine = cosine * step;
+			next_sine += old_sine;
+			next_cosine = (float)(step * (double)sine);
+			next_cosine = old_cosine - next_cosine;
+			old_sine = sine;
+			sine = next_sine;
+			old_cosine = cosine;
+			cosine = next_cosine;
 		}
 	}
 	if (position < middle)
@@ -483,29 +486,32 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 		for (; position < n; position++)
 		{
 			is_changed = 1;
-				if (left == 0)
-				{
-					signs = *bits++;
-					left = 16;
-				}
-				value = (float)((long)(*overlap | (signs & 0x8000 ? 0xffff0000 : 0)) + sine * *--spectrum);
-				signs <<= 1;
-				left--;
-				sample = round_float(value);
-				if (sample < -32768)
-					sample = -32768;
-				else if (sample > 32767)
-					sample = 32767;
-				*out = (short)sample;
-				overlap += channels;
-				out += channels;
-				(*count)++;
-				next_sine = cosine * step; next_sine += old_sine;
-				next_cosine = (float)(step * (double)sine); next_cosine = old_cosine - next_cosine;
-				old_sine = sine;
-				sine = next_sine;
-				old_cosine = cosine;
-				cosine = next_cosine;
+			if (left == 0)
+			{
+				signs = *bits++;
+				left = 16;
+			}
+			high = signs & 0x8000 ? 0xffff0000 : 0;
+			signs <<= 1;
+			left--;
+			value = (*overlap | high) + sine * *--spectrum;
+			sample = round_float(value);
+			if (sample < -32768)
+				sample = -32768;
+			else if (sample > 32767)
+				sample = 32767;
+			*out = (short)sample;
+			overlap += channels;
+			out += channels;
+			(*count)++;
+			next_sine = cosine * step;
+			next_sine += old_sine;
+			next_cosine = (float)(step * (double)sine);
+			next_cosine = old_cosine - next_cosine;
+			old_sine = sine;
+			sine = next_sine;
+			old_cosine = cosine;
+			cosine = next_cosine;
 		}
 	}
 	if (position < last)
@@ -513,15 +519,15 @@ long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, sh
 		n = last < end ? last : end;
 		for (; position < n; position++)
 		{
-				spectrum--; value = *spectrum;
-				sample = round_float(value);
-				if (sample < -32768)
-					sample = -32768;
-				else if (sample > 32767)
-					sample = 32767;
-				*out = (short)sample;
-				out += channels;
-				(*count)++;
+			value = *--spectrum;
+			sample = round_float(value);
+			if (sample < -32768)
+				sample = -32768;
+			else if (sample > 32767)
+				sample = 32767;
+			*out = (short)sample;
+			out += channels;
+			(*count)++;
 		}
 	}
 	if (left != 0)

@@ -3,8 +3,6 @@
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-#define SAMPLE ((signs >> 15) & 0xffff0000 | *overlap)
-
 #define PUT_SAMPLE \
 		sample = round_float(value); \
 		if (sample < -32768) \
@@ -15,10 +13,9 @@
 
 #define FADE_IN \
 	{ \
-		sample = SAMPLE; \
+		high = (signs >> 15) & 0xffff0000; \
 		signs <<= 1; \
-		value = *spectrum++ * *window++; \
-		value += sample; \
+		value = *spectrum++ * *window++ + (*overlap | high); \
 		PUT_SAMPLE \
 		overlap += channels; \
 		to += channels; \
@@ -26,10 +23,9 @@
 
 #define FADE_BACK \
 	{ \
-		sample = SAMPLE; \
+		high = (signs >> 15) & 0xffff0000; \
 		signs <<= 1; \
-		value = *--spectrum * *window++; \
-		value += sample; \
+		value = *--spectrum * *window++ + (*overlap | high); \
 		PUT_SAMPLE \
 		overlap += channels; \
 		to += channels; \
@@ -49,7 +45,7 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 	long end = *count + position;
 	word *overlap = (word *)channel->field_48;
 	word *bits;
-	long done, left, signs, sample, n, i, rest;
+	long done, left, signs, high, sample, n, i, rest;
 	float value;
 
 	window = codec->window;
@@ -108,9 +104,7 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 		n = last < end ? last : end;
 		if (position < n)
 		{
-			n -= position;
-			position += n;
-			for (i = n; i > 0; i--)
+			for (; position < n; position++)
 			{
 				value = *--spectrum;
 				PUT_SAMPLE

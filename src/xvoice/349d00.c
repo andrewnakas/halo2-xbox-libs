@@ -9,10 +9,7 @@ void ScaleAndCompress(const float *in, int count, float scale, float *out);
 void NellySquareLawPeaks(float *heights, float *frequencies, int count, float limit, float *peak_heights, float *peak_frequencies, int *peak_count);
 void NellyRefineC0(float pitch, float *heights, float *frequencies, int count, float *, float *refined, float *error);
 
-static __inline float square(float value)
-{
-	return value * value;
-}
+
 
 static __inline int round_to_int(float value)
 {
@@ -74,7 +71,7 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	float old = *pitch;
 	float spacing = 512.0f / old;
 	float limit = old * 0.16796875f;
-	float top, height, height_2, refined, unknown, error, ratio, result;
+	float top, height, value, refined, unknown, error, ratio, result;
 	int number, bins, used, i, k, peak_count;
 
 	number = limit >= 0.0f ? (int)limit : (int)(limit - 1.0f);
@@ -93,19 +90,22 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	if (used > 0)
 	{
 		ippsMinIndx_32f(heights, used, &height, &i);
-		ippsMinIndx_32f(envelope, bins, &height_2, &i);
-		if (height <= height_2)
-			height = height_2;
+		ippsMinIndx_32f(envelope, bins, &value, &i);
+		height = height > value ? height : value;
 		ScaleAndCompress(heights, used, height, heights);
 		ScaleAndCompress(envelope, bins, height, scaled);
 		for (k = 0; k < used; k++)
 		{
-			int at = round_to_int(frequencies[k]);
+			int at;
+
+			value = frequencies[k];
+			at = round_to_int(value);
 
 			if (heights[k] < scaled[at])
 			{
-				ratio = square(heights[k] / scaled[at]);
-				heights[k] = square(ratio) * heights[k];
+				ratio = heights[k] / scaled[at];
+				value = ratio * ratio;
+				heights[k] = value * value * heights[k];
 			}
 		}
 		NellySquareLawPeaks(heights, frequencies, used, 54.4f, peak_heights, peak_frequencies, &peak_count);

@@ -276,13 +276,12 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 	s_endpoint *entry = interval->first;
 	do
 	{
-		if (entry == endpoint)
+		if (endpoint == entry)
 			break;
 		before = entry;
 		entry = entry->next;
 	}
 	while (entry != 0);
-
 	dword address;
 	s_endpoint *after = entry->next;
 	if (after != 0)
@@ -317,13 +316,11 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 		before->next = entry->next;
 		before->next_address = address;
 	}
-
 	interval->own -= bandwidth;
 	byte first, last;
 	if (index == 0)
 	{
-		last = 1;
-		first = 1;
+		first = last = 1;
 	}
 	else
 	{
@@ -336,16 +333,16 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 		for (byte i = first; i <= last; i++)
 			at(host->intervals, i)->above -= endpoint->bandwidth;
 		first *= 2;
-		last = last * 2 + 1;
+		last = (last << 1) + 1;
 	}
-
 	while (index > 1)
 	{
 		byte above = index >> 1;
 		byte other = index ^ 1;
 		long other_load = load(at(host->intervals, other));
-		s_interval *up = at(host->intervals, above);
-		if (load(at(host->intervals, index)) <= other_load)
+		long own_load = load(at(host->intervals, index));
+		s_interval *up = &host->intervals[above];
+		if (own_load <= other_load)
 		{
 			if (other_load == up->below)
 				break;

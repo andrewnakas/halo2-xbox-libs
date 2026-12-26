@@ -438,21 +438,21 @@ HRESULT c_client::function_3acd01(long kind, dword user, const wchar *name, qwor
 	void *signature = XCalculateSignatureBegin(4);
 	if (signature != (void *)-1)
 	{
-	XCalculateSignatureUpdate(signature, data, size);
-	XCalculateSignatureEnd(signature, hash);
-	length = 0x198;
-	result = function_3c7394(kind, 1, user, text, 0, 1, size, size, &time, hash, file, &length);
-	if (FAILED(result))
-		goto failed;
-	dword space = 0x198;
-	if (team)
-		space += 0x54;
-	void *wait = task->wait;
-	result = function_3c7b28(kind, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, wait, function_3c77a3, function_3c791a, 0);
-	if (FAILED(result))
-		goto failed;
-	*out = task;
-	goto done;
+		XCalculateSignatureUpdate(signature, data, size);
+		XCalculateSignatureEnd(signature, hash);
+		length = 0x198;
+		result = function_3c7394(kind, 1, user, text, 0, 1, size, size, &time, hash, file, &length);
+		if (FAILED(result))
+			goto failed;
+		dword space = 0x198;
+		if (team)
+			space += 0x54;
+		void *wait = task->wait;
+		result = function_3c7b28(kind, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, wait, function_3c77a3, function_3c791a, 0);
+		if (FAILED(result))
+			goto failed;
+		*out = task;
+		goto done;
 	}
 	else
 		result = 0x80004005;
@@ -1079,7 +1079,7 @@ HRESULT c_client::function_3adde5(const s_session *session, word seconds, void *
 		result = function_3adbb2(size, 0x100, &c_client::function_3ad8da, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
-			const dword &body_size = 0x1a;
+			const dword &body_size = size - 0x100;
 			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, body_size, 0, address.field_0);
 			if (SUCCEEDED(result))
 			{
