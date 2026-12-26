@@ -75,6 +75,7 @@ struct s_registers          // the graphics chip
 
 struct s_flip { volatile dword pending; dword field_4, field_8; };
 
+struct s_channel;
 struct s_graphics_object { dword handle; word field_4, field_6; dword kind; dword instance; };
 
 struct s_miniport           // the display side of the driver
@@ -147,6 +148,46 @@ struct s_miniport           // the display side of the driver
 	int user_alarm;
 	void (__cdecl *alarm_callback)(void *);
 	void *alarm_context;
+
+	int function_3fe165();
+	int function_3fe005();
+	int function_3fe43d(s_graphics_object *object, s_channel **channel);
+	int function_3fe49b(const s_graphics_object *object);
+	void function_402418(dword channel);
+	void function_3fea5b();
+	int function_3fe190();
+	int function_3fe1d3();
+	int function_3fe254();
+	void function_3fe2f3(dword index);
+	int function_3fe374(dword handle, dword kind, dword address, dword limit, s_graphics_object *object);
+	void function_3fe927(dword *saved);
+	void function_3fe98d(qword time, dword absolute);
+	dword function_3feab0();
+	dword function_3fecc0();
+	dword function_3fed90();
+	dword function_3feea0();
+	dword function_3feff0();
+	void function_3ff240(dword data);
+	void function_3ff548(dword address);
+	void function_3ff5c6(const byte *gamma);
+	void function_3fe4cb();
+	void function_401c33();
+	void function_401d96();
+	void function_401e96();
+	void function_401f65();
+	void function_401f9b();
+	void function_401fcb();
+	void function_40203c();
+	void function_4022b8();
+	void function_4022f7(dword channel);
+	void function_402451();
+	void function_4024d6(dword a);
+	void function_4026ce(dword a, s_graphics_object *object, dword b, dword c);
+	void function_402898();
+	void function_402868(dword instance, dword channel, dword hash, dword handle, dword type);
+	HRESULT function_3ff6b1(dword width, dword height, dword a, dword b, dword format, dword pitch);
+	int function_3fe67f(dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
+	int function_3fe86a(dword index, dword offset);
 };
 
 struct s_pixel_shader { dword field_0, field_4; const dword *definition; };
@@ -297,6 +338,7 @@ extern const byte data_403a50[];     // properties of each surface format
 extern const dword data_403ad8[];
 extern const dword data_43e5e8[];
 extern byte data_475cbd[];
+extern s_resource *data_405f68[4];
 
 // render states, by number. Their address escapes (the game writes them), so no load moves over a store to them.
 extern dword data_407498[166];
@@ -422,7 +464,6 @@ __forceinline void push_color(push_dword *push, dword method, float x, float y, 
 __forceinline dword as_dword(float value) { return *(dword *)&value; }
 __forceinline float as_float(dword value) { return *(float *)&value; }
 
-HRESULT __stdcall function_3ff6b1(s_miniport *miniport, dword width, dword height, dword a, dword b, dword format, dword pitch);
 dword __stdcall function_3f7600(s_surface *surface);
 void __stdcall function_3f7870(s_surface *target, s_surface *depth);
 void __stdcall function_3f6d50(dword handle, dword address);
@@ -487,14 +528,12 @@ void __stdcall function_0122c0(void *block, dword attributes);
 dword __stdcall function_3fd780(dword format);
 dword __stdcall function_3fd820(dword format, dword width);
 dword __stdcall function_3fde00(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume, dword *out_format, dword *out_size);
-int __stdcall function_3fe67f(s_miniport *miniport, dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
-int __stdcall function_3fe86a(s_miniport *miniport, dword index, dword offset);
 void __stdcall function_3f8690(dword index, const s_tile *tile);
 
 __forceinline void clear_tile(dword index)
 {
 	s_device *device = data_407488;
-	function_3fe86a(&device->miniport, index, device->tiles[index].depth_offset);
+	device->miniport.function_3fe86a(index, device->tiles[index].depth_offset);
 	memset(&device->tiles[index], 0, sizeof(s_tile));
 }
 

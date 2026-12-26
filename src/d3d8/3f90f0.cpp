@@ -30,7 +30,6 @@ void __stdcall function_3f8320(dword stage, s_surface *texture);
 void __stdcall function_3f8f60();
 void __stdcall function_3fa3d0(s_pixel_shader *shader);
 void __stdcall function_3fb480();
-void __stdcall function_3fea5b(s_miniport *miniport);
 void __stdcall function_400fa0();
 void __stdcall function_4015e0();
 void __stdcall function_401690();
@@ -343,7 +342,7 @@ void __stdcall function_3f9b80(s_device *device)
 		device->miniport.retrace_count++;
 	data_408640 = 0;
 	data_40863c = 0;
-	function_3fea5b(miniport);
+	miniport->function_3fea5b();
 	void *saved = AvGetSavedDataAddress();
 	if (saved != 0)
 	{

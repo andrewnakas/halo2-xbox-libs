@@ -20,7 +20,6 @@ void __stdcall function_3face0(s_device *device);
 void __stdcall function_400fa0();
 void __stdcall function_3f5f30(dword stage, dword type, dword value);
 void __stdcall function_3fa3d0(s_pixel_shader *shader);
-void __stdcall function_3fea5b(s_miniport *miniport);
 
 __forceinline void touch_resource(s_device *device, s_surface *surface)
 {
@@ -284,11 +283,11 @@ void __stdcall function_3f8690(dword index, const s_tile *tile)
 			copy.depth_start = 0;
 		}
 		device->tiles[index] = copy;
-		function_3fe67f(&data_407488->miniport, index, copy.memory & 0xfffffff, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
+		data_407488->miniport.function_3fe67f(index, copy.memory & 0xfffffff, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
 	}
 	else
 	{
-		function_3fe86a(&device->miniport, index, device->tiles[index].depth_offset);
+		device->miniport.function_3fe86a(index, device->tiles[index].depth_offset);
 		memset(&device->tiles[index], 0, sizeof(s_tile));
 	}
 }
@@ -395,7 +394,7 @@ HRESULT __stdcall function_3f8ad0()
 	while (step != 0);
 	data_408640 = 0;
 	data_40863c = 0;
-	function_3fea5b(miniport);
+	miniport->function_3fea5b();
 	dword size = MmQueryAllocationSize(copy);
 	MmPersistContiguousMemory(copy, size, 1);
 	AvSetSavedDataAddress(copy);

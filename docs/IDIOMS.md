@@ -145,3 +145,8 @@
 - Blocks out of order in a function whose body is an endless loop: a `return 0;` behind the loop, though never reached, changes which copies of equal tails stay (388777).
 - The end of a block sits in the middle of the function, far from the block it belongs to = the whole block was written twice, once per branch; the front half was merged into one copy, the rest into the other (388777: the read behind both the plain and the packed payloads).
 - Block reached by a backward `jmp` that begins with `mov r,K` in the first copy and `xor r,r` in the second: `if (a) { r = K; unlock(); } else { ...; unlock(); return 0; } return r;` (387a4b).
+- Which of two constants gets a register at the TOP of a large function (`xor edi,edi; inc edi` = 1 or `push 3; pop edi`) can hang on a `break`/`goto done` at the end of a case far below: fix the order of the exits first (3a3a80).
+- Frame smaller than retail by the size of one local = locals of inner scopes share a slot; declare the one that must not share at the top of the function (3a3a80).
+- An `else if` test repeated behind the inlined search (`cmp eax,-1` after `or eax,-1` and also after the hit) = the search is a `__forceinline` helper returning -1 (3a38b7).
+- Two different `push`es of one argument with a `jmp` between them = the whole call stands in both branches of an if/else (3a0904 HeapCreate; 3a105a memcpy).
+- /O2 and /O1 ltcg: functions of a call cycle that keep `this` in ecx (3feff0, 4022b8) are C++ members: write them as members, so that their fallback convention is thiscall, not stdcall.

@@ -184,9 +184,9 @@ struct s_events_1580 { void function_3bbcd3(void *client); };
 
 struct s_logon_record             // 0x204 bytes: who is on, for the title started next
 {
-	byte size;
+	char kind;                    // 'L'
 	byte version;
-	word total_size;
+	word size;
 	s_user users[4];              // 0x4
 	dword services[16];           // 0x1c4
 };
@@ -755,8 +755,8 @@ long c_client::function_3a0fb8()
 	}
 	if (address.value != 0 && other)
 	{
-	switch (function_3cfbd1(address.value, single))
-	{
+		switch (function_3cfbd1(address.value, single))
+		{
 		case 0:
 		case 1:
 			return 1;
@@ -766,7 +766,7 @@ long c_client::function_3a0fb8()
 		case 2:
 			result = 2;
 			break;
-	}
+		}
 	}
 	else
 		result = 1;
@@ -783,9 +783,9 @@ HRESULT c_client::function_3a105a(s_logon_record *record)
 	else
 	{
 		memset(record, 0, sizeof(*record));
-		record->size = sizeof(*record) / 4 - 0x35;
+		record->kind = 'L';
 		record->version = 1;
-		record->total_size = sizeof(*record);
+		record->size = sizeof(*record);
 		if (online_users != 0)
 			memcpy(record->users, online_users, sizeof(record->users));
 		else

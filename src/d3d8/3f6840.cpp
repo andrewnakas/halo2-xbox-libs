@@ -720,7 +720,7 @@ HRESULT __stdcall function_3f77c0(const s_parameters *parameters)
 		function_3fc720(device);
 		return hr;
 	}
-	hr = function_3ff6b1(miniport, parameters->width, parameters->height, parameters->refresh, parameters->flags, parameters->format, function_3f7600(device->front_buffer));
+	hr = miniport->function_3ff6b1(parameters->width, parameters->height, parameters->refresh, parameters->flags, parameters->format, function_3f7600(device->front_buffer));
 	if (FAILED(hr))
 		return hr;
 	function_3f7870(device->back_buffer, device->field_1a20);

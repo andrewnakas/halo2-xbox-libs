@@ -642,9 +642,11 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					record.id = task->users[i].id;
 					result = function_3c10f5(account_file, account_file_task, &record, 0, 0);
 					if (SUCCEEDED(result))
+					{
 						do
 							result = function_3b065b(account_file_task);
 						while (result == 0);
+					}
 				}
 			}
 			result = function_3c0452(account_file, account_file_task);

@@ -8,7 +8,6 @@ extern "C"
 	void *memcpy(void *, const void *, unsigned int);
 	void *memset(void *, int, unsigned int);
 	int memcmp(const void *, const void *, unsigned int);
-	char *strcpy(char *, const char *);
 	__declspec(dllimport) extern const byte XboxHDKey[16];
 	__declspec(dllimport) extern struct { dword flags; dword revision; } XboxHardwareInfo;
 }
@@ -418,7 +417,7 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	HRESULT result;
 	byte data[0x5c0];
 	dword size = sizeof(data);
-	struct { dword a; char serial[20]; byte key[24]; } identity;
+	struct { dword unknown_0; char serial[20]; byte key[24]; } identity;
 	byte digest[20];
 	s_user user;
 	long unknown = 0;
@@ -444,14 +443,14 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	{
 		if ((*(s_certificate **)0x10118)->domain != 0)
 		{
-		s_network_address address;
-		function_3cd17d(&address);
-		function_2d6f96(this->serial, 12, address.ethernet, 6, 0, 0, digest);
-		for (dword i = 0; i < 12; i++)
-			identity.serial[i] = digest[i] % 10 + '0';
-		identity.serial[9] = '9';
-		identity.serial[8] = '9';
-		memcpy(identity.key, data_56aea0, 16);
+			s_network_address address;
+			function_3cd17d(&address);
+			function_2d6f96(this->serial, 12, address.ethernet, 6, 0, 0, digest);
+			for (dword i = 0; i < 12; i++)
+				identity.serial[i] = digest[i] % 10 + '0';
+			identity.serial[9] = '9';
+			identity.serial[8] = '9';
+			memcpy(identity.key, data_56aea0, 16);
 		}
 		else
 		{
@@ -1004,26 +1003,26 @@ HRESULT c_client::function_3a2a72(const s_machine *machine, dword cache_only, vo
 	s_console_task *task = (s_console_task *)function_3c20f9(sizeof(s_console_task), 0x2017);
 	if (task == 0)
 	{
-	current->no_memory = 1;
-	result = 0x80150008;
-	goto done;
+		current->no_memory = 1;
+		result = 0x80150008;
+		goto done;
 	}
-function_3b064a(task);
-task->result = 0;
-task->event = event;
-task->state = 7;
-task->run = &c_client::function_3a23e4;
-task->cleanup = &c_client::function_3a0e21;
-task->cache_only = cache_only;
-task->machine = *machine;
-task->state = 2;
-function_3a23e4(task);
-*out = task;
-result = 0;
+	function_3b064a(task);
+	task->result = 0;
+	task->event = event;
+	task->state = 7;
+	task->run = &c_client::function_3a23e4;
+	task->cleanup = &c_client::function_3a0e21;
+	task->cache_only = cache_only;
+	task->machine = *machine;
+	task->state = 2;
+	function_3a23e4(task);
+	*out = task;
+	result = 0;
 done:
-if (FAILED(result))
-{
-*out = 0;
+	if (FAILED(result))
+	{
+		*out = 0;
 }
 return result;
 }

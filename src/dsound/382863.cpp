@@ -553,7 +553,7 @@ void c_reverb_converter::function_383436(long volume, long high_volume, float fr
 long __stdcall function_3834f3(long volume, long high_volume, float frequency, float rate)
 {
 	long result = 0;
-	if (volume > -10000 && high_volume != 0)
+	if (volume > -10000 && *(volatile long *)&high_volume != 0)
 	{
 		double c = cos(frequency / rate * 6.283185482f);
 		double high = function_383167(high_volume * 2);

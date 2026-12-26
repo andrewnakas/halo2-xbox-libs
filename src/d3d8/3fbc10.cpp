@@ -5,7 +5,6 @@
 #undef min
 #undef max
 
-void __stdcall function_3fe4cb(s_miniport *miniport);
 
 // spins until the graphics chip reads at the write position
 __forceinline void wait_until_read(s_device *device, dword *position)
@@ -68,7 +67,7 @@ void __stdcall function_3fc530(s_device *device)
 	if (miniport->registers != 0)
 	{
 		((dword *)miniport->registers)[0x50] = 0;
-		function_3fe4cb(miniport);
+		miniport->function_3fe4cb();
 	}
 	memset(data_408458, 0, sizeof(data_408458));
 }

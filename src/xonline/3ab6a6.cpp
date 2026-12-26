@@ -985,28 +985,27 @@ HRESULT c_client::function_3ac879(s_files_task *task, dword title_id, long user,
 				task->name.owner = task;
 				if (name->field_4 != 0)
 				{
-					if (name->data != 0 && name->field_4 >= name->data && name->field_4 < name->data + name->data_size)
-						task->name.field_4 = task->name.data + (name->field_4 - name->data);
-					else
+					if (name->data == 0 || name->field_4 < name->data || name->field_4 >= name->data + name->data_size)
 					{
 						result = 0x8015c005;
 						goto done;
 					}
+					task->name.field_4 = task->name.data + (name->field_4 - name->data);
 				}
 				if (name->field_8 != 0)
 				{
 					if (name->data == 0)
+						result = 0x8015c005;
+					else if (name->field_8 < name->data || name->field_8 >= name->data + name->data_size)
 					{
 						result = 0x8015c005;
 						goto done;
 					}
-					if (name->field_8 < name->data || name->field_8 >= name->data + name->data_size)
-					{
-						result = 0x8015c005;
-						goto done;
-					}
-					task->name.field_8 = task->name.data + (name->field_8 - name->data);
+					else
+						task->name.field_8 = task->name.data + (name->field_8 - name->data);
 				}
+				if (FAILED(result))
+					goto done;
 				strcpy(task->directory, directory);
 				if (directory[length - 1] != '\\')
 					strcat(task->directory, "\\");

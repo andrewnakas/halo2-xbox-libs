@@ -158,7 +158,7 @@ struct s_controller
 {
 	dword index;                  // 0x0
 	c_node *root;                 // 0x4
-	dword unknown_08[4];
+	dword addresses[4];           // 0x8: one bit per used device address
 	// the state of the host controller follows at 0x18
 };
 #define HOST(controller) ((s_host *)((s_controller *)(controller) + 1))
@@ -215,10 +215,12 @@ struct c_node                     // 0x20 bytes
 	void function_40b5c9(c_node **path, dword depth);
 	void function_40b60b();
 	void function_40c295(byte port, byte value);
+	void function_40c4e1(long status, c_node *node);
 	void function_40c4e6();
 	void function_40c65d(byte port);
 	void function_40c6d4();
 	void function_40c719();
+	void function_40c7ad(long status, c_node *node);
 	void function_40c8b2(long status);
 	void function_40ca3e(dword kind);
 };
@@ -272,7 +274,11 @@ struct c_nodes                    // 0xe8 bytes: all nodes, and the state of the
 	c_node *waiting;              // 0x7c
 	c_node *current;              // 0x80
 	s_device_descriptor device;   // 0x84: its first 8 bytes
-	s_configuration configuration;    // 0x8c
+	union
+	{
+		byte configuration[0x50]; // 0x8c
+		s_configuration header;
+	};
 	byte *interface_descriptor;   // 0xdc
 	c_node *nodes;                // 0xe0
 	dword field_e4;
@@ -392,7 +398,11 @@ struct s_driver                   // describes one driver of a device or interfa
 	void (__stdcall *attach)(c_node *);    // 0x8
 	void (__stdcall *detach)(c_node *);    // 0xc
 	dword field_10;
-	s_public_type **types;        // 0x14
+	union
+	{
+		void *field_14;
+		s_public_type **types;    // 0x14
+	};
 };
 
 // ---- input devices
@@ -669,10 +679,8 @@ void __stdcall function_40c178(DEVICE_OBJECT *device, IRP *irp);
 byte __fastcall function_40c3f7(s_controller *controller);
 void __fastcall function_40c428(s_controller *controller, byte address);
 void __stdcall function_40c37b(long status, void *node);
-void __stdcall function_40c4e1(long status, void *node);
 void __stdcall function_40c55c(c_node *node);
 void __stdcall function_40c5ae(s_request *request, void *node);
-void __stdcall function_40c7ad(long status, void *node);
 void __stdcall function_40c7e0(s_request *request, void *node);
 void __stdcall function_40e092(c_node *hub, dword port, c_node *node, byte enable);
 void __stdcall function_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context);

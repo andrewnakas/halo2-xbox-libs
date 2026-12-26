@@ -117,7 +117,7 @@ void c_stack::function_3d0f09(s_packet *packet, s_ip_header *ip, s_tcp_header *t
 	if (size < sizeof(s_tcp_header))
 		return;
 	dword offset = (tcp->fields.offset >> 2) & 0x3c;
-	if (offset < sizeof(s_tcp_header) || offset > size || tcp->destination == 0 || tcp->source == 0)
+	if (offset < sizeof(s_tcp_header) || offset > size || tcp->destination.value == 0 || tcp->source.value == 0)
 		return;
 	if (!(flags & 0x2000000))
 	{
@@ -132,7 +132,9 @@ void c_stack::function_3d0f09(s_packet *packet, s_ip_header *ip, s_tcp_header *t
 	}
 	if (ip->source.value == 0)
 		return;
-	function_3def9e(packet, ip, tcp->source, tcp->destination, &tcp->fields, (byte *)tcp + offset, size - offset);
+	s_port destination_port = tcp->destination;
+	s_port source = tcp->source;
+	function_3def9e(packet, ip, source, destination_port, &tcp->fields, (byte *)tcp + offset, size - offset);
 }
 
 void c_stack::function_3d0fec(s_packet *packet, s_ip_address destination, byte protocol)

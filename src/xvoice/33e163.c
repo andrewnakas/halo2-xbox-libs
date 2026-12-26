@@ -129,7 +129,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 	int lag_low, lag_high, count, i, j, k, m, n, overlap, first, last, flag;
 	float sum, energy_a, energy_b, best, t, u;
 	const float *p, *q;
-	float *to;
+	const float *from;
+	float *to, *peak;
 
 	k = 0;
 	j = 0;
@@ -141,9 +142,9 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		if (j == step)
 			j = 0;
 	}
-	work[k++] = 0.0f;
-	work[k++] = 0.0f;
 	work[k] = 0.0f;
+	work[k + 1] = 0.0f;
+	work[k + 2] = 0.0f;
 	count = size / step;
 	lag_high = sub->max_lag / step;
 	if (lag_high * step > sub->max_lag)
@@ -192,49 +193,76 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 	}
 	else
 	{
-		for (i = lag_low; i <= lag_high; i++)
+		__asm
 		{
-			sum = 0.0f;
-			p = work;
-			q = work + i;
-			for (j = count - i - 1; j >= 0; j--)
-				sum += *p++ * *q++;
-			values[i] = sum;
+			mov ecx, lag_low
+			mov ebx, count
+			sub ebx, ecx
+			dec ebx
+			mov edx, ecx
+			shl edx, 2
+			add edx, values
+		one_lag:
+			mov esi, work
+			mov edi, ecx
+			shl edi, 2
+			add edi, esi
+			fldz
+			mov eax, ebx
+		term:
+			fld dword ptr [esi]
+			fmul dword ptr [edi]
+			add esi, 4
+			add edi, 4
+			dec eax
+			faddp st(1), st
+			jge term
+			dec ebx
+			inc ecx
+			fstp dword ptr [edx]
+			add edx, 4
+			cmp ecx, lag_high
+			mov edi, edx
+			jle one_lag
 		}
 	}
+	from = values + lag_low;
+	to = peak = peaks + lag_low;
 	flag = 1;
 	for (i = lag_low; i < lag_high; i++)
 	{
-		if (values[i] > values[i + 1])
+		if (from[0] > from[1])
 		{
-			peaks[i] = flag * values[i];
+			*to = flag * from[0];
 			flag = 0;
 		}
 		else
 		{
-			peaks[i] = 0.0f;
+			*to = 0.0f;
 			flag = 1;
 		}
+		from++;
+		to++;
 	}
-	peaks[i] = flag * values[i];
+	*to = flag * *from;
 	for (i = 0; i < 5; i++)
 	{
 		sub->candidates[i] = 0.0f;
 		sub->candidate_values[i] = 0.0f;
 	}
-	for (i = lag_low; i <= lag_high; i++)
+	for (i = lag_low; i <= lag_high; i++, peak++)
 	{
-		if (peaks[i] > sub->candidate_values[4])
+		if (*peak > sub->candidate_values[4])
 		{
 			for (j = 0; j < 4; j++)
-				if (peaks[i] > sub->candidate_values[j])
+				if (*peak > sub->candidate_values[j])
 					break;
 			for (k = 4; k > j; k--)
 			{
 				sub->candidate_values[k] = sub->candidate_values[k - 1];
 				sub->candidates[k] = sub->candidates[k - 1];
 			}
-			sub->candidate_values[j] = peaks[i];
+			sub->candidate_values[j] = *peak;
 			sub->candidates[j] = (float)(i * step);
 		}
 	}

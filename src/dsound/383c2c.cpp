@@ -578,19 +578,17 @@ HRESULT c_hardware::function_3848b6()
 	return result;
 }
 
-union u_input { dword value; struct { dword low : 5; dword mode : 3; dword rest : 24; }; };
-
-struct s_empty_notifier : c_notifier { s_empty_notifier() { entries = 0; count = 0; } };
+// lets the processor run idle, and waits until it does
 long c_hardware::function_384a36(long idle)
 {
 	long tries = 667;
-	s_empty_notifier notifier;
+	c_notifier notifier;
 	c_irql_lock lock;
 	long result;
 	if (idle)
 	{
 		result = 0;
-		if (!((volatile u_input *)0xfe801100)->mode && (APU(0x2000) & 0x18))
+		if (!(APU(0x1100) & 0xe0) && 0 != (APU(0x2000) & 0x18))
 		{
 			result = 1;
 			APU_WAIT(4)

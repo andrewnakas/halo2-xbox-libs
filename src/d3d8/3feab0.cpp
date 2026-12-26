@@ -14,13 +14,9 @@ void __cdecl function_403320(const char *text, ...);
 void __stdcall function_403280(void *entry);
 
 // @asm 0x3feab0
-__declspec(naked) dword __fastcall function_3feab0(s_miniport *miniport)
+dword s_miniport::function_3feab0()
 {
-	__asm
-	{
-		rdtsc
-		ret
-	}
+	__asm rdtsc
 }
 
 __forceinline void read_field(s_miniport *miniport)
@@ -45,7 +41,7 @@ byte __stdcall function_3feac0(void *interrupt, s_miniport *miniport)
 		miniport->deferred_call_pending = 1;
 		if (miniport->flips[index].pending != 0 && miniport->flips[index].field_4 == miniport->retrace_count + 1)
 			data_408650 = miniport->flips[index].field_8;
-		function_3ff548(miniport, data_408650);
+		miniport->function_3ff548(data_408650);
 	}
 	REGISTER(registers, 0x140) = 0;
 	KeInsertQueueDpc((PKDPC)miniport->deferred_call, 0, 0);
@@ -61,15 +57,15 @@ void __stdcall function_3febe0(void *call, s_miniport *miniport, void *a, void *
 		dword status = REGISTER(registers, 0x100);
 		again = 0;
 		if (status & 0x1000)
-			again = function_3feff0(miniport);
+			again = miniport->function_3feff0();
 		if (status & ~0x1000)
 		{
 			if (status & 0x100000)
-				again |= function_3feea0(miniport);
+				again |= miniport->function_3feea0();
 			if (status & 0x1000000)
 			{
 				if (miniport->field_820 == 0)
-					again |= function_3fed90(miniport);
+					again |= miniport->function_3fed90();
 				else
 				{
 					do
@@ -96,8 +92,9 @@ void __stdcall function_3febe0(void *call, s_miniport *miniport, void *a, void *
 }
 
 // shows the pictures whose time has come
-dword __stdcall function_3fecc0(s_miniport *miniport)
+dword s_miniport::function_3fecc0()
 {
+	s_miniport *miniport = this;
 	dword count = 0;
 	s_registers *registers = miniport->registers;
 	while (miniport->flips[miniport->flip_count & 1].pending != 0)
@@ -107,14 +104,14 @@ dword __stdcall function_3fecc0(s_miniport *miniport)
 			break;
 		miniport->flips[index].pending = 0;
 		data_408650 = miniport->flips[index].field_8;
-		function_3ff548(miniport, data_408650);
+		miniport->function_3ff548(data_408650);
 		index = miniport->flip_count & 1;
 		if (miniport->gamma_pending[index] == 1)
 		{
-			function_3ff5c6(miniport, miniport->gamma[index]);
+			miniport->function_3ff5c6(miniport->gamma[index]);
 			miniport->gamma_pending[index] = 0;
 		}
-		REGISTER(registers, 0x40071c) |= 2;
+		set_register(&REGISTER(registers, 0x40071c), REGISTER(registers, 0x40071c) | 2);
 		miniport->flip_count++;
 		count++;
 	}
@@ -123,17 +120,18 @@ dword __stdcall function_3fecc0(s_miniport *miniport)
 
 struct s_retrace { dword count, flips, kind; };
 
-dword __stdcall function_3fed90(s_miniport *miniport)
+dword s_miniport::function_3fed90()
 {
+	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
-	dword now = function_3feab0(miniport);
+	dword now = miniport->function_3feab0();
 	if (miniport->field_1d8 != 0)
 		miniport->field_1d4 = now - miniport->field_1d8;
 	miniport->field_1d8 = now;
 	miniport->retrace_count++;
 	byte saved = REGISTER8(registers, 0x6013d4);
 	dword kind = 0;
-	if (function_3fecc0(miniport) != 0)
+	if (miniport->function_3fecc0() != 0)
 		kind = 1;
 	else if (miniport->retrace_count == miniport->field_1c4)
 	{
@@ -158,8 +156,9 @@ dword __stdcall function_3fed90(s_miniport *miniport)
 	return 0;
 }
 
-dword __stdcall function_3feea0(s_miniport *miniport)
+dword s_miniport::function_3feea0()
 {
+	s_miniport *miniport = this;
 	REGISTER(miniport->registers, 0x9100) = 1;
 	if (miniport->next_alarm == -1 || miniport->alarms[miniport->next_alarm] == 0)
 	{
@@ -186,8 +185,8 @@ dword __stdcall function_3feea0(s_miniport *miniport)
 		else if (miniport->field_820 > 0)
 		{
 			miniport->field_828 += miniport->field_820;
-			function_3fe98d(miniport, miniport->field_828, 1);
-			function_3fed90(miniport);
+			miniport->function_3fe98d(miniport->field_828, 1);
+			miniport->function_3fed90();
 		}
 		qword time = miniport->alarms[miniport->next_alarm];
 		if (time == 0)
@@ -204,8 +203,9 @@ dword __stdcall function_3feea0(s_miniport *miniport)
 	return 0;
 }
 
-dword __stdcall function_3feff0(s_miniport *miniport)
+dword s_miniport::function_3feff0()
 {
+	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
 	REGISTER(registers, 0x400720) = 0;
 	dword status = REGISTER(registers, 0x400100);
@@ -217,7 +217,7 @@ dword __stdcall function_3feff0(s_miniport *miniport)
 		REGISTER(registers, 0x400100) = 0x1000;
 		while (REGISTER(miniport->registers, 0x400700) != 0)
 			;
-		function_4022f7(miniport, channel);
+		miniport->function_4022f7(channel);
 		status = REGISTER(registers, 0x400100);
 		if (status == 0)
 			goto done;
@@ -229,7 +229,7 @@ dword __stdcall function_3feff0(s_miniport *miniport)
 		if (!(source & 0x40))
 		{
 			if (method == 0x100)
-				function_3ff240(miniport, data);
+				miniport->function_3ff240(data);
 			else
 				function_3ff500(0, source, method, data);
 		}
@@ -282,15 +282,15 @@ dword __stdcall function_3ff0b0(s_miniport *miniport)
 		while (!(REGISTER(registers, 0x3214) & 0x10) && REGISTER(registers, 0x2100) == 0)
 		{
 			if (REGISTER(registers, 0x400100) != 0)
-				function_3feff0(miniport);
+				miniport->function_3feff0();
 			if (REGISTER(registers, 0x100) & 0x1000000)
-				function_3fed90(miniport);
+				miniport->function_3fed90();
 		}
 		if (REGISTER8(registers, 0x3214) & 0x10)
 		{
 			while (REGISTER8(registers, 0x2500) & 0x10)
 				;
-			REGISTER(registers, 0x3220) &= ~0x1000;
+			set_register(&REGISTER(registers, 0x3220), REGISTER(registers, 0x3220) & ~0x1000);
 		}
 	}
 	if (REGISTER(registers, 0x2100) == 0)
@@ -305,8 +305,9 @@ dword __stdcall function_3ff0b0(s_miniport *miniport)
 struct s_swap { dword count, picture, late, time, frame_time; };
 
 // a command that the push buffer gives to the processor
-void __stdcall function_3ff240(s_miniport *miniport, dword data)
+void s_miniport::function_3ff240(dword data)
 {
+	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
 	dword argument = data >> 5;
 	switch (data & 0x1f)
@@ -333,7 +334,7 @@ void __stdcall function_3ff240(s_miniport *miniport, dword data)
 		miniport->field_1c8 = picture;
 		if (miniport->field_1d4 != 0)
 		{
-			dword now = function_3feab0(miniport);
+			dword now = miniport->function_3feab0();
 			time = miniport->field_1d4 * distance + miniport->field_1d8 - now;
 			if (time < 0)
 				time = 0;
@@ -343,7 +344,7 @@ void __stdcall function_3ff240(s_miniport *miniport, dword data)
 		miniport->flips[index].field_4 = picture;
 		miniport->flips[index].field_8 = address;
 		miniport->field_1cc++;
-		function_3fecc0(miniport);
+		miniport->function_3fecc0();
 		if (miniport->swap_callback != 0)
 		{
 			s_swap swap;
@@ -406,7 +407,7 @@ void __stdcall function_3ff490(void **routine)
 			REGISTER(registers, 0x68084c) = 0;
 	}
 	REGISTER(registers, 0x140) = 0;
-	function_3fe4cb(miniport);
+	miniport->function_3fe4cb();
 }
 
 void __stdcall function_3ff500(dword channel, dword source, dword method, dword data)

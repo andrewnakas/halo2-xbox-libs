@@ -396,7 +396,7 @@ struct s_tcp_fields
 	word checksum;                // 0xc
 	word urgent;                  // 0xe
 };
-struct s_tcp_header { word source, destination; s_tcp_fields fields; };
+struct s_tcp_header { s_port source, destination; s_tcp_fields fields; };
 struct s_pseudo_header { dword source, destination; byte zero, protocol; word size; };
 struct s_mac { byte bytes[6]; };
 struct s_ethernet_header { s_mac destination, source; word type; };

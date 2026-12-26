@@ -819,6 +819,7 @@ public:
 	s_notification *entries;
 	dword count;
 
+	c_notifier() : entries(0), count(0) {}
 	long function_37f407(dword index);
 	void function_3808e4();
 	void function_381a92(dword voice);
@@ -858,7 +859,11 @@ public:
 	c_processor *processor;       // 0x8
 	word voices[3];               // 0xc, numbers of the hardware voices, one for each two channels
 	volatile word flags;          // 0x12, 1 = has voices, 2 = runs, 0x444 = paused, 0x8000 = stops
-	dword field_14;               // 0x14, from here on values of voice registers
+	union
+	{
+		dword field_14;           // 0x14, from here on values of voice registers
+		struct { dword : 16; dword channels : 5; dword : 6; dword stereo : 1; dword sample_size : 4; };
+	};
 	dword field_18;
 	dword field_1c;
 	dword field_20;
@@ -995,7 +1000,11 @@ class c_hardware_stream : public c_hardware_voice   // 0x198 bytes
 {
 public:
 	c_stream_settings *settings;  // 0x80
-	dword field_84;               // 0x84, value of a voice register
+	union
+	{
+		dword field_84;           // 0x84, value of a register: how the pieces of a part are read
+		struct { dword piece_samples : 16; dword piece_size : 2; dword piece_channels : 5; dword piece_stereo : 1; dword : 8; };
+	};
 	s_stream_part parts[2];       // 0x88, played in turn
 	s_list waiting;               // 0xa8
 	s_list free;                  // 0xb0

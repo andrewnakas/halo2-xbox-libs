@@ -6,8 +6,9 @@ struct s_video_mode { dword flags; word width, height; dword mode; };
 
 extern const s_video_mode data_4043e0[185];
 
-void __stdcall function_3ff548(s_miniport *miniport, dword address)
+void s_miniport::function_3ff548(dword address)
 {
+	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
 	dword second_field = miniport->field_1d0 == 0;
 	if (miniport->field_1b8 == 0)
@@ -20,8 +21,9 @@ void __stdcall function_3ff548(s_miniport *miniport, dword address)
 	}
 }
 
-void __stdcall function_3ff5c6(s_miniport *miniport, const byte *gamma)
+void s_miniport::function_3ff5c6(const byte *gamma)
 {
+	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
 	REGISTER8(registers, 0x6813c8) = 0;
 	for (dword i = 0; i < 256; i++)
@@ -72,13 +74,14 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 	high = REGISTER(registers, 0x9410);
 	qword time = ((qword)high << 32 | low) + interval;
 	miniport->field_828 = time;
-	function_3fe98d(miniport, time, 1);
+	miniport->function_3fe98d(time, 1);
 }
 
 #define SAME_BIT(a, b) (!((~(a) ^ ~(b)) & 1))
 
-HRESULT __stdcall function_3ff6b1(s_miniport *miniport, dword width, dword height, dword refresh, dword flags, dword format, dword pitch)
+HRESULT s_miniport::function_3ff6b1(dword width, dword height, dword refresh, dword flags, dword format, dword pitch)
 {
+	s_miniport *miniport = this;
 	format = function_3fd780(format);
 	const s_video_mode *mode = function_3ff638();
 	dword settings = function_3ff619();

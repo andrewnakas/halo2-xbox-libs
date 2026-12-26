@@ -151,8 +151,7 @@ long c_stack::function_3d4e14(long address, long user_id, long out)
 	s_irql irql;
 	irql.raise();
 	s_client_session *user = client != 0 ? client->function_3a3a09(user_id) : 0;
-	if (user == 0)
-		goto invalid;
+	if (user != 0)
 	{
 		s_channel *channel = function_3d13d1(*(s_ip_address *)&address, user_id, user);
 		if (channel == 0)
@@ -165,13 +164,15 @@ long c_stack::function_3d4e14(long address, long user_id, long out)
 			*(dword *)out = channel->address;
 			error = 0;
 		}
-	}
-done:
 	irql.lower();
 	return error;
-invalid:
+	}
+	else
+	{
 	error = k_error_invalid;
-	goto done;
+	irql.lower();
+	return error;
+	}
 }
 
 long c_stack::function_3d4ea9(long console_, long user_id, long id_, long out)
@@ -568,15 +569,18 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 		function_3df8d3(packet, ip, source, destination, payload, length - padding, payload + length + extra - common, rest - ((flags >> 7) & 1));
 }
 
+__forceinline bool is_secure_port(word port, word own)
+{
+	return port == NETWORK_ORDER(3074) || port == own;
+}
+
 void c_stack::function_3d586b(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size)
 {
 	if (size < 8)
 		return;
 	if (_byteswap_ushort(udp->size) != size || udp->destination == 0 || udp->source == 0)
 		return;
-	if (udp->destination == NETWORK_ORDER(3074))
-		function_3d52d8(packet, ip, udp, size);
-	else if (udp->destination == this->port)
+	if (is_secure_port(udp->destination, this->port))
 		function_3d52d8(packet, ip, udp, size);
 	else if (ip->destination.value != 0x1000000)
 	{

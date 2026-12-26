@@ -1144,53 +1144,67 @@ HRESULT c_client::function_3a9e99(void *pool, dword type, dword body_size, dword
 HRESULT c_client::function_3a9f0c(s_pending *pending)
 {
 	HRESULT result;
+	s_message_reply *data;
+	dword size;
+	dword status;
+	qword end, start;
 	switch (pending->state)
 	{
 	case 1:
+	{
 		result = function_3b065b(&pending->request);
 		if (result == 0)
-			return 0;
-		if (SUCCEEDED(result))
+			goto done;
+		if (FAILED(result))
+			goto finished;
+		result = function_3b9d63(&pending->request, &data, &size, &start, &end, &status, 0);
+		if (FAILED(result))
+			goto finished;
+		s_message_reply *reply;
+		if (data == 0 || status != 200 || size < 0x58)
 		{
-			s_message_reply *data;
-			dword size;
-			qword start, end;
-			dword status;
-			result = function_3b9d63(&pending->request, &data, &size, &start, &end, &status, 0);
-			if (SUCCEEDED(result))
-			{
-				s_message_reply *reply;
-				if (data != 0 && status == 200 && size >= 0x58 && (reply = data)->type == 0x68)
-				{
-					result = reply->result;
-					if (SUCCEEDED(result))
-					{
-						s_message *message = &reply->message;
-						if (!function_3a9881(message))
-							goto bad;
-						if (reply->message.size > 0)
-						{
-							if (!function_3a98e8(size - 0x58, &reply->attributes, message, &pending->total))
-								goto bad;
-						}
-						else
-							pending->total = 0;
-						function_3a9c9f(pending->user, message, pending);
-						result = 0x1500f0;
-					}
-				}
-				else
-bad:
-					result = 0x8015000a;
-			}
+			result = 0x8015000a;
+			goto finished;
 		}
-		pending->request.result = result;
-		pending->state = 2;
-		break;
-	case 2:
-		result = pending->request.result;
+		reply = data;
+		if (reply->type != 0x68)
+		{
+			result = 0x8015000a;
+			goto finished;
+		}
+		result = reply->result;
+		if (FAILED(result))
+			goto finished;
+		s_message *message = &reply->message;
+		if (!function_3a9881(message))
+		{
+			result = 0x8015000a;
+			goto finished;
+		}
+		if (reply->message.size > 0)
+		{
+			if (!function_3a98e8(size - 0x58, &reply->attributes, message, &pending->total))
+		{
+			result = 0x8015000a;
+			goto finished;
+		}
+		}
+		else
+			pending->total = 0;
+		function_3a9c9f(pending->user, message, pending);
+		result = 0x1500f0;
 		break;
 	}
+	case 2:
+		result = pending->request.result;
+		goto done;
+	default:
+		goto done;
+	}
+finished:
+	pending->request.result = result;
+	pending->state = 2;
+done:
 	return result;
 }
 
