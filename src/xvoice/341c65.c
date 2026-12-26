@@ -534,7 +534,7 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 {
 	int done;
 	int from_byte, from_bit, to_byte, to_bit;
-	int shift, low_shift;
+	int low_shift;
 	word bits, next, window;
 	byte left;
 
@@ -650,7 +650,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 	}
 	if (g_SupportSSE1() && (word)order == 10)
 	{
-		float m11[4], temp, m10[4];
+		float m11[4], temp, m10[4];             // the coefficients 3 and 4, four times each
 
 		__asm
 		{
@@ -763,7 +763,7 @@ void prvLibIirFilter(float *to, const float *from, const float *filter, float *h
 	}
 	else if (g_SupportSSE1() && (word)order == 16)
 	{
-		float m14[4], m15[4], m0[4], m6[4], m11[4], temp, m2[4], m4[4], m10[4];
+		float m14[4], m15[4], m0[4], m6[4], m11[4], temp, m2[4], m4[4], m10[4];   // 10, 6, 5, 8, 3, -, 4, 7, 9
 
 		__asm
 		{

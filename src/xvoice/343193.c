@@ -311,20 +311,21 @@ int prvPitchClassParameters(s_wmav_encoder *encoder)
 	if (encoder->field_24 == 3)
 	{
 		prvInitSmoothEnergy(&encoder->pcp, encoder->field_4760, encoder->sub_pcp_count);
+		i = 0;
 		dspAutocorrelation(encoder->field_4760 + (part / 2 - encoder->window_size / 2 + quarter), correlation, encoder->field_4788 + 1,
 			encoder->window_size, encoder->lag_window, encoder->window);
-		dspDurbin(correlation, encoder->sub_pcp[0].field_78, encoder->sub_pcp[0].field_f8, encoder->field_5818, encoder->field_4788);
-		encoder->sub_pcp[0].field_74 = 1.0f;
+		dspDurbin(correlation, encoder->sub_pcp[i].field_78, encoder->sub_pcp[i].field_f8, encoder->field_5818, encoder->field_4788);
+		encoder->sub_pcp[i].field_74 = 1.0f;
 		for (k = 0; k < encoder->field_4788; k++)
 		{
-			encoder->sub_pcp[0].field_74 *= 1.0f - encoder->sub_pcp[0].field_f8[k] * encoder->sub_pcp[0].field_f8[k];
+			encoder->sub_pcp[i].field_74 *= 1.0f - encoder->sub_pcp[i].field_f8[k] * encoder->sub_pcp[i].field_f8[k];
 		}
-		result = dspLPCtoLSP(encoder->sub_pcp[0].field_78, encoder->sub_pcp[0].field_b8, encoder->field_5858, encoder->order);
+		result = dspLPCtoLSP(encoder->sub_pcp[i].field_78, encoder->sub_pcp[i].field_b8, encoder->field_5858, encoder->order);
 		if (result)
 			return result;
-		prvComputePCParameter(&encoder->pcp, encoder->field_4760, &encoder->sub_pcp[0]);
-		dspSmoothEnergy(&encoder->pcp, encoder->sub_pcp[0].field_50);
-		dspClassifier(&encoder->pcp, &encoder->sub_pcp[0]);
+		prvComputePCParameter(&encoder->pcp, encoder->field_4760, &encoder->sub_pcp[i]);
+		dspSmoothEnergy(&encoder->pcp, encoder->sub_pcp[i].field_50);
+		dspClassifier(&encoder->pcp, &encoder->sub_pcp[i]);
 		if (encoder->field_20 == 2)
 		{
 			for (i = encoder->sub_pcp_count / -2; i < 0; i++)

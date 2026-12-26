@@ -1,5 +1,5 @@
 // Base library: local time, folders, finding files, the performance counter, and conversions between code pages.
-// @flags /O1 /Oi /Ob1
+// @flags /O1 /Oi
 #include "xapi_lib.h"
 
 extern "C"

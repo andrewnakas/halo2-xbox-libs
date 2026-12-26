@@ -1,5 +1,5 @@
 // Base library: settings of the console, installed content and saved games on the disk, virtual memory, and the time.
-// @flags /O1 /Oi /Ob1
+// @flags /O1 /Oi
 #include "xapi_lib.h"
 
 // @symbol _memmove 0x320890

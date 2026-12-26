@@ -567,3 +567,31 @@
 - /O2: a loop unrolled eight times with all eight elements loaded first = the element is written out twice, `1.0f - r[i] * r[i]`; with a named value the copies run one after the other (3582a0).
 - Two output arrays through two registers of their own (`fstp [edi]; ..; fstp [ebx]; add edi,4; add ebx,4`) where ours uses one offset for both = `*a++ = x; *b++ = y;` written in every branch (359e04).
 - `lea eax,[array + i]` between compare and branch, the address used once more later = `if (c) array[i] = x; else array[i] = 0;` instead of `array[i] = c ? x : 0;` (35b2c2).
+- An `__asm` statement (also one inside an inlined helper such as `mov eax, fs:[0x20]`) counts two references for every address-taken local of the OUTERMOST scope: a variable whose stack slot sorts too far up behind
+  such a helper is declared in an inner block (`s_heap_direct *direct;` in 2d4690, 2d4e0b).
+- A large function with `__try` where a parameter or a flag got a callee-saved register that retail does not give: compare what each value has in ONE early block; a statement written in each arm of a small if/else there
+  (`block->unused_bytes = ..` in two of three arms) gave a value one reference more and the whole function fell into place (2d4fff: 206 rows to 6).
+- The scale of a pointer sum made in a scratch register first (`mov eax,edi; shl eax,4; lea ebx,[eax+esi]`) = the sum is written out again at its next use, `(rest + n)->previous_size`, not through the pointer (2d4fff).
+- Locals that overlap in the frame though both are used: they were declared in two blocks that do not contain each other; the result of the first block is tested again in front of the second, `{ .. status = f(); }
+  if (NT_SUCCESS(status)) { .. }`, and the second test is threaded away (2d5b77, 2d5d0a). A local declared one scope further out interferes with a later one, so that takes another slot (2d5d0a: `io`).
+- `jb ok; ja X; cmp lo; jae X` for a 64-bit comparison, where ours has `ja X; jb ok; cmp; jae X` = the block X is written out behind each test and merged later; `goto X` gives the other order (2d6c04, 3315cf).
+- `mov [g],eax; .. mov eax,[g]` after every store into a table on the stack = the table is a `BYTE sector[512]` used through a pointer of the structure's type (2d592c, 2d5d0a).
+- A global set from a variable changed in one arm: `if (a == last) g = last - 1; else g = last;`; `last--; g = last;` keeps `last` in a register over the loop before it (2d5d0a: 113 rows to 21).
+- `jmp` to the test of `while (*p)` in ours, the test copied in front of the loop in retail = an indexed loop, `for (i = 0; p[i] != 0; i++)` (3309b8).
+- A refill of the loop's inputs standing twice, before the loop and at its end, with `return FALSE` in the middle = `fill; while (f(..)) { ..; if (again) { fill; continue; } return TRUE; } return FALSE;` (3315cf).
+- `neg r; lea p,[q + r*2]` = `p -= n;` on the pointer itself; `q - n` into another variable folds to `shl; sub` (3303f9).
+- After `if (n != 16) return 0;` the compiler puts 16 for n: `[a + b + 0x15c]` beside `lea r,[b + 0x10]` = some places use n and others the literal (330659).
+- `mov [m],0` as `and [m],0` although a zero register is there = the store comes after that register got its next value (330a92).
+- `dec eax; jne` for `f() == 1` = `switch (f()) { case 1: ..; default: .. }` (330339).
+- Frame slots, exact rule (from the back end's trace; it also works at /O1): in a frame above 0x80 bytes the slots are sorted by `references * 1000 / size`, densest at the top (nearest ebp), equal ones in an order that the whole list decides. So a few wrong
+  slots far apart have ONE cause: the size of a local that is only passed by address (`short unused` for `int unused`), an array one element shorter (`short codes[9]` for `[10]`), one use more or less (34685d: 41 rows to 6 with these two).
+- A pointer `p = q + 16` that retail keeps in a stack slot (`mov edi,[slot]`) and ours turns into `lea edi,[ebx+K]` at each use = it is used ONCE; the second place writes `q + 16` again (346417).
+- `[ebp + i*4 + K]` for two work buffers in a loop with a third, moving pointer, where ours counts `i*4` in a register = both buffers are one array, `float buffers[2][80]` (346417).
+- `jl` to a failure block that stands last, behind `xor eax,eax; jmp <epilogue>` = one of the later tests is nested, `if (size >= end) { ..; return OK; } else { *out = size; return E; }`, the others are written out in place (3472ea).
+- Several conditions with the same assignment (`trend = 1;` in three `else if`) leave extra copies of the store; one `||` over all of them gives one copy. The other way round, `if (a || b) X else if (c) X else Y` instead of `a || b || c`
+  moves the shared copy of X to this place (34434a: 106 rows to 72 and 68 to 57).
+- `8 - bit` in a stack slot, written by `mov [m],8; sub [m],edx` = no variable, the expression stands at every shift (3426d1).
+- `fmul st(2); fstp st(2)` where ours has `fmulp st(2)` = `x = (float)(x * (1.0f - k * k));`, not `x *= ..` (34388b). `fld st(0); fmul [m]` for `fld [m]; fmul st(1)` = `(float)(1.0 - w) * a[i]` (343193, 345cce).
+- `test byte`/constants apart, a function that is one `__asm` block behind another: which local gets which slot depends on the NAMES of the locals when all are used equally often; exchange the names until it fits (342966).
+- A work buffer that starts 16 floats before the address passed on: the filter writes its history in front of the output, `float work[16 + 160]; .. work + 16` (341f63, 34685d).
+- `[a + b]` for `[b + a]` in one address of a function: name the index in an EARLIER block (`int part = i * n + k;` instead of the expression twice); it shifts the numbers of the compiler's temporaries, which decide the order (34388b).

@@ -14,14 +14,13 @@ void __stdcall function_3fd6b0(float power, float *a, float *b);
 void __stdcall function_3ff920(s_device *device)
 {
 	push_dword *start = begin_push(device);
+	push_dword *push = start;
 	float least = as_float(data_407498[117]);
 	float most = as_float(data_407498[123]);
 	float size = as_float(data_407498[116]);
 	dword scaled = data_407498[119];
-	push_dword *push;
 	if (scaled == 0)
 	{
-		push = start;
 		size = size * device->field_964;
 		if (size < least)
 			size = least;
@@ -642,7 +641,7 @@ void __stdcall function_400fa0()
 	data_407490 = changed & 0xc0000070;
 }
 
-extern const s_shader::s_slot *data_475cb4;     // the vertex streams' numbers by the shader's use of them
+extern const byte data_475cb4[];     // the vertex streams' numbers by the shader's use of them
 
 void __stdcall function_401030(s_device *device, dword base)
 {
@@ -656,7 +655,7 @@ void __stdcall function_401030(s_device *device, dword base)
 		return;
 	const s_shader *shader = device->vertex_shader;
 	device->field_20 = base;
-	const byte *numbers = (const byte *)((shader->flags & 0x10) + (dword)data_475cb4);
+	const byte *numbers = &data_475cb4[shader->flags & 0x10];
 	push_dword *start = begin_push(device);
 	push_dword *push = start;
 	if (changed & 0x10)
@@ -673,13 +672,13 @@ void __stdcall function_401030(s_device *device, dword base)
 	{
 		for (dword i = 0; i < 16; i++)
 		{
-			const s_shader *slots = (const s_shader *)((const byte *)shader + numbers[i] * 16);
-			if (slots->slots[0].format != 2)
+			dword number = numbers[i];
+			if (shader->slots[number].format != 2)
 			{
-				const s_stream_source *stream = &data_408458[slots->slots[0].stream];
+				const s_stream_source *stream = &data_408458[shader->slots[number].stream];
 				if (stream->buffer != 0)
 				{
-					push_1(push, 0x41720 + i * 4, stream->buffer->data + slots->slots[0].offset + stream->offset);
+					push_1(push, 0x41720 + i * 4, stream->buffer->data + shader->slots[number].offset + stream->offset);
 					push += 2;
 				}
 			}
@@ -689,13 +688,13 @@ void __stdcall function_401030(s_device *device, dword base)
 	{
 		for (dword i = 0; i < 16; i++)
 		{
-			const s_shader *slots = (const s_shader *)((const byte *)shader + numbers[i] * 16);
-			if (slots->slots[0].format != 2)
+			dword number = numbers[i];
+			if (shader->slots[number].format != 2)
 			{
-				const s_stream_source *stream = &data_408458[slots->slots[0].stream];
+				const s_stream_source *stream = &data_408458[shader->slots[number].stream];
 				if (stream->buffer != 0)
 				{
-					push_1(push, 0x41720 + i * 4, stream->stride * base + stream->buffer->data + slots->slots[0].offset + stream->offset);
+					push_1(push, 0x41720 + i * 4, stream->stride * base + stream->buffer->data + shader->slots[number].offset + stream->offset);
 					push += 2;
 				}
 			}

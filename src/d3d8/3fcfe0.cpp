@@ -480,7 +480,8 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 		*out_width = (size & 0xfff) + 1;
 		*out_height = (size >> 12 & 0xfff) + 1;
 		*out_depth = 1;
-		*out_pitch = ((size >> 24) + 1) << 6;
+		dword units = (size >> 24) + 1;
+		*out_pitch = units << 6;
 		*out_bytes = *out_height * *out_pitch;
 	}
 }

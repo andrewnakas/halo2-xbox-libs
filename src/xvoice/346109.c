@@ -221,17 +221,16 @@ HRESULT prvUpdateSpeechHistoryBuffer(s_wmav_decoder *decoder, const short *sampl
 	word history = (word)(decoder->field_1e0 + decoder->order);
 	float *out = decoder->field_260 - history;
 	word i = 0, j;
-	int first;
 
-	if (history < count)
+	if (count > history)
 	{
-		first = (word)count - history;
+		count -= history;
 		for (; i < history; i++)
-			out[i] = samples[(word)(first + i)];
+			out[i] = samples[(word)(count + i)];
 	}
 	else
 	{
-		for (; i < (int)history - count; i++)
+		for (; i < history - count; i++)
 			out[i] = out[(word)(i + count)];
 		for (j = 0; i < history; i++, j++)
 			out[i] = samples[j];
@@ -267,25 +266,13 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 	float lsp[16];
 	float filter[16];
 	short unused;
-	float energy;
-	int last;
-	word i;
-	short k;
-	short gain_index;
-	float *out;
-	word part;
-	short frame;
-	word count;
-	short kept;
-	float scale;
-	float *speech = speech_buffer + 16;
-	word position;
-	float *excitation;
 	short codes[9];
-	float pitch;
-	short index;
-	float old_gain;
-	float gain;
+	short index, gain_index, kept, frame, k;
+	word position, count, part, i;
+	int last;
+	float pitch, old_gain, gain, scale, energy;
+	float *excitation, *out;
+	float *speech = speech_buffer + 16;
 	HRESULT result;
 
 	pitch = 0.0f;
