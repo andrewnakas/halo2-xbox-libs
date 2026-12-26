@@ -334,7 +334,6 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		return WMAV_BAD_ARGUMENT;
 	out_history = state + 16;
 	residual = out_history + OLD_RESIDUAL;
-	overlap = residual + OVERLAP;
 	if (prvLibFirFilter(residual, input, filter, state, count, order))
 		goto done;
 	gain = 0.0f;
@@ -366,6 +365,7 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 		mixed[i] = (gain * residual[i - best_lag] * 0.6f + residual[i]) * scale;
 	synthesis = &work[order];
 	prvLibIirFilter(synthesis, mixed, filter, out_history, count, order, 1, 1);
+	overlap = residual + OVERLAP;
 	for (i = 0; i < order; i++)
 		shaped[i] = filter[i];
 	if (function_34c850(shaped, order, &tilt) != WMAV_OK)

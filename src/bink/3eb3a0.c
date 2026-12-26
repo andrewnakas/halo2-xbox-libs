@@ -37,7 +37,6 @@ extern const s32 data_43d0a0[][64];    // differences
 	t4 = t10 + t5;
 
 #define COLUMNS \
-	coefficient = in; \
 	to = block; \
 	for (i = 8; i != 0; i--) \
 	{ \
@@ -102,7 +101,7 @@ extern const s32 data_43d0a0[][64];    // differences
 
 #define LOCALS \
 	s32 block[64]; \
-	const s16 *coefficient; \
+	const s16 *coefficient = in; \
 	s32 *to; \
 	u8 *line; \
 	const s32 *from; \

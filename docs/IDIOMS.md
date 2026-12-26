@@ -460,3 +460,12 @@
 - /O2: a comparison left behind without its jump (`fcomp [K]; fnstsw ax; mov eax,X; ret`) = one more `if` with the same result follows it in the source; of the last one nothing is left (349c50).
 - /O2: the rare assignment stands behind the function's last `ret` = `rest = old; if (count > old) rest = count;` and one shared `*held = rest;` at the end (34b3b0).
 - /O2: `(double)` in front of one float operand, or a named constant (`float circle = 6.28..f;`), costs no instruction but shifts the numbers by which operands are sorted: whole loops of swapped factors turned at once (347bf0, 34aca0).
+- `fld [K]; ..; fst [eax]` in a loop that fills records with a float constant, where ours has `mov [eax],imm` = the constant goes through a variable that is copied on afterwards: `ratio = -3.4e38f; for (..) a[i].ratio = ratio; best = ratio;`;
+  assigned to `best` directly it is folded into the store, whatever its spelling (3693dc, 367d6e).
+- `lea eax,[edx-7c]; movsx eax, word [eax+esi*2]` again in every round of an inner loop, no moving pointers, while a second loop over the same arrays has them = the first loop uses local pointers to the arrays (`positions = c[i].positions; signs = c[i].signs;`,
+  set where the record is entered), the second names `c[i].positions[j]` (3693dc: 539 rows to 81).
+- Stores of a group in another order in ONE of several equal blocks (an integer store in front of an x87 store) = that block reaches the record by the expression, `sorted[0]->energy = energy;`, not by a pointer variable set from it (3693dc, 367d6e).
+- `fst [x]` or `and [i],0` one or two rows further down than ours = the product in that statement is cast, `(float)(a[p] * 2.0f)`. In a function with many equal blocks give ALL of them the cast: in one block alone it turned the registers of the whole function (367d6e).
+- Large functions: count the wrong rows twice, once with `[ebp+x]` replaced by one word. When only slots are left, the name of a loop index decides them: another free variable for one inner loop swapped two parameter slots (3693dc: 18 rows to 5, 367d6e: 210 to 4).
+- `x = a[p]; d = x - a[q]; c = x + a[q];` with a variable used nowhere else gives `fld [p]; fld st(0); fsub [q]; ..; fadd [q]`; with the sum written out the operands are sorted and loaded again (367d6e).
+- `test bx,bx; je` of an inner loop behind a `test bx,bx; jle` of the outer one, both counts in one 16-bit register = `for (j = count - i; j != 0; j--)` with `short` counters (367d1a).

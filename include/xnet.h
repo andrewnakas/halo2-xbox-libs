@@ -1365,6 +1365,8 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3db0f1(s_packet *packet, s_udp_header *udp, dword size);
 	void function_3dcd64(s_packet *packet, dword size);
 	void function_3dcd20(s_ip_address target, s_ip_address source, long);
+	void function_3df710(s_socket *socket, s_ip_address address, word port, const void *data, dword size, const void *more, dword more_size, long split);
+	void function_3df850(s_packet *packet);
 	void function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *more, dword more_size);
 	void function_3dffcc(s_packet *packet, s_ip_header *ip, void *data, dword size);
 	void function_3d64ac();

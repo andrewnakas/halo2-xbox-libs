@@ -38,6 +38,7 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 	}
 }
 
+// every candidate again with all signs turned
 #define MIRROR(candidates, count) \
 	for (i = count; i < count * 2; i++) \
 	{ \
@@ -53,6 +54,7 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 	} \
 	count *= 2;
 
+// what the pulses of an older track give
 #define START(candidate) \
 	old_count = candidate.count; \
 	old_correlation = candidate.correlation; \
@@ -60,12 +62,13 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 	positions = candidate.positions; \
 	signs = candidate.signs;
 
-#define ADD_PULSE(candidate) \
+#define ADD_PULSE \
 	correlation = old_correlation + target[p]; \
 	energy = old_energy + matrix[p * FRAME + p]; \
 	for (j = 0; j < old_count; j++) \
 		energy += (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
 
+// the worst of the kept combinations makes room, the list stays sorted by ratio
 #define INSERT \
 	for (k = keep - 1; k >= 1; k--) \
 		if (ratio < sorted[k - 1]->ratio) \
@@ -87,14 +90,14 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 	to->signs[at] = 1; \
 	to->count = at + 1;
 
-#define STORE_RATIO(to, first_correlation, first_energy) \
-	to->correlation = first_correlation; \
-	to->energy = first_energy; \
+#define STORE_RATIO(to, new_correlation, new_energy) \
+	to->correlation = new_correlation; \
+	to->energy = new_energy; \
 	to->ratio = ratio;
 
-#define STORE_ENERGY(to, first_correlation, first_energy) \
-	to->correlation = first_correlation; \
-	to->energy = first_energy;
+#define STORE_ENERGY(to, new_correlation, new_energy) \
+	to->correlation = new_correlation; \
+	to->energy = new_energy;
 
 #define STORE_SAME(to, at) \
 	to->positions[at] = to->positions[at + 1] = p; \
@@ -114,6 +117,7 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 	to->signs[at + 1] = -1; \
 	to->count = at + 2;
 
+// two pulses at places p and q of the track; the second one takes both signs
 void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *matrix, const short *track, short track_count,
 	short count, short keep, s_pulses *candidates, short mirror, short mode)
 {
@@ -122,12 +126,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 	s_pulses *pulses;
 	short step = track[1] - track[0];
 	short end = track[track_count - 1] + 1;
-	float best;
-	float ratio;
-	float correlation;
-	float energy;
-	float square;
-	float old_correlation, old_energy;
+	float best, ratio, correlation, energy, square, old_correlation, old_energy;
 	int i, j, k, m;
 	short p, q, old_count;
 	float difference, difference_energy, sum, cross, change, first;
@@ -493,6 +492,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 	}
 }
 
+// one pulse at place p of the track
 void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const float *matrix, const short *track, short track_count,
 	short count, short keep, s_pulses *candidates, short mirror, short mode)
 {
@@ -501,12 +501,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 	s_pulses *pulses;
 	short step = track[1] - track[0];
 	short end = track[track_count - 1] + 1;
-	float best;
-	float ratio;
-	float correlation;
-	float energy;
-	float square;
-	float old_correlation, old_energy;
+	float best, ratio, correlation, energy, square, old_correlation, old_energy;
 	int i, j, k, m;
 	short p, old_count;
 	const short *positions;
@@ -549,7 +544,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					ADD_PULSE(candidates[i])
+					ADD_PULSE
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -569,7 +564,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					ADD_PULSE(candidates[i])
+					ADD_PULSE
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -610,7 +605,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					ADD_PULSE(candidates[i])
+					ADD_PULSE
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -631,7 +626,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					ADD_PULSE(candidates[i])
+					ADD_PULSE
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -659,6 +654,7 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 	}
 }
 
+// code of one or two pulses: sign of the first, places
 HRESULT GenFcbIndex(const short *positions, const short *signs, short step, short count, short *index)
 {
 	short sign;
@@ -705,6 +701,7 @@ HRESULT GenFcbIndex(const short *positions, const short *signs, short step, shor
 	return WMAV_OK;
 }
 
+// correlations of the impulse response with the target and with itself, then the search over all tracks
 HRESULT search_tracks(const float *target, const float *impulse, short count, float *code, float *gain, const short *const *tracks,
 	const short *track_counts, short number, const short *pulse_counts, const short *keep_counts, s_pulses *candidates)
 {
