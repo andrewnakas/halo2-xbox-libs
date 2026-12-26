@@ -15,10 +15,16 @@
 // @symbol _toupper 0x3218be
 // @symbol _strspn 0x3218f0
 // @symbol _strpbrk 0x321940
-// @symbol __vsnprintf 0x32197e
+// @symbol __vsnprintf 0x321980
 // @symbol _strchr 0x3219f0
 
 typedef int bool32;
+
+struct FrameInfo                  // a C++ exception being handled
+{
+	void *object;
+	FrameInfo *next;
+};
 
 struct s_thread_data              // one per thread, from _getptd
 {
@@ -31,7 +37,7 @@ struct s_thread_data              // one per thread, from _getptd
 	unsigned char unknown_18[0x70 - 0x18];
 	void (__cdecl *translator)(unsigned int, void *);   // 0x70
 	unsigned char unknown_74[0x84 - 0x74];
-	void *frame_chain;            // 0x84
+	FrameInfo *frame_chain;            // 0x84
 };
 
 struct s_file_handle              // 0x28 bytes, 32 to a block

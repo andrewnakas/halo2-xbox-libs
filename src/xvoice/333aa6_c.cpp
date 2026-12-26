@@ -19,7 +19,10 @@ void CLocalTalker::function_334b23()
 void CLocalTalker::LoopbackModeProcessFrame(CRemoteTalker *talker)
 {
 	if (proxy->LBOutputPacket())
-		talker->SubmitIncomingVoicePacket(proxy->EncodeOutputPacket(), 10);
+	{
+		byte *packet = proxy->EncodeOutputPacket();
+		talker->SubmitIncomingVoicePacket(packet, 10);
+	}
 }
 
 void CLocalTalker::function_334b52()

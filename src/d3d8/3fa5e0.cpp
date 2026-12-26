@@ -6,7 +6,7 @@
 #undef max
 
 extern dword data_404fd0;
-extern s_channel data_407440;
+extern dword data_407480[2];     // a stand-in for the registers of the channel
 
 struct s_private_data
 {
@@ -36,16 +36,20 @@ void __stdcall function_3f7ff0(dword index, const float *matrix);
 void __stdcall function_3f5f30(dword stage, dword type, dword value);
 void __stdcall function_3f5d20(dword stage, dword value);
 
-__forceinline dword maximum(dword a, dword b) { return a > b ? a : b; }
-
 __forceinline push_dword *reserve_push(dword count)
 {
 	s_device *device = data_407488;
 	push_dword *push = device->put;
 	if (push + count < device->limit + 0x80)
 		return push;
-	dword size = count * 4 + 0x204;
-	return function_3faae0(maximum(data_408648 >> 1, size), maximum(data_408648, size));
+	dword bytes = count * 4 + 0x204;
+	dword size = data_408648;
+	dword wanted = size >> 1;
+	if (bytes > wanted)
+		wanted = bytes;
+	if (bytes > size)
+		size = bytes;
+	return function_3faae0(wanted, size);
 }
 
 HRESULT __stdcall function_3fa5e0(s_device *device)
@@ -105,7 +109,9 @@ dword __stdcall function_3fa680(dword flags)
 // a push buffer address behind the write position belongs to the next round
 __forceinline dword unwrap(s_device *device, push_dword *push)
 {
-	return push > device->put ? (dword)push : (dword)push + device->wrap_size;
+	if (push <= device->put)
+		push = (push_dword *)((dword)push + device->wrap_size);
+	return (dword)push;
 }
 
 dword __stdcall function_3fa750(s_device *device, push_dword *get, s_fence *fence)
@@ -171,26 +177,34 @@ push_dword *__stdcall function_3fa880(s_device *device)
 		device->cached_get = get;
 		return get;
 	}
-	dword reference = *(volatile dword *)(device->registers + 0x400b10);
+	dword reference = device->registers->field_400b10;
 	dword behind = (device->wraps - reference) & 3;
 	get = (dword *)((reference >> 5) & 0x7fffffc | 0x80000000);
 	dword cached = device->wraps - device->cached_wraps;
-	if (cached < behind || cached == behind && device->cached_get > get)
-		return device->cached_get;
-	device->cached_wraps = device->wraps - behind;
-	device->cached_get = get;
-	return get;
+	if (!(cached < behind || cached == behind && device->cached_get > get))
+	{
+		device->cached_wraps = device->wraps - behind;
+		device->cached_get = get;
+	}
+	return device->cached_get;
 }
 
 push_dword *__stdcall function_3fa900(s_device *device, dword wait)
 {
 	if (wait != 0)
 	{
-		while (((*device->gpu_time << 2 ^ *(volatile dword *)(device->registers + 0x400b10)) & 0x7c) != 0)
-			;
+		dword reference;
+		dword current;
+		do
+		{
+			reference = device->registers->field_400b10;
+			current = *device->gpu_time;
+		}
+		while (((current << 2 ^ reference) & 0x7c) != 0);
 	}
-	push_dword *get = (push_dword *)(device->channel->get | 0x80000000);
-	if (get < device->push_start || get >= device->push_end)
+	dword read = device->channel->get;
+	push_dword *get = (push_dword *)(read | 0x80000000);
+	if (!(get >= device->push_start && get < device->push_end))
 	{
 		dword time = *device->gpu_time + 2;
 		if (time == device->time)
@@ -321,12 +335,12 @@ push_dword *__stdcall function_3fac20()
 	return function_3faae0(data_408648 >> 1, data_408648);
 }
 
-__forceinline bool channel_busy()
+__forceinline int channel_busy()
 {
-	volatile byte *registers = data_407488->registers;
-	if (*(volatile dword *)(registers + 0x3240) != *(volatile dword *)(registers + 0x3244))
-		return true;
-	return *(volatile dword *)(registers + 0x400700) != 0;
+	s_registers *registers = data_407488->registers;
+	if (registers->field_3240 != registers->field_3244)
+		return 1;
+	return registers->field_400700 != 0;
 }
 
 void __stdcall function_3fac30(s_device *device)
@@ -346,7 +360,7 @@ void __stdcall function_3fac30(s_device *device)
 	else
 	{
 		put = (dword)device->put & 0xfffffff;
-		device->channel = &data_407440;
+		device->channel = (s_channel *)((byte *)data_407480 - 0x40);
 		device->channel->put = put;
 		device->channel->get = put;
 		*device->gpu_time = device->time - 2;
@@ -407,10 +421,10 @@ void __stdcall function_3fad50(s_resource *resource)
 
 void __stdcall function_3fade0()
 {
-	volatile dword *control = (volatile dword *)(data_407488->field_1c28 + 0x100410);
+	s_registers *registers = data_407488->field_1c28;
 	__asm sfence
-	*control |= 0x10000;
-	while (*control & 0x10000)
+	registers->field_100410.flush = 1;
+	while (registers->field_100410.flush)
 		;
 }
 
@@ -450,17 +464,17 @@ void __stdcall function_3faed0(dword type, dword start, dword count)
 	push[0] = 0x417fc;
 	push[1] = type;
 	push[2] = (batches << 18) + 0x40001810;
-	push += 3;
 	while (count > 0x100)
 	{
-		*push++ = start | 0xff000000;
+		push[3] = start | 0xff000000;
+		push++;
 		start += 0x100;
 		count -= 0x100;
 	}
-	push[0] = (count - 1) << 24 | start;
-	push[1] = 0x417fc;
-	push[2] = 0;
-	device->put = push + 3;
+	push[3] = (count - 1) << 24 | start;
+	push[4] = 0x417fc;
+	push[5] = 0;
+	device->put = push + 6;
 }
 
 __forceinline void copy_indices(push_dword *push, const word *indices, dword count)

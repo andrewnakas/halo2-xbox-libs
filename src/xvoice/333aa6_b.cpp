@@ -132,7 +132,9 @@ HRESULT CMicrophoneProxy::SetVoiceMask(const _XHV_VOICE_MASK *mask)
 
 BOOL CMicrophoneProxy::VoiceDetected()
 {
-	return encoder ? encoder->stream.talking : 0;
+	if (encoder == 0)
+		return 0;
+	return encoder->stream.talking;
 }
 
 HRESULT CMicrophoneProxy::CCell::Init(DWORD bytes)
@@ -141,6 +143,8 @@ HRESULT CMicrophoneProxy::CCell::Init(DWORD bytes)
 	data = (byte *)XHVSysAlloc(bytes, 0x21);
 	if (data == 0)
 		return E_NOMEMORY_;
+	if (size == 0)
+		return 0;
 	return 0;
 }
 
@@ -149,7 +153,7 @@ BOOL CMicrophoneProxy::LBOutputPacket()
 	if (OutputPacket())
 	{
 		VADPass();
-		if (!VoiceDetected())
+		if (encoder == 0 || !encoder->stream.talking)
 			memset(output.data, 0, output.size);
 		return 1;
 	}
@@ -158,13 +162,16 @@ BOOL CMicrophoneProxy::LBOutputPacket()
 
 HRESULT CMicrophoneProxy::InitializeMicrophoneProxy()
 {
+	HRESULT result;
 	for (DWORD i = 0; i < 2; i++)
 	{
-		HRESULT result = input[i].Init(0x280);
+		result = input[i].Init(0x280);
 		if (FAILED(result))
-			return result;
+			goto done;
 	}
-	return output.Init(0x280);
+	result = output.Init(0x280);
+done:
+	return result;
 }
 
 void CMicrophoneProxy::DisableEncoding()

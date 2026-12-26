@@ -67,7 +67,7 @@ struct s_packet                   // 0x18 bytes: a buffer of the caller
 {
 	void *buffer;
 	dword size;
-	dword *completed;             // 0x8
+	dword *volatile completed;    // 0x8
 	HRESULT *status;              // 0xc
 	void *event;                  // 0x10
 	void *time;                   // 0x14

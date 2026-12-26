@@ -43,6 +43,14 @@ inline dword acquire_signature(dword *signature)
 	}
 }
 
+// work at dispatch level; a structure, so that the byte lies at the start of its stack slot
+struct s_irql
+{
+	KIRQL value;
+	void raise() { value = KeRaiseIrqlToDpcLevel(); }
+	void lower() { KfLowerIrql(value); }
+};
+
 inline void link_remove(LIST_ENTRY *entry)
 {
 	LIST_ENTRY *next = entry->Flink;
@@ -51,10 +59,8 @@ inline void link_remove(LIST_ENTRY *entry)
 	next->Blink = previous;
 }
 
-inline void link_initialize(LIST_ENTRY *head)
-{
-	head->Flink = head->Blink = head;
-}
+// a macro: retail stores Blink through the owner, not through a pointer to the entry
+#define LINK_INITIALIZE(head) ((head)->Flink = (head)->Blink = (head))
 
 struct s_overlapped               // the caller's request block
 {
@@ -163,6 +169,21 @@ enum                              // s_socket::signature
 	k_socket_closed = 0x2d636f73,
 };
 
+// elements of arrays in the stack; their constructors do nothing (one function in retail)
+struct s_stack_entry { byte unknown_00[0x18]; __declspec(noinline) s_stack_entry() {} };
+struct s_ip_address               // in network order: the low byte is the first number
+{
+	dword value;
+
+	__declspec(noinline) s_ip_address() {}
+	bool host_or_none() const { return value == 0 || (value & 0xff) != 0; }
+	void function_3d05e3(dword *mask);
+	long function_3d0846();
+};
+// @symbol ??0s_stack_entry@@QAE@XZ 0x3cd272
+// @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
+// @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
+
 struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 {
 	s_socket *next;
@@ -177,7 +198,7 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 	LIST_ENTRY sending;           // 0x34
 	dword sending_size;           // 0x3c
 	NTSTATUS status;              // 0x40
-	dword remote_address;         // 0x44
+	s_ip_address remote_address;  // 0x44
 	word remote_port;             // 0x48
 	word port;                    // 0x4a
 	void *field_4c;               // 0x4c
@@ -289,16 +310,9 @@ struct s_heap_block               // 32 bytes units, header 8 bytes
 	LIST_ENTRY link;              // 0x8
 };
 
-// elements of arrays in the stack; their constructors do nothing (one function in retail)
-struct s_stack_entry { byte unknown_00[0x18]; __declspec(noinline) s_stack_entry() {} };
-struct s_ip_address { dword value; __declspec(noinline) s_ip_address() {} };
-// @symbol ??0s_stack_entry@@QAE@XZ 0x3cd272
-// @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
-// @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
-
 struct c_stack                    // 0xd50 bytes, one object: data_48481c
 {
-	volatile dword flags;         // 0x0
+	dword flags;                  // 0x0
 	s_parameters parameters;      // 0x4
 	byte *heap;                   // 0x50
 	byte *heap_end;               // 0x54
@@ -346,8 +360,12 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void *operator new(unsigned int size);
 	bool started() { return this != 0 && winsock_count > 0; }
 	__forceinline long start_error() { return this == 0 || winsock_count <= 0 ? k_error_not_started : 0; }
-	s_socket *first_socket() { s_socket *s = (s_socket *)sockets.Flink; return s != (s_socket *)&sockets ? s : 0; }
-	s_socket *next_socket(s_socket *socket) { s_socket *s = socket->next; return s != (s_socket *)&sockets ? s : 0; }
+	// the socket after this one, the first for 0; 0 at the end of the list
+	__forceinline s_socket *next_socket(s_socket *socket)
+	{
+		s_socket *next = socket != 0 ? socket->next : (s_socket *)sockets.Flink;
+		return next != (s_socket *)&sockets ? next : 0;
+	}
 
 	// 3ccfe0
 	long function_3ccfe0(void *id, void *key);

@@ -506,11 +506,35 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case 0x12:
-		if (function_3314b0() >= task->deadline)
+	case 6:
+		result = function_3a1459(&task->lookup);
+		if (result == 0x1500f0)
 		{
-			task->state = 99;
-			task->result = 0x1500f0;
+			function_3a0da5(&task->lookup, &task->addresses);
+			current->machine_lookup = 2;
+			task->buffer.size = sizeof(task->reply);
+			task->buffer.data = task->reply;
+			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
+			result = function_3a1bcb(task);
+			if (FAILED(result))
+			{
+				task->result = result;
+				break;
+			}
+			result = function_3c248a(&task->receive, 0);
+			if (FAILED(result))
+			{
+				current->machine_state = 4;
+				current->error = result;
+				task->result = 0x80151906;
+				break;
+			}
+			task->state = 8;
+		}
+		else if (FAILED(result))
+		{
+			current->machine_lookup = 3;
+			task->result = result;
 		}
 		break;
 	case 8:
@@ -520,51 +544,64 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			dword size = 0;
 			function_3c2282(&task->receive, &size, 0, 0);
 			result = function_3c406d(task->reply, size, task->ticket);
-			dword code = result & 0xffff;
+			dword code = (word)result;
 			if (code == 0x25 || code == 0x19)
 			{
 				if (task->refused < 2)
 				{
 					task->refused++;
 					result = function_3a1bcb(task);
-					if (SUCCEEDED(result))
-						goto receive;
-					task->result = result;
+					if (FAILED(result))
+					{
+						task->result = result;
+						break;
+					}
+					result = function_3c248a(&task->receive, 0);
+					if (FAILED(result))
+					{
+						current->machine_state = 4;
+						current->error = result;
+						task->result = 0x80151906;
+						break;
+					}
 				}
 				else
 				{
 					current->machine_state = 3;
 					current->error = result;
 					task->result = 0x80151906;
+					break;
 				}
 			}
 			else if (result == 0xc000006d)
 			{
-			receive:
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
 				{
 					current->machine_state = 4;
 					current->error = result;
 					task->result = 0x80151906;
+					break;
 				}
 			}
 			else if (result == 0xc000009a)
 			{
 				current->machine_state = 6;
 				task->result = 0x80150008;
+				break;
 			}
 			else if (FAILED(result))
 			{
 				current->machine_state = 3;
 				current->error = result;
-				if (code != 0x18 && code != 6 && code != 0x12)
-					task->result = 0x80151906;
-				else
+				if (code == 0x18 || code == 6 || code == 0x12)
 				{
 					current->refused_console = 1;
 					task->result = 0x80151905;
+					break;
 				}
+				task->result = 0x80151906;
+				break;
 			}
 			else if (task->ticket->account == 0)
 			{
@@ -572,6 +609,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 				result = 0x80151906;
 				current->error = result;
 				task->result = result;
+				break;
 			}
 			else
 			{
@@ -586,14 +624,12 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					result = 0x8015000b;
 					current->error = result;
 					task->result = result;
+					break;
 				}
-				else
-				{
-					current->machine_state = 2;
-					task->state = 0x12;
-					task->deadline = function_3314b0() + 2000;
-					function_3cf990(task->timer, task->event, 2000);
-				}
+				current->machine_state = 2;
+				task->state = 0x12;
+				task->deadline = function_3314b0() + 2000;
+				function_3cf990(task->timer, task->event, 2000);
 			}
 		}
 		else if (FAILED(result))
@@ -618,35 +654,11 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			}
 		}
 		break;
-	case 6:
-		result = function_3a1459(&task->lookup);
-		if (result == 0x1500f0)
+	case 0x12:
+		if (function_3314b0() >= task->deadline)
 		{
-			function_3a0da5(&task->lookup, &task->addresses);
-			current->machine_lookup = 2;
-			task->buffer.size = sizeof(task->reply);
-			task->buffer.data = task->reply;
-			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
-			result = function_3a1bcb(task);
-			if (FAILED(result))
-				task->result = result;
-			else
-			{
-				result = function_3c248a(&task->receive, 0);
-				if (FAILED(result))
-				{
-					current->machine_state = 4;
-					current->error = result;
-					task->result = 0x80151906;
-				}
-				else
-					task->state = 8;
-			}
-		}
-		else if (FAILED(result))
-		{
-			current->machine_lookup = 3;
-			task->result = result;
+			task->state = 99;
+			task->result = 0x1500f0;
 		}
 		break;
 	}

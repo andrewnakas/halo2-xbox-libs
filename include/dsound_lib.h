@@ -124,6 +124,7 @@ public:
 	virtual void __stdcall destroy();
 };
 
+#define FREE(p) if (p) { function_37d9ba(p); (p) = 0; }
 #define RELEASE(p) if (p) { (p)->release(); (p) = 0; }
 
 c_object *__stdcall function_37b16f(c_object *object);   // adds a reference; null stays null
@@ -201,7 +202,7 @@ struct s_voice_3d_values          // 0x48 bytes
 	float doppler_factor;         // 0x44
 };
 
-struct s_voice_3d                 // 0xa4 bytes
+struct s_voice_3d                 // 0x7c bytes
 {
 	dword dirty;
 	dword dirty_4;
@@ -215,6 +216,10 @@ struct s_voice_3d                 // 0xa4 bytes
 	float cone_angle;             // 0x70
 	float azimuth;                // 0x74
 	float elevation;              // 0x78
+};
+
+struct s_voice_space : s_voice_3d // 0xa4 bytes: all that a voice in space needs
+{
 	s_voice_reverb reverb;        // 0x7c
 };
 
@@ -299,10 +304,9 @@ public:
 	byte mixbins[8];              // 0x28
 	long volumes[32];             // 0x30, one per mix bin
 	c_buffer *output;             // 0xb0
-	s_voice_3d *voice_3d;         // 0xb4
+	s_voice_space *voice_3d;      // 0xb4
 	dword *envelopes;             // 0xb8, 0x38 bytes
 
-	c_voice_settings() : output(0), voice_3d(0), envelopes(0) {}
 	virtual ~c_voice_settings();
 	dword block_size() const { return (dword)format.bits * format.channels / 8; }
 	void function_37a4db(const s_mixbins *volumes);
@@ -313,7 +317,7 @@ public:
 	long function_37c825(const s_wave_format *format, long set_mixbins);
 };
 
-struct s_buffer_description { dword size; dword flags; dword bytes; const s_wave_format *format; const s_mixbins *mixbins; dword input_mixbin; };
+struct s_buffer_description { dword size; dword flags; dword bytes; const s_wave_format *format; const s_mixbins *mixbins; dword input_mixbin; };   // 0x18 bytes
 
 // @symbol ??_7c_buffer_settings@@6B@ 0x41718c
 // @symbol ??_Gc_buffer_settings@@UAEPAXI@Z 0x37d4a3
@@ -331,7 +335,7 @@ public:
 	s_segment *segments;          // 0xd8
 	dword segment_count;          // 0xdc
 
-	c_buffer_settings();
+	c_buffer_settings() {}        // the bodies are written out because generated ones are not inlined
 	virtual ~c_buffer_settings();
 	HRESULT function_37a68d(dword count, const s_segment *segments);
 	void function_37c1b3(dword start, dword length);
@@ -339,7 +343,7 @@ public:
 	HRESULT function_37cef1(const s_buffer_description *description);
 };
 
-struct s_stream_description { dword flags; dword packet_count; const s_wave_format *format; dword field_c; dword field_10; const s_mixbins *mixbins; };
+struct s_stream_description { dword flags; dword packet_count; const s_wave_format *format; dword field_c; dword field_10; const s_mixbins *mixbins; };   // 0x18 bytes
 
 // @symbol ??_7c_stream_settings@@6B@ 0x41719c
 // @symbol ??_Gc_stream_settings@@UAEPAXI@Z 0x37d03d
@@ -350,12 +354,14 @@ public:
 	dword field_c0;
 	dword field_c4;
 
-	c_stream_settings();
+	c_stream_settings() {}
+	virtual ~c_stream_settings() {}
 	HRESULT function_37d05e(const s_stream_description *description);
 };
 
 // ---- the hardware side
 
+// @symbol ??0c_processor@@QAE@PAVc_device_settings@@@Z 0x37e63c
 class c_processor : public c_object            // 0x540 bytes
 {
 public:
@@ -415,6 +421,7 @@ public:
 	HRESULT function_3821c4();
 };
 
+// @symbol ??0c_hardware_buffer@@QAE@PAVc_processor@@PAVc_buffer_settings@@@Z 0x382b22
 class c_hardware_buffer : public c_hardware_voice   // 0x158 bytes
 {
 public:
@@ -433,6 +440,7 @@ public:
 	HRESULT function_3830cc(long);
 };
 
+// @symbol ??0c_hardware_stream@@QAE@PAVc_processor@@PAVc_stream_settings@@@Z 0x37f925
 class c_hardware_stream : public c_hardware_voice   // 0x198 bytes
 {
 public:
@@ -493,11 +501,20 @@ public:
 
 // what the title holds: pointers into the objects below
 struct s_device {};
-struct s_buffer {};
+HRESULT __stdcall function_37b6df(struct s_buffer *buffer, dword, dword, dword flags);
+HRESULT __stdcall function_37b75b(struct s_buffer *buffer, dword *status);
+HRESULT __stdcall function_37cc4a(struct s_buffer *buffer, void *data, dword size);
+struct s_buffer
+{
+	HRESULT play(dword a, dword b, dword flags) { return function_37b6df(this, a, b, flags); }
+	HRESULT get_status(dword *status) { return function_37b75b(this, status); }
+	HRESULT set_data(void *data, dword size) { return function_37cc4a(this, data, size); }
+};
 struct s_stream_status { dword field_0, field_4, field_8, field_c; };
-class c_stream_interface
+class __declspec(novtable) c_stream_interface
 {
 public:
+	c_stream_interface() {}
 	virtual dword __stdcall add_reference() = 0;
 	virtual dword __stdcall release() = 0;
 	virtual HRESULT __stdcall function_37abd5(s_stream_status *info) = 0;

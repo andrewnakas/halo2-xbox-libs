@@ -38,6 +38,19 @@ struct s_channel            // the user registers of the push buffer channel
 	volatile dword get;
 };
 
+struct s_registers          // the graphics chip
+{
+	byte unknown_0[0x3240];
+	volatile dword field_3240;
+	volatile dword field_3244;
+	byte unknown_3248[0x100410 - 0x3248];
+	volatile struct { dword unknown : 16, flush : 1, rest : 15; } field_100410;
+	byte unknown_100414[0x400700 - 0x100414];
+	volatile dword field_400700;
+	byte unknown_400704[0x400b10 - 0x400704];
+	volatile dword field_400b10;
+};
+
 struct s_device
 {
 	push_dword *put;             // next free dword of the push buffer
@@ -71,7 +84,7 @@ struct s_device
 	dword field_790;
 	s_shader *vertex_shader;
 	byte unknown_798[0x934 - 0x798];
-	byte *registers;
+	s_registers *registers;
 	dword field_938;
 	float field_93c;
 	dword field_940;
@@ -116,7 +129,7 @@ struct s_device
 	byte unknown_1c19[7];
 	s_channel *channel;
 	dword field_1c24;
-	byte *field_1c28;
+	s_registers *field_1c28;
 	byte unknown_1c2c[0x1dcc - 0x1c2c];
 	dword event_1dcc[4];
 	byte unknown_1ddc[8];

@@ -55,7 +55,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 
 ## Libraries and flags known so far
 xonline: `/O1 /Oi`. xnet, dsound, wmadec, xapi, xapilib, libcmt: `/O1`-like code (not yet checked for more). xvoice: C++ part `/O1`, the
-codec parts `/O2`. bink: `/O2`; its file-local functions take arguments in registers because all their callers are in the same file:
+codec parts `/O2`. bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
+(3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
 `static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. When you find the flags of a
 library, or of a part of it, correct this paragraph.
 

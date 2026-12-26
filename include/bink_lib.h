@@ -127,6 +127,41 @@ struct s_sound                     // 0x17c bytes
 typedef s32 (__stdcall *sound_open)(s_sound *sound, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie);
 typedef sound_open (__stdcall *sound_system)(void *parameter);
 
+// ---- reading the file
+
+typedef struct s_movie_io s_movie_io;
+struct s_movie_io                  // 0x13c bytes
+{
+	u32 (__stdcall *read_header)(s_movie_io *, s32 offset, void *data, u32 size);                 // 0x0
+	u32 (__stdcall *read_frame)(s_movie_io *, u32 frame, u32 offset, void *data, u32 size);       // 0x4
+	u32 (__stdcall *buffer_size)(s_movie_io *, u32 size);                                         // 0x8
+	void (__stdcall *set_buffer)(s_movie_io *, void *buffer, u32 size, u32 file_size, u32 rate);  // 0xc
+	u32 (__stdcall *read_ahead)(s_movie_io *);                                                    // 0x10
+	void (__stdcall *close)(s_movie_io *);                                                        // 0x14
+	s_movie *movie;                // 0x18
+	s32 error;                     // 0x1c
+	volatile s32 reading;          // 0x20
+	u32 field_24;
+	volatile s32 player_works;     // 0x28
+	u32 field_2c;
+	u32 time_1;                    // 0x30
+	u32 time_2;                    // 0x34
+	u32 time_3;                    // 0x38
+	u32 field_3c;
+	u32 field_40;
+	u32 capacity;                  // 0x44
+	u32 used;                      // 0x48
+	u8 unknown_4c[0xec - 0x4c];
+	void (__stdcall *lock)(s_movie_io *);                          // 0xec
+	s32 (__stdcall *try_lock)(s_movie_io *);                       // 0xf0
+	void (__stdcall *unlock)(s_movie_io *);                        // 0xf4
+	void (__stdcall *rest)(s_movie_io *);                          // 0xf8
+	s_thread_item item;            // 0xfc
+	u8 unknown_114[0x13c - 0x114];
+};
+
+typedef s32 (__stdcall *open_file)(s_movie_io *io, const char *name, u32 flags);
+
 // ---- the movie
 
 struct s_movie                     // 0x394 bytes
@@ -138,7 +173,93 @@ struct s_movie                     // 0x394 bytes
 	u32 last_frame;                // 0x10
 	u32 frame_rate;                // 0x14
 	u32 frame_rate_divisor;        // 0x18
-	u8 unknown_1c[0x394 - 0x1c];
+	s32 error;                     // 0x1c
+	u32 flags;                     // 0x20
+	u32 file_flags;                // 0x24
+	u32 file_size;                 // 0x28
+	u8 unknown_2c[0xb4 - 0x2c];
+	s32 field_b4;                  // 0xb4
+	u32 plane;                     // 0xb8: which of the two pictures is shown
+	void *planes[2];               // 0xbc
+	void *alpha_planes[2];         // 0xc4
+	u32 plane_width;               // 0xcc
+	u32 plane_height;              // 0xd0
+	u32 color_width;               // 0xd4
+	u32 color_height;              // 0xd8
+	u8 *mask;                      // 0xdc: one byte for each block of 16x16
+	u32 mask_pitch;                // 0xe0
+	u32 mask_size;                 // 0xe4
+	u32 largest_frame;             // 0xe8
+	u32 offset_count;              // 0xec
+	s32 track_count;               // 0xf0
+	u32 second_size;               // 0xf4: bytes of the largest second
+	u32 second_frame;              // 0xf8: and where it starts
+	s32 paused;                    // 0xfc
+	u32 field_100;
+	u8 *frame_data;                // 0x104
+	u8 *preloaded;                 // 0x108
+	u32 *offsets;                  // 0x10c: bit 0 = key frame
+	s_movie_io io;                 // 0x110
+	void *io_buffer;               // 0x24c
+	u32 io_buffer_size;            // 0x250
+	u32 picture_width;             // 0x254
+	u32 picture_height;            // 0x258
+	s32 *track_indices;            // 0x25c: the tracks that are played
+	u32 *track_sizes;              // 0x260
+	u32 *track_types;              // 0x264
+	u32 *track_ids;                // 0x268
+	u32 field_26c;
+	u32 played;                    // 0x270
+	u32 first_time;                // 0x274
+	u32 start_time;                // 0x278
+	u32 decoded_time;              // 0x27c
+	u32 sync_time;                 // 0x280
+	u32 sync_frame;                // 0x284
+	u32 two_frames;                // 0x288: milliseconds
+	u32 whole_time;                // 0x28c
+	u32 slowest;                   // 0x290
+	u32 slowest_frame;             // 0x294
+	u32 slowest_2;                 // 0x298
+	u32 slowest_2_frame;           // 0x29c
+	s32 sound_on;                  // 0x2a0
+	s32 video_on;                  // 0x2a4
+	u32 memory;                    // 0x2a8
+	u32 video_time;                // 0x2ac
+	u32 sound_time;                // 0x2b0
+	u32 blit_time;                 // 0x2b4
+	u32 open_time;                 // 0x2b8
+	u32 file_rate;                 // 0x2bc
+	u32 file_rate_divisor;         // 0x2c0
+	s32 history_count;             // 0x2c4: frames of one second
+	s32 history;                   // 0x2c8
+	u32 *frame_times;              // 0x2cc
+	u32 *sound_times;              // 0x2d0
+	u32 *video_times;              // 0x2d4
+	u32 *blit_times;               // 0x2d8
+	u32 *read_times;               // 0x2dc
+	u32 *read_times_2;             // 0x2e0
+	u32 *read_times_3;             // 0x2e4
+	u32 blit_flags;                // 0x2e8
+	u32 decoded_frame;             // 0x2ec
+	u32 resync_time;               // 0x2f0
+	s32 resync;                    // 0x2f4
+	u32 changed_blocks;            // 0x2f8
+	u32 many_blocks;               // 0x2fc
+	u32 sound_count;               // 0x300
+	u32 sound_skips;               // 0x304
+	s_sound *sounds;               // 0x308
+	s32 mask_kept;                 // 0x30c
+	s32 skip;                      // 0x310
+	u32 skip_count;                // 0x314
+	void *tables[9];               // 0x318
+	u32 late_count;                // 0x33c
+	u32 delay;                     // 0x340
+	u32 delay_step;                // 0x344
+	u32 field_348;
+	u32 io_round;                  // 0x34c
+	u32 sound_round;               // 0x350
+	s_thread_item sound_item;      // 0x354
+	u8 unknown_36c[0x394 - 0x36c];
 };
 
 sound_open __stdcall function_3e3c90(void *parameter);

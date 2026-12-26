@@ -1053,6 +1053,37 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
+	case 6:
+		result = function_3a1459(&task->lookup);
+		if (result == 0x1500f0)
+		{
+			function_3a0da5(&task->lookup, &task->addresses);
+			current->ticket_lookup = 2;
+			task->buffer.size = sizeof(task->reply);
+			task->buffer.data = task->reply;
+			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
+			result = function_3a1630(task);
+			if (FAILED(result))
+			{
+				task->result = result;
+				break;
+			}
+			result = function_3c248a(&task->receive, 0);
+			if (FAILED(result))
+			{
+				current->ticket_state = 4;
+				current->error = result;
+				task->result = 0x80151908;
+				break;
+			}
+			task->state = 8;
+		}
+		else if (FAILED(result))
+		{
+			current->ticket_lookup = 3;
+			task->result = result;
+		}
+		break;
 	case 8:
 		result = function_3b065b(&task->receive);
 		if (result == 0x1500f0)
@@ -1067,32 +1098,44 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 				{
 					task->refused++;
 					result = function_3a1630(task);
-					if (SUCCEEDED(result))
-						goto receive;
-					task->result = result;
+					if (FAILED(result))
+					{
+						task->result = result;
+						break;
+					}
+					result = function_3c248a(&task->receive, 0);
+					if (FAILED(result))
+					{
+						current->ticket_state = 4;
+						current->error = result;
+						task->result = 0x80151908;
+						break;
+					}
 				}
 				else
 				{
 					current->ticket_state = 3;
 					current->error = result;
 					task->result = 0x80151908;
+					break;
 				}
 			}
 			else if (result == 0xc000006d)
 			{
-			receive:
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
 				{
 					current->ticket_state = 4;
 					current->error = result;
 					task->result = 0x80151908;
+					break;
 				}
 			}
 			else if (result == 0xc000009a)
 			{
 				current->ticket_state = 6;
 				task->result = 0x80150008;
+				break;
 			}
 			else if (FAILED(result))
 			{
@@ -1102,9 +1145,10 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 				{
 					current->flag_4 |= 1;
 					task->result = 0x80151006;
+					break;
 				}
-				else
-					task->result = 0x80151908;
+				task->result = 0x80151908;
+				break;
 			}
 			else
 			{
@@ -1117,7 +1161,6 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 					task->ticket->field_ac = 0;
 				}
 			}
-			break;
 		}
 		else if (FAILED(result))
 		{
@@ -1139,37 +1182,6 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 				if (FAILED(result))
 					task->result = result;
 			}
-		}
-		break;
-	case 6:
-		result = function_3a1459(&task->lookup);
-		if (result == 0x1500f0)
-		{
-			function_3a0da5(&task->lookup, &task->addresses);
-			current->ticket_lookup = 2;
-			task->buffer.size = sizeof(task->reply);
-			task->buffer.data = task->reply;
-			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
-			result = function_3a1630(task);
-			if (FAILED(result))
-				task->result = result;
-			else
-			{
-				result = function_3c248a(&task->receive, 0);
-				if (FAILED(result))
-				{
-					current->ticket_state = 4;
-					current->error = result;
-					task->result = 0x80151908;
-				}
-				else
-					task->state = 8;
-			}
-		}
-		else if (FAILED(result))
-		{
-			current->ticket_lookup = 3;
-			task->result = result;
 		}
 		break;
 	}

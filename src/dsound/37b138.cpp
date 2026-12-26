@@ -399,8 +399,8 @@ static dword __stdcall function_379fc4(double value)
 static void __stdcall function_37a032(float frequency, float q, float gain, dword *out)
 {
 	double a = pow(10.0, gain * 0.025);
-/*V*/	double angle = 2.0833333333333333e-05 * frequency * data_385760;
-/*E*/	double alpha = sinh(1.0 / (q + q)) * sin(angle);
+	double angle = data_385760 * (frequency / 48000.0);
+	double alpha = sinh(1.0 / (q + q)) * sin(angle);
 	double middle = cos(angle) * -2.0;
 	double low = alpha / a;
 	double scale = 0.5 / (low + 1.0);

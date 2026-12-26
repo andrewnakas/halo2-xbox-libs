@@ -183,7 +183,6 @@ extern "C"
 	void WINAPI XapiInitAutoPowerDown(void);
 	void WINAPI XapiApplyKernelPatches(void);
 	void WINAPI XapiRestrictCodeSelectorLimit(void);
-	qword WINAPI XapiChangeCodeSelectorLimit(ULONG low, ULONG high);
 	DWORD WINAPI XGetParentalControlSetting(void);
 	BOOL WINAPI XMountUtilityDrive(BOOL format);
 	HANDLE WINAPI XGetSectionHandleA(const char *name);

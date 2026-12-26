@@ -435,7 +435,7 @@ long __stdcall function_3cd5a8(c_stack **slot, long winsock)
 		function_2d6426(0);
 
 	c_stack *stack = *slot;
-	if (stack == 0 || (winsock ? stack->winsock_count : stack->start_count) == 0)
+	if (stack == 0 || (winsock && stack->winsock_count == 0) || (!winsock && stack->start_count == 0))
 		error = k_error_not_started;
 	else
 	{
@@ -544,8 +544,8 @@ long c_stack::function_3cd7a0(void *start)
 	if (SUCCEEDED(status))
 	{
 		function_3dd052(0x2000000);
-		link_initialize(&sockets);
-		link_initialize(&closing_sockets);
+		LINK_INITIALIZE(&sockets);
+		LINK_INITIALIZE(&closing_sockets);
 		next_port = 0x400;
 		status = 0;
 	}
@@ -647,7 +647,8 @@ long c_stack::function_3cd930(dword handle, long command, dword *argument)
 	case 0x4004667f:
 	{
 		dword size;
-		KIRQL irql = KeRaiseIrqlToDpcLevel();
+		s_irql irql;
+		irql.raise();
 		if (!(socket->flags & _socket_stream))
 		{
 			if (socket->received.Flink == &socket->received)
@@ -662,7 +663,7 @@ long c_stack::function_3cd930(dword handle, long command, dword *argument)
 		else
 			size = socket->received_size;
 		*argument = size;
-		KfLowerIrql(irql);
+		irql.lower();
 		break;
 	}
 	case 0x8004667e:
@@ -799,17 +800,20 @@ long c_stack::function_3cdbe1(s_socket *socket, s_port port)
 		attempts = 0;
 	else
 		attempts = parameters.max_sockets < 0xe8 ? parameters.max_sockets : 0xe8;
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	s_irql irql;
+	irql.raise();
 	do
 	{
 		if (attempts-- > 0)
 		{
-			port.value = _byteswap_ushort(next_port++);
+			word free_port = next_port;
+			port.value = _byteswap_ushort(free_port);
+			next_port = free_port + 1;
 			if (next_port > 0x4e7)
 				next_port = 0x400;
 		}
 		s_socket *other;
-		for (other = first_socket(); other != 0; other = next_socket(other))
+		for (other = next_socket(0); other != 0; other = next_socket(other))
 		{
 			if ((other->flags & _socket_bound) && !(socket->flags & _socket_stream) == !(other->flags & _socket_stream) && other->port == port.value
 				&& ((other->flags & 0x100000) || (socket->flags & 0x100000) || !(socket->flags & 0x80000)))
@@ -826,7 +830,7 @@ long c_stack::function_3cdbe1(s_socket *socket, s_port port)
 	while (attempts > 0);
 	status = NET_ERROR(0x2740);
 done:
-	KfLowerIrql(irql);
+	irql.lower();
 	return status;
 }
 
@@ -864,7 +868,8 @@ long c_stack::function_3cdcfa(s_fd_set *set, s_select_entry *entries, long count
 dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 {
 	dword ready;
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	s_irql irql;
+	irql.raise();
 	if (socket->flags & _socket_stream)
 	{
 		if (socket->status < 0 && (mask != 0x10000 || !(socket->flags & 0x100)))
@@ -872,7 +877,7 @@ dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 			ready = 0x10000;
 			goto done;
 		}
-		bool waiting = socket->function_3dd8e5() != 0;
+		long waiting = socket->function_3dd8e5() != 0;
 		ready = (socket->received_size ? 0x800 : 0) | (socket->state >= 7 ? 0x8800 : 0) | (waiting ? 0x2000 : 0);
 		if (socket->flags & _socket_connected)
 		{
@@ -895,7 +900,7 @@ dword c_stack::function_3cddd8(s_socket *socket, dword mask, long wait)
 		socket->event.Header.SignalState = 0;
 	}
 done:
-	KfLowerIrql(irql);
+	irql.lower();
 	return ready;
 }
 
@@ -926,7 +931,8 @@ long c_stack::function_3cdedd(s_socket *socket, s_receive_request *request)
 long c_stack::function_3cdf52(s_socket *socket, s_send_request *request)
 {
 	long status;
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	s_irql irql;
+	irql.raise();
 	if (socket->send != 0)
 		status = NET_ERROR(k_error_would_block);
 	else if (socket->sending_size < (dword)socket->send_size)
@@ -953,11 +959,10 @@ long c_stack::function_3cdf52(s_socket *socket, s_send_request *request)
 			kept->overlapped->bytes = 0;
 			kept->overlapped->flags = 0;
 			kept->overlapped->request = kept;
-			kept->overlapped->status = k_status_pending;
-			status = k_status_pending;
+			status = kept->overlapped->status = k_status_pending;
 		}
 	}
-	KfLowerIrql(irql);
+	irql.lower();
 	return status;
 }
 
@@ -1094,18 +1099,16 @@ void c_stack::function_3ce216(s_socket *socket, void *data, dword status)
 	}
 }
 
-inline bool other_host(dword address) { return address == 0 || (byte)address != 0; }
-
 void c_stack::function_3ce268(dword address)
 {
 	if ((flags & 0x2000000) && !(flags & 0x20000000))
 	{
-		s_socket *socket = first_socket();
+		s_socket *socket = next_socket(0);
 		while (socket != 0)
 		{
 			s_socket *following = next_socket(socket);
-			if ((socket->flags & _socket_stream) && socket->state > 1 && socket->remote_address != 0
-				&& (socket->remote_address == address || (address == 0 && other_host(socket->remote_address))))
+			if ((socket->flags & _socket_stream) && socket->state > 1 && socket->remote_address.value != 0
+				&& (socket->remote_address.value == address || (address == 0 && socket->remote_address.host_or_none())))
 				function_3dd914(socket, NET_ERROR(0x2746));
 			socket = following;
 		}
@@ -1147,7 +1150,8 @@ long c_stack::function_3ce35a(dword handle, long level, long option, const char 
 	{
 	case 0xffff:
 	{
-		KIRQL irql = KeRaiseIrqlToDpcLevel();
+		s_irql irql;
+		irql.raise();
 		switch (option)
 		{
 		case 0x80:
@@ -1182,7 +1186,7 @@ long c_stack::function_3ce35a(dword handle, long level, long option, const char 
 			break;
 		default:
 unsupported:
-			KfLowerIrql(irql);
+			irql.lower();
 			error = k_error_protocol_option;
 			goto done;
 		case 0x4001:
@@ -1203,10 +1207,10 @@ unsupported:
 				goto invalid;
 			break;
 		}
-		KfLowerIrql(irql);
+		irql.lower();
 		break;
 invalid:
-		KfLowerIrql(irql);
+		irql.lower();
 	}
 	default:
 		error = k_error_invalid;
