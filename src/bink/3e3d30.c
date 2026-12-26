@@ -211,9 +211,9 @@ void __stdcall function_3e4050(s_thread *a, s_thread *b)
 {
 	if (a != 0)
 	{
-		a->state = 4;
 		if (b != 0)
 		{
+			a->state = 4;
 			b->state = 4;
 			wait_for_two_3e3d30(a->mutex, b->mutex);
 			a->state = 2;
@@ -221,6 +221,7 @@ void __stdcall function_3e4050(s_thread *a, s_thread *b)
 		}
 		else
 		{
+			a->state = 4;
 			WaitForSingleObject(a->mutex, WAIT_FOREVER);
 			a->state = 2;
 		}
@@ -235,13 +236,16 @@ void __stdcall function_3e4050(s_thread *a, s_thread *b)
 
 static __inline void resume_thread(s_thread *thread)
 {
-	u32 state = thread->state;
-
-	thread->state = 1;
-	if (state == 0)
+	if (thread->state == 0)
+	{
+		thread->state = 1;
 		SuspendThread(thread->handle);
+	}
 	else
+	{
+		thread->state = 1;
 		function_2d62c4(thread->mutex);
+	}
 }
 
 void __stdcall function_3e40d0(s_thread *thread)
