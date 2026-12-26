@@ -128,7 +128,6 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 	int width, int position, int *vocal_fry, float *peak)
 {
 	s_voice_font *font = encoder->font;
-	s_nelly_half *half = (s_nelly_half *)&params->field_28;
 	float coefficients[100];
 	float reflections[100];
 	float envelope[256];
@@ -136,6 +135,7 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 	float warped[256];
 	int count, k;
 	float gain = 1.0f;
+	s_nelly_half *half = (s_nelly_half *)&params->field_28;
 	float spacing;
 
 	for (k = 0; k < 100; k++)
@@ -168,8 +168,8 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 				*out = envelope[from];
 			else
 				*out = envelope[255];
-			out++;
 			i++;
+			out++;
 		}
 		memcpy(envelope, warped, sizeof(warped));
 	}

@@ -85,9 +85,7 @@ def filler_lines(b, a, base, icc=None):
                         best = (c, ['\tnop'] * k + ([f'\talign {al}'] if m else []) + ['\tnop'] * t)
                     break
     if best is None and b == b'\0' * n:
-        return [f'\torg $ + {n}']
-    if best is None and b == b'\xcc' * n:      # another object file in retail
-        return ['\talign 16']
+        return [f'\torg $ + {n}\t\t; zeros in retail, not a filler']
     return best and best[1]
 
 
@@ -98,21 +96,15 @@ def pops(i):
 
 
 def depths(L, v, end):
-    """bytes on the stack above the return address in front of each instruction, by address"""
-    at = {i.address: k for k, i in enumerate(L) if i is not None}
-    D = {v: 0}
-    saved = {}          # frames: register that holds an old esp -> depth
+    """bytes on the stack above the return address in front of each instruction, by address, followed along the jumps"""
+    at = {i.address: i for i in L if i is not None}
+    D, saved = {}, {}          # saved: register that holds an old esp -> depth
     work = [(v, 0)]
     while work:
         a, d = work.pop()
-        while a in at:
-            i = L[at[a]]
-            if D.get(a, d) != d and a in D and a != v:
-                break
-            if a in D and a != v and D[a] == d and a in seen:
-                break
+        while a in at and a not in D:
+            i = at[a]
             D[a] = d
-            seen.add(a) if (seen := globals().setdefault('_seen', set())) is not None else None
             m, s = i.mnemonic, i.op_str
             if m == 'push':
                 d += 4
@@ -128,19 +120,17 @@ def depths(L, v, end):
                 d = saved.get('ebp', d) - 4
             elif m == 'call':
                 d -= pops(i)
-            if m == 'ret':
-                break
-            t = i.operands[0].imm & 0xffffffff if (m[0] == 'j' or m.startswith('loop')) and i.operands[0].type == X86_OP_IMM else None
-            if t is not None and v <= t < end and t not in D:
-                work.append((t, d))
-            if m == 'jmp':
+            if (m[0] == 'j' or m.startswith('loop')) and i.operands[0].type == X86_OP_IMM:
+                t = i.operands[0].imm & 0xffffffff
+                if v <= t < end:
+                    work.append((t, d))
+            if m in ('ret', 'jmp'):
                 break
             a = i.address + i.size
-    globals()['_seen'] = set()
     return D
 
 
-SHUF = ('shufps', 'pshufw', 'and', 'or', 'xor', 'test', 'mov')
+# instructions whose memory operand needs its size written, though a register may stand beside it
 SELF = ('fld', 'fst', 'fstp', 'fild', 'fist', 'fistp', 'fadd', 'fmul', 'fsub', 'fsubr', 'fdiv', 'fdivr', 'fcom', 'fcomp', 'fldcw', 'fnstcw', 'push', 'pop',
         'inc', 'dec', 'neg', 'not', 'mul', 'div', 'idiv', 'call', 'jmp', 'cvtsi2ss', 'movzx', 'movsx', 'sar', 'shr', 'shl', 'fiadd', 'fimul', 'fidiv')
 
@@ -157,6 +147,8 @@ class Draft:
         self.data = self.N.get('DATA', {})
         self.used = set()
         self.warn = []
+        self.seg = '_TEXT'
+        self.F0 = folds(self.N.get('FOLD', ''))
 
     def sym(self, v, kind):
         s = self.data.get(v, (None,))[0] or symbol(v)
@@ -224,6 +216,9 @@ class Draft:
         regs = f.get('regs', {})
         locs = f.get('locals', {})                # offset from the lowest esp (or -n from the frame register) -> name
         low = max(D.values()) if D else 0
+        for i in L[:12]:                          # the frame: what stands on the stack behind the prologue
+            if i is not None and i.mnemonic == 'sub' and i.op_str.startswith('esp') and i.address + i.size in D:
+                low = D[i.address + i.size]
         cur = [None]
         head = []
         for o, a in sorted(args.items()):
@@ -270,7 +265,7 @@ class Draft:
             self.warn.append(f'{v:x}: note at +{a - v:x} not placed')
         for t, es in tab.items():
             body.append(f'T_{t:x}\tdd ' + ', '.join(lab[e] for e in es))
-        return head, body
+        return head, fold(body, self.F0) if self.F0 else body
 
     def line(self, i, v, end, lab, tab, D, fb, args, locs, low, cur, body):
         m = i.mnemonic
@@ -332,7 +327,7 @@ class Draft:
                 if ir is None and br == 'esp' and i.address in D:
                     if fb == 'esp' and d - D[i.address] in args:
                         nm = args[d - D[i.address]]
-                    elif d + low - D[i.address] in locs:
+                    elif d + low - D[i.address] in locs and (fb == 'esp' or D[i.address] == low):
                         nm = locs[d + low - D[i.address]]
                     if nm and fb == 'esp' and cur[0] != D[i.address]:
                         cur[0] = D[i.address]
@@ -367,6 +362,9 @@ class Draft:
             return ['\tnop'] * ((v - self.base) % 16)
         u = self.vas[self.vas.index(v) - 1]
         e = u + xbe.ROWS[u]['n']
+        if set(xbe.rd(e, v - e)) == {0xcc} and self.icc is None:      # the linker's filler: another object file in retail
+            old, self.seg = self.seg, f'_TEXT${self.seg.count("$") and int(self.seg[6:]) + 1 or 2}'
+            return ['', f'{old}\tends', '', '; another object file in retail', f"{self.seg}\tsegment para public 'CODE'"] + ['\tnop'] * ((v - self.base) % 16)
         fl = filler_lines(xbe.rd(e, v - e), e, self.base, self.icc)
         if fl is None:
             self.warn.append(f'{v:x}: no filler {xbe.rd(e, v - e).hex()}')
@@ -398,7 +396,7 @@ class Draft:
                 self.warn.append(f'{mac["name"]}: the functions differ in shape {[len(b) for b in B]}')
                 continue
             par = {tuple(k) if isinstance(k, (tuple, list)) else k: n for n, k in mac.get('params', {}).items()}
-            auto = {}
+            auto = {tuple(self.names[v] for v in vs): 'name'}
             new = []
             for rows in zip(*B):
                 if len(set(rows)) == 1:
@@ -408,7 +406,7 @@ class Draft:
                     q = tuple('' if x is None else x.strip() for x in rows)
                     n = par.get(q) or auto.get(q)
                     if n is None:
-                        n = auto[q] = f'p{len(auto) + 1}'
+                        n = auto[q] = f'p{len(auto)}'
                         self.warn.append(f'{mac["name"]}: parameter {n} = {q}')
                     new.append('\t' + n)
                     continue
@@ -424,11 +422,11 @@ class Draft:
                     else:
                         n = par.get(q) or auto.get(q)
                         if n is None:
-                            n = auto[q] = f'p{len(auto) + 1}'
+                            n = auto[q] = f'p{len(auto)}'
                             self.warn.append(f'{mac["name"]}: parameter {n} = {q}')
                         o += n
                 new.append(o)
-            plist = {n: q for q, n in list(par.items()) + list(auto.items())}
+            plist = {n: q for q, n in list(par.items()) + list(auto.items()) if n != 'name'}
             macros += ['', *[f'; {x}' for x in mac['text'].split('\n')], f'{mac["name"]}\tmacro name' + ''.join(f', {n}' for n in plist)]
             macros += ['\tpublic name', 'name\tproc near'] + [self.semi(x) for x in heads[0] + new] + ['name\tendp', '\tendm']
             for k, v in enumerate(vs):
@@ -448,14 +446,16 @@ class Draft:
         for s, (k, a) in sorted(self.ext.items(), key=lambda x: (x[1][0] != 'near', x[1][1])):
             c = self.data.get(a, (None, ''))
             top.append(f'\textern {s}:{k}' + (f'\t; {c[1]}' if len(c) > 1 and c[1] else ''))
-        if self.icc is not None:
+        if self.icc:
             t = ''
             for n, b in sorted(self.icc.items()):
                 t += f'\t{"if" if not t else "elseif"} n eq {n}\n\tdb ' + ', '.join(num(c, True) for c in b) + '\n'
             top += ['', *(ICC_MACRO % (t + '\tendif\n')).rstrip('\n').split('\n')]
+        if self.N.get('FOLD'):
+            top += ['', *self.N['FOLD'].strip('\n').split('\n')]
         top += macros
         top += ['', "_TEXT\tsegment para public 'CODE'"] 
-        lines = top + out + ['', '_TEXT\tends', '\tend', '']
+        lines = top + out + ['', f'{self.seg}\tends', '\tend', '']
         res = []
         for l in lines:
             if l == '' and res and res[-1] == '':
@@ -468,6 +468,53 @@ class Draft:
         return x.replace('\t; ', '\t;; ', 1) if x.startswith('\t; ') else x
 
 
+def folds(text):
+    """the macros of a piece of MASM as [(name, parameters, lines)], for replacing what they stand for; only plain ones"""
+    out = []
+    for m in re.finditer(r'^(\w+)[ \t]+macro[ \t]*([^\n]*)\n(.*?)^\tendm', text, re.M | re.S):
+        body = [l for l in m[3].split('\n') if l.strip()]
+        if any(re.match(r'\s*(local|if|else|endif|repeat|public|\w+\s*=)', l) for l in body):
+            continue
+        out.append((m[1], [x.strip() for x in m[2].split(',') if x.strip()], [' '.join(l.split()) for l in body]))
+    return out
+
+
+def fold(lines, F):
+    """replaces what is the body of a macro by its call; macros in the order they are given, so later ones may use earlier ones"""
+    for name, par, body in F:
+        rx = []
+        for l in body:
+            r = ''
+            for t in re.findall(r'\w+|\W', l):
+                r += f'\x00{t}\x00' if t in par else re.escape(t)
+            rx.append(r)
+        k = 0
+        out = []
+        while k < len(lines):
+            got = {}
+            ok = k + len(rx) <= len(lines)
+            for j, r in enumerate(rx if ok else []):
+                r2, seen = '', set()
+                for t in re.split(r'\x00(\w+)\x00', r):
+                    r2 += t if t not in par else re.escape(got[t]) if t in got else f'(?P={t})' if t in seen else f'(?P<{t}>[^,\\[\\]]+)'
+                    if t in par:
+                        seen.add(t)
+                m = re.fullmatch(r2, ' '.join(lines[k + j].split()))
+                if not m:
+                    ok = False
+                    break
+                got.update(m.groupdict())
+            if ok:
+                a = ', '.join(got[x] if re.fullmatch(r'[^<>,]+', got[x]) else f'<{got[x]}>' for x in par)
+                out.append(f'\t{name} {a}'.rstrip())
+                k += len(rx)
+            else:
+                out.append(lines[k])
+                k += 1
+        lines = out
+    return lines
+
+
 def load(path):
     """a notes file is Python and sets
       VAS     the functions, in the order of retail
@@ -477,7 +524,8 @@ def load(path):
       F       {va: dict(text=comment in front, args=[names], at={offset from the return address: name}, locals={offset: name},
                         labels={offset: name}, notes={offset: comment}, frame='esp')}, offsets from the start of the function
       MACROS  [dict(name=, va=[functions of the same shape], text=, params={name: (value in the first, in the second, ..)})]: one macro for all;
-              what differs becomes a parameter"""
+              what differs becomes a parameter
+      FOLD    MASM text with macros; it goes to the top of the source, and where the code has the lines of such a macro its call is written"""
     d = {}
     exec(compile(open(path).read(), path, 'exec'), d)
     return d

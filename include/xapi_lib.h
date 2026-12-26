@@ -444,3 +444,60 @@ extern "C"
 	BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free);
 	CCHAR __fastcall function_2d6c00(DWORD bits);
 }
+
+// ---- finding files, content and saved games
+
+struct s_system_time
+{
+	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;
+};
+
+struct s_time_zone                           // 0xac bytes
+{
+	LONG bias;                               // minutes
+	WCHAR standard_name[32];                 // 0x4
+	s_system_time standard_date;             // 0x44
+	LONG standard_bias;                      // 0x54
+	WCHAR daylight_name[32];                 // 0x58
+	s_system_time daylight_date;             // 0x98
+	LONG daylight_bias;                      // 0xa8
+};
+
+struct s_find_data                           // 0x140 bytes
+{
+	DWORD attributes;
+	s_file_time creation, access, write;     // 0x4
+	DWORD size_high, size_low;               // 0x1c
+	DWORD reserved[2];
+	char name[260];                          // 0x2c
+	char short_name[14];                     // 0x130
+};
+
+struct s_find_content_data
+{
+	s_find_data file;
+	DWORD offering[3];                       // 0x140
+	char directory[260];                     // 0x14c
+	WCHAR display_name[128];                 // 0x250
+};
+
+struct s_find_save_data
+{
+	s_find_data file;
+	char directory[260];                     // 0x140
+	WCHAR display_name[128];                 // 0x244
+};
+
+extern "C"
+{
+	int WINAPI XGetLanguage(void);
+	BOOL WINAPI CreateDirectoryA(const char *path, void *security);
+	BOOL WINAPI RemoveDirectoryA(const char *path);
+	HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data);
+	BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data);
+	DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight);
+	BOOL WINAPI FileTimeToSystemTime(const s_file_time *time, s_system_time *fields);
+	BOOL WINAPI SystemTimeToFileTime(const s_system_time *fields, s_file_time *time);
+	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
+	DWORD WINAPI function_3321bd(void);      // the kind of video cable
+}

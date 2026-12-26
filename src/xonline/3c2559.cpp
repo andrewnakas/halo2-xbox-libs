@@ -125,8 +125,9 @@ __forceinline dword member(const s_arena *arena, dword offset)
 
 __forceinline void open_section(s_arena *arena)
 {
-	arena->marks[member(arena, 0x14)] = (byte *)member(arena, 8);
-	arena->depth++;
+	s_arena *a = arena;
+	a->marks[member(a, 0x14)] = (byte *)member(a, 8);
+	a->depth++;
 }
 
 // gives back and clears everything taken since the section was opened

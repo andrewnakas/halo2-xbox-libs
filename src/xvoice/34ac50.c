@@ -19,14 +19,10 @@ typedef struct                  // 0x14 bytes
 extern const float *const data_4652d8;  // sine and cosine, 256 values for a circle
 extern const float *const data_4652dc;
 
-static __inline int round_to_int(float value)
-{
-	int result;
-
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	__asm fld from \
+	__asm fistp to
 
 short NellyInitHFRegen(s_harmonics **out)
 {
@@ -52,23 +48,24 @@ static float function_34aca0(int count, const float *x, const float *y)
 {
 	float imaginary[8];
 	float real[8];
-	float first, second;
-	int i, j;
+	float first, second, turns;
+	int i, j, k, n;
 
-	memset(imaginary, 0, sizeof(imaginary));
 	memset(real, 0, sizeof(real));
+	memset(imaginary, 0, sizeof(imaginary));
 	for (i = 0; i < count; i++)
 	{
-		for (j = i + 1; j < count; j++)
+		for (j = i + 1, k = 1; j < count; j++, k++)
 		{
-			real[j - i] += x[i] * x[j] + y[i] * y[j];
-			imaginary[j - i] += y[j] * x[i] - x[j] * y[i];
+			real[k] += y[j] * y[i] + x[j] * x[i];
+			imaginary[k] += y[j] * x[i] - x[j] * y[i];
 		}
 	}
 	first = (float)atan2(imaginary[1], real[1]);
 	second = (float)atan2(imaginary[2], real[2]);
-	i = round_to_int((first * 2.0f - second) * 0.159154937f);
-	return ((i * 6.283185482f + second) * 0.5f + first) * 0.5f;
+	turns = (first * 2.0f - second) * 0.159154937f;
+	ROUND(n, turns)
+	return ((n * 6.283185482f + second) * 0.5f + first) * 0.5f;
 }
 
 // the phase they have in common
@@ -77,12 +74,15 @@ static float function_34af00(int count, const float *phases, const float *weight
 	float cosines = 0.0f;
 	float sines = 0.0f;
 	float phase = 0.0f;
+	float x;
 	int i, k;
 
 	for (i = 0; i < count; i++)
 	{
 		phase += step;
-		k = round_to_int((phases[i] - phase) * 40.743663788f) & 0xff;
+		x = (phases[i] - phase) * 40.743663788f;
+		ROUND(k, x)
+		k &= 0xff;
 		cosines += data_4652dc[k] * weights[i];
 		sines += data_4652d8[k] * weights[i];
 	}
@@ -114,7 +114,9 @@ static void function_34afa0(s_harmonics *state, float *phases, int count, float 
 	for (i = 0; i < number; i++)
 	{
 		phases[i] -= offsets[i];
-		k = round_to_int(phases[i] * 40.743663788f) & 0xff;
+		f = phases[i] * 40.743663788f;
+		ROUND(k, f)
+		k &= 0xff;
 		weights[i] = fInvLog2(levels[i] * 0.25f);
 		x[i] = data_4652dc[k] * weights[i];
 		y[i] = data_4652d8[k] * weights[i];
@@ -129,7 +131,7 @@ static void function_34afa0(s_harmonics *state, float *phases, int count, float 
 	}
 	if (restart)
 	{
-		state->phase_change = (frequency + state->frequency) * steps * 0.006135923f + state->phase - step;
+		state->phase_change = (frequency + state->frequency) * steps * 0.00613592332f + state->phase - step;
 		state->offset_change = state->offset - common;
 	}
 	common += state->offset_change;
@@ -141,16 +143,19 @@ static void function_34afa0(s_harmonics *state, float *phases, int count, float 
 void NellyHFRegeneration(s_harmonics *state, float *phases, float frequency, const float *levels, const float *offsets, int count,
 	float *phase_out, float *offset_out, int keep, int steps, int restart)
 {
-	float phase, offset;
+	float phase, offset, x;
+	int turns;
 
 	if (keep == 1)
 	{
 		offset = state->offset;
-		phase = (frequency + state->frequency) * steps * 0.006135923f + state->phase;
+		phase = (frequency + state->frequency) * steps * 0.00613592332f + state->phase;
 	}
 	else
 		function_34afa0(state, phases, count, frequency, steps, restart, levels, offsets, &phase, &offset);
-	phase = phase - round_to_int(phase * 0.159154937f) * 6.283185482f;
+	x = phase * 0.159154937f;
+	ROUND(turns, x)
+	phase = phase - turns * 6.283185482f;
 	*phase_out = phase;
 	*offset_out = offset;
 	state->frequency = frequency;

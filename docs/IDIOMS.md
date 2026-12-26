@@ -398,3 +398,9 @@
 - /O2: `mov [b],0; mov [b+4],0; mov ecx,0xe; rep stosd` for a buffer of 64 bytes = an initialiser with 8-byte elements, `__int64 block[8] = { 0 };` (3ecc50).
 - /O2: one argument in a register, the others on the stack, and `add esp` in the caller = a call of a `static` function of the same source file, even when caller and callee stand in different sections of the executable (`#pragma code_seg`; 3edb70 calls 3e9c70).
 - ml.exe fills `align 16` with `lea esp,[esp+0]` (twice for 14 bytes), VC's inline assembler with a jump from ten bytes on: such a gap before a loop of hand-written code tells `.asm` source (3f02e0). `include x.inc` works in `.asm` files, looked for beside the source.
+- `.asm` files: ml.exe takes `[a + b]` as index a, base b (`[edx + eax]` for a listed `[eax + edx]`); `[a + b*4]` as written. It uses the short form of a jump where it can: `near ptr` for a listed long one (35f6d0), and `jmp short` where
+  its first estimate was too long (35c7b3).
+- ml's filler for `align`, by length: 1 `90`, 2 `mov edi,edi`, 3 `8d4900`, 4 `8d642400`, 5 `add eax,0`, 6 `8d9b..`, 7 `8da424..`, 8-15 = 7 and the rest (35bb50). A `nop` before or behind that is a `nop` in the source; zeros between functions
+  are `org $ + n` (366228); 0xcc is the linker's: another object file, i.e. another segment (`_TEXT$2`) if it stays in one source (36bfa0). A function row that starts with `05 00000000` starts 5 bytes later (config/bounds.csv).
+- Output of Intel's C compiler: `push ebx; mov ebx,esp; and esp,-16`, arguments at `[ebx+8]`, arguments of calls stored at `[esp]`, `[esp+4]`, filler `8d742600`, `8db42600000000`, `8dbc2700000000` (35cdc4..35eb41): no VC source gives it.
+- A C function that is one `__asm` block and gives a float back: `fld [local]` where all slots are in the order of the declarations = `fld result` is the last line of the block and there is no `return`; `return result;` moves `result` behind the other locals (366890).

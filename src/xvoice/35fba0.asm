@@ -186,7 +186,7 @@ loop_8:
 	half_step xmm0, xmm1, xmm2
 	first_8 eax, ebp, ebp + 32, ebp + 16, ebp + 48, <lea eax, _eighth_turns_465340>, <next_order>
 	add ebp, 64
-	cmp eax
+	cmp eax, 0
 	jg loop_8
 	mov ebp, factors
 	mov eax, count
@@ -213,7 +213,7 @@ loop_16:
 	add ebp, 128
 	mov eax, [ebx + 16]
 	add ebx, 16
-	cmp eax
+	cmp eax, 0
 	jg loop_16
 	mov ebp, factors
 	mov eax, count

@@ -6,10 +6,9 @@ void MagSq(const float *re, const float *im, int count, float *out)
 {
 	for (; count > 0; count--)
 	{
-		float a = *re++;
-		float b = *im++;
-
-		*out++ = a * a + b * b;
+		*out++ = *re * *re + *im * *im;
+		re++;
+		im++;
 	}
 }
 
@@ -17,10 +16,7 @@ void MagSqIL(const float *in, int count, float *out)
 {
 	for (; count > 0; count--)
 	{
-		float b = in[1];
-		float a = in[0];
-
+		*out++ = in[0] * in[0] + in[1] * in[1];
 		in += 2;
-		*out++ = a * a + b * b;
 	}
 }

@@ -11,14 +11,10 @@ void NellyRefineC0(float pitch, float *heights, float *frequencies, int count, f
 
 
 
-static __inline int round_to_int(float value)
-{
-	int result;
-
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	__asm fld from \
+	__asm fistp to
 
 // 0 to 1 for a signal to noise ratio between two limits
 static float function_349d00(float low, float high, float error)
@@ -81,7 +77,12 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	top = (number + 0.125f) * spacing;
 	if (top > 160.0f)
 		top = 160.0f;
-	bins = round_to_int(top) + 1;
+	{
+		int at;
+
+		ROUND(at, top)
+		bins = at + 1;
+	}
 	for (i = 0; i < count; i++)
 	{
 		if (frequencies[i] > top)
@@ -100,7 +101,7 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 			int at;
 
 			value = frequencies[k];
-			at = round_to_int(value);
+			ROUND(at, value)
 
 			if (heights[k] < scaled[at])
 			{

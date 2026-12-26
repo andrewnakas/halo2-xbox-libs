@@ -137,6 +137,17 @@ BOOLEAN __stdcall function_3d606e(KINTERRUPT *, void *stack)
 	return ((c_stack *)stack)->function_3d5f3c();
 }
 
+__forceinline byte *place_of(const s_chip_block *block, dword offset)
+{
+	return (byte *)(block->address - offset);
+}
+
+// true for the size of a packet in the place of its type
+__forceinline bool is_size(word type)
+{
+	return _byteswap_ushort(type) <= 1500;
+}
+
 void c_stack::function_3d607a()
 {
 	s_chip_block *block = next_receive;
@@ -145,31 +156,29 @@ void c_stack::function_3d607a()
 	{
 		if ((control & 0x10000) && (!(control & 0x40000000) || (control & 0x3f800000) == 0x20000000) && (flags & 0x1000))
 		{
-			byte *data = (byte *)(block->address - physical_offset);
-			dword type = ((s_ethernet_header *)data)->type;
-			dword size = control & 0xffff;
+			byte *data = place_of(block, physical_offset);
 			dword packet_flags = 0;
-			byte *start = data;
-			s_ethernet_header *header;
+			dword size = control & 0xffff;
+			s_ethernet_header *header = (s_ethernet_header *)data;
+			dword type = ((s_ethernet_header *)data)->type;
 			if ((control & 0x60040000) == 0x60040000 && size > 0)
 				size--;
 			if (size >= 42)
 			{
-				if (_byteswap_ushort((word)type) <= 1500)
+				if (is_size((word)type))
 				{
 					// a size instead of a type: the type stands behind another header of 8 bytes
+					byte *old = data;
 					if (*(dword *)(data + 14) != 0x3aaaa || *(word *)(data + 18) != 0)
 						goto next;
 					type = *(word *)(data + 20);
 					data += 8;
-					memcpy(data, start, 12);
+					memcpy(data, old, 12);
 					size -= 8;
 					header = (s_ethernet_header *)data;
 					header->type = (word)type;
 				}
-				else
-					header = (s_ethernet_header *)start;
-				data += sizeof(*header);
+				data = (byte *)(header + 1);
 				size -= sizeof(*header);
 				if (*(dword *)&header->destination.bytes[0] == 0xffffffff && *(word *)&header->destination.bytes[4] == 0xffff)
 					packet_flags = 0x1000000;
@@ -694,12 +703,12 @@ void c_stack::function_3d6d6b(s_lookup *lookup)
 	if (packet == 0)
 		return;
 	s_udp_header *udp = (s_udp_header *)packet->function_3d03fe();
-	udp->source = NETWORK_ORDER(1256);
-	udp->destination = NETWORK_ORDER(53);
 	s_name_message *message = (s_name_message *)(udp + 1);
-	memset(message, 0, sizeof(*message));
-	message->id = lookup->id;
+	udp->source = NETWORK_ORDER(1256);
 	byte *question = (byte *)(message + 1);
+	udp->destination = NETWORK_ORDER(53);
+	memset(udp + 1, 0, 12);
+	message->id = lookup->id;
 	message->flags = _byteswap_ushort(0x100);
 	message->question_count = _byteswap_ushort(1);
 	memcpy(question, lookup->name, size);

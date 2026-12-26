@@ -251,8 +251,8 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 	long position = codec->channels[0].position;
 	float *right = codec->channels[1].spectrum_middle;
 	short *out = to;
-	long end = *count + position;
 	long channels = codec->channel_count;
+	long end = *count + position;
 	short *overlap = codec->channels[0].field_48;
 	word *left_bits, *right_bits;
 	dword left_signs, right_signs;
@@ -262,7 +262,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 
 	*count = 0;
 	done = (overlap - codec->channels[0].samples) >> (channels - 1);
-	left_bits = (word *)codec->channels[0].overlap + ((dword)(done + 15) >> 4);
+	left_bits = (word *)codec->channels[0].overlap + ((dword)(15 + done) >> 4);
 	room = 16 - (done & 15);
 	if (room == 16)
 		left_signs = *left_bits++;

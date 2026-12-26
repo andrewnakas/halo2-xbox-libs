@@ -17,14 +17,10 @@ typedef struct                  // 0x30 bytes
 
 void GetFrameSpCBM(s_circular_buffer *buffer, int offset, int count, float *samples);
 
-static __inline int round_to_int(float value)
-{
-	int result;
-
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	__asm fld from \
+	__asm fistp to
 
 int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, float *samples)
 {
@@ -38,6 +34,7 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 	float best_change = 0.16f;
 	float best_level = 1.0f;
 	int i, shift;
+	float x;
 
 	GetFrameSpCBM(buffer, offset, 161, samples);
 
@@ -76,13 +73,16 @@ int EstOnset(s_onset *state, s_circular_buffer *buffer, int offset, int count, f
 
 	if (best > 80)
 	{
-		shift = round_to_int((float)(offset - (count >> 1)) * (160 - best) * 0.0125f);
+		x = (float)(offset - (count >> 1)) * (160 - best) * 0.0125f;
+		ROUND(shift, x)
 		if (shift > 40)
 			shift = 40;
 	}
 	else
 	{
-		shift = -round_to_int((offset - (count >> 1)) * best * 0.0125f);
+		x = (offset - (count >> 1)) * best * 0.0125f;
+		ROUND(shift, x)
+		shift = -shift;
 		if (shift < -40)
 			shift = -40;
 	}

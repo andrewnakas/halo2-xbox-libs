@@ -10,7 +10,7 @@ void GetFrameSpCBM(s_circular_buffer *buffer, int offset, int count, float *samp
 void HammingWindowNormSC(float *samples, int count);
 float TDPitchRefine(const float *samples, int count, float pitch, float *peak, float share);
 
-static float function_34aaa0(float *last_peak, float previous_voicing, float voicing, float peak, float middle_peak)
+static float function_34aaa0(float previous_voicing, float voicing, float *last_peak, float peak, float middle_peak)
 {
 	float result;
 
@@ -53,5 +53,5 @@ void MidFrameParam(s_nelly_encoder *encoder, s_nelly_params *params, int offset,
 	params->field_0 = TDPitchRefine(samples, count, pitch, &middle_peak, 0.1f);
 	if (vocal_fry == 1)
 		params->field_0 *= 0.5f;
-	params->field_4[0] = function_34aaa0((float *)&encoder->field_1c, encoder->field_30, params->field_2c[0], peak, middle_peak);
+	params->field_4[0] = function_34aaa0(encoder->field_30, params->field_2c[0], (float *)&encoder->field_1c, peak, middle_peak);
 }

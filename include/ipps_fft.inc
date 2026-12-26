@@ -144,17 +144,11 @@ radix4_step_values macro re, im, distance
 	store_turned xmm2, xmm0, xmm7, sub_j, add_j, im + distance, im + 3*distance
 	endm
 
-; One radix-4 pass over all blocks; the parts of a group stand one behind the other, 32 bytes. eax: number of blocks of the pass before (it
-; ends the transform when fewer than 4 are left), ebp: twiddle table, work: the vector. distance: bytes between the quarters of a block,
-; steps: groups in a quarter, factors: offset of the pass in the table, ahead: read_factors_ahead for the longest
-radix4_pass macro distance, steps, factors, ahead
+; One radix-4 pass over ebx blocks at esi; the parts of a group stand one behind the other, 32 bytes. ebp: twiddle table. distance: bytes
+; between the quarters of a block, steps: groups in a quarter, factors: offset of the pass in the table, ahead: read_factors_ahead for
+; the longest
+radix4_blocks macro distance, steps, factors, ahead
 	local block, group
-	cmp eax, 4
-	jl finish
-	shr eax, 2
-	mov ebx, eax
-	mov esi, work
-	align 16
 block:
 	lea edx, [ebp + factors]
 	mov ecx, steps
@@ -172,6 +166,17 @@ group:
 	add esi, 3*distance
 	dec ebx
 	jg block
+	endm
+
+; The next pass, on the vector `work`. eax: number of blocks of the pass before; with fewer than 4 the transform is finished
+radix4_pass macro distance, steps, factors, ahead
+	cmp eax, 4
+	jl finish
+	shr eax, 2
+	mov ebx, eax
+	mov esi, work
+	align 16
+	radix4_blocks distance, steps, factors, ahead
 	endm
 
 ; First step of 8 elements: radix 4 on the even ones (sums in xmm1, differences in xmm0) and the odd ones (xmm4, xmm3), then radix 2 with the

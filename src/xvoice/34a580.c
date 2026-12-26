@@ -9,20 +9,17 @@ float fLog2(float value);
 
 // to the nearest integer
 #define ROUND(to, from) \
-	{ \
-		float value = (from); \
-		__asm fld value \
-		__asm fistp to \
-	}
+	__asm fld from \
+	__asm fistp to
 
 // the highest peak near each harmonic
 static int function_34a580(const float *envelope, const float *heights, const float *frequencies, int count, float spacing, float *out_heights,
 	float *out_frequencies)
 {
 	float half = spacing * 0.5f;
-	float low = half;
-	float high = half + spacing;
-	float limit, best;
+	float bottom = half;
+	float top = half + spacing;
+	float limit, best, middle;
 	int number = 0;
 	int k = 0;
 	int i;
@@ -30,12 +27,12 @@ static int function_34a580(const float *envelope, const float *heights, const fl
 	while (frequencies[k] < half && k < count)
 		k++;
 	limit = 256.0f - half;
-	while (low < limit && number < 100)
+	while (bottom < limit && number < 100)
 	{
 		best = 0.0f;
 		if (k < count)
 		{
-			for (i = k; frequencies[i] < high && i < count; i++)
+			for (i = k; frequencies[i] < top && i < count; i++)
 			{
 				if (heights[i] > best)
 				{
@@ -51,16 +48,17 @@ static int function_34a580(const float *envelope, const float *heights, const fl
 		}
 		else
 		{
-			ROUND(i, (high + low) * 0.5f);
+			middle = (top + bottom) * 0.5f;
+			ROUND(i, middle)
 			out_heights[number] = envelope[i] + 1e-06f;
 			out_frequencies[number] = (float)i;
 		}
-		low = half + out_frequencies[number];
-		high = low + spacing;
-		if (high > 256.0f)
-			high = 256.0f;
+		bottom = half + out_frequencies[number];
+		top = bottom + spacing;
+		if (top > 256.0f)
+			top = 256.0f;
 		number++;
-		while (frequencies[k] < low && k < count)
+		while (frequencies[k] < bottom && k < count)
 			k++;
 	}
 	return number;
@@ -70,7 +68,7 @@ void NellySeevocFlattop(const float *in, const float *heights, const float *freq
 {
 	float peak_heights[100];
 	float peak_frequencies[256];
-	float level, before, now;
+	float level, before, now, middle;
 	int number, from, at, i;
 
 	memset(peak_heights, 0, 100 * sizeof(float));
@@ -85,7 +83,8 @@ void NellySeevocFlattop(const float *in, const float *heights, const float *freq
 	{
 		now = peak_frequencies[i];
 		from = at;
-		ROUND(at, (now + before) * 0.5f);
+		middle = (now + before) * 0.5f;
+		ROUND(at, middle)
 		for (; from < at; from++)
 			out[from] = level;
 		level = peak_heights[i];

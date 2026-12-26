@@ -1467,7 +1467,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3db524(s_packet *packet, word protocol);
 	void function_3db9b5(s_packet *packet, word protocol);
 	void function_3dbbe6(s_timer *timer);
-	void function_3dbf00(s_packet *packet, word type);
+	void function_3dbf00(s_packet *packet, dword type);
 	void function_3dbb61();
 	void function_3dd052(dword bits);
 	s_socket *function_3dd914(s_socket *socket, dword status);
@@ -1538,6 +1538,8 @@ byte __stdcall XcVerifyPKCS1Signature_36d20c(const void *signature, const void *
 
 dword __stdcall function_3dfe90(dword sum, const void *data, dword size);   // the 16 bit sum of the protocols
 dword __stdcall function_3cd695(const s_buffer *buffers, dword count);
+void __stdcall function_3cd6ae(const s_buffer *buffers, dword count, dword offset, char *destination, dword size);
+long __stdcall function_3d04b9(word a, word b);
 
 // 0 or the thread's error code for a status
 __forceinline long error_of(long status)

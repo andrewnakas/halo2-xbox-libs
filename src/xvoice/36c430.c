@@ -4,14 +4,17 @@
 
 int NuRand(int *seed)
 {
-	dword high = (*seed >> 16) * 16807;
-	dword low = (*seed & 0xffff) * 16807;
+	dword high, low;
 
+	low = *seed;
+	high = ((int)low >> 16) * 16807;
+	low = (low & 0xffff) * 16807;
 	low += (high & 0x7fff) << 16;
 	high >>= 15;
-	high += low >> 31;
-	low &= 0x7fffffff;
+	low = (low & 0x7fffffff) + (low >> 31);
 	high += low;
-	*seed = (high + (high >> 31)) & 0x7fffffff;
-	return *seed;
+	high = (high >> 31) + high;
+	high &= 0x7fffffff;
+	*seed = high;
+	return high;
 }

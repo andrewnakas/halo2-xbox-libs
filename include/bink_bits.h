@@ -23,9 +23,9 @@ typedef struct s_bits
 	left = (stream)->left
 
 #define BITS_STORE(stream) \
-	(stream)->left = left; \
 	(stream)->bits = bits; \
-	(stream)->from = from
+	(stream)->from = from; \
+	(stream)->left = left
 
 // reads a number of `count` bits
 #define BITS_GET(value, type, count, mask) \

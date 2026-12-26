@@ -1497,10 +1497,11 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 					return;
 				option = message->data;
 				left = data_size;
+				byte *out;
 				if (unknown)
 				{
 					byte *data = message->data;
-					byte *out = data;
+					out = data;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1518,7 +1519,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 				else
 				{
 					byte answer[0x1c];
-					byte *out = answer;
+					out = answer;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1843,55 +1844,49 @@ again:
 }
 
 // a packet of a connection by PPP over ethernet
-void c_stack::function_3dbf00(s_packet *packet, word type)
+void c_stack::function_3dbf00(s_packet *packet, dword type)
 {
 	if (online_state < 0x10 || (packet->flags & 0x1000000))
 		return;
 	s_ethernet_header *ethernet = (s_ethernet_header *)packet->function_3d03ea();
-	dword size = packet->size;
 	s_ppp_data *message = (s_ppp_data *)packet->data;
+	dword size = packet->size;
 	if (type != 0x6488 && type != 0x133c)
 	{
 		if (message->code == 7 || message->code == 0x65)
 		{
 			long is_offer = message->code == 7;
-			if (is_offer)
-			{
-				if (online_state != 0x11)
-					return;
-				if (ppp_old_session != 0)
-				{
-					if (memcmp(&ppp_old_mac, &ethernet->source, 6) == 0)
-					{
-						function_3da37f(&ethernet->source, _byteswap_ushort(_byteswap_ushort(type) + 1), ppp_old_session);
-						ppp_old_session = 0;
-					}
-				}
-			}
-			else if (online_state != 0x12)
+			if ((is_offer && online_state != 0x11) || (!is_offer && online_state != 0x12))
 				return;
+			if (is_offer && ppp_old_session != 0 && memcmp(&ppp_old_mac, &ethernet->source, 6) == 0)
+			{
+				function_3da37f(&ethernet->source, _byteswap_ushort(_byteswap_ushort((word)type) + 1), ppp_old_session);
+				ppp_old_session = 0;
+			}
 			link_state |= is_offer ? 0x8000 : 0x20000;
 			if ((message->code == 7 && message->session != 0) || (message->code == 0x65 && message->session == 0))
 			{
 				link_state |= 0x800000;
 				return;
 			}
-			s_tag *first = (s_tag *)&message->protocol;
-			s_tag *tag = first;
-			dword total = size - 6;
-			dword left = total;
-			s_tag *service = 0;
 			s_tag *name = 0;
+			s_tag *service = 0;
 			s_tag *unique = 0;
 			s_tag *cookie = 0;
 			s_tag *relay = 0;
+			s_tag *first = (s_tag *)&message->protocol;
+			s_tag *tag = first;
+			dword total = size - 6;
+			dword left = size - 6;
+			dword tag_size;
 			dword wanted_size = strlen(ppp_service);
 			while (left > 0)
 			{
 				if (left < 4)
 					goto bad;
 				left -= 4;
-				dword tag_size = _byteswap_ushort(tag->size);
+				const char *content = (const char *)(tag + 1);
+				tag_size = _byteswap_ushort(tag->size);
 				if (tag_size > left)
 					goto bad;
 				left -= tag_size;
@@ -1908,12 +1903,8 @@ void c_stack::function_3dbf00(s_packet *packet, word type)
 				{
 					if (tag->type == 0x101)
 					{
-						if (wanted_size == 0)
-						{
-							if (service == 0 || _byteswap_ushort(service->size) == 0)
-								service = tag;
-						}
-						else if (function_3d9596(ppp_service, wanted_size, (char *)(tag + 1), tag_size))
+						if ((wanted_size == 0 && (service == 0 || _byteswap_ushort(service->size) == 0))
+							|| (wanted_size != 0 && function_3d9596(ppp_service, wanted_size, content, tag_size)))
 							service = tag;
 					}
 					else if (tag->type == 0x201)
@@ -1971,30 +1962,33 @@ bad:
 					for (dword count = ppp_offers->count; count > 0; count--, offer++)
 						if (function_3d9596(text, text_size, offer->name, strlen(offer->name)))
 							return;
-					memcpy(offer->name, text, MIN(text_size, sizeof(offer->name) - 1));
-					tag = first;
+					memcpy(offer->name, text, text_size > sizeof(offer->name) - 1 ? sizeof(offer->name) - 1 : text_size);
+					s_tag *part = first;
 					left = total;
 					while (left > 0)
 					{
 						if (left < 4)
 							break;
 						left -= 4;
-						dword tag_size = _byteswap_ushort(tag->size);
+						const char *content = (const char *)(part + 1);
+						tag_size = _byteswap_ushort(part->size);
 						if (tag_size > left)
 							break;
 						left -= tag_size;
-						if (tag->type == 0)
+						if (part->type == 0)
 							break;
-						if (tag->type == 0x101)
+						if (part->type == 0x101)
 						{
 							offer->services[offer->service_count] = offer->service_names[offer->service_count];
-							memcpy(offer->services[offer->service_count], tag + 1, MIN(tag_size, sizeof(offer->service_names[0]) - 1));
+							memcpy(offer->services[offer->service_count], content, tag_size > sizeof(offer->service_names[0]) - 1 ? sizeof(offer->service_names[0]) - 1 : tag_size);
 							if (++offer->service_count == 8)
 								break;
 						}
-						tag = (s_tag *)((byte *)(tag + 1) + tag_size);
+						part = (s_tag *)((byte *)(part + 1) + tag_size);
 					}
-					if (++ppp_offers->count == parameters.max_ppp_offers)
+					dword offer_count = ppp_offers->count + 1;
+					ppp_offers->count = offer_count;
+					if (offer_count == parameters.max_ppp_offers)
 						function_3da4de(0, 0);
 					return;
 				}
@@ -2012,14 +2006,14 @@ bad:
 				if (cookie_size > 0)
 					memcpy(ppp_offers->parts + service_size, cookie, cookie_size);
 				if (relay_size > 0)
-					memcpy(ppp_offers->parts + service_size + cookie_size, relay, relay_size);
+					memcpy(ppp_offers->parts + cookie_size + service_size, relay, relay_size);
 				ppp_mac = ethernet->source;
 				function_3da4de(0x12, 0);
 				return;
 			}
 			ppp_session = message->session;
-			state_flags |= 8;
 			ppp_type = state_flags & 0x80 ? 0x133c : 0x6488;
+			state_flags |= 8;
 			if (logon_event != 0)
 				KeSetEvent((KEVENT *)logon_event, 1, 0);
 			function_3d0265(ppp_offers);
@@ -2035,22 +2029,22 @@ bad:
 		return;
 	if (ppp_session == 0)
 	{
-		function_3da37f(&ethernet->source, type, message->session);
+		function_3da37f(&ethernet->source, (word)type, message->session);
 		return;
 	}
 	if (memcmp(&ethernet->source, &ppp_mac, 6) != 0)
 	{
-		function_3da37f(&ethernet->source, type, message->session);
+		function_3da37f(&ethernet->source, (word)type, message->session);
 		return;
 	}
-	if (ppp_type != type)
+	if (ppp_type != (word)type)
 	{
-		function_3da37f(&ethernet->source, type, message->session);
+		function_3da37f(&ethernet->source, (word)type, message->session);
 		return;
 	}
 	if (ppp_session != message->session)
 	{
-		function_3da37f(&ethernet->source, type, message->session);
+		function_3da37f(&ethernet->source, (word)type, message->session);
 		return;
 	}
 	ppp_receive_time = time;

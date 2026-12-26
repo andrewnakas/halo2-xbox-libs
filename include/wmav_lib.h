@@ -380,6 +380,29 @@ typedef struct s_wmav_decoder_mode // 0x10 bytes: the same, for the decoder
 	word field_e;                // 0xe
 } s_wmav_decoder_mode;
 
+typedef struct s_shift_limits   // 0x1c bytes: distances in samples, for the sample rate in use
+{
+	word half;                   // 0x0   half a frame
+	word ahead;                  // 0x2   a sixteenth of a frame
+	word samples;                // 0x4   a frame
+	word field_6;                // 0x6   half a window of the energy
+	word field_8;                // 0x8
+	word field_a;                // 0xa
+	word field_c;                // 0xc
+	word field_e;                // 0xe
+	word field_10;               // 0x10
+	word field_12;               // 0x12
+	word field_14;               // 0x14
+	float field_18;              // 0x18
+} s_shift_limits;
+
+typedef struct s_wmav_packet    // 0x1390 bytes: bits of a frame
+{
+	byte data[0x1388];           // 0x0
+	int read;                    // 0x1388 bits read
+	int bits;                    // 0x138c bits written
+} s_wmav_packet;
+
 typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 {
 	dword samples_per_second;       // 0x0

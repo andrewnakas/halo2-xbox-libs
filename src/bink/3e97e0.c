@@ -445,7 +445,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
 {
 	u32 mode, offset, state, start, odd, even, part, at, left, fast;
-	s32 last, step, color_step, rest, row;
+	s32 row_y, last, step, color_step, rest, row;
 	u8 *swapped;
 
 	mode = flags & 0x70000000;
@@ -521,8 +521,9 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		FROM_2 = ALPHA_2;
 		ALPHA_2 = swapped;
 	}
-	last = from_y + height - 1;
-	if ((from_y & 1) && from_y <= last)
+	row_y = from_y;
+	last = row_y + height - 1;
+	if ((row_y & 1) && row_y <= last)
 	{
 		data_484b30(from_x, width);
 		FROM += step;
@@ -533,7 +534,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		FROM_V += color_step;
 		TO += rest;
 		TO_2 = TO + pitch;
-		from_y++;
+		row_y++;
 	}
 	start = -(s32)x & 3;
 	if (start > width)
@@ -551,7 +552,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	}
 	else if (state == 0)
 		*data_484b24 = 0x80;
-	for (; from_y < last; from_y += 2)
+	for (; row_y < last; row_y += 2)
 	{
 		at = from_x;
 		left = width;
@@ -597,7 +598,7 @@ chosen:
 		TO = TO_2 + rest;
 		TO_2 = TO + pitch;
 	}
-	if (from_y <= last)
+	if (row_y <= last)
 		data_484b30(from_x, width);
 	if (data_5637dc)
 		__asm emms
@@ -632,16 +633,15 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
 {
 	s_convert_place saved;
-	u32 mode, offset, old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
+	u32 offset, old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
 	s32 old_pitch, rest_16, rest_32, pitch_16, color_step_16, color_step_32, row_step, color_row_step, to_step, last_x, last_y, at_x, at_y;
-	u8 *swapped;
+	u8 *swapped, *block_mask;
 
-	mode = flags & 0x70000000;
 	old_height = height;
 	old_plane_height = plane_height;
 	old_plane_width = plane_width;
 	old_pitch = pitch;
-	if (mode == 0x60000000)
+	if ((flags & 0x70000000) == 0x60000000)
 	{
 		from_y >>= 1;
 		plane_height >>= 1;
@@ -655,13 +655,13 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		mask_2 = 0;
 	data_577ff0.surface = to;
 	TO = to + x * converter->pixel_size + old_pitch * y;
-	if (mode == 0x20000000 || mode == 0x50000000)
+	if ((flags & 0x70000000) == 0x20000000 || (flags & 0x70000000) == 0x50000000)
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);
 	pitch_16 = pitch;
 	prepare_3e97e0(16, height, converter, &pitch_16, flags, &rest_16);
 	prepare_3e97e0(32, height, converter, &pitch, flags, &rest_32);
-	if (mode == 0x30000000 || mode == 0x50000000 || mode == 0x40000000)
+	if ((flags & 0x70000000) == 0x30000000 || (flags & 0x70000000) == 0x50000000 || (flags & 0x70000000) == 0x40000000)
 		times = 2;
 	else
 		times = 1;
@@ -702,14 +702,14 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	}
 	last_y = from_y + height - 1;
 	last_x = from_x + width - 1;
-	mask += (from_y >> 4) * mask_pitch + (s32)from_x / 16;
+	block_mask = mask + (from_y >> 4) * mask_pitch + (s32)from_x / 16;
 	for (at_y = from_y; at_y + 15 <= last_y; at_y += 16)
 	{
 		for (at_x = from_x; at_x + 31 <= last_x; at_x += 32)
 		{
-			bits = (mask[0] != 0) + (mask[1] != 0) * 2;
+			bits = (block_mask[0] != 0) + (block_mask[1] != 0) * 2;
 			if (mask_2)
-				bits |= (mask[mask_2] != 0) + (mask[mask_2 + 1] != 0) * 2;
+				bits |= (block_mask[mask_2] != 0) + (block_mask[mask_2 + 1] != 0) * 2;
 			switch (bits)
 			{
 			case 1:
@@ -730,14 +730,14 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 				break;
 			}
 			FORWARD(32, block * 2)
-			mask += 2;
+			block_mask += 2;
 		}
 		if (at_x + 15 <= last_x)
 		{
-			bits = mask[0];
+			bits = block_mask[0];
 			if (mask_2)
-				bits |= mask[mask_2];
-			mask++;
+				bits |= block_mask[mask_2];
+			block_mask++;
 			if (bits)
 			{
 				saved = data_577ff0;
@@ -754,7 +754,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		FROM_V += color_row_step;
 		TO = TO_2 + to_step;
 		TO_2 = TO + pitch;
-		mask += mask_step;
+		block_mask += mask_step;
 	}
 	if (edge)
 	{

@@ -22,11 +22,13 @@ void NellySTFTpeaks(const float *magnitude, const float *phase, float *envelope,
 	if (*count <= 3)
 	{
 		frequency = 7.0f;
+		at = 7;
 		for (i = 0; i < 36; i++)
 		{
 			frequencies[i] = frequency;
-			heights[i] = envelope[(i + 1) * 7];
+			heights[i] = envelope[at];
 			frequency += 7.0f;
+			at += 7;
 		}
 		*count = 36;
 	}

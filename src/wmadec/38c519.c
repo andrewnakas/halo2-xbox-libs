@@ -79,26 +79,44 @@ long __stdcall function_38c5d1(s_codec *codec)
 
 	codec->channels = (s_channel *)function_38b185(channels * sizeof(s_channel));
 	if (codec->channels == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	size += overlap;
 	codec->samples = (short *)function_38b185(size);
 	if (codec->samples == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	memset(codec->samples, 0, size);
 	codec->spectra = (float *)function_38c594(codec->channel_count * codec->block_samples * sizeof(float), 32);
 	if (codec->spectra == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	memset(codec->spectra, 0, codec->channel_count * codec->block_samples * sizeof(float));
 	codec->band_counts = (long *)function_38b185(codec->size_count * sizeof(long));
 	if (codec->band_counts == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	codec->all_band_edges = (long *)function_38b185(codec->size_count * 26 * sizeof(long));
 	if (codec->all_band_edges == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	function_38b555(codec);
 	codec->field_3a8 = (long *)function_38b185(codec->channel_count * codec->field_350 * sizeof(long));
 	if (codec->field_3a8 == 0)
-		goto no_memory;
+	{
+		result = 0x8007000e;
+		goto done;
+	}
 	if (codec->field_44 == 1)
 		codec->scale = (float)sqrt(2.0 / codec->block_samples);
 	result = function_390507(codec);
@@ -108,7 +126,10 @@ long __stdcall function_38c5d1(s_codec *codec)
 	{
 		codec->field_3e4 = (long *)function_38b185(codec->channel_count * codec->block_samples * sizeof(long));
 		if (codec->field_3e4 == 0)
-			goto no_memory;
+		{
+		result = 0x8007000e;
+		goto done;
+	}
 	}
 	codec->windows[0] = data_3971c8;
 	codec->windows[1] = data_3991c8;
@@ -117,9 +138,6 @@ long __stdcall function_38c5d1(s_codec *codec)
 	codec->windows[4] = data_39adc8;
 	codec->windows[5] = data_39afc8;
 	codec->old_window = data_3991c8;
-	goto done;
-no_memory:
-	result = 0x8007000e;
 done:
 	return result;
 }
@@ -145,13 +163,12 @@ void __stdcall function_38c773(s_codec *codec, word *count)
 	n = codec->field_384 - codec->field_380;
 	if (n > 0)
 	{
-		n >>= 1;
-		*count -= (word)n;
+		*count -= (word)(n >> 1);
 		for (i = 0; i < codec->channel_count; i++)
 		{
 			channel = &codec->channels[i];
-			channel->spectrum_middle += n;
-			channel->position += (short)n;
+			channel->spectrum_middle += n >> 1;
+			channel->position += (short)(n >> 1);
 		}
 	}
 	n = codec->field_384 - codec->field_388;
@@ -255,13 +272,12 @@ long __stdcall function_38ca0c(s_codec *codec, short *to, short *count, dword si
 long __stdcall function_38ca58(s_codec *codec, word *count, short *to, dword size)
 {
 	dword left = *count;
-	dword samples = size / 2;
 	dword n;
 	short done;
 
 	do
 	{
-		n = samples / codec->channel_count;
+		n = size / 2 / codec->channel_count;
 		if (left < n)
 			n = left;
 		done = (short)n;
@@ -616,8 +632,10 @@ long __stdcall function_38d23f(s_bit_reader *bits, dword high, dword count, dwor
 			bits->bits_left += 8;
 		}
 	}
+	high <<= count;
+	high |= (bits->bits >> (bits->bits_left - count)) & data_392830[count];
 	bits->bits_left -= count;
-	*value = ((bits->bits >> bits->bits_left) & data_392830[count]) | (high << count);
+	*value = high;
 	return result;
 }
 
@@ -633,7 +651,7 @@ long __stdcall function_38d2e5(s_bit_reader *bits, dword count, dword *value)
 		if (result < 0)
 			return result;
 	}
-	if ((dword)bits->size * 8 < count && bits->bits_left + bits->size * 8 < count)
+	if ((dword)(bits->size << 3) < count && bits->bits_left + bits->size * 8 < count)
 	{
 		*value = 0;
 		return 0x80040004;

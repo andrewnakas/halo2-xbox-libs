@@ -229,15 +229,15 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 		z2 = z2 * 2 + 1;
 	}
 	i = index;
+	s_interval *tree = host->intervals;
 	while (i > 1)
 	{
-		byte other_ = i ^ 1;
 		s_interval *one = &host->intervals[i];
-		s_interval *other = at(host->intervals, other_);
-		if (load(one) <= load(other))
+		byte other_ = i ^ 1;
+		if (load(one) <= load_of(host, other_))
 			break;
 		byte up_ = i >> 1;
-		host->intervals[up_].below = (word)load(one);
+		tree[up_].below = (word)load(one);
 		i = up_;
 	}
 	if (i == 1)

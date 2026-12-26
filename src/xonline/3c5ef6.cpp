@@ -42,7 +42,7 @@ typedef HRESULT (c_client::*task_step)(s_task *);
 typedef HRESULT (c_client::*request_step)(s_request *);
 typedef HRESULT (c_client::*service_step)(s_service_task *);
 
-struct s_large { dword low, high; };
+union s_large { struct { dword low, high; }; qword value; };
 struct s_buffer { dword length; const void *data; };
 struct s_timer { dword unknown_00[5]; };
 struct s_sha { dword state[0x74 / 4]; };
@@ -189,8 +189,6 @@ struct s_wait                     // the task that an installation waits for bef
 	void *cleanup;
 	void *event;                  // 0x8
 	long kind;                    // 0xc
-	char name[0x100];             // 0x10
-	char path[0x200];             // 0x110
 };
 
 struct s_range                    // 0x34 bytes: puts together the request for a file
@@ -206,6 +204,13 @@ struct s_range                    // 0x34 bytes: puts together the request for a
 	char *body;                   // 0x20
 	dword size;                   // 0x24
 	dword space;                  // 0x28
+};
+
+struct s_names
+{
+	char name[0x100];
+	char path[0x200];             // 0x100
+	s_range range;                // 0x300
 };
 
 struct s_file_range : s_range     // with the place that the file goes to
@@ -255,7 +260,7 @@ struct s_install                  // 0x29fc0 bytes, here with the two tasks behi
 	s_range *upload;              // 0x29fb0
 	byte unknown_29fb4[0xc];
 	s_wait wait;                  // 0x29fc0
-	s_range range;                // 0x2a2d0
+	s_names names;                // 0x29fd0
 };
 #pragma pack(pop)
 
@@ -306,8 +311,8 @@ struct c_client
 	HRESULT function_3b1165(const void *head);
 	void function_3b201f(s_install *task);
 	HRESULT function_3b2e89(s_install *task, dword a, dword b, dword c, dword d, dword e, dword flags, dword timeout, s_wait *wait, dword h, void *event);
-	HRESULT function_3b91a8(const char *path, const char *headers, dword headers_size, const void *body, dword size, qword position, long, s_install *request);
-	HRESULT function_3b9856(const char *path, const char *headers, dword headers_size, qword position, long, s_request *request);
+	HRESULT function_3b91a8(const char *path, const char *headers, dword headers_size, const void *body, dword size, long, qword position, s_install *request);
+	HRESULT function_3b9856(const char *path, const char *headers, dword headers_size, long, qword position, s_request *request);
 	HRESULT function_3b9d63(s_request *request, void **data, dword *size, s_large *done, qword *total, dword *status, qword *time);
 	HRESULT function_3ba40f(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, s_options *options, s_task *before);
 	HRESULT function_3c164b(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
@@ -418,7 +423,7 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 		if (FAILED(function_3c248a(&task->receive, 0)))
 		{
 			task->result = NO_NETWORK;
-			break;
+			goto done;
 		}
 		task->state = 1;
 	case 1:
@@ -436,9 +441,10 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 			}
 			if (result == BAD_ANSWER)
 			{
-				if (FAILED(function_3c248a(&task->receive, 0)))
-					task->result = NO_NETWORK;
-				break;
+				if (SUCCEEDED(function_3c248a(&task->receive, 0)))
+					break;
+				task->result = NO_NETWORK;
+				goto done;
 			}
 			if (FAILED(result))
 			{
@@ -472,8 +478,12 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 				stream->received = function_3b9328;
 				stream->notify = function_3b9b7b;
 				stream->close = function_3b9377;
-				if (FAILED(function_3b9856(task->location, text, length, 0, 0, request)))
+				s_large position;
+				position.low = 0;
+				position.high = 0;
+				if (FAILED(function_3b9856(task->location, text, length, 0, position.value, request)))
 				{
+bad:
 					task->result = BAD_ANSWER;
 					break;
 				}
@@ -502,41 +512,27 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 			result = function_3b9d63(&task->request, 0, 0, &done, &total, &status, 0);
 			function_3c1f83(&task->request);
 			if (FAILED(result))
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			size = done.low;
 			task->received = size;
 			if (size >= sizeof(task->buffer))
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			task->buffer[size] = 0;
 			if (status != 200)
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			if (FAILED(function_3c5d34(task)))
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			task->tries = 0;
 			function_3c583a(task, task->outer_port);
 			if (FAILED(ask_for_port(this, task)))
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			task->state = 3;
 		}
 		else if (FAILED(result))
 		{
 			function_3c1f83(&task->request);
 			task->result = NO_NETWORK;
+			goto done;
 		}
 		break;
 	case 3:
@@ -549,27 +545,22 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 			size = done.low;
 			task->received = size;
 			if (size == 0 || size >= sizeof(task->buffer))
-			{
-				task->result = BAD_ANSWER;
-				break;
-			}
+			goto bad;
 			task->buffer[size] = 0;
 			result = function_3c5e55(task, status);
 			if (result == REFUSED)
 			{
 				task->tries++;
 				if (task->tries > 5)
-				{
-					task->result = BAD_ANSWER;
-					break;
-				}
+				goto bad;
 				function_3c5c99(task);
 				function_3c583a(task, task->outer_port);
-				if (FAILED(ask_for_port(this, task)))
-					task->result = BAD_ANSWER;
+				if (SUCCEEDED(ask_for_port(this, task)))
+					break;
+				goto bad;
 			}
 			else if (FAILED(result))
-				task->result = BAD_ANSWER;
+				goto bad;
 			else
 			{
 				task->result = DONE;
@@ -578,6 +569,7 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 		}
 		break;
 	}
+done:
 	if (task->result != 0)
 	{
 		if (task->result == DONE)
@@ -958,93 +950,99 @@ HRESULT c_client::function_3c6c13(long kind, dword user, const wchar *name, cons
 	dword length;
 	dword space;
 	s_time time;
-	s_range *range;
-	s_wait *wait;
 	s_install *task = (s_install *)function_3c20a0(0x2a2fc, 0x204c);
 	if (task == 0)
 	{
 		result = 0x8007000e;
 		goto failed;
 	}
-	wait = &task->wait;
-	function_3b064a(wait);
-	wait->event = event;
-	wait->run = &c_client::function_3c6ae3;
-	wait->cleanup = 0;
-	wait->kind = kind;
-	result = function_3b2e89(task, 0, field_1850, 0, 0, 12, 0x1000000, 30000, wait, 0, event);
-	if (FAILED(result))
-		goto failed;
-	task->close = &c_client::function_3c6b0b;
-	result = function_3a38b7(15, &task->address);
-	if (FAILED(result))
-		goto failed;
-	range = &task->range;
-	length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, wait->name, sizeof(wait->name), 0, 0);
-	if (length == 0)
 	{
-		result = 0x8015c008;
-		goto failed;
-	}
-	task->name = (long)wait->name;
-	if (folder != 0)
-		length = strlen(folder);
-	else
-		length = 0;
-	if (length >= sizeof(wait->path))
-	{
-		result = 0x8015c008;
-		goto failed;
-	}
-	if (folder != 0 && length != 0)
-	{
-		strcpy(wait->path, folder);
-		if (wait->path[length - 1] != '\\')
-			*(word *)&wait->path[length] = '\\';
-	}
-	else
-	{
-		length = sizeof(wait->path);
-		result = function_3c75b1(kind, wait->name, wait->path, &length);
+		s_wait *wait = &task->wait;
+		function_3b064a(wait);
+		wait->event = event;
+		wait->run = &c_client::function_3c6ae3;
+		wait->cleanup = 0;
+		wait->kind = kind;
+		result = function_3b2e89(task, 0, field_1850, 0, 0, 12, 0x1000000, 30000, wait, 0, event);
 		if (FAILED(result))
 			goto failed;
+		task->close = &c_client::function_3c6b0b;
+		result = function_3a38b7(15, &task->address);
+		if (FAILED(result))
+			goto failed;
+		s_names *names = (s_names *)(wait + 1);
+		s_range *range = &names->range;
+		char *path = names->path;
+		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, names->name, sizeof(names->name), 0, 0);
+		if (length == 0)
+			goto bad_name;
+		task->name = (long)names->name;
+		if (folder != 0)
+			length = strlen(folder);
+		else
+			length = 0;
+		if (length >= sizeof(names->path))
+		{
+bad_name:
+			result = 0x8015c008;
+			goto failed;
+		}
+		if (folder != 0 && length != 0)
+		{
+			strcpy(path, folder);
+			char *end = path + length;
+			if (end[-1] != '\\')
+				*(word *)end = '\\';
+		}
+		else
+		{
+			length = sizeof(names->path);
+			result = function_3c75b1(kind, names->name, path, &length);
+			if (FAILED(result))
+				goto failed;
+		}
+		task->path = path;
+		strcpy(task->output, path);
+		strcat(task->output, "cache.xcd");
+		DeleteFileA(task->output);
+		function_3c6b6f(kind, path, &time);
+		result = function_3c8ab3(name, 0, 1, event, &range->name_task);
+		if (FAILED(result))
+			goto failed;
+		length = sizeof(task->output);
+		char *output = task->output;
+		result = function_3c7394(kind, 2, user, names->name, 0, 0, 0, 0, &time, 0, output, &length);
+		if (FAILED(result))
+			goto failed;
+		space = sizeof(task->output) - length;
+		if (SUCCEEDED(function_3c7955(kind, user, task->output + length, &space, event, &range->rights_task)))
+			length += space;
+		function_3b064a(range);
+		space = sizeof(task->output) - length;
+		range->event = event;
+		range->user = user;
+		range->body = output;
+		range->run = &c_client::function_3c77a3;
+		range->cleanup = &c_client::function_3c6b10;
+		range->request = task;
+		const char *url = "/stfd/readfile.ashx";
+		range->url = url;
+		range->size = length;
+		range->space = space;
+		task->upload = range;
+		s_large position;
+		position.low = 0;
+		position.high = 0;
+		result = function_3b91a8(url, 0, 0, output, length, 0, position.value, task);
+		if (FAILED(result))
+			goto failed;
+		task->flags_1a |= 8;
+		task->notes_size = 0;
+		task->notes = (byte *)output;
+		task->notes_total = sizeof(s_file_head);
+		*out = task;
+		goto done;
 	}
-	task->path = wait->path;
-	strcpy(task->output, wait->path);
-	strcat(task->output, "cache.xcd");
-	DeleteFileA(task->output);
-	function_3c6b6f(kind, wait->path, &time);
-	result = function_3c8ab3(name, 0, 1, event, &range->name_task);
-	if (FAILED(result))
-		goto failed;
-	length = sizeof(task->output);
-	result = function_3c7394(kind, 2, user, wait->name, 0, 0, 0, 0, &time, 0, task->output, &length);
-	if (FAILED(result))
-		goto failed;
-	space = sizeof(task->output) - length;
-	if (SUCCEEDED(function_3c7955(kind, user, task->output + length, &space, event, &range->rights_task)))
-		length += space;
-	function_3b064a(range);
-	space = sizeof(task->output) - length;
-	range->event = event;
-	range->user = user;
-	range->body = task->output;
-	range->run = &c_client::function_3c77a3;
-	range->cleanup = &c_client::function_3c6b10;
-	range->request = task;
-	range->url = "/stfd/readfile.ashx";
-	range->size = length;
-	range->space = space;
-	task->upload = range;
-	result = function_3b91a8(range->url, 0, 0, task->output, length, 0, 0, task);
-	if (FAILED(result))
-		goto failed;
-	task->flags_1a |= 8;
-	task->notes_size = 0;
-	task->notes = (byte *)task->output;
-	task->notes_total = sizeof(s_file_head);
-	*out = task;
-	goto done;
 failed:
 	if (task->upload != 0)
 		function_3b0670(task->upload);
@@ -1073,9 +1071,9 @@ HRESULT c_client::function_3c6f4d(long kind, dword user, const wchar *name, void
 		s_file_range *range = &task->range;
 		range->out = buffer;
 		range->out_size = size;
-		char *answer = range->buffer;
+		buffer = range->buffer;
 		size += 0x1f4;
-		char *body = answer + size;
+		char *body = (char *)buffer + size;
 		result = function_3a38b7(15, &task->request.address);
 		if (FAILED(result))
 			goto failed;
@@ -1092,7 +1090,7 @@ HRESULT c_client::function_3c6f4d(long kind, dword user, const wchar *name, void
 		dword space = 0x198;
 		if (team)
 			space += 0x54;
-		result = function_3c7b28(kind, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", answer, size, 0, 0, flags, 60000, event, range, &c_client::function_3c77a3, &c_client::function_3c791a, &c_client::function_3c6b41);
+		result = function_3c7b28(kind, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", buffer, size, 0, 0, flags, 60000, event, range, &c_client::function_3c77a3, &c_client::function_3c791a, &c_client::function_3c6b41);
 		if (FAILED(result))
 		{
 failed:
@@ -1109,12 +1107,18 @@ HRESULT c_client::function_3c70c5(s_file_task *task, void **data, dword *size, d
 {
 	HRESULT result = 0;
 	if (FAILED(task->request.result))
-		return task->request.result;
+	{
+		result = task->request.result;
+		goto done;
+	}
 	if (task->request.reply_used >= task->request.reply_size)
 	{
 		s_file_head *head = (s_file_head *)task->request.reply;
 		if (head->kind != 1)
-			return 0x8015c00e;
+		{
+			result = 0x8015c00e;
+			goto done;
+		}
 		if (created != 0)
 			*created = head->created;
 		if (written != 0)
@@ -1145,6 +1149,7 @@ HRESULT c_client::function_3c70c5(s_file_task *task, void **data, dword *size, d
 	if (total != 0)
 		*total = whole;
 	result = whole > copied ? 0x8007007a : result;
+done:
 	return result;
 }
 

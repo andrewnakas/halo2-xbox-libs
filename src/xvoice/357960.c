@@ -98,6 +98,7 @@ void NellyDurbin(const float *correlation, int order, float *coefficients, float
 	for (i = 0; i < order; i++)
 	{
 		sum = 0.0f;
+		j = i + 1;
 		for (k = 0; k <= i; k++)
 			sum += now[k] * correlation[i + 1 - k];
 		sum /= left;
@@ -130,7 +131,8 @@ void NellyWarpSC36(const float *in, float *out)
 		*out-- = in[((((at >> 8) + 65) * i + 209) >> 8) + 29];
 	}
 	at = 87 * 203 + 128;
-	for (i = 0; i < 87; i++)
+	i = 87;
+	while (i--)
 	{
 		at -= 203;
 		*out-- = in[at >> 8];

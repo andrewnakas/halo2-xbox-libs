@@ -2,34 +2,41 @@
 // @flags /O2 /QIf
 #include "nelly_lib.h"
 
-static __inline int round_to_int(float value)
-{
-	int result;
+void *memcpy(void *, const void *, unsigned int);
 
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	__asm fld from \
+	__asm fistp to
 
 void PreOutputManagerSC(const float *in, int count, short *out)
 {
-	int i;
+	int i, k;
+	float x;
 
 	for (i = 0; i < count; i++)
-		out[i] = (short)round_to_int(in[i]);
+	{
+		x = in[i];
+		ROUND(k, x)
+		out[i] = (short)k;
+	}
 }
 
 void PostOutputManagerSC(float *buffer, int *held, int count, short *out, short *written)
 {
 	int old = *held;
-	int room, i;
+	int room, i, k;
+	float x;
 
 	if (old + count < 160)
 	{
 		*written = 0;
 		for (i = 0; i < old; i++)
 			buffer[i] = (float)out[i];
-		*held = count > old ? count : old;
+		if (count > old)
+			*held = count;
+		else
+			*held = old;
 	}
 	else
 	{
@@ -37,10 +44,13 @@ void PostOutputManagerSC(float *buffer, int *held, int count, short *out, short 
 		out += old;
 		room = 160 - old;
 		for (i = 0; i < room; i++)
-			out[i] = (short)round_to_int(buffer[i]);
+		{
+			x = buffer[i];
+			ROUND(k, x)
+			out[i] = (short)k;
+		}
 		count -= room;
-		for (i = 0; i < count; i++)
-			buffer[i] = buffer[room + i];
+		memcpy(buffer, buffer + room, count * sizeof(float));
 		*held = count;
 	}
 }

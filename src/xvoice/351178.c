@@ -185,7 +185,7 @@ float dspDurbin(const float *correlation, float *filter, float *reflection, floa
 	float r[17];
 	float products[16];
 	float error[17];
-	float k, sum;
+	float sum;
 	int i, j;
 
 	memset(r, 0, sizeof(r));
@@ -201,9 +201,8 @@ float dspDurbin(const float *correlation, float *filter, float *reflection, floa
 		}
 		return 0.0f;
 	}
-	k = -(correlation[1] / error[0]);
-	reflection[0] = k;
-	if (fabs(k) >= 1.0)
+	reflection[0] = -(correlation[1] / error[0]);
+	if (fabs(reflection[0]) >= 1.0)
 	{
 		for (i = 0; i < order; i++)
 		{
@@ -212,16 +211,15 @@ float dspDurbin(const float *correlation, float *filter, float *reflection, floa
 		}
 		return 0.0f;
 	}
-	filter[0] = k;
-	error[1] = (1.0f - reflection[0] * reflection[0]) * error[0];
+	filter[0] = reflection[0];
+	error[1] = (float)((1.0f - reflection[0] * reflection[0]) * error[0]);
 	for (i = 1; i < order; i++)
 	{
 		reflection[i] = correlation[i + 1];
 		for (j = 0; j < i; j++)
 			reflection[i] += filter[i - 1 - j] * correlation[j + 1];
-		k = -(reflection[i] / error[i]);
-		reflection[i] = k;
-		if (fabs(k) >= 1.0)
+		reflection[i] = -(reflection[i] / error[i]);
+		if (fabs(reflection[i]) >= 1.0)
 		{
 			for (i = 0; i < order; i++)
 			{
@@ -230,12 +228,12 @@ float dspDurbin(const float *correlation, float *filter, float *reflection, floa
 			}
 			return 0.0f;
 		}
-		filter[i] = k;
+		filter[i] = reflection[i];
 		for (j = 0; j < i; j++)
 			products[j] = filter[i - 1 - j] * reflection[i];
 		for (j = 0; j < i; j++)
 			filter[j] = products[j] + filter[j];
-		error[i + 1] = (1.0f - reflection[i] * reflection[i]) * error[i];
+		error[i + 1] = (1.0f - (float)(reflection[i] * reflection[i])) * error[i];
 	}
 	for (i = 0; i < order; i++)
 		work[i] = filter[i];
@@ -341,14 +339,15 @@ HRESULT prvDequantLSP16Resid(const byte *data, int *position, const float *lsp, 
 
 	if (data_d_42d4bc + data_e_42d4bc + data_f_42d4bc > 4)
 		return WMAV_FAIL;
+	n = 1;
 	at += data_42d490;
 	prvExtractVectorBits(data, position, at, &indices[0], 0, (short)(data_42d494 - 1), 1);
 	for (i = 0; i < data_d_42d4bc; i++)
 	{
 		at += data_d_42d4b4[i];
-		prvExtractVectorBits(data, position, at, &indices[i + 1], 0, (short)(data_d_42d4b8[i] - 1), 1);
+		prvExtractVectorBits(data, position, at, &indices[n + i], 0, (short)(data_d_42d4b8[i] - 1), 1);
 	}
-	n = data_d_42d4bc + 1;
+	n += data_d_42d4bc;
 	for (i = 0; i < data_e_42d4bc; i++)
 	{
 		at += data_e_42d4b4[i];
@@ -375,8 +374,9 @@ HRESULT prvDequantLSP16Resid(const byte *data, int *position, const float *lsp, 
 		out[i] = (1.0f - a) * lsp[i] + a * previous[i];
 		out[i + 16] = (1.0f - b) * lsp[i] + b * previous[i];
 	}
-	dspDeqntMSVQ8(residual, data_438cc0, data_d_42d4bc, data_d_42d4b8, &indices[1], data_42d4a0, data_42d530, data_42d52c);
-	n = data_d_42d4bc + 1;
+	n = 1;
+	dspDeqntMSVQ8(residual, data_438cc0, data_d_42d4bc, data_d_42d4b8, &indices[n], data_42d4a0, data_42d530, data_42d52c);
+	n += data_d_42d4bc;
 	dspDeqntMSVQ8(residual + data_42d498, data_4387c0, data_e_42d4bc, data_e_42d4b8, &indices[n], data_42d4a4, data_42d528, data_42d524);
 	n += data_e_42d4bc;
 	dspDeqntMSVQ8(residual + data_42d49c, data_4381c0, data_f_42d4bc, data_f_42d4b8, &indices[n], data_42d4a8, data_42d520, data_42d51c);
@@ -441,8 +441,11 @@ void prvAWExtraPulseFCBDec(short kind, short width, float *out, short index, sho
 		while (at < 0)
 			at += pitch;
 		if (at >= size)
-			for (at = 0; at < size && used[at] == 0; at++)
+		{
+			for (i = 0; i < size && used[i] == 0; i++)
 				;
+			at = i;
+		}
 		if (at < size && used[at] != 0)
 		{
 			positions[k] = at;
@@ -460,7 +463,7 @@ void prvAWExtraPulseFCBDec(short kind, short width, float *out, short index, sho
 
 void prvAWWinlessFCBDec(short code, short size, float *out)
 {
-	short i, a, b, step, sign, count;
+	short a, b, step, sign, count, n;
 
 	float_clear_WMSP(out, size);
 	sign = code & 0x200 ? -1 : 1;
@@ -468,9 +471,10 @@ void prvAWWinlessFCBDec(short code, short size, float *out)
 	a = 0;
 	b = 1;
 	step = 1;
-	for (i = 0; i < count; i++)
+	for (n = 0; n < count;)
 	{
-		if ((i + 1) % 2 == 0)
+		n++;
+		if (n % 2 == 0)
 		{
 			a++;
 			b++;
@@ -581,83 +585,85 @@ void prvAcbDecoder(float *excitation, word count, float *output, float lag)
 		row = 2;
 	else
 	{
+		row = -1;
 		n = whole < count ? whole : count;
 		for (i = 0; i < n; i++)
 			output[i] = excitation[i - whole];
 		for (; i < count; i++)
 			output[i] = output[i - whole];
-		return;
 	}
-	filter = data_430c60[row];
-	if (g_SupportSSE1())
+	if (row != -1)
 	{
-		__asm
+		filter = data_430c60[row];
+		if (g_SupportSSE1())
 		{
-			mov ebx, excitation
-			mov ecx, output
-			lea edi, [ebx - 4]
-			lea edx, [ecx - 4]
-			mov esi, filter
-			movups xmm0, xmmword ptr [esi]
-			movups xmm1, xmmword ptr [esi + 0x10]
-			movups xmm2, xmmword ptr [esi + 0x20]
-			movups xmm3, xmmword ptr [esi + 0x30]
-			mov eax, 0xfffffff9
-			movsx ecx, whole
-			sub eax, ecx
-			lea esi, [ebx + eax*4]
-			movsx ecx, count
-		l8e:
-			xorps xmm7, xmm7
-			movups xmm4, xmmword ptr [esi]
-			mulps xmm4, xmm0
-			movups xmm5, xmmword ptr [esi + 0x10]
-			mulps xmm5, xmm1
-			addps xmm7, xmm4
-			movups xmm6, xmmword ptr [esi + 0x20]
-			mulps xmm6, xmm2
-			addps xmm7, xmm5
-			add edi, 4
-			add edx, 4
-			movups xmm4, xmmword ptr [esi + 0x30]
-			mulps xmm4, xmm3
-			addps xmm7, xmm6
-			add esi, 4
-			dec ecx
-			addps xmm7, xmm4
-			movaps xmm5, xmm7
-			shufps xmm5, xmm5, 0xe
-			addps xmm7, xmm5
-			movaps xmm5, xmm7
-			shufps xmm5, xmm5, 1
-			addps xmm7, xmm5
-			movss [edi], xmm7
-			movss [edx], xmm7
-			jne l8e
+			__asm
+			{
+				mov ebx, excitation
+				mov ecx, output
+				lea edi, [ebx - 4]
+				lea edx, [ecx - 4]
+				mov esi, filter
+				movups xmm0, xmmword ptr [esi]
+				movups xmm1, xmmword ptr [esi + 0x10]
+				movups xmm2, xmmword ptr [esi + 0x20]
+				movups xmm3, xmmword ptr [esi + 0x30]
+				mov eax, 0xfffffff9
+				movsx ecx, whole
+				sub eax, ecx
+				lea esi, [ebx + eax*4]
+				movsx ecx, count
+			l8e:
+				xorps xmm7, xmm7
+				movups xmm4, xmmword ptr [esi]
+				mulps xmm4, xmm0
+				movups xmm5, xmmword ptr [esi + 0x10]
+				mulps xmm5, xmm1
+				addps xmm7, xmm4
+				movups xmm6, xmmword ptr [esi + 0x20]
+				mulps xmm6, xmm2
+				addps xmm7, xmm5
+				add edi, 4
+				add edx, 4
+				movups xmm4, xmmword ptr [esi + 0x30]
+				mulps xmm4, xmm3
+				addps xmm7, xmm6
+				add esi, 4
+				dec ecx
+				addps xmm7, xmm4
+				movaps xmm5, xmm7
+				shufps xmm5, xmm5, 0xe
+				addps xmm7, xmm5
+				movaps xmm5, xmm7
+				shufps xmm5, xmm5, 1
+				addps xmm7, xmm5
+				movss [edi], xmm7
+				movss [edx], xmm7
+				jne l8e
+			}
 		}
-	}
-	else
-	{
-		for (i = 0; i < count; i++)
+		else
 		{
-			excitation[i] = 0.0f;
-			for (j = 0; j < 16; j++)
-				excitation[i] += filter[j] * excitation[i - whole - 7 + j];
-			output[i] = excitation[i];
+			for (i = 0; i < count; i++)
+			{
+				excitation[i] = 0.0f;
+				for (j = 0; j < 16; j++)
+					excitation[i] = (filter[j] * excitation[i - whole - 7 + j]) + excitation[i];
+				output[i] = excitation[i];
+			}
 		}
 	}
 }
 
 int prvDecodeAcbIndex(short code, const short *limits, float *lag)
 {
-	short a = limits[0], b = limits[1], c = limits[2], d = limits[3];
-	short quarters = (b - a) * 4;
-	short halves = (c - b) * 2;
-	short wholes = d - c + 1;
 	int found = 1;
+	short quarters = (limits[1] - limits[0]) * 4;
+	short halves = (limits[2] - limits[1]) * 2;
+	short wholes = limits[3] - limits[2] + 1;
 
 	if (code < quarters)
-		*lag = code * 0.25f + a;
+		*lag = code * 0.25f + limits[0];
 	else
 	{
 		code -= quarters;
@@ -670,7 +676,7 @@ int prvDecodeAcbIndex(short code, const short *limits, float *lag)
 				*lag = (float)(limits[2] + code);
 			else
 			{
-				*lag = d;
+				*lag = limits[3];
 				found = 0;
 			}
 		}
@@ -680,27 +686,32 @@ int prvDecodeAcbIndex(short code, const short *limits, float *lag)
 
 void prvDecodeFcbIndex(short code, short tracks, short pulses, short *positions, short *signs)
 {
-	short n;
 	short bits = 0;
-	short mask, a, b, sign;
+	short n = 1;
+	short a, b, sign;
 
-	for (n = 1; n < tracks; n *= 2)
+	while (n < tracks)
+	{
+		n *= 2;
 		bits++;
-	mask = tracks - 1;
+	}
+	tracks--;
 	if (pulses == 2)
 	{
-		a = (code >> bits) & mask;
-		b = code & mask;
+		a = (code >> bits) & tracks;
+		b = code & tracks;
 		code >>= bits * 2;
-		positions[0] = a;
 		positions[1] = b;
+		positions[0] = a;
 		sign = code == 1 ? 1 : -1;
 		signs[0] = sign;
-		signs[1] = a < b ? -sign : sign;
+		if (a < b)
+			sign = -sign;
+		signs[1] = sign;
 	}
 	else
 	{
-		positions[0] = code & mask;
+		positions[0] = code & tracks;
 		signs[0] = code >> bits == 1 ? 1 : -1;
 	}
 }

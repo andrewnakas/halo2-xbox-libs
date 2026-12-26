@@ -783,33 +783,35 @@ long __stdcall function_3caca7(s_decoder *decoder, dword *tag)
 	*tag = 0;
 	byte *start = decoder->at;
 	byte *end = decoder->buffer + decoder->size;
-	byte *next = start + 1;
-	if (next <= end)
+	byte *next = start;
+	if (next + 1 <= end)
 	{
-		dword kind = *start & 0xc0;
-		dword number = *start & 0x1f;
+		dword value = *next;
+		dword number = value & 0x1f;
+		dword kind = value & 0xc0;
+		next++;
 		decoder->at = next;
 		if (number == 0x1f)
 		{
-			dword value;
 			number = 0;
 			do
 			{
-				next++;
-				if (next > end)
+				if (next + 1 > end)
 					return 0;
 				value = *decoder->at;
+				next++;
 				decoder->at = next;
 				if (number & 0xe0000000)
-					goto failed;
+				{
+					function_3ca359(decoder, 0xfffffc0d);
+					return 0;
+				}
 				number = (number << 7) | (value & 0x7f);
 			} while (value & 0x80);
 		}
 		*tag = (kind << 24) | number;
 		decoder->at = start;
 		return 1;
-failed:
-		function_3ca359(decoder, 0xfffffc0d);
 	}
 	return 0;
 }
@@ -1051,7 +1053,8 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 			decoder->total = 0;
 			if (decoder->fixed_memory == 0 || decoder->fixed_size == 0)
 				decoder->fixed = 0;
-			*value = function_3caeed(decoder, decoder->module->sizes[type]);
+			dword bytes = decoder->module->sizes[type];
+			*value = function_3caeed(decoder, bytes);
 			if (*value != 0)
 			{
 				if (decoder->rules & 3)
@@ -1100,7 +1103,10 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 				result = decoder->parent->error;
 			}
 			else
+			{
 				result = 0xfffffc12;
+				goto done;
+			}
 		}
 		else
 		{

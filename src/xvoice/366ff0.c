@@ -61,7 +61,7 @@ void UnvoicedPhase(float *phases, int total, int voiced, int *seed)
 	int i;
 
 	for (i = voiced; i < total; i++)
-		phases[i] = NuRand(seed) * 3e-09f;
+		phases[i] = NuRand(seed) * 2.92583624e-09f;
 }
 
 void SetAmpAndPhase(float factor, float spacing, float *levels, float *phases, int count, int voiced, float *magnitude,
@@ -135,15 +135,16 @@ void PhaseJitter(float pitch, float *phases, int regenerated, int count)
 	}
 }
 
-void ExcitationPhase(float phase, float offset, float *work, float *phases, int count, int regenerated)
+void ExcitationPhase(float step, float phase, float *work, float *phases, int count, int regenerated)
 {
 	int i;
+	float value;
 
-	phase += offset;
+	value = phase + step;
 	for (i = 0; i < count; i++)
 	{
-		phases[i] += phase;
-		phase += offset;
+		phases[i] += value;
+		value += step;
 	}
 	for (i = 0; i < regenerated; i++)
 		phases[i] += work[i];
@@ -177,7 +178,7 @@ void OlAdd(const float *a, const float *b, int count, int size, float *out)
 	down = 1.0f;
 	for (i = count; i > 0; i--)
 	{
-		*out++ += *a++ * down + *b++ * up;
+		*out++ += (*a++ * down) + (*b++ * up);
 		up += step;
 		down -= step;
 	}
@@ -189,7 +190,8 @@ float PolyCycleIntp(float *out, int count, float *cycle, int order, float step, 
 {
 	int size = 1 << order;
 	int mask = (1 << (order + 16)) - 1;
-	int increment, position, i;
+	int increment, position;
+	float value;
 	const float *from, *factors;
 
 	cycle[size] = cycle[0];
@@ -198,17 +200,16 @@ float PolyCycleIntp(float *out, int count, float *cycle, int order, float step, 
 	cycle[-1] = cycle[size - 1];
 	increment = (int)(step * 65536.0f);
 	position = (int)(size * start * 65536.0f) & mask;
-	for (i = 0; i < count; i++)
+	while (count-- > 0)
 	{
 		factors = data_43b4f0[(position >> 10) & 63];
 		from = cycle + (position >> 16) - 1;
-		*out = *from++ * *factors++;
-		*out += *from++ * *factors++;
-		*out += *from++ * *factors++;
-		*out++ += *from * *factors;
+		value = (float)(*from++ * *factors++);
+		value += (float)(*from++ * *factors++);
+		*out++ = (value + (float)(from[0] * factors[0])) + (float)(from[1] * factors[1]);
 		position = (position + increment) & mask;
 	}
-	return (position >> order) * 1.5259e-05f;
+	return (position >> order) * 1.52587891e-05f;
 }
 
 void NellyFHTkrnl(const float *amplitudes, const int *phases, int count, float *out, int order, const float *table, const float *sines,
@@ -219,11 +220,11 @@ void NellyFHTkrnl(const float *amplitudes, const int *phases, int count, float *
 	float value;
 
 	memset(out, 0, (size + 2) * sizeof(float));
-	for (i = 0, j = 2; i < count; i++)
+	for (i = 0, j = 2; i < count; i++, j += 2)
 	{
 		value = amplitudes[i] * table[i];
-		out[j++] = value * sines[phases[i]];
-		out[j++] = -(value * cosines[phases[i]]);
+		out[j] = value * sines[phases[i]];
+		out[j + 1] = -(value * cosines[phases[i]]);
 	}
 	ippNellyRealInverseFft(out, order, 8);
 }

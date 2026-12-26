@@ -9,33 +9,27 @@ void ippNellyRealInverseFft(float *data, int order, int flag);
 void ScaleVector(const float *in, int count, float factor, float *out);
 void NellyDurbin(const float *correlation, int order, float *coefficients, float *reflections, float *error);
 
-static __inline int round_to_int(float value)
-{
-	int result;
-
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	__asm fld from \
+	__asm fistp to
 
 void LogEnvelopeToAs(float *envelope, int order, float *gain, float *coefficients, float *reflections)
 {
 	float spectrum[130];
 	float error;
-	float *out;
-	int i;
+	int i, k;
 
 	NellyWarpSC36(envelope, envelope);
-	out = spectrum;
-	for (i = 0; i < 256; i += 4)
+	for (i = 0, k = 0; i < 256; i += 4, k += 2)
 	{
-		*out++ = fInvLog2(envelope[i]);
-		*out++ = 0.0f;
+		spectrum[k] = fInvLog2(envelope[i]);
+		spectrum[k + 1] = 0.0f;
 	}
 	spectrum[128] = fInvLog2(envelope[255]);
 	spectrum[129] = 0.0f;
 	ippNellyRealInverseFft(spectrum, 7, 2);
-	ScaleVector(spectrum, order, 0.999998987f, spectrum);
+	ScaleVector(spectrum + 1, order, 0.999998987f, spectrum + 1);
 	NellyDurbin(spectrum, order, coefficients, reflections, &error);
 	*gain = fLog2(error) * 0.5f;
 }
@@ -57,15 +51,15 @@ void linearinterp(float spacing, float *envelope, int count)
 	position = 0.0f;
 	for (i = 0; i < number; i++)
 	{
-		k = round_to_int(position);
+		ROUND(k, position)
 		work[i] = fLog2(envelope[k]);
-		positions[i] = position;
 		indices[i] = k;
+		positions[i] = position;
 		position += spacing;
 	}
 	work[number] = fLog2(envelope[count - 1]);
-	positions[number] = last;
 	indices[number] = count;
+	positions[number] = last;
 	number++;
 	for (i = 1; i < number; i++)
 	{

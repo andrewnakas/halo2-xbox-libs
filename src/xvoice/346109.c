@@ -147,14 +147,13 @@ HRESULT prvOverlapAPF(s_wmav_decoder *decoder, const short *in, short *out, word
 	float *residual = residual_buffer + 16;
 	float *input = input_buffer + 16;
 	float *memory = decoder->field_ed4;
-	float *old_memory = memory;
+	float *old_memory = memory + 16;
 	float weight, share, last;
 	word mode;
 	int done, i;
 	dword size;
 	HRESULT result;
 
-	old_memory += 16;
 	size = count;
 	if ((dword)decoder->field_ec8 * 64 + size < 448 && (size & 63) != 0)
 		return WMAV_FAIL;
@@ -263,23 +262,33 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 	float lsp[16];
 	float filter[16];
 	int unused;
-	short frame = decoder->field_d8;
-	float *out = decoder->field_260 + decoder->field_a * frame;
-	float pitch = 0.0f;
-	float old_gain = 0.0f;
-	float gain = 0.0f;
-	int last = 0;
-	short kept;
-	short codes[10];
-	short index, gain_index;
-	float scale, energy;
-	float *excitation;
-	float *speech = speech_buffer + 16;
-	const float *factor, *memory;
-	word position, count, part, i;
+	float energy;
+	int last;
+	word i;
 	short k;
+	short gain_index;
+	float *out;
+	word part;
+	short frame;
+	word count;
+	short kept;
+	float scale;
+	float *speech = speech_buffer + 16;
+	word position;
+	float *excitation;
+	short codes[10];
+	float pitch;
+	short index;
+	float old_gain;
+	float gain;
 	HRESULT result;
 
+	old_gain = 0.0f;
+	pitch = 0.0f;
+	gain = 0.0f;
+	last = 0;
+	frame = decoder->field_d8;
+	out = decoder->field_260 + decoder->field_a * frame;
 	if (decoder->field_b4 == 0)
 	{
 		if (prvExtractSpeechLSPBits(decoder))
@@ -331,8 +340,8 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 	if (decoder->field_1e0 <= 0x1a0)
 		float_copy_WMSP(decoder->field_1dc, history, (word)decoder->field_1e0);
 	excitation = history + decoder->field_1e0;
-	count = decoder->field_d2;
 	position = 0;
+	count = decoder->field_d2;
 	for (part = 0; part < decoder->field_d0; part++)
 	{
 		if (decoder->field_1e4 == 2)
@@ -476,10 +485,8 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 			energy = x_corr_float(fresh, fresh, count);
 			energy = energy < count ? 1.0f : energy / count;
 			gain = (float)(data_430618 / square_root(energy));
-			memory = decoder->field_1fc;
-			factor = data_430a20;
-			for (k = 0; k < 6; k++, memory++, factor++)
-				gain *= (float)power(*memory, *factor);
+			for (k = 0; k < 6; k++)
+				gain = (float)(gain * power(decoder->field_1fc[k], data_430a20[k]));
 			result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &gain_index, 0, 0x7f, 1);
 			if (result)
 				return result;
@@ -490,8 +497,12 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 			float_mul(fresh, gain, fresh, count);
 			break;
 		}
-		for (k = 7; k >= kept; k--)
+		k = 7;
+		while (k >= kept)
+		{
 			decoder->field_1fc[k] = decoder->field_1fc[k - kept];
+			k--;
+		}
 		float_preset(decoder->field_1fc, scale, kept);
 		switch (decoder->field_1e4)
 		{

@@ -1,5 +1,5 @@
 // Speech codec "wmav": bending the residual of a frame until its pitch follows a straight line
-// (pulses are found in the energy of the target, every piece between two of them is shifted to fit), bits of a packet.
+// (pulses are found in the energy of the target, every piece between two of them is shifted to fit).
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -12,22 +12,6 @@ int abs(int);
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
-
-typedef struct                  // 0x1c bytes: distances in samples, for the sample rate in use
-{
-	word half;                   // 0x0   half a frame
-	word ahead;                  // 0x2   a sixteenth of a frame
-	word samples;                // 0x4   a frame
-	word field_6;                // 0x6   half a window of the energy
-	word field_8;                // 0x8
-	word field_a;                // 0xa
-	word field_c;                // 0xc
-	word field_e;                // 0xe
-	word field_10;               // 0x10
-	word field_12;               // 0x12
-	word field_14;               // 0x14
-	float field_18;              // 0x18
-} s_shift_limits;
 
 void float_clear_WMSP(float *values, word count);
 void float_copy_WMSP(const float *from, float *to, word count);
@@ -268,7 +252,7 @@ void prvWarpPiece(float *out, const float *residual, const float *target, float 
 				}
 			}
 		}
-		if ((energy != 0.0f && at_zero != 0.0f ? best / (float)sqrt(energy * at_zero) : 0.0f) < threshold)
+		if ((energy != 0.0f && at_zero != 0.0f ? best / sqrt(energy * at_zero) : 0.0) < threshold)
 			offset = 0.0f;
 	}
 	offset = 1.0f / count * offset;
@@ -298,81 +282,5 @@ void prvWarpResidual(float *out, float *shift, float gain, const float *target, 
 		if (*start < limits->half)
 			float_copy_WMSP(&residual[*start - (short)*shift], &out[*start], (word)(limits->half - *start));
 		*start = 0;
-	}
-}
-
-void prvExEBlockModResidual(s_wmav_search *search)
-{
-	float energy[320];
-	float saved[160];
-	float target[170];
-	float out[90];
-	s_shift_limits limits;
-	float pitch, difference, scale;
-	word type;
-	word half;
-	short offset;
-	short i;
-
-	float_clear_WMSP(out, 90);
-	limits.samples = search->field_8;
-	half = limits.samples >> 1;
-	limits.half = half;
-	limits.ahead = limits.samples >> 4;
-	scale = limits.samples * 0.00625f;
-	limits.field_6 = (word)(2.0f * scale);
-	limits.field_8 = (word)(4.0f * scale);
-	limits.field_a = (word)(3.0f * scale);
-	limits.field_c = (word)scale;
-	limits.field_e = (word)(15.0f * scale);
-	limits.field_10 = (word)(30.0f * scale);
-	limits.field_18 = 0.2963f;
-	limits.field_12 = (word)(10.0f * scale);
-	limits.field_14 = (word)(20.0f * scale);
-	float_copy_WMSP(search->field_a8, saved, 160);
-	pitch = search->field_1c;
-	type = search->type;
-	prvUpdateResidualModifier(type, search->field_2c, &search->pitch, &search->field_a0, (short *)&search->field_a4, (short *)&search->field_a6,
-		(word)search->min_lag, (word)search->max_lag, &limits);
-	difference = (float)absv(search->pitch - pitch);
-	if (search->field_18 == 1 || search->field_18 == 0 || difference / ((pitch + search->pitch) * 0.5f) > 0.1f)
-		pitch = search->pitch;
-	search->field_144c[0] = (word)(pitch * 0.75f + search->pitch * 0.25f + 0.5f);
-	search->field_144c[1] = (word)(pitch * 0.25f + search->pitch * 0.75f + 0.5f);
-	if (type != 0 && type != 1)
-	{
-		prvComputeDelayContour(search->field_2d3c, pitch, search->pitch, search->field_8, &limits);
-		if (search->field_1988 != 0 && search->field_8 + 160 <= 320)
-			prvComputeEnergyContour(search->field_1478, energy, (word)(search->field_8 + 160), &limits);
-		offset = 0;
-		for (i = 0; i < 2; i++)
-		{
-			if ((short)search->field_a6 <= 90)
-				float_copy_WMSP(search->field_38, out, search->field_a6);
-			if (search->field_1988 != 0)
-				prvComputeModifiedTarget(&target[offset], &search->field_2d3c[offset], &limits);
-			prvWarpResidual(out, &search->field_a0, search->field_2c, &target[offset], &search->field_15b8[offset], i, (short *)&search->field_a6,
-				search->field_144c[i], &energy[80 + offset], search->field_1988, &limits);
-			if (half + offset <= 170)
-				float_copy_WMSP(out, &target[offset], limits.half);
-			if ((short)search->field_a6 <= 10)
-				float_copy_WMSP(&out[half], search->field_38, search->field_a6);
-			offset += limits.half;
-		}
-	}
-	else
-	{
-		if (search->field_8 <= 170)
-			float_copy_WMSP(search->field_15b8, target, search->field_8);
-		float_clear_WMSP(search->field_2d3c, search->field_8);
-	}
-	if (search->field_8 <= 160)
-		float_copy_WMSP(target, search->field_dbc, search->field_8);
-	offset = 0;
-	for (i = 0; i < search->field_1474; i++)
-	{
-		prvLibIirFilter(&search->field_2fe4[search->order + offset], &search->field_dbc[offset], search->field_103c[i], search->field_60,
-			search->field_1978[i], search->order, 1, 1);
-		offset += search->field_1978[i];
 	}
 }
