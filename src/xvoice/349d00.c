@@ -106,7 +106,7 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 			{
 				ratio = heights[k] / scaled[at];
 				value = ratio * ratio;
-				heights[k] = value * value * heights[k];
+				heights[k] = heights[k] * (value * value);
 			}
 		}
 		NellySquareLawPeaks(heights, frequencies, used, 54.4f, peak_heights, peak_frequencies, &peak_count);

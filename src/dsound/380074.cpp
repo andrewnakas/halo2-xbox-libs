@@ -186,13 +186,9 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 				largest = 0;
 				for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 				{
-					if (!range->references)
-					{
-						s_pages *best = largest;
-						if (!best || range->count > best->count)
-							best = range;
-						largest = best;
-					} 
+					s_pages *best = largest;
+					if (!range->references && (!best || range->count > best->count))
+						largest = range;
 				}
 			}
 		}

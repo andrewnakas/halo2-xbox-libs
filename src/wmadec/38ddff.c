@@ -3,33 +3,9 @@
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-#define PUT_SAMPLE \
-		sample = round_float(value); \
-		if (sample < -32768) \
-			sample = -32768; \
-		else if (sample > 32767) \
-			sample = 32767; \
-		*to = (short)sample;
-
-#define FADE_IN \
-	{ \
-		high = (signs >> 15) & 0xffff0000; \
-		signs <<= 1; \
-		value = *spectrum++ * *window++ + (*overlap | high); \
-		PUT_SAMPLE \
-		overlap += channels; \
-		to += channels; \
-	}
-
-#define FADE_BACK \
-	{ \
-		high = (signs >> 15) & 0xffff0000; \
-		signs <<= 1; \
-		value = *--spectrum * *window++ + (*overlap | high); \
-		PUT_SAMPLE \
-		overlap += channels; \
-		to += channels; \
-	}
+#define PUT_SAMPLE sample = round_float(value); if (sample < -32768) sample = -32768; else if (sample > 32767) sample = 32767; *out = (short)sample; 
+#define FADE_IN { value2 = *spectrum++; low = (signs >> 15) & 0xffff0000 | *overlap; signs <<= 1; value = value2 * *window++ + low; sample = round_float(value); if (sample < -32768) sample = -32768; else if (sample > 32767) sample = 32767; *out = (short)sample; out += channels; overlap += channels; }
+#define FADE_BACK { value2 = *--spectrum; low = (signs >> 15) & 0xffff0000 | *overlap; signs <<= 1; value = value2 * *window++ + low; sample = round_float(value); if (sample < -32768) sample = -32768; else if (sample > 32767) sample = 32767; *out = (short)sample; out += channels; overlap += channels; }
 
 #define TIMES_16(x) x x x x x x x x x x x x x x x x
 
@@ -37,18 +13,19 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 {
 	long limit = codec->field_a0;
 	long channels = codec->channel_count;
+	float *spectrum = channel->spectrum_middle;
 	long middle = codec->field_390;
 	long last = codec->field_394;
-	const float *window;
-	float *spectrum = channel->spectrum_middle;
+	word *overlap = (word *)channel->field_48;
+	const float *window = codec->window;
 	long position = channel->position;
 	long end = *count + position;
-	word *overlap = (word *)channel->field_48;
+	short *out = to;
 	word *bits;
-	long done, left, signs, high, sample, n, i, rest;
-	float value;
+	long done, left, signs, high, low, sample, n, i, rest;
+	float value, value2;
+	double wide;
 
-	window = codec->window;
 	*count = 0;
 	done = ((short *)overlap - channel->samples) >> (channels - 1);
 	bits = (word *)channel->overlap + ((dword)(done + 15) >> 4);
@@ -108,7 +85,7 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 			{
 				value = *--spectrum;
 				PUT_SAMPLE
-				to += channels;
+				out += channels;
 				(*count)++;
 			}
 		}

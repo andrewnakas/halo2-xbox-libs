@@ -117,9 +117,15 @@ __forceinline byte *take(s_arena *arena, dword size)
 	return memory;
 }
 
+// a member of an arena by its offset
+__forceinline dword member(const s_arena *arena, dword offset)
+{
+	return *(const dword *)((const byte *)arena + offset);
+}
+
 __forceinline void open_section(s_arena *arena)
 {
-	arena->marks[arena->depth] = arena->next;
+	arena->marks[member(arena, 0x14)] = (byte *)member(arena, 8);
 	arena->depth++;
 }
 

@@ -530,12 +530,12 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->length--;
 					task->path[task->length] = 0;
 					task->flags |= 0x40000000;
-					/*X4*/
+					goto done;
 				}
 				else if (strlen(task->name) + task->length >= task->capacity)
 				{
 					result = 0x8007007a;
-					/*X5*/
+					goto done;
 				}
 				else
 				{

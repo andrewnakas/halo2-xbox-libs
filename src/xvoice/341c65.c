@@ -17,16 +17,9 @@ void apf(const float *in, float *out, const float *filter, float *state, word ga
 	float field_717c);
 void prvLibIirFilter(float *out, const float *in, const float *filter, float *history, short count, short order, short load, short save);
 
-typedef struct s_speech_mode    // 0x24 bytes
-{
-	int field_0;                 // 0x0
-	word index;                  // 0x4   into the mode tree, 0xffff none
-	byte unknown_6[0x24 - 6];
-} s_speech_mode;
-
 extern const word data_42ae70[8][3];    // codes of a mode by its length
 extern const word data_42aea4;          // number of modes
-extern const s_speech_mode data_42aec4[];
+extern const s_wmav_speech_mode data_42aea8[];
 extern const float data_4197b0[5], data_41aa84[5], data_41aa98[5], data_41b40c[5], data_41b420[5], data_41b6b4[5], data_41b6c8[5], data_41b95c[5];
 
 void prvInsertBits(byte *to, int position, int value, int count)
@@ -112,19 +105,19 @@ HRESULT prvSetModeBitTable(s_wmav_bits *table, const s_wmav_mode_bits *modes, dw
 	{
 		if (i >= data_42aea4)
 			return WMAV_FAIL;
-		if (data_42aec4[i].index != -1 && data_42aec4[i].index < 17)
+		if (data_42aea8[i].field_20 != -1 && data_42aea8[i].field_20 < 17)
 		{
-			table[i].field_4 = (modes[data_42aec4[i].index].field_2 + 1) * 2;
-			if (modes[data_42aec4[i].index].field_2 == 7)
+			table[i].field_4 = (modes[data_42aea8[i].field_20].field_2 + 1) * 2;
+			if (modes[data_42aea8[i].field_20].field_2 == 7)
 			{
-				if (counts[modes[data_42aec4[i].index].field_2] == 4)
+				if (counts[modes[data_42aea8[i].field_20].field_2] == 4)
 					return WMAV_FAIL;
 			}
-			else if (counts[modes[data_42aec4[i].index].field_2] == 3)
+			else if (counts[modes[data_42aea8[i].field_20].field_2] == 3)
 				return WMAV_FAIL;
-			table[i].field_6 = codes[data_42aec4[i].index];
-			counts[modes[data_42aec4[i].index].field_2]++;
-			table[i].bits = table[i].field_4 + data_42aec4[i].field_0;
+			table[i].field_6 = codes[data_42aea8[i].field_20];
+			counts[modes[data_42aea8[i].field_20].field_2]++;
+			table[i].bits = table[i].field_4 + data_42aea8[i].field_1c;
 		}
 	}
 	return WMAV_OK;

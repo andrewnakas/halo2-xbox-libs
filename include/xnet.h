@@ -154,6 +154,8 @@ struct s_port
 	s_port(word port) : value(port) {}
 };
 
+struct s_socket;
+struct s_segment;
 struct s_packet                   // the header of every packet buffer
 {
 	byte *data;                   // 0x0
@@ -166,6 +168,12 @@ struct s_packet                   // the header of every packet buffer
 	{
 		LIST_ENTRY link;          // 0x14: in s_socket::sending
 		byte timer_data[0x10];    // 0x14: a s_timer
+		struct
+		{
+			byte unknown_14[8];
+			s_socket *socket;     // 0x1c: that sent it
+			dword data_size;      // 0x20
+		};
 	};
 	long references;              // 0x24
 
@@ -180,6 +188,16 @@ struct s_packet                   // the header of every packet buffer
 	byte *function_3d0501();
 	byte *function_3d0542();
 	byte *function_3d0821();
+};
+
+struct s_stream_packet : s_packet // 0x38 bytes: in s_socket::sending of a stream
+{
+	dword sequence;               // 0x28
+	dword end_sequence;           // 0x2c
+	word tries;                   // 0x30
+	byte stream_flags;            // 0x32
+	byte header_size;             // 0x33
+	dword send_time;              // 0x34
 };
 
 struct s_packet_list
@@ -214,8 +232,27 @@ enum                              // s_socket::signature
 	k_socket_closed = 0x2d636f73,
 };
 
+#pragma pack(push, 1)
+struct s_mac { byte bytes[6]; };
+#pragma pack(pop)
+
 // elements of arrays in the stack; their constructors do nothing (one function in retail)
-struct s_stack_entry { byte unknown_00[0x18]; __declspec(noinline) s_stack_entry() {} };
+struct s_stack_entry              // 0x18 bytes: the hardware address of a neighbour
+{
+	union
+	{
+		byte unknown_00[0x18];
+		struct
+		{
+			dword address;
+			dword time;           // 0x4: of the next step
+			s_packet_list waiting; // 0x8
+			s_mac mac;            // 0x10
+			word state;           // 0x16: 0 = free, 1 = known, 2 = silent, 3 and more = asked
+		};
+	};
+	__declspec(noinline) s_stack_entry() {}
+};
 struct s_ip_address               // in network order: the low byte is the first number
 {
 	dword value;
@@ -276,36 +313,89 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 	long send_size;               // 0x58
 	long receive_size;            // 0x5c
 	// streams only
-	s_socket *field_60;
-	LIST_ENTRY field_64;
+	s_socket *field_60;           // the listening socket that made this one
+	LIST_ENTRY field_64;          // sockets that it made and that nobody took yet
 	s_timer timer;                // 0x6c
 	byte state;                   // 0x7c
-	byte field_7d;
-	byte field_7e;
-	byte field_7f;
+	byte field_7d;                // how many it made
+	byte field_7e;                // how many it may make
+	byte field_7f;                // repeated answers
 	union
 	{
 		dword linger;             // 0x80
 		struct { word linger_on, linger_time; };
 	};
-	dword field_84;
-	dword field_88;
-	dword field_8c;
-	dword field_90;
+	union
+	{
+		dword field_84;
+		s_stream_packet *unsent;  // 0x84: the first one that has not been sent
+	};
+	union
+	{
+		dword field_88;
+		dword unanswered;         // 0x88: bytes that we have not confirmed
+	};
+	union
+	{
+		dword field_8c;
+		dword connect_time;       // 0x8c
+	};
+	union
+	{
+		dword field_90;
+		dword repeat_time;        // 0x90
+	};
 	dword close_time;             // 0x94
-	byte unknown_98[0xb4 - 0x98];
-	dword field_b4;
-	dword field_b8;
-	dword field_bc;
-	byte unknown_c0[0xcc - 0xc0];
-	dword field_cc;
-	byte unknown_d0[4];
-	dword field_d4;
-	dword field_d8;
-	dword field_dc;
-	byte unknown_e0[8];
+	union
+	{
+		byte unknown_98[0xb4 - 0x98];
+		struct
+		{
+			dword first_sequence; // 0x98
+			dword confirmed;      // 0x9c: by the other side
+			dword send_next;      // 0xa0
+			dword send_end;       // 0xa4: behind everything that waits
+			dword window_sequence; // 0xa8: of the message with the last window
+			dword window_start;   // 0xac
+			dword send_window;    // 0xb0
+		};
+	};
+	dword field_b4;               // how much may be on its way
+	dword field_b8;               // up to here it doubles
+	dword field_bc;               // most data in a packet that we send
+	union
+	{
+		byte unknown_c0[0xcc - 0xc0];
+		struct
+		{
+			dword remote_sequence; // 0xc0: its first one
+			dword receive_next;   // 0xc4
+			dword receive_window; // 0xc8
+		};
+	};
+	dword field_cc;               // most data in a packet that we receive
+	union
+	{
+		byte unknown_d0[4];
+		dword window_step;        // 0xd0: smaller changes of the window are not told
+	};
+	dword field_d4;               // time of an answer: middle (3 bits behind the point)
+	dword field_d8;               // its spread (2 bits)
+	dword field_dc;               // time until something is sent again
+	union
+	{
+		byte unknown_e0[8];
+		struct
+		{
+			dword measured_sequence; // 0xe0
+			dword measured_time;  // 0xe4
+		};
+	};
 
 	void function_3cd7e7(dword mask, dword bits);
+	void function_3dd29e(s_socket *child);
+	void function_3dd2c2(s_segment *segment, s_segment *after);
+	void function_3dd87b(s_socket *child);
 	s_socket *function_3dd8e5();
 	__forceinline long closed_status() { return FAILED(status) ? status : NET_ERROR(0x274a); }
 
@@ -331,7 +421,15 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte max_sends;               // 0x10: blocks of the chip
 	byte ask_tries;               // 0x11: for an address
 	byte ask_seconds;             // 0x12
-	byte unknown_13[2];
+	union
+	{
+		byte unknown_13[2];
+		struct
+		{
+			byte neighbour_minutes;   // 0x13: how long the address of a neighbour is kept
+			byte silent_minutes;      // 0x14: how long one that did not answer is not asked again
+		};
+	};
 	byte reassembly_seconds;      // 0x15
 	byte service_type;            // 0x16
 	byte time_to_live;            // 0x17
@@ -390,6 +488,14 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte last_tries;              // 0x4f
 };
 
+struct s_noise                    // where bytes are collected
+{
+	byte *data;
+	dword left;
+
+	void function_3dd023(const void *from, dword size);
+};
+
 struct s_received                 // data waiting in a datagram socket
 {
 	LIST_ENTRY link;
@@ -398,6 +504,25 @@ struct s_received                 // data waiting in a datagram socket
 	word port;                    // 0x10
 	word unknown_12;
 	byte data[1];                 // 0x14
+};
+
+struct s_segment                  // data waiting in a stream socket
+{
+	LIST_ENTRY link;
+	dword size;                   // 0x8
+	dword end_sequence;           // 0xc
+	word start;                   // 0x10: of the data, from the start of this structure
+	byte flags;                   // 0x12
+	byte unknown_13;
+	byte data[1];                 // 0x14
+};
+
+struct s_capture                  // a ring that keeps the last packets
+{
+	dword size;
+	byte *first;                  // 0x4
+	byte *end;                    // 0x8
+	dword free;                   // 0xc; the ring lies behind it
 };
 
 #pragma pack(push, 1)
@@ -427,7 +552,6 @@ struct s_tcp_fields
 };
 struct s_tcp_header { s_port source, destination; s_tcp_fields fields; };
 struct s_pseudo_header { dword source, destination; byte zero, protocol; word size; };
-struct s_mac { byte bytes[6]; };
 struct s_ethernet_header { s_mac destination, source; word type; };
 struct s_ppp_header              // in front of the packet when the link is made by PPP over ethernet
 {
@@ -907,9 +1031,15 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	s_adapter adapter;            // 0x264
 	s_ip_address address;         // 0x268
 	dword mask;                   // 0x26c
-	byte unknown_270[0x2a0 - 0x270];
+	s_packet_list output;         // 0x270: packets that wait for the chip
+	KDPC output_dpc;              // 0x278
+	dword asked_address;          // 0x294: an address that we want to have
+	dword asked_flag;             // 0x298
+	s_stack_entry *last_neighbour; // 0x29c
 	s_stack_entry field_2a0[64];  // 0x2a0
-	byte unknown_8a0[0x8b8 - 0x8a0];
+	s_timer neighbour_timer;      // 0x8a0
+	s_capture *capture;           // 0x8b0
+	void (__stdcall *other_packets)(void *data, dword size);   // 0x8b4
 	long packet_id;               // 0x8b8
 	s_packet_list reassemblies;   // 0x8bc
 	dword reassembly_count;       // 0x8c4
@@ -1235,7 +1365,29 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3da37f(const s_mac *, word, word);
 	void function_3daa3a();
 	long function_3dc606();
+	byte *function_3dc62c(byte *at, dword size, void *data, long out);
 	void function_3dc710();
+	void function_3dc73f();
+	void function_3dc757(s_packet *packet, long sent);
+	void function_3dc8b9(word operation, s_ip_address source, dword target, const s_mac *to);
+	s_stack_entry *function_3dc970(dword address, long create);
+	void function_3dca58(s_timer *timer);
+	void function_3dcb0b(s_packet *packet);
+	void function_3dccd9(s_packet *packet, const s_mac *to);
+	// 3dd1d2
+	long function_3dd1d2(s_socket *socket, dword start, dword end, dword *from, dword *to);
+	long function_3dd22b(const byte *options, dword size, dword *most);
+	dword function_3dd2ef(s_socket *socket);
+	void function_3dd31e(s_socket *socket, dword size);
+	void function_3dd35d(s_socket *socket);
+	dword function_3dd418(s_socket *socket, dword sequence, s_segment *segment);
+	void function_3dd4ca(s_socket *socket, dword sequence, s_segment *segment);
+	dword function_3dd56c(s_socket *socket, dword flags, const byte *data, dword size);
+	void function_3dd5d4(s_socket *socket, dword count);
+	dword function_3dd620(s_socket *socket, s_receive_request *request);
+	s_packet *function_3dd6d3(s_socket *socket, dword address, word port, word remote_port, dword flags, dword size, dword header, packet_callback release);
+	void function_3dd744(s_packet *packet);
+	void function_3dd756(s_socket *socket, s_stream_packet *packet, long again);
 	void function_3dc841();
 	void function_3dc87d(s_packet *packet, s_ip_address gateway);
 	void function_3dce32();
@@ -1329,9 +1481,9 @@ extern long data_484818;          // taken while the stack is started or stopped
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	int memcmp(const void *, const void *, unsigned int);
+	void *__cdecl memcpy(void *, const void *, unsigned int);
+	void *__cdecl memset(void *, int, unsigned int);
+	int __cdecl memcmp(const void *, const void *, unsigned int);
 	void __stdcall SetLastError(dword);
 	dword __stdcall GetLastError();
 	dword __stdcall WaitForSingleObject(HANDLE, dword);

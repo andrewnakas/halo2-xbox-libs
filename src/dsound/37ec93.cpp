@@ -57,11 +57,10 @@ void c_processor::function_37ed36(c_hardware_voice *voice)
 HRESULT c_processor::function_37ed47()
 {
 	HRESULT result = 0;
-	word *numbers = 0;
 	dword value = 0;
 	if (paused_count)
 	{
-		numbers = (word *)function_37d952(data_tag, paused_count * 2, 1);
+		word *numbers = (word *)function_37d952(data_tag, paused_count * 2, 1);
 		result = HRESULT_FROM_POINTER(numbers);
 		if (SUCCEEDED(result))
 		{
@@ -93,8 +92,9 @@ HRESULT c_processor::function_37ed47()
 			APU(0x202fc) = 0;
 			busy--;
 		}
-		if (numbers)
-			function_37d9ba(numbers);
+		if (!numbers)
+			return result;
+		function_37d9ba(numbers);
 	}
 	return result;
 }
@@ -341,23 +341,6 @@ s_list *__stdcall function_37f3ec(s_list *to, s_list *from)
 	return entry;
 }
 
-// ---- voices
-
-dword c_hardware_voice::function_37f425(dword bytes)
-{
-	dword samples = bytes / settings->format.field_8;
-	if (settings->format.tag == 0x69)
-		samples *= 64;
-	return samples;
-}
-
-dword c_hardware_voice::function_37f43e(dword samples)
-{
-	if (settings->format.tag == 0x69)
-		return samples / 64 * settings->format.field_8;
-	return settings->format.field_8 * samples;
-}
-
 // ---- streams
 
 HRESULT c_hardware_stream::function_37f478()
@@ -432,7 +415,8 @@ void c_hardware_stream::function_37f5eb()
 		start_timer(1, 0, 0);
 }
 
-__forceinline void put_3(dword place, dword address, dword kind, dword samples)
+// one piece of a voice's list: its address and how it is read
+__forceinline void write_piece(dword place, dword address, dword kind, dword samples)
 {
 	dword slot = place & 63;
 	kind = kind & 0xffff0000 | samples;
@@ -441,10 +425,6 @@ __forceinline void put_3(dword place, dword address, dword kind, dword samples)
 	(&APU(0x20600))[slot * 2] = address;
 	(&APU(0x20604))[slot * 2] = kind;
 }
-
-__forceinline dword whole_1(c_hardware_voice *voice, dword *bytes) { dword samples = voice->function_37f425(*bytes); *bytes = voice->function_37f43e(samples); return samples; }
-__forceinline void whole_2(c_hardware_voice *voice, dword *bytes, dword *samples) { *bytes = voice->function_37f43e(*samples = voice->function_37f425(*bytes)); }
-__forceinline dword whole_3(c_hardware_voice *voice, dword samples, dword *bytes) { *bytes = voice->function_37f43e(samples); return samples; }
 
 // cuts a packet into pieces of continuous memory and adds them to a part, as many as fit
 dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
@@ -463,7 +443,7 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 	{
 		dword length;
 		dword address = function_384588(data + written, size - written < most ? size - written : most, 0, &length);
-		long samples = function_37f425(length);
+		dword samples = function_37f425(length);
 		length = function_37f43e(samples);
 		if (!samples)
 			break;
@@ -471,10 +451,9 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
-			put_3((number + voices[i] * 2) * 16 + to->count, address, field_84, samples);
+			write_piece((number + voices[i] * 2) * 16 + to->count, address, field_84, samples);
 			address += step;
 		}
-		#undef samples
 		written += length;
 		to->bytes += length;
 		to->count++;
@@ -595,16 +574,14 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	c_irql_level level;
 	s_list *entry;
 	s_list *done = &finished;
-	s_list *end = list;
-	#define CLOSE end = 0;
 	level.function_379c90();
-	if (done == end)
+	if (done == list)
 	{
 		while (true)
 		{
-			entry = function_37f3ec(&free, end);
+			entry = function_37f3ec(&free, list);
 			level.function_379cb2();
-			if (entry == end)
+			if (entry == list)
 				break;
 			function_37f850((s_stream_packet *)entry, status);
 			level.function_379c90();
@@ -612,13 +589,10 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	}
 	else
 	{
-		while ((entry = function_37f3ec(done, end)) != end)
+		while ((entry = function_37f3ec(done, list)) != list)
 			((s_stream_packet *)entry)->status = status;
 		level.function_379cb2();
 	}
-	CLOSE
-	#undef CLOSE
-	#undef end
 }
 
 void c_hardware_stream::function_37fae6()

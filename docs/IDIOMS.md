@@ -383,3 +383,8 @@
 - `add eax,-4; test al,7; ..; push eax` where ours has `sub eax,4` or `lea ecx,[eax-4]` = the check is an inline function called with `size - 4`, and `size - 4` is written again below (3d480f).
 - `mov eax,[p]; add eax,0x60; push eax; push [p]` where ours loads p once = one of the two reads goes through a `volatile` view of the pointer (3d480f; the natural spelling is not known).
 - `mov dl,[eax]; and dl,0xe0` with the pointer in eax where ours swaps them = the masked value is written out in the first condition although it has a name, too (3d430a).
+- Stores into locals stand before loads of a structure's members (`mov [ebp-4],0; mov eax,[p+14]; mov ecx,[p+8]`), ours moves the loads up (loads have priority) = the members are read through an inline function with the offset (or index) as a parameter, `*(dword *)((byte *)p + offset)`: such loads pass no store (3c32e0, 3c33c9).
+- A callee-saved register pushed in front of the first test although only the guarded part uses it = an early `return result;` inside that part, `if (!p) return result; free(p);` instead of `if (p) free(p);` (37ed47).
+- `inc eax; pop ebx; mov [counter],eax` where ours stores before the `pop` = the counter is a `static` of the file: a store through a pointer cannot touch it, which changes the scheduler's priorities (37e835).
+- The reverse of "a callee in the same file": 28 rows of swapped registers and frame slots vanished when a small member function that the loop calls (37f43e) moved to another file (37f618). For every stubborn
+  function measure both: alone in a file, and with each callee's body present.

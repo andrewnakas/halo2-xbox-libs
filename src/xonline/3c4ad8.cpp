@@ -36,6 +36,7 @@ struct s_arena                    // memory for one message: taken from the fron
 	c_client *client;             // 0x38
 };
 
+struct s_data { dword size; byte *data; };
 struct s_key { long type; dword size; const void *data; };
 struct s_checksum { long type; dword size; const void *data; };
 struct s_data_item { s_data_item *next; long type; dword size; byte *data; };
@@ -302,18 +303,16 @@ __forceinline void set_up(s_arena *arena, void *memory, dword size, byte *spare,
 HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_services_ticket *ticket)
 {
 	HRESULT result;
-	void *part = 0;
 	char name[16];
 	s_arena arena;
-	s_data_item item;
 	s_checksum checksum;
 	s_request_message message;
 	s_key key;
 	dword options;
-	dword left;
-	byte *place;
+	struct { s_data_item item; dword size; byte *data; void *part; } local;
+	local.part = 0;
 	set_up(&arena, _alloca(3000), 3000, out, *size);
-	memset(&item, 0, sizeof(item));
+	memset(&local.item, 0, sizeof(local.item));
 	memset(&checksum, 0, sizeof(checksum));
 	arena.client = this;
 	memset(&message, 0, sizeof(message));
@@ -338,10 +337,10 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	result = function_3c3205(&arena, &message.body, &checksum);
 	if (FAILED(result))
 		goto close;
-	if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &part) != 0)
+	if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &local.part) != 0)
 		goto not_built;
 	function_3c2722(&ticket->times[ticket->tries]);
-	if (function_3c4956(&arena, console->realm, console->name, &key, message.body.nonce, &ticket->times[ticket->tries], part, 0, &checksum, 1, &item.size, &item.data) != 0)
+	if (function_3c4956(&arena, console->realm, console->name, &key, message.body.nonce, &ticket->times[ticket->tries], local.part, 0, &checksum, 1, &local.item.size, &local.item.data) != 0)
 	{
 not_built:
 		result = NOT_BUILT;
@@ -350,14 +349,21 @@ close:
 		goto done;
 	}
 	byte *copy;
-	dword item_size = item.size;
-	KEEP(&arena, copy, item.data, item_size);
+	dword item_size;
+	{
+		dword block = arena.spare_size >= local.item.size ? 0 : (dword)_alloca(local.item.size);
+		copy = (byte *)block;
+	}
+	item_size = local.item.size;
+	if (copy == 0)
+		copy = arena.spare;
+	memcpy(copy, local.item.data, item_size);
 	close_section(&arena);
-	RESTORE(&arena, &item.data, copy, item_size);
-	item.next = 0;
-	item.type = 1;
+	RESTORE(&arena, &local.item.data, copy, item_size);
+	local.item.next = 0;
+	local.item.type = 1;
 	message.flags |= 0x80;
-	message.items = &item;
+	message.items = &local.item;
 	result = function_3c34b5(&arena, 0, &message.items);
 	if (FAILED(result))
 		goto done;
@@ -366,17 +372,17 @@ close:
 		goto done;
 	if (FAILED(function_3c3aff(&arena, &key, console, message.body.nonce, ticket, &message.items)))
 		goto failed;
-	left = *size;
-	place = out;
+	local.size = *size;
+	local.data = out;
 	message.version = 5;
 	message.type = 12;
-	if (function_3c2e3f(&arena, &message, 0x31, &left, &place) != 0)
+	if (function_3c2e3f(&arena, &message, 0x31, &local.size, &local.data) != 0)
 	{
 failed:
 		result = NOT_BUILT;
 		goto done;
 	}
-	*size = left;
+	*size = local.size;
 	ticket->nonces[ticket->tries] = message.body.nonce;
 	ticket->tries++;
 	result = 0;
@@ -407,12 +413,14 @@ HRESULT c_client::function_3c4e48(s_services_ticket *ticket, qword *time, const 
 	checksum.type = -131;
 	checksum.data = data;
 	checksum.size = data_size;
-	dword left = *size;
 	place = out;
-	if (function_3c4956(&arena, ticket->realm, ticket->name, &key, 0, time, part, 0x20000000, &checksum, 0, &left, &place) != 0)
-		result = NOT_BUILT;
-	else
-		*size = left;
+	{
+		dword left = *size;
+		if (function_3c4956(&arena, ticket->realm, ticket->name, &key, 0, time, part, 0x20000000, &checksum, 0, &left, &place) != 0)
+			result = NOT_BUILT;
+		else
+			*size = left;
+	}
 done:
 	return result;
 }

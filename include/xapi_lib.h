@@ -370,3 +370,58 @@ extern "C"
 	void WINAPI function_2d6f90(BYTE *context);
 	void WINAPI function_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
 }
+
+// ---- signatures of saved games and content
+
+struct s_signature_context                   // 0x7c bytes
+{
+	DWORD flags;                             // 1: only for this machine, 2 and 4: content, 8: another library
+	const BYTE *key;                         // 0x4
+	BYTE sha[0x74];                          // 0x8
+};
+
+// ---- the utility drives: sector 4 of the disk says which title owns which cache partition, newest first
+
+struct s_cache_partition
+{
+	DWORD title_id;
+	DWORD partition;                         // counted from 0; the first is partition 3 of the disk
+	DWORD valid;
+};
+
+#define CACHE_TABLE_MAGIC 0x97315286
+#define CACHE_TABLE_END 0xaa550000
+#define CACHE_PARTITIONS 41
+#define FIRST_CACHE_PARTITION 3
+
+struct s_cache_table                         // 0x200 bytes
+{
+	DWORD magic;
+	DWORD version;                           // 2
+	s_cache_partition entries[CACHE_PARTITIONS];   // 0x8, one for each partition
+	DWORD unknown_1f4;
+	DWORD end;                               // 0x1f8
+	DWORD unknown_1fc;
+};
+
+struct s_file_time { DWORD low, high; };     // the 64-bit time as two halves, 4-byte aligned
+
+struct s_file_attribute_data                 // 0x24 bytes
+{
+	DWORD attributes;
+	s_file_time creation, access, write;     // 0x4
+	DWORD size_high, size_low;               // 0x1c
+};
+
+extern "C"
+{
+	NTSTATUS WINAPI XapiSelectCachePartition(BOOL secondary, DWORD *partition, BOOL *format);
+	BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size);
+	DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
+	NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer);
+	NTSTATUS WINAPI function_2d6f9c(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
+	void *WINAPI function_012280(SIZE_T size, DWORD attributes);
+	void WINAPI function_0122c0(void *memory, DWORD attributes);
+	BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free);
+	CCHAR __fastcall function_2d6c00(DWORD bits);
+}

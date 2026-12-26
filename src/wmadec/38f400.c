@@ -339,53 +339,42 @@ done:
 
 void __stdcall function_38fa5c(s_decoder *decoder)
 {
-	s_codec *codec;
-	s_channel *channel;
 	float energies[25];
 	float *weights, *to, *p;
-	float sum, value, scale;
+	float sum, value;
 	byte *bands, *band;
 	long *edge;
 	long i, j, n;
-	long first, last, begin, end;
+	long first, last, begin, end, k;
 	byte count;
 
 	for (i = 0; i < decoder->codec->channel_count; i++)
 	{
-		codec = decoder->codec;
-		if (codec->channels[i].is_coded)
+		if (decoder->codec->channels[i].is_coded)
 		{
-			channel = &codec->channels[i];
-			to = (float *)channel->field_c;
-			weights = (float *)channel->field_68;
-			bands = channel->field_8;
+			to = (float *)decoder->codec->channels[i].field_c;
+			weights = (float *)decoder->codec->channels[i].field_68;
+			bands = decoder->codec->channels[i].field_8;
+			first = decoder->codec->field_3c4;
 			count = 0;
-			first = codec->field_3c4;
-			last = codec->last_line;
-			band = bands + codec->field_3c0;
-			edge = codec->band_edges + codec->field_3c0;
-			for (;;)
+			last = decoder->codec->last_line;
+			k = decoder->codec->field_3c0;
+			edge = decoder->codec->band_edges;
+			for (;; k++)
 			{
-				begin = *edge;
-				if (first > begin)
-					begin = first;
+				begin = first > edge[k] ? first : edge[k];
 				if (begin >= last)
 					break;
-				edge++;
-				end = last < *edge ? last : *edge;
-				if (*band == 1)
+				end = last < edge[k + 1] ? last : edge[k + 1];
+				if (bands[k] == 1)
 				{
 					n = end - begin;
 					sum = 0.0f;
 					p = &weights[begin];
-					for (j = 0; j < n; j++)
-					{
-						value = *p++;
-						sum += value * value;
-					}
+					for (j = 0; j < n; j++, p++)
+						sum += *p * *p;
 					energies[count++] = sum / n;
 				}
-				band++;
 			}
 			for (j = 0; j < count - 1; j++)
 				to[j] = (float)sqrt(energies[j] / energies[count - 1]);

@@ -5069,7 +5069,7 @@ va,size,owner,name,row
 003ebe60,2308,third:bink,,003ebe60
 003ec770,1240,third:bink,,003ec770
 003ecc50,813,third:bink,,003ecc50
-003ecf80,139,third:bink,,003ecf80
+003ecfc0,75,third:bink,,003ecfc0
 003ed010,135,third:bink,,003ed010
 003ed0a0,82,third:bink,,003ed0a0
 003ed100,150,third:bink,,003ed100
@@ -5088,7 +5088,7 @@ va,size,owner,name,row
 003edb70,80,third:bink,,003edb70
 003edbc0,91,third:bink,,003edbc0
 003edc20,579,third:bink,,003edc20
-003ede70,722,third:bink,,003ede70
+003ede70,725,third:bink,,003ede70
 003ee160,99,third:bink,,003ee160
 003ee1d0,180,third:bink,,003ee1d0
 003ee290,105,third:bink,,003ee290
@@ -5108,7 +5108,8 @@ va,size,owner,name,row
 003eef40,80,third:bink,,003eef40
 003eef90,91,third:bink,,003eef90
 003eeff0,663,third:bink,,003eeff0
-003ef290,901,third:bink,,003ef290
+003ef290,809,third:bink,,003ef290
+003ef5c0,85,third:bink,,003ef5c0
 003ef620,160,third:bink,,003ef620
 003ef6c0,78,third:bink,,003ef6c0
 003ef710,141,third:bink,,003ef710
@@ -5168,7 +5169,7 @@ va,size,owner,name,row
 003f2c70,91,third:bink,,003f2c70
 003f2cd0,597,third:bink,,003f2cd0
 003f2f30,738,third:bink,,003f2f30
-003f3212,151,third:bink,,003f3212
+003f3220,137,third:bink,,003f3220
 003f32b0,263,third:bink,,003f32b0
 003f33c0,105,third:bink,,003f33c0
 003f3430,203,third:bink,,003f3430
@@ -5188,16 +5189,15 @@ va,size,owner,name,row
 003f3d90,91,third:bink,,003f3d90
 003f3df0,220,third:bink,,003f3df0
 003f3ee0,154,third:bink,,003f3ee0
-003f3f7a,189,third:bink,,003f3f7a
+003f3f80,183,third:bink,,003f3f80
 003f4040,135,third:bink,,003f4040
 003f40e0,302,third:bink,,003f40e0
-003f420e,2,third:bink,,003f420e
 003f4220,607,third:bink,,003f4220
 003f4480,760,third:bink,,003f4480
 003f4780,260,third:bink,,003f4780
 003f488b,236,third:bink,,003f488b
 003f4980,442,third:bink,,003f4980
-003f4b3a,639,third:bink,,003f4b3a
+003f4b40,633,third:bink,,003f4b40
 003f4dc0,779,third:bink,,003f4dc0
 003f50e0,332,third:bink,,003f50e0
 003f5240,170,xdk:d3d8,,003f5240

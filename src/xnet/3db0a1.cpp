@@ -89,6 +89,16 @@ __forceinline bool find_server(s_lease_message *message, dword size, s_ip_addres
 	return message->function_3d9c89(size, 0x36, 4, 0, (const void **)out, 0) && (*out)->function_3d0846();
 }
 
+__forceinline bool find_time(s_lease_message *message, dword size, const dword **out, const byte &least_minutes)
+{
+	return message->function_3d9c89(size, 0x33, 4, 0, (const void **)out, 0) && _byteswap_ulong(**out) >= (dword)least_minutes * 60;
+}
+
+__forceinline bool find_mask(s_lease_message *message, dword size, const dword **out)
+{
+	return message->function_3d9c89(size, 1, 4, 0, (const void **)out, 0) && is_mask(**out);
+}
+
 // an error: gives the address back, or starts without one
 void c_stack::function_3db0a1(dword reason)
 {
@@ -138,19 +148,17 @@ void c_stack::function_3db0f1(s_packet *packet, s_udp_header *udp, dword size)
 			return;
 		}
 		link_state |= 0x20000;
-		switch (online_state)
+		if (online_state != 8 && online_state != 0xa)
 		{
-		case 0xd:
-		case 0xe:
-			function_3db0a1(0);
-			break;
-		case 8:
-		case 0xa:
+			if (online_state == 0xd || online_state == 0xe)
+				function_3db0a1(0);
+		}
+		else
+		{
 			state_flags &= ~0x10;
 			field_8f0.value = 0;
 			lease_server.value = 0;
 			function_3da4de(9, 0);
-			break;
 		}
 		return;
 	}
@@ -183,12 +191,12 @@ void c_stack::function_3db0f1(s_packet *packet, s_udp_header *udp, dword size)
 	const dword *new_mask = 0;
 	if (online_state != 4)
 	{
-		if (!message->function_3d9c89(size, 0x33, 4, 0, (const void **)&seconds, 0) || _byteswap_ulong(*seconds) < (dword)parameters.min_lease_minutes * 60)
+		if (!find_time(message, size, &seconds, parameters.min_lease_minutes))
 		{
 			link_state |= 0x800000;
 			return;
 		}
-		if (!message->function_3d9c89(size, 1, 4, 0, (const void **)&new_mask, 0) || !is_mask(*new_mask))
+		if (!find_mask(message, size, &new_mask))
 		{
 			link_state |= 0x1000000;
 			return;
@@ -298,11 +306,11 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 			state = &ppp_ip;
 		if (*state == 0)
 			return;
-		dword data_size = size - 4;
 		long unknown = 0;
 		long other = 0;
 		byte *option = message->data;
-		dword left = data_size;
+		dword left = size - 4;
+		dword data_size = left;
 		while (left > 0)
 		{
 			if (left < 2)

@@ -7,6 +7,7 @@ extern "C" {
 
 typedef unsigned char u8;
 typedef unsigned short u16;
+typedef short s16;
 typedef unsigned long u32;
 typedef long s32;
 
@@ -139,18 +140,18 @@ struct s_movie_io                  // 0x13c bytes
 	u32 (__stdcall *read_ahead)(s_movie_io *);                                                    // 0x10
 	void (__stdcall *close)(s_movie_io *);                                                        // 0x14
 	s_movie *movie;                // 0x18
-	s32 error;                     // 0x1c
+	volatile s32 error;            // 0x1c
 	volatile s32 reading;          // 0x20
-	u32 field_24;
+	volatile u32 field_24;
 	volatile s32 player_works;     // 0x28
-	u32 field_2c;
+	volatile u32 field_2c;
 	volatile u32 time_1;             // 0x30
 	volatile u32 time_2;             // 0x34
 	volatile u32 time_3;             // 0x38
-	u32 field_3c;
-	u32 field_40;
-	u32 capacity;                  // 0x44
-	u32 used;                      // 0x48
+	volatile u32 field_3c;
+	volatile u32 field_40;
+	volatile u32 capacity;         // 0x44
+	volatile u32 used;             // 0x48
 	u8 unknown_4c[0xec - 0x4c];
 	void (__stdcall *lock)(s_movie_io *);                          // 0xec
 	s32 (__stdcall *try_lock)(s_movie_io *);                       // 0xf0

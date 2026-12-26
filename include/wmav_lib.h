@@ -313,17 +313,24 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	float field_123c[7][16];     // 0x123c filter of each part, up to 8
 	byte unknown_13fc[0x143a - 0x13fc];
 	word pitches[1];             // 0x143a  one per part of the frame
-	word field_143c;             // 0x143c
-	byte unknown_143e[0x1450 - 0x143e];
+	union
+	{
+		word field_143c;         // 0x143c
+		word field_143cs[8];     // pitch of each part
+	};
+	int unknown_144c;
 	short field_1450;            // 0x1450
-	byte unknown_1452[6];
+	word field_1452;             // 0x1452
+	int field_1454;              // 0x1454
 	union
 	{
 		word field_1458;         // 0x1458
 		word field_1458s[8];     // one per part
 	};
 	word field_1468;             // 0x1468  0 no pitch, 2 pitch per part
-	byte unknown_146a[0x1474 - 0x146a];
+	word unknown_146a;
+	int field_146c;              // 0x146c
+	int field_1470;              // 0x1470
 	word field_1474;             // 0x1474
 	byte unknown_1476[0x1978 - 0x1476];
 	word field_1978[8];          // 0x1978 samples of each part
@@ -332,8 +339,42 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	byte packet[0x1388];         // 0x1998
 	int field_2d20;              // 0x2d20
 	int field_2d24;              // 0x2d24
-	byte unknown_2d28[0x3fa8 - 0x2d28];
+	word field_2d28[8];          // 0x2d28 one per part
+	word field_2d38;             // 0x2d38
+	byte unknown_2d3a[0x3fa4 - 0x2d3a];
+	short field_3fa4;            // 0x3fa4 code of the mode
+	word field_3fa6;             // 0x3fa6 its length
 } s_wmav_search;
+
+typedef struct s_wmav_speech_mode // 0x24 bytes: how the encoder's modes code the excitation
+{
+	word field_0;                // 0x0   parts of a frame
+	word field_2;                // 0x2   0 no pitch, 2 pitch per part
+	word field_4;                // 0x4
+	word field_6;                // 0x6
+	word field_8;                // 0x8
+	word field_a;                // 0xa
+	int field_c;                 // 0xc
+	int field_10;                // 0x10
+	int field_14;                // 0x14
+	word field_18;               // 0x18
+	short field_1a;              // 0x1a
+	int field_1c;                // 0x1c  bits
+	word field_20;               // 0x20  its place in the mode tree, 0xffff none
+	word unknown_22;
+} s_wmav_speech_mode;
+
+typedef struct s_wmav_decoder_mode // 0x10 bytes: the same, for the decoder
+{
+	word field_0;                // 0x0   number of the mode
+	word field_2;                // 0x2   parts of a frame
+	word field_4;                // 0x4   0 no pitch, 1 one pitch, 2 pitch per part
+	word field_6;                // 0x6   bits of a part
+	word field_8;                // 0x8
+	word field_a;                // 0xa   class
+	word field_c;                // 0xc
+	word field_e;                // 0xe
+} s_wmav_decoder_mode;
 
 typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 {
@@ -571,9 +612,11 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	dword field_c8;                 // 0xc8
 	word field_cc;                  // 0xcc
 	word field_ce;                  // 0xce
-	byte unknown_d0[6];
+	word field_d0;                  // 0xd0  parts of a frame
+	word field_d2;                  // 0xd2  samples of a part
+	word field_d4;                  // 0xd4  class of the frame
 	word field_d6;                  // 0xd6
-	byte unknown_d8[2];
+	short field_d8;                 // 0xd8  frame
 	short mode_tree[25];            // 0xda
 	word order;                     // 0x10c
 	byte unknown_10e[2];
@@ -581,19 +624,20 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	float **field_114;              // 0x114
 	float field_118[16];            // 0x118
 	float field_158[16];            // 0x158
-	byte unknown_198[4];
+	float *field_198;               // 0x198
 	word field_19c;                 // 0x19c
 	word field_19e;                 // 0x19e
 	word field_1a0;                 // 0x1a0
 	word field_1a2;                 // 0x1a2
 	int max_lag;                    // 0x1a4
 	int min_lag;                    // 0x1a8
-	byte unknown_1ac[2];
+	short field_1ac;                // 0x1ac pitch
 	word field_1ae;                 // 0x1ae
 	word field_1b0;                 // 0x1b0
 	word field_1b2;                 // 0x1b2
 	word field_1b4;                 // 0x1b4
-	byte unknown_1b6[0x14];
+	word field_1b6[8];              // 0x1b6 pitch of each part
+	word field_1c6[2];              // 0x1c6 pitch of each half
 	short field_1ca;                // 0x1ca
 	short field_1cc;                // 0x1cc
 	short field_1ce;                // 0x1ce
@@ -605,7 +649,17 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	byte unknown_1da[2];
 	float *field_1dc;               // 0x1dc
 	int field_1e0;                  // 0x1e0
-	byte unknown_1e4[0x16];
+	word field_1e4;                 // 0x1e4 0 no pitch, 2 pitch per part
+	word field_1e6;                 // 0x1e6
+	word field_1e8;                 // 0x1e8
+	short field_1ea;                // 0x1ea first window
+	short field_1ec;                // 0x1ec
+	word field_1ee;                 // 0x1ee width of a window
+	word field_1f0;                 // 0x1f0 windows in each half
+	word field_1f2;                 // 0x1f2
+	short field_1f4;                // 0x1f4 first window of each half, 0xff01 none
+	short field_1f6;                // 0x1f6
+	word field_1f8;                 // 0x1f8
 	word field_1fa;                 // 0x1fa
 	float field_1fc[8];             // 0x1fc
 	float field_21c[16];            // 0x21c
@@ -627,9 +681,11 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	word field_292;                 // 0x292
 	float field_294;                // 0x294
 	word field_298;                 // 0x298
-	byte unknown_29a[6];
+	word field_29a;                 // 0x29a
+	word field_29c;                 // 0x29c
+	word unknown_29e;
 	dword field_2a0[0x307];         // 0x2a0
-	byte unknown_ebc[4];
+	float field_ebc;                // 0xebc
 	byte field_ec0;                 // 0xec0
 	byte unknown_ec1[3];
 	int field_ec4;                  // 0xec4
