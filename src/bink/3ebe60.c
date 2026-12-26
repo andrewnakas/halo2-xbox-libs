@@ -85,6 +85,67 @@ typedef signed char s8;
 	} \
 	}
 
+#define SPLIT_GROUP_2 \
+	index = (u8)(place >> 2); \
+	*at = (u8)ENTRY(index, FOUR); \
+	*end++ = (u8)ENTRY(index, 16 + FOUR); \
+	*end++ = (u8)ENTRY(index, 32 + FOUR); \
+	*end++ = (u8)ENTRY(index, 48 + FOUR);
+
+#define PLACE_OF(READ) \
+	BITS_GET_1(bit) \
+	if (bit) \
+		*--start = (u8)ENTRY(index, ONE); \
+	else \
+	{ \
+		READ(index) \
+	}
+
+#define PASS_2(READ) \
+	{ \
+	u8 place, index; \
+	at = start; \
+	while (at < end) \
+	{ \
+		place = *at; \
+		if (place != 0) \
+		{ \
+			BITS_GET_1(bit) \
+			if (bit) \
+			{ \
+				switch (place & 3) \
+				{ \
+				case SIXTEEN: \
+					index = (u8)(place >> 2); \
+					*at = (u8)ENTRY(index, 16 + SPLIT); \
+					goto four_##READ; \
+				case SPLIT: \
+					SPLIT_GROUP_2 \
+					continue; \
+				case FOUR: \
+					index = (u8)(place >> 2); \
+					*at++ = 0; \
+				four_##READ: \
+					PLACE_OF(READ) \
+					index++; \
+					PLACE_OF(READ) \
+					index++; \
+					PLACE_OF(READ) \
+					index++; \
+					PLACE_OF(READ) \
+					continue; \
+				case ONE: \
+					index = (u8)(place >> 2); \
+					READ(index) \
+					*at = 0; \
+					break; \
+				} \
+			} \
+		} \
+		at++; \
+	} \
+	}
+
 #define COPY(to, from) ((u32 *)block)[to] = ((u32 *)coefficients)[from];
 
 // the first coefficient is not touched
@@ -120,7 +181,7 @@ void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 	}
 	if (total != 0)
 	{
-		PASS(COEFFICIENT_1)
+		PASS_2(COEFFICIENT_1)
 	}
 	BITS_STORE(stream);
 	block[1] = coefficients[1];
@@ -174,7 +235,7 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	u8 count, place;
 	s8 high;
 	s32 i;
-	s32 found = 0;
+	s32 found;
 	s32 changes = 0;
 	u32 bit;
 	BITS_LOCALS;
@@ -189,6 +250,7 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	start[2] = ENTRY(44, SIXTEEN);
 	start[3] = ENTRY(0, FOUR);
 	high = (s8)(1 << (count - 1));
+	found = 0;
 	for (; count > 0; count--)
 	{
 		for (i = 0; i < found; i++)

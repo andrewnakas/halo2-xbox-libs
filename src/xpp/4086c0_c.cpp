@@ -90,6 +90,31 @@ void __stdcall function_409347(c_needs *)
 	data_484228 = 0;
 }
 
+// Also in 40dd2a.cpp: its body has to be visible here (it does not keep the pointer to the changes).
+void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
+{
+	byte mask = 1;
+	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
+	{
+		if (changes->changed & mask)
+		{
+			if (changes->connected & mask)
+			{
+				if (mask & host->connected)
+					function_40c79a(host, i + 1);
+				else
+					host->connected |= mask;
+				function_40c46a(host, i + 1);
+			}
+			else if (mask & host->connected)
+			{
+				host->connected &= ~mask;
+				function_40c79a(host, i + 1);
+			}
+		}
+	}
+}
+
 void __fastcall function_4093b3(s_host *host)
 {
 	volatile s_registers *registers = host->registers;

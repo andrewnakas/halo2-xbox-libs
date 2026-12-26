@@ -239,7 +239,8 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 	__asm packssdw mm1, mm3 \
 	__asm movq qword ptr [edi + n * 16 + 8], mm1
 
-// the same for two channels at once, with SSE; what does not fit is left to the general function
+// the same for two channels at once; the loops over 16 samples are SSE in inline assembly, the rest is C.
+// What does not fit is left to the general function.
 // @asm 0x38ea85
 long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword size)
 {
@@ -256,6 +257,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 	short *overlap = codec->channels[0].field_48;
 	word *left_bits, *right_bits;
 	dword left_signs, right_signs;
+	const float *save;
 	float value;
 	long done, room, i, sample, n;
 
@@ -278,8 +280,8 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 		n = limit < end ? limit : end;
 		if (position < n)
 		{
-			long blocks;
-			long rest;
+			long blocks, rest;
+
 			blocks = (n - position) >> 4;
 			rest = (n - position) & 15;
 			*count = (short)(blocks * 16);
@@ -294,41 +296,41 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 				movd mm0, left_signs
 				movd mm1, right_signs
 				mov eax, blocks
-		fade_in:
+			fade_in:
 				punpcklwd mm0, mm1
 			}
 			FADE_IN_4(0)
 			FADE_IN_4(1)
 			FADE_IN_4(2)
 			FADE_IN_4(3)
-		__asm
-		{
-			add esi, 64
-			add edi, 64
-			mov limit, ebx
-			mov ebx, left_bits
-			movd mm0, [ebx]
-			pslld mm0, 16
-			psrld mm0, 16
-			add ebx, 2
-			mov left_bits, ebx
-			mov ebx, right_bits
-			movd mm1, [ebx]
-			pslld mm1, 16
-			psrld mm1, 16
-			add ebx, 2
-			mov right_bits, ebx
-			mov ebx, limit
-			dec eax
-			jne fade_in
-			mov overlap, esi
-			mov out, edi
-			mov window, ebx
-			mov left, ecx
-			mov right, edx
-			movd left_signs, mm0
-			movd right_signs, mm1
-		}
+			__asm
+			{
+				add esi, 64
+				add edi, 64
+				mov save, ebx
+				mov ebx, left_bits
+				movd mm0, [ebx]
+				pslld mm0, 16
+				psrld mm0, 16
+				add ebx, 2
+				mov left_bits, ebx
+				mov ebx, right_bits
+				movd mm1, [ebx]
+				pslld mm1, 16
+				psrld mm1, 16
+				add ebx, 2
+				mov right_bits, ebx
+				mov ebx, save
+				dec eax
+				jne fade_in
+				mov overlap, esi
+				mov out, edi
+				mov window, ebx
+				mov left, ecx
+				mov right, edx
+				movd left_signs, mm0
+				movd right_signs, mm1
+			}
 			room = 16;
 			if (rest != 0)
 				goto general;
@@ -339,61 +341,61 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 		n = middle < end ? middle : end;
 		if (position < n)
 		{
-			long blocks;
-			long rest;
+			long blocks, rest;
+
 			blocks = (n - position) >> 4;
 			rest = (n - position) & 15;
 			*count += (short)(blocks * 16);
 			position += blocks * 16;
-		__asm
-		{
-			mov ebx, window
-			mov ecx, left
-			mov edx, right
-			mov esi, overlap
-			mov edi, out
-			movd mm0, left_signs
-			movd mm1, right_signs
-			mov eax, blocks
-		fade_back:
-			punpcklwd mm0, mm1
-		}
+			__asm
+			{
+				mov ebx, window
+				mov ecx, left
+				mov edx, right
+				mov esi, overlap
+				mov edi, out
+				movd mm0, left_signs
+				movd mm1, right_signs
+				mov eax, blocks
+			fade_back:
+				punpcklwd mm0, mm1
+			}
 			FADE_BACK_4(0)
 			FADE_BACK_4(1)
 			FADE_BACK_4(2)
 			FADE_BACK_4(3)
-		__asm
-		{
-			add esi, 64
-			add edi, 64
-			mov limit, ebx
-			mov ebx, left_bits
-			movd mm0, [ebx]
-			pslld mm0, 16
-			psrld mm0, 16
-			add ebx, 2
-			mov left_bits, ebx
-			mov ebx, right_bits
-			movd mm1, [ebx]
-			pslld mm1, 16
-			psrld mm1, 16
-			add ebx, 2
-			mov right_bits, ebx
-			mov ebx, limit
-			dec eax
-			jne fade_back
-			mov overlap, esi
-			mov out, edi
-			mov window, ebx
-			mov left, ecx
-			mov right, edx
-			movd left_signs, mm0
-			movd right_signs, mm1
-		}
+			__asm
+			{
+				add esi, 64
+				add edi, 64
+				mov save, ebx
+				mov ebx, left_bits
+				movd mm0, [ebx]
+				pslld mm0, 16
+				psrld mm0, 16
+				add ebx, 2
+				mov left_bits, ebx
+				mov ebx, right_bits
+				movd mm1, [ebx]
+				pslld mm1, 16
+				psrld mm1, 16
+				add ebx, 2
+				mov right_bits, ebx
+				mov ebx, save
+				dec eax
+				jne fade_back
+				mov overlap, esi
+				mov out, edi
+				mov window, ebx
+				mov left, ecx
+				mov right, edx
+				movd left_signs, mm0
+				movd right_signs, mm1
+			}
 			room = 16;
 			if (rest != 0)
 			{
-general:
+			general:
 				codec->field_3f8 = function_38ca0c;
 				return function_38ca0c(codec, to, count, size);
 			}
@@ -401,13 +403,12 @@ general:
 	}
 	if (position < last)
 	{
-		long rest;
-		long blocks;
+		long blocks, rest;
+
 		n = last < end ? last : end;
-		n -= position;
-		blocks = n >> 2;
+		blocks = (n - position) >> 2;
 		*count += (short)(blocks * 4);
-		rest = n & 3;
+		rest = (n - position) & 3;
 		position += blocks * 4;
 		if (blocks != 0)
 		{

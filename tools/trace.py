@@ -25,9 +25,13 @@ t = open(src, encoding='latin1').read().replace('\r', '')
 t = re.sub(r'\n\s*\n+', '\n', t)
 open(src, 'w').write('// @flags ' + ' '.join(fl + ['/GL-']) + '\n' + t)
 W5 = os.path.join(cc.W, 'work5')
-env = dict(os.environ, H2M_ROOT=W5, H2REPO=W5, RETAIL_XBE=os.path.join(cc.W, 'default.xbe'), OBJCMP_FLAGS=' '.join(fl + ['/GL-'] + (['/TC'] if ext == '.c' else [])))
-r = subprocess.run([os.path.join(cc.W, '.venv/bin/python'),  # one small compile: no need for a heavy-job slot
-                   
-                    os.path.join(cc.W, 'localtools/h2m.py'), 'trace', src, '--sym', sym, *rest], cwd=W5, env=env, stdin=subprocess.DEVNULL)
+env = dict(os.environ, H2M_ROOT=W5, H2REPO=W5, RETAIL_XBE=os.path.join(cc.W, 'default.xbe'), H2M_TU='0',
+           OBJCMP_FLAGS=' '.join(fl + ['/GL-'] + (['/TC'] if ext == '.c' else [])))
+rest = [os.path.abspath(x) if x.endswith('.cfg') and os.path.exists(x) else x for x in rest]
+# h2m with the flags of this file alone (the game tree's build adds /Gr, another calling convention)
+RUN = "import sys, runpy; sys.path[:0] = [sys.argv[1] + '/tools', sys.argv[2]]; import build; build.source_flags = lambda f: list(f); " \
+      "p = sys.argv[2] + '/h2m.py'; sys.argv[:3] = [p]; runpy.run_path(p, run_name='__main__')"
+r = subprocess.run([sys.executable, '-c', RUN, W5, os.path.join(cc.W, 'localtools'), 'trace', src, '--sym', sym, *rest],  # one small compile: no heavy-job slot
+                   cwd=W5, env=env, stdin=subprocess.DEVNULL)
 import shutil
 shutil.rmtree(d, ignore_errors=True)

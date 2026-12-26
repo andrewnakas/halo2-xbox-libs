@@ -19,6 +19,7 @@ Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
 | `./xl var FILE VA SPEC [N] [JOBS]` | your own variants, 16 per compile: SPEC is a Python file with `SLOTS=[(old_text,[new_1,new_2..]),..]`; all combinations, the N best distinct results. The fastest way to test ideas |
 | `./xl asmdraft OUT.asm VA...` | MASM draft of functions that are hand-written assembly (or another compiler's output) in retail; never for code this compiler made |
 | `./xl trace FILE VA [--split] [--order] [--frame] [-v]` | what the compiler decided for a function: register priorities and ties, splits, instruction order, frame slots. For a stubborn register swap it tells which value needs one use more or less |
+| `./xl whatif FILE VA [--kind ready,height\|prio,pick,cut] [--depth 2]` | for a function a few rows short: changes the compiler's own decisions one at a time (rank of a value, register picked, split, priority of an instruction in the scheduler) and says which one gives retail's bytes. `--force CFG` shows the code with it, `./xl trace FILE VA --order --cfg CFG` the lists; then change the property of the source that makes that decision. `--legal CFG` tries source changes against it. No tokens, 1-3 minutes |
 | `./xl like VA` / `./xl grep 'REGEX'` | matched functions with similar code or a given instruction pattern, to copy the spelling |
 
 Ready scripts for stubborn functions (run with `../.venv/bin/python`, from `tools/`):

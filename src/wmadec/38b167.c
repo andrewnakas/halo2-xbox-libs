@@ -5,7 +5,6 @@
 // @symbol _memmove 0x320890
 #include "wmadec_lib.h"
 
-
 void *__cdecl memmove(void *, const void *, unsigned int);
 double __cdecl pow(double, double);
 #pragma intrinsic(pow)

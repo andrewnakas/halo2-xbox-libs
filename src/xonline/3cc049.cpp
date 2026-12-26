@@ -79,13 +79,13 @@ void __stdcall function_3cc057(s_unpacker *unpacker, byte *data, long size)
 		dword address = *(dword *)data;
 		if (address < unpacker->translated_size)
 			*(dword *)data = address - position;
-		else if (0 - address <= position)
+		else if (0 - address <= unpacker->translated_position)
 			*(dword *)data = address + unpacker->translated_size;
 		data += 4;
 		unpacker->translated_position += 5;
 	}
 	unpacker->translated_position = stop + 6;
-	memcpy(end - 6, saved, 6);
+	memcpy((byte *)((dword)end - 6), saved, 6);
 }
 
 void __stdcall function_3cc319(s_unpacker *unpacker);

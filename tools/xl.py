@@ -9,6 +9,8 @@
   xl.py like VA [N]            matched functions with similar code, and the source of the best one
   xl.py grep 'REGEX'           matched functions whose listing has the text (instructions joined with '; ')
   xl.py search FILE VA [MIN] [JOBS]   random small rewrites of a near function until it matches (no tokens; run it in the background)
+  xl.py trace FILE VA [..]     what the compiler decided (register priorities, scheduler lists, frame slots)
+  xl.py whatif FILE VA [--kind K] [--depth 2] [--force CFG] [--legal CFG]   which single decision inside the compiler gives retail's bytes
   xl.py lib DIR                every source of a folder: what is matched, near and missing in its address span
   xl.py all                    every source; writes config/status.csv (coordinator only)
   xl.py stat                   progress by library
@@ -527,6 +529,8 @@ if __name__ == '__main__':
         os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'variants.py'), *a[1:]])
     elif a[0] == 'trace':
         os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'trace.py'), *a[1:]])
+    elif a[0] == 'whatif':
+        os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'whatif.py'), *a[1:]])
     elif a[0] == 'grep':
         grep(a[1])
     elif a[0] == 'lib':

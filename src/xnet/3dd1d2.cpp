@@ -960,16 +960,20 @@ void c_stack::function_3de6a1(s_socket *socket, dword confirmed)
 	else
 	{
 		if (socket->field_b4 < socket->field_b8)
+		{
 			socket->field_b4 += socket->field_bc;
+			if (socket->field_b4 > 0xffff)
+				socket->field_b4 = 0xffff;
+		}
 		else
 		{
 			dword more = socket->field_bc * socket->field_bc / socket->field_b4;
 			if (more < 1)
 				more = 1;
 			socket->field_b4 += more;
+			if (socket->field_b4 > 0xffff)
+				socket->field_b4 = 0xffff;
 		}
-		if (socket->field_b4 > 0xffff)
-			socket->field_b4 = 0xffff;
 	}
 	if (count != 0)
 	{

@@ -75,62 +75,44 @@ void filter_corr(float *out, const float *target, const float *impulse, short co
 		sorted[m] = sorted[m - 1]; \
 	sorted[k] = pulses;
 
-#define COPY(candidate) \
+#define COPY(to, candidate) \
 	for (j = 0; j < old_count; j++) \
 	{ \
-		pulses->positions[j] = candidate.positions[j]; \
-		pulses->signs[j] = candidate.signs[j]; \
+		to->positions[j] = candidate.positions[j]; \
+		to->signs[j] = candidate.signs[j]; \
 	}
 
-#define STORE_FIRST \
-	pulses->correlation = correlation; \
-	pulses->energy = energy; \
-	pulses->ratio = ratio; \
-	pulses->positions[0] = p; \
-	pulses->signs[0] = 1; \
-	pulses->count = 1;
+#define STORE_ONE(to, at) \
+	to->positions[at] = p; \
+	to->signs[at] = 1; \
+	to->count = at + 1;
 
-#define STORE \
-	pulses->correlation = correlation; \
-	pulses->energy = energy; \
-	pulses->ratio = ratio; \
-	pulses->positions[old_count] = p; \
-	pulses->signs[old_count] = 1; \
-	pulses->count = old_count + 1;
+#define STORE_RATIO(to, first_correlation, first_energy) \
+	to->correlation = first_correlation; \
+	to->energy = first_energy; \
+	to->ratio = ratio;
 
-#define STORE_LAST \
-	pulses->correlation = correlation; \
-	pulses->energy = energy; \
-	pulses->positions[old_count] = p; \
-	pulses->signs[old_count] = 1; \
-	pulses->count = old_count + 1;
+#define STORE_ENERGY(to, first_correlation, first_energy) \
+	to->correlation = first_correlation; \
+	to->energy = first_energy;
 
-#define TWO_POSITIONS(at, first, second) \
-	pulses->positions[at] = first; \
-	pulses->positions[at + 1] = second;
-#define SAME_POSITION(at, first, second) \
-	pulses->positions[at] = pulses->positions[at + 1] = first;
-#define EQUAL_SIGNS(at) \
-	pulses->signs[at] = pulses->signs[at + 1] = 1;
-#define OPPOSITE_SIGNS(at) \
-	pulses->signs[at] = 1; \
-	pulses->signs[at + 1] = -1;
+#define STORE_SAME(to, at) \
+	to->positions[at] = to->positions[at + 1] = p; \
+	to->signs[at] = to->signs[at + 1] = 1; \
+	to->count = at + 2;
 
-#define FIRST_TWO(first, second, first_correlation, first_energy, POSITIONS, SIGNS) \
-	pulses->correlation = first_correlation; \
-	pulses->energy = first_energy; \
-	pulses->ratio = ratio; \
-	POSITIONS(0, first, second) \
-	SIGNS(0) \
-	pulses->count = 2;
+#define STORE_EQUAL(to, at) \
+	to->positions[at] = p; \
+	to->positions[at + 1] = q; \
+	to->signs[at] = to->signs[at + 1] = 1; \
+	to->count = at + 2;
 
-#define ADD_TWO(first, second, first_correlation, first_energy, POSITIONS, SIGNS) \
-	pulses->correlation = first_correlation; \
-	pulses->energy = first_energy; \
-	pulses->ratio = ratio; \
-	POSITIONS(old_count, first, second) \
-	SIGNS(old_count) \
-	pulses->count = old_count + 2;
+#define STORE_OPPOSITE(to, at) \
+	to->positions[at] = p; \
+	to->positions[at + 1] = q; \
+	to->signs[at] = 1; \
+	to->signs[at + 1] = -1; \
+	to->count = at + 2;
 
 void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *matrix, const short *track, short track_count,
 	short count, short keep, s_pulses *candidates, short mirror, short mode)
@@ -148,7 +130,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 	float old_correlation, old_energy;
 	int i, j, k, m;
 	short p, q, old_count;
-	float difference, difference_energy, sum, cross;
+	float difference, difference_energy, sum, cross, change;
 	const short *positions;
 	const int *signs;
 
@@ -176,13 +158,15 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				if (square > best * energy)
 				{
 					ratio = square / energy;
-					FIRST_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+					STORE_RATIO(pulses, correlation, energy)
+					STORE_SAME(pulses, 0)
 					best = ratio;
 				}
 				for (q = p + step; q < end; q += step)
 				{
-					difference = target[p] - target[q];
-					correlation = target[p] + target[q];
+					correlation = target[p];
+					difference = correlation - target[q];
+					correlation = correlation + target[q];
 					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
 					cross = matrix[p * FRAME + q] * 2.0f;
 					difference_energy = sum - cross;
@@ -191,14 +175,16 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						FIRST_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_EQUAL(pulses, 0)
 						best = ratio;
 					}
 					square = difference * difference;
 					if (square > best * difference_energy)
 					{
 						ratio = square / difference_energy;
-						FIRST_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+						STORE_RATIO(pulses, difference, difference_energy)
+						STORE_OPPOSITE(pulses, 0)
 						best = ratio;
 					}
 				}
@@ -211,7 +197,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					correlation = target[p] * 2.0f + old_correlation;
+					correlation = (float)(target[p] * 2.0f) + old_correlation;
 					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
@@ -219,8 +205,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						ADD_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_SAME(pulses, old_count)
 						best = ratio;
 					}
 					for (q = p + step; q < end; q += step)
@@ -233,27 +220,29 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							cross = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy += cross;
-							cross = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy -= cross;
+							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy += change;
+							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
 						{
 							ratio = square / energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, correlation, energy)
+							STORE_EQUAL(pulses, old_count)
 							best = ratio;
 						}
 						square = difference * difference;
 						if (square > best * difference_energy)
 						{
 							ratio = square / difference_energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_OPPOSITE(pulses, old_count)
 							best = ratio;
 						}
 					}
@@ -267,7 +256,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					correlation = target[p] * 2.0f + old_correlation;
+					correlation = (float)(target[p] * 2.0f) + old_correlation;
 					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
@@ -275,8 +264,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						ADD_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_SAME(pulses, old_count)
 						best = ratio;
 					}
 					for (q = p + step; q < end; q += step)
@@ -289,27 +279,29 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							cross = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy += cross;
-							cross = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy -= cross;
+							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy += change;
+							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
 						{
 							ratio = square / energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, correlation, energy)
+							STORE_EQUAL(pulses, old_count)
 							best = ratio;
 						}
 						square = difference * difference;
 						if (square > best * difference_energy)
 						{
 							ratio = square / difference_energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_OPPOSITE(pulses, old_count)
 							best = ratio;
 						}
 					}
@@ -324,20 +316,22 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 		{
 			for (p = track[0]; p < end; p += step)
 			{
-				correlation = target[p] * 2.0f;
+				correlation = (float)(target[p] * 2.0f);
 				energy = matrix[p * FRAME + p] * 4.0f;
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
 					ratio = square / energy;
 					INSERT
-					FIRST_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+					STORE_RATIO(pulses, correlation, energy)
+					STORE_SAME(pulses, 0)
 					best = sorted[keep - 1]->ratio;
 				}
 				for (q = p + step; q < end; q += step)
 				{
-					difference = target[p] - target[q];
-					correlation = target[p] + target[q];
+					correlation = target[p];
+					difference = correlation - target[q];
+					correlation = correlation + target[q];
 					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
 					cross = matrix[p * FRAME + q] * 2.0f;
 					difference_energy = sum - cross;
@@ -347,7 +341,8 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					{
 						ratio = square / energy;
 						INSERT
-						FIRST_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_EQUAL(pulses, 0)
 						best = sorted[keep - 1]->ratio;
 					}
 					square = difference * difference;
@@ -355,7 +350,8 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					{
 						ratio = square / difference_energy;
 						INSERT
-						FIRST_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+						STORE_RATIO(pulses, difference, difference_energy)
+						STORE_OPPOSITE(pulses, 0)
 						best = sorted[keep - 1]->ratio;
 					}
 				}
@@ -368,7 +364,7 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					correlation = target[p] * 2.0f + old_correlation;
+					correlation = (float)(target[p] * 2.0f) + old_correlation;
 					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
@@ -377,8 +373,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					{
 						ratio = square / energy;
 						INSERT
-						COPY(candidates[i])
-						ADD_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_SAME(pulses, old_count)
 						best = sorted[keep - 1]->ratio;
 					}
 					for (q = p + step; q < end; q += step)
@@ -391,20 +388,21 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							cross = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy += cross;
-							cross = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy -= cross;
+							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy += change;
+							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
 						{
 							ratio = square / energy;
 							INSERT
-							COPY(candidates[i])
-							ADD_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, correlation, energy)
+							STORE_EQUAL(pulses, old_count)
 							best = sorted[keep - 1]->ratio;
 						}
 						square = difference * difference;
@@ -412,8 +410,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 						{
 							ratio = square / difference_energy;
 							INSERT
-							COPY(candidates[i])
-							ADD_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+							COPY(pulses, candidates[i])
+							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_OPPOSITE(pulses, old_count)
 							best = sorted[keep - 1]->ratio;
 						}
 					}
@@ -422,13 +421,12 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 		}
 		if (mode == 2)
 		{
-			pulses = sorted[0];
 			for (i = 0; i < count; i++)
 			{
 				START(candidates[i])
 				for (p = track[0]; p < end; p += step)
 				{
-					correlation = target[p] * 2.0f + old_correlation;
+					correlation = (float)(target[p] * 2.0f) + old_correlation;
 					energy = matrix[p * FRAME + p] * 4.0f + old_energy;
 					for (j = 0; j < old_count; j++)
 						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
@@ -436,8 +434,9 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						ADD_TWO(p, p, correlation, energy, SAME_POSITION, EQUAL_SIGNS)
+						COPY(sorted[0], candidates[i])
+						STORE_ENERGY(sorted[0], correlation, energy)
+						STORE_SAME(sorted[0], old_count)
 						best = ratio;
 					}
 					for (q = p + step; q < end; q += step)
@@ -450,33 +449,35 @@ void SearchTrackTwoPulsesSearchSignsIndepOpt(const float *target, const float *m
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							cross = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy += cross;
-							cross = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
-							energy += cross;
-							difference_energy -= cross;
+							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy += change;
+							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							energy += change;
+							difference_energy -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
 						{
 							ratio = square / energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, correlation, energy, TWO_POSITIONS, EQUAL_SIGNS)
+							COPY(sorted[0], candidates[i])
+							STORE_ENERGY(sorted[0], correlation, energy)
+							STORE_EQUAL(sorted[0], old_count)
 							best = ratio;
 						}
 						square = difference * difference;
 						if (square > best * difference_energy)
 						{
 							ratio = square / difference_energy;
-							COPY(candidates[i])
-							ADD_TWO(p, q, difference, difference_energy, TWO_POSITIONS, OPPOSITE_SIGNS)
+							COPY(sorted[0], candidates[i])
+							STORE_ENERGY(sorted[0], difference, difference_energy)
+							STORE_OPPOSITE(sorted[0], old_count)
 							best = ratio;
 						}
 					}
 				}
 			}
-			pulses->ratio = best;
+			sorted[0]->ratio = best;
 		}
 	}
 	for (i = 0; i < keep; i++)
@@ -535,7 +536,8 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				if (square > best * energy)
 				{
 					ratio = square / energy;
-					STORE_FIRST
+					STORE_RATIO(pulses, correlation, energy)
+					STORE_ONE(pulses, 0)
 					best = ratio;
 				}
 			}
@@ -552,8 +554,9 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						STORE
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_ONE(pulses, old_count)
 						best = ratio;
 					}
 				}
@@ -571,8 +574,9 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						STORE
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_ONE(pulses, old_count)
 						best = ratio;
 					}
 				}
@@ -593,7 +597,8 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 				{
 					ratio = square / energy;
 					INSERT
-					STORE_FIRST
+					STORE_RATIO(pulses, correlation, energy)
+					STORE_ONE(pulses, 0)
 					best = sorted[keep - 1]->ratio;
 				}
 			}
@@ -611,8 +616,9 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 					{
 						ratio = square / energy;
 						INSERT
-						COPY(candidates[i])
-						STORE
+						COPY(pulses, candidates[i])
+						STORE_RATIO(pulses, correlation, energy)
+						STORE_ONE(pulses, old_count)
 						best = sorted[keep - 1]->ratio;
 					}
 				}
@@ -620,7 +626,6 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 		}
 		if (mode == 2)
 		{
-			pulses = sorted[0];
 			for (i = 0; i < count; i++)
 			{
 				START(candidates[i])
@@ -631,13 +636,14 @@ void SearchTrackOnePulseNewTrackSearchSignsIndepOpt(const float *target, const f
 					if (square > best * energy)
 					{
 						ratio = square / energy;
-						COPY(candidates[i])
-						STORE_LAST
+						COPY(sorted[0], candidates[i])
+						STORE_ENERGY(sorted[0], correlation, energy)
+						STORE_ONE(sorted[0], old_count)
 						best = ratio;
 					}
 				}
 			}
-			pulses->ratio = best;
+			sorted[0]->ratio = best;
 		}
 	}
 	for (i = 0; i < keep; i++)

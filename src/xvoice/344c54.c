@@ -562,7 +562,7 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 	count = 0;
 	width = decoder->field_1ee;
 	position = decoder->field_1ea;
-	while (position < decoder->field_a + width / 2)
+	while (position - width / 2 < decoder->field_a)
 	{
 		if (count >= 11)
 			return WMAV_FAIL;

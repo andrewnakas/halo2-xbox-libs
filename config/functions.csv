@@ -737,8 +737,7 @@ va,size,owner,name,row
 00331b2f,108,xdk:xapilib,_XapiDirectoryInformationToFindData@8,00331b2f
 00331b9b,269,xdk:xapilib,_FindFirstFileA@8,00331b9b
 00331ca8,81,xdk:xapilib,_FindNextFileA@8,00331ca8
-00331cf9,46,xdk:xapilib,_OutputDebugStringA@4,00331cf9
-00331d27,4,xdk:xapilib,,00331d27
+00331cf9,50,xdk:xapilib,_OutputDebugStringA@4,00331cf9
 00331d2b,17,xdk:xapilib,_QueryPerformanceCounter@4,00331d2b
 00331d3c,20,xdk:xapilib,_QueryPerformanceFrequency@4,00331d3c
 00331d50,342,xdk:xapilib,_UTF8ToUnicode@16,00331d50

@@ -57,7 +57,7 @@ void NellyMSVQEncPred(float *spectrum, int *codes, int count, float voicing)
 	books[2] = &data_42c5ac;
 	books[3] = &data_42c840;
 	for (i = 0; i < count; i++)
-		residual[i] = spectrum[i] - mean[i];
+		residual[i] = spectrum[i] - (double)mean[i];
 	n = 0;
 	for (k = 0; k < 6; k++)
 	{

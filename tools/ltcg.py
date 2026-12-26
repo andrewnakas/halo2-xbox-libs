@@ -22,6 +22,19 @@ TAKE = re.compile(rb'(?:\x68|[\xb8-\xbf]|\xc7[\x40-\x47].|\xc7\x44\x24.|\xc7[\x0
 
 def taken(va, cache={}):
     """does retail take the address of this function (a pointer in data, or an immediate of push/mov)?"""
+    import json
+    f = os.path.join(xbe.ROOT, 'build', 'taken.json')
+    if not cache and os.path.exists(f):
+        cache.update({int(k): v for k, v in json.load(open(f)).items()})
+    if va in cache:
+        return cache[va]
+    r = _taken(va, cache)
+    json.dump(cache, open(f'{f}.{os.getpid()}', 'w'))
+    os.replace(f'{f}.{os.getpid()}', f)
+    return r
+
+
+def _taken(va, cache):
     if va not in cache:
         cache[va] = False
         p, w = -1, struct.pack('<I', va)
@@ -128,53 +141,107 @@ class Image:
         return b''
 
 
+def includes(text, seen):
+    """the text of every header of ours that a source includes"""
+    for m in re.finditer(r'^\s*#\s*include\s+["<]([^">]+)[">]', text, re.M):
+        p = os.path.join(xbe.ROOT, 'include', m[1])
+        if p not in seen and os.path.exists(p):
+            seen[p] = open(p, encoding='utf-8', errors='replace').read()
+            includes(seen[p], seen)
+    return seen
+
+
+def compiled(path, text, flags):
+    """the object of a source, kept in build/obj_gl until the source, a header or the flags change: (object or None, messages)"""
+    import hashlib
+    key = hashlib.sha1(repr((text, sorted(includes(text, {}).items()), flags)).encode()).hexdigest()
+    d = os.path.join(xbe.ROOT, 'build', 'obj_gl')
+    os.makedirs(d, exist_ok=True)
+    o = os.path.join(d, f'{key}.obj')
+    if os.path.exists(o):
+        os.utime(o)
+        return o, open(o + '.txt').read() if os.path.exists(o + '.txt') else ''
+    t = os.path.join(d, f'{key}.{os.getpid()}.obj')
+    m = cc.compile_file(path, t, flags, text)
+    if not os.path.exists(t):
+        return None, m
+    if m:
+        open(o + '.txt', 'w').write(m)
+    os.replace(t, o)
+    if len(os.listdir(d)) > 4000:
+        for f in sorted((os.path.join(d, f) for f in os.listdir(d)), key=os.path.getmtime)[:2000]:
+            os.remove(f)
+    return o, m
+
+
 def build(path, text, tmp):
     """returns (Image, stub names, messages)"""
+    import concurrent.futures, json
     msgs, objs = [], []
     pins = PIN.findall(text)
     files = [path] + [os.path.join(os.path.dirname(path), f) for f in WITH.findall(text)]
+    jobs = []
     for k, f in enumerate(files):
-        t = open(f, encoding='utf-8', errors='replace').read()
+        t = text if not k else open(f, encoding='utf-8', errors='replace').read()
         if k:
             pins += PIN.findall(t)
-        o = os.path.join(tmp, f'{k}.obj')
         if not cc.FL.search(t[:3000]):
             t = '// @flags ' + ' '.join(cc.flags_of(text)) + '\n' + t
-        fl = cc.flags_of(t)
-        m = cc.compile_file(f, o, () if '/GL-' in fl else ('/GL',), t)
-        if not os.path.exists(o):
-            return None, None, m
-        if m:
-            msgs.append(m)
-        objs.append(o)
+        jobs.append((f, t, () if '/GL-' in cc.flags_of(t) else ('/GL',)))
+    with concurrent.futures.ThreadPoolExecutor(3) as ex:
+        for o, m in ex.map(lambda j: compiled(*j), jobs):
+            if o is None:
+                return None, None, m
+            if m:
+                msgs.append(m)
+            objs.append(o)
     exe, mp = os.path.join(tmp, 'x.exe'), os.path.join(tmp, 'x.map')
     base = ['/LTCG', '/NODEFAULTLIB', '/ENTRY:xl_entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/OPT:NOREF,NOICF',
             '/FORCE:UNRESOLVED', '/OUT:' + cc.win(exe)]
     funcs, datas = ['_xl_entry'], []
-    for round_ in range(3):
+    # the names that the last link of this source left open and the functions it pinned: usually right, which saves two links
+    sf = os.path.join(xbe.ROOT, 'build', 'obj_gl', 'state_' + re.sub(r'\W', '_', os.path.relpath(path, xbe.ROOT)) + '.json')
+    try:
+        old = json.load(open(sf))
+    except Exception:
+        old = None
+    asked = list(pins)
+    if old:
+        funcs, datas, pins = old[0], old[1], asked + [n for n in old[2] if n not in asked]
+    outside = {}
+    for round_ in range(4):
         st = os.path.join(tmp, 'stub.obj')
         open(st, 'wb').write(stub_obj(funcs, datas, pins))
         for f in (exe, mp):
             if os.path.exists(f):
                 os.remove(f)
         out = run('link', base + ['/INCLUDE:_xl_pins'] + [cc.win(o) for o in objs] + [cc.win(st)], tmp)
+        if old and ('LNK2005' in out or not os.path.exists(mp)):  # a name of the last link is now a function of ours
+            old, funcs, datas, pins = None, ['_xl_entry'], [], list(asked)
+            continue
         miss = []
         for a, b in UNRES.findall(out):
             n = a or b
             if n not in miss and n not in funcs and n not in datas:
                 miss.append(n)
-        if round_ == 0 and os.path.exists(mp) and '@nopin' not in text:  # functions that code of another owner calls keep the standard convention
+        if old and any(n in pins for n in miss):  # a pinned function is gone
+            old, funcs, datas, pins = None, ['_xl_entry'], [], list(asked)
+            continue
+        if os.path.exists(mp) and '@nopin' not in text:  # functions that code of another owner calls keep the standard convention
             R = Referee.__new__(Referee)
             R.local, R.lenient = symbols_in(text), False
             free = set(FREE.findall(text))
+            now = list(asked)
             for l in open(mp, encoding='latin1'):
                 m = re.match(r'\s*[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{8}) f', l)
-                if m and m[1] not in funcs and m[1] not in pins:
+                if m and m[1] not in funcs and m[1] not in now:
                     v = R.address(m[1])
                     if v in xbe.ROWS and f'{v:x}' not in free and (taken(v) if '@taken' in text else
                                                                    any(xbe.ROWS[c]['owner'] != xbe.ROWS[v]['owner'] for c in listing.callers(v))):
-                        pins.append(m[1])
-                        miss = miss or [None]
+                        now.append(m[1])
+            if set(now) != set(pins):
+                pins = now
+                miss = miss or [None]
         if not miss:
             break
         for n in filter(None, miss):
@@ -182,6 +249,12 @@ def build(path, text, tmp):
             (datas if data else funcs).append(n)
     if not os.path.exists(exe) or not os.path.exists(mp):
         return None, None, out[:3000]
+    try:
+        t = f'{sf}.{os.getpid()}'
+        json.dump([funcs, datas, pins], open(t, 'w'))
+        os.replace(t, sf)
+    except OSError:
+        pass
     return Image(exe, mp), set(funcs) | set(datas), '\n'.join(msgs)
 
 

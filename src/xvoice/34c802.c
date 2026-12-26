@@ -501,13 +501,13 @@ HRESULT apf(const float *input, float *out, const float *filter, float *state, s
 	}
 	else
 	{
-		out[0] = 0.939805806f * residual[IN_2] + -1.879583359f * residual[IN_1] + 0.939805806f * mixed[0] - -1.933073521f * residual[OUT_1]
-			- 0.935891986f * residual[OUT_2];
-		out[1] = 0.939805806f * residual[IN_1] + 0.939805806f * mixed[1] + -1.879583359f * mixed[0] - -1.933073521f * out[0]
-			- 0.935891986f * residual[OUT_1];
+		out[0] = (0.939805806f * mixed[0]) + (-1.879583359f * residual[IN_1]) + (0.939805806f * residual[IN_2]) - (-1.933073521f * residual[OUT_1])
+			- (0.935891986f * residual[OUT_2]);
+		out[1] = (0.939805806f * mixed[1]) + (-1.879583359f * mixed[0]) + (0.939805806f * residual[IN_1]) - (-1.933073521f * out[0])
+			- (0.935891986f * residual[OUT_1]);
 		for (i = 2; i < count; i++)
-			out[i] = 0.939805806f * mixed[i] + -1.879583359f * mixed[i - 1] + 0.939805806f * mixed[i - 2] - -1.933073521f * out[i - 1]
-				- 0.935891986f * out[i - 2];
+			out[i] = (0.939805806f * mixed[i]) + (-1.879583359f * mixed[i - 1]) + (0.939805806f * mixed[i - 2]) - (-1.933073521f * out[i - 1])
+				- (0.935891986f * out[i - 2]);
 		residual[IN_1] = mixed[count - 1];
 		residual[IN_2] = mixed[count - 2];
 		residual[OUT_1] = out[count - 1];

@@ -137,6 +137,13 @@ void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short co
 
 #define NONE ((short)0xff01)
 
+static __forceinline short wrap(short at, short pitch)
+{
+	while (at < 0)
+		at += pitch;
+	return at;
+}
+
 static __forceinline float correlate(const float *a, const float *b, word count)
 {
 	float sum = 0.0f;
@@ -219,7 +226,7 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	}
 	memset(positions, 0, sizeof(positions));
 	number = 0;
-	for (tries = 0; number < size && tries < 500; tries++, at++)
+	for (tries = 0; number < size && tries < 500; tries++)
 	{
 		from = at;
 		while (from < 0)
