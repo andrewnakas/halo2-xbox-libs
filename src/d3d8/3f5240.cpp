@@ -644,11 +644,13 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 	dword width, height, mode;
 	if (device->render_target == device->back_buffer)
 	{
-		scale_x = device->field_96c;
-		scale_y = device->field_970;
+		float x = device->field_96c;
+		float y = device->field_970;
 		mode = data_407700;
-		width = function_3fcf00((float)device->front_buffer->width() * scale_x + 0.5f);
-		height = function_3fcf00((float)device->front_buffer->height() * scale_y + 0.5f);
+		width = function_3fcf00((float)device->front_buffer->width() * x + 0.5f);
+		height = function_3fcf00((float)device->front_buffer->height() * y + 0.5f);
+		scale_x = x;
+		scale_y = y;
 		if (width >= device->back_buffer->width())
 			width = device->back_buffer->width();
 		if (height >= device->back_buffer->height())

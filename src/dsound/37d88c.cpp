@@ -253,7 +253,7 @@ void __stdcall function_37dca5(float rolloff, float min_distance, float max_dist
 					range.to = points[index];
 					position -= index * step;
 				}
-				float share = inverse * position;
+				float share = (float)(inverse * position);
 				*volume = function_379d54(share * (range.to - range.from) + range.from);
 			}
 			else

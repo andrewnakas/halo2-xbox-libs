@@ -213,7 +213,6 @@ union u_control { dword value; struct { dword field_0_0 : 1; dword field_0_1 : 2
 
 HRESULT c_hardware::function_3840c1()
 {
-	HRESULT result = 0;
 	APU(0x2044) = data_387280[9].physical;
 	APU(0x3ff00) = 0;
 	APU(0x3ff04) = 0;
@@ -226,16 +225,17 @@ HRESULT c_hardware::function_3840c1()
 	for (dword i = 0, offset = 0; i < 2; i++, table++)
 	{
 		dword address = data_387280[0].physical + offset;
-		offset += 0x1000;
 		APU_WAIT(8)
 		APU(0x21800) = i;
 		APU(0x21808) = address;
+		offset += 0x1000;
 		table->address = address;
 		table->control = 0;
 	}
 	APU_WAIT(8)
 	APU(0x21000) = 0;
 	APU(0x21004) = 0x2000;
+	HRESULT result = 0;
 	if (!effects)
 	{
 		effects = new c_effects;

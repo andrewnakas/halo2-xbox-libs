@@ -82,8 +82,24 @@ def child(jf):
     metrics.aligned = lambda x, y: difflib.SequenceMatcher(None, blind(x), blind(y), autojunk=False).get_opcodes()
     plain = metrics.vector
 
-    def vector(*a):
-        v = plain(*a)
+    def code_end(data, masked):
+        """where the jump tables behind the code start (runs of relocated dwords up to the end), or the whole length"""
+        n = len(data)
+        while n and data[n - 1] in (0xcc, 0x90) and n - 1 not in masked:
+            n -= 1
+        k = n
+        while k >= 4 and all(x in masked for x in range(k - 4, k)):
+            k -= 4
+        return k if n - k >= 12 else n
+
+    def vector(data, masked, theirs, va):
+        v = plain(data, masked, theirs, va)
+        if not v['match']:                       # tables read as instructions would drown the difference
+            k = code_end(data, masked)
+            n = len(theirs) - (len(bytes(data).rstrip(b'\xcc\x90')) - k)
+            if k < len(data) and n > 0:
+                w = plain(data[:k], {x for x in masked if x < k}, theirs[:n], va)
+                v = {**w, 'match': 0} if not w['match'] else {**v, 'dist': 1, 'sem': 0}
         return v if v['match'] or v['dist'] else {**v, 'dist': 1}
     metrics.vector = vector
     F.ensure_bin()
@@ -171,7 +187,9 @@ def child(jf):
         from h2m import legalise as L
         a.cfg, a.list, a.pool, a.rounds, a.no_siblings, a.out, a.top = J['legal'], 0, 12, 4, True, J['out'], min(J['top'], 12)
         return L.cmd_legalise(a)
-    return F.cmd_whatif(a)
+    r = F.cmd_whatif(a)
+    print(f'look at one: ./xl whatif {J["file"]} {va:x} --force build/whatif/{va:x}/whatif/best0.cfg   (or ./xl trace {J["file"]} {va:x} --order --cfg <the same>)')
+    return r
 
 
 if __name__ == '__main__':

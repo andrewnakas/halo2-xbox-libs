@@ -4,8 +4,6 @@
 
 #define PITCHES 0x59
 
-typedef struct { int value; } s_pitch_index;    // place of a pitch in the table
-
 int __stdcall ippsMinIndx_32f(const float *values, int count, float *value, int *index);
 float ippNellyDotProd(const float *a, const float *b, int count);
 float CalcCostFunc(float pitch, const int *peaks, int peak_count, const float *magnitudes, int count, float scale);
@@ -124,7 +122,7 @@ static void function_3563b0(const float *costs, int *found, int *found_count, in
 }
 
 // adds the pitch near the last one if it is good enough
-static void function_3564c0(int *found, const float *costs, s_pitch_index index, int *found_count, int *chosen)
+static void function_3564c0(int *found, const float *costs, int index, int *found_count, int *chosen)
 {
 	int best = *chosen;
 	int count = *found_count;
@@ -132,24 +130,29 @@ static void function_3564c0(int *found, const float *costs, s_pitch_index index,
 	int i, k;
 	float value, limit;
 
-	for (i = 0; i < count; i++)
+	i = 0;
+	if (count)
 	{
-		if (index.value == found[i])
-			present = 1;
-		if (index.value > found[i])
-			break;
+		for (; i < count; i++)
+		{
+			if (index == found[i])
+				present = 1;
+			if (index > found[i])
+				break;
+		}
 	}
+	*chosen = best;
 	if (!present)
 	{
-		value = costs[index.value];
+		value = costs[index];
 		limit = costs[found[best]] * 0.84f;
 		if ((i == count && value >= costs[found[0]] * 0.72f) || (i > best && value >= limit))
 		{
 			for (k = count; k > i; k--)
 				found[k] = found[k - 1];
+			found[i] = *(volatile int *)&index;
 			if (value >= limit)
 				best = i;
-			found[i] = index.value;
 			count++;
 		}
 	}
@@ -206,12 +209,7 @@ int SelectPitchCandidates(const float *magnitudes, int count, const int *peaks, 
 	costs[at] = old;
 	found_count = function_3562b0(costs, found, &selected);
 	function_3563b0(costs, found, &found_count, &selected);
-	{
-		s_pitch_index wanted;
-
-		wanted.value = at;
-		function_3564c0(found, costs, wanted, &found_count, &selected);
-	}
+	function_3564c0(found, costs, at, &found_count, &selected);
 	costs[at] = best;
 	n = 0;
 	for (i = 0; i < found_count; i++)
