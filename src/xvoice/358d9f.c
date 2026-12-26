@@ -29,18 +29,17 @@ extern const short data_430058[0x5e];    // epochs
 
 void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short count, float *out, float *gain, short *index)
 {
-	float first[161];
-	float second[161];
+	float work[2][161];
 	float energy, cross, filtered, best_energy, best_cross, best, value, target_energy, limit;
 	float *now, *last, *swap;
 	const float *noise;
 	int i, k, best_i;
 
 	target_energy = _Stof(target, target, count);
-	first[0] = 0.0f;
-	second[0] = 0.0f;
-	now = first + 1;
-	last = second + 1;
+	work[0][0] = 0.0f;
+	work[1][0] = 0.0f;
+	now = &work[0][1];
+	last = &work[1][1];
 	function_3423b6(last, &data_42f0b8[255], filter, count);
 	best_cross = function_3425b3(target, last, count);
 	best_energy = function_3425b3(last, last, count);
@@ -117,7 +116,7 @@ void fcbsrch_Unvoiced_28b_FCB(const float *target, const float *filter, short co
 			best = filtered;
 			best_i = k;
 			*(int *)&best_cross = *(int *)&cross;
-			*(int *)&best_energy = *(int *)&energy;
+			best_energy = energy;
 		}
 		swap = last;
 		last = now;
@@ -170,7 +169,7 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	short best_at = 0;
 	short best_number = 0;
 	short best_code = 0;
-	int at = 0;
+	short at = 0;
 	short size, mark, number, tries, i, k, from;
 
 	if (start != NONE)
@@ -178,7 +177,6 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		while (start + window - 1 < 0)
 			start += pitch;
 	}
-	at = 0;
 	if (counts[0] == 0)
 	{
 		*mode = 1;
@@ -219,9 +217,8 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		{
 			for (i = 0; i < window; i++)
 			{
-				at = start + i;
-				if (at >= 0 && at < count)
-					allowed[at] = mark;
+				if (start + i >= 0 && start + i < count)
+					allowed[start + i] = mark;
 			}
 			start += pitch;
 		}
@@ -332,9 +329,9 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 			else if (a > 1.36f)
 			{
 				b = first - second * 1.36f;
-				a = 1.36f;
 				inverse = 1.0f / total;
 				value = (b * b) * inverse;
+				a = 1.36f;
 			}
 			else
 			{

@@ -150,7 +150,7 @@ def link(src, out):
     libs = [cc.win(os.path.join(XDK, 'lib', l)) for l in ('libcmt.lib', 'libcpmt.lib')]
     for k in range(2):
         open(st, 'wb').write(ltcg.stub_obj(funcs, datas, []))
-        r = run_link(['/LTCG', '/NODEFAULTLIB', '/ENTRY:entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/FORCE', '/OUT:' + cc.win(exe),
+        r = run_link(['/LTCG', '/NODEFAULTLIB', '/ENTRY:entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/FORCE', '/OPT:REF,NOICF', '/OUT:' + cc.win(exe),
                       '@' + cc.win(os.path.join(GAME, 'objects.rsp')), *map(cc.win, objs), cc.win(st), *libs], out, 'link.log')
         more = {a or b for a, b in ltcg.UNRES.findall(r)}
         print('open names', len(more), sorted(more)[:20])

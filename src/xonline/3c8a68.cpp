@@ -168,27 +168,37 @@ struct s_unpacker                 // 0x7994 bytes
 	dword window_size;            // 0x4
 	dword window_mask;            // 0x8
 	dword last_offsets[3];        // 0xc
-	byte unknown_18[0xa18 - 0x18];
-	byte main_lengths[0xa18];     // 0xa18
-	byte length_lengths[0x6e3c - 0x1430];   // 0x1430
+	short main_table[0x400];      // 0x18: symbol, or minus the number of a node
+	short length_table[0x100];    // 0x818
+	byte main_lengths[0xa18];     // 0xa18: bits of each symbol
+	byte length_lengths[249];     // 0x1430
+	byte unknown_1529[3];
+	byte low_table[0x80];         // 0x152c
+	byte low_lengths[8];          // 0x15ac
+	short main_nodes[0x1430][2];  // 0x15b4
+	short length_nodes[498][2];   // 0x6674
 	const byte *input;            // 0x6e3c
 	const byte *input_end;        // 0x6e40
 	byte *output;                 // 0x6e44
 	dword position;               // 0x6e48
 	byte old_main_lengths[0xa18]; // 0x6e4c
-	byte old_length_lengths[0x7968 - 0x7864];   // 0x7864
+	byte old_length_lengths[249]; // 0x7864
+	byte unknown_795d[3];
+	dword bits;                   // 0x7960
+	char bit_count;               // 0x7964
+	byte unknown_7965[3];
 	dword slots;                  // 0x7968
-	byte first_block;             // 0x796c
-	byte field_796d;
-	dword translated_size;        // 0x7970
-	dword field_7974;
-	dword field_7978;
+	bool first_block;             // 0x796c
+	bool failed;                  // 0x796d
+	dword window_position;        // 0x7970
+	dword translated_size;        // 0x7974
+	dword translated_position;    // 0x7978
 	dword frame;                  // 0x797c
-	dword field_7980;
-	dword field_7984;
-	dword field_7988;
-	dword state;                  // 0x798c
-	byte field_7990;
+	long block_size;              // 0x7980
+	long block_left;              // 0x7984
+	long block_type;              // 0x7988: 1 plain code, 2 with a code for the low bits, 3 not packed
+	long state;                   // 0x798c: 1 a block starts, 2 in a block
+	bool long_matches;            // 0x7990
 };
 
 struct s_title_key { byte unknown_00[0x50]; byte key[0x14]; };
@@ -478,18 +488,16 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 			if (error != 3 && error != 2)
 			{
 				result = HRESULT_FROM_WIN32(error);
-				goto done;
+				goto out;
 			}
 		}
 		if (task->length + 1 == task->size)
 		{
 			result = 0x1500f0;
-			/*X0*/
 		}
 		else
 		{
 			result = function_3c8bc4(task->path, &task->length);
-			/*X1*/
 		}
 	}
 	else
@@ -512,12 +520,10 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->length--;
 					task->path[task->length] = 0;
 					task->flags |= 0x40000000;
-					/*X2*/
 				}
 				else
 				{
 					result = HRESULT_FROM_WIN32(error);
-					/*X3*/
 				}
 				goto done;
 			}
@@ -550,15 +556,13 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					task->path[task->length] = 0;
 					task->name[0] = 0;
 					task->name_length = 0;
-					/*X6*/
 				}
 			}
 			else
 			{
 				result = HRESULT_FROM_WIN32(GetLastError());
-				/*X7*/
 			}
-			goto done;
+			goto out;
 		}
 		if (found.attributes & 0x10)
 		{
@@ -587,7 +591,6 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 		else if (strlen(found.name) + task->length >= task->capacity)
 		{
 			result = 0x8007007a;
-			/*X8*/
 		}
 		else
 		{
@@ -595,13 +598,13 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 			if (!function_3c8d39(&task->kept_files, task->path) && !DeleteFileA(task->path))
 			{
 				result = HRESULT_FROM_WIN32(GetLastError());
-				/*X9*/
 			}
 			else
 				task->path[task->length] = 0;
 		}
 	}
 done:
+out:
 	task->result = result;
 	return result;
 }
@@ -1043,14 +1046,14 @@ void __stdcall function_3c98b8(s_unpacker *unpacker)
 	unpacker->last_offsets[0] = 1;
 	unpacker->last_offsets[1] = 1;
 	unpacker->last_offsets[2] = 1;
-	unpacker->translated_size = 0;
+	unpacker->window_position = 0;
 	unpacker->position = 0;
 	unpacker->state = 1;
-	unpacker->field_7984 = 0;
-	unpacker->field_7988 = 0;
-	unpacker->first_block = 1;
-	unpacker->field_7974 = 0;
-	unpacker->field_796d = 0;
+	unpacker->block_left = 0;
+	unpacker->block_type = 0;
+	unpacker->first_block = true;
+	unpacker->translated_size = 0;
+	unpacker->failed = false;
 }
 
 void c_client::function_3c98fd(s_unpacker *unpacker)
@@ -1066,7 +1069,7 @@ bool c_client::function_3c991f(byte *window, dword size, s_unpacker *unpacker)
 	unpacker->window = window;
 	unpacker->window_size = size;
 	unpacker->window_mask = size - 1;
-	unpacker->field_7990 = 0;
+	unpacker->long_matches = false;
 	unpacker->slots = 4;
 	dword covered = 4;
 	do

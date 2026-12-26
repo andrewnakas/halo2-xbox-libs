@@ -8,6 +8,12 @@
 	.xmm
 	.model flat
 
+; prefetchnta [esi + distance], always with a displacement byte. Retail has one of 0 there, which no assembler writes by itself: the
+; original must have used such a macro, as was usual for tools that did not know the instruction yet.
+prefetch_near	macro distance
+	db 0fh, 18h, 46h, distance
+	endm
+
 _TEXT	segment para public 'CODE'
 	public function_3dfe80
 	public function_3dfe90
@@ -66,7 +72,7 @@ aligned:
 	lea esi, [esi + ebx*4 - 64]
 	jmp dword ptr [ebx*4 + entries]
 next_block:
-	prefetchnta [esi]
+	prefetch_near 0
 	prefetchnta [esi + 32]
 	adc eax, edx
 	mov edx, [esi]

@@ -455,9 +455,9 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		else if (a > 1.36f)
 		{
 			b = first - second * 1.36f;
-			a = 1.36f;
 			inverse = 1.0f / total;
 			value = (b * b) * inverse;
+			a = 1.36f;
 		}
 		else
 		{

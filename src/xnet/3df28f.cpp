@@ -69,23 +69,23 @@ long c_stack::function_3df2f3(s_socket *socket, s_receive_request *request)
 
 long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long flags)
 {
-	dword address;
+	s_ip_address address;
 	word port;
 	s_route **route;
 	const s_address *to = request->address;
 	if (to != 0)
 	{
-		address = to->address;
+		address.value = to->address;
 		port = to->port;
 		route = 0;
 	}
 	else
 	{
-		address = socket->remote_address.value;
+		address.value = socket->remote_address.value;
 		port = socket->remote_port;
 		route = (s_route **)&socket->field_4c;
 	}
-	if (function_3d1664(address))
+	if (function_3d1664(address.value))
 		return NET_ERROR(0x2751);
 	long split = (socket->flags >> 2) & 1;
 	dword start = 0;                  // of the data in the buffers
@@ -104,9 +104,9 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 		open_size = size - secret_size - 2;
 		size = secret_size;
 	}
-	if (address != 0 && (address & 0xff) == 0)
+	if (address.value != 0 && (address.value & 0xff) == 0)
 		flags |= split ? 7 : 6;
-	else if (address == 0xffffffff)
+	else if (address.value == 0xffffffff)
 	{
 		if (socket->flags & 0x2000000)
 			flags |= 0x10000003;
@@ -125,7 +125,7 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 		if (socket->flags & 0x2000000)
 			flags |= 0x10000000;
 	}
-	if (address != 0 && (address & 0xff) == 0)
+	if (address.value != 0 && (address.value & 0xff) == 0)
 	{
 		if (open_size + size > 0x518)
 			return NET_ERROR(0x2738);
@@ -151,7 +151,7 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 		function_3cd6ae(request->buffers, request->buffer_count, start, (char *)packet->function_3d0501(), size);
 	if (open_size > 0)
 	{
-		if (address == 0xffffffff)
+		if (address.value == 0xffffffff)
 			memcpy(packet->function_3d0542(), &title, open_size);
 		else
 			function_3cd6ae(request->buffers, request->buffer_count, start + size, (char *)packet->function_3d0542(), open_size);
@@ -160,7 +160,7 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 	irql.raise();
 	socket->sending_size += request->size;
 	LINK_INSERT_LAST(&socket->sending, &packet->link);
-	function_3d409b(packet, *(s_ip_address *)&address, 0x11, route);
+	function_3d409b(packet, address, 0x11, route);
 	irql.lower();
 	return 0;
 }

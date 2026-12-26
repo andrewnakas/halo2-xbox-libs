@@ -16,8 +16,7 @@ float TDPitchRefine(const float *samples, int count, float pitch, float *peak, f
 {
 	float near_peak[3];         // before the peak, the last one, behind the peak
 	float x, width, best, value, result, energy;
-	int range, first, end, i, best_i, lag, left;
-	const float *at;
+	int range, first, end, i, best_i, lag;
 
 	x = pitch * share;
 	ROUND(range, x)
@@ -35,25 +34,23 @@ float TDPitchRefine(const float *samples, int count, float pitch, float *peak, f
 	best = -3.402823466e+38f;
 	best_i = 0;
 	near_peak[0] = near_peak[1] = near_peak[2] = 0.0f;
-	at = samples + first;
-	left = count - first;
+	lag = first;
 	i = 0;
 	do
 	{
-		value = ippNellyDotProd(samples, at, left);
+		value = ippNellyDotProd(samples, samples + lag, count - lag);
 		if (value > best)
 		{
 			best = value;
 			best_i = i;
 			near_peak[0] = near_peak[1];
 		}
-		else if (best_i + 1 == i)
+		else if (best_i == i - 1)
 			near_peak[2] = value;
 		near_peak[1] = value;
 		i++;
-		left--;
-		at++;
-	} while (i + first <= end);
+		lag++;
+	} while (lag <= end);
 	lag = best_i + first;
 	if (lag > first && lag < end)
 		result = lag + QuadraticPeak(near_peak[0], best, near_peak[2], peak);

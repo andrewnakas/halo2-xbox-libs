@@ -24,29 +24,29 @@ void WindowKernel(float *samples, int count, float a, float b)
 	*end-- *= factor;
 	for (i = 2; i + 2 < half; i += 3)
 	{
-		z = y * cosine - x;
+		z = (float)(y * cosine) - x;
 		factor = a - z;
 		*samples++ *= factor;
 		*end-- *= factor;
-		x = z * cosine - y;
+		x = (float)(z * cosine) - y;
 		factor = a - x;
 		*samples++ *= factor;
 		*end-- *= factor;
-		y = cosine * x - z;
+		y = (float)(x * cosine) - z;
 		factor = a - y;
 		*samples++ *= factor;
 		*end-- *= factor;
 	}
 	if (i < half)
 	{
-		z = y * cosine - x;
+		z = (float)(y * cosine) - x;
 		factor = a - z;
 		*samples++ *= factor;
 		*end-- *= factor;
 		i++;
 		if (i < half)
 		{
-			x = z * cosine - y;
+			x = (float)(z * cosine) - y;
 			factor = a - x;
 			*samples++ *= factor;
 			*end-- *= factor;

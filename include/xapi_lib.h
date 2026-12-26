@@ -320,6 +320,7 @@ extern "C"
 	void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units);
 	void *WINAPI RtlAllocateHeap(HANDLE heap, ULONG flags, SIZE_T size);
 	BOOLEAN WINAPI RtlFreeHeap(HANDLE heap, ULONG flags, void *memory);
+	void *WINAPI RtlReAllocateHeap(HANDLE heap, ULONG flags, void *memory, SIZE_T size);
 	void *WINAPI LocalAlloc(UINT flags, SIZE_T size);
 	void *WINAPI LocalFree(void *memory);
 	void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment, DWORD protect);

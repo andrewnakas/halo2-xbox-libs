@@ -1,6 +1,6 @@
 // Online library: the run-time part of the ASN.1 (BER) coder behind the logon messages: memory from a fixed arena, the encoder and
 // decoder objects, tags and lengths, and the reading and writing of numbers, strings, bit strings and times.
-// @flags /O1 /Oi /Ob1
+// @flags /O1 /Oi
 #include "xl.h"
 // @symbol _memmove 0x320890
 
@@ -89,9 +89,10 @@ struct s_decoder                  // 0x54 bytes
 	dword total;                  // 0x50
 };
 
-extern const dword data_466d58, data_466d5c;
-extern const byte data_56cd10[], data_56cd18[], data_56cd24[], data_56cd70[];
-extern const dword data_56cd2c[4], data_56cd3c[5], data_56cd50[4], data_56cd60[4];
+extern const dword data_466d58, data_466d5c;                      // the largest depth and size of a message
+extern const byte data_56cd18[], data_56cd24[], data_56cd70[];   // the first n bits of a byte (twice), the last n bits
+extern const dword data_56cd2c[4];                                // sign extension of numbers of 1 to 4 bytes
+extern const dword data_56cd3c[5], data_56cd50[4], data_56cd60[4];   // first values that need one byte more: tags, lengths, numbers
 
 __forceinline byte *allocate(s_arena *arena, dword size)
 {
@@ -1075,7 +1076,7 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 				{
 					read_tagged read = (read_tagged)decoder->module->read[type];
 					if (read == 0)
-						{
+					{
 						result = function_3ca359(decoder, 0xfffffc10);
 						goto done;
 					}

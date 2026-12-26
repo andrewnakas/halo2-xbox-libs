@@ -73,10 +73,19 @@ struct s_registers          // the graphics chip
 	volatile dword field_400b10;
 };
 
-struct s_flip { volatile dword pending; dword field_4, field_8; };
+struct s_flip { volatile dword pending; volatile dword field_4; dword field_8; };
 
 struct s_channel;
 struct s_graphics_object { dword handle; word field_4, field_6; dword kind; dword instance; };
+
+struct s_list { s_list *next, *previous; };
+
+struct s_event              // a kernel event
+{
+	byte type, absolute, size, inserted;
+	dword signaled;
+	s_list waiting;
+};
 
 struct s_miniport           // the display side of the driver
 {
@@ -123,11 +132,11 @@ struct s_miniport           // the display side of the driver
 	s_flip flips[2];
 	void (__cdecl *swap_callback)(void *);
 	void (__cdecl *retrace_callback)(void *);
-	dword event_194[4];
-	dword event_1a4[4];
+	s_event event_194;
+	s_event event_1a4;
 	dword field_1b4;
 	dword field_1b8;
-	dword flip_count;
+	volatile dword flip_count;
 	dword retrace_count;
 	dword field_1c4;
 	dword field_1c8;

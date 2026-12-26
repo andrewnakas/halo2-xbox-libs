@@ -328,8 +328,8 @@ void __stdcall function_3f9b80(s_device *device)
 	do
 	{
 		s_miniport *miniport = &data_407488->miniport;
-		miniport->event_194[1] = 0;
-		KeWaitForSingleObject(miniport->event_194, (KWAIT_REASON)6, 1, 0, 0);
+		miniport->event_194.signaled = 0;
+		KeWaitForSingleObject(&miniport->event_194, (KWAIT_REASON)6, 1, 0, 0);
 		step = AvSetDisplayMode(registers, step, mode, format, pitch, data);
 	}
 	while (step != 0);

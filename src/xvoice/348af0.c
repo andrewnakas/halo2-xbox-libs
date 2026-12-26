@@ -22,7 +22,7 @@ void UpdateVF_States(s_nelly_params *params, s_vocal_fry *state)
 	float pitch = params->field_28;
 	float count;
 
-	if (0.8f * pitch < old && 1.2f * pitch > old)
+	if (old > (float)(0.8f * pitch) && 1.2f * pitch > old)
 	{
 		pitch = pitch * 0.7f + old * 0.3f;
 		count = state->count + 1.0f;

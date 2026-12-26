@@ -40,7 +40,7 @@ __forceinline void create_next_object(s_miniport *miniport, dword handle, dword 
 
 struct s_debug_data
 {
-	dword *flip_count;
+	volatile dword *flip_count;
 	dword *swap_count;
 	s_surface *front_buffer;
 	s_miniport *miniport;

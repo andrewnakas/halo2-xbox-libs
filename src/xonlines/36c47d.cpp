@@ -241,7 +241,7 @@ s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size
 	}
 	else
 	{
-		table = &data_5637d0;
+		table = &data_5637d0;     // retail gives `place` no value here
 		if (flags & 2)
 		{
 			if ((dword)index < data_4848c0)
@@ -323,6 +323,13 @@ int __cdecl XcspCompareFiles(const void *a, const void *b)
 	return left->name_length - right->name_length;
 }
 
+__forceinline void set_name(s_file *file, const char *name, const dword &length)
+{
+	file->name = (char *)(file + 1);
+	file->name_length = length;
+	memcpy((char *)file->name, name, length);
+}
+
 s_file *__stdcall XcspLookupFile(const char *name, dword size)
 {
 	s_file wanted;
@@ -345,11 +352,8 @@ s_file *__stdcall XcspLookupFile(const char *name, dword size)
 		data_563610.count--;
 		return 0;
 	}
+	set_name(file, name, wanted.name_length);
 	data_563610.entries[i] = file;
-	file->name = (char *)(file + 1);
-	dword *length = &file->name_length;
-	*length = wanted.name_length;
-	memcpy((char *)file->name, name, wanted.name_length);
 	file->size = size;
 	return file;
 }

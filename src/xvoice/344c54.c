@@ -51,9 +51,9 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 	short *converted, *first_converted;
 	float *out, *first_out;
 	float state[7];
-	int steps, step, rest, half;
+	int steps, step, rest;
 	int both, direction, count;
-	int i, j, n, index, position;
+	int i, j, n, index;
 
 	switch (encoder->samples_per_second)
 	{
@@ -90,7 +90,7 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 		const s_wmav_packet_info *here = &encoder->superframes[i];
 
 		both = 0;
-		if (here->field_14 == 1)
+		if (encoder->superframes[i].field_14 == 1)
 		{
 			first_converted = encoder->field_4754 + here->field_4;
 			first_out = encoder->field_4760 + here->field_4;

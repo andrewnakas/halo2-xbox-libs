@@ -933,25 +933,24 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 	u8 pixels[64];
 	s_bits stream;
 	read_colors read_color_row;
-	u32 row_end, mask_pitch, half, x, y, left, unchanged, value;
+	u32 row_end, mask_pitch, x, y, left, unchanged, value;
 	s32 j, i, count;
 	const u8 *moved, *from;
 	u8 *to, *mask;
 
-	mask = mask_start;
-	unchanged = 0;
-	to = to_start;
 	row_end = pitch * 8 - width;
+	to = to_start;
+	from = from_start;
+	mask = mask_start;
 	x = 0;
 	mask_pitch = pitch / (16 / step);
 	BITS_START(stream, data);
-	from = from_start;
+	unchanged = 0;
 	read_color_row = read_signed_colors_3e5b00;
 	if (!(flags & 0x8000))
 		read_color_row = read_colors_3e5dd0;
 	start_bundle(&types, width, 1, 4, 0, rows[0]);
-	half = width / 2;
-	start_bundle(&sub_types, half, 1, 4, 0, rows[1]);
+	start_bundle(&sub_types, width / 2, 1, 4, 0, rows[1]);
 	start_bundle(&colors, width, 64, 8, 0, rows[2]);
 	start_bundle(&patterns, width, 8, 8, 0, rows[3]);
 	start_bundle(&motion_x, width, 1, 5, 16, rows[4]);
@@ -1144,8 +1143,8 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 					}
 				}
 				from += 8;
-				left -= 8;
 				to += 8;
+				left -= 8;
 				mask[x >> 1] = 1;
 				x += step;
 				mask[x >> 1] = 1;

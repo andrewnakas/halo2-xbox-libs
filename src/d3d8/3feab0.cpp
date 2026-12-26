@@ -97,16 +97,12 @@ dword s_miniport::function_3fecc0()
 	dword count = 0;
 	s_registers *registers = this->registers;
 	dword index = flip_count & 1;
-	dword pending = flips[index].pending;
-	s_flip *flip = &flips[index];
-	while (pending != 0)
+	while (flips[index].pending != 0)
 	{
-		dword current = retrace_count;
-		s_flip *picture = &flips[index];
-		if (current != picture->field_4)
+		if (retrace_count != flips[index].field_4)
 			break;
-		flip->pending = 0;
-		data_408650 = picture->field_8;
+		flips[index].pending = 0;
+		data_408650 = flips[index].field_8;
 		function_3ff548(data_408650);
 		dword next = flip_count & 1;
 		if (gamma_pending[next] == 1)
@@ -115,10 +111,7 @@ dword s_miniport::function_3fecc0()
 			gamma_pending[next] = 0;
 		}
 		set_register(&REGISTER(registers, 0x40071c), READ(registers, 0x40071c) | 2);
-		flip_count++;
-		index = flip_count & 1;
-		pending = flips[index].pending;
-		flip = &flips[index];
+		index = ++flip_count & 1;
 		count++;
 	}
 	return count;
@@ -148,7 +141,7 @@ dword s_miniport::function_3fed90()
 	do
 		REGISTER(registers, 0x600100) = 1;
 	while (READ(registers, 0x100) & 0x1000000);
-	KeSetEvent((PKEVENT)event_194, 1, 0);
+	KeSetEvent((PKEVENT)&event_194, 1, 0);
 	if (retrace_callback != 0)
 	{
 		s_retrace data;
@@ -164,56 +157,53 @@ dword s_miniport::function_3fed90()
 dword s_miniport::function_3feea0()
 {
 	REGISTER(registers, 0x9100) = 1;
-	if (next_alarm == -1 || alarms[next_alarm] == 0)
+	if (next_alarm != -1 && alarms[next_alarm] != 0)
+	{
+		int round = 0;
+		do
+		{
+			int index = next_alarm;
+			next_alarm = (index + 1) % 2;
+			alarms[index] = 0;
+			if (index == user_alarm)
+			{
+				void (__cdecl *callback)(void *) = alarm_callback;
+				user_alarm = -1;
+				if (callback != 0)
+				{
+					alarm_callback = 0;
+					callback(alarm_context);
+				}
+			}
+			else if (field_820 > 0)
+			{
+				field_828 += field_820;
+				function_3fe98d(field_828, 1);
+				function_3fed90();
+			}
+			qword time = alarms[next_alarm];
+			if (time == 0 || chip_time(registers) < time)
+				break;
+			round++;
+		}
+		while (round < 2);
+	}
+	else
 	{
 		REGISTER(registers, 0x9140) = 0;
 		timer_running = 0;
-		return 0;
 	}
-	int round = 0;
-	do
-	{
-		int index = next_alarm;
-		next_alarm = (index + 1) % 2;
-		alarms[index] = 0;
-		if (index == user_alarm)
-		{
-			void (__cdecl *callback)(void *) = alarm_callback;
-			user_alarm = -1;
-			if (callback != 0)
-			{
-				alarm_callback = 0;
-				callback(alarm_context);
-			}
-		}
-		else if (field_820 > 0)
-		{
-			field_828 += field_820;
-			function_3fe98d(field_828, 1);
-			function_3fed90();
-		}
-		qword time = alarms[next_alarm];
-		if (time == 0)
-			break;
-		s_registers *registers = this->registers;
-		dword high = REGISTER(registers, 0x9410);
-		dword low = REGISTER(registers, 0x9400);
-		high = REGISTER(registers, 0x9410);
-		if (((qword)high << 32 | low) < time)
-			break;
-		round++;
-	}
-	while (round < 2);
 	return 0;
 }
 
 dword s_miniport::function_3feff0()
 {
 	s_registers *registers = this->registers;
-	REGISTER(registers, 0x400720) = 0;
+	set_register(&REGISTER(registers, 0x400720), 0);
 	dword status = REGISTER(registers, 0x400100);
-	dword method = REGISTER(registers, 0x400704) & 0x1ffc;
+	dword method = REGISTER(registers, 0x400704);
 	dword source = REGISTER(registers, 0x400108);
+	method &= 0x1ffc;
 	if (status & 0x1000)
 	{
 		dword channel = method >> 20 & 0x1f;
@@ -366,7 +356,7 @@ void s_miniport::function_3ff240(dword data)
 		break;
 	}
 	case 5:
-		KeSetEvent((PKEVENT)event_1a4, 1, 0);
+		KeSetEvent((PKEVENT)&event_1a4, 1, 0);
 		break;
 	case 6:
 	case 7:

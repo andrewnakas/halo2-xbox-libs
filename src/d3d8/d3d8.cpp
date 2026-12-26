@@ -3,6 +3,7 @@
 // @flags /O2 /Ob1 /Gz
 // @ltcg
 // @nopin
+// @with inlined.cpp
 // @with 3f5240.cpp
 // @with 3f6840.cpp
 // @with 3f7ca0.cpp
@@ -19,7 +20,7 @@
 // @with 401c33.cpp
 // @with 403280.cpp
 // @with 403400.cpp
-// @with inlined.cpp
+// @with palette.cpp
 #include "d3d8_lib.h"
 
 extern dword arguments[16];

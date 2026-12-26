@@ -34,18 +34,18 @@ void __stdcall function_3ff490(void **routine);
 void __stdcall function_3ff500(dword channel, dword source, dword method, dword data);
 
 
+// the chip's clock: the high half is read twice, because it may change in between
+__forceinline qword chip_time(s_registers *registers)
+{
+	LARGE_INTEGER time;
+	time.HighPart = REGISTER(registers, 0x9410);
+	time.LowPart = REGISTER(registers, 0x9400);
+	time.HighPart = REGISTER(registers, 0x9410);
+	return time.QuadPart;
+}
+
 extern dword data_40748c;     // what the video encoder says about the cable and the console's region
 extern dword data_408650;     // the picture being shown
-
-__forceinline void initialize_event(dword *event)
-{
-	((byte *)event)[0] = 0;
-	((byte *)event)[2] = 4;
-	event[1] = 1;
-	dword *list = event + 2;
-	list[1] = (dword)list;
-	list[0] = (dword)list;
-}
 
 // lets the interrupt functions run by hand until the chip has emptied its queue
 __forceinline void drain(s_miniport *miniport, s_registers *registers)

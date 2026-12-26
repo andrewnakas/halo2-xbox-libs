@@ -170,8 +170,7 @@ void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 	start[3] = ENTRY(1, ONE);
 	start[4] = ENTRY(2, ONE);
 	start[5] = ENTRY(3, ONE);
-	high = 1;
-	high <<= total - 1;
+	high = (s16)(1 << ((s8)total - 1));
 	count = total;
 	while (count > 1)
 	{

@@ -106,8 +106,7 @@ HRESULT prvExEBlockGenResIntLsp(s_wmav_search *search)
 	float lsp[16];
 	float *start, *residual;
 	float weight;
-	word i, k;
-	word *size;
+	word i;
 	float *at;
 	HRESULT result;
 

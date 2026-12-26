@@ -35,7 +35,7 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 	float best[4];
 	float first, second, twice, total, a, b, value, inverse, sum, x;
 	float *to, *energy_to;
-	const float *from;
+	const float *from, *later;
 	short code = 0;
 	short sign, at, distance, last, left, other, i, k;
 	int number;
@@ -45,12 +45,14 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 	float_clear_WMSP(neighbours, 80);
 	sum = 0.0f;
 	from = filter;
-	x = *from++;
-	total = x * x;
+	total = 0.0f;
+	total += from[0] * from[0];
+	from++;
+	last = count - 1;
 	energy_to = &energies[count - 1];
 	*energy_to-- = total;
 	to = &neighbours[count - 2];
-	for (n = count - 1; n; n--)
+	for (n = last; n; n--)
 	{
 		x = from[0];
 		total += x * x;
@@ -58,12 +60,10 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		from++;
 		*to-- = sum;
 		*energy_to-- = total;
-	}
-	sign = -1;
+	}	sign = -1;
 	at = -1;
 	distance = 1;
-	last = count - 1;
-	left = count - 1;
+	left = last;
 	number = 0;
 	for (; code < 512; code++, number++)
 	{
@@ -77,12 +77,12 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 			last -= 2;
 			at = 0;
 			sum = 0.0f;
-			from = &filter[distance];
 			to = &neighbours[count - distance - 1];
+			from = filter;
+			later = &filter[distance];
 			for (n = left; n; n--)
 			{
-				sum += from[-distance] * from[0];
-				from++;
+				sum += *from++ * *later++;
 				*to-- = sum;
 			}
 		}
@@ -118,9 +118,9 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		else if (a > 1.36f)
 		{
 			b = first - second * 1.36f;
-			a = 1.36f;
 			inverse = 1.0f / total;
 			value = (b * b) * inverse;
+			a = 1.36f;
 		}
 		else
 		{
@@ -510,17 +510,16 @@ void AcbInterpolation(const float *excitation, float *output, int count, int sho
 
 int AcbInnerLoop(const float *target, const float *excitation, const float *filter, int count, int low, int high, float *best_value, int *best_lag)
 {
-	float first[161];
-	float second[161];
+	float work[2][161];
 	float energy, cross, best_energy, best, value, square;
 	float *now, *last, *swap;
 	int i, best_i;
 	int better;
 
-	first[0] = 0.0f;
-	second[0] = 0.0f;
-	now = first + 1;
-	last = second + 1;
+	work[0][0] = 0.0f;
+	work[1][0] = 0.0f;
+	now = &work[0][1];
+	last = &work[1][1];
 	function_3423b6(last, excitation - low, filter, (short)count);
 	cross = function_3425b3(target, last, (short)count);
 	best_energy = energy = function_3425b3(last, last, (short)count);
@@ -630,9 +629,9 @@ int AcbInnerLoop(const float *target, const float *excitation, const float *filt
 			best_i = i;
 			best_energy = energy;
 		}
-		swap = last;
-		last = now;
-		now = swap;
+		swap = now;
+		now = last;
+		last = swap;
 	}
 	value = best_energy > 0.0f ? best / best_energy : 0.0f;
 	better = 0;
@@ -649,20 +648,23 @@ void AcbSearchMultiCandidates(const float *target, const float *excitation, cons
 	int number, float *values)
 {
 	float scores[416];
+	const float *next;
 	int i, k, n;
 
 	{
-		float first[160];
-		float second[160];
+		float work[2][160];
 		float energy, cross;
 		float *now, *last, *swap;
 
-		now = first;
-		last = second;
+		now = work[0];
+		last = work[1];
 		function_3423b6(last, excitation - low, filter, (short)count);
 		cross = function_3425b3(target, last, (short)count);
 		energy = function_3425b3(last, last, (short)count);
-		scores[low] = energy > 0.0f ? cross / energy * cross : 0.0f;
+		if (energy > 0.0f)
+			scores[low] = cross / energy * cross;
+		else
+			scores[low] = 0.0f;
 		for (i = low + 1; i <= high; i++)
 		{
 			__asm
@@ -704,42 +706,52 @@ void AcbSearchMultiCandidates(const float *target, const float *excitation, cons
 				fstp cross
 				fstp energy
 			}
-			scores[i] = energy > 0.0f ? cross * cross / energy : 0.0f;
-			swap = last;
-			last = now;
-			now = swap;
+			if (energy > 0.0f)
+				scores[i] = (cross * cross) / energy;
+			else
+				scores[i] = 0.0f;
+			swap = now;
+			now = last;
+			last = swap;
 		}
 	}
 	{
 		float peaks[416];
 		float rising = 1.0f;
+		float *start = &peaks[low];
+		float *peak = start;
+		const float *from = &scores[low];
 
 		for (i = low; i < high; i++)
 		{
-			if (scores[i] > scores[i + 1])
+			next = from + 1;
+			if (*from > *next)
 			{
-				peaks[i] = scores[i] * rising;
+				*peak = *from * rising;
 				rising = 0.0f;
 			}
 			else
 			{
-				peaks[i] = 0.0f;
+				*peak = 0.0f;
 				rising = 1.0f;
 			}
+			peak++;
+			from = next;
 		}
-		peaks[i] = scores[i] * rising;
+		*peak = *from * rising;
 		for (i = 0; i < number; i++)
 		{
 			lags[i] = (float)low;
 			values[i] = -1.0f;
 		}
-		for (i = low; i <= high; i++)
+		peak = start;
+		for (i = low; i <= high; i++, peak++)
 		{
-			if (peaks[i] > values[number - 1])
+			if (*peak > values[number - 1])
 			{
 				for (k = 0; k < number - 1; k++)
 				{
-					if (peaks[i] > values[k])
+					if (*peak > values[k])
 						break;
 				}
 				for (n = number - 1; n > k; n--)
@@ -747,7 +759,7 @@ void AcbSearchMultiCandidates(const float *target, const float *excitation, cons
 					values[n] = values[n - 1];
 					lags[n] = lags[n - 1];
 				}
-				values[k] = peaks[i];
+				values[k] = *peak;
 				lags[k] = (float)i;
 			}
 		}
@@ -765,12 +777,12 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 	float best_lag, from, to;
 	int best, low, high, i, quarters, halves, wholes, span, phase, near_lag;
 	int length;
+	const float *current = excitation + HISTORY;
 
-	excitation += HISTORY;
 	if (again == 0)
 	{
 		length = count;
-		AcbSearchMultiCandidates(target, excitation, filter, length, (int)limits[0], (int)limits[3], candidates, 4, &score);
+		AcbSearchMultiCandidates(target, current, filter, length, (int)limits[0], (int)limits[3], candidates, 4, &score);
 		best_lag = candidates[0];
 		low = (int)limits[3];
 		high = 0;
@@ -786,7 +798,7 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 		}
 		if (low <= high)
 		{
-			AcbInterpolation(excitation, &phases[0][HISTORY], length, low, high, 0);
+			AcbInterpolation(current, &phases[0][HISTORY], length, low, high, 0);
 			for (i = 0; i < 4; i++)
 			{
 				if (candidates[i] <= limits[2] && AcbInnerLoop(target, &phases[0][HISTORY], filter, length, low, high, &score, &best))
@@ -807,13 +819,13 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 		}
 		if (low <= high)
 		{
-			AcbInterpolation(excitation, &phases[1][HISTORY], length, low, high, 1);
+			AcbInterpolation(current, &phases[1][HISTORY], length, low, high, 1);
 			for (i = 0; i < 4; i++)
 			{
 				if (candidates[i] <= limits[2] && AcbInnerLoop(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
 					best_lag = best - 0.75f;
 			}
-			AcbInterpolation(excitation, &phases[2][HISTORY], length, low, high, 2);
+			AcbInterpolation(current, &phases[2][HISTORY], length, low, high, 2);
 			for (i = 0; i < 4; i++)
 			{
 				if (candidates[i] <= limits[2] && AcbInnerLoop(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
@@ -852,14 +864,14 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 		length = count;
 		score = -1.0f;
 		best = near_lag;
-		AcbInnerLoop(target, excitation, filter, length, near_lag, (int)to, &score, &best);
+		AcbInnerLoop(target, current, filter, length, near_lag, (int)to, &score, &best);
 		best_lag = (float)best;
 		if (limits[2] - 0.5f + 0.200000003f > from)
 		{
 			low = (int)(from + 1.29999995f);
 			high = (int)(to + 0.5f);
 			high = (int)MIN((float)high, limits[2]);
-			AcbInterpolation(excitation, &phases[0][HISTORY], length, low, high, 0);
+			AcbInterpolation(current, &phases[0][HISTORY], length, low, high, 0);
 			if (AcbInnerLoop(target, &phases[0][HISTORY], filter, length, low, high, &score, &best))
 				best_lag = best - 0.5f;
 		}
@@ -868,7 +880,7 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 			low = (int)(from + 1.54999995f);
 			high = (int)(to + 0.75f);
 			high = (int)MIN((float)high, limits[1]);
-			AcbInterpolation(excitation, &phases[1][HISTORY], length, low, high, 1);
+			AcbInterpolation(current, &phases[1][HISTORY], length, low, high, 1);
 			if (AcbInnerLoop(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
 				best_lag = best - 0.75f;
 		}
@@ -877,36 +889,28 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 			low = (int)(from + 1.04999995f);
 			high = (int)(to + 0.25f);
 			high = (int)MIN((float)high, limits[1]);
-			AcbInterpolation(excitation, &phases[2][HISTORY], length, low, high, 2);
+			AcbInterpolation(current, &phases[2][HISTORY], length, low, high, 2);
 			if (AcbInnerLoop(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
 				best_lag = best - 0.25f;
 		}
 	}
 	{
 		float whole = (float)(int)(best_lag + 0.800000012f);
-		float *history;
+		const float *history;
 
 		if (whole - 0.600000024f > best_lag)
-		{
 			phase = 1;
-			history = &phases[phase][HISTORY];
-		}
 		else if (whole - 0.400000006f > best_lag)
-		{
 			phase = 0;
-			history = &phases[phase][HISTORY];
-		}
 		else if (best_lag < whole - 0.200000003f)
-		{
 			phase = 2;
-			history = &phases[phase][HISTORY];
-		}
 		else
-		{
-			history = (float *)excitation;
 			phase = 3;
-		}
-		SaveAcbExc(excitation, out, history, best_lag, length, phase);
+		if (phase == 3)
+			history = current;
+		else
+			history = &phases[phase][HISTORY];
+		SaveAcbExc(history, out, (float *)current, best_lag, length, phase);
 	}
 	*lag = best_lag;
 	GenAcbIndex(best_lag, limits, &best);

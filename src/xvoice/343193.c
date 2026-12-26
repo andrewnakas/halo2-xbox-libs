@@ -78,9 +78,9 @@ void prvStabilizeLSP_WMSP(float *lsp, dword samples_per_second, word count)
 {
 	float work[16];
 	float rate = (float)samples_per_second;
-	float distance = 0.00625f * rate;
-	float low = rate * 0.00075f;
-	float high = rate * 0.499249995f;
+	float distance = (float)(0.00625f * rate);
+	float low = (float)((float)rate * 0.00075f);
+	float high = (rate) * 0.499249995f;
 	float value;
 	short i, j;
 	word order = MIN(MAX(count, 1), 16);
@@ -633,7 +633,12 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 				other_pitch = sub[0].candidates[best];
 				other_value = sub[0].candidate_values[best];
 			}
-			else if (next_best < 0)
+			else if (next_best >= 0)
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+			else
 			{
 				other_pitch = sub[0].candidates[last_second];
 				other_value = sub[0].candidate_values[last_second];
@@ -650,11 +655,6 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 						other_value = value;
 					}
 				}
-			}
-			else
-			{
-				other_pitch = sub[0].candidates[next_best];
-				other_value = sub[0].candidate_values[next_best];
 			}
 		}
 	}
@@ -705,7 +705,17 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 		{
 			pitch = sub[0].candidates[last_best];
 			value = sub[0].candidate_values[last_best];
-			if (next_best == best || next_best == last_second || next_best == second)
+			if (next_best == best)
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+			else if (next_best == last_second)
+			{
+				other_pitch = sub[0].candidates[next_best];
+				other_value = sub[0].candidate_values[next_best];
+			}
+			else if (next_best == second)
 			{
 				other_pitch = sub[0].candidates[next_best];
 				other_value = sub[0].candidate_values[next_best];

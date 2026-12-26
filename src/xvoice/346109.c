@@ -41,7 +41,7 @@ void prvSpeechFramePostFilter(s_wmav_decoder *decoder, const float *in, short fr
 void prvDecodeAcbIndex(short index, const short *ranges, float *pitch);
 void prvAcbDecoder(float *excitation, word count, float *out, float pitch);
 void prvPulseFCBDec(word bits, word count, float *out, const short *codes);
-void prvAWFCBDec(word part, int windows, word width, float *out, const short *codes, short count, word first, word samples, word pitch, int *,
+void prvAWFCBDec(word part, int windows, word width, float *out, const short *codes, short count, word first, word samples, word pitch, short *,
 	word empty);
 short prvGenerateRandomNum(word seed, word part, word count);
 
@@ -266,7 +266,7 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 	float fresh[0xa0];
 	float lsp[16];
 	float filter[16];
-	int unused;
+	short unused;
 	float energy;
 	int last;
 	word i;
@@ -281,15 +281,15 @@ HRESULT prvExcDecSpeechFrame(s_wmav_decoder *decoder)
 	float *speech = speech_buffer + 16;
 	word position;
 	float *excitation;
-	short codes[10];
+	short codes[9];
 	float pitch;
 	short index;
 	float old_gain;
 	float gain;
 	HRESULT result;
 
-	old_gain = 0.0f;
 	pitch = 0.0f;
+	old_gain = 0.0f;
 	gain = 0.0f;
 	last = 0;
 	frame = decoder->field_d8;

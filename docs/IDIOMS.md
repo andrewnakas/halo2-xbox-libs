@@ -516,3 +516,31 @@
 - /O2: `mov edi,0x4000` behind the loop guard, `add edi,step` at the loop's head, uses `[edi-0x3e00]` and `[edi+half]` = the variable starts at 0 and `(position + 0x4000) >> 15` is written at each use; a variable that starts at 0x4000 is set before the guard (356040).
 - /O2: returns that ours copies behind every `break` of a `do .. while (i >= 0 && count < 5)`, retail has once = `while (count < 5) { .. if (i < 0) break; }` (3562b0).
 - /O2: an `int` parameter of a `static` function that retail pushes and ours passes in ebx, which also turns the registers of the caller = a structure with one member, by value (3564c0).
+- `add r, -K` with a large K where ours has `sub r, K` = a store stands between the load of the value and the subtraction: `e.time = time; e.size = n; e.time = (e.time - K) * 200;` (3dc757; about 90 other spellings gave `sub`).
+- Two registers swapped in a value that is tested and then used (`x = a - b + c; test; jle; sub [m],x`) = no variable in front of the test, the expression is written twice: `if ((long)(end - first(p)) > 0) { dword n = end - first(p); ... }` (3dd418, 3dd4ca, 3de6a1).
+- `test eax,eax; jne` directly behind a search loop although the loop just proved it, ours jumps past it = the assignment stands in the condition with a comma: `while (p = previous(p), p != 0 && p->end != x) ;` (3dd418, 3dd4ca).
+- A loop entered by a `jmp` to its test, all parameters loaded in front of it = the loop works on copies of the parameters, `const byte *at = start; dword left = size;` (3dd22b).
+- `push [edx]` for an argument whose value is in a register already = the parameter is a structure of 4 bytes by value (3dc970 as called in 3dcb0b, 3dcd20). The other way round, a plain dword converted by a constructor (`push ecx; mov eax,esp`)
+  spoils more than its own place: callee-saved registers are pushed at the top and the first of equal returns is not kept (3df3b2: 60 rows to 7 with a variable of the structure's type).
+- Addresses copied as structures, `s_ip_address to = ip->destination;`, not as `.value`, in front of the other locals: loaded into registers in this order even if used once (3df8d3).
+- `(address & 0xff) == 0` and `(byte)address == 0` differ: with the cast the compiler folds the test on paths where the value is a known constant and jumps past it (3df3b2: `test cl,cl` kept behind `cmp ecx,-1`).
+- A zero register for the whole function and no ebp frame, retail the other way round: write one flag test as a bit, `!((flags >> 24) & 1)` for `!(flags & 0x1000000)` (3dd914: 32 rows to 0).
+- `movzx eax,byte [m]; cmp eax,3; jb; cmp eax,4; jbe` = `dword state = x->state; switch (state)`; a switch on the byte itself compares `al`, a cast changes nothing (3ddca2, 3de405).
+- Stores to a local that is never read (`and [ebp+c],0 ... mov [ebp+c],1`) = its test has nothing behind it, `if (!found) return;` at the end (3df8d3).
+- `lea ecx,[eax+K]; mov edx,[ecx]` for a member read once = it goes by reference into an inlined comparison, `is_before(start, x->next) ? x->next : start` with `const dword &b` (3dd1d2).
+- `cmp a,b; ja` to an error block in the middle that also serves later tests: ours keeps the last `return K;`, retail the first: `(a != 0 || b != 0) && (a == 0 || b == 0)` in place of two nested tests (3df61c).
+- ml.exe has no way to write `[esi + 0]` with a displacement byte (`0f 18 46 00`), whatever stands for the zero (3dfe90).
+- `jmp L; top: ..; L: cmp [count],0; jne top` (one test, at the foot) where ours tests once more in front of the loop = the pointer that moves is a local set before the loop, `const char *at = text;`; a parameter moved in the loop is loaded behind that first test (3ca38e).
+- `test; jne L; fail; or eax,-1; jmp end; L: push ebx; push esi; push edi` where ours pushes some of them in front of the `jne` = everything behind the first test is a `__forceinline` function, `if (depth-- == 0) {..; return -1;} return read_parts(..);` (3cb9cd).
+- `mov esi,[p]` with a parameter that makes no sense there = a local that gets no value on this path (a bug in the source); its home is the slot of that parameter (36c651).
+- Two spilled registers loaded again in the other order behind a join, nothing else wrong: the order hangs on the members declared in the class, not on the function; one more inline helper in the class turned it (3c8ab3).
+- A pointer with too low a priority in a short function: write the failure call out at every exit, `{ set_error(p, E); return 0; }`, instead of `goto failed` (3caacd: 18 rows, 3cb105: 44 rows); the copies are merged again.
+- `mov ecx,[p+14]; mov edx,[p+10]; add ecx,edx; mov [slot],ecx` for the end of a buffer = no variable: `p->at + 1 > p->buffer + p->size` is written at every check, the compiler shares the sum (3caca7).
+- `r = end - 6` made twice by `add r,-6` where ours shares it or folds it into `data + size - 6` = one of the uses has another type, `(byte *)((dword)end - 6)` (3cc057).
+- A member read again (`cmp edi,[p->x]`, or its register kept) although a local holds it: the source names the member in one of the later tests; it decides which value gets the scratch registers (3cc057: 14 rows).
+- `if (a & 3) ; else if (a & 0x700) ; else return E;` (empty statements) puts `return E` at the end of the function; `if (!(..) && !(..)) return E;` leaves it in place (3cb028).
+- `mov [slot],K` for the shift of a loop, spilled and loaded at the loop's head behind a `jmp` = the count has a name set before the loop, `dword shift = 8 - bit;` (3ca13c: 18 rows).
+- Of two locals loaded first, `mov ecx,[a]; mov al,[b]; mov [slot],ecx`: the one that gets the register (al) is initialised FIRST in the source, the one that lives in memory second (3cc4f2).
+- Float code, the reason behind the line on parentheses: each pair around a float expression, and each `(float)` that changes nothing, leaves a node without an instruction (`op269` in `./xl trace FILE VA --order`). The scheduler works in
+  windows of 81 nodes and these count, so one pair more or less, far above, moves the window's edge and with it one integer load or `fstp st(0)`. Equal code with a few instructions one or two places off = count what the edge needs
+  and take or give that many pairs: `(s) * 0.5f` for `((s) * (0.5f))` in five of eight lines and a product in parentheses in the inline table look-up (391a77: 12 rows to 0).

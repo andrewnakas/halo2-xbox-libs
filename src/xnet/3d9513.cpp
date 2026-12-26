@@ -1513,10 +1513,11 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 					return;
 				left = rest;
 				option = message->data;
+				byte *out;
 				if (unknown)
 				{
 					byte *data = message->data;
-					byte *out = data;
+					out = data;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1530,11 +1531,14 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 					}
 					link_state |= 0x20000;
 					function_3da1ad(protocol, 4, message->id, data, out - data, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+					if (*state == 3)
+						*state = 1;
+					return;
 				}
 				else
 				{
 					byte answer[0x1c];
-					byte *out = answer;
+					out = answer;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -1549,9 +1553,9 @@ next:
 					}
 					link_state |= 0x10000;
 					function_3da1ad(protocol, 3, message->id, answer, out - answer, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+					if (*state == 3)
+						*state = 1;
 				}
-				if (*state == 3)
-					*state = 1;
 			}
 		}
 		else

@@ -7,8 +7,14 @@
 int s_miniport::function_3fe005()
 {
 	KeInitializeDpc((PKDPC)deferred_call, (PKDEFERRED_ROUTINE)function_3febe0, this);
-	initialize_event(event_1a4);
-	initialize_event(event_194);
+	event_1a4.type = 0;
+	event_1a4.size = sizeof(s_event) / 4;
+	event_1a4.signaled = 1;
+	event_1a4.waiting.next = event_1a4.waiting.previous = &event_1a4.waiting;
+	event_194.type = 0;
+	event_194.size = sizeof(s_event) / 4;
+	event_194.signaled = 1;
+	event_194.waiting.next = event_194.waiting.previous = &event_194.waiting;
 	if (!function_3fe165())
 		return 0;
 	if (!function_3fe190())
@@ -38,7 +44,9 @@ int s_miniport::function_3fe005()
 	((byte *)&value)[3] |= 0x1f;
 	HalReadWritePCISpace(1, 0, 0x4c, &value, 4, 1);
 	interrupts_enabled = 1;
-	return function_3fe254() != 0;
+	if (!function_3fe254())
+		return 0;
+	return 1;
 }
 
 int s_miniport::function_3fe165()
@@ -146,14 +154,12 @@ int s_miniport::function_3fe374(dword handle, dword kind, dword address, dword l
 	dword base = 0;
 	dword place = 0;
 	function_3fe32d(address, &base, &place, 0);
-	dword value = base;
+	dword value = base | 3;
 	dword instance = next_instance++;
-	value |= 3;
-	dword type;
+	dword type = 2;
 	switch (kind)
 	{
 	case 2:
-		type = 2;
 		break;
 	case 3:
 		type = 3;
@@ -238,10 +244,9 @@ void s_miniport::function_3fe4cb()
 	{
 		if (field_108[0] != 0)
 		{
-			volatile dword *context = (volatile dword *)((byte *)registers + offset + field_128);
-			dword value = context[0];
-			context[1] = value;
-			((volatile dword *)((byte *)registers + offset + field_128))[4] = 0;
+			dword value = REGISTER((byte *)registers + offset, field_128);
+			REGISTER((byte *)registers + offset, field_128 + 4) = value;
+			REGISTER((byte *)registers + offset, field_128 + 0x10) = 0;
 		}
 	}
 	REGISTER(registers, 0x3250) = c;
@@ -278,8 +283,11 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 		REGISTER(slot, 0x100248) = pitch;
 		REGISTER(slot, 0x400904) = last;
 		REGISTER(slot, 0x400908) = pitch;
-		dword value = second_bank ? memory | 3 : memory | 1;
-		*second = value;
+		dword value;
+		if (second_bank)
+			*second = value = memory | 3;
+		else
+			*second = value = memory | 1;
 		*first = value;
 		REGISTER(registers, 0x400750) = address_a;
 		REGISTER(registers, 0x400754) = value;
@@ -288,7 +296,8 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 		REGISTER(registers, 0x400750) = address_c;
 		REGISTER(registers, 0x400754) = pitch;
 	}
-	while (*first != *second || READ(slot, 0x100248) != READ(slot, 0x400908) || ((READ(slot, 0x100244) ^ READ(slot, 0x400904)) & 0xffffc000));
+	while (READ(registers, 0x100240 + index * 16) != READ(registers, 0x400900 + index * 16) || READ(registers, 0x100248 + index * 16) != READ(registers, 0x400908 + index * 16) ||
+		((READ(registers, 0x100244 + index * 16) ^ READ(registers, 0x400904 + index * 16)) & 0xffffc000));
 	if (flags & 0x80000000)
 	{
 		dword value = start >> 2 | 0x80000000;
@@ -332,16 +341,16 @@ int s_miniport::function_3fe86a(dword index, dword offset)
 	do
 	{
 		function_4022b8();
-		*first = 0;
-		*second = 0;
+		REGISTER(registers, 0x100240 + index * 16) = 0;
+		REGISTER(registers, 0x400900 + index * 16) = 0;
 		REGISTER(registers, 0x400750) = address;
 		REGISTER(registers, 0x400754) = 0;
 	}
-	while (*first != *second);
-	address = index * 4 + 0x90 & 0x1ffc | 0xea0000;
+	while (READ(registers, 0x100240 + index * 16) != READ(registers, 0x400900 + index * 16));
+	dword address_2 = index * 4 + 0x90 & 0x1ffc | 0xea0000;
 	REGISTER(registers, 0x100300 + index * 4) = 0;
 	REGISTER(registers, 0x400980 + index * 4) = 0;
-	REGISTER(registers, 0x400750) = address;
+	REGISTER(registers, 0x400750) = address_2;
 	REGISTER(registers, 0x400754) = 0;
 	if (offset != 0)
 	{
@@ -363,30 +372,25 @@ void s_miniport::function_3fe927(dword *saved)
 		;
 }
 
-__forceinline qword chip_time(s_registers *registers)
-{
-	dword high = REGISTER(registers, 0x9410);
-	dword low = REGISTER(registers, 0x9400);
-	high = REGISTER(registers, 0x9410);
-	return (qword)high << 32 | low;
-}
-
 void s_miniport::function_3fe98d(qword time, dword absolute)
 {
 	s_registers *registers = this->registers;
 	dword slot = 0;
+	qword value;
 	if (absolute)
 	{
 		if (user_alarm == 0)
 			slot = 1;
+		value = time;
 	}
 	else
 	{
-		slot = user_alarm != 0 ? 1 : 0;
+		if (user_alarm != 0)
+			slot = 1;
 		user_alarm = slot;
-		time += chip_time(registers);
+		value = chip_time(registers) + time;
 	}
-	alarms[slot] = time;
+	alarms[slot] = value;
 	if ((alarms[0] < alarms[1] || alarms[1] == 0) && alarms[0] != 0)
 		next_alarm = 0;
 	else

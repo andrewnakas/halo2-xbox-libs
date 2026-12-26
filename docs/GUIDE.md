@@ -51,6 +51,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
   kernel API names are fine for the functions that are imported or already named. Describe what code does.
 - No `_emit`, no `db`, no naked/inline-assembly copy of code a compiler made. Real hand-written assembly in retail (string
   and 64-bit helpers of libcmt, MMX/SSE kernels) may be written as assembly: mark it `// @asm 0xVA` above the function.
+- `db` for an instruction is allowed in one case only: an encoding that no assembler here writes, inside a macro that says so (prefetch_near in
+  src/xnet/3dfe80.asm); ask the coordinator first.
 - Code of another compiler (Intel's: `mov ebx,esp; and esp,-16` frames, its own fillers) cannot come from any source here: write it as MASM and
   mark it `; @asm 0xVA intel`, with the evidence in the file's head comment. It is counted apart from hand-written assembly.
 - Prefer structs with named or `field_1c` members over raw offset casts; a raw cast is fine where the type is unknown.

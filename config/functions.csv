@@ -141,8 +141,7 @@ va,size,owner,name,row
 002d4def,28,xdk:xapilib,,002d4def
 002d4e0b,478,xdk:xapilib,_RtlFreeHeap@12,002d4e0b
 002d4fe9,22,xdk:xapilib,,002d4fe9
-002d4fff,1816,xdk:xapilib,_RtlReAllocateHeap@16,002d4fff
-002d5717,22,xdk:xapilib,,002d5717
+002d4fff,1838,xdk:xapilib,_RtlReAllocateHeap@16,002d4fff
 002d572d,103,xdk:xapilib,_XGetSectionHandleA@4,002d572d
 002d5794,33,xdk:xapilib,_XLoadSectionByHandle@4,002d5794
 002d57b5,30,xdk:xapilib,_XFreeSectionByHandle@4,002d57b5

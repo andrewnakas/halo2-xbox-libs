@@ -1,6 +1,6 @@
 // Direct3D runtime: public functions that retail holds only in line in the game's functions, so they have no address of their own. They matter to
 // the link with the game (tools/gamelink.py): their bodies give the library's inner functions the callers and the register conventions of retail.
-// @flags /O2 /Ob1 /Gz
+// @flags /O2 /Gz
 #include "d3d8_lib.h"
 
 struct s_locked { dword pitch; void *bits; };
@@ -34,7 +34,7 @@ void __stdcall Direct3D_SetPushBufferSize(dword size, dword segment)
 	data_408648 = segment;
 }
 
-__forceinline dword __stdcall D3DDevice_Release()
+dword __stdcall D3DDevice_Release()
 {
 	s_device *device = data_407488;
 	dword count = device->field_938;
@@ -137,7 +137,7 @@ void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dwo
 		device->put = push + 3;
 }
 
-__forceinline void __stdcall D3DDevice_SetFlickerFilter(dword value)
+void __stdcall D3DDevice_SetFlickerFilter(dword value)
 {
 	if (data_408640 == 0 || data_408638 != value)
 	{
@@ -147,7 +147,7 @@ __forceinline void __stdcall D3DDevice_SetFlickerFilter(dword value)
 	}
 }
 
-__forceinline void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
+void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 {
 	s_device *device = data_407488;
 	s_miniport *miniport = &device->miniport;
@@ -161,7 +161,7 @@ __forceinline void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ram
 	}
 }
 
-__forceinline HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
+HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 {
 	s_surface *surface = data_407488->depth_buffer;
 	if (surface == 0)
@@ -174,21 +174,21 @@ __forceinline HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **res
 	return 0;
 }
 
-__forceinline void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
+void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
 	s_surface *surface = index == -1 ? data_407488->front_buffer : data_407488->back_buffer;
 	function_3fb600(surface);
 	*result = surface;
 }
 
-__forceinline s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
+s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 {
 	s_surface *surface = index == -1 ? data_407488->front_buffer : data_407488->back_buffer;
 	function_3fb600(surface);
 	return surface;
 }
 
-__forceinline s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
+s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
 	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), 0x64800000);
 	if (palette == 0)
@@ -205,7 +205,7 @@ __forceinline s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 	return palette;
 }
 
-__forceinline s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
+s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
 {
 	dword format_bits, size;
 	dword bytes = function_3fde00(width, height, depth, levels, format, 0, type == 5, type == 4, &format_bits, &size);
@@ -233,7 +233,7 @@ void __stdcall D3DResource_BlockUntilNotBusy(s_resource *resource)
 	function_3fad50(resource);
 }
 
-__forceinline void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description)
+void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description)
 {
 	function_3fdb20(surface, 0, description);
 }
@@ -251,7 +251,7 @@ __forceinline void lock_level(s_surface *surface, dword face, dword level, s_loc
 	locked->pitch = pitch;
 }
 
-__forceinline void __stdcall D3DSurface_LockRect(s_surface *surface, s_locked *locked, const s_rectangle *rectangle, dword flags)
+void __stdcall D3DSurface_LockRect(s_surface *surface, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(surface, 0, 0, locked, flags);
 }
@@ -260,7 +260,7 @@ void __stdcall D3DSurface_UnlockRect(s_surface *surface)
 {
 }
 
-__forceinline void __stdcall D3DTexture_LockRect(s_surface *texture, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
+void __stdcall D3DTexture_LockRect(s_surface *texture, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, 0, level, locked, flags);
 }
@@ -269,7 +269,7 @@ void __stdcall D3DTexture_UnlockRect(s_surface *texture, dword level)
 {
 }
 
-__forceinline void __stdcall D3DCubeTexture_LockRect(s_surface *texture, dword face, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
+void __stdcall D3DCubeTexture_LockRect(s_surface *texture, dword face, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, face, level, locked, flags);
 }
@@ -278,7 +278,7 @@ void __stdcall D3DCubeTexture_UnlockRect(s_surface *texture, dword face, dword l
 {
 }
 
-__forceinline void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
+void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
 {
 	if (!(flags & 0x20))
 		D3DResource_BlockUntilNotBusy(texture);
@@ -296,7 +296,7 @@ void __stdcall D3DVolumeTexture_UnlockBox(s_surface *texture, dword level)
 {
 }
 
-__forceinline s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level)
+s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level)
 {
 	dword bits, pitch, bytes, format, size;
 	function_3fdbc0(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
@@ -321,63 +321,41 @@ namespace D3D
 {
 	struct CDevice { void LazySetStateVB(dword base); };
 
-	__forceinline volatile dword *__stdcall MakeRequestedSpace(dword wanted, dword size)
+	volatile dword *__stdcall MakeRequestedSpace(dword wanted, dword size)
 	{
 		return function_3faae0(wanted, size);
 	}
 
-	__forceinline dword __stdcall SetFence(dword flags)
+	dword __stdcall SetFence(dword flags)
 	{
 		return function_3fa680(flags);
 	}
 
-	__forceinline void __stdcall BlockOnResource(D3DResource *resource)
+	void __stdcall BlockOnResource(D3DResource *resource)
 	{
 		function_3fad50((s_resource *)resource);
 	}
 
-	__forceinline void CDevice::LazySetStateVB(dword base)
+	void CDevice::LazySetStateVB(dword base)
 	{
 		function_401030((s_device *)this, base);
 	}
 
 	namespace PixelJar
 	{
-		__forceinline void __stdcall FindSurfaceWithinTexture(D3DPixelContainer *surface, _D3DCUBEMAP_FACES face, unsigned level, byte **bits, dword *pitch, dword *bytes, dword *format, dword *size)
+		void __stdcall FindSurfaceWithinTexture(D3DPixelContainer *surface, _D3DCUBEMAP_FACES face, unsigned level, byte **bits, dword *pitch, dword *bytes, dword *format, dword *size)
 		{
 			function_3fdbc0((const s_surface *)surface, face, level, (dword *)bits, pitch, bytes, format, size);
 		}
 	}
 }
 
-__forceinline dword *__stdcall MakeRequestedSpace(dword size, dword wanted)
+dword *__stdcall MakeRequestedSpace(dword size, dword wanted)
 {
 	return (dword *)function_3faae0(wanted, size);
 }
 
-__forceinline void __cdecl LazySetState()
+void __cdecl LazySetState()
 {
 	function_400fa0();
-}
-
-// The linker starts its walk through the calls at the last function of the last object. It has to reach the wait for a time (3fa970) before the
-// other two functions of the push buffer's call cycle, as in retail: this function stands last.
-extern "C" void __stdcall D3DPalette_Unlock(s_resource *palette)
-{
-}
-
-extern "C" dword *__stdcall D3DPalette_Lock2(s_resource *palette, dword flags)
-{
-	if (!(flags & 0x20))
-	{
-		s_device *device = data_407488;
-		if (device != 0)
-		{
-			if (palette->common & 0x780000)
-				function_3fa970(device->time, 2);
-			else if (palette->lock != 0)
-				function_3fa970(palette->lock, 0x10);
-		}
-	}
-	return (dword *)(palette->data | 0x80000000);
 }

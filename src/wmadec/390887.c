@@ -54,7 +54,7 @@ __forceinline float get_root(float x)
 {
 	long bits = *(long *)&x;
 
-	return data_55f560[(bits >> 11) & 0xfff] * data_55f160[(bits >> 23) & 0xff];
+	return TIMES(data_55f560[(bits >> 11) & 0xfff], data_55f160[(bits >> 23) & 0xff]);
 }
 
 // the next number of a random sequence
@@ -807,16 +807,16 @@ void __stdcall function_391a77(long i, const float *filter, float *to, long n, f
 	k = filter[6] + filter[7];
 	l = filter[6] - filter[7];
 
-	real = TIMES(k + g + c + a, 0.5f);
-	imaginary = TIMES((float)(l + h + d + b), 0.5f);
+	real = (k + g + c + a) * 0.5f;
+	imaginary = (l + h + d + b) * 0.5f;
 	to[i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
 	real = TIMES(b - c - h + k, 0.5f);
 	imaginary = TIMES(d + a - g - l, 0.5f);
 	to[n - i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
-	real = TIMES(k - (c + b) + h, 0.5f);
-	imaginary = TIMES(a - d - g + l, 0.5f);
+	real = (k - (c + b) + h) * 0.5f;
+	imaginary = (a - d - g + l) * 0.5f;
 	to[n + i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
-	imaginary = TIMES((float)(h - d + b) - l, 0.5f);
+	imaginary = (h - d + b - l) * 0.5f;
 	last = TIMES(c - a - g + k, 0.5f);
 	to[n * 2 - i] = get_root(TIMES(last, last) + TIMES(imaginary, imaginary));
 }

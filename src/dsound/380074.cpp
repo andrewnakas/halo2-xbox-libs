@@ -167,8 +167,13 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 	{
 		for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 		{
-			if (!range->references && range->count >= count && (!found || range->count < found->count))
-				found = range;
+			if (!range->references && range->count >= count)
+			{
+				if (!found)
+					found = range;
+				else if (range->count < found->count)
+					found = range;
+			}
 		}
 		if (found)
 		{
@@ -186,8 +191,7 @@ s_pages *c_page_pool::function_380327(dword base, word count)
 				largest = 0;
 				for (range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 				{
-					s_pages *best = largest;
-					if (!range->references && (!best || range->count > best->count))
+					if (!range->references && (!largest || range->count > largest->count))
 						largest = range;
 				}
 			}

@@ -222,7 +222,7 @@ void __stdcall function_3fa970(dword time, dword flags)
 				goto spin;
 		}
 		push_dword *push = fence->push;
-		device->miniport.event_1a4[1] = 0;
+		device->miniport.event_1a4.signaled = 0;
 		if (!(flags & 8))
 		{
 			push[4] = 0x40110;
@@ -242,7 +242,7 @@ void __stdcall function_3fa970(dword time, dword flags)
 		}
 		else
 		{
-			while (KeWaitForSingleObject(device->miniport.event_1a4, (KWAIT_REASON)6, 1, 0, 0) != 0)
+			while (KeWaitForSingleObject(&device->miniport.event_1a4, (KWAIT_REASON)6, 1, 0, 0) != 0)
 				;
 			return;
 		}

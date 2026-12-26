@@ -35,7 +35,6 @@ enum
 	k_neighbour_known = 1,
 	k_neighbour_silent = 2,
 	k_neighbour_asked = 3,
-	k_answer_now = 0x20000,           // added to s_socket::unanswered
 };
 
 __forceinline dword raw_size(const s_packet *packet)
@@ -126,9 +125,9 @@ void c_stack::function_3dc757(s_packet *packet, long)
 	dword size = raw_size(packet);
 	dword capacity = ring.size - sizeof(ring);
 	s_capture_entry entry;
+	entry.time = time;
 	entry.size = size + sizeof(entry);
-	dword ticks = time - 0x69780;
-	entry.time = ticks * 200;
+	entry.time = (entry.time - 0x69780) * 200;   // milliseconds since the start
 	entry.time -= last_tick_count;
 	entry.time += KeTickCount;
 	while (ring.free < entry.size)
@@ -321,23 +320,23 @@ void c_stack::function_3dcb0b(s_packet *packet)
 	}
 	if (address.value != 0 && mask != 0)
 	{
-	if (sender->value != 0 && sender->value != address.value && sender->value != target->value)
-	{
-		s_stack_entry *entry = function_3dc970(*sender, target->value == address.value);
-		if (entry != 0)
+		if (sender->value != 0 && sender->value != address.value && sender->value != target->value)
 		{
-			entry->state = k_neighbour_known;
-			entry->time = function_3cff61(&neighbour_timer, parameters.neighbour_minutes * 300);
-			entry->mac = *sender_mac;
-			if (entry->waiting.head != 0)
+			s_stack_entry *entry = function_3dc970(*sender, target->value == address.value);
+			if (entry != 0)
 			{
-				output.function_3d057e(&entry->waiting);
-				function_3dc73f();
+				entry->state = k_neighbour_known;
+				entry->time = function_3cff61(&neighbour_timer, parameters.neighbour_minutes * 300);
+				entry->mac = *sender_mac;
+				if (entry->waiting.head != 0)
+				{
+					output.function_3d057e(&entry->waiting);
+					function_3dc73f();
+				}
 			}
 		}
-	}
-	if (message->operation == k_arp_question && target->value == address.value)
-		function_3dc8b9(k_arp_answer, address, sender->value, sender_mac);
+		if (message->operation == k_arp_question && target->value == address.value)
+			function_3dc8b9(k_arp_answer, address, sender->value, sender_mac);
 	}
 }
 
@@ -456,8 +455,7 @@ release:
 			neighbour = function_3dc970(hop, 2);
 			if (neighbour == 0)
 				(this->*packet->release)(packet);
-			else
-			if (neighbour->state == k_neighbour_known)
+			else if (neighbour->state == k_neighbour_known)
 				function_3dccd9(packet, &neighbour->mac);
 			else if (neighbour->state == k_neighbour_silent)
 				goto release;
