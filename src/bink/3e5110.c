@@ -881,13 +881,29 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	((u32 *)(to))[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first); \
 	((u32 *)(to))[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first)
 
+#define GET_FLAG(value) \
+	if (left != 0) \
+	{ \
+		value = bits & 1; \
+		bits >>= 1; \
+		left--; \
+	} \
+	else \
+	{ \
+		u32 next = *from; \
+		from++; \
+		value = next & 1; \
+		bits = next >> 1; \
+		left = 31; \
+	}
+
 // fills the local array `pixels` along one of the orders: runs of one color, or that many different ones
 #define READ_RUNS \
 	{ \
 		i = 0; \
 		do \
 		{ \
-			BITS_GET_1(value); \
+			GET_FLAG(value); \
 			if (value) \
 			{ \
 				u8 color = *colors.read++; \
@@ -917,18 +933,18 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 	s_bits stream;
 	read_colors read_color_row;
 	u32 row_end, mask_pitch, half, x, y, left, unchanged, value;
-	s32 i, count;
+	s32 j, i, count;
 	const u8 *moved, *from;
 	u8 *to, *mask;
 
-	x = 0;
-	BITS_START(stream, data);
-	row_end = pitch * 8 - width;
-	to = to_start;
-	from = from_start;
 	mask = mask_start;
-	mask_pitch = pitch / (16 / step);
 	unchanged = 0;
+	to = to_start;
+	row_end = pitch * 8 - width;
+	x = 0;
+	mask_pitch = pitch / (16 / step);
+	BITS_START(stream, data);
+	from = from_start;
 	read_color_row = read_signed_colors_3e5b00;
 	if (!(flags & 0x8000))
 		read_color_row = read_colors_3e5dd0;
@@ -989,7 +1005,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						line = to;
 						line_2 = to + pitch;
 						in = (const u16 *)pixels;
-						for (i = 0; i < 8; i++)
+						for (j = 0; j < 8; j++)
 						{
 							value = in[0];
 							value = TWICE(value);
@@ -1028,7 +1044,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						value = *colors.read++;
 						FOUR_TIMES(value);
 						line = to;
-						for (i = 0; i < 8; i++)
+						for (j = 0; j < 8; j++)
 						{
 						line_2 = line + pitch;
 						FILL_16(line, value);
@@ -1050,7 +1066,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						second |= second << 16;
 						line = to;
 						line_2 = line + pitch;
-						for (i = 0; i < 8; i++)
+						for (j = 0; j < 8; j++)
 						{
 							bits = *patterns.read++;
 							value = (data_43bf10[bits & 3] & second) | (data_43bf20[bits & 3] & first);
@@ -1078,7 +1094,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 
 						if ((u32)colors.read & 3)
 						{
-							for (i = 0; i < 8; i++)
+							for (j = 0; j < 8; j++)
 							{
 								GET_TWICE(value, colors.read, 0);
 								((u32 *)line)[0] = value;
@@ -1099,7 +1115,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						}
 						else
 						{
-							for (i = 0; i < 8; i++)
+							for (j = 0; j < 8; j++)
 							{
 								value = ((u16 *)colors.read)[0];
 								value = TWICE(value);
@@ -1126,9 +1142,9 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 					}
 					}
 				}
+				to += 8;
 				from += 8;
 				left -= 8;
-				to += 8;
 				mask[x >> 1] = 1;
 				x += step;
 				mask[x >> 1] = 1;
@@ -1175,7 +1191,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				mask[x >> 1] = 1;
 				FOUR_TIMES(value);
 				line = to;
-				for (i = 0; i < 4; i++)
+				for (j = 0; j < 4; j++)
 				{
 				line_2 = line + pitch;
 				FILL_8(line, value);
@@ -1205,7 +1221,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				FOUR_TIMES(first);
 				FOUR_TIMES(second);
 				line = to;
-				for (i = 0; i < 4; i++)
+				for (j = 0; j < 4; j++)
 				{
 				bits = *patterns.read++;
 				line_2 = line + pitch;

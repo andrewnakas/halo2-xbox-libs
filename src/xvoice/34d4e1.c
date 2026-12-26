@@ -17,13 +17,13 @@ extern const s_mode_row data_4310f0[18];
 
 word prvSelectWinner(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav_mode_choice *choice)
 {
+	short i;
 	short tested = 0;
 	short last = 0;
 	short result, best, cheapest;
 	short least;
 	float most;
 	float *ratio;
-	short i;
 
 	for (i = 0; i < choice->count; i++)
 	{
@@ -82,7 +82,13 @@ int prvContinueTesting(s_wmav_encoder *encoder, word tried, s_wmav_search **sear
 		if (searches[0]->field_198c > encoder->field_472c)
 			choice->count = 1;
 	}
-	return tried != choice->count - 1;
+	{
+		int more = 0;
+
+		if (tried != choice->count - 1)
+			more = 1;
+		return more;
+	}
 }
 
 void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)

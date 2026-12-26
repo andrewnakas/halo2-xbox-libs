@@ -12,9 +12,13 @@ R, F = xl.find(o, text)
 if va not in F:
     sys.exit('no such function in the file')
 sym = F[va][0]['name']
+if sym.startswith('_'):  # the tracer names C functions without the decoration
+    sym = re.sub(r'@\d+$', '', sym[1:])
 d = os.path.join(image.ROOT, 'build', f'trace_{os.getpid()}')
 os.makedirs(d, exist_ok=True)
 fl = [x for x in cc.flags_of(text) if not x.startswith('/GL')]
+if not any(x in ('/Gr', '/Gz', '/Gd') for x in fl):
+    fl.append('/Gd')  # the tracer's own default is fastcall
 ext = os.path.splitext(path)[1]
 src = os.path.join(d, 't.cpp')
 with open(src, 'wb') as f:

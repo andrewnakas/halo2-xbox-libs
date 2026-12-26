@@ -143,8 +143,8 @@ long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long fl
 	s_packet *packet = function_3d0732('nTEN', flags, size, open_size, sizeof(s_packet), &c_stack::function_3df850);
 	if (packet == 0)
 		return NET_ERROR(k_error_no_buffers);
-	packet->socket = socket;
 	packet->data_size = request->size;
+	packet->socket = socket;
 	packet->references = 2;
 	packet->function_3d040e(socket->port, port);
 	if (size > 0)
