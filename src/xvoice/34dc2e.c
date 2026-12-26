@@ -50,7 +50,7 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 	float plain_buffer[176];
 	float synthesis[160];
 	float windowed[160];
-	float ringing[160];
+	float ringing_buffer[176];
 	float code[160];
 	float goal[160];
 	float pitch_code[160];
@@ -61,10 +61,11 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 	short starts[8];
 	short counts[8];
 	float *plain = plain_buffer + 16;
+	float *ringing = ringing_buffer + 16;
 	float *impulse = impulse_buffer + 16;
 	float limits[4];
 	float pitch_gain = 0.0f, gain = 0.0f, noise = 0.0f, signal = 0.0f, energy = 0.0f, factor = 1.0f;
-	float lag, step, predicted, size, error, spare;
+	float lag, step, predicted, size, error, spare, cross;
 	float *excitation, *out;
 	const float *weighted_target;
 	const float *filter, *formant;
@@ -140,7 +141,8 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 				float_copy_WMSP(excitation, pitch_code, count);
 			function_3423b6(filtered, pitch_code, impulse, count);
 			energy = function_3425b3(filtered, filtered, count);
-			get_acbgain(energy, function_3425b3(target, filtered, count), &pitch_gain);
+			cross = function_3425b3(target, filtered, count);
+			get_acbgain(energy, cross, &pitch_gain);
 			SpType_muladd(filtered, -pitch_gain, target, target, count);
 			break;
 		case 2:
@@ -152,7 +154,8 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 			search->field_143cs[i] = (word)lag;
 			function_3423b6(filtered, pitch_code, impulse, count);
 			energy = function_3425b3(filtered, filtered, count);
-			get_acbgain(energy, function_3425b3(target, filtered, count), &pitch_gain);
+			cross = function_3425b3(target, filtered, count);
+			get_acbgain(energy, cross, &pitch_gain);
 			SpType_muladd(filtered, -pitch_gain, target, target, count);
 			if (i == 0)
 				InsertBits(search->packet, &code_index, 0, codes - 1, 1);
@@ -161,8 +164,11 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 				difference = code_index - last_code;
 				InsertBits(search->packet, &difference, low, high, 1);
 			}
-			last_code = MAX(code_index, -low);
-			last_code = MIN(last_code, codes - high - 1);
+			last_code = code_index;
+			if (last_code < -low)
+				last_code = -low;
+			if (last_code > codes - high - 1)
+				last_code = codes - high - 1;
 			break;
 		}
 		if (search->samples_per_second == 8000)

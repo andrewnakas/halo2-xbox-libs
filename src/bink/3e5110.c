@@ -940,8 +940,8 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 
 	row_end = pitch * 8 - width;
 	to = to_start;
-	from = from_start;
 	mask = mask_start;
+	from = from_start;
 	x = 0;
 	mask_pitch = pitch / (16 / step);
 	BITS_START(stream, data);
