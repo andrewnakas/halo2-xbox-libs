@@ -1,6 +1,7 @@
 // Speech codec "wmav": smoothed energy, zero crossings, search for the pitch by autocorrelation, and the decision
 // whether a part of a frame is silent, unvoiced, voiced or a transition.
 // @flags /O1 /Oi
+// @symbol __CIpow 0x372d48
 #include "wmav_lib.h"
 
 double log10(double);
@@ -418,18 +419,16 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 
 void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 {
-	int old_voiced_count = pcp->field_24;
-	int voiced_count;
-	int old_hangover = pcp->field_28;
-	int hangover;
+	s_wmav_sub_pcp *part = sub;
+	int voiced_count = pcp->field_24;
+	int hangover = pcp->field_28;
 	int active_count = pcp->field_2c;
 	float last_energy = pcp->last_energy;
 	float field_34 = pcp->field_34;
 	float speech = pcp->speech_level;
 	float noise = pcp->noise_level;
-	float range, a, b;
-	float factor = 0.2f;
-	const float *energy = &sub->energy;
+	float a, b, range;
+	const float *energy;
 	int type, found;
 
 	range = speech - noise;
@@ -440,89 +439,80 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	if (pcp->samples_per_second == 8000)
 	{
+		energy = &part->energy;
 		if (*energy < 30.0f)
 			type = 0;
-		else if (factor * range + noise > *energy)
+		else if (*energy < 0.2f * range + noise)
 		{
-			if (sub->field_58 > 2.5f)
+			if (part->field_58 > 2.5f || fabs(last_energy - *energy) > 25.0)
 				type = 3;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (0.5f * range + noise > *energy)
+		else if (*energy < 0.5f * range + noise)
 		{
-			if (fabs(last_energy - *energy) > 25.0)
+			if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->field_58 > 1.7f)
-				type = 3;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 				type = 2;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings > 0.5)
-				type = 1;
-			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (factor > sub->zero_crossings)
+		else if (part->zero_crossings < 0.2f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
-				if (sub->correlation < 0.6f)
+				if (part->correlation < 0.6f)
 					type = 1;
 				else
 					type = 2;
 			}
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.4f && *energy < 0.4f * range + noise)
 				type = 1;
-			else if (sub->correlation > 0.6f)
-				type = 2;
-			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+			else if (part->correlation > 0.6f || part->field_58 < 1.5f && part->correlation > 0.4f)
 				type = 2;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.5f)
+		else if (part->zero_crossings < 0.5f)
 		{
-			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 0.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->field_58 > 1.7f)
+			else if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 				type = 2;
-			else if (sub->field_58 > 1.5f)
+			else if (part->field_58 > 1.5f)
 				type = 3;
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.3f && *energy < 0.6f * range + noise)
 				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
 				type = 1;
-			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->field_58 < 1.3f)
 				type = 1;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.7f)
+		else if (part->zero_crossings < 0.7f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->correlation > 0.7f)
+			else if (part->correlation > 0.7f)
 				type = 2;
-			else if (sub->correlation < 0.3f)
+			else if (part->correlation < 0.3f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
 			}
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else if (0.7f * range + noise < *energy)
 					type = 2;
@@ -531,7 +521,7 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			}
 			else
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
@@ -539,43 +529,39 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 		}
 		else
 		{
-			if (sub->field_58 > 1.7f)
+			if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.85f)
+			else if (part->correlation > 0.85f)
 				type = 2;
 			else
 				type = 1;
 		}
-		found = type;
 		last_energy = *energy;
+		found = type;
 		if (type != 0)
 			hangover = 6;
 		else
 		{
 			if (active_count < 3)
 				hangover = 0;
-			else
-				hangover = old_hangover;
 			hangover--;
 			if (hangover <= 0)
 				hangover = 0;
 			else
 			{
-				if (*energy < factor * range + noise)
+				if (*energy < 0.2f * range + noise)
 					type = 1;
-				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
 					type = 1;
-				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 					type = 2;
-				else if (fabs(last_energy - *energy) > 25.0)
-					type = 3;
-				else if (sub->field_58 > 2.0f)
+				else if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 2.0f)
 					type = 3;
 				else
 					type = 1;
 			}
 		}
-		sub->type = type;
+		part->type = type;
 		if (found != 0)
 			active_count++;
 		else
@@ -583,89 +569,80 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	else if (pcp->samples_per_second == 11025)
 	{
+		energy = &part->energy;
 		if (*energy < 30.0f)
 			type = 0;
-		else if (factor * range + noise > *energy)
+		else if (*energy < 0.2f * range + noise)
 		{
-			if (sub->field_58 > 2.5f)
+			if (part->field_58 > 2.5f || fabs(last_energy - *energy) > 25.0)
 				type = 3;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (0.5f * range + noise > *energy)
+		else if (*energy < 0.5f * range + noise)
 		{
-			if (fabs(last_energy - *energy) > 25.0)
+			if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->field_58 > 1.7f)
-				type = 3;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 				type = 2;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings > 0.5f)
-				type = 1;
-			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (factor > sub->zero_crossings)
+		else if (part->zero_crossings < 0.2f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
-				if (sub->correlation < 0.6f)
+				if (part->correlation < 0.6f)
 					type = 1;
 				else
 					type = 2;
 			}
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.4f && *energy < 0.4f * range + noise)
 				type = 1;
-			else if (sub->correlation > 0.6f)
-				type = 2;
-			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+			else if (part->correlation > 0.6f || part->field_58 < 1.5f && part->correlation > 0.4f)
 				type = 2;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.5f)
+		else if (part->zero_crossings < 0.5f)
 		{
-			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 0.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->field_58 > 1.7f)
+			else if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 				type = 2;
-			else if (sub->field_58 > 1.5f)
+			else if (part->field_58 > 1.5f)
 				type = 3;
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.3f && *energy < 0.6f * range + noise)
 				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
 				type = 1;
-			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->field_58 < 1.3f)
 				type = 1;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.7f)
+		else if (part->zero_crossings < 0.7f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->correlation > 0.7f)
+			else if (part->correlation > 0.7f)
 				type = 2;
-			else if (sub->correlation < 0.3f)
+			else if (part->correlation < 0.3f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
 			}
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else if (0.7f * range + noise < *energy)
 					type = 2;
@@ -674,7 +651,7 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			}
 			else
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
@@ -682,43 +659,39 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 		}
 		else
 		{
-			if (sub->field_58 > 1.7f)
+			if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.85f)
+			else if (part->correlation > 0.85f)
 				type = 2;
 			else
 				type = 1;
 		}
-		found = type;
 		last_energy = *energy;
+		found = type;
 		if (type != 0)
 			hangover = 6;
 		else
 		{
 			if (active_count < 3)
 				hangover = 0;
-			else
-				hangover = old_hangover;
 			hangover--;
 			if (hangover <= 0)
 				hangover = 0;
 			else
 			{
-				if (*energy < factor * range + noise)
+				if (*energy < 0.2f * range + noise)
 					type = 1;
-				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
 					type = 1;
-				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 					type = 2;
-				else if (fabs(last_energy - *energy) > 25.0)
-					type = 3;
-				else if (sub->field_58 > 2.0f)
+				else if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 2.0f)
 					type = 3;
 				else
 					type = 1;
 			}
 		}
-		sub->type = type;
+		part->type = type;
 		if (found != 0)
 			active_count++;
 		else
@@ -726,89 +699,80 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	else if (pcp->samples_per_second == 16000)
 	{
+		energy = &part->energy;
 		if (*energy < 30.0f)
 			type = 0;
-		else if (factor * range + noise > *energy)
+		else if (*energy < 0.2f * range + noise)
 		{
-			if (sub->field_58 > 2.5f)
+			if (part->field_58 > 2.5f || fabs(last_energy - *energy) > 25.0)
 				type = 3;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (0.5f * range + noise > *energy)
+		else if (*energy < 0.5f * range + noise)
 		{
-			if (fabs(last_energy - *energy) > 25.0)
+			if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->field_58 > 1.7f)
-				type = 3;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 				type = 2;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings > 0.5f)
-				type = 1;
-			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (factor > sub->zero_crossings)
+		else if (part->zero_crossings < 0.2f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
-				if (sub->correlation < 0.6f)
+				if (part->correlation < 0.6f)
 					type = 1;
 				else
 					type = 2;
 			}
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.4f && *energy < 0.4f * range + noise)
 				type = 1;
-			else if (sub->correlation > 0.6f)
-				type = 2;
-			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+			else if (part->correlation > 0.6f || part->field_58 < 1.5f && part->correlation > 0.4f)
 				type = 2;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.5f)
+		else if (part->zero_crossings < 0.5f)
 		{
-			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 0.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->field_58 > 1.7f)
+			else if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 				type = 2;
-			else if (sub->field_58 > 1.5f)
+			else if (part->field_58 > 1.5f)
 				type = 3;
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.3f && *energy < 0.6f * range + noise)
 				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
 				type = 1;
-			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->field_58 < 1.3f)
 				type = 1;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.7f)
+		else if (part->zero_crossings < 0.7f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->correlation > 0.7f)
+			else if (part->correlation > 0.7f)
 				type = 2;
-			else if (sub->correlation < 0.3f)
+			else if (part->correlation < 0.3f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
 			}
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else if (0.7f * range + noise < *energy)
 					type = 2;
@@ -817,7 +781,7 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			}
 			else
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
@@ -825,43 +789,39 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 		}
 		else
 		{
-			if (sub->field_58 > 1.7f)
+			if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.85f)
+			else if (part->correlation > 0.85f)
 				type = 2;
 			else
 				type = 1;
 		}
-		found = type;
 		last_energy = *energy;
+		found = type;
 		if (type != 0)
 			hangover = 6;
 		else
 		{
 			if (active_count < 3)
 				hangover = 0;
-			else
-				hangover = old_hangover;
 			hangover--;
 			if (hangover <= 0)
 				hangover = 0;
 			else
 			{
-				if (*energy < factor * range + noise)
+				if (*energy < 0.2f * range + noise)
 					type = 1;
-				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
 					type = 1;
-				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 					type = 2;
-				else if (fabs(last_energy - *energy) > 25.0)
-					type = 3;
-				else if (sub->field_58 > 2.0f)
+				else if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 2.0f)
 					type = 3;
 				else
 					type = 1;
 			}
 		}
-		sub->type = type;
+		part->type = type;
 		if (found != 0)
 			active_count++;
 		else
@@ -869,89 +829,80 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	else
 	{
+		energy = &part->energy;
 		if (*energy < 30.0f)
 			type = 0;
-		else if (factor * range + noise > *energy)
+		else if (*energy < 0.2f * range + noise)
 		{
-			if (sub->field_58 > 2.5)
+			if (part->field_58 > 2.5 || fabs(last_energy - *energy) > 25.0)
 				type = 3;
-			else if (fabs(last_energy - *energy) > 25.0)
-				type = 3;
-			else if (sub->zero_crossings > 0.4 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (0.5f * range + noise > *energy)
+		else if (*energy < 0.5f * range + noise)
 		{
-			if (fabs(last_energy - *energy) > 25.0)
+			if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->field_58 > 1.7f)
-				type = 3;
-			else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 				type = 2;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
-				type = 1;
-			else if (sub->zero_crossings > 0.5)
-				type = 1;
-			else if (sub->zero_crossings > 0.3 && field_34 + field_34 < sub->zero_crossings)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && field_34 * 2.0f < part->zero_crossings)
 				type = 1;
 			else
 				type = 0;
 		}
-		else if (factor > sub->zero_crossings)
+		else if (part->zero_crossings < 0.2f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
-				if (sub->correlation < 0.6)
+				if (part->correlation < 0.6)
 					type = 1;
 				else
 					type = 2;
 			}
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.4f && 0.4f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.4f && *energy < 0.4f * range + noise)
 				type = 1;
-			else if (sub->correlation > 0.6f)
-				type = 2;
-			else if (sub->field_58 < 1.5f && sub->correlation > 0.4f)
+			else if (part->correlation > 0.6f || part->field_58 < 1.5f && part->correlation > 0.4f)
 				type = 2;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.5f)
+		else if (part->zero_crossings < 0.5f)
 		{
-			if (0.3f * range + noise > *energy && factor > sub->field_58 && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 0.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->field_58 > 1.7f)
+			else if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 				type = 2;
-			else if (sub->field_58 > 1.5f)
+			else if (part->field_58 > 1.5f)
 				type = 3;
-			else if (sub->correlation < 0.4f && sub->field_58 < 1.3f && 0.6f * range + noise > *energy)
+			else if (part->correlation < 0.4f && part->field_58 < 1.3f && *energy < 0.6f * range + noise)
 				type = 1;
-			else if (sub->zero_crossings > 0.4f && sub->correlation < 0.5f)
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
 				type = 1;
-			else if (sub->zero_crossings > 0.3f && sub->correlation < 0.3f && sub->field_58 < 1.3f)
+			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->field_58 < 1.3f)
 				type = 1;
 			else
 				type = 3;
 		}
-		else if (sub->zero_crossings < 0.7f)
+		else if (part->zero_crossings < 0.7f)
 		{
-			if (0.3f * range + noise > *energy && sub->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
+			if (*energy < 0.3f * range + noise && part->field_58 < 2.2f && fabs(*energy - last_energy) < 20.0)
 				type = 1;
-			else if (sub->correlation > 0.7f)
+			else if (part->correlation > 0.7f)
 				type = 2;
-			else if (sub->correlation < 0.3f)
+			else if (part->correlation < 0.3f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
 			}
-			else if (sub->correlation > 0.6f)
+			else if (part->correlation > 0.6f)
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else if (0.7f * range + noise < *energy)
 					type = 2;
@@ -960,7 +911,7 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 			}
 			else
 			{
-				if (sub->field_58 > 1.6f)
+				if (part->field_58 > 1.6f)
 					type = 3;
 				else
 					type = 1;
@@ -968,43 +919,39 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 		}
 		else
 		{
-			if (sub->field_58 > 1.7f)
+			if (part->field_58 > 1.7f)
 				type = 3;
-			else if (sub->correlation > 0.85f)
+			else if (part->correlation > 0.85f)
 				type = 2;
 			else
 				type = 1;
 		}
-		found = type;
 		last_energy = *energy;
+		found = type;
 		if (type != 0)
 			hangover = 6;
 		else
 		{
 			if (active_count < 3)
 				hangover = 0;
-			else
-				hangover = old_hangover;
 			hangover--;
 			if (hangover <= 0)
 				hangover = 0;
 			else
 			{
-				if (*energy < factor * range + noise)
+				if (*energy < 0.2f * range + noise)
 					type = 1;
-				else if (sub->zero_crossings > 0.4f && sub->correlation < 0.4f)
+				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
 					type = 1;
-				else if (sub->zero_crossings < 0.5f && sub->correlation > 0.7f)
+				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
 					type = 2;
-				else if (fabs(last_energy - *energy) > 25.0)
-					type = 3;
-				else if (sub->field_58 > 2.0f)
+				else if (fabs(last_energy - *energy) > 25.0 || part->field_58 > 2.0f)
 					type = 3;
 				else
 					type = 1;
 			}
 		}
-		sub->type = type;
+		part->type = type;
 		if (found != 0)
 			active_count++;
 		else
@@ -1012,7 +959,6 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	if (active_count > 500)
 		active_count = 500;
-	voiced_count = old_voiced_count;
 	if (voiced_count > 500)
 		voiced_count = 500;
 	if (type == 2)
@@ -1029,8 +975,8 @@ void dspClassifier(s_wmav_pcp *pcp, s_wmav_sub_pcp *sub)
 	}
 	else
 		voiced_count = 0;
-	pcp->field_24 = voiced_count;
 	pcp->field_2c = active_count;
+	pcp->field_24 = voiced_count;
 	pcp->field_28 = hangover;
 	pcp->last_energy = last_energy;
 }

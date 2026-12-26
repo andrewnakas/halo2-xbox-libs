@@ -82,8 +82,8 @@ HRESULT s_miniport::function_3ff6b1(dword width, dword height, dword refresh, dw
 	dword first = mode->flags & 0xff;
 	dword wide = 0;
 	dword cable = settings & 0xff;
-	dword interlace = flags & 0x60;
 	dword rate = settings & 0xc00000;
+	dword interlace = flags & 0x60;
 	if (flags & 0x80)
 		interlace &= ~0x20;
 	if (cable == 4)
@@ -142,7 +142,7 @@ found:
 	display_pitch = pitch;
 	display_mode = video;
 	gamma_pending[gamma_index] = 1;
-	field_1b8 = 1;
 	field_1b4 = mode->flags;
+	field_1b8 = 1;
 	return 0;
 }

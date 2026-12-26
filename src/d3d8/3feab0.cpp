@@ -315,12 +315,12 @@ void s_miniport::function_3ff240(dword data)
 	case 1:
 	{
 		dword interval = argument & 7;
-		dword address = argument & ~0xf;
 		dword wait = argument & 8;
+		dword address = argument & ~0xf;
 		dword picture = field_1c8 + interval;
-		int distance = picture - retrace_count;
 		dword late = 0;
 		int time = 0;
+		int distance = picture - retrace_count;
 		if (distance <= 0)
 		{
 			if (interval != 0)
@@ -373,8 +373,11 @@ void s_miniport::function_3ff240(dword data)
 		break;
 	case 6:
 	case 7:
-		((void (__cdecl *)(dword))REGISTER(registers, 0x401a88))(REGISTER(registers, 0x40186c));
+	{
+		void (__cdecl *callback)(dword) = (void (__cdecl *)(dword))REGISTER(registers, 0x401a88);
+		callback(REGISTER(registers, 0x40186c));
 		break;
+	}
 	case 8:
 		REGISTER(registers, 0x400750) = 0xe00050;
 		REGISTER(registers, 0x400754) = argument;
@@ -382,8 +385,11 @@ void s_miniport::function_3ff240(dword data)
 		REGISTER(registers, 0x400754) = argument;
 		break;
 	case 9:
-		REGISTER(registers, REGISTER(registers, 0x401a88)) = REGISTER(registers, 0x40186c);
+	{
+		dword offset = REGISTER(registers, 0x401a88);
+		REGISTER(registers, offset) = REGISTER(registers, 0x40186c);
 		break;
+	}
 	case 11:
 		break;
 	default:

@@ -389,7 +389,7 @@ void __stdcall function_3f5d20(dword stage, dword value)
 	data_404e40[stage][0] = value;
 	dword filter = 0;
 	dword anisotropic = 0;
-	byte source = (byte)value;
+	dword source = value;
 	push_dword *push = begin_push(device);
 	dword mode = value & 0xffff0000;
 	if (mode != 0)
@@ -397,7 +397,7 @@ void __stdcall function_3f5d20(dword stage, dword value)
 		push[0] = 0x41964 + stage * 4;
 		push[1] = 0xff000000;
 		push += 2;
-		source = (byte)stage;
+		source = stage;
 		switch (mode)
 		{
 		case 0x10000:

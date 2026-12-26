@@ -844,11 +844,11 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 		if (low <= 0)
 			low = 0;
 		if (low < quarters)
-			from = low * 0.25f + limits[0];
+			from = (float)(low * 0.25f + limits[0]);
 		else if (low < halves + quarters)
-			from = (low - quarters) * 0.5f + limits[1];
+			from = (float)((low - quarters) * 0.5f + limits[1]);
 		else
-			from = low - halves - quarters + limits[2];
+			from = (float)(low - halves - quarters + limits[2]);
 		high = best + span - 1;
 		if (high >= wholes + halves + quarters)
 			high = wholes + halves + quarters;
@@ -872,24 +872,24 @@ HRESULT acbglobalsearch(const float *target, const float *excitation, const floa
 			AcbInterpolation(current, &phases[0][HISTORY], length, low, high, 0);
 			if (AcbInnerLoop(target, &phases[0][HISTORY], filter, length, low, high, &score, &best))
 				best_lag = best - 0.5f;
-		}
-		if (limits[1] - 0.600000024f > from)
-		{
-			low = (int)(from + 1.54999995f);
-			high = (int)(to + 0.75f);
-			high = (int)MIN((float)high, limits[1]);
-			AcbInterpolation(current, &phases[1][HISTORY], length, low, high, 1);
-			if (AcbInnerLoop(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
-				best_lag = best - 0.75f;
-		}
-		if (from < limits[1])
-		{
-			low = (int)(from + 1.04999995f);
-			high = (int)(to + 0.25f);
-			high = (int)MIN((float)high, limits[1]);
-			AcbInterpolation(current, &phases[2][HISTORY], length, low, high, 2);
-			if (AcbInnerLoop(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
-				best_lag = best - 0.25f;
+			if (limits[1] - 0.600000024f > from)
+			{
+				low = (int)(from + 1.54999995f);
+				high = (int)(to + 0.75f);
+				high = (int)MIN((float)high, limits[1]);
+				AcbInterpolation(current, &phases[1][HISTORY], length, low, high, 1);
+				if (AcbInnerLoop(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
+					best_lag = best - 0.75f;
+			}
+			if (from < limits[1])
+			{
+				low = (int)(from + 1.04999995f);
+				high = (int)(to + 0.25f);
+				high = (int)MIN((float)high, limits[1]);
+				AcbInterpolation(current, &phases[2][HISTORY], length, low, high, 2);
+				if (AcbInnerLoop(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
+					best_lag = best - 0.25f;
+			}
 		}
 	}
 	{

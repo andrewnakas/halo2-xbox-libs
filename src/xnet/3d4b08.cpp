@@ -153,9 +153,9 @@ done:
 
 long c_stack::function_3d4e14(long address, long user_id, long out)
 {
+	long error;
 	if (!((s_ip_address *)&address)->function_3d0846() || address == this->address.value)
 		return k_error_invalid;
-	long error;
 	s_irql irql;
 	irql.raise();
 	s_client_session *user = client_session(user_id);
@@ -164,23 +164,21 @@ long c_stack::function_3d4e14(long address, long user_id, long out)
 		s_channel *channel = function_3d13d1(*(s_ip_address *)&address, user_id, user);
 		if (channel == 0)
 			channel = function_3d41fe(address, user_id);
-		error = 0;
 		if (channel == 0)
-			error = 0x2776;
-		else
 		{
-			channel->flags |= _channel_bit_10;
-			*(dword *)out = channel->address;
+			irql.lower();
+			return 0x2776;
 		}
-		irql.lower();
-		return error;
+		channel->flags |= _channel_bit_10;
+		*(dword *)out = channel->address;
+		error = 0;
+		goto done;
 	}
-	else
-	{
-		error = k_error_invalid;
-		irql.lower();
-		return error;
-	}
+	irql.lower();
+	return k_error_invalid;
+done:
+	irql.lower();
+	return error;
 }
 
 long c_stack::function_3d4ea9(long console_, long user_id, long id_, long out)

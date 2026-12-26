@@ -163,7 +163,7 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 		{
 			short from = (short)(i * scale);
 
-			*out = envelope[from];
+			*out = envelope[(short)(i * scale)];
 			if (from < 256)
 				*out = envelope[from];
 			else

@@ -782,7 +782,7 @@ long c_stack::function_3d8567(void *result)
 }
 
 // true if a second message follows at once: the distance of the two tells the speed
-__forceinline bool is_pair(const s_probe_set *set, const s_probe_target *target)
+__forceinline long is_pair(const s_probe_set *set, const s_probe_target *target)
 {
 	return set->probe_count > 0 && target->state != 5;
 }
@@ -846,10 +846,14 @@ void c_stack::function_3d85b8(s_probe_set *set)
 			bits = bits_of(0x8b0, 0x440, pair);
 			seconds = parameters.probe_seconds;
 		}
+		else if (target->through != 0)
+		{
+			bits = bits_of(0x2b0, 0x2b0, pair);
+			seconds = parameters.data_seconds;
+		}
 		else
 		{
-			dword size = target->through != 0 ? 0x2b0 : 0x440;
-			bits = bits_of(size, size, pair);
+			bits = bits_of(0x440, 0x440, pair);
 			seconds = parameters.data_seconds;
 		}
 		dword tick = KeTickCount;
@@ -859,7 +863,7 @@ void c_stack::function_3d85b8(s_probe_set *set)
 			next = tick;
 		if ((long)(limit - next) < 0)
 		{
-			when = time + 1;
+			when = now + 1;
 			break;
 		}
 		bits = bits * 1000 / set->bits_per_second;

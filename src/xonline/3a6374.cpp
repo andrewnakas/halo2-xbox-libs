@@ -721,6 +721,9 @@ done:
 	return result;
 }
 
+// an entry of the sorted list seen from its peer on: its own order stands in front
+struct s_slot_view { s_peer *peer; s_peer_group *group; dword next_order; };
+
 HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s_peer_data *peers)
 {
 	if (this == 0)
@@ -731,40 +734,35 @@ HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s
 		list->function_3a6264();
 		list->changed = 0;
 	}
-	dword i, j;
-	for (j = 0; j < list->slot_count; j++)
-		if (order == list->slots[j].order)
+	dword first;
+	for (first = 0; first < list->slot_count; first++)
+		if (order == list->slots[first].order)
 			break;
-	if (j < list->slot_count)
+	if (first < list->slot_count)
 	{
-		i = j;
-		j = 0;
-		do
+		dword i = first;
+		dword j = 0;
+		s_peer_data *peer = peers;
+		s_slot_view *slot = (s_slot_view *)&list->slots[first].peer;
+		for (; i < list->slot_count && j < count && order == slot[-1].next_order; i++, peer++, j++, slot++)
 		{
-			if (j >= count || order != list->slots[i].order)
-				break;
-			peers[j] = list->slots[i].peer->data;
-			if (peers[j].flags.flag_2)
+			*peer = slot->peer->data;
+			if (peer->flags.flag_2)
 			{
-				dword value = peers[j].flags.value;
-				if (!(value & 0x18000000))
-					value &= 0xfc000000;
+				if (!(peer->flags.value & 0x18000000))
+					peer->flags.value &= 0xfc000000;
 				else
-					value &= ~4;
-				peers[j].flags.value = value;
+					peer->flags.value &= ~4;
 			}
-			if (!peers[j].flags.flag_0)
+			if (!peer->flags.flag_0)
 			{
-				peers[j].flags.flag_27 = 0;
-				memset(&peers[j].key, 0, sizeof(peers[j].key));
-				peers[j].field_18 = 0;
-				peers[j].size = 0;
-				memset(peers[j].data, 0, sizeof(peers[j].data));
+				peer->flags.flag_27 = 0;
+				memset(&peer->key, 0, sizeof(peer->key));
+				peer->field_18 = 0;
+				peer->size = 0;
+				memset(peer->data, 0, sizeof(peer->data));
 			}
-			j++;
-			i++;
 		}
-		while (i < list->slot_count);
 	}
 	return 0;
 }

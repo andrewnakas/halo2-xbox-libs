@@ -26,6 +26,7 @@ extern float data_55f160[0x100];
 
 // a product: the parentheses count, without them the compiler sorts sums of products another way
 #define TIMES(a, b) ((a) * (b))
+#define MINUS(a, b) ((a) - (b))
 
 // 10^(x/20) from two tables
 __forceinline float get_power(long x)
@@ -220,102 +221,114 @@ void __stdcall function_390ef1(float *values, long bits)
 	long count = 1 << bits;
 	long size = count * 2;
 	long step = size;
-	long half, middle, i, j, k;
+	long half;
 	double angle = 1.0 / count;
 	float x;
 	float cosine = (float)cos(angle * 3.141592653589793);
 	float twice = (float)(sin((float)(angle * -3.141592653589793)) * 2);
 	float sine = twice * 0.5f;
-	float a, b, w, y, z;
-	float *p, *q;
+	float w, y, z;
 
 	while (step > 4)
 	{
+		long i, j;
+
 		half = step >> 1;
 		w = 1.0f;
 		x = 0.0f;
-		y = 1.0f - sine * twice;
-		z = twice * cosine;
+		y = 1.0f - TIMES(sine, twice);
+		z = TIMES(twice, cosine);
 		sine = z;
 		cosine = y;
 		twice = z + z;
 		for (i = 0; i < size; i += step)
 		{
-			p = &values[i];
-			q = &values[i + half];
+			float *p = &values[i], *q = &values[i + half];
+			float a, b;
+
 			a = *p - *q;
 			*p += *q;
 			*q = a;
 			p++;
 			q++;
-			a = *p - *q;
-			*p = (float)(*p + *q);
+			a = MINUS(*p, *q);
+			*p += *q;
 			*q = a;
 			p++;
 			q++;
-			a = *p - *q;
+			a = MINUS(*p, *q);
 			*p += *q;
 			p++;
 			q++;
-			b = *p - *q;
+			b = MINUS(*p, *q);
 			*p += *q;
-			q[-1] = a * y - b * z;
-			q[0] = a * z + b * y;
+			q[-1] = TIMES(a, y) - TIMES(b, z);
+			q[0] = TIMES(a, z) + TIMES(b, y);
 		}
 		for (j = 4; j < half; j += 4)
 		{
-			w -= twice * z;
-			x += twice * y;
-			y -= twice * x;
-			z += twice * w;
+			long i;
+
+			w -= TIMES(twice, z);
+			x += TIMES(twice, y);
+			y -= TIMES(twice, x);
+			z += TIMES(twice, w);
 			for (i = j; i <= size; i += step)
 			{
-				p = &values[i];
-				q = &values[i + half];
-				a = *p - *q;
+				float *p = &values[i], *q = &values[i + half];
+				float a, b;
+
+				a = MINUS(*p, *q);
+				*p = (*p + *q);
+				p++;
+				q++;
+				b = MINUS(*p, *q);
+				*p += *q;
+				q[-1] = TIMES(a, w) - TIMES(b, x);
+				q[0] = TIMES(a, x) + TIMES(b, w);
+				p++;
+				q++;
+				a = MINUS(*p, *q);
 				*p += *q;
 				p++;
 				q++;
-				b = (float)(*p - *q);
+				b = MINUS(*p, *q);
 				*p += *q;
-				q[-1] = a * w - b * x;
-				q[0] = a * x + b * w;
-				p++;
-				q++;
-				a = (float)(*p - *q);
-				*p = (*q + *p);
-				p++;
-				q++;
-				b = *p - *q;
-				*p += *q;
-				q[-1] = a * y - b * z;
-				q[0] = a * z + b * y;
+				q[-1] = TIMES(a, y) - TIMES(b, z);
+				q[0] = TIMES(a, z) + TIMES(b, y);
 			}
 		}
 		step = half;
 	}
 	if (step > 2)
 	{
+		long i;
+
 		for (i = 0; i < size; i += 4)
 		{
-			p = &values[i];
-			q = &values[i + 2];
-			a = *p - *q;
+			float *p = &values[i], *q = &values[i + 2];
+			float a;
+
+			a = MINUS(*p, *q);
 			*p += *q;
 			*q = a;
 			p++;
 			q++;
-			a = *p - *q;
+			a = MINUS(*p, *q);
 			*p += *q;
 			*q = a;
 		}
 	}
 	if (size > 4)
 	{
-		middle = count / 2;
-		j = 0;
+		long middle = count / 2;
+		long i, j = 0, k;
+
 		for (i = 0; i < count; i += 4)
 		{
+			float *p, *q;
+			float a;
+
 			if (i < j)
 			{
 				p = &values[i];

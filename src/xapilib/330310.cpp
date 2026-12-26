@@ -550,8 +550,9 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	IO_STATUS_BLOCK io;
 	LARGE_INTEGER allocation;
 	HANDLE file;
-	DWORD length, error, wrong, left;
+	DWORD length, left;
 	NTSTATUS status;
+	DWORD error = 0, wrong;
 
 	strcpy(path, root);
 	length = strlen(path);
@@ -580,7 +581,8 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 				return ERROR_CANNOT_MAKE;
 		}
 		if (disposition == 1 || wrong != 0)
-			return error;
+			goto done;
+		error = 0;
 	}
 	else
 	{
@@ -612,16 +614,21 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 		}
 		CloseHandle(file);
 	}
-	if (result != 0)
+	if (error == 0)
 	{
-		lstrcpynA(result, path, result_size);
-		if (length < result_size - 1)
+		if (result != 0)
 		{
-			result[length] = '\\';
-			result[length + 1] = 0;
+			lstrcpynA(result, path, result_size);
+			if (length < result_size - 1)
+			{
+				result[length] = '\\';
+				result[length + 1] = 0;
+			}
 		}
+		return 0;
 	}
-	return 0;
+done:
+	return error;
 }
 
 extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)

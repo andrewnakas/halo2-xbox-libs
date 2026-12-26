@@ -220,20 +220,24 @@ HRESULT prvUpdateSpeechHistoryBuffer(s_wmav_decoder *decoder, const short *sampl
 {
 	word history = (word)(decoder->field_1e0 + decoder->order);
 	float *out = decoder->field_260 - history;
-	word i = 0, j;
+	word from, i;
 
 	if (count > history)
 	{
-		count -= history;
-		for (; i < history; i++)
-			out[i] = samples[(word)(count + i)];
+		from = count - history;
+		for (i = 0; i < history; i++)
+			out[i] = samples[from++];
 	}
 	else
 	{
-		for (; i < history - count; i++)
-			out[i] = out[(word)(i + count)];
-		for (j = 0; i < history; i++, j++)
-			out[i] = samples[j];
+		for (i = 0; i < history - count; i++)
+		{
+			from = i + count;
+			out[i] = out[from];
+		}
+		from = 0;
+		while (i < history)
+			out[i++] = samples[from++];
 	}
 	return WMAV_OK;
 }
