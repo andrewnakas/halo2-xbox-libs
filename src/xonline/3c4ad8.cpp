@@ -307,9 +307,7 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	s_arena arena;
 	s_checksum checksum;
 	s_request_message message;
-	s_key key;
-	dword options;
-	struct { s_data_item item; dword size; byte *data; void *part; } local;
+	struct { s_key key; dword options; s_data_item item; dword size; byte *data; void *part; } local;
 	local.part = 0;
 	set_up(&arena, _alloca(3000), 3000, out, *size);
 	memset(&local.item, 0, sizeof(local.item));
@@ -326,13 +324,13 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	if (function_3c3057(&arena, message.body.service, 2, "gs", name) != 0)
 		goto failed;
 	message.body.flags |= 0x40;
-	options = function_3c2702(0x10000);
+	local.options = function_3c2702(0x10000);
 	message.body.option_bits = 32;
-	message.body.options = &options;
+	message.body.options = &local.options;
 	message.body.realm = ticket->service;
-	key.type = 0x17;
-	key.size = 16;
-	key.data = console->key;
+	local.key.type = 0x17;
+	local.key.size = 16;
+	local.key.data = console->key;
 	open_section(&arena);
 	result = function_3c3205(&arena, &message.body, &checksum);
 	if (FAILED(result))
@@ -340,7 +338,7 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &local.part) != 0)
 		goto not_built;
 	function_3c2722(&ticket->times[ticket->tries]);
-	if (function_3c4956(&arena, console->realm, console->name, &key, message.body.nonce, &ticket->times[ticket->tries], local.part, 0, &checksum, 1, &local.item.size, &local.item.data) != 0)
+	if (function_3c4956(&arena, console->realm, console->name, &local.key, message.body.nonce, &ticket->times[ticket->tries], local.part, 0, &checksum, 1, &local.item.size, &local.item.data) != 0)
 	{
 not_built:
 		result = NOT_BUILT;
@@ -367,10 +365,10 @@ close:
 	result = function_3c34b5(&arena, 0, &message.items);
 	if (FAILED(result))
 		goto done;
-	result = function_3c2c49(&arena, &key, message.body.nonce, &message.items);
+	result = function_3c2c49(&arena, &local.key, message.body.nonce, &message.items);
 	if (FAILED(result))
 		goto done;
-	if (FAILED(function_3c3aff(&arena, &key, console, message.body.nonce, ticket, &message.items)))
+	if (FAILED(function_3c3aff(&arena, &local.key, console, message.body.nonce, ticket, &message.items)))
 		goto failed;
 	local.size = *size;
 	local.data = out;

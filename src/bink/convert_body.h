@@ -82,9 +82,9 @@ typedef struct s_converter         // 0xb4 bytes
 } s_converter;
 
 void __cdecl function_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height,
-	u32 plane_width, u32 plane_height, void *alpha, u32 flags, s_converter *converter);
+	u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter);
 void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
-	u32 width, u32 height, u32 plane_width, u32 plane_height, void *alpha, u32 flags, s_converter *converter);
+	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter);
 
 // ---- how a pixel is written: once, to the right again, in the row below again, or as a square of four
 
@@ -213,13 +213,13 @@ static u32 name(u32 count, u32 x) \
 void __stdcall name(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height, \
 	u32 plane_width, u32 plane_height, void *alpha, u32 flags) \
 { \
-	function_3e9c70(to, x, y, pitch, planes, from_x, from_y, width, height, plane_width, plane_height, alpha, flags, &converter); \
+	function_3e9c70(to, x, y, pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, &converter); \
 }
 
 #define COPY_BLOCKS(name, converter) \
 void __stdcall name(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y, \
 	u32 width, u32 height, u32 plane_width, u32 plane_height, void *alpha, u32 flags) \
 { \
-	function_3ea0f0(to, x, y, pitch, mask, mask_pitch, planes, from_x, from_y, width, height, plane_width, plane_height, alpha, flags, \
+	function_3ea0f0(to, x, y, pitch, mask, mask_pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, \
 		&converter); \
 }

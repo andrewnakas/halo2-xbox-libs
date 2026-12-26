@@ -121,9 +121,9 @@ u32 __stdcall function_3e4560(void)
 		time = (u32)((unsigned __int64)((now - data_484ae0) * 1000) / (unsigned __int64)data_484ae8) + data_570a14;
 		slow = ticks - data_484af0;
 		fast = time - data_484ad8;
-		behind = slow - fast;
-		if (abs(behind) > 200)
+		if (abs(slow - fast) > 200)
 		{
+			behind = slow - fast;
 			data_570a14 += behind;
 			time += behind;
 		}

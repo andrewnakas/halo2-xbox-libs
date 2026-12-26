@@ -8,62 +8,67 @@ extern const s32 data_43d0a0[][64];    // differences
 
 #define TIMES(value, factor) (((value) * (factor)) >> 11)
 
-// one transform of 8 values
-#define BUTTERFLY \
-	s04 = a0 + a4; \
-	d04 = a0 - a4; \
-	s26 = a2 + a6; \
-	d26 = TIMES(a2 - a6, 2896) - s26; \
-	e0 = s04 + s26; \
-	e3 = s04 - s26; \
-	e1 = d04 + d26; \
-	e2 = d04 - d26; \
-	z13 = a5 + a3; \
-	z10 = a5 - a3; \
-	z11 = a1 + a7; \
-	z12 = a1 - a7; \
-	o7 = z11 + z13; \
-	z11 = TIMES(z11 - z13, 2896); \
+// one transform of 8 values: the even ones, the odd ones, and the results
+#define EVEN(v0, v2, v4, v6) \
+	t0 = v0; \
+	t1 = v2; \
+	t2 = v4; \
+	t3 = v6; \
+	t10 = t0 + t2; \
+	t11 = t0 - t2; \
+	t13 = t1 + t3; \
+	t12 = TIMES(t1 - t3, 2896) - t13; \
+	t0 = t10 + t13; \
+	t3 = t10 - t13; \
+	t1 = t11 + t12; \
+	t2 = t11 - t12;
+
+#define ODD(v1, v3, v5, v7) \
+	t4 = v1; \
+	t5 = v3; \
+	t6 = v5; \
+	t7 = v7; \
+	z13 = t6 + t5; \
+	z10 = t6 - t5; \
+	z11 = t4 + t7; \
+	z12 = t4 - t7; \
+	t7 = z11 + z13; \
+	t11 = TIMES(z11 - z13, 2896); \
 	z5 = TIMES(z10 + z12, 3784); \
-	o6 = TIMES(z10, -5352) + z5 - o7; \
-	o5 = z11 - o6; \
-	o4 = TIMES(z12, 2217) - z5 + o5;
+	t10 = TIMES(z12, 2217) - z5; \
+	t12 = TIMES(z10, -5352) + z5; \
+	t6 = t12 - t7; \
+	t5 = t11 - t6; \
+	t4 = t10 + t5;
 
 #define COLUMNS \
 	to = block; \
 	for (i = 8; i != 0; i--) \
 	{ \
-		if ((u16)(in[8] | in[16] | in[24] | in[32] | in[40] | in[48] | in[56]) == 0) \
+		if ((in[8] | in[16] | in[24] | in[32] | in[40] | in[48] | in[56]) == 0) \
 		{ \
-			a0 = TIMES(in[0], table[0]); \
-			to[0] = a0; \
-			to[8] = a0; \
-			to[16] = a0; \
-			to[24] = a0; \
-			to[32] = a0; \
-			to[40] = a0; \
-			to[48] = a0; \
-			to[56] = a0; \
+			t0 = TIMES(in[0], table[0]); \
+			to[0] = t0; \
+			to[8] = t0; \
+			to[16] = t0; \
+			to[24] = t0; \
+			to[32] = t0; \
+			to[40] = t0; \
+			to[48] = t0; \
+			to[56] = t0; \
 		} \
 		else \
 		{ \
-			a0 = TIMES(in[0], table[0]); \
-			a2 = TIMES(in[16], table[16]); \
-			a4 = TIMES(in[32], table[32]); \
-			a6 = TIMES(in[48], table[48]); \
-			a1 = TIMES(in[8], table[8]); \
-			a3 = TIMES(in[24], table[24]); \
-			a5 = TIMES(in[40], table[40]); \
-			a7 = TIMES(in[56], table[56]); \
-			BUTTERFLY \
-			to[0] = e0 + o7; \
-			to[56] = e0 - o7; \
-			to[8] = e1 + o6; \
-			to[48] = e1 - o6; \
-			to[16] = e2 + o5; \
-			to[40] = e2 - o5; \
-			to[32] = e3 + o4; \
-			to[24] = e3 - o4; \
+			EVEN(TIMES(in[0], table[0]), TIMES(in[16], table[16]), TIMES(in[32], table[32]), TIMES(in[48], table[48])) \
+			ODD(TIMES(in[8], table[8]), TIMES(in[24], table[24]), TIMES(in[40], table[40]), TIMES(in[56], table[56])) \
+			to[0] = t0 + t7; \
+			to[56] = t0 - t7; \
+			to[8] = t1 + t6; \
+			to[48] = t1 - t6; \
+			to[16] = t2 + t5; \
+			to[40] = t2 - t5; \
+			to[32] = t3 + t4; \
+			to[24] = t3 - t4; \
 		} \
 		in++; \
 		table++; \
@@ -71,15 +76,8 @@ extern const s32 data_43d0a0[][64];    // differences
 	}
 
 #define ROW \
-	a0 = from[0]; \
-	a1 = from[1]; \
-	a2 = from[2]; \
-	a3 = from[3]; \
-	a4 = from[4]; \
-	a5 = from[5]; \
-	a6 = from[6]; \
-	a7 = from[7]; \
-	BUTTERFLY
+	EVEN(from[0], from[2], from[4], from[6]) \
+	ODD(from[1], from[3], from[5], from[7])
 
 #define PIXEL(value) (((value) + 127) >> 8)
 
@@ -88,9 +86,8 @@ extern const s32 data_43d0a0[][64];    // differences
 	s32 *to; \
 	const s32 *from; \
 	s32 i; \
-	s32 a0, a1, a2, a3, a4, a5, a6, a7; \
-	s32 s04, d04, s26, d26, e0, e1, e2, e3; \
-	s32 z5, z10, z11, z12, z13, o4, o5, o6, o7;
+	s32 t0, t1, t2, t3, t4, t5, t6, t7, t10, t11, t12, t13; \
+	s32 z5, z10, z11, z12, z13;
 
 static void transform_3eb3a0(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 {
@@ -101,14 +98,14 @@ static void transform_3eb3a0(u8 *out, u32 pitch, const s16 *in, const s32 *table
 	for (i = 8; i != 0; i--)
 	{
 		ROW
-		out[0] = (u8)PIXEL(e0 + o7);
-		out[7] = (u8)PIXEL(e0 - o7);
-		out[1] = (u8)PIXEL(e1 + o6);
-		out[6] = (u8)PIXEL(e1 - o6);
-		out[2] = (u8)PIXEL(e2 + o5);
-		out[5] = (u8)PIXEL(e2 - o5);
-		out[4] = (u8)PIXEL(e3 + o4);
-		out[3] = (u8)PIXEL(e3 - o4);
+		out[0] = (u8)PIXEL(t0 + t7);
+		out[7] = (u8)PIXEL(t0 - t7);
+		out[1] = (u8)PIXEL(t1 + t6);
+		out[6] = (u8)PIXEL(t1 - t6);
+		out[2] = (u8)PIXEL(t2 + t5);
+		out[5] = (u8)PIXEL(t2 - t5);
+		out[4] = (u8)PIXEL(t3 + t4);
+		out[3] = (u8)PIXEL(t3 - t4);
 		from += 8;
 		out += pitch;
 	}
@@ -130,10 +127,10 @@ static void transform_twice_3eb6d0(u8 *out, u32 pitch, const s16 *in, const s32 
 	for (i = 8; i != 0; i--)
 	{
 		ROW
-		p0 = FOUR(e0 + o7, e1 + o6);
-		p3 = FOUR(e1 - o6, e0 - o7);
-		p2 = FOUR(e3 + o4, e2 - o5);
-		p1 = FOUR(e2 + o5, e3 - o4);
+		p0 = FOUR(t0 + t7, t1 + t6);
+		p3 = FOUR(t1 - t6, t0 - t7);
+		p2 = FOUR(t3 + t4, t2 - t5);
+		p1 = FOUR(t2 + t5, t3 - t4);
 		p0 = TWICE(p0);
 		p3 = TWICE(p3);
 		p2 = TWICE(p2);
@@ -168,14 +165,14 @@ void __stdcall function_3ebad0(u8 *out, u32 pitch, const s16 *in, u32 quality, c
 	for (i = 8; i != 0; i--)
 	{
 		ROW
-		out[0] = (u8)(old[0] + PIXEL(e0 + o7));
-		out[7] = (u8)(old[7] + PIXEL(e0 - o7));
-		out[1] = (u8)(old[1] + PIXEL(e1 + o6));
-		out[6] = (u8)(old[6] + PIXEL(e1 - o6));
-		out[2] = (u8)(old[2] + PIXEL(e2 + o5));
-		out[5] = (u8)(old[5] + PIXEL(e2 - o5));
-		out[4] = (u8)(old[4] + PIXEL(e3 + o4));
-		out[3] = (u8)(old[3] + PIXEL(e3 - o4));
+		out[0] = (u8)(old[0] + PIXEL(t0 + t7));
+		out[7] = (u8)(old[7] + PIXEL(t0 - t7));
+		out[1] = (u8)(old[1] + PIXEL(t1 + t6));
+		out[6] = (u8)(old[6] + PIXEL(t1 - t6));
+		out[2] = (u8)(old[2] + PIXEL(t2 + t5));
+		out[5] = (u8)(old[5] + PIXEL(t2 - t5));
+		out[4] = (u8)(old[4] + PIXEL(t3 + t4));
+		out[3] = (u8)(old[3] + PIXEL(t3 - t4));
 		from += 8;
 		out += pitch;
 		old += 8;

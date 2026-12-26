@@ -399,15 +399,15 @@ HRESULT prvExtractSpeechLSPBits(s_wmav_decoder *decoder)
 
 	if (decoder->field_b4)
 	{
+		bits = decoder->field_19c;
 		first = decoder->field_114[0];
 		second = decoder->field_114[1];
 		last = decoder->field_114[2];
-		bits = decoder->field_19c;
 	}
 	else
 	{
-		last = decoder->field_114[decoder->field_d8];
 		bits = decoder->field_19e;
+		last = decoder->field_114[decoder->field_d8];
 	}
 	if ((dword)decoder->field_94 < (dword)(decoder->field_98 + bits))
 		return WMAV_NEED_DATA;
@@ -512,28 +512,29 @@ HRESULT prvExcDecSpeechFrameHeader(s_wmav_decoder *decoder)
 HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 {
 	short half = decoder->field_a >> 1;
-	short code, more, flag;
+	short code, more, index;
+	short flag = 1;
 	short starts[11], centers[11];
-	short position, center, count, i;
-	int width, half_width, part, shorter;
+	short position, center, count, i, width;
+	int part, shorter;
 	int first_found, first_moves, second_found, second_moves;
 	HRESULT result;
 
 	result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &code, 0, 0x3f, 1);
 	if (result)
 		return result;
-	if (code < 54)
+	index = code;
+	if (index < 54)
 		flag = 0;
 	else
 	{
 		result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &more, 0, 3, 1);
 		if (result)
 			return result;
-		code = more + (code - 54) * 4 + 54;
-		flag = 1;
+		index = more + (code - 54) * 4 + 54;
 	}
 	decoder->field_1ec = flag;
-	decoder->field_1ea = data_430058[code];
+	decoder->field_1ea = data_430058[index];
 	shorter = MIN(decoder->field_1c6[0], decoder->field_1c6[1]);
 	if (shorter <= 32)
 		decoder->field_1ee = 16;
@@ -543,15 +544,14 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 		starts[i] = -255;
 	for (i = 0; i < 11; i++)
 		centers[i] = -255;
-	width = (short)decoder->field_1ee;
-	half_width = width / 2;
 	count = 0;
+	width = decoder->field_1ee;
 	position = decoder->field_1ea;
-	while (position < decoder->field_a + half_width)
+	while (position < decoder->field_a + width / 2)
 	{
 		if (count >= 11)
 			return WMAV_FAIL;
-		starts[count] = position - half_width;
+		starts[count] = position - width / 2;
 		centers[count] = position;
 		part = position / half;
 		part = MIN(MAX(part, 0), 1);
@@ -628,13 +628,14 @@ void prvExDBlockIntPitch(s_wmav_decoder *decoder, float *pitches)
 
 HRESULT prvGetSpeechPCM(s_wmav_decoder *decoder, byte *buffer, dword size, int *used)
 {
-	int count, position;
+	int left, count, position;
 	short *to;
 	int i;
 
 	if (decoder == 0 || buffer == 0 || used == 0)
 		return WMAV_FAIL;
-	count = MIN((int)(decoder->field_26c - decoder->field_270), (int)(size / decoder->field_8));
+	left = decoder->field_26c - decoder->field_270;
+	count = MIN(left, (int)(size / decoder->field_8));
 	to = (short *)(buffer + *used);
 	position = decoder->field_270;
 	for (i = 0; i < (short)count; i++)

@@ -511,6 +511,8 @@ if __name__ == '__main__':
         like(int(a[1], 16), int(a[2]) if len(a) > 2 else 5)
     elif a[0] == 'search':
         os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'search.py'), *a[1:]])
+    elif a[0] == 'asmdraft':
+        os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'mkasm.py'), *a[1:]])
     elif a[0] == 'var':
         os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'variants.py'), *a[1:]])
     elif a[0] == 'trace':

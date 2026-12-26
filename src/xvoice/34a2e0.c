@@ -6,14 +6,18 @@
 double asin(double);
 double sin(double);
 
-void K2ASK(int count, const float *in, float *out)
+void K2ASK(unsigned int count, const float *in, float *out)
 {
-	for (; count; count--)
-		*out++ = (float)asin(*in++);
+	unsigned int i;
+
+	for (i = 0; i < count; i++)
+		out[i] = (float)asin(in[i]);
 }
 
-void ASK2K(int count, const float *in, float *out)
+void ASK2K(unsigned int count, const float *in, float *out)
 {
-	for (; count; count--)
-		*out++ = (float)sin(*in++);
+	unsigned int i;
+
+	for (i = 0; i < count; i++)
+		out[i] = (float)sin(in[i]);
 }

@@ -633,8 +633,9 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 	float pair[32];
 	float best_a[16], best_b[16], a[16], b[16];
 	HRESULT result;
-	int kind, i, j, n, index;
-	float scale, bias, error, least, weight_a, weight_b, difference_a, difference_b;
+	int n = 0;
+	int kind, i, j, index, last_frame;
+	float scale, bias, error, least, weight, difference_a, difference_b;
 	const word *table;
 
 	if (frames != 1 && frames != 3)
@@ -658,7 +659,6 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 	default:
 		return WMAV_FAIL;
 	}
-	n = 0;
 	for (i = 0; i < 10; i++)
 	{
 		widths[i] = 0;
@@ -670,11 +670,12 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 			residual[i][j] = lsps[i][j] - data_42d5b8[kind][j];
 		prvCalculatePA_LSPWeights(lsps[i], lpcs[i], weights[i], order);
 	}
+	last_frame = frames - 1;
 	if (order == 10)
 	{
 		if (samples_per_second == 8000)
 		{
-			result = prvMSVQ8(residual[frames - 1], weights[frames - 1], out[frames - 1], data_464548, data_42d518, data_42d508, indices, 10, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464548, data_42d518, data_42d508, indices, 10, 0,
 				data_464528, data_464524);
 			if (result != WMAV_OK)
 				return result;
@@ -683,7 +684,7 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		}
 		else if (samples_per_second == 11025)
 		{
-			result = prvMSVQ8(residual[frames - 1], weights[frames - 1], out[frames - 1], data_464544, data_42d518, data_42d508, indices, 10, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464544, data_42d518, data_42d508, indices, 10, 0,
 				data_464520, data_46451c);
 			if (result != WMAV_OK)
 				return result;
@@ -697,19 +698,19 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 	{
 		if (samples_per_second == 16000)
 		{
-			result = prvMSVQ8(residual[frames - 1], weights[frames - 1], out[frames - 1], data_464540, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464540, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
 				data_464518, data_464514);
 			if (result != WMAV_OK)
 				return result;
 			for (i = 0; i < data_42d4d8; i++)
 				widths[n++] = data_42d4cc[i];
-			result = prvMSVQ8(residual[frames - 1] + data_42d4ac, weights[frames - 1] + data_42d4ac, out[frames - 1] + data_42d4ac, data_46453c, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
+			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_46453c, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
 				data_464510, data_46450c);
 			if (result != WMAV_OK)
 				return result;
 			for (i = 0; i < data_42d4d8; i++)
 				widths[n++] = data_42d4c0[i];
-			result = prvMSVQ8(residual[frames - 1] + data_42d4b0, weights[frames - 1] + data_42d4b0, out[frames - 1] + data_42d4b0, data_464538, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
+			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_464538, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
 				data_464508, data_464504);
 			if (result != WMAV_OK)
 				return result;
@@ -718,19 +719,19 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		}
 		else if (samples_per_second == 22050)
 		{
-			result = prvMSVQ8(residual[frames - 1], weights[frames - 1], out[frames - 1], data_464534, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464534, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
 				data_464500, data_4644fc);
 			if (result != WMAV_OK)
 				return result;
 			for (i = 0; i < data_42d4d8; i++)
 				widths[n++] = data_42d4cc[i];
-			result = prvMSVQ8(residual[frames - 1] + data_42d4ac, weights[frames - 1] + data_42d4ac, out[frames - 1] + data_42d4ac, data_464530, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
+			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_464530, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
 				data_4644f8, data_4644f4);
 			if (result != WMAV_OK)
 				return result;
 			for (i = 0; i < data_42d4d8; i++)
 				widths[n++] = data_42d4c0[i];
-			result = prvMSVQ8(residual[frames - 1] + data_42d4b0, weights[frames - 1] + data_42d4b0, out[frames - 1] + data_42d4b0, data_46452c, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
+			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_46452c, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
 				data_4644f0, data_4644ec);
 			if (result != WMAV_OK)
 				return result;
@@ -776,10 +777,10 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 			error = 0.0f;
 			for (j = 0; j < order; j++)
 			{
-				weight_a = table[i * 2 * order + j] * scale + bias;
-				a[j] = (1.0f - weight_a) * out[2][j] + weight_a * last[j];
-				weight_b = table[i * 2 * order + order + j] * scale + bias;
-				b[j] = (1.0f - weight_b) * out[2][j] + weight_b * last[j];
+				weight = table[i * order * 2 + j] * scale + bias;
+				a[j] = (1.0f - weight) * out[2][j] + weight * last[j];
+				weight = table[(i * 2 + 1) * order + j] * scale + bias;
+				b[j] = (1.0f - weight) * out[2][j] + weight * last[j];
 				difference_a = residual[0][j] - a[j];
 				difference_b = residual[1][j] - b[j];
 				error = (difference_a * difference_a * weights[0][j] + error) + difference_b * difference_b * weights[1][j];
@@ -790,8 +791,8 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 				index = i;
 				for (j = 0; j < order; j++)
 				{
-					best_b[j] = b[j];
 					best_a[j] = a[j];
+					best_b[j] = b[j];
 				}
 			}
 		}
@@ -884,7 +885,7 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		}
 	}
 	for (i = 0; i < order; i++)
-		out[frames - 1][i] += data_42d5b8[kind][i];
+		out[last_frame][i] += data_42d5b8[kind][i];
 	for (i = 0; i < frames; i++)
 	{
 		prvStabilizeLSP_WMSP(out[i], samples_per_second, order);

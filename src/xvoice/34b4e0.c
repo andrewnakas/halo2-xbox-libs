@@ -7,6 +7,7 @@ void NellySWSynth(void *state, int, float *output, float *work, float *from, flo
 
 void SubFrameSynth(s_nelly_decoder *decoder, s_nelly_params *params, float *output, float *magnitude, float *phase, int *count)
 {
+	float *out = output;
 	float work[8];
 	float position;
 	float length = decoder->field_5c * 160.0f;
@@ -30,16 +31,16 @@ void SubFrameSynth(s_nelly_decoder *decoder, s_nelly_params *params, float *outp
 			}
 			else
 			{
-			if (position < 0.75f)
-			{
-				half = (s_nelly_half *)&params->field_0;
-				counts = &decoder->field_88;
-			}
-			else
-			{
-				half = (s_nelly_half *)&params->field_28;
-				counts = &decoder->field_8c;
-			}
+				if (position < 0.75f)
+				{
+					half = (s_nelly_half *)&params->field_0;
+					counts = &decoder->field_88;
+				}
+				else
+				{
+					half = (s_nelly_half *)&params->field_28;
+					counts = &decoder->field_8c;
+				}
 				restart = decoder->field_7c;
 			}
 			counts[1]++;
@@ -48,9 +49,9 @@ void SubFrameSynth(s_nelly_decoder *decoder, s_nelly_params *params, float *outp
 				flag = 1;
 				decoder->field_7c = 0;
 			}
-			NellySWSynth(decoder->high_frequency, 1, output, work, decoder->field_c, half->pitch, half->voicing[0], magnitude, decoder->field_1c,
+			NellySWSynth(decoder->high_frequency, 1, out, work, decoder->field_c, half->pitch, half->voicing[0], magnitude, decoder->field_1c,
 				phase, decoder->field_20, position, flag, &decoder->field_18);
-			output += 80;
+			out += 80;
 			*count += 80;
 			decoder->field_64 += 80.0f;
 		}

@@ -94,11 +94,6 @@ __forceinline bool find_time(s_lease_message *message, dword size, const dword *
 	return message->function_3d9c89(size, 0x33, 4, 0, (const void **)out, 0) && _byteswap_ulong(**out) >= (dword)least_minutes * 60;
 }
 
-__forceinline bool find_mask(s_lease_message *message, dword size, const dword **out)
-{
-	return message->function_3d9c89(size, 1, 4, 0, (const void **)out, 0) && is_mask(**out);
-}
-
 // an error: gives the address back, or starts without one
 void c_stack::function_3db0a1(dword reason)
 {
@@ -196,7 +191,7 @@ void c_stack::function_3db0f1(s_packet *packet, s_udp_header *udp, dword size)
 			link_state |= 0x800000;
 			return;
 		}
-		if (!find_mask(message, size, &new_mask))
+		if (!message->function_3d9c89(size, 1, 4, 0, (const void **)&new_mask, 0) || !is_mask(*new_mask))
 		{
 			link_state |= 0x1000000;
 			return;
@@ -209,8 +204,8 @@ void c_stack::function_3db0f1(s_packet *packet, s_udp_header *udp, dword size)
 		s_ip_address *to = field_908;
 		for (;;)
 		{
-			dword room = 4;
 			s_ip_address *out = to;
+			dword room = 4;
 			if (code != 3 || !(link_state & 4))
 			{
 				memset(to, 0, sizeof(field_908));

@@ -60,13 +60,11 @@ long c_stack::function_3dc606()
 byte *c_stack::function_3dc62c(byte *at, dword size, void *data, long out)
 {
 	s_capture *ring = capture;
-	byte *end = (byte *)ring + ring->size;
 	byte *start = (byte *)(ring + 1);
+	byte *end = (byte *)ring + ring->size;
 	while (size > 0)
 	{
-		dword part = end - at;
-		if (size < part)
-			part = size;
+		dword part = size < (dword)(end - at) ? size : end - at;
 		if (data != 0)
 		{
 			if (out)
@@ -129,7 +127,10 @@ void c_stack::function_3dc757(s_packet *packet, long)
 	dword capacity = ring.size - sizeof(ring);
 	s_capture_entry entry;
 	entry.size = size + sizeof(entry);
-	entry.time = (time - 0x69780) * 200 - last_tick_count + KeTickCount;
+	dword ticks = time - 0x69780;
+	entry.time = ticks * 200;
+	entry.time -= last_tick_count;
+	entry.time += KeTickCount;
 	while (ring.free < entry.size)
 	{
 		if (ring.free >= capacity)

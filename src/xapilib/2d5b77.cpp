@@ -111,81 +111,84 @@ extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 
 extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 {
-	s_cache_table table;
-	char path[260];
-	OBJECT_ATTRIBUTES attributes;
-	IO_STATUS_BLOCK io;
-	LARGE_INTEGER offset;
-	OBJECT_STRING root, volume;
-	HANDLE disk;
 	NTSTATUS status;
-	DWORD title_id = EXECUTABLE->certificate->title_id;
-	DWORD count, last, primary, p, i;
 	DWORD partition = 0;
 
-	if (data_461d80 == 0xffffffff)
 	{
-		XapiSetLastNTError(0xc0000001);
-		return FALSE;
-	}
-	InitializeObjectAttributes(&attributes, &data_411cb4, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenFile(&disk, 0xc0100000, &attributes, &io, 3, 0x10);
-	if (NT_SUCCESS(status))
-	{
-		offset.LowPart = 0x800;
-		offset.HighPart = 0;
-		status = NtReadFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
+		s_cache_table table;
+		OBJECT_ATTRIBUTES attributes;
+		IO_STATUS_BLOCK io;
+		LARGE_INTEGER offset;
+		HANDLE disk;
+		DWORD title_id = EXECUTABLE->certificate->title_id;
+		DWORD count, last, primary, p, i;
+
+		if (data_461d80 == 0xffffffff)
+		{
+			XapiSetLastNTError(0xc0000001);
+			return FALSE;
+		}
+		InitializeObjectAttributes(&attributes, &data_411cb4, OBJ_CASE_INSENSITIVE, 0, 0);
+		status = NtOpenFile(&disk, 0xc0100000, &attributes, &io, 3, 0x10);
 		if (NT_SUCCESS(status))
 		{
-			count = HalDiskCachePartitionCount;
-			last = count - 1;
-			if (count > CACHE_PARTITIONS)
-				count = CACHE_PARTITIONS;
-			if (table.magic == CACHE_TABLE_MAGIC && table.end == CACHE_TABLE_END && table.version == 2)
-			{
-				primary = table.entries[data_461d80].partition;
-				for (p = 0; p < count; p++)
-				{
-					if (primary != p)
-					{
-						for (i = 0; i < count; i++)
-							if (table.entries[i].valid && table.entries[i].partition == p)
-								break;
-						if (i == count)
-							partition = p + FIRST_CACHE_PARTITION;
-					}
-				}
-				if (data_461d80 == last)
-					last--;
-				data_461d84 = last;
-				if (partition == 0)
-					partition = table.entries[data_461d84].partition + FIRST_CACHE_PARTITION;
-				else
-					table.entries[data_461d84].partition = partition - FIRST_CACHE_PARTITION;
-				table.entries[data_461d84].valid = 0;
-				table.entries[data_461d84].title_id = title_id;
-				NtWriteFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
-			}
-			else
-				status = 0xc00000e4;
-		}
-		NtClose(disk);
-		if (partition != 0)
-		{
-			ULONG cluster_size = CLUSTER_SIZE;
-			_snprintf(path, sizeof(path), PARTITION_PATH, partition);
-			RtlInitAnsiString(&root, path);
-			RtlInitAnsiString(&volume, path);
-			volume.Length--;
-			if (!XapiFormatFATVolumeEx(&volume, cluster_size))
-			{
-				data_461d84 = 0xffffffff;
-				return FALSE;
-			}
-			status = XapiValidateDiskPartitionEx(&root, cluster_size);
+			offset.LowPart = 0x800;
+			offset.HighPart = 0;
+			status = NtReadFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
 			if (NT_SUCCESS(status))
-				status = IoCreateSymbolicLink(&data_411c8c, &volume);
+			{
+				count = HalDiskCachePartitionCount;
+				last = count - 1;
+				if (count > CACHE_PARTITIONS)
+					count = CACHE_PARTITIONS;
+				if (table.magic == CACHE_TABLE_MAGIC && table.end == CACHE_TABLE_END && table.version == 2)
+				{
+					primary = table.entries[data_461d80].partition;
+					for (p = 0; p < count; p++)
+					{
+						if (primary != p)
+						{
+							for (i = 0; i < count; i++)
+								if (table.entries[i].valid && table.entries[i].partition == p)
+									break;
+							if (i == count)
+								partition = p + FIRST_CACHE_PARTITION;
+						}
+					}
+					if (data_461d80 == last)
+						last--;
+					data_461d84 = last;
+					if (partition == 0)
+						partition = table.entries[data_461d84].partition + FIRST_CACHE_PARTITION;
+					else
+						table.entries[data_461d84].partition = partition - FIRST_CACHE_PARTITION;
+					table.entries[data_461d84].valid = 0;
+					table.entries[data_461d84].title_id = title_id;
+					NtWriteFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
+				}
+				else
+					status = 0xc00000e4;
+			}
+			NtClose(disk);
 		}
+	}
+	if (partition != 0)
+	{
+		char path[260];
+		OBJECT_STRING root, volume;
+		ULONG cluster_size = CLUSTER_SIZE;
+		_snprintf(path, sizeof(path), PARTITION_PATH, partition);
+		RtlInitAnsiString(&root, path);
+		RtlInitAnsiString(&volume, path);
+		volume.Length--;
+		if (!XapiFormatFATVolumeEx(&volume, cluster_size))
+		{
+			data_461d84 = 0xffffffff;
+			return FALSE;
+		}
+		status = XapiValidateDiskPartitionEx(&root, cluster_size);
+		if (NT_SUCCESS(status))
+			status = IoCreateSymbolicLink(&data_411c8c, &volume);
 	}
 	if (NT_ERROR(status))
 	{
@@ -542,13 +545,14 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD
 {
 	s_certificate *certificate = EXECUTABLE->certificate;
 	s_signature_context *context;
+	HANDLE result;
 	DWORD i;
 
 	context = (s_signature_context *)function_012280(sizeof(*context), MEMORY_ATTRIBUTES);
 	if (context == 0)
 	{
 		SetLastError(8);
-		context = (s_signature_context *)SIGNATURE_ERROR;
+		result = SIGNATURE_ERROR;
 		goto done;
 	}
 	context->flags = flags;
@@ -565,15 +569,17 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD
 		{
 denied:
 			SetLastError(5);
-			return SIGNATURE_ERROR;
+			result = SIGNATURE_ERROR;
+			goto done;
 		}
 		context->key = XboxAlternateSignatureKeys[i];
 	}
 	else
 		context->key = XboxSignatureKey;
 	XShaHmacInitialize(context->key, 16, context->sha);
-done:
 	return context;
+done:
+	return result;
 }
 
 extern "C" DWORD WINAPI XapipCalculateSaveGameSignatureEnd(s_signature_context *context, BYTE *signature)
