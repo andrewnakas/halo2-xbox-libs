@@ -306,7 +306,7 @@
 - `lea r,[a+b+1]` with a and b swapped: the first register is the variable that the sum goes back into: `next = next + delay + 1;`, not `next = last + delay + 1;` with a new variable (3d2100, 3d1cef).
 - The same masked value tested twice in a row (`jbe L; ..; L: cmp [stamp],0; jbe`) where ours jumps past the second test = the first condition writes the expression, `(own & 0xffffff00) > 0`, the second the variable (3d19ad).
 - Loads and their stores stay together in retail (`mov eax,[a]; mov [b],eax; push 0x18`) where ours moves the next instruction between them = the parts of a buffer have pointers of different structure types:
-  `ethernet->type = ..; ppp->version = ..` with `ppp = (s_ppp *)(ethernet + 1)`, `number = &request->number_header`; the pointers cost no register (3d1db3, 3d25bb, 3d37e6).
+  `ethernet->type = ..; ppp->version = ..` with `ppp = (s_ppp *)(ethernet + 1)`, `number = &request->number_header`; the pointer must be a variable (a cast in the expression changes nothing) and costs no register (3d1db3, 3d25bb, 3d37e6, 3d480f).
 - A frame too large by the size of a local whose address is passed: retail's local shares its slot with a spilled register = declare it in an inner block that starts where it is used (3d23ec, 3d25bb).
 - `push ecx; mov eax,esp; mov [eax],x` for a one-dword structure by value = the plain dword is passed and the constructor converts; an explicit `s_address(x)` gives a plain push (3d27a0, 3d1db3).
 - `xor edx,edx; mov dl,[p]; shr dl,2; and edx,1; je` = `if (p->bit)` with a 1-bit field of a word; `test dx,dx` later = a word variable that holds it (3d298f, 3d3286).
@@ -379,3 +379,7 @@
 - A value of `a[n]` that retail loads before the index of the store, `mov edx,[ebp+eax*4-5c]; mov ecx,[esi+c]; mov [esi+ecx*4+10],edx`, ours after it: `const long *const &number = &added.numbers[n]; list[count] = *number;` (3ab2b5).
 - Two loops in different blocks whose `word` counters share a slot in retail = one counter declared at the top of the function (3ab2b5: 10 rows).
 - `push K; pop eax; ...; push eax` for a constant used once: still open (3adde5); `const dword &part = size - 0x100;` with `size` constant gives all registers of the function, but computes the value from memory.
+- `lea ecx,[this+K]` in a loop test and `[this+j+K]` later, where ours keeps this+K in a register for both: read one of the two through a pointer variable to a structure that starts elsewhere (3d3c01).
+- `add eax,-4; test al,7; ..; push eax` where ours has `sub eax,4` or `lea ecx,[eax-4]` = the check is an inline function called with `size - 4`, and `size - 4` is written again below (3d480f).
+- `mov eax,[p]; add eax,0x60; push eax; push [p]` where ours loads p once = one of the two reads goes through a `volatile` view of the pointer (3d480f; the natural spelling is not known).
+- `mov dl,[eax]; and dl,0xe0` with the pointer in eax where ours swaps them = the masked value is written out in the first condition although it has a name, too (3d430a).

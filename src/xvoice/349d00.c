@@ -74,7 +74,8 @@ void NellySTCVoicing(float *state, float *envelope, float *pitch, float *voicing
 	float top, height, value, refined, unknown, error, ratio, result;
 	int number, bins, used, i, k, peak_count;
 
-	number = limit >= 0.0f ? (int)limit : (int)(limit - 1.0f);
+	limit = limit >= 0.0f ? limit : limit - 1.0f;
+	number = (int)limit;
 	if (number < 5)
 		number = 5;
 	top = (number + 0.125f) * spacing;

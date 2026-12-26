@@ -323,15 +323,9 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	function_3cd0c0(&message.body.nonce, 4);
 	message.body.encryptions = data_466ca0;
 	if (function_3c1133(name, sizeof(name), "S%u", ticket->count <= 12 ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
-	{
-		result = NOT_BUILT;
-		goto done;
-	}
+		goto failed;
 	if (function_3c3057(&arena, message.body.service, 2, "gs", name) != 0)
-	{
-		result = NOT_BUILT;
-		goto done;
-	}
+		goto failed;
 	message.body.flags |= 0x40;
 	options = function_3c2702(0x10000);
 	message.body.option_bits = 32;
@@ -342,29 +336,24 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	key.data = console->key;
 	open_section(&arena);
 	result = function_3c3205(&arena, &message.body, &checksum);
-	if (SUCCEEDED(result))
-	{
-		if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &part) != 0)
-			result = NOT_BUILT;
-		else
-		{
-			function_3c2722(&ticket->times[ticket->tries]);
-			if (function_3c4956(&arena, console->realm, console->name, &key, message.body.nonce, &ticket->times[ticket->tries], part, 0, &checksum, 1, &item.size, &item.data) != 0)
-				result = NOT_BUILT;
-		}
-	}
 	if (FAILED(result))
+		goto close;
+	if (function_3c2fb9(&arena, console->data, console->size, 0x1d, &part) != 0)
+		goto not_built;
+	function_3c2722(&ticket->times[ticket->tries]);
+	if (function_3c4956(&arena, console->realm, console->name, &key, message.body.nonce, &ticket->times[ticket->tries], part, 0, &checksum, 1, &item.size, &item.data) != 0)
 	{
+not_built:
+		result = NOT_BUILT;
+close:
 		close_section(&arena);
 		goto done;
 	}
 	byte *copy;
-	{
-		dword item_size = item.size;
-		KEEP(&arena, copy, item.data, item_size);
-		close_section(&arena);
-		RESTORE(&arena, &item.data, copy, item_size);
-	}
+	dword item_size = item.size;
+	KEEP(&arena, copy, item.data, item_size);
+	close_section(&arena);
+	RESTORE(&arena, &item.data, copy, item_size);
 	item.next = 0;
 	item.type = 1;
 	message.flags |= 0x80;
@@ -376,25 +365,21 @@ HRESULT c_client::function_3c4ad8(s_ticket *console, byte *out, dword *size, s_s
 	if (FAILED(result))
 		goto done;
 	if (FAILED(function_3c3aff(&arena, &key, console, message.body.nonce, ticket, &message.items)))
+		goto failed;
+	left = *size;
+	place = out;
+	message.version = 5;
+	message.type = 12;
+	if (function_3c2e3f(&arena, &message, 0x31, &left, &place) != 0)
 	{
+failed:
 		result = NOT_BUILT;
 		goto done;
 	}
-	{
-		left = *size;
-		place = out;
-		message.version = 5;
-		message.type = 12;
-		if (function_3c2e3f(&arena, &message, 0x31, &left, &place) != 0)
-		{
-			result = NOT_BUILT;
-			goto done;
-		}
-		*size = left;
-		ticket->nonces[ticket->tries] = message.body.nonce;
-		ticket->tries++;
-		result = 0;
-	}
+	*size = left;
+	ticket->nonces[ticket->tries] = message.body.nonce;
+	ticket->tries++;
+	result = 0;
 done:
 	return result;
 }

@@ -291,7 +291,11 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 	}
 	if (message->code >= 1 && message->code <= 4)
 	{
-		byte *state = protocol == 0x21c0 ? &ppp_link : &ppp_ip;
+		byte *state;
+		if (protocol == 0x21c0)
+			state = &ppp_link;
+		else
+			state = &ppp_ip;
 		if (*state == 0)
 			return;
 		dword data_size = size - 4;
@@ -352,7 +356,8 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 				left = data_size;
 				if (unknown)
 				{
-					byte *out = message->data;
+					byte *data = message->data;
+					byte *out = data;
 					while (left > 0)
 					{
 						byte option_size = option[1];
@@ -365,7 +370,7 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 						left -= option_size;
 					}
 					link_state |= 0x20000;
-					function_3da1ad(protocol, 4, message->id, message->data, out - message->data, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+					function_3da1ad(protocol, 4, message->id, data, out - data, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 				}
 				else
 				{
@@ -377,9 +382,9 @@ void c_stack::function_3db524(s_packet *packet, word protocol)
 						byte *old;
 						for (old = answer; old < out; old += old[1])
 							if (*old == *option)
-								break;
-						if (old >= out)
-							function_3d9f44(option, protocol, message->code, &out, 1);
+								goto next;
+						function_3d9f44(option, protocol, message->code, &out, 1);
+next:
 						option += option_size;
 						left -= option_size;
 					}

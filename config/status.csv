@@ -1183,7 +1183,7 @@
 00349c50,matched,0,src/xvoice/349b90.c
 00349d00,matched,0,src/xvoice/349d00.c
 00349d90,matched,0,src/xvoice/349d00.c
-00349e70,near,54,src/xvoice/349d00.c
+00349e70,near,24,src/xvoice/349d00.c
 0036d1d7,matched,0,src/other/2d6fb0.cpp
 0036d1dc,matched,0,src/imports/2d6f84.asm
 0036d1e2,matched,0,src/imports/2d6f84.asm
@@ -2801,7 +2801,7 @@
 0038025a,matched,0,src/dsound/380074.cpp
 0038027a,matched,0,src/dsound/380074.cpp
 0038029c,matched,0,src/dsound/380074.cpp
-00380327,near,2,src/dsound/380074.cpp
+00380327,near,4,src/dsound/380074.cpp
 003803f8,matched,0,src/dsound/380074.cpp
 00380419,matched,0,src/dsound/380074.cpp
 00380486,matched,0,src/dsound/380074.cpp
@@ -3858,7 +3858,7 @@
 003c33c9,near,6,src/xonline/3c2559.cpp
 003c34b5,matched,0,src/xonline/3c2559.cpp
 003c3558,matched,0,src/xonline/3c2559.cpp
-003c4ad8,near,117,src/xonline/3c4ad8.cpp
+003c4ad8,near,74,src/xonline/3c4ad8.cpp
 003c4e48,near,31,src/xonline/3c4ad8.cpp
 003c4f59,matched,0,src/xonline/3c4ad8.cpp
 003c4fa1,near,5,src/xonline/3c4ad8.cpp
