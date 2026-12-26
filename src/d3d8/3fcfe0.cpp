@@ -480,8 +480,7 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 		*out_width = (size & 0xfff) + 1;
 		*out_height = (size >> 12 & 0xfff) + 1;
 		*out_depth = 1;
-		dword units = (size >> 24) + 1;
-		*out_pitch = units << 6;
+		*out_pitch = ((size >> 24) + 1) * 64;
 		*out_bytes = *out_height * *out_pitch;
 	}
 }
@@ -534,9 +533,9 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			dword h = height;
 			dword d = depth;
 			dword total = 0;
-			for (dword i = surface->format >> 16 & 0xf; i != 0; i--)
+			for (dword i = ((const byte *)&surface->format)[2] & 0xf; i != 0; i--)
 			{
-				total += (1 << (larger(h, least) + larger(w, least))) * bits >> 3;
+				total += (1 << (larger(w, least) + larger(h, least))) * bits >> 3;
 				if (w > 0)
 					w--;
 				if (h > 0)
@@ -548,7 +547,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 		}
 		for (dword i = level; i != 0; i--)
 		{
-			data += (1 << (larger(height, least) + larger(width, least) + depth)) * bits >> 3;
+			data += (1 << (larger(width, least) + larger(height, least) + depth)) * bits >> 3;
 			if (width > 0)
 				width--;
 			if (height > 0)
@@ -556,7 +555,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			if (depth > 0)
 				depth--;
 		}
-		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
+		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | *(const volatile dword *)&surface->format & 0xfffff;
 		width = larger(width, least);
 		height = larger(height, least);
 		pitch = bytes_for(surface->format_code(), 1 << width, bits);
@@ -566,7 +565,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 	}
 	else
 	{
-		pitch = ((size >> 24) + 1) << 6;
+		pitch = ((size >> 24) + 1) * 64;
 		bytes = ((size >> 12 & 0xfff) + 1) * pitch;
 		*out_format = surface->format;
 		*out_size = surface->size;

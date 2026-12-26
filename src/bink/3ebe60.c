@@ -85,67 +85,6 @@ typedef signed char s8;
 	} \
 	}
 
-#define SPLIT_GROUP_2 \
-	index = (u8)(place >> 2); \
-	*at = (u8)ENTRY(index, FOUR); \
-	*end++ = (u8)ENTRY(index, 16 + FOUR); \
-	*end++ = (u8)ENTRY(index, 32 + FOUR); \
-	*end++ = (u8)ENTRY(index, 48 + FOUR);
-
-#define PLACE_OF(READ) \
-	BITS_GET_1(bit) \
-	if (bit) \
-		*--start = (u8)ENTRY(index, ONE); \
-	else \
-	{ \
-		READ(index) \
-	}
-
-#define PASS_2(READ) \
-	{ \
-	u8 place, index; \
-	at = start; \
-	while (at < end) \
-	{ \
-		place = *at; \
-		if (place != 0) \
-		{ \
-			BITS_GET_1(bit) \
-			if (bit) \
-			{ \
-				switch (place & 3) \
-				{ \
-				case SIXTEEN: \
-					index = (u8)(place >> 2); \
-					*at = (u8)ENTRY(index, 16 + SPLIT); \
-					goto four_##READ; \
-				case SPLIT: \
-					SPLIT_GROUP_2 \
-					continue; \
-				case FOUR: \
-					index = (u8)(place >> 2); \
-					*at++ = 0; \
-				four_##READ: \
-					PLACE_OF(READ) \
-					index++; \
-					PLACE_OF(READ) \
-					index++; \
-					PLACE_OF(READ) \
-					index++; \
-					PLACE_OF(READ) \
-					continue; \
-				case ONE: \
-					index = (u8)(place >> 2); \
-					READ(index) \
-					*at = 0; \
-					break; \
-				} \
-			} \
-		} \
-		at++; \
-	} \
-	}
-
 #define COPY(to, from) ((u32 *)block)[to] = ((u32 *)coefficients)[from];
 
 // the first coefficient is not touched
@@ -180,12 +119,10 @@ void __stdcall function_3ebe60(s16 *block, s_bits *stream)
 	}
 	if (total != 0)
 	{
-		PASS_2(COEFFICIENT_1)
+		PASS(COEFFICIENT_1)
 	}
-	stream->from = from;
-	stream->bits = bits;
+	BITS_STORE(stream);
 	block[1] = coefficients[1];
-	stream->left = left;
 	COPY(1, 2)
 	COPY(2, 4)
 	COPY(3, 6)

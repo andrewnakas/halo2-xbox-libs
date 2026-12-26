@@ -60,9 +60,9 @@ void q_gain_joint_fcb_acb(float energy, const float *pitch, const float *code, c
 
 	fast_convolve(filtered, code, filter, count);
 	code_energy = function_3425b3(filtered, filtered, count);
-	target_pitch = function_3425b3(target, pitch, count) * 2.0f;
-	target_code = function_3425b3(target, filtered, count) * 2.0f;
-	pitch_code = function_3425b3(pitch, filtered, count) * 2.0f;
+	target_pitch = (function_3425b3(target, pitch, count) * 2.0f);
+	target_code = (function_3425b3(target, filtered, count) * 2.0f);
+	pitch_code = (function_3425b3(pitch, filtered, count) * 2.0f);
 	best = -3.402823466e+38f;
 	for (i = 0; i < 128; i++)
 	{
@@ -76,7 +76,7 @@ void q_gain_joint_fcb_acb(float energy, const float *pitch, const float *code, c
 		}
 	}
 	*pitch_gain = data_430418[best_i];
-	*code_gain = scale * data_430218[best_i];
+	*code_gain = (scale * data_430218[best_i]);
 	*index = best_i;
 	*error = best;
 	*factor = data_430218[best_i];

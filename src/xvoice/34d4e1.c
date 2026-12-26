@@ -3,10 +3,10 @@
 #include "wmav_lib.h"
 
 double fabs(double);
-void *memset(void *, int, unsigned int);
-#pragma intrinsic(fabs, memset)
+#pragma intrinsic(fabs)
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define CHANGE(a, b) (fabs((a) - (b)) / MAX(a, b))
 
 typedef struct { word count; word modes[3]; } s_mode_row;
 
@@ -94,50 +94,49 @@ int prvContinueTesting(s_wmav_encoder *encoder, word tried, s_wmav_search **sear
 
 void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 {
-	s_wmav_bits *bits = encoder->mode_bits;
-	const s_mode_row *table;
-	s_wmav_sub_pcp *sub;
+	int best, i, k, wide, changed, wanted, part;     // best: first the class of the frame, then the richest mode it may use
+	s_wmav_bits *bits;
 	word picks[3];
 	word count;
+	s_wmav_sub_pcp *sub;
 	float level, enough, enough_high;
-	int type, best, i, k, wide, changed, wanted, most;
+	const s_mode_row *table;
 
-	memset(encoder->mode_choices[frame].tested, 0, sizeof(encoder->mode_choices[frame].tested));
+	bits = encoder->mode_bits;
+	for (i = 0; i < 3; i++)
+		encoder->mode_choices[frame].tested[i] = 0;
 	if (encoder->samples_per_second != 8000)
 		return;
 	if (encoder->bytes_per_second != 500 && encoder->bytes_per_second != 625)
 		return;
-	type = encoder->field_5970[frame];
-	switch (type)
+	best = encoder->field_5970[frame];
+	switch (best)
 	{
 	case 0:
 	case 1:
 		return;
 	case 2:
 	case 3:
-		sub = &encoder->sub_pcp[(encoder->superframes[superframe].field_4 / encoder->field_e + frame) * encoder->field_14];
+		part = (encoder->superframes[superframe].field_4 / encoder->field_e + frame) * encoder->field_14;
+		sub = &encoder->sub_pcp[part];
 		level = (MAX(sub[0].energy, sub[1].energy) - encoder->pcp.noise_level) / (encoder->pcp.speech_level - encoder->pcp.noise_level);
 		if (encoder->bytes_per_second == 625)
 		{
-			table = data_430f40;
-			if (type != 2)
-				table = data_430fd0;
+			table = best == 2 ? data_430f40 : data_430fd0;
 			enough = 10.0f;
 			enough_high = 12.0f;
 			wide = 1;
 		}
 		else
 		{
-			table = data_431060;
-			if (type != 2)
-				table = data_4310f0;
+			table = best == 2 ? data_431060 : data_4310f0;
 			enough = 8.0f;
 			wide = 0;
 			enough_high = 10.0f;
 		}
 		if (level < 0.5f)
 		{
-			if (type == 2)
+			if (best == 2)
 			{
 				encoder->mode_choices[frame].count = 1;
 				encoder->mode_choices[frame].modes[0] = 3;
@@ -175,23 +174,22 @@ void prvDetermineModeList(s_wmav_encoder *encoder, int superframe, short frame)
 		else
 		{
 			wanted = encoder->field_470c[frame];
-			most = encoder->field_4708[frame];
-			if ((dword)most >= bits[13].bits)
-				wanted = most;
-			else if ((dword)most >= bits[10].bits)
-				wanted = (int)((most - encoder->field_470c[frame]) * 0.8f + encoder->field_470c[frame]);
-			else if ((dword)most >= bits[7].bits)
-				wanted = (int)((most - encoder->field_470c[frame]) * 0.5f + encoder->field_470c[frame]);
+			if (encoder->field_4708[frame] >= bits[13].bits)
+				wanted = encoder->field_4708[frame];
+			else if (encoder->field_4708[frame] >= bits[10].bits)
+				wanted = (int)((encoder->field_4708[frame] - encoder->field_470c[frame]) * 0.8f + encoder->field_470c[frame]);
+			else if (encoder->field_4708[frame] >= bits[7].bits)
+				wanted = (int)((encoder->field_4708[frame] - encoder->field_470c[frame]) * 0.5f + encoder->field_470c[frame]);
 			changed = 0;
 			if (encoder->field_5974 == 2 || encoder->field_5974 == 3)
 			{
-				if (fabs(encoder->field_595c - encoder->field_5960[frame]) / MAX(encoder->field_595c, encoder->field_5960[frame]) > 0.1f
-					|| fabs(encoder->field_595c - sub[0].pitch) / MAX(encoder->field_595c, sub[0].pitch) > 0.1f
-					|| fabs(sub[0].pitch - sub[1].pitch) / MAX(sub[0].pitch, sub[1].pitch) > 0.1f)
+				if (CHANGE(encoder->field_595c, encoder->field_5960[frame]) > 0.1f
+					|| CHANGE(encoder->field_595c, encoder->sub_pcp[part].pitch) > 0.1f
+					|| CHANGE(encoder->sub_pcp[part].pitch, encoder->sub_pcp[part + 1].pitch) > 0.1f)
 				{
 					changed = 1;
 					if (!wide)
-						wanted = most;
+						wanted = encoder->field_4708[frame];
 				}
 			}
 			best = 0;

@@ -434,7 +434,7 @@ class LtcgReferee:
                     v = self.address(s) if s else None
                     if v is not None:
                         nm = listing.name_of(v + o) or f'data_{v + o:06x}'
-                        if nm.startswith('data_') and xbe.sec_of(v + o) not in listing.DATA_SECS and (r == k + i.size - 4 and i.op_str.endswith(' 0x%x' % x) or
+                        if nm.startswith('data_') and not listing.is_data(v + o) and (r == k + i.size - 4 and i.op_str.endswith(' 0x%x' % x) or
                                                                                                    re.search(r'\[e\w\w[^\]]*0x%x\]' % x, op)):
                             nm = f'0x{v + o:x}'  # as the listing of retail shows it
                     else:

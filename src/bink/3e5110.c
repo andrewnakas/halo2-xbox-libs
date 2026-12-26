@@ -625,7 +625,7 @@ void __stdcall function_3e6a40(u32 *sizes, u32 width)
 	sizes[8] = ROW_SIZE(pixels * 48, 512);
 }
 
-// how many bits a number up to x needs
+// how many bits a number up to x takes; the table is never used, x is always larger
 extern const u8 data_43bfd8[129];
 #define BITS_OF(x) \
 	((x) <= 128 ? data_43bfd8[x] : \
@@ -876,27 +876,12 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	((u32 *)(to))[2] = value; \
 	((u32 *)(to))[3] = value
 
-#define PATTERN_8(to) \
+// a line of a two-colored block; `next` is set to the line below
+#define PATTERN_8(line, next) \
 	bits = *patterns.read++; \
-	((u32 *)(to))[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first); \
-	((u32 *)(to))[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first)
-
-#define GET_NUMBER(value, type, count, mask) \
-	if (left >= (count)) \
-	{ \
-		value = bits; \
-		bits >>= (count); \
-		value &= (mask); \
-		left -= (count); \
-	} \
-	else \
-	{ \
-		u32 next = *from; \
-		value = ((next << left) | bits) & (mask); \
-		bits = next >> ((count) - left); \
-		left += 32 - (count); \
-		from++; \
-	}
+	next = line + pitch; \
+	((u32 *)(line))[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first); \
+	((u32 *)(line))[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first)
 
 // fills the local array `pixels` along one of the orders: runs of one color, or that many different ones
 #define READ_RUNS \
@@ -1001,7 +986,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						BITS_LOCALS;
 
 						BITS_LOAD(&stream);
-						GET_NUMBER(value, u32, 4, 15);
+						BITS_GET(value, u32, 4, 15);
 						order = data_43e108[value];
 						READ_RUNS;
 						line = to;
@@ -1048,10 +1033,10 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 						line = to;
 						for (j = 0; j < 8; j++)
 						{
-						line_2 = line + pitch;
-						FILL_16(line, value);
-						line = line_2 + pitch;
-						FILL_16(line_2, value);
+							line_2 = line + pitch;
+							FILL_16(line, value);
+							line = line_2 + pitch;
+							FILL_16(line_2, value);
 						}
 						break;
 					}
@@ -1162,7 +1147,7 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				BITS_LOCALS;
 
 				BITS_LOAD(&stream);
-				GET_NUMBER(value, u32, 4, 15);
+				BITS_GET(value, u32, 4, 15);
 				order = data_43e108[value];
 				mask[x >> 1] = 1;
 				READ_RUNS;
@@ -1193,8 +1178,6 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				mask[x >> 1] = 1;
 				FOUR_TIMES(value);
 				line = to;
-				for (j = 0; j < 2; j++)
-				{
 				line_2 = line + pitch;
 				FILL_8(line, value);
 				line = line_2 + pitch;
@@ -1203,7 +1186,14 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				FILL_8(line, value);
 				line = line_2 + pitch;
 				FILL_8(line_2, value);
-				}
+				line_2 = line + pitch;
+				FILL_8(line, value);
+				line = line_2 + pitch;
+				FILL_8(line_2, value);
+				line_2 = line + pitch;
+				FILL_8(line, value);
+				line = line_2 + pitch;
+				FILL_8(line_2, value);
 				break;
 			}
 			case 7:                // moved, with a transformed difference
@@ -1229,14 +1219,8 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 				line = to;
 				for (j = 0; j < 4; j++)
 				{
-				bits = *patterns.read++;
-				line_2 = line + pitch;
-				((u32 *)line)[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first);
-				((u32 *)line)[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first);
-				bits = *patterns.read++;
-				line = line_2 + pitch;
-				((u32 *)line_2)[0] = (data_43be90[bits & 15] & second) | (data_43bed0[bits & 15] & first);
-				((u32 *)line_2)[1] = (data_43be90[bits >> 4] & second) | (data_43bed0[bits >> 4] & first);
+					PATTERN_8(line, line_2);
+					PATTERN_8(line_2, line);
 				}
 				break;
 			}
@@ -1265,7 +1249,10 @@ static const u8 *decode_plane_3e6ae0(u8 *to_start, const u8 *from_start, u8 *mas
 	return (const u8 *)stream.from;
 }
 
-const u8 *__stdcall caller(const u8 *data, u8 *to, const u8 *from, u32 width, u32 height, u32 pitch, u8 *mask, void *const *rows, u32 flags, u32 *count)
+// stands in for the decoder of a frame (3e89b0.c includes this file): the plane decoder gets its arguments in registers only when
+// its callers are known
+const u8 *__stdcall stand_in_for_the_frame_decoder(const u8 *data, u8 *to, const u8 *from, u32 width, u32 height, u32 pitch, u8 *mask,
+	void *const *rows, u32 flags, u32 *count)
 {
 	data = decode_plane_3e6ae0(to, from, mask, width, height, pitch, 2, rows, data, flags, count);
 	return decode_plane_3e6ae0(to, from, mask, width, height, pitch, 1, rows, data, flags, count);

@@ -19,8 +19,8 @@ void PostFilter(float *magnitude, float gain, const float *reflection)
 
 	ippsMinIndx_32f(magnitude, 64, &before, &index);
 	product = 1.0f;
-	for (part = 1; part < 12; part++)
-		product *= 1.0f - reflection[part] * reflection[part];
+	for (i = 1; i < 12; i++)
+		product *= (1.0f - (reflection[i] * reflection[i]));
 	base = gain - fLog2(product) * 0.5f;
 	k = reflection[0];
 	square = k * k + 1.0f;

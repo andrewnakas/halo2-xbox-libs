@@ -61,12 +61,10 @@ typedef struct s_bits
 	} \
 	else \
 	{ \
-		value = *from; \
-		bits = value; \
-		from++; \
-		bits >>= 1; \
+		u32 next = *from++; \
+		bits = next >> 1; \
 		left = 31; \
-		value &= 1; \
+		value = next & 1; \
 	}
 
 // the same with a structure

@@ -364,11 +364,10 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 	s_part *part = 0;
 	int added = 0;
 	dword read;
-	dword named = flags & 1;
-	if ((named && name == 0)
+	if (((flags & 1) && name == 0)
 		|| (!(flags & 2) && hash_size == 0)
 		|| (hash_size != 0 && hash == 0)
-		|| (index == -1 && !named))
+		|| (index == -1 && !(flags & 1)))
 	{
 		SetLastError(0x57);
 		return 0;
@@ -379,7 +378,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 	if (signature == 0)
 		return 0;
 	s_file *file;
-	if (named)
+	if (flags & 1)
 	{
 		if (data == 0)
 		{
@@ -423,7 +422,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 				goto failed;
 			while (size != 0)
 			{
-				dword block = size < sizeof(buffer) ? size : sizeof(buffer);
+				dword block = size >= sizeof(buffer) ? sizeof(buffer) : size;
 				if (!ReadFile(handle, buffer, block, &read, 0) || read != block)
 					goto failed;
 				function_2d6f8a(context, buffer, block);
