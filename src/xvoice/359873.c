@@ -45,6 +45,39 @@ static __forceinline float correlate(const float *a, const float *b, word count)
 	return sum;
 }
 
+static __forceinline void copy(const float *from, float *to, word count)
+{
+	for (; count; count--)
+		*to++ = *from++;
+}
+
+static __forceinline void accumulate(const float *from, float *to, word count)
+{
+	for (; count; count--)
+	{
+		*to = *from + *to;
+		to++;
+		from++;
+	}
+}
+
+// out[i] = sum of in[i + k] * filter[k]
+static __forceinline void correlate_all(const float *in, const float *filter, float *out, word count)
+{
+	word left = count;
+	const float *a, *b;
+	word n;
+
+	while (left--)
+	{
+		*out = 0.0f;
+		a = &in[count - left - 1];
+		b = filter;
+		for (n = left + 1; n; n--)
+			*out += *a++ * *b++;
+		out++;
+	}
+}
 
 void gen_codevec_24(float *out, short *signs, const short *signs_of, short code, short count, const short *positions, short pitch);
 void gen_codevec_16(float *out, short *signs, const short *signs_of, short code, short count, const short *positions, short pitch);
@@ -250,16 +283,13 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	float with_target[24];
 	float with_pitch[24];
 	float first, second, total, a, b, value, inverse;
-	short mask, shift, tracks, code_count, bits, code, at, i, k, m, difference, left;
+	short mask, shift, tracks, code_count, bits, code, at, i, k, difference, left;
+	const short *sign;
 
 	code = 0;
-	for (i = 0; i < count; i++)
-		response[i] = filter[i];
+	copy(filter, response, count);
 	for (k = 1; k * pitch < count; k++)
-	{
-		for (i = 0; i < count - k * pitch; i++)
-			response[k * pitch + i] += filter[i];
-	}
+		accumulate(filter, &response[k * pitch], count - k * pitch);
 	for (i = 0; i < number; i++)
 	{
 		at = start + i;
@@ -274,8 +304,7 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			at = -1;
 		positions[i] = at;
 	}
-	for (i = 0; i < count; i++)
-		correlation[i] = correlate(&filtered[i], filter, count - i);
+	correlate_all(filtered, filter, correlation, count);
 	preset_sign(all_signs, signal, correlation, count);
 	for (i = 0; i < number; i++)
 	{
@@ -298,24 +327,32 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		shift = 2;
 		code_count = 256;
 	}
+	sign = signs;
 	for (i = 0; i < number; i++)
 	{
-		first = 0.0f;
 		second = 0.0f;
 		at = positions[i];
 		if (at >= 0)
 		{
-			for (k = 0; k < count - at; k++)
+			const float *from = response;
+			const float *with = &target[at];
+			const float *pitch_with = &pitch_code[at];
+			word n;
+
+			first = 0.0f;
+			for (n = count - at; n; n--)
 			{
-				first += target[at + k] * response[k];
-				second += pitch_code[at + k] * response[k];
+				first += *with++ * *from;
+				second += *pitch_with++ * *from++;
 			}
-			if (signs[i] < 0)
+			if (*sign++ < 0)
 			{
 				first = -first;
 				second = -second;
 			}
 		}
+		else
+			first = 0.0f;
 		with_target[i] = first;
 		with_pitch[i] = second;
 	}

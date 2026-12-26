@@ -1366,6 +1366,9 @@
 0034c8cf,matched,0,src/xvoice/34c802.c
 0034c9dc,near,16,src/xvoice/34c802.c
 0034ccbf,near,181,src/xvoice/34c802.c
+0034d4e1,near,52,src/xvoice/34d4e1.c
+0034d60e,matched,0,src/xvoice/34d4e1.c
+0034d66d,near,348,src/xvoice/34d4e1.c
 0034fc71,matched,0,src/xvoice/34fc71.c
 0034fdb6,near,1,src/xvoice/34fc71.c
 00350490,matched,0,src/xvoice/34fc71.c
@@ -1450,7 +1453,7 @@
 003597a8,near,19,src/xvoice/358d9f.c
 003597fc,matched,0,src/xvoice/358d9f.c
 00359873,near,80,src/xvoice/359873.c
-00359e04,near,325,src/xvoice/359873.c
+00359e04,near,272,src/xvoice/359873.c
 0035bb50,matched,0,src/xvoice/35bb50.asm
 0035bd62,matched,0,src/xvoice/35bb50.asm
 0035be95,matched,0,src/xvoice/35bb50.asm
@@ -4889,11 +4892,16 @@
 003def9e,matched,0,src/xnet/3dd1d2.cpp
 003df28f,matched,0,src/xnet/3df28f.cpp
 003df2f3,matched,0,src/xnet/3df28f.cpp
-003df3b2,near,30,src/xnet/3df28f.cpp
+003df3b2,near,2,src/xnet/3df28f.cpp
 003df61c,matched,0,src/xnet/3df28f.cpp
 003df710,matched,0,src/xnet/3df28f.cpp
 003df850,matched,0,src/xnet/3df28f.cpp
 003df8d3,near,13,src/xnet/3df28f.cpp
+003dfa0c,near,1,src/xnet/3dfa0c.cpp
+003dfc5e,matched,0,src/xnet/3dfa0c.cpp
+003dfc9c,near,85,src/xnet/3dfa0c.cpp
+003dfdca,near,16,src/xnet/3dfa0c.cpp
+003dffcc,near,9,src/xnet/3dfa0c.cpp
 003e0400,matched,0,src/bink/3e0400.c
 003e0420,matched,0,src/bink/3e0400.c
 003e0450,matched,0,src/bink/3e0400.c
@@ -4978,8 +4986,8 @@
 003e64a0,matched,0,src/bink/3e5110.c
 003e6720,matched,0,src/bink/3e5110.c
 003e6a40,matched,0,src/bink/3e5110.c
-003e6ae0,near,596,src/bink/3e5110.c
-003e89b0,near,148,src/bink/3e89b0.c
+003e6ae0,near,454,src/bink/3e5110.c
+003e89b0,near,144,src/bink/3e89b0.c
 003e8b40,matched,0,src/bink/3e8b40.c
 003e8bd0,matched,0,src/bink/3e8b40.c
 003e8c60,matched,0,src/bink/3e8b40.c
@@ -5010,7 +5018,7 @@
 003ebaa0,matched,0,src/bink/3eb3a0.c
 003ebad0,matched,0,src/bink/3eb3a0.c
 003ebe60,near,33,src/bink/3ebe60.c
-003ec770,near,176,src/bink/3ebe60.c
+003ec770,near,172,src/bink/3ebe60.c
 003ecc50,matched,0,src/bink/3ecc50.c
 003ecfc0,matched,0,src/bink/3ecfc0.c
 003ed010,matched,0,src/bink/3ecfc0.c
