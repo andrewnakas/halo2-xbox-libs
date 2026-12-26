@@ -227,6 +227,8 @@ struct c_client
 	c_flags flags;                // 0x1580
 	byte unknown_1844[0x1858 - 0x1844];
 	dword field_1858;
+	dword title_count;            // 0x185c
+	dword titles[1];              // 0x1860
 
 	void function_3aa1a9(s_context *context, s_user_id user, qword *total);
 	HRESULT function_3aa282(long user, s_summary *out, dword *count);
@@ -248,6 +250,13 @@ struct c_client
 	HRESULT function_3a38b7(long service, void *);
 	HRESULT function_3a9299(void *pool, dword info_size, dword body_size, dword reply_size, long user, pending_callback run, pending_cleanup cleanup, void *event, s_pending **pending, void **info, void **body, void **reply);
 	void function_3a936e(s_pending *pending);
+	void release_context(s_pending *pending);
+	HRESULT function_3a89dd(s_context *context);
+	long function_3a924f(byte type, dword flags);
+	long function_3a98e8(dword size, s_attributes *attributes, s_message *message, qword *total);
+	void function_3a9c9f(long user, s_message *message, s_pending *pending);
+	void function_3c210d(void *);
+	void function_3c20d2(void *, dword tag);
 	HRESULT function_3a9407(s_pending *pending);
 	HRESULT function_3a94b5(s_pending *pending);
 	long function_3a9881(s_message *message);
@@ -271,15 +280,459 @@ struct c_client
 };
 
 extern c_client *data_48480c;
+extern long data_484820, data_484824;
 
 void __stdcall function_3303f3(qword *);
 void __stdcall function_3a8453(const s_message *message, s_summary *out, long listed);
 void __stdcall function_3a84d8(word minutes, qword *time);
 long __stdcall function_3a851f(const s_message *message, const qword *now);
+long __stdcall function_3a8574(byte kind, word attribute);
 int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
 long __stdcall function_3cd0c0(void *out, dword size);
 
 struct s_summary { byte unknown_00[0x40]; };
+
+long c_client::function_3a924f(byte type, dword flags)
+{
+	if (flags & 1)
+		return 1;
+	if ((flags & 0x20) && title_count > 0)
+		return 1;
+	switch (type)
+	{
+	case 1:
+	case 4:
+	case 5:
+	case 6:
+	case 7:
+		break;
+	case 2:
+		return 1;
+	default:
+		if (data_484824)
+			return 1;
+		break;
+	case 3:
+		if (flags & 4)
+			return 1;
+		break;
+	}
+	return data_484820;
+}
+
+__forceinline void c_client::release_context(s_pending *pending)
+{
+	if (pending->context != 0)
+	{
+		if (pending->context->file_count > 0)
+		{
+			s_file *file = &pending->context->files[pending->context->file_count - 1];
+			if (file->task != 0)
+			{
+				function_3b0670(file->task);
+				file->task = 0;
+			}
+		}
+		pending->context->pending = 0;
+		if (pending->context->flags & 0x200000)
+			function_3a89dd(pending->context);
+		pending->context = 0;
+	}
+}
+
+void c_client::function_3a936e(s_pending *pending)
+{
+	release_context(pending);
+	if (pending->request_open)
+	{
+		function_3c1f83(&pending->request);
+		pending->request_open = 0;
+	}
+	if (pending->pool != 0)
+		function_3c210d(pending);
+	else
+		function_3c20d2(pending, 0x91);
+}
+
+long c_client::function_3a9881(s_message *message)
+{
+	if (message->number == 0 || (message->number & 0x80000000))
+		return 0;
+	if (message->flags & 0x40)
+	{
+		if ((message->flags & 0x80) || message->team == 0)
+			return 0;
+	}
+	else if ((message->flags & 0x80) && message->team == 0)
+		return 0;
+	message->flags &= ~0x200000;
+	switch (message->type)
+	{
+	case 4:
+		if (!(message->flags & 0x40))
+			return 0;
+		break;
+	case 5:
+	case 6:
+		if (!(message->flags & 0x80))
+			return 0;
+		break;
+	}
+	if (message->size != 0 && (message->size < 4 || message->size > 0x1000))
+		return 0;
+	return 1;
+}
+
+void c_client::function_3a9c60(long user, s_message *message)
+{
+	for (dword i = 0; i < 8; i++)
+	{
+		add_callback add = listeners[i].add;
+		if (add != 0 && (listeners[i].user == -1 || listeners[i].user == user))
+			(this->*add)(listeners[i].object, user, 1, message);
+	}
+}
+
+void c_client::function_3a9c9f(long user, s_message *message, s_pending *pending)
+{
+	s_message_list *list = states[user].messages;
+	s_message *entry = list->messages;
+	word i;
+	for (i = 0; i < list->count; entry++, i++)
+	{
+		if (entry->number == message->number)
+		{
+			entry->flags = message->flags;
+			break;
+		}
+	}
+	if (i < list->count)
+	{
+		long tell = (long)pending->pool;
+		if (entry->flags & 0x200000)
+		{
+			entry->flags &= ~0x200000;
+			list->new_count--;
+			tell = 1;
+		}
+		if (tell)
+		{
+			for (dword j = 0; j < 8; j++)
+				if ((listeners[j].user == -1 || listeners[j].user == user) && listeners[j].changed != 0)
+					(this->*listeners[j].changed)(listeners[j].object, user, entry, pending);
+			flags.function_3bbaa8(user, entry);
+		}
+	}
+}
+
+long c_client::function_3a9e39(s_message *message, long *listed)
+{
+	*listed = 0;
+	if (message->title_id == title_id)
+		return 1;
+	for (dword i = 0; i < title_count; i++)
+	{
+		if (titles[i] == message->title_id)
+		{
+			*listed = 1;
+			return 1;
+		}
+	}
+	dword flags = 0;
+	if (message->flags & 0x800000)
+		flags = 4;
+	return function_3a924f(message->type, flags);
+}
+
+HRESULT c_client::function_3a9f0c(s_pending *pending)
+{
+	HRESULT result;
+	switch (pending->state)
+	{
+	case 1:
+		result = function_3b065b(&pending->request);
+		if (result == 0)
+			break;
+		if (SUCCEEDED(result))
+		{
+			s_message_reply *data;
+			dword size;
+			qword start, end;
+			dword status;
+			result = function_3b9d63(&pending->request, &data, &size, &start, &end, &status, 0);
+			if (SUCCEEDED(result))
+			{
+				s_message_reply *reply;
+				if (data != 0 && status == 200 && size >= 0x58 && (reply = data)->type == 0x68)
+				{
+					result = reply->result;
+					if (SUCCEEDED(result))
+					{
+						s_message *message = &reply->message;
+						if (!function_3a9881(message))
+							goto bad;
+						if (reply->message.size > 0)
+						{
+							if (!function_3a98e8(size - 0x58, &reply->attributes, message, &pending->total))
+								goto bad;
+						}
+						else
+							pending->total = 0;
+						function_3a9c9f(pending->user, message, pending);
+						result = 0x1500f0;
+					}
+				}
+				else
+bad:
+					result = 0x8015000a;
+			}
+		}
+		pending->request.result = result;
+		pending->state = 2;
+		break;
+	case 2:
+		result = pending->request.result;
+		break;
+	}
+	return result;
+}
+
+long c_client::function_3aa003(long user, s_message *message)
+{
+	long handled = 0;
+	qword now;
+	long listed;
+	function_3303f3(&now);
+	if (function_3a851f(message, &now))
+		return 0;
+	s_message_list *list = states[user].messages;
+	s_message *first = list->messages;
+	s_message *entry = first;
+	word left = list->count;
+	while (left > 0)
+	{
+		left--;
+		if (function_3a851f(entry, &now))
+		{
+			if (function_3a9e39(entry, &listed))
+				function_3a9c60(user, entry);
+			memcpy(entry, entry + 1, left * sizeof(s_message));
+			list->count--;
+		}
+		else
+		{
+			if (entry->number == message->number)
+			{
+				entry->flags = message->flags;
+				return 0;
+			}
+			entry++;
+		}
+	}
+	if (list->count == 125)
+	{
+		list->count = 124;
+		if (function_3a9e39(&list->messages[124], &listed))
+			function_3a9c60(user, &list->messages[124]);
+	}
+	memmove(first + 1, first, list->count * sizeof(s_message));
+	*first = *message;
+	list->count++;
+	if (function_3a9e39(first, &listed))
+	{
+		for (dword i = 0; i < 8; i++)
+		{
+			add_callback add = listeners[i].add;
+			if (add != 0 && (listeners[i].user == -1 || listeners[i].user == user))
+			{
+				void *object = listeners[i].object;
+				if ((this->*add)(object, user, 0, first))
+					handled = 1;
+			}
+		}
+		function_3aeb54(user, first);
+		if (!handled)
+			flags.function_3bbaa8(user, first);
+	}
+	return handled;
+}
+
+long c_client::function_3a98e8(dword size, s_attributes *attributes, s_message *message, qword *total)
+{
+	long has_c1 = 0;
+	long has_c2 = 0;
+	long has_c3 = 0;
+	long has_c4 = 0;
+	long has_c5 = 0;
+	long has_81_of_3 = 0;
+	long has_81_of_7 = 0;
+	if (size < message->size)
+		return 0;
+	if (size > message->size)
+		size = message->size;
+	dword left = size - 4;
+	if (left < attributes->count * sizeof(s_attribute))
+		return 0;
+	if (attributes->used != message->size - 4 - attributes->count * sizeof(s_attribute))
+		return 0;
+	*total = 0;
+	left -= attributes->count * sizeof(s_attribute);
+	byte *data = (byte *)&attributes->items[attributes->count];
+	for (word i = 0; i < attributes->count; i++)
+	{
+		s_attribute *attribute = &attributes->items[i].attribute;
+		word key = attributes->items[i].key;
+		if (!function_3a8574(message->type, key))
+			return 0;
+		dword length;
+		switch ((byte)(key >> 8))
+		{
+		case 1:
+		case 2:
+		case 3:
+			length = 0;
+			break;
+		case 4:
+		case 11:
+			length = 4;
+			break;
+		case 6:
+		{
+			if (attribute->offset + 2 > left)
+				return 0;
+			byte *text = data + attribute->offset;
+			word text_length = *(word *)text;
+			if (text_length == 0)
+				return 0;
+			if (text_length + attribute->offset + 2 > left)
+				return 0;
+			if (text[text_length + 1] != 0)
+				return 0;
+			length = 0;
+			break;
+		}
+		case 5:
+		case 7:
+			length = 8;
+			break;
+		case 8:
+		{
+			if (attribute->offset + 2 > left)
+				return 0;
+			byte *blob = data + attribute->offset;
+			if (*(word *)blob == 0)
+				return 0;
+			length = *(word *)blob + 2;
+			break;
+		}
+		case 9:
+		{
+			if (attribute->offset + 0xc > left)
+				return 0;
+			s_file_info *info = (s_file_info *)(data + attribute->offset);
+			if (info->size == 0)
+				return 0;
+			if (info->name_length <= 1)
+				return 0;
+			if (info->name_length + attribute->offset + 0xc > left)
+				return 0;
+			const char *name = info->name;
+			dword j;
+			for (j = 0; j < info->name_length - 1; j++)
+				if (name[j] == 0)
+					break;
+			if (j != info->name_length - 1)
+				return 0;
+			if (name[j] != 0)
+				return 0;
+			if (key == 0x9c1 && (info->flags & 2))
+				return 0;
+			*total += info->size;
+			length = 0;
+			break;
+		}
+		case 10:
+			if (*(byte *)&attribute->offset > 1)
+				return 0;
+			length = 0;
+			break;
+		default:
+			return 0;
+		}
+		if (length > 0 && attribute->offset + length > left)
+			return 0;
+		if (attribute->id == 0xc1)
+		{
+			if (attribute->type != 9 || has_c1)
+				return 0;
+			has_c1 = 1;
+		}
+		else if (attribute->id == 0xc2)
+		{
+			if (attribute->type != 3 || has_c2)
+				return 0;
+			has_c2 = 1;
+		}
+		else if (attribute->id == 0xc3)
+		{
+			if (attribute->type != 4 || has_c3)
+				return 0;
+			has_c3 = 1;
+			if (*(dword *)(data + attribute->offset) == 0)
+				return 0;
+		}
+		else if (attribute->id == 0xc4)
+		{
+			if (attribute->type != 6 || has_c4)
+				return 0;
+			has_c4 = 1;
+		}
+		else if (attribute->id == 0xc5)
+		{
+			if (attribute->type != 4 || has_c5)
+				return 0;
+			has_c5 = 1;
+		}
+		if (message->type == 3 && attribute->id == 0x81)
+		{
+			if (attribute->type != 5 || has_81_of_3)
+				return 0;
+			has_81_of_3 = 1;
+		}
+		if (message->type == 7 && attribute->id == 0x81)
+		{
+			if (attribute->type != 11 || has_81_of_7)
+				return 0;
+			has_81_of_7 = 1;
+		}
+	}
+	if (message->flags & 4)
+	{
+		if (!has_c1 || !has_c2 || !has_c3)
+			return 0;
+	}
+	else if (has_c1 || has_c2 || has_c3)
+		return 0;
+	if (message->flags & 8)
+	{
+		if (!has_c4 || !has_c5)
+			return 0;
+	}
+	else if (has_c4 || has_c5)
+		return 0;
+	switch (message->type)
+	{
+	case 3:
+		if (!has_81_of_3)
+			return 0;
+		break;
+	case 7:
+		if (!has_81_of_7)
+			return 0;
+		break;
+	}
+	return 1;
+}
 
 HRESULT c_client::function_3a9299(void *pool, dword info_size, dword body_size, dword reply_size, long user, pending_callback run, pending_cleanup cleanup, void *event, s_pending **pending, void **info, void **body, void **reply)
 {
@@ -653,10 +1106,10 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 									function_3a9c60(pending->user, entry);
 							}
 						}
+						long first = 0;
 						list->count = 0;
 						list->new_count = 0;
 						memset(list->messages, 0, sizeof(list->messages));
-						long first = 0;
 						word first_size;
 						message = messages;
 						entry = list->messages;
@@ -673,7 +1126,8 @@ HRESULT c_client::function_3aaa12(s_pending *pending)
 										add_callback add = listeners[k].add;
 										if (add != 0 && (listeners[k].user == -1 || listeners[k].user == pending->user))
 										{
-											if ((this->*add)(listeners[k].object, pending->user, 0, entry))
+											void *object = listeners[k].object;
+											if ((this->*add)(object, pending->user, 0, entry))
 											{
 												if (first == 0)
 												{

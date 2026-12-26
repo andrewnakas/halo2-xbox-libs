@@ -266,15 +266,19 @@ HRESULT c_client::function_3a88c7(dword a, dword b, dword c, dword d)
 HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id, dword flags, word field_20, s_context **out)
 {
 	HRESULT result;
+	s_context *context = 0;
 	if (this == 0)
 		return 0x80150005;
 	switch (kind)
 	{
 	case 1:
+		result = 0;
 		break;
 	case 2:
+		result = 0;
 		break;
 	case 3:
+		result = 0;
 		break;
 	case 4:
 		if (!(flags & 0x40))
@@ -282,6 +286,7 @@ HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id
 			result = 0x80070057;
 			goto done;
 		}
+		result = 0;
 		break;
 	case 5:
 		if (!(flags & 0x80))
@@ -289,6 +294,7 @@ HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id
 			result = 0x80070057;
 			goto done;
 		}
+		result = 0;
 		break;
 	case 6:
 		if (!(flags & 0x80))
@@ -296,17 +302,21 @@ HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id
 			result = 0x80070057;
 			goto done;
 		}
+		result = 0;
 		break;
 	case 7:
 		result = 0x80070057;
 		goto done;
 	default:
+		result = 0;
 		break;
 	}
-	s_context *context;
 	context = (s_context *)function_3c209b(limit * sizeof(s_attribute) + 0x10e9, 0x93);
 	if (context == 0)
-		goto no_memory;
+	{
+		result = 0x80150008;
+		goto done;
+	}
 	context->id = id;
 	context->flags = flags;
 	context->field_0 = 0;
@@ -317,25 +327,27 @@ HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id
 	else
 		context->capacity = 0x80;
 	context->data = (byte *)function_3c209b(context->capacity, 0x93);
-	result = 0;
 	if (context->data == 0)
 	{
-no_memory:
 		result = 0x80150008;
+		goto done;
+	}
+	context->field_20 = field_20;
+	context->kind = kind;
+	context->limit = limit;
+	context->file_count = 0;
+	context->count = 0;
+	context->used = 0;
+	*out = context;
+	result = 0;
+	goto exit;
+done:
+	if (FAILED(result))
+	{
 		if (context != 0)
 			function_3c20d2(context, 0x20);
 	}
-	else
-	{
-		context->field_20 = field_20;
-		context->kind = kind;
-		context->limit = limit;
-		context->file_count = 0;
-		context->count = 0;
-		context->used = 0;
-		*out = context;
-	}
-done:
+exit:
 	return result;
 }
 

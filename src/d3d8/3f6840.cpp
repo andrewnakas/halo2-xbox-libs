@@ -40,8 +40,6 @@ void __stdcall function_3f6840()
 }
 
 extern const dword data_403f00[4];
-extern s_shader data_408340;     // the shader of the current vertex format
-extern s_shader data_408518;
 
 // a shader that stands for a vertex format
 void __stdcall function_3f6980(s_shader *shader, dword format)
@@ -708,7 +706,7 @@ void function_3f76e0()
 	data_48004c[23] = 1.0f;
 }
 
-HRESULT __stdcall function_3f77c0(const dword *parameters)
+HRESULT __stdcall function_3f77c0(const s_parameters *parameters)
 {
 	s_device *device = data_407488;
 	function_3fa970(device->time, 2);
@@ -716,13 +714,13 @@ HRESULT __stdcall function_3f77c0(const dword *parameters)
 	while (((volatile dword *)miniport)[(device->miniport.flip_count & 1) * 3 + 0x5d] != 0)
 		;
 	function_3fc720(device);
-	HRESULT hr = function_3fc930((void *)parameters);
+	HRESULT hr = function_3fc930(parameters, device);
 	if (FAILED(hr))
 	{
 		function_3fc720(device);
 		return hr;
 	}
-	hr = function_3ff6b1(miniport, parameters[0], parameters[1], parameters[11], parameters[10], parameters[2], function_3f7600(device->front_buffer));
+	hr = function_3ff6b1(miniport, parameters->width, parameters->height, parameters->refresh, parameters->flags, parameters->format, function_3f7600(device->front_buffer));
 	if (FAILED(hr))
 		return hr;
 	function_3f7870(device->back_buffer, device->field_1a20);

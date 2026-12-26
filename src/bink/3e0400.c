@@ -71,18 +71,11 @@ static u32 data_56cfc4[8];
 static open_file data_56cfe4;
 
 #define ALWAYS -1
+#define OFFSET(movie, index) ((movie)->offsets[index] & ~1)
 #define BUFFER_PERCENT(movie) (((movie)->io.used + 1) * 100 / ((movie)->io.capacity + 1))
 #define TRACK_RATE(type) ((type) & 0xffff)
 #define TRACK_BITS(type) (((((type) >> 30) & 1) + 1) << 3)
 #define TRACK_CHANNELS(type) ((((type) >> 29) & 1) + 1)
-
-// where a frame starts: its entry without the key frame bit
-static __inline u32 frame_offset(u32 entry)
-{
-	u32 key = entry & 1;
-
-	return entry ^ key;
-}
 
 // a * b / c with 64 bits between
 static __inline u32 scale(u32 a, u32 b, u32 c)
@@ -272,6 +265,13 @@ static void start_sync_3e07f0(s_movie *movie)
 	}
 }
 
+static __inline u32 frame_start(u32 offset)
+{
+	u32 key = offset & 1;
+
+	return offset ^ key;
+}
+
 // gets the data of a frame (1 = the first)
 static void go_to_frame_3e0820(s_movie *movie, u32 frame)
 {
@@ -295,9 +295,9 @@ static void go_to_frame_3e0820(s_movie *movie, u32 frame)
 		}
 	}
 	if (movie->preloaded != 0)
-		movie->frame_data = frame_offset(movie->offsets[frame]) - frame_offset(movie->offsets[0]) + movie->preloaded;
+		movie->frame_data = OFFSET(movie, frame) - OFFSET(movie, 0) + movie->preloaded;
 	else
-		movie->io.read_frame(&movie->io, frame, frame_offset(movie->offsets[frame]), movie->frame_data, frame_offset(movie->offsets[frame + 1]) - frame_offset(movie->offsets[frame]));
+		movie->io.read_frame(&movie->io, frame, OFFSET(movie, frame), movie->frame_data, OFFSET(movie, frame + 1) - frame_start(movie->offsets[frame]));
 	if (movie->sound_count != 0)
 		feed_sounds_3e0530(movie);
 	movie->frame = frame + 1;
@@ -434,22 +434,22 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 		goto failed;
 	}
 
-	local.file_flags = header.flags;
+	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
+	local.plane_width = ((header.width + 1) / 2 + 7 & ~7) * 2;
 	local.width = header.width;
+	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
 	local.height = header.height;
 	local.picture_width = header.width;
 	local.picture_height = header.height;
-	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
-	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
-	local.plane_width = local.color_width * 2;
-	local.plane_height = local.color_height * 2;
-	local.mask_pitch = local.plane_width / 16;
+	local.file_flags = header.flags;
+	local.mask_pitch = local.color_width * 2 / 16;
+	local.plane_height = ((header.height + 1) / 2 + 7 & ~7) * 2;
 	local.flags = ((header.flags & 0x20000) | flags) & 0x8fffffff;
 	if (!(header.flags & 0x100000))
 		local.flags &= ~0x100000;
 	if ((flags & 0x70000000) != 0x70000000)
 	{
-		if (flags & 0x70000000)
+		if ((flags & 0x70000000) != 0)
 			local.flags |= flags & 0x70000000;
 		else
 			local.flags |= header.flags & 0x70000000;
@@ -487,8 +487,8 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.file_size = header.size;
 	local.track_count = header.track_count;
 	local.largest_frame = header.largest_frame;
-	local.mask_size = local.mask_pitch * local.plane_height / 16;
-	local.many_blocks = local.mask_size / 4;
+	local.mask_size = local.color_width * 2 / 16 * (local.color_height * 2) / 16;
+	local.many_blocks = local.mask_pitch * local.plane_height / 64;
 	local.file_rate = header.frame_rate;
 	local.file_rate_divisor = header.frame_rate_divisor;
 	local.history_count = (header.frame_rate + header.frame_rate_divisor / 2) / header.frame_rate_divisor;
@@ -590,7 +590,7 @@ failed:
 	else
 		simulate = 0;
 	if (in_memory)
-		movie->preloaded = (u8 *)name + frame_offset(movie->offsets[0]);
+		movie->preloaded = (u8 *)name + OFFSET(movie, 0);
 	else
 	{
 		movie->io_buffer_size = movie->io.buffer_size(&movie->io, movie->io_buffer_size);
@@ -601,7 +601,7 @@ failed:
 		}
 		if (flags & 0x2000)
 		{
-			size = movie->file_size - frame_offset(movie->offsets[0]) + 8;
+			size = movie->file_size - OFFSET(movie, 0) + 8;
 			movie->preloaded = (u8 *)allocate_3e0400(movie, size);
 			if (movie->preloaded == 0)
 			{
@@ -610,7 +610,7 @@ failed:
 				goto no_memory;
 			}
 			movie->io.set_buffer(&movie->io, 0, 0, movie->file_size + 8, simulate);
-			movie->io.read_frame(&movie->io, 0, frame_offset(movie->offsets[0]), movie->preloaded, size);
+			movie->io.read_frame(&movie->io, 0, OFFSET(movie, 0), movie->preloaded, size);
 			movie->io.close(&movie->io);
 			movie->io.time_1 = 0;
 		}

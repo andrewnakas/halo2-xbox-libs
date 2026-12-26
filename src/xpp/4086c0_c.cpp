@@ -172,6 +172,7 @@ void __fastcall function_4093b3(s_host *host)
 void s_pool_need::function_409463()
 {
 	dword isochronous_size = (field_e << 6) + 0x30;
+	dword frames;
 	if (field_0 < field_4)
 		field_0 = field_4;
 	dword size = field_4 * isochronous_size + ((field_8 + 8) << 5) + field_0 * sizeof(s_endpoint);
@@ -183,15 +184,18 @@ void s_pool_need::function_409463()
 	MmLockUnlockBufferPages(memory, size, 0);
 	data_55f000.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
 	byte *end;
-	memset(memory, 0, size);
-	data_55f000.areas[0] = memory;
-	data_55f000.endpoints = 0;
-	end = memory + size;
-	memory += 0x100;
-	data_55f000.field_2c = field_e;
-	data_55f000.isochronous_endpoints = 0;
+	dword bytes = size;
+	memset(memory, 0, bytes);
 	dword i;
-	for (i = 0; i < field_4; i++)
+	data_55f000.areas[0] = memory;
+	end = memory + bytes;
+	data_55f000.endpoints = 0;
+	frames = field_e;
+	memory += 0x100;
+	i = 0;
+	data_55f000.field_2c = frames;
+	data_55f000.isochronous_endpoints = 0;
+	for (; i < field_4; i++)
 	{
 		*(void **)memory = data_55f000.isochronous_endpoints;
 		data_55f000.isochronous_endpoints = memory;

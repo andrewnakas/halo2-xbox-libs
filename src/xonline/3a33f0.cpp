@@ -680,7 +680,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					task->no_network = 1;
 					task->error = flags;
 					task->status = 0x80151901;
-					break;
+					goto done;
 				}
 				if (logon == task)
 				{
@@ -693,7 +693,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							task->status = 0x80151919;
 							function_3c20d2(task->buffer, 0x8043);
 							task->buffer = 0;
-							break;
+							goto done;
 						}
 						task->field_54 = task->buffer;
 					}
@@ -708,7 +708,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 				if (FAILED(function_3a22d5(task->saved_machine, task->event, &task->machine_task)))
 				{
 					task->status = 0x80151906;
-					break;
+					goto done;
 				}
 				task->state = 10;
 			case 10:
@@ -728,14 +728,17 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					again = 1;
 				}
 				else if (FAILED(result))
+				{
 					task->status = result;
-					break;
+					goto done;
+				}
+				break;
 			case 11:
 				result = function_3a2a72(&machine, task->saved_ticket, task->event, &task->console_task);
 				if (FAILED(result))
 				{
 					task->status = result;
-					break;
+					goto done;
 				}
 				task->state = 12;
 			case 12:
@@ -766,8 +769,10 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							again = 1;
 						}
 						else
+						{
 							task->status = 0x80151908;
-							break;
+							goto done;
+						}
 					}
 					else if (result == 0x80151916)
 					{
@@ -779,8 +784,10 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						again = 1;
 					}
 					else
+					{
 						task->status = result;
-						break;
+						goto done;
+					}
 				}
 				break;
 			case 13:
@@ -798,7 +805,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 				if (FAILED(result))
 				{
 					task->status = result;
-					break;
+					goto done;
 				}
 				task->state = 14;
 			case 14:
@@ -885,7 +892,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						if (!function_36d206(session->shared, data_3e0190, session->secret, data_3e0130, 0x18))
 						{
 							task->status = 0x80150007;
-							break;
+							goto done;
 						}
 					}
 					union { byte bytes[4]; dword value; } marks;
@@ -914,7 +921,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						if (FAILED(result))
 						{
 							task->status = result;
-							break;
+							goto done;
 						}
 					}
 					else
@@ -940,7 +947,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						{
 							task->refused_console = 1;
 							task->status = 0x8015190c;
-							break;
+							goto done;
 						}
 					}
 					else if (result == 0x80151916)
@@ -965,12 +972,16 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							again = 1;
 						}
 						else
+						{
 							task->status = 0x8015190a;
-							break;
+							goto done;
+						}
 					}
 					else
+					{
 						task->status = result;
-						break;
+						goto done;
+					}
 				}
 				break;
 			case 15:
@@ -1041,7 +1052,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					if (!function_3cf91e(ids))
 					{
 						task->status = 0x80151300;
-						break;
+						goto done;
 					}
 					task->result = 0x1513f0;
 					if (logon->event != 0)
@@ -1064,9 +1075,8 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					result = 0;
 					for (i = 0; i < 16; i++)
 					{
-						dword id = services[i].id;
-						dword its = services[i].address;
-						if (id != 0 && its != 0 && services[i].result == 0)
+						dword id, its;
+						if ((id = services[i].id) != 0 && (its = services[i].address) != 0 && services[i].result == 0)
 						{
 							dword address;
 							if (function_3cd316(its, id, &address) != 0)
@@ -1080,7 +1090,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					if (FAILED(result))
 					{
 						task->status = result;
-						break;
+						goto done;
 					}
 					qword ids[4];
 					for (i = 0; i < 4; i++)
@@ -1111,8 +1121,9 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 				break;
 			}
 			case 16:
-				result = function_3cfd65(0, 0);
-				if (result == 1)
+			{
+				dword gateway = function_3cfd65(0, 0);
+				if (gateway == 1)
 				{
 					task->gateway_state = 3;
 					if (!task->reconnected)
@@ -1127,12 +1138,14 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						again = 1;
 					}
 					else
+					{
 						task->status = task == logon ? 0x8015190e : 0x80151300;
-						break;
+						goto done;
+					}
 				}
-				else if (result == 6)
+				else if (gateway == 6)
 				{
-						task->gateway_state = 2;
+					task->gateway_state = 2;
 					if (SUCCEEDED(function_3a38b7(1, &info)))
 					{
 						task->presence_state = 1;
@@ -1143,80 +1156,85 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					again = 1;
 				}
 				break;
+			}
 			case 17:
 			{
 				reason = 0;
 				switch (function_3cfd65(0, &reason))
 				{
+				default:
+					if (task->presence_task == 0)
+						break;
+					result = function_3b065b(task->presence_task);
+					if (result == 0)
+						break;
+					function_3b0670(task->presence_task);
+					task->presence_task = 0;
+					if (SUCCEEDED(result))
+					{
+						task->presence_state = 2;
+						task->state = 19;
+						again = 1;
+					}
+					else if (result == 0x80152005)
+					{
+						function_3cf985();
+						function_3a36ed();
+						if (task == logon)
+						{
+							for (i = 0; i < 4; i++)
+								if (players[i].connection != 0)
+									players[i].connection->event = 0;
+							task->presence_state = 3;
+							task->error = 0x80152005;
+							task->status = 0x80151004;
+							goto done;
+						}
+						else
+						{
+							for (i = 0; i < 4; i++)
+							{
+								task->user_results[i] = task->users[i].result;
+								if (players[i].connection != 0)
+									players[i].connection->event = 0;
+							}
+							task->presence_state = 3;
+							task->error = 0x80152005;
+							task->status = 0x80151300;
+							goto done;
+						}
+					}
+					else
+					{
+						task->presence_state = 3;
+						task->error = result;
+						if (task == change)
+						{
+							for (i = 0; i < 4; i++)
+								task->user_results[i] = task->users[i].result;
+							task->status = 0x80151300;
+							function_3cf985();
+							for (i = 0; i < 4; i++)
+								if (players[i].connection != 0)
+									players[i].connection->event = 0;
+							goto done;
+						}
+						else
+						{
+							task->status = result == 0x80152001 ? 0x80151003 : 0x8015190f;
+							goto done;
+						}
+					}
+					break;
 				case 1:
 					if (reason == 2 && task == logon)
 					{
 						function_3a36ed();
 						task->status = 0x80151005;
-						break;
 					}
 					else
 						task->status = 0x80151004;
-						break;
-				}
-				if (task->presence_task == 0)
-					break;
-				result = function_3b065b(task->presence_task);
-				if (result == 0)
-					break;
-				function_3b0670(task->presence_task);
-				task->presence_task = 0;
-				if (SUCCEEDED(result))
-				{
-					task->presence_state = 2;
-					task->state = 19;
-					again = 1;
-				}
-				else if (result == 0x80152005)
-				{
-					function_3cf985();
-					function_3a36ed();
-					if (task == logon)
-					{
-						for (i = 0; i < 4; i++)
-							if (players[i].connection != 0)
-								players[i].connection->event = 0;
-						task->presence_state = 3;
-						task->error = 0x80152005;
-						task->status = 0x80151004;
-						break;
-					}
-					else
-					{
-						for (i = 0; i < 4; i++)
-						{
-							task->user_results[i] = task->users[i].result;
-							if (players[i].connection != 0)
-								players[i].connection->event = 0;
-						}
-						task->presence_state = 3;
-						task->error = 0x80152005;
-						task->status = 0x80151300;
-						break;
-					}
-				}
-				else
-				{
-					task->presence_state = 3;
-					task->error = result;
-					if (task == change)
-					{
-						for (i = 0; i < 4; i++)
-							task->user_results[i] = task->users[i].result;
-						task->status = 0x80151300;
-						function_3cf985();
-						for (i = 0; i < 4; i++)
-							if (players[i].connection != 0)
-								players[i].connection->event = 0;
-					}
-					else
-						task->status = result == 0x80152001 ? 0x80151003 : 0x8015190f;
-						break;
+					goto done;
 				}
 				break;
 			}
@@ -1311,10 +1329,11 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						{
 							function_3a36ed();
 							task->status = 0x80151005;
+							goto done;
 						}
 						else
 							task->status = 0x80151004;
-						break;
+						goto done;
 					case 6:
 						if (task->field_b8 == 1)
 						{

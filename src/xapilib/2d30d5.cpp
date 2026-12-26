@@ -450,7 +450,8 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	next = block + block->size;
 	if (block_flags & BLOCK_LAST)
 	{
-		free_units = ((units - block->size) << 4) + (PAGE - 1) & ~(PAGE - 1);
+		free_units = (units - block->size) << 4;
+		free_units = free_units + (PAGE - 1) & ~(PAGE - 1);
 		next = RtlpFindAndCommitPages(heap, heap->segments[block->segment], &free_units, next);
 		if (next == 0)
 			return FALSE;
@@ -677,7 +678,7 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units)
 {
 	s_heap_segment *segment;
-	ULONG_PTR address, end;
+	ULONG_PTR address;
 	SIZE_T size;
 	s_heap_block *previous, *next, *rest;
 	WORD leading, trailing;
@@ -702,18 +703,18 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		previous = block - block->previous_size;
 	next = 0;
 	rest = block + units;
-	end = (ULONG_PTR)rest & ~(PAGE - 1);
-	trailing = (WORD)(rest - (s_heap_block *)end);
+	size = (ULONG_PTR)rest & ~(PAGE - 1);
+	trailing = (WORD)(rest - (s_heap_block *)size);
 	if (trailing == 1)
 	{
-		end -= PAGE;
+		size -= PAGE;
 		trailing += PAGE / UNIT;
 	}
 	else if (trailing == 0 && !(block->flags & BLOCK_LAST))
 		next = rest;
 	rest -= trailing;
-	if (end > address)
-		size = end - address;
+	if (size > address)
+		size -= address;
 	else
 		size = 0;
 	if (size != 0 && (range = RtlpCreateUnCommittedRange(segment)) != 0)
@@ -779,8 +780,9 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			if (parameters->length == sizeof(settings))
 				memmove(&settings, parameters, sizeof(settings));
 		}
-		__except (status = _exception_code(), 1)
+		__except (1)
 		{
+			status = _exception_code();
 		}
 		if (!NT_SUCCESS(status))
 			return 0;

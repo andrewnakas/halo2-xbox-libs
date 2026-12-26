@@ -739,6 +739,7 @@ bad:
 		const char *url;
 		byte *body = pending->data;
 		dword body_size, reply_size;
+		byte *reply;
 		if (pending->run == &c_client::function_3a94b5)
 		{
 			s_send_body *send = (s_send_body *)body;
@@ -747,6 +748,7 @@ bad:
 			url = "/xpnfront/xmessaging.srf";
 			reply_size = send->user_count * 12 + 0x126;
 			body_size = send->attributes_size + send->user_count * 8 + 0x4e;
+			reply = body + body_size;
 		}
 		else
 		{
@@ -757,8 +759,8 @@ bad:
 			body = post->data + post->info_size;
 			body_size = post->body_size;
 			reply_size = post->reply_size;
+			reply = body + body_size;
 		}
-		byte *reply = body + body_size;
 		result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
 		if (SUCCEEDED(result))
 			goto started;

@@ -129,6 +129,8 @@ base = {x[0]: x for x in out}
 out = [x for x in out if x[0] not in OV and not any(a <= x[0] < a + n for a, (n, _) in OV.items())]
 for a, (n, name) in OV.items():
     k = bisect.bisect_right(S, a) - 1
+    if not n:
+        continue
     own = base.get(a) or (a, n, xbe.ROWS[S[k]]['owner'], '', S[k])
     out.append((a, n, own[2], name or own[3], own[4]))
 out.sort()

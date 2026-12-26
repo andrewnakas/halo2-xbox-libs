@@ -46,13 +46,14 @@ HRESULT __stdcall wmavencNew(s_wmav_encoder **out)
 	return WMAV_OK;
 }
 
-HRESULT __stdcall function_337f67(s_wmav_encoder *encoder, s_wmav_format *format)
+HRESULT __stdcall function_337f67(void *handle, s_wmav_format *format)
 {
+	s_wmav_encoder *encoder = handle;
 	int music_delay = 0;
 	int field_924c = 1;
 	const s_wmav_rate *rate;
 	const s_wmav_mode_tree *tree;
-	int i, count;
+	int i, count, part;
 
 	if (encoder == 0 || format == 0 || encoder->ready)
 		return WMAV_FAIL;
@@ -426,8 +427,8 @@ HRESULT __stdcall function_337f67(s_wmav_encoder *encoder, s_wmav_format *format
 	if (encoder->sub_pcp == 0)
 		return WMAV_NO_MEMORY;
 	memset(encoder->sub_pcp, 0, sizeof(encoder->sub_pcp));
-	for (i = 0; i < encoder->sub_pcp_count; i++)
-		prvInitializeSubPCP(&encoder->sub_pcp[i], &encoder->pcp, encoder->samples_per_second, (word)encoder->min_lag, rate->layout->field_c);
+	for (part = 0; part < encoder->sub_pcp_count; part++)
+		prvInitializeSubPCP(&encoder->sub_pcp[part], &encoder->pcp, encoder->samples_per_second, (word)encoder->min_lag, rate->layout->field_c);
 	encoder->field_461c = (word)(encoder->field_1c / (encoder->field_10 * encoder->field_e) + encoder->field_12);
 	encoder->time_stamps = function_33e14b((encoder->field_461c + 1) * sizeof(s_wmav_time_stamp));
 	if (encoder->time_stamps == 0)

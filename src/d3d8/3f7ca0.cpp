@@ -14,17 +14,12 @@ struct s_report              // written by the graphics chip at the end of a vis
 
 extern dword data_408630, data_408638, data_40863c, data_408640;
 
-extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
 dword __stdcall function_3f7660(const s_surface *surface);
 push_dword *__stdcall function_3f6b70(push_dword *push, const dword *program, dword count);
 void __stdcall function_3face0(s_device *device);
 void __stdcall function_400fa0();
 void __stdcall function_3f5f30(dword stage, dword type, dword value);
 void __stdcall function_3fa3d0(s_pixel_shader *shader);
-dword __stdcall function_3fd780(dword format);
-dword __stdcall function_3fde00(dword width, dword height, dword a, dword b, dword format, dword c, dword d, dword e, dword *out_size, dword *out_format);
-void __stdcall function_3fe67f(s_miniport *miniport, dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
-void __stdcall function_3fe86a(s_miniport *miniport, dword index, dword offset);
 void __stdcall function_3fea5b(s_miniport *miniport);
 
 __forceinline void touch_resource(s_device *device, s_surface *surface)
@@ -303,7 +298,8 @@ void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *
 	s_device *device = data_407488;
 	float scale_x = device->field_95c;
 	float scale_y = device->field_960;
-	push_dword *push = begin_push(device);
+	push_dword *start = begin_push(device);
+	push_dword *push;
 	dword x, y, width, height;
 	if (count == 0)
 	{
@@ -321,16 +317,16 @@ void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *
 	}
 	else
 		goto several;
-	push_2(push, 0x80200, width << 16 | x, height << 16 | y);
-	push_1(push + 3, 0x402b4, 0);
-	push_1(push + 5, 0x402c0, device->field_954 << 16);
-	push_1(push + 7, 0x402e0, device->field_958 << 16);
-	push += 9;
+	push_2(start, 0x80200, width << 16 | x, height << 16 | y);
+	push_1(start + 3, 0x402b4, 0);
+	push_1(start + 5, 0x402c0, device->field_954 << 16);
+	push_1(start + 7, 0x402e0, device->field_958 << 16);
+	push = start + 9;
 	goto done;
 several:
-	push_2(push, 0x80200, device->field_954 << 16, device->field_958 << 16);
-	push_1(push + 3, 0x402b4, exclusive);
-	push += 5;
+	push_2(start, 0x80200, device->field_954 << 16, device->field_958 << 16);
+	push_1(start + 3, 0x402b4, exclusive);
+	push = start + 5;
 	for (dword i = 0; i < count; i++)
 	{
 		float low = (float)rectangles[i].left * scale_x;

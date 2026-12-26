@@ -26,9 +26,6 @@ struct s_unknown
 
 extern s_private_data *data_408644;
 
-extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
-extern "C" void __stdcall XMemFreeDefault(void *block, dword attributes);
-void __stdcall function_0122c0(void *block, dword attributes);
 void __stdcall function_401030(s_device *device, dword base);
 void __stdcall function_400fa0();
 void __stdcall function_3f5f30(dword stage, dword type, dword value);

@@ -59,7 +59,8 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 ## Libraries and flags known so far
 xonline: `/O1 /Oi`. dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
 so small functions of other files must be visible, see `dsound_lib.h`). xnet: `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists,
-error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec, xapi, xapilib: `/O1`-like code
+error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec: `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give the same code there;
+shared structures in `wmadec_lib.h`). xapi, xapilib: `/O1`-like code
 (not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
 complete, classes in `xhv_lib.h`; from 337550 on the C codecs, `/O2` (checked on 337550, 337570 only). bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
 (3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:

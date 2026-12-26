@@ -67,34 +67,32 @@ void __stdcall function_409c55(c_node *node)
 	}
 	s_unit_slot *slot = &data_480fd8.slots[port * 2 + which];
 	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->function_40b229(2, 1, 0);
-	if (descriptor == 0)
+	if (descriptor != 0)
 	{
-		node->function_40c8b2(0x80000400);
-		return;
+		slot->in_number = descriptor->address;
+		if (descriptor->packet_size != 0x40)
+		{
+			node->function_40c8b2(0x80000400);
+			return;
+		}
+		descriptor = (s_endpoint_descriptor *)node->function_40b229(2, 0, 0);
+		if (descriptor != 0)
+		{
+			slot->out_number = descriptor->address;
+			if (descriptor->packet_size != 0x40)
+			{
+				node->function_40c8b2(0x80000400);
+				return;
+			}
+			node->function_40b12e(slot);
+			slot->node = node;
+			slot->interface_number = node->function_40b13b();
+			node->function_40b13f(0);
+			node->function_40c8b2(0);
+			return;
+		}
 	}
-	slot->in_number = descriptor->address;
-	if (descriptor->packet_size != 0x40)
-	{
-		node->function_40c8b2(0x80000400);
-		return;
-	}
-	descriptor = (s_endpoint_descriptor *)node->function_40b229(2, 0, 0);
-	if (descriptor == 0)
-	{
-		node->function_40c8b2(0x80000400);
-		return;
-	}
-	slot->out_number = descriptor->address;
-	if (descriptor->packet_size != 0x40)
-	{
-		node->function_40c8b2(0x80000400);
-		return;
-	}
-	node->function_40b12e(slot);
-	slot->node = node;
-	slot->interface_number = node->function_40b13b();
-	node->function_40b13f(0);
-	node->function_40c8b2(0);
+	node->function_40c8b2(0x80000400);
 }
 
 DEVICE_OBJECT *__stdcall function_409ceb(dword port, dword which)

@@ -9,8 +9,9 @@ extern const s_wmav_rates data_418ff8[4];
 extern const s_wmav_postfilter data_418b18[4], data_418b88[2], data_418bc0[4], data_418c30[2];
 extern const s_wmav_mode_tree data_418c68[4], data_418d98[2], data_418e30[4], data_418f60[2];
 extern const int data_42aec4[][9];
-typedef struct s_twiddle { float c, s; } s_twiddle;
-extern const s_twiddle data_42cc88[];
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+extern const float data_42cc88[];      // pairs: cosine, sine
 
 const s_wmav_rate *prvGetRateEntry(dword samples_per_second, int channels, dword bytes_per_second)
 {
@@ -72,7 +73,12 @@ const s_wmav_postfilter *prvGetPostfilterInfo(dword samples_per_second, dword by
 	{
 		if (list[i].bits_per_second == bytes_per_second * 8)
 		{
-			if ((mode == 1 && list[i].field_4 == 1) || list[i].field_4 == 0)
+			if (mode == 1 && list[i].field_4 == 1)
+			{
+				result = &list[i];
+				break;
+			}
+			if (list[i].field_4 == 0)
 			{
 				result = &list[i];
 				break;
@@ -113,7 +119,12 @@ const s_wmav_mode_tree *prvGetSpeechModeTreeInfo(dword samples_per_second, dword
 	{
 		if (list[i].bits_per_second == bytes_per_second * 8)
 		{
-			if ((mode == 1 && list[i].field_4 == 1) || list[i].field_4 == 0)
+			if (mode == 1 && list[i].field_4 == 1)
+			{
+				result = &list[i];
+				break;
+			}
+			if (list[i].field_4 == 0)
 			{
 				result = &list[i];
 				break;
@@ -164,7 +175,7 @@ HRESULT prvCheckConfig(dword *samples_per_second, word *channels, dword *bytes_p
 			for (j = 0; j < count; j++)
 			{
 				if (bytes_per_second != 0)
-					bytes_ok = *bytes_per_second * 8 == list[j].bits_per_second;
+					bytes_ok = list[j].bits_per_second == *bytes_per_second * 8;
 				if (field_a != 0)
 					field_a_ok = list[j].field_4 == *field_a;
 				if (field_18 != 0)
@@ -182,7 +193,7 @@ HRESULT prvCheckConfig(dword *samples_per_second, word *channels, dword *bytes_p
 HRESULT prvBufferSizeBits(dword samples_per_second, dword bytes_per_second, dword field_a, word blocks, word frames, word samples, int mode, dword *out)
 {
 	int row, mode_bits;
-	dword speech, music;
+	dword speech, music; dword size;
 
 	switch (samples_per_second)
 	{
@@ -211,7 +222,8 @@ HRESULT prvBufferSizeBits(dword samples_per_second, dword bytes_per_second, dwor
 		music = prvSamplesToBits(samples, samples_per_second, bytes_per_second * 8) + mode_bits + 2;
 	speech = (speech + 7) / 8 * 8;
 	music = (music + 7) / 8 * 8;
-	*out = blocks * field_a * 8 + (speech > music ? speech : music) * 2;
+	size = blocks * field_a * 8;
+	*out = size + (speech > music ? speech : music) * 2;
 	return WMAV_OK;
 }
 
@@ -408,7 +420,7 @@ void cFFT(float *a, float *b, int log_count, int inverse)
 			{
 				k = i + half;
 				t = c * re[k] - s * im[k];
-				u = c * im[k] + s * re[k];
+				u = s * re[k] + (float)(c * im[k]);
 				re[k] = re[i] - t;
 				im[k] = im[i] - u;
 				re[i] = t + re[i];
@@ -434,8 +446,8 @@ HRESULT WMAVoiceRealForwFFT(float *data, word log_count)
 	word n, half;
 	word step;
 	short i, k;
-	float ar, ai, br, bi, x, y;
-	const s_twiddle *w;
+	float *a, *b;
+	float ar, ai, br, bi, x;
 
 	n = (word)(1 << log_count);
 	if (n > 1024 || n == 1)
@@ -459,21 +471,22 @@ HRESULT WMAVoiceRealForwFFT(float *data, word log_count)
 	out[n + 1] = 0.0f;
 	for (i = 2; i < half; i += 2)
 	{
-		ar = 0.5f * (data[n - i] + data[i]);
-		ai = 0.5f * (data[i + 1] + data[n - i + 1]);
-		br = 0.5f * (data[i + 1] - data[n - i + 1]);
-		bi = 0.5f * (data[n - i] - data[i]);
+		b = &data[n - i];
+		a = &data[i];
+		ar = 0.5f * (data[n - i] + a[0]);
+		ai = 0.5f * (b[1] + a[1]);
+		br = 0.5f * (a[1] - b[1]);
+		bi = 0.5f * (b[0] - a[0]);
 		k = (short)(step * i / 2);
-		w = &data_42cc88[k];
-		out[i] = ai * w->c + bi * w->s + ar;
-		out[i + 1] = bi * w->c + br - ai * w->s;
-		out[n - i] = ar - ai * w->c - bi * w->s;
-		out[n - i + 1] = bi * w->c - br - ai * w->s;
+		out[i] = ai * data_42cc88[k * 2] + bi * data_42cc88[k * 2 + 1] + ar;
+		out[i + 1] = bi * data_42cc88[k * 2] + br - ai * data_42cc88[k * 2 + 1];
+		out[n - i] = ar - ai * data_42cc88[k * 2] - bi * data_42cc88[k * 2 + 1];
+		out[n - i + 1] = bi * data_42cc88[k * 2] - br - ai * data_42cc88[k * 2 + 1];
 	}
 	k = (short)(step * half / 2);
 	x = data[half + 1];
-	out[half] = x * data_42cc88[k].c + data[half];
-	out[half + 1] = -(x * data_42cc88[k].s);
+	out[half] = x * data_42cc88[k * 2] + data[half];
+	out[half + 1] = -(x * data_42cc88[k * 2 + 1]);
 	for (i = 0; i < n + 2; i++)
 		data[i] = out[i];
 	return WMAV_OK;

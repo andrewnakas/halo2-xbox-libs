@@ -676,7 +676,8 @@ void __stdcall function_40bc9e(s_unit *unit, long status)
 			transfer->command.code[0] = 0x2a;
 			transfer->direction = 6;
 			transfer->skip_head = unit->block_size - unit->head;
-			transfer->skip_tail = unit->block_size - unit->tail;
+			transfer->skip_tail = unit->block_size;
+			transfer->skip_tail -= unit->tail;
 			transfer->buffer = (byte *)stack->buffer_offset;
 			transfer->length = unit->block_size;
 			offset = stack->offset - transfer->skip_head;

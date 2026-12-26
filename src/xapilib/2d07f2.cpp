@@ -515,9 +515,13 @@ char *WINAPI lstrcpynA(char *to, const char *from, int size)
 				*target++ = *source++;
 				size--;
 			}
-			if (size == 0)
+			if (size != 0)
+				*target = 0;
+			else
+			{
 				target--;
-			*target = 0;
+				*target = 0;
+			}
 		}
 	}
 	__except (1)

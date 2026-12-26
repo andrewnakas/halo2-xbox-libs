@@ -61,7 +61,7 @@
 - Inline assembly: `align 4` pads like the assembler (`lea ecx,[ecx+0]`), but from ten bytes on it writes a jump; `cmp al, dl` is `3A /r` there, `38 /r` from ml.exe (3217c0, 3238e0).
 - /O2 ltcg: two equal tails that retail does NOT merge: write their two stores in opposite order (tails are merged before the scheduler sorts them) (3fa880).
 - /O2 ltcg: ring searches and the like: give `segments`, `mask`, `end` names before the loop; the spill slots then come out (3fa780). A call result passed on: nest the calls, `f(a, g(b))`, and put the computed parameter last (3fa970).
-- /O2 ltcg: the linker compiles callees before callers, starting from the LAST function of the LAST object. In a call cycle the function that is entered first keeps its stack convention for the calls that are compiled before it: keep the `@with` files in address order; while the end of the library is missing, end the last file with a small stand-in caller of the function that retail entered first (3fa970 -> 3fa680 -> 3faae0 -> 3fa970).
+- /O2 ltcg: compile order decides conventions. The linker walks the call graph depth first, starting from the LAST function of the LAST object, and visits the callees of a function in the order of their estimated call frequency. A function that is reached before one of its callers (cycles, or a frequent direct call before a rarer indirect one) keeps the stack convention. So keep the `@with` files in address order; while the end of the library is missing, end the last file with small stand-in callers of the functions that retail reaches first.
 - `mov [m],0` (7 bytes) or `mov [m],eax` where ours has `and [m],0` / `and [m],eax`: the member is `volatile` (334c25, 3335e0).
 - 64-bit test against 0 as `cmp [m],r; jne; cmp [m+4],r` also comes from the constant on the left, `0 == time` / `0 != time`; `0.0 == x` likewise loads x first (336236, 3365bb, 336326).
 - `mov dx,[eax+2]; add eax,4` in a copy loop, without a pointer moved by 2 before it = `(word)(*from++ >> 16)` with a dword pointer (334d1f).
@@ -107,4 +107,41 @@
 - Filling request structures: direct assignments (a macro), not a `__forceinline` function, if retail evaluates each argument at its own store; the store order in the source is mostly the order in retail (40a353, 40a689, 409e96).
 - High half of a flag byte counted with `and al,0xf0; add al,0x10; and cl,0xf; xor al,cl` = a 4-bit bit-field, `errors++` (40a297). A top bit flipped by `mov ecx,eax; not ecx; xor ecx,eax; and ecx,0x7fffffff; not eax; xor ecx,eax` = `field ^= 1` on a 1-bit field (4091cc).
 - `mul` of two dwords into a qword where ours calls `__allmul` with `cdq`: the factor made from a `word` must come out of an inline function into a `dword` variable first (40b783).
-- Two equal long bodies at the end of `if (p) {..} else ..` nests with a status: prefer the nested form over `goto`; zero constants then live in the right register (409994).
+- `xor ecx,ecx; cmp [m],ecx` in the middle of a function where ours has `cmp [m],0` = nested `if (alive) { if (ok) .. else .. } else ..`, not `goto` to shared error code (409994).
+- `mov ecx, node; jne L2; ..; je L1; .. L1: mov ecx, node; L2: push K; call fail` = the tests behind `jne` have their own `{ node->fail(K); return; }`, the null tests are nested `if (p) {..}` that fall to one `fail(K)` at the end (409c55; same shape in 4104a8).
+- `movzx edi, [field]` long before its store = `n = field; ..; to = n;` with other statements in between; a size that comes back from edx after an inline memset = the size has a second variable, `dword bytes = size; memset(p, 0, bytes); end = p + bytes;` (409463).
+- A sum of fields keeps one order whatever the source order is; reading the fields through a local pointer (`list[0].x + list[5].x + list[10].x`) changes it (408f92).
+- The source order of `case` blocks does not move them in retail's layout, but it decides which of two equal tails stays (40bab8: `case 4` had to stand before `case 5`).
+- /O2: a load of a global moved over a store through a pointer, `x++` as `mov r,[m]; inc r; mov [m],r`, no reload of a global inside a loop: the global is `static` in this file, `static u32 data_56cfac;` (a static whose address is never taken cannot alias); `extern` pins the order (3e2e50, 3e0af0).
+- /O2: `cmp [m],0; mov [m],1; jne` = the store is written in both branches, `if (m == 0) { m = 1; .. } else { m = 1; .. }` (3e40d0, 3e3380).
+- /O2: `rep stos`/`rep movs` tail shared by two paths, entered with edi already set on one of them = memset/memcpy written in both branches (3e04a0).
+- /O2: arguments of an inlined helper are evaluated right to left and stay in that order: the parameter order can be read from the order of the loads (3e0530, 3e0af0).
+- /O2: `if (a || b) A else B` puts B first; `whole = a || b; if (whole) A else B` puts A first (3e1a10: 400 rows).
+- /O2: `return 0` in place behind the first tests, where ours jumps to the end of the function = the null test stands alone: `if (p == 0) return 0; if (..) return 0;` (3e2330, 3e2870).
+- /O2: `x & ~1` computed twice = the bit has a name, `key = x & 1; return x ^ key;`: folded only after common subexpressions were merged (3e0820).
+- /O2: `(((t >> 30) & 1) + 1) << 3) == 8` folds to `shr 0x1b; and 8; neg; sbb; inc`; the same with `* 8` does not fold (3e0af0).
+- /O2: `fmul dword [K]` after a `double` function (log10) = the result goes through a `float` variable; a cast or a constant expression gives `fmul qword` (3e3120).
+- /O2: store, then load of another member, never swapped = the store is the last statement of an inline helper (3e39a0).
+- /O2: scratch slots of inline-assembly helpers land on an address-taken local when that local is declared inside the loop body, not at the top (3e2870).
+- Tail merging keeps the copy that stands LAST among branches that run into the same join, the FIRST among explicit jumps to it. Retail keeps another copy than ours =
+  some exits are `goto done` (label after the switch/loop), others `break` or plain fall-through (3a1e60, 3a2c1d: all failures `goto done`, the last `else` of a chain falls out of it).
+- Failure blocks collected behind the loop, after blocks that end in `break` = they leave by `goto done`; `break` still belongs to the loop (its test is threaded away) (3a23e4, 3a2c1d).
+- `again = 1; break;` in `do { again = 0; switch ... } while (again);` compiles to direct jumps to the loop head, the flag shows up in one or two places only (3a23e4).
+- A block that continues right after the first of two alternatives while the second one jumps back to it = a flag tested twice: `if (!bad) { if (x) bad = 1; else {A} } if (bad) {B} C` (3a1bcb).
+- `if (p == 0) { ...; result = E; goto done; } ...; done: if (FAILED(result)) *out = 0; return result;` puts the epilogue into the failure block, success jumps back to it (3a2a72, 3a346d).
+- Bytes of two locals written without interleaving with a string move into the other one, and a hole between them = members of one local struct (3a1bcb: serial and key).
+- A loop counter that lives in memory and is multiplied out every time (`mov eax,[i]; imul eax,eax,0x70`) = its address is taken somewhere in the function, e.g. it also serves as a size argument (3a3a80).
+- `(result & 0xffff) == K` written out each time and a named `code` variable choose different registers (3a1e60: expression, 3a174c: variable).
+- A call whose arguments are pushed between the stores that fill its structures (WSASendTo style) = a `__forceinline` wrapper with all arguments as parameters (3a1630).
+- A store to a field of a nested structure that retail does before the next pushes and ours after them, or an equal load that retail repeats and ours shares: the nested structure is reached through a local pointer (`header = &stream->header;`). It folds to the same `[reg+disp]`, but no store or load is moved across it (3899c3, 38aaef).
+- Of several equal tails, which copy stays depends on the source: the order of the `case`s (387e3a), separate `if (a) X; else if (b) X;` instead of `||` (388463), and `error = f(); if (error != 0) return error;` written out in every branch instead of one test behind the chain (38985a).
+- The compiler knows which registers a callee of the same file leaves alone and keeps values in ecx/edx over the call (387710). If retail saves esi/edi instead, the callee is defined inside its class (the linker may replace it) (387bff).
+- An unused `push ecx` slot in a function with `fild` of a parameter = the parameters are one 8-byte structure or `qword` by value (388b7d).
+- A call result computed before the arguments of the next call are pushed, where ours pushes some first and calls in between: the variable that receives it has its address taken (38ae77).
+- Result variable at [ebp-4] and loop values in the parameter's slot, ours the other way round: declare `long result = 0;` before the locals that are loaded from the parameters (38a886, 38abac).
+- A pointer member tested as `cmp [m],0` and loaded again for the store = the member is a `volatile` pointer (387503).
+- /O2 ltcg: a parameter whose register inside the function is ebp is passed on the stack; one in eax/ecx/edx/ebx/esi/edi is passed in a register. Fix the register allocation first, the convention follows.
+- /O2 ltcg: `lea edx,[eax+0x14]` after the first pushes, eax and edx both used = two variables: `start = begin_push(); ...; push = start + 5;` (3f98f0, 3f8760).
+- Blocks out of order in a function whose body is an endless loop: a `return 0;` behind the loop, though never reached, changes which copies of equal tails stay (388777).
+- The end of a block sits in the middle of the function, far from the block it belongs to = the whole block was written twice, once per branch; the front half was merged into one copy, the rest into the other (388777: the read behind both the plain and the packed payloads).
+- Block reached by a backward `jmp` that begins with `mov r,K` in the first copy and `xor r,r` in the second: `if (a) { r = K; unlock(); } else { ...; unlock(); return 0; } return r;` (387a4b).

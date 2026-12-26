@@ -118,8 +118,54 @@ typedef struct s_wmav_time_stamp // 0x10 bytes
 	int64 time;                  // 0x8   in units of 100 ns
 } s_wmav_time_stamp;
 
-typedef struct s_wmav_pcp { byte unknown_0[0x58]; } s_wmav_pcp;          // pitch classes
-typedef struct s_wmav_sub_pcp { byte unknown_0[0x138]; } s_wmav_sub_pcp; // the same, a part of a frame
+typedef struct s_wmav_pcp       // 0x58 bytes: pitch and voicing of a frame, what lasts from frame to frame
+{
+	dword samples_per_second;    // 0x0
+	word field_4;                // 0x4   parts of a frame
+	word field_6;                // 0x6   samples of a frame
+	int field_8;                 // 0x8
+	float *filtered;             // 0xc   low-pass filtered input
+	int filtered_count;          // 0x10
+	float *decimated;            // 0x14
+	float minimum;               // 0x18  smallest smoothed energy
+	float smoothed;              // 0x1c
+	float *energies;             // 0x20  ring of smoothed energies
+	int field_24;                // 0x24
+	int field_28;                // 0x28
+	int field_2c;                // 0x2c
+	float last_energy;           // 0x30  dB
+	float field_34;              // 0x34
+	int energy_count;            // 0x38
+	int energy_index;            // 0x3c
+	int field_40;                // 0x40
+	float speech_level;          // 0x44  dB
+	float noise_level;           // 0x48  dB
+	float *peaks;                // 0x4c
+	float *correlation;          // 0x50
+	float *field_54;             // 0x54
+} s_wmav_pcp;
+
+typedef struct s_wmav_sub_pcp   // 0x138 bytes: the same, one part of a frame
+{
+	int type;                    // 0x0   0 silence, 1 unvoiced, 2 voiced, 3 transition
+	float pitch;                 // 0x4
+	int field_8;                 // 0x8
+	float correlation;           // 0xc   of the best pitch
+	float candidates[5];         // 0x10  pitch lags, best first
+	float candidate_values[5];   // 0x24  their correlations
+	byte unknown_38[0x4c - 0x38];
+	float energy;                // 0x4c  dB
+	float field_50;              // 0x50
+	float zero_crossings;        // 0x54
+	float field_58;              // 0x58
+	int max_lag;                 // 0x5c
+	int min_lag;                 // 0x60
+	int step;                    // 0x64  decimation
+	float *peaks;                // 0x68
+	float *values;               // 0x6c  correlation per lag
+	float *field_70;             // 0x70
+	byte unknown_74[0x138 - 0x74];
+} s_wmav_sub_pcp;
 
 typedef struct s_wmav_encoder_functions // 0x18 bytes: entries of a music encoder, all empty here
 {
@@ -185,7 +231,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int field_3c;                   // 0x3c
 	dword buffer_size;              // 0x40
 	byte *buffer;                   // 0x44  bits of the superframes
-	int buffer_bits;                // 0x48
+	int buffer_bits;               // 0x48
 	int header_bits;                // 0x4c
 	int field_50;                   // 0x50  width of the packet number
 	word packet_number;             // 0x54
@@ -483,7 +529,7 @@ void *function_33e14b(dword size);
 void function_33e157(void *block);
 // bit streams
 void prvInsertBits(byte *to, int position, dword value, int count);
-void prvMoveBits(byte *to, int to_position, const byte *from, int from_position, int count);
+void prvMoveBits(const byte *from, int from_position, byte *to, int to_position, int count);
 dword prvExtractBits(const byte *from, int position, int count);
 // tables
 const s_wmav_rate *prvGetRateEntry(dword samples_per_second, int channels, dword bytes_per_second);

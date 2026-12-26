@@ -503,6 +503,8 @@ dword __stdcall function_3886b0(s_stream *stream, short *left, short *right, dwo
 	return got;
 }
 
+// the decoder's reader: hands out up to 0x80 bytes of the current block, copied; 3 = the first part of a new block
+// or nothing more now, 0 = goes on
 long __stdcall function_388777(byte **out, dword *size, void *context, byte *copy)
 {
 	s_stream *stream = (s_stream *)context;
@@ -545,23 +547,38 @@ long __stdcall function_388777(byte **out, dword *size, void *context, byte *cop
 					stream->payload.sub_payload_state = 2;
 					break;
 				case 2:
-					if (stream->block_left != 0)
-						goto read_block;
-					if (stream->payload.sub_payload_left == 0)
-					{
-						stream->payload.sub_payload_state = 3;
-						break;
-					}
 					if (stream->block_left == 0)
 					{
 						if (stream->payload.sub_payload_left == 0)
-							return 3;
-						if (stream->payload.sub_payload_left > 0)
-							stream->payload.sub_payload_left -= (word)stream->block_size;
-						stream->block_left = stream->block_size;
-						stream->is_new_block = 1;
+						{
+							stream->payload.sub_payload_state = 3;
+							break;
+						}
+						if (stream->block_left == 0)
+						{
+							if (stream->payload.sub_payload_left == 0)
+								return 3;
+							if (stream->payload.sub_payload_left > 0)
+								stream->payload.sub_payload_left -= (word)stream->block_size;
+							stream->block_left = stream->block_size;
+							stream->is_new_block = 1;
+						}
 					}
-					goto read_block;
+					if (stream->block_left < 0x80)
+						wanted = stream->block_left;
+					*size = function_387cea(stream, stream->packet_reader, stream->read_position, wanted, out);
+					memcpy(copy, *out, *size);
+					*out = copy;
+					stream->read_position += *size;
+					stream->block_left -= *size;
+					if (stream->is_protected)
+						return 3;
+					if (stream->is_new_block != 0)
+					{
+						stream->is_new_block = 0;
+						return 3;
+					}
+					return 0;
 				case 3:
 					if (stream->payload.sub_payload_total > stream->payload.sub_payload_used)
 					{
@@ -627,23 +644,22 @@ long __stdcall function_388777(byte **out, dword *size, void *context, byte *cop
 					stream->is_new_block = 1;
 				}
 			}
-			goto read_block;
+			if (stream->block_left < 0x80)
+				wanted = stream->block_left;
+			*size = function_387cea(stream, stream->packet_reader, stream->read_position, wanted, out);
+			memcpy(copy, *out, *size);
+			*out = copy;
+			stream->read_position += *size;
+			stream->block_left -= *size;
+			if (stream->is_protected)
+				return 3;
+			if (stream->is_new_block != 0)
+			{
+				stream->is_new_block = 0;
+				return 3;
+			}
+			return 0;
 		}
-	}
-read_block:
-	if (stream->block_left < 0x80)
-		wanted = stream->block_left;
-	*size = function_387cea(stream, stream->packet_reader, stream->read_position, wanted, out);
-	memcpy(copy, *out, *size);
-	*out = copy;
-	stream->read_position += *size;
-	stream->block_left -= *size;
-	if (stream->is_protected)
-		return 3;
-	if (stream->is_new_block != 0)
-	{
-		stream->is_new_block = 0;
-		return 3;
 	}
 	return 0;
 }
@@ -975,6 +991,7 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 	byte *data;
 	dword left, offset, total, part, got, done;
 	word i;
+	short value;
 	int count;
 
 	if (stream == 0)
@@ -989,7 +1006,11 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 		if (READ_HEADER(stream->packet, 2) != 2)
 			return 3;
 		left = size - 2;
-		{ short value = *(short *)data; data += 2; offset = 2; count = value; list->count = value; }
+		value = *(short *)data;
+		data += 2;
+		offset = 2;
+		count = value;
+		list->count = value;
 		list->items = (s_attribute *)malloc(count * sizeof(s_attribute));
 		if (list->items == 0)
 			return 5;
@@ -1011,7 +1032,20 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 			total = list->items[i].name_size + 4;
 			if (total > 0x80)
 			{
-done = 0; do {part = 0x80; if (total <= 0x80) part = total;got = READ_HEADER(stream->packet + offset, part); if (got != part) return 3;memcpy(list->items[i].name + done, data, got);total -= got; offset += got; done += got;} while (total > 0);
+				done = 0;
+				do
+				{
+					part = 0x80;
+					if (total <= 0x80)
+						part = total;
+					got = READ_HEADER(stream->packet + offset, part);
+					if (got != part)
+						return 3;
+					memcpy(list->items[i].name + done, data, got);
+					total -= got;
+					offset += got;
+					done += got;
+				} while (total > 0);
 			}
 			else
 			{
@@ -1034,8 +1068,24 @@ done = 0; do {part = 0x80; if (total <= 0x80) part = total;got = READ_HEADER(str
 			list->items[i].value = (byte *)malloc(list->items[i].value_size);
 			if (list->items[i].value == 0)
 				return 5;
-total = list->items[i].value_size;
-if (total > 0x80) { done = 0; do { part = 0x80; if (total <= 0x80) part = total; got = READ_HEADER(stream->packet + offset, part); if (got != part) return 3; total -= got;memcpy(list->items[i].value + (done), data, got);offset += got; done += got; } while (total > 0); }
+			total = list->items[i].value_size;
+			if (total > 0x80)
+			{
+				done = 0;
+				do
+				{
+					part = 0x80;
+					if (total <= 0x80)
+						part = total;
+					got = READ_HEADER(stream->packet + offset, part);
+					if (got != part)
+						return 3;
+					total -= got;
+					memcpy(list->items[i].value + done, data, got);
+					offset += got;
+					done += got;
+				} while (total > 0);
+			}
 			else
 			{
 				got = READ_HEADER(stream->packet + offset, total);

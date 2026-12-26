@@ -339,8 +339,8 @@ void __stdcall function_3f9b80(s_device *device)
 	s_miniport *miniport = &device->miniport;
 	dword field;
 	AvSendTVEncoderOption(miniport->registers, 0xf, 0, &field);
-	if (!((device->miniport.field_1c0 ^ field) & 1))
-		device->miniport.field_1c0++;
+	if (!((device->miniport.retrace_count ^ field) & 1))
+		device->miniport.retrace_count++;
 	data_408640 = 0;
 	data_40863c = 0;
 	function_3fea5b(miniport);

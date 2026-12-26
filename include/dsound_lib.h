@@ -13,7 +13,16 @@ void __stdcall function_37d9ba(void *block);
 void *__cdecl operator new(unsigned int size);
 inline void __cdecl operator delete(void *block) { function_37d9ba(block); }
 
+#define OBJECT_NEW void *operator new(unsigned int size) { return function_37d952(object_tag, size, 1); }   // in a class whose `new` is inline
 #define HRESULT_FROM_POINTER(p) ((p) ? 0 : 0x8007000e)
+
+// An object whose constructor comes to nothing in this build. The references to the library's statistics that follow it are
+// therefore set by start-up code and not by the linker.
+inline long debugging() { return 0; }
+struct s_debug_setup
+{
+	s_debug_setup() { if (debugging()) DbgPrint("sound library\n"); }
+};
 
 // ---- lists
 
@@ -387,13 +396,13 @@ public:
 
 // Registers of the audio processor (0xfe8...) and of the codec's bus master (0xfec...).
 #define APU(offset) (*(volatile dword *)(0xfe800000 + (offset)))
-#define CODEC(offset) (*(volatile dword *)(0xfec00000 + (offset)))
-#define CODEC_WORD(offset) (*(volatile word *)(0xfec00000 + (offset)))
-#define CODEC_BYTE(offset) (*(volatile byte *)(0xfec00000 + (offset)))
+#define CODEC(offset) (*(dword *)(0xfec00000 + (offset)))
+#define CODEC_WORD(offset) (*(word *)(0xfec00000 + (offset)))
+#define CODEC_BYTE(offset) (*(byte *)(0xfec00000 + (offset)))
 #define APU_WAIT(bytes) while ((APU(0x20010) & ~3) < (bytes)) {}   // until the queue of the front end has room
 
 // memory shared with the processor: 0 and 1 the two signal processors' scratch, 3 the voices, 4 the notifications
-struct s_shared_memory { void *address; dword physical; dword size; dword borrowed; };
+struct s_shared_memory { void *address; dword physical; dword size; dword owned; };   // owned: not given to the shared heap
 extern s_shared_memory data_387280[16];
 
 struct s_page_entry { dword address; dword control; };   // what the processor reads of a page
@@ -412,10 +421,11 @@ public:
 	long kind;                    // 0x8, 1 = the effects, 0 = the encoder
 	s_shared_memory *page_table;  // 0xc
 	s_shared_memory *memory;      // 0x10
-	struct { void *address; dword field_4; dword size; dword field_c; } scratch;   // 0x14
+	s_shared_memory scratch;      // 0x14, more memory for the effects
 	dword field_24;
 
 	c_signal_processor(long kind);
+	dword first() const { return end - reserved; }
 	void *operator new(unsigned int size) { return function_37d952(object_tag, size, 1); }
 	void function_383c46();
 	void function_383c74(dword reserved);
@@ -424,14 +434,22 @@ public:
 	HRESULT function_383da1(dword size);
 };
 
-struct s_block { dword address, size, field_8, field_c; };
+struct s_block : s_shared_memory {};
+void __stdcall function_385464(dword index, const dword **data, dword *count);
+dword __stdcall function_38545e();
+dword __stdcall function_384588(void *address, dword size, dword *offset, dword *contiguous);
+dword __stdcall function_3845ff(void **address, dword *size, dword *used);
+HRESULT __stdcall function_38463c(s_shared_memory *memory, dword alignment, dword protection);
+long __stdcall function_384c1f();
+long __stdcall function_384c4c();
+long __stdcall function_384cb0(dword number, word value);
 
-void __stdcall function_383e79(dword low, dword high, void *out, dword size);
+void __stdcall function_383e79(qword seed, void *out, dword size);
 void __stdcall function_383ef2(void *key);
 long __stdcall function_383f1f(void *vector, byte *in, dword size, byte *out, long own_vector);
 
 // one direction of the codec's bus master
-struct s_sample_block { dword address; word count; word control; };
+struct s_sample_block { dword address; dword count : 16; dword reserved : 14; dword field_4_30 : 1; dword field_4_31 : 1; };
 class c_output_channel                         // 0x30 bytes
 {
 public:
@@ -446,8 +464,11 @@ public:
 	void *buffer;                 // 0x20
 	byte count;                   // 0x24
 	byte first;                   // 0x25
-	dword field_28;               // 0x28
+	dword control;                // 0x28, of the digital output
 	dword field_2c;               // 0x2c
+
+	OBJECT_NEW
+	c_output_channel(dword in_index, class c_output *in_output) : index(in_index), control(0x2000000) { output = in_output; }
 
 	void function_384ce5();
 	void function_384d14(byte first, byte count, long set_first, long set_last);
@@ -465,7 +486,7 @@ public:
 class c_output                                 // 0x3c bytes
 {
 public:
-	c_output_channel *channels[2];   // 0x0
+	c_output_channel *channels[2];   // 0x0, the analog and the digital output
 	dword flags;                  // 0x8
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0xc
 	KDPC dpc;                     // 0x1c
@@ -491,6 +512,7 @@ public:
 	class c_effects *effects;     // 0x4
 	dword *settings;              // 0x8
 
+	OBJECT_NEW
 	c_encoder();
 	dword *function_38550f();
 	void function_385513(dword offset);
@@ -594,6 +616,7 @@ public:
 	s_list blocks;                // 0x10
 	s_heap_block *largest;        // 0x18, of the free blocks
 
+	OBJECT_NEW
 	c_shared_heap();
 	virtual ~c_shared_heap();
 	long function_380523(void *memory, dword size, dword used);
@@ -602,13 +625,6 @@ public:
 	void function_3807c4(void *memory);
 };
 extern c_shared_heap *data_38710c;
-
-// a count that stands in the table of the library's statistics
-struct s_statistic
-{
-	dword *value;
-	s_statistic(dword *address) : value(address) {}
-};
 
 struct s_voice_registers                       // 0x80 bytes, a voice as the processor keeps it
 {
@@ -619,13 +635,13 @@ extern s_voice_registers *data_3872b0;
 struct s_voice_timer;
 class c_hardware_voice;
 
-// `mov edx,value; mov ecx,p; mov eax,[ecx]; again: cmpxchg [ecx],edx; jne again`: puts in the value, returns the old one
-inline dword exchange(volatile dword *p, dword value)
+// takes the bits out: puts in 0 and returns what was there
+inline dword take_bits(volatile dword *bits)
 {
 	__asm
 	{
-		mov edx, value
-		mov ecx, p
+		mov edx, 0
+		mov ecx, bits
 		mov eax, [ecx]
 	again:
 		cmpxchg [ecx], edx
@@ -726,6 +742,7 @@ public:
 	s_effects_layout *description;   // 0x20
 	s_effect_header header;       // 0x24
 
+	OBJECT_NEW
 	c_effects();
 	~c_effects();
 	void function_37e1b4();
@@ -733,7 +750,7 @@ public:
 	HRESULT function_37e39e(dword index, s_effect_entry **out);
 	void function_37e42a(const struct s_block *blocks, dword count);
 	void function_37e43e(const struct s_block *blocks, dword count);
-	HRESULT function_37e3c5(long, long);
+	void function_37e3c5(dword start, dword size);
 	HRESULT function_37e496(void *image, dword size, void **description);
 	HRESULT function_37e52f(dword effect, dword offset, const void *data, dword size, dword flags);
 	HRESULT function_37e5d8(dword effect, dword offset, void *data, dword size);

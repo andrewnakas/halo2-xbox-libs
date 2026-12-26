@@ -12,13 +12,18 @@
 // @with 3f90f0.cpp
 // @with 3fa5e0.cpp
 // @with 3fbc10.cpp
+// @with 3fcfe0.cpp
+// @with 3fe005.cpp
+// @with 3feab0.cpp
+// @with 3ff548.cpp
+// @with 3ff920.cpp
 #include "d3d8_lib.h"
 
 extern dword arguments[16];
 
 void function_3f6cf0(const s_shader::s_slot *slots, dword address);
 void function_3f7b30(s_surface *target, s_surface *depth);
-HRESULT function_3f77c0(const dword *parameters);
+HRESULT function_3f77c0(const s_parameters *parameters);
 
 void caller_a()
 {
@@ -32,7 +37,7 @@ void caller_b()
 
 void caller_c()
 {
-	function_3f77c0((const dword *)arguments[0]);
+	function_3f77c0((const s_parameters *)arguments[0]);
 }
 
 void function_3f7410(dword index, const float *values, dword count);

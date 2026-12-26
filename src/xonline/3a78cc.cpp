@@ -148,7 +148,7 @@ struct c_client
 };
 
 extern c_client *data_48480c;
-extern int64 data_465478;
+static int64 data_465478 = 180000000000;   // five hours
 
 void __stdcall function_3303f3(qword *);
 dword __stdcall function_3314b0();

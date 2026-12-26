@@ -31,6 +31,18 @@ inline dword compare_exchange(volatile dword *destination, dword value, dword co
 	}
 }
 
+// one more; returns the new value
+inline long increment(long *number)
+{
+	__asm
+	{
+		mov eax, 1
+		mov ecx, number
+		xadd [ecx], eax
+		inc eax
+	}
+}
+
 // marks a free socket as in use; returns what the signature was
 inline dword acquire_signature(dword *signature)
 {
@@ -179,6 +191,7 @@ struct s_packet_list
 struct s_port
 {
 	word value;
+	s_port() {}
 	s_port(word port) : value(port) {}
 };
 
@@ -212,6 +225,7 @@ struct s_ip_address               // in network order: the low byte is the first
 	__forceinline long class_c() const { return (value & 0xe0) == 0xc0; }
 	__forceinline long multicast() const { return (value & 0xf0) == 0xe0; }
 	bool host_or_none() const { return value == 0 || (value & 0xff) != 0; }
+	s_ip_address(dword address) : value(address) {}
 	void function_3d05e3(dword *mask);
 	long function_3d0846();
 };
@@ -219,7 +233,23 @@ struct s_ip_address               // in network order: the low byte is the first
 // @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
 // @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
 
-struct c_client { dword function_3a3a5f(long user); };
+struct s_client_session           // what the online library knows about a service
+{
+	byte unknown_00[0x60];
+	byte public_number[0x60];     // 0x60
+	byte key[16];                 // 0xc0
+	dword field_d0;
+	dword ticket_size;            // 0xd4
+	dword field_d8;
+};
+
+struct c_client
+{
+	s_client_session *function_3a3a09(dword id);
+	long function_3a3a0e(dword id, void *time, void *digest, dword digest_size, void *ticket, dword *ticket_size);
+	long function_3a3a35(dword id, const void *times, dword count, void *digest, dword digest_size, const void *answer, dword answer_size);
+	dword function_3a3a5f(long user);
+};
 
 struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 {
@@ -293,14 +323,42 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte max_sockets;             // 0xa
 	byte receive_kilobytes;       // 0xb
 	byte send_kilobytes;          // 0xc
-	byte unknown_0d[0x32 - 0xd];
+	byte max_security_keys;       // 0xd
+	byte max_channels;            // 0xe
+	byte probe_data_size;         // 0xf: in units of 4 bytes
+	byte max_sends;               // 0x10: blocks of the chip
+	byte unknown_11[4];
+	byte reassembly_seconds;      // 0x15
+	byte service_type;            // 0x16
+	byte time_to_live;            // 0x17
+	byte unknown_18[0x32 - 0x18];
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
 	byte unknown_34[2];
 	byte field_36;
 	byte field_37;
 	byte field_38;
-	byte unknown_39[0x50 - 0x39];
+	byte unknown_39[3];
+	byte connect_tries;           // 0x3c
+	byte connect_seconds;         // 0x3d
+	byte server_tries;            // 0x3e: the same for the gateway of the online service
+	byte server_seconds;          // 0x3f
+	byte lookup_tries;            // 0x40: of a name
+	byte lookup_seconds;          // 0x41
+	byte scan_seconds;            // 0x42: time in which all channels are looked at once
+	byte keep_alive_seconds;      // 0x43
+	byte lost_time;               // 0x44: in units of 10 seconds
+	byte max_replies;             // 0x45: consoles that a listener answers at the same time
+	byte unknown_46;
+	byte listen_kilobits;         // 0x47
+	byte reply_seconds;           // 0x48
+	byte unknown_49;
+	byte probe_seconds;           // 0x4a: first message of a probe
+	byte probe_tries;             // 0x4b
+	byte data_seconds;            // 0x4c: the messages with data
+	byte data_tries;              // 0x4d
+	byte unknown_4e;
+	byte last_tries;              // 0x4f
 };
 
 struct s_received                 // data waiting in a datagram socket
@@ -311,6 +369,343 @@ struct s_received                 // data waiting in a datagram socket
 	word port;                    // 0x10
 	word unknown_12;
 	byte data[1];                 // 0x14
+};
+
+#pragma pack(push, 1)
+struct s_ip_header
+{
+	byte version;                 // version and size
+	byte service_type;            // 0x1
+	word size;                    // 0x2: in network order, as the others
+	word id;                      // 0x4
+	word fragment;                // 0x6
+	byte time_to_live;            // 0x8
+	byte protocol;                // 0x9
+	word checksum;                // 0xa
+	s_ip_address source;          // 0xc
+	s_ip_address destination;     // 0x10
+};
+struct s_udp_header { word source, destination, size, checksum; };
+struct s_tcp_fields
+{
+	dword sequence;
+	dword acknowledge;            // 0x4
+	byte offset;                  // 0x8: size of the header in the high half
+	byte flags;                   // 0x9
+	word window;                  // 0xa
+	word checksum;                // 0xc
+	word urgent;                  // 0xe
+};
+struct s_tcp_header { word source, destination; s_tcp_fields fields; };
+struct s_pseudo_header { dword source, destination; byte zero, protocol; word size; };
+struct s_mac { byte bytes[6]; };
+struct s_ethernet_header { s_mac destination, source; word type; };
+struct s_ppp_header              // in front of the packet when the link is made by PPP over ethernet
+{
+	s_ethernet_header ethernet;
+	byte version;                 // 0xe
+	byte code;                    // 0xf
+	word session;                 // 0x10
+	word size;                    // 0x12
+	word protocol;                // 0x14
+};
+struct s_trailer                  // at the end of a protected packet
+{
+	word sequence;                // low half
+	union
+	{
+		byte digest[10];          // 0x2
+		struct { word sequence_high; dword index; dword zero; } signed_part;   // instead of the digest while it is computed
+	};
+};
+#pragma pack(pop)
+
+struct s_attribute;               // type and size, then the content: a part of a message
+struct s_driver;
+struct s_chip_block;
+struct s_lookup;
+struct s_probe_set;
+struct s_listener;
+
+struct s_console_address          // 0x24 bytes: how to reach another console
+{
+	dword address;
+	dword online_address;         // 0x4
+	word online_port;             // 0x8
+	s_mac mac;                    // 0xa
+	byte online_id[20];           // 0x10
+};
+
+struct s_block8 { dword low, high; };
+struct s_server_address { dword id; dword address; word port; };
+
+struct s_security_key             // 0xf4 bytes: an entry of c_stack::security_keys
+{
+	s_block8 id;
+	byte key[16];                 // 0x8
+	byte cipher_key[24];          // 0x18
+	byte private_number[0x60];    // 0x30
+	byte public_number[0x60];     // 0x90
+	void *field_f0;
+};
+
+struct s_direction_keys { byte hash_key[16]; byte cipher_key[24]; s_block8 vector; };
+
+enum                              // s_channel::state
+{
+	_channel_free = 0,
+	_channel_closed = 1,
+	_channel_new = 2,
+	_channel_connecting = 3,
+	_channel_answering = 4,
+	_channel_challenged = 5,
+	_channel_open = 6,
+	_channel_renewing = 8,
+};
+
+enum                              // s_channel::flags
+{
+	_channel_local = 1,       // to a console on the same network
+	_channel_online = 2,      // to a console through the online service
+	_channel_server = 4,      // to a server
+	_channel_closing = 8,     // the other side has been told
+	_channel_bit_10 = 0x10,
+	_channel_direct = 0x20,   // to a server at a given address
+};
+
+#pragma pack(push, 2)
+struct s_channel              // 0x130 bytes: an entry of c_stack::channels
+{
+	word flags;
+	byte state;                   // 0x2
+	byte tries;                   // 0x3
+	dword address;                // 0x4: made up; the program names the other side with it
+	dword remote_index;           // 0x8: the address that the other side uses
+	dword field_c;
+	dword field_10;
+	dword sent_count;             // 0x14
+	dword receive_time;           // 0x18
+	dword send_time;              // 0x1c
+	dword keep_alive_time;        // 0x20
+	dword keep_alive_delay;       // 0x24
+	dword lost_delay;             // 0x28
+	s_packet_list waiting;        // 0x2c: packets that wait for the connection
+	s_timer timer;                // 0x34
+	s_block8 nonce;               // 0x44
+	s_block8 remote_nonce;        // 0x4c
+	s_direction_keys receive;     // 0x54
+	word receive_key_size;        // 0x84
+	s_direction_keys send;        // 0x86
+	word send_key_size;           // 0xb6
+	s_ip_address remote_address;  // 0xb8
+	word remote_port;             // 0xbc
+	word unknown_be;
+	union
+	{
+		s_security_key *key;      // 0xc0
+		dword client_id;          // 0xc0: for a server
+	};
+	union
+	{
+		s_console_address console;    // 0xc4
+		struct { byte online_id[20]; dword address; word port; } outside;   // 0xc4: this console, seen by the server
+		struct { byte unknown_c4[0x24]; int64 time; } peer;                 // 0xe8: time of the last message
+		struct { byte unknown_c4[0x1c]; dword count; dword unknown_e4; s_block8 times[8]; } server;  // 0xe0
+	};
+	dword field_128;
+	const s_block8 *ticket_id;    // 0x12c
+};
+#pragma pack(pop)
+
+struct s_chip_block { dword address; dword control; };
+
+// other code that drives the network
+struct s_driver
+{
+	virtual void function_00();
+	virtual long start(dword receives, dword sends, s_mac *mac, dword *flags);
+	virtual void run(void *adapter);
+	virtual void stop();
+	virtual void function_10();
+	virtual void send(s_packet *packet, void *data, dword size);
+	virtual void send_ready();
+	virtual void set_mac(const s_mac *mac, const s_mac *old);
+	virtual void flush();
+	dword magic;                  // 0x4
+	dword more_magic;             // 0x8
+	dword version;                // 0xc
+};
+
+struct s_wire_name                // a name as it stands in a message: size and letters, size and letters, 0
+{
+	byte labels[256];
+
+	long function_3d6b06(const char *name);
+	const byte *function_3d6b8c(const void *message, const byte *end, const byte *from);
+	dword function_3d6c63();
+	long function_3d6c7a(const byte *other);
+};
+
+struct s_lookup_result { dword status; dword count; dword addresses[8]; };
+
+struct s_lookup                   // 0x48 bytes and the name behind it: a question to the name servers
+{
+	s_lookup *next;
+	s_timer timer;                // 0x4
+	s_wire_name *name;            // 0x14
+	byte tries;                   // 0x18
+	byte waiting;                 // 0x19
+	word id;                      // 0x1a
+	KEVENT *event;                // 0x1c
+	s_lookup_result result;       // 0x20: what the caller sees
+};
+
+struct s_quality                  // 0x18 bytes: what the caller sees of one target
+{
+	byte flags;
+	byte unknown_01;
+	word sent;                    // 0x2
+	word received;                // 0x4
+	word data_size;               // 0x6
+	byte *data;                   // 0x8
+	word best_time;               // 0xc: milliseconds
+	word middle_time;             // 0xe
+	dword up_rate;                // 0x10
+	dword down_rate;              // 0x14
+};
+
+struct s_probe                    // 0x28 bytes: times of one pair of messages
+{
+	int64 sent_time;
+	byte unknown_08[0x10];
+	dword times[2];               // 0x18
+	dword down_gap;               // 0x20
+	dword up_gap;                 // 0x24
+};
+
+struct s_probe_target             // 0xac bytes
+{
+	LIST_ENTRY link;
+	dword time;                   // 0x8
+	byte state;                   // 0xc
+	byte tries;                   // 0xd
+	word port;                    // 0xe
+	dword address;                // 0x10
+	s_channel *through;           // 0x14: probes go through this channel
+	s_block8 key_id;              // 0x18
+	byte key[16];                 // 0x20
+	byte cipher_key[24];          // 0x30
+	byte unknown_48[10];
+	s_mac mac;                    // 0x52
+	byte online_id[20];           // 0x58
+	byte coded_address[0x24];     // 0x6c
+	dword coded_zero;             // 0x90
+	s_channel *channel;           // 0x94
+	byte unknown_98[8];
+	dword sent;                   // 0xa0
+	dword received;               // 0xa4
+	s_probe *probes;              // 0xa8
+};
+
+struct s_probe_group { dword value; dword count; qword distance; };
+
+struct s_probe_set                // measures the way to several consoles or services
+{
+	s_probe_set *next;
+	s_block8 id;                  // 0x4
+	KEVENT *event;                // 0xc
+	dword flags;                  // 0x10
+	LIST_ENTRY ready;             // 0x14
+	LIST_ENTRY waiting;           // 0x1c: sorted by time
+	s_timer timer;                // 0x24
+	dword bits_per_second;        // 0x34
+	dword next_tick;              // 0x38
+	s_packet *server_packet;      // 0x3c
+	s_packet *packet;             // 0x40
+	s_packet *second_packet;      // 0x44
+	dword target_count;           // 0x48
+	s_probe_target *targets;      // 0x4c
+	dword field_50;
+	dword probe_count;            // 0x54
+	dword *times;                 // 0x58: room to sort
+	s_probe_group *groups;        // 0x5c
+	dword result_count;           // 0x60: from here on what the caller sees
+	dword pending;                // 0x64
+	s_quality results[1];         // 0x68
+};
+
+struct s_reply                    // 0x38 bytes: a console that asked
+{
+	LIST_ENTRY link;
+	dword time;                   // 0x8
+	dword unknown_0c;
+	int64 first_time;             // 0x10
+	int64 second_time;            // 0x18
+	s_block8 set_id;              // 0x20
+	word target;                  // 0x28
+	byte probe;                   // 0x2a
+	byte state;                   // 0x2b
+	s_ip_address address;         // 0x2c
+	word port;                    // 0x30
+	s_mac mac;                    // 0x32
+};
+
+struct s_listener                 // answers the probes for a key
+{
+	s_security_key *key;
+	long enabled;                 // 0x4
+	s_packet *packet;             // 0x8
+	s_packet *second_packet;      // 0xc
+	LIST_ENTRY waiting;           // 0x10
+	s_timer timer;                // 0x18
+	dword bits_per_second;        // 0x28
+	dword next_tick;              // 0x2c
+	dword data_size;              // 0x30
+	byte *data;                   // 0x34
+	dword reply_count;            // 0x38
+	dword unknown_3c;
+	s_reply replies[1];           // 0x40
+};
+
+struct s_route                    // 0x1c bytes
+{
+	s_route *next;
+	s_route *previous;            // 0x4
+	long references;              // 0x8
+	word flags;                   // 0xc
+	word metric;                  // 0xe
+	dword destination;            // 0x10
+	dword mask;                   // 0x14
+	dword gateway;                // 0x18
+};
+
+struct s_service                  // 0x80 bytes: a session that the online service watches
+{
+	s_block8 id;
+	dword messages[15];           // 0x8
+	dword field_44;
+	void *events[3];              // 0x48
+	s_block8 field_54;
+	dword size;                   // 0x5c
+	byte data[0x20];              // 0x60
+};
+
+struct s_challenge                // 0xa54 bytes: a question of the server and the answer
+{
+	word type;
+	word size;                    // 0x2
+	dword sector;                 // 0x4
+	word start;                   // 0x8
+	word digest_start;            // 0xa
+	byte unknown_0c[0x10];
+	byte signature[0x100];        // 0x1c
+	byte code[0x800];             // 0x11c
+	dword unknown_91c;
+	byte digest[20];              // 0x920: from here on the answer
+	byte other_digest[20];        // 0x934
+	byte result[0x100];           // 0x948
+	IO_STATUS_BLOCK status;       // 0xa48
+	void *device;                 // 0xa50
 };
 
 #define BLOCK_OF_LINK(entry) ((s_heap_block *)((byte *)(entry) - 8))
@@ -373,31 +768,96 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	LIST_ENTRY timers;            // 0x1d0
 	dword time;                   // 0x1d8: in ticks of 0.2 s
 	dword last_tick_count;        // 0x1dc
-	byte unknown_1e0[0x264 - 0x1e0];
+	s_mac mac;                    // 0x1e0
+	s_mac own_mac;                // 0x1e6: what the console came with
+	KDPC chip_dpc;                // 0x1ec
+	dword chip_vector;            // 0x208
+	KIRQL chip_irql;              // 0x20c
+	byte unknown_20d[3];
+	dword chip_speed;             // 0x210
+	dword chip_link;              // 0x214: state of the cable
+	long send_wanted;             // 0x218
+	dword physical_offset;        // 0x21c: from the blocks to their physical addresses
+	long send_count;              // 0x220: blocks in use
+	long max_send_count;          // 0x224
+	s_chip_block *first_send;     // 0x228
+	s_chip_block *last_send;      // 0x22c
+	s_chip_block *done_send;      // 0x230
+	s_chip_block *next_send;      // 0x234
+	s_packet_list chip_packets;   // 0x238: on their way out
+	dword receive_count;          // 0x240
+	s_chip_block *first_receive;  // 0x244
+	s_chip_block *last_receive;   // 0x248
+	s_chip_block *next_receive;   // 0x24c
+	HAL_SHUTDOWN_REGISTRATION shutdown; // 0x250
+	s_driver *driver;             // 0x260: other code that drives the network, or 0
 	s_adapter adapter;            // 0x264
-	byte unknown_268[0x2a0 - 0x268];
+	s_ip_address address;         // 0x268
+	dword mask;                   // 0x26c
+	byte unknown_270[0x2a0 - 0x270];
 	s_stack_entry field_2a0[64];  // 0x2a0
-	byte unknown_8a0[0x8bc - 0x8a0];
+	byte unknown_8a0[0x8b8 - 0x8a0];
+	long packet_id;               // 0x8b8
 	s_packet_list reassemblies;   // 0x8bc
 	dword reassembly_count;       // 0x8c4
 	byte online_state;            // 0x8c8
-	byte unknown_8c9[0x8d0 - 0x8c9];
+	byte unknown_8c9[3];
+	byte field_8cc;
+	byte field_8cd;
+	word port;                    // 0x8ce
 	s_ip_address field_8d0[4];
 	s_ip_address field_8e0[4];
 	byte unknown_8f0[8];
 	s_ip_address field_8f8[4];
 	s_ip_address field_908[4];
-	byte unknown_918[0xa98 - 0x918];
+	byte unknown_918[6];
+	word field_91e;
+	byte unknown_920[0xa54 - 0x920];
+	s_mac ppp_mac;                // 0xa54
+	word ppp_session;             // 0xa5a
+	word ppp_type;                // 0xa5c
+	byte unknown_a5e[0xa78 - 0xa5e];
+	dword link_state;             // 0xa78
+	dword unknown_a7c;
+	LIST_ENTRY routes;            // 0xa80
+	dword cached_destination;     // 0xa88
+	s_route *cached_route;        // 0xa8c
+	s_lookup *lookups;            // 0xa90
+	s_probe_set *probe_sets;      // 0xa94
 	byte key[0x10];               // 0xa98
-	byte unknown_aa8[0xac8 - 0xaa8];
+	byte cipher_key[24];          // 0xaa8
+	s_block8 vector;              // 0xac0
 	byte *security_keys;          // 0xac8
-	byte unknown_acc[8];
+	s_channel *channels;      // 0xacc
+	s_channel *next_scanned;  // 0xad0
 	word security_key_count;      // 0xad4
-	byte unknown_ad6[0xaec - 0xad6];
+	word channel_number;          // 0xad6
+	dword scan_count;             // 0xad8
+	dword scan_delay;             // 0xadc
+	LARGE_INTEGER system_time;    // 0xae0
+	dword version_flags;          // 0xae8: 1 = met an older version of this title, 2 = a newer one
 	c_client *client;             // 0xaec: the online library
-	byte unknown_af0[0xd1c - 0xaf0];
-	void *field_d1c;              // 0xd1c
-	byte unknown_d20[0xd30 - 0xd20];
+	dword logon_state;            // 0xaf0
+	s_channel *server;        // 0xaf4: to the gateway of the online service
+	void *logon_event;            // 0xaf8
+	dword unknown_afc;
+	s_service services[4];        // 0xb00
+	union
+	{
+		byte changes[4];          // 0xd00: of each service
+		dword any_change;
+	};
+	dword changes_sent;           // 0xd04
+	dword field_d08;
+	dword field_d0c;
+	dword send_rate;              // 0xd10
+	dword send_ahead;             // 0xd14
+	dword send_tick;              // 0xd18
+	s_challenge *field_d1c;       // 0xd1c
+	dword probe_state;            // 0xd20
+	dword probe_time;             // 0xd24
+	dword probe_tries;            // 0xd28
+	s_channel *probe;         // 0xd2c
 	word start_count;             // 0xd30
 	word winsock_count;           // 0xd32
 	word socket_count;            // 0xd34
@@ -411,6 +871,15 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	c_stack();
 	bool started() { return this != 0 && winsock_count > 0; }
 	__forceinline long start_error() { return this == 0 || winsock_count <= 0 ? k_error_not_started : 0; }
+	// the port that others see: a given one or the one that the server has seen
+	__forceinline const word *online_port(const s_channel *channel)
+	{
+		const word *result = &field_91e;
+		if (*result == 0 || !(field_8cd & 1))
+			result = &channel->outside.port;
+		return result;
+	}
+	__forceinline s_client_session *client_session(dword id) { return client != 0 ? client->function_3a3a09(id) : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list
 	__forceinline s_socket *next_socket(s_socket *socket)
 	{
@@ -499,23 +968,144 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	byte *function_3d0abc(const void *id);
 	void function_3d0aef(const void *id, const void *key, void *out1, dword size1, void *out2, dword size2);
 
+	// 3d0cba
+	void function_3d0b83(dword encrypt, const void *key, dword key_size, const void *vector, void *data, dword size);
+	void function_3d0cba(s_timer *timer);
+	void function_3d0ce2(const s_block8 *vector, dword sequence, s_block8 *out);
+	void function_3d0f09(s_packet *packet, s_ip_header *ip, s_tcp_header *tcp, dword size);
+	void function_3d0fec(s_packet *packet, s_ip_address destination, byte protocol);
+	void function_3d1042();
+	void function_3d1063(s_route *route);
+	s_route *function_3d108e(s_ip_address destination);
+	void function_3d1114(s_ip_address destination, s_ip_address mask, s_ip_address gateway, word flags, word metric);
+	void function_3d120e(s_ip_address destination, s_ip_address source, s_ip_address gateway);
+	s_channel *function_3d137b(const s_console_address *console, const void *key_id);
+	s_channel *function_3d13d1(s_ip_address address, dword client_id, const s_client_session *session);
+	s_channel *function_3d1446(const s_server_address *server, dword client_id, const s_client_session *session);
+	s_channel *function_3d14be(dword address);
+	void function_3d14fb(s_channel *channel);
+	void function_3d152d(s_channel *channel, const s_console_address *own, const void *key, dword key_size,
+		const byte *private_number, const byte *public_number, const byte *other_number, long initiator);
+	long function_3d16ad(s_packet *packet, dword address);
+	void function_3d192c();
+	void function_3d1db3(s_packet *packet, s_route **route);
+	void function_3d1fe7();
+	// 3d20b3
+	void function_3d2100(s_packet *packet, s_channel *channel, s_route **route);
+	void function_3d23ec(s_channel *channel);
+	void function_3d25bb(s_channel *channel);
+	void function_3d27a0(s_channel *channel, word type, const void *data, dword size, const void *more, dword more_size);
+	void function_3d284d(s_channel *channel, dword reason);
+	void function_3d2869(s_channel *channel);
+	void function_3d298f(s_channel *channel);
+	void function_3d2a84(s_channel *channel);
+	void function_3d2a9b(s_channel *channel, dword reason);
+	void function_3d2b81(s_channel *channel, dword reason);
+	void function_3d2ba1(long peers_only);
+	void function_3d3286(s_channel *channel, long answer);
+	// 3d35d5
+	void function_3d37e6(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d398b(s_channel *channel);
+	void function_3d3a6b(s_channel *channel, s_packet *packet);
+	void function_3d3a8c(s_timer *timer);
+	void function_3d3ff7(s_packet *packet, s_route **route);
+	void function_3d409b(s_packet *packet, s_ip_address destination, byte protocol, s_route **route);
+	s_channel *function_3d40d3();
+	s_channel *function_3d4191(const s_console_address *console, s_security_key *key);
+	s_channel *function_3d41fe(dword address, dword client_id);
+	s_channel *function_3d423e(const s_server_address *server, dword client_id, const s_block8 *ticket_id);
+	void function_3d428d(s_channel *channel);
+	void function_3d42b5(s_channel *channel, long tell);
+	void function_3d430a(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d480f(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+
 	// not written yet: other files
+	// 3d4b08
+	void function_3d4b08(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d4f6e(s_packet *packet, s_ip_address address, s_port port, void *message, dword size);
+	void function_3d5076(s_packet *packet, s_channel *channel, dword sequence, void *message, dword size);
+	void function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size);
+	void function_3d586b(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size);
+	void function_3d5991(s_packet *packet);
+	void function_3d5b66(s_packet *packet, s_ip_header *ip, dword header_size, dword size);
+	void function_3d5e23();
+	void function_3d5e4b();
+	// 3d5ebe
+	void function_3d5ebe();
+	byte function_3d5f3c();
+	void function_3d5f55(long, long first);
+	void function_3d5fdb();
+	void function_3d607a();
+	void function_3d61d3();
+	void function_3d62a0(s_packet *packet);
+	void function_3d63fb(const s_mac *mac);
+	void function_3d6513();
+	void function_3d657d();
+	void function_3d66be();
+	long function_3d6726(void *parameters);
+	void function_3d6cc7(s_lookup *lookup, dword status);
+	void function_3d6d6b(s_lookup *lookup);
+	void function_3d6e80(s_packet *packet, s_udp_header *udp, dword size);
+	void function_3d705c(s_timer *timer);
+	void function_3d71b1(s_probe_set *set);
+	long function_3d71ca(dword size, packet_callback release, void *owner, s_packet **out);
+	void function_3d7203(int64 *time);
+	dword function_3d7223(const int64 *time, const int64 *before);
+	// 3d724b
+	dword function_3d724b(const dword *times, dword count);
+	void function_3d726d(dword *times, long count);
+	dword function_3d72ec(s_probe_set *set, s_probe_target *target, long up);
+	void function_3d74e0(s_listener *listener, s_reply *reply);
+	void function_3d7788(s_listener *listener);
+	void function_3d7863(s_probe_set *set, s_probe_target *target);
+	void function_3d7ab8(s_probe_set *set, s_probe_target *target);
+	void function_3d7bd6(s_probe_set *set, s_probe_target *target);
+	void function_3d7dae(s_probe_set *set, s_probe_target *target);
+	void function_3d7ec6(s_probe_set *set, s_probe_target *target);
+	void function_3d7f0a(s_packet *packet);
+	void function_3d7f2e(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d8246(s_timer *timer);
+	void function_3d8256(s_packet *packet);
+	void function_3d82a0(s_probe_set *set);
+	void function_3d832c(s_probe_set *set, s_probe_target *target, byte state);
+	void function_3d85b8(s_probe_set *set);
+	void function_3d87e6(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d8bc0(s_packet *packet, s_channel *channel, void *message, dword size);
+	void function_3db0f1(s_packet *packet, s_udp_header *udp, dword size);
+	void function_3dcd64(s_packet *packet, dword size);
+	void function_3df8d3(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *more, dword more_size);
+	void function_3dffcc(s_packet *packet, s_ip_header *ip, void *data, dword size);
+	void function_3d64ac();
+	void function_3d8269(void *);
+	void function_3d8af1(s_packet *packet, s_ip_address address, word port, void *message, dword size);
+	void function_3d8e9f(s_channel *channel);
+	void function_3d9513();
+	void function_3da37f(const s_mac *, word, word);
+	void function_3daa3a();
+	long function_3dc606();
+	void function_3dc710();
+	void function_3dc841();
+	void function_3dc87d(s_packet *packet, s_ip_address gateway);
+	void function_3dce32();
+	long function_3dcf8d(void *parameters);
+	void function_3def9e(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, s_tcp_fields *tcp, byte *data, dword size);
 	void function_3d0d22(long);
 	long function_3d0d3c(void *parameters);
 	long function_3d127f(const void *id, const void *key);
 	long function_3d1664(dword address);
 	dword function_3d17c7(void *address);
 	long function_3d18d5(const char *name, void *);
-	long function_3d197f(long);
-	long function_3d19ad(long, long, long);
-	long function_3d1a9b(long, long, long);
-	long function_3d1b75(long, long);
-	long function_3d1bf3(long, long);
-	long function_3d1c46(long, long);
+	long function_3d197f(dword index);
+	long function_3d19ad(dword index, long messages, dword count);
+	long function_3d1a9b(dword index, long messages, dword count);
+	long function_3d1b75(dword index, long handle);
+	long function_3d1bf3(dword index, dword number);
+	long function_3d1c46(dword rate, dword ahead);
 	long function_3d1ccc();
-	long function_3d1cef(long, long, long);
+	long function_3d1cef(long timer, long handle, dword delay);
 	long function_3d2010(long, long, long);
 	long function_3d20b3(void *);
+	void function_3d0bd8(s_channel *channel, const void *key, dword key_size, const void *seed, dword seed_size, long initiator);
 	void function_3d2c05();
 	dword function_3d2d0f(void *address, dword *changed, long);
 	long function_3d2fea(long, long, long, long, long, long);
@@ -569,6 +1159,7 @@ extern "C"
 	void __stdcall SetLastError(dword);
 	dword __stdcall GetLastError();
 	dword __stdcall WaitForSingleObject(HANDLE, dword);
+	void *__stdcall LocalAlloc(unsigned int flags, unsigned long size);
 	void *__stdcall LocalFree(void *);
 	unsigned long __cdecl _byteswap_ulong(unsigned long);
 	unsigned short __cdecl _byteswap_ushort(unsigned short);
@@ -576,6 +1167,10 @@ extern "C"
 #pragma intrinsic(memcpy, memset, memcmp, _byteswap_ulong, _byteswap_ushort)
 
 s_socket *__stdcall function_3cd748(dword handle);
+long __stdcall function_3d007c(const s_attribute *attribute, dword size);
+const s_attribute *__stdcall function_3d00b4(const s_attribute *attribute, dword size, word type);
+dword __stdcall function_3dfe90(dword sum, const void *data, dword size);
+dword __stdcall function_3dcff4(const int64 *difference);
 void __stdcall function_2d6426(dword milliseconds);
 HANDLE __stdcall function_3cf8ae();
 long __stdcall function_3cf8fc(HANDLE disk);
@@ -598,7 +1193,10 @@ void __stdcall XcRC4Key_36d1ee(void *state, dword key_size, const void *key);
 void __stdcall XcBlockCryptCBC_36d1f4(dword cipher, dword size, void *out, const void *in, const void *table, dword encrypt, void *feedback);
 void __stdcall XcKeyTable_36d1fa(dword cipher, void *table, const void *key);
 void __stdcall XcDESKeyParity_36d200(void *key, dword size);
+dword __stdcall XcModExp_36d206(void *out, const void *base, const void *exponent, const void *modulus, dword size);
+byte __stdcall XcVerifyPKCS1Signature_36d20c(const void *signature, const void *key, const void *digest);
 
+dword __stdcall function_3dfe90(dword sum, const void *data, dword size);   // the 16 bit sum of the protocols
 dword __stdcall function_3cd695(const s_buffer *buffers, dword count);
 
 // 0 or the thread's error code for a status

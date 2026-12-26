@@ -522,7 +522,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			if (FAILED(result))
 			{
 				task->result = result;
-				break;
+				goto done;
 			}
 			result = function_3c248a(&task->receive, 0);
 			if (FAILED(result))
@@ -530,7 +530,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 				current->machine_state = 4;
 				current->error = result;
 				task->result = 0x80151906;
-				break;
+				goto done;
 			}
 			task->state = 8;
 		}
@@ -556,7 +556,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					if (FAILED(result))
 					{
 						task->result = result;
-						break;
+						goto done;
 					}
 					result = function_3c248a(&task->receive, 0);
 					if (FAILED(result))
@@ -564,7 +564,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 						current->machine_state = 4;
 						current->error = result;
 						task->result = 0x80151906;
-						break;
+						goto done;
 					}
 				}
 				else
@@ -572,7 +572,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					current->machine_state = 3;
 					current->error = result;
 					task->result = 0x80151906;
-					break;
+					goto done;
 				}
 			}
 			else if (result == 0xc000006d)
@@ -583,14 +583,14 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					current->machine_state = 4;
 					current->error = result;
 					task->result = 0x80151906;
-					break;
+					goto done;
 				}
 			}
 			else if (result == 0xc000009a)
 			{
 				current->machine_state = 6;
 				task->result = 0x80150008;
-				break;
+				goto done;
 			}
 			else if (FAILED(result))
 			{
@@ -600,10 +600,9 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 				{
 					current->refused_console = 1;
 					task->result = 0x80151905;
-					break;
 				}
-				task->result = 0x80151906;
-				break;
+				else
+					task->result = 0x80151906;
 			}
 			else if (task->ticket->account == 0)
 			{
@@ -611,7 +610,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 				result = 0x80151906;
 				current->error = result;
 				task->result = result;
-				break;
+				goto done;
 			}
 			else
 			{
@@ -626,7 +625,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					result = 0x8015000b;
 					current->error = result;
 					task->result = result;
-					break;
+					goto done;
 				}
 				current->machine_state = 2;
 				task->state = 0x12;
@@ -639,6 +638,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			current->machine_state = 5;
 			current->error = result;
 			task->result = 0x80151906;
+			goto done;
 		}
 		else if (function_3314b0() >= task->deadline)
 		{
@@ -664,6 +664,7 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 		}
 		break;
 	}
+done:
 	if (task->result != 0)
 		task->state = 99;
 	return task->result;
@@ -758,7 +759,7 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			{
 				current->no_memory = 1;
 				task->result = 0x80150008;
-				break;
+				goto done;
 			}
 			task->ticket->machine_id = task->machine.id;
 			{
@@ -888,7 +889,7 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			if (task->cache_only)
 			{
 				task->result = 0x80151916;
-				break;
+				goto done;
 			}
 			if (task->ticket != 0)
 			{
@@ -909,7 +910,6 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			task->state = 7;
 			break;
 		case 7:
-			result = 0;
 			if (task->request != 0)
 			{
 				result = function_3a174c(task->request);
@@ -925,40 +925,38 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 						if (FAILED(result))
 						{
 							task->result = result;
-							break;
+							goto done;
 						}
 						task->ticket = 0;
 					}
 				}
-			}
-			if (SUCCEEDED(result))
-			{
-				if (task->request == 0)
+				else if (FAILED(result))
 				{
-					if (task->user == user_count)
-					{
-						result = function_3a1ad1(1, task->ticket, &task->machine, task->event, &task->request);
-						if (FAILED(result))
-						{
-							task->result = result;
-							break;
-						}
-						task->ticket = 0;
-						task->user++;
-					}
-					else
-					{
-						task->state = 99;
-						task->result = 0x1500f0;
-						again = 1;
-					}
+					if (task->user > user_count && result == 0x80151908)
+						result = 0x80151914;
+					task->result = result;
+					goto done;
 				}
 			}
-			else
+			if (task->request == 0)
 			{
-				if (task->user > user_count && result == 0x80151908)
-					result = 0x80151914;
-				task->result = result;
+				if (task->user == user_count)
+				{
+					result = function_3a1ad1(1, task->ticket, &task->machine, task->event, &task->request);
+					if (FAILED(result))
+					{
+						task->result = result;
+						goto done;
+					}
+					task->ticket = 0;
+					task->user++;
+				}
+				else
+				{
+					task->state = 99;
+					task->result = 0x1500f0;
+					again = 1;
+				}
 			}
 			break;
 		case 99:
@@ -978,6 +976,7 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 		}
 	}
 	while (again);
+done:
 	if (task->result != 0)
 	{
 		task->state = 99;
@@ -1222,12 +1221,13 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			if (task->cache_only || task->console_ticket == 0)
 			{
 				task->result = 0x80151916;
-				break;
+				goto done;
 			}
 			if (FAILED(task->lookup_result))
 			{
 				current->services_lookup = 3;
 				task->result = task->lookup_result;
+				goto done;
 			}
 			else if (task->lookup_result == 0x1500f0)
 			{
@@ -1241,7 +1241,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				if (FAILED(result))
 				{
 					task->result = result;
-					break;
+					goto done;
 				}
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
@@ -1249,7 +1249,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					current->services_state = 4;
 					current->error = result;
 					task->result = 0x8015190a;
-					break;
+					goto done;
 				}
 				task->state = 8;
 			}
@@ -1273,7 +1273,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					current->services_state = 3;
 					current->error = result;
 					task->result = 0x8015190a;
-					break;
+					goto done;
 				}
 				else if (result == 0xc000006d)
 				{
@@ -1283,7 +1283,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 						current->services_state = 4;
 						current->error = result;
 						task->result = 0x8015190a;
-						break;
+						goto done;
 					}
 				}
 				else if (result == 0xc000009a)
@@ -1296,12 +1296,9 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					current->services_state = 3;
 					current->error = result;
 					if ((result & 0xffff) == 0x14 || (result & 0xffff) == 0x20 || (result & 0xffff) == 0x1f)
-					{
 						task->result = 0x80151915;
-						break;
-					}
-					task->result = 0x8015190a;
-					break;
+					else
+						task->result = 0x8015190a;
 				}
 				else if (FAILED(task->ticket->status))
 				{
@@ -1317,12 +1314,14 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 					again = 1;
 					break;
 				}
+				goto done;
 			}
 			else if (FAILED(result))
 			{
 				current->services_state = 5;
 				current->error = result;
 				task->result = 0x8015190a;
+				goto done;
 			}
 			else if (function_3314b0() >= task->deadline)
 			{
@@ -1331,12 +1330,16 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				{
 					current->services_state = 7;
 					task->result = 0x8015190b;
+					goto done;
 				}
 				else
 				{
 					result = function_3a2b04(task);
 					if (FAILED(result))
+					{
 						task->result = result;
+						goto done;
+					}
 				}
 			}
 			break;
@@ -1374,6 +1377,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 		}
 	}
 	while (again);
+done:
 	if (task->result != 0)
 	{
 		task->state = 99;

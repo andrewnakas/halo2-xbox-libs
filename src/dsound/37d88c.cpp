@@ -20,8 +20,8 @@ float __stdcall function_380168(s_vector *vector);
 
 // ---- memory
 
-extern s_statistic data_3871c4;   // bytes taken from the pool
-extern s_statistic data_3871c0;   // bytes of contiguous memory
+extern dword &data_3871c4;   // bytes taken from the pool
+extern dword &data_3871c0;   // bytes of contiguous memory
 
 enum { pool_block = 0x6c6f6f70, heap_block = 0x706f6c73 };
 
@@ -31,7 +31,7 @@ void *__stdcall function_37d88c(dword tag, dword size, long zero)
 	if (block)
 	{
 		dword allocated = ExQueryPoolBlockSize(block);
-		*data_3871c4.value += allocated;
+		data_3871c4 += allocated;
 		if (zero)
 			memset(block, 0, allocated);
 	}
@@ -40,7 +40,7 @@ void *__stdcall function_37d88c(dword tag, dword size, long zero)
 
 void __stdcall function_37d8d3(void *block)
 {
-	*data_3871c4.value -= ExQueryPoolBlockSize(block);
+	data_3871c4 -= ExQueryPoolBlockSize(block);
 	ExFreePool(block);
 }
 
@@ -50,7 +50,7 @@ void *__stdcall function_37d8eb(dword size, dword alignment, dword protection, l
 	if (block)
 	{
 		dword allocated = MmQueryAllocationSize(block);
-		*data_3871c0.value += allocated;
+		data_3871c0 += allocated;
 		if (zero)
 			memset(block, 0, allocated);
 	}
@@ -59,7 +59,7 @@ void *__stdcall function_37d8eb(dword size, dword alignment, dword protection, l
 
 void __stdcall function_37d93a(void *block)
 {
-	*data_3871c0.value -= MmQueryAllocationSize(block);
+	data_3871c0 -= MmQueryAllocationSize(block);
 	MmFreeContiguousMemory(block);
 }
 
@@ -156,11 +156,12 @@ dword __stdcall function_37da87(s_voice_format *out, const s_wave_format *format
 	return mask;
 }
 
-// @symbol _$E1 0x37daca
-// @symbol _$E2 0x37dad5
+// @symbol _$E3 0x37daca
+// @symbol _$E5 0x37dad5
+static s_debug_setup debug_setup;
 extern dword data_386ae0, data_386ae4;
-s_statistic data_3871c4(&data_386ae0);
-s_statistic data_3871c0(&data_386ae4);
+dword &data_3871c4 = data_386ae0;
+dword &data_3871c0 = data_386ae4;
 
 // ---- 3-D
 
@@ -185,9 +186,10 @@ long __stdcall function_37db3e(float factor)
 
 void __stdcall function_37db87(const s_vector *a, const s_vector *b, s_vector *product)
 {
-	product->x = b->y * a->z - a->y * b->z;
-	product->y = a->x * b->z - b->x * a->z;
-	product->z = a->y * b->x - a->x * b->y;
+	const s_vector *v = b, *u = a;
+	product->x = v->y * u->z - v->z * u->y;
+	product->y = u->x * v->z - v->x * u->z;
+	product->z = v->x * u->y - u->x * v->y;
 }
 
 // the angle between two directions
@@ -481,9 +483,9 @@ HRESULT c_effects::function_37e229(byte *)
 		if (FAILED(result))
 			return result;
 		code += entry->field_4;
-		entry->field_10 += 0xfe836000;
 		entry->field_0 += image->size - 0x17c6818;
-		entry->data += (dword)((dword *)0xfe82f9e8 - memory->program.field_4);
+		entry->field_10 += 0xfe836000;
+		entry->data += ((long)0xfe82f9e8 / 4 - memory->program.field_4) * 4;
 		entry->field_18 += (dword)processor->scratch.address - 0xc000;
 	}
 	memcpy(description, layout, size);
@@ -501,16 +503,25 @@ HRESULT c_effects::function_37e39e(dword index, s_effect_entry **out)
 }
 
 // tells the program which parameters have changed; without a range: those that were collected
-HRESULT c_effects::function_37e3c5(long start, long size)
+void c_effects::function_37e3c5(dword start, dword size)
 {
 	if (!size)
 	{
 		start = changed;
 		size = changed_size;
+		if (start == 0x8000)
+			return;
+		if (!size)
+			return;
 	}
-	if (start == 0x8000 || !size)
-		return 0;
-	return 0;
+	s_effect_program *program = &((s_effect_memory *)processor->memory->address)->program;
+	while (program->command) {}
+	program->field_0 = start / 4 - program->field_4 - 0x206;
+	program->field_8 = start;
+	program->field_c = size / 4;
+	program->command = 2;
+	changed_size = 0;
+	changed = 0x8000;
 }
 
 void c_effects::function_37e42a(const s_block *blocks, dword count)
@@ -523,7 +534,7 @@ void c_effects::function_37e43e(const s_block *blocks, dword count)
 	processor->function_383d27(blocks, count, &field_4);
 }
 
-inline void destroy(c_signal_processor *processor)
+__forceinline void destroy(c_signal_processor *processor)
 {
 	processor->function_383c46();
 	function_37d9ba(processor);
@@ -743,10 +754,10 @@ void c_processor::function_37e898()
 }
 
 // runs with the interrupt held off
-static BOOLEAN __stdcall function_37e911(void *context)
+BOOLEAN __stdcall function_37e911(void *context)
 {
 	c_processor *processor = (c_processor *)context;
-	processor->pending |= exchange(&processor->interrupts, 0);
+	processor->pending |= take_bits(&processor->interrupts);
 	return 1;
 }
 

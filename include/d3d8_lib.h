@@ -40,6 +40,17 @@ struct s_shader              // a vertex shader; its handle is the address + 1
 
 struct s_stream { s_resource *buffer; dword stride, offset; };
 
+struct s_stream_source { dword stride, offset; s_resource *buffer; };
+
+struct s_parameters          // how the device is to be set up
+{
+	dword width, height, format, buffer_count, multisample, swap_effect;
+	dword field_18, field_1c;
+	dword has_depth, depth_format, flags, refresh, interval;
+	const s_surface *buffers[3];
+	const s_surface *depth;
+};
+
 struct s_viewport { dword x, y, width, height; float near_z, far_z; };
 
 struct s_channel            // the user registers of the push buffer channel
@@ -51,7 +62,7 @@ struct s_channel            // the user registers of the push buffer channel
 
 struct s_registers          // the graphics chip
 {
-	byte unknown_0[0x3240];
+	dword dwords[0x3240 / 4];
 	volatile dword field_3240;
 	volatile dword field_3244;
 	byte unknown_3248[0x100410 - 0x3248];
@@ -64,26 +75,78 @@ struct s_registers          // the graphics chip
 
 struct s_flip { volatile dword pending; dword field_4, field_8; };
 
+struct s_graphics_object { dword handle; word field_4, field_6; dword kind; dword instance; };
+
 struct s_miniport           // the display side of the driver
 {
 	s_registers *registers;
 	dword display_pitch;
 	dword display_mode;
 	dword display_format;
-	byte unknown_10[0x174 - 0x10];
+	dword field_10;
+	byte interrupt[0x70];
+	byte deferred_call[0x1c];
+	dword interrupts_enabled;
+	dword deferred_call_pending;
+	dword field_a8;
+	dword field_ac;
+	dword field_b0;
+	dword field_b4;
+	dword field_b8;
+	dword field_bc;
+	dword field_c0;
+	byte unknown_c4[0x100 - 0xc4];
+	dword channel_number;
+	dword field_104;
+	dword field_108[2];
+	dword field_110;
+	dword field_114;
+	dword field_118;
+	dword field_11c;
+	dword unknown_120[2];
+	dword field_128;
+	dword field_12c;
+	dword field_130;
+	dword field_134;
+	dword unknown_138[3];
+	dword contexts[2];
+	dword field_14c;
+	dword field_150;
+	dword field_154;
+	dword field_158;
+	dword field_15c;
+	dword next_instance;
+	void *shutdown_routine;
+	dword shutdown_order;
+	dword unknown_16c[2];
 	s_flip flips[2];
-	byte unknown_18c[0x194 - 0x18c];
+	void (__cdecl *swap_callback)(void *);
+	void (__cdecl *retrace_callback)(void *);
 	dword event_194[4];
 	dword event_1a4[4];
 	dword field_1b4;
 	dword field_1b8;
 	dword flip_count;
-	dword field_1c0;
-	byte unknown_1c4[0x1dc - 0x1c4];
+	dword retrace_count;
+	dword field_1c4;
+	dword field_1c8;
+	dword field_1cc;
+	dword field_1d0;
+	dword field_1d4;
+	dword field_1d8;
 	byte gamma[2][0x300];
-	byte unknown_7dc[8];
+	dword gamma_pending[2];
 	dword gamma_index;
-	byte unknown_7e8[0x800 - 0x7e8];
+	byte unknown_7e8[0x818 - 0x7e8];
+	dword timer_running;
+	dword field_81c;
+	qword field_820;
+	qword field_828;
+	qword alarms[2];
+	int next_alarm;
+	int user_alarm;
+	void (__cdecl *alarm_callback)(void *);
+	void *alarm_context;
 };
 
 struct s_pixel_shader { dword field_0, field_4; const dword *definition; };
@@ -128,7 +191,9 @@ struct s_device
 	s_shader *vertex_shader;
 	dword vertex_shader_handle;
 	dword field_79c;
-	byte unknown_7a0[0x7d4 - 0x7a0];
+	s_resource *field_7a0;
+	void *field_7a4;
+	byte unknown_7a8[0x7d4 - 0x7a8];
 	struct s_report *reports[64];
 	dword field_8d4;
 	dword field_8d8;
@@ -187,7 +252,11 @@ struct s_device
 	s_surface *front_buffer;
 	s_surface *third_buffer;
 	s_surface *field_1a20;
-	byte unknown_1a24[0x1a90 - 0x1a24];
+	s_surface buffer_headers[3];
+	s_surface depth_header;
+	void *buffer_memory;
+	void *extra_memory;
+	void *depth_memory;
 	s_surface *saved_target;
 	s_surface *saved_depth;
 	s_surface *saved_textures[4];
@@ -206,11 +275,14 @@ struct s_device
 	s_channel *channel;
 	dword field_1c24;
 	s_miniport miniport;
-	dword field_2428;
-	dword field_242c;
-	byte unknown_2430[0x2478 - 0x2430];
 	dword field_2478;
-	dword unknown_247c[9];
+	dword field_247c;
+	dword field_2480;
+	dword field_2484;
+	void *notifiers;
+	dword *field_248c;
+	dword *field_2490;
+	dword unknown_2494[3];
 };
 
 extern s_device data_404fe0;
@@ -364,12 +436,15 @@ void __stdcall function_3fb5a0(s_resource *resource);
 dword __stdcall function_3fb600(s_resource *resource);
 dword __stdcall function_3fb640(s_resource *resource);
 void __stdcall function_3fc720(s_device *device);
-HRESULT __stdcall function_3fc930(void *parameters);
+HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *device);
 dword __stdcall function_3fd860(s_surface *target, s_surface *depth);
 void __stdcall function_3fd970(float *scale, s_surface *depth);
 void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil);
 void __stdcall function_3fd080(float *result, const float *a, const float *b);
 
+extern s_stream_source data_408458[16];
+extern s_shader data_408340;         // the shader of the current vertex format
+extern s_shader data_408518;
 extern dword data_407738[192][4];    // vertex shader constants
 extern const float data_403a98[16];  // the identity matrix
 extern const s_viewport data_403b88;
@@ -404,6 +479,23 @@ __forceinline dword release_reference(s_resource *resource)
 		}
 	}
 	return --resource->common & 0xffff;
+}
+
+extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
+extern "C" void __stdcall XMemFreeDefault(void *block, dword attributes);
+void __stdcall function_0122c0(void *block, dword attributes);
+dword __stdcall function_3fd780(dword format);
+dword __stdcall function_3fd820(dword format, dword width);
+dword __stdcall function_3fde00(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume, dword *out_format, dword *out_size);
+int __stdcall function_3fe67f(s_miniport *miniport, dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
+int __stdcall function_3fe86a(s_miniport *miniport, dword index, dword offset);
+void __stdcall function_3f8690(dword index, const s_tile *tile);
+
+__forceinline void clear_tile(dword index)
+{
+	s_device *device = data_407488;
+	function_3fe86a(&device->miniport, index, device->tiles[index].depth_offset);
+	memset(&device->tiles[index], 0, sizeof(s_tile));
 }
 
 // the device keeps its own count of references at bit 19

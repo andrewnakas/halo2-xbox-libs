@@ -2,10 +2,10 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-HRESULT __stdcall function_3fbc10(s_device *device, void *parameters);
+HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *parameters);
 void __stdcall function_3fc530(s_device *device);
 
-HRESULT __stdcall function_3f5240(dword flags, s_device **result, void *parameters)
+HRESULT __stdcall function_3f5240(dword flags, s_device **result, const s_parameters *parameters)
 {
 	if (data_40864c == 0)
 		data_40864c = 0x80000;
@@ -621,19 +621,19 @@ void __stdcall function_3f63f0(s_device *device)
 void __stdcall function_3f6440()
 {
 	s_device *device = data_407488;
-	device->field_2428 &= ~8;
+	((dword *)&device->miniport)[0x200] &= ~8;
 	if (data_40772c != 0)
-		device->field_2428 |= 8;
-	device->field_242c &= ~0x18100000;
+		((dword *)&device->miniport)[0x200] |= 8;
+	((dword *)&device->miniport)[0x201] &= ~0x18100000;
 	if (data_407724 != 0)
-		device->field_242c |= 0x100000;
+		((dword *)&device->miniport)[0x201] |= 0x100000;
 	if (data_407728 != 0)
-		device->field_242c |= 0x8000000;
+		((dword *)&device->miniport)[0x201] |= 0x8000000;
 	push_dword *push = begin_push(device);
 	push_1(push, 0x40110, 0);
-	push_2(push + 2, 0x81d8c, 0x400094, device->field_2428);
+	push_2(push + 2, 0x81d8c, 0x400094, ((dword *)&device->miniport)[0x200]);
 	push_1(push + 5, 0x40100, 9);
-	push_2(push + 7, 0x81d8c, 0x400b80, device->field_242c);
+	push_2(push + 7, 0x81d8c, 0x400b80, ((dword *)&device->miniport)[0x201]);
 	push_1(push + 10, 0x40100, 9);
 	device->put = push + 12;
 }
