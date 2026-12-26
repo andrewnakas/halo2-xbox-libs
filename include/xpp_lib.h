@@ -60,8 +60,12 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 		} open;
 		struct
 		{
-			dword unknown_14;
-			s_request *next;      // 0x18
+			s_request *link;      // 0x14: the next one that waits for the end of the frame
+			union
+			{
+				s_request *next;  // 0x18
+				dword *toggle;
+			};
 		} close;
 		dword state;              // 0x14
 		struct                    // a transfer
@@ -72,8 +76,20 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 			byte short_ok;        // 0x1d
 			byte immediate;       // 0x1e
 			byte unknown_1f;
-			dword field_20;
-			dword field_24;
+			union
+			{
+				dword field_20;
+				struct
+				{
+					word locked;  // 0x20: bytes of the buffer that are locked in memory
+					word flags;   // 0x22: 1 cancelled, 2 queued, 8 finished
+				};
+			};
+			union
+			{
+				dword field_24;
+				s_request *queued;    // 0x24: the next one in the queue
+			};
 			s_setup setup;        // 0x28
 		};
 	};
@@ -316,6 +332,8 @@ struct s_registers                // OHCI
 	dword root_port[4];           // 0x54
 };
 
+struct s_isochronous_descriptor;
+
 struct s_endpoint                 // 0x30 bytes: what the controller reads (OHCI), and our own part
 {
 	union
@@ -336,19 +354,105 @@ struct s_endpoint                 // 0x30 bytes: what the controller reads (OHCI
 	dword tail;                   // 0x4
 	dword head;                   // 0x8
 	dword next_address;           // 0xc
-	byte field_10;
-	byte type;                    // 0x11
-	byte unknown_12[2];
+	byte flags;                   // 0x10: 1 repeats, 2 runs, 4 stops (isochronous), 0x10 being closed, 0x20 paused, 0x40 one frame more
+	byte type;                    // 0x11: 0 control, 1 isochronous, 2 bulk, 3 interrupt
+	byte interval_index;          // 0x12: its place in the tree of intervals
+	byte interval;                // 0x13
 	dword address;                // 0x14: of this structure, for the controller
 	s_endpoint *next;             // 0x18
-	byte unknown_1c[0x14];
+	dword frame;                  // 0x1c: when the controller has left it alone
+	byte pauses;                  // 0x20
+	byte unknown_21;
+	word bandwidth;               // 0x22
+	union
+	{
+		struct
+		{
+			word used;            // 0x24: transfer descriptors of an interrupt endpoint
+			byte pending;         // 0x26: requests in the queue
+			byte running;         // 0x27: requests the controller has
+			s_request *queue;     // 0x28: of an interrupt endpoint
+			s_request *queue_end; // 0x2c
+		};
+		struct
+		{
+			byte limit;           // 0x24: number of descriptors of an isochronous endpoint
+			byte attached;        // 0x25
+			byte current;         // 0x26
+			byte unknown_27;
+			dword next_frame;     // 0x28
+			s_isochronous_descriptor *descriptors;    // 0x2c
+		};
+	};
 };
 
 struct s_transfer_descriptor      // 0x20 bytes
 {
-	byte unknown_00[0x10];
+	union
+	{
+		dword value;
+		struct
+		{
+			dword unused : 18;
+			dword rounding : 1;
+			dword direction : 2;  // 0 setup, 1 out, 2 in
+			dword delay : 3;
+			dword toggle : 2;
+			dword errors : 2;
+			dword condition : 4;
+		};
+	} control;                    // 0x0
+	dword buffer;                 // 0x4: address of the next byte, 0 when all are done
+	dword next;                   // 0x8
+	dword end;                    // 0xc: address of the last byte
 	dword address;                // 0x10
-	byte unknown_14[0xc];
+	union
+	{
+		s_endpoint *endpoint;     // 0x14
+		s_transfer_descriptor *free;
+	};
+	s_request *request;           // 0x18
+	byte flags;                   // 0x1c: 2 = last one of the request
+	byte length;                  // 0x1d
+	byte kind;                    // 0x1e: 1 = has a block for a buffer end, 2 = end of the queue
+	byte unknown_1f;
+};
+
+struct s_isochronous_buffer       // what the caller hands over
+{
+	dword count;                  // 0x0: packets
+	byte *data;                   // 0x4
+	word lengths[8];              // 0x8
+	void (__stdcall *done)(void *result, void *context);    // 0x18
+	void *context;                // 0x1c
+};
+
+struct s_isochronous_descriptor   // 0x40 bytes
+{
+	union
+	{
+		dword value;
+		struct
+		{
+			dword frame : 16;
+			dword unused : 5;
+			dword delay : 3;
+			dword count : 3;
+			dword unused_27 : 1;
+			dword condition : 4;
+		};
+	} control;                    // 0x0
+	dword buffer;                 // 0x4
+	dword next;                   // 0x8
+	dword end;                    // 0xc
+	word offsets[8];              // 0x10
+	s_endpoint *endpoint;         // 0x20
+	void (__stdcall *done)(void *result, void *context);    // 0x24
+	void *context;                // 0x28
+	byte index;                   // 0x2c
+	byte previous;                // 0x2d
+	word unknown_2e;
+	word saved[8];                // 0x30: the offsets as they were
 };
 
 struct s_resources                // 0x28 bytes: where the host controller sits
@@ -364,25 +468,109 @@ struct s_resources                // 0x28 bytes: where the host controller sits
 
 struct s_port_changes { word current; word changed; };   // one bit per port of the root hub
 
+struct s_interval                 // 0x10 bytes: the endpoints polled every n frames
+{
+	word unknown_00;
+	word own;                     // 0x2: bandwidth of its endpoints
+	word below;                   // 0x4: the larger one of its two branches
+	word above;                   // 0x6: of the shorter intervals that share its frames
+	s_endpoint *first;            // 0x8
+	s_endpoint *last;             // 0xc
+};
+
 struct s_host                     // 0x4e0 bytes
 {
 	volatile s_registers *registers;   // 0x0
 	dword resource;               // 0x4
 	void *hcca;                   // 0x8
-	byte unknown_00c[0x414 - 0xc];
-	word field_414;
+	s_interval intervals[64];     // 0xc: a tree, 0 = the root (every frame), 32..63 the leaves
+	s_endpoint *control_list;     // 0x40c
+	s_endpoint *bulk_list;        // 0x410
+	word field_414;               // the bandwidth of a frame
 	word field_416;
-	byte unknown_418[0x440 - 0x418];
+	dword frame_high;             // 0x418: continues the 16 bits of the controller
+	s_request *control_queue;     // 0x41c
+	s_request *control_queue_end; // 0x420
+	s_request *bulk_queue;        // 0x424
+	s_request *bulk_queue_end;    // 0x428
+	s_request *cancelled;         // 0x42c: lists of what waits for the end of the frame
+	s_request *flushed;           // 0x430
+	s_request *closed;            // 0x434
+	dword interrupts;             // 0x438
+	dword unknown_43c;
 	KDPC interrupt_dpc;           // 0x440
 	dword index;                  // 0x45c
 	byte port_count;              // 0x460
-	byte unknown_461[0x478 - 0x461];
+	byte connected;               // 0x461: one bit per port
+	byte unknown_462[0x470 - 0x462];
+	void (__stdcall *port_done)(long status, void *context);    // 0x470
+	void *port_context;           // 0x474
 	KTIMER port_timer;            // 0x478
 	KDPC port_dpc;                // 0x4a0
 	byte unknown_4bc[4];
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x4c0
-	byte unknown_4d0[0x10];
+	long clock_offset;            // 0x4d0
+	long clock_drift;             // 0x4d4
+	dword clock_frame;            // 0x4d8
+	dword unknown_4dc;
 };
+
+struct s_host_globals
+{
+	dword to_physical;            // 0x0: address of the pool minus its physical address
+	byte *areas[1];               // 0x4: what a controller shares with us; the start of the pool
+	s_endpoint *endpoints;        // 0x8: free ones
+	s_transfer_descriptor *descriptors;       // 0xc: free ones
+	s_transfer_descriptor *first_descriptor;  // 0x10
+	s_transfer_descriptor *last_descriptor;   // 0x14
+	dword field_18;
+	dword field_1c;
+	word field_20;
+	word field_22;
+	word field_24;
+	word field_26;
+	void *isochronous_endpoints;  // 0x28: free ones
+	dword field_2c;               // number of descriptors of an isochronous endpoint
+	byte unknown_30[0x10];
+	KINTERRUPT interrupts[1];     // 0x40
+};
+extern s_host_globals data_55f000;
+
+// ---- hubs
+
+union s_port_status
+{
+	dword value;
+	struct { word current; word changed; };
+};
+
+struct s_hub                      // 0x40 bytes
+{
+	union
+	{
+		byte flags;               // 0x0: 1 used, 2 removed, 8 failed, 0x10 active
+		struct
+		{
+			byte unknown_flags : 4;
+			byte active : 1;
+		};
+	};
+	byte number;                  // 0x1: of the interrupt endpoint
+	byte port_count;              // 0x2
+	byte port;                    // 0x3: the one being asked, 0 = the hub itself
+	byte waiting;                 // 0x4: ports with changes, one bit each
+	byte connected;               // 0x5
+	byte errors;                  // 0x6
+	byte packet_size;             // 0x7
+	s_request request;            // 0x8
+	s_port_status status;         // 0x38
+	void *endpoint;               // 0x3c
+};
+extern KTIMER data_4841e0;
+extern s_hub *data_484228;         // a hub that is not needed for long
+extern word data_484230;          // number of hubs
+extern word data_484232;          // how many are used
+extern s_hub *data_484234;
 
 // ---- device drivers
 
@@ -648,7 +836,6 @@ void __stdcall function_408cd0(s_resources *resources, dword size);
 void __stdcall function_40917e(s_pool_need *pool);
 void __stdcall function_40918a();
 long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources);
-s_endpoint *__stdcall function_40d73c();
 void __stdcall function_40ebf0(s_transfer_descriptor *descriptor);
 void __fastcall function_40ec0d(s_host *host, s_endpoint *endpoint);
 void __fastcall function_40ea0d(s_host *host, s_port_changes *changes);
@@ -657,8 +844,42 @@ dword __fastcall function_40abf2(s_input_type *type, dword port, s_input **input
 void __fastcall function_40a4f7(c_node *node, s_request *request, KEVENT *event);
 void __stdcall function_409c2d(s_unit *unit);
 
+void __fastcall function_40d465(s_unit *unit);
+s_endpoint *__stdcall function_40d73c();
+long __fastcall function_40d74f(s_host *host, s_request *request);
+long __fastcall function_40d8c3(s_host *host, s_request *request);
+long __fastcall function_40d8e4(s_host *host, s_request *request);
+void __fastcall function_40d912(s_host *host, s_request *request);
+void __fastcall function_40d94b(s_host *host, s_request *request);
+void __fastcall function_40d984(s_endpoint *endpoint, s_request *request);
+void __fastcall function_40d9b3(s_host *host, s_endpoint *endpoint);
+void __fastcall function_40da29(s_host *host, s_endpoint *endpoint);
+long __fastcall function_40db58(s_host *host, s_request *request);
+long __fastcall function_40dbbf(s_host *host, s_request *request);
+void __fastcall function_40ec4a(s_host *host, s_endpoint *endpoint);
+long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint);
+void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint);
+dword __fastcall function_40f112(s_host *host);
+long __fastcall function_40f878(s_host *host, s_request *request);
+long __fastcall function_40fa25(s_host *host, s_request *request);
+long __fastcall function_40faf2(s_host *host, s_request *request);
+long __fastcall function_40fc59(s_host *host, s_request *request);
+long __fastcall function_40fd78(s_host *host, s_request *request);
+long __fastcall function_410422(s_host *host, s_request *request);
+void __stdcall function_40c79a(s_host *host, byte port);
+void __stdcall function_40c46a(s_host *host, byte port);
+void function_40c45c();
+void function_40c463();
+void __stdcall function_40dd7a(c_node *node);
+void __stdcall function_40ddd7(s_hub *hub, dword active);
+void __stdcall function_40de7e(dword step);
+void __stdcall function_40dee1(c_node *node);
+void __stdcall function_40e179(s_request *request, void *node);
+void __stdcall function_40e19b(c_node *node);
+void __stdcall function_40e55b(c_node *node);
+void __stdcall function_40e62e(s_request *request, void *node);
 long __stdcall function_40dc12(s_host *host, s_request *request);
-void __stdcall function_40daa1(s_host *host, s_request *request);
+long __stdcall function_40daa1(s_host *host, s_request *request);
 void __stdcall function_40b040(s_request *request);
 long __stdcall function_40b149(long status);
 long __stdcall function_40b1b7(long status);

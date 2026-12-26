@@ -338,7 +338,11 @@ public:
 	long volumes[32];             // 0x30, one per mix bin
 	c_buffer *output;             // 0xb0
 	s_voice_space *voice_3d;      // 0xb4
-	dword *envelopes;             // 0xb8, 0x38 bytes
+	union
+	{
+		dword *envelopes;         // 0xb8, 0x38 bytes
+		s_voice_3d_result *result_3d;   // the same
+	};
 
 	virtual ~c_voice_settings();
 	dword block_size() const { return (dword)format.bits * format.channels / 8; }
@@ -583,6 +587,7 @@ public:
 
 	c_page_pool();
 	virtual ~c_page_pool();
+	s_pages *function_3801fd(s_pages *range, word first, word count, s_list *list);
 	HRESULT function_38029c(word count);
 	s_pages *function_380327(dword base, word count);
 	s_pages *function_3803f8(s_pages *range, s_pages *next);
@@ -619,6 +624,7 @@ public:
 	OBJECT_NEW
 	c_shared_heap();
 	virtual ~c_shared_heap();
+	s_heap_block *function_380233(void *memory, dword size, s_list *list);
 	long function_380523(void *memory, dword size, dword used);
 	void *function_3805a7(dword size);
 	s_heap_block *function_380688(s_heap_block *block, s_heap_block *next);
@@ -835,8 +841,10 @@ struct s_voice_timer              // 0x20 bytes, see c_hardware_buffer
 	qword time;                   // 0x18
 };
 
-void __fastcall function_3808be(volatile word *flags, word set);
-void __fastcall function_3824ea(volatile word *flags, word kept);
+// Changes to a voice's flags in one instruction, because the interrupt changes them too. The bodies stand here because the
+// callers know that ecx survives.
+__declspec(noinline) inline void __fastcall function_3808be(volatile word *flags, word set) { *(word *)flags |= set; }
+__declspec(noinline) inline void __fastcall function_3824ea(volatile word *flags, word kept) { *(word *)flags &= kept; }
 
 // @symbol ??_7c_hardware_voice@@6B@ 0x417254
 // @symbol ??_Gc_hardware_voice@@UAEPAXI@Z 0x3824cf
@@ -881,6 +889,7 @@ public:
 	s_list list_5c;               // 0x5c
 	byte voice_count;             // 0x64
 	byte list_index;              // 0x65
+	byte filter_set;              // 0x66, which of the voice's two places for head filters is used next
 	c_notifier notifier;          // 0x68
 	c_voice_settings *settings;   // 0x70
 	LARGE_INTEGER stop_time;      // 0x78

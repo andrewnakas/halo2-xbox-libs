@@ -53,9 +53,12 @@ int s_miniport::function_3fe165()
 int s_miniport::function_3fe190()
 {
 	s_registers *registers = this->registers;
-	field_a8 = REGISTER(registers, 0x1800) >> 16 & 0xfffc;
-	field_c0 = REGISTER(registers, 0x1808) & 0xff;
-	field_ac = REGISTER(registers, 0x10020c);
+	dword value = REGISTER(registers, 0x1800);
+	field_a8 = value >> 16 & 0xfffc;
+	value = REGISTER(registers, 0x1808);
+	field_c0 = value & 0xff;
+	value = REGISTER(registers, 0x10020c);
+	field_ac = value;
 	field_bc = 0xfe502a;
 	return 1;
 }
@@ -143,8 +146,9 @@ int s_miniport::function_3fe374(dword handle, dword kind, dword address, dword l
 	dword base = 0;
 	dword place = 0;
 	function_3fe32d(address, &base, &place, 0);
+	dword value = base;
 	dword instance = next_instance++;
-	dword value = base | 3;
+	value |= 3;
 	dword type;
 	switch (kind)
 	{
@@ -235,8 +239,9 @@ void s_miniport::function_3fe4cb()
 		if (field_108[0] != 0)
 		{
 			volatile dword *context = (volatile dword *)((byte *)registers + offset + field_128);
-			context[1] = context[0];
-			REGISTER(registers, offset + field_128 + 0x10) = 0;
+			dword value = context[0];
+			context[1] = value;
+			((volatile dword *)((byte *)registers + offset + field_128))[4] = 0;
 		}
 	}
 	REGISTER(registers, 0x3250) = c;
@@ -283,7 +288,7 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 		REGISTER(registers, 0x400750) = address_c;
 		REGISTER(registers, 0x400754) = pitch;
 	}
-	while (*first != *second || REGISTER(slot, 0x100248) != REGISTER(slot, 0x400908) || ((REGISTER(slot, 0x100244) ^ REGISTER(slot, 0x400904)) & 0xffffc000));
+	while (*first != *second || READ(slot, 0x100248) != READ(slot, 0x400908) || ((READ(slot, 0x100244) ^ READ(slot, 0x400904)) & 0xffffc000));
 	if (flags & 0x80000000)
 	{
 		dword value = start >> 2 | 0x80000000;
@@ -298,7 +303,7 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 			REGISTER(registers, 0x400750) = address;
 			REGISTER(registers, 0x400754) = value;
 		}
-		while (REGISTER(registers, 0x100300 + index * 4) != REGISTER(registers, 0x400980 + index * 4));
+		while (READ(registers, 0x100300 + index * 4) != READ(registers, 0x400980 + index * 4));
 		if (offset != 0)
 		{
 			value = index | offset | 0x80000000;
@@ -308,7 +313,7 @@ int s_miniport::function_3fe67f(dword index, dword memory, dword size, dword pit
 				REGISTER(registers, 0x100324) = value;
 				REGISTER(registers, 0x4009a0) = value;
 			}
-			while (REGISTER(registers, 0x100324) != REGISTER(registers, 0x4009a0));
+			while (READ(registers, 0x100324) != READ(registers, 0x4009a0));
 		}
 	}
 	REGISTER(registers, 0x3220) = saved;
@@ -419,5 +424,6 @@ void s_miniport::function_3fea5b()
 		return;
 	}
 	REGISTER(registers, 0x680680) = clock;
-	REGISTER(registers, 0x6806a0) = ~REGISTER(registers, 0x6806a0) & 1;
+	dword state = REGISTER(registers, 0x6806a0);
+	REGISTER(registers, 0x6806a0) = ~state & 1;
 }

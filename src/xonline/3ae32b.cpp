@@ -585,60 +585,33 @@ void c_client::function_3ae996(long user)
 HRESULT c_client::function_3ae9ae(dword mask, byte *buffer, dword *size)
 {
 	HRESULT result = 0;
-	s_info_header *header;
+	byte *cursor = buffer;
 	dword total;
+	s_info_header *header;
 	team_title.get(title_id);
 	total = sizeof(s_info_header);
 	if (*size < total)
 		result = 0x80150001;
 	else
 	{
-		header = (s_info_header *)buffer;
+		header = (s_info_header *)cursor;
 		header->count = 0;
 		header->type = 1;
 		header->size = 2;
-		buffer += sizeof(s_info_header);
+		cursor += sizeof(s_info_header);
 	}
 	for (dword i = 0; i < 4; i++)
 	{
-		if (users[i].id != 0 && !(users[i].flags & 3) && (mask & (1 << i)))
-		{
-			s_team_info *info = states[i].info;
-			if (info == 0)
-			{
-				info = (s_team_info *)function_3c20a0(sizeof(s_team_info), 0x80a6);
-				if (info == 0)
-					return 0x8007000e;
-				states[i].info = info;
-				total += 0x54;
-				result = *size < total ? 0x80150001 : 0x80152102;
-			}
-			else if (!info->valid)
-			{
-				total += 0x54;
-				result = *size < total ? 0x80150001 : 0x80152102;
-			}
-			else if (info->count > 0)
-			{
-				word length = info->count * 8 + info->size + 12;
-				total += length;
-				if (total > *size)
-					result = 0x80150001;
-				else
-				{
-					header->size += length;
+if (users[i].id != 0 && !(users[i].flags & 3) && (mask & (1 << i))) { s_team_info *info = states[i].info; if (info == 0) { s_team_info *fresh = (s_team_info *)function_3c20a0(sizeof(s_team_info), 0x80a6); if (fresh == 0) return 0x8007000e; states[i].info = fresh; { total += 0x54; result = *size < total ? 0x80150001 : 0x80152102; } } else if (!info->valid) { total += 0x54; result = *size < total ? 0x80150001 : 0x80152102; } else if (info->count > 0) { word length = info->count * 8 + info->size + 12; total += length; if (total > *size) result = 0x80150001; else { header->size += length;
 					header->count++;
-					((s_info_entry *)buffer)->id = users[i].id;
-					((s_info_entry *)buffer)->count = info->count;
-					((s_info_entry *)buffer)->size = info->size;
-					buffer += sizeof(s_info_entry);
-					memcpy(buffer, info->teams, info->count * 8);
-					buffer += info->count * 8;
-					memcpy(buffer, info->data, info->size);
-					buffer += info->size;
-				}
-			}
-		}
+					((s_info_entry *)cursor)->id = users[i].id;
+					((s_info_entry *)cursor)->count = info->count;
+					((s_info_entry *)cursor)->size = info->size;
+					cursor += sizeof(s_info_entry);
+					memcpy(cursor, info->teams, info->count * 8);
+					cursor += info->count * 8;
+					memcpy(cursor, info->data, info->size);
+					cursor += info->size; } } }
 	}
 	*size = total;
 	return result;

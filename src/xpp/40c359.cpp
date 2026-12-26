@@ -83,9 +83,9 @@ void function_40c463()
 	data_484090.field_e4--;
 }
 
-void __stdcall function_40c46a(s_host *host, dword port)
+void __stdcall function_40c46a(s_host *host, byte port)
 {
-	((s_controller *)host - 1)->root->function_40c295((byte)port, 5);
+	((s_controller *)host - 1)->root->function_40c295(port, 5);
 }
 
 void function_40c47f()
@@ -247,9 +247,9 @@ void c_node::function_40c719()
 	function_40c5ae(0, this);
 }
 
-void __stdcall function_40c79a(s_host *host, dword port)
+void __stdcall function_40c79a(s_host *host, byte port)
 {
-	((s_controller *)host - 1)->root->function_40c65d((byte)port);
+	((s_controller *)host - 1)->root->function_40c65d(port);
 }
 
 void c_node::function_40c7ad(long status, c_node *node)

@@ -64,23 +64,23 @@ extern "C" long __stdcall prvAdaptTrigToSubframeConfig_XDS(s_block_codec *codec)
 	long size = codec->previous_size < codec->size ? codec->previous_size : codec->size;
 	switch (size)
 	{
-	case 0x800:
-		codec->left_window = codec->windows[0];
-		break;
-	case 0x400:
-		codec->left_window = codec->windows[1];
-		break;
-	case 0x200:
-		codec->left_window = codec->windows[2];
-		break;
-	case 0x100:
-		codec->left_window = codec->windows[3];
+	case 0x40:
+		codec->left_window = codec->windows[5];
 		break;
 	case 0x80:
 		codec->left_window = codec->windows[4];
 		break;
-	case 0x40:
-		codec->left_window = codec->windows[5];
+	case 0x100:
+		codec->left_window = codec->windows[3];
+		break;
+	case 0x200:
+		codec->left_window = codec->windows[2];
+		break;
+	case 0x400:
+		codec->left_window = codec->windows[1];
+		break;
+	case 0x800:
+		codec->left_window = codec->windows[0];
 		break;
 	default:
 		return 0x80040002;
@@ -128,12 +128,15 @@ extern "C" long __stdcall prvAdaptTrigToSubframeConfig_XDS(s_block_codec *codec)
 float __stdcall function_38c0d5(long gain);
 
 // the difference between two numbers of a linear congruential generator
-#define NEXT_RANDOM(codec, x, random) \
-	(codec)->seed = (codec)->seed * 0x19660d + 0x3c6ef35f; \
-	x = (codec)->seed >> 2; \
-	x = x + (x >> 2); \
-	random = x - (codec)->last_random; \
-	(codec)->last_random = x
+__forceinline long next_random(s_block_codec *codec)
+{
+	codec->seed = codec->seed * 0x19660d + 0x3c6ef35f;
+	long x = codec->seed >> 2;
+	x = x + (x >> 2);
+	long random = x - codec->last_random;
+	codec->last_random = x;
+	return random;
+}
 
 extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_block_channel *channel, const float *weights)
 {
@@ -148,12 +151,11 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 	long band = 0;
 	long i = 0;
 	long n = 0;
-	long x, random;
 	if (!codec->has_noise)
 	{
 		memset(out, 0, codec->first_line * sizeof(float));
-		for (i = codec->first_line; i < codec->last_line; i++)
-			out[i] = levels[n++] * weights[i] * scale;
+		for (i = codec->first_line; i < codec->last_line; i++, n++)
+			out[i] = levels[n] * weights[i] * scale;
 		memset(out + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
 	}
 	else
@@ -162,19 +164,20 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 		long end = codec->first_line;
 		for (; i < end; i++)
 		{
-			NEXT_RANDOM(codec, x, random);
-			out[i] = random * noise * weights[codec->first_line] * scale;
+			long random = next_random(codec);
+			float value = random * noise;
+			out[i] = value * weights[codec->first_line] * scale;
 		}
-		end = codec->noise_line;
-		for (; i < end; i++)
+		long middle = codec->noise_line;
+		for (; i < middle; i++, n++)
 		{
-			NEXT_RANDOM(codec, x, random);
+			long random = next_random(codec);
 			float value = random * noise;
 			if (i >= codec->bands[band + 1])
 				band++;
 			out[i] = (levels[n] + value) * weights[i] * scale;
-			n++;
 		}
+		long k = 0;
 		while (i < codec->last_line)
 		{
 			if (i >= codec->bands[band + 1])
@@ -182,31 +185,32 @@ extern "C" long __stdcall prvInverseQuantizeLowRate_XDS(s_block_codec *codec, s_
 			end = codec->bands[band + 1] < codec->last_line ? codec->bands[band + 1] : codec->last_line;
 			if (is_empty[band] == 1)
 			{
-				float level = function_38c0d5(*band_gains) * *band_levels * factor * 1.86264515e-9f;
+				float level = function_38c0d5(band_gains[k]) * band_levels[k] * factor * 1.86264515e-9f;
 				for (; i < end; i++)
 				{
-					NEXT_RANDOM(codec, x, random);
+					long random = next_random(codec);
 					out[i] = random * weights[i] * level;
 				}
-				band_gains++;
-				band_levels++;
+				k++;
 			}
 			else
 			{
 				if (codec->last_line < end)
 					end = codec->last_line;
-				for (; i < end; i++)
+				for (; i < end; i++, n++)
 				{
-					NEXT_RANDOM(codec, x, random);
-					out[i] = (random * noise + levels[n]) * weights[i] * scale;
-					n++;
+					long random = next_random(codec);
+					float value = random * noise;
+					value += levels[n];
+					out[i] = value * weights[i] * scale;
 				}
 			}
 		}
 		float last = scale * weights[codec->last_line - 1] * noise;
-		for (; i < codec->block_samples; i++)
+		end = codec->block_samples;
+		for (; i < end; i++)
 		{
-			NEXT_RANDOM(codec, x, random);
+			long random = next_random(codec);
 			out[i] = random * last;
 		}
 	}

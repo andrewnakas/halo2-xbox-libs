@@ -82,16 +82,26 @@ long c_stack::function_3d20b3(void *address)
 	long result;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_channel *channel = function_3d14be((dword)address);
-	if (channel == 0)
-		result = 3;
-	else if (channel->state == _channel_new)
-		result = 0;
-	else if (channel->state >= _channel_connecting && channel->state <= _channel_challenged)
-		result = 1;
-	else if (channel->state >= _channel_open)
-		result = 2;
-	else
-		result = 3;
+	if (channel != 0)
+	{
+		if (channel->state == _channel_new)
+		{
+			result = 0;
+			goto done;
+		}
+		if (channel->state >= _channel_connecting && channel->state <= _channel_challenged)
+		{
+			result = 1;
+			goto done;
+		}
+		if (channel->state >= _channel_open)
+		{
+			result = 2;
+			goto done;
+		}
+	}
+	result = 3;
+done:
 	KfLowerIrql(irql);
 	return result;
 }
@@ -196,7 +206,7 @@ void c_stack::function_3d2100(s_packet *packet, s_channel *channel, s_route **ro
 
 void c_stack::function_3d23ec(s_channel *channel)
 {
-	s_client_session *session = client_session(channel->client_id);
+	s_client_session *session = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
 	if (session == 0)
 		return;
 	dword expected = session->ticket_size + 4;
@@ -247,7 +257,7 @@ void c_stack::function_3d23ec(s_channel *channel)
 
 void c_stack::function_3d25bb(s_channel *channel)
 {
-	s_client_session *session = client_session(channel->client_id);
+	s_client_session *session = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
 	if (session == 0)
 		return;
 	const byte *session_key = session->key;

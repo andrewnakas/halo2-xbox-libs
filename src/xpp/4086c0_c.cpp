@@ -21,27 +21,6 @@ void __stdcall function_40918a()
 	}
 }
 
-struct s_host_globals
-{
-	dword to_physical;            // 0x0: address of the pool minus its physical address
-	byte *areas[1];               // 0x4: what a controller shares with us; the start of the pool
-	s_endpoint *endpoints;        // 0x8: free ones
-	s_transfer_descriptor *descriptors;       // 0xc: free ones
-	s_transfer_descriptor *first_descriptor;  // 0x10
-	s_transfer_descriptor *last_descriptor;   // 0x14
-	dword field_18;
-	dword field_1c;
-	word field_20;
-	word field_22;
-	word field_24;
-	word field_26;
-	void *isochronous_endpoints;  // 0x28: free ones
-	dword field_2c;
-	byte unknown_30[0x10];
-	KINTERRUPT interrupts[1];     // 0x40
-};
-extern s_host_globals data_55f000;
-
 extern "C" void __stdcall function_40f750(KDPC *, void *, void *, void *);
 extern "C" void __stdcall function_40eb06(KDPC *, void *, void *, void *);
 extern "C" BOOLEAN __stdcall function_40f07c(KINTERRUPT *, void *);
@@ -113,13 +92,6 @@ long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources)
 	return 0;
 }
 
-struct s_hub { byte unknown_00[0x40]; };
-extern KTIMER data_4841e0;
-extern dword data_484228;
-extern word data_484230;          // number of hubs
-extern word data_484232;          // how many are used
-extern s_hub *data_484234;
-
 void __stdcall function_409347(c_needs *)
 {
 	data_484230 = data_4086f0 ? 14 : 6;
@@ -129,12 +101,6 @@ void __stdcall function_409347(c_needs *)
 	KeInitializeTimerEx(&data_4841e0, (TIMER_TYPE)0);
 	data_484228 = 0;
 }
-
-union s_port_status
-{
-	dword value;
-	struct { word current; word changed; };
-};
 
 void __fastcall function_4093b3(s_host *host)
 {

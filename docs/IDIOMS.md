@@ -166,3 +166,21 @@
 - `add [m],eax; mov eax,[global]; adc [m+4],edx` at /O1 too: the global is `static` in this file, not `extern` (3a84d8).
 - One address for two functions: the linker folded equal bodies (3a9208 returns the user of a message task and the flags of an attribute buffer; 3a9044's callers keep the full register of its `word` result).
 - Two operands loaded in swapped registers (`movzx cx,[a]; movzx ax,[b]`) that no respelling of the sum changes: an EARLIER statement stored one of them; store it from a named local (`value = *data; ...; p->b = value;`) and test the local (389dcb).
+- An `inline` function is called, not inlined, from inside a `__try` block: use a macro there (file handles: 3276e3) or a `__forceinline` function (328813).
+- `movsx edx,dl; jmp; push 0x30; pop edx; mov [eax],dl` = both arms of `?:` are `int`: in C a character constant is one, in C++ write `*digits ? *digits++ : (int)'0'` (329249).
+- A loop value that is stored to the stack and loaded again at once, while a less used value has a register = a `volatile` local (328b2c); a sum passed as pointer and read through it with the
+  product already in eax = the read is `*(volatile unsigned long *)` (329798).
+- Callees of the same file come first: only when `328b2c` matched did its caller 328ba7 get retail's registers (31 rows at once), because the compiler knows what the callee overwrites.
+- All callee-saved registers rotated in a large function: priority = uses x values used in that block, minus the blocks a value only lives through. One more NAMED value in a small block is enough,
+  also in an error branch (`unsigned long error = GetLastError(); _dosmaperr(error);`, 328354: 43 rows to 2).
+- `[esi + ecx]` for `[ecx + esi]`, or two factors swapped, and no spelling at that place helps: the order depends on how many different expressions stand BEFORE it. Name a condition far in front: `bool text = a || b; if (text)` (328354, 329798).
+- `add eax,eax` before the test of an inner loop, a multiplication by 2 that does not become a moving pointer = `int x = i << 1;`, not `i * 2` (329798).
+- `lea edi,[eax + ebx*4]` straight into `rep stosd` = the clearing loop has an index of its own, `for (int i = index + 1; ...)` (328a86).
+- Several endings that retail keeps in the order "ordinary, third error, first, second" = flags: `if (x > max) overflow = 1; else if (..) underflow = 1; else {..}` and `if (overflow) .. else if (underflow) ..` at the end; nothing is left of the flags (328d85).
+- A test that ours skips by a direct jump (its result is known from the test before): read the value once into the variable, then mask it there: `e = v.exponent; sign = e & 0x8000; e &= 0x7fff;` (329a30).
+- `.asm` files: `test` puts its FIRST operand into the r/m field's partner: for a listed `test ch, cl` write `test cl, ch`. A function row needs `proc near`; an entry inside it is a `name::` label.
+- d3d8 ltcg: reads of a hardware register go through a forced inline function that returns the value (`READ(base, offset)` in d3d8_miniport.h); a direct volatile read gives `cmp [m],0`, shared constants and other registers. In a retail row with `cmp [m],0` or `test [m],imm` read directly.
+- `xor eax,eax; mov ax,word [m]; push eax` where ours has `movzx eax,word [m]; push eax` = the parameter of the callee is declared `word` (3b2024, 3b2a0a); a `byte` parameter likewise.
+- `xor r,r; push r; push [low]` for a 64-bit argument, where ours has `push 0` = the parameter is a union/structure of 8 bytes by value, filled in a local (`at.value = low;`) or an inline function (3b2024, 3b2cbb).
+- `mov eax,[m]; lea ecx,[..]; push ecx; push eax` where ours pushes `[m]` directly, only for some of the arguments = the call sits in a `__forceinline` member with exactly these as parameters; constants are written inside it (3b260d, 3b22c5).
+- Two parameter slots swapped between a result variable and an inlined helper's operand: the slots go by the number of times the source names a variable; `goto done` with one `return result;` instead of several returns (3b2e89).

@@ -219,7 +219,7 @@ HRESULT prvDecodePacketHeader(s_wmav_decoder *decoder, byte *data, int *bit, int
 {
 	int position = *bit;
 	int bits = size * 8;
-	int number, field_b4, count, value;
+	int number, field_b4, count, value, field_ac;
 
 	if (decoder->field_9c + position > bits)
 		return WMAV_NEED_DATA;
@@ -240,11 +240,12 @@ HRESULT prvDecodePacketHeader(s_wmav_decoder *decoder, byte *data, int *bit, int
 	} while (value == (1 << decoder->field_a2) - 1);
 	if (decoder->field_a8 + position > bits)
 		return WMAV_NEED_DATA;
-	decoder->field_ac = prvExtractBits(data, position, decoder->field_a8);
+	field_ac = prvExtractBits(data, position, decoder->field_a8);
 	position += decoder->field_a8;
 	decoder->field_a0 = (short)number;
 	decoder->field_b4 = field_b4;
 	decoder->field_a4 = count;
+	decoder->field_ac = field_ac;
 	*bit = position;
 	if (decoder->state == 3)
 		decoder->packet_number = decoder->field_a0;

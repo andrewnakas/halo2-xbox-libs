@@ -243,7 +243,9 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	long starts[16];             // 0x44
 	long field_84;
 	long field_88;
-	byte unknown_8c[0xd0 - 0x8c];
+	dword field_8c;
+	dword field_90;
+	byte unknown_94[0xd0 - 0x94];
 } s_blocks;
 
 struct s_channel                 // 0x70 bytes
@@ -268,7 +270,11 @@ struct s_channel                 // 0x70 bytes
 	short *samples;              // 0x40
 	short *overlap;              // 0x44
 	short *field_48;
-	dword field_4c, field_50, field_54, field_58, field_5c;
+	union                        // the oscillator behind the window (function_38baf0)
+	{
+		struct { dword field_4c, field_50, field_54, field_58, field_5c; };
+		struct { float sine, cosine, old_sine, old_cosine, step; };   // 0x4c
+	};
 	float *output;               // 0x60
 	dword *field_64;
 	long *field_68;
@@ -280,68 +286,110 @@ struct s_codec
 	float gain;                  // 0x0
 	long packet_number;          // 0x4
 	long field_8;
-	byte unknown_0c[0x30 - 0xc];
+	long field_0c;               // 0xc: field_8 + 11
+	long field_10;               // 0x10: field_0c / 32 and % 32
+	long field_14;
+	dword packet_bits;           // 0x18
+	short run;                   // 0x1c: zeros before the value just read
+	word unknown_1e;
+	short level;                 // 0x20: size of the value just read
+	word unknown_22;
+	dword is_negative;           // 0x24
+	long last_index;             // 0x28
+	long band_end;               // 0x2c: last line of the band
 	dword field_30;
-	byte unknown_34[0x44 - 0x34];
+	float bits_per_sample;       // 0x34
+	float bits_per_line;         // 0x38: the same, more for two channels
+	dword noise_bits;            // 0x3c: 9 to 13
+	dword noise_mask;            // 0x40
 	dword field_44;
 	dword status;                // 0x48
 	dword field_4c, field_50;
-	dword unknown_54;
+	long sample_rate;            // 0x54
 	word channel_count;          // 0x58
 	word unknown_5a;
-	dword unknown_5c;
+	long sample_size;            // 0x5c: 2
 	long block_samples;          // 0x60
 	dword has_packet_headers;    // 0x64
-	byte unknown_68[0x70 - 0x68];
+	dword field_68;
+	dword field_6c;
 	long block_index;            // 0x70
 	short field_74;
 	word unknown_76;
 	dword field_78;
-	byte unknown_7c[0x9c - 0x7c];
-	word field_9c;
-	word unknown_9e;
-	dword unknown_a0;
+	long field_7c;
+	long max_blocks;             // 0x80: blocks in a frame at most
+	long field_84, field_88, field_8c;   // the smallest block: twice, once, half
+	long size_count;             // 0x90: number of block sizes
+	long size_index;             // 0x94: 0 = the whole frame, 1 = half of it ...
+	long field_98;               // twice the block
+	long field_9c;               // the block
+	long field_a0;               // half the block
 	s_blocks blocks;             // 0xa4
 	s_blocks next_blocks;        // 0x174
 	s_blocks later_blocks;       // 0x244
-	byte unknown_314[0x31c - 0x314];
+	long frame_bits;             // 0x314: log2 of the frame
+	long field_318;              // twice the frame
 	long frame_samples;          // 0x31c
-	dword unknown_320;
+	long field_320;              // half the frame
 	long first_line;             // 0x324
 	long last_line;              // 0x328
-	byte unknown_32c[0x334 - 0x32c];
+	long frame_first_line;       // 0x32c: both for a block as long as the frame
+	long frame_last_line;        // 0x330
 	dword field_334;
 	dword field_338;
 	dword table_index;           // 0x33c
-	dword unknown_340;
+	float field_340;
 	dword field_344;
-	dword unknown_348;
+	float field_348;
 	float scale;                 // 0x34c
 	long field_350;
-	dword unknown_354;
-	dword field_358, field_35c, field_360, field_364, field_368;
-	byte unknown_36c[0x394 - 0x36c];
+	long *band_edges;            // 0x354: of the block's size
+	union
+	{
+		struct { dword field_358, field_35c, field_360, field_364, field_368; };
+		struct { float sine, cosine, old_sine, old_cosine, step; };   // 0x358
+	};
+	float field_36c, field_370, field_374, field_378, field_37c;
+	long field_380;              // sizes of the block before, this block and the one behind it
+	long field_384;
+	long field_388;
+	long field_38c;              // where the overlap with the block before begins and ends
+	long field_390;
 	long field_394;
 	long field_398;
-	dword unknown_39c;
+	void *field_39c;
 	s_channel *channels;         // 0x3a0
 	float *spectra;              // 0x3a4
 	long *field_3a8;
-	byte unknown_3ac[0x3b4 - 0x3ac];
+	long *band_counts;           // 0x3ac: for each block size
+	long *all_band_edges;        // 0x3b0: 26 for each block size
 	short *samples;              // 0x3b4
-	byte unknown_3b8[0x3d0 - 0x3b8];
+	long samples_to_drop;        // 0x3b8
+	float noise_frequency;       // 0x3bc: where the noise begins
+	long field_3c0;
+	long field_3c4;
+	long field_3c8;
+	long *field_3cc;             // first band with noise for each block size
 	byte *field_3d0;
 	dword *field_3d4;
 	dword *field_3d8;
 	dword *field_3dc;
-	dword unknown_3e0;
+	dword field_3e0;
 	long *field_3e4;
 	dword frame_count;           // 0x3e8
 	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, long *values);   // 0x3ec
-	dword unknown_3f0;
+	dword field_3f0;
 	void *field_3f4;
-	dword unknown_3f8;
+	void *field_3f8;
 	void (__stdcall *transform)(s_codec *codec, float *values, float scale, long);    // 0x3fc
+	void *field_400;
+	dword field_404;
+	void *field_408;
+	void *field_40c;
+	const float *windows[6];     // 0x410: for each block size
+	const float *window;         // 0x428
+	const float *old_window;     // 0x42c
 };
 
 struct s_decoder                 // 0x1a0 bytes
@@ -401,7 +449,7 @@ s_codec *function_38b19f(void);
 void __stdcall function_38b43f(s_codec *codec);
 float __stdcall function_38c0d5(dword);
 long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size);
-void __stdcall function_38c519(dword, dword, s_channel *channel, dword);
+void __stdcall function_38c519(dword values, long count, s_channel *channel, dword);
 void __stdcall function_38c557(float *spectrum, long count, s_channel *channel, dword);
 void __stdcall function_38c773(s_codec *codec, word *count);
 long __stdcall function_38ca58(s_codec *codec, word *count, short *to, dword size);

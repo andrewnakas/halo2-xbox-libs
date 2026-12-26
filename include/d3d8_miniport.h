@@ -9,6 +9,21 @@
 #define REGISTER(base, offset) (*(volatile dword *)((byte *)(base) + (offset)))
 #define REGISTER8(base, offset) (*(volatile byte *)((byte *)(base) + (offset)))
 
+__forceinline dword read_register(const void *base, dword offset)
+{
+	dword value = *(volatile dword *)((byte *)base + offset);
+	return value;
+}
+
+__forceinline byte read_register8(const void *base, dword offset)
+{
+	byte value = *(volatile byte *)((byte *)base + offset);
+	return value;
+}
+
+#define READ(base, offset) read_register((void *)(base), offset)
+#define READ8(base, offset) read_register8((void *)(base), offset)
+
 __forceinline void set_register(volatile dword *place, dword value) { *place = value; }
 
 void __stdcall function_3fe32d(dword address, dword *base, dword *kind, dword flag);

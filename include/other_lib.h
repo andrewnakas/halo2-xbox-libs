@@ -117,7 +117,7 @@ struct c_spinlock : c_environment       // 0x14 bytes
 	bool wait_32af40(long timeout);
 	void wake_all_32aff0();
 
-	__forceinline bool try_claim() { return atomic_compare_exchange(&active, 1, 0) == 0; }
+	__forceinline bool try_claim() { return atomic_compare_exchange(&active, 1, 0) == 0 ? true : false; }
 	__forceinline bool claim(long timeout = -1)
 	{
 		if (!try_claim())

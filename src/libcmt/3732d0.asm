@@ -190,7 +190,7 @@ _function_3733bb	endp
 __cintrindisp2	proc near
 	push ebp
 	mov ebp, esp
-	add esp, 0fffffd30h
+	add esp, -2d0h
 	push ebx
 	wait
 	fnstcw saved_control
@@ -218,7 +218,7 @@ __cintrindisp2	endp
 __cintrindisp1	proc near
 	push ebp
 	mov ebp, esp
-	add esp, 0fffffd30h
+	add esp, -2d0h
 	push ebx
 	wait
 	fnstcw saved_control
@@ -243,7 +243,7 @@ __cintrindisp1	endp
 __ctrandisp2	proc near
 	push ebp
 	mov ebp, esp
-	add esp, 0fffffd30h
+	add esp, -2d0h
 	push ebx
 	push dword ptr [ebp + 0ch]
 	push dword ptr [ebp + 8]
@@ -385,7 +385,7 @@ _function_37348f	endp
 __ctrandisp1	proc near
 	push ebp
 	mov ebp, esp
-	add esp, 0fffffd30h
+	add esp, -2d0h
 	push ebx
 	push dword ptr [ebp + 0ch]
 	push dword ptr [ebp + 8]

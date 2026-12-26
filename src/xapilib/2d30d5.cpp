@@ -175,7 +175,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				if (previous == 0)
 					entry = segment->first;
 				else
-					entry = (s_heap_block *)(previous->address + previous->size);
+					{ entry = (s_heap_block *)previous->size; entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address); }
 				while (!(entry->flags & BLOCK_LAST))
 				{
 					before = entry;
@@ -833,7 +833,13 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	{
 		if (settings.commit != 0)
 		{
-			if (settings.initial_commit == 0 || settings.initial_reserve == 0 || settings.initial_commit > settings.initial_reserve || (flags & 2))
+			if (settings.initial_commit == 0)
+				return 0;
+			if (settings.initial_reserve == 0)
+				return 0;
+			if (settings.initial_commit > settings.initial_reserve)
+				return 0;
+			if (flags & 2)
 				return 0;
 			committed = base;
 			uncommitted = (BYTE *)base + settings.initial_commit;

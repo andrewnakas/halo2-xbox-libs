@@ -455,14 +455,16 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 			local.flags |= header.flags & 0x70000000;
 		switch (local.flags & 0x70000000)
 		{
+		case 0x10000000:
+		case 0x20000000:
+			local.height = header.height * 2;
+			break;
 		case 0x30000000:
 			local.width = header.width * 2;
 			break;
 		case 0x40000000:
 		case 0x50000000:
 			local.width = header.width * 2;
-		case 0x10000000:
-		case 0x20000000:
 			local.height = header.height * 2;
 			break;
 		}

@@ -172,7 +172,7 @@ void *c_page::new_allocation_32f500(bool divided)
 					{
 						allocated++;
 						available--;
-						bits |= (divided ? mask >> 1 : 0) | mask;
+						vector[word] |= (divided ? mask >> 1 : 0) | mask;
 						if (available <= 0)
 							cache->remove_page_32f9f0(this);
 						return cache->address_of(address, index);

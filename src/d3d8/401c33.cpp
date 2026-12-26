@@ -12,47 +12,48 @@ __forceinline dword clock_rate(s_miniport *miniport, dword divider, dword multip
 void s_miniport::function_401c33()
 {
 	s_registers *registers = this->registers;
-	dword value = REGISTER(registers, 0x200);
+	dword value = READ(registers, 0x200);
 	field_154 = value;
 	if (value == 0)
 		REGISTER(registers, 0x200) = value;
-	field_158 = REGISTER(registers, 0x140);
+	field_158 = READ(registers, 0x140);
 	REGISTER(registers, 0x200) = 0xffffffff;
 	s_clock *clocks = (s_clock *)unknown_c4 + 0;
 	clocks = (s_clock *)((byte *)this + 0xd0);
 	dword *rates = (dword *)((byte *)this + 0xc4);
-	dword divider = REGISTER(registers, 0x680504) & 0xff;
-	dword multiplier = REGISTER8(registers, 0x680505);
-	dword shift = REGISTER(registers, 0x680504) >> 16 & 7;
+	dword one = 1;
+	dword divider = READ(registers, 0x680504) & 0xff;
+	dword multiplier = REGISTER(registers, 0x680504) >> 8 & 0xff;
+	dword shift = READ(registers, 0x680504) >> 16 & 7;
 	clocks[0].divider = divider;
 	clocks[0].multiplier = multiplier;
-	clocks[0].one = 1;
+	clocks[0].one = one;
 	clocks[0].shift = shift;
-	rates[0] = clock_rate(this, divider, multiplier, shift);
-	divider = REGISTER(registers, 0x680508) & 0xff;
-	multiplier = REGISTER8(registers, 0x680509);
-	shift = REGISTER(registers, 0x680508) >> 16 & 7;
+	rates[0] = divider != 0 ? field_bc * multiplier / (one << shift) / divider : 0;
+	divider = READ(registers, 0x680508) & 0xff;
+	multiplier = REGISTER(registers, 0x680508) >> 8 & 0xff;
+	shift = READ(registers, 0x680508) >> 16 & 7;
 	clocks[1].divider = divider;
 	clocks[1].multiplier = multiplier;
-	clocks[1].one = 1;
+	clocks[1].one = one;
 	clocks[1].shift = shift;
-	rates[1] = clock_rate(this, divider, multiplier, shift);
-	divider = REGISTER(registers, 0x680500) & 0xff;
-	multiplier = REGISTER8(registers, 0x680501);
-	shift = REGISTER(registers, 0x680500) >> 16 & 7;
+	rates[1] = divider != 0 ? field_bc * multiplier / (one << shift) / divider : 0;
+	divider = READ(registers, 0x680500) & 0xff;
+	multiplier = REGISTER(registers, 0x680500) >> 8 & 0xff;
+	shift = READ(registers, 0x680500) >> 16 & 7;
 	clocks[2].divider = divider;
 	clocks[2].multiplier = multiplier;
-	clocks[2].one = 1;
+	clocks[2].one = one;
 	clocks[2].shift = shift;
-	rates[2] = clock_rate(this, divider, multiplier, shift);
+	rates[2] = divider != 0 ? field_bc * multiplier / (one << shift) / divider : 0;
 }
 
 void s_miniport::function_401d96()
 {
 	s_registers *registers = this->registers;
-	field_14c = REGISTER(registers, 0x100200);
-	field_150 = REGISTER(registers, 0x100204);
-	field_b0 = ((REGISTER(registers, 0x1218) & 0x100) != 0x100) + 2;
+	field_14c = READ(registers, 0x100200);
+	field_150 = READ(registers, 0x100204);
+	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;
 	dword offset;
 	dword end = (dword)MmClaimGpuInstanceMemory(0x5000, (SIZE_T *)&offset);
 	field_10 = end - 0x5000;
@@ -65,7 +66,7 @@ void s_miniport::function_401d96()
 	field_12c = address;
 	REGISTER(registers, 0x2214) = (address & 0x1fc00 | 0x200) << 7 | field_128 >> 8 & 0x1fc;
 	next_instance = (address + 0x20 - 0x700000) >> 4;
-	set_register(&REGISTER(registers, 0x100214), REGISTER(registers, 0x100214) & ~1);
+	set_register(&REGISTER(registers, 0x100214), READ(registers, 0x100214) & ~1);
 	for (dword i = 0x700000; i < 0x705000; i += 4)
 		REGISTER(registers, offset + i) = 0;
 	dword instance = next_instance;
@@ -77,22 +78,23 @@ void s_miniport::function_401e96()
 {
 	s_registers *registers = this->registers;
 	REGISTER8(registers, 0x6013d4) = 0x1f;
-	byte locked = REGISTER8(registers, 0x6013d5);
+	byte locked = READ8(registers, 0x6013d5);
 	REGISTER8(registers, 0x6013d4) = 0x1f;
 	REGISTER8(registers, 0x6013d5) = 0x57;
 	REGISTER8(registers, 0x6013d4) = 0x52;
 	byte value = REGISTER8(registers, 0x6013d5);
 	REGISTER8(registers, 0x6013d4) = 0x52;
-	REGISTER8(registers, 0x6013d5) = value + 4;
-	REGISTER(registers, 0x8088) = REGISTER(registers, 0x8088) & 0xfffff43f | 0x400;
-	REGISTER(registers, 0x8088) = REGISTER(registers, 0x8088) & 0xf43fffff | 0x4000000;
-	REGISTER(registers, 0x808c) = REGISTER(registers, 0x808c) & 0xfffff40f | 0x400;
-	REGISTER(registers, 0x808c) = REGISTER(registers, 0x808c) & 0xf40fffff | 0x4000000;
+	value += 4;
+	REGISTER8(registers, 0x6013d5) = value;
+	REGISTER(registers, 0x8088) = READ(registers, 0x8088) & 0xfffff43f | 0x400;
+	REGISTER(registers, 0x8088) = READ(registers, 0x8088) & 0xf43fffff | 0x4000000;
+	REGISTER(registers, 0x808c) = READ(registers, 0x808c) & 0xfffff40f | 0x400;
+	REGISTER(registers, 0x808c) = READ(registers, 0x808c) & 0xf40fffff | 0x4000000;
 	REGISTER8(registers, 0x6013d4) = 0x20;
 	REGISTER8(registers, 0x6013d5) = 0x29;
 	REGISTER8(registers, 0x6013d4) = 0x1b;
 	REGISTER8(registers, 0x6013d5) = 5;
-	REGISTER(registers, 0x600804) = REGISTER(registers, 0x600804) & 0xfffffffa | 2;
+	REGISTER(registers, 0x600804) = READ(registers, 0x600804) & 0xfffffffa | 2;
 	if (locked == 0)
 	{
 		REGISTER8(registers, 0x6013d4) = 0x1f;
@@ -313,41 +315,41 @@ void s_miniport::function_402451()
 void s_miniport::function_4024d6(dword channel)
 {
 	s_registers *registers = this->registers;
-	dword a = REGISTER(registers, 0x2500);
-	dword b = REGISTER(registers, 0x3200);
-	dword c = REGISTER(registers, 0x3250);
+	dword a = READ(registers, 0x2500);
+	dword b = READ(registers, 0x3200);
+	dword c = READ(registers, 0x3250);
 	dword contexts = field_128;
 	REGISTER(registers, 0x2500) = 0;
 	REGISTER(registers, 0x3200) = 0;
 	REGISTER(registers, 0x3250) = 0;
-	dword old = REGISTER(registers, 0x3204) & 0x1f;
+	dword old = READ(registers, 0x3204) & 0x1f;
 	volatile dword *context = &REGISTER(registers, old * 64 + contexts);
-	context[0] = REGISTER(registers, 0x3240);
-	context[1] = REGISTER(registers, 0x3244);
-	context[2] = REGISTER(registers, 0x3248);
-	context[3] = REGISTER(registers, 0x322c);
-	context[4] = REGISTER(registers, 0x3228);
-	context[5] = REGISTER(registers, 0x3224);
-	context[6] = REGISTER(registers, 0x3280);
-	context[7] = REGISTER(registers, 0x3254);
-	context[8] = REGISTER(registers, 0x3268);
-	context[9] = REGISTER(registers, 0x3264);
-	context[10] = REGISTER(registers, 0x3260);
-	context[11] = REGISTER(registers, 0x326c);
-	context[12] = REGISTER(registers, 0x324c);
-	if (REGISTER(registers, 0x3204) & 0x100)
+	context[0] = READ(registers, 0x3240);
+	context[1] = READ(registers, 0x3244);
+	context[2] = READ(registers, 0x3248);
+	context[3] = READ(registers, 0x322c);
+	context[4] = READ(registers, 0x3228);
+	context[5] = READ(registers, 0x3224);
+	context[6] = READ(registers, 0x3280);
+	context[7] = READ(registers, 0x3254);
+	context[8] = READ(registers, 0x3268);
+	context[9] = READ(registers, 0x3264);
+	context[10] = READ(registers, 0x3260);
+	context[11] = READ(registers, 0x326c);
+	context[12] = READ(registers, 0x324c);
+	if (READ(registers, 0x3204) & 0x100)
 	{
-		dword pending = REGISTER(registers, 0x2508);
+		dword pending = READ(registers, 0x2508);
 		dword bit = 1 << old;
 		pending &= ~bit;
-		if (REGISTER(registers, 0x3240) != REGISTER(registers, 0x3244))
+		if (READ(registers, 0x3240) != READ(registers, 0x3244))
 			pending |= bit;
 		REGISTER(registers, 0x2508) = pending;
 	}
 	REGISTER(registers, 0x3204) = channel & 0x1f;
 	dword bit = 1 << channel;
 	if ((field_104 & bit) && channel != 1)
-		set_register(&REGISTER(registers, 0x3204), REGISTER(registers, 0x3204) | 0x100);
+		set_register(&REGISTER(registers, 0x3204), READ(registers, 0x3204) | 0x100);
 	context = &REGISTER(registers, channel * 64 + contexts);
 	REGISTER(registers, 0x3240) = context[0];
 	REGISTER(registers, 0x3244) = context[1];
@@ -425,9 +427,9 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 void s_miniport::function_402868(dword instance, dword channel, dword hash, dword handle, dword type)
 {
 	s_registers *registers = this->registers;
-	volatile dword *entry = &REGISTER(registers, field_130 + hash * 8);
-	entry[0] = handle;
-	entry[1] = ((channel | 0xffffff80) << 8 | type) << 16 | instance & 0xffff;
+	dword offset = field_130 + hash * 8;
+	REGISTER(registers, offset) = handle;
+	REGISTER(registers, offset + 4) = ((channel | 0xffffff80) << 8 | type) << 16 | instance & 0xffff;
 }
 
 #define WORD(n) (((volatile dword *)registers)[base + (n)])

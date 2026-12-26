@@ -235,7 +235,7 @@ struct c_client
 	HRESULT function_3b1790(s_install *task);
 	HRESULT function_3b1f63(s_install *task, byte *data);
 	void function_3b1f84(s_install *task);
-	HRESULT function_3c133c(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, dword offset, long, long);
+	HRESULT function_3c133c(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, s_large offset, long);
 	HRESULT function_3c1d7f(s_install *task, void **event);
 	HRESULT function_3c2195(s_transfer *transfer, long read);
 	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
@@ -250,8 +250,13 @@ struct c_client
 	{
 		return function_3c91f1(0, path, size, 0, 0, 1, 0, 0, event, transfer);
 	}
+	__forceinline HRESULT unpack_first(s_package *package, dword size)
+	{
+		return function_3c9b5b(package->file.file, package->head.files_offset, package->head.file_count, package->flags & 0x1000000 ? 4 : 0,
+			package->key, 0x10, size, package->output, 0x8200, package->head.digest, package->event, package->files);
+	}
 	void function_3c991f(void *memory, dword size, void *unpacker);
-	HRESULT function_3c9b5b(void *file, dword offset, dword count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
+	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
 	HRESULT function_3c9c9e(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
 };
 
@@ -288,7 +293,6 @@ HRESULT c_client::function_3b2024(s_install *task)
 {
 	HRESULT result;
 	s_package *package = &task->package;
-	s_transfer *file = &package->file;
 	dword size;
 	if (package->size == 0)
 	{
@@ -296,24 +300,25 @@ HRESULT c_client::function_3b2024(s_install *task)
 		if (task->total < needed)
 			needed = (dword)task->total;
 		if (task->received < needed)
-			return 0x1500f0;
+		return 0x1500f0;
 		result = function_3b1f63(task, task->data);
 		if (FAILED(result))
 			return result;
 		if ((dword)task->total != package->head.size)
-			return 0x8007000d;
+		return 0x8007000d;
 		result = function_3b132b(task, task->data + 0x180);
 		if (FAILED(result))
 			return result;
 		if (package->size > task->total)
-			return 0x8007000d;
+		return 0x8007000d;
 		*(dword *)(task->data + 0x7c) = 0;
-		result = function_3c817c(file->file, (package->size + 0x1ff) & ~0x1ff);
+		result = function_3c817c(package->file.file, (package->size + 0x1ff) & ~0x1ff);
 		if (FAILED(result))
 			return result;
 	}
 	if (package->flags & 2)
 	{
+		s_transfer *file = &package->file;
 		result = function_3b065b(file);
 		if (result != 0)
 		{
@@ -333,11 +338,10 @@ HRESULT c_client::function_3b2024(s_install *task)
 				if (FAILED(result))
 					return result;
 				size = package->size - package->head.files_offset;
-				result = function_3c9b5b(file->file, package->head.files_offset, package->head.file_count, package->flags & 0x1000000 ? 4 : 0,
-					package->key, 0x10, size, package->output, 0x8200, package->head.digest, package->event, package->files);
+				result = unpack_first(package, size);
 				if (FAILED(result))
 					return result;
-				file->file = (void *)-1;
+				package->file.file = (void *)-1;
 				package->state = 15;
 				if (task->received != 0)
 					return 0;
@@ -348,6 +352,7 @@ HRESULT c_client::function_3b2024(s_install *task)
 	if (!(package->flags & 2))
 	{
 		dword bytes;
+		s_transfer *file = &package->file;
 		if (package->position + task->received >= package->size)
 		{
 			package->block = package->size - package->position;
@@ -485,9 +490,8 @@ HRESULT c_client::function_3b260d(s_install *task)
 {
 	s_package *package = &task->package;
 	HRESULT result = function_3b065b(&package->copy);
-	if (result == 0)
+	if (result == 0 || FAILED(result))
 		return result;
-	if (SUCCEEDED(result))
 	{
 		dword size = 0x200;
 		result = function_3c7ef2(package->field_c, package->field_10, package->field_14, package->folder_id, "cache.xcd", package->field_18, &size, package->path);
@@ -581,7 +585,7 @@ next:
 		{
 			task->used = task->data_size;
 			task->field_ac = task->data;
-			result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, 0, 0, 0, 0);
+			result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, 0, at_position(0), 0);
 			if (FAILED(result))
 				goto done;
 			size = 0x200;
@@ -614,8 +618,8 @@ done:
 
 HRESULT c_client::function_3b2a0a(s_install *task)
 {
-	s_package *package = &task->package;
 	byte *data = 0;
+	s_package *package = &task->package;
 	dword size;
 	dword folder;
 	qword time;
@@ -645,14 +649,13 @@ HRESULT c_client::function_3b2a0a(s_install *task)
 		goto failed;
 	}
 	size = package->size - package->head.files_offset;
-	result = function_3c9b5b(package->file.file, package->head.files_offset, package->head.file_count, package->flags & 0x1000000 ? 4 : 0,
-		package->key, 0x10, size, package->output, 0x8200, package->head.digest, package->event, package->files);
+	result = unpack_first(package, size);
 	if (FAILED(result))
 		goto failed;
 	package->file.file = (void *)-1;
 	task->used = task->data_size;
 	task->field_ac = task->data;
-	result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, &time, package->folders[folder].offset, 0, 0);
+	result = function_3c133c(task->service, package->url, task->port, task->data, &task->used, 0, 0, &time, at_position(package->folders[folder].offset), 0);
 	if (FAILED(result))
 		goto failed;
 	package->state = 15;
@@ -785,8 +788,8 @@ HRESULT c_client::function_3b2e12(s_package *package)
 HRESULT c_client::function_3b2e89(s_install *task, dword a, dword b, dword c, dword d, dword e, dword flags, dword f, dword g, dword h, void *event)
 {
 	HRESULT result;
-	s_package *package = &task->package;
 	memset(task, 0, sizeof(s_install));
+	s_package *package = &task->package;
 	function_3b064a(task);
 	task->event = event;
 	task->data = package->input;
@@ -802,7 +805,7 @@ HRESULT c_client::function_3b2e89(s_install *task, dword a, dword b, dword c, dw
 	if (FAILED(result))
 	{
 		function_3b1f84(task);
-		return result;
+		goto done;
 	}
 	function_3b064a(package);
 	package->event = event;
@@ -810,8 +813,6 @@ HRESULT c_client::function_3b2e89(s_install *task, dword a, dword b, dword c, dw
 	package->field_10 = c;
 	package->field_14 = d;
 	package->field_18 = e;
-	package->field_29d14 = g;
-	package->field_29d18 = h;
 	package->run = &c_client::function_3b2e12;
 	package->state = 0;
 	package->next_state = 19;
@@ -820,6 +821,8 @@ HRESULT c_client::function_3b2e89(s_install *task, dword a, dword b, dword c, dw
 	package->field_368[2] = 0;
 	package->field_368[3] = 0;
 	package->flags = flags;
+	package->field_29d14 = g;
+	package->field_29d18 = h;
 	if (flags & 0x8000000)
 		package->state = 1;
 	task->callbacks[0] = &c_client::function_3b14d3;
@@ -837,6 +840,7 @@ HRESULT c_client::function_3b2e89(s_install *task, dword a, dword b, dword c, dw
 		increment(&installs);
 		package->flags |= 0x2000000;
 	}
+done:
 	return result;
 }
 

@@ -30,11 +30,11 @@ __forceinline void read_field(s_miniport *miniport)
 byte __stdcall function_3feac0(void *interrupt, s_miniport *miniport)
 {
 	s_registers *registers = miniport->registers;
-	if (miniport->interrupts_enabled == 0 || REGISTER(registers, 0x140) == 0)
+	if (miniport->interrupts_enabled == 0 || READ(registers, 0x140) == 0)
 		return 0;
 	dword kind = miniport->display_mode & 0xc0000000;
 	dword interlaced = kind == 0x80000000 && (miniport->field_1b4 & 0x200000) ? 1 : 0;
-	if (miniport->deferred_call_pending == 0 && ((miniport->field_1b4 & 0x1000000) || interlaced) && (REGISTER(registers, 0x100) & 0x1000000))
+	if (miniport->deferred_call_pending == 0 && ((miniport->field_1b4 & 0x1000000) || interlaced) && (READ(registers, 0x100) & 0x1000000))
 	{
 		read_field(miniport);
 		dword index = miniport->flip_count & 1;
@@ -96,22 +96,29 @@ dword s_miniport::function_3fecc0()
 {
 	dword count = 0;
 	s_registers *registers = this->registers;
-	while (flips[flip_count & 1].pending != 0)
+	dword index = flip_count & 1;
+	dword pending = flips[index].pending;
+	s_flip *flip = &flips[index];
+	while (pending != 0)
 	{
-		dword index = flip_count & 1;
-		if (retrace_count != flips[index].field_4)
+		dword current = retrace_count;
+		s_flip *picture = &flips[index];
+		if (current != picture->field_4)
 			break;
-		flips[index].pending = 0;
-		data_408650 = flips[index].field_8;
+		flip->pending = 0;
+		data_408650 = picture->field_8;
 		function_3ff548(data_408650);
-		index = flip_count & 1;
-		if (gamma_pending[index] == 1)
+		dword next = flip_count & 1;
+		if (gamma_pending[next] == 1)
 		{
-			function_3ff5c6(gamma[index]);
-			gamma_pending[index] = 0;
+			function_3ff5c6(gamma[next]);
+			gamma_pending[next] = 0;
 		}
-		set_register(&REGISTER(registers, 0x40071c), REGISTER(registers, 0x40071c) | 2);
+		set_register(&REGISTER(registers, 0x40071c), READ(registers, 0x40071c) | 2);
 		flip_count++;
+		index = flip_count & 1;
+		pending = flips[index].pending;
+		flip = &flips[index];
 		count++;
 	}
 	return count;
@@ -127,7 +134,7 @@ dword s_miniport::function_3fed90()
 		field_1d4 = now - field_1d8;
 	field_1d8 = now;
 	retrace_count++;
-	byte saved = REGISTER8(registers, 0x6013d4);
+	byte saved = READ8(registers, 0x6013d4);
 	dword kind = 0;
 	if (function_3fecc0() != 0)
 		kind = 1;
@@ -140,7 +147,7 @@ dword s_miniport::function_3fed90()
 		read_field(this);
 	do
 		REGISTER(registers, 0x600100) = 1;
-	while (REGISTER(registers, 0x100) & 0x1000000);
+	while (READ(registers, 0x100) & 0x1000000);
 	KeSetEvent((PKEVENT)event_194, 1, 0);
 	if (retrace_callback != 0)
 	{
@@ -247,20 +254,26 @@ __forceinline void report_error(dword kind, dword channel, dword method, dword d
 dword __stdcall function_3ff0b0(s_miniport *miniport)
 {
 	s_registers *registers = miniport->registers;
-	dword status = REGISTER(registers, 0x2100);
+	dword status = READ(registers, 0x2100);
 	if (status & 0x100000)
 		REGISTER(registers, 0x2100) = 0x100000;
 	if (status & 0x1000000)
 		REGISTER(registers, 0x2100) = 0x1000000;
-	status = REGISTER(registers, 0x2100);
+	status = READ(registers, 0x2100);
 	if (status & 1)
 	{
-		dword busy = REGISTER(registers, 0x3250);
+		dword busy = READ(registers, 0x3250);
 		REGISTER(registers, 0x2500) = 0;
 		REGISTER(registers, 0x3250) = 0;
 		REGISTER(registers, 0x2100) = 1;
-		for (dword i = 0xffff; (busy & 0x1000) && i != 0; i--)
-			busy = REGISTER(registers, 0x3250);
+		dword i = 0xffff;
+		do
+		{
+			if (!(busy & 0x1000))
+				break;
+			busy = READ(registers, 0x3250);
+		}
+		while (--i != 0);
 		REGISTER(registers, 0x3258) = 0;
 		REGISTER(registers, 0x3250) = 1;
 		REGISTER(registers, 0x2500) = 1;
@@ -270,32 +283,32 @@ dword __stdcall function_3ff0b0(s_miniport *miniport)
 		report_error(1, 0, 0, 0);
 		REGISTER(registers, 0x2100) = 0x1000;
 		REGISTER(registers, 0x3228) = 0;
-		if (REGISTER(registers, 0x3240) != REGISTER(registers, 0x3244))
-			REGISTER(registers, 0x3244) += 4;
+		if (READ(registers, 0x3240) != READ(registers, 0x3244))
+			set_register(&REGISTER(registers, 0x3244), READ(registers, 0x3244) + 4);
 	}
-	if (REGISTER(registers, 0x3220) & 0x1000)
+	if (READ(registers, 0x3220) & 0x1000)
 	{
-		while (!(REGISTER(registers, 0x3214) & 0x10) && REGISTER(registers, 0x2100) == 0)
+		while (!(READ(registers, 0x3214) & 0x10) && READ(registers, 0x2100) == 0)
 		{
-			if (REGISTER(registers, 0x400100) != 0)
+			if (READ(registers, 0x400100) != 0)
 				miniport->function_3feff0();
-			if (REGISTER(registers, 0x100) & 0x1000000)
+			if (READ(registers, 0x100) & 0x1000000)
 				miniport->function_3fed90();
 		}
-		if (REGISTER8(registers, 0x3214) & 0x10)
+		if (READ8(registers, 0x3214) & 0x10)
 		{
-			while (REGISTER8(registers, 0x2500) & 0x10)
+			while (READ8(registers, 0x2500) & 0x10)
 				;
-			set_register(&REGISTER(registers, 0x3220), REGISTER(registers, 0x3220) & ~0x1000);
+			set_register(&REGISTER(registers, 0x3220), READ(registers, 0x3220) & ~0x1000);
 		}
 	}
-	if (REGISTER(registers, 0x2100) == 0)
+	if (READ(registers, 0x2100) == 0)
 	{
 		REGISTER(registers, 0x3250) = 1;
 		REGISTER(registers, 0x2500) = 1;
 	}
-	status = REGISTER(registers, 0x2100);
-	return status | REGISTER(registers, 0x2080) & 1;
+	status = READ(registers, 0x2100);
+	return status | READ(registers, 0x2080) & 1;
 }
 
 struct s_swap { dword count, picture, late, time, frame_time; };

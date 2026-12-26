@@ -564,7 +564,7 @@ struct s_driver
 	virtual void stop();
 	virtual void function_10();
 	virtual void send(s_packet *packet, void *data, dword size);
-	virtual void send_ready();
+	virtual long send_ready();
 	virtual void set_mac(const s_mac *mac, const s_mac *old);
 	virtual void flush();
 	dword magic;                  // 0x4
@@ -576,6 +576,7 @@ struct s_wire_name                // a name as it stands in a message: size and 
 {
 	byte labels[256];
 
+	s_wire_name() { labels[0] = 0; }
 	long function_3d6b06(const char *name);
 	const byte *function_3d6b8c(const void *message, const byte *end, const byte *from);
 	dword function_3d6c63();
@@ -784,10 +785,10 @@ struct s_heap_block               // 32 bytes, the unit of the heap; a block is 
 // the network adapter; the functions behind the table are 3d6660, 3d6671, 3d66b3, 3d603f
 struct s_adapter
 {
-	virtual void function_3d6660();
-	virtual void function_3d6671();
+	virtual void function_3d6660(s_packet *packet);
+	virtual void function_3d6671(dword flags, void *data, word size, dword type);
 	virtual void function_3d66b3();
-	virtual void function_3d603f();
+	virtual dword function_3d603f(void *out);
 };
 // @symbol ??_7s_adapter@@6B@ 0x43b8f0
 
@@ -1070,7 +1071,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3d5ebe();
 	byte function_3d5f3c();
 	void function_3d5f55(long, long first);
-	void function_3d5fdb();
+	long function_3d5fdb();
 	void function_3d607a();
 	void function_3d61d3();
 	void function_3d62a0(s_packet *packet);
@@ -1185,6 +1186,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 };
 
 extern c_stack *data_48481c;
+extern KINTERRUPT data_484850;    // of the network chip
 extern long data_484818;          // taken while the stack is started or stopped
 
 extern "C"
@@ -1207,6 +1209,7 @@ long __stdcall function_3d007c(const s_attribute *attribute, dword size);
 const s_attribute *__stdcall function_3d00b4(const s_attribute *attribute, dword size, word type);
 dword __stdcall function_3dfe90(dword sum, const void *data, dword size);
 dword __stdcall function_3dcff4(const int64 *difference);
+long __stdcall ExQueryNonVolatileSetting_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);
 void __stdcall function_2d6426(dword milliseconds);
 HANDLE __stdcall function_3cf8ae();
 long __stdcall function_3cf8fc(HANDLE disk);
