@@ -397,9 +397,12 @@ push_dword *__stdcall function_400750(push_dword *push, dword sources)
 	dword base_method = 0xc0a10, factor_method = 0xc03a8, alpha_method = 0x403b4;
 	for (;;)
 	{
-		float red = (float)(color >> 16 & 0xff) * 0.003921569f;
-		float green = (float)(color >> 8 & 0xff) * 0.003921569f;
-		float blue = (float)(color & 0xff) * 0.003921569f;
+		float red = (float)(color >> 16 & 0xff);
+		float green = (float)(color >> 8 & 0xff);
+		float blue = (float)(color & 0xff);
+		red *= 0.003921569f;
+		green *= 0.003921569f;
+		blue *= 0.003921569f;
 		float factor_red, factor_green, factor_blue;
 		if (sources & 0xc)
 		{
@@ -415,14 +418,21 @@ push_dword *__stdcall function_400750(push_dword *push, dword sources)
 			red = red * material->ambient[0];
 			green = green * material->ambient[1];
 			blue = blue * material->ambient[2];
-			factor_red = factor_green = factor_blue = 1.0f;
+			factor_red = 1.0f;
+			factor_green = 1.0f;
+			factor_blue = 1.0f;
 		}
 		else
 		{
-			red = red * material->ambient[0] + material->emissive[0];
-			green = green * material->ambient[1] + material->emissive[1];
-			blue = blue * material->ambient[2] + material->emissive[2];
-			factor_red = factor_green = factor_blue = 0.0f;
+			red = red * material->ambient[0];
+			green = green * material->ambient[1];
+			blue = blue * material->ambient[2];
+			red += material->emissive[0];
+			green += material->emissive[1];
+			blue += material->emissive[2];
+			factor_red = 0.0f;
+			factor_green = 0.0f;
+			factor_blue = 0.0f;
 		}
 		((dword *)push)[0] = base_method;
 		((float *)push)[1] = red;
@@ -437,9 +447,9 @@ push_dword *__stdcall function_400750(push_dword *push, dword sources)
 		push += 10;
 		if (sides-- == 0)
 			break;
+		sources >>= 8;
 		material = materials_of(data_407488) + 1;
 		color = data_407498[114];
-		sources >>= 8;
 		base_method = 0xc17a0;
 		factor_method = 0xc17b0;
 		alpha_method = 0x417ac;

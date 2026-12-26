@@ -60,7 +60,10 @@ HRESULT wmavGetPCMWrap(s_wmav_decoder *decoder, dword *samples, short *out, dwor
 			if (used > 0)
 			{
 				if (decoder->sample_count < used)
-					goto fail;
+				{
+					result = WMAV_FAIL;
+					goto done;
+				}
 				result = prvSetupOLAMusicOutput(decoder, (word)decoder->sample_count, used);
 				if (result < 0)
 					goto done;

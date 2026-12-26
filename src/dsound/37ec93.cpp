@@ -573,15 +573,16 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 {
 	c_irql_level level;
 	s_list *entry;
-	s_list *done = &finished;
+	s_list *from = list;
+	list = &finished;
 	level.function_379c90();
-	if (done == list)
+	if (list == from)
 	{
 		while (true)
 		{
-			entry = function_37f3ec(&free, list);
+			entry = function_37f3ec(&free, from);
 			level.function_379cb2();
-			if (entry == list)
+			if (entry == from)
 				break;
 			function_37f850((s_stream_packet *)entry, status);
 			level.function_379c90();
@@ -589,7 +590,7 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	}
 	else
 	{
-		while ((entry = function_37f3ec(done, list)) != list)
+		while ((entry = function_37f3ec(list, from)) != from)
 			((s_stream_packet *)entry)->status = status;
 		level.function_379cb2();
 	}

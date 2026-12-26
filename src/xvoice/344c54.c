@@ -522,12 +522,10 @@ HRESULT prvExcDecSpeechFrameHeader(s_wmav_decoder *decoder)
 HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 {
 	short half = decoder->field_a >> 1;
-	short code;
-	short more;
-	short index;
-	long flag = 1;
-	short centers[11], starts[11];
-	short i, count, position, center;
+	short code, more, index;
+	word flag;
+	short starts[11], centers[11];
+	short position, center, count, i;
 	short width;
 	word step;
 	int shorter;
@@ -536,20 +534,20 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 	HRESULT result;
 	short *numbers;
 
-	result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &code, 0, 0x3f, flag);
+	result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &code, 0, 0x3f, 1);
 	if (result)
 		return result;
-	if (code < 54)
-	{
-		index = code;
+	index = code;
+	if (index < 54)
 		flag = 0;
-	}
 	else
+		flag = 1;
+	if (flag)
 	{
 		result = prvExtractVectorBits(decoder->field_8c, &decoder->field_98, decoder->field_94, &more, 0, 3, 1);
 		if (result)
 			return result;
-		index = more + code * 4 - 54 * 4 + 54;
+		index = code * 4 + more - 162;
 	}
 	decoder->field_1ec = flag;
 	decoder->field_1ea = data_430058[index];
@@ -558,27 +556,27 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 		decoder->field_1ee = 16;
 	else
 		decoder->field_1ee = 24;
-	for (i = 0; i < 11; i++)
-		starts[i] = -255;
-	for (i = 0; i < 11; i++)
-		centers[i] = -255;
+	for (count = 0; count < 11; count++)
+		starts[count] = -255;
+	for (count = 0; count < 11; count++)
+		centers[count] = -255;
 	count = 0;
 	width = decoder->field_1ee;
 	position = decoder->field_1ea;
-	while (position < decoder->field_a + width / 2)
+	for (; position < decoder->field_a + width / 2; count++)
 	{
 		if (count >= 11)
 			return WMAV_FAIL;
 		starts[count] = position - width / 2;
 		centers[count] = position;
 		part = MIN(MAX(position / half, 0), 1);
-		position = position + decoder->field_1c6[part];
-		count++;
+		position += decoder->field_1c6[part];
 	}
 	numbers = (short *)&decoder->field_1f0;
-	numbers[0] = numbers[1] = 0;
+	numbers[1] = 0;
+	numbers[0] = 0;
 	decoder->field_1f4 = decoder->field_1f6 = -255;
-	second_found = first_moves = second_moves = first_found = 0;
+	first_moves = second_moves = first_found = second_found = 0;
 	for (i = 0; i < 11; i++)
 	{
 		center = centers[i];
@@ -605,10 +603,16 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 			}
 		}
 	}
-	if (decoder->field_1f4 != -255 && first_moves == 1)
+	center = numbers[2];
+	if (center != -255 && first_moves == 1)
 	{
-		while (decoder->field_1f4 - (step = decoder->field_1c6[0]) + width - 1 >= 0)
-			decoder->field_1f4 -= step;
+		if (center - decoder->field_1c6[0] + width - 1 >= 0)
+			do
+			{
+				numbers[2] -= decoder->field_1c6[0];
+				center = numbers[2];
+			}
+			while (decoder->field_1f4 - decoder->field_1c6[0] + width - 1 >= 0);
 	}
 	if (decoder->field_1f6 != -255 && second_moves == 1)
 	{

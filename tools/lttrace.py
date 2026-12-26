@@ -1,6 +1,7 @@
 """Looks into the code generator while the linker runs it (libraries with link-time code generation; probes: localtools/h2m/trace.py).
   lttrace.py MAIN order             the order in which the functions are compiled
   lttrace.py MAIN VA [-v]           register allocation of one function: priorities, ties, picks, scratch cursor
+  lttrace.py MAIN VA split          the same with the reason of each pick (score terms, splits)
   lttrace.py MAIN VA frame          frame slots
 MAIN is the `@ltcg` source; the names left open are those of its last link (./xl q MAIN first)."""
 import json, os, re, subprocess, sys, tempfile, shutil
@@ -76,7 +77,11 @@ def main():
             gates = []
         return link(a[0], gates + list(cfg_lines) + [p.line() for p in probes])
     T.compile_traced = traced
-    if 'frame' in a:
+    if 'split' in a:
+        from h2m import trace_split as TS
+        TS.compile_traced = traced
+        TS.split_trace(a[0], seq[k], '-v' in a)
+    elif 'frame' in a:
         T.frame_trace(a[0], seq[k])
     else:
         T.color_trace(a[0], seq[k], '-v' in a)

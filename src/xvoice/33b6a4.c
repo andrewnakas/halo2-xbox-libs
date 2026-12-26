@@ -143,7 +143,9 @@ HRESULT prvCheckWMAFlushMode(s_wmav_decoder *decoder)
 	{
 		used = decoder->bits_used;
 		stream = decoder->stream;
-		if (prvUpdateBitStreamParamByBitsUsed(&stream, &used) == 0 && decoder->bits_used == used)
+		if (prvUpdateBitStreamParamByBitsUsed(&stream, &used) != 0)
+			return WMAV_FAIL;
+		if (used == decoder->bits_used)
 		{
 			decoder->stream.left = stream.left;
 			if (decoder->field_58 > 0)
@@ -158,6 +160,8 @@ HRESULT prvCheckWMAFlushMode(s_wmav_decoder *decoder)
 			}
 			return WMAV_OK;
 		}
+		if (used > decoder->bits_used)
+			return WMAV_FAIL;
 	}
 	return WMAV_FAIL;
 }

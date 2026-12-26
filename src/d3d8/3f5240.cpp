@@ -647,34 +647,28 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 		float x = device->field_96c;
 		float y = device->field_970;
 		mode = data_407700;
-		width = function_3fcf00((float)device->front_buffer->width() * x + 0.5f);
-		height = function_3fcf00((float)device->front_buffer->height() * y + 0.5f);
+		dword columns = function_3fcf00((float)device->front_buffer->width() * x + 0.5f);
+		dword rows = function_3fcf00((float)device->front_buffer->height() * y + 0.5f);
 		scale_x = x;
 		scale_y = y;
-		if (width >= device->back_buffer->width())
-			width = device->back_buffer->width();
-		if (height >= device->back_buffer->height())
-			height = device->back_buffer->height();
+		width = MINIMUM(columns, device->back_buffer->width());
+		height = MINIMUM(rows, device->back_buffer->height());
 	}
 	else
 	{
 		scale_x = 1.0f;
 		scale_y = 1.0f;
 		mode = data_407704;
-		s_surface *target = device->render_target;
-		dword w = target->width();
-		dword h = target->height();
-		width = w;
-		height = h;
+		width = device->render_target->width();
+		height = device->render_target->height();
 	}
 	dword format = device->field_1a0c;
-	dword columns = width, rows = height;
-	device->flags &= ~0x8000;
-#define width columns
-#define height rows
+	dword flags = device->flags;
+	flags &= ~0x8000;
+	device->flags = flags;
 	if (mode != 0 && !(format & 0x200))
 	{
-		device->flags |= 0x8000;
+		device->flags = flags | 0x8000;
 		scale_x *= 0.5f;
 		width = (width + 1) >> 1;
 		if (mode == 2)
@@ -691,9 +685,9 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 	device->field_954 = width;
 	device->field_958 = height;
 	float scale = scale_x < scale_y ? scale_x : scale_y;
-	push_dword *push = begin_push(device);
-	push_1(push, 0x40208, format);
-	push += 2;
+	push_dword *start = begin_push(device);
+	push_1(start, 0x40208, format);
+	push_dword *push = start + 2;
 	if (device->field_964 != scale)
 	{
 		device->field_964 = scale;

@@ -572,6 +572,7 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 			{
 				other_pitch = sub[0].candidates[last_best];
 				other_value = sub[0].candidate_values[last_best];
+				goto done;
 			}
 		}
 		else
@@ -603,6 +604,7 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 					{
 						other_pitch = pitch;
 						other_value = value;
+						goto done;
 					}
 				}
 			}
@@ -654,6 +656,7 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 					{
 						other_pitch = pitch;
 						other_value = value;
+						goto done;
 					}
 				}
 			}
@@ -763,6 +766,7 @@ void dspPitchSmooth(s_wmav_encoder *encoder, s_wmav_sub_pcp *sub)
 			other_value = sub[0].candidate_values[second];
 		}
 	}
+done:
 	result = pitch;
 	result_value = value;
 	if (other_pitch < pitch && dspMultiCheck(pitch, other_pitch) < 0.1f)

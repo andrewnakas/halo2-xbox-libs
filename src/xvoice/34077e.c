@@ -48,13 +48,14 @@ void prvUpdatePRNGSeed(word *seed);
 
 void function_34077e(s_wmav_encoder *encoder)
 {
-	int samples = encoder->field_9244;
-	int superframe = encoder->field_4620;
+	int count = 0;
 	int part = encoder->field_e / encoder->field_14;
+	int superframe = encoder->field_4620;
 	int first = encoder->field_38;
 	int end = encoder->field_3c;
-	int count = 0;
+	int samples = encoder->field_9244;
 	int i;
+	int last;
 
 	if (encoder->field_24 == 3)
 	{
@@ -82,34 +83,29 @@ void function_34077e(s_wmav_encoder *encoder)
 	encoder->superframes[0].type = 1;
 	encoder->superframes[0].field_10 = -1;
 	encoder->superframes[0].field_14 = 0;
-	while (first < encoder->field_4740)
+	if (first < encoder->field_4740)
 	{
-		if (first + part * 4 + samples > encoder->input_size - encoder->history)
-			break;
-		end += samples;
-		first += samples;
-		encoder->superframes[count].field_8 = first - samples;
-		encoder->superframes[count + 1].field_4 = first;
-		encoder->superframes[count + 1].field_8 = end;
-		encoder->superframes[count].field_c = samples;
-		encoder->superframes[count].field_18 = -1;
-		encoder->superframes[count + 1].field_18 = -2;
-		if (encoder->superframes[count].field_c + encoder->superframes[count].field_4 > encoder->field_4740)
-			encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
-		if (encoder->superframes[count].field_c == 0)
+		do
 		{
-			encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
+			if (first + samples + part * 4 > (encoder->input_size - encoder->history))
+				break;
+			end += samples, first += samples;
+			encoder->superframes[count].field_8 = first - samples;
+			encoder->superframes[count + 1].field_4 = first;
+			encoder->superframes[count + 1].field_8 = end;
+			encoder->superframes[count].field_c = samples;
+			encoder->superframes[count].field_18 = -1;
+			encoder->superframes[count + 1].field_18 = -2;
+			if (encoder->superframes[count].field_4 + encoder->superframes[count].field_c > encoder->field_4740)
+				encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
+			if (encoder->superframes[count].field_c != 0)
+				count += 1;
+			else
+				encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
 			encoder->superframes[count].type = 1;
 			encoder->superframes[count].field_10 = -1;
 			encoder->superframes[count].field_14 = 0;
-		}
-		else
-		{
-			count++;
-			encoder->superframes[count].type = 1;
-			encoder->superframes[count].field_10 = -1;
-			encoder->superframes[count].field_14 = 0;
-		}
+		} while (first < encoder->field_4740);
 	}
 	encoder->field_4614 = 0;
 	while (encoder->superframes[encoder->field_4614].field_4 < (encoder->field_18 + 1) * superframe && encoder->field_4614 < count)

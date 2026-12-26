@@ -243,16 +243,21 @@ HRESULT c_hardware::function_3840c1()
 		if (SUCCEEDED(result))
 			effects->function_37e1b4();
 	}
+	dword value;
 	u_control control;
 	APU(0x3fffc) = 1;
 	control.field_0_3 = 0;
 	control.field_0_0 = 1;
 	APU(0x3ff10) = control.value;
 	APU(0x3ff14) = 0xff;
-	APU(0x302c) = APU(0x3024);
-	APU(0x303c) = APU(0x3034);
-	APU(0x304c) = APU(0x3044);
-	APU(0x305c) = APU(0x3054);
+	value = APU(0x3024);
+	APU(0x302c) = value;
+	value = APU(0x3034);
+	APU(0x303c) = value;
+	value = APU(0x3044);
+	APU(0x304c) = value;
+	value = APU(0x3054);
+	APU(0x305c) = value;
 	APU(0x3fffc) = 3;
 	return result;
 }

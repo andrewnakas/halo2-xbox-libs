@@ -1,0 +1,73 @@
+long c_stack::function_3df3b2(s_socket *socket, s_send_request *request, long flags)
+{
+const s_address *to = request->address;
+s_ip_address address;
+word port;
+s_route **route;
+if (to != 0) {
+address.value = to->address;
+port = to->port;
+route = 0;
+} else {
+address = socket->remote_address;
+port = socket->remote_port;
+route = (s_route **)&socket->field_4c;
+}
+if (function_3d1664(address.value) != 0) return NET_ERROR(0x2751);
+dword split = (socket->flags >> 2) & 1;
+dword start = 0;
+dword size = request->size;
+dword open_size = 0;
+struct { dword title_id, version; } title;
+if (split) {
+word secret_size;
+if (size < 2) return NET_ERROR(0x2738);
+function_3cd6ae(request->buffers, request->buffer_count, start, (char *)&secret_size, 2);
+if ((dword)secret_size + 2 > size) return NET_ERROR(0x2738);
+start = 2;
+open_size = size - (secret_size + 2);
+size = secret_size;
+}
+if (q_net(address))
+flags |= 6 + (split != 0);
+else if (address.value == 0xffffffff) {
+if (socket->flags & 0x2000000) { flags |= 3; flags |= 0x10000000; }
+else { const s_certificate *certificate = *(const s_certificate **)0x10118;
+title.title_id = certificate->title_id;
+title.version = certificate->version;
+flags |= 7;
+open_size = 8; }
+} else {
+flags |= 3;
+if (socket->flags & 0x2000000) flags |= 0x10000000;
+}
+if (address.value != 0 && (address.value & 0xff) == 0) { if (size + open_size > 0x518) return NET_ERROR(0x2738); } else { if (open_size + size > 0x554) return NET_ERROR(0x2738); }
+if (((dword)flags & 7) >= 6)
+flags |= function_3d04b9(socket->port, port) << 16;
+else if (split) {
+start = 0;
+open_size = 0;
+size = request->size;
+}
+s_packet *packet = function_3d0732('nTEN', flags, size, open_size, sizeof(s_packet), &c_stack::function_3df850);
+if (packet == 0) return NET_ERROR(k_error_no_buffers);
+packet->data_size = request->size;
+packet->socket = socket;
+packet->references = 2;
+packet->function_3d040e(socket->port, port);
+if (size > 0)
+function_3cd6ae(request->buffers, request->buffer_count, start, (char *)packet->function_3d0501(), size);
+if (open_size > 0) {
+if (address.value == 0xffffffff)
+{ void *q = packet->function_3d0542(); memcpy(q, &title, open_size); }
+else
+function_3cd6ae(request->buffers, request->buffer_count, size + start, (char *)packet->function_3d0542(), open_size);
+}
+s_irql irql;
+irql.raise();
+socket->sending_size += request->size;
+LINK_INSERT_LAST(&socket->sending, &packet->link);
+function_3d409b(packet, address, 0x11, route);
+irql.lower();
+return 0;
+}

@@ -366,7 +366,7 @@ void s_miniport::function_4024d6(dword channel)
 	REGISTER(registers, 0x3260) = READ(context, 0x28);
 	REGISTER(registers, 0x326c) = READ(context, 0x2c);
 	REGISTER(registers, 0x324c) = READ(context, 0x30);
-	if ((field_104 & bit) && channel != 1)
+	if ((field_104 & (1 << channel)) && channel != 1)
 		REGISTER(registers, 0x3220) = 1;
 	REGISTER(registers, 0x204c) = 0x1fffff;
 	REGISTER(registers, 0x3250) = c;
@@ -382,7 +382,7 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 	REGISTER(registers, 0x2500) = 0;
 	for (i = 0; i < 0xdfc; i++)
 		((volatile dword *)registers)[field_108[1] * 4 + 0x1c0000 + i] = 0;
-	((volatile dword *)registers)[*(dword *)((byte *)this + 0x140) * 4 + 0x1c0000 + channel] = field_108[1];
+	set_register(&((volatile dword *)registers)[*(dword *)((byte *)this + 0x140) * 4 + 0x1c0000 + channel], field_108[1]);
 	unknown_138[channel] = field_108[1];
 	dword place = channel * 64 + field_128;
 	for (i = 0; i < 16; i++)
@@ -423,7 +423,7 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 	REGISTER(registers, 0x3250) = 1;
 	REGISTER(registers, 0x3200) = 1;
 	REGISTER(registers, 0x2500) = 1;
-	field_108[0] |= bit;
+	field_108[0] |= 1 << channel;
 }
 
 // enters an object in the table of handles

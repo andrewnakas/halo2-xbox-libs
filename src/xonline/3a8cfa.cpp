@@ -642,7 +642,6 @@ HRESULT c_client::function_3a9407(s_pending *pending)
 HRESULT c_client::function_3a94b5(s_pending *pending)
 {
 	HRESULT result;
-	qword uploaded;
 	dword size;
 	s_send_reply *data;
 	dword status;
@@ -692,93 +691,95 @@ bad:
 		{
 			s_file *file = &pending->context->files[pending->context->file_count - 1];
 			result = function_3b065b(file->task);
-			if (result == 0)
-				goto done;
-			s_attribute *attribute = &pending->context->attributes.items[file->index].attribute;
-			s_file_info *info = (s_file_info *)(pending->context->data + attribute->offset);
-			if (info->size == 0)
+			if (result != 0)
 			{
-				s_send_body *body;
-				if (pending->run != &c_client::function_3a94b5)
-					body = (s_send_body *)(pending->post.data + pending->post.info_size);
-				else
-					body = (s_send_body *)pending->data;
-				s_attributes *attributes = (s_attributes *)&body->users[body->user_count];
-				info = (s_file_info *)((byte *)&attributes->items[attributes->count] + attribute->offset);
-				uploaded = 0;
-				function_3acec8(file->task, 0, 0, &uploaded);
-				info->size = (dword)uploaded;
-				pending->total += uploaded;
-			}
-			else
-				uploaded = info->size;
-			function_3b0670(file->task);
-			file->task = 0;
-			if (FAILED(result))
-				goto finished;
-			pending->context->uploaded += uploaded;
-			pending->context->file_count--;
-			if (pending->context->file_count > 0)
-			{
-				qword time;
-				wchar name[0x100];
-				file--;
-				info = (s_file_info *)(pending->context->data + pending->context->attributes.items[file->index].attribute.offset);
-				MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-				function_3a84d8(pending->context->minutes, &time);
+				qword uploaded;
+				s_attribute *attribute = &pending->context->attributes.items[file->index].attribute;
+				s_file_info *info = (s_file_info *)(pending->context->data + attribute->offset);
 				if (info->size == 0)
-					result = function_3aca10(2, pending->user, name, time, file->path, 0x40000000, pending->event, &file->task);
+				{
+					s_send_body *body;
+					if (pending->run != &c_client::function_3a94b5)
+						body = (s_send_body *)(pending->post.data + pending->post.info_size);
+					else
+						body = (s_send_body *)pending->data;
+					s_attributes *attributes = (s_attributes *)&body->users[body->user_count];
+					info = (s_file_info *)((byte *)&attributes->items[attributes->count] + attribute->offset);
+					uploaded = 0;
+					function_3acec8(file->task, 0, 0, &uploaded);
+					info->size = (dword)uploaded;
+					pending->total += uploaded;
+				}
 				else
-					result = function_3acd01(2, pending->user, name, time, file->data, info->size, 0x40000000, pending->event, &file->task);
+					uploaded = info->size;
+				function_3b0670(file->task);
+				file->task = 0;
 				if (FAILED(result))
 					goto finished;
-				goto sent;
-			}
-			{
-				long field_0, field_4;
-				const char *url;
-				byte *body = pending->data;
-				dword body_size, reply_size;
-				byte *reply;
-				if (pending->run == &c_client::function_3a94b5)
+				pending->context->uploaded += uploaded;
+				pending->context->file_count--;
+				if (pending->context->file_count > 0)
 				{
-					s_send_body *send = (s_send_body *)body;
-					field_0 = 0x12;
-					field_4 = 1;
-					url = "/xpnfront/xmessaging.srf";
-					body_size = send->attributes_size + send->user_count * 8 + 0x4e;
-					reply = body + body_size;
-					reply_size = send->user_count * 12 + 0x126;
+					qword time;
+					wchar name[0x100];
+					file--;
+					info = (s_file_info *)(pending->context->data + pending->context->attributes.items[file->index].attribute.offset);
+					MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
+					function_3a84d8(pending->context->minutes, &time);
+					if (info->size == 0)
+						result = function_3aca10(2, pending->user, name, time, file->path, 0x40000000, pending->event, &file->task);
+					else
+						result = function_3acd01(2, pending->user, name, time, file->data, info->size, 0x40000000, pending->event, &file->task);
+					if (FAILED(result))
+						goto finished;
+					goto sent;
 				}
-				else
 				{
-					s_post *post = (s_post *)body;
-					field_0 = post->field_0;
-					field_4 = post->field_4;
-					url = post->url;
-					body = post->data + post->info_size;
-					body_size = post->body_size;
-					reply_size = post->reply_size;
-					reply = body + body_size;
-				}
-				result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
-				if (FAILED(result))
-				{
+					long field_0, field_4;
+					const char *url;
+					byte *body = pending->data;
+					dword body_size, reply_size;
+					byte *reply;
+					if (pending->run == &c_client::function_3a94b5)
+					{
+						s_send_body *send = (s_send_body *)body;
+						field_0 = 0x12;
+						field_4 = 1;
+						url = "/xpnfront/xmessaging.srf";
+						body_size = send->attributes_size + send->user_count * 8 + 0x4e;
+						reply = body + body_size;
+						reply_size = send->user_count * 12 + 0x126;
+					}
+					else
+					{
+						s_post *post = (s_post *)body;
+						field_0 = post->field_0;
+						field_4 = post->field_4;
+						url = post->url;
+						body = post->data + post->info_size;
+						body_size = post->body_size;
+						reply_size = post->reply_size;
+						reply = body + body_size;
+					}
+					result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
+					if (FAILED(result))
+					{
 finished:
-					release_context(pending);
-					pending->request.result = result;
-					pending->state = 2;
-					return result;
-				}
-				else
-				{
-					pending->request_open = 1;
-					pending->state = 1;
+						release_context(pending);
+						pending->request.result = result;
+						pending->state = 2;
+						return result;
+					}
+					else
+					{
+						pending->request_open = 1;
+						pending->state = 1;
 sent:
-					result = 0;
+						result = 0;
+					}
 				}
-				break;
 			}
+			break;
 		}
 	case 2:
 		result = pending->request.result;

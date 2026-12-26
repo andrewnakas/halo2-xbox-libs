@@ -151,7 +151,7 @@
 002d3861,matched,0,src/xapilib/2d30d5.cpp
 002d38f0,near,32,src/xapilib/2d30d5.cpp
 002d3cee,matched,0,src/xapilib/2d30d5.cpp
-002d3d1d,near,17,src/xapilib/2d30d5.cpp
+002d3d1d,matched,0,src/xapilib/2d30d5.cpp
 002d3e3b,matched,0,src/xapilib/2d30d5.cpp
 002d3fc2,matched,0,src/xapilib/2d30d5.cpp
 002d426c,matched,0,src/xapilib/2d30d5.cpp
@@ -1085,7 +1085,7 @@
 0033995a,matched,0,src/xvoice/338e15.c
 00339a62,matched,0,src/xvoice/338e15.c
 00339e42,matched,0,src/xvoice/338e15.c
-0033a289,near,1,src/xvoice/33a289.c
+0033a289,matched,0,src/xvoice/33a289.c
 0033a4da,matched,0,src/xvoice/33a289.c
 0033a5eb,matched,0,src/xvoice/33a289.c
 0033a75a,matched,0,src/xvoice/33a289.c
@@ -1106,7 +1106,7 @@
 0033b6a4,matched,0,src/xvoice/33b6a4.c
 0033b7a7,matched,0,src/xvoice/33b6a4.c
 0033b82e,matched,0,src/xvoice/33b6a4.c
-0033b88c,near,1,src/xvoice/33b6a4.c
+0033b88c,matched,0,src/xvoice/33b6a4.c
 0033b912,matched,0,src/xvoice/33b6a4.c
 0033b9cd,matched,0,src/xvoice/33b6a4.c
 0033babe,matched,0,src/xvoice/33b6a4.c
@@ -1186,7 +1186,7 @@
 0033fe5c,matched,0,src/xvoice/33f3aa.c
 0033ff42,matched,0,src/xvoice/33f3aa.c
 0033ffbb,matched,0,src/xvoice/33f3aa.c
-0034077e,near,135,src/xvoice/34077e.c
+0034077e,near,118,src/xvoice/34077e.c
 003409e7,matched,0,src/xvoice/34077e.c
 00340de2,matched,0,src/xvoice/34077e.c
 00340efa,matched,0,src/xvoice/34077e.c
@@ -1238,7 +1238,7 @@
 0034388b,matched,0,src/xvoice/343193.c
 00343aab,matched,0,src/xvoice/343193.c
 003440cd,matched,0,src/xvoice/343193.c
-0034434a,near,57,src/xvoice/343193.c
+0034434a,matched,0,src/xvoice/343193.c
 00344c54,matched,0,src/xvoice/344c54.c
 00344ef5,matched,0,src/xvoice/344c54.c
 003452b4,matched,0,src/xvoice/344c54.c
@@ -1250,7 +1250,7 @@
 0034559a,matched,0,src/xvoice/344c54.c
 00345625,matched,0,src/xvoice/344c54.c
 0034592f,matched,0,src/xvoice/344c54.c
-003459f0,near,11,src/xvoice/344c54.c
+003459f0,matched,0,src/xvoice/344c54.c
 00345cce,matched,0,src/xvoice/344c54.c
 00345e2c,matched,0,src/xvoice/344c54.c
 00345f20,matched,0,src/xvoice/344c54.c
@@ -3253,7 +3253,7 @@
 0037f925,matched,0,src/dsound/37ec93.cpp
 0037f9d0,matched,0,src/dsound/37ec93.cpp
 0037fa09,matched,0,src/dsound/37ec93.cpp
-0037fa70,near,2,src/dsound/37ec93.cpp
+0037fa70,matched,0,src/dsound/37ec93.cpp
 0037fae6,matched,0,src/dsound/37ec93.cpp
 0037fb0e,matched,0,src/dsound/37ec93.cpp
 0037fb3b,matched,0,src/dsound/37ec93.cpp
@@ -3384,7 +3384,7 @@
 00383ef2,matched,0,src/dsound/383c2c.cpp
 00383f1f,matched,0,src/dsound/383c2c.cpp
 00383fee,matched,0,src/dsound/383c2c.cpp
-003840c1,near,9,src/dsound/383c2c.cpp
+003840c1,matched,0,src/dsound/383c2c.cpp
 00384200,matched,0,src/dsound/383c2c.cpp
 003843a4,matched,0,src/dsound/383c2c.cpp
 0038445d,matched,0,src/dsound/383c2c.cpp
@@ -3767,7 +3767,7 @@
 003a9299,matched,0,src/xonline/3a8cfa.cpp
 003a936e,matched,0,src/xonline/3a8cfa.cpp
 003a9407,matched,0,src/xonline/3a8cfa.cpp
-003a94b5,near,7,src/xonline/3a8cfa.cpp
+003a94b5,matched,0,src/xonline/3a8cfa.cpp
 003a987c,matched,0,src/xonline/3a8cfa.cpp
 003a9881,matched,0,src/xonline/3a8cfa.cpp
 003a98e8,matched,0,src/xonline/3a8cfa.cpp
@@ -5258,7 +5258,7 @@
 003f6390,matched,0,src/d3d8/d3d8.cpp
 003f63f0,matched,0,src/d3d8/d3d8.cpp
 003f6440,matched,0,src/d3d8/d3d8.cpp
-003f6520,near,69,src/d3d8/d3d8.cpp
+003f6520,near,124,src/d3d8/d3d8.cpp
 003f6840,matched,0,src/d3d8/3f6840.cpp
 003f6980,matched,0,src/d3d8/d3d8.cpp
 003f6ac0,matched,0,src/d3d8/d3d8.cpp
@@ -5301,7 +5301,7 @@
 003f8d20,matched,0,src/d3d8/d3d8.cpp
 003f8f60,matched,0,src/d3d8/d3d8.cpp
 003f90f0,matched,0,src/d3d8/d3d8.cpp
-003f91d0,near,64,src/d3d8/d3d8.cpp
+003f91d0,near,33,src/d3d8/d3d8.cpp
 003f9450,matched,0,src/d3d8/d3d8.cpp
 003f94a0,matched,0,src/d3d8/d3d8.cpp
 003f9580,matched,0,src/d3d8/d3d8.cpp
@@ -5314,8 +5314,8 @@
 003f9d00,matched,0,src/d3d8/d3d8.cpp
 003f9df0,matched,0,src/d3d8/d3d8.cpp
 003f9f00,matched,0,src/d3d8/d3d8.cpp
-003f9fc0,near,171,src/d3d8/d3d8.cpp
-003fa3d0,near,58,src/d3d8/d3d8.cpp
+003f9fc0,near,165,src/d3d8/d3d8.cpp
+003fa3d0,matched,0,src/d3d8/d3d8.cpp
 003fa5e0,near,8,src/d3d8/d3d8.cpp
 003fa680,near,3,src/d3d8/d3d8.cpp
 003fa750,matched,0,src/d3d8/d3d8.cpp
@@ -5412,7 +5412,7 @@
 004001f0,near,193,src/d3d8/4001f0.cpp
 004005c0,matched,0,src/d3d8/3ff920.cpp
 00400660,matched,0,src/d3d8/d3d8.cpp
-00400750,near,44,src/d3d8/d3d8.cpp
+00400750,near,4,src/d3d8/d3d8.cpp
 00400900,near,8,src/d3d8/d3d8.cpp
 00400a20,near,162,src/d3d8/d3d8.cpp
 00400d90,near,42,src/d3d8/d3d8.cpp
@@ -5433,14 +5433,14 @@
 004022f7,matched,0,src/d3d8/d3d8.cpp
 00402418,matched,0,src/d3d8/401c33.cpp
 00402451,matched,0,src/d3d8/d3d8.cpp
-004024d6,near,33,src/d3d8/d3d8.cpp
-004026ce,near,35,src/d3d8/d3d8.cpp
+004024d6,matched,0,src/d3d8/d3d8.cpp
+004026ce,matched,0,src/d3d8/d3d8.cpp
 00402868,matched,0,src/d3d8/d3d8.cpp
 00402898,matched,0,src/d3d8/401c33.cpp
 00403280,near,6,src/d3d8/d3d8.cpp
 00403320,matched,0,src/d3d8/403280.cpp
 00403360,near,17,src/d3d8/403280.cpp
-00403400,near,547,src/d3d8/d3d8.cpp
+00403400,near,541,src/d3d8/d3d8.cpp
 00408940,matched,0,src/xpp/4086c0.cpp
 00408a4c,matched,0,src/xpp/4086c0.cpp
 00408c57,matched,0,src/xpp/4086c0_b.cpp

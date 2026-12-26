@@ -80,8 +80,9 @@ void __stdcall function_3f91d0(s_saved_state *saved)
 		{
 			for (int i = 0; i < 57; i++)
 			{
+				dword value = saved->pixel_states[i];
 				if (saved->pixel_shader->definition[8] != 0 || saved->pixel_shader->definition[9] != 0 || i < 8 || i > 9)
-					set_render_state(i, saved->pixel_states[i]);
+					set_render_state(i, value);
 			}
 			set_render_state(136, saved->field_c);
 		}
@@ -617,13 +618,19 @@ void __stdcall function_3fa3d0(s_pixel_shader *shader)
 	push[9] = 0x800a60;
 	memcpy((dword *)push + 10, definition + 10, 32 * 4);
 	push_1(push + 42, 0x417f8, definition[42]);
-	push_2(push + 44, 0x81e20, definition[43], definition[44]);
+	push[44] = 0x81e20;
+	push[45] = definition[43];
+	push[46] = definition[44];
 	push[47] = 0x241e40;
 	memcpy((dword *)push + 48, definition + 45, 9 * 4);
-	push_2(push + 57, 0x81e74, definition[55], definition[56]);
+	push[57] = 0x81e74;
+	push[58] = definition[55];
+	push[59] = definition[56];
 	if (device->field_788 != 0)
 	{
-		push_2(push + 60, 0x80288, definition[8], definition[9]);
+		push[60] = 0x80288;
+		push[61] = definition[8];
+		push[62] = definition[9];
 		device->put = push + 63;
 	}
 	else

@@ -2,7 +2,7 @@
   ltvar.py MAIN FILE VA[,VA...] SPEC [N] [JOBS]     SPEC: Python with SLOTS=[(old,[new,..]),..]; all combinations; or TEXTS=[(name,text),..]
 MAIN is the `@ltcg` source, FILE one of its `@with` sources (or MAIN itself). Prints wrong rows of each VA and the number of matches of the
 whole link; `-w` writes the best one if it is better than the source and loses nothing."""
-import itertools, os, random, shutil, sys, tempfile
+import difflib, itertools, os, random, re, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from concurrent.futures import ProcessPoolExecutor
 import xl, ltcg
@@ -26,7 +26,7 @@ def score(main, name, text, vas):
             return None, msg[:300]
         R = ltcg.LtcgReferee(img, mt, stubs)
         F = R.functions()
-        good, rows = 0, {}
+        good, rows, shapes = 0, {}, {}
         ok = set()
         for v, (n, a) in F.items():
             r = R.function(dict(name=n), a, v)
@@ -38,11 +38,34 @@ def score(main, name, text, vas):
             elif v in F:
                 n, a = F[v]
                 rows[v] = xl.side(R, dict(name=n), a, R, v, limit=1)[0] or 1
+                if SHAPE:
+                    shapes[v] = shape(R, dict(name=n), a, v)
             else:
                 rows[v] = 999
-        return (sum(rows.values()), -len(ok)), rows, ok, ltcg.LtcgReferee and hashlines(R, F, vas)
+        if SHAPE:
+            return (sum(shapes.values()), sum(rows.values())), {v: f'{shapes.get(v, 0)}/{w}' for v, w in rows.items()}, ok, hashlines(R, F, vas)
+        return (sum(rows.values()), -len(ok)), rows, ok, hashlines(R, F, vas)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+SHAPE = False      # True: sort by the rows that differ when registers and frame offsets are left out (good for large differences)
+REGS = re.compile(r'\b(?:e[abcd]x|e[sd]i|ebp|[abcd][lhx]|[sd]i)\b')
+
+
+def shape(R, y, a, v):
+    def lines(L):
+        out = []
+        for k, m, p, l in L:
+            s = xl.clean(m, p)
+            s = re.sub(r'\[(?:esp|ebp)(?: [+-] \w+)?\]', '[slot]', s)
+            s = re.sub(r'^(sub|add) esp, .*', r'\1 esp', s)
+            out.append(re.sub(r'\b(table|bytes)_[0-9a-f]+|@[0-9a-f]+', 'T', REGS.sub('R', s)))
+        return out
+    A = lines([(k, *(s.split(' ', 1) + [''])[:2], l) for k, s, l in (x[:3] for x in xl.theirs(v))])
+    B = lines(xl.norm_ours(R, y, a, R)[0])
+    sm = difflib.SequenceMatcher(None, A, B, autojunk=False)
+    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in sm.get_opcodes() if tag != 'equal')
 
 
 def hashlines(R, F, vas):

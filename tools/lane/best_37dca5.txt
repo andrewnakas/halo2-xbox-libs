@@ -1,0 +1,34 @@
+void __stdcall function_37dca5(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume)
+{
+	if (distance > min_distance)
+	{
+		if (mute && distance >= max_distance)
+			*volume = -10000;
+		else
+		{
+			if (distance > max_distance)
+				distance = max_distance;
+			if (points && count)
+			{
+float from, to;
+distance -= min_distance;
+float step = (max_distance - min_distance) / (float)count;
+float inverse; q_inverse(step, &inverse);
+dword index = (dword)(distance * inverse);
+index = index < count ? index : count - 1;
+if (index == 0) {
+to = points[0];
+from = 1.0f;
+} else {
+q_get(points, index, &from, &to);
+distance -= (float)index * step;
+}
+float result = q_lerp6((float)(distance * inverse), from, to); *volume = function_379d54(result);
+			}
+			else
+				*volume = function_37db07((distance / min_distance - 1.0f) * rolloff);
+		}
+	}
+	else
+		*volume = 0;
+}
