@@ -42,7 +42,8 @@ struct s_peer_flags
 			dword flag_11 : 1;
 			dword flag_12 : 15;
 			dword flag_27 : 1;
-			dword flag_28 : 2;
+			dword flag_28 : 1;
+			dword flag_29 : 1;
 			dword flag_30 : 1;
 			dword flag_31 : 1;
 		};
@@ -339,8 +340,6 @@ struct c_client
 	HRESULT function_3b065b(void *task);
 	void function_3b0670(void *task);
 	HRESULT function_3b463b(void *event, void **out);
-	HRESULT function_3b46fc(long);
-	HRESULT function_3b4722(long);
 	HRESULT function_3b4cf9(long user, s_new_friend *);
 	long function_3b53cb(long user);
 	s_friend *function_3b5465(s_friend_list *list, qword id);
@@ -359,11 +358,27 @@ struct c_client
 extern c_client *data_48480c;
 extern s_service_name data_56af2c[];
 
+HRESULT __stdcall function_3b46fc(long);
+HRESULT __stdcall function_3b4722(long);
 long __stdcall function_2d61cb(void *event);
 dword __stdcall function_3314b0();
 
 // the named result keeps the three-way value of the byte compare
 inline int compare_keys(const void *a, const void *b) { int order = memcmp(a, b, 8); return order; }
+
+// defined here too: the callers below rely on the registers it leaves alone
+void c_peer_list::function_3a60ea(long slot)
+{
+	s_peer_group *group = slots[slot].group;
+	s_peer *peer = slots[slot].peer;
+	if (--group->count == 0)
+		memset(&group->key, 0, 8);
+	else if (peer->data.flags.flag_27)
+	{
+		if (group->flagged)
+			group->flagged--;
+	}
+}
 
 HRESULT c_peer_list::function_3a6374()
 {
@@ -425,16 +440,16 @@ HRESULT c_peer_list::function_3a64d4(s_peer_entry *entry, const void *data)
 		result = 0x80070057;
 	else
 	{
-		s_peer *first = 0;
 		s_peer_group *group = 0;
+		s_peer *first = 0;
 		for (dword i = 0; i < slot_count; i++)
 		{
 			if (slots[i].peer->data.id == entry->id)
 			{
 				if (first == 0)
 				{
-					byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 					first = slots[i].peer;
+					byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 					if (memcmp(&first->data.key, &entry->key, 8) != 0)
 						first->data.flags.flag_27 = 0;
 					first->data.flags.value = first->data.flags.value & 0xfc000000 | entry->flags;
@@ -473,7 +488,7 @@ long c_client::function_3a666c(long user, s_message *message)
 	dword count;
 	function_3a8ea5(user, &messages, &count);
 	for (dword i = 0; i < count; i++)
-		if (messages[i].id == message->id && messages[i].type == message->type && messages[i].field_14 == message->field_14)
+		if (messages[i].id == message->id && messages[i].type == message->type && messages[i].field_14 != message->field_14)
 			return 0;
 	return 1;
 }
@@ -499,6 +514,7 @@ void c_client::function_3a66cc(c_peer_list *list, long, s_invite *in, void *obje
 					group->flagged++;
 				peer->data.flags.flag_27 = 1;
 				peer->data.flags.flag_28 = 0;
+				peer->data.flags.flag_29 = 0;
 				list->changed = 1;
 			}
 		}
@@ -525,78 +541,92 @@ HRESULT c_client::function_3a680e(s_pending *pending)
 {
 	s_pending_info *info = function_3a91fc(pending);
 	HRESULT result = info->result;
+	dword *data;
+	dword size;
 	if (result == 0)
 	{
 		result = function_3a9e34(pending);
 		if (result == 0)
-			return result;
-		if (FAILED(result))
 			goto done;
-		dword *data;
-		dword size;
+		if (FAILED(result))
+			goto failed;
 		result = function_3a9212(pending, &data, &size);
 		if (FAILED(result))
-			goto done;
+			goto failed;
 		if (info->expected != 0)
 		{
-			if (size < 0x20 || *data != info->expected)
+			if (size < 0x20)
 			{
 				result = 0x8015000a;
-				goto done;
+				goto failed;
+			}
+			if (*data != info->expected)
+			{
+				result = 0x8015000a;
+				goto failed;
 			}
 			switch (*data)
 			{
 			case 0x45a:
+				break;
 			case 0x45b:
-				if (size < 0x24)
-				{
-					result = 0x8015000a;
-					goto done;
-				}
-				result = data[8];
 				break;
 			default:
 				result = 0x80150007;
-				goto done;
+				goto failed;
 			}
+			if (size < 0x24)
+			{
+				result = 0x8015000a;
+				goto failed;
+			}
+			result = data[8];
 		}
 		if (FAILED(result))
-			goto done;
+			goto failed;
 		if (info->time == 0)
 		{
 			result = 0x1500f0;
-			goto done;
+			goto failed;
 		}
 		info->result = 0x1500f0;
-		return 0;
+		result = 0;
 	}
-	if (SUCCEEDED(result) && info->time != 0)
+	else if (SUCCEEDED(result) && info->time != 0)
 	{
 		if (friends != 0)
 		{
 			result = function_3b065b(friends);
 			if (FAILED(result))
-				goto done;
+				goto failed;
 		}
-		s_user_state *state = &states[function_3a9208(pending)];
-		if (state->task != 0)
+		dword user = function_3a9208(pending);
+		if (states[user].task != 0)
 		{
-			result = function_3b065b(state->task);
+			result = function_3b065b(states[user].task);
 			if (FAILED(result))
+			{
+failed:
+				info->result = result;
 				goto done;
+			}
 			if (result == 0x1500f1)
-				state->flags |= 8;
+				states[user].flags |= 8;
 		}
-		if (info->time == 0)
-			return info->result;
-		if (function_3314b0() - info->time <= 60000)
-			return 0;
-		result = 0x800705b4;
-		function_3a67ab(pending, result);
+		if (info->time != 0)
+		{
+			if (function_3314b0() - info->time > 60000)
+			{
+				result = 0x800705b4;
+				function_3a67ab(pending, result);
+			}
+			else
+				result = 0;
+		}
+		else
+			result = info->result;
 	}
-	return result;
 done:
-	info->result = result;
 	return result;
 }
 
@@ -649,7 +679,7 @@ HRESULT c_client::function_3a69a3(c_peer_list *list)
 		dword slot = 0;
 		for (i = 0; i < list->name_count; i++)
 		{
-			if (list->names[i].id != 0)
+			if (0 != list->names[i].id)
 			{
 				while (slot < 1000 && list->slots[slot].peer != 0)
 					slot++;
@@ -694,23 +724,27 @@ HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s
 		list->function_3a6264();
 		list->changed = 0;
 	}
-	dword i;
-	for (i = 0; i < list->slot_count; i++)
-		if (order == list->slots[i].order)
+	dword i, j, k, n;
+	for (j = 0; j < list->slot_count; j++)
+		if (order == list->slots[j].order)
 			break;
-	if (i < list->slot_count)
+	if (j < list->slot_count)
 	{
-		for (dword j = 0; i < list->slot_count; i++, j++)
+		i = j;
+		j = 0;
+		do
 		{
 			if (j >= count || order != list->slots[i].order)
 				break;
 			peers[j] = list->slots[i].peer->data;
 			if (peers[j].flags.flag_2)
 			{
-				if (!(peers[j].flags.value & 0x18000000))
-					peers[j].flags.value &= 0xfc000000;
+				dword value = peers[j].flags.value;
+				if (!(value & 0x18000000))
+					value &= 0xfc000000;
 				else
-					peers[j].flags.flag_2 = 0;
+					value &= ~4;
+				peers[j].flags.value = value;
 			}
 			if (!peers[j].flags.flag_0)
 			{
@@ -720,7 +754,10 @@ HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s
 				peers[j].size = 0;
 				memset(peers[j].data, 0, sizeof(peers[j].data));
 			}
+			j++;
+			i++;
 		}
+		while (i < list->slot_count);
 	}
 	return 0;
 }
@@ -754,15 +791,14 @@ HRESULT c_peer_list::function_3a6cb6()
 				goto bad;
 			byte *limit = next + header->size;
 			s_peer_entry *entry = (s_peer_entry *)next;
-			next += 0x1a;
-			byte *data = next;
+			next = entry->data;
 			if (next > end || next > limit)
 				goto bad;
 			next += entry->size;
 			if (next > end || next > limit)
 				goto bad;
 			if (entry->size <= 0x20)
-				function_3a64d4(entry, data);
+				function_3a64d4(entry, entry->data);
 		}
 		if (next != end)
 bad:
@@ -819,6 +855,7 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long on, s_invite *in)
 		{
 			peer->data.flags.flag_27 = 0;
 			peer->data.flags.flag_28 = 0;
+			peer->data.flags.flag_29 = 0;
 			if (group->flagged)
 				group->flagged--;
 		}
@@ -934,19 +971,19 @@ HRESULT c_client::function_3a7074(c_peer_list *list)
 	{
 		status = function_3a69a3(list);
 		if (FAILED(status))
-			return status;
+			goto failed;
 	}
 	if (list->start_task->state != 3)
 	{
 		status = function_3b065b(list->start_task);
 		if (FAILED(status))
-			return status;
+			goto failed;
 	}
 	if (list->stop_task->state != 3)
 	{
 		status = function_3b065b(list->stop_task);
 		if (FAILED(status))
-			return status;
+			goto failed;
 	}
 	if (list->block_task->state != 3)
 	{
@@ -954,10 +991,10 @@ HRESULT c_client::function_3a7074(c_peer_list *list)
 		if (status != 0)
 		{
 			if (FAILED(status))
-				return status;
+				goto failed;
 			status = list->function_3a6cb6();
 			if (FAILED(status))
-				return status;
+				goto failed;
 			result = 0x1500f1;
 		}
 	}
@@ -965,7 +1002,8 @@ HRESULT c_client::function_3a7074(c_peer_list *list)
 	{
 		status = list->function_3a641c();
 		if (FAILED(status))
-			return status;
+failed:
+			result = status;
 	}
 	return result;
 }
@@ -1056,29 +1094,33 @@ no_memory:
 			*out = list;
 			lists[user] = list;
 			function_3a8ec9(&c_client::function_3a6f06, &c_client::function_3a66cc, user, list);
-			return result;
+			goto exit;
 		}
 done:
 		if (list != 0)
 			function_3a6fb1(list);
 	}
+exit:
 	return result;
 }
 
 HRESULT c_client::function_3a743d(long user, dword count, s_user_id *targets, qword session, dword, s_context *context, void *event, s_pending **out)
 {
+	s_pending_body *body;
 	HRESULT result;
 	if (this == 0)
 		return 0x80150005;
 	s_pending *pending = 0;
 	s_context *created = 0;
+	s_pending_info *info;
+	qword value;
+	dword length;
 	*out = 0;
 	result = function_3a5e69("XOnlineGameInviteSend", user);
 	if (SUCCEEDED(result))
 	{
 		if (context != 0)
 		{
-			qword value;
 			if (function_3a8cfa(context, 0x581, 8, &value, 0, 0) != 0x80155a03)
 				goto check;
 			if (function_3a901d(context) < 1)
@@ -1101,10 +1143,8 @@ check:
 		result = function_3a987c("XOnlineGameInviteSend", user, context, count, targets);
 		if (FAILED(result))
 			goto done;
-		word length = (word)function_3a9044(context);
-		s_pending_info *info;
-		s_pending_body *body;
-		result = function_3a7136(0, 0x417, length + count * 8 + 0x3c, 0, 0x100, user, context, event, &pending, &info, &body);
+		length = function_3a9044(context);
+		result = function_3a7136(0, 0x417, (word)length + count * 8 + 0x3c, 0, 0x100, user, context, event, &pending, &info, &body);
 		if (FAILED(result))
 			goto done;
 		body->id = users[user].id;
@@ -1112,12 +1152,12 @@ check:
 		body->title_id = title_id;
 		body->field_34 = function_3a9208(context);
 		body->count = (word)count;
-		body->length = length;
+		body->length = (word)length;
 		qword *ids = body->ids;
 		dword i;
 		for (i = 0; i < count; i++)
 			*ids++ = targets[i].id;
-		function_3a906b(pending, length, ids);
+		function_3a906b(pending, (word)length, ids);
 		result = function_3a90cb(pending);
 		if (FAILED(result))
 			goto done;
@@ -1126,18 +1166,17 @@ check:
 			function_3a9033(pending);
 			created = 0;
 		}
-		s_user_state *state = &states[user];
-		state->session = session;
+		states[user].session = session;
 		if (friends != 0 && function_3b53cb(user))
 		{
 			for (i = 0; i < count; i++)
 			{
-				s_friend *found = function_3b5465(state->friends, targets[i].id);
+				s_friend *found = function_3b5465(states[user].friends, targets[i].id);
 				if (found != 0 && found->state != -1 && !found->flag_30)
-					function_3b6ba0(state->friends, targets[i].id, 0x30000000, 0x4000000);
+					function_3b6ba0(states[user].friends, targets[i].id, 0x30000000, 0x4000000);
 			}
-			state->flags |= 8;
-			function_2d61cb(state->task->event);
+			states[user].flags |= 8;
+			function_2d61cb(states[user].task->event);
 		}
 		*out = pending;
 		pending = 0;
@@ -1197,12 +1236,11 @@ HRESULT c_client::function_3a76ee(long user, s_invite *invite, long answer, void
 		goto done;
 	if (friends != 0 && function_3b53cb(user))
 	{
-		s_user_state *state = &states[user];
-		function_3b6c6b(state->friends, invite->id, invite->session);
+		function_3b6c6b(states[user].friends, invite->id, invite->session);
 		if (answer == 1)
-			function_3b6ce2(state->friends);
-		state->flags |= 8;
-		function_2d61cb(state->task->event);
+			function_3b6ce2(states[user].friends);
+		states[user].flags |= 8;
+		function_2d61cb(states[user].task->event);
 	}
 	*out = pending;
 	pending = 0;

@@ -3,9 +3,21 @@
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
-#include <string.h>
-#include <stdio.h>
 #pragma warning(disable: 4035)   // inline functions that leave their result in eax
+
+extern "C"
+{
+	void *__cdecl memcpy(void *, const void *, unsigned int);
+	void *__cdecl memset(void *, int, unsigned int);
+	int __cdecl memcmp(const void *, const void *, unsigned int);
+	unsigned int __cdecl strlen(const char *);
+	char *__cdecl strcpy(char *, const char *);
+	char *__cdecl strncpy(char *, const char *, unsigned int);
+	int __cdecl _strnicmp(const char *, const char *, unsigned int);
+	int __cdecl sprintf(char *, const char *, ...);
+	int __cdecl _snprintf(char *, unsigned int, const char *, ...);
+	int __cdecl _snwprintf(WCHAR *, unsigned int, const WCHAR *, ...);
+}
 
 // @symbol __tls_array 0x4
 // @symbol __tls_index 0x480100
@@ -55,7 +67,7 @@ struct s_executable
 	DWORD stack_size;                        // 0x130
 	DWORD heap_reserve;                      // 0x134
 	DWORD heap_commit;                       // 0x138
-	BYTE unknown_13c[0x178 - 0x13c];
+	BYTE unknown_13c[0x184 - 0x13c];
 };
 #define EXECUTABLE ((s_executable *)0x10000)
 

@@ -3503,7 +3503,7 @@ XBAPI PVOID NTAPI MmAllocateContiguousMemory
     IN SIZE_T NumberOfBytes
 );
 
-extern XBAPI PLAUNCH_DATA_PAGE LaunchDataPage;
+extern XBAPI PLAUNCH_DATA_PAGE LaunchDataPage[1];
 
 extern XBAPI ULONG KiBugCheckData[];
 

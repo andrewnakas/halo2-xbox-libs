@@ -8,6 +8,7 @@
   xl.py plan LIB [BYTES]       a library cut into source files of about BYTES (default 5000) of code: start, end, functions, open ones
   xl.py like VA [N]            matched functions with similar code, and the source of the best one
   xl.py grep 'REGEX'           matched functions whose listing has the text (instructions joined with '; ')
+  xl.py search FILE VA [MIN] [JOBS]   random small rewrites of a near function until it matches (no tokens; run it in the background)
   xl.py lib DIR                every source of a folder: what is matched, near and missing in its address span
   xl.py all                    every source; writes config/status.csv (coordinator only)
   xl.py stat                   progress by library
@@ -155,6 +156,10 @@ def theirs(va):
                 t = f'{q[1]} L'
             out.append((int(m[1], 16), t, tgt))
     return out
+
+
+def canon(t):
+    return re.sub(r'\b(table|bytes)_[0-9a-f]+|@[0-9a-f]+', 'T', re.sub(r'\[(\w+)\*4 \+ ', r'[\1*4 + ', t))
 
 
 def side(o, y, s, R, va, width=46, limit=60):
@@ -446,6 +451,8 @@ if __name__ == '__main__':
         plan(a[1], int(a[2]) if len(a) > 2 else 5000)
     elif a[0] == 'like':
         like(int(a[1], 16), int(a[2]) if len(a) > 2 else 5)
+    elif a[0] == 'search':
+        os.execv(sys.executable, [sys.executable, os.path.join(ROOT, 'tools', 'search.py'), *a[1:]])
     elif a[0] == 'grep':
         grep(a[1])
     elif a[0] == 'lib':

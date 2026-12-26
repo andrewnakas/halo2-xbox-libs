@@ -1,0 +1,496 @@
+// The section XPP: the USB host stack, the input devices and the memory units.
+#pragma once
+#include <xboxkrnl/xboxkrnl.h>
+
+extern "C"
+{
+	void *memcpy(void *, const void *, unsigned int);
+	void *memset(void *, int, unsigned int);
+	int memcmp(const void *, const void *, unsigned int);
+	void __stdcall SetLastError(unsigned long);
+	void __stdcall XAutoPowerDownResetTimer();
+	int __cdecl sprintf(char *, const char *, ...);
+}
+#pragma intrinsic(memcpy, memset, memcmp)
+
+#define HIBYTE(x) ((byte)((word)(x) >> 8))
+#define LOBYTE(x) ((byte)(x))
+
+struct s_request;
+struct s_host;
+struct c_node;
+struct s_unit;
+
+// ---- requests to the host controller
+
+typedef void (__stdcall *request_callback)(s_request *request, void *context);
+
+#pragma pack(push, 1)
+struct s_setup                    // the 8 bytes of a control transfer
+{
+	byte type;
+	byte request;
+	word value;
+	word index;
+	word length;
+};
+
+struct s_request                  // `size` tells how much of it is used: 0x18, 0x1c, 0x20, 0x28 or 0x30
+{
+	byte size;                    // 0x0
+	byte function;                // 0x1
+	word unknown_02;
+	long status;                  // 0x4
+	request_callback done;        // 0x8
+	void *context;                // 0xc
+	void *endpoint;               // 0x10
+	union
+	{
+		struct                    // open an endpoint
+		{
+			byte address;         // 0x14
+			byte number;          // 0x15
+			byte type;            // 0x16
+			byte unknown_17;
+			dword *toggle;        // 0x18
+			word packet_size;     // 0x1c
+			byte low_speed;       // 0x1e
+			byte interval;        // 0x1f
+		} open;
+		struct
+		{
+			dword unknown_14;
+			s_request *next;      // 0x18
+		} close;
+		dword state;              // 0x14
+		struct                    // a transfer
+		{
+			dword length;         // 0x14
+			void *buffer;         // 0x18
+			byte direction;       // 0x1c: 1 out, 2 in
+			byte short_ok;        // 0x1d
+			byte immediate;       // 0x1e
+			byte unknown_1f;
+			dword field_20;
+			dword field_24;
+			s_setup setup;        // 0x28
+		};
+	};
+};
+
+// ---- what the drivers ask for before the memory of the host stack is allocated
+
+struct s_need                     // 0xa bytes
+{
+	byte type;                    // 0x0: 0, 1 or 2
+	byte count;                   // 0x1
+	byte field_2;
+	byte field_3;
+	byte field_4;
+	byte field_5;
+	byte field_6;
+	byte field_7;
+	byte field_8;
+	byte field_9;
+};
+#pragma pack(pop)
+
+struct s_pool_need                // 0x10 bytes
+{
+	dword field_0;
+	dword field_4;
+	dword field_8;
+	byte field_c;
+	byte field_d;
+	byte field_e;
+	byte unknown_0f;
+
+	void function_409463();
+};
+
+struct s_preallocation { void *type; dword count; };
+
+// @symbol ??0c_needs@@QAE@KPAUs_preallocation@@@Z 0x40af96
+struct c_needs                    // 0xb4 bytes
+{
+	s_need normal[5];             // 0x0: the four largest, the fifth is overflow
+	s_need more[5];               // 0x32
+	s_need other[5];              // 0x64
+	dword type_count;             // 0x98
+	s_preallocation *types;       // 0x9c
+	byte node_count;              // 0xa0
+	byte field_a1;
+	s_pool_need pool;             // 0xa4
+
+	c_needs(dword count, s_preallocation *types);
+	dword function_408d4d(void *type);
+	long function_408d84();
+	void function_408d90(s_need *need);
+	void function_408f92();
+};
+
+// ---- the tree of hubs, devices and interfaces
+
+struct s_controller
+{
+	dword index;                  // 0x0
+	c_node *root;                 // 0x4
+	dword unknown_08[4];
+	// the state of the host controller follows at 0x18
+};
+#define HOST(controller) ((s_host *)((s_controller *)(controller) + 1))
+
+// @symbol ??0c_node@@QAE@XZ 0x40c251
+// @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x20670
+struct c_node                     // 0x20 bytes
+{
+	byte type;                    // 0x0: 0 root, 1 hub, 5 interface, 0xfd..0xff in work or free
+	byte parent;                  // 0x1: 0x80 = none
+	byte child;                   // 0x2
+	byte sibling;                 // 0x3
+	byte port;                    // 0x4: bit 7 = low speed
+	byte address;                 // 0x5
+	byte packet_size;             // 0x6
+	byte field_7;
+	void *endpoint;               // 0x8: the control endpoint
+	s_controller *controller;     // 0xc
+	c_node *next;                 // 0x10
+	dword slot;                   // 0x14
+	union
+	{
+		LARGE_INTEGER time;       // 0x18
+		struct
+		{
+			dword toggle;         // 0x18
+			void *extension;      // 0x1c
+		};
+	};
+
+	c_node();
+	c_node *function_40b0d2();
+	c_node *function_40b0e9();
+	c_node *function_40b100();
+	void function_40b117(s_request *request);
+	void *function_40b12a();
+	void *function_40b12e(void *extension);
+	byte function_40b13b();
+	void function_40b13f(byte value);
+	void *function_40b223();
+	void *function_40b229(byte type, byte in, byte skip);
+	dword function_40b29f();
+	long function_40b2a3(s_request *request);
+	long function_40b329(s_request *request);
+	c_node *function_40b395(byte port);
+	void function_40b3c6(c_node *child);
+	byte function_40b40e(c_node *child);
+	void function_40b46a(c_node **path, dword depth);
+	long function_40b4df(s_request *request);
+	void function_40b5c9(c_node **path, dword depth);
+	void function_40b60b();
+	void function_40c295(byte port, byte value);
+	void function_40c4e6();
+	void function_40c6d4();
+	void function_40c8b2(long status);
+};
+
+#pragma pack(push, 1)
+struct s_interface_descriptor
+{
+	byte length, type, number, alternate, endpoint_count, class_code, subclass, protocol, string;
+};
+
+struct s_endpoint_descriptor
+{
+	byte length;
+	byte type;
+	byte address;
+	byte attributes;
+	word packet_size;
+	byte interval;
+};
+#pragma pack(pop)
+
+struct c_nodes                    // 0xe8 bytes: all nodes, and the state of the enumeration
+{
+	byte busy;                    // 0x0
+	byte field_1;
+	byte port;                    // 0x2
+	byte state;                   // 0x3
+	s_request request;            // 0x4
+	KDPC dpc;                     // 0x34
+	KTIMER timer;                 // 0x50
+	byte timer_state;             // 0x78
+	byte free;                    // 0x79
+	byte count;                   // 0x7a
+	byte field_7b;
+	c_node *waiting;              // 0x7c
+	c_node *current;              // 0x80
+	byte unknown_84[8];
+	byte configuration[0x50];     // 0x8c
+	byte *interface_descriptor;   // 0xdc
+	c_node *nodes;                // 0xe0
+	dword field_e4;
+
+	void function_4090db(byte node_count, byte field);
+	c_node *function_40aff0();
+	void function_40c263(c_node *node);
+};
+
+// ---- the host controller
+
+struct s_registers                // OHCI
+{
+	dword revision;               // 0x0
+	dword control;                // 0x4
+	dword command_status;         // 0x8
+	dword interrupt_status;       // 0xc
+	dword interrupt_enable;       // 0x10
+	dword interrupt_disable;      // 0x14
+	dword hcca;                   // 0x18
+	dword period_current;         // 0x1c
+	dword control_head;           // 0x20
+	dword control_current;        // 0x24
+	dword bulk_head;              // 0x28
+	dword bulk_current;           // 0x2c
+	dword done_head;              // 0x30
+	dword frame_interval;         // 0x34
+	dword frame_remaining;        // 0x38
+	dword frame_number;           // 0x3c
+	dword periodic_start;         // 0x40
+	dword low_speed_threshold;    // 0x44
+	dword root_a;                 // 0x48
+	dword root_b;                 // 0x4c
+	dword root_status;            // 0x50
+	dword root_port[4];           // 0x54
+};
+
+struct s_host                     // 0x4e0 bytes
+{
+	volatile s_registers *registers;   // 0x0
+	dword resource;               // 0x4
+	void *hcca;                   // 0x8
+	byte unknown_00c[0x414 - 0xc];
+	word field_414;
+	word field_416;
+	byte unknown_418[0x440 - 0x418];
+	KDPC interrupt_dpc;           // 0x440
+	dword index;                  // 0x45c
+	byte port_count;              // 0x460
+	byte unknown_461[0x478 - 0x461];
+	KTIMER port_timer;            // 0x478
+	KDPC port_dpc;                // 0x4a0
+	byte unknown_4bc[4];
+	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x4c0
+	byte unknown_4d0[0x10];
+};
+
+// ---- device drivers
+
+struct s_driver                   // describes one driver of a device or interface class
+{
+	byte field_0;
+	byte class_code;              // 0x1
+	byte field_2;
+	byte field_3;
+	void (__stdcall *start)(c_needs *);    // 0x4
+	void (__stdcall *attach)(c_node *);    // 0x8
+	void (__stdcall *detach)(c_node *);    // 0xc
+	dword field_10;
+	void *field_14;
+};
+
+// ---- input devices
+
+struct s_input;
+struct s_input_device;
+
+struct s_public_type { dword current; dword changed; dword previous; };
+
+#pragma pack(push, 1)
+struct s_report { byte size; void *initial; };
+
+struct s_polling { byte flags; byte in_interval; byte out_interval; byte field_3; };
+
+struct s_input_type               // 0x2c bytes
+{
+	byte id;                      // 0x0
+	byte free_count;              // 0x1
+	word unknown_02;
+	s_public_type *type;          // 0x4
+	s_report *in;                 // 0x8
+	s_report *out;                // 0xc
+	s_polling *polling;           // 0x10
+	void (__stdcall *start)();    // 0x14
+	long (__fastcall *open)(s_input *);        // 0x18
+	void (__fastcall *close)(s_input *);       // 0x1c
+	void (__stdcall *removed)();               // 0x20
+	void (__fastcall *new_data)(s_input *);    // 0x24
+	byte flags;                   // 0x28
+	byte unknown_29[3];
+};
+
+struct s_input_device             // 0x16 bytes
+{
+	c_node *node;                 // 0x0
+	byte flags;                   // 0x4: 1 used, 2 removed, 8 ready, high half: errors
+	byte interface_number;        // 0x5
+	byte in_packet;               // 0x6
+	byte out_packet;              // 0x7
+	byte in_number;               // 0x8
+	byte out_number;              // 0x9
+	byte type_index;              // 0xa
+	byte subtype;                 // 0xb
+	byte in_size;                 // 0xc
+	byte out_size;                // 0xd
+	s_input_type *type;           // 0xe
+	s_input *input;               // 0x12
+};
+
+struct s_input                    // 0xab bytes: an open input device
+{
+	s_input_device *device;       // 0x0
+	dword field_4;
+	dword packet;                 // 0x8
+	void *in_endpoint;            // 0xc
+	void *out_endpoint;           // 0x10
+	byte data[30];                // 0x14
+	byte report[2];               // 0x32
+	byte report_data[30];         // 0x34
+	s_request request;            // 0x52
+	byte close_request[0x1c];     // 0x82
+	KEVENT *closed;               // 0x9e
+	byte flags;                   // 0xa2: 1 being closed, 2 control endpoint open, 4 closing, 8 polls by itself, 0x10 new data
+	s_input_type *type;           // 0xa3
+	s_input *next;                // 0xa7
+};
+#pragma pack(pop)
+
+struct s_feedback                 // sent to an input device
+{
+	dword status;                 // 0x0
+	void *event;                  // 0x4
+	s_input *input;               // 0x8
+	void *event_object;           // 0xc
+	s_request request;            // 0x10
+	byte report[2];               // 0x40
+	byte data[1];                 // 0x42
+};
+
+// ---- memory units
+
+#pragma pack(push, 1)
+struct s_unit_slot                // 0xc bytes: 16 ports with two units each
+{
+	c_node *node;                 // 0x0
+	byte interface_number;        // 0x4
+	byte in_number;               // 0x5
+	byte out_number;              // 0x6
+	byte unknown_07;
+	s_unit *unit;                 // 0x8
+};
+
+struct s_command                  // the SCSI command in its wrapper: 0x1f bytes
+{
+	dword signature;
+	dword tag;
+	dword length;
+	byte flags;
+	byte lun;
+	byte size;
+	byte code[2];                 // 0xf
+	dword address;                // 0x11
+	byte unknown_15;
+	word count;                   // 0x16
+	byte unknown_18[7];
+};
+
+struct s_unit                     // 0x170 bytes: the extension of a memory unit's device object
+{
+	DEVICE_OBJECT *device;        // 0x0
+	dword index;                  // 0x4
+	union
+	{
+		s_unit_slot *slot;        // 0x8
+		s_unit *next;
+	};
+	union
+	{
+		dword flags;              // 0xc
+		struct { byte flags_0, flags_1, flags_2, flags_3; };
+	};
+	IRP *irp;                     // 0x10
+	dword unknown_14;
+	dword head;                   // 0x18
+	dword tail;                   // 0x1c
+	void *out_endpoint;           // 0x20
+	void *in_endpoint;            // 0x24
+	byte *buffer;                 // 0x28
+	dword length;                 // 0x2c
+	void (__stdcall *done)(s_unit *, long);    // 0x30
+	word timeout;                 // 0x34
+	byte retries;                 // 0x36
+	byte direction;               // 0x37
+	dword skip_head;              // 0x38
+	dword skip_tail;              // 0x3c
+	s_command command;            // 0x40
+	byte unknown_5f[0x70 - 0x5f];
+	KTIMER timer;                 // 0x70
+	KDPC dpc;                     // 0x98
+	dword unknown_b4;
+	s_request request;            // 0xb8
+	byte unknown_e8[0x110 - 0xe8];
+	byte close_request[0x1c];     // 0x110
+	KEVENT closed;                // 0x12c
+	dword unknown_13c;
+	DISK_GEOMETRY geometry;       // 0x140
+	dword block_shift;            // 0x158
+	dword unknown_15c;
+	qword partition_size;         // 0x160
+	dword block_size;             // 0x168
+	dword unknown_16c;
+};
+#pragma pack(pop)
+
+struct s_io_stack                 // the current stack location of an IRP
+{
+	byte major;                   // 0x0
+	byte minor;
+	byte flags;                   // 0x2
+	byte control;                 // 0x3
+	dword length;                 // 0x4
+	dword buffer_offset;          // 0x8
+	dword offset;                 // 0xc
+	dword offset_high;            // 0x10: or the control code
+	DEVICE_OBJECT *device;        // 0x14
+};
+#define STACK(irp) ((s_io_stack *)(irp)->Tail.Overlay.CurrentStackLocation)
+
+// the kernel's own function is not used for this
+__forceinline void init_event(KEVENT *event, byte type, long state)
+{
+	event->Header.Type = type;
+	event->Header.Size = sizeof(KEVENT) / sizeof(long);
+	event->Header.SignalState = state;
+	InitializeListHead(&event->Header.WaitListHead);
+}
+
+extern c_nodes data_484090;
+extern s_unit_slot *data_483fe4;
+
+void *__stdcall function_40c1e9(dword size, dword tag);
+long __stdcall function_40dc12(s_host *host, s_request *request);
+void __stdcall function_40daa1(s_host *host, s_request *request);
+void __stdcall function_40b040(s_request *request);
+long __stdcall function_40b149(long status);
+long __stdcall function_40b1b7(long status);
+word __stdcall function_40b054(word size, byte kind, byte low_speed);
+s_driver *__stdcall function_40b09d(dword kind);
+void __stdcall function_40a4e6(s_request *request, void *event);
+void __fastcall function_40d70e(s_unit *unit);
+void __stdcall function_40c178(DEVICE_OBJECT *device, IRP *irp);
+
+extern s_driver *data_4086d4[];   // the drivers of the classes, collected by the linker
+extern s_driver *data_4086ec[];
+extern s_input_type *data_4086c4[];
+extern s_input_type *data_4086cc[];
+extern byte data_4086f0;

@@ -1,5 +1,5 @@
 """Unwind blocks and other compiler-made parts of the game's Havok functions: compile upstream's /GL- sources and
-follow each matched function's exception data to its unwind blocks. usage: havok_eh.py UPSTREAM_TREE"""
+follow each matched function's exception data to its unwind blocks. usage: havok_eh.py UPSTREAM_TREE [FILE...]"""
 import json, os, re, sys, collections
 from concurrent.futures import ThreadPoolExecutor
 TREE = os.path.abspath(sys.argv[1])
@@ -19,6 +19,9 @@ for f in sorted(os.listdir(os.path.join(TREE, 'src'))):
         t = open(os.path.join(TREE, 'src', f), encoding='utf-8', errors='replace').read()
         if '/GL-' in build.file_flags(t, f, config):
             files.append((f, t))
+ONLY = {os.path.basename(a) for a in sys.argv[2:]}
+if ONLY:
+    files = [x for x in files if x[0] in ONLY]
 print(len(files), 'files')
 rows = [v for v in xbe.ORDER if xbe.ROWS[v]['status'] == 'matched' and xbe.ROWS[v]['owner'] == 'third:havok']
 bysize = collections.defaultdict(list)
@@ -35,13 +38,17 @@ def one(ft):
     p = os.path.join(TREE, 'src', f)
     flags = build.file_flags(t, f, config)
     w = os.path.join(d, 'w.cpp')
-    lines = [f'#include "{p}"', '#pragma auto_inline(off)', '#pragma inline_depth(0)']
+    lines = ['#include "' + cc.win(p) + '"', '#pragma auto_inline(off)', '#pragma inline_depth(0)']
     open(w, 'w').write('\n'.join(lines) + '\n')
     try:
-        build.run_tool('CL.Exe', ['/c', *build.source_flags(flags), '/I', os.path.join(TREE, 'include'), '/I', os.path.join(TREE, 'src'), w, '/Fo' + obj], TREE, os.environ['XDK_DIR'])
+        fl = [x for x in flags if x not in ('/GL', '/GL-')]
+        if not any(x in ('/Gr', '/Gz', '/Gd') for x in fl):
+            fl.insert(0, '/Gr')
+        msg = cc.compile_file(w, obj, ['/I' + cc.win(os.path.join(TREE, 'include')), '/I' + cc.win(os.path.join(TREE, 'src')), '/I' + cc.win(os.path.join(os.environ['XDK_DIR'], 'include'))],
+                              '// @flags ' + ' '.join(fl))
+        if not os.path.exists(obj):
+            return f, None, msg[:300]
         data = open(obj, 'rb').read()
-    except SystemExit as e:
-        return f, None, str(e)[:300]
     finally:
         shutil.rmtree(d)
         if os.path.exists(obj):
@@ -80,7 +87,7 @@ with ThreadPoolExecutor(5) as ex:
         for b in out:
             if b[1] is None:
                 bad += 1
-                fails.append((f, hex(b[0]), b[2][:200]))
+                fails.append((f, hex(b[0]), b[2][:400]))
                 continue
             ok += 1
             for lo, hi in b[1]:
@@ -88,6 +95,7 @@ with ThreadPoolExecutor(5) as ex:
                     if lo <= v and v + xbe.ROWS[v]['n'] <= hi and xbe.ROWS[v]['status'] != 'matched':
                         credit[v] = f
 print('functions verified', ok, 'with target trouble', bad, 'credited rows', len(credit), collections.Counter(xbe.ROWS[v]['owner'] for v in credit))
-for x in fails[:15]:
-    print(x)
-json.dump({f'{v:x}': f for v, f in credit.items()}, open(os.path.join(xbe.ROOT, 'build', 'havok_credit.json'), 'w'))
+for x in fails:
+    print(x[0], x[1], x[2][:300])
+if not ONLY:
+  json.dump({f'{v:x}': f for v, f in credit.items()}, open(os.path.join(xbe.ROOT, 'build', 'havok_credit.json'), 'w'))

@@ -310,6 +310,16 @@ class LtcgReferee:
                 errs.append(f'+{o:x}: {e}')
         return ('targets', '; '.join(errs[:6])) if errs else None
 
+    def constant(self, name, x, off, va, cache={}):
+        """the name of retail's copy of a float constant"""
+        q = re.match(r'__real@((?:\w{8}){1,2})$', name or '')
+        if not q:
+            return None
+        if q[1] not in cache:
+            w = bytes.fromhex(q[1])[::-1]
+            cache[q[1]] = next((f'data_{p:06x}' for p in range(0x45db00, 0x45de00, 4) if xbe.rd(p, len(w)) == w), None)
+        return cache[q[1]]
+
     def lines(self, y, a, va):
         """our code as listing lines"""
         n = max(self.size(a), 1)
@@ -324,19 +334,24 @@ class LtcgReferee:
                 k += 1
                 continue
             op, lab = i.op_str, None
-            r = next((o for o in rel if k <= o < k + i.size), None)
-            if r is not None:
+            rs = [o for o in rel if k <= o < k + i.size]
+            for r in rs:
                 x = rel[r]
                 if a <= x < a + n:
                     nm = f'@{x - a:x}'
                 else:
                     s, o = self.where(x)
                     v = self.address(s) if s else None
-                    nm = (listing.name_of(v + o) or f'data_{v + o:06x}') if v is not None else f'{s}+{o:x}'
-                    if v is None:
-                        q = re.match(r'__real@(\w{8})$', s or '')
-                        nm = f'data_{x:06x}'
+                    if v is not None:
+                        nm = listing.name_of(v + o) or f'data_{v + o:06x}'
+                        if nm.startswith('data_') and xbe.sec_of(v + o) not in listing.DATA_SECS and (r == k + i.size - 4 and i.op_str.endswith(' 0x%x' % x) or
+                                                                                                   re.search(r'\[e\w\w[^\]]*0x%x\]' % x, op)):
+                            nm = f'0x{v + o:x}'  # as the listing of retail shows it
+                    else:
+                        nm = self.constant(s, x, r - k, va) or f'data_{x:06x}'
                 op = re.sub(r'0x%x(?![0-9a-f])' % x, nm, op)
+            if rs:
+                pass
             elif i.mnemonic[0] == 'j' or i.mnemonic in ('call',) or i.mnemonic.startswith('loop'):
                 if i.operands and i.operands[0].type == 2:
                     t = i.operands[0].imm & 0xffffffff

@@ -31,6 +31,18 @@ inline dword compare_exchange(volatile dword *destination, dword value, dword co
 	}
 }
 
+// marks a free socket as in use; returns what the signature was
+inline dword acquire_signature(dword *signature)
+{
+	__asm
+	{
+		mov eax, 0x2b434f53
+		mov ecx, signature
+		mov edx, 0x2a434f53
+		cmpxchg [ecx], edx
+	}
+}
+
 inline void link_remove(LIST_ENTRY *entry)
 {
 	LIST_ENTRY *next = entry->Flink;
@@ -46,9 +58,9 @@ inline void link_initialize(LIST_ENTRY *head)
 
 struct s_overlapped               // the caller's request block
 {
-	dword flags;
-	dword bytes;                  // 0x4
-	dword result_flags;           // 0x8
+	void *request;                // while it waits
+	dword flags;                  // 0x4
+	dword bytes;                  // 0x8
 	dword status;                 // 0xc
 	HANDLE event;                 // 0x10
 };
@@ -78,7 +90,11 @@ struct s_send_request             // 0x18 bytes
 	s_address *address;           // 0x14
 };
 
-struct c_stack;
+struct __single_inheritance c_stack;
+struct s_timer;
+struct s_packet;
+typedef void (c_stack::*timer_callback)(s_timer *);
+typedef void (c_stack::*packet_callback)(s_packet *);
 
 // calls back at `time`; kept in a list sorted by time
 struct s_timer
@@ -86,7 +102,7 @@ struct s_timer
 	s_timer *next;
 	s_timer *previous;            // 0x4
 	dword time;                   // 0x8
-	void (__stdcall *callback)(s_timer *);   // 0xc; called with the stack in ecx
+	timer_callback callback;      // 0xc
 };
 
 struct s_packet                   // the header of every packet buffer
@@ -96,7 +112,7 @@ struct s_packet                   // the header of every packet buffer
 	word field_6;
 	dword flags;                  // 0x8
 	s_packet *next;               // 0xc
-	void (__stdcall *release)(s_packet *);   // 0x10; called with the stack in ecx
+	packet_callback release;      // 0x10
 	LIST_ENTRY link;              // 0x14
 	byte unknown_1c[8];
 	long references;              // 0x24
@@ -140,7 +156,12 @@ enum                              // s_socket::flags
 	_socket_connected = 0x40,
 };
 
-enum { k_socket_free = '+COS' };  // s_socket::signature
+enum                              // s_socket::signature
+{
+	k_socket_free = 0x2b434f53,
+	k_socket_in_use = 0x2a434f53,
+	k_socket_closed = 0x2d636f73,
+};
 
 struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 {
@@ -172,8 +193,11 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 	byte field_7d;
 	byte field_7e;
 	byte field_7f;
-	word linger_on;               // 0x80
-	word linger_time;             // 0x82
+	union
+	{
+		dword linger;             // 0x80
+		struct { word linger_on, linger_time; };
+	};
 	dword field_84;
 	dword field_88;
 	dword field_8c;
@@ -192,6 +216,7 @@ struct s_socket                   // 0x60 bytes, 0xe8 for a stream
 	byte unknown_e0[8];
 
 	void function_3cd7e7(dword mask, dword bits);
+	s_socket *function_3dd8e5();
 
 	void set(dword bits) { function_3cd7e7(0xffffffff, bits); }
 	void clear(dword bits) { function_3cd7e7(~bits, 0); }
@@ -219,6 +244,41 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte unknown_39[0x50 - 0x39];
 };
 
+struct s_received                 // data waiting in a datagram socket
+{
+	LIST_ENTRY link;
+	dword size;                   // 0x8
+	dword address;                // 0xc
+	word port;                    // 0x10
+	word unknown_12;
+	byte data[1];                 // 0x14
+};
+
+#define PACKET_OF_LINK(entry) ((s_packet *)((byte *)(entry) - 0x14))
+
+struct s_select_entry             // 0x14 bytes
+{
+	dword handle;
+	s_fd_set *set;                // 0x4
+	dword events;                 // 0x8
+	s_socket *socket;             // 0xc
+	dword all_events;             // 0x10: 0 if an earlier entry has the same socket
+};
+
+struct s_settings                 // 0x1ec bytes, kept on the disk
+{
+	dword random[5];              // 0x0
+	dword field_14;               // 0x14
+	byte unknown_18[0x10];
+	byte digest[0x14];            // 0x28
+	dword magic;                  // 0x3c: start of the protected part
+	byte unknown_40[0x194 - 0x40];
+	byte field_194[6];            // 0x194
+	word field_19a;
+	byte unknown_19c[0x1e8 - 0x19c];
+	dword end_magic;              // 0x1e8
+};
+
 struct s_heap_block               // 32 bytes units, header 8 bytes
 {
 	byte unused;
@@ -228,3 +288,245 @@ struct s_heap_block               // 32 bytes units, header 8 bytes
 	word previous_size;           // 0x6
 	LIST_ENTRY link;              // 0x8
 };
+
+// elements of arrays in the stack; their constructors do nothing (one function in retail)
+struct s_stack_entry { byte unknown_00[0x18]; __declspec(noinline) s_stack_entry() {} };
+struct s_ip_address { dword value; __declspec(noinline) s_ip_address() {} };
+// @symbol ??0s_stack_entry@@QAE@XZ 0x3cd272
+// @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
+// @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
+
+struct c_stack                    // 0xd50 bytes, one object: data_48481c
+{
+	volatile dword flags;         // 0x0
+	s_parameters parameters;      // 0x4
+	byte *heap;                   // 0x50
+	byte *heap_end;               // 0x54
+	LIST_ENTRY free_blocks[6];    // 0x58: by size, the last one for all bigger ones
+	byte random_state[0x104];     // 0x88: a stream cipher
+	KDPC timer_dpc;               // 0x18c
+	KTIMER timer;                 // 0x1a8
+	LIST_ENTRY timers;            // 0x1d0
+	dword time;                   // 0x1d8: in ticks of 0.2 s
+	dword last_tick_count;        // 0x1dc
+	byte unknown_1e0[0x264 - 0x1e0];
+	void *vtable_264;             // 0x264
+	byte unknown_268[0x2a0 - 0x268];
+	s_stack_entry field_2a0[64];  // 0x2a0
+	byte unknown_8a0[0x8bc - 0x8a0];
+	s_packet_list reassemblies;   // 0x8bc
+	dword reassembly_count;       // 0x8c4
+	byte online_state;            // 0x8c8
+	byte unknown_8c9[0x8d0 - 0x8c9];
+	s_ip_address field_8d0[4];
+	s_ip_address field_8e0[4];
+	byte unknown_8f0[8];
+	s_ip_address field_8f8[4];
+	s_ip_address field_908[4];
+	byte unknown_918[0xa98 - 0x918];
+	byte key[0x10];               // 0xa98
+	byte unknown_aa8[0xac8 - 0xaa8];
+	byte *security_keys;          // 0xac8
+	byte unknown_acc[8];
+	word security_key_count;      // 0xad4
+	byte unknown_ad6[0xaec - 0xad6];
+	void *field_aec;              // 0xaec
+	byte unknown_af0[0xd1c - 0xaf0];
+	void *field_d1c;              // 0xd1c
+	byte unknown_d20[0xd30 - 0xd20];
+	word start_count;             // 0xd30
+	word winsock_count;           // 0xd32
+	word socket_count;            // 0xd34
+	word next_port;               // 0xd36
+	LIST_ENTRY sockets;           // 0xd38
+	LIST_ENTRY closing_sockets;   // 0xd40
+	HANDLE disk;                  // 0xd48
+	dword unknown_d4c;
+
+	void *operator new(unsigned int size);
+	bool started() { return this != 0 && winsock_count > 0; }
+	__forceinline long start_error() { return this == 0 || winsock_count <= 0 ? k_error_not_started : 0; }
+	s_socket *first_socket() { s_socket *s = (s_socket *)sockets.Flink; return s != (s_socket *)&sockets ? s : 0; }
+	s_socket *next_socket(s_socket *socket) { s_socket *s = socket->next; return s != (s_socket *)&sockets ? s : 0; }
+
+	// 3ccfe0
+	long function_3ccfe0(void *id, void *key);
+	long function_3ccff1(const void *id, const void *key);
+	long function_3cd002(const void *id);
+	long function_3cd013(void *data, dword size);
+	long function_3cd030(const char *name, void *);
+	dword function_3cd041(void *address);
+	long function_3cd050(void *);
+	long function_3cd061(long, long, long, long, long);
+	long function_3cd077(void *);
+	long function_3cd088(void *, dword);
+	long function_3cd099(void *);
+	long function_3cd275(void *);
+	long function_3cd286(void *);
+	long function_3cd297(void *);
+	long function_3cd2a6(long, void *data, void *event);
+	long function_3cd7a0(void *start);
+	void function_3cd81b(s_socket *socket);
+	void function_3cd848(s_packet *packet);
+	void function_3cd863(s_socket *socket);
+	long function_3cd893(dword handle, long how);
+	long function_3cd930(dword handle, long command, dword *argument);
+	long function_3cd9f9(s_socket *socket, long send_size, long receive_size);
+	long function_3cda55(dword handle, long level, long option, char *value, long *size);
+	long function_3cdbe1(s_socket *socket, s_port port);
+	long function_3cdcfa(s_fd_set *set, s_select_entry *entries, long count, dword events);
+	dword function_3cddd8(s_socket *socket, dword mask, long wait);
+	long function_3cdedd(s_socket *socket, s_receive_request *request);
+	long function_3cdf52(s_socket *socket, s_send_request *request);
+	long function_3ce193(s_socket *socket, dword mask, long timeout);
+	void function_3ce216(s_socket *socket, void *request, dword status);
+	void function_3ce268(dword address);
+	void function_3ce2e6(s_socket *socket);
+	long function_3ce35a(dword handle, long level, long option, const char *value, long size);
+	// 3ce595
+	long function_3ce595(dword handle, const s_address *address, long size);
+	long function_3ce619(dword handle, const s_address *address, long size);
+	long function_3ce714(long, s_fd_set *read, s_fd_set *write, s_fd_set *except, const long *timeout);
+	long function_3cea9b(dword handle, s_overlapped *overlapped, dword *bytes, long wait, dword *flags);
+	long function_3ceb6f(dword handle);
+	long function_3cebe3(s_socket *socket, s_receive_request *request);
+	long function_3ced9f(s_socket *socket, s_send_request *request);
+	s_socket *function_3ceeb8(word port, dword remote_address, word remote_port, byte type, long);
+	long function_3cef53(s_socket *socket, long now);
+	long function_3cefd1(dword handle, char *data, dword size, dword flags);
+	long function_3cf062(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_overlapped *overlapped, void *);
+	long function_3cf0ff(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_address *address, long *size, s_overlapped *overlapped, void *);
+	long function_3cf1bd(dword handle, const char *data, dword size, dword flags);
+	long function_3cf252(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, s_overlapped *overlapped, void *);
+	long function_3cf2ed(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_address *address, long size, s_overlapped *overlapped, void *);
+	void function_3cf400();
+	s_socket *function_3cf450(long stream, long pooled);
+	long function_3cf621(dword handle);
+	long function_3cf6b2(dword handle, char *data, dword size, dword flags, s_address *address, long *address_size);
+	long function_3cf6f3(dword handle, char *data, dword size, dword flags, const s_address *address, long address_size);
+	void function_3cf733();
+	dword function_3cf777(long family, long type, long protocol);
+	// 3cf91e
+	void function_3cfefc(s_timer *timer, dword time);
+	dword function_3cff61(s_timer *timer, dword delay);
+	void *function_3d0130(dword size, dword tag);
+	void *function_3d0233(dword size, dword tag);
+	void function_3d0265(void *data);
+	void function_3d031b(void *parameters);
+	void function_3d038e(void *data, dword size);
+	dword function_3d03bb();
+	void function_3d03cf(s_packet *packet);
+	void function_3d0645();
+	void function_3d06a3();
+	void function_3d06c9();
+	void function_3d0701();
+	s_packet *function_3d0732(dword tag, dword flags, dword size, dword extra, dword header, packet_callback release);
+	long function_3d087b(void *parameters);
+	void function_3d0a14();
+	void function_3d0a25(s_packet *packet);
+	void function_3d0a69(void *);
+	long function_3d0a95(void *id, void *key);
+	byte *function_3d0abc(const void *id);
+	void function_3d0aef(const void *id, const void *key, void *out1, dword size1, void *out2, dword size2);
+
+	// not written yet: other files
+	void function_3d0d22(long);
+	long function_3d0d3c(void *parameters);
+	long function_3d127f(const void *id, const void *key);
+	long function_3d1664(dword address);
+	dword function_3d17c7(void *address);
+	long function_3d18d5(const char *name, void *);
+	long function_3d197f(long);
+	long function_3d19ad(long, long, long);
+	long function_3d1a9b(long, long, long);
+	long function_3d1b75(long, long);
+	long function_3d1bf3(long, long);
+	long function_3d1c46(long, long);
+	long function_3d1ccc();
+	long function_3d1cef(long, long, long);
+	long function_3d2010(long, long, long);
+	long function_3d20b3(void *);
+	void function_3d2c05();
+	dword function_3d2d0f(void *address, dword *changed, long);
+	long function_3d2fea(long, long, long, long, long, long);
+	long function_3d30ee();
+	void function_3d3236();
+	long function_3d35d5(const void *id);
+	long function_3d3699(void *);
+	long function_3d36f5(long);
+	void function_3d3725();
+	long function_3d3a13(void *);
+	long function_3d3b16(long, long, long);
+	long function_3d3c01(long);
+	long function_3d3d5c(long, long);
+	long function_3d4cf3(long, long, long);
+	long function_3d4e14(long, long, long);
+	long function_3d4ea9(long, long, long, long);
+	void function_3d600e();
+	void function_3d63cd();
+	long function_3d6cf8(void *);
+	long function_3d7084(long, long, long);
+	long function_3d83a7(long, long, long, long, long);
+	long function_3d8567(void *);
+	long function_3d915c(long, long, long, long, long, void *, void *, long, long, dword, void *, void *);
+	long function_3d96b0(void *);
+	long function_3d9873(void *settings);
+	long function_3d99be(void *settings, long);
+	long function_3daaff(void *settings, dword);
+	void function_3dbb61();
+	void function_3dd052(dword bits);
+	s_socket *function_3dd914(s_socket *socket, dword status);
+	long function_3dde78(s_socket *socket, s_receive_request *request);
+	void function_3de188(s_timer *timer);
+	long function_3de405(s_socket *socket, long how, long);
+	long function_3de502(s_socket *socket, s_send_request *request, long);
+	long function_3dec03(s_socket *socket, long now);
+	long function_3dec98(s_socket *socket, dword address, s_port port, long);
+	long function_3df28f(s_socket *socket, long how);
+	long function_3df2f3(s_socket *socket, s_receive_request *request);
+	long function_3df3b2(s_socket *socket, s_send_request *request, long);
+	long function_3df61c(s_socket *socket, dword address, s_port port);
+};
+
+extern c_stack *data_48481c;
+extern long data_484818;          // taken while the stack is started or stopped
+
+extern "C"
+{
+	void *memcpy(void *, const void *, unsigned int);
+	void *memset(void *, int, unsigned int);
+	int memcmp(const void *, const void *, unsigned int);
+	void __stdcall SetLastError(dword);
+	dword __stdcall GetLastError();
+	dword __stdcall WaitForSingleObject(HANDLE, dword);
+	void *__stdcall LocalFree(void *);
+	unsigned long __cdecl _byteswap_ulong(unsigned long);
+	unsigned short __cdecl _byteswap_ushort(unsigned short);
+}
+#pragma intrinsic(memcpy, memset, memcmp, _byteswap_ulong, _byteswap_ushort)
+
+s_socket *__stdcall function_3cd748(dword handle);
+void __stdcall function_2d6426(dword milliseconds);
+dword __stdcall function_3a3a5f(long user);
+HANDLE __stdcall function_3cf8ae();
+long __stdcall function_3cf8fc(HANDLE disk);
+long __stdcall function_3cfb30(s_settings *settings);
+long __stdcall function_3cfbdc(s_settings *settings);
+long __stdcall function_3cfc76(long, long);
+void __stdcall function_3dcfe2(LARGE_INTEGER *counter);
+dword __stdcall function_3cd695(const s_buffer *buffers, dword count);
+
+// 0 or the thread's error code for a status
+__forceinline long error_of(long status)
+{
+	return SUCCEEDED(status) ? 0 : RtlNtStatusToDosError(status);
+}
+
+// true if there was an error; it goes to the thread
+__forceinline bool report_error(dword error)
+{
+	if (error == 0)
+		return false;
+	SetLastError(error);
+	return true;
+}

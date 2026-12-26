@@ -15,6 +15,7 @@ Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
 | `./xl q FILE` | same, one line per function that does not match |
 | `./xl asm FILE VA` | our code of one function |
 | `./xl lib src/DIR` | what is matched, near and not written in a folder |
+| `./xl search FILE VA [MINUTES] [JOBS]` | random small rewrites of one near function (about 70 variants a second), no tokens. Run it in the background with 2 jobs and 5 minutes when < 15 rows are wrong, go on with other work, read its last lines later; a better version stands in build/search_VA.cpp |
 | `./xl like VA` / `./xl grep 'REGEX'` | matched functions with similar code or a given instruction pattern, to copy the spelling |
 
 Reading the listing: `pN` = the callee pops N bytes (stdcall/thiscall; `p0` = cdecl or no arguments), `ecx` = it reads ecx

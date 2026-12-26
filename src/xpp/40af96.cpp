@@ -1,0 +1,1022 @@
+// USB host stack: the list of needs, the tree of nodes, the dispatch of requests; the disk requests of the memory units.
+// @flags /O1 /Oi
+#include "xl.h"
+#include "xpp_lib.h"
+
+c_needs::c_needs(dword count, s_preallocation *in_types)
+{
+	type_count = count;
+	types = in_types;
+	node_count = 0;
+	field_a1 = 0;
+	memset(normal, 0, sizeof(normal));
+	memset(more, 0, sizeof(more));
+	memset(other, 0, sizeof(other));
+	memset(&pool, 0, sizeof(pool));
+}
+
+c_node *c_nodes::function_40aff0()
+{
+	byte index = free;
+	free = nodes[index].parent;
+	nodes[index].parent = 0x80;
+	nodes[index].child = 0x80;
+	nodes[index].sibling = 0x80;
+	nodes[index].extension = 0;
+	nodes[index].field_7 = 0xff;
+	return &nodes[index];
+}
+
+void __stdcall function_40b040(s_request *request)
+{
+	if (request->done != 0)
+		request->done(request, request->context);
+}
+
+word __stdcall function_40b054(word size, byte kind, byte low_speed)
+{
+	dword overheads[4] = { 0, 9, 0, 13 };
+	dword overhead = overheads[kind];
+	dword time = (size + overhead) * 56 / 6;
+	if (overhead == 0)
+		time = 0;
+	if (low_speed)
+		time *= 8;
+	return time;
+}
+
+s_driver *__stdcall function_40b09d(dword kind)
+{
+	for (s_driver **driver = data_4086d4; driver < data_4086ec; driver++)
+		if (*driver != 0 && HIBYTE(kind) == (*driver)->class_code && LOBYTE(kind) == (*driver)->field_0)
+			return *driver;
+	return 0;
+}
+
+void c_node::function_40b117(s_request *request)
+{
+	function_40daa1(HOST(controller), request);
+}
+
+void *c_node::function_40b12a()
+{
+	return extension;
+}
+
+void *c_node::function_40b12e(void *in_extension)
+{
+	void *old = extension;
+	extension = in_extension;
+	return old;
+}
+
+byte c_node::function_40b13b()
+{
+	return child;
+}
+
+void c_node::function_40b13f(byte value)
+{
+	field_7 = value;
+}
+
+#define TRANSFER_ERRORS \
+	case 0xc0000000: case 0xc0000001: case 0xc0000002: case 0xc0000003: case 0xc0000004: \
+	case 0xc0000005: case 0xc0000006: case 0xc0000007: case 0xc0000008: case 0xc0000009: \
+	case 0xc000000a: case 0xc000000b: case 0xc000000c: case 0xc000000d: case 0xc000000e
+
+long __stdcall function_40b149(long status)
+{
+	switch (status)
+	{
+	TRANSFER_ERRORS:
+	case 0xc0000010:
+	case 0x80000000:
+		return 0x45d;
+	case 0x80000800:
+		return 0x5aa;
+	case 0x80000100:
+		return 0xe;
+	case 0xc000000f:
+		return 0x4c7;
+	default:
+		return 0x1f;
+	case 0x40000000:
+		return 0x3e5;
+	case 0:
+		return 0;
+	}
+}
+
+long __stdcall function_40b1b7(long status)
+{
+	switch (status)
+	{
+	TRANSFER_ERRORS:
+	case 0xc0000010:
+	case 0x80000000:
+		return 0xc0000185;
+	case 0x80000800:
+	case 0x80000100:
+		return 0xc000009a;
+	case 0xc000000f:
+		return 0xc0000120;
+	default:
+		return 0xc0000001;
+	case 0x40000000:
+		return 0x103;
+	case 0:
+		return 0;
+	}
+}
+
+void *c_node::function_40b223()
+{
+	return data_484090.interface_descriptor;
+}
+
+void *c_node::function_40b229(byte in_type, byte in, byte skip)
+{
+	s_endpoint_descriptor *result = 0;
+	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)data_484090.interface_descriptor;
+	byte *end = data_484090.configuration + *(word *)(data_484090.configuration + 2);
+	do
+	{
+		if (descriptor->length == 0)
+			break;
+		descriptor = (s_endpoint_descriptor *)((byte *)descriptor + descriptor->length);
+		if ((byte *)descriptor >= end)
+			break;
+		if (descriptor->type == 5 && (descriptor->attributes & 3) == in_type && in_type != 0
+			&& !(descriptor->address & 0x80) == !in && skip-- == 0)
+		{
+			result = descriptor;
+			break;
+		}
+	} while (descriptor->type != 4);
+	return result;
+}
+
+dword c_node::function_40b29f()
+{
+	return slot;
+}
+
+long c_node::function_40b2a3(s_request *request)
+{
+	c_node *device = 0;
+	if (type == 5)
+	{
+		device = function_40b0d2();
+		if (device->endpoint != 0)
+		{
+			endpoint = device->endpoint;
+			request->status = 0;
+			function_40b040(request);
+			return 0;
+		}
+	}
+	request->open.address = address;
+	request->open.number = 0;
+	request->open.type = 0;
+	request->open.packet_size = packet_size;
+	request->open.low_speed = port >> 7;
+	request->open.toggle = 0;
+	request->function = 2;
+	long result = function_40dc12(HOST(controller), request);
+	if (SUCCEEDED(result))
+	{
+		endpoint = request->endpoint;
+		if (device != 0)
+			device->endpoint = request->endpoint;
+	}
+	request->endpoint = 0;
+	return result;
+}
+
+long c_node::function_40b329(s_request *request)
+{
+	void *old = endpoint;
+	endpoint = 0;
+	if (type == 5)
+	{
+		for (c_node *node = function_40b0d2()->function_40b0e9(); node != 0; node = node->function_40b100())
+		{
+			if (node->endpoint == old)
+			{
+				request->status = 0;
+				function_40b040(request);
+				return 0;
+			}
+		}
+		function_40b0d2()->endpoint = 0;
+	}
+	request->function = 0x43;
+	request->endpoint = old;
+	request->close.next = 0;
+	return function_40dc12(HOST(controller), request);
+}
+
+c_node *c_node::function_40b395(byte in_port)
+{
+	c_node *node = function_40b0e9();
+	while (node != 0 && (node->port & ~0x80) != (in_port & ~0x80))
+		node = node->function_40b100();
+	return node;
+}
+
+void c_node::function_40b3c6(c_node *node)
+{
+	byte index = node - data_484090.nodes;
+	node->sibling = 0x80;
+	node->parent = this - data_484090.nodes;
+	c_node *last = function_40b0e9();
+	if (last == 0)
+		child = index;
+	else
+	{
+		while (last->sibling != 0x80)
+			last = last->function_40b100();
+		last->sibling = index;
+	}
+}
+
+byte c_node::function_40b40e(c_node *node)
+{
+	c_node *before = function_40b0e9();
+	byte more = 1;
+	if (before == node)
+	{
+		child = node->sibling;
+		if (child == 0x80)
+			more = 0;
+	}
+	else
+	{
+		while (before != 0)
+		{
+			if (before->function_40b100() == node)
+				break;
+			before = before->function_40b100();
+		}
+		if (before != 0)
+			before->sibling = node->sibling;
+	}
+	node->sibling = 0x80;
+	node->parent = 0x80;
+	return more;
+}
+
+void c_node::function_40b46a(c_node **path, dword depth)
+{
+	slot = (path[1]->port & 0x7f) - 1;
+	if ((long)slot >= 4)
+	{
+		slot = 0x20;
+		return;
+	}
+	slot ^= 2;
+	if (path[depth]->type == 1)
+	{
+		if (depth != 1 && !(data_4086f0 && depth == 2))
+			slot = 0x20;
+	}
+	else if (depth > 1)
+	{
+		dword number = (path[2]->port & 0x7f) - 1;
+		if (number > 3)
+			slot = 0x20;
+		else if (number == 2)
+			slot += 0x10;
+	}
+}
+
+long c_node::function_40b4df(s_request *request)
+{
+	KEVENT event;
+	byte wait = 0;
+	long result;
+
+	if ((request->function & 0x40) && request->done == 0)
+	{
+		wait = 1;
+		init_event(&event, 0, 0);
+		request->done = function_40a4e6;
+		request->context = &event;
+	}
+	switch (request->function)
+	{
+	case 0xc3:
+		result = function_40b329(request);
+		break;
+	case 0x82:
+		result = function_40b2a3(request);
+		break;
+	case 0x43:
+		request->open.toggle = &toggle;
+		goto send;
+	case 0x40:
+		if (request->endpoint == 0)
+			request->endpoint = endpoint;
+		if (request->setup.request == 9)
+			toggle = 0;
+		goto send;
+	case 9:
+		request->open.address = address;
+		goto send;
+	case 2:
+		request->open.address = address;
+		request->open.toggle = &toggle;
+		request->open.low_speed = port >> 7;
+	default:
+send:
+		result = function_40dc12(HOST(controller), request);
+		break;
+	}
+	if (wait)
+	{
+		if ((result & 0xc0000000) == 0x40000000)
+		{
+			KeWaitForSingleObject(&event, (KWAIT_REASON)0, 0, 0, 0);
+			result = request->status;
+		}
+		request->done = 0;
+		request->context = 0;
+	}
+	return result;
+}
+
+void c_node::function_40b5c9(c_node **path, dword depth)
+{
+	if (path[1]->type != 1 || (path[1]->port & 0x7f) != 1)
+		slot = 0x20;
+	else if (depth == 1)
+		slot = 0;
+	else
+	{
+		c_node **rest = path + 1;
+		*rest = path[0];
+		function_40b46a(rest, depth - 1);
+	}
+}
+
+void c_node::function_40b60b()
+{
+	c_node *path[6];
+	dword i = 5;
+	path[5] = this;
+	do
+	{
+		c_node *node = path[i]->function_40b0d2();
+		i--;
+		path[i] = node;
+	} while (path[i]->type != 0);
+	dword depth = 5 - i;
+	c_node **start = &path[i];
+	if (XboxHardwareInfo.Flags & 1)
+		function_40b5c9(start, depth);
+	else
+		function_40b46a(start, depth);
+}
+
+// ---- memory units: the disk requests
+
+dword __stdcall function_40b656(dword value)
+{
+	dword swapped;
+	((byte *)&swapped)[0] = ((byte *)&value)[3];
+	((byte *)&swapped)[1] = ((byte *)&value)[2];
+	((byte *)&swapped)[2] = ((byte *)&value)[1];
+	((byte *)&swapped)[3] = ((byte *)&value)[0];
+	return swapped;
+}
+
+__forceinline word swap_word(word value)
+{
+	word swapped;
+	((byte *)&swapped)[0] = (byte)(value >> 8);
+	((byte *)&swapped)[1] = (byte)value;
+	return swapped;
+}
+
+#define IS_ERROR(status) (((status) & 0xc0000000) == 0xc0000000)
+
+long __stdcall function_40b676(DEVICE_OBJECT *device, IRP *irp)
+{
+	s_unit *unit = (s_unit *)device->DeviceExtension;
+	long result = 0x103;
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (unit->flags & 6)
+	{
+		result = 0xc000009d;
+		irp->IoStatus.Status = result;
+		IofCompleteRequest(irp, 0);
+	}
+	else
+	{
+		STACK(irp)->control |= 1;
+		IoStartPacket(device, irp, 0);
+	}
+	KfLowerIrql(irql);
+	return result;
+}
+
+void __stdcall function_40b6d0(s_unit *unit, long status)
+{
+	unit->irp->IoStatus.Status = status;
+	if (IS_ERROR(status))
+		unit->irp->IoStatus.Information = 0;
+	else
+		unit->irp->IoStatus.Information = unit->length;
+	IofCompleteRequest(unit->irp, 0);
+	IoStartNextPacket(unit->device);
+}
+
+extern LIST_ENTRY data_480fdc;    // requests that need the shared block
+extern byte data_480fe4[];        // the shared block
+
+struct s_buffer { byte *data; dword length; };
+
+void __stdcall function_40b710()
+{
+	if (!IsListEmpty(&data_480fdc))
+	{
+		IRP *irp = CONTAINING_RECORD(data_480fdc.Flink, IRP, Tail.Overlay.ListEntry);
+		s_unit *unit = (s_unit *)STACK(irp)->device->DeviceExtension;
+		unit->done(unit, 0);
+	}
+}
+
+struct s_mark { dword words[8]; };
+
+void __fastcall function_40b72c(s_buffer *buffer)
+{
+	for (dword i = 0; i < buffer->length; i += 0x1000)
+		memcpy(buffer->data + i, "951F0EF630DC46d9_CORRUPT_SECTOR", 32);
+}
+
+long __stdcall function_40b753(dword value)
+{
+	return value > 1 && !(value & (value - 1));
+}
+
+byte __stdcall function_40b76d(dword value)
+{
+	byte count = 0;
+	for (dword mask = 1; count < 32; count++, mask <<= 1)
+		if (value & mask)
+			break;
+	return count;
+}
+
+struct s_capacity                 // as the unit sends it, high byte first
+{
+	dword last_block;
+	word erase_blocks;
+	word block_size;
+};
+
+void __stdcall function_40b783(s_unit *unit, long status)
+{
+	s_capacity *capacity = (s_capacity *)unit->buffer;
+	IRP *irp = unit->irp;
+	s_io_stack *stack = STACK(irp);
+
+	if (IS_ERROR(status))
+	{
+		irp->IoStatus.Information = 0;
+		unit->irp->IoStatus.Status = status;
+	}
+	else
+	{
+		word size = swap_word(capacity->block_size);
+		dword block_size = swap_word(capacity->erase_blocks) * size;
+		dword blocks = function_40b656(capacity->last_block) + 1;
+		qword total = (qword)blocks * size;
+		if (block_size == 0)
+			block_size = 0x2000;
+		if (function_40b753(size) && size <= 0x1000 && block_size <= 0x4000 && !(block_size & 0xfff) && blocks != 0
+			&& total >= block_size && total <= 0x100000000)
+		{
+			unit->partition_size = total;
+			unit->block_size = block_size;
+			unit->block_shift = function_40b76d(size);
+			unit->geometry.MediaType = FixedMedia;
+			unit->geometry.Cylinders.QuadPart = total / block_size;
+			unit->geometry.TracksPerCylinder = 1;
+			unit->geometry.SectorsPerTrack = block_size >> 12;
+			unit->geometry.BytesPerSector = 0x1000;
+			switch (stack->offset_high)
+			{
+			case 0x74004:
+				{
+					PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
+					memset(partition, 0, sizeof(*partition));
+					*(qword *)&partition->PartitionLength = unit->partition_size;
+					partition->RecognizedPartition = 1;
+					unit->irp->IoStatus.Information = sizeof(*partition);
+					unit->irp->IoStatus.Status = 0;
+				}
+				break;
+			case 0x70000:
+				*(DISK_GEOMETRY *)irp->UserBuffer = unit->geometry;
+				unit->irp->IoStatus.Information = sizeof(DISK_GEOMETRY);
+				unit->irp->IoStatus.Status = 0;
+				break;
+			}
+		}
+		else
+		{
+			irp->IoStatus.Information = 0;
+			unit->irp->IoStatus.Status = 0xc000014f;
+		}
+	}
+	ExFreePool(capacity);
+	IofCompleteRequest(unit->irp, 0);
+	IoStartNextPacket(unit->device);
+}
+
+struct s_verify { LARGE_INTEGER offset; dword length; };
+
+void __fastcall function_40b969(s_unit *unit, IRP *irp)
+{
+	s_verify *verify = *(s_verify **)&STACK(irp)->buffer_offset;
+	unit->command.code[0] = 0x2f;
+	dword block = (dword)(verify->offset.QuadPart >> unit->block_shift);
+	dword count = verify->length >> unit->block_shift;
+	unit->buffer = 0;
+	unit->length = 0;
+	unit->done = function_40b6d0;
+	unit->timeout = (word)((verify->length >> 16) * 100);
+	unit->direction = 0;
+	unit->retries = 2;
+	memset(unit->command.code, 0, 16);
+	unit->command.code[0] = 0x2f;
+	unit->command.address = function_40b656(block);
+	unit->command.count = swap_word((word)count);
+	function_40d70e(unit);
+}
+
+static const char data_4114fc[] = "951F0EF630DC46d9_CORRUPT_SECTOR";
+
+void __stdcall function_40b9ea(s_unit *unit, long status)
+{
+	byte *sector = unit->buffer;
+	byte *end = sector + unit->length;
+	for (; sector < end; sector += 0x1000)
+	{
+		dword i;
+		for (i = 0; i < 8; i++)
+			if (((dword *)sector)[i] != ((const dword *)data_4114fc)[i])
+				goto next;
+		{
+			dword old = MmQueryAddressProtect(sector);
+			dword writable = 0xffffffff;
+			if (status >= 0)
+				status = 0xc000003e;
+			if ((old & 6) == 2)
+			{
+				writable = (old & ~2) | 4;
+				MmSetAddressProtect(sector, 0x20, writable);
+			}
+			do
+			{
+				i--;
+				((dword *)sector)[i] = 'LIAF';
+			} while (i != 0);
+			if (writable != 0xffffffff)
+				MmSetAddressProtect(sector, 0x20, old);
+		}
+next:	;
+	}
+	function_40b6d0(unit, status);
+}
+
+#define STATE 0xf0000000
+#define STEP 0x10000000
+
+void __stdcall function_40bab8(s_unit *unit, long status)
+{
+	dword state = unit->flags & STATE;
+	IRP *irp = unit->irp;
+	s_io_stack *stack = STACK(irp);
+	dword offset;
+
+	if (status >= 0)
+	{
+		state += STEP;
+		if (state == 2 * STEP && !(unit->flags_3 & 2))
+			state = 4 * STEP;
+		if (state == 4 * STEP && !(unit->flags_3 & 4))
+			state = 6 * STEP;
+	}
+	else if ((state == 2 * STEP || state == 4 * STEP) && status == 0xc000003e)
+	{
+		function_40b72c((s_buffer *)&unit->buffer);
+		status = 0;
+		state += STEP;
+	}
+	else
+		state = 6 * STEP;
+	unit->flags = unit->flags & ~STATE | state;
+	switch (state)
+	{
+	case 6 * STEP:
+		unit->flags &= ~STATE;
+		RemoveEntryList(data_480fdc.Flink);
+		irp->IoStatus.Information = stack->length;
+		irp->IoStatus.Status = status;
+		IofCompleteRequest(irp, 0);
+		function_40b710();
+		IoStartNextPacket(unit->device);
+		return;
+	case 5 * STEP:
+		unit->skip_head = 0;
+		unit->direction = 6;
+		unit->skip_tail = unit->tail;
+		unit->command.code[0] = 0x2a;
+		unit->buffer = (byte *)(stack->buffer_offset - unit->tail + stack->length);
+		unit->length = unit->block_size;
+		offset = stack->offset - unit->tail + stack->length;
+		break;
+	case 4 * STEP:
+		unit->buffer = data_480fe4;
+		unit->direction = 1;
+		unit->length = unit->block_size - unit->tail;
+		unit->command.code[0] = 0x28;
+		offset = stack->offset + stack->length;
+		break;
+	case 3 * STEP:
+		unit->skip_head = unit->length;
+		unit->direction = 6;
+		unit->skip_tail = unit->block_size;
+		unit->buffer = (byte *)stack->buffer_offset;
+		unit->length = unit->block_size;
+		unit->command.code[0] = 0x2a;
+		offset = stack->offset - unit->skip_head;
+		break;
+	case 2 * STEP:
+		unit->buffer = data_480fe4;
+		unit->direction = 1;
+		unit->length = unit->block_size - unit->head;
+		unit->command.code[0] = 0x28;
+		offset = stack->offset - unit->length;
+		break;
+	default:
+		return;
+	}
+	unit->command.address = function_40b656(offset >> unit->block_shift);
+	unit->command.count = swap_word((word)(unit->length >> unit->block_shift));
+	function_40d70e(unit);
+}
+
+void __stdcall function_40bc9e(s_unit *unit, long status)
+{
+	IRP *irp = unit->irp;
+	s_io_stack *stack = STACK(irp);
+	dword state = unit->flags & STATE;
+	dword offset;
+
+	if (status >= 0)
+		state += STEP;
+	else if ((state == 2 * STEP || state == 3 * STEP) && status == 0xc000003e)
+	{
+		function_40b72c((s_buffer *)&unit->buffer);
+		status = 0;
+		state += STEP;
+	}
+	else
+		state = 5 * STEP;
+	unit->flags = unit->flags & ~STATE | state;
+	switch (state)
+	{
+	case 5 * STEP:
+		unit->flags &= ~STATE;
+		RemoveEntryList(data_480fdc.Flink);
+		irp->IoStatus.Information = stack->length;
+		irp->IoStatus.Status = status;
+		IofCompleteRequest(irp, 0);
+		function_40b710();
+		IoStartNextPacket(unit->device);
+		return;
+	case 4 * STEP:
+		unit->command.code[0] = 0x2a;
+		unit->direction = 6;
+		unit->skip_head = unit->block_size - unit->head;
+		unit->skip_tail = unit->block_size - unit->tail;
+		unit->buffer = (byte *)stack->buffer_offset;
+		unit->length = unit->block_size;
+		offset = stack->offset - unit->skip_head;
+		break;
+	case 3 * STEP:
+		unit->buffer = data_480fe4 + unit->length;
+		unit->length = unit->tail;
+		offset = stack->offset + stack->length;
+		break;
+	case 2 * STEP:
+		unit->direction = 1;
+		unit->command.code[0] = 0x28;
+		unit->buffer = data_480fe4;
+		unit->length = unit->block_size - unit->head;
+		offset = stack->offset - unit->length;
+		break;
+	default:
+		return;
+	}
+	unit->command.address = function_40b656(offset >> unit->block_shift);
+	unit->command.count = swap_word((word)(unit->length >> unit->block_shift));
+	function_40d70e(unit);
+}
+
+long __fastcall function_40be19(s_unit *unit, IRP *)
+{
+	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), '__UM');
+	if (capacity == 0)
+	{
+		unit->irp->IoStatus.Information = 0;
+		return 0xc000009a;
+	}
+	unit->buffer = (byte *)capacity;
+	unit->length = sizeof(s_capacity);
+	unit->done = function_40b783;
+	unit->timeout = 10;
+	unit->retries = 2;
+	unit->direction = 1;
+	memset(unit->command.code, 0, 16);
+	unit->command.code[0] = 0x25;
+	function_40d70e(unit);
+	return 0x103;
+}
+
+void __stdcall function_40be76(s_unit *unit, long status)
+{
+	unit->flags_3 &= 0xf;
+	IRP *irp = unit->irp;
+	if (IS_ERROR(status))
+	{
+		irp->IoStatus.Information = 0;
+		irp->IoStatus.Status = status;
+		IofCompleteRequest(irp, 0);
+		IoStartNextPacket(unit->device);
+		return;
+	}
+	memset(unit->command.code, 0, 16);
+	unit->timeout = 8;
+	unit->retries = 2;
+	if (unit->flags_3 & 8)
+		unit->done = function_40bc9e;
+	else
+		unit->done = function_40bab8;
+	unit->flags_3 |= 0x10;
+	if (IsListEmpty(&data_480fdc))
+	{
+		InsertHeadList(&data_480fdc, &irp->Tail.Overlay.ListEntry);
+		unit->done(unit, 0);
+	}
+	else
+	{
+		InsertTailList(&data_480fdc, &irp->Tail.Overlay.ListEntry);
+	}
+}
+
+void __stdcall function_40bf18(s_unit *unit, IRP *irp)
+{
+	long result;
+	switch (STACK(irp)->offset_high)
+	{
+	default:
+		irp->IoStatus.Information = 0;
+		result = 0xc0000010;
+		break;
+	case 0x74004:
+		{
+			PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
+			memset(partition, 0, sizeof(*partition));
+			if (unit->partition_size == 0)
+				result = function_40be19(unit, irp);
+			else
+			{
+				*(qword *)&partition->PartitionLength = unit->partition_size;
+				partition->RecognizedPartition = 1;
+				irp->IoStatus.Information = sizeof(*partition);
+				result = 0;
+			}
+		}
+		break;
+	case 0x70014:
+		function_40b969(unit, irp);
+		return;
+	case 0x70000:
+		if (unit->partition_size == 0)
+			result = function_40be19(unit, irp);
+		else
+		{
+			*(DISK_GEOMETRY *)irp->UserBuffer = unit->geometry;
+			irp->IoStatus.Information = sizeof(DISK_GEOMETRY);
+			result = 0;
+		}
+		break;
+	}
+	if (result != 0x103)
+	{
+		irp->IoStatus.Status = result;
+		IofCompleteRequest(irp, 0);
+		IoStartNextPacket(unit->device);
+	}
+}
+
+void __fastcall function_40bfe8(s_unit *unit, IRP *irp)
+{
+	s_io_stack *stack = STACK(irp);
+	byte *buffer = 0;
+	dword offset = stack->offset;
+	dword length = stack->length;
+
+	if ((offset & 0xfff) || (length & 0xfff) || *(int64 *)&stack->offset + length > (int64)unit->partition_size)
+		irp->IoStatus.Status = 0xc000000d;
+	else if (length == 0)
+		irp->IoStatus.Status = 0;
+	else
+	{
+		if (stack->flags & 0x80)
+			buffer = (byte *)stack->buffer_offset;
+		else
+			buffer = (byte *)irp->UserBuffer + stack->buffer_offset;
+		stack->buffer_offset = (dword)buffer;
+	}
+	if (buffer == 0)
+	{
+		irp->IoStatus.Information = 0;
+		IofCompleteRequest(irp, 0);
+		IoStartNextPacket(unit->device);
+		return;
+	}
+	memset(unit->command.code, 0, 16);
+	if (stack->major == 3)
+	{
+		dword block_size = unit->block_size;
+		unit->flags_3 &= 0xf1;
+		dword part = offset % block_size;
+		if (part != 0)
+		{
+			unit->head = block_size - part;
+			if (unit->head > length)
+			{
+				unit->flags |= 0x8000000;
+				unit->tail = unit->head - length;
+				function_40be76(unit, 0);
+				return;
+			}
+			offset += unit->head;
+			buffer += unit->head;
+			length -= unit->head;
+			unit->flags |= 0x2000000;
+		}
+		part = length % block_size;
+		if (part != 0)
+		{
+			length -= part;
+			unit->flags_3 |= 4;
+			unit->tail = part;
+		}
+		if (length == 0)
+		{
+			function_40be76(unit, 0);
+			return;
+		}
+		if (unit->flags_3 & 0xe)
+			unit->done = function_40be76;
+		else
+			unit->done = function_40b6d0;
+		unit->direction = 2;
+		unit->command.code[0] = 0x2a;
+	}
+	else
+	{
+		unit->done = function_40b9ea;
+		unit->direction = 1;
+		unit->command.code[0] = 0x28;
+	}
+	dword shift = unit->block_shift;
+	unit->buffer = buffer;
+	unit->length = length;
+	unit->timeout = 8;
+	unit->retries = 2;
+	unit->command.address = function_40b656(offset >> shift);
+	unit->command.count = swap_word((word)(length >> shift));
+	function_40d70e(unit);
+}
+
+void __stdcall function_40c178(DEVICE_OBJECT *device, IRP *irp)
+{
+	s_unit *unit = (s_unit *)device->DeviceExtension;
+	s_io_stack *stack = STACK(irp);
+	if (HalIsResetOrShutdownPending())
+	{
+		irp->IoStatus.Status = 0xc0000240;
+		IofCompleteRequest(irp, 0);
+		IoStartNextPacket(device);
+		return;
+	}
+	stack->device = device;
+	unit->irp = irp;
+	switch (stack->major)
+	{
+	case 10:
+		function_40bf18(unit, irp);
+		break;
+	case 3:
+		IoMarkIrpMustComplete(irp);
+	case 2:
+		function_40bfe8(unit, irp);
+		break;
+	}
+}
+
+// ---- memory and nodes
+
+extern dword data_408864;         // what is left of the page the initialisation may use
+
+void *__stdcall function_40c1e9(dword size, dword tag)
+{
+	dword needed = (size + 3) & ~3;
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	void *result;
+	if (data_408864 >= needed)
+	{
+		result = (void *)(0x80001000 - data_408864);
+		data_408864 -= needed;
+		KfLowerIrql(irql);
+		memset(result, 0xcc, needed);
+	}
+	else
+	{
+		KfLowerIrql(irql);
+		result = ExAllocatePoolWithTag(size, tag);
+	}
+	return result;
+}
+
+c_node::c_node()
+{
+	type = 0xff;
+	parent = 0x80;
+	child = 0x80;
+	sibling = 0x80;
+}
+
+void c_nodes::function_40c263(c_node *node)
+{
+	byte index = node - nodes;
+	nodes[index].type = 0xff;
+	nodes[index].parent = free;
+	free = index;
+}
+
+inline void start_timer(KTIMER *timer, int64 time, KDPC *dpc)
+{
+	LARGE_INTEGER due;
+	due.QuadPart = time;
+	KeSetTimer(timer, due, dpc);
+}
+
+void c_node::function_40c295(byte in_port, byte value)
+{
+	c_node *node = data_484090.function_40aff0();
+	if (node != 0)
+	{
+		node->type = 0xfe;
+		node->port = in_port;
+		node->next = 0;
+		node->controller = controller;
+		function_40b3c6(node);
+		if (data_484090.busy)
+		{
+			node->address = value;
+			KeQuerySystemTime(&node->time);
+			node->time.QuadPart += 1000000;
+			node->next = 0;
+			if (data_484090.waiting == 0)
+				data_484090.waiting = node;
+			else
+			{
+				c_node *last = data_484090.waiting;
+				while (last->next != 0)
+					last = last->next;
+				last->next = node;
+			}
+		}
+		else
+		{
+			node->type = 0xfd;
+			data_484090.port = value;
+			data_484090.busy = 1;
+			data_484090.field_1 = 0;
+			data_484090.current = node;
+			data_484090.state = 0x80;
+			node->address = 0;
+			data_484090.timer_state = 0;
+			start_timer(&data_484090.timer, -1000000, &data_484090.dpc);
+		}
+	}
+}

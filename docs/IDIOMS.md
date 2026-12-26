@@ -25,3 +25,7 @@
 - Wrong temporaries late in a function with several i/j loops: swap the roles of i and j in an EARLIER loop, or let a loop declare its own (3a4fd5: 5 rows fixed).
 - `test r,r` + `and [m],0` where ours has `cmp r,zero` + `mov [m],zero`: assign the result first (`result = p; head = p->next; p->next = 0;`) (3a5d78).
 - 64-bit test against 0: `mov; or; jne` = `id == 0` on a qword; `cmp [m],r; jne; cmp [m+4],r` = the two halves tested apart (3a5e69).
+- /O2 ltcg: `// @taken` in the main source = only functions whose address retail takes keep their declared convention (the d3d8 render-state table); all others get registers. `/d2inlT40`: `inline` helpers stay calls, use `__forceinline`.
+- /O2 ltcg: push-buffer stores in strict source order = the pointer is `volatile dword *`; an argument with a branch (`a && b ? 1 : 0`) computed before the method store = a `__forceinline push_1(push, method, value)` helper (3f54f0, 3f5590).
+- /O2 ltcg: retail keeps a store to a global before a load through a pointer, ours hoists the load: the global is an element of an array that somebody indexes with a variable (3f5a60: make the render states one array).
+- /O2 ltcg: a float parameter copied `mov [esp+c],ebx; fld [esp+c]` = `as_float(value)`, a forced inline helper around `*(float *)&value` (3f5730).
