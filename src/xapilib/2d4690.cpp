@@ -92,7 +92,7 @@ BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULA
 	OBJECT_STRING name;
 	HANDLE file;
 	NTSTATUS status;
-	DWORD cluster_size;
+	unsigned __int64 cluster_size;
 	unsigned __int64 free_bytes, total_bytes;
 
 	RtlInitAnsiString(&name, path);
@@ -129,6 +129,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL secondary, DWORD *result, BOOL *fo
 {
 	BYTE sector[512];
 	s_cache_table *table = (s_cache_table *)sector;
+	s_cache_partition *entries = table->entries;
 	OBJECT_ATTRIBUTES attributes;
 	IO_STATUS_BLOCK io;
 	LARGE_INTEGER offset;
@@ -162,9 +163,9 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL secondary, DWORD *result, BOOL *fo
 			partition = 0;
 			for (i = 0; i < count; i++)
 			{
-				if (title_id == table->entries[i].title_id && table->entries[i].valid)
+				if (title_id == entries[i].title_id && entries[i].valid)
 				{
-					partition = table->entries[i].partition + FIRST_CACHE_PARTITION;
+					partition = entries[i].partition + FIRST_CACHE_PARTITION;
 					found = i;
 					*format = FALSE;
 					break;
@@ -175,25 +176,25 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL secondary, DWORD *result, BOOL *fo
 				for (p = 0; p < count; p++)
 				{
 					for (i = 0; i < count; i++)
-						if (table->entries[i].valid && table->entries[i].partition == p)
+						if (entries[i].valid && entries[i].partition == p)
 							break;
 					if (i == count)
 						partition = p + FIRST_CACHE_PARTITION;
 				}
 				if (partition == 0)
-					partition = table->entries[last].partition + FIRST_CACHE_PARTITION;
+					partition = entries[last].partition + FIRST_CACHE_PARTITION;
 			}
 			if (partition >= count + FIRST_CACHE_PARTITION)
 				partition = count + FIRST_CACHE_PARTITION - 1;
 			*result = partition;
 			data_461d80 = secondary ? last : 0;
 			if (data_461d80 < found)
-				memmove(&table->entries[1], &table->entries[0], found * sizeof(table->entries[0]));
+				memmove(&entries[1], &entries[0], found * sizeof(entries[0]));
 			else if (data_461d80 > found)
-				memmove(&table->entries[found], &table->entries[found + 1], (last - found) * sizeof(table->entries[0]));
-			table->entries[data_461d80].title_id = title_id;
-			table->entries[data_461d80].partition = partition - FIRST_CACHE_PARTITION;
-			table->entries[data_461d80].valid = secondary == 0;
+				memmove(&entries[found], &entries[found + 1], (last - found) * sizeof(entries[0]));
+			entries[data_461d80].title_id = title_id;
+			entries[data_461d80].partition = partition - FIRST_CACHE_PARTITION;
+			entries[data_461d80].valid = secondary == 0;
 			NtWriteFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 		}
 		NtClose(disk);

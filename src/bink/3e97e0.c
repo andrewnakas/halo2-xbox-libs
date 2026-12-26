@@ -1,0 +1,773 @@
+// The movie player's copy of a picture to a surface: chooses the converters for the surface's format, copies whole pictures or only
+// the changed blocks, and finds out by measuring which of two ways is the faster one.
+// @flags /O2
+#define PIXEL u32
+#include "convert_body.h"
+
+void *__cdecl memcpy(void *, const void *, unsigned int);
+void __cdecl function_372030(u32 flags);
+
+extern s32 data_5637dc;            // use MMX
+
+typedef void (__stdcall *convert_fast)(u32 count);
+
+static u32 data_57a058;            // bytes of the row buffer
+static u8 *data_57a05c;            // the row buffer
+static u8 *data_57a060;            // its second row
+static s32 data_57a048;            // the processor has a time stamp counter; 0 = not tested, -1 = no
+static s32 data_57a04c;            // red and blue are swapped
+
+static u32 data_484afc;            // the fast converter does 1 << shift pixels at a time
+static convert_fast data_484b00;   // for a row that starts with an odd pixel
+static convert_fast data_484b04;   // the same, called by the ones that double the height
+static u32 data_484b08;
+static convert_fast data_484b0c;   // the way that is measured now
+static convert_rows data_484b10;   // two rows, any number of pixels
+static convert_fast data_484b14;
+static convert_fast data_484b18;
+static u32 data_484b1c;            // time
+static s32 data_484b20;            // measuring
+static u32 *data_484b24;           // what was measured for the start of the rows
+static convert_fast data_484b28;
+static u32 data_484b2c;
+static convert_row data_484b30;    // one row
+static u32 *data_484b34;           // what was measured for the two ways to double the height
+
+static __inline void start_time(u32 *time)
+{
+	__asm
+	{
+		mov ecx, [time]
+		rdtsc
+		mov [ecx], eax
+	}
+}
+
+static __inline void stop_time(u32 *time)
+{
+	__asm
+	{
+		rdtsc
+		mov ecx, [time]
+		mov edx, eax
+		sub eax, [ecx]
+		mov [ecx], eax
+	}
+}
+
+// a * b / c with 64 bits between
+static __inline u32 scale(u32 a, u32 b, u32 c)
+{
+	__asm
+	{
+		mov eax, [a]
+		mov ecx, [b]
+		mul ecx
+		mov ecx, [c]
+		div ecx
+	}
+}
+
+static void need_rows_3e9250(u32 size)
+{
+	size = (size + 31) & ~31;
+	if (size * 2 > data_57a058)
+	{
+		if (data_57a05c != 0)
+		{
+			function_36d420(data_57a05c);
+			data_57a05c = 0;
+		}
+		data_57a05c = (u8 *)function_36d3b0(size * 2);
+		data_57a058 = size * 2;
+	}
+	data_57a060 = data_57a05c + size;
+}
+
+void __stdcall function_3e92a0(void)
+{
+	if (data_57a05c != 0)
+	{
+		function_36d420(data_57a05c);
+		data_57a05c = 0;
+		data_57a058 = 0;
+	}
+}
+
+// doubles the height by converting everything twice
+#define CONVERT_TWICE(name, convert) \
+static void __stdcall name(u32 count) \
+{ \
+	u8 *to = TO; \
+	u8 *to_2 = TO_2; \
+	u8 *from = FROM; \
+	u8 *from_2 = FROM_2; \
+	u8 *alpha = ALPHA; \
+	u8 *alpha_2 = ALPHA_2; \
+	u8 *from_u = FROM_U; \
+	u8 *from_v = FROM_V; \
+	s32 size; \
+\
+	convert(count); \
+	size = TO_2 - to_2; \
+	TO = to + PITCH; \
+	TO_2 = to_2 + PITCH; \
+	FROM = from; \
+	FROM_2 = from_2; \
+	ALPHA = alpha; \
+	ALPHA_2 = alpha_2; \
+	FROM_U = from_u; \
+	FROM_V = from_v; \
+	convert(count); \
+	TO = to + size; \
+	TO_2 = to_2 + size; \
+}
+
+CONVERT_TWICE(convert_twice_3e92d0, data_484b14)
+CONVERT_TWICE(convert_twice_3e93a0, data_484b04)
+
+// doubles the height by copying the converted rows
+#define CONVERT_AND_COPY(name, convert) \
+static void __stdcall name(u32 count) \
+{ \
+	u8 *to = TO; \
+	u8 *to_2 = TO_2; \
+	u32 size; \
+\
+	TO = data_57a05c; \
+	TO_2 = data_57a060; \
+	convert(count); \
+	size = TO - data_57a05c; \
+	memcpy(to, data_57a05c, size); \
+	memcpy(to + PITCH, data_57a05c, size); \
+	memcpy(to_2, data_57a060, size); \
+	memcpy(to_2 + PITCH, data_57a060, size); \
+	TO = to + size; \
+	TO_2 = to_2 + size; \
+}
+
+CONVERT_AND_COPY(convert_and_copy_3e9470, data_484b14)
+CONVERT_AND_COPY(convert_and_copy_3e9530, data_484b04)
+
+// compares the time of the two ways; the one that wins often enough is used from then on
+static void compare_3e95f0(u32 time)
+{
+	u32 state = *data_484b34;
+	u32 wins, other;
+
+	if (!(state & 2))
+	{
+		wins = (state >> 2) & 63;
+		other = state >> 8;
+		if (time < other)
+		{
+			if (wins == 0)
+			{
+				*data_484b34 = 3;
+				data_484b20 = 0;
+				data_484b28 = convert_and_copy_3e9470;
+				data_484b00 = convert_and_copy_3e9530;
+			}
+			else
+			{
+				*data_484b34 = (((wins - 1) & 63) << 2) | 2;
+				data_484b0c = convert_twice_3e92d0;
+				data_484b18 = convert_twice_3e93a0;
+			}
+		}
+		else
+		{
+			if (wins == 63)
+			{
+				*data_484b34 = 1;
+				data_484b20 = 0;
+				data_484b28 = convert_twice_3e92d0;
+				data_484b00 = convert_twice_3e93a0;
+			}
+			else
+			{
+				*data_484b34 = (((wins + 1) & 63) << 2) | 2;
+				data_484b0c = convert_twice_3e92d0;
+				data_484b18 = convert_twice_3e93a0;
+			}
+		}
+	}
+	else
+	{
+		*data_484b34 = (state & 0xfd) | (time << 8);
+		data_484b0c = convert_and_copy_3e9470;
+		data_484b18 = convert_and_copy_3e9530;
+	}
+}
+
+static void __stdcall measure_3e96d0(u32 count)
+{
+	u32 time;
+
+	start_time(&time);
+	data_484b0c(count);
+	stop_time(&time);
+	compare_3e95f0(time);
+}
+
+static void __stdcall measure_3e9710(u32 count)
+{
+	u32 time;
+
+	start_time(&time);
+	data_484b18(count);
+	stop_time(&time);
+	compare_3e95f0(time);
+}
+
+static void choose_3e9750(u32 *times, u32 height)
+{
+	if (data_57a048 != 1)
+	{
+		data_484b28 = convert_and_copy_3e9470;
+		data_484b00 = convert_and_copy_3e9530;
+	}
+	else if ((*times & 1) && *times <= 0x2000)
+	{
+		*times += height * 4;
+		if (*times & 2)
+		{
+			data_484b28 = convert_and_copy_3e9470;
+			data_484b00 = convert_and_copy_3e9530;
+		}
+		else
+		{
+			data_484b28 = convert_twice_3e92d0;
+			data_484b00 = convert_twice_3e93a0;
+		}
+	}
+	else
+	{
+		data_484b28 = measure_3e96d0;
+		data_484b00 = measure_3e9710;
+		data_484b34 = times;
+		*times = 0x82;
+		data_484b0c = convert_twice_3e92d0;
+		data_484b18 = convert_twice_3e93a0;
+		data_484b20 = 1;
+	}
+}
+
+// the eight tables of colour differences: red, green, green, blue, and all of them again with the value in both halves
+#define TABLE(number) (data_578018 + (number) * 256)
+
+static __inline void swap_tables(s32 *a, s32 *b)
+{
+	s32 i, old;
+
+	for (i = 0; i < 256; i++)
+	{
+		old = *b;
+		*b = *a;
+		*a = old;
+		a++;
+		b++;
+	}
+}
+
+static __inline u32 most(u32 a, u32 b)
+{
+	return a > b ? a : b;
+}
+
+// sets up the converters for rows of `width` pixels; *rest: what is left of the surface's row behind them
+static void prepare_3e97e0(u32 width, u32 height, s_converter *converter, s32 *pitch, u32 flags, s32 *rest)
+{
+	u32 mode;
+	s32 again;
+
+	data_484b20 = 0;
+	PITCH = *pitch;
+	if (flags & 0x10000)
+	{
+		if (data_57a04c != 1)
+		{
+			data_57a04c = 1;
+			swap_tables(TABLE(0), TABLE(3));
+			swap_tables(TABLE(2), TABLE(1));
+			swap_tables(TABLE(4), TABLE(7));
+			swap_tables(TABLE(6), TABLE(5));
+		}
+	}
+	else if (data_57a04c != 0)
+	{
+		data_57a04c = 0;
+		swap_tables(TABLE(0), TABLE(3));
+		swap_tables(TABLE(2), TABLE(1));
+	}
+	do
+	{
+		again = 0;
+		function_372030(flags);
+	} while (again);
+	if (data_5637dc)
+	{
+		mode = flags & 0x70000000;
+		if (mode == 0x10000000)
+		{
+			need_rows_3e9250(converter->pixel_size * width);
+			*pitch *= 2;
+			*rest = *pitch - converter->pixel_size * width;
+			if (flags & 0x20000)
+			{
+				data_484b24 = &converter->times[11];
+				choose_3e9750(&converter->times[3], height);
+				data_484b30 = converter->twice_high.gray_row;
+				data_484b10 = converter->twice_high.gray_rows;
+				data_484b14 = converter->gray.convert;
+				data_484b04 = converter->gray.convert;
+				data_484afc = converter->gray.shift;
+			}
+			else
+			{
+				data_484b24 = &converter->times[9];
+				choose_3e9750(&converter->times[1], height);
+				data_484b30 = converter->twice_high.color_row;
+				data_484b10 = converter->twice_high.color_rows;
+				data_484b14 = converter->color.convert;
+				data_484b04 = converter->color_smooth.convert;
+				data_484afc = most(converter->color.shift, converter->color_smooth.shift);
+			}
+		}
+		else if (mode == 0x30000000 || mode == 0x50000000)
+		{
+			*rest = *pitch - converter->pixel_size * width * 2;
+			if (flags & 0x20000)
+			{
+				data_484b24 = &converter->times[15];
+				data_484b30 = converter->twice_wide.gray_row;
+				data_484b10 = converter->twice_wide.gray_rows;
+				data_484b28 = converter->wide_gray.convert;
+				data_484b00 = converter->wide_gray.convert;
+				data_484afc = converter->wide_gray.shift;
+			}
+			else
+			{
+				data_484b24 = &converter->times[13];
+				data_484b30 = converter->twice_wide.color_row;
+				data_484b10 = converter->twice_wide.color_rows;
+				data_484b28 = converter->wide.convert;
+				data_484b00 = converter->wide_smooth.convert;
+				data_484afc = most(converter->wide.shift, converter->wide_smooth.shift);
+			}
+		}
+		else if (mode == 0x40000000)
+		{
+			need_rows_3e9250(converter->pixel_size * width * 2);
+			*pitch *= 2;
+			*rest = *pitch - converter->pixel_size * width * 2;
+			if (flags & 0x20000)
+			{
+				data_484b24 = &converter->times[15];
+				choose_3e9750(&converter->times[7], height);
+				data_484b30 = converter->twice_both.gray_row;
+				data_484b10 = converter->twice_both.gray_rows;
+				data_484b14 = converter->wide_gray.convert;
+				data_484b04 = converter->wide_gray.convert;
+				data_484afc = converter->wide_gray.shift;
+			}
+			else
+			{
+				data_484b24 = &converter->times[13];
+				choose_3e9750(&converter->times[5], height);
+				data_484b30 = converter->twice_both.color_row;
+				data_484b10 = converter->twice_both.color_rows;
+				data_484b14 = converter->wide.convert;
+				data_484b04 = converter->wide_smooth.convert;
+				data_484afc = most(converter->wide.shift, converter->wide_smooth.shift);
+			}
+		}
+		else
+		{
+			*rest = *pitch - converter->pixel_size * width;
+			if (flags & 0x20000)
+			{
+				data_484b24 = &converter->times[11];
+				data_484b30 = converter->plain.gray_row;
+				data_484b10 = converter->plain.gray_rows;
+				data_484b28 = converter->gray.convert;
+				data_484b00 = converter->gray.convert;
+				data_484afc = converter->gray.shift;
+			}
+			else
+			{
+				data_484b24 = &converter->times[9];
+				data_484b30 = converter->plain.color_row;
+				data_484b10 = converter->plain.color_rows;
+				data_484b28 = converter->color.convert;
+				data_484b00 = converter->color_smooth.convert;
+				data_484afc = most(converter->color.shift, converter->color_smooth.shift);
+			}
+		}
+	}
+	data_484b08 = 1 << data_484afc;
+	data_484b2c = data_484b08 - 1;
+}
+
+// the same comparison for the pixels in front of the fast converter: up to an even one, or up to an aligned address
+static void compare_start_3e9be0(void)
+{
+	u32 state = *data_484b24;
+	u32 wins;
+
+	if (state & 4)
+	{
+		stop_time(&data_484b1c);
+		if (state & 2)
+		{
+			wins = (state >> 3) & 31;
+			if (data_484b1c < state >> 8)
+			{
+				if (wins == 0)
+					*data_484b24 = 3;
+				else
+					*data_484b24 = ((wins - 1) & 31) << 3;
+			}
+			else
+			{
+				if (wins == 31)
+					*data_484b24 = 1;
+				else
+					*data_484b24 = ((wins + 1) & 31) << 3;
+			}
+		}
+		else
+			*data_484b24 = (data_484b1c << 8) | (state & 0xfd) | 2;
+	}
+}
+
+static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 from_x, s32 from_y, u32 width, u32 height,
+	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
+{
+	u32 mode, offset, state, start, odd, even, part, at, left, fast;
+	s32 last, step, color_step, rest, row;
+	u8 *swapped;
+
+	mode = flags & 0x70000000;
+	row = pitch;
+	if (mode == 0x60000000)
+	{
+		from_y = (u32)from_y >> 1;
+		height >>= 1;
+		plane_height >>= 1;
+		pitch *= 2;
+		plane_width *= 2;
+	}
+	data_577ff0.surface = to;
+	if (converter->pixel_size == 2)
+	{
+		if (((u32)to & 3) == 2)
+		{
+			x++;
+			to = (u8 *)((u32)to & ~3);
+		}
+	}
+	else if (converter->pixel_size == 3)
+	{
+		if ((((u32)to + 1) & 3) == 0)
+		{
+			x++;
+			to -= 3;
+		}
+		else if ((((u32)to - 2) & 3) == 0)
+		{
+			x += 2;
+			to -= 6;
+		}
+		else if ((((u32)to - 1) & 3) == 0)
+		{
+			x += 3;
+			to -= 9;
+		}
+	}
+	TO = to + x * converter->pixel_size + row * y;
+	if (mode == 0x20000000 || mode == 0x50000000)
+		pitch *= 2;
+	prepare_3e97e0(width, height, converter, &pitch, flags, &rest);
+	TO_2 = TO + pitch;
+	offset = from_y * plane_width;
+	FROM = planes + offset + from_x;
+	FROM_2 = FROM + plane_width;
+	ALPHA = alpha + offset + from_x;
+	ALPHA_2 = ALPHA + plane_width;
+	step = plane_width - width;
+	color_step = (plane_width >> 1) - (width >> 1);
+	if ((width & 1) && (from_x & 1))
+		color_step--;
+	if (flags & 0x10000)
+	{
+		FROM_U = planes + plane_width * plane_height;
+		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
+	}
+	else
+	{
+		FROM_V = planes + plane_width * plane_height;
+		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
+	}
+	offset = (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
+	FROM_U += offset;
+	FROM_V += offset;
+	if (flags & 0x800)
+	{
+		swapped = FROM;
+		FROM = ALPHA;
+		ALPHA = swapped;
+		swapped = FROM_2;
+		FROM_2 = ALPHA_2;
+		ALPHA_2 = swapped;
+	}
+	last = from_y + height - 1;
+	if ((from_y & 1) && from_y <= last)
+	{
+		data_484b30(from_x, width);
+		FROM += step;
+		FROM_2 = FROM + plane_width;
+		ALPHA += step;
+		ALPHA_2 = ALPHA + plane_width;
+		FROM_U += color_step;
+		FROM_V += color_step;
+		TO += rest;
+		TO_2 = TO + pitch;
+		from_y++;
+	}
+	start = -(s32)x & 3;
+	if (start > width)
+		start = width;
+	odd = from_x & 1;
+	if (odd > width)
+		odd = width;
+	state = *data_484b24;
+	if (state & 1)
+	{
+		if (state > 0x2000)
+			*data_484b24 = 0x80;
+		else
+			*data_484b24 = state + height * 4;
+	}
+	else if (state == 0)
+		*data_484b24 = 0x80;
+	for (; from_y < last; from_y += 2)
+	{
+		at = from_x;
+		left = width;
+		state = *data_484b24;
+		if (data_484b20 == 0 && start != odd)
+		{
+			if (data_57a048 != 1)
+			{
+				part = start;
+				goto chosen;
+			}
+			if (!(state & 1))
+			{
+				*data_484b24 = state | 4;
+				start_time(&data_484b1c);
+			}
+		}
+		part = state & 2 ? odd : start;
+chosen:
+		if (part != 0)
+		{
+			at = data_484b10(part, from_x);
+			left = width - part;
+		}
+		fast = (left >> 2) & (~data_484b2c >> 2);
+		even = left - fast * 4;
+		if (fast != 0)
+		{
+			if (at & 1)
+				data_484b00(fast);
+			else
+				data_484b28(fast);
+		}
+		if (even != 0)
+			data_484b10(even, at + fast * 4);
+		compare_start_3e9be0();
+		FROM = FROM_2 + step;
+		FROM_2 = FROM + plane_width;
+		ALPHA = ALPHA_2 + step;
+		ALPHA_2 = ALPHA + plane_width;
+		FROM_U += color_step;
+		FROM_V += color_step;
+		TO = TO_2 + rest;
+		TO_2 = TO + pitch;
+	}
+	if (from_y <= last)
+		data_484b30(from_x, width);
+	if (data_5637dc)
+		__asm emms
+}
+
+// eight times two rows of a block, or of two blocks side by side
+#define COPY_BLOCK(count, size, color_step, rest) \
+	for (i = 0; i < 8; i++) \
+	{ \
+		data_484b28(count); \
+		FROM = FROM_2 + plane_width - (size); \
+		FROM_2 = FROM + plane_width; \
+		ALPHA = ALPHA_2 + plane_width - (size); \
+		ALPHA_2 = ALPHA + plane_width; \
+		FROM_U += color_step; \
+		FROM_V += color_step; \
+		TO = TO_2 + rest; \
+		TO_2 = TO + pitch; \
+	}
+
+#define FORWARD(pixels, bytes) \
+	FROM += pixels; \
+	FROM_2 += pixels; \
+	ALPHA += pixels; \
+	ALPHA_2 += pixels; \
+	FROM_U += pixels / 2; \
+	FROM_V += pixels / 2; \
+	TO += bytes; \
+	TO_2 += bytes;
+
+void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
+	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
+{
+	s_convert_place saved;
+	u32 mode, offset, old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
+	s32 old_pitch, rest_16, rest_32, pitch_16, color_step_16, color_step_32, row_step, color_row_step, to_step, last_x, last_y, at_x, at_y;
+	u8 *swapped;
+
+	mode = flags & 0x70000000;
+	old_height = height;
+	old_plane_height = plane_height;
+	old_plane_width = plane_width;
+	old_pitch = pitch;
+	if (mode == 0x60000000)
+	{
+		from_y >>= 1;
+		plane_height >>= 1;
+		height >>= 1;
+		pitch *= 2;
+		plane_width *= 2;
+		mask_2 = mask_pitch;
+		mask_pitch *= 2;
+	}
+	else
+		mask_2 = 0;
+	data_577ff0.surface = to;
+	TO = to + x * converter->pixel_size + old_pitch * y;
+	if (mode == 0x20000000 || mode == 0x50000000)
+		pitch *= 2;
+	mask_step = mask_pitch - (width >> 4);
+	pitch_16 = pitch;
+	prepare_3e97e0(16, height, converter, &pitch_16, flags, &rest_16);
+	prepare_3e97e0(32, height, converter, &pitch, flags, &rest_32);
+	if (mode == 0x30000000 || mode == 0x50000000 || mode == 0x40000000)
+		times = 2;
+	else
+		times = 1;
+	TO_2 = TO + pitch;
+	offset = from_y * plane_width;
+	FROM = (u8 *)planes + offset + from_x;
+	FROM_2 = FROM + plane_width;
+	ALPHA = (u8 *)alpha + offset + from_x;
+	ALPHA_2 = ALPHA + plane_width;
+	edge = width & 15;
+	block = converter->pixel_size * times * 16;
+	color_step_16 = (plane_width >> 1) - 8;
+	color_step_32 = (plane_width >> 1) - 16;
+	row_step = plane_width * 15 - width + edge;
+	color_row_step = (plane_width >> 1) * 8 + ((width >> 1) & 7) - (width >> 1);
+	to_step = (edge - width) * (block >> 4) + pitch * 15;
+	if (flags & 0x10000)
+	{
+		FROM_U = (u8 *)planes + plane_width * plane_height;
+		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
+	}
+	else
+	{
+		FROM_V = (u8 *)planes + plane_width * plane_height;
+		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
+	}
+	offset = (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
+	FROM_U += offset;
+	FROM_V += offset;
+	if (flags & 0x800)
+	{
+		swapped = FROM;
+		FROM = ALPHA;
+		ALPHA = swapped;
+		swapped = FROM_2;
+		FROM_2 = ALPHA_2;
+		ALPHA_2 = swapped;
+	}
+	last_y = from_y + height - 1;
+	last_x = from_x + width - 1;
+	mask += (from_y >> 4) * mask_pitch + (s32)from_x / 16;
+	for (at_y = from_y; at_y + 15 <= last_y; at_y += 16)
+	{
+		for (at_x = from_x; at_x + 31 <= last_x; at_x += 32)
+		{
+			bits = (mask[0] != 0) + (mask[1] != 0) * 2;
+			if (mask_2)
+				bits |= (mask[mask_2] != 0) + (mask[mask_2 + 1] != 0) * 2;
+			switch (bits)
+			{
+			case 1:
+				saved = data_577ff0;
+				COPY_BLOCK(4, 16, color_step_16, rest_16)
+				data_577ff0 = saved;
+				break;
+			case 2:
+				saved = data_577ff0;
+				FORWARD(16, block)
+				COPY_BLOCK(4, 16, color_step_16, rest_16)
+				data_577ff0 = saved;
+				break;
+			case 3:
+				saved = data_577ff0;
+				COPY_BLOCK(8, 32, color_step_32, rest_32)
+				data_577ff0 = saved;
+				break;
+			}
+			FORWARD(32, block * 2)
+			mask += 2;
+		}
+		if (at_x + 15 <= last_x)
+		{
+			bits = mask[0];
+			if (mask_2)
+				bits |= mask[mask_2];
+			mask++;
+			if (bits)
+			{
+				saved = data_577ff0;
+				COPY_BLOCK(4, 16, color_step_16, rest_16)
+				data_577ff0 = saved;
+			}
+			FORWARD(16, block)
+		}
+		FROM = FROM_2 + row_step;
+		FROM_2 = FROM + plane_width;
+		ALPHA = ALPHA_2 + row_step;
+		ALPHA_2 = ALPHA + plane_width;
+		FROM_U += color_row_step;
+		FROM_V += color_row_step;
+		TO = TO_2 + to_step;
+		TO_2 = TO + pitch;
+		mask += mask_step;
+	}
+	if (edge)
+	{
+		whole = width & ~15;
+		copy_picture_3e9c70(to, x + whole * times, y, old_pitch, (u8 *)planes, from_x + whole, from_y, width - whole, old_height,
+			old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
+	}
+	if (height & 15)
+	{
+		rows = scale(height & ~15, old_height, height);
+		copy_picture_3e9c70(to, x, y + scale(rows, old_plane_width * pitch, old_pitch * plane_width), old_pitch, (u8 *)planes, from_x,
+			from_y + rows, width, old_height - rows, old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
+	}
+	if (data_5637dc)
+		__asm emms
+}

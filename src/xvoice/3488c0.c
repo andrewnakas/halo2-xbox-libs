@@ -1,5 +1,5 @@
 // Low-rate speech codec: finds where speech starts in the next samples and moves the analysis window there.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double fabs(double);

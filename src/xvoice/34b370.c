@@ -1,5 +1,5 @@
 // Low-rate speech codec: decoded samples from floating point to 16 bits, and what is kept for the next call.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 static __inline int round_to_int(float value)

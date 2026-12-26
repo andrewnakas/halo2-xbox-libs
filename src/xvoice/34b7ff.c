@@ -53,7 +53,8 @@ void prvComputeEnergyContour(const float *in, float *out, word count, const s_sh
 
 void prvComputeDelayContour(float *lags, float from, float to, word count, const s_shift_limits *limits)
 {
-	float step = (to - from) / count;
+	float difference = (float)(to - from);
+	float step = (float)((double)difference / count);
 	short i;
 
 	for (i = 0; i < count + limits->ahead; i++)
@@ -114,7 +115,8 @@ void prvCheckiVoicing(short *voiced, const float *residual, short count, const f
 
 void prvResModIntplFilter(float *out, const float *in, float lag)
 {
-	short whole = (short)((lag > 0.0f ? 1.0 : -1.0) * 4.0 + lag * 8.0f);
+	double sign = (lag > 0.0f ? 1.0 : -1.0) * 4.0;
+	short whole = (short)(sign + lag * 8.0f);
 	short part;
 	const float *filter;
 	short i;
@@ -125,10 +127,8 @@ void prvResModIntplFilter(float *out, const float *in, float lag)
 	part %= 8;
 	in += -3 - whole;
 	*out = 0.0f;
-	filter = &data_4196d0[part][7];
-	in += 7;
-	for (i = 0; i < 7; i++)
-		*out += *--filter * *--in;
+	for (i = 7; i-- > 0;)
+		*out += data_4196d0[part][i] * in[i];
 }
 
 void prvComputeModifiedTarget(float *out, const float *in, const s_shift_limits *limits)
@@ -137,4 +137,242 @@ void prvComputeModifiedTarget(float *out, const float *in, const s_shift_limits 
 
 	for (i = 0; i < limits->half + limits->ahead; i++)
 		prvResModIntplFilter(out + i, out + i, in[i]);
+}
+
+// where the next pulse lies, which piece around it is shifted, and how far it may go to either side
+void prvFindShiftLimits(short *first, short *last, short *left, short *right, short shift, float pitch, float gain, const float *residual,
+	const float *energy, short *voiced, short start, short part, const s_shift_limits *limits)
+{
+	short count = limits->samples - limits->half * part - limits->field_6 + 80;
+	short ahead;
+	short at, from, to;
+	short index;
+
+	at = start - shift;
+	from = at - (short)(pitch * 0.3f);
+	ahead = (short)(pitch * 1.3f);
+	to = at + ahead;
+	to = MIN(to, count);
+	float_max(&energy[from], (short)(to - from), &index);
+	index += from + shift;
+	if (index > start + pitch)
+	{
+		at = index - shift;
+		from = at - ahead;
+		to = at - (short)(pitch * 0.7f);
+		to = MIN(to, count);
+		float_max(&energy[from], (short)(to - from), &index);
+		index += from + shift;
+	}
+	if (index < start)
+	{
+		at = index - shift;
+		from = at + (short)(pitch * 0.7f);
+		to = at + ahead;
+		to = MIN(to, count);
+		float_max(&energy[from], (short)(to - from), &index);
+		index += from + shift;
+	}
+	*first = start;
+	*last = index + limits->ahead;
+	*last = MIN(*last, limits->half + limits->ahead);
+	*voiced = 1;
+	if (index >= *last || index < *first)
+	{
+		*voiced = 0;
+		*last = MIN(*last, limits->half);
+	}
+	prvCheckiVoicing(voiced, &residual[*first - shift], (short)(*last - *first), &energy[*first - shift], limits);
+	if (*voiced)
+	{
+		if (shift < 0)
+		{
+			*left = limits->field_8;
+			*right = limits->field_a;
+		}
+		if (shift > 0)
+		{
+			*left = limits->field_a;
+			*right = limits->field_8;
+		}
+		if (shift == 0)
+			*left = *right = limits->field_a;
+		if ((gain < 0.3f && abs(shift) > limits->field_e) || (gain < 0.5f && abs(shift) > limits->field_10))
+		{
+			if (shift < 0)
+				*right = limits->field_c;
+			else
+				*left = limits->field_c;
+		}
+		*left = MIN(*left, limits->half - shift - 8);
+		*right = MIN(*right, limits->half + shift - 8);
+	}
+}
+
+// moves one piece of the residual to where it fits the target best
+void prvWarpPiece(float *out, const float *residual, const float *target, float *shift, short *start, short voiced, short first, short last,
+	short left, short right, float threshold)
+{
+	float work[167];
+	float at_zero = 0.0f;
+	float before, middle = 0.0f, current = 0.0f;
+	float offset = 0.0f;
+	short count = last - first;
+	float energy = _Stof(&target[first], &target[first], count);
+	float best, weight, slope, curve, peak, value;
+	short i, j;
+
+	if (energy == 0.0f)
+		voiced = 0;
+	if (voiced)
+	{
+		offset = 0.0f;
+		best = -1e30f;
+		for (i = 0; i <= left + right; i++)
+		{
+			weight = (float)(left - i) / (float)count;
+			for (j = 0; j < count; j++)
+				prvResModIntplFilter(&work[j], &residual[first + j], j * weight + *shift);
+			if (i == left)
+			{
+				at_zero = _Stof(work, work, count);
+				if (at_zero == 0.0f)
+					break;
+			}
+			before = middle;
+			middle = current;
+			current = _Stof(work, &target[first], count);
+			if (i > 1)
+			{
+				slope = (current - before) * 0.5f;
+				curve = (before + current) * 0.5f - middle;
+				if (fabs(curve) >= fabs(slope) && curve < 0.0f)
+				{
+					peak = (float)(slope * -0.5 / curve);
+					value = (float)(peak * slope * 0.5 + middle);
+				}
+				else if (slope > 0.0f)
+				{
+					peak = 0.5f;
+					value = (float)(curve * 0.25 + slope * 0.5 + middle);
+				}
+				else
+				{
+					peak = -0.5f;
+					value = (float)(middle - slope * 0.5 + curve * 0.25);
+				}
+				if (value > best)
+				{
+					best = value;
+					offset = left - i + 1 - peak;
+				}
+			}
+		}
+		if ((energy != 0.0f && at_zero != 0.0f ? best / (float)sqrt(energy * at_zero) : 0.0f) < threshold)
+			offset = 0.0f;
+	}
+	offset = 1.0f / count * offset;
+	for (j = 0; j < count; j++)
+		openACBFilter(&out[first + j], &residual[first + j], j * offset + *shift);
+	*shift += count * offset;
+	*start = first + count;
+}
+
+void prvWarpResidual(float *out, float *shift, float gain, const float *target, const float *residual, short part, short *start, float pitch,
+	const float *energy, int bend, const s_shift_limits *limits)
+{
+	short voiced;
+	short first, last, left, right;
+
+	if (bend)
+	{
+		while (*start < limits->half)
+		{
+			prvFindShiftLimits(&first, &last, &left, &right, (short)*shift, pitch, gain, residual, energy, &voiced, *start, part, limits);
+			prvWarpPiece(out, residual, target, shift, start, voiced, first, last, left, right, 0.7f);
+		}
+		*start -= limits->half;
+	}
+	else
+	{
+		if (*start < limits->half)
+			float_copy_WMSP(&residual[*start - (short)*shift], &out[*start], (word)(limits->half - *start));
+		*start = 0;
+	}
+}
+
+void prvExEBlockModResidual(s_wmav_search *search)
+{
+	float energy[320];
+	float saved[160];
+	float target[170];
+	float out[90];
+	s_shift_limits limits;
+	float pitch, difference, scale;
+	word type;
+	word half;
+	short offset;
+	short i;
+
+	float_clear_WMSP(out, 90);
+	limits.samples = search->field_8;
+	half = limits.samples >> 1;
+	limits.half = half;
+	limits.ahead = limits.samples >> 4;
+	scale = limits.samples * 0.00625f;
+	limits.field_6 = (word)(2.0f * scale);
+	limits.field_8 = (word)(4.0f * scale);
+	limits.field_a = (word)(3.0f * scale);
+	limits.field_c = (word)scale;
+	limits.field_e = (word)(15.0f * scale);
+	limits.field_10 = (word)(30.0f * scale);
+	limits.field_18 = 0.2963f;
+	limits.field_12 = (word)(10.0f * scale);
+	limits.field_14 = (word)(20.0f * scale);
+	float_copy_WMSP(search->field_a8, saved, 160);
+	pitch = search->field_1c;
+	type = search->type;
+	prvUpdateResidualModifier(type, search->field_2c, &search->pitch, &search->field_a0, (short *)&search->field_a4, (short *)&search->field_a6,
+		(word)search->min_lag, (word)search->max_lag, &limits);
+	difference = (float)absv(search->pitch - pitch);
+	if (search->field_18 == 1 || search->field_18 == 0 || difference / ((pitch + search->pitch) * 0.5f) > 0.1f)
+		pitch = search->pitch;
+	search->field_144c[0] = (word)(pitch * 0.75f + search->pitch * 0.25f + 0.5f);
+	search->field_144c[1] = (word)(pitch * 0.25f + search->pitch * 0.75f + 0.5f);
+	if (type != 0 && type != 1)
+	{
+		prvComputeDelayContour(search->field_2d3c, pitch, search->pitch, search->field_8, &limits);
+		if (search->field_1988 != 0 && search->field_8 + 160 <= 320)
+			prvComputeEnergyContour(search->field_1478, energy, (word)(search->field_8 + 160), &limits);
+		offset = 0;
+		for (i = 0; i < 2; i++)
+		{
+			if ((short)search->field_a6 <= 90)
+				float_copy_WMSP(search->field_38, out, search->field_a6);
+			if (search->field_1988 != 0)
+				prvComputeModifiedTarget(&target[offset], &search->field_2d3c[offset], &limits);
+			prvWarpResidual(out, &search->field_a0, search->field_2c, &target[offset], &search->field_15b8[offset], i, (short *)&search->field_a6,
+				search->field_144c[i], &energy[80 + offset], search->field_1988, &limits);
+			if (half + offset <= 170)
+				float_copy_WMSP(out, &target[offset], limits.half);
+			if ((short)search->field_a6 <= 10)
+				float_copy_WMSP(&out[half], search->field_38, search->field_a6);
+			offset += limits.half;
+		}
+	}
+	else
+	{
+		if (search->field_8 <= 170)
+			float_copy_WMSP(search->field_15b8, target, search->field_8);
+		float_clear_WMSP(search->field_2d3c, search->field_8);
+	}
+	if (search->field_8 <= 160)
+		float_copy_WMSP(target, search->field_dbc, search->field_8);
+	offset = 0;
+	for (i = 0; i < search->field_1474; i++)
+	{
+		prvLibIirFilter(&search->field_2fe4[search->order + offset], &search->field_dbc[offset], search->field_103c[i], search->field_60,
+			search->field_1978[i], search->order, 1, 1);
+		offset += search->field_1978[i];
+	}
 }

@@ -1,5 +1,5 @@
 // Low-rate speech codec: real Fourier transforms of 64 to 512 values and their tables.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 int __stdcall ippsFFTFwd_RToCCS_32f(const float *in, float *out, const void *table, byte *work);

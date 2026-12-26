@@ -1,0 +1,182 @@
+; MMX converters of the movie player for surfaces of the kind YUY2: brightness and colour differences are only put in turn.
+; @asm 0x3f3df0
+; @asm 0x3f3ee0
+; @asm 0x3f3f80
+; @asm 0x3f4040
+	include convert_mmx.inc
+
+	extern _data_466dc8:qword
+
+gray	equ _data_466dc8                  ; eight times 80h, the colour differences of gray
+
+BINKYUY2 segment para public 'CODE'
+
+; eight pixels
+row_yuy2 macro to, from
+	local next
+	mov edi, to
+	mov ebp, from_u
+	mov ebx, from_v
+	mov edx, from
+	mov ecx, count
+	lea ecx, [edi + ecx * 8 - 16]
+	align 16
+next:
+	movd mm1, dword ptr [ebp]
+	movd mm2, dword ptr [ebx]
+	movq mm6, qword ptr [edx]
+	punpcklbw mm1, mm2
+	movq mm7, mm6
+	punpcklbw mm6, mm1
+	add ebp, 4
+	add ebx, 4
+	movq qword ptr [edi], mm6
+	punpckhbw mm7, mm1
+	add edx, 8
+	cmp edi, ecx
+	movq qword ptr [edi + 8], mm7
+	lea edi, [edi + 16]
+	jb next
+	mov to, edi
+	endm
+
+	public _function_3f3df0@4
+_function_3f3df0@4 proc near
+	enter_row
+	row_yuy2 to, from
+	mov from, edx
+	row_yuy2 to_2, from_2
+	mov from_u, ebp
+	mov from_v, ebx
+	mov from_2, edx
+	leave_row
+_function_3f3df0@4 endp
+
+; writes the brightness of four pixels twice each, with the colour differences in `colors`
+put_wide macro to, from, bright, copy, colors
+	movd bright, dword ptr [from]
+	add from, 4
+	punpcklbw bright, bright
+	movq copy, bright
+	punpckhbw copy, colors
+	movq qword ptr [to + 8], copy
+	punpcklbw bright, colors
+	movq qword ptr [to], bright
+	add to, 16
+	endm
+
+BINKYUY2 ends
+
+BINKYUY2MX segment para public 'CODE'
+
+; doubled width, without colours
+	public _function_3f3ee0@4
+_function_3f3ee0@4 proc near
+	enter_row
+	movq mm1, gray
+	mov esi, to
+	mov edi, to_2
+	mov ecx, from
+	mov edx, from_2
+	mov eax, count
+	shl eax, 4
+	add eax, esi
+	mov to, eax
+	align 16
+wide_gray:
+	put_wide edi, edx, mm5, mm3, mm1
+	put_wide esi, ecx, mm6, mm4, mm1
+	mov eax, to
+	cmp esi, eax
+	jb wide_gray
+	mov to_2, edi
+	mov from, ecx
+	mov from_2, edx
+	leave_row
+_function_3f3ee0@4 endp
+
+BINKYUY2MX ends
+
+BINKYUY2X2 segment para public 'CODE'
+
+; doubled width
+	public _function_3f3f80@4
+_function_3f3f80@4 proc near
+	enter_row
+	mov esi, to
+	mov edi, to_2
+	mov ebp, from_u
+	mov ebx, from_v
+	mov ecx, from
+	mov edx, from_2
+	mov eax, count
+	shl eax, 4
+	add eax, esi
+	mov to, eax
+wide:
+	xor eax, eax
+	mov ax, word ptr [ebp]
+	movd mm1, eax
+	mov ax, word ptr [ebx]
+	movd mm2, eax
+	punpcklbw mm1, mm2
+	punpcklwd mm1, mm1
+	add ebp, 2
+	add ebx, 2
+	put_wide edi, edx, mm5, mm3, mm1
+	put_wide esi, ecx, mm6, mm4, mm1
+	mov eax, to
+	cmp esi, eax
+	jb wide
+	mov to_2, edi
+	mov from_u, ebp
+	mov from_v, ebx
+	mov from, ecx
+	mov from_2, edx
+	leave_row
+_function_3f3f80@4 endp
+
+BINKYUY2X2 ends
+
+BINKYUY2M segment para public 'CODE'
+
+; four pixels, without colours
+	public _function_3f4040@4
+_function_3f4040@4 proc near
+	enter_row
+	movq mm2, gray
+	mov esi, to
+	mov ecx, from
+	mov eax, count
+	lea eax, [esi + eax * 8]
+	align 16
+gray_1:
+	movd mm1, dword ptr [ecx]
+	punpcklbw mm1, mm2
+	add esi, 8
+	add ecx, 4
+	cmp esi, eax
+	movq qword ptr [esi - 8], mm1
+	jb gray_1
+	mov to, eax
+	mov from, ecx
+	mov edi, to_2
+	mov edx, from_2
+	mov eax, count
+	lea eax, [edi + eax * 8]
+	align 16
+gray_2:
+	movd mm1, dword ptr [edx]
+	punpcklbw mm1, mm2
+	add edi, 8
+	add edx, 4
+	cmp edi, eax
+	movq qword ptr [edi - 8], mm1
+	jb gray_2
+	mov to_2, edi
+	mov from_2, edx
+	leave_row
+_function_3f4040@4 endp
+
+BINKYUY2M ends
+	end

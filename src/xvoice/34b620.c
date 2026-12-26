@@ -1,5 +1,5 @@
 // Low-rate speech codec: from the spectrum parameters of a frame to its envelope.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void ASK2K(int order, const float *in, float *out);

@@ -1,5 +1,5 @@
 // Low-rate speech codec: refines the pitch with the correlation of the samples.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double sqrt(double);

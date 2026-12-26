@@ -227,7 +227,33 @@ void __stdcall function_3ca13c(byte *to, dword to_bit, const byte *from, dword f
 	if (to_bit != 0)
 	{
 		dword left = 8 - to_bit;
-		if (count < left)
+		if (count >= left)
+		{
+			if (from_bit < to_bit)
+			{
+				*to |= (*from >> (to_bit - from_bit)) & data_56cd70[left];
+				to++;
+				count -= left;
+				from_bit += left;
+			}
+			else if (from_bit == to_bit)
+			{
+				*to |= *from & data_56cd70[left];
+				from++;
+				to++;
+				count -= left;
+				from_bit = 0;
+			}
+			else
+			{
+				*to |= ((*from & data_56cd70[8 - from_bit]) << (from_bit - to_bit)) | (from[1] >> (8 - (from_bit - to_bit)));
+				from++;
+				to++;
+				from_bit -= to_bit;
+				count -= left;
+			}
+		}
+		else
 		{
 			if (from_bit <= to_bit)
 				*to |= ((*from >> (8 - count - from_bit)) & data_56cd70[count]) << (left - count);
@@ -238,29 +264,6 @@ void __stdcall function_3ca13c(byte *to, dword to_bit, const byte *from, dword f
 					*to |= (from[1] >> (16 - count - from_bit)) << (left - count);
 			}
 			return;
-		}
-		if (from_bit < to_bit)
-		{
-			*to |= (*from >> (to_bit - from_bit)) & data_56cd70[left];
-			to++;
-			from_bit += left;
-			count -= left;
-		}
-		else if (from_bit == to_bit)
-		{
-			*to |= *from & data_56cd70[left];
-			from++;
-			to++;
-			count -= left;
-			from_bit = 0;
-		}
-		else
-		{
-			*to |= ((*from & data_56cd70[8 - from_bit]) << (from_bit - to_bit)) | (from[1] >> (8 - (from_bit - to_bit)));
-			from++;
-			to++;
-			from_bit -= to_bit;
-			count -= left;
 		}
 	}
 	if (count >= 8)
@@ -275,9 +278,10 @@ void __stdcall function_3ca13c(byte *to, dword to_bit, const byte *from, dword f
 		}
 		else
 		{
+			dword shift = 8 - from_bit;
 			do
 			{
-				*to = (*from << from_bit) | (from[1] >> (8 - from_bit));
+				*to = (*from << from_bit) | (from[1] >> shift);
 				to++;
 				from++;
 				count -= 8;
@@ -502,15 +506,30 @@ long __stdcall function_3ca784(s_decoder *decoder)
 	return 1;
 }
 
+__forceinline byte *copy_to_new(s_arena *arena, const byte *old, dword size)
+{
+	byte **next = &arena->next;
+	byte *result = *next;
+	dword rounded = (size + 3) & ~3;
+	*next += rounded;
+	if (*next > arena->end)
+	{
+		*next = result;
+		result = 0;
+	}
+	else
+		memcpy(result, old, rounded);
+	return result;
+}
+
 __forceinline byte *grow(s_arena *arena, byte *old, dword old_size, dword size)
 {
-	byte *result;
-	dword old_rounded = (old_size + 3) & ~3;
-	dword rounded = (size + 3) & ~3;
+	old_size = (old_size + 3) & ~3;
 	byte *next = arena->next;
-	if (next == old + old_rounded)
+	if (next == old + old_size)
 	{
-		arena->next = next + (rounded - old_rounded);
+		size = (size + 3) & ~3;
+		arena->next += size - old_size;
 		if (arena->next > arena->end)
 		{
 			arena->next = next;
@@ -518,15 +537,16 @@ __forceinline byte *grow(s_arena *arena, byte *old, dword old_size, dword size)
 		}
 		return old;
 	}
-	arena->next += rounded;
-	result = next;
+	byte *result = arena->next;
+	size = (size + 3) & ~3;
+	arena->next += size;
 	if (arena->next > arena->end)
 	{
 		arena->next = result;
 		result = 0;
 	}
 	else
-		memcpy(result, old, rounded);
+		memcpy(result, old, size);
 	return result;
 }
 
@@ -546,9 +566,9 @@ long __stdcall function_3ca7de(s_encoder *encoder, dword bytes)
 			}
 			dword old_size = encoder->size;
 			if (encoder->rules & 3)
-				encoder->size += bytes > 0x80 ? bytes : 0x80;
+				encoder->size = encoder->size + (bytes > 0x80 ? bytes : 0x80);
 			else
-				encoder->size += (bytes > old_size ? bytes : old_size) < 0x100 ? (bytes > old_size ? bytes : old_size) : 0x100;
+				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < 0x100 ? (bytes > old_size ? bytes : old_size) : 0x100);
 			encoder->buffer = grow(encoder->arena, old, old_size, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -558,8 +578,8 @@ long __stdcall function_3ca7de(s_encoder *encoder, dword bytes)
 		}
 		else
 		{
-			bytes += encoder->reserved;
-			encoder->size = bytes > 0x80 ? bytes : 0x80;
+			dword reserved = encoder->reserved;
+			encoder->size = bytes + reserved > 0x80 ? bytes + reserved : 0x80;
 			encoder->buffer = allocate(encoder->arena, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -656,9 +676,9 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 	if (function_3caa2e(decoder, 1))
 	{
 		dword value = *decoder->at;
-		decoder->at++;
 		dword kind = value & 0xe0;
 		dword number = value & 0x1f;
+		decoder->at++;
 		if (number == 0x1f)
 		{
 			dword next;
@@ -670,7 +690,10 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 				next = *decoder->at;
 				decoder->at++;
 				if (number & 0xe0000000)
-					goto failed;
+				{
+					function_3ca359(decoder, 0xfffffc0d);
+					return 0;
+				}
 				number = (number << 7) | (next & 0x7f);
 			} while (next & 0x80);
 		}
@@ -681,7 +704,6 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 		}
 		if (tag == ((kind << 24) | number))
 			return 1;
-failed:
 		function_3ca359(decoder, 0xfffffc0d);
 	}
 	return 0;
@@ -902,22 +924,6 @@ void *__stdcall function_3caeed(s_decoder *decoder, dword size)
 	return result;
 }
 
-__forceinline byte *copy_to_new(s_arena *arena, const byte *old, dword size)
-{
-	byte **next = &arena->next;
-	byte *result = *next;
-	dword rounded = (size + 3) & ~3;
-	*next += rounded;
-	if (*next > arena->end)
-	{
-		*next = result;
-		result = 0;
-	}
-	else
-		memcpy(result, old, rounded);
-	return result;
-}
-
 void *__stdcall function_3caf58(s_decoder *decoder, void *old, dword size)
 {
 	void *result = 0;
@@ -1052,7 +1058,10 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 				{
 					read_type read = (read_type)decoder->module->read[type];
 					if (read == 0)
-						goto bad_type;
+					{
+						result = function_3ca359(decoder, 0xfffffc10);
+						goto done;
+					}
 					if (read(decoder, *value))
 						function_3ca784(decoder);
 					else if (decoder->parent->error >= 0)
@@ -1062,7 +1071,10 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 				{
 					read_tagged read = (read_tagged)decoder->module->read[type];
 					if (read == 0)
-						goto bad_type;
+						{
+						result = function_3ca359(decoder, 0xfffffc10);
+						goto done;
+					}
 					if (read(decoder, 0, *value))
 						function_3caa0b(decoder);
 					else if (decoder->parent->error >= 0)
@@ -1092,7 +1104,6 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 		}
 		else
 		{
-bad_type:
 			result = function_3ca359(decoder, 0xfffffc10);
 			goto done;
 		}
@@ -1342,7 +1353,7 @@ long __stdcall function_3cb7fb(s_encoder *encoder, dword tag)
 	{
 		if (bytes == 1)
 		{
-			*encoder->at = (byte)number | (byte)kind;
+			*encoder->at = (byte)kind | (byte)number;
 			encoder->at++;
 		}
 		else
@@ -1440,13 +1451,19 @@ long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, lo
 		if (!constructed)
 		{
 			value->length = length;
-			if (in_place || length != 0)
+			if (in_place)
 			{
 				value->data = decoder->at;
 				decoder->at += length;
+				return 1;
 			}
-			else
-				value->data = 0;
+			if (length != 0)
+			{
+				value->data = decoder->at;
+				decoder->at += length;
+				return 1;
+			}
+			value->data = 0;
 			return 1;
 		}
 		s_decoder *inner;

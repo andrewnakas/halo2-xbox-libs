@@ -1,5 +1,5 @@
 // Low-rate speech codec: pitch and voicing of the first half of a frame.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double fabs(double);

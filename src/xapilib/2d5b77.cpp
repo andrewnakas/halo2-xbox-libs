@@ -111,13 +111,15 @@ extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 
 extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 {
+	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	DWORD partition = 0;
 
 	{
-		s_cache_table table;
+		BYTE sector[512];
+		s_cache_table *table = (s_cache_table *)sector;
+		s_cache_partition *entries = table->entries;
 		OBJECT_ATTRIBUTES attributes;
-		IO_STATUS_BLOCK io;
 		LARGE_INTEGER offset;
 		HANDLE disk;
 		DWORD title_id = EXECUTABLE->certificate->title_id;
@@ -134,37 +136,38 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		{
 			offset.LowPart = 0x800;
 			offset.HighPart = 0;
-			status = NtReadFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
+			status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 			if (NT_SUCCESS(status))
 			{
 				count = HalDiskCachePartitionCount;
 				last = count - 1;
 				if (count > CACHE_PARTITIONS)
 					count = CACHE_PARTITIONS;
-				if (table.magic == CACHE_TABLE_MAGIC && table.end == CACHE_TABLE_END && table.version == 2)
+				if (table->magic == CACHE_TABLE_MAGIC && table->end == CACHE_TABLE_END && table->version == 2)
 				{
-					primary = table.entries[data_461d80].partition;
+					primary = entries[data_461d80].partition;
 					for (p = 0; p < count; p++)
 					{
 						if (primary != p)
 						{
 							for (i = 0; i < count; i++)
-								if (table.entries[i].valid && table.entries[i].partition == p)
+								if (entries[i].valid && entries[i].partition == p)
 									break;
 							if (i == count)
 								partition = p + FIRST_CACHE_PARTITION;
 						}
 					}
 					if (data_461d80 == last)
-						last--;
-					data_461d84 = last;
-					if (partition == 0)
-						partition = table.entries[data_461d84].partition + FIRST_CACHE_PARTITION;
+						data_461d84 = last - 1;
 					else
-						table.entries[data_461d84].partition = partition - FIRST_CACHE_PARTITION;
-					table.entries[data_461d84].valid = 0;
-					table.entries[data_461d84].title_id = title_id;
-					NtWriteFile(disk, 0, 0, 0, &io, &table, sizeof(table), &offset);
+						data_461d84 = last;
+					if (partition == 0)
+						partition = entries[data_461d84].partition + FIRST_CACHE_PARTITION;
+					else
+						entries[data_461d84].partition = partition - FIRST_CACHE_PARTITION;
+					entries[data_461d84].valid = 0;
+					entries[data_461d84].title_id = title_id;
+					NtWriteFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 				}
 				else
 					status = 0xc00000e4;
@@ -181,14 +184,17 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		RtlInitAnsiString(&root, path);
 		RtlInitAnsiString(&volume, path);
 		volume.Length--;
-		if (!XapiFormatFATVolumeEx(&volume, cluster_size))
+		if (XapiFormatFATVolumeEx(&volume, cluster_size))
+		{
+			status = XapiValidateDiskPartitionEx(&root, cluster_size);
+			if (NT_SUCCESS(status))
+				status = IoCreateSymbolicLink(&data_411c8c, &volume);
+		}
+		else
 		{
 			data_461d84 = 0xffffffff;
 			return FALSE;
 		}
-		status = XapiValidateDiskPartitionEx(&root, cluster_size);
-		if (NT_SUCCESS(status))
-			status = IoCreateSymbolicLink(&data_411c8c, &volume);
 	}
 	if (NT_ERROR(status))
 	{
@@ -928,7 +934,11 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		header_size = block_size;
 	size = partition.PartitionLength.QuadPart;
 	if (header_size >= (unsigned __int64)size)
-		goto full;
+	{
+		NtClose(volume);
+		SetLastError(112);
+		return FALSE;
+	}
 	table_size = (DWORD)(size / cluster_size) + 1;
 	if (table_size < 0xfff0)
 	{
@@ -942,12 +952,15 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 	}
 	table_size = (table_size + block_size - 1) & ~(block_size - 1);
 	size -= header_size;
-	if (table_size >= (unsigned __int64)size)
-		goto full;
+	if (table_size > (unsigned __int64)size)
+	{
+		NtClose(volume);
+		SetLastError(112);
+		return FALSE;
+	}
 	size -= table_size;
 	if (cluster_size > (unsigned __int64)size)
 	{
-full:
 		NtClose(volume);
 		SetLastError(112);
 		return FALSE;

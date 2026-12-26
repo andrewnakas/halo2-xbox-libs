@@ -179,19 +179,20 @@ __forceinline long load_of(s_host *host, byte index)
 
 long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 {
-	byte i, last;
-	byte index;
+	byte index, z2, z, i;
 	word best;
 	if (endpoint->type == 3)
 	{
-		i = 32;
-		while (i > endpoint->interval)
-			i >>= 1;
-		last = i * 2 - 1;
+		s_interval *tree = host->intervals;
+		byte size;
+		for (size = 32; size > endpoint->interval; size >>= 1)
+			;
 		best = 12000;
-		for (; i <= last; i++)
+		i = size;
+		z = (size << 1) - 1;
+		for (; i <= z; i++)
 		{
-			word load = at(host->intervals, i)->own + at(host->intervals, i)->above + at(host->intervals, i)->below;
+			word load = tree[i].own + tree[i].above + tree[i].below;
 			if (load < best)
 			{
 				best = load;
@@ -201,60 +202,61 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 	}
 	else
 	{
-		best = load(at(host->intervals, 0));
 		index = 0;
+		best = host->intervals[0].below + host->intervals[0].own;
 	}
 	if (endpoint->bandwidth + best > host->field_414)
 		return 0x80000800;
-
 	s_interval *interval = at(host->intervals, index);
 	endpoint->interval_index = index;
 	interval->own += endpoint->bandwidth;
 	if (index == 0)
 	{
+		z2 = 1;
 		i = 1;
-		last = 1;
 	}
 	else
 	{
-		i = index << 1;
-		last = index * 2 + 1;
+		i = z2 = index;
+		i <<= 1;
+		z2 = z2 * 2 + 1;
 	}
-	while (last <= 64)
+	while (z2 <= 64)
 	{
-		for (byte j = i; j <= last; j++)
+		for (byte j = i; j <= z2; j++)
 			at(host->intervals, j)->above += endpoint->bandwidth;
-		i *= 2;
-		last = last * 2 + 1;
+		i <<= 1;
+		z2 = z2 * 2 + 1;
 	}
-
 	i = index;
 	while (i > 1)
 	{
-		s_interval *one = at(host->intervals, i);
-		if (load(one) <= load(at(host->intervals, i ^ 1)))
+		byte other_ = i ^ 1;
+		s_interval *one = &host->intervals[i];
+		s_interval *other = at(host->intervals, other_);
+		if (load(one) <= load(other))
 			break;
-		i >>= 1;
-		at(host->intervals, i)->below = load(one);
+		byte up_ = i >> 1;
+		host->intervals[up_].below = (word)load(one);
+		i = up_;
 	}
 	if (i == 1)
-		at(host->intervals, 0)->below = load(at(host->intervals, 1));
-
+		host->intervals[0].below = load(&host->intervals[1]);
 	if (interval->first == 0)
 	{
 		byte above = index;
-		do
+		while (1)
 		{
 			above >>= 1;
-			if (at(host->intervals, above)->first != 0)
+			if (host->intervals[above].first != 0)
+				break;
+			if (above == 0)
 				break;
 		}
-		while (above != 0);
-		s_endpoint *next = at(host->intervals, above)->first;
+		s_endpoint *next = host->intervals[above].first;
 		if (next != 0)
 			endpoint->next_address = next->address;
-		interval->first = endpoint;
-		interval->last = endpoint;
+		interval->last = interval->first = endpoint;
 		endpoint->next = 0;
 	}
 	else

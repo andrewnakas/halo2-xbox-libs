@@ -53,7 +53,7 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 	float state[7];
 	int steps, step, rest, half;
 	int both, direction, count;
-	int i, j, n, position;
+	int i, j, n, index, position;
 
 	switch (encoder->samples_per_second)
 	{
@@ -87,39 +87,46 @@ void prvGenerateMusicInputForTransitions(s_wmav_encoder *encoder)
 	rest = samples % steps;
 	for (i = 0; i < encoder->field_4618; i++)
 	{
+		const s_wmav_packet_info *here = &encoder->superframes[i];
+
 		both = 0;
-		info = &encoder->superframes[i];
-		if (info->field_14 == 1)
+		if (here->field_14 == 1)
 		{
-			first_converted = encoder->field_4754 + info->field_4;
-			first_out = encoder->field_4760 + info->field_4;
+			first_converted = encoder->field_4754 + here->field_4;
+			first_out = encoder->field_4760 + here->field_4;
 			count = music;
 			both = 1;
-			info = &encoder->superframes[i + 1];
+			index = i + 1;
 			filter = v;
 			direction = 5;
 		}
 		else
 		{
-			if (info->field_10 < 0)
+			int after_music, next;
+
+			if (here->field_10 < 0)
 				continue;
-			if (info[-1].field_14 == 1)
+			after_music = here[-1].field_14 == 1;
+			next = here[1].type;
+			if (after_music == 1 && next != 1)
+				continue;
+			if (after_music == 1)
 			{
-				if (info[1].type != 1)
-					continue;
-				converted = encoder->field_4754 + info->field_4;
-				out = encoder->field_4760 + info->field_4;
+				converted = encoder->field_4754 + here->field_4;
+				out = encoder->field_4760 + here->field_4;
 				count = music * 2;
 				goto convert;
 			}
-			if (info[1].type == 0)
-				count = music * 2 - info[1].field_c;
+			count = music * 2;
+			if (next == 0)
+				count -= here[1].field_c;
 			else
-				count = music * 2 - info->field_c;
-			info = &encoder->superframes[i];
+				count -= here->field_c;
+			index = i;
 			filter = v + steps * 5;
 			direction = -5;
 		}
+		info = &encoder->superframes[index];
 		position = info->field_4 + info->field_10;
 		half = samples / 2;
 		in = encoder->field_474c + (position - half);
@@ -414,10 +421,16 @@ HRESULT prvExtractSpeechLSPBits(s_wmav_decoder *decoder)
 	switch (decoder->order)
 	{
 	case 10:
-		row = decoder->field_1a2 != 0 ? 1 : 0;
+		if (decoder->field_1a2 != 0)
+			row = 1;
+		else
+			row = 0;
 		break;
 	case 16:
-		row = decoder->field_1a2 != 0 ? 3 : 2;
+		if (decoder->field_1a2 != 0)
+			row = 3;
+		else
+			row = 2;
 		break;
 	default:
 		return WMAV_FAIL;
@@ -516,7 +529,9 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 	short flag = 1;
 	short starts[11], centers[11];
 	short position, center, count, i, width;
-	int part, shorter;
+	word step;
+	int shorter;
+	short part;
 	int first_found, first_moves, second_found, second_moves;
 	HRESULT result;
 
@@ -553,14 +568,13 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 			return WMAV_FAIL;
 		starts[count] = position - width / 2;
 		centers[count] = position;
-		part = position / half;
-		part = MIN(MAX(part, 0), 1);
+		part = MIN(MAX(position / half, 0), 1);
 		position += decoder->field_1c6[part];
 		count++;
 	}
 	decoder->field_1f0 = decoder->field_1f2 = 0;
 	decoder->field_1f4 = decoder->field_1f6 = -255;
-	first_found = second_found = first_moves = second_moves = 0;
+	first_moves = second_moves = first_found = second_found = 0;
 	for (i = 0; i < 11; i++)
 	{
 		center = centers[i];
@@ -589,13 +603,13 @@ HRESULT prvExtractWindowPositions(s_wmav_decoder *decoder)
 	}
 	if (decoder->field_1f4 != -255 && first_moves == 1)
 	{
-		while (decoder->field_1f4 - decoder->field_1c6[0] + width - 1 >= 0)
-			decoder->field_1f4 -= decoder->field_1c6[0];
+		while (decoder->field_1f4 - (step = decoder->field_1c6[0]) + width - 1 >= 0)
+			decoder->field_1f4 -= step;
 	}
 	if (decoder->field_1f6 != -255 && second_moves == 1)
 	{
-		while (decoder->field_1f6 - decoder->field_1c6[1] + width - 1 >= 0)
-			decoder->field_1f6 -= decoder->field_1c6[1];
+		while (decoder->field_1f6 - (step = decoder->field_1c6[1]) + width - 1 >= 0)
+			decoder->field_1f6 -= step;
 	}
 	decoder->field_1f8 = decoder->field_1f0 == 0;
 	return WMAV_OK;

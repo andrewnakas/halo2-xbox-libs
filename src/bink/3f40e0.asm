@@ -1,0 +1,205 @@
+; MMX colour converters of the movie player for all formats with 16 bits for each pixel: the ones without colours, and the ones
+; that double the width of the picture.
+; @asm 0x3f40e0
+; @asm 0x3f4220
+; @asm 0x3f4480
+; @asm 0x3f4780
+; @asm 0x3f4890
+	include convert_mmx.inc
+	include convert_mmx16.inc
+
+	extern _data_466db0:qword, _data_466db8:qword, _data_466dc0:qword
+	extern _data_5773f0:dword
+
+three	equ _data_466db0                  ; four times 0421h: copies 5 bits to red, green and blue
+scale_16 equ _data_466db8                  ; the factor of the brightness
+top_16	equ _data_466dc0                  ; like `top`
+gray_16	equ _data_5773f0                  ; the pixel of each brightness
+
+; brightness of eight pixels to mm3 and mm6, as gray pixels
+load_gray_16 macro from, to, step
+	movd mm3, dword ptr [from]
+	pxor mm4, mm4
+	movd mm6, dword ptr [from + 4]
+	punpcklbw mm3, mm4
+	psubusw mm3, mm0
+	punpcklbw mm6, mm4
+	psubusw mm6, mm0
+	pmulhw mm3, mm5
+	pmulhw mm6, mm5
+	nop
+	add from, 8
+	add to, step
+	paddsw mm3, mm7
+	psubusw mm3, mm7
+	paddsw mm6, mm7
+	pmullw mm3, mm2
+	psubusw mm6, mm7
+	pmullw mm6, mm2
+	endm
+
+begin_gray_16 macro
+	enter_row
+	movq mm7, top_16
+	movq mm0, black
+	movq mm2, three
+	movq mm5, scale_16
+	endm
+
+BINK16MX segment para public 'CODE'
+
+wide_gray_row macro to, from, to_register, from_register
+	local next
+	mov to_register, to
+	mov from_register, from
+	mov eax, count
+	shl eax, 4
+	add eax, to_register
+	align 16
+next:
+	load_gray_16 from_register, to_register, 32
+	movq mm1, mm3
+	punpcklwd mm3, mm3
+	punpckhwd mm1, mm1
+	movq mm4, mm6
+	movq qword ptr [to_register - 32], mm3
+	punpcklwd mm6, mm6
+	movq qword ptr [to_register - 24], mm1
+	punpckhwd mm4, mm4
+	movq qword ptr [to_register - 16], mm6
+	movq qword ptr [to_register - 8], mm4
+	cmp to_register, eax
+	jb next
+	mov to, to_register
+	mov from, from_register
+	endm
+
+	public _function_3f40e0@4
+_function_3f40e0@4 proc near
+	begin_gray_16
+	wide_gray_row to, from, esi, ecx
+	wide_gray_row to_2, from_2, edi, edx
+	leave_row
+_function_3f40e0@4 endp
+
+BINK16MX ends
+
+BINK16X2 segment para public 'CODE'
+
+wide_row macro to, from, smooth
+	local next
+	begin_row_16 to, from, 4
+next:
+	load_4 smooth
+	pack_16
+	add edi, 16
+	movq mm3, mm1
+	punpcklwd mm1, mm1
+	mov eax, to
+	punpckhwd mm3, mm3
+	movq qword ptr [edi - 16], mm1
+	movq qword ptr [edi - 8], mm3
+	cmp edi, eax
+	jb next
+	endm
+
+wide_rows macro smooth
+	enter_row
+	wide_row to, from, smooth
+	mov from, edx
+	wide_row to_2, from_2, smooth
+	mov from_u, ebp
+	mov from_v, ebx
+	mov from_2, edx
+	leave_row
+	endm
+
+	public _function_3f4220@4
+_function_3f4220@4 proc near
+	wide_rows 0
+_function_3f4220@4 endp
+
+	align 16
+	public _function_3f4480@4
+_function_3f4480@4 proc near
+	wide_rows 1
+_function_3f4480@4 endp
+
+BINK16X2 ends
+
+BINK16M	segment para public 'CODE'
+
+gray_row macro to, from, to_register, from_register
+	local next
+	mov to_register, to
+	mov from_register, from
+	mov eax, count
+	shl eax, 3
+	add eax, to_register
+	align 16
+next:
+	load_gray_16 from_register, to_register, 16
+	movq qword ptr [to_register - 16], mm3
+	movq qword ptr [to_register - 8], mm6
+	cmp to_register, eax
+	jb next
+	mov to, to_register
+	mov from, from_register
+	endm
+
+	public _function_3f4780@4
+_function_3f4780@4 proc near
+	begin_gray_16
+	gray_row to, from, esi, ecx
+	gray_row to_2, from_2, edi, edx
+	leave_row
+_function_3f4780@4 endp
+
+; the same without MMX, from the table, four pixels at a time; nothing calls it
+table_row macro
+	local next
+	mov ebp, count
+	xor eax, eax
+	align 16
+next:
+	mov al, byte ptr [esi]
+	xor ecx, ecx
+	mov cl, byte ptr [esi + 1]
+	add edi, 8
+	mov edx, gray_16[eax * 4]
+	mov al, byte ptr [esi + 2]
+	mov ebx, gray_16[ecx * 4]
+	mov cl, byte ptr [esi + 3]
+	shl ebx, 16
+	mov eax, gray_16[eax * 4]
+	mov ecx, gray_16[ecx * 4]
+	or ebx, edx
+	shl ecx, 16
+	mov dword ptr [edi - 8], ebx
+	or ecx, eax
+	add esi, 4
+	mov dword ptr [edi - 4], ecx
+	xor eax, eax
+	dec ebp
+	jne next
+	endm
+
+	align 16
+	public _function_3f4890@4
+_function_3f4890@4 proc near
+	enter_row
+	mov esi, from
+	mov edi, to
+	table_row
+	mov from, esi
+	mov to, edi
+	mov esi, from_2
+	mov edi, to_2
+	table_row
+	mov from_2, esi
+	mov to_2, edi
+	leave_row
+_function_3f4890@4 endp
+
+BINK16M	ends
+	end

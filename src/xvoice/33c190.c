@@ -1,5 +1,5 @@
 // Low-rate speech codec: setting up the encoder and finding the parameters of a frame.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void *memset(void *, int, unsigned int);
@@ -38,7 +38,7 @@ void NellySTCVoicing(int *state, float *envelope, float *pitch, float *voicing, 
 void linearinterp(float spacing, float *envelope, int count);
 void LogEnvelopeToAs(float *envelope, int order, float *gain, float *coefficients, float *reflections);
 void K2ASK(int order, float *reflections, float *spectrum);
-float TDPitchRefine(float *samples, int count, float pitch, float *peak, int);
+float TDPitchRefine(const float *samples, int count, float pitch, float *peak, float share);
 float ModifyPv(float peak, float voicing, float previous_voicing, float pitch, float previous_pitch);
 void MidFrameParam(s_nelly_encoder *encoder, s_nelly_params *params, int offset, int ready, float peak, int vocal_fry);
 
@@ -131,8 +131,8 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 	s_nelly_half *half = (s_nelly_half *)&params->field_28;
 	float coefficients[100];
 	float reflections[100];
-	float envelope[259];
-	float samples[288];
+	float envelope[256];
+	float samples[291];
 	float warped[256];
 	int count, k;
 	float gain = 1.0f;
@@ -150,20 +150,26 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 	if (encoder->use_font && (font->field_40 || font->field_42 || font->field_44))
 	{
 		float scale = font->field_38;
+		float *out;
 		int i;
 
 		if (scale < 0.0)
 			scale = 1.0f;
 		LogEnvelopeToAs(envelope, 12, &gain, coefficients, reflections);
-		for (i = 0; i < 256; i++)
+		k = 256;
+		i = 0;
+		out = warped;
+		while (k--)
 		{
 			short from = (short)(i * scale);
 
-			warped[i] = envelope[from];
+			*out = envelope[from];
 			if (from < 256)
-				warped[i] = envelope[from];
+				*out = envelope[from];
 			else
-				warped[i] = envelope[255];
+				*out = envelope[255];
+			out++;
+			i++;
 		}
 		memcpy(envelope, warped, sizeof(warped));
 	}
@@ -174,7 +180,7 @@ static void function_33c400(s_nelly_encoder *encoder, s_circular_buffer *input, 
 	GetFrameSpCBM(input, position + 145, width, samples);
 	ScaleVector(samples, width, 2.0f, samples);
 	HammingWindowNormSC(samples, width);
-	TDPitchRefine(samples, width, half->pitch, peak, 0);
+	TDPitchRefine(samples, width, half->pitch, peak, 0.0f);
 	half->voicing[0] = ModifyPv(*peak, half->voicing[0], encoder->field_30, half->pitch, encoder->field_34);
 	*vocal_fry = Detect_VocalFry(params, encoder->vocal_fry, coefficients, 12);
 	if (*vocal_fry == 1)

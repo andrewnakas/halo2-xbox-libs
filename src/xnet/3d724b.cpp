@@ -496,9 +496,9 @@ void c_stack::function_3d7f0a(s_packet *packet)
 
 void c_stack::function_3d7f2e(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
+	s_probe_message *message = (s_probe_message *)data;
 	int64 now;
 	function_3d7203(&now);
-	s_probe_message *message = (s_probe_message *)data;
 	if (message->header.size < sizeof(*message) || size < sizeof(*message))
 		return;
 	s_security_key *key = (s_security_key *)function_3d0abc(&message->key_id);
@@ -521,11 +521,11 @@ void c_stack::function_3d7f2e(s_packet *packet, s_ip_address address, word port,
 		if (memcmp(&own.mac, &message->address.mac, 6) != 0)
 			return;
 	}
-	dword recent = time - parameters.reply_seconds * 5;
 	s_reply *oldest = 0;
 	s_reply *same = 0;
 	dword count = listener->reply_count;
 	s_reply *reply = listener->replies;
+	dword recent = time - parameters.reply_seconds * 5;
 	if (message->flags & 1)
 	{
 		for (;; count--, reply++)
@@ -572,8 +572,9 @@ void c_stack::function_3d7f2e(s_packet *packet, s_ip_address address, word port,
 					oldest = reply;
 			}
 		}
-		reply = same;
-		if (reply == 0)
+		if (same != 0)
+			reply = same;
+		else
 		{
 			reply = oldest;
 			if (reply == 0)

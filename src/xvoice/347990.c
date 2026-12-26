@@ -1,5 +1,5 @@
 // Low-rate speech codec: numbers of up to 8 bits in a circular bit stream.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void BitPackCBuffer(s_bit_buffer *buffer, short value, int count)

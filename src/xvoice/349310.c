@@ -1,5 +1,5 @@
 // Low-rate speech codec: takes the constant part out of the input, with half the sample rate if wanted.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 typedef struct                  // 0xc bytes

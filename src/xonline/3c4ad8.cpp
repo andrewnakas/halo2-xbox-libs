@@ -664,6 +664,7 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 {
 	HRESULT result;
 	char *at;
+	char *host;
 	char saved;
 	long cut = 0;
 	long local = 0;
@@ -673,11 +674,12 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 	*path = 0;
 	if (_strnicmp(url, "http://", 7) == 0)
 	{
-		url += 7;
-		at = url + 1;
+		host = url + 7;
+		at = host + 1;
 	}
 	else if (*url == '/')
 	{
+		host = url;
 		at = url;
 		local = 1;
 	}
@@ -692,13 +694,12 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 			break;
 		if (*at == ':')
 		{
-			char *digits = at + 1;
-			char *end = digits;
+			char *end = at + 1;
 			while (*end >= '0' && *end <= '9')
 				end++;
 			saved = *end;
 			*end = 0;
-			out->port = _byteswap_ushort((word)function_32173b(digits));
+			out->port = _byteswap_ushort((word)function_32173b(at + 1));
 			*end = saved;
 			*path = end;
 			break;
@@ -716,7 +717,7 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 		saved = *at;
 		*at = 0;
 		cut = 1;
-		out->address = function_3ce01e(url);
+		out->address = function_3ce01e(host);
 		if (out->address == 0)
 		{
 			result = BAD_ANSWER;
@@ -945,10 +946,7 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 					}
 				}
 				if (!single)
-				{
-					start = 0;
-					break;
-				}
+					goto next;
 				single = 0;
 			}
 			if (complete)
@@ -970,10 +968,11 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 					{
 						s_element *element = &search->elements[search->count];
 						element->name = start;
-						element->attribute_count = elements[depth - 1].attribute_count;
-						if (element->attribute_count > 0)
+						dword count = elements[depth - 1].attribute_count;
+						element->attribute_count = count;
+						if (count > 0)
 						{
-							for (dword i = 0; i < element->attribute_count; i++)
+							for (dword i = 0; i < count; i++)
 								element->names[i] = elements[depth - 1].names[i];
 							memcpy(element->values, elements[depth - 1].values, element->attribute_count * sizeof(char *));
 						}
@@ -984,6 +983,7 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 				}
 			}
 			depth--;
+next:
 			start = 0;
 			break;
 		}

@@ -1,5 +1,5 @@
 // Low-rate speech codec: peaks of a spectrum.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void MagSq(const float *magnitude, const float *phase, int count, float *out);

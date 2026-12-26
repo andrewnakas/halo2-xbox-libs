@@ -388,3 +388,13 @@
 - `inc eax; pop ebx; mov [counter],eax` where ours stores before the `pop` = the counter is a `static` of the file: a store through a pointer cannot touch it, which changes the scheduler's priorities (37e835).
 - The reverse of "a callee in the same file": 28 rows of swapped registers and frame slots vanished when a small member function that the loop calls (37f43e) moved to another file (37f618). For every stubborn
   function measure both: alone in a file, and with each callee's body present.
+- /O2 without `/QIf`: the stack is aligned (`and esp,-8`) by weight: a constant `rep stos`/`rep movs` on a local above 64 bytes counts size of that local / 8, each `double` in memory 1, times 10 per loop level; above 15 it is
+  aligned, in functions that read parameters from memory from 250 on, or from 15 on if few values compete for registers. `/QIf` turns all of it off (c2.dll 0x80353), so a file that never aligns in retail needs the switch.
+- /O2: `fstp qword [t]; fld qword [t]; call __CIasin` (and an aligned stack) = `asin(*in++)`; `asin(in[i])` passes the value on the FPU stack directly (34a2e0).
+- /O2: `push ebp; mov ebp,esp; and esp,-8` in ours, a plain `sub esp,N` in retail = the retail file was compiled with `/QIf` (an undocumented switch cl.exe passes on; all of Nelly: 34a740, 3581f0, 33c400).
+- /O2: `add eax,-2; js; lea edx,[eax+2]; shr edx,1` in front of a loop where ours has `sub eax,2` = the parameter is copied first, `long left = count; while ((left -= 2) >= 0)` (3f33c0, eight functions like it).
+- /O2: a spilled counter whose home is the slot of the OTHER parameter = both parameters are copied, in this order: `at = x; left = count;`; one copy, or the other order, takes the counter's own slot (3ed580, 3ed790).
+- /O2: `xor ecx,ecx; mov ch,[v]; mov cl,[y]` where ours has `movzx ecx,[y]; mov ch,[v]` = the operands of the `|` the other way round, `y | v << 8` (3f3be0); `a[*p++] | b[*q++]` likewise loads the LAST operand first (3f0820).
+- /O2: `mov [b],0; mov [b+4],0; mov ecx,0xe; rep stosd` for a buffer of 64 bytes = an initialiser with 8-byte elements, `__int64 block[8] = { 0 };` (3ecc50).
+- /O2: one argument in a register, the others on the stack, and `add esp` in the caller = a call of a `static` function of the same source file, even when caller and callee stand in different sections of the executable (`#pragma code_seg`; 3edb70 calls 3e9c70).
+- ml.exe fills `align 16` with `lea esp,[esp+0]` (twice for 14 bytes), VC's inline assembler with a jump from ten bytes on: such a gap before a loop of hand-written code tells `.asm` source (3f02e0). `include x.inc` works in `.asm` files, looked for beside the source.

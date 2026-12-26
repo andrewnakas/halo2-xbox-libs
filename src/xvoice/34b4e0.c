@@ -1,5 +1,5 @@
 // Low-rate speech codec: synthesis of the two halves of a frame.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void NellySWSynth(void *state, int, float *output, float *work, float *from, float pitch, float voicing, float *magnitude, float *old_magnitude,

@@ -5,31 +5,38 @@
 //   PIXEL                          type of a pixel in the surface
 //   GRAY(from, alpha)              the pixel of a picture without colours; moves both pointers
 //   LUMA_TYPE, LUMA(from)          the brightness of a pixel as the tables want it; moves the pointer
-//   COLOR(y, r, g, b, alpha)       the pixel, from its brightness and the row's colour differences; moves the alpha pointer
-//   COLOR_ONCE(y, r, g, b, alpha), NEXT_ALPHA(alpha)    the same in two steps, for the converters that do not double anything
+//   COLOR(y, b, g, r, alpha)       the pixel, from its brightness and the row's colour differences; moves the alpha pointer
+//   COLOR_ONCE(y, b, g, r, alpha), NEXT_ALPHA(alpha)    the same in two steps, for the converters that do not double anything
+#pragma once
 #include "bink_lib.h"
 
 // ---- where the converters read and write; every converter leaves the pointers behind its last pixel
 
-extern u8 *data_577ff0;            // to: the first row
-extern u8 *data_577ff4;            // and the second
-extern u8 *data_577ff8;            // from: brightness, first row
-extern u8 *data_577ffc;            // second row
-extern u8 *data_578000;            // from: colour differences, a byte for two pixels
-extern u8 *data_578004;
-extern u8 *data_578008;            // from: transparency, first row
-extern u8 *data_57800c;            // second row
-extern s32 data_578010;            // from a row to the copy of it when the height is doubled
+typedef struct s_convert_place     // 0x28 bytes
+{
+	u8 *to;                        // 0x0: the first row
+	u8 *to_2;                      // 0x4: and the second
+	u8 *from;                      // 0x8: brightness, first row
+	u8 *from_2;                    // 0xc: second row
+	u8 *from_u;                    // 0x10: colour differences, a byte for two pixels
+	u8 *from_v;                    // 0x14
+	u8 *alpha;                     // 0x18: transparency, first row
+	u8 *alpha_2;                   // 0x1c: second row
+	s32 pitch;                     // 0x20: from a row to the copy of it when the height is doubled
+	u8 *surface;                   // 0x24
+} s_convert_place;
 
-#define TO data_577ff0
-#define TO_2 data_577ff4
-#define FROM data_577ff8
-#define FROM_2 data_577ffc
-#define FROM_U data_578000
-#define FROM_V data_578004
-#define ALPHA data_578008
-#define ALPHA_2 data_57800c
-#define PITCH data_578010
+extern s_convert_place data_577ff0;
+
+#define TO data_577ff0.to
+#define TO_2 data_577ff0.to_2
+#define FROM data_577ff0.from
+#define FROM_2 data_577ff0.from_2
+#define FROM_U data_577ff0.from_u
+#define FROM_V data_577ff0.from_v
+#define ALPHA data_577ff0.alpha
+#define ALPHA_2 data_577ff0.alpha_2
+#define PITCH data_577ff0.pitch
 
 // ---- tables, filled when a movie is opened
 
@@ -53,7 +60,7 @@ typedef u32 (*convert_rows)(u32 count, u32 x);
 
 typedef struct s_convert_fast
 {
-	s32 shift;                     // it converts 1 << shift pixels at a time
+	u32 shift;                     // it converts 1 << shift pixels at a time
 	void (__stdcall *convert)(u32 count);
 } s_convert_fast;
 
@@ -144,16 +151,16 @@ static void name(u32 x, u32 count) \
 { \
 	PIXEL value; \
 	LUMA_TYPE y; \
-	s32 r, g, b; \
+	s32 b, g, r; \
 	u32 at = x; \
 \
 	while (count) \
 	{ \
-		r = data_578018[*FROM_U]; \
+		b = data_578018[*FROM_U]; \
 		g = data_578818[*FROM_U] + data_578418[*FROM_V]; \
-		b = data_578c18[*FROM_V]; \
+		r = data_578c18[*FROM_V]; \
 		y = LUMA(FROM); \
-		value = COLOR(y, r, g, b, ALPHA); \
+		value = COLOR(y, b, g, r, ALPHA); \
 		PUT(TO, value) \
 		NEXT(ALPHA) \
 		TO += width * sizeof(PIXEL); \
@@ -172,21 +179,21 @@ static u32 name(u32 count, u32 x) \
 { \
 	PIXEL value; \
 	LUMA_TYPE y; \
-	s32 r, g, b; \
+	s32 b, g, r; \
 	u32 at = x; \
 	u32 left = count; \
 \
 	do \
 	{ \
-		r = data_578018[*FROM_U]; \
+		b = data_578018[*FROM_U]; \
 		g = data_578818[*FROM_U] + data_578418[*FROM_V]; \
-		b = data_578c18[*FROM_V]; \
+		r = data_578c18[*FROM_V]; \
 		y = LUMA(FROM); \
-		value = COLOR(y, r, g, b, ALPHA); \
+		value = COLOR(y, b, g, r, ALPHA); \
 		PUT(TO, value) \
 		NEXT(ALPHA) \
 		y = LUMA(FROM_2); \
-		value = COLOR(y, r, g, b, ALPHA_2); \
+		value = COLOR(y, b, g, r, ALPHA_2); \
 		PUT(TO_2, value) \
 		NEXT(ALPHA_2) \
 		TO += width * sizeof(PIXEL); \

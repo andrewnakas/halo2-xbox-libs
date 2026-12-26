@@ -36,6 +36,14 @@ struct s_secure_header
 	dword index;                  // 0x8: the low byte says how the rest looks like
 };
 
+// returns the new flags
+__forceinline dword set_type(s_packet *packet, dword type)
+{
+	dword flags = (packet->flags & ~7) | type;
+	packet->flags = flags;
+	return flags;
+}
+
 #define NETWORK_ORDER(value) ((word)((value) << 8 | (value) >> 8))
 
 __forceinline word network_order(word value) { return _byteswap_ushort(value); }
@@ -351,8 +359,7 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 			function_3d4f6e(packet, ip->source, *(const s_port *)&header->source, header + 1, size);
 		return;
 	}
-	dword packet_flags = (packet->flags & ~7) | 4;
-	packet->flags = packet_flags;
+	dword packet_flags = set_type(packet, 4);
 	dword index = header->index & 0xffffff00;
 	if (size < 12)
 		return;
@@ -401,16 +408,16 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 	if (type > 15)
 		return;
 	dword padding = code >> 5;
+	dword length = size;
 	dword common = 0;
 	dword ports = 0;
 	dword extra = 0;
 	dword rest = 0;
 	dword flags = padding << 4;
-	dword length;
 	if (type == 0)
 	{
 		flags |= 4;
-		length = size - 12;
+		length -= 12;
 	}
 	else
 	{
@@ -424,10 +431,9 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 			extra += 12;
 		}
 		common = padding < extra ? padding : extra;
-		dword gap = extra - common;
-		if (size < gap + padding + 12)
+		if (length < extra - common + padding + 12)
 			return;
-		length = common - extra + size - 12;
+		length = common - extra + length - 12;
 		if (type == 4)
 			flags |= 6;
 		else if (type >= 7)
@@ -438,7 +444,7 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 				dword units = ((byte *)trailer)[-1];
 				flags |= (units << 8) | 0x80;
 				length = units * 8;
-				if (size < gap + length + 13)
+				if (size < extra - common + length + 13)
 					return;
 				rest = common - extra - length + size - 12;
 			}
@@ -451,7 +457,7 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 	}
 	if ((length & 7) || length < padding)
 		return;
-	dword more = extra + (rest - common);
+	dword more = extra - common + rest;
 	if (size != more + length + 12)
 		return;
 	packet->flags = packet_flags | flags;
@@ -459,22 +465,20 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 		return;
 	byte digest[10];
 	memcpy(digest, trailer->digest, sizeof(digest));
-	trailer->signed_part.sequence_high = (word)sequence_high;
+	trailer->signed_part.sequence_high = (word)(sequence >> 16);
 	trailer->signed_part.index = header->index;
 	trailer->signed_part.zero = 0;
-	if (!function_3d0043(hash_key, 16, payload + length, (more + 11) & ~3, payload, length, digest, sizeof(digest)))
+	if (!function_3d0043(hash_key, 16, payload + length, (extra - common + rest + 11) & ~3, payload, length, digest, sizeof(digest)))
 	{
 		if (broadcast)
 		{
-			const s_certificate *certificate = CERTIFICATE;
 			const dword *title = (const dword *)(payload + length + (extra - common));
-			if (*title++ == certificate->title)
+			if (*title++ == CERTIFICATE->title)
 			{
-				dword version = certificate->version;
-				dword other = *title;
-				if (other < version)
+				dword version = CERTIFICATE->version;
+				if (*title < version)
 					version_flags |= 1;
-				else if (other > version)
+				else if (*title > version)
 					version_flags |= 2;
 			}
 		}
@@ -489,7 +493,7 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 		{
 			const byte *p = payload + length - common;
 			dword zeros = padding - common;
-			while (zeros != 0)
+			while (zeros > 0)
 			{
 				if (*--p != 0)
 					break;
@@ -558,8 +562,8 @@ void c_stack::function_3d52d8(s_packet *packet, s_ip_header *ip, s_udp_header *u
 	if (packet->has_stream())
 	{
 		// the part of the header behind the ports
-		dword header_size = (((byte *)trailer)[-4] >> 2) & 0x3c;
 		s_tcp_fields *tcp = (s_tcp_fields *)((byte *)trailer - 12);
+		dword header_size = (tcp->offset >> 2) & 0x3c;
 		if (header_size < sizeof(s_tcp_header) || header_size > length - padding + sizeof(s_tcp_header))
 			return;
 		header_size -= sizeof(s_tcp_header);

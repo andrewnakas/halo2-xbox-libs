@@ -1,5 +1,5 @@
 // Low-rate speech codec: finds the pitch in the spectrum of a frame.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 typedef struct                  // 8 bytes

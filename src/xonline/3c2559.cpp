@@ -543,6 +543,16 @@ long __stdcall function_3c2dfe(s_arena *arena, s_coder **encoder, s_coder **deco
 
 struct s_kept { dword unknown_0; byte *data; byte **to; dword size; };
 
+__forceinline void restore(s_arena *arena, s_kept *kept)
+{
+	if (kept->data != 0)
+	{
+		byte *memory = take(arena, ALIGNED(kept->size));
+		*kept->to = memory;
+		memcpy(memory, kept->data, kept->size);
+	}
+}
+
 // codes a message
 long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dword *size, byte **data)
 {
@@ -591,7 +601,7 @@ failed:
 		}
 		function_3c26dd(encoder, 0);
 		close_section(arena);
-		RESTORE(arena, kept.to, kept.data, kept.size);
+		restore(arena, &kept);
 	}
 done:
 	return result;

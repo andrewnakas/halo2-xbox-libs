@@ -1,5 +1,5 @@
 // Low-rate speech codec: linear prediction from a logarithmic spectrum, and drawing lines through the peaks of a spectrum.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void NellyWarpSC36(const float *in, float *out);

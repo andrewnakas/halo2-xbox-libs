@@ -1,5 +1,5 @@
 // Low-rate speech codec: transform of a windowed frame whose middle becomes time zero.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void *memset(void *, int, unsigned int);

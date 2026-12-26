@@ -191,6 +191,25 @@ struct s_heap_block                          // one unit
 	LIST_ENTRY free;                         // 0x8
 };
 
+struct s_heap_extra                          // what the last unit of a block with BLOCK_EXTRA says, 16 bytes
+{
+	WORD unknown_0;
+	WORD tag;
+	DWORD settable;                          // 0x4
+	DWORD unknown_8[2];
+};
+
+struct s_heap_direct                         // in front of memory straight from the kernel, 0x30 bytes
+{
+	LIST_ENTRY entry;
+	s_heap_extra extra;                      // 0x8
+	SIZE_T committed;                        // 0x18
+	SIZE_T reserved;                         // 0x1c
+	s_heap_block block;                      // 0x20; its size counts the unused bytes
+};
+
+struct s_heap_notify { void *memory; SIZE_T size; DWORD unknown_8; };   // what the debug monitor learns: 10 allocated, 11 freed
+
 struct s_heap_range                          // reserved memory that is not committed
 {
 	s_heap_range *next;

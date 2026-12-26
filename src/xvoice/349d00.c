@@ -1,5 +1,5 @@
 // Low-rate speech codec: how voiced a frame is, from the peaks of its spectrum.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double log10(double);

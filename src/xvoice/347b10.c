@@ -1,5 +1,5 @@
 // Low-rate speech codec: vector quantization of the spectrum, 12 values in 6 stages of two values, each predicted from those before it.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 typedef struct { int count; const float *a, *b; int count_2; const float *a_2, *b_2; int field_18; const byte *field_1c; } s_codebook;

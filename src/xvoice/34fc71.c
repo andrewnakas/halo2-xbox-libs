@@ -26,9 +26,10 @@ extern const int data_42d4ac, data_42d4b0;
 extern const int data_42d4dc, data_42d4e0, data_42d4e4;     // how long they are
 
 // multi-stage code books: bits of the indices, stages, entries of each stage
-extern const word data_42d4b4[], data_42d4c0[], data_42d4cc[], data_42d4e8[], data_42d500[];
-extern const int data_42d4bc, data_42d4d8, data_42d4fc, data_42d518;
-extern const int data_42d4b8[], data_42d4c4[], data_42d4d0[], data_42d4f0[], data_42d508[];
+// (a, b, c: the parts of 16 coefficients; d, e, f: of the residual of two frames; the linker folded those with equal contents)
+extern const word data_c_42d4b4[], data_d_42d4b4[], data_e_42d4b4[], data_f_42d4b4[], data_b_42d4c0[], data_a_42d4cc[], data_42d4e8[], data_42d500[];
+extern const int data_c_42d4bc, data_d_42d4bc, data_e_42d4bc, data_f_42d4bc, data_a_42d4d8, data_b_42d4d8, data_42d4fc, data_42d518;
+extern const int data_c_42d4b8[], data_d_42d4b8[], data_e_42d4b8[], data_f_42d4b8[], data_b_42d4c4[], data_a_42d4d0[], data_42d4f0[], data_42d508[];
 
 // gains and offsets of the stages
 extern const float *data_46448c, *data_464490, *data_464494, *data_464498, *data_46449c, *data_4644a0, *data_4644a4, *data_4644a8,
@@ -698,45 +699,45 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 	{
 		if (samples_per_second == 16000)
 		{
-			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464540, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464540, data_a_42d4d8, data_a_42d4d0, indices, data_42d4dc, 0,
 				data_464518, data_464514);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4d8; i++)
-				widths[n++] = data_42d4cc[i];
-			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_46453c, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
+			for (i = 0; i < data_a_42d4d8; i++)
+				widths[n++] = data_a_42d4cc[i];
+			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_46453c, data_b_42d4d8, data_b_42d4c4, &indices[n], data_42d4e0, 0,
 				data_464510, data_46450c);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4d8; i++)
-				widths[n++] = data_42d4c0[i];
-			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_464538, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
+			for (i = 0; i < data_b_42d4d8; i++)
+				widths[n++] = data_b_42d4c0[i];
+			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_464538, data_c_42d4bc, data_c_42d4b8, &indices[n], data_42d4e4, 0,
 				data_464508, data_464504);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
+			for (i = 0; i < data_c_42d4bc; i++)
+				widths[n++] = data_c_42d4b4[i];
 		}
 		else if (samples_per_second == 22050)
 		{
-			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464534, data_42d4d8, data_42d4d0, indices, data_42d4dc, 0,
+			result = prvMSVQ8(residual[last_frame], weights[last_frame], out[last_frame], data_464534, data_a_42d4d8, data_a_42d4d0, indices, data_42d4dc, 0,
 				data_464500, data_4644fc);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4d8; i++)
-				widths[n++] = data_42d4cc[i];
-			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_464530, data_42d4d8, data_42d4c4, &indices[n], data_42d4e0, 0,
+			for (i = 0; i < data_a_42d4d8; i++)
+				widths[n++] = data_a_42d4cc[i];
+			result = prvMSVQ8(residual[last_frame] + data_42d4ac, weights[last_frame] + data_42d4ac, out[last_frame] + data_42d4ac, data_464530, data_b_42d4d8, data_b_42d4c4, &indices[n], data_42d4e0, 0,
 				data_4644f8, data_4644f4);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4d8; i++)
-				widths[n++] = data_42d4c0[i];
-			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_46452c, data_42d4bc, data_42d4b8, &indices[n], data_42d4e4, 0,
+			for (i = 0; i < data_b_42d4d8; i++)
+				widths[n++] = data_b_42d4c0[i];
+			result = prvMSVQ8(residual[last_frame] + data_42d4b0, weights[last_frame] + data_42d4b0, out[last_frame] + data_42d4b0, data_46452c, data_c_42d4bc, data_c_42d4b8, &indices[n], data_42d4e4, 0,
 				data_4644f0, data_4644ec);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
+			for (i = 0; i < data_c_42d4bc; i++)
+				widths[n++] = data_c_42d4b4[i];
 		}
 		else
 			return WMAV_FAIL;
@@ -781,9 +782,9 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 				a[j] = (1.0f - weight) * out[2][j] + weight * last[j];
 				weight = table[(i * 2 + 1) * order + j] * scale + bias;
 				b[j] = (1.0f - weight) * out[2][j] + weight * last[j];
-				difference_a = residual[0][j] - a[j];
-				difference_b = residual[1][j] - b[j];
-				error = (difference_a * difference_a * weights[0][j] + error) + difference_b * difference_b * weights[1][j];
+				difference_a = (float)(residual[0][j] - a[j]);
+				difference_b = (float)(residual[1][j] - b[j]);
+				error = (error + (difference_a * difference_a) * weights[0][j]) + (difference_b * difference_b) * weights[1][j];
 			}
 			if (error < least)
 			{
@@ -833,45 +834,45 @@ HRESULT prvLSPQuantization(short samples_per_second, short order, word *widths, 
 		{
 		if (samples_per_second == 16000)
 		{
-			result = prvMSVQ8(pair, pair_weights, pair, data_4644e0, data_42d4bc, data_42d4b8, &indices[n], data_42d4a0, 0,
+			result = prvMSVQ8(pair, pair_weights, pair, data_4644e0, data_d_42d4bc, data_d_42d4b8, &indices[n], data_42d4a0, 0,
 				data_4644b8, data_4644b4);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
-			result = prvMSVQ8(pair + data_42d498, pair_weights + data_42d498, pair + data_42d498, data_4644dc, data_42d4bc, data_42d4b8, &indices[n], data_42d4a4, 0,
+			for (i = 0; i < data_d_42d4bc; i++)
+				widths[n++] = data_d_42d4b4[i];
+			result = prvMSVQ8(pair + data_42d498, pair_weights + data_42d498, pair + data_42d498, data_4644dc, data_e_42d4bc, data_e_42d4b8, &indices[n], data_42d4a4, 0,
 				data_4644b0, data_4644ac);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
-			result = prvMSVQ8(pair + data_42d49c, pair_weights + data_42d49c, pair + data_42d49c, data_4644d8, data_42d4bc, data_42d4b8, &indices[n], data_42d4a8, 0,
+			for (i = 0; i < data_e_42d4bc; i++)
+				widths[n++] = data_e_42d4b4[i];
+			result = prvMSVQ8(pair + data_42d49c, pair_weights + data_42d49c, pair + data_42d49c, data_4644d8, data_f_42d4bc, data_f_42d4b8, &indices[n], data_42d4a8, 0,
 				data_4644a8, data_4644a4);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
+			for (i = 0; i < data_f_42d4bc; i++)
+				widths[n++] = data_f_42d4b4[i];
 		}
 		else if (samples_per_second == 22050)
 		{
-			result = prvMSVQ8(pair, pair_weights, pair, data_4644d4, data_42d4bc, data_42d4b8, &indices[n], data_42d4a0, 0,
+			result = prvMSVQ8(pair, pair_weights, pair, data_4644d4, data_d_42d4bc, data_d_42d4b8, &indices[n], data_42d4a0, 0,
 				data_4644a0, data_46449c);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
-			result = prvMSVQ8(pair + data_42d498, pair_weights + data_42d498, pair + data_42d498, data_4644d0, data_42d4bc, data_42d4b8, &indices[n], data_42d4a4, 0,
+			for (i = 0; i < data_d_42d4bc; i++)
+				widths[n++] = data_d_42d4b4[i];
+			result = prvMSVQ8(pair + data_42d498, pair_weights + data_42d498, pair + data_42d498, data_4644d0, data_e_42d4bc, data_e_42d4b8, &indices[n], data_42d4a4, 0,
 				data_464498, data_464494);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
-			result = prvMSVQ8(pair + data_42d49c, pair_weights + data_42d49c, pair + data_42d49c, data_4644cc, data_42d4bc, data_42d4b8, &indices[n], data_42d4a8, 0,
+			for (i = 0; i < data_e_42d4bc; i++)
+				widths[n++] = data_e_42d4b4[i];
+			result = prvMSVQ8(pair + data_42d49c, pair_weights + data_42d49c, pair + data_42d49c, data_4644cc, data_f_42d4bc, data_f_42d4b8, &indices[n], data_42d4a8, 0,
 				data_464490, data_46448c);
 			if (result != WMAV_OK)
 				return result;
-			for (i = 0; i < data_42d4bc; i++)
-				widths[n++] = data_42d4b4[i];
+			for (i = 0; i < data_f_42d4bc; i++)
+				widths[n++] = data_f_42d4b4[i];
 		}
 		else
 			return WMAV_FAIL;

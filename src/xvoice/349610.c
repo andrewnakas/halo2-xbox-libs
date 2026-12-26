@@ -1,5 +1,5 @@
 // Low-rate speech codec: circular buffer of samples.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void *memcpy(void *, const void *, unsigned int);

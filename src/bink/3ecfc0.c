@@ -4,7 +4,7 @@
 #define GRAY(from, alpha) data_577bf0[*from++]
 #define LUMA_TYPE u32 *
 #define LUMA(from) data_573fa0[*from++]
-#define COLOR(y, r, g, b, alpha) (y[b] << 8 | y[g]) << 8 | y[r]
+#define COLOR(y, b, g, r, alpha) (y[r] << 8 | y[g]) << 8 | y[b]
 #include "convert_body.h"
 
 #pragma code_seg("BINK32")

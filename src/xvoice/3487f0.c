@@ -1,5 +1,5 @@
 // Low-rate speech codec: sum of products.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 int __stdcall ippsDotProd_32f(const float *a, const float *b, int count, float *sum);

@@ -465,7 +465,16 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte field_36;
 	byte field_37;
 	byte field_38;
-	byte unknown_39[3];
+	union
+	{
+		byte unknown_39[3];
+		struct
+		{
+			byte min_repeat_seconds;  // 0x39
+			byte max_repeat_seconds;  // 0x3a
+			byte min_wait_seconds;    // 0x3b: while the other side has no room
+		};
+	};
 	byte connect_tries;           // 0x3c
 	byte connect_seconds;         // 0x3d
 	byte server_tries;            // 0x3e: the same for the gateway of the online service
@@ -1370,7 +1379,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	void function_3dc73f();
 	void function_3dc757(s_packet *packet, long sent);
 	void function_3dc8b9(word operation, s_ip_address source, dword target, const s_mac *to);
-	s_stack_entry *function_3dc970(dword address, long create);
+	s_stack_entry *function_3dc970(s_ip_address address, long create);
 	void function_3dca58(s_timer *timer);
 	void function_3dcb0b(s_packet *packet);
 	void function_3dccd9(s_packet *packet, const s_mac *to);

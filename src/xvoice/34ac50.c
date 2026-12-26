@@ -1,5 +1,5 @@
 // Low-rate speech codec: phases of the harmonics in the decoder.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double atan2(double, double);

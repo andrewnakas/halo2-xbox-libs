@@ -1,5 +1,5 @@
 // Low-rate speech codec: quantizing pitch and voicing.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double log(double);

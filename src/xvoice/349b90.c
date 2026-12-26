@@ -1,5 +1,5 @@
 // Low-rate speech codec: Hamming window, scaling, and the length of the window for a pitch.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void WindowKernel(float *samples, int count, float a, float b);

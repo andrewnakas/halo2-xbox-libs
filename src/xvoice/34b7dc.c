@@ -1,5 +1,6 @@
 // Speech codec "wmav": small mathematics.
 // @flags /O1 /Oi
+// @symbol __CIpow 0x372d48
 double fabs(double);
 double cos(double);
 double sqrt(double);
@@ -18,7 +19,9 @@ double cosine(double value)
 
 double power(double value, double exponent)
 {
-	return pow(value, exponent);
+	double result = pow(value, exponent);
+
+	return result;
 }
 
 double square_root(double value)

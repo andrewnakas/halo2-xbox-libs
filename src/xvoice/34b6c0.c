@@ -1,5 +1,5 @@
 // Low-rate speech codec: the nearest value of a table, and reading it back.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 int ScalarQuant(float value, const float *table, int count)

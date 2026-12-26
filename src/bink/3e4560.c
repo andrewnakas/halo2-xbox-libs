@@ -1,7 +1,7 @@
 // The movie player's clock, and its sound decoder: opening a track, reading the packed spectrum of a block,
 // turning it into samples and blending the start of a block with the end of the one before.
 // @flags /O2 /QIfist
-#include "bink_lib.h"
+#include "bink_bits.h"
 
 int __cdecl abs(int);
 double __cdecl sqrt(double);
@@ -19,48 +19,6 @@ void __stdcall function_371d60(u32 count, s32 sign, float *data, s32 *work, floa
 void __stdcall function_371ea0(u32 count, s32 sign, float *data, s32 *work, float *table);
 
 typedef short s16;
-
-typedef struct s_bits              // a stream of bits, lowest first
-{
-	u32 bits;                      // 0x0
-	const u32 *from;               // 0x4
-	u32 left;                      // 0x8: in `bits`
-} s_bits;
-
-#define MASK(count) (0xffffffff >> (32 - (count)))
-
-#define GET_BITS(value, stream, count, mask) \
-	if ((stream).left >= (count)) \
-	{ \
-		value = (stream).bits & (mask); \
-		(stream).bits >>= (count); \
-		(stream).left -= (count); \
-	} \
-	else \
-	{ \
-		u32 next = *(stream).from; \
-		value = ((next << (stream).left) | (stream).bits) & (mask); \
-		(stream).bits = next >> ((count) - (stream).left); \
-		(stream).left += 32 - (count); \
-		(stream).from++; \
-	}
-
-#define GET_BIT(value, stream) \
-	if ((stream).left != 0) \
-	{ \
-		value = (stream).bits & 1; \
-		(stream).bits >>= 1; \
-		(stream).left--; \
-	} \
-	else \
-	{ \
-		value = *(stream).from; \
-		(stream).bits = value; \
-		(stream).from++; \
-		(stream).bits >>= 1; \
-		(stream).left = 31; \
-		value &= 1; \
-	}
 
 typedef struct s_sound_decoder     // 0x34 bytes
 {
@@ -169,38 +127,40 @@ static void convert_stereo_3e46d0(s16 *out, float scale, const float *in, u32 co
 // reads the lines of a block: groups of 8 or a run of groups, each with its number of bits
 static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float *levels, const u32 *bands)
 {
-	s_bits in = *stream;
 	float level = 0.0f, minus_level = 0.0f;
 	u32 band = 0;
-	u32 at, end, size, value, sign, mask;
+	u32 at, end, size, value, sign;
+	float *to;
+	BITS_LOCALS;
 
+	BITS_LOAD(stream);
 	while (bands[band] * 2 < 2)
 	{
 		level = levels[band];
 		minus_level = -level;
 		band++;
 	}
-	out += 2;
+	to = out + 2;
 	at = 2;
 	while (at < count)
 	{
-		GET_BIT(value, in);
+		BITS_GET_1(value);
 		if (value)
 		{
-			GET_BITS(value, in, 4, 15);
+			BITS_GET(value, u32, 4, 15);
 			end = at + data_570a18[value] * 8;
 		}
 		else
 			end = at + 8;
 		if (end > count)
 			end = count;
-		GET_BITS(size, in, 4, 15);
+		BITS_GET(size, u32, 4, 15);
 		if (size == 0)
 		{
-			memset(out, 0, (end - at) * 4);
-			out += end - at;
+			memset(to, 0, (end - at) * 4);
+			to += end - at;
 			at = end;
-			while (bands[band] * 2 < at)
+			while (at > bands[band] * 2)
 			{
 				level = levels[band];
 				minus_level = -level;
@@ -209,7 +169,6 @@ static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float
 		}
 		else
 		{
-			mask = MASK(size);
 			while (at < end)
 			{
 				if (at == bands[band] * 2)
@@ -218,28 +177,25 @@ static void read_lines_3e4750(float *out, u32 count, s_bits *stream, const float
 					minus_level = -level;
 					band++;
 				}
-				GET_BITS(value, in, size, mask);
+				BITS_GET(value, u32, size, BITS_MASK(size));
 				if (value)
 				{
-					GET_BIT(sign, in);
-					if (sign)
-						*out = (s32)value * minus_level;
-					else
-						*out = (s32)value * level;
+					BITS_GET_1(sign);
+					*to = (s32)value * (sign ? minus_level : level);
 				}
 				else
-					*out = 0.0f;
-				out++;
+					*to = 0.0f;
+				to++;
 				at++;
 			}
 		}
 	}
-	*stream = in;
+	BITS_STORE(stream);
 }
 
 #define GET_FLOAT(result, stream) \
 	{ \
-		GET_BITS(value, stream, 29, 0x1fffffff); \
+		BITS_GET_FROM(stream, value, u32, 29, 0x1fffffff); \
 		result = (s32)((value & ~0x10000000) >> 5) * data_570e90[value & 31]; \
 		if (value & 0x10000000) \
 			result = -result; \
@@ -270,7 +226,7 @@ static u32 decode_3e4a40(u32 transform_size, float scale, u32 channels, s32 *wor
 		GET_FLOAT(to[1], stream);
 		for (j = 0; j < band_count; j++)
 		{
-			GET_BITS(value, stream, 8, 255);
+			BITS_GET_FROM(stream, value, u32, 8, 255);
 			levels[j] = data_570a90[value];
 		}
 		read_lines_3e4750(to, transform_size, &stream, levels, bands);
@@ -311,11 +267,12 @@ void *__stdcall function_3e4e00(u32 rate, u32 channels, s32 type)
 	}
 	half = size >> 1;
 	rate = (rate + 1) >> 1;
-	for (count = 0; count < 25; count++)
+	for (i = 0; i < 25; i++)
 	{
-		if (data_570a28[count] >= rate)
+		if (data_570a28[i] >= rate)
 			break;
 	}
+	count = i;
 	function_36d220(&bands, (count + 1) * 4);
 	function_36d220(&work, ((u32)sqrt((float)half) + 2) * 4);
 	if (type & 1)
@@ -333,8 +290,8 @@ void *__stdcall function_3e4e00(u32 rate, u32 channels, s32 type)
 	decoder->table = table;
 	decoder->blend = blend;
 	decoder->out = out;
-	decoder->channels = channels;
 	decoder->type = type;
+	decoder->channels = channels;
 	decoder->band_count = count;
 	decoder->transform_size = size;
 	decoder->size = bytes;

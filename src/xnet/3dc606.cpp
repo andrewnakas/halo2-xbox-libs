@@ -205,17 +205,17 @@ void c_stack::function_3dc8b9(word operation, s_ip_address source, dword target,
 	function_3dc87d(packet, 0);
 }
 
-s_stack_entry *c_stack::function_3dc970(dword address, long create)
+s_stack_entry *c_stack::function_3dc970(s_ip_address address, long create)
 {
-	if (last_neighbour->address == address)
+	if (last_neighbour->address == address.value)
 		return last_neighbour;
-	s_stack_entry *entry = &field_2a0[address % 59];
-	if (entry->address != address)
+	s_stack_entry *entry = &field_2a0[address.value % 59];
+	if (entry->address != address.value)
 	{
 		s_stack_entry *first = entry;
 		s_stack_entry *end = first + 5;
 		for (entry = first + 1; entry < end; entry++)
-			if (entry->address == address)
+			if (entry->address == address.value)
 				goto found;
 		if (!create)
 			return 0;
@@ -234,12 +234,12 @@ s_stack_entry *c_stack::function_3dc970(dword address, long create)
 					return 0;
 			}
 		}
-		entry->address = address;
+		entry->address = address.value;
 		if (create == 2)
 		{
 			entry->state = parameters.ask_tries + k_neighbour_asked;
 			entry->time = function_3cff61(&neighbour_timer, parameters.ask_seconds * 5);
-			function_3dc8b9(k_arp_question, this->address, address, 0);
+			function_3dc8b9(k_arp_question, this->address, address.value, 0);
 		}
 		else
 			entry->state = k_neighbour_asked;
@@ -262,8 +262,8 @@ void c_stack::function_3dca58(s_timer *timer)
 		{
 			if (entry->state > k_neighbour_asked)
 			{
-				entry->state--;
 				entry->time = now + parameters.ask_seconds * 5;
+				entry->state--;
 				function_3dc8b9(k_arp_question, address, entry->address, 0);
 			}
 			else if (entry->state == k_neighbour_asked)
@@ -306,21 +306,24 @@ void c_stack::function_3dcb0b(s_packet *packet)
 	s_ip_address *target = (s_ip_address *)&message->target;
 	if (target->value != 0 && !target->function_3d0846())
 		return;
-	if (sender->value == asked_address && asked_address != 0)
+	dword asked = asked_address;
+	if (sender->value == asked && asked != 0)
 	{
 		asked_address = 0;
 		function_3da9b5((s_packet *)sender_mac);
+		return;
 	}
-	else if (asked_flag != 0 && target->value == asked_address && asked_address != 0)
+	if (asked_flag != 0 && target->value == asked_address && asked_address != 0)
 	{
 		asked_address = 0;
 		function_3da9b5((s_packet *)&message->target_mac);
+		return;
 	}
-	else if (address.value != 0 && mask != 0)
+	if (address.value != 0 && mask != 0)
 	{
 	if (sender->value != 0 && sender->value != address.value && sender->value != target->value)
 	{
-		s_stack_entry *entry = function_3dc970(sender->value, target->value == address.value);
+		s_stack_entry *entry = function_3dc970(*sender, target->value == address.value);
 		if (entry != 0)
 		{
 			entry->state = k_neighbour_known;
@@ -450,9 +453,10 @@ release:
 		}
 		else
 		{
-			neighbour = function_3dc970(hop.value, 2);
+			neighbour = function_3dc970(hop, 2);
 			if (neighbour == 0)
-				goto release;
+				(this->*packet->release)(packet);
+			else
 			if (neighbour->state == k_neighbour_known)
 				function_3dccd9(packet, &neighbour->mac);
 			else if (neighbour->state == k_neighbour_silent)

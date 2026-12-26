@@ -324,6 +324,196 @@ void __stdcall function_390ef1(float *values, long bits)
 	}
 }
 
+// The same for memory aligned to 16 bytes, two complex values at a time. The sines and cosines come from one angle by doubling it.
+// @asm 0x3911d1
+void __stdcall function_3911d1(float *values, long bits)
+{
+	__asm
+	{
+		mov esi, values
+		mov ecx, bits
+		test esi, 0xf
+		je aligned
+		push ecx
+		push esi
+		call function_390ef1
+		jmp done
+aligned:
+		mov edi, 2
+		shl edi, cl
+		mov ecx, edi
+		cmp ecx, 4
+		jle reorder
+		// the angle, -pi / (step / 2)
+		mov eax, edi
+		sar eax, 1
+		push eax
+		fild word ptr [esp]
+		pop eax
+		fldpi
+		fdivrp st(1), st
+		fsincos
+		fxch st(1)
+		fchs
+		fld st(0)
+		fadd st(0), st
+		sub esp, 0x10
+		mov dword ptr [esp + 8], 0
+pass:
+		// st(0) = twice the sine, st(1) = the sine, st(2) = the cosine
+		fld st(0)
+		fmulp st(2), st
+		fmulp st(2), st
+		fld1
+		fsubrp st(1), st
+		fxch st(1)
+		fld st(0)
+		fadd st(0), st
+		fld st(1)
+		fstp dword ptr [esp + 0xc]
+		fld st(2)
+		fstp dword ptr [esp + 4]
+		mov dword ptr [esp], 0x3f800000
+		movups xmm7, [esp]
+		mov dword ptr [esp], 0
+		fst dword ptr [esp + 4]
+		fchs
+		fst dword ptr [esp + 0xc]
+		fchs
+		movups xmm6, [esp]
+		xor eax, eax
+		mov edx, ecx
+		sar edx, 1
+		xorps xmm4, xmm4
+		subps xmm4, xmm7
+		shufps xmm4, xmm7, 0xdf
+		shufps xmm4, xmm4, 0xca
+		xorps xmm5, xmm5
+first:
+		movaps xmm0, [esi + eax * 4]
+		movaps xmm1, [esi + edx * 4]
+		movaps xmm2, xmm0
+		addps xmm2, xmm1
+		subps xmm0, xmm1
+		movaps xmm3, xmm0
+		shufps xmm3, xmm3, 0xbe
+		mulps xmm3, xmm4
+		movaps [esi + eax * 4], xmm2
+		add eax, ecx
+		movlhps xmm0, xmm3
+		movhlps xmm3, xmm5
+		addps xmm0, xmm3
+		movaps [esi + edx * 4], xmm0
+		add edx, ecx
+		cmp eax, edi
+		jl first
+		mov eax, 4
+		mov edx, ecx
+		sar edx, 1
+		cmp eax, edx
+		jge halve
+group:
+		mov ebx, eax
+		add edx, eax
+		movaps xmm0, xmm7
+		mulps xmm0, xmm6
+		shufps xmm0, xmm0, 0x4e
+		shufps xmm7, xmm7, 0xb1
+		addps xmm7, xmm0
+		movaps xmm0, xmm7
+		mulps xmm0, xmm6
+		shufps xmm0, xmm0, 0x4e
+		shufps xmm7, xmm7, 0xb1
+		addps xmm7, xmm0
+		movaps xmm4, xmm7
+		shufps xmm4, xmm4, 0x50
+		xorps xmm3, xmm3
+		subps xmm3, xmm7
+		unpckhps xmm3, xmm7
+pair:
+		movaps xmm0, [esi + eax * 4]
+		movaps xmm1, [esi + edx * 4]
+		movaps xmm2, xmm0
+		addps xmm2, xmm1
+		subps xmm0, xmm1
+		movaps xmm1, xmm0
+		mulps xmm0, xmm4
+		movaps [esi + eax * 4], xmm2
+		add eax, ecx
+		shufps xmm1, xmm1, 0xb1
+		mulps xmm1, xmm3
+		addps xmm0, xmm1
+		movaps [esi + edx * 4], xmm0
+		add edx, ecx
+		cmp eax, edi
+		jle pair
+		lea eax, [ebx + 4]
+		mov edx, ecx
+		sar edx, 1
+		cmp eax, edx
+		jl group
+halve:
+		mov ecx, edx
+		cmp ecx, 4
+		jg pass
+		emms
+		add esp, 0x10
+		cmp ecx, 2
+		jle reorder
+		// the last pass: neighbours
+		xor eax, eax
+last:
+		movaps xmm0, [esi + eax * 4]
+		xorps xmm1, xmm1
+		movhlps xmm1, xmm0
+		shufps xmm0, xmm1, 0xe4
+		movaps xmm2, xmm0
+		addps xmm2, xmm1
+		subps xmm0, xmm1
+		movlhps xmm2, xmm0
+		movaps [esi + eax * 4], xmm2
+		add eax, 4
+		cmp eax, edi
+		jl last
+reorder:
+		cmp edi, 4
+		jle done
+		xor eax, eax
+		xor ecx, ecx
+		sar edi, 1
+		lea ebx, [esi + edi * 4]
+swap:
+		cmp eax, ecx
+		jge one
+		movlps xmm0, qword ptr [esi + eax * 4]
+		movlps xmm1, qword ptr [esi + ecx * 4]
+		movlps xmm2, qword ptr [ebx + eax * 4 + 8]
+		movlps xmm3, qword ptr [ebx + ecx * 4 + 8]
+		movlps qword ptr [esi + ecx * 4], xmm0
+		movlps qword ptr [esi + eax * 4], xmm1
+		movlps qword ptr [ebx + ecx * 4 + 8], xmm2
+		movlps qword ptr [ebx + eax * 4 + 8], xmm3
+one:
+		movlps xmm0, qword ptr [esi + eax * 4 + 8]
+		movlps xmm1, qword ptr [ebx + ecx * 4]
+		movlps qword ptr [ebx + ecx * 4], xmm0
+		movlps qword ptr [esi + eax * 4 + 8], xmm1
+		mov edx, edi
+next:
+		sar edx, 1
+		cmp edx, ecx
+		jg enough
+		sub ecx, edx
+		jmp next
+enough:
+		add ecx, edx
+		add eax, 4
+		cmp eax, edi
+		jl swap
+done:
+	}
+}
+
 long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long *out)
 {
 	long count = codec->block_samples;

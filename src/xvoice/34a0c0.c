@@ -1,5 +1,5 @@
 // Low-rate speech codec: pitch between two frames.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 float MidEstPitch(float previous_pitch, float pitch, float previous_voicing, float voicing)

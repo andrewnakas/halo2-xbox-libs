@@ -1,5 +1,5 @@
 // Low-rate speech codec: which processor this is.
-// @flags /O2
+// @flags /O2 /QIf
 typedef struct                  // 0x2c bytes
 {
 	int family;                  // 0x0

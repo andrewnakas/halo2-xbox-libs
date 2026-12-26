@@ -4,8 +4,8 @@
 #define GRAY(from, alpha) data_577bf0[*from++] | *alpha++ << 24
 #define LUMA_TYPE u32 *
 #define LUMA(from) data_573fa0[*from++]
-#define COLOR(y, r, g, b, alpha) ((*alpha++ << 8 | y[b]) << 8 | y[g]) << 8 | y[r]
-#define COLOR_ONCE(y, r, g, b, alpha) ((*alpha << 8 | y[b]) << 8 | y[g]) << 8 | y[r]
+#define COLOR(y, b, g, r, alpha) ((*alpha++ << 8 | y[r]) << 8 | y[g]) << 8 | y[b]
+#define COLOR_ONCE(y, b, g, r, alpha) ((*alpha << 8 | y[r]) << 8 | y[g]) << 8 | y[b]
 #define NEXT_ALPHA(alpha) alpha++;
 #include "convert_body.h"
 

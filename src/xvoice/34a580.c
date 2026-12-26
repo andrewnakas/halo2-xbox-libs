@@ -1,5 +1,5 @@
 // Low-rate speech codec: envelope of a spectrum through its peaks, one for each harmonic.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 void *memset(void *, int, unsigned int);
@@ -7,14 +7,13 @@ void *memset(void *, int, unsigned int);
 float fInvLog2(float value);
 float fLog2(float value);
 
-static __inline int round_to_int(float value)
-{
-	int result;
-
-	__asm fld value
-	__asm fistp result
-	return result;
-}
+// to the nearest integer
+#define ROUND(to, from) \
+	{ \
+		float value = (from); \
+		__asm fld value \
+		__asm fistp to \
+	}
 
 // the highest peak near each harmonic
 static int function_34a580(const float *envelope, const float *heights, const float *frequencies, int count, float spacing, float *out_heights,
@@ -31,10 +30,8 @@ static int function_34a580(const float *envelope, const float *heights, const fl
 	while (frequencies[k] < half && k < count)
 		k++;
 	limit = 256.0f - half;
-	while (low < limit)
+	while (low < limit && number < 100)
 	{
-		if (number >= 100)
-			break;
 		best = 0.0f;
 		if (k < count)
 		{
@@ -49,22 +46,20 @@ static int function_34a580(const float *envelope, const float *heights, const fl
 		}
 		if (best > 0.0f)
 		{
-			*out_heights = best;
-			*out_frequencies = frequencies[k];
+			out_heights[number] = best;
+			out_frequencies[number] = frequencies[k];
 		}
 		else
 		{
-			i = round_to_int((high + low) * 0.5f);
-			*out_heights = envelope[i] + 1e-06f;
-			*out_frequencies = (float)i;
+			ROUND(i, (high + low) * 0.5f);
+			out_heights[number] = envelope[i] + 1e-06f;
+			out_frequencies[number] = (float)i;
 		}
-		low = half + *out_frequencies;
+		low = half + out_frequencies[number];
 		high = low + spacing;
 		if (high > 256.0f)
 			high = 256.0f;
 		number++;
-		out_heights++;
-		out_frequencies++;
 		while (frequencies[k] < low && k < count)
 			k++;
 	}
@@ -88,9 +83,9 @@ void NellySeevocFlattop(const float *in, const float *heights, const float *freq
 	before = 0.0f;
 	for (i = 0; i < number; i++)
 	{
-		from = at;
 		now = peak_frequencies[i];
-		at = round_to_int((now + before) * 0.5f);
+		from = at;
+		ROUND(at, (now + before) * 0.5f);
 		for (; from < at; from++)
 			out[from] = level;
 		level = peak_heights[i];

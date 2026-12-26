@@ -309,7 +309,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	s_wmav_bits *mode_bits;      // 0x4b8
 	float excitation[0x240];     // 0x4bc
 	float field_dbc[0xa0];       // 0xdbc
-	byte unknown_103c[0x123c - 0x103c];
+	float field_103c[8][16];     // 0x103c filter of each part, for the weighted target
 	float field_123c[7][16];     // 0x123c filter of each part, up to 8
 	byte unknown_13fc[0x143a - 0x13fc];
 	word pitches[1];             // 0x143a  one per part of the frame
@@ -318,7 +318,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 		word field_143c;         // 0x143c
 		word field_143cs[8];     // pitch of each part
 	};
-	int unknown_144c;
+	word field_144c[2];          // 0x144c pitch lag of each half
 	short field_1450;            // 0x1450
 	word field_1452;             // 0x1452
 	int field_1454;              // 0x1454
@@ -332,7 +332,9 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	int field_146c;              // 0x146c
 	int field_1470;              // 0x1470
 	word field_1474;             // 0x1474
-	byte unknown_1476[0x1978 - 0x1476];
+	word unknown_1476;
+	float field_1478[80];        // 0x1478 residual, half a frame in front of it
+	float field_15b8[240];       // 0x15b8
 	word field_1978[8];          // 0x1978 samples of each part
 	int field_1988;              // 0x1988
 	byte unknown_198c[0x1998 - 0x198c];
@@ -341,7 +343,9 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	int field_2d24;              // 0x2d24
 	word field_2d28[8];          // 0x2d28 one per part
 	word field_2d38;             // 0x2d38
-	byte unknown_2d3a[0x3fa4 - 0x2d3a];
+	word unknown_2d3a;
+	float field_2d3c[170];       // 0x2d3c pitch lag at each sample
+	float field_2fe4[0x3f0];     // 0x2fe4
 	short field_3fa4;            // 0x3fa4 code of the mode
 	word field_3fa6;             // 0x3fa6 its length
 } s_wmav_search;

@@ -1,5 +1,5 @@
 // Low-rate speech codec: creaky voice, where the pitch found is twice the real one.
-// @flags /O2
+// @flags /O2 /QIf
 #include "nelly_lib.h"
 
 double fabs(double);
