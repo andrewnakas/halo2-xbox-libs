@@ -31,6 +31,22 @@ inline void list_insert_before(s_list *list, s_list *entry)
 	entry->next->prev = entry;
 }
 
+inline void list_insert_tail(s_list *list, s_list *entry)
+{
+	entry->next = list;
+	entry->prev = list->prev;
+	list->prev = entry;
+	entry->prev->next = entry;
+}
+
+inline void list_insert_head(s_list *list, s_list *entry)
+{
+	entry->next = list->next;
+	entry->prev = list;
+	entry->next->prev = entry;
+	entry->prev->next = entry;
+}
+
 #define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))
 void __stdcall function_379c60(s_list *entry);
 
@@ -57,14 +73,14 @@ inline dword current_dpc() { __asm mov eax, fs:[0x58] }
 // The two classes below have their bodies here because the compiler looks into them: their callers rely on which
 // registers they leave alone and on whether they use `this`.
 
-// raises to dispatch level while it lives
-class c_irql_lock
+// raises to dispatch level and back
+class c_irql_level
 {
+protected:
 	byte old_irql;
 	dword raised;
 public:
-	c_irql_lock() : raised(0) { function_379c90(); }
-	~c_irql_lock() { function_379cb2(); }
+	c_irql_level() : raised(0) {}
 
 	__declspec(noinline) void function_379c90()
 	{
@@ -80,6 +96,14 @@ public:
 			raised = 0;
 		}
 	}
+};
+
+// at dispatch level while it lives
+class c_irql_lock : public c_irql_level
+{
+public:
+	c_irql_lock() { function_379c90(); }
+	~c_irql_lock() { function_379cb2(); }
 };
 
 extern long data_386b34;          // how many times the state is saved
@@ -360,54 +384,481 @@ public:
 
 // ---- the hardware side
 
-// @symbol ??0c_processor@@QAE@PAVc_device_settings@@@Z 0x37e63c
-class c_processor : public c_object            // 0x540 bytes
+// Registers of the audio processor (0xfe8...) and of the codec's bus master (0xfec...).
+#define APU(offset) (*(volatile dword *)(0xfe800000 + (offset)))
+#define CODEC(offset) (*(volatile dword *)(0xfec00000 + (offset)))
+#define CODEC_WORD(offset) (*(volatile word *)(0xfec00000 + (offset)))
+#define CODEC_BYTE(offset) (*(volatile byte *)(0xfec00000 + (offset)))
+#define APU_WAIT(bytes) while ((APU(0x20010) & ~3) < (bytes)) {}   // until the queue of the front end has room
+
+// memory shared with the processor: 0 and 1 the two signal processors' scratch, 3 the voices, 4 the notifications
+struct s_shared_memory { void *address; dword physical; dword size; dword borrowed; };
+extern s_shared_memory data_387280[16];
+
+struct s_page_entry { dword address; dword control; };   // what the processor reads of a page
+
+void *__stdcall function_37d88c(dword tag, dword size, long zero);
+void __stdcall function_37d8d3(void *block);
+void *__stdcall function_37d8eb(dword size, dword alignment, dword protection, long zero);   // contiguous
+void __stdcall function_37d93a(void *block);
+
+// the memory of one of the two signal processors
+class c_signal_processor                       // 0x28 bytes
 {
 public:
-	byte unknown_08[0x14 - 8];
-	class c_effects *effects;     // 0x14
-	byte unknown_18[0x80 - 0x18];
+	dword end;                    // 0x0, scratch pages: all
+	dword reserved;               // 0x4, and those at the end that are still free
+	long kind;                    // 0x8, 1 = the effects, 0 = the encoder
+	s_shared_memory *page_table;  // 0xc
+	s_shared_memory *memory;      // 0x10
+	struct { void *address; dword field_4; dword size; dword field_c; } scratch;   // 0x14
+	dword field_24;
+
+	c_signal_processor(long kind);
+	void function_383c46();
+	void function_383c74(dword reserved);
+	void function_383d27(const struct s_block *blocks, dword count, dword *offset);
+	void function_383d79(dword offset, const void *data, dword size);
+	HRESULT function_383da1(dword size);
+};
+
+struct s_block { dword address, size, field_8, field_c; };
+
+void __stdcall function_383e79(dword low, dword high, void *out, dword size);
+void __stdcall function_383ef2(void *key);
+long __stdcall function_383f1f(void *vector, byte *in, dword size, byte *out, long own_vector);
+
+// one direction of the codec's bus master
+struct s_sample_block { dword address; word count; word control; };
+class c_output_channel                         // 0x30 bytes
+{
+public:
+	dword index;                  // 0x0
+	dword position;               // 0x4
+	class c_output *output;       // 0x8
+	dword flags;                  // 0xc
+	void (__stdcall *callback)(dword);   // 0x10
+	dword callback_value;         // 0x14
+	s_sample_block *blocks;       // 0x18
+	dword blocks_physical;        // 0x1c
+	void *buffer;                 // 0x20
+	byte count;                   // 0x24
+	byte first;                   // 0x25
+	dword field_28;               // 0x28
+	dword field_2c;               // 0x2c
+
+	void function_384ce5();
+	void function_384d14(byte first, byte count, long set_first, long set_last);
+	void function_384da4(dword value);
+	void function_384dd5(dword bytes);
+	void function_384e79(dword address, dword size);
+	void function_384f0a();
+	void function_384f7c(long reset);
+	void function_384fca(dword bytes);
+	HRESULT function_385024(dword flags, void (__stdcall *callback)(dword), dword callback_value);
+	void function_3850c6();
+	void function_385114();
+};
+
+class c_output                                 // 0x3c bytes
+{
+public:
+	c_output_channel *channels[2];   // 0x0
+	dword flags;                  // 0x8
+	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0xc
+	KDPC dpc;                     // 0x1c
+	struct { byte seen, done; } interrupts[2];   // 0x38
+
+	c_output();
+	~c_output();
+	void function_384c9c();
+	HRESULT function_384ccd();
+	HRESULT function_384e11(dword index, c_output_channel **out);
+	dword function_38516b();
+	void function_38523f();
+	void function_3852b5(dword index);
+	void function_3852f4();
+	HRESULT function_38537f(dword flags);
+};
+
+// turns the output into the encoded stream for a digital receiver
+class c_encoder                                // 0xc bytes
+{
+public:
+	c_signal_processor *processor;   // 0x0
+	class c_effects *effects;     // 0x4
+	dword *settings;              // 0x8
+
+	c_encoder();
+	dword *function_38550f();
+	void function_385513(dword offset);
+	void function_38558a(dword address, dword size);
+	void function_3855b2(dword address, dword size);
+	void function_3855f7();
+	void function_385614(class c_effects *effects);
+};
+
+// @symbol ??_7c_hardware@@6B@ 0x4172c4
+// @symbol ??_Gc_hardware@@UAEPAXI@Z 0x384b13
+// @symbol ??0c_hardware@@QAE@PAVc_device_settings@@@Z 0x384721
+// @symbol ??1c_hardware@@UAE@XZ 0x384744
+// @symbol ??0c_output@@QAE@XZ 0x384c17
+// @symbol ??1c_output@@QAE@XZ 0x385372
+// @symbol ??0c_encoder@@QAE@XZ 0x385502
+// @symbol ??0c_signal_processor@@QAE@J@Z 0x383c2c
+class c_hardware                               // 0x50 bytes
+{
+public:
+	c_device_settings *settings;  // 0x4
+	class c_shared_heap *heap;    // 0x8
+	class c_effects *effects;     // 0xc
+	c_encoder *encoder;           // 0x10
+	c_output output;              // 0x14
+
+	c_hardware(c_device_settings *settings);
+	virtual ~c_hardware();
+	HRESULT function_383fee();
+	HRESULT function_3840c1();
+	HRESULT function_384200();
+	HRESULT function_3843a4();
+	void function_38445d(long on);
+	void function_384494(long on);
+	void function_3844cb(dword mode);
+	void function_384526(dword mode);
+	void function_38467b();
+	HRESULT function_3846f5();
+	HRESULT function_3847e9();
+	HRESULT function_3848b6();
+	long function_384a36(long wait);
+	void function_384b2e();
+	HRESULT function_384bab();
+};
+
+struct s_pages                    // memory the processor may read
+{
+	s_list entry;                 // 0x0
+	word first;                   // 0x8
+	word count;                   // 0xa
+	dword references;             // 0xc
+	dword base;                   // 0x10
+};
+
+// the page table of the voices: which entries are free and what the others show
+// @symbol ??_7c_page_pool@@6B@ 0x417240
+// @symbol ??_Gc_page_pool@@UAEPAXI@Z 0x3806a3
+// @symbol ??0c_page_pool@@QAE@XZ 0x38025a
+// @symbol ??1c_page_pool@@UAE@XZ 0x38027a
+class c_page_pool                              // 0x20 bytes
+{
+public:
+	s_list ranges;                // 0x4
+	s_list unused;                // 0xc
+	s_pages *entries;             // 0x14
+	s_pages *largest;             // 0x18, of the free ranges
+	dword *free_count;            // 0x1c
+
+	c_page_pool();
+	virtual ~c_page_pool();
+	HRESULT function_38029c(word count);
+	s_pages *function_380327(dword base, word count);
+	s_pages *function_3803f8(s_pages *range, s_pages *next);
+	s_pages *function_3806be(void *data, dword size);
+	void function_38074d(s_pages *range);
+	void function_38085d(s_pages *range);
+};
+
+struct s_heap_block                            // 0x10 bytes before the memory
+{
+	s_list entry;                 // 0x0
+	dword size;                   // 0x8, with this header
+	dword tag;                    // 0xc, 0 = free
+};
+
+struct s_heap_region                           // 0xc bytes at the end of what the processor left
+{
+	s_list entry;                 // 0x0
+	void *memory;                 // 0x8
+};
+
+// small blocks from what is left in the pages shared with the processor
+// @symbol ??_7c_shared_heap@@6B@ 0x417244
+// @symbol ??_Gc_shared_heap@@UAEPAXI@Z 0x3807a9
+// @symbol ??0c_shared_heap@@QAE@XZ 0x38049d
+// @symbol ??1c_shared_heap@@UAE@XZ 0x3804c2
+class c_shared_heap : public c_object          // 0x1c bytes
+{
+public:
+	s_list regions;               // 0x8
+	s_list blocks;                // 0x10
+	s_heap_block *largest;        // 0x18, of the free blocks
+
+	c_shared_heap();
+	virtual ~c_shared_heap();
+	long function_380523(void *memory, dword size, dword used);
+	void *function_3805a7(dword size);
+	s_heap_block *function_380688(s_heap_block *block, s_heap_block *next);
+	void function_3807c4(void *memory);
+};
+extern c_shared_heap *data_38710c;
+
+struct s_voice_registers                       // 0x80 bytes, a voice as the processor keeps it
+{
+	dword field_00[32];
+};
+extern s_voice_registers *data_3872b0;
+
+struct s_voice_timer;
+class c_hardware_voice;
+
+// @symbol ??_7c_processor@@6Bc_object@@@ 0x417200
+// @symbol ??_7c_processor@@6Bc_hardware@@@ 0x4171fc
+// @symbol ??_Gc_processor@@UAEPAXI@Z 0x37f0b8
+// @symbol ??_Ec_processor@@UAEPAXI@Z 0x37f0b8
+// @symbol ??_Ec_processor@@W7AEPAXI@Z 0x3321cd
+// @symbol ??1c_processor@@UAE@XZ 0x37ef65
+// @symbol ??0c_processor@@QAE@PAVc_device_settings@@@Z 0x37e63c
+class c_processor : public c_object, public c_hardware   // 0x540 bytes
+{
+public:
+	dword *field_58;              // 0x58, how many voices are free
+	dword *field_5c;              // 0x5c, how many of those that are placed in space
+	c_page_pool pages;            // 0x60
 	dword flags;                  // 0x80
-	byte unknown_84[0x540 - 0x84];
+	volatile dword busy;          // 0x84, the lists below are being changed
+	c_hardware_voice *voices[256];   // 0x88
+	s_list active[3];             // 0x488, voices that run
+	s_list ended;                 // 0x4a0, voices that came to their end
+	s_list timers;                // 0x4a8, in the order of their time
+	s_list events;                // 0x4b0, timers without a time
+	dword interrupts;             // 0x4b8, not yet seen by the deferred procedure
+	dword unknown_4bc;
+	dword pending;                // 0x4c0
+	dword unknown_4c4;
+	KDPC dpc;                     // 0x4c8
+	KTIMER timer;                 // 0x4e8
+	KDPC timer_dpc;               // 0x510
+	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x52c
+	dword paused_count;           // 0x53c
 
 	c_processor(c_device_settings *settings);
+	virtual ~c_processor();
 	HRESULT function_379ebc(void *image, dword size, void **description);
+	void function_37e6d4();
+	HRESULT function_37e737(c_hardware_voice *voice);
+	void function_37e7c8(c_hardware_voice *voice);
+	void function_37e835();
+	void function_37e898();
+	void function_37e93d();
+	void function_37e9ab();
+	void function_37ea92(dword voice);
+	long function_37eae2(s_voice_timer *timer);
+	void function_37eb07(s_voice_timer *timer);
+	void function_37eb69();
 	void function_37ebeb();
+	HRESULT function_37ec93(dword headroom);
+	HRESULT function_37ed0f(c_hardware_voice *voice);
+	void function_37ed36(c_hardware_voice *voice);
+	void function_37f010();
+	void function_37f052(dword method, dword value);
+	void function_37f0d3();
+	long function_37f11a(s_voice_timer *timer);
+	dword function_37f1f0();
 	HRESULT function_37ecca(dword mixbin);
 	HRESULT function_37ed47();
 	void function_37ee86();
+	void function_37f068(struct s_voice_timer *timer);
+	long function_37f245(struct s_voice_timer *timer);
 	HRESULT function_37f298();
 };
 
-class c_effects
+struct s_effect_entry             // 0x20 bytes
+{
+	dword field_0;
+	dword field_4;
+	dword data;                   // 0x8
+	dword size;                   // 0xc
+	dword field_10;
+	dword field_14;
+	dword field_18;
+	dword field_1c;
+};
+struct s_effects_layout { dword count; dword size; s_effect_entry entries[1]; };
+struct s_effect_image { void *data; dword size; s_effect_image() : data(0), size(0) {} void *operator new(unsigned int size) { return function_37d952(object_tag, size, 1); } };
+struct s_effect_header { dword field_0, field_4, field_8, field_c, field_10, field_14; };
+
+// the program of the effects processor
+// @symbol ??0c_effects@@QAE@XZ 0x37e195
+// @symbol ??1c_effects@@QAE@XZ 0x37e455
+class c_effects                                // 0x3c bytes
 {
 public:
+	dword field_0;
+	dword field_4;
+	c_signal_processor *processor;   // 0x8
+	s_effect_image *image;        // 0xc
+	dword field_10;
+	dword field_14;
+	dword changed;                // 0x18, start of the parameters to take over
+	dword changed_size;           // 0x1c
+	s_effects_layout *description;   // 0x20
+	s_effect_header header;       // 0x24
+
+	c_effects();
+	~c_effects();
+	void function_37e1b4();
+	HRESULT function_37e229(byte *image);
+	HRESULT function_37e39e(dword index, s_effect_entry **out);
+	void function_37e42a(const struct s_block *blocks, dword count);
+	void function_37e43e(const struct s_block *blocks, dword count);
 	HRESULT function_37e3c5(long, long);
 	HRESULT function_37e496(void *image, dword size, void **description);
 	HRESULT function_37e52f(dword effect, dword offset, const void *data, dword size, dword flags);
 	HRESULT function_37e5d8(dword effect, dword offset, void *data, dword size);
 };
 
+struct s_reverb_filter { dword field_0, field_4, field_8; };
 struct s_reverb_program          // 0x220 bytes, the state of the reverb effect
 {
 	byte unknown_00[0x10];
 	dword flags;                  // 0x10
-	byte unknown_14[0x118 - 0x14];
-	byte parameters[0x108];       // 0x118
+	byte unknown_14[0xa8 - 0x14];
+	struct { dword start, end; } lines[14];   // 0xa8, the delay lines
+	union
+	{
+		byte parameters[0x108];   // 0x118
+		struct
+		{
+			dword taps[5];        // 0x118, in samples, as all up to 0x164
+			dword tap;            // 0x12c
+			dword pairs[4][2];    // 0x130
+			dword field_150[4];
+			dword field_160;
+			long signs[4][2];     // 0x164, from here on 24-bit fractions
+			dword field_184;
+			dword field_188;
+			dword field_18c[4];
+			dword field_19c;
+			dword field_1a0;
+			dword field_1a4;
+			s_reverb_filter filters[10];   // 0x1a8
+		};
+	};
 };
 
 class c_reverb_converter
 {
 	s_reverb_program *program;
 public:
+	void function_3831b5(float time);
+	void function_383243(float volume);
+	void function_38327c(float seconds);
+	void function_38329a(float volume);
+	void function_3832d2(float seconds);
+	void function_38336c(float diffusion);
 	void function_3833e9();
+	void function_38357f(long volume, float frequency);
+	void function_3837ba(float decay, float ratio, float frequency);
 	void function_3838a4(const s_reverb *reverb, s_reverb_program *program);
 };
 
-class c_hardware_voice : public c_object
+// what the processor writes about a voice into memory
+struct s_notification             // 0x10 bytes
+{
+	qword time;                   // 0x0
+	dword field_8;
+	word field_c;
+	byte field_e;
+	byte state;                   // 0xf, 0x80 = nothing new, 1 = done
+};
+
+class c_notifier
 {
 public:
+	s_notification *entries;
+	dword count;
+
+	long function_37f407(dword index);
+	void function_3808e4();
+	void function_381a92(dword voice);
+};
+
+struct s_voice_timer              // 0x20 bytes, see c_hardware_buffer
+{
+	s_list entry;                 // 0x0
+	dword flags;                  // 0x8
+	class c_hardware_voice *voice;   // 0xc
+	dword index;                  // 0x10
+	dword value;                  // 0x14
+	qword time;                   // 0x18
+};
+
+void __fastcall function_3808be(volatile word *flags, word set);
+void __fastcall function_3824ea(volatile word *flags, word kept);
+
+// @symbol ??_7c_hardware_voice@@6B@ 0x417254
+// @symbol ??_Gc_hardware_voice@@UAEPAXI@Z 0x3824cf
+// @symbol ??0c_hardware_voice@@QAE@PAVc_processor@@PAVc_voice_settings@@@Z 0x381e93
+// @symbol ??1c_hardware_voice@@UAE@XZ 0x3822cb
+// @symbol ?set_format@c_hardware_voice@@UAEJXZ 0x38094b
+// @symbol ?set_format@c_hardware_buffer@@UAEJXZ 0x382fe3
+// @symbol ?set_format@c_hardware_stream@@UAEJXZ 0x37feb7
+// @symbol ?poll@c_hardware_buffer@@UAEKXZ 0x3829f7
+// @symbol ?poll@c_hardware_stream@@UAEKXZ 0x37fdd2
+// @symbol ?start_timer@c_hardware_buffer@@UAEJK_KK@Z 0x382ad9
+// @symbol ?start_timer@c_hardware_stream@@UAEJK_KK@Z 0x37f8dc
+// @symbol ?stop_timer@c_hardware_buffer@@UAEXK@Z 0x382b08
+// @symbol ?stop_timer@c_hardware_stream@@UAEXK@Z 0x37f90b
+// @symbol ?handle@c_hardware_buffer@@UAEXKK@Z 0x3830fd
+// @symbol ?handle@c_hardware_stream@@UAEXKK@Z 0x380102
+class c_hardware_voice : public c_object       // 0x80 bytes
+{
+public:
+	c_processor *processor;       // 0x8
+	word voices[3];               // 0xc, numbers of the hardware voices, one for each two channels
+	volatile word flags;          // 0x12, 1 = has voices, 2 = runs, 0x444 = paused, 0x8000 = stops
+	dword field_14;               // 0x14, from here on values of voice registers
+	dword field_18;
+	dword field_1c;
+	dword field_20;
+	dword field_24;
+	dword field_28;
+	dword field_2c;
+	dword field_30;
+	dword field_34;
+	dword field_38;
+	dword field_3c;
+	dword field_40;
+	s_list list_44;               // 0x44
+	s_list list_4c;               // 0x4c
+	s_list list_54;               // 0x54
+	s_list list_5c;               // 0x5c
+	byte voice_count;             // 0x64
+	byte list_index;              // 0x65
+	c_notifier notifier;          // 0x68
+	c_voice_settings *settings;   // 0x70
+	LARGE_INTEGER stop_time;      // 0x78
+
+	c_hardware_voice(c_processor *processor, c_voice_settings *settings);
+	virtual ~c_hardware_voice();
+	virtual HRESULT function_380900(dword);
+	virtual HRESULT set_format();
+	virtual dword poll() = 0;
+	virtual long start_timer(dword index, qword time, dword value) = 0;
+	virtual void stop_timer(dword index) = 0;
+	virtual void handle(dword message, dword value) = 0;
+
 	void function_37db87();
+	dword function_37f425(dword bytes);
+	dword function_37f43e(dword samples);
+	void function_380a5e();
+	void function_381122();
+	void function_3811a6();
+	HRESULT function_3811fa(dword flags);
+	dword function_38185a();
+	HRESULT function_381aa9();
+	void function_381e0e();
+	void function_381ef8(dword);
+	void function_382303();
 	HRESULT function_38144f(dword);
 	HRESULT function_38157e(dword);
 	HRESULT function_381710(dword);
@@ -420,11 +871,20 @@ public:
 	HRESULT function_3821c4();
 };
 
+// @symbol ??_7c_hardware_buffer@@6B@ 0x41727c
+// @symbol ??_Gc_hardware_buffer@@UAEPAXI@Z 0x38314c
+// @symbol ??1c_hardware_buffer@@UAE@XZ 0x38308f
 // @symbol ??0c_hardware_buffer@@QAE@PAVc_processor@@PAVc_buffer_settings@@@Z 0x382b22
 class c_hardware_buffer : public c_hardware_voice   // 0x158 bytes
 {
 public:
-	byte unknown_08[0x158 - 8];
+	c_buffer_settings *settings;  // 0x80
+	struct s_pages *pages;        // 0x84
+	s_voice_timer timers[6];      // 0x88
+	dword position;               // 0x148, while the voice stands
+	dword last_position;          // 0x14c, of the last look at the segments
+	dword segment;                // 0x150, the next one that has not been passed
+	dword address;                // 0x154, of the samples, as the processor sees them
 
 	c_hardware_buffer(c_processor *processor, c_buffer_settings *settings);
 	HRESULT function_382863(dword *);
@@ -436,16 +896,65 @@ public:
 	HRESULT function_382f58();
 	HRESULT function_382f7c();
 	HRESULT function_38303b(dword, dword, dword);
+	HRESULT function_38303b(qword time, dword flags);
 	HRESULT function_3830cc(long);
+	virtual ~c_hardware_buffer();
+	virtual HRESULT set_format();
+	virtual dword poll();
+	virtual long start_timer(dword index, qword time, dword value);
+	virtual void stop_timer(dword index);
+	virtual void handle(dword message, dword value);
+	void function_382a3e(dword position, dword signal);
+	void function_382a9f();
+	HRESULT function_382b7e();
+	void function_382be3();
+	void function_382c35();
+	HRESULT function_382cd4();
+	void function_382f96();
+	void function_383074();
+	void function_3824ee(dword offset);
+	void function_382560();
+	void function_3825a3(dword flags);
+	void function_3826e4(dword position, dword flags);
 };
 
+struct s_packet                   // 0x18 bytes, the public one
+{
+	void *data;
+	dword size;
+	dword *done;                  // 0x8
+	dword *status;                // 0xc
+	void *context;                // 0x10, or an event
+	qword *time;                  // 0x14
+};
+struct s_stream_packet            // 0x30 bytes
+{
+	s_list entry;                 // 0x0
+	s_packet packet;              // 0x8
+	dword position;               // 0x20
+	dword status;                 // 0x24
+	dword unknown_28[2];
+};
+struct s_stream_part { s_list packets; dword count; dword bytes; };
+
+// @symbol ??_7c_hardware_stream@@6B@ 0x417210
+// @symbol ??_Gc_hardware_stream@@UAEPAXI@Z 0x38014d
+// @symbol ??1c_hardware_stream@@UAE@XZ 0x37fe5a
 // @symbol ??0c_hardware_stream@@QAE@PAVc_processor@@PAVc_stream_settings@@@Z 0x37f925
 class c_hardware_stream : public c_hardware_voice   // 0x198 bytes
 {
 public:
-	byte unknown_08[0x80 - 8];
 	c_stream_settings *settings;  // 0x80
-	byte unknown_84[0x198 - 0x84];
+	dword field_84;               // 0x84, value of a voice register
+	s_stream_part parts[2];       // 0x88, played in turn
+	s_list waiting;               // 0xa8
+	s_list free;                  // 0xb0
+	s_list finished;              // 0xb8
+	s_stream_packet *packets;     // 0xc0
+	dword unknown_c4[2];
+	s_voice_timer timers[6];      // 0xd0
+	dword part;                   // 0x190, the one that plays
+	dword parts_filled;           // 0x194
 
 	c_hardware_stream(c_processor *processor, c_stream_settings *settings);
 	dword function_379eeb();
@@ -456,6 +965,14 @@ public:
 	void function_37fbfe(dword);
 	HRESULT function_37ffa6(const void *packet);
 	HRESULT function_380074(dword);
+	virtual ~c_hardware_stream();
+	void function_37f460();
+	void function_37f51f();
+	virtual HRESULT set_format();
+	virtual dword poll();
+	virtual long start_timer(dword index, qword time, dword value);
+	virtual void stop_timer(dword index);
+	virtual void handle(dword message, dword value);
 };
 
 // ---- the public objects

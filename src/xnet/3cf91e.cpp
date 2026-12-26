@@ -252,18 +252,17 @@ dword __stdcall function_3cfd65(void *address, long b)
 
 void s_packet::function_3cfd9b(dword *out_size, dword *out_padding, dword *out_common, dword *out_extra, dword *out_rest, byte *out_code, byte *out_units)
 {
-	dword type = flags & 7;
-	dword padding = (flags >> 4) & 7;
 	dword length = (flags >> 5) & 0x7f8;
+	dword padding = (flags >> 4) & 7;
+	dword extra, rest, common;
+	rest = extra = common = 0;
+	byte type = (byte)(flags & 7);
 	byte code = (byte)(padding << 5);
-	dword extra = 0;
-	dword rest = 0;
-	dword common = 0;
 	if (type > 4)
 	{
-		dword count = (flags >> 16) & 3;
-		code += (byte)count;
-		extra = count * 2;
+		extra = (flags >> 16) & 3;
+		code += (byte)extra;
+		extra <<= 1;
 		if (type == 6)
 			code += 4;
 		else if (type == 5)
@@ -454,7 +453,9 @@ long __stdcall function_3d00de(const byte *number)
 // the list for free blocks of a size
 __forceinline dword block_list(word units)
 {
-	return units > 5 ? 5 : units - 1;
+	if (units <= 5)
+		return units - 1;
+	return 5;
 }
 
 void *c_stack::function_3d0130(dword size, dword tag)
@@ -463,11 +464,11 @@ void *c_stack::function_3d0130(dword size, dword tag)
 	s_heap_block *block;
 	s_irql irql;
 	dword asked = size;
-	dword units = (size + 8 + 31) / 32;
+	size = (size + 8 + 31) / 32;   // in units from here on
 	irql.raise();
-	if (units <= 5)
+	if (size <= 5)
 	{
-		for (dword i = units - 1; i <= 5; i++)
+		for (dword i = size - 1; i <= 5; i++)
 			if (free_blocks[i].Flink != &free_blocks[i])
 			{
 				block = BLOCK_OF_LINK(free_blocks[i].Flink);
@@ -479,7 +480,7 @@ void *c_stack::function_3d0130(dword size, dword tag)
 		for (LIST_ENTRY *entry = free_blocks[5].Flink; entry != &free_blocks[5]; entry = entry->Flink)
 		{
 			block = BLOCK_OF_LINK(entry);
-			if (block->size >= (word)units)
+			if ((word)size <= block->size)
 				goto found;
 		}
 	}
@@ -487,13 +488,13 @@ void *c_stack::function_3d0130(dword size, dword tag)
 	goto done;
 found:
 	LINK_REMOVE(&block->link);
-	if (block->size > units)
+	if (block->size > size)
 	{
-		s_heap_block *rest = block + (word)units;
-		dword left = block->size - units;
-		block->size = (word)units;
+		s_heap_block *rest = block + (word)size;
+		dword left = block->size - size;
+		block->size = (word)size;
 		rest->size = (word)left;
-		rest->previous_size = (word)units;
+		rest->previous_size = (word)size;
 		rest->tag = block->tag;
 		rest->used = 0;
 		LINK_INSERT_FIRST(&free_blocks[block_list((word)left)], &rest->link);
@@ -501,7 +502,7 @@ found:
 	}
 	block->used = 1;
 	block->tag = (word)(tag >> 16);
-	block->unused = (byte)(units * 32 - asked);
+	block->unused = (byte)(size * 32 - asked);
 	result = &block->link;
 done:
 	irql.lower();
@@ -862,24 +863,23 @@ long c_stack::function_3d087b(void *start_data)
 	function_3dd052(0x40);
 
 	dword size = parameters.heap_pages << 12;
-	byte *memory = (byte *)ExAllocatePoolWithTag(size, 'eTEN');
-	if (memory == 0)
+	s_heap_block *block = (s_heap_block *)ExAllocatePoolWithTag(size, 'eTEN');
+	if (block == 0)
 		return NET_ERROR(k_error_no_buffers);
-	heap = memory;
-	heap_end = memory + size;
+	heap = (byte *)block;
+	heap_end = (byte *)block + size;
 	function_3dd052(0x80);
 	for (long i = 0; i < 6; i++)
 		LINK_INITIALIZE(&free_blocks[i]);
 
 	// a used block at both ends, one free block between them
-	s_heap_block *block = (s_heap_block *)memory;
 	block->previous_size = 0;
 	block->used = 1;
 	block->tag = 0x6654;
 	block->unused = 32;
 	block->size = 1;
-	block[1].tag = 0;
 	block++;
+	block->tag = 0;
 	word units = (word)(size / 32 - 2);
 	block->used = 0;
 	block->previous_size = 1;

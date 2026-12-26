@@ -300,7 +300,7 @@ long c_node::function_40b4df(s_request *request)
 	if ((request->function & 0x40) && request->done == 0)
 	{
 		wait = 1;
-		init_event(&event, 0, 0);
+		INIT_EVENT(&event, 0, 0);
 		request->done = function_40a4e6;
 		request->context = &event;
 	}
@@ -957,13 +957,6 @@ void c_nodes::function_40c263(c_node *node)
 	nodes[index].type = 0xff;
 	nodes[index].parent = free;
 	free = index;
-}
-
-inline void start_timer(KTIMER *timer, int64 time, KDPC *dpc)
-{
-	LARGE_INTEGER due;
-	due.QuadPart = time;
-	KeSetTimer(timer, due, dpc);
 }
 
 void c_node::function_40c295(byte in_port, byte value)

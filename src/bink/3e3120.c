@@ -52,13 +52,13 @@ u32 __stdcall function_379f2a(void *system);
 s32 __stdcall function_379f40(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
 u32 __stdcall function_379f45(void *buffer);
 
-extern void *data_5709ec;          // the sound system, -1 when there is none
-extern s32 data_5709f0;            // the sound system is ours
-extern s32 data_5709f4;
-extern s32 data_5709f8;
-extern create_sound data_5709fc;
-extern s32 data_570a08;
-extern s32 data_570a0c;            // users of the sound system
+static void *data_5709ec = (void *)-1;     // the sound system, -1 when none was chosen
+static s32 data_5709f0;            // the sound system is ours
+static s32 data_5709f4;
+static s32 data_5709f8;
+static create_sound data_5709fc;
+static s32 data_570a08;
+static s32 data_570a0c;            // users of the sound system
 
 #define OUTPUT(sound) ((s_sound_output *)(sound)->output)
 

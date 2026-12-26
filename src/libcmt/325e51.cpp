@@ -76,7 +76,7 @@ __forceinline void begin_thread_data(s_thread_state *thread)
 #define ANY_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _IONBF | 0x100))
 #define FILE_HANDLE(file) (&data_563a60[(file) >> 5][(file) & 0x1f])     // nothing is inlined inside __try
 #define FILE_FLAGS(file) (((file) != -1 ? FILE_HANDLE(file) : &data_462500)->flags)
-enum { FIRST_SPINS = 4000, BLOCKS = 64, BLOCK_HANDLES = 32 };
+enum { SPINS = 4000, BLOCKS = 64, BLOCK_HANDLES = 32 };
 
 extern "C" int __cdecl _filbuf(FILE *stream)
 {
@@ -452,7 +452,7 @@ extern "C" int __cdecl _lock_fhandle(int file)
 		{
 			if (handle->lock_ready == 0)
 			{
-				if (!__crtInitCritSecAndSpinCount(handle->lock, FIRST_SPINS))
+				if (!__crtInitCritSecAndSpinCount(handle->lock, SPINS))
 					return 0;
 				handle->lock_ready++;
 			}
@@ -497,7 +497,7 @@ extern "C" int __cdecl _alloc_osfhnd()
 							{
 								if (handle->lock_ready == 0)
 								{
-									if (!__crtInitCritSecAndSpinCount(handle->lock, FIRST_SPINS))
+									if (!__crtInitCritSecAndSpinCount(handle->lock, SPINS))
 										return -1;
 									handle->lock_ready++;
 								}
@@ -670,7 +670,7 @@ extern "C" int __cdecl _mtinitlocks()
 		if (data_4625e0[i].kind == 1)
 		{
 			data_4625e0[i].lock = next++;
-			if (!__crtInitCritSecAndSpinCount(data_4625e0[i].lock, FIRST_SPINS))
+			if (!__crtInitCritSecAndSpinCount(data_4625e0[i].lock, SPINS))
 			{
 				data_4625e0[i].lock = 0;
 				return 0;
@@ -713,7 +713,7 @@ extern "C" int __cdecl _mtinitlocknum(int number)
 	{
 		if (data_4625e0[number].lock == 0)
 		{
-			if (!__crtInitCritSecAndSpinCount(lock, FIRST_SPINS))
+			if (!__crtInitCritSecAndSpinCount(lock, SPINS))
 			{
 				free(lock);
 				*function_3250e5() = ENOMEM;

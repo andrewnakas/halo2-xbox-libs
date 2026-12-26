@@ -2,11 +2,13 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
+
 c_new_pages::c_new_pages(const long *sizes, c_area_source *area_source, long count, c_thread_safe *lock)
 {
 	long page = area_source->get_page_size_329d60();
 	long table = count * sizeof(s_group);
-	long block_limit = (page - table) / sizeof(void *);
+	long rest = page - table;
+	long block_limit = rest / sizeof(void *);
 
 	if (is_power_of_two_32ee00(page) && page >= data_480fcc && count >= 1 && sizes[count - 1] * 16 <= 0xffff)
 	{
@@ -20,14 +22,14 @@ c_new_pages::c_new_pages(const long *sizes, c_area_source *area_source, long cou
 			page_size = page;
 			root_size = page;
 			table_size = 0;
+			thread_safe = lock;
 			block_count = 0;
 			version = 0;
 			special_block = 0;
 			groups = (s_group *)root;
-			blocks = (void **)(root + table);
+			blocks = (void **)(groups + count);
 			source = area_source;
 			top_cache = 0;
-			thread_safe = lock;
 			for (long i = 0; i < count; i++)
 			{
 				long size = sizes[i];
@@ -128,7 +130,9 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 	s_group *group = &groups[key];
 	if (group->free.first == 0)
 	{
-		long header = sizeof(c_page) + (group->vector_size - 1) * sizeof(dword);
+		long extra_words = group->vector_size - 1;
+		long extra = extra_words * sizeof(dword);
+		long header = sizeof(c_page) + extra;
 		long bytes = (header + 0x1f) & ~0x1f;
 		long count = page_size / bytes;
 		if (block_count >= maximum_blocks)
@@ -142,9 +146,10 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 			if (block != 0)
 			{
 				blocks[block_count++] = block;
-				for (; count > 0; count--)
+				for (long i = 0; i < count; i++)
 				{
-					c_page *unused = new (block) c_page(0, cache, 0, 0, 0);
+					c_page *unused = (c_page *)block;
+					new (unused) c_page(0, cache, 0, 0, 0);
 					unused->~c_page();
 					unused->new_page_link.insert_32eed0(&group->free);
 					block += bytes;
@@ -172,7 +177,7 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 		claim();
 		if (address != 0)
 		{
-			page = new (page) c_page(address, cache, size, parent, version += 2);
+			new (page) c_page(address, cache, size, parent, version += 2);
 			cache->insert_page_32fa40(page);
 			cache->insert_in_find_32f790(page);
 			page->new_page_link.insert_32eed0(cache->parent == NO_PARENT ? &group->external : &group->internal);

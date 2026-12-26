@@ -42,14 +42,9 @@ void __stdcall function_408940(c_needs *needs)
 }
 
 extern long data_408860;          // set once the input devices are initialised
-extern word data_483fe8;          // number of input devices
-extern word data_483fea;          // how many are used
-extern s_input_device *data_483fec;
-extern s_input *data_483ff0;      // free ones
 extern s_driver data_408824;
 extern s_driver data_40883c;
 extern s_need data_408854;
-extern KTIMER data_484040;
 
 void __stdcall function_408a4c(c_needs *needs)
 {
@@ -260,7 +255,7 @@ long __stdcall function_4098c5(s_public_type *type, dword *insertions, dword *re
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	*insertions = type->current & ~type->previous;
 	*removals = type->previous & ~type->current;
-	dword both = type->changed & type->previous & type->current;
+	dword both = ((volatile s_public_type *)type)->changed & type->previous & type->current;
 	*removals |= both;
 	*insertions |= both;
 	type->changed = 0;
@@ -322,7 +317,7 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 		else
 		{
 			size = device->type->out->size;
-			init_event(&event, 0, 0);
+			INIT_EVENT(&event, 0, 0);
 			request.size = 0x30;
 			request.function = 0x40;
 			request.done = function_40a4e6;
@@ -362,7 +357,7 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 					request.setup.value = 0x100;
 					request.setup.index = device->interface_number;
 					request.setup.length = (word)(size + 2);
-					init_event(&event, 0, 0);
+					INIT_EVENT(&event, 0, 0);
 					device->node->function_40b4df(&request);
 					KfLowerIrql(irql);
 					function_40a4f7(device->node, &request, &event);

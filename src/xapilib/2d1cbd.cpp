@@ -783,21 +783,33 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	DWORD size;
+	BOOL result;
 
 	offset.QuadPart = 0;
 	status = NtReadFile(file, 0, 0, 0, &io, header, FIRST_READ, &offset);
-	if (!NT_SUCCESS(status)) goto failed;
-	if (io.Information != FIRST_READ) goto bad;
+	if (!NT_SUCCESS(status))
+		goto failed;
+	if (io.Information != FIRST_READ)
+		goto bad;
 	size = header->header_size;
 	if (size > sizeof(*header))
 		size = sizeof(*header);
 	status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + FIRST_READ, size - FIRST_READ, 0);
-	if (!NT_SUCCESS(status)) goto failed;
-	if (io.Information != size - FIRST_READ) { bad: status = 0xc0000010; failed: XapiSetLastNTError(status); return FALSE; }
+	if (!NT_SUCCESS(status))
+		goto failed;
+	if (io.Information != size - FIRST_READ)
+	{
+bad:
+		status = 0xc0000010;
+failed:
+		XapiSetLastNTError(status);
+		return FALSE;
+	}
 	if (header->magic != 0x46534358)
 	{
 		SetLastError(13);
-		return FALSE;
+		result = FALSE;
+		goto done;
 	}
 	if (size < sizeof(*header))
 		memset((BYTE *)header + size, 0, sizeof(*header) - size);
@@ -810,10 +822,10 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 			SetLastError(5);
 			return FALSE;
 		}
-		return TRUE;
 	}
-	else
-		return TRUE;
+	result = TRUE;
+done:
+	return result;
 }
 
 extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_content_header *header, s_loaded_content *content)

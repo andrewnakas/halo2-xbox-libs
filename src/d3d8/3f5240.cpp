@@ -532,14 +532,6 @@ void __stdcall function_3f6060(s_vector4 *offset, s_vector4 *scale)
 	scale->w = 0.0f;
 }
 
-__forceinline push_dword *push_two(push_dword *push, dword method, float a, float b)
-{
-	push[0] = method;
-	((float *)push)[1] = a;
-	((float *)push)[2] = b;
-	return push + 3;
-}
-
 push_dword *__stdcall function_3f6190(s_device *device, push_dword *push)
 {
 	if (device->vertex_shader->flags & 0x12)

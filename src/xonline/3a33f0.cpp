@@ -1,0 +1,1351 @@
+// Online library: requests for tickets of the services, the end of a logon task, look-ups in the service table,
+// and the logon itself: account, tickets, session keys, then the watch over the logon until it ends.
+// @flags /O1 /Oi
+#include "xl.h"
+
+extern "C"
+{
+	void *memcpy(void *, const void *, unsigned int);
+	void *memset(void *, int, unsigned int);
+	int __stdcall CloseHandle(void *);
+}
+
+#pragma pack(push, 4)
+struct s_user                     // 0x70 bytes, four per console
+{
+	qword id;
+	dword flags;                  // low two bits: guest number
+	byte unknown_0c[0x6c - 0xc];
+	HRESULT result;               // 0x6c
+};
+
+struct s_session                  // 0xdc bytes: what two consoles need to talk
+{
+	byte secret[0x60];
+	byte shared[0x60];            // 0x60
+	byte key[16];                 // 0xc0
+	dword index;                  // 0xd0
+	byte *field_d4;
+	dword users;                  // 0xd8: a byte for each player
+};
+
+struct s_services_ticket          // 0x6e0 bytes
+{
+	qword machine_id;
+	qword user_ids[4];            // 0x8
+	dword title_id;               // 0x28
+	dword title_version;          // 0x2c
+	dword count;                  // 0x30: up to 12 in ids, more in short_ids and long_ids
+	union
+	{
+		dword ids[12];            // 0x34
+		struct { byte short_ids[0x20]; dword long_ids[4]; };
+	};
+	byte unknown_64[0xdc - 0x64];
+	s_session session;            // 0xdc
+	dword address;                // 0x1b8
+	dword field_1bc;
+	word short_ports[12];         // 0x1c0
+	word long_ports[4];           // 0x1d8
+	HRESULT user_results[4];      // 0x1e0
+	dword user_flags[4];          // 0x1f0
+	union
+	{
+		struct { long results[12]; word ports[12]; };   // 0x200
+		struct { long short_results[12]; long long_results[4]; };
+	};
+	byte unknown_248[0x2b8 - 0x248];
+	byte key[16];                 // 0x2b8
+	byte digest[20];              // 0x2c8
+	byte *field_2dc;
+	byte unknown_2e0[0x6e0 - 0x2e0];
+};
+
+struct s_service                  // 0x14 bytes
+{
+	dword id;
+	dword address;
+	word port;
+	word unknown_a;
+	long result;
+	s_services_ticket *ticket;
+};
+
+struct s_service_info { dword id, address, port; };
+
+struct s_lookup                   // 0x18 bytes
+{
+	void *run;
+	void *cleanup;
+	void *event;                  // 0x8
+	HRESULT result;               // 0xc
+	void *server;                 // 0x10
+	void *answer;                 // 0x14
+};
+
+struct __single_inheritance c_client;
+struct s_services_task;
+typedef HRESULT (c_client::*services_callback)(s_services_task *);
+
+struct s_services_task            // 0x698 bytes: gets the tickets for the services
+{
+	services_callback run;
+	void (c_client::*cleanup)(s_services_task *);
+	void *event;                  // 0x8
+	HRESULT result;               // 0xc
+	dword state;                  // 0x10
+	byte unknown_14[0x20 - 0x14];
+	byte timer[0x14];             // 0x20
+	void *console_ticket;         // 0x34
+	s_lookup lookup;              // 0x38
+	HRESULT lookup_result;        // 0x50
+	byte unknown_54[0x688 - 0x54];
+	dword cache_only;             // 0x688
+	s_services_ticket *new_ticket;   // 0x68c
+	s_services_ticket *old_ticket;   // 0x690
+	s_services_ticket *ticket;    // 0x694
+};
+
+struct s_machine_task;
+struct s_console_task;
+struct s_request;
+struct s_connection;
+
+struct s_logon_task               // 0x414 bytes
+{
+	void *run;
+	void *cleanup;
+	void *event;                  // 0x8
+	HRESULT result;               // 0xc: what the caller sees
+	HRESULT status;               // 0x10
+	dword state;                  // 0x14
+	byte timer[0x14];             // 0x18
+	dword deadline;               // 0x2c
+	dword no_network : 1;         // 0x30
+	dword flag_1 : 1;
+	dword refused_console : 1;
+	dword no_memory : 1;
+	dword flag_4 : 16;
+	dword services_lookup : 2;    // 20
+	dword flag_22 : 6;
+	dword gateway_state : 2;      // 28
+	dword presence_state : 2;     // 30
+	dword error;                  // 0x34
+	dword saved_machine;          // 0x38
+	dword saved_ticket;           // 0x3c
+	dword saved_services;         // 0x40
+	dword field_44;
+	dword reconnected;            // 0x48
+	long socket;                  // 0x4c
+	void *buffer;                 // 0x50
+	void *field_54;
+	s_machine_task *machine_task; // 0x58
+	s_console_task *console_task; // 0x5c
+	void *console_ticket;         // 0x60
+	dword wanted[16];             // 0x64
+	dword wanted_count;           // 0xa4
+	s_services_task *services_task;   // 0xa8
+	s_services_ticket *services_ticket;   // 0xac
+	dword accounts_saved;         // 0xb0
+	void *presence_task;          // 0xb4
+	dword field_b8;
+	HRESULT user_results[4];      // 0xbc
+	s_user users[4];              // 0xcc
+	s_service services[16];       // 0x28c
+	dword ticket_count;           // 0x3cc
+	s_services_ticket *tickets[16];   // 0x3d0
+	s_request *key_request;       // 0x410
+};
+
+struct s_machine { byte unknown_00[0x6c]; };
+
+struct s_network_address { byte unknown_00[0x24]; };
+struct s_network_status { byte unknown_00[0xc]; dword field_c; byte unknown_10[0x24]; dword field_34; dword field_38; };
+struct s_account_record { qword id; int64 time; dword unknown_10, unknown_14; };
+
+struct s_player                   // 0x48 bytes
+{
+	dword flags;
+	byte unknown_04[0x28];
+	s_connection *connection;     // 0x2c
+	byte unknown_30[0x18];
+};
+struct s_connection { byte unknown_00[8]; long event; };
+
+struct c_events { void function_3bbacf(s_user *before, s_user *after); };
+
+struct c_client
+{
+	long references;              // 0x0
+	dword title_id;               // 0x4
+	dword title_version;          // 0x8
+	byte unknown_0c[0x24 - 0xc];
+	union
+	{
+		s_machine machine;        // 0x24
+		qword machine_id;
+	};
+	byte country;                 // 0x90
+	byte unknown_91[0xc0 - 0x91];
+	void *logon_event;            // 0xc0
+	s_logon_task *current;        // 0xc4
+	s_logon_task *logon;          // 0xc8
+	s_logon_task *change;         // 0xcc
+	s_user *online_users;         // 0xd0
+	s_service services[16];       // 0xd4
+	s_user users[4];              // 0x214
+	s_user kept_users[4];         // 0x3d4
+	dword user_count;             // 0x594
+	s_user *user_list[4];         // 0x598
+	dword ticket_count;           // 0x5a8
+	s_services_ticket *tickets[16];   // 0x5ac
+	byte unknown_5ec[0x6b8 - 0x5ec];
+	byte user_marks[4];           // 0x6b8
+	byte signing_key[0x64];       // 0x6bc
+	dword signing_key_known;      // 0x720
+	void *account_file;           // 0x724
+	void *account_file_task;      // 0x728
+	dword account_file_state;     // 0x72c: 1 opening, 2 open, 5 closing, 6 closed, 8 failed
+	void *ticket_file;            // 0x730
+	void *ticket_file_task;       // 0x734
+	dword ticket_file_state;      // 0x738: 3 writing, 4 written
+	dword ticket_file_dirty;      // 0x73c
+	byte unknown_740[0xca8 - 0x740];
+	void *services_file;          // 0xca8
+	void *services_file_task;     // 0xcac
+	dword services_file_state;    // 0xcb0
+	dword services_file_dirty;    // 0xcb4
+	byte unknown_cb8[0x13b4 - 0xcb8];
+	s_player players[4];          // 0x13b4
+	byte unknown_14d4[0x1580 - 0x14d4];
+	c_events events;              // 0x1580
+	byte unknown_1581[0x1b9c - 0x1581];
+	dword field_1b9c;
+
+	void function_3a33f0(s_services_task *task);
+	HRESULT function_3a346d(void *console_ticket, const dword *services, dword count, dword cache_only, void *event, s_services_task **out);
+	void function_3a36ed();
+	void function_3a3700(s_logon_task *task);
+	long function_3a389d(qword id);
+	HRESULT function_3a38b7(dword id, s_service_info *info);
+	s_session *function_3a3920(dword id);
+	HRESULT function_3a3960(dword id, long, long, long, long, long);
+	HRESULT function_3a39b3(dword id, long, long, long, long, long, long);
+	s_session *function_3a3a09(dword id);
+	long function_3a3a0e(dword id, long, long, long, long, long);
+	long function_3a3a35(dword id, long, long, long, long, long, long);
+	dword function_3a3a5f(dword id);
+	HRESULT function_3a3a80(s_logon_task *task);
+
+	HRESULT function_3a0e6a(s_console_task *task, void **ticket, dword *cached);
+	HRESULT function_3a0ea2(s_services_task *task, s_services_ticket **ticket, dword *cached);
+	void function_3a0eda(s_logon_task *task);
+	long function_3a0f7a(qword id);
+	void function_3a10f7();
+	void function_3a1134();
+	void function_3a1171();
+	HRESULT function_3a1544(long index, void *event, s_lookup *lookup);
+	HRESULT function_3a1e60(s_machine_task *task);
+	HRESULT function_3a22d5(dword use_saved, void *event, s_machine_task **out);
+	HRESULT function_3a23e4(s_console_task *task);
+	HRESULT function_3a2a72(const s_machine *machine, dword cache_only, void *event, s_console_task **out);
+	HRESULT function_3a2c1d(s_services_task *task);
+	void function_3ab2b5(s_logon_task *task);
+	void function_3b064a(void *task);
+	HRESULT function_3b065b(void *task);
+	HRESULT function_3b0670(void *task);
+	long function_3b0c03();
+	void function_3b5834();
+	void function_3b8c8c(long player);
+	HRESULT function_3b9d63(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT function_3ba54a(dword service, long, const char *path, long, dword *, long, long, dword *, long, dword timeout, void *event, long, s_request **);
+	HRESULT function_3bf5de(long);
+	HRESULT function_3c0452(void *file, void *task);
+	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long);
+	void function_3c20d2(void *, dword tag);
+	void *function_3c20f9(dword size, dword tag);
+	void function_3c210d(void *);
+	HRESULT function_3c36e6(s_services_ticket *, long, long, long, long, long, long);
+	HRESULT function_3c4e48(s_services_ticket *, long, long, long, long, long);
+	HRESULT function_3c5081(void *, dword *);
+	void function_3c58af(void *);
+	long function_3c5ef6(void *);
+	HRESULT function_3c6472(dword, dword, void *event, void *buffer);
+	long function_3cf91e(qword *ids);
+	long function_3cf94a(long player, void *event);
+	void function_3cf96f(dword, dword);
+	void function_3cf985();
+	void function_3cf990(void *timer, void *event, dword milliseconds);
+	void function_3cf99b(long);
+	void function_3cfbc6(dword address, qword *ids, void *event);
+	dword function_3cfbd1(dword address, dword);
+	dword function_3cfd65(long, dword *reason);
+};
+
+void __stdcall function_2d61cb(void *event);
+void __stdcall function_3303f3(int64 *time);
+dword __stdcall function_3314b0();
+long __stdcall function_36d206(void *result, const void *base, const void *exponent, const void *modulus, dword count);   // XcModExp
+void __stdcall function_3cd0b5(s_network_status *);
+void __stdcall function_3cd0c0(void *, dword size);
+dword __stdcall function_3cd17d(s_network_address *);
+long __stdcall function_3cd193(long socket);
+long __stdcall function_3cd206(long socket);
+long __stdcall function_3cd316(dword address, dword service, dword *out);
+void __stdcall function_3cfce0(dword);
+extern const byte data_3e0130[0x60], data_3e0190[0x60];
+
+__forceinline long find_service(const s_service *services, dword id)
+{
+	for (long i = 0; i < 16; i++)
+		if (services[i].id == id)
+			return i;
+	return -1;
+}
+
+void c_client::function_3a33f0(s_services_task *task)
+{
+	if (task->lookup.server != 0)
+		function_3b0670(&task->lookup);
+	if (current->socket != -1)
+		function_3cd206(current->socket);
+	if (task->new_ticket != 0)
+		function_3c210d(task->new_ticket);
+	if (task->old_ticket != 0)
+		function_3c210d(task->old_ticket);
+	if (task->ticket != 0)
+		function_3c210d(task->ticket);
+	function_3cf990(task->timer, 0, -1);
+	function_3c210d(task);
+}
+
+HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, dword count, dword cache_only, void *event, s_services_task **out)
+{
+	HRESULT result;
+	dword i;
+	s_services_task *task = (s_services_task *)function_3c20f9(sizeof(s_services_task), 0x2019);
+	if (task == 0)
+	{
+		current->no_memory = 1;
+		result = 0x80150008;
+		goto done;
+	}
+	function_3b064a(task);
+	task->result = 0;
+	task->event = event;
+	task->cache_only = cache_only;
+	task->run = &c_client::function_3a2c1d;
+	task->cleanup = &c_client::function_3a33f0;
+	task->console_ticket = console_ticket;
+	task->ticket = (s_services_ticket *)function_3c20f9(sizeof(s_services_ticket), 0x2018);
+	if (task->ticket == 0)
+	{
+		current->no_memory = 1;
+		result = 0x80150008;
+		goto done;
+	}
+	task->new_ticket = (s_services_ticket *)function_3c20f9(sizeof(s_services_ticket), 0x2018);
+	if (task->new_ticket == 0)
+	{
+		current->no_memory = 1;
+		result = 0x80150008;
+		goto done;
+	}
+	for (i = 0; i < user_count; i++)
+	{
+		task->ticket->user_ids[i] = user_list[i]->id;
+		task->new_ticket->user_ids[i] = user_list[i]->id;
+	}
+	task->ticket->machine_id = machine_id;
+	task->new_ticket->machine_id = machine_id;
+	task->ticket->title_id = title_id;
+	task->ticket->title_version = title_version;
+	task->new_ticket->title_id = title_id;
+	task->new_ticket->title_version = title_version;
+	if (count <= 12)
+	{
+		for (i = 0; i < count; i++)
+		{
+			task->ticket->ids[i] = services[i];
+			task->new_ticket->ids[i] = services[i];
+		}
+	}
+	else
+	{
+		dword short_count = 0;
+		dword long_count = 0;
+		for (i = 0; i < count; i++)
+		{
+			if (services[i] < 0x100 && short_count < 12)
+			{
+				task->ticket->short_ids[short_count] = (byte)services[i];
+				task->new_ticket->short_ids[short_count] = (byte)services[i];
+				short_count++;
+			}
+			else
+			{
+				task->ticket->long_ids[long_count] = services[i];
+				task->new_ticket->long_ids[long_count] = services[i];
+				long_count++;
+			}
+		}
+	}
+	result = 0;
+	task->ticket->count = count;
+	task->new_ticket->count = count;
+	if (console_ticket != 0)
+	{
+		task->lookup_result = function_3a1544(2, event, &task->lookup);
+		current->services_lookup = 1;
+	}
+	task->state = 2;
+	function_3a2c1d(task);
+	*out = task;
+done:
+	if (FAILED(result))
+	{
+		*out = 0;
+		if (task != 0)
+		{
+			if (task->lookup.server != 0)
+				function_3b0670(&task->lookup);
+			function_3c210d(task);
+		}
+	}
+	return result;
+}
+
+void c_client::function_3a36ed()
+{
+	function_3a1171();
+	function_3bf5de(2);
+}
+
+void c_client::function_3a3700(s_logon_task *task)
+{
+	function_3cfd65(0, 0);
+	function_3cf990(task->timer, 0, -1);
+	field_1b9c = 0;
+	if (task->socket != -1)
+	{
+		function_3cd193(task->socket);
+		task->socket = -1;
+	}
+	if (task->field_54 != 0)
+		function_3b0670(task->field_54);
+	if (task->buffer != 0)
+		function_3c20d2(task->buffer, 0x8043);
+	if (task->machine_task != 0)
+		function_3b0670(task->machine_task);
+	if (task->console_task != 0)
+		function_3b0670(task->console_task);
+	if (task->services_task != 0)
+		function_3b0670(task->services_task);
+	if (task->presence_task != 0)
+		function_3b0670(task->presence_task);
+	if (task->console_ticket != 0)
+		function_3c210d(task->console_ticket);
+	if (task->services_ticket != 0)
+		function_3c210d(task->services_ticket);
+	if (task->key_request != 0)
+		function_3b0670(task->key_request);
+	function_3a0eda(task);
+	if (logon == task)
+	{
+		function_3a1134();
+		function_3a1171();
+		function_3b5834();
+		function_3cf985();
+		online_users = 0;
+		*(dword *)user_marks = 0;
+		for (dword i = 0; i < ticket_count; i++)
+		{
+			function_3c210d(tickets[i]);
+			tickets[i] = 0;
+		}
+		ticket_count = 0;
+		memset(services, 0, sizeof(services));
+		if (logon_event != 0)
+		{
+			CloseHandle(logon_event);
+			logon_event = 0;
+		}
+		function_3c20d2(logon, 0x801a);
+		logon = 0;
+	}
+	else if (change == task)
+	{
+		function_3c20d2(change, 0x801a);
+		change = 0;
+	}
+	current = 0;
+}
+
+long c_client::function_3a389d(qword id)
+{
+	return function_3a0f7a(id) != -1;
+}
+
+HRESULT c_client::function_3a38b7(dword id, s_service_info *info)
+{
+	if (this == 0)
+		return 0x80150005;
+	if (logon == 0)
+		return 0x80150002;
+	long i = find_service(services, id);
+	if (i == -1)
+		return 0x80151100;
+	if (info != 0)
+		*info = *(s_service_info *)&services[i];
+	return services[i].result;
+}
+
+s_session *c_client::function_3a3920(dword id)
+{
+	long i = find_service(services, id);
+	s_services_ticket *ticket = i == -1 ? 0 : services[i].ticket;
+	return ticket != 0 ? &ticket->session : 0;
+}
+
+HRESULT c_client::function_3a3960(dword id, long a, long b, long c, long d, long e)
+{
+	long i = find_service(services, id);
+	if (i != -1 && services[i].ticket != 0)
+		return function_3c4e48(services[i].ticket, a, b, c, d, e);
+	return 0xc0000001;
+}
+
+HRESULT c_client::function_3a39b3(dword id, long a, long b, long c, long d, long e, long f)
+{
+	long i = find_service(services, id);
+	if (i != -1 && services[i].ticket != 0)
+		return function_3c36e6(services[i].ticket, a, b, c, d, e, f);
+	return 0xc0000001;
+}
+
+s_session *c_client::function_3a3a09(dword id)
+{
+	return function_3a3920(id);
+}
+
+long c_client::function_3a3a0e(dword id, long a, long b, long c, long d, long e)
+{
+	return SUCCEEDED(function_3a3960(id, a, b, c, d, e));
+}
+
+long c_client::function_3a3a35(dword id, long a, long b, long c, long d, long e, long f)
+{
+	return SUCCEEDED(function_3a39b3(id, a, b, c, d, e, f));
+}
+
+dword c_client::function_3a3a5f(dword id)
+{
+	s_service_info info;
+	if (SUCCEEDED(function_3a38b7(id, &info)))
+		return info.address;
+	return 0;
+}
+
+HRESULT c_client::function_3a3a80(s_logon_task *task)
+{
+	HRESULT result;
+	dword i, j;
+	dword value;
+	dword reason;
+	s_service_info info;
+	s_account_record record;
+
+	if (logon == task)
+	{
+		result = 0;
+		if (services_file_state == 1 || services_file_state == 3 || services_file_state == 5)
+		{
+			result = function_3b065b(services_file_task);
+			if (result == 0x1500f0)
+			{
+				if (services_file_state == 1)
+					services_file_state = 2;
+				else if (services_file_state == 3)
+					services_file_state = 4;
+				else if (services_file_state == 5)
+					services_file_state = 6;
+			}
+		}
+		if (services_file_dirty && task->state >= 15 && (services_file_state == 2 || services_file_state == 4))
+		{
+			result = function_3c0452(services_file, services_file_task);
+			if (SUCCEEDED(result))
+				services_file_state = 5;
+			services_file_dirty = 0;
+		}
+		if (FAILED(result))
+			function_3a1171();
+
+		result = 0;
+		if (ticket_file_state == 1 || ticket_file_state == 3 || ticket_file_state == 5)
+		{
+			result = function_3b065b(ticket_file_task);
+			if (result == 0x1500f0)
+			{
+				if (ticket_file_state == 1)
+					ticket_file_state = 2;
+				else if (ticket_file_state == 3)
+					ticket_file_state = 4;
+				else if (ticket_file_state == 5)
+					ticket_file_state = 6;
+			}
+		}
+		if (ticket_file_dirty && task->state >= 15 && (ticket_file_state == 2 || ticket_file_state == 4))
+		{
+			result = function_3c0452(ticket_file, ticket_file_task);
+			if (SUCCEEDED(result))
+				ticket_file_state = 5;
+			ticket_file_dirty = 0;
+		}
+		if (FAILED(result))
+			function_3a1134();
+
+		if (task->field_54 != 0 && function_3c5ef6(task->field_54))
+		{
+			result = function_3c5081(task->field_54, &value);
+			function_3c58af(task->field_54);
+			task->field_54 = 0;
+			function_3c20d2(task->buffer, 0x8043);
+			task->buffer = 0;
+			if (result == 0x1500f0 || result == 0x80151917)
+				function_3cfce0(value);
+		}
+	}
+
+	if (account_file_state != 8)
+	{
+		result = 0;
+		if (account_file_state == 1 || account_file_state == 5)
+		{
+			result = function_3b065b(account_file_task);
+			if (result == 0x1500f0)
+			{
+				if (account_file_state == 1)
+					account_file_state = 2;
+				else if (account_file_state == 5)
+					account_file_state = 6;
+			}
+		}
+		if (!task->accounts_saved && (account_file_state == 2 || account_file_state == 6))
+		{
+			memset(&record, 0, sizeof(record));
+			function_3303f3(&record.time);
+			for (i = 0; i < 4; i++)
+			{
+				if (task->users[i].id != 0 && !(task->users[i].flags & 3))
+				{
+					record.id = task->users[i].id;
+					result = function_3c10f5(account_file, account_file_task, &record, 0, 0);
+					if (SUCCEEDED(result))
+						do
+							result = function_3b065b(account_file_task);
+						while (result == 0);
+				}
+			}
+			result = function_3c0452(account_file, account_file_task);
+			if (SUCCEEDED(result))
+				account_file_state = 5;
+			task->accounts_saved = 1;
+		}
+		if (FAILED(result))
+			function_3a10f7();
+	}
+
+	if (task->state > 1 && task->state < 99 && function_3314b0() >= task->deadline)
+		task->status = 0x80151911;
+	else
+	{
+		long again;
+		do
+		{
+			again = 0;
+			switch (task->state)
+			{
+			case 1:
+			{
+				s_network_address address;
+				dword flags = function_3cd17d(&address);
+				if (flags == 0)
+				{
+					function_3cf990(task->timer, task->event, 200);
+					break;
+				}
+				if ((flags & 0x60) != 0x60 || (flags & 0x8000))
+				{
+					task->no_network = 1;
+					task->error = flags;
+					task->status = 0x80151901;
+					break;
+				}
+				if (logon == task)
+				{
+					s_network_status status;
+					function_3cd0b5(&status);
+					if (status.field_34 != 0)
+					{
+						if (FAILED(function_3c6472(status.field_c, status.field_38, task->event, task->buffer)))
+						{
+							task->status = 0x80151919;
+							function_3c20d2(task->buffer, 0x8043);
+							task->buffer = 0;
+							break;
+						}
+						task->field_54 = task->buffer;
+					}
+				}
+				task->deadline = function_3314b0() + 90000;
+				function_3cf990(task->timer, task->event, 90000);
+				task->state = 9;
+				again = 1;
+				break;
+			}
+			case 9:
+				if (FAILED(function_3a22d5(task->saved_machine, task->event, &task->machine_task)))
+				{
+					task->status = 0x80151906;
+					break;
+				}
+				task->state = 10;
+			case 10:
+				result = function_3a1e60(task->machine_task);
+				if (result == 0x1500f0)
+				{
+					function_3b0670(task->machine_task);
+					task->machine_task = 0;
+					if (task->saved_machine)
+						task->state = 13;
+					else
+					{
+						task->saved_ticket = 0;
+						task->saved_services = 0;
+						task->state = 11;
+					}
+					again = 1;
+				}
+				else if (FAILED(result))
+					task->status = result;
+					break;
+			case 11:
+				result = function_3a2a72(&machine, task->saved_ticket, task->event, &task->console_task);
+				if (FAILED(result))
+				{
+					task->status = result;
+					break;
+				}
+				task->state = 12;
+			case 12:
+				result = function_3a23e4(task->console_task);
+				if (result == 0x1500f0)
+				{
+					if (task->console_ticket != 0)
+						function_3c210d(task->console_ticket);
+					function_3a0e6a(task->console_task, &task->console_ticket, &value);
+					function_3b0670(task->console_task);
+					task->console_task = 0;
+					task->saved_services = 0;
+					task->state = 13;
+					again = 1;
+				}
+				else if (FAILED(result))
+				{
+					if (result == 0x80151914)
+					{
+						function_3b0670(task->console_task);
+						task->console_task = 0;
+						if (task->saved_machine)
+						{
+							task->saved_machine = 0;
+							task->saved_ticket = 0;
+							task->saved_services = 0;
+							task->state = 9;
+							again = 1;
+						}
+						else
+							task->status = 0x80151908;
+							break;
+					}
+					else if (result == 0x80151916)
+					{
+						function_3b0670(task->console_task);
+						task->console_task = 0;
+						task->saved_ticket = 0;
+						task->saved_services = 0;
+						task->state = 9;
+						again = 1;
+					}
+					else
+						task->status = result;
+						break;
+				}
+				break;
+			case 13:
+				if (!task->saved_services && task->console_ticket == 0)
+				{
+					task->state = 11;
+					again = 1;
+					break;
+				}
+				task->wanted_count = 0;
+				for (i = 0; i < 16; i++)
+					if (task->services[i].id != 0)
+						task->wanted[task->wanted_count++] = task->services[i].id;
+				result = function_3a346d(task->console_ticket, task->wanted, task->wanted_count, task->saved_services, task->event, &task->services_task);
+				if (FAILED(result))
+				{
+					task->status = result;
+					break;
+				}
+				task->state = 14;
+			case 14:
+				result = function_3a2c1d(task->services_task);
+				if (result == 0x1500f0)
+				{
+					long k;
+					function_3a0ea2(task->services_task, &task->services_ticket, &value);
+					function_3b0670(task->services_task);
+					task->services_task = 0;
+					task->wanted_count = 0;
+					if (task->services_ticket->count <= 12)
+					{
+						for (i = 0; i < task->services_ticket->count; i++)
+						{
+							k = find_service(task->services, task->services_ticket->ids[i]);
+							task->services[k].result = task->services_ticket->results[i];
+							if (task->services[k].result == 1)
+								task->wanted[task->wanted_count++] = task->services[k].id;
+							else if (task->services[k].result == 0)
+							{
+								task->services[k].port = task->services_ticket->ports[i];
+								task->services[k].address = task->services_ticket->address;
+								task->services[k].ticket = task->services_ticket;
+							}
+						}
+					}
+					else
+					{
+						s_services_ticket *ticket = task->services_ticket;
+						for (i = 0; i < 12; i++)
+						{
+							if (ticket->short_ids[i] != 0)
+							{
+								k = find_service(task->services, ticket->short_ids[i]);
+								task->services[k].result = ticket->short_results[i];
+								if (task->services[k].result == 1)
+									task->wanted[task->wanted_count++] = task->services[k].id;
+								else if (task->services[k].result == 0)
+								{
+									task->services[k].port = ticket->short_ports[i];
+									task->services[k].address = ticket->address;
+									task->services[k].ticket = ticket;
+								}
+							}
+						}
+						for (i = 0; i < 4; i++)
+						{
+							if (ticket->long_ids[i] != 0)
+							{
+								k = find_service(task->services, ticket->long_ids[i]);
+								task->services[k].result = ticket->long_results[i];
+								if (task->services[k].result == 1)
+									task->wanted[task->wanted_count++] = task->services[k].id;
+								else if (task->services[k].result == 0)
+								{
+									task->services[k].port = ticket->long_ports[i];
+									task->services[k].address = ticket->address;
+									task->services[k].ticket = ticket;
+								}
+							}
+						}
+					}
+
+					s_session *session = &task->services_ticket->session;
+					memcpy(session->key, task->services_ticket->key, sizeof(session->key));
+					session->index = task->ticket_count;
+					session->field_d4 = task->services_ticket->field_2dc + 0x118;
+					if (task == change)
+					{
+						for (i = 0; i < 16; i++)
+						{
+							if (services[i].ticket != 0 && services[i].ticket->session.index == session->index)
+							{
+								memcpy(session->secret, services[i].ticket->session.secret, sizeof(session->secret));
+								memcpy(session->shared, services[i].ticket->session.shared, sizeof(session->shared));
+								break;
+							}
+						}
+					}
+					if (task == logon || i == 16)
+					{
+						function_3cd0c0(session->secret, sizeof(session->secret));
+						if (!function_36d206(session->shared, data_3e0190, session->secret, data_3e0130, 0x18))
+						{
+							task->status = 0x80150007;
+							break;
+						}
+					}
+					union { byte bytes[4]; dword value; } marks;
+					marks.value = 0;
+					for (i = 0; i < 4; i++)
+					{
+						if (task->users[i].id != 0)
+						{
+							for (j = 0; j < 4; j++)
+							{
+								if (task->users[i].id == task->services_ticket->user_ids[j])
+								{
+									marks.bytes[i] = (byte)((task->users[i].flags & 0x1f) | (j << 6) | 0x20);
+									break;
+								}
+							}
+						}
+					}
+					session->users = marks.value;
+					task->tickets[task->ticket_count] = task->services_ticket;
+					task->services_ticket = 0;
+					task->ticket_count++;
+					if (task->wanted_count > 0)
+					{
+						result = function_3a346d(task->console_ticket, task->wanted, task->wanted_count, task->saved_services, task->event, &task->services_task);
+						if (FAILED(result))
+						{
+							task->status = result;
+							break;
+						}
+					}
+					else
+						task->state = 15;
+					again = 1;
+				}
+				else if (FAILED(result))
+				{
+					if (result == 0x8015190c)
+					{
+						function_3b0670(task->services_task);
+						task->services_task = 0;
+						if (task->saved_ticket || task->saved_machine)
+						{
+							function_3a0eda(task);
+							task->saved_machine = 0;
+							task->saved_ticket = 0;
+							task->saved_services = 0;
+							task->state = 9;
+							again = 1;
+						}
+						else
+						{
+							task->refused_console = 1;
+							task->status = 0x8015190c;
+							break;
+						}
+					}
+					else if (result == 0x80151916)
+					{
+						function_3b0670(task->services_task);
+						task->services_task = 0;
+						function_3a0eda(task);
+						task->saved_services = 0;
+						task->state = 11;
+						again = 1;
+					}
+					else if (result == 0x80151915)
+					{
+						function_3b0670(task->services_task);
+						task->services_task = 0;
+						if (task->saved_ticket)
+						{
+							function_3a0eda(task);
+							task->saved_ticket = 0;
+							task->saved_services = 0;
+							task->state = 11;
+							again = 1;
+						}
+						else
+							task->status = 0x8015190a;
+							break;
+					}
+					else
+						task->status = result;
+						break;
+				}
+				break;
+			case 15:
+			{
+				if (task->field_54 != 0)
+					break;
+				for (i = 0; i < 4; i++)
+				{
+					for (j = 0; j < 4; j++)
+					{
+						if (task->users[i].id == task->tickets[0]->user_ids[j])
+						{
+							task->users[i].flags |= task->tickets[0]->user_flags[j];
+							task->users[i].result = task->tickets[0]->user_results[j];
+							if (task == change)
+								task->user_results[i] = task->users[i].result;
+							if (FAILED(task->users[i].result))
+								user_marks[i] |= 2;
+							break;
+						}
+					}
+				}
+				long same = 0;
+				byte other = 0;
+				for (i = 0; i < 4; i++)
+				{
+					if (task->users[i].id != 0)
+					{
+						byte its = ((byte *)&task->users[i].flags)[1];
+						if (country == its)
+							same = 1;
+						else
+							other = its;
+					}
+				}
+				if (!same && other != 0)
+				{
+					country = other;
+					function_3b0c03();
+				}
+				dword mask = task->tickets[0]->field_1bc;
+				function_3cf96f(mask & 0xffffff00, mask & 0xff);
+				if (task == change)
+				{
+					for (i = 0; i < 16; i++)
+					{
+						if (SUCCEEDED(services[i].result) && FAILED(task->services[i].result))
+						{
+							task->status = 0x80151300;
+							goto done;
+						}
+					}
+					function_3cf99b(1);
+					for (i = 0; i < 16; i++)
+						if (services[i].result == 0)
+							services[i].ticket = task->services[i].ticket;
+					function_3cf99b(0);
+					for (i = 0; i < ticket_count; i++)
+						function_3c210d(tickets[i]);
+					ticket_count = task->ticket_count;
+					memcpy(tickets, task->tickets, ticket_count * sizeof(tickets[0]));
+					task->ticket_count = 0;
+					qword ids[4];
+					for (i = 0; i < 4; i++)
+						ids[i] = (task->users[i].flags & 3) ? 0 : task->users[i].id;
+					for (i = 0; i < 4; i++)
+						function_3b8c8c(i);
+					if (!function_3cf91e(ids))
+					{
+						task->status = 0x80151300;
+						break;
+					}
+					task->result = 0x1513f0;
+					if (logon->event != 0)
+						for (i = 0; i < 4; i++)
+							if (players[i].connection != 0)
+								players[i].connection->event = function_3cf94a(i, logon->event);
+					events.function_3bbacf(kept_users, task->users);
+					task->gateway_state = 1;
+					task->state = 16;
+					logon->field_b8 = 1;
+				}
+				else
+				{
+					memcpy(services, task->services, sizeof(services));
+					for (i = 0; i < ticket_count; i++)
+						function_3c210d(tickets[i]);
+					ticket_count = task->ticket_count;
+					memcpy(tickets, task->tickets, ticket_count * sizeof(tickets[0]));
+					task->ticket_count = 0;
+					for (i = 0; i < 16; i++)
+					{
+						dword id = services[i].id;
+						dword its = services[i].address;
+						if (id != 0 && its != 0 && services[i].result == 0)
+						{
+							dword address;
+							if (function_3cd316(its, id, &address) != 0)
+							{
+								task->status = 0x8015190e;
+								goto done;
+							}
+							services[i].address = address;
+						}
+					}
+					qword ids[4];
+					for (i = 0; i < 4; i++)
+						ids[i] = (task->users[i].flags & 3) ? 0 : task->users[i].id;
+					dword address = SUCCEEDED(function_3a38b7(1, &info)) ? info.address : 0;
+					if (address == 0)
+						address = SUCCEEDED(function_3a38b7(12, &info)) ? info.address : 0;
+					function_3cfbc6(address, ids, task->event);
+					if (address == 0)
+					{
+						task->state = 19;
+						again = 1;
+					}
+					else
+					{
+						if (task->event != 0)
+							for (i = 0; i < 4; i++)
+								if (players[i].connection != 0)
+									players[i].connection->event = function_3cf94a(i, task->event);
+						task->gateway_state = 1;
+						task->state = 16;
+					}
+				}
+				if (function_3a38b7(1, &info) == 0x80151101)
+					for (i = 0; i < 4; i++)
+						if (players[i].connection != 0)
+							players[i].flags |= 0x40;
+				break;
+			}
+			case 16:
+				result = function_3cfd65(0, 0);
+				if (result == 1)
+				{
+					task->gateway_state = 3;
+					if (!task->reconnected)
+					{
+						task->reconnected = 1;
+						function_3cf985();
+						for (i = 0; i < 4; i++)
+							if (players[i].connection != 0)
+								players[i].connection->event = 0;
+						task->saved_services = 0;
+						task->state = 13;
+						again = 1;
+					}
+					else
+						task->status = task == logon ? 0x8015190e : 0x80151300;
+						break;
+				}
+				else if (result == 6)
+				{
+						task->gateway_state = 2;
+					if (SUCCEEDED(function_3a38b7(1, &info)))
+					{
+						task->presence_state = 1;
+						task->state = 17;
+					}
+					else
+						task->state = 19;
+					again = 1;
+				}
+				break;
+			case 17:
+			{
+				reason = 0;
+				switch (function_3cfd65(0, &reason))
+				{
+				case 1:
+					if (reason == 2 && task == logon)
+					{
+						function_3a36ed();
+						task->status = 0x80151005;
+						break;
+					}
+					else
+						task->status = 0x80151004;
+						break;
+				}
+				if (task->presence_task == 0)
+					break;
+				result = function_3b065b(task->presence_task);
+				if (result == 0)
+					break;
+				function_3b0670(task->presence_task);
+				task->presence_task = 0;
+				if (SUCCEEDED(result))
+				{
+					task->presence_state = 2;
+					task->state = 19;
+					again = 1;
+				}
+				else if (result == 0x80152005)
+				{
+					function_3cf985();
+					function_3a36ed();
+					if (task == logon)
+					{
+						for (i = 0; i < 4; i++)
+							if (players[i].connection != 0)
+								players[i].connection->event = 0;
+						task->presence_state = 3;
+						task->error = 0x80152005;
+						task->status = 0x80151004;
+						break;
+					}
+					else
+					{
+						for (i = 0; i < 4; i++)
+						{
+							task->user_results[i] = task->users[i].result;
+							if (players[i].connection != 0)
+								players[i].connection->event = 0;
+						}
+						task->presence_state = 3;
+						task->error = 0x80152005;
+						task->status = 0x80151300;
+						break;
+					}
+				}
+				else
+				{
+					task->presence_state = 3;
+					task->error = result;
+					if (task == change)
+					{
+						for (i = 0; i < 4; i++)
+							task->user_results[i] = task->users[i].result;
+						task->status = 0x80151300;
+						function_3cf985();
+						for (i = 0; i < 4; i++)
+							if (players[i].connection != 0)
+								players[i].connection->event = 0;
+					}
+					else
+						task->status = result == 0x80152001 ? 0x80151003 : 0x8015190f;
+						break;
+				}
+				break;
+			}
+			case 19:
+			{
+				task->key_request = 0;
+				long k = find_service(task->services, 12);
+				if (task != change && k != -1)
+				{
+					i = 0x400;
+					if (FAILED(function_3ba54a(12, 0, "/xsig/GetSigningKey.ashx", 0, &i, 0, 0, &i, 0, 10000, task->event, 1, &task->key_request)))
+					{
+						services[k].result = 0x80151001;
+						task->key_request = 0;
+						again = 1;
+					}
+				}
+				else
+					again = 1;
+				task->state = 20;
+				break;
+			}
+			case 20:
+				if (task->key_request != 0)
+				{
+					result = function_3b065b(task->key_request);
+					if (result == 0)
+						break;
+					if (result == 0x1500f0)
+					{
+						byte *data;
+						function_3b9d63(task->key_request, &data, &i, 0, 0, 0, 0);
+						memcpy(signing_key, data, sizeof(signing_key));
+						result = 0;
+						signing_key_known = 1;
+					}
+					else
+						result = 0x80151001;
+					services[find_service(task->services, 12)].result = result;
+					function_3b0670(task->key_request);
+					task->key_request = 0;
+					again = 1;
+				}
+				else
+				{
+					task->state = 21;
+					again = 1;
+				}
+				break;
+			case 21:
+			{
+				union { byte bytes[4]; dword value; } address = { 0 };
+				dword single = 0;
+				value = 0;
+				for (long k = 0; k < 16; k++)
+				{
+					if (services[k].id == 0x14)
+					{
+						if (FAILED(services[k].result))
+							break;
+						address.value = services[k].address;
+						single = services[k].ticket->count == 1;
+					}
+					else if (SUCCEEDED(services[k].result))
+						value = 1;
+				}
+				if (address.value != 0 && value && function_3cfbd1(address.value, single) == 4)
+				{
+					function_2d61cb(task->event);
+					break;
+				}
+				if (task == logon)
+					task->status = 0x1510f0;
+				else
+				{
+					function_2d61cb(logon->event);
+					task->status = 0x1513f1;
+					break;
+				}
+				memcpy(users, task->users, sizeof(users));
+				online_users = users;
+				task->state = 99;
+				break;
+			}
+			case 99:
+				if (task == logon && SUCCEEDED(task->status))
+				{
+					reason = 0;
+					switch (function_3cfd65(0, &reason))
+					{
+					case 1:
+						if (reason == 2 && task == logon)
+						{
+							function_3a36ed();
+							task->status = 0x80151005;
+						}
+						else
+							task->status = 0x80151004;
+						break;
+					case 6:
+						if (task->field_b8 == 1)
+						{
+							task->field_b8 = 0;
+							if (change != 0 && change->event != task->event)
+								function_2d61cb(change->event);
+						}
+						if (change == 0 || change->state == 99)
+							function_3ab2b5(task);
+						break;
+					}
+				}
+				break;
+			}
+		}
+		while (again);
+	}
+done:
+	if (task->status != 0)
+	{
+		task->result = task->status;
+		if ((task->status & 0xffffff00) == 0x80151900)
+			task->result = 0x80151001;
+		task->state = 99;
+		if (task->presence_task != 0)
+		{
+			function_3b0670(task->presence_task);
+			task->presence_task = 0;
+		}
+		if (task->socket != -1)
+		{
+			function_3cd193(task->socket);
+			task->socket = -1;
+		}
+		if (FAILED(task->status) && task == change && online_users == kept_users)
+			online_users = users;
+	}
+	return task->result;
+}

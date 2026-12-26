@@ -73,3 +73,13 @@
 - Constructor stores out of declaration order: the first group is the initialiser list (always in declaration order), the rest are assignments in the body (334ac9).
 - A copy of doubles by integer moves (`mov edx,[m]; mov [n],edx` twice) = `*(qword *)&a = *(qword *)&b`; a plain assignment gives `fld; fstp` (3369eb).
 - The vector helpers `??_H` (020670) and `??_I` (0318d0) that /O1 files emit for `new[]`/`delete[]` differ from retail's /O2 copies; map them with `// @symbol`, their "near" rows mean nothing.
+- Two constants in swapped registers early in a function with a loop later: declare the loop's variables inside the block of the loop, not at the top of the function (3271ca).
+- Stack slots of locals are sorted by how often the SOURCE names them, before equal tails are merged: a slot out of order = a block that is written twice in the source (3252d4: `case 'c'` and `case 's'` each test the flag).
+- A double copied by two `mov` pairs instead of `fld/fstp` = copied as `*(__int64 *)&to = *(__int64 *)&from` (3248f7).
+- `add r, -K` where ours has `sub r, K` = the difference goes into a second variable: `y = x - K;` (3246b5).
+- `push 5; jmp L; push 2; jmp L; .. L: pop eax; ret` = an else-if chain that sets a result variable, with one `return` at the end; several returns give `pop eax; ret` each (3248ca).
+- `add ecx, eax; mov byte [ecx+4], 0xc1` where ours has one `mov byte [eax+ecx+4]` = two statements, `p->flags = 0x81; p->flags |= 0x40;`, folded (32632c).
+- `mov word [ebp+c], bx` before the address is passed, where ours stores the whole register = the local is an array (`wchar_t text[2]`), not a plain `wchar_t` (326391).
+- A filter of `__except` that writes 1 or 0 into a local = a `__forceinline` function with `if (..) return 1; else return 0;`; `return a && b;` leaves the value in eax (326d82).
+- The code of `__finally` stands before the epilogue instead of behind `ret` = the last call was declared `__declspec(noreturn)`; retail declared it without (3242e8, KeBugCheck).
+- `mov ecx, fs:[4]; mov r, [ecx+index*4]; add r, 0xc` = the address of a `__declspec(thread)` variable; give `__tls_array` 0x4 and `__tls_index` with `@symbol` (326079).

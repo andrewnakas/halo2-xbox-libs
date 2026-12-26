@@ -47,6 +47,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 	int exponent = 0;
 	int shift = 0;                    // of the decimal point
 	unsigned int result = 0;
+	int overflow = 0, underflow = 0;
 	int state = AT_START;
 	unsigned short extra, top;
 	unsigned long low, high;
@@ -367,43 +368,50 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				exponent += scale;
 			if (!has_point)
 				exponent -= decimals;
-			if (exponent <= MAX_EXPONENT)
-			{
-				if (exponent >= -MAX_EXPONENT)
-				{
-					__multtenpow12(&parsed, exponent, multiply);
-					extra = parsed.extra;
-					low = parsed.low;
-					high = parsed.high;
-					top = parsed.exponent;
-				}
-				else
-				{
-					result = NUMBER_UNDERFLOW;
-					extra = top = 0;
-					high = low = 0;
-				}
-			}
+			if (exponent > MAX_EXPONENT)
+				overflow = 1;
+			else if (exponent < -MAX_EXPONENT)
+				underflow = 1;
 			else
 			{
-				low = 0;
-				top = 0x7fff;
-				high = 0x80000000;
-				extra = 0;
-				result = NUMBER_OVERFLOW;
+				__multtenpow12(&parsed, exponent, multiply);
+				extra = parsed.extra;
+				low = parsed.low;
+				high = parsed.high;
+				top = parsed.exponent;
 			}
 		}
 		else
 		{
-			extra = top = 0;
-			high = low = 0;
+			extra = 0;
+			top = 0;
+			high = 0;
+			low = 0;
 		}
 	}
 	else
 	{
 		result = NO_NUMBER;
-		extra = top = 0;
-		high = low = 0;
+		extra = 0;
+		top = 0;
+		high = 0;
+		low = 0;
+	}
+	if (overflow)
+	{
+		top = 0x7fff;
+		high = 0x80000000;
+		low = 0;
+		extra = 0;
+		result = NUMBER_OVERFLOW;
+	}
+	else if (underflow)
+	{
+		result = NUMBER_UNDERFLOW;
+		extra = 0;
+		top = 0;
+		high = 0;
+		low = 0;
 	}
 	number->extra = extra;
 	number->low = low;

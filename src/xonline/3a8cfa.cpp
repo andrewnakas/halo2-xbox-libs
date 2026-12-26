@@ -745,8 +745,8 @@ bad:
 			field_0 = 0x12;
 			field_4 = 1;
 			url = "/xpnfront/xmessaging.srf";
-			body_size = send->attributes_size + send->user_count * 8 + 0x4e;
 			reply_size = send->user_count * 12 + 0x126;
+			body_size = send->attributes_size + send->user_count * 8 + 0x4e;
 		}
 		else
 		{

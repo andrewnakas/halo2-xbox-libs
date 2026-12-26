@@ -55,19 +55,20 @@ COPY_BLOCKS(function_3f1750);
 COPY_BLOCKS(function_3f2c70);
 COPY_BLOCKS(function_3f3d90);
 
-extern char data_4848d0[];         // the last error
-extern u32 data_4848c8;            // frame rate for the next movie: divisor
-extern u32 data_56cfb4;            // and rate, -1 for none
-extern u32 data_56cfb8;            // buffer size for the next movie, -1 for none
-extern u32 data_56cfbc;            // simulated read rate for the next movie, -1 for none
-extern sound_system data_56cfa0;
-extern sound_open data_56cfa4;
-extern volatile s32 data_56cfa8;            // open sound tracks
-extern s_thread *data_56cfac;      // reads files
-extern s_thread *data_56cfb0;      // feeds the sound
-extern u32 data_56cfc0;            // sound tracks for the next movie
-extern u32 data_56cfc4[];
-extern open_file data_56cfe4;
+// the last error, and what the next movie is opened with (-1: nothing was set)
+static u32 data_4848c8;            // frame rate: divisor
+static char data_4848d0[256];
+static sound_system data_56cfa0;
+static sound_open data_56cfa4;
+static s32 data_56cfa8;            // open sound tracks
+static s_thread *data_56cfac;      // reads files
+static s_thread *data_56cfb0;      // feeds the sound
+static u32 data_56cfb4 = 0xffffffff;   // frame rate
+static u32 data_56cfb8 = 0xffffffff;   // buffer size
+static u32 data_56cfbc = 0xffffffff;   // simulated read rate
+static u32 data_56cfc0 = 1;        // sound tracks
+static u32 data_56cfc4[8];
+static open_file data_56cfe4;
 
 #define ALWAYS -1
 #define OFFSET(movie, index) ((movie)->offsets[index] & ~1)
@@ -627,10 +628,9 @@ failed:
 	movie->open_time = function_3e4560() - movie->open_time;
 	movie->sounds[0].speed = 0x10000;
 	movie->sound_count = 0;
-	count = data_56cfc0;
-	if (movie->track_count != 0 && count != 0)
+	if (movie->track_count != 0 && data_56cfc0 != 0)
 	{
-		for (i = 0; i < count; i++)
+		for (i = 0; i < data_56cfc0; i++)
 		{
 			for (j = 0; (s32)j < movie->track_count; j++)
 			{
@@ -674,8 +674,8 @@ failed:
 						movie->sounds[n].data_end = movie->sounds[n].data + movie->sounds[n].size;
 						movie->sounds[n].write = movie->sounds[n].data;
 						movie->sounds[n].read = movie->sounds[n].data;
-						movie->sounds[n].first_size = scale(750 - movie->sounds[n].latency,
-							rate * TRACK_CHANNELS(movie->track_types[movie->track_indices[n]]) * 2, 1000) & ~3;
+						movie->sounds[n].first_size = scale(rate * TRACK_CHANNELS(movie->track_types[movie->track_indices[n]]) * 2,
+							750 - movie->sounds[n].latency, 1000) & ~3;
 						if (movie->sounds[n].first_size > movie->sounds[n].size)
 							movie->sounds[n].first_size = movie->sounds[n].size;
 						movie->sounds[n].decoder = function_3e4e00(TRACK_RATE(movie->track_types[movie->track_indices[n]]),

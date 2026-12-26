@@ -568,19 +568,25 @@ HRESULT c_client::function_3a680e(s_pending *pending)
 			switch (*data)
 			{
 			case 0x45a:
-				break;
-			case 0x45b:
-				break;
-			default:
-				result = 0x80150007;
-				goto failed;
-			}
 			if (size < 0x24)
 			{
 				result = 0x8015000a;
 				goto failed;
 			}
 			result = data[8];
+				break;
+			case 0x45b:
+			if (size < 0x24)
+			{
+				result = 0x8015000a;
+				goto failed;
+			}
+			result = data[8];
+				break;
+			default:
+				result = 0x80150007;
+				goto failed;
+			}
 		}
 		if (FAILED(result))
 			goto failed;

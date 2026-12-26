@@ -51,11 +51,11 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 			byte address;         // 0x14
 			byte number;          // 0x15
 			byte type;            // 0x16
-			byte unknown_17;
+			byte interval;        // 0x17
 			dword *toggle;        // 0x18
 			word packet_size;     // 0x1c
 			byte low_speed;       // 0x1e
-			byte interval;        // 0x1f
+			byte unknown_1f;
 		} open;
 		struct
 		{
@@ -76,6 +76,19 @@ struct s_request                  // `size` tells how much of it is used: 0x18, 
 			s_setup setup;        // 0x28
 		};
 	};
+};
+
+struct s_close_request            // the first 0x1c bytes of a request, enough to close an endpoint
+{
+	byte size;                    // 0x0
+	byte function;                // 0x1
+	word unknown_02;
+	long status;                  // 0x4
+	request_callback done;        // 0x8
+	void *context;                // 0xc
+	void *endpoint;               // 0x10
+	dword unknown_14;
+	s_request *next;              // 0x18
 };
 
 // ---- what the drivers ask for before the memory of the host stack is allocated
@@ -371,7 +384,7 @@ struct s_input_type               // 0x2c bytes
 	void (__stdcall *start)();    // 0x14
 	long (__fastcall *open)(s_input *);        // 0x18
 	void (__fastcall *close)(s_input *);       // 0x1c
-	void (__stdcall *removed)();               // 0x20
+	void (__fastcall *removed)(s_input *);     // 0x20
 	void (__fastcall *new_data)(s_input *);    // 0x24
 	dword flags;                  // 0x28
 };
@@ -379,7 +392,15 @@ struct s_input_type               // 0x2c bytes
 struct s_input_device             // 0x16 bytes
 {
 	c_node *node;                 // 0x0
-	byte flags;                   // 0x4: 1 used, 2 removed, 8 ready, high half: errors
+	union
+	{
+		byte flags;               // 0x4: 1 used, 2 removed, 8 ready
+		struct
+		{
+			byte unknown_flags : 4;
+			byte errors : 4;      // failed polls in a row
+		};
+	};
 	byte interface_number;        // 0x5
 	byte in_packet;               // 0x6
 	byte out_packet;              // 0x7
@@ -404,7 +425,7 @@ struct s_input                    // 0xab bytes: an open input device
 	byte report[2];               // 0x32
 	byte report_data[30];         // 0x34
 	s_request request;            // 0x52
-	byte close_request[0x1c];     // 0x82
+	s_close_request close_request;    // 0x82
 	KEVENT *closed;               // 0x9e
 	byte flags;                   // 0xa2: 1 being closed, 2 control endpoint open, 4 closing, 8 polls by itself, 0x10 new data
 	s_input_type *type;           // 0xa3
@@ -412,12 +433,18 @@ struct s_input                    // 0xab bytes: an open input device
 };
 #pragma pack(pop)
 
+struct s_state                    // what the caller gets of an input device
+{
+	dword packet;                 // 0x0
+	byte data[30];                // 0x4
+};
+
 struct s_feedback                 // sent to an input device
 {
 	dword status;                 // 0x0
 	void *event;                  // 0x4
 	s_input *input;               // 0x8
-	void *event_object;           // 0xc
+	KEVENT *event_object;         // 0xc
 	s_request request;            // 0x10
 	byte report[2];               // 0x40
 	byte data[1];                 // 0x42
@@ -487,7 +514,7 @@ struct s_unit                     // 0x170 bytes: the extension of a memory unit
 	dword unknown_b4;
 	s_request request;            // 0xb8
 	byte unknown_e8[0x110 - 0xe8];
-	byte close_request[0x1c];     // 0x110
+	s_close_request close_request;    // 0x110
 	KEVENT closed;                // 0x12c
 	dword unknown_13c;
 	DISK_GEOMETRY geometry;       // 0x140
@@ -514,13 +541,9 @@ struct s_io_stack                 // the current stack location of an IRP
 #define STACK(irp) ((s_io_stack *)(irp)->Tail.Overlay.CurrentStackLocation)
 
 // the kernel's own function is not used for this
-__forceinline void init_event(KEVENT *event, byte type, long state)
-{
-	event->Header.Type = type;
-	event->Header.Size = sizeof(KEVENT) / sizeof(long);
-	event->Header.SignalState = state;
-	InitializeListHead(&event->Header.WaitListHead);
-}
+#define INIT_EVENT(event, type_, state) \
+	((event)->Header.Type = (type_), (event)->Header.Size = sizeof(KEVENT) / sizeof(long), (event)->Header.SignalState = (state), \
+	InitializeListHead(&(event)->Header.WaitListHead))
 
 struct s_unit_globals
 {
@@ -531,6 +554,35 @@ struct s_unit_globals
 };
 extern s_unit_globals data_480fd8;
 
+
+// ---- filling a request
+
+#define SET_OPEN_CONTROL(r) \
+	((r)->size = 0x20, (r)->function = 0x82, (r)->done = 0)
+#define SET_OPEN(r, number_, type_, interval_, packet_size_) \
+	((r)->size = 0x20, (r)->function = 2, (r)->done = 0, (r)->open.number = (number_), (r)->open.type = (type_), \
+	(r)->open.interval = (interval_), (r)->open.packet_size = (packet_size_))
+#define SET_CLOSE_CONTROL(r, done_, context_) \
+	((r)->size = 0x1c, (r)->function = 0xc3, (r)->done = (done_), (r)->context = (context_))
+#define SET_CLOSE(r, endpoint_, done_, context_) \
+	((r)->size = 0x1c, (r)->function = 0x43, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = (endpoint_))
+#define SET_STATE(r, endpoint_, state_) \
+	((r)->size = 0x18, (r)->function = 5, (r)->done = 0, (r)->endpoint = (endpoint_), (r)->state = (state_))
+#define SET_INTERRUPT(r, endpoint_, buffer_, length_, direction_, short_ok_, done_, context_) \
+	((r)->size = 0x28, (r)->function = 0x41, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = (endpoint_), \
+	(r)->buffer = (buffer_), (r)->length = (length_), (r)->direction = (direction_), (r)->short_ok = (short_ok_), (r)->immediate = 0)
+#define SET_CONTROL(r, buffer_, length_, direction_, short_ok_, done_, context_, setup_type_, setup_request_, value_, index_, setup_length_) \
+	((r)->size = 0x30, (r)->function = 0x40, (r)->done = (done_), (r)->context = (context_), (r)->endpoint = 0, \
+	(r)->buffer = (buffer_), (r)->length = (length_), (r)->direction = (direction_), (r)->short_ok = (short_ok_), (r)->immediate = 0, \
+	(r)->setup.type = (setup_type_), (r)->setup.request = (setup_request_), (r)->setup.value = (value_), (r)->setup.index = (index_), \
+	(r)->setup.length = (setup_length_))
+
+__forceinline void start_timer(KTIMER *timer, int64 time, KDPC *dpc)
+{
+	LARGE_INTEGER due;
+	due.QuadPart = time;
+	KeSetTimer(timer, due, dpc);
+}
 
 extern c_nodes data_484090;
 
@@ -556,6 +608,9 @@ long __stdcall function_40b149(long status);
 long __stdcall function_40b1b7(long status);
 word __stdcall function_40b054(word size, byte kind, byte low_speed);
 s_driver *__stdcall function_40b09d(dword kind);
+s_input_type *__fastcall function_409800(byte id, byte *index);
+dword __fastcall function_40a8f2(s_input *input, s_feedback *feedback);
+
 void __stdcall function_40a4e6(s_request *request, void *event);
 dword __stdcall function_40b656(dword value);
 void __stdcall function_40b710();
@@ -569,4 +624,9 @@ extern s_driver *data_4086d4[];   // the drivers of the classes, collected by th
 extern s_driver *data_4086ec[];
 extern s_input_type *data_4086c4[];
 extern s_input_type *data_4086cc[];
+extern word data_483fe8;          // number of input devices
+extern word data_483fea;          // how many are used
+extern s_input_device *data_483fec;
+extern s_input *data_483ff0;      // free ones
+extern KTIMER data_484040;
 extern byte data_4086f0;

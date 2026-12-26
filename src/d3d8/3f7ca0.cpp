@@ -1,0 +1,574 @@
+// Direct3D: copying rectangles, textures and palettes, visibility tests, tiles, scissors, keeping the picture over a restart, queries, saving the state.
+// @flags /O2 /Ob1 /Gz
+#include "d3d8_lib.h"
+#include <xboxkrnl/xboxkrnl.h>
+#undef min
+#undef max
+
+struct s_report              // written by the graphics chip at the end of a visibility test
+{
+	dword time_low, time_high;
+	dword pixels;
+	dword status;            // 0xffffffff until then
+};
+
+extern dword data_408630, data_408638, data_40863c, data_408640;
+
+extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
+dword __stdcall function_3f7660(const s_surface *surface);
+push_dword *__stdcall function_3f6b70(push_dword *push, const dword *program, dword count);
+void __stdcall function_3face0(s_device *device);
+void __stdcall function_400fa0();
+void __stdcall function_3f5f30(dword stage, dword type, dword value);
+void __stdcall function_3fa3d0(dword mode);
+dword __stdcall function_3fd780(dword format);
+dword __stdcall function_3fde00(dword width, dword height, dword a, dword b, dword format, dword c, dword d, dword e, dword *out_size, dword *out_format);
+void __stdcall function_3fe67f(s_miniport *miniport, dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
+void __stdcall function_3fe86a(s_miniport *miniport, dword index, dword offset);
+void __stdcall function_3fea5b(s_miniport *miniport);
+
+__forceinline void touch_resource(s_device *device, s_surface *surface)
+{
+	s_resource *resource = surface;
+	if (surface->parent != 0)
+		resource = surface->parent;
+	resource->lock = device->time;
+}
+
+void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles, dword count, s_surface *target, const s_point *points)
+{
+	int format = source->format_code();
+	byte properties = data_403a50[format];
+	dword bytes = (properties >> 3) & 7;
+	dword source_pitch = function_3f7600(source);
+	dword target_pitch = function_3f7600(target);
+	dword whole;
+	if ((properties & 1) || format == 0xc || format > 0xd && format <= 0xf)
+		whole = 1;
+	else
+		whole = 0;
+	s_device *device = data_407488;
+	dword color_format = device->field_192c[0];
+	if (count == 0)
+		count = 1;
+	dword width, height;
+	if (whole)
+	{
+		dword size = function_3f7660(source);
+		if (size <= 0x1fc0)
+		{
+			source_pitch = (size + 0x3f) & ~0x3f;
+			target_pitch = source_pitch;
+			width = size;
+			height = 1;
+		}
+		else
+		{
+			target_pitch = 0x1000;
+			height = size >> 12;
+			source_pitch = 0x1000;
+			width = 0x1000;
+		}
+		if (color_format == 0)
+			bytes = 1;
+		else
+			width /= bytes;
+	}
+	if (color_format == 0)
+	{
+		switch (bytes)
+		{
+		case 1:
+			color_format = 1;
+			break;
+		case 2:
+			color_format = 4;
+			break;
+		default:
+			color_format = 10;
+			break;
+		}
+	}
+	push_dword *push = begin_push(device);
+	push_2(push, 0x86308, source->data, target->data);
+	push_2(push + 3, 0x86300, color_format, target_pitch << 16 | source_pitch & 0xffff);
+	device->put = push + 6;
+	do
+	{
+		s_rectangle one_rectangle[1];
+		s_point one_point[1];
+		dword part = count > 1 ? 1 : count;
+		count -= part;
+		s_rectangle *from;
+		if (rectangles != 0)
+		{
+			from = (s_rectangle *)rectangles;
+			rectangles++;
+		}
+		else
+		{
+			for (dword i = 0; i < part; i++)
+			{
+				one_rectangle[i].top = 0;
+				one_rectangle[i].bottom = source->height();
+				one_rectangle[i].left = 0;
+				one_rectangle[i].right = source->width();
+			}
+			from = one_rectangle;
+		}
+		const s_point *to;
+		if (points != 0)
+		{
+			to = points;
+			points++;
+		}
+		else
+		{
+			for (dword i = 0; i < part; i++)
+			{
+				one_point[i].x = from[i].left;
+				one_point[i].y = from[i].top;
+			}
+			to = one_point;
+		}
+		if (whole)
+		{
+			for (dword i = 0; i < part; i++)
+			{
+				from[i].left = 0;
+				from[i].top = 0;
+				from[i].right = width;
+				from[i].bottom = height;
+			}
+		}
+		s_device *device = data_407488;
+		for (dword i = 0; i < part; i++)
+		{
+			push_dword *push = begin_push(device);
+			push_3(push, 0xc4300, from[i].top << 16 | from[i].left & 0xffff, to[i].y << 16 | to[i].x & 0xffff,
+				(from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff);
+			device->put = push + 4;
+		}
+	}
+	while (count != 0);
+	touch_resource(device, source);
+	touch_resource(device, target);
+}
+
+void __stdcall function_3f8320(dword stage, s_surface *texture)
+{
+	s_device *device = data_407488;
+	s_resource *old = device->textures[stage];
+	if (old != 0)
+	{
+		old->lock = device->time;
+		release_internal_reference(old);
+	}
+	device->textures[stage] = texture;
+	if (texture == 0)
+	{
+		push_dword *push = begin_push(device);
+		push_1(push, 0x41b0c + stage * 64, 0);
+		device->put = push + 2;
+		device->field_c[stage] = 0x80000000;
+		data_407490 |= 0x4800;
+		return;
+	}
+	texture->common += 0x80000;
+	push_dword *push = begin_push(device);
+	push_2(push, 0x81b00 + stage * 64, texture->data, texture->format);
+	push += 3;
+	dword size = texture->size;
+	if (size != 0)
+	{
+		dword width = (size & 0xfff) + 1;
+		dword height = ((size >> 12) & 0xfff) + 1;
+		dword pitch = ((size >> 24) + 1) << 6;
+		push_1(push, 0x41b10 + stage * 64, pitch << 16);
+		push_1(push + 2, 0x41b1c + stage * 64, width << 16 | height);
+		push += 4;
+	}
+	dword format = texture->format & 0x20f4;
+	if (device->field_c[stage] != format)
+	{
+		if (format & 0x2000)
+		{
+			dword code = texture->format & 0xff00;
+			format &= ~0x2000;
+			if (code >= 0x2a00 && code <= 0x3100)
+				format |= 0x40000000;
+		}
+		data_407490 |= 0x4000;
+		device->field_c[stage] = format;
+		if (old == 0)
+		{
+			push_1(push, 0x41b0c + stage * 64, device->field_774[stage]);
+			push += 2;
+			data_407490 |= 0x800;
+		}
+	}
+	device->put = push;
+}
+
+void __stdcall function_3f84d0(dword stage, s_resource *palette)
+{
+	s_device *device = data_407488;
+	if (device->palettes[stage] != 0)
+	{
+		device->palettes[stage]->lock = device->time;
+		release_internal_reference(device->palettes[stage]);
+	}
+	device->palettes[stage] = palette;
+	if (palette != 0)
+	{
+		palette->common += 0x80000;
+		dword size = palette->common >> 28;
+		push_dword *push = begin_push(device);
+		push_1(push, 0x41b20 + stage * 64, palette->data | size);
+		device->put = push + 2;
+	}
+}
+
+s_report *__stdcall function_3f8570(dword index)
+{
+	s_device *device = data_407488;
+	dword block = index >> 8;
+	if (device->reports[block] == 0)
+	{
+		device->reports[block] = (s_report *)XMemAllocDefault(0x1000, 0xa1800000);
+		if (device->reports[block] == 0)
+			return 0;
+	}
+	s_report *report = &device->reports[block][index & 0xff];
+	if (!(device->flags & 4))
+		report->status = 0xffffffff;
+	return report;
+}
+
+HRESULT __stdcall function_3f85d0(dword index)
+{
+	s_report *report = function_3f8570(index);
+	if (report == 0)
+		return 0x8007000e;
+	s_device *device = data_407488;
+	report->time_low = device->time;
+	push_dword *push = begin_push(device);
+	push_2(push, 0x817cc, 0, (dword)report & 0xfffffff | 0x1000000);
+	device->put = push + 3;
+	return 0;
+}
+
+HRESULT __stdcall function_3f8630(dword index, dword *pixels, dword *time)
+{
+	s_device *device = data_407488;
+	s_report *report = &device->reports[index >> 8][index & 0xff];
+	if (report->status == 0xffffffff)
+	{
+		if (report->time_low == device->time)
+			function_3fa680(0);
+		return 0x88760828;
+	}
+	*pixels = report->pixels;
+	if (time != 0)
+	{
+		time[0] = report->time_low;
+		time[1] = report->time_high;
+	}
+	return 0;
+}
+
+void __stdcall function_3f8690(dword index, const s_tile *tile)
+{
+	s_device *device = data_407488;
+	if (tile != 0 && tile->memory != 0)
+	{
+		s_tile copy = *tile;
+		if ((int)copy.flags >= 0)
+		{
+			copy.depth_offset = 0;
+			copy.depth_start = 0;
+		}
+		device->tiles[index] = copy;
+		function_3fe67f(&data_407488->miniport, index, copy.memory & 0xfffffff, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
+	}
+	else
+	{
+		function_3fe86a(&device->miniport, index, device->tiles[index].depth_offset);
+		memset(&device->tiles[index], 0, sizeof(s_tile));
+	}
+}
+
+void __stdcall function_3f8760(dword count, dword exclusive, const s_rectangle *rectangles)
+{
+	s_device *device = data_407488;
+	float scale_x = device->field_95c;
+	float scale_y = device->field_960;
+	push_dword *push = begin_push(device);
+	if (count == 0 || count == 1 && exclusive == 0)
+	{
+		dword x, y, width, height;
+		if (count == 0)
+		{
+			x = function_3fcf00((float)device->viewport_x * scale_x + 0.5f);
+			y = function_3fcf00((float)device->viewport_y * scale_y + 0.5f);
+			width = function_3fcf00((float)device->viewport_width * scale_x + 0.5f);
+			height = function_3fcf00((float)device->viewport_height * scale_y + 0.5f);
+		}
+		else
+		{
+			x = function_3fcf00((float)rectangles->left * scale_x + 0.5f);
+			y = function_3fcf00((float)rectangles->top * scale_y + 0.5f);
+			width = function_3fcf00((float)rectangles->right * scale_x + 0.5f) - x;
+			height = function_3fcf00((float)rectangles->bottom * scale_y + 0.5f) - y;
+		}
+		push_2(push, 0x80200, width << 16 | x, height << 16 | y);
+		push_1(push + 3, 0x402b4, 0);
+		push_1(push + 5, 0x402c0, device->field_954 << 16);
+		push_1(push + 7, 0x402e0, device->field_958 << 16);
+		push += 9;
+	}
+	else
+	{
+		push_2(push, 0x80200, device->field_954 << 16, device->field_958 << 16);
+		push_1(push + 3, 0x402b4, exclusive);
+		push += 5;
+		for (dword i = 0; i < count; i++)
+		{
+			float low = (float)rectangles[i].left * scale_x;
+			float high = (float)rectangles[i].right * scale_x;
+			dword last = function_3fcf00(high + 0.5f) - 1;
+			push_1(push, 0x402c0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
+			low = (float)rectangles[i].top * scale_y;
+			high = (float)rectangles[i].bottom * scale_y;
+			last = function_3fcf00(high + 0.5f) - 1;
+			push_1(push + 2, 0x402e0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
+			push += 4;
+		}
+	}
+	device->put = push;
+	memcpy(device->scissors, rectangles, count * sizeof(s_rectangle));
+	device->scissor_count = count;
+	device->scissors_exclusive = exclusive;
+}
+
+// a surface header and its picture in one piece of contiguous memory
+s_surface *__stdcall function_3f8a50(dword width, dword height, dword format)
+{
+	dword size = function_3fde00(width, height, 1, 1, format, 0, 0, 0, &height, &width);
+	s_surface *surface = (s_surface *)MmAllocateContiguousMemoryEx(size + 0x40, 0, 0x7ffffff, 0x40, 0x404);
+	if (surface == 0)
+		return 0;
+	surface->data = (dword)((byte *)surface + 0x40) & 0xfffffff;
+	surface->common = 0x81050001;
+	surface->format = height;
+	surface->size = width;
+	surface->parent = 0;
+	surface->lock = 0;
+	return surface;
+}
+
+// leaves the picture on the screen for the next program
+HRESULT __stdcall function_3f8ad0()
+{
+	s_device *device = data_407488;
+	void *saved = AvGetSavedDataAddress();
+	if (saved != 0)
+	{
+		MmFreeContiguousMemory(saved);
+		AvSetSavedDataAddress(0);
+	}
+	if (device->field_938 == 0)
+		return 0x80004005;
+	s_miniport *miniport = &device->miniport;
+	while (((volatile dword *)miniport)[(miniport->flip_count & 1) * 3 + 0x5d] != 0)
+		;
+	s_surface *surface = device->front_buffer;
+	dword format = surface->format_code();
+	s_surface *copy = function_3f8a50(surface->width(), surface->height(), format);
+	if (copy == 0)
+		return 0x80004005;
+	function_3f7ca0(surface, 0, 0, copy, 0);
+	function_3fa970(data_407488->time, 2);
+	void *registers = miniport->registers;
+	dword mode = device->miniport.display_mode;
+	dword step = 0;
+	format = function_3fd780(format);
+	do
+		step = AvSetDisplayMode(registers, step, mode, format, function_3f7600(copy), copy->data);
+	while (step != 0);
+	data_408640 = 0;
+	data_40863c = 0;
+	function_3fea5b(miniport);
+	MmPersistContiguousMemory(copy, MmQueryAllocationSize(copy), 1);
+	AvSetSavedDataAddress(copy);
+	return 0;
+}
+
+void __stdcall function_3f8c30(dword value)
+{
+	s_device *device = data_407488;
+	if (data_408640 != 0 && data_408638 == value)
+		return;
+	AvSendTVEncoderOption(device->miniport.registers, 0xb, value, 0);
+	data_408640 = 1;
+	data_408638 = value;
+}
+
+void __stdcall function_3f8c70(dword enable)
+{
+	s_device *device = data_407488;
+	if (data_40863c != 0 && data_408630 == (enable != 0))
+		return;
+	AvSendTVEncoderOption(device->miniport.registers, 0xe, enable, 0);
+	data_40863c = 1;
+	data_408630 = enable != 0;
+}
+
+void __stdcall function_3f8cc0(const dword *pattern)
+{
+	s_device *device = data_407488;
+	push_dword *push = begin_push(device);
+	if (!(device->flags & 0x10))
+		memcpy(device->stipple, pattern, sizeof(device->stipple));
+	push[0] = 0x801480;
+	memcpy((dword *)push + 1, pattern, 32 * 4);
+	device->put = push + 33;
+}
+
+struct s_gamma { byte values[0x300]; };
+
+// answers questions about the device by number
+HRESULT __cdecl function_3f8d20(dword question, dword *answer)
+{
+	s_device *device = data_407488;
+	dword kind = question & 0xff000000;
+	if (kind == 0x89000000)
+	{
+		*answer = data_407498[question & 0xffffff];
+		return 0;
+	}
+	if (kind == 0x8a000000)
+	{
+		dword stage = (question >> 8) & 0xffff;
+		dword type = question & 0xff;
+		if (stage >= 4 || type >= 32)
+			return 0x80070057;
+		*answer = data_404dd0[stage][type];
+		return 0;
+	}
+	if (kind == 0x8b000000)
+	{
+		dword stage = question & 0xff;
+		if (stage >= 4)
+			return 0x80070057;
+		s_resource *palette = device->palettes[stage];
+		if (palette == 0)
+			return 0x80070057;
+		int size = palette->common >> 30;
+		if (size > 3)
+			return 0x80070057;
+		dword count = 1 << (8 - size);
+		answer[0] = count;
+		memcpy(answer + 1, (const void *)(palette->data | 0x80000000), count * 4);
+		return 0;
+	}
+	switch (question)
+	{
+	case 0x87000001:
+		function_3face0(device);
+		return 0;
+	case 0x88000001:
+		*answer = (dword)device->front_buffer;
+		return 0;
+	case 0x88000002:
+		*answer = (dword)device->back_buffer;
+		return 0;
+	case 0x88000003:
+		*answer = device->field_1a1c;
+		return 0;
+	case 0x88000004:
+		*answer = (dword)device->depth_buffer;
+		return 0;
+	case 0x88000005:
+	case 0x88000006:
+	case 0x88000007:
+	case 0x88000008:
+		*answer = (dword)device->textures[question - 0x88000005];
+		return 0;
+	case 0x88000009:
+	case 0x8800000a:
+	case 0x8800000b:
+	case 0x8800000c:
+	case 0x8800000d:
+	case 0x8800000e:
+	case 0x8800000f:
+	case 0x88000010:
+		*(s_tile *)answer = device->tiles[question - 0x88000009];
+		return 0;
+	case 0x88000011:
+		*(s_gamma *)answer = *(const s_gamma *)device->miniport.gamma[device->miniport.gamma_index];
+		return 0;
+	case 0x88000012:
+		*answer = (dword)device->put;
+		return 0;
+	case 0x88000013:
+		*answer = (dword)device->render_target;
+		return 0;
+	case 0x88000014:
+		*answer = device->field_1c1c;
+		return 0;
+	}
+	return 0x80070057;
+}
+
+struct s_setting { int number; dword value; };
+
+extern const s_setting data_403f90[20];
+extern const s_setting data_403f38[11];
+extern const dword data_404030[8];
+
+// the states for drawing the library's own rectangles
+void __stdcall function_3f8f60()
+{
+	s_device *device = data_407488;
+	for (dword i = 0; i < 20; i++)
+	{
+		int state = data_403f90[i].number;
+		dword value = data_403f90[i].value;
+		if (state < 92 && (data_407488->flags & 0x10) || data_407498[state] != value)
+			set_render_state(state, value);
+	}
+	for (dword i = 0; i < 11; i++)
+	{
+		if (data_404dd0[0][data_403f38[i].number] != data_403f38[i].value)
+			function_3f5f30(0, data_403f38[i].number, data_403f38[i].value);
+	}
+	function_3fa3d0(0);
+	dword factor = data_407498[126];
+	if (factor != data_404dd0[0][4])
+	{
+		data_407490 |= 1;
+		data_404dd0[0][4] = factor;
+	}
+	if (factor != data_404dd0[0][3])
+	{
+		data_407490 |= 1;
+		data_404dd0[0][3] = factor;
+	}
+	if (data_404dd0[1][12] != 1)
+	{
+		data_407490 |= 0x800;
+		data_404dd0[1][12] = 1;
+	}
+	function_400fa0();
+	{
+		s_device *device = data_407488;
+		push_dword *push = begin_push(device);
+		push_1(push, 0x41e9c, 0);
+		device->put = function_3f6b70(push + 2, data_404030, 8);
+	}
+	push_dword *push = begin_push(device);
+	push_2(push, 0x81e94, 6, 0);
+	push_1(push + 3, 0x41ea0, 0);
+	device->put = push_two(push + 5, 0x80394, 0.0f, 16777215.0f);
+}

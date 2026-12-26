@@ -62,6 +62,31 @@ struct s_registers          // the graphics chip
 	volatile dword field_400b10;
 };
 
+struct s_flip { volatile dword pending; dword field_4, field_8; };
+
+struct s_miniport           // the display side of the driver
+{
+	s_registers *registers;
+	dword field_4;
+	dword display_mode;
+	byte unknown_c[0x174 - 0xc];
+	s_flip flips[2];
+	byte unknown_18c[0x1a4 - 0x18c];
+	dword event_1a4[4];
+	byte unknown_1b4[8];
+	dword flip_count;
+	byte unknown_1c0[0x1dc - 0x1c0];
+	byte gamma[2][0x300];
+	byte unknown_7dc[8];
+	dword gamma_index;
+	byte unknown_7e8[0x800 - 0x7e8];
+};
+
+struct s_tile { dword flags; dword memory; dword size, pitch, depth_start, depth_offset; };
+
+struct s_rectangle { long left, top, right, bottom; };
+struct s_point { long x, y; };
+
 struct s_device
 {
 	push_dword *put;             // next free dword of the push buffer
@@ -89,14 +114,15 @@ struct s_device
 	dword recorded;
 	dword field_76c;
 	dword *field_770;
-	dword unknown_774[4];
+	dword field_774[4];
 	dword field_784;
 	dword unknown_788[2];
 	dword field_790;
 	s_shader *vertex_shader;
 	dword vertex_shader_handle;
 	dword field_79c;
-	byte unknown_7a0[0x934 - 0x7a0];
+	byte unknown_7a0[0x7d4 - 0x7a0];
+	struct s_report *reports[88];
 	s_registers *registers;
 	dword field_938;
 	float field_93c;
@@ -131,12 +157,14 @@ struct s_device
 	float field_efc;
 	byte unknown_f00[0xf88 - 0xf00];
 	s_resource *textures[4];
-	byte unknown_f98[0x10a8 - 0xf98];
+	s_resource *palettes[4];
+	byte unknown_fa8[0x10a8 - 0xfa8];
 	dword program[136][4];       // a copy of the vertex programs
 	dword field_1928;
 	dword field_192c[8];
 	dword field_194c[8];
-	byte unknown_196c[0x19fc - 0x196c];
+	byte unknown_196c[0x197c - 0x196c];
+	dword stipple[32];
 	void (__cdecl *callback)(dword);
 	dword callback_time;
 	s_surface *render_target;
@@ -147,21 +175,21 @@ struct s_device
 	s_surface *front_buffer;
 	dword field_1a1c;
 	s_surface *field_1a20;
-	byte unknown_1a24[0x1c08 - 0x1a24];
+	byte unknown_1a24[0x1ac0 - 0x1a24];
+	s_tile tiles[8];
+	s_rectangle scissors[8];
+	dword scissor_count;
+	dword scissors_exclusive;
 	float field_1c08;
 	float field_1c0c;
 	float field_1c10;
 	float field_1c14;
 	byte field_1c18;
-	byte unknown_1c19[7];
+	byte unknown_1c19[3];
+	dword field_1c1c;
 	s_channel *channel;
 	dword field_1c24;
-	s_registers *field_1c28;
-	byte unknown_1c2c[0x1dcc - 0x1c2c];
-	dword event_1dcc[4];
-	byte unknown_1ddc[8];
-	dword field_1de4;
-	byte unknown_1de8[0x2428 - 0x1de8];
+	s_miniport miniport;
 	dword field_2428;
 	dword field_242c;
 	byte unknown_2430[0x2478 - 0x2430];
@@ -306,7 +334,7 @@ __forceinline void push_color(push_dword *push, dword method, float x, float y, 
 __forceinline dword as_dword(float value) { return *(dword *)&value; }
 __forceinline float as_float(dword value) { return *(float *)&value; }
 
-HRESULT __stdcall function_3ff6b1(void *miniport, dword width, dword height, dword a, dword b, dword format, dword pitch);
+HRESULT __stdcall function_3ff6b1(s_miniport *miniport, dword width, dword height, dword a, dword b, dword format, dword pitch);
 dword __stdcall function_3f7600(s_surface *surface);
 void __stdcall function_3f7870(s_surface *target, s_surface *depth);
 void __stdcall function_3f6d50(dword handle, dword address);
@@ -384,4 +412,32 @@ __forceinline push_dword *reserve_push(dword count)
 	if (bytes > size)
 		size = bytes;
 	return function_3faae0(wanted, size);
+}
+
+extern void (__stdcall *const data_403af8[])(dword);      // the render states that have a function of their own, from number 136 on
+extern const dword data_43e640[];     // what each of the states 92 to 135 changes in data_407490
+extern const dword data_43e6f0[];     // the method of each state below 92
+
+__forceinline void set_render_state(int state, dword value)
+{
+	if (state < 92)
+	{
+		function_3f5cf0(data_43e6f0[state], value);
+		data_407498[state] = value;
+	}
+	else if (state < 136)
+	{
+		data_407490 |= data_43e640[state - 92];
+		data_407498[state] = value;
+	}
+	else
+		data_403af8[state - 136](value);
+}
+
+__forceinline push_dword *push_two(push_dword *push, dword method, float a, float b)
+{
+	((dword *)push)[0] = method;
+	((float *)push)[1] = a;
+	((float *)push)[2] = b;
+	return push + 3;
 }

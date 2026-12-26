@@ -712,9 +712,8 @@ HRESULT __stdcall function_3f77c0(const dword *parameters)
 {
 	s_device *device = data_407488;
 	function_3fa970(device->time, 2);
-	dword *miniport = (dword *)&device->field_1c28;
-	volatile dword *flip = &miniport[(device->field_1de4 & 1) * 3 + 0x5d];
-	while (*flip != 0)
+	s_miniport *miniport = &device->miniport;
+	while (((volatile dword *)miniport)[(device->miniport.flip_count & 1) * 3 + 0x5d] != 0)
 		;
 	function_3fc720(device);
 	HRESULT hr = function_3fc930((void *)parameters);

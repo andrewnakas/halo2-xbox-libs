@@ -333,11 +333,6 @@ extern "C" void __cdecl function_3271ca(EHExceptionRecord *record, EHRegistratio
 	const _s_FuncInfo *info, unsigned char recursive, int depth, EHRegistrationNode *marker)
 {
 	unsigned char rethrown = 0;
-	unsigned int current, end;
-	const _s_TryBlockMapEntry *entry;
-	const s_catch *handler;
-	const s_catchable_type *const *type;
-	int handlers, types;
 	int state = node->state;
 	if (state < -1 || state >= info->state_count)
 		_inconsistency();
@@ -355,6 +350,11 @@ extern "C" void __cdecl function_3271ca(EHExceptionRecord *record, EHRegistratio
 	}
 	if (IS_CXX(record))
 	{
+		unsigned int current, end;
+		const _s_TryBlockMapEntry *entry;
+		const s_catch *handler;
+		const s_catchable_type *const *type;
+		int handlers, types;
 		for (entry = _GetRangeOfTrysToCheck(info, depth, state, &current, &end); current < end; current++, entry++)
 		{
 			if (entry->try_low > state || state > entry->try_high)

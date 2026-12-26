@@ -225,7 +225,7 @@ void __stdcall function_3fa970(dword time, dword flags)
 				goto spin;
 		}
 		push_dword *push = fence->push;
-		device->event_1dcc[1] = 0;
+		device->miniport.event_1a4[1] = 0;
 		if (!(flags & 8))
 		{
 			push[4] = 0x40110;
@@ -245,7 +245,7 @@ void __stdcall function_3fa970(dword time, dword flags)
 		}
 		else
 		{
-			while (KeWaitForSingleObject(device->event_1dcc, (KWAIT_REASON)6, 1, 0, 0) != 0)
+			while (KeWaitForSingleObject(device->miniport.event_1a4, (KWAIT_REASON)6, 1, 0, 0) != 0)
 				;
 			return;
 		}
@@ -356,7 +356,7 @@ void __stdcall function_3fac30(s_device *device)
 		device->channel->put = put;
 		device->channel->get = put;
 		*device->gpu_time = device->time - 2;
-		device->field_1de4 = device->field_2478;
+		device->miniport.flip_count = device->field_2478;
 	}
 }
 
@@ -408,7 +408,7 @@ void __stdcall function_3fad50(s_resource *resource)
 
 void __stdcall function_3fade0()
 {
-	s_registers *registers = data_407488->field_1c28;
+	s_registers *registers = data_407488->miniport.registers;
 	__asm sfence
 	registers->field_100410 |= 0x10000;
 	dword value;
@@ -889,27 +889,8 @@ void __stdcall function_3fb910()
 	function_3fb810();
 }
 
-extern void (__stdcall *const data_403af8[])(dword);      // the render states that have a function of their own, from number 136 on
 extern const dword data_404080[];              // the first value of each render state
 extern const byte data_404060[32];             // and of each texture stage state
-extern const dword data_43e640[];
-extern const dword data_43e6f0[];
-
-__forceinline void set_render_state(int state, dword value)
-{
-	if (state < 92)
-	{
-		function_3f5cf0(data_43e6f0[state], value);
-		data_407498[state] = value;
-	}
-	else if (state < 136)
-	{
-		data_407490 |= data_43e640[state - 92];
-		data_407498[state] = value;
-	}
-	else
-		data_403af8[state - 136](value);
-}
 
 __forceinline void clear_texture(dword stage)
 {

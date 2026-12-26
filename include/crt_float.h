@@ -18,7 +18,13 @@ struct s_long_double_10           // the format of the floating point unit
 };
 #pragma pack(pop)
 
-struct s_mantissa { unsigned long part[3]; };   // 96 bits, the lowest first
+union u_long_double               // the same seen in other ways
+{
+	s_long_double number;
+	unsigned long parts[3];
+	unsigned short words[6];
+	unsigned char bytes[12];
+};
 
 struct s_float_text               // from _$I10_OUTPUT
 {
