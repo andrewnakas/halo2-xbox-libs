@@ -710,9 +710,10 @@ extern dword data_387104;         // number of the last mark that went through t
 // waits until the front end has worked off what stands in its queue
 void c_processor::function_37e835()
 {
-	volatile dword *mark = (volatile dword *)data_387280[2].address;
 	dword tries = 100;
-	*mark = ~++data_387104;
+	volatile dword *mark = (volatile dword *)data_387280[2].address;
+	dword *number = &data_387104;
+	*mark = ~++*number;
 	function_384494(1);
 	APU(0x1324) = data_387280[2].physical;
 	APU(0x1334) = data_387104;

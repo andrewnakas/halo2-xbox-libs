@@ -11,7 +11,6 @@ extern "C"
 	dword __stdcall GetCurrentThreadId();
 }
 
-// @symbol ??2@YAPAXI@Z 0x321374
 // @symbol ??3@YAXPAX@Z 0x321379
 // @symbol ??3@YAXPAX0@Z 0x175f40
 void __cdecl operator delete(void *);

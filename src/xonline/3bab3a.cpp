@@ -634,32 +634,34 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 	dword size = 0;
 	s_stats_task *task = 0;
 	dword i, j;
-	for (i = 0; i < count; i++)
+	s_row *row;
+	for (dword k = 0; k < count; k++)
 	{
 		size += sizeof(s_packed_request);
-		for (j = 0; j < rows[i].count; j++)
-			size += data_56b640[rows[i].columns[j].type] + 3;
+		for (dword l = 0; l < rows[k].count; l++)
+			size += data_56b640[rows[k].columns[l].type] + 3;
 	}
 	result = function_3bb4af(0, size, 0x388, event, &task);
 	if (FAILED(result))
 		goto done;
 	dword at = 0;
-	for (i = 0; i < count; i++)
+	row = rows;
+	for (i = 0; i < count; i++, row++)
 	{
 		s_packed_request *request = (s_packed_request *)(task->body + at);
 		request->title_id = title_id;
-		request->id = rows[i].id;
+		request->id = row->id;
 		function_3a389d(request->id);
-		request->board = rows[i].board;
-		request->count = rows[i].count;
+		request->board = row->board;
+		request->count = row->count;
 		at += sizeof(s_packed_request);
-		for (j = 0; j < rows[i].count; j++)
+		for (j = 0; j < row->count; j++)
 		{
 			s_packed_column *packed = (s_packed_column *)(task->body + at);
-			packed->id = rows[i].columns[j].id;
-			packed->type = (byte)rows[i].columns[j].type;
+			packed->id = row->columns[j].id;
+			packed->type = (byte)row->columns[j].type;
 			at += sizeof(s_packed_column);
-			s_column *column = &rows[i].columns[j];
+			s_column *column = &row->columns[j];
 			if (column->id == 0xfffd)
 			{
 				if (column->type == 4)

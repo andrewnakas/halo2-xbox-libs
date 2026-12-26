@@ -333,12 +333,14 @@ HRESULT prvOutputPacketBits(s_wmav_encoder *encoder, byte *packet, dword size, d
 
 void prvSaveInputTimeStamp(s_wmav_encoder *encoder, int64 time)
 {
-	if (time > encoder->time_stamps[encoder->time_stamp_count - 1].time
-		&& (int)encoder->input_count >= encoder->time_stamps[encoder->time_stamp_count - 1].sample + encoder->field_10 * encoder->field_e)
+	word *count = &encoder->time_stamp_count;
+
+	if (time > encoder->time_stamps[*count - 1].time
+		&& (int)encoder->input_count >= encoder->time_stamps[*count - 1].sample + encoder->field_10 * encoder->field_e)
 	{
-		encoder->time_stamps[encoder->time_stamp_count].time = time;
-		encoder->time_stamps[encoder->time_stamp_count].sample = encoder->input_count;
-		encoder->time_stamp_count++;
+		encoder->time_stamps[*count].time = time;
+		encoder->time_stamps[*count].sample = encoder->input_count;
+		(*count)++;
 	}
 }
 

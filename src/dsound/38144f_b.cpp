@@ -50,7 +50,8 @@ void c_hardware_buffer::function_3825a3(dword how)
 		c_irql_lock lock;
 		if (how & 1)
 		{
-			loops = 1;
+			dword *control = &field_14;
+			*control |= 0x2000000;
 			c_buffer_settings *loop = settings;
 			dword start = loop->loop_start;
 			first = function_37f425(start);

@@ -28,6 +28,19 @@ struct s_buffer { dword length; byte *data; };
 struct s_receive { byte unknown_00[0x10]; long socket; byte unknown_14[0x38 - 0x14]; };
 struct s_timer { dword unknown_00[5]; };
 
+struct s_stream                   // who is asked and told about the progress of a request
+{
+	HRESULT (c_client::*failed)(HRESULT result, s_request *);
+	request_step answered;        // 0x4
+	request_step full;            // 0x8
+	request_step more;            // 0xc: 0 when all is there
+	request_notify notify;        // 0x10
+	dword unknown_14;
+	s_task *before;               // 0x18: tasks to wait for before the start, before each block, at the end
+	s_task *block;                // 0x1c
+	s_task *after;                // 0x20
+};
+
 struct s_request                  // the older web request task
 {
 	request_step run;             // 0x0
@@ -61,15 +74,7 @@ struct s_request                  // the older web request task
 	dword used;                   // 0xf0
 	dword head;                   // 0xf4: state of the answer's head
 	byte unknown_f8[0x104 - 0xf8];
-	HRESULT (c_client::*failed)(HRESULT result, s_request *);   // 0x104
-	request_step answered;        // 0x108
-	request_step full;            // 0x10c
-	request_step more;            // 0x110: 0 when all is there
-	request_notify notify;        // 0x114
-	dword unknown_118;
-	s_task *before;               // 0x11c: tasks to wait for before the start, before each block, at the end
-	s_task *block;                // 0x120
-	s_task *after;                // 0x124
+	s_stream stream;              // 0x104
 	long pooled;                  // 0x128
 	s_timer timer;                // 0x12c
 };
@@ -200,7 +205,10 @@ HRESULT c_client::function_3b8d80(s_feedback_task *task)
 {
 	HRESULT result;
 	if (task->request == 0)
-		return 0x1500f0;
+	{
+		result = 0x1500f0;
+		goto done;
+	}
 	result = function_3b065b(task->request);
 	if (result != 0)
 	{
@@ -221,10 +229,11 @@ HRESULT c_client::function_3b8d80(s_feedback_task *task)
 			task->request = 0;
 		}
 		if (FAILED(result))
-			return result;
+			goto done;
 	}
 	if (result != 0x1500f0)
 		result = 0;
+done:
 	return result;
 }
 
@@ -265,7 +274,7 @@ HRESULT c_client::function_3b8e55(s_feedback_task **out, dword size, void *event
 	}
 	(*out)->request = 0;
 	(*out)->status = 0;
-	return result;
+	goto done;
 failed:
 	if (*out != 0)
 	{
@@ -273,6 +282,7 @@ failed:
 			function_3c20d2((*out)->body, 0x37);
 		function_3c20d2(*out, 0x8036);
 	}
+done:
 	return result;
 }
 
@@ -311,16 +321,18 @@ HRESULT c_client::function_3b8efe(long user, s_user_id about, dword kind, const 
 		body->length = 0;
 		if (text->text != 0)
 		{
+			int count = wcslen(text->text) + 1;
 			body->length = (byte)length;
-			WideCharToMultiByte(65001, 0, text->text, wcslen(text->text) + 1, body->text, length, 0, 0);
+			WideCharToMultiByte(65001, 0, text->text, count, body->text, length, 0, 0);
 		}
 		dword reply_size = 0x9c;
 		result = function_3ba54a(8, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, task->body, size, 30000, event, 0, &task->request);
 	}
-	if (FAILED(result))
-		goto failed;
-	*out = task;
-	goto done;
+	if (SUCCEEDED(result))
+	{
+		*out = task;
+		goto done;
+	}
 failed:
 	if (task != 0)
 		function_3b0670(task);
@@ -330,21 +342,21 @@ done:
 
 HRESULT c_client::function_3b9076(s_request *request)
 {
-	HRESULT result = function_3b065b(request->before);
+	HRESULT result = function_3b065b(request->stream.before);
 	if (result == 0)
 		return 0;
 	if (FAILED(result))
 		goto failed;
 	if (result == 0x15ffff)
 	{
-		if (request->after == 0)
+		if (request->stream.after == 0)
 		{
 			request->state = 7;
 			return 0;
 		}
-		if (request->notify != 0)
+		if (request->stream.notify != 0)
 		{
-			result = (this->*request->notify)(2, request, request->after);
+			result = (this->*request->stream.notify)(2, request, request->stream.after);
 			if (FAILED(result))
 				goto failed;
 		}
@@ -382,7 +394,7 @@ HRESULT c_client::function_3b9105(s_request *request)
 
 HRESULT c_client::function_3b9136(s_request *request)
 {
-	HRESULT result = function_3b065b(request->after);
+	HRESULT result = function_3b065b(request->stream.after);
 	if (result != 0)
 	{
 		request->state = 7;
@@ -420,11 +432,12 @@ HRESULT c_client::function_3b91a8(const char *path, const char *headers, dword h
 		goto failed;
 	function_2d61cb(request->event);
 	request->flags |= 0x80000000;
-	if (request->before != 0)
+	s_stream *stream = &request->stream;
+	if (stream->before != 0)
 	{
-		if (request->notify != 0)
+		if (stream->notify != 0)
 		{
-			result = (this->*request->notify)(0, request, request->before);
+			result = (this->*stream->notify)(0, request, stream->before);
 			if (FAILED(result))
 				goto failed;
 		}
@@ -444,18 +457,20 @@ HRESULT c_client::function_3b91a8(const char *path, const char *headers, dword h
 	}
 	request->data.length = request->buffer_size;
 	request->data.data = request->buffer;
+	qword length;
+	length = size;
 	if (request->address != 0)
 	{
 		if (body != 0)
-			result = function_3c1515(request->address, path, request->path_flags, request->buffer, &request->data.length, headers, headers_size, size, request->flags);
+			result = function_3c1515(request->address, path, request->path_flags, request->buffer, &request->data.length, headers, headers_size, length, request->flags);
 		else
 			result = function_3c133c(request->address, path, request->path_flags, request->buffer, &request->data.length, headers, headers_size, field_1c, field_20, field_24, request->flags);
 	}
-	else if (request->before == 0)
+	else if (request->stream.before == 0)
 		result = 0x80070057;
 	if (FAILED(result))
 		goto failed;
-	if (body != 0 && size != 0)
+	if (body != 0 && (dword)length != 0)
 	{
 		dword used = request->data.length;
 		request->data.length = used + size;
@@ -520,7 +535,7 @@ HRESULT c_client::function_3b9441(s_request *request)
 		return 0;
 	if (FAILED(result))
 	{
-		if (request->failed != 0 && (this->*request->failed)(result, request) == 0x15fffe)
+		if (request->stream.failed != 0 && (this->*request->stream.failed)(result, request) == 0x15fffe)
 		{
 			result = function_3c1ef3(request);
 			if (FAILED(result))
@@ -589,7 +604,7 @@ HRESULT c_client::function_3b958e(s_request *request)
 			goto failed;
 		if (body != 0)
 		{
-			result = (this->*request->answered)(request);
+			result = (this->*request->stream.answered)(request);
 			if (FAILED(result))
 				goto failed;
 			if (result == 0x15fffe)
@@ -617,16 +632,16 @@ HRESULT c_client::function_3b958e(s_request *request)
 		result = 0x80072746;
 	if (FAILED(result))
 		goto failed;
-	result = (this->*request->more)(request);
+	result = (this->*request->stream.more)(request);
 	if (FAILED(result))
 		goto failed;
 	if (result == 0)
 	{
-		if (request->after != 0)
+		if (request->stream.after != 0)
 		{
-			if (request->notify != 0)
+			if (request->stream.notify != 0)
 			{
-				result = (this->*request->notify)(2, request, request->after);
+				result = (this->*request->stream.notify)(2, request, request->stream.after);
 				if (FAILED(result))
 					goto failed;
 			}
@@ -636,11 +651,11 @@ HRESULT c_client::function_3b958e(s_request *request)
 			request->state = 7;
 		return 0;
 	}
-	if ((this->*request->full)(request) != 0)
+	if ((this->*request->stream.full)(request) != 0)
 	{
-		if (request->notify != 0)
+		if (request->stream.notify != 0)
 		{
-			result = (this->*request->notify)(1, request, request->block);
+			result = (this->*request->stream.notify)(1, request, request->stream.block);
 			if (FAILED(result))
 				goto failed;
 		}

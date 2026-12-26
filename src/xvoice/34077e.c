@@ -48,12 +48,12 @@ void prvUpdatePRNGSeed(word *seed);
 
 void function_34077e(s_wmav_encoder *encoder)
 {
-	int part = encoder->field_e / encoder->field_14;
+	int samples = encoder->field_9244;
 	int superframe = encoder->field_4620;
+	int part = encoder->field_e / encoder->field_14;
 	int first = encoder->field_38;
 	int end = encoder->field_3c;
 	int count = 0;
-	int samples = encoder->field_9244;
 	int i;
 
 	if (encoder->field_24 == 3)
@@ -96,10 +96,10 @@ void function_34077e(s_wmav_encoder *encoder)
 		encoder->superframes[count + 1].field_18 = -2;
 		if (encoder->superframes[count].field_c + encoder->superframes[count].field_4 > encoder->field_4740)
 			encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
-		if (encoder->superframes[count].field_c != 0)
-			count++;
-		else
+		if (encoder->superframes[count].field_c == 0)
 			encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
+		else
+			count = count + 1;
 		encoder->superframes[count].type = 1;
 		encoder->superframes[count].field_10 = -1;
 		encoder->superframes[count].field_14 = 0;
@@ -242,14 +242,14 @@ HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)
 
 void prvExEBlockInitExE(s_wmav_memory *memory, short order)
 {
-	int i;
+	short i;
 
 	float_clear_WMSP(memory->field_cdc, 48);
 	float_clear_WMSP(memory->excitation, 0x1a0);
 	float_clear_WMSP(memory->field_c5c, 16);
 	float_clear_WMSP(memory->field_c9c, 16);
-	for (i = 1; i <= 16; i++)
-		memory->field_d9c[i - 1] = memory->field_ddc[i - 1] = (float)i / (order + 1) * 0.5f;
+	for (i = 0; i < 16; i++)
+		memory->field_d9c[i] = memory->field_ddc[i] = (float)(i + 1) / (order + 1) * 0.5f;
 	float_clear_WMSP(memory->field_c1c, 16);
 	float_clear_WMSP(memory->post_filter, 0x307);
 	memory->field_1124 = 0.0f;
@@ -541,12 +541,8 @@ HRESULT prvExcitationEncoding(s_wmav_encoder *encoder, int superframe)
 	HRESULT result;
 
 	if (encoder->samples_per_second == 8000)
-	{
-		int j;
-
-		for (j = 1; j <= 3; j++)
-			searches[j - 1] = &state[j];
-	}
+		for (k = 0; k < 3; k++)
+			searches[k] = &state[k + 1];
 	else
 		searches[0] = searches[1] = searches[2] = state;
 	encoder->field_327c = 0;

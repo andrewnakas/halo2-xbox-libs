@@ -673,7 +673,7 @@ void c_communicator::function_4109de()
 	KfLowerIrql(irql);
 }
 
-struct s_isochronous_result { dword condition; dword count; word status[8]; };
+struct s_isochronous_result { dword condition; dword count; volatile word status[8]; };
 
 void __stdcall function_410c10(void *result_, void *context)
 {
@@ -693,11 +693,12 @@ void __stdcall function_410c10(void *result_, void *context)
 			long size = stream->frame_size;
 			if (period && transfer->phase + i == period)
 				size += 2;
-			if ((result->status[i] & 0xf000) == 0x9000)
+			word status = result->status[i];
+			if ((status & 0xf000) == 0x9000)
 			{
-				if (result->status[i] & 0xfff)
+				if (status & 0xfff)
 				{
-					dword got = result->status[i] & 0xfff;
+					word got = result->status[i] & 0xfff;
 					size -= got;
 					data += got - 2;
 					word sample = *(word *)data;

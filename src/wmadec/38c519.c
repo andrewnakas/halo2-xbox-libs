@@ -13,6 +13,7 @@ extern dword data_563560;               // 1 = the processor has SSE
 long __stdcall prvInverseQuantizeLowRate_XDS(s_codec *codec, s_channel *channel, long *values);
 long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword size);
 
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define LOG2(r, x) for (r = 0; (dword)(x) >> r > 1; r++)
 
 static __forceinline long round_float(float x)
@@ -139,8 +140,8 @@ void __stdcall function_38c773(s_codec *codec, word *count)
 {
 	s_channel *channel;
 	short i;
-	long n, position, end, limit, moved, left;
-	word dropped;
+	long n, position, end, limit, moved;
+	word dropped, left;
 	long is_partial;
 	float a, b, sine, cosine, x, y;
 
@@ -190,38 +191,36 @@ void __stdcall function_38c773(s_codec *codec, word *count)
 	{
 		channel = &codec->channels[i];
 		position = channel->position;
-		left = codec->field_390 - position;
-		if (left >= dropped)
-			left = dropped;
+		left = (word)MIN(codec->field_390 - position, dropped);
 		end = dropped + position;
 		moved = 0;
 		if (position < codec->field_a0)
 		{
-			limit = end < codec->field_a0 ? end : codec->field_a0;
+			limit = MIN(end, codec->field_a0);
 			moved = limit - position;
 			position += moved;
 		}
 		if (position < codec->field_390)
 		{
-			limit = end < codec->field_390 ? end : codec->field_390;
+			limit = MIN(end, codec->field_390);
 			limit -= position;
 			moved -= limit;
 			position += limit;
 		}
 		if (position < codec->field_394)
 		{
-			limit = end < codec->field_394 ? end : codec->field_394;
+			limit = MIN(end, codec->field_394);
 			moved += position - limit;
 		}
 		channel->spectrum_middle += moved;
-		channel->field_48 += (word)left * codec->channel_count;
+		channel->field_48 += left * codec->channel_count;
 		channel->position += dropped;
 		if (is_partial)
 		{
-			n = codec->field_380 < codec->field_384 ? codec->field_380 : codec->field_384;
+			n = MIN(codec->field_380, codec->field_384);
 			sine = channel->sine;
 			cosine = channel->cosine;
-			switch (n / (word)left)
+			switch (n / left)
 			{
 			case 1:
 				a = 1.0f;
@@ -245,8 +244,8 @@ void __stdcall function_38c773(s_codec *codec, word *count)
 		position = codec->channels[0].position;
 		if (position < codec->field_390)
 		{
-			left = codec->field_390 - position;
-			codec->window += (word)(left < dropped ? left : dropped);
+			left = (word)MIN(codec->field_390 - position, dropped);
+			codec->window += left;
 		}
 	}
 	codec->samples_to_drop -= dropped;
@@ -281,7 +280,9 @@ long __stdcall function_38ca58(s_codec *codec, word *count, short *to, dword siz
 			done = 0x7fff;
 		codec->field_3f8(codec, to, &done, 0);
 		left -= done;
-		if (done != 0 && codec->samples_to_drop != 0)
+		if (done == 0)
+			break;
+		if (codec->samples_to_drop != 0)
 			function_38c4c0(codec, (word *)&done, codec->channel_count, (byte *)to);
 	} while (done == 0 && left != 0);
 	if (codec->status == 3)
@@ -469,8 +470,8 @@ long __stdcall function_38ce6e(s_bit_reader *bits, dword *left)
 		skip = n % 8;
 		bits->packet_header = 0;
 		bits->packet_header = READ_DWORD(bits->data);
-		bits->size -= n >> 3;
 		bits->data += n >> 3;
+		bits->size -= n >> 3;
 		number = bits->number;
 		bits->number = bits->packet_header >> 28;
 		if (bits->is_first == 0)

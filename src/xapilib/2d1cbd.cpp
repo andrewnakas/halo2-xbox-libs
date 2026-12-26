@@ -919,8 +919,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	IO_STATUS_BLOCK io;
 	LARGE_INTEGER offset;
 	BOOL result = FALSE;
-	DWORD count;
-	DWORD left;
+	struct { DWORD count; DWORD left; } copy;
 	HANDLE source = INVALID_HANDLE_VALUE;
 	HANDLE target = INVALID_HANDLE_VALUE;
 	void *buffer = 0;
@@ -931,8 +930,8 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		source = CreateFileA(source_path, 0x80000000, 1, 0, 3, 0, 0);
 		if (source == INVALID_HANDLE_VALUE)
 			goto leave;
-		left = GetFileSize(source, 0);
-		if (left == 0xffffffff)
+		copy.left = GetFileSize(source, 0);
+		if (copy.left == 0xffffffff)
 			goto done;
 		target = CreateFileA(target_path, 0xc0000000, 0, 0, 2, 0, 0);
 		if (target == INVALID_HANDLE_VALUE)
@@ -943,16 +942,16 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 			SetLastError(8);
 			goto done;
 		}
-		while (left != 0)
+		while (copy.left != 0)
 		{
 			DWORD part = 0x4000;
-			if (left < part)
-				part = left;
-			if (!ReadFile(source, buffer, part, &count, 0) || count != part)
+			if (copy.left < part)
+				part = copy.left;
+			if (!ReadFile(source, buffer, part, &copy.count, 0) || copy.count != part)
 				goto done;
-			if (!WriteFile(target, buffer, part, &count, 0))
+			if (!WriteFile(target, buffer, part, &copy.count, 0))
 				goto done;
-			left -= part;
+			copy.left -= part;
 		}
 		CloseHandle(source);
 		source = INVALID_HANDLE_VALUE;

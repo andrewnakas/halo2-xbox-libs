@@ -318,9 +318,10 @@ s_heap_block *c_shared_heap::function_380688(s_heap_block *block, s_heap_block *
 s_pages *c_page_pool::function_3806be(void *data, dword size)
 {
 	c_irql_level level;
-	dword start = (dword)data;
-	dword count = ((start & 0xfff) + size + 0xfff) >> 12;
-	dword base = start & ~0xfff;
+	dword base = (dword)data;
+	dword offset = base & 0xfff;
+	base &= ~0xfff;
+	dword count = (offset + size + 0xfff) >> 12;
 	s_pages *found;
 	level.function_379c90();
 	for (s_pages *range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
@@ -341,6 +342,7 @@ s_pages *c_page_pool::function_3806be(void *data, dword size)
 done:
 	level.function_379cb2();
 	return found;
+	#undef base
 }
 
 void c_page_pool::function_38074d(s_pages *range)

@@ -34,20 +34,21 @@ void prvInsertBits(byte *to, int position, int value, int count)
 	int index = position / 8;
 	int bit = position - index * 8;
 	word mask = 0xff00;
+	int i;
 	byte *at = to + index;
 
 	if (bit > 0)
 		mask >>= bit;
 	*at &= mask;
-	while (--count >= 0)
+	for (i = count - 1; i >= 0; i--)
 	{
-		*at |= (byte)(((1 << count) & value) >> count) << (7 - bit);
+		*at |= (byte)(((1 << i) & value) >> i) << (7 - bit);
 		bit++;
 		if (bit >= 8)
 		{
 			bit = 0;
 			at++;
-			if (count > 0)
+			if (i > 0)
 				*at = 0;
 		}
 	}
@@ -83,13 +84,13 @@ HRESULT prvSetModeBitTable(s_wmav_bits *table, const s_wmav_mode_bits *modes, dw
 	}
 	for (i = 0; i < first; i++)
 	{
-		table[i].field_6 = 0xffff;
+		table[i].field_6 = -1;
 		table[i].field_4 = 0;
 		table[i].bits = 0;
 	}
 	for (i = last; i < data_42aea4; i++)
 	{
-		table[i].field_6 = 0xffff;
+		table[i].field_6 = -1;
 		table[i].field_4 = 0;
 		table[i].bits = 0;
 	}
@@ -103,7 +104,7 @@ HRESULT prvSetModeBitTable(s_wmav_bits *table, const s_wmav_mode_bits *modes, dw
 		}
 		else if (counts[modes[i].field_2] == 3)
 			return WMAV_FAIL;
-		codes[i] = data_42ae70[modes[i].field_2][counts[modes[i].field_2]];
+		codes[i] = ((const word *)data_42ae70)[(word)(counts[modes[i].field_2] + modes[i].field_2 * 3)];
 		counts[modes[i].field_2]++;
 	}
 	memset(counts, 0, sizeof(counts));
@@ -132,7 +133,8 @@ HRESULT prvSetModeBitTable(s_wmav_bits *table, const s_wmav_mode_bits *modes, dw
 void dspLatticeFilterWithPoleZero(const short *in, float *out, float *state, const float *k, const float *v, int count, int order)
 {
 	int i, j;
-	float forward, backward, sum;
+	float forward, backward;
+	double sum;
 
 	for (i = 0; i < count; i++)
 	{
@@ -146,7 +148,8 @@ void dspLatticeFilterWithPoleZero(const short *in, float *out, float *state, con
 			sum += backward * v[j + 1];
 		}
 		state[0] = forward;
-		out[i] = forward * v[0] + sum;
+		sum += forward * v[0];
+		out[i] = sum;
 	}
 }
 
@@ -522,12 +525,15 @@ void fast_convolve(float *out, const float *a, const float *b, short count)
 	short left;
 
 	float_clear_WMSP(out, count);
-	left = count;
-	for (i = 0; i < count; i++)
+	if (count > 0)
 	{
-		if (b[i] != 0.0f)
-			float_muladd(a, b[i], out + i, out + i, left);
-		left--;
+		left = count;
+		for (i = 0; i < count; i++)
+		{
+			if (b[i] != 0.0f)
+				float_muladd(a, b[i], out + i, out + i, left);
+			left--;
+		}
 	}
 }
 
@@ -961,8 +967,8 @@ int prvLibFirFilter(float *to, const float *from, const float *filter, float *hi
 	if (g_SupportSSE1())
 	{
 		samples = count;
-		taps = order;
 		quads = count / 4;
+		taps = order;
 		for (i = 0; i < taps; i++)
 			work[i] = history[taps - 1 - i];
 		memcpy(work + taps, from, samples * sizeof(float));

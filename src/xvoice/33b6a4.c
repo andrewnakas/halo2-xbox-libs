@@ -22,12 +22,14 @@ void wmsCcsFft();
 
 HRESULT prvDecodeSpeechSuperframeState(s_wmav_decoder *decoder, int *stop, dword *samples)
 {
-	HRESULT result;
+	dword *used = &decoder->bits_used;
+	HRESULT result, error;
 
 	*stop = 0;
 	if (decoder->stream.bit_count > 0)
 	{
-		dword position = 0, bits;
+		dword position = 0;
+		dword bits;
 		byte data[4];
 
 		if (decoder->stream.bit_count > 32)
@@ -41,29 +43,36 @@ HRESULT prvDecodeSpeechSuperframeState(s_wmav_decoder *decoder, int *stop, dword
 		if (result == WMAV_FAIL)
 			return WMAV_FAIL;
 		decoder->stream.bit_count -= position;
-		decoder->bits_used = (decoder->stream.size - decoder->stream.left) * 8;
+		*used = (decoder->stream.size - decoder->stream.left) * 8;
 		if (*samples != 0)
 			goto done;
 	}
-	result = prvFakeSpeechDecoder(decoder, decoder->stream.data, &decoder->bits_used, decoder->stream.size * 8, samples);
+	result = prvFakeSpeechDecoder(decoder, decoder->stream.data, used, decoder->stream.size * 8, samples);
 	if (result == WMAV_FAIL)
 		return WMAV_FAIL;
+	error = prvUpdateBitStreamParamByBitsUsed(&decoder->stream, used);
+	if (error != 0)
 	{
-		HRESULT error = prvUpdateBitStreamParamByBitsUsed(&decoder->stream, &decoder->bits_used);
-
-		if (error != 0)
-		{
-			*stop = 1;
-			return error;
-		}
+		*stop = 1;
+		return error;
 	}
 done:
-	if (decoder->bits_used == decoder->stream.size * 8 && *samples == 0)
-		result = WMAV_NEED_DATA;
-	else if (result == 0)
+	if (*used == decoder->stream.size * 8 && *samples == 0)
+	{
+		*stop = 1;
+		return WMAV_NEED_DATA;
+	}
+	if (result == 0)
+	{
 		decoder->field_2c = 0;
-	else if (result == WMAV_NEED_DATA)
-		result = WMAV_NEED_DATA;
+		*stop = 1;
+		return result;
+	}
+	if (result == WMAV_NEED_DATA)
+	{
+		*stop = 1;
+		return WMAV_NEED_DATA;
+	}
 	*stop = 1;
 	return result;
 }

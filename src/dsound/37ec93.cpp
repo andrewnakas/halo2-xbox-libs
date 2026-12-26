@@ -586,12 +586,13 @@ long c_hardware_stream::function_37fa09(dword number)
 void c_hardware_stream::function_37fa70(s_list *list, dword status)
 {
 	c_irql_level level;
-	s_list *entry;
 	s_list *done = &finished;
+	long back = done == list;
+	s_list *entry;
 	level.function_379c90();
-	if (done == list)
+	if (back)
 	{
-		for (;;)
+		while (true)
 		{
 			entry = function_37f3ec(&free, list);
 			level.function_379cb2();
@@ -843,7 +844,8 @@ HRESULT c_hardware_stream::function_37ffa6(const void *in)
 		taken->packet = *packet;
 		taken->position = 0;
 		taken->status = 0x8000000a;
-		lock_packet(&taken->packet);
+		dword *size = &taken->packet.size;
+		MmLockUnlockBufferPages(taken->packet.data, *size, 0);
 		level.function_379c90();
 		list_insert_before(&waiting, &taken->entry);
 		level.function_379cb2();

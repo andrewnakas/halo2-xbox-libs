@@ -130,6 +130,7 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 	s_group *group = &groups[key];
 	if (group->free.first == 0)
 	{
+		// no header left: cut a block into headers
 		long extra_words = group->vector_size - 1;
 		long extra = extra_words * sizeof(dword);
 		long header = sizeof(c_page) + extra;
@@ -146,12 +147,14 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 			if (block != 0)
 			{
 				blocks[block_count++] = block;
+				byte *next = block;
 				for (long i = 0; i < count; i++)
 				{
-					c_page *unused = (c_page *)(block + i * bytes);
+					c_page *unused = (c_page *)next;
 					new (unused) c_page(0, cache, 0, 0, 0);
 					unused->~c_page();
 					unused->new_page_link.insert_32eed0(&group->free);
+					next += bytes;
 				}
 			}
 		}
@@ -160,28 +163,32 @@ c_page *c_new_pages::create_page_32b4c0(c_cache *cache, long size)
 	{
 		void *address;
 		c_cache *parent = cache->parent;
-		page = (c_page *)((byte *)group->free.first - 8);
-		page->new_page_link.remove_32ee80(&group->free);
+		c_page *fresh = (c_page *)((byte *)group->free.first - 8);
+		page = fresh;
+		fresh->new_page_link.remove_32ee80(&group->free);
 		release();
 		if (cache->parent != NO_PARENT && size == -1)
 			address = cache->parent->create_data_page_32e160();
 		else
 		{
-			size = size == -1 ? cache->page_size : size;
+			long alignment = top_cache->page_size;
+			long mask = alignment - 1;
+			if (size == -1)
+				size = cache->page_size;
 			parent = NO_PARENT;
-			address = new_area(top_cache->page_size - 1, size, true);
+			address = new_area(mask, size, true);
 		}
 		claim();
 		if (address != 0)
 		{
 			new (page) c_page(address, cache, size, parent, version += 2);
-			cache->insert_page_32fa40(page);
-			cache->insert_in_find_32f790(page);
-			page->new_page_link.insert_32eed0(cache->parent != NO_PARENT ? &group->internal : &group->external);
+			cache->insert_page_32fa40(fresh);
+			cache->insert_in_find_32f790(fresh);
+			fresh->new_page_link.insert_32eed0(cache->parent == NO_PARENT ? &group->external : &group->internal);
 		}
 		else
 		{
-			page->new_page_link.insert_32eed0(&group->free);
+			fresh->new_page_link.insert_32eed0(&group->free);
 			page = 0;
 		}
 	}

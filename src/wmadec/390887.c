@@ -15,6 +15,8 @@ extern const float data_3a0308[][16], data_3a0348[];
 extern float data_55f560[0x1000];
 extern float data_55f160[0x100];
 
+#define NOISE_SCALE 1.862645149e-9f       // 2^-29
+
 // the number of the highest bit
 #define GET_LOG(log, value) for (log = 0; (dword)(value) >> log > 1; log++)
 
@@ -40,8 +42,8 @@ __forceinline long map_line(long line, long log)
 	return line << (6 - log);
 }
 
-// the next number of a random sequence, -1 to 1
-__forceinline float get_noise(s_codec *codec)
+// the next number of a random sequence
+__forceinline long get_noise(s_codec *codec)
 {
 	long value, noise;
 
@@ -50,7 +52,7 @@ __forceinline float get_noise(s_codec *codec)
 	value += value >> 2;
 	noise = value - codec->last_noise;
 	codec->last_noise = value;
-	return noise * 1.862645149e-9f;
+	return noise;
 }
 
 void __stdcall function_390887(s_codec *codec, s_channel *channel)
@@ -105,7 +107,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	float *to = channel->spectrum;
 	s_block_ratio ratio;
 	long *edges, *old_edges, *edge;
-	long i, band = 0, old_band = 0, noise_band = 0, line = 0, n = 0, log = 0;
+	long i, band = 0, old_band = 0, n = 0, noise_band = 0, line = 0, log = 0;
 	long end, stop, count, next, mapped, position;
 	double gain;
 	float scale, weight;
@@ -120,15 +122,16 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	ratio.bands = codec->band_counts[i];
 	edges = codec->all_band_edges + codec->size_index * 26;
 	function_3901ab(codec, channel, edges, old_edges, ratio);
-	while ((0 << log) >> 6 >= old_edges[old_band + 1])
+	position = (0 << log) >> 6;
+	while (position >= old_edges[old_band + 1])
 		old_band++;
 	while (edges[band + 1] <= 0)
 		band++;
-	if (codec->first_line > 0)
+	if (line < codec->first_line)
 	{
 		gain = codec->gain;
 		for (; line < codec->first_line; line++)
-			to[line] = (float)(get_noise(codec) * codec->field_340 * pow(10.0, (levels[old_band] - largest) * 0.0625f) * gain);
+			to[line] = (float)(codec->field_340 * (get_noise(codec) * NOISE_SCALE) * pow(10.0, (levels[old_band] - largest) * 0.0625f) * gain);
 	}
 	while (line < codec->field_3c4)
 	{
@@ -138,7 +141,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 		end = get_end(old_band, old_edges, ratio.bands, log, codec->field_3c4);
 		scale = function_38c146(codec, channel, old_band);
 		for (; line < end; line++, n++)
-			to[line] = (input[n] + get_noise(codec) * 0.02f) * scale;
+			to[line] = (input[n] + get_noise(codec) * (NOISE_SCALE * 0.02f)) * scale;
 		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 			old_band++;
 		while (line >= edges[band + 1])
@@ -148,7 +151,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	{
 		if (bands[band] == 1)
 		{
-			weight = function_38c0d5(steps[noise_band]) * weights[noise_band];
+			weight = weights[noise_band] * function_38c0d5(steps[noise_band]);
 			edge = &edges[band + 1];
 			stop = *edge < codec->last_line ? *edge : codec->last_line;
 			while (line < stop)
@@ -159,7 +162,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 					old_band++;
 				end = get_end(old_band, old_edges, ratio.bands, log, stop);
 				for (; line < end; line++)
-					to[line] = scale * (get_noise(codec));
+					to[line] = scale * (get_noise(codec) * NOISE_SCALE);
 				if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 					old_band++;
 			}
@@ -176,7 +179,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 				end = *edge;
 			scale = function_38c146(codec, channel, old_band);
 			for (; line < end; line++, n++)
-				to[line] = (input[n] + get_noise(codec) * 0.02f) * scale;
+				to[line] = (input[n] + get_noise(codec) * (NOISE_SCALE * 0.02f)) * scale;
 		}
 		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 			old_band++;
@@ -191,7 +194,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 			old_band--;
 		scale = function_38c146(codec, channel, old_band) * 0.02f;
 		for (; line < count; line++)
-			to[line] = scale * (get_noise(codec));
+			to[line] = scale * (get_noise(codec) * NOISE_SCALE);
 	}
 	return 0;
 }

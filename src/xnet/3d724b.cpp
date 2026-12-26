@@ -123,9 +123,9 @@ void c_stack::function_3d726d(dword *times, long count)
 dword c_stack::function_3d72ec(s_probe_set *set, s_probe_target *target, long up)
 {
 	dword bits;
+	s_probe *probes = target->probes;
 	dword probe_count = set->probe_count;
 	dword *out = set->times;
-	s_probe *probes = target->probes;
 	if (target->through != 0)
 		bits = up ? 0x2f0 : 0x2b0;
 	else
@@ -150,14 +150,15 @@ dword c_stack::function_3d72ec(s_probe_set *set, s_probe_target *target, long up
 	s_probe_group *group = set->groups - 1;
 	dword group_count = 0;
 	dword limit = 0;
-	for (dword i = 0; i < count; i++)
+	for (dword i = 0; i < count; i++, times++)
 	{
-		dword value = *times++;
+		dword value = *times;
 		if (value >= limit)
 		{
-			if (group_count++ > 0)
+			if (group_count > 0)
 				group->value /= group->count;
 			group++;
+			group_count++;
 			group->distance = 0;
 			group->value = value;
 			group->count = 1;
@@ -186,9 +187,10 @@ dword c_stack::function_3d72ec(s_probe_set *set, s_probe_target *target, long up
 			best = groups[i].distance;
 	}
 	dword *to = set->times;
-	for (dword i = 0; i < group_count; i++)
-		if (groups[i].distance == best)
-			*to++ = groups[i].value;
+	group = groups;
+	for (dword i = 0; i < group_count; i++, group++)
+		if (group->distance == best)
+			*to++ = group->value;
 	return function_3d724b(set->times, to - set->times);
 }
 

@@ -354,7 +354,10 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 {
 	HRESULT result;
 	if (task->state == 6)
-		goto nothing;
+	{
+		result = 0x153102;
+		goto done;
+	}
 	if (task->file_state == 1 || task->file_state == 5)
 	{
 		result = function_3b065b(task->file_task);
@@ -366,7 +369,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				task->file_state = 6;
 		}
 		if (FAILED(result))
-			goto finished;
+			goto done;
 	}
 	if (task->logon != 0 && task->state >= 1 && task->state <= 3)
 	{
@@ -377,7 +380,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				task->state = 2;
 		}
 		else if (FAILED(result))
-			goto finished;
+			goto done;
 	}
 	{
 		long again;
@@ -398,13 +401,16 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				query.record = &record;
 				result = function_3c048b(task->file, &query);
 				if (FAILED(result))
-					goto finished;
+					goto done;
 				if (query.found != 0)
 				{
 					qword now;
 					function_3303f3(&now);
 					if (record.next > now)
-						goto nothing;
+					{
+						result = 0x153102;
+						goto done;
+					}
 					task->query.time = record.time;
 					task->known = 1;
 				}
@@ -426,7 +432,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				if (result != 0x153101)
 					goto done;
 				if (!task->known)
-					goto finished;
+					goto done;
 				memset(&query, 0, sizeof(query));
 				task->next_result = 0x153101;
 				memset(&record, 0, sizeof(record));
@@ -436,7 +442,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				function_3c0540(task->file, &query);
 				result = function_3c0452(task->file, task->file_task);
 				if (FAILED(result))
-					goto finished;
+					goto done;
 				task->file_state = 5;
 				task->state = 4;
 				break;
@@ -452,14 +458,10 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 done:
 	if (result != 0)
 	{
-finished:
 		task->result = result;
 		task->state = 5;
 	}
 	return result;
-nothing:
-	result = 0x153102;
-	goto finished;
 }
 
 void c_client::function_3b0f54(s_content_task *task)
@@ -717,7 +719,8 @@ HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
 			{
 				task->service = 0;
 				task->field_3a = 0;
-				task->package.mirror = i + 1;
+				dword *next = &task->package.mirror;
+				*next = i + 1;
 				dword *used = &task->used;
 				*used = task->data_size;
 				task->status = 0;
