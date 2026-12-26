@@ -194,7 +194,7 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 		source = area_source;
 		top_cache = large_caches[large_count - 2];
 		if (external_cache->page_size == top_cache->page_size && is_power_of_two_32ee00(source->get_page_size_329d60())
-			&& source->get_page_size_329d60() >= data_480fcc && top_cache->page_size >= data_480fcc
+			&& source->get_page_size_329d60() >= get_page_size() && top_cache->page_size >= get_page_size()
 			&& is_power_of_two_32ee00(top_cache->page_size) && small_stride > 0 && is_power_of_two_32ee00(small_stride)
 			&& large_stride >= small_stride && is_power_of_two_32ee00(large_stride) && get_shift_32edd0(small_stride, &small_shift)
 			&& get_shift_32edd0(large_stride, &large_shift))
@@ -263,19 +263,22 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 			small_table = (c_cache **)source->new_area_329d80(source->get_page_size_329d60() - 1, small_table_size + large_table_size, false);
 			if (small_table != 0)
 			{
-				long size;
-				for (i = 0, size = small_stride; i < small_entries; i++, size += small_stride)
+				c_cache **current = small_caches;
+				long size = small_stride;
+				for (i = 0; i < small_entries; i++, size += small_stride)
 				{
-					if (size > (*small_caches)->allocation_size)
-						small_caches++;
-					small_table[i] = *small_caches;
+					if (size > (*current)->allocation_size)
+						current++;
+					small_table[i] = *current;
 				}
 				large_table = (c_cache **)((byte *)small_table + small_table_size);
-				for (i = 0, size = large_stride; i < large_entries; i++, size += large_stride)
+				current = large_caches;
+				size = large_stride;
+				for (i = 0; i < large_entries; i++, size += large_stride)
 				{
-					if (size > (*large_caches)->allocation_size)
-						large_caches++;
-					large_table[i] = *large_caches;
+					if (size > (*current)->allocation_size)
+						current++;
+					large_table[i] = *current;
 				}
 				for (i = 0; i < cache_count - 1; i++)
 				{
@@ -287,12 +290,12 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 					{
 						if ((dword)page < smallest_mask)
 							smallest_mask = page - 1;
-						cache->update_32ea10(this, new_pages, top ? NO_PARENT : parent, private_find, public_find);
+						cache->update_32ea10(this, pages, top ? NO_PARENT : parent, private_find, public_find);
 					}
 					else
 						report_failure_32ae60("Parent bucket is invalid", true);
 				}
-				external_cache->update_32ea10(this, new_pages, top_cache, private_find, public_find);
+				external_cache->update_32ea10(this, pages, top_cache, private_find, public_find);
 				new_pages->top_cache = top_cache;
 				private_find->update_masks_32d300(top_cache->allocation_size - 1, smallest_mask);
 				if (public_find != 0)

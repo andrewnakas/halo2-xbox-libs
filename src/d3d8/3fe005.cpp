@@ -114,15 +114,16 @@ int s_miniport::function_3fe254()
 void s_miniport::function_3fe2f3(dword index)
 {
 	s_miniport *miniport = this;
+	byte *gamma = miniport->gamma[index];
 	for (dword i = 0; i < 256; i++)
 	{
-		miniport->gamma[index][i] = (byte)i;
-		miniport->gamma[index][i + 0x100] = (byte)i;
-		miniport->gamma[index][i + 0x200] = (byte)i;
+		gamma[i] = (byte)i;
+		gamma[i + 0x100] = (byte)i;
+		gamma[i + 0x200] = (byte)i;
 	}
 }
 
-void __stdcall function_3fe32d(dword address, dword *kind, dword *base, dword flag)
+void __stdcall function_3fe32d(dword address, dword *base, dword *kind, dword flag)
 {
 	if (flag)
 	{
@@ -148,7 +149,7 @@ int s_miniport::function_3fe374(dword handle, dword kind, dword address, dword l
 	s_registers *registers = miniport->registers;
 	dword base = 0;
 	dword place = 0;
-	function_3fe32d(address, &place, &base, 0);
+	function_3fe32d(address, &base, &place, 0);
 	dword instance = miniport->next_instance++;
 	dword value = base | 3;
 	dword type;
@@ -193,7 +194,7 @@ int s_miniport::function_3fe43d(s_graphics_object *object, s_channel **channel)
 	dword instance = miniport->next_instance;
 	miniport->next_instance = instance + 0x37f;
 	miniport->field_108[1] = instance;
-	miniport->function_4026ce(8, object, 0x80, 0x80);
+	miniport->function_4026ce(8, 0x80, 0x80, object);
 	*channel = (s_channel *)((byte *)miniport->registers + ((miniport->channel_number + 0x80) << 16));
 	return 1;
 }

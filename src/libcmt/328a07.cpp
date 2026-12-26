@@ -81,13 +81,12 @@ extern "C" void __cdecl _ShrMan(unsigned long *fraction, int count)
 	int bits = count % 32;
 	unsigned long mask = ~(-1 << bits);
 	unsigned long carry = 0;
+	volatile unsigned long lost;
 	int i;
 	for (i = 0; i < FRACTION_LONGS; i++)
 	{
-		unsigned long value = fraction[i];
-		unsigned long lost = value & mask;
-		value = (value >> bits) | carry;
-		fraction[i] = value;
+		lost = fraction[i] & mask;
+		fraction[i] = (fraction[i] >> bits) | carry;
 		carry = lost << (32 - bits);
 	}
 	for (i = FRACTION_LONGS - 1; i >= 0; i--)

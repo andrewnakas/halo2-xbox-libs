@@ -999,8 +999,7 @@ dword __stdcall function_389427(s_stream *stream, dword size)
 	size -= 0x18;
 	if (stream->attributes == 0)
 	{
-		list = (s_attribute_list *)malloc(sizeof(s_attribute_list));
-		stream->attributes = list;
+		list = stream->attributes = (s_attribute_list *)malloc(sizeof(s_attribute_list));
 		if (list == 0)
 			return 5;
 		if (READ_HEADER(stream->packet, 2) != 2)

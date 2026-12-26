@@ -622,10 +622,10 @@ void c_stack::function_3d5991(s_packet *packet)
 	if (packet->size < sizeof(s_ip_header))
 		return;
 	s_ip_header *ip = (s_ip_header *)packet->data;
+	dword version = ip->version;
 	dword size = _byteswap_ushort(ip->size);
 	dword source = ip->source.value;
 	dword destination = ip->destination.value;
-	dword version = ip->version;
 	if ((version & 0xf0) != 0x40)
 		return;
 	dword header_size = (version & 0xf) * 4;

@@ -689,97 +689,97 @@ bad:
 		result = 0x8015000a;
 		goto finished;
 	case 0:
-	{
-		s_file *file = &pending->context->files[pending->context->file_count - 1];
-		result = function_3b065b(file->task);
-		if (result == 0)
-			goto done;
-		s_attribute *attribute = &pending->context->attributes.items[file->index].attribute;
-		s_file_info *info = (s_file_info *)(pending->context->data + attribute->offset);
-		if (info->size == 0)
 		{
-			s_send_body *body;
-			if (pending->run != &c_client::function_3a94b5)
-				body = (s_send_body *)(pending->post.data + pending->post.info_size);
-			else
-				body = (s_send_body *)pending->data;
-			s_attributes *attributes = (s_attributes *)&body->users[body->user_count];
-			info = (s_file_info *)((byte *)&attributes->items[attributes->count] + attribute->offset);
-			uploaded = 0;
-			function_3acec8(file->task, 0, 0, &uploaded);
-			info->size = (dword)uploaded;
-			pending->total += uploaded;
-		}
-		else
-			uploaded = info->size;
-		function_3b0670(file->task);
-		file->task = 0;
-		if (FAILED(result))
-			goto finished;
-		pending->context->uploaded += uploaded;
-		pending->context->file_count--;
-		if (pending->context->file_count > 0)
-		{
-			qword time;
-			wchar name[0x100];
-			file--;
-			info = (s_file_info *)(pending->context->data + pending->context->attributes.items[file->index].attribute.offset);
-			MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-			function_3a84d8(pending->context->minutes, &time);
+			s_file *file = &pending->context->files[pending->context->file_count - 1];
+			result = function_3b065b(file->task);
+			if (result == 0)
+				goto done;
+			s_attribute *attribute = &pending->context->attributes.items[file->index].attribute;
+			s_file_info *info = (s_file_info *)(pending->context->data + attribute->offset);
 			if (info->size == 0)
-				result = function_3aca10(2, pending->user, name, time, file->path, 0x40000000, pending->event, &file->task);
+			{
+				s_send_body *body;
+				if (pending->run != &c_client::function_3a94b5)
+					body = (s_send_body *)(pending->post.data + pending->post.info_size);
+				else
+					body = (s_send_body *)pending->data;
+				s_attributes *attributes = (s_attributes *)&body->users[body->user_count];
+				info = (s_file_info *)((byte *)&attributes->items[attributes->count] + attribute->offset);
+				uploaded = 0;
+				function_3acec8(file->task, 0, 0, &uploaded);
+				info->size = (dword)uploaded;
+				pending->total += uploaded;
+			}
 			else
-				result = function_3acd01(2, pending->user, name, time, file->data, info->size, 0x40000000, pending->event, &file->task);
+				uploaded = info->size;
+			function_3b0670(file->task);
+			file->task = 0;
 			if (FAILED(result))
 				goto finished;
-			goto sent;
-		}
-		{
-		long field_0, field_4;
-		const char *url;
-		byte *body = pending->data;
-		dword body_size, reply_size;
-		byte *reply;
-		if (pending->run == &c_client::function_3a94b5)
-		{
-			s_send_body *send = (s_send_body *)body;
-			field_0 = 0x12;
-			field_4 = 1;
-			url = "/xpnfront/xmessaging.srf";
-			body_size = send->attributes_size + send->user_count * 8 + 0x4e;
-			reply = body + body_size;
-			reply_size = send->user_count * 12 + 0x126;
-		}
-		else
-		{
-			s_post *post = (s_post *)body;
-			field_0 = post->field_0;
-			field_4 = post->field_4;
-			url = post->url;
-			body = post->data + post->info_size;
-			body_size = post->body_size;
-			reply_size = post->reply_size;
-			reply = body + body_size;
-		}
-		result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
-		if (FAILED(result))
-		{
+			pending->context->uploaded += uploaded;
+			pending->context->file_count--;
+			if (pending->context->file_count > 0)
+			{
+				qword time;
+				wchar name[0x100];
+				file--;
+				info = (s_file_info *)(pending->context->data + pending->context->attributes.items[file->index].attribute.offset);
+				MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
+				function_3a84d8(pending->context->minutes, &time);
+				if (info->size == 0)
+					result = function_3aca10(2, pending->user, name, time, file->path, 0x40000000, pending->event, &file->task);
+				else
+					result = function_3acd01(2, pending->user, name, time, file->data, info->size, 0x40000000, pending->event, &file->task);
+				if (FAILED(result))
+					goto finished;
+				goto sent;
+			}
+			{
+				long field_0, field_4;
+				const char *url;
+				byte *body = pending->data;
+				dword body_size, reply_size;
+				byte *reply;
+				if (pending->run == &c_client::function_3a94b5)
+				{
+					s_send_body *send = (s_send_body *)body;
+					field_0 = 0x12;
+					field_4 = 1;
+					url = "/xpnfront/xmessaging.srf";
+					body_size = send->attributes_size + send->user_count * 8 + 0x4e;
+					reply = body + body_size;
+					reply_size = send->user_count * 12 + 0x126;
+				}
+				else
+				{
+					s_post *post = (s_post *)body;
+					field_0 = post->field_0;
+					field_4 = post->field_4;
+					url = post->url;
+					body = post->data + post->info_size;
+					body_size = post->body_size;
+					reply_size = post->reply_size;
+					reply = body + body_size;
+				}
+				result = function_3ba40f(field_0, field_4, url, reply, reply_size, 0, 0, body, body_size, 30000, pending->event, &pending->request, 0, 0);
+				if (FAILED(result))
+				{
 finished:
-	release_context(pending);
-	pending->request.result = result;
-	pending->state = 2;
-	return result;
-		}
-		else
-		{
-			pending->request_open = 1;
-			pending->state = 1;
+					release_context(pending);
+					pending->request.result = result;
+					pending->state = 2;
+					return result;
+				}
+				else
+				{
+					pending->request_open = 1;
+					pending->state = 1;
 sent:
-			result = 0;
+					result = 0;
+				}
+				break;
+			}
 		}
-		break;
-	}
-	}
 	case 2:
 		result = pending->request.result;
 		break;
@@ -1151,50 +1151,50 @@ HRESULT c_client::function_3a9f0c(s_pending *pending)
 	switch (pending->state)
 	{
 	case 1:
-	{
-		result = function_3b065b(&pending->request);
-		if (result == 0)
-			goto done;
-		if (FAILED(result))
-			goto finished;
-		result = function_3b9d63(&pending->request, &data, &size, &start, &end, &status, 0);
-		if (FAILED(result))
-			goto finished;
-		s_message_reply *reply;
-		if (data == 0 || status != 200 || size < 0x58)
 		{
-			result = 0x8015000a;
-			goto finished;
+			result = function_3b065b(&pending->request);
+			if (result == 0)
+				goto done;
+			if (FAILED(result))
+				goto finished;
+			result = function_3b9d63(&pending->request, &data, &size, &start, &end, &status, 0);
+			if (FAILED(result))
+				goto finished;
+			s_message_reply *reply;
+			if (data == 0 || status != 200 || size < 0x58)
+			{
+				result = 0x8015000a;
+				goto finished;
+			}
+			reply = data;
+			if (reply->type != 0x68)
+			{
+				result = 0x8015000a;
+				goto finished;
+			}
+			result = reply->result;
+			if (FAILED(result))
+				goto finished;
+			s_message *message = &reply->message;
+			if (!function_3a9881(message))
+			{
+				result = 0x8015000a;
+				goto finished;
+			}
+			if (reply->message.size > 0)
+			{
+				if (!function_3a98e8(size - 0x58, &reply->attributes, message, &pending->total))
+				{
+					result = 0x8015000a;
+					goto finished;
+				}
+			}
+			else
+				pending->total = 0;
+			function_3a9c9f(pending->user, message, pending);
+			result = 0x1500f0;
+			break;
 		}
-		reply = data;
-		if (reply->type != 0x68)
-		{
-			result = 0x8015000a;
-			goto finished;
-		}
-		result = reply->result;
-		if (FAILED(result))
-			goto finished;
-		s_message *message = &reply->message;
-		if (!function_3a9881(message))
-		{
-			result = 0x8015000a;
-			goto finished;
-		}
-		if (reply->message.size > 0)
-		{
-			if (!function_3a98e8(size - 0x58, &reply->attributes, message, &pending->total))
-		{
-			result = 0x8015000a;
-			goto finished;
-		}
-		}
-		else
-			pending->total = 0;
-		function_3a9c9f(pending->user, message, pending);
-		result = 0x1500f0;
-		break;
-	}
 	case 2:
 		result = pending->request.result;
 		goto done;

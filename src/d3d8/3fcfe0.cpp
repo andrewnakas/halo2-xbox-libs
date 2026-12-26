@@ -158,32 +158,32 @@ dword __stdcall function_3fd780(dword format)
 {
 	switch (format)
 	{
-	case 2:
-		format = 0x10;
-		break;
-	case 3:
-		format = 0x1c;
-		break;
-	case 5:
-		format = 0x11;
-		break;
 	case 6:
 		format = 0x12;
 		break;
 	case 7:
 		format = 0x1e;
 		break;
-	case 0x2a:
-		format = 0x2e;
+	case 5:
+		format = 0x11;
 		break;
-	case 0x2b:
-		format = 0x2f;
+	case 3:
+		format = 0x1c;
+		break;
+	case 2:
+		format = 0x10;
 		break;
 	case 0x2c:
 		format = 0x30;
 		break;
+	case 0x2a:
+		format = 0x2e;
+		break;
 	case 0x2d:
 		format = 0x31;
+		break;
+	case 0x2b:
+		format = 0x2f;
 		break;
 	}
 	return format;
@@ -211,27 +211,77 @@ __forceinline dword twiddled(const s_surface *target)
 dword __stdcall function_3fd860(s_surface *target, s_surface *depth)
 {
 	dword mode;
-	switch (target->format_code())
+	int code = target->format_code();
+	switch (code)
 	{
+	case 6:
+		mode = 8;
+		mode |= twiddled(target);
+		break;
+	case 0x12:
+		mode = 8;
+		mode |= 0x100;
+		break;
+	case 7:
+		mode = 4;
+		mode |= twiddled(target);
+		break;
+	case 0x1e:
+		mode = 4;
+		mode |= 0x100;
+		break;
+	case 5:
+		mode = 3;
+		mode |= twiddled(target);
+		break;
+	case 0x11:
+		mode = 3;
+		mode |= 0x100;
+		break;
 	case 0:
 	case 1:
 	case 2:
 	case 3:
-		mode = 1 | twiddled(target);
+		mode = 1;
+		mode |= twiddled(target);
 		break;
-	case 5:
-		mode = 3 | twiddled(target);
+	case 0x1c:
+		mode = 1;
+		mode |= 0x100;
 		break;
-	case 6:
-		mode = 8 | twiddled(target);
+	case 0x13:
+		mode = 9;
+		mode |= 0x100;
 		break;
-	case 0x11:
-		mode = 4 | twiddled(target);
+	case 0x17:
+		mode = 10;
+		mode |= 0x100;
 		break;
-	case 7:
-		mode = 0x103;
-		break;
+	default:
+		__assume(0);
 	}
+	if (depth != 0)
+	{
+		switch (depth->format_code())
+		{
+		case 0x2a:
+		case 0x2b:
+		case 0x2e:
+		case 0x2f:
+			mode |= 0x20;
+			break;
+		case 0x2c:
+		case 0x2d:
+		case 0x30:
+		case 0x31:
+			mode |= 0x10;
+			break;
+		}
+	}
+	else if ((data_403a50[code] & 0x3c) == 0x20)
+		mode |= 0x20;
+	else
+		mode |= 0x10;
 	return mode;
 }
 
@@ -258,4 +308,210 @@ void __stdcall function_3fd970(float *scale, s_surface *depth)
 	default:
 		__assume(0);
 	}
+}
+
+__forceinline bool is_compressed(int format)
+{
+	bool compressed = false;
+	switch (format)
+	{
+	case 0xc:
+	case 0xe:
+	case 0xf:
+		compressed = true;
+	}
+	return compressed;
+}
+
+__forceinline int maximum(int a, int b) { return a > b ? a : b; }
+__forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
+
+__forceinline dword bytes_for(int format, dword width, dword bits)
+{
+	switch (format)
+	{
+	case 0xc:
+		return width * 2;
+	case 0xe:
+	case 0xf:
+		return width * 4;
+	default:
+		return width * bits >> 3;
+	}
+}
+
+// size and pitch of one level of a texture
+void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_width, dword *out_height, dword *out_depth, dword *out_pitch, dword *out_bytes)
+{
+	dword size = surface->size;
+	if (size == 0)
+	{
+		dword format = surface->format;
+		int width = (int)(format >> 20 & 0xf) - level;
+		int height = (int)(format >> 24 & 0xf) - level;
+		int depth = (int)(format >> 28) - level;
+		dword bits = data_403a50[surface->format_code()] & 0x3c;
+		*out_height = 1 << (height <= 0 ? 0 : height);
+		*out_depth = 1 << (depth <= 0 ? 0 : depth);
+		*out_width = 1 << (width <= 0 ? 0 : width);
+		int code = surface->format_code();
+		int least = is_compressed(code) ? 2 : 0;
+		dword columns = 1 << maximum(least, width);
+		dword rows = 1 << maximum(least, height);
+		*out_pitch = bytes_for(code, columns, bits);
+		*out_bytes = rows * columns * bits >> 3;
+	}
+	else
+	{
+		*out_width = (size & 0xfff) + 1;
+		*out_height = (size >> 12 & 0xfff) + 1;
+		*out_depth = 1;
+		*out_pitch = ((size >> 24) + 1) << 6;
+		*out_bytes = *out_height * *out_pitch;
+	}
+}
+
+struct s_description { dword format, type, usage, bytes, multisample, width, height; };
+
+void __stdcall function_3fdb20(const s_surface *surface, dword level, s_description *description)
+{
+	description->format = surface->format_code();
+	description->type = function_3fb690(surface);
+	description->usage = 0;
+	if (level == 0)
+	{
+		byte properties = data_403a50[surface->format_code()];
+		if (properties & 0x80)
+			description->usage = 1;
+		else if (properties & 0x40)
+			description->usage = 2;
+	}
+	s_device *device = data_407488;
+	if (surface->data == device->back_buffer->data)
+		description->multisample = device->field_196c;
+	else
+		description->multisample = 0x11;
+	dword width, height, bytes, depth, pitch;
+	function_3fd9c0(surface, level, &width, &height, &depth, &pitch, &bytes);
+	description->width = width;
+	description->height = height;
+	description->bytes = bytes;
+}
+
+// where one level of one face of a texture is
+void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes, dword *out_format,
+	dword *out_size)
+{
+	dword data = surface->data | 0x80000000;
+	dword bits = data_403a50[surface->format_code()] & 0x3c;
+	dword size = surface->size;
+	dword pitch, bytes;
+	if (size == 0)
+	{
+		dword format = surface->format;
+		dword width = format >> 20 & 0xf;
+		dword height = format >> 24 & 0xf;
+		dword depth = format >> 28;
+		dword least = is_compressed(surface->format_code()) ? 2 : 0;
+		if (face != 0)
+		{
+			dword w = width;
+			dword h = height;
+			dword d = depth;
+			dword total = 0;
+			for (dword i = surface->format >> 16 & 0xf; i != 0; i--)
+			{
+				total += (1 << (larger(h, least) + larger(w, least))) * bits >> 3;
+				if (w > 0)
+					w--;
+				if (h > 0)
+					h--;
+				if (d > 0)
+					d--;
+			}
+			data += (total + 0x7f & ~0x7f) * face;
+		}
+		for (dword i = level; i != 0; i--)
+		{
+			data += (1 << (larger(height, least) + larger(width, least) + depth)) * bits >> 3;
+			if (width > 0)
+				width--;
+			if (height > 0)
+				height--;
+			if (depth > 0)
+				depth--;
+		}
+		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
+		width = larger(width, least);
+		height = larger(height, least);
+		pitch = bytes_for(surface->format_code(), 1 << width, bits);
+		bytes = (1 << (height + width)) * bits >> 3;
+		*out_format = new_format;
+		*out_size = surface->size;
+	}
+	else
+	{
+		pitch = ((size >> 24) + 1) << 6;
+		bytes = ((size >> 12 & 0xfff) + 1) * pitch;
+		*out_format = surface->format;
+		*out_size = surface->size;
+	}
+	*out_data = data;
+	*out_pitch = pitch;
+	*out_bytes = bytes;
+}
+
+// the header words of a new texture; returns its size in bytes
+dword __stdcall function_3fde00(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume, dword *out_format,
+	dword *out_size)
+{
+	byte properties = data_403a50[format];
+	dword bits = properties & 0x3c;
+	dword bytes = 0;
+	dword log_width, log_height, log_depth, line_width, line_height;
+	if ((properties & 1) || (int)format == 0xc || (int)format > 0xd && (int)format <= 0xf)
+	{
+		log_width = function_3fd770(width);
+		log_height = function_3fd770(height);
+		log_depth = function_3fd770(depth);
+		line_width = 0;
+		line_height = 0;
+		dword least = is_compressed(format) ? 2 : 0;
+		if (levels == 0)
+			levels = larger(log_width, larger(log_height, log_depth)) + 1;
+		dword w = log_width;
+		dword h = log_height;
+		dword d = log_depth;
+		for (dword i = levels; i != 0; i--)
+		{
+			bytes += (1 << (larger(h, least) + larger(w, least) + d)) * bits >> 3;
+			if (w > 0)
+				w--;
+			if (h > 0)
+				h--;
+			if (d > 0)
+				d--;
+		}
+		if (cube != 0)
+			bytes = (bytes + 0x7f & ~0x7f) * 6;
+	}
+	else
+	{
+		log_width = 0;
+		log_height = 0;
+		log_depth = 0;
+		if (levels == 0)
+			levels = 1;
+		if (pitch == 0)
+			pitch = (bits * width >> 3) + 0x3f & ~0x3f;
+		line_width = width;
+		line_height = height;
+		bytes = height * pitch;
+	}
+	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0) + 2) << 4 | (cube != 0 ? 4 : 0) | 9;
+	if (line_width != 0)
+		*out_size = (((pitch >> 6) - 1) << 12 | line_height - 1) << 12 | line_width - 1;
+	else
+		*out_size = 0;
+	return bytes;
 }

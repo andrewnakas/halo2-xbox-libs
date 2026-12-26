@@ -165,7 +165,8 @@ static int __cdecl function_328354(int *opened, int *result, const char *name, i
 	unsigned char kind = 0;
 	if (!(flags & _O_BINARY))
 	{
-		if ((flags & _O_TEXT) || data_480eec != _O_BINARY)
+		bool text = (flags & _O_TEXT) || data_480eec != _O_BINARY;
+		if (text)
 			kind = 0x80;
 	}
 	switch (flags & (_O_WRONLY | _O_RDWR))

@@ -150,3 +150,18 @@
 - An `else if` test repeated behind the inlined search (`cmp eax,-1` after `or eax,-1` and also after the hit) = the search is a `__forceinline` helper returning -1 (3a38b7).
 - Two different `push`es of one argument with a `jmp` between them = the whole call stands in both branches of an if/else (3a0904 HeapCreate; 3a105a memcpy).
 - /O2 and /O1 ltcg: functions of a call cycle that keep `this` in ecx (3feff0, 4022b8) are C++ members: write them as members, so that their fallback convention is thiscall, not stdcall.
+- Order of reloads at the top of a loop (`mov esi,[a]; mov edi,[b]` swapped), far from the cause: `p = s->list = malloc(..);` in one statement instead of two (389427).
+- The house style of the online library: `HRESULT result; T *made = 0; ... { result = E; goto done; }` written out at every failure, `done: if (FAILED(result)) { if (made != 0) free(made); } return result;`,
+  only `if (this == 0) return E;` returns directly. Shared `goto no_memory` labels and returns in the middle change zero registers, spills and even the frame (3a71e3, 3a88e3, 3a87b3, 3a69a3, 3a9f0c).
+- ebp frame or not: in 3a0620..3c5000 every function with 5 or more remaining stack operands has a frame, with 4 or fewer (and no locals) none. Ours without a frame and with ebp holding a parameter or a constant =
+  constants shared too eagerly; write the failures out one by one as above (3a71e3).
+- `dec eax; je A; dec eax; je A; dec eax; je A` = every `case` has a statement of its own that is merged later (`case 1: result = 0; break; case 2: result = 0; break;`, 3a88e3; the same check and assignment in two cases, 3a680e).
+  Empty or stacked cases become `sub eax, 4` or a range compare.
+- Argument pushes that begin before (or after) a size is computed, ours the other way round: the sum has its own variable, `total = a->length + (word)length + 0x58;` (3a7da3, 3a7fa5).
+- A `call` without `mov ecx,this` inside a member function whose other calls all have it = the callee is a plain `__stdcall` function, not a member (3b46fc, 3b4722 in 3a71e3).
+- `lea edi,[ecx+eax]` once behind a join, where ours has `add edx,eax`: the pointer is assigned at the end of BOTH branches (3a94b5: 60 rows).
+- Two locals share a stack slot only if they are declared in blocks that do not contain each other: `if (x) { qword time; ... } { long method; ... }` (3a94b5).
+- A moving pointer with another base than ours (`[esi]` = second field): a field used twice gets a local, `callback = list[i].add; if (callback != 0 ...) callback(...)` (3a9c60, 3aa003). `p++, i++` in the `for` header come out in that order (3a8cfa).
+- An expression that appears in both arms of `c ? f(a + b, k) : g(a + b, k)` instead of a variable in front of it changes the registers of the whole function (3a9299).
+- `add [m],eax; mov eax,[global]; adc [m+4],edx` at /O1 too: the global is `static` in this file, not `extern` (3a84d8).
+- One address for two functions: the linker folded equal bodies (3a9208 returns the user of a message task and the flags of an attribute buffer; 3a9044's callers keep the full register of its `word` result).

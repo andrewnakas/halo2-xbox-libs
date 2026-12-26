@@ -183,8 +183,8 @@ typedef struct s_wmav_decoder_functions // 0x20 bytes: entries of a music decode
 	void *(*create)(void);       // 0x0
 	HRESULT (*init)(void *decoder, int, dword samples_per_second, word channels, dword bytes_per_second, word, int, int, word,
 		int, int, int *);         // 0x4
-	HRESULT (*decode)(void *decoder, word *samples, int restart, int *done, short *, int *, int *, byte **, byte **, int *,
-		int *, dword *, dword *, int *, int *, int);    // 0x8
+	HRESULT (*decode)(void *decoder, word *samples, int restart, int *done, short *skipped, int *field_f60, int *field_f64,
+		byte **read, byte **data, int *left, int *size, dword *bits, int *field_18, dword *bit_count, int *field_1c, int field_20);  // 0x8
 	HRESULT (*get_pcm)(void *decoder, int, int *, short *, int, int *, int *, int *);   // 0xc
 	HRESULT (*reset)(void *decoder);        // 0x10
 	HRESULT (*restart)(void *decoder);      // 0x14
@@ -423,7 +423,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	byte unknown_98[4];
 	word field_9c;                  // 0x9c  width of the packet number
 	word packet_number;             // 0x9e
-	word field_a0;                  // 0xa0  packet number of the last packet
+	short field_a0;                 // 0xa0  packet number of the last packet
 	word field_a2;                  // 0xa2  width of the superframe count
 	int field_a4;                   // 0xa4
 	word field_a8;                  // 0xa8  width of the count of left over bits
@@ -467,7 +467,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	short field_1ce;                // 0x1ce
 	short field_1d0;                // 0x1d0
 	short field_1d2;                // 0x1d2
-	short field_1d4;                // 0x1d4
+	word field_1d4;               // 0x1d4
 	short field_1d6;                // 0x1d6
 	short field_1d8;                // 0x1d8
 	byte unknown_1da[2];
@@ -513,7 +513,10 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	int field_f64;                  // 0xf64
 	int field_f68;                  // 0xf68
 	int field_f6c;                  // 0xf6c
-	byte unknown_f70[0x10];
+	int unknown_f70;
+	void *real_fft;                 // 0xf74
+	void *complex_fft;              // 0xf78
+	int unknown_f7c;
 	int64 time;                     // 0xf80
 	int64 field_f88;                // 0xf88
 	int64 field_f90;                // 0xf90  samples since time

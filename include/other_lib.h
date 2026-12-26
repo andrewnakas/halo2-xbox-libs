@@ -85,19 +85,20 @@ struct c_sizes
 };
 
 // counts its objects; the first one fills in the limits of the system
-struct c_environment
-{
-	c_environment();                    // @symbol ??0c_environment@@QAE@XZ 0x32ee20
-	~c_environment();                   // @symbol ??1c_environment@@QAE@XZ 0x32ee60
-};
-// @symbol ??0c_environment@@QAE@XZ 0x32ee20
-// @symbol ??1c_environment@@QAE@XZ 0x32ee60
-
 extern long data_480fbc;                // environments alive
 extern long data_480fc0;                // allocation granularity
 extern short data_480fc4;               // processors
 extern long data_480fc8;                // memory of the machine
 extern long data_480fcc;                // page size
+
+struct c_environment
+{
+	c_environment();
+	~c_environment();
+	static long get_page_size() { return data_480fcc; }
+};
+// @symbol ??0c_environment@@QAE@XZ 0x32ee20
+// @symbol ??1c_environment@@QAE@XZ 0x32ee60
 
 // ---- locks
 

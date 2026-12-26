@@ -37,12 +37,15 @@ HRESULT c_processor::function_37ecca(dword mixbin)
 // voices that will start together: at most 29 fit into the queue
 HRESULT c_processor::function_37ed0f(c_hardware_voice *voice)
 {
-	HRESULT result = 0;
-	dword count = voice->voice_count + paused_count;
-	if (count > 29)
+	HRESULT result;
+	dword before, count;
+	result = 0;
+	count = voice->voice_count;
+	before = paused_count;
+	if (count + before > 29)
 		result = 0x88780032;
 	else
-		paused_count = count;
+		paused_count = before + count;
 	return result;
 }
 
@@ -209,7 +212,7 @@ void c_processor::function_37f0d3()
 long c_processor::function_37f11a(s_voice_timer *added)
 {
 	LARGE_INTEGER now;
-	long waits = 0;
+	long waits;
 	if (added->time)
 	{
 		KeQuerySystemTime(&now);
@@ -227,7 +230,11 @@ long c_processor::function_37f11a(s_voice_timer *added)
 			if (&added->entry == timers.next)
 				KeSetTimer(&timer, *(LARGE_INTEGER *)&added->time, &timer_dpc);
 		}
+		else
+			waits = 0;
 	}
+	else
+		waits = 0;
 	return waits;
 }
 
@@ -396,7 +403,10 @@ HRESULT c_hardware_stream::function_37f51f(dword how)
 HRESULT c_hardware_stream::function_37f591(dword *status)
 {
 	dword now = flags;
-	*status = free.next != &free;
+	if (free.next != &free)
+		*status = 1;
+	else
+		*status = 0;
 	if (now & 0x2000)
 		*status |= 0x80000;
 	if ((now & 3) == 3)
@@ -557,15 +567,12 @@ long c_hardware_stream::function_37fa09(dword number)
 	long added = 0;
 	if (!parts[number].count)
 	{
-		do
+		while (parts[number].count < 16 && waiting.next != &waiting && function_37f618(number, (s_stream_packet *)waiting.next))
 		{
-			if (waiting.next == &waiting || !function_37f618(number, (s_stream_packet *)waiting.next))
-				break;
 			added = 1;
 			if (settings->flags & 0x60000000)
 				break;
-		}
-		while (parts[number].count < 16);
+		} 
 		if (added)
 			function_37f77b(number);
 	}
@@ -642,8 +649,8 @@ void c_hardware_stream::function_37fb3b(dword number, dword status)
 // gives all packets back
 void c_hardware_stream::function_37fbfe(dword keep)
 {
-	c_irql_level level;
 	byte irql = current_irql();
+	c_irql_level level;
 	if (flags & 1)
 	{
 		dword i;
@@ -794,12 +801,17 @@ HRESULT c_hardware_stream::set_format()
 			break;
 		}
 		piece_channels = settings->format.channels - 1;
-		piece_stereo = settings->format.channels > 1;
+		if (settings->format.channels > 1)
+			piece_stereo = 1;
+		else
+			piece_stereo = 0;
 		if (had_voices)
-			result = function_381aa9();
+			return function_381aa9();
 	}
 	return result;
 }
+
+inline void lock_packet(s_packet *packet) { MmLockUnlockBufferPages(packet->data, packet->size, 0); }
 
 // takes a packet of the title
 HRESULT c_hardware_stream::function_37ffa6(const void *in)
@@ -822,7 +834,7 @@ HRESULT c_hardware_stream::function_37ffa6(const void *in)
 		taken->packet = *packet;
 		taken->position = 0;
 		taken->status = 0x8000000a;
-		MmLockUnlockBufferPages(taken->packet.data, taken->packet.size, 0);
+		lock_packet(&taken->packet);
 		level.function_379c90();
 		list_insert_before(&waiting, &taken->entry);
 		level.function_379cb2();

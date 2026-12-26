@@ -6,7 +6,7 @@
 
 extern const char data_404380[];
 extern const char data_404338[];
-extern const char *data_4536c4;
+extern const char data_4536c4[];
 extern dword data_405030;
 extern s_fence data_405244[];     // what waits for the end of a frame
 
@@ -223,7 +223,7 @@ dword s_miniport::function_3feff0()
 			goto done;
 	}
 	REGISTER(registers, 0x400100) = status;
-	if (source != 0 && !(status & 0x100001))
+	if (source != 0 && (status & 0x100001))
 	{
 		dword data = REGISTER(registers, 0x400708);
 		if (!(source & 0x40))

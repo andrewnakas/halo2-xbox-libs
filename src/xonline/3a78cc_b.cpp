@@ -103,101 +103,101 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 	result = 0x80155a03;
 	if (results->result_count > 0)
 	{
-	word count = results->count;
-	byte *data = (byte *)&results->attributes[count];
-	for (word i = 0; i < count; i++)
-	{
-	if (results->attributes[i].id == (byte)key)
-	{
-		s_attribute *attribute = &results->attributes[i];
-		word type = attribute->type;
-		if ((byte)type != (byte)(key >> 8))
+		word count = results->count;
+		byte *data = (byte *)&results->attributes[count];
+		for (word i = 0; i < count; i++)
 		{
-			result = 0x8015000c;
-			goto done;
-		}
-		const void *source;
-		dword length;
-		long flag;
-		switch ((byte)type)
-		{
-		case 1:
-			length = 0;
-			source = 0;
-			break;
-		case 2:
-			length = 1;
-			source = &attribute->offset;
-			break;
-		case 3:
-			length = 2;
-			source = &attribute->offset;
-			break;
-		case 4:
-		case 11:
-			length = 4;
-			source = data + attribute->offset;
-			break;
-		case 6:
-		{
-			byte *text = data + attribute->offset;
-			int written = MultiByteToWideChar(0xfde9, 0, (char *)text + 2, *(word *)text, (wchar *)value, size >> 1);
-			if (written < 0)
+			if (results->attributes[i].id == (byte)key)
 			{
-				result = 0x80004005;
+				s_attribute *attribute = &results->attributes[i];
+				word type = attribute->type;
+				if ((byte)type != (byte)(key >> 8))
+				{
+					result = 0x8015000c;
+					goto done;
+				}
+				const void *source;
+				dword length;
+				long flag;
+				switch ((byte)type)
+				{
+				case 1:
+					length = 0;
+					source = 0;
+					break;
+				case 2:
+					length = 1;
+					source = &attribute->offset;
+					break;
+				case 3:
+					length = 2;
+					source = &attribute->offset;
+					break;
+				case 4:
+				case 11:
+					length = 4;
+					source = data + attribute->offset;
+					break;
+				case 6:
+					{
+						byte *text = data + attribute->offset;
+						int written = MultiByteToWideChar(0xfde9, 0, (char *)text + 2, *(word *)text, (wchar *)value, size >> 1);
+						if (written < 0)
+						{
+							result = 0x80004005;
+							goto done;
+						}
+						source = 0;
+						length = written;
+						break;
+					}
+				case 5:
+				case 7:
+					length = 8;
+					source = data + attribute->offset;
+					break;
+				case 8:
+					{
+						byte *blob = data + attribute->offset;
+						length = *(word *)blob;
+						source = blob + 2;
+						break;
+					}
+				case 9:
+					{
+						s_attachment *file = (s_attachment *)(data + attribute->offset);
+						length = file->size;
+						source = 0;
+						attached = *(dword *)&file->flags;
+						break;
+					}
+				case 10:
+					flag = *(byte *)&attribute->offset != 0;
+					length = 4;
+					source = &flag;
+					break;
+				default:
+					source = 0;
+					length = 0;
+					break;
+				}
+				if (attribute->type == 9)
+					result = 0x80155a02;
+				else if (size >= length)
+				{
+					if (source != 0)
+						memcpy(value, source, length);
+					result = 0;
+				}
+				else
+					result = 0x80150001;
+				if (value_size != 0)
+					*value_size = length;
+				if (value_flags != 0)
+					*value_flags = attached;
 				goto done;
 			}
-			source = 0;
-			length = written;
-			break;
 		}
-		case 5:
-		case 7:
-			length = 8;
-			source = data + attribute->offset;
-			break;
-		case 8:
-		{
-			byte *blob = data + attribute->offset;
-			length = *(word *)blob;
-			source = blob + 2;
-			break;
-		}
-		case 9:
-		{
-			s_attachment *file = (s_attachment *)(data + attribute->offset);
-			length = file->size;
-			source = 0;
-			attached = *(dword *)&file->flags;
-			break;
-		}
-		case 10:
-			flag = *(byte *)&attribute->offset != 0;
-			length = 4;
-			source = &flag;
-			break;
-		default:
-			source = 0;
-			length = 0;
-			break;
-		}
-		if (attribute->type == 9)
-			result = 0x80155a02;
-		else if (size >= length)
-		{
-			if (source != 0)
-				memcpy(value, source, length);
-			result = 0;
-		}
-		else
-			result = 0x80150001;
-		if (value_size != 0)
-			*value_size = length;
-		if (value_flags != 0)
-			*value_flags = attached;
-		goto done;
-	}
-	}
 	}
 done:
 	return result;

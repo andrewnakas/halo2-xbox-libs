@@ -229,7 +229,10 @@ void s_miniport::function_4022b8()
 {
 	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
-	while (REGISTER(registers, 0x400700) != 0)
+	dword busy = REGISTER(registers, 0x400700);
+	if (busy == 0)
+		return;
+	do
 	{
 		dword status = REGISTER(registers, 0x100);
 		if (status & 0x1000)
@@ -237,6 +240,7 @@ void s_miniport::function_4022b8()
 		if (status & 0x1000000)
 			miniport->function_3fed90();
 	}
+	while (REGISTER(registers, 0x400700) != 0);
 }
 
 
@@ -244,7 +248,8 @@ void s_miniport::function_4022f7(dword channel)
 {
 	s_miniport *miniport = this;
 	s_registers *registers = miniport->registers;
-	if (REGISTER(registers, 0x400100) != 0)
+	dword pending = REGISTER(registers, 0x400100);
+	if (pending != 0)
 		miniport->function_3feff0();
 	dword access = REGISTER(registers, 0x400720);
 	REGISTER(registers, 0x400720) = 0;
@@ -377,7 +382,7 @@ void s_miniport::function_4024d6(dword channel)
 	REGISTER(registers, 0x2500) = a;
 }
 
-void s_miniport::function_4026ce(dword requests, s_graphics_object *object, dword trigger, dword size)
+void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_graphics_object *object)
 {
 	s_miniport *miniport = this;
 	dword channel = miniport->channel_number;
@@ -433,7 +438,8 @@ void s_miniport::function_4026ce(dword requests, s_graphics_object *object, dwor
 void s_miniport::function_402868(dword instance, dword channel, dword hash, dword handle, dword type)
 {
 	s_miniport *miniport = this;
-	volatile dword *entry = &REGISTER(miniport->registers, miniport->field_130 + hash * 8);
+	s_registers *registers = miniport->registers;
+	volatile dword *entry = &REGISTER(registers, miniport->field_130 + hash * 8);
 	entry[0] = handle;
 	entry[1] = ((channel | 0xffffff80) << 8 | type) << 16 | instance & 0xffff;
 }

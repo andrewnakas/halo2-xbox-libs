@@ -151,7 +151,7 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		for (j = left; j > 0; j--)
 		{
 			unsigned long part = (unsigned long)*(unsigned short *)&a->bytes[x] * (unsigned long)*(unsigned short *)&b->bytes[y];
-			if (__addl(*(unsigned long *)(p - 4), part, (unsigned long *)(p - 4)))
+			if (__addl(*(volatile unsigned long *)(p - 4), part, (unsigned long *)(p - 4)))
 				++*(unsigned short *)p;
 			x += 2;
 			y -= 2;

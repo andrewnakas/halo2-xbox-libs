@@ -11,7 +11,7 @@
 
 __forceinline void set_register(volatile dword *place, dword value) { *place = value; }
 
-void __stdcall function_3fe32d(dword address, dword *kind, dword *base, dword flag);
+void __stdcall function_3fe32d(dword address, dword *base, dword *kind, dword flag);
 byte __stdcall function_3feac0(void *interrupt, s_miniport *miniport);
 void __stdcall function_3febe0(void *call, s_miniport *miniport, void *a, void *b);
 dword __stdcall function_3ff0b0(s_miniport *miniport);

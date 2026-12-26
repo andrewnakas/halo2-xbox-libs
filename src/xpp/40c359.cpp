@@ -102,7 +102,7 @@ void function_40c47f()
 	if (hub->type == 0)
 		function_40ea9c(host, node->port & 0x7f, function_40c37b, node);
 	else
-		function_40e092(hub, node->port & 0xffffff7f, node, 0);
+		function_40e092(hub, node->port & ~0x80, node, 0);
 }
 
 void c_node::function_40c4e6()
@@ -275,7 +275,7 @@ void __stdcall function_40c7e0(s_request *, void *context)
 			node->function_40c7ad(0, node);
 		}
 		else
-			function_40e092(hub, node->port & 0xffffff7f, node, 1);
+			function_40e092(hub, node->port & ~0x80, node, 1);
 	}
 	else
 	{
@@ -390,8 +390,10 @@ void c_node::function_40ca3e(dword kind)
 			driver->attach(this);
 			return;
 		}
+		function_40c8b2(0x80000400);
 	}
-	function_40c8b2(0x80000400);
+	else
+		function_40c8b2(0x80000400);
 }
 
 #define SET_NEXT_CONTROL(r, buffer_, length_, done_, setup_type_, setup_request_, value_, index_, setup_length_) \
@@ -421,13 +423,12 @@ void __stdcall function_40ca72(s_request *request, void *context)
 	function_40c84d(request, context);
 }
 
-void __stdcall function_40cb4d(s_request *request, void *context)
+void __stdcall function_40cb4d(s_request *request, c_node *node)
 {
 	KeCancelTimer(&data_484090.timer);
 	data_484090.state = 6;
 	if (request->status >= 0 && !data_484090.field_1)
 	{
-		c_node *node = (c_node *)context;
 		node->toggle = 0;
 		byte *descriptor = data_484090.configuration;
 		do
@@ -447,7 +448,7 @@ void __stdcall function_40cb4d(s_request *request, void *context)
 		{
 			node->type = 4;
 			node->child = 0x80;
-			for (dword i = 0; i < data_484090.header.interface_count && i < data_484090.field_7b; i++)
+			for (dword i = 0; i < data_484090.header.interface_count && data_484090.field_7b > i; i++)
 			{
 				c_node *child = data_484090.function_40aff0();
 				if (child == 0)
@@ -475,7 +476,7 @@ void __stdcall function_40cb4d(s_request *request, void *context)
 		node->function_40ca3e(kind.value);
 	}
 	else
-		function_40c84d(request, context);
+		function_40c84d(request, node);
 }
 
 void __stdcall function_40cd94(s_request *request, void *context);
@@ -511,18 +512,22 @@ void __stdcall function_40cd94(s_request *request, void *context)
 		{
 			data_484090.port = 0;
 			request->status = 0x80000400;
+			function_40c84d(request, context);
 		}
 		else if (data_484090.header.total_length != request->length)
+		{
 			request->status = 0x80000000;
+			function_40c84d(request, context);
+		}
 		else
 		{
-			SET_NEXT_CONTROL(&data_484090.request, 0, 0, function_40cb4d, 0, 9, data_484090.header.value, 0, 0);
+			SET_NEXT_CONTROL(&data_484090.request, 0, 0, (request_callback)function_40cb4d, 0, 9, data_484090.header.value, 0, 0);
 			function_40c359();
 			function_40dc12(HOST(((c_node *)context)->controller), &data_484090.request);
-			return;
 		}
 	}
-	function_40c84d(request, context);
+	else
+		function_40c84d(request, context);
 }
 
 void __fastcall function_40ce4d(s_request *, c_node *node)
@@ -700,23 +705,22 @@ void __stdcall function_40d23a(s_request *request, void *context)
 	{
 		if (unit->moved < unit->transfer.length)
 			function_40d337(request, unit);
-		else if (request == &unit->request)
-		{
-			unit->flags &= ~0x200;
-			if (!(unit->flags & 0x400))
-			{
-				unit->flags |= 0x200;
-				function_40d1b1(unit);
-			}
-		}
 		else
 		{
-			unit->flags &= ~0x400;
-			if (!(unit->flags & 0x200))
+			if (request == &unit->request)
 			{
-				unit->flags |= 0x200;
-				function_40d1b1(unit);
+				unit->flags &= ~0x200;
+				if (unit->flags & 0x400)
+					return;
 			}
+			else
+			{
+				unit->flags &= ~0x400;
+				if (unit->flags & 0x200)
+					return;
+			}
+			unit->flags |= 0x200;
+			function_40d1b1(unit);
 		}
 		return;
 	}

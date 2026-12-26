@@ -674,8 +674,8 @@ long c_stack::function_3d1cef(long timer_data, long handle, dword delay)
 			passed = 200;
 		dword left = 200 - passed;
 		delay += 25;
-		dword ticks = delay < left ? 0 : (delay - left + 199) * 5 / 1000;
-		delay = time + ticks + 1;
+		delay = delay < left ? 0 : (delay - left + 199) * 5 / 1000;
+		delay = delay + time + 1;
 		timer->event = reference_event(handle);
 	}
 	function_3cfefc(timer, delay);

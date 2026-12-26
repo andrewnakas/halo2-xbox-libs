@@ -126,25 +126,25 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 	float *values = sub->values;
 	float *peaks = sub->peaks;
 	int step = sub->step;
-	int lag_low, lag_high, count, i, j, k, m, n, overlap, first, last, flag;
-	float sum, energy_a, energy_b, best, t, u;
-	const float *p, *q;
+	int lag_low, lag_high, count, i, j, k, m, n, overlap, first, last, lag, start, end, flag, phase;
+	float sum, value, energy_a, energy_b, best, t, u;
+	const float *p;
 	const float *from;
-	float *to, *peak;
+	float *to, *peak, *first_peak;
 
-	k = 0;
-	j = 0;
-	for (i = 0; i < size; i++)
+	phase = 0;
+	for (i = 0, k = 0; i < size; i++)
 	{
-		if (j == 0)
+		if (phase == 0)
 			work[k++] = samples[i];
-		j++;
-		if (j == step)
-			j = 0;
+		phase++;
+		if (phase == step)
+			phase = 0;
 	}
 	work[k] = 0.0f;
-	work[k + 1] = 0.0f;
-	work[k + 2] = 0.0f;
+	to = &work[k + 1];
+	*to++ = 0.0f;
+	*to = 0.0f;
 	count = size / step;
 	lag_high = sub->max_lag / step;
 	if (lag_high * step > sub->max_lag)
@@ -227,8 +227,8 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		}
 	}
 	from = values + lag_low;
-	to = peak = peaks + lag_low;
 	flag = 1;
+	to = first_peak = peaks + lag_low;
 	for (i = lag_low; i < lag_high; i++)
 	{
 		if (from[0] > from[1])
@@ -250,6 +250,7 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		sub->candidates[i] = 0.0f;
 		sub->candidate_values[i] = 0.0f;
 	}
+	peak = first_peak;
 	for (i = lag_low; i <= lag_high; i++, peak++)
 	{
 		if (*peak > sub->candidate_values[4])
@@ -299,14 +300,14 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 				t = *p++;
 				energy_a += t * t;
 			}
-			for (; j < m; j++)
+			for (j = n; j < m; j++)
 			{
 				t = *p++;
-				u = t * t;
-				energy_a += u;
-				energy_b += u;
+				value = t * t;
+				energy_a += value;
+				energy_b += value;
 			}
-			for (; j < size; j++)
+			for (j = m; j < size; j++)
 			{
 				t = *p++;
 				energy_b += t * t;
@@ -333,28 +334,28 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 		best = sum / (float)sqrt(energy_b * energy_a);
 		sub->candidates[i] = (float)last;
 		sub->candidate_values[i] = best;
-		k = 0;
-		p = samples + last;
-		q = samples + last + m;
-		for (j = last - 1; j >= first; j--)
+		start = 0;
+		end = last;
+		for (lag = last - 1; lag >= first; lag--)
 		{
-			if (j % 2 == 0)
+			if (lag % 2 == 0)
 			{
-				t = samples[k];
-				u = samples[k + m];
-				k++;
+				t = samples[start];
+				u = samples[start + m];
+				start++;
 				energy_a = energy_a - t * t + u * u;
 			}
 			else
 			{
-				t = *--p;
-				u = *--q;
+				end--;
+				t = samples[end];
+				u = samples[end + m];
 				energy_b = energy_b + t * t - u * u;
 			}
 			__asm
 			{
-				mov esi, k
-				mov edi, j
+				mov esi, start
+				mov edi, lag
 				shl esi, 2
 				shl edi, 2
 				add esi, samples
@@ -369,21 +370,21 @@ void dspPitchCandidates(const float *samples, float *work, int size, s_wmav_sub_
 				faddp st(1), st
 				dec ecx
 				jne product
-				fstp sum
+				fstp value
 			}
 			if (energy_a < 1e-6f)
 				energy_a = 1e-6f;
 			if (energy_b < 1e-6f)
 				energy_b = 1e-6f;
 			t = (float)sqrt(energy_b * energy_a);
-			if (sum > 0.9999f * t)
-				sum = 0.9999f * t;
-			sum /= t;
-			if (sum > best)
+			if (value > 0.9999f * t)
+				value = 0.9999f * t;
+			value /= t;
+			if (value > best)
 			{
-				best = sum;
-				sub->candidates[i] = (float)j;
-				sub->candidate_values[i] = sum;
+				best = value;
+				sub->candidates[i] = (float)lag;
+				sub->candidate_values[i] = value;
 			}
 		}
 		if (i == 0)

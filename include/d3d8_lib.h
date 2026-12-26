@@ -182,7 +182,7 @@ struct s_miniport           // the display side of the driver
 	void function_4022f7(dword channel);
 	void function_402451();
 	void function_4024d6(dword a);
-	void function_4026ce(dword a, s_graphics_object *object, dword b, dword c);
+	void function_4026ce(dword requests, dword trigger, dword size, s_graphics_object *object);
 	void function_402898();
 	void function_402868(dword instance, dword channel, dword hash, dword handle, dword type);
 	HRESULT function_3ff6b1(dword width, dword height, dword a, dword b, dword format, dword pitch);
@@ -526,6 +526,7 @@ extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
 extern "C" void __stdcall XMemFreeDefault(void *block, dword attributes);
 void __stdcall function_0122c0(void *block, dword attributes);
 dword __stdcall function_3fd780(dword format);
+dword __stdcall function_3fb690(const s_surface *resource);
 dword __stdcall function_3fd820(dword format, dword width);
 dword __stdcall function_3fde00(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume, dword *out_format, dword *out_size);
 void __stdcall function_3f8690(dword index, const s_tile *tile);

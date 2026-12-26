@@ -731,7 +731,7 @@ HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s
 		list->function_3a6264();
 		list->changed = 0;
 	}
-	dword i, j, k, n;
+	dword i, j;
 	for (j = 0; j < list->slot_count; j++)
 		if (order == list->slots[j].order)
 			break;
@@ -1039,94 +1039,92 @@ HRESULT c_client::function_3a71e3(long user, void *event, c_peer_list **out)
 	HRESULT result = function_3a5e69("XOnlinePresenceInit", user);
 	if (FAILED(result))
 		goto done;
+	function_3a0f6c();
+	list = (c_peer_list *)function_3c20a0(sizeof(c_peer_list), 0x808e);
+	if (list == 0)
 	{
-		function_3a0f6c();
-		list = (c_peer_list *)function_3c20a0(sizeof(c_peer_list), 0x808e);
-		if (list == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-		function_3b064a(list);
-		list->run = &c_client::function_3a7074;
-		list->cleanup = &c_client::function_3a6fb1;
-		list->user = user;
-		list->pool.function_3a6974();
-
-		s_peer_task *task;
-		task = list->start_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809c);
-		if (task == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-		function_3c661e(task, &data_56af2c[0], event);
-		function_3c64d5(task, function_3b46fc(0x412));
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3a5ecd;
-		task->tag = 0x809c;
-		task->state = 3;
-		task->body_size = 0x1f6a;
-		task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
-		if (task->body == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-
-		task = list->stop_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809d);
-		if (task == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-		function_3c661e(task, &data_56af2c[0], event);
-		function_3c64d5(task, function_3b46fc(0x413));
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3a5ecd;
-		task->tag = 0x809d;
-		task->state = 3;
-		task->body_size = 0x28;
-		task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
-		if (task->body == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-
-		task = list->block_task = (s_peer_task *)function_3c20a0(0x1a50, 0x809e);
-		if (task == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-		function_3c661e(task, &data_56af2c[1], event);
-		function_3c64d5(task, function_3b4722(8));
-		task->run = &c_client::function_3a5ea6;
-		task->release = &c_client::function_3a5ecd;
-		task->tag = 0x809e;
-		task->state = 3;
-		task->body_size = 0x34;
-		task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
-		if (task->body == 0)
-		{
-			result = 0x8007000e;
-			goto done;
-		}
-		result = function_3b463b(event, &list->notify);
-		if (FAILED(result))
-			goto done;
-		list->client = this;
-		*out = list;
-		lists[user] = list;
-		function_3a8ec9(&c_client::function_3a6f06, &c_client::function_3a66cc, user, list);
+		result = 0x8007000e;
+		goto done;
 	}
+	function_3b064a(list);
+	list->run = &c_client::function_3a7074;
+	list->cleanup = &c_client::function_3a6fb1;
+	list->user = user;
+	list->pool.function_3a6974();
+
+	s_peer_task *task;
+	task = list->start_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809c);
+	if (task == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+	function_3c661e(task, &data_56af2c[0], event);
+	function_3c64d5(task, function_3b46fc(0x412));
+	task->run = &c_client::function_3ae672;
+	task->release = &c_client::function_3a5ecd;
+	task->tag = 0x809c;
+	task->state = 3;
+	task->body_size = 0x1f6a;
+	task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
+	if (task->body == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+
+	task = list->stop_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809d);
+	if (task == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+	function_3c661e(task, &data_56af2c[0], event);
+	function_3c64d5(task, function_3b46fc(0x413));
+	task->run = &c_client::function_3ae672;
+	task->release = &c_client::function_3a5ecd;
+	task->tag = 0x809d;
+	task->state = 3;
+	task->body_size = 0x28;
+	task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
+	if (task->body == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+
+	task = list->block_task = (s_peer_task *)function_3c20a0(0x1a50, 0x809e);
+	if (task == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+	function_3c661e(task, &data_56af2c[1], event);
+	function_3c64d5(task, function_3b4722(8));
+	task->run = &c_client::function_3a5ea6;
+	task->release = &c_client::function_3a5ecd;
+	task->tag = 0x809e;
+	task->state = 3;
+	task->body_size = 0x34;
+	task->body = (s_peer_body *)function_3c20a0(task->body_size, 0x8f);
+	if (task->body == 0)
+	{
+		result = 0x8007000e;
+		goto done;
+	}
+	result = function_3b463b(event, &list->notify);
+	if (FAILED(result))
+		goto done;
+	list->client = this;
+	*out = list;
+	lists[user] = list;
+	function_3a8ec9(&c_client::function_3a6f06, &c_client::function_3a66cc, user, list);
 done:
-		if (FAILED(result))
-		{
-			if (list != 0)
-				function_3a6fb1(list);
-		}
+	if (FAILED(result))
+	{
+		if (list != 0)
+			function_3a6fb1(list);
+	}
 	return result;
 }
 

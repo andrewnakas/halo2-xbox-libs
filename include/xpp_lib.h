@@ -682,7 +682,7 @@ void __stdcall function_40c37b(long status, void *node);
 void __stdcall function_40c55c(c_node *node);
 void __stdcall function_40c5ae(s_request *request, void *node);
 void __stdcall function_40c7e0(s_request *request, void *node);
-void __stdcall function_40e092(c_node *hub, dword port, c_node *node, byte enable);
+void __stdcall function_40e092(c_node *hub, byte port, c_node *node, byte enable);
 void __stdcall function_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context);
 void __stdcall function_40eae9(s_host *host, dword port);
 void __stdcall function_409862(s_public_type *type, dword port, byte connected);

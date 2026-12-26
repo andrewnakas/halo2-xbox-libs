@@ -10,7 +10,7 @@ c_new_pages::c_new_pages(const long *sizes, c_area_source *area_source, long cou
 	long rest = page - table;
 	long block_limit = rest / sizeof(void *);
 
-	if (is_power_of_two_32ee00(page) && page >= data_480fcc && count >= 1 && sizes[count - 1] * 16 <= 0xffff)
+	if (is_power_of_two_32ee00(page) && page >= get_page_size() && count >= 1 && sizes[count - 1] * 16 <= 0xffff)
 	{
 		byte *root = (byte *)area_source->new_area_329d80(page - 1, page, false);
 		if (root != 0)

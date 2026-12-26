@@ -912,7 +912,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->entry.flags = BLOCK_BUSY;
 	heap->signature = 0xeeffeeff;
 	heap->flags = flags;
-	heap->forced_flags = flags & 0x6001007d;
+	heap->forced_flags = heap->flags & 0x6001007d;
 	heap->field_170 = 0xffff;
 	heap->header_size = (WORD)(header_end - (BYTE *)heap);
 	heap->field_3c = 0;
