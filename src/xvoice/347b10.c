@@ -34,12 +34,12 @@ static void function_347b10(const float *matrix, const float *vector, int column
 
 void NellyMSVQEncPred(float *spectrum, int *codes, int count, float voicing)
 {
-	const float *mean;
-	const float *const *predictors;
 	const s_codebook *books[4];
+	const float *const *predictors;
+	const float *mean;
 	float residual[12];
 	float prediction[2];
-	int i, k, n;
+	int i, n, k;
 
 	if (voicing > 0.8f)
 	{

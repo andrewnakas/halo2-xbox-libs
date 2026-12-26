@@ -347,7 +347,7 @@ struct s_parameters               // 0x4c bytes: the settings of the stack
 	byte max_lease_days;          // 0x21
 	byte min_saved_hours;         // 0x22: a lease that is kept on the disk
 	byte max_saved_days;          // 0x23
-	byte ppp_find_seconds;        // 0x24
+	byte decline_seconds;         // 0x24
 	byte ppp_attempts;            // 0x25
 	byte max_ppp_offers;          // 0x26
 	byte ppp_find_tries;          // 0x27
@@ -1288,6 +1288,24 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	long function_3d99be(void *settings, long);
 	long function_3d99be(void *settings, word port);   // the same one
 	long function_3daaff(void *settings, dword);
+	// 3d9c89
+	void function_3d9d1a();
+	void function_3d9ecf(const s_mac *to, word type, word session);
+	long function_3d9f44(const byte *option, word protocol, byte code, byte **answer, long apply);
+	void function_3da1ad(word protocol, byte code, byte id, const void *a, dword a_size, const void *b, dword b_size,
+		const void *c, dword c_size, const void *d, dword d_size, const s_mac *to, word type, word session);
+	void function_3da2f5();
+	void function_3da404();
+	void function_3da4de(byte state, long again);
+	void function_3da86a(byte state);
+	void function_3da9b5(s_packet *packet);
+	void function_3dc6a1(long);
+	// 3db0a1
+	void function_3db0a1(dword reason);
+	void function_3db524(s_packet *packet, word protocol);
+	void function_3db9b5(s_packet *packet, word protocol);
+	void function_3dbbe6(s_timer *timer);
+	void function_3dbf00(s_packet *packet, word type);
 	void function_3dbb61();
 	void function_3dd052(dword bits);
 	s_socket *function_3dd914(s_socket *socket, dword status);
@@ -1304,6 +1322,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 };
 
 extern c_stack *data_48481c;
+extern const int64 data_3e02e8;   // the oldest date that the clock can have
 extern KINTERRUPT data_484850;    // of the network chip
 extern long data_484818;          // taken while the stack is started or stopped
 

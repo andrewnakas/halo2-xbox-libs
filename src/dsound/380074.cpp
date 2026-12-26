@@ -158,7 +158,6 @@ HRESULT c_page_pool::function_38029c(word count)
 	return result;
 }
 
-
 // takes a range out of the smallest free one that is large enough
 s_pages *c_page_pool::function_380327(dword base, word count)
 {
@@ -408,7 +407,6 @@ dword &data_38726c = data_386aec;
 
 // ---- voices
 
-
 struct s_head_filter { byte data[32]; };
 typedef void (__stdcall *head_filter_function)(float azimuth, float elevation, dword surround, const s_head_filter **out);
 extern head_filter_function data_3871ec;
@@ -546,7 +544,7 @@ void c_hardware_voice::function_380e6d(byte *list, c_hardware_voice **after)
 		{
 			*list = 0;
 			*after = 0;
-		} 
+		}
 	}
 }
 
@@ -562,6 +560,8 @@ void c_hardware_voice::function_380ee1(long report)
 	s_list *list = &processor->active[list_index];
 	c_hardware_voice *before, *after;
 	dword before_number, after_number;
+	volatile dword *link;
+	dword number, value;
 	if (list == list_4c.prev)
 	{
 		before = 0;
@@ -583,7 +583,11 @@ void c_hardware_voice::function_380ee1(long report)
 		after_number = after->voices[0];
 	}
 	if (before)
-		data_3872b0[before_number].field_00[31] = data_3872b0[before_number].field_00[31] & 0xffff0000 | after_number;
+	{
+		link = (dword *)&data_3872b0[before_number].field_00[31];
+		value = *link & 0xffff0000 | after_number;
+		*link = value;
+	}
 	else
 	{
 		top = after_number;
@@ -597,7 +601,9 @@ void c_hardware_voice::function_380ee1(long report)
 			is_current = 1;
 		if (next == voices[i])
 			is_next = 1;
-		data_3872b0[voices[i]].field_00[31] = data_3872b0[voices[i]].field_00[31] & 0xffff0000 | voices[i];
+		link = (dword *)&data_3872b0[voices[i]].field_00[31];
+		value = *link & 0xffff0000 | voices[i];
+		*link = value;
 	}
 	if (is_current)
 	{

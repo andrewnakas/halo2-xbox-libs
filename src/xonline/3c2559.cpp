@@ -183,7 +183,9 @@ __forceinline long is_unset(const s_time *time)
 	zero.year = 1970;
 	zero.month = 1;
 	zero.day = 1;
-	return memcmp(&zero, time, sizeof(zero)) == 0;
+	if (memcmp(&zero, time, sizeof(zero)) == 0)
+		return 1;
+	return 0;
 }
 
 // what stands behind the link of an entry of the wanted type
@@ -260,19 +262,20 @@ void __stdcall function_3c26dd(s_coder *encoder, s_coder *decoder)
 
 dword __stdcall function_3c2702(dword value)
 {
-	byte out[4];
-	out[0] = (byte)(value >> 24);
-	out[1] = (byte)(value >> 16);
-	out[2] = (byte)(value >> 8);
-	out[3] = (byte)value;
-	return *(dword *)out;
+	union { dword whole; byte bytes[4]; } out;
+	out.bytes[0] = ((byte *)&value)[3];
+	out.bytes[1] = ((byte *)&value)[2];
+	out.bytes[2] = ((byte *)&value)[1];
+	out.bytes[3] = ((byte *)&value)[0];
+	return out.whole;
 }
 
 // the time, never the same one twice
 void __stdcall function_3c2722(int64 *out)
 {
 	function_3303f3(out);
-	if (*out == data_484840)
+	int64 time = *out;
+	if (time == data_484840)
 	{
 		data_484848 += 10;
 		*out += data_484848;
@@ -280,7 +283,7 @@ void __stdcall function_3c2722(int64 *out)
 	else
 	{
 		data_484848 = 0;
-		data_484840 = *out;
+		data_484840 = time;
 	}
 }
 
@@ -292,20 +295,28 @@ void __stdcall function_3c276c(int64 time)
 // a name as text: its kind and its parts, each with a zero behind it
 long __stdcall function_3c277c(const s_name *name, dword size, char *out)
 {
+	long result = 0;
 	if (function_3c1133(out, size, "%d", name->kind) < 0)
-		return NOT_BUILT;
-	char *text = out + strlen(out) + 1;
-	char *end = out + size;
-	for (s_name_part *part = name->parts; part != 0; part = part->next)
+		result = NOT_BUILT;
+	else
 	{
-		dword length = strlen(part->text) + 1;
-		if (text + length + 1 > end)
-			return NO_MEMORY;
-		memcpy(text, part->text, length);
-		text += length;
+		char *text = out + strlen(out) + 1;
+		char *end = out + size;
+		for (s_name_part *part = name->parts; part != 0; part = part->next)
+		{
+			dword length = strlen(part->text) + 1;
+			if (text + length + 1 > end)
+			{
+				result = NO_MEMORY;
+				goto done;
+			}
+			memcpy(text, part->text, length);
+			text += length;
+		}
+		*text = 0;
 	}
-	*text = 0;
-	return 0;
+done:
+	return result;
 }
 
 // MD5 checksum with a key, over up to two blocks
@@ -396,9 +407,11 @@ long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *ke
 			byte digest[20];
 			char text[16];
 			memset(text, 0, sizeof(text));
+			char *to = text;
 			for (dword i = 0; i < 16 && *name != 0; i++)
 			{
-				text[i] = (char)toupper(*name);
+				*to = (char)toupper(*name);
+				to++;
 				name++;
 			}
 			function_2d6f96(key->data, key->size, text, 16, 0, 0, data + 8);
@@ -442,6 +455,11 @@ long __stdcall function_3c2bba(s_arena *arena, dword size, const void *from, s_p
 	return result;
 }
 
+__forceinline int write_versions(char *out, dword title_id, dword title_version)
+{
+	return function_3c1133(out, 0x80, "Xbox Version=%s Title=0x%08X TitleVersion=%d", "1.00.5849.12", title_id, title_version);
+}
+
 // the versions of console and title, signed
 long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword type, s_proof **list)
 {
@@ -459,11 +477,11 @@ long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword type, s_p
 			byte digest[16];
 			open_section(arena);
 			function_3c2a0f(arena, key, type, digest);
-			long length = function_3c1133((char *)data + 0x14, 0x80, "Xbox Version=%s Title=0x%08X TitleVersion=%d", "1.00.5849.12", arena->client->title_id, arena->client->title_version) + 1;
+			long length = write_versions((char *)data + 0x14, arena->client->title_id, arena->client->title_version) + 1;
 			if (length < 0)
 			{
-				close_section(arena);
 				result = NOT_BUILT;
+				close_section(arena);
 			}
 			else
 			{
@@ -593,23 +611,30 @@ long __stdcall function_3c3021(s_arena *arena, const s_encrypted *from, const s_
 
 long __stdcall function_3c3057(s_arena *arena, s_name *name, long kind, const char *first, const char *second)
 {
+	long result = 0;
 	name->kind = kind;
 	s_name_part *part = (s_name_part *)take(arena, sizeof(s_name_part));
 	if (part == 0)
-		return NO_MEMORY;
-	part->next = 0;
-	part->text = first;
-	name->parts = part;
-	if (second != 0)
+		result = NO_MEMORY;
+	else
 	{
-		s_name_part *more = (s_name_part *)take(arena, sizeof(s_name_part));
-		if (more == 0)
-			return NO_MEMORY;
-		more->next = 0;
-		more->text = second;
-		part->next = more;
+		part->next = 0;
+		part->text = first;
+		name->parts = part;
+		if (second != 0)
+		{
+			s_name_part *more = (s_name_part *)take(arena, sizeof(s_name_part));
+			if (more == 0)
+				result = NO_MEMORY;
+			else
+			{
+				more->next = 0;
+				more->text = second;
+				part->next = more;
+			}
+		}
 	}
-	return 0;
+	return result;
 }
 
 // a name from its text, see 3c277c
@@ -618,7 +643,7 @@ long __stdcall function_3c30c3(s_arena *arena, const char *text, s_name *name)
 	long result = 0;
 	memset(name, 0, sizeof(*name));
 	name->kind = function_32173b(text);
-	text += strlen(text) + 1;
+	text = &text[strlen(text)] + 1;
 	s_name_part *last = 0;
 	while (*text != 0)
 	{
@@ -663,8 +688,7 @@ struct s_checksum { dword kind; dword size; byte *data; };
 long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *out)
 {
 	long result = 0;
-	dword size = 0;
-	byte *data = 0;
+	s_data coded = { 0, 0 };
 	memset(out, 0, sizeof(*out));
 	out->data = take(arena, 16);
 	if (out->data == 0)
@@ -674,13 +698,13 @@ long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *ou
 		out->size = 16;
 		out->kind = 7;
 		open_section(arena);
-		if (function_3c2e3f(arena, value, 42, &size, &data) != 0)
+		if (function_3c2e3f(arena, value, 42, &coded.size, &coded.data) != 0)
 			result = NOT_BUILT;
 		else
 		{
 			s_md5 context;
 			function_3dfc5e(&context);
-			function_3dfc9c(&context, data, size);
+			function_3dfc9c(&context, coded.data, coded.size);
 			function_3dfdca(&context);
 			memcpy(out->data, context.digest, 16);
 		}

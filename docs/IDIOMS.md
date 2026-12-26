@@ -292,3 +292,14 @@
 - `[ecx+esi+4]` where ours has `[esi+ecx+4]`, nothing else wrong: the order of base and index hangs on the variables declared in the whole function; give an EARLIER loop its own counters, or a moving row pointer (3bb567).
 - A block that a loop reaches by a forward jump behind the loop's own end, and that jumps back = `if (..) goto found; .. continue; found: ..` inside the outer loop (3bbacf).
 - `inc [m]; cmp [m],8; jb; mov [m],0` where ours keeps the index in a register = the wrap is an inline helper with a pointer parameter (3bb9e2).
+- One instruction of a store block sits a place earlier or later (`mov eax,[p]; push 8; mov [m],eax; pop eax`, ours `mov [m],eax; push 8; pop eax`), whatever the order in the source: a function without arguments called at the end of the block is declared `__fastcall` (40cc94, 40ce4d).
+- `and ecx, 0xffffff7f` after `xor ecx,ecx; mov cl,[m]` = `x & ~0x80` passed to a `byte` parameter; with a `dword` parameter it is `movzx` (40c47f).
+- `mov ecx, obj` before the call of a function that does not read ecx = a non-static member function, called through that object (40c7e0, 40dd56).
+- A flag instead of returns (`adjust = 1; ... if (adjust) {..}`) keeps the FIRST of two equal blocks, with jumps back to it; `goto` and two returns keep the later one (40f136).
+- `xor eax,eax; test; setne al` in a function that returns a byte = `return x != 0 ? 1 : 0;`; `xor eax,eax; jmp; ...; xor eax,eax; inc eax` = `long result; ..; return (byte)result;` (40f497, 40fee2).
+- A local expression computed before a call although it is used once, after it = it is used twice (the common subexpression of the two uses is what lives in the stack slot) (41136f).
+- `movzx` of a value that was just read, a second time from memory, in one straight piece of code = the array is `volatile` and the first value a local copy (410c10).
+- A local at the slot of a parameter in ours, at its own slot in retail: it is assigned earlier in the source, while the parameter is still needed (40abf2).
+- `lea r,[i*16+p]; [r+0x10]` with `inc i; shl i,4` in ours = the compiler folds an offset equal to the element size into the index; a local pointer to the array, used twice, stops that (40ed27).
+- `mov r, [m]` as a word, not as a dword, when a word is compared and widened afterwards: write the member out at each use, no local copy (40e805).
+- Dynamic initialisers of global objects are `_$E1`, `_$E3`, ... in the object file; map them with `// @symbol _$E1 0x41130f`.

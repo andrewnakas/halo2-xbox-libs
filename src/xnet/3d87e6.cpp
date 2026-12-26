@@ -122,7 +122,6 @@ __forceinline bool is_empty(const s_mac *mac)
 	return *(dword *)mac == 0 && *(word *)(mac->bytes + 4) == 0;
 }
 
-extern const int64 data_3e02e8;   // the oldest date that the clock can have
 
 void c_stack::function_3d87e6(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {

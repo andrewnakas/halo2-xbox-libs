@@ -164,7 +164,10 @@ typedef struct s_wmav_sub_pcp   // 0x138 bytes: the same, one part of a frame
 	float *peaks;                // 0x68
 	float *values;               // 0x6c  correlation per lag
 	float *field_70;             // 0x70
-	byte unknown_74[0x138 - 0x74];
+	float field_74;              // 0x74  what the linear prediction leaves of the energy
+	float field_78[16];          // 0x78  filter
+	float field_b8[16];          // 0xb8  line spectral frequencies
+	float field_f8[16];          // 0xf8  reflection coefficients
 } s_wmav_sub_pcp;
 
 typedef struct s_wmav_encoder_functions // 0x18 bytes: entries of a music encoder, all empty here

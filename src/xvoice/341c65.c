@@ -584,8 +584,8 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 			for (; done < from_bit + count - 8; done += 8)
 			{
 				window = (next << 8) + from[from_byte++];
-				to[to_byte++] = (byte)(window >> (8 - from_bit));
 				next = window;
+				to[to_byte++] = (byte)(window >> (8 - from_bit));
 			}
 			if (done < count)
 				to[to_byte] = (byte)((word)(next << 8) >> (8 - from_bit));
@@ -598,7 +598,7 @@ void prvMoveBits(const byte *from, int from_position, byte *to, int to_position,
 			shift = 16 - to_bit;
 			bits = left << shift;
 			window = from[from_byte++];
-			for (; done < to_bit + count - 8; done += 8)
+			for (; done < count + to_bit - 8; done += 8)
 			{
 				window = (window << 8) + from[from_byte++];
 				next = window << from_bit;

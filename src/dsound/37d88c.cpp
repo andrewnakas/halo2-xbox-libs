@@ -303,7 +303,6 @@ void __stdcall function_37debf(dword mode, const s_vector *listener, const s_vec
 
 inline float dot(const s_vector *a, const s_vector *b) { return a->x * b->x + a->y * b->y + a->z * b->z; }
 
-
 extern const s_vector data_385804;   // straight ahead
 extern const s_vector data_385a48;   // to the right
 

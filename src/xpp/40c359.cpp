@@ -11,7 +11,7 @@ union u_kind                      // of a device or an interface, to look up its
 	struct { byte type, class_code, subclass, protocol; };
 };
 
-void function_40c359()
+void __fastcall function_40c359()
 {
 	data_484090.timer_state = 1;
 	start_timer(&data_484090.timer, -50000000, &data_484090.dpc);

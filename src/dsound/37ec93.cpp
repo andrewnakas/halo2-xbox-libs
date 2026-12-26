@@ -95,7 +95,7 @@ HRESULT c_processor::function_37ed47()
 		}
 		if (numbers)
 			function_37d9ba(numbers);
-	} 
+	}
 	return result;
 }
 
@@ -341,7 +341,6 @@ s_list *__stdcall function_37f3ec(s_list *to, s_list *from)
 	return entry;
 }
 
-
 // ---- voices
 
 dword c_hardware_voice::function_37f425(dword bytes)
@@ -360,7 +359,6 @@ dword c_hardware_voice::function_37f43e(dword samples)
 }
 
 // ---- streams
-
 
 HRESULT c_hardware_stream::function_37f478()
 {
@@ -434,14 +432,6 @@ void c_hardware_stream::function_37f5eb()
 		start_timer(1, 0, 0);
 }
 
-inline dword min_of(dword a, dword b) { return a < b ? a : b; }
-inline void write_piece(dword place, dword address, dword value)
-{
-	APU(0x20190) = place & 0x3fffc0;
-	(&APU(0x20600))[(place & 63) * 2] = address;
-	(&APU(0x20604))[(place & 63) * 2] = value;
-}
-
 // cuts a packet into pieces of continuous memory and adds them to a part, as many as fit
 dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 {
@@ -476,18 +466,13 @@ dword c_hardware_stream::function_37f618(dword number, s_stream_packet *packet)
 		}
 		written += length;
 		to->bytes += length;
-		#ifndef last
 		to->count++;
-		#endif
-		#undef last
 	}
 	if (written >= size)
 		function_37e612(&to->packets, &packet->entry);
 	else
 		packet->position += written;
 	return written;
-	#undef data
-	#undef size
 }
 
 // tells the processor that a part is filled
@@ -586,7 +571,7 @@ long c_hardware_stream::function_37fa09(dword number)
 			added = 1;
 			if (settings->flags & 0x60000000)
 				break;
-		} 
+		}
 		if (added)
 			function_37f77b(number);
 	}
@@ -599,7 +584,6 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 	c_irql_level level;
 	s_list *entry;
 	s_list *done = &finished;
-	list = list;
 	level.function_379c90();
 	if (done == list)
 	{
@@ -611,7 +595,7 @@ void c_hardware_stream::function_37fa70(s_list *list, dword status)
 				break;
 			function_37f850((s_stream_packet *)entry, status);
 			level.function_379c90();
-		} 
+		}
 	}
 	else
 	{
@@ -826,13 +810,6 @@ HRESULT c_hardware_stream::set_format()
 	}
 	return result;
 }
-
-inline void fill_packet(s_packet *out, const s_packet *packet) { *out = *packet; }
-inline void fill(s_stream_packet *out, const s_packet *packet) { out->packet = *packet; out->position = 0; out->status = 0x8000000a; }
-inline void fill2(s_stream_packet *out, const s_packet *packet) { fill_packet(&out->packet, packet); out->position = 0; out->status = 0x8000000a; }
-inline void lock_packet(s_packet *packet) { MmLockUnlockBufferPages(packet->data, packet->size, 0); }
-inline void lock_packet2(s_stream_packet *packet) { MmLockUnlockBufferPages(packet->packet.data, packet->packet.size, 0); }
-inline void lock_packet3(void *data, dword size) { MmLockUnlockBufferPages(data, size, 0); }
 
 // takes a packet of the title
 HRESULT c_hardware_stream::function_37ffa6(const void *in)

@@ -16,7 +16,6 @@ void __fastcall function_3824ea(volatile word *flags, word kept) { *(word *)flag
 
 inline void wait_for_room(dword count) { while (APU(0x20010) >> 2 < count) {} }
 
-
 inline c_hardware_voice *input_voice(s_list *entry) { return (c_hardware_voice *)((byte *)entry - 0x5c); }
 
 // ---- the values of mix bins, volumes and pitch. These three stand in front of their callers because the compiler looks into them
