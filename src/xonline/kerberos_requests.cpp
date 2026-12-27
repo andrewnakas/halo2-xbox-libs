@@ -107,7 +107,7 @@ __forceinline void restore(s_ticket_memory *arena, s_kept *kept)
 	}
 }
 
-void __stdcall function_3cfc76(long, long);
+void __stdcall save_connection(long, long);
 
 extern const byte g_online_known_encryptions[];       // the kinds of encryption the console knows
 extern const int64 g_online_end_of_time;        // the end of time
@@ -146,10 +146,10 @@ void __stdcall kerberos_make_nonce_key(s_ticket_memory *arena, const s_typed_byt
 	byte signature_key[16];
 	dword prefix = 0x402;
 	kerberos_hmac_md5(key->data.data, key->data.length, "signaturekey", 13, 0, 0, signature_key);
-	function_3dfc5e(&context);
-	function_3dfc9c(&context, &prefix, 4);
-	function_3dfc9c(&context, &nonce, 4);
-	function_3dfdca(&context);
+	md5_start(&context);
+	md5_add(&context, &prefix, 4);
+	md5_add(&context, &nonce, 4);
+	md5_finish(&context);
 	kerberos_hmac_md5(signature_key, 16, context.digest, 16, 0, 0, digest);
 }
 
@@ -542,7 +542,7 @@ long c_client::ticket_encode_request(long for_console, const s_account *account,
 	options = kerberos_swap_bytes(OPTION_CANONICALIZE);
 	request.body.options.length = 32;
 	request.body.options.data = (byte *)&options;
-	function_3cd0c0(&request.body.nonce, 4);
+	network_random_bytes(&request.body.nonce, 4);
 	kerberos_time_from_system(&request.body.end, 0, &g_online_end_of_time);
 	if (account->domain[0] != 0)
 	{
@@ -632,8 +632,8 @@ long c_client::ticket_decode_reply(const byte *data, dword size, s_ticket *ticke
 			int64 time;
 			kerberos_time_to_system(&time, &error->server_time, error->server_microseconds);
 			kerberos_set_clock(time);
-			function_3cf97a();
-			function_3cfc76(1, 0);
+			network_read_system_time();
+			save_connection(1, 0);
 		}
 	}
 	else
@@ -744,8 +744,8 @@ long c_client::services_ticket_decode_reply(const s_ticket *console_ticket, cons
 			int64 time;
 			kerberos_time_to_system(&time, &error->server_time, error->server_microseconds);
 			kerberos_set_clock(time);
-			function_3cf97a();
-			function_3cfc76(1, 0);
+			network_read_system_time();
+			save_connection(1, 0);
 		}
 	}
 	else
@@ -968,7 +968,7 @@ long c_client::services_ticket_encode_request(s_ticket *console_ticket, byte *ou
 	memcpy(ticket->server_realm, console_ticket->server_realm, sizeof(ticket->server_realm));
 	kerberos_time_from_system(&message.body.end, 0, &g_online_end_of_time);
 	kerberos_time_from_system(&message.body.renewal, 0, &g_online_end_of_time);
-	function_3cd0c0(&message.body.nonce, 4);
+	network_random_bytes(&message.body.nonce, 4);
 	message.body.encryptions = (s_int_list *)g_online_known_encryptions;
 	if (online_print(name, sizeof(name), "S%u", ticket->count <= COUNT_OF_SIMPLE_LIST ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
 		goto failed;

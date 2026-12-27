@@ -76,7 +76,7 @@ struct s_arbitration_user { qword id; dword flags; };
 
 extern const char *g_online_arbitration_register_path, *g_online_arbitration_extend_path, *g_online_arbitration_report_path;
 
-long __stdcall function_3cd11a(const s_network_address *machine, void *id);
+long __stdcall network_get_machine_id(const s_network_address *machine, void *id);
 
 // a 64-bit value from its halves
 static __forceinline qword large(dword low, dword high)
@@ -326,7 +326,7 @@ HRESULT c_client::arbitration_create_round_id(qword *round)
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	do
-		function_3cd0c0(round, sizeof(*round));
+		network_random_bytes(round, sizeof(*round));
 	while (*round == 0);
 	return 0;
 }
@@ -338,7 +338,7 @@ byte *c_client::arbitration_put_machines(byte count, const s_network_address *ma
 	const s_network_address *machine = machines;
 	for (byte i = 0; i < count; i++)
 	{
-		function_3cd11a(machine, out);
+		network_get_machine_id(machine, out);
 		out += sizeof(qword);
 		machine++;
 	}
@@ -518,7 +518,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	s_arbitration_body *body;
 	byte *next;
 	s_arbitration_task *task = 0;
-	dword limit = function_3cf9a6() - 0x100;
+	dword limit = network_most_channel_data() - 0x100;
 	*out = 0;
 	long full = 0;                       // the rest does not fit into a datagram
 	dword all_flags = 0;

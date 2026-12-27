@@ -62,7 +62,7 @@ HRESULT c_client::message_task_new_request(void *internal, dword type, dword bod
 		(*body)->type = type;
 		(*body)->size = body_size - 0x20;
 		(*body)->sequence = sequence++;
-		function_3cfd65((*body)->address, 0);
+		network_poll_logon((*body)->address, 0);
 	}
 	return result;
 }

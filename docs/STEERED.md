@@ -4,9 +4,10 @@ A list for readers and reviewers of the places in `src/` and `include/` where th
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
 and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b.
-Dropped later: 3bbddf, whose real callers stand in its file now.
+Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
+without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**91 entries** in groups A to F, which name 105 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
+**103 entries** in groups A to F, which name 120 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -30,9 +31,9 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3acd01 `xonline/storage_memory.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
 - 3c133c `xonline/web_request_head.cpp`: `char *text = *(char *volatile *)&out` on a parameter. Why: otherwise the cursor is replaced by the parameter it was set from, and is loaded at another place. IDIOMS: "only" this gave it.
 - 3c7b28 `xonline/storage_names.cpp`: `*(volatile dword *)&file_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
-- 3d480f `xnet/3d35d5.cpp`: `((s_client_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice. IDIOMS: "the natural spelling is not known".
-- 3d6726 `xnet/3d5ebe.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: reason not recorded.
-- 3d915c `xnet/3d87e6.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: reason not recorded.
+- 3d480f `xnet/channel_messages.cpp`: `((s_service_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice (5 rows). IDIOMS: "the natural spelling is not known".
+- 3d6726 `xnet/chip.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: only the order of two loads (2 rows).
+- 3d915c `xnet/probes.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: the code of this comparison (9 rows).
 - 409628 `xpp/ohci_start.cpp`: `volatile s_host *shared = host`, used for two of the stores (`largest_packet` and one to a register). The registers are volatile already; the member of the host is plain memory. Why: reason not recorded (it can only fix the order of the stores).
 - 40ed27 `xpp/ohci_endpoints.cpp`: `*(volatile byte *)&i ^ 1` on a local. Why: retail reads the byte once for the xor and once for the index.
 - 3fc530 `d3d8/3fbc10.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
@@ -51,7 +52,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (18)
+## C. Tests, branches and stores without effect (19)
 
 ### Invented, or without any sense as they stand
 
@@ -60,8 +61,8 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3ea0f0 `bink/3e97e0.c`: the macro `EITHER_WAY(other, test)`, twice: the same test in both arms of an unrelated one. Why: no code is left, but it decides which variables get registers. The tests chosen as `other` have no meaning at their places.
 - 3ec770 `bink/3ebe60.c`: `value = high > 0 ? high : (u16)high`, always `high`. Why: keeps the copy apart from `high` until registers are given out (the comment says so).
 - 3348d4 `xvoice/333aa6_b.cpp`: `if (size == 0) return 0; return 0;`. Why: an extra test with equal ends keeps a branch that would become `neg; sbb; and`.
-- 3cd9f9 `xnet/3ccfe0.cpp`: `if (FAILED(status) && send_size == 0) return status; return status;`. Why: naming the variable keeps its register to the end, so `pop esi` stands at the exit.
-- 3cddd8 `xnet/3ccfe0.cpp`: `if (wait < 0) ready |= waiting ? 0x2000 : 0; else ready |= waiting ? 0x2000 : 0;`. Why: keeps the lines from being sorted into one sum.
+- 3cd9f9 `xnet/socket_options.cpp`: `if (FAILED(status) && send_size == 0) return status; return status;`. Why: naming the variable keeps its register to the end, so `pop esi` stands at the exit (3 rows).
+- 3cddd8 `xnet/socket_select.cpp`: `if (wait < 0) ready |= waiting ? k_event_child : 0; else ready |= waiting ? k_event_child : 0;`. Why: keeps the lines from being sorted into one sum (4 rows).
 - 3564c0 `xvoice/356210.c`: `*chosen = best;` in the middle, overwritten at the end by the same store, and `if (count)` around a loop that tests the same. Why: the store is removed late, so a jump lands on a known test as in retail; the `if` is one more reference to `count`.
 - 3e35c0 `bink/3e3120.c`: `moved = 0;` in a branch that is entered only when it is 0. Why: vanishes, but counts when registers are given out (two were swapped).
 
@@ -70,7 +71,8 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3e97e0 `bink/3e97e0.c`: `do { again = 0; f(flags); } while (again);`, a loop that runs once. Plausible as what is left of a macro or a removed retry. Why: leaves the padding of a loop head in front of the block.
 - 33b88c `xvoice/33b6a4.c`: `if (used > decoder->bits_used) return WMAV_FAIL;` in front of `return WMAV_FAIL;`. Plausible (two error cases). Why: the pair is compared twice, which turns the operands of the first comparison.
 - 38c069 `wmadec/38b167.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`rate < 55`) has equal arms. Plausible. Why: reason not recorded.
-- 3d05e3 `xnet/3cf91e.cpp`: `else if (value == 0xffffffff) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: reason not recorded.
+- 3df8d3 `xnet/udp.cpp`: `found`, which notes that a socket has got the packet, though nothing depends on it. Plausible (it may once have been counted). Why: retail stores it (2 rows).
+- 3d05e3 `xnet/ip.cpp`: `else if (value == k_address_everybody) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: retail has the test (17 rows).
 - 349c50 `xvoice/349b90.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
 - 32116c, 3211fe `libcmt/3202bb.cpp`: `case 0: result |= 0; break;`. Plausible (the constant's name may stand for 0). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/387e3a.c`: `if (stream->block_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
@@ -82,7 +84,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (38)
+## E. Spellings chosen by trial (49)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -114,8 +116,19 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 33e9a1 `xvoice/33e163.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain written out in every arm (more than 100 lines each). Plausible as a macro or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
 - 34685d `xvoice/346109.c`: `short unused` and `short codes[9]`, sizes chosen to fit the frame; `scale = 1.0f` set before `gain = 0.0f`, and `(float)(gain * scale)`. Why: place of slots, order of a product.
 - 3c0af3 `xonline/cache_tasks.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
-- 3d63fb `xnet/3d5ebe.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch.
-- 3dd914 `xnet/3dd1d2.cpp`: `!((socket->flags >> 24) & 1)` for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
+- 3d63fb `xnet/chip.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch (8 rows).
+- 3d430a `xnet/channel_messages.cpp`: `channel->remote_port = (word)(dword &)port;` for a parameter of 16 bits. Why: retail loads the whole dword (1 row).
+- 3d480f `xnet/channel_messages.cpp`: `s_times *times = (s_times *)&channel->receive_time`, a structure of its own for two stores, and the inline function `is_whole` for `(size & 7) == 0`. Why: a register for the address (2 rows), and a second copy of the size (5 rows).
+- 3dbf00 `xnet/ppp.cpp`: four `if`s in a row with the same body in place of one condition with `||`. Plausible. Why: retail has the call four times (more than 100 rows).
+- 3d3c01 `xnet/logon.cpp`: `s_watch *watch = (s_watch *)users`, the users and the member behind them as one structure. Why: the array behind them is reached through the pointer to the users (22 rows).
+- 3d6e80, 3d6b8c `xnet/lookup.cpp`: `part - end == 0`, `found - k_lookup_address_count == 0`, `end - in == 0` for comparisons with `==`. Why: retail subtracts (2, 18 and 6 rows). In 3d6b8c also `count <= 0` for `== 0`, of a byte without a sign (1 row).
+- 3d03ea, 3cfd9b `xnet/packets.cpp`: `HAS_FLAG(flags, k_packet_ppp) << 3` for `* k_ppp_head_size`, and `fields_size <<= 1` for `*= 2`. Why: retail shifts (8 rows); other registers (28 rows).
+- 3da4de `xnet/address.cpp`: `SECONDS(parameters.guess_time) / SECONDS(1)` for a time that is given in ticks, twice. Plausible (a number of seconds in fifths). Why: retail multiplies by 5 and divides by 5 (6 rows).
+- 3d1664 `xnet/channels.cpp`: `address == 0 || (byte)address != 0` for `!is_made_up()`. Why: the order of two exits (6 rows).
+- 3d298f, 3d52d8 `xnet/channel_packets.cpp`: `channel->is_server`, a bit field, for the flag that all other places test with a mask; `units << 8` for `PACKET_SET_SECRET_SIZE(units * 8)`. Why: retail shifts the flag, and has no mask for the size (4 and 1 rows).
+- 3d1cef, 3d19ad `xnet/logon.cpp`: `* SECONDS(1) / 1000` for `/ k_tick_milliseconds`, and `NOTICE_LESS_ONE(own) != size - 1` for `NOTICE_SIZE(own) != size`. Plausible. Why: retail has both steps (34 rows) and the subtraction (2 rows).
+- 3ce35a `xnet/socket_options.cpp`: two labels, `bad_default` and `bad`, at one place. Why: the order of the exits (5 rows).
+- 3dd914 `xnet/tcp_connection.cpp`: `!HAS_FLAG(socket->flags, k_socket_ending)`, a shift, for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
 - 356650 `xvoice/356210.c`: `last = i == 0 ? 0 : found_count - 1;` as a named value. Plausible. Why: a variable does not move the rotation of the scratch registers, an expression does.
 - 3e0af0 `bink/3e0400.c`: `!(flags & 0x4000000)` twice although its copy `in_memory` exists. Plausible. Why: one temporary more; turns the operands in a later loop.
 - 3f8100 `d3d8/3f7ca0.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->field_954;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
@@ -154,8 +167,9 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 
 ## G. Fragile for other reasons (16)
 
-- 3df3b2 `xnet/3df28f.cpp`: `struct s_certificate` is declared *in front of* `#include "xnet.h"`. The number of declarations before `function_3df850`, modulo 64, decides the order in which two registers are loaded. If `xnet.h` grows by more than 22 declarations in front of it, two rows come back.
-- 3d5b66 `xnet/3d4b08.cpp`, 3c8ab3 `xonline/storage_lookup.cpp`: the same cause: the number of declarations in a header, or one more inline helper in the class. IDIOMS notes the effect for 3d5b66 "before its final form", so it may be over. Check both when a header grows.
+- 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good).
+- 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/3c8a68.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.
+- 3ddd6b `xnet/tcp_connection.cpp`: needs the body of 3dd35d (`tcp_measure_round_trip`) in its file. 3dffcc `xnet/icmp.cpp`: the opposite; it must not see the functions that it calls and has a file of its own.
 - d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.

@@ -19,7 +19,7 @@
 
 __forceinline HRESULT socket_error()
 {
-	dword error = function_3cd718();
+	dword error = WSAGetLastError();
 	return HRESULT_FROM_WIN32(error);
 }
 
@@ -151,16 +151,16 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 		socket = *shared_socket;
 	else
 	{
-		long made = function_3cd188(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+		long made = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 		socket = made;
 		if (made == INVALID_SOCKET)
 			{ result = socket_error(); goto failed; }
 		if (address->flags & REQUEST_SOCKET_OPTION)
-			function_3cd1b4(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
+			setsockopt(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 		if (shared_socket != 0)
 			*shared_socket = socket;
 	}
-	if (function_3cd1dd(socket, &target, sizeof(target)) != 0)
+	if (connect(socket, &target, sizeof(target)) != 0)
 		{ result = socket_error(); goto failed; }
 	socket_transfer_init(socket, &task->reply, 1, 0, event, &task->receive);
 	socket_transfer_init(socket, &task->body, 1, 0, event, &task->send);
@@ -188,11 +188,11 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	}
 	task->socket = socket;
 	task->own_event = own_event;
-	function_3cf990(&task->timer, task->send.overlapped.event, delay);
+	network_set_timer(&task->timer, task->send.overlapped.event, delay);
 	return 0;
 failed:
 	if (socket != INVALID_SOCKET && shared_socket == 0)
-		function_3cd193(socket);
+		closesocket(socket);
 done:
 	if (own_event != 0)
 		CloseHandle(own_event);
@@ -211,18 +211,18 @@ void c_client::datagram_close(s_datagram *task, long close)
 			CloseHandle(task->own_event);
 			task->own_event = 0;
 		}
-		function_3cf990(&task->timer, 0, NEVER);
+		network_set_timer(&task->timer, 0, NEVER);
 		task->state = DATAGRAM_CLOSED;
 	}
 	if (task->socket != INVALID_SOCKET)
 	{
 		if (close)
 		{
-			function_3cd193(task->socket);
+			closesocket(task->socket);
 			task->socket = INVALID_SOCKET;
 		}
 		else
-			function_3cd206(task->socket);
+			cancel_socket_requests(task->socket);
 	}
 }
 
@@ -241,7 +241,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 		result = socket_transfer_start(&task->send, 1);
 		if (FAILED(result))
 			break;
-		function_3cf990(&task->timer, task->send.overlapped.event, task->timeout);
+		network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);
 		task->state = DATAGRAM_SENDING;
 		return 0;
 	case DATAGRAM_SENDING:
@@ -307,7 +307,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			result = socket_transfer_start(&task->send, 1);
 			if (FAILED(result))
 				break;
-			function_3cf990(&task->timer, task->send.overlapped.event, task->timeout);
+			network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);
 			task->state = DATAGRAM_SENDING;
 		}
 		return 0;

@@ -73,7 +73,7 @@ HRESULT c_client::web_request_wait_before(s_request *request)
 	}
 	if (request->delay != 0)
 	{
-		function_3cf990(&request->timer, request->event, request->delay);
+		network_set_timer(&request->timer, request->event, request->delay);
 		request->state = REQUEST_STATE_WAIT_DELAY;
 		return 0;
 	}
@@ -178,7 +178,7 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 	}
 	else if (request->delay != 0)
 	{
-		function_3cf990(&request->timer, request->event, request->delay);
+		network_set_timer(&request->timer, request->event, request->delay);
 		request->state = REQUEST_STATE_WAIT_DELAY;
 	}
 	else
@@ -409,7 +409,7 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 	if (result == 0)
 	{
 		if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || !request->address.address_first)
-			function_3cd19e(request->receive.socket, SHUT_DOWN_SENDING);
+			shutdown(request->receive.socket, SHUT_DOWN_SENDING);
 		request->data.data = request->buffer;
 		request->data.size = request->buffer_size;
 		socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
@@ -496,7 +496,7 @@ HRESULT c_client::web_request_received(s_request *request)
 		goto failed;
 	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
-		function_3cd19e(request->receive.socket, SHUT_DOWN_BOTH);
+		shutdown(request->receive.socket, SHUT_DOWN_BOTH);
 		if (request->stream.after != 0)
 		{
 			if (request->stream.notify != 0)
@@ -568,7 +568,7 @@ HRESULT c_client::web_request_part_received(s_request *request)
 	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
 		if (request->done >= request->total)
-			function_3cd19e(request->receive.socket, SHUT_DOWN_BOTH);
+			shutdown(request->receive.socket, SHUT_DOWN_BOTH);
 		request->flags |= REQUEST_PART_FULL;
 		request->state = REQUEST_STATE_PART_FULL;
 		return REQUEST_PART_READY;

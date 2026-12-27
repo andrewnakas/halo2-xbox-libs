@@ -45,10 +45,10 @@ void function_3769c0()
 	data_525a00 = false;
 }
 
-word __stdcall function_3ce184(word port);
+word __stdcall htons(word port);
 extern word data_546a80, data_546a84;
-void function_376bc0() { data_546a80 = function_3ce184(1000); }
-void function_376be0() { data_546a84 = function_3ce184(80); }
+void function_376bc0() { data_546a80 = htons(1000); }
+void function_376be0() { data_546a84 = htons(80); }
 
 extern "C" dword __stdcall GetCurrentThreadId();
 extern dword data_557c88;

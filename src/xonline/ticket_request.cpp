@@ -28,8 +28,8 @@ inline long exchange_if(long *slot, long value, long expected)
 extern dword g_online_ticket_tries;
 extern dword g_online_ticket_timeouts[];
 
-long __stdcall function_3cd125(s_server *, void *event, s_addresses **);
-long __stdcall function_3cd13c(s_addresses *);
+long __stdcall network_start_lookup(s_server *, void *event, s_addresses **);
+long __stdcall network_free_lookup(s_addresses *);
 
 // The addresses of the server if its name was found.
 // @retail 0x3a0da5
@@ -100,7 +100,7 @@ HRESULT c_client::server_lookup_continue(s_lookup *lookup)
 				lookup->result = LOGON_NAME_NOT_FOUND;
 			}
 			lookup->answer = 0;
-			function_3cd13c(answer);
+			network_free_lookup(answer);
 		}
 	}
 	return lookup->result;
@@ -115,7 +115,7 @@ void c_client::server_lookup_cancel(s_lookup *lookup)
 	{
 		if (answer != 0)
 		{
-			function_3cd13c(answer);
+			network_free_lookup(answer);
 			lookup->server->state = SERVER_NEW;
 		}
 		lookup->result = LOGON_NAME_TIMEOUT;
@@ -159,7 +159,7 @@ HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 		case SERVER_NEW:
 		{
 			lookup->event = event;
-			HRESULT status = function_3cd125(server, event, &lookup->answer);
+			HRESULT status = network_start_lookup(server, event, &lookup->answer);
 			if (status != 0 || lookup->answer == 0)
 			{
 				server->state = SERVER_NOT_FOUND;
@@ -202,14 +202,14 @@ HRESULT c_client::ticket_request_send(s_ticket_task *task)
 		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 		{
 			current->ticket_state = REQUEST_NOT_SENT;
-			current->error = function_3cd718();
+			current->error = WSAGetLastError();
 			result = LOGON_TICKET_FAILED;
 		}
 		else
 		{
 			current->ticket_state = REQUEST_SENT;
 			task->deadline = function_3314b0() + g_online_ticket_timeouts[task->attempt];
-			function_3cf990(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
+			network_set_timer(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
 		}
 	}
 	return result;
@@ -366,7 +366,7 @@ void c_client::ticket_request_free(s_ticket_task *task)
 	if (task->lookup.server != 0)
 		task_close(&task->lookup);
 	if (current->socket != -1)
-		function_3cd206(current->socket);
+		cancel_socket_requests(current->socket);
 	if (task->ticket != 0)
 	{
 		if (task->ticket->account != 0)
@@ -375,7 +375,7 @@ void c_client::ticket_request_free(s_ticket_task *task)
 			heap_free(task->ticket->previous);
 		heap_free(task->ticket);
 	}
-	function_3cf990(&task->timer, 0, -1);
+	network_set_timer(&task->timer, 0, -1);
 	heap_free(task);
 }
 

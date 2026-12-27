@@ -44,7 +44,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		if ((*(s_certificate **)0x10118)->domain != 0)
 		{
 			s_network_address address;
-			function_3cd17d(&address);
+			network_get_own_address(&address);
 			function_2d6f96(this->serial, 12, address.ethernet, 6, 0, 0, digest);
 			for (dword i = 0; i < 12; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
@@ -92,13 +92,13 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 	if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 	{
 		current->machine_state = REQUEST_NOT_SENT;
-		current->error = function_3cd718();
+		current->error = WSAGetLastError();
 		result = LOGON_ACCOUNT_FAILED;
 		goto done;
 	}
 	current->machine_state = REQUEST_SENT;
 	task->deadline = function_3314b0() + g_online_account_timeouts[task->attempt];
-	function_3cf990(&task->timer, task->event, g_online_account_timeouts[task->attempt]);
+	network_set_timer(&task->timer, task->event, g_online_account_timeouts[task->attempt]);
 done:
 	return result;
 }
@@ -231,7 +231,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 				current->machine_state = REQUEST_DONE;
 				task->state = TICKET_PAUSE;
 				task->deadline = function_3314b0() + 2000;
-				function_3cf990(&task->timer, task->event, 2000);
+				network_set_timer(&task->timer, task->event, 2000);
 			}
 		}
 		else if (FAILED(result))
@@ -277,7 +277,7 @@ void c_client::console_account_free(s_machine_task *task)
 	if (task->lookup.server != 0)
 		task_close(&task->lookup);
 	if (current->socket != -1)
-		function_3cd206(current->socket);
+		cancel_socket_requests(current->socket);
 	if (task->ticket != 0)
 	{
 		if (task->ticket->previous != 0)
@@ -286,7 +286,7 @@ void c_client::console_account_free(s_machine_task *task)
 			heap_free(task->ticket->account);
 		heap_free(task->ticket);
 	}
-	function_3cf990(&task->timer, 0, -1);
+	network_set_timer(&task->timer, 0, -1);
 	heap_free(task);
 }
 

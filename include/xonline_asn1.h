@@ -431,9 +431,9 @@ struct s_sealed { byte checksum[16]; byte random[8]; }; // in front of encrypted
 
 extern const byte g_asn1_first_bits[], g_asn1_first_bits_2[], g_asn1_last_bits[];   // the first n bits of a byte (twice), the last n bits
 
-void __stdcall function_3dfc5e(s_md5 *context);
-void __stdcall function_3dfc9c(s_md5 *context, const void *data, dword size);
-void __stdcall function_3dfdca(s_md5 *context);
+void __stdcall md5_start(s_md5 *context);
+void __stdcall md5_add(s_md5 *context, const void *data, dword size);
+void __stdcall md5_finish(s_md5 *context);
 
 // memory of an arena, 0 when there is not enough
 __forceinline byte *take(s_ticket_memory *arena, dword size)

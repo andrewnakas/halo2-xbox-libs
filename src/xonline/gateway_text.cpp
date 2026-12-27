@@ -58,7 +58,7 @@ struct s_answer                   // 0x20c bytes: what the text says
 };
 #pragma pack(pop)
 
-dword __stdcall function_3ce01e(const char *);
+dword __stdcall inet_addr(const char *);
 
 extern const char *const g_online_gateway_header_names[22];
 extern const char *const g_online_gateway_service_path[8];
@@ -376,7 +376,7 @@ HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, 
 		saved = *at;
 		*at = 0;
 		host_ended = 1;
-		out->address = function_3ce01e(host);
+		out->address = inet_addr(host);
 		if (out->address == 0)
 		{
 			result = GATEWAY_BAD_ANSWER;
@@ -400,7 +400,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	dword sent;
 	const char *text;
 	address.family = AF_INET;
-	address.address = function_3ce01e("239.255.255.250");
+	address.address = inet_addr("239.255.255.250");
 	address.port = NET_PORT_1900;
 	task->overlapped.event = task->event;
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
@@ -424,7 +424,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	task->deadline = (task->tries + 1) * 1000 + task->started;
 	{
 		dword now = function_3314b0();
-		function_3cf990(&task->timer, task->event, now < task->deadline ? task->deadline - now : 1);
+		network_set_timer(&task->timer, task->event, now < task->deadline ? task->deadline - now : 1);
 	}
 done:
 	return result;
@@ -482,7 +482,7 @@ HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 void c_client::gateway_write_request(s_gateway *task, word port)
 {
 	s_network_status status;
-	function_3cd0b5(&status);
+	network_get_state(&status);
 	const char *service = task->is_ppp != 0 ? PPP_SERVICE : IP_SERVICE;
 	task->body_size = online_print(task->body, sizeof(task->body),
 		"<s:Envelope\r\n"
@@ -509,9 +509,9 @@ void c_client::gateway_write_request(s_gateway *task, word port)
 // @retail 0x3c58af
 void c_client::gateway_close(s_gateway *task)
 {
-	function_3cf990(&task->timer, 0, NEVER);
+	network_set_timer(&task->timer, 0, NEVER);
 	if (task->socket != INVALID_SOCKET)
-		function_3cd193(task->socket);
+		closesocket(task->socket);
 	web_request_shut_down(&task->request);
 }
 
@@ -668,7 +668,7 @@ void c_client::gateway_choose_port(s_gateway *task)
 	s_network_address address;
 	s_sha sha;
 	dword hash[5];
-	function_3cd17d(&address);
+	network_get_own_address(&address);
 	function_2d6f90(&sha);
 	function_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
 	function_2d6f84(&sha, hash);

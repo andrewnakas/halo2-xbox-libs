@@ -218,18 +218,18 @@ byte __stdcall kerberos_hmac_md5(const void *key, dword key_size, const void *fi
 		*(dword *)(inner + i) ^= 0x36363636;
 		*(dword *)(outer + i) ^= 0x5c5c5c5c;
 	}
-	function_3dfc5e(&context);
-	function_3dfc9c(&context, inner, sizeof(inner));
+	md5_start(&context);
+	md5_add(&context, inner, sizeof(inner));
 	if (first_size != 0)
-		function_3dfc9c(&context, first, first_size);
+		md5_add(&context, first, first_size);
 	if (second_size != 0)
-		function_3dfc9c(&context, second, second_size);
-	function_3dfdca(&context);
+		md5_add(&context, second, second_size);
+	md5_finish(&context);
 	memcpy(last, outer, sizeof(outer));
 	memcpy(last + 64, context.digest, 16);
-	function_3dfc5e(&context);
-	function_3dfc9c(&context, last, sizeof(last));
-	function_3dfdca(&context);
+	md5_start(&context);
+	md5_add(&context, last, sizeof(last));
+	md5_finish(&context);
 	memcpy(digest, context.digest, 16);
 	return 1;
 }
@@ -329,10 +329,10 @@ void __stdcall kerberos_make_request_key(const s_typed_bytes *key, const s_ticke
 	byte signature_key[16];
 	dword prefix = 0x400;
 	kerberos_hmac_md5(key->data.data, key->data.length, "signaturekey", 13, 0, 0, signature_key);
-	function_3dfc5e(&context);
-	function_3dfc9c(&context, &prefix, 4);
-	function_3dfc9c(&context, previous->key, 16);
-	function_3dfdca(&context);
+	md5_start(&context);
+	md5_add(&context, &prefix, 4);
+	md5_add(&context, previous->key, 16);
+	md5_finish(&context);
 	kerberos_hmac_md5(signature_key, 16, context.digest, 16, 0, 0, digest);
 }
 
@@ -446,7 +446,7 @@ long __stdcall kerberos_encrypt_bytes(s_ticket_memory *arena, const void *key, d
 	*out_size = size + sizeof(s_sealed);
 	s_sealed *head = (s_sealed *)out;
 	memset(head->checksum, 0, 16);
-	function_3cd0c0(head->random, 8);
+	network_random_bytes(head->random, 8);
 	kerberos_hmac_md5(usage_key, 16, head->random, *out_size - 16, 0, 0, head->checksum);
 	kerberos_hmac_md5(usage_key, 16, head->checksum, 16, 0, 0, data_key);
 	function_36d1ee(state, 16, data_key);
@@ -474,9 +474,9 @@ long __stdcall kerberos_sum_request_body(s_ticket_memory *arena, const void *val
 		else
 		{
 			s_md5 context;
-			function_3dfc5e(&context);
-			function_3dfc9c(&context, coded.data, coded.length);
-			function_3dfdca(&context);
+			md5_start(&context);
+			md5_add(&context, coded.data, coded.length);
+			md5_finish(&context);
 			memcpy(out->data.data, context.digest, 16);
 		}
 		close_section(arena);

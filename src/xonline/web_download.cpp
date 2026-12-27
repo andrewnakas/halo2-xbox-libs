@@ -33,7 +33,7 @@ HRESULT c_client::web_download_wait_before(s_web_request *request)
 	}
 	if (request->delay != 0)
 	{
-		function_3cf990(&request->timer, request->event, request->delay);
+		network_set_timer(&request->timer, request->event, request->delay);
 		request->state = DOWNLOAD_WAIT_DELAY;
 		return 0;
 	}
@@ -104,7 +104,7 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 	}
 	else if (request->delay != 0)
 	{
-		function_3cf990(&request->timer, request->event, request->delay);
+		network_set_timer(&request->timer, request->event, request->delay);
 		request->state = DOWNLOAD_WAIT_DELAY;
 	}
 	else
@@ -237,7 +237,7 @@ HRESULT c_client::web_download_sent(s_web_request *request)
 	if (FAILED(result))
 		goto failed;
 	if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || request->address.address_first == 0)
-		function_3cd19e(request->receive.socket, SHUT_DOWN_SENDING);
+		shutdown(request->receive.socket, SHUT_DOWN_SENDING);
 	request->data.size = request->buffer_size;
 	socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
 	result = socket_transfer_start(&request->receive, 0);
@@ -282,7 +282,7 @@ HRESULT c_client::web_download_received(s_web_request *request)
 				goto failed;
 			if (result == REQUEST_AGAIN)
 			{
-				function_3cd193(request->receive.socket);
+				closesocket(request->receive.socket);
 				request->receive.socket = -1;
 				result = web_request_connect(request);
 				if (FAILED(result))
@@ -363,7 +363,7 @@ HRESULT c_client::web_download_block_done(s_web_request *request)
 		goto failed;
 	if (result == 0)
 	{
-		function_3cd19e(request->receive.socket, SHUT_DOWN_BOTH);
+		shutdown(request->receive.socket, SHUT_DOWN_BOTH);
 		if (request->download.after != 0)
 		{
 			if (request->download.notify != 0)
