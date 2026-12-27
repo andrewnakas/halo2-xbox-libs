@@ -476,7 +476,7 @@ void __stdcall function_38b555(s_codec *codec);
 long __stdcall function_38baf0(s_codec *codec, s_channel *channel, short *to, short *count, long unused);
 void __stdcall function_38c440(s_codec *codec);
 void __stdcall function_38c4c0(s_codec *codec, word *count, word size, byte *to);
-float __stdcall function_38c0d5(long step);
+float __stdcall decoder_gain_factor(long step);
 float __stdcall function_38c146(s_codec *codec, s_channel *channel, long band);
 long __stdcall function_38c180(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size);
 void __stdcall function_38c519(short *values, long count, s_channel *channel, dword);

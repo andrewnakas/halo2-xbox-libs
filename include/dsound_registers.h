@@ -1,0 +1,183 @@
+// The registers of the audio processor and of the codec's bus master, as far as the library shows what they do. All names of the
+// audio processor's registers are made up for this source; those of the bus master are the public ones of the AC'97 standard.
+#pragma once
+
+// A register by its name, or by its number if nothing shows what it does: APU(VOICE_PITCH), APU_AT(0x1104).
+#define APU_AT(offset) (*(volatile dword *)(0xfe800000 + (offset)))
+#define APU(name) APU_AT(APU_##name)
+
+// ---- interrupts, and the front end: the part that carries out what is written to the voice registers below. When it meets a command
+// ---- that it leaves to the library, a method, it stops ("traps") and raises an interrupt
+
+#define APU_INTERRUPTS              0x1000    // INTERRUPT_ bits; a bit that is written is cleared
+#define APU_INTERRUPTS_ENABLED      0x1004    // bit 0 = all
+#define APU_FRONT_END               0x1100    // FRONT_END_ bits
+#define APU_SCRATCH_LAST_PAGE_2     0x1148    // always the same as APU_SCRATCH_LAST_PAGE
+#define APU_NOTIFICATIONS_ADDRESS   0x115c
+#define APU_TRAPPED_METHOD          0x1300    // the method at which the front end has stopped, and the value that was written
+#define APU_TRAPPED_VALUE           0x1304
+#define APU_MARK_ADDRESS            0x1324    // where the processor writes a mark, see c_processor::wait_for_marks
+#define APU_MARK_VALUE              0x1334
+#define APU_HOLD                    0x1510    // bit 0
+
+#define INTERRUPT_ANY               0x01
+#define INTERRUPT_ENCODER           0x08      // the encoder's processor has stopped
+#define INTERRUPT_FRONT_END         0x10      // the front end has stopped at a method
+#define INTERRUPT_VOICES            0x40      // notifications of voices were written
+
+#define FRONT_END_STOPPED           0x80
+#define FRONT_END_STATE             0xe0      // 0 = it works
+#define FRONT_END_ON                0x1007
+#define FRONT_END_TRAPPED           0xf00     // all four bits: stopped at a method for the library
+#define METHOD_VOICE_ENDED          0x8000    // in APU_TRAPPED_METHOD; the value is the number of the voice
+
+// ---- the tables in memory
+
+#define APU_RUN                     0x2000    // RUN_ bits
+#define APU_VOICES_ADDRESS          0x202c
+#define APU_PAGES_ADDRESS           0x2030    // page table of the voices
+#define APU_PIECES_ADDRESS          0x2034    // the pieces of the streams
+#define APU_EFFECTS_PAGES_ADDRESS   0x2040    // page tables of the two signal processors and of their scratch memory
+#define APU_SCRATCH_PAGES_ADDRESS   0x2044
+#define APU_ENCODER_PAGES_ADDRESS   0x2048
+#define APU_RING_PAGES_ADDRESS      0x204c
+#define APU_LIST_TOP                0x2054    // of the first list of voices; three registers for each of the three lists
+#define APU_LIST_CURRENT            0x2058
+#define APU_LIST_NEXT               0x205c
+#define APU_LIST_SIZE               0xc
+#define APU_EFFECTS_PAGE_COUNT      0x20d4
+#define APU_SCRATCH_LAST_PAGE       0x20d8
+#define APU_ENCODER_PAGE_COUNT      0x20dc
+#define APU_RING_LAST_PAGE          0x20e0
+
+#define RUN_ON                      0x08      // voices and effects are processed
+#define RUN_ON_2                    0x10      // a second bit that also counts as running; what sets it apart does not show here
+#define RUN_LOW_BITS                0x07
+
+// ---- the rings between the signal processors and memory: up to four each, 0x10 apart
+
+#define APU_EFFECTS_RING_START      0x3024
+#define APU_EFFECTS_RING_END        0x3028
+#define APU_EFFECTS_RING_POSITION   0x302c
+#define APU_OUTPUT_RING_START       0x4024
+#define APU_OUTPUT_RING_END         0x4028
+#define APU_OUTPUT_RING_POSITION    0x402c
+#define APU_RING_REGISTERS          0x10
+
+// ---- the queue of the front end. Whoever writes to these registers must first wait until the queue has room
+
+#define APU_QUEUE_ROOM              0x20010   // free bytes; a write takes four
+#define QUEUE_SIZE                  0x80
+#define APU_ASK_NOTIFICATION        0x20104   // the processor writes notification 0 when it comes to this
+#define APU_VOICES_ON               0x2010c   // 0 = the lists of voices are passed over
+#define APU_VOICE_PLACE             0x20120   // behind which voice, or at the head of which list, the next voice comes
+#define APU_VOICE_START             0x20124   // this one and the next three take the number of a voice in the low half
+#define APU_VOICE_STOP              0x20128
+#define APU_VOICE_RELEASE           0x2012c
+#define APU_VOICE_PAUSE             0x20140
+#define APU_HEAD_FILTER             0x20160   // the head filter that APU_HEAD_FILTER_VALUES stand for
+#define APU_PIECE                   0x20190   // the first of the 64 pieces that APU_PIECE_ADDRESS and APU_PIECE_FORMAT stand for:
+#define PIECE_WINDOW_MASK           0x3fffc0  // these bits of a piece's number,
+#define PIECE_SLOT_MASK             0x3f      // and the bits that choose one of the 64
+#define APU_MIXBIN_HEADROOM         0x20200   // 32 registers
+#define APU_HEADROOM_32             0x20280
+#define APU_SPACE_MIXBINS           0x202c0   // the four mix bins of voices in space, a byte each
+#define APU_VOICE                   0x202f8   // the voice that the registers below stand for
+#define APU_VOICE_LOCK              0x202fc   // 1 = the processor leaves the voice alone while its registers are changed
+#define APU_VOICE_MIXBINS           0x20300   // the first six mix bins, five bits each
+#define APU_VOICE_FORMAT            0x20304   // FORMAT_ bits
+#define APU_VOICE_ENVELOPE_2_ATTACK 0x20308
+#define APU_VOICE_ENVELOPE_2_DECAY  0x2030c
+#define APU_VOICE_ENVELOPE_ATTACK   0x20310
+#define APU_VOICE_ENVELOPE_DECAY    0x20314
+#define APU_VOICE_MODES             0x20318   // release of the first envelope, kind of the filter
+#define APU_VOICE_HEAD_FILTER       0x2031c   // number of the head filter to go over to
+#define APU_VOICE_PART_0            0x20320   // the list of pieces of a stream's first part, and how many they are
+#define APU_VOICE_LFO_DELAY         0x20350
+#define APU_VOICE_PART_1            0x2035c
+#define APU_VOICE_VOLUMES_0         0x20360   // the volumes in the eight mix bins, 12 bits each
+#define APU_VOICE_VOLUMES_1         0x20364
+#define APU_VOICE_VOLUMES_2         0x20368
+#define APU_VOICE_LFO_DELTA         0x2036c
+#define APU_VOICE_LFO_AMOUNT        0x20370
+#define APU_VOICE_FILTER_0          0x20374
+#define APU_VOICE_FILTER_1          0x20378
+#define APU_VOICE_PITCH             0x2037c   // in the high half
+#define APU_VOICE_SAMPLES           0x203a0   // where the samples are: page of the table << 12, and the offset in it
+#define APU_VOICE_LOOP_START        0x203a4   // this one and the next two in samples
+#define APU_VOICE_POSITION          0x203d8
+#define APU_VOICE_LAST_SAMPLE       0x203dc
+#define APU_HEAD_FILTER_VALUES      0x20400   // 16 registers. The first 15 hold two values for each ear,
+#define APU_HEAD_FILTER_LAST        0x2043c   // this one the last value for each ear and the delay between the ears
+#define APU_PIECE_ADDRESS           0x20600   // 64 pairs of registers
+#define APU_PIECE_FORMAT            0x20604
+#define APU_PAGE                    0x20804   // the entry of the voices' page table that the next write fills
+#define APU_PAGE_ADDRESS            0x20808
+#define APU_SCRATCH_START           0x21000
+#define APU_SCRATCH_SIZE            0x21004
+#define APU_SCRATCH_PAGE            0x21800   // the same for the scratch memory of the effects
+#define APU_SCRATCH_PAGE_ADDRESS    0x21808
+
+#define VOICE_NUMBER_NONE           0xffff    // no voice, no head filter
+#define VOICE_PAUSED                0x40000   // in APU_VOICE_PAUSE
+
+// ---- the signal processors: a program memory and two data memories of their own, and some registers
+
+#define APU_EFFECTS_DATA            0x30000
+#define APU_EFFECTS_DATA_2          0x36000
+#define APU_EFFECTS_CODE            0x3a000
+#define APU_EFFECTS_RESET           0x3fffc   // SIGNAL_PROCESSOR_ numbers
+#define APU_ENCODER_RESET           0x5fffc
+
+#define SIGNAL_PROCESSOR_OFF        0
+#define SIGNAL_PROCESSOR_HALTED     1
+#define SIGNAL_PROCESSOR_RUNS       3
+
+// ---- the codec, which turns samples into sound, and its bus master, which reads them from memory for it (AC'97)
+
+#define CODEC(offset) (*(dword *)(0xfec00000 + (offset)))
+#define CODEC_WORD(offset) (*(word *)(0xfec00000 + (offset)))
+#define CODEC_BYTE(offset) (*(byte *)(0xfec00000 + (offset)))
+
+#define CODEC_GLOBAL_CONTROL        0x12c
+#define CODEC_GLOBAL_STATUS         0x130
+#define CODEC_ACCESS                0x134
+#define CODEC_ACCESS_BUSY           0x1       // a command is under way
+#define CODEC_DIGITAL_FORMAT        0x17c     // the status bits of the digital output (IEC 60958)
+
+#define GLOBAL_CONTROL_RUN          0x2       // 0 = the codec is held in its cold reset
+#define GLOBAL_CONTROL_WARM_RESET   0x4
+#define GLOBAL_CONTROL_LINK_OFF     0x8
+#define GLOBAL_STATUS_READY         0x100     // the codec answers
+#define GLOBAL_STATUS_INTERRUPTS    0x51      // those of the two channels, and bit 0
+
+// a channel; its registers begin at 0x100 + g_channel_registers[index]
+#define CHANNEL_BLOCKS              0x0       // physical address of the list of blocks
+#define CHANNEL_CURRENT             0x4       // number of the block that is played
+#define CHANNEL_LAST                0x5       // number of the last valid block
+#define CHANNEL_STATUS              0x6
+#define CHANNEL_SAMPLES_LEFT        0x8       // in the current block
+#define CHANNEL_CONTROL             0xb
+
+#define CHANNEL_STATUS_STOPPED      0x1
+#define CHANNEL_STATUS_BLOCK_DONE   0x8
+#define CHANNEL_CONTROL_RUN         0x01
+#define CHANNEL_CONTROL_RESET       0x02
+#define CHANNEL_CONTROL_INTERRUPTS  0x1c      // after the last valid block, after an error, after a block
+
+// a register of the channel `index`
+extern const dword g_channel_registers[2];
+#define CHANNEL_BYTE(offset) CODEC_BYTE(0x100 + g_channel_registers[index] + (offset))
+#define CHANNEL_WORD(offset) CODEC_WORD(0x100 + g_channel_registers[index] + (offset))
+#define CHANNEL_DWORD(offset) CODEC(0x100 + g_channel_registers[index] + (offset))
+
+// registers of the codec itself: their numbers divided by two
+#define CODEC_MASTER_VOLUME         0x01      // 0 = full volume
+#define CODEC_SAMPLES_VOLUME        0x0c      // of what the bus master plays
+#define CODEC_SAMPLES_UNCHANGED     0x808     // neither louder nor quieter
+#define CODEC_POWER                 0x13      // 0 = everything has power
+
+// ---- the lines on which they interrupt
+
+#define PROCESSOR_INTERRUPT         5
+#define CODEC_INTERRUPT             6

@@ -4,7 +4,7 @@ extern "C"
 {
 	long __stdcall function_2d6f9c(unsigned long index, unsigned long *type, void *data, unsigned long size,
 		unsigned long *result_size);                    // ExQueryNonVolatileSetting
-	unsigned long __cdecl function_3321bd();            // the video cable
+	unsigned long __cdecl video_cable_kind();            // the video cable
 }
 
 extern "C" unsigned long __stdcall XGetAudioFlags()
@@ -12,7 +12,7 @@ extern "C" unsigned long __stdcall XGetAudioFlags()
 	unsigned long flags, type;
 	if (function_2d6f9c(9, &type, &flags, sizeof(flags), 0) < 0)
 		flags = 0;
-	switch (function_3321bd())
+	switch (video_cable_kind())
 	{
 	case 3:
 		flags = 1;

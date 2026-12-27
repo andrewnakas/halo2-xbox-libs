@@ -1,0 +1,321 @@
+// The buffers of the title. Begin with c_buffer::open. Each method takes the library's lock and leaves the work to c_voice or to
+// the hardware side; only `lock` finds the place for new samples by itself. After the console has begun to shut down all but the
+// constructor and the destructor fail.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+// Belongs to the device; open does the rest.
+// @retail 0x37c1d7
+c_buffer::c_buffer(c_device *device) : c_voice(device)
+{
+}
+
+// Gives back the hardware side and the settings.
+// @retail 0x37a762
+c_buffer::~c_buffer()
+{
+	RELEASE(hardware);
+	RELEASE(buffer_settings);
+}
+
+// Makes the settings and the hardware side from a description. Fails if there is no memory, or if too few processor voices are
+// free.
+// @retail 0x37cf56
+HRESULT __stdcall c_buffer::open(const s_buffer_description *description)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	buffer_settings = new c_buffer_settings;
+	HRESULT result = HRESULT_FROM_POINTER(buffer_settings);
+	if (SUCCEEDED(result))
+		result = buffer_settings->open(description);
+	if (SUCCEEDED(result))
+	{
+		hardware = new c_hardware_buffer(device->processor, buffer_settings);
+		result = HRESULT_FROM_POINTER(hardware);
+	}
+	if (SUCCEEDED(result))
+		result = hardware->open();
+	if (SUCCEEDED(result))
+		attach(hardware, buffer_settings);
+	return result;
+}
+
+// Gives back one reference and returns those that are left; the last one frees the buffer. Returns E_FAIL after the shutdown.
+// @retail 0x37a795
+dword __stdcall c_buffer::release()
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::release();
+}
+
+// Stops the buffer and gives it other samples. Without `data` the buffer allocates memory of `size` bytes itself; with a size of
+// 0 it has no samples. Does nothing if both are as before. Fails if there is no memory, or if too few processor voices or pages
+// are free.
+// @retail 0x37c937
+HRESULT __stdcall c_buffer::set_data(void *data, dword size)
+{
+	HRESULT result = 0;
+	long any = data || size;
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	if (data != buffer_settings->data || size != buffer_settings->size)
+	{
+		result = hardware->release_data(any);
+		if (SUCCEEDED(result))
+			result = buffer_settings->set_data(data, size);
+		if (SUCCEEDED(result) && any)
+			result = hardware->data_changed();
+	}
+	return result;
+}
+
+// Starts to play; `flags` holds PLAY_ bits.
+// @retail 0x37a7df
+HRESULT __stdcall c_buffer::play(dword reserved, dword reserved_2, dword flags)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->play(flags);
+}
+
+// Stops at once. The buffer keeps its position for the next start.
+// @retail 0x37a830
+HRESULT __stdcall c_buffer::stop()
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->stop(0);
+}
+
+// Stops at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed.
+// @retail 0x37a87f
+HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->stop_at(time, flags);
+}
+
+// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. A buffer that does not play stays as it is.
+// @retail 0x37a8d8
+HRESULT __stdcall c_buffer::pause(dword mode)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->pause(mode);
+}
+
+// Tells what the buffer does at the moment, as BUFFER_ bits.
+// @retail 0x37a929
+HRESULT __stdcall c_buffer::get_status(dword *status)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->get_status(status);
+}
+
+// Tells where the buffer plays, and from which place on the title may write new samples; both in bytes. Either pointer may be null.
+// @retail 0x37a97a
+HRESULT __stdcall c_buffer::get_play_position(dword *play, dword *write)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->get_position(play, write);
+}
+
+// Lets the buffer go on at another place, given in bytes. A stopped buffer begins there when it is started again.
+// @retail 0x37aab1
+HRESULT __stdcall c_buffer::set_play_position(dword position)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return hardware->set_position(position);
+}
+
+// Tells where to write `size` bytes from `offset` on. Behind its end the buffer goes on at its beginning, so that may be two
+// pieces; the second one is only given if the caller asks for it and its size. DSBLOCK_FROMWRITECURSOR takes the place from which
+// the title may write in place of `offset`, and DSBLOCK_ENTIREBUFFER the size of the buffer in place of `size`. Nothing is
+// locked: the buffer plays on.
+// @retail 0x37a9cf
+HRESULT __stdcall c_buffer::lock(dword offset, dword size, void **first, dword *first_size, void **second, dword *second_size, dword flags)
+{
+	HRESULT result = 0;
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	if (flags & DSBLOCK_FROMWRITECURSOR)
+		result = get_play_position(0, &offset);
+	if (SUCCEEDED(result))
+	{
+		dword total = (flags & DSBLOCK_ENTIREBUFFER) ? buffer_settings->size : size;
+		*first = (byte *)buffer_settings->data + offset;
+		*first_size = total < buffer_settings->size - offset ? total : buffer_settings->size - offset;
+		if (second && second_size)
+		{
+			if (*first_size < total)
+			{
+				*second = buffer_settings->data;
+				*second_size = total - *first_size;
+			}
+			else
+			{
+				*second = 0;
+				*second_size = 0;
+			}
+		}
+	}
+	return result;
+}
+
+// Sets the volume in hundredths of a decibel, 0 or below.
+// @retail 0x37b198
+HRESULT __stdcall c_buffer::set_volume(long volume)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_volume(volume);
+}
+
+// Sets how many samples of each channel are played in a second; 0 = as the format says.
+// @retail 0x37c225
+HRESULT __stdcall c_buffer::set_rate(dword rate)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_rate(rate);
+}
+
+// Sets the filter.
+// @retail 0x37b1e6
+HRESULT __stdcall c_buffer::set_filter(const s_filter *filter)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_filter(filter);
+}
+
+// Sets by how much the buffer always stays below its volume, in hundredths of a decibel.
+// @retail 0x37b234
+HRESULT __stdcall c_buffer::set_headroom(dword headroom)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_headroom(headroom);
+}
+
+// Sets the volumes in single mix bins.
+// @retail 0x37b282
+HRESULT __stdcall c_buffer::set_mixbin_volumes(const s_mixbins *volumes)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_mixbin_volumes(volumes);
+}
+
+// Sets the mix bins that the channels go to.
+// @retail 0x37c273
+HRESULT __stdcall c_buffer::set_mixbins(const s_mixbins *mixbins)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_mixbins(mixbins);
+}
+
+// Reads the volumes and the pitch that the processor uses at the moment. Fails if the buffer has no processor voices.
+// @retail 0x37b2d0
+HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::get_levels(levels);
+}
+
+// Sets where the buffer is. This function and those below need a buffer with VOICE_3D. With DS3D_DEFERRED the change waits for
+// c_device::commit_deferred_settings.
+// @retail 0x37c3bf
+HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_3d_position(x, y, z, deferred);
+}
+
+// Sets the volume outside of the cone.
+// @retail 0x37c2c1
+HRESULT __stdcall c_buffer::set_cone_outside_volume(long volume, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_cone_outside_volume(volume, deferred);
+}
+
+// Sets the distance from which on the buffer gets no quieter.
+// @retail 0x37c313
+HRESULT __stdcall c_buffer::set_max_distance(float distance, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_max_distance(distance, deferred);
+}
+
+// Sets the distance up to which the buffer is at its full volume.
+// @retail 0x37c369
+HRESULT __stdcall c_buffer::set_min_distance(float distance, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_min_distance(distance, deferred);
+}
+
+// Sets how strong the Doppler effect is.
+// @retail 0x37c426
+HRESULT __stdcall c_buffer::set_doppler_factor(float factor, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_doppler_factor(factor, deferred);
+}
+
+// Sets how fast the buffer gets quieter with the distance.
+// @retail 0x37c47c
+HRESULT __stdcall c_buffer::set_rolloff_factor(float factor, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_rolloff_factor(factor, deferred);
+}
+
+// Sets how the buffer takes part in the listener's reverb.
+// @retail 0x37c4d2
+HRESULT __stdcall c_buffer::set_reverb(const s_voice_reverb_values *reverb, dword deferred)
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::set_reverb(reverb, deferred);
+}

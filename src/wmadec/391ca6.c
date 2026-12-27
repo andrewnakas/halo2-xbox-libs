@@ -3,7 +3,7 @@
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-extern const float *const data_39b200[];
+extern const float *const g_sines_by_size[];
 extern const float data_55f560[0x1000];
 extern const float data_55f160[0x100];
 
@@ -119,7 +119,7 @@ long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel
 
 	old_sine = 0.0f;
 	old_cosine = 1.0f;
-	table = data_39b200[count >> 7];
+	table = g_sines_by_size[count >> 7];
 	sine = table[11];
 	cosine = table[12];
 	twice = TIMES(sine, 2);

@@ -54,7 +54,7 @@ extern "C" DWORD WINAPI XGetVideoFlags(void)
 		value = (value >> 16) & 0x5f;
 	else
 		value = 0;
-	switch (function_3321bd())
+	switch (video_cable_kind())
 	{
 	case 1:
 		if (XGetVideoStandard() != 3)

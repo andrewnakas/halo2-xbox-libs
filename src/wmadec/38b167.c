@@ -652,8 +652,9 @@ static __forceinline float times_power(double value, long power)
 	return (float)value * data_39b630[power];
 }
 
-// 10 ^ (step / 20)
-float __stdcall function_38c0d5(long step)
+// Returns the factor of a gain in decibels: 10 ^ (step / 20) from 18 on, below that a rough value for each eight decibels.
+// @retail 0x38c0d5
+float __stdcall decoder_gain_factor(long step)
 {
 	if (step < 0x12)
 	{

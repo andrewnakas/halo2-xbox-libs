@@ -8,7 +8,7 @@ HRESULT CVoiceChatMode::SetSRCGain(DWORD port, float gain)
 	LONG value = (LONG)(gain * 8388607.0f);
 	s_sound *device = sound;
 	DWORD first = data_48428c->params.first_effect;
-	return function_37b60d(device, first + port, 0x20, &value, sizeof(value), 0);
+	return sound_device_set_effect_data(device, first + port, 0x20, &value, sizeof(value), 0);
 }
 
 BOOL CVoiceChatMode::IsTalking(_XUID xuid)
@@ -36,7 +36,7 @@ HRESULT CVoiceChatMode::SetMixBinVolumes(_XUID xuid, const _DSMIXBINS *mixbins)
 	if (talker)
 	{
 		IMediaObject *output = talker->stream;
-		result = function_37b81d(output, mixbins);
+		result = sound_stream_set_mixbin_volumes(output, mixbins);
 	}
 	return result;
 }
@@ -191,7 +191,7 @@ HRESULT CVoiceChatMode::UnregisterRemoteTalker(_XUID xuid)
 	{
 		talker = remote[index];
 		UnscheduleDecoding(talker);
-		function_37b827(talker->stream, 0, 1);
+		sound_stream_flush_at(talker->stream, 0, 1);
 		talker->Reset();
 		for (; index < remote_count - 1; index++)
 			remote[index] = remote[index + 1];
@@ -210,7 +210,7 @@ HRESULT CVoiceChatMode::UnregisterRemoteTalker(_XUID xuid)
 			pairs[i].mixbin = (data_48428c->GetEffectMap(i)->state->output_offset - 0x1400) >> 5;
 			pairs[i].volume = -10000;
 		}
-		function_37c70a(talker->stream, &mixbins);
+		sound_stream_set_mixbins(talker->stream, &mixbins);
 		return 0;
 	}
 	return E_FAIL_;
@@ -312,7 +312,7 @@ HRESULT CVoiceMailMode::function_334148()
 	_DSMIXBINS mixbins = {0};
 	s_mixbin_volume pairs[4];
 
-	function_37d797(0, &sound, 0);
+	sound_create_device(0, &sound, 0);
 	if (sound == 0)
 		result = E_NOMEMORY_;
 	else
@@ -344,7 +344,7 @@ void CVoiceMailMode::Shutdown()
 	CBaseMode::Shutdown();
 	if (sound)
 	{
-		function_379f2a(sound);
+		sound_device_release(sound);
 		sound = 0;
 	}
 	if (remote)

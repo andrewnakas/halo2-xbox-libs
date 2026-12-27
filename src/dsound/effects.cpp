@@ -1,0 +1,234 @@
+// The effects, which run on the first signal processor: loading an image of them, and changing their parameters. Begin with
+// c_effects::load_image.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+extern byte g_default_effects_image[];
+enum { default_image_size = 0x5cc };
+
+struct s_effect_program           // the head of the program, from 0x800 of the processor's memory on
+{
+	dword to;                     // 0x800: where a copy goes: in dwords, in the processor's own memory
+	dword code_count;             // 0x804: dwords of code
+	dword from;                   // 0x808: where it comes from: in bytes, in the shared memory
+	dword data_count;             // 0x80c: dwords of data
+	volatile dword command;       // 0x810: an EFFECT_COMMAND_ number; the program sets it to 0 when it is done
+	dword field_14;               // 0x814
+	byte code[1];                 // 0x818
+};
+struct s_effect_memory { byte system[0x800]; s_effect_program program; };
+
+#define EFFECT_COMMAND_COPY   2               // copies `data_count` dwords
+#define EFFECT_COMMAND_START  3               // loads the effects and runs them
+#define EFFECT_CODE_OFFSET    0x818           // s_effect_program::code
+
+// the processor's own memories, as the bus shows them; the first 0x200 bytes of the data memory are the program's
+#define EFFECT_DATA_ADDRESS   (0xfe800000 + APU_EFFECTS_DATA + 0x200)
+#define EFFECT_DATA_2_ADDRESS (0xfe800000 + APU_EFFECTS_DATA_2)
+#define EFFECT_CODE_ADDRESS   (0xfe800000 + APU_EFFECTS_CODE)
+
+// Has no processor and no image yet; load_default_image and load_image do the rest.
+// @retail 0x37e195
+c_effects::c_effects()
+{
+	processor = 0;
+	image = 0;
+	field_14 = 0x1000;
+	field_10 = 0;
+	changed = EFFECT_UNCHANGED;
+	changed_size = 0;
+}
+
+// Makes the memory of the effects processor and copies the image into it that comes with the library. Does not check whether
+// there is memory for the objects.
+// @retail 0x37e1b4
+void c_effects::load_default_image()
+{
+	s_effect_image *standard = new s_effect_image;
+	image = standard;
+	standard->data = g_default_effects_image;
+	standard->size = default_image_size;
+	processor = new c_signal_processor(SIGNAL_PROCESSOR_EFFECTS);
+	processor->map_memory(MAX_SCRATCH_PAGES + ENCODER_INPUT_PAGES + 1);   // the last one for what the effects return
+	if (processor)
+		processor->write(0, image->data, image->size);
+}
+
+// Starts the image that lies in the processor's memory: decrypts its effects, turns their addresses into those of the processor's
+// own memories, and waits until the program has taken them. Fails if there is no memory. The parameter is not used.
+// @retail 0x37e229
+HRESULT c_effects::start_image(byte *)
+{
+	s_effect_memory *memory = (s_effect_memory *)processor->memory->address;
+	s_effects_layout *layout = (s_effects_layout *)&((dword *)memory->program.code)[memory->program.data_count + memory->program.code_count];
+	dword size = (layout->count - 1) * sizeof(s_effect_entry) + sizeof(s_effects_layout);
+	FREE(description);
+	description = (s_effects_layout *)sound_allocate(object_tag, size, 1);
+	if (!description)
+		return E_OUTOFMEMORY;
+	HRESULT result = processor->allocate_scratch(layout->scratch_size);
+	if (FAILED(result))
+		return result;
+	byte *code = memory->program.code;
+	byte *table = (byte *)layout + size;      // the start vectors of the effects, 8 bytes each; they are encrypted, too
+	byte key[8];
+	make_image_key(key);
+	result = decrypt_image_part(key, table, layout->count * 8, table, 0);
+	result = HRESULT_FROM_WIN32(result);
+	if (FAILED(result))
+		return result;
+	for (dword i = 0; i < layout->count; i++)
+	{
+		result = decrypt_image_part(table + i * 8, code, layout->entries[i].code_size, code, 0);
+		result = HRESULT_FROM_WIN32(result);
+		if (FAILED(result))
+			return result;
+		code += layout->entries[i].code_size;
+		// the new addresses: the code goes behind the default image, the data into the processor's own memories
+		layout->entries[i].code += image->size + (EFFECT_CODE_ADDRESS - EFFECT_CODE_OFFSET);
+		layout->entries[i].data_2 += EFFECT_DATA_2_ADDRESS;
+		layout->entries[i].data += (long)(EFFECT_DATA_ADDRESS - EFFECT_CODE_OFFSET) / 4 - memory->program.code_count;
+		layout->entries[i].scratch += (dword)processor->scratch.address - EFFECTS_MEMORY_SIZE;
+	}
+	memcpy(description, layout, size);
+	memory->program.command = EFFECT_COMMAND_START;
+	while (memory->program.command) {}
+	return 0;
+}
+
+// Gives the entry of an effect. Fails if there is no such effect. The title must have loaded an image before.
+// @retail 0x37e39e
+HRESULT c_effects::find_effect(dword index, s_effect_entry **out)
+{
+	if (index > description->count - 1)
+		return DSERR_INVALIDCALL;
+	*out = &description->entries[index];
+	return 0;
+}
+
+// Asks the running program to copy a range of parameters from the shared memory, `size` bytes from `start` on. A size of 0 stands
+// for the range that set_data has collected; if there is none it does nothing. Waits until the program has done what it was asked
+// before, but not for this copy.
+// @retail 0x37e3c5
+void c_effects::commit(dword start, dword size)
+{
+	if (!size)
+	{
+		start = changed;
+		size = changed_size;
+		if (start == EFFECT_UNCHANGED)
+			return;
+		if (!size)
+			return;
+	}
+	s_effect_program *program = &((s_effect_memory *)processor->memory->address)->program;
+	while (program->command) {}
+	program->to = start / 4 - program->code_count - EFFECT_CODE_OFFSET / 4;
+	program->from = start;
+	program->data_count = size / 4;
+	program->command = EFFECT_COMMAND_COPY;
+	changed_size = 0;
+	changed = EFFECT_UNCHANGED;
+}
+
+// Lets the effects processor see the encoder's input, in which it writes.
+// @retail 0x37e42a
+void c_effects::map_encoder_input(const s_block *blocks, dword count)
+{
+	processor->map_blocks(blocks, count, &encoder_input);
+}
+
+// Lets the effects processor see the memory from which voices play what the effects return.
+// @retail 0x37e43e
+void c_effects::map_returns(const s_block *blocks, dword count)
+{
+	processor->map_blocks(blocks, count, &returns);
+}
+
+// Frees the effects processor, the image and its description.
+// @retail 0x37e455
+c_effects::~c_effects()
+{
+	if (processor)
+	{
+		destroy(processor);
+		processor = 0;
+	}
+	FREE(image);
+	FREE(description);
+}
+
+// Copies an effects image of `size` bytes into the processor's memory and starts it. `out` may be null; else it gets a pointer to
+// the image's table of effects, which belongs to this object: the next image, or the end of the object, frees it. Fails as
+// start_image does.
+// @retail 0x37e496
+HRESULT c_effects::load_image(void *in, dword size, void **out)
+{
+	s_effect_memory *source = (s_effect_memory *)in;
+	s_effect_program *from = &source->program;
+	s_effect_program *program = &((s_effect_memory *)processor->memory->address)->program;
+	memset(program, 0, sizeof(s_effect_header));
+	program->to = from->to;
+	program->code_count = from->code_count;
+	program->from = from->from;
+	program->data_count = from->data_count;
+	program->field_14 = from->field_14;
+	processor->write(EFFECT_CODE_OFFSET, from->code, size - EFFECT_CODE_OFFSET);
+	HRESULT result = start_image((byte *)in);
+	if (SUCCEEDED(result))
+	{
+		if (out)
+			*out = description;
+		header = *(s_effect_header *)program;
+	}
+	return result;
+}
+
+// Changes `size` bytes of an effect's state, from `offset` on. With EFFECT_DEFERRED they only go into the shared memory, and
+// `commit` brings them to the processor; without it they also go into the processor's own memory at once. Fails if there is no
+// such effect.
+// @retail 0x37e52f
+HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword size, dword flags)
+{
+	s_effect_entry *entry;
+	HRESULT result = find_effect(effect, &entry);
+	if (SUCCEEDED(result))
+	{
+		s_effect_memory *memory = (s_effect_memory *)processor->memory->address;
+		dword start = (dword)entry->data + memory->program.code_count * 4 - (EFFECT_DATA_ADDRESS - EFFECT_CODE_OFFSET) + offset;   // in the shared memory
+		processor->write(start, data, size);
+		if (flags & EFFECT_DEFERRED)
+		{
+			// One range for all that has changed, with the gaps between. What overlaps is counted twice, so the range may end behind the
+			// last changed byte.
+			if (changed != EFFECT_UNCHANGED)
+			{
+				if (changed + changed_size < start)
+					size += start - changed_size - changed;
+				else if (changed > start + size)
+					size = changed - start;
+			}
+			dword first = changed < start ? changed : start;
+			changed_size += size;
+			changed = first;
+		}
+		else
+			memcpy((byte *)entry->data + offset, data, size);
+		result = 0;
+	}
+	return result;
+}
+
+// Reads `size` bytes of an effect's state from the processor's own memory, from `offset` on. Fails if there is no such effect.
+// @retail 0x37e5d8
+HRESULT c_effects::get_data(dword effect, dword offset, void *data, dword size)
+{
+	s_effect_entry *entry;
+	HRESULT result = find_effect(effect, &entry);
+	if (SUCCEEDED(result))
+	{
+		memcpy(data, (byte *)entry->data + offset, size);
+		result = 0;
+	}
+	return result;
+}

@@ -1,0 +1,412 @@
+// What the title has asked for: the settings of the device, of voices, buffers and streams. Begin with
+// c_voice_settings::open_voice. The hardware side reads them; nothing here writes to the processor.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+extern "C" dword __stdcall XGetAudioFlags();
+
+extern s_mixbins g_space_voice_mixbins;   // for voices placed in space
+extern s_mixbins g_no_mixbins;            // none
+extern s_mixbins *g_usual_mixbins[];      // by the number of channels / 2
+
+dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format);
+
+extern const s_listener_values g_default_listener;
+extern const s_reverb_values g_default_reverb;
+extern const s_voice_3d_values g_default_voice_3d;
+extern const s_voice_reverb_values g_default_voice_reverb;
+extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples
+
+struct s_guid { dword data[4]; };
+struct s_wave_format_extensible { s_wave_format format; s_guid kind; };
+extern const s_guid g_pcm_guid;     // plain samples
+extern const s_guid g_adpcm_guid;   // compressed
+
+inline long same(const s_guid *a, const s_guid *b) { return !memcmp(a, b, sizeof(s_guid)); }
+
+// Returns the number of the lowest bit that is set. The mask must not be 0.
+// @retail 0x379d9d
+static dword __fastcall lowest_set_bit(dword mask)
+{
+	__asm bsf eax, ecx
+}
+
+// Sets all to its first value and finds out which speakers the console plays for.
+// @retail 0x37cc6a
+c_device_settings::c_device_settings()
+{
+	listener.values = g_default_listener;
+	listener.dirty = CHANGED_LISTENER;
+	reverb.dirty = CHANGED_REVERB;
+	reverb.values = g_default_reverb;
+	listener.dirty = CHANGED_LISTENER;     // these two are set once more, as in the executable
+	reverb.dirty = CHANGED_REVERB;
+	dword configuration = g_forced_speaker_configuration;
+	if ((configuration & SPEAKERS_KIND) > SPEAKERS_SURROUND || (configuration & ~SPEAKERS_VALID))
+		configuration = XGetAudioFlags();
+	g_speaker_configuration = configuration;
+	for (dword i = 0; i < MIXBIN_MIXING; i++)
+		headroom[i] = 1;
+	headroom[MIXBIN_MIXING] = 0;
+	set_effect_map(0);
+}
+
+// Notes which effects have a purpose for the library; without a map, none.
+// @retail 0x37a110
+void c_device_settings::set_effect_map(const s_effect_map *map)
+{
+	if (map)
+		effect_map = *map;
+	else
+		memset(&effect_map, -1, sizeof(effect_map));
+}
+
+// Takes over flags, format and mix bins, and sets all else to its first value. Fails if there is no memory for the values of a
+// voice in space.
+// @retail 0x37cdca
+HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_format, const s_mixbins *in_mixbins)
+{
+	HRESULT result = 0;
+	flags = in_flags;
+	if (flags & VOICE_READS_MIXBIN)
+		headroom = 0;
+	else if (flags & VOICE_FIRST_64)
+		headroom = 0;
+	else
+		headroom = 600;               // six decibels
+	if (flags & VOICE_3D)
+	{
+		voice_3d = (s_voice_space *)sound_allocate(data_tag, sizeof(s_voice_space), 1);
+		result = HRESULT_FROM_POINTER(voice_3d);
+		if (SUCCEEDED(result))
+		{
+			voice_3d->values = g_default_voice_3d;
+			voice_3d->reverb.values = g_default_voice_reverb;
+			voice_3d->dirty = CHANGED_VOICE;
+			voice_3d->reverb.dirty = CHANGED_VOICE_REVERB;
+		}
+	}
+	if (SUCCEEDED(result) && (flags & (VOICE_3D | VOICE_WANTS_RESULT)))
+	{
+		result_3d = (s_voice_3d_result *)sound_allocate(data_tag, sizeof(s_voice_3d_result), 1);
+		result = HRESULT_FROM_POINTER(result_3d);
+		flags |= VOICE_HAS_RESULT;
+	}
+	if (SUCCEEDED(result))
+	{
+		if (!set_format(in_format, in_mixbins == 0))
+			set_mixbins(in_mixbins);
+		volume = -headroom;
+	}
+	return result;
+}
+
+// Gives back the buffer that the voice plays into, and frees the values for a voice in space.
+// @retail 0x37c7d8
+c_voice_settings::~c_voice_settings()
+{
+	if (output)
+		set_output(0);
+	FREE(voice_3d);
+	FREE(result_3d);
+}
+
+// Sets the volumes of some mix bins, in hundredths of a decibel.
+// @retail 0x37a4db
+void c_voice_settings::set_mixbin_volumes(const s_mixbins *in)
+{
+	for (dword i = 0; i < in->count; i++)
+		volumes[in->entries[i].mixbin] = in->entries[i].volume;
+}
+
+// Adds a mix bin to the list until it stands there once for each channel. A voice has eight places: if they do not suffice, the
+// last entries make room.
+// @retail 0x37a500
+void c_voice_settings::fill_mixbins(dword mixbin)
+{
+	dword used = 0;
+	c_irql_lock lock;
+	for (dword i = 0; i < mixbin_count; i++)
+		if (mixbin == mixbins[i])
+			used++;
+	if (used < format.channels)
+	{
+		dword missing = format.channels - used;
+		if (mixbin_count + missing > MIXBINS_PER_VOICE)
+			mixbin_count = MIXBINS_PER_VOICE - missing;
+		while (missing--)
+			mixbins[mixbin_count++] = (byte)mixbin;
+	}
+}
+
+// Sets the mix bins that the channels go to, with their volumes; without a list the usual ones for this kind of voice. If the
+// voice plays into a buffer that others can play into, the mix bin of that is added. Has to stand in front of set_format: the
+// compiler looks into it there, and the code of set_format comes out differently without that.
+// @retail 0x37bc89
+void c_voice_settings::set_mixbins(const s_mixbins *in)
+{
+	if (!in)
+	{
+		if (flags & VOICE_FIRST_64)
+			in = &g_space_voice_mixbins;
+		else if (output)
+			in = &g_no_mixbins;
+		else
+			in = g_usual_mixbins[format.channels >> 1];
+	}
+	for (dword i = 0; i < in->count; i++)
+	{
+		mixbins[i] = (byte)in->entries[i].mixbin;
+		volumes[mixbins[i]] = in->entries[i].volume;
+	}
+	mixbin_count = in->count;
+	if (output && (output->buffer_settings->flags & VOICE_IS_OUTPUT))
+		fill_mixbins(output->buffer_settings->input_mixbin);
+	if (flags & VOICE_3D)
+	{
+		if (mixbin_count >= 5 && mixbins[4] == MIXBIN_FRONT_CENTER)
+		{
+			if (!(voice_3d->flags & SPACE_CENTER_SPEAKER))
+			{
+				voice_3d->flags |= SPACE_CENTER_SPEAKER;
+				voice_3d->dirty |= CHANGED_SPEAKERS;
+			}
+		}
+		else if (voice_3d->flags & SPACE_CENTER_SPEAKER)
+		{
+			voice_3d->flags &= ~SPACE_CENTER_SPEAKER;
+			voice_3d->dirty |= CHANGED_SPEAKERS;
+		}
+	}
+}
+
+// Takes over a format and the pitch for its sample rate. If the format names its speakers and `take_speakers` is set, the
+// channels go to these, but not those of a voice in the first 64 (VOICE_FIRST_64). True if they do.
+// @retail 0x37c825
+long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
+{
+	long done = 0;
+	dword mask = format_from_wave(&format, in);
+	if (mask && !(flags & VOICE_FIRST_64) && take_speakers)
+	{
+		s_mixbin_volume entries[MIXBINS_PER_VOICE];
+		s_mixbins bins;
+		bins.count = 0;
+		bins.entries = entries;
+		while (mask && bins.count < MIXBINS_PER_VOICE)
+		{
+			entries[bins.count].mixbin = lowest_set_bit(mask);
+			entries[bins.count].volume = 0;
+			mask &= ~(1 << entries[bins.count].mixbin);
+			bins.count++;
+		}
+		set_mixbins(&bins);
+		done = 1;
+	}
+	pitch = rate_to_pitch(format.rate);
+	return done;
+}
+
+// Sets the buffer that the voice plays into, null for none. If others can play into it (VOICE_IS_OUTPUT), all channels go to the
+// mix bin that it reads, and the volume there is shared among them. With any other buffer the mix bins stay as they are.
+// @retail 0x37bd54
+void c_voice_settings::set_output(c_buffer *new_output)
+{
+	c_irql_lock lock;
+	if (output)
+	{
+		if (output->buffer_settings->flags & VOICE_IS_OUTPUT)
+		{
+			dword mixbin = output->buffer_settings->input_mixbin;
+			byte kept[MIXBINS_PER_VOICE];
+			dword count = 0;
+			for (dword i = 0; i < mixbin_count; i++)
+				if (mixbin != mixbins[i])
+					kept[count++] = mixbins[i];
+			memcpy(mixbins, kept, sizeof(kept));
+			mixbin_count = count;
+		}
+		output->release();
+		output = 0;
+	}
+	output = SHARE(c_buffer, new_output);
+	if (output && (output->buffer_settings->flags & VOICE_IS_OUTPUT))
+	{
+		dword mixbin = output->buffer_settings->input_mixbin;
+		mixbin_count = 0;
+		fill_mixbins(mixbin);
+		volumes[mixbin] = factor_to_volume(1.0f / format.channels);
+	}
+}
+
+// Takes over the description of a buffer. Fails if there is no memory.
+// @retail 0x37cef1
+HRESULT c_buffer_settings::open(const s_buffer_description *description)
+{
+	const s_wave_format *format = &g_mixing_format;
+	if (!(description->flags & VOICE_READS_MIXBIN))
+		format = description->format;
+	HRESULT result = open_voice(description->flags, format, description->mixbins);
+	if (SUCCEEDED(result))
+	{
+		if (description->flags & VOICE_PLAYS_RETURNS)
+			input_mixbin = description->input_mixbin;
+		else if (description->flags & VOICE_MIXES)
+			input_mixbin = MIXBIN_MIXING;
+		if (description->bytes)
+			result = set_data(0, description->bytes);
+	}
+	return result;
+}
+
+// Frees the samples, unless they are the title's, and the positions.
+// @retail 0x37cecc
+c_buffer_settings::~c_buffer_settings()
+{
+	set_data(0, 0);
+	set_position_events(0, 0);
+}
+
+// Sets the samples of the buffer and plays all of them. The title's memory stays the title's, which must keep it as long as the
+// buffer uses it. Without `in` memory of `in_size` bytes is allocated; with a size of 0 there are no samples. Fails if there is
+// no memory.
+// @retail 0x37c8ab
+HRESULT c_buffer_settings::set_data(void *in, dword in_size)
+{
+	HRESULT result = 0;
+	if (flags & VOICE_DATA_OF_TITLE)
+		data = 0;
+	else
+		FREE(data);
+	size = in_size;
+	if (size)
+	{
+		if (in)
+		{
+			flags |= VOICE_DATA_OF_TITLE;
+			data = in;
+		}
+		else
+		{
+			flags &= ~VOICE_DATA_OF_TITLE;
+			data = sound_allocate(data_tag, size, 0);
+			result = HRESULT_FROM_POINTER(data);
+		}
+	}
+	set_play_region(0, size);
+	return result;
+}
+
+// Sets which part of the samples is played, in bytes; the loop is then all of it.
+// @retail 0x37c1b3
+void c_buffer_settings::set_play_region(dword start, dword length)
+{
+	play_start = start;
+	play_length = length;
+	loop_start = 0;
+	loop_length = length;
+}
+
+// Keeps a copy of the positions at which the title wants to be told, sorted by position. With a count of 0 there are none. Fails
+// if there is no memory.
+// @retail 0x37a68d
+HRESULT c_buffer_settings::set_position_events(dword count, const s_position_event *in)
+{
+	HRESULT result = 0;
+	dword i = 0;
+	FREE(position_events);
+	position_event_count = count;
+	if (count)
+	{
+		dword size = count * sizeof(s_position_event);
+		position_events = (s_position_event *)sound_allocate(data_tag, size, 0);
+		result = HRESULT_FROM_POINTER(position_events);
+		if (SUCCEEDED(result))
+		{
+			memcpy(position_events, in, size);
+			while (i < position_event_count - 1)
+			{
+				if (position_events[i].position > position_events[i + 1].position)
+				{
+					s_position_event moved = position_events[i];
+					position_events[i] = position_events[i + 1];
+					position_events[i + 1] = moved;
+					i = 0;
+				}
+				else
+					i++;
+			}
+		}
+	}
+	return result;
+}
+
+// Takes over the description of a stream. Fails if there is no memory.
+// @retail 0x37d05e
+HRESULT c_stream_settings::open(const s_stream_description *description)
+{
+	HRESULT result = open_voice(description->flags, description->format, description->mixbins);
+	if (SUCCEEDED(result))
+	{
+		packet_count = description->packet_count;
+		callback = description->callback;
+		callback_context = description->callback_context;
+	}
+	return result;
+}
+
+// Takes over a format of plain samples.
+// @retail 0x37d9ee
+void __stdcall format_from_pcm(s_voice_format *out, const s_wave_format *format)
+{
+	out->tag = WAVE_FORMAT_PCM;
+	out->channels = (byte)format->channels;
+	out->bits = (byte)format->bits;
+	out->rate = format->rate;
+	out->block_size = (byte)format->block_size;
+}
+
+// Takes over a compressed format: four bits a sample, in blocks of 64 samples.
+// @retail 0x37da17
+void __stdcall format_from_adpcm(s_voice_format *out, const s_wave_format *format)
+{
+	out->tag = WAVE_FORMAT_PACKED;
+	out->channels = (byte)format->channels;
+	out->bits = 4;
+	out->rate = format->rate;
+	out->block_size = (byte)format->block_size;
+}
+
+// Takes over a format that names its kind by a GUID. Returns the mask of its speakers. Of a kind that is neither plain samples nor
+// compressed nothing is taken over.
+// @retail 0x37da3e
+dword __stdcall format_from_extensible(s_voice_format *out, const s_wave_format *format)
+{
+	const s_wave_format_extensible *extensible = (const s_wave_format_extensible *)format;
+	if (same(&extensible->kind, &g_pcm_guid))
+		format_from_pcm(out, format);
+	else if (same(&extensible->kind, &g_adpcm_guid))
+		format_from_adpcm(out, format);
+	return format->channel_mask;
+}
+
+// Takes over the public wave format. Returns the mask of its speakers, 0 if the format has none. Of a format with another tag
+// nothing is taken over.
+// @retail 0x37da87
+dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format)
+{
+	dword mask = 0;
+	switch (format->tag)
+	{
+	case WAVE_FORMAT_EXTENSIBLE:
+		mask = format_from_extensible(out, format);
+		break;
+	case WAVE_FORMAT_PACKED:
+		format_from_adpcm(out, format);
+		break;
+	case WAVE_FORMAT_PCM:
+		format_from_pcm(out, format);
+		break;
+	}
+	return mask;
+}
