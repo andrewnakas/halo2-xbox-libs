@@ -233,27 +233,26 @@ void __stdcall function_37dca5(float rolloff, float min_distance, float max_dist
 				distance = max_distance;
 			if (points && count)
 			{
-				volatile s_range range;
-				volatile float inverse;
 				float position = distance - min_distance;
 				float step = (max_distance - min_distance) / count;
-				float once = 1.0f / step;
-				inverse = once;
-				dword index = (dword)(once * position);
+				dword index = (dword)(position / step);
 				if (index >= count)
 					index = count - 1;
+				s_range range;
+				float offset;
 				if (index == 0)
 				{
-					range.to = points[0];
 					range.from = 1.0f;
+					range.to = points[0];
+					offset = position;
 				}
 				else
 				{
 					range.from = points[index - 1];
 					range.to = points[index];
-					position -= index * step;
+					offset = position - index * step;
 				}
-				float share = (float)(inverse * position);
+				float share = offset / step;
 				*volume = function_379d54(share * (range.to - range.from) + range.from);
 			}
 			else

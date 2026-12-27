@@ -78,18 +78,17 @@ void __stdcall function_3f91d0(s_saved_state *saved)
 	{
 		if (saved->pixel_shader != 0)
 		{
-			for (int i = 0; i < 57; i++)
+			for (dword i = 0; i < 57; i++)
 			{
-				dword value = saved->pixel_states[i];
 				if (saved->pixel_shader->definition[8] != 0 || saved->pixel_shader->definition[9] != 0 || i < 8 || i > 9)
-					set_render_state(i, value);
+					set_render_state(i, saved->pixel_states[i]);
 			}
 			set_render_state(136, saved->field_c);
 		}
-		s_device *device = data_407488;
-		push_dword *push = begin_push(device);
+		s_device *current = data_407488;
+		push_dword *push = begin_push(current);
 		push_1(push, 0x41e9c, 0);
-		device->put = function_3f6b70(push + 2, device->program[0], 8);
+		current->put = function_3f6b70(push + 2, device->program[0], 8);
 	}
 	push_dword *push = begin_push(device);
 	dword flags = device->vertex_shader->flags;

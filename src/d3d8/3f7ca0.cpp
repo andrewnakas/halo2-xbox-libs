@@ -84,7 +84,9 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		}
 	}
 	push_dword *push = begin_push(device);
-	push_2(push, 0x86308, source->data, target->data);
+	push[0] = 0x86308;
+	push[1] = source->data;
+	push[2] = target->data;
 	push_2(push + 3, 0x86300, color_format, target_pitch << 16 | source_pitch & 0xffff);
 	device->put = push + 6;
 	do
@@ -136,13 +138,16 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 			}
 		}
 		s_device *device = data_407488;
-		for (dword i = 0; i < part; i++)
+		for (dword i = 0; i != part; i++)
 		{
 			push_dword *push = begin_push(device);
 			dword source_place = from[i].top << 16 | from[i].left & 0xffff;
 			dword target_place = to->y << 16 | to->x & 0xffff;
 			dword extent = (from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff;
-			push_3(push, 0xc4300, source_place, target_place, extent);
+			push[0] = 0xc4300;
+			push[1] = source_place;
+			push[2] = target_place;
+			push[3] = extent;
 			to++;
 			device->put = push + 4;
 		}

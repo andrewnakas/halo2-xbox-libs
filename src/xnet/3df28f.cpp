@@ -1,11 +1,13 @@
 // Network library, the datagram sockets: shutdown, receiving, sending (with a part that is not encrypted), the address of
 // the other side, delivery of what arrives, a packet that was sent.
 // @flags /O1 /Oi
+#include "xl.h"
+
+struct s_certificate { byte unknown_00[8]; dword title_id; byte unknown_0c[0xa0]; dword version; };
+
 #include "xnet.h"
 
 #define MINIMUM(a, b) ((a) < (b) ? (a) : (b))
-
-struct s_certificate { byte unknown_00[8]; dword title_id; byte unknown_0c[0xa0]; dword version; };
 
 // where the address of a sender goes
 __forceinline void tell_address(s_receive_request *request, s_ip_address address, word port)

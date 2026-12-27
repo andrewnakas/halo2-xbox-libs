@@ -195,36 +195,38 @@ void __stdcall function_400000(s_device *device)
 	function_3f6f40(device);
 	if (data_407498[92] != 0)
 	{
+		dword mode = data_407498[93];
 		float start = as_float(data_407498[94]);
 		float end = as_float(data_407498[95]);
 		float density = as_float(data_407498[96]);
 		dword kind = (data_407498[97] == 0) + 1;
 		dword formula;
 		float bias, scale;
-		if (data_407498[93] == 0)
+		if (mode == 0)
 		{
 			bias = 1.0f;
 			scale = 1.0f;
 			formula = 0x2601;
 			kind = 0;
 		}
-		else if (data_407498[93] == 3)
+		else if (mode == 3)
 		{
-			float slope = start != end ? 1.0f / (end - start) : 8192.0f;
+			float slope = end != start ? 1.0f / (end - start) : 8192.0f;
 			formula = 0x2601;
 			bias = end * slope + 1.0f;
 			scale = -slope;
 		}
 		else
 		{
-			bias = 1.5f;
-			if (data_407498[93] == 1)
+			if (mode == 1)
 			{
+				bias = 1.5f;
 				formula = 0x800;
 				scale = density * -0.090168074f;
 			}
 			else
 			{
+				bias = 1.5f;
 				formula = 0x801;
 				scale = density * -0.212330028f;
 			}
@@ -232,7 +234,10 @@ void __stdcall function_400000(s_device *device)
 		push_dword *push = begin_push(device);
 		push_2(push, 0x802a0, kind, 1);
 		push_1(push + 3, 0x4029c, formula);
-		push_3(push + 5, 0xc09c0, as_dword(bias), as_dword(scale), 0);
+		push[5] = 0xc09c0;
+		((float *)push)[6] = bias;
+		((float *)push)[7] = scale;
+		push[8] = 0;
 		if (device->pixel_shader != 0 && device->field_788 != 0)
 			device->put = push + 9;
 		else

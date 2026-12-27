@@ -27,72 +27,76 @@ void __stdcall function_4001f0(s_device *device)
 		}
 		dword index = data_404dd0[i][28];
 		dword inputs;
-		if (index & 0xffff0000)
+		dword generated = index & 0xffff0000;
+		if (generated != 0)
 			inputs = 3;
 		else
 		{
-			inputs = device->vertex_shader->field_10 >> ((index & 0xffff) * 8) & 0xff;
+			index &= 0xffff;
+			inputs = device->vertex_shader->field_10 >> (index * 8) & 0xff;
 			if (inputs == 0)
 				inputs = 2;
 		}
-		const float (*m)[4] = (const float (*)[4])device->matrices[2 + i];
-		dword kind = ((inputs << 4 | transform & 0xff) << 4) | transform >> 8 & 1;
 		push_1(start, 0x40420 + i * 4, 1);
+		const float (*m)[4] = (const float (*)[4])device->matrices[2 + i];
+		dword count = transform & 0xff;
+		dword projected = transform >> 8 & 1;
+		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);
 		start[2] = 0x4006c0 + i * 64;
-		push_dword *push = start + 3;
+		push_dword *push = start + 19;
 		switch (kind)
 		{
 		case 0x220:
-			push_row(push, m[0][0], m[1][0], 0.0f, m[2][0]);
-			push_row(push + 4, m[0][1], m[1][1], 0.0f, m[2][1]);
-			push_row(push + 8, 0.0f, 0.0f, 0.0f, 0.0f);
-			push_row(push + 12, 0.0f, 0.0f, 0.0f, 1.0f);
+			push_row(start + 3, m[0][0], m[1][0], 0.0f, m[2][0]);
+			push_row(start + 7, m[0][1], m[1][1], 0.0f, m[2][1]);
+			push_row(start + 11, 0.0f, 0.0f, 0.0f, 0.0f);
+			push_row(start + 15, 0.0f, 0.0f, 0.0f, 1.0f);
 			break;
 		case 0x230:
-			push_row(push, m[0][0], m[1][0], 0.0f, m[2][0]);
-			push_row(push + 4, m[0][1], m[1][1], 0.0f, m[2][1]);
-			push_row(push + 8, m[0][2], m[1][2], 0.0f, m[2][2]);
-			push_row(push + 12, 0.0f, 0.0f, 0.0f, 1.0f);
+			push_row(start + 3, m[0][0], m[1][0], 0.0f, m[2][0]);
+			push_row(start + 7, m[0][1], m[1][1], 0.0f, m[2][1]);
+			push_row(start + 11, m[0][2], m[1][2], 0.0f, m[2][2]);
+			push_row(start + 15, 0.0f, 0.0f, 0.0f, 1.0f);
 			break;
 		case 0x231:
-			push_row(push, m[0][0], m[1][0], 0.0f, m[2][0]);
-			push_row(push + 4, m[0][1], m[1][1], 0.0f, m[2][1]);
-			push_row(push + 8, 0.0f, 0.0f, 0.0f, 0.0f);
-			push_row(push + 12, m[0][2], m[1][2], 0.0f, m[2][2]);
+			push_row(start + 3, m[0][0], m[1][0], 0.0f, m[2][0]);
+			push_row(start + 7, m[0][1], m[1][1], 0.0f, m[2][1]);
+			push_row(start + 11, 0.0f, 0.0f, 0.0f, 0.0f);
+			push_row(start + 15, m[0][2], m[1][2], 0.0f, m[2][2]);
 			break;
 		case 0x241:
-			push_row(push, m[0][0], m[1][0], 0.0f, m[2][0]);
-			push_row(push + 4, m[0][1], m[1][1], 0.0f, m[2][1]);
-			push_row(push + 8, m[0][2], m[1][2], 0.0f, m[2][2]);
-			push_row(push + 12, m[0][3], m[1][3], 0.0f, m[2][3]);
+			push_row(start + 3, m[0][0], m[1][0], 0.0f, m[2][0]);
+			push_row(start + 7, m[0][1], m[1][1], 0.0f, m[2][1]);
+			push_row(start + 11, m[0][2], m[1][2], 0.0f, m[2][2]);
+			push_row(start + 15, m[0][3], m[1][3], 0.0f, m[2][3]);
 			break;
 		case 0x320:
-			push_row(push, m[0][0], m[1][0], m[2][0], m[3][0]);
-			push_row(push + 4, m[0][1], m[1][1], m[2][1], m[3][1]);
-			push_row(push + 8, 0.0f, 0.0f, 0.0f, 0.0f);
-			push_row(push + 12, 0.0f, 0.0f, 0.0f, 1.0f);
+			push_row(start + 3, m[0][0], m[1][0], m[2][0], m[3][0]);
+			push_row(start + 7, m[0][1], m[1][1], m[2][1], m[3][1]);
+			push_row(start + 11, 0.0f, 0.0f, 0.0f, 0.0f);
+			push_row(start + 15, 0.0f, 0.0f, 0.0f, 1.0f);
 			break;
 		case 0x330:
-			push_row(push, m[0][0], m[1][0], m[2][0], m[3][0]);
-			push_row(push + 4, m[0][1], m[1][1], m[2][1], m[3][1]);
-			push_row(push + 8, m[0][2], m[1][2], m[2][2], m[3][2]);
-			push_row(push + 12, 0.0f, 0.0f, 0.0f, 1.0f);
+			push_row(start + 3, m[0][0], m[1][0], m[2][0], m[3][0]);
+			push_row(start + 7, m[0][1], m[1][1], m[2][1], m[3][1]);
+			push_row(start + 11, m[0][2], m[1][2], m[2][2], m[3][2]);
+			push_row(start + 15, 0.0f, 0.0f, 0.0f, 1.0f);
 			break;
 		case 0x331:
-			push_row(push, m[0][0], m[1][0], m[2][0], m[3][0]);
-			push_row(push + 4, m[0][1], m[1][1], m[2][1], m[3][1]);
-			push_row(push + 8, 0.0f, 0.0f, 0.0f, 0.0f);
-			push_row(push + 12, m[0][2], m[1][2], m[2][2], m[3][2]);
+			push_row(start + 3, m[0][0], m[1][0], m[2][0], m[3][0]);
+			push_row(start + 7, m[0][1], m[1][1], m[2][1], m[3][1]);
+			push_row(start + 11, 0.0f, 0.0f, 0.0f, 0.0f);
+			push_row(start + 15, m[0][2], m[1][2], m[2][2], m[3][2]);
 			break;
 		case 0x341:
-			push_row(push, m[0][0], m[1][0], m[2][0], m[3][0]);
-			push_row(push + 4, m[0][1], m[1][1], m[2][1], m[3][1]);
-			push_row(push + 8, m[0][2], m[1][2], m[2][2], m[3][2]);
-			push_row(push + 12, m[0][3], m[1][3], m[2][3], m[3][3]);
+			push_row(start + 3, m[0][0], m[1][0], m[2][0], m[3][0]);
+			push_row(start + 7, m[0][1], m[1][1], m[2][1], m[3][1]);
+			push_row(start + 11, m[0][2], m[1][2], m[2][2], m[3][2]);
+			push_row(start + 15, m[0][3], m[1][3], m[2][3], m[3][3]);
 			break;
 		default:
 			__assume(0);
 		}
-		device->put = push + 16;
+		device->put = push;
 	}
 }
