@@ -149,6 +149,14 @@ address,name,what it holds
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
 411c8c,g_drive_n,"\\??\\N:"; the secondary utility drive
 411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0"
+415718,g_format_table,for format strings: low half: class of each character from ' ' on; high half: state that follows from class and state
+416204,g_exit_one,1.0
+416218,g_exit_largest,the largest double
+416220,g_exit_smallest,the smallest normal double
+416228,g_exit_scale_down,-1536.0: exponent that brings a result which is too large back into the range
+416230,g_exit_scale_up,1536.0: the same for one that is too small
+416238,g_exit_infinity,infinity
+416240,g_exit_zero,0.0
 416ef4,g_found_content_metadata_name,"\\ContentMeta.xbx" once more; for the search
 416f34,g_find_content_pattern,"$C\\*"
 416f40,g_content_directory,"$C\\"
@@ -156,12 +164,48 @@ address,name,what it holds
 416fb8,g_saved_game_metadata_name,"\\SaveMeta.xbx": the file that holds the name of a saved game
 417040,g_find_all_pattern,"*"
 43b900,g_signature_file_upper_case,each letter as capital
+43baa0,g_codes_0,code table 0: every symbol has 4 bits
+43bab0,g_codes_1,code table 1
+43bad0,g_codes_2,code table 2
+43baf0,g_codes_3,code table 3
+43bb10,g_codes_4,code table 4
+43bb30,g_codes_5,code table 5
+43bb50,g_codes_6,code table 6
+43bb70,g_codes_7,code table 7
+43bbb0,g_codes_8,code table 8
+43bbf0,g_codes_9,code table 9
+43bc30,g_codes_10,code table 10
+43bc70,g_codes_11,code table 11
+43bcb0,g_codes_12,code table 12
+43bcf0,g_codes_13,code table 13
+43bd70,g_codes_14,code table 14
+43bdf0,g_codes_15,code table 15
+43be78,g_code_table_bits,the most bits that a code of each table takes
+43be88,g_type_repeats,how often the symbols from 12 on repeat the last block type
+43be90,g_second_color_masks,for four bits of a pattern: which of four pixels have the second color
+43bed0,g_first_color_masks,and which have the first
+43bf10,g_second_color_masks_wide,the same for two bits; each pixel twice
+43bf20,g_first_color_masks_wide,and for the first color
+43bfd8,g_bit_counts,how many bits a number up to 128 takes; the compiler sees that it is never used
+43c080,g_transform_factors,what the coefficients of whole blocks are multiplied with; one table for each step
+43d0a0,g_transform_factors_moved,the same for blocks that are added to a moved one
+43e108,g_pixel_orders,orders in which runs fill the 64 pixels of a block
+43e574,g_dispatch_largest,the largest double
+43e57c,g_dispatch_smallest,the smallest normal double
+43e584,g_dispatch_scale_down,-1536.0
+43e58c,g_dispatch_scale_up,1536.0
+43e594,g_dispatch_infinity,infinity
+43e59c,g_dispatch_zero,0.0
 461180,g_runtime_initializers,functions that run first at the start
 46118c,g_runtime_initializers_end,end of that table
 461190,g_cpp_initializers,constructors of global objects
 461810,g_cpp_initializers_end,end of that table
 461814,g_c_initializers,functions that start parts of the C library
 46182c,g_c_initializers_end,end of that table
+461830,g_c_terminators,functions that end parts of the C library; not called by a quick exit
+461838,g_c_terminators_end,end of that table
+46183c,g_last_terminators,functions that are called at every exit
+461844,g_last_terminators_end,end of that table
 461848,g_launch_hooks,functions that take over XLaunchNewImageA
 461850,g_launch_hooks_end,end of that table
 461860,g_physical_protections,by ATTRIBUTE_PROTECTION_SHIFT: read only; writable without cache; writable; writable with write combining
@@ -186,7 +230,47 @@ address,name,what it holds
 461d84,g_secondary_drive_entry,the same for the secondary drive; -1 if there is none
 461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
 461d98,g_disk_idle_event,set when the disk channel has come to rest
+461f80,g_unwind_notice,what a debugger is told about a jump out of a block: signature; address; code; frame
+461f90,g_ceil_control,control word for ceil: no exceptions; 64 bits; rounds up
+461f94,g_floor_control,control word for floor: no exceptions; 64 bits; rounds down
 461fa8,g_floating_point_initializer,optional start of the floating point library
+461fac,g_thread_begins,called when a thread begins
+461fb0,g_thread_ends,called when a thread ends
+461fb4,g_acos_name,"acos"
+461fd0,g_function_names,the names of the mathematical functions; with their numbers
+4620b8,g_infinity,infinity
+4620c0,g_not_a_number,the result of an invalid operation
+4620c8,g_largest_double,the largest double
+4620d8,g_minus_zero,-0.0
+4620e0,g_too_large_for_double,an 80-bit number that is too large for the other formats
+4620ec,g_too_small_for_double,an 80-bit number that is too small for them
+4620f8,g_fatal_exit,leaves the program after a fatal error
+462380,g_character_classes,the classes of the characters 0..255; bits of ctype.h
+462384,g_wide_character_classes,the same for wide characters below 256
+462388,g_longest_character,bytes of the longest character of the locale
+46238c,g_decimal_point,the character in front of the decimals
+462398,g_error_numbers,errors of the system and the values of errno for them
+462500,g_no_file_handle,stands for file handle -1
+4625e0,g_locks,the numbered locks
+46270c,g_security_cookie,the guard frames carry it; to show that nothing has overwritten them
+462710,g_inconsistency_handler,called when the tables of an exception are damaged; terminate at the start
+462720,g_format_float,double to text
+462724,g_drop_zeros,removes zeros at the end of the decimals
+462728,g_parse_float,text to float or double
+46272c,g_add_decimal_point,puts a decimal point behind the digits
+462738,g_indefinite,the result of an invalid operation; 80 bits
+462742,g_half_pi,half of pi; 80 bits
+46274c,g_dispatch_one,1.0
+462754,g_class_offsets,place in a function's jump table for each set of condition codes that fxam gives
+462770,g_no_matherr,not 0: the program has no matherr of its own; so it is not called
+462778,g_exception_actions,exceptions of the system and the signals that they become
+462800,g_fatal_messages,the texts of fatal errors; with their numbers
+462898,g_kind_bits,the bit for each kind of character in a code page
+4628a0,g_code_pages,the code pages with characters of two bytes
+4629cc,g_double_format,what a double looks like
+4629e4,g_single_format,what a float looks like
+462a00,g_powers_of_ten,10 to the powers 1..7; 8..56; 64..448 and 512..3584: 7 for each digit of the exponent to the base of eight
+462b60,g_negative_powers_of_ten,the same with negative exponents
 462cc8,g_utf8_offsets,what the marks in the bytes of a sequence add up to
 462ce0,g_utf8_following_bytes,how many bytes follow the first byte of a UTF-8 character
 462de0,g_unicode_replacement,0xfffd; stands for a character that cannot be shown in UTF-16
@@ -227,10 +311,55 @@ address,name,what it holds
 466d54,g_signature_file_handle,the open file; -1 = none
 466d58,g_asn1_largest_depth,5: so deep may decoders stand in each other
 466d5c,g_asn1_largest_message,2000 bytes: more is not decoded
+466d60,g_movie_block_pointers,where the addresses of the reserved blocks go
+466d64,g_movie_block_sizes,the sizes of the reserved blocks in bytes
+466d68,g_movie_block_room,room in both lists: number of blocks
+466d6c,g_processor_has_mmx,-1 = not tested yet
+466d70,g_mmx_gray_to_32,00010101h twice: copies a brightness to red; green and blue
+466d80,g_mmx_gray_to_32_2,the same again
+466d98,g_mmx_black,four times 16: the darkest brightness
+466da0,g_mmx_scale,four times 1.164 (255 / 219); 14 bits behind the point
+466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it cuts to 0..255
+466db0,g_mmx_gray_to_16,four times the number that copies a brightness to red; green and blue of a 16-bit pixel
+466db8,g_mmx_scale_16,four times the factor that makes the brightness as short as a part of a 16-bit pixel
+466dc0,g_mmx_top_16,like mmx_top for the largest value of such a part
+466dc8,g_mmx_no_color,eight times 80h: the color differences of gray
+466e00,g_pow_half,0.5
+466e08,g_pow_name,"pow"
+466e0c,g_asin_name,"asin"
+466e20,g_tanh_limit,19.06: from here on tanh is 1
+466e2a,g_sinh_description,name; number and jump table of sinh
+466e4a,g_cosh_description,of cosh
+466e6a,g_tanh_description,of tanh
+466e8c,g_dispatch_infinity_80,infinity; 80 bits
+466e96,g_dispatch_minus_infinity_80,minus infinity; 80 bits
+466eaa,g_largest_exponent,32767.5: from here on 2 to this power is too large even for 80 bits
+466ebe,g_dispatch_half,0.5
+466ec6,g_exp_description,name; number and jump table of exp
+4800ac,g_fmod_description,name; number and jump table of fmod
 480108,g_mounted_units,
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
 480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
+480c90,g_purecall_handler,called for a call of a function that a class only declares
+480cd4,g_skip_math_errors,not 0: mathematical functions leave without a look at the exceptions
+480cdc,g_new_handler,called when there is no memory; returns 0 to give up
+480ce8,g_character_locale,the locale of the characters; 0: "C"
+480cf8,g_locale_code_page,the code page of the locale
+480d00,g_withheld_permissions,permissions that a new file does not get
+480d04,g_exit_returns,the program goes on after the exit functions
+480d08,g_program_ends,the exit functions run or have run
+480d20,g_stream_changes,grows when a stream is opened or gets a buffer; nobody here reads it
+480d24,g_console_buffers,the buffers of stdout and stderr when these are the console
+480d2c,g_thread_notification,tells this library that a thread begins or ends
+480d48,g_new_stream_flags,flags that every stream begins with
+480d50,g_static_locks,the critical sections of the locks that are made at the start
+480ed8,g_malloc_calls_new_handler,not 0: malloc; calloc and realloc ask the new handler too
+480edc,g_previous_exception_filter,the filter for unhandled exceptions that was set before ours
+480ee0,g_message_hook,called in front of the text of a fatal error
+480ee4,g_create_lock,makes a critical section; returns 0 on failure
+480ee8,g_locale_code_page_wanted,the program asked for the code page of the locale
+480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text
 480fd8,g_unit_globals,
 483fe8,g_input_device_count,
 483fea,g_input_devices_used,
@@ -269,6 +398,33 @@ address,name,what it holds
 484848,g_online_time_step,what is added while the clock stands still
 484850,g_chip_interrupt,the interrupt of the network chip
 4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
+4848c8,g_next_frame_rate_divisor,belongs to next_frame_rate
+4848d0,g_movie_error,text of the last error
+4849d0,g_movie_first_block_sizes,the first list for the sizes of reserved blocks
+484a50,g_movie_first_block_pointers,the first list for the places of their addresses
+484ad0,g_movie_reserved_size,bytes of all reserved blocks
+484ad4,g_movie_block_count,number of reserved blocks
+484ad8,g_clock_last_time,the last result in milliseconds
+484ae0,g_clock_start,first reading of the fast clock
+484ae8,g_clock_frequency,of the fast clock; 0 = there is none
+484af0,g_clock_last_ticks,the slow clock at that time
+484af4,g_movie_allocate_function,allocates memory; null = malloc
+484af8,g_movie_free_function,frees what movie_allocate_function gave
+484afc,g_fast_shift,the fast converter needs a multiple of 1 << fast_shift pixels
+484b00,g_fast_odd,and for rows that begin with an odd one
+484b04,g_single_odd,the same for rows that begin with an odd pixel
+484b08,g_fast_pixels,1 << fast_shift
+484b0c,g_trial_even,the way to double the height that is measured next
+484b10,g_slow_rows,converts two rows; any number of pixels
+484b14,g_single_even,what the functions that double the height call
+484b18,g_trial_odd,the same for rows that begin with an odd pixel
+484b1c,g_start_ticks,processor ticks for two rows; measured by compare_starts
+484b20,g_height_measuring,the ways to double the height are being compared
+484b24,g_start_times,the state of compare_starts: one entry of s_converter::times
+484b28,g_fast_even,the fast converter for rows that begin with an even pixel of the picture
+484b2c,g_fast_mask,fast_pixels - 1
+484b30,g_slow_row,converts one row; any number of pixels
+484b34,g_height_times,the state of compare_heights: another entry
 55f000,g_host_memory,
 55f0c0,g_saved_floating_point_state,what floating_point_save saved
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
@@ -290,6 +446,23 @@ address,name,what it holds
 5636c0,g_signature_file_folder,the folder of files that are given without their data; nothing writes it
 5637c8,g_signature_file_given_count,how many signatures the caller gave
 5637d0,g_signature_file_signatures,signatures by number
+5637dc,g_movie_uses_mmx,whether the player uses MMX
+5637e0,g_code_page_locale,the locale of the current code page
+5637e4,g_multibyte_data,the current set of tables; which the threads share
+5637e8,g_code_page_is_multibyte,the current code page has characters of two bytes
+563800,g_character_kinds,kinds of the characters -1..255 in the current code page
+563904,g_code_page,the current code page; 0: only characters of one byte
+563920,g_code_page_case_info,from the table of code pages; what it means is not known
+563940,g_character_cases,copied for the threads; but filled by nobody here
+563a40,g_heap_kind,1: blocks keep the size that was asked for; 3: a heap for small blocks stands in front (not linked in)
+563a44,g_file_handle_count,how many file handles there are
+563a60,g_file_handles,up to 64 blocks of 32 file handles
+563b60,g_early_thread_data,the data of threads that have no variables of their own
+563b64,g_streams,every stream; open or not
+563b68,g_stream_count,length of that table
+563b6c,g_exit_functions_end,behind the last entry of the exit list
+563b70,g_exit_functions,the exit list: what atexit was given
+563b74,g_code_page_is_set,the tables of the code page are set up
 563b80,g_encoder_start,goes to the start of the encoder's memory
 563ea0,g_encoder_program,goes to 0x600
 5644a0,g_encoder_part_0,
@@ -341,3 +514,72 @@ address,name,what it holds
 56cd60,g_asn1_unsigned_limits,the first numbers that need one byte more
 56cd70,g_asn1_last_bits,masks: the last n bits of a byte
 56cf64,g_lzx_modulo_17,x modulo 17; for x from 0 on
+56cfa0,g_sound_system,the chosen sound system
+56cfa4,g_sound_open,its function that opens a track
+56cfa8,g_open_track_count,opened tracks of all movies; as in the original it is never counted down
+56cfac,g_reader,the helper thread that reads the files ahead
+56cfb0,g_feeder,the helper thread that moves decoded sound into the sound system
+56cfb4,g_next_frame_rate,frame rate for the next movie with MOVIE_FRAME_RATE; NOT_SET
+56cfb8,g_next_ring_size,bytes of the file's ring for the next movie with MOVIE_RING_SIZE; NOT_SET
+56cfbc,g_next_read_rate,bytes per second for the next movie with MOVIE_READ_RATE; NOT_SET
+56cfc0,g_next_track_count,number of tracks that the next movie plays
+56cfc4,g_next_track_ids,the ids of these tracks
+56cfe4,g_next_open_file,function that opens the file of the next movie with MOVIE_OWN_FILES
+5709ec,g_player_sound_device,the DirectSound device; -1 = none was chosen yet
+5709f0,g_sound_device_is_ours,the player makes the device and releases it
+5709f4,g_sound_device_fixed,if it is set another device is refused; nothing sets it
+5709fc,g_create_sound_device,the function that makes the device
+570a0c,g_sound_device_users,open tracks; plus one during the test in sound_output_system
+570a10,g_clock_unread,1 = the clock was not read yet
+570a14,g_clock_correction,milliseconds that are added to the fast clock
+570a18,g_line_run_lengths,lengths of runs of lines in groups of 8
+570a28,g_band_ends,where the bands end in Hz
+570a90,g_band_levels,the level for each packed number: 10 ^ (0.0664 * i)
+570e90,g_float_scales,2 ^ (i - 23)
+570f00,g_code_tables,the 16 code tables
+570f40,g_light_times_4,the brightness times four. Nothing in the executable reads it
+571350,g_light_16,brightness as an index into blue_16; green_16 and red_16. Nothing in the executable fills it; so it is 0
+571760,g_blue_16_table,the table that begins 256 entries in front of blue_16
+571b60,g_blue_16,blue of a 16-bit pixel for -256..511
+572370,g_green_16_table,the same for green_16
+572770,g_green_16,green of a 16-bit pixel for -256..511
+572f80,g_red_16_table,the same for red_16
+573380,g_red_16,red of a 16-bit pixel for -256..511
+573b90,g_alpha_4444,transparency in the upper 4 bits of a pixel. Nothing in the executable fills it; so it is 0
+573fa0,g_light_32,for each brightness its place in parts_32
+5743b0,g_parts_32,a part of a 32-bit pixel for -256..511: cut to 0..255
+574fc0,g_blue_16_twice,like blue_16_table for two pixels. Nothing reads it
+575bd0,g_green_16_twice,like green_16_table for two pixels. Nothing reads it
+5767e0,g_red_16_twice,like red_16_table for two pixels. Nothing reads it
+5773f0,g_gray_16,the 16-bit pixel for a brightness without color
+5777f0,g_gray_16_twice,the same for two pixels. Nothing reads it
+577bf0,g_gray_32,the 32-bit pixel for a brightness without color
+577ff0,g_place,where the converters read and write
+578018,g_u_blue,what U adds to blue
+578418,g_v_green,what V adds to green
+578818,g_u_green,what U adds to green
+578c18,g_v_red,what V adds to red
+579018,g_mmx_u_blue,the same with the number in both halves for MMX
+579418,g_mmx_v_green,the same with the number in both halves for MMX
+579818,g_mmx_u_green,the same with the number in both halves for MMX
+579c18,g_mmx_v_red,the same with the number in both halves for MMX
+57a018,g_blue_place,where blue stands in a 16-bit pixel: the shift in bits
+57a020,g_green_place,where green stands
+57a028,g_red_place,where red stands
+57a030,g_blue_lost,how many of 8 bits blue loses in a 16-bit pixel; 0 = the format has 32 bits
+57a038,g_green_lost,how many bits green loses
+57a040,g_red_lost,how many bits red loses
+57a048,g_has_time_stamp,the processor has a time stamp counter: 1 = yes; 0 = not tested; -1 = no
+57a04c,g_red_blue_swapped,the tables of color differences have red and blue exchanged
+57a050,g_table_surface,the 16-bit format that the tables are filled for; -1 = none yet
+57a054,g_tables_32_filled,the tables for 32 bits are filled
+57a058,g_row_buffer_size,bytes of the row buffer
+57a05c,g_row_buffer,room for two converted rows
+57a060,g_row_buffer_2,its second row
+57a064,g_difference_tables_filled,the tables of color differences and of 16-bit gray are filled
+57a080,g_rgb32_converter,32 bits without transparency
+57a140,g_rgba32_converter,32 bits with transparency
+57a200,g_rgb16_converter,16 bits without transparency
+57a2c0,g_rgba4444_converter,4 bits for each part
+57a380,g_rgba5551_converter,5 bits for each color and one of transparency
+57a440,g_yuy2_converter,two pixels in four bytes: brightness; U; brightness; V

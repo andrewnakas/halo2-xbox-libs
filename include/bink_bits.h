@@ -1,14 +1,14 @@
-// The bit streams of the movie player: 32 bits at a time, lowest bit first. The macros work on three local variables,
-// `bits` (what was read but not used), `from` (the next word) and `left` (how many bits are left).
+// The bit streams of the movie player, for pictures and sound: 32 bits at a time, lowest bit first. The macros work on three
+// local variables, `bits` (what was read but not used), `from` (the next word) and `left` (how many bits are left).
 #pragma once
 #include "bink_lib.h"
 
 typedef struct s_bits
 {
-	u32 bits;                      // 0x0
-	const u32 *from;               // 0x4
-	u32 left;                      // 0x8
-	const u32 *start;              // 0xc
+	u32 bits;                      // 0x0: what was read but not used
+	const u32 *from;               // 0x4: the next word
+	u32 left;                      // 0x8: how many bits are left
+	const u32 *start;              // 0xc: the first word
 } s_bits;
 
 #define BITS_START(stream, data) \
@@ -100,3 +100,12 @@ typedef struct s_bits
 		left += 32 - (count); \
 		from++; \
 	}
+
+// src/bink/block_reader.c
+void __stdcall block_read_coefficients(s16 *block, s_bits *stream);
+void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 most, const u8 *from);
+
+// src/bink/transform.c
+void __stdcall block_transform(u8 *out, u32 pitch, const s16 *in, u32 step);
+void __stdcall block_transform_doubled(u8 *out, u32 pitch, const s16 *in, u32 step);
+void __stdcall block_transform_add(u8 *out, u32 pitch, const s16 *in, u32 step, const u8 *old);

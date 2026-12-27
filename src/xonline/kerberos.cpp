@@ -410,7 +410,7 @@ long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from,
 {
 	long result = 0;
 	memset(name, 0, sizeof(*name));
-	name->type = function_32173b(from);
+	name->type = atoi(from);
 	const char *text = from + strlen(from) + 1;
 	s_string_list *last = 0;
 	while (*text != 0)

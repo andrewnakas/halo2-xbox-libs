@@ -427,7 +427,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 	{
 		line += 8;
 		skip_blanks(line);
-		long delay = function_32173b(line);
+		long delay = atoi(line);
 		if (delay >= 0 && delay <= MAX_DELAY && request->address.service < SERVICE_COUNT && request->address.service != 0)
 		{
 			s_method_table *service = g_online_service_methods[request->address.service];
@@ -459,7 +459,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 		while (line[i] != ' ' && line[i] != 0)
 			i++;
 		line[i] = 0;
-		request->status = function_32173b(line);
+		request->status = atoi(line);
 		if (request->status >= HTTP_BAD_REQUEST)
 			request->server_result = E_SERVICE_ERROR;      // unless a line X-Err behind it says more
 	}

@@ -1,0 +1,135 @@
+// The numbered locks of the library (LOCK_ in crt_lib.h), each of them a critical section of the kernel. Begin with _lock. Some
+// are made at the start, the others at their first use.
+// @flags /O1
+#include "crt_lib.h"
+#include <errno.h>
+#include <excpt.h>
+
+struct s_numbered_lock { void *lock; int kind; };
+enum { LOCK_MADE_AT_START = 1, STATUS_NO_MEMORY = 0xc0000017 };
+
+extern "C"
+{
+	extern s_numbered_lock g_locks[LOCK_COUNT];
+	extern unsigned char g_static_locks[][CRITICAL_SECTION_SIZE];
+	extern int (__stdcall *g_create_lock)(void *critical_section, unsigned long spins);
+}
+
+#pragma auto_inline(off)
+
+// Makes the critical sections of the locks that are always needed. Returns 1, or 0 on failure.
+// @retail 0x326a6c
+extern "C" int __cdecl _mtinitlocks()
+{
+	int i;
+	unsigned char (*next)[CRITICAL_SECTION_SIZE];
+	for (i = 0, next = g_static_locks; i < LOCK_COUNT; i++)
+	{
+		if (g_locks[i].kind == LOCK_MADE_AT_START)
+		{
+			g_locks[i].lock = next++;
+			if (!__crtInitCritSecAndSpinCount(g_locks[i].lock, SPINS))
+			{
+				g_locks[i].lock = 0;
+				return 0;
+			}
+		}
+	}
+	return 1;
+}
+
+// Frees the critical sections that were made later.
+// @retail 0x326ab5
+extern "C" void __cdecl _mtdeletelocks()
+{
+	int i;
+	for (i = 0; i < LOCK_COUNT; i++)
+	{
+		if (g_locks[i].lock != 0 && g_locks[i].kind != LOCK_MADE_AT_START)
+		{
+			free(g_locks[i].lock);
+			g_locks[i].lock = 0;
+		}
+	}
+}
+
+// Releases a numbered lock (LOCK_).
+// @retail 0x326ade
+extern "C" void __cdecl _unlock(int number)
+{
+	RtlLeaveCriticalSection(g_locks[number].lock);
+}
+
+// Makes the critical section of a numbered lock, if it has none. Returns 0 without memory (errno ENOMEM).
+// @retail 0x326af0
+extern "C" int __cdecl _mtinitlocknum(int number)
+{
+	void *lock;
+	if (g_locks[number].lock != 0)
+		return 1;
+	if ((lock = malloc(CRITICAL_SECTION_SIZE)) == 0)
+	{
+		*_errno() = ENOMEM;
+		return 0;
+	}
+	_lock(LOCK_NEW_LOCKS);
+	__try
+	{
+		if (g_locks[number].lock == 0)
+		{
+			if (!__crtInitCritSecAndSpinCount(lock, SPINS))
+			{
+				free(lock);
+				*_errno() = ENOMEM;
+				return 0;
+			}
+			g_locks[number].lock = lock;
+		}
+		else
+			free(lock);
+	}
+	__finally
+	{
+		_unlock(LOCK_NEW_LOCKS);
+	}
+	return 1;
+}
+
+// Takes a numbered lock (LOCK_), and makes it first if necessary. The program ends if that fails.
+// @retail 0x326b90
+extern "C" void __cdecl _lock(int number)
+{
+	if (g_locks[number].lock == 0)
+		if (!_mtinitlocknum(number))
+			_amsg_exit(MESSAGE_LOCK);
+	RtlEnterCriticalSection(g_locks[number].lock);
+}
+
+// Makes a critical section; the kernel has no use for the spin count. Always returns 1.
+// @retail 0x32863f
+static int __stdcall initialize_critical_section(void *lock, unsigned long)
+{
+	RtlInitializeCriticalSection(lock);
+	return 1;
+}
+
+// Makes a critical section. Returns 0 on failure: any exception counts as one, and "no memory" also becomes the last error.
+// @retail 0x32864f
+extern "C" int __cdecl __crtInitCritSecAndSpinCount(void *lock, unsigned long spin_count)
+{
+	unsigned long code;
+	int result;
+	if (g_create_lock == 0)
+		g_create_lock = initialize_critical_section;
+	__try
+	{
+		result = g_create_lock(lock, spin_count);
+	}
+	__except (code = _exception_code(), 1)
+	{
+		if (code == STATUS_NO_MEMORY)
+			SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+		result = 0;
+	}
+	return result;
+}

@@ -1,0 +1,32 @@
+movie.c: 3e0400 3e0420 3e0450 3e04a0 3e0530 3e07f0 3e0820 3e0900 3e09b0 3e0a00 3e0a20 3e0a40 3e0a60 3e0a80 3e0a90 3e0ab0 3e0af0 3e1a10 3e22d0 3e2330 3e2530 3e25f0 3e2630 3e2680 3e26e0 3e2820 3e2830 3e2870 3e2e50 3e2ff0 | The player: begin with movie_open, then movie_decode_frame, movie_copy_part, movie_next_frame and movie_wait. One file, because its static functions and variables are shared by nearly all of them.
+movie_file.c: 3e8b40 3e8bd0 3e8c60 3e8f40 3e8f60 3e8fc0 3e9000 3e9190 | The player's own file system, a ring that is filled ahead: begin with movie_file_open, at the end, and movie_file_read_frame.
+worker.c: 3e3d30 3e3d80 3e3e80 3e3ef0 3e3fa0 3e3fe0 3e4020 3e4050 3e40d0 3e4100 3e4180 3e41b0 3e41e0 3e4240 3e4260 3e4300 3e4310 3e4380 | Helper threads and their jobs: begin with worker_create, worker_add_job and worker_main.
+clock.c: 3e4560 | The time in milliseconds.
+mmx.c: 372030 | Whether MMX is used.
+memory.c: 36d390 36d3b0 36d420 | The memory of the player: begin with movie_memory_allocate.
+memory_reserve.c: 36d220 36d300 36d310 | Several blocks as one. movie_memory_reserve must not see movie_memory_allocate (memory.c), or the compiler puts that into it.
+track_decoder.c: 3e4680 3e46d0 3e4750 3e4a40 3e4e00 3e5030 3e5100 | The decoder of a sound track: begin with track_decoder_decode, at the end.
+fft.c: 36d450 36d5a0 36d620 36da60 36df20 36e000 36e130 36e180 36e200 36ea60 36f2e0 36f6b0 36fc20 3701b0 370800 3709f0 370c10 370cb0 370d50 370e10 370ed0 3710b0 371120 371520 3719c0 371a60 371b00 371c30 371d60 371ea0 | The transforms of the track decoder: the public FFT package in orig/, which stays as it is.
+sound_output.c: 3e3120 3e3260 3e3310 3e3380 3e3530 3e35c0 3e3670 3e3700 3e3730 3e3760 3e37a0 3e3850 3e38e0 3e3950 3e39a0 3e3a10 3e3c90 | A track through DirectSound: begin with sound_output_open, near the end, and sound_output_ready.
+picture_decoder.c: 3e89b0 | The decoder of a picture. Includes plane_decoder.c: plane_decode takes arguments in registers, so its callers must be in the same source.
+plane_decoder.c: 3e6ae0 | The decoder of a plane, block by block. Includes lists.c, whose static functions it must see. The stand-in at the end is only there so that this file can be compiled by itself.
+lists.c: 3e5110 3e5180 3e5810 3e5880 3e5b00 3e5dd0 3e6090 3e62a0 3e64a0 3e6720 3e6a40 | The lists of values that a plane is packed in: begin with list_read_types and symbols_read. When it is compiled by itself only list_get_sizes is there, because nothing calls the static functions.
+block_reader.c: 3ebe60 3ec770 3ecc50 | The coefficients and the differences of a block: begin with block_read_coefficients.
+transform.c: 3eb3a0 3eb6d0 3eba70 3ebaa0 3ebad0 | The inverse cosine transform of a block: begin with block_transform.
+convert_all.c: | No function of its own: convert.c and the six format files in one source, as they were compiled. The functions movie_copy_picture_... match only here, because they must see all callers of convert_picture.
+convert.c: 3e9250 3e92a0 3e92d0 3e93a0 3e9470 3e9530 3e95f0 3e96d0 3e9710 3e9750 3e97e0 3e9be0 3e9c70 3ea0f0 | The copy of a picture to a surface: begin with convert_picture and convert_blocks, at the end. Includes convert_tables.c.
+convert_tables.c: 3eaab0 3eab30 | The tables of the converters: begin with convert_set_surface. convert_picture and convert_blocks must see its static variables.
+convert_rgb32.c: 3ecfc0 3ed010 3ed0a0 3ed100 3ed1a0 3ed210 3ed2e0 3ed3b0 3ed4b0 3ed580 3ed6a0 3ed790 3ed8e0 3ed930 3ed9c0 3eda80 3edb70 3edbc0 | The converters for surfaces with 32 bits for each pixel, without transparency: begin with movie_copy_picture_rgb32, at the end. The converters themselves are macros of convert_body.h.
+convert_rgb32_mmx.asm: 3edc20 3ede70 | The same with MMX, two rows at a time.
+convert_rgba32.c: 3ee160 3ee1d0 3ee290 3ee300 3ee3c0 3ee450 3ee550 3ee630 3ee760 3ee850 3ee990 3eea90 3eec00 3eec70 3eed30 3eee10 3eef40 3eef90 | The converters for surfaces with 32 bits, with transparency: begin with movie_copy_picture_rgba32, at the end. The converters themselves are macros of convert_body.h.
+convert_rgba32_mmx.asm: 3eeff0 3ef290 | The same with MMX, two rows at a time.
+convert_rgb16.c: 3ef5c0 3ef620 3ef6c0 3ef710 3ef7a0 3ef810 3ef8f0 3ef9d0 3efb00 3efbe0 3efd10 3efe10 3eff80 3effd0 3f0050 3f0120 3f0230 3f0280 | The converters for surfaces with 16 bits, without transparency: begin with movie_copy_picture_rgb16, at the end. The converters themselves are macros of convert_body.h.
+convert_rgb16_mmx.asm: 3f02e0 3f0530 | The same with MMX, two rows at a time.
+convert_rgba4444.c: 3f0820 3f0890 3f0970 3f09e0 3f0ab0 3f0b40 3f0c50 3f0d40 3f0ea0 3f0f90 3f10f0 3f1200 3f13a0 3f1400 3f14c0 3f15b0 3f1700 3f1750 | The converters for surfaces with 4 bits for each part, with transparency: begin with movie_copy_picture_rgba4444, at the end. The converters themselves are macros of convert_body.h.
+convert_rgba4444_mmx.asm: 3f17b0 3f1a10 | The same with MMX, two rows at a time.
+convert_rgba5551.c: 3f1d00 3f1d70 3f1e50 3f1ec0 3f1f90 3f2020 3f2130 3f2220 3f23a0 3f2490 3f2600 3f2710 3f28c0 3f2920 3f29d0 3f2ac0 3f2c20 3f2c70 | The converters for surfaces with one bit of transparency and 5 for each color: begin with movie_copy_picture_rgba5551, at the end. The converters themselves are macros of convert_body.h.
+convert_rgba5551_mmx.asm: 3f2cd0 3f2f30 | The same with MMX, two rows at a time.
+convert_yuy2.c: 3f3220 3f32b0 3f33c0 3f3430 3f3500 3f3560 3f3610 3f36d0 3f3800 3f38a0 3f39a0 3f3a20 3f3b00 3f3b50 3f3be0 3f3c50 3f3d10 3f3d90 | The converters for YUY2 surfaces: begin with movie_copy_picture_yuy2, near the end.
+convert_yuy2_mmx.asm: 3f3df0 3f3ee0 3f3f80 3f4040 | The same with MMX, two rows at a time.
+convert_shared16_mmx.asm: 3f40e0 3f4220 3f4480 3f4780 3f4890 | MMX converters for all formats with 16 bits: without colors, and with doubled width.
+convert_shared32_mmx.asm: 3f4980 3f4b40 3f4dc0 3f50e0 | The same for 32 bits.

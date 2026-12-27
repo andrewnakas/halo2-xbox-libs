@@ -1,0 +1,182 @@
+// C++ exceptions as objects: std::bad_alloc, the class exception, type_info, throwing, and arrays of objects whose constructors
+// or destructors throw. What happens after a throw stands in frame_handler.cpp.
+// @flags /O1 /GX
+#include "crt_lib.h"
+#include "crt_exception.h"
+#include "crt_eh.h"
+
+#pragma intrinsic(strlen, strcpy)
+
+// ---- what operator new throws
+
+// @symbol ??_7bad_alloc@std@@6B@ 0x4155b4
+// @symbol ??1bad_alloc@std@@UAE@XZ 0x3202df
+// @symbol ??_Gbad_alloc@std@@UAEPAXI@Z 0x3202ea
+// @symbol ??0bad_alloc@std@@QAE@ABV01@@Z 0x320306
+// @symbol ?no_memory@?1??_Nomemory@std@@YAXXZ@4Vbad_alloc@2@B 0x480c80
+// @symbol ?$S1@?1??_Nomemory@std@@YAXXZ@4IA 0x480c8c
+namespace std
+{
+	class bad_alloc : public exception
+	{
+	public:
+		bad_alloc(const char *text = "bad allocation") : exception(text) {}
+		virtual ~bad_alloc() {}
+	};
+
+	// Throws a copy of the one std::bad_alloc that stands for "no memory".
+	void __cdecl _Nomemory()
+	{
+		static const bad_alloc no_memory;
+		throw no_memory;
+	}
+}
+
+// ---- arrays of objects
+
+struct __single_inheritance s_element;
+typedef void (s_element::*element_function)();      // a constructor or destructor
+
+// A C++ exception out of a destructor that runs because of another one ends the program; others go on (0).
+__forceinline int array_unwind_filter(s_exception_pointers *pointers)
+{
+	EHExceptionRecord *record = pointers->record;
+	switch (record->code)
+	{
+	case CXX_EXCEPTION:
+		terminate();
+	default:
+		return 0;
+	}
+}
+
+// Destroys the `count` elements in front of `element`, the last one first, because an exception has interrupted the work on an
+// array. A C++ exception out of a destructor ends the program.
+// @retail 0x322ca3
+void __stdcall unwind_array(void *element, unsigned int size, int count, element_function destroy)
+{
+	__try
+	{
+		while (--count >= 0)
+		{
+			element = (char *)element - size;
+			((s_element *)element->*destroy)();
+		}
+	}
+	__except (array_unwind_filter((s_exception_pointers *)_exception_info()))
+	{
+	}
+}
+
+// Destroys the elements of an array, the last one first. If a destructor throws, the others are still destroyed.
+// @retail 0x322d01
+void __stdcall destroy_array(void *element, unsigned int size, int count, element_function destroy)
+{
+	int complete = 0;
+	element = (char *)element + size * count;
+	__try
+	{
+		while (--count >= 0)
+		{
+			element = (char *)element - size;
+			((s_element *)element->*destroy)();
+		}
+		complete = 1;
+	}
+	__finally
+	{
+		if (!complete)
+			unwind_array(element, size, count, destroy);
+	}
+}
+
+// Constructs the elements of an array. If a constructor throws, those that are complete are destroyed.
+// @retail 0x322d61
+void __stdcall construct_array(void *element, unsigned int size, int count, element_function construct,
+	element_function destroy)
+{
+	int i;
+	int complete = 0;
+	__try
+	{
+		for (i = 0; i < count; i++)
+		{
+			((s_element *)element->*construct)();
+			element = (char *)element + size;
+		}
+		complete = 1;
+	}
+	__finally
+	{
+		if (!complete)
+			unwind_array(element, size, i, destroy);
+	}
+}
+
+// ---- the class that every exception of the library comes from
+
+// Keeps a copy of the text; without memory for it there is none, and what() says "Unknown exception".
+exception::exception(const char *const &what)
+{
+	text = (char *)malloc(strlen(what) + 1);
+	if (text != 0)
+		strcpy((char *)text, what);
+	owns_text = 1;
+}
+
+// A copy of the text if the other object owns one, else the same text.
+exception::exception(const exception &other)
+{
+	owns_text = other.owns_text;
+	if (owns_text)
+	{
+		text = (char *)malloc(strlen(other.text) + 1);
+		if (text != 0)
+			strcpy((char *)text, other.text);
+	}
+	else
+		text = other.text;
+}
+
+// Frees the text if the object owns it.
+exception::~exception()
+{
+	if (owns_text)
+		free((void *)text);
+}
+
+// The text of the exception.
+const char *exception::what() const
+{
+	if (text != 0)
+		return text;
+	return "Unknown exception";
+}
+
+// Frees the readable name.
+type_info::~type_info()
+{
+	_lock(LOCK_TYPE_NAMES);
+	__try
+	{
+		if (name != 0)
+			free(name);
+	}
+	__finally
+	{
+		_unlock(LOCK_TYPE_NAMES);
+	}
+}
+
+// ---- throwing
+
+// Throws a C++ exception: hands the object and its description to the system. Does not return.
+// @retail 0x322f78
+extern "C" void __stdcall _CxxThrowException(void *object, const _s__ThrowInfo *info)
+{
+	static const EHExceptionRecord base = { CXX_EXCEPTION, EXCEPTION_NONCONTINUABLE, 0, 0, CXX_ARGUMENTS, CXX_MAGIC, 0, 0 };
+	EHExceptionRecord record = base;
+	record.object = object;
+	record.throw_info = info;
+	RaiseException(record.code, record.flags, record.count, &record.magic);
+}

@@ -1,5 +1,6 @@
 ; The MMX converters for 16 bits for each pixel.
 
+; loads the pointers for a row; `shift`: 1 << shift bytes of the surface for each count
 begin_row_16 macro to, from, shift
 	mov edi, to
 	mov ebp, from_u
@@ -28,17 +29,15 @@ begin_row_16a macro to, from, alpha
 	align 16
 	endm
 
-	extern _data_57a018:qword, _data_57a020:qword, _data_57a028:qword
-	extern _data_57a030:qword, _data_57a038:qword, _data_57a040:qword
+	extern _g_blue_place:qword, _g_green_place:qword, _g_red_place:qword
+	extern _g_blue_lost:qword, _g_green_lost:qword, _g_red_lost:qword
 
-to_blue	equ _data_57a018                  ; where the parts of a pixel stand in the surface's format
-to_green equ _data_57a020
-to_red	equ _data_57a028
-cut_blue equ _data_57a030                  ; and how many bits they lose
-cut_green equ _data_57a038
-cut_red	equ _data_57a040
-
-; adds the brightness, cuts to 0..255 and puts four pixels together in mm1
+to_blue	equ _g_blue_place         ; where the parts of a pixel stand in the surface's format
+to_green equ _g_green_place
+to_red	equ _g_red_place
+cut_blue equ _g_blue_lost         ; and how many bits they lose
+cut_green equ _g_green_lost
+cut_red	equ _g_red_lost           ; adds the brightness, cuts to 0..255 and puts four pixels together in mm1
 pack_16	macro
 	paddw mm1, mm4
 	paddw mm2, mm4

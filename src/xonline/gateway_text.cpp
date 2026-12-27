@@ -377,7 +377,7 @@ HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, 
 				end++;
 			saved = *end;
 			*end = 0;
-			out->port = _byteswap_ushort((word)function_32173b(at + 1));
+			out->port = _byteswap_ushort((word)atoi(at + 1));
 			*end = saved;
 			*path = end;
 			break;
@@ -560,7 +560,7 @@ void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element 
 	if (answer->status == HTTP_OK)
 		answer->result = 0;
 	else if (error_code != 0 && error_text != 0)
-		answer->result = function_32173b(error_code) == UPNP_CONFLICT_IN_MAPPING_ENTRY ? GATEWAY_PORT_TAKEN : GATEWAY_BAD_ANSWER;
+		answer->result = atoi(error_code) == UPNP_CONFLICT_IN_MAPPING_ENTRY ? GATEWAY_PORT_TAKEN : GATEWAY_BAD_ANSWER;
 	else
 		answer->result = GATEWAY_BAD_ANSWER;
 	search->found = 1;

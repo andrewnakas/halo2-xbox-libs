@@ -1,0 +1,396 @@
+// Strings of bytes: comparing without regard to case, strtok, and hand-written functions. More of these are assembly files:
+// memcpy.asm, strchr.asm, strstr.asm, compare_ascii.asm.
+// @flags /O1
+#include "crt_lib.h"
+
+extern "C"
+{
+	int __cdecl __ascii_strnicmp(const char *, const char *, size_t);       // compare_ascii.asm
+	int __cdecl __ascii_stricmp(const char *, const char *);
+}
+
+enum { SET_SIZE = 32 };
+#define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
+
+// Compares at most `count` characters without regard to case: 0 if they are equal, negative if `a` comes first, else positive.
+// @retail 0x320504
+extern "C" int __cdecl _strnicmp(const char *a, const char *b, size_t count)
+{
+	if (count)
+	{
+		if (g_character_locale == 0)
+			return __ascii_strnicmp(a, b, count);
+		int x, y;
+		do
+		{
+			x = tolower((unsigned char)*a++);
+			y = tolower((unsigned char)*b++);
+		} while (--count && x && x == y);
+		return x - y;
+	}
+	return 0;
+}
+
+// Compares two strings without regard to case, with the same results as _strnicmp.
+// @retail 0x3205a1
+extern "C" int __cdecl _stricmp(const char *a, const char *b)
+{
+	if (g_character_locale == 0)
+		return __ascii_stricmp(a, b);
+	int x, y;
+	do
+	{
+		x = tolower((unsigned char)*a++);
+		y = tolower((unsigned char)*b++);
+	} while (x && x == y);
+	return x - y;
+}
+
+// Cuts a text into parts at the characters in `delimiters`: the first call gives the text, the others 0. Returns the next part,
+// or 0 at the end. Each thread has its own place.
+// @retail 0x373202
+extern "C" char *__cdecl strtok(char *text, const char *delimiters)
+{
+	unsigned char *p;
+	const unsigned char *d = (const unsigned char *)delimiters;
+	unsigned char *token;
+	unsigned char set[SET_SIZE];  // a bit for each character that is a delimiter
+	int i;
+	s_thread_data *thread = _getptd();
+	for (i = 0; i < SET_SIZE; i++)
+		set[i] = 0;
+	do
+		set[*d >> 3] |= 1 << (*d & 7);
+	while (*d++);
+	if (text)
+		p = (unsigned char *)text;
+	else
+		p = thread->next_token;
+	while (IN_SET(set, *p) && *p)
+		p++;
+	token = p;
+	for (; *p; p++)
+	{
+		if (IN_SET(set, *p))
+		{
+			*p++ = 0;
+			break;
+		}
+	}
+	thread->next_token = p;
+	if (token == p)
+		return 0;
+	return (char *)token;
+}
+
+// ---- written by hand; the arguments are on the stack
+
+// Copies at most `count` characters and fills the rest up with zeros; there is no 0 at the end if the text is as long as that.
+// Returns `to`. // Works on four bytes at a time once `from` is aligned.
+// @asm 0x3203e0
+extern "C" __declspec(naked) char *__cdecl strncpy(char *, const char *, unsigned int)
+{
+	__asm
+	{
+		mov ecx, [esp + 12]            // count
+		push edi
+		test ecx, ecx
+		je finish
+		push esi
+		push ebx
+		mov ebx, ecx
+		mov esi, [esp + 20]            // from
+		test esi, 3
+		mov edi, [esp + 16]            // to
+		jne align_source
+		shr ecx, 2
+		jne copy_words
+		jmp copy_tail
+	align_source:
+		mov al, [esi]
+		add esi, 1
+		mov [edi], al
+		add edi, 1
+		sub ecx, 1
+		je full
+		test al, al
+		je ended_early
+		test esi, 3
+		jne align_source
+		mov ebx, ecx
+		shr ecx, 2
+		jne copy_words
+	last_bytes:
+		and ebx, 3
+		je full
+	copy_tail:
+		mov al, [esi]
+		add esi, 1
+		mov [edi], al
+		add edi, 1
+		test al, al
+		je pad_byte_next
+		sub ebx, 1
+		jne copy_tail
+	full:
+		mov eax, [esp + 16]
+		pop ebx
+		pop esi
+		pop edi
+		ret
+
+	ended_early:                       // fill up with zeros: bytes to an aligned address first
+		test edi, 3
+		je pad_words
+	pad_to_aligned:
+		mov [edi], al
+		add edi, 1
+		sub ecx, 1
+		je padded
+		test edi, 3
+		jne pad_to_aligned
+	pad_words:
+		mov ebx, ecx
+		shr ecx, 2
+		jne pad_word_loop
+	pad_byte:
+		mov [edi], al
+		add edi, 1
+	pad_byte_next:
+		sub ebx, 1
+		jne pad_byte
+		pop ebx
+		pop esi
+	finish:
+		mov eax, [esp + 8]
+		pop edi
+		ret
+
+	store_word:
+		mov [edi], edx
+		add edi, 4
+		sub ecx, 1
+		je last_bytes
+	copy_words:
+		mov edx, 7efefeffh             // is one of the four bytes zero?
+		mov eax, [esi]
+		add edx, eax
+		xor eax, 0ffffffffh
+		xor eax, edx
+		mov edx, [esi]
+		add esi, 4
+		test eax, 81010100h
+		je store_word
+		test dl, dl
+		je zero_in_0
+		test dh, dh
+		je zero_in_1
+		test edx, 0ff0000h
+		je zero_in_2
+		test edx, 0ff000000h
+		jne store_word
+		mov [edi], edx
+		jmp word_with_end
+	zero_in_2:
+		and edx, 0ffffh
+		mov [edi], edx
+		jmp word_with_end
+	zero_in_1:
+		and edx, 0ffh
+		mov [edi], edx
+		jmp word_with_end
+	zero_in_0:
+		xor edx, edx
+		mov [edi], edx
+	word_with_end:
+		add edi, 4
+		xor eax, eax
+		sub ecx, 1
+		je words_padded
+	pad_word_loop:
+		xor eax, eax
+	pad_word:
+		mov [edi], eax
+		add edi, 4
+		sub ecx, 1
+		jne pad_word
+	words_padded:
+		and ebx, 3
+		jne pad_byte
+	padded:
+		mov eax, [esp + 16]
+		pop ebx
+		pop esi
+		pop edi
+		ret
+	}
+}
+
+// Compares at most `count` characters: -1, 0 or 1.
+// @asm 0x321340
+extern "C" __declspec(naked) int __cdecl strncmp(const char *, const char *, unsigned int)
+{
+	__asm
+	{
+		push ebp
+		mov ebp, esp
+		push edi
+		push esi
+		push ebx
+		mov ecx, [ebp + 16]
+		jecxz finish
+		mov ebx, ecx
+		mov edi, [ebp + 8]
+		mov esi, edi
+		xor eax, eax
+		repne scasb                    // length of a with its end, at most count
+		neg ecx
+		add ecx, ebx
+		mov edi, esi
+		mov esi, [ebp + 12]
+		repe cmpsb
+		mov al, [esi - 1]
+		xor ecx, ecx
+		cmp al, [edi - 1]
+		ja a_less
+		je finish
+		sub ecx, 2
+	a_less:
+		not ecx
+	finish:
+		mov eax, ecx
+		pop ebx
+		pop esi
+		pop edi
+		leave
+		ret
+	}
+}
+
+// How many characters at the start of `text` belong to `set`. The set becomes a map of 256 bits on the stack.
+// @asm 0x3218f0
+extern "C" __declspec(naked) unsigned int __cdecl strspn(const char *, const char *)
+{
+	__asm
+	{
+		push ebp
+		mov ebp, esp
+		push esi
+		xor eax, eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		mov edx, [ebp + 12]
+		align 4
+	next_in_set:
+		mov al, [edx]
+		or al, al
+		je set_done
+		add edx, 1
+		bts [esp], eax
+		jmp next_in_set
+	set_done:
+		mov esi, [ebp + 8]
+		or ecx, -1
+		align 4
+	next:
+		add ecx, 1
+		mov al, [esi]
+		or al, al
+		je finish
+		add esi, 1
+		bt [esp], eax
+		jc next
+	finish:
+		mov eax, ecx
+		add esp, 32
+		pop esi
+		leave
+		ret
+	}
+}
+
+// The first character of `text` that belongs to `set`, 0 if there is none.
+// @asm 0x321940
+extern "C" __declspec(naked) char *__cdecl strpbrk(const char *, const char *)
+{
+	__asm
+	{
+		push ebp
+		mov ebp, esp
+		push esi
+		xor eax, eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		push eax
+		mov edx, [ebp + 12]
+		align 4
+	next_in_set:
+		mov al, [edx]
+		or al, al
+		je set_done
+		add edx, 1
+		bts [esp], eax
+		jmp next_in_set
+	set_done:
+		mov esi, [ebp + 8]
+		align 4
+	next:
+		mov al, [esi]
+		or al, al
+		je finish                      // al is 0: not found
+		add esi, 1
+		bt [esp], eax
+		jnc next
+		lea eax, [esi - 1]
+	finish:
+		add esp, 32
+		pop esi
+		leave
+		ret
+	}
+}
+
+// The last `c` in the text, 0 if there is none.
+// @asm 0x321fa0
+extern "C" __declspec(naked) char *__cdecl strrchr(const char *, int)
+{
+	__asm
+	{
+		push ebp
+		mov ebp, esp
+		push edi
+		mov edi, [ebp + 8]
+		xor eax, eax
+		or ecx, -1
+		repne scasb
+		add ecx, 1
+		neg ecx
+		sub edi, 1
+		mov al, [ebp + 12]
+		std
+		repne scasb
+		add edi, 1
+		cmp [edi], al
+		je found
+		xor eax, eax
+		jmp finish
+	found:
+		mov eax, edi
+	finish:
+		cld
+		pop edi
+		leave
+		ret
+	}
+}

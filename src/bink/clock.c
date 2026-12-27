@@ -1,0 +1,62 @@
+// The clock of the movie player: the processor's fast counter, watched by the system's slow one.
+// @flags /O2
+#include "bink_lib.h"
+
+int __cdecl abs(int);
+#pragma intrinsic(abs)
+
+s32 __stdcall QueryPerformanceFrequency(__int64 *frequency);
+s32 __stdcall QueryPerformanceCounter(__int64 *count);
+u32 __stdcall GetTickCount(void);
+
+#define MOST_DIFFERENCE 200                // milliseconds that the two may move apart from one call to the next
+
+static s32 g_clock_unread = 1;             // 1 = the clock was not read yet
+static s32 g_clock_correction;             // milliseconds that are added to the fast counter
+static __int64 g_clock_frequency;          // of the fast counter; 0 = there is none
+static __int64 g_clock_start;              // its first reading
+static u32 g_clock_last_time;              // the last result
+static u32 g_clock_last_ticks;             // GetTickCount at that time
+
+// Returns a time in milliseconds, from the fast clock if there is one. If that has moved away from the slow one by more than
+// 200 ms, it is set right. The time never goes back.
+// @retail 0x3e4560
+u32 __stdcall movie_get_time(void)
+{
+	__int64 now;
+	u32 ticks, time;
+	s32 slow, fast, behind;
+
+	if (g_clock_unread)
+	{
+		g_clock_unread = 0;
+		if (QueryPerformanceFrequency(&g_clock_frequency))
+		{
+			QueryPerformanceCounter(&g_clock_start);
+			g_clock_last_time = 0;
+			g_clock_last_ticks = GetTickCount();
+			return 0;
+		}
+		g_clock_frequency = 0;
+	}
+	else if (g_clock_frequency != 0)
+	{
+		QueryPerformanceCounter(&now);
+		ticks = GetTickCount();
+		time = (u32)((unsigned __int64)((now - g_clock_start) * 1000) / (unsigned __int64)g_clock_frequency) + g_clock_correction;
+		slow = ticks - g_clock_last_ticks;
+		fast = time - g_clock_last_time;
+		if (abs(slow - fast) > MOST_DIFFERENCE)
+		{
+			behind = slow - fast;
+			g_clock_correction += behind;
+			time += behind;
+		}
+		if (time - g_clock_last_time > 0xc0000000)          // it went back a little
+			return g_clock_last_time;
+		g_clock_last_ticks = ticks;
+		g_clock_last_time = time;
+		return time;
+	}
+	return GetTickCount();
+}

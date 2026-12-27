@@ -1,0 +1,333 @@
+; C library: memcpy, which also copies overlapping ranges correctly. Whole words are moved with rep movsd from an aligned
+; destination; short ranges and the bytes at the ends go through jump tables that stand between the code.
+; void *memcpy(void *to, const void *from, unsigned count)
+; @asm 0x320890
+
+	.686
+	.model flat
+
+to	equ [ebp + 8]
+from	equ [ebp + 12]
+count	equ [ebp + 16]
+
+_TEXT	segment para public 'CODE'
+	public _memcpy
+
+_memcpy	proc near
+	push ebp
+	mov ebp, esp
+	push edi
+	push esi
+	mov esi, from
+	mov ecx, count
+	mov edi, to
+	mov eax, ecx
+	mov edx, ecx
+	add eax, esi
+	cmp edi, esi
+	jbe upwards
+	cmp edi, eax
+	jb downwards                      ; the destination starts inside the source
+
+upwards:
+	test edi, 3
+	jne up_align
+	shr ecx, 2
+	and edx, 3
+	cmp ecx, 8
+	jb up_few_words
+	rep movsd
+	jmp dword ptr [edx*4 + up_tails]
+	align 4
+
+up_align:
+	mov eax, edi
+	mov edx, 3
+	sub ecx, 4
+	jb up_only_tail
+	and eax, 3
+	add ecx, eax
+	jmp dword ptr [eax*4 + up_heads - 4]
+	align 4
+up_only_tail:                         ; ecx is count - 4
+	jmp dword ptr [ecx*4 + up_tails + 16]
+	align 4
+up_few_words:
+	jmp dword ptr [ecx*4 + up_words]
+	align 4
+
+up_heads	dd up_head_3, up_head_2, up_head_1
+
+up_head_3:
+	and edx, ecx
+	mov al, [esi]
+	mov [edi], al
+	mov al, [esi + 1]
+	mov [edi + 1], al
+	mov al, [esi + 2]
+	shr ecx, 2
+	mov [edi + 2], al
+	add esi, 3
+	add edi, 3
+	cmp ecx, 8
+	jb up_few_words
+	rep movsd
+	jmp dword ptr [edx*4 + up_tails]
+	align 4
+up_head_2:
+	and edx, ecx
+	mov al, [esi]
+	mov [edi], al
+	mov al, [esi + 1]
+	shr ecx, 2
+	mov [edi + 1], al
+	add esi, 2
+	add edi, 2
+	cmp ecx, 8
+	jb up_few_words
+	rep movsd
+	jmp dword ptr [edx*4 + up_tails]
+	align 4
+up_head_1:
+	and edx, ecx
+	mov al, [esi]
+	mov [edi], al
+	add esi, 1
+	shr ecx, 2
+	add edi, 1
+	cmp ecx, 8
+	jb up_few_words
+	rep movsd
+	jmp dword ptr [edx*4 + up_tails]
+	align 4
+
+up_words	dd up_word_0, up_word_1, up_word_2, up_word_3, up_word_4, up_word_5, up_word_6, up_word_7
+
+up_word_7:
+	mov eax, [esi + ecx*4 - 28]
+	mov [edi + ecx*4 - 28], eax
+up_word_6:
+	mov eax, [esi + ecx*4 - 24]
+	mov [edi + ecx*4 - 24], eax
+up_word_5:
+	mov eax, [esi + ecx*4 - 20]
+	mov [edi + ecx*4 - 20], eax
+up_word_4:
+	mov eax, [esi + ecx*4 - 16]
+	mov [edi + ecx*4 - 16], eax
+up_word_3:
+	mov eax, [esi + ecx*4 - 12]
+	mov [edi + ecx*4 - 12], eax
+up_word_2:
+	mov eax, [esi + ecx*4 - 8]
+	mov [edi + ecx*4 - 8], eax
+up_word_1:
+	mov eax, [esi + ecx*4 - 4]
+	mov [edi + ecx*4 - 4], eax
+	lea eax, [ecx*4]
+	add esi, eax
+	add edi, eax
+up_word_0:
+	jmp dword ptr [edx*4 + up_tails]
+	align 4
+
+up_tails	dd up_tail_0, up_tail_1, up_tail_2, up_tail_3
+
+up_tail_0:
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+up_tail_1:
+	mov al, [esi]
+	mov [edi], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+up_tail_2:
+	mov al, [esi]
+	mov [edi], al
+	mov al, [esi + 1]
+	mov [edi + 1], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+up_tail_3:
+	mov al, [esi]
+	mov [edi], al
+	mov al, [esi + 1]
+	mov [edi + 1], al
+	mov al, [esi + 2]
+	mov [edi + 2], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+
+downwards:
+	lea esi, [esi + ecx - 4]
+	lea edi, [edi + ecx - 4]
+	test edi, 3
+	jne down_align
+	shr ecx, 2
+	and edx, 3
+	cmp ecx, 8
+	jb down_few_words
+	std
+	rep movsd
+	cld
+	jmp dword ptr [edx*4 + down_tails]
+	align 4
+down_few_words:
+	neg ecx
+	jmp dword ptr [ecx*4 + down_words + 28]
+	align 4
+
+down_align:
+	mov eax, edi
+	mov edx, 3
+	cmp ecx, 4
+	jb down_only_tail
+	and eax, 3
+	sub ecx, eax
+	jmp dword ptr [eax*4 + down_heads - 4]
+	align 4
+down_only_tail:
+	jmp dword ptr [ecx*4 + down_tails]
+	align 4
+
+down_heads	dd down_head_1, down_head_2, down_head_3
+
+down_head_1:
+	mov al, [esi + 3]
+	and edx, ecx
+	mov [edi + 3], al
+	sub esi, 1
+	shr ecx, 2
+	sub edi, 1
+	cmp ecx, 8
+	jb down_few_words
+	std
+	rep movsd
+	cld
+	jmp dword ptr [edx*4 + down_tails]
+	align 4
+down_head_2:
+	mov al, [esi + 3]
+	and edx, ecx
+	mov [edi + 3], al
+	mov al, [esi + 2]
+	shr ecx, 2
+	mov [edi + 2], al
+	sub esi, 2
+	sub edi, 2
+	cmp ecx, 8
+	jb down_few_words
+	std
+	rep movsd
+	cld
+	jmp dword ptr [edx*4 + down_tails]
+	align 4
+down_head_3:
+	mov al, [esi + 3]
+	and edx, ecx
+	mov [edi + 3], al
+	mov al, [esi + 2]
+	mov [edi + 2], al
+	mov al, [esi + 1]
+	shr ecx, 2
+	mov [edi + 1], al
+	sub esi, 3
+	sub edi, 3
+	cmp ecx, 8
+	jb down_few_words
+	std
+	rep movsd
+	cld
+	jmp dword ptr [edx*4 + down_tails]
+	align 4
+
+down_words	dd down_word_7, down_word_6, down_word_5, down_word_4, down_word_3, down_word_2, down_word_1, down_word_0
+
+down_word_7:
+	mov eax, [esi + ecx*4 + 28]
+	mov [edi + ecx*4 + 28], eax
+down_word_6:
+	mov eax, [esi + ecx*4 + 24]
+	mov [edi + ecx*4 + 24], eax
+down_word_5:
+	mov eax, [esi + ecx*4 + 20]
+	mov [edi + ecx*4 + 20], eax
+down_word_4:
+	mov eax, [esi + ecx*4 + 16]
+	mov [edi + ecx*4 + 16], eax
+down_word_3:
+	mov eax, [esi + ecx*4 + 12]
+	mov [edi + ecx*4 + 12], eax
+down_word_2:
+	mov eax, [esi + ecx*4 + 8]
+	mov [edi + ecx*4 + 8], eax
+down_word_1:
+	mov eax, [esi + ecx*4 + 4]
+	mov [edi + ecx*4 + 4], eax
+	lea eax, [ecx*4]
+	add esi, eax
+	add edi, eax
+down_word_0:
+	jmp dword ptr [edx*4 + down_tails]
+	align 4
+
+down_tails	dd down_tail_0, down_tail_1, down_tail_2, down_tail_3
+
+down_tail_0:
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+down_tail_1:
+	mov al, [esi + 3]
+	mov [edi + 3], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+down_tail_2:
+	mov al, [esi + 3]
+	mov [edi + 3], al
+	mov al, [esi + 2]
+	mov [edi + 2], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	align 4
+down_tail_3:
+	mov al, [esi + 3]
+	mov [edi + 3], al
+	mov al, [esi + 2]
+	mov [edi + 2], al
+	mov al, [esi + 1]
+	mov [edi + 1], al
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+_memcpy	endp
+_TEXT	ends
+	end

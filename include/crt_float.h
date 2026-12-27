@@ -1,5 +1,7 @@
-// C runtime: the numbers between text and floating point, 80 bits of which are used.
+// C library: numbers between text and floating point, with a fraction of 80 bits, 64 of which are the format of the unit.
+// In a "fraction" of three longs the highest long stands first, and bit 0 is the highest bit of the first.
 #pragma once
+#include "crt_format.h"
 
 #pragma pack(push, 2)
 struct s_long_double              // 12 bytes
@@ -43,3 +45,39 @@ struct s_float_format             // of float or double
 	int bits;                     // 0x10
 	int bias;                     // 0x14
 };
+
+struct s_decimal                  // from _fltout2
+{
+	int sign;                     // '-' or ' '
+	int exponent;                 // the decimal point stands behind so many digits
+	int is_number;                // 0: infinite or not a number; digits is a text then
+	char *digits;
+};
+
+enum
+{
+	LONG_DOUBLE_BIAS = 0x3fff,
+	LONG_DOUBLE_SIGN = 0x8000,
+	LONG_DOUBLE_SPECIAL = 0x7fff, // exponent of what is infinite or not a number
+	DOUBLE_BIAS = 0x3ff,
+	DOUBLE_SPECIAL = 0x7ff        // the same for double
+};
+
+extern "C"
+{
+	extern s_float_format g_double_format;
+	extern s_float_format g_single_format;
+	extern u_long_double g_powers_of_ten[];
+	extern u_long_double g_negative_powers_of_ten[];
+
+	int __cdecl __addl(unsigned long, unsigned long, unsigned long *);
+	void __cdecl __add_12(u_long_double *, u_long_double *);
+	void __cdecl __shl_12(u_long_double *);
+	void __cdecl __shr_12(u_long_double *);
+	void __cdecl __ld12mul(u_long_double *, u_long_double *);
+	void __cdecl __mtold12(const char *digits, unsigned int count, u_long_double *);
+	void __cdecl __multtenpow12(u_long_double *, int power, unsigned int keep_extra);
+
+	int __cdecl text_to_double(s_double_bits *, const char *);
+	int __cdecl text_to_float(unsigned long *, const char *);
+}

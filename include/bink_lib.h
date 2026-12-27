@@ -1,275 +1,444 @@
-// Structures and functions shared by the sources of the movie player library.
+// The Bink movie player: opens a movie, decodes picture and sound, and copies the picture to a surface. The game chooses a
+// sound system (movie_set_sound_system), opens a movie (movie_open), and then repeats, until the last frame:
+//   movie_decode_frame   decodes picture and sound of the frame whose data is there
+//   movie_copy           copies the picture to a surface
+//   movie_next_frame     gets the data of the next frame
+//   movie_wait           says 1 as long as the next frame is not due
+// All of these stand in movie.c. Below them:
+//   movie_file.c, worker.c             the file, read ahead by a helper thread
+//   track_decoder.c, sound_output.c    a sound track: decoding it, and playing it through DirectSound
+//   picture_decoder.c, plane_decoder.c, lists.c, block_reader.c, transform.c    the picture
+//   convert_*                          the copy to a surface, with a set of functions for each pixel format
+//
+// Words that all comments use:
+//   a frame       a picture with the sound that belongs to it. Frames are counted from 1
+//   a key frame   one that can be decoded without the frame before
+//   a picture     its planes one behind the other: brightness, V, U. The color planes are half as wide and half as high
+//   the mask      a byte for each 16x16 pixels of the picture: 0 = they did not change
+//   a block       8x8 pixels of a plane
+//   a list        values of one kind (block types, colors, motion ...) for a row of blocks, packed by themselves
+//   transparency  alpha: a plane of its own, as large as the brightness
+//   a track       a sound track of the movie, with one or two channels
+//   the ring      a piece of memory that is filled and emptied in a circle: one for the file, one for the decoded sound of each
+//                 track, and the sound buffer that the hardware plays
+//   the reader    the helper thread that reads the files ahead
+//   the feeder    the helper thread that moves decoded sound into the sound buffers
+//   a converter   turns rows of a picture into pixels of a surface
 #pragma once
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+typedef signed char s8;
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef short s16;
 typedef unsigned long u32;
 typedef long s32;
 
-// ---- helper threads: a thread that runs the most urgent of its items every period
+#define INVALID_HANDLE_VALUE ((void *)-1)
 
-typedef struct s_thread_item s_thread_item;
-struct s_thread_item               // 0x18 bytes
+// ---- flags of a movie: what the game gives to movie_open, together with what the file says (both numbered alike)
+
+#define MOVIE_SHOW_ALPHA      0x800        // movie_copy: the transparency in place of the brightness, and the other way round
+#define MOVIE_FRAME_RATE      0x1000       // g_next_frame_rate holds for this movie
+#define MOVIE_PRELOAD         0x2000       // the whole file is read into memory at once
+#define MOVIE_CHOSEN_TRACKS   0x4000       // g_next_track_ids says which tracks play; else the one with the id 0
+#define MOVIE_OLD             0x8000       // from the file: an older version: colors with a sign, no size in front of the brightness
+#define MOVIE_SWAP_RED_BLUE   0x10000      // red and blue of the surface change places
+#define MOVIE_GRAY            0x20000      // without colors; the file then may have no color planes
+#define MOVIE_NO_MMX          0x40000
+#define MOVIE_NO_SKIP         0x80000      // late pictures are copied all the same
+#define MOVIE_ALPHA           0x100000     // the transparency is decoded, if the file has it
+#define MOVIE_NO_FILL         0x200000     // movie_open does not fill the ring of the file
+#define MOVIE_READ_RATE       0x400000     // g_next_read_rate holds for this movie
+#define MOVIE_NAME_IS_HANDLE  0x800000     // `name` is an open file
+#define MOVIE_RING_SIZE       0x1000000    // g_next_ring_size holds for this movie
+#define MOVIE_OWN_FILES       0x2000000    // g_next_open_file holds for this movie
+#define MOVIE_IN_MEMORY       0x4000000    // `name` points to the whole movie
+#define MOVIE_NO_READER       0x8000000    // no helper thread reads ahead
+#define MOVIE_COPY_ALL        0x80000000   // movie_copy: also what did not change
+
+// how the picture is enlarged: one of these numbers in three bits of the flags
+#define MOVIE_SIZE            0x70000000
+#define SIZE_HIGH             0x10000000   // doubled in height
+#define SIZE_HIGH_GAPS        0x20000000   // every other row of the surface is left out
+#define SIZE_WIDE             0x30000000   // doubled in width
+#define SIZE_BOTH             0x40000000   // doubled in width and height
+#define SIZE_WIDE_GAPS        0x50000000   // doubled in width; every other row of the surface is left out
+#define SIZE_HALF_ROWS        0x60000000   // only every other row of the picture, to every other row of the surface
+#define SIZE_AS_IT_IS         0x70000000   // movie_open: not enlarged; without any of these the file decides
+
+// ---- pixel formats of a surface: the low four bits of the flags of movie_copy; the highest bits of a pixel are named first
+
+#define SURFACE_MASK          15
+#define SURFACE_32            3            // unused, red, green, blue: 8 bits each
+#define SURFACE_32_ALPHA      5            // transparency, red, green, blue: 8 bits each
+#define SURFACE_4444          7            // transparency, red, green, blue: 4 bits each
+#define SURFACE_5551          8            // transparency 1 bit, red, green, blue 5 bits each
+#define SURFACE_555           9
+#define SURFACE_565           10
+#define SURFACE_655           11
+#define SURFACE_664           12
+#define SURFACE_YUY2          13           // two pixels in four bytes: brightness, U, brightness, V
+
+// ---- helper threads: a thread that runs the most urgent of its jobs every period
+
+typedef struct s_job s_job;
+typedef u32 (__stdcall *job_get_urgency)(s_job *job, u32 round);   // the larger the more urgent; 0 = nothing to do
+typedef void (__stdcall *job_run)(s_job *job, u32 round);
+struct s_job                       // 0x18 bytes
 {
-	s_thread_item *next;           // 0x0
-	void *mutex;                   // 0x4
-	s_thread_item *next_sorted;    // 0x8
+	s_job *next;                   // 0x0
+	void *mutex;                   // 0x4: who has it works with the job's data
+	s_job *next_sorted;            // 0x8: the next one in the order of urgency
 	u32 urgency;                   // 0xc
-	u32 (__stdcall *get_urgency)(s_thread_item *item, u32 round);   // 0x10
-	void (__stdcall *run)(s_thread_item *item, u32 round);          // 0x14
+	job_get_urgency get_urgency;   // 0x10
+	job_run run;                   // 0x14
 };
 
-typedef struct s_thread s_thread;
-struct s_thread                    // 0x24 bytes
+#define WORKER_NOT_STARTED     0
+#define WORKER_RUNS            1
+#define WORKER_PAUSED          2           // whoever paused it has its mutex
+#define WORKER_ENDS            3
+#define WORKER_PAUSE_WANTED    4
+
+typedef struct s_worker            // 0x24 bytes
 {
-	u32 state;                     // 0x0: 0 not started, 1 runs, 2 paused, 3 ends, 4 pause requested
+	u32 state;                     // 0x0: WORKER_...
 	u32 period;                    // 0x4: milliseconds
-	void *wake;                    // 0x8: event
+	void *wake;                    // 0x8: event, only used to end the thread
 	void *handle;                  // 0xc
 	u32 id;                        // 0x10
-	void *mutex;                   // 0x14
-	s_thread_item *items;          // 0x18
-	u32 round;                     // 0x1c
-	s32 item_count;                // 0x20
-};
+	void *mutex;                   // 0x14: the thread has it while it runs jobs
+	s_job *jobs;                   // 0x18
+	u32 round;                     // 0x1c: how often the jobs were run
+	s32 job_count;                 // 0x20
+} s_worker;
 
-s_thread *__stdcall function_3e3ef0(s32 rate);
-void __stdcall function_3e3fa0(s_thread *thread, s_thread_item *item, void *get_urgency, void *run);
-void __stdcall function_3e4050(s_thread *a, s_thread *b);
-void __stdcall function_3e40d0(s_thread *thread);
-void __stdcall function_3e4100(s_thread *thread);
-s32 __stdcall function_3e4180(s_thread *thread, s_thread_item *item);
-void __stdcall function_3e41b0(s_thread *thread, s_thread_item *item);
-void __stdcall function_3e41e0(s_thread *thread_a, s_thread_item *a, s_thread *thread_b, s_thread_item *b);
-void __stdcall function_3e4240(s_thread *thread, s_thread_item *item);
-void __stdcall function_3e4260(s_thread *a, s_thread *b);
-void __stdcall function_3e4300(void);
-s32 __stdcall function_3e4380(s_thread *thread_a, s_thread_item *a, s_thread *thread_b, s_thread_item *b, s32 end);
+s_worker *__stdcall worker_create(s32 rate);
+void __stdcall worker_add_job(s_worker *worker, s_job *job, job_get_urgency get_urgency, job_run run);
+void __stdcall worker_pause_two(s_worker *a, s_worker *b);
+void __stdcall worker_resume(s_worker *worker);
+void __stdcall worker_end(s_worker *worker);
+s32 __stdcall job_try_lock(s_worker *worker, s_job *job);
+void __stdcall job_lock(s_worker *worker, s_job *job);
+void __stdcall job_lock_two(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b);
+void __stdcall job_unlock(s_worker *worker, s_job *job);
+void __stdcall worker_end_two(s_worker *a, s_worker *b);
+void __stdcall worker_yield(void);
+s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b, s32 end);
 
-// ---- one sound track, filled in by the function that opens the sound system
+// ---- a playing sound track. The sound system's function that opens it fills in the functions and what `output` holds
 
 typedef struct s_movie s_movie;
-typedef struct s_sound s_sound;
+typedef struct s_track s_track;
 
-typedef struct s_sound_output      // 0x100 bytes: what the sound system keeps for a track
+typedef struct s_track_output      // 0x100 bytes: the part of a track that belongs to sound_output.c; positions and sizes in bytes
 {
-	void *buffer;                  // 0x0
-	void *memory;                  // 0x4
-	u32 size;                      // 0x8: bytes of the ring buffer
-	u32 chunk;                     // 0xc
+	void *buffer;                  // 0x0: the DirectSound buffer
+	void *memory;                  // 0x4: its data
+	u32 size;                      // 0x8: 600 ms
+	u32 chunk_size;                // 0xc: 50 ms, the least that is worth writing
 	u32 rate;                      // 0x10
 	s32 bits;                      // 0x14
 	s32 channels;                  // 0x18
 	s32 volume;                    // 0x1c
-	s32 pan;                       // 0x20
-	s32 playing;                   // 0x24
+	s32 pan;                       // 0x20: nothing uses it
+	s32 playing;                   // 0x24: it was started since it was turned on
 	s32 paused;                    // 0x28
 	u32 position;                  // 0x2c: where the next data goes
-	u32 available;                 // 0x30
-	u32 first_available;           // 0x34
-	u32 last_write;                // 0x38
+	u32 available;                 // 0x30: how much can be written there
+	u32 first_available;           // 0x34: how much must be written before it starts: the ring, or the movie if less
+	u32 last_write;                // 0x38: the positions of the hardware when they were read last
 	u32 last_play;                 // 0x3c
-	u32 limit;                     // 0x40
-	u32 last_time;                 // 0x44
-	u32 max_time;                  // 0x48
-	u32 locked_size;               // 0x4c
+	u32 most_available;            // 0x40: more room than this means that playing has overtaken the writing
+	u32 last_time;                 // 0x44: when the positions were read
+	u32 longest_time;              // 0x48: after so many milliseconds without reading them everything has been played
+	u32 locked_size;               // 0x4c: the place for the next data, in two parts where the ring ends
 	void *locked;                  // 0x50
 	u32 locked_size_2;             // 0x54
 	void *locked_2;                // 0x58
-	u32 bin_count;                 // 0x5c
+	u32 bin_count;                 // 0x5c: 0 = the usual mix bins
 	u32 bin_volume_count;          // 0x60
 	u32 bins[8];                   // 0x64
-	u32 volume_bins[8];            // 0x84
-	s32 bin_volumes[8];            // 0xa4
+	u32 volume_bins[8];            // 0x84: the mix bins of bin_volumes
+	s32 bin_volumes[8];            // 0xa4: hundredths of a decibel
 	u8 unknown_c4[0x100 - 0xc4];
-} s_sound_output;
+} s_track_output;
 
-struct s_sound                     // 0x17c bytes
+struct s_track                     // 0x17c bytes
 {
-	s32 (__stdcall *ready)(s_sound *);                              // 0x0
-	s32 (__stdcall *lock)(s_sound *, u8 **data, u32 *size);         // 0x4
-	s32 (__stdcall *unlock)(s_sound *, u32 size);                   // 0x8
-	void (__stdcall *set_volume)(s_sound *, s32);                   // 0xc
-	void (__stdcall *set_pan)(s_sound *, s32);                      // 0x10
-	s32 (__stdcall *pause)(s_sound *, s32);                         // 0x14
-	s32 (__stdcall *turn_on)(s_sound *, s32);                       // 0x18
-	void (__stdcall *close)(s_sound *);                             // 0x1c
-	void (__stdcall *set_bins)(s_sound *, const u32 *bins, u32 count);                          // 0x20
-	void (__stdcall *set_bin_volumes)(s_sound *, const u32 *bins, const s32 *volumes, u32 count);   // 0x24
-	u32 size;                      // 0x28: ring of decoded sound
-	u8 *data;                      // 0x2c
+	s32 (__stdcall *ready)(s_track *);                              // 0x0: does it take data?
+	s32 (__stdcall *lock)(s_track *, u8 **data, u32 *size);         // 0x4: where to
+	s32 (__stdcall *unlock)(s_track *, u32 size);                   // 0x8: so much was written
+	void (__stdcall *set_volume)(s_track *, s32);                   // 0xc
+	void (__stdcall *set_pan)(s_track *, s32);                      // 0x10
+	s32 (__stdcall *pause)(s_track *, s32);                         // 0x14
+	s32 (__stdcall *turn_on)(s_track *, s32);                       // 0x18
+	void (__stdcall *close)(s_track *);                             // 0x1c
+	void (__stdcall *set_mixbins)(s_track *, const u32 *bins, u32 count);                              // 0x20
+	void (__stdcall *set_mixbin_volumes)(s_track *, const u32 *bins, const s32 *volumes, u32 count);   // 0x24
+	u32 size;                      // 0x28: bytes of the ring of decoded sound
+	u8 *data;                      // 0x2c: that ring
 	u8 *data_end;                  // 0x30
 	u8 *write;                     // 0x34
 	u8 *read;                      // 0x38
 	void *decoder;                 // 0x3c
-	u32 filled;                    // 0x40
-	s32 to_8_bits;                 // 0x44
-	s32 first_frame;               // 0x48
-	u32 first_size;                // 0x4c
-	u32 field_50;
-	u32 best_size;                 // 0x54
-	u32 size_mask;                 // 0x58
-	s32 restarted;                 // 0x5c
-	s32 no_thread;                 // 0x60
+	u32 filled;                    // 0x40: bytes that are decoded and not handed over yet
+	s32 to_8_bits;                 // 0x44: the decoder gives 16 bits, the track plays 8
+	s32 ending_frame;              // 0x48: where the last 3/4 second begins; from there on less than a chunk is handed over too
+	u32 silence_size;              // 0x4c: bytes of silence that sound_add_silence fills up to
+	u32 field_50;                  // 0x50: nothing uses it
+	u32 wanted_size;               // 0x54: so many bytes should be there before some are handed over
+	u32 size_mask;                 // 0x58: allowed sizes of a piece that is handed over
+	s32 ran_dry;                   // 0x5c: the sound buffer had nothing left to play
+	s32 no_feeder;                 // 0x60: the sound system does not want the feeder
 	s32 on;                        // 0x64
-	s32 latency;                   // 0x68
-	u32 speed;                     // 0x6c: 16.16
+	s32 latency;                   // 0x68: milliseconds, taken from the silence at the start
+	u32 speed;                     // 0x6c: 0x10000 = as recorded; how much longer a frame lasts
 	u32 rate;                      // 0x70
 	s32 bits;                      // 0x74
 	s32 channels;                  // 0x78
-	u32 output[0x100 / 4];         // 0x7c: a s_sound_output
+	u32 output[0x100 / 4];         // 0x7c: s_track_output
 };
 
-typedef s32 (__stdcall *sound_open)(s_sound *sound, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie);
-typedef sound_open (__stdcall *sound_system)(void *parameter);
+typedef s32 (__stdcall *open_track)(s_track *track, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie);
+typedef open_track (__stdcall *sound_system)(void *parameter);
 
-// ---- reading the file
+// ---- reading the file. Nearly all is volatile, because the reader and the player work with it
 
 typedef struct s_movie_io s_movie_io;
 struct s_movie_io                  // 0x13c bytes
 {
 	u32 (__stdcall *read_header)(s_movie_io *, s32 offset, void *data, u32 size);                 // 0x0
 	u32 (__stdcall *read_frame)(s_movie_io *, u32 frame, u32 offset, void *data, u32 size);       // 0x4
-	u32 (__stdcall *buffer_size)(s_movie_io *, u32 size);                                         // 0x8
-	void (__stdcall *set_buffer)(s_movie_io *, void *buffer, u32 size, u32 file_size, u32 rate);  // 0xc
+	u32 (__stdcall *round_ring_size)(s_movie_io *, u32 size);                                     // 0x8
+	void (__stdcall *set_ring)(s_movie_io *, void *ring, u32 size, u32 file_size, u32 rate);      // 0xc
 	u32 (__stdcall *read_ahead)(s_movie_io *);                                                    // 0x10
 	void (__stdcall *close)(s_movie_io *);                                                        // 0x14
 	s_movie *movie;                // 0x18
-	volatile s32 error;            // 0x1c
-	volatile s32 reading;          // 0x20
-	volatile u32 field_24;
-	volatile s32 player_works;     // 0x28
-	volatile u32 field_2c;
-	volatile u32 time_1;             // 0x30
-	volatile u32 time_2;             // 0x34
-	volatile u32 time_3;             // 0x38
-	volatile u32 field_3c;
-	volatile u32 field_40;
-	volatile u32 capacity;         // 0x44
-	volatile u32 used;             // 0x48
-	u8 unknown_4c[0xec - 0x4c];
+	volatile s32 error;            // 0x1c: a reading brought less than it should
+	volatile s32 reads_ahead;      // 0x20: read_ahead is waiting for the drive
+	volatile u32 bytes_read;       // 0x24: of the whole time
+	volatile s32 player_works;     // 0x28: the player is decoding or copying
+	volatile u32 drive_time;       // 0x2c: milliseconds that the drive has worked
+	volatile u32 frame_time;       // 0x30: milliseconds that read_frame took
+	volatile u32 idle_time;        // 0x34: milliseconds of reading ahead while the player had nothing to do
+	volatile u32 busy_time;        // 0x38: and while it was working
+	volatile u32 ring_size;        // 0x3c
+	volatile u32 most_used;        // 0x40: the largest value of `used`
+	volatile u32 capacity;         // 0x44: how much `used` can become now: less than ring_size near the end of the file
+	volatile u32 used;             // 0x48: bytes that were read ahead
+	u8 system[0xec - 0x4c];        // 0x4c: what the file system keeps, see s_file in movie_file.c
 	void (__stdcall *lock)(s_movie_io *);                          // 0xec
 	s32 (__stdcall *try_lock)(s_movie_io *);                       // 0xf0
 	void (__stdcall *unlock)(s_movie_io *);                        // 0xf4
-	void (__stdcall *rest)(s_movie_io *);                          // 0xf8
-	s_thread_item item;            // 0xfc
+	void (__stdcall *yield)(s_movie_io *);                         // 0xf8
+	s_job job;                     // 0xfc: of the reader
 	u8 unknown_114[0x13c - 0x114];
 };
 
+#define WHERE_IT_IS (-1)           // as an offset: go on behind the last reading
+
+// opens the file and fills in the functions of `io`; returns 0 on failure
 typedef s32 (__stdcall *open_file)(s_movie_io *io, const char *name, u32 flags);
 
-// ---- the movie
+// ---- the movie. Times are milliseconds
+
+#define LIST_COUNT 9               // lists of values for a row of blocks, see plane_decode
 
 struct s_movie                     // 0x394 bytes
 {
-	u32 width;                     // 0x0
+	u32 width;                     // 0x0: of the picture on the surface
 	u32 height;                    // 0x4
 	u32 frame_count;               // 0x8
-	u32 frame;                     // 0xc
-	u32 last_frame;                // 0x10
-	u32 frame_rate;                // 0x14
+	u32 frame;                     // 0xc: the frame whose data is there
+	u32 last_frame;                // 0x10: the one before it, or the same one when it has been decoded
+	u32 frame_rate;                // 0x14: divided by frame_rate_divisor: frames per second
 	u32 frame_rate_divisor;        // 0x18
-	s32 error;                     // 0x1c
-	u32 flags;                     // 0x20
-	u32 file_flags;                // 0x24
-	u32 file_size;                 // 0x28
+	s32 error;                     // 0x1c: the file could not be read
+	u32 flags;                     // 0x20: MOVIE_...
+	u32 file_flags;                // 0x24: what the file says
+	u32 file_size;                 // 0x28: without the first 8 bytes
 	u8 unknown_2c[0xb4 - 0x2c];
-	s32 field_b4;                  // 0xb4
-	u32 plane;                     // 0xb8: which of the two pictures is shown
-	void *planes[2];               // 0xbc
-	void *alpha_planes[2];         // 0xc4
-	u32 plane_width;               // 0xcc
+	s32 field_b4;                  // 0xb4: set to -1 with each frame; nothing reads it
+	u32 shown;                     // 0xb8: which of the two pictures is the current one
+	void *pictures[2];             // 0xbc: the same one twice if all frames are key frames
+	void *alphas[2];               // 0xc4: their transparency
+	u32 plane_width;               // 0xcc: of the brightness; a multiple of 16
 	u32 plane_height;              // 0xd0
-	u32 color_width;               // 0xd4
+	u32 color_width;               // 0xd4: of the color planes
 	u32 color_height;              // 0xd8
-	u8 *mask;                      // 0xdc: one byte for each block of 16x16
+	u8 *mask;                      // 0xdc
 	u32 mask_pitch;                // 0xe0
 	u32 mask_size;                 // 0xe4
-	u32 largest_frame;             // 0xe8
+	u32 largest_frame;             // 0xe8: bytes
 	u32 offset_count;              // 0xec
-	s32 track_count;               // 0xf0
+	s32 track_count;               // 0xf0: tracks in the file
 	u32 second_size;               // 0xf4: bytes of the largest second
-	u32 second_frame;              // 0xf8: and where it starts
+	u32 second_frame;              // 0xf8: where it starts; 0 = the first frame
 	s32 paused;                    // 0xfc
-	u32 field_100;
-	u8 *frame_data;                // 0x104
-	u8 *preloaded;                 // 0x108
-	u32 *offsets;                  // 0x10c: bit 0 = key frame
+	u32 field_100;                 // 0x100: nothing uses it
+	u8 *frame_data;                // 0x104: packed data of the frame
+	u8 *preloaded;                 // 0x108: all frames, if the whole movie is in memory
+	u32 *offsets;                  // 0x10c: where each frame begins in the file; bit 0 = key frame
 	s_movie_io io;                 // 0x110
-	void *io_buffer;               // 0x24c
-	u32 io_buffer_size;            // 0x250
-	u32 picture_width;             // 0x254
+	void *ring;                    // 0x24c: of the file
+	u32 ring_size;                 // 0x250
+	u32 picture_width;             // 0x254: of the picture as it was packed
 	u32 picture_height;            // 0x258
-	s32 *track_indices;            // 0x25c: the tracks that are played
-	u32 *track_sizes;              // 0x260
-	u32 *track_types;              // 0x264
+	s32 *playing_tracks;           // 0x25c: for each playing track its number in the file
+	u32 *track_sizes;              // 0x260: for each track of the file: bytes that its ring should have
+	u32 *track_types;              // 0x264: TRACK_...
 	u32 *track_ids;                // 0x268
-	u32 field_26c;
-	u32 played;                    // 0x270
-	u32 first_time;                // 0x274
-	u32 start_time;                // 0x278
-	u32 decoded_time;              // 0x27c
-	u32 sync_time;                 // 0x280
-	u32 sync_frame;                // 0x284
-	u32 two_frames;                // 0x288: milliseconds
-	u32 whole_time;                // 0x28c
-	u32 slowest;                   // 0x290
+	u32 field_26c;                 // 0x26c: nothing uses it
+	u32 decoded_count;             // 0x270: frames decoded so far
+	u32 first_time;                // 0x274: when the first one began
+	u32 start_time;                // 0x278: when the decoding of this frame began
+	u32 decoded_time;              // 0x27c: when it ended; 0 = show_time has it already
+	u32 sync_time;                 // 0x280: the clock: at this time ...
+	u32 sync_frame;                // 0x284: ... so many frames had been shown. A time of 0 = the clock does not run
+	u32 two_frames;                // 0x288: how long two frames last
+	u32 whole_time;                // 0x28c: start_time, until movie_end_frame has seen it
+	u32 slowest;                   // 0x290: the longest time from start_time to movie_wait
 	u32 slowest_frame;             // 0x294
-	u32 slowest_2;                 // 0x298
+	u32 slowest_2;                 // 0x298: and the second longest
 	u32 slowest_2_frame;           // 0x29c
 	s32 sound_on;                  // 0x2a0
-	s32 video_on;                  // 0x2a4
-	u32 memory;                    // 0x2a8
-	u32 video_time;                // 0x2ac
-	u32 sound_time;                // 0x2b0
-	u32 blit_time;                 // 0x2b4
-	u32 open_time;                 // 0x2b8
-	u32 file_rate;                 // 0x2bc
+	s32 video_on;                  // 0x2a4: always 1
+	u32 allocated_size;            // 0x2a8: bytes
+	u32 video_time;                // 0x2ac: sum of the times for decoding pictures
+	u32 sound_time;                // 0x2b0: for decoding sound
+	u32 show_time;                 // 0x2b4: and from the end of the decoding to the next call: copying and showing
+	u32 open_time;                 // 0x2b8: how long movie_open took
+	u32 file_rate;                 // 0x2bc: frame rate as the file gives it
 	u32 file_rate_divisor;         // 0x2c0
-	s32 history_count;             // 0x2c4: frames of one second
-	s32 history;                   // 0x2c8
-	u32 *frame_times;              // 0x2cc
-	u32 *sound_times;              // 0x2d0
+	s32 history_size;              // 0x2c4: the frames of about one second
+	s32 history_at;                // 0x2c8: goes down with each frame
+	u32 *frame_times;              // 0x2cc: for these frames: when they began ...
+	u32 *sound_times;              // 0x2d0: ... and what the sums above and in `io` were then
 	u32 *video_times;              // 0x2d4
-	u32 *blit_times;               // 0x2d8
-	u32 *read_times;               // 0x2dc
-	u32 *read_times_2;             // 0x2e0
-	u32 *read_times_3;             // 0x2e4
-	u32 blit_flags;                // 0x2e8
-	u32 decoded_frame;             // 0x2ec
-	u32 resync_time;               // 0x2f0
-	s32 resync;                    // 0x2f4
-	u32 changed_blocks;            // 0x2f8
-	u32 many_blocks;               // 0x2fc
-	u32 sound_count;               // 0x300
-	u32 sound_skips;               // 0x304
-	s_sound *sounds;               // 0x308
-	s32 mask_kept;                 // 0x30c
-	s32 skip;                      // 0x310
-	u32 skip_count;                // 0x314
-	void *tables[9];               // 0x318
-	u32 late_count;                // 0x33c
-	u32 delay;                     // 0x340
-	u32 delay_step;                // 0x344
-	u32 field_348;
-	u32 io_round;                  // 0x34c
-	u32 sound_round;               // 0x350
-	s_thread_item sound_item;      // 0x354
+	u32 *show_times;               // 0x2d8
+	u32 *frame_read_times;         // 0x2dc
+	u32 *idle_read_times;          // 0x2e0
+	u32 *busy_read_times;          // 0x2e4
+	u32 copy_flags;                // 0x2e8: of the last copy
+	u32 decoded_frame;             // 0x2ec: the frame that was decoded last
+	u32 begin_time;                // 0x2f0: when the first frame was read, at the last time that more than 5 minutes had gone by
+	s32 restart_sound;             // 0x2f4: the next decoding turns the sound off and on
+	u32 unchanged_blocks;          // 0x2f8: of 16x16 pixels
+	u32 many_unchanged;            // 0x2fc: from so many on only the changed ones are copied
+	u32 playing_count;             // 0x300: playing tracks
+	u32 dry_count;                 // 0x304: how often the sound had run dry
+	s_track *tracks;               // 0x308: the playing tracks
+	s32 keep_mask;                 // 0x30c: the last picture was not copied, so its changes still count
+	s32 left_out;                  // 0x310: this picture came too late and was not copied
+	u32 left_out_count;            // 0x314
+	void *lists[LIST_COUNT];       // 0x318: memory for the lists of values
+	u32 late_count;                // 0x33c: late pictures in a row
+	u32 delay;                     // 0x340: how far the picture may stay behind the clock
+	u32 delay_step;                // 0x344: how much of that goes with each frame
+	u32 field_348;                 // 0x348: nothing uses it
+	u32 read_round;                // 0x34c: round of the reader in which it read for this movie
+	u32 feed_round;                // 0x350: and the same for the feeder
+	s_job feed_job;                // 0x354: of the feeder
 	u8 unknown_36c[0x394 - 0x36c];
 };
 
-sound_open __stdcall function_3e3c90(void *parameter);
+// what a track is
+#define TRACK_RATE(type)      ((type) & 0xffff)                       // samples per second
+#define TRACK_PLAYABLE        0x90000000                              // one of these two bits: this player can decode it
+#define TRACK_NOT_COSINE      0x80000000                              // Fourier transform, whatever the next bit says
+#define TRACK_IS_COSINE       0x10000000                              // cosine transform
+#define TRACK_BITS(type)      (((((type) >> 30) & 1) + 1) << 3)       // 8 or 16
+#define TRACK_CHANNELS(type)  ((((type) >> 29) & 1) + 1)              // 1 or 2
+
+// ---- the parts of the player
+
+open_track __stdcall sound_output_system(void *parameter);
+
+#define TRACK_COSINE 1             // type of a track decoder: cosine transform for each channel, else Fourier transform for all
+void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type);
+void __stdcall track_decoder_decode(void *decoder, u8 **data, u32 *size, u8 *in, u8 **in_end);
+void __stdcall track_decoder_close(void *decoder);
+
+s32 __stdcall movie_file_open(s_movie_io *io, const char *name, u32 flags);
+
+void __stdcall list_get_sizes(u32 *sizes, u32 width);
+u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_alpha, u8 *mask, u32 width, u32 height,
+	u32 plane_width, u32 plane_height, u8 *data, s32 key_frame, void *const *lists, u32 flags, u32 file_flags);
+
+extern s32 g_movie_uses_mmx;
+void __cdecl movie_choose_mmx(u32 flags);
+
+// ---- the copies of a picture to a surface; each pixel format has its own two functions
+//      to, x, y, pitch       the surface, the place there in pixels, and the bytes from row to row
+//      planes, alpha         the picture and its transparency
+//      from_x .. height      the part of it that is copied
+//      flags                 MOVIE_...
+
+#define PICTURE_PARAMETERS \
+	u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height, u32 plane_width, u32 plane_height, \
+	void *alpha, u32 flags
+#define BLOCKS_PARAMETERS \
+	u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height, \
+	u32 plane_width, u32 plane_height, void *alpha, u32 flags
+
+void __stdcall movie_copy_picture_rgb32(PICTURE_PARAMETERS);
+void __stdcall movie_copy_picture_rgba32(PICTURE_PARAMETERS);
+void __stdcall movie_copy_picture_rgb16(PICTURE_PARAMETERS);
+void __stdcall movie_copy_picture_rgba4444(PICTURE_PARAMETERS);
+void __stdcall movie_copy_picture_rgba5551(PICTURE_PARAMETERS);
+void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS);
+void __stdcall movie_copy_blocks_rgb32(BLOCKS_PARAMETERS);
+void __stdcall movie_copy_blocks_rgba32(BLOCKS_PARAMETERS);
+void __stdcall movie_copy_blocks_rgb16(BLOCKS_PARAMETERS);
+void __stdcall movie_copy_blocks_rgba4444(BLOCKS_PARAMETERS);
+void __stdcall movie_copy_blocks_rgba5551(BLOCKS_PARAMETERS);
+void __stdcall movie_copy_blocks_yuy2(BLOCKS_PARAMETERS);
+void __stdcall convert_set_surface(u32 surface);
+void __stdcall convert_free_rows(void);
 
 // ---- memory and time
 
-void *__stdcall function_36d3b0(u32 size);
-void __stdcall function_36d420(void *block);
-u32 __stdcall function_3e4560(void);
+typedef void *(__stdcall *allocate_block)(u32 size);
+typedef void (__stdcall *free_block)(void *block);
+
+void __stdcall movie_memory_set_functions(allocate_block allocate, free_block release);
+void *__stdcall movie_memory_allocate(u32 size);
+void __stdcall movie_memory_free(void *block);
+void __stdcall movie_memory_reserve(void *pointer, u32 size);
+u32 __stdcall movie_memory_reserved_size(void);
+void *__stdcall movie_memory_allocate_reserved(u32 size);
+u32 __stdcall movie_get_time(void);
+
+// ---- helpers
+
+// a * b / c with 64 bits between
+static __inline u32 multiply_divide(u32 a, u32 b, u32 c)
+{
+	__asm
+	{
+		mov eax, [a]
+		mov ecx, [b]
+		mul ecx
+		mov ecx, [c]
+		div ecx
+	}
+}
+
+// One instruction, because two threads change the same value.
+static __inline void add_to(volatile u32 *value, u32 amount)
+{
+	__asm
+	{
+		mov eax, [value]
+		mov edx, [amount]
+		add [eax], edx
+	}
+}
 
 #ifdef __cplusplus
 }

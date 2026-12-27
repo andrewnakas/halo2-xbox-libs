@@ -1,4 +1,4 @@
-// C runtime: the class every library exception comes from, and the type information the compiler refers to.
+// C library: the class that every library exception comes from, and the type information the compiler refers to.
 #pragma once
 
 // @symbol ??_7exception@@6B@ 0x4156c4
@@ -14,8 +14,8 @@ public:
 	virtual ~exception() throw();
 	virtual const char *what() const throw();
 private:
-	const char *text;
-	int owns_text;
+	const char *text;             // 0x4: 0: "Unknown exception"
+	int owns_text;                // 0x8
 };
 
 class type_info

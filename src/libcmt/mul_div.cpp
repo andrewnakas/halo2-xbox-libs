@@ -1,0 +1,145 @@
+// MulDiv, written by hand. For each combination of signs there is a piece of code that works with positive numbers.
+// @flags /O1
+
+// a * b / c with 64 bits in between, rounded to the nearest number; -1 if the result does not fit or c is 0.
+// @asm 0x373a40
+extern "C" __declspec(naked) int __stdcall MulDiv(int, int, int)
+{
+	__asm
+	{
+		mov eax, [esp + 4]
+		or eax, eax
+		js a_negative
+		mov edx, [esp + 8]
+		or edx, edx
+		js b_negative
+		mul edx
+		mov ecx, [esp + 12]
+		or ecx, ecx
+		js c_negative
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		cmp edx, [esp + 12]
+		jae too_large_1
+		div dword ptr [esp + 12]
+		or eax, eax
+		js too_large_1
+		ret 12
+	too_large_1:
+		xor eax, eax
+		dec eax
+		ret 12
+
+	a_negative:
+		neg eax
+		mov edx, [esp + 8]
+		or edx, edx
+		js a_b_negative
+		mul edx
+		mov ecx, [esp + 12]
+		or ecx, ecx
+		js a_c_negative
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		cmp edx, [esp + 12]
+		jae too_large_2
+		div dword ptr [esp + 12]
+		neg eax
+		jg too_large_2
+		ret 12
+	a_b_negative:
+		neg edx
+		mul edx
+		mov ecx, [esp + 12]
+		or ecx, ecx
+		js all_negative
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		cmp edx, [esp + 12]
+		jae too_large_2
+		div dword ptr [esp + 12]
+		or eax, eax
+		js too_large_2
+		ret 12
+	too_large_2:
+		xor eax, eax
+		dec eax
+		ret 12
+	a_c_negative:
+		neg ecx
+		push ecx
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		pop ecx
+		cmp edx, ecx
+		jae too_large_2
+		div ecx
+		or eax, eax
+		js too_large_2
+		ret 12
+	all_negative:
+		neg ecx
+		push ecx
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		pop ecx
+		cmp edx, ecx
+		jae too_large_2
+		div ecx
+		neg eax
+		jg too_large_2
+		ret 12
+
+	b_negative:
+		neg edx
+		mul edx
+		mov ecx, [esp + 12]
+		or ecx, ecx
+		js b_c_negative
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		cmp edx, [esp + 12]
+		jae too_large_3
+		div dword ptr [esp + 12]
+		neg eax
+		jg too_large_3
+		ret 12
+	too_large_3:
+		xor eax, eax
+		dec eax
+		ret 12
+	b_c_negative:
+		neg ecx
+		push ecx
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		pop ecx
+		cmp edx, ecx
+		jae too_large_3
+		div ecx
+		or eax, eax
+		js too_large_2
+		ret 12
+
+	c_negative:
+		neg ecx
+		push ecx
+		sar ecx, 1
+		add eax, ecx
+		adc edx, 0
+		pop ecx
+		cmp edx, ecx
+		jae too_large_3
+		div ecx
+		neg eax
+		jg too_large_3
+		ret 12
+	}
+}

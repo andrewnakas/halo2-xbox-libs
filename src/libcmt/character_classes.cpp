@@ -1,0 +1,57 @@
+// The classes of characters: letter, digit, space, ... (_ALPHA, _DIGIT, _SPACE of ctype.h). Begin with _isctype and iswctype.
+// @flags /O1
+#include "crt_lib.h"
+#undef isspace
+
+extern "C" extern const unsigned short *g_wide_character_classes;
+
+// Is the character a space, tab or line end? Not 0: yes. Characters of two bytes are none.
+// @retail 0x324efc
+extern "C" int __cdecl _ismbcspace(unsigned int c)
+{
+	if (c > 255)
+		return 0;
+	return IS_CLASS(c, _SPACE);
+}
+
+// Has the wide character one of the classes in `type`? Only characters below 256 have any.
+// @retail 0x324f2c
+extern "C" int __cdecl iswctype(wint_t c, wctype_t type)
+{
+	unsigned short bits;
+	if (c != WEOF && c < 256)
+		bits = g_wide_character_classes[c];
+	else
+		bits = 0;
+	return bits & type;
+}
+
+// Has the character one of the classes in `bits`? For -1..255; others have none.
+// @retail 0x324f5c
+extern "C" int __cdecl _isctype(int c, int bits)
+{
+	if ((unsigned int)(c + 1) <= 256)
+		return g_character_classes[c] & bits;
+	return 0;
+}
+
+// Is the character a space, tab or line end? Not 0: yes.
+// @retail 0x3286b0
+extern "C" int __cdecl isspace(int c)
+{
+	return IS_CLASS(c, _SPACE);
+}
+
+// Is the wide character a space, tab or line end? Not 0: yes.
+// @retail 0x321e15
+extern "C" int __cdecl iswspace(wchar_t c)
+{
+	return iswctype(c, _SPACE);
+}
+
+// Is the wide character a letter or a digit? Not 0: yes.
+// @retail 0x321e23
+extern "C" int __cdecl iswalnum(wchar_t c)
+{
+	return iswctype(c, _ALPHA | _DIGIT);
+}

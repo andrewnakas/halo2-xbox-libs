@@ -1,0 +1,588 @@
+// The sound of a movie through DirectSound: a looping sound buffer of 600 ms for each track, which is filled ahead of the
+// place where it plays. sound_output_system gives movie.c the function sound_output_open, at the end; that one sets the
+// other functions into the track. movie_feed_sounds then calls sound_output_ready, sound_output_lock and sound_output_unlock
+// again and again.
+// @flags /O2 /QIfist
+#include "bink_lib.h"
+
+int __cdecl abs(int);
+double __cdecl log10(double);
+void *__cdecl memcpy(void *, const void *, unsigned int);
+void *__cdecl memset(void *, int, unsigned int);
+
+// public structures of DirectSound
+typedef struct s_wave_format
+{
+	u16 tag;
+	u16 channels;                  // 0x2
+	u32 rate;                      // 0x4
+	u32 bytes_per_second;          // 0x8
+	u16 block_size;                // 0xc
+	u16 bits;                      // 0xe
+	u16 extra;                     // 0x10
+} s_wave_format;
+
+typedef struct s_buffer_description
+{
+	u32 size;
+	u32 flags;                     // 0x4
+	u32 bytes;                     // 0x8
+	s_wave_format *format;         // 0xc
+	void *bins;                    // 0x10
+	u32 input_bin;                 // 0x14
+} s_buffer_description;
+
+// a mix bin, and the volume in it in hundredths of a decibel
+typedef struct s_bin { u32 bin; s32 volume; } s_bin;
+typedef struct s_bins { u32 count; const s_bin *bins; } s_bins;
+
+typedef s32 (__stdcall *create_sound)(void *, void **device, void *);
+
+// src/dsound
+s32 __stdcall sound_buffer_set_volume(void *buffer, s32 volume);
+s32 __stdcall sound_buffer_set_headroom(void *buffer, u32 headroom);
+s32 __stdcall sound_buffer_set_mixbin_volumes(void *buffer, const s_bins *bins);
+s32 __stdcall sound_buffer_play(void *buffer, u32, u32, u32 flags);
+s32 __stdcall sound_buffer_stop(void *buffer);
+s32 __stdcall sound_buffer_get_status(void *buffer, u32 *status);
+s32 __stdcall sound_buffer_get_play_position(void *buffer, u32 *play, u32 *write);
+s32 __stdcall sound_buffer_set_play_position(void *buffer, u32 position);
+s32 __stdcall sound_buffer_lock(void *buffer, u32 offset, u32 bytes, void **data, u32 *size, void **data_2, u32 *size_2, u32 flags);
+s32 __stdcall sound_buffer_set_rate(void *buffer, u32 rate);
+s32 __stdcall sound_buffer_set_mixbins(void *buffer, const s_bins *bins);
+s32 __stdcall sound_buffer_set_data(void *buffer, void *data, u32 size);
+s32 __stdcall sound_device_create_buffer(void *device, const s_buffer_description *description, void **buffer, void *);
+s32 __stdcall sound_create_device(void *, void **device, void *);
+u32 __stdcall sound_device_release(void *system);
+s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
+u32 __stdcall sound_buffer_release(void *buffer);
+
+#define NO_DEVICE ((void *)-1)
+
+static void *g_player_sound_device = NO_DEVICE;     // the DirectSound device; NO_DEVICE = none was chosen yet
+static s32 g_sound_device_is_ours;         // we make the device, and release it
+static s32 g_sound_device_fixed;           // another device is refused; nothing sets it
+static s32 data_5709f8;                    // only ever set to 0
+static create_sound g_create_sound_device; // makes the device
+static s32 data_570a08;                    // only ever set to 0
+static s32 g_sound_device_users;           // open tracks, and sound_output_system while it tries the device
+
+#define OUTPUT(track) ((s_track_output *)(track)->output)
+
+#define MOST_VOLUME        0x7fff
+#define LEAST_DECIBEL      (-10000)        // silence, in hundredths of a decibel
+#define USUAL_BIN_COUNT    6               // the mix bins 0 to 5: the speakers
+#define MOST_BINS          8
+#define SAFE_DISTANCE      0x400           // so many bytes in front of the play position are not written
+#define WAVE_FORMAT_PCM    1
+#define DSBCAPS_CTRLFREQUENCY 0x20
+#define DSBCAPS_CTRLVOLUME 0x80
+#define DSBPLAY_LOOPING    1
+
+// Turns a volume of 0 to 32767 into hundredths of a decibel for the sound buffer; a tenth of the volume is 33 dB less.
+static __inline s32 to_decibel(s32 volume)
+{
+	s32 result;
+	float level;
+
+	if (volume == 0)
+		return LEAST_DECIBEL;
+	level = volume * (1.0f / 32767.0f);
+	level = (float)log10(level);
+	result = (s32)(__int64)(level * 3333.33333f);
+	if (result < LEAST_DECIBEL)
+		result = LEAST_DECIBEL;
+	return result;
+}
+
+// Sends sample rate, volume and mix bins of a track to its sound buffer. Without a choice the track goes to the first six
+// mix bins, which are the speakers.
+// @retail 0x3e3120
+static void sound_output_update(s_track_output *output)
+{
+	s_bin entries[MOST_BINS];
+	s_bins bins;
+	u32 i;
+	u32 rate;
+	s32 volume;
+
+	if (output->buffer != 0)
+	{
+		rate = output->rate;
+		volume = output->volume;
+		if (volume > MOST_VOLUME)
+			volume = MOST_VOLUME;
+		sound_buffer_set_rate(output->buffer, rate);
+		sound_buffer_set_volume(output->buffer, to_decibel(volume));
+		sound_buffer_set_headroom(output->buffer, 0);
+		bins.bins = entries;
+		if (output->bin_count == 0)
+		{
+			bins.count = USUAL_BIN_COUNT;
+			entries[0].bin = 0;
+			entries[0].volume = 0;
+			entries[1].bin = 1;
+			entries[1].volume = 0;
+			entries[2].bin = 2;
+			entries[2].volume = 0;
+			entries[3].bin = 3;
+			entries[3].volume = 0;
+			entries[4].bin = 4;
+			entries[4].volume = 0;
+			entries[5].bin = 5;
+			entries[5].volume = 0;
+		}
+		else
+		{
+			bins.count = output->bin_count;
+			for (i = 0; i < bins.count; i++)
+			{
+				entries[i].bin = output->bins[i];
+				entries[i].volume = 0;
+			}
+		}
+		sound_buffer_set_mixbins(output->buffer, &bins);
+		if (output->bin_volume_count != 0)
+		{
+			bins.count = output->bin_volume_count;
+			for (i = 0; i < bins.count; i++)
+			{
+				entries[i].bin = output->volume_bins[i];
+				entries[i].volume = output->bin_volumes[i];
+			}
+			sound_buffer_set_mixbin_volumes(output->buffer, &bins);
+		}
+	}
+}
+
+// Gets access to a part of the sound buffer; `locked` stays null if that fails.
+static __inline void lock_output(s_track_output *output, u32 offset, u32 bytes)
+{
+	output->locked = 0;
+	output->locked_size = 0;
+	sound_buffer_lock(output->buffer, offset, bytes, &output->locked, &output->locked_size, &output->locked_2, &output->locked_size_2, 0);
+}
+
+// Stops the sound buffer where it is.
+static __inline void stop_output(s_track_output *output)
+{
+	sound_buffer_stop(output->buffer);
+	output->paused = 1;
+}
+
+// Gives back what lock_output got.
+static __inline void unlock_output(s_track_output *output)
+{
+	sound_buffer_unlock(output->buffer, output->locked, output->locked_size, output->locked_2, output->locked_size_2);
+}
+
+// Fills a part of the sound buffer with silence; `offset` and `bytes` in bytes.
+// @retail 0x3e3260
+static void sound_output_clear(s_track_output *output, u32 offset, u32 bytes)
+{
+	u32 silence;
+
+	lock_output(output, offset, bytes);
+	silence = output->bits == 16 ? 0 : 0x80808080;
+	memset(output->locked, silence, output->locked_size);
+	if (output->locked_2 != 0)
+		memset(output->locked_2, silence, output->locked_size_2);
+	unlock_output(output);
+}
+
+// Reads where the sound buffer plays and where it may be written. Reads again until the positions of two readings lie less
+// than 1,024 bytes apart.
+// @retail 0x3e3310
+static void sound_output_get_position(void *buffer, u32 *play_out, u32 *write_out)
+{
+	u32 play_1, write_1, play, write;
+
+	do
+	{
+		sound_buffer_get_play_position(buffer, &play_1, &write_1);
+		sound_buffer_get_play_position(buffer, &play, &write);
+		sound_buffer_get_play_position(buffer, &play, &write);
+	} while (play - play_1 >= SAFE_DISTANCE || write - write_1 >= SAFE_DISTANCE);
+	*play_out = play;
+	*write_out = write;
+}
+
+// Tells whether the sound buffer takes data, and works out how much. It asks for the positions at most every 12 ms. If
+// playing has overtaken the writing, it clears a piece in front of the play position, goes on behind it, and sets
+// `ran_dry`. Returns 1 or 0.
+// @retail 0x3e3380
+static s32 __stdcall sound_output_ready(s_track *track)
+{
+	u32 play, write, now, size;
+	s32 play_moved, write_moved;
+
+	if (OUTPUT(track)->paused || track->on == 0)
+		return 0;
+	if (OUTPUT(track)->playing == 0)
+		return 1;
+	write = OUTPUT(track)->last_write;
+	play = OUTPUT(track)->last_play;
+	if (movie_get_time() - OUTPUT(track)->last_time > 12)
+	{
+		sound_output_get_position(OUTPUT(track)->buffer, &play, &write);
+		now = movie_get_time();
+		// how far the two positions have moved; if they do not agree the reading is wrong
+		if (OUTPUT(track)->last_write <= write)
+			write_moved = write - OUTPUT(track)->last_write;
+		else
+			write_moved = OUTPUT(track)->size - OUTPUT(track)->last_write + write;
+		if (OUTPUT(track)->last_play <= play)
+			play_moved = play - OUTPUT(track)->last_play;
+		else
+			play_moved = OUTPUT(track)->size - OUTPUT(track)->last_play + play;
+		if (abs(play_moved - write_moved) > (s32)(OUTPUT(track)->size >> 1))
+			return 0;
+		OUTPUT(track)->last_write = write;
+		OUTPUT(track)->last_play = play;
+		if (now - OUTPUT(track)->last_time >= OUTPUT(track)->longest_time)
+		{
+			OUTPUT(track)->last_time = now;
+			goto restart;
+		}
+		OUTPUT(track)->last_time = now;
+	}
+	for (;;)
+	{
+		// the room from the place of the next data up to the play position
+		if (play < OUTPUT(track)->position)
+			size = OUTPUT(track)->size - OUTPUT(track)->position + play;
+		else
+			size = play - OUTPUT(track)->position;
+		if (size < SAFE_DISTANCE)
+			size = 0;
+		else
+			size = (size - SAFE_DISTANCE) & ~3;
+		if (size < OUTPUT(track)->chunk_size && (OUTPUT(track)->available == 0 || size == 0))
+			return 0;
+		if (size < OUTPUT(track)->most_available)
+			break;
+restart:
+		// everything has been played, and old sound with it: two chunks of silence, and on behind them
+		track->ran_dry = 1;
+		sound_output_clear(OUTPUT(track), OUTPUT(track)->last_write, OUTPUT(track)->chunk_size * 2);
+		OUTPUT(track)->position = OUTPUT(track)->last_write + OUTPUT(track)->chunk_size * 2;
+		if (OUTPUT(track)->position >= OUTPUT(track)->size)
+			OUTPUT(track)->position -= OUTPUT(track)->size;
+	}
+	OUTPUT(track)->available = size;
+	return 1;
+}
+
+// Gives the place in the sound buffer where the next data goes, and its size in bytes; up to the end of the buffer at most.
+// Returns 0 if there is none.
+// @retail 0x3e3530
+static s32 __stdcall sound_output_lock(s_track *track, u8 **data, u32 *size)
+{
+	lock_output(OUTPUT(track), OUTPUT(track)->position, OUTPUT(track)->available);
+	*data = (u8 *)OUTPUT(track)->locked;
+	*size = OUTPUT(track)->locked_size;
+	if (OUTPUT(track)->locked != 0 && OUTPUT(track)->locked_size != 0)
+		return 1;
+	return 0;
+}
+
+// Plays the sound buffer in a loop and waits until the play position is in the first chunk. Starts it again if nothing has
+// moved for 50 ms.
+// @retail 0x3e35c0
+static void sound_output_start(s_track_output *output)
+{
+	u32 play, write, time;
+	s32 moved;
+
+	output->playing = 1;
+	moved = 0;
+	sound_buffer_play(output->buffer, 0, 0, DSBPLAY_LOOPING);
+	output->paused = 0;
+	time = movie_get_time();
+	sound_buffer_get_play_position(output->buffer, &play, &write);
+	do
+	{
+		sound_buffer_get_play_position(output->buffer, &output->last_play, &output->last_write);
+		if (output->last_play != play)
+			moved = 1;
+		else if (!moved && movie_get_time() - time > 50)
+		{
+			moved = 0;          // it is 0 already: only for the compiler
+			sound_buffer_play(output->buffer, 0, 0, DSBPLAY_LOOPING);
+			output->paused = 0;
+			time = movie_get_time();
+			sound_buffer_get_play_position(output->buffer, &play, &write);
+		}
+	} while (output->last_play > output->chunk_size);
+	output->last_time = movie_get_time();
+}
+
+// Ends the writing: `size` bytes were written. Starts the sound buffer when it has been filled for the first time. Returns
+// 1.
+// @retail 0x3e3670
+static s32 __stdcall sound_output_unlock(s_track *track, u32 size)
+{
+	OUTPUT(track)->position += size;
+	if (OUTPUT(track)->position >= OUTPUT(track)->size)
+		OUTPUT(track)->position -= OUTPUT(track)->size;
+	OUTPUT(track)->available -= size;
+	unlock_output(OUTPUT(track));
+	OUTPUT(track)->locked = 0;
+	if (!OUTPUT(track)->playing && !OUTPUT(track)->available && !OUTPUT(track)->paused)
+		sound_output_start(OUTPUT(track));
+	return 1;
+}
+
+// Sets the volume, 0 to 32767.
+// @retail 0x3e3700
+static void __stdcall sound_output_set_volume(s_track *track, s32 volume)
+{
+	if (volume > MOST_VOLUME)
+		volume = MOST_VOLUME;
+	OUTPUT(track)->volume = volume;
+	sound_output_update(OUTPUT(track));
+}
+
+// Keeps the pan, at most 65536. As in the original nothing uses it.
+// @retail 0x3e3730
+static void __stdcall sound_output_set_pan(s_track *track, s32 pan)
+{
+	if (pan > 0x10000)
+		pan = 0x10000;
+	OUTPUT(track)->pan = pan;
+	sound_output_update(OUTPUT(track));
+}
+
+// Sets the mix bins that the track goes to, 8 at most. 0 of them means the first six.
+// @retail 0x3e3760
+static void __stdcall sound_output_set_mixbins(s_track *track, const u32 *bins, u32 count)
+{
+	if (count > MOST_BINS)
+		count = MOST_BINS;
+	OUTPUT(track)->bin_count = count;
+	memcpy(OUTPUT(track)->bins, bins, count * 4);
+	sound_output_update(OUTPUT(track));
+}
+
+// Sets the volume of the track in each of up to 8 mix bins, 0 to 32767.
+// @retail 0x3e37a0
+static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 *bins, const s32 *volumes, u32 count)
+{
+	u32 i;
+	s32 volume;
+
+	if (count > MOST_BINS)
+		count = MOST_BINS;
+	OUTPUT(track)->bin_volume_count = count;
+	memcpy(OUTPUT(track)->volume_bins, bins, count * 4);
+	for (i = 0; i < count; i++)
+	{
+		volume = volumes[i];
+		if (volume > MOST_VOLUME)
+			volume = MOST_VOLUME;
+		OUTPUT(track)->bin_volumes[i] = to_decibel(volume);
+	}
+	sound_output_update(OUTPUT(track));
+}
+
+// Turns the track on or off. Off stops the sound buffer, waits until it stands, and clears it. On lets it start again as
+// soon as it has been filled. Returns whether it is on now.
+// @retail 0x3e3850
+static s32 __stdcall sound_output_turn_on(s_track *track, s32 on)
+{
+	u32 status;
+
+	if (on)
+	{
+		if (track->on == 0)
+		{
+			OUTPUT(track)->playing = 0;
+			track->on = 1;
+			OUTPUT(track)->position = 0;
+			OUTPUT(track)->available = OUTPUT(track)->first_available;
+		}
+	}
+	else if (track->on)
+	{
+		sound_buffer_stop(OUTPUT(track)->buffer);
+		do
+		{
+			status = 0;
+			sound_buffer_get_status(OUTPUT(track)->buffer, &status);
+		} while (status != 0);
+		sound_buffer_set_play_position(OUTPUT(track)->buffer, 0);
+		sound_output_clear(OUTPUT(track), 0, OUTPUT(track)->size);
+		track->on = 0;
+	}
+	return track->on;
+}
+
+// Pauses the sound buffer or plays it again. Returns whether it is paused now.
+// @retail 0x3e38e0
+static s32 __stdcall sound_output_pause(s_track *track, s32 pause)
+{
+	if (pause)
+	{
+		if (OUTPUT(track)->playing)
+			stop_output(OUTPUT(track));
+		OUTPUT(track)->paused = 1;
+	}
+	else
+	{
+		if (OUTPUT(track)->playing || !OUTPUT(track)->available)
+			sound_output_start(OUTPUT(track));
+		OUTPUT(track)->paused = 0;
+	}
+	return OUTPUT(track)->paused;
+}
+
+// Counts one more user of the sound device, and makes the device for the first one if the game gave none. Returns 0 if that
+// fails.
+// @retail 0x3e3950
+static s32 sound_output_open_device(void)
+{
+	if (++g_sound_device_users == 1)
+	{
+		if (g_sound_device_is_ours)
+		{
+			if (g_create_sound_device == 0)
+			{
+				g_sound_device_users = 0;
+				return 0;
+			}
+			if (g_create_sound_device(0, &g_player_sound_device, 0) < 0)
+			{
+				g_sound_device_users--;
+				return 0;
+			}
+		}
+		data_570a08 = 0;
+	}
+	return 1;
+}
+
+// One user of the device less; the last one releases it if it is ours.
+static __inline void release_device(void)
+{
+	if (--g_sound_device_users == 0 && g_sound_device_is_ours && g_player_sound_device != 0 && g_player_sound_device != NO_DEVICE)
+	{
+		sound_device_release(g_player_sound_device);
+		g_player_sound_device = NO_DEVICE;
+	}
+}
+
+// Stops and frees the sound buffer of a track, and the device after the last track.
+// @retail 0x3e39a0
+static void __stdcall sound_output_close(s_track *track)
+{
+	if (OUTPUT(track)->buffer != 0)
+	{
+		stop_output(OUTPUT(track));
+		sound_buffer_release(OUTPUT(track)->buffer);
+		OUTPUT(track)->buffer = 0;
+		movie_memory_free(OUTPUT(track)->memory);
+		release_device();
+	}
+}
+
+// Makes the sound buffer of a track: a ring for 600 ms, filled with silence. Fills in the functions of `track`. Returns 0 on
+// failure; as in the original the memory and the user of the device are not given back then.
+// @retail 0x3e3a10
+static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie)
+{
+	s_wave_format format;
+	s_buffer_description description;
+	u32 size;
+
+	memset(track, 0, sizeof(*track));
+	if (!sound_output_open_device())
+		return 0;
+	OUTPUT(track)->bits = bits;
+	track->bits = bits;
+	OUTPUT(track)->channels = channels;
+	track->channels = channels;
+	OUTPUT(track)->rate = rate;
+	track->rate = rate;
+	format.tag = WAVE_FORMAT_PCM;
+	format.channels = (u8)channels;
+	format.bits = (u16)track->bits;
+	format.rate = rate;
+	format.bytes_per_second = (format.bits >> 3) * format.channels * rate;
+	format.block_size = (u16)((format.bits >> 3) * format.channels);
+	track->ran_dry = 0;
+	format.extra = 0;
+	OUTPUT(track)->size = (format.bytes_per_second * 600 / 1000 + 1023) & ~1023;
+	OUTPUT(track)->chunk_size = (format.bytes_per_second * 50 / 1000 + 255) & ~255;
+	OUTPUT(track)->most_available = OUTPUT(track)->size * 90 / 100;
+	OUTPUT(track)->longest_time = 600 * 90 / 100;          // 90 % of the time that the buffer holds
+	track->latency = 0;
+	// the bytes of the whole movie
+	if (movie->frame_rate != 0 && movie->frame_rate_divisor != 0)
+		size = (u32)((unsigned __int64)movie->frame_count * movie->frame_rate_divisor * format.bytes_per_second / movie->frame_rate);
+	else
+		size = OUTPUT(track)->chunk_size;
+	OUTPUT(track)->memory = movie_memory_allocate(OUTPUT(track)->size);
+	memset(&description, 0, sizeof(description));
+	description.size = sizeof(description);
+	description.flags = DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME;
+	description.bytes = 0;
+	description.format = &format;
+	if (sound_device_create_buffer(g_player_sound_device, &description, &OUTPUT(track)->buffer, 0) < 0)
+		return 0;
+	sound_buffer_set_data(OUTPUT(track)->buffer, OUTPUT(track)->memory, OUTPUT(track)->size);
+	track->wanted_size = OUTPUT(track)->chunk_size;
+	if (track->bits == 8)
+		track->wanted_size = OUTPUT(track)->chunk_size * 2;
+	OUTPUT(track)->volume = MOST_VOLUME;
+	OUTPUT(track)->pan = MOST_VOLUME;
+	OUTPUT(track)->bin_count = 0;
+	OUTPUT(track)->bin_volume_count = 0;
+	sound_output_update(OUTPUT(track));
+	sound_output_clear(OUTPUT(track), 0, OUTPUT(track)->size);
+	OUTPUT(track)->position = 0;
+	OUTPUT(track)->playing = 0;
+	OUTPUT(track)->first_available = size < OUTPUT(track)->size ? size : OUTPUT(track)->size;
+	OUTPUT(track)->available = OUTPUT(track)->first_available;
+	OUTPUT(track)->paused = 0;
+	track->on = 1;
+	track->ready = sound_output_ready;
+	track->lock = sound_output_lock;
+	track->unlock = sound_output_unlock;
+	track->set_volume = sound_output_set_volume;
+	track->set_pan = sound_output_set_pan;
+	track->pause = sound_output_pause;
+	track->turn_on = sound_output_turn_on;
+	track->close = sound_output_close;
+	track->set_mixbins = sound_output_set_mixbins;
+	track->set_mixbin_volumes = sound_output_set_mixbin_volumes;
+	return 1;
+}
+
+// The sound system for movie_set_sound_system: plays through DirectSound. `parameter` is the game's sound device, or null if
+// the player should make one itself. Returns the function that opens a track, 0 if the device cannot be made.
+// @retail 0x3e3c90
+open_track __stdcall sound_output_system(void *parameter)
+{
+	if (g_player_sound_device == NO_DEVICE)
+		g_player_sound_device = parameter;
+	else if (g_player_sound_device != parameter)
+	{
+		if (g_sound_device_fixed)
+			return 0;
+		g_player_sound_device = parameter;
+	}
+	if (g_player_sound_device != 0)
+	{
+		g_sound_device_is_ours = 0;
+		data_5709f8 = 0;
+	}
+	else
+	{
+		g_sound_device_is_ours = 1;
+		g_create_sound_device = sound_create_device;
+	}
+	if (!sound_output_open_device())
+		return 0;
+	release_device();
+	return sound_output_open;
+}

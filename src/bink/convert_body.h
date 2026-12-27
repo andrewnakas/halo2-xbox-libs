@@ -1,11 +1,13 @@
-// The common source of the colour converters: each pixel format has a source file of its own that defines the macros below,
-// includes this file and lists its functions. A converter copies one row of the picture, or two rows at once (they share their
-// row of colour differences); it can double the picture in width, in height, or both, and it can leave the colours out.
+// The common source of the converters. A converter copies one row of the picture, or two rows at once, which share their row
+// of color differences; it can double the picture in width, in height, or both, and it can leave the colors out. Each pixel
+// format has a source file of its own, which defines the macros below, includes this file and makes its converters from the
+// macros at the end; they and the format's MMX functions stand in its s_converter, from which convert.c chooses. These
+// macros are to be defined:
 //
 //   PIXEL                          type of a pixel in the surface
-//   GRAY(from, alpha)              the pixel of a picture without colours; moves both pointers
+//   GRAY(from, alpha)              the pixel of a picture without colors; moves both pointers
 //   LUMA_TYPE, LUMA(from)          the brightness of a pixel as the tables want it; moves the pointer
-//   COLOR(y, b, g, r, alpha)       the pixel, from its brightness and the row's colour differences; moves the alpha pointer
+//   COLOR(y, b, g, r, alpha)       the pixel, from its brightness and the row's color differences; moves the alpha pointer
 //   COLOR_ONCE(y, b, g, r, alpha), NEXT_ALPHA(alpha)    the same in two steps, for the converters that do not double anything
 #pragma once
 #include "bink_lib.h"
@@ -18,56 +20,59 @@ typedef struct s_convert_place     // 0x28 bytes
 	u8 *to_2;                      // 0x4: and the second
 	u8 *from;                      // 0x8: brightness, first row
 	u8 *from_2;                    // 0xc: second row
-	u8 *from_u;                    // 0x10: colour differences, a byte for two pixels
+	u8 *from_u;                    // 0x10: color differences, a byte for two pixels
 	u8 *from_v;                    // 0x14
 	u8 *alpha;                     // 0x18: transparency, first row
 	u8 *alpha_2;                   // 0x1c: second row
 	s32 pitch;                     // 0x20: from a row to the copy of it when the height is doubled
-	u8 *surface;                   // 0x24
+	u8 *surface;                   // 0x24: nothing reads it
 } s_convert_place;
 
-extern s_convert_place data_577ff0;
+extern s_convert_place g_place;
 
-#define TO data_577ff0.to
-#define TO_2 data_577ff0.to_2
-#define FROM data_577ff0.from
-#define FROM_2 data_577ff0.from_2
-#define FROM_U data_577ff0.from_u
-#define FROM_V data_577ff0.from_v
-#define ALPHA data_577ff0.alpha
-#define ALPHA_2 data_577ff0.alpha_2
-#define PITCH data_577ff0.pitch
+#define TO g_place.to
+#define TO_2 g_place.to_2
+#define FROM g_place.from
+#define FROM_2 g_place.from_2
+#define FROM_U g_place.from_u
+#define FROM_V g_place.from_v
+#define ALPHA g_place.alpha
+#define ALPHA_2 g_place.alpha_2
+#define PITCH g_place.pitch
 
 // ---- tables, filled when a movie is opened
 
-extern u32 data_571350[256];       // brightness, in the index of the next three
-extern u32 data_571b60[];          // red, green and blue in the place of a 16-bit pixel
-extern u32 data_572770[];
-extern u32 data_573380[];
-extern u32 data_573b90[256];       // transparency, in the place of a 16-bit pixel
-extern u32 *data_573fa0[256];      // brightness: where the row of its 32-bit parts starts
-extern u32 data_5773f0[256];       // gray, 16 bits
-extern u32 data_577bf0[256];       // gray, 32 bits
-extern s32 data_578018[256];       // colour differences
-extern s32 data_578418[256];
-extern s32 data_578818[256];
-extern s32 data_578c18[256];
+extern u32 g_light_16[256];        // brightness, as an index for the next three; as in the original nothing fills it, so it stays 0
+extern u32 g_blue_16[];            // the parts of a 16-bit pixel in their places
+extern u32 g_green_16[];
+extern u32 g_red_16[];
+extern u32 g_alpha_4444[256];      // transparency in its place in a 16-bit pixel; as in the original nothing fills it
+extern u32 *g_light_32[256];       // brightness: where in a table of 8-bit parts the differences are counted from
+extern u32 g_gray_16[256];         // gray pixels of 16 bits
+extern u32 g_gray_32[256];         // and of 32 bits
+extern s32 g_u_blue[256];          // what the color differences add to blue, green and red
+extern s32 g_v_green[256];
+extern s32 g_u_green[256];
+extern s32 g_v_red[256];
 
 // ---- the converters of a format
 
+// One or two rows of `count` pixels; `x` is the column of the first one in the picture. The second gives back the column
+// behind them.
 typedef void (*convert_row)(u32 x, u32 count);
 typedef u32 (*convert_rows)(u32 count, u32 x);
 
+// two rows, count * 4 pixels
 typedef struct s_convert_fast
 {
-	u32 shift;                     // it converts 1 << shift pixels at a time
+	u32 shift;                     // 1 << shift pixels at a time, so count must be a multiple of that
 	void (__stdcall *convert)(u32 count);
 } s_convert_fast;
 
 typedef struct s_convert_set
 {
 	convert_row color_row;         // 0x0
-	convert_rows color_rows;       // 0x4
+	convert_rows color_rows;       // 0x4: two rows
 	convert_row gray_row;          // 0x8
 	convert_rows gray_rows;        // 0xc
 } s_convert_set;
@@ -75,22 +80,22 @@ typedef struct s_convert_set
 typedef struct s_converter         // 0xb4 bytes
 {
 	u32 pixel_size;                // 0x0: bytes
-	s_convert_fast color;          // 0x4
-	s_convert_fast color_smooth;   // 0xc: with colours between those of two pixels
+	s_convert_fast color;          // 0x4: MMX
+	s_convert_fast color_odd;      // 0xc: the same for rows that begin with an odd pixel
 	s_convert_fast gray;           // 0x14
-	s_convert_fast wide;           // 0x1c: the same for the doubled width
-	s_convert_fast wide_smooth;    // 0x24
+	s_convert_fast wide;           // 0x1c: and doubled in width
+	s_convert_fast wide_odd;       // 0x24
 	s_convert_fast wide_gray;      // 0x2c
-	u32 times[16];                 // 0x34: how long the converters took
+	u32 times[16];                 // 0x34: what was measured, see convert_prepare; those with an even index are not used
 	s_convert_set plain;           // 0x74
 	s_convert_set twice_wide;      // 0x84
 	s_convert_set twice_high;      // 0x94
 	s_convert_set twice_both;      // 0xa4
 } s_converter;
 
-void __cdecl function_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height,
+void __cdecl convert_picture(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter);
-void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
+void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter);
 
 // ---- how a pixel is written: once, to the right again, in the row below again, or as a square of four
@@ -114,9 +119,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 
 // ---- the converters; `width` is the number of pixels that PUT writes side by side
 
-#define GRAY_ROW(name, PUT, width) \
-static void name(u32 x, u32 count) \
-{ \
+#define GRAY_ROW(PUT, width) \
 	PIXEL value; \
 \
 	while (count) \
@@ -125,12 +128,9 @@ static void name(u32 x, u32 count) \
 		PUT(TO, value) \
 		TO += width * sizeof(PIXEL); \
 		count--; \
-	} \
-}
+	}
 
-#define GRAY_ROWS(name, PUT, width) \
-static u32 name(u32 count, u32 x) \
-{ \
+#define GRAY_ROWS(PUT, width) \
 	PIXEL value; \
 	u32 left = count; \
 \
@@ -143,12 +143,9 @@ static u32 name(u32 count, u32 x) \
 		TO += width * sizeof(PIXEL); \
 		TO_2 += width * sizeof(PIXEL); \
 	} while (--left); \
-	return x + count; \
-}
+	return x + count;
 
-#define COLOR_ROW_WITH(name, PUT, width, COLOR, NEXT) \
-static void name(u32 x, u32 count) \
-{ \
+#define COLOR_ROW_WITH(PUT, width, COLOR, NEXT) \
 	PIXEL value; \
 	LUMA_TYPE y; \
 	s32 b, g, r; \
@@ -156,9 +153,9 @@ static void name(u32 x, u32 count) \
 \
 	while (count) \
 	{ \
-		b = data_578018[*FROM_U]; \
-		g = data_578818[*FROM_U] + data_578418[*FROM_V]; \
-		r = data_578c18[*FROM_V]; \
+		b = g_u_blue[*FROM_U]; \
+		g = g_u_green[*FROM_U] + g_v_green[*FROM_V]; \
+		r = g_v_red[*FROM_V]; \
 		y = LUMA(FROM); \
 		value = COLOR(y, b, g, r, ALPHA); \
 		PUT(TO, value) \
@@ -171,12 +168,9 @@ static void name(u32 x, u32 count) \
 			FROM_V++; \
 		} \
 		count--; \
-	} \
-}
+	}
 
-#define COLOR_ROWS_WITH(name, PUT, width, COLOR, NEXT) \
-static u32 name(u32 count, u32 x) \
-{ \
+#define COLOR_ROWS_WITH(PUT, width, COLOR, NEXT) \
 	PIXEL value; \
 	LUMA_TYPE y; \
 	s32 b, g, r; \
@@ -185,9 +179,9 @@ static u32 name(u32 count, u32 x) \
 \
 	do \
 	{ \
-		b = data_578018[*FROM_U]; \
-		g = data_578818[*FROM_U] + data_578418[*FROM_V]; \
-		r = data_578c18[*FROM_V]; \
+		b = g_u_blue[*FROM_U]; \
+		g = g_u_green[*FROM_U] + g_v_green[*FROM_V]; \
+		r = g_v_red[*FROM_V]; \
 		y = LUMA(FROM); \
 		value = COLOR(y, b, g, r, ALPHA); \
 		PUT(TO, value) \
@@ -205,28 +199,18 @@ static u32 name(u32 count, u32 x) \
 			FROM_V++; \
 		} \
 	} while (--left); \
-	return at; \
-}
+	return at;
 
 #define NOTHING(alpha)
-#define COLOR_ROW(name, PUT, width) COLOR_ROW_WITH(name, PUT, width, COLOR, NOTHING)
-#define COLOR_ROWS(name, PUT, width) COLOR_ROWS_WITH(name, PUT, width, COLOR, NOTHING)
-#define COLOR_ROW_ONCE(name) COLOR_ROW_WITH(name, PUT, 1, COLOR_ONCE, NEXT_ALPHA)
-#define COLOR_ROWS_ONCE(name) COLOR_ROWS_WITH(name, PUT, 1, COLOR_ONCE, NEXT_ALPHA)
+#define COLOR_ROW(PUT, width) COLOR_ROW_WITH(PUT, width, COLOR, NOTHING)
+#define COLOR_ROWS(PUT, width) COLOR_ROWS_WITH(PUT, width, COLOR, NOTHING)
+#define COLOR_ROW_ONCE COLOR_ROW_WITH(PUT, 1, COLOR_ONCE, NEXT_ALPHA)
+#define COLOR_ROWS_ONCE COLOR_ROWS_WITH(PUT, 1, COLOR_ONCE, NEXT_ALPHA)
 
 // ---- what the player calls: a whole picture, or only the blocks of 16x16 that the mask names
 
-#define COPY_PICTURE(name, converter) \
-void __stdcall name(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height, \
-	u32 plane_width, u32 plane_height, void *alpha, u32 flags) \
-{ \
-	function_3e9c70(to, x, y, pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, &converter); \
-}
-
-#define COPY_BLOCKS(name, converter) \
-void __stdcall name(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y, \
-	u32 width, u32 height, u32 plane_width, u32 plane_height, void *alpha, u32 flags) \
-{ \
-	function_3ea0f0(to, x, y, pitch, mask, mask_pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, \
-		&converter); \
-}
+#define COPY_PICTURE(converter) \
+	convert_picture(to, x, y, pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, &converter);
+#define COPY_BLOCKS(converter) \
+	convert_blocks(to, x, y, pitch, mask, mask_pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, \
+		&converter);

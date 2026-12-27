@@ -106,9 +106,11 @@ a local array need `/O2 /QIf`: without `/QIf` our compiler aligns the stack (`an
 array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other Nelly files, so all of them may carry
 it).
 
-**bink** C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp` (3e0400,
-3e3120); its file-local functions take arguments in registers because all their callers are in the same file: `static` functions in the same
-source.
+**bink** C (`.c` files, no `xl.h`: include `bink_lib.h`, whose head explains the player and its words; `bink_bits.h` reads bit streams), plain
+`/O2`, plus `/QIfist` where a float becomes an integer by `fistp` (`movie.c`, `track_decoder.c`, `sound_output.c`). Its `static` functions take
+arguments in registers when all their callers are in the same source; therefore some files include others (`picture_decoder.c`, `convert.c`,
+`convert_all.c`), and `docs/files/bink.txt` says which functions must see each other. A function that stands in an included file is checked in
+both. The hand-written MMX code is in `.asm` files; `orig/` is a public FFT package and stays as it is.
 
 **d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b,
 3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. Its functions count when they match in the link
@@ -117,9 +119,10 @@ same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (regis
 `tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp` is part of the result (`palette.cpp` last).
 
 **libcmt** `/O1` without `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++
-classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread
-data, format strings), `crt_eh.h`, `crt_exception.h`. Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where
-that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`).
+classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (thread data, locks,
+errors), `crt_files.h` (streams, file handles), `crt_format.h`, `crt_float.h` (numbers and text), `crt_math.h`, `crt_eh.h` and
+`crt_exception.h` (exceptions). `docs/files/libcmt.txt` says which functions must not see each other. Its hand-written code is naked inline
+assembly, or an `.asm` file for `ml.exe` where that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`).
 
 **xpp** (4086c0..4117c0: USB host stack, host controller, input devices, memory units): `/O1 /Oi /Ob1`, C++, structures in `xpp_lib.h`. Only
 what is marked inline is inlined; the nodes of the device tree are a class with `__thiscall` members, almost everything else is `__stdcall`,

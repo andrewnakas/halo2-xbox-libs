@@ -1,0 +1,488 @@
+// Streams: reading, writing and their buffers. Begin with fread and fwrite. getc and putc work in the buffer by themselves and
+// call _filbuf and _flsbuf at its end.
+// @flags /O1
+#include "crt_files.h"
+
+#pragma intrinsic(memcpy)
+
+extern "C" extern char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
+
+// ---- blocks and lines
+
+// Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the
+// number of whole items.
+// @retail 0x3223e5
+extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FILE *stream)
+{
+	char *data = (char *)buffer;
+	unsigned int total, left, buffer_size, part, done;
+	int c;
+	if ((left = total = size * count) == 0)
+		return 0;
+	if (HAS_BUFFER(stream))
+		buffer_size = stream->_bufsiz;
+	else
+		buffer_size = BUFFER_SIZE;
+	while (left != 0)
+	{
+		if (HAS_BUFFER(stream) && stream->_cnt != 0)
+		{
+			part = left < (unsigned int)stream->_cnt ? left : stream->_cnt;
+			memcpy(data, stream->_ptr, part);
+			left -= part;
+			stream->_cnt -= part;
+			stream->_ptr += part;
+			data += part;
+		}
+		else if (left >= buffer_size)
+		{
+			part = buffer_size ? left - left % buffer_size : left;
+			done = _read(stream->_file, data, part);
+			if (done == 0)
+			{
+				stream->_flag |= _IOEOF;
+				return (total - left) / size;
+			}
+			else if (done == (unsigned int)-1)
+			{
+				stream->_flag |= _IOERR;
+				return (total - left) / size;
+			}
+			left -= done;
+			data += done;
+		}
+		else
+		{
+			if ((c = _filbuf(stream)) == EOF)
+				return (total - left) / size;
+			*data++ = (char)c;
+			left--;
+			buffer_size = stream->_bufsiz;
+		}
+	}
+	return count;
+}
+
+// Reads `count` items of `size` bytes. Returns how many whole ones there were; feof and ferror tell why it stopped.
+// @retail 0x3224dd
+extern "C" size_t __cdecl fread(void *buffer, size_t size, size_t count, FILE *stream)
+{
+	size_t result;
+	lock_stream(stream);
+	__try
+	{
+		result = _fread_lk(buffer, size, count, stream);
+	}
+	__finally
+	{
+		unlock_stream(stream);
+	}
+	return result;
+}
+
+// Writes `count` items of `size` bytes to a stream that the caller has locked. Large parts go past the buffer. Returns the
+// number of whole items.
+// @retail 0x3227a4
+extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t count, FILE *stream)
+{
+	const char *data = (const char *)buffer;
+	unsigned int total, left, buffer_size, part, done;
+	int c;
+	if ((left = total = size * count) == 0)
+		return 0;
+	if (HAS_BUFFER(stream))
+		buffer_size = stream->_bufsiz;
+	else
+		buffer_size = BUFFER_SIZE;
+	while (left != 0)
+	{
+		if (HAS_BIG_BUFFER(stream) && stream->_cnt != 0)
+		{
+			part = left < (unsigned int)stream->_cnt ? left : stream->_cnt;
+			memcpy(stream->_ptr, data, part);
+			left -= part;
+			stream->_cnt -= part;
+			stream->_ptr += part;
+			data += part;
+		}
+		else if (left >= buffer_size)
+		{
+			if (HAS_BIG_BUFFER(stream) && _flush(stream))
+				return (total - left) / size;
+			part = buffer_size ? left - left % buffer_size : left;
+			done = _write(stream->_file, data, part);
+			if (done == (unsigned int)-1)
+			{
+				stream->_flag |= _IOERR;
+				return (total - left) / size;
+			}
+			left -= done;
+			data += done;
+			if (done < part)
+			{
+				stream->_flag |= _IOERR;
+				return (total - left) / size;
+			}
+		}
+		else
+		{
+			c = *data;
+			if (_flsbuf(c, stream) == EOF)
+				return (total - left) / size;
+			data++;
+			left--;
+			buffer_size = stream->_bufsiz > 0 ? stream->_bufsiz : 1;
+		}
+	}
+	return count;
+}
+
+// Writes `count` items of `size` bytes. Returns how many whole ones were written.
+// @retail 0x3228bb
+extern "C" size_t __cdecl fwrite(const void *buffer, size_t size, size_t count, FILE *stream)
+{
+	size_t result;
+	lock_stream(stream);
+	__try
+	{
+		result = _fwrite_lk(buffer, size, count, stream);
+	}
+	__finally
+	{
+		unlock_stream(stream);
+	}
+	return result;
+}
+
+// Reads a line with its line feed, at most `count` - 1 characters, and ends it with 0. Returns `text`, or 0 if there was
+// nothing to read.
+// @retail 0x321b9f
+extern "C" char *__cdecl fgets(char *text, int count, FILE *file)
+{
+	char *end = text;
+	char *result = text;
+	FILE *stream;
+	int c;
+	if (count <= 0)
+		return 0;
+	stream = file;
+	lock_stream(stream);
+	__try
+	{
+		while (--count)
+		{
+			if ((c = getc(stream)) == EOF)
+			{
+				if (end == text)
+				{
+					result = 0;
+					goto done;
+				}
+				break;
+			}
+			if ((*end++ = (char)c) == '\n')
+				break;
+		}
+		*end = 0;
+done:	;
+	}
+	__finally
+	{
+		unlock_stream(stream);
+	}
+	return result;
+}
+
+// ---- single characters
+
+#pragma auto_inline(off)
+
+// getc from an empty buffer: fills it, gives the stream one first if it needs it. Returns the first character, or EOF at the
+// end of the file or on failure; the flags of the stream tell which.
+// The first buffer after fseek is a small one; then it gets its full size again.
+// @retail 0x325e51
+extern "C" int __cdecl _filbuf(FILE *stream)
+{
+	if (!IN_USE(stream) || (stream->_flag & _IOSTRG))
+		return EOF;
+	if (stream->_flag & _IOWRT)
+	{
+		stream->_flag |= _IOERR;
+		return EOF;
+	}
+	stream->_flag |= _IOREAD;
+	if (!HAS_BUFFER(stream))
+		_getbuf(stream);
+	else
+		stream->_ptr = stream->_base;
+	stream->_cnt = _read(stream->_file, stream->_base, stream->_bufsiz);
+	if (stream->_cnt == 0 || stream->_cnt == -1)
+	{
+		stream->_flag |= stream->_cnt ? _IOERR : _IOEOF;
+		stream->_cnt = 0;
+		return EOF;
+	}
+	if (!(stream->_flag & (_IOWRT | _IORW)) && (FILE_FLAGS(stream->_file) & (FILE_TEXT | FILE_AT_END)) == (FILE_TEXT | FILE_AT_END))
+		stream->_flag |= STREAM_ENDS_WITH_MARK;
+	if (stream->_bufsiz == SMALL_BUFFER_SIZE && (stream->_flag & _IOMYBUF) && !(stream->_flag & STREAM_CHOSEN_SIZE))
+		stream->_bufsiz = BUFFER_SIZE;
+	stream->_cnt--;
+	return *(unsigned char *)stream->_ptr++;
+}
+
+// putc into a full buffer, or into none: writes the buffer, gives the stream one if it needs it, and puts `c` in. Returns `c`,
+// or EOF on failure.
+// @retail 0x322fb1
+extern "C" int __cdecl _flsbuf(int c, FILE *stream)
+{
+	int file = stream->_file;
+	int size, written;
+	if (!(stream->_flag & (_IOWRT | _IORW)) || (stream->_flag & _IOSTRG))
+	{
+		stream->_flag |= _IOERR;
+		return EOF;
+	}
+	if (stream->_flag & _IOREAD)
+	{
+		stream->_cnt = 0;
+		if (stream->_flag & _IOEOF)
+		{
+			stream->_ptr = stream->_base;
+			stream->_flag &= ~_IOREAD;
+		}
+		else
+		{
+			stream->_flag |= _IOERR;
+			return EOF;
+		}
+	}
+	stream->_flag |= _IOWRT;
+	stream->_flag &= ~_IOEOF;
+	written = size = stream->_cnt = 0;
+	if (!HAS_BUFFER(stream))
+	{
+		if (!((stream == stdout || stream == stderr) && _isatty(file)))
+			_getbuf(stream);
+	}
+	if (HAS_BIG_BUFFER(stream))
+	{
+		size = stream->_ptr - stream->_base;
+		stream->_ptr = stream->_base + 1;
+		stream->_cnt = stream->_bufsiz - 1;
+		if (size > 0)
+			written = _write(file, stream->_base, size);
+		else if (FILE_FLAGS(file) & FILE_APPEND)
+			_lseek(file, 0, SEEK_END);
+		*stream->_base = (char)c;
+	}
+	else
+	{
+		size = 1;
+		written = _write(file, &c, size);
+	}
+	if (written != size)
+	{
+		stream->_flag |= _IOERR;
+		return EOF;
+	}
+	return c & 0xff;
+}
+
+// The same as _flsbuf for a wide character. Returns it, or WEOF on failure.
+// @retail 0x326391
+extern "C" int __cdecl _flswbuf(int c, FILE *stream)
+{
+	int file = stream->_file;
+	int size, written;
+	if (!(stream->_flag & (_IOWRT | _IORW)) || (stream->_flag & _IOSTRG))
+	{
+		stream->_flag |= _IOERR;
+		return WEOF;
+	}
+	if (stream->_flag & _IOREAD)
+	{
+		stream->_cnt = 0;
+		if (stream->_flag & _IOEOF)
+		{
+			stream->_ptr = stream->_base;
+			stream->_flag &= ~_IOREAD;
+		}
+		else
+		{
+			stream->_flag |= _IOERR;
+			return WEOF;
+		}
+	}
+	stream->_flag |= _IOWRT;
+	stream->_flag &= ~_IOEOF;
+	written = size = stream->_cnt = 0;
+	if (!HAS_BUFFER(stream))
+	{
+		if (!((stream == stdout || stream == stderr) && _isatty(file)))
+			_getbuf(stream);
+	}
+	if (HAS_BIG_BUFFER(stream))
+	{
+		size = stream->_ptr - stream->_base;
+		stream->_ptr = stream->_base + sizeof(wchar_t);
+		stream->_cnt = stream->_bufsiz - sizeof(wchar_t);
+		if (size > 0)
+			written = _write(file, stream->_base, size);
+		else if (FILE_FLAGS(file) & FILE_APPEND)
+			_lseek(file, 0, SEEK_END);
+		*(wchar_t *)stream->_base = (wchar_t)c;
+	}
+	else
+	{
+		wchar_t text[2];
+		text[0] = (wchar_t)c;
+		size = sizeof(wchar_t);
+		written = _write(file, text, size);
+	}
+	if (written != size)
+	{
+		stream->_flag |= _IOERR;
+		return WEOF;
+	}
+	return c & 0xffff;
+}
+
+// Writes a wide character to a stream that the caller has locked: into a text file as the bytes of a multibyte character, else
+// as it is. Returns it, or WEOF on failure.
+// @retail 0x321e34
+extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
+{
+	if (!(stream->_flag & _IOSTRG))
+	{
+		if (FILE_FLAGS(stream->_file) & FILE_TEXT)
+		{
+			char bytes[5];
+			int size = wctomb(bytes, c);
+			if (size == -1)
+			{
+				*_errno() = EILSEQ;
+				return WEOF;
+			}
+			for (int i = 0; i < size; i++)
+				if (putc(bytes[i], stream) == EOF)
+					return WEOF;
+			return c;
+		}
+	}
+	if ((stream->_cnt -= sizeof(wchar_t)) >= 0)
+		return *(*(wchar_t **)&stream->_ptr)++ = c;
+	return (wchar_t)_flswbuf(c, stream);
+}
+
+// Puts a character back into a stream that the caller has locked. In memory it must be the one that stands there. Returns it,
+// or EOF if there is no room or the stream is not for reading.
+// @retail 0x3262c0
+extern "C" int __cdecl _ungetc_lk(int c, FILE *stream)
+{
+	if (c == EOF || !((stream->_flag & _IOREAD) || ((stream->_flag & _IORW) && !(stream->_flag & _IOWRT))))
+		return EOF;
+	if (stream->_base == 0)
+		_getbuf(stream);
+	if (stream->_ptr == stream->_base)
+	{
+		if (stream->_cnt)
+			return EOF;
+		stream->_ptr++;
+	}
+	if (stream->_flag & _IOSTRG)
+	{
+		if (*--stream->_ptr != (char)c)
+		{
+			++stream->_ptr;
+			return EOF;
+		}
+	}
+	else
+		*--stream->_ptr = (char)c;
+	stream->_cnt++;
+	stream->_flag &= ~_IOEOF;
+	stream->_flag |= _IOREAD;
+	return c & 0xff;
+}
+
+// ---- buffers
+
+// Gives a stream a buffer of 4096 bytes, or the two bytes inside the stream if there is no memory.
+// @retail 0x3264e4
+extern "C" void __cdecl _getbuf(FILE *stream)
+{
+	g_stream_changes++;
+	if ((stream->_base = (char *)malloc(BUFFER_SIZE)) != 0)
+	{
+		stream->_flag |= _IOMYBUF;
+		stream->_bufsiz = BUFFER_SIZE;
+	}
+	else
+	{
+		stream->_flag |= _IONBF;
+		stream->_base = (char *)&stream->_charbuf;
+		stream->_bufsiz = 2;
+	}
+	stream->_ptr = stream->_base;
+	stream->_cnt = 0;
+}
+
+// Gives the buffer of a stream back, if the library made it.
+// @retail 0x32604e
+extern "C" void __cdecl _freebuf(FILE *stream)
+{
+	if (IN_USE(stream) && (stream->_flag & _IOMYBUF))
+	{
+		free(stream->_base);
+		stream->_flag &= ~(_IOMYBUF | STREAM_CHOSEN_SIZE);
+		stream->_base = stream->_ptr = 0;
+		stream->_cnt = 0;
+	}
+}
+
+// Gives stdout or stderr a buffer for one call of printf, if it is the console and has none. Returns 1 if it did; then _ftbuf
+// must follow.
+// @retail 0x324e4a
+extern "C" int __cdecl _stbuf(FILE *stream)
+{
+	int index;
+	if (!_isatty(stream->_file))
+		return 0;
+	if (stream == stdout)
+		index = 0;
+	else if (stream == stderr)
+		index = 1;
+	else
+		return 0;
+	g_stream_changes++;
+	if (HAS_BUFFER(stream))
+		return 0;
+	if (g_console_buffers[index] == 0 && (g_console_buffers[index] = (char *)malloc(BUFFER_SIZE)) == 0)
+	{
+		stream->_ptr = stream->_base = (char *)&stream->_charbuf;
+		stream->_cnt = stream->_bufsiz = 2;
+	}
+	else
+	{
+		stream->_ptr = stream->_base = g_console_buffers[index];
+		stream->_cnt = stream->_bufsiz = BUFFER_SIZE;
+	}
+	stream->_flag |= _IOWRT | STREAM_LENT_BUFFER | STREAM_PRINTF_BUFFER;
+	return 1;
+}
+
+// Ends what _stbuf began, if `buffered` (its result) is not 0: writes the buffer and takes it away again.
+// @retail 0x324ed2
+extern "C" void __cdecl _ftbuf(int buffered, FILE *stream)
+{
+	if (buffered)
+	{
+		if (stream->_flag & STREAM_PRINTF_BUFFER)
+		{
+			_flush(stream);
+			stream->_flag &= ~(STREAM_LENT_BUFFER | STREAM_PRINTF_BUFFER);
+			stream->_bufsiz = 0;
+			stream->_base = stream->_ptr = 0;
+		}
+	}
+}

@@ -51,7 +51,7 @@
 - `and r, K; je` in front of a compare chain that skips everything = the switch has a `case 0:` with a statement without effect (`result |= 0;`); an empty `case 0: break;` disappears (32116c).
 - A call that never returns stands at the end of the code, behind the returns = `switch (x) { case K: stop(); default: return 0; }`; with `if` it stays in line (322ca3).
 - A derived destructor called instead of inlined, though it is one store and a jump: the file has `/GX`; constructors declared `throw()` then keep functions free of an EH frame (3202df, 32031e).
-- `call f` followed by more code where ours ends in `jmp f`: f only throws, and our compiler saw it in the same file; use a second file (3202bb).
+- `call f` followed by more code where ours ends in `jmp f`: f only throws, and our compiler saw it in the same file; use a second file (3202bb: `heap.cpp` and `exception_objects.cpp` of libcmt).
 - Every parameter reloaded before each use (`mov eax,[ebp+8]; mov eax,[eax+4]`), but short `/Os` forms = `#pragma optimize("g", off)` around the function (3221cb, 322104).
 - A filter in `__except` that copies `[ebp-14]` from local to local = a `__forceinline` filter function (322cd2).
 - A callback called with ecx = object: a pointer to member of a `struct __single_inheritance x;`, `((x *)p->*callback)()` (322d01).

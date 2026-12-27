@@ -90,7 +90,7 @@ void __stdcall XcSHAUpdate_2d6f8a(void *sha, const void *data, dword size);
 void __stdcall XcSHAFinal_2d6f84(void *sha, void *digest);
 void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *, dword, const void *, dword, void *digest);
 long __stdcall ExQueryNonVolatileSetting_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);
-long __cdecl function_32173b(const char *);                                                                               // text to number
+extern "C" int __cdecl atoi(const char *);                                                                                 // text to number
 void __stdcall get_system_time_3303f3(void *time);                                                                               // the time of the kernel
 dword __stdcall GetTickCount();                                                                                        // milliseconds since the start
 void __stdcall function_36d1e8(void *cipher, dword size, void *data);                                                     // RC4

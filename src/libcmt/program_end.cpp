@@ -1,0 +1,209 @@
+// The end of the program: the exit list (atexit), the way out, and the texts of fatal errors. Begin with exit_program;
+// _amsg_exit is for errors.
+// @flags /O1
+#include "crt_lib.h"
+
+struct s_fatal_message { unsigned int number; const char *text; };
+
+enum
+{
+	FATAL_MESSAGES = 19,
+	EXIT_LIST_SIZE = 32,          // functions, at the start
+	EXIT_LIST_GROWTH = 0x800,     // bytes, at most
+	EXIT_LIST_SMALL_GROWTH = 0x10
+};
+
+// Calls the functions of a table, up to but not including `end`; empty places are left out.
+__forceinline void run_functions(exit_function *next, exit_function *end)
+{
+	while (next < end)
+	{
+		if (*next != 0)
+			(**next)();
+		next++;
+	}
+}
+
+#pragma auto_inline(off)
+
+extern "C"
+{
+	__declspec(dllimport) void __stdcall KeBugCheck(unsigned long);
+	void __cdecl _NMSG_WRITE(unsigned int);
+	void __cdecl _FF_MSGBANNER();
+	void __cdecl exit_program(int quick, int go_on);
+	extern int g_program_ends;
+	extern exit_function g_c_terminators[], g_c_terminators_end[];
+	extern exit_function g_last_terminators[], g_last_terminators_end[];
+	extern void (__cdecl *g_purecall_handler)();
+	extern void (__cdecl *g_message_hook)();
+	extern void (__cdecl *g_fatal_exit)(int code);
+	extern s_fatal_message g_fatal_messages[FATAL_MESSAGES];
+}
+
+// ---- the exit list
+
+// Appends a function to the exit list. A full list grows to twice its size, by 2048 bytes at most, or by 16 bytes if there is
+// not enough memory for that. Returns 0 if there is none at all.
+// @retail 0x320ed4
+static _onexit_t add_exit_function(_onexit_t function)
+{
+	exit_function *grown;
+	size_t size = _msize(g_exit_functions);
+	if (size < (char *)g_exit_functions_end - (char *)g_exit_functions + sizeof(exit_function))
+	{
+		grown = (exit_function *)realloc(g_exit_functions, size + (size < EXIT_LIST_GROWTH ? size : EXIT_LIST_GROWTH));
+		if (grown == 0)
+		{
+			grown = (exit_function *)realloc(g_exit_functions, size + EXIT_LIST_SMALL_GROWTH);
+			if (grown == 0)
+				return 0;
+		}
+		g_exit_functions_end = grown + (g_exit_functions_end - g_exit_functions);
+		g_exit_functions = grown;
+	}
+	*g_exit_functions_end++ = (exit_function)function;
+	return function;
+}
+
+// Makes the exit list with room for 32 functions. Returns 0, or the number of a fatal message.
+// @retail 0x320f54
+extern "C" int __cdecl __onexitinit()
+{
+	g_exit_functions = (exit_function *)malloc(EXIT_LIST_SIZE * sizeof(exit_function));
+	if (g_exit_functions == 0)
+		return MESSAGE_NO_EXIT_LIST;
+	*g_exit_functions = 0;
+	g_exit_functions_end = g_exit_functions;
+	return 0;
+}
+
+// Adds a function that is called when the program ends. Returns it, or 0 on failure.
+// @retail 0x320f7c
+extern "C" _onexit_t __cdecl _onexit(_onexit_t function)
+{
+	_onexit_t result;
+	lock_exit_list();
+	__try
+	{
+		result = add_exit_function(function);
+	}
+	__finally
+	{
+		unlock_exit_list();
+	}
+	return result;
+}
+
+// The same with the result of the C standard: 0, or -1 on failure.
+// @retail 0x320fb4
+extern "C" int __cdecl atexit(exit_function function)
+{
+	return _onexit((_onexit_t)function) == 0 ? -1 : 0;
+}
+
+// Takes the lock of the exit list.
+// @retail 0x3242d6
+void lock_exit_list()
+{
+	_lock(LOCK_EXIT_LIST);
+}
+
+// Releases the lock of the exit list.
+// @retail 0x3242df
+void unlock_exit_list()
+{
+	_unlock(LOCK_EXIT_LIST);
+}
+
+// ---- the way out
+
+// Ends the program: calls the exit list, last entry first, and the terminators, and stops the console. `quick` leaves out all
+// but the last terminators; with `go_on` it returns.
+// @retail 0x3242e8
+extern "C" void __cdecl exit_program(int quick, int go_on)
+{
+	_lock(LOCK_EXIT_LIST);
+	__try
+	{
+		g_program_ends = 1;
+		g_exit_returns = (char)go_on;
+		if (!quick)
+		{
+			if (g_exit_functions != 0)
+			{
+				while (--g_exit_functions_end >= g_exit_functions)
+					if (*g_exit_functions_end != 0)
+						(**g_exit_functions_end)();
+			}
+			run_functions(g_c_terminators, g_c_terminators_end);
+		}
+		run_functions(g_last_terminators, g_last_terminators_end);
+	}
+	__finally
+	{
+		if (go_on)
+			_unlock(LOCK_EXIT_LIST);
+	}
+	if (!go_on)
+		KeBugCheck(0);
+}
+
+// Ends the program at once. g_fatal_exit points here too; the exit code that its callers push is ignored.
+// @retail 0x3243ac
+extern "C" void __cdecl __buffer_overrun()
+{
+	exit_program(1, 0);
+}
+
+// ---- fatal errors
+
+#pragma warning(disable: 4716)      // no return value: _purecall does not come back
+
+// Stands in the virtual tables of abstract classes for functions without a body: calls the program's handler, if there is one,
+// and ends the program.
+// @retail 0x32131e
+extern "C" int __cdecl _purecall()
+{
+	if (g_purecall_handler != 0)
+		g_purecall_handler();
+	_amsg_exit(MESSAGE_PURE_CALL);
+}
+
+// Prints the text of a fatal error for the debugger and ends the program.
+// @retail 0x324c75
+extern "C" void __cdecl _amsg_exit(int message)
+{
+	_FF_MSGBANNER();
+	_NMSG_WRITE(message);
+	g_fatal_exit(255);            // __buffer_overrun, which ignores the code
+}
+
+// Prints the text of a fatal message for the debugger; a number without a text prints nothing.
+// @retail 0x328235
+extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
+{
+	unsigned int i;
+	for (i = 0; i < FATAL_MESSAGES; i++)
+		if (number == g_fatal_messages[i].number)
+			break;
+	if (number == g_fatal_messages[i].number)           // for an unknown number it looks behind the table, as in the original
+		OutputDebugStringA(g_fatal_messages[i].text);
+}
+
+// Prints what stands in front of such a text.
+// @retail 0x328261
+extern "C" void __cdecl _FF_MSGBANNER()
+{
+	_NMSG_WRITE(MESSAGE_LINE_END);
+	if (g_message_hook != 0)
+		g_message_hook();
+	_NMSG_WRITE(MESSAGE_RUNTIME_ERROR);
+}
+
+// Ends the program: printf or scanf needs floating point numbers, but the conversions are not linked in.
+// @retail 0x3293e7
+void __cdecl float_not_loaded()
+{
+	_amsg_exit(MESSAGE_NO_FLOAT);
+}
