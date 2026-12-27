@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """words: gives names and comments to functions, data and record fields everywhere at once.
   words.py apply FILE [LIBRARY]   apply a word list (docs/words/<library>.txt); fields are looked for in src/<LIBRARY>
-  words.py stat [LIBRARY..]       how much of each library has names and comments
+  words.py stat [LIBRARY..]       how much of each library has names and comments (a line `// @retail` alone is no comment)
 
-A word list has one entry a line, '#' starts a remark:
+A word list has one entry a line; a line that begins with '#' is a remark:
   408940 start_memory_units | One sentence that says what the function does.
+  3808e1 c_voice::set_volume | A method may have its class in front: then methods of several classes can have the same name.
   s_need.field_2 interfaces | what the field is
 A function gets its plain name and a line `// @retail 0x408940` above its definition; a global becomes g_<name> with a row in
 config/globals.csv. Both are the form of halo2-decompiled, and the referee takes the addresses from there.
-A field is renamed in its record; then the compiler says which uses no longer fit (error C2039), so only uses of that record change.
+A field is renamed in its record; then the compiler says in which lines the old name is unknown now: for this record or one derived from
+it (C2039), or for a bare name (C2065, a method that uses its own field). Each use there is changed alone and kept only if the compiler then
+has one complaint less. What it cannot settle that way is printed and left to you.
 Check afterwards with `xl.py lib src/<library>` and, for names other libraries use, `xl.py all`.
 """
-import concurrent.futures as cf, glob, os, re, sys, tempfile
+import collections, concurrent.futures as cf, glob, os, re, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cc, image as xbe
 ROOT = cc.ROOT
@@ -28,20 +31,20 @@ def tree():
 
 
 def parse(path):
-    funcs, fields = {}, []
+    entries, fields = {}, []        # entries: functions and globals by address
     for n, l in enumerate(rd(path).splitlines(), 1):
-        l = l.split('#')[0].strip() if l.lstrip().startswith('#') else l.strip()
-        if not l:
+        l = l.strip()
+        if not l or l.startswith('#'):
             continue
         head, _, note = l.partition('|')
         w = head.split()
         if len(w) != 2:
             sys.exit(f'{path}:{n}: {l}')
         if re.fullmatch(r'[0-9a-f]{6}', w[0]):
-            funcs[w[0]] = (w[1], note.strip())
+            entries[w[0]] = (w[1], note.strip())
         else:
             fields.append((*w[0].split('.'), w[1], note.strip()))
-    return funcs, fields
+    return entries, fields
 
 
 DEF = r'^(?=[A-Za-z_])(?!return|else|extern (?!"C")|typedef)[^;\n#=]*\b(?:\w+::)?%s\([^;]*?\)[^;{]*?\{'
@@ -49,12 +52,11 @@ DEF = r'^(?=[A-Za-z_])(?!return|else|extern (?!"C")|typedef)[^;\n#=]*\b(?:\w+::)
 
 def apply(path, lib):
     funcs, fields = parse(path)
-    new = {}
-    for a, (name, _) in funcs.items():
-        new[a] = name if name == '-' else name if int(a, 16) in xbe.ROWS else 'g_' + name
-    twice = {n for n in new.values() if n != '-' and list(new.values()).count(n) > 1}
+    full = {a: name if name == '-' or int(a, 16) in xbe.ROWS else 'g_' + name for a, (name, _) in funcs.items()}
+    twice = {n for n, k in collections.Counter(full.values()).items() if n != '-' and k > 1}
     if twice:
         sys.exit(f'two addresses with one name: {sorted(twice)}')
+    new = {a: n.split('::')[-1] for a, n in full.items()}   # in the source the class stands in front already
     globals_file = ROOT + '/config/globals.csv'
     rows = dict(l.split(',', 1) for l in rd(globals_file).splitlines()[1:]) if os.path.exists(globals_file) else {}
     rows.update({a: f'{n},{funcs[a][1].replace(",", ";")}' for a, n in new.items() if n.startswith('g_')})
@@ -128,9 +130,19 @@ def compile_all(files):
         return list(ex.map(one, files))
 
 
+def derived(rec, files):
+    """the record and those that are derived from it"""
+    pairs = [m for p in files for m in re.findall(r'^(?:struct|class)\s+(\w+)\s*:\s*(?:public\s+)?(\w+)', rd(p), re.M)]
+    out = {rec}
+    while more := {a for a, b in pairs if b in out} - out:
+        out |= more
+    return out
+
+
 def field(lib, rec, old, name, note):
     srcs = sorted(p for p in glob.glob(f'{ROOT}/src/{lib}/*') if p.endswith(('.c', '.cpp')))
     heads = [p for p in glob.glob(f'{ROOT}/include/*.h')]
+    records = derived(rec, heads + srcs)
     done = False
     for p in heads + srcs:
         t = rd(p)
@@ -141,7 +153,7 @@ def field(lib, rec, old, name, note):
         b2, k = re.subn(r'(?<![\w.>])%s\b(?=\s*[;\[:,])' % old, name, body, count=1)
         if not k:
             continue
-        if note:
+        if note and not re.search(r'\b%s\b[^\n]*\}' % name, b2 + '}'):   # a record on one line has no room for it
             b2 = re.sub(r'^(.*?\b%s\b[^;\n]*;)[ \t]*(//[ \t]*(0x[0-9a-f]+)?[^\n]*)?$' % name,
                         lambda m: (m[1].ljust(33) if '\t' not in m[1] else m[1].ljust(31)) + '// ' + (m[3] + ': ' if m[3] else '') + note, b2, count=1, flags=re.M)
         wr(p, t[:r[0]] + b2 + t[r[1]:])
@@ -149,34 +161,51 @@ def field(lib, rec, old, name, note):
     if not done:
         print(f'no such field: {rec}.{old}')
         return
-    todo = srcs
-    for _ in range(12):
-        hits, other = {}, set()
-        for p, msg in compile_all(todo):
-            for l in msg.splitlines():
-                m = re.match(r"(.*?)\((\d+)\) : error C(\d+): '(\w+)' : (?:is not a member of '(?:\w+::)?(\w+)|undeclared)", l)
-                if m and m[4] == old and (m[3] == '2065' or m[5] == rec or m[3] == '2039'):
-                    f = p if os.path.basename(p) == os.path.basename(m[1].replace('\\', '/')) else f'{ROOT}/include/' + os.path.basename(m[1].replace('\\', '/'))
-                    hits.setdefault(f, set()).add(int(m[2]))
-                elif ' error C' in l:
-                    other.add(l)
-        if not hits:
-            for l in sorted(other):
+    path = lambda p, name: p if os.path.basename(p) == os.path.basename(name) else f'{ROOT}/include/' + os.path.basename(name)
+
+    def errors(p, msg):
+        """uses of the old name that no longer fit: (file, line); and all other errors"""
+        hits, other = [], []
+        for l in msg.splitlines():
+            m = re.match(r"(.*?)\((\d+)\) : error C(\d+): '(\w+)' : (?:is not a member of '(?:\w+::)?(\w+)|undeclared)", l)
+            if m and m[4] == old and (m[3] == '2065' or m[5] in records):
+                hits.append((path(p, m[1].replace('\\', '/')), int(m[2])))
+            elif ' error C' in l:
+                other.append(l)
+        return hits, other
+
+    todo, word = srcs, re.compile(r'\b%s\b' % old)
+    for _ in range(200):
+        found = {}   # file: (source that shows it, first line)
+        rest = set()
+        messages = dict(compile_all(todo))
+        for p, msg in messages.items():
+            hits, other = errors(p, msg)
+            rest.update(other)
+            for f, n in hits:
+                found.setdefault(f, (p, n, len(hits), len(other)))
+        if not found:
+            for l in sorted(rest):
                 print('  ', l)
             return
-        for f, lines in hits.items():
-            L = rd(f).split('\n')
-            for n in lines:
-                # a statement may have begun on an earlier line
-                for k in range(n - 1, max(n - 6, -1), -1):
-                    x, c = re.subn(r'\b%s\b' % old, name, L[k])
-                    if c:
-                        if c > 1:
-                            print(f'   {os.path.basename(f)}:{k + 1}: {c} uses changed, look: {x.strip()}')
-                        L[k] = x
-                        break
-            wr(f, '\n'.join(L))
-        todo = srcs if any('/include/' in f for f in hits) else sorted(hits)
+        for f, (p, n, before, others) in found.items():
+            text = rd(f)
+            starts = [0] + [m.end() for m in re.finditer('\n', text)]
+            # the compiler names the line where a statement ends or begins; which use it means only a trial can tell
+            bare = f"'{old}' : undeclared" in messages[p]
+            near = [m.span() for m in word.finditer(text, starts[max(n - 6, 0)], starts[n] if n < len(starts) else len(text))][::-1]
+            for i, j in near:
+                wr(f, text[:i] + name + text[j:])
+                hits, other = errors(p, compile_all([p])[0][1])
+                if len(hits) < before and len(other) <= others or not hits and not other:
+                    break
+                if len(hits) == before and bare and not any(f"'{name}'" in l for l in other):   # one message for all bare uses of a function
+                    break
+            else:
+                wr(f, text)
+                print(f'{rec}.{old}: {os.path.basename(f)}:{n} is left to you')
+                return
+        todo = srcs if any('/include/' in f for f in found) else sorted(found)
     print(f'{rec}.{old}: not finished')
 
 
@@ -186,19 +215,22 @@ def stat(libs):
         lib = os.path.basename(d)
         if libs and lib not in libs:
             continue
-        F = L = N = C = X = K = 0
+        files = lines = functions = numbered = commented = field_uses = 0
         for p in tree():
             if f'/src/{lib}/' not in p:
                 continue
             t = rd(p).replace('\r', '')
-            K += 1
-            L += t.count('\n')
-            X += len(re.findall(r'\b(?:field|unknown)_[0-9a-f]+\b', t))
+            files += 1
+            lines += t.count('\n')
+            field_uses += len(re.findall(r'\b(?:field|unknown)_[0-9a-f]+\b', t))
             for m in re.finditer(r'^(?=[A-Za-z_])(?!return|else|typedef|struct|union|class|enum)[^;\n#=]*?\b(~?\w+)\([^;{}]*\)[^;{}]*\n\{', t, re.M):
-                F += 1
-                N += bool(re.match(r'(function|sub)_[0-9a-f]+$', m[1]))
-                C += t[:m.start()].rstrip(' ').split('\n')[-2:][0].startswith('//') if m.start() else 0
-        print(f'{lib:14}{K:6}{L:8}{F:10}{N:10}{C:10}{X:9}')
+                functions += 1
+                numbered += bool(re.match(r'(function|sub)_[0-9a-f]+$', m[1]))
+                before = t[:m.start()].split('\n')[:-1]
+                while before and re.match(r'// @\w+ ', before[-1]):
+                    before.pop()
+                commented += bool(before) and before[-1].startswith('//')
+        print(f'{lib:14}{files:6}{lines:8}{functions:10}{numbered:10}{commented:10}{field_uses:9}')
 
 
 if __name__ == '__main__':
