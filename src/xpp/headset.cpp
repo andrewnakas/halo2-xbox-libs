@@ -61,6 +61,7 @@ extern const s_voice_rate g_voice_rates[k_rate_count];
 void __stdcall sound_packet_begin(const s_media_packet *packet);
 void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
 
+// Adds one to a number that several threads or interrupts change, in one step; returns the new number.
 inline long increment(long *number)
 {
 	__asm
@@ -118,6 +119,7 @@ CHECK_SIZE(s_isochronous_result, 0x18);
 struct s_wave_format { word format; word channels; dword samples_per_second; };
 CHECK_SIZE(s_wave_format, 0x8);
 
+// Takes one off in the same way; returns the new number.
 inline long decrement(long *number)
 {
 	__asm

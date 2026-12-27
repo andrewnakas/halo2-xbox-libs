@@ -10,6 +10,7 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
+// Returns the interval with this number.
 __forceinline s_interval *at(s_interval *intervals, byte index)
 {
 	return &intervals[index];

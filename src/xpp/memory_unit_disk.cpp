@@ -10,6 +10,7 @@
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
+// Exchanges the two bytes of a word.
 __forceinline word swap_word(word value)
 {
 	word swapped;

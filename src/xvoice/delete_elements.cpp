@@ -7,6 +7,7 @@
 struct s_element { ~s_element(); dword value; };
 CHECK_SIZE(s_element, 0x4);
 
+// Frees an array of elements, with the destructor of each.
 void delete_elements(s_element *elements)
 {
 	delete[] elements;

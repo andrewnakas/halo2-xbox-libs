@@ -44,6 +44,7 @@ void __stdcall system_shuts_down(HAL_SHUTDOWN_REGISTRATION *registration);
 BOOLEAN __stdcall chip_interrupt_routine(KINTERRUPT *, void *stack);
 void __stdcall chip_routine(KDPC *, void *stack, void *, void *);
 
+// Returns the first packet of a list, 0 if the list is empty.
 __forceinline s_packet *first_packet(const s_packet_list *list)
 {
 	return list->head;

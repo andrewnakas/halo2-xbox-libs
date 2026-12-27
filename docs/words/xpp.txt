@@ -71,9 +71,9 @@
 409e29 memory_unit_unmount | Unmounts the unit at a port and slot: closes its endpoints, waits for that and frees it.
 409e96 memory_unit_mount | Mounts the memory unit at a port and slot: takes a unit for it, opens its endpoints and writes the name of the unit's device object into the caller's buffer, which must have room for 13 characters.
 40a04a memory_unit_init_driver | Enters the requests that memory units do not support into the table of the driver object; the supported ones stand in it from the start.
-40b0d2 get_parent
-40b0e9 get_child
-40b100 get_sibling
+40b0d2 get_parent | Returns the node above this one: the hub or the device that it belongs to.
+40b0e9 get_child | Returns the first node below this one.
+40b100 get_sibling | Returns the next node with the same parent.
 40b656 memory_unit_swap_dword | The bytes of a dword in reverse order; SCSI sends the high byte first.
 40b710 memory_unit_start_next_partial_write | Goes on with the next write that needs the shared block, by calling its transfer.done as if a step of it had gone well.
 40b72c memory_unit_mark_corrupt | Writes a mark into each sector of a transfer that could not be read, so that a later read knows it (memory_unit_read_done).

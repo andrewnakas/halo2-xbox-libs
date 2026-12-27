@@ -10,60 +10,70 @@
 
 // ---- the public entries. Their methods stand further down, or in socket_options.cpp and socket_select.cpp
 
+// Makes a socket for a stream or for datagrams.
 // @retail 0x3cd188
 dword __stdcall socket(long family, long type, long protocol)
 {
 	return g_network_stack->call_socket(family, type, protocol);
 }
 
+// Closes a socket. A connected stream may still send what waits, see SO_LINGER.
 // @retail 0x3cd193
 long __stdcall closesocket(dword handle)
 {
 	return g_network_stack->call_closesocket(handle);
 }
 
+// Closes one or both directions of a socket: SD_RECEIVE, SD_SEND, anything else for both.
 // @retail 0x3cd19e
 long __stdcall shutdown(dword handle, long how)
 {
 	return g_network_stack->call_shutdown(handle, how);
 }
 
+// Tells how much can be read (FIONREAD), or sets whether calls wait (FIONBIO).
 // @retail 0x3cd1a9
 long __stdcall ioctlsocket(dword handle, long command, dword *argument)
 {
 	return g_network_stack->call_ioctlsocket(handle, command, argument);
 }
 
+// Sets an option of a socket.
 // @retail 0x3cd1b4
 long __stdcall setsockopt(dword handle, long level, long option, const char *value, long size)
 {
 	return g_network_stack->call_setsockopt(handle, level, option, value, size);
 }
 
+// Gives an option of a socket; `size` is the room for it and becomes its size.
 // @retail 0x3cd1c3
 long __stdcall getsockopt(dword handle, long level, long option, char *value, long *size)
 {
 	return g_network_stack->call_getsockopt(handle, level, option, value, size);
 }
 
+// Gives a socket its port, or any free one for 0. The address has to be 0.
 // @retail 0x3cd1d2
 long __stdcall bind(dword handle, const s_address *address, long size)
 {
 	return g_network_stack->call_bind(handle, address, size);
 }
 
+// Connects a stream, or sets the address of the other side for datagrams.
 // @retail 0x3cd1dd
 long __stdcall connect(dword handle, const s_address *address, long size)
 {
 	return g_network_stack->call_connect(handle, address, size);
 }
 
+// Waits until a socket of the three sets has an event; the sets then hold only those that have one.
 // @retail 0x3cd1e8
 long __stdcall select(long count, s_fd_set *read, s_fd_set *write, s_fd_set *except, const long *timeout)
 {
 	return g_network_stack->call_select(count, read, write, except, timeout);
 }
 
+// Gives the result of an overlapped request, and waits for it if `wait` is set.
 // @retail 0x3cd1f7
 long __stdcall WSAGetOverlappedResult(dword handle, s_overlapped *overlapped, dword *bytes, long wait, dword *flags)
 {
@@ -77,48 +87,56 @@ long __stdcall cancel_socket_requests(dword handle)
 	return g_network_stack->call_cancel_requests(handle);
 }
 
+// Receives into one buffer; 0 if a stream has ended.
 // @retail 0x3cd211
 long __stdcall recv(dword handle, char *data, dword size, dword flags)
 {
 	return g_network_stack->call_recv(handle, data, size, flags);
 }
 
+// Receives into several buffers, if wanted as an overlapped request.
 // @retail 0x3cd21c
 long __stdcall WSARecv(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_overlapped *overlapped, void *completion)
 {
 	return g_network_stack->call_wsa_recv(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
+// Receives into one buffer and tells the address of the sender.
 // @retail 0x3cd22b
 long __stdcall recvfrom(dword handle, char *data, dword size, dword flags, s_address *address, long *address_size)
 {
 	return g_network_stack->call_recvfrom(handle, data, size, flags, address, address_size);
 }
 
+// Sends one buffer.
 // @retail 0x3cd23a
 long __stdcall send(dword handle, const char *data, dword size, dword flags)
 {
 	return g_network_stack->call_send(handle, data, size, flags);
 }
 
+// Sends several buffers, if wanted as an overlapped request.
 // @retail 0x3cd245
 long __stdcall WSASend(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, s_overlapped *overlapped, void *completion)
 {
 	return g_network_stack->call_wsa_send(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
+// Sends one buffer to an address.
 // @retail 0x3cd254
 long __stdcall sendto(dword handle, char *data, dword size, dword flags, const s_address *address, long address_size)
 {
 	return g_network_stack->call_sendto(handle, data, size, flags, address, address_size);
 }
 
+// Sends several buffers to an address, if wanted as an overlapped request.
 // @retail 0x3cd263
 long __stdcall WSASendTo(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_address *address, long size, s_overlapped *overlapped, void *completion)
 {
 	return g_network_stack->call_wsa_send_to(handle, buffers, count, bytes, flags, address, size, overlapped, completion);
 }
 
+// Returns the error of the last call that failed in this thread. It is the same number as that of GetLastError.
 // @retail 0x3cd718
 dword __stdcall WSAGetLastError()
 {
@@ -213,12 +231,14 @@ done:
 	return _byteswap_ulong(address);
 }
 
+// Turns a number of four bytes from the console's order into that of the network, or back.
 // @retail 0x3ce17b
 dword __stdcall htonl(dword number)
 {
 	return _byteswap_ulong(number);
 }
 
+// The same for a number of two bytes.
 // @retail 0x3ce184
 word __stdcall htons(word number)
 {

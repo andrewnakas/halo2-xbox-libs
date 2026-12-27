@@ -88,11 +88,13 @@ __forceinline bool find_type(s_dhcp_message *message, dword size, const byte **o
 	return false;
 }
 
+// The server, whose address has to be one of a host.
 __forceinline bool find_server(s_dhcp_message *message, dword size, s_ip_address **out)
 {
 	return message->find_option(size, k_dhcp_option_server, sizeof(s_ip_address), 0, (const byte **)out, 0) && (*out)->is_host();
 }
 
+// The time of the lease in seconds, in network order; it has to last `least_minutes` at least.
 __forceinline bool find_time(s_dhcp_message *message, dword size, const dword **out, const byte &least_minutes)
 {
 	return message->find_option(size, k_dhcp_option_time, sizeof(dword), 0, (const byte **)out, 0) && _byteswap_ulong(**out) >= (dword)least_minutes * k_minute;

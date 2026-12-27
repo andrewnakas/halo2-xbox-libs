@@ -25,46 +25,46 @@
 3cd67b network_stop | Ends what network_start has begun; the last user stops the stack. Returns 0 or an error.
 3cfce0 network_set_forwarded_port | Takes over the port that the router passes on to this console; 0 stands for the usual one. It is saved on the disk only while the address is a lease and the router is known (set_forwarded_port). Always true.
 # --- the public entries: sockets
-3cd188 socket
-3cd193 closesocket
-3cd19e shutdown
-3cd1a9 ioctlsocket
-3cd1b4 setsockopt
-3cd1c3 getsockopt
-3cd1d2 bind
-3cd1dd connect
-3cd1e8 select
-3cd1f7 WSAGetOverlappedResult
+3cd188 socket | Makes a socket for a stream or for datagrams.
+3cd193 closesocket | Closes a socket. A connected stream may still send what waits, see SO_LINGER.
+3cd19e shutdown | Closes one or both directions of a socket: SD_RECEIVE, SD_SEND, anything else for both.
+3cd1a9 ioctlsocket | Tells how much can be read (FIONREAD), or sets whether calls wait (FIONBIO).
+3cd1b4 setsockopt | Sets an option of a socket.
+3cd1c3 getsockopt | Gives an option of a socket; `size` is the room for it and becomes its size.
+3cd1d2 bind | Gives a socket its port, or any free one for 0. The address has to be 0.
+3cd1dd connect | Connects a stream, or sets the address of the other side for datagrams.
+3cd1e8 select | Waits until a socket of the three sets has an event; the sets then hold only those that have one.
+3cd1f7 WSAGetOverlappedResult | Gives the result of an overlapped request, and waits for it if `wait` is set.
 3cd206 cancel_socket_requests | Cancels the overlapped requests of a socket. Not a call of Windows Sockets.
-3cd211 recv
-3cd21c WSARecv
-3cd22b recvfrom
-3cd23a send
-3cd245 WSASend
-3cd254 sendto
-3cd263 WSASendTo
+3cd211 recv | Receives into one buffer; 0 if a stream has ended.
+3cd21c WSARecv | Receives into several buffers, if wanted as an overlapped request.
+3cd22b recvfrom | Receives into one buffer and tells the address of the sender.
+3cd23a send | Sends one buffer.
+3cd245 WSASend | Sends several buffers, if wanted as an overlapped request.
+3cd254 sendto | Sends one buffer to an address.
+3cd263 WSASendTo | Sends several buffers to an address, if wanted as an overlapped request.
 3cd58d WSAStartup | Starts the sockets for a program, and the stack if nobody uses it yet. Returns 0 or SOCKET_ERROR.
 3cd688 WSACleanup | Ends what WSAStartup has begun; the last user stops the stack. Returns 0 or SOCKET_ERROR.
-3cd718 WSAGetLastError
+3cd718 WSAGetLastError | Returns the error of the last call that failed in this thread. It is the same number as that of GetLastError.
 3cd71d __WSAFDIsSet | True if the socket is in the set.
 3ce01e inet_addr | Reads an address in text form and gives it in network order. It has one to four numbers, decimal, octal (0..) or hexadecimal (0x..), with dots or only spaces between them; the last number fills all bytes that are left. An empty text gives 0. Returns INADDR_NONE if it is no address.
-3ce17b htonl
-3ce184 htons
+3ce17b htonl | Turns a number of four bytes from the console's order into that of the network, or back.
+3ce184 htons | The same for a number of two bytes.
 # --- the public entries behind a check
-3ccfe0 call_make_key
-3ccff1 call_add_key
-3cd002 call_remove_key
-3cd013 call_random_bytes
-3cd030 call_get_machine_id
-3cd041 call_get_own_address
-3cd050 call_free_lookup
-3cd061 call_listen
-3cd077 call_free_probe
-3cd088 call_configure
-3cd099 call_get_state
-3cd275 call_close_channel
-3cd286 call_connect_channel
-3cd297 call_get_channel_state
+3ccfe0 call_make_key | Makes a new random key for the local network, with its id.
+3ccff1 call_add_key | Adds a key to the table.
+3cd002 call_remove_key | Removes a key, with its listener and its channels.
+3cd013 call_random_bytes | Fills a buffer with random bytes.
+3cd030 call_get_machine_id | Takes the id of the machine out of a console's address.
+3cd041 call_get_own_address | Gives the address of this console. k_own_no_address without a stack.
+3cd050 call_free_lookup | Frees a lookup by its result, also while it still waits.
+3cd061 call_listen | Makes, changes or stops the listener of a key, as `flags` (k_listen_...) say.
+3cd077 call_free_probe | Frees a set of probes by its results.
+3cd088 call_configure | Takes new settings and begins the search for an address anew.
+3cd099 call_get_state | Tells what the search for an address has found so far.
+3cd275 call_close_channel | Closes the channel behind a made-up address.
+3cd286 call_connect_channel | Begins to connect the channel behind a made-up address.
+3cd297 call_get_channel_state | Returns the state of the channel behind a made-up address, k_connect_state_none without a stack.
 3cd2a6 probe_online_service | Starts the probes for the service k_service_online: 24 answers are wanted, and every second pair of packets is 1 KB larger. Returns WSAEACCES if the online library does not have the address of the service.
 # --- entries for the online library
 3cf913 network_set_client | Tells the stack that `client` is the online library, or with 0 that it goes away.
