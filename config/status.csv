@@ -5351,7 +5351,7 @@
 003fb810,matched,0,src/d3d8/d3d8.cpp
 003fb910,matched,0,src/d3d8/d3d8.cpp
 003fba30,matched,0,src/d3d8/d3d8.cpp
-003fbc10,near,2,src/d3d8/d3d8.cpp
+003fbc10,matched,0,src/d3d8/d3d8.cpp
 003fc530,matched,0,src/d3d8/d3d8.cpp
 003fc720,matched,0,src/d3d8/d3d8.cpp
 003fc930,matched,0,src/d3d8/d3d8.cpp
