@@ -61,7 +61,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
-			dword field_18;       // 0x18: goes out as a word
+			dword condition;      // 0x18: the number of a step with a test, counted from 1, on which this one depends; goes out as a word
 			dword count;          // 0x1c
 			s_stats_column *columns; // 0x20
 		} user;
@@ -69,7 +69,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			dword field_3c;       // 0x3c: goes out as a word
+			dword condition;      // 0x3c: presumably the same, as the next two; the game uses only the form above
 			dword count;          // 0x40
 			s_stats_column *columns; // 0x44
 		} team;
@@ -78,7 +78,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			xuid_t first;         // 0x8
 			xuid_t second;        // 0x14
 			dword board;          // 0x20
-			dword field_24;       // 0x24: goes out as a word
+			dword condition;      // 0x24
 			double values[3];     // 0x28
 		} pair;
 		struct                    // k_change_team_pair: the same for two teams
@@ -86,14 +86,14 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			xuid_t first[4];      // 0x8
 			xuid_t second[4];     // 0x38
 			dword board;          // 0x68
-			dword field_6c;       // 0x6c: goes out as a word
+			dword condition;      // 0x6c
 			double values[3];     // 0x70
 		} teams;
-		struct                    // k_change_user_test: a column of a player, presumably a condition for other steps
+		struct                    // k_change_user_test: a test of a column of a player; other steps name it in `condition`
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
-			byte field_18;        // 0x18: perhaps the kind of comparison
+			byte test;            // 0x18: which test; the game uses 4, 6 and 7. The server makes it, so what each does is not visible here
 			dword unknown_1c;
 			s_stats_column column; // 0x20
 		} user_test;
@@ -101,7 +101,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			byte field_3c;        // 0x3c
+			byte test;            // 0x3c
 			s_stats_column column; // 0x40
 		} team_test;
 	};
@@ -126,6 +126,7 @@ __forceinline bool is_group(qword id)
 	return (id & 0xff00000000000000) == 0xfe00000000000000;
 }
 
+// Writes a word with its tag and moves the cursor behind it.
 __forceinline void put_word(byte **cursor, word value)
 {
 	online_stats_put_value(cursor, _value_word, &value, 2);
@@ -330,7 +331,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				head->count = (word)change->user.count * 2 + 3;       // of a column its number and its value count
 				online_stats_put_value(&cursor, _value_user, &change->user.user, 8);
 				online_stats_put_value(&cursor, _value_dword, &change->user.board, 4);
-				put_word(&cursor, (word)change->user.field_18);
+				put_word(&cursor, (word)change->user.condition);
 				for (dword j = 0; j < change->user.count; j++)
 					online_stats_put_column(&cursor, &change->user.columns[j], (byte *)out - cursor + size);
 			}
@@ -343,7 +344,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				for (long k = 0; k < 4; k++)
 					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
 				online_stats_put_value(&cursor, _value_dword, &change->team.board, 4);
-				put_word(&cursor, (word)change->team.field_3c);
+				put_word(&cursor, (word)change->team.condition);
 				for (dword j = 0; j < change->team.count; j++)
 					online_stats_put_column(&cursor, &change->team.columns[j], (byte *)out - cursor + size);
 			}
@@ -354,7 +355,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				online_stats_put_value(&cursor, _value_user, &change->pair.first, 8);
 				online_stats_put_value(&cursor, _value_user, &change->pair.second, 8);
 				online_stats_put_value(&cursor, _value_dword, &change->pair.board, 4);
-				put_word(&cursor, (word)change->pair.field_24);
+				put_word(&cursor, (word)change->pair.condition);
 				online_stats_put_value(&cursor, _value_double, &change->pair.values[0], 8);
 				online_stats_put_value(&cursor, _value_double, &change->pair.values[1], 8);
 				online_stats_put_value(&cursor, _value_double, &change->pair.values[2], 8);
@@ -371,7 +372,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				for (k = 0; k < 4; k++)
 					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
 				online_stats_put_value(&cursor, _value_dword, &change->teams.board, 4);
-				put_word(&cursor, (word)change->teams.field_6c);
+				put_word(&cursor, (word)change->teams.condition);
 				online_stats_put_value(&cursor, _value_double, &change->teams.values[0], 8);
 				online_stats_put_value(&cursor, _value_double, &change->teams.values[1], 8);
 				online_stats_put_value(&cursor, _value_double, &change->teams.values[2], 8);
@@ -381,7 +382,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			head->count = 5;
 			online_stats_put_value(&cursor, _value_user, &change->user_test.user, 8);
 			online_stats_put_value(&cursor, _value_dword, &change->user_test.board, 4);
-			online_stats_put_value(&cursor, _value_byte, &change->user_test.field_18, 1);
+			online_stats_put_value(&cursor, _value_byte, &change->user_test.test, 1);
 			online_stats_put_column(&cursor, &change->user_test.column, (byte *)out - cursor + size);
 			break;
 		case k_change_team_test:
@@ -391,7 +392,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				for (long k = 0; k < 4; k++)
 					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
 				online_stats_put_value(&cursor, _value_dword, &change->team_test.board, 4);
-				online_stats_put_value(&cursor, _value_byte, &change->team_test.field_3c, 1);
+				online_stats_put_value(&cursor, _value_byte, &change->team_test.test, 1);
 				online_stats_put_column(&cursor, &change->team_test.column, (byte *)out - cursor + size);
 			}
 			break;

@@ -367,9 +367,9 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	long count;                  // 0x0
 	long sizes[16];              // 0x4
 	long starts[16];             // 0x44
-	long field_84;               // -1; nothing uses these three
-	long field_88;               // -1
-	dword field_8c;
+	long field_84;               // both -1 from the set-up on; nothing reads them
+	long field_88;
+	dword unknown_8c;
 	long has_exponents[16];      // 0x90: 1 = the block has exponents or a filter of its own, 0 = it takes over the last ones
 } s_blocks;
 CHECK_SIZE(s_blocks, 0xd0);
@@ -403,7 +403,7 @@ struct s_channel                 // 0x70 bytes
 	short *overlap_next;         // 0x48: the next one to be used
 	s_oscillator fade;           // 0x4c: the window at the beginning of the block
 	float *output;               // 0x60: the same memory as `spectrum`; the transform makes the samples there
-	dword *field_64;             // memory by band that nothing uses
+	dword *unused_band_values;   // 0x64: nothing uses them
 	float *weights_2;            // 0x68: the same as `weights`
 	float divisor;               // 0x6c: the largest weight
 };
@@ -461,7 +461,7 @@ struct s_codec
 	dword level_mask;            // 0x40
 	dword version;               // 0x44: 1 or 2
 	dword status;                // 0x48: CODEC_
-	dword field_4c;              // set when something is to be dropped; nothing reads it
+	dword field_4c;              // 1 after a loss and after a first block with a sound in it; nothing reads it
 	dword drops_next_block;      // 0x50: after a loss: the next block is not heard
 	long sample_rate;            // 0x54
 	word channel_count;          // 0x58
@@ -501,7 +501,7 @@ struct s_codec
 	dword tree_index;            // 0x33c: TREE_
 	float noise_level;           // 0x340: of the noise that is mixed into values
 	dword gain;                  // 0x344: dB
-	float field_348;
+	float field_348;             // 0.5; nothing reads it
 	float scale;                 // 0x34c: of the transform, in version 1
 	long band_count;             // 0x350: of the block's size
 	long *band_edges;            // 0x354: of the block's size
@@ -530,8 +530,8 @@ struct s_codec
 	byte *all_is_empty;          // 0x3d0
 	float *all_band_levels;      // 0x3d4
 	long *all_band_gains;        // 0x3d8
-	dword *field_3dc;            // of s_channel::field_64
-	dword field_3e0;
+	dword *all_unused_band_values; // 0x3dc
+	dword field_3e0;             // 0, as are 0x3f0 and 0x404; nothing reads them
 	float *all_weights;          // 0x3e4
 	dword frame_count;           // 0x3e8
 	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, float *weights);   // 0x3ec: values to spectrum
@@ -590,7 +590,7 @@ struct s_decoder                 // 0x1a0 bytes. The states are kept because the
 	dword is_frame_done;         // 0x2c: the block is the last one of its frame
 	s_bit_reader bits;           // 0x30
 	dword field_168, field_16c, field_170, field_174, field_178, field_17c, field_180;     // cleared; nothing else uses them
-	dword field_184, field_188, field_18c, field_190, field_194;
+	dword field_184, field_188, field_18c, field_190, field_194;   // the same
 	// `size` gets a number of bits added to it, of some parts only; nothing uses it.
 	long (__stdcall *decode_block)(s_decoder *decoder, dword *size);   // 0x198: block_decode or block_decode_directly
 	long (__stdcall *read_values)(s_decoder *decoder, s_channel *channels, dword *size);   // 0x19c
@@ -635,7 +635,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long channels, long version);
 
 // ---- codec_memory.c, codec_setup.c
-dword function_38b17f(void);
+dword decoder_return_zero(void);
 void __stdcall decoder_notice(dword event, dword, dword);
 void *__stdcall decoder_allocate_memory(dword size);
 void __stdcall decoder_free_memory(void *memory);

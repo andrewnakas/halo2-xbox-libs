@@ -26,13 +26,13 @@
 #pragma pack(push, 4)
 struct s_game_invite              // 0x34 bytes: an invitation as the title gives it
 {
-	qword id;                     // 0x0
-	dword field_8;
+	qword id;                     // 0x0: who invites
+	dword id_flags;               // 0x8: see s_user_id; not looked at
 	char name[0x10];              // 0xc
 	dword title_id;               // 0x1c
 	qword session;                // 0x20
-	qword field_28;               // 0x28
-	dword field_30;
+	qword field_28;               // 0x28: of the invitation; goes into s_friend.field_20
+	dword unknown_30;
 };
 CHECK_SIZE(s_game_invite, 0x34);
 
@@ -761,42 +761,49 @@ done:
 	return result;
 }
 
+// Public entry: invites users to a session.
 // @retail 0x3a8321
 HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->game_invite_send(user, count, users, session, flags, draft, event, out);
 }
 
+// Public entry: answers an invitation that came as a message.
 // @retail 0x3a834e
 HRESULT __stdcall XOnlineGameInviteAnswer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
 	return g_online_client->game_invite_answer(user, invite, answer, event, out);
 }
 
+// Public entry: asks a user to be a friend, with a message if the title gives one.
 // @retail 0x3a835d
 HRESULT __stdcall XOnlineFriendsRequestEx(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->friends_request(user, target, draft, event, out);
 }
 
+// Public entry: the same, but the user is given by his name.
 // @retail 0x3a838a
 HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->friends_request_by_name(user, name, draft, event, out);
 }
 
+// Public entry: asks a user to join a team.
 // @retail 0x3a8399
 HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->teams_recruit(user, team, target, properties, draft, event, out);
 }
 
+// Public entry: the same, but the user is given by his name.
 // @retail 0x3a83d4
 HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->teams_recruit_by_name(user, team, name, properties, draft, event, out);
 }
 
+// Public entry: answers a team that recruits.
 // @retail 0x3a8407
 HRESULT __stdcall XOnlineTeamMemberAnswerRecruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {

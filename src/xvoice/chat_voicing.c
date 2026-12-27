@@ -238,7 +238,7 @@ static float voicing_between(float previous_voicing, float voicing, float *last_
 
 // Finds pitch and voicing of the first half of a frame.
 // @retail 0x34ab70
-void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int ready, float peak, int creak)
+void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused, float peak, int creak)
 {
 	s_sample_ring *input;
 	float samples[261];

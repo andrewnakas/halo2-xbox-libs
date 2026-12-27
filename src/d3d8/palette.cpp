@@ -11,6 +11,7 @@ extern "C" void __stdcall D3DPalette_Unlock(s_resource *palette)
 {
 }
 
+// The colors of a palette, for writing. Waits until the chip no longer uses it, unless `flags` says that this is not needed.
 extern "C" dword *__stdcall D3DPalette_Lock2(s_resource *palette, dword flags)
 {
 	if (!(flags & k_lock_no_wait))

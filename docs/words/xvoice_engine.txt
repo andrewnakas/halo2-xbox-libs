@@ -633,3 +633,7 @@ s_pair_code_book.a_2 pairs_2 | second stage
 s_pair_code_book.b_2 special_pairs_2 | second stage for some pairs of the first
 s_pair_code_book.field_18 special_count | how many these are
 s_pair_code_book.field_1c specials | their numbers
+
+# --- record fields that got a name on 2026-12-27
+s_decoder_state.field_6c restart_requested | the phases start anew with the next frame; never set
+s_decoder_state.field_70 last_restart_requested | its value for this frame; nothing reads it

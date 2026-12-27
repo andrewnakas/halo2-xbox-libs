@@ -13,7 +13,8 @@
 struct s_presence_reply           // the answer that friends_request_run waits for; nothing in the game asks for it
 {
 	byte unknown_00[0x28];
-	dword field_28;
+	dword field_28;               // nothing reads the copies. The sizes would fit three numbers, an s_console_address (0x24 bytes),
+	                              // a session (8 bytes) and its key (16 bytes)
 	dword field_2c;
 	dword field_30;
 	dword field_34[9];

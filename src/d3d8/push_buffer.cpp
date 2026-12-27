@@ -373,6 +373,7 @@ push_dword *__stdcall D3DDevice_MakeSpace()
 	return d3d_make_space(g_segment_size >> 1, g_segment_size);
 }
 
+// 1 while the chip has commands in its queue or draws. device.cpp has it, too.
 __forceinline int channel_busy()
 {
 	s_registers *registers = g_current_device->registers;
@@ -868,6 +869,7 @@ dword __stdcall d3d_resource_type(const s_surface *resource)
 	}
 }
 
+// True if the chip has not reached this time yet. Differences from the device's time, so that an overflow does no harm.
 __forceinline bool late(const s_device *device, dword time)
 {
 	dword gpu_time = *device->gpu_time;
@@ -981,6 +983,7 @@ void __stdcall d3d_bind_objects()
 extern const dword g_first_render_states[];              // the first value of each render state from _rs_depth_function on
 extern const byte g_first_stage_states[32];             // and of each texture stage state
 
+// Takes the texture out of a stage and switches the stage off.
 __forceinline void clear_texture(dword stage)
 {
 	s_device *device = g_current_device;

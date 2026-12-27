@@ -206,7 +206,7 @@ void search_load_mode(s_wmav_search *search, short mode)
 	search->weight_in_bits = g_encoder_modes[mode].weight_in;
 	search->weight_out_bits = g_encoder_modes[mode].weight_out;
 	search->search_width = g_encoder_modes[mode].search_width;
-	search->field_1452 = g_encoder_modes[mode].field_6;
+	search->unused_table_value = g_encoder_modes[mode].field_6;
 	search->mode_code = search->mode_bits[mode].code;
 	search->mode_code_width = search->mode_bits[mode].code_width;
 	for (i = 0; i < search->parts; i++)

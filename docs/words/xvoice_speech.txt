@@ -491,3 +491,11 @@
 4847d4 cpu_signature |
 4847d8 cpu_features | bit 25: SSE
 4847dc cpu_brand |
+
+# --- record fields that got a name on 2026-12-27
+s_wmav_search.field_1452 unused_table_value | s_wmav_speech_mode::field_6
+s_wmav_encoder.field_4638 unused_lookahead_values | allocated, never used
+s_wmav_encoder.field_71a4 unused_music_value_count | from the music encoder
+s_wmav_encoder.field_71ae unused_music_samples | the same as music_samples
+s_wmav_encoder.field_9230 unused_music_values | allocated, never used
+s_wmav_decoder.field_18 unused_packet_size | a copy of packet_size

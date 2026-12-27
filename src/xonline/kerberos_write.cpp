@@ -32,11 +32,13 @@
 
 extern "C" int __stdcall lstrlenA(const char *);
 
+// Writes bytes as an octet string of ASN.1. Returns what asn1_write_bytes does.
 __forceinline long write_data(s_encoder *to, dword length, const void *data)
 {
 	return asn1_write_bytes(to, k_tag_octet_string, length, data);
 }
 
+// Writes bits as a bit string; `length` counts the bits.
 __forceinline long write_flags(s_encoder *to, dword length, const void *data)
 {
 	return asn1_write_bits(to, k_tag_bit_string, length, data);

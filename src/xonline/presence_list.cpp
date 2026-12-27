@@ -193,12 +193,14 @@ void c_client::presence_invite_details(c_peer_list *list, long, s_message *messa
 	}
 }
 
+// Public entry: adds users to those that the title wants to watch. They count from XOnlinePresenceSubmit on.
 // @retail 0x3a695e
 HRESULT __stdcall XOnlinePresenceAdd(c_peer_list *list, dword order, dword count, s_user_id *users)
 {
 	return g_online_client->presence_add_names(list, order, count, users);
 }
 
+// Public entry: forgets the users that were added. Who is watched stays so until XOnlinePresenceSubmit.
 // @retail 0x3a6969
 HRESULT __stdcall XOnlinePresenceClear(c_peer_list *list)
 {
@@ -482,12 +484,14 @@ HRESULT c_client::presence_message_changed(c_peer_list *list, long, long removed
 	return result;
 }
 
+// Public entry: makes the users that were added the watched ones, and tells the server.
 // @retail 0x3a6f9b
 HRESULT __stdcall XOnlinePresenceSubmit(c_peer_list *list)
 {
 	return g_online_client->presence_submit(list);
 }
 
+// Public entry: copies up to `count` watched users with this order number, sorted; the rest of `peers` is zero.
 // @retail 0x3a6fa6
 HRESULT __stdcall XOnlinePresenceGetLatest(c_peer_list *list, dword order, dword count, s_peer_data *peers)
 {
@@ -688,6 +692,7 @@ done:
 	return result;
 }
 
+// Public entry: makes the list of watched users, which is a task too.
 // @retail 0x3a8316
 HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
 {

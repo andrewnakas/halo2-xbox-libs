@@ -11,14 +11,14 @@ void *memcpy(void *, const void *, unsigned int);
 
 // Makes the state of a decoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
 // @retail 0x33cde0
-word decoder_state_create(s_decoder_state **out, int mode, int want_parameters)
+word decoder_state_create(s_decoder_state **out, int value, int want_parameters)
 {
 	s_decoder_state *decoder = chat_codec_allocate(sizeof(s_decoder_state), k_chat_memory_decoder);
 
 	*out = decoder;
 	if (decoder == 0)
 		return 1;
-	decoder->field_50 = mode;
+	decoder->field_50 = value;
 	if (want_parameters)
 		decoder->gives_parameters = 1;
 	decoder->overlap = chat_codec_allocate(k_chat_codec_block * sizeof(float), k_chat_memory_overlap);
@@ -77,8 +77,8 @@ static void decoder_begin_frame(s_decoder_state *decoder)
 	if (decoder->needs_frame)
 	{
 		decoder->time_scale = decoder->next_time_scale;
-		decoder->field_70 = decoder->field_6c;
-		if (decoder->field_6c == 0 && (decoder->field_78 == 0 || decoder->field_74 != 0))
+		decoder->last_restart_requested = decoder->restart_requested;
+		if (decoder->restart_requested == 0 && (decoder->field_78 == 0 || decoder->field_74 != 0))
 			decoder->restarts_phases = 0;
 		else
 			decoder->restarts_phases = 1;
@@ -86,7 +86,7 @@ static void decoder_begin_frame(s_decoder_state *decoder)
 			decoder->field_78++;
 		else
 			decoder->field_78 = 0;
-		decoder->field_6c = 0;
+		decoder->restart_requested = 0;
 		decoder->field_74 = 0;
 		decoder->needs_frame = 0;
 	}

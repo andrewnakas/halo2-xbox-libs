@@ -38,6 +38,7 @@ __forceinline void s_logon_task::set_socket_error()
 	error = WSAGetLastError();
 }
 
+// Gives a socket its own address; 0, or -1 with the error in WSAGetLastError.
 __forceinline long bind_socket(long socket, const s_socket_address *address)
 {
 	return bind(socket, address, sizeof(*address));

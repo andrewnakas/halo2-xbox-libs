@@ -80,12 +80,12 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->left_buffer = 0;
 	encoder->output_buffer = 0;
 	encoder->searches = 0;
-	encoder->field_4638 = 0;
+	encoder->unused_lookahead_values = 0;
 	encoder->rate_control = 0;
 	encoder->superframes = 0;
 	encoder->part_analyses = 0;
 	encoder->music_encoder = 0;
-	encoder->field_9230 = 0;
+	encoder->unused_music_values = 0;
 	encoder->mode_bits = 0;
 	encoder->time_stamps = 0;
 	// the format
@@ -338,7 +338,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		if (encoder->music.init)
 		{
 			HRESULT result = encoder->music.init(encoder->music_encoder, format->samples_per_second, format->channels, format->sample_bytes,
-				format->bytes_per_second, &delay, &value, &encoder->music_buffer_size, &encoder->field_71a4);
+				format->bytes_per_second, &delay, &value, &encoder->music_buffer_size, &encoder->unused_music_value_count);
 
 			if (result < 0)
 			{
@@ -357,12 +357,12 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 			delay = 0;
 			encoder->music_buffer_size = 0;
 			value = 1;
-			encoder->field_71a4 = 0;
+			encoder->unused_music_value_count = 0;
 		}
-		if (encoder->field_71a4 > 0)
+		if (encoder->unused_music_value_count > 0)
 		{
-			encoder->field_9230 = speech_allocate(encoder->field_71a4 * sizeof(int));
-			if (encoder->field_9230 == 0)
+			encoder->unused_music_values = speech_allocate(encoder->unused_music_value_count * sizeof(int));
+			if (encoder->unused_music_values == 0)
 				return k_wmav_no_memory;
 		}
 		count = encoder->music_buffer_size;
@@ -373,7 +373,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		superframe_blocks = value;
 	}
 	encoder->field_71a8 = 0;
-	encoder->field_71ae = (word)music_delay;
+	encoder->unused_music_samples = (word)music_delay;
 	for (i = 0; i < 32; i++)
 		encoder->field_91b0[i] = 0;
 	// the output, with what the filters need in front
@@ -404,8 +404,8 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	default:
 		return k_wmav_bad_format;
 	}
-	encoder->field_4638 = speech_allocate(count * sizeof(int));
-	if (encoder->field_4638 == 0)
+	encoder->unused_lookahead_values = speech_allocate(count * sizeof(int));
+	if (encoder->unused_lookahead_values == 0)
 		return k_wmav_no_memory;
 	encoder->input_position = 0;
 	encoder->output_position = 0;
@@ -498,7 +498,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->unused_frame_values);
 	FREE(encoder->left_buffer);
 	FREE(encoder->output_buffer);
-	FREE(encoder->field_4638);
+	FREE(encoder->unused_lookahead_values);
 	if (encoder->mode != k_wmav_speech_only)
 	{
 		// these belong to the search for music; nothing in this build allocates them
@@ -534,7 +534,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 			encoder->music.free(encoder->music_encoder);
 			encoder->music_encoder = 0;
 		}
-		FREE(encoder->field_9230);
+		FREE(encoder->unused_music_values);
 	}
 	encoder->time_stamps--;
 	FREE(encoder->time_stamps);

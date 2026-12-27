@@ -374,36 +374,42 @@ void c_client::messages_details_arrived(long user, s_message *message, s_message
 	}
 }
 
+// Public entry: reads one attribute of a message whose details have come. `size` is the room in bytes.
 // @retail 0x3a9d65
 HRESULT __stdcall XOnlineMessageDetailsGetResultsProperty(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
 	return g_online_client->messages_get_attribute(task, key, size, value, value_size, value_flags);
 }
 
+// Public entry: starts the download of a file of such a message into memory.
 // @retail 0x3a9d74
 HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemory(s_message_task *task, word key, void *buffer, dword size, void *event, s_file_task **out)
 {
 	return g_online_client->messages_download_file(task, key, buffer, size, event, out);
 }
 
+// Public entry: place and size of what such a download has brought, and the size of the whole file.
 // @retail 0x3a9d83
 HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total)
 {
 	return g_online_client->messages_download_get_result(task, data, size, total);
 }
 
+// Public entry: begins a message to send, with room for `limit` attributes and at first `capacity` bytes of data.
 // @retail 0x3a9d8e
 HRESULT __stdcall XOnlineMessageCreate(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out)
 {
 	return g_online_client->messages_draft_new(type, limit, capacity, context, flags, minutes, out);
 }
 
+// Public entry: frees a message to send. Always 0.
 // @retail 0x3a9db8
 HRESULT __stdcall XOnlineMessageDestroy(s_draft *draft)
 {
 	return g_online_client->messages_draft_free(draft);
 }
 
+// Public entry: adds an attribute to a message to send. `size` is that of the value in bytes.
 // @retail 0x3a9dc3
 HRESULT __stdcall XOnlineMessageSetProperty(s_draft *draft, word key, dword size, const void *value, dword flags)
 {

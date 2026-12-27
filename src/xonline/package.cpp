@@ -58,6 +58,7 @@ inline long decrement(long *value)
 	}
 }
 
+// True if the signature of this digest was made with the private half of `key`, and the key is not too long.
 __forceinline bool is_signed(const byte *signature, const void *key, const byte *digest)
 {
 	return (function_36d212(key) & 0x7fffffff) <= k_key_length_most && function_36d20c(signature, key, digest);

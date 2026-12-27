@@ -203,7 +203,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	}
 	decoder->superframe_count_width = 6;
 	decoder->left_bits_width = (word)bits_for_count(decoder->packet_size * 8);
-	decoder->field_18 = decoder->packet_size;
+	decoder->unused_packet_size = decoder->packet_size;
 	decoder->packet_number_width = 4;
 	decoder->joint_lsf_width = 1;
 	decoder->music_length_width = (word)bits_for_count(decoder->music_frame_samples * 2 / 32);

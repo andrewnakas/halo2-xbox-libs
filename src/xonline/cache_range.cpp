@@ -4,6 +4,7 @@
 // @flags /O1 /Oi
 #include "xonline_cache.h"
 
+// A copy.
 c_range::c_range(const c_range &other)
 {
 	first_block = other.first_block;

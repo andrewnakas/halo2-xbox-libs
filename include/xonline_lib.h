@@ -1359,12 +1359,12 @@ struct s_logon_record             // 0x204 bytes: who is on, for the title start
 
 struct s_launch_data              // 0xc00 bytes: what is left in memory for the title started next
 {
-	dword type;
-	dword field_4;
-	dword field_8;
-	dword field_c;
+	dword type;                   // to the dashboard the reason, LDT_LAUNCH_DASHBOARD_REASON_..
+	dword number;                 // 0x4: to an update what the title gave online_launch_update; to the dashboard 0
+	dword parameter_1;            // 0x8: these two as in XapiBootToDash; to an update 0
+	dword parameter_2;            // 0xc
 	union { dword logon_offset; dword title_id; };   // 0x10: where the logon record is in this block
-	dword field_14;
+	dword field_14;               // 0x14: to an update 0; nothing here reads it
 	dword version;                // 0x18
 	byte data[0xc00 - 0x1c];      // 0x1c
 };
@@ -1467,7 +1467,7 @@ struct s_message_request : s_message_head   // a request to the message server
 struct s_message_summary          // 0x40 bytes, as the game reads it
 {
 	qword sender;
-	dword field_8;
+	dword sender_flags;           // 0x8: see s_user_id; always 0
 	byte type;                    // 0xc
 	qword context;                // 0x10: the team or the competition the message is about
 	qword time;                   // 0x18: when it was sent, as a time of the kernel
@@ -1722,7 +1722,7 @@ struct s_news_request             // 0x34 bytes: asks for one kind of news about
 	byte address[0x14];           // 0xc
 	qword user_id;                // 0x20
 	word kind;                    // 0x28: NEWS_..
-	dword field_2a;
+	dword field_2a;               // always 0; in the reply the result stands here
 	word most;                    // 0x2e: entries in the reply
 	dword room;                   // 0x30: bytes in the reply for counters and entries
 };
@@ -1831,7 +1831,7 @@ struct s_peer_flags
 struct s_peer_data                // 0x3d bytes, what the game reads
 {
 	qword id;
-	dword field_8;
+	dword id_flags;               // 0x8: see s_user_id; nothing here sets it
 	s_peer_flags state;           // 0xc
 	s_session_id session;         // 0x10: the game he is in, 0 = none
 	dword title_id;               // 0x18
@@ -1966,7 +1966,7 @@ struct s_query_attribute          // 0x10 bytes: a property of a session
 struct s_search_body              // the request
 {
 	dword title_id;
-	dword field_4;
+	dword field_4;                // these three come from the title; the only search of the game has 0xaaaa, 1 and 0
 	dword field_8;
 	dword field_c;
 	dword rows;                   // 0x10: the most rows of an answer
@@ -1975,7 +1975,7 @@ struct s_search_body              // the request
 	s_query_column columns[1];    // 0x1c; then the packed attributes
 };
 
-struct s_search_reply { dword total; dword rows; dword field_8; byte data[1]; };   // each value has a dword, its length, and the bytes
+struct s_search_reply { dword total; dword rows; dword unknown_8; byte data[1]; };   // each value has a dword, its length, and the bytes
 struct s_search_task : s_service_task { };
 
 typedef HRESULT (c_client::*name_callback)(s_name_task *);
@@ -2013,7 +2013,7 @@ struct s_member_entry             // one member in the reply of the server
 {
 	qword id;
 	byte name_size;               // 0x8
-	dword field_9;
+	dword field_9;                // 0 sets k_team_member_4
 	dword privileges;             // 0xd
 	word size;                    // 0x11
 	s_time joined;                // 0x13
@@ -2087,12 +2087,12 @@ struct s_upload_head              // 0x90 bytes: what the server gets in front o
 	dword title_id;
 	dword title_version;          // 0x4
 	byte user_flags;              // 0x8: bits 8 to 15 of the user's flags
-	byte field_9;                 // 0x9: always 0
+	byte field_9;                 // 0x9: always 0; s_file_head.field_19 seems to be the same value
 	dword packing;                // 0xa: PACKING_..
 	byte hash[0x14];              // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
 	byte unknown_22[100];
 	dword disk_size;              // 0x86: bytes that it takes on the disk; of a block its size
-	word field_8a;
+	word field_8a;                // always 0
 	dword size;                   // 0x8c: bytes that follow
 };
 #pragma pack(pop)
@@ -2223,7 +2223,7 @@ struct s_walk_task                // 0x378 bytes: walks through a tree of folder
 	char *target;                 // 0x1c: a second path that moves along
 	dword target_length;          // 0x20
 	dword capacity;               // 0x24: room in each path
-	dword field_28;               // 0x28: from the caller, not used
+	dword field_28;               // 0x28: from the caller, who gives 0; not used
 	s_find_data found;            // 0x2c
 	dword depth;                  // 0x16c
 	void *finds[128];             // 0x170: the search in the folder of each depth
@@ -2359,7 +2359,7 @@ struct s_lookup_task              // 0x628 bytes: looks up the server that a nam
 
 struct s_mirror                   // 0x1f8 bytes: another server for the package
 {
-	word field_0;                 // only copied
+	word field_0;                 // from the server; it is copied, but nothing reads the copy
 	word length;                  // of the text, with its zero
 	char url[0x1f4];
 };
@@ -3191,7 +3191,7 @@ struct c_client
 	HRESULT cabinet_files_check(s_file_list *list);
 
 	// titles, accounts
-	HRESULT title_update_start(dword field_4);
+	HRESULT title_update_start(dword number);
 	void accounts_wait_for_file();
 	void accounts_put_user(const s_account *account, dword memory_unit, s_user *user);
 	void accounts_seal(s_account *account, const qword *vector);
@@ -3467,8 +3467,8 @@ struct s_team_body                // the requests
 			word member_data_size; // 0x40
 			byte member_data[2];  // 0x42
 		};
-		struct { dword field_2c; qword owner; };
-		struct { qword unknown_2c; dword field_34; };
+		struct { dword field_2c; qword owner; };         // the list of teams; field_2c: always 1
+		struct { qword unknown_2c; dword field_34; };    // the list of members; field_34: the lowest bit of the title's flags
 	};
 };
 

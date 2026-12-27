@@ -688,7 +688,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	else
 		decoder->decode_block = block_decode;
 	if (out != 0)
-		*out = function_38b17f();
+		*out = decoder_return_zero();
 	decoder_notice(_notice_set_up, 0, 0);
 done:
 	return result;

@@ -21,6 +21,7 @@
 #define k_datagram_wait 3                  // for the answer
 #define k_datagram_done 4
 
+// The last error of the sockets as an HRESULT.
 __forceinline HRESULT socket_error()
 {
 	dword error = WSAGetLastError();

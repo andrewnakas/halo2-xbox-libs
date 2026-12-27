@@ -453,6 +453,7 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 	}
 }
 
+// True for the formats that store blocks of 4 x 4 pixels.
 __forceinline bool is_compressed(int format)
 {
 	bool compressed = false;
@@ -547,6 +548,7 @@ void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_descr
 	description->bytes = bytes;
 }
 
+// Bytes of a line that is 1 << `width` pixels wide, at `bits` for each pixel; for the compressed formats of a line of blocks.
 __forceinline dword level_bytes(int format, dword width, dword bits)
 {
 	switch (format)

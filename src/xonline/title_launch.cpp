@@ -21,8 +21,8 @@ extern "C"
 
 // s_launch_data.type
 #define k_launch_title_update 0
-#define k_launch_no_update 1                    // to the dashboard, because the executable must not be updated
-#define k_launch_with_logon 8                   // the online dashboard gets the logon record
+#define k_launch_with_logon 8                   // the online dashboard gets the logon record; LDT_LAUNCH_DASHBOARD_REASON_SERVER_INFO
+#define k_dashboard_error_general 1             // parameter_1 with LDT_LAUNCH_DASHBOARD_REASON_ERROR, as in xapi_lib.h
 #define k_logon_record_offset (sizeof(s_launch_data) - sizeof(s_logon_record))   // where it is in the launch data
 
 // flags of online_launch_image
@@ -171,7 +171,7 @@ invalid:
 }
 
 // Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag
-// k_executable_starts_dashboard, the dashboard is started instead. Returns only after an error, and then 0 all the same.
+// k_executable_starts_dashboard, the dashboard is started instead, and shows an error. Returns only after an error, and then 0 all the same.
 // @retail 0x3b056f
 HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 {
@@ -179,10 +179,10 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 	{
 		s_launch_data page;
 		memset(&page, 0, sizeof(page));
-		page.type = k_launch_no_update;
-		page.field_4 = 0;
-		page.field_8 = 1;
-		page.field_c = 0;
+		page.type = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
+		page.number = 0;
+		page.parameter_1 = k_dashboard_error_general;
+		page.parameter_2 = 0;
 		XLaunchNewImageA(0, &page);
 	}
 	const char *path = "d:\\update.xbe";
@@ -192,18 +192,18 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 	return 0;
 }
 
-// Starts the update of the running title. `field_4` is a number of the caller that goes into the launch data as it is. Returns only after an
+// Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is. Returns only after an
 // error, and then 0 all the same; k_online_not_started without a client.
 // @retail 0x3b05ef
-HRESULT c_client::title_update_start(dword field_4)
+HRESULT c_client::title_update_start(dword number)
 {
 	s_launch_data page;
 	if (this == 0)
 		return k_online_not_started;
 	page.type = k_launch_title_update;
-	page.field_4 = field_4;
-	page.field_8 = 0;
-	page.field_c = 0;
+	page.number = number;
+	page.parameter_1 = 0;
+	page.parameter_2 = 0;
 	page.title_id = title_id;
 	page.field_14 = 0;
 	page.version = title_version;

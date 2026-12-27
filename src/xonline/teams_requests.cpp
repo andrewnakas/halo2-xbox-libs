@@ -541,7 +541,7 @@ done:
 }
 
 // Starts to list the members of a team. The task is an s_member_list, for teams_get_members. What the lowest bit of `flags` asks for is not
-// known; the others are not used. The errors as for teams_delete_start.
+// known (the game sets it); the others are not used. The errors as for teams_delete_start.
 // @retail 0x3af63f
 HRESULT c_client::teams_list_members_start(long user, s_user_id team, dword flags, void *event, s_service_task **out)
 {

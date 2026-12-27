@@ -44,21 +44,25 @@ __forceinline long set_blocking(long socket, long command, dword *argument)
 	return ioctlsocket(socket, command, argument);
 }
 
+// See connect.
 __forceinline long connect_to(long socket, const s_socket_address *address, long size)
 {
 	return connect(socket, address, size);
 }
 
+// See WSAGetOverlappedResult.
 __forceinline long get_result(long socket, s_overlapped *overlapped, dword *done, long wait, dword *flags)
 {
 	return WSAGetOverlappedResult(socket, overlapped, done, wait, flags);
 }
 
+// See WSASend.
 __forceinline long send_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword flags, s_overlapped *overlapped, void *routine)
 {
 	return WSASend(socket, buffers, count, done, flags, overlapped, routine);
 }
 
+// See WSARecv.
 __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword *flags, s_overlapped *overlapped, void *routine)
 {
 	return WSARecv(socket, buffers, count, done, flags, overlapped, routine);

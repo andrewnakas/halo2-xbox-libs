@@ -18,8 +18,9 @@ void __stdcall decoder_free_aligned(void *memory)
 		free(bytes - bytes[-1]);
 }
 
-// Returns 0. Its meaning is not known; decoder_set_up would hand the value to its caller.
-dword function_38b17f(void)
+// Returns 0. What the value would mean is not known; decoder_set_up hands it to its caller.
+// @retail 0x38b17f
+dword decoder_return_zero(void)
 {
 	return 0;
 }
@@ -169,7 +170,7 @@ s_codec *codec_create(void)
 	codec->all_is_empty = 0;
 	codec->all_band_levels = 0;
 	codec->all_band_gains = 0;
-	codec->field_3dc = 0;
+	codec->all_unused_band_values = 0;
 	codec->field_3e0 = 0;
 	codec->all_weights = 0;
 	codec->frame_count = 0;
@@ -200,7 +201,7 @@ void __stdcall codec_free(s_codec *codec)
 	RELEASE(codec->all_is_empty);
 	RELEASE(codec->all_band_levels);
 	RELEASE(codec->all_band_gains);
-	RELEASE(codec->field_3dc);
+	RELEASE(codec->all_unused_band_values);
 	RELEASE(codec->field_39c);
 	decoder_free_memory(codec);
 }
@@ -253,10 +254,10 @@ void __stdcall codec_set_up_channels(s_codec *codec)
 		channel->is_empty = 0;
 		channel->band_levels = 0;
 		channel->band_gains = 0;
-		channel->field_64 = 0;
+		channel->unused_band_values = 0;
 		codec->channels[i].is_empty = codec->all_is_empty + codec->band_count * i;
 		codec->channels[i].band_levels = codec->all_band_levels + codec->band_count * i;
 		codec->channels[i].band_gains = codec->all_band_gains + codec->band_count * i;
-		codec->channels[i].field_64 = codec->field_3dc + codec->band_count * i;
+		codec->channels[i].unused_band_values = codec->all_unused_band_values + codec->band_count * i;
 	}
 }

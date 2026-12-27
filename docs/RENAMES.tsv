@@ -2670,9 +2670,9 @@ address	name	file	former file
 0x387710	c_audio_file::get_description	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x38774a	c_audio_file::get_position	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387760	c_audio_file::seek	wmadec/audio_file.cpp	wmadec/3873a0.cpp
-0x3877fc	function_3877fc	wmadec/audio_file.cpp	wmadec/3873a0.cpp
+0x3877fc	ignore_number	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x3877ff	c_audio_file::get_size	wmadec/audio_file.cpp	wmadec/3873a0.cpp
-0x387845	function_387845	wmadec/audio_file.cpp	wmadec/3873a0.cpp
+0x387845	do_nothing	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387848	function_387848	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387899	c_memory_reader::read	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387900	function_387900	wmadec/audio_file.cpp	wmadec/3873a0.cpp
@@ -2731,7 +2731,7 @@ address	name	file	former file
 0x38ae77	decoder_set_up	wmadec/decoder.c	wmadec/389dcb.c
 0x38b086	decoder_frame_samples	wmadec/decoder.c	wmadec/389dcb.c
 0x38b167	decoder_free_aligned	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b17f	function_38b17f	wmadec/codec_memory.c	wmadec/38b167.c
+0x38b17f	decoder_return_zero	wmadec/codec_memory.c	wmadec/38b167.c
 0x38b182	decoder_notice	wmadec/codec_memory.c	wmadec/38b167.c
 0x38b185	function_38b185	wmadec/codec_memory.c	wmadec/38b167.c
 0x38b192	decoder_free_memory	wmadec/codec_memory.c	wmadec/38b167.c

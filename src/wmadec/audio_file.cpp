@@ -41,6 +41,7 @@ inline long increment(long *value)
 	}
 }
 
+// The same, minus 1.
 inline long decrement(long *value)
 {
 	__asm
@@ -55,11 +56,13 @@ inline long decrement(long *value)
 // Lists: rings that go through the list itself, so an empty one points to itself.
 #define list_initialize(list) ((list)->Flink = (list)->Blink = (list))
 
+// True if the list has no entry.
 inline int list_is_empty(LIST_ENTRY *list)
 {
 	return list->Flink == list;
 }
 
+// Takes an entry out of its list. The entry itself keeps its two pointers.
 inline void list_remove(LIST_ENTRY *entry)
 {
 	LIST_ENTRY *next = entry->Flink;
@@ -68,6 +71,7 @@ inline void list_remove(LIST_ENTRY *entry)
 	next->Blink = previous;
 }
 
+// Puts an entry in front of all others.
 inline void list_insert_first(LIST_ENTRY *list, LIST_ENTRY *entry)
 {
 	LIST_ENTRY *next = list->Flink;
@@ -77,6 +81,7 @@ inline void list_insert_first(LIST_ENTRY *list, LIST_ENTRY *entry)
 	list->Flink = entry;
 }
 
+// Puts an entry behind all others.
 inline void list_insert_last(LIST_ENTRY *list, LIST_ENTRY *entry)
 {
 	LIST_ENTRY *previous = list->Blink;
@@ -143,9 +148,9 @@ struct c_memory_reader
 	byte *buffer;                 // 0x34: a ring
 	dword position;               // 0x38: in the stream, where was read last
 	byte unknown_3c[0x40 - 0x3c];
-	dword flags;                  // 0x40: 0x10 = the end of the stream is known: it is field_5c - field_4c
+	dword flags;                  // 0x40: 0x10 = the size of the stream is known: it is field_5c - field_4c
 	byte unknown_44[0x4c - 0x44];
-	dword field_4c;
+	dword field_4c;               // two positions; what they count from is not visible
 	dword buffer_size;            // 0x50
 	byte unknown_54[0x5c - 0x54];
 	dword field_5c;
@@ -174,13 +179,13 @@ struct c_audio_file               // 0xcc bytes
 	void *stop_event;             // 0x5c: the thread is to end
 	void *file;                   // 0x60: k_invalid_handle with a callback
 	s_overlapped overlapped;      // 0x64
-	dword field_78;
+	dword field_78;               // set to 0; nothing reads it
 	RTL_CRITICAL_SECTION lock;    // 0x7c
 	void *thread;                 // 0x98: works on the queue; nothing here makes it
 	long references;              // 0x9c
 	long queued_count;            // 0xa0: packets that were ever queued
 	dword buffer_size;            // 0xa4
-	dword field_a8;
+	dword field_a8;               // set to 0; nothing reads it
 	LIST_ENTRY free_packets;      // 0xac
 	LIST_ENTRY queued_packets;    // 0xb4
 	dword keep_file;              // 0xbc: the file is not closed at the end
@@ -202,11 +207,11 @@ struct c_audio_file               // 0xcc bytes
 	virtual HRESULT __stdcall restart();
 	virtual HRESULT __stdcall get_position(long offset, dword origin, dword *position);
 	virtual HRESULT __stdcall get_size(dword *size);
-	virtual void __stdcall function_387845();
+	virtual void __stdcall do_nothing();
 	virtual HRESULT __stdcall get_description(s_audio_description *description);
 	virtual HRESULT __stdcall get_texts(s_texts *texts);
 	virtual HRESULT __stdcall seek(dword time, dword *out);
-	virtual void __stdcall function_3877fc(dword);
+	virtual void __stdcall ignore_number(dword);
 
 	void wait_for_packets();
 	HRESULT fill_buffer(void *to, dword size, dword is_asynchronous, dword always);
@@ -488,8 +493,9 @@ HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
 	return E_FAIL;
 }
 
-// Does nothing.
-void __stdcall c_audio_file::function_3877fc(dword)
+// Does nothing with its argument. What it would be for is not known.
+// @retail 0x3877fc
+void __stdcall c_audio_file::ignore_number(dword)
 {
 }
 
@@ -505,7 +511,8 @@ HRESULT __stdcall c_audio_file::get_size(dword *size)
 }
 
 // Does nothing.
-void __stdcall c_audio_file::function_387845()
+// @retail 0x387845
+void __stdcall c_audio_file::do_nothing()
 {
 }
 

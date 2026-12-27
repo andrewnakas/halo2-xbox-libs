@@ -16,38 +16,38 @@
 3a0687 XOnlineSaveLogonState | Writes down who is logged on, for the next title.
 3a0692 online_launch_update | Leaves the title and starts its update program. Returns 0 if that fails. `number` is passed on to the program; what it means is not visible here.
 3a069d XOnlineOfferingIsNewContentAvailable | Starts to ask whether there is new content for the title.
-3a06a8 XOnlineMatchSessionCreate
-3a06b7 XOnlineMatchSessionUpdate
-3a06e7 XOnlineMatchSessionGetInfo
-3a06f2 XOnlineMatchSessionDelete
-3a0710 XOnlineMatchSessionFindFromID
-3a072e XOnlineMatchSearch
-3a073d XOnlineMatchSearchGetResults
-3a0748 XOnlineMatchSearchParse
-3a0753 XOnlineMatchSearchResultsLen
+3a06a8 XOnlineMatchSessionCreate | Starts to make a session for a game, with its free and taken places and its attributes, see match_session_create.
+3a06b7 XOnlineMatchSessionUpdate | Starts to send new numbers and changed attributes of a session of this console, see match_session_update.
+3a06e7 XOnlineMatchSessionGetInfo | The id and the key of a session that was made, once the task is done.
+3a06f2 XOnlineMatchSessionDelete | Starts to tell the server that a session of this console is over.
+3a0710 XOnlineMatchSessionFindFromID | Starts to look for a session by its id. The task is that of a search with one row.
+3a072e XOnlineMatchSearch | Starts a search for sessions with one of the title's questions, by its number.
+3a073d XOnlineMatchSearchGetResults | The rows that a search for sessions has found, and their number.
+3a0748 XOnlineMatchSearchParse | Copies the attributes of a session that was found into a record of the title, in the order of the columns.
+3a0753 XOnlineMatchSearchResultsLen | How large the answer to a search can get, in bytes, for so many rows with these columns.
 3a075e XOnlineTitleIdIsSameTitle | True for the number of the running title.
 3a0769 online_title_id_is_same_publisher | True if the upper half of a title's number is that of the running title.
 3a0774 XOnlineNotificationSetState | Sets what others see of a user: his state, his game and some data of the title.
-3a0798 XOnlineGetNotificationEx
-3a07a3 XOnlineFriendsStartup
-3a07ae XOnlineFriendsEnumerate
-3a07b9 XOnlineFriendsEnumerateFinish
-3a07c4 XOnlineFriendsGetLatest
-3a07cf XOnlineFriendsGetTitleName
-3a07da XOnlineFriendsRemove
+3a0798 XOnlineGetNotificationEx | The next notice for a user, see notification_get. 1 if there was one, else 0.
+3a07a3 XOnlineFriendsStartup | Makes the task without which most functions about friends return k_friends_not_started.
+3a07ae XOnlineFriendsEnumerate | Makes the task that keeps the list of friends of one player up to date.
+3a07b9 XOnlineFriendsEnumerateFinish | Asks that task to end. It must run on until the list is in the file.
+3a07c4 XOnlineFriendsGetLatest | Copies up to `count` friends of a player and returns how many were copied; 0 also if no friends task runs.
+3a07cf XOnlineFriendsGetTitleName | The name of a title that a friend plays. The text is empty as long as the name is not known; that is no error.
+3a07da XOnlineFriendsRemove | Tells the server that a friend is removed. 1 if he is not in the list.
 3a07e5 XOnlineFriendsCancelGameInvite | Takes invitations to a game back, from `count` friends, or from all with 0. Sending them is XOnlineGameInviteSend.
-3a0806 XOnlineFriendsAnswerRequest
-3a0811 XOnlineFriendsAnswerGameInvite
-3a081c XOnlineFriendsJoinGame
-3a0827 XOnlineFriendsGetAcceptedGameInvite
-3a0832 XOnlineMutelistGet
-3a0841 XOnlineMutelistStartup
-3a084c XOnlineMutelistAdd
-3a086e XOnlineMutelistRemove
-3a0890 XOnlineFeedbackSend
-3a08c0 XOnlineStatWrite
-3a08cb XOnlineStatRead
-3a08d6 XOnlineStatReadGetResult
+3a0806 XOnlineFriendsAnswerRequest | Answers a friend request: yes, no, or no and never again.
+3a0811 XOnlineFriendsAnswerGameInvite | Answers the invitation of a friend to his game; the third answer removes the friend, see friends_answer_invitation.
+3a081c XOnlineFriendsJoinGame | Keeps the invitation of a friend who plays another title in a file, for when that title is started.
+3a0827 XOnlineFriendsGetAcceptedGameInvite | The invitation that a user has accepted in another title, if it is for this one and less than 15 minutes old. 1 if there is none. Waits for the disk.
+3a0832 XOnlineMutelistGet | Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes.
+3a0841 XOnlineMutelistStartup | Makes the task that keeps the blocked users in the file. Without it nobody can be blocked.
+3a084c XOnlineMutelistAdd | Blocks a user: tells the server, and has the change written into the file.
+3a086e XOnlineMutelistRemove | The opposite: the user is no longer blocked.
+3a0890 XOnlineFeedbackSend | Sends feedback about a user, with a text or without one.
+3a08c0 XOnlineStatWrite | Starts to write statistics.
+3a08cb XOnlineStatRead | Starts to read statistics.
+3a08d6 XOnlineStatReadGetResult | Copies the statistics that were read into the title's rows, and their texts into its buffer of `texts_size` bytes.
 # --- start and end
 3a08e5 console_get_id | Gives the number of the console's account, in two halves; 0 before the console has one.
 3a0904 client_start | Sets up the client: heap, title, names of the ticket servers, the saved account of the console, the file with the users of earlier logons. Fails with E_OUTOFMEMORY without a heap and with E_FAIL if the disk cannot be opened; what is set up by then is left to client_stop. The rest may be missing: without the file nobody counts as logged on before, without a good account the console asks for one at the logon. `heap_size` in bytes; no pointer or 0 = k_heap_size.
@@ -73,7 +73,7 @@
 3a10f7 account_file_close | Closes the file that says which user was logged on when. It is not used any more then.
 3a1134 ticket_file_close | Closes the file with the tickets for users and console. It is not used any more then.
 3a1171 services_file_close | Closes the file with the tickets of the services. It is not used any more then.
-3a11ae XOnlineGetNatType
+3a11ae XOnlineGetNatType | How the home router treats other consoles, NAT_...
 3a11b9 ticket_key_cipher | Enciphers the key of a ticket in place: with the keys of all users of the logon, then with the key of the hard disk. `digest` gets 20 bytes, the digest of the plain key.
 3a1308 ticket_key_decipher | The way back, in the opposite order. True if the digest fits; else the ticket is damaged, or was saved for other users. The steps of cipher_block stand here twice, because that gives the original's code.
 3a1459 server_lookup_continue | Looks whether the name service has answered and notes the result at the server. If another task has asked, its result counts. Returns 0 while there is none, k_online_done, k_logon_name_timeout or k_logon_name_not_found.
@@ -164,8 +164,8 @@
 3a66cc presence_invite_details | Listener for details: those of an invitation have come. The peer is marked if the invitation is for the game that he is in now.
 3a67ab friends_request_by_name_done | Ends the waiting of a friend request by name with the result that the friends service has got. The errors "exists" and "no such user" of the server get their public codes.
 3a680e message_request_step | Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the friends service knows the result, and lets the friends tasks run meanwhile. 0 while it works, then the same result at each call: k_online_done, k_online_bad_reply if the reply is another one than expected, k_e_timeout after the 60 s, or the error of the request, of the server or of a friends task.
-3a695e XOnlinePresenceAdd
-3a6969 XOnlinePresenceClear
+3a695e XOnlinePresenceAdd | Public entry: adds users to those that the title wants to watch. They count from XOnlinePresenceSubmit on.
+3a6969 XOnlinePresenceClear | Public entry: forgets the users that were added. Who is watched stays so until XOnlinePresenceSubmit.
 3a6974 reset | Empties the pool and puts all peers into the free list, the last one in front.
 3a69a3 presence_submit | Makes the names that were added the watched ones: who is no longer wanted goes, new ones get a place, and the server is told. Waits for a later step if the server is still being told (submit_waiting; the result is 0). E_FAIL if there is no free peer or no secure connection to the servers; the list has changed already then. With no names the server only stops watching, and the peers stay in the list. If that had to wait, submit_waiting is not cleared, and presence_step asks the server for it again and again: a mistake of the original.
 3a6ba5 presence_get_latest | Copies up to `count` peers with this order number, sorted; the rest of `out` is zero. How many there are is not told, and it is no error if there are none. Who hides himself looks offline unless he has invited us or accepted our invitation, and who is offline shows no game.
@@ -173,8 +173,8 @@
 3a6dcf apply_message | A message from a peer has come or gone: sets or clears his mark for this type of message. A mark for messages of which there can be several goes with the last one. 1 for a new invitation, because its details are needed (presence_invite_details), else 0.
 3a6f06 presence_message_changed | Listener of the messages: hands a message to the peer who sent it, if he is watched. 1 if its details are wanted, else 0.
 3a6f70 message_request_close | Frees a request that carries a message; the waiting of a friend request by name ends first.
-3a6f9b XOnlinePresenceSubmit
-3a6fa6 XOnlinePresenceGetLatest
+3a6f9b XOnlinePresenceSubmit | Public entry: makes the users that were added the watched ones, and tells the server.
+3a6fa6 XOnlinePresenceGetLatest | Public entry: copies up to `count` watched users with this order number, sorted; the rest of `peers` is zero.
 3a6fb1 presence_close | Frees the list of watched players. The server is told, and gets up to 5 s for it.
 3a7074 presence_step | Continues the requests of the list, and asks for the news when the counters of the user show that there are some. k_online_news if there is something new for the title, else 0, or the first error of a request; the list goes on after an error.
 3a7136 message_request_new | Makes a request to one of the services in g_online_message_services (k_presence_server..), with the head filled in and room for a reply. The caller adds the rest. `expected_reply` 0: only the status of the answer counts. E_OUTOFMEMORY without memory.
@@ -187,14 +187,14 @@
 3a7da3 teams_recruit | Asks a user to join a team, with the properties that he would have there. What the server says is the result of the task.
 3a7fa5 teams_recruit_by_name | The same with the name of the user; only its first 16 characters go out.
 3a81ad teams_answer_recruit | Answers a team that recruits; there must be a message from it, else k_teams_not_recruited. After "no" or "never" what is known about the user's teams counts as out of date.
-3a8316 XOnlinePresenceInit
-3a8321 XOnlineGameInviteSend
-3a834e XOnlineGameInviteAnswer
-3a835d XOnlineFriendsRequestEx
-3a838a XOnlineFriendsRequestByNameEx
-3a8399 XOnlineTeamMemberRecruit
-3a83d4 XOnlineTeamMemberRecruitByName
-3a8407 XOnlineTeamMemberAnswerRecruit
+3a8316 XOnlinePresenceInit | Public entry: makes the list of watched users, which is a task too.
+3a8321 XOnlineGameInviteSend | Public entry: invites users to a session.
+3a834e XOnlineGameInviteAnswer | Public entry: answers an invitation that came as a message.
+3a835d XOnlineFriendsRequestEx | Public entry: asks a user to be a friend, with a message if the title gives one.
+3a838a XOnlineFriendsRequestByNameEx | Public entry: the same, but the user is given by his name.
+3a8399 XOnlineTeamMemberRecruit | Public entry: asks a user to join a team.
+3a83d4 XOnlineTeamMemberRecruitByName | Public entry: the same, but the user is given by his name.
+3a8407 XOnlineTeamMemberAnswerRecruit | Public entry: answers a team that recruits.
 # --- helpers for messages
 3a8434 online_time_from_seconds | Turns the seconds of the servers, which count from the start of 2003, into a time of the kernel.
 3a8453 online_message_summarize | Writes the summary of a message that the title gets. `listed`: the message is from another title that the title has named.
@@ -233,12 +233,12 @@
 3a9c60 messages_tell_removed | Tells the listeners that a message is gone.
 3a9c9f messages_details_arrived | Takes over the flags of a message whose details have come. The listeners are told, and the title gets a notice, if one of them has waited or if the library asked by itself. Nothing happens if the message is no longer in the list.
 3a9d57 message_task_set_user | The user has another place at the console now. The old place is not used.
-3a9d65 XOnlineMessageDetailsGetResultsProperty
-3a9d74 XOnlineMessageDownloadAttachmentToMemory
-3a9d83 XOnlineMessageDownloadAttachmentToMemoryGetResults
-3a9d8e XOnlineMessageCreate
-3a9db8 XOnlineMessageDestroy
-3a9dc3 XOnlineMessageSetProperty
+3a9d65 XOnlineMessageDetailsGetResultsProperty | Public entry: reads one attribute of a message whose details have come. `size` is the room in bytes.
+3a9d74 XOnlineMessageDownloadAttachmentToMemory | Public entry: starts the download of a file of such a message into memory.
+3a9d83 XOnlineMessageDownloadAttachmentToMemoryGetResults | Public entry: place and size of what such a download has brought, and the size of the whole file.
+3a9d8e XOnlineMessageCreate | Public entry: begins a message to send, with room for `limit` attributes and at first `capacity` bytes of data.
+3a9db8 XOnlineMessageDestroy | Public entry: frees a message to send. Always 0.
+3a9dc3 XOnlineMessageSetProperty | Public entry: adds an attribute to a message to send. `size` is that of the value in bytes.
 3a9dd2 messages_free_list | Frees the list of a user with all of its tasks; requests that are under way or wait are given up.
 3a9e2f message_task_close_carrier | The same as message_task_close, for requests that carry a message.
 3a9e34 message_task_step_carrier | The same as messages_send_step, for requests that carry a message. As task->run is another function then, that one does not look into the reply.
@@ -255,13 +255,13 @@
 3aaa12 messages_list_step | Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes on with the details of the first message that a listener wants: the task becomes one of messages_details_step. The others that are wanted are marked for messages_step. 0 while it works, then k_online_done or an error at each call: k_online_bad_reply if the answer is missing or wrong, and the old list stays then; or the error of the request or of the server.
 3aae77 messages_fetch_step | Waits for one new message and adds it to the list. Goes on with its details if a listener wants them. The results are those of messages_list_step.
 3ab026 messages_is_fetching | True if the task fetches the message with this number and has not gone on to its details.
-3ab04a XOnlineMessageEnumerate
-3ab055 XOnlineMessageDelete
-3ab060 XOnlineMessageSend
+3ab04a XOnlineMessageEnumerate | Public entry: copies the messages of a user. `out` must have room for 125.
+3ab055 XOnlineMessageDelete | Public entry: deletes a message, and blocks its sender if `block` is set.
+3ab060 XOnlineMessageSend | Public entry: sends a message to one or more users. It must stay until the task is closed.
 3ab06f messages_details | Asks for the attributes of a message in the list; flags to set and to clear are sent along and changed here too. k_messages_not_found if there is no such message or the title may not see it, k_messages_no_details if it has no attributes, else what messages_details_start returns.
 3ab112 messages_list_start | Asks for all messages of a user. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
 3ab1d9 messages_fetch_start | Asks for one new message. The task has room for the request for its details, too. An error as from messages_list_start.
-3ab2a6 XOnlineMessageDetails
+3ab2a6 XOnlineMessageDetails | Public entry: asks for the attributes of a message; `set` and `clear` are flags of the message to change.
 3ab2b5 messages_step | Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at a time: deletions, the whole list, details, single messages. Whenever the counters and the list do not fit together the whole list is read again (k_player_read_messages). A request that cannot be started is dropped, without an error. Without the service for messages in the logon the lists count as complete.
 # --- data
 465448 online_message_keys | for each type of message the ids with a fixed meaning and their types; the first entry holds for all types
@@ -1150,3 +1150,13 @@
 5637c8 signature_file_given_count | how many signatures the caller gave
 5637d0 signature_file_signatures | signatures by number
 36d1d7 signature_file_give_up | Gives up the signature file and all that was entered.
+
+# ===== record fields that got a name on 2026-12-27; what is known of the others stands in the headers
+s_launch_data.field_4 number | to an update what the title gave online_launch_update; to the dashboard 0
+s_launch_data.field_8 parameter_1 | as in XapiBootToDash
+s_launch_data.field_c parameter_2
+s_message_summary.field_8 sender_flags | see s_user_id; always 0
+s_peer_data.field_8 id_flags | see s_user_id; nothing here sets it
+s_game_invite.field_8 id_flags | see s_user_id
+s_stats_change.field_18 condition | the number of a step with a test, from 1, on which this one depends; in the other forms field_3c, field_24 and field_6c
+s_stats_change.field_18 test | of a step with a test: which one; for a team field_3c

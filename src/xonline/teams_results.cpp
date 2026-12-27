@@ -14,7 +14,7 @@ extern "C"
 // s_team.flags, s_team_member.flags
 #define k_team_recruits 1                       // a recruiting message of this team or member is here
 #define k_team_invites 2                        // a game invitation of it is here
-#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0
+#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0. The game puts him together with those that have k_team_recruits
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads

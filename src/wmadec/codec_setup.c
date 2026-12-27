@@ -369,8 +369,8 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 		codec->all_band_gains = (long *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
 		if (codec->all_band_gains == 0)
 			return E_OUTOFMEMORY;
-		codec->field_3dc = (dword *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
-		if (codec->field_3dc == 0)
+		codec->all_unused_band_values = (dword *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+		if (codec->all_unused_band_values == 0)
 			return E_OUTOFMEMORY;
 		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
 		if (codec->all_band_levels == 0)

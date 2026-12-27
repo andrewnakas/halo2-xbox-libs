@@ -131,8 +131,8 @@ dword c_client::query_attributes_size(dword count, const s_query_attribute *attr
 }
 
 // Starts a search; it is sent with the first step of the task. `rows` is the most rows that are wanted. What the first three numbers mean to
-// the server is not visible here. E_OUTOFMEMORY without memory for the task; for the body and the answer that is not checked, as in
-// the original.
+// the server is not visible here (the game gives 0xaaaa, 1 and 0). E_OUTOFMEMORY without memory for the task; for the body and
+// the answer that is not checked, as in the original.
 // @retail 0x3aff8b
 HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_query_column *columns, dword count, const s_query_attribute *attributes, void *event, s_search_task **out)
 {

@@ -165,6 +165,7 @@ void __stdcall d3d_restore_targets(s_device *device)
 	}
 }
 
+// Sends the changed states and begins with a kind of primitives; D3DDevice_End ends it.
 __forceinline void begin_drawing(dword type)
 {
 	s_device *device = g_current_device;
@@ -175,6 +176,7 @@ __forceinline void begin_drawing(dword type)
 	device->flags |= k_device_drawing;
 }
 
+// Sets two values of a vertex attribute. The position comes last for each vertex.
 __forceinline void set_vertex_data(dword index, float a, float b)
 {
 	s_device *device = g_current_device;
@@ -209,6 +211,8 @@ void __stdcall d3d_draw_screen_quad(s_device *device)
 	D3DDevice_End();
 }
 
+// The command that shows the picture at `address`; its lowest bits say for how many retraces the last one stays, from the render state
+// for the interval.
 __forceinline dword flip_command(dword address)
 {
 	dword interval = g_render_states[_rs_interval];
@@ -395,6 +399,7 @@ void __stdcall d3d_finish_swap(s_device *device)
 		d3d_switch_display_mode(device);
 }
 
+// Sets a fence, waits for the fence of an earlier swap (swap_times), and counts this one.
 __forceinline void next_picture(s_device *device)
 {
 	d3d_set_fence(0);
@@ -497,6 +502,7 @@ void __stdcall d3d_draw_scaled_copy(s_surface *target, s_surface *texture, float
 	d3d_restore_targets(device);
 }
 
+// Limits a value to 0 to `highest`.
 __forceinline int clamp_depth(int value, int highest)
 {
 	if (value > highest)

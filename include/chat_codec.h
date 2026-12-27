@@ -102,13 +102,13 @@ CHECK_SIZE(s_chat_codec_io, 0x18);
 
 typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is. Unnamed fields: constants, see chat_codec_get_info
 {
-	word field_0;
+	word field_0;                      // 4
 	char version[34];                  // 0x2
 	dword field_24, field_28;          // the same two values stand in s_chat_codec
 	word samples_per_second;           // 0x2c
 	word bits_per_sample;              // 0x2e
 	word samples_per_frame;            // 0x30
-	word field_32, field_34;
+	word field_32, field_34;           // 1 and 1
 	word unknown_36;
 	dword bits_per_second;             // 0x38
 	dword bits_per_frame;              // 0x3c
@@ -120,7 +120,7 @@ CHECK_SIZE(s_chat_codec_info, 0x4c);
 
 typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the encoder uses it
 {
-	word field_0;                      // 0x1811
+	word field_0;                      // 0x1811; this and the next two are constants, which nothing compares
 	word unknown_2;
 	dword check_sum;                   // 0x4   of field_0, field_8 and field_a
 	word field_8, field_a;             // 0x100, 3
@@ -141,12 +141,12 @@ CHECK_SIZE(s_voice_effect, 0x54);
 
 typedef struct s_voice_effect_block    // 0x48 bytes: the same as the caller keeps it
 {
-	word field_0;
+	word field_0;                      // the head as in s_voice_effect
 	word unknown_2;
 	dword check_sum;                   // 0x4
 	word field_8, field_a;
 	float pitch_factor;                // 0xc
-	float field_10;
+	float field_10;                    // this and those from 0x1c on: copied, but never set or used
 	float stretch;                     // 0x14
 	float gain_change;                 // 0x18
 	float field_1c, field_20, field_24, field_28, field_2c, field_30;
@@ -258,13 +258,13 @@ typedef struct s_encoder_state         // 0x54 bytes
 	float last_peak;                   // 0x1c  how much the last frame resembled itself one period later
 	int field_20;                      // 1; no frame is encoded unless this and field_28 are odd
 	int field_24;                      // field_28 at the last frame
-	int field_28;                      // 1
+	int field_28;                      // 1; nothing changes it
 	float energy;                      // 0x2c  of the last frame; nothing reads it
 	float last_voicing;                // 0x30  of the last frame
 	float last_pitch;                  // 0x34
 	float sent_voicing;                // 0x38  the same as the decoder has them
 	float sent_pitch;                  // 0x3c
-	dword field_40;                    // field_18 of the codec
+	dword field_40;                    // field_18 of the codec; nothing reads it
 	int uses_effect;                   // 0x44
 	s_voice_effect *effect;            // 0x48
 	int unknown_4c[2];
@@ -304,14 +304,17 @@ typedef struct s_decoder_state         // 0x94 bytes
 	float *last_phases;                // 0x20  65 values
 	float last_first_pitch;            // 0x24
 	float last_half[10];               // 0x28  second half of the last frame, an s_half_frame
-	dword field_50;                    // field_18 of the codec
+	dword field_50;                    // field_18 of the codec; nothing reads it
 	int unknown_54;
 	float next_time_scale;             // 0x58  always 1; another value would make the voice slower or faster
 	float time_scale;                  // 0x5c
 	int needs_frame;                   // 0x60  the parameters are used up
 	float position;                    // 0x64  in the frame, samples; begins in the middle of the first block
 	int unknown_68;
-	int field_6c, field_70, field_74, field_78;    // always 0; 6c and 74 would restart the phases, see decoder_begin_frame
+	int restart_requested;             // 0x6c  the phases start anew with the next frame; never set
+	int last_restart_requested;        // 0x70  its value for this frame; nothing reads it
+	int field_74;                      // never set: a mark of the next frame. After the last of several such frames the phases start anew
+	int field_78;                      // so many frames in a row had the mark
 	int restarts_phases;               // 0x7c  the next block does not go on where the last one ended
 	int gives_parameters;              // 0x80  see chat_codec_decode
 	int last_block_counts[2];          // 0x84  blocks made with each half of the last frame, and of this one; nothing reads them
@@ -349,7 +352,7 @@ typedef struct s_chat_codec            // 0x2c bytes
 		s_decoder_state *decoder;
 	} state;                           // 0x10
 	int unknown_14;
-	dword field_18;                    // handed on to the state, 0
+	dword field_18;                    // handed on to the state; nothing sets it, so it is 0
 	s_chat_codec_io *io;               // 0x1c  of the last call of the decoder
 	int unknown_20;
 	s_chat_codec_functions *functions; // 0x24
@@ -531,7 +534,7 @@ void pitch_search(float step, float low, float high, float *best, int count, con
 // voicing: chat_voicing.c
 float voicing_correct(float peak, float voicing, float previous_voicing, float pitch, float previous_pitch);
 void voicing_find(float *state, float *envelope, float *pitch, float *voicing, float *heights, float *frequencies, int count);
-void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int ready, float peak, int creak);
+void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused, float peak, int creak);
 
 // envelope and filter: chat_envelope.c, chat_filter.c
 void envelope_to_filter(float *envelope, int order, float *gain, float *coefficients, float *reflections);

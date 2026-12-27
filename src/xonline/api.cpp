@@ -91,54 +91,63 @@ HRESULT __stdcall XOnlineOfferingIsNewContentAvailable(dword flags, void *event,
 	return g_online_client->content_start(flags, event, out);
 }
 
+// Starts to make a session for a game, with its free and taken places and its attributes, see match_session_create.
 // @retail 0x3a06a8
 HRESULT __stdcall XOnlineMatchSessionCreate(dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	return g_online_client->match_session_create(public_filled, public_open, private_filled, private_open, count, attributes, event, out);
 }
 
+// Starts to send new numbers and changed attributes of a session of this console, see match_session_update.
 // @retail 0x3a06b7
 HRESULT __stdcall XOnlineMatchSessionUpdate(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	return g_online_client->match_session_update(session, public_filled, public_open, private_filled, private_open, count, attributes, event, out);
 }
 
+// The id and the key of a session that was made, once the task is done.
 // @retail 0x3a06e7
 HRESULT __stdcall XOnlineMatchSessionGetInfo(s_match_task *task, qword *session, xuid_t *key)
 {
 	return g_online_client->match_session_get_info(task, session, key);
 }
 
+// Starts to tell the server that a session of this console is over.
 // @retail 0x3a06f2
 HRESULT __stdcall XOnlineMatchSessionDelete(qword session, void *event, s_match_task **out)
 {
 	return g_online_client->match_session_delete(session, event, out);
 }
 
+// Starts to look for a session by its id. The task is that of a search with one row.
 // @retail 0x3a0710
 HRESULT __stdcall XOnlineMatchSessionFindFromID(qword session, void *event, s_match_task **out)
 {
 	return g_online_client->match_session_find(session, event, out);
 }
 
+// Starts a search for sessions with one of the title's questions, by its number.
 // @retail 0x3a072e
 HRESULT __stdcall XOnlineMatchSearch(dword query, dword row_count, dword count, const s_query_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
 {
 	return g_online_client->match_search_start(query, row_count, count, attributes, answer_limit, event, out);
 }
 
+// The rows that a search for sessions has found, and their number.
 // @retail 0x3a073d
 HRESULT __stdcall XOnlineMatchSearchGetResults(s_match_task *task, byte ***rows, dword *count)
 {
 	return g_online_client->match_search_get_results(task, rows, count);
 }
 
+// Copies the attributes of a session that was found into a record of the title, in the order of the columns.
 // @retail 0x3a0748
 HRESULT __stdcall XOnlineMatchSearchParse(s_match_row *row, long size, const s_query_column *columns, byte *out)
 {
 	return g_online_client->match_search_parse(row, size, columns, out);
 }
 
+// How large the answer to a search can get, in bytes, for so many rows with these columns.
 // @retail 0x3a0753
 HRESULT __stdcall XOnlineMatchSearchResultsLen(dword rows, dword count, const s_query_column *columns)
 {
@@ -166,42 +175,49 @@ HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword se
 	return g_online_client->notification_set_state(player, state, session, size, data);
 }
 
+// The next notice for a user, see notification_get. 1 if there was one, else 0.
 // @retail 0x3a0798
 HRESULT __stdcall XOnlineGetNotificationEx(long player, long out, long flags)
 {
 	return g_online_client->notification_get(player, out, flags);
 }
 
+// Makes the task without which most functions about friends return k_friends_not_started.
 // @retail 0x3a07a3
 HRESULT __stdcall XOnlineFriendsStartup(void *event, s_friends_task **out)
 {
 	return g_online_client->friends_start(event, out);
 }
 
+// Makes the task that keeps the list of friends of one player up to date.
 // @retail 0x3a07ae
 HRESULT __stdcall XOnlineFriendsEnumerate(long player, void *event, s_friends_task **out)
 {
 	return g_online_client->friends_enumerate_start(player, event, out);
 }
 
+// Asks that task to end. It must run on until the list is in the file.
 // @retail 0x3a07b9
 HRESULT __stdcall XOnlineFriendsEnumerateFinish(s_friends_task *task)
 {
 	return g_online_client->friends_enumerate_finish(task);
 }
 
+// Copies up to `count` friends of a player and returns how many were copied; 0 also if no friends task runs.
 // @retail 0x3a07c4
 HRESULT __stdcall XOnlineFriendsGetLatest(long player, dword count, s_friend *friends)
 {
 	return g_online_client->friends_get_latest(player, count, friends);
 }
 
+// The name of a title that a friend plays. The text is empty as long as the name is not known; that is no error.
 // @retail 0x3a07cf
 HRESULT __stdcall XOnlineFriendsGetTitleName(long title_id, long language, long size, long out)
 {
 	return g_online_client->friends_get_title_name(title_id, language, size, out);
 }
 
+// Tells the server that a friend is removed. 1 if he is not in the list.
 // @retail 0x3a07da
 HRESULT __stdcall XOnlineFriendsRemove(long player, const s_user_id *who)
 {
@@ -215,78 +231,92 @@ HRESULT __stdcall XOnlineFriendsCancelGameInvite(long player, qword session, dwo
 	return g_online_client->friends_withdraw_invitations(player, session, count, friends);
 }
 
+// Answers a friend request: yes, no, or no and never again.
 // @retail 0x3a0806
 HRESULT __stdcall XOnlineFriendsAnswerRequest(long player, const s_user_id *who, long answer)
 {
 	return g_online_client->friends_answer_request(player, who, answer);
 }
 
+// Answers the invitation of a friend to his game; the third answer removes the friend, see friends_answer_invitation.
 // @retail 0x3a0811
 HRESULT __stdcall XOnlineFriendsAnswerGameInvite(long player, s_friend_entry *who, long answer)
 {
 	return g_online_client->friends_answer_invitation(player, who, answer);
 }
 
+// Keeps the invitation of a friend who plays another title in a file, for when that title is started.
 // @retail 0x3a081c
 HRESULT __stdcall XOnlineFriendsJoinGame(long player, s_friend_entry *who)
 {
 	return g_online_client->friends_join_game(player, who);
 }
 
+// The invitation that a user has accepted in another title, if it is for this one and less than 15 minutes old. 1 if there is none. Waits
+// for the disk.
 // @retail 0x3a0827
 HRESULT __stdcall XOnlineFriendsGetAcceptedGameInvite(s_accepted *out)
 {
 	return g_online_client->friends_get_accepted_invitation(out);
 }
 
+// Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes.
 // @retail 0x3a0832
 HRESULT __stdcall XOnlineMutelistGet(long player, long unused, void *event, s_friends_task **out, void *blocked, dword *count)
 {
 	return g_online_client->blocked_get_start(player, unused, event, out, blocked, count);
 }
 
+// Makes the task that keeps the blocked users in the file. Without it nobody can be blocked.
 // @retail 0x3a0841
 HRESULT __stdcall XOnlineMutelistStartup(void *event, s_friends_task **out)
 {
 	return g_online_client->blocked_start(event, out);
 }
 
+// Blocks a user: tells the server, and has the change written into the file.
 // @retail 0x3a084c
 HRESULT __stdcall XOnlineMutelistAdd(long player, s_user_id who)
 {
 	return g_online_client->blocked_block_user(player, who);
 }
 
+// The opposite: the user is no longer blocked.
 // @retail 0x3a086e
 HRESULT __stdcall XOnlineMutelistRemove(long player, s_user_id who)
 {
 	return g_online_client->blocked_unblock_user(player, who);
 }
 
+// Sends feedback about a user, with a text or without one.
 // @retail 0x3a0890
 HRESULT __stdcall XOnlineFeedbackSend(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out)
 {
 	return g_online_client->feedback_send(player, about, kind, text, event, out);
 }
 
+// Starts to write statistics.
 // @retail 0x3a08c0
 HRESULT __stdcall XOnlineStatWrite(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {
 	return g_online_client->stats_write_start(count, rows, event, out);
 }
 
+// Starts to read statistics.
 // @retail 0x3a08cb
 HRESULT __stdcall XOnlineStatRead(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {
 	return g_online_client->stats_read_start(count, rows, event, out);
 }
 
+// Copies the statistics that were read into the title's rows, and their texts into its buffer of `texts_size` bytes.
 // @retail 0x3a08d6
 HRESULT __stdcall XOnlineStatReadGetResult(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {
 	return g_online_client->stats_read_get_result(task, count, rows, texts_size, texts);
 }
 
+// How the home router treats other consoles, NAT_...
 // @retail 0x3a11ae
 long __stdcall XOnlineGetNatType()
 {

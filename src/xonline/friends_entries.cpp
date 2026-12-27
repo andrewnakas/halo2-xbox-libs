@@ -261,7 +261,7 @@ void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear,
 		}
 }
 
-// A friend has invited the user: keeps the session and marks him. Nothing happens if he is not in the list.
+// A friend has invited the user: keeps the session and the time, and marks him. Nothing happens if he is not in the list.
 // @retail 0x3b6bf2
 void c_client::friends_set_invitation(s_friends_list *list, qword id, dword title, qword session, qword field_20)
 {

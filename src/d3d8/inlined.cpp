@@ -40,12 +40,14 @@ void __stdcall d3d_send_changes();
 extern "C"
 {
 
+// Sets the size of the push buffer and of its segments, in bytes. It counts for the next device that is made.
 void __stdcall Direct3D_SetPushBufferSize(dword size, dword segment)
 {
 	g_push_buffer_size = size;
 	g_segment_size = segment;
 }
 
+// Gives back a reference to the device; the last one closes it. Returns the references that are left.
 dword __stdcall D3DDevice_Release()
 {
 	s_device *device = g_current_device;
@@ -61,11 +63,13 @@ dword __stdcall D3DDevice_Release()
 	return count;
 }
 
+// Lets the chip begin with everything that is in the push buffer.
 void __stdcall D3DDevice_KickPushBuffer()
 {
 	d3d_kick(g_current_device);
 }
 
+// 1 while the chip still has commands in its queue or draws, else 0. Does not wait.
 dword __stdcall D3DDevice_IsBusy()
 {
 	s_registers *registers = g_current_device->registers;
@@ -75,6 +79,7 @@ dword __stdcall D3DDevice_IsBusy()
 	return registers->graphics_status != 0;
 }
 
+// Sets the buffer of indices for the next draws, or none with null, and a number that is added to each index.
 void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 {
 	s_device *device = g_current_device;
@@ -88,6 +93,7 @@ void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 	device->base_index = base;
 }
 
+// Sets a pixel shader from its definition, without an object for it: the device has one of its own. Null for none.
 void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 {
 	s_device *device = g_current_device;
@@ -102,11 +108,13 @@ void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 		D3DDevice_SetPixelShader(0);
 }
 
+// Sets a render state whose number is known only at run time.
 void __stdcall D3DDevice_SetRenderStateNotInline(int state, dword value)
 {
 	set_render_state(state, value);
 }
 
+// Lets the vertices come from these streams, past the usual ones. `slots` says how; null goes back to the usual ones.
 void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slots, dword count, const s_stream *streams)
 {
 	if (slots != 0)
@@ -118,6 +126,7 @@ void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slot
 		d3d_set_direct_streams(0, count, streams);
 }
 
+// Sets the range of depth for vertices that a program makes or that are transformed already, or lets the library calculate it again.
 void __stdcall D3DDevice_SetDepthClipPlanes(float near_z, float far_z, dword flags)
 {
 	s_device *device = g_current_device;
@@ -133,6 +142,8 @@ void __stdcall D3DDevice_SetDepthClipPlanes(float near_z, float far_z, dword fla
 	device->put = d3d_push_viewport(device, push);
 }
 
+// Puts a function and a number for it into the push buffer. With k_callback_idle the chip then waits until it is idle and has the
+// function called; for another type only the two values are sent, and nothing here has it called.
 void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dword), dword context)
 {
 	s_device *device = g_current_device;
@@ -148,6 +159,7 @@ void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dwo
 		device->put = push + 3;
 }
 
+// Sets the video encoder's filter against flicker, if it does not have this value already.
 void __stdcall D3DDevice_SetFlickerFilter(dword value)
 {
 	if (g_flicker_filter_known == 0 || g_flicker_filter != value)
@@ -158,6 +170,7 @@ void __stdcall D3DDevice_SetFlickerFilter(dword value)
 	}
 }
 
+// Sets the gamma table, 256 values each for red, green and blue, unless the one in use is equal. `flags` is not looked at.
 void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 {
 	s_device *device = g_current_device;
@@ -172,6 +185,7 @@ void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 	}
 }
 
+// The depth buffer, with a new reference. ERROR_NOT_FOUND and null if there is none.
 HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 {
 	s_surface *surface = g_current_device->depth_buffer;
@@ -185,6 +199,7 @@ HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 	return 0;
 }
 
+// The back buffer, or the front buffer for the index -1, with a new reference. `type` is not looked at.
 void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
@@ -192,6 +207,7 @@ void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result
 	*result = surface;
 }
 
+// The same as the result of the function.
 s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
@@ -199,6 +215,7 @@ s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 	return surface;
 }
 
+// Makes a palette; `size` is a number from 0 to 3, see g_palette_sizes. Null without memory.
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
 	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), k_header_memory);
@@ -216,6 +233,7 @@ s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 	return palette;
 }
 
+// Makes a texture of any type with its memory. Null if there is not enough.
 s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
 {
 	dword format_bits, size;
@@ -240,11 +258,13 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 	return texture;
 }
 
+// Waits until the chip no longer uses the resource.
 void __stdcall D3DResource_BlockUntilNotBusy(s_resource *resource)
 {
 	d3d_wait_for_resource(resource);
 }
 
+// Describes a surface: size, format and so on.
 void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description)
 {
 	d3d_describe_level(surface, 0, description);
@@ -264,33 +284,40 @@ __forceinline void lock_level(s_surface *surface, dword face, dword level, s_loc
 	locked->pitch = pitch;
 }
 
+// Gives the title the address and the pitch of a surface, see lock_level.
 void __stdcall D3DSurface_LockRect(s_surface *surface, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(surface, 0, 0, locked, flags);
 }
 
+// Does nothing, as do the other functions that unlock: the title has written into the memory itself.
 void __stdcall D3DSurface_UnlockRect(s_surface *surface)
 {
 }
 
+// The same as D3DSurface_LockRect for one level of a texture.
 void __stdcall D3DTexture_LockRect(s_surface *texture, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, 0, level, locked, flags);
 }
 
+// Does nothing.
 void __stdcall D3DTexture_UnlockRect(s_surface *texture, dword level)
 {
 }
 
+// The same for one level of one face of a cube.
 void __stdcall D3DCubeTexture_LockRect(s_surface *texture, dword face, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, face, level, locked, flags);
 }
 
+// Does nothing.
 void __stdcall D3DCubeTexture_UnlockRect(s_surface *texture, dword face, dword level)
 {
 }
 
+// The same for one level of a volume, with the bytes from slice to slice too. `box` is not looked at.
 void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
 {
 	if (!(flags & k_lock_no_wait))
@@ -305,10 +332,12 @@ void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locke
 	locked->slice_pitch = bytes;
 }
 
+// Does nothing.
 void __stdcall D3DVolumeTexture_UnlockBox(s_surface *texture, dword level)
 {
 }
 
+// Makes a surface for one level of a texture; it uses the texture's memory.
 s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level)
 {
 	dword bits, pitch, bytes, format, size;
@@ -316,6 +345,7 @@ s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level
 	return d3d_create_level_surface(bits, texture, format, size);
 }
 
+// Fills in the head of a palette whose memory the title has allocated itself.
 void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 {
 	palette->common = 1 | k_type_palette | size << 30;
@@ -365,11 +395,13 @@ namespace D3D
 	}
 }
 
+// The same as D3D::MakeRequestedSpace, but with the parameters exchanged.
 dword *__stdcall MakeRequestedSpace(dword size, dword wanted)
 {
 	return (dword *)d3d_make_space(wanted, size);
 }
 
+// Sends all changed states to the chip.
 void __cdecl LazySetState()
 {
 	d3d_send_changes();

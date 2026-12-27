@@ -16,7 +16,7 @@ extern "C"
 #pragma pack(push, 4)
 struct s_mirror_list              // the answer to a question for servers
 {
-	word field_0;
+	word unknown_0;
 	word count;                   // 0x2
 	dword size;                   // 0x4: of the package
 	dword needed;                 // 0x8: room on the disk, in clusters

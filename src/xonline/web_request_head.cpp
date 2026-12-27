@@ -47,6 +47,7 @@ extern const char g_online_month_names[13][4];         // from 1 on, as in s_dat
 extern const char g_online_day_names[7][4];            // Sunday is 0
 extern const s_version g_online_service_versions[];    // by the number of the service
 
+// Moves `text` behind spaces and tabs.
 __forceinline void skip_blanks(char *&text)
 {
 	while (*text == ' ' || *text == '\t')

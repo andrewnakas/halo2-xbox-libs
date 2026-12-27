@@ -13,9 +13,9 @@
 387710 c_audio_file::get_description | Tells version, sample rate, channels, duration in milliseconds and bit rate of the stream.
 38774a c_audio_file::get_position | Returns the position in the file from which was read last, in bytes. The other two parameters are ignored: it does not move anything.
 387760 c_audio_file::seek | Continues at about the time `time` in milliseconds; `out` gets the time that was really reached. An asynchronous object first has its thread pause, for which it waits up to 2 seconds, and drops the queued packets. Silence comes before the first samples (fill_with_silence). E_FAIL if there is no stream or the thread does not answer.
-3877fc - | Does nothing.
+3877fc c_audio_file::ignore_number | Does nothing with its argument. What it would be for is not known.
 3877ff c_audio_file::get_size | Returns the size of the file in bytes. Fails with the error of the system.
-387845 - | Does nothing.
+387845 c_audio_file::do_nothing | Does nothing.
 387848 c_audio_file::sample_rate | The same as audio_file_sample_rate.
 387899 c_memory_reader::read | Points `out` to the data at `position` of the stream, in a ring of buffer_size bytes. Returns the number of bytes there: fewer than `size` where the ring ends, 0 if they lie behind the end of the data.
 3879ac c_audio_file::add_reference | Adds a reference; returns the new number.
@@ -76,7 +76,7 @@
 38b086 decoder_frame_samples | Returns the number of samples in a frame: 512 up to 16,000 a second, 1,024 or 2,048 above; twice as many, and so on, until a frame has at least one byte. 0 for an unknown version, for more than 48,000 a second or without a bit rate.
 # --- the codec: memory and setup
 38b167 decoder_free_aligned | Frees memory of decoder_allocate_aligned. Null is allowed.
-38b17f - | Returns 0. Its meaning is not known; decoder_set_up would hand the value to its caller.
+38b17f decoder_return_zero | Returns 0. What the value would mean is not known; decoder_set_up hands it to its caller.
 38b182 decoder_notice | Does nothing. The decoder calls it when it is made (0), when it has been set up (1) and when it is freed (2).
 38b185 decoder_allocate_memory | Allocates memory; null if there is none.
 38b192 decoder_free_memory | Frees memory of decoder_allocate_memory.
@@ -193,3 +193,7 @@
 55f160 root_exponents | x ^ (-1/4) for each exponent of a float; made by make_root_tables
 55f560 root_mantissas | x ^ (-1/4) for the upper 12 bits of the mantissa; made by make_root_tables
 563560 transform_without_sse | not 0 = the codec takes fourier_transform instead of fourier_transform_sse
+
+# --- record fields that got a name on 2026-12-27
+s_channel.field_64 unused_band_values | nothing uses them
+s_codec.field_3dc all_unused_band_values | the memory for them

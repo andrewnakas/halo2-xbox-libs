@@ -31,7 +31,7 @@ struct s_read_head                // 0x19 bytes: what stands behind the wish of 
 	dword title_id;               // 0x0
 	dword title_version;          // 0x4
 	byte user_flags;              // 0x8: bits 8 to 15 of the user's flags
-	dword field_9;                // 0x9: the callers give 0 for this and the next
+	dword field_9;                // 0x9: this and the next are always 0
 	dword field_d;
 	s_time time;                  // 0x11: of the copy that is here already; 0 = none
 };

@@ -5,6 +5,7 @@
 #include "layout_checks.h"
 
 
+// Spends a short time by counting down from 400.
 __forceinline void pause()
 {
 	volatile dword count = 400;
@@ -46,12 +47,14 @@ __forceinline void create_object(s_miniport *miniport, dword handle, dword insta
 	REGISTER(registers, entry + 4) = channel << 24 | instance & 0xffff | k_handle_valid | k_engine_graphics << 16;
 }
 
+// The same with the next free place in instance memory.
 __forceinline void create_next_object(s_miniport *miniport, dword handle, dword kind, dword mode)
 {
 	dword instance = miniport->next_instance++;
 	create_object(miniport, handle, instance, kind, mode);
 }
 
+// Makes the context of the channel in instance memory and enters it as the object for drawing.
 __forceinline void create_context(s_miniport *miniport, dword handle)
 {
 	dword instance = miniport->next_instance;
@@ -75,11 +78,13 @@ struct s_debug_data          // what a debugger wants to know about the device; 
 };
 CHECK_SIZE(s_debug_data, 0x24);
 
+// The kernel's record of the processor.
 __forceinline dword current_processor()
 {
 	__asm mov eax, fs:[20h]
 }
 
+// The record that a debugger has left for the library, or null.
 __forceinline s_debug_data *debug_data()
 {
 	// the kernel's pointer to data of the debugger, which exists only on development consoles
@@ -96,6 +101,7 @@ void __stdcall d3d_bind_objects();
 void __stdcall d3d_set_first_states();
 HRESULT __stdcall d3d_create_push_buffer(s_device *device);
 
+// 1 while the chip has commands in its queue or draws.
 __forceinline int channel_busy()
 {
 	s_registers *registers = g_current_device->registers;
@@ -107,6 +113,7 @@ __forceinline int channel_busy()
 	return status != 0;
 }
 
+// Where the chip reads in the push buffer.
 __forceinline dword gpu_get(s_channel *channel)
 {
 	dword get = channel->get;
@@ -337,6 +344,7 @@ void __stdcall d3d_free_buffers(s_device *device)
 	}
 }
 
+// Fills in the head of a surface at this address.
 __forceinline void make_surface(s_surface *surface, dword address, dword format, dword size)
 {
 	surface->common = k_resource_allocated | k_type_surface | 1;

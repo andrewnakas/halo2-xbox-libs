@@ -659,6 +659,7 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 
 struct __declspec(align(16)) s_matrix { float m[16]; };
 
+// Writes a command with a matrix of 16 values. Returns the place behind it.
 __forceinline push_dword *push_matrix(push_dword *push, dword method, const float *matrix)
 {
 	d3d_push_matrix(push, method, (const dword (*)[4])matrix);

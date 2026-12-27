@@ -68,7 +68,7 @@ struct s_invite_entry             // 0x1c bytes: a friend invites the user
 	qword id;
 	qword session;                // 0x8
 	dword title_id;               // 0x10
-	qword field_14;
+	qword field_14;               // comes with the invitation, see s_friend.field_20
 };
 CHECK_SIZE(s_invite_entry, 0x1c);
 

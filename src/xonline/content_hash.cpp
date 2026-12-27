@@ -41,6 +41,7 @@ __forceinline const s_signing_key *find_signing_key()
 	return key;
 }
 
+// True if there is a client and the server has given it a key to sign with.
 __forceinline bool has_signing_key()
 {
 	return g_online_client != 0 && g_online_client->get_signing_key() != 0;

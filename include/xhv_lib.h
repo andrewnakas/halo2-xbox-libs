@@ -119,7 +119,7 @@ struct s_effect_state           // the parameter block of one effect in the soun
 	byte unknown_00[0x14];
 	DWORD output_offset;         // 0x14
 	byte unknown_18[4];
-	DWORD field_1c;
+	DWORD field_1c;              // set to 3 for the effects of the headphones; nothing here reads it
 	byte unknown_20[0x14];
 	DWORD position;              // 0x34
 };
@@ -131,8 +131,8 @@ struct _DSEFFECTMAP             // 0x20 bytes
 	DWORD code_size;
 	s_effect_state *state;       // 0x8
 	DWORD state_size;
-	void *field_10;
-	DWORD field_14;
+	void *unknown_10;
+	DWORD unknown_14;
 	void *buffer;                // 0x18
 	DWORD buffer_size;           // 0x1c
 };
@@ -146,7 +146,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	DWORD max_remote_talkers;    // 0x0
 	DWORD max_local_talkers;     // 0x4
 	DWORD max_packets;           // 0x8
-	DWORD field_0c;
+	DWORD unknown_0c;            // the game gives 0; nothing reads it
 	s_effect_image *effects;     // 0x10
 	DWORD first_effect;          // 0x14
 	DWORD max_out_of_range;      // see s_queue_settings
@@ -272,7 +272,7 @@ struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav
 	DWORD field_24;              // 0x24  always 0
 	DWORD mode;                  // 0x28
 	DWORD decoder_buffer_bits;   // 0x2c
-	word field_30;
+	word field_30;               // 0x30  only for a music decoder, 0 in mails
 	word unknown_32;
 	DWORD flags;                 // 0x34
 	DWORD mode_tree[2];          // 0x38
@@ -629,7 +629,7 @@ public:
 	DWORD max_packets;           // 0x38
 	volatile LONG packet_index;  // 0x3c
 	volatile LONG packet_count;  // 0x40
-	DWORD field_44, field_48, field_4c;
+	DWORD field_44, field_48, field_4c;    // from here to 0x60: cleared at the start; nothing else uses them
 	DWORD field_50, field_54, field_58, field_5c, field_60;
 	DWORD mail_state;            // 0x64  MAIL_...
 	byte *mail_buffer;           // 0x68

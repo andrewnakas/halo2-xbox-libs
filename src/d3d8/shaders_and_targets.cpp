@@ -614,11 +614,13 @@ void __stdcall d3d_set_vertex_constants(dword index, const float *values, dword 
 	D3DDevice_SetVertexShaderConstants_3f7330(index, values, count);
 }
 
+// Copies `count` dwords into the push buffer.
 __forceinline void copy_words(push_dword *to, const dword *from, dword count)
 {
 	memcpy((void *)to, from, count * 4);
 }
 
+// Works out where a vertex attribute lies in its stream, and its format with the stride.
 __forceinline void put_slot(push_dword *place, dword *format, const s_shader::s_slot &slot, const s_stream *streams)
 {
 	const s_stream &stream = streams[slot.stream];
@@ -688,6 +690,7 @@ __forceinline dword bytes_for(int format, dword width)
 	}
 }
 
+// The same as d3d_surface_pitch, for use in line.
 __forceinline dword pitch_of(const s_surface *surface)
 {
 	if (surface->size == 0)
@@ -716,6 +719,7 @@ dword __stdcall d3d_surface_pitch(s_surface *surface)
 	return (((const byte *)&surface->size)[3] + 1) * 64;
 }
 
+// True for the formats that store blocks of 4 x 4 pixels.
 __forceinline bool is_compressed(int format)
 {
 	bool compressed = false;

@@ -40,7 +40,7 @@ struct s_file_head                // 0x94 bytes: what the server puts in front o
 	byte unknown_00[8];
 	s_time created;               // 0x8: the title gets these two times
 	byte unknown_10[9];
-	byte field_19;                // 0x19: must be 0 for a package
+	byte field_19;                // 0x19: must be 0 for a package; it seems to be s_upload_head.field_9, which stands in front of the packing, too
 	long packing;                 // 0x1a: PACKING_..
 	byte unknown_1e[0x86 - 0x1e];
 	s_time written;               // 0x86

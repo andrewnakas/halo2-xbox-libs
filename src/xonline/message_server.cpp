@@ -574,18 +574,21 @@ long c_client::messages_is_fetching(s_message_task *task, long user, long number
 	return task->body.number == number;
 }
 
+// Public entry: copies the messages of a user. `out` must have room for 125.
 // @retail 0x3ab04a
 HRESULT __stdcall XOnlineMessageEnumerate(long user, s_message_summary *out, dword *count)
 {
 	return g_online_client->messages_enumerate(user, out, count);
 }
 
+// Public entry: deletes a message, and blocks its sender if `block` is set.
 // @retail 0x3ab055
 HRESULT __stdcall XOnlineMessageDelete(long user, long number, long block)
 {
 	return g_online_client->messages_delete(user, number, block);
 }
 
+// Public entry: sends a message to one or more users. It must stay until the task is closed.
 // @retail 0x3ab060
 HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
 {
@@ -675,6 +678,7 @@ HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_me
 	return result;
 }
 
+// Public entry: asks for the attributes of a message; `set` and `clear` are flags of the message to change.
 // @retail 0x3ab2a6
 HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {

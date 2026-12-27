@@ -27,16 +27,19 @@
 
 extern dword arguments[16];
 
+// The four stand-ins; `arguments` is there only so that the compiler does not know the values.
 void call_set_render_target()
 {
 	D3DDevice_SetRenderTargetFast((s_surface *)arguments[0], (s_surface *)arguments[1], 0);
 }
 
+// The second one.
 void call_select_vertex_shader()
 {
 	D3DDevice_SelectVertexShaderDirect((const s_shader::s_slot *)arguments[0], arguments[1]);
 }
 
+// The third one.
 void call_reset()
 {
 	D3DDevice_Reset((const s_parameters *)arguments[0]);
@@ -44,6 +47,7 @@ void call_reset()
 
 void d3d_set_vertex_constants(dword index, const float *values, dword count);
 
+// The fourth one.
 void call_set_vertex_constants()
 {
 	d3d_set_vertex_constants(arguments[0], (const float *)arguments[1], arguments[2]);

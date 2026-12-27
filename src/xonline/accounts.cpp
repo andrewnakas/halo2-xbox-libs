@@ -46,6 +46,7 @@ __forceinline long is_clean(const s_account *account)
 
 long __stdcall write_settings_sector(long, dword, const void *, dword size);
 
+// Hands over to write_settings_sector.
 __forceinline long set_settings(long handle, dword kind, const void *data, dword size)
 {
 	return write_settings_sector(handle, kind, data, size);
