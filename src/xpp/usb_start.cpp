@@ -6,6 +6,7 @@
 
 extern byte g_controller_count;          // number of host controllers
 
+// Raises the largest number so far if the value is larger.
 __forceinline void raise(byte *most, byte value)
 {
 	if (value > *most)
@@ -47,6 +48,7 @@ __forceinline void *operator new[](unsigned int size, dword tag) { return usb_al
 
 extern "C" void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *);
 
+// Begins the count of what all device types together need; nothing is counted yet.
 c_needs::c_needs(dword count, s_preallocation *in_types)
 {
 	type_count = count;

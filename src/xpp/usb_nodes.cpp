@@ -17,6 +17,7 @@ __forceinline long is_built_in_hub(c_node *node) { return node->type == k_node_h
 
 extern dword g_start_page_left;         // what is left of the page the initialisation may use
 
+// A new node is free and stands in no tree.
 c_node::c_node()
 {
 	type = k_node_free;

@@ -4,6 +4,7 @@
 #include "xnet.h"
 #include "layout_checks.h"
 
+// The stack starts as zeros: the constructor sets nothing.
 __forceinline void *c_stack::operator new(unsigned int size)
 {
 	return allocate_zero(size, 'DTEN');

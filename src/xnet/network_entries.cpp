@@ -182,6 +182,7 @@ long __stdcall network_probe_online_service(long unused, HANDLE event, s_probe_r
 
 // ---- behind the entries: each of these methods calls the one without `call_` in its name, or fails if there is no stack
 
+// Makes a new random key for the local network, with its id.
 // @retail 0x3ccfe0
 long c_stack::call_make_key(s_block8 *id, void *key)
 {
@@ -190,6 +191,7 @@ long c_stack::call_make_key(s_block8 *id, void *key)
 	return make_key(id, key);
 }
 
+// Adds a key to the table.
 // @retail 0x3ccff1
 long c_stack::call_add_key(const s_block8 *id, const void *key)
 {
@@ -198,6 +200,7 @@ long c_stack::call_add_key(const s_block8 *id, const void *key)
 	return add_key(id, key);
 }
 
+// Removes a key, with its listener and its channels.
 // @retail 0x3cd002
 long c_stack::call_remove_key(const s_block8 *id)
 {
@@ -206,6 +209,7 @@ long c_stack::call_remove_key(const s_block8 *id)
 	return remove_key(id);
 }
 
+// Fills a buffer with random bytes.
 // @retail 0x3cd013
 long c_stack::call_random_bytes(void *data, dword size)
 {
@@ -215,6 +219,7 @@ long c_stack::call_random_bytes(void *data, dword size)
 	return 0;
 }
 
+// Takes the id of the machine out of a console's address.
 // @retail 0x3cd030
 long c_stack::call_get_machine_id(const s_console_address *console, s_block8 *out)
 {
@@ -223,6 +228,7 @@ long c_stack::call_get_machine_id(const s_console_address *console, s_block8 *ou
 	return get_machine_id(console, out);
 }
 
+// Gives the address of this console. k_own_no_address without a stack.
 // @retail 0x3cd041
 dword c_stack::call_get_own_address(s_console_address *out)
 {
@@ -231,6 +237,7 @@ dword c_stack::call_get_own_address(s_console_address *out)
 	return get_own_address(out);
 }
 
+// Frees a lookup by its result, also while it still waits.
 // @retail 0x3cd050
 long c_stack::call_free_lookup(const s_lookup_result *result)
 {
@@ -239,6 +246,7 @@ long c_stack::call_free_lookup(const s_lookup_result *result)
 	return free_lookup(result);
 }
 
+// Makes, changes or stops the listener of a key, as `flags` (k_listen_...) say.
 // @retail 0x3cd061
 long c_stack::call_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags)
 {
@@ -247,6 +255,7 @@ long c_stack::call_listen(const s_block8 *key_id, const void *data, dword data_s
 	return listen(key_id, data, data_size, bits, flags);
 }
 
+// Frees a set of probes by its results.
 // @retail 0x3cd077
 long c_stack::call_free_probe(const s_probe_results *results)
 {
@@ -255,6 +264,7 @@ long c_stack::call_free_probe(const s_probe_results *results)
 	return free_probe(results);
 }
 
+// Takes new settings and begins the search for an address anew.
 // @retail 0x3cd088
 long c_stack::call_configure(const s_settings *settings, dword start_flags)
 {
@@ -263,6 +273,7 @@ long c_stack::call_configure(const s_settings *settings, dword start_flags)
 	return configure(settings, start_flags);
 }
 
+// Tells what the search for an address has found so far.
 // @retail 0x3cd099
 long c_stack::call_get_state(s_network_state *state)
 {
@@ -271,6 +282,7 @@ long c_stack::call_get_state(s_network_state *state)
 	return get_state(state);
 }
 
+// Closes the channel behind a made-up address.
 // @retail 0x3cd275
 long c_stack::call_close_channel(dword address)
 {
@@ -279,6 +291,7 @@ long c_stack::call_close_channel(dword address)
 	return close_channel(address);
 }
 
+// Begins to connect the channel behind a made-up address.
 // @retail 0x3cd286
 long c_stack::call_connect_channel(dword address)
 {
@@ -287,6 +300,7 @@ long c_stack::call_connect_channel(dword address)
 	return connect_channel(address);
 }
 
+// Returns the state of the channel behind a made-up address, k_connect_state_none without a stack.
 // @retail 0x3cd297
 long c_stack::call_get_channel_state(dword address)
 {

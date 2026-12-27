@@ -4,6 +4,7 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
+// Returns the node above this one: the hub or the device that it belongs to.
 // @retail 0x40b0d2
 c_node *c_node::get_parent()
 {
@@ -12,6 +13,7 @@ c_node *c_node::get_parent()
 	return 0;
 }
 
+// Returns the first node below this one.
 // @retail 0x40b0e9
 c_node *c_node::get_child()
 {
@@ -20,6 +22,7 @@ c_node *c_node::get_child()
 	return 0;
 }
 
+// Returns the next node with the same parent.
 // @retail 0x40b100
 c_node *c_node::get_sibling()
 {

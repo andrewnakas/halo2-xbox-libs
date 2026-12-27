@@ -32,7 +32,7 @@ static u32 g_fast_mask;                    // g_fast_pixels - 1
 static convert_row g_slow_row;             // one row, any number of pixels
 static u32 *g_height_times;                // what was measured for the height, see compare_heights
 
-// The time stamp counter (its low half), and how far it went since then.
+// Notes the time stamp counter of the processor (its low half).
 static __inline void start_time(u32 *time)
 {
 	__asm
@@ -43,6 +43,7 @@ static __inline void start_time(u32 *time)
 	}
 }
 
+// Turns that note into how far the counter went since then.
 static __inline void stop_time(u32 *time)
 {
 	__asm
@@ -291,6 +292,7 @@ static __inline void swap_tables(s32 *a, s32 *b)
 	}
 }
 
+// Returns the larger of two numbers.
 static __inline u32 most(u32 a, u32 b)
 {
 	return a > b ? a : b;

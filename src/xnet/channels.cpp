@@ -22,6 +22,7 @@ __forceinline bool serves(c_stack *stack, const s_channel *channel, dword servic
 	return other != 0 && session->ticket_index == other->ticket_index;
 }
 
+// Frees memory of the kernel's pool; a null pointer is allowed.
 __forceinline void free_memory(void *memory)
 {
 	if (memory != 0)
