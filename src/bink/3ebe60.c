@@ -171,6 +171,7 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	u8 *start, *end, *at;
 	u8 count, total;
 	s8 high;
+	s16 value;
 	s32 i;
 	s32 found;
 	s32 changes = 0;
@@ -192,10 +193,11 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	{
 		for (i = 0; i < found; i++)
 		{
+			value = high;
 			BITS_GET_1(bit)
 			if (bit)
 			{
-				block[places[i]] += (s8)(block[places[i]] < 0 ? -high : high);
+				block[places[i]] += (s8)(block[places[i]] < 0 ? -(s8)value : (s8)value);
 				if (changes++ == most)
 					goto done;
 			}

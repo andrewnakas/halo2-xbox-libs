@@ -21,9 +21,9 @@ void __stdcall function_403280(s_patch *patch)
 			dword bytes = *data;
 			while (bytes != 0xffffffff)
 			{
-				byte *destination = base + data[1];
+				dword offset = data[1];
 				data += 2;
-				memcpy(destination, data, bytes);
+				memcpy(base + offset, data, bytes);
 				data = (dword *)((byte *)data + bytes);
 				bytes = *data;
 			}

@@ -780,3 +780,10 @@
 - `a = b = c = 0;` keeps one zero register for all three stores (3fde00; `/O2`).
 - Two locals that never live together but have separate frame slots are members of one struct (400d90; `/O2`).
 - Link-time code generation: a module compiled `/Ob1` is not inlined into other modules, `/Ob2` is needed for that (src/d3d8/inlined.cpp).
+- An address formed by `base + data[1]` into a pointer variable, then `data += 2`, takes other registers than `offset = data[1]; data += 2; memcpy(base + offset, ..)`: try the plain offset as the variable (403280; `/O1`).
+- Two or more fields of one table entry used in a loop, with the base register at the LAST field (`[ecx-8] [ecx-4] [ecx]`): the loop's body is an inline function that takes a reference to the entry (3f7440; `/O2`).
+- A store in front of `rep movsd` that our compiler moves behind it: do the copy through an inline function with the destination, source and count as parameters (3f7440; `/O2`).
+- /O2: a value that gets the wrong one of two free registers, `./xl trace --split` shows no score: a neighbour with one register left counts only if its cost is above 0, and that neighbour can be the CONSTANT 0 (or another constant). Its cost hangs on the whole function, so look at
+  statements far away: the failure block written once at the end of the function (`free_movie: free(movie); no_memory: ..; failed: ..; return 0;`) in place of inside the first `if (movie == 0)` turned ebx/ebp in the header of 3e0af0. `S 82b26 id 1 0 CAND 0 1 0x1c COST 0 1 0x40` in a cfg for `--force` sets such a cost (the 0 = hits to skip).
+- /O2: `[ebx + edx]` for `[edx + ebx]` in every address of a later loop, all else right: one temporary more or less far above; a flag tested again, `!(flags & 0x4000000)`, in place of its copy `!in_memory` made the number fit (3e0af0).
+- /O2: `mov bl,[high]` at the head of an outer loop (skipped the first time), the inner loop uses bl and the rest of the body memory = something takes ebx in the inner loop before `high` is coloured. A wider copy set INSIDE the inner loop, `value = high; .. (s8)value`, does it and is moved out (3ec770: 72 rows to 2, one `movsx bx,bl` too many; not solved).

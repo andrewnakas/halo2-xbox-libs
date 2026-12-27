@@ -573,6 +573,18 @@ void __stdcall function_3f7410(dword index, const float *values, dword count)
 	function_3f7330(index, values, count);
 }
 
+__forceinline void copy_words(push_dword *to, const dword *from, dword count)
+{
+	memcpy((void *)to, from, count * 4);
+}
+
+__forceinline void put_slot(push_dword *place, dword *format, const s_shader::s_slot &slot, const s_stream *streams)
+{
+	const s_stream &stream = streams[slot.stream];
+	*place = slot.offset + stream.buffer->data + stream.offset;
+	*format = (stream.stride << 8) + slot.format;
+}
+
 void __stdcall function_3f7440(dword handle, dword count, const s_stream *streams)
 {
 	s_device *device = data_407488;
@@ -600,18 +612,18 @@ void __stdcall function_3f7440(dword handle, dword count, const s_stream *stream
 	device->input_shader = handle;
 	device->stream_count = count;
 	memcpy(device->streams, streams, count * sizeof(s_stream));
-	push_dword *push = begin_push(device);
+	push_dword *push = device->put;
+	if (push >= device->limit)
+		push = function_3faae0(data_408648 >> 1, data_408648);
 	const s_shader *shader = (const s_shader *)(handle - 1);
 	dword formats[16];
 	push[0] = 0x401720;
 	for (dword i = 0; i < 16; i++)
 	{
-		dword number = shader->slots[i].stream;
-		push[1 + i] = streams[number].buffer->data + shader->slots[i].offset + streams[number].offset;
-		formats[i] = (streams[number].stride << 8) + shader->slots[i].format;
+		put_slot(push + 1 + i, &formats[i], shader->slots[i], streams);
 	}
 	push[17] = 0x401760;
-	memcpy((dword *)push + 18, formats, sizeof(formats));
+	copy_words(push + 18, formats, 16);
 	device->put = push + 34;
 }
 
