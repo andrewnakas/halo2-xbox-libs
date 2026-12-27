@@ -328,7 +328,9 @@ extern "C" HANDLE WINAPI CreateEventA(void *security, BOOL manual, BOOL set, con
 	return 0;
 }
 
-extern "C" BOOL WINAPI function_2d61cb(HANDLE event)
+// Signals an event. False if that fails; GetLastError then says why.
+// @retail 0x2d61cb
+extern "C" BOOL WINAPI SetEvent(HANDLE event)
 {
 	NTSTATUS status = NtSetEvent(event, 0);
 	if (NT_SUCCESS(status))

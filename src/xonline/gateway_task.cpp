@@ -142,7 +142,7 @@ bad:                                   // the later states jump here, too
 		}
 		else if (FAILED(result))
 			task->result = GATEWAY_NO_NETWORK;
-		else if (function_3314b0() >= task->deadline)
+		else if (GetTickCount() >= task->deadline)
 		{
 			task->tries++;
 			if (task->tries >= SEARCH_TRIES)
@@ -243,7 +243,7 @@ HRESULT c_client::gateway_start(dword address, word port, void *event, s_gateway
 	task->cleanup = &c_client::gateway_close;
 	task->port = port;
 	task->outer_port = port;
-	task->started = function_3314b0();
+	task->started = GetTickCount();
 	task->result = 0;
 	current->router_state = ROUTER_SEARCHING;
 	gateway_run(task);

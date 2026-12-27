@@ -265,7 +265,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		result = friends_file_open(task);
 		if (result != 0)   // 1: another task has the file; the event brings us back
 		{
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			goto finish;
 		}
 		task->state = FRIENDS_STATE_SAVE;
@@ -313,7 +313,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		if (task->requests == 0)
 		{
 			task->state = FRIENDS_STATE_SAVE_OPEN;
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			break;
 		}
 	case FRIENDS_STATE_RUNNING:
@@ -329,20 +329,20 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 			{
 				players[task->player].flags |= PLAYER_NEWS_FETCHED;
 				players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				break;
 			}
-			if (task->failed_at == 0 || function_3314b0() - task->failed_at >= RETRY_TIME)
+			if (task->failed_at == 0 || GetTickCount() - task->failed_at >= RETRY_TIME)
 			{
 				task->failed_at = 0;
 				result = friends_fetch_waiting_news(task);
 				if (FAILED(result))
 				{
-					task->failed_at = function_3314b0();
+					task->failed_at = GetTickCount();
 					goto finish;
 				}
 				if (task->requests != 0)
-					function_2d61cb(task->event);
+					SetEvent(task->event);
 			}
 		}
 		if (task->requests != 0)
@@ -356,18 +356,18 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 				result = web_request_get_results(task->requests->request, (byte **)&data, 0, &size, &total, &status, 0);
 				if (data == 0 || status != HTTP_OK)
 				{
-					task->failed_at = function_3314b0();
+					task->failed_at = GetTickCount();
 					result = ONLINE_UNEXPECTED;
 				}
 			}
 			else if (FAILED(result))
-				task->failed_at = function_3314b0();
+				task->failed_at = GetTickCount();
 			if (SUCCEEDED(result))
 			{
 				if (SUCCEEDED(friends_take_news(data, size)))
 					players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
 				else
-					task->failed_at = function_3314b0();
+					task->failed_at = GetTickCount();
 			}
 			if (task->requests != 0)
 			{
@@ -379,11 +379,11 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		if (task->state == FRIENDS_STATE_STOP)
 		{
 			task->state = FRIENDS_STATE_SAVE_OPEN;
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			players[task->player].flags &= ~PLAYER_FRIENDS_CHANGED;
 			break;
 		}
-		if (task->failed_at == 0 || function_3314b0() - task->failed_at >= RETRY_TIME)
+		if (task->failed_at == 0 || GetTickCount() - task->failed_at >= RETRY_TIME)
 		{
 			result = friends_fetch_waiting_news(task);
 			if (FAILED(result))

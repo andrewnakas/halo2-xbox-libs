@@ -106,7 +106,7 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 	info->time = 0;
 	info->result = result;
 	players[user].request_by_name = 0;
-	function_2d61cb(task->event);
+	SetEvent(task->event);
 }
 
 // Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the
@@ -198,7 +198,7 @@ failed:
 		}
 		if (info->time != 0)
 		{
-			if (function_3314b0() - info->time > BY_NAME_TIME)
+			if (GetTickCount() - info->time > BY_NAME_TIME)
 			{
 				result = E_TIMEOUT;
 				friends_request_by_name_done(task, result);
@@ -318,7 +318,7 @@ check:
 					friends_change_marks(players[user].friends, targets[i].id, FRIEND_ACCEPTED | FRIEND_REFUSED, FRIEND_SENT_INVITE);
 			}
 			players[user].flags |= PLAYER_FRIENDS_CHANGED;
-			function_2d61cb(players[user].task->event);
+			SetEvent(players[user].task->event);
 		}
 		*out = task;
 		task = 0;
@@ -386,7 +386,7 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 		if (answer == INVITE_YES)
 			friends_forget_our_invitations(players[user].friends);
 		players[user].flags |= PLAYER_FRIENDS_CHANGED;
-		function_2d61cb(players[user].task->event);
+		SetEvent(players[user].task->event);
 	}
 	*out = task;
 	task = 0;
@@ -543,7 +543,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 			memcpy(body->name, name, name_length);
 			memset(body->name + name_length, 0, NAME_SIZE - name_length);
 			messages_draft_write(task, length, body->data);
-			info->time = function_3314b0();
+			info->time = GetTickCount();
 			if (info->time == 0)
 				info->time++;                   // 0 would mean that it does not wait
 			players[user].request_by_name = task;

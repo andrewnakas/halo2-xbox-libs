@@ -249,7 +249,7 @@ HRESULT c_client::stats_create_task(dword kind, dword body_size, dword reply_siz
 	}
 	task->start = 1;
 	if (event != 0)
-		function_2d61cb(event);
+		SetEvent(event);
 	*out = task;
 	task = 0;
 done:

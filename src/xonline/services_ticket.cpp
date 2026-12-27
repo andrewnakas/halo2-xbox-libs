@@ -56,7 +56,7 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 		else
 		{
 			current->services_state = REQUEST_SENT;
-			task->deadline = function_3314b0() + g_online_ticket_timeouts[task->attempt];
+			task->deadline = GetTickCount() + g_online_ticket_timeouts[task->attempt];
 			network_set_timer(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
 		}
 	}
@@ -107,7 +107,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			task->query.key = task->ticket;
 			if (SUCCEEDED(cache_find(services_file, &task->query)) && task->query.found)
 			{
-				function_3303f3(&now);
+				get_system_time_3303f3(&now);
 				if (task->ticket->end < now)
 				{
 					cache_remove(services_file, &task->query);
@@ -334,7 +334,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				task->result = LOGON_SERVICES_FAILED;
 				goto done;
 			}
-			else if (function_3314b0() >= task->deadline)
+			else if (GetTickCount() >= task->deadline)
 			{
 				task->attempt++;
 				if (task->attempt >= g_online_ticket_tries)

@@ -62,7 +62,7 @@ struct s_block { dword checksum; word packed_size; word size; byte data[1]; };  
 extern void *g_signature_file_handle;         // the signature file that is being written
 extern files_callback const g_online_storage_upload_steps[17];
 
-void function_36d1d7();                       // gives up the signature file and all that was entered
+void signature_file_give_up();                       // gives up the signature file and all that was entered
 
 // the steps of the files task, in the order of the table g_online_storage_upload_steps
 enum
@@ -277,7 +277,7 @@ HRESULT c_client::storage_upload_list_files(s_files_task *task)
 				if (SUCCEEDED(result))
 					result = E_FAIL;
 			}
-			function_36d1d7();
+			signature_file_give_up();
 			DeleteFileA(task->path);
 		}
 	}
@@ -681,7 +681,7 @@ done:
 HRESULT c_client::storage_upload_clean_up(s_files_task *task)
 {
 	web_request_shut_down(&task->upload);
-	function_36d1d7();
+	signature_file_give_up();
 	close_file(&task->read.file);
 	close_file(&task->write.file);
 	close_file(&task->cabinet_file);
@@ -732,7 +732,7 @@ HRESULT c_client::storage_upload_step(s_files_task *task)
 		task->step = STEP_DONE;
 	}
 	if (task->event != 0 && !(task->flags & FILES_WAIT))
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 	else
 		task->flags &= ~FILES_WAIT;
 	if (task->step == STEP_DONE)

@@ -143,7 +143,7 @@ dword __stdcall kerberos_swap_bytes(dword value)
 // @retail 0x3c2722
 void __stdcall kerberos_get_new_time(int64 *out)
 {
-	function_3303f3(out);
+	get_system_time_3303f3(out);
 	int64 time = *out;
 	if (time == g_online_last_time)
 	{

@@ -68,7 +68,7 @@ HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *c
 	long listed;
 	if (players[user].flags & PLAYER_MESSAGES_LOADING)
 		result = MESSAGES_INCOMPLETE;
-	function_3303f3(&now);
+	get_system_time_3303f3(&now);
 	s_message *message = players[user].messages->messages;
 	word left = players[user].messages->count;
 	s_message_summary *next = out;
@@ -346,7 +346,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							goto bad;
 						memset(known, 0, sizeof(known));
 						memset(is_new, 0, sizeof(is_new));
-						function_3303f3(&now);
+						get_system_time_3303f3(&now);
 						s_message_list *list = players[task->user].messages;
 						s_message *messages = reply->messages;
 						s_message *message = messages;

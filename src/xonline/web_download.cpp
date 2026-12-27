@@ -97,7 +97,7 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 	result = web_request_make_event(request, 0);
 	if (FAILED(result))
 		goto failed;
-	function_2d61cb(request->event);
+	SetEvent(request->event);
 	request->flags |= REQUEST_IS_DOWNLOAD;
 	s_download_calls *calls = &request->download;
 	if (calls->before != 0)
@@ -148,7 +148,7 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 		}
 		memmove(request->buffer + used, body, size);
 	}
-	request->started = function_3314b0();
+	request->started = GetTickCount();
 	goto done;
 failed:
 	web_request_shut_down(request);
@@ -218,7 +218,7 @@ HRESULT c_client::web_download_connected(s_web_request *request)
 			if (FAILED(result))
 				goto failed;
 			request->state = DOWNLOAD_CONNECT;
-			request->started = function_3314b0();
+			request->started = GetTickCount();
 			return 0;
 		}
 		goto failed;
@@ -298,7 +298,7 @@ HRESULT c_client::web_download_received(s_web_request *request)
 				if (FAILED(result))
 					goto failed;
 				request->state = DOWNLOAD_CONNECT;
-				request->started = function_3314b0();
+				request->started = GetTickCount();
 				return 0;
 			}
 			request->done += request->used;

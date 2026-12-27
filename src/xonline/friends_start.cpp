@@ -302,7 +302,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 			task_close(task->requests->request);
 			heap_free(task->requests);
 			task->requests = 0;
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			task->state = FRIENDS_STATE_SAVED;
 			goto zero;
 		}
@@ -310,13 +310,13 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 		result = friends_file_open(task);
 		if (result != 0)
 		{
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			goto finish;
 		}
 		result = blocked_file_open(task);
 		if (result != 0)
 		{
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			goto finish;
 		}
 		task->state = FRIENDS_STATE_FIND;
@@ -610,7 +610,7 @@ next:
 	if (SUCCEEDED(result))
 	{
 		*out = task;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		task = 0;
 	}
 done:
@@ -743,7 +743,7 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	friends_file_release(task);
 	players[player].flags &= ~(PLAYER_FRIENDS_CHANGED | PLAYER_NEWS_FETCHED);
 	task->state = FRIENDS_STATE_RUNNING;
-	function_2d61cb(event);
+	SetEvent(event);
 	task->body_size = sizeof(s_news_request);
 	task->body = (s_lists_body *)memory_allocate(task->body_size, FRIENDS_BODY_TAG);
 	if (task->body == 0)
@@ -803,7 +803,7 @@ HRESULT c_client::blocked_get_start(long player, long, void *event, s_friends_ta
 		goto done;
 	}
 	((s_block_list *)task->list)->user_id = players[player].user_id;
-	function_2d61cb(event);
+	SetEvent(event);
 	*out = task;
 	task = 0;
 done:

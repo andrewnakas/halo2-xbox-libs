@@ -514,7 +514,7 @@ long c_client::messages_add(long user, s_message *message)
 	long details_wanted = 0;
 	qword now;
 	long listed;
-	function_3303f3(&now);
+	get_system_time_3303f3(&now);
 	if (online_message_is_over(message, (const int64 *)&now))
 		return 0;
 	s_message_list *list = players[user].messages;

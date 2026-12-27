@@ -513,12 +513,12 @@ void c_client::presence_close(c_peer_list *list)
 	{
 		if (SUCCEEDED(list->prepare_stop_request()))
 		{
-			dword start = function_3314b0();
+			dword start = GetTickCount();
 			HRESULT result;
 			do
 			{
 				result = task_continue(list->stop_task);
-				if (function_3314b0() - start > CLOSE_TIME)
+				if (GetTickCount() - start > CLOSE_TIME)
 					break;
 			}
 			while (result == 0);

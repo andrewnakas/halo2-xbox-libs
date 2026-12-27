@@ -218,7 +218,7 @@ HRESULT c_client::ticket_request_send(s_ticket_task *task)
 		else
 		{
 			current->ticket_state = REQUEST_SENT;
-			task->deadline = function_3314b0() + g_online_ticket_timeouts[task->attempt];
+			task->deadline = GetTickCount() + g_online_ticket_timeouts[task->attempt];
 			network_set_timer(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
 		}
 	}
@@ -353,7 +353,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 			current->error = result;
 			task->result = LOGON_TICKET_FAILED;
 		}
-		else if (function_3314b0() >= task->deadline)
+		else if (GetTickCount() >= task->deadline)
 		{
 			task->attempt++;
 			if (task->attempt >= g_online_ticket_tries)

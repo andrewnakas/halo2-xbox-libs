@@ -120,7 +120,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		}
 		task->state = LOOKUP_SEARCH_CACHE;
 		result = 0;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		goto done;
 	case LOOKUP_SEARCH_CACHE:
 		{
@@ -128,7 +128,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			s_time now;
 			long expired;
 			memset(&best, 0, sizeof(best));
-			function_3303f3(&now);
+			get_system_time_3303f3(&now);
 			expired = 0;
 			cache_set_compare(task->cache, online_storage_lookup_fits);
 			task->query.key = task->record.name;
@@ -162,7 +162,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			{
 				task->state = LOOKUP_SAVE_CACHE;
 				result = 0;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				// as in the original too much is copied: it runs over task->name up to its end, so that the search for old records below
 				// has no proper name
 				memcpy(&task->record.server, &best.server, sizeof(best));
@@ -178,7 +178,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				}
 				task->state = LOOKUP_ASK;
 				result = 0;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 			}
 			if (expired)                            // removes the records whose time is over
 			{
@@ -226,7 +226,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			{
 				task->state = LOOKUP_STORE;
 				result = 0;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				goto done;
 			}
 			else
@@ -271,7 +271,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		}
 		task->state = LOOKUP_SAVE_CACHE;
 		result = 0;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		goto done;
 	case LOOKUP_SAVE_CACHE:
 		if (FAILED(cache_save_and_close(task->cache, task->cache_task)))

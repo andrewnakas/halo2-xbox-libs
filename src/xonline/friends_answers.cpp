@@ -46,7 +46,7 @@ HRESULT c_client::friends_message_removed(void *, long player, long removed, s_m
 						list->entries[i].state &= ~FRIEND_INVITED_US;
 						friends_sort(list);
 						players[player].flags |= PLAYER_FRIENDS_CHANGED;
-						function_2d61cb(players[player].task->event);
+						SetEvent(players[player].task->event);
 					}
 					break;
 				}
@@ -97,7 +97,7 @@ HRESULT c_client::friends_remove(long player, const s_user_id *who)
 		friends_remove_entry(players[player].friends, who->id, FRIEND_NO_VERSION);
 		friends_sort(players[player].friends);
 		players[player].flags |= PLAYER_FRIENDS_CHANGED;
-		function_2d61cb(players[player].task->event);
+		SetEvent(players[player].task->event);
 	}
 done:
 	return result;
@@ -175,7 +175,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			else
 				friends_forget_our_invitations(players[player].friends);
 			players[player].flags |= PLAYER_FRIENDS_CHANGED;
-			function_2d61cb(players[player].task->event);
+			SetEvent(players[player].task->event);
 		}
 		else
 			players[player].flags |= PLAYER_INVITES_OVER;
@@ -256,7 +256,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 			friends_sort(players[player].friends);
 		}
 		players[player].flags |= PLAYER_FRIENDS_CHANGED;
-		function_2d61cb(players[player].task->event);
+		SetEvent(players[player].task->event);
 	}
 done:
 	return result;
@@ -297,7 +297,7 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 				friends_remove_entry(players[player].friends, who->id, FRIEND_NO_VERSION);
 				friends_sort(players[player].friends);
 				players[player].flags |= PLAYER_FRIENDS_CHANGED;
-				function_2d61cb(players[player].task->event);
+				SetEvent(players[player].task->event);
 			}
 		}
 		else if (found->state & FRIEND_INVITED_US)
@@ -333,7 +333,7 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 					friends_clear_invitation(players[player].friends, who->id, who->session);
 					friends_forget_our_invitations(players[player].friends);
 					players[player].flags |= PLAYER_FRIENDS_CHANGED;
-					function_2d61cb(players[player].task->event);
+					SetEvent(players[player].task->event);
 				}
 				result = friends_send_message(reply, REQUEST_INVITE_ANSWER, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 			}

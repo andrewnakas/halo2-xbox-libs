@@ -298,7 +298,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 		if (!task->accounts_saved && (account_file_state == CACHE_OPEN || account_file_state == CACHE_SAVED))
 		{
 			memset(&record, 0, sizeof(record));
-			function_3303f3(&record.last_used);
+			get_system_time_3303f3(&record.last_used);
 			for (i = 0; i < 4; i++)
 			{
 				if (task->users[i].id != 0 && !(task->users[i].flags & GUEST_NUMBER))
@@ -322,7 +322,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			account_file_close();
 	}
 
-	if (task->state > LOGON_ADDRESS && task->state < LOGON_OVER && function_3314b0() >= task->deadline)
+	if (task->state > LOGON_ADDRESS && task->state < LOGON_OVER && GetTickCount() >= task->deadline)
 		task->status = LOGON_TIMEOUT;
 	else
 	{
@@ -365,7 +365,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						task->gateway_task = task->gateway;
 					}
 				}
-				task->deadline = function_3314b0() + LOGON_TIME;
+				task->deadline = GetTickCount() + LOGON_TIME;
 				network_set_timer(&task->timer, task->event, LOGON_TIME);
 				task->state = LOGON_START_ACCOUNT;
 				again = 1;
@@ -998,14 +998,14 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				if (address.value != 0 && value && network_test_router(address.value, close) == ROUTER_TEST_RUNNING)
 				{
 					// not known yet: look again at once
-					function_2d61cb(task->event);
+					SetEvent(task->event);
 					break;
 				}
 				if (task == logon)
 					task->status = ONLINE_LOGGED_ON;
 				else
 				{
-					function_2d61cb(logon->event);
+					SetEvent(logon->event);
 					task->status = ONLINE_USERS_CHANGED;
 				}
 				// from now on the title sees these users
@@ -1035,7 +1035,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						{
 							task->change_waits = 0;
 							if (change != 0 && change->event != task->event)
-								function_2d61cb(change->event);          // SetEvent
+								SetEvent(change->event);          // SetEvent
 						}
 						if (change == 0 || change->state == LOGON_OVER)
 							messages_step(task);

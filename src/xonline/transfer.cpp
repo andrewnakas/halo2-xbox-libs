@@ -110,7 +110,7 @@ HRESULT c_client::file_transfer_start(s_transfer *transfer, long read)
 	else
 		done = WriteFile(transfer->file, transfer->data, transfer->size, 0, &transfer->overlapped);
 	if (transfer->event != 0)
-		function_2d61cb(transfer->event);
+		SetEvent(transfer->event);
 	if (done == 0)
 	{
 		dword error = GetLastError();
@@ -177,7 +177,7 @@ HRESULT c_client::socket_connect_run(s_socket_transfer *transfer)
 	s_socket_set write, failed;
 	s_wait wait = { 0, 0 };
 	if (transfer->event != 0)
-		function_2d61cb(transfer->event);
+		SetEvent(transfer->event);
 	write.count = 1;
 	write.sockets[0] = transfer->socket;
 	failed.count = 1;
@@ -210,7 +210,7 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket
 			result = HRESULT_FROM_WIN32(error);
 	}
 	if (transfer->event != 0)
-		function_2d61cb(transfer->event);
+		SetEvent(transfer->event);
 	return result;
 }
 

@@ -193,7 +193,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 	if (FAILED(result))
 		goto failed;
 	if (size == 0)
-		function_2d61cb(event);
+		SetEvent(event);
 	else
 	{
 		s_feedback *body = task->body;

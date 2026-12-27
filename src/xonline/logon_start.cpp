@@ -222,7 +222,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		want_new_tickets = 0;
 	}
 	qword time;
-	function_3303f3(&time);
+	get_system_time_3303f3(&time);
 	// without a clock the life of a saved ticket cannot be checked
 	if (time < FIRST_GOOD_TIME)
 		task->saved_services = 0;

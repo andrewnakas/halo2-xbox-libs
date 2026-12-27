@@ -63,7 +63,7 @@ void c_title_names::next_names_task()
 		state = TITLE_NAMES_IDLE;
 	}
 	if (current != 0)
-		function_2d61cb(current->event);
+		SetEvent(current->event);
 }
 
 // Makes room: removes one entry with its name: the last one of the running title, or the newest entry if there is none of it. E_UNEXPECTED if
@@ -290,7 +290,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 					goto failed;
 				state = TITLE_NAMES_CLOSE;
 			}
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			break;
 		}
 	}
@@ -304,7 +304,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		if (record.name[0] != 0)
 			found = 1;
 		state = TITLE_NAMES_FIND;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		break;
 	case TITLE_NAMES_ASK:
 	{
@@ -331,7 +331,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		if (request_body->count == 0)
 		{
 			state = TITLE_NAMES_FIND;
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			break;
 		}
 		result = client->web_request_send(SERVICE_TEXTS, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, LONG_TIMEOUT, task->event, 1, &request);
@@ -370,7 +370,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		{
 			failures++;
 			state = TITLE_NAMES_FIND;
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			break;
 		}
 		answer_position += sizeof(word);
@@ -403,7 +403,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 						goto failed;
 				}
 				state = TITLE_NAMES_TAKE;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				break;
 			}
 		}
@@ -412,7 +412,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		else
 			failures = 0;
 		state = TITLE_NAMES_FIND;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		break;
 	case TITLE_NAMES_CLOSE:
 		result = client->task_continue(file_task);
@@ -427,7 +427,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			if (items[i].name == 0)
 			{
 				state = TITLE_NAMES_OPEN;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				break;
 			}
 		}

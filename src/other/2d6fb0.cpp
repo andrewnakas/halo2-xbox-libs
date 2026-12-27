@@ -7,7 +7,9 @@ void function_2d6fb0()
 }
 
 extern "C" void __stdcall signature_file_reset();
-void function_36d1d7()
+// Gives up the signature file and all that was entered.
+// @retail 0x36d1d7
+void signature_file_give_up()
 {
 	signature_file_reset();
 }

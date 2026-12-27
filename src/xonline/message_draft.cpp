@@ -57,7 +57,7 @@ void __stdcall online_message_summarize(const s_message *message, s_message_summ
 // @retail 0x3a84d8
 void __stdcall online_message_file_end(word minutes, int64 *expiry)
 {
-	function_3303f3((qword *)expiry);
+	get_system_time_3303f3((qword *)expiry);
 	if (minutes == 0)
 		minutes = DEFAULT_MINUTES;
 	*expiry += (int64)minutes * MINUTE;

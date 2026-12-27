@@ -85,7 +85,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 		goto done;
 	if (record.sender.title_id == title_id)
 	{
-		function_3303f3(&now);
+		get_system_time_3303f3(&now);
 		if (query.found && (qword)(now - record.time) < FIFTEEN_MINUTES)
 		{
 			memcpy(&out->sender, &record.sender, sizeof(s_friend));
@@ -137,7 +137,7 @@ HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 	record.title_id = sender->title_id;
 	record.user_id = players[player].user_id;
 	record.sender = *sender;
-	function_3303f3(&record.time);
+	get_system_time_3303f3(&record.time);
 	for (dword i = 0; i < 4; i++)
 		record.users[i] = online_users[i].user_id;
 	event = CreateEventA(0, 0, 0, 0);

@@ -109,7 +109,7 @@ HRESULT c_client::friends_request_run(s_friends_task *task)
 		result = web_request_get_results(task->requests->request, &data, 0, &done, &total, &status, 0);
 		if (data == 0 || status != HTTP_OK)
 		{
-			task->failed_at = function_3314b0();
+			task->failed_at = GetTickCount();
 			result = ONLINE_UNEXPECTED;
 		}
 	}
@@ -147,7 +147,7 @@ HRESULT c_client::friends_enumerate_finish(s_friends_task *task)
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	task->state = FRIENDS_STATE_STOP;
-	function_2d61cb(task->event);
+	SetEvent(task->event);
 	return 0;
 }
 

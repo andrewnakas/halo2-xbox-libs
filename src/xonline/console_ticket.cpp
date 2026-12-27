@@ -146,7 +146,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 			task->query.key = task->ticket;
 			if (SUCCEEDED(cache_find(ticket_file, &task->query)) && task->query.found)
 			{
-				function_3303f3(&now);
+				get_system_time_3303f3(&now);
 				if (task->ticket->end < now)
 				{
 					cache_remove(ticket_file, &task->query);
@@ -209,7 +209,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 			{
 				if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
-					function_3303f3(&now);
+					get_system_time_3303f3(&now);
 					s_ticket *ticket = task->ticket;
 					if (TICKET_IS_OLD(ticket, now))
 					{

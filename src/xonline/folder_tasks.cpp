@@ -389,7 +389,7 @@ HRESULT c_client::folder_task_run(s_folder_task *task)
 {
 	HRESULT result = 0;
 	if (task->event != 0)
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 	switch (task->kind)
 	{
 	case FOLDER_MAKE:
@@ -438,7 +438,7 @@ HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capa
 	task->cleanup = &c_client::folder_task_close;
 	task->event = event;
 	if (event != 0)
-		function_2d61cb(event);
+		SetEvent(event);
 	switch (task->kind)
 	{
 	case FOLDER_MAKE:
@@ -637,7 +637,7 @@ HRESULT c_client::folder_walk_run(s_walk_task *task)
 {
 	HRESULT result = 0;
 	if (task->event != 0)
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 	if (task->state < WALK_DONE)
 		result = (this->*g_online_folder_walk_steps[task->state])(task);
 	else if (task->state != WALK_DONE)
@@ -690,6 +690,6 @@ HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dwo
 	task->cleanup = &c_client::folder_walk_close;
 	task->event = event;
 	if (event != 0)
-		function_2d61cb(event);
+		SetEvent(event);
 	return 0;
 }

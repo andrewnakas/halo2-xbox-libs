@@ -88,7 +88,7 @@ long c_player_events::get_news(long with_details, dword numbers, dword details, 
 // @retail 0x3bb950
 void c_player_events::read_counters()
 {
-	if (time == 0 || function_3314b0() - time >= LOOK_INTERVAL)
+	if (time == 0 || GetTickCount() - time >= LOOK_INTERVAL)
 	{
 		memset(counters, 0, sizeof(counters));
 		counters[COUNTER_NEWS] = COUNTER_HEAD(COUNTER_NEWS, 2);   // the network library fills in those that are named here
@@ -97,7 +97,7 @@ void c_player_events::read_counters()
 		counters[COUNTER_DETAILS] = COUNTER_HEAD(COUNTER_DETAILS, 1 + NEWEST);
 		counters[COUNTER_REMOVED] = COUNTER_HEAD(COUNTER_REMOVED, 1 + NEWEST);
 		client->network_read_notices(player, counters, COUNTER_WORDS);
-		time = function_3314b0();
+		time = GetTickCount();
 	}
 }
 

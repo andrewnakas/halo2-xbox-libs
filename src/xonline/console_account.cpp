@@ -109,7 +109,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		goto done;
 	}
 	current->machine_state = REQUEST_SENT;
-	task->deadline = function_3314b0() + g_online_account_timeouts[task->attempt];
+	task->deadline = GetTickCount() + g_online_account_timeouts[task->attempt];
 	network_set_timer(&task->timer, task->event, g_online_account_timeouts[task->attempt]);
 done:
 	return result;
@@ -249,7 +249,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 				}
 				current->machine_state = REQUEST_DONE;
 				task->state = TICKET_PAUSE;
-				task->deadline = function_3314b0() + ACCOUNT_PAUSE;
+				task->deadline = GetTickCount() + ACCOUNT_PAUSE;
 				network_set_timer(&task->timer, task->event, ACCOUNT_PAUSE);
 			}
 		}
@@ -260,7 +260,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			task->result = LOGON_ACCOUNT_FAILED;
 			goto done;
 		}
-		else if (function_3314b0() >= task->deadline)
+		else if (GetTickCount() >= task->deadline)
 		{
 			task->attempt++;
 			if (task->attempt >= g_online_account_tries)
@@ -277,7 +277,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 		}
 		break;
 	case TICKET_PAUSE:
-		if (function_3314b0() >= task->deadline)
+		if (GetTickCount() >= task->deadline)
 		{
 			task->state = TICKET_DONE;
 			task->result = ONLINE_DONE;

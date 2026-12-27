@@ -123,7 +123,7 @@ void c_client::service_task_init(s_service_task *task, s_service_name *service, 
 	task->service = service;
 	task->request.method = service->method;
 	if (event != 0)
-		function_2d61cb(event);
+		SetEvent(event);
 }
 
 // Sends a request as a datagram, after a delay if the limits of the method demand it. Without an answer it is repeated `tries` times,
@@ -187,12 +187,12 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 		goto failed;
 	if (delay > 0)
 	{
-		task->time = function_3314b0() + delay;
+		task->time = GetTickCount() + delay;
 		task->state = DATAGRAM_DELAY;
 	}
 	else
 	{
-		task->time = function_3314b0();
+		task->time = GetTickCount();
 		result = socket_transfer_start(&task->send, 1);
 		if (FAILED(result))
 			goto failed;
@@ -250,9 +250,9 @@ HRESULT c_client::datagram_run(s_datagram *task)
 	switch (task->state)
 	{
 	case DATAGRAM_DELAY:
-		if ((long)(function_3314b0() - task->time) <= 0)
+		if ((long)(GetTickCount() - task->time) <= 0)
 			return 0;
-		task->time = function_3314b0();
+		task->time = GetTickCount();
 		result = socket_transfer_start(&task->send, 1);
 		if (FAILED(result))
 			break;
@@ -310,7 +310,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			break;
 		}
-		if (function_3314b0() - task->time > task->timeout)
+		if (GetTickCount() - task->time > task->timeout)
 		{
 			if (task->tries == 0)
 			{
@@ -318,7 +318,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 				break;
 			}
 			task->tries--;
-			task->time = function_3314b0();
+			task->time = GetTickCount();
 			result = socket_transfer_start(&task->send, 1);
 			if (FAILED(result))
 				break;

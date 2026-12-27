@@ -824,7 +824,7 @@ HRESULT c_cache_task::start_store()
 		result = ONLINE_DONE;
 		state = STATE_DONE;
 		if (cache->event != 0)
-			function_2d61cb(cache->event);
+			SetEvent(cache->event);
 	}
 	if (FAILED(error))
 	{

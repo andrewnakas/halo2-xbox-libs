@@ -28,7 +28,7 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 	{
 		s_method *m = &g_online_service_methods[service]->methods[method];
 		dword slot = m->count & (CALLS_KEPT - 1);
-		dword now = function_3314b0();
+		dword now = GetTickCount();
 		if (m->count > 0)
 		{
 			if (m->delay > 0)
@@ -54,7 +54,7 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 					if (other != 0 && !(other->flags & REQUEST_REPLACED))
 					{
 						other->flags |= REQUEST_REPLACED;
-						function_2d61cb(other->event);
+						SetEvent(other->event);
 					}
 				}
 				else if (m->flags & LIMIT_ADD)
@@ -88,7 +88,7 @@ void c_client::web_request_end_call(dword service, dword method, dword number, s
 	s_method *m = &g_online_service_methods[service]->methods[method];
 	if (number != 0 && (m->count <= CALLS_KEPT || m->count - number <= CALLS_KEPT))
 	{
-		function_3314b0();             // the result is not used, as in the original
+		GetTickCount();             // the result is not used, as in the original
 		m->calls[number & (CALLS_KEPT - 1)].request = 0;
 	}
 }
@@ -149,11 +149,11 @@ HRESULT c_client::web_request_run_steps(s_web_request *request, const request_st
 	{
 		if (request->state != state)
 		{
-			request->started = function_3314b0();
+			request->started = GetTickCount();
 			if (request->event != 0 && request->timeout != 0)
 				network_set_timer(&request->timer, request->event, request->timeout);
 		}
-		if (request->timeout != 0 && function_3314b0() - request->started >= request->timeout)
+		if (request->timeout != 0 && GetTickCount() - request->started >= request->timeout)
 		{
 			request->state = count;
 			request->result = E_TIMEOUT;
@@ -162,7 +162,7 @@ HRESULT c_client::web_request_run_steps(s_web_request *request, const request_st
 	}
 done:
 	if (request->event != 0 && !(request->flags & REQUEST_EVENT_COMES))
-		function_2d61cb(request->event);
+		SetEvent(request->event);
 	else
 		request->flags &= ~REQUEST_EVENT_COMES;
 	return result;

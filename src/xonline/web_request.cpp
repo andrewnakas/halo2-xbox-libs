@@ -37,7 +37,7 @@ extern const request_step g_online_request_steps[REQUEST_STATE_DONE];
 // @retail 0x3b9105
 HRESULT c_client::web_request_wait_delay(s_web_request *request)
 {
-	if (function_3314b0() - request->started >= request->delay)
+	if (GetTickCount() - request->started >= request->delay)
 	{
 		request->delay = 0;
 		HRESULT result = web_request_connect(request);
@@ -178,7 +178,7 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 	result = web_request_make_event(request, 0);
 	if (FAILED(result))
 		goto failed;
-	function_2d61cb(request->event);
+	SetEvent(request->event);
 	request->flags &= ~REQUEST_IS_DOWNLOAD;
 	s_upload_calls *calls = &request->stream;
 	if (calls->before != 0)
@@ -225,7 +225,7 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 		}
 		memmove(request->buffer + offset, body, size);
 	}
-	request->started = function_3314b0();
+	request->started = GetTickCount();
 	return result;
 failed:
 	web_request_shut_down(request);

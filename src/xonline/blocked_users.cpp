@@ -46,7 +46,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 	}
 	change->block = 1;
 	change->id = who.id;
-	function_2d61cb(blocked_task->event);
+	SetEvent(blocked_task->event);
 	return friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, blocked_task, PRESENCE_SERVER, 0);
 }
 
@@ -85,7 +85,7 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 	}
 	change->block = 0;
 	change->id = who.id;
-	function_2d61cb(blocked_task->event);
+	SetEvent(blocked_task->event);
 	return friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, blocked_task, PRESENCE_SERVER, 0);
 }
 
@@ -104,7 +104,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		if (blocked_task != 0 && players[0].changes != 0)
 		{
 			result = task_continue(blocked_task);
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			break;
 		}
 		else
@@ -114,7 +114,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 			{
 				if (result == 1 && blocked_task != 0)
 					result = task_continue(blocked_task);
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				goto finish;
 			}
 			else
@@ -193,7 +193,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 			{
 				task->player = i;
 				task->state = FRIENDS_STATE_FIND;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				goto done;
 			}
 		result = blocked_file_close(task);
@@ -221,7 +221,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		result = blocked_file_open(task);
 		if (result != 0)
 		{
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 			goto finish;
 		}
 		task->state = FRIENDS_STATE_FIND;
@@ -244,7 +244,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 				goto failed;
 		}
 		else
-			function_2d61cb(task->event);
+			SetEvent(task->event);
 		task->state = FRIENDS_STATE_FOUND;
 		break;
 	case FRIENDS_STATE_FOUND:

@@ -84,15 +84,15 @@ extern "C"
 }
 
 // functions of other libraries that have no name here yet
-void __stdcall function_2d61cb(void *event);                                                                              // sets it
+void __stdcall SetEvent(void *event);                                                                              // sets it
 void __stdcall function_2d6f90(void *sha);                                                                                // SHA-1: start, add, end
 void __stdcall function_2d6f8a(void *sha, const void *data, dword size);
 void __stdcall function_2d6f84(void *sha, void *digest);
 void __stdcall function_2d6f96(const void *key, dword key_size, const void *, dword, const void *, dword, void *digest);   // XcHMAC
 long __stdcall function_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);                     // ExQueryNonVolatileSetting
 long __cdecl function_32173b(const char *);                                                                               // text to number
-void __stdcall function_3303f3(void *time);                                                                               // the time of the kernel
-dword __stdcall function_3314b0();                                                                                        // milliseconds since the start
+void __stdcall get_system_time_3303f3(void *time);                                                                               // the time of the kernel
+dword __stdcall GetTickCount();                                                                                        // milliseconds since the start
 void __stdcall function_36d1e8(void *cipher, dword size, void *data);                                                     // RC4
 void __stdcall function_36d1ee(void *cipher, dword size, const void *key);                                                // its key
 void __stdcall function_36d1f4(dword cipher, dword size, void *out, const void *in, void *table, dword encrypt, void *feedback);   // XcBlockCryptCBC

@@ -10,7 +10,7 @@
 
 extern "C"
 {
-	void __stdcall function_3303f3(unsigned __int64 *);     // the system time, in 100 ns since 1601
+	void __stdcall get_system_time_3303f3(unsigned __int64 *);     // the system time, in 100 ns since 1601
 	int __cdecl _fclose_lk(FILE *);
 	size_t __cdecl _fread_lk(void *, size_t, size_t, FILE *);
 	size_t __cdecl _fwrite_lk(const void *, size_t, size_t, FILE *);
@@ -61,7 +61,7 @@ extern "C" int __cdecl _vsnprintf(char *buffer, size_t count, const char *format
 extern "C" time_t __cdecl time(time_t *result)
 {
 	unsigned __int64 now;
-	function_3303f3(&now);
+	get_system_time_3303f3(&now);
 	time_t seconds = (time_t)((now - 116444736000000000) / 10000000);
 	if (result)
 		*result = seconds;

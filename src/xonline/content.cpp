@@ -124,7 +124,7 @@ HRESULT c_client::content_run(s_content_task *task)
 				if (query.found != 0)
 				{
 					qword now;
-					function_3303f3(&now);
+					get_system_time_3303f3(&now);
 					if (record.not_before > now)
 					{
 						result = CONTENT_NOTHING_NEW;

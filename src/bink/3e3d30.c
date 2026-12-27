@@ -11,7 +11,7 @@ s32 __stdcall SetThreadPriority(void *thread, s32 priority);
 u32 __stdcall SuspendThread(void *thread);
 void *__stdcall CreateMutexA(void *security, s32 owned, const char *name);
 void *__stdcall CreateEventA(void *security, s32 manual, s32 set, const char *name);
-s32 __stdcall function_2d61cb(void *event);
+s32 __stdcall SetEvent(void *event);
 s32 __stdcall function_2d62c4(void *mutex);
 void __stdcall function_2d6426(u32 time);
 
@@ -184,7 +184,7 @@ static void end_thread_3e3fe0(s_thread *thread)
 {
 	u32 state = thread->state;
 
-	function_2d61cb(thread->wake);
+	SetEvent(thread->wake);
 	thread->state = 3;
 	SetThreadPriority(thread->handle, 15);
 	switch (state)

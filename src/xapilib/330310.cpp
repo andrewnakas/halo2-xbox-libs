@@ -855,7 +855,9 @@ DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight)
 	return 0;
 }
 
-extern "C" DWORD WINAPI function_3314b0(void)
+// Milliseconds since the console started.
+// @retail 0x3314b0
+extern "C" DWORD WINAPI GetTickCount(void)
 {
 	return KeTickCount;
 }

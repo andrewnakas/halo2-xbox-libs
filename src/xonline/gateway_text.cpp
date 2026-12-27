@@ -443,7 +443,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	}
 	task->deadline = (task->tries + 1) * 1000 + task->started;
 	{
-		dword now = function_3314b0();
+		dword now = GetTickCount();
 		network_set_timer(&task->timer, task->event, now < task->deadline ? task->deadline - now : 1);
 	}
 done:

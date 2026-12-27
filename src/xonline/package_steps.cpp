@@ -587,7 +587,7 @@ HRESULT c_client::package_run(s_package *package)
 			result = ONLINE_DONE;
 	}
 	if (state != task->package.state)
-		task->started = function_3314b0();
+		task->started = GetTickCount();
 	return result;
 }
 

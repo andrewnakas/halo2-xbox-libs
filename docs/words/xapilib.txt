@@ -1,0 +1,4 @@
+# XAPILIB: the part of the Win32 functions that the libraries use. First names; the rest of the library is still open (issue).
+2d61cb SetEvent | Signals an event. False if that fails; GetLastError then says why.
+# 3303f3 is get_system_time_3303f3: a stub in assembly, so its address stays in the name. The time in units of 100 ns since 1601, UTC.
+3314b0 GetTickCount | Milliseconds since the console started.
