@@ -1,0 +1,485 @@
+// The driver: starting and stopping the graphics chip, objects in its instance memory, tiles, and the alarms of its timer. Begin with
+// s_miniport::start. The functions that return an int return 1, whatever happens; only `start` itself can fail.
+// @flags /O1 /Oi /Ob1 /Gz
+#include "d3d8_miniport.h"
+#include <conio.h>
+#pragma intrinsic(_outp)
+
+// Starts the driver: events, interrupt, shutdown notice, registers, gamma tables. Returns 0 if one of the steps fails, which
+// its caller does not look at.
+// @retail 0x3fe005
+int s_miniport::start()
+{
+	KeInitializeDpc((PKDPC)deferred_call, (PKDEFERRED_ROUTINE)d3d_handle_deferred, this);
+	fence_event.type = 0;      // the kernel's events are filled in by hand: type and size in dwords, signaled, nobody waits
+	fence_event.size = sizeof(s_event) / 4;
+	fence_event.signaled = 1;
+	fence_event.waiting.next = fence_event.waiting.previous = &fence_event.waiting;
+	retrace_event.type = 0;
+	retrace_event.size = sizeof(s_event) / 4;
+	retrace_event.signaled = 1;
+	retrace_event.waiting.next = retrace_event.waiting.previous = &retrace_event.waiting;
+	if (!map_registers())
+		return 0;
+	if (!read_identity())
+		return 0;
+	dword level;
+	dword vector = HalGetInterruptVector(3, (PKIRQL)&level);      // the chip's interrupt line
+	KeInitializeInterrupt((PKINTERRUPT)interrupt, (PKSERVICE_ROUTINE)d3d_handle_interrupt, this, vector, (KIRQL)level, (KINTERRUPT_MODE)0, 1);
+	if (!KeConnectInterrupt((PKINTERRUPT)interrupt))
+		return 0;
+	shutdown_order = 0;
+	shutdown_routine = (void *)d3d_shut_down;
+	HalRegisterShutdownNotification((PHAL_SHUTDOWN_REGISTRATION)&shutdown_routine, 1);
+	if (!start_units())
+		return 0;
+	for (dword table = 0; table < 2; table++)
+	{
+		for (dword i = 0; i < 256; i++)
+		{
+			gamma[table][i] = (byte)i;
+			gamma[table][i + 256] = (byte)i;
+			gamma[table][i + 512] = (byte)i;
+		}
+	}
+	_outp(FIELD_PORT, 1);
+	dword value;      // sets five bits of a register in the chip's PCI space; what they do is not known
+	HalReadWritePCISpace(1, 0, 0x4c, &value, 4, 0);
+	((byte *)&value)[3] |= 0x1f;
+	HalReadWritePCISpace(1, 0, 0x4c, &value, 4, 1);
+	interrupts_enabled = 1;
+	if (!enable_units())
+		return 0;
+	return 1;
+}
+
+// Finds the chip's registers and keeps its display and timer from interrupting. Always returns 1.
+// @retail 0x3fe165
+int s_miniport::map_registers()
+{
+	registers = (s_registers *)CHIP_ADDRESS;
+	set_register(&REGISTER(CHIP_ADDRESS, NV_PBUS_PCI_NV_1), REGISTER(CHIP_ADDRESS, NV_PBUS_PCI_NV_1) | 4);
+	REGISTER(CHIP_ADDRESS, NV_PCRTC_INTR_EN_0) = 0;
+	REGISTER(CHIP_ADDRESS, NV_PTIMER_INTR_EN_0) = 0;
+	return 1;
+}
+
+// Reads number, revision and memory size of the chip. Always returns 1.
+// @retail 0x3fe190
+int s_miniport::read_identity()
+{
+	s_registers *registers = this->registers;
+	dword value = REGISTER(registers, NV_PBUS_PCI_NV_0);
+	chip_id = value >> 16 & 0xfffc;
+	value = REGISTER(registers, NV_PBUS_PCI_NV_2);
+	revision = value & 0xff;
+	value = REGISTER(registers, NV_PFB_CSTATUS);
+	memory_size = value;
+	crystal_rate = 16666666;
+	return 1;
+}
+
+// Gives the units of the chip their first values: clocks, timer, instance memory, display, video overlay, queue. Always returns
+// 1.
+// @retail 0x3fe1d3
+int s_miniport::start_units()
+{
+	s_registers *registers = this->registers;
+	REGISTER(registers, 0x1830) = 0;
+	REGISTER(registers, 0x180c) = 0xf800;
+	read_clocks();
+	allowed_interrupts = 1;
+	REGISTER(registers, NV_PTIMER_NUMERATOR) = 56966;      // with these two the timer counts nanoseconds
+	REGISTER(registers, NV_PTIMER_DENOMINATOR) = 7629;
+	REGISTER(registers, NV_PTIMER_ALARM_0) = 0xffffffff;
+	claim_instance_memory();
+	start_display();
+	reset_gamma(0);
+	reset_overlay();
+	graphics_channel = NO_CHANNEL;
+	clear_context_table();
+	reset_fifo();
+	return 1;
+}
+
+// Starts the graphics engine and the queue and allows their interrupts. Always returns 1.
+// @retail 0x3fe254
+int s_miniport::enable_units()
+{
+	s_registers *registers = this->registers;
+	dword value = REGISTER(registers, 0x184c);
+	REGISTER(registers, 0x184c) = value & 0xfffffcff;
+	REGISTER(registers, 0x184c) = value;
+	REGISTER(registers, NV_PMC_ENABLE) = 0xffffffff;
+	REGISTER(registers, NV_PMC_INTR_EN_0) = allowed_interrupts;
+	s_registers *display = this->registers;
+	REGISTER(display, NV_PCRTC_INTR_0) = 1;
+	REGISTER(display, NV_PCRTC_INTR_EN_0) = 1;
+	REGISTER(registers, NV_PTIMER_TIME_0) = 0;
+	REGISTER(registers, NV_PTIMER_TIME_1) = 0;
+	REGISTER(registers, NV_PGRAPH_FIFO) = 0;
+	start_graphics();
+	REGISTER(registers, NV_PGRAPH_INTR) = 0xffffffff;
+	REGISTER(registers, NV_PGRAPH_INTR_EN) = 0xffffffff;
+	start_fifo();
+	REGISTER(registers, NV_PFIFO_INTR_0) = 0xffffffff;
+	REGISTER(registers, NV_PFIFO_INTR_EN_0) = fifo_interrupts;
+	retrace_interval = 0;
+	next_alarm = -1;
+	user_alarm = -1;
+	return 1;
+}
+
+// Fills a gamma table with values that change nothing.
+// @retail 0x3fe2f3
+void s_miniport::reset_gamma(dword index)
+{
+	byte *gamma = this->gamma[index];
+	for (dword i = 0; i < 256; i++)
+	{
+		gamma[i] = (byte)i;
+		gamma[i + 256] = (byte)i;
+		gamma[i + 512] = (byte)i;
+	}
+}
+
+#define PLACE_PROCESSOR 1     // an address of the processor in physical memory, PCI for the chip
+#define PLACE_CHIP 2          // an address as the chip counts its memory
+#define PLACE_AGP 3           // never used
+#define AGP_WINDOW 0x40000000
+
+// Turns an address into a physical one and says where it lies (PLACE_). With `agp` it is an address of the AGP window.
+// @retail 0x3fe32d
+void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword agp)
+{
+	if (agp)
+	{
+		*base = address & PHYSICAL_BITS | AGP_WINDOW;
+		*place = PLACE_AGP;
+	}
+	else if ((address & 0xf0000000) != CACHED_ADDRESS)
+	{
+		*base = address;
+		*place = PLACE_CHIP;
+	}
+	else
+	{
+		*base = address & PHYSICAL_BITS;
+		*place = PLACE_PROCESSOR;
+	}
+}
+
+// Makes an object through which the chip may use a piece of memory; `limit` is its size - 1. Always returns 1.
+// @retail 0x3fe374
+int s_miniport::create_memory_object(dword handle, dword kind, dword address, dword limit, s_graphics_object *object)
+{
+	s_registers *registers = this->registers;
+	dword base = 0;
+	dword place = 0;
+	d3d_split_address(address, &base, &place, 0);
+	dword value = base | 3;      // the chip looks only at the whole pages; the low bits say that it may read and write
+	dword instance = next_instance++;
+	dword type;
+	switch (kind)
+	{
+	case NV_DMA_FROM_MEMORY:
+		type = NV_DMA_FROM_MEMORY;
+		break;
+	case NV_DMA_TO_MEMORY:
+		type = NV_DMA_TO_MEMORY;
+		break;
+	default:
+		type = NV_DMA_IN_MEMORY;
+		break;
+	}
+	type |= base << 20 | NV_DMA_PAGE_TABLE | NV_DMA_PAGE_ENTRY;
+	if (place == PLACE_CHIP)
+		;
+	else if (place == PLACE_AGP)
+		type |= NV_DMA_TARGET_AGP;
+	else if (place == PLACE_PROCESSOR)
+		type |= NV_DMA_TARGET_PCI;
+	REGISTER(registers, NV_PRAMIN + 8 + instance * 16) = value;
+	REGISTER(registers, NV_PRAMIN + 12 + instance * 16) = value;
+	REGISTER(registers, NV_PRAMIN + instance * 16) = type | NV_DMA_FLAGS_MAPPING_COHERENCY;
+	REGISTER(registers, NV_PRAMIN + 4 + instance * 16) = limit;
+	memset(object, 0, sizeof(*object));
+	object->engine = 0;
+	object->handle = handle;
+	object->kind = kind;
+	object->instance = instance;
+	return 1;
+}
+
+// Opens channel 0, whose commands come from the push buffer that `object` describes; `channel` becomes its registers. Always
+// returns 1.
+// @retail 0x3fe43d
+int s_miniport::open_channel(s_graphics_object *object, s_channel **channel)
+{
+	channel_number = 0;
+	dma_channels = 0;
+	field_110 = 0;
+	field_118 = 0;
+	dword instance = next_instance;
+	next_instance = instance + INSTANCE(CHANNEL_STATE_SIZE);
+	context_instance = instance;
+	open_fifo_channel(8, 128, 128, object);
+	*channel = (s_channel *)((byte *)registers + ((channel_number + 0x80) << 16));      // from 0x800000 on, 64 KB for each channel
+	return 1;
+}
+
+// Enters an object into the table in which the chip looks handles up. Always returns 1.
+// @retail 0x3fe49b
+int s_miniport::register_object(const s_graphics_object *object)
+{
+	dword handle = object->handle;
+	dword hash = ((handle >> 11 ^ handle) >> 11 ^ handle) & 0x7ff;
+	enter_handle(channel_number, object->instance, hash, handle, object->engine);
+	return 1;
+}
+
+// Stops the queue and the graphics engine, blanks the screen unless a picture is kept, and gives the registers their old
+// values.
+// @retail 0x3fe4cb
+void s_miniport::stop()
+{
+	s_registers *registers = this->registers;
+	if (timer_running != 0)
+	{
+		REGISTER(registers, NV_PTIMER_INTR_EN_0) = 0;
+		timer_running = 0;
+	}
+	if (AvGetSavedDataAddress() == 0)
+		AvSendTVEncoderOption(registers, ENCODER_BLANK, 1, 0);
+	for (int i = 0; i < 8; i++)
+		free_tile(i, 1);
+	REGISTER(registers, NV_PFIFO_DMA_TIMESLICE) = 0;
+	drain(this, registers);
+	volatile dword *control = &REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH);
+	*control = 0;
+	while (*(volatile byte *)control & NV_PFIFO_CACHE1_DMA_PUSH_STATE)
+		;
+	REGISTER(registers, NV_PFIFO_CACHES) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE0_PUSH0) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE0_PULL0) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
+	switch_fifo_channel(QUEUE_NO_CHANNEL);
+	REGISTER(registers, NV_PFIFO_CACHE1_PUT) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE1_GET) = 0;
+	dword caches = REGISTER(registers, NV_PFIFO_CACHES);
+	dword push = REGISTER(registers, NV_PFIFO_CACHE1_PUSH0);
+	dword pull = REGISTER(registers, NV_PFIFO_CACHE1_PULL0);
+	REGISTER(registers, NV_PFIFO_CACHES) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = 0;
+	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
+	for (dword offset = 0; offset < 2 * 64; offset += 64)      // in the state of each channel, 16 dwords: nothing is left to be read
+	{
+		if (used_channels != 0)
+		{
+			dword value = REGISTER((byte *)registers + offset, fifo_contexts);
+			REGISTER((byte *)registers + offset, fifo_contexts + 4) = value;
+			REGISTER((byte *)registers + offset, fifo_contexts + 4 * 4) = 0;
+		}
+	}
+	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = pull;
+	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = push;
+	REGISTER(registers, NV_PFIFO_CACHES) = caches;
+	REGISTER(registers, NV_PFIFO_DMA) = 0;
+	REGISTER(registers, NV_PFIFO_INTR_EN_0) = 0;
+	switch_graphics_channel(NO_CHANNEL);
+	REGISTER(registers, NV_PFB_CFG0) = saved_config_0;
+	REGISTER(registers, NV_PFB_CFG1) = saved_config_1;
+	REGISTER(registers, NV_PMC_ENABLE) = saved_enable;
+	REGISTER(registers, NV_PMC_INTR_EN_0) = saved_interrupts;
+	HalRegisterShutdownNotification((PHAL_SHUTDOWN_REGISTRATION)&shutdown_routine, 0);
+	KeDisconnectInterrupt((PKINTERRUPT)interrupt);
+}
+
+// Sets a tile in the memory controller and the graphics engine, again and again until both show the same. Always returns 1.
+// @retail 0x3fe67f
+int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset)
+{
+	s_registers *registers = this->registers;
+	dword saved;
+	stop_pusher(&saved);
+	dword second_bank = flags & TILE_SECOND_BANK;
+	dword tile_place = RDI_TILE(index);
+	dword limit_place = RDI_TILE_LIMIT(index);
+	dword last = memory + size - 1;
+	dword pitch_place = RDI_TILE_PITCH(index);
+	volatile dword *first = &REGISTER(registers, NV_PFB_TILE + index * 16);
+	volatile dword *second = &REGISTER(registers, NV_PGRAPH_TILE + index * 16);
+	byte *slot = (byte *)registers + index * 16;
+	do
+	{
+		wait_for_graphics();
+		REGISTER(slot, NV_PFB_TILE_LIMIT) = last;
+		REGISTER(slot, NV_PFB_TILE_PITCH) = pitch;
+		REGISTER(slot, NV_PGRAPH_TILE_LIMIT) = last;
+		REGISTER(slot, NV_PGRAPH_TILE_PITCH) = pitch;
+		if (second_bank)
+		{
+			*second = memory | TILE_BANK | TILE_VALID;
+			*first = memory | TILE_BANK | TILE_VALID;
+			REGISTER(registers, NV_PGRAPH_RDI_INDEX) = tile_place;
+			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | TILE_BANK | TILE_VALID;
+		}
+		else
+		{
+			*second = memory | TILE_VALID;
+			*first = memory | TILE_VALID;
+			REGISTER(registers, NV_PGRAPH_RDI_INDEX) = tile_place;
+			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | TILE_VALID;
+		}
+		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = limit_place;
+		REGISTER(registers, NV_PGRAPH_RDI_DATA) = last;
+		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = pitch_place;
+		REGISTER(registers, NV_PGRAPH_RDI_DATA) = pitch;
+	}
+	while (READ(registers, NV_PFB_TILE + index * 16) != READ(registers, NV_PGRAPH_TILE + index * 16) ||
+		READ(registers, NV_PFB_TILE_PITCH + index * 16) != READ(registers, NV_PGRAPH_TILE_PITCH + index * 16) ||
+		((READ(registers, NV_PFB_TILE_LIMIT + index * 16) ^ READ(registers, NV_PGRAPH_TILE_LIMIT + index * 16)) & 0xffffc000));      // units of 16 KB
+	if (flags & TILE_COMPRESSED)
+	{
+		dword value = start >> 2 | ZCOMP_VALID;
+		if (flags & TILE_32_BITS)
+			value |= TILE_32_BITS;
+		dword address = RDI_ZCOMP(index);
+		do
+		{
+			wait_for_graphics();
+			REGISTER(registers, NV_PFB_ZCOMP + index * 4) = value;
+			REGISTER(registers, NV_PGRAPH_ZCOMP + index * 4) = value;
+			REGISTER(registers, NV_PGRAPH_RDI_INDEX) = address;
+			REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
+		}
+		while (READ(registers, NV_PFB_ZCOMP + index * 4) != READ(registers, NV_PGRAPH_ZCOMP + index * 4));
+		if (offset != 0)
+		{
+			value = index | offset | ZCOMP_VALID;
+			do
+			{
+				wait_for_graphics();
+				REGISTER(registers, PFB_ZCOMP_OFFSET) = value;
+				REGISTER(registers, PGRAPH_ZCOMP_OFFSET) = value;
+			}
+			while (READ(registers, PFB_ZCOMP_OFFSET) != READ(registers, PGRAPH_ZCOMP_OFFSET));
+		}
+	}
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = saved;
+	return 1;
+}
+
+// Switches a tile off, in the same way. Always returns 1.
+// @retail 0x3fe86a
+int s_miniport::free_tile(dword index, dword offset)
+{
+	s_registers *registers = this->registers;
+	dword saved;
+	stop_pusher(&saved);
+	dword address;
+	volatile dword *first = &REGISTER(registers, NV_PFB_TILE + index * 16);
+	volatile dword *second = &REGISTER(registers, NV_PGRAPH_TILE + index * 16);
+	address = RDI_TILE(index);
+	do
+	{
+		wait_for_graphics();
+		REGISTER(registers, NV_PFB_TILE + index * 16) = 0;
+		REGISTER(registers, NV_PGRAPH_TILE + index * 16) = 0;
+		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = address;
+		REGISTER(registers, NV_PGRAPH_RDI_DATA) = 0;
+	}
+	while (READ(registers, NV_PFB_TILE + index * 16) != READ(registers, NV_PGRAPH_TILE + index * 16));
+	dword depth_place = RDI_ZCOMP(index);
+	REGISTER(registers, NV_PFB_ZCOMP + index * 4) = 0;
+	REGISTER(registers, NV_PGRAPH_ZCOMP + index * 4) = 0;
+	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = depth_place;
+	REGISTER(registers, NV_PGRAPH_RDI_DATA) = 0;
+	if (offset != 0)
+	{
+		REGISTER(registers, PFB_ZCOMP_OFFSET) = 0;
+		REGISTER(registers, PGRAPH_ZCOMP_OFFSET) = 0;
+	}
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = saved;
+	return 1;
+}
+
+// Waits until the queue is empty and stops reading from the push buffer; `saved` is what the register was before.
+// @retail 0x3fe927
+void s_miniport::stop_pusher(dword *saved)
+{
+	s_registers *registers = this->registers;
+	drain(this, registers);
+	volatile dword *access = &REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH);
+	*saved = *access;
+	*access = 0;
+	while (*(volatile byte *)access & NV_PFIFO_CACHE1_DMA_PUSH_STATE)
+		;
+}
+
+// Sets one of the two alarms, in nanoseconds: the title's, so long from now, or with `absolute` the driver's own, which stands for a retrace, at
+// that time. Each takes the place that the other one leaves free. The earlier one goes to the chip's timer.
+// @retail 0x3fe98d
+void s_miniport::set_alarm(qword time, dword absolute)
+{
+	s_registers *registers = this->registers;
+	dword slot = 0;
+	qword value;
+	if (absolute)
+	{
+		if (user_alarm == 0)
+			slot = 1;
+		value = time;
+	}
+	else
+	{
+		if (user_alarm != 0)
+			slot = 1;
+		user_alarm = slot;
+		value = chip_time(registers) + time;
+	}
+	alarms[slot] = value;
+	if ((alarms[0] < alarms[1] || alarms[1] == 0) && alarms[0] != 0)
+		next_alarm = 0;
+	else
+		next_alarm = 1;
+	time = alarms[next_alarm];
+	if (time != 0)
+	{
+		REGISTER(registers, NV_PTIMER_ALARM_0) = (dword)time;
+		if (timer_running == 0)
+		{
+			REGISTER(this->registers, NV_PTIMER_INTR_EN_0) = 1;
+			timer_running = 1;
+		}
+	}
+}
+
+// Changes the pixel clock for the interlaced modes with MODE_PIXEL_CLOCK, on consoles whose hardware flags do not have the bit 0x200. For the
+// others the kernel's own clock stays.
+// @retail 0x3fea5b
+void s_miniport::set_pixel_clock()
+{
+	s_registers *registers = this->registers;
+	if (((byte *)&XboxHardwareInfo)[1] & 2)
+		return;
+	dword clock;
+	switch (((byte *)&display_mode)[2])      // the number of the mode
+	{
+	case 0xf:
+		clock = 0xdaebc;
+		break;
+	case 0x10:
+		clock = 0xe2194;
+		break;
+	case 0x12:
+		clock = 0x108e48;
+		break;
+	default:
+		return;
+	}
+	REGISTER(registers, 0x680680) = clock;      // these two registers have no public names; the second is a switch that is turned over, probably so that the new clock counts
+	dword state = REGISTER(registers, 0x6806a0);
+	REGISTER(registers, 0x6806a0) = ~state & 1;
+}

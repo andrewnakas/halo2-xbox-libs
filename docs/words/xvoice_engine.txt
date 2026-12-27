@@ -1,0 +1,635 @@
+# The voice engine (332706..337550) and the codec of its chat packets (337550..337ecd, 33bf10..33d3e4 and most of 347990..36c4a4). The
+# other codec, which makes the voice mails, has its own list. The words "talker", "mode", "packet" and so on are explained at the head of
+# include/xhv_lib.h, those of the codec at the head of include/chat_codec.h.
+# --- the engine
+332706 CXHVEngine::GetEffectMap | Finds one of the title's effects in the map of its sound effects image, counted from _XHV_RUNTIME_PARAMS::first_effect. Null if the title gave no map.
+33275e CXHVEngine::EnableProcessingMode | Makes a mode usable: opens it and prepares all local talkers for it. Must come before the first talker registers, else E_FAIL. If a step fails, the mode is shut down again and the error of the step returned. 0 if it was enabled already.
+332801 CXHVEngine::RegisterLocalTalker | Gives a port one of the local talkers. E_FAIL without a callback interface, if all talkers are in use or if the port has one.
+33286e CXHVEngine::SetProcessingMode | Puts a local talker into a mode, see c_local_talker::set_mode. E_FAIL if nobody is registered at the port.
+332891 CXHVEngine::SetVoiceMask | Changes the voice of a local talker, in the chat mode if it is enabled, else in the loopback mode. E_FAIL if there is no such talker or neither mode.
+3328cb CXHVEngine::GetLocalTalkerStatus | Tells whether the port has a headset and whether somebody speaks into it. E_FAIL if nobody is registered at the port.
+3328ee CXHVEngine::RegisterRemoteTalker | See c_chat_mode::register_remote. This and all that follows about remote talkers fails with E_FAIL if the chat mode is not enabled.
+33291a CXHVEngine::UnregisterRemoteTalker | See c_chat_mode::unregister_remote.
+332946 CXHVEngine::GetRemoteTalkers | See c_chat_mode::get_remotes.
+33296a CXHVEngine::SubmitIncomingVoicePacket | Hands over chat packets that came from the network, see c_chat_mode::submit_packets.
+33299e CXHVEngine::IsTalking | True while the voice of a remote talker is played. False also for unknown ones and without the chat mode.
+3329c4 CXHVEngine::SetMixBinMapping | See c_remote_talker::set_mixbin_mapping.
+3329f8 CXHVEngine::SetPlaybackPriority | See c_chat_mode::set_playback_priority.
+332a2c CXHVEngine::SetMaxPlaybackStreamsCount | Sets how many remote talkers can be heard at the same time.
+332a4c CXHVEngine::ShutdownProcessingModes | Shuts down all modes, the last one first, after all local talkers have given back what they had for it.
+332af2 CXHVEngine::ShutdownEngine | Stops the timer, puts all local talkers into the inactive mode and frees everything.
+332b62 CXHVEngine::GetProcessingMode | The mode with this number, null if it is not enabled.
+332b6d CXHVEngine::ScheduleWork | Sets the timer to `milliseconds` after the time for which it was set last, so that delays do not add up.
+332b97 CXHVEngine::CheckDeviceChanges | Compares the headsets that are connected with those of the last call, and tells the local talkers. A headset is gone when one of its two halves is gone, and there when both are there. Returns 0.
+332c3c CXHVEngine::NotifyDeviceChanges | Has all local talkers open or close their headsets after a change; the title is told. E_FAIL without a callback interface.
+332c6c CXHVEngine::DisableLocalTalker | Takes the local talker away from a port and closes the headset.
+332c9c CXHVEngine::GetSRCInfo | Tells where the effect for the headphone at a port writes its samples: size of its ring in bytes, address, and position in bytes. A pointer may be null. E_FAIL if the title gave no map of its effects.
+332ce1 CXHVEngine::VoiceMailRecord | Begins to record a voice mail, see c_mail_mode::record_mail. E_FAIL if nobody is registered at the port or the mail mode is not enabled.
+332d1e CXHVEngine::VoiceMailPlay | Begins to play a voice mail, see c_mail_mode::play_mail. Fails as VoiceMailRecord does.
+332d5b CXHVEngine::VoiceMailStop | Ends recording or playing; the title is told in one of the next calls of DoWork. Fails as VoiceMailRecord does.
+332d8f voice_engine_enable_mode | Public entry, see EnableProcessingMode.
+332d94 XHVEngine_SetCallbackInterface | Public entry: sets the object of the title that is told about packets, headsets and mails. Returns 0.
+332da3 voice_engine_register_local_talker | Public entry, see RegisterLocalTalker.
+332da8 voice_engine_set_mode | Public entry, see SetProcessingMode.
+332dad voice_engine_set_voice_mask | Public entry, see SetVoiceMask.
+332db2 voice_engine_get_local_talker_status | Public entry, see GetLocalTalkerStatus.
+332db7 voice_engine_register_remote_talker | Public entry, see RegisterRemoteTalker.
+332dd3 voice_engine_unregister_remote_talker | Public entry, see UnregisterRemoteTalker.
+332def voice_engine_get_remote_talkers | Public entry, see GetRemoteTalkers.
+332df4 voice_engine_submit_packets | Public entry, see SubmitIncomingVoicePacket.
+332e18 voice_engine_is_talking | Public entry, see IsTalking.
+332e34 voice_engine_set_mixbin_mapping | Public entry, see SetMixBinMapping.
+332e58 voice_engine_set_playback_priority | Public entry, see SetPlaybackPriority.
+332e7c voice_engine_set_max_streams | Public entry, see SetMaxPlaybackStreamsCount.
+332e81 voice_engine_record_mail | Public entry, see VoiceMailRecord.
+332e8a voice_engine_play_mail | Public entry, see VoiceMailPlay.
+332e93 voice_engine_stop_mail | Public entry, see VoiceMailStop.
+332e98 CXHVEngine::DoWork | The part of the work that the title must call for, often: headsets that came or went, then what each mode has for the title. Returns 0.
+332ec4 CXHVEngine::UnregisterLocalTalker | Takes the local talker away from a port. E_FAIL if there is none.
+332ee8 CXHVEngine::DoDPCWork | The part of the work that the timer does every 20 ms: looks for new headsets, then each mode processes a frame. Returns 0.
+332f22 voice_engine_do_work | Public entry, see DoWork.
+332f27 voice_engine_unregister_local_talker | Public entry, see UnregisterLocalTalker.
+332f4c voice_engine_timer_expired | Deferred call of the timer: sets it for the next frame and does the work of this one.
+332f67 CXHVEngine::InitEngine | Takes over the title's parameters, makes the codecs' stack and the local talkers, enables the inactive mode and starts the timer. Fails with E_OUTOFMEMORY or the error of the mode; the caller then deletes the engine.
+333055 XHVEngineCreate | Public entry: makes the engine, of which there is one. `out` is null after a failure; E_OUTOFMEMORY or the error of InitEngine.
+3330c5 CXHVEngine::Release | Gives back a reference; the last one deletes the engine. Returns the references that are left.
+3330f8 voice_engine_release | Public entry, see Release.
+# --- the modes
+3330fd c_mode::register_remote | Fails. Only the chat mode has remote talkers, and has its own function; so it is with most of the functions below.
+333105 c_mode::reset_talker | Does nothing.
+333108 c_mode::get_id | MODE_INACTIVE.
+33310b c_mode::is_talking | False.
+333110 c_mode::submit_packets | Fails.
+333118 c_mode::unknown_40 | Fails. The meaning of this place in the table is not known.
+333120 c_mode::set_mixbin_volumes | Fails.
+333128 c_mode::get_remotes | Fails.
+333130 c_mode::uses_headphone | Whether the engine plays through the headphones in this mode: here as the title wanted it.
+333139 c_mode::add_talker | A local talker enters the mode: puts it into the list and starts the headphone anew.
+333171 c_mode::remove_talker | A local talker leaves the mode: takes it from the list. Nothing happens if it is not there.
+3331cc c_mode::open | Makes the list of the local talkers that are in the mode. E_OUTOFMEMORY.
+333211 c_mode::shut_down | Frees the list of local talkers.
+333224 c_inactive_mode::prepare_talker | See c_local_talker::prepare.
+333230 c_inactive_mode::process_frame | Only counts the frame; what comes from the microphones is not used.
+33324f c_inactive_mode::release_talker | See c_local_talker::shut_down.
+33325b c_inactive_mode::check_enabled | 0 if this is the engine's inactive mode, else E_FAIL.
+3332be c_loopback_mode::prepare_talker | See c_local_talker::prepare_loopback.
+3332ca c_loopback_mode::release_talker | See c_local_talker::shut_down_loopback.
+3332d6 c_loopback_mode::process_frame | Sends each frame of a local talker through encoder, queue and decoder to the headphone of the same port.
+33330f c_loopback_mode::check_enabled | 0 if this is the engine's loopback mode, else E_FAIL.
+333330 c_loopback_mode::open_sound | Makes for each port a remote talker that plays the voice of the local one. E_OUTOFMEMORY, also without a sound device, E_FAIL if the title gave no map of its effects, or the error of the stream.
+333456 c_loopback_mode::shut_down | Frees the list, the sound device and the remote talkers.
+3334a2 c_mail_mode::reset_talker | Forgets what the remote talker of this port was to play. The function of the loopback mode is the same one.
+3334bb c_loopback_mode::open | Opens the mode with its sound. An error of a step is returned after everything was freed.
+3334ed c_chat_mode::schedule_encoding | Queues the current frame of a local talker for encoding. It counts as two units of time, a frame to be decoded as one.
+333515 c_chat_mode::schedule_decoding | Queues the packet of a remote talker for decoding.
+33353c c_chat_mode::prepare_talker | See c_local_talker::prepare_chat.
+333553 c_chat_mode::release_talker | See c_local_talker::shut_down_chat.
+33355f c_chat_mode::schedule_local_talkers | Queues those who speak for encoding, but at most two in one frame. These move to the end of the list, so that all have their turn.
+3335e0 c_chat_mode::schedule_remote_talkers | Queues the packets of the first max_streams remote talkers that have one for decoding. For all others the frame is silence.
+33363e c_chat_mode::check_enabled | 0 if this is the engine's chat mode, else E_FAIL.
+33365f c_chat_mode::find_remote | The remote talker with this user id, null if there is none.
+3336a2 c_chat_mode::find_remote_index | The place of a remote talker in the list, max_remotes if there is none with this user id.
+3336d9 c_chat_mode::take_free_remote | Takes a remote talker that is not in use; null if all are.
+33370e c_chat_mode::register_remote | Adds a remote talker and starts his stream. Nobody hears him before set_playback_priority. E_FAIL if he is there already or no place is free.
+33378b c_chat_mode::get_remotes | Copies the user ids of all remote talkers; the caller's array must be large enough. Returns 0.
+3337bc c_chat_mode::sort_remote | Moves a remote talker whose priority has changed to his place in the list, the lowest number first.
+333833 c_chat_mode::set_playback_priority | Sets how important a remote talker is for a port, see c_remote_talker::set_playback_priority. E_FAIL if he is not registered.
+333884 c_chat_mode::set_max_streams | Sets how many remote talkers are decoded in each frame. Returns 0.
+333890 c_chat_mode::open_sound | Opens the streams of all remote talkers. Each has five outputs, the headphones of the four ports and the center speaker, and is silent on all of them at first. E_OUTOFMEMORY, also without a sound device, E_FAIL if the title gave no map of its effects, or the error of a stream.
+333965 c_chat_mode::shut_down | Stops the timer and frees everything.
+3339d2 c_chat_mode::detect_voices | Takes the next frame of all local talkers and finds out who speaks. The first error ends it and is returned.
+3339f7 c_chat_mode::move_samples | Makes the frame that was decoded last the one that is played next.
+333a1f c_chat_mode::fetch_packets | Takes the next packet from the queues of all remote talkers, as soon as one of them has waited long enough. E_FAIL if there is nothing to do.
+333a70 c_chat_mode::submit_packets | Gives packets to the queue of a remote talker. E_FAIL if he is not registered; else see c_remote_talker::submit_packets.
+333aa6 c_chat_mode::set_headphone_gain | Tells the effect for a headphone how loud it should be; 1 is the original loudness. Returns the error of the sound library.
+333ae3 c_chat_mode::is_talking | True while the voice of the remote talker is played; false also if he is not registered.
+333b08 c_chat_mode::set_mixbin_mapping | See c_remote_talker::set_mixbin_mapping. E_FAIL if he is not registered.
+333b3e c_chat_mode::set_mixbin_volumes | Sets the volumes of a remote talker's outputs. E_FAIL if he is not registered.
+333b72 c_chat_mode::run_work | Does queued work, the last entry first: all of it, or as much as fits into a millisecond, that is two frames to decode or one to encode. The timer brings the rest a millisecond later. As in the original a single entry that is left is not done without `all`, so the timer only comes again until the next frame does it.
+333c3c c_chat_mode::unschedule_encoding | Takes a local talker out of the queue of work.
+333cb7 c_chat_mode::unschedule_decoding | Takes a remote talker out of the queue of work.
+333d31 c_chat_mode::mute_port | Makes all remote talkers silent in the headphone of a local talker.
+333d58 c_chat_mode::unmute_port | Gives all remote talkers their volume in that headphone back.
+333d7f c_chat_mode::set_voice_mask | See c_local_talker::set_voice_mask.
+333d8f c_chat_mode::add_talker | A local talker enters the mode, and hears the others from now on.
+333daa c_chat_mode::remove_talker | A local talker leaves the mode, and does not hear the others any more.
+333dcb c_chat_mode::process_frame | Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible: it needs half a millisecond for a unit of time and has 19 ms.
+333e43 c_chat_mode::do_work | Finishes the queued work and gives the title the encoded packets. Sets the headphones: the longer somebody has spoken, up to 340 ms, the softer the others are for him, from 1/8 down to 1/32.
+333eae c_chat_mode::unregister_remote | Removes a remote talker and ends his stream; his outputs become silent. E_FAIL if he is not registered.
+333f93 c_chat_mode::timer_expired | Deferred call of the timer: does a part of the work.
+333fa1 c_chat_mode::open | Opens the mode with its sound and all remote talkers, at most 16 of which are heard at first. E_FAIL if the title wants no remote talkers, E_OUTOFMEMORY or the error of open_sound; everything is freed then.
+3340a4 c_local_talker::process_mail_frame | Takes the next frame of the microphone. True if it belongs to a mail that is being recorded.
+3340bf c_local_talker::count_mail_frame | Adds a frame to the duration of the mail; false if the mail has no room for it.
+3340db c_mail_mode::prepare_talker | See c_local_talker::prepare_mail.
+3340e7 c_mail_mode::release_talker | See c_local_talker::shut_down_mail.
+3340f3 c_mail_mode::is_queued | True if the same work is queued already.
+334127 c_mail_mode::check_enabled | 0 if this is the engine's mail mode, else E_FAIL.
+334148 c_mail_mode::open_sound | Makes for each port a remote talker that plays mails in its headphone. Fails as the one of the loopback mode does.
+334222 c_mail_mode::shut_down | Frees the list, the sound device and the remote talkers.
+33426e c_mail_mode::do_work | Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended.
+334304 c_mail_mode::get_id | MODE_MAIL.
+334308 c_mail_mode::uses_headphone | True.
+33430c c_mail_mode::add_talker | A local talker enters the mode and can record from now on.
+334322 c_mail_mode::record_mail | Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded is finished first.
+334363 c_mail_mode::play_mail | Ends what the port does and begins to play a mail, see c_remote_talker::play_mail. If the mail goes to a speaker (`speaker`), a recording goes on.
+3343ae c_mail_mode::queue_playback_end | Queues the end of a mail that was played. If the queue is full, process_frame tries again; so it is with all work but the frames, which are lost.
+3343ec c_mail_mode::queue_recording_end | Queues the end of a mail that was recorded.
+33442a c_mail_mode::open | Opens the mode with its sound. An error of a step is returned after everything was freed.
+334476 c_mail_mode::queue_frame | Queues a frame for encoding, or ends the mail if it has reached its duration.
+3344bc c_mail_mode::queue_stop | Queues what is to be done when the title ends a mail: the title is told, and a recording is finished.
+334531 c_mail_mode::remove_talker | A local talker leaves the mode; a mail that is being recorded ends.
+334563 c_mail_mode::stop_mail | Ends recording and playing at a port. With `notify` the title is told by do_work. Returns 0.
+3345b5 c_mail_mode::process_frame | Takes a frame of all who record, and looks which mails have been played to their end.
+# --- what comes from the microphone
+33463f voice_engine_allocate | Allocates memory and clears it. `tag` says who has it. Null if there is none.
+334677 voice_engine_free | Frees memory; null is allowed.
+33469f c_microphone_input::add_packet | Takes a packet of the microphone, 20 ms. `is_talking` is what the title says about it. There are two places; the older packet is overwritten. Returns 0.
+3346cf c_microphone_input::take_packet | Copies the next packet to `output` and numbers it. Nobody looks whether it is new; true always.
+334710 c_microphone_input::encode_packet | Encodes `output` to a chat packet, which stays valid until the next call.
+334729 c_microphone_input::encode_mail | Encodes the next waiting frame of a mail. E_FAIL if the encoder fails; `written` gets the bytes.
+33478e c_microphone_input::flush_mail | Writes what the encoder of the mail still holds, see c_mail_encoder::flush.
+334796 c_microphone_input::detect_voice | Finds out whether somebody speaks, or takes the title's word for it if it wanted that.
+3347b2 c_microphone_input::process_chat_frame | Takes the next frame and finds out whether somebody speaks.
+3347ce c_microphone_input::process_mail_frame | Takes the next frame and puts it into the ring of four for the encoder of the mail. True.
+33481b c_microphone_input::skip_frame | Counts a frame that nobody uses.
+33482b c_microphone_input::start_mail | Opens the encoder, writes the header of the mail and empties the ring. Returns the size of the header in bytes, or E_FAIL if the encoder cannot be opened.
+3348ac c_microphone_input::finish_mail | Writes the size of the mail into its header.
+3348b4 c_microphone_input::set_voice_mask | See c_chat_encoder::set_voice_mask. E_FAIL without an encoder.
+3348c8 c_microphone_input::is_voice_detected | Whether somebody spoke in the last frame; false without an encoder.
+3348d4 c_microphone_input::c_packet_buffer::allocate | Allocates `bytes`. E_OUTOFMEMORY.
+3348f9 c_microphone_input::process_loopback_frame | Takes the next frame; if nobody speaks, it becomes silence.
+33497a c_microphone_input::open | Allocates the buffers for packets. E_OUTOFMEMORY.
+3349ac c_microphone_input::close_encoder | Deletes the encoder of the chat.
+3349c3 c_microphone_input::close_mail_encoder | Deletes the encoder of the mails.
+3349da c_microphone_input::open_encoder | Makes the encoder of the chat, if there is none yet. E_OUTOFMEMORY; nothing is left then.
+334a37 c_microphone_input::open_mail_encoder | Makes the encoder of the mails and its ring of frames, if there is none yet. E_OUTOFMEMORY; no encoder is left then.
+3361a4 c_microphone_input::clean_up | Does nothing.
+# --- local talkers
+334b23 c_local_talker::skip_frame | Counts a frame that nobody uses.
+334b2b c_local_talker::process_loopback_frame | Encodes the next frame and gives the packet to the remote talker that plays it.
+334b52 c_local_talker::shut_down_loopback | Gives back what the loopback mode needed.
+334b5f c_local_talker::shut_down_chat | Gives back what the chat mode needed.
+334b7e c_local_talker::shut_down_mail | Gives back what the mail mode needed.
+334b8b c_local_talker::switch_mode | Leaves the current mode and enters another one.
+334bc6 c_local_talker::close_headset | Closes microphone and headphone. Returns 0.
+334c00 c_local_talker::note_removal | The headset is gone: goes to the inactive mode at once. The rest waits for apply_device_changes. Returns 0.
+334c25 c_local_talker::note_insertion | A headset is there; apply_device_changes opens it. Returns 0.
+334c43 c_local_talker::get_microphone_packet | Describes one of the two packets for the microphone. Returns 0.
+334c74 c_local_talker::get_headphone_packet | Describes one of the two packets for the headphone. Returns 0.
+334ca5 c_local_talker::microphone_packet_done | The microphone has filled a packet: shows it to the title, which may change it, copies it and hands it back to the microphone.
+334d1f c_local_talker::headphone_packet_done | The headphone has played a packet: fills it with the next 320 samples of the effect for this port and hands it back. If the effect has not made as many yet, the reading position is set anew, half a packet behind the writing position. If the mode does not use the headphone, the packet is not handed back.
+334e0a c_local_talker::set_mode | Enters a mode, or, while there is no headset, notes it for the time when there is one. The error of check_enabled if the mode is not enabled.
+334e41 c_local_talker::set_voice_mask | See c_chat_encoder::set_voice_mask.
+334e49 c_local_talker::get_status | Tells whether the headset is missing and whether somebody speaks. Returns 0.
+334e70 c_local_talker::detect_voice | Takes the next frame and finds out whether somebody speaks; voice_time goes up or down by a frame, between 0 and 340 ms. E_FAIL if there is no frame, which does not happen.
+334eaf c_local_talker::encode_packet | Encodes the current frame and puts the packet into the ring for the title.
+334f07 c_local_talker::flush_mail | Writes what the encoder still holds to the end of the mail.
+334f3a c_local_talker::finish_mail | Completes a mail whose recording has ended, and gives it to the title.
+334f8c c_local_talker::forget_packets | Empties the ring of encoded packets.
+334fd2 c_local_talker::send_packets | Gives the title all encoded packets, one by one. As in the original they come in the order of the ring; if it was full, that is not the order of time.
+335017 c_local_talker::start_mail | Begins to record a mail of at most `duration` ms into `buffer`, which has `size` bytes. E_FAIL if the talker is not in the mail mode. As in the original an encoder that cannot be opened is not noticed: the error is taken for the size of the header, and the mail ends with its first frame.
+3350a8 c_local_talker::stop_mail | Ends the recording; finish_mail must follow. Returns 0.
+3351a9 c_local_talker::microphone_callback | Callback of the microphone: a packet is full. Nothing happens if it has failed.
+3351c0 c_local_talker::headphone_callback | Callback of the headphone: a packet was played. Nothing happens if it has failed.
+3351d7 c_local_talker::prepare_loopback | Makes what the loopback mode needs. E_OUTOFMEMORY.
+335215 c_local_talker::prepare_chat | Makes what the chat mode needs. E_OUTOFMEMORY, or E_FAIL if the title wants no packets.
+335284 c_local_talker::prepare_mail | Makes what the mail mode needs. E_OUTOFMEMORY.
+3352e2 c_local_talker::handle_removal | Closes the headset that is gone. Returns 0.
+3352fc c_local_talker::start_microphone | Hands the microphone its two packets. E_FAIL if it does not take them.
+335345 c_local_talker::start_headphone | Hands the headphone two packets with silence; reading begins where the effect writes now. E_FAIL if it does not take them. 0 without a headphone.
+3353bb c_local_talker::encode_mail | Encodes the next frame of the mail that is being recorded. When its buffer is full or its time is over, the mail is finished; after an error the title is told that it has ended.
+33542e c_local_talker::shut_down | Closes the headset and frees everything.
+335466 c_local_talker::handle_insertion | Opens the new headset and starts it. After an error, which is returned, it is closed.
+3354fe c_local_talker::apply_device_changes | Opens or closes the headset after a change, goes back to the mode it was in, and tells the title. A headset that was exchanged is first gone and then there.
+33556d c_local_talker::prepare | Makes what the talker needs in any mode. E_OUTOFMEMORY.
+33560e codec_stack_free | Frees the stack of the codecs.
+33563b codec_stack_create | Makes the stack of 24 KB on which the codecs run, because a deferred call has too little of its own. E_OUTOFMEMORY.
+# --- remote talkers
+3356e8 c_remote_talker::reset | Forgets who it was and what it was to play; it can be used for another one.
+33572e c_remote_talker::close_stream | Ends the stream, waits until it has stopped, and frees its memory.
+3357ce c_remote_talker::shut_down_chat | Frees what the chat mode or the loopback mode needed.
+335838 c_remote_talker::submit_packets | Puts chat packets of 10 bytes into the queue. Returns what the queue says to the last one, see c_packet_queue::add_packet.
+33586d c_remote_talker::get_stream_packet | Describes one of the two packets of the stream and fills it with silence.
+3358a5 c_remote_talker::fetch_packet | Takes the next packet from the queue; packet_size is 0 if there is none.
+3358cb c_remote_talker::decode_packet | Decodes the packet to the frame that is played after the current one.
+3358e5 c_remote_talker::mail_packet_done | The stream has played a packet of a mail: hands over the next 20 ms. After every third packet the next 60 ms are decoded; at the end of the mail the stream stops.
+33599e c_remote_talker::process_loopback_frame | Takes the next packet, if one has waited long enough, and decodes it.
+3359d0 c_remote_talker::get_first_priority | The lowest, that is the best, of the priorities for all ports.
+3359ea c_remote_talker::set_playback_priority | Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. PRIORITY_MUTE makes him silent there. Returns the error of the sound library, or E_FAIL for a wrong port; as in the original the interrupt level stays raised after that.
+335a93 c_remote_talker::set_mixbin_mapping | Chooses the mix bins and volumes for a port, one for a headphone, up to four for the speakers with port 4. Returns the error of the sound library, or E_FAIL for a wrong number; as in the original the interrupt level stays raised after that.
+335b34 c_remote_talker::mute_port | Makes him silent in the headphone of a port for the moment.
+335b9e c_remote_talker::unmute_port | Gives all headphones their volume back.
+335bd6 c_remote_talker::start_stream | Waits until the stream has stopped and starts it with two packets of silence.
+335c63 c_remote_talker::play_mail | Begins to play a mail of `size` bytes, in the headphone or, with `speaker`, in the center speaker. Fails if it is not a mail, or with the error of the sound library.
+335cf1 c_remote_talker::stop_mail | Ends the mail that is played; finish_mail must follow.
+335d22 c_remote_talker::finish_mail | Closes the decoder of a mail that has ended.
+335d38 c_remote_talker::chat_packet_done | The stream has played a packet: hands over the next frame.
+335d82 c_remote_talker::chat_callback | Callback of the stream, for chat and loopback. Nothing happens if the packet was not played.
+335d99 c_remote_talker::mail_callback | Callback of the stream, for mails. Nothing happens if the packet was not played.
+335db0 c_remote_talker::open_stream | Makes the stream, 16 bits and 8,000 samples per second, with room for `max_pairs` outputs, and for `frame_count` decoded frames. With more than two it plays mails. E_OUTOFMEMORY or the error of the sound library; the caller frees what was made.
+335ef0 c_remote_talker::prepare_chat | Makes what the chat mode needs: stream, decoder and queue. An error of a step is returned after everything was freed.
+335fc8 c_remote_talker::shut_down_mail | Frees what the mail mode needed.
+336000 c_remote_talker::prepare_loopback | Makes what the loopback mode needs and starts the stream. The queue waits for 40 ms only. An error of a step is returned after everything was freed.
+336116 c_remote_talker::prepare_mail | Makes what the mail mode needs. An error of a step is returned after everything was freed.
+# --- the queue of packets
+3361a5 s_last_packet::free | Frees the copy.
+3361bb s_last_packet::allocate | Allocates the copy. False if there is no memory.
+3361d9 c_packet_queue::get_time | The time since the console was started, in ms.
+336212 c_packet_queue::set_delay | Sets how many ms of voice should be in the queue before one packet is taken out.
+336236 c_packet_queue::set_common_start | Notes when the first of all queues has started, and its period; the later ones follow it.
+33626e c_packet_queue::round_to_common_start | Moves a time to a multiple of the period since the first queue started, so that all queues take out their packets at the same moment. It was to be the nearest multiple, but as in the original the time itself is compared with half a period, not the rest; so it is always the next one.
+336326 c_packet_queue::set_defaults | Fills in what the caller left at 0.
+336384 c_packet_queue::get_packet_time | Calculates from the number of a packet, which has 12 bits, when it must be played. `time` gets that, in ms since the start of the queue. Tells whether the packet is too late, or so far away that the numbers must have started anew.
+336431 c_packet_queue::take_first | Takes the first packet out of a list. `tail` is null for the list of free packets.
+33645b c_packet_queue::has_time | True if a packet for this time is waiting.
+336494 c_packet_queue::insert | Puts a packet into the waiting list by its time. E_FAIL if there is one for this time.
+336525 c_packet_queue::is_delay_over | True if the next packet has waited as long as it should.
+336551 c_packet_queue::take_due_packet | Takes out the packet that must be played now. Null if it is not time yet, or, with `missing` set, if the packet has not come.
+3365a1 c_packet_queue::add_free | Puts a packet into the list of free ones.
+3365bb c_packet_queue::adapt_delay | Between two spurts: notes which share of the packets came too late with the current delay, and makes the delay a packet longer or shorter if the share with that one is nearer to the wanted share.
+336782 c_packet_queue::shut_down | Frees everything.
+3367bd c_packet_queue::open | Prepares the queue. E_OUTOFMEMORY or the error of the system; everything is freed then.
+3369eb c_packet_queue::flush | Empties the queue and forgets what was measured. Returns 0.
+336a85 c_packet_queue::restart | Empties the queue and begins with the packet `index` after the numbers have jumped.
+336ae5 c_packet_queue::take_packet | Copies the packet that must be played now. If it has not come, the last one is given out a second time with the next number, but only once; then `size` is 0. E_FAIL while it is not time yet.
+336bd9 c_packet_queue::take_free | Takes a free packet; null if there is none.
+336bed c_packet_queue::add_packet | Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet that is too late is only counted; one that is far off is dropped, but after max_out_of_range of them in a row the queue starts anew. E_FAIL if there is one for the same time already; 0 also when it was dropped.
+# --- the codecs as the engine sees them
+336d39 call_chat_codec_on_stack | Calls an encoder or decoder of the chat on another stack and returns its result.
+336d51 c_chat_encoder::close | Closes the codec.
+336d64 c_chat_encoder::is_loud | True if one of the 320 samples is louder than `limit`.
+336d98 c_chat_encoder::encode | Encodes a frame to a packet of 10 bytes: the number of the spurt (4 bits), the number of the frame (12 bits) and 8 bytes of the codec. In a deferred call the codec runs on its own stack. Returns 0 always.
+336e31 c_chat_encoder::set_voice_mask | Changes the voice from the next frame on. E_FAIL if the codec refuses the mask; then the voice is not changed any more.
+336e7c c_chat_encoder::open | Opens the codec. E_OUTOFMEMORY.
+336ea6 c_chat_encoder::detect_voice | Finds out whether somebody speaks: a sample is loud, or was in the last 200 ms. A spurt ends with a pause or after 30 seconds.
+336f12 c_mail_encoder::close | Closes the codec.
+336f26 c_mail_encoder::encode | Halves the sample rate of a frame and encodes it. `written` gets the bytes, often 0, because the codec collects frames to blocks. E_FAIL if the codec fails.
+336f93 c_mail_encoder::flush | Writes the blocks that the codec still holds, and closes it. E_FAIL if the codec fails; then it stays open.
+337004 c_mail_encoder::write_header | Writes the header of a mail, a RIFF file with one block of samples whose size is still 0. Returns its size, 92 bytes.
+3370b6 c_mail_encoder::write_sizes | Writes the size of the mail into its header; as in the original the sizes count the header with them, although `size` contains it already.
+3370ca c_mail_encoder::open | Opens the codec for 8,000 samples and 625 bytes per second. An open one is closed first if `restart` allows it, else E_FAIL. E_OUTOFMEMORY, or E_FAIL if the codec refuses the format.
+337157 c_chat_decoder::close | Closes the codec.
+33716a c_chat_decoder::decode | Decodes a packet to 160 samples. In a deferred call the codec runs on its own stack. E_FAIL if the codec fails.
+3371f8 c_chat_decoder::open | Opens the codec. E_OUTOFMEMORY.
+33721a call_mail_decode_on_stack | Calls the decoder of the mails on another stack and returns its result.
+337241 call_mail_take_samples_on_stack | The same for the function that hands out its samples.
+337262 c_mail_decoder::close | Closes the codec.
+337276 c_mail_decoder::decode | Fills `out` with the next `size` bytes of samples. Returns 1 at the end of the mail and also after an error, else 0.
+33739f c_mail_decoder::read_header | Reads the header of a mail. E_FAIL if it is not exactly as c_mail_encoder writes it.
+3374b0 c_mail_decoder::create_codec | Opens the codec. E_OUTOFMEMORY.
+3374df c_mail_decoder::open | Begins to decode a mail. E_FAIL if one is open already, if the header is wrong or if the codec refuses the format; E_OUTOFMEMORY.
+# --- data of the engine
+417370 inactive_mode | the engine's inactive mode
+484248 voice_timer | runs once for each frame of 20 ms
+484270 voice_timer_call | the deferred call of g_voice_timer
+48428c voice_engine | the engine; null while there is none
+484290 headset_format | what microphones and headphones deliver and take: 16 bits; 16000 samples per second
+484390 opens_headphones | not 0 = some mode plays through the headphones; so they are opened with the microphones
+484394 codec_stack | upper end of the stack that the codecs use in deferred calls
+484398 first_queue_start | when the first queue has started; in ms; 0 = none yet
+4843a0 first_queue_period | the time of a packet in that queue; in ms
+# --- the chat codec: entries
+337550 chat_codec_make_voice_effect | Makes a voice effect from the title's mask, see voice_effect_from_mask.
+337570 chat_encoder_open | Opens an encoder, see chat_encoder_create. `mode` is not used.
+337590 chat_decoder_open | Opens a decoder, see chat_decoder_create. With `mode` it also gives out the parameters of each frame, see chat_codec_decode.
+3375b0 chat_encoder_close | Closes an encoder, see chat_encoder_delete.
+3375c0 chat_decoder_close | Closes a decoder, see chat_decoder_delete.
+3375d0 chat_codec_get_info | Describes the codec: 8000 samples per second, frames of 160 samples, 3200 bits per second and 64 for a frame. Returns 0.
+337670 chat_codec_encode | Encodes a frame of 160 samples to 8 bytes. `effect` changes the voice; null leaves it as it is. A CHAT_CODEC_ERROR_... for a wrong argument, else 0.
+3377e0 chat_codec_encode_16khz | The same for a frame of 320 samples at 16000 per second. Only every second sample is used, without a filter, so what lies above 4000 Hz is heard as noise.
+337950 chat_codec_decode | Decodes 8 bytes to a frame of 160 samples. If the decoder was opened for it, `parameters` gets the gain, 12 filter coefficients and 12 reflection coefficients. A CHAT_CODEC_ERROR_... for a wrong argument or if there is no whole frame, else 0.
+337c20 chat_encoder_delete | Frees an encoder and sets the pointer to null. CHAT_CODEC_ERROR_HANDLE if it is none; for a decoder, oddly, CHAT_CODEC_ERROR_NOT_DECODER.
+337ca0 chat_decoder_delete | Frees a decoder. Unlike the other one it leaves the pointer as it is. Errors as there.
+337d30 chat_encoder_create | Makes an encoder. CHAT_CODEC_ERROR_MEMORY; nothing is left then. `mode` is only handed on.
+337dc0 chat_decoder_create | Makes a decoder. CHAT_CODEC_ERROR_MEMORY; as in the original the decoder is not freed if the last two allocations fail.
+337e70 chat_codec_list_functions | Makes the table with the codec's entries. Nobody reads it. 1 without memory, else 0.
+33bf10 voice_effect_from_mask | Makes the effect for a mask and writes it in the caller's form, with its check sum. CHAT_CODEC_ERROR_EFFECT or CHAT_CODEC_ERROR_MASK for a null pointer.
+33bf70 frame_codes_pack | Writes the 17 numbers of a frame, 64 bits, to a ring of `size` bytes, and moves the position on.
+33bfe0 frame_codes_unpack | Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on.
+33c050 frame_quantize | Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these.
+33c100 frame_dequantize | Turns the numbers of a frame back into parameters.
+33c190 encoder_state_create | Makes the state of an encoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+33c270 encoder_state_free | Frees it. Returns 0.
+33c2d0 encoder_find_pitch | The pitch of the frame, found in the spectrum of 291 samples. `energy` gets their mean square.
+33c360 encoder_get_spectrum | Levels and phases of the spectrum, 256 of each, of a window that is as long as the pitch needs, moved to where speech begins. `width` gets its length and `position` how far it was moved.
+33c400 encoder_find_parameters | Finds envelope, voicing and the final pitch of the second half of the frame. The envelope is stretched here if the effect wants it. `creak` gets 1 if the voice creaks; the pitch is halved then.
+33c6e0 voice_effect_apply | Changes voicing and pitch: whispering takes voicing away, a robot has always the same pitch, else the pitch is multiplied. The result lies between 50 and 1000 Hz.
+33c750 encoder_analyze_frame | Finds the parameters of the next frame. The result belongs to samples that came in about 18 ms before. 1 if the encoder is not ready, which does not happen, else 0.
+33c8d0 voice_effect_set | Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: pitch times 0.5 to 3.5, spectrum stretched by 0.65 to 1.5, robot at 50 to 500 Hz, and how much voice is left when whispering. Returns 0.
+33ca60 voice_effect_copy | Copies an effect without its head. Returns 0.
+33cad0 voice_effect_export | Writes an effect in the caller's form, with a check sum. Returns 0.
+33cb70 voice_effect_import | Reads an effect from the caller's form. CHAT_CODEC_ERROR_CHECK_SUM if the sum is wrong; it covers only the head.
+33cc20 conceal_frame | Puts noise like that of the pauses in place of a missing frame, and lets the voice come back softly after it. As long as no frame is missing it only learns how the pauses sound.
+33cd10 concealment_create | Makes the state of conceal_frame. 1 without memory.
+33cd80 concealment_free | Frees it. Returns 0.
+33cdb0 concealment_is_frame_good | 0 if the current frame is missing.
+33cdc0 concealment_note_frame | Notes that the next frame is missing. As in the original only after another missing one, so it never happens.
+33cde0 decoder_state_create | Makes the state of a decoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+33cef0 decoder_state_free | Frees it. Returns 0.
+33cf60 decoder_begin_frame | Prepares the state for a new frame of parameters.
+33cfb0 decoder_keep_frame | Keeps the parameters of a frame that is used up, for the way to the next one.
+33d010 decoder_synthesize_frame | Makes the samples for the parameters of a frame. `written` gets their number, 160.
+33d0e0 code_bits_copy | Copies `count` bits from a ring to whole bytes.
+33d150 chat_codec_seek | Finds the end of the next `count` frames in the caller's ring. A CHAT_CODEC_ERROR_... for a wrong argument, CHAT_CODEC_ERROR_NO_FRAME if the ring does not hold as many, CHAT_CODEC_ERROR_LOST if no end was found.
+33d240 decoder_needs_frame | Whether the parameters of the last frame are used up.
+33d250 decoder_get_last_voicing | The voicing at the end of the last frame.
+33d260 decoder_get_last_pitch | The pitch at the end of the last frame.
+33d270 ring_find_frame_end | Goes on by `count` frames in a ring and returns the new position. A frame ends where the highest bit of a byte is 0; `steps` are the distances to try, 0 at the end. 0xffff if the ring does not hold as many, 0xfffe if no distance fits.
+33d340 chat_codec_allocate | Allocates memory and clears it. `tag` says who has it. Null if there is none.
+33d380 chat_codec_free | Frees memory; null is allowed.
+33d3b0 frame_gain_quantize | The number of the nearest of 64 gains.
+33d3d0 frame_gain_dequantize | The gain with this number.
+# --- the chat codec: numbers in the bit stream
+347990 code_bits_write | Writes the low `count` bits of a value, at most 8, to a ring; the lowest bit first.
+347a30 code_bits_read | Reads `count` bits, at most 8, from a ring.
+347b10 matrix_multiply | Multiplies a matrix of `rows` rows with a vector.
+347bf0 spectrum_quantize | Quantizes the 12 spectrum parameters in six pairs. Each pair is first predicted from those before it, and only the difference is searched in a code book. `spectrum` is then what the decoder will have.
+347eb0 spectrum_dequantize | Turns the numbers of spectrum_quantize back into the 12 spectrum parameters.
+348090 pitch_quantize | The number of a pitch, 0 to 255: 0 is 160 samples, and each step is 1.2 percent shorter.
+3480f0 pitch_dequantize | The pitch with this number, in samples.
+348120 pitch_of_first_half | The pitch of a frame's first half, which is not sent, see pitch_between.
+348130 voicing_quantize | The number for the voicing of both halves: the nearest of eight for the second one, plus 8 if the first one is nearer to it than to the frame before.
+348180 voicing_dequantize | The voicing of both halves for this number.
+34b6c0 table_find_nearest | The place of the nearest value in a table.
+34b7c0 table_get | The value at a place; the first one if the place is behind the end.
+352400 pair_find_nearest | The place of the nearest pair of values in a table.
+352540 pair_get | The pair at a place; the first one if the place is behind the end.
+352570 pair_dequantize | The pair for two numbers: one from the first table, plus one from the second, turned by the angle that belongs to the first.
+352640 pair_find_best | The places of the `kept` nearest pairs in a table, the nearest first. `kept` is at most 2.
+3527e0 pair_quantize | Finds the two numbers for a pair of values: tries the `kept` best ones of the first table, each with its best one of the second. `values` is then what the decoder will have.
+# --- the chat codec: transforms
+3481c0 fft_forward | Transforms 2^`order` real values in place, `order` 6 to 9. The result is one complex value more than half as many.
+3482c0 fft_inverse | The way back. With `scale` 2 the result is divided by 2^`order`, with 8 it is not.
+3484d0 fft_create_tables | Makes the tables of the transforms, once for all codecs, and counts their users. 0, or not 0 if something failed.
+348720 fft_free_tables | Frees them when the last user is gone.
+3487f0 vector_dot_product | The sum of the products of two vectors.
+348810 processor_identify | Asks the processor what it is.
+348890 processor_check | 0 if the processor is of family 6 and has SSE, which the codec needs, else -1.
+3497e0 fft_centered | Transforms `count` samples whose middle becomes time 0. The rest up to 2^`order` is 0.
+349880 window_symmetric | Multiplies samples with a window of which only the first half is stored.
+349970 pairs_split | Splits pairs into two vectors.
+349a10 window_cosine | Multiplies samples with the window a - b cos(2 pi i / (count - 1)).
+349b90 window_hamming | Multiplies samples with a Hamming window whose sum is about 1.
+349bd0 vector_scale | Multiplies a vector with a factor.
+349c50 window_length_for_pitch | How many samples the window has for a pitch: at least two and a half periods, 161 to 261.
+357060 spectrum_energies | Squared levels of a spectrum given as two vectors.
+357120 spectrum_energies_of_pairs | Squared levels of a spectrum given as pairs.
+# --- the chat codec: analysis
+3488c0 onset_find | Finds where the voice changes most in the next 160 samples, by comparing neighbouring samples, and returns by how many samples the window should be moved so that it does not cover both sides. At most 40.
+348a80 onset_finder_create | Makes the state of onset_find. 1 without memory.
+348ad0 onset_finder_free | Frees it. Returns 0.
+348af0 creak_note_frame | Notes the pitch of a frame, and for how long it has been steady.
+348ba0 creak_compare_spectrum | Compares the cepstrum of a frame with that of the frames before: `level` gets the difference in loudness and `distance` that in shape. The new one is kept.
+348e50 creak_detector_create | Makes the state of creak_detect. 1 without memory.
+348eb0 creak_detector_free | Frees it. Returns 0.
+348ee0 creak_detect | 1 if the voice creaks: after a steady pitch the period seems to be twice as long, but the sound has not changed. Every second pulse is weak then, and the real pitch is the old one.
+349010 pitch_get_table | The table of the 89 pitches that are tried, and their number.
+349030 pitch_finder_create | Makes the state of pitch_find. 1 without memory.
+349070 pitch_finder_free | Frees it. Returns 0.
+349090 spectrum_find_bandwidth | How many values of the spectrum, at least 76, hold 95 percent of the energy.
+349170 pitch_find | Finds the pitch of a frame in its spectrum: at most three candidates are compared by how well they explain the lower harmonics.
+349310 input_high_pass | Takes the constant part out of the samples. With `halve` only every second sample is used.
+3495b0 input_high_pass_create | Makes the state of input_high_pass. `factor` just below 1 is the filter's pole. 1 without memory.
+3495f0 input_high_pass_free | Frees it.
+349610 sample_ring_create | Makes a ring for `size` samples. 1 without memory.
+349680 sample_ring_free | Frees it.
+3496b0 sample_ring_put | Puts samples into the ring, `offset` behind its position, and moves the position on.
+349750 sample_ring_get | Copies `count` samples whose middle lies `offset` before the position.
+349d00 voicing_from_error | 0 to 1 for a signal to noise ratio between `low` and `high` dB; `error` is the share that a pitch explains.
+349d90 voicing_correct | Corrects the voicing by how much the samples resemble themselves one period later (`peak`), and by the frame before if its pitch was similar.
+349e70 voicing_find | Refines the pitch and finds the voicing from the peaks below about 2500 Hz. `state` is the voicing of the frame before, which makes it easier to stay voiced.
+34a0c0 pitch_between | The pitch between two frames: the mean if they are similar, else that of the frame with more voicing.
+34a160 pitch_refine_in_time | Looks near a pitch, at most 4 samples away, for the one with which the samples resemble themselves most. `peak` gets how much, up to 1.
+34a2e0 reflections_to_angles | Arc sines of the reflection coefficients; these are what is quantized.
+34a310 reflections_from_angles | The way back.
+34a340 envelope_to_filter | Finds the filter of linear prediction for an envelope given as binary logarithms. `gain` gets the binary logarithm of its gain. `envelope` is warped by it, see spectrum_warp.
+34a410 envelope_interpolate | Keeps the envelope at multiples of the pitch only and draws lines between them. The result is a binary logarithm.
+34a580 envelope_find_harmonics | The highest peak near each harmonic of the pitch, or the envelope itself where there is none. Returns their number.
+34a740 envelope_from_peaks | Draws the envelope as steps, one for each harmonic with the height of its peak.
+34a900 spectrum_find_peaks | Finds the peaks of a spectrum with their exact frequencies, at most 100. `envelope` gets the energies. If there are fewer than four, 36 at equal distances are taken.
+34aaa0 voicing_between | The voicing of a frame's first half from that of its neighbours and from how much the samples resemble themselves there.
+34ab70 encoder_find_first_half | Finds pitch and voicing of the first half of a frame.
+356040 voicing_of_pitch | How well a pitch explains the spectrum up to `band`, at most 1: around each harmonic the spectrum is compared with the shape of a single line.
+3561e0 voicing_get_band | How far voicing_of_pitch should look: the first four harmonics, at most `count`.
+356210 pitch_find_near_last | The place of the best pitch near that of the last frame, three quarters to four thirds of it. `result` gets its value, raised if the last one was better.
+3562b0 pitch_find_maxima | The places of up to five pitches: the best of all, then again and again the best of the shorter ones, as long as it is nearly as good. `chosen` gets the shortest that is about as good. Returns their number.
+3563b0 pitch_drop_short | Takes out a pitch above 267 Hz if twice or three times its period explains much less, which would be odd for a real one.
+3564c0 pitch_add_near_last | Puts the pitch near that of the last frame into the list if it is good enough.
+356590 pitch_try_neighbors | Tries the values half way to the neighbours in the table, too, and returns the best.
+356650 pitch_list_candidates | Finds at most three pitches that are worth a closer look: the longest, the shortest and the best. Returns their number.
+356810 spectrum_compress | A root of a value between 0 and 1, approximated by a polynomial for each of six ranges.
+3568b0 spectrum_to_correlation | The autocorrelation of a spectrum of energies, from 32 of its values.
+356aa0 filter_get_response | What a prediction filter leaves of each value of the spectrum, as energy.
+356cd0 peaks_select | Finds the peaks that stand out from a smooth envelope of order 7 at most. Four large numbers follow behind the last one.
+3571e0 pitch_refine_in_spectrum | Tries pitches around the given one in two rounds, the second one finer. `error` gets the share of the peaks that the best one explains. Returns 0.
+357440 peaks_add_differences | Copies the peaks and adds the distances between neighbours and next neighbours as if they were peaks, so that a missing fundamental does no harm. Small ones are dropped if there are ten or more.
+357960 vector_compress | Divides by `scale` and takes the fourth root.
+3579d0 parabola_find_peak | Where the parabola through three values has its top, counted from the middle one, and how high it is.
+357a50 log2_fast | The binary logarithm, a straight line between powers of two.
+357a60 exp2_fast | The way back.
+357ab0 filter_from_correlation | Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin. `error` gets what is left of the energy.
+357ce0 spectrum_warp | Stretches the lower part of an envelope and presses the upper part together, as the ear does.
+357d50 frequency_warp | Where spectrum_warp has put a frequency.
+357d90 peaks_pick | The places of the values that are larger than their neighbours, at most `limit`.
+366890 pitch_rate | How well a pitch explains the peaks of a spectrum.
+3669a0 pitch_rate_all | The same for all 89 pitches of the table, from the last to the first.
+366ac0 filter_widen | Multiplies coefficient i of a filter with `factor`^i, which makes its resonances wider.
+366ff0 pitch_search | Tries all pitches from `low` to `high` and keeps the one whose multiples meet the peaks best, if it is better than `best`.
+367150 root4_fast | The fourth root of a value between 0 and 1.
+# --- the chat codec: synthesis
+34ac50 harmonic_phases_create | Makes the state of harmonics_make_phases. 1 without memory.
+34ac80 harmonic_phases_free | Frees it.
+34aca0 harmonics_get_step | By how much the phase grows from harmonic to harmonic, estimated from neighbours and next neighbours.
+34af00 harmonics_get_offset | The phase that the harmonics have in common when `step` for each is taken away.
+34afa0 harmonics_split_phases | Splits the phases of the first eight harmonics into a step, a common part and a rest. Only for `keep` 0, which the codec does not use.
+34b2c0 harmonics_make_phases | The phase of the fundamental at the end of this block, so that it goes on without a jump: the mean of old and new frequency times `steps` samples.
+34b370 output_give_held | Gives out the samples that were held back by the last call.
+34b3b0 output_give_new | Gives out the new samples when 160 are there, and holds the rest back.
+34b4e0 decoder_synthesize_halves | Makes 80 samples twice. The first ones are still made with the second half of the frame before, the others with the first half of this one.
+34b620 spectrum_to_envelope | Turns the spectrum parameters and the gain of a frame into levels and phases, 64 of each. The filter's coefficients are given out as well.
+355e30 filter_to_cepstrum | The cepstrum of a prediction filter, `count` values, by recursion.
+357e00 harmonics_synthesize | Makes 80 samples as a sum of all harmonics of the pitch. Above the part that `voicing` calls voiced each harmonic becomes a group of neighbours with random phases.
+358090 phases_to_indices | Phases as places in a circle of 256.
+3580e0 harmonics_limit | Makes the levels smaller if their sum could be too loud for 16 bits.
+358160 harmonics_make_cycle | Makes one period of the voice with 256 samples and reads it with the right speed.
+3581f0 harmonics_overlap_add | Makes twice the samples that are needed: the first half is faded in over what the last call has left in `from`, the second half is left there.
+3582a0 envelope_sharpen | Raises the peaks of the envelope and deepens the valleys, so that the noise of the codec is heard less. The highest level stays the same.
+3588c0 cepstrum_to_envelope | The spectrum for a cepstrum, binary logarithms of the levels, and phases of minimum phase.
+358a20 filter_from_reflections | A prediction filter from its reflection coefficients.
+3671b0 phases_randomize | Gives all harmonics from `voiced` on random phases, 0 to 2 pi.
+3671f0 harmonics_get_levels | Level and phase of each harmonic, between those of the last and of this frame by `position`. The unvoiced ones are multiplied by 2^`factor`.
+367350 harmonics_split | Puts `parts` neighbours in place of each harmonic: for a voiced one only one of them sounds.
+367490 phases_disperse | Adds to the phase of every second harmonic above 1500 Hz, which makes the pulses less sharp.
+3675a0 phases_add_excitation | Adds the phase of the pulses, which grows by `step` with each harmonic.
+3676b0 unvoiced_get_level | By how much, as a binary logarithm, the levels of unvoiced harmonics must be changed for their distance and pitch.
+3676f0 overlap_add | Fades from the end of one block to the begin of the next and adds that to `out`.
+367920 cycle_resample | Reads a period of 2^`order` samples again and again, `step` further each time, with a cubic B-spline between them. Returns where it ended, as a part of the period.
+367b60 cycle_from_harmonics | Makes one period of the voice from the levels and phases of its harmonics.
+36c430 random_next | The next random number, seed * 16807 modulo 2^31 - 1. It is also the new seed.
+# --- data of the chat codec
+4185f8 frame_code_bits | how many bits each number of a frame has; 64 together
+418620 pitch_window | first half of the window with 291 samples for the pitch; its middle too
+418874 first_noise | how pauses sound before one was heard; 12 spectrum parameters
+4188a8 frame_steps | distances between the ends of frames; bytes; 0 = end
+4188b8 gains | 64 gains; binary logarithms
+42b4c0 voiced_mean | mean of the 12 spectrum parameters of voiced frames
+42b4f0 unvoiced_mean | mean of the 12 spectrum parameters of unvoiced frames
+42bb2c voiced_code_book | for the first pair of voiced frames
+42bf7c unvoiced_code_book | for the first pair of unvoiced frames
+42c2d8 code_book_2 | for the second pair
+42c5ac code_book_3 | for the third pair
+42c840 code_book_4 | for the fourth pair
+42ca88 voicings | the 8 values that voicing can have
+42cab0 cepstrum_weights | weights of 12 values when two cepstra are compared: 1 + 6 sin(pi n / 12)
+42cae8 pitches | the 89 pitches that are tried; 8 to 159.4 samples
+43a5c0 cepstrum_scale | 1 / (2 n ln 2)
+43a670 line_shape | what a single frequency looks like in the spectrum; 32 values for each step
+43aa1c compress_scales | factor for each range of spectrum_compress
+43aa38 compress_polynomials | polynomial for each range
+43abf8 cosine | 256 values for a circle; and a part of the next one
+43b008 cycle_correction | makes up for what the B-spline in cycle_resample takes from the upper harmonics
+43b264 float_128 | 128; for pitch_rate
+43b268 float_64 | 64
+43b26c float_tiny | 1e-16; in place of 0
+43b270 float_1 | 1
+43b274 float_half | 0.5
+43b278 float_3_8 | 0.375
+43b280 pitches_times_64 | the 89 pitches times 64
+43b338 pitch_distances | for each of the 89 pitches the distance of the harmonics; 1/4096
+43b4c0 unvoiced_levels | six levels of unvoiced harmonics; binary logarithms
+43b4d8 unvoiced_level_pitches | the pitches between which these change; samples
+43b4f0 spline_weights | weights of four neighbours for 64 places between two samples
+464454 voiced_predictors | for each pair the matrix that predicts it from those before
+46446c unvoiced_predictors | the same for unvoiced frames
+464484 small_code_books | for the last two pairs; one number for each
+4652d8 sine_table | sine; 256 values for a circle
+4652dc cosine_table | cosine; 256 values for a circle
+4847e4 fft_512 | tables of the transforms by length; null = not made yet
+4847e8 fft_256 |
+4847ec fft_128 |
+4847f0 fft_64 |
+4847f4 fft_512_plain | the same for a way back without division
+4847f8 fft_256_plain |
+4847fc fft_128_plain |
+484800 fft_64_plain |
+484804 fft_work | work space for the transforms
+484808 fft_users | how many codecs use the tables
+# --- fields of the engine
+# --- fields of the engine (as they were called when the list was applied)
+s_encoder_input.field_0 spurt | number of the spurt; four bits of it go into a packet
+s_encoder_input.field_2 packet_number | of the last packet, 12 bits; nothing reads it
+s_encoder_input.font voice_effect | how the encoder changes the voice, all 0 = not at all
+c_remote_talker.field_48 has_received | a packet was taken from the queue since `reset`; nothing reads it
+c_remote_talker.field_58 mail_part | which third of the decoded 60 ms of a mail is played next
+c_loopback_mode.remote remotes | one for each port
+c_mail_mode.remote remotes | one for each port
+c_chat_mode.remote remotes | those who are registered, the most important ones first
+c_chat_mode.max_remote max_remotes | size of remote_memory
+s_queue_settings.field_8 max_delay | ms, also the size of the queue; 0 = 500
+s_queue_settings.field_c min_delay | ms; 0 = 80
+s_queue_settings.field_10 initial_delay | ms; 0 = 240
+s_queue_settings.field_18 wanted_loss | share of packets that may come too late; 0 = 0.005
+s_queue_settings.field_20 max_out_of_range | after so many packets with a wrong number the queue starts anew; 0 = 10
+c_packet_queue.lists records | buffer_count of them
+c_packet_queue.high_water delay | how long a packet waits before it is played, ms
+c_packet_queue.initial_high_water initial_delay | ms
+c_packet_queue.high_water_packets delay_packets | `delay` in packets
+c_packet_queue.field_4c max_delay_packets | longest delay; packets further off are out of range
+c_packet_queue.field_50 min_delay_packets | shortest delay, the one of losses[0]
+c_packet_queue.losses losses | for each delay the share of packets that came too late with it, 1 = all
+c_packet_queue.field_68 wanted_loss | the delay is chosen so that this share comes too late
+c_packet_queue.field_70 packet_weight | how much a packet counts in `losses`: its part of 30 seconds
+c_packet_queue.field_78 last_weight | weight of the last spurt; nothing reads it
+_XHV_RUNTIME_PARAMS.field_18 max_out_of_range | see s_queue_settings
+c_mail_decoder.field_54 is_ending | all data was read; the codec gives what it still holds
+c_mail_decoder.flushed is_new_block | the data at `data` begins a block of the codec
+s_chat_codec_io.field_4 sample_count | written by the decoder
+s_chat_codec_io.output bits | the encoded frame
+s_chat_codec_io.field_c size | of `bits`, bytes
+s_chat_codec_io.field_e read_byte | where the decoder reads
+s_chat_codec_io.field_10 read_bit | 0 to 7
+s_chat_codec_io.field_12 write_byte | where the encoder writes, and where the data for the decoder ends
+s_chat_codec_io.field_14 write_bit | 0 to 7
+s_chat_codec_io.input samples | read by the encoder, written by the decoder
+# --- fields of the codec
+s_chat_codec_io.input samples | read by the encoder, written by the decoder
+s_chat_codec_io.field_4 sample_count | written by the decoder
+s_chat_codec_io.output bits | the encoded frames, a ring
+s_chat_codec_io.field_c size | of `bits`, bytes
+s_chat_codec_io.field_e read_byte | where the decoder reads
+s_chat_codec_io.field_10 read_bit | 0 to 7
+s_chat_codec_io.field_12 write_byte | where the encoder writes, and where the data for the decoder ends
+s_chat_codec_io.field_14 write_bit | 0 to 7
+s_chat_codec_info.field_3c bits_per_frame | 64
+s_chat_codec_info.field_48 delay_frames | the delay of 145 samples in whole frames, rounded up: 1
+s_chat_codec_info.field_4a delay_rest | what these are longer than the delay: 15 samples
+s_voice_effect.field_4 check_sum | of field_0, field_8 and field_a
+s_voice_effect.field_c pitch_factor | 0.5 to 3.5
+s_voice_effect.field_38 stretch | the envelope is read at `stretch` times the frequency, 0.65 to 1.5
+s_voice_effect.field_3c gain_change | what the stretching does to the gain, as a factor of its logarithm
+s_voice_effect.field_40 is_changed | pitch_factor and stretch are used
+s_voice_effect.field_42 is_robot | the pitch is always the same
+s_voice_effect.field_44 is_whisper | the voicing is made smaller
+s_voice_effect.field_48 robot_frequency | Hz, 50 to 500
+s_voice_effect.field_4c robot_factor | how much of the real pitch is added to it: 0
+s_voice_effect.field_50 whisper_voicing | 0 to 1, how much voicing is left
+s_voice_effect_block.field_4 check_sum | of field_0, field_8 and field_a
+s_voice_effect_block.field_c pitch_factor | these are explained at s_voice_effect
+s_voice_effect_block.field_14 stretch |
+s_voice_effect_block.field_18 gain_change |
+s_voice_effect_block.field_34 is_changed |
+s_voice_effect_block.field_36 is_robot |
+s_voice_effect_block.field_38 is_whisper |
+s_voice_effect_block.field_3c robot_frequency |
+s_voice_effect_block.field_40 robot_factor |
+s_voice_effect_block.field_44 whisper_voicing |
+s_voice_mask.field_0 spectrum | where the resonances of the voice lie, as with a smaller or larger head
+s_voice_mask.field_4 pitch |
+s_voice_mask.field_8 whisper | how much voicing is left
+s_voice_mask.field_c robot | the pitch of the robot
+s_frame_codes.field_4 voicing | of both halves
+s_frame_codes.field_c spectrum | two for each of the first four pairs, then one and a 0 for each of the last two; the 13th is 0
+s_frame_parameters.field_0 first_pitch | first half of the frame: period of the voice in samples
+s_frame_parameters.field_4 first_voicing | 0 to 1; only the first value is used
+s_frame_parameters.field_28 pitch | second half
+s_frame_parameters.field_2c voicing |
+s_frame_parameters.field_54 spectrum | arc sines of 12 reflection coefficients
+s_frame_parameters.field_84 exact_spectrum | `spectrum` before it was quantized; nothing reads it
+s_encoder_state.field_8 voicing_state | a float: what voicing_find found in the last frame
+s_encoder_state.field_1c last_peak | a float: how much the last frame resembled itself one period later
+s_encoder_state.field_2c energy | of the last frame; nothing reads it
+s_encoder_state.field_30 last_voicing | of the last frame
+s_encoder_state.field_34 last_pitch |
+s_encoder_state.field_38 sent_voicing | the same as the decoder has them
+s_encoder_state.field_3c sent_pitch |
+s_concealment.field_0 is_good | 0 = the current frame is missing
+s_concealment.field_4 was_good | the same for the frame before
+s_concealment.gain gain | loudness of the pauses
+s_concealment.field_10 countdown | frames in which the voice comes back
+s_decoder_state.high_frequency phases |
+s_decoder_state.field_c overlap | 80 samples that fade out in the next block
+s_decoder_state.field_10 output | 160 samples
+s_decoder_state.field_14 held | samples in `output` that wait for the next call: none, because all frames have the same length
+s_decoder_state.field_18 seed | for the random phases
+s_decoder_state.field_1c last_levels | 65 values
+s_decoder_state.field_20 last_phases | 65 values
+s_decoder_state.field_24 last_first_pitch |
+s_decoder_state.field_28 last_half | second half of the last frame: pitch, then voicing
+s_decoder_state.field_58 next_time_scale | always 1; another value would make the voice slower or faster
+s_decoder_state.field_5c time_scale |
+s_decoder_state.field_60 needs_frame | the parameters are used up
+s_decoder_state.field_64 position | in the frame, samples; begins in the middle of the first block
+s_decoder_state.field_7c restarts_phases | the next block does not go on where the last one ended
+s_decoder_state.field_80 gives_parameters | see chat_codec_decode
+s_bit_ring.write write_byte | next byte to write
+s_bit_ring.read read_byte | next byte to read
+s_chat_codec.unknown_28 setup | null
+s_harmonic_phases.frequency spacing | distance of the harmonics, in steps of a spectrum with 512 values
+s_pitch_finder.field_4 rate | how well it explained that frame
+s_pair_code_book.a pairs | first stage
+s_pair_code_book.b rotations | cosine and sine of an angle for each pair, as a complex number
+s_pair_code_book.count_2 count_2 | second stage
+s_pair_code_book.a_2 pairs_2 | second stage
+s_pair_code_book.b_2 special_pairs_2 | second stage for some pairs of the first
+s_pair_code_book.field_18 special_count | how many these are
+s_pair_code_book.field_1c specials | their numbers

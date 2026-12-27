@@ -1,5 +1,6 @@
-// Direct3D runtime: public functions that retail holds only in line in the game's functions, so they have no address of their own. They matter to
-// the link with the game (tools/gamelink.py): their bodies give the library's inner functions the callers and the register conventions of retail.
+// Public functions that the executable has only in line in the game's functions, so they have no address and no "@retail" line. The link with the
+// game (tools/gamelink.py) needs them: they give the library's inner functions the callers, and with these the calling conventions, that they have
+// in the executable.
 // @flags /O2 /Gz
 #include "d3d8_lib.h"
 
@@ -8,85 +9,93 @@ struct s_locked_box { dword row_pitch, slice_pitch; void *bits; };
 struct s_box { dword left, top, right, bottom, front, back; };
 struct s_description;
 
-extern dword data_408338;            // base of the indices of the next draw
-extern dword data_408630;
-extern dword data_408638;
-extern dword data_40863c;
-extern dword data_408640;
-extern const dword data_404050[4];   // bytes of a palette of each size
+#define LOCK_NO_WAIT 0x20                     // `flags` of the functions that lock: the title knows that the chip is done with it
+#define LOCK_UNCACHED 0x40
+#define USAGE_BORDER_COLOR 0x10000            // `usage` of a texture: the color outside comes from the texture itself
+#define GAMMA_BYTES 0x300                     // red, green, blue: 256 values each
+#define CALLBACK_IDLE 1                       // `type` of a callback: only when the chip is idle
+#define FRONT_BUFFER -1                       // `index` of a back buffer
+
+extern dword g_index_data;            // base of the indices of the next draw
+extern dword g_soft_display_filter;
+extern dword g_flicker_filter;
+extern dword g_soft_display_filter_known;
+extern dword g_flicker_filter_known;
+extern const dword g_palette_sizes[4];   // bytes of a palette of each size
 
 extern "C" __declspec(dllimport) void __stdcall AvSendTVEncoderOption(void *registers, dword option, dword value, dword *result);
 
-s_surface *__stdcall function_3fb7a0(dword data, s_resource *parent, dword format, dword size);
-void __stdcall function_3fdb20(const s_surface *surface, dword level, s_description *description);
-void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes, dword *out_format, dword *out_size);
-void __stdcall function_3f7440(dword handle, dword count, const s_stream *streams);
-void __stdcall function_401030(s_device *device, dword base);
-void __stdcall function_400fa0();
+s_surface *__stdcall d3d_create_level_surface(dword data, s_resource *parent, dword format, dword size);
+void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_description *description);
+void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes,
+	dword *out_format, dword *out_size);
+void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream *streams);
+void __stdcall d3d_send_changes_and_streams(s_device *device, dword base);
+void __stdcall d3d_send_changes();
 
 extern "C"
 {
 
 void __stdcall Direct3D_SetPushBufferSize(dword size, dword segment)
 {
-	data_40864c = size;
-	data_408648 = segment;
+	g_push_buffer_size = size;
+	g_segment_size = segment;
 }
 
 dword __stdcall D3DDevice_Release()
 {
-	s_device *device = data_407488;
-	dword count = device->field_938;
+	s_device *device = g_current_device;
+	dword count = device->reference_count;
 	if (count == 1)
 	{
-		device->function_3fc530();
-		data_407488 = 0;
+		device->close();
+		g_current_device = 0;
 		memset(device, 0, sizeof(*device));
 		return 0;
 	}
-	device->field_938 = --count;
+	device->reference_count = --count;
 	return count;
 }
 
 void __stdcall D3DDevice_KickPushBuffer()
 {
-	function_3fac30(data_407488);
+	d3d_kick(g_current_device);
 }
 
 dword __stdcall D3DDevice_IsBusy()
 {
-	s_registers *registers = data_407488->registers;
-	dword get = registers->field_3240;
-	if (get != registers->field_3244)
+	s_registers *registers = g_current_device->registers;
+	dword get = registers->queue_put;
+	if (get != registers->queue_get)
 		return 1;
-	return registers->field_400700 != 0;
+	return registers->graphics_status != 0;
 }
 
 void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 {
-	s_device *device = data_407488;
-	data_408338 = indices != 0 ? indices->data : 0;
+	s_device *device = g_current_device;
+	g_index_data = indices != 0 ? indices->data : 0;
 	if (indices != 0)
-		indices->common += 0x80000;
-	s_resource *old = device->field_7a0;
+		indices->common += RESOURCE_USE;
+	s_resource *old = device->indices;
 	if (old != 0)
 		release_internal_reference(old);
-	device->field_7a0 = indices;
-	device->field_1c = base;
+	device->indices = indices;
+	device->base_index = base;
 }
 
 void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 {
-	s_device *device = data_407488;
+	s_device *device = g_current_device;
 	if (definition != 0)
 	{
 		device->own_shader.field_0 = 1;
 		device->own_shader.field_4 = 0;
 		device->own_shader.definition = definition;
-		function_3fa3d0(&device->own_shader);
+		D3DDevice_SetPixelShader(&device->own_shader);
 	}
 	else
-		function_3fa3d0(0);
+		D3DDevice_SetPixelShader(0);
 }
 
 void __stdcall D3DDevice_SetRenderStateNotInline(int state, dword value)
@@ -98,37 +107,37 @@ void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slot
 {
 	if (slots != 0)
 	{
-		memcpy(data_408518.slots, slots, sizeof(data_408518.slots));
-		function_3f7440((dword)&data_408518 | 1, count, streams);
+		memcpy(g_direct_shader.slots, slots, sizeof(g_direct_shader.slots));
+		d3d_set_direct_streams((dword)&g_direct_shader | 1, count, streams);
 	}
 	else
-		function_3f7440(0, count, streams);
+		d3d_set_direct_streams(0, count, streams);
 }
 
 void __stdcall D3DDevice_SetDepthClipPlanes(float near_z, float far_z, dword flags)
 {
-	s_device *device = data_407488;
-	if (flags & 1)
+	s_device *device = g_current_device;
+	if (flags & 1)      // 1 = this range, 0 = calculate it again
 	{
-		device->field_1c10 = near_z;
-		device->field_1c14 = far_z;
-		*(dword *)&device->field_1c18 |= 2;
+		device->program_clip_near = near_z;
+		device->program_clip_far = far_z;
+		*(dword *)&device->clip_flags |= CLIP_PROGRAM_GIVEN;
 	}
 	else
-		*(dword *)&device->field_1c18 &= ~2;
+		*(dword *)&device->clip_flags &= ~CLIP_PROGRAM_GIVEN;
 	push_dword *push = begin_push(device);
-	device->put = function_3f6190(device, push);
+	device->put = d3d_push_viewport(device, push);
 }
 
 void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dword), dword context)
 {
-	s_device *device = data_407488;
+	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
-	push_2(push, 0x81d8c, (dword)callback, context);
-	if (type == 1)
+	push_2(push, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), (dword)callback, context);
+	if (type == CALLBACK_IDLE)
 	{
-		push_1(push + 3, 0x40110, 0);
-		push_1(push + 5, 0x40100, 7);
+		push_1(push + 3, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
+		push_1(push + 5, METHOD(1, NV097_NO_OPERATION), COMMAND_CALLBACK_IDLE);
 		device->put = push + 7;
 	}
 	else
@@ -137,89 +146,90 @@ void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dwo
 
 void __stdcall D3DDevice_SetFlickerFilter(dword value)
 {
-	if (data_408640 == 0 || data_408638 != value)
+	if (g_flicker_filter_known == 0 || g_flicker_filter != value)
 	{
-		AvSendTVEncoderOption(data_407488->miniport.registers, 0xb, value, 0);
-		data_408640 = 1;
-		data_408638 = value;
+		AvSendTVEncoderOption(g_current_device->miniport.registers, ENCODER_FLICKER_FILTER, value, 0);
+		g_flicker_filter_known = 1;
+		g_flicker_filter = value;
 	}
 }
 
 void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 {
-	s_device *device = data_407488;
+	s_device *device = g_current_device;
 	s_miniport *miniport = &device->miniport;
-	dword next = device->field_2478 & 1;
-	if (memcmp(miniport->gamma[device->miniport.gamma_index], ramp, 0x300))
+	dword next = device->swap_count & 1;
+	if (memcmp(miniport->gamma[device->miniport.gamma_index], ramp, GAMMA_BYTES))
 	{
 		byte *gamma = miniport->gamma[next];
-		memcpy(gamma, ramp, 0x300);
+		memcpy(gamma, ramp, GAMMA_BYTES);
 		miniport->gamma_index = next;
-		miniport->function_3ff5c6(gamma);
+		miniport->load_gamma(gamma);
 	}
 }
 
 HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 {
-	s_surface *surface = data_407488->depth_buffer;
+	s_surface *surface = g_current_device->depth_buffer;
 	if (surface == 0)
 	{
 		*result = 0;
-		return 0x88760866;
+		return ERROR_NOT_FOUND;
 	}
-	function_3fb600(surface);
+	d3d_add_reference(surface);
 	*result = surface;
 	return 0;
 }
 
 void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
-	s_surface *surface = index == -1 ? data_407488->front_buffer : data_407488->back_buffer;
-	function_3fb600(surface);
+	s_surface *surface = index == FRONT_BUFFER ? g_current_device->front_buffer : g_current_device->back_buffer;
+	d3d_add_reference(surface);
 	*result = surface;
 }
 
 s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 {
-	s_surface *surface = index == -1 ? data_407488->front_buffer : data_407488->back_buffer;
-	function_3fb600(surface);
+	s_surface *surface = index == FRONT_BUFFER ? g_current_device->front_buffer : g_current_device->back_buffer;
+	d3d_add_reference(surface);
 	return surface;
 }
 
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
-	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), 0x64800000);
+	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), HEADER_MEMORY);
 	if (palette == 0)
 		return 0;
-	dword bytes = data_404050[size];
-	void *memory = XMemAllocDefault(bytes, 0xb6800000);
+	dword bytes = g_palette_sizes[size];
+	void *memory = XMemAllocDefault(bytes, PALETTE_MEMORY);
 	if (memory == 0)
 	{
-		XMemFreeDefault(palette, 0x24800000);
+		XMemFreeDefault(palette, HEADER_MEMORY_FREED);
 		return 0;
 	}
-	palette->common = size << 30 | 0x1030001;
-	palette->data = (dword)memory & 0xfffffff;
+	palette->common = size << 30 | RESOURCE_ALLOCATED | TYPE_PALETTE | 1;
+	palette->data = (dword)memory & PHYSICAL_BITS;
 	return palette;
 }
 
 s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
 {
 	dword format_bits, size;
-	dword bytes = function_3fde00(width, height, depth, levels, format, 0, type == 5, type == 4, &format_bits, &size);
-	if (usage & 0x10000)
-		format_bits &= ~8;
-	s_surface *texture = (s_surface *)XMemAllocDefault(0x14, 0x64800000);
+	dword bytes = d3d_make_format(width, height, depth, levels, format, 0, type == RTYPE_CUBE_TEXTURE, type == RTYPE_VOLUME_TEXTURE,
+		&format_bits, &size);
+	if (usage & USAGE_BORDER_COLOR)
+		format_bits &= ~HEADER_NO_BORDER;
+	s_surface *texture = (s_surface *)XMemAllocDefault(sizeof(s_surface), HEADER_MEMORY);
 	if (texture == 0)
 		return 0;
-	void *memory = XMemAllocDefault(bytes, 0xb7800000);
+	void *memory = XMemAllocDefault(bytes, TEXTURE_MEMORY);
 	if (memory == 0)
 	{
-		XMemFreeDefault(texture, 0x24800000);
+		XMemFreeDefault(texture, HEADER_MEMORY_FREED);
 		return 0;
 	}
-	texture->common = 0x1040001;
-	texture->data = (dword)memory & 0xfffffff;
+	texture->common = RESOURCE_ALLOCATED | TYPE_TEXTURE | 1;
+	texture->data = (dword)memory & PHYSICAL_BITS;
 	texture->format = format_bits;
 	texture->size = size;
 	texture->lock = 0;
@@ -228,23 +238,24 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 
 void __stdcall D3DResource_BlockUntilNotBusy(s_resource *resource)
 {
-	function_3fad50(resource);
+	d3d_wait_for_resource(resource);
 }
 
 void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description)
 {
-	function_3fdb20(surface, 0, description);
+	d3d_describe_level(surface, 0, description);
 }
 
+// gives the title the address and the pitch of one level; `rectangle` of the callers is not looked at
 __forceinline void lock_level(s_surface *surface, dword face, dword level, s_locked *locked, dword flags)
 {
-	if (!(flags & 0x20))
+	if (!(flags & LOCK_NO_WAIT))
 		D3DResource_BlockUntilNotBusy(surface);
 	dword pitch, bytes, format, size;
 	dword bits;
-	function_3fdbc0(surface, face, level, &bits, &pitch, &bytes, &format, &size);
-	if (flags & 0x40)
-		bits |= 0xf0000000;
+	d3d_find_level(surface, face, level, &bits, &pitch, &bytes, &format, &size);
+	if (flags & LOCK_UNCACHED)
+		bits |= UNCACHED_ADDRESS;
 	locked->bits = (void *)bits;
 	locked->pitch = pitch;
 }
@@ -278,13 +289,13 @@ void __stdcall D3DCubeTexture_UnlockRect(s_surface *texture, dword face, dword l
 
 void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
 {
-	if (!(flags & 0x20))
+	if (!(flags & LOCK_NO_WAIT))
 		D3DResource_BlockUntilNotBusy(texture);
 	dword pitch, bytes, format, size;
 	dword bits;
-	function_3fdbc0(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
-	if (flags & 0x40)
-		bits |= 0xf0000000;
+	d3d_find_level(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
+	if (flags & LOCK_UNCACHED)
+		bits |= UNCACHED_ADDRESS;
 	locked->bits = (void *)bits;
 	locked->row_pitch = pitch;
 	locked->slice_pitch = bytes;
@@ -297,20 +308,20 @@ void __stdcall D3DVolumeTexture_UnlockBox(s_surface *texture, dword level)
 s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level)
 {
 	dword bits, pitch, bytes, format, size;
-	function_3fdbc0(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
-	return function_3fb7a0(bits, texture, format, size);
+	d3d_find_level(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
+	return d3d_create_level_surface(bits, texture, format, size);
 }
 
 void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 {
-	palette->common = 1 | 0x30000 | size << 30;
+	palette->common = 1 | TYPE_PALETTE | size << 30;
 	palette->data = data;
 	palette->lock = 0;
 }
 
 }
 
-// the C++ names that the game's sources use for inner functions
+// the names by which the game's sources call inner functions
 struct D3DResource;
 struct D3DPixelContainer;
 enum _D3DCUBEMAP_FACES;
@@ -321,39 +332,40 @@ namespace D3D
 
 	volatile dword *__stdcall MakeRequestedSpace(dword wanted, dword size)
 	{
-		return function_3faae0(wanted, size);
+		return d3d_make_space(wanted, size);
 	}
 
 	dword __stdcall SetFence(dword flags)
 	{
-		return function_3fa680(flags);
+		return d3d_set_fence(flags);
 	}
 
 	void __stdcall BlockOnResource(D3DResource *resource)
 	{
-		function_3fad50((s_resource *)resource);
+		d3d_wait_for_resource((s_resource *)resource);
 	}
 
 	void CDevice::LazySetStateVB(dword base)
 	{
-		function_401030((s_device *)this, base);
+		d3d_send_changes_and_streams((s_device *)this, base);
 	}
 
 	namespace PixelJar
 	{
-		void __stdcall FindSurfaceWithinTexture(D3DPixelContainer *surface, _D3DCUBEMAP_FACES face, unsigned level, byte **bits, dword *pitch, dword *bytes, dword *format, dword *size)
+		void __stdcall FindSurfaceWithinTexture(D3DPixelContainer *surface, _D3DCUBEMAP_FACES face, unsigned level, byte **bits, dword *pitch,
+			dword *bytes, dword *format, dword *size)
 		{
-			function_3fdbc0((const s_surface *)surface, face, level, (dword *)bits, pitch, bytes, format, size);
+			d3d_find_level((const s_surface *)surface, face, level, (dword *)bits, pitch, bytes, format, size);
 		}
 	}
 }
 
 dword *__stdcall MakeRequestedSpace(dword size, dword wanted)
 {
-	return (dword *)function_3faae0(wanted, size);
+	return (dword *)d3d_make_space(wanted, size);
 }
 
 void __cdecl LazySetState()
 {
-	function_400fa0();
+	d3d_send_changes();
 }

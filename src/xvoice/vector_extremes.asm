@@ -1,0 +1,451 @@
+; Intel's signal processing library: smallest and largest element of a vector, for processors with SSE; the result goes through a pointer.
+; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks behind the `ret`, `test` written
+; as `and r, r`, epilogue in the middle, MASM's own filler.
+
+	comment ~ for the checker: this file has the addresses of the functions
+#include "ipps_lib.h"
+	~
+
+	.686
+	.xmm
+	.model flat
+	option scoped
+
+; void name(const float *vector, int count, float *result)
+extreme_32f	macro name, take_1, take_4
+	public name
+name	proc near
+vector	textequ <[esp + depth + 4]>
+count	textequ <[esp + depth + 8]>
+result	textequ <[esp + depth + 12]>
+	push esi
+	push edi
+depth = 8
+	mov esi, vector
+	mov eax, count
+	mov edi, result
+	movss xmm0, [esi]
+	shufps xmm0, xmm0, 0
+	test esi, 3
+	jne unaligned
+	test esi, 0ch
+	je at_16
+loop_1:
+	take_1 xmm0, [esi]
+	add esi, 4
+	dec eax
+	jle store
+	test esi, 0ch
+	jne loop_1
+at_16:
+	test esi, 10h
+	je by_16
+	cmp eax, 4
+	jl near ptr loop_last
+	take_4 xmm0, [esi]
+	add esi, 16
+	sub eax, 4
+	jle reduce
+by_16:
+	sub eax, 16
+	jl last_15
+	movaps xmm1, xmm0
+	movaps xmm2, xmm0
+	movaps xmm3, xmm0
+	jmp loop_16
+	align 16
+loop_16:
+	take_4 xmm0, [esi]
+	take_4 xmm1, [esi + 16]
+	prefetcht0 byte ptr [esi + 80h]
+	take_4 xmm2, [esi + 32]
+	take_4 xmm3, [esi + 48]
+	prefetcht0 byte ptr [esi + 0a0h]
+	add esi, 64
+	sub eax, 16
+	jge loop_16
+	take_4 xmm0, xmm2
+	take_4 xmm1, xmm3
+	take_4 xmm0, xmm1
+last_15:
+	add eax, 12
+	jl last_3
+loop_4:
+	take_4 xmm0, [esi]
+	add esi, 16
+	sub eax, 4
+	jge loop_4
+last_3:
+	add eax, 4
+	;; the four partial results become one; the flags are still those of the number of elements left
+reduce:
+	movaps xmm1, xmm0
+	shufps xmm0, xmm0, 0eeh
+	take_4 xmm1, xmm0
+	movss xmm0, xmm1
+	shufps xmm1, xmm1, 55h
+	take_1 xmm0, xmm1
+	jle store
+loop_last:
+	take_1 xmm0, [esi]
+	add esi, 4
+	dec eax
+	jg loop_last
+store:
+	movss [edi], xmm0
+	pop edi
+	pop esi
+	ret
+	;; no float address at all: groups of 4 with unaligned loads
+unaligned:
+	sub eax, 4
+	jl last_3
+loop_4_unaligned:
+	movups xmm1, [esi]
+	add esi, 16
+	take_4 xmm0, xmm1
+	sub eax, 4
+	jge loop_4_unaligned
+	jmp last_3
+name	endp
+	endm
+
+; void name(const double *vector, int count, double *result): by integers, high halves first. if_winning_sign: jl (negative) for the
+; smallest, jge for the largest; if_worse: jumps where the element compared is no better
+extreme_64f	macro name, if_winning_sign, if_worse, if_worse_2
+	public name
+name	proc near
+vector	textequ <[esp + depth + 4]>
+count	textequ <[esp + depth + 8]>
+result	textequ <[esp + depth + 12]>
+	push ebx
+	push ecx
+	push edx
+	push esi
+	push edi
+	push ebp
+	xor edx, edx
+	xor edi, edi
+depth = 24
+	mov esi, vector
+	mov eax, count
+	mov ebp, result
+	add esi, 8
+	dec eax
+	jl store
+	;; edx:edi is the best element so far, esi stands 8 bytes ahead
+	mov edi, [esi - 8]
+	mov edx, [esi - 4]
+	je store
+	and edx, edx
+	if_winning_sign other
+	sub eax, 4
+	jl rest
+	jmp loop_4
+	align 16
+loop_4:
+	mov ebx, [esi + 4]
+	cmp edx, ebx
+	if_worse one_1
+	je equal_1
+	mov edi, [esi]
+	mov edx, ebx
+one_1:
+	mov ecx, [esi + 12]
+	cmp edx, ecx
+	if_worse one_2
+	je equal_2
+	mov edi, [esi + 8]
+	mov edx, ecx
+one_2:
+	mov ebx, [esi + 20]
+	cmp edx, ebx
+	if_worse one_3
+	je equal_3
+	mov edi, [esi + 16]
+	mov edx, ebx
+one_3:
+	mov ecx, [esi + 28]
+	cmp edx, ecx
+	if_worse one_4
+	je equal_4
+	mov edi, [esi + 24]
+	mov edx, ecx
+	;; the best element has the other sign now: go on below
+one_4:
+	and edx, edx
+	if_winning_sign other_loop_4
+	add esi, 32
+	sub eax, 4
+	jge loop_4
+rest:
+	add eax, 4
+	jle store
+loop_1:
+	mov ecx, [esi]
+	mov ebx, [esi + 4]
+	and ebx, ebx
+	if_winning_sign near ptr other_loop_1
+	cmp edx, ebx
+	if_worse one_5
+	je equal_5
+	mov edi, ecx
+	mov edx, ebx
+one_5:
+	add esi, 8
+	dec eax
+	jg loop_1
+	jmp near ptr store
+	;; an element of the sign that wins was found: only such elements can be better, and they are when their bits are the larger number
+other:
+	sub eax, 4
+	jl other_rest
+	jmp other_loop_4
+	align 16
+other_loop_4:
+	mov ebx, [esi + 4]
+	cmp edx, ebx
+	if_worse_2 other_1
+	je other_equal_1
+	mov edi, [esi]
+	mov edx, ebx
+other_1:
+	mov ecx, [esi + 12]
+	cmp edx, ecx
+	if_worse_2 other_2
+	je other_equal_2
+	mov edi, [esi + 8]
+	mov edx, ecx
+other_2:
+	mov ebx, [esi + 20]
+	cmp edx, ebx
+	if_worse_2 other_3
+	je other_equal_3
+	mov edi, [esi + 16]
+	mov edx, ebx
+other_3:
+	mov ecx, [esi + 28]
+	cmp edx, ecx
+	if_worse_2 other_4
+	je other_equal_4
+	mov edi, [esi + 24]
+	mov edx, ecx
+other_4:
+	add esi, 32
+	sub eax, 4
+	jge other_loop_4
+other_rest:
+	add eax, 4
+	jle store
+other_loop_1:
+	mov ecx, [esi]
+	mov ebx, [esi + 4]
+	cmp edx, ebx
+	if_worse_2 other_5
+	je other_equal_5
+	mov edi, ecx
+	mov edx, ebx
+other_5:
+	add esi, 8
+	dec eax
+	jg other_loop_1
+store:
+	mov [ebp], edi
+	mov [ebp + 4], edx
+	pop ebp
+	pop edi
+	pop esi
+	pop edx
+	pop ecx
+	pop ebx
+	ret
+	;; the high halves are equal, the low ones decide
+equal_1:
+	mov ebx, [esi]
+	cmp edi, ebx
+	jbe one_1
+	mov edi, ebx
+	jmp one_1
+equal_2:
+	mov ecx, [esi + 8]
+	cmp edi, ecx
+	jbe one_2
+	mov edi, ecx
+	jmp one_2
+equal_3:
+	mov ebx, [esi + 16]
+	cmp edi, ebx
+	jbe one_3
+	mov edi, ebx
+	jmp one_3
+equal_4:
+	mov ecx, [esi + 24]
+	cmp edi, ecx
+	jbe one_4
+	mov edi, ecx
+	jmp one_4
+equal_5:
+	cmp edi, ecx
+	jbe one_5
+	mov edi, ecx
+	jmp one_5
+other_equal_1:
+	mov ebx, [esi]
+	cmp edi, ebx
+	jae other_1
+	mov edi, ebx
+	jmp other_1
+other_equal_2:
+	mov ecx, [esi + 8]
+	cmp edi, ecx
+	jae other_2
+	mov edi, ecx
+	jmp other_2
+other_equal_3:
+	mov ebx, [esi + 16]
+	cmp edi, ebx
+	jae other_3
+	mov edi, ebx
+	jmp other_3
+other_equal_4:
+	mov ecx, [esi + 24]
+	cmp edi, ecx
+	jae other_4
+	mov edi, ecx
+	jmp other_4
+other_equal_5:
+	cmp edi, ecx
+	jae other_5
+	mov edi, ecx
+	jmp other_5
+name	endp
+	endm
+
+; void name(const short *vector, int count, short *result)
+extreme_16s	macro name, take
+	public name
+name	proc near
+vector	textequ <[esp + depth + 4]>
+count	textequ <[esp + depth + 8]>
+result	textequ <[esp + depth + 12]>
+	push esi
+	push edi
+depth = 8
+	mov esi, vector
+	mov eax, count
+	mov edi, result
+	pinsrw mm0, [esi], 0
+	pshufw mm0, mm0, 0
+	test esi, 2
+	je at_2
+	add esi, 2
+	dec eax
+	jle reduce
+at_2:
+	movq mm1, mm0
+loop_1:
+	test esi, 6
+	je aligned
+	pinsrw mm1, [esi], 0
+	add esi, 2
+	take mm0, mm1
+	dec eax
+	jle reduce
+	jmp loop_1
+aligned:
+	sub eax, 16
+	jl last_15
+	movq mm1, mm0
+	movq mm2, mm0
+	movq mm3, mm0
+	jmp loop_16
+	align 16
+loop_16:
+	take mm0, [esi]
+	take mm1, [esi + 8]
+	take mm2, [esi + 16]
+	take mm3, [esi + 24]
+	add esi, 32
+	sub eax, 16
+	prefetcht0 byte ptr [esi + 64]
+	jge loop_16
+	take mm0, mm2
+	take mm1, mm3
+	take mm0, mm1
+last_15:
+	add eax, 16
+	jle reduce
+	sub eax, 4
+	jl last_3
+loop_4:
+	take mm0, [esi]
+	add esi, 8
+	sub eax, 4
+	jge loop_4
+last_3:
+	add eax, 4
+	jle reduce
+	movq mm1, mm0
+loop_last:
+	pinsrw mm1, [esi], 0
+	add esi, 2
+	take mm0, mm1
+	dec eax
+	jg loop_last
+reduce:
+	movq mm1, mm0
+	punpckhdq mm0, mm0
+	take mm1, mm0
+	movq mm0, mm1
+	psrld mm1, 16
+	take mm0, mm1
+	movd eax, mm0
+	emms
+	mov [edi], ax
+	pop edi
+	pop esi
+	ret
+name	endp
+	endm
+
+_TEXT	segment para public 'CODE'
+
+; the smallest float
+; @asm 0x36bcb0
+	extreme_32f _vector_smallest_float, minss, minps
+	align 16
+
+; the smallest double
+; @asm 0x36bda0
+	extreme_64f _vector_smallest_double, jl, jl, ja
+
+_TEXT	ends
+
+; another object file in retail
+_TEXT$2	segment para public 'CODE'
+
+; the smallest short
+; @asm 0x36bfa0
+	extreme_16s _vector_smallest_short, pminsw
+
+_TEXT$2	ends
+
+; another object file in retail
+_TEXT$3	segment para public 'CODE'
+
+; the largest float
+; @asm 0x36c070
+	extreme_32f _vector_largest_float, maxss, maxps
+	align 16
+
+; the largest double
+; @asm 0x36c160
+	extreme_64f _vector_largest_double, jge, jb, jg
+	align 16
+
+; the largest short
+; @asm 0x36c360
+	extreme_16s _vector_largest_short, pmaxsw
+
+_TEXT$3	ends
+	end

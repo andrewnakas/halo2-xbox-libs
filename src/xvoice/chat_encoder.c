@@ -1,0 +1,243 @@
+// Chat codec: finds the parameters of a frame. Begin with encoder_analyze_frame at the end.
+// @flags /O2 /QIf
+#include "chat_codec.h"
+
+void *memset(void *, int, unsigned int);
+void *memcpy(void *, const void *, unsigned int);
+
+#define INPUT_RING 371                 // samples: enough for a window of 291 with its middle 145 samples back, and a frame
+
+extern const float g_pitch_window[];   // first half of a window for 291 samples, its middle too
+
+// Makes the state of an encoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+// @retail 0x33c190
+short encoder_state_create(s_encoder_state **out, dword value, dword mode)
+{
+	s_encoder_state *encoder = chat_codec_allocate(sizeof(s_encoder_state), CHAT_MEMORY_ENCODER);
+
+	*out = encoder;
+	if (encoder == 0)
+		return 1;
+	encoder->field_40 = value;
+	encoder->uses_effect = 1;
+	encoder->effect = chat_codec_allocate(sizeof(s_voice_effect), CHAT_MEMORY_EFFECT);
+	if (encoder->effect == 0)
+		return 1;
+	if (sample_ring_create(INPUT_RING, &encoder->input))
+		return 1;
+	if (input_high_pass_create(&encoder->preprocess, 0.99f))
+		return 1;
+	encoder->voicing_state = 0.0f;
+	pitch_finder_create(&encoder->pitch_state);
+	creak_detector_create(&encoder->creak);
+	onset_finder_create(&encoder->onset);
+	encoder->field_20 = 1;
+	encoder->field_28 = 1;
+	encoder->last_peak = 0.0f;
+	encoder->last_voicing = 0.0f;
+	encoder->last_pitch = 100.0f;
+	encoder->sent_voicing = 0.0f;
+	encoder->sent_pitch = 100.0f;
+	if (processor_check())
+		return CHAT_CODEC_ERROR_TABLES;
+	if (fft_create_tables())
+		return 1;
+	return 0;
+}
+
+// Frees it. Returns 0.
+// @retail 0x33c270
+short encoder_state_free(s_encoder_state **state)
+{
+	s_encoder_state *encoder = *state;
+
+	if (encoder != 0)
+	{
+		sample_ring_free(&encoder->input);
+		input_high_pass_free(&encoder->preprocess);
+		pitch_finder_free(&encoder->pitch_state);
+		creak_detector_free(&encoder->creak);
+		onset_finder_free(&encoder->onset);
+		chat_codec_free(encoder->effect, CHAT_MEMORY_EFFECT);
+		chat_codec_free(encoder, CHAT_MEMORY_ENCODER);
+		fft_free_tables();
+	}
+	return 0;
+}
+
+// The pitch of the frame, found in the spectrum of 291 samples. `energy` gets their mean square.
+// @retail 0x33c2d0
+static float encoder_find_pitch(s_sample_ring *input, s_pitch_finder *pitch_state, float *energy)
+{
+	float samples[514];
+
+	sample_ring_get(input, CHAT_CODEC_DELAY, PITCH_WINDOW, samples);
+	window_symmetric(samples, g_pitch_window, samples, PITCH_WINDOW);
+	*energy = vector_dot_product(samples, samples, PITCH_WINDOW) * (1.0f / PITCH_WINDOW);
+	fft_centered(samples, PITCH_WINDOW, samples, 9);
+	return pitch_find(samples, pitch_state);
+}
+
+// Levels and phases of the spectrum, 256 of each, of a window that is as long as the pitch needs, moved to where speech begins.
+// `width` gets its length and `position` how far it was moved.
+// @retail 0x33c360
+static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pitch, s_onset_finder *onset_state, float *phase,
+	int *width, int *position)
+{
+	float samples[261];
+	int count = window_length_for_pitch(pitch);
+	int onset = onset_find(onset_state, input, CHAT_CODEC_DELAY, count, samples);
+
+	*position = onset;
+	sample_ring_get(input, onset + CHAT_CODEC_DELAY, count, samples);
+	vector_scale(samples, count, 2.0f, samples);
+	window_hamming(samples, count);
+	fft_centered(samples, count, spectrum, 9);
+	pairs_split(spectrum, spectrum, phase, 256);
+	*width = count;
+}
+
+// Finds envelope, voicing and the final pitch of the second half of the frame. The envelope is stretched here if the effect
+// wants it. `creak` gets 1 if the voice creaks; the pitch is halved then.
+// @retail 0x33c400
+static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *input, float *magnitude, float *phase,
+	s_frame_parameters *params,
+	int width, int position, int *creak, float *peak)
+{
+	s_voice_effect *effect = encoder->effect;
+	float coefficients[100];
+	float reflections[100];
+	float envelope[256];
+	float samples[PITCH_WINDOW];
+	float warped[256];
+	int count, k;
+	float gain = 1.0f;
+	s_half_frame *half = (s_half_frame *)&params->pitch;
+	float spacing;
+
+	for (k = 0; k < 100; k++)
+		coefficients[k] = 0.0f;
+	for (k = 0; k < 100; k++)
+		reflections[k] = 0.0f;
+	spectrum_find_peaks(magnitude, phase, envelope, coefficients, reflections, &count);
+	spacing = 512.0f / half->pitch;
+	envelope_from_peaks(envelope, coefficients, reflections, count, envelope, spacing);
+	voicing_find(&encoder->voicing_state, envelope, &half->pitch, half->voicing, coefficients, reflections, count);
+	envelope_interpolate(spacing, envelope, 256);
+	if (encoder->uses_effect && (effect->is_changed || effect->is_robot || effect->is_whisper))
+	{
+		float scale = effect->stretch;
+		float *out;
+		int i;
+
+		if (scale < 0.0)
+			scale = 1.0f;
+		envelope_to_filter(envelope, 12, &gain, coefficients, reflections);
+		k = 256;
+		i = 0;
+		out = warped;
+		while (k--)
+		{
+			short from = (short)(i * scale);
+
+			*out = envelope[(short)(i * scale)];
+			if (from < 256)
+				*out = envelope[from];
+			else
+				*out = envelope[255];
+			i++;
+			out++;
+		}
+		memcpy(envelope, warped, sizeof(warped));
+	}
+	envelope_to_filter(envelope, 12, &params->gain, coefficients, reflections);
+	if (encoder->uses_effect)
+		effect->gain_change = params->gain / gain;
+	reflections_to_angles(12, reflections, params->spectrum);
+	sample_ring_get(input, position + CHAT_CODEC_DELAY, width, samples);
+	vector_scale(samples, width, 2.0f, samples);
+	window_hamming(samples, width);
+	pitch_refine_in_time(samples, width, half->pitch, peak, 0.0f);
+	half->voicing[0] = voicing_correct(*peak, half->voicing[0], encoder->last_voicing, half->pitch, encoder->last_pitch);
+	// the original took creak_detect for a function that returns a short
+	*creak = (short)creak_detect(params, encoder->creak, coefficients, 12);
+	if (*creak == 1)
+		half->pitch *= 0.5f;
+}
+
+// Changes voicing and pitch: whispering takes voicing away, a robot has always the same pitch, else the pitch is multiplied.
+// The result lies between 50 and 1000 Hz.
+// @retail 0x33c6e0
+static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pitch)
+{
+	float frequency;
+
+	if (effect->is_whisper)
+	{
+		*voicing = effect->whisper_voicing * *voicing;
+		return;
+	}
+	if (effect->is_robot)
+	{
+		*pitch = 8000.0f / *pitch;
+		frequency = *pitch * effect->robot_factor + effect->robot_frequency;
+	}
+	else
+	{
+		*pitch = 8000.0f / *pitch;
+		frequency = *pitch * effect->pitch_factor;
+	}
+	*pitch = frequency;
+	if (frequency < 50.0f)
+		*pitch = 50.0f;
+	else if (frequency > 1000.0f)
+		*pitch = 1000.0f;
+	*pitch = 8000.0f / *pitch;
+}
+
+// Finds the parameters of the next frame. The result belongs to samples that came in about 18 ms before. 1 if the encoder is
+// not ready, which does not happen, else 0.
+// @retail 0x33c750
+short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame_parameters *params, int halve)
+{
+	s_sample_ring *buffer = encoder->input;
+	s_voice_effect *effect = encoder->effect;
+	float magnitude[514];
+	s_half_frame *half = (s_half_frame *)&params->pitch;
+	int creak = 0;
+	int position = 0;
+	int width;
+	float peak;
+
+	if ((encoder->field_28 & encoder->field_20) == 0)
+		return 1;
+	{
+		float samples[CHAT_CODEC_FRAME];
+
+		input_high_pass(input, samples, CHAT_CODEC_FRAME, encoder->preprocess, halve);
+		sample_ring_put(buffer, 0, CHAT_CODEC_FRAME, samples);
+	}
+	{
+		float phase[256];
+
+		half->pitch = encoder_find_pitch(buffer, encoder->pitch_state, &encoder->energy);
+		encoder_get_spectrum(buffer, magnitude, half->pitch, encoder->onset, phase, &width, &position);
+		encoder_find_parameters(encoder, buffer, magnitude, phase, params, width, position, &creak, &peak);
+	}
+	encoder_find_first_half(encoder, params, CHAT_CODEC_DELAY + CHAT_CODEC_BLOCK, (short)encoder->field_28, peak, creak);
+	creak_note_frame(params, encoder->creak);
+	encoder->last_pitch = half->pitch;
+	encoder->last_voicing = half->voicing[0];
+	encoder->field_24 = encoder->field_28;
+	if (encoder->uses_effect && (effect->is_changed || effect->is_robot || effect->is_whisper))
+	{
+		float voicing = half->voicing[0];
+		float pitch = half->pitch;
+
+		voice_effect_apply(effect, &voicing, &pitch);
+		half->pitch = pitch;
+		half->voicing[0] = voicing;
+		params->gain = effect->gain_change * params->gain;
+	}
+	return 0;
+}

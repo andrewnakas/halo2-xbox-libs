@@ -1,0 +1,153 @@
+// Chat codec: finds the peaks of a spectrum.
+// @flags /O2 /QIf
+#include "chat_codec.h"
+
+double ceil(double);
+void *memcpy(void *, const void *, unsigned int);
+void *memset(void *, int, unsigned int);
+
+// Finds the peaks of a spectrum with their exact frequencies, at most 100. `envelope` gets the energies. If there are fewer
+// than four, 36 at equal distances are taken.
+// @retail 0x34a900
+void spectrum_find_peaks(const float *magnitude, const float *phase, float *envelope, float *heights, float *frequencies, int *count)
+{
+	int peaks[100];
+	float frequency;
+	int i, at;
+
+	spectrum_energies(magnitude, phase, 256, envelope);
+	peaks_pick(envelope, 0, 256, 100, peaks, count);
+	for (i = 0; i < *count; i++)
+	{
+		at = peaks[i];
+		frequencies[i] = at + parabola_find_peak(envelope[at - 1], envelope[at], envelope[at + 1], &heights[i]);
+	}
+	if (*count <= 3)
+	{
+		frequency = 7.0f;
+		at = 7;
+		for (i = 0; i < 36; i++)
+		{
+			frequencies[i] = frequency;
+			heights[i] = envelope[at];
+			frequency += 7.0f;
+			at += 7;
+		}
+		*count = 36;
+	}
+}
+
+// The places of the values that are larger than their neighbours, at most `limit`.
+// @retail 0x357d90
+void peaks_pick(const float *values, int from, int to, int limit, int *peaks, int *count)
+{
+	int number = 0;
+	int i;
+
+	for (i = from + 1; i < to - 1; i++)
+	{
+		if (values[i] >= values[i - 1] && values[i] > values[i + 1])
+		{
+			*peaks++ = i;
+			i++;
+			number++;
+			if (number == limit)
+				break;
+		}
+	}
+	*count = number;
+}
+
+// The autocorrelation of a spectrum of energies, from 32 of its values.
+// @retail 0x3568b0
+static void spectrum_to_correlation(const float *magnitudes, int count, float *correlation, int order)
+{
+	float data[66];
+	float width = count / 32.0f;
+	int step = round_to_int(width * 32768.0f);
+	int n, i;
+
+	data[0] = 0.0f;
+	data[1] = 0.0f;
+	n = 2;
+	for (i = 1; i < 32; i++)
+	{
+		data[n++] = magnitudes[(i * step + 0x4000) >> 15];
+		data[n++] = 0.0f;
+	}
+	data[n++] = 0.0f;
+	data[n] = 0.0f;
+	fft_inverse(data, 6, FFT_DIVIDE_INVERSE);
+	memcpy(correlation, data, (order + 1) * sizeof(float));
+}
+
+// What a prediction filter leaves of each value of the spectrum, as energy.
+// @retail 0x356aa0
+static void filter_get_response(const float *filter, int order, float *envelope, int count)
+{
+	float data[66];
+	int step, i, at;
+	float value, width;
+	int used;
+
+	memcpy(data, filter, (order + 1) * sizeof(float));
+	used = order + 1;
+	memset(&data[used], 0, (66 - used) * sizeof(float));
+	fft_forward(data, 6);
+	width = 32.0f / count;
+	step = round_to_int(width * 32768.0f);
+	for (i = 0; i < count - 1; i++)
+	{
+		at = ((i * step + 0x4000) >> 15) * 2;
+		value = data[at];
+		envelope[i] = value * value;
+		value = data[at + 1];
+		envelope[i] += value * value;
+	}
+	at = ((i * step + 0x4000) >> 15) * 2;
+	if (at >= 64)
+		envelope[i] = envelope[i - 1];
+	else
+	{
+		value = data[at];
+		envelope[i] = value * value;
+		value = data[at + 1];
+		envelope[i] += value * value;
+	}
+}
+
+// Finds the peaks that stand out from a smooth envelope of order 7 at most. Four large numbers follow behind the last one.
+// @retail 0x356cd0
+void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_count, float value)
+{
+	float envelope[97];
+	float reflections[7];
+	float correlation[8];
+	float filter[7];
+	float error, minimum;
+	int order, i, n, at;
+
+	peaks_pick(magnitudes, 0, 0x61, 0x30, peaks, peak_count);
+	order = (int)ceil(count * 0.052083332f);
+	if (order > 7)
+		order = 7;
+	spectrum_to_correlation(magnitudes, count, correlation, order);
+	correlation[0] *= 1.000000954f;
+	filter_from_correlation(correlation, order, filter, reflections, &error);
+	filter_widen(filter, filter, order, 0.98f);
+	filter_get_response(filter, order, envelope, count);
+	error *= 0.2f;
+	minimum = value * 0.00065536f;
+	n = 0;
+	for (i = 0; i < *peak_count; i++)
+	{
+		at = peaks[i];
+		if (at < count && envelope[at] * magnitudes[at] >= error && magnitudes[at] > minimum)
+			peaks[n++] = at;
+	}
+	peaks[n] = 0x7fff;
+	peaks[n + 1] = 0x7fff;
+	peaks[n + 2] = 0x7fff;
+	peaks[n + 3] = 0x7fff;
+	*peak_count = n;
+}

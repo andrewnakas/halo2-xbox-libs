@@ -1,0 +1,74 @@
+// Chat codec: pitch, voicing and gain as numbers and back.
+// @flags /O2 /QIf
+#include "chat_codec.h"
+
+double log(double);
+double exp(double);
+
+// The number of a pitch, 0 to 255: 0 is 160 samples, and each step is 1.2 percent shorter. 5.075 is the natural logarithm of 160.
+// @retail 0x348090
+int pitch_quantize(float pitch)
+{
+	float level;
+
+	pitch = pitch > PITCH_MINIMUM ? pitch : PITCH_MINIMUM;
+	pitch = pitch > PITCH_MAXIMUM ? PITCH_MAXIMUM : pitch;
+	level = (float)(5.075173854827881 - log(pitch));
+	return round_to_int(level * 85.12109375f);
+}
+
+// The pitch with this number, in samples.
+// @retail 0x3480f0
+float pitch_dequantize(int code)
+{
+	return (float)exp(5.075173855f - code * 0.01174797f);
+}
+
+// The pitch of a frame's first half, which is not sent, see pitch_between.
+// @retail 0x348120
+float pitch_of_first_half(float previous_pitch, float pitch, float previous_voicing, float voicing)
+{
+	return pitch_between(previous_pitch, pitch, previous_voicing, voicing);
+}
+
+// The number for the voicing of both halves: the nearest of eight for the second one, plus 8 if the first one is nearer to it
+// than to the frame before.
+// @retail 0x348130
+int voicing_quantize(float previous, float first, float second)
+{
+	int near_second = 0;
+	int code = table_find_nearest(second, g_voicings, 8);
+	float a = previous - first;
+	float b = g_voicings[code] - first;
+
+	if (b * b < a * a)
+		near_second = 1;
+	return code + near_second * 8;
+}
+
+// The voicing of both halves for this number.
+// @retail 0x348180
+void voicing_dequantize(int code, float previous, float *first, float *second)
+{
+	int near_second = code & 8;
+
+	*second = table_get(g_voicings, 8, code - near_second);
+	if (near_second == 0)
+		*first = previous;
+	else
+		*first = *second;
+}
+
+// The number of the nearest of 64 gains.
+// @retail 0x33d3b0
+int frame_gain_quantize(float gain)
+{
+	return table_find_nearest(gain, g_gains, 64);
+}
+
+// The gain with this number.
+// @retail 0x33d3d0
+float frame_gain_dequantize(int index)
+{
+	return table_get(g_gains, 64, index);
+}

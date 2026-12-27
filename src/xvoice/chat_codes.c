@@ -1,0 +1,79 @@
+// Chat codec: the parameters of a frame become 17 numbers and these 64 bits, and back.
+// @flags /O2
+#include "chat_codec.h"
+
+void *memcpy(void *, const void *, unsigned int);
+
+// Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these.
+// @retail 0x33c050
+void frame_quantize(s_frame_codes *codes, s_encoder_state *encoder, s_frame_parameters *params)
+{
+	s_half_frame *half = (s_half_frame *)&params->pitch;
+	float pitch;
+
+	codes->voicing = voicing_quantize(encoder->sent_voicing, params->first_voicing[0], half->voicing[0]);
+	voicing_dequantize(codes->voicing, encoder->sent_voicing, params->first_voicing, half->voicing);
+	codes->pitch = pitch_quantize(half->pitch);
+	pitch = pitch_dequantize(codes->pitch);
+	half->pitch = pitch;
+	params->first_pitch = pitch_of_first_half(encoder->sent_pitch, pitch, encoder->sent_voicing, half->voicing[0]);
+	codes->gain = frame_gain_quantize(params->gain);
+	memcpy(params->exact_spectrum, params->spectrum, sizeof(params->exact_spectrum));
+	spectrum_quantize(params->spectrum, codes->spectrum, CHAT_CODEC_ORDER, half->voicing[0]);
+	encoder->sent_voicing = half->voicing[0];
+	encoder->sent_pitch = half->pitch;
+}
+
+// Turns the numbers of a frame back into parameters.
+// @retail 0x33c100
+void frame_dequantize(s_frame_codes *codes, s_decoder_state *decoder, s_frame_parameters *params)
+{
+	s_half_frame *half = (s_half_frame *)&params->pitch;
+	float voicing = decoder_get_last_voicing(decoder);
+	float previous = decoder_get_last_pitch(decoder);
+	float pitch;
+
+	voicing_dequantize(codes->voicing, voicing, params->first_voicing, half->voicing);
+	pitch = pitch_dequantize(codes->pitch);
+	half->pitch = pitch;
+	params->first_pitch = pitch_of_first_half(previous, pitch, voicing, half->voicing[0]);
+	params->gain = frame_gain_dequantize(codes->gain);
+	spectrum_dequantize(codes->spectrum, params->spectrum, CHAT_CODEC_ORDER, half->voicing[0]);
+}
+
+// Writes the 17 numbers of a frame, 64 bits, to a ring of `size` bytes, and moves the position on.
+// @retail 0x33bf70
+void frame_codes_pack(s_frame_codes *codes, byte *data, word *position, byte *bits, int size, int check)
+{
+	s_bit_ring buffer;
+	int i;
+
+	buffer.size = size;
+	buffer.write_byte = position;
+	buffer.write_bit = bits;
+	buffer.data = data;
+	codes->spectrum[12] = 0;
+	codes->check = (word)check;
+	for (i = 0; i < 17; i++)
+		code_bits_write(&buffer, (byte)((int *)codes)[i], g_frame_code_bits[i]);
+}
+
+// Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on.
+// @retail 0x33bfe0
+void frame_codes_unpack(s_frame_codes *codes, byte *data, word *position, byte *bits, word size, word *check)
+{
+	s_bit_ring buffer;
+	int i;
+	byte value;
+
+	buffer.size = size;
+	buffer.read_byte = position;
+	buffer.read_bit = bits;
+	buffer.data = data;
+	for (i = 0; i < 17; i++)
+	{
+		code_bits_read(&buffer, &value, g_frame_code_bits[i]);
+		((int *)codes)[i] = value;
+	}
+	*check = (word)codes->check;
+}

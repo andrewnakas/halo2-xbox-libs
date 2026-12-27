@@ -98,12 +98,17 @@ not see each other: RtlReAllocateHeap needs the body of RtlpGetExtraStuffPointer
 **xapi** `/O1`-like code (not yet checked for more).
 
 **xvoice** C++ part (332706..337550) `/O1 /Oi`, complete, classes in `xhv_lib.h`; from 337550 on C (`.c` files, no `xl.h`), one flag set for
-each codec: the low-rate codec "SCMR3200/Nelly" (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header
-`nelly_lib.h`) `/O2`, many small source files; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1
+each codec: the low-rate codec of the chat (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header
+`chat_codec.h`, files `chat_*.c`) `/O2`; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1
 /Oi`. Neither has `/QIfist` (`__ftol2` is called) or `/arch:SSE` where checked. Checked up to 341c65: all of it is C but the four memory
-functions 33e0eb..33e162 (`.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function. Nelly files that fill or copy
+functions 33e0eb..33e162 (`speech_memory.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function. The head of `wmav_lib.h` explains
+the codec and its words, `docs/files/xvoice_speech.txt` says what stands in which `speech_*.c`. Which functions see each other matters in three
+places: search_write_windows needs epoch_quantize in front of it, search_warp_residual (`speech_residual_shift.c`) must not see all of its
+helpers, and speech_encoder_set_up must not see encoder_clear_music_functions. In the chat codec pitch_find must not see voicing_of_pitch and spectrum_compress, and
+pitch_refine_in_spectrum not pitch_search; `docs/files/xvoice_engine.txt` lists these files, those of the engine and Intel's functions (`fft_*.asm`,
+`vector_*.asm`). Files of the chat codec that fill or copy
 a local array need `/O2 /QIf`: without `/QIf` our compiler aligns the stack (`and esp, -8`) as soon as a block of constant size in a local
-array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other Nelly files, so all of them may carry
+array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other files of that codec, so all of them may carry
 it).
 
 **bink** C (`.c` files, no `xl.h`: include `bink_lib.h`, whose head explains the player and its words; `bink_bits.h` reads bit streams), plain
@@ -112,11 +117,14 @@ arguments in registers when all their callers are in the same source; therefore 
 `convert_all.c`), and `docs/files/bink.txt` says which functions must see each other. A function that stands in an included file is checked in
 both. The hand-written MMX code is in `.asm` files; `orig/` is a public FFT package and stays as it is.
 
-**d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b,
-3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. Its functions count when they match in the link
+**d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the driver of the graphics chip (`miniport.cpp`,
+`video_mode.cpp`, `chip_setup.cpp`; not `interrupts.cpp`) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. The head of `d3d8_lib.h`
+explains the library and its words, `d3d8_miniport.h` the chip, `docs/files/d3d8.txt` the files. Its functions count when they match in the link
 with the whole game: `tools/gamelink.py link` through memgate (3-8 minutes, list in `config/gamelink_matched.csv`); the small link gives the
 same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (registers and frame slots of one function, with reasons),
-`tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp` is part of the result (`palette.cpp` last).
+`tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp`, and the order of functions and declarations, are part of
+the result (`palette.cpp` last): do not move any. Functions and data that the game calls or uses keep their upstream names in the object files
+(`#define g_device data_404fe0` and the like), or `gamelink.py` does not find them.
 
 **libcmt** `/O1` without `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++
 classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (thread data, locks,

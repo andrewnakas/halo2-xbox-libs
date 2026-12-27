@@ -1,23 +1,23 @@
-; Pieces of the radix-4 Fourier transforms of Intel's signal processing library (src/xvoice/35fba0.asm, 3629e0.asm).
+; Pieces of the radix-4 Fourier transforms of Intel's signal processing library (fft_radix4.asm, fft_radix4_split.asm).
 ;
 ; Inside a transform the numbers stand in groups of 4: four real parts in one xmm register, four imaginary parts in another. The twiddle
 ; table (edx) has 96 bytes for each group: the factors of the third, the second and the fourth quarter of the block, real parts first.
 ; Forward and inverse transform differ where a value is multiplied by j: `add_j` and `sub_j` are addps and subps, or the reverse.
 
-	extern _eighth_turns_465340:oword	; cos and -sin of k/8 turns, k = 0..3
-	extern _turn_forward_465360:oword	; sign bit in the third number
-	extern _turn_inverse_465370:oword	; sign bit in the fourth number
+	extern _g_eighth_turns:oword	; cos and -sin of k/8 turns, k = 0..3
+	extern _g_turn_forward:oword	; sign bit in the third number
+	extern _g_turn_inverse:oword	; sign bit in the fourth number
 
 forward	macro
 add_j	textequ <addps>
 sub_j	textequ <subps>
-turn	textequ <_turn_forward_465360>
+turn	textequ <_g_turn_forward>
 	endm
 
 inverse	macro
 add_j	textequ <subps>
 sub_j	textequ <addps>
-turn	textequ <_turn_inverse_465370>
+turn	textequ <_g_turn_inverse>
 	endm
 
 ; a = a + b, b = b - a

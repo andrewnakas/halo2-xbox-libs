@@ -1,0 +1,508 @@
+// The engine's side of the two codecs, one for the chat and one for voice mail, and the header of a mail.
+// @flags /O1 /Oi
+#include "xhv_lib.h"
+extern "C" int __cdecl abs(int);
+
+// How large a sample must be, of 32768, for its packet to count as voice. Oddly it takes more to go on speaking than to begin.
+#define LOUD_AFTER_SILENCE 600
+#define LOUD_AFTER_VOICE 800
+#define SILENCE_LIMIT 200            // ms of silence that still belong to the spurt
+#define MAX_SPURT_TIME 30000         // ms, then a new spurt begins
+
+// The begin of a voice mail: "RIFF" with its size, "WAVE", "fmt " with 0x40 bytes, "data" with its size.
+#define MAIL_HEADER_SIZE 0x5c
+#define MAIL_FORMAT_EXTRA 0x2e       // bytes of the format after `extra_size`
+
+// what the mail codec returns; the last one from its decoder, meaning that the buffer for the samples is not full yet
+#define CODEC_BLOCK_DONE 4
+#define CODEC_FAILED ((int)0x80004005)
+#define CODEC_NEEDS_DATA ((int)0x80040004)
+
+// Closes the codec.
+// @retail 0x336d51
+void c_chat_encoder::close()
+{
+	if (codec)
+	{
+		chat_encoder_close(&codec);
+		codec = 0;
+	}
+}
+
+// True if one of the 320 samples is louder than `limit`.
+// @retail 0x336d64
+BOOL c_chat_encoder::is_loud(byte *data, DWORD limit)
+{
+	DWORD peak = 0;
+	BOOL result = 0;
+	for (DWORD i = 0; i < HEADSET_PACKET_SAMPLES; i++)
+	{
+		DWORD level = abs(((short *)data)[i]);
+		if (level > peak)
+			peak = level;
+	}
+	if (peak > limit)
+		result = 1;
+	return result;
+}
+
+// Encodes a frame to a packet of 10 bytes: the number of the spurt (4 bits), the number of the frame (12 bits) and 8 bytes of
+// the codec. In a deferred call the codec runs on its own stack. Returns 0 always.
+// @retail 0x336d98
+HRESULT c_chat_encoder::encode(byte *in, DWORD time, byte *out)
+{
+	s_chat_codec_io block;
+
+	*(word *)out = (word)((byte)(input.spurt & 0xf) | (time << 4));
+	input.packet_number = *(word *)out >> 4;
+	memset(&block, 0, sizeof(block));
+	block.samples = in;
+	block.bits = out + CHAT_HEADER_SIZE;
+	block.size = CHAT_CODE_SIZE;
+	if (in_deferred_call())
+	{
+		KFLOATING_SAVE save;
+		KeSaveFloatingPointState(&save);
+		call_chat_codec_on_stack(g_codec_stack, chat_codec_encode_16khz, codec, &block, &input.voice_effect);
+		KeRestoreFloatingPointState(&save);
+	}
+	else
+		chat_codec_encode_16khz(codec, &block, &input.voice_effect);
+	return 0;
+}
+
+// Changes the voice from the next frame on. E_FAIL if the codec refuses the mask; then the voice is not changed any more.
+// @retail 0x336e31
+HRESULT c_chat_encoder::set_voice_mask(const _XHV_VOICE_MASK *in)
+{
+	HRESULT result = 0;
+	s_voice_effect_block *effect = &input.voice_effect;
+	_XHV_VOICE_MASK mask = *in;
+
+	memset(effect, 0, sizeof(*effect));
+	if (chat_codec_make_voice_effect(effect, &mask))
+	{
+		result = E_FAIL;
+		memset(effect, 0, sizeof(*effect));
+	}
+	return result;
+}
+
+// Opens the codec. E_OUTOFMEMORY.
+// @retail 0x336e7c
+HRESULT c_chat_encoder::open()
+{
+	HRESULT result = 0;
+	if (chat_encoder_open(&codec, 1))
+	{
+		result = E_OUTOFMEMORY;
+		close();
+	}
+	threshold = LOUD_AFTER_SILENCE;
+	return result;
+}
+
+// Finds out whether somebody speaks: a sample is loud, or was in the last 200 ms. A spurt ends with a pause or after 30
+// seconds.
+// @retail 0x336ea6
+BOOL c_chat_encoder::detect_voice(byte *data)
+{
+	input.was_talking = input.talking;
+	input.talking = is_loud(data, threshold);
+	if (input.talking)
+	{
+		input.silence_time = 0;
+		threshold = LOUD_AFTER_VOICE;
+	}
+	else
+	{
+		input.silence_time += FRAME_TIME;
+		threshold = LOUD_AFTER_SILENCE;
+		input.talking = input.silence_time <= SILENCE_LIMIT;
+	}
+	if ((!input.talking && input.was_talking) || input.spurt_time > MAX_SPURT_TIME)
+	{
+		input.spurt++;
+		input.spurt_time = 0;
+	}
+	if (input.talking)
+		input.spurt_time += FRAME_TIME;
+	return input.talking;
+}
+
+// Closes the codec.
+// @retail 0x336f12
+void c_mail_encoder::close()
+{
+	if (codec)
+	{
+		speech_encoder_delete(codec);
+		codec = 0;
+	}
+}
+
+// Halves the sample rate of a frame and encodes it. `written` gets the bytes, often 0, because the codec collects frames to
+// blocks. E_FAIL if the codec fails.
+// @retail 0x336f26
+HRESULT c_mail_encoder::encode(byte *in, byte *out, DWORD, DWORD *written)
+{
+	DWORD used = 0;
+	HRESULT result = 0;
+
+	short *mono = samples;
+	for (DWORD i = 0; i < sizeof(samples) / sizeof(samples[0]); i++)
+		mono[i] = (((short *)in)[i * 2] + ((short *)in)[i * 2 + 1]) >> 1;
+	if (speech_encoder_encode(codec, mono, sizeof(samples), &used, 0, 0, out, format.block_align, written, 0, 0, 0, 0, 0, 0) < 0)
+	{
+		*written = 0;
+		result = E_FAIL;
+	}
+	return result;
+}
+
+// Writes the blocks that the codec still holds, and closes it. E_FAIL if the codec fails; then it stays open.
+// @retail 0x336f93
+HRESULT c_mail_encoder::flush(byte *out, DWORD size, DWORD *written)
+{
+	DWORD bytes = 0;
+	HRESULT result = 0;
+	DWORD total = 0;
+
+	do
+	{
+		DWORD count = format.block_align < size ? format.block_align : size;
+		if (speech_encoder_flush(codec, out, count, &bytes, 0, 0, 0, 0, 0, 0) != 0)
+		{
+			result = E_FAIL;
+			goto done;
+		}
+		total += bytes;
+		out += bytes;
+		size -= bytes;
+	} while (bytes > 0 && size > 0);
+	*written = total;
+	close();
+done:
+	return result;
+}
+
+// Writes the header of a mail, a RIFF file with one block of samples whose size is still 0. Returns its size, 92 bytes.
+// @retail 0x337004
+DWORD c_mail_encoder::write_header(byte *out, DWORD)
+{
+	memset(out, 0, 0x40);
+	*(DWORD *)out = 0x46464952;   // "RIFF"
+	out += 4;
+	*(DWORD *)out = 0;
+	out += 4;
+	*(DWORD *)out = 0x45564157;   // "WAVE"
+	out += 4;
+	*(DWORD *)out = 0x20746d66;   // "fmt "
+	out += 4;
+	*(DWORD *)out = sizeof(s_mail_wave_header);
+	out += 4;
+
+	s_mail_wave_header *header = (s_mail_wave_header *)out;
+	header->tag = WAVE_FORMAT_WMAVOICE9;
+	header->bits_per_sample = 16;
+	header->bytes_per_second = format.bytes_per_second;
+	header->block_align = format.block_align;
+	header->channels = format.channels;
+	header->samples_per_second = format.samples_per_second;
+	header->field_18 = 0;
+	header->field_1c = 0;
+	header->extra_size = MAIL_FORMAT_EXTRA;
+	header->valid_bits = 16;
+	header->channel_mask = SPEAKER_FRONT_CENTER;
+	header->codec_field_30 = format.field_30;
+	header->field_22 = 0;
+	header->codec_flags = format.flags;
+	header->mode_tree[0] = format.mode_tree[0];
+	header->mode_tree[1] = format.mode_tree[1];
+	header->field_30 = 0;
+	header->field_34 = 0;
+	header->field_38 = 0;
+	header->field_3c = 0;
+	out += sizeof(s_mail_wave_header);
+	*(DWORD *)out = 0x61746164;   // "data"
+	out += 4;
+	*(DWORD *)out = 0;
+	return MAIL_HEADER_SIZE;
+}
+
+// Writes the size of the mail into its header; as in the original the sizes count the header with them, although `size`
+// contains it already.
+// @retail 0x3370b6
+void c_mail_encoder::write_sizes(byte *out, DWORD size)
+{
+	*(DWORD *)(out + 4) = size + MAIL_HEADER_SIZE - 8;
+	*(DWORD *)(out + MAIL_HEADER_SIZE - 4) = size;
+}
+
+// Opens the codec for 8,000 samples and 625 bytes per second. An open one is closed first if `restart` allows it, else E_FAIL.
+// E_OUTOFMEMORY, or E_FAIL if the codec refuses the format.
+// @retail 0x3370ca
+HRESULT c_mail_encoder::open(BOOL restart)
+{
+	HRESULT result = 0;
+
+	if (codec)
+	{
+		if (!restart)
+			return E_FAIL;
+		close();
+	}
+	if (speech_encoder_create(&codec) < 0)
+		result = E_OUTOFMEMORY;
+	else
+	{
+		memset(&format, 0, sizeof(format));
+		format.samples_per_second = 8000;
+		format.channels = 1;
+		format.bytes_per_second = 625;
+		format.buffer_packets = 5;
+		format.mode = 1;
+		if (speech_encoder_init_format(&format, 8000, 1, 625, 5, 1) < 0 || speech_encoder_set_up(codec, &format) < 0)
+			result = E_FAIL;
+	}
+	if (FAILED(result))
+		close();
+	return result;
+}
+
+// Closes the codec.
+// @retail 0x337157
+void c_chat_decoder::close()
+{
+	if (codec)
+	{
+		chat_decoder_close(&codec);
+		codec = 0;
+	}
+}
+
+// Decodes a packet to 160 samples. In a deferred call the codec runs on its own stack. E_FAIL if the codec fails.
+// @retail 0x33716a
+HRESULT c_chat_decoder::decode(byte *in, byte *out)
+{
+	HRESULT result = 0;
+	int error;
+	s_chat_codec_io block;
+
+	memset(&block, 0, sizeof(block));
+	block.samples = out;
+	block.bits = in + CHAT_HEADER_SIZE;
+	block.write_byte = CHAT_CODE_SIZE;
+	block.size = CHAT_CODE_SIZE + 1;
+	if (in_deferred_call())
+	{
+		KFLOATING_SAVE save;
+		KeSaveFloatingPointState(&save);
+		error = call_chat_codec_on_stack(g_codec_stack, chat_codec_decode, codec, &block, 0);
+		KeRestoreFloatingPointState(&save);
+	}
+	else
+		error = chat_codec_decode(codec, &block, 0);
+	if (error)
+		result = E_FAIL;
+	return result;
+}
+
+// Opens the codec. E_OUTOFMEMORY.
+// @retail 0x3371f8
+HRESULT c_chat_decoder::open()
+{
+	HRESULT result = 0;
+	if (chat_decoder_open(&codec, 0))
+	{
+		result = E_OUTOFMEMORY;
+		close();
+	}
+	return result;
+}
+
+// Closes the codec.
+// @retail 0x337262
+void c_mail_decoder::close()
+{
+	if (codec)
+	{
+		speech_decoder_delete(codec);
+		codec = 0;
+	}
+}
+
+// Fills `out` with the next `size` bytes of samples. Returns 1 at the end of the mail and also after an error, else 0.
+// @retail 0x337276
+HRESULT c_mail_decoder::decode(byte *out, DWORD size)
+{
+	HRESULT result = 0;
+	DWORD used = 0;
+	DWORD written = 0;
+	DWORD samples = 0;
+	int status;
+
+	do
+	{
+		if (chunk == 0)
+		{
+			if (remaining == 0)
+			{
+				if (is_ending == 0)
+				{
+					status = speech_decoder_begin_flush(codec);
+					is_ending = 1;
+					if (status == CODEC_BLOCK_DONE || status == CODEC_FAILED)
+					{
+						result = 1;
+						goto done;
+					}
+				}
+				is_new_block = 0;
+			}
+			else
+			{
+				is_new_block = 1;
+				chunk = remaining < format.block_align ? remaining : format.block_align;
+			}
+		}
+		do
+		{
+			status = call_mail_decode_on_stack(g_codec_stack, speech_decoder_decode, codec, data, chunk, &used, is_new_block, 0, &samples);
+			if (status == CODEC_FAILED)
+			{
+				result = 1;
+				goto done;
+			}
+			data += used;
+			remaining -= used;
+			chunk -= used;
+			is_new_block = 0;
+			if (samples)
+			{
+				DWORD count = samples;
+				if (call_mail_take_samples_on_stack(g_codec_stack, speech_decoder_get_samples, codec, &count, out, size, &written, 0) != 0)
+				{
+					result = 1;
+					goto done;
+				}
+				if (written != format.sample_bytes * count)
+				{
+					result = 1;
+					goto done;
+				}
+				out += written;
+				size -= written;
+			}
+		} while (status != CODEC_BLOCK_DONE && status != CODEC_NEEDS_DATA && size >= format.sample_bytes);
+	} while (size >= format.sample_bytes);
+done:
+	return result;
+}
+
+// Reads the header of a mail. E_FAIL if it is not exactly as c_mail_encoder writes it.
+// @retail 0x33739f
+HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
+{
+	HRESULT result = E_FAIL;
+
+	memset(&format, 0, sizeof(format));
+	if (memcmp(in, "RIFF", 4) == 0)
+	{
+		in += 4;
+		DWORD size = *(DWORD *)in;
+		if (size > 0x40)
+		{
+			in += 4;
+			if (memcmp(in, "WAVE", 4) == 0)
+			{
+				in += 4;
+				if (memcmp(in, "fmt ", 4) == 0)
+				{
+					in += 4;
+					if (*(DWORD *)in == sizeof(s_mail_wave_header))
+					{
+						in += 4;
+						s_mail_wave_header *header = (s_mail_wave_header *)in;
+						if (header->tag == WAVE_FORMAT_WMAVOICE9 && header->bits_per_sample == 16 && header->channels == 1)
+						{
+							format.tag = WAVE_FORMAT_WMAVOICE9;
+							format.bytes_per_second = header->bytes_per_second;
+							format.block_align = header->block_align;
+							format.channels = header->channels;
+							format.samples_per_second = header->samples_per_second;
+							if (header->valid_bits == 16 && header->channel_mask == SPEAKER_FRONT_CENTER && header->extra_size == MAIL_FORMAT_EXTRA)
+							{
+								format.field_30 = header->codec_field_30;
+								format.flags = header->codec_flags;
+								format.mode_tree[0] = header->mode_tree[0];
+								format.mode_tree[1] = header->mode_tree[1];
+								in += sizeof(s_mail_wave_header);
+								if (memcmp(in, "data", 4) == 0)
+								{
+									in += 4;
+									DWORD bytes = *(DWORD *)in;
+									if (bytes == size - (MAIL_HEADER_SIZE - 8))
+									{
+										in += 4;
+										chunk = 0;
+										data = (byte *)in;
+										remaining = bytes;
+										result = 0;
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return result;
+}
+
+// Opens the codec. E_OUTOFMEMORY.
+// @retail 0x3374b0
+HRESULT c_mail_decoder::create_codec()
+{
+	HRESULT result = 0;
+	if (speech_decoder_create(&codec) < 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	memset(&format, 0, sizeof(format));
+done:
+	if (FAILED(result))
+		close();
+	return result;
+}
+
+// Begins to decode a mail. E_FAIL if one is open already, if the header is wrong or if the codec refuses the format;
+// E_OUTOFMEMORY.
+// @retail 0x3374df
+HRESULT c_mail_decoder::open(const byte *in, DWORD size)
+{
+	HRESULT result;
+
+	if (codec)
+		return E_FAIL;
+	result = create_codec();
+	if (SUCCEEDED(result))
+	{
+		result = read_header(in, size);
+		if (SUCCEEDED(result))
+		{
+			format.field_24 = 0;
+			format.sample_bytes = 2;
+			if (speech_decoder_init(codec, &format) < 0)
+				result = E_FAIL;
+			else
+			{
+				is_ending = 0;
+				is_new_block = 1;
+			}
+		}
+	}
+	return result;
+}

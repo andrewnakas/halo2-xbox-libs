@@ -1,0 +1,95 @@
+// Chat codec: fills in for frames that are missing with noise like that of the pauses. The codec never says that a frame is missing.
+// @flags /O2
+#include "chat_codec.h"
+
+void *memcpy(void *, const void *, unsigned int);
+
+extern float g_first_noise[12];        // the spectrum of the pauses until one was heard
+
+// Puts noise like that of the pauses in place of a missing frame, and lets the voice come back softly after it. As long as no
+// frame is missing it only learns how the pauses sound.
+// @retail 0x33cc20
+void conceal_frame(s_concealment *fade, s_frame_parameters *frame)
+{
+	s_frame_parameters *params = frame;
+	float excess;
+
+	if (fade->is_good == 0)
+	{
+		params->gain = fade->gain;
+		params->pitch = 125.0f;
+		params->first_pitch = 125.0f;
+		params->voicing[0] = 0.0f;
+		params->first_voicing[0] = 0.0f;
+		memcpy(params->spectrum, fade->spectrum, sizeof(params->spectrum));
+	}
+	else if (params->first_voicing[0] == 0.0f && params->voicing[0] == 0.0f)
+	{
+		memcpy(fade->spectrum, params->spectrum, sizeof(params->spectrum));
+		if (params->gain < fade->gain)
+			fade->gain = params->gain;
+		else
+			fade->gain += 0.014355f;
+	}
+	if (fade->is_good == 1 && fade->was_good == 0)
+		fade->countdown = 1;
+	if (fade->countdown > 0)
+	{
+		fade->countdown--;
+		if (params->gain > fade->gain)
+		{
+			excess = params->gain - fade->gain;
+			excess *= 1.0f - fade->countdown;
+			params->gain = excess + fade->gain;
+		}
+	}
+	fade->was_good = fade->is_good;
+	fade->is_good = 1;
+}
+
+// Makes the state of conceal_frame. 1 without memory.
+// @retail 0x33cd10
+word concealment_create(s_concealment **out)
+{
+	s_concealment *fade = chat_codec_allocate(sizeof(s_concealment), CHAT_MEMORY_CONCEALMENT);
+
+	*out = fade;
+	if (fade == 0)
+		return 1;
+	fade->spectrum = chat_codec_allocate(12 * sizeof(float), CHAT_MEMORY_NOISE);
+	if (fade->spectrum == 0)
+		return 1;
+	memcpy(fade->spectrum, g_first_noise, 12 * sizeof(float));
+	fade->countdown = 0;
+	fade->is_good = 1;
+	fade->was_good = 1;
+	fade->gain = 0.0f;
+	return 0;
+}
+
+// Frees it. Returns 0.
+// @retail 0x33cd80
+word concealment_free(s_concealment **fade)
+{
+	if (*fade != 0)
+	{
+		chat_codec_free((*fade)->spectrum, CHAT_MEMORY_NOISE);
+		chat_codec_free(*fade, CHAT_MEMORY_CONCEALMENT);
+	}
+	return 0;
+}
+
+// 0 if the current frame is missing.
+// @retail 0x33cdb0
+int concealment_is_frame_good(s_concealment *fade)
+{
+	return fade->is_good;
+}
+
+// Notes that the next frame is missing. As in the original only after another missing one, so it never happens.
+// @retail 0x33cdc0
+void concealment_note_frame(s_concealment *fade, int good)
+{
+	if (good == 0 && fade->was_good == 0)
+		fade->is_good = 0;
+}
