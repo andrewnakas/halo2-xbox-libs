@@ -217,7 +217,7 @@ HRESULT __stdcall sound_create_device(const void *device, s_device **out, void *
 ULONG __stdcall sound_device_release(s_device *);
 HRESULT __stdcall sound_device_set_effect_data(s_device *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
 HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *, DWORD mixbin, DWORD);
-HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, DWORD pause);
+HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, DWORD headroom);
 HRESULT __stdcall sound_stream_set_mixbin_volumes(c_media_object *stream, const _DSMIXBINS *);
 HRESULT __stdcall sound_stream_flush_at(c_media_object *stream, __int64 time, DWORD flags);
 void __stdcall sound_run_events();

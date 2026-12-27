@@ -835,3 +835,6 @@
   value lies in dwords: `dword wide[2]; *(double *)wide = z * 1e30; .. wide[1]` (3f9fc0). The bytes of the small link are the same either way, only the link with the game shows it.
 - /O2 ltcg: a function whose address is taken anywhere (`void *p = &f` in a /GL object, or a reference from an ordinary object) loads its stack parameters where they are first used; otherwise all of them count as candidates in the first block. That changes the ranks of all
   registers and the merging of tails. Same source, 107 wrong rows in one link and none in the other = look for such a reference first (3f9fc0: `standin_library_outside_1` in the entry.obj of the upstream tree, made for the SDK's own object, which our source with `wide[2]` does not need).
+- `static dword x = f();` with an inline `f` whose value is known at compile time gives a guard bit and a store at the first call, not a constant (38467b; found by Kirk's lane on dsound).
+- `if (a) do { .. } while (a);` is not the same code as `while (a) { .. }` (332368: 51 rows; Kirk's lane).
+- A record copied field by field is not the same code as a copy of the whole record (37c0e9: 43 rows; Kirk's lane).
