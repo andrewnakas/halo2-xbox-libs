@@ -1,0 +1,89 @@
+# The files of src/xonline by subject: functions, and what the file holds. Common headers: xonline_lib.h, xonline_asn1.h (asn1_*, kerberos*),
+# xonline_cache.h (cache_*). Compiled with /O1 /Oi: a function in the same file is seen by its callers, and that shows in their code.
+api.cpp: 3a0620-3a08d6 3a11ae | The exported entries of the online library: each hands over to the client.
+client.cpp: 3a08e5-3a0d36 3a0eda-3a1171 | The client: start and end, its cache files, results and users of the logon, the kind of router.
+ticket_request.cpp: 3a0da5 3a0dcd 3a1459-3a1ad1 | Look-up of the ticket servers, and one request for a ticket.
+console_ticket.cpp: 3a0e21 3a0e6a 3a11b9 3a1308 3a23e4 3a2a72 | The ticket for users and console: a saved one of the last logon, or one request after the other; the ciphered keys of saved tickets.
+services_ticket.cpp: 3a0ea2 3a2b04-3a346d | The ticket for the services of a logon.
+console_account.cpp: 3a1bcb-3a22d5 | The account of the console: asked for once with serial number and key, then kept on the disk.
+logon.cpp: 3a36ed-3a3a80 | The logon step by step and the watch over it; its services: result, address, keys, messages that show the ticket (for the network, too).
+logon_start.cpp: 3a4fd5 3a55d3 | Start of a logon and of a change of its users.
+text_check.cpp: 3a596e-3a5b82 | Asks the server whether texts such as the names of a team are allowed.
+presence_peers.cpp: 3a5ce4-3a5fa9 3a6122-3a6281 | The list of watched players: pool, groups by game, sort order, request; and small helpers of other requests.
+presence_small.cpp: 3a60ea | Takes a watched player out of his group; presence_peers and presence_list include this file.
+presence_list.cpp: 3a6374-3a66cc 3a695e-3a6f06 3a6f9b-3a7074 3a71e3 3a8316 | The list of watched players (XOnlinePresence...): what the title wants to watch, the requests to the server, its news, the marks for messages.
+message_requests.cpp: 3a67ab 3a680e 3a6f70 3a7136 3a743d-3a81ad 3a8321-3a8407 | Requests to other services that may carry a message: invitations to a game, friend requests, recruiting for a team.
+message_draft.cpp: 3a8434-3a8cfa 3a9010-3a906b | Times and attributes of messages: reading those of a message that has arrived, writing a message that is to be sent.
+message_list.cpp: 3a8ea5-3a8fac 3a924f 3a9881-3a9c9f 3a9d65-3a9dd2 3a9f0c 3aa003 | The list of messages of a user: listeners, checks of what the server sends, new and removed messages; the public entries for attributes.
+message_tasks.cpp: 3a90cb-3a9212 3a936e-3a987c 3a9d57 3a9e2f 3a9e34 | The tasks behind all requests that have to do with messages: making and freeing them, storing the files, sending, the answer.
+message_small.cpp: 3a9299 3a9e39 3a9e99 | Messages: a new task, its request, and whether a message is for us; message_tasks, message_list and message_server include this file.
+message_server.cpp: 3aa1a9-3ab2b5 | Listing, deleting and sending messages, and keeping the lists up to date.
+stats_tasks.cpp: 3ab6a6 3ad01c 3bb26c-3bb741 | Statistics of the players: the tasks that write, read, and report a file that is in place.
+storage_memory.cpp: 3ab6b1-3ab6f9 3acd01 3acec8 3ad149-3ad1a6 | Storage server: sending a block of memory, the progress of a transfer, the public entries.
+storage_upload.cpp: 3ab708-3aca10 3ad1b1 3ad491 | Sending the files of a folder to the storage server: the task packs them into a cabinet, signs it and sends it, one function for each step.
+arbitration.cpp: 3ad6ed-3ae36a | Arbitration of matches: registration, more time, the report, and the messages they are built of.
+teams_requests.cpp: 3ae379 3ae672-3ae79c 3aebbb-3af467 3af63f 3afb80-3afc26 3afc76 | Teams: the requests that make, change and list them.
+teams_results.cpp: 3ae3c2 3ae52a 3ae821 3ae913 3aeba5 3aebb0 3af5bc 3af799 3afc50 3afca3 | Teams: reading the lists of teams and members.
+teams_info.cpp: 3ae996-3aeb6a 3af833 3afcc9 3afd37 | Teams: what is known about the teams of the users, asking for it, and adding it to other requests.
+query.cpp: 3afd7c-3b0263 | Searches at the query server: attributes packed, results unpacked.
+title_launch.cpp: 3b0272-3b05ef | Starting another title, its update or the dashboard.
+task.cpp: 3b064a-3b0670 | The head of a task and the calls through its two pointers.
+accounts.cpp: 3b0688-3b0c03 | The accounts of the console on the hard disk and on memory units: signed, checked and listed.
+content.cpp: 3b0ca0-3b0fbe | The question whether there is new content for the running title.
+package.cpp: 3b1165-3b1f84 | Installing of a package: the checks of its head, the callbacks of the request that brings it, other servers, unpacking, and the end.
+package_steps.cpp: 3b201f-3b2e89 | Installing of a package: receiving the head, the cache file and how it is used again, writing the files, and the start of it all.
+match.cpp: 3b303d-3b3b7a | Matchmaking: sessions of this console, searches, packing of attributes and reading of the results.
+title_names.cpp: 3b3bb9-3b463b 3b4722-3b474f | Names of titles: a small cache, filled from a file or by the message server. At the end small questions about messages and titles.
+friends_small.cpp: 3b46fc 3b4bc3 3b53cb-3b5465 3b552e | Friends: a new message and look-ups in the lists; the other files about friends include this one.
+friends_requests.cpp: 3b4763-3b49bd 3b4c15 3b4e51 3b4f6f 3b51b7-3b5395 3b54e0 | Friends: messages to the presence servers, their list in a task, and the end of the tasks.
+friends_files.cpp: 3b49ce 3b4cf9 3b4fbf-3b5123 | Friends: the files with the lists, and the accepted invitation that is kept for another title.
+friends_lists.cpp: 3b54a1 3b55b7-3b5a06 | Friends: look-ups and changes in the lists, start and end of the service, the state of a user, the copy of a list for the title.
+friends_answers.cpp: 3b5b90 3b6554 3b65f8 3b6d0e-3b71e4 | What the title does with friends: join, remove, answer requests and invitations, take invitations back, get the list.
+blocked_users.cpp: 3b5bd8 3b5cf4 3b5e30 3b5fd4 | The users that a player has blocked: block, unblock, and the steps of the tasks that keep the list in a file and read it for the title.
+friends_start.cpp: 3b5e0c 3b66b5 3b7462 3b82cc-3b8c0b | Start of all tasks of the friends service, those for blocked users too; the lists after a logon, a change of the players.
+friends_entries.cpp: 3b6262-3b647e 3b67c2-3b6ce2 | The list of friends in memory: its order, and changes of single entries.
+friends_player_task.cpp: 3b661a 3b7b95 3b7e92 | The task that keeps the list of one player up to date, and the news it takes from the server.
+feedback.cpp: 3b8c8c-3b8efe | Feedback about other users.
+web_download.cpp: 3b9076 3b9136-3b9174 3b91a8-3b9856 | Downloads: web requests (GET, or POST with one block) whose answer goes to another task block by block.
+web_request.cpp: 3b9105 3b9187 3b987b-3ba635 | The usual web request: a POST, the answer goes into a buffer.
+stats_results.cpp: 3ba6a3 3ba6ff 3ba7b3 3ba817 | Statistics of the players: the results of writing and reading, the sizes of columns, and a text as UTF-8.
+stats_changes.cpp: 3ba726 3ba75c 3baaa7-3badc9 | Statistics of the players: the changes for the arbitration, written as a stream of tagged values.
+player_events.cpp: 3bb89b-3bbb79 3bbc15-3bbd14 | News about messages and the queue of notices of each player.
+player_events_init.cpp: 3bbbf4 | The first state of the news of a player; its callers must not see it.
+kerberos_read.cpp: 3bbd36 3bbe52-3bc77a 3bc92d-3bd6b2 | The Kerberos messages of the logon as ASN.1 (BER): the module with its tables, and one function for each structure that is read.
+kerberos_write.cpp: 3bbd6c 3bbddf 3bc8a6 3bd704-3bec3c | The Kerberos messages of the logon as ASN.1 (BER): one function for each structure that is written.
+cache_file.cpp: 3bec86 3beca2 3bede1-3bf0bb 3bf12b 3bf20a-3bf5a5 3bf94e-3bfba2 3bfcdd-3c03e8 3c0848 3c0864 3c0f67 | Cache files on the disk: ranges, blocks with signatures, marks, the table of keys and the latest entry.
+cache_range.cpp: 3becaf-3bed83 | A piece of the content of a cache file; cache_file and cache_tasks include this file.
+cache_tasks.cpp: 3bedb1 3bf115 3bf1c1 3bf5de-3bf91d 3bfbf0 3c0452-3c0813 3c0936-3c0e75 3c0ff8 3c10f5 | Cache files: the tasks that open, read, store, save and close, and the entries for the rest of the library.
+web_request_head.cpp: 3c1133-3c1515 3c17a8-3c1b68 | Web requests: text of the head, dates, links, and reading the head of an answer.
+web_request_frame.cpp: 3c164b 3c1756 3c1d7f-3c2032 | Web requests: how often a method may be called, the steps with their time-out, connecting, the end.
+transfer.cpp: 3c205d 3c2073 3c2128-3c2507 | Asynchronous transfers of files and sockets.
+memory.cpp: 3c209b-3c210d | Memory: blocks from the title with a tag for each use, and blocks from the own heap of the library.
+kerberos.cpp: 3c2559-3c2930 3c2a94 3c2bba 3c2d74 3c2dfe 3c2fb9 3c3057-3c3205 3c34b5 3c3558 3c3929 | Tickets: times, names, checksums, encryption, coding of the messages, and the items of a request that prove who asks.
+kerberos_requests.cpp: 3c2a0f 3c2c49 3c2e3f 3c3021 3c32e0 3c33c9 3c36e6-3c38ea 3c3aff-3c4e48 | Tickets: the requests to the ticket services, and reading the answers.
+gateway_text.cpp: 3c4f59-3c5e55 | The home gateway (UPnP): the texts of the search, the description and the request for a port, with a small XML reader.
+gateway_task.cpp: 3c5ef6 3c6472 | The home gateway: the task that searches for it and has it open a port.
+service_tasks.cpp: 3c64d5-3c690d | Requests to a service with a fixed page, and requests in one datagram that is repeated until the answer comes.
+storage_download.cpp: 3c6ae3-3c71b6 | Reading files from the storage server, as a package that is installed or as a block of memory.
+storage_names.cpp: 3c7292-3c7b28 | Names of files on the storage server: making and checking them, folders on the disk by kind, and the task that puts a request together.
+content_folders.cpp: 3c7d1d-3c8296 | Folders of downloaded content: paths, sizes, room on the disk, and the list of servers for a package.
+storage_lookup.cpp: 3c8489-3c8ab3 | The server that a name stands for: from a file with earlier answers, or from the server for names.
+folder_tasks.cpp: 3c8bc4-3c95f7 | Tasks that make or delete a folder, find files, or walk through a tree of folders.
+content_hash.cpp: 3c96ab-3c981a 3c99e5-3c9b3a | The running hash of a download, plain or keyed, and signatures with the key that the server gave at the logon.
+lzx_start.cpp: 3c984b-3c997f | The unpacker of downloaded packages: making, resetting and freeing one, and one block.
+cabinet_files.cpp: 3c9b5b-3c9ea1 | The list of files of a cabinet, read from the disk block by block.
+asn1_coder.cpp: 3c9fe2-3ca13c 3ca33c 3ca359 3ca718-3caa2e 3caeed-3cb105 3cb7ca 3cbc2d 3cbc32 | The coder behind the logon messages: encoders and decoders with their buffers, errors and memory, and the calls that code a whole message.
+asn1_time.cpp: 3ca325 3ca376-3ca529 | Times as text, as they stand in ASN.1 messages.
+asn1_read.cpp: 3caa5e-3caeae 3cb298-3cb698 3cb9cd-3cbb27 3cbd6c | Reading ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+asn1_write.cpp: 3cb7fb-3cb944 3cbb3d 3cbb94 3cbdae-3cbf70 | Writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+lzx.cpp: 3cc049-3ccec2 | The unpacker of downloaded packages (LZX): bits from the input, the tables of the three Huffman codes, blocks with and without an extra code for the low bits of the distance, plain blocks, and the call addresses of x86 code.
+signature_file.cpp: (src/xonlines) 36c47d-36cef2 | Signature files of downloaded content.
+# What must be seen, or must not be seen (measured; all functions match with these files):
+# - The bodies in friends_small, message_small, presence_small and cache_range must be seen by the files that include them.
+# - presence_list must not see 3a5d94 and 3a5e3f (presence_peers); message_requests and message_server not the small functions of message_draft.
+# - task, memory, lzx_start, player_events_init: their functions must not be seen by the callers. content_hash not by cabinet_files; 3c850a
+#   (storage_lookup) not by 3c7761 (storage_names); gateway_text not by gateway_task.
+# - stats_changes must not see 3ba6ff (stats_results); 3badc9 must see 3ba726 and 3ba75c, which stand in front of it.
+# - friends_start: 3b8b4f, 3b8c0b and 3b87f3 must see 3b82cc, and 3b7462 must see 3b66b5.
+# - kerberos_requests must see 3c2a0f, 3c2c49, 3c2e3f, 3c3021, 3c32e0, 3c33c9, 3c3852, 3c38ea, 3c3aff, 3c486f and 3c4956; they stand there.
+# - cache_tasks must see 3bedb1, 3bf115, 3bf1c1 and 3bfbf0; they stand there.

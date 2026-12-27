@@ -1,0 +1,202 @@
+// Online library: statistics of the players: the results of writing and reading, the sizes of columns, and a text as UTF-8.
+// @flags /O1 /Oi
+#include "xonline_lib.h"
+
+// Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one
+// that cannot be converted, has length 0.
+// @retail 0x3ba6a3
+byte *c_client::text_to_utf8(word *length, byte *out, const wchar *text)
+{
+	int size = lstrlenW(text);
+	if (*text == 0)
+		size = 0;
+	else
+	{
+		int most = size * 3;
+		if (most <= 0xffff)
+			most = 0xffff;            // at least, not at most: the room behind out is not checked
+		size = WideCharToMultiByte(CP_UTF8, 0, text, size, (char *)out, most, 0, 0);
+		if (size == 0 || size > 0xffff)
+			size = 0;
+	}
+	if (length != 0)
+		*length = (word)size;
+	return out + (word)size;
+}
+
+// How many bytes a column takes in the stream of changes, with its number and the two tags. 0 for a text, which cannot stand
+// there.
+// @retail 0x3ba6ff
+dword __stdcall online_stats_column_size(const s_stats_column *column)
+{
+	switch (column->type)
+	{
+	case COLUMN_EMPTY:
+		return 4;
+	case COLUMN_DWORD:
+		return 8;
+	case COLUMN_QWORD:
+		return 12;
+	case COLUMN_DOUBLE:
+		return 12;
+	}
+	return 0;
+}
+
+// The result of writing statistics. If the server wants a file, also its name on the server, and the users or teams that refer
+// to it.
+// @retail 0x3ba7b3
+HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
+{
+	void *name = 0;
+	dword reference_count = 0;
+	void *users = 0;
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	if (task->result == STATS_FILE_WANTED)
+	{
+		s_file_report *report = &task->commit.report;
+		reference_count = report->count;
+		name = &task->file_name;
+		users = report->name + report->name_length;
+	}
+	if (file != 0)
+		*file = name;
+	if (count != 0)
+		*count = reference_count;
+	if (references != 0)
+		*references = users;
+	return task->result;
+}
+
+// Copies the values from the answer of the server into the title's columns, the texts into its buffer. Every row must be for
+// the player and board that were asked for.
+// @retail 0x3ba817
+HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
+{
+	HRESULT result;
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	dword at = 0;
+	byte *data = 0;
+	dword texts_used = 0;
+	dword size, status;
+	qword done, total;
+	result = web_request_get_results(&task->request, &data, &size, &done, &total, &status, 0);
+	if (FAILED(result))
+		goto done;
+	result = 0;
+	size = (dword)done;
+	dword i;
+	for (i = 0; i < count; i++)
+	{
+		if (size - at < sizeof(s_stats_packed_row))
+		{
+			result = ONLINE_BAD_REPLY;
+			goto done;
+		}
+		s_stats_packed_row *row = (s_stats_packed_row *)(data + at);
+		at += sizeof(s_stats_packed_row);
+		if (rows[i].id != row->id || rows[i].board != row->board)
+		{
+			result = ONLINE_UNEXPECTED;
+			goto done;
+		}
+		for (dword j = 0; j < rows[i].count; j++)
+		{
+			if (size - at < sizeof(s_stats_packed_column))
+			{
+				result = ONLINE_BAD_REPLY;
+				goto done;
+			}
+			s_stats_packed_column *packed = (s_stats_packed_column *)(data + at);
+			at += sizeof(s_stats_packed_column);
+			s_stats_column *column = 0;
+			for (dword k = 0; k < rows[i].count; k++)
+				if (rows[i].columns[k].id == packed->id)
+				{
+					column = &rows[i].columns[k];
+					break;
+				}
+			if (column == 0)
+			{
+				result = ONLINE_UNEXPECTED;
+				goto done;
+			}
+			if (packed->type >= COLUMN_TYPE_COUNT)
+			{
+				result = ONLINE_BAD_REPLY;
+				goto done;
+			}
+			column->type = packed->type;
+			if (column->type != COLUMN_TEXT)
+			{
+				if (size - at < g_online_stats_type_sizes[packed->type])
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				memcpy(&column->value, data + at, g_online_stats_type_sizes[packed->type]);
+				at += g_online_stats_type_sizes[packed->type];
+			}
+			else if (column->id == COLUMN_ID_NAME)
+			{
+				if (size - at < 1)
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				dword length = data[at];
+				at++;
+				if (size - at < length)
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				if (texts_size - texts_used < length + 2)
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				column->text = (wchar *)(texts + texts_used);
+				memcpy(texts + texts_used, data + at, length);
+				*(wchar *)(texts + texts_used + length) = 0;
+				texts_used += length + 2;
+				at += length;
+			}
+			else
+			{
+				if (size - at < 2)
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				dword length = *(word *)(data + at);
+				at += 2;
+				if (size - at < length)
+				{
+					result = ONLINE_BAD_REPLY;
+					goto done;
+				}
+				int wide = MultiByteToWideChar(CP_UTF8, 0, (char *)data + at, length, 0, 0);
+				dword bytes = wide * 2;
+				if (texts_size - texts_used < bytes + 2)
+				{
+					result = E_FAIL;
+					goto done;
+				}
+				column->text = (wchar *)(texts + texts_used);
+				if (MultiByteToWideChar(CP_UTF8, 0, (char *)data + at, length, (wchar *)(texts + texts_used), wide) != wide)
+				{
+					result = ONLINE_UNEXPECTED;
+					goto done;
+				}
+				*(wchar *)(texts + texts_used + bytes) = 0;
+				texts_used += length * 2 + 2;        // by the bytes in the answer, not by the characters: may come out larger than texts_size
+				at += length;
+			}
+		}
+	}
+done:
+	return result;
+}

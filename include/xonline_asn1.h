@@ -356,3 +356,153 @@ struct s_credentials              // KRB-CRED, 0x20 bytes: forwarded tickets
 };
 
 #pragma pack(pop)
+
+// ---- the requests for tickets
+
+// @symbol __alloca_probe 0x320560
+extern "C"
+{
+	void *__cdecl _alloca(unsigned int);
+}
+
+// Results; 0 = good
+#define KRB_ERR_GENERIC 60                 // no memory, or a message that cannot be coded or decoded
+#define OUT_OF_SPACE ((long)0xafff003c)    // KRB_ERR_GENERIC in the form of an error from a server
+
+// Types of the message coder: their numbers in its tables
+#define TYPE_ERROR 5
+#define TYPE_ENCRYPTED 6
+#define TYPE_TIME_STAMP 9
+#define TYPE_WISH 28
+#define TYPE_TICKET 29
+#define TYPE_AUTHENTICATOR 31
+#define TYPE_AP_REQ 32
+#define TYPE_AP_REP 33
+#define TYPE_AP_REP_PART 34
+#define TYPE_TICKET_LIST 41
+#define TYPE_REQUEST_BODY 42
+#define TYPE_AS_REP 43
+#define TYPE_TGS_REP 44
+#define TYPE_AS_REP_PART 45
+#define TYPE_TGS_REP_PART 46
+#define TYPE_AS_REQ 48
+#define TYPE_TGS_REQ 49
+
+#define ALIGNED(size) (((size) + 3) & ~3)
+
+// a result that has to outlive the section it was made in: keep a copy on the stack (or in the spare block), then restore it
+#define KEEP(arena, copy, from, size) \
+	{ \
+		dword block_ = (arena)->spare_size >= (size) ? 0 : (dword)_alloca(size); \
+		copy = (byte *)block_; \
+	} \
+	if (copy == 0) \
+		copy = (arena)->spare; \
+	memcpy(copy, from, size)
+#define RESTORE(arena, to, copy, size) \
+	if (copy != 0) \
+	{ \
+		byte *memory_ = take(arena, ALIGNED(size)); \
+		*(to) = memory_; \
+		memcpy(memory_, copy, size); \
+	}
+
+// tags: the class in the top bits, the number in the low ones
+#define TAG_CONSTRUCTED      0x20000000       // the contents are values with tags of their own
+#define TAG_BYTE_LONG        0x1f             // the number follows in more bytes, 7 bits each
+
+struct s_ticket_memory : s_arena  // memory for one message: taken from the front, given back in sections
+{
+	byte *spare;                  // 0xc: for a copy that has to outlive a section, when it is small
+	dword spare_size;             // 0x10
+	dword depth;                  // 0x14
+	byte *marks[8];               // 0x18
+	c_client *client;             // 0x38
+};
+
+struct s_md5                      // 0x70 bytes
+{
+	qword unknown_00[11];
+	dword unknown_58;
+	byte digest[16];              // 0x5c
+};
+
+struct s_sealed { byte checksum[16]; byte random[8]; }; // in front of encrypted data
+
+extern const byte g_asn1_first_bits[], g_asn1_first_bits_2[], g_asn1_last_bits[];   // the first n bits of a byte (twice), the last n bits
+
+void __stdcall function_3dfc5e(s_md5 *context);
+void __stdcall function_3dfc9c(s_md5 *context, const void *data, dword size);
+void __stdcall function_3dfdca(s_md5 *context);
+
+// memory of an arena, 0 when there is not enough
+__forceinline byte *take(s_ticket_memory *arena, dword size)
+{
+	byte *memory = arena->next;
+	arena->next = memory + size;
+	if (arena->next > arena->end)
+	{
+		arena->next = memory;
+		memory = 0;
+	}
+	return memory;
+}
+
+// a member of an arena by its offset
+__forceinline dword member(const s_ticket_memory *arena, dword offset)
+{
+	return *(const dword *)((const byte *)arena + offset);
+}
+
+__forceinline void open_section(s_ticket_memory *arena)
+{
+	s_ticket_memory *a = arena;
+	a->marks[member(a, 0x14)] = (byte *)member(a, 8);
+	a->depth++;
+}
+
+// gives back and clears everything taken since the section was opened
+__forceinline void close_section(s_ticket_memory *arena)
+{
+	arena->depth--;
+	byte *start = arena->marks[arena->depth];
+	dword size = arena->next - start;
+	arena->next = start;
+	memset(start, 0, size);
+}
+
+// the same after a failure
+__forceinline void drop_section(s_ticket_memory *arena)
+{
+	byte **next = &arena->next;
+	byte *end = *next;
+	arena->depth--;
+	byte *start = arena->marks[arena->depth];
+	*next = start;
+	memset(start, 0, end - start);
+}
+
+s_typed_bytes *__stdcall kerberos_find_item(dword type, s_typed_bytes_list *list);
+void __stdcall kerberos_time_to_system(int64 *out, const s_asn1_time *time, long microseconds);
+void __stdcall kerberos_time_from_system(s_asn1_time *out, long *microseconds, const int64 *time);
+void __stdcall kerberos_end_coding(s_encoder *encoder, s_decoder *decoder);
+dword __stdcall kerberos_swap_bytes(dword value);
+void __stdcall kerberos_get_new_time(int64 *out);
+void __stdcall kerberos_set_clock(int64 time);
+long __stdcall kerberos_name_to_text(const s_principal *name, dword size, char *out);
+byte __stdcall kerberos_hmac_md5(const void *key, dword key_size, const void *first, dword first_size, const void *second, dword second_size, void *digest);
+long __stdcall kerberos_decrypt_bytes(const void *key, dword key_size, dword usage, const byte *data, dword size, byte *out, dword *out_size);
+long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, const s_typed_bytes *key, s_typed_bytes_list **list);
+long __stdcall kerberos_add_error_data(s_ticket_memory *arena, dword size, const void *from, s_typed_bytes_list **list);
+void __stdcall kerberos_make_request_key(const s_typed_bytes *key, const s_ticket *previous, void *digest);
+long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder, s_decoder **decoder);
+long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value);
+long __stdcall kerberos_make_name(s_ticket_memory *arena, s_principal *name, long kind, const char *first, const char *second);
+long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from, s_principal *name);
+long __stdcall kerberos_encrypt_bytes(s_ticket_memory *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size);
+long __stdcall kerberos_sum_request_body(s_ticket_memory *arena, const void *value, s_typed_bytes *out);
+long __stdcall kerberos_add_wish(s_ticket_memory *arena, long yes, s_typed_bytes_list **list);
+long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_ticket *previous, s_typed_bytes_list **list);
+long __stdcall kerberos_add_time(s_ticket_memory *arena, const s_typed_bytes *key, const int64 *time, s_typed_bytes_list **list);
+long __stdcall kerberos_encode(s_ticket_memory *arena, const void *value, dword type, dword *size, byte **data);
+long __stdcall kerberos_encrypt(s_ticket_memory *arena, s_encrypted *out, dword size, const void *data, dword kind, dword usage, const s_typed_bytes *key);

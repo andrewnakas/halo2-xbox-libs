@@ -1,0 +1,278 @@
+// Online library: the users that a player has blocked: block, unblock, and the steps of the tasks that keep the list in a file and read
+// it for the title.
+// @flags /O1 /Oi
+#include "xonline_lib.h"
+#include "friends_small.cpp"
+
+// tags of the memory blocks
+#define BLOCK_CHANGE_TAG 0x8035
+
+// Tells the server that a user is blocked, and notes the change for the task that has the file.
+// @retail 0x3b5bd8
+HRESULT c_client::blocked_block_user(long player, s_user_id who)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	s_friends_message *body = 0;
+	if (blocked_task == 0)
+		return FRIENDS_NOT_STARTED;
+	if (who.id == online_users[player].id)
+		return FRIENDS_OWN_NAME;
+	HRESULT result = friends_new_message(PRESENCE_BLOCK, 0x30, &body);
+	if (FAILED(result))
+		return result;
+	body->user_id = players[player].user_id;
+	body->target = who.id;
+	s_block_change *change;
+	if (players[player].changes == 0)
+	{
+		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), BLOCK_CHANGE_TAG);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	else
+	{
+		s_block_change *last = players[player].changes;
+		while (last->next != 0)
+			last = last->next;
+		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), BLOCK_CHANGE_TAG);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	change->block = 1;
+	change->id = who.id;
+	function_2d61cb(blocked_task->event);
+	return friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, blocked_task, 0, 0);
+}
+
+// Tells the server that a user is no longer blocked, and notes the change for the task that has the file.
+// @retail 0x3b5cf4
+HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	s_friends_message *body = 0;
+	if (blocked_task == 0)
+		return FRIENDS_NOT_STARTED;
+	if (who.id == online_users[player].id)
+		return FRIENDS_OWN_NAME;
+	HRESULT result = friends_new_message(PRESENCE_UNBLOCK, 0x30, &body);
+	if (FAILED(result))
+		return result;
+	body->user_id = players[player].user_id;
+	body->target = who.id;
+	s_block_change *change;
+	if (players[player].changes == 0)
+	{
+		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), BLOCK_CHANGE_TAG);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	else
+	{
+		s_block_change *last = players[player].changes;
+		while (last->next != 0)
+			last = last->next;
+		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), BLOCK_CHANGE_TAG);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	change->block = 0;
+	change->id = who.id;
+	function_2d61cb(blocked_task->event);
+	return friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, blocked_task, 0, 0);
+}
+
+// Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted
+// for the first player are brought into the file before.
+// @retail 0x3b5e30
+HRESULT c_client::blocked_get_run(s_friends_task *task)
+{
+	HRESULT result = 0;
+	long done = 0;
+	switch (task->state)
+	{
+	case FRIENDS_STATE_OPEN:
+		if (blocked_task != 0 && players[0].changes != 0)
+		{
+			result = task_continue(blocked_task);
+			function_2d61cb(task->event);
+			break;
+		}
+		else
+		{
+			result = blocked_file_open(task);
+			if (result != 0)
+			{
+				if (result == 1 && blocked_task != 0)
+					result = task_continue(blocked_task);
+				function_2d61cb(task->event);
+				goto finish;
+			}
+			else
+				task->state = FRIENDS_STATE_FIND;
+		}
+	case FRIENDS_STATE_FIND:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			break;
+		memset(&task->query, 0, sizeof(task->query));
+		task->query.key = task->list;
+		task->query.data = task->list;
+		task->query.data_size = sizeof(s_block_list);
+		result = cache_find(blocked_file, &task->query);
+		if (FAILED(result))
+			goto failed;
+		if (task->query.found != 0 && task->query.pending != 0)
+		{
+			result = cache_read(blocked_file, blocked_file_task, &task->query);
+			if (FAILED(result))
+				goto failed;
+		}
+		task->state = FRIENDS_STATE_FOUND;
+	case FRIENDS_STATE_FOUND:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			break;
+		if (task->query.found != 0)
+		{
+			s_block_list *list = (s_block_list *)task->list;
+			memcpy(task->out, list->entries, sizeof(list->entries));
+			*task->out_count = list->count;
+		}
+		result = blocked_file_close(task);
+		if (FAILED(result))
+			goto failed;
+		task->state = FRIENDS_STATE_CLOSE;
+	case FRIENDS_STATE_CLOSE:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			break;
+		blocked_file_release(task);
+		task->state = FRIENDS_STATE_DONE;
+	case FRIENDS_STATE_DONE:
+		result = ONLINE_DONE;
+		done = 1;
+		break;
+	}
+finish:
+	if (SUCCEEDED(result) && !done)
+		result = 0;
+	else
+failed:
+		friends_task_clean_up(task);
+	return result;
+}
+
+// Run of the task that brings noted changes of the blocked users into the file, one player after the other. It is idle in
+// between.
+// @retail 0x3b5fd4
+HRESULT c_client::blocked_keeper_run(s_friends_task *task)
+{
+	HRESULT result = 0;
+	dword i;
+	friends_check_requests(task);
+	switch (task->state)
+	{
+	case FRIENDS_STATE_SAVED:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			goto finish;
+		for (i = 0; i < 4; i++)
+			if (players[i].changes != 0)
+			{
+				task->player = i;
+				task->state = FRIENDS_STATE_FIND;
+				function_2d61cb(task->event);
+				goto done;
+			}
+		result = blocked_file_close(task);
+		if (FAILED(result))
+			goto failed;
+		task->state = FRIENDS_STATE_CLOSE;
+	case FRIENDS_STATE_CLOSE:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			goto finish;
+		blocked_file_release(task);
+		task->state = FRIENDS_STATE_IDLE;
+		break;
+	case FRIENDS_STATE_IDLE:
+		for (i = 0; i < 4; i++)
+			if (players[i].changes != 0)
+			{
+				task->state = FRIENDS_STATE_OPEN;
+				task->player = i;
+				break;
+			}
+		if (i >= 4)
+			break;
+	case FRIENDS_STATE_OPEN:
+		result = blocked_file_open(task);
+		if (result != 0)
+		{
+			function_2d61cb(task->event);
+			goto finish;
+		}
+		task->state = FRIENDS_STATE_FIND;
+	case FRIENDS_STATE_FIND:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			goto finish;
+		memset(&task->query, 0, sizeof(task->query));
+		task->query.key = task->list;
+		task->query.data = task->list;
+		task->query.data_size = sizeof(s_block_list);
+		((s_block_list *)task->list)->user_id = players[task->player].user_id;
+		result = cache_find(blocked_file, &task->query);
+		if (FAILED(result))
+			goto failed;
+		if (task->query.found != 0 && task->query.pending != 0)
+		{
+			result = cache_read(blocked_file, blocked_file_task, &task->query);
+			if (FAILED(result))
+				goto failed;
+		}
+		else
+			function_2d61cb(task->event);
+		task->state = FRIENDS_STATE_FOUND;
+		break;
+	case FRIENDS_STATE_FOUND:
+		result = task_continue(blocked_file_task);
+		if (result != ONLINE_DONE)
+			goto finish;
+		{
+			s_block_list *list = (s_block_list *)task->list;
+			while (players[task->player].changes != 0)
+			{
+				s_block_change *change = players[task->player].changes;
+				players[task->player].changes = change->next;
+				if (change->block)
+					blocked_add(list, change->id);
+				else
+					blocked_remove(list, change->id);
+				memory_free(change, BLOCK_CHANGE_TAG);
+			}
+			if (!blocked_list_is_valid(list))
+				list->version = 0;
+		}
+		result = cache_store(blocked_file, blocked_file_task, task->list, task->list, 1);
+		if (FAILED(result))
+			goto failed;
+		task->state = FRIENDS_STATE_SAVED;
+		break;
+	}
+	result = 0;
+finish:
+	if (SUCCEEDED(result))
+	{
+done:
+		result = 0;
+		if ((task->requests == 0 && task->state == FRIENDS_STATE_IDLE) || task->state == FRIENDS_STATE_DONE)
+			result = ONLINE_IDLE;
+	}
+	else
+failed:
+		friends_task_clean_up(task);
+	return result;
+}

@@ -1,0 +1,891 @@
+// Online library: cache files: the tasks that open, read, store, save and close, and the entries for the rest of the library.
+// @flags /O1 /Oi
+#include "xonline_cache.h"
+#include <xboxkrnl/xboxkrnl.h>
+#include "cache_range.cpp"
+
+extern "C"
+{
+	dword __stdcall GetFileSize(void *, dword *);
+}
+
+// Kinds of tasks
+#define TASK_OPEN 0
+#define TASK_STORE 1               // a record: data, key, latest
+#define TASK_SAVE 2                // head and table
+#define TASK_READ 3
+#define TASK_FORMAT 4
+#define TASK_SAVE_AND_CLOSE 5
+#define TASK_WRITE_DATA 6          // this one and the next two are the parts of TASK_STORE
+#define TASK_WRITE_KEY 7
+#define TASK_WRITE_LATEST 8
+
+// Tags of memory
+#define TAG_TASK 0x8011
+
+__forceinline long is_signed(const byte *data, dword index)
+{
+	byte digest[20];
+	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + index * BLOCK, CONTENT, 0, 0, digest);
+	return memcmp(digest, data + index * BLOCK + CONTENT, BLOCK - CONTENT) == 0;
+}
+
+// Sets what the task has to do.
+// @retail 0x3bedb1
+void c_cache_task::prepare(dword kind, void *key, void *data, s_query *query, long save)
+{
+	this->kind = kind;
+	this->key = key;
+	this->data = data;
+	this->query = query;
+	this->save = save;
+	result = 0;
+	state = 0;
+	transfer = 0;
+}
+
+// How many blocks hold so many bytes. One block too few if a single byte is left over.
+// @retail 0x3bf115
+dword c_cache::count_blocks(dword size)
+{
+	size--;
+	dword count = size / CONTENT;
+	if (size % CONTENT != 0)
+		count++;
+	return count;
+}
+
+// The next piece of the range that fits into the buffer, at most four blocks.
+// @retail 0x3bf1c1
+void c_cache::get_part(c_range *part)
+{
+	*part = range;
+	if (part->last_block - part->first_block >= BUFFER_BLOCKS)
+	{
+		part->last_block = part->first_block + 3;
+		part->last_offset = CONTENT - 1;
+	}
+	part->size = (part->last_block - part->first_block) * CONTENT - part->first_offset + part->last_offset + 1;
+}
+
+// Deletes the cache file of a kind; closes it first if it is open.
+// @retail 0x3bf5de
+HRESULT c_client::cache_delete(dword kind)
+{
+	HRESULT result = 0;
+	c_cache **cache = &caches[kind];
+	if (*cache != 0)
+	{
+		(*cache)->close();
+		*cache = 0;
+	}
+	char path[100];
+	ANSI_STRING name;
+	OBJECT_ATTRIBUTES attributes;
+	online_print(path, sizeof(path), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\LocalCache%02d.bin", suffix(), kind);
+	RtlInitAnsiString(&name, path);
+	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
+	NTSTATUS status = NtDeleteFile(&attributes);
+	if (status < 0)
+		result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
+	return result;
+}
+
+// Closes a cache file without writing; an error if a task uses it.
+// @retail 0x3bf685
+HRESULT c_client::cache_close(c_cache *cache)
+{
+	HRESULT result = 0;
+	if (cache->busy != 0)
+		result = E_FAIL;
+	else
+		cache->close();
+	return result;
+}
+
+// Clean-up of a task: waits for its end and frees it.
+// @retail 0x3bf6a3
+void c_client::cache_task_free(c_cache_task *task)
+{
+	task->wait_for_end();
+	if (task->pooled != 0)
+		heap_free(task);
+	else
+		memory_free(task, TAG_TASK);
+}
+
+// Signs and writes head and table.
+// @retail 0x3bf6d2
+HRESULT c_cache_task::start_save()
+{
+	transfer = &cache->transfer;
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
+	if (FAILED(result))
+	{
+		transfer = 0;
+		state = STATE_DONE;
+		this->result = result;
+	}
+	else
+		state = STATE_WRITING;
+	return result;
+}
+
+// Waits until head and table are written.
+// @retail 0x3bf751
+HRESULT c_cache_task::run_save()
+{
+	if (state != STATE_DONE)
+	{
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			state = STATE_DONE;
+			if (SUCCEEDED(result))
+			{
+				HRESULT error = check_size(cache->block_count * BLOCK);
+				if (FAILED(error))
+					result = error;
+			}
+		}
+		if (state == STATE_DONE)
+			release_cache();
+	}
+	return result;
+}
+
+// Signs and writes head and table; if that cannot begin, the file is closed at once.
+// @retail 0x3bf79f
+HRESULT c_cache_task::start_save_and_close()
+{
+	transfer = &cache->transfer;
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
+	if (FAILED(result))
+	{
+		cache->close();
+		cache = 0;
+		state = STATE_DONE;
+		this->result = result;
+		transfer = 0;
+	}
+	else
+		state = STATE_WRITING;
+	return result;
+}
+
+// Waits until head and table are written, then closes the file.
+// @retail 0x3bf82d
+HRESULT c_cache_task::run_save_and_close()
+{
+	if (state != STATE_DONE)
+	{
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			state = STATE_DONE;
+			if (SUCCEEDED(result))
+			{
+				HRESULT error = check_size(cache->block_count * BLOCK);
+				if (FAILED(error))
+					result = error;
+			}
+		}
+		if (state == STATE_DONE)
+		{
+			release_cache();
+			cache->close();
+			cache = 0;
+		}
+	}
+	return result;
+}
+
+// Waits until the latest entry is written.
+// @retail 0x3bf887
+HRESULT c_cache_task::run_write_latest()
+{
+	if (state != STATE_DONE)
+	{
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			state = STATE_DONE;
+			if (SUCCEEDED(result))
+			{
+				HRESULT error = check_size(cache->count_blocks(cache->table) * BLOCK);
+				if (FAILED(error))
+					result = error;
+			}
+		}
+		if (state == STATE_DONE)
+			transfer = 0;
+	}
+	return result;
+}
+
+// Waits until the block of the table is written.
+// @retail 0x3bf8d7
+HRESULT c_cache_task::run_write_key()
+{
+	if (state != STATE_DONE)
+	{
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			state = STATE_DONE;
+			if (SUCCEEDED(result))
+			{
+				HRESULT error = check_size(BLOCK);
+				if (FAILED(error))
+					result = error;
+			}
+		}
+		if (state == STATE_DONE)
+			transfer = 0;
+	}
+	return result;
+}
+
+// Checks size and signatures of what was read.
+// @retail 0x3bf91d
+HRESULT c_cache_task::check_read(long rest)
+{
+	HRESULT result = check_size(cache->read_size(query, rest));
+	if (SUCCEEDED(result))
+		result = cache->check_signatures(query, rest);
+	return result;
+}
+
+// Looks whether size, head and signatures are right. Sets a wrong size right, but the file then counts as bad.
+// @retail 0x3bfbf0
+HRESULT c_cache::check_file(long *bad)
+{
+	*bad = 1;
+	dword present = GetFileSize(file, 0);
+	dword size = count_all_blocks() * BLOCK;
+	if (present != size)
+		return client->file_set_size(file, size);
+	if (head->entries == g_online_cache_kinds[kind].entries && head->latest == g_online_cache_kinds[kind].latest
+		&& head->key_size == g_online_cache_kinds[kind].key_size && head->compared == g_online_cache_kinds[kind].compared
+		&& head->data_size == g_online_cache_kinds[kind].data_size)
+	{
+		for (dword i = 0; i < block_count; i++)
+		{
+			if (!is_signed(blocks, i))
+				return 0;
+		}
+		*bad = 0;
+	}
+	return 0;
+}
+
+// Starts to write head and table.
+// @retail 0x3c0452
+HRESULT c_client::cache_save(c_cache *cache, c_cache_task *task)
+{
+	if (cache->busy != 0)
+		return E_FAIL;
+	task->prepare(TASK_SAVE, 0, 0, 0, 1);
+	HRESULT result = task->start_save();
+	if (SUCCEEDED(result))
+		cache->busy = 1;
+	return result;
+}
+
+// Looks for a record. If its data need not be read it is complete then, and becomes the latest one.
+// @retail 0x3c048b
+HRESULT c_client::cache_find(c_cache *cache, s_query *query)
+{
+	HRESULT result = 0;
+	if (cache->busy != 0)
+		result = E_FAIL;
+	else
+	{
+		cache->busy = 1;
+		if (!cache->find_latest(1, query))
+			cache->find_key(1, query, 1);
+		if (query->found != 0 && query->pending == 0)
+			cache->set_latest(query->key, query->data);
+		cache->busy = 0;
+	}
+	return result;
+}
+
+// Looks for the next record behind the last one that was found.
+// @retail 0x3c04ed
+HRESULT c_client::cache_find_next(c_cache *cache, s_query *query)
+{
+	HRESULT result = 0;
+	if (cache->busy != 0)
+		result = E_FAIL;
+	else
+	{
+		cache->busy = 1;
+		cache->find_key(1, query, 0);
+		if (query->found != 0 && query->pending == 0)
+			cache->set_latest(query->key, query->data);
+		cache->busy = 0;
+	}
+	return result;
+}
+
+// Removes a record, in memory only.
+// @retail 0x3c0540
+HRESULT c_client::cache_remove(c_cache *cache, s_query *query)
+{
+	HRESULT result = 0;
+	if (cache->busy != 0)
+		result = E_FAIL;
+	else
+	{
+		cache->busy = 1;
+		long found = cache->find_latest(0, query);
+		if (found == 0)
+			found = cache->find_key(0, query, 1);
+		if (found != 0)
+			cache->remove_entry();
+		cache->busy = 0;
+	}
+	return result;
+}
+
+// Waits for the task if it still runs, then starts to write head and table and to close the file.
+// @retail 0x3c0596
+HRESULT c_client::cache_save_and_close(c_cache *cache, c_cache_task *task)
+{
+	if (cache->busy != 0)
+	{
+		while (task_continue(task) == 0)
+			;
+	}
+	task->prepare(TASK_SAVE_AND_CLOSE, 0, 0, 0, 1);
+	HRESULT result = task->start_save_and_close();
+	if (SUCCEEDED(result))
+		cache->busy = 1;
+	return result;
+}
+
+// @retail 0x3c05d9
+HRESULT c_cache_task::start_read()
+{
+	transfer = &cache->transfer;
+	HRESULT result = cache->read_data(query, transfer);
+	if (FAILED(result))
+	{
+		transfer = 0;
+		this->result = result;
+		state = STATE_DONE;
+	}
+	else
+		state = STATE_READING;
+	return result;
+}
+
+// Waits for the data, in two parts if they are longer than the buffer, and checks them. A damaged record is removed, a good one
+// becomes the latest.
+// @retail 0x3c060e
+HRESULT c_cache_task::run_read()
+{
+	HRESULT error = 0;
+	if (state != STATE_DONE)
+	{
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			if (FAILED(result))
+				state = STATE_DONE;
+			else
+			{
+				if (state == STATE_READING_REST)
+					state = STATE_DONE;
+				if (state == STATE_READING)
+				{
+					if (cache->range.last_block - cache->range.first_block >= BUFFER_BLOCKS)
+					{
+						error = check_read(0);
+						if (FAILED(error))
+							goto bad;
+						transfer = &cache->transfer;
+						error = cache->read_rest(query, transfer);
+						if (FAILED(error))
+							goto bad;
+						result = 0;
+						state = STATE_READING_REST;
+					}
+					else
+						state = STATE_DONE;
+				}
+				if (state == STATE_DONE)
+				{
+					error = check_read(1);
+					if (FAILED(error))
+						goto bad;
+					error = cache->unpack_data(query);
+					if (FAILED(error))
+					{
+bad:
+						cache->remove_entry();
+					}
+					else
+						cache->set_latest(query->key, query->data);
+				}
+				if (FAILED(error))
+				{
+					result = error;
+					state = STATE_DONE;
+				}
+			}
+		}
+		if (state == STATE_DONE)
+			release_cache();
+	}
+	return result;
+}
+
+// Makes the file empty and writes head and table.
+// @retail 0x3c06f6
+HRESULT c_cache_task::start_format()
+{
+	cache->format();
+	transfer = &cache->transfer;
+	HRESULT result = cache->write_blocks(cache->block_count, transfer);
+	if (FAILED(result))
+	{
+		transfer = 0;
+		state = STATE_DONE;
+		this->result = result;
+	}
+	else
+		state = STATE_WRITING;
+	return result;
+}
+
+// Makes the record the latest and writes the blocks in front of the table.
+// @retail 0x3c077d
+HRESULT c_cache_task::start_write_latest()
+{
+	cache->set_latest(key, data);
+	transfer = &cache->transfer;
+	HRESULT result = cache->write_blocks(cache->count_blocks(cache->table), transfer);
+	if (FAILED(result))
+	{
+		transfer = 0;
+		this->result = result;
+		state = STATE_DONE;
+	}
+	else
+		state = STATE_WRITING;
+	return result;
+}
+
+// @retail 0x3c0813
+HRESULT c_cache_task::start_write_key()
+{
+	transfer = &cache->transfer;
+	HRESULT result = cache->write_key(key, transfer);
+	if (FAILED(result))
+	{
+		transfer = 0;
+		this->result = result;
+		state = STATE_DONE;
+	}
+	else
+		state = STATE_WRITING;
+	return result;
+}
+
+// Starts to read the data of the record that cache_find has found.
+// @retail 0x3c0936
+HRESULT c_client::cache_read(c_cache *cache, c_cache_task *task, s_query *query)
+{
+	if (cache->busy != 0)
+		return E_FAIL;
+	task->prepare(TASK_READ, 0, 0, query, 1);
+	HRESULT result = task->start_read();
+	if (SUCCEEDED(result))
+		cache->busy = 1;
+	return result;
+}
+
+// Starts to write a record as the latest one.
+// @retail 0x3c0971
+HRESULT c_client::cache_write_latest(c_cache *cache, c_cache_task *task, void *key, void *data)
+{
+	task->prepare(TASK_WRITE_LATEST, key, data, 0, 1);
+	return task->start_write_latest();
+}
+
+// Starts to write the entry of the table.
+// @retail 0x3c0990
+HRESULT c_client::cache_write_key(c_cache *cache, c_cache_task *task, void *key)
+{
+	task->prepare(TASK_WRITE_KEY, key, 0, 0, 1);
+	return task->start_write_key();
+}
+
+// Opens the file and starts to read its head. A new file gets its size and an empty head.
+// @retail 0x3c09ad
+HRESULT c_cache_task::start_open()
+{
+	HRESULT result = cache->open_file();
+	if (FAILED(result))
+		goto failed;
+	if (GetLastError() == ERROR_ALREADY_EXISTS)
+	{
+		transfer = &cache->transfer;
+		result = cache->read_head(transfer);
+		if (SUCCEEDED(result))
+		{
+			state = STATE_READING;
+			goto done;
+		}
+	}
+	result = cache->set_file_size();
+	if (FAILED(result))
+		goto failed;
+	prepare(TASK_FORMAT, 0, 0, 0, 1);
+	result = start_format();
+done:
+	if (FAILED(result))
+	{
+failed:
+		state = STATE_DONE;
+		this->result = result;
+	}
+	if (state == STATE_DONE)
+		transfer = 0;
+	return result;
+}
+
+// Waits for the head and checks it; a bad file is made empty.
+// @retail 0x3c0a56
+HRESULT c_cache_task::run_open()
+{
+	if (state == STATE_DONE)
+	{
+		cache->busy = 0;
+		return result;
+	}
+	result = client->task_continue(transfer);
+	if (result != 0)
+	{
+		state = STATE_DONE;
+		if (SUCCEEDED(result))
+		{
+			long bad = 0;
+			if (FAILED(check_size(cache->block_count * BLOCK)) || FAILED(cache->check_file(&bad)) || bad != 0)
+			{
+				transfer = 0;
+				prepare(TASK_FORMAT, 0, 0, 0, 1);
+				start_format();
+			}
+		}
+	}
+	if (state == STATE_DONE)
+	{
+		release_cache();
+		if (FAILED(result) && cache != 0)
+		{
+			cache->close();
+			cache = 0;
+		}
+	}
+	return result;
+}
+
+// Goes on with a record: after the data comes its entry in the table, then the latest entry.
+// @retail 0x3c0af3
+HRESULT c_cache_task::run_store()
+{
+	HRESULT error = 0;
+	if (state == STATE_DONE)
+	{
+		cache->busy = 0;
+		return result;
+	}
+	result = client->task_continue(transfer);
+	if (result != 0 && SUCCEEDED(result))
+	{
+		transfer = 0;
+		if (state == STATE_STORING_DATA)
+		{
+			if (save == 1)
+			{
+				transfer = (s_transfer *)&cache->task;
+				error = client->cache_write_key(cache, &cache->task, key);
+				if (SUCCEEDED(error))
+				{
+					result = 0;
+					state = STATE_STORING_KEY;
+				}
+			}
+			else
+			{
+				cache->enter_key(key);
+				cache->set_latest(key, data);
+				result = ONLINE_DONE;
+				state = STATE_DONE;
+			}
+		}
+		else if (state == STATE_STORING_KEY)
+		{
+			if (g_online_cache_kinds[cache->kind].latest != 0)
+			{
+				transfer = (s_transfer *)&cache->task;
+				error = client->cache_write_latest(cache, &cache->task, key, data);
+				if (SUCCEEDED(error))
+				{
+					result = 0;
+					state = STATE_STORING_LATEST;
+				}
+			}
+			else                      // twice only for the compiler: one condition for both gives other registers
+				state = STATE_DONE;
+		}
+		else
+			state = STATE_DONE;
+		if (FAILED(error))
+		{
+			result = error;
+			state = STATE_DONE;
+		}
+	}
+	if (state == STATE_DONE)
+		release_cache();
+	return result;
+}
+
+// Writes a piece of the data. If it does not fill its blocks they are read first.
+// @retail 0x3c0be2
+HRESULT c_cache_task::start_part(c_range *part)
+{
+	HRESULT result;
+	if (part->first_offset == 0 && part->last_offset == CONTENT - 1)
+	{
+		result = cache->write_part(part, (const byte **)&data, transfer);
+		state = STATE_WRITING;
+	}
+	else
+	{
+		result = cache->read_part(part, transfer);
+		state = STATE_READING;
+	}
+	return result;
+}
+
+// @retail 0x3c0c28
+HRESULT c_cache_task::start_write_data()
+{
+	c_range part;
+	cache->get_part(&part);
+	cache->first_write = 1;
+	transfer = &cache->transfer;
+	HRESULT result = start_part(&part);
+	if (FAILED(result))
+	{
+		this->result = result;
+		state = STATE_DONE;
+		transfer = 0;
+	}
+	return result;
+}
+
+// Writes the data piece by piece.
+// @retail 0x3c0c8b
+HRESULT c_cache_task::run_write_data()
+{
+	c_range part;
+	if (state != STATE_DONE)
+	{
+		cache->get_part(&part);
+		result = client->task_continue(transfer);
+		if (result != 0)
+		{
+			if (FAILED(result))
+				state = STATE_DONE;
+			else
+			{
+				HRESULT error = check_size((part.last_block - part.first_block + 1) * BLOCK);
+				if (SUCCEEDED(error))
+				{
+					transfer = 0;
+					if (state == STATE_READING)
+					{
+						transfer = &cache->transfer;
+						error = cache->write_part(&part, (const byte **)&data, transfer);
+						if (SUCCEEDED(error))
+						{
+							result = 0;
+							state = STATE_WRITING;
+						}
+					}
+					else if (cache->next_part())
+					{
+						cache->get_part(&part);
+						transfer = &cache->transfer;
+						error = start_part(&part);
+						if (SUCCEEDED(error))
+							result = 0;
+					}
+					else
+						state = STATE_DONE;
+				}
+				if (FAILED(error))
+				{
+					result = error;
+					state = STATE_DONE;
+				}
+			}
+		}
+		if (state == STATE_DONE)
+			transfer = 0;
+	}
+	return result;
+}
+
+// Run of all tasks of the cache files.
+// @retail 0x3c0d98
+HRESULT c_client::cache_task_run(c_cache_task *task)
+{
+	HRESULT result = 0;
+	switch (task->kind)
+	{
+	case TASK_OPEN: result = task->run_open(); break;
+	case TASK_STORE: result = task->run_store(); break;
+	case TASK_SAVE: result = task->run_save(); break;
+	case TASK_READ: result = task->run_read(); break;
+	case TASK_FORMAT: result = task->run_format(); break;
+	case TASK_SAVE_AND_CLOSE: result = task->run_save_and_close(); break;
+	case TASK_WRITE_DATA: result = task->run_write_data(); break;
+	case TASK_WRITE_KEY: result = task->run_write_key(); break;
+	case TASK_WRITE_LATEST: result = task->run_write_latest(); break;
+	}
+	return result;
+}
+
+// Starts to write the data of a record.
+// @retail 0x3c0e11
+HRESULT c_client::cache_write_data(c_cache *cache, c_cache_task *task, void *data)
+{
+	task->prepare(TASK_WRITE_DATA, 0, data, 0, 1);
+	cache->find_data_place();
+	return task->start_write_data();
+}
+
+// Fills in a task.
+// @retail 0x3c0e3b
+void c_cache_task::init_cache_task(c_cache *cache, void *event, c_client *client)
+{
+	memset(this, 0, sizeof(*this));
+	this->cache = cache;
+	this->client = client;
+	client->task_init(this);
+	run = &c_client::cache_task_run;
+	cleanup = &c_client::cache_task_free;
+	this->event = event;
+}
+
+// Looks for the place of the record and starts with its data, or with its entry in the table if there are none. If it need not
+// be saved now it is done at once.
+// @retail 0x3c0e75
+HRESULT c_cache_task::start_store()
+{
+	HRESULT error = 0;
+	s_query query;
+	memset(&query, 0, sizeof(query));
+	query.key = key;
+	memset(&cache->range, 0, sizeof(cache->range));
+	if (!cache->find_latest(0, &query))
+		cache->find_key(0, &query, 1);
+	transfer = (s_transfer *)&cache->task;
+	if (g_online_cache_kinds[cache->kind].data_size != 0)
+	{
+		error = client->cache_write_data(cache, &cache->task, data);
+		state = STATE_STORING_DATA;
+	}
+	else if (save == 1)
+	{
+		error = client->cache_write_key(cache, &cache->task, key);
+		state = STATE_STORING_KEY;
+	}
+	else
+	{
+		cache->enter_key(key);
+		cache->set_latest(key, data);
+		result = ONLINE_DONE;
+		state = STATE_DONE;
+		if (cache->event != 0)
+			function_2d61cb(cache->event);
+	}
+	if (FAILED(error))
+	{
+		result = error;
+		state = STATE_DONE;
+	}
+	if (state == STATE_DONE)
+		transfer = 0;
+	return error;
+}
+
+// Opens the cache file of a kind; the task that comes back has to run until the head is read.
+// @retail 0x3c0ff8
+HRESULT c_client::cache_open(dword kind, long (__stdcall *compare)(const void *, const void *), void *event, long pooled, c_cache **out, c_cache_task **out_task)
+{
+	HRESULT result;
+	c_cache_task *task = 0;
+	*out = 0;
+	*out_task = 0;
+	c_cache *cache = (c_cache *)(pooled != 0 ? heap_allocate_cleared(sizeof(c_cache), TAG_CACHE) : memory_allocate_cleared(sizeof(c_cache), TAG_CACHE));
+	caches[kind] = cache;
+	if (cache == 0)
+		result = E_OUTOFMEMORY;
+	else
+	{
+		cache->pooled = pooled;
+		result = cache->init_cache(kind, compare, event, this);
+		if (FAILED(result))
+			goto done;
+		task = (c_cache_task *)(pooled != 0 ? heap_allocate(sizeof(c_cache_task), TAG_TASK) : memory_allocate(sizeof(c_cache_task), TAG_TASK));
+		if (task == 0)
+		{
+			result = E_OUTOFMEMORY;
+			goto done;
+		}
+		task->init_cache_task(cache, event, this);
+		task->pooled = pooled;
+		cache->open_task = task;
+		result = task->start_open();
+done:
+		if (FAILED(result))
+		{
+			cache->close();
+			if (task != 0)
+			{
+				if (pooled != 0)
+					heap_free(task);
+				else
+					memory_free(task, TAG_TASK);
+			}
+		}
+		else
+		{
+			cache->busy = 1;
+			*out_task = task;
+			*out = cache;
+		}
+	}
+	return result;
+}
+
+// Starts to store a record. On wish the entry in the table stays in memory until cache_save.
+// @retail 0x3c10f5
+HRESULT c_client::cache_store(c_cache *cache, c_cache_task *task, void *key, void *data, long save)
+{
+	if (cache->busy != 0)
+		return E_FAIL;
+	task->prepare(TASK_STORE, key, data, 0, save);
+	HRESULT result = task->start_store();
+	if (SUCCEEDED(result))
+		cache->busy = 1;
+	return result;
+}

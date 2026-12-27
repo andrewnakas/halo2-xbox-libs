@@ -1,7 +1,0 @@
-cache_file.cpp: 3bec86-3bf5a5 3bf94e-3c03e8 3c0848 3c0864 3c0f67 | Cache files on the disk: ranges, blocks with signatures, marks, the table of keys and the latest entry.
-cache_tasks.cpp: 3bf5de-3bf91d 3c0452-3c0813 3c0936-3c0e75 3c0ff8-3c10f5 | Cache files: the tasks that open, read, store, save and close, and the entries for the rest of the library.
-web_request_head.cpp: 3c1133-3c1515 3c17a8-3c1b68 | Web requests: text of the head, dates, links, and reading the head of an answer.
-web_request_frame.cpp: 3c164b 3c1756 3c1d7f-3c2032 | Web requests: how often a method may be called, the steps with their time-out, connecting, the end.
-online_transfer.cpp: 3c205d-3c210d 3c2128-3c2507 | Memory from the title or the library's own heap, and asynchronous transfers of files and sockets.
-kerberos.cpp: 3c2559-3c34b5 3c3558 3c3852-3c3aff 3c486f 3c4956 | Tickets: times, names, checksums, encryption, coding, and the items of a request. One source with the next file.
-kerberos_requests.cpp: 3c36e6 3c3d33-3c43f3 3c4ad8 3c4e48 | Tickets: the requests, and reading the answers.

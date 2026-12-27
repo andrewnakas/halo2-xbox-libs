@@ -1,0 +1,799 @@
+// Online library: the coder behind the logon messages: encoders and decoders with their buffers, errors and memory, and the calls that
+// code a whole message.
+// @flags /O1 /Oi
+#include "xonline_asn1.h"
+
+// rules of coding
+#define RULES_PACKED 3                        // 1 aligned, 2 unaligned
+#define RULES_TAGGED 0x700                    // 0x100 BER, 0x200 CER, 0x400 DER
+
+typedef long (__stdcall *write_type)(s_encoder *, const void *value);
+typedef long (__stdcall *write_tagged)(s_encoder *, dword tag, const void *value);
+typedef long (__stdcall *read_type)(s_decoder *, void *value);
+typedef long (__stdcall *read_tagged)(s_decoder *, dword tag, void *value);
+
+extern const dword g_asn1_largest_depth, g_asn1_largest_message;                      // how deep decoders may stand in each other, and the largest message
+
+__forceinline byte *allocate(s_arena *arena, dword size)
+{
+	byte *result = arena->next;
+	arena->next += (size + 3) & ~3;
+	if (arena->next > arena->end)
+	{
+		arena->next = result;
+		result = 0;
+	}
+	return result;
+}
+
+__forceinline byte *copy_to_new(s_arena *arena, const byte *old, dword size)
+{
+	byte **next = &arena->next;
+	byte *result = *next;
+	dword rounded = (size + 3) & ~3;
+	*next += rounded;
+	if (*next > arena->end)
+	{
+		*next = result;
+		result = 0;
+	}
+	else
+		memcpy(result, old, rounded);
+	return result;
+}
+
+__forceinline byte *grow(s_arena *arena, byte *old, dword old_size, dword size)
+{
+	old_size = (old_size + 3) & ~3;
+	byte *next = arena->next;
+	if (next == old + old_size)
+	{
+		size = (size + 3) & ~3;
+		arena->next += size - old_size;
+		if (arena->next > arena->end)
+		{
+			arena->next = next;
+			return 0;
+		}
+		return old;
+	}
+	byte *result = arena->next;
+	size = (size + 3) & ~3;
+	arena->next += size;
+	if (arena->next > arena->end)
+	{
+		arena->next = result;
+		result = 0;
+	}
+	else
+		memcpy(result, old, size);
+	return result;
+}
+
+// Goes to the next whole byte.
+// @retail 0x3c9fe2
+void __stdcall asn1_decoder_align(s_decoder *decoder)
+{
+	if (decoder->bit != 0)
+	{
+		decoder->bit = 0;
+		decoder->at++;
+	}
+}
+
+// Goes to the next whole byte.
+// @retail 0x3c9ff6
+void __stdcall asn1_encoder_align(s_encoder *encoder)
+{
+	if (encoder->bit != 0)
+	{
+		encoder->at++;
+		encoder->bit = 0;
+	}
+}
+
+// Takes an encoder off its parent. Its memory belongs to the arena and is not freed.
+// @retail 0x3ca00a
+void __stdcall asn1_encoder_detach(s_encoder *encoder)
+{
+	if (encoder != 0)
+	{
+		s_encoder *parent = encoder->parent;
+		if (encoder != parent)
+			parent->child = 0;
+	}
+}
+
+// The same, after one more check for 0.
+// @retail 0x3ca020
+void __stdcall asn1_encoder_close(s_encoder *encoder)
+{
+	if (encoder != 0)
+		asn1_encoder_detach(encoder);
+}
+
+// Takes a decoder off its parent. Its memory belongs to the arena and is not freed.
+// @retail 0x3ca02f
+void __stdcall asn1_decoder_detach(s_decoder *decoder)
+{
+	if (decoder != 0)
+	{
+		s_decoder *parent = decoder->parent;
+		if (decoder != parent)
+			parent->child = 0;
+	}
+}
+
+// Calls the function of a type that releases a decoded value, if the type has one.
+// @retail 0x3ca045
+void __stdcall asn1_release_value(s_decoder *decoder, void *value, dword type)
+{
+	if (decoder != 0 && value != 0 && type != -1)
+	{
+		s_asn_module *module = decoder->module;
+		if (type < module->count)
+		{
+			release_type release = module->release[type];
+			if (release != 0)
+				release(value);
+		}
+	}
+}
+
+// Fills in the description of a set of messages. The version is not used; the tables are entered only for rules that are known.
+// @retail 0x3ca078
+void __stdcall asn1_init_module(s_asn_module *module, dword, dword rules, dword flags, dword count, const void *const *write, const void *const *read, const release_type *release, const dword *sizes, dword name)
+{
+	module->name = name;
+	module->rules = rules;
+	module->flags = flags;
+	module->count = count;
+	module->release = release;
+	module->sizes = sizes;
+	if ((rules & RULES_PACKED) || (rules & RULES_TAGGED))
+	{
+		module->write = write;
+		module->read = read;
+	}
+}
+
+// How many bytes a value needs: one more for each limit that it reaches.
+// @retail 0x3ca0bb
+dword __stdcall asn1_count_bytes(dword value, const dword *limits, dword count)
+{
+	for (dword i = 0; i < count; i++)
+		if (value < limits[i])
+			return i + 1;
+	return count + 1;
+}
+
+// Writes a length of the given number of bytes: up to 127 as one byte, else their number and then the length.
+// @retail 0x3ca0df
+void __stdcall asn1_put_length(s_encoder *encoder, dword length, dword bytes)
+{
+	if (bytes > 1)
+	{
+		*encoder->at = (byte)bytes + 0x7f;
+		encoder->at++;
+	}
+	switch (bytes)
+	{
+	case 5:
+		*encoder->at = (byte)(length >> 24);
+		encoder->at++;
+	case 4:
+		*encoder->at = (byte)(length >> 16);
+		encoder->at++;
+	case 3:
+		*encoder->at = (byte)(length >> 8);
+		encoder->at++;
+	default:
+		*encoder->at = (byte)length;
+		encoder->at++;
+	}
+}
+
+// Copies bits between any two positions; bit 0 is the highest of a byte.
+// @retail 0x3ca13c
+void __stdcall asn1_copy_bits(byte *to, dword to_bit, const byte *from, dword from_bit, dword count)
+{
+	if (count == 0)
+		return;
+	if (to_bit >= 8)
+	{
+		to += to_bit >> 3;
+		to_bit &= 7;
+	}
+	if (from_bit >= 8)
+	{
+		from += from_bit >> 3;
+		from_bit &= 7;
+	}
+	if (to_bit != 0)
+	{
+		dword left = 8 - to_bit;
+		if (count >= left)
+		{
+			if (from_bit < to_bit)
+			{
+				*to |= (*from >> (to_bit - from_bit)) & g_asn1_last_bits[left];
+				to++;
+				count -= left;
+				from_bit += left;
+			}
+			else if (from_bit == to_bit)
+			{
+				*to |= *from & g_asn1_last_bits[left];
+				from++;
+				to++;
+				count -= left;
+				from_bit = 0;
+			}
+			else
+			{
+				*to |= ((*from & g_asn1_last_bits[8 - from_bit]) << (from_bit - to_bit)) | (from[1] >> (8 - (from_bit - to_bit)));
+				from++;
+				to++;
+				from_bit -= to_bit;
+				count -= left;
+			}
+		}
+		else
+		{
+			if (from_bit <= to_bit)
+				*to |= ((*from >> (8 - count - from_bit)) & g_asn1_last_bits[count]) << (left - count);
+			else
+			{
+				*to |= (*from & g_asn1_last_bits[8 - from_bit]) << (from_bit - to_bit);
+				if (count > 8 - from_bit)
+					*to |= (from[1] >> (16 - count - from_bit)) << (left - count);
+			}
+			return;
+		}
+	}
+	if (count >= 8)
+	{
+		if (from_bit == 0)
+		{
+			dword bytes = count >> 3;
+			memcpy(to, from, bytes);
+			to += bytes;
+			from += bytes;
+			count &= 7;
+		}
+		else
+		{
+			dword shift = 8 - from_bit;
+			do
+			{
+				*to = (*from << from_bit) | (from[1] >> shift);
+				to++;
+				from++;
+				count -= 8;
+			} while (count >= 8);
+		}
+	}
+	if (count != 0)
+	{
+		*to = (*from << from_bit) & g_asn1_first_bits[count];
+		if (count + from_bit > 8)
+			*to |= (from[1] & g_asn1_first_bits[count + from_bit - 8]) >> (8 - from_bit);
+	}
+}
+
+// Sets the error of an encoder and of all its parents, and returns it.
+// @retail 0x3ca33c
+long __stdcall asn1_encoder_set_error(s_encoder *encoder, long error)
+{
+	for (; encoder != 0; encoder = encoder->parent)
+	{
+		encoder->error = error;
+		if (encoder == encoder->parent)
+			break;
+	}
+	return error;
+}
+
+// Sets the error of a decoder and of all its parents, and returns it.
+// @retail 0x3ca359
+long __stdcall asn1_decoder_set_error(s_decoder *decoder, long error)
+{
+	for (; decoder != 0; decoder = decoder->parent)
+	{
+		decoder->error = error;
+		if (decoder == decoder->parent)
+			break;
+	}
+	return error;
+}
+
+// True if that many bits are left; else sets the error. For the packed rules.
+// @retail 0x3ca718
+long __stdcall asn1_has_bits(s_decoder *decoder, dword bits)
+{
+	if ((((__int64)decoder->at - (__int64)decoder->buffer) * 8 + decoder->bit + bits) >> 32 != 0)
+	{
+		asn1_decoder_set_error(decoder, ASN1_ERR_LARGE);
+		return 0;
+	}
+	if ((decoder->at - decoder->buffer) * 8 + decoder->bit + bits <= decoder->size * 8)
+		return 1;
+	asn1_decoder_set_error(decoder, ASN1_ERR_EOD);
+	return 0;
+}
+
+// The end of a message of the packed rules, which has at least one byte. Warns if data are left.
+// @retail 0x3ca784
+long __stdcall asn1_finish_packed_decoding(s_decoder *decoder)
+{
+	asn1_decoder_align(decoder);
+	if (decoder->buffer == decoder->at)
+	{
+		if (!asn1_has_bits(decoder, 8))
+			return 0;
+		if (*decoder->at == 0)
+			decoder->at++;
+		else
+		{
+			asn1_decoder_set_error(decoder, ASN1_ERR_CORRUPT);
+			return 0;
+		}
+	}
+	decoder->length = decoder->at - decoder->buffer;
+	if (decoder->length < decoder->size)
+		asn1_decoder_set_error(decoder, ASN1_WRN_NOEOD);
+	return 1;
+}
+
+// Makes sure that so many bytes are free in the buffer: makes it, or makes it larger if it is not the caller's. Then it may
+// move.
+// @retail 0x3ca7de
+long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
+{
+	if (bytes != 0)
+	{
+		byte *old = encoder->buffer;
+		if (old != 0)
+		{
+			if (encoder->size - (encoder->bit != 0) - (dword)encoder->at + (dword)old >= bytes)
+				return 1;
+			if (encoder->flags & CODER_SET_BUFFER)
+			{
+				asn1_encoder_set_error(encoder, ASN1_ERR_OVERFLOW);
+				return 0;
+			}
+			dword old_size = encoder->size;
+			if (encoder->rules & RULES_PACKED)
+				encoder->size = encoder->size + (bytes > 0x80 ? bytes : 0x80);
+			else
+				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < 0x100 ? (bytes > old_size ? bytes : old_size) : 0x100);
+			encoder->buffer = grow(encoder->arena, old, old_size, encoder->size);
+			if (encoder->buffer != 0)
+			{
+				encoder->at += encoder->buffer - old;
+				return 1;
+			}
+		}
+		else
+		{
+			dword reserved = encoder->reserved;
+			encoder->size = bytes + reserved > 0x80 ? bytes + reserved : 0x80;
+			encoder->buffer = allocate(encoder->arena, encoder->size);
+			if (encoder->buffer != 0)
+			{
+				encoder->at = encoder->buffer + encoder->reserved;
+				return 1;
+			}
+			encoder->at = 0;
+		}
+		asn1_encoder_set_error(encoder, ASN1_ERR_MEMORY);
+		return 0;
+	}
+	return 1;
+}
+
+// Makes a decoder in an arena, alone or as the child of another. Data of more than 2000 bytes are refused.
+// @retail 0x3ca92b
+long __stdcall asn1_decoder_create(s_arena *arena, s_asn_module *module, s_decoder **out, byte *data, dword size, s_decoder *parent)
+{
+	if ((parent != 0 && parent->depth > g_asn1_largest_depth) || (data != 0 && size > g_asn1_largest_message))
+		return ASN1_ERR_LARGE;
+	if (module != 0 && out != 0)
+	{
+		*out = 0;
+		s_decoder *decoder = (s_decoder *)allocate(arena, sizeof(s_decoder));
+		if (decoder != 0)
+		{
+			memset(decoder, 0, sizeof(*decoder));
+			decoder->error = 0;
+			decoder->arena = arena;
+			decoder->magic = 'DCED';
+			decoder->flags = module->flags;
+			decoder->module = module;
+			if (data != 0)
+			{
+				decoder->flags |= CODER_SET_BUFFER;
+				decoder->at = data;
+				decoder->buffer = data;
+				decoder->size = size;
+			}
+			if (parent != 0)
+			{
+				decoder->parent = parent;
+				decoder->rules = parent->rules;
+				decoder->depth = parent->depth + 1;
+			}
+			else
+			{
+				decoder->parent = decoder;
+				decoder->rules = module->rules;
+			}
+			if (parent != 0)
+				parent->child = decoder;
+			*out = decoder;
+			return 0;
+		}
+		return ASN1_ERR_MEMORY;
+	}
+	return ASN1_ERR_BADARGS;
+}
+
+// The end of a message: notes how much was read, and warns if data are left.
+// @retail 0x3caa0b
+long __stdcall asn1_finish_decoding(s_decoder *decoder)
+{
+	decoder->length = decoder->at - decoder->buffer;
+	if (decoder->length < decoder->size)
+		asn1_decoder_set_error(decoder, ASN1_WRN_NOEOD);
+	return 1;
+}
+
+// True if that many bytes are left; else sets the error.
+// @retail 0x3caa2e
+long __stdcall asn1_has_bytes(s_decoder *decoder, dword bytes)
+{
+	if (decoder->at + bytes >= decoder->at && decoder->at + bytes <= decoder->buffer + decoder->size)
+		return 1;
+	asn1_decoder_set_error(decoder, ASN1_ERR_EOD);
+	return 0;
+}
+
+// Memory for a decoded value: from the arena, or from a block of fixed size if the decoder has one.
+// @retail 0x3caeed
+void *__stdcall asn1_decoder_allocate(s_decoder *decoder, dword size)
+{
+	byte *result = 0;
+	dword wanted = size;
+	size = (size + 3) & ~3;
+	decoder->total += size;
+	if (decoder->fixed)
+	{
+		if (decoder->fixed_left >= size)
+		{
+			result = decoder->fixed_next;
+			decoder->fixed_next += size;
+			decoder->fixed_left -= size;
+		}
+	}
+	else
+		result = wanted > size ? 0 : allocate(decoder->arena, size);
+	if (result == 0)
+		asn1_decoder_set_error(decoder, ASN1_ERR_MEMORY);
+	return result;
+}
+
+// A larger piece of memory with the old contents. The old one is not given back; with a fixed block it always fails.
+// @retail 0x3caf58
+void *__stdcall asn1_decoder_reallocate(s_decoder *decoder, void *old, dword size)
+{
+	void *result = 0;
+	dword wanted = size;
+	size = (size + 3) & ~3;
+	decoder->total += size;
+	if (decoder->fixed)
+	{
+		if (old == 0)
+			result = asn1_decoder_allocate(decoder, wanted);
+	}
+	else if (wanted <= size)
+	{
+		if (old != 0)
+			result = copy_to_new(decoder->arena, (byte *)old, size);
+		else
+			result = allocate(decoder->arena, size);
+	}
+	if (result == 0)
+		asn1_decoder_set_error(decoder, ASN1_ERR_MEMORY);
+	return result;
+}
+
+// The end of a message of the packed rules: whole bytes, and at least one.
+// @retail 0x3caff1
+long __stdcall asn1_finish_packed_encoding(s_encoder *encoder)
+{
+	asn1_encoder_align(encoder);
+	if (encoder->buffer != 0)
+	{
+		if (encoder->buffer == encoder->at)
+		{
+			*encoder->at = 0;
+			encoder->at++;
+		}
+		encoder->length = encoder->at - encoder->buffer;
+		return 1;
+	}
+	return asn1_encoder_reserve(encoder, 1);
+}
+
+// Makes an encoder in an arena, alone or as the child of another.
+// @retail 0x3cb028
+long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encoder **out, byte *data, dword size, s_encoder *parent)
+{
+	if (module != 0 && out != 0)
+	{
+		*out = 0;
+		s_encoder *encoder = (s_encoder *)allocate(arena, sizeof(s_encoder));
+		if (encoder != 0)
+		{
+			memset(encoder, 0, sizeof(*encoder));
+			encoder->error = 0;
+			encoder->arena = arena;
+			encoder->magic = 'DCNE';
+			encoder->flags = module->flags;
+			encoder->module = module;
+			if (data != 0 && size != 0)
+			{
+				encoder->flags |= CODER_SET_BUFFER;
+				encoder->buffer = data;
+				encoder->at = data;
+				encoder->size = size;
+			}
+			if (parent != 0)
+			{
+				encoder->parent = parent;
+				encoder->rules = parent->rules;
+			}
+			else
+			{
+				encoder->parent = encoder;
+				encoder->rules = module->rules;
+			}
+			if (!(encoder->flags & CODER_SET_BUFFER) && parent != 0)
+			{
+				if (encoder->rules & RULES_PACKED)
+					;
+				else if (encoder->rules & RULES_TAGGED)
+					;
+				else
+					return ASN1_ERR_RULE;
+				if (!asn1_encoder_reserve(encoder, 1))
+					return ASN1_ERR_MEMORY;
+				*encoder->buffer = 0;
+			}
+			if (parent != 0)
+				parent->child = encoder;
+			*out = encoder;
+			return 0;
+		}
+		return ASN1_ERR_MEMORY;
+	}
+	return ASN1_ERR_BADARGS;
+}
+
+// Decodes a message of the given type into new memory. After an error the inner decoders are taken off and no value is
+// returned.
+// @retail 0x3cb105
+long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword flags, byte *data, dword size)
+{
+	long result;
+	if (decoder != 0 && value != 0)
+	{
+		asn1_decoder_set_error(decoder, 0);
+		*value = 0;
+		if (flags & CODER_SET_BUFFER)
+		{
+			if (data == 0 || size == 0)
+			{
+				result = asn1_decoder_set_error(decoder, ASN1_ERR_BADARGS);
+				goto done;
+			}
+			decoder->buffer = data;
+			decoder->size = size;
+			decoder->at = data;
+			decoder->length = 0;
+			decoder->bit = 0;
+		}
+		else if ((flags & CODER_FROM_START) || !((decoder->flags | flags) & CODER_APPEND))
+		{
+			decoder->at = decoder->buffer;
+			decoder->length = 0;
+			decoder->bit = 0;
+		}
+		if (decoder->size > g_asn1_largest_message)
+		{
+			result = asn1_decoder_set_error(decoder, ASN1_ERR_LARGE);
+			goto done;
+		}
+		if (type < decoder->module->count)
+		{
+			decoder->total = 0;
+			if (decoder->fixed_memory == 0 || decoder->fixed_size == 0)
+				decoder->fixed = 0;
+			dword bytes = decoder->module->sizes[type];
+			*value = asn1_decoder_allocate(decoder, bytes);
+			if (*value != 0)
+			{
+				if (decoder->rules & RULES_PACKED)
+				{
+					read_type read = (read_type)decoder->module->read[type];
+					if (read == 0)
+					{
+						result = asn1_decoder_set_error(decoder, ASN1_ERR_BADPDU);
+						goto done;
+					}
+					if (read(decoder, *value))
+						asn1_finish_packed_decoding(decoder);
+					else if (decoder->parent->error >= 0)
+						asn1_decoder_set_error(decoder, ASN1_ERR_CORRUPT);
+				}
+				else if (decoder->rules & RULES_TAGGED)
+				{
+					read_tagged read = (read_tagged)decoder->module->read[type];
+					if (read == 0)
+					{
+						result = asn1_decoder_set_error(decoder, ASN1_ERR_BADPDU);
+						goto done;
+					}
+					if (read(decoder, 0, *value))
+						asn1_finish_decoding(decoder);
+					else if (decoder->parent->error >= 0)
+						asn1_decoder_set_error(decoder, ASN1_ERR_CORRUPT);
+				}
+				else
+				{
+					result = asn1_decoder_set_error(decoder, ASN1_ERR_RULE);
+					goto done;
+				}
+				if (decoder->parent->error < 0)
+				{
+					s_decoder *child = decoder->child;
+					while (child != 0)
+					{
+						s_decoder *next = child->child;
+						child->parent = child;
+						asn1_decoder_detach(child);
+						child = next;
+					}
+					decoder->child = 0;
+				}
+				result = decoder->parent->error;
+			}
+			else
+			{
+				result = ASN1_ERR_MEMORY;
+				goto done;
+			}
+		}
+		else
+		{
+			result = asn1_decoder_set_error(decoder, ASN1_ERR_BADPDU);
+			goto done;
+		}
+	}
+	else
+		result = ASN1_ERR_BADARGS;
+done:
+	if (result < 0 && value != 0)
+	{
+		asn1_release_value(decoder, *value, type);
+		*value = 0;
+	}
+	return result;
+}
+
+// The end of a message: notes its length, at least one byte.
+// @retail 0x3cb7ca
+long __stdcall asn1_finish_encoding(s_encoder *encoder)
+{
+	if (encoder->buffer != 0)
+	{
+		if (encoder->buffer == encoder->at)
+		{
+			*encoder->at = 0;
+			encoder->at++;
+		}
+		encoder->length = encoder->at - encoder->buffer;
+		return 1;
+	}
+	return asn1_encoder_reserve(encoder, 1);
+}
+
+// Memory for a decoded value, for the functions of the types.
+// @retail 0x3cbc2d
+void *__stdcall asn1_allocate(s_decoder *decoder, dword size)
+{
+	return asn1_decoder_allocate(decoder, size);
+}
+
+// Encodes a value of the given type into the caller's buffer or a new one.
+// @retail 0x3cbc32
+long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dword flags, byte *data, dword size)
+{
+	if (encoder != 0)
+	{
+		asn1_encoder_set_error(encoder, 0);
+		if (flags & CODER_SET_BUFFER)
+		{
+			encoder->flags |= CODER_SET_BUFFER;
+			encoder->buffer = data;
+			encoder->at = data;
+			encoder->size = size;
+			encoder->length = 0;
+			encoder->bit = 0;
+		}
+		else if ((encoder->flags | flags) & CODER_OWN_BUFFER)
+		{
+			encoder->flags &= ~CODER_SET_BUFFER;
+			encoder->buffer = 0;
+			encoder->at = 0;
+			encoder->size = 0;
+			encoder->length = 0;
+			encoder->bit = 0;
+		}
+		else if ((flags & CODER_FROM_START) || !((encoder->flags | flags) & CODER_APPEND))
+		{
+			encoder->at = encoder->buffer;
+			encoder->length = 0;
+			encoder->bit = 0;
+		}
+		if (type < encoder->module->count)
+		{
+			if (encoder->rules & RULES_PACKED)
+			{
+				write_type write = (write_type)encoder->module->write[type];
+				if (write == 0)
+					goto bad_type;
+				if (write(encoder, value))
+					asn1_finish_packed_encoding(encoder);
+				else if (encoder->parent->error >= 0)
+					asn1_encoder_set_error(encoder, ASN1_ERR_CORRUPT);
+			}
+			else if (encoder->rules & RULES_TAGGED)
+			{
+				write_tagged write = (write_tagged)encoder->module->write[type];
+				if (write == 0)
+					goto bad_type;
+				if (write(encoder, 0, value))
+					asn1_finish_encoding(encoder);
+				else if (encoder->parent->error >= 0)
+					asn1_encoder_set_error(encoder, ASN1_ERR_CORRUPT);
+			}
+			else
+				return asn1_encoder_set_error(encoder, ASN1_ERR_RULE);
+			if (encoder->parent->error < 0)
+			{
+				if ((encoder->flags | flags) & CODER_OWN_BUFFER)
+				{
+					encoder->buffer = 0;
+					encoder->at = 0;
+					encoder->bit = 0;
+					encoder->length = 0;
+					encoder->size = 0;
+				}
+				s_encoder *child = encoder->child;
+				while (child != 0)
+				{
+					s_encoder *next = child->child;
+					child->parent = child;
+					asn1_encoder_close(child);
+					child = next;
+				}
+				encoder->child = 0;
+			}
+			return encoder->parent->error;
+		}
+bad_type:
+		return asn1_encoder_set_error(encoder, ASN1_ERR_BADPDU);
+	}
+	return ASN1_ERR_BADARGS;
+}

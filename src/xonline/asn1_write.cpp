@@ -1,0 +1,296 @@
+// Online library: writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+// @flags /O1 /Oi
+#include "xonline_asn1.h"
+
+// rules of coding
+#define RULES_CER    0x200                    // structures have no length, two zeros end them
+
+#define PART_SIZE  1000                       // a longer string is written in parts
+
+extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigned_limits[4];   // first values that need one byte more: tags, lengths, numbers
+
+// Writes a tag, those with large numbers in several bytes.
+// @retail 0x3cb7fb
+long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
+{
+	dword kind = (tag >> 24) & 0xe0;
+	dword number = tag & 0x1fffffff;
+	dword bytes = asn1_count_bytes(number, g_asn1_tag_limits, 5);
+	if (asn1_encoder_reserve(encoder, bytes))
+	{
+		if (bytes == 1)
+		{
+			*encoder->at = (byte)kind | (byte)number;
+			encoder->at++;
+		}
+		else
+		{
+			*encoder->at = (byte)(kind | TAG_BYTE_LONG);
+			encoder->at++;
+			switch (bytes)
+			{
+			case 6:
+				*encoder->at = (byte)((number >> 28) | 0x80);
+				encoder->at++;
+			case 5:
+				*encoder->at = (byte)((number >> 21) | 0x80);
+				encoder->at++;
+			case 4:
+				*encoder->at = (byte)((number >> 14) | 0x80);
+				encoder->at++;
+			case 3:
+				*encoder->at = (byte)((number >> 7) | 0x80);
+				encoder->at++;
+			case 2:
+				*encoder->at = (byte)(number & 0x7f);
+				encoder->at++;
+			}
+		}
+		return 1;
+	}
+	return 0;
+}
+
+// Writes a length and makes room for the contents as well.
+// @retail 0x3cb8c6
+long __stdcall asn1_write_length(s_encoder *encoder, dword length)
+{
+	dword bytes = asn1_count_bytes(length, g_asn1_length_limits, 4);
+	if (asn1_encoder_reserve(encoder, bytes + length))
+	{
+		asn1_put_length(encoder, length, bytes);
+		return 1;
+	}
+	return 0;
+}
+
+// @retail 0x3cb903
+long __stdcall asn1_write_bool(s_encoder *encoder, dword tag, byte value)
+{
+	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, 1))
+	{
+		*encoder->at = value ? 0xff : 0;
+		encoder->at++;
+		return 1;
+	}
+	return 0;
+}
+
+// Writes a number without a sign in as few bytes as possible.
+// @retail 0x3cb944
+long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
+{
+	if (asn1_write_tag(encoder, tag))
+	{
+		dword bytes = asn1_count_bytes(value, g_asn1_unsigned_limits, 4);
+		if (asn1_write_length(encoder, bytes))
+		{
+			switch (bytes)
+			{
+			case 5:
+				*encoder->at = 0;
+				encoder->at++;
+			case 4:
+				*encoder->at = (byte)(value >> 24);
+				encoder->at++;
+			case 3:
+				*encoder->at = (byte)(value >> 16);
+				encoder->at++;
+			case 2:
+				*encoder->at = (byte)(value >> 8);
+				encoder->at++;
+			case 1:
+				*encoder->at = (byte)value;
+				encoder->at++;
+			}
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// Writes the tag of a structure and leaves one byte for its length. With the CER rules the length stays open.
+// @retail 0x3cbb3d
+long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
+{
+	if (asn1_write_tag(encoder, tag | TAG_CONSTRUCTED) && asn1_encoder_reserve(encoder, 1))
+	{
+		if (encoder->rules != RULES_CER)
+		{
+			*mark = encoder->at - encoder->buffer;
+			encoder->at++;
+		}
+		else
+		{
+			*encoder->at = 0x80;
+			encoder->at++;
+			*mark = 0;
+		}
+		return 1;
+	}
+	return 0;
+}
+
+// Enters the length of a structure, and moves the contents if it needs more than one byte. With the CER rules it writes two
+// zeros.
+// @retail 0x3cbb94
+long __stdcall asn1_end_structure(s_encoder *encoder, dword mark)
+{
+	if (encoder->rules != RULES_CER)
+	{
+		byte *start = encoder->buffer + mark;
+		dword length = encoder->at - start - 1;
+		dword bytes = asn1_count_bytes(length, g_asn1_length_limits, 4);
+		if (bytes == 1)
+			*start = (byte)length;
+		else
+		{
+			if (!asn1_encoder_reserve(encoder, bytes - 1))
+				return 0;
+			start = encoder->buffer + mark;
+			memmove(start + bytes, start + 1, length);
+			encoder->at = start;
+			asn1_put_length(encoder, length, bytes);
+			encoder->at += length;
+		}
+		return 1;
+	}
+	if (asn1_encoder_reserve(encoder, 2))
+	{
+		*encoder->at++ = 0;
+		*encoder->at++ = 0;
+		return 1;
+	}
+	return 0;
+}
+
+// Writes a string of bytes or characters in one piece.
+// @retail 0x3cbdae
+long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, const void *data)
+{
+	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
+	{
+		memcpy(encoder->at, data, length);
+		encoder->at += length;
+		return 1;
+	}
+	return 0;
+}
+
+// Writes a string of bytes or characters; one of more than 1000 bytes in parts.
+// @retail 0x3cbdf9
+long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
+{
+	if (length <= PART_SIZE)
+	{
+		if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
+		{
+			memcpy(encoder->at, data, length);
+			encoder->at += length;
+			return 1;
+		}
+	}
+	else
+	{
+		dword mark;
+		if (asn1_begin_structure(encoder, tag, &mark))
+		{
+			while (length != 0)
+			{
+				dword part = length > PART_SIZE ? PART_SIZE : length;
+				if (!asn1_write_tag(encoder, TAG_OCTET_STRING))
+					return 0;
+				if (!asn1_write_length(encoder, part))
+					return 0;
+				memcpy(encoder->at, data, part);
+				encoder->at += part;
+				data += part;
+				length -= part;
+			}
+			return asn1_end_structure(encoder, mark);
+		}
+	}
+	return 0;
+}
+
+// Writes a bit string: the number of unused bits, then the bytes with those bits cleared.
+// @retail 0x3cbec4
+long __stdcall asn1_write_bits(s_encoder *encoder, dword tag, dword length, const void *data)
+{
+	dword bytes = (length + 7) >> 3;
+	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, bytes + 1))
+	{
+		dword unused = 7 - ((length - 1) & 7);
+		*encoder->at = (byte)unused;
+		encoder->at++;
+		memcpy(encoder->at, data, bytes);
+		encoder->at += bytes;
+		if (unused != 0)
+			encoder->at[-1] &= g_asn1_first_bits_2[8 - unused];
+		return 1;
+	}
+	return 0;
+}
+
+// Writes a time.
+// @retail 0x3cbf40
+long __stdcall asn1_write_time(s_encoder *encoder, dword tag, const s_asn1_time *value)
+{
+	char text[32];
+	text[0] = 0;
+	asn1_time_to_text(text, value);
+	return asn1_write_long_bytes(encoder, tag, asn1_string_length(text), (const byte *)text);
+}
+
+// Writes a number with a sign in as few bytes as possible.
+// @retail 0x3cbf70
+long __stdcall asn1_write_int(s_encoder *encoder, dword tag, long value)
+{
+	if (asn1_write_tag(encoder, tag))
+	{
+		if (value >= -0x8000 && value < 0x8000)
+		{
+			if (value >= -0x80 && value < 0x80)
+			{
+				if (asn1_write_length(encoder, 1))
+				{
+					*encoder->at = (byte)value;
+					encoder->at++;
+					return 1;
+				}
+			}
+			else if (asn1_write_length(encoder, 2))
+			{
+				*encoder->at++ = (byte)(value >> 8);
+				*encoder->at++ = (byte)value;
+				return 1;
+			}
+		}
+		else if (value >= -0x800000 && value < 0x800000)
+		{
+			if (asn1_write_length(encoder, 3))
+			{
+				*encoder->at = (byte)(value >> 16);
+				encoder->at++;
+				*encoder->at = (byte)(value >> 8);
+				encoder->at++;
+				*encoder->at = (byte)value;
+				encoder->at++;
+				return 1;
+			}
+		}
+		else if (asn1_write_length(encoder, 4))
+		{
+			*encoder->at = (byte)(value >> 24);
+			encoder->at++;
+			*encoder->at = (byte)(value >> 16);
+			encoder->at++;
+			*encoder->at = (byte)(value >> 8);
+			encoder->at++;
+			*encoder->at = (byte)value;
+			encoder->at++;
+			return 1;
+		}
+	}
+	return 0;
+}

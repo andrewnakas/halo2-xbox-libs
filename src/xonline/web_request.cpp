@@ -1,0 +1,726 @@
+// Online library: the usual web request: a POST, the answer goes into a buffer.
+// @flags /O1 /Oi
+#include "xonline_lib.h"
+
+// s_request.state of the usual request
+#define REQUEST_STATE_WAIT_BEFORE 0
+#define REQUEST_STATE_WAIT_DELAY 1
+#define REQUEST_STATE_CONNECT 2
+#define REQUEST_STATE_BLOCK 3                // waits for the next block of the body
+#define REQUEST_STATE_SEND 4
+#define REQUEST_STATE_RECEIVE 5
+#define REQUEST_STATE_RECEIVE_PART 6
+#define REQUEST_STATE_PART_FULL 7
+#define REQUEST_STATE_WAIT_AFTER 8
+#define REQUEST_STATE_END 9
+#define REQUEST_STATE_DONE 10
+
+// s_request.wait.state
+#define PART_COMES 0                         // the next part of the body is on its way
+#define PART_READY 1
+
+#define REQUEST_TAG 0x2022                   // tag of the memory block
+
+extern const request_step g_online_request_steps[REQUEST_STATE_DONE];
+
+// Step 1, for both kinds of requests: waits the time that the limits demand, then connects.
+// @retail 0x3b9105
+HRESULT c_client::web_request_wait_delay(s_web_request *request)
+{
+	if (function_3314b0() - request->started >= request->delay)
+	{
+		request->delay = 0;
+		HRESULT result = web_request_connect(request);
+		request->state = DOWNLOAD_CONNECT;
+		return result;
+	}
+	return 0;
+}
+
+// Takes the request out of the table of limits, if it is among the last 8 calls of its method.
+// @retail 0x3b9187
+void c_client::web_request_forget_call(s_web_request *request)
+{
+	web_request_end_call(request->address.service, request->method, request->number, request, request->state > DOWNLOAD_WAIT_DELAY);
+}
+
+// Step 0: runs the task that has to end before the request. It may say that no request is needed.
+// @retail 0x3b987b
+HRESULT c_client::web_request_wait_before(s_request *request)
+{
+	HRESULT result = task_continue(request->stream.before);
+	if (result == 0)
+		return 0;
+	if (FAILED(result))
+		goto failed;
+	if (result == REQUEST_NOT_NEEDED)
+	{
+		result = 0;
+		if (request->stream.after != 0)
+		{
+			if (request->stream.notify != 0)
+			{
+				result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+				if (FAILED(result))
+					goto failed;
+				result = 0;
+			}
+			request->state = REQUEST_STATE_WAIT_AFTER;
+			goto done;
+		}
+		request->state = REQUEST_STATE_END;
+		goto done;
+	}
+	if (request->delay != 0)
+	{
+		function_3cf990(&request->timer, request->event, request->delay);
+		request->state = REQUEST_STATE_WAIT_DELAY;
+		return 0;
+	}
+	result = web_request_connect(request);
+	if (FAILED(result))
+		goto failed;
+	request->state = REQUEST_STATE_CONNECT;
+	return 0;
+failed:
+	request->result = result;
+	request->state = REQUEST_STATE_END;
+done:
+	return result;
+}
+
+// Step 2: when the connection is made the first block of the body is asked for; it goes out together with the head.
+// @retail 0x3b990e
+HRESULT c_client::web_request_connected(s_request *request)
+{
+	HRESULT result = task_continue(&request->receive);
+	if (result == 0)
+		return 0;
+	if (FAILED(result))
+		goto failed;
+	request->flags |= REQUEST_HEAD_UNSENT;
+	request->done = 0;
+	request->sent = 0;
+	request->used = 0;
+	request->head = request->data.size;
+	s_upload_calls *stream = &request->stream;
+	if (stream->notify != 0)
+	{
+		result = (this->*stream->notify)(NOTIFY_BLOCK, request, stream->block);
+		if (FAILED(result))
+			goto failed;
+	}
+	request->state = REQUEST_STATE_BLOCK;
+	return 0;
+failed:
+	request->result = result;
+	request->state = REQUEST_STATE_END;
+	return result;
+}
+
+// Step 8: runs the task that has to end after the request.
+// @retail 0x3b998c
+HRESULT c_client::web_request_wait_after(s_request *request)
+{
+	HRESULT result = task_continue(request->stream.after);
+	if (result != 0)
+	{
+		request->state = REQUEST_STATE_END;
+		if (FAILED(result))
+		{
+			request->result = result;
+			return result;
+		}
+	}
+	return 0;
+}
+
+// Step 9: closes the connection and whatever else the request has open.
+// @retail 0x3b99b4
+HRESULT c_client::web_request_close(s_request *request)
+{
+	web_request_shut_down(request);
+	request->state = REQUEST_STATE_DONE;
+	return request->result;
+}
+
+// Run of a request: does the step for its state.
+// @retail 0x3b99cd
+HRESULT c_client::web_request_run(s_request *request)
+{
+	return web_request_run_steps(request, g_online_request_steps, REQUEST_STATE_DONE);
+}
+
+// Starts a request that is filled in already: writes the head and a first part of the body into the buffer.
+// @retail 0x3b99e0
+HRESULT c_client::web_request_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request)
+{
+	HRESULT result;
+	qword length;
+	request->run = &c_client::web_request_run;
+	request->cleanup = (request_step)&c_client::web_request_free;
+	memset(&request->timer, 0, sizeof(request->timer));
+	result = web_request_make_event(request, 0);
+	if (FAILED(result))
+		goto failed;
+	function_2d61cb(request->event);
+	request->flags &= ~REQUEST_IS_DOWNLOAD;
+	s_upload_calls *stream = &request->stream;
+	if (stream->before != 0)
+	{
+		if (stream->notify != 0)
+		{
+			result = (this->*stream->notify)(NOTIFY_BEFORE, request, stream->before);
+			if (FAILED(result))
+				goto failed;
+		}
+		request->state = REQUEST_STATE_WAIT_BEFORE;
+	}
+	else if (request->delay != 0)
+	{
+		function_3cf990(&request->timer, request->event, request->delay);
+		request->state = REQUEST_STATE_WAIT_DELAY;
+	}
+	else
+	{
+		result = web_request_connect(request);
+		if (FAILED(result))
+			goto failed;
+		request->state = REQUEST_STATE_CONNECT;
+	}
+	length = request->size;
+	request->data.size = request->buffer_size;
+	request->data.data = request->buffer;
+	if (body != 0)
+		length += size;
+	if (request->address.service != 0)
+		result = web_request_print_post(request->address.service, path, request->address.address, (char *)request->buffer, &request->data.size, headers, headers_size, length, request->flags);
+	else if (request->stream.before == 0)
+		result = E_INVALIDARG;
+	if (FAILED(result))
+		goto failed;
+	if (body != 0 && size != 0)
+	{
+		dword offset = request->data.size;
+		request->data.size = offset + size;
+		if (request->data.size > request->buffer_size)
+		{
+			result = E_BUFFER_TOO_SMALL;
+			goto failed;
+		}
+		memmove(request->buffer + offset, body, size);
+	}
+	request->started = function_3314b0();
+	return result;
+failed:
+	web_request_shut_down(request);
+	return result;
+}
+
+// Callback: true until the whole body is sent.
+// @retail 0x3b9b4f
+HRESULT c_client::web_request_has_more(s_request *request)
+{
+	if (request->sent >= request->size)
+		return 0;
+	return 1;
+}
+
+// Callback that does nothing.
+// @retail 0x3b9b7b
+HRESULT c_client::web_request_no_callback(s_request *request)
+{
+	return 0;
+}
+
+// Callback before each block: copies the next part of the body from memory behind what is in the buffer.
+// @retail 0x3b9b80
+HRESULT c_client::web_request_copy_block(long what, s_request *request, s_task *)
+{
+	if (what == NOTIFY_BLOCK)
+	{
+		dword size = request->buffer_size - request->data.size;
+		byte *to = request->data.data + request->data.size;
+		dword left = request->transfer.size - request->used;
+		const byte *from = (const byte *)((byte *)request->transfer.data + request->used);
+		if (left < size)
+			size = left;
+		memcpy(to, from, size);
+		request->used += size;
+		request->data.size += size;
+		request->wait.state = PART_COMES;
+	}
+	return 0;
+}
+
+// Run of the wait for a block that comes from memory: it is there at once.
+// @retail 0x3b9be5
+HRESULT c_client::web_request_block_ready(s_task *)
+{
+	return ONLINE_DONE;
+}
+
+// A part of the file is read: moves it to the end of what is in the buffer.
+// @retail 0x3b9bed
+HRESULT c_client::web_request_file_read(s_request *request)
+{
+	dword size;
+	HRESULT result = task_continue(&request->transfer);
+	if (result == 0)
+		return 0;
+	if (SUCCEEDED(result))
+		result = file_transfer_get_result(&request->transfer, &size, 0);
+	if (FAILED(result))
+		request->result = result;
+	else
+	{
+		request->done += size;
+		dword length = request->data.size;
+		dword offset = (length + 3) & ~3;
+		if (offset != length)
+		{
+			byte *to = request->data.data + length;
+			memmove(to, to - length + offset, size);
+		}
+		request->data.size += size;
+		request->data.data = request->buffer;
+	}
+	request->wait.state = PART_READY;
+	return 0;
+}
+
+// Run of the wait for a block that comes from a file.
+// @retail 0x3b9c7e
+HRESULT c_client::web_request_file_run(s_task *wait)
+{
+	HRESULT result = 0;
+	s_request *request = (s_request *)((byte *)wait - 0x140);   // the request that has this wait
+	if (request->wait.state == PART_COMES)
+		result = web_request_file_read(request);
+	else
+	{
+		request->wait.state = PART_READY;
+		request->result = E_FAIL;
+	}
+	if (request->wait.state == PART_READY)
+	{
+		result = request->result;
+		if (SUCCEEDED(result))
+			result = ONLINE_DONE;
+	}
+	return result;
+}
+
+// How much of the body is sent, in bytes and percent.
+// @retail 0x3b9cc5
+HRESULT c_client::web_request_get_progress(s_request *request, dword *percent, qword *sent, qword *size)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	if (sent != 0)
+		*sent = request->sent;
+	if (size != 0)
+		*size = request->size;
+	if (percent != 0)
+	{
+		if (request->size != 0)
+		{
+			*percent = (dword)(request->sent * 100 / request->size);
+			if (*percent > 100)
+				*percent = 100;
+		}
+		else
+			*percent = 0;
+	}
+	return 0;
+}
+
+// The answer of a request with its status, sizes and date. If it comes in parts the buffer is free for the next one after this.
+// @retail 0x3b9d63
+HRESULT c_client::web_request_get_results(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, qword *date)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	task_no_op((long)request);
+	if (data != 0)
+		*data = request->buffer;
+	if (size != 0)
+		*size = request->used;
+	if (done != 0)
+		*done = request->done;
+	if (total != 0)
+		*total = request->total;
+	if (status != 0)
+		*status = request->status;
+	if (date != 0)
+		*date = request->date_value;
+	request->flags &= ~REQUEST_PART_FULL;
+	return request->result;
+}
+
+// Step 3: when the block is there it is sent.
+// @retail 0x3b9dff
+HRESULT c_client::web_request_send_block(s_request *request)
+{
+	HRESULT result = task_continue(request->stream.block);
+	if (result == 0)
+		return 0;
+	if (SUCCEEDED(result))
+	{
+		socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+		result = socket_transfer_start(&request->receive, 1);
+	}
+	if (FAILED(result))
+	{
+		request->result = result;
+		request->state = REQUEST_STATE_END;
+		return result;
+	}
+	request->flags |= REQUEST_EVENT_COMES;
+	request->state = REQUEST_STATE_SEND;
+	return 0;
+}
+
+// Step 4: sends the rest of the block, asks for the next one, or receives the answer.
+// @retail 0x3b9e65
+HRESULT c_client::web_request_block_sent(s_request *request)
+{
+	dword size;
+	dword sent;
+	HRESULT result = task_continue(&request->receive);
+	if (result == 0)
+		return 0;
+	if (FAILED(result))
+		goto failed;
+	result = socket_transfer_get_result(&request->receive, &size, 0, 0);
+	if (FAILED(result))
+		goto failed;
+	sent = size;
+	if (request->flags & REQUEST_HEAD_UNSENT)
+	{
+		sent -= request->head;
+		request->head = 0;
+		request->flags &= ~REQUEST_HEAD_UNSENT;
+	}
+	request->sent += sent;
+	result = (this->*request->stream.more)(request);
+	if (FAILED(result))
+		goto failed;
+	if (result == 0)
+	{
+		if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || !request->address.address_first)
+			function_3cd19e(request->receive.socket, SHUT_DOWN_SENDING);
+		request->data.data = request->buffer;
+		request->data.size = request->buffer_size;
+		socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+		result = socket_transfer_start(&request->receive, 0);
+		if (FAILED(result))
+			goto failed;
+		request->flags |= REQUEST_EVENT_COMES;
+		request->done = 0;
+		if (request->flags & REQUEST_SIZE_UNKNOWN)
+			request->total = request->buffer_size;
+		else
+			request->total = 0;
+		request->used = 0;
+		request->head = HEAD_READING;
+		request->state = request->flags & REQUEST_BY_PARTS ? REQUEST_STATE_RECEIVE_PART : REQUEST_STATE_RECEIVE;
+	}
+	else if (size < request->data.size)
+	{
+		request->data.data += size;
+		request->data.size -= size;
+		socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+		result = socket_transfer_start(&request->receive, 1);
+		if (FAILED(result))
+			goto failed;
+		request->flags |= REQUEST_EVENT_COMES;
+	}
+	else
+	{
+		request->data.data = request->buffer;
+		request->data.size = 0;
+		s_upload_calls *stream = &request->stream;
+		if (stream->notify != 0)
+		{
+			result = (this->*stream->notify)(NOTIFY_BLOCK, request, stream->block);
+			if (FAILED(result))
+				goto failed;
+		}
+		request->state = REQUEST_STATE_BLOCK;
+	}
+	return 0;
+failed:
+	request->result = result;
+	request->state = REQUEST_STATE_END;
+	return result;
+}
+
+// Step 5: receives until the answer is complete or the buffer is full.
+// @retail 0x3ba024
+HRESULT c_client::web_request_received(s_request *request)
+{
+	dword size;
+	dword body;
+	HRESULT result = task_continue(&request->receive);
+	if (result == 0)
+		return 0;
+	if (FAILED(result))
+		goto failed;
+	result = socket_transfer_get_result(&request->receive, &size, 0, 0);
+	if (FAILED(result))
+		goto failed;
+	if (size != 0)
+	{
+		result = web_request_read_head(request, size, (long *)&body);
+		if (FAILED(result))
+			goto failed;
+		if (body != 0)
+		{
+			result = (this->*request->stream.received)(request);
+			if (FAILED(result))
+				goto failed;
+			request->done += request->used;
+		}
+		else if (!(request->head & HEAD_OPEN))
+		{
+			request->done += size;
+			request->used += size;
+		}
+	}
+	else if (request->flags & REQUEST_SIZE_UNKNOWN)
+		request->total = request->done;
+	else
+		result = E_CONNECTION_RESET;
+	if (FAILED(result))
+		goto failed;
+	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
+	{
+		function_3cd19e(request->receive.socket, SHUT_DOWN_BOTH);
+		if (request->stream.after != 0)
+		{
+			if (request->stream.notify != 0)
+			{
+				result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+				if (FAILED(result))
+					goto failed;
+			}
+			request->state = REQUEST_STATE_WAIT_AFTER;
+		}
+		else
+			request->state = REQUEST_STATE_END;
+	}
+	else
+	{
+		request->data.data = request->buffer + request->used;
+		request->data.size = request->buffer_size - request->used;
+		socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+		result = socket_transfer_start(&request->receive, 0);
+		if (FAILED(result))
+			goto failed;
+		request->flags |= REQUEST_EVENT_COMES;
+	}
+	return 0;
+failed:
+	request->result = result;
+	request->state = REQUEST_STATE_END;
+	return result;
+}
+
+// Step 6: the same for an answer that comes in parts; when the buffer is full the caller is told to take it.
+// @retail 0x3ba1c7
+HRESULT c_client::web_request_part_received(s_request *request)
+{
+	dword size;
+	dword body;
+	HRESULT result = task_continue(&request->receive);
+	if (result == 0)
+		return 0;
+	if (FAILED(result))
+		goto failed;
+	result = socket_transfer_get_result(&request->receive, &size, 0, 0);
+	if (FAILED(result))
+		goto failed;
+	if (size != 0)
+	{
+		result = web_request_read_head(request, size, (long *)&body);
+		if (FAILED(result))
+			goto failed;
+		if (body != 0)
+		{
+			result = (this->*request->stream.received)(request);
+			if (FAILED(result))
+				goto failed;
+			request->done += request->used;
+		}
+		else if (!(request->head & HEAD_OPEN))
+		{
+			request->done += size;
+			request->used += size;
+		}
+	}
+	else if (request->flags & REQUEST_SIZE_UNKNOWN)
+		request->total = request->done;
+	else
+		result = E_CONNECTION_RESET;
+	if (FAILED(result))
+		goto failed;
+	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
+	{
+		if (request->done >= request->total)
+			function_3cd19e(request->receive.socket, SHUT_DOWN_BOTH);
+		request->flags |= REQUEST_PART_FULL;
+		request->state = REQUEST_STATE_PART_FULL;
+		return REQUEST_PART_READY;
+	}
+	request->data.data = request->buffer + request->used;
+	request->data.size = request->buffer_size - request->used;
+	socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+	result = socket_transfer_start(&request->receive, 0);
+	if (FAILED(result))
+		goto failed;
+	request->flags |= REQUEST_EVENT_COMES;
+	return 0;
+failed:
+	request->result = result;
+	request->state = REQUEST_STATE_END;
+	return result;
+}
+
+// Step 7: when the caller has taken the part, receives the next one or ends.
+// @retail 0x3ba360
+HRESULT c_client::web_request_part_taken(s_request *request)
+{
+	HRESULT result = 0;
+	if (!(request->flags & REQUEST_PART_FULL))
+	{
+		request->used = 0;
+		if (request->done < request->total)
+		{
+			request->data.data = request->buffer;
+			request->data.size = request->buffer_size;
+			socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
+			result = socket_transfer_start(&request->receive, 0);
+			if (FAILED(result))
+			{
+				request->result = result;
+				request->state = REQUEST_STATE_END;
+			}
+			else
+			{
+				request->flags |= REQUEST_EVENT_COMES;
+				request->state = REQUEST_STATE_RECEIVE_PART;
+			}
+		}
+		else
+			request->state = REQUEST_STATE_END;
+	}
+	return result;
+}
+
+// Starts a request whose buffer holds only the head at first.
+// @retail 0x3ba3f3
+HRESULT c_client::web_request_start_without_block(const char *path, const char *headers, dword headers_size, s_request *request)
+{
+	return web_request_start(path, headers, headers_size, 0, 0, request);
+}
+
+// Fills in a request whose body is in memory, looks up the address of the service and starts it.
+// @retail 0x3ba40f
+HRESULT c_client::web_request_init(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, s_request_options *options, s_task *before)
+{
+	HRESULT result;
+	task_init(&request->wait);
+	request->wait.event = event;
+	request->wait.run = &c_client::web_request_block_ready;
+	request->wait.state = PART_COMES;
+	s_upload_calls *stream = &request->stream;
+	stream->more = &c_client::web_request_has_more;
+	stream->received = &c_client::web_request_no_callback;
+	stream->notify = &c_client::web_request_copy_block;
+	stream->close = 0;
+	stream->before = before;
+	stream->block = &request->wait;
+	stream->after = 0;
+	task_init(request);
+	request->event = event;
+	request->result = 0;
+	request->server_result = 0;
+	if (options != 0 && options->address.service != 0)
+		request->address = options->address;
+	else
+	{
+		result = service_get_info(service, (s_service_info *)&request->address);
+		if (FAILED(result))
+			goto done;
+	}
+	if (options != 0)
+		request->flags = options->flags;
+	request->buffer = reply;
+	request->buffer_size = reply_size;
+	request->timeout = timeout;
+	request->sent = 0;
+	request->used = 0;
+	request->method = method;
+	result = web_request_begin_call(service, method, request, headers_size + body_size, &request->delay, &request->number);
+	if (FAILED(result))
+		goto done;
+	request->flags |= REQUEST_COUNTED;
+	if (request->delay > timeout)
+		request->delay = timeout;
+	request->transfer.data = (void *)body;
+	request->transfer.size = body_size;
+	request->size = body_size;
+	result = web_request_start_without_block(path, headers, headers_size, request);
+done:
+	return result;
+}
+
+// Makes and starts a request with a body in memory. The answer goes into the caller's buffer or behind the request. If the
+// start fails, a request from the heap of the library is not freed.
+// @retail 0x3ba54a
+HRESULT c_client::web_request_send(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long on_heap, s_request **out)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	HRESULT result;
+	dword size = *reply_size;
+	s_request *request = (s_request *)(on_heap != 0 ? heap_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), REQUEST_TAG) : memory_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), REQUEST_TAG));
+	if (request == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	memset(request, 0, sizeof(*request));
+	request->pooled = on_heap;
+	result = web_request_init(service, method, path, reply != 0 ? reply : (byte *)(request + 1), size, headers, headers_size, body, body_size, timeout, event, request, 0, 0);
+	if (FAILED(result))
+	{
+		if (result == E_BUFFER_TOO_SMALL)
+			*reply_size = request->data.size;
+		if (on_heap != 0)
+			heap_free(0);       // retail does not free the request here
+		else
+			memory_free_untagged(request);
+	}
+	else
+		*out = request;
+done:
+	return result;
+}
+
+// Callback before each block: starts to read the next sectors of the file into the buffer.
+// @retail 0x3ba635
+HRESULT c_client::web_request_read_block(long what, s_request *request, s_task *)
+{
+	HRESULT result = 0;
+	if (what == NOTIFY_BLOCK)
+	{
+		dword offset = (request->data.size + 3) & ~3;
+		file_transfer_init(request->transfer.file, request->buffer + offset, (request->buffer_size - offset) & ~SECTOR_MASK, *(s_large *)&request->done, request->event, &request->transfer);
+		result = file_transfer_start(&request->transfer, 1);
+		if (SUCCEEDED(result))
+			request->wait.state = PART_COMES;
+	}
+	return result;
+}

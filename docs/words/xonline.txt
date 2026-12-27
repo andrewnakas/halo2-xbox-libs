@@ -1,0 +1,1151 @@
+# The section XONLINE and XONLINES: names and a sentence for each function, names of globals. The client and the records stand in
+# include/xonline_lib.h, xonline_asn1.h and xonline_cache.h. "Task" = a record with a run and a cleanup method; XOnlineTaskContinue runs it until
+# its result is no longer 0. "Draft" = a message that is being written; "details" = the attributes of a message.
+
+# ===== exported entries, start-up, the logon and its tickets, the list of watched players (3a0620..3a6281)
+# --- exported entries; each hands over to the client
+3a0620 XOnlineTaskContinue | Lets a task go on. 0 = not finished yet.
+3a062b XOnlineTaskClose | Ends a task and frees it.
+3a0636 XOnlineGetUsers | The accounts on the hard disk and on the memory units.
+3a0641 XOnlineLogon | Starts the logon of up to four users to a list of services.
+3a0650 XOnlineLogonTaskGetResults | The result of the logon.
+3a065b XOnlineChangeLogonUsers | Starts a change of the users who are logged on.
+3a0666 XOnlineChangeLogonUsersTaskGetResults | The result of the change, and one for each user.
+3a0671 XOnlineGetLogonUsers | The four places of the users who are logged on, 0 if there is no logon.
+3a067c XOnlineGetServiceInfo | Result and address of a service of the logon.
+3a0687 XOnlineSaveLogonState | Writes down who is logged on, for the next title.
+3a0692 online_launch_update | Leaves the title and starts its update program. The caller gives a number that is passed on.
+3a069d XOnlineOfferingIsNewContentAvailable | Asks whether there is new content for the title.
+3a06a8 XOnlineMatchSessionCreate
+3a06b7 XOnlineMatchSessionUpdate
+3a06e7 XOnlineMatchSessionGetInfo
+3a06f2 XOnlineMatchSessionDelete
+3a0710 XOnlineMatchSessionFindFromID
+3a072e XOnlineMatchSearch
+3a073d XOnlineMatchSearchGetResults
+3a0748 XOnlineMatchSearchParse
+3a0753 XOnlineMatchSearchResultsLen
+3a075e XOnlineTitleIdIsSameTitle | True for the number of the running title.
+3a0769 online_title_id_is_same_publisher | True if the upper half of a title's number is that of the running title.
+3a0774 XOnlineNotificationSetState | Sets what others see of a user: his state, his game and some data of the title.
+3a0798 XOnlineGetNotificationEx
+3a07a3 XOnlineFriendsStartup
+3a07ae XOnlineFriendsEnumerate
+3a07b9 XOnlineFriendsEnumerateFinish
+3a07c4 XOnlineFriendsGetLatest
+3a07cf XOnlineFriendsGetTitleName
+3a07da XOnlineFriendsRemove
+3a07e5 XOnlineFriendsGameInvite | The game calls it by this name, but it only takes invitations back; sending them is `XOnlineGameInviteSend`.
+3a0806 XOnlineFriendsAnswerRequest
+3a0811 XOnlineFriendsAnswerGameInvite
+3a081c XOnlineFriendsJoinGame
+3a0827 XOnlineFriendsGetAcceptedGameInvite
+3a0832 XOnlineMutelistGet
+3a0841 XOnlineMutelistStartup
+3a084c XOnlineMutelistAdd
+3a086e XOnlineMutelistRemove
+3a0890 XOnlineFeedbackSend
+3a08c0 XOnlineStatWrite
+3a08cb XOnlineStatRead
+3a08d6 XOnlineStatReadGetResult
+# --- start and end
+3a08e5 console_get_id | The number of the console's account, in two halves; 0 before the console has one.
+3a0904 client_start | Sets up the client: heap, title, names of the ticket servers, the saved account of the console, the file with the users of earlier logons.
+3a0a96 client_flush_files | Ends the work on all cache files and writes them out, before the end or a restart. True if no file of friends, texts or content was busy.
+3a0bc4 console_get_serial | The twelve digits of the serial number.
+3a0bfa client_stop | Gives back what client_start has set up.
+3a0c39 XOnlineStartup | Starts the network and makes the client; further calls only count.
+3a0d36 XOnlineCleanup | The last call for a client frees it.
+# --- results of the steps, look-up of the ticket servers
+3a0da5 server_lookup_get_result | The addresses of the server if its name was found.
+3a0dcd ticket_request_get_result | Hands over the ticket; the one it was built on is freed.
+3a0e21 console_ticket_free | Cleanup of the task that gets the ticket for users and console.
+3a0e6a console_ticket_get_result | Hands over the ticket, and says whether it is a saved one.
+3a0ea2 services_ticket_get_result | Hands over the ticket of the services, and says whether it is a saved one.
+3a0eda logon_drop_tickets | Forgets the tickets of the services that a logon has so far.
+3a0f2c logon_get_result
+3a0f41 logon_change_get_results | The result of a change of users, and one for each user.
+3a0f6c logon_get_users
+3a0f7a logon_find_user | The place of a user who is logged on himself, not as a guest; -1 = none.
+3a0fa8 logon_is_complete | True once a logon has come to its end and its users are known.
+3a0fb8 router_get_type | How the home router treats other consoles: 1 open, 2 moderate, 3 strict. Also 1 as long as that is not known.
+3a105a logon_save | Writes users and services of the logon into a record for the title that is started next.
+3a10f7 account_file_close | Closes the file that says which user was logged on when. It is not used any more then.
+3a1134 ticket_file_close | Closes the file with the tickets for users and console. It is not used any more then.
+3a1171 services_file_close | Closes the file with the tickets of the services. It is not used any more then.
+3a11ae XOnlineGetNatType
+3a11b9 ticket_key_cipher | Ciphers the key of a ticket for the file: with the keys of all users, then with that of the hard disk. The digest is of the plain key.
+3a1308 ticket_key_decipher | The way back; true if the digest fits.
+3a1459 server_lookup_continue | Looks whether the name service has answered and notes the result at the server.
+3a1512 server_lookup_cancel | Gives up a look-up that still runs.
+3a1544 server_lookup_start | Looks up a ticket server: 0 for accounts of consoles, 1 for the ticket of users and console, 2 for the services. An earlier success is used again.
+# --- one request for a ticket, for a user or for the console
+3a1630 ticket_request_send | Sends the request as a datagram. Each try goes to the next address of the server.
+3a174c ticket_request_continue | Waits for the address, then for the answer. The request is repeated after a time without answer, and up to twice if our clock was wrong or the server wants proof of the key.
+3a1a49 ticket_request_free
+3a1ad1 ticket_request_start | Asks for the ticket of a user or of the console, on top of the ticket that the users before him have.
+# --- the account of the console
+3a1bcb console_account_send | Asks for the account with the console's serial number and its own key.
+3a1e60 console_account_continue | Waits for the account, keeps it on the hard disk, then pauses for two seconds.
+3a224d console_account_free
+3a22d5 console_account_start | Gets the account of the console, or is done at once if a saved one may be used.
+# --- the ticket for users and console, the ticket for the services
+3a23e4 console_ticket_continue | If a saved ticket is enough, takes it from the file unless more than half of its life is over. Else asks for one user after the other and at last for the console, and saves the new ticket.
+3a2a72 console_ticket_start | Gets the ticket for users and console, on wish only from the file.
+3a2b04 services_ticket_send | Sends the request for the services as a datagram. Each try goes to the next address of the server.
+3a2c1d services_ticket_continue | The same for the ticket of the services. A new one is saved only if all of its services were granted.
+3a33f0 services_ticket_free
+3a346d services_ticket_start | Gets the ticket for a list of services, on wish only from the file.
+# --- the logon
+3a36ed services_file_delete | Closes and deletes the file with the tickets of the services.
+3a3700 logon_free | Cleanup of a logon or of a change of users. The end of the logon also closes the gateway and forgets users, services and tickets.
+3a389d logon_has_user
+3a38b7 service_get_info | The result of a service in the logon; its address, too, if asked.
+3a3920 service_get_session | The key and the numbers that go with the ticket of a service.
+3a3960 service_make_request | Builds the message that shows the ticket to a service, with the time and a checksum that the caller gives.
+3a39b3 service_check_reply | Checks the answer of a service: it must name one of the times of our requests. It brings data for the console.
+3a3a09 network_get_session | The same as service_get_session, for the network when it connects to a service.
+3a3a0e network_make_request | The same as service_make_request for the network; true = done.
+3a3a35 network_check_reply | The same as service_check_reply for the network; true = the answer is right.
+3a3a5f network_get_service_address | The address of a service, 0 if the logon does not have it.
+3a3a80 logon_continue | The logon step by step: address, account of the console, tickets, gateway, presence, signing key, kind of router. Afterwards it watches the connection.
+3a4fd5 logon_start | Starts a logon. Some services bring others with them, for example the one for teams needs the texts.
+3a55d3 logon_change_start | Starts a change of the users; the services stay. Until it is done only those who stay at their place count as logged on.
+# --- check of names
+3a596e text_check_get_results | A result for each text.
+3a59e0 text_check_free
+3a5a13 text_check_continue | Waits for the reply. The result is 1 if one of the texts was refused.
+3a5aea text_check_allocate | Memory for the task, its request and its reply, in one block.
+3a5b82 text_check_start | Asks the server whether texts, such as the name of a team, are allowed.
+# --- helpers, and the list of watched players (XOnlinePresence...)
+3a5ce4 message_get_method | The number of the web method that a message belongs to: 0 = presence, 1 = notification, else teams.
+3a5d0d add_used
+3a5d2d remove_used
+3a5d58 add_free
+3a5d78 take_free | A free peer, 0 if there is none.
+3a5d94 presence_add_names | Adds users to those the game wants to watch, up to 1000. Who is there already with the same order number is left out.
+3a5e3f presence_clear_names
+3a5e69 logon_check_user | An error if there is no logon, no user at this place, or only a guest.
+3a5ea6 notification_continue | Continues a web request; then the error in the reply counts.
+3a5ecd presence_free_body | Frees the body of a request.
+3a5ef0 fill_slot | Takes a peer for one of the wanted users. He is in no game at first.
+3a5f7c free_slot
+3a5fa9 join_group | Puts a peer into the group of his game. If the group exists it only counts him: the slot does not learn which group it is.
+3a60ea leave_group
+3a6122 online_compare_peer_groups | Order of the games: first those with invitations for us, then flag_4, then the larger ones.
+3a6180 online_compare_peers | Order within a game: who invites us, has accepted, was invited, asks to be a friend, was asked; then who is online.
+3a622b online_compare_peer_slots | For qsort: by order number, larger ones first, then by game, then by peer.
+3a6264 sort
+3a6281 prepare_request | Fills in the request that tells the server whom to watch; an error without a gateway.
+# --- data
+48480c online_client | the client; 0 before XOnlineStartup
+484810 online_client_lock | held while the client is made or freed
+4653c0 online_ticket_server_names | formats of the names: accounts of consoles, tickets of users and console, tickets of services
+4653cc online_ticket_tries
+4653d0 online_account_tries
+4653d4 online_ticket_timeouts | milliseconds, for each try
+4653ec online_account_timeouts | milliseconds, for each try
+465404 online_text_check_path
+56ae28 online_user_cipher_start | start value of the DES cipher under a user's key and for accounts
+56ae44 online_console_key_secret | with the key of the hard disk it gives the key that the console's own key is ciphered with
+56ae58 online_cipher_key_tail | makes the last 20 bytes of a DES key out of a secret
+56ae6c online_cipher_key_head | makes the first 4 bytes of a DES key out of a secret
+56ae80 online_disk_cipher_start | start value of the DES cipher under the key of the hard disk
+56ae8c online_ticket_digest_key
+56aea0 online_test_console_key | key of a console without an identity, for titles that name a domain
+56aec4 online_empty_disk_key | zeros
+
+# ===== the list of watched players, requests that carry a message, messages between users (3a6374..3ab2b5)
+# --- the list of watched players (XOnlinePresence...)
+3a6374 prepare_stop_request | Fills in the request that tells the server to watch nobody any more; an error without a gateway.
+3a641c prepare_news_request | Fills in the request for news about the watched players, unless the last one still runs.
+3a64d4 update_peer | Takes the news about one player into all of his places in the list. If he is in another game now, his group changes and a known invitation no longer counts.
+3a666c messages_is_only_one | True if the user has no other message of the same type from the same sender.
+3a66cc presence_invite_details | The details of an invitation have come: the peer is marked if the invitation is for the game that he is in now.
+3a67ab friends_request_by_name_done | Ends the waiting of a friend request by name. The errors "exists" and "no such user" of the server get their public codes.
+3a680e message_request_step | Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the friends service knows the result.
+3a695e XOnlinePresenceAdd
+3a6969 XOnlinePresenceClear
+3a6974 reset | Empties the pool and puts all peers into the free list.
+3a69a3 presence_submit | Makes the names that were added the watched ones: who is no longer wanted goes, new ones get a place, and the server is told. Waits for a later step if the server is still being told.
+3a6ba5 presence_get_latest | Copies the peers with this order number, sorted. Who hides himself looks offline unless he invites us, and who is offline shows no game.
+3a6cb6 read_news | Reads the news about the watched players: first the new counters of the user, then one entry for each player.
+3a6dcf apply_message | A message from a peer has come or gone: sets or clears his mark for this type of message. True for a new invitation, because its details are needed.
+3a6f06 presence_message_changed | Listener of the messages: hands a message to the peer who sent it, if he is watched.
+3a6f70 message_request_close | Frees a request that carries a message; the waiting of a friend request by name ends first.
+3a6f9b XOnlinePresenceSubmit
+3a6fa6 XOnlinePresenceGetLatest
+3a6fb1 presence_close | Frees the list of watched players. The server is told, and gets up to 5 s for it.
+3a7074 presence_step | Continues the requests of the list. Tells the title if there is something new, and asks for the news when the counters of the user show that there are some.
+3a7136 message_request_new | Makes a request to one of the services in the table, with the head filled in and room for a reply. The caller adds the rest.
+3a71e3 presence_start | Makes the list of watched players with its three requests, and lets it listen to the messages.
+3a743d game_invite_send | Invites users to a session. The session becomes an attribute of the message if the caller has not set it.
+3a76ee game_invite_answer | Answers an invitation. An invitation to another title that is accepted is saved for the start of that title.
+# --- requests to friends and teams
+3a78cc friends_request | Asks a user to be a friend. An error if he is one already or if the list has 100 friends.
+3a7aeb friends_request_by_name | The same with the name of the user; only one at a time for each player.
+3a7da3 teams_recruit | Asks a user to join a team, with the properties that he would have there.
+3a7fa5 teams_recruit_by_name | The same with the name of the user.
+3a81ad teams_answer_recruit | Answers a team that recruits; there must be a message from it. After "no" or "never" what is known about the user's teams counts as out of date.
+3a8316 XOnlinePresenceInit
+3a8321 XOnlineGameInviteSend
+3a834e XOnlineGameInviteAnswer
+3a835d XOnlineFriendsRequestEx
+3a838a XOnlineFriendsRequestByNameEx
+3a8399 XOnlineTeamMemberRecruit
+3a83d4 XOnlineTeamMemberRecruitByName
+3a8407 XOnlineTeamMemberAnswerRecruit
+# --- helpers for messages
+3a8434 online_time_from_seconds | Turns the seconds of the servers, which count from the start of 2003, into a time of the kernel.
+3a8453 online_message_summarize | Writes the summary of a message that the title gets.
+3a84d8 online_message_file_end | Until when the files of a message have to be kept: its life from now on (30 days if none is given) and five hours more.
+3a851f online_message_is_over | True if the life of a message has ended.
+3a8574 online_message_key_is_valid | False if an id with a fixed meaning comes with another type than its own. Ids that are not known are allowed.
+# --- reading and writing the attributes of a message
+3a85d4 messages_get_attribute | Reads one attribute of a message whose details have come. A file only gives its size and flags.
+3a87b3 messages_download_file | Starts the download of a file of such a message into a buffer.
+3a88c7 messages_download_get_result
+3a88e3 messages_draft_new | Begins a message. Messages for a team or about a competition must say so in their flags.
+3a89dd messages_draft_free
+3a8a17 messages_draft_set | Adds an attribute to a message; the memory grows up to 4 KB. Files are only noted here and stored when the message is sent.
+3a8cfa messages_draft_get | Reads back an attribute of a message to send. For a file it gives the bytes or, if it was named by a path, the path.
+# --- the list of messages and its listeners
+3a8ea5 messages_get_list | The messages of a user and their number.
+3a8ec9 messages_add_listener | Adds a listener and shows it all messages that are there. Those whose details it wants are marked.
+3a8fac messages_remove_listener
+3a9010 messages_draft_get_context | The team or the competition that a message to send is about.
+3a901d messages_draft_free_places | How many attributes of the announced number are still open.
+3a9033 messages_draft_hand_over | From now on the task frees the message that it sends.
+3a9044 messages_draft_size | The size of the attributes as they are sent, 0 if there are none.
+3a906b messages_draft_write | Writes the attributes into a request.
+3a90cb message_task_send | Starts a request: first the storing of the last file if the message has any, else the request itself.
+3a91fc message_task_get_info | The part of a task that belongs to its maker, in front of the request.
+3a9208 message_task_get_user | The user of a task. Also called for a message to send: there the same place holds the flags, and the linker has joined the two functions.
+3a9212 message_task_get_reply | The reply of the server; an error if there is none or if the web server reports one.
+3a924f messages_is_wanted | True if a message of another title is to be shown. Friend requests always are.
+3a9299 message_task_new | Makes a task in one block with the data of its maker, the request and the reply. The library's own tasks come from its own heap.
+3a936e message_task_close | Frees a task: gives up the upload that runs, lets go of the message, closes the web request.
+3a9407 messages_delete_step | Waits for the answer to a deletion. After an error the list is read again.
+3a94b5 messages_send_step | Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Result 1 if some of the receivers did not get it.
+3a987c messages_check_nothing | Always 0. It is called before a message is sent, with the name of the public function and the receivers.
+3a9881 messages_is_valid | Checks number, flags, context and size of a message from the server.
+3a98e8 messages_are_details_valid | Checks the attributes of a message from the server: places, sizes, types, and whether those are there that its flags and type ask for. Adds up the sizes of the files.
+3a9c60 messages_tell_removed | Tells the listeners that a message is gone.
+3a9c9f messages_details_arrived | Takes over the flags of a message whose details have come. The listeners are told if one of them has waited or if the library asked by itself.
+3a9d57 message_task_set_user | The user has another place at the console now.
+3a9d65 XOnlineMessageDetailsGetResultsProperty
+3a9d74 XOnlineMessageDownloadAttachmentToMemory
+3a9d83 XOnlineMessageDownloadAttachmentToMemoryGetResults
+3a9d8e XOnlineMessageCreate
+3a9db8 XOnlineMessageDestroy
+3a9dc3 XOnlineMessageSetProperty
+3a9dd2 messages_free_list | Frees the list of a user with all of its tasks.
+3a9e2f message_task_close_carrier | The same as message_task_close, for requests that carry a message.
+3a9e34 message_task_step_carrier | The same as messages_send_step, for requests that carry a message.
+3a9e39 messages_is_for_us | True if the message is from this title or is wanted all the same. Says whether it is from one of the other titles that the title has named.
+3a9e99 message_task_new_request | Makes a task and fills in the head of its request.
+3a9f0c messages_details_step | Waits for a message with its attributes, checks them and passes them on.
+3aa003 messages_add | Puts a new message in front of the list, which holds 125; of a message that is known already only the flags are taken. True if a listener wants the details.
+3aa1a9 messages_draft_name_files | Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes.
+3aa282 messages_enumerate | Copies the messages that the title may see. A success code of its own says that the list has not come from the server yet.
+3aa39b messages_delete | Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs.
+3aa54d messages_send | Sends a message to one or more users.
+3aa83a message_task_new_carrier | Makes a task for a request to any service that may carry a message. The address is kept, since the files are stored first.
+3aa93a messages_details_start | Asks for a message with its attributes; the server can change its flags at the same time.
+3aaa12 messages_list_step | Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes on with the details of the first message that a listener wants.
+3aae77 messages_fetch_step | Waits for one new message and adds it to the list. Goes on with its details if a listener wants them.
+3ab026 messages_is_fetching | True if the task fetches the message with this number.
+3ab04a XOnlineMessageEnumerate
+3ab055 XOnlineMessageDelete
+3ab060 XOnlineMessageSend
+3ab06f messages_details | Asks for the attributes of a message in the list; flags to set and to clear are sent along and changed here too.
+3ab112 messages_list_start | Asks for all messages of a user.
+3ab1d9 messages_fetch_start | Asks for one new message.
+3ab2a6 XOnlineMessageDetails
+3ab2b5 messages_step | Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at a time: deletions, the whole list, details, single messages.
+# --- data
+465448 online_message_keys | for each type of message the ids with a fixed meaning and their types; the first entry holds for all types
+465478 online_message_extra_time | five hours in units of 100 ns
+484820 online_messages_of_other_titles | not 0: messages of other titles are shown; nothing in the library sets it
+484824 online_messages_of_unknown_types | not 0: those of types that are not known too; nothing in the library sets it
+56af2c online_message_services | 0 presence, 1 notification, 2 teams: number of the service and path
+
+# ===== files on the storage server, arbitration, teams, searches, launching, tasks, accounts of the console (3ab6a6..3b0c02)
+# --- storage: public entries
+3ab6a6 XOnlineStatWriteGetResult | Public entry: the result of writing statistics, with the file that has to follow, if one is wanted.
+3ab6b1 XOnlineStorageCreateServerPath | Public entry: makes the name of a file on the storage server.
+3ab6db XOnlineStorageDownload | Public entry: brings a stored package into a folder.
+3ab6ea XOnlineStorageDownloadToMemory | Public entry: brings a stored block into memory.
+3ab6f9 XOnlineStorageDownloadToMemoryGetResults | Public entry: size and times of a block that was brought into memory.
+# --- storage: the task that packs the files of a folder and sends them
+3ab708 cabinet_write_file_entry | Writes the entry of one file into the list of a cabinet and adds it to the hash of that list.
+3ab7ff cabinet_fill_file_list | Fills the space between the list of files and the data of the first folder with zeros.
+3ab8c8 storage_put_upload_head | Puts together what the server gets in front of the cabinet: the name, then title, sizes and the hash of the signature.
+3ab9f4 storage_upload_count_file | Called for each file that is found: keeps its path, adds up the sizes and enters it into the signature file with an empty hash, so that the size of that file becomes known.
+3abb72 storage_upload_list_files | Step 0: goes through the files of the folder. At the end it writes the signature file once to learn its size, and checks the size of all against the limit.
+3abc79 storage_upload_wait_before | Step 1: waits for the task that came with the name to run first, if there is one.
+3abca3 storage_upload_find_server | Step 2: waits until the address of the server is known.
+3abce5 storage_upload_wait_teams | Step 3: waits until the teams of the user are known, if they had to be asked for.
+3abd12 storage_upload_start_signatures | Step 5: starts the signature file again, this time for the real hashes.
+3abdc0 storage_upload_block_read | Step 7: a block of the file is read: puts it behind the output, starts to write all whole sectors and to read the next block.
+3abf4c storage_upload_block_written | Step 8: the sectors are written: moves the rest to the front and goes on with the next block, or with the end of the file.
+3ac002 storage_upload_end_file | Step 9: closes the file and enters its hash into the signature file.
+3ac0cd storage_upload_last_written | Step 10: the last sector of the files is written.
+3ac130 storage_upload_add_signatures | Step 11: finishes the signature file and copies it into the first folder of the cabinet.
+3ac2d0 storage_upload_end_cabinet | Step 12: fills in the hashes, signs the head of the cabinet, writes head and folders, and cuts the file to its size.
+3ac4a2 storage_upload_send | Step 13: starts the web request that sends the cabinet.
+3ac62b storage_upload_sending | Step 14: waits until the cabinet is sent.
+3ac658 storage_upload_wait_after | Step 15: runs the task that came with the name to follow the transfer, if there is one.
+3ac682 storage_upload_clean_up | Step 16, and after an error: closes everything and deletes the cabinet and the signature file.
+3ac7cb storage_upload_step | Does the next step of the task. Unless a read or write is under way, it sets the event itself, so that the caller comes back at once.
+3ac847 storage_upload_close | Ends the task and frees it.
+3ac879 storage_upload_init | Fills in a new task: checks the name of the file and copies it with the tasks that come with it.
+3aca10 storage_upload_folder_start | Starts to send all files of a folder as one cabinet.
+3acd01 storage_upload_memory_start | Starts to send a block of memory as a file; its signature goes with the name.
+3acec8 storage_get_progress | How far a transfer is, for the three kinds of transfer tasks. A folder counts twice: written to the cabinet, then sent.
+3ad01c stats_prepare_file | The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server when the file is there.
+3ad149 XOnlineStorageUploadByServerPath | Public entry: sends the files of a folder.
+3ad176 XOnlineStorageUploadFromMemory | Public entry: sends a block of memory.
+3ad1a6 XOnlineStorageGetProgress | Public entry: how far a transfer is.
+3ad1b1 storage_upload_start_cabinet | Step 4: works out where everything goes in the cabinet, creates the file for it and checks the free space of the drive.
+3ad491 storage_upload_next_file | Step 6: opens the next file, writes its entry and starts to read. After the last one it finishes the folder and writes what is left.
+# --- arbitration
+3ad6ed arbitration_group_size | The size of a group in the message; 0 if its text is longer than 256 characters.
+3ad723 arbitration_get_server | The address of the server for a session: the number of the session picks one of 120 ports.
+3ad75c arbitration_close | Closes what a task of the arbitration has open and frees it.
+3ad7c0 arbitration_register_step | Waits for the answer to a registration and checks the list of consoles and users in it.
+3ad8da arbitration_extend_step | Waits for the answer to the request for more time.
+3ad95a arbitration_report_step | Waits for the answer to a report. If the web request fails without an answer, the part of the message that fits is sent by datagram.
+3adac5 arbitration_create_round_id | A random number that is not 0.
+3adaea arbitration_put_machines | Writes the numbers of consoles into a message, from their addresses.
+3adb18 arbitration_put_group | Writes a group into a message: text, consoles, users.
+3adbb2 arbitration_make_task | Allocates a task with room for the message and the answer.
+3adc4c XOnlineArbitrationCreateRoundID | Public entry: a new number for a round.
+3adc57 arbitration_register_start | Registers this console and its users for a round, by web request.
+3adde5 arbitration_extend_start | Asks for more time for a round, by datagram.
+3adf1f arbitration_report_start | Sends the result of a round: the changes of the statistics and what is reported about consoles and users. By web request, or by datagram with as much as fits.
+3ae32b XOnlineArbitrationRegister | Public entry: registers for a round.
+3ae33a XOnlineArbitrationExtendRound | Public entry: asks for more time.
+3ae345 arbitration_report_without_data | A report without the block of additional data.
+3ae36a XOnlineArbitrationReport | Public entry: reports the result of a round.
+# --- teams: requests and results
+3ae379 online_teams_request_method | Which method of the service a type of request belongs to; the limits for the rate of requests are kept by method.
+3ae3c2 teams_get_list | The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived.
+3ae52a teams_get_members | The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has arrived.
+3ae672 teams_request_step | Goes on with a request; at the end the result is the one in the answer.
+3ae699 teams_request_free_body | Frees the message of a request.
+3ae6bc teams_create_close | Ends the creation of a team and frees it.
+3ae6fa teams_create_step | Waits for the check of the four texts, then for the request that makes the team. A refused text gives the error for that text.
+3ae79c teams_check_properties | Checks the lengths of the texts and the data of a new team.
+3ae821 teams_unpack_team | Copies a team from the answer of the server into the form for the title.
+3ae913 teams_unpack_member | Copies a member from the answer of the server into the form for the title.
+3ae996 teams_forget_info | Marks what is known about the teams of a user as old.
+3ae9ae teams_pack_info | Packs the teams of the users in the mask for a request. If those of a user are not known, the result says so and the size is an upper limit.
+3aeb54 teams_message_arrived | A recruiting message for a user has come: what is known about his teams is old.
+3aeb6a teams_ask_close | Ends the task that asks for the teams, and frees it.
+3aeba5 XOnlineTeamEnumerateGetResults | Public entry: the teams that were listed.
+3aebb0 XOnlineTeamMembersEnumerateGetResults | Public entry: the members that were listed.
+3aebbb teams_create_start | Starts to make a team: prepares the request and has the texts checked first.
+3aefe2 teams_delete_start | Starts to delete a team.
+3af139 teams_set_member_start | Starts to change the privileges and the data of a member.
+3af2d3 teams_remove_member_start | Starts to remove a member. If it is a user of this console, what is known about his teams is old.
+3af467 teams_list_start | Starts to list the teams of a user.
+3af5bc teams_get_details | One team of a list.
+3af63f teams_list_members_start | Starts to list the members of a team.
+3af799 teams_get_member_details | One member of a list.
+3af833 teams_ask_step | Asks for the teams of one user after the other. Then it adds them to the request that waits for them, and writes the head of that request again for the new length.
+3afb80 XOnlineTeamCreate | Public entry: makes a team.
+3afb8f XOnlineTeamDelete | Public entry: deletes a team.
+3afbb9 XOnlineTeamMemberSetProperties | Public entry: changes a member.
+3afbf1 XOnlineTeamMemberRemove | Public entry: removes a member.
+3afc26 XOnlineTeamEnumerateByUserXUID | Public entry: lists the teams of a user.
+3afc50 XOnlineTeamGetDetails | Public entry: one team of a list.
+3afc76 XOnlineTeamMembersEnumerate | Public entry: lists the members of a team.
+3afca3 XOnlineTeamMemberGetDetails | Public entry: one member of a list.
+3afcc9 teams_ask_start | Makes the task that asks for the teams of the users in the mask; a request may wait for it.
+3afd37 teams_pack_or_ask | Packs the teams of the users for a request, or makes the task that asks for them first.
+# --- searches at the query server
+3afd7c query_free | Frees the message and the answer of a search.
+3afdbb query_results_size | The size of the results in memory, for a number of rows with these columns.
+3afe14 query_pack_attributes | Writes the values to search for into the message: number, length, bytes; texts as UTF-8.
+3aff20 query_attributes_size | The size of these values in the message.
+3aff8b query_start | Starts a search.
+3b00d5 query_get_results | Unpacks the rows of the answer into the buffer of the title. Too small a buffer only gives the size that is needed.
+3b0254 XOnlineQuerySearch | Public entry: starts a search.
+3b0263 XOnlineQuerySearchGetResults | Public entry: the rows that were found.
+# --- starting another executable
+3b0272 online_launch_image | Restarts the console with another executable, from the disc, the update folder of the title or drive Y; without a path the dashboard, or the online dashboard if the launch data ask for it. Returns only after an error.
+3b056f online_launch_title_update | Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If bit 4 of the flags of the executable is set, the dashboard is started instead.
+3b05ef title_update_start | Starts the update of the running title.
+# --- tasks
+3b064a task_init | Clears the head of a task.
+3b0658 task_no_op | Does nothing.
+3b065b task_continue | Lets a task do its next step: 0 while it runs, an error or a success code at the end.
+3b0670 task_close | Ends a task and frees what it has.
+# --- the accounts of the console
+3b0688 accounts_wait_for_file | Waits until the file with the times of the last logons is open, or gives it up after an error.
+3b06bb accounts_put_user | Makes the record of a user from an account, with the memory unit it was found on.
+3b06e4 accounts_seal | Signs an account and enciphers its key: with the key of the console, or with fixed keys if there is no start value.
+3b07d9 accounts_unseal | Deciphers the key of an account and checks the signature; true if the account is good.
+3b094c accounts_add | Adds an account to the list if it is good, the last used first. Of two copies the newer one stays.
+3b0a87 accounts_list | Lists the accounts of the console: eight places on the hard disk, then the memory units.
+# --- globals
+465480 online_arbitration_register_path | the path on the server for a registration
+465484 online_arbitration_extend_path | the path for more time
+465488 online_arbitration_report_path | the path for a report
+465490 online_teams_text_errors | the errors for a refused name, description, motto and URL
+4654a0 online_partition2_path | "\Device\Harddisk0\Partition2\", for paths on drive Y
+4654d0 online_update_path_format | the format of the path of a file in the update folder of a title
+56b0f8 online_storage_upload_steps | the 17 steps of the task that sends a folder
+56b1f0 online_teams_service | service and path for all requests about teams
+56b2dc online_query_service | service, method and path of a search
+56b4c0 online_memory_unit_cipher_key | enciphers the keys of accounts on memory units
+56b4d4 online_memory_unit_digest_key | signs accounts on memory units
+
+# ===== new content, installing of packages, matchmaking, names of titles, friends (3b0c03..3b5a06)
+# --- new content
+3b0c03 machine_account_save | Puts the data of the machine in front of the machine account in the settings, encrypts it and writes it back. True if it was written.
+3b0ca0 content_run | Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there is, the earlier answer is removed from the file.
+3b0f54 content_end | Clean-up of the question for new content.
+3b0fbe content_start | Starts the question whether there is new content for this title; only one can run at a time. It logs on by itself if nobody is logged on, and ends at once if the console has no account.
+# --- packages: checks of the head
+3b1165 package_check_head | Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts.
+3b11a5 package_check_signature | Checks the signature over the first 0x7c bytes of the head with the public key from the list of servers.
+3b1229 package_take_servers | The answer to the question for servers has arrived: takes the keys and the servers from it.
+3b1298 package_take_signed_head | Head of an encrypted package: checks the signature, decrypts the head and checks its hash and its fields.
+3b132b package_take_folders | Copies the list of folders and checks its hash. Up to the first folder reaches what is kept in the cache file.
+3b13de package_begin_folder | Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker.
+3b148c package_start_over | Gives up what an earlier attempt has left and begins the package anew.
+# --- packages: callbacks of the request
+3b14d3 package_try_next_server | Callback when the request has failed: writes a request for the next server of the list, or returns the error if there is none. A resumed package asks for the rest only.
+3b1657 package_answered | Callback when the head of the answer has arrived: decides by the HTTP status how the package goes on.
+3b177c package_head_is_through | Callback: true when the head of the answer is through, so that a received part can be handed to the package.
+3b1790 package_wants_more | Callback: true until the package is complete.
+# --- packages: the states, in the first half
+3b17a5 package_wait_signature | State 9: waits for the server's word on the signature of a plain package.
+3b17f6 package_unpack | State 10: takes the next entry of the list of files, or unpacks the next block. At the end of a folder its hash is checked; after the first folder the content signatures are installed.
+3b1bf7 package_file_folder_made | State 14: the folder of the next file is made; opens the file again.
+3b1c1e package_wait_servers | State 0: waits for the list of servers, or until the request for a plain package is put together.
+3b1c78 package_wait | State 7: waits for the other task, if there is one, then goes on with the next state. No request is sent if nothing is left to do.
+3b1cba package_check_installed | State 6: there is no cache file. If the content signatures can be loaded the package is installed already; otherwise begins to install it.
+3b1d61 package_check_file_list | State 15: reads the list of files once to check its hash, then sets it to its beginning.
+3b1e0f package_finish | State 16: marks the content signatures as complete and closes the cache file.
+3b1ea9 package_wait_end | State 18: waits for the task that has to end before the package may end.
+3b1ed6 package_delete_cache | State 17: deletes the cache file.
+3b1f63 package_take_head | Checks and takes the head: a plain package is checked by a server, an encrypted one here.
+3b1f84 package_clean_up | Closes the files and requests of the package and clears it.
+# --- packages: the other states
+3b201f package_close | Callback when the request is closed: cleans up the package.
+3b2024 package_receive_head | State 8: receives the head, the folders and the list of files, checks them and writes them into the cache file.
+3b22c5 package_open_file | State 11: opens the target of the next entry, makes its folder if there is none, and sets the length of the file, at most 2 MB more at a time.
+3b2460 package_write_file | State 12: writes the unpacked bytes, whole sectors as long as the file goes on. A complete file is cut to its length.
+3b260d package_old_deleted | State 3: the old folder is deleted; makes the folder for the cache file.
+3b26ac package_create_cache | State 4: the folder is made; creates the cache file.
+3b2731 package_look_for_cache | State 1: looks for the cache file of an earlier attempt. Without one it sees whether the package is installed, then deletes the old folder and writes the request for the whole package.
+3b2a0a package_resume | State 2: checks the head in the cache file and writes the request for the rest, from the folder that was not finished. If anything is wrong it starts over.
+3b2b92 package_find_file | State 5: a resumed package looks in the list of files for the first one of its folder.
+3b2cbb package_save_progress | State 13: writes the number of the folder that begins now into the cache file.
+3b2e12 package_run | Run of the package: does the step for its state. After an error the package is cleaned up and stays at the end.
+3b2e89 package_init | Prepares a package and the request that brings it. The request runs the package before it starts, after each received part and at the end.
+# --- matchmaking
+3b303d match_touch_session | Puts a session in front of the list of the last four of this console. If it is not in the list it is added, or an error if that is not wanted.
+3b30b6 match_forget_session | Takes a session out of the list; an error if it is not one of this console.
+3b314c match_session_get_info | The id and the key of a session that was made.
+3b317e match_search_get_results | Cuts the answer of a search into its rows and gives the list of them.
+3b31f8 match_search_parse | Copies the attributes of a session that was found into a record of the title, one behind the other in the order of the columns.
+3b32f9 match_search_results_length | How large the answer to a search can get, for so many rows with these columns.
+3b3356 match_packed_size | How many bytes the attributes take in a request; if wanted, only those that have changed.
+3b33ce match_pack_attributes | Packs attributes into a request and notes the offset of each.
+3b3525 match_run | Run: waits for the answer. For a session it takes the id and the key; for a search it notes how much has arrived.
+3b361d match_send | Sends a request to the page for its kind.
+3b3657 match_end | Clean-up of a request.
+3b36c2 match_new_task | Makes the task of a request with memory for the request, the answer and the list of rows.
+3b381f match_session_delete | Tells the server that a session of this console is over.
+3b38a3 match_session_send | Sends a session with its numbers of places and those attributes that have changed.
+3b399f match_search_send | Sends a search with its parameters, the address and kind of NAT of the console and the number of its users.
+3b3a94 match_session_create | Makes a session: all attributes are sent. The first byte of the id tells the server the kind of NAT.
+3b3b0f match_session_update | Sends the new numbers and the changed attributes of a session of this console.
+3b3b64 match_search_start | Starts a search with one of the title's queries.
+3b3b7a match_session_find | Looks for a session by its id: a search with the number -1.
+# --- names of titles
+3b3bb9 init_names | Empties the cache of names.
+3b3c31 next_names_task | Lets the first task do the work if none does, and wakes it.
+3b3c57 drop_name | Makes room: removes one entry with its name. It looks for the entry of the running title from the end, and takes the newest if there is none.
+3b3d12 remove_names_task | Takes a task out of the list. If it was at work its file and request are closed and the next one takes over. Returns 1 when no task is left.
+3b3db2 ask_for_name | Puts an entry without a name in front; the task will look for the name.
+3b3dfc store_name | Stores the name of an entry. Returns 1 if there is no such entry.
+3b3e92 title_names_end | Clean-up of a task; the last one frees the cache.
+3b3ed6 get_name | Copies the name of a title in a language. If it is not known the text is empty and the search for it begins; a name that is asked for moves one place forward.
+3b3f83 run_names_task | Run: looks for the missing names in the file, asks the message server for the rest, four at a time, and keeps those in the file. Tells when a new name has come.
+3b45fc title_name_get | The name of a title, or an empty text as long as it is not known.
+3b4630 title_names_run | Run of a task that looks for names.
+3b463b title_names_start | Starts a task that looks for the names of titles; the first one makes the cache.
+3b46fc online_presence_method | Which method of the presence service a message to the presence server counts as. Each method has its own shortest time between two calls.
+3b4722 online_notification_method | The same for messages to the notification server: always 2.
+3b4728 online_friends_method | The same for a message to one of the two servers.
+3b4740 title_is_same | True if this is the running title.
+3b474f title_is_same_publisher | True if the upper half of the title id, the publisher, is that of the running title.
+# --- requests of the friends service
+3b4763 notification_get | The next notification for a user.
+3b4777 friends_fetch_news | Asks the notification server for one kind of news about the friends of a user.
+3b4896 friends_request_run | Run of a friends task of kind 0, which the game never makes: waits for one request and copies parts of the answer.
+3b499a friends_enumerate_finish | Asks the friends task of a user to end; its next runs write the list into the file.
+3b49bd friends_get_title_name | The name of a title that a friend plays.
+3b49ce friends_get_accepted_invitation | The invitation that a user has accepted in another title, if it is for this title and at most 15 minutes old. It is removed from the file; returns 1 if there is none. Waits for the disk.
+3b4bc3 friends_new_message | Makes a message with its head; the content follows behind.
+3b4c15 friends_send_message | Sends a message and puts the request into the list of the task. If that fails the message is freed.
+3b4cf9 friends_save_invitation | Keeps an accepted invitation in a file for the title that it is for. Waits for the disk.
+3b4e51 friends_leave_run | Run: tells the server which users are gone, and runs the task that fetches the lists of the new ones.
+3b4f6f friends_leave_end | Clean-up of this task.
+3b4fbf friends_file_open | Opens the file of the friends for a task. Returns 1 if another task has it open.
+3b5001 friends_file_close | Begins to close the file, if this task has opened it.
+3b5027 friends_file_release | Closes the file and waits for that. A file that cannot be closed is deleted.
+3b50bb blocked_file_open | Opens the file of the blocked users for a task. Returns 1 if another task has it open.
+3b50fd blocked_file_close | Begins to close the file, if this task has opened it.
+3b5123 blocked_file_release | Closes the file and waits for that. A file that cannot be closed is deleted.
+3b51b7 friends_check_requests | Looks at all open requests of a task and frees those that are finished, up to the first that has failed.
+3b529e friends_task_clean_up | Cancels the requests of a task, closes its files and frees its memory; the task itself stays.
+3b5395 friends_task_end | Clean-up of a friends task: frees the task too.
+3b53cb friends_task_exists | True if a friends task runs for this user.
+3b53e3 friends_find_player | The state of the user with this id. If there is none it points behind the last.
+3b5414 friends_find_player_index | The number of the user with this id, 4 if there is none.
+3b5439 friends_find_player_by_sequence | The user whose question for the lists had this number.
+3b5465 friends_find | The friend with this id.
+3b54a1 friends_find_by_name | The friend with this name; upper and lower case are the same.
+3b54e0 friends_fetch_waiting_news | Asks for the news that wait at the server, one kind at a time; the states come last.
+3b552e blocked_take_list | Takes the list of blocked users from the answer of the server.
+3b55b7 blocked_add | Adds a user to the list of blocked users. If the list is full the first 25 are dropped.
+3b5641 blocked_remove | Removes a user from the list. If he is not in it the version becomes 0, as the list cannot be right.
+3b56b7 friends_list_is_valid | Checks a list of friends; if wanted, entries that are no confirmed friends are allowed.
+3b572c blocked_list_is_valid | Checks a list of blocked users.
+3b576b friends_count_guests | How many guests of a user are on this console.
+3b5799 forget_seen_counters | Sets the counters of what a user has seen of messages and requests back to their beginning.
+3b57b9 friends_init | Clears the state of the friends service and makes the random id and key of this console.
+3b5834 friends_shut_down | Ends all tasks of the friends service and frees the lists of all users.
+3b594b notification_set_state | Reports the state of a user to his friends, with up to 32 bytes from the title. At once if the session or bit 0x10 has changed.
+3b5a06 friends_copy | Copies a part of the list of friends for the title, without the entries that are no friends yet. For a friend who is off, or hides and has no invitation open, the details are cleared.
+# --- globals
+465500 online_match_paths | Pages of the matchmaking servers: session, search, delete.
+46550c online_presence_paths | Pages of the presence server and of the notification server.
+56b508 online_package_steps | The steps of a package, by its state.
+
+# ===== friends and blocked users, feedback, web requests, news and notices for the players (3b5b90..3bbd35)
+# --- joining a friend, blocked users
+3b5b90 friends_join_game | Keeps the invitation of a friend who plays another title in a file, for when that title is started. An error if he plays this one.
+3b5bd8 blocked_block_user | Tells the server that a user is blocked, and notes the change for the task that has the file.
+3b5cf4 blocked_unblock_user | Tells the server that a user is no longer blocked, and notes the change for the task that has the file.
+3b5e0c friends_sender_run | Run of the task that owns the messages under way: frees those that are finished, and says whether any are left.
+3b5e30 blocked_get_run | Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted for the first player are brought into the file before.
+3b5fd4 blocked_keeper_run | Run of the task that brings noted changes of the blocked users into the file, one player after the other. It is idle in between.
+# --- the list of friends
+3b6262 friends_compare | Order of two friends: who invites the user, has accepted, was invited, asks to be a friend, was asked, is online, plays this title; then by name. Those who are being removed come last.
+3b6362 friends_sort | Sorts a list: one pass brings the first to the front, then each one is moved to its place.
+3b647e friends_move_to_place | Moves one friend, who has changed, to his place in a sorted list.
+3b6554 friends_message_removed | Called for each message that comes or goes. When the invitation of a friend is removed his mark goes too, and the title is told.
+3b65f8 friends_get_latest | Copies the friends of a player for the title and returns how many there are.
+3b661a friends_player_task_end | Clean-up of the task of a player: lets it write the list into the file, then frees both.
+3b66b5 friends_take_list | Takes the list of friends from the answer of the server.
+3b67c2 friends_set_state | News of what a friend does: his state, title, session and the data of his title. The invitation of a friend counts only as long as he is in the session it was for.
+3b699d friends_set_entry | Adds a friend or a request to the list, or changes the entry if the news is not older than it.
+3b6ad2 friends_remove_entry | Takes a friend out of the list if the news is not older than his entry. Without a version he is only marked and moves to the end.
+3b6ba0 friends_change_marks | Clears and sets marks of one friend.
+3b6bf2 friends_set_invitation | A friend has invited the user: keeps the session and marks him.
+3b6c6b friends_clear_invitation | The invitation of a friend is answered or over, if he is still in that session.
+3b6ce2 friends_forget_our_invitations | Clears the marks of the user's own invitations and of the answers to them.
+3b6d0e friends_remove | Tells the server that a friend is removed, and marks him in the list.
+3b6e23 friends_withdraw_invitations | Takes back the user's invitations to his present session: those to the friends given, or all of them if the count is 0. Nothing is sent if none of them was invited.
+3b7003 friends_answer_request | Answers a friend request: yes, no, or no and never again.
+3b71e4 friends_answer_invitation | Answers the invitation of a friend; the third answer removes the friend. With a yes to another title the invitation is kept in a file, and the user's own invitations are forgotten.
+# --- the tasks
+3b7462 friends_lists_run | Run after a logon: takes the versions of the saved lists from the files, asks the server for the lists of all players at once, and saves those that have changed.
+3b7b95 friends_take_news | Takes the news about friends from the notification server: changes of the list, states, invitations, answers. The counters that come with them go to the network library.
+3b7e92 friends_player_run | Run of the task of one player: asks for news when some wait and tells the title when the list has changed. At the end it writes the list into the file.
+3b82cc friends_make_task | Makes a task of one of the six kinds.
+3b839a friends_lists_start | Makes the task that fetches the lists after a logon, with memory for the lists of each new player.
+3b8568 friends_change_players | After a change of the users: moves what is known about those who stay to their new places, frees the rest, and makes the task that tells the server who is gone and fetches the lists of the new ones.
+3b87be friends_start | Makes the task that owns the messages of the friends service.
+3b87f3 friends_enumerate_start | Makes the task that keeps the list of one player up to date. Reads the list from the file and waits for that; the states of an earlier logon are cleared.
+3b8b4f blocked_get_start | Makes the task that reads the blocked users of a player for the title.
+3b8c0b blocked_start | Makes the task that keeps the blocked users in the file.
+# --- feedback
+3b8c8c feedback_forget_sent | Forgets about whom a player has sent feedback.
+3b8cbb feedback_note_sent | Notes that a player sends feedback of this kind about a user; 0 if he did so before. The last 20 users are remembered, and for each a byte of kinds, so that kinds above 7 always count as new.
+3b8d80 feedback_run | Run: waits for the web request.
+3b8e19 feedback_end | Clean-up of the task.
+3b8e55 feedback_make_task | Makes the task with memory for its message.
+3b8efe feedback_send | Sends feedback about a user, with a text of up to 255 bytes. What was sent before is not sent again; the task is then finished at once.
+# --- downloads: web requests whose answer goes to another task block by block
+3b9076 web_download_wait_before | Step 0: runs the task that has to end before the request. It may say that no request is needed.
+3b9105 web_request_wait_delay | Step 1, for both kinds of requests: waits the time that the limits demand, then connects.
+3b9136 web_download_wait_after | Step 6: runs the task that has to end after the request.
+3b915c web_download_close | Step 7: closes the connection and whatever else the request has open.
+3b9174 web_download_run | Run of a download: does the step for its state.
+3b9187 web_request_forget_call | Takes the request out of the table of limits, if it is among the last 8 calls of its method.
+3b91a8 web_download_start | Starts a download. With a body it is a POST, else a GET, on wish from a place in the file on.
+3b9328 web_download_check_answer | Callback when the head of the answer is read: an error for a status from 400 on or an answer that is too large for the buffer. The size that is needed is stored.
+3b9377 web_download_wants_more | Callback: true until all is received.
+3b93a3 web_download_get_progress | How much is received, in bytes and percent.
+3b9441 web_download_connected | Step 2: when the connection is made the request is sent. If it fails a callback may give another server.
+3b94de web_download_sent | Step 3: when the request is sent the answer is received.
+3b958e web_download_received | Step 4: takes what was received; at the end, or when the buffer has to be emptied, the task for it comes next, else more is received.
+3b9781 web_download_block_done | Step 5: when the task for the block is finished, receives more or ends.
+3b9856 web_download_get | Starts a download without a body.
+# --- the usual web request: a POST, the answer goes into a buffer
+3b987b web_request_wait_before | Step 0: runs the task that has to end before the request. It may say that no request is needed.
+3b990e web_request_connected | Step 2: when the connection is made the first block of the body is asked for; it goes out together with the head.
+3b998c web_request_wait_after | Step 8: runs the task that has to end after the request.
+3b99b4 web_request_close | Step 9: closes the connection and whatever else the request has open.
+3b99cd web_request_run | Run of a request: does the step for its state.
+3b99e0 web_request_start | Starts a request that is filled in already: writes the head and a first part of the body into the buffer.
+3b9b4f web_request_has_more | Callback: true until the whole body is sent.
+3b9b7b web_request_no_callback | Callback that does nothing.
+3b9b80 web_request_copy_block | Callback before each block: copies the next part of the body from memory behind what is in the buffer.
+3b9be5 web_request_block_ready | Run of the wait for a block that comes from memory: it is there at once.
+3b9bed web_request_file_read | A part of the file is read: moves it to the end of what is in the buffer.
+3b9c7e web_request_file_run | Run of the wait for a block that comes from a file.
+3b9cc5 web_request_get_progress | How much of the body is sent, in bytes and percent.
+3b9d63 web_request_get_results | The answer of a request with its status, sizes and date. If it comes in parts the buffer is free for the next one after this.
+3b9dff web_request_send_block | Step 3: when the block is there it is sent.
+3b9e65 web_request_block_sent | Step 4: sends the rest of the block, asks for the next one, or receives the answer.
+3ba024 web_request_received | Step 5: receives until the answer is complete or the buffer is full.
+3ba1c7 web_request_part_received | Step 6: the same for an answer that comes in parts; when the buffer is full the caller is told to take it.
+3ba360 web_request_part_taken | Step 7: when the caller has taken the part, receives the next one or ends.
+3ba3f3 web_request_start_without_block | Starts a request whose buffer holds only the head at first.
+3ba40f web_request_init | Fills in a request whose body is in memory, looks up the address of the service and starts it.
+3ba54a web_request_send | Makes and starts a request with a body in memory. The answer goes into the caller's buffer or behind the request. If the start fails, a request from the heap of the library is not freed.
+3ba635 web_request_read_block | Callback before each block: starts to read the next sectors of the file into the buffer.
+# --- news and notices for the players
+3bb89b get_news | How much a counter has grown since the last look, and the last three numbers that came with it.
+3bb950 read_counters | Reads the counters of the player from the network library, unless that was done in the last 15 ms.
+3bb9e2 add | Puts a notice into the ring. If it is full the oldest one is lost.
+3bba68 peer_news_wait | True if news about the watched players wait at the server.
+3bba7b add_notice | Puts a notice about a message into the queue of the player.
+3bba92 events_peer_news_wait | True if news about the players that this player watches wait at the server.
+3bbaa8 events_add_notice | Puts a notice about a message into the queue of a player.
+3bbacf events_change_players | After a change of the users: moves counters and notices to the new places. New players start as if they had seen nothing.
+3bbb79 take | Takes the oldest notice out of the ring. The flags say whether more are there, whether some were lost, or that the messages are still being read.
+3bbbf4 init | Sets the place and the client of a player; all counts as new.
+3bbc15 get_message_news | The messages that came in and those that were removed since the last look. On wish makes notices of the new ones that the title wants to know of.
+3bbcb4 get_notice | The next notice for the player.
+3bbcd3 events_init | Sets places and client of the four players; all counts as new.
+3bbcf6 events_get_notice | The next notice for a player.
+3bbd14 events_get_message_news | The messages of a player that came in and those that were removed since the last look.
+# --- globals
+48482c online_no_session | eight zeros: the id of no session
+56b5f8 online_download_steps | the steps of a download, by its state
+56b618 online_request_steps | the steps of the usual request, by its state
+
+# ===== statistics (3ba6a3..3bb741), Kerberos messages (3bbd36..3bec3c), ASN.1 coder (3c9fe2..3cbf70)
+# --- statistics: values, columns, results
+3ba6a3 text_to_utf8 | Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one that cannot be converted, has length 0.
+3ba6ff online_stats_column_size | How many bytes a column takes in the stream of changes, with its number and the two tags. 0 for a text, which cannot stand there.
+3ba726 online_stats_put_value | Writes a tag and the bytes of a value, and moves the cursor behind them.
+3ba75c online_stats_put_column | Writes a column into the stream of changes: its number, then its value. The last parameter, the room that is left, is not used.
+3ba7b3 stats_write_get_result | The result of writing statistics. If the server wants a file, also its name on the server, and the users or teams that refer to it.
+3ba817 stats_read_get_result | Copies the values from the answer of the server into the title's columns, the texts into its buffer. Every row must be for the player and board that were asked for.
+3baaa7 stats_sort_users | Copies up to four user ids in rising order; the first id 0 ends the list, and the rest is filled with 0.
+# --- the changes that go with an arbitration report
+3bab3a stats_columns_size | The size of several columns in the stream of changes.
+3bab61 stats_add_change_size | Adds the size of one change in the stream. Also notes whether one of its ids has the top byte 0xfe; of a team only the first member is looked at.
+3bad83 stats_changes_size | The size of the stream for a list of changes: 6 bytes of head, then each change.
+3badc9 stats_put_changes | Writes a list of changes as a stream: title and number, then for each change its kind, the number of its values, and the values with their tags. The members of a team are sorted.
+# --- the tasks
+3bb26c stats_step | Step of a statistics task: sends the request the first time, then waits for the answer. If the server wants a file, the task that reports the file is prepared.
+3bb374 stats_close | Ends a statistics task and frees its memory, with the task it was to wait for.
+3bb3f8 stats_commit_step | Runs after a file of the statistics is sent: tells the statistics server the sizes of the file and waits for the answer.
+3bb495 stats_commit_close | Ends the request that reports a file.
+3bb4af stats_create_task | Makes a statistics task with memory for the request and the answer. The request is sent with its first step.
+3bb567 stats_write_start | Starts to write columns: packs title, player, board and columns of each row into the request.
+3bb741 stats_read_start | Starts to read columns: packs what is asked for, and works out how large the answer can become.
+# --- the Kerberos messages
+3bbd36 kerberos_init_module | Describes the Kerberos messages to the ASN.1 coder: DER rules and the tables with the functions of the 51 types.
+3bbd6c kerberos_write_item_131_list | Writes the list of numbers of an item of type 131.
+3bbddf kerberos_write_encryption_types | Writes the list of the encryption types that a request allows (etype).
+3bbe52 kerberos_read_names | Reads the parts of a principal's name into a list.
+3bbf0d kerberos_read_typed_time | Reads a number and a time: an entry of the list of last requests.
+3bbfc9 kerberos_read_typed_bytes | Reads a number and bytes with the tags 0 and 1: a key, or an address.
+3bc085 kerberos_read_typed_bytes_list | Reads a list of numbers with bytes: addresses, or the extensions of a ticket.
+3bc10e kerberos_read_typed_time_list | Reads the list of last requests.
+3bc197 kerberos_read_principal | Reads the name of a user or service: its type and its parts.
+3bc225 kerberos_read_item | Reads an item for the preauthentication (PA-DATA): like a number with bytes, but with the tags 1 and 2.
+3bc2e1 kerberos_read_error | Reads an error message (KRB-ERROR).
+3bc77a kerberos_read_encrypted | Reads encrypted data (EncryptedData): type of the encryption, version of the key if there is one, and the bytes.
+3bc8a6 kerberos_write_item_131 | Writes the contents of an item of type 131: a flag and, if it is there, a list of numbers.
+3bc92d kerberos_read_reply_part_items | Reads the list of items in the encrypted part of an answer (tag 12).
+3bc9e7 kerberos_read_reply_items | Reads the list of items in an answer (tag 2).
+3bcaa1 kerberos_read_ticket | Reads a ticket (Ticket).
+3bcc8f kerberos_read_reply | Reads what the answers AS-REP and TGS-REP have in common, which is all but the outer tag (KDC-REP).
+3bceaa kerberos_read_reply_part | Reads the encrypted part of an answer, after it was deciphered (EncKDCRepPart): key, times and service of the new ticket.
+3bd2c8 kerberos_read_application_reply | Reads the answer of a service that was shown a ticket (AP-REP).
+3bd402 kerberos_read_application_reply_part | Reads the encrypted part of that answer (EncAPRepPart).
+3bd5bc kerberos_read_as_reply | Reads the answer to a logon (AS-REP).
+3bd60e kerberos_read_tgs_reply | Reads the answer to a request for a ticket (TGS-REP).
+3bd660 kerberos_read_as_reply_part | Reads the encrypted part of an AS-REP.
+3bd6b2 kerberos_read_tgs_reply_part | Reads the encrypted part of a TGS-REP. The caller tries it for the answer to a logon, too.
+3bd704 kerberos_write_typed_bytes | Writes a number and bytes with the tags 0 and 1: a key, an address, a checksum or an authorization.
+3bd79a kerberos_write_names | Writes the parts of a principal's name.
+3bd816 kerberos_write_typed_bytes_list | Writes a list of numbers with bytes: addresses, authorizations, or the extensions of a ticket.
+3bd868 kerberos_write_principal | Writes the name of a user or service: its type and its parts.
+3bd8dd kerberos_write_item | Writes an item for the preauthentication (PA-DATA), with the tags 1 and 2.
+3bd973 kerberos_write_encrypted | Writes encrypted data (EncryptedData).
+3bda51 kerberos_write_time_stamp | Writes the time that is then enciphered and proves that the sender knows his key (PA-ENC-TS-ENC).
+3bdaf6 kerberos_write_items | Writes the list of items of a request.
+3bdb6c kerberos_write_ticket | Writes a ticket (Ticket).
+3bdcef kerberos_write_authenticator | Writes an authenticator (Authenticator), before it is enciphered: who shows the ticket, and when.
+3bdf6b kerberos_write_application_request | Writes the message that shows a ticket to a service (AP-REQ).
+3be0df kerberos_write_ticket_info | Writes what the receiver of a forwarded ticket has to know about it (KrbCredInfo).
+3be3d9 kerberos_write_ticket_list | Writes a list of tickets that stands alone: the contents of an item with an earlier ticket.
+3be431 kerberos_write_ticket_infos | Writes the list of what is said about forwarded tickets.
+3be4a5 kerberos_write_forwarded_tickets | Writes the tickets of a message that forwards them (tag 2).
+3be519 kerberos_write_additional_tickets | Writes the additional tickets of a request (tag 11).
+3be58d kerberos_write_credentials_part | Writes the encrypted part of a message that forwards tickets, before it is enciphered (EncKrbCredPart).
+3be72e kerberos_write_request_body_members | Writes the body of a request (KDC-REQ-BODY): options, names, times, nonce, encryption types.
+3be9ed kerberos_write_credentials | Writes a message that forwards tickets (KRB-CRED).
+3beaf8 kerberos_write_request | Writes what the requests AS-REQ and TGS-REQ have in common, which is all but the outer tag (KDC-REQ).
+3bebd8 kerberos_write_request_body | The body of a request as a message of its own; the caller makes the checksum of it.
+3bebf2 kerberos_write_as_request | Writes the request for a logon (AS-REQ).
+3bec3c kerberos_write_tgs_request | Writes the request for a ticket (TGS-REQ).
+# --- the ASN.1 coder: buffers, errors, whole messages
+3c9fe2 asn1_decoder_align | Goes to the next whole byte.
+3c9ff6 asn1_encoder_align | Goes to the next whole byte.
+3ca00a asn1_encoder_detach | Takes an encoder off its parent. Its memory belongs to the arena and is not freed.
+3ca020 asn1_encoder_close | The same, after one more check for 0.
+3ca02f asn1_decoder_detach | Takes a decoder off its parent. Its memory belongs to the arena and is not freed.
+3ca045 asn1_release_value | Calls the function of a type that releases a decoded value, if the type has one.
+3ca078 asn1_init_module | Fills in the description of a set of messages. The version is not used; the tables are entered only for rules that are known.
+3ca0bb asn1_count_bytes | How many bytes a value needs: one more for each limit that it reaches.
+3ca0df asn1_put_length | Writes a length of the given number of bytes: up to 127 as one byte, else their number and then the length.
+3ca13c asn1_copy_bits | Copies bits between any two positions; bit 0 is the highest of a byte.
+3ca325 asn1_string_length | The length of a string, 0 without one.
+3ca33c asn1_encoder_set_error | Sets the error of an encoder and of all its parents, and returns it.
+3ca359 asn1_decoder_set_error | Sets the error of a decoder and of all its parents, and returns it.
+3ca376 asn1_is_digit
+3ca38e asn1_parse_digits | The number that some digits stand for; ends early at a zero byte. That they are digits is not checked.
+3ca3b5 asn1_time_to_text | A time as text, YYYYMMDDhhmmss, with a fraction if there is one, then Z or the offset from UTC.
+3ca4dc asn1_parse_fraction | The digits of a fraction in units of 1 / scale; further digits are skipped.
+3ca529 asn1_text_to_time | Reads a time from its text. Minutes and seconds may be missing, and the last part may have a fraction.
+3ca718 asn1_has_bits | True if that many bits are left; else sets the error. For the packed rules.
+3ca784 asn1_finish_packed_decoding | The end of a message of the packed rules, which has at least one byte. Warns if data are left.
+3ca7de asn1_encoder_reserve | Makes sure that so many bytes are free in the buffer: makes it, or makes it larger if it is not the caller's. Then it may move.
+3ca92b asn1_decoder_create | Makes a decoder in an arena, alone or as the child of another. Data of more than 2000 bytes are refused.
+3caa0b asn1_finish_decoding | The end of a message: notes how much was read, and warns if data are left.
+3caa2e asn1_has_bytes | True if that many bytes are left; else sets the error.
+3caa5e asn1_open_contents | Begins to read contents. With a known length the same decoder goes on up to their end; without one a decoder of its own is made, and the end is 0.
+3caacd asn1_read_tag | Reads a tag, which must be the expected one. If asked, it says whether the contents are made up of parts, instead of comparing that.
+3cab5f asn1_read_length | Reads a length and checks that so many bytes are there. An open length is an error if the caller does not allow it.
+3cac38 asn1_open_structure | Reads the tag and length of a structure and begins its contents.
+3caca7 asn1_peek_tag | The next tag, without reading it, so that a missing member can be noticed. 0 at the end of the data.
+3cad32 asn1_read_unsigned | Reads a number without a sign of up to 32 bits.
+3cae33 asn1_close_structure | Ends a structure: the reader must stand exactly at its end, or at the two zeros that end one of open length.
+3caeae asn1_has_more | True if a structure has more in it.
+3caeed asn1_decoder_allocate | Memory for a decoded value: from the arena, or from a block of fixed size if the decoder has one.
+3caf58 asn1_decoder_reallocate | A larger piece of memory with the old contents. The old one is not given back; with a fixed block it always fails.
+3caff1 asn1_finish_packed_encoding | The end of a message of the packed rules: whole bytes, and at least one.
+3cb028 asn1_encoder_create | Makes an encoder in an arena, alone or as the child of another.
+3cb105 asn1_decode | Decodes a message of the given type into new memory. After an error the inner decoders are taken off and no value is returned.
+3cb298 asn1_read_bit_string | Reads a bit string, also one in parts, as a copy or as a pointer into the message.
+3cb47f asn1_read_bits | Reads a bit string as a copy.
+3cb495 asn1_read_text | Reads bytes as a copy with a zero behind them; they may come in parts.
+3cb5c4 asn1_read_int | Reads a number with a sign of up to 32 bits.
+3cb698 asn1_read_string | Reads a string that ends with a zero; it may come in parts.
+3cb7ca asn1_finish_encoding | The end of a message: notes its length, at least one byte.
+3cb7fb asn1_write_tag | Writes a tag, those with large numbers in several bytes.
+3cb8c6 asn1_write_length | Writes a length and makes room for the contents as well.
+3cb903 asn1_write_bool
+3cb944 asn1_write_unsigned | Writes a number without a sign in as few bytes as possible.
+3cb9cd asn1_read_bytes_at_depth | Reads a byte string. One in one piece stays in the message, parts are put together in new memory; parts of parts are an error (-1).
+3cbb06 asn1_read_byte_string | The same from the outside: any error is 0.
+3cbb27 asn1_read_bytes | Reads a byte string and puts its parts together.
+3cbb3d asn1_begin_structure | Writes the tag of a structure and leaves one byte for its length. With the CER rules the length stays open.
+3cbb94 asn1_end_structure | Enters the length of a structure, and moves the contents if it needs more than one byte. With the CER rules it writes two zeros.
+3cbc2d asn1_allocate | Memory for a decoded value, for the functions of the types.
+3cbc32 asn1_encode | Encodes a value of the given type into the caller's buffer or a new one.
+3cbd6c asn1_read_time | Reads a time.
+3cbdae asn1_write_bytes | Writes a string of bytes or characters in one piece.
+3cbdf9 asn1_write_long_bytes | Writes a string of bytes or characters; one of more than 1000 bytes in parts.
+3cbec4 asn1_write_bits | Writes a bit string: the number of unused bits, then the bytes with those bits cleared.
+3cbf40 asn1_write_time | Writes a time.
+3cbf70 asn1_write_int | Writes a number with a sign in as few bytes as possible.
+# --- globals
+465514 online_stats_page_indices | which page each kind of statistics task uses: for 0 to 6 the page of the same number
+56b640 online_stats_type_sizes | bytes of a value by its type: nothing, 4, 8, 8, and at most 65 for a text
+56b658 online_stats_pages | service number and path of the eight statistics pages: write, read, list, reset, post, two for units, file is in place
+466d58 asn1_largest_depth | 5: so deep may decoders stand in each other
+466d5c asn1_largest_message | 2000 bytes: more is not decoded
+56b770 kerberos_writers | for each of the 51 types the function that writes it, or 0
+56b840 kerberos_readers | for each type the function that reads it, or 0
+56b910 kerberos_releasers | for each type the function that releases it: all 0
+56b9e0 kerberos_type_sizes | for each type the size of its record
+56cd18 asn1_first_bits | masks: the first n bits of a byte, for copying
+56cd24 asn1_first_bits_2 | the same table again, for the last byte of a bit string
+56cd2c asn1_sign_extension | the upper bits of a negative number of 1 to 4 bytes
+56cd3c asn1_tag_limits | the first tag numbers that need one byte more
+56cd50 asn1_length_limits | the first lengths that need one byte more
+56cd60 asn1_unsigned_limits | the first numbers that need one byte more
+56cd70 asn1_last_bits | masks: the last n bits of a byte
+
+# ===== cache files on the disk, the parts under the web requests, memory, signing in at the ticket services (3bec86..3c4e48)
+# --- cache files: a range of bytes in the content of a file, 500 bytes in each block of 512
+3bec86 cache_set_compare | Sets the function that compares keys; an error if a task uses the file.
+3beca2 cache_get_open_task | The task that opened the file.
+3bed09 skip_front | Takes bytes away at the front.
+3bed39 drop_back | Takes bytes away at the end.
+3bed58 skip_blocks | Leaves out the first blocks and counts from there: the place of the rest in a buffer of its own.
+3bed83 keep_blocks | Keeps only the first blocks and counts from the first one: their place in a buffer of its own.
+# --- cache files: tasks
+3bedb1 prepare | Sets what the task has to do.
+3bede1 check_size | The result of the transfer; an error if it moved fewer bytes than it should.
+3bee0f release_cache | The task is done: others may use the file.
+3bee1f wait_for_end | Waits for the transfer that still runs, then lets others use the file.
+# --- cache files: where things are, marks and signatures
+3bee68 close | Closes the file and frees the cache.
+3beed3 find_latest_place | Sets the range to the entry that is kept as the latest; it holds key and data.
+3bef50 find_key_place | Sets the range to an entry of the table. An entry never goes over the end of a block.
+3bf00a find_data_place | Sets the range to the data of the present entry.
+3bf0bb sign_blocks | Puts a signature with the key of the console behind the content of each block.
+3bf115 count_blocks | How many blocks hold so many bytes. One block too few if a single byte is left over.
+3bf12b lay_out | Works out where the table and the data begin.
+3bf1c1 get_part | The next piece of the range that fits into the buffer, at most four blocks.
+3bf20a copy_out | Copies content out of blocks, past the signatures.
+3bf263 copy_in | Copies content into blocks, past the signatures. Returns the source behind the copied bytes.
+3bf2d9 read_size | How many bytes a read of the data brings: the whole blocks for the memory of the caller, or the rest for the buffer.
+3bf31b unpack_data | Takes the data that were read out of their blocks. The marks in front and behind must be the one of the table, else the data are not whole.
+3bf475 check_signatures | Checks the signatures of the blocks that were read. It leaves out the last block of each read.
+3bf537 put_first_mark | Puts a new mark in front of a record: the old one plus one, but never the one that means empty.
+3bf57d put_last_mark | Puts the same mark behind the record.
+3bf5a5 is_key | True if the key of an entry is the wanted one: by the function of the caller, or by the first bytes.
+3bf5de cache_delete | Deletes the cache file of a kind; closes it first if it is open.
+3bf685 cache_close | Closes a cache file without writing; an error if a task uses it.
+3bf6a3 cache_task_free | Clean-up of a task: waits for its end and frees it.
+# --- cache files: parts of the tasks. Each start begins the transfer, each run looks whether it is done
+3bf6d2 start_save | Signs and writes head and table.
+3bf751 - | Waits until head and table are written.
+3bf79f start_save_and_close | Signs and writes head and table; if that cannot begin, the file is closed at once.
+3bf82d run_save_and_close | Waits until head and table are written, then closes the file.
+3bf887 run_write_latest | Waits until the latest entry is written.
+3bf8d7 run_write_key | Waits until the block of the table is written.
+3bf91d check_read | Checks size and signatures of what was read.
+3bf94e format | Makes an empty head and table in memory.
+3bfa36 open_file | Opens or creates the file; makes its folder if there is none. ERROR_ALREADY_EXISTS as the last error says that the file was there.
+3bfba2 count_all_blocks | The size of the whole file in blocks.
+3bfbf0 check_file | Looks whether size, head and signatures are right. Sets a wrong size right, but the file then counts as bad.
+3bfcdd find_latest | Looks for a key in the entry that is kept as the latest. Its data are at hand at once.
+3bfe71 find_key | Looks for a key in the table, from the start or behind the last find. If there is none it chooses the place for a new entry: an empty one, else the oldest.
+3c002a read_part | Reads the blocks of a piece into the buffer.
+3c007a pack_data | Puts the next data into the blocks of the buffer, with the marks around the record and zeros behind its end.
+3c012b enter_key | Writes mark, age and key into the table in memory.
+3c018c write_key | Enters the key and writes its block of the table.
+3c01f3 read_data | Reads the data of the entry that was found: into the memory of the caller if they are longer than the buffer.
+3c02af read_rest | Reads what did not fit into the memory of the caller into the buffer.
+3c030e set_latest | Makes a record the latest one, in memory.
+3c03e8 remove_entry | Marks the present entry as empty, in memory.
+# --- cache files: the operations
+3c0452 cache_save | Starts to write head and table.
+3c048b cache_find | Looks for a record. If its data need not be read it is complete then, and becomes the latest one.
+3c04ed cache_find_next | Looks for the next record behind the last one that was found.
+3c0540 cache_remove | Removes a record, in memory only.
+3c0596 cache_save_and_close | Waits for the task if it still runs, then starts to write head and table and to close the file.
+3c05d9 start_read
+3c060e run_read | Waits for the data, in two parts if they are longer than the buffer, and checks them. A damaged record is removed, a good one becomes the latest.
+3c06f6 start_format | Makes the file empty and writes head and table.
+3c077d start_write_latest | Makes the record the latest and writes the blocks in front of the table.
+3c0813 start_write_key
+3c0848 set_file_size | Gives the file its full size.
+3c0864 write_part | Packs, signs and writes one piece of the data. If it begins in the last block of the table, the copy of that block in memory is kept up to date.
+3c0936 cache_read | Starts to read the data of the record that cache_find has found.
+3c0971 cache_write_latest | Starts to write a record as the latest one.
+3c0990 cache_write_key | Starts to write the entry of the table.
+3c09ad start_open | Opens the file and starts to read its head. A new file gets its size and an empty head.
+3c0a56 run_open | Waits for the head and checks it; a bad file is made empty.
+3c0af3 run_store | Goes on with a record: after the data comes its entry in the table, then the latest entry.
+3c0be2 start_part | Writes a piece of the data. If it does not fill its blocks they are read first.
+3c0c28 start_write_data
+3c0c8b run_write_data | Writes the data piece by piece.
+3c0d98 cache_task_run | Run of all tasks of the cache files.
+3c0e11 cache_write_data | Starts to write the data of a record.
+3c0e3b init_cache_task | Fills in a task.
+3c0e75 start_store | Looks for the place of the record and starts with its data, or with its entry in the table if there are none. If it need not be saved now it is done at once.
+3c0f67 init_cache | Sets up a cache and the memory for its head and table.
+3c0ff8 cache_open | Opens the cache file of a kind; the task that comes back has to run until the head is read.
+3c10f5 cache_store | Starts to store a record. On wish the entry in the table stays in memory until cache_save.
+# --- text and time in the head of a web request
+3c1133 online_print | Writes text with a format; -1 if it does not fit.
+3c115b web_request_print_date | A time as it stands in the head of a web request.
+3c11d3 web_request_read_date | Reads such a time; true if it is right.
+3c133c web_request_print_get | Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since.
+3c1515 web_request_print_post | Writes the head of a POST.
+# --- how often a method of a service may be called
+3c164b web_request_begin_call | Notes a call of a method and says how long it has to wait. If the last call was too short a time ago, this one waits, is refused, or takes the place of the last one, as the flags of the method say.
+3c1756 web_request_end_call | A call is over: a later one need not stop it any more. Only for the last 8 calls, and never for the first one, which has the number 0.
+# --- taking a link apart
+3c17a8 web_url_find_path | The part of a link from the first slash on.
+3c17e0 web_url_read_address | Reads an address of four numbers with or without a port; without one it is 3074.
+# --- the answer, and the frame of a request
+3c18d4 web_request_read_line | Takes over what a line of the answer's head says: length, dates, an error, the status, the time between two calls. True for the empty line at the end.
+3c1b68 web_request_read_head | Takes the lines of the head out of the buffer and moves the content to its front. Says when content is there to be handed on.
+3c1d7f web_request_make_event | Makes an event for the request if it has none.
+3c1dd5 web_request_run_steps | Does the step for the state of a request, looks at the time-out, and at the end sets the result. Unless a transfer has just begun it sets the event, so that the next step follows at once.
+3c1ec3 web_request_get_address | The address in the form of the socket functions.
+3c1ef3 web_request_connect | Makes a socket and starts to connect to the server.
+3c1f83 web_request_shut_down | Closes socket, file and event of a request and tells its user.
+3c2032 web_request_free | Clean-up of a request: closes and frees it.
+# --- memory
+3c205d online_allocate | Memory from the title, with a tag that shows it belongs to this library.
+3c2073 online_free | Gives such memory back.
+3c209b memory_allocate | Memory from the title.
+3c20a0 memory_allocate_cleared | Memory from the title, filled with zeros.
+3c20d2 memory_free
+3c20d7 memory_free_untagged | The same for callers that do not know the tag.
+3c20e5 heap_allocate | Memory from the library's own heap; the tag is not used.
+3c20f9 heap_allocate_cleared | The same, filled with zeros.
+3c210d heap_free
+# --- asynchronous transfers of files
+3c2128 file_transfer_run | Looks whether the transfer is done.
+3c2184 file_transfer_free
+3c2195 file_transfer_start | Starts to read or write.
+3c21f5 file_transfer_init | Fills in a transfer.
+3c224d file_transfer_get_result | Size, memory and result of a transfer.
+# --- the same for sockets
+3c2271 socket_transfer_free
+3c2282 socket_transfer_get_result | Size, flags, memory and result of a transfer.
+3c22b3 socket_connect_run | Looks whether the socket is connected.
+3c235c socket_connect_start | Starts to connect, without waiting.
+3c23ea socket_connect_init | Fills in the task that connects.
+3c2429 socket_transfer_run | Looks whether the transfer is done.
+3c248a socket_transfer_start | Starts to send or receive.
+3c2507 socket_transfer_init | Fills in a transfer.
+# --- tickets: times, names, checksums, encryption
+3c2559 kerberos_find_item | Looks for the item of a type; 0 if there is none.
+3c257a kerberos_time_to_system | A time from a message as system time; 0 for an empty one or the start of 1970.
+3c262e kerberos_time_from_system | The way back; 0 becomes the start of 1970, years behind 2037 become 2037.
+3c26dd kerberos_end_coding | Closes an encoder or a decoder.
+3c2702 kerberos_swap_bytes | A number in the order of the network.
+3c2722 kerberos_get_new_time | The time. If the clock still stands as at the last call a few microseconds are added, so that no two calls get the same.
+3c276c kerberos_set_clock | Sets the clock of the console.
+3c277c kerberos_name_to_text | A name as text: the number of its kind and its parts, each with a zero behind it, and one more zero at the end.
+3c2813 kerberos_hmac_md5 | Checksum with a key (HMAC with MD5) over up to two blocks.
+3c2930 kerberos_decrypt_bytes | Decrypts with RC4 and compares the checksum. The number of the use goes into the key.
+3c2a0f kerberos_make_nonce_key | Makes the key for the items of a single request, out of a key and the nonce of the request.
+3c2a94 kerberos_add_key_proof | Adds an item that proves who asks: the time, a checksum of the name, and one of the time, both with the key of the account.
+3c2bba kerberos_add_error_data | Adds the data that came with an error of the server as an item.
+3c2c49 kerberos_add_versions | Adds the versions of library and title as a signed text.
+3c2d74 kerberos_make_request_key | Makes the key of a request that builds on an earlier ticket, out of the key of the account and that of the ticket.
+3c2dfe kerberos_begin_coding | Makes an encoder or a decoder for the messages.
+3c2e3f kerberos_encode | Codes a record as a message, into the memory of the caller or of the arena.
+3c2fb9 kerberos_decode | Decodes a message. A message that is cut short has an error code of its own.
+3c3021 kerberos_decrypt | Decrypts the encrypted part of a message with a key.
+3c3057 kerberos_make_name | Makes a name of one or two parts.
+3c30c3 kerberos_name_from_text | The way back from kerberos_name_to_text.
+3c3154 kerberos_encrypt_bytes | Puts checksum and random bytes in front of the data and encrypts with RC4. The number of the use goes into the key.
+3c3205 kerberos_sum_request_body | MD5 checksum of the body of a request; it goes into the authenticator.
+3c32e0 kerberos_decrypt_account | Decrypts the account of the console that came with an answer. The nonces of all requests so far are tried.
+3c33c9 kerberos_decrypt_services | The same for what the answer says about the services.
+3c34b5 kerberos_add_wish | Puts item 0x83 at the end of the list: yes or no, and with a yes the numbers 13 and 14. What they stand for is open.
+3c3558 kerberos_add_previous_ticket | Adds the ticket that the users before this one have.
+3c36e6 service_decode_reply | Checks the answer of a service: it must name one of the times of our requests. It ends with data for the console.
+3c3852 kerberos_decrypt_and_decode | Decrypts the encrypted part of an answer and decodes it.
+3c38ea kerberos_encrypt | Encrypts data as part of a message.
+3c3929 kerberos_add_time | Adds the time, encrypted with the key.
+3c3aff kerberos_add_wanted_services | Adds the numbers of the wanted services with title and users, encrypted with a key for this request.
+# --- tickets: the requests and their answers
+3c3d33 ticket_encode_request | Builds the request for the ticket of a user or of the console, on top of an earlier ticket if there is one. The versions are signed before the nonce is chosen, so always with 0.
+3c406d ticket_decode_reply | Reads the answer: takes ticket, key and times, and the account of the console if it comes along. An error about a wrong clock sets the clock.
+3c43f3 services_ticket_decode_reply | Reads the answer to the request for the services: ticket, key, times, and the result and port of each service.
+3c486f kerberos_make_authenticator | Makes the encrypted proof that the sender knows the key of a ticket: who, when, and a checksum.
+3c4956 kerberos_encode_ticket_use | Codes the message that shows a ticket, to the ticket service or to another one.
+3c4ad8 services_ticket_encode_request | Builds the request for the ticket of the services; the ticket for users and console goes with it.
+3c4e48 service_encode_request | Builds the message that shows the ticket to a service, with the time and a checksum of the caller.
+# --- data
+56bab0 online_cache_kinds | for each cache file: number of entries, whether the latest is kept apart, sizes of key and data
+56bb98 online_month_names | from 1 on
+56bbcc online_day_names | from Sunday on
+56bd68 online_service_versions | version of each service for the line User-Agent
+466c4c online_service_methods | for each service its methods, with the last calls and the time between two calls
+466ca0 online_known_encryptions | list of the kinds of encryption for a request; the only one is 23
+466ca8 online_end_of_time | a request asks for tickets that hold until then
+56bde0 online_library_version | 1.0.5849.12
+484840 online_last_time | what the clock said at the last call of kerberos_get_new_time
+484848 online_time_step | what is added while the clock stands still
+
+# ===== the home gateway, service tasks, reading files from the storage server, names of servers, folders, the list of files
+# --- the home gateway (UPnP): texts
+3c4f59 online_gateway_trim | Takes blanks and tabs from both ends of a text.
+3c4fa1 online_gateway_read_headers | Splits the head of an answer into its lines and keeps the values of the 22 known fields; the first of each name counts.
+3c5081 gateway_get_port | The result of the task, and the port that the gateway has opened, or 0.
+3c50a3 gateway_take_service | End of a service in the description: if it is a connection to the internet, keeps the address for requests.
+3c51a6 gateway_split_attributes | Splits the attributes of an XML element into names and values.
+3c52c1 gateway_skip_prefix | The part of an XML name behind its namespace prefix, if the element or one around it declares that prefix; else the whole name.
+3c542e gateway_name_is | True if an XML name is the wanted one, with or without a namespace prefix.
+3c5479 gateway_split_url | Takes a link apart: address, port and path. A link without a host means the server that it came from.
+3c558b gateway_send_search | Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the answer.
+3c568b gateway_read_search_answer | Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself.
+3c583a gateway_write_request | Writes the SOAP text that asks the gateway to forward a UDP port to the same port of this console.
+3c58af gateway_close | Stops the timer and closes the socket and the web request.
+3c58e5 gateway_take_reply | End of the reply to the request for a port: success, port taken (UPnP error 718), or failure.
+3c59c7 gateway_read_xml | Reads an XML text in place. When an element with the wanted path ends, its direct children go to gateway_take_service or gateway_take_reply.
+3c5c99 gateway_choose_port | The next port to ask for, by the number of tries: 3074, then a row whose step comes from the console's Ethernet address. The console's own port is left out.
+3c5d34 gateway_read_description | Finds in the description of the gateway where requests go; another server than the gateway is refused.
+3c5e55 gateway_read_reply | The result in the reply to the request for a port.
+# --- the home gateway: the task
+3c5ef6 gateway_run | The steps: search (six times), read the description, ask for the port. A port that is taken is replaced by another one, five times.
+3c6472 gateway_start | Starts to open a port at the gateway with this address.
+# --- service tasks: one web request with a fixed page
+3c64d5 service_task_set_method | Sets which method of the service the request counts as.
+3c64e3 service_task_run | Sends the request and waits for its answer. A task may have its own method for each step.
+3c65ae service_task_close | Ends the request and frees the task.
+3c661e service_task_init | Fills in the head of a task. The caller adds body, reply and the tag of the memory.
+# --- a request in one datagram
+3c65f4 datagram_get_result | The answer and its size.
+3c6669 datagram_start | Sends a request as a datagram, after a delay if the limits of the method demand it. The caller may lend a socket for several requests.
+3c6891 datagram_close | Ends the request. On wish the socket is closed, else only its transfers are given up.
+3c690d datagram_run | Waits for the answer and checks its head; without an answer the request is sent again after a time.
+# --- reading files from the storage server
+3c6ae3 storage_limit_run | Runs before an installation: for storage of the first kind it removes the oldest folders until at most 20 are left.
+3c6b0b storage_download_close | Callback when the request of an installation is closed: cleans up the package.
+3c6b10 storage_file_request_close | Clean-up of the task that puts the request together: ends its two tasks.
+3c6b41 storage_check_block_head | Callback when the head of the answer is read: the file must be one block of memory, not a cabinet.
+3c6b6f online_storage_get_folder_time | When a package that is on the disk already was written; 0 if it is not there or its signatures cannot be loaded.
+3c6c13 storage_download | Starts to bring a stored package into a folder. The server gets the time of the copy that is there already.
+3c6f4d storage_download_to_memory | Starts to read a stored block into memory.
+3c70c5 storage_download_get_result | Copies what has arrived into the caller's memory; an error if the block is larger. Also gives its size and times.
+3c71b6 package_check_plain_head | Head of a package that is not encrypted: keeps it and asks a server whether its signature is good.
+# --- names of files on the storage server
+3c7292 online_storage_check_name | Checks that the lengths in the record of a name fit together, and gives the size that it should have.
+3c72f2 online_storage_check_file_name | The same for a record with its size in front.
+3c7306 online_storage_last_part | The part of a path behind the last slash.
+3c7357 online_storage_get_name_size | The size of the record of a name with its head; an error above 0x198 bytes.
+3c737a storage_check_facility | An error if the kind of storage is not 1 to 5.
+3c7394 storage_write_name | Makes the record that tells the server which file is meant, who asks from which console, and what is to be done.
+3c75b1 storage_get_folder | The folder on the disk for a stored file: that of its kind of storage, then the last part of the name.
+3c7640 online_storage_remove_oldest | Removes the oldest folder of the first kind of storage if there are more than the limit. 1 = there are still too many.
+# --- the request for a stored file
+3c7761 storage_get_server | The address of the server that a look-up has found, as an address of the storage service.
+3c77a3 storage_file_request_run | Runs before the request: waits for the address of the server and for the teams of the user, then writes the request with them once more.
+3c791a storage_block_close | Callback when the request for a block is closed: ends the two tasks.
+3c7955 storage_add_teams | Puts the teams of the user behind the name of a team's file. If they are not known a task is made that asks for them, and the result says so.
+3c79f2 storage_make_path | Makes the name of a file on the server for a team, the title or a user.
+3c7b28 storage_block_start | Starts a request that reads or writes one block of memory. It waits for the server's address and the teams first.
+# --- folders of content on the disk
+3c7d1d online_content_get_folder | The folder of a package or of an update, by a number for the place.
+3c7ef2 online_content_get_path | The same with the name of a file.
+3c7f64 online_content_count_clusters | How many clusters a folder takes, one of them for itself, with or without the folders in it.
+3c8036 online_content_check_space | Whether there is room for a package. What the older version of it takes counts as free. If not, how many clusters are missing.
+3c817c file_set_size | Sets the end of an open file.
+3c81d1 hex_to_number | Reads up to 16 hexadecimal digits.
+3c8296 package_read_server_list | Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later. Checks the room on the disk.
+# --- the server that a name stands for
+3c8489 storage_lookup_close | Ends a look-up and frees it.
+3c850a storage_lookup_get_result | The server that was found.
+3c8536 online_storage_lookup_fits | For the search in the cache file: true if the second name is the first one or its beginning up to a point.
+3c85a0 online_storage_lookup_get_host | The part of a path between the second and the third slash.
+3c85d2 storage_lookup_run | Looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server and stores the answer.
+3c8a68 storage_open_server | Turns the address of a server into one that the network can use for the storage service, and keeps it. An earlier one is given up.
+3c8ab3 storage_lookup_start | Starts to look for the server of a path, with or without the file of earlier answers.
+# --- folders: make, delete, find
+3c8bc4 path_cut_last | Cuts a path at its last backslash.
+3c8bee path_add_next | The way back: puts the backslash in again, so that the path has one part more. 1 = it is complete.
+3c8c26 folder_make_step | Goes back to a part of the path that exists, then makes one folder after the other.
+3c8d39 folder_is_in_list | True if a name is in the list; upper and lower case are the same.
+3c8d6f folder_delete_step | Deletes one file of a tree, or a folder that has become empty. The files of a folder go first, then those of the folders in it.
+3c904d folder_find_step | Finds the next file or folder and runs a task for it; at the end it runs a last one.
+3c916b folder_task_stop_search
+3c9186 folder_task_run | Does the next step: make, delete or find.
+3c91d4 folder_task_close | Ends the search and frees the task.
+3c91f1 folder_task_init | Fills in a task that makes a folder, deletes one with everything in it, or finds files.
+# --- walking through a tree of folders
+3c92c3 folder_walk_next | Step 0: the next file or folder. The path, and a second one if given, go down into each folder and up again at its end.
+3c94e8 folder_walk_run_folder_task | Step 1: runs the caller's task for a folder.
+3c950d folder_walk_run_file_task | Step 2: runs the caller's task for a file.
+3c9532 folder_walk_stop_search | Closes the searches in the folders above the present one.
+3c956b folder_walk_end | Step 3: the tree is through.
+3c9583 folder_walk_run | Does the next step.
+3c95da folder_walk_close | Ends the searches and frees the task.
+3c95f7 folder_walk_init | Fills in a task that goes through a tree of folders and runs other tasks for its files and folders.
+# --- the running hash of a cabinet
+3c96ab content_hash_start | Starts to check a part of a cabinet. With a key the bytes are RC4 with a key made from the expected hash, and the hash is an HMAC; plain ones only have a SHA-1.
+3c9760 content_hash_add | Decrypts the next bytes in place and adds them to the hash. More than the announced size is an error.
+3c97bf content_hash_check | At the end: the size and the hash must be the expected ones.
+3c981a content_hash_get_rest | How many bytes are still to come, -1 if the size is not known.
+# --- the unpacker: start
+3c984b lzx_clear_lengths | Sets the code lengths of all symbols, and those of the block before, to 0.
+3c98b8 lzx_reset_state | Back to the state before the first block.
+3c98fd lzx_reset | Prepares the unpacker for new data that do not depend on the earlier ones.
+3c991f lzx_init | Gives the unpacker its window. The size of the window decides how many slots there are for distances.
+3c997f lzx_unpack | Unpacks one block of a cabinet; false if the data are bad.
+# --- signatures
+3c99e5 package_get_signature_results | The server's answer about signatures: a list of results.
+3c9a23 online_signature_begin | Starts a signature with the key that the server gave at the logon; -1 without a logon.
+3c9a7c online_signature_add
+3c9ab7 online_signature_end | Writes the signature: the first 0x50 bytes of the key's record, then an HMAC of the hash. Frees the memory.
+3c9b3a online_signature_install | Makes the three functions above known to XCalculateSignature.
+# --- the list of files of a cabinet
+3c9b5b cabinet_files_start | Prepares to read the list of files. The caller may give a larger buffer.
+3c9be7 cabinet_files_end | When all entries are read: checks the hash of the list. For a plain one the space behind it counts as zeros.
+3c9c81 file_close | Closes a file if it is open.
+3c9c9e cabinet_files_next | The next entry with its name. If the next block has to be read first the result says so.
+3c9ea1 cabinet_files_check | Reads the whole list only to check its hash.
+# --- the unpacker
+3cc049 lzx_reset_translation | Begins again to count the bytes for the call addresses.
+3cc057 lzx_translate_calls | Turns the addresses of x86 calls, which are packed as absolute ones, back into distances.
+3cc105 lzx_unpack_blocks | Unpacks so many bytes, with the heads of the blocks that begin there, and hands them out. -1 = bad data.
+3cc319 lzx_start_bits | Takes the first 32 bits of the input; nothing in a block that is not packed.
+3cc36a lzx_start_frame | The same, before each block of the cabinet.
+3cc36f lzx_drop_bits | Goes on by some bits and fills up from the input.
+3cc41c lzx_take_bits | The next bits of the input as a number.
+3cc440 lzx_copy_plain | Copies bytes of a block that is not packed into the window.
+3cc493 lzx_read_distances | Head of a block that is not packed: reads the last three distances.
+3cc4f2 lzx_decode | The inner loop: bytes and matches of a packed block, with or without a code of its own for the low three bits of the distance.
+3cc983 lzx_write_output | Copies what is unpacked to the output and turns the call addresses back.
+3cc9d0 lzx_read_lengths | Reads code lengths: each as the difference to the one of the block before, runs shortened, and all of that in a code of its own.
+3ccbd0 lzx_read_codes | Reads the main code and the code of the lengths, and makes their tables.
+3ccc84 lzx_read_low_code | Reads the code for the low three bits of the distances.
+3cccca lzx_make_table | Makes the table of a code from its lengths. Longer codes than the table has bits go on in a tree. False if the lengths fit no code.
+3ccec2 lzx_make_low_table | The same for the small code of the low three bits.
+# --- xonlines: state of the cable, content signature files (magic "XCSF")
+36c47d XNetGetEthernetLinkStatus | State of the network cable: speed and duplex, 0 without a link. Starts the hardware if the network is not started yet.
+36c4c5 signature_file_clean_table | Empties a table. A function may say for each entry whether its memory is freed.
+36c50a signature_file_clean_file | Frees the parts of a file, for signature_file_clean_table.
+36c528 signature_file_clean_signature | One table less has the signature; true if it was the last one.
+36c538 signature_file_reset | Gives up everything. A signature file that is still open is emptied and closed.
+36c5d0 signature_file_grow_table | Sets the length of a table and makes it larger if needed, in steps of 32.
+36c651 signature_file_add_signature | Makes a signature with a number from the caller, or without one yet. The caller's signatures have the low numbers, hashes made here the high ones.
+36c733 signature_file_remove_signature | Takes a signature out again.
+36c793 signature_file_compare_files | Order of the files by name, upper and lower case the same; the root is the middle one.
+36c7f3 signature_file_find_or_add_file | The file with this name; makes it if there is none.
+36c8af XcsRegisterSignatureWithData | Adds a signature, or a part of a file whose hash is made here from the file or from memory.
+36cb17 XcsCreateSignatureFile | Begins a signature file. The folder must not be empty text; it is not kept.
+36cb61 XcsSetSignatureFileInformationEx | Sets the numbers, the flags and the block of information in the head.
+36cbc6 signature_file_give_numbers | Gives the signatures without a number the free ones.
+36cc88 signature_file_write_entry | Writes a file into the tree: size, parts, numbers of their signatures, name. Returns the place behind it.
+36cd3c signature_file_link_tree | Links the sorted files from one number to another as a tree. Returns the offset of its root, 0 if there are none.
+36cd8e signature_file_hash_section
+36cdc2 signature_file_write_section | Writes a section, or without one the head and, if asked, its signature.
+36cef2 XcsWriteSignatureFile | Gives out the numbers, puts signatures and files together, writes the file and gives up everything.
+# --- globals
+466cb0 online_gateway_header_names | the 22 fields in the head of an answer that are kept
+466d08 online_gateway_service_path | from the root of the description to a service
+466d28 online_gateway_reply_path | to the reply when the port is open
+466d34 online_gateway_error_path | to the error
+466d48 online_gateway_ip_headers | head of the request to a WANIPConnection
+466d4c online_gateway_ppp_headers | head of the request to a WANPPPConnection
+56c570 online_storage_folders | folders on the disk by kind of storage: none; $y; messages; team; title; user
+56c6fc online_storage_lookup_headers | more lines for the head of the request for a server; none
+56c700 online_storage_lookup_headers_size
+56c74c online_folder_walk_steps | the four steps of a walk through a tree
+56c760 lzx_first_distances | the smallest distance of each slot, less 2
+56cbf0 lzx_distance_bits | how many bits follow a slot
+56cf64 lzx_modulo_17 | x modulo 17, for x from 0 on
+48010c online_signature_begin_call | set by online_signature_install, called by XCalculateSignatureBegin
+480110 online_signature_add_call | the same for XCalculateSignatureUpdate
+480114 online_signature_end_call | the same for XCalculateSignatureEnd
+43b900 signature_file_upper_case | each letter as capital
+466d50 signature_file_first_hash | the lowest number of a hash made here; the numbers below are for the caller's signatures
+466d54 signature_file_handle | the open file, -1 = none
+4848c0 signature_file_next_number | behind the numbers of the caller's signatures
+563580 signature_file_head
+563610 signature_file_files
+563620 signature_file_unnumbered | signatures without a number yet
+563640 signature_file_head_signature
+5636c0 signature_file_folder | the folder of files that are given without their data; nothing writes it
+5637c8 signature_file_given_count | how many signatures the caller gave
+5637d0 signature_file_signatures | signatures by number

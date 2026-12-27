@@ -2,9 +2,9 @@
 
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
-all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling).
+all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling). Dropped later: 3bbddf, whose real callers stand in its file now.
 
-**83 entries** in groups A to F, which name 95 different functions (a few entries are about whole files or libraries); 15 more entries on matches that are fragile for other reasons (G).
+**82 entries** in groups A to F, which name 94 different functions (a few entries are about whole files or libraries); 15 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -25,9 +25,9 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 33f2e8 `xvoice/33e163.c`: `volatile int *closest = &nearest`, used in the loop only. Why: retail reads the index from its slot at every use although registers are free.
 - 3564c0 `xvoice/356210.c`: `found[i] = *(volatile int *)&index` on a parameter. Why: a second read from memory, so that the parameter is pushed and not passed in ebx. (See also C.)
 - 3834f3 `dsound/382863.cpp`: `*(volatile long *)&high_volume != 0` on a parameter. Why: reason not recorded.
-- 3acd01 `xonline/3acd01.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
-- 3c133c `xonline/3c1133.cpp`: `char *text = *(char *volatile *)&out` on a parameter. Why: otherwise the cursor is replaced by the parameter it was set from, and is loaded at another place. IDIOMS: "only" this gave it.
-- 3c7b28 `xonline/3c7292.cpp`: `*(volatile dword *)&file_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
+- 3acd01 `xonline/storage_memory.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
+- 3c133c `xonline/web_request_head.cpp`: `char *text = *(char *volatile *)&out` on a parameter. Why: otherwise the cursor is replaced by the parameter it was set from, and is loaded at another place. IDIOMS: "only" this gave it.
+- 3c7b28 `xonline/storage_names.cpp`: `*(volatile dword *)&file_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
 - 3d480f `xnet/3d35d5.cpp`: `((s_client_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice. IDIOMS: "the natural spelling is not known".
 - 3d6726 `xnet/3d5ebe.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: reason not recorded.
 - 3d915c `xnet/3d87e6.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: reason not recorded.
@@ -42,10 +42,10 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 
 A computed value is bound to a constant reference. It means the same as a variable, but the compiler does not fold it back into its use.
 
-- 3aaa12 `xonline/3aa1a9.cpp`: `void *const &answer = body->reply`. Why: the address is computed before the pushes, in a register of its own.
-- 3aae77 `xonline/3aa1a9.cpp`: the same line. Why: the same.
-- 3ab2b5 `xonline/3aa1a9.cpp`: three of them, `void *const &answer`, `const dword &total`, `const long *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
-- 3c7394 `xonline/3c7292.cpp`: `byte *const &text = out + sizeof(s_name)`. Why: the address is computed before the test and not inside the branch (33 rows).
+- 3aaa12 `xonline/message_server.cpp`: `void *const &answer = body->reply`. Why: the address is computed before the pushes, in a register of its own.
+- 3aae77 `xonline/message_server.cpp`: the same line. Why: the same.
+- 3ab2b5 `xonline/message_server.cpp`: three of them, `void *const &answer`, `const dword &total`, `const long *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
+- 3c7394 `xonline/storage_names.cpp`: `byte *const &text = out + sizeof(s_storage_name)`. Why: the address is computed before the test and not inside the branch (33 rows).
 - 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
 
@@ -102,7 +102,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 34434a `xvoice/343193.c`: three `goto done;` in a long if/else tree that would arrive there anyway; the places were found by script. Why: which of the equal blocks is kept.
 - 33e9a1 `xvoice/33e163.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain written out in every arm (more than 100 lines each). Plausible as a macro or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
 - 34685d `xvoice/346109.c`: `short unused` and `short codes[9]`, sizes chosen to fit the frame; `scale = 1.0f` set before `gain = 0.0f`, and `(float)(gain * scale)`. Why: place of slots, order of a product.
-- 3c0af3 `xonline/3bec86.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
+- 3c0af3 `xonline/cache_tasks.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
 - 3d63fb `xnet/3d5ebe.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch.
 - 3dd914 `xnet/3dd1d2.cpp`: `!((socket->flags >> 24) & 1)` for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
 - 356650 `xvoice/356210.c`: `last = i == 0 ? 0 : found_count - 1;` as a named value. Plausible. Why: a variable does not move the rotation of the scratch registers, an expression does.
@@ -115,14 +115,13 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3ffa80 `d3d8/3ff920.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
 - 400900 `d3d8/3ff920.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.
 
-## F. Stand-ins, flags and compiler hints (9)
+## F. Stand-ins, flags and compiler hints (8)
 
 The stand-ins are not in retail; they replace parts of the game or of a library that the small link does not contain.
 
 - 3f7b30, 3f6cf0, 3f77c0, 3f7410 `d3d8/d3d8.cpp`: `caller_a` to `caller_d` with an array `arguments[]`: invented callers. Why: the convention of a function depends on its callers, and these are in the game.
 - d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. functions called from outside are not given the standard convention; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
 - 3fac30 `d3d8/3fa5e0.cpp`: `(byte *)data_407480 - 0x40`, with `data_407480` declared as an array of two dwords: "a stand-in for the registers of the channel". A made-up base for an address inside a structure.
-- 3bbddf `xonline/3bbd36.cpp`: `write_request_types`, an invented caller. Why: a static function without a caller is dropped, and its arguments travel in registers only if the caller is seen. The function exists a second time in `3bd704.cpp`.
 - 3762f0, 376a20, 377f00, 379720, 376a50, 3772f0, 376bf0 `initializers/3762f0.cpp`: the callees 01c4a0, 058e70, 2135c0, 0815e0, 0816f0, 147645, 0b62b0, 0b5cd0 have made-up bodies (they are the game's and match there; here they show as "near", which means nothing), `#pragma inline_depth(0)`, `@nopin`, and the undocumented option `/d2inlT-60`. Why: the callers pass the object in the same register only if the callee uses it in the same way. The options are not explained.
 - zlib as a whole (`zlib/2cb510.cpp`, 51 functions): `@nopin`, two invented callers `call_compress`, `call_uncompress`, and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: reason not recorded.
 - 3f5d20, 3f9fc0, 3fb690, 3fd860, 3fd970, 4001f0, 403360, 403400 `d3d8`: `default: __assume(0);` in a `switch`. Plausible as a macro for "cannot happen". Why: without it there is a range check in front of the jump table (recorded for 3fd860).
@@ -145,16 +144,16 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 ## G. Fragile for other reasons (15)
 
 - 3df3b2 `xnet/3df28f.cpp`: `struct s_certificate` is declared *in front of* `#include "xnet.h"`. The number of declarations before `function_3df850`, modulo 64, decides the order in which two registers are loaded. If `xnet.h` grows by more than 22 declarations in front of it, two rows come back.
-- 3d5b66 `xnet/3d4b08.cpp`, 3c8ab3 `xonline/3c8a68.cpp`: the same cause: the number of declarations in a header, or one more inline helper in the class. IDIOMS notes the effect for 3d5b66 "before its final form", so it may be over. Check both when a header grows.
+- 3d5b66 `xnet/3d4b08.cpp`, 3c8ab3 `xonline/storage_lookup.cpp`: the same cause: the number of declarations in a header, or one more inline helper in the class. IDIOMS notes the effect for 3d5b66 "before its final form", so it may be over. Check both when a header grows.
 - d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.
 - 4093b3 `xpp/ohci_start.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `ohci_ports.cpp`). The two copies must stay equal.
 - 38b555 `wmadec/38b167.c`: needs a static copy of 3901a2, which also stands in `38f400.c`. The same rule.
 - 37c825 `dsound/37c4d2.cpp`: needs the body of 37bc89 in its file (comment there).
-- 3badc9 `xonline/3bab3a.cpp`: needs the bodies of both 3ba726 and 3ba75c in front of it, which are written in `3ba6a3.cpp` too. Which file held them in retail is not recorded.
-- 2d4fff `xapilib/2d30d5.cpp`, 35a7d0 `xvoice/358d9f.c`, 3b5bd8, 3b6d0e, 3b7462, 3b7b95 `xonline/3b5b90.cpp`: match only as long as certain small functions stand in front of them in the same file (named in IDIOMS.md). Splitting or sorting these files breaks them.
-- The opposite, `_b`, `_c`, .. files in dsound, xpp, xonline, xvoice and xapilib: the callee must *not* be visible. Which functions shared a file in retail is known only from this effect.
+- 3badc9 `xonline/stats_changes.cpp`: needs the bodies of both 3ba726 and 3ba75c in front of it, where they stand now. Which file held them in retail is not recorded.
+- 2d4fff `xapilib/2d30d5.cpp`, 35a7d0 `xvoice/358d9f.c`, 3b5bd8, 3b6d0e, 3b7462, 3b7b95 in the `xonline/friends_*.cpp` files and `blocked_users.cpp`: match only as long as certain small functions stand in front of them in the same file (named in IDIOMS.md). Splitting or sorting these files breaks them; for xonline the functions stand in `friends_small.cpp`, which the others include.
+- The opposite, `_b`, `_c`, .. files in dsound, xpp, xvoice and xapilib, and in xonline those that `docs/files/xonline.txt` names: the callee must *not* be visible. Which functions shared a file in retail is known only from this effect.
 - `__declspec(noinline)` on the bodies in `dsound_lib.h` (379c90, 379cb2, 379cc9, 379cee) and on two empty constructors in `xnet.h` (3cd272): kept from being inlined by hand. That the bodies are visible to their callers is needed; the attribute is our way to have both.
 - 350490, 3518d8, 34fdb6 `xvoice`: several names for one address (`data_a_42d4d8`, `data_b_42d4d8`, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.
 - 37daca, 3808a8 `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.

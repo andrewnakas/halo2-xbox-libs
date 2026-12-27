@@ -1,0 +1,243 @@
+// Online library: teams: reading the lists of teams and members.
+// @flags /O1 /Oi
+#include "xonline_lib.h"
+
+extern "C"
+{
+	int __stdcall FileTimeToLocalFileTime(const void *, void *);
+}
+
+#define TEAM_RECRUITS 1                       // a recruiting message of this team or member is here
+#define TEAM_INVITES 2                        // a game invitation of it is here
+
+#pragma pack(push, 1)
+struct s_team                     // 0x6a2 bytes, what the game reads
+{
+	s_user_id id;
+	s_team_properties properties; // 0xc
+	dword flags;                  // 0x692: TEAM_..
+	s_time created;               // 0x696
+	dword members;                // 0x69e
+};
+#pragma pack(pop)
+
+// The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived.
+// @retail 0x3ae3c2
+HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *teams)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	HRESULT result = list->result;
+	if (SUCCEEDED(result))
+	{
+		dword n = 0;
+		dword i, j;
+		result = list->reply_data.result;
+		if (SUCCEEDED(result))
+		{
+			n = list->reply_data.count;
+			memset(teams, 0, n * sizeof(s_user_id));
+			s_team_entry *entry = (s_team_entry *)list->reply_data.entries;
+			memset(list->index, 0, sizeof(list->index));
+			for (i = 0; i < n; i++)
+			{
+				teams[i].id = entry->id;
+				list->index[i].id = entry->id;
+				list->index[i].entry = entry;
+				entry = (s_team_entry *)((byte *)entry + entry->name_size + entry->description_size + entry->motto_size + entry->url_size + entry->size + 0x1e);
+			}
+		}
+		*count = n;
+		if (n > 0)
+		{
+			long user = ((s_team_body *)list->body)->user;
+			s_message *messages;
+			dword message_count = 0;
+			messages_get_list(user, &messages, &message_count);
+			if (message_count > 0)
+			{
+				for (i = 0; i < n; i++)
+				{
+					for (j = 0; j < message_count; j++)
+					{
+						switch (messages[j].type)
+						{
+						case MESSAGE_GAME_INVITE:
+							if ((messages[j].flags & MESSAGE_ABOUT_TEAM) && teams[i].id == messages[j].context)
+								list->index[i].flags |= TEAM_INVITES;
+							break;
+						case MESSAGE_TEAM_RECRUIT:
+							if (teams[i].id == messages[j].context)
+								list->index[i].flags |= TEAM_RECRUITS;
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+	return result;
+}
+
+// The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has
+// arrived.
+// @retail 0x3ae52a
+HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id *members)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	HRESULT result = list->result;
+	if (SUCCEEDED(result))
+	{
+		dword n = 0;
+		dword i, j;
+		result = list->reply_data.result;
+		if (SUCCEEDED(result))
+		{
+			n = list->reply_data.count;
+			memset(members, 0, n * sizeof(s_user_id));
+			s_member_entry *entry = (s_member_entry *)list->reply_data.entries;
+			memset(list->index, 0, sizeof(list->index));
+			for (i = 0; i < n; i++)
+			{
+				members[i].id = entry->id;
+				list->index[i].id = entry->id;
+				list->index[i].entry = entry;
+				entry = (s_member_entry *)((byte *)entry + entry->name_size + entry->size + 0x1b);
+			}
+		}
+		*count = n;
+		if (n > 0)
+		{
+			long user = ((s_team_body *)list->body)->user;
+			s_message *messages;
+			dword message_count = 0;
+			messages_get_list(user, &messages, &message_count);
+			if (message_count > 0)
+			{
+				for (i = 0; i < n; i++)
+				{
+					for (j = 0; j < message_count; j++)
+					{
+						switch (messages[j].type)
+						{
+						case MESSAGE_GAME_INVITE:
+							if (members[i].id == messages[j].sender)
+								list->index[i].flags |= TEAM_INVITES;
+							break;
+						case MESSAGE_TEAM_RECRUIT:
+							if (members[i].id == messages[j].sender)
+								list->index[i].flags |= TEAM_RECRUITS;
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+	return result;
+}
+
+// Copies a team from the answer of the server into the form for the title.
+// @retail 0x3ae821
+HRESULT c_client::teams_unpack_team(const s_team_entry *entry, s_team *team)
+{
+	memset(team, 0, sizeof(*team));
+	team->id.id = entry->id;
+	const byte *data = entry->data;
+	memcpy(team->properties.name, data, entry->name_size);
+	data += entry->name_size;
+	memcpy(team->properties.description, data, entry->description_size);
+	data += entry->description_size;
+	memcpy(team->properties.motto, data, entry->motto_size);
+	data += entry->motto_size;
+	memcpy(team->properties.url, data, entry->url_size);
+	data += entry->url_size;
+	team->properties.size = entry->size;
+	memcpy(team->properties.data, data, entry->size);
+	FileTimeToLocalFileTime(&entry->created, &team->created);
+	team->members = entry->members;
+	return 0;
+}
+
+// Copies a member from the answer of the server into the form for the title.
+// @retail 0x3ae913
+HRESULT c_client::teams_unpack_member(const s_member_entry *entry, s_team_member *member)
+{
+	memset(member, 0, sizeof(*member));
+	member->id.id = entry->id;
+	const byte *data = entry->data;
+	memcpy(member->name, data, entry->name_size);
+	data += entry->name_size;
+	member->privileges = entry->privileges;
+	member->size = entry->size;
+	memcpy(member->data, data, entry->size);
+	member->joined = entry->joined;
+	return 0;
+}
+
+// Public entry: the teams that were listed.
+// @retail 0x3aeba5
+HRESULT __stdcall XOnlineTeamEnumerateGetResults(s_team_list *list, dword *count, s_user_id *teams) { return g_online_client->teams_get_list(list, count, teams); }
+
+// Public entry: the members that were listed.
+// @retail 0x3aebb0
+HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dword *count, s_user_id *members) { return g_online_client->teams_get_members(list, count, members); }
+
+// One team of a list.
+// @retail 0x3af5bc
+HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *team)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	HRESULT result = list->result;
+	if (SUCCEEDED(result))
+	{
+		dword count = list->reply_data.count;
+		result = E_FAIL;
+		for (dword i = 0; i < count; i++)
+		{
+			if (list->index[i].id == id.id)
+			{
+				result = teams_unpack_team(list->index[i].entry, team);
+				team->flags = list->index[i].flags;
+				break;
+			}
+		}
+	}
+	return result;
+}
+
+// One member of a list.
+// @retail 0x3af799
+HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member)
+{
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	HRESULT result = list->result;
+	if (SUCCEEDED(result))
+	{
+		dword count = list->reply_data.count;
+		result = E_FAIL;
+		for (dword i = 0; i < count; i++)
+		{
+			if (list->index[i].id == id.id)
+			{
+				result = teams_unpack_member(list->index[i].entry, member);
+				member->flags = list->index[i].flags;
+				if (list->index[i].entry->field_9 == 0)
+					member->flags |= 4;
+				break;
+			}
+		}
+	}
+	return result;
+}
+
+// Public entry: one team of a list.
+// @retail 0x3afc50
+HRESULT __stdcall XOnlineTeamGetDetails(s_team_list *list, s_user_id id, s_team *team) { return g_online_client->teams_get_details(list, id, team); }
+
+// Public entry: one member of a list.
+// @retail 0x3afca3
+HRESULT __stdcall XOnlineTeamMemberGetDetails(s_member_list *list, s_user_id id, s_team_member *member) { return g_online_client->teams_get_member_details(list, id, member); }

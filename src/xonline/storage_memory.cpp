@@ -1,0 +1,177 @@
+// Online library: storage server: sending a block of memory, the progress of a transfer, the public entries.
+// @flags /O1 /Oi
+#include "xonline_lib.h"
+
+#pragma pack(push, 4)
+struct s_block_task               // a transfer that sends one block, 0x1314 bytes (0x1368 for a team)
+{
+	s_request upload;             // 0x0
+	 s_file_request range;        // 0x150: the task that finds the server and adds the teams of the user
+	byte body[0x1000];            // 0x17c: the buffer of the request
+	byte name[0x198];             // 0x117c: the name of the file as the server gets it
+};
+#pragma pack(pop)
+
+// Public entry: makes the name of a file on the storage server.
+// @retail 0x3ab6b1
+HRESULT __stdcall XOnlineStorageCreateServerPath(long facility, qword user_id, qword team_id, const wchar *name, wchar *path, dword *size)
+{
+	return g_online_client->storage_make_path(facility, user_id, team_id, name, path, size);
+}
+
+// Public entry: brings a stored package into a folder.
+// @retail 0x3ab6db
+HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, const wchar *name, const char *directory, dword flags, void *event, s_install **out)
+{
+	return g_online_client->storage_download(facility, user, name, directory, flags, event, out);
+}
+
+// Public entry: brings a stored block into memory.
+// @retail 0x3ab6ea
+HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out)
+{
+	return g_online_client->storage_download_to_memory(facility, user, name, buffer, size, flags, event, out);
+}
+
+// Public entry: size and times of a block that was brought into memory.
+// @retail 0x3ab6f9
+HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
+{
+	return g_online_client->storage_download_get_result(task, data, size, total, created, written);
+}
+
+// Starts to send a block of memory as a file; its signature goes with the name.
+// @retail 0x3acd01
+HRESULT c_client::storage_upload_memory_start(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
+{
+	HRESULT result;
+	long team = facility == FACILITY_TEAM;
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	long pooled = (flags >> 30) & 1;      // from the heap of the library itself
+	dword length = 0x1314;
+	if (team)
+		length = 0x1368;
+	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, 0x20a8) : memory_allocate_cleared(length, 0x20a8));
+	byte *volatile body;                 // volatile only for the compiler
+	byte *next = task->body;
+	body = next;
+	byte *file = next + 0x1000;
+	task->upload.pooled = pooled;
+	result = service_get_info(15, (s_service_info *)&task->upload.address);
+	if (FAILED(result))
+		goto failed;
+	char text[0x100];
+	length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
+	if (length == 0)
+	{
+		result = STORAGE_BAD_TEXT;
+		goto failed;
+	}
+	byte hash[0x14];
+	memset(hash, 0, sizeof(hash));
+	void *signature = XCalculateSignatureBegin(4);
+	if (signature != (void *)-1)
+	{
+		XCalculateSignatureUpdate(signature, data, size);
+		XCalculateSignatureEnd(signature, hash);
+		length = 0x198;
+		result = storage_write_name(facility, 1, user, text, 0, 1, size, size, (const s_time *)&time, hash, file, &length);
+		if (FAILED(result))
+			goto failed;
+		dword space = 0x198;
+		if (team)
+			space += 0x54;
+		s_file_request *range = &task->range;
+		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, range, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
+		if (FAILED(result))
+			goto failed;
+		*out = task;
+		goto done;
+	}
+	else
+		result = E_FAIL;
+failed:
+	if (pooled)
+		heap_free(task);
+	else
+		memory_free_untagged(task);
+done:
+	return result;
+}
+
+// How far a transfer is, for the three kinds of transfer tasks. A folder counts twice: written to the cabinet, then sent.
+// @retail 0x3acec8
+HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_done, qword *out_total)
+{
+	HRESULT result;
+	qword done, total;
+	if (this == 0)
+		return ONLINE_NOT_STARTED;
+	s_files_task *files = (s_files_task *)task;
+	s_request *upload = (s_request *)task;
+	if (files->run == (files_callback)&c_client::web_download_run)
+		result = web_download_get_progress((s_web_request *)task, percent, &done, &total);
+	else if (files->run == &c_client::storage_upload_step)
+	{
+		result = web_request_get_progress(&files->upload, percent, &done, &total);
+		done += files->written;
+		total = (long)(files->cabinet.size * 2);   // it is written once and sent once
+		if (percent != 0)
+		{
+			if (total == 0)
+				*percent = 0;
+			else
+			{
+				*percent = (dword)(done * 100 / total);
+				if (*percent > 100)
+					*percent = 100;
+			}
+		}
+	}
+	else if (files->run == (files_callback)&c_client::web_request_run)
+	{
+		result = web_request_get_progress((s_request *)task, percent, &done, &total);
+		done += upload->done;
+		total += upload->total;
+		if (percent != 0)
+		{
+			if (total == 0)
+				*percent = 0;
+			else
+				*percent = (dword)(done * 100 / total);
+		}
+	}
+	else
+	{
+		result = E_INVALIDARG;
+		goto done;
+	}
+	if (out_done != 0)
+		*out_done = done;
+	if (out_total != 0)
+		*out_total = total;
+done:
+	return result;
+}
+
+// Public entry: sends the files of a folder.
+// @retail 0x3ad149
+HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
+{
+	return g_online_client->storage_upload_folder_start(facility, user, name, time, directory, flags, event, out);
+}
+
+// Public entry: sends a block of memory.
+// @retail 0x3ad176
+HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
+{
+	return g_online_client->storage_upload_memory_start(facility, user, name, time, data, size, flags, event, out);
+}
+
+// Public entry: how far a transfer is.
+// @retail 0x3ad1a6
+HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total)
+{
+	return g_online_client->storage_get_progress(task, percent, done, total);
+}
