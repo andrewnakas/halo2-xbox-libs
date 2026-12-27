@@ -1,26 +1,34 @@
-// Memory units: reads from the first block of a unit's file system.
+// Memory units: reads from the first block of a unit's file system. One function, memory_unit_read_header; the online library finds the
+// accounts on memory units with it.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
 extern RTL_CRITICAL_SECTION g_mount_lock;
 extern dword g_mounted_units;         // one bit per mounted unit
-void *__stdcall function_012280(dword size, dword flags);
-void __stdcall function_0122c0(void *memory, dword flags);
+void *__stdcall function_012280(dword size, dword attributes);      // the game's: allocates memory, 0 if there is none
+void __stdcall function_0122c0(void *memory, dword attributes);     // the game's: frees it
 long __stdcall memory_unit_mount(dword port, dword which, STRING *name);
 void __stdcall memory_unit_unmount(dword port, dword which);
 DEVICE_OBJECT *__stdcall unit_device(dword port, dword which);
 
-// Mounts a memory unit if need be and copies a part of the first block of its file system.
+#define FIRST_DRIVE 'F'                 // each memory unit has a letter: F and G for the first controller, H and I for the second, ..
+#define HEADER_BYTES 0x1000
+#define HEADER_SIGNATURE 'XTAF'         // "FATX" in memory
+#define MEMORY_ATTRIBUTES 0x24830000
+
+// Copies `length` bytes from `offset` in the first block of the file system of the memory unit at a port and slot. The part must lie in the
+// first HEADER_BYTES bytes: that is not checked. A unit that is not mounted is mounted for this and unmounted again. Returns a Win32 error,
+// 0 if all is well. (The only caller, in xonline/accounts.cpp, looks at it as an HRESULT, so an error counts as a success there.)
 // @retail 0x41136f
 dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword offset, dword length)
 {
 	long status;
 	char buffer[0x40];
 	STRING name;
-	byte letter = (byte)((port + 0x23) * 2 + which);
+	byte letter = (byte)((port + FIRST_DRIVE / 2) * 2 + which);
 	RtlEnterCriticalSection(&g_mount_lock);
-	if (!(g_mounted_units & 1 << letter - 'F'))
+	if (!(g_mounted_units & 1 << letter - FIRST_DRIVE))
 	{
 		name.Length = 0;
 		name.MaximumLength = sizeof(buffer) - 2;
@@ -38,19 +46,19 @@ dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword
 		{
 			PARTITION_INFORMATION partition;
 			status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_PARTITION_INFO, device, 0, 0, &partition, sizeof(partition), 0, 0);
-			if (partition.PartitionLength.QuadPart < 0x1000)
+			if (partition.PartitionLength.QuadPart < HEADER_BYTES)
 				status = STATUS_UNRECOGNIZED_VOLUME;
 			if (status >= 0)
 			{
-				byte *block = (byte *)function_012280(0x1000, 0x24830000);
+				byte *block = (byte *)function_012280(HEADER_BYTES, MEMORY_ATTRIBUTES);
 				if (block != 0)
 				{
 					LARGE_INTEGER start;
 					start.QuadPart = 0;
-					status = IoSynchronousFsdRequest(2, device, block, 0x1000, &start);
+					status = IoSynchronousFsdRequest(IRP_MJ_READ, device, block, HEADER_BYTES, &start);
 					if (status >= 0)
 					{
-						if (*(dword *)block == 'XTAF')
+						if (*(dword *)block == HEADER_SIGNATURE)
 						{
 							memcpy(to, block + offset, length);
 							status = 0;
@@ -58,13 +66,13 @@ dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword
 						else
 							status = STATUS_UNRECOGNIZED_VOLUME;
 					}
-					function_0122c0(block, 0x24830000);
+					function_0122c0(block, MEMORY_ATTRIBUTES);
 				}
 				else
 					status = STATUS_INSUFFICIENT_RESOURCES;
 			}
 		}
-		if (!(g_mounted_units & 1 << letter - 'F'))
+		if (!(g_mounted_units & 1 << letter - FIRST_DRIVE))
 			memory_unit_unmount(port, which);
 	}
 	RtlLeaveCriticalSection(&g_mount_lock);

@@ -1,4 +1,5 @@
-// Memory units: small helpers. A file of its own: the callers do not see these functions.
+// Memory units: small helpers for memory_unit_disk.cpp. Most important is memory_unit_run_command, the way of all commands to the unit. A
+// file of its own: the callers must not see these bodies, or the compiler would use what it learns from them.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -15,7 +16,8 @@ dword __stdcall memory_unit_swap_dword(dword value)
 	return swapped;
 }
 
-// Goes on with the next write that needs the shared block.
+// Goes on with the next write that needs the shared block, by calling its transfer.done as if a step of it had gone well. Does nothing if
+// none waits.
 // @retail 0x40b710
 void __stdcall memory_unit_start_next_partial_write()
 {
@@ -27,16 +29,17 @@ void __stdcall memory_unit_start_next_partial_write()
 	}
 }
 
-// Writes a mark into each sector that could not be read, so that a later read knows it.
+// Writes a mark into each sector of a transfer that could not be read, so that a later read knows it (memory_unit_read_done).
 // @retail 0x40b72c
 void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 {
-	for (dword i = 0; i < transfer->length; i += 0x1000)
-		memcpy(transfer->buffer + i, "951F0EF630DC46d9_CORRUPT_SECTOR", 32);
+	for (dword i = 0; i < transfer->length; i += SECTOR_BYTES)
+		memcpy(transfer->buffer + i, CORRUPT_MARK, sizeof(CORRUPT_MARK));
 }
 
+// True if exactly one bit is set, but not for 1: a unit with blocks of a single byte is not supported.
 // @retail 0x40b753
-long __stdcall memory_unit_is_power_of_two(dword value)
+long __stdcall memory_unit_is_power_of_two_above_one(dword value)
 {
 	return value > 1 && !(value & (value - 1));
 }
@@ -52,12 +55,12 @@ byte __stdcall memory_unit_lowest_bit(dword value)
 	return count;
 }
 
-// Sends a command, or ends it at once if the unit is gone.
+// Sends the command in unit->transfer. If the unit is gone, the command ends at once with STATUS_DEVICE_NOT_CONNECTED.
 // @retail 0x40d70e
 void __fastcall memory_unit_run_command(s_unit *unit)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (unit->flags & 6)
+	if (unit->flags & UNIT_GONE)
 		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 	else
 		memory_unit_send_command(unit);

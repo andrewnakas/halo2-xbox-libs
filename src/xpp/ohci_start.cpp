@@ -1,4 +1,5 @@
-// Start of the host controller (OHCI): its shared memory, its registers, the interrupt, the root hub.
+// Start of the host controller (OHCI): its shared memory, its registers, the interrupt, the root hub. In the order in which usb_start
+// calls them: ohci_allocate_memory, ohci_find_controllers and, through usb_add_controller, ohci_start, which uses all the others.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -11,6 +12,21 @@ void __fastcall ohci_start_ports(s_host *host);
 void __fastcall ohci_set_registers(s_host *host);
 void __stdcall ohci_read_revision(s_host *host);
 void __stdcall ohci_take_over_controller(s_host *host);
+
+#define CONTROLLER_ADDRESS 0xfed00000
+#define CONTROLLER_SIZE 0x1000
+#define CONTROLLER_INTERRUPT 1
+#define RESOURCE_MEMORY 3               // s_resources::type
+#define CHIP_WITHOUT_USB 0xa1           // XboxHardwareInfo.McpRevision
+
+// The timing of a frame, in bit times. A frame would have 12000; this is a little less, and ohci_follow_sound_clock changes it.
+#define FRAME_INTERVAL 11992
+#define FRAME_LARGEST_PACKET 10098      // as much may be sent at once in a full frame
+#define FRAME_PERIODIC_START 10793      // from here down the polled endpoints come first: nine tenths of the frame
+#define FRAME_PERIODIC_LIMIT 9071       // what the polled endpoints may take in all
+
+#define AREA_SIZE 0x100                 // of the memory shared with the controller (s_shared)
+#define DESCRIPTORS_EXTRA 8
 
 union s_control
 {
@@ -25,28 +41,31 @@ union s_control
 	};
 };
 
+// Takes the memory that the drivers need, see s_pool_need::allocate_memory.
 // @retail 0x40917e
 void __stdcall ohci_allocate_memory(s_pool_need *pool)
 {
 	pool->allocate_memory();
 }
 
-// Finds the interrupt of the USB controller and adds it. Hardware of revision 0xa1 is left alone.
+// Finds the interrupt of the USB controller and adds the controller. With a chip of revision 0xa1 nothing happens; the console has no
+// USB then.
 // @retail 0x40918a
 void __stdcall ohci_find_controllers()
 {
-	if (XboxHardwareInfo.McpRevision != 0xa1)
+	if (XboxHardwareInfo.McpRevision != CHIP_WITHOUT_USB)
 	{
 		s_resources resources;
-		resources.type = 3;
-		resources.length = 0x1000;
-		resources.address = 0xfed00000;
-		resources.vector = HalGetInterruptVector(1, &resources.irql);
+		resources.type = RESOURCE_MEMORY;
+		resources.length = CONTROLLER_SIZE;
+		resources.address = CONTROLLER_ADDRESS;
+		resources.vector = HalGetInterruptVector(CONTROLLER_INTERRUPT, &resources.irql);
 		usb_add_controller(&resources, sizeof(s_host));
 	}
 }
 
-// Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
+// Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time. Always returns 0; it
+// has no way to notice a controller that does not answer.
 // @retail 0x4091cc
 long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 {
@@ -57,24 +76,25 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 	ohci_read_revision(host);
 	ohci_take_over_controller(host);
 	volatile s_registers *registers = host->registers;
-	registers->root_a = 0x1200;
+	registers->root_a = ROOT_NO_OVERCURRENT | ROOT_ALWAYS_POWERED;
 	registers->root_b = 0;
-	registers->root_status = USB_WRONG_LENGTH;
+	registers->root_status = ROOT_NO_WAKEUP;
 	KeInitializeDpc(&host->interrupt_dpc, ohci_interrupt_dpc, host);
 	host->hcca = g_host_memory.areas[index];
 	dword command = registers->command_status;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	registers->command_status = command | 1;
+	registers->command_status = command | COMMAND_RESET;
 	KeStallExecutionProcessor(10);
 	ohci_set_registers(host);
-	registers->control = 0xbe;
+	registers->control = CONTROL_OPERATIONAL | CONTROL_BULK | CONTROL_CONTROL | CONTROL_ISOCHRONOUS | CONTROL_PERIODIC | CONTROL_RATIO;
 	s_frame_interval interval;
 	interval.value = registers->frame_interval;
-	interval.interval = 0x2ed8;
-	interval.largest_packet = 0x2772;
+	interval.interval = FRAME_INTERVAL;
+	interval.largest_packet = FRAME_LARGEST_PACKET;
 	interval.toggle ^= 1;
 	registers->frame_interval = interval.value;
-	if (!(XboxHardwareInfo.Flags & 1))
+	// Two control endpoints that nobody uses, for hardware without the built-in hub; what for does not show here.
+	if (!(XboxHardwareInfo.Flags & HARDWARE_BUILT_IN_HUB))
 	{
 		for (long i = 0; i < 2; i++)
 		{
@@ -87,18 +107,21 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 		}
 	}
 	KfLowerIrql(irql);
-	KeInitializeInterrupt(&g_host_memory.interrupts[index], (PKSERVICE_ROUTINE)ohci_interrupt, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
+	KeInitializeInterrupt(&g_host_memory.interrupts[index], (PKSERVICE_ROUTINE)ohci_interrupt, host, resources->vector, resources->irql, LevelSensitive, 0);
 	KeConnectInterrupt(&g_host_memory.interrupts[index]);
 	host->shutdown.NotificationRoutine = ohci_shut_down;
 	host->shutdown.Priority = 1;
 	InitializeListHead(&host->shutdown.ListEntry);
 	HalRegisterShutdownNotification(&host->shutdown, 1);
-	registers->interrupt_enable = 0x80000033;
+	registers->interrupt_enable = INTERRUPTS_AT_START;
 	ohci_start_ports(host);
 	return 0;
 }
 
-// Also in ohci_ports.cpp: its body has to be visible here (it does not keep the pointer to the changes).
+// Tells the enumeration which ports of the root hub have lost or got a device. A port that has a new device but still counted as
+// connected has lost the old one meanwhile: that is reported first.
+// The same function stands in ohci_ports.cpp. Its body has to be visible to the callers in both files: the compiler sees from it that the
+// pointer to the changes is not kept (docs/STEERED.md).
 // @retail 0x40ea0d
 void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 {
@@ -129,9 +152,10 @@ void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 void __fastcall ohci_start_ports(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
-	KeInitializeTimerEx(&host->port_timer, (TIMER_TYPE)0);
+	KeInitializeTimerEx(&host->port_timer, NotificationTimer);
 	KeInitializeDpc(&host->port_dpc, ohci_port_reset_timed_out, host);
-	host->port_count = 4;
+	host->port_count = ROOT_PORT_COUNT;
+	// writing back the high half clears the bits for changes; a low half of 0 gives no order
 	{
 		s_port_status status;
 		status.value = registers->root_status;
@@ -145,7 +169,7 @@ void __fastcall ohci_start_ports(s_host *host)
 	{
 		s_port_status status;
 		status.value = registers->root_port[i];
-		if (status.value & 1)
+		if (status.value & PORT_CONNECTED)
 		{
 			changes.connected |= mask;
 			changes.changed |= mask;
@@ -153,26 +177,28 @@ void __fastcall ohci_start_ports(s_host *host)
 		status.current = 0;
 		registers->root_port[i] = status.value;
 	}
-	registers->interrupt_enable = 0x40;
+	registers->interrupt_enable = INTERRUPT_ROOT_HUB;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	ohci_report_port_changes(host, &changes);
 	KfLowerIrql(irql);
 }
 
 // Takes one block of contiguous memory and cuts it into the area shared with the controller, isochronous rings, endpoints and
-// descriptors.
+// descriptors. What is left of the last page becomes further descriptors, for bulk and control requests. It does not check whether
+// it got the memory.
 // @retail 0x409463
 void s_pool_need::allocate_memory()
 {
-	dword isochronous_size = (isochronous_descriptors << 6) + 0x30;
+	// the size of it all: an isochronous endpoint has its ring in front of it, a descriptor has 32 bytes
+	dword isochronous_size = (isochronous_descriptors << 6) + sizeof(s_endpoint);
 	dword frames;
 	if (endpoints < isochronous_endpoints)
 		endpoints = isochronous_endpoints;
-	dword size = isochronous_endpoints * isochronous_size + ((descriptors + 8) << 5) + endpoints * sizeof(s_endpoint);
-	dword pages = (size + 0xfff) >> 12;
-	if (pages << 12 < size + (pages << 4))
+	dword size = isochronous_endpoints * isochronous_size + ((descriptors + DESCRIPTORS_EXTRA) << 5) + endpoints * sizeof(s_endpoint);
+	dword pages = (size + PAGE_OFFSET) >> PAGE_SHIFT;
+	if (pages << PAGE_SHIFT < size + (pages << 4))
 		pages++;
-	size = pages << 12;
+	size = pages << PAGE_SHIFT;
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
 	g_host_memory.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
@@ -180,12 +206,14 @@ void s_pool_need::allocate_memory()
 	dword bytes = size;
 	memset(memory, 0, bytes);
 	dword i;
+	// the shared area
 	g_host_memory.areas[0] = memory;
 	end = memory + bytes;
 	g_host_memory.endpoints = 0;
 	frames = isochronous_descriptors;
-	memory += 0x100;
+	memory += AREA_SIZE;
 	i = 0;
+	// the isochronous blocks, each with an ordinary endpoint behind it
 	g_host_memory.ring_size = frames;
 	g_host_memory.isochronous_endpoints = 0;
 	for (; i < isochronous_endpoints; i++)
@@ -197,12 +225,14 @@ void s_pool_need::allocate_memory()
 		g_host_memory.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
+	// the other endpoints
 	for (; i < endpoints; i++)
 	{
 		((s_endpoint *)memory)->next = g_host_memory.endpoints;
 		g_host_memory.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
+	// descriptors up to the end of the memory
 	dword count = 0;
 	s_transfer_descriptor *last;
 	g_host_memory.descriptors = 0;
@@ -218,6 +248,7 @@ void s_pool_need::allocate_memory()
 	g_host_memory.last_descriptor = last;
 	g_host_memory.field_18 = 0;
 	g_host_memory.field_1c = 1000;
+	// how many of them each kind of request may use
 	g_host_memory.control_limit = control_descriptors;
 	g_host_memory.bulk_limit = bulk_descriptors;
 	if (count > descriptors)
@@ -249,19 +280,21 @@ void __fastcall ohci_set_registers(s_host *host)
 	host->registers->done_head = 0;
 	// volatile only for the compiler: it keeps the order of these two stores (docs/STEERED.md)
 	volatile s_host *shared = host;
-	shared->largest_packet = 0x2772;
-	shared->registers->periodic_start = 0x2a29;
-	host->periodic_limit = 0x236f;
-	host->registers->low_speed_threshold = usb_bus_time(8, 3, 1);
+	shared->largest_packet = FRAME_LARGEST_PACKET;
+	shared->registers->periodic_start = FRAME_PERIODIC_START;
+	host->periodic_limit = FRAME_PERIODIC_LIMIT;
+	host->registers->low_speed_threshold = usb_bus_time(8, ENDPOINT_INTERRUPT, 1);
 }
 
+// Reads the revision of the controller and does nothing with it.
 // @retail 0x409689
 void __stdcall ohci_read_revision(s_host *host)
 {
 	host->registers->revision;
 }
 
-// Makes the firmware give up the controller, or resumes a suspended one.
+// Makes the firmware give up the controller and waits until it has done so, without a limit. If it does not have it, a suspended
+// controller is resumed, with 20 ms for that.
 // @retail 0x409694
 void __stdcall ohci_take_over_controller(s_host *host)
 {
@@ -270,17 +303,17 @@ void __stdcall ohci_take_over_controller(s_host *host)
 	if (control.interrupt_routing)
 	{
 		dword command = host->registers->command_status;
-		command |= 8;
+		command |= COMMAND_TAKE_OVER;
 		host->registers->command_status = command;
-		while (host->registers->control & 0x100)
+		while (host->registers->control & CONTROL_ROUTED)
 			;
 	}
-	else if (control.state != 0 && control.state != 2)
+	else if (control.state != STATE_RESET && control.state != STATE_OPERATIONAL)
 	{
-		control.state = 1;
+		control.state = STATE_RESUME;
 		host->registers->control = control.value;
 		LARGE_INTEGER delay;
-		delay.QuadPart = -200000;
-		KeDelayExecutionThread(0, 0, &delay);
+		delay.QuadPart = -MILLISECONDS(20);
+		KeDelayExecutionThread(KernelMode, 0, &delay);
 	}
 }

@@ -1,14 +1,18 @@
-// Host controller: the free lists, and small helpers. A file of its own: the callers do not see these functions.
+// Host controller: the free lists, and small helpers. Begin with ohci_take_control_descriptors and ohci_take_descriptor: a transfer is
+// reserved its descriptors first and then takes them. A file of its own: the callers must not see these bodies, or the compiler would
+// use what it learns from them.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// Puts a transfer descriptor into the free list.
+#define TAG_FREE 0xff
+
+// Puts a transfer descriptor into the free list. Those who had reserved it count it as free themselves (ohci_descriptor_done).
 // @retail 0x40ebf0
 void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor)
 {
 	descriptor->next = -1;
-	descriptor->unknown_1f = 0xff;
+	descriptor->allocation_tag = TAG_FREE;
 	descriptor->free = g_host_memory.descriptors;
 	g_host_memory.descriptors = descriptor;
 }
@@ -35,6 +39,7 @@ dword __fastcall ohci_current_frame(s_host *host)
 	return whole_frame(frame, high);
 }
 
+// Takes a block for an isochronous endpoint, its ring and the endpoint itself; 0 if there is none left.
 // @retail 0x40f866
 void *__stdcall ohci_take_isochronous_block()
 {
@@ -44,15 +49,16 @@ void *__stdcall ohci_take_isochronous_block()
 	return block;
 }
 
-// Takes a transfer descriptor from the free list.
+// Takes a transfer descriptor from the free list. There must be one: with an empty list it would write to address 0. That is why the
+// requests reserve theirs first. `tag` tells who has it, see allocation_tag.
 // @retail 0x40fec2
-s_transfer_descriptor *__stdcall ohci_take_descriptor(byte index)
+s_transfer_descriptor *__stdcall ohci_take_descriptor(byte tag)
 {
 	s_transfer_descriptor *descriptor = g_host_memory.descriptors;
 	if (descriptor != 0)
 		g_host_memory.descriptors = descriptor->free;
 	descriptor->control.isochronous = 0;
-	descriptor->unknown_1f = index;
+	descriptor->allocation_tag = tag;
 	return descriptor;
 }
 
@@ -71,7 +77,7 @@ byte __stdcall ohci_take_control_descriptors(word count)
 	return (byte)result;
 }
 
-// The same for a bulk request.
+// Reserves descriptors for a bulk request; false if there are not enough. Bulk and control requests have their own shares.
 // @retail 0x40ff01
 byte __stdcall ohci_take_bulk_descriptors(word count)
 {
