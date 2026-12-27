@@ -1,0 +1,451 @@
+// The segments of a heap, where it gets memory from the kernel and gives it back. Begin with RtlpExtendHeap, which the allocation
+// calls when nothing is free, and RtlpDeCommitFreeBlock.
+// @flags /O1 /Oi
+#include "xapi_heap.h"
+
+#define RANGE_PAGE_RESERVE 0x10000           // bytes reserved for records of ranges, which are committed page by page
+
+// Takes an unused record for a range; if none is left, commits another page of them. Returns 0 if there is no memory.
+// @retail 0x2d3115
+s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment)
+{
+	s_heap_range *range, **link;
+	s_heap_range_page *page;
+	void *first;
+	SIZE_T reserved, committed;
+
+	link = &segment->heap->unused_ranges;
+	if (*link == 0)
+	{
+		page = segment->heap->range_pages;
+		if (page != 0 && page->committed != page->reserved)
+		{
+			committed = PAGE_SIZE;
+			first = (BYTE *)page + page->committed;
+			if (!NT_SUCCESS(NtAllocateVirtualMemory(&first, 0, &committed, MEM_COMMIT, PAGE_READWRITE)))
+				return 0;
+			page->committed += committed;
+		}
+		else
+		{
+			reserved = RANGE_PAGE_RESERVE;
+			page = 0;
+			if (!NT_SUCCESS(NtAllocateVirtualMemory((void **)&page, 0, &reserved, MEM_RESERVE, PAGE_READWRITE)))
+				return 0;
+			committed = PAGE_SIZE;
+			if (!NT_SUCCESS(NtAllocateVirtualMemory((void **)&page, 0, &committed, MEM_COMMIT, PAGE_READWRITE)))
+			{
+				NtFreeVirtualMemory((void **)&page, &reserved, MEM_RELEASE);
+				range = 0;
+				goto done;
+			}
+			page->next = segment->heap->range_pages;
+			segment->heap->range_pages = page;
+			page->reserved = reserved;
+			page->committed = committed;
+			first = page + 1;
+		}
+		range = (s_heap_range *)first;
+		s_heap_range *end = (s_heap_range *)((BYTE *)page + page->committed);
+		link = &segment->heap->unused_ranges;
+		while (range < end)
+		{
+			*link = range;
+			link = &range->next;
+			range++;
+		}
+		*link = 0;
+		link = &segment->heap->unused_ranges;
+	}
+	range = *link;
+	*link = range->next;
+done:
+	return range;
+}
+
+// Gives the record of a range back.
+// @retail 0x2d3235
+void WINAPI RtlpDestroyUnCommittedRange(s_heap_segment *segment, s_heap_range *range)
+{
+	range->next = segment->heap->unused_ranges;
+	segment->heap->unused_ranges = range;
+	range->address = 0;
+	range->size = 0;
+}
+
+// Notes that pages of a segment are only reserved now, and joins them with the ranges beside them. If there is no record for
+// them, they are forgotten.
+// @retail 0x2d3256
+void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR address, SIZE_T size)
+{
+	s_heap_range *range, **link;
+
+	link = &segment->ranges;
+	while ((range = *link) != 0)
+	{
+		if (range->address > address)
+		{
+			if (address + size == range->address)
+			{
+				range->address = address;
+				range->size += size;
+				if (range->size > segment->largest_range)
+					segment->largest_range = range->size;
+				return;
+			}
+			break;
+		}
+		else if (range->address + range->size == address)
+		{
+			address = range->address;
+			size += range->size;
+			*link = range->next;
+			RtlpDestroyUnCommittedRange(segment, range);
+			segment->range_count--;
+			if (size > segment->largest_range)
+				segment->largest_range = size;
+		}
+		else
+			link = &range->next;
+	}
+	range = RtlpCreateUnCommittedRange(segment);
+	if (range != 0)
+	{
+		range->address = address;
+		range->size = size;
+		range->next = *link;
+		*link = range;
+		segment->range_count++;
+		if (size >= segment->largest_range)
+			segment->largest_range = size;
+	}
+}
+
+// Commits memory from the first range of a segment that is large enough, or from the one at `wanted`, and makes one block of
+// it. `size` is in bytes and is rounded up to pages. Returns 0 if there is no such range or no memory.
+// @retail 0x2d32e9
+s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
+{
+	s_heap_range *range, *previous, **link;
+	s_heap_block *last, *block, *before, *entry;
+	void *address;
+	NTSTATUS status;
+
+	previous = 0;
+	link = &segment->ranges;
+	while ((range = *link) != 0)
+	{
+		if (range->size >= *size && (wanted == 0 || range->address == (ULONG_PTR)wanted))
+		{
+			address = (void *)range->address;
+			if (heap->commit != 0)
+				status = heap->commit(heap, &address, size);
+			else
+				status = NtAllocateVirtualMemory(&address, 0, size, MEM_COMMIT, PAGE_READWRITE);
+			if (!NT_SUCCESS(status))
+				return 0;
+			segment->uncommitted_pages -= *size / PAGE_SIZE;
+			if (segment->largest_range == range->size)
+				segment->largest_range = 0;
+			last = segment->last;
+			block = (s_heap_block *)address;
+			if (!(last->flags & BLOCK_LAST) || (ULONG_PTR)(last + last->size) != range->address)
+			{
+				if (previous == 0)
+					entry = segment->first;
+				else
+				{
+					entry = (s_heap_block *)previous->size;
+					entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address);   // volatile only for the compiler
+				}
+				while (!(entry->flags & BLOCK_LAST))
+				{
+					before = entry;
+					entry += entry->size;
+					if (entry >= segment->end || entry->size == 0)
+					{
+						if (entry != (s_heap_block *)address)
+							return 0;
+						entry = before;
+						break;
+					}
+				}
+				last = entry;
+			}
+			last->flags &= ~BLOCK_LAST;
+			range->address += *size;
+			range->size -= *size;
+			if (range->size == 0)
+			{
+				if (range->address == (ULONG_PTR)segment->end)
+				{
+					block->flags = BLOCK_LAST;
+					segment->last = block;
+				}
+				else
+				{
+					block->flags = 0;
+					segment->last = segment->first;
+				}
+				*link = range->next;
+				RtlpDestroyUnCommittedRange(segment, range);
+				segment->range_count--;
+			}
+			else
+			{
+				block->flags = BLOCK_LAST;
+				segment->last = block;
+			}
+			block->segment = last->segment;
+			block->size = (WORD)(*size / UNIT);
+			block->previous_size = last->size;
+			if (!(block->flags & BLOCK_LAST))
+				(block + block->size)->previous_size = block->size;
+			if (segment->largest_range == 0)
+			{
+				range = segment->ranges;
+				while (range != 0)
+				{
+					if (range->size >= segment->largest_range)
+						segment->largest_range = range->size;
+					range = range->next;
+				}
+			}
+			return block;
+		}
+		previous = range;
+		link = &range->next;
+	}
+	return 0;
+}
+
+// Frees the memory of a segment, unless the caller of RtlCreateHeap has brought it.
+// @retail 0x2d3474
+NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
+{
+	void *base;
+	SIZE_T size;
+	if (!(segment->flags & SEGMENT_FROM_CALLER))
+	{
+		base = segment->base;
+		size = 0;
+		return NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
+	}
+	return 0;
+}
+
+// Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed. FALSE if there is no memory for
+// its first block.
+// @retail 0x2d3d1d
+BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end)
+{
+	s_heap_block *first;
+	DWORD uncommitted_pages;
+	WORD size;
+	DWORD page_count;
+	SIZE_T committed;
+	WORD previous_size;
+
+	first = (s_heap_block *)(((ULONG_PTR)(segment + 1) + (UNIT - 1)) & ~(UNIT - 1));
+	page_count = ((BYTE *)end - (BYTE *)base) / PAGE_SIZE;
+	if (heap == base)
+		previous_size = heap->entry.size;
+	else
+		previous_size = 0;
+	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> 4);
+	if ((void *)(first + 1) >= uncommitted)
+	{
+		if ((void *)(first + 1) >= end)
+			return FALSE;
+		committed = (BYTE *)(first + 1) - (BYTE *)uncommitted;
+		if (!NT_SUCCESS(NtAllocateVirtualMemory(&uncommitted, 0, &committed, MEM_COMMIT, PAGE_READWRITE)))
+			return FALSE;
+		uncommitted = (BYTE *)uncommitted + committed;
+	}
+	uncommitted_pages = ((BYTE *)end - (BYTE *)uncommitted) / PAGE_SIZE;
+	segment->entry.previous_size = previous_size;
+	segment->entry.size = size;
+	segment->entry.flags = BLOCK_BUSY;
+	segment->entry.segment = index;
+	segment->flags = flags;
+	segment->heap = heap;
+	segment->base = base;
+	segment->end = (s_heap_block *)((BYTE *)base + page_count * PAGE_SIZE);
+	segment->signature = SEGMENT_SIGNATURE;
+	segment->first = first;
+	segment->page_count = page_count;
+	segment->uncommitted_pages = uncommitted_pages;
+	if (uncommitted_pages != 0)
+		RtlpInsertUnCommittedPages(segment, (ULONG_PTR)uncommitted, uncommitted_pages * PAGE_SIZE);
+	heap->segments[index] = segment;
+	size = segment->entry.size;
+	first->flags = BLOCK_LAST;
+	segment->last = first;
+	first->previous_size = size;
+	first->segment = index;
+	RtlpInsertFreeBlock(heap, first, (s_heap_block *)uncommitted - first);
+	return TRUE;
+}
+
+// Gets a free block of at least `size` bytes from the system: from what a segment has reserved, or from a new segment if the
+// heap may grow. Returns 0 if both fail.
+// @retail 0x2d3e3b
+s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
+{
+	s_heap_segment *segment;
+	s_heap_block *block;
+	SIZE_T needed, reserved, committed, bytes;
+	DWORD page_count;
+	BYTE index, unused_index;
+	NTSTATUS status;
+
+	page_count = (size + (PAGE_SIZE - 1)) / PAGE_SIZE;
+	bytes = page_count * PAGE_SIZE;
+	unused_index = HEAP_SEGMENTS;
+	for (index = 0; index < HEAP_SEGMENTS; index++)
+	{
+		segment = heap->segments[index];
+		if (segment != 0)
+		{
+			if (page_count <= segment->uncommitted_pages && bytes <= segment->largest_range)
+			{
+				block = RtlpFindAndCommitPages(heap, segment, &bytes, 0);
+				if (block != 0)
+				{
+					bytes = bytes / UNIT;
+					block = RtlpCoalesceFreeBlocks(heap, block, &bytes, FALSE);
+					RtlpInsertFreeBlock(heap, block, bytes);
+					return block;
+				}
+			}
+		}
+		else if (unused_index == HEAP_SEGMENTS)
+			unused_index = index;
+	}
+	if (unused_index != HEAP_SEGMENTS && (heap->flags & HEAP_GROWABLE))
+	{
+		segment = 0;
+		needed = size + PAGE_SIZE;
+		if (needed > heap->segment_reserve)
+			reserved = needed;
+		else
+			reserved = heap->segment_reserve;
+		status = NtAllocateVirtualMemory((void **)&segment, 0, &reserved, MEM_RESERVE, PAGE_READWRITE);
+		while (!NT_SUCCESS(status) && reserved != needed)
+		{
+			reserved /= 2;
+			if (reserved < needed)
+				reserved = needed;
+			status = NtAllocateVirtualMemory((void **)&segment, 0, &reserved, MEM_RESERVE, PAGE_READWRITE);
+		}
+		if (NT_SUCCESS(status))
+		{
+			heap->segment_reserve += reserved;
+			if (needed > heap->segment_commit)
+				committed = needed;
+			else
+				committed = heap->segment_commit;
+			status = NtAllocateVirtualMemory((void **)&segment, 0, &committed, MEM_COMMIT, PAGE_READWRITE);
+			if (NT_SUCCESS(status) && !RtlpInitializeHeapSegment(heap, segment, unused_index, 0, segment, (BYTE *)segment + committed, (BYTE *)segment + reserved))
+				status = STATUS_NO_MEMORY;
+			if (NT_SUCCESS(status))
+				return segment->first;
+			NtFreeVirtualMemory((void **)&segment, &reserved, MEM_RELEASE);
+		}
+	}
+	return 0;
+}
+
+// Gives the whole pages inside a free block back to the system and puts what is left at both ends into the lists. If nothing
+// can be given back, the whole block goes into the lists.
+// @retail 0x2d3fc2
+void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units)
+{
+	s_heap_segment *segment;
+	ULONG_PTR address;
+	SIZE_T size;
+	s_heap_block *previous, *next, *rest;
+	WORD leading, trailing;
+	s_heap_range *range;
+	NTSTATUS status;
+
+	if (heap->commit != 0)
+	{
+		RtlpInsertFreeBlock(heap, block, units);
+		return;
+	}
+	previous = 0;
+	segment = heap->segments[block->segment];
+	address = ((ULONG_PTR)block + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
+	leading = (WORD)((s_heap_block *)address - block);
+	if (leading == 1)
+	{
+		address += PAGE_SIZE;
+		leading += PAGE_SIZE / UNIT;
+	}
+	else if (block->previous_size != 0 && address == (ULONG_PTR)block)
+		previous = block - block->previous_size;
+	next = 0;
+	rest = block + units;
+	size = (ULONG_PTR)rest & ~(PAGE_SIZE - 1);
+	trailing = (WORD)(rest - (s_heap_block *)size);
+	if (trailing == 1)
+	{
+		size -= PAGE_SIZE;
+		trailing += PAGE_SIZE / UNIT;
+	}
+	else if (trailing == 0 && !(block->flags & BLOCK_LAST))
+		next = rest;
+	rest -= trailing;
+	if (size > address)
+		size -= address;
+	else
+		size = 0;
+	if (size == 0)
+	{
+		RtlpInsertFreeBlock(heap, block, units);
+		return;
+	}
+	range = RtlpCreateUnCommittedRange(segment);
+	if (range == 0)
+	{
+		RtlpInsertFreeBlock(heap, block, units);
+		return;
+	}
+	status = NtFreeVirtualMemory((void **)&address, &size, MEM_DECOMMIT);
+	RtlpDestroyUnCommittedRange(segment, range);
+	if (NT_SUCCESS(status))
+	{
+		RtlpInsertUnCommittedPages(segment, address, size);
+		segment->uncommitted_pages += size / PAGE_SIZE;
+		if (leading != 0)
+		{
+			block->flags = BLOCK_LAST;
+			block->size = leading;
+			heap->total_free += leading;
+			segment->last = block;
+			INSERT_FREE_BLOCK(heap, block, leading)
+		}
+		else if (previous != 0)
+		{
+			previous->flags |= BLOCK_LAST;
+			segment->last = previous;
+		}
+		else if ((ULONG_PTR)segment->last >= address && (ULONG_PTR)segment->last < address + size)
+			segment->last = segment->first;
+		if (trailing != 0)
+		{
+			rest->previous_size = 0;
+			rest->segment = segment->entry.segment;
+			rest->flags = 0;
+			rest->size = trailing;
+			(rest + trailing)->previous_size = trailing;
+			INSERT_FREE_BLOCK(heap, rest, trailing)
+			heap->total_free += trailing;
+		}
+		else if (next != 0)
+			next->previous_size = 0;
+	}
+	else
+		RtlpInsertFreeBlock(heap, block, units);
+}

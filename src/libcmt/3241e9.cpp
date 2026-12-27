@@ -18,7 +18,7 @@ __forceinline void run_functions(exit_function *next, exit_function *end)
 
 extern "C"
 {
-	void *__cdecl function_2d1529();                    // the process heap
+	void *__cdecl GetProcessHeap();                    // the process heap
 	void *__stdcall RtlReAllocateHeap(void *heap, unsigned long flags, void *block, size_t size);
 	size_t __stdcall RtlSizeHeap(void *heap, unsigned long flags, const void *block);
 	__declspec(dllimport) void __stdcall KeBugCheck(unsigned long);
@@ -64,7 +64,7 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 					if (size == 0)
 						size = 1;
 					size = (size + 15) & ~15;
-					result = RtlReAllocateHeap(function_2d1529(), 0, block, size);
+					result = RtlReAllocateHeap(GetProcessHeap(), 0, block, size);
 				}
 			}
 			if (result != 0 || data_480ed8 == 0)
@@ -80,7 +80,7 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 			{
 				if (size == 0)
 					size = 1;
-				result = RtlReAllocateHeap(function_2d1529(), 0, block, size);
+				result = RtlReAllocateHeap(GetProcessHeap(), 0, block, size);
 			}
 			if (result != 0 || data_480ed8 == 0)
 				return result;
@@ -152,9 +152,9 @@ extern "C" size_t __cdecl _msize(void *block)
 			_unlock(4);
 		}
 		if (handled == 0)
-			size = RtlSizeHeap(function_2d1529(), 0, block);
+			size = RtlSizeHeap(GetProcessHeap(), 0, block);
 	}
 	else
-		size = RtlSizeHeap(function_2d1529(), 0, block);
+		size = RtlSizeHeap(GetProcessHeap(), 0, block);
 	return size;
 }

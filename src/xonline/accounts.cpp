@@ -23,8 +23,8 @@ __forceinline void cipher_key(void *data, const void *master, const qword *vecto
 	byte table[TRIPLE_DES_TABLE];
 	byte key[TRIPLE_DES_KEY];
 	qword feedback = *vector;
-	function_2d6f96(g_online_cipher_key_head, KEY_SIZE, master, KEY_SIZE, 0, 0, key);
-	function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, master, KEY_SIZE, 0, 0, key + 4);
+	XcHMAC_2d6f96(g_online_cipher_key_head, KEY_SIZE, master, KEY_SIZE, 0, 0, key);
+	XcHMAC_2d6f96(g_online_cipher_key_tail, KEY_SIZE, master, KEY_SIZE, 0, 0, key + 4);
 	function_36d200(key, sizeof(key));
 	function_36d1fa(TRIPLE_DES, table, key);
 	function_36d1f4(TRIPLE_DES, KEY_SIZE, data, data, table, encrypt, &feedback);
@@ -89,12 +89,12 @@ void c_client::accounts_seal(s_account *account, const qword *vector)
 	dword digest[5];
 	if (vector != 0)
 	{
-		function_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 		cipher_key(account->key, XboxHDKey, vector, 1);
 	}
 	else
 	{
-		function_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 1);
 	}
 	account->digest[0] = digest[0];
@@ -111,12 +111,12 @@ long c_client::accounts_unseal(s_account *account, const qword *vector)
 	{
 		void *data = account->key;
 		cipher_key(data, XboxHDKey, vector, 0);
-		function_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 	}
 	else
 	{
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 0);
-		function_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 	}
 	return memcmp(account->digest, digest, sizeof(account->digest)) != 0 ? 0 : is_clean(account);
 }

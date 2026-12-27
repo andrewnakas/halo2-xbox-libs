@@ -1,35 +1,34 @@
-// The weights of a frame out of ten coefficients of a filter: its response is taken at every line, eight or four lines at a time;
-// and the reader of the code trees.
+// The weights of all lines from a filter. A file of its own because its get_root is worded another way than the one of
+// filter.c.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-extern const float *const g_sines_by_size[];
-extern const float data_55f560[0x1000];
-extern const float data_55f160[0x100];
+extern const float g_root_mantissas[MANTISSAS];
+extern const float g_root_exponents[EXPONENTS];
 
-// the number of the highest bit
-#define GET_LOG(log, value) for (log = 0; (dword)(value) >> log > 1; log++)
-
-#define ROOT_2 1.414213538f
+#define ROOT_2    1.414213538f
 #define ROOT_HALF 0.707106769f
 
-// x^(-1/4)
+// x ^ (-1/4), from the two tables of make_root_tables.
 __forceinline float get_root(float x)
 {
 	long bits = *(long *)&x;
 
-	return data_55f560[(bits >> 11) & 0xfff] * data_55f160[(bits >> 23) & 0xff];
+	return g_root_mantissas[(bits >> 11) & 0xfff] * g_root_exponents[(bits >> 23) & 0xff];
 }
 
-// a product: the parentheses count, without them the compiler sorts sums of products another way
+// Worded for the compiler: a product in parentheses. Without them it sorts sums of products another way. get_root must do without.
 #define TIMES(a, b) ((a) * (b))
 
-long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel)
+// Calculates the weight of each line from the ten coefficients of a filter: the square root of the filter's gain at that
+// frequency. Each step of the loop makes sixteen of them. The largest one goes to `divisor`. E_FAIL if all are 0.
+// @retail 0x391ca6
+long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *channel)
 {
-	float *weights = (float *)channel->field_68;
+	float *weights = channel->weights_2;
 	long count, shift, half, quarter, eighth, sixteenth, i;
-	float a[10];
-	float filters[4][8];
+	float a[FILTER_ORDER];
+	float filters[4][8];                                                // for filter_weights_at_four, each for four lines
 	const float *table;
 	float *to;
 	float p, p2, p3, q, r, a2, s, t, u, v, w;
@@ -42,15 +41,16 @@ long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel
 	float c1, s1, c2, s2;
 	float most, value;
 
-	count = codec->field_6c ? codec->block_samples : codec->frame_samples;
-	GET_LOG(shift, (0x800 / count));
+	count = codec->has_weights_by_block ? codec->block_samples : codec->frame_samples;
+	GET_LOG(shift, (0x800 / count));              // is not used
 	half = count >> 1;
 	quarter = half >> 1;
 	eighth = quarter >> 1;
 	sixteenth = eighth >> 1;
-	for (i = 0; i < 10; i++)
+	for (i = 0; i < FILTER_ORDER; i++)
 		a[i] = -values[i];
 
+	// first the lines at multiples of a sixteenth, whose sines are constants
 	p = a[7] + 1.0f;
 	r = TIMES(a[3], ROOT_2);
 	filters[1][6] = r + p;
@@ -113,19 +113,20 @@ long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel
 	to += quarter;
 	*to = (get_root(TIMES(x3, x3) + TIMES(y3, y3)));
 
-	function_391a77(sixteenth, filters[1], weights, half, 0.195090324f, 0.980785251f);
-	function_391a77(eighth, filters[2], weights, half, 0.382683426f, 0.923879504f);
-	function_391a77(sixteenth + eighth, filters[3], weights, half, 0.555570245f, 0.831469595f);
+	filter_weights_at_four(sixteenth, filters[1], weights, half, 0.195090324f, 0.980785251f);
+	filter_weights_at_four(eighth, filters[2], weights, half, 0.382683426f, 0.923879504f);
+	filter_weights_at_four(sixteenth + eighth, filters[3], weights, half, 0.555570245f, 0.831469595f);
 
+	// then all others: sines and cosines come from an oscillator, each from the two before it
 	old_sine = 0.0f;
 	old_cosine = 1.0f;
 	table = g_sines_by_size[count >> 7];
-	sine = table[11];
-	cosine = table[12];
+	sine = table[SIN_16];
+	cosine = table[COS_16];
 	twice = TIMES(sine, 2);
-	sine2 = table[4];
-	cosine2 = table[5];
-	twice2 = table[10];
+	sine2 = table[SIN_4];
+	cosine2 = table[COS_4];
+	twice2 = table[TWICE_SIN_4];
 	old_sine2 = 0.0f;
 	old_cosine2 = 1.0f;
 	for (i = 1; i < sixteenth; i++)
@@ -199,16 +200,16 @@ long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel
 		filters[1][5] = y;
 		filters[0][5] = x;
 
-		function_391a77(i, filters[0], weights, half, sine2, cosine2);
+		filter_weights_at_four(i, filters[0], weights, half, sine2, cosine2);
 		c1 = TIMES(cosine2, 0.382683426f);
 		s2 = TIMES(sine2, 0.923879504f);
 		c2 = TIMES(cosine2, 0.923879504f);
 		s1 = TIMES(sine2, 0.382683426f);
-		function_391a77(eighth - i, filters[1], weights, half, c1 - s2, s1 + c2);
-		function_391a77(i + eighth, filters[2], weights, half, s2 + c1, c2 - s1);
+		filter_weights_at_four(eighth - i, filters[1], weights, half, c1 - s2, s1 + c2);
+		filter_weights_at_four(i + eighth, filters[2], weights, half, s2 + c1, c2 - s1);
 		c1 = TIMES(cosine2, ROOT_HALF);
 		s1 = TIMES(sine2, ROOT_HALF);
-		function_391a77(quarter - i, filters[3], weights, half, c1 - s1, s1 + c1);
+		filter_weights_at_four(quarter - i, filters[3], weights, half, c1 - s1, s1 + c1);
 		x = old_cosine2 - TIMES(sine2, twice2);
 		y = TIMES(twice2, cosine2) + old_sine2;
 		old_cosine2 = cosine2;
@@ -225,57 +226,7 @@ long __stdcall function_391ca6(s_codec *codec, float *values, s_channel *channel
 			most = value;
 	}
 	if (most == 0.0f)
-		return 0x80004005;
-	channel->field_6c = most;
+		return E_FAIL;
+	channel->divisor = most;
 	return 0;
-}
-
-// Reads one code. An entry of the tree is a step to the next branch (two bits at a time for the first eight levels), or, with the
-// highest bit set, a value with the length of its code; values from 0x3fc on stand behind the entry.
-long __stdcall function_392447(const word *tree, s_bit_reader *bits, dword *length, dword *value, dword *rest)
-{
-	dword data, left, entry;
-	const word *branch = tree;
-	long result, i;
-
-	result = bits->get_bits(bits, 23, &data);
-	if (result < 0)
-		goto done;
-	left = data;
-	for (i = 5; i > 0; i--)
-	{
-		branch += left >> 30;
-		entry = *branch;
-		if (entry & 0x8000)
-			goto found;
-		left <<= 2;
-		branch += entry;
-	}
-	for (i = 3; i > 0; i--)
-	{
-		branch += left >> 30;
-		entry = *branch;
-		if (entry & 0x8000)
-			goto found;
-		left <<= 2;
-		branch += entry;
-	}
-	for (i = 6; i > 0; i--)
-	{
-		branch += left >> 31;
-		entry = *branch;
-		if (entry & 0x8000)
-			goto found;
-		left <<= 1;
-		branch += entry;
-	}
-found:
-	*length = (entry >> 10) & 0x1f;
-	*value = entry & 0x3ff;
-	if (*value >= 0x3fc)
-		*value = branch[(*value & 3) + 1];
-	if (rest != 0)
-		*rest = data << *length;
-done:
-	return result;
 }

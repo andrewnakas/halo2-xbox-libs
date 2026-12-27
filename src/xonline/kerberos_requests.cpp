@@ -151,7 +151,7 @@ long __stdcall kerberos_add_versions(s_ticket_memory *arena, const s_typed_bytes
 			}
 			else
 			{
-				function_2d6f96(digest, 16, data + VERSIONS_DIGEST_SIZE, length, 0, 0, data);
+				XcHMAC_2d6f96(digest, 16, data + VERSIONS_DIGEST_SIZE, length, 0, 0, data);
 				entry->value.data.data = data;
 				entry->value.data.length = length + VERSIONS_DIGEST_SIZE;
 				close_section(arena);

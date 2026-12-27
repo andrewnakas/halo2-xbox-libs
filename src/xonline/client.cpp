@@ -24,7 +24,7 @@ extern "C"
 extern long g_online_client_lock;      // 0 = free
 extern const char *const g_online_ticket_server_names[3];
 
-void __stdcall function_2d6426(dword milliseconds);    // sleeps; 0 lets others run
+void __stdcall Sleep(dword milliseconds);    // sleeps; 0 lets others run
 long __stdcall WSAStartup(dword version, void *);
 void __stdcall WSACleanup();
 long __stdcall open_settings_disk();
@@ -166,7 +166,7 @@ HRESULT c_client::console_get_serial(byte *serial)
 	HRESULT result = 0;
 	dword type;
 	// the size of the result is not needed: it goes over the parameter
-	long status = function_2d6f9c(FACTORY_SERIAL_NUMBER, &type, serial, SERIAL_SIZE, (dword *)&serial);
+	long status = ExQueryNonVolatileSetting_2d6f9c(FACTORY_SERIAL_NUMBER, &type, serial, SERIAL_SIZE, (dword *)&serial);
 	if (status != 0)
 		result = status;
 	return result;
@@ -193,7 +193,7 @@ HRESULT __stdcall XOnlineStartup(dword *heap_size)
 	byte network[0x190];
 
 	while (try_lock(&g_online_client_lock) != 0)
-		function_2d6426(0);
+		Sleep(0);
 	HRESULT result = 0;
 	if (WSAStartup(SOCKETS_VERSION, network) != 0)
 	{
@@ -240,7 +240,7 @@ HRESULT __stdcall XOnlineCleanup()
 {
 	HRESULT result = 0;
 	while (try_lock(&g_online_client_lock) != 0)
-		function_2d6426(0);
+		Sleep(0);
 	c_client *client = g_online_client;
 	if (client == 0)
 		result = ONLINE_NOT_STARTED;

@@ -25,7 +25,7 @@ struct s_version                  // 0x190 bytes: what WSAStartup tells about th
 __forceinline void lock_stack()
 {
 	while (try_lock(&g_stack_lock))
-		function_2d6426(0);    // sleeps
+		Sleep(0);
 }
 
 // Lets others start and stop the stack, and gives the result of the call: `error` as it is for the network; for the sockets the

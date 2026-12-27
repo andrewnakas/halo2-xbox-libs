@@ -52,7 +52,7 @@ HRESULT c_client::cabinet_files_end(s_file_list *list)
 		while (left != 0)
 		{
 			dword part = left > sizeof(zeros) ? sizeof(zeros) : left;
-			function_2d6f8a(list->hash.context, zeros, part);
+			XcSHAUpdate_2d6f8a(list->hash.context, zeros, part);
 			left -= part;
 		}
 		list->hash.done = list->hash.size;

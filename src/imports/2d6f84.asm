@@ -39,30 +39,30 @@
 	extern __imp__XcPKGetKeyLen@4:dword
 
 _TEXT	segment para public 'CODE'
-	public function_2d15ea
-function_2d15ea proc near	; _MmFreeContiguousMemory@4
+	public physical_memory_free
+physical_memory_free proc near	; _MmFreeContiguousMemory@4
 	jmp dword ptr [__imp__MmFreeContiguousMemory@4]
-function_2d15ea endp
-	public function_2d6f84
-function_2d6f84 proc near	; _XcSHAFinal@8
+physical_memory_free endp
+	public XcSHAFinal_2d6f84
+XcSHAFinal_2d6f84 proc near	; _XcSHAFinal@8
 	jmp dword ptr [__imp__XcSHAFinal@8]
-function_2d6f84 endp
-	public function_2d6f8a
-function_2d6f8a proc near	; _XcSHAUpdate@12
+XcSHAFinal_2d6f84 endp
+	public XcSHAUpdate_2d6f8a
+XcSHAUpdate_2d6f8a proc near	; _XcSHAUpdate@12
 	jmp dword ptr [__imp__XcSHAUpdate@12]
-function_2d6f8a endp
-	public function_2d6f90
-function_2d6f90 proc near	; _XcSHAInit@4
+XcSHAUpdate_2d6f8a endp
+	public XcSHAInit_2d6f90
+XcSHAInit_2d6f90 proc near	; _XcSHAInit@4
 	jmp dword ptr [__imp__XcSHAInit@4]
-function_2d6f90 endp
-	public function_2d6f96
-function_2d6f96 proc near	; _XcHMAC@28
+XcSHAInit_2d6f90 endp
+	public XcHMAC_2d6f96
+XcHMAC_2d6f96 proc near	; _XcHMAC@28
 	jmp dword ptr [__imp__XcHMAC@28]
-function_2d6f96 endp
-	public function_2d6f9c
-function_2d6f9c proc near	; _ExQueryNonVolatileSetting@20
+XcHMAC_2d6f96 endp
+	public ExQueryNonVolatileSetting_2d6f9c
+ExQueryNonVolatileSetting_2d6f9c proc near	; _ExQueryNonVolatileSetting@20
 	jmp dword ptr [__imp__ExQueryNonVolatileSetting@20]
-function_2d6f9c endp
+ExQueryNonVolatileSetting_2d6f9c endp
 	public get_system_time_3303f3
 get_system_time_3303f3 proc near	; _KeQuerySystemTime@4
 	jmp dword ptr [__imp__KeQuerySystemTime@4]

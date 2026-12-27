@@ -27,7 +27,7 @@ extern "C"
 		unsigned long creation, unsigned long attributes, void *pattern);
 	void *__stdcall RtlAllocateHeap(void *heap, unsigned long flags, size_t size);
 	__declspec(dllimport) void __stdcall RtlInitializeCriticalSection(void *);
-	void *__cdecl function_2d1529();                    // the process heap
+	void *__cdecl GetProcessHeap();                    // the process heap
 	unsigned long *__cdecl function_3250ee();           // address of the system's error
 	void __cdecl _dosmaperr(unsigned long);
 	int __cdecl _alloc_osfhnd();
@@ -114,7 +114,7 @@ extern "C" void *__cdecl calloc(size_t count, size_t size)
 		{
 			if (data_563a40 == 3)
 				size = (size + 15) & ~15;
-			memory = RtlAllocateHeap(function_2d1529(), 8, size);
+			memory = RtlAllocateHeap(GetProcessHeap(), 8, size);
 		}
 		if (memory != 0 || data_480ed8 == 0)
 			return memory;

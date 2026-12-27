@@ -25,7 +25,7 @@ struct s_signature_context        // 0x7c bytes: a signature that is being made
 };
 #pragma pack(pop)
 
-void __stdcall function_2d64bb(byte *context, const void *data, dword size);       // XcHMAC's update
+void __stdcall sha_hmac_update(byte *context, const void *data, dword size);       // XcHMAC's update
 
 extern void *(__stdcall *g_online_signature_begin_call)(dword flags);
 
@@ -56,20 +56,20 @@ HRESULT c_client::content_hash_start(const byte *key, dword key_size, dword size
 	hash->key_size = key_size;
 	memcpy(hash->digest, digest->hash, sizeof(hash->digest));
 	if (plain & HASH_PLAIN)
-		function_2d6f90(hash->context);
+		XcSHAInit_2d6f90(hash->context);
 	else
 	{
 		byte secret[20];
 		dword nonce[2];
 		XShaHmacInitialize(key, key_size, hash->context);
-		function_2d64bb(hash->context, digest->hash, sizeof(digest->hash));
+		sha_hmac_update(hash->context, digest->hash, sizeof(digest->hash));
 		XShaHmacComputeFinal(hash->context, key, key_size, secret);
 		function_36d1ee(hash->cipher, sizeof(secret), secret);
 		nonce[0] = digest->nonce[0];
 		nonce[1] = digest->nonce[1];
 		function_36d1e8(hash->cipher, sizeof(nonce), nonce);
 		XShaHmacInitialize(key, key_size, hash->context);
-		function_2d64bb(hash->context, nonce, sizeof(nonce));
+		sha_hmac_update(hash->context, nonce, sizeof(nonce));
 	}
 	return 0;
 }
@@ -81,11 +81,11 @@ HRESULT c_client::content_hash_add(s_hash *hash, byte *data, dword size)
 	if (hash->size != HASH_SIZE_UNKNOWN && hash->done + size > hash->size)
 		return E_BAD_LENGTH;
 	if (hash->flags & HASH_PLAIN)
-		function_2d6f8a(hash->context, data, size);
+		XcSHAUpdate_2d6f8a(hash->context, data, size);
 	else
 	{
 		function_36d1e8(hash->cipher, size, data);
-		function_2d64bb(hash->context, data, size);
+		sha_hmac_update(hash->context, data, size);
 	}
 	hash->done += size;
 	return 0;
@@ -99,7 +99,7 @@ HRESULT c_client::content_hash_check(s_hash *hash)
 	if (hash->size != HASH_SIZE_UNKNOWN && hash->done != hash->size)
 		return E_BAD_LENGTH;
 	if (hash->flags & HASH_PLAIN)
-		function_2d6f84(hash->context, digest);
+		XcSHAFinal_2d6f84(hash->context, digest);
 	else
 		XShaHmacComputeFinal(hash->context, hash->key, hash->key_size, digest);
 	return memcmp(hash->digest, digest, sizeof(digest)) == 0 ? 0 : E_INVALID_DATA;
@@ -154,7 +154,7 @@ void *__stdcall online_signature_begin(dword flags)
 	}
 	hash->flags = flags;
 	hash->key = key->key;
-	function_2d6f90(hash->context);
+	XcSHAInit_2d6f90(hash->context);
 	return hash;
 failed:
 	return INVALID_HANDLE;
@@ -166,7 +166,7 @@ dword __stdcall online_signature_add(s_signature_context *hash, const void *data
 {
 	if (!has_signing_key())
 		return ERROR_NOT_READY;
-	function_2d6f8a(hash->context, data, size);
+	XcSHAUpdate_2d6f8a(hash->context, data, size);
 	return 0;
 }
 
@@ -185,9 +185,9 @@ dword __stdcall online_signature_end(s_signature_context *hash, s_signature *sig
 	if (signature != 0)
 	{
 		memcpy(signature, key, sizeof(*signature));     // the key itself is overwritten by the digest below
-		function_2d6f84(hash->context, digest);
+		XcSHAFinal_2d6f84(hash->context, digest);
 		XShaHmacInitialize(hash->key, SIGNING_KEY_SIZE, hash->context);
-		function_2d64bb(hash->context, digest, sizeof(digest));
+		sha_hmac_update(hash->context, digest, sizeof(digest));
 		XShaHmacComputeFinal(hash->context, hash->key, SIGNING_KEY_SIZE, signature->digest);
 	}
 	LocalFree(hash);

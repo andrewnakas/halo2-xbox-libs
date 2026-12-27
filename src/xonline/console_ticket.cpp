@@ -23,8 +23,8 @@ __forceinline void cipher_block(byte *block, const byte *secret, const byte *sta
 	byte key[TRIPLE_DES_KEY];
 	byte table[TRIPLE_DES_TABLE];
 	s_cipher_start feedback = *(const s_cipher_start *)start;
-	function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
-	function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
+	XcHMAC_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+	XcHMAC_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 	function_36d200(key, sizeof(key));
 	function_36d1fa(TRIPLE_DES, table, key);
 	function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, encrypt, &feedback);
@@ -63,7 +63,7 @@ HRESULT c_client::console_ticket_get_result(s_console_task *task, s_ticket **tic
 // @retail 0x3a11b9
 void c_client::ticket_key_cipher(byte *block, byte *digest)
 {
-	function_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, digest);
+	XcHMAC_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, digest);
 	for (dword i = 0; i < user_count; i++)
 		cipher_block(block, user_list[i]->key, (const byte *)&g_online_user_cipher_start, 1);
 	cipher_block(block, XboxHDKey, g_online_disk_cipher_start, 1);
@@ -81,8 +81,8 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 	{
 		const byte *secret = XboxHDKey;
 		s_cipher_start feedback = *(const s_cipher_start *)g_online_disk_cipher_start;
-		function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
-		function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
+		XcHMAC_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+		XcHMAC_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 		function_36d200(key, sizeof(key));
 		function_36d1fa(TRIPLE_DES, table, key);
 		function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, 0, &feedback);
@@ -91,13 +91,13 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 	{
 		const byte *secret = user_list[i]->key;
 		s_cipher_start feedback = *(const s_cipher_start *)&g_online_user_cipher_start;
-		function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
-		function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
+		XcHMAC_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+		XcHMAC_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 		function_36d200(key, sizeof(key));
 		function_36d1fa(TRIPLE_DES, table, key);
 		function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, 0, &feedback);
 	}
-	function_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, own_digest);
+	XcHMAC_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, own_digest);
 	return memcmp(own_digest, digest, sizeof(own_digest)) == 0;
 }
 

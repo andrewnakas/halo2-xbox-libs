@@ -692,9 +692,9 @@ void c_client::gateway_choose_port(s_gateway *task)
 	s_sha sha;
 	dword hash[5];
 	network_get_own_address(&address);
-	function_2d6f90(&sha);
-	function_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
-	function_2d6f84(&sha, hash);
+	XcSHAInit_2d6f90(&sha);
+	XcSHAUpdate_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
+	XcSHAFinal_2d6f84(&sha, hash);
 	dword port = PORT_ONLINE;
 	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one gateway ask for different ports
 	long left = task->tries;

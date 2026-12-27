@@ -3,11 +3,11 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b, and on wmadec at 38a2d3.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**103 entries** in groups A to F, which name 120 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
+**104 entries** in groups A to F, which name 122 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -21,8 +21,8 @@ the others look like nobody's code. Addresses are retail addresses; paths are re
 
 A read or write is forced to happen, or to happen at its place, for data that neither hardware nor an interrupt touches.
 
-- 2d0834 `xapilib/2d07f2.cpp`: the first test of `*LaunchDataPage` through a volatile pointer. Why: retail compares in memory (`cmp [g],0`) and loads the value again for the second test; ours used one register for both.
-- 2d32e9 `xapilib/2d30d5.cpp`: `((s_heap_range *volatile &)previous)->address`, one of two reads of the local `previous`. Why: reason not recorded.
+- 2d0834 `xapilib/launch.cpp`: the first test of `*LaunchDataPage` through a volatile pointer. Why: retail compares in memory (`cmp [g],0`) and loads the value again for the second test; ours used one register for both.
+- 2d32e9 `xapilib/heap_segments.cpp`: `((s_heap_range *volatile &)previous)->address`, one of two reads of the local `previous`. Why: reason not recorded.
 - 328b2c `libcmt/328a07.cpp`: `volatile unsigned long lost`, a local of the shift loop. Why: retail stores the value and loads it again at once, while a less used value has a register. The caller 328ba7 depends on this match (IDIOMS: 31 rows).
 - 329798 `libcmt/3295f0.cpp`: `*(volatile unsigned long *)(p - 4)` as an argument of `__addl`. Why: the sum is read through the pointer that is passed as well, with the product already in eax.
 - 33f2e8 `xvoice/33e163.c`: `volatile int *closest = &nearest`, used in the loop only. Why: retail reads the index from its slot at every use although registers are free.
@@ -70,12 +70,12 @@ A computed value is bound to a constant reference. It means the same as a variab
 
 - 3e97e0 `bink/3e97e0.c`: `do { again = 0; f(flags); } while (again);`, a loop that runs once. Plausible as what is left of a macro or a removed retry. Why: leaves the padding of a loop head in front of the block.
 - 33b88c `xvoice/33b6a4.c`: `if (used > decoder->bits_used) return WMAV_FAIL;` in front of `return WMAV_FAIL;`. Plausible (two error cases). Why: the pair is compared twice, which turns the operands of the first comparison.
-- 38c069 `wmadec/38b167.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`rate < 55`) has equal arms. Plausible. Why: reason not recorded.
+- 38c069 `wmadec/block_header.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`gain < 55`) has equal arms. Plausible. Why: reason not recorded.
 - 3df8d3 `xnet/udp.cpp`: `found`, which notes that a socket has got the packet, though nothing depends on it. Plausible (it may once have been counted). Why: retail stores it (2 rows).
 - 3d05e3 `xnet/ip.cpp`: `else if (value == k_address_everybody) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: retail has the test (17 rows).
 - 349c50 `xvoice/349b90.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
 - 32116c, 3211fe `libcmt/3202bb.cpp`: `case 0: result |= 0; break;`. Plausible (the constant's name may stand for 0). Why: an empty case would vanish, retail tests for it.
-- 388777 `wmadec/387e3a.c`: `if (stream->block_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
+- 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
 - 332368 `dsound/audio_decoder.c`: `if (codec->last_line < end) end = codec->last_line;` a few lines after `end` was cut to `last_line` already. Why: retail tests it twice.
 - 37cc6a `dsound/settings.cpp`: `listener.dirty` and `reverb.dirty` get the same value twice. Why: retail stores them twice.
 
@@ -84,19 +84,20 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (49)
+## E. Spellings chosen by trial (50)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
 
 - 332368 `dsound/audio_decoder.c`: `TIMES(a, b) ((a) * (b))` for every product. Why: parentheses move the numbers of temporaries, by which operands are sorted (+54).
-- 390ef1 `wmadec/390887.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: the same.
-- 391a77 `wmadec/390887.c`: `TIMES` on some of eight like lines, plain products on others. Why: moves the window of the scheduler (12 rows to 0).
-- 391ca6 `wmadec/391ca6.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
+- 390ef1 `wmadec/transform.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: the same.
+- 391a77 `wmadec/filter.c`: `TIMES` on some of eight like lines, plain products on others. Why: moves the window of the scheduler (12 rows to 0).
+- 391ca6 `wmadec/filter_weights.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
 - 3582a0 `xvoice/3582a0.c`: `product *= (1.0f - (r[i] * r[i]))`. Why: place of one constant load behind the unrolled loop.
 - 358bf8 `xvoice/358b42.c`: `(f(..) * 2.0f)` in parentheses, three times. Why: place of the pushes against an `fstp`.
 - 35a4a8 `xvoice/358d9f.c`: `twice = (x * 2.0f)` and `twice = (-(x * 2.0f))`. Why: a node without code at the end of both arms delays one `push`.
-- 38d3c3 `wmadec/38c519.c`: `wide = value; value = (float)wide;` with `double wide`, in macros used 34 times. Why: no instruction, but moves the float code by a row or two (230 rows).
+- 38a2d3 and 38b19f `wmadec/codec_memory.c`: five floats set to 0 as integers (`*(dword *)&channel->fade.sine = 0;`), and two neighboring fields through a `dword *`. Why: written plainly, 116 rows of 38a2d3 and 3 of 38b19f are wrong.
+- 38d3c3 `wmadec/output.c`: `wide = value; value = (float)wide;` with `double wide`, in macros used 34 times. Why: no instruction, but moves the float code by a row or two (230 rows).
 - 3825a3 `dsound/hardware_buffer_samples.cpp`: `dword *control = &format_bits; *control |= ..;` and a second name for `settings`. Why: the order of the loads.
 - 382303 `dsound/hardware_voice.cpp`: `flags;` as the last statement. The member is volatile, so it is a read whose value nobody uses. Why: retail has the load.
 - 37db87, 37def9 `dsound/flat_3d.cpp`: a second name for a pointer, `const s_vector *v = b;`, used in some of the terms. Why: the order in which the factors are loaded.
@@ -104,7 +105,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 381aa9, 3826e4, 37ba6f `dsound/hardware_voice.cpp`, `hardware_buffer_samples.cpp`, `effect_parameters.cpp`: `WRITE_VOLUMES` and `COPY_RESULT` are macros. Why: as inline functions they give other code in these three.
 - 3838a4 `dsound/reverb.cpp`: three of the five steps behind the settings are `__forceinline` functions, two stand in the function itself. Why: with a fourth one 16 rows differ. Seven of the ten choices of three fit, so the choice says nothing about the original.
 - 37dfe1 `dsound/flat_3d.cpp`: `((angle * (1.0f / 90.0f) - 1.0f + 1.0f) * 0.5f) * 2.0f - 0.5f`. Plausible as what is left of a general formula. Why: retail computes each step.
-- 38baf0 `wmadec/38b167.c`: `wide = -sine; .. (float)wide`, the same device. Why: reason not recorded for this function.
+- 38baf0 `wmadec/output.c`: `wide = -sine; .. (float)wide`, the same device. Why: reason not recorded for this function.
 - 3518d8 `xvoice/351178.c`: `.. * scale + (double)bias` in four lines, assigned to floats. Why: about 70 more temporaries; turns a pair of address operands.
 - 347bf0 `xvoice/347b10.c`: `residual[i] = spectrum[i] - (double)mean[i]`. Why: shifts the numbers by which factors are sorted.
 - 349a10 `xvoice/349a10.c`: `(float)(y * cosine) - x`. Why: takes a place in the scheduler, no instruction.
@@ -158,12 +159,12 @@ These may well be genuine; the evidence is only that the compiled code reads or 
 
 - 4098c5 `xpp/input_devices.cpp`: `((volatile s_public_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
 - 410c10 `xpp/headset.cpp`: `volatile word status[8]` in the result of a transfer, read by the completion routine. The controller writes such words, but at that time it has finished. Why: retail reads the word a second time.
-- 387503 `wmadec/3873a0.cpp`: `dword *volatile completed`: the *pointer* is volatile; for a counter that another thread watches one would expect the thing pointed to.
+- 387503 `wmadec/audio_file.cpp`: `dword *volatile completed`: the *pointer* is volatile; for a counter that another thread watches one would expect the thing pointed to.
 - `bink_lib.h`, `bink/3e8b40.c`: nearly every member of the file reader's state is volatile, also those that are set only when it is opened. It is shared with the reading thread or interrupt, so the habit is plausible, member by member it is not proven.
 - `xhv_lib.h` (`removed`, `change`, `packet_index`, `packet_count`, `talking`) and `other_lib.h` (counters of the locks): shared with other threads or deferred calls; taken as genuine.
 
 Left out as genuine: registers of the graphics, sound, network and USB chips, the push buffer, memory shared with the sound processor, delay
-loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (3317d9 file), which must touch memory.
+loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (`xapilib/memory.cpp`), which must touch memory.
 
 ## G. Fragile for other reasons (16)
 
@@ -174,11 +175,11 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.
 - 4093b3 `xpp/ohci_start.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `ohci_ports.cpp`). The two copies must stay equal.
-- 38b555 `wmadec/38b167.c`: needs a static copy of 3901a2, which also stands in `38f400.c`. The same rule.
+- 38bdfe `wmadec/block_header.c`: needs a static copy of 3901a2 (`float_truncate`), which also stands in `codec_setup.c`. The same rule. 38caf0 `wmadec/codec_setup.c` needs the body of 38c5d1 (`codec_allocate`) in its file, 38c180 `wmadec/values.c` that of 38c146 (`channel_band_factor`); 39091b `wmadec/spectrum.c` must not see 38c146.
 - 37c825 `dsound/settings.cpp`: needs the body of 37bc89 in its file (comment there).
 - 3badc9 `xonline/stats_changes.cpp`: needs the bodies of both 3ba726 and 3ba75c in front of it, where they stand now. Which file held them in retail is not recorded.
-- 2d4fff `xapilib/2d30d5.cpp`, 35a7d0 `xvoice/358d9f.c`, 3b5bd8, 3b6d0e, 3b7462, 3b7b95 in the `xonline/friends_*.cpp` files and `blocked_users.cpp`: match only as long as certain small functions stand in front of them in the same file (named in IDIOMS.md). Splitting or sorting these files breaks them; for xonline the functions stand in `friends_small.cpp`, which the others include.
-- The opposite: the callee must *not* be visible. `_b`, `_c`, .. files in xvoice and xapilib; in xpp `usb_tree.cpp`, `ohci_pool.cpp` and `memory_unit_helpers.cpp`; in dsound `hardware_voice_helpers.cpp`, `hardware_buffer_samples.cpp`, `physical_memory.cpp` and `vector_length.cpp`; in xonline those that `docs/files/xonline.txt` names. Which functions shared a file in retail is known only from this effect.
+- 2d4fff `xapilib/heap_blocks.cpp`, 35a7d0 `xvoice/358d9f.c`, 3b5bd8, 3b6d0e, 3b7462, 3b7b95 in the `xonline/friends_*.cpp` files and `blocked_users.cpp`: match only as long as certain small functions stand in front of them in the same file (named in IDIOMS.md). Splitting or sorting these files breaks them; for xonline the functions stand in `friends_small.cpp`, which the others include.
+- The opposite: the callee must *not* be visible. `_b`, `_c`, .. files in xvoice; in xapilib `physical_memory.cpp` and `settings.cpp`; in xpp `usb_tree.cpp`, `ohci_pool.cpp` and `memory_unit_helpers.cpp`; in dsound `hardware_voice_helpers.cpp`, `hardware_buffer_samples.cpp`, `physical_memory.cpp` and `vector_length.cpp`; in xonline those that `docs/files/xonline.txt` names. Which functions shared a file in retail is known only from this effect.
 - 379d4b `dsound/units.cpp`: the body stands a second time in `dsound/reverb.cpp`, because ten functions there depend on which registers it leaves alone. The two copies must stay equal.
 - `__declspec(noinline)` on the bodies in `dsound_lib.h` (379c90, 379cb2, 379cc9, 379cee) and on two empty constructors in `xnet.h` (3cd272): kept from being inlined by hand. That the bodies are visible to their callers is needed; the attribute is our way to have both.
 - 350490, 3518d8, 34fdb6 `xvoice`: several names for one address (`data_a_42d4d8`, `data_b_42d4d8`, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.

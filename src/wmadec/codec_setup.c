@@ -1,0 +1,598 @@
+// What the format of a stream decides: begin with codec_set_up, at the end.
+// @flags /O1 /Oi /Ob1
+#include "wmadec_lib.h"
+
+double __cdecl sqrt(double);
+#pragma intrinsic(sqrt)
+
+extern const word g_critical_bands[CRITICAL_BANDS];   // upper edges in Hz
+extern const float g_window_2048[], g_window_1024[], g_window_512[], g_window_256[], g_window_128[], g_window_64[];
+extern dword g_transform_without_sse;
+
+#define ALIGNMENT      32                     // bytes, of the spectra, for SSE
+#define SMALLEST_BLOCK 128                    // samples
+
+// Turns a number into an integer and cuts the fraction off.
+// @retail 0x3901a2
+dword __stdcall float_truncate(float value)
+{
+	__asm cvttss2si eax, value
+}
+
+// Makes the edges of the bands for each block size: after tables for some rates and sizes, else after the critical bands of
+// hearing. All edges but those of version 1 are multiples of 4.
+// @retail 0x38b555
+void __stdcall codec_set_band_edges(s_codec *codec)
+{
+	long *edges = codec->all_band_edges;
+	float period = 1.0f / codec->sample_rate;
+	long i, k, n, size, edge, is_known;
+	float scale;
+
+	if (codec->version == 1)
+	{
+		edges[0] = 0;
+		for (i = 0; i < CRITICAL_BANDS; i++)
+		{
+			edge = float_truncate(g_critical_bands[i] * codec->double_frame * period + 0.5f);
+			edges[i + 1] = edge;
+			if (edge > codec->double_frame / 2)
+			{
+				edges[i + 1] = codec->double_frame / 2;
+				codec->band_counts[0] = i + 1;
+				break;
+			}
+		}
+	}
+	else
+	{
+		for (i = 0; i < codec->size_count; i++)
+		{
+			edges[0] = 0;
+			size = codec->double_frame / (1 << i);               // twice the block
+			is_known = 1;
+			if (codec->sample_rate >= 44100)
+			{
+				if (size == 0x400)
+				{
+					codec->band_counts[i] = 17;
+					edges[1] = 5;
+					edges[2] = 12;
+					edges[3] = 18;
+					edges[4] = 25;
+					edges[5] = 34;
+					edges[6] = 46;
+					edges[7] = 54;
+					edges[8] = 63;
+					edges[9] = 86;
+					edges[10] = 102;
+					edges[11] = 123;
+					edges[12] = 149;
+					edges[13] = 179;
+					edges[14] = 221;
+					edges[15] = 279;
+					edges[16] = 360;
+					edges[17] = 512;
+				}
+				else if (size == 0x200)
+				{
+					codec->band_counts[i] = 15;
+					edges[1] = 5;
+					edges[2] = 11;
+					edges[3] = 17;
+					edges[4] = 23;
+					edges[5] = 31;
+					edges[6] = 37;
+					edges[7] = 43;
+					edges[8] = 51;
+					edges[9] = 62;
+					edges[10] = 74;
+					edges[11] = 89;
+					edges[12] = 110;
+					edges[13] = 139;
+					edges[14] = 180;
+					edges[15] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 12;
+					edges[1] = 4;
+					edges[2] = 9;
+					edges[3] = 12;
+					edges[4] = 16;
+					edges[5] = 21;
+					edges[6] = 26;
+					edges[7] = 37;
+					edges[8] = 45;
+					edges[9] = 55;
+					edges[10] = 70;
+					edges[11] = 90;
+					edges[12] = 128;
+				}
+				else
+					is_known = 0;
+			}
+			else if (codec->sample_rate >= 32000)
+			{
+				if (size == 0x400)
+				{
+					codec->band_counts[i] = 16;
+					edges[1] = 6;
+					edges[2] = 13;
+					edges[3] = 20;
+					edges[4] = 29;
+					edges[5] = 41;
+					edges[6] = 55;
+					edges[7] = 74;
+					edges[8] = 101;
+					edges[9] = 141;
+					edges[10] = 170;
+					edges[11] = 205;
+					edges[12] = 246;
+					edges[13] = 304;
+					edges[14] = 384;
+					edges[15] = 496;
+					edges[16] = 512;
+				}
+				else if (size == 0x200)
+				{
+					codec->band_counts[i] = 15;
+					edges[1] = 5;
+					edges[2] = 10;
+					edges[3] = 15;
+					edges[4] = 20;
+					edges[5] = 28;
+					edges[6] = 37;
+					edges[7] = 50;
+					edges[8] = 70;
+					edges[9] = 85;
+					edges[10] = 102;
+					edges[11] = 123;
+					edges[12] = 152;
+					edges[13] = 192;
+					edges[14] = 248;
+					edges[15] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 11;
+					edges[1] = 4;
+					edges[2] = 9;
+					edges[3] = 14;
+					edges[4] = 19;
+					edges[5] = 25;
+					edges[6] = 35;
+					edges[7] = 51;
+					edges[8] = 76;
+					edges[9] = 96;
+					edges[10] = 124;
+					edges[11] = 128;
+				}
+				else
+					is_known = 0;
+			}
+			else if (codec->sample_rate >= 22050)
+			{
+				if (size == 0x200)
+				{
+					codec->band_counts[i] = 14;
+					edges[1] = 5;
+					edges[2] = 12;
+					edges[3] = 18;
+					edges[4] = 25;
+					edges[5] = 34;
+					edges[6] = 46;
+					edges[7] = 63;
+					edges[8] = 86;
+					edges[9] = 102;
+					edges[10] = 123;
+					edges[11] = 149;
+					edges[12] = 179;
+					edges[13] = 221;
+					edges[14] = 256;
+				}
+				else if (size == 0x100)
+				{
+					codec->band_counts[i] = 10;
+					edges[1] = 5;
+					edges[2] = 11;
+					edges[3] = 17;
+					edges[4] = 23;
+					edges[5] = 31;
+					edges[6] = 43;
+					edges[7] = 62;
+					edges[8] = 89;
+					edges[9] = 110;
+					edges[10] = 128;
+				}
+				else
+					is_known = 0;
+			}
+			else
+				is_known = 0;
+			if (is_known == 0)
+			{
+				n = 1;
+				scale = size * period;
+				k = 0;
+				do
+				{
+					edge = float_truncate((g_critical_bands[k++] * scale + 2.0f) * 0.25f) << 2;
+					if (edge > edges[n - 1])
+					{
+						edges[n] = edge;
+						n++;
+					}
+				} while (k < CRITICAL_BANDS && edges[n - 1] <= size / 2);
+				edges[n - 1] = size / 2;
+				codec->band_counts[i] = n - 1;
+			}
+			else
+			{
+				for (k = 0; k < codec->band_counts[i]; k++)      // to the nearest multiple of 4
+					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
+			}
+			edges += BAND_EDGES;
+		}
+	}
+	codec->band_edges = codec->all_band_edges;
+	codec->band_count = codec->band_counts[0];
+}
+
+// Decides by sample rate and bit rate whether noise takes the place of values that were left out, and above which frequency;
+// allocates memory for the noise bands. E_OUTOFMEMORY.
+// @retail 0x390507
+long __stdcall codec_set_up_noise(s_codec *codec)
+{
+	long rate = codec->sample_rate;
+	float half = codec->sample_rate * 0.5f;              // the highest frequency that there is
+	float scale;
+	long *edges;
+	long i, j, line;
+
+	codec->has_noise = 1;
+	codec->noise_frequency = half;
+	if (codec->version == 1)
+	{
+		if (rate == 22050)
+		{
+			if (codec->bits_per_line >= 1.16f)
+				codec->has_noise = 0;
+			else if (codec->bits_per_line >= 0.72f)
+				codec->noise_frequency = half * 0.7f;
+			else
+				codec->noise_frequency = half * 0.6f;
+		}
+		else if (rate == 44100)
+		{
+			if (codec->bits_per_line >= 0.61f)
+				codec->has_noise = 0;
+			else
+				codec->noise_frequency = half * 0.4f;
+		}
+		else if (rate == 16000)
+		{
+			if (codec->bits_per_sample <= 0.5f)
+				codec->noise_frequency = half * 0.3f;
+			else
+			{
+				codec->field_3c8 = 3;
+				codec->noise_frequency = half * 0.5f;
+			}
+		}
+		else if (rate == 11025)
+		{
+			codec->noise_frequency = half * 0.7f;
+			if (codec->bits_per_sample >= 0.9f)
+				codec->field_3c8 = 3;
+		}
+		else if (rate == 8000)
+		{
+			if (codec->bits_per_sample <= 0.625f)
+				codec->noise_frequency = half * 0.5f;
+			else if (codec->bits_per_sample <= 0.75f)
+				codec->noise_frequency = half * 0.65f;
+			else
+				codec->has_noise = 0;
+		}
+		else
+		{
+			if (codec->bits_per_sample >= 0.8f)
+				codec->noise_frequency = half * 0.75f;
+			else if (codec->bits_per_sample >= 0.6f)
+				codec->noise_frequency = half * 0.6f;
+			else
+				codec->noise_frequency = half * 0.5f;
+		}
+	}
+	else
+	{
+		if (rate >= 44100)
+		{
+			if (codec->bits_per_line >= 0.61f)
+				codec->has_noise = 0;
+			else
+				codec->noise_frequency = half * 0.4f;
+		}
+		else if (rate >= 22050)
+		{
+			if (codec->bits_per_line >= 1.16f)
+				codec->has_noise = 0;
+			else if (codec->bits_per_line >= 0.72f)
+				codec->noise_frequency = half * 0.7f;
+			else
+				codec->noise_frequency = half * 0.6f;
+		}
+		else if (rate >= 16000)
+		{
+			if (codec->bits_per_sample <= 0.5f)
+				codec->noise_frequency = half * 0.3f;
+			else
+			{
+				codec->field_3c8 = 3;
+				codec->noise_frequency = half * 0.5f;
+			}
+		}
+		else if (rate >= 11025)
+		{
+			codec->noise_frequency = half * 0.7f;
+			if (codec->bits_per_sample >= 0.9f)
+				codec->field_3c8 = 3;
+		}
+		else if (rate >= 8000)
+		{
+			if (codec->bits_per_sample <= 0.625f)
+				codec->noise_frequency = half * 0.5f;
+			else if (codec->bits_per_sample <= 0.75f)
+				codec->noise_frequency = half * 0.65f;
+			else
+				codec->has_noise = 0;
+		}
+		else
+		{
+			if (codec->bits_per_sample >= 0.8f)
+				codec->noise_frequency = half * 0.75f;
+			else if (codec->bits_per_sample >= 0.6f)
+				codec->noise_frequency = half * 0.6f;
+			else
+				codec->noise_frequency = half * 0.5f;
+		}
+	}
+	if (codec->has_noise)
+	{
+		codec->noise_bands = (long *)decoder_allocate_memory(codec->size_count * sizeof(long));
+		if (codec->noise_bands == 0)
+			return E_OUTOFMEMORY;
+		codec->all_is_empty = (byte *)decoder_allocate_memory(codec->channel_count * codec->band_count);
+		if (codec->all_is_empty == 0)
+			return E_OUTOFMEMORY;
+		codec->all_band_gains = (long *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+		if (codec->all_band_gains == 0)
+			return E_OUTOFMEMORY;
+		codec->field_3dc = (dword *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+		if (codec->field_3dc == 0)
+			return E_OUTOFMEMORY;
+		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+		if (codec->all_band_levels == 0)
+			return E_OUTOFMEMORY;
+		scale = 1.0f / codec->sample_rate;
+		edges = codec->all_band_edges;
+		i = 0;
+		if (codec->version == 1)
+		{
+			for (; i < codec->band_counts[0]; i++)
+			{
+				if (g_critical_bands[i] > (long)float_truncate(codec->noise_frequency))
+				{
+					codec->noise_bands[0] = i;
+					break;
+				}
+			}
+			if (i == codec->band_counts[0])
+				codec->has_noise = 0;
+		}
+		else
+		{
+			for (; i < codec->size_count; i++)
+			{
+				codec->noise_bands[i] = codec->band_counts[i] - 1;
+				line = float_truncate(codec->noise_frequency * ((codec->double_frame / (1 << i)) * scale) + 0.5f);
+				for (j = 1; j < codec->band_counts[i]; j++)
+				{
+					if (edges[j] > line)
+					{
+						codec->noise_bands[i] = j - 1;
+						break;
+					}
+				}
+				edges += BAND_EDGES;
+			}
+		}
+		codec->noise_band = codec->noise_bands[0];
+	}
+	return 0;
+}
+
+// Allocates the memory of a codec whose format is known, and calculates bands and noise. E_OUTOFMEMORY.
+// @retail 0x38c5d1
+long __stdcall codec_allocate(s_codec *codec)
+{
+	long result;
+	long channels = codec->channel_count;
+	long samples = codec->frame_samples * channels;
+	long size = codec->sample_size * samples;
+	long overlap = codec->sample_size * channels + samples / 8;     // the signs: a bit for each sample, and a word in reserve
+
+	codec->channels = (s_channel *)decoder_allocate_memory(channels * sizeof(s_channel));
+	if (codec->channels == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	size += overlap;
+	codec->overlap_memory = (short *)decoder_allocate_memory(size);
+	if (codec->overlap_memory == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	memset(codec->overlap_memory, 0, size);
+	codec->spectra = (float *)decoder_allocate_aligned(codec->channel_count * codec->block_samples * sizeof(float), ALIGNMENT);
+	if (codec->spectra == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	memset(codec->spectra, 0, codec->channel_count * codec->block_samples * sizeof(float));
+	codec->band_counts = (long *)decoder_allocate_memory(codec->size_count * sizeof(long));
+	if (codec->band_counts == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	codec->all_band_edges = (long *)decoder_allocate_memory(codec->size_count * BAND_EDGES * sizeof(long));
+	if (codec->all_band_edges == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	codec_set_band_edges(codec);
+	codec->all_exponents = (long *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+	if (codec->all_exponents == 0)
+	{
+		result = E_OUTOFMEMORY;
+		goto done;
+	}
+	if (codec->version == 1)
+		codec->scale = (float)sqrt(2.0 / codec->block_samples);
+	result = codec_set_up_noise(codec);
+	if (result < 0)
+		goto done;
+	if (codec->has_exponents == 0 && codec->all_weights == 0)
+	{
+		codec->all_weights = (float *)decoder_allocate_memory(codec->channel_count * codec->block_samples * sizeof(long));
+		if (codec->all_weights == 0)
+		{
+			result = E_OUTOFMEMORY;
+			goto done;
+		}
+	}
+	codec->windows[0] = g_window_2048;
+	codec->windows[1] = g_window_1024;
+	codec->windows[2] = g_window_512;
+	codec->windows[3] = g_window_256;
+	codec->windows[4] = g_window_128;
+	codec->windows[5] = g_window_64;
+	codec->falling_window = g_window_1024;
+done:
+	return result;
+}
+
+// Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do
+// the work. DECODER_UNSUPPORTED for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
+// @retail 0x38caf0
+long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
+	dword byte_rate, dword superframe_size, word options, word unknown)
+{
+	long result;
+	long n, half, size, k;
+
+	codec->version = version;
+	codec->has_exponents = options & OPTION_EXPONENTS;
+	codec->has_weights_by_block = options & OPTION_WEIGHTS_BY_BLOCK;
+	if (channels <= 2)
+	{
+		codec->has_superframe_heads = (options >> 1) & 1;   // OPTION_SUPERFRAME_HEADS
+		codec->has_block_sizes = codec->has_superframe_heads && (options & OPTION_BLOCK_SIZES);
+		if (codec->has_block_sizes)
+		{
+			codec->max_blocks = (options >> 3) & 3;
+			if ((long)byte_rate / channels >= 4000)              // bytes per second for each channel
+				codec->max_blocks = 8 << codec->max_blocks;
+			else
+				codec->max_blocks = 2 << codec->max_blocks;
+		}
+		else
+			codec->max_blocks = 1;
+		if (codec->max_blocks > frame_samples / SMALLEST_BLOCK)
+			codec->max_blocks = frame_samples / SMALLEST_BLOCK;
+		if (codec->has_exponents == 0)
+			codec->noise_level = 0.04f;
+		else
+			codec->noise_level = 0.02f;
+		if (unknown == 0)
+		{
+			codec->sample_rate = sample_rate;
+			codec->channel_count = channels;
+			codec->sample_size = 2;
+			codec->block_samples = frame_samples;
+			codec->bits_per_line = codec->bits_per_sample = (long)byte_rate * 8.0f / (long)(channels * sample_rate);
+			if (channels > 1)
+				codec->bits_per_line *= 1.6f;
+			codec->double_frame = frame_samples * 2;
+			codec->frame_samples = frame_samples;
+			codec->half_frame = frame_samples / 2;
+			codec->double_block = codec->double_frame;
+			codec->block_size = codec->frame_samples;
+			codec->half_block = codec->half_frame;
+			codec->rise_begin = 0;
+			codec->fall_begin = codec->frame_samples;
+			codec->fall_end = codec->double_frame;
+			codec->rise_end = codec->frame_samples;
+			codec->smallest_double = codec->double_frame / codec->max_blocks;
+			codec->smallest_block = codec->frame_samples / codec->max_blocks;
+			codec->smallest_half = codec->half_frame / codec->max_blocks;
+			GET_LOG(k, codec->max_blocks);
+			codec->size_count = k + 1;
+			GET_LOG(n, codec->block_samples);
+			codec->frame_bits = n;
+			if (version == 1)
+				codec->frame_first_line = 3;
+			else
+				codec->frame_first_line = 0;
+			// the upper 9 % of the lines are left out
+			codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
+			codec->first_line = codec->frame_first_line;
+			codec->tree_index = TREE_HIGH;
+			if (codec->bits_per_line < 0.72f)
+			{
+				if ((long)sample_rate >= 32000)
+					codec->tree_index = TREE_LOW;
+			}
+			else if (codec->bits_per_line < 1.16f)
+			{
+				if ((long)sample_rate >= 32000)
+					codec->tree_index = TREE_MIDDLE;
+			}
+			result = codec_allocate(codec);
+			if (result < 0)
+				goto done;
+			codec->superframe_bits = superframe_size << 3;
+			size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);
+			GET_LOG(n, size);                                    // of the bytes of a frame
+			codec->superframe_number = 0;
+			codec->carry_bits = n + 2;
+			codec->header_bits = codec->carry_bits + 11;
+			codec->header_dwords = codec->header_bits / 32;
+			codec->header_bits_rest = codec->header_bits % 32;
+			make_root_tables(codec);
+			if (codec->has_exponents == 1)
+				codec->dequantize = codec->has_noise ? channel_make_spectrum : 0;
+			else
+				codec->dequantize = codec_dequantize_low_rate;
+			codec->frame_count = 0;
+			codec->write_samples = write_samples;                // is replaced below, as in the original
+			codec->transform = inverse_transform;
+			codec->fourier_transform = g_transform_without_sse ? fourier_transform : fourier_transform_sse;
+			codec->write_samples = write_samples_16;
+			if (codec->channel_count == 2)
+				codec->write_samples = stereo_write_samples_16;
+		}
+		else
+			result = DECODER_UNSUPPORTED;
+	}
+	else
+		result = DECODER_UNSUPPORTED;
+done:
+	return result;
+}

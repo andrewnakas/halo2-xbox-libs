@@ -67,7 +67,52 @@ address,name,what it holds
 387278,g_key_stream,the last number of the key stream
 387280,g_shared_memory,the 16 blocks that the processor shares; by the SHARED_ numbers
 3872b0,g_processor_voices,the 256 voices; as the processor keeps them: the address of the block SHARED_VOICES
+39259c,g_asf_header,GUID of the header object
+3925ac,g_asf_file_properties,GUID of the file properties
+3925bc,g_asf_stream_properties,GUID of the stream properties
+3925cc,g_asf_content_description,GUID of the content description: the five texts
+3925fc,g_asf_audio_spread,GUID of an error correction: audio spread
+39260c,g_asf_other_correction,GUID of another error correction; not in the public specification
+39261c,g_asf_audio_media,GUID of streams with audio
+39262c,g_asf_content_encryption,GUID of the content encryption: protection
+39263c,g_asf_extended_description,GUID of the extended content description: names with values
+39265c,g_asf_extra,GUID of an object with unknown contents
+39266c,g_asf_other_stream_properties,GUID of an object with the form of the stream properties; not in the public specification
+392830,g_low_bits,masks of the lowest 0 to 32 bits
+3929b8,g_exponent_codes,code tree of the differences between exponents; 60 stands for 0
+392b80,g_noise_gain_codes,code tree of the differences between the gains of noise bands; 18 stands for 0
+392c18,g_codes_high,code tree for TREE_HIGH: pairs of a run of zeros and a level
+3932e8,g_codes_middle,code tree for TREE_MIDDLE
+394928,g_difference_codes_high,code tree for the difference of two channels; TREE_HIGH
+394fc8,g_difference_codes_middle,code tree for the difference of two channels; TREE_MIDDLE
+395f70,g_codes_low,code tree for TREE_LOW
+396928,g_difference_codes_low,code tree for the difference of two channels; TREE_LOW
+3971c8,g_window_2048,window for blocks of 2048 samples: a sine curve; its first half is negative
+3991c8,g_window_1024,the same for 1024 samples
+39a1c8,g_window_512,the same for 512 samples
+39a9c8,g_window_256,the same for 256 samples
+39adc8,g_window_128,the same for 128 samples
+39afc8,g_window_64,the same for 64 samples
 39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
+39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction)
+39b364,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction)
+39b430,g_gain_fractions,10 ^ ((n + 18) / 20) divided by a power of two from g_gain_powers
+39b630,g_gain_powers,powers of two from 16 on
+39b67c,g_critical_bands,upper edges of the critical bands of hearing in Hz
+39b898,g_runs_high,the zeros before the value; for each code of g_codes_high
+39bc50,g_levels_high,the size of the value; for each code of g_codes_high
+39c008,g_difference_runs_high,the same for g_difference_codes_high
+39c370,g_difference_levels_high,the same for g_difference_codes_high
+39c6d8,g_runs_middle,the same for g_codes_middle
+39d148,g_levels_middle,the same for g_codes_middle
+39dbb8,g_difference_runs_middle,the same for g_difference_codes_middle
+39e418,g_difference_levels_middle,the same for g_difference_codes_middle
+39ec78,g_runs_low,the same for g_codes_low
+39f1a8,g_levels_low,the same for g_codes_low
+39f6d8,g_difference_runs_low,the same for g_difference_codes_low
+39fb30,g_difference_levels_low,the same for g_difference_codes_low
+3a0308,g_line_spectrum,-2 * cos(frequency) for each of ten lines and its number of 3 or 4 bits
+3a05d8,g_silence_after_seek,milliseconds of silence that come first after a seek
 3e0130,g_exchange_prime,the prime of the key exchange; low dword first
 3e0190,g_exchange_base,the base of the key exchange; 2
 3e01f0,g_default_parameters,the parameters of the stack that the program does not give
@@ -99,7 +144,59 @@ address,name,what it holds
 408910,g_communicator_need,
 40891c,g_communicators_started,
 408920,g_mount_lock,
+411a30,g_tls_directory,the first values of the variables that each thread has for itself
+411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
+411c84,g_drive_z,"\\??\\Z:"; the utility drive
+411c8c,g_drive_n,"\\??\\N:"; the secondary utility drive
+411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0"
+416ef4,g_found_content_metadata_name,"\\ContentMeta.xbx" once more; for the search
+416f34,g_find_content_pattern,"$C\\*"
+416f40,g_content_directory,"$C\\"
+416f84,g_language_codes,two letters for each of the languages 1 to 9
+416fb8,g_saved_game_metadata_name,"\\SaveMeta.xbx": the file that holds the name of a saved game
+417040,g_find_all_pattern,"*"
 43b900,g_signature_file_upper_case,each letter as capital
+461180,g_runtime_initializers,functions that run first at the start
+46118c,g_runtime_initializers_end,end of that table
+461190,g_cpp_initializers,constructors of global objects
+461810,g_cpp_initializers_end,end of that table
+461814,g_c_initializers,functions that start parts of the C library
+46182c,g_c_initializers_end,end of that table
+461848,g_launch_hooks,functions that take over XLaunchNewImageA
+461850,g_launch_hooks_end,end of that table
+461860,g_physical_protections,by ATTRIBUTE_PROTECTION_SHIFT: read only; writable without cache; writable; writable with write combining
+461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\"
+461890,g_update_path_format,"\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
+4618c0,g_drive_y,"\\??\\Y:"; the partition of the dashboard
+4618c8,g_drive_d,"\\??\\D:"; where the title was started from
+4618d0,g_cdrom_device,"\\Device\\CdRom0"
+4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\"
+4618e0,g_drive_t,"\\??\\T:"; the title's own data
+4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA"
+4618f0,g_drive_u,"\\??\\U:"; the saved games
+4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA"
+461900,g_thread_notify_lock,guards g_thread_notify_list
+46191c,g_thread_notify_list,the routines that are called when a thread begins or ends
+461924,g_drive_w,"\\??\\W:"; the data of another title
+461d60,g_heap_segment_reserve,default: bytes that a new segment of a heap reserves
+461d64,g_heap_segment_commit,default: bytes of it that are committed at once
+461d68,g_heap_decommit_total_threshold,default: with so many bytes free; freed pages go back to the kernel
+461d6c,g_heap_decommit_block_threshold,default: only from blocks of at least so many bytes
+461d80,g_utility_drive_entry,the entry of the cache table that drive Z: uses; -1 before it is mounted
+461d84,g_secondary_drive_entry,the same for the secondary drive; -1 if there is none
+461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
+461d98,g_disk_idle_event,set when the disk channel has come to rest
+461fa8,g_floating_point_initializer,optional start of the floating point library
+462cc8,g_utf8_offsets,what the marks in the bytes of a sequence add up to
+462ce0,g_utf8_following_bytes,how many bytes follow the first byte of a UTF-8 character
+462de0,g_unicode_replacement,0xfffd; stands for a character that cannot be shown in UTF-16
+462de4,g_utf16_last_single,0xffff; the last character that fits into one word
+462de8,g_utf16_last,0x10ffff; the last character of UTF-16
+462dec,g_utf16_half_shift,10: bits in each half of a pair
+462df0,g_utf16_pair_base,0x10000; the first character that needs a pair
+462df4,g_utf16_half_mask,0x3ff
+462df8,g_utf16_first_half,0xd800
+462dfc,g_utf16_second_half,0xdc00
 4653c0,g_online_ticket_server_names,formats of the names: accounts of consoles; tickets of users and console; tickets of services
 4653cc,g_online_ticket_tries,
 4653d0,g_online_account_tries,
@@ -173,6 +270,19 @@ address,name,what it holds
 484850,g_chip_interrupt,the interrupt of the network chip
 4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
 55f000,g_host_memory,
+55f0c0,g_saved_floating_point_state,what floating_point_save saved
+55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
+55f100,g_power_down_timer,time until the console switches itself off
+55f128,g_power_down_wanted,the owner has chosen that the console switches itself off
+55f12c,g_power_down_setting_failed,that setting could not be read
+55f130,g_heap_debug_flags,HEAP_DEBUG_ flags; nothing in this library sets them
+55f134,g_unhandled_exception_filter,the title's filter; or 0
+55f138,g_thread_storage_size,bytes for the variables of a thread; with 4 for the pointer in front
+55f140,g_original_code_selector,before its limit was lowered; 0 if it was not
+55f148,g_process_heap,the heap behind LocalAlloc
+55f160,g_root_exponents,x ^ (-1/4) for each exponent of a float; made by make_root_tables
+55f560,g_root_mantissas,x ^ (-1/4) for the upper 12 bits of the mantissa; made by make_root_tables
+563560,g_transform_without_sse,not 0 = the codec takes fourier_transform instead of fourier_transform_sse
 563580,g_signature_file_head,
 563610,g_signature_file_files,
 563620,g_signature_file_unnumbered,signatures without a number yet

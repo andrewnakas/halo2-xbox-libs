@@ -84,10 +84,10 @@ HRESULT c_client::package_check_signature(const s_package *package, const byte *
 	byte digest[20];
 	const void *key = package->public_key;
 	dword size = SIGNED_HEAD_SIZE;
-	function_2d6f90(context);
-	function_2d6f8a(context, &size, sizeof(size));
-	function_2d6f8a(context, head, size);
-	function_2d6f84(context, digest);
+	XcSHAInit_2d6f90(context);
+	XcSHAUpdate_2d6f8a(context, &size, sizeof(size));
+	XcSHAUpdate_2d6f8a(context, head, size);
+	XcSHAFinal_2d6f84(context, digest);
 	if (!is_signed(signature, key, digest))
 		return E_INVALID_DATA;
 	return 0;

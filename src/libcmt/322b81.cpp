@@ -11,7 +11,7 @@ extern "C"
 {
 	void *__cdecl _heap_alloc(size_t);
 	void *__cdecl _nh_malloc(size_t, int);
-	void *__cdecl function_2d1529();                    // the process heap
+	void *__cdecl GetProcessHeap();                    // the process heap
 	void *__stdcall RtlAllocateHeap(void *heap, unsigned long flags, size_t size);
 	void __stdcall RaiseException(unsigned long, unsigned long, unsigned long, const unsigned long *);
 	extern int data_563a40;                             // kind of heap; 1: the system's
@@ -116,7 +116,7 @@ extern "C" void *__cdecl _heap_alloc(size_t size)
 		size = 1;
 	if (data_563a40 != 1)
 		size = (size + 15) & ~15;
-	return RtlAllocateHeap(function_2d1529(), 0, size);
+	return RtlAllocateHeap(GetProcessHeap(), 0, size);
 }
 
 extern "C" void *__cdecl _nh_malloc(size_t size, int call_handler)

@@ -2522,7 +2522,7 @@ __forceinline void *allocate_zero(dword size, dword tag)
 }
 
 long __stdcall ExQueryNonVolatileSetting_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);
-void __stdcall function_2d6426(dword milliseconds);    // sleeps (src/xapilib)
+void __stdcall Sleep(dword milliseconds);    // src/xapilib
 
 // functions of the kernel for digests, ciphers and numbers. They are called through small jumps, whose addresses stand in the names
 void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);

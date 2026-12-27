@@ -38,13 +38,13 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 	dword type, type_size;
 	if (!no_identity)
 	{
-		if (memcmp(XboxHDKey, g_online_empty_disk_key, KEY_SIZE) == 0 || function_2d6f9c(FACTORY_ONLINE_KEY, &type, identity.key, KEY_SIZE, &type_size) != 0)
+		if (memcmp(XboxHDKey, g_online_empty_disk_key, KEY_SIZE) == 0 || ExQueryNonVolatileSetting_2d6f9c(FACTORY_ONLINE_KEY, &type, identity.key, KEY_SIZE, &type_size) != 0)
 			no_identity = 1;
 		else
 		{
 			// the key is enciphered with RC4, under a key that is made of the one of the hard disk
 			byte cipher[0x104];
-			function_2d6f96(g_online_console_key_secret, KEY_SIZE, XboxHDKey, KEY_SIZE, 0, 0, digest);
+			XcHMAC_2d6f96(g_online_console_key_secret, KEY_SIZE, XboxHDKey, KEY_SIZE, 0, 0, digest);
 			function_36d1ee(cipher, DIGEST_SIZE, digest);
 			function_36d1e8(cipher, KEY_SIZE, identity.key);
 		}
@@ -57,7 +57,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		{
 			s_network_address address;
 			network_get_own_address(&address);
-			function_2d6f96(this->serial, SERIAL_SIZE, address.ethernet, sizeof(address.ethernet), 0, 0, digest);
+			XcHMAC_2d6f96(this->serial, SERIAL_SIZE, address.ethernet, sizeof(address.ethernet), 0, 0, digest);
 			for (dword i = 0; i < SERIAL_SIZE; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
 			identity.serial[9] = '9';

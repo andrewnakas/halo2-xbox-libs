@@ -127,9 +127,9 @@ extern "C"
 	int __stdcall signature_file_write_section(s_section *section, const void *data);
 }
 
-void __stdcall function_2d6f84(void *context, void *digest);                       // XcSHAFinal
-void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
-void __stdcall function_2d6f90(void *context);                                     // XcSHAInit
+void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);                       // XcSHAFinal
+void __stdcall XcSHAUpdate_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
+void __stdcall XcSHAInit_2d6f90(void *context);                                     // XcSHAInit
 
 extern const byte g_signature_file_upper_case[];       // letters folded to upper case
 extern void *g_network_stack;                          // the network stack
@@ -469,7 +469,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 	if (flags & SIGNATURE_MADE_HERE)
 	{
 		byte context[0x74];
-		function_2d6f90(context);
+		XcSHAInit_2d6f90(context);
 		if (data == 0)
 		{
 			byte buffer[0x2000];
@@ -480,13 +480,13 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 				dword block = size >= sizeof(buffer) ? sizeof(buffer) : size;
 				if (!ReadFile(handle, buffer, block, &read, 0) || read != block)
 					goto failed;
-				function_2d6f8a(context, buffer, block);
+				XcSHAUpdate_2d6f8a(context, buffer, block);
 				size -= block;
 			}
 		}
 		else
-			function_2d6f8a(context, data + offset, size);
-		function_2d6f84(context, signature->hash);
+			XcSHAUpdate_2d6f8a(context, data + offset, size);
+		XcSHAFinal_2d6f84(context, signature->hash);
 	}
 	else
 		memcpy(signature->hash, hash, hash_size);
@@ -608,9 +608,9 @@ word __stdcall signature_file_link_tree(byte *tree, dword first, dword end)
 void __stdcall signature_file_hash_section(s_section *section, const void *data)
 {
 	byte context[0x74];
-	function_2d6f90(context);
-	function_2d6f8a(context, data, section->size);
-	function_2d6f84(context, section->hash);
+	XcSHAInit_2d6f90(context);
+	XcSHAUpdate_2d6f8a(context, data, section->size);
+	XcSHAFinal_2d6f84(context, section->hash);
 }
 
 // Writes a section, or without one the head and, if its flags ask for it, its signature. The signature takes room behind the head, so the

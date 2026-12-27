@@ -1,0 +1,282 @@
+// Making and destroying heaps: RtlCreateHeap and RtlDestroyHeap. How a heap is built stands in xapi_heap.h.
+// @flags /O1 /Oi
+#include "xapi_heap.h"
+
+// @symbol _memmove 0x320890
+extern "C"
+{
+	void *__cdecl memmove(void *, const void *, unsigned int);
+	unsigned long __cdecl _exception_code(void);
+
+	extern DWORD g_heap_debug_flags;                          // HEAP_DEBUG_ flags; nothing in this library sets them
+	extern SIZE_T g_heap_segment_reserve;                     // default: bytes that a new segment of a heap reserves
+	extern SIZE_T g_heap_segment_commit;                      // default: bytes of it that are committed at once
+	extern SIZE_T g_heap_decommit_total_threshold;            // default: with so many bytes free, freed pages go back to the kernel
+	extern SIZE_T g_heap_decommit_block_threshold;            // default: only from blocks of at least so many bytes
+}
+
+#define MAXIMUM_DIRECT_THRESHOLD (MAXIMUM_UNITS * UNIT)
+#define HIGHEST_ADDRESS 0x7ffdefff
+#define RESERVE_GRANULARITY 0x10000
+#define TAG_RECORDS_SIZE 0x60c
+#define FIRST_RANGES 8                       // records of ranges that stand behind the heap's own record
+#define OWN_LOCK ((void *)-1)                // the lock will stand behind the heap's own record
+
+// a setting that is not given gets its default; what follows is written into both arms
+#define DEFAULT_THEN(field, value, next) \
+	if (settings.field == 0) \
+	{ \
+		settings.field = value; \
+		next \
+	} \
+	else \
+	{ \
+		next \
+	}
+#define LIMIT_DIRECT_THRESHOLD \
+	if (settings.direct_threshold == 0 || settings.direct_threshold > MAXIMUM_DIRECT_THRESHOLD) \
+		settings.direct_threshold = MAXIMUM_DIRECT_THRESHOLD;
+
+// Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default.
+// Returns 0 on failure.
+// @retail 0x2d426c
+HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)
+{
+	s_heap_parameters settings;
+	MEMORY_BASIC_INFORMATION information;
+	s_heap *heap = 0;
+	void *committed, *uncommitted;
+	SIZE_T size;
+	ULONG segment_flags;
+	s_heap_range *range, **link;
+	LIST_ENTRY *list;
+	BYTE *header_end;
+	DWORD i;
+	NTSTATUS status = 0;
+
+	memset(&settings, 0, sizeof(settings));
+	if (parameters != 0)
+	{
+		__try
+		{
+			if (parameters->length == sizeof(settings))
+				memmove(&settings, parameters, sizeof(settings));
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			status = _exception_code();
+		}
+		if (!NT_SUCCESS(status))
+			return 0;
+	}
+	if (g_heap_debug_flags & HEAP_DEBUG_NO_COALESCE)
+		flags |= HEAP_DISABLE_COALESCE_ON_FREE;
+	if (settings.segment_reserve == 0)
+		settings.segment_reserve = g_heap_segment_reserve;
+	if (settings.segment_commit == 0)
+		settings.segment_commit = g_heap_segment_commit;
+	DEFAULT_THEN(decommit_block_threshold, g_heap_decommit_block_threshold,
+		DEFAULT_THEN(decommit_total_threshold, g_heap_decommit_total_threshold,
+			DEFAULT_THEN(maximum_size, HIGHEST_ADDRESS, LIMIT_DIRECT_THRESHOLD)))
+	if (commit == 0)
+	{
+		commit = PAGE_SIZE;
+		if (reserve == 0)
+			reserve = 64 * PAGE_SIZE;
+		else
+			reserve = reserve + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+	}
+	else
+	{
+		commit = commit + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+		if (reserve == 0)
+			reserve = commit + (RESERVE_GRANULARITY - 1) & ~(RESERVE_GRANULARITY - 1);
+		else
+			reserve = reserve + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+	}
+	size = sizeof(s_heap);
+	if (!(flags & HEAP_NO_SERIALIZE))
+	{
+		if (lock != 0)
+			flags |= HEAP_LOCK_FROM_CALLER;
+		else
+		{
+			size += sizeof(RTL_CRITICAL_SECTION);
+			lock = OWN_LOCK;
+		}
+	}
+	else if (lock != 0)
+		return 0;
+
+	if (base != 0)
+	{
+		if (settings.commit != 0)
+		{
+			if (settings.initial_commit == 0)
+				return 0;
+			if (settings.initial_reserve == 0)
+				return 0;
+			if (settings.initial_commit > settings.initial_reserve)
+			{
+				return 0;
+			}
+			else
+			{
+				if (flags & HEAP_GROWABLE)
+					return 0;
+			}
+			committed = base;
+			uncommitted = (BYTE *)base + settings.initial_commit;
+			reserve = settings.initial_reserve;
+			memset(base, 0, PAGE_SIZE);
+		}
+		else
+		{
+			if (!NT_SUCCESS(NtQueryVirtualMemory(base, &information)))
+				return 0;
+			if (information.BaseAddress != base)
+				return 0;
+			if (information.State == MEM_FREE)
+				return 0;
+			committed = information.BaseAddress;
+			if (information.State == MEM_COMMIT)
+			{
+				memset(committed, 0, PAGE_SIZE);
+				commit = information.RegionSize;
+				uncommitted = (BYTE *)committed + commit;
+				status = NtQueryVirtualMemory(uncommitted, &information);
+				reserve = commit;
+				if (NT_SUCCESS(status) && information.State == MEM_RESERVE)
+					reserve = information.RegionSize + commit;
+			}
+			else
+			{
+				commit = PAGE_SIZE;
+				uncommitted = committed;
+			}
+		}
+		segment_flags = SEGMENT_FROM_CALLER;
+		heap = (s_heap *)base;
+	}
+	else
+	{
+		if (settings.commit != 0)
+			return 0;
+		if (!NT_SUCCESS(NtAllocateVirtualMemory((void **)&heap, 0, &reserve, MEM_RESERVE, PAGE_READWRITE)))
+			return 0;
+		segment_flags = 0;
+		if (commit == 0)
+			commit = PAGE_SIZE;
+		uncommitted = committed = heap;
+	}
+	if (committed == uncommitted)
+	{
+		if (!NT_SUCCESS(NtAllocateVirtualMemory(&committed, 0, &commit, MEM_COMMIT, PAGE_READWRITE)))
+		{
+			if (base == 0)
+			{
+				NtFreeVirtualMemory((void **)&heap, &reserve, MEM_RELEASE);
+				return 0;
+			}
+			return 0;
+		}
+		uncommitted = (BYTE *)uncommitted + commit;
+	}
+
+	range = (s_heap_range *)((ULONG_PTR)(heap + 1) + 7 & ~7);
+	size += FIRST_RANGES * sizeof(s_heap_range);
+	link = &heap->unused_ranges;
+	i = FIRST_RANGES;
+	while (i--)
+	{
+		*link = range;
+		link = &range->next;
+		range++;
+	}
+	header_end = (BYTE *)range;
+	*link = 0;
+	if (g_heap_debug_flags & HEAP_DEBUG_TAGS)
+	{
+		heap->tag_records = (void *)((ULONG_PTR)header_end + 7 & ~7);
+		size += TAG_RECORDS_SIZE;
+		header_end = (BYTE *)heap->tag_records + TAG_RECORDS_SIZE;
+	}
+	size = size + (UNIT - 1) & ~(UNIT - 1);
+	heap->entry.size = (WORD)(size >> 4);
+	heap->entry.flags = BLOCK_BUSY;
+	heap->signature = HEAP_SIGNATURE;
+	heap->flags = flags;
+	heap->forced_flags = flags & HEAP_FORCED_FLAGS;
+	heap->field_170 = 0xffff;
+	heap->header_size = (WORD)(header_end - (BYTE *)heap);
+	heap->field_3c = 0;
+	list = &heap->free_lists[0];
+	i = FREE_LISTS;
+	while (i--)
+	{
+		InitializeListHead(list);
+		list++;
+	}
+	InitializeListHead(&heap->direct_blocks);
+	if (lock == OWN_LOCK)
+	{
+		lock = header_end;
+		RtlInitializeCriticalSection((PRTL_CRITICAL_SECTION)lock);
+	}
+	heap->lock = (PRTL_CRITICAL_SECTION)lock;
+	if (!RtlpInitializeHeapSegment(heap, (s_heap_segment *)((BYTE *)heap + size), 0, segment_flags, committed, uncommitted, (BYTE *)committed + reserve))
+		return 0;
+	heap->field_38 = 0;
+	heap->segment_reserve = settings.segment_reserve;
+	heap->segment_commit = settings.segment_commit;
+	heap->decommit_block_threshold = settings.decommit_block_threshold >> 4;
+	heap->decommit_total_threshold = settings.decommit_total_threshold >> 4;
+	heap->maximum_size = settings.maximum_size;
+	heap->direct_threshold = settings.direct_threshold + (UNIT - 1) >> 4;
+	heap->commit = settings.commit;
+	heap->alignment_round = UNIT + (UNIT - 1);
+	heap->alignment_mask = ~(UNIT - 1);
+	return heap;
+}
+
+// Gives all memory of a heap back to the system. Returns 0 always.
+// @retail 0x2d3861
+HANDLE WINAPI RtlDestroyHeap(HANDLE handle)
+{
+	s_heap *heap = (s_heap *)handle;
+	LIST_ENTRY *entry;
+	s_heap_range_page *page;
+	void *base;
+	SIZE_T size;
+	DWORD i;
+
+	if (heap == 0)
+		return 0;
+	entry = heap->direct_blocks.Flink;
+	while (&heap->direct_blocks != entry)
+	{
+		base = entry;
+		entry = entry->Flink;
+		size = 0;
+		NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
+	}
+	if (!(heap->flags & HEAP_NO_SERIALIZE))
+		heap->lock = 0;
+	page = heap->range_pages;
+	heap->range_pages = 0;
+	while (page != 0)
+	{
+		base = page;
+		page = page->next;
+		size = 0;
+		NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
+	}
+	i = HEAP_SEGMENTS;
+	while (i--)
+	{
+		s_heap_segment *segment = heap->segments[i];
+		if (segment != 0)
+			RtlpDestroyHeapSegment(segment);
+	}
+	return 0;
+}

@@ -124,7 +124,7 @@ HRESULT __stdcall cabinet_write_file_entry(s_files_task *task, dword offset, con
 		result = LAST_ERROR();
 	else
 	{
-		function_2d6f8a(&task->files_sha, &file, length);
+		XcSHAUpdate_2d6f8a(&task->files_sha, &file, length);
 		task->entries_position.value += length;
 	}
 	return result;
@@ -150,7 +150,7 @@ HRESULT __stdcall cabinet_fill_file_list(s_files_task *task)
 			result = LAST_ERROR();
 			goto done;
 		}
-		function_2d6f8a(&task->files_sha, task->output, size);
+		XcSHAUpdate_2d6f8a(&task->files_sha, task->output, size);
 		task->entries_position.value += size;
 	}
 	FlushFileBuffers(task->cabinet_file);
@@ -363,7 +363,7 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	result = file_transfer_get_result(&task->read, &size, (void **)&data);
 	if (FAILED(result))
 		goto done;
-	function_2d6f8a(&task->file_sha, data, size);
+	XcSHAUpdate_2d6f8a(&task->file_sha, data, size);
 	task->folder_size += size;
 	s_block *block = (s_block *)&task->output[task->output_used];
 	block->checksum = 0;
@@ -373,7 +373,7 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	task->file_position.value += size;
 	size += BLOCK_HEAD;
 	task->folders[task->folder].block_count++;
-	function_2d6f8a(&task->folder_sha, block, size);
+	XcSHAUpdate_2d6f8a(&task->folder_sha, block, size);
 	task->output_used += size;
 	file_transfer_init(task->write.file, task->output, task->output_used & ~SECTOR_MASK, task->write_position, task->event, &task->write);
 	result = file_transfer_start(&task->write, 0);
@@ -430,7 +430,7 @@ HRESULT c_client::storage_upload_end_file(s_files_task *task)
 	byte hash[0x14];
 	CloseHandle(task->read.file);
 	task->read.file = INVALID_HANDLE;
-	function_2d6f84(&task->file_sha, hash);
+	XcSHAFinal_2d6f84(&task->file_sha, hash);
 	const char *name = task->names + task->names_offset;
 	dword length = strlen(name);
 	if (!XcsRegisterSignatureWithData(-1, SIGNATURE_OF_PART, hash, sizeof(hash), name + strlen(task->directory), 0, task->file_size, task->input, task->file_size))
@@ -490,7 +490,7 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 		result = LAST_ERROR();
 		goto close;
 	}
-	function_2d6f90(&task->folder_sha);
+	XcSHAInit_2d6f90(&task->folder_sha);
 	from = 0;
 	to = task->folders[0].offset;
 	do
@@ -510,7 +510,7 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 		block->packed_size = (word)count;
 		block->size = (word)count;
 		count += BLOCK_HEAD;
-		function_2d6f8a(&task->folder_sha, block, count);
+		XcSHAUpdate_2d6f8a(&task->folder_sha, block, count);
 		memset(&overlapped, 0, sizeof(overlapped));
 		overlapped.offset = to;
 		overlapped.offset_high = 0;
@@ -522,7 +522,7 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 		to += count;
 	}
 	while (from < (int64)size.value);
-	function_2d6f84(&task->folder_sha, task->folders[0].digest.hash);
+	XcSHAFinal_2d6f84(&task->folder_sha, task->folders[0].digest.hash);
 	memset(task->folders[0].digest.nonce, 0, sizeof(task->folders[0].digest.nonce));
 	task->step = STEP_END_CABINET;
 	result = 0;
@@ -542,11 +542,11 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	HRESULT result = cabinet_fill_file_list(task);
 	if (FAILED(result))
 		return result;
-	function_2d6f84(&task->files_sha, task->cabinet.files_digest.hash);
+	XcSHAFinal_2d6f84(&task->files_sha, task->cabinet.files_digest.hash);
 	memset(task->cabinet.files_digest.nonce, 0, sizeof(task->cabinet.files_digest.nonce));
-	function_2d6f90(&task->files_sha);
-	function_2d6f8a(&task->files_sha, task->folders, task->folder_count * sizeof(s_cabinet_folder));
-	function_2d6f84(&task->files_sha, task->cabinet.folders_digest.hash);
+	XcSHAInit_2d6f90(&task->files_sha);
+	XcSHAUpdate_2d6f8a(&task->files_sha, task->folders, task->folder_count * sizeof(s_cabinet_folder));
+	XcSHAFinal_2d6f84(&task->files_sha, task->cabinet.folders_digest.hash);
 	memset(task->cabinet.folders_digest.nonce, 0, sizeof(task->cabinet.folders_digest.nonce));
 	s_large position;
 	position.low = 0;
@@ -565,9 +565,9 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	XCalculateSignatureUpdate(signature, task->output, SIGNED_HEAD_SIZE);
 	XCalculateSignatureEnd(signature, head);
 	count = XCalculateSignatureGetSize(SIGNATURE_WITH_LOGON_KEY);
-	function_2d6f90(&task->files_sha);
-	function_2d6f8a(&task->files_sha, head, count);
-	function_2d6f84(&task->files_sha, task->names);
+	XcSHAInit_2d6f90(&task->files_sha);
+	XcSHAUpdate_2d6f8a(&task->files_sha, head, count);
+	XcSHAFinal_2d6f84(&task->files_sha, task->names);
 	if (!WriteFile(task->cabinet_file, task->output, FOLDERS_OFFSET, &count, 0))
 		return LAST_ERROR();
 	if (!WriteFile(task->cabinet_file, task->folders, task->folder_count * sizeof(s_cabinet_folder), &count, 0))
@@ -987,8 +987,8 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 		goto failed;
 	}
 	task->write.file = file;
-	function_2d6f90(&task->folder_sha);
-	function_2d6f90(&task->files_sha);
+	XcSHAInit_2d6f90(&task->folder_sha);
+	XcSHAInit_2d6f90(&task->files_sha);
 	result = ::cabinet_write_file_entry(task, 0, SIGNATURE_FILE, task->signature_size, 0, 0);
 	if (FAILED(result))
 	{
@@ -1032,7 +1032,7 @@ HRESULT c_client::storage_upload_next_file(s_files_task *task)
 		task->file_size = size.low;
 		task->file_position.value = 0;
 		task->read.file = file;
-		function_2d6f90(&task->file_sha);
+		XcSHAInit_2d6f90(&task->file_sha);
 		result = ::cabinet_write_file_entry(task, task->folder_size, task->names + task->names_offset + strlen(task->directory), task->file_size, (word)task->folder, 0);
 		if (FAILED(result))
 			goto failed;
@@ -1046,7 +1046,7 @@ HRESULT c_client::storage_upload_next_file(s_files_task *task)
 	}
 	else
 	{
-		function_2d6f84(&task->folder_sha, task->folders[task->folder].digest.hash);
+		XcSHAFinal_2d6f84(&task->folder_sha, task->folders[task->folder].digest.hash);
 		memset(task->folders[task->folder].digest.nonce, 0, sizeof(task->folders[0].digest.nonce));
 		task->folder++;
 		if (task->output_used != 0)

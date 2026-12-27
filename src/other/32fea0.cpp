@@ -10,7 +10,7 @@ extern "C"
 	int __stdcall ReleaseSemaphore(void *semaphore, long count, long *previous);
 	dword __stdcall WaitForSingleObject(void *object, dword timeout);
 }
-void __stdcall function_2d6426(dword milliseconds);
+void __stdcall Sleep(dword milliseconds);
 
 long data_480fd0;                       // threads that make a semaphore now
 
@@ -43,7 +43,7 @@ bool c_sharelock::create_semaphore_32ff50(void **semaphore)
 			return *semaphore != 0 ? true : false;
 		}
 		atomic_decrement(&data_480fd0);
-		function_2d6426(1);
+		Sleep(1);
 	}
 	return true;
 }

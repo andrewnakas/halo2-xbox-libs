@@ -1,0 +1,232 @@
+// Memory: by attributes (XMemAllocDefault), from the process heap (LocalAlloc), virtual memory, and the question whether an
+// address can be used. Physical memory stands in physical_memory.cpp, the heap itself in heap_blocks.cpp.
+// @flags /O1 /Oi
+#include "xapi_heap.h"
+
+extern "C"
+{
+	// by the bits at ATTRIBUTE_PROTECTION_SHIFT: read only; writable without cache; writable; writable with write combining
+	extern DWORD g_physical_protections[4];
+	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc
+}
+
+#define ADDRESS_SPACE 0x7ffe0000             // bytes that a program can address
+
+struct s_memory_status
+{
+	DWORD length;
+	DWORD load;
+	SIZE_T physical, physical_free;          // 0x8
+	SIZE_T page_file, page_file_free;        // 0x10
+	SIZE_T address_space, address_space_free;   // 0x18
+};
+
+#define PAGE_MASK ~(PAGE_SIZE - 1)
+
+// Allocates memory by the attributes: from the process heap, or physical memory with ATTRIBUTE_PHYSICAL. Alignment and page
+// protection count for physical memory only. Returns 0 on failure.
+// @retail 0x2d09c0
+void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
+{
+	void *memory;
+	if (attributes & ATTRIBUTE_PHYSICAL)
+	{
+		if ((attributes & 0xf << ATTRIBUTE_ALIGNMENT_SHIFT) == 0)
+			attributes = attributes & 0xfcffffff | ALIGNMENT_PAGE << ATTRIBUTE_ALIGNMENT_SHIFT;
+		DWORD alignment = attributes >> ATTRIBUTE_ALIGNMENT_SHIFT & 0xf;
+		if (alignment == ALIGNMENT_LOW_MEMORY)
+			memory = XPhysicalAllocEx(size, 0, 0xffffff, PAGE_SIZE, g_physical_protections[attributes >> ATTRIBUTE_PROTECTION_SHIFT & 3]);
+		else
+			memory = XPhysicalAlloc(size, ANY_ADDRESS, 1 << alignment, g_physical_protections[attributes >> ATTRIBUTE_PROTECTION_SHIFT & 3]);
+		if (memory != 0 && (attributes & ATTRIBUTE_ZERO))
+			memset(memory, 0, size);
+	}
+	else
+		memory = LocalAlloc(attributes >> 24 & LMEM_ZEROINIT, size);   // ATTRIBUTE_ZERO becomes LMEM_ZEROINIT
+	return memory;
+}
+
+// Frees memory of XMemAllocDefault. The attributes must say again whether it is physical memory.
+// @retail 0x2d0a60
+void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
+{
+	if (attributes & ATTRIBUTE_PHYSICAL)
+		physical_memory_free(memory);
+	else
+		LocalFree(memory);
+}
+
+// Makes a heap; without a maximum it can grow. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+// @retail 0x2d14a7
+HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum)
+{
+	DWORD flags = options & (HEAP_NO_SERIALIZE | HEAP_GENERATE_EXCEPTIONS) | HEAP_PRIVATE;
+	if (maximum < PAGE_SIZE)
+	{
+		if (maximum == 0)
+		{
+			flags |= HEAP_GROWABLE;
+			goto create;
+		}
+		maximum = PAGE_SIZE;
+	}
+	if (initial > maximum)
+		maximum = initial;
+create:
+	HANDLE heap = RtlCreateHeap(flags, 0, maximum, initial, 0, 0);
+	if (heap == 0)
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+	return heap;
+}
+
+// Frees a heap with everything in it. The branch for a failure is never taken, because RtlDestroyHeap always returns 0.
+// @retail 0x2d14f6
+BOOL WINAPI HeapDestroy(HANDLE heap)
+{
+	if (RtlDestroyHeap(heap) == 0)
+		return TRUE;
+	SetLastError(ERROR_INVALID_HANDLE);
+	return FALSE;
+}
+
+// Frees a block of a heap. FALSE if the system did not take the memory back.
+// @retail 0x2d1512
+BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory)
+{
+	return RtlFreeHeap(heap, flags, memory);
+}
+
+// The heap of the title, which start-up makes.
+// @retail 0x2d1529
+extern "C" HANDLE WINAPI GetProcessHeap(void)
+{
+	return g_process_heap;
+}
+
+// Allocates from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
+// @retail 0x2d152f
+void *WINAPI LocalAlloc(UINT flags, SIZE_T size)
+{
+	return RtlAllocateHeap(g_process_heap, (flags & LMEM_ZEROINIT) >> 3, size);   // LMEM_ZEROINIT becomes HEAP_ZERO_MEMORY
+}
+
+// Frees a block of the process heap. Returns 0, or the block itself on failure.
+// @retail 0x2d154c
+void *WINAPI LocalFree(void *memory)
+{
+	return RtlFreeHeap(g_process_heap, 0, memory) ? 0 : memory;
+}
+
+// Reserves or commits memory. Returns 0 on failure.
+// @retail 0x3312cc
+extern "C" void *WINAPI VirtualAlloc(void *address, SIZE_T size, DWORD type, DWORD protect)
+{
+	NTSTATUS status = NtAllocateVirtualMemory(&address, 0, &size, type, protect);
+	if (NT_SUCCESS(status))
+		return address;
+	XapiSetLastNTError(status);
+	return 0;
+}
+
+// Decommits or releases memory; a release takes the whole range, so `size` must be 0. FALSE on failure.
+// @retail 0x3312fa
+extern "C" BOOL WINAPI VirtualFree(void *address, SIZE_T size, DWORD type)
+{
+	NTSTATUS status;
+	if ((type & MEM_RELEASE) && size != 0)
+	{
+		XapiSetLastNTError(STATUS_INVALID_PARAMETER);
+		return FALSE;
+	}
+	status = NtFreeVirtualMemory(&address, &size, type);
+	if (NT_SUCCESS(status))
+		return TRUE;
+	XapiSetLastNTError(status);
+	return FALSE;
+}
+
+// How much memory there is and how much of it is free, in bytes. There is no page file.
+// @retail 0x331336
+extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
+{
+	MM_STATISTICS statistics;
+	statistics.Length = sizeof(statistics);
+	MmQueryStatistics(&statistics);
+	status->length = sizeof(*status);
+	status->load = 0;
+	status->page_file = 0;
+	status->page_file_free = 0;
+	status->physical = statistics.TotalPhysicalPages << PAGE_SHIFT;
+	status->physical_free = statistics.AvailablePages << PAGE_SHIFT;
+	status->address_space = ADDRESS_SPACE;
+	status->address_space_free = ADDRESS_SPACE - statistics.VirtualMemoryBytesReserved;
+}
+
+// TRUE if one of the pages cannot be read. Reads one byte of each.
+// @retail 0x3320e1
+extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
+{
+	if (size != 0)
+	{
+		if (memory == 0)
+			return TRUE;
+		volatile BYTE *first = (BYTE *)memory;
+		volatile BYTE *last = first + size - 1;
+		if (last < first)
+			return TRUE;
+		__try
+		{
+			*first;
+			first = (BYTE *)((ULONG_PTR)first & PAGE_MASK);
+			last = (BYTE *)((ULONG_PTR)last & PAGE_MASK);
+			while (first != last)
+			{
+				first += PAGE_SIZE;
+				*first;
+			}
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// TRUE if one of the pages cannot be written. Writes one byte of each back.
+// @retail 0x332146
+extern "C" BOOL WINAPI IsBadWritePtr(void *memory, UINT size)
+{
+	if (size != 0)
+	{
+		if (memory == 0)
+			return TRUE;
+		volatile BYTE *first = (BYTE *)memory;
+		volatile BYTE *last = first + size - 1;
+		if (last < first)
+			return TRUE;
+		__try
+		{
+			*first = *first;
+			first = (BYTE *)((ULONG_PTR)first & PAGE_MASK);
+			last = (BYTE *)((ULONG_PTR)last & PAGE_MASK);
+			while (first != last)
+			{
+				first += PAGE_SIZE;
+				*first = *first;
+			}
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// TRUE if the address cannot be read. Whether it can be executed is not tested.
+// @retail 0x3321af
+extern "C" BOOL WINAPI IsBadCodePtr(const void *code)
+{
+	return IsBadReadPtr(code, 1);
+}

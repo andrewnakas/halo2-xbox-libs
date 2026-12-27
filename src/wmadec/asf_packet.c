@@ -1,0 +1,265 @@
+// The heads of packets and of the payloads in them.
+// @flags /O1 /Oi /Ob1
+#include "wmadec_lib.h"
+
+// How a field in the head of a packet or payload is coded.
+enum { FIELD_NONE, FIELD_BYTE, FIELD_WORD, FIELD_DWORD };
+
+// Bits of the first byte, if it is about error correction.
+#define HAS_CORRECTION   0x80
+#define OPAQUE_DATA      0x10                 // the packet holds something else than payloads
+#define CORRECTION_FORM  0x60                 // how the length is written; must be 0
+#define CORRECTION_SIZE  0xf                  // must be 2
+
+// The second byte of the flags: the usual one, for an offset of four bytes.
+#define USUAL_PROPERTIES 0x5d
+
+#define SEND_TIME_SIZE   6                    // send time and duration of the packet
+
+// Reads the head of the packet at `packet`: how its fields are coded, its length and padding, when it is to be played, and the
+// number of payloads. ASF_FAILED for a form that is not supported, ASF_READ_FAILED if it is not there.
+// @retail 0x3899c3
+dword __stdcall asf_read_packet_header(s_stream *stream)
+{
+	s_packet_header *header = &stream->header;
+	byte *data;
+	byte value;
+
+	if (stream == 0)
+		return ASF_BAD_ARGUMENT;
+	if (READ_PACKET(stream->packet, 1) != 1)
+		return ASF_READ_FAILED;
+	header->has_opaque_data = 0;
+	header->parse_offset = 0;
+	value = *data;
+	header->correction_size = 0;
+	header->has_correction = (value & HAS_CORRECTION) == HAS_CORRECTION;
+	if (header->has_correction)
+	{
+		if (value & OPAQUE_DATA)
+		{
+			header->has_opaque_data = 1;
+			return 0;
+		}
+		if (value & CORRECTION_FORM)
+			return ASF_FAILED;
+		header->correction_size = value & CORRECTION_SIZE;
+		if (header->correction_size != 2)
+			return ASF_FAILED;
+		header->parse_offset = 3;
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		value = *data;
+	}
+	header->flags_offset = header->parse_offset;
+	header->packet_length_type = (value >> 5) & 3;
+	if (header->packet_length_type != FIELD_NONE && header->packet_length_type != FIELD_WORD)
+		return ASF_FAILED;
+	header->padding_type = (value >> 3) & 3;
+	if (header->padding_type == FIELD_DWORD)
+		return ASF_FAILED;
+	header->sequence_type = (value >> 1) & 3;
+	header->has_many_payloads = value & 1;
+	header->parse_offset++;
+	READ_PACKET(stream->packet + header->parse_offset, 1);
+	value = *data;
+	header->offset_size = 4;
+	header->offset_type = FIELD_DWORD;
+	if (value != USUAL_PROPERTIES)
+	{
+		if ((value & 0xc0) != 0x40)               // the stream number must be a byte
+			return ASF_FAILED;
+		if ((value & 0x30) != 0x10)               // the object number too
+			return ASF_FAILED;
+		header->offset_type = (value >> 2) & 3;
+		if (header->offset_type == FIELD_NONE)
+			return ASF_FAILED;
+		if (header->offset_type < FIELD_DWORD)
+			header->offset_size = header->offset_type;
+		if ((value & 3) != 1)                     // and the size of the replicated data
+			return ASF_FAILED;
+	}
+	header->parse_offset++;
+	header->length_offset = header->parse_offset;
+	switch (header->packet_length_type)
+	{
+	case FIELD_BYTE:
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->packet_length = *data;
+		header->parse_offset++;
+		break;
+	case FIELD_WORD:
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->packet_length = *(word *)data;
+		header->parse_offset += 2;
+		break;
+	case FIELD_DWORD:
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->packet_length = *(dword *)data;
+		header->parse_offset += 4;
+		break;
+	}
+	header->sequence_offset = header->parse_offset;
+	switch (header->sequence_type)
+	{
+	case FIELD_BYTE:
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->sequence = *data;
+		header->parse_offset++;
+		break;
+	case FIELD_WORD:
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->sequence = *(word *)data;
+		header->parse_offset += 2;
+		break;
+	case FIELD_DWORD:
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->sequence = *(dword *)data;
+		header->parse_offset += 4;
+		break;
+	}
+	header->padding_offset = header->parse_offset;
+	switch (header->padding_type)
+	{
+	case FIELD_BYTE:
+		READ_PACKET(stream->packet + header->parse_offset, 1);
+		header->padding = *data;
+		header->parse_offset++;
+		break;
+	case FIELD_WORD:
+		READ_PACKET(stream->packet + header->parse_offset, 2);
+		header->padding = *(word *)data;
+		header->parse_offset += 2;
+		break;
+	case FIELD_DWORD:
+		READ_PACKET(stream->packet + header->parse_offset, 4);
+		header->padding = *(dword *)data;
+		header->parse_offset += 4;
+		break;
+	}
+	if (READ_PACKET(header->parse_offset + stream->packet, SEND_TIME_SIZE) != SEND_TIME_SIZE)
+		return ASF_READ_FAILED;
+	header->send_time = *(dword *)data;
+	header->parse_offset += 4;
+	header->send_duration = *(word *)(data + 4);
+	header->parse_offset += 2;
+	header->payload_length_type = 0;
+	header->payload_length_size = 0;
+	header->payload_flags_offset = 0;
+	header->payload_count = 1;
+	if (header->has_many_payloads)
+	{
+		if (READ_PACKET(stream->packet + header->parse_offset, 1) != 1)
+			return ASF_READ_FAILED;
+		value = *data;
+		header->payload_flags_offset = header->parse_offset;
+		header->payload_length_type = value >> 6;
+		if (header->payload_length_type != FIELD_WORD && header->payload_length_type != FIELD_BYTE)
+			return ASF_FAILED;
+		header->payload_length_size = header->payload_length_type;
+		header->payload_count = value & 0x3f;
+		if (header->payload_count == 0)
+			return ASF_FAILED;
+		header->parse_offset++;
+	}
+	return 0;
+}
+
+// Reads the head of the payload at parse_offset of the packet and moves parse_offset behind the whole payload. ASF_READ_FAILED
+// if it is not there, ASF_END if it does not fit into the packet.
+// @retail 0x389dcb
+dword __stdcall asf_read_payload_header(s_stream *stream)
+{
+	s_packet_header *header = &stream->header;
+	s_payload_header *payload = &stream->payload;
+	byte *data;
+	dword size;
+	word total = 0;
+	dword offset;
+	byte value;
+
+	if (stream == 0)
+		return ASF_BAD_ARGUMENT;
+	if (READ_PACKET(stream->packet + header->parse_offset, 2) != 2)
+		return ASF_READ_FAILED;
+	payload->payload_offset = (word)header->parse_offset;
+	payload->payload_stream = data[0] & 3;        // as in the original only two of seven bits
+	payload->object_number = data[1];
+	switch (header->offset_type)
+	{
+	case FIELD_BYTE:
+		READ_PACKET(stream->packet + header->parse_offset + 2, 1);
+		payload->object_offset = *data;
+		break;
+	case FIELD_WORD:
+		READ_PACKET(stream->packet + header->parse_offset + 2, 2);
+		payload->object_offset = *(word *)data;
+		break;
+	case FIELD_DWORD:
+		READ_PACKET(stream->packet + header->parse_offset + 2, 4);
+		payload->object_offset = *(dword *)data;
+		break;
+	}
+	offset = header->offset_size + 2;
+	READ_PACKET(stream->packet + header->parse_offset + offset, 1);
+	value = *data;
+	payload->object_time = 0xffffffff;            // stays if there are 0 or 2 to 7 bytes of replicated data
+	payload->replicated_size = value;
+	if (value == 1)                               // compressed: several small objects of the same payload, each with a size
+	{
+		payload->object_size = 0;
+		payload->object_time = payload->object_offset;
+		payload->object_offset = 0;
+		payload->is_compressed = 1;
+		READ_PACKET(stream->packet + header->parse_offset + offset + 1, 3);
+		if (data[0] > 0)
+		{
+			if (header->has_many_payloads)
+				total = *(word *)(data + 1);
+			else
+				total = 0;
+		}
+	}
+	else if (value >= 8)
+	{
+		READ_PACKET(stream->packet + header->parse_offset + offset + 1, 8);
+		payload->object_size = *(dword *)data;
+		payload->object_time = *(dword *)(data + 4);
+		payload->is_compressed = 0;
+	}
+	payload->payload_header_size = header->offset_size + payload->replicated_size + 3;
+	if (header->has_many_payloads)
+	{
+		switch (header->payload_length_type)
+		{
+		case FIELD_BYTE:
+			READ_PACKET(stream->packet + header->parse_offset + payload->payload_header_size, 1);
+			size = *data;
+			break;
+		case FIELD_WORD:
+			READ_PACKET(stream->packet + header->parse_offset + payload->payload_header_size, 2);
+			size = *(word *)data;
+			break;
+		case FIELD_DWORD:
+			READ_PACKET(stream->packet + header->parse_offset + payload->payload_header_size, 4);
+			size = *(dword *)data;
+			break;
+		}
+	}
+	else
+	{
+		if (header->packet_length > 0)
+			size = header->packet_length - header->padding - payload->payload_header_size - header->parse_offset;
+		else
+			size = stream->packet_size - header->padding - payload->payload_header_size - header->parse_offset;
+	}
+	if (total == 0)
+		total = (word)size;
+	payload->payload_size = (word)size;
+	payload->payload_header_size += (word)(header->payload_length_size + size);
+	payload->sub_payload_total = total;
+	header->parse_offset += payload->payload_header_size;
+	if (header->parse_offset > stream->packet_size
+		|| (header->parse_offset == stream->packet_size && stream->payload_index < header->payload_count - 1))
+		return ASF_END;
+	return 0;
+}

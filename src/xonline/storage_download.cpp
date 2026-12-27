@@ -370,9 +370,9 @@ HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 	}
 	{
 		s_signature_check *check = &task->package.check;
-		function_2d6f90(&sha);
-		function_2d6f8a(&sha, data, SIGNED_HEAD_SIZE);
-		function_2d6f84(&sha, check->digest);
+		XcSHAInit_2d6f90(&sha);
+		XcSHAUpdate_2d6f8a(&sha, data, SIGNED_HEAD_SIZE);
+		XcSHAFinal_2d6f84(&sha, check->digest);
 		memcpy(check->signature, data + SIGNATURE_OFFSET, sizeof(check->signature));
 	}
 	result = web_request_init(SERVICE_SIGNATURES, 1, "/xsig/VerifySignature.ashx", task->package.check_reply, CHECK_REPLY_SIZE, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), CHECK_TIMEOUT, task->event, &task->request, 0, 0);

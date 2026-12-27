@@ -660,3 +660,5 @@ s_position_event.value event
 39b200 sines_by_size | sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
 # --- a global of the reverb
 386b14 prepare_before_conversion | a switch that nothing in the executable sets; see reverb_convert
+3321d5 codec_choose_windows | Chooses the windows at the two ends of a block and sets their oscillators. Fails for a size that no window has.
+332368 codec_dequantize_low_rate | Turns the values of a channel into its spectrum: each value times the weight of its line and the gain, with noise if the block has it. Returns 0.

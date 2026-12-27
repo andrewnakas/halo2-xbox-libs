@@ -1,0 +1,29 @@
+startup.cpp: 2d0a7a 2d0aee 2d1cbd 2d1d15 2d1e10 2d1e74 2d1b4e | The start of a title. Begin with mainCRTStartup, the entry of the executable, then mainXapiStartup, which runs as the first thread, and XapiInitProcess, which sets up heap and drives and may restart the console into the title's update.
+drive_letters.cpp: 2d1668 2d174f 2d1a83 | The drives T: and U: of a title: begin with XapiSetupPerTitleDriveLetters, which start-up calls. A drive letter is a symbolic link of the kernel to a folder of the disk.
+launch.cpp: 2d07f2-2d0979 2d0e12 2d0ea4 2d111e 2d1ad8 | Starting another title or the dashboard. The console restarts for it; a page of memory that outlives the restart (LaunchDataPage) says what comes next and carries data for it. Begin with XLaunchNewImageA and XapipLaunchNewImageInternal; XapiBootToDash is for errors.
+title_update.cpp: 2d0b60-2d0dae 2d0f25 2d10a7 2d129f | Updates of the title and of the dashboard. Begin with XapipUpdateRebootIfNecessary, which start-up calls: if there is a valid update of the title, the console restarts into it.
+disk.cpp: 2d15f0 2d1b3d 2d5838 2d5f65 2d6c00 2d6c04 | Volumes of the disk: checking them, their size and free space, and formatting (XapiFormatFATVolumeEx).
+utility_drive.cpp: 2d592c 2d5b77 2d5c7c 2d5d0a | The utility drives Z: and N:, for temporary files. All titles share a number of partitions; a table on the disk says who used which one last (s_cache_table). Begin with XMountUtilityDrive.
+power_down.cpp: 2d6004 2d601f 2d6031 2d60a5 2d60be | Switching off after six hours without input: begin with XapiInitAutoPowerDown. Then what must be done before the console restarts or switches itself off: XapiShutdownNotification.
+kernel_objects.cpp: 2d1f3a 2d1f58 2d6114-2d6426 | Handles, events, semaphores and mutexes, waiting and sleeping. Begin with CreateEventA and WaitForSingleObjectEx; all functions hand over to the kernel and turn its status into the last error.
+threads.cpp: 2d1f7e 2d1fb6 2d2008 2d2084 2d20a9 2d212e 2d21c6 2d2234 330382 33038e | Threads. Begin with CreateThread, and XapiThreadStartup, where each thread begins and ends.
+errors.cpp: 2d1d3e 2d1d66 2d1d94 2d202e 2d2097 2d20f2 331cf9 | The last error of each thread (GetLastError, SetLastError), exceptions that nobody handles (UnhandledExceptionFilter), and texts for the debugger.
+file_io.cpp: 2d2750 2d2241-2d2715 2d1dab | Opening files, reading and writing, positions and sizes. Begin with CreateFileA and ReadFile. GetOverlappedResult, at the end, waits for what was begun with an OVERLAPPED record.
+file_names.cpp: 331a35-331ca8 2d680c-2d6b6b | Files and folders by their names: making and deleting folders, finding files (FindFirstFileA), attributes, deleting files. XapiNukeDirectory deletes a folder with everything in it.
+content.cpp: 2d28db-2d3100 | Content that was added to a title, and the signed file in its folder (s_content_header). Begin with XInstallContentSignaturesWithFileName, which signs such a file for this console, and XLoadContentSignaturesWithFileName, which checks and loads it.
+find_content.cpp: 3303f9-33095a 331276 | Finding installed content on the disk: begin with XFindFirstContent. XFindClose also ends a search for saved games.
+saved_games.cpp: 3309a4-33122f | Saved games. Each has a folder, named by a hash of the game's name, and in it a file with the name itself, which is always compared. Begin with XCreateSaveGame and XFindFirstSaveGame.
+signatures.cpp: 2d6459-2d67c7 | Signatures of saved games and content. Begin with XCalculateSignatureBeginEx: begin, add data, end. In front stand the keyed digest (HMAC with SHA-1) and the functions for each kind of signature.
+memory.cpp: 2d09c0 2d0a60 2d14a7-2d154c 3312cc-331336 3320e1-3321af | Memory: by attributes (XMemAllocDefault), from the process heap (LocalAlloc), virtual memory, and the question whether an address can be used. Physical memory stands in physical_memory.cpp, the heap itself in heap_blocks.cpp.
+physical_memory.cpp: 2d156a 2d15ad 2d15da 2d15ea | Memory that is contiguous in physical memory too. A file of its own because XMemFreeDefault, in memory.cpp, must not see physical_memory_free when it is compiled.
+heap_create.cpp: 2d426c 2d3861 | Making and destroying heaps: RtlCreateHeap and RtlDestroyHeap. How a heap is built stands in xapi_heap.h.
+heap_segments.cpp: 2d3115-2d3474 2d3d1d-2d3fc2 | The segments of a heap, where it gets memory from the kernel and gives it back. Begin with RtlpExtendHeap, which the allocation calls when nothing is free, and RtlpDeCommitFreeBlock.
+heap_blocks.cpp: 2d34a6-2d3845 2d38f0 2d3cee 2d4690-2d4fff | The blocks of a heap. Begin with RtlAllocateHeap and RtlFreeHeap, then RtlReAllocateHeap; in front stand the parts that they share.
+settings.cpp: 2d6f62 2d5813 330310 330339 33039a 3303c7 331385 | The settings of the console, which the owner chose or which were made in the factory. Each function reads one of them.
+sections.cpp: 2d572d-2d5809 | The sections of the executable, parts of the title's file that are loaded only when they are wanted. Begin with XGetSectionHandleA and XLoadSectionByHandle.
+time.cpp: 3313ad-331a0a 331d2b 331d3c | Time: the time zone and summer time, dates, local time, and the two counters. Begin with GetLocalTime and GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601, a bias is in minutes.
+text.cpp: 2d1404 2d1469 2d6f28 331d50-332019 | Texts: copying and measuring them, and turning them from one code page into another (MultiByteToWideChar, WideCharToMultiByte).
+# code_selector.asm: 2d6434 XapiChangeCodeSelectorLimit. Assembly, so the tool does not see it.
+# heap_blocks.cpp: RtlReAllocateHeap matches only with the body of RtlpGetExtraStuffPointer in front of it.
+# settings.cpp: XQueryValue must not be seen by the functions of other files that call it.
+# threads.cpp, title_update.cpp and the others were cut by subject; how the original was cut is not known.

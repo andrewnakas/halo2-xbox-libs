@@ -1,8 +1,9 @@
-// Writes the samples of a block: the overlap is multiplied by a window from a table, 16 samples at a time.
-// Returns 1 if the block does not fit this way, the general function takes over then.
+// The same as channel_write_samples, 16 samples at a time, for a stereo stream with SSE: begin with write_samples_16 and
+// stereo_write_samples_16.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
+// Rounds `value` and cuts it to 16 bits.
 #define PUT_SAMPLE \
 		sample = round_float(value); \
 		if (sample < -32768) \
@@ -11,6 +12,7 @@
 			sample = 32767; \
 		*out = (short)sample;
 
+// One sample where the blocks overlap: the output upwards, up to the middle of the block ...
 #define FADE_IN \
 	{ \
 		old = (signs >> 15) & 0xffff0000 | *overlap; \
@@ -21,6 +23,7 @@
 		out += channels; \
 	}
 
+// ... and downwards from there on.
 #define FADE_BACK \
 	{ \
 		old = (signs >> 15) & 0xffff0000 | *overlap; \
@@ -31,40 +34,42 @@
 		out += channels; \
 	}
 
-#define TIMES_16(x) x x x x x x x x x x x x x x x x
-
-long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, short *count, dword size)
+// The same as channel_write_samples, but with a window from a table, and only 16 samples at a time where the blocks overlap.
+// Returns 1 if another number is wanted, and `count` is a multiple of 16 then; the caller begins again with write_samples.
+// @retail 0x38ddff
+long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, short *to, short *count, dword size)
 {
 	float *spectrum;
 	const float *window;
 	word *overlap;
 	short *out;
 	word *bits;
-	long channels, limit, middle, last, position, end;
+	long channels, half, rise_end, fall_begin, position, end;
 	long done, left, signs, old, sample, n, blocks, i;
 	float value;
 
 	channels = codec->channel_count;
-	limit = codec->field_a0;
-	middle = codec->field_390;
-	last = codec->field_394;
-	window = codec->window;
+	half = codec->half_block;
+	rise_end = codec->rise_end;
+	fall_begin = codec->fall_begin;
+	window = codec->rising_window;
 	position = channel->position;
-	overlap = (word *)channel->field_48;
+	overlap = (word *)channel->overlap_next;
 	out = to;
 	end = *count + position;
-	spectrum = channel->spectrum_middle;
+	spectrum = channel->output_next;
 	*count = 0;
-	done = ((short *)overlap - channel->samples) >> (channels - 1);
-	bits = (word *)channel->overlap + ((dword)(done + 15) >> 4);
+	// where the signs of the overlap are: 16 in each word, the first one highest
+	done = ((short *)overlap - channel->overlap) >> (channels - 1);
+	bits = (word *)channel->overlap_signs + ((dword)(done + 15) >> 4);
 	left = 16 - (done & 15);
 	if (left == 16)
 		signs = *bits++;
 	else
 		signs = bits[-1];
-	if (position < limit)
+	if (position < half)
 	{
-		n = limit < end ? limit : end;
+		n = half < end ? half : end;
 		if (position < n)
 		{
 			long rest;
@@ -85,9 +90,9 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 				return 1;
 		}
 	}
-	if (position < middle)
+	if (position < rise_end)
 	{
-		n = middle < end ? middle : end;
+		n = rise_end < end ? rise_end : end;
 		if (position < n)
 		{
 			long rest;
@@ -108,9 +113,9 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 				return 1;
 		}
 	}
-	if (position < last)
+	if (position < fall_begin)
 	{
-		n = last < end ? last : end;
+		n = fall_begin < end ? fall_begin : end;
 		if (position < n)
 		{
 			for (; position < n; position++)
@@ -125,14 +130,15 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 	if (left != 0)
 		bits[-1] = (word)signs;
 	if (codec->channel_count < 2 || (codec->channel_count == 2 && channel == &codec->channels[1]))
-		codec->window = window;
-	channel->spectrum_middle = spectrum;
+		codec->rising_window = window;
+	channel->output_next = spectrum;
 	channel->position = (short)position;
-	channel->field_48 = (short *)overlap;
+	channel->overlap_next = (short *)overlap;
 	return 0;
 }
 
-// four samples of both channels: the spectra times the window, plus the old samples whose top bits stand in mm0
+// Four samples of both channels: the output times the window, plus the overlap, whose signs stand in mm0. Registers: ebx the
+// window, ecx and edx the output of the channels (upwards), esi the overlap, edi the samples that come out.
 #define FADE_IN_4(n) \
 	__asm movups xmm3, xmmword ptr [ebx] \
 	__asm movq mm5, mm0 \
@@ -185,6 +191,7 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 	__asm packssdw mm1, mm3 \
 	__asm movq qword ptr [edi + n * 16 + 8], mm1
 
+// The same with the output of the channels downwards.
 #define FADE_BACK_4(n) \
 	__asm movups xmm3, xmmword ptr [ebx] \
 	__asm movq mm5, mm0 \
@@ -239,22 +246,25 @@ long __stdcall function_38ddff(s_codec *codec, s_channel *channel, short *to, sh
 	__asm packssdw mm1, mm3 \
 	__asm movq qword ptr [edi + n * 16 + 8], mm1
 
-// the same for two channels at once; the loops over 16 samples are SSE in inline assembly, the rest is C.
-// What does not fit is left to the general function.
+// The same for both channels at once, four samples at a time with SSE. If the number is no multiple of 16 where the blocks
+// overlap, write_samples takes over from then on. As in the original two things would go wrong in that case: with less than 16
+// samples the loop would not end, because it counts down from 0, and there is no `emms` before the floating-point code of
+// write_samples.
 // @asm 0x38ea85
-long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword size)
+// @retail 0x38ea85
+long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, dword size)
 {
-	long limit = codec->field_a0;
-	long middle = codec->field_390;
-	long last = codec->field_394;
-	const float *window = codec->window;
-	float *left = codec->channels[0].spectrum_middle;
+	long half = codec->half_block;
+	long rise_end = codec->rise_end;
+	long fall_begin = codec->fall_begin;
+	const float *window = codec->rising_window;
+	float *left = codec->channels[0].output_next;
 	long position = codec->channels[0].position;
-	float *right = codec->channels[1].spectrum_middle;
+	float *right = codec->channels[1].output_next;
 	short *out = to;
 	long channels = codec->channel_count;
 	long end = *count + position;
-	short *overlap = codec->channels[0].field_48;
+	short *overlap = codec->channels[0].overlap_next;
 	word *left_bits, *right_bits;
 	dword left_signs, right_signs;
 	const float *save;
@@ -262,22 +272,22 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 	long done, room, i, sample, n;
 
 	*count = 0;
-	done = (overlap - codec->channels[0].samples) >> (channels - 1);
-	left_bits = (word *)codec->channels[0].overlap + ((dword)(done + 15) >> 4);
+	done = (overlap - codec->channels[0].overlap) >> (channels - 1);
+	left_bits = (word *)codec->channels[0].overlap_signs + ((dword)(done + 15) >> 4);
 	room = 16 - (done & 15);
 	if (room == 16)
 		left_signs = *left_bits++;
 	else
 		left_signs = left_bits[-1];
-	done = (overlap + 1 - codec->channels[1].samples) >> (channels - 1);
-	right_bits = (word *)codec->channels[1].overlap + ((dword)(done + 15) >> 4);
+	done = (overlap + 1 - codec->channels[1].overlap) >> (channels - 1);
+	right_bits = (word *)codec->channels[1].overlap_signs + ((dword)(done + 15) >> 4);
 	if (16 - (done & 15) == 16)
 		right_signs = *right_bits++;
 	else
 		right_signs = right_bits[-1];
-	if (position < limit)
+	if (position < half)
 	{
-		n = limit < end ? limit : end;
+		n = half < end ? half : end;
 		if (position < n)
 		{
 			long blocks, rest;
@@ -336,9 +346,9 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 				goto general;
 		}
 	}
-	if (position < middle)
+	if (position < rise_end)
 	{
-		n = middle < end ? middle : end;
+		n = rise_end < end ? rise_end : end;
 		if (position < n)
 		{
 			long blocks, rest;
@@ -396,16 +406,16 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 			if (rest != 0)
 			{
 			general:
-				codec->field_3f8 = function_38ca0c;
-				return function_38ca0c(codec, to, count, size);
+				codec->write_samples = write_samples;
+				return write_samples(codec, to, count, size);
 			}
 		}
 	}
-	if (position < last)
+	if (position < fall_begin)
 	{
 		long blocks, rest;
 
-		n = last < end ? last : end;
+		n = fall_begin < end ? fall_begin : end;
 		blocks = (n - position) >> 2;
 		*count += (short)(blocks * 4);
 		rest = (n - position) & 3;
@@ -418,7 +428,7 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 				mov ecx, left
 				mov edx, right
 				mov edi, out
-			copy:
+			copy:                                         // four samples of each channel, downwards
 				sub ecx, 16
 				movups xmm4, xmmword ptr [ecx]
 				sub edx, 16
@@ -471,14 +481,34 @@ long __stdcall function_38ea85(s_codec *codec, short *to, short *count, dword si
 	__asm emms
 	if (room != 0)
 		left_bits[-1] = (word)left_signs;
-	codec->channels[0].spectrum_middle = left;
+	codec->channels[0].output_next = left;
 	codec->channels[0].position = (short)position;
-	codec->channels[0].field_48 = overlap;
+	codec->channels[0].overlap_next = overlap;
 	if (room != 0)
 		right_bits[-1] = (word)right_signs;
-	codec->channels[1].spectrum_middle = right;
+	codec->channels[1].output_next = right;
 	codec->channels[1].position = (short)position;
-	codec->channels[1].field_48 = overlap + 1;
-	codec->window = window;
+	codec->channels[1].overlap_next = overlap + 1;
+	codec->rising_window = window;
 	return 0;
+}
+
+// Writes the samples of all channels with channel_write_samples_16. If the number does not fit that, write_samples takes over
+// from then on.
+// @retail 0x38f400
+long __stdcall write_samples_16(s_codec *codec, short *to, short *count, dword size)
+{
+	long result;
+	long i;
+
+	for (i = 0; i < codec->channel_count; i++)
+	{
+		result = channel_write_samples_16(codec, &codec->channels[i], to + i, count, size);
+		if (result != 0)
+		{
+			codec->write_samples = write_samples;
+			return write_samples(codec, to, count, size);
+		}
+	}
+	return result;
 }

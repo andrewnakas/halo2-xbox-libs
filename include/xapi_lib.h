@@ -1,5 +1,17 @@
-// Shared declarations of the Win32-like base library (src/xapilib): the executable's own header, the per-processor
-// block, the content metadata file, and the library's functions.
+// The base library: what the title and its libraries call instead of Windows. Most functions have the names of Win32 and do what its
+// public documentation says; the comments tell what is different here. A title starts in startup.cpp (mainCRTStartup), and most of the
+// rest is a thin layer over the kernel: begin with CreateFileA and ReadFile in file_io.cpp for the usual form.
+// This header has what all parts need: the executable's header, the processor's block, error numbers, the records of files, content and
+// time, and the functions. The heap has its own header, xapi_heap.h.
+//
+// Words that all comments use:
+//   the title         the game
+//   a status          a result of the kernel (NTSTATUS), 0 or positive if all is well. XapiSetLastNTError turns it into an error code
+//   an error code     a number of Win32, 0 if all is well. GetLastError returns the last one of the thread
+//   the dashboard     the console's own program, which runs when no title does
+//   content           what was added to a title later. It has a signed file, whose head is an s_content_header
+//   the title's update   newer programs of the title, in the folder T:\$U of the disk
+//   a utility drive   a partition of the disk for temporary files, which titles share (see s_cache_table)
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -24,13 +36,15 @@ extern "C"
 
 // ---- the header of the running executable, always mapped at 0x10000
 
+#define ALTERNATE_TITLES 16
+
 struct s_certificate                         // 0x1ec bytes
 {
-	DWORD size;
-	DWORD time;
+	DWORD size;                              // in bytes
+	DWORD time;                              // in seconds since 1970
 	DWORD title_id;                          // 0x8
 	WCHAR title_name[40];                    // 0xc
-	DWORD alternate_title_ids[16];           // 0x5c
+	DWORD alternate_title_ids[ALTERNATE_TITLES];   // 0x5c: other titles whose data this one may use; the list ends with 0
 	DWORD allowed_media;                     // 0x9c
 	DWORD region;                            // 0xa0
 	DWORD rating;                            // 0xa4
@@ -41,11 +55,11 @@ struct s_certificate                         // 0x1ec bytes
 
 struct s_tls_directory
 {
-	BYTE *data_start;
+	BYTE *data_start;                        // the first values of a thread's variables
 	BYTE *data_end;
-	DWORD *index;
+	DWORD *index;                            // where the start-up code notes how to find a thread's variables
 	void **callbacks;
-	DWORD zero_size;                         // 0x10
+	DWORD zero_size;                         // 0x10: bytes that follow and are only cleared
 	DWORD characteristics;
 };
 
@@ -61,25 +75,40 @@ struct s_executable
 	s_certificate *certificate;              // 0x118
 	DWORD section_count;                     // 0x11c
 	XBE_SECTION_HEADER *sections;            // 0x120
-	DWORD flags;                             // 0x124
+	DWORD flags;                             // 0x124: EXECUTABLE_ flags
 	void *entry;                             // 0x128
 	s_tls_directory *tls;                    // 0x12c
 	DWORD stack_size;                        // 0x130
 	DWORD heap_reserve;                      // 0x134
 	DWORD heap_commit;                       // 0x138
-	BYTE unknown_13c[0x184 - 0x13c];
+	BYTE unknown_13c[0x184 - 0x13c];         // not used in this library
 };
-#define EXECUTABLE ((s_executable *)0x10000)
+
+#define EXECUTABLE_BASE 0x10000
+#define EXECUTABLE ((s_executable *)EXECUTABLE_BASE)
+
+#define EXECUTABLE_UTILITY_DRIVE 1           // the title wants drive Z: at its start
+#define EXECUTABLE_FORMAT_UTILITY_DRIVE 2    // formatted
+#define EXECUTABLE_NO_DISK 8                 // the title does without the disk
+#define EXECUTABLE_NO_TITLE_DRIVES 0x10      // no drives T: and U:
+#define EXECUTABLE_CLUSTER_SHIFT 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
+
+#define DASHBOARD_TITLE_ID 0xfffe0000
 
 // ---- the processor block behind fs
 
-struct s_debug_monitor
+struct s_debug_monitor                       // only on consoles for developers
 {
 	BYTE unknown_00[0x14];
-	int (__stdcall *notify)(DWORD code, void *data);   // 0x14
+	int (__stdcall *notify)(DWORD code, void *data);   // 0x14: a MONITOR_ code
 	BYTE unknown_18[0x24 - 0x18];
-	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24
+	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where in a thread's variables its last error is
 };
+
+#define MONITOR_RESTART 2                    // the console is about to restart
+#define MONITOR_ALLOCATED 10                 // with an s_heap_notify
+#define MONITOR_FREED 11                     // the same
+#define MONITOR_EXCEPTION 12                 // an exception that nobody handles; TRUE if the monitor has dealt with it
 
 struct s_processor
 {
@@ -96,6 +125,82 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 
 #define INVALID_HANDLE_VALUE ((HANDLE)-1)
 #define WINAPI __stdcall
+#define INFINITE 0xffffffff
+#define WAIT_FAILED 0xffffffff
+#define INVALID_SET_FILE_POINTER 0xffffffff
+#define INVALID_FILE_SIZE 0xffffffff
+#define ANY_ADDRESS 0xffffffff               // XPhysicalAlloc may choose the address
+#define CREATE_NEW 1                         // what CreateFileA does if the file is there or missing
+#define CREATE_ALWAYS 2
+#define OPEN_EXISTING 3
+#define OPEN_ALWAYS 4
+#define TRUNCATE_EXISTING 5
+#define FILE_BEGIN 0
+#define FILE_CURRENT 1
+#define FILE_END 2
+#define EXCEPTION_EXECUTE_HANDLER 1
+#define EXCEPTION_CONTINUE_SEARCH 0
+#define EXCEPTION_CONTINUE_EXECUTION -1
+#define LMEM_ZEROINIT 0x40
+#define PATH_SIZE 260                        // characters of a path, with the 0 at the end
+#define UNICODE_MARK 0xfeff                  // stands in front of a text in UTF-16
+#define PAGE_SHIFT 12
+
+#define ERROR_FILE_NOT_FOUND 2
+#define ERROR_PATH_NOT_FOUND 3
+#define ERROR_ACCESS_DENIED 5
+#define ERROR_INVALID_HANDLE 6
+#define ERROR_NOT_ENOUGH_MEMORY 8
+#define ERROR_INVALID_DATA 13
+#define ERROR_NO_MORE_FILES 18
+#define ERROR_NOT_SUPPORTED 50
+#define ERROR_FILE_EXISTS 80
+#define ERROR_CANNOT_MAKE 82
+#define ERROR_INVALID_PARAMETER 87
+#define ERROR_DISK_FULL 112
+#define ERROR_INSUFFICIENT_BUFFER 122
+#define ERROR_NEGATIVE_SEEK 131
+#define ERROR_ALREADY_EXISTS 183
+#define ERROR_IO_INCOMPLETE 996
+#define ERROR_NOT_FOUND 1168
+#define ERROR_NO_MATCH 1169
+
+// statuses that the kernel's public header leaves out
+#define STATUS_NO_SUCH_FILE ((DWORD)0xc000000f)
+#define STATUS_DISK_FULL ((DWORD)0xc000007f)
+#define STATUS_INTERNAL_DB_CORRUPTION ((DWORD)0xc00000e4)
+#define STATUS_NOT_A_DIRECTORY ((DWORD)0xc0000103)
+#define STATUS_UNRECOGNIZED_VOLUME ((DWORD)0xc000014f)
+
+// flags of CreateFileA
+#define FILE_FLAG_WRITE_THROUGH 0x80000000
+#define FILE_FLAG_OVERLAPPED 0x40000000
+#define FILE_FLAG_NO_BUFFERING 0x20000000
+#define FILE_FLAG_RANDOM_ACCESS 0x10000000
+#define FILE_FLAG_SEQUENTIAL_SCAN 0x8000000
+#define FILE_FLAG_DELETE_ON_CLOSE 0x4000000
+#define FILE_FLAG_BACKUP_SEMANTICS 0x2000000
+
+// how the kernel is asked to open a file or folder: who else may use it, what is wanted (READ_), and the options (OPEN_)
+#define SHARE_READ_WRITE (FILE_SHARE_READ | FILE_SHARE_WRITE)
+#define SHARE_ALL (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+#define READ_DIRECTORY (SYNCHRONIZE | FILE_LIST_DIRECTORY)
+#define OPEN_DIRECTORY (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT)
+#define OPEN_FOR_SIZES (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_FREE_SPACE_QUERY)
+#define OPEN_NEW_FILE (FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH)
+
+// bits of the setting XC_MISC, besides XC_MISC_FLAG_DISABLE_DST
+#define MISC_POWER_DOWN 1                    // the console switches itself off
+#define MISC_NO_AUTO_LOGON 4
+
+// attributes of XMemAllocDefault and of the title's allocator
+#define ATTRIBUTE_PHYSICAL 0x80000000        // memory that is contiguous in physical memory too
+#define ATTRIBUTE_ZERO 0x40000000            // cleared
+#define ATTRIBUTE_PROTECTION_SHIFT 28        // two bits: the index in g_physical_protections
+#define ATTRIBUTE_ALIGNMENT_SHIFT 24         // four bits: the power of 2 to which physical memory is aligned; 0 stands for a page
+#define ALIGNMENT_PAGE 12
+#define ALIGNMENT_LOW_MEMORY 1               // not an alignment: a page in the first 16 megabytes
+#define MEMORY_ATTRIBUTES 0x24830000         // of all memory that this library takes from the title: from its heap, not cleared
 
 typedef struct _OVERLAPPED
 {
@@ -106,176 +211,92 @@ typedef struct _OVERLAPPED
 
 typedef DWORD (WINAPI *thread_start)(void *);
 
-// ---- the metadata file that signs downloaded content
+// ---- starting another title. The kernel's public header has the launch data page and the LDT_ numbers
+
+#define LAUNCH_UPDATE_DASHBOARD 1            // flags of XapipLaunchNewImageInternal and of a launch hook: a hook may update the dashboard first
+#define LAUNCH_DRIVE_Y 2                     // the path may be on drive Y:
+
+#define LDT_FOR_ANY_TITLE 3                  // type of launch data that whatever title comes next may take, as with LDT_FROM_DASHBOARD
+#define LAUNCH_PATH_SIZE sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520
+#define DISC_DRIVE "\\Device\\Cdrom0"
+
+#define DASHBOARD_ERROR_GENERAL 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
+#define DASHBOARD_ERROR_DISK 2               // the disk cannot be used
+#define DASHBOARD_ERROR_RATING 4             // the owner does not allow this rating, which is the second parameter
+
+struct s_saved_d_drive                       // stands behind the header of the launch data, where the page has room (Pad)
+{
+	WORD valid;                              // 1 if it is there
+	WORD length;                             // of the first of the two texts, with its 0
+	DWORD type;                              // of the launch data
+	char text[1];                            // 0x8: the target of drive D:, then the path of the program
+};
+
+// Tells a debug monitor that the console restarts.
+__forceinline void tell_monitor_restart()
+{
+	s_debug_monitor *monitor = current_processor()->monitor;
+	if (monitor != 0)
+		monitor->notify(MONITOR_RESTART, 0);
+}
+
+// ---- the signed file of content (ContentMeta.xbx). The title's update has one as well
+
+#define DIGEST_SIZE 20                       // of SHA-1
+#define KEY_SIZE XBOX_KEY_LENGTH             // 16
 
 struct s_content_section
 {
-	DWORD offset, size;
-	BYTE digest[20];
+	DWORD offset, size;                      // in the file, in bytes
+	BYTE digest[DIGEST_SIZE];
 };
+
+#define CONTENT_FILE_MAGIC 0x46534358        // 'XCSF'
+#define CONTENT_USABLE 1                     // whoever loads or lists content wants this flag; XInstallContentSignaturesEx sets or clears it
+#define CONTENT_HAS_OPTIONS 0x80000000
 
 struct s_content_header                      // 0x88 bytes
 {
-	BYTE signature[20];
-	DWORD magic;                             // 0x14: 'XCSF'
-	DWORD header_size;                       // 0x18
+	BYTE signature[DIGEST_SIZE];             // of all that follows, up to header_size
+	DWORD magic;                             // 0x14: CONTENT_FILE_MAGIC
+	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
 	DWORD content_type;                      // 0x1c
-	DWORD flags;                             // 0x20
+	DWORD flags;                             // 0x20: CONTENT_ flags
 	DWORD title_id;                          // 0x24
-	DWORD offering[3];                       // 0x28
-	s_content_section locations;             // 0x34
-	s_content_section files;                 // 0x50
+	DWORD offering_low, offering_high;       // 0x28: the number under which it is offered
+	DWORD kind_bits;                         // 0x30: XFindFirstContent can look for some of them only
+	s_content_section description;           // 0x34: of content a text with its name in several languages; of an update the versions it is for
+	s_content_section files;                 // 0x50: the signatures of its files
 	s_content_section options;               // 0x6c
 };
 
 struct s_content_options                     // 0x70 bytes
 {
-	WORD size;
-	WORD version;
+	WORD size;                               // 0x70
+	WORD version;                            // 1
 	BYTE unknown_04[0x6c];
 };
 
 struct s_loaded_content                      // the block that holds the signatures of a piece of content
 {
-	DWORD magic;                             // 0x0
-	BYTE *field_4;
+	DWORD magic;                             // 0x0: LOADED_CONTENT_MAGIC
+	BYTE *field_4;                           // both point to the place in `files` that its third number names; nothing here uses them
 	BYTE *field_8;
-	DWORD *files;                            // 0xc
-	s_content_options *options;              // 0x10
-	BYTE digest[20];                         // 0x14
+	DWORD *files;                            // 0xc: files_data
+	s_content_options *options;              // 0x10: options_data
+	BYTE digest[DIGEST_SIZE];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options
 	s_content_options options_data;          // 0x28
 	BYTE files_data[1];                      // 0x98
 };
 
+#define LOADED_CONTENT_MAGIC 0x66736378      // 'xcsf'
+
 typedef BYTE sha_context[0x74];
 
-struct s_thread_notify
+struct s_thread_notify                       // whoever wants to know when a thread begins or ends brings this record
 {
 	LIST_ENTRY entry;
 	void (WINAPI *routine)(BOOL create);
-};
-
-// ---- the heap: blocks of 16-byte units in up to 64 segments; free blocks hang in lists by size
-
-struct s_heap;
-
-struct s_heap_parameters                     // 0x30 bytes
-{
-	DWORD length;
-	SIZE_T segment_reserve;                  // 0x4
-	SIZE_T segment_commit;                   // 0x8
-	SIZE_T decommit_block_threshold;         // 0xc
-	SIZE_T decommit_total_threshold;         // 0x10
-	SIZE_T maximum_size;                     // 0x14
-	SIZE_T direct_threshold;                 // 0x18
-	SIZE_T initial_commit;                   // 0x1c
-	SIZE_T initial_reserve;                  // 0x20
-	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x24
-	DWORD unknown_28[2];
-};
-
-#define BLOCK_BUSY 1
-#define BLOCK_EXTRA 2                        // the last unit holds more facts
-#define BLOCK_FILLED 4
-#define BLOCK_DIRECT 8                       // memory straight from the kernel
-#define BLOCK_LAST 0x10                      // last block of committed memory
-
-struct s_heap_block                          // one unit
-{
-	WORD size;                               // in units, with this header
-	WORD previous_size;
-	BYTE segment;
-	BYTE flags;
-	BYTE unused_bytes;
-	BYTE tag;
-	LIST_ENTRY free;                         // 0x8
-};
-
-struct s_heap_extra                          // what the last unit of a block with BLOCK_EXTRA says, 16 bytes
-{
-	WORD unknown_0;
-	WORD tag;
-	DWORD carried_value;                     // 0x4: goes along when the block moves
-	DWORD unknown_8[2];
-};
-
-struct s_heap_direct                         // in front of memory straight from the kernel, 0x30 bytes
-{
-	LIST_ENTRY entry;
-	s_heap_extra extra;                      // 0x8
-	SIZE_T committed;                        // 0x18
-	SIZE_T reserved;                         // 0x1c
-	s_heap_block block;                      // 0x20; its size counts the unused bytes
-};
-
-struct s_heap_notify { void *memory; SIZE_T size; DWORD unknown_8; };   // what the debug monitor learns: 10 allocated, 11 freed
-
-struct s_heap_range                          // reserved memory that is not committed
-{
-	s_heap_range *next;
-	ULONG_PTR address;
-	SIZE_T size;
-	DWORD unknown_c;
-};
-
-struct s_heap_range_page                     // storage for ranges
-{
-	s_heap_range_page *next;
-	SIZE_T reserved;
-	SIZE_T committed;
-	DWORD unknown_c;
-};
-
-struct s_heap_segment                        // 0x48 bytes
-{
-	s_heap_block entry;
-	DWORD signature;                         // 0x10
-	DWORD flags;                             // 0x14
-	s_heap *heap;                            // 0x18
-	SIZE_T largest_range;                    // 0x1c
-	void *base;                              // 0x20
-	DWORD page_count;                        // 0x24
-	s_heap_block *first;                     // 0x28
-	s_heap_block *end;                       // 0x2c
-	DWORD uncommitted_pages;                 // 0x30
-	DWORD range_count;                       // 0x34
-	s_heap_range *ranges;                    // 0x38
-	DWORD unknown_3c;
-	s_heap_block *last;                      // 0x40
-	DWORD unknown_44;
-};
-
-struct s_heap                                // 0x590 bytes
-{
-	s_heap_block entry;
-	DWORD signature;                         // 0x10
-	DWORD flags;                             // 0x14
-	DWORD forced_flags;                      // 0x18
-	DWORD direct_threshold;                  // 0x1c, in units
-	SIZE_T segment_reserve;                  // 0x20
-	SIZE_T segment_commit;                   // 0x24
-	DWORD decommit_block_threshold;          // 0x28, in units
-	DWORD decommit_total_threshold;          // 0x2c, in units
-	DWORD total_free;                        // 0x30, in units
-	SIZE_T maximum_size;                     // 0x34
-	WORD field_38;
-	WORD header_size;                        // 0x3a
-	void *field_3c;
-	DWORD unknown_40[2];
-	s_heap_range_page *range_pages;          // 0x48
-	s_heap_range *unused_ranges;             // 0x4c
-	DWORD alignment_round;                   // 0x50
-	DWORD alignment_mask;                    // 0x54
-	LIST_ENTRY direct_blocks;                // 0x58
-	s_heap_segment *segments[64];            // 0x60
-	BYTE free_bits[16];                      // 0x160: which free lists have blocks
-	WORD field_170;
-	WORD unknown_172[5];
-	void *field_17c;
-	LIST_ENTRY free_lists[128];              // 0x180: by size; the first holds the large blocks in order
-	RTL_CRITICAL_SECTION *lock;              // 0x580
-	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584
-	DWORD unknown_588[2];
 };
 
 extern "C"
@@ -303,29 +324,12 @@ extern "C"
 	HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum);
 	BOOL WINAPI HeapDestroy(HANDLE heap);
 	BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory);
-	HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters);
-	HANDLE WINAPI RtlDestroyHeap(HANDLE heap);
-	SIZE_T WINAPI RtlSizeHeap(HANDLE heap, ULONG flags, void *memory);
-	s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment);
-	void WINAPI RtlpDestroyUnCommittedRange(s_heap_segment *segment, s_heap_range *range);
-	void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR address, SIZE_T size);
-	s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *address);
-	NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment);
-	s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed);
-	void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size);
-	void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block);
-	BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *block, SIZE_T bytes, SIZE_T units);
-	BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end);
-	s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size);
-	void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units);
-	void *WINAPI RtlAllocateHeap(HANDLE heap, ULONG flags, SIZE_T size);
-	BOOLEAN WINAPI RtlFreeHeap(HANDLE heap, ULONG flags, void *memory);
-	void *WINAPI RtlReAllocateHeap(HANDLE heap, ULONG flags, void *memory, SIZE_T size);
 	void *WINAPI LocalAlloc(UINT flags, SIZE_T size);
 	void *WINAPI LocalFree(void *memory);
 	void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment, DWORD protect);
 	void *WINAPI XPhysicalAllocEx(SIZE_T size, ULONG_PTR lowest, ULONG_PTR highest, ULONG_PTR alignment, DWORD protect);
 	void WINAPI XPhysicalProtect(void *address, SIZE_T size, DWORD protect);
+	void WINAPI physical_memory_free(void *memory);
 
 	NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_size);
 	NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name);
@@ -353,7 +357,7 @@ extern "C"
 	BOOL WINAPI DuplicateHandle(HANDLE, HANDLE source, HANDLE, HANDLE *target, DWORD access, BOOL inherit, DWORD options);
 	void WINAPI XapiCallThreadNotifyRoutines(BOOL create);
 	BOOL WINAPI SetThreadPriority(HANDLE thread, int priority);
-	DWORD WINAPI SuspendThread(HANDLE thread);
+	DWORD WINAPI ResumeThread(HANDLE thread);
 	void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *arguments);
 	BOOL WINAPI SwitchToThread(void);
 	typedef LONG (WINAPI *exception_filter)(void *pointers);
@@ -384,40 +388,49 @@ extern "C"
 	BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL verify, s_content_header *header);
 	void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context);
 	void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size, BYTE *digest);
-	void WINAPI function_2d64bb(BYTE *context, const void *data, DWORD size);
-	void WINAPI function_2d6f84(BYTE *context, BYTE *digest);
-	void WINAPI function_2d6f8a(BYTE *context, const void *data, DWORD size);
-	void WINAPI function_2d6f90(BYTE *context);
-	void WINAPI function_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
+	void WINAPI sha_hmac_update(BYTE *context, const void *data, DWORD size);
+	void WINAPI XcSHAFinal_2d6f84(BYTE *context, BYTE *digest);
+	void WINAPI XcSHAUpdate_2d6f8a(BYTE *context, const void *data, DWORD size);
+	void WINAPI XcSHAInit_2d6f90(BYTE *context);
+	void WINAPI XcHMAC_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
 }
 
 // ---- signatures of saved games and content
 
 struct s_signature_context                   // 0x7c bytes
 {
-	DWORD flags;                             // 1: only for this machine, 2 and 4: content, 8: another library
-	const BYTE *key;                         // 0x4
+	DWORD flags;                             // a SIGNATURE_ number
+	const BYTE *key;                         // 0x4: KEY_SIZE bytes; 0 for content
 	BYTE sha[0x74];                          // 0x8
 };
 
-// ---- the utility drives: sector 4 of the disk says which title owns which cache partition, newest first
+#define SIGNATURE_ROAMABLE 0                 // of a saved game; good on any console
+#define SIGNATURE_LOCAL 1                    // of a saved game; good on this console only
+#define SIGNATURE_CONTENT 2                  // a digest without a key
+#define SIGNATURE_CONTENT_4 4                // the same; what the difference is does not show
+#define SIGNATURE_ONLINE 8                   // XOnline makes it (g_online_signature_begin_call and the two others)
+
+// ---- the utility drives: sector 4 of the disk says which title owns which cache partition, the one mounted last first
 
 struct s_cache_partition
 {
 	DWORD title_id;
 	DWORD partition;                         // counted from 0; the first is partition 3 of the disk
-	DWORD valid;
+	DWORD valid;                             // 0: the partition may be taken
 };
 
 #define CACHE_TABLE_MAGIC 0x97315286
 #define CACHE_TABLE_END 0xaa550000
+#define CACHE_TABLE_VERSION 2
+#define CACHE_TABLE_OFFSET 0x800             // on the disk, in bytes
+#define SECTOR_SIZE 512
 #define CACHE_PARTITIONS 41
 #define FIRST_CACHE_PARTITION 3
 
 struct s_cache_table                         // 0x200 bytes
 {
 	DWORD magic;
-	DWORD version;                           // 2
+	DWORD version;                           // CACHE_TABLE_VERSION
 	s_cache_partition entries[CACHE_PARTITIONS];   // 0x8, one for each partition
 	DWORD unknown_1f4;
 	DWORD end;                               // 0x1f8
@@ -435,18 +448,27 @@ struct s_file_attribute_data                 // 0x24 bytes
 
 extern "C"
 {
-	NTSTATUS WINAPI XapiSelectCachePartition(BOOL secondary, DWORD *partition, BOOL *format);
+	NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *partition, BOOL *format);
 	BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size);
 	DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
 	NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer);
-	NTSTATUS WINAPI function_2d6f9c(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
-	void *WINAPI function_012280(SIZE_T size, DWORD attributes);
-	void WINAPI function_0122c0(void *memory, DWORD attributes);
+	NTSTATUS WINAPI ExQueryNonVolatileSetting_2d6f9c(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
+	// the title's allocator, from which its libraries take all memory; 0 if there is none
+	void *WINAPI title_allocate_012280(SIZE_T size, DWORD attributes);
+	void WINAPI title_free_0122c0(void *memory, DWORD attributes);
 	BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free);
-	CCHAR __fastcall function_2d6c00(DWORD bits);
+	CCHAR __fastcall lowest_bit_number(DWORD bits);
 }
 
 // ---- finding files, content and saved games
+
+#define FIND_CONTENT 0x434f4e54              // 'CONT': what a handle for XFindClose begins with
+#define FIND_SAVE 0x53425645                 // 'SBVE'
+#define FIND_NICK 0x4e49434b                 // 'NICK': has no handle of the kernel, only memory; nothing in this library makes one
+#define FIND_OTHER 0xbe4bea00                // the same, but with a handle
+
+#define NAME_KEY L"Name"                     // the files with names are texts with lines "Name=value"
+#define LINE_END L"\r\n"
 
 struct s_system_time
 {
@@ -455,13 +477,13 @@ struct s_system_time
 
 struct s_time_zone                           // 0xac bytes
 {
-	LONG bias;                               // minutes
+	LONG bias;                               // minutes: the world's time less the local time
 	WCHAR standard_name[32];                 // 0x4
 	s_system_time standard_date;             // 0x44
-	LONG standard_bias;                      // 0x54
+	LONG standard_bias;                      // 0x54: added to it in winter
 	WCHAR daylight_name[32];                 // 0x58
 	s_system_time daylight_date;             // 0x98
-	LONG daylight_bias;                      // 0xa8
+	LONG daylight_bias;                      // 0xa8: added to it in summer
 };
 
 struct s_find_data                           // 0x140 bytes
@@ -470,35 +492,39 @@ struct s_find_data                           // 0x140 bytes
 	s_file_time creation, access, write;     // 0x4
 	DWORD size_high, size_low;               // 0x1c
 	DWORD reserved[2];
-	char name[260];                          // 0x2c
+	char name[PATH_SIZE];                    // 0x2c
 	char short_name[14];                     // 0x130
 };
+
+#define DISPLAY_NAME_SIZE 128                // characters, with the 0 at the end
 
 struct s_find_content_data
 {
 	s_find_data file;
-	DWORD offering[3];                       // 0x140
-	char directory[260];                     // 0x14c
-	WCHAR display_name[128];                 // 0x250
+	DWORD offering_low, offering_high;       // 0x140
+	DWORD kind_bits;                         // 0x148
+	char directory[PATH_SIZE];               // 0x14c: its path, without a backslash at the end
+	WCHAR display_name[DISPLAY_NAME_SIZE];   // 0x250
 };
 
 struct s_find_save_data
 {
 	s_find_data file;
-	char directory[260];                     // 0x140
-	WCHAR display_name[128];                 // 0x244
+	char directory[PATH_SIZE];               // 0x140: its path, with a backslash at the end
+	WCHAR display_name[DISPLAY_NAME_SIZE];   // 0x244
 };
 
 extern "C"
 {
 	int WINAPI XGetLanguage(void);
+	BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rewind);
 	BOOL WINAPI CreateDirectoryA(const char *path, void *security);
 	BOOL WINAPI RemoveDirectoryA(const char *path);
 	HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data);
 	BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data);
 	DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight);
-	BOOL WINAPI FileTimeToSystemTime(const s_file_time *time, s_system_time *fields);
-	BOOL WINAPI SystemTimeToFileTime(const s_system_time *fields, s_file_time *time);
+	BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time);
+	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time);
 	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
-	DWORD WINAPI video_cable_kind(void);      // the kind of video cable
+	DWORD WINAPI video_cable_kind(void);     // src/dsound/video_cable.cpp
 }

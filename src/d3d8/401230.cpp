@@ -6,7 +6,7 @@
 #undef max
 
 void __cdecl function_403320(const char *text, ...);
-void __stdcall function_2d6426(dword milliseconds);
+void __stdcall Sleep(dword milliseconds);
 void __stdcall function_4011e0(dword width, dword height, dword format, dword data, dword pitch, s_surface *surface);
 void __stdcall function_3f9f00(s_surface *target, s_surface *texture, float scale);
 extern "C" dword __stdcall WaitForSingleObject(void *object, dword milliseconds);
@@ -49,7 +49,7 @@ __forceinline void wait_for_frame(s_device *device)
 	dword i = 0;
 	do
 	{
-		function_2d6426(1);
+		Sleep(1);
 		if (i++ >= 10000)
 		{
 			device->field_8d4 = 0;
@@ -296,7 +296,7 @@ void __stdcall function_401690()
 	case 0x28000000:
 		while (command != 0)
 		{
-			function_2d6426(1);
+			Sleep(1);
 			command = device->field_8d4;
 		}
 	case 0:

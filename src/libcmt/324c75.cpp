@@ -16,7 +16,7 @@ extern "C"
 {
 	void __cdecl _FF_MSGBANNER();
 	void __cdecl _NMSG_WRITE(int);
-	void *__cdecl function_2d1529();                    // the process heap
+	void *__cdecl GetProcessHeap();                    // the process heap
 	int __stdcall HeapFree(void *heap, unsigned long flags, void *block);
 	__declspec(dllimport) void __stdcall RtlEnterCriticalSection(void *);
 	__declspec(dllimport) void __stdcall RtlLeaveCriticalSection(void *);
@@ -64,10 +64,10 @@ extern "C" void __cdecl free(void *block)
 			_unlock(4);
 		}
 		if (handled == 0)
-			HeapFree(function_2d1529(), 0, block);
+			HeapFree(GetProcessHeap(), 0, block);
 	}
 	else
-		HeapFree(function_2d1529(), 0, block);
+		HeapFree(GetProcessHeap(), 0, block);
 }
 
 // ---- the table of streams

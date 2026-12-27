@@ -1,5 +1,5 @@
-// Two functions of the audio decoder; all others stand in src/wmadec. Begin with prvInverseQuantizeLowRate_XDS: it turns the
-// values of a block at a low bit rate into its spectrum. prvAdaptTrigToSubframeConfig_XDS chooses the windows at the two ends of
+// Two functions of the audio decoder; all others stand in src/wmadec. Begin with codec_dequantize_low_rate: it turns the
+// values of a block at a low bit rate into its spectrum. codec_choose_windows chooses the windows at the two ends of
 // a block.
 // @flags /O1 /Oi /Ob1
 #define inline __inline
@@ -73,7 +73,8 @@ typedef struct s_channel
 
 // Chooses the windows at the two ends of a block and sets their oscillators. Where two blocks meet the smaller one gives the size.
 // Fails for a size that no window has.
-long __stdcall prvAdaptTrigToSubframeConfig_XDS(s_codec *codec)
+// @retail 0x3321d5
+long __stdcall codec_choose_windows(s_codec *codec)
 {
 	const s_window_start *start;
 	long size = codec->previous_size < codec->size ? codec->previous_size : codec->size;
@@ -166,7 +167,8 @@ __forceinline long next_random(s_codec *codec)
 // spectrum are its frequencies; a band is a group of neighboring lines. If the block has noise, every line gets some, and a band
 // without values gets noise alone, at a level of its own. If it has none, the lines below the first and from the last one on are
 // 0. Always returns 0.
-long __stdcall prvInverseQuantizeLowRate_XDS(s_codec *codec, s_channel *channel, const float *weights)
+// @retail 0x332368
+long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, const float *weights)
 {
 	float gain = decoder_gain_factor(codec->gain);
 	float factor = 1.0f / channel->divisor;

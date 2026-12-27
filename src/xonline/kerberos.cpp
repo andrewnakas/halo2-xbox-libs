@@ -275,13 +275,13 @@ long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, 
 			memset(text, 0, sizeof(text));
 			for (dword i = 0; i < 16 && name[i] != 0; i++)
 				text[i] = (char)toupper(name[i]);
-			function_2d6f96(key->data.data, key->data.length, text, 16, 0, 0, data + 8);            // the digest of the name
-			function_2d6f96(key->data.data, key->data.length, text, 16, text, 16, digest);          // the key for the next one: the name twice
+			XcHMAC_2d6f96(key->data.data, key->data.length, text, 16, 0, 0, data + 8);            // the digest of the name
+			XcHMAC_2d6f96(key->data.data, key->data.length, text, 16, text, 16, digest);          // the key for the next one: the name twice
 			kerberos_get_new_time((int64 *)data);
-			function_2d6f90(context);
-			function_2d6f8a(context, digest, 8);
-			function_2d6f8a(context, data, 8);
-			function_2d6f84(context, data + 0x1c);          // the digest of the time
+			XcSHAInit_2d6f90(context);
+			XcSHAUpdate_2d6f8a(context, digest, 8);
+			XcSHAUpdate_2d6f8a(context, data, 8);
+			XcSHAFinal_2d6f84(context, data + 0x1c);          // the digest of the time
 			entry->value.type = ITEM_KEY_PROOF;
 			entry->value.data.length = KEY_PROOF_SIZE;
 			entry->value.data.data = data;

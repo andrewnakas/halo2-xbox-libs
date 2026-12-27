@@ -1,0 +1,319 @@
+// Texts: copying and measuring them, and turning them from one code page into another (MultiByteToWideChar, WideCharToMultiByte).
+// @flags /O1 /Oi
+#include "xapi_lib.h"
+
+extern "C"
+{
+	unsigned int __cdecl wcslen(const WCHAR *);
+
+	extern const signed char g_utf8_following_bytes[256];     // how many bytes follow the first byte of a UTF-8 character
+	extern const DWORD g_utf8_offsets[6];                     // what the marks in the bytes of a sequence add up to
+	extern const DWORD g_unicode_replacement;                 // 0xfffd, stands for a character that cannot be shown in UTF-16
+	extern const DWORD g_utf16_last_single;                   // 0xffff, the last character that fits into one word
+	extern const DWORD g_utf16_last;                          // 0x10ffff, the last character of UTF-16
+	extern const int g_utf16_half_shift;                      // 10: bits in each half of a pair
+	extern const DWORD g_utf16_pair_base;                     // 0x10000, the first character that needs a pair
+	extern const DWORD g_utf16_half_mask;                     // 0x3ff
+	extern const DWORD g_utf16_first_half;                    // 0xd800
+	extern const DWORD g_utf16_second_half;                   // 0xdc00
+}
+
+#define CP_UTF7 65000
+#define CP_UTF8 65001
+
+// Copies at most size - 1 characters and ends the text with 0. Returns `to`, or 0 if memory was not accessible.
+// @retail 0x2d1404
+char *WINAPI lstrcpynA(char *to, const char *from, int size)
+{
+	__try
+	{
+		const char *source = from;
+		char *target = to;
+		if (size != 0)
+		{
+			while (size != 0 && *source != 0)
+			{
+				*target++ = *source++;
+				size--;
+			}
+			if (size != 0)
+				*target = 0;
+			else
+			{
+				target--;
+				*target = 0;
+			}
+		}
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return 0;
+	}
+	return to;
+}
+
+// The length of a text in characters; 0 for a null pointer or memory that is not accessible.
+// @retail 0x2d1469
+int WINAPI lstrlenA(const char *text)
+{
+	if (text != 0)
+	{
+		__try
+		{
+			return strlen(text);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+		}
+	}
+	return 0;
+}
+
+// The length of a text in characters; 0 for a null pointer or memory that is not accessible.
+// @retail 0x2d6f28
+extern "C" DWORD WINAPI lstrlenW(const WCHAR *text)
+{
+	if (text != 0)
+	{
+		__try
+		{
+			return wcslen(text);
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+		}
+	}
+	return 0;
+}
+
+// Turns UTF-8 into UTF-16. `size` is in bytes, or -1 for a text that ends with 0; that 0 is converted too. Returns the number
+// of words, which is all it does if `result_size` is 0. Returns 0 with ERROR_INSUFFICIENT_BUFFER if they have no room.
+// @retail 0x331d50
+extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, int result_size)
+{
+	int count = 0;
+	const BYTE *from = (const BYTE *)text;
+	WCHAR *to = result;
+	int used;
+	DWORD letter;
+	WORD more;
+
+	if (size == -1)
+		size = strlen(text) + 1;
+	if (size > 0)
+	{
+		used = 0;
+		do
+		{
+			letter = 0;
+			more = g_utf8_following_bytes[*from];
+			if (from - (const BYTE *)text + more > size)
+				break;
+			switch (more)
+			{
+			case 5:
+				letter += *from++;
+				used++;
+				letter <<= 6;
+			case 4:
+				letter += *from++;
+				used++;
+				letter <<= 6;
+			case 3:
+				letter += *from++;
+				used++;
+				letter <<= 6;
+			case 2:
+				letter += *from++;
+				used++;
+				letter <<= 6;
+			case 1:
+				letter += *from++;
+				used++;
+				letter <<= 6;
+			case 0:
+				letter += *from++;
+				used++;
+			}
+			letter -= g_utf8_offsets[more];
+			if (letter <= g_utf16_last_single)
+			{
+				count++;
+				if (count <= result_size)
+					*to++ = (WCHAR)letter;
+			}
+			else if (letter > g_utf16_last)
+			{
+				count++;
+				if (count <= result_size)
+					*to++ = (WCHAR)g_unicode_replacement;
+			}
+			else
+			{
+				letter -= g_utf16_pair_base;
+				count++;
+				if (count <= result_size)
+					*to++ = (WCHAR)((letter >> g_utf16_half_shift) + g_utf16_first_half);
+				count++;
+				if (count <= result_size)
+					*to++ = (WCHAR)((letter & g_utf16_half_mask) + g_utf16_second_half);
+			}
+		} while (used < size);
+	}
+
+	if (result_size != 0)
+	{
+		if (result_size < count)
+		{
+			SetLastError(ERROR_INSUFFICIENT_BUFFER);
+			return 0;
+		}
+		return count;
+	}
+	return count;
+}
+
+// Turns UTF-16 into UTF-8. `size` is in words, or -1 for a text that ends with 0; that 0 is converted too. Returns the number
+// of bytes, or 0 with ERROR_INSUFFICIENT_BUFFER if they have no room. The two halves of a pair become three bytes each, which
+// is not proper UTF-8.
+// @retail 0x331ea6
+extern "C" int WINAPI UnicodeToUTF8(const WCHAR *text, int size, char *result, int result_size)
+{
+	int count = 0;
+
+	if (size == -1)
+		size = wcslen(text) + 1;
+	while (size > 0)
+	{
+		if (*text <= 0x7f)
+		{
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)*text;
+		}
+		else if (*text <= 0x7ff)
+		{
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)(((*text >> 6) & 0x1f) | 0xc0);
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)((*text & 0x3f) | 0x80);
+		}
+		else
+		{
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)(((*text >> 12) & 0xf) | 0xe0);
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)(((*text >> 6) & 0x3f) | 0x80);
+			count++;
+			if (count <= result_size && result != 0)
+				*result++ = (char)((*text & 0x3f) | 0x80);
+		}
+		text++;
+		size--;
+	}
+	if (result_size != 0 && result_size < count)
+	{
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	return count;
+}
+
+// Turns a text into UTF-16. UTF-8 goes to UTF8ToUnicode, UTF-7 is refused, and all other code pages count as the kernel's own.
+// Returns the number of words with the 0 at the end, also if `size` did not count it, unlike Windows; 0 on failure.
+// @retail 0x331f5e
+extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const char *text, int size, WCHAR *result, int result_size)
+{
+	OBJECT_STRING from;
+	UNICODE_STRING to;
+	NTSTATUS status;
+	int count;
+	int length;
+
+	if (code_page == CP_UTF7)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (code_page == CP_UTF8)
+		return UTF8ToUnicode(text, size, result, result_size);
+	if (size == -1)
+		length = strlen(text) + 1;
+	else
+		length = size + 1;
+	if (result_size == 0)
+		return (USHORT)length;
+	count = (USHORT)length;
+	if (result_size < count)
+	{
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	from.Buffer = (char *)text;
+	from.Length = (USHORT)(length - 1);
+	from.MaximumLength = (USHORT)length;
+	to.Buffer = result;
+	to.Length = (USHORT)((length - 1) * 2);
+	to.MaximumLength = (USHORT)(result_size * 2);
+	status = RtlAnsiStringToUnicodeString(&to, &from, FALSE);
+	if (NT_SUCCESS(status))
+		return count;
+	SetLastError(RtlNtStatusToDosError(status));
+	return 0;
+}
+
+// Turns UTF-16 into another code page, with the same rules. A letter for what cannot be shown is refused. Returns the number of
+// bytes with the 0 at the end, or 0 on failure.
+// @retail 0x332019
+extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCHAR *text, int size, char *result, int result_size,
+	const char *default_letter, BOOL *used_default)
+{
+	UNICODE_STRING from;
+	OBJECT_STRING to;
+	NTSTATUS status;
+	int count;
+
+	if (code_page == CP_UTF7)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		count = 0;
+		goto done;
+	}
+	if (code_page == CP_UTF8)
+		return UnicodeToUTF8(text, size, result, result_size);
+	if (default_letter != 0)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (used_default != 0)
+		*used_default = FALSE;
+	if (size == -1)
+		size = wcslen(text);
+	size++;
+	if (result_size == 0)
+		return (USHORT)size;
+	count = (USHORT)size;
+	if (result_size < count)
+	{
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	to.Buffer = result;
+	from.Buffer = (WCHAR *)text;
+	to.MaximumLength = (USHORT)result_size;
+	from.Length = (USHORT)(size * 2) - 2;
+	to.Length = 0;
+	from.MaximumLength = (USHORT)(size * 2);
+	status = RtlUnicodeStringToAnsiString(&to, &from, FALSE);
+	if (NT_SUCCESS(status))
+		return count;
+	SetLastError(RtlNtStatusToDosError(status));
+	return 0;
+done:
+	return count;
+}

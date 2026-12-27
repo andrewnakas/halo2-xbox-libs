@@ -8,12 +8,12 @@ u32 __stdcall WaitForMultipleObjects(u32 count, void *const *handles, s32 all, u
 s32 __stdcall CloseHandle(void *handle);
 void *__stdcall CreateThread(void *security, u32 stack, u32 (__stdcall *start)(void *), void *parameter, u32 flags, u32 *id);
 s32 __stdcall SetThreadPriority(void *thread, s32 priority);
-u32 __stdcall SuspendThread(void *thread);
+u32 __stdcall ResumeThread(void *thread);
 void *__stdcall CreateMutexA(void *security, s32 owned, const char *name);
 void *__stdcall CreateEventA(void *security, s32 manual, s32 set, const char *name);
 s32 __stdcall SetEvent(void *event);
-s32 __stdcall function_2d62c4(void *mutex);
-void __stdcall function_2d6426(u32 time);
+s32 __stdcall ReleaseMutex(void *mutex);
+void __stdcall Sleep(u32 time);
 
 #define WAIT_FOREVER 0xffffffff
 
@@ -108,7 +108,7 @@ link:
 		if (index < count)
 		{
 			order[index]->run(order[index], thread->round);
-			function_2d62c4(mutexes[index]);
+			ReleaseMutex(mutexes[index]);
 		}
 	}
 }
@@ -123,14 +123,14 @@ static u32 __stdcall thread_main_3e3e80(void *parameter)
 		switch (thread->state)
 		{
 		case 3:
-			function_2d62c4(thread->mutex);
+			ReleaseMutex(thread->mutex);
 			return 0;
 		case 1:
 			if (thread->items != 0)
 				run_items_3e3d80(thread);
 			break;
 		}
-		function_2d62c4(thread->mutex);
+		ReleaseMutex(thread->mutex);
 	}
 	return 0;
 }
@@ -190,10 +190,10 @@ static void end_thread_3e3fe0(s_thread *thread)
 	switch (state)
 	{
 	case 0:
-		SuspendThread(thread->handle);
+		ResumeThread(thread->handle);
 		break;
 	case 2:
-		function_2d62c4(thread->mutex);
+		ReleaseMutex(thread->mutex);
 		break;
 	}
 }
@@ -239,12 +239,12 @@ static __inline void resume_thread(s_thread *thread)
 	if (thread->state == 0)
 	{
 		thread->state = 1;
-		SuspendThread(thread->handle);
+		ResumeThread(thread->handle);
 	}
 	else
 	{
 		thread->state = 1;
-		function_2d62c4(thread->mutex);
+		ReleaseMutex(thread->mutex);
 	}
 }
 
@@ -282,7 +282,7 @@ void __stdcall function_3e41e0(s_thread *thread_a, s_thread_item *a, s_thread *t
 void __stdcall function_3e4240(s_thread *thread, s_thread_item *item)
 {
 	if (item != 0 && item->mutex != 0)
-		function_2d62c4(item->mutex);
+		ReleaseMutex(item->mutex);
 }
 
 void __stdcall function_3e4260(s_thread *a, s_thread *b)
@@ -306,7 +306,7 @@ void __stdcall function_3e4260(s_thread *a, s_thread *b)
 
 void __stdcall function_3e4300(void)
 {
-	function_2d6426(0);
+	Sleep(0);
 }
 
 // takes an item out of the list of its thread
@@ -351,7 +351,7 @@ static s32 remove_one_3e4310(s_thread *thread, s_thread_item *item, s32 end)
 		thread->state = 4;
 		WaitForSingleObject(thread->mutex, WAIT_FOREVER);
 		thread->state = 1;
-		function_2d62c4(thread->mutex);
+		ReleaseMutex(thread->mutex);
 		ended = 0;
 	}
 	CloseHandle(item->mutex);

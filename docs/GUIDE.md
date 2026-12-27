@@ -86,12 +86,14 @@ functions of other files must be visible, see `dsound_lib.h`).
 **xnet** `/O1 /Oi /Ob1`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists, error helpers), its public functions
 are `__stdcall`; only what is marked inline is inlined, the helpers of the header are `__forceinline`.
 
-**wmadec** `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give
-the same code there; shared structures in `wmadec_lib.h`).
+**wmadec** `/O1 /Oi /Ob1`; the file object (`audio_file.cpp`) is C++, the rest is written as C, both languages give the same code there;
+shared structures and a list of words in `wmadec_lib.h`; `docs/files/wmadec.txt` says which functions must see each other.
 
 **xapilib** `/O1 /Oi` (checked on all of it, 2d07f2..2d6fc0 and 330310..3321bd; `/Ob1`, `/G6`, `/Gy`, `/GX` change nothing there; C and C++
 give the same code), all functions `extern "C"` and `__stdcall`; `xapi_lib.h` has the executable's header, the processor block behind `fs`,
-heap and content structures and the prototypes.
+content structures, the prototypes and a list of words, `xapi_heap.h` the heap. `docs/files/xapilib.txt` says which functions must or must
+not see each other: RtlReAllocateHeap needs the body of RtlpGetExtraStuffPointer in front of it, XMemFreeDefault must not see
+`physical_memory_free`, and XQueryValue must not be seen by its callers.
 
 **xapi** `/O1`-like code (not yet checked for more).
 
