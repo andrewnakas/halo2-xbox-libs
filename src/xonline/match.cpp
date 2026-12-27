@@ -56,7 +56,7 @@ struct s_search_request           // looks for sessions
 };
 #pragma pack(pop)
 
-void __stdcall function_3cd172(void *);
+void __stdcall network_free_probe(void *);
 
 extern const char *const g_online_match_paths[];
 
@@ -368,7 +368,7 @@ void c_client::match_end(s_match_task *task)
 	if (task->rows != 0)
 		memory_free(task->rows, MATCH_ROWS_TAG);
 	if (task->qos != 0)
-		function_3cd172(task->qos);
+		network_free_probe(task->qos);
 	memory_free(task, MATCH_TASK_TAG);
 }
 
@@ -475,7 +475,7 @@ HRESULT c_client::match_session_send(qword session, dword public_filled, dword p
 	if (SUCCEEDED(result))
 	{
 		s_session_request *body = (s_session_request *)task->body;
-		function_3cd17d(&body->address);
+		network_get_own_address(&body->address);
 		body->size = size;
 		body->title_id = title_id;
 		body->public_open = public_open;
@@ -509,7 +509,7 @@ HRESULT c_client::match_search_send(dword query, dword row_count, dword count, c
 		body->size = size;
 		body->title_id = title_id;
 		body->query = query;
-		function_3cd17d(&body->address);
+		network_get_own_address(&body->address);
 		body->user_count = 0;
 		s_user *users = logon_get_users();
 		if (users != 0)

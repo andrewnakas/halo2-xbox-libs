@@ -73,7 +73,7 @@ HRESULT c_client::friends_fetch_news(long player, word kind, s_friends_task *tas
 		body->message = PRESENCE_FETCH_NEWS;
 		body->size = 0x14;
 		body->sequence = sequence++;
-		function_3cfd65(body->address, 0);
+		network_poll_logon(body->address, 0);
 		body->user_id = players[player].user_id;
 		body->kind = kind;
 		body->field_2a = 0;
@@ -381,7 +381,7 @@ void c_client::friends_task_clean_up(s_friends_task *task)
 	}
 	if (task->kind == FRIENDS_TASK_OF_USER && task->event_number != 0)
 	{
-		function_3cf955(task->player, task->event_number);
+		network_remove_notice_event(task->player, task->event_number);
 		task->event_number = 0;
 	}
 	task->state = FRIENDS_STATE_DONE;
@@ -404,7 +404,7 @@ void c_client::friends_task_end(s_friends_task *task)
 HRESULT c_client::friends_fetch_waiting_news(s_friends_task *task)
 {
 	HRESULT result;
-	byte waiting = function_3cf929(task->player); // one bit for each kind of news
+	byte waiting = network_get_first_notice(task->player); // one bit for each kind of news
 	if (waiting & 1)
 		result = friends_fetch_news(task->player, 0, task);
 	else if (waiting & 2)

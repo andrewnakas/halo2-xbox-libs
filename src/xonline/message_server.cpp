@@ -33,7 +33,7 @@ void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *
 	if (draft->upload_count > 0)
 	{
 		s_guid guid;
-		function_3cd0c0(&guid, sizeof(guid));
+		network_random_bytes(&guid, sizeof(guid));
 		s_message_file *file = draft->uploads;
 		for (word i = 0; i < draft->upload_count; file++, i++)
 		{
@@ -436,7 +436,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							body->type = REQUEST_DETAILS;
 							body->size = 0x14;
 							body->sequence = sequence++;
-							function_3cfd65(body->address, 0);
+							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
 							body->number = wanted;
 							body->set = 0;
@@ -510,7 +510,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							body->type = REQUEST_DETAILS;
 							body->size = 0x14;
 							body->sequence = sequence++;
-							function_3cfd65(body->address, 0);
+							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
 							body->number = number;
 							body->set = 0;

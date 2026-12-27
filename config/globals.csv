@@ -68,6 +68,14 @@ address,name,what it holds
 387280,g_shared_memory,the 16 blocks that the processor shares; by the SHARED_ numbers
 3872b0,g_processor_voices,the 256 voices; as the processor keeps them: the address of the block SHARED_VOICES
 39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
+3e0130,g_exchange_prime,the prime of the key exchange; low dword first
+3e0190,g_exchange_base,the base of the key exchange; 2
+3e01f0,g_default_parameters,the parameters of the stack that the program does not give
+3e0240,g_lowest_parameters,the least value of each parameter
+3e0290,g_highest_parameters,the greatest value of each parameter
+3e02dc,g_disc_drive_name,the name of the disc drive for the kernel
+3e02e8,g_oldest_time,the oldest date that a clock which was set can show
+3e0300,g_md5_constants,one for each of the 64 steps of MD5
 4086c4,g_input_types_begin,
 4086cc,g_input_types_end,
 4086d4,g_drivers_begin,
@@ -155,11 +163,14 @@ address,name,what it holds
 484320,g_earphones,
 48480c,g_online_client,the client; 0 before XOnlineStartup
 484810,g_online_client_lock,held while the client is made or freed
+484818,g_stack_lock,taken while the stack is started or stopped
+48481c,g_network_stack,the network stack; 0 while nobody uses it
 484820,g_online_messages_of_other_titles,not 0: messages of other titles are shown; nothing in the library sets it
 484824,g_online_messages_of_unknown_types,not 0: those of types that are not known too; nothing in the library sets it
 48482c,g_online_no_session,eight zeros: the id of no session
 484840,g_online_last_time,what the clock said at the last call of kerberos_get_new_time
 484848,g_online_time_step,what is added while the clock stands still
+484850,g_chip_interrupt,the interrupt of the network chip
 4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
 55f000,g_host_memory,
 563580,g_signature_file_head,

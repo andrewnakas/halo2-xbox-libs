@@ -119,7 +119,7 @@ HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 			result = ONLINE_WRONG_SIZE;
 			goto done;
 		}
-		function_3cf93f(friends_find_player_index(notice->user_id), (dword *)(notice + 1), notice->counter_count);
+		network_store_notices(friends_find_player_index(notice->user_id), (dword *)(notice + 1), notice->counter_count);
 		for (word i = 0; i < notice->entry_count; i++)
 		{
 			s_entry_header *header = (s_entry_header *)data;
@@ -317,7 +317,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		}
 		if (task->requests == 0)
 		{
-			if (!(players[task->player].flags & PLAYER_NEWS_FETCHED) && !(function_3cf929(task->player) & 3))
+			if (!(players[task->player].flags & PLAYER_NEWS_FETCHED) && !(network_get_first_notice(task->player) & 3))
 			{
 				players[task->player].flags |= PLAYER_NEWS_FETCHED;
 				players[task->player].flags |= PLAYER_FRIENDS_CHANGED;

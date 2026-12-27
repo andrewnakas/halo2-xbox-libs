@@ -127,7 +127,7 @@ HRESULT c_client::web_request_run_steps(s_web_request *request, const request_st
 	}
 	if (request->state == count)
 	{
-		function_3cf990(&request->timer, 0, NEVER);
+		network_set_timer(&request->timer, 0, NEVER);
 		if (SUCCEEDED(request->result))
 		{
 			if (request->server_result != 0)
@@ -143,7 +143,7 @@ HRESULT c_client::web_request_run_steps(s_web_request *request, const request_st
 		{
 			request->started = function_3314b0();
 			if (request->event != 0 && request->timeout != 0)
-				function_3cf990(&request->timer, request->event, request->timeout);
+				network_set_timer(&request->timer, request->event, request->timeout);
 		}
 		if (request->timeout != 0 && function_3314b0() - request->started >= request->timeout)
 		{
@@ -180,11 +180,11 @@ HRESULT c_client::web_request_connect(s_web_request *request)
 	HRESULT result = web_request_get_address(&request->address, &address);
 	if (FAILED(result))
 		return result;
-	long socket = function_3cd188(AF_INET, SOCK_STREAM, 0);
+	long socket = ::socket(AF_INET, SOCK_STREAM, 0);
 	if (socket == INVALID_SOCKET)
 		return HRESULT_FROM_WIN32(GetLastError());
 	if (request->flags & REQUEST_SOCKET_OPTION)
-		function_3cd1b4(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
+		setsockopt(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 	socket_connect_init(socket, request->event, receive);
 	return socket_connect_start(&address, receive);
 }
@@ -193,11 +193,11 @@ HRESULT c_client::web_request_connect(s_web_request *request)
 // @retail 0x3c1f83
 void c_client::web_request_shut_down(s_web_request *request)
 {
-	function_3cf990(&request->timer, 0, NEVER);
+	network_set_timer(&request->timer, 0, NEVER);
 	long *socket = &request->receive.socket;
 	if (*socket != INVALID_SOCKET && *socket != 0)
 	{
-		function_3cd193(*socket);
+		closesocket(*socket);
 		*socket = INVALID_SOCKET;
 	}
 	if (request->transfer.file != (void *)-1 && request->transfer.file != 0 && !(request->flags & REQUEST_KEEPS_FILE))

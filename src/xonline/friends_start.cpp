@@ -342,12 +342,12 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 					body->message = PRESENCE_FETCH_LISTS;
 					body->size = length + sizeof(s_lists_body) - MESSAGE_HEAD;
 					body->sequence = sequence++;
-					function_3cfd65(body->address, 0);
+					network_poll_logon(body->address, 0);
 					players[i].sequence = body->sequence;
 					body->user_id = players[i].user_id;
 					body->title_id = title_id;
 					body->name_size = (word)length;
-					function_3cd17d((s_network_address *)&body->own_address);
+					network_get_own_address((s_network_address *)&body->own_address);
 					body->random_id_0 = random_id_0;
 					body->random_id_1 = random_id_1;
 					body->random_key = *(s_random_key *)random_key;
@@ -544,7 +544,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 				continue;
 			if (old[i].messages != 0 && old[i].messages->event_number != 0)
 			{
-				function_3cf955(i, old[i].messages->event_number);
+				network_remove_notice_event(i, old[i].messages->event_number);
 				old[i].messages->event_number = 0;
 			}
 			for (j = 0; j < 4; j++)
@@ -586,7 +586,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 			body->message = PRESENCE_LEAVE;
 			body->size = 8;
 			body->sequence = sequence++;
-			function_3cfd65(body->address, 0);
+			network_poll_logon(body->address, 0);
 			body->user_id = id;
 			task->count++;
 next:
@@ -748,7 +748,7 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 		goto failed;
 	messages_add_listener(&c_client::friends_message_removed, 0, player, task);
 	if (event != 0)
-		task->event_number = function_3cf94a(player, event);
+		task->event_number = network_add_notice_event(player, event);
 	*out = task;
 	players[player].task = task;
 	goto done;

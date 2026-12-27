@@ -28,7 +28,7 @@ extern "C"
 extern const char *g_online_storage_lookup_headers;
 extern dword g_online_storage_lookup_headers_size;
 
-void __stdcall function_3cd344(dword address);
+void __stdcall network_close_channel(dword address);
 
 // Ends a look-up and frees it.
 // @retail 0x3c8489
@@ -304,13 +304,13 @@ done:
 // @retail 0x3c8a68
 HRESULT c_client::storage_open_server(dword address, dword *out)
 {
-	HRESULT result = function_3cd316(address, SERVICE_STORAGE, &address);
+	HRESULT result = network_address_for_server(address, SERVICE_STORAGE, &address);
 	if (result == 0)
 	{
 		if (memcmp(&address, &server_address, sizeof(address)) != 0)
 		{
 			if (server_address != 0)
-				function_3cd344(server_address);
+				network_close_channel(server_address);
 			server_address = address;
 		}
 		*out = address;

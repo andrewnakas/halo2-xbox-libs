@@ -1,6 +1,8 @@
-; Network library: the sum of 16-bit words that the protocols use (carries are added again), for data at any address.
+; The sum of 16-bit words that the protocols of the internet use as a checksum (RFC 1071: carries are added again), for data at any address.
+; It begins with the low half of `start`, so that data in several pieces can be added up. The result is the bare sum: a packet gets its
+; complement, and the sum over a packet with a good checksum in it is 0ffffh.
 ; Whole dwords are added in blocks of 16, entered in the middle through a table; carries stay in the flag between them.
-; unsigned long __stdcall sum(unsigned long start, const void *data, unsigned long size)
+; unsigned long __stdcall checksum_add(unsigned long start, const void *data, unsigned long size)
 ; @asm 0x3dfe80
 ; @asm 0x3dfe90
 
@@ -8,18 +10,17 @@
 	.xmm
 	.model flat
 
-; prefetchnta [esi + distance], always with a displacement byte. Retail has one of 0 there, which no assembler writes by itself: the
-; original must have used such a macro, as was usual for tools that did not know the instruction yet.
+; prefetchnta [esi + distance], always with a displacement byte. Retail has one of 0 there, which no assembler writes by itself.
 prefetch_near	macro distance
 	db 0fh, 18h, 46h, distance
 	endm
 
 _TEXT	segment para public 'CODE'
-	public function_3dfe80
-	public function_3dfe90
+	public checksum_exits_3dfe80
+	public checksum_add_3dfe90
 
 ; exits that a short conditional jump of the function below cannot reach
-function_3dfe80	proc near
+checksum_exits_3dfe80	proc near
 to_rest::
 	jmp near ptr rest
 to_fold::
@@ -27,9 +28,9 @@ to_fold::
 to_carry::
 	jmp near ptr carry
 	align 16
-function_3dfe80	endp
+checksum_exits_3dfe80	endp
 
-function_3dfe90	proc near
+checksum_add_3dfe90	proc near
 	push ebx
 	push esi
 	mov ecx, [esp + 20]               ; size
@@ -166,6 +167,6 @@ entries	dd 0
 	dd add_13
 	dd add_14
 	dd add_15
-function_3dfe90	endp
+checksum_add_3dfe90	endp
 _TEXT	ends
 	end

@@ -212,7 +212,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	if (function_3cfd65(body->online_id, 0) != 6)
+	if (network_poll_logon(body->online_id, 0) != 6)
 	{
 		result = E_FAIL;
 		goto done;
@@ -306,7 +306,7 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (function_3cfd65(body->online_id, 0) != 6)
+		if (network_poll_logon(body->online_id, 0) != 6)
 		{
 			result = E_FAIL;
 			goto done;
@@ -356,7 +356,7 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (function_3cfd65(body->online_id, 0) != 6)
+		if (network_poll_logon(body->online_id, 0) != 6)
 		{
 			result = E_FAIL;
 			goto done;
@@ -413,7 +413,7 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (function_3cfd65(body->online_id, 0) != 6)
+		if (network_poll_logon(body->online_id, 0) != 6)
 		{
 			result = E_FAIL;
 			goto done;
@@ -471,7 +471,7 @@ no_memory:
 		task->close = &c_client::teams_request_free_body;
 		task->tag = 0x808b;
 		body = (s_team_body *)task->body;
-		if (function_3cfd65(body->online_id, 0) != 6)
+		if (network_poll_logon(body->online_id, 0) != 6)
 		{
 			result = E_FAIL;
 			goto done;
@@ -522,7 +522,7 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (function_3cfd65(body->online_id, 0) != 6)
+		if (network_poll_logon(body->online_id, 0) != 6)
 		{
 			result = E_FAIL;
 			goto done;
