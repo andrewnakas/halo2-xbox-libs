@@ -693,3 +693,20 @@
   written out counts more for `i` than `next = t[k] + i` (34f113).
 - `push edi; lea eax,[x]; push eax; ..; push eax` for one address passed twice, ours with the `lea` first = the two arguments are different things, a pointer set before the `switch` and the address written out (34dc2e).
 - One of many equal blocks kept at the wrong place in a long if/else tree: give each block in turn a `goto done;` by script (label right behind the tree) and take out what is not needed; three were enough for 34434a (57 rows, about 40 variants).
+- The function's exit stands in the MIDDLE behind `mov eax,[error]`, every later path ends in `xor eax,eax; jmp <exit>` or `mov eax,esi; jmp <exit>` = `error = 0` at the top and on the path that recovers, `if (error == 0) { ..; return 0; } done: return error;`,
+  the exit in the middle leaves by `goto done`, all others by `return` (330df2: only this one of 128 mixtures).
+- In a function with `__try` every assignment to a NAMED local inside it is stored to its slot at once, and nothing is scheduled: the listing shows all locals of the source and their order. A value in a register that is never stored is no variable
+  but a `?:`, a common subexpression or a macro argument (2d4fff; it also proves the bodies of macros used elsewhere).
+- `[a + n + K]` written with a variable whose value is known (`if (n != 16) return;`) is not shared with `[a + K']` although both come out the same, the literal is: retail addresses right but the registers of a copy in front of them wrong = write the variable, in the
+  same order everywhere, and no pointer for the end (330659: `data->directory[name_length + directory_length]`, as in its sibling 330c15; about 60000 spellings with literals and pointers gave 3 rows). Read the matched sibling function first.
+- A value loaded into a variable and stored some statements later (`size = p->size; ..; q->previous_size = size;`) counts as one more value in its block and raises the priority of everything else used there: 2d3d1d, 17 rows to 0, while no order of `q->previous_size = p->size;` did it.
+  Priority of a value = sum over the blocks of (cost of its uses there) x (number of different values used in the block), minus that number where it only lives; `./xl trace FILE VA --split -v` prints every term.
+- /O2: the ORDER of the parameters of a `static` function whose arguments travel in registers changes the registers of its CALLERS (its own bytes stay the same): the argument evaluated first keeps the other one from a register.
+  Try all orders by script, definition and calls together (3e97e0 with `flags` in front of `converter`: 3e9c70 from 87 wrong rows to 53, its whole first half at once).
+- /O2: the head of a loop is padded to 16 only when at most 8 bytes are missing (from 6 on with a `jmp` over them). Padding that retail has and ours lacks, or the other way round, is a difference in length further up, not in the loop (3ebe60).
+- /O2: `xor ecx,ecx; mov cl,bl; .. dec ecx; shl edx,cl` where ours has `mov cl,bl; dec cl` or shares a `movzx` with a later loop = the count of the shift is another conversion of the byte: `1 << ((s8)total - 1)` for a value known to be small (3ebe60).
+- /O2: `lea eax,[block+8]` and `mov [slot],ecx` in front of a loop in the other order = the second pointer is set at the top of the function, not in front of the loop (3eb6d0).
+- /O2: two uses of `height * 2` are reassociated in a product, `mask * (height * 2) / 16`; with `height << 1` they are not (3e0af0).
+- Colouring order as `./xl trace -v` shows it: a value's priority grows in each block by (cost of its references there) * (number of values referenced in that block). An extra named value in a block (`u32 next = *from++; bits = next >> 1; value = next & 1;`)
+  therefore lifts all values used there (3ebe60, 3e6ae0).
+- Variants of a function that calls a large `static` function of the same file: replace the callee by a stub of a few lines that gets the same arguments in the same registers, find the caller's form with it, then put the real one back (3e89b0: ten times as many variants a second).

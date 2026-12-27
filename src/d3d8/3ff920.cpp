@@ -7,7 +7,7 @@ push_dword *__stdcall function_3f6b70(push_dword *push, const dword *program, dw
 void __stdcall function_3fcfe0(float *vector);
 float __stdcall function_3fcf80(float value);
 void __stdcall function_3fd020(float *result, const float *vector, float w, const float *matrix);
-dword __stdcall function_3fd180(const float *matrix, float *result, dword normalize);
+dword __stdcall function_3fd180(float *result, const float *matrix, dword normalize);
 void __stdcall function_3fd6b0(float power, float *a, float *b);
 
 // point size and its attenuation
@@ -118,11 +118,11 @@ void __stdcall function_3ffa80(s_device *device)
 		programs = device->field_790;
 		if (device->field_78c != 0)
 		{
-			dword wanted = programs;
-			programs = fitting_program(wanted >> 15 & 0x1f, device->field_c[3]);
-			programs = programs << 5 | fitting_program(wanted >> 10 & 0x1f, device->field_c[2]);
-			programs = programs << 5 | fitting_program(wanted >> 5 & 0x1f, device->field_c[1]);
-			programs = programs << 5 | fitting_program(wanted & 0x1f, device->field_c[0]);
+			dword fitted = fitting_program(programs >> 15 & 0x1f, device->field_c[3]);
+			fitted = fitted << 5 | fitting_program(programs >> 10 & 0x1f, device->field_c[2]);
+			fitted = fitted << 5 | fitting_program(programs >> 5 & 0x1f, device->field_c[1]);
+			fitted = fitted << 5 | fitting_program(programs & 0x1f, device->field_c[0]);
+			programs = fitted;
 		}
 	}
 	push_dword *push = begin_push(device);
@@ -588,7 +588,7 @@ __forceinline push_dword *push_matrix(push_dword *push, dword method, const floa
 // the inverse of a matrix for the normals
 __forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix, float *inverse)
 {
-	function_3fd180(matrix, inverse, data_4076d0 == 0);
+	function_3fd180(inverse, matrix, data_4076d0 == 0);
 	push[0] = method;
 	memcpy((dword *)push + 1, inverse, 48);
 	return push + 13;
@@ -609,18 +609,19 @@ void __stdcall function_400d90(dword changed, s_device *device)
 	{
 		function_3fd080(m.all.m, m.model.m, device->matrix_980);
 		push = push_matrix(push, 0x400680, m.all.m);
-		device->put = push;
-		return;
 	}
-	device->put = push_matrix(push, 0x400680, device->matrix_980);
-	push_dword *start = begin_push(device);
-	push = start;
-	for (dword method = 0x4004c0; method < 0x400580; method += 0x40)
+	else
 	{
-		function_3fd080(m.world.m, (const float *)((byte *)device + method - 0x3ff6a0), device->matrices[0]);
-		push = push_matrix(push, method, m.world.m);
-		if (device->field_950 != 0 || data_407498[102] != 0)
-			push = push_inverse(push, method - 0xfff00, m.world.m, m.inverse.m);
+		device->put = push_matrix(push, 0x400680, device->matrix_980);
+		push_dword *start = begin_push(device);
+		push = start;
+		for (dword i = 1; i < 4; i++)
+		{
+			function_3fd080(m.world.m, device->matrices[6 + i], device->matrices[0]);
+			push = push_matrix(push, 0x400480 + i * 64, m.world.m);
+			if (device->field_950 != 0 || data_407498[102] != 0)
+				push = push_inverse(push, 0x300580 + i * 64, m.world.m, m.inverse.m);
+		}
 	}
 	device->put = push;
 }

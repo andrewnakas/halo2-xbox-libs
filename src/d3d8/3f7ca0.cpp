@@ -200,8 +200,10 @@ void __stdcall function_3f8100(void *data)
 			surface = device->front_buffer;
 		dword left = larger(viewport->x, 0);
 		dword top = larger(viewport->y, 0);
-		dword right = viewport->x + viewport->width < surface->width() ? viewport->x + viewport->width : surface->width();
-		dword bottom = viewport->y + viewport->height < surface->height() ? viewport->y + viewport->height : surface->height();
+		dword w = viewport->x + viewport->width < surface->width() ? viewport->x + viewport->width : surface->width();
+		dword right = w;
+		dword h = viewport->y + viewport->height < surface->height() ? viewport->y + viewport->height : surface->height();
+		dword bottom = h;
 		dword most = device->field_954;
 		if ((dword)function_3fcf00((float)right * device->field_95c + 0.5f) > most)
 			right = function_3fcf00((float)most / device->field_95c);
@@ -400,14 +402,15 @@ several:
 	push = start + 5;
 	for (dword i = 0; i < count; i++)
 	{
-		float low = (float)rectangles[i].left * scale_x;
-		float high = (float)rectangles[i].right * scale_x;
-		dword last = function_3fcf00(high + 0.5f) - 1;
-		push_1(push, 0x402c0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
-		low = (float)rectangles[i].top * scale_y;
-		high = (float)rectangles[i].bottom * scale_y;
-		last = function_3fcf00(high + 0.5f) - 1;
-		push_1(push + 2, 0x402e0 + i * 4, last << 16 | function_3fcf00(low + 0.5f));
+		const s_rectangle &r = (*(const s_rectangle *)((const byte *)rectangles + ((byte *)push - (byte *)start) - 0x14));
+		float low = (float)r.left * scale_x;
+		float high = (float)r.right * scale_x;
+		dword last = function_3fcf00(high + 0.5f);
+		push_1(&push[0], 0x402c0 + i * 4, function_3fcf00(low + 0.5f) | (last - 1) << 16);
+		low = (float)r.top * scale_y;
+		high = (float)r.bottom * scale_y;
+		last = function_3fcf00(high + 0.5f);
+		push_1(&push[2], 0x402e0 + i * 4, function_3fcf00(low + 0.5f) | (last - 1) << 16);
 		push += 4;
 	}
 done:

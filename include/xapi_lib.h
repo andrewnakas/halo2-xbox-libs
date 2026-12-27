@@ -195,7 +195,7 @@ struct s_heap_extra                          // what the last unit of a block wi
 {
 	WORD unknown_0;
 	WORD tag;
-	DWORD settable;                          // 0x4
+	DWORD carried_value;                     // 0x4: goes along when the block moves
 	DWORD unknown_8[2];
 };
 

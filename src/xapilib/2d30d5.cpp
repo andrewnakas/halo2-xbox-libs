@@ -320,17 +320,6 @@ NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 		InsertTailList(place, &(block)->free) \
 	}
 
-__forceinline void copy_smaller(void *to, const void *from, SIZE_T count, SIZE_T limit)
-{
-	if (count >= limit)
-		count = limit;
-	memmove(to, from, count);
-}
-__forceinline void copy_smaller2(void *to, const void *from, SIZE_T count, SIZE_T limit)
-{
-	memmove(to, from, count < limit ? count : limit);
-}
-
 s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed)
 {
 	s_heap_block *other;
@@ -471,6 +460,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	SIZE_T free_units, old_bytes;
 	s_heap_block *rest, *next;
 	BYTE block_flags, next_flags;
+	DWORD new_size;
 
 	if (units > heap->direct_threshold)
 		return FALSE;
@@ -512,10 +502,11 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		units += free_units;
 		free_units = 0;
 	}
+	new_size = (WORD)units;
 	if (block_flags & BLOCK_EXTRA)
 		*(block + units - 1) = *(block + block->size - 1);
-	block->size = (WORD)units;
 	block->unused_bytes = (BYTE)((units << 4) - bytes);
+	block->size = (WORD)new_size;
 	if (free_units == 0)
 	{
 		block->flags |= next_flags & BLOCK_LAST;
@@ -526,8 +517,8 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	}
 	else
 	{
-		rest = block + units;
-		rest->previous_size = (WORD)units;
+		rest = block + new_size;
+		rest->previous_size = (WORD)new_size;
 		rest->segment = block->segment;
 		if (next_flags & BLOCK_LAST)
 		{

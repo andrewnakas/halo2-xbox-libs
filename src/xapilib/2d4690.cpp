@@ -137,17 +137,6 @@ extern "C"
 		InsertTailList(place, &(block)->free) \
 	}
 
-__forceinline void copy_smaller(void *to, const void *from, SIZE_T count, SIZE_T limit)
-{
-	if (count >= limit)
-		count = limit;
-	memmove(to, from, count);
-}
-__forceinline void copy_smaller2(void *to, const void *from, SIZE_T count, SIZE_T limit)
-{
-	memmove(to, from, count < limit ? count : limit);
-}
-
 __forceinline void notify_monitor(DWORD code, void *memory, SIZE_T size)
 {
 	s_heap_notify notify;
@@ -622,7 +611,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 								if (block->flags & BLOCK_EXTRA)
 								{
 									old_extra = (s_heap_extra *)RtlpGetExtraStuffPointer(block);
-									new_extra->settable = old_extra->settable;
+									new_extra->carried_value = old_extra->carried_value;
 								}
 								else
 									memset(new_extra, 0, sizeof(*new_extra));
