@@ -1,4 +1,7 @@
-// Online library: the server that a name stands for: from a file with earlier answers, or from the server for names.
+// Online library: which server has a stored file. The host in the file's name, such as title.4d530064, stands for a server; the answer
+// comes from a cache file with earlier answers (records s_name_record), or from the service for names.
+// Begin with storage_lookup_start; storage_lookup_run then goes from state to state, and storage_get_server (storage_names.cpp) takes the
+// result.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -12,25 +15,25 @@ extern "C"
 #define TAG_LOOKUP 0x50
 
 // s_lookup_task.state
-#define LOOKUP_OPEN_CACHE 0
+#define LOOKUP_OPEN_CACHE 0              // waits until the file is open
 #define LOOKUP_SEARCH_CACHE 1
-#define LOOKUP_ASK 2
+#define LOOKUP_ASK 2                     // sends the name to the server
 #define LOOKUP_WAIT_ANSWER 3
-#define LOOKUP_STORE 4
+#define LOOKUP_STORE 4                   // puts the answer into the file
 #define LOOKUP_WAIT_STORE 5
-#define LOOKUP_SAVE_CACHE 6
+#define LOOKUP_SAVE_CACHE 6              // writes the file and closes it
 #define LOOKUP_WAIT_SAVE 7
 #define LOOKUP_FAILED 8
-#define LOOKUP_DONE 9
+#define LOOKUP_DONE 9                    // the server is known: record.server
 
 #define CACHE_SERVER_NAMES 10            // kind of cache file
 
-extern const char *g_online_storage_lookup_headers;
+extern const char *g_online_storage_lookup_headers;    // more lines for the head of the request: none
 extern dword g_online_storage_lookup_headers_size;
 
 void __stdcall network_close_channel(dword address);
 
-// Ends a look-up and frees it.
+// Clean-up: ends a look-up with its request, closes the cache file and frees it all.
 // @retail 0x3c8489
 void c_client::storage_lookup_close(s_lookup_task *task)
 {
@@ -56,7 +59,7 @@ void c_client::storage_lookup_close(s_lookup_task *task)
 		memory_free(task, TAG_LOOKUP);
 }
 
-// The server that was found.
+// The server that was found. Else the error, E_FAIL as long as the look-up runs, and nothing is copied.
 // @retail 0x3c850a
 HRESULT c_client::storage_lookup_get_result(s_lookup_task *task, s_server_address *out)
 {
@@ -67,7 +70,8 @@ HRESULT c_client::storage_lookup_get_result(s_lookup_task *task, s_server_addres
 	return task->result;
 }
 
-// is the first name the beginning of the second one, up to a point
+// Compares for the cache file: true if the stored name `b` is the beginning of the wanted name `a`, up to its end or a point; upper and lower
+// case are the same.
 // @retail 0x3c8536
 long __stdcall online_storage_lookup_fits(const void *a, const void *b)
 {
@@ -85,7 +89,8 @@ long __stdcall online_storage_lookup_fits(const void *a, const void *b)
 	return 1;
 }
 
-// the server part of a name: between the second and the third slash
+// Copies the server part of a name: between the second and the third slash. `out` gets no zero behind it and must be cleared before; its
+// size is not checked.
 // @retail 0x3c85a0
 void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 {
@@ -94,8 +99,9 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 	wcsncpy(out, start, end - start);
 }
 
-// Looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the
-// server and stores the answer.
+// Run: looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server
+// and stores the answer. At the end LOOKUP_FOUND, also when only the storing has failed. An error if the file cannot be opened or
+// searched, or if the server does not answer; it is returned again with each further call.
 // @retail 0x3c85d2
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {
@@ -114,7 +120,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		}
 		task->state = LOOKUP_SEARCH_CACHE;
 		result = 0;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		goto done;
 	case LOOKUP_SEARCH_CACHE:
 		{
@@ -122,11 +128,11 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			s_time now;
 			long expired;
 			memset(&best, 0, sizeof(best));
-			function_3303f3(&now);
+			get_system_time_3303f3(&now);
 			expired = 0;
 			cache_set_compare(task->cache, online_storage_lookup_fits);
 			task->query.key = task->record.name;
-			wcscpy(task->record.name, task->name);
+			wcscpy(task->record.name, task->name);          // each search overwrites the key with the record it has found
 			result = cache_find(task->cache, &task->query);
 			if (FAILED(result))
 			{
@@ -156,8 +162,10 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			{
 				task->state = LOOKUP_SAVE_CACHE;
 				result = 0;
-				function_2d61cb(task->event);
-				memcpy(&task->record.server, &best.server, sizeof(best));     // too much: it runs over task->name up to its end
+				SetEvent(task->event);
+				// as in the original too much is copied: it runs over task->name up to its end, so that the search for old records below
+				// has no proper name
+				memcpy(&task->record.server, &best.server, sizeof(best));
 			}
 			else
 			{
@@ -170,9 +178,9 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				}
 				task->state = LOOKUP_ASK;
 				result = 0;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 			}
-			if (expired)
+			if (expired)                            // removes the records whose time is over
 			{
 				memset(&best, 0, sizeof(best));
 				cache_set_compare(task->cache, online_storage_lookup_fits);
@@ -181,6 +189,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				result = cache_find(task->cache, &task->query);
 				while (SUCCEEDED(result) && task->query.found)
 				{
+					// the record that was found is in `best`; this looks at the one of the search before, as in the original
 					if (CompareFileTime(&task->record.expires, &now) < 0)
 						cache_remove(task->cache, &task->query);
 					wcscpy(best.name, task->name);
@@ -191,11 +200,11 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		break;
 	case LOOKUP_ASK:
 		text_to_utf8(&task->length, (byte *)task->text, task->name);
-		result = web_request_init(SERVICE_FILE_NAMES, 0, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + 2, 60000, task->event, task->request, 0, 0);
+		result = web_request_init(SERVICE_FILE_NAMES, 0, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + sizeof(task->length), LONG_TIMEOUT, task->event, task->request, 0, 0);
 		if (FAILED(result))
 		{
 			task->result = result;
-			task->state = LOOKUP_FAILED;
+			task->state = LOOKUP_FAILED;         // without effect, as in the original: the next line sets another one
 		}
 		task->state = LOOKUP_WAIT_ANSWER;
 		break;
@@ -217,7 +226,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			{
 				task->state = LOOKUP_STORE;
 				result = 0;
-				function_2d61cb(task->event);
+				SetEvent(task->event);
 				goto done;
 			}
 			else
@@ -230,7 +239,8 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		break;
 	case LOOKUP_STORE:
 		{
-			if (MultiByteToWideChar(CP_UTF8, 0, task->answer.name, task->answer.name_length, task->record.name, 63) == 0 && task->answer.name_length != 0)
+			// the name in the answer may be shorter than what was asked for; it is stored for all names that begin with it
+			if (MultiByteToWideChar(CP_UTF8, 0, task->answer.name, task->answer.name_length, task->record.name, sizeof(task->record.name) / 2 - 1) == 0 && task->answer.name_length != 0)
 			{
 				task->result = LOOKUP_FOUND;
 				task->state = LOOKUP_DONE;
@@ -261,7 +271,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		}
 		task->state = LOOKUP_SAVE_CACHE;
 		result = 0;
-		function_2d61cb(task->event);
+		SetEvent(task->event);
 		goto done;
 	case LOOKUP_SAVE_CACHE:
 		if (FAILED(cache_save_and_close(task->cache, task->cache_task)))
@@ -299,8 +309,8 @@ done:
 	return result;
 }
 
-// Turns the address of a server into one that the network can use for the storage service, and keeps it. An earlier one is
-// given up.
+// Turns the address of a server into one that the network can use for the storage service, and keeps it. If it is another one than
+// before, the connection to the earlier one is closed. The error of the network if the address cannot be used.
 // @retail 0x3c8a68
 HRESULT c_client::storage_open_server(dword address, dword *out)
 {
@@ -318,7 +328,9 @@ HRESULT c_client::storage_open_server(dword address, dword *out)
 	return result;
 }
 
-// Starts to look for the server of a path, with or without the file of earlier answers.
+// Starts to look for the server of a stored file, with or without the cache file; if that cannot be opened the server is asked at once.
+// `pooled`: the memory is from the heap of the library itself. E_OUTOFMEMORY if there is none; if only the request fails, a task that is
+// not pooled is not freed, as in the original.
 // @retail 0x3c8ab3
 HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long pooled, void *event, s_lookup_task **out)
 {
@@ -349,7 +361,7 @@ HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long po
 		task->cache_task = 0;
 	}
 	task->request_pooled = pooled;
-	task->request = (s_request *)allocate(pooled, 0x150, TAG_LOOKUP);
+	task->request = (s_request *)allocate(pooled, sizeof(s_request), TAG_LOOKUP);
 	if (task->request == 0)
 	{
 		result = E_OUTOFMEMORY;

@@ -1,12 +1,26 @@
-// The cache files on the disk (cache_file.cpp, cache_tasks.cpp). A file holds the records of one kind: a head, up to one entry kept
-// apart as the latest, a table of keys with their ages, and the data behind it. It is made of blocks of 512 bytes, 500 of them
-// content and the rest a signature. A cache object reads and writes its file with asynchronous transfers; a task per operation
-// drives them.
+// The cache files on the disk (cache_file.cpp, cache_tasks.cpp): the library keeps old tickets, lists of friends and answers of servers in
+// them. Begin with the methods cache_... of the client in cache_tasks.cpp: cache_open, then cache_find and cache_read, or cache_store, at
+// the end cache_save_and_close.
+//
+// There is one file for each kind of record (g_online_cache_kinds; the kinds are named at c_client::caches). It holds a head, up to one
+// entry that is kept apart as the latest, a table of keys with their ages, and the data behind it. An entry is
+//   in the table        a mark (1 byte), the age (4), the key
+//   the latest          a mark, the number of the entry in the table (4), the key, the data, the mark again
+//   in the data         a mark, the data, the mark again; a record begins on a block of its own
+// The mark changes with each writing. If the marks of one record are not the same, the writing was interrupted, and the record counts as
+// damaged. '*' marks an entry that is not used.
+//
+// The file is made of blocks of 512 bytes: 500 of content and 12 of a signature. "Content" in the comments counts without the
+// signatures.
+//
+// Head, latest entry and table are always in memory (c_cache::blocks), the data are not. Only one task at a time may use a file: while
+// c_cache::busy is set, the methods return E_FAIL.
 #pragma once
 #include "xonline_lib.h"
 // @symbol ??0c_range@@QAE@ABU0@@Z 0x3becaf
 // @symbol ??4c_range@@QAEAAU0@ABU0@@Z 0x3becda
 // @symbol ?run_format@c_cache_task@@QAEJXZ 0x3bf751
+// The linker of the original has made one function of run_format and run_save, because their code is the same. run_save has the source.
 
 // Results
 #define ERROR_ALREADY_EXISTS 0xb7
@@ -16,7 +30,12 @@
 #define CONTENT 500                // of a block, the signature follows
 #define BUFFER_BLOCKS 4            // as many go through the buffer of the cache at once
 
-// States of a task
+// The mark of an entry, and what stands around key and data
+#define EMPTY '*'                 // the mark of an entry that is not used
+#define KEY_AT 5                  // in an entry: before the key stand the mark and the age (for the latest: the number of the entry)
+#define LATEST_EXTRA 6            // the same, and the second mark at the end
+
+// c_cache_task.state. 0 = not begun; what the other tasks wait for is a transfer, what TASK_STORE waits for is another task
 #define STATE_DONE 1
 #define STATE_READING 2
 #define STATE_WRITING 3
@@ -36,31 +55,31 @@ struct s_cache_kind               // what the files of one kind look like
 	word latest;                  // 0x2: 1 when the latest entry is kept in the first blocks, too
 	word key_size;                // 0x4
 	word compared;                // 0x6: the part of the key that must agree
-	word data_size;               // 0x8
+	word data_size;               // 0x8: 0 = the records have no data
 };
 
-struct s_cache_head               // at the start of the first block
+struct s_cache_head               // at the start of the first block; must agree with the kind
 {
 	dword entries;
 	dword latest;
 	dword key_size;               // 0x8
 	dword compared;               // 0xc
 	dword data_size;              // 0x10
-	dword next_age;               // 0x14
+	dword next_age;               // 0x14: for the next entry that is written; the smallest age is the oldest
 };
 
 struct c_range                    // 0x18 bytes: a piece of the content of a file
 {
-	dword index;
-	dword size;
+	dword index;                  // of the entry that it belongs to
+	dword size;                   // 0x4: bytes of content
 	dword first_block;            // 0x8
-	dword first_offset;           // 0xc
+	dword first_offset;           // 0xc: in the first block
 	dword last_block;             // 0x10
-	dword last_offset;            // 0x14
+	dword last_offset;            // 0x14: of the last byte that belongs to it
 
 	c_range() : index(0), size(0), first_block(0), first_offset(0), last_block(0), last_offset(0) {}
 	c_range(const c_range &other);
-	__forceinline void set(dword start, dword size, dword index)
+	__forceinline void set(dword start, dword size, dword index)     // start: in the content of the file
 	{
 		dword end = start + size - 1;
 		first_block = start / CONTENT;
@@ -77,7 +96,7 @@ struct c_range                    // 0x18 bytes: a piece of the content of a fil
 	void keep_blocks(dword blocks);
 };
 
-struct c_cache_task               // 0x38 bytes
+struct c_cache_task               // 0x38 bytes: an operation on a cache file. start_... begins it, run_... is its run
 {
 	HRESULT (c_client::*run)(c_cache_task *);
 	void (c_client::*cleanup)(c_cache_task *);
@@ -85,10 +104,10 @@ struct c_cache_task               // 0x38 bytes
 	dword kind;                   // 0xc: TASK_...
 	struct c_cache *cache;        // 0x10
 	long state;                   // 0x14: 0 not begun, else STATE_...
-	s_transfer *transfer;         // 0x18
-	s_query *query;               // 0x1c
+	s_transfer *transfer;         // 0x18: what the task waits for; of TASK_STORE the task for the part, 0 = nothing
+	s_query *query;               // 0x1c: of TASK_READ
 	void *key;                    // 0x20
-	void *data;                   // 0x24
+	void *data;                   // 0x24: while they are written: what comes next
 	long save;                    // 0x28: 0 = the record stays in memory until the next TASK_SAVE
 	HRESULT result;               // 0x2c
 	c_client *client;             // 0x30
@@ -125,13 +144,13 @@ struct c_cache                    // 0x8c8 bytes
 {
 	dword kind;
 	void *file;                   // 0x4
-	long busy;                    // 0x8
+	long busy;                    // 0x8: a task uses the file
 	byte *blocks;                 // 0xc: the head and the table in memory
-	dword block_count;            // 0x10
-	s_cache_head *head;           // 0x14
-	dword table;                  // 0x18: where the table of keys starts
-	dword contents;               // 0x1c: where the data start
-	long (__stdcall *compare)(const void *, const void *); // 0x20
+	dword block_count;            // 0x10: of them
+	s_cache_head *head;           // 0x14: is the same address as blocks
+	dword table;                  // 0x18: where the table of keys starts, in the content
+	dword contents;               // 0x1c: where the data start, in the content
+	long (__stdcall *compare)(const void *, const void *); // 0x20: not 0 if two keys are the same; without it the first bytes have to agree
 	byte buffer[BUFFER_BLOCKS * BLOCK]; // 0x24
 	c_range range;                // 0x824: of the entry or its data; what is still to be written begins at first_block
 	byte mark;                    // 0x83c: stands before and behind a record, a new one for each writing
@@ -142,7 +161,7 @@ struct c_cache                    // 0x8c8 bytes
 	c_cache_task task;            // 0x880: for the parts of TASK_STORE
 	void *event;                  // 0x8b8: is set when a transfer ends
 	c_client *client;             // 0x8bc
-	long pooled;                  // 0x8c0
+	long pooled;                  // 0x8c0: from the heap of the client
 	c_cache_task *open_task;      // 0x8c4
 
 	void close();
@@ -176,7 +195,7 @@ struct c_cache                    // 0x8c8 bytes
 	void set_latest(const void *key, const void *data);
 	void remove_entry();
 	HRESULT set_file_size();
-	__forceinline long next_part()
+	__forceinline long next_part()     // goes on to the next blocks of the data; 0 if the last ones were at work
 	{
 		if (range.last_block - range.first_block < BUFFER_BLOCKS)
 			return 0;
@@ -195,12 +214,20 @@ extern const s_cache_kind g_online_cache_kinds[13];
 
 void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
 
+// 1 if the signature of a block is right: the first 12 bytes of an HMAC with the key of this console, so that no other can write the file
+__forceinline long is_signed(const byte *data, dword index)
+{
+	byte digest[20];
+	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + index * BLOCK, CONTENT, 0, 0, digest);
+	return memcmp(digest, data + index * BLOCK + CONTENT, BLOCK - CONTENT) == 0;
+}
+
 __forceinline HRESULT c_client::write(s_transfer *transfer)
 {
 	return file_transfer_start(transfer, 0);
 }
 
-// signs the first blocks and writes them
+// signs the first blocks in memory and starts to write them
 __forceinline HRESULT c_cache::write_blocks(dword count, s_transfer *transfer)
 {
 	s_large position;
@@ -211,6 +238,7 @@ __forceinline HRESULT c_cache::write_blocks(dword count, s_transfer *transfer)
 	return client->write(transfer);
 }
 
+// starts to read head, latest entry and table
 __forceinline HRESULT c_cache::read_head(s_transfer *transfer)
 {
 	client->file_transfer_init(file, blocks, block_count * BLOCK, at_position(0), event, transfer);

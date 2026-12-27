@@ -1,4 +1,7 @@
-// Online library: tickets: times, names, checksums, encryption, coding of the messages, and the items of a request that prove who asks.
+// Online library: tickets, the helpers of kerberos_requests.cpp, which is the place to begin: times, names, checksums, encryption, coding
+// of the messages, and the items of a request that prove who asks. Unless a sentence says otherwise a function returns 0 if all went well
+// and NOT_BUILT or KRB_ERR_GENERIC if there is no memory in the arena or a message cannot be coded.
+// The functions that add an item put it in front of the list, and leave the list alone if they fail.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -8,31 +11,19 @@ extern "C"
 	int __cdecl toupper(int);
 }
 
-// Results; 0 = good
-#define MESSAGE_INCOMPLETE 0x80000001
-
-// Kerberos (RFC 1510 and 4757)
-#define CHECKSUM_MD5 7
-
-// What a piece of encrypted data is for; goes into its key
-#define USE_TIME 1
-
-// Items that go with a request or an answer (PA-DATA)
-#define ITEM_TIME 2
-#define ITEM_PREVIOUS_TICKET 0x82
-#define ITEM_WISH 0x83
-#define ITEM_KEY_PROOF 0xcc
-#define ITEM_ERROR_DATA 0xcd
-
-// Which optional parts a record has (flags)
-#define STAMP_HAS_MICROSECONDS 0x80
-#define WISH_HAS_LIST 0x80
+#define MESSAGE_INCOMPLETE 0x80000001      // result of kerberos_decode
+#define MD5_BLOCK 64                       // bytes; a longer key is cut
+#define MD5_SIZE 16                        // bytes of a digest, and of the keys made of it
+#define RC4_STATE 260                      // bytes
+#define KEY_PROOF_SIZE 0x30                // bytes: 8 for the time, 20 for the digest of the name, 20 for that of the time
+#define LAST_YEAR 2037                     // for times in messages
 
 struct s_stamp { word flags; s_asn1_time time; long microseconds; }; // s_time_stamp; the code writes its first member as a word
 
-extern int64 g_online_last_time;              // the last time that was handed out
-extern dword g_online_time_step;              // and what is added while the clock stands still
+extern int64 g_online_last_time;              // the last time of the clock
+extern dword g_online_time_step;              // what is added while the clock stands still, in 100 ns
 
+// true for a time with nothing in it, and for the start of 1970: both stand for no time
 __forceinline long is_unset(const s_asn1_time *time)
 {
 	s_asn1_time zero;
@@ -48,7 +39,7 @@ __forceinline long is_unset(const s_asn1_time *time)
 	return 0;
 }
 
-struct s_wish                     // a yes or no, with a yes a list of numbers
+struct s_wish                     // s_item_131, a yes or no, with a yes a list of numbers; its first member is written as a word, too
 {
 	word flags;
 	byte yes;                     // 0x2
@@ -68,7 +59,8 @@ s_typed_bytes *__stdcall kerberos_find_item(dword type, s_typed_bytes_list *list
 	return list != 0 ? &list->value : 0;
 }
 
-// A time from a message as system time; 0 for an empty one or the start of 1970.
+// A time from a message as system time, in 100 ns since 1601; 0 for an empty one or the start of 1970. A time that does not exist, such as
+// a month 13, is not noticed.
 // @retail 0x3c257a
 void __stdcall kerberos_time_to_system(int64 *out, const s_asn1_time *time, long microseconds)
 {
@@ -90,7 +82,7 @@ void __stdcall kerberos_time_to_system(int64 *out, const s_asn1_time *time, long
 	}
 }
 
-// The way back; 0 becomes the start of 1970, years behind 2037 become 2037.
+// The way back; 0 becomes the start of 1970, years behind 2037 become 2037. The parts of a second go to `microseconds` if that is not 0.
 // @retail 0x3c262e
 void __stdcall kerberos_time_from_system(s_asn1_time *out, long *microseconds, const int64 *time)
 {
@@ -107,8 +99,8 @@ void __stdcall kerberos_time_from_system(s_asn1_time *out, long *microseconds, c
 	{
 		TIME_FIELDS fields;
 		RtlTimeToTimeFields((LARGE_INTEGER *)time, &fields);
-		if (fields.Year > 2037)
-			out->year = 2037;
+		if (fields.Year > LAST_YEAR)
+			out->year = LAST_YEAR;
 		else
 			out->year = fields.Year;
 		out->month = (byte)fields.Month;
@@ -124,7 +116,7 @@ void __stdcall kerberos_time_from_system(s_asn1_time *out, long *microseconds, c
 	out->utc = 1;
 }
 
-// Closes an encoder or a decoder.
+// Closes an encoder or a decoder; the other one is 0.
 // @retail 0x3c26dd
 void __stdcall kerberos_end_coding(s_encoder *encoder, s_decoder *decoder)
 {
@@ -146,11 +138,12 @@ dword __stdcall kerberos_swap_bytes(dword value)
 	return out.whole;
 }
 
-// The time. If the clock still stands as at the last call a few microseconds are added, so that no two calls get the same.
+// The time of now. If the clock still stands as at the last call, one microsecond more is added at each call, so that no two calls get the
+// same.
 // @retail 0x3c2722
 void __stdcall kerberos_get_new_time(int64 *out)
 {
-	function_3303f3(out);
+	get_system_time_3303f3(out);
 	int64 time = *out;
 	if (time == g_online_last_time)
 	{
@@ -164,14 +157,15 @@ void __stdcall kerberos_get_new_time(int64 *out)
 	}
 }
 
-// Sets the clock of the console.
+// Sets the clock of the console, to a time that a server has told.
 // @retail 0x3c276c
 void __stdcall kerberos_set_clock(int64 time)
 {
 	NtSetSystemTime((LARGE_INTEGER *)&time, 0);
 }
 
-// A name as text: the number of its kind and its parts, each with a zero behind it, and one more zero at the end.
+// A name as text: the number of its kind and its parts, each with a zero behind it, and one more zero at the end. `size` is the room in
+// `out`; fails if that is not enough.
 // @retail 0x3c277c
 long __stdcall kerberos_name_to_text(const s_principal *name, dword size, char *out)
 {
@@ -181,7 +175,7 @@ long __stdcall kerberos_name_to_text(const s_principal *name, dword size, char *
 	else
 	{
 		char *text = out + strlen(out) + 1;
-		out += size;
+		out += size;                       // now the end of the room
 		for (s_string_list *part = name->names; part != 0; part = part->next)
 		{
 			dword length = strlen(part->value) + 1;
@@ -199,21 +193,21 @@ done:
 	return result;
 }
 
-// Checksum with a key (HMAC with MD5) over up to two blocks.
+// Checksum with a key (HMAC with MD5) over up to two blocks of data; a size of 0 leaves one out. `digest` gets 16 bytes. Always returns 1.
 // @retail 0x3c2813
 byte __stdcall kerberos_hmac_md5(const void *key, dword key_size, const void *first, dword first_size, const void *second, dword second_size, void *digest)
 {
 	s_md5 context;
-	byte inner[64];
-	byte outer[64];
-	byte last[80];
-	if (key_size > 64)
-		key_size = 64;
+	byte inner[MD5_BLOCK];
+	byte outer[MD5_BLOCK];
+	byte last[MD5_BLOCK + MD5_SIZE];
+	if (key_size > MD5_BLOCK)
+		key_size = MD5_BLOCK;
 	memset(inner, 0, sizeof(inner));
 	memcpy(inner, key, key_size);
 	memset(outer, 0, sizeof(outer));
 	memcpy(outer, key, key_size);
-	for (dword i = 0; i < 64; i += 4)
+	for (dword i = 0; i < MD5_BLOCK; i += 4)
 	{
 		*(dword *)(inner + i) ^= 0x36363636;
 		*(dword *)(outer + i) ^= 0x5c5c5c5c;
@@ -226,19 +220,21 @@ byte __stdcall kerberos_hmac_md5(const void *key, dword key_size, const void *fi
 		md5_add(&context, second, second_size);
 	md5_finish(&context);
 	memcpy(last, outer, sizeof(outer));
-	memcpy(last + 64, context.digest, 16);
+	memcpy(last + MD5_BLOCK, context.digest, MD5_SIZE);
 	md5_start(&context);
 	md5_add(&context, last, sizeof(last));
 	md5_finish(&context);
-	memcpy(digest, context.digest, 16);
+	memcpy(digest, context.digest, MD5_SIZE);
 	return 1;
 }
 
-// Decrypts with RC4 and compares the checksum. The number of the use goes into the key.
+// Decrypts `size` bytes with RC4 and compares the checksum in front (RFC 4757). The number of the use goes into the key. `out` gets what is
+// behind the 24 bytes of s_sealed, and may be `data` itself. NOT_ACCEPTED if the data are too short or the checksum is wrong; then `out` is
+// written all the same.
 // @retail 0x3c2930
 long __stdcall kerberos_decrypt_bytes(const void *key, dword key_size, dword usage, const byte *data, dword size, byte *out, dword *out_size)
 {
-	byte state[260];
+	byte state[RC4_STATE];
 	byte data_key[16];
 	byte digest[16];
 	byte usage_key[16];
@@ -257,7 +253,8 @@ long __stdcall kerberos_decrypt_bytes(const void *key, dword key_size, dword usa
 	return memcmp(head.checksum, digest, 16) == 0 ? 0 : NOT_ACCEPTED;
 }
 
-// Adds an item that proves who asks: the time, a checksum of the name, and one of the time, both with the key of the account.
+// Adds an item that proves who asks, KEY_PROOF_SIZE bytes: the time of now, a digest of the name with the key of the account (HMAC with
+// SHA-1), and a SHA-1 of the time behind 8 bytes that only this key gives. Of the name 16 letters count, in capitals.
 // @retail 0x3c2a94
 long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, const s_typed_bytes *key, s_typed_bytes_list **list)
 {
@@ -267,7 +264,7 @@ long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, 
 		result = NOT_BUILT;
 	else
 	{
-		byte *data = take(arena, 0x30);
+		byte *data = take(arena, KEY_PROOF_SIZE);
 		if (data == 0)
 			result = NOT_BUILT;
 		else
@@ -278,15 +275,15 @@ long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, 
 			memset(text, 0, sizeof(text));
 			for (dword i = 0; i < 16 && name[i] != 0; i++)
 				text[i] = (char)toupper(name[i]);
-			function_2d6f96(key->data.data, key->data.length, text, 16, 0, 0, data + 8);
-			function_2d6f96(key->data.data, key->data.length, text, 16, text, 16, digest);
+			function_2d6f96(key->data.data, key->data.length, text, 16, 0, 0, data + 8);            // the digest of the name
+			function_2d6f96(key->data.data, key->data.length, text, 16, text, 16, digest);          // the key for the next one: the name twice
 			kerberos_get_new_time((int64 *)data);
 			function_2d6f90(context);
 			function_2d6f8a(context, digest, 8);
 			function_2d6f8a(context, data, 8);
-			function_2d6f84(context, data + 0x1c);
+			function_2d6f84(context, data + 0x1c);          // the digest of the time
 			entry->value.type = ITEM_KEY_PROOF;
-			entry->value.data.length = 0x30;
+			entry->value.data.length = KEY_PROOF_SIZE;
 			entry->value.data.data = data;
 			entry->next = *list;
 			*list = entry;
@@ -295,7 +292,7 @@ long __stdcall kerberos_add_key_proof(s_ticket_memory *arena, const char *name, 
 	return result;
 }
 
-// Adds the data that came with an error of the server as an item.
+// Adds the data that came with an error of the server as an item: `size` bytes.
 // @retail 0x3c2bba
 long __stdcall kerberos_add_error_data(s_ticket_memory *arena, dword size, const void *from, s_typed_bytes_list **list)
 {
@@ -321,14 +318,15 @@ long __stdcall kerberos_add_error_data(s_ticket_memory *arena, dword size, const
 	return result;
 }
 
-// Makes the key of a request that builds on an earlier ticket, out of the key of the account and that of the ticket.
+// Makes the key of a request that builds on an earlier ticket, out of the key of the account and that of the ticket: 16 bytes. It is
+// computed like the checksum of RFC 4757, with the key of the ticket as the data.
 // @retail 0x3c2d74
 void __stdcall kerberos_make_request_key(const s_typed_bytes *key, const s_ticket *previous, void *digest)
 {
 	s_md5 context;
 	byte signature_key[16];
-	dword prefix = 0x400;
-	kerberos_hmac_md5(key->data.data, key->data.length, "signaturekey", 13, 0, 0, signature_key);
+	dword prefix = USE_REQUEST_KEY;
+	kerberos_hmac_md5(key->data.data, key->data.length, "signaturekey", sizeof("signaturekey"), 0, 0, signature_key);
 	md5_start(&context);
 	md5_add(&context, &prefix, 4);
 	md5_add(&context, previous->key, 16);
@@ -336,7 +334,7 @@ void __stdcall kerberos_make_request_key(const s_typed_bytes *key, const s_ticke
 	kerberos_hmac_md5(signature_key, 16, context.digest, 16, 0, 0, digest);
 }
 
-// Makes an encoder or a decoder for the messages.
+// Makes an encoder or, if `encoder` is 0, a decoder for the messages; its memory comes from the arena.
 // @retail 0x3c2dfe
 long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder, s_decoder **decoder)
 {
@@ -352,7 +350,8 @@ long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder
 	return result;
 }
 
-// Decodes a message. A message that is cut short has an error code of its own.
+// Decodes a message of the kind TYPE_..; `value` gets the record, which stands in the arena and may point into the message.
+// MESSAGE_INCOMPLETE if the message is cut short or empty, KRB_ERR_GENERIC (above 0!) for all other errors; then `value` is 0.
 // @retail 0x3c2fb9
 long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value)
 {
@@ -375,7 +374,7 @@ long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword s
 	return result;
 }
 
-// Makes a name of one or two parts.
+// Makes a name of one or two parts; `second` may be 0. The texts are not copied.
 // @retail 0x3c3057
 long __stdcall kerberos_make_name(s_ticket_memory *arena, s_principal *name, long kind, const char *first, const char *second)
 {
@@ -405,7 +404,7 @@ long __stdcall kerberos_make_name(s_ticket_memory *arena, s_principal *name, lon
 	return result;
 }
 
-// The way back from kerberos_name_to_text.
+// The way back from kerberos_name_to_text. The parts of the name point into the text.
 // @retail 0x3c30c3
 long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from, s_principal *name)
 {
@@ -434,11 +433,12 @@ long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from,
 	return result;
 }
 
-// Puts checksum and random bytes in front of the data and encrypts with RC4. The number of the use goes into the key.
+// Puts checksum and random bytes in front of the data and encrypts data and random bytes with RC4 (RFC 4757). The number of the use goes
+// into the key. `out` needs 24 bytes more than `size`; `out_size` gets how many were written. Always returns 0.
 // @retail 0x3c3154
 long __stdcall kerberos_encrypt_bytes(s_ticket_memory *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size)
 {
-	byte state[260];
+	byte state[RC4_STATE];
 	byte data_key[16];
 	byte usage_key[16];
 	kerberos_hmac_md5(key, key_size, &usage, 4, 0, 0, usage_key);
@@ -484,13 +484,13 @@ long __stdcall kerberos_sum_request_body(s_ticket_memory *arena, const void *val
 	return result;
 }
 
-// Puts item 0x83 at the end of the list: yes or no, and with a yes the numbers 13 and 14. What they stand for is open.
+// Puts ITEM_WISH at the end of the list: yes or no, and with a yes the numbers 13 and 14. What they stand for is open.
 // @retail 0x3c34b5
 long __stdcall kerberos_add_wish(s_ticket_memory *arena, long yes, s_typed_bytes_list **list)
 {
 	long result = 0;
 	s_wish wish;
-	dword numbers[4];
+	dword numbers[4];                  // two s_int_list
 	s_typed_bytes_list *entry = (s_typed_bytes_list *)take(arena, sizeof(s_typed_bytes_list));
 	if (entry == 0)
 	{
@@ -530,7 +530,7 @@ done:
 	return result;
 }
 
-// Adds the ticket that the users before this one have.
+// Adds the ticket that the users before this one have. It is decoded and coded again as a list with one ticket.
 // @retail 0x3c3558
 long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_ticket *previous, s_typed_bytes_list **list)
 {
@@ -569,7 +569,7 @@ done:
 	return result;
 }
 
-// Adds the time, encrypted with the key.
+// Adds the time, encrypted with the key (PA-ENC-TIMESTAMP).
 // @retail 0x3c3929
 long __stdcall kerberos_add_time(s_ticket_memory *arena, const s_typed_bytes *key, const int64 *time, s_typed_bytes_list **list)
 {

@@ -45,7 +45,7 @@ int __stdcall CloseHandle(void *handle);
 dword __stdcall GetLastError(void);
 dword __stdcall WaitForSingleObject(void *handle, dword time);
 int __stdcall SwitchToThread(void);
-int __stdcall function_2d61cb(void *event);                 // signals the event
+int __stdcall SetEvent(void *event);                 // signals the event
 void __stdcall function_2d6426(dword time);                 // sleeps
 void *__stdcall function_012280(dword size, dword tag);     // allocates
 void __stdcall function_0122c0(void *memory, dword tag);    // frees

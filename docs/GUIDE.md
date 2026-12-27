@@ -53,7 +53,7 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - No `_emit`, no `db`, no naked/inline-assembly copy of code a compiler made. Real hand-written assembly in retail (string
   and 64-bit helpers of libcmt, MMX/SSE kernels) may be written as assembly: mark it `// @asm 0xVA` above the function.
 - `db` for an instruction is allowed in one case only: an encoding that no assembler here writes, inside a macro that says so (prefetch_near in
-  src/xnet/3dfe80.asm); ask the coordinator first.
+  src/xnet/checksum.asm); ask the coordinator first.
 - Code of another compiler (Intel's: `mov ebx,esp; and esp,-16` frames, its own fillers) cannot come from any source here: write it as MASM and
   mark it `; @asm 0xVA intel`, with the evidence in the file's head comment. It is counted apart from hand-written assembly.
 - Prefer structs with named or `field_1c` members over raw offset casts; a raw cast is fine where the type is unknown.
@@ -83,8 +83,8 @@ unpacker 3cc049..3ccfd3, each one source whose functions see each other; and xon
 **dsound** `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source, so small
 functions of other files must be visible, see `dsound_lib.h`).
 
-**xnet** `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists, error helpers), its public functions are
-`__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there).
+**xnet** `/O1 /Oi /Ob1`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists, error helpers), its public functions
+are `__stdcall`; only what is marked inline is inlined, the helpers of the header are `__forceinline`.
 
 **wmadec** `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give
 the same code there; shared structures in `wmadec_lib.h`).

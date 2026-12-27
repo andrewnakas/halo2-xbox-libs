@@ -1,12 +1,15 @@
-// Online library: the list of friends in memory: its order, and changes of single entries.
+// Online library: the list of friends in memory: its order, and changes of single entries. The news from the server come in through
+// friends_set_entry, friends_remove_entry, friends_set_state and friends_set_invitation (called in friends_player_task.cpp); what the
+// title does itself mostly through the last three functions (friends_answers.cpp). friends_compare is the order that all of them keep.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
-#define PRESENCE_SIZE 0x20
+#define STATE_DATA_SIZE 0x20                 // bytes from the title of a friend, in s_friend.presence
 
-// Order of two friends: who invites the user, has accepted, was invited, asks to be a friend, was asked, is online, plays this
-// title; then by name. Those who are being removed come last.
+// Order of two friends: negative if `a` comes first, positive if `b` does. First who invites the user, then who has accepted, was
+// invited, asks to be a friend, was asked, is online, plays this title; then by name. Those without a version (being removed, or
+// known only from news about their state) come last.
 // @retail 0x3b6262
 long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 {
@@ -50,7 +53,8 @@ long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 	return _stricmp(a->name, b->name);
 }
 
-// Sorts a list: one pass brings the first to the front, then each one is moved to its place.
+// Sorts a list: one pass brings the first to the front, then each one is moved to its place; the first stops the search there.
+// Always 0; a list that is missing or has a wrong count is left as it is.
 // @retail 0x3b6362
 HRESULT c_client::friends_sort(s_friends_list *list)
 {
@@ -85,7 +89,7 @@ HRESULT c_client::friends_sort(s_friends_list *list)
 	return 0;
 }
 
-// Moves one friend, who has changed, to his place in a sorted list.
+// Moves one friend, who has changed, to his place in a sorted list. Always 0, also if there is no such place.
 // @retail 0x3b647e
 HRESULT c_client::friends_move_to_place(s_friends_list *list, dword index)
 {
@@ -116,8 +120,10 @@ HRESULT c_client::friends_move_to_place(s_friends_list *list, dword index)
 	return 0;
 }
 
-// News of what a friend does: his state, title, session and the data of his title. The invitation of a friend counts only as
-// long as he is in the session it was for.
+// News of what a friend does: his state, title, session and the data of his title, which come in two parts (32 bytes together, the
+// caller checks that). An invitation of the friend counts only while he is in the session it was for, and none counts any more
+// when he is in the user's session. Who is not in the list yet gets an entry without a version; if the list is full, in place of
+// the last one if that has no version either, else the result is E_FAIL. E_INVALIDARG if the id is 0.
 // @retail 0x3b67c2
 HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title, dword state, qword session, word size, const byte *data, word more_size, const byte *more)
 {
@@ -160,12 +166,14 @@ HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title,
 		memcpy(list->entries[i].presence, data, size);
 	if (more_size > 0 && more != 0)
 		memcpy(list->entries[i].presence + size, more, more_size);
-	memset(list->entries[i].presence + size + more_size, 0, PRESENCE_SIZE - more_size - size);
+	memset(list->entries[i].presence + size + more_size, 0, STATE_DATA_SIZE - more_size - size);
 	friends_move_to_place(list, i);
 	return 0;
 }
 
-// Adds a friend or a request to the list, or changes the entry if the news is not older than it.
+// Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is FRIEND_ASKED_BY_US,
+// FRIEND_ASKS_US, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes; E_FAIL if the list is
+// full and its last entry has a version.
 // @retail 0x3b699d
 HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *name, dword name_size, dword request, dword version)
 {
@@ -208,8 +216,8 @@ HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *
 	return 0;
 }
 
-// Takes a friend out of the list if the news is not older than his entry. Without a version he is only marked and moves to the
-// end.
+// Takes a friend out of the list if the news is not older than his entry. Without a version (FRIEND_NO_VERSION) he only loses his
+// invitations and moves to the end. Always 0, also if he is not in the list.
 // @retail 0x3b6ad2
 HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword version)
 {
@@ -239,7 +247,7 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 	return 0;
 }
 
-// Clears and sets marks of one friend.
+// Clears and sets marks (FRIEND_..) of one friend and moves him to his place. Nothing happens if he is not in the list.
 // @retail 0x3b6ba0
 void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear, dword set)
 {
@@ -253,7 +261,7 @@ void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear,
 		}
 }
 
-// A friend has invited the user: keeps the session and marks him.
+// A friend has invited the user: keeps the session and marks him. Nothing happens if he is not in the list.
 // @retail 0x3b6bf2
 void c_client::friends_set_invitation(s_friends_list *list, qword id, dword title, qword session, qword field_20)
 {
@@ -270,7 +278,7 @@ void c_client::friends_set_invitation(s_friends_list *list, qword id, dword titl
 		}
 }
 
-// The invitation of a friend is answered or over, if he is still in that session.
+// The invitation of a friend to this session is answered or over: his mark goes. Nothing happens if he is in another session by now.
 // @retail 0x3b6c6b
 void c_client::friends_clear_invitation(s_friends_list *list, qword id, qword session)
 {
@@ -288,7 +296,7 @@ void c_client::friends_clear_invitation(s_friends_list *list, qword id, qword se
 		}
 }
 
-// Clears the marks of the user's own invitations and of the answers to them.
+// Clears the marks of the user's own invitations and of the answers to them, for all friends, and sorts the list again.
 // @retail 0x3b6ce2
 void c_client::friends_forget_our_invitations(s_friends_list *list)
 {

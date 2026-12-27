@@ -1,4 +1,6 @@
-// Online library: start of a logon and of a change of its users.
+// Online library: start of a logon (logon_start) and of a change of its users (logon_change_start). Both fill in an s_logon_task and do
+// its first step; the rest is done by logon_continue in logon.cpp, which the title calls through XOnlineTaskContinue. There is at most one
+// logon (c_client.logon) and one change (c_client.change) at a time.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -7,8 +9,11 @@ extern "C"
 	dword __stdcall XNetGetEthernetLinkStatus();
 }
 
-// Sockets
-#define PORT_LOGON            0xe904      // 1257 in network order: the own port of the requests
+#define PORT_LOGON            0xe904              // 1257 in network order: the own port of the requests
+#define CABLE_CONNECTED       1                   // bit of XNetGetEthernetLinkStatus
+#define GATEWAY_BLOCK_SIZE    0x38f8              // bytes; an s_gateway has 4 less
+#define FLAGS_OF_GUESTS       0x30000             // s_user.flags: no_teams, and bit 17, whose use is not visible here
+#define FIRST_GOOD_TIME       0x1c19a15f088ea60   // 10 January 2002: a clock before that is not set
 
 // stores value if *slot is empty; returns what was there
 inline void *set_if_empty(void **slot, void *value)
@@ -24,6 +29,7 @@ inline void *set_if_empty(void **slot, void *value)
 
 long __stdcall bind(long socket, const void *address, long size);
 
+// notes that no request can be sent, and the error of the sockets
 __forceinline void s_logon_task::set_socket_error()
 {
 	machine_state = REQUEST_NOT_SENT;
@@ -37,7 +43,12 @@ __forceinline long bind_socket(long socket, const s_socket_address *address)
 	return bind(socket, address, sizeof(*address));
 }
 
-// Starts a logon. Some services bring others with them, for example the one for teams needs the texts.
+// Starts a logon of `in_users` (four places; no pointer = the console alone) to `in_count` services. Services are added that others cannot
+// do without: with users the presence and the messages, with matches the probe, with teams the texts, with messages the texts and the
+// storage, with storage the names of files. At most 16 may come together; that is not checked.
+// Fails with ONLINE_NO_CABLE, ONLINE_BUSY if there is a logon already, ONLINE_BAD_GUEST if a guest is there without his user, or
+// ONLINE_NO_MEMORY. If there is no socket, the original notes ONLINE_UNEXPECTED only in the task: the function returns the result that
+// it had from opening the files, and the task stays.
 // @retail 0x3a4fd5
 HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {
@@ -55,13 +66,13 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	long has_probe = 0;
 	s_logon_task *task = 0;
 
-	if (!(XNetGetEthernetLinkStatus() & 1))
+	if (!(XNetGetEthernetLinkStatus() & CABLE_CONNECTED))
 	{
 		result = ONLINE_NO_CABLE;
 		goto done;
 	}
 	network_configure_if_idle();
-	task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), 0x801a);
+	task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), LOGON_TASK_TAG);
 	if (task == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -73,13 +84,14 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		goto done;
 	}
 	current = logon;
-	task->gateway = (s_gateway *)memory_allocate_cleared(0x38f8, 0x8043);
+	task->gateway = (s_gateway *)memory_allocate_cleared(GATEWAY_BLOCK_SIZE, GATEWAY_TAG);
 	if (task->gateway == 0)
 	{
 		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 
+	// the services of the caller, each one once
 	long count = 0;
 	for (i = 0; i < in_count; i++)
 	{
@@ -137,6 +149,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	if (has_files)
 		task->services[count++].id = SERVICE_FILE_NAMES;
 
+	// by number: the same list always finds the same saved ticket
 	for (j = 0; j < count - 1; j++)
 		for (i = j + 1; i < count; i++)
 			if (task->services[j].id > task->services[i].id)
@@ -145,8 +158,8 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 				task->services[j].id = task->services[i].id;
 				task->services[i].id = id;
 			}
-	for (i = 0; i < 16; i++)
-		task->services[i].result = 1;
+	for (i = 0; i < SERVICE_PLACES; i++)
+		task->services[i].result = SERVICE_PENDING;
 
 	if (in_users != 0)
 		memcpy(task->users, in_users, sizeof(task->users));
@@ -157,7 +170,8 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	{
 		if (task->users[i].id != 0 && (task->users[i].flags & GUEST_NUMBER))
 		{
-			task->users[i].flags |= 0x30000;
+			task->users[i].flags |= FLAGS_OF_GUESTS;
+			// a guest has the account of a user who is there himself
 			for (j = 0; j < 4; j++)
 				if (task->users[j].id == task->users[i].id && !(task->users[j].flags & GUEST_NUMBER))
 					break;
@@ -169,6 +183,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		}
 	}
 
+	// the accounts, each one once and by number, for the tickets
 	user_count = 0;
 	for (i = 0; i < 4; i++)
 	{
@@ -195,7 +210,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	task->cleanup = &c_client::logon_free;
 	task->result = 0;
 	task->status = 0;
-	task->socket = -1;
+	task->socket = INVALID_SOCKET;
 	task->saved_machine = 1;
 	task->saved_ticket = 1;
 	task->saved_services = 1;
@@ -207,9 +222,9 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		want_new_tickets = 0;
 	}
 	qword time;
-	function_3303f3(&time);
-	// the clock is before 10 January 2002: it is not set, the life of the saved tickets cannot be checked
-	if (time < 0x1c19a15f088ea60)
+	get_system_time_3303f3(&time);
+	// without a clock the life of a saved ticket cannot be checked
+	if (time < FIRST_GOOD_TIME)
 		task->saved_services = 0;
 
 	void *used_event = event;
@@ -227,9 +242,10 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	task->state = LOGON_ADDRESS;
 	*out = task;
 
+	// without a file there are no saved tickets: that is no error
 	if (ticket_file_state == 0 || ticket_file_state == CACHE_NONE)
 	{
-		result = cache_open(1, 0, event, 0, &ticket_file, &ticket_file_task);
+		result = cache_open(CACHE_KIND_TICKETS, 0, event, 0, &ticket_file, &ticket_file_task);
 		if (FAILED(result))
 			ticket_file_close();
 		else
@@ -237,7 +253,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	}
 	if (services_file_state == 0 || services_file_state == CACHE_NONE)
 	{
-		result = cache_open(2, 0, event, 0, &services_file, &services_file_task);
+		result = cache_open(CACHE_KIND_SERVICES, 0, event, 0, &services_file, &services_file_task);
 		if (FAILED(result))
 			services_file_close();
 		else
@@ -245,7 +261,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	}
 
 	task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
-	if (task->socket == -1)
+	if (task->socket == INVALID_SOCKET)
 	{
 		task->set_socket_error();
 		task->result = ONLINE_UNEXPECTED;
@@ -261,7 +277,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		task->result = ONLINE_UNEXPECTED;
 		goto done;
 	}
-	setsockopt(task->socket, SOL_SOCKET, 0x4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 	if (FAILED(friends_init()))
 	{
 		result = ONLINE_NO_MEMORY;
@@ -281,19 +297,21 @@ done:
 		if (task != 0)
 		{
 			if (task->gateway != 0)
-				memory_free(task->gateway, 0x8043);
+				memory_free(task->gateway, GATEWAY_TAG);
 			if (logon == task)
 			{
 				logon = 0;
 				current = 0;
 			}
-			memory_free(task, 0x801a);
+			memory_free(task, LOGON_TASK_TAG);
 		}
 	}
 	return result;
 }
 
-// Starts a change of the users; the services stay. Until it is done only those who stay at their place count as logged on.
+// Starts a change of the users to the four `in_users`; the services stay. Until it is done only those who stay at their place count as
+// logged on. There has to be a logon: that is not checked. Fails with ONLINE_BUSY if there is a change already, ONLINE_BAD_GUEST,
+// ONLINE_UNEXPECTED without a socket, or ONLINE_NO_MEMORY. An event of 0 stands for that of the logon.
 // @retail 0x3a55d3
 HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task **out)
 {
@@ -303,7 +321,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 
-	s_logon_task *task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), 0x801a);
+	s_logon_task *task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), LOGON_TASK_TAG);
 	if (task == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -317,9 +335,9 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	current = change;
 	*(dword *)user_marks = 0;
 	memcpy(task->services, services, sizeof(services));
-	for (i = 0; i < 16; i++)
+	for (i = 0; i < SERVICE_PLACES; i++)
 	{
-		task->services[i].result = 1;
+		task->services[i].result = SERVICE_PENDING;
 		task->services[i].ticket = 0;
 	}
 	memcpy(task->users, in_users, sizeof(task->users));
@@ -328,7 +346,8 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	{
 		if (task->users[i].id != 0 && (task->users[i].flags & GUEST_NUMBER))
 		{
-			task->users[i].flags |= 0x30000;
+			task->users[i].flags |= FLAGS_OF_GUESTS;
+			// a guest has the account of a user who is there himself
 			for (j = 0; j < 4; j++)
 				if (task->users[j].id == task->users[i].id && !(task->users[j].flags & GUEST_NUMBER))
 					break;
@@ -340,6 +359,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		}
 	}
 
+	// the accounts, each one once and by number, for the tickets
 	user_count = 0;
 	for (i = 0; i < 4; i++)
 	{
@@ -366,8 +386,8 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	task->cleanup = &c_client::logon_free;
 	task->result = 0;
 	task->status = 0;
-	task->socket = -1;
-	task->reconnected = 1;
+	task->socket = INVALID_SOCKET;
+	task->reconnected = 1;             // a change has no second try
 	logon->change_waits = 1;
 	task->saved_machine = 1;
 	task->saved_ticket = 1;
@@ -380,7 +400,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	*out = task;
 
 	task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
-	if (task->socket == -1)
+	if (task->socket == INVALID_SOCKET)
 	{
 		task->set_socket_error();
 		result = ONLINE_UNEXPECTED;
@@ -396,7 +416,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		result = ONLINE_UNEXPECTED;
 		goto done;
 	}
-	setsockopt(task->socket, SOL_SOCKET, 0x4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 	if (FAILED(friends_change_players((long)users, task->users, task->event, (s_leave_task **)&task->presence_task)))
 	{
 		result = ONLINE_NO_MEMORY;
@@ -422,7 +442,7 @@ done:
 				change = 0;
 				current = 0;
 			}
-			memory_free(task, 0x801a);
+			memory_free(task, LOGON_TASK_TAG);
 		}
 	}
 	return result;

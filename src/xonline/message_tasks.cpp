@@ -1,11 +1,13 @@
 // Online library: the tasks behind all requests that have to do with messages: making and freeing them, storing the files, sending, the
-// answer.
+// answer. A task that carries a message (task->draft) goes through TASK_UPLOADING, once for each file, then TASK_SENT, then
+// TASK_FINISHED; one without files begins with TASK_SENT.
+//   message_task_send    starts a task of message_requests.cpp; messages_send (message_server.cpp) starts its own
+//   messages_send_step   the run of both
+//   message_task_close   the end
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
 
-#define REPLY_DELETED                0x69
-#define REPLY_MESSAGE_SENT           0x6a
 #define UPLOAD_FROM_OWN_HEAP         0x40000000 // flag: takes its memory from the heap of the library
 
 #pragma pack(push, 1)
@@ -15,10 +17,11 @@ struct s_send_reply
 	byte unknown_04[0x20 - 4];
 	HRESULT result;               // 0x20
 	word count;                   // 0x24
-	struct { qword id; HRESULT result; } users[1]; // 0x26
+	struct { qword id; HRESULT result; } users[1]; // 0x26: for each receiver
 };
 #pragma pack(pop)
 
+// Lets go of the message of a task: gives up the upload that runs, and frees the message if it was made by the library.
 __forceinline void c_client::release_draft(s_message_task *task)
 {
 	if (task->draft != 0)
@@ -39,7 +42,8 @@ __forceinline void c_client::release_draft(s_message_task *task)
 	}
 }
 
-// Starts a request: first the storing of the last file if the message has any, else the request itself.
+// Starts a request of message_task_new_carrier: first the storing of the last file if the message has any, else the request itself. An
+// error if that cannot be started; the task has to be closed then.
 // @retail 0x3a90cb
 HRESULT c_client::message_task_send(s_message_task *task)
 {
@@ -100,7 +104,8 @@ HRESULT c_client::message_task_get_reply(s_message_task *task, dword **data, dwo
 	return result;
 }
 
-// Frees a task: gives up the upload that runs, lets go of the message, closes the web request.
+// Frees a task: gives up the upload that runs, lets go of the message, closes the web request. What the request has brought is gone
+// then, too.
 // @retail 0x3a936e
 void c_client::message_task_close(s_message_task *task)
 {
@@ -116,7 +121,8 @@ void c_client::message_task_close(s_message_task *task)
 		memory_free(task, TAG_MESSAGE_TASK);
 }
 
-// Waits for the answer to a deletion. After an error the list is read again.
+// Waits for the answer to a deletion. 0 while it waits, then ONLINE_DONE or an error at each call: ONLINE_BAD_REPLY if the answer is
+// missing or wrong, or what the server says. After an error the list is read again, because the message is gone here.
 // @retail 0x3a9407
 HRESULT c_client::messages_delete_step(s_message_task *task)
 {
@@ -131,14 +137,14 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 		{
 			dword *data;
 			dword size;
-			qword start, end;
+			qword received, total;
 			dword status;
-			result = web_request_get_results(&task->request, (byte **)&data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data != 0 && status == HTTP_OK && size >= 0x24 && *data == REPLY_DELETED)
+				if (data != 0 && status == HTTP_OK && size >= MESSAGE_HEAD + sizeof(HRESULT) && *data == REPLY_DELETED)
 				{
-					result = data[8];
+					result = data[REPLY_RESULT_AT];
 					if (SUCCEEDED(result))
 						result = ONLINE_DONE;
 				}
@@ -158,8 +164,10 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 	return result;
 }
 
-// Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Result 1
-// if some of the receivers did not get it.
+// Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Also the run of
+// the requests that carry a message to another service, but their reply is left to the caller (message_request_step).
+// 0 while it works, then the same result at each call: ONLINE_DONE, 1 if some of the receivers did not get it, ONLINE_BAD_REPLY if the
+// answer is missing or wrong, or the error of an upload, of the request or of the server.
 // @retail 0x3a94b5
 HRESULT c_client::messages_send_step(s_message_task *task)
 {
@@ -167,7 +175,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 	dword size;
 	s_send_reply *data;
 	dword status;
-	qword end, start;
+	qword total, received;
 	switch (task->state)
 	{
 	case TASK_SENT:
@@ -176,14 +184,14 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 			goto done;
 		if (FAILED(result))
 			goto finished;
-		result = web_request_get_results(&task->request, (byte **)(byte **)&data, &size, &start, &end, &status, 0);
+		result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 		if (FAILED(result))
 			goto finished;
 		if (data != 0 && status == HTTP_OK)
 		{
-			if (task->run != &c_client::messages_send_step)
+			if (task->run != &c_client::messages_send_step)   // a request to another service
 				goto finished;
-			if (size >= 0x26 && data->type == REPLY_MESSAGE_SENT && size >= data->count * 12 + 0x26)
+			if (size >= SEND_REPLY_HEAD && data->type == REPLY_MESSAGE_SENT && size >= data->count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD)
 			{
 				result = data->result;
 				if (FAILED(result))
@@ -193,7 +201,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 					word failed = 0;
 					for (word i = 0; i < data->count; i++)
 					{
-						if (data->users[i].result & 0x80000000)
+						if (data->users[i].result & 0x80000000)   // an error
 							failed++;
 						else if (data->users[i].result == 0)
 							goto bad;
@@ -220,6 +228,9 @@ bad:
 				s_named_file *info = (s_named_file *)(task->draft->data + attribute->offset);
 				if (info->size == 0)
 				{
+					// A folder: its size is known only now and goes into the request, which has a copy of the attributes. The place is
+					// computed as for a request of messages_send in both cases; in the requests to other services, which are built
+					// differently, it is the wrong one: a mistake of the original
 					s_send_request *body;
 					if (task->run != &c_client::messages_send_step)
 						body = (s_send_request *)(task->post.data + task->post.info_size);
@@ -254,7 +265,7 @@ bad:
 						result = storage_upload_memory_start(FILE_OF_MESSAGE, task->user, name, time, file->data, info->size, UPLOAD_FROM_OWN_HEAP, task->event, &file->task);
 					if (FAILED(result))
 						goto finished;
-					goto sent;
+					goto running;
 				}
 				{
 					long service, method;
@@ -266,11 +277,11 @@ bad:
 					{
 						s_send_request *send = (s_send_request *)body;
 						service = SERVICE_MESSAGES;
-						method = 1;
+						method = MESSAGE_METHOD_SEND;
 						url = MESSAGE_PATH;
-						body_size = send->attributes_size + send->user_count * 8 + 0x4e;
+						body_size = send->attributes_size + send->user_count * 8 + SEND_REQUEST_HEAD;
 						reply = body + body_size;
-						reply_size = send->user_count * 12 + 0x126;
+						reply_size = send->user_count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD + ANSWER_ROOM;
 					}
 					else
 					{
@@ -296,7 +307,7 @@ finished:
 					{
 						task->request_open = 1;
 						task->state = TASK_SENT;
-sent:
+running:
 						result = 0;
 					}
 				}
@@ -318,7 +329,7 @@ HRESULT c_client::messages_check_nothing(const char *name, long user, s_draft *d
 	return 0;
 }
 
-// The user has another place at the console now.
+// The user has another place at the console now. The old place is not used.
 // @retail 0x3a9d57
 void c_client::message_task_set_user(s_message_task *task, long old_user, long user)
 {
@@ -332,7 +343,8 @@ void c_client::message_task_close_carrier(s_message_task *task)
 	message_task_close(task);
 }
 
-// The same as messages_send_step, for requests that carry a message.
+// The same as messages_send_step, for requests that carry a message. As task->run is another function then, that one does not look into
+// the reply.
 // @retail 0x3a9e34
 HRESULT c_client::message_task_step_carrier(s_message_task *task)
 {

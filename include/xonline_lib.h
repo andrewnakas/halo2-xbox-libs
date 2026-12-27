@@ -1,5 +1,38 @@
 // The section XONLINE: the logon, friends, messages, teams, matches, statistics, downloads. Used by every file of src/xonline.
 // The ASN.1 coder with the Kerberos messages has xonline_asn1.h besides, the cache files have xonline_cache.h.
+//
+// Begin with s_task and c_client below: nearly every function is a method of the one c_client, and nearly all work is done by tasks.
+// Then read src/xonline/api.cpp, the functions that the title calls, and task.cpp, which lets a task go on. logon_start.cpp and
+// logon.cpp log on, which comes before everything else; web_request.cpp brings the requests of all other parts to the servers.
+//
+// Words that all comments use:
+//   the title          the game that runs
+//   a task             a record that stands for work under way. It begins with two pointers to methods: `run` and `cleanup`
+//   run, a step        whoever has started a task calls its `run` again and again (task_continue), and each call does one step without
+//                      waiting. 0 = not finished, call again; below 0 = it has failed; above 0 = finished, mostly ONLINE_DONE. Tasks
+//                      that stay for long, as the logon, return other successes and go on: see the results below
+//   clean-up           `cleanup` ends a task at any time and frees it (task_close)
+//   the event          of a task: is set when it is worth while to call `run` again. An event of the kernel, from the caller
+//   to start           to make or fill in a task and do its first step. What is wrong at once is the result of the start
+//   a service          a server of the online service, by its number SERVICE_..
+//   a method           one kind of call of a service, mostly a page of its own. The table of limits says how often each may be called
+//   a request          a POST to a service, with the answer in memory (web_request.cpp). A download is a request whose answer goes
+//                      to another task part by part (web_download.cpp); a datagram is a request in one packet
+//   the head, the body of a request or an answer: the lines of HTTP, and what comes behind them
+//   the reply          the memory for an answer
+//   a callback         a method that a request calls when it has come to a certain place
+//   a ticket           of Kerberos: what the servers accept as a proof of who asks
+//   a user             one of up to four players at this console who are logged on. A guest is a user with the account of another
+//   a peer             a player whose state the title watches
+//   news               what the server tells without being asked for each piece
+//   the gateway        of the online service: all traffic to the servers goes through a secure connection to it. The home gateway is
+//                      the router in the house of the player
+//   a cache file       a file of the hard disk with records of one kind, such as old answers of a server (xonline_cache.h)
+//   a package          a cabinet with files that is brought and installed. The folders of a cabinet are parts that are packed for
+//                      themselves; they have nothing to do with the folders of the disk
+//   pooled             the memory is from the library's own heap, not from the title. These blocks have no use for their tags
+//   times              s_time, qword and int64 are times of the kernel, in 100 ns since 1601; a dword counts milliseconds since the
+//                      start of the console, and time-outs are milliseconds
 #pragma once
 #include "xl.h"
 
@@ -51,15 +84,15 @@ extern "C"
 }
 
 // functions of other libraries that have no name here yet
-void __stdcall function_2d61cb(void *event);                                                                              // sets it
+void __stdcall SetEvent(void *event);                                                                              // sets it
 void __stdcall function_2d6f90(void *sha);                                                                                // SHA-1: start, add, end
 void __stdcall function_2d6f8a(void *sha, const void *data, dword size);
 void __stdcall function_2d6f84(void *sha, void *digest);
 void __stdcall function_2d6f96(const void *key, dword key_size, const void *, dword, const void *, dword, void *digest);   // XcHMAC
 long __stdcall function_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);                     // ExQueryNonVolatileSetting
 long __cdecl function_32173b(const char *);                                                                               // text to number
-void __stdcall function_3303f3(void *time);                                                                               // the time of the kernel
-dword __stdcall function_3314b0();                                                                                        // milliseconds since the start
+void __stdcall get_system_time_3303f3(void *time);                                                                               // the time of the kernel
+dword __stdcall GetTickCount();                                                                                        // milliseconds since the start
 void __stdcall function_36d1e8(void *cipher, dword size, void *data);                                                     // RC4
 void __stdcall function_36d1ee(void *cipher, dword size, const void *key);                                                // its key
 void __stdcall function_36d1f4(dword cipher, dword size, void *out, const void *in, void *table, dword encrypt, void *feedback);   // XcBlockCryptCBC
@@ -85,7 +118,7 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define ONLINE_IDLE               0x1500f2    // nothing to do for now; the task goes on
 #define ONLINE_LOGGED_ON          0x1510f0    // of the logon task: the logon stands
 #define ONLINE_USERS_CHANGING     0x1513f0    // the new tickets are in use, the gateway is told about the users
-#define ONLINE_USERS_CHANGED      0x1513f1
+#define ONLINE_USERS_CHANGED      0x1513f1    // the change of the users has come to its end
 #define STATS_FILE_WANTED         0x159203    // the statistics are written, a file has to follow
 #define ONLINE_WRONG_SIZE         0x80150001  // a buffer, a list or an answer is too small, or sizes in it do not fit
 #define ONLINE_NOT_LOGGED_ON      0x80150002
@@ -236,11 +269,19 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define SERVICE_SIGNATURES 12
 #define SERVICE_FILE_NAMES 14
 #define SERVICE_STORAGE    15
+#define SERVICE_ARBITRATION 16
 #define SERVICE_MESSAGES   18
 #define SERVICE_TEAMS      19
 #define SERVICE_PROBE      20  // the second server that finds out the kind of router
 #define SERVICE_COUNT      21
 #define NO_SERVICE         0xffffffff
+
+// the services of a logon
+#define SERVICE_PLACES     16          // so many can a logon have
+#define SHORT_LIST_COUNT   12          // s_services_ticket: up to so many stand in ids; if there are more, so many in short_ids
+#define LONG_LIST_COUNT    4           // and the others in long_ids
+#define SERVICE_PENDING    1           // s_service.result: none yet; the next ticket is asked for it
+#define SERVICE_ERROR_1101 0x80151101  // a result of the presence service that a ticket can bring; what it means is not visible here
 
 // the servers for presence, notices and teams: places in g_online_presence_paths
 #define PRESENCE_SERVER     0
@@ -264,6 +305,22 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define PRESENCE_ASK_FRIEND           0x416
 #define PRESENCE_GAME_INVITE          0x417
 
+// which method of the service these requests count as; each has its own limit of how often it may be called
+#define PRESENCE_METHOD_0407  0
+#define PRESENCE_METHOD_OTHER 1
+#define PRESENCE_METHOD_NEWS  2  // all requests to the notification server
+#define PRESENCE_METHOD_WATCH 3
+#define PRESENCE_METHOD_STOP  4  // no longer to watch
+
+// kinds of news that wait at the notification server; NEWS_BIT is the bit of a kind in what network_get_first_notice returns
+#define NEWS_LIST_0      0  // both are changes of the list of friends
+#define NEWS_LIST_1      1
+#define NEWS_STATES      2  // what friends do
+#define NEWS_INVITATIONS 3  // from friends
+#define NEWS_ANSWERS     4  // to the user's invitations
+#define NEWS_OF_PEERS    6  // about watched players
+#define NEWS_BIT(kind)   (1 << (kind))
+
 // requests about teams
 #define TEAMS_OF_USER           0x408
 #define TEAM_MEMBERS            0x409
@@ -276,6 +333,10 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define TEAMS_FOR_REQUEST       0x411  // for a request that carries them
 #define TEAMS_FOR_REQUEST_REPLY 0x45c
 
+// room for the teams of the users that go along with a request, in bytes (teams_pack_info)
+#define TEAMS_OF_ONE_SIZE 0x54   // the most for one user: 12 of head, eight numbers of teams, 8 of data
+#define TEAMS_OF_ALL_SIZE 0x156  // the most for four users, with the 6 bytes in front
+
 // requests to the server for messages
 #define MESSAGE_METHOD_OTHER   0    // each has its own limit of how often it may be called
 #define MESSAGE_METHOD_SEND    1
@@ -285,7 +346,15 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define REQUEST_DETAILS        0xf  // one with them; may change its flags
 #define REQUEST_DELETE         0x10
 #define REQUEST_SEND           0x11
-#define MESSAGE_PATH           "/xpnfront/xmessaging.srf"
+
+// the replies to them, in the same order
+#define REPLY_LIST             0x66
+#define REPLY_ONE              0x67
+#define REPLY_DETAILS          0x68
+#define REPLY_DELETED          0x69
+#define REPLY_MESSAGE_SENT     0x6a
+
+#define MESSAGE_PATH           "/xpnfront/xmessaging.srf"  // the page for all of these requests
 
 // how far a step of the logon is (the two-bit fields of s_logon_task)
 #define LOGON_STEP_RUNNING 1
@@ -325,6 +394,11 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define TICKET_PAUSE       0x12  // two seconds after a new account
 #define TICKET_DONE        99
 
+#define TICKET_MESSAGE_SIZE 0x5c0  // bytes: the most for a request to a ticket server, and for its answer
+#define TICKET_IS_OLD(ticket, now) ((now) > (ticket)->start && ((ticket)->end - (ticket)->start) * 50 < ((now) - (ticket)->start) * 100)  // more than half of its life is over
+#define TICKET_REPETITIONS  2      // so often a request is sent anew because of an error in the answer. With the six tries for each server
+                                   // that makes the eight nonces that a ticket has room for
+
 // what became of a request for a ticket (the three-bit fields)
 #define REQUEST_SENT         1
 #define REQUEST_DONE         2
@@ -343,9 +417,34 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define CACHE_SAVED   6
 #define CACHE_NONE    8  // not to be used
 
-// state of the secure connection
-#define GATEWAY_LOST 1
-#define GATEWAY_ON   6
+// kinds of cache files: the place in c_client.caches; other files have the numbers of the other kinds
+#define CACHE_KIND_LOGONS   0
+#define CACHE_KIND_TICKETS  1  // for users and console
+#define CACHE_KIND_SERVICES 2  // tickets for the services
+#define CACHE_KIND_COUNT    13
+
+// sectors of the settings on the hard disk, for read_settings_sector
+#define SETTINGS_MACHINE       1      // the account of the console
+#define SETTINGS_PLACES        3      // which of the next ones have an account: s_account_place
+#define SETTINGS_ACCOUNTS      4      // the first of eight, one for each account
+#define SETTINGS_SECTOR_SIZE   0x1ec  // bytes that a sector has for us
+#define SETTINGS_FIRST(client) ((client)->domain_letters[0] == DOMAIN_GSRV ? 12 : 0)  // added to the numbers above
+
+// state of the secure connection: result of network_poll_logon, which has more of them
+#define GATEWAY_LOST   1
+#define GATEWAY_ON     6
+#define CLOSE_REASON_2 2  // why the server has closed it; what it means is not visible here
+
+// what the home router does with our port: result of network_test_router
+#define ROUTER_TEST_NO_ROUTER  0  // the server sees our own address
+#define ROUTER_TEST_OPEN       1  // the test was good, or it could not be made
+#define ROUTER_TEST_SILENT     2  // the second server did not answer
+#define ROUTER_TEST_MANY_PORTS 3  // the router gives us another port for each target, or there is no server to ask
+#define ROUTER_TEST_RUNNING    4  // not known yet: ask again
+
+// c_client.user_marks
+#define USER_NOTED_BY_PRESENCE 1  // the presence server has answered with an error or a note about him
+#define USER_REFUSED           2  // by the ticket servers
 
 // s_player.flags
 #define PLAYER_LISTS_FETCHED    1
@@ -360,6 +459,8 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 // s_friend.state, the same bits in s_peer_flags
 #define FRIEND_ONLINE              1
 #define FRIEND_HIDDEN              4            // on, but wants to look as if not
+#define FRIEND_JOINABLE            0x10         // others can join his game
+#define FRIEND_GUESTS              0x60         // how many guests he has
 #define FRIEND_SENT_INVITE         0x4000000    // the user has invited the friend
 #define FRIEND_INVITED_US          0x8000000    // an invitation of the friend is open
 #define FRIEND_ACCEPTED            0x10000000   // the friend's answer to the user's invitation
@@ -540,10 +641,34 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define NOTIFY_BLOCK  1  // the task for a block
 #define NOTIFY_AFTER  2  // the task after the request
 
-// storage: owners of files, what a name is made for
-#define FACILITY_LIMITED 1  // whose storage; of this kind only 20 folders stay on the disk
-#define ACTION_READ      2  // what the name of a file is made for
-#define FACILITY_TEAM    3  // the storage of a team; 4 is the title's, 5 a user's
+// tasks for folders (folder_tasks.cpp)
+#define FOLDER_MAKE       0  // s_folder_task.kind
+#define FOLDER_DELETE     1  // with everything in it
+#define FOLDER_FIND       2  // nothing in the library asks for it
+#define MAKE_WITHOUT_LAST 1  // flag: the last part of the path is the name of a file
+
+// a package on the disk
+#define PLACE_GIVEN 12           // s_package.place: the caller gives the path of the folder
+#define CACHE_FILE  "cache.xcd"  // in the folder of a package while it is installed: its head, and how far the installation has come
+
+// storage: whose a file is; it also decides about the folder on the disk (g_online_storage_folders)
+#define FACILITY_LIMITED 1  // files that belong to statistics; only 20 of their folders stay on the disk
+#define FACILITY_MESSAGE 2  // files of messages
+#define FACILITY_TEAM    3
+#define FACILITY_TITLE   4
+#define FACILITY_USER    5
+
+// storage: what the record of a name is made for (s_storage_name.action)
+#define ACTION_WRITE 1
+#define ACTION_READ  2
+
+// storage: how a file is packed
+#define PACKING_CABINET 0  // a folder with files
+#define PACKING_BLOCK   1  // one block of memory
+
+// storage: sizes in bytes, names
+#define STORAGE_NAME_MOST 0x198              // the record of a name with the head for the server behind it
+#define SIGNATURE_FILE    "contentmeta.xbx"  // in each folder: the signatures of its files
 
 // sockets and network
 #define SHUT_DOWN_SENDING  1           // SD_SEND of the sockets
@@ -551,21 +676,36 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define SHUT_DOWN_BOTH     2           // SD_BOTH
 #define SOCK_DGRAM         2
 #define HTTP_OK            200
+#define HTTP_BAD_REQUEST   400         // the first status that is an error
 #define PORT_ONLINE        3074
 #define SOCKET_OPTION_4001 0x4001      // the network takes it only from this library, which shows the client as the value
 #define PORT_KERBEROS      0x5800      // 88 in network order
 #define REQUEST_TIMEOUT    30000       // ms
+#define LONG_TIMEOUT       60000       // ms: for files and for names
 #define SOL_SOCKET         0xffff
 #define INVALID_SOCKET     -1
 #define NEVER              0xffffffff  // for a timer: stops it
 #define SOCKET_ERROR       -1
 
 // tags of the memory blocks
+#define TEXT_CHECK_TAG      0xa7
+#define ACCOUNT_TAG         0x2010
+#define TICKET_TAG          0x2014
+#define TICKET_TASK_TAG     0x2015
+#define MACHINE_TASK_TAG    0x2016
+#define CONSOLE_TASK_TAG    0x2017
+#define SERVICES_TICKET_TAG 0x2018
+#define SERVICES_TASK_TAG   0x2019
+#define CLIENT_TAG          0x8001
+#define LOGON_TASK_TAG      0x801a
+#define GATEWAY_TAG         0x8043
 #define FRIENDS_TASK_TAG 0x1f
 #define FRIENDS_BODY_TAG 0x20
 #define TAG_MESSAGE_TASK 0x91
 #define FRIENDS_LIST_TAG 0x2033
+#define BLOCK_LIST_TAG   0x2034
 #define OPEN_REQUEST_TAG 0x8021
+#define MESSAGE_LIST_TAG 0x8092
 #define TEAM_TAG         0x80a6
 
 // sizes and limits
@@ -575,19 +715,34 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define MOST_FRIENDS   100
 #define MOST_MESSAGES  125     // in the list of a user
 #define ANSWER_ROOM    0x100   // for the head of an answer
+#define MOST_DETAILS   0x1000  // bytes of the attributes of a message
+#define ATTRIBUTES_HEAD 4      // of an s_attributes: count and used
+#define SECTOR_SIZE    0x200   // of the hard disk: a file without buffers is read and written in whole ones
 #define SECTOR_MASK    0x1ff
+#define WHOLE_SECTORS(size) (((size) + SECTOR_MASK) & ~SECTOR_MASK)   // rounded up
+#define CLUSTER_SHIFT  14
 #define CLUSTER_MASK   0x3fff
 #define CLUSTER_SIZE   0x4000  // of the hard disk
+#define MOST_FOLDERS   100     // in a cabinet
 
 // other numbers
+#define INVALID_HANDLE      (void *)-1   // no file, no search
+#define TRIPLE_DES          1         // number of the cipher for function_36d1fa and function_36d1f4
+#define TRIPLE_DES_KEY      24        // bytes of its key, and of the table that is made of it
+#define TRIPLE_DES_TABLE    0x180
+#define KEY_SIZE            16        // bytes of the keys of accounts, consoles and tickets
+#define SERIAL_SIZE         12        // digits of the serial number of a console
 #define HASH_PLAIN          1         // no key, no encryption: only SHA-1
+#define HASH_SIZE_UNKNOWN   -1        // s_hash.size
+#define LIST_PLAIN          4         // flag of s_file_list that the caller may give: the list is not encrypted
+#define UNPACK_WINDOW       0x8000    // bytes: the unpacker of a package reaches back so far
 #define UNPACK_BLOCK_STARTS 1
 #define UNPACK_IN_BLOCK     2
 #define GUEST_NUMBER        3         // 0 = the user himself
-#define NEWS_OF_PEERS       6         // the kind of news about watched players
 #define LENGTH_SYMBOLS      249
 #define LITERALS            0x100     // symbols of the main code that are bytes; behind them 8 for each slot of distances
-#define NOTHING_SEEN        0x100
+#define NOTHING_SEEN        0x100     // the lowest value of a counter in c_player_events; the counters count in steps of 0x100
+#define REPLY_RESULT_AT     8         // in dwords: a reply has its result right behind the head
 #define TEST_TITLE          0x4d2     // counts as another title even for itself
 #define CP_UTF8             0xfde9
 #define DRAFT_OF_LIBRARY    0x200000  // in a message to send: the task frees it
@@ -643,7 +798,16 @@ struct s_network_address          // 0x24 bytes: a console on the network
 	byte online[20];              // 0x10
 };
 
-struct s_network_status { byte unknown_00[4]; byte address[4]; byte unknown_08[4]; dword router; byte unknown_10[0x24]; dword has_router; dword port; };
+struct s_network_status           // 0x3c bytes: what the network library has found out
+{
+	byte unknown_00[4];
+	byte address[4];              // 0x4: of this console
+	byte mask[4];                 // 0x8
+	dword router;                 // 0xc: the address of the first one
+	byte unknown_10[0x24];
+	dword port_is_wanted;         // 0x34: the router should be asked to pass a port on to this console
+	dword port;                   // 0x38: which one
+};
 
 struct s_file_attributes { dword attributes; s_time created; s_time accessed; s_time written; dword size_high; dword size; };
 
@@ -671,6 +835,7 @@ struct s_certificate              // of the running executable
 	byte unknown_b0[0x1d4 - 0xb0];
 	dword domain;                 // 0x1d4
 };
+#define RUNNING_CERTIFICATE (*(s_certificate **)0x10118)  // the running executable lies at 0x10000; this is s_executable.certificate
 
 struct s_executable
 {
@@ -794,8 +959,8 @@ struct s_web_request              // 0x140 bytes
 	dword number;                 // 0x2c: of this call in the table of limits
 	s_service_address address;    // 0x30
 	s_transfer transfer;          // 0x3c: of the file; without one the body in memory
-	s_socket_transfer receive;    // 0x70
-	s_buffer data;                // 0xa8
+	s_socket_transfer connection; // 0x70: connects, then sends, then receives
+	s_buffer data;                // 0xa8: what is sent next, or where the next bytes go
 	byte *buffer;                 // 0xb0: begins with the head of the request
 	dword buffer_size;            // 0xb4
 	dword status;                 // 0xb8: HTTP status
@@ -831,16 +996,16 @@ struct s_datagram                 // 0xbc bytes: a request in one packet, repeat
 	void *own_event;              // 0x4: made here if the caller has none
 	long socket;                  // 0x8
 	s_buffer body;                // 0xc
-	s_socket_transfer send;               // 0x14
+	s_socket_transfer send;       // 0x14
 	s_buffer reply;               // 0x4c
-	s_socket_transfer receive;            // 0x54
+	s_socket_transfer receive;    // 0x54
 	union { long tries; HRESULT result; }; // 0x8c: repetitions that are left; at the end the result
 	union { dword timeout; dword size; }; // 0x90: ms before a repetition; at the end the size of the answer
 	dword time;                   // 0x94: when it was sent, or may be sent
 	s_timer timer;                // 0x98
-	dword service;                // 0xac
+	dword service;                // 0xac: SERVICE_..
 	dword method;                 // 0xb0
-	dword number;                 // 0xb4
+	dword number;                 // 0xb4: of this call in the table of limits
 	long raw;                     // 0xb8: the answer has no head
 };
 
@@ -849,7 +1014,7 @@ struct s_service_name             // a page of a server
 	union { dword service;      dword service_number; };
 	dword method;                 // its number in the table of limits
 	const char *path;             // 0x8
-	const char *headers;          // 0xc
+	const char *headers;          // 0xc: more lines for the head of the request, or 0
 	dword headers_size;           // 0x10
 };
 
@@ -930,7 +1095,7 @@ struct s_addresses                // 0x28 bytes: answer of a name lookup
 struct s_server                   // 0x44 bytes: a server of the logon service
 {
 	char name[0x18];
-	long state;                   // 0x18
+	long state;                   // 0x18: SERVER_..
 	s_addresses addresses;        // 0x1c
 };
 
@@ -995,11 +1160,11 @@ struct s_services_ticket          // 0x6e0 bytes: for the services of a logon
 	int64 end;                    // 0x6c
 	dword request_count;          // 0x74
 	dword nonces[8];              // 0x78: of the requests so far
-	byte request_times[0xd8 - 0x98];   // 0x98: eight times of 64 bits
+	int64 request_times[8];       // 0x98: when they were made
 	HRESULT status;               // 0xd8: for all services together
 	s_session session;            // 0xdc
-	dword address;                // 0x1b8: of all services. The data of its record in the file begin here
-	dword send_limits;            // 0x1bc: bytes a second, and in the lowest byte how many seconds ahead
+	dword address;                // 0x1b8: of all services. The data of its record in the file begin here; what is before is the key
+	dword send_limits;            // 0x1bc: bits a second without the lowest byte, which says how many seconds a packet may wait for its turn
 	word short_ports[12];         // 0x1c0
 	word long_ports[4];           // 0x1d8
 	HRESULT user_results[4];      // 0x1e0
@@ -1038,17 +1203,17 @@ struct s_ticket_task              // 0x670 bytes: asks for a ticket
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10
 	dword refused;                // 0x14: how often it was sent again after an error in the answer
-	dword attempt;                // 0x18
-	dword deadline;               // 0x1c
+	dword attempt;                // 0x18: how often it was sent again because no answer came
+	dword deadline;               // 0x1c: until when to wait for the answer
 	s_timer timer;                // 0x20
-	long for_console;             // 0x34
-	const void *user;             // 0x38
+	long for_console;             // 0x34: 1 = `user` is the s_machine of the console
+	const void *user;             // 0x38: an s_user
 	s_lookup lookup;              // 0x3c
 	s_addresses *addresses;       // 0x54
 	s_overlapped send;            // 0x58
 	s_buffer buffer;              // 0x6c
 	s_socket_transfer receive;    // 0x74
-	byte reply[0x5c0];            // 0xac
+	byte reply[TICKET_MESSAGE_SIZE];            // 0xac
 	s_ticket *ticket;             // 0x66c
 };
 
@@ -1068,7 +1233,7 @@ struct s_machine_task             // 0x668 bytes: asks for the console's account
 	s_overlapped send;            // 0x50
 	s_buffer buffer;              // 0x64
 	s_socket_transfer receive;    // 0x6c
-	byte reply[0x5c0];            // 0xa4
+	byte reply[TICKET_MESSAGE_SIZE];            // 0xa4
 	s_ticket *ticket;             // 0x664
 };
 
@@ -1109,7 +1274,7 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	s_overlapped send;            // 0x58
 	s_buffer buffer;              // 0x6c
 	s_socket_transfer receive;    // 0x74
-	byte reply[0x5c0];            // 0xac
+	byte reply[TICKET_MESSAGE_SIZE];            // 0xac
 	s_query query;                // 0x66c
 	dword stored;                 // 0x680: the new tickets were put into the file, or that was tried
 	dword from_file;              // 0x684: the tickets are saved ones
@@ -1172,7 +1337,7 @@ struct s_logon_task               // 0x414 bytes
 	s_services_ticket *services_ticket;   // 0xac
 	dword accounts_saved;         // 0xb0
 	void *presence_task;          // 0xb4: tells the presence server and fetches the lists of friends
-	dword change_waits;           // 0xb8: a change of the users has begun; its event is set once the gateway is on
+	dword change_waits;           // 0xb8: of the logon: a change of the users has begun; its event is set once the gateway is on
 	HRESULT user_results[4];      // 0xbc
 	s_user users[4];              // 0xcc
 	s_service services[16];       // 0x28c
@@ -1445,7 +1610,7 @@ struct s_friend                   // 0x56 bytes: a friend as the title gets it
 	dword id_flags;               // 0x8: with the id; the low two bits are the number of a guest
 	char name[16];                // 0xc
 	union { dword state; struct { dword state_bits : 30; dword request : 2; }; };   // 0x1c: FRIEND_..; request: not a friend yet
-	qword field_20;
+	qword field_20;               // comes with an invitation and goes when it is over; nothing here looks at it
 	qword session;                // 0x28: the friend is in it
 	dword title_id;               // 0x30: what the friend plays
 	byte presence_size;           // 0x34
@@ -1541,6 +1706,29 @@ struct s_friends_message : s_message_head   // a request about friends or blocke
 	};
 };
 #pragma pack(pop)
+
+// sizes of these requests with the head; the content ends with a different field for each
+#define REQUEST_ONE_TARGET      0x30  // up to target
+#define REQUEST_REFUSAL         0x34  // up to block
+#define REQUEST_INVITE_ANSWER   0x3a  // up to accepted
+#define REQUEST_WITHDRAWAL      0x32  // up to count; 8 more for each target
+
+#pragma pack(push, 1)
+struct s_news_request             // 0x34 bytes: asks for one kind of news about friends or watched players
+{
+	dword type;                   // PRESENCE_FETCH_NEWS
+	dword size;                   // 0x4: of what follows the head
+	union { dword sequence; long user; };   // 0x8: about watched players the number of the user stands here
+	byte address[0x14];           // 0xc
+	qword user_id;                // 0x20
+	word kind;                    // 0x28: NEWS_..
+	dword field_2a;
+	word most;                    // 0x2e: entries in the reply
+	dword room;                   // 0x30: bytes in the reply for counters and entries
+};
+#pragma pack(pop)
+
+#define FRIENDS_NEWS_ROOM 0x800   // the buffer for the news about friends
 
 struct s_open_request             // 0x10 bytes: a message under way
 {
@@ -1874,17 +2062,60 @@ struct s_teams_task               // 0x310 bytes: asks for the teams of the user
 
 // ---- the storage server: names of files, cabinets, packages
 
+#pragma pack(push, 1)
+struct s_storage_name             // the record of a name: this, the name without a zero, a wish, and the head for the action
+{
+	word action;                  // 0x0: ACTION_..
+	word version;                 // 0x2: 1
+	dword service;                // 0x4: SERVICE_STORAGE
+	long team;                    // 0x8: 1 if the file belongs to a team
+	qword user_id;                // 0xc: who asks
+	dword machine[2];             // 0x14: number of the console
+	word length;                  // 0x1c: of the name
+};
+
+struct s_write_wish               // 0x16 bytes: the wish for ACTION_WRITE
+{
+	dword zero[2];
+	s_time time;                  // 0x8: from the caller
+	dword largest_size;           // 0x10: bytes; a larger folder is not sent
+	word extra;                   // 0x14: bytes that follow; here 0
+};
+
+struct s_upload_head              // 0x90 bytes: what the server gets in front of a file
+{
+	dword title_id;
+	dword title_version;          // 0x4
+	byte user_flags;              // 0x8: bits 8 to 15 of the user's flags
+	byte field_9;                 // 0x9: always 0
+	dword packing;                // 0xa: PACKING_..
+	byte hash[0x14];              // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
+	byte unknown_22[100];
+	dword disk_size;              // 0x86: bytes that it takes on the disk; of a block its size
+	word field_8a;
+	dword size;                   // 0x8c: bytes that follow
+};
+#pragma pack(pop)
+
 struct s_file_name                // the server name of a file
 {
-	long facility;                // whose storage: 3 a team, 4 the title, 5 a user
+	long facility;                // FACILITY_..
 	const byte *before;           // 0x4: a task to wait for before the transfer; both point into data
 	const byte *after;            // 0x8: a task that follows the transfer
 	dword data_size;              // 0xc
 	const byte *data;             // 0x10: the tasks that come with the name
 	void *owner;                  // 0x14
 	dword size;                   // 0x18
-	byte body[4];                 // 0x1c: the name as the server gets it
+	byte body[4];                 // 0x1c: the name as the server gets it: s_storage_name
 };
+
+// The front of a package as it comes and as cache.xcd keeps it: s_cabinet, an s_digest of it (at 0x60), four free bytes, the signature
+// (0x100 bytes), and at 0x180 the list of folders. The list of files stands at files_offset.
+#define HEAD_DIGEST_OFFSET 0x60
+#define SIGNED_HEAD_SIZE   0x7c   // the head and its digest
+#define PROGRESS_OFFSET    0x7c   // the cache file keeps the number of the current folder in the four free bytes
+#define SIGNATURE_OFFSET   0x80
+#define FOLDERS_OFFSET     0x180
 
 struct s_cabinet                  // the head of a cabinet with its reserved part, 0x60 bytes
 {
@@ -1976,7 +2207,7 @@ struct s_folder_task              // 0x58 bytes: makes, deletes or searches a fo
 	void *find;                   // 0x34
 	void *found_task;             // 0x38: runs for each file or folder that is found
 	void *last_task;              // 0x3c: runs at the end
-	s_name_list kept_folders;     // 0x40: these stay; the lists are always empty
+	s_name_list kept_folders;     // 0x40: these are not deleted; nothing fills the two lists
 	s_name_list kept_files;       // 0x4c
 };
 
@@ -2013,9 +2244,9 @@ struct s_files_task               // 0x21f58 bytes, then the name: sends the fil
 	dword title_id;               // 0x14
 	dword flags;                  // 0x18: see FILES_WAIT
 	long user;                    // 0x1c
-	s_file_name name;             // 0x20
+	s_file_name name;             // 0x20: with the rest of its body up to 0x1d4
 	byte unknown_40[0x58 - 0x40];
-	word name_length;             // 0x58
+	word name_length;             // 0x58: s_storage_name.length
 	byte unknown_5a[0x1d4 - 0x5a];
 	long step;                    // 0x1d4: STEP_..
 	dword packed_size;            // 0x1d8: size of the files with the heads of their blocks; later the size of the cabinet so far
@@ -2206,18 +2437,18 @@ struct s_package                  // 0x29d20 bytes: a package that is installed
 	dword folder_position;        // 0x3dc
 	s_cabinet_file *entry;        // 0x3e0
 	const char *entry_name;       // 0x3e4
-	void *entry_data;             // 0x3e8
+	dword entry_name_length;      // 0x3e8: with the zero
 	dword allocated;              // 0x3ec: length that the file on the disk has already
-	dword checksum;               // 0x3f0
+	dword checksum;               // 0x3f0: these three are the head of a block of the cabinet; the checksum is not looked at
 	word packed_size;             // 0x3f4
-	word unpacked_size;           // 0x3f6
+	word unpacked_size;           // 0x3f6: 0 = the next block has to be taken
 	dword output_size;            // 0x3f8: unpacked and not written yet
 	s_hash hash;                  // 0x3fc: of the current folder
 	s_transfer file;              // 0x59c: the file that is written
 	s_folder_task folder_task;    // 0x5d0: makes or deletes folders
 	s_file_list files;            // 0x628: the list of files, in the cache file
 	dword unknown_1064;
-	s_cabinet_folder folders[100]; // 0x1068
+	s_cabinet_folder folders[MOST_FOLDERS]; // 0x1068
 	byte input[0x10000];          // 0x1e78
 	char path[0x200];             // 0x11e78; also a sector of the cache file
 	s_unpacker unpacker;          // 0x12078
@@ -2299,10 +2530,10 @@ struct s_stats_task               // 0x758 bytes: statistics that are written or
 	dword unknown_180;
 	HRESULT result;               // 0x184: STATS_FILE_WANTED if a file has to follow
 	s_commit_task commit;         // 0x188: reports the file
-	s_file_name file_name;        // 0x5a0: the name for the file that has to follow
+	s_file_name file_name;        // 0x5a0: the name for the file that has to follow, with the rest of its body up to the end
 	byte unknown_5c0[0x5d8 - 0x5c0];
-	word name_length;             // 0x5d8
-	char text[2];                 // 0x5da
+	word name_length;             // 0x5d8: s_storage_name.length
+	char text[2];                 // 0x5da: the name; the zeros of the wish behind it end it
 	byte unknown_5dc[0x758 - 0x5dc];
 };
 
@@ -2367,8 +2598,8 @@ struct s_gateway                  // 0x38f4 bytes: the task that opens a port of
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10: GATEWAY_..
 	dword tries;                  // 0x14: searches without an answer; later ports that were taken
-	dword started;                // 0x18
-	dword deadline;               // 0x1c
+	dword started;                // 0x18: when the search began
+	dword deadline;               // 0x1c: when the search is sent once more
 	s_timer timer;                // 0x20
 	long socket;                  // 0x34
 	union { dword address; byte address_bytes[4]; }; // 0x38: of the gateway
@@ -2482,12 +2713,12 @@ struct c_client
 	dword ticket_count;           // 0x5a8
 	s_services_ticket *tickets[16];   // 0x5ac
 	s_server servers[3];          // 0x5ec: the ticket servers
-	byte user_marks[4];           // 0x6b8: of each user; bit 1: the servers have refused him
+	byte user_marks[4];           // 0x6b8: of each user, USER_..; nothing in the library reads them
 	s_signing_key signing_key;    // 0x6bc
 	dword signing_key_known;      // 0x720
 	c_cache *account_file;        // 0x724: which user was logged on when
 	c_cache_task *account_file_task;   // 0x728
-	dword account_file_state;     // 0x72c: FILE_..
+	dword account_file_state;     // 0x72c: CACHE_..; the same for the next two
 	c_cache *ticket_file;         // 0x730: tickets for users and console
 	c_cache_task *ticket_file_task;    // 0x734
 	dword ticket_file_state;      // 0x738
@@ -3067,7 +3298,7 @@ struct c_client
 	HRESULT gateway_read_reply(s_gateway *task, dword status);
 	HRESULT gateway_run(s_gateway *task);
 	HRESULT gateway_start(dword address, word port, void *event, s_gateway *task);
-	void service_task_set_method(s_service_task *task, HRESULT method);
+	void service_task_set_method(s_service_task *task, dword method);
 	HRESULT service_task_run(s_service_task *task);
 	void service_task_close(s_service_task *task);
 	HRESULT datagram_get_result(s_datagram *task, const void **data, dword *size);
@@ -3094,14 +3325,14 @@ struct c_client
 	HRESULT file_transfer_start(s_transfer *transfer, long read);
 	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
 	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, void **data);
-	void socket_transfer_free(s_socket_transfer *receive);
-	HRESULT socket_transfer_get_result(s_socket_transfer *receive, dword *size, dword *flags, s_buffer **buffers);
-	HRESULT socket_connect_run(s_socket_transfer *receive);
-	HRESULT socket_connect_start(const s_socket_address *address, s_socket_transfer *receive);
-	void socket_connect_init(long socket, void *event, s_socket_transfer *receive);
-	HRESULT socket_transfer_run(s_socket_transfer *receive);
-	HRESULT socket_transfer_start(s_socket_transfer *receive, long send);
-	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_socket_transfer *receive);
+	void socket_transfer_free(s_socket_transfer *transfer);
+	HRESULT socket_transfer_get_result(s_socket_transfer *transfer, dword *size, dword *flags, s_buffer **buffers);
+	HRESULT socket_connect_run(s_socket_transfer *transfer);
+	HRESULT socket_connect_start(const s_socket_address *address, s_socket_transfer *transfer);
+	void socket_connect_init(long socket, void *event, s_socket_transfer *transfer);
+	HRESULT socket_transfer_run(s_socket_transfer *transfer);
+	HRESULT socket_transfer_start(s_socket_transfer *transfer, long send);
+	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_socket_transfer *transfer);
 
 	// for several of the above
 	const char *suffix() const { return *(const dword *)domain == 'VRSG' ? domain : ""; }   // "GSRV" in memory: such an executable has files of its own

@@ -1,4 +1,6 @@
-// Online library: the running hash of a download, plain or keyed, and signatures with the key that the server gave at the logon.
+// Online library: two things with hashes. content_hash_...: the running hash of a download, plain or keyed: start, then add for each part,
+// which also decrypts it, then check. online_signature_...: signatures with the key that the server gave at the logon; the title makes them
+// with XCalculateSignature..., which calls these functions once online_signature_install has run.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -10,8 +12,10 @@ extern "C"
 	void __stdcall XShaHmacComputeFinal(byte *context, const byte *key, dword key_size, byte *digest);
 }
 
+#define SIGNING_KEY_SIZE 0x14
+
 #pragma pack(push, 4)
-struct s_signature { byte unknown_00[0x50]; byte digest[0x14]; };
+struct s_signature { byte unknown_00[0x50]; byte digest[0x14]; };   // the first part comes from the server
 
 struct s_signature_context        // 0x7c bytes: a signature that is being made
 {
@@ -25,6 +29,7 @@ void __stdcall function_2d64bb(byte *context, const void *data, dword size);    
 
 extern void *(__stdcall *g_online_signature_begin_call)(dword flags);
 
+// The key for signatures; 0 without the client, or before the logon has brought it. has_signing_key asks for the same.
 __forceinline const s_signing_key *find_signing_key()
 {
 	const s_signing_key *key = 0;
@@ -38,8 +43,9 @@ __forceinline bool has_signing_key()
 	return g_online_client != 0 && g_online_client->get_signing_key() != 0;
 }
 
-// Starts to check a part of a cabinet. With a key the bytes are RC4 with a key made from the expected hash, and the hash is an
-// HMAC; plain ones only have a SHA-1.
+// Starts to check a part of a cabinet, `size` bytes or HASH_SIZE_UNKNOWN. With a key the bytes are RC4 with a key made from the expected
+// hash, and the hash is an HMAC, which begins with the decrypted nonce; plain ones (`plain` is HASH_PLAIN) only have a SHA-1. The key has to
+// stay until content_hash_check. Always returns 0.
 // @retail 0x3c96ab
 HRESULT c_client::content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash)
 {
@@ -68,11 +74,11 @@ HRESULT c_client::content_hash_start(const byte *key, dword key_size, dword size
 	return 0;
 }
 
-// Decrypts the next bytes in place and adds them to the hash. More than the announced size is an error.
+// Decrypts the next bytes in place and adds them to the hash. Returns 0, or E_BAD_LENGTH if there are more than the announced size.
 // @retail 0x3c9760
 HRESULT c_client::content_hash_add(s_hash *hash, byte *data, dword size)
 {
-	if (hash->size != -1 && hash->done + size > hash->size)
+	if (hash->size != HASH_SIZE_UNKNOWN && hash->done + size > hash->size)
 		return E_BAD_LENGTH;
 	if (hash->flags & HASH_PLAIN)
 		function_2d6f8a(hash->context, data, size);
@@ -85,12 +91,12 @@ HRESULT c_client::content_hash_add(s_hash *hash, byte *data, dword size)
 	return 0;
 }
 
-// At the end: the size and the hash must be the expected ones.
+// At the end: the size and the hash must be the expected ones. Returns 0, E_BAD_LENGTH or E_INVALID_DATA.
 // @retail 0x3c97bf
 HRESULT c_client::content_hash_check(s_hash *hash)
 {
 	byte digest[20];
-	if (hash->size != -1 && hash->done != hash->size)
+	if (hash->size != HASH_SIZE_UNKNOWN && hash->done != hash->size)
 		return E_BAD_LENGTH;
 	if (hash->flags & HASH_PLAIN)
 		function_2d6f84(hash->context, digest);
@@ -99,11 +105,11 @@ HRESULT c_client::content_hash_check(s_hash *hash)
 	return memcmp(hash->digest, digest, sizeof(digest)) == 0 ? 0 : E_INVALID_DATA;
 }
 
-// How many bytes are still to come, -1 if the size is not known.
+// How many bytes are still to come, -1 if the size is not known. Always returns 0.
 // @retail 0x3c981a
 HRESULT c_client::content_hash_get_rest(const s_hash *hash, dword *left)
 {
-	if (hash->size == -1)
+	if (hash->size == HASH_SIZE_UNKNOWN)
 		*left = -1;
 	else if (hash->done > hash->size)
 		*left = 0;
@@ -112,21 +118,24 @@ HRESULT c_client::content_hash_get_rest(const s_hash *hash, dword *left)
 	return 0;
 }
 
-// The server's answer about signatures: a list of results.
+// The server's answer about signatures: a list of results in the buffer of the request. Returns 0, the error of the request, or
+// ONLINE_NOT_STARTED.
 // @retail 0x3c99e5
 HRESULT c_client::package_get_signature_results(s_request *request, HRESULT **results, dword *count)
 {
 	qword total;
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
+	// `results` takes the size of the answer when it has done its work as an address
 	HRESULT result = web_request_get_results(request, (byte **)results, (dword *)&results, 0, &total, 0, 0);
 	if (FAILED(result))
 		return result;
-	*count = (dword)results >> 2;
+	*count = (dword)results >> 2;      // bytes to results
 	return 0;
 }
 
-// Starts a signature with the key that the server gave at the logon; -1 without a logon.
+// Starts a signature with the key that the server gave at the logon. Returns its memory, or -1 and as the last error ERROR_NOT_READY
+// (no logon) or ERROR_NOT_ENOUGH_MEMORY.
 // @retail 0x3c9a23
 void *__stdcall online_signature_begin(dword flags)
 {
@@ -148,9 +157,10 @@ void *__stdcall online_signature_begin(dword flags)
 	function_2d6f90(hash->context);
 	return hash;
 failed:
-	return (void *)-1;
+	return INVALID_HANDLE;
 }
 
+// Adds data to a signature. Returns 0, or ERROR_NOT_READY if there is no key any more.
 // @retail 0x3c9a7c
 dword __stdcall online_signature_add(s_signature_context *hash, const void *data, dword size)
 {
@@ -160,7 +170,8 @@ dword __stdcall online_signature_add(s_signature_context *hash, const void *data
 	return 0;
 }
 
-// Writes the signature: the first 0x50 bytes of the key's record, then an HMAC of the hash. Frees the memory.
+// Writes the signature: the first 0x50 bytes of the key's record, then an HMAC of the hash. Frees the memory; with `signature` 0 it does
+// only that. Returns 0, or ERROR_NOT_READY if there is no key any more: then the memory is not freed.
 // @retail 0x3c9ab7
 dword __stdcall online_signature_end(s_signature_context *hash, s_signature *signature)
 {
@@ -175,15 +186,15 @@ dword __stdcall online_signature_end(s_signature_context *hash, s_signature *sig
 	{
 		memcpy(signature, key, sizeof(*signature));     // the key itself is overwritten by the digest below
 		function_2d6f84(hash->context, digest);
-		XShaHmacInitialize(hash->key, 0x14, hash->context);
+		XShaHmacInitialize(hash->key, SIGNING_KEY_SIZE, hash->context);
 		function_2d64bb(hash->context, digest, sizeof(digest));
-		XShaHmacComputeFinal(hash->context, hash->key, 0x14, signature->digest);
+		XShaHmacComputeFinal(hash->context, hash->key, SIGNING_KEY_SIZE, signature->digest);
 	}
 	LocalFree(hash);
 	return 0;
 }
 
-// Makes the three functions above known to XCalculateSignature.
+// Makes the three functions above known to XCalculateSignature. Always returns 0.
 // @retail 0x3c9b3a
 HRESULT __stdcall online_signature_install()
 {

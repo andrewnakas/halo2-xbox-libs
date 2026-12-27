@@ -1,4 +1,7 @@
-// Online library: teams: reading the lists of teams and members.
+// Online library: reading the lists of teams and members that teams_list_start and teams_list_members_start (teams_requests.cpp) have
+// asked for. For each of the two lists the title first takes the numbers of all (teams_get_list, teams_get_members), then the details of
+// one (teams_get_details, teams_get_member_details). The first call also makes the index that the second one searches: without it
+// nothing is found.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -7,8 +10,10 @@ extern "C"
 	int __stdcall FileTimeToLocalFileTime(const void *, void *);
 }
 
+// s_team.flags, s_team_member.flags
 #define TEAM_RECRUITS 1                       // a recruiting message of this team or member is here
 #define TEAM_INVITES 2                        // a game invitation of it is here
+#define TEAM_MEMBER_4 4                       // of a member: s_member_entry.field_9 is 0
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads
@@ -21,7 +26,8 @@ struct s_team                     // 0x6a2 bytes, what the game reads
 };
 #pragma pack(pop)
 
-// The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived.
+// The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived. `teams` must
+// have room for all, eight at most, which is not checked. The error of the task, then nothing is written; or that of the server, then *count is 0.
 // @retail 0x3ae3c2
 HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *teams)
 {
@@ -44,7 +50,7 @@ HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *tea
 				teams[i].id = entry->id;
 				list->index[i].id = entry->id;
 				list->index[i].entry = entry;
-				entry = (s_team_entry *)((byte *)entry + entry->name_size + entry->description_size + entry->motto_size + entry->url_size + entry->size + 0x1e);
+				entry = (s_team_entry *)((byte *)entry + entry->name_size + entry->description_size + entry->motto_size + entry->url_size + entry->size + sizeof(s_team_entry) - sizeof(entry->data));
 			}
 		}
 		*count = n;
@@ -79,8 +85,8 @@ HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *tea
 	return result;
 }
 
-// The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has
-// arrived.
+// The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has arrived. `members`
+// must have room for all, 100 at most, which is not checked. The errors as for the teams.
 // @retail 0x3ae52a
 HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id *members)
 {
@@ -103,7 +109,7 @@ HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id
 				members[i].id = entry->id;
 				list->index[i].id = entry->id;
 				list->index[i].entry = entry;
-				entry = (s_member_entry *)((byte *)entry + entry->name_size + entry->size + 0x1b);
+				entry = (s_member_entry *)((byte *)entry + entry->name_size + entry->size + sizeof(s_member_entry) - sizeof(entry->data));
 			}
 		}
 		*count = n;
@@ -138,7 +144,7 @@ HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id
 	return result;
 }
 
-// Copies a team from the answer of the server into the form for the title.
+// Copies a team from the answer of the server into the form for the title. Always 0; the sizes are not checked.
 // @retail 0x3ae821
 HRESULT c_client::teams_unpack_team(const s_team_entry *entry, s_team *team)
 {
@@ -155,12 +161,13 @@ HRESULT c_client::teams_unpack_team(const s_team_entry *entry, s_team *team)
 	data += entry->url_size;
 	team->properties.size = entry->size;
 	memcpy(team->properties.data, data, entry->size);
+	// only here the time becomes a local one, not for a member
 	FileTimeToLocalFileTime(&entry->created, &team->created);
 	team->members = entry->members;
 	return 0;
 }
 
-// Copies a member from the answer of the server into the form for the title.
+// Copies a member from the answer of the server into the form for the title. Always 0; the sizes are not checked.
 // @retail 0x3ae913
 HRESULT c_client::teams_unpack_member(const s_member_entry *entry, s_team_member *member)
 {
@@ -184,7 +191,7 @@ HRESULT __stdcall XOnlineTeamEnumerateGetResults(s_team_list *list, dword *count
 // @retail 0x3aebb0
 HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dword *count, s_user_id *members) { return g_online_client->teams_get_members(list, count, members); }
 
-// One team of a list.
+// One team of a list. E_FAIL if it is not in the index, or the error of the task.
 // @retail 0x3af5bc
 HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *team)
 {
@@ -208,7 +215,7 @@ HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *tea
 	return result;
 }
 
-// One member of a list.
+// One member of a list. E_FAIL if he is not in the index, or the error of the task.
 // @retail 0x3af799
 HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member)
 {
@@ -226,7 +233,7 @@ HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_
 				result = teams_unpack_member(list->index[i].entry, member);
 				member->flags = list->index[i].flags;
 				if (list->index[i].entry->field_9 == 0)
-					member->flags |= 4;
+					member->flags |= TEAM_MEMBER_4;
 				break;
 			}
 		}

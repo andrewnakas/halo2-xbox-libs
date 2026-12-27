@@ -11,7 +11,7 @@ void *__cdecl memset(void *, int, unsigned int);
 
 s32 __stdcall QueryPerformanceFrequency(__int64 *frequency);
 s32 __stdcall QueryPerformanceCounter(__int64 *count);
-u32 __stdcall function_3314b0(void);
+u32 __stdcall GetTickCount(void);
 
 void __stdcall function_36d220(void *pointer, u32 size);
 void *__stdcall function_36d310(u32 size);
@@ -72,7 +72,7 @@ u32 __stdcall function_3e4560(void)
 		{
 			QueryPerformanceCounter(&data_484ae0);
 			data_484ad8 = 0;
-			data_484af0 = function_3314b0();
+			data_484af0 = GetTickCount();
 			return 0;
 		}
 		data_484ae8 = 0;
@@ -80,7 +80,7 @@ u32 __stdcall function_3e4560(void)
 	else if (data_484ae8 != 0)
 	{
 		QueryPerformanceCounter(&now);
-		ticks = function_3314b0();
+		ticks = GetTickCount();
 		time = (u32)((unsigned __int64)((now - data_484ae0) * 1000) / (unsigned __int64)data_484ae8) + data_570a14;
 		slow = ticks - data_484af0;
 		fast = time - data_484ad8;
@@ -96,7 +96,7 @@ u32 __stdcall function_3e4560(void)
 		data_484ad8 = time;
 		return time;
 	}
-	return function_3314b0();
+	return GetTickCount();
 }
 
 #define TO_SAMPLE(value) ((value) >= 32767 ? 32767 : (value) <= -32768 ? -32768 : (s16)(value))

@@ -1,6 +1,15 @@
-// Online library: asks the server whether texts such as the names of a team are allowed.
+// Online library: asks the server whether texts, such as the name of a team, are allowed. The title calls text_check_start, then
+// XOnlineTaskContinue until the task is over, and text_check_get_results.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+
+// s_name_task.state
+#define CHECK_RUNS      0
+#define CHECK_OVER      1
+
+#define CHECK_REFUSED   1       // result of the task: the server has answered and refuses at least one of the texts
+#define TASK_HEAD_SIZE  0x168   // bytes of an s_name_task in front of data
+#define REQUEST_HEAD    8       // bytes of an s_name_request in front of the names
 
 #pragma pack(push, 4)
 struct s_name_task
@@ -8,7 +17,7 @@ struct s_name_task
 	name_callback run;            // 0x0
 	void (c_client::*cleanup)(s_name_task *);
 	void *event;                  // 0x8
-	dword state;                  // 0xc: 0 the request runs, 1 it is over
+	dword state;                  // 0xc: CHECK_..
 	s_request request;            // 0x10
 	dword request_open;           // 0x160: has to be closed
 	word count;                   // 0x164: of the names
@@ -16,18 +25,25 @@ struct s_name_task
 	byte data[1];                 // 0x168: the request, then room for the reply
 };
 
-struct s_name_request { dword title_id; word language; word count; byte names[1]; }; // each name: its length (2 bytes), then the text in UTF-8
+struct s_name_request             // the answer: the count in 2 bytes, then a result of 4 bytes for each name, below 0 = refused
+{
+	dword title_id;
+	word language;                // 0x4
+	word count;                   // 0x6
+	byte names[1];                // 0x8: each one: its length with the zero (2 bytes), then the text in UTF-8 with a zero
+};
 #pragma pack(pop)
 
 extern const char *g_online_text_check_path;
 
-// A result for each text.
+// Gives a result for each text, below 0 = refused; `results` has room for as many as were asked for. Returns ONLINE_BUSY while the task
+// runs, its error if it has failed, 0 if all texts are allowed, CHECK_REFUSED if not.
 // @retail 0x3a596e
 HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *results)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	if (task->state != 1)
+	if (task->state != CHECK_OVER)
 		return ONLINE_BUSY;
 
 	byte *data;
@@ -37,13 +53,14 @@ HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *resul
 	HRESULT result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 	if (SUCCEEDED(result))
 	{
-		memcpy(results, data + 2, *(word *)data * 4);
+		memcpy(results, data + 2, *(word *)data * 4);      // behind the count
 		if (result == ONLINE_DONE)
 			result = 0;
 	}
 	return result;
 }
 
+// Clean-up: ends the request and frees the task.
 // @retail 0x3a59e0
 void c_client::text_check_free(s_name_task *task)
 {
@@ -52,17 +69,18 @@ void c_client::text_check_free(s_name_task *task)
 		web_request_shut_down(&task->request);
 		task->request_open = 0;
 	}
-	memory_free(task, 0xa7);
+	memory_free(task, TEXT_CHECK_TAG);
 }
 
-// Waits for the reply. The result is 1 if one of the texts was refused.
+// Waits for the reply. Returns 0 while the request runs, then ONLINE_DONE if all texts are allowed, CHECK_REFUSED if one is not,
+// ONLINE_BAD_REPLY if the answer does not fit, ONLINE_UNEXPECTED if the server reports an error, or the error of the request.
 // @retail 0x3a5a13
 HRESULT c_client::text_check_continue(s_name_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
-	case 0:
+	case CHECK_RUNS:
 		result = task_continue(&task->request);
 		if (result == 0)
 			return 0;
@@ -75,7 +93,7 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data != 0 && status == 200)
+				if (data != 0 && status == HTTP_OK)
 				{
 					if (size < 2)
 						result = ONLINE_BAD_REPLY;
@@ -90,7 +108,7 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 							for (word i = 0; i < count; i++)
 								if (((long *)(data + 2))[i] < 0)
 								{
-									result = 1;
+									result = CHECK_REFUSED;
 									break;
 								}
 						}
@@ -101,9 +119,9 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 			}
 		}
 		task->request.result = result;
-		task->state = 1;
+		task->state = CHECK_OVER;
 		break;
-	case 1:
+	case CHECK_OVER:
 		result = task->request.result;
 		break;
 	default:
@@ -113,18 +131,19 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 	return result;
 }
 
-// Memory for the task, its request and its reply, in one block.
+// Memory for the task, its request and its reply, in one block; sizes in bytes. Fills in the task and says where request and reply stand.
+// Fails with E_OUTOFMEMORY.
 // @retail 0x3a5aea
 HRESULT c_client::text_check_allocate(word count, dword request_size, dword reply_size, name_callback run, void *event, s_name_task **out, void **request, void **reply)
 {
-	*out = (s_name_task *)memory_allocate(request_size + reply_size + 0x168, 0xa7);
+	*out = (s_name_task *)memory_allocate(request_size + reply_size + TASK_HEAD_SIZE, TEXT_CHECK_TAG);
 	if (*out == 0)
 		return E_OUTOFMEMORY;
 	task_init(*out);
 	(*out)->run = run;
 	(*out)->cleanup = &c_client::text_check_free;
 	(*out)->event = event;
-	(*out)->state = 1;
+	(*out)->state = CHECK_OVER;       // until the request is made
 	memset(&(*out)->request, 0, sizeof(s_request));
 	(*out)->request_open = 0;
 	(*out)->count = count;
@@ -133,7 +152,8 @@ HRESULT c_client::text_check_allocate(word count, dword request_size, dword repl
 	return 0;
 }
 
-// Asks the server whether texts, such as the name of a team, are allowed.
+// Starts to ask the server whether `count` texts are allowed. `language` is passed on. Fails with E_OUTOFMEMORY or the error of
+// web_request_init; then there is no task.
 // @retail 0x3a5b82
 HRESULT c_client::text_check_start(word count, const wchar **names, word language, void *event, s_name_task **out)
 {
@@ -148,8 +168,8 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 	for (i = 0; i < count; i++)
 		size += WideCharToMultiByte(CP_UTF8, 0, names[i], -1, 0, 0, 0, 0);
 	*out = 0;
-	size += count * 2 + 8;
-	dword reply_size = count * 4 + 0x102;
+	size += count * 2 + REQUEST_HEAD;
+	dword reply_size = count * 4 + ANSWER_ROOM + 2;
 	HRESULT result = text_check_allocate(count, size, reply_size, &c_client::text_check_continue, event, &task, (void **)&request, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
@@ -157,7 +177,7 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 		request->language = language;
 		request->count = count;
 		byte *name = request->names;
-		dword left = size - 8;
+		dword left = size - REQUEST_HEAD;
 		for (i = 0; i < count; i++)
 		{
 			left -= 2;
@@ -166,7 +186,7 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 			*(word *)name = (word)length;
 			name += length + 2;
 		}
-		result = web_request_init(SERVICE_TEXTS, 0, g_online_text_check_path, reply, reply_size, 0, 0, (const byte *)request, size, 30000, event, &task->request, 0, 0);
+		result = web_request_init(SERVICE_TEXTS, 0, g_online_text_check_path, reply, reply_size, 0, 0, (const byte *)request, size, REQUEST_TIMEOUT, event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;

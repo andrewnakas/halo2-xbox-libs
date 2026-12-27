@@ -1,11 +1,17 @@
 // Online library: the coder behind the logon messages: encoders and decoders with their buffers, errors and memory, and the calls that
-// code a whole message.
+// code a whole message. Begin with asn1_encode and asn1_decode at the end: they look up the function of a type in the tables of the
+// module (kerberos_read.cpp, kerberos_write.cpp), and that one calls the functions for single values in asn1_read.cpp and asn1_write.cpp.
+// kerberos_begin_coding makes a coder, kerberos_encode and kerberos_decode call these two.
+// The names of the errors are those of the public msasn1.h. A function that returns a long returns 1 if all went well and 0 after an error,
+// which then stands in the coder; the functions create, decode and encode return the error itself.
+// The code for the packed rules is here, but this library never uses these rules.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-// rules of coding
-#define RULES_PACKED 3                        // 1 aligned, 2 unaligned
-#define RULES_TAGGED 0x700                    // 0x100 BER, 0x200 CER, 0x400 DER
+#define DECODER_MAGIC 'DCED'                  // the bytes "DECD"
+#define ENCODER_MAGIC 'DCNE'                  // the bytes "ENCD"
+#define BUFFER_STEP   0x80                    // bytes: the least size of a buffer, and the least step of the packed rules
+#define LARGEST_STEP  0x100                   // the most that a buffer grows at once with the tagged rules
 
 typedef long (__stdcall *write_type)(s_encoder *, const void *value);
 typedef long (__stdcall *write_tagged)(s_encoder *, dword tag, const void *value);
@@ -14,6 +20,7 @@ typedef long (__stdcall *read_tagged)(s_decoder *, dword tag, void *value);
 
 extern const dword g_asn1_largest_depth, g_asn1_largest_message;                      // how deep decoders may stand in each other, and the largest message
 
+// memory of an arena, in whole dwords; 0 if there is not enough
 __forceinline byte *allocate(s_arena *arena, dword size)
 {
 	byte *result = arena->next;
@@ -26,6 +33,7 @@ __forceinline byte *allocate(s_arena *arena, dword size)
 	return result;
 }
 
+// a new piece of memory with the old contents. `size` is that of the new piece, and so many bytes are copied
 __forceinline byte *copy_to_new(s_arena *arena, const byte *old, dword size)
 {
 	byte **next = &arena->next;
@@ -42,6 +50,7 @@ __forceinline byte *copy_to_new(s_arena *arena, const byte *old, dword size)
 	return result;
 }
 
+// makes a piece larger: at its place if it is the last one of the arena, else as a copy. Then the new size is copied, too
 __forceinline byte *grow(s_arena *arena, byte *old, dword old_size, dword size)
 {
 	old_size = (old_size + 3) & ~3;
@@ -70,7 +79,7 @@ __forceinline byte *grow(s_arena *arena, byte *old, dword old_size, dword size)
 	return result;
 }
 
-// Goes to the next whole byte.
+// Goes to the next whole byte. For the packed rules, as the next one.
 // @retail 0x3c9fe2
 void __stdcall asn1_decoder_align(s_decoder *decoder)
 {
@@ -157,7 +166,7 @@ void __stdcall asn1_init_module(s_asn_module *module, dword, dword rules, dword 
 	}
 }
 
-// How many bytes a value needs: one more for each limit that it reaches.
+// How many bytes a value needs: one, and one more for each limit that it reaches. The limits go up.
 // @retail 0x3ca0bb
 dword __stdcall asn1_count_bytes(dword value, const dword *limits, dword count)
 {
@@ -167,13 +176,14 @@ dword __stdcall asn1_count_bytes(dword value, const dword *limits, dword count)
 	return count + 1;
 }
 
-// Writes a length of the given number of bytes: up to 127 as one byte, else their number and then the length.
+// Writes a length: up to 127 as one byte, else first a byte with 0x80 and how many follow. `bytes` counts all of them, also the first one.
+// Does not look whether there is room.
 // @retail 0x3ca0df
 void __stdcall asn1_put_length(s_encoder *encoder, dword length, dword bytes)
 {
 	if (bytes > 1)
 	{
-		*encoder->at = (byte)bytes + 0x7f;
+		*encoder->at = (byte)bytes + 0x7f;     // 0x80 + bytes - 1
 		encoder->at++;
 	}
 	switch (bytes)
@@ -193,7 +203,8 @@ void __stdcall asn1_put_length(s_encoder *encoder, dword length, dword bytes)
 	}
 }
 
-// Copies bits between any two positions; bit 0 is the highest of a byte.
+// Copies bits between any two positions; bit 0 is the highest of a byte. In a byte that is only partly written the bits of the target must
+// be 0 before. Bits behind the last one may be set as well; the caller clears them.
 // @retail 0x3ca13c
 void __stdcall asn1_copy_bits(byte *to, dword to_bit, const byte *from, dword from_bit, dword count)
 {
@@ -209,6 +220,7 @@ void __stdcall asn1_copy_bits(byte *to, dword to_bit, const byte *from, dword fr
 		from += from_bit >> 3;
 		from_bit &= 7;
 	}
+	// first up to a whole byte of the target
 	if (to_bit != 0)
 	{
 		dword left = 8 - to_bit;
@@ -251,6 +263,7 @@ void __stdcall asn1_copy_bits(byte *to, dword to_bit, const byte *from, dword fr
 			return;
 		}
 	}
+	// then whole bytes, then the rest
 	if (count >= 8)
 	{
 		if (from_bit == 0)
@@ -345,8 +358,10 @@ long __stdcall asn1_finish_packed_decoding(s_decoder *decoder)
 	return 1;
 }
 
-// Makes sure that so many bytes are free in the buffer: makes it, or makes it larger if it is not the caller's. Then it may
-// move.
+// Makes sure that so many bytes are free in the buffer: makes it, or makes it larger if it is not the caller's. Then it may move.
+// ASN1_ERR_OVERFLOW if the caller's buffer is full, ASN1_ERR_MEMORY if the arena is. With the tagged rules a buffer grows by 256 bytes at
+// most, even if more are asked for: a longer value then runs on behind it in the arena, and from then on the first test always finds
+// room, because the difference is below 0 and has no sign. As in the original.
 // @retail 0x3ca7de
 long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 {
@@ -364,9 +379,9 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 			}
 			dword old_size = encoder->size;
 			if (encoder->rules & RULES_PACKED)
-				encoder->size = encoder->size + (bytes > 0x80 ? bytes : 0x80);
+				encoder->size = encoder->size + (bytes > BUFFER_STEP ? bytes : BUFFER_STEP);
 			else
-				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < 0x100 ? (bytes > old_size ? bytes : old_size) : 0x100);
+				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < LARGEST_STEP ? (bytes > old_size ? bytes : old_size) : LARGEST_STEP);
 			encoder->buffer = grow(encoder->arena, old, old_size, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -377,7 +392,7 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 		else
 		{
 			dword reserved = encoder->reserved;
-			encoder->size = bytes + reserved > 0x80 ? bytes + reserved : 0x80;
+			encoder->size = bytes + reserved > BUFFER_STEP ? bytes + reserved : BUFFER_STEP;
 			encoder->buffer = allocate(encoder->arena, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -392,7 +407,8 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 	return 1;
 }
 
-// Makes a decoder in an arena, alone or as the child of another. Data of more than 2000 bytes are refused.
+// Makes a decoder in an arena, alone or as the child of another. `data` may be 0; then asn1_decode gets them. Returns 0 or an error:
+// ASN1_ERR_LARGE for data of more than 2000 bytes or a parent more than 5 deep, ASN1_ERR_MEMORY, ASN1_ERR_BADARGS.
 // @retail 0x3ca92b
 long __stdcall asn1_decoder_create(s_arena *arena, s_asn_module *module, s_decoder **out, byte *data, dword size, s_decoder *parent)
 {
@@ -407,7 +423,7 @@ long __stdcall asn1_decoder_create(s_arena *arena, s_asn_module *module, s_decod
 			memset(decoder, 0, sizeof(*decoder));
 			decoder->error = 0;
 			decoder->arena = arena;
-			decoder->magic = 'DCED';
+			decoder->magic = DECODER_MAGIC;
 			decoder->flags = module->flags;
 			decoder->module = module;
 			if (data != 0)
@@ -438,7 +454,7 @@ long __stdcall asn1_decoder_create(s_arena *arena, s_asn_module *module, s_decod
 	return ASN1_ERR_BADARGS;
 }
 
-// The end of a message: notes how much was read, and warns if data are left.
+// The end of a message: notes how much was read, and warns (ASN1_WRN_NOEOD) if data are left. Always returns 1.
 // @retail 0x3caa0b
 long __stdcall asn1_finish_decoding(s_decoder *decoder)
 {
@@ -458,7 +474,7 @@ long __stdcall asn1_has_bytes(s_decoder *decoder, dword bytes)
 	return 0;
 }
 
-// Memory for a decoded value: from the arena, or from a block of fixed size if the decoder has one.
+// Memory for a decoded value: from the arena, or from a block of fixed size if the decoder has one; 0 and ASN1_ERR_MEMORY if there is none.
 // @retail 0x3caeed
 void *__stdcall asn1_decoder_allocate(s_decoder *decoder, dword size)
 {
@@ -476,13 +492,14 @@ void *__stdcall asn1_decoder_allocate(s_decoder *decoder, dword size)
 		}
 	}
 	else
-		result = wanted > size ? 0 : allocate(decoder->arena, size);
+		result = wanted > size ? 0 : allocate(decoder->arena, size);      // above: the rounding has gone over the end of the numbers
 	if (result == 0)
 		asn1_decoder_set_error(decoder, ASN1_ERR_MEMORY);
 	return result;
 }
 
-// A larger piece of memory with the old contents. The old one is not given back; with a fixed block it always fails.
+// A larger piece of memory with the old contents; without an old one a new one. The old one is not given back. As many bytes are copied as
+// the new piece has, so also some behind the old one. From a fixed block only the first piece can come.
 // @retail 0x3caf58
 void *__stdcall asn1_decoder_reallocate(s_decoder *decoder, void *old, dword size)
 {
@@ -525,7 +542,8 @@ long __stdcall asn1_finish_packed_encoding(s_encoder *encoder)
 	return asn1_encoder_reserve(encoder, 1);
 }
 
-// Makes an encoder in an arena, alone or as the child of another.
+// Makes an encoder in an arena, alone or as the child of another. `data` may be 0; then asn1_encode gets a buffer. Returns 0 or an error:
+// ASN1_ERR_MEMORY, ASN1_ERR_RULE, ASN1_ERR_BADARGS.
 // @retail 0x3cb028
 long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encoder **out, byte *data, dword size, s_encoder *parent)
 {
@@ -538,7 +556,7 @@ long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encod
 			memset(encoder, 0, sizeof(*encoder));
 			encoder->error = 0;
 			encoder->arena = arena;
-			encoder->magic = 'DCNE';
+			encoder->magic = ENCODER_MAGIC;
 			encoder->flags = module->flags;
 			encoder->module = module;
 			if (data != 0 && size != 0)
@@ -580,8 +598,8 @@ long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encod
 	return ASN1_ERR_BADARGS;
 }
 
-// Decodes a message of the given type into new memory. After an error the inner decoders are taken off and no value is
-// returned.
+// Decodes a message of the given type into new memory. `flags` CODER_..: where the data are. Returns 0, the warning ASN1_WRN_NOEOD if data
+// are left, or an error below 0; then the inner decoders are taken off and `value` is 0.
 // @retail 0x3cb105
 long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword flags, byte *data, dword size)
 {
@@ -715,7 +733,8 @@ void *__stdcall asn1_allocate(s_decoder *decoder, dword size)
 	return asn1_decoder_allocate(decoder, size);
 }
 
-// Encodes a value of the given type into the caller's buffer or a new one.
+// Encodes a value of the given type into the caller's buffer or a new one, `flags` CODER_... The message is then in encoder->buffer and has
+// encoder->length bytes. Returns 0 or an error below 0.
 // @retail 0x3cbc32
 long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dword flags, byte *data, dword size)
 {

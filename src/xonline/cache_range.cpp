@@ -1,5 +1,6 @@
-// Online library: a piece of the content of a cache file. cache_file.cpp and cache_tasks.cpp include this file: all are one source in
-// retail, and the callers depend on having seen the assignment.
+// Online library: a piece of the content of a cache file (c_range), which counts in blocks and offsets, so that the signatures between the
+// blocks are left out. cache_file.cpp and cache_tasks.cpp include this file: the compiler makes the code of retail only if it has seen
+// the assignment.
 // @flags /O1 /Oi
 #include "xonline_cache.h"
 
@@ -27,7 +28,7 @@ c_range &c_range::operator=(const c_range &other)
 	return *this;
 }
 
-// Takes bytes away at the front.
+// Takes bytes away at the front. The last block stays, also when nothing is left.
 // @retail 0x3bed09
 void c_range::skip_front(dword count)
 {
@@ -40,7 +41,7 @@ void c_range::skip_front(dword count)
 	size -= count;
 }
 
-// Takes bytes away at the end.
+// Takes bytes away at the end, at most the content of one block.
 // @retail 0x3bed39
 void c_range::drop_back(dword count)
 {

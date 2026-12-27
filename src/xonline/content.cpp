@@ -1,4 +1,6 @@
-// Online library: the question whether there is new content for the running title.
+// Online library: the question whether there is new content for the running title. Begin with content_start; content_run then does the
+// work, and content_end is the clean-up. A cache file has earlier answers, so that the server is not asked too often; no function of this
+// library stores one there.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -8,19 +10,29 @@ extern "C"
 	dword __stdcall XGetParentalControlSetting();
 }
 
+// Results of the task; both are successes
 #define CONTENT_IS_NEW 0x153101
 #define CONTENT_NOTHING_NEW 0x153102
 #define CONTENT_FILE 5                       // number of the file with the earlier answers
 #define CONTENT_QUERY_SIZE 0x15              // s_content_query without the padding
 #define CONTENT_TASK_TAG 0x8044
+#define CONTENT_TIMEOUT 10000                // ms
+#define CONTENT_METHOD 1                     // of SERVICE_CONTENT
 #define FIRST_CONTENT_TIME 0x1c16d689bbd8600 // 2001-11-15 00:01: without an earlier answer everything after this is new
 
+// Of XGetGameRegion, and the country that stands for each region when that of the console is not known
+#define REGION_JAPAN 2
+#define REGION_REST 4                        // neither America nor Japan
+#define COUNTRY_OF_AMERICA 0x67
+#define COUNTRY_OF_JAPAN 0x35
+#define COUNTRY_OF_REST 0x23
+
 // s_content_task.state
-#define CONTENT_READ_RECORD 0
+#define CONTENT_READ_RECORD 0                // when the file is open, looks for an earlier answer
 #define CONTENT_WAIT_LOGON 1
 #define CONTENT_SEND 2
 #define CONTENT_WAIT_REPLY 3
-#define CONTENT_WAIT_FILE 4
+#define CONTENT_WAIT_FILE 4                  // until the file is written
 #define CONTENT_DONE 5
 #define CONTENT_NO_ACCOUNT 6
 
@@ -41,6 +53,7 @@ struct s_content_record           // 0x1c bytes: an earlier answer
 };
 #pragma pack(pop)
 
+// Puts the value there if the place is 0, in one step that no other thread can interrupt. Returns what was there before.
 inline void *claim(void *volatile *place, void *value)
 {
 	__asm
@@ -52,8 +65,9 @@ inline void *claim(void *volatile *place, void *value)
 	}
 }
 
-// Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there
-// is, the earlier answer is removed from the file.
+// Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there is, the
+// earlier answer is removed from the file. Returns 0 while it goes on, then CONTENT_IS_NEW, CONTENT_NOTHING_NEW (also without a question
+// if the earlier answer forbids one now, or if the console has no account), or an error of the file, the logon or the request.
 // @retail 0x3b0ca0
 HRESULT c_client::content_run(s_content_task *task)
 {
@@ -110,7 +124,7 @@ HRESULT c_client::content_run(s_content_task *task)
 				if (query.found != 0)
 				{
 					qword now;
-					function_3303f3(&now);
+					get_system_time_3303f3(&now);
 					if (record.not_before > now)
 					{
 						result = CONTENT_NOTHING_NEW;
@@ -125,7 +139,7 @@ HRESULT c_client::content_run(s_content_task *task)
 				again = 1;
 				break;
 			case CONTENT_SEND:
-				result = web_request_init(SERVICE_CONTENT, 1, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->query, CONTENT_QUERY_SIZE, 10000, task->event, &task->request, 0, 0);
+				result = web_request_init(SERVICE_CONTENT, CONTENT_METHOD, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->query, CONTENT_QUERY_SIZE, CONTENT_TIMEOUT, task->event, &task->request, 0, 0);
 				if (FAILED(result))
 					goto done;
 				task->state = CONTENT_WAIT_REPLY;
@@ -169,7 +183,7 @@ done:
 	return result;
 }
 
-// Clean-up of the question for new content.
+// Clean-up of the question for new content, in any state.
 // @retail 0x3b0f54
 void c_client::content_end(s_content_task *task)
 {
@@ -188,8 +202,9 @@ void c_client::content_end(s_content_task *task)
 	}
 }
 
-// Starts the question whether there is new content for this title; only one can run at a time. It logs on by itself if nobody
-// is logged on, and ends at once if the console has no account.
+// Starts the question whether there is new content for this title; only one can run at a time (else ONLINE_BUSY). It logs on by itself if
+// nobody is logged on, and ends at the first run if the console has no account. `flags` go to the server. The other errors are
+// ONLINE_NOT_STARTED, ONLINE_NO_MEMORY, and those of the logon and of the file; *out is then 0.
 // @retail 0x3b0fbe
 HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 {
@@ -216,10 +231,10 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	if (country == 0)
 	{
 		dword game_region = XGetGameRegion();
-		if (game_region & 4)
-			country = 0x23;                    // country numbers
+		if (game_region & REGION_REST)
+			country = COUNTRY_OF_REST;
 		else
-			country = game_region & 2 ? 0x35 : 0x67;
+			country = game_region & REGION_JAPAN ? COUNTRY_OF_JAPAN : COUNTRY_OF_AMERICA;
 	}
 	task->query.title_id = title_id;
 	task->query.country = country;

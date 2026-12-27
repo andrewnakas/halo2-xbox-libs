@@ -311,7 +311,7 @@ HRESULT __stdcall function_387503(c_audio_file *file, const s_packet *packet)
 	if (packet->completed)
 		*packet->completed = done * file->info.channels * 2;
 	if (packet->event)
-		function_2d61cb(packet->event);
+		SetEvent(packet->event);
 	if (packet->status)
 		*packet->status = status;
 	return 0;
@@ -393,7 +393,7 @@ HRESULT __stdcall c_audio_file::function_387760(dword time, dword *out)
 		{
 			if (field_50 == 0)
 				return 0x80004005;
-			function_2d61cb(field_50);
+			SetEvent(field_50);
 			if (WaitForSingleObject(field_54, 2000) != 0)
 				return 0x80004005;
 			while (!list_is_empty(&queued_packets))
@@ -402,7 +402,7 @@ HRESULT __stdcall c_audio_file::function_387760(dword time, dword *out)
 				list_remove(entry);
 				list_insert_first(&free_packets, entry);
 			}
-			function_2d61cb(field_50);
+			SetEvent(field_50);
 		}
 		time = function_388463(stream, time);
 		if (out)
@@ -448,7 +448,7 @@ c_audio_file::~c_audio_file()
 {
 	function_3873e4();
 	if (field_5c)
-		function_2d61cb(field_5c);
+		SetEvent(field_5c);
 	if (thread)
 		WaitForSingleObject(thread, 0xffffffff);
 	if (stream)

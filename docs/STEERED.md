@@ -3,8 +3,9 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b. Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number
-of rows were tried without the spelling on 2026-12-27: so many rows of the function are then wrong.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b.
+Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
+without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
 **103 entries** in groups A to F, which name 120 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
 
@@ -51,7 +52,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (18)
+## C. Tests, branches and stores without effect (19)
 
 ### Invented, or without any sense as they stand
 
@@ -83,7 +84,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (38)
+## E. Spellings chosen by trial (49)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.

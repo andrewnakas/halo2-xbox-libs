@@ -63,10 +63,10 @@ function_2d6f96 endp
 function_2d6f9c proc near	; _ExQueryNonVolatileSetting@20
 	jmp dword ptr [__imp__ExQueryNonVolatileSetting@20]
 function_2d6f9c endp
-	public function_3303f3
-function_3303f3 proc near	; _KeQuerySystemTime@4
+	public get_system_time_3303f3
+get_system_time_3303f3 proc near	; _KeQuerySystemTime@4
 	jmp dword ptr [__imp__KeQuerySystemTime@4]
-function_3303f3 endp
+get_system_time_3303f3 endp
 	public function_36d1dc
 function_36d1dc proc near	; _RtlUnwind@16
 	jmp dword ptr [__imp__RtlUnwind@16]

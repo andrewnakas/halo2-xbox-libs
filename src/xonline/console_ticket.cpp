@@ -1,29 +1,36 @@
-// Online library: the ticket for users and console: a saved one of the last logon, or one request after the other; the ciphered keys of
-// saved tickets.
+// Online library: the ticket for users and console, with which the tickets for the services are asked for. console_ticket_start begins,
+// console_ticket_continue does the work, console_ticket_get_result hands over the ticket; the logon calls all three. It is either a
+// saved one of an earlier logon, or is asked for by one request after the other: the first user gets a ticket, the next one a ticket that
+// is good for both, and the last request adds the console.
+// ticket_key_cipher and ticket_key_decipher protect the keys of the tickets in the files, also of those for the services: only with the
+// keys of all the same users, on the same console, can they be read.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_disk_cipher_start[8], g_online_ticket_digest_key[16];
 
+#define TICKET_DATA_SIZE 0x4b8     // bytes of an s_ticket from client_name to the end: the data of its record; what is before is the key
+
+
 #pragma pack(push, 4)
-// the start value of the cipher, which it changes
+// the start value of the cipher, which it changes; in two halves because the compiler copies it so
 struct s_cipher_start { dword words[2]; };
 #pragma pack(pop)
 
-// ciphers 16 bytes with DES; the three keys are made of a secret of 16 bytes
+// enciphers 16 bytes with triple DES; the 24 bytes of its key are made of a secret of 16 bytes: 4 of the first digest, 20 of the second
 __forceinline void cipher_block(byte *block, const byte *secret, const byte *start, long encrypt)
 {
-	byte key[24];
-	byte table[0x180];
+	byte key[TRIPLE_DES_KEY];
+	byte table[TRIPLE_DES_TABLE];
 	s_cipher_start feedback = *(const s_cipher_start *)start;
-	function_2d6f96(g_online_cipher_key_head, 16, secret, 16, 0, 0, key);
-	function_2d6f96(g_online_cipher_key_tail, 16, secret, 16, 0, 0, key + 4);
+	function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+	function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 	function_36d200(key, sizeof(key));
-	function_36d1fa(1, table, key);
-	function_36d1f4(1, 16, block, block, table, encrypt, &feedback);
+	function_36d1fa(TRIPLE_DES, table, key);
+	function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, encrypt, &feedback);
 }
 
-// Cleanup of the task that gets the ticket for users and console.
+// Clean-up: gives up the request under way and frees the tickets that nobody has taken.
 // @retail 0x3a0e21
 void c_client::console_ticket_free(s_console_task *task)
 {
@@ -36,7 +43,7 @@ void c_client::console_ticket_free(s_console_task *task)
 	heap_free(task);
 }
 
-// Hands over the ticket, and says whether it is a saved one.
+// Hands over the ticket if the task is done, else 0, and says whether it is a saved one. Returns the result of the task.
 // @retail 0x3a0e6a
 HRESULT c_client::console_ticket_get_result(s_console_task *task, s_ticket **ticket, dword *cached)
 {
@@ -51,49 +58,55 @@ HRESULT c_client::console_ticket_get_result(s_console_task *task, s_ticket **tic
 	return task->result;
 }
 
-// ciphers the block with the keys of all users, then with the key of the hard disk; the digest is of the plain block
+// Enciphers the key of a ticket in place: with the keys of all users of the logon, then with the key of the hard disk. `digest` gets 20
+// bytes, the digest of the plain key.
 // @retail 0x3a11b9
 void c_client::ticket_key_cipher(byte *block, byte *digest)
 {
-	function_2d6f96(g_online_ticket_digest_key, 16, block, 16, 0, 0, digest);
+	function_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, digest);
 	for (dword i = 0; i < user_count; i++)
 		cipher_block(block, user_list[i]->key, (const byte *)&g_online_user_cipher_start, 1);
 	cipher_block(block, XboxHDKey, g_online_disk_cipher_start, 1);
 }
 
-// the way back; tells whether the digest fits
+// The way back, in the opposite order. True if the digest fits; else the ticket is damaged, or was saved for other users.
+// The steps of cipher_block stand here twice, because that gives the original's code.
 // @retail 0x3a1308
 long c_client::ticket_key_decipher(byte *block, byte *digest)
 {
-	byte key[24];
-	byte table[0x180];
+	byte key[TRIPLE_DES_KEY];
+	byte table[TRIPLE_DES_TABLE];
 	byte own_digest[20];
 
 	{
 		const byte *secret = XboxHDKey;
 		s_cipher_start feedback = *(const s_cipher_start *)g_online_disk_cipher_start;
-		function_2d6f96(g_online_cipher_key_head, 16, secret, 16, 0, 0, key);
-		function_2d6f96(g_online_cipher_key_tail, 16, secret, 16, 0, 0, key + 4);
+		function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+		function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 		function_36d200(key, sizeof(key));
-		function_36d1fa(1, table, key);
-		function_36d1f4(1, 16, block, block, table, 0, &feedback);
+		function_36d1fa(TRIPLE_DES, table, key);
+		function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, 0, &feedback);
 	}
 	for (long i = user_count - 1; i >= 0; i--)
 	{
 		const byte *secret = user_list[i]->key;
 		s_cipher_start feedback = *(const s_cipher_start *)&g_online_user_cipher_start;
-		function_2d6f96(g_online_cipher_key_head, 16, secret, 16, 0, 0, key);
-		function_2d6f96(g_online_cipher_key_tail, 16, secret, 16, 0, 0, key + 4);
+		function_2d6f96(g_online_cipher_key_head, KEY_SIZE, secret, KEY_SIZE, 0, 0, key);
+		function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, secret, KEY_SIZE, 0, 0, key + 4);
 		function_36d200(key, sizeof(key));
-		function_36d1fa(1, table, key);
-		function_36d1f4(1, 16, block, block, table, 0, &feedback);
+		function_36d1fa(TRIPLE_DES, table, key);
+		function_36d1f4(TRIPLE_DES, KEY_SIZE, block, block, table, 0, &feedback);
 	}
-	function_2d6f96(g_online_ticket_digest_key, 16, block, 16, 0, 0, own_digest);
+	function_2d6f96(g_online_ticket_digest_key, KEY_SIZE, block, KEY_SIZE, 0, 0, own_digest);
 	return memcmp(own_digest, digest, sizeof(own_digest)) == 0;
 }
 
-// If a saved ticket is enough, takes it from the file unless more than half of its life is over. Else asks for one user after
-// the other and at last for the console, and saves the new ticket.
+// The next step. With `file_only` only a saved ticket will do, and only as long as less than half of its life is over; if there is none
+// the result is LOGON_NOT_SAVED. Without it the file is searched as well, but a ticket from it is only kept as `old_ticket` if it is past
+// half of its life; a newer one is thrown away, as in the original. Then the servers are asked for one user after the other and at last
+// for the console, and the new ticket is saved. If the servers fail, old_ticket stands in, unless the logon has to have new tickets.
+// Returns 0 while it runs, then ONLINE_DONE or the error of the request that failed; LOGON_CONSOLE_FAILED if it was the one for the
+// console.
 // @retail 0x3a23e4
 HRESULT c_client::console_ticket_continue(s_console_task *task)
 {
@@ -107,7 +120,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 		{
 		case TICKET_SEARCH_FILE:
 			if (ticket_file_state == CACHE_OPENING)
-				break;
+				break;                 // logon_continue drives the opening
 			if (ticket_file_state != CACHE_OPEN && ticket_file_state != CACHE_STORED)
 			{
 				task->state = TICKET_NOT_SAVED;
@@ -115,7 +128,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				break;
 			}
 			current->ticket_cache = SAVED_SEARCHED;
-			task->ticket = (s_ticket *)heap_allocate_cleared(sizeof(s_ticket), 0x2014);
+			task->ticket = (s_ticket *)heap_allocate_cleared(sizeof(s_ticket), TICKET_TAG);
 			if (task->ticket == 0)
 			{
 				current->no_memory = 1;
@@ -128,12 +141,12 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 					task->ticket->user_ids[i] = user_list[i]->id;
 			}
 			memset(&task->query, 0, sizeof(task->query));
-			task->query.data_size = 0x4b8;
+			task->query.data_size = TICKET_DATA_SIZE;
 			task->query.data = task->ticket->client_name;
 			task->query.key = task->ticket;
 			if (SUCCEEDED(cache_find(ticket_file, &task->query)) && task->query.found)
 			{
-				function_3303f3(&now);
+				get_system_time_3303f3(&now);
 				if (task->ticket->end < now)
 				{
 					cache_remove(ticket_file, &task->query);
@@ -142,14 +155,13 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				}
 				else if (task->query.pending)
 				{
-					task->state = FAILED(cache_read(ticket_file, ticket_file_task, &task->query)) ? 4 : 3;
+					task->state = FAILED(cache_read(ticket_file, ticket_file_task, &task->query)) ? TICKET_NOT_SAVED : TICKET_READ_FILE;
 					again = 1;
 				}
 				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
 					s_ticket *ticket = task->ticket;
-					// a ticket whose life is more than half over is renewed
-					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					if (TICKET_IS_OLD(ticket, now))
 					{
 						if (task->file_only)
 						{
@@ -197,10 +209,9 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 			{
 				if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
-					function_3303f3(&now);
+					get_system_time_3303f3(&now);
 					s_ticket *ticket = task->ticket;
-					// a ticket whose life is more than half over is renewed
-					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					if (TICKET_IS_OLD(ticket, now))
 					{
 						if (task->file_only)
 						{
@@ -259,6 +270,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				heap_free(task->ticket);
 				task->ticket = 0;
 			}
+			// without users the console alone gets a ticket
 			if ((dword)user_count > 0)
 			{
 				result = ticket_request_start(0, 0, user_list[task->user], task->event, &task->request);
@@ -282,6 +294,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 					task_close(task->request);
 					task->request = 0;
 					task->user++;
+					// each request takes over the ticket of the one before it
 					if (task->user < user_count)
 					{
 						result = ticket_request_start(0, task->ticket, user_list[task->user], task->event, &task->request);
@@ -360,13 +373,14 @@ done:
 	return task->result;
 }
 
-// Gets the ticket for users and console, on wish only from the file.
+// Starts to get the ticket for the users of the logon and the console `machine`; with `file_only` only from the file. Fails with
+// ONLINE_NO_MEMORY only; what goes wrong in the first step comes from console_ticket_continue.
 // @retail 0x3a2a72
 HRESULT c_client::console_ticket_start(const s_machine *machine, dword file_only, void *event, s_console_task **out)
 {
 	HRESULT result;
 	*out = 0;
-	s_console_task *task = (s_console_task *)heap_allocate_cleared(sizeof(s_console_task), 0x2017);
+	s_console_task *task = (s_console_task *)heap_allocate_cleared(sizeof(s_console_task), CONSOLE_TASK_TAG);
 	if (task == 0)
 	{
 		current->no_memory = 1;

@@ -1,6 +1,18 @@
 // Online library: installing of a package: the checks of its head, the callbacks of the request that brings it, other servers,
-// unpacking, and the end. A package is a cabinet; while it is installed, cache.xcd in its folder keeps the head and how far the
-// installation has come.
+// unpacking, and the end. Begin in package_steps.cpp: package_init fills in the task, package_run does one step for each state
+// PACKAGE_STATE_... The steps are in both files, each with the number of its state.
+//
+// A package is a cabinet that comes with one download (s_install is the download with the package behind it). While it is installed,
+// cache.xcd in its folder keeps the front of the cabinet and how far the installation has come; another attempt then asks only for the rest.
+// The package is the task that the download runs before the request, for each full buffer, and at the end:
+//   before   0 waits for the servers, 1 is there a cache file? If so 2, 15, 5, 7: goes on where it ended. If not 6: is the package installed
+//            already? If not, 1 once more, then 3 deletes the old folder, 4 makes the cache file, 7
+//   blocks   8 front of the cabinet into the cache file, 15 its list of files, 9 signature (plain ones); then for each file 10, 11, 14, 12
+//            and for each folder of the cabinet 13
+//   end      16, 18, 17
+// A step returns 0 if it wants to be called again, ONLINE_DONE if the download has to go on (with more bytes, or with the request), or an
+// error, which ends the installation. There are two kinds: encrypted packages with a list of servers, and plain ones (PACKAGE_PLAIN)
+// from the storage server.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -13,11 +25,28 @@ extern "C"
 
 #define HTTP_PARTIAL 206
 #define HTTP_RANGE_NOT_SATISFIABLE 416
+#define CABINET_SIGNATURE 'FCSM'         // "MSCF" in memory
 #define CABINET_VERSION 0x103
+#define CABINET_FLAGS 7                  // the bits of s_cabinet.flags that are looked at
+#define CABINET_HAS_EXTRA 4              // with reserved parts, and not one of several cabinets
+#define HEAD_EXTRA 0x158                 // the reserved part of the head: up to the list of folders
+#define BLOCK_HEAD_SIZE 8                // s_package.checksum, packed_size, unpacked_size
+#define KEY_LENGTH_MOST 0x4000           // of a public key, as XcPKGetKeyLen gives it
+
+// s_cabinet_folder.method
+#define PACKING(method) ((method) & 15)
+#define PACKING_NONE 0
+#define PACKING_LZX 3
+#define WINDOW_BITS(method) (((method) >> 8) & 0x1f)
+
+// flags of XInstallContentSignatures..., which sign the head of a signature file with the key of this console
+#define SIGNATURES_UNSIGNED 1            // it comes from the server and is not signed so yet
+#define SIGNATURES_COMPLETE 2            // all files of the folder are there
 
 bool __stdcall function_36d20c(const byte *signature, const void *key, const byte *digest);   // XcVerifyPKCS1Signature
 dword __stdcall function_36d212(const void *key);                                  // XcPKGetKeyLen
 
+// Takes one from the value, in one step that no other thread can interrupt. Returns the new value.
 inline long decrement(long *value)
 {
 	__asm
@@ -31,28 +60,30 @@ inline long decrement(long *value)
 
 __forceinline bool is_signed(const byte *signature, const void *key, const byte *digest)
 {
-	return (function_36d212(key) & 0x7fffffff) <= 0x4000 && function_36d20c(signature, key, digest);
+	return (function_36d212(key) & 0x7fffffff) <= KEY_LENGTH_MOST && function_36d20c(signature, key, digest);
 }
 
-// Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts.
+// Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts. Returns 0 or
+// E_INVALID_DATA, as do the next checks.
 // @retail 0x3b1165
 HRESULT c_client::package_check_head(const s_cabinet *head)
 {
-	bool bad = head->signature != 'FCSM' || head->version != CABINET_VERSION || (head->flags & 7) != 4 || head->number != 0
-		|| head->head_extra != 0x158 || head->folder_extra != 0x1c;
+	bool bad = head->signature != CABINET_SIGNATURE || head->version != CABINET_VERSION || (head->flags & CABINET_FLAGS) != CABINET_HAS_EXTRA
+		|| head->number != 0 || head->head_extra != HEAD_EXTRA || head->folder_extra != sizeof(s_digest);
 	if (bad)
 		return E_INVALID_DATA;
 	return 0;
 }
 
-// Checks the signature over the first 0x7c bytes of the head with the public key from the list of servers.
+// Checks the signature over the head and its digest with the public key from the list of servers. What is signed is a SHA-1 of the size as a
+// dword and of the bytes.
 // @retail 0x3b11a5
 HRESULT c_client::package_check_signature(const s_package *package, const byte *head, const byte *signature)
 {
 	byte context[0x74];
 	byte digest[20];
 	const void *key = package->public_key;
-	dword size = 0x7c;
+	dword size = SIGNED_HEAD_SIZE;
 	function_2d6f90(context);
 	function_2d6f8a(context, &size, sizeof(size));
 	function_2d6f8a(context, head, size);
@@ -62,7 +93,8 @@ HRESULT c_client::package_check_signature(const s_package *package, const byte *
 	return 0;
 }
 
-// The answer to the question for servers has arrived: takes the keys and the servers from it.
+// The answer to the question for servers has arrived: takes the keys and the servers from it. An error of the request or of the server,
+// E_NOT_FOUND if the server does not know the package, or the result of package_read_server_list.
 // @retail 0x3b1229
 HRESULT c_client::package_take_servers(s_install *task)
 {
@@ -93,11 +125,11 @@ HRESULT c_client::package_take_servers(s_install *task)
 HRESULT c_client::package_take_signed_head(s_install *task, const byte *data)
 {
 	s_package *package = &task->package;
-	HRESULT result = package_check_signature(package, data, data + 0x80);
+	HRESULT result = package_check_signature(package, data, data + SIGNATURE_OFFSET);
 	if (FAILED(result))
 		goto done;
 	memcpy(&package->head, data, sizeof(package->head));
-	result = content_hash_start(package->key, sizeof(package->key), sizeof(package->head), 0, (const s_digest *)(data + 0x60), &package->hash);
+	result = content_hash_start(package->key, sizeof(package->key), sizeof(package->head), 0, (const s_digest *)(data + HEAD_DIGEST_OFFSET), &package->hash);
 	if (FAILED(result))
 		goto done;
 	result = content_hash_add(&package->hash, (byte *)&package->head, sizeof(package->head));
@@ -114,13 +146,14 @@ done:
 	return result;
 }
 
-// Copies the list of folders and checks its hash. Up to the first folder reaches what is kept in the cache file.
+// Copies the list of folders and checks its hash. package->size becomes the size of the front of the cabinet, up to the bytes of the first
+// folder: so much is kept in the cache file. Returns 0 or an error of the check.
 // @retail 0x3b132b
 HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 {
 	HRESULT result;
 	dword size = task->package.head.folder_count * sizeof(s_cabinet_folder);
-	if (task->package.head.folder_count > 100)
+	if (task->package.head.folder_count > MOST_FOLDERS)
 		goto bad;
 	memcpy(task->package.folders, data, size);
 	result = content_hash_start(task->package.key, sizeof(task->package.key), size, task->package.plain, &task->package.head.folders_digest, &task->package.hash);
@@ -142,14 +175,14 @@ done:
 	return result;
 }
 
-// Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker.
+// Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker. E_INVALID_DATA if there is no such folder.
 // @retail 0x3b13de
 HRESULT c_client::package_begin_folder(s_package *package, dword index)
 {
 	s_cabinet_folder *folder = &package->folders[index];
 	if (index >= package->head.folder_count)
 		return E_INVALID_DATA;
-	memset(&package->checksum, 0, 8);
+	memset(&package->checksum, 0, BLOCK_HEAD_SIZE);
 	package->output_size = 0;
 	package->block = 0;
 	dword size = (index == package->head.folder_count - 1 ? package->head.size : folder[1].offset) - folder->offset;
@@ -162,24 +195,24 @@ HRESULT c_client::package_begin_folder(s_package *package, dword index)
 	return 0;
 }
 
-// Gives up what an earlier attempt has left and begins the package anew.
+// Gives up what an earlier attempt has left and begins the package anew. The cache file stays open for state 1, which closes it.
 // @retail 0x3b148c
 void c_client::package_start_over(s_package *package)
 {
 	package->size = 0;
 	package->position = 0;
 	package->entry = 0;
-	if (package->files.file != 0 && package->files.file != (void *)-1)
+	if (package->files.file != 0 && package->files.file != INVALID_HANDLE)
 	{
 		package->file.file = package->files.file;
-		package->files.file = (void *)-1;
+		package->files.file = INVALID_HANDLE;
 	}
 	package->flags &= ~PACKAGE_RESUMED;
 	package->state = PACKAGE_STATE_START;
 }
 
-// Callback when the request has failed: writes a request for the next server of the list, or returns the error if there is
-// none. A resumed package asks for the rest only.
+// Callback when the request has failed: writes a request for the next server of the list and returns REQUEST_AGAIN, or returns the error if
+// there is none. A resumed package asks for the rest only, if the server's file is not newer than the cache file.
 // @retail 0x3b14d3
 HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
 {
@@ -218,7 +251,7 @@ HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
 			{
 				task->address.service = 0;
 				task->address.zero = 0;
-				dword *next = &task->package.next_mirror;     // the two pointers are only for the compiler
+				dword *next = &task->package.next_mirror;     // the two pointers are there only for the compiler
 				*next = i + 1;
 				dword *request_size = &task->data.size;
 				task->data.size = task->buffer_size;
@@ -236,6 +269,11 @@ done:
 }
 
 // Callback when the head of the answer has arrived: decides by the HTTP status how the package goes on.
+//   200  the whole package comes; what was resumed is given up. Or a plain one has not changed: nothing to install
+//   206  the rest comes, as asked for
+//   416  there is no rest: all was there already
+//   else the next server is tried
+// Returns 0, REQUEST_AGAIN or E_BAD_NET_REPLY.
 // @retail 0x3b1657
 HRESULT c_client::package_answered(s_install *task)
 {
@@ -247,7 +285,7 @@ HRESULT c_client::package_answered(s_install *task)
 		if ((package->flags & PACKAGE_PLAIN) && task->server_result == STORAGE_NOT_CHANGED)
 		{
 			task->package.flags |= PACKAGE_DONE;
-			if (package->file.file != (void *)-1 && package->file.file != 0)
+			if (package->file.file != INVALID_HANDLE && package->file.file != 0)
 				CloseHandle(package->file.file);
 			task->done = task->reply_used;
 			task->total = task->reply_size;
@@ -282,21 +320,22 @@ HRESULT c_client::package_answered(s_install *task)
 	return result;
 }
 
-// Callback: true when the head of the answer is through, so that a received part can be handed to the package.
+// Callback: 1 when the head of the answer is through, so that a received part can be handed to the package.
 // @retail 0x3b177c
 long c_client::package_head_is_through(s_install *task)
 {
 	return task->head_state == 0;
 }
 
-// Callback: true until the package is complete.
+// Callback: 1 until the package is complete.
 // @retail 0x3b1790
 long c_client::package_wants_more(s_install *task)
 {
 	return !task->package.done;
 }
 
-// State 9: waits for the server's word on the signature of a plain package.
+// State 9: waits for the server's word on the signature of a plain package. As in the original an answer that is not one good result, but
+// is no error of the request, leaves the state as it is: a bad signature is no failure here, but the installation does not go on.
 // @retail 0x3b17a5
 HRESULT c_client::package_wait_signature(s_install *task)
 {
@@ -315,8 +354,9 @@ HRESULT c_client::package_wait_signature(s_install *task)
 	return result;
 }
 
-// State 10: takes the next entry of the list of files, or unpacks the next block. At the end of a folder its hash is checked;
-// after the first folder the content signatures are installed.
+// State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet; state 12 writes it. At
+// the end of a folder its hash is checked. The first folder has the file with the content signatures: behind it they are installed, so
+// that the system can check the other files. ONLINE_DONE if a block is not complete in the buffer, and at the end of the package.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
@@ -328,7 +368,7 @@ HRESULT c_client::package_unpack(s_install *task)
 	char path[0x104];
 	if (package->entry == 0)
 	{
-		result = cabinet_files_next(&package->files, &folder, &package->entry, &package->entry_name, (dword *)&package->entry_data);
+		result = cabinet_files_next(&package->files, &folder, &package->entry, &package->entry_name, &package->entry_name_length);
 		if (FAILED(result))
 			goto done;
 		if (result == ERROR_IO_PENDING)
@@ -345,10 +385,10 @@ HRESULT c_client::package_unpack(s_install *task)
 			if (FAILED(result))
 				goto done;
 			package->flags |= PACKAGE_DONE;
-			if (package->file.file != (void *)-1)
+			if (package->file.file != INVALID_HANDLE)
 			{
 				CloseHandle(package->file.file);
-				package->file.file = (void *)-1;
+				package->file.file = INVALID_HANDLE;
 			}
 			package->state = PACKAGE_STATE_FINISH;
 			result = ONLINE_DONE;
@@ -375,24 +415,24 @@ HRESULT c_client::package_unpack(s_install *task)
 			if (package->folder == 0)
 			{
 				dword length = sizeof(path);
-				if (package->file.file != (void *)-1)
+				if (package->file.file != INVALID_HANDLE)
 				{
 					CloseHandle(package->file.file);
-					package->file.file = (void *)-1;
+					package->file.file = INVALID_HANDLE;
 				}
 				length = sizeof(path);
 				result = online_content_get_folder(package->title_id, package->id, package->folder_path, package->place, &length, path);
 				if (FAILED(result))
 					goto done;
-				if (!XInstallContentSignaturesEx(package->title_id, 0, path, 1))
+				if (!XInstallContentSignaturesEx(package->title_id, 0, path, SIGNATURES_UNSIGNED))
 					goto not_installed;
 				if (package->flags & PACKAGE_UTILITY_DRIVE)
 				{
-					length = 0x200;
+					length = 0x200;          // as in the original: more than path has
 					result = online_content_get_path(package->title_id, package->id, package->folder_path, "target.xbx", package->place, &length, path);
 					if (FAILED(result))
 						goto done;
-					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, 3))
+					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, SIGNATURES_UNSIGNED | SIGNATURES_COMPLETE))
 					{
 not_installed:
 						HRESULT error = HRESULT_FROM_WIN32(GetLastError());
@@ -414,17 +454,17 @@ not_installed:
 	size = task->used;
 	if (package->unpacked_size == 0)
 	{
-		if (size < 8)
+		if (size < BLOCK_HEAD_SIZE)
 		{
 			result = ONLINE_DONE;
 			goto done;
 		}
-		result = content_hash_add(&package->hash, (byte *)data, 8);
+		result = content_hash_add(&package->hash, (byte *)data, BLOCK_HEAD_SIZE);
 		if (FAILED(result))
 			goto done;
-		*(qword *)&package->checksum = *(const qword *)data;
-		size -= 8;
-		data += 8;
+		*(qword *)&package->checksum = *(const qword *)data;      // all three fields of the head
+		size -= BLOCK_HEAD_SIZE;
+		data += BLOCK_HEAD_SIZE;
 		package->output_size = 0;
 	}
 	if (package->output_size == 0)
@@ -435,25 +475,26 @@ not_installed:
 			if (FAILED(result))
 				goto done;
 			dword method = package->folders[package->folder].method;
-			switch (method & 15)
-		{
-		case 0:                                        // not packed
-			memcpy(package->output, data, package->packed_size);
-			package->output_size = package->packed_size;
-			break;
-		default:
-			result = E_INVALID_DATA;
-			goto done;
-		case 3:                                        // LZX
-			folder = 1 << ((method >> 8) & 0x1f);          // here the size of the window
-			if (folder > 0x8000 || !lzx_unpack(&package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
+			switch (PACKING(method))
 			{
+			case PACKING_NONE:
+				memcpy(package->output, data, package->packed_size);
+				package->output_size = package->packed_size;
+				break;
+			default:
 				result = E_INVALID_DATA;
 				goto done;
+			case PACKING_LZX:
+				folder = 1 << WINDOW_BITS(method);             // here the size of the window
+				if (folder > UNPACK_WINDOW || !lzx_unpack(&package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
+				{
+					result = E_INVALID_DATA;
+					goto done;
+				}
+				break;
 			}
-			break;
-		}
-		package->output_size += package->block;
+			// package->block bytes of the block before are still in front of it: less than a sector
+			package->output_size += package->block;
 			package->block = 0;
 			package->unpacked_size = (word)package->output_size;
 			data += package->packed_size;
@@ -505,8 +546,8 @@ HRESULT c_client::package_wait_servers(s_install *task)
 	return result;
 }
 
-// State 7: waits for the other task, if there is one, then goes on with the next state. No request is sent if nothing is left
-// to do.
+// State 7: waits for the other task, if there is one, then goes on with the next state. Returns ONLINE_DONE, so that the request is sent, or
+// REQUEST_NOT_NEEDED if nothing is left to do.
 // @retail 0x3b1c78
 HRESULT c_client::package_wait(s_install *task)
 {
@@ -528,11 +569,11 @@ HRESULT c_client::package_check_installed(s_install *task)
 	void *signatures = 0;
 	if (!task->package.plain)
 	{
-		dword size = 0x8200;
+		dword size = sizeof(task->package.output);
 		char *path = (char *)task->package.output;
 		if (SUCCEEDED(online_content_get_folder(task->package.title_id, task->package.id, task->package.folder_path, task->package.place, &size, path)))
 		{
-			path[--size] = 0;
+			path[--size] = 0;           // without the last backslash
 			signatures = XLoadContentSignaturesEx(0, path);
 		}
 	}
@@ -552,7 +593,7 @@ HRESULT c_client::package_check_installed(s_install *task)
 	return 0;
 }
 
-// State 15: reads the list of files once to check its hash, then sets it to its beginning.
+// State 15: reads the list of files once to check its hash, then sets it to its beginning. If the list is damaged, the package starts over.
 // @retail 0x3b1d61
 HRESULT c_client::package_check_file_list(s_install *task)
 {
@@ -564,7 +605,7 @@ HRESULT c_client::package_check_file_list(s_install *task)
 	if (result != 0)
 		goto done;
 	size = package->size - package->head.files_offset;
-	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
+	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? LIST_PLAIN : 0,
 		package->key, sizeof(package->key), size, 0, 0, &package->head.files_digest, package->event, &package->files);
 	if (SUCCEEDED(result))
 	{
@@ -587,15 +628,15 @@ done:
 HRESULT c_client::package_finish(s_install *task)
 {
 	char *path = (char *)task->package.output;
-	dword size = 0x8200;
+	dword size = sizeof(task->package.output);
 	HRESULT result = online_content_get_folder(task->package.title_id, task->package.id, task->package.folder_path, task->package.place, &size, path);
 	if (SUCCEEDED(result))
 	{
-		if (!XInstallContentSignaturesEx(task->package.title_id, 0, path, 2))
+		if (!XInstallContentSignaturesEx(task->package.title_id, 0, path, SIGNATURES_COMPLETE))
 			result = HRESULT_FROM_WIN32(GetLastError());
 		else
 		{
-			file_close((void **)&task->package.files);
+			file_close(&task->package.files.file);
 			result = 0;
 			task->package.state = PACKAGE_STATE_WAIT_END;
 		}
@@ -620,13 +661,13 @@ done:
 	return result;
 }
 
-// State 17: deletes the cache file.
+// State 17: deletes the cache file. No error if there is none.
 // @retail 0x3b1ed6
 HRESULT c_client::package_delete_cache(s_install *task)
 {
-	file_close((void **)&task->package.files);
-	dword size = 0x200;
-	HRESULT result = online_content_get_path(task->package.title_id, task->package.id, task->package.folder_path, "cache.xcd", task->package.place, &size, task->package.path);
+	file_close(&task->package.files.file);
+	dword size = sizeof(task->package.path);
+	HRESULT result = online_content_get_path(task->package.title_id, task->package.id, task->package.folder_path, CACHE_FILE, task->package.place, &size, task->package.path);
 	if (SUCCEEDED(result))
 	{
 		if (!DeleteFileA(task->package.path))
@@ -650,17 +691,17 @@ HRESULT c_client::package_take_head(s_install *task, const byte *data)
 	return package_take_signed_head(task, data);
 }
 
-// Closes the files and requests of the package and clears it.
+// Closes the files and requests of the package and clears it. The memory belongs to the task around it.
 // @retail 0x3b1f84
 void c_client::package_clean_up(s_install *task)
 {
 	s_package *package = &task->package;
-	if (package->file.file != (void *)-1)
+	if (package->file.file != INVALID_HANDLE)
 	{
 		CloseHandle(package->file.file);
-		package->file.file = (void *)-1;
+		package->file.file = INVALID_HANDLE;
 	}
-	file_close((void **)&package->files);
+	file_close(&package->files.file);
 	web_request_shut_down(&task->request);
 	if (package->flags & PACKAGE_COUNTED)
 	{

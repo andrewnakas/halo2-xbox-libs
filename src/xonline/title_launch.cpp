@@ -1,4 +1,6 @@
-// Online library: starting another title, its update or the dashboard.
+// Online library: starting another executable: the update of a title, or the dashboard. title_update_start is what the title calls;
+// online_launch_title_update chooses between the two places of the update, and online_launch_image leaves a page with paths and data in
+// memory for the executable that comes next and restarts the console. None of them returns if all goes well.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -15,25 +17,37 @@ extern "C"
 }
 
 #define EXECUTABLE ((s_executable *)0x10000)
-#define LAUNCH_WITH_LOGON 8                   // a type of launch data: the online dashboard gets the logon record
-#define LOGON_RECORD_OFFSET 0x9fc             // where it is in the launch data
-#define LAUNCH_UPDATE_DASHBOARD 1             // flags of online_launch_image
+#define EXECUTABLE_STARTS_DASHBOARD 0x10      // s_executable.flags: instead of an update; named after its only use, below
+
+// s_launch_data.type
+#define LAUNCH_TITLE_UPDATE 0
+#define LAUNCH_NO_UPDATE 1                    // to the dashboard, because the executable must not be updated
+#define LAUNCH_WITH_LOGON 8                   // the online dashboard gets the logon record
+#define LOGON_RECORD_OFFSET (sizeof(s_launch_data) - sizeof(s_logon_record))   // where it is in the launch data
+
+// flags of online_launch_image
+#define LAUNCH_UPDATE_DASHBOARD 1             // looks for a newer dashboard first
 #define LAUNCH_ALLOW_Y 2                      // paths on drive Y are allowed
+
+#define MONITOR_REBOOT 2                      // what the debug monitor is told
 
 __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
 
+// tells a debug monitor, if there is one, that the console restarts
 __forceinline void tell_monitor_reboot()
 {
 	s_debug_monitor *monitor = current_processor()->monitor;
 	if (monitor != 0)
-		monitor->notify(2, 0);
+		monitor->notify(MONITOR_REBOOT, 0);
 }
 
 extern const char g_online_partition2_path[];  // "\\Device\\Harddisk0\\Partition2\\"
 extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 
-// Restarts the console with another executable, from the disc, the update folder of the title or drive Y; without a path the
-// dashboard, or the online dashboard if the launch data ask for it. Returns only after an error.
+// Restarts the console with another executable: from the disc (d:\), the update folder of the title (t:\$u\) or, if allowed, drive Y. Without a
+// path the dashboard, or if the type of the launch data is not one of the usual ones the online dashboard, from the hard disk or else
+// from the disc. `type` (LDT_..) is that of the page in memory if there are data. Returns only after an error, a number of Win32:
+// ERROR_BAD_PARAMETER for any other path, or one that is too long.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
@@ -47,7 +61,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		{
 			if (data->type <= 5 || (data->type >= 0x100 && data->type < 0x10000))
 			{
-				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV)
+				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV)     // as in the original: without effect, both are 0 already
 				{
 					path = 0;
 					drive = 0;
@@ -76,8 +90,8 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 					RtlInitAnsiString(&name, "\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
 					attributes.ObjectName = &name;
-					attributes.Attributes = 0x40;
-					status = NtOpenFile(&file, 0x80100000, &attributes, &io, 1, 0x10);
+					attributes.Attributes = OBJ_CASE_INSENSITIVE;
+					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";
@@ -90,8 +104,8 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 					RtlInitAnsiString(&name, "\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
 					attributes.ObjectName = &name;
-					attributes.Attributes = 0x40;
-					status = NtOpenFile(&file, 0x80100000, &attributes, &io, 1, 0x10);
+					attributes.Attributes = OBJ_CASE_INSENSITIVE;
+					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";
@@ -103,7 +117,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		}
 		if (g_online_client != 0)
 			g_online_client->client_flush_files();
-		return XWriteTitleInfoAndRebootA(path, drive, data != 0 ? 1 : -1, EXECUTABLE->certificate->title_id, data);
+		return XWriteTitleInfoAndRebootA(path, drive, data != 0 ? LDT_LAUNCH_DASHBOARD : LDT_NONE, EXECUTABLE->certificate->title_id, data);
 	}
 
 	dword title_id = EXECUTABLE->certificate->title_id;
@@ -141,7 +155,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		with_d_drive = 0;
 	}
 	NTSTATUS status;
-	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : -1, title_id, data);
+	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
 	if (NT_SUCCESS(status))
@@ -156,16 +170,16 @@ invalid:
 	return ERROR_BAD_PARAMETER;
 }
 
-// Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If bit 4 of the
-// flags of the executable is set, the dashboard is started instead.
+// Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag
+// EXECUTABLE_STARTS_DASHBOARD, the dashboard is started instead. Returns only after an error, and then 0 all the same.
 // @retail 0x3b056f
 HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 {
-	if (EXECUTABLE->flags & 0x10)
+	if (EXECUTABLE->flags & EXECUTABLE_STARTS_DASHBOARD)
 	{
 		s_launch_data page;
 		memset(&page, 0, sizeof(page));
-		page.type = 1;
+		page.type = LAUNCH_NO_UPDATE;
 		page.field_4 = 0;
 		page.field_8 = 1;
 		page.field_c = 0;
@@ -174,18 +188,19 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 	const char *path = "d:\\update.xbe";
 	if (SUCCEEDED(XapipUpdateDetectAndVerify("update.xbe", data->title_id, data->version, 0)))
 		path = "t:\\$u\\update.xbe";
-	online_launch_image(path, data, 0, 0);
+	online_launch_image(path, data, 0, LDT_TITLE);
 	return 0;
 }
 
-// Starts the update of the running title.
+// Starts the update of the running title. `field_4` is a number of the caller that goes into the launch data as it is. Returns only after an
+// error, and then 0 all the same; ONLINE_NOT_STARTED without a client.
 // @retail 0x3b05ef
 HRESULT c_client::title_update_start(dword field_4)
 {
 	s_launch_data page;
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	page.type = 0;
+	page.type = LAUNCH_TITLE_UPDATE;
 	page.field_4 = field_4;
 	page.field_8 = 0;
 	page.field_c = 0;
