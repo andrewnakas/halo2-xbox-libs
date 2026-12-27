@@ -1,5 +1,6 @@
 ; The import stubs that the linker takes from the kernel's import library: one indirect jump for each imported function that code calls
 ; without the declspec. Nothing but this instruction exists for them, so they are assembly.
+; The number behind a name is the address of the jump. Callers use the plain name of the kernel's function.
 	.686
 	.model flat
 

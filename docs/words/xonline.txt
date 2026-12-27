@@ -35,7 +35,7 @@
 3a07c4 XOnlineFriendsGetLatest
 3a07cf XOnlineFriendsGetTitleName
 3a07da XOnlineFriendsRemove
-3a07e5 XOnlineFriendsGameInvite | The game calls it by this name, but it only takes invitations back; sending them is `XOnlineGameInviteSend`.
+3a07e5 XOnlineFriendsCancelGameInvite | Takes invitations to a game back, from `count` friends, or from all with 0. Sending them is XOnlineGameInviteSend.
 3a0806 XOnlineFriendsAnswerRequest
 3a0811 XOnlineFriendsAnswerGameInvite
 3a081c XOnlineFriendsJoinGame

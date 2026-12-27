@@ -1,0 +1,335 @@
+// Heap library: a cache: a bucket with two stacks in front of it, one of allocations that are ready to be handed out and one of
+// deleted ones that still have to go back to their pages. So most calls need no page at all. Begin with new_allocation and
+// delete_allocation. The stacks are made with the first allocation; without room for them (stack_size) each call goes to the
+// bucket. The game's heap has no such room.
+// @flags /O2 /GX /arch:SSE
+#include "other_lib.h"
+
+#define k_stack_size_limit 0x1ffff
+
+// Bytes of an allocation, room in each stack, bytes of a chunk and of a page. A stack must be shorter than 0x1ffff, otherwise
+// that is reported; it is kept in 16 bits all the same, as in the original.
+// @symbol ??0c_cache@@QAE@JJJJ_NPAUc_thread_safe@@@Z 0x32e020
+c_cache::c_cache(long allocation, long size, long chunk, long page, bool reuse, c_thread_safe *lock) : c_bucket(allocation, chunk, page)
+{
+	if (size >= 0 && size < k_stack_size_limit)
+	{
+		stacks_active = false;
+		reuse_deleted = reuse;
+		thread_safe = lock;
+		stack_size = (short)size;
+		batch = 1;
+		children = 0;
+		deleted = 0;
+		ready = 0;
+		deleted_count = 0;
+		ready_count = 0;
+	}
+	else
+		report_failure("Cache size in constructor for CACHE", true);
+}
+
+// Gets the memory of the two stacks. If there is none, the cache works without them, and the next allocation tries again.
+// @retail 0x32e0f0
+void c_cache::create_stacks()
+{
+	if (deleted == 0)
+	{
+		long size = stack_size * sizeof(s_deleted);
+		deleted = (s_deleted *)new_pages->new_permanent(size);
+	}
+	if (ready == 0)
+	{
+		long size = stack_size * sizeof(void *);
+		ready = (void **)new_pages->new_permanent(size);
+	}
+	if (ready != 0 && deleted != 0)
+	{
+		stacks_active = true;
+		batch = 1;
+		deleted_count = 0;
+		ready_count = 0;
+	}
+}
+
+// Gives an allocation to a smaller cache, which makes a page of it. Returns 0 if there is no memory.
+// @retail 0x32e160
+void *c_cache::new_data_page()
+{
+	claim();
+	void *result = new_from_page(true, k_usual_page);
+	release();
+	return result;
+}
+
+// Takes an allocation back. With reuse_deleted it can be handed out again at once if it is not above the first page with room,
+// so that the higher pages become empty; others wait in a stack, and when that is full they all go back to their pages. False
+// if the page did not take one back; for one that waits, that shows only later.
+// @retail 0x32e1f0
+bool c_cache::delete_allocation(void *address, c_page *page, long version)
+{
+	bool result;
+	claim();
+	if (stacks_active)
+	{
+		if (reuse_deleted && (byte *)address < first_page_end && ready_count < stack_size)
+		{
+			ready[ready_count++] = address;
+			result = true;
+		}
+		else
+		{
+			s_deleted *entry = &deleted[deleted_count++];
+			entry->address = address;
+			entry->page = page;
+			entry->version = version;
+			if (deleted_count >= stack_size)
+			{
+				long actual;
+				result = multiple_delete(deleted, &actual, deleted_count);
+				deleted_count = 0;
+			}
+			else
+				result = true;
+		}
+	}
+	else
+		result = delete_from_page(address, page, version);
+	release();
+	return result;
+}
+
+// Forgets what is in the stacks. Nothing goes back to the pages: the caller deletes these too.
+// @retail 0x32e300
+void c_cache::forget_all()
+{
+	stacks_active = false;
+	batch = 1;
+	deleted_count = 0;
+	ready_count = 0;
+}
+
+// The page that a smaller cache made of the allocation in which the address lies, or 0.
+// @retail 0x32e320
+c_page *c_cache::find_smaller_page(void *address, c_find *find)
+{
+	return find->find_page((void *)((dword)address & ~(allocation_size - 1)), this);
+}
+
+// The page in which the address lies, of this cache or of another one with the same parent and the same page size, or 0.
+// @retail 0x32e340
+c_page *c_cache::find_page(void *address, c_find *find)
+{
+	dword mask = ~(page_size - 1);
+	return find->find_page((void *)((dword)address & mask), parent);
+}
+
+// Makes up to `requested` allocations, from the stack if it has enough, otherwise from the pages; then the stack is filled up a
+// little too. `actual` gets their number. False if there is not even one.
+// @retail 0x32e360
+bool c_cache::multiple_new(long *actual, void **addresses, long requested)
+{
+	bool result;
+	claim();
+	if (stacks_active)
+	{
+		if (requested > ready_count && reuse_deleted)
+		{
+			while (deleted_count > 0 && ready_count < stack_size)
+				ready[ready_count++] = deleted[--deleted_count].address;
+		}
+		if (requested <= ready_count)
+		{
+			for (long i = 0; i < requested; i++)
+				addresses[i] = ready[--ready_count];
+			*actual = requested;
+			result = true;
+		}
+		else
+		{
+			result = multiple_new_from_pages(actual, addresses, requested);
+			if (ready_count <= stack_size / 2)
+			{
+				long count;
+				long room = stack_size - ready_count;
+				grow_batch();
+				multiple_new_from_pages(&count, &ready[ready_count], batch < room ? batch : room);
+				ready_count += count;
+			}
+		}
+	}
+	else
+	{
+		if (stack_size > 1)
+			create_stacks();
+		result = multiple_new_from_pages(actual, addresses, requested);
+	}
+	release();
+	return result;
+}
+
+// Makes an allocation: from a stack, or a whole batch from the pages. Each batch is twice as large as the one before, until it
+// fills the stack. Returns 0 if there is no memory.
+// @retail 0x32e500
+void *c_cache::new_allocation()
+{
+	void *result;
+	claim();
+	if (stacks_active)
+	{
+		if (ready_count > 0)
+			result = ready[--ready_count];
+		else if (deleted_count > 0 && reuse_deleted)
+			result = deleted[--deleted_count].address;
+		else
+		{
+			grow_batch();
+			if (multiple_new_from_pages(&ready_count, ready, batch))
+				result = ready[--ready_count];
+			else
+				result = 0;
+		}
+	}
+	else
+	{
+		if (stack_size > 1)
+			create_stacks();
+		result = new_from_page(false, k_usual_page);
+	}
+	release();
+	prefetch(result, k_cache_line);
+	return result;
+}
+
+// Makes an allocation without the stacks. `size` as in c_new_pages::create_page. Returns 0 if there is no memory.
+// @retail 0x32e630
+void *c_cache::new_from_bucket(bool split, long size)
+{
+	claim();
+	void *result = new_from_page(split, size);
+	release();
+	return result;
+}
+
+// Gives empty pages back until no more than maximum_pages with room are left, or no empty ones.
+// @retail 0x32e6d0
+void c_cache::release_empty_pages(long maximum_pages)
+{
+	claim();
+	delete_empty_pages(maximum_pages);
+	release();
+}
+
+// True if the allocation waits in one of the stacks: it is free, although its page says that it is not.
+// @retail 0x32e760
+bool c_cache::is_in_stacks(void *address)
+{
+	bool found = false;
+	if (stacks_active)
+	{
+		claim();
+		if (stacks_active)
+		{
+			long i;
+			for (i = ready_count - 1; i >= 0; i--)
+				if (address == ready[i])
+				{
+					found = true;
+					break;
+				}
+			if (!found)
+				for (i = deleted_count - 1; i >= 0; i--)
+					if (address == deleted[i].address)
+					{
+						found = true;
+						break;
+					}
+		}
+		release();
+	}
+	return found;
+}
+
+// Gives everything in the stacks back to the pages. The stacks stay unused until the next allocation. False if something could
+// not go back.
+// @retail 0x32e840
+bool c_cache::return_stacks()
+{
+	bool result = true;
+
+	claim();
+	stacks_active = false;
+	batch = 1;
+	if (deleted_count > 0)
+	{
+		long actual;
+		result = multiple_delete(deleted, &actual, deleted_count) ? true : false;
+		deleted_count = 0;
+	}
+	if (ready_count > 0)
+	{
+		own_find->claim_shared();
+		for (ready_count--; ready_count >= 0; ready_count--)
+		{
+			void *address = ready[ready_count];
+			c_page *page = parent->find_smaller_page(address, own_find);
+			if (page != 0)
+			{
+				s_deleted *entry = &deleted[deleted_count++];
+				entry->address = address;
+				entry->page = page;
+				entry->version = page->version;
+			}
+			else
+				result = false;
+		}
+		own_find->release_shared();
+	}
+	if (deleted_count > 0)
+	{
+		long actual;
+		result = multiple_delete(deleted, &actual, deleted_count) && result;
+		deleted_count = 0;
+	}
+	release();
+	return result;
+}
+
+// Tells the cache what it belongs to, and counts it with its parent.
+// @retail 0x32ea10
+void c_cache::connect_cache(c_heap *new_heap, c_new_pages *pages, c_cache *new_parent, c_find *new_own_find, c_find *new_shared_find)
+{
+	if (new_parent != k_no_parent)
+		new_parent->children++;
+	connect_bucket(new_heap, pages, new_parent, new_own_find, new_shared_find);
+}
+
+// The heap must have emptied the stacks (forget_all), otherwise that is reported.
+// @symbol ??1c_cache@@QAE@XZ 0x32ea30
+c_cache::~c_cache()
+{
+	if (stacks_active)
+		report_failure("Cache active in destructor for CACHE", true);
+}
+
+// Takes back an allocation that was a page of a smaller cache. False if it was not allocated. A page that cannot be found is
+// reported; the result is not set then, as in the original.
+// @retail 0x32eaa0
+bool c_cache::delete_data_page(void *address)
+{
+	bool result;
+	s_allocation allocation;
+
+	claim();
+	own_find->claim_shared();
+	c_page *page = find_page(address, own_find);
+	if (page != 0)
+		page = page->find_allocation(address, &allocation, own_find, false);
+	own_find->release_shared();
+	if (page != 0)
+		result = page->delete_allocation(&allocation);
+	else
+		report_failure("No data page in DeleteDataPage", true);
+	release();
+	return result;
+}

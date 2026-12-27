@@ -1,0 +1,144 @@
+# OTHER: the heap library (329d20..330310, include/other_lib.h), two functions that only hand over, and the end of the physics library's code.
+# Class names and a few words (claim, engage, chunk, stride, top cache, bit vector, data page) come from the error messages that the heap library
+# has in the executable; all other names say what the code does. Constructors and destructors have their sentence in the source.
+# --- data
+462cc0 heap_use_prefetch | true: the processor can load cache lines ahead. Nothing changes it
+480118 havok_allocator | where the objects of the physics library get their memory
+480ef0 heap_area_page_size | what c_area_source::get_page_size returns; 0 before the first call
+480ef8 heap_shared_find | room for the page table that heaps can share (a c_find)
+480f78 heap_shared_find_users | heaps that use that table now
+480fb8 heap_spinlock_semaphore_makers | threads that make a semaphore for a c_spinlock now
+480fbc heap_system_limits_users | living objects with the base class c_system_limits; the first one fills in the four values behind
+480fc0 heap_area_alignment | 0x10000 bytes. Never read
+480fc4 heap_processor_count | 1. Never read
+480fc8 heap_machine_memory | 0x4000000 bytes: 64 MB. Never read
+480fcc heap_page_size | 0x1000 bytes: the smallest page that a heap accepts
+480fd0 heap_sharelock_semaphore_makers | threads that make a semaphore for a c_sharelock now
+484b4c havok_default_filter_type | Describes the class of the default collision filter
+# --- forwarding.cpp
+2d6fb0 stop_in_debugger | Stops in the debugger: what it hands over to is a single instruction, a breakpoint, and stands in the game. Two entries of a table at 0x461dd8 point to this; nothing in the executable refers to the table, so its purpose is unknown.
+# --- heap_areas.cpp
+329d30 c_area_source::delete_area | Gives an area back, all of it: neither the size nor `commit` is used. A failure is reported.
+329d60 c_area_source::get_page_size | The size of a page, 0x1000 bytes.
+329d80 c_area_source::new_area | Gets an area of at least `size` bytes; alignment_mask is the alignment less 1. For more than a page it reserves too much, gives that back, and takes the aligned part of it; if another thread was faster there, it tries again. Returns 0 if there is no memory.
+# --- heap_front_end.cpp
+329e40 c_front_end::delete_allocation | Frees an allocation. `size` may be 0 if the caller does not know it; with it the page is found faster. False if the heap does not have the address, or is dead.
+329ef0 c_front_end::delete_all | Frees everything at once. With keep_memory the heap keeps its pages for later, as far as its limit allows.
+329f70 c_front_end::get_allocation_size | Gives the size in bytes of the allocation at an address. False if the address is in no page of the heap. Whether it is allocated is not tested.
+32a020 c_front_end::contains | True if the address lies in the heap's memory, allocated or not.
+32a0c0 c_front_end::lock_all | Claims all locks of the heap for this thread, until unlock_all. Does nothing if the heap was made without locks.
+32a140 c_front_end::multiple_delete | Frees `count` allocations, all of the same size, or `size` is 0. False if one of them failed, the others are freed all the same.
+32a1f0 c_front_end::multiple_new | Makes up to `requested` allocations of `size` bytes. `actual` gets how many there are, actual_size how long each one is. False if there are fewer; those that were made belong to the caller. A size of 0 counts as 1.
+32a2c0 c_front_end::new_allocation | Allocates `size` bytes, 0 counts as 1; actual_size, if it is given, gets how many there really are. With `zero` all of them are 0. Returns 0 if there is no memory, or the heap is dead.
+32a370 c_front_end::resize | Changes the size of an allocation; without an address it makes a new one. See c_heap::resize. Returns 0 on failure; then the old allocation stays.
+32a460 c_front_end::new_permanent | Gets memory that stays until the heap goes. Returns 0 if `size` is not shorter than a page, or there is no memory.
+32a510 c_front_end::trim | Gives memory back that nobody uses, all but free_bytes_kept bytes. False if something in a stack of a cache could not go back to its page.
+32a5b0 c_front_end::unlock_all | Ends what lock_all began.
+32a630 c_front_end::is_allocated | True if an allocation that nobody has freed begins at the address; `size`, if it is given, gets its length. True for the address 0 too, without a size.
+32a6f0 c_front_end::next_allocation | Steps through the heap: begin with *address = 0. Each call gives the next allocation, its size, and in `active` whether it is allocated. False at the end; false too if *address is not the start of an allocation.
+# --- heap_failures.cpp
+32ae20 heap_print | Prints to the debugger, at most 511 characters.
+32ae60 report_failure | Reports a failure inside the heap: prints it if `print` is set, and raises the exception k_heap_failure. The callers do not expect to go on; in the front end this kills the heap. The argument of the exception is the beginning of the text itself, not its address, as in the original.
+# --- heap_spinlock.cpp
+32aec0 c_spinlock::create_semaphore | Makes the semaphore, if there is none. One thread at a time does so, for all locks; the others look again each millisecond. False if the kernel has none.
+32af40 c_spinlock::wait | Waits for the lock and claims it: tries, and sleeps between tries. False if a sleep takes `timeout` milliseconds; then the thread stays counted in `waiting`, as in the original. Without a semaphore it goes on trying.
+32aff0 c_spinlock::wake | Wakes one of the threads that wait. The library's own message calls it WakeAllSleepers. A failure is reported.
+# --- heap_new_pages.cpp
+32b2c0 c_new_pages::delete_page | Gives a page back: out of the list of its cache and the page tables, its header to the unused ones, its memory to the larger cache it came from, or to the source.
+32b400 c_new_pages::find_group | The first group whose bit vectors are long enough for so many allocations, or -1.
+32b430 c_new_pages::grow_block_table | Makes the table of blocks twice as long if it is full. Without memory the old one stays; the callers look again whether it is full.
+32b4c0 c_new_pages::create_page | Makes a page for a cache and enters it everywhere. `size` is k_usual_page, or the bytes of a single large allocation. The lock is free while the memory is fetched. Returns 0 if there is no memory.
+32b850 c_new_pages::delete_all | Deletes all pages. With keep_memory the pages of the top cache stay with the heap, and lower pages that have allocations stay too, emptied.
+32ba90 c_new_pages::new_permanent | Gets memory that stays until the heap goes, in steps of 32 bytes; the rest of a block that is too short is lost. Returns 0 if `size` is not shorter than a page, or without memory; then the lock stays claimed, a mistake of the original.
+32bbb0 c_new_pages::next_page | Steps to the first allocation of the next page, or of the first page if there is no address yet. The pages of the top cache are left out: they are divided into pages of other caches. False at the end.
+# --- heap.cpp
+32be10 c_heap::find_allocation | Finds the allocation at an address, in the pages of this heap or of all heaps that share a table. `size` and `allocation` may be 0. False if the address is in no page. Whether it is allocated is not tested.
+32be80 c_heap::get_cache | The cache with the shortest allocations that hold `size` bytes; for sizes up to maximum_size.
+32beb0 c_heap::contains | True if the address lies in a page of this heap, or of one that shares the table.
+32bf00 c_heap::lock_all | Claims all locks of the heap; until unlock_all its thread passes them without looking. If it has them already, that is only counted. The lock of the shared table is not among them.
+32c020 c_heap::multiple_delete | Frees many allocations. True if each one was found and freed. Without a shared table an address that is not in the heap ends in a read through a null pointer, unlike in delete_allocation, as in the original.
+32c110 c_heap::new_allocation | Allocates: up to maximum_size from the cache of the size, longer ones each as a page of its own. actual_size, if it is given, gets the length. Returns 0 if there is no memory.
+32c180 c_heap::trim | Empties the stacks of all caches, and gives back empty pages of the top cache until no more than free_bytes_kept bytes are left. False if a stack held something that could not go back.
+32c1e0 c_heap::unlock_all | Gives all locks back, also if another thread claimed them. If lock_all was called several times, only the last unlock_all does so. With keep_caches the locks of the caches stay claimed.
+32c300 c_heap::is_allocated | True if an allocation begins at the address, its page says that it is allocated, and it does not wait in a stack of its cache.
+32c380 c_heap::next_allocation | The next allocation, see c_front_end::next_allocation. What waits in a stack of its cache counts as free.
+32ca20 c_heap::delete_allocation | Frees an allocation, of this heap first, then of the heaps that share the table. With a `size` the search begins at the cache of that size, and is done again from the top if that finds nothing.
+32cab0 c_heap::delete_all | Frees everything at once. With keep_memory the heap keeps empty pages, up to free_pages_kept.
+32cb20 c_heap::multiple_new | Makes many allocations of one size. `actual` gets their number, actual_size their length. True if all were made. With `zero` they are filled with 0, but not if they are longer than maximum_size, as in the original.
+32cc40 c_heap::resize | Moves an allocation into a new one if its length has to change by minimum_change bytes or more. If minimum_change is negative, growing always moves it, and shrinking only by that many bytes; if it is 0, nothing is ever moved. Otherwise it stays if it is long enough already, and if not, the function fails. keep_old leaves the old allocation alive, `zero` clears what was added. Returns the address, or 0; then nothing has changed.
+# --- heap_find.cpp
+32cff0 c_find::delete_page | Takes a page out of the table, and its addresses out of the recent ones.
+32d140 c_find::contains | True if the address lies in a page of the top cache, or in the first part of a large allocation, as long as such a page.
+32d1f0 c_find::remember_page | Enters an address that was just looked up in the table of recent ones, if that is in use. The caller has the lock for reading; it is given back. Claiming it for writing lets other threads in, so the page is entered only if its version is still the same.
+32d300 c_find::set_masks | Takes over the page sizes of a heap, each less 1. All heaps with one table must have the same size in the top cache, otherwise a failure is reported; of the smallest sizes the least counts.
+32d3f0 c_find::next_allocation | Steps from one allocation to the next, or to the first if *address is 0. False at the end, or if *address is not the start of an allocation; then nothing is written.
+32d6a0 c_find::delete_allocation | Finds the page of an address and gives the allocation to its cache. The search begins at the pages of start_cache and goes down. False if there is no page.
+32d870 c_find::find_allocation | Finds the page of an address, the length of the allocations there, and, if `allocation` is given, everything about this one. False if there is no page.
+32d9c0 c_find::find_page | The page that begins at an address and was cut from a page of the cache `parent` (k_no_parent: it is an area), or 0. Both are needed: a page and the first page cut from it have the same address.
+32da70 c_find::grow | Makes both tables twice as long if the first is more than three quarters full. The caller has the lock for writing; it is free while memory comes and goes. Without memory the tables stay as they are for ever. Another thread that comes meanwhile goes on without waiting.
+32deb0 c_find::insert_page | Enters a page in the table, and its addresses in that of the recent ones; both grow when they become too full.
+# --- heap_cache.cpp
+32e0f0 c_cache::create_stacks | Gets the memory of the two stacks. If there is none, the cache works without them, and the next allocation tries again.
+32e160 c_cache::new_data_page | Gives an allocation to a smaller cache, which makes a page of it. Returns 0 if there is no memory.
+32e1f0 c_cache::delete_allocation | Takes an allocation back. With reuse_deleted it can be handed out again at once if it is not above the first page with room, so that the higher pages become empty; others wait in a stack, and when that is full they all go back to their pages. False if the page did not take one back; for one that waits, that shows only later.
+32e300 c_cache::forget_all | Forgets what is in the stacks. Nothing goes back to the pages: the caller deletes these too.
+32e320 c_cache::find_smaller_page | The page that a smaller cache made of the allocation in which the address lies, or 0.
+32e340 c_cache::find_page | The page in which the address lies, of this cache or of another one with the same parent and the same page size, or 0.
+32e360 c_cache::multiple_new | Makes up to `requested` allocations, from the stack if it has enough, otherwise from the pages; then the stack is filled up a little too. `actual` gets their number. False if there is not even one.
+32e500 c_cache::new_allocation | Makes an allocation: from a stack, or a whole batch from the pages. Each batch is twice as large as the one before, until it fills the stack. Returns 0 if there is no memory.
+32e630 c_cache::new_from_bucket | Makes an allocation without the stacks. `size` as in c_new_pages::create_page. Returns 0 if there is no memory.
+32e6d0 c_cache::release_empty_pages | Gives empty pages back until no more than maximum_pages with room are left, or no empty ones.
+32e760 c_cache::is_in_stacks | True if the allocation waits in one of the stacks: it is free, although its page says that it is not.
+32e840 c_cache::return_stacks | Gives everything in the stacks back to the pages. The stacks stay unused until the next allocation. False if something could not go back.
+32ea10 c_cache::connect_cache | Tells the cache what it belongs to, and counts it with its parent.
+32eaa0 c_cache::delete_data_page | Takes back an allocation that was a page of a smaller cache. False if it was not allocated. A page that cannot be found is reported; the result is not set then, as in the original.
+# --- heap_lock.cpp
+32ec50 c_thread_safe::claim_global | Claims the lock of the heap. False if there is nothing more to do: the heap has no locks, or this thread has it already, which is counted.
+32ecb0 c_thread_safe::engage_global | From now on the thread passes the other locks of the heap without claiming them. If it has not claimed the lock before, that is reported.
+32ece0 c_thread_safe::release_global | Gives the lock back. True if that was the last claim of the thread. With `force` another thread may do it; without, that is reported.
+# --- heap_limits.cpp
+32edd0 c_sizes::get_shift | The exponent of a power of two. False, and nothing written, if `size` is none.
+32ee00 c_sizes::is_power_of_two | True for a power of two, and for 0.
+# --- heap_lists.cpp
+32ee80 c_list::remove | Takes this link out of a list.
+32eed0 c_list::insert_first | Puts this link at the beginning of a list.
+32ef00 c_list::insert_before | Puts `link` in front of this one, or into the list if that is empty.
+32ef50 c_list::insert_after | Puts `link` behind this one, or into the list if that is empty.
+# --- heap_page.cpp
+32f160 c_page::get_allocation_size | The bytes of an allocation in this page. A page with an area of its own is a single one.
+32f180 c_page::delete_allocation | Marks an allocation as free. A page that was full goes back into the list of its bucket. An empty page is deleted; the top cache keeps as many as the heap says. False if the allocation is free already, or the address was not its start.
+32f210 c_page::delete_all | Forgets all allocations but those that smaller caches use as pages. A page that was full goes back into the list of its bucket if it has room now.
+32f2c0 c_page::find_allocation | Finds the page of an address, and, if `allocation` is given, where in it. With `recursive` it goes on into the page of a smaller cache if the allocation is one. Returns 0 if that page is not in the table.
+32f3b0 c_page::multiple_new | Makes allocations until `actual`, which goes on from its old value, reaches `requested`, or the page is full. Fills the array from its end. True if there are enough.
+32f500 c_page::new_allocation | Makes the first free allocation; `split` marks it as a page of a smaller cache. Returns 0 if the page is full.
+32f5d0 c_page::next_allocation | Steps to the next allocation, allocated or free, in the page that `allocation` names, then in the pages behind it. Allocations that are pages of smaller caches are left out, because these pages come by themselves. False at the end. Does not use `this`, which is 0 at the first step.
+# --- heap_connections.cpp
+32f760 c_connections::delete_from_find | Takes a page out of the page tables.
+32f790 c_connections::insert_in_find | Enters a page in the page tables.
+32f7c0 c_connections::set_connections | Takes over the connections the first time. Later calls must name the same shared table, pages and parent, otherwise a failure is reported.
+# --- heap_bucket.cpp
+32f840 c_bucket::address_by_shift | The address of allocation number `index` in the page at `address`, if the length of an allocation is a power of two.
+32f850 c_bucket::address_by_multiplication | The address of allocation number `index` in the page at `address`, if the length of an allocation is no power of two.
+32f860 c_bucket::chunk_address_by_shift | The address of allocation number `index` in the page at `address`, if the page is divided into chunks whose length is a power of two.
+32f890 c_bucket::chunk_address_by_multiplication | The address of allocation number `index` in the page at `address`, if the page is divided into chunks of any other length.
+32f8c0 c_bucket::index_by_shift | The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the length of an allocation is a power of two.
+32f8e0 c_bucket::index_by_division | The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the length of an allocation is no power of two.
+32f900 c_bucket::chunk_index_by_shift | The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the page is divided into chunks whose length is a power of two.
+32f950 c_bucket::chunk_index_by_division | The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the page is divided into chunks of any other length.
+32f9a0 c_bucket::delete_from_page | Frees an allocation in its page. False if the page has changed since `version` was read, or if nothing was allocated there.
+32f9f0 c_bucket::remove_page | Takes a page out of the list of pages with room. If there should be none, that is reported.
+32fa40 c_bucket::insert_page | Puts a page into the list of pages with room, where its address belongs.
+32fab0 c_bucket::multiple_delete | Frees many allocations in their pages. `actual` gets how many could be freed. True if all.
+32fb30 c_bucket::multiple_new_from_pages | Makes allocations in the pages with room, and makes new pages when these are full. `actual` gets their number. False if there is not even one.
+32fbd0 c_bucket::new_from_page | Makes an allocation in the first page with room, or in a new one. `size` as in c_new_pages::create_page. Returns 0 if there is no memory.
+32fc30 c_bucket::delete_empty_pages | Deletes empty pages, the highest first, until no more than maximum_pages with room are left, or no empty ones.
+32fc70 c_bucket::connect_bucket | Finds the group of headers whose bit vector is long enough, and takes over the connections. If a page has too many allocations for all groups, that is reported.
+# --- heap_sharelock.cpp
+32ff50 c_sharelock::create_semaphore | Makes a semaphore, if there is none. One thread at a time does so, for all locks; the others look again each millisecond. False if the kernel has none.
+32ffd0 c_sharelock::wake | Wakes one thread that waits for writing, or, if there is none, one that waits for reading. A failure is reported.
+330160 c_sharelock::wait_exclusive | Waits until the caller, who is counted in both numbers, has the lock alone. Its counts are taken back before each sleep. False if a sleep takes `timeout` milliseconds, or at once if that is 0; then the lock is not claimed.
+330260 c_sharelock::wait_shared | Waits until nobody writes or wants to, and there are no more than maximum_shared readers. The caller is counted in `total`, which is taken back before each sleep. False as in wait_exclusive.
+# --- havok_default_filter.cpp
+372ba0 havok_get_default_filter_type | The descriptor of the filter's class (src/initializers/havok_classes.cpp). Stands in the filter's table of virtual functions.
+372bb0 havok_construct_default_filter_settings | The second callback of the class: makes a record of settings in place. The constructor does nothing, for this filter has no settings.
+372bf0 havok_create_default_filter | The first callback of the class: makes a default filter. Without memory it would write through a null pointer, as in the original.

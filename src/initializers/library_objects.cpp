@@ -52,7 +52,7 @@ void construct_heap_table_lock()
 	atexit(destroy_heap_table_lock);
 }
 
-// The guard inside that table. The first heap makes it, and registers this (src/other/329e40.cpp).
+// The guard inside that table. The first heap makes it, and registers this (src/other/heap_front_end.cpp).
 // @retail 0x379c30
 void destroy_heap_table_guard()
 {

@@ -19,7 +19,9 @@ the first lines of each file say what is in it and where to begin. `docs/files/<
 | [src/xonlines](../src/xonlines) | the signature file of downloaded content | |
 | [src/bink](../src/bink) | the Bink video player | `bink_lib.h` |
 | [src/initializers](../src/initializers) | the game's start-up and exit functions: one for each global object or constant | `initializers_lib.h` |
-| [src/zlib](../src/zlib), [src/other](../src/other) | zlib; small libraries and helpers, not made readable yet | `other_lib.h` |
+| [src/zlib](../src/zlib) | zlib 1.1.4, unchanged, in `orig/`; `one_call.cpp` has the two entries that the game calls | `orig/zlib.h` |
+| [src/other](../src/other) | a heap library (`heap_*`), the end of the physics library's code, two functions that hand over | `other_lib.h` |
+| [src/imports](../src/imports) | the jumps to the functions of the kernel | |
 
 To find a function by its address, search for `@retail 0x40e92b`, or look it up in [RENAMES.tsv](RENAMES.tsv), which also has the file it
 stood in before 2026-12-27. Named globals are in [config/globals.csv](../config/globals.csv).
