@@ -103,9 +103,9 @@ def compile_all(src, out):
     return objs
 
 
-def run_link(args, cwd, log):
+def run_link(args, cwd, log, tool='link.exe'):
     with open(os.path.join(cwd, log), 'w+b') as f:
-        subprocess.run(['wine', os.path.join(cc.BIN, 'link.exe'), '/nologo', *args], env=cc.env(), stdout=f, stderr=subprocess.STDOUT,
+        subprocess.run(['wine', os.path.join(cc.BIN, tool), '/nologo', *args], env=cc.env(), stdout=f, stderr=subprocess.STDOUT,
                        stdin=subprocess.DEVNULL, cwd=cwd)
         f.seek(0)
         return f.read().decode('latin1').replace('\r', '')
@@ -136,6 +136,25 @@ def defined(objs, out):
     return have, miss
 
 
+def title_memory(out):
+    """the title's own XMemAlloc and XMemFree (12280.. of the game) as its game build has them: the build that is compared function by
+    function marks XMemFree __forceinline, and the library's calls of it would disappear"""
+    name = 'unknown_012280'
+    gen, src = os.path.join(TREE, 'build', 'gen', name + '_tu.cpp'), os.path.join(TREE, 'src', name + '.cpp')
+    obj = os.path.join(out, 'title_memory.obj')
+    if not os.path.exists(obj):
+        run_link(['/c', '/GL', '/Gr', '/O2', '/DGAME_BUILD=1', *('/I' + cc.win(os.path.join(TREE, d)) for d in ('include', 'src')),
+                  '/I' + cc.win(os.path.join(XDK, 'include')), '/Fo' + cc.win(obj), cc.win(gen if os.path.exists(gen) else src)],
+                 out, 'title_memory.log', 'cl.exe')
+    lines = open(os.path.join(GAME, 'objects.rsp')).read().splitlines()
+    if not os.path.exists(obj) or not any(name + '.obj' in l for l in lines):
+        print('the title\'s memory functions stay as they are')
+        return os.path.join(GAME, 'objects.rsp')
+    rsp = os.path.join(out, 'objects.rsp')
+    open(rsp, 'w').write('\n'.join(f'"{cc.win(obj)}"' if name + '.obj' in l else l for l in lines) + '\n')
+    return rsp
+
+
 def link(src, out):
     objs = compile_all(src, out)
     have, miss = defined(objs, out)
@@ -146,12 +165,23 @@ def link(src, out):
     for n in miss:
         if n not in gone and n not in funcs and n not in datas:
             (datas if n.startswith('__imp_') or '@@3' in n or '@@2' in n or re.match(r'_\w*data_[0-9a-f]{5,6}$', n) or n.startswith('??_7') else funcs).append(n)
+    # a kernel function that the game calls through its thunk and the library through its import: a local thunk would make the linker
+    # turn `call [__imp__x]` into `call _x`, so the name comes from an import library, as in retail
+    both = [n for n in funcs if '__imp_' + n in miss and '__imp_' + n in datas]
+    funcs, datas = [n for n in funcs if n not in both], [n for n in datas if n[6:] not in both]
+    imports = []
+    if both:
+        d, l = os.path.join(out, 'kernel.def'), os.path.join(out, 'kernel.lib')
+        open(d, 'w').write('LIBRARY xboxkrnl.exe\nEXPORTS\n' + ''.join(f'  {n[1:]}\n' for n in both))
+        run_link(['/MACHINE:X86', '/DEF:' + cc.win(d), '/OUT:' + cc.win(l)], out, 'lib.log', 'lib.exe')
+        imports = [cc.win(l)]
+    objects = title_memory(out)
     exe, mp, st = (os.path.join(out, n) for n in ('new.exe', 'new.map', 'stub.obj'))
     libs = [cc.win(os.path.join(XDK, 'lib', l)) for l in ('libcmt.lib', 'libcpmt.lib')]
     for k in range(2):
         open(st, 'wb').write(ltcg.stub_obj(funcs, datas, []))
         r = run_link(['/LTCG', '/NODEFAULTLIB', '/ENTRY:entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/FORCE', '/OPT:REF,NOICF', '/OUT:' + cc.win(exe),
-                      '@' + cc.win(os.path.join(GAME, 'objects.rsp')), *map(cc.win, objs), cc.win(st), *libs], out, 'link.log')
+                      '@' + cc.win(objects), *map(cc.win, objs), cc.win(st), *imports, *libs], out, 'link.log')
         more = {a or b for a, b in ltcg.UNRES.findall(r)}
         print('open names', len(more), sorted(more)[:20])
         for l in r.splitlines():
@@ -164,7 +194,7 @@ def link(src, out):
         sys.exit(r[-2000:])
     for a, b in (('new.exe', 'game.exe'), ('new.map', 'game.map')):
         os.replace(os.path.join(out, a), os.path.join(out, b))
-    json.dump([funcs, datas], open(os.path.join(out, 'stubs.json'), 'w'))
+    json.dump([funcs + both, datas + ['__imp_' + n for n in both]], open(os.path.join(out, 'stubs.json'), 'w'))
 
 
 def load(out):

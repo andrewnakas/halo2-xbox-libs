@@ -19,8 +19,8 @@ HRESULT __stdcall function_3f5240(dword adapter, dword type, void *window, dword
 		data_404fe0.function_3fc530();
 		if (result != 0)
 			*result = 0;
-		memset(&data_404fe0, 0, sizeof(data_404fe0));
 		data_407488 = 0;
+		memset(&data_404fe0, 0, sizeof(data_404fe0));
 		return hr;
 	}
 	if (result != 0)
@@ -647,20 +647,25 @@ void __stdcall function_3f6520(s_device *device, void *viewport)
 		float x = device->field_96c;
 		float y = device->field_970;
 		mode = data_407700;
-		dword columns = function_3fcf00((float)device->front_buffer->width() * x + 0.5f);
-		dword rows = function_3fcf00((float)device->front_buffer->height() * y + 0.5f);
+		dword c = function_3fcf00((float)device->front_buffer->width() * x + 0.5f);
+		dword r = function_3fcf00((float)device->front_buffer->height() * y + 0.5f);
 		scale_x = x;
 		scale_y = y;
-		width = MINIMUM(columns, device->back_buffer->width());
-		height = MINIMUM(rows, device->back_buffer->height());
+		dword w = MINIMUM(c, device->back_buffer->width());
+		width = w;
+		dword h = MINIMUM(r, device->back_buffer->height());
+		height = h;
 	}
 	else
 	{
 		scale_x = 1.0f;
 		scale_y = 1.0f;
 		mode = data_407704;
-		width = device->render_target->width();
-		height = device->render_target->height();
+		s_surface *target = device->render_target;
+		dword w = target->width();
+		width = w;
+		dword h = target->height();
+		height = h;
 	}
 	dword format = device->field_1a0c;
 	dword flags = device->flags;

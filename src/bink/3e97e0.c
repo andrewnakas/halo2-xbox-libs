@@ -445,7 +445,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
 {
 	u8 *swapped;
-	u32 mode, state, start, odd, even, part, at, left, fast;
+	u32 mode, state, start, odd, even, part, at, left;
 	s32 row_y, last, step, color_step, rest, row;
 
 	mode = flags & 0x70000000;
@@ -553,6 +553,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	for (; row_y < last; row_y += 2)
 	{
 		at = from_x;
+		left = width;
 		state = *data_484b24;
 		if (data_484b20 == 0 && start != odd)
 		{
@@ -569,26 +570,23 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		}
 		part = state & 2 ? odd : start;
 chosen:
-		left = width;
 		if (part != 0)
 		{
 			at = data_484b10(part, from_x);
-			left = width - part;
-			even = left;
+			left -= part;
 		}
-		else
-			even = left;
-		fast = (left >> 2) & (~data_484b2c >> 2);
-		even -= fast << 2;
-		if (fast != 0)
+		even = left;
+		left = (left >> 2) & (~data_484b2c >> 2);
+		even -= left << 2;
+		if (left != 0)
 		{
 			if (at & 1)
-				data_484b00(fast);
+				data_484b00(left);
 			else
-				data_484b28(fast);
+				data_484b28(left);
 		}
 		if (even != 0)
-			data_484b10(even, at + fast * 4);
+			data_484b10(even, at + left * 4);
 		compare_start_3e9be0();
 		FROM = FROM_2 + step;
 		FROM_2 = FROM + plane_width;

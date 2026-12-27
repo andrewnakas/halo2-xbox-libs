@@ -85,5 +85,5 @@ dword __stdcall function_403360(dword place, dword flags, dword argument)
 	dword both = (place | flags | argument) >> 1 & 0x10;
 	both |= ((place ^ argument) & 0x10) << 1;
 	both |= place & 0x40;
-	return (both | input) << (place >> 13 & 0x78);
+	return (both | input) << ((place >> 16 & 0xf) * 8);
 }

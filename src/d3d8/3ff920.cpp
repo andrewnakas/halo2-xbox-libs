@@ -37,13 +37,13 @@ void __stdcall function_3ff920(s_device *device)
 		most -= least;
 		float factor = most / ((float)device->viewport_height * size);
 		factor *= factor;
-		((dword *)start)[0] = 0x200a30;
+		start[0] = 0x200a30;
 		((float *)start)[1] = a * factor;
 		((float *)start)[2] = b * factor;
 		((float *)start)[3] = c * factor;
-		((float *)start)[4] = most;
-		((float *)start)[5] = most;
-		((float *)start)[6] = most;
+		((volatile float *)start)[4] = most;
+		((volatile float *)start)[5] = most;
+		((volatile float *)start)[6] = most;
 		((float *)start)[7] = -(least / most);
 		((float *)start)[8] = least;
 		push = start + 9;
@@ -474,6 +474,9 @@ __forceinline push_dword *next_push(s_device *device, push_dword *push)
 
 __forceinline void push_float(push_dword *push, dword method, float a) { push[0] = method; ((float *)push)[1] = a; }
 
+struct s_vector3 { float x, y, z; };
+__forceinline void push_vector(push_dword *push, const float *v) { ((volatile float *)push)[0] = v[0]; ((volatile float *)push)[1] = v[1]; ((volatile float *)push)[2] = v[2]; }
+
 void __stdcall function_400a20(s_device *device, dword changed)
 {
 	push_dword *start = begin_push(device);
@@ -511,10 +514,9 @@ void __stdcall function_400a20(s_device *device, dword changed)
 		dword sources = device->color_sources;
 		push_1(push, 0x403bc, device->first_light);
 		push += 2;
-		dword i = 0;
-		for (const s_light *const *place = device->lights; i < 8; i++, place++)
+		for (dword i = 0; i < 8; i++)
 		{
-			const s_light *light = *place;
+			const s_light *light = device->lights[i];
 			float direction[3];
 			if (light == 0)
 				continue;
@@ -537,12 +539,13 @@ void __stdcall function_400a20(s_device *device, dword changed)
 				push[0] = 0x41024 + i * 128;
 				((volatile float *)push)[1] = 1e30f;
 				push[2] = 0x181028 + i * 128;
-				((volatile float *)push)[3] = half[0];
-				((volatile float *)push)[4] = half[1];
-				((volatile float *)push)[5] = half[2];
-				((volatile float *)push)[6] = direction[0];
-				((volatile float *)push)[7] = direction[1];
-				((volatile float *)push)[8] = direction[2];
+				push_vector(push + 3, half);
+				{
+					const volatile float *v = direction;
+					((volatile float *)push)[6] = v[0];
+					((volatile float *)push)[7] = v[1];
+					((volatile float *)push)[8] = v[2];
+				}
 				push += 9;
 			}
 			else
@@ -551,9 +554,12 @@ void __stdcall function_400a20(s_device *device, dword changed)
 				push_float(push, 0x41024 + i * 128, ((const float *)light)[19]);
 				function_3fd020(position, light->position, 1.0f, device->matrices[0]);
 				push[2] = 0x18105c + i * 128;
-				((volatile float *)push)[3] = position[0];
-				((volatile float *)push)[4] = position[1];
-				((volatile float *)push)[5] = position[2];
+				{
+					const volatile float *v = position;
+					((volatile float *)push)[3] = v[0];
+					((volatile float *)push)[4] = v[1];
+					((volatile float *)push)[5] = v[2];
+				}
 				push[6] = ((const dword *)light)[21];
 				push[7] = ((const dword *)light)[22];
 				push[8] = ((const dword *)light)[23];
@@ -567,9 +573,12 @@ void __stdcall function_400a20(s_device *device, dword changed)
 					push[1] = ((const dword *)light)[30];
 					push[2] = ((const dword *)light)[31];
 					push[3] = ((const dword *)light)[32];
-					((volatile float *)push)[4] = direction[0] * scale;
-					((volatile float *)push)[5] = direction[1] * scale;
-					((volatile float *)push)[6] = scale * direction[2];
+					{
+						const volatile float *v = direction;
+						((volatile float *)push)[4] = v[0] * scale;
+						((volatile float *)push)[5] = v[1] * scale;
+						((volatile float *)push)[6] = direction[2] * scale;
+					}
 					push[7] = ((const dword *)light)[34];
 					push += 8;
 				}

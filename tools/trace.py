@@ -5,6 +5,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image, cc
 import xl
 path, va, rest = sys.argv[1], int(sys.argv[2], 16), sys.argv[3:]
+if '--graph' in rest and (rest.index('--graph') + 1 >= len(rest) or rest[rest.index('--graph') + 1].startswith('-')):
+    sys.exit('--graph needs a place, for example --graph ebp:63311; without one it writes gigabytes and does not end')
 text, o, msg = xl.build(path)
 if o is None:
     sys.exit(msg)

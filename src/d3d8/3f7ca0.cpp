@@ -200,15 +200,17 @@ void __stdcall function_3f8100(void *data)
 			surface = device->front_buffer;
 		dword left = larger(viewport->x, 0);
 		dword top = larger(viewport->y, 0);
-		dword w = viewport->x + viewport->width < surface->width() ? viewport->x + viewport->width : surface->width();
-		dword right = w;
-		dword h = viewport->y + viewport->height < surface->height() ? viewport->y + viewport->height : surface->height();
-		dword bottom = h;
+		dword size = MINIMUM(viewport->x + viewport->width, surface->width());
+		dword right = size;
+		size = MINIMUM(viewport->y + viewport->height, surface->height());
+		dword bottom = size;
+		size = function_3fcf00((float)right * device->field_95c + 0.5f);
 		dword most = device->field_954;
-		if ((dword)function_3fcf00((float)right * device->field_95c + 0.5f) > most)
+		if (size > most)
 			right = function_3fcf00((float)most / device->field_95c);
+		size = function_3fcf00((float)bottom * device->field_960 + 0.5f);
 		most = device->field_958;
-		if ((dword)function_3fcf00((float)bottom * device->field_960 + 0.5f) > most)
+		if (size > most)
 			bottom = function_3fcf00((float)most / device->field_960);
 		device->viewport_x = left;
 		device->viewport_width = right - left;
@@ -356,8 +358,9 @@ void __stdcall function_3f8690(dword index, const s_tile *tile)
 			copy.depth_offset = 0;
 			copy.depth_start = 0;
 		}
-		device->tiles[index] = copy;
-		data_407488->miniport.function_3fe67f(index, copy.memory & 0xfffffff, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
+		s_tile *place = &device->tiles[index];
+		*place = copy;
+		device->miniport.function_3fe67f(index, copy.memory & 0xfffffff, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
 	}
 	else
 	{
