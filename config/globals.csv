@@ -205,6 +205,65 @@ address,name,what it holds
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
 411c8c,g_drive_n,"\\??\\N:"; the secondary utility drive
 411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0"
+411ec8,g_havok_callbacks_members,the settings that CinfoFunctions declares
+411f28,g_havok_descriptor_members,the settings that hkClass declares
+411fa8,g_havok_type_descriptor_callback_table,Lists the callbacks that create type descriptors and export their descriptions
+412338,g_havok_swept_shape_members,the settings that hkConvexSweepShape declares
+412368,g_havok_swept_shape_callback_table,Lists the callbacks for creating swept shapes and reading and applying their settings
+412438,g_havok_rounded_shape_members,the settings that hkConvexShape declares
+412474,g_havok_shape_base_members,the settings that hkShape declares
+4124b0,g_havok_capsule_members,the settings that hkCapsuleShape declares
+4124d0,g_havok_capsule_callback_table,Lists the callbacks that create capsules and read and write their descriptions
+412508,g_havok_sphere_callback_table,Lists the callbacks that create spheres; export their descriptions and apply user values
+412530,g_havok_transform_shape_members,the settings that hkTransformShape declares
+412550,g_havok_transform_shape_callback_table,Lists the callbacks that create and describe a child shape placed by a transform
+413070,g_havok_mask_filter_members,the settings that hkGroupFilter declares
+413090,g_havok_mask_filter_callback_table,Lists the callbacks for creating a collision mask filter and importing and exporting its settings
+413168,g_havok_child_wrapper_members,the settings that hkConvexWelderShape declares
+413178,g_havok_child_wrapper_callback_table,Lists the callbacks for creating and describing a wrapper around a child shape
+4131bc,g_havok_shape_reference_members,the settings that hkBvTreeShape declares
+4131ec,g_havok_multisphere_members,the settings that hkMultiSphereShape declares
+4131fc,g_havok_multisphere_callback_table,Lists the callbacks for creating a multisphere shape and managing its array of sphere descriptions
+413234,g_havok_triangle_members,the settings that hkTriangleShape declares
+413264,g_havok_triangle_callback_table,Lists the callbacks for creating triangle shapes; exporting their descriptions and applying user values
+413294,g_havok_convex_hull_members,the settings that hkConvexVerticesShape declares
+4132b4,g_havok_convex_hull_callback_table,Lists the callbacks for creating convex hulls and managing storage for their descriptions
+413304,g_havok_shape_list_members,the settings that hkListShape declares
+413324,g_havok_shape_list_callback_table,Lists the callbacks for creating shape lists and exporting; applying and releasing their descriptions
+413384,g_havok_tree_shape_members,the settings that hkMoppBvTreeShape declares
+413394,g_havok_tree_shape_callback_table,Lists the callbacks for creating and describing shapes that pair a child with tree code
+4133c0,g_havok_paired_shape_members,the settings that hkBvShape declares
+4133e0,g_havok_paired_shape_callback_table,Lists the callbacks for creating paired shapes; exporting their descriptions and applying user values
+413418,g_havok_box_shape_members,the settings that hkBoxShape declares
+413428,g_havok_box_shape_callback_table,Lists the callbacks for creating box shapes; exporting their descriptions and applying user values
+4137f4,g_havok_transform_volume_callback_table,Lists the callbacks for creating query volumes and reading and applying placed shape descriptions
+413a58,g_havok_world_members,the settings that hkWorld declares
+413bf8,g_havok_world_callback_table,Lists the callbacks for creating a physics world; exchanging settings and collecting object references
+414038,g_havok_rigid_body_members,the settings that hkRigidBody declares
+414108,g_havok_rigid_body_callback_table,Lists the callbacks that create rigid bodies; exchange motion descriptions and release properties
+4144a4,g_havok_box_volume_members,the settings that hkAabbPhantom declares
+4144c4,g_havok_box_volume_callback_table,Lists the callbacks for creating box query volumes and reading and applying their bounds
+414538,g_havok_ragdoll_members,the settings that hkRagdollConstraint declares
+4145f8,g_havok_ragdoll_callback_table,Lists the callbacks for creating ragdoll joints and importing and exporting their descriptions
+414728,g_havok_limited_hinge_members,the settings that hkLimitedHingeConstraint declares
+4147c8,g_havok_limited_hinge_callback_table,Lists the callbacks for creating limited hinges and reading and writing their settings
+414890,g_havok_hinge_members,the settings that hkHingeConstraint declares
+4148e0,g_havok_hinge_callback_table,Lists the callbacks for creating hinges and importing and exporting their descriptions
+414938,g_havok_ball_socket_members,the settings that hkBallAndSocketConstraint declares
+414958,g_havok_ball_socket_callback_table,Lists the callbacks for creating ball and socket joints and exchanging their settings
+4149b8,g_havok_motion_deactivator_members,the settings that hkSpatialRigidBodyDeactivator declares
+414a08,g_havok_motion_deactivator_callback_table,Lists the callbacks for creating motion deactivators and exchanging their sleep settings
+414adc,g_havok_spring_members,the settings that hkStiffSpringConstraint declares
+414b0c,g_havok_spring_callback_table,Lists the callbacks for creating springs and importing and exporting their descriptions
+414b78,g_havok_prismatic_members,the settings that hkPrismaticConstraint declares
+414c08,g_havok_prismatic_joint_callback_table,Lists the callbacks for creating prismatic joints and reading and writing their settings
+414d64,g_havok_property_members,the settings that Property declares
+414d88,g_havok_world_object_members,the settings that hkWorldObject declares
+414e94,g_havok_placed_shape_members,the settings that hkShapePhantom declares
+414ee8,g_havok_entity_members,the settings that hkEntity declares
+415094,g_havok_action_members,the settings that hkAction declares
+4150b0,g_havok_constraint_members,the settings that hkConstraint declares
+415404,g_havok_shared_deactivator_callback_table,Lists the type callbacks for the shared deactivator that rejects both sleep tests
 415718,g_format_table,for format strings: low half: class of each character from ' ' on; high half: state that follows from class and state
 416204,g_exit_one,1.0
 416218,g_exit_largest,the largest double
@@ -213,12 +272,162 @@ address,name,what it holds
 416230,g_exit_scale_up,1536.0: the same for one that is too small
 416238,g_exit_infinity,infinity
 416240,g_exit_zero,0.0
+41661c,g_heap_area_source_methods,virtual functions of c_area_source
 416ef4,g_found_content_metadata_name,"\\ContentMeta.xbx" once more; for the search
 416f34,g_find_content_pattern,"$C\\*"
 416f40,g_content_directory,"$C\\"
 416f84,g_language_codes,two letters for each of the languages 1 to 9
 416fb8,g_saved_game_metadata_name,"\\SaveMeta.xbx": the file that holds the name of a saved game
 417040,g_find_all_pattern,"*"
+417370,g_inactive_mode,the engine's inactive mode
+4173e4,g_loopback_mode,the engine's mode in which players hear themselves
+41745c,g_chat_mode,the engine's mode for the talk of the players
+4174d0,g_mail_mode,the engine's mode for voice messages
+4185f8,g_frame_code_bits,how many bits each number of a frame has; 64 together
+418620,g_pitch_window,first half of the window with 291 samples for the pitch; its middle too
+418874,g_first_noise,how pauses sound before one was heard; 12 spectrum parameters
+4188a8,g_frame_steps,distances between the ends of frames; bytes; 0 = end
+4188b8,g_gains,64 gains; binary logarithms
+418b18,g_speech_post_filters_8k,the post filter's settings; by bit rate
+418b88,g_speech_post_filters_11k,
+418bc0,g_speech_post_filters_16k,
+418c30,g_speech_post_filters_22k,
+418c68,g_speech_mode_trees_8k,lengths of the codes of the modes; by bit rate
+418d98,g_speech_mode_trees_11k,
+418e30,g_speech_mode_trees_16k,
+418f60,g_speech_mode_trees_22k,
+418ff8,g_speech_rates,the bit rates of each sample rate
+419068,g_speech_rate_modes,the modes each class may use; by sample rate and bit rate
+4196d0,g_warp_filters,interpolation filters for the residual; an eighth of a sample apart
+4197b0,g_high_pass_zeros_22k,lattice filter; from here on five steps from no filter to the full one
+41aa84,g_high_pass_poles_22k,
+41aa98,g_high_pass_zeros_16k,
+41b40c,g_high_pass_poles_16k,
+41b420,g_high_pass_zeros_11k,
+41b6b4,g_high_pass_poles_11k,
+41b6c8,g_high_pass_zeros_8k,
+41b95c,g_high_pass_poles_8k,
+42a570,g_unvoiced_gain_limits,borders between g_unvoiced_gains; 64
+42a670,g_silence_level_limits,borders between g_silence_levels; 256
+42aa70,g_silence_levels,logarithms of g_silence_gains
+42ae70,g_mode_codes,first code of each length
+42aea4,g_encoder_mode_count,
+42aea8,g_encoder_modes,how the encoder's modes code the excitation
+42aec4,g_encoder_mode_costs,the column bits of g_encoder_modes
+42b4c0,g_voiced_mean,mean of the 12 spectrum parameters of voiced frames
+42b4f0,g_unvoiced_mean,mean of the 12 spectrum parameters of unvoiced frames
+42bb2c,g_voiced_code_book,for the first pair of voiced frames
+42bf7c,g_unvoiced_code_book,for the first pair of unvoiced frames
+42c2d8,g_code_book_2,for the second pair
+42c5ac,g_code_book_3,for the third pair
+42c840,g_code_book_4,for the fourth pair
+42ca88,g_voicings,the 8 values that voicing can have
+42cab0,g_cepstrum_weights,weights of 12 values when two cepstra are compared: 1 + 6 sin(pi n / 12)
+42cae8,g_pitches,the 89 pitches that are tried; 8 to 159.4 samples
+42cc88,g_fourier_turns,pairs of cosine and sine for the Fourier transform
+42d490,g_lsf_mixture_width,bits of the number of a mixture
+42d494,g_lsf_mixture_count,
+42d498,g_pair_16_middle_start,
+42d49c,g_pair_16_high_start,
+42d4a0,g_pair_16_low_length,
+42d4a4,g_pair_16_middle_length,
+42d4a8,g_pair_16_high_length,
+42d4ac,g_lsf_16_middle_start,
+42d4b0,g_lsf_16_high_start,
+42d4c0,g_lsf_16_middle_widths,
+42d4c4,g_lsf_16_middle_sizes,
+42d4cc,g_lsf_16_low_widths,
+42d4d0,g_lsf_16_low_sizes,
+42d4dc,g_lsf_16_low_length,
+42d4e0,g_lsf_16_middle_length,
+42d4e4,g_lsf_16_high_length,
+42d4e8,g_pair_10_widths,
+42d4f0,g_pair_10_sizes,
+42d4fc,g_pair_10_stages,
+42d500,g_lsf_10_widths,
+42d508,g_lsf_10_sizes,
+42d518,g_lsf_10_stages,
+42d51c,g_pair_16_high_offsets,decoder: offset and gain of each stage
+42d520,g_pair_16_high_gains,
+42d524,g_pair_16_middle_offsets,
+42d528,g_pair_16_middle_gains,
+42d52c,g_pair_16_low_offsets,
+42d530,g_pair_16_low_gains,
+42d534,g_pair_10_offsets,
+42d540,g_pair_10_gains,
+42d54c,g_mixture_scale_22k,weight = value of g_mixtures_... * scale + offset
+42d550,g_mixture_offset_22k,
+42d554,g_mixture_scale_16k,
+42d558,g_mixture_offset_16k,
+42d55c,g_mixture_scale_11k,
+42d560,g_mixture_offset_11k,
+42d564,g_mixture_scale_8k,
+42d568,g_mixture_offset_8k,
+42d56c,g_lsf_16_high_offsets,
+42d570,g_lsf_16_high_gains,
+42d574,g_lsf_16_middle_offsets,
+42d57c,g_lsf_16_middle_gains,
+42d584,g_lsf_16_low_offsets,
+42d58c,g_lsf_16_low_gains,
+42d594,g_lsf_10_offsets,
+42d5a4,g_lsf_10_gains,
+42d5b8,g_lsf_means,mean line spectral frequencies; by sample rate
+42d6b8,g_mixtures_22k,weight of the last superframe's spectrum in the first and in the second frame
+42deb8,g_mixtures_16k,
+42e6b8,g_mixtures_11k,
+42ebb8,g_mixtures_8k,
+42f0b8,g_noise,1000 values
+430058,g_epochs,first places of an epoch; by number
+430118,g_unvoiced_gains,
+430218,g_code_gain_factors,128 pairs of gains: what the predicted gain of the code vector is multiplied by
+430418,g_pitch_gains,and the gain of the pitch part
+430618,g_mean_code_level,the predicted root of the energy; before the last gains are looked at
+430620,g_silence_gains,
+430a20,g_gain_prediction,weights of the last gains
+430a40,g_excitation_filters_8,interpolation filters for the excitation; an eighth of a sample apart
+430c60,g_excitation_filters_4,interpolation filters for the excitation; a quarter of a sample apart
+430d20,g_padding_lengths,bits of the padding behind a superframe; 10 to 160
+430d78,g_tenth,constants of formant_filter_response
+430d7c,g_ten,
+430d80,g_log10_of_2,
+430d84,g_decibels_of_amplitude,-20
+430d88,g_decibels_of_power,-10
+430d90,g_post_filter_zeros,factors of the formant filter; by shape and code book
+430e50,g_post_filter_poles,
+430f40,g_voiced_mode_lists_625,modes to try; by the richest mode allowed; for 625 bytes a second
+430fd0,g_transition_mode_lists_625,
+431060,g_voiced_mode_lists_500,for 500 bytes a second
+4310f0,g_transition_mode_lists_500,
+431180,g_cosines_10,where lpc_to_lsf looks for roots; Chebyshev values for order 10
+432120,g_cosines_16,
+434928,g_sine,a period in 1024 steps
+436474,g_mode_code_tree,the tree of the codes of the modes
+4364b0,g_decoder_modes,how the decoder's modes code the excitation
+4365c0,g_lsf_16_high_vectors,decoder: vectors of all stages; a byte a value
+4368c0,g_lsf_16_middle_vectors,
+436c80,g_lsf_16_low_vectors,
+4372c0,g_lsf_10_vectors,
+4381c0,g_pair_16_high_vectors,
+4387c0,g_pair_16_middle_vectors,
+438cc0,g_pair_16_low_vectors,
+4391c0,g_pair_10_vectors,
+43a5c0,g_cepstrum_scale,1 / (2 n ln 2)
+43a670,g_line_shape,what a single frequency looks like in the spectrum; 32 values for each step
+43aa1c,g_compress_scales,factor for each range of spectrum_compress
+43aa38,g_compress_polynomials,polynomial for each range
+43abf8,g_cosine,256 values for a circle; and a part of the next one
+43b008,g_cycle_correction,makes up for what the B-spline in cycle_resample takes from the upper harmonics
+43b264,g_float_128,128; for pitch_rate
+43b268,g_float_64,64
+43b26c,g_float_tiny,1e-16; in place of 0
+43b270,g_float_1,1
+43b274,g_float_half,0.5
+43b278,g_float_3_8,0.375
+43b280,g_pitches_times_64,the 89 pitches times 64
+43b338,g_pitch_distances,for each of the 89 pitches the distance of the harmonics; 1/4096
+43b4c0,g_unvoiced_levels,six levels of unvoiced harmonics; binary logarithms
+43b4d8,g_unvoiced_level_pitches,the pitches between which these change; samples
+43b4f0,g_spline_weights,weights of four neighbours for 64 places between two samples
 43b900,g_signature_file_upper_case,each letter as capital
 43baa0,g_codes_0,code table 0: every symbol has 4 bits
 43bab0,g_codes_1,code table 1
@@ -246,6 +455,7 @@ address,name,what it holds
 43c080,g_transform_factors,what the coefficients of whole blocks are multiplied with; one table for each step
 43d0a0,g_transform_factors_moved,the same for blocks that are added to a moved one
 43e108,g_pixel_orders,orders in which runs fill the 64 pixels of a block
+43e544,g_havok_default_filter_callback_table,callbacks of hkNullCollisionFilter
 43e574,g_dispatch_largest,the largest double
 43e57c,g_dispatch_smallest,the smallest normal double
 43e584,g_dispatch_scale_down,-1536.0
@@ -255,7 +465,24 @@ address,name,what it holds
 43e5e8,g_changes_of_stage_states,the CHANGED_ bits of each texture stage state below 22
 43e640,g_changes_of_render_states,the CHANGED_ bits of each render state from 92 to 135
 43e6f0,g_render_state_methods,the method of each render state below 92
+450fa0,g_simulation_entity_slayer_globals_methods,virtual functions of g_simulation_entity_slayer_globals
+451058,g_simulation_entity_ctf_globals_methods,virtual functions of g_simulation_entity_ctf_globals
+451188,g_simulation_entity_oddball_globals_methods,virtual functions of g_simulation_entity_oddball_globals
+451240,g_simulation_entity_king_globals_methods,virtual functions of g_simulation_entity_king_globals
+451318,g_simulation_entity_territories_globals_methods,virtual functions of g_simulation_entity_territories_globals
+451410,g_simulation_entity_juggernaut_globals_methods,virtual functions of g_simulation_entity_juggernaut_globals
+4514e8,g_simulation_entity_game_engine_player_methods,virtual functions of g_simulation_entity_game_engine_player
+4516a8,g_simulation_entity_statborg_methods,virtual functions of g_simulation_entity_statborg
+4517a8,g_simulation_entity_breakable_surface_group_methods,virtual functions of g_simulation_entity_breakable_surface_group
+451b18,g_simulation_entity_unit_methods,virtual functions of g_simulation_entity_unit
+451f68,g_simulation_entity_item_methods,virtual functions of g_simulation_entity_item and g_simulation_entity_weapon
+452030,g_simulation_entity_generic_methods,virtual functions of g_simulation_entity_generic
+4520f0,g_simulation_entity_vehicle_methods,virtual functions of g_simulation_entity_vehicle
+452210,g_simulation_entity_projectile_methods,virtual functions of g_simulation_entity_projectile
+452788,g_simulation_entity_turret_methods,virtual functions of g_simulation_entity_turret
+452848,g_simulation_entity_device_methods,virtual functions of g_simulation_entity_device
 4536c4,g_text_new_line,
+453760,g_havok_abstract_allocator_methods,virtual functions of the abstract allocator: all of them end the program
 461180,g_runtime_initializers,functions that run first at the start
 46118c,g_runtime_initializers_end,end of that table
 461190,g_cpp_initializers,constructors of global objects
@@ -290,6 +517,16 @@ address,name,what it holds
 461d84,g_secondary_drive_entry,the same for the secondary drive; -1 if there is none
 461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
 461d98,g_disk_idle_event,set when the disk channel has come to rest
+461de0,g_havok_base_type_descriptor_name,Type name string passed to the root Havok type descriptor
+461de4,g_havok_object_name_registry_registration,Startup registration record for the Havok object name registry service
+461df8,g_havok_startup_hook_registration,Startup registration record for the Havok startup hook service
+461e04,g_havok_timing_buffer_registration,Startup registration record for the Havok timing buffer owner service
+461e7c,g_havok_processor_clock_registration,Startup registration record for the Havok processor clock service
+461ee0,g_havok_array_service_registration,Startup registration record for the Havok array service
+461f30,g_havok_world_enums,the enumerations that hkWorld declares
+461f34,g_havok_rigid_body_enums,the enumerations that hkRigidBody declares
+461f3c,g_havok_world_object_enums,the enumerations that hkWorldObject declares
+461f40,g_havok_entity_enums,the enumerations that hkEntity declares
 461f80,g_unwind_notice,what a debugger is told about a jump out of a block: signature; address; code; frame
 461f90,g_ceil_control,control word for ceil: no exceptions; 64 bits; rounds up
 461f94,g_floor_control,control word for floor: no exceptions; 64 bits; rounds down
@@ -331,6 +568,7 @@ address,name,what it holds
 4629e4,g_single_format,what a float looks like
 462a00,g_powers_of_ten,10 to the powers 1..7; 8..56; 64..448 and 512..3584: 7 for each digit of the exponent to the base of eight
 462b60,g_negative_powers_of_ten,the same with negative exponents
+462cbc,g_heap_area_source,an object of c_area_source; nothing else refers to it
 462cc8,g_utf8_offsets,what the marks in the bytes of a sequence add up to
 462ce0,g_utf8_following_bytes,how many bytes follow the first byte of a UTF-8 character
 462de0,g_unicode_replacement,0xfffd; stands for a character that cannot be shown in UTF-16
@@ -341,6 +579,75 @@ address,name,what it holds
 462df4,g_utf16_half_mask,0x3ff
 462df8,g_utf16_first_half,0xd800
 462dfc,g_utf16_second_half,0xdc00
+462fd0,g_low_pass_8k,low-pass filters in front of the pitch search
+462fe4,g_low_pass_11k,
+462ff8,g_low_pass_16k,
+46300c,g_low_pass_22k,
+464454,g_voiced_predictors,for each pair the matrix that predicts it from those before
+46446c,g_unvoiced_predictors,the same for unvoiced frames
+464484,g_small_code_books,for the last two pairs; one number for each
+46448c,g_encoder_pair_high_offsets_at_22k,
+464490,g_encoder_pair_high_gains_at_22k,
+464494,g_encoder_pair_middle_offsets_at_22k,
+464498,g_encoder_pair_middle_gains_at_22k,
+46449c,g_encoder_pair_low_offsets_at_22k,
+4644a0,g_encoder_pair_low_gains_at_22k,
+4644a4,g_encoder_pair_high_offsets_at_16k,
+4644a8,g_encoder_pair_high_gains_at_16k,
+4644ac,g_encoder_pair_middle_offsets_at_16k,
+4644b0,g_encoder_pair_middle_gains_at_16k,
+4644b4,g_encoder_pair_low_offsets_at_16k,
+4644b8,g_encoder_pair_low_gains_at_16k,
+4644bc,g_encoder_pair_offsets_at_11k,
+4644c0,g_encoder_pair_gains_at_11k,
+4644c4,g_encoder_pair_offsets_at_8k,
+4644c8,g_encoder_pair_gains_at_8k,
+4644cc,g_encoder_pair_high_vectors_at_22k,
+4644d0,g_encoder_pair_middle_vectors_at_22k,
+4644d4,g_encoder_pair_low_vectors_at_22k,
+4644d8,g_encoder_pair_high_vectors_at_16k,
+4644dc,g_encoder_pair_middle_vectors_at_16k,
+4644e0,g_encoder_pair_low_vectors_at_16k,
+4644e4,g_encoder_pair_vectors_at_11k,
+4644e8,g_encoder_pair_vectors_at_8k,
+4644ec,g_encoder_lsf_high_offsets_at_22k,
+4644f0,g_encoder_lsf_high_gains_at_22k,
+4644f4,g_encoder_lsf_middle_offsets_at_22k,
+4644f8,g_encoder_lsf_middle_gains_at_22k,
+4644fc,g_encoder_lsf_low_offsets_at_22k,
+464500,g_encoder_lsf_low_gains_at_22k,
+464504,g_encoder_lsf_high_offsets_at_16k,
+464508,g_encoder_lsf_high_gains_at_16k,
+46450c,g_encoder_lsf_middle_offsets_at_16k,
+464510,g_encoder_lsf_middle_gains_at_16k,
+464514,g_encoder_lsf_low_offsets_at_16k,
+464518,g_encoder_lsf_low_gains_at_16k,
+46451c,g_encoder_lsf_offsets_at_11k,
+464520,g_encoder_lsf_gains_at_11k,
+464524,g_encoder_lsf_offsets_at_8k,
+464528,g_encoder_lsf_gains_at_8k,
+46452c,g_encoder_lsf_high_vectors_at_22k,
+464530,g_encoder_lsf_middle_vectors_at_22k,
+464534,g_encoder_lsf_low_vectors_at_22k,
+464538,g_encoder_lsf_high_vectors_at_16k,
+46453c,g_encoder_lsf_middle_vectors_at_16k,
+464540,g_encoder_lsf_low_vectors_at_16k,
+464544,g_encoder_lsf_vectors_at_11k,
+464548,g_encoder_lsf_vectors_at_8k,
+465298,g_short_forward_scaled,transforms of 1; 2; 4 and 8 numbers forward with a factor
+4652a8,g_short_forward,without a factor
+4652b8,g_short_inverse_scaled,inverse with a factor
+4652bc,g_column_orders,by the order of a long transform: order of the transform of its columns
+4652c8,g_short_inverse,inverse without a factor
+4652d8,g_sine_table,sine; 256 values for a circle
+4652dc,g_cosine_table,cosine; 256 values for a circle
+465340,g_eighth_turns,cos and -sin of k/8 turns
+465360,g_turn_forward,sign bit in the third number
+465370,g_turn_inverse,sign bit in the fourth number
+465380,g_turn_pairs,sign bits in the first and the third number
+465390,g_twice,2 and 2
+4653a0,g_twice_conjugate,2 and -2
+4653b0,g_first_set_bits,the lowest bit that is set; for 4 bits
 4653c0,g_online_ticket_server_names,formats of the names: accounts of consoles; tickets of users and console; tickets of services
 4653cc,g_online_ticket_tries,
 4653d0,g_online_account_tries,
@@ -384,6 +691,9 @@ address,name,what it holds
 466db8,g_mmx_scale_16,four times the factor that makes the brightness as short as a part of a 16-bit pixel
 466dc0,g_mmx_top_16,like mmx_top for the largest value of such a part
 466dc8,g_mmx_no_color,eight times 80h: the color differences of gray
+466dd8,g_havok_solver_workspace_registration,the record of the working memory of the solver
+466de4,g_havok_pointer_array_registration,Startup registration record for the Havok pointer array service
+466df0,g_havok_text_record_registration,Startup registration record for the Havok text record service
 466e00,g_pow_half,0.5
 466e08,g_pow_name,"pow"
 466e0c,g_asin_name,"asin"
@@ -396,17 +706,256 @@ address,name,what it holds
 466eaa,g_largest_exponent,32767.5: from here on 2 to this power is too large even for 80 bits
 466ebe,g_dispatch_half,0.5
 466ec6,g_exp_description,name; number and jump table of exp
+467128,g_next_record_number,the number that the next of these records gets; begins with 250
+46dd58,g_juggernaut_game_engine,Points to the singleton Juggernaut multiplayer game engine instance registered at startup
+46f38c,g_actor_behavior_default_mask,Holds the allowed actor state bitmask for the default behavior group
+46f3a4,g_actor_behavior_rally_mask,Holds the allowed actor state bitmask for the rally behavior group
+46f3a8,g_actor_behavior_dive_trigger_mask,Holds the allowed actor state bitmask for the dive evasion trigger
+46f3ac,g_actor_behavior_avoid_threat_mask,Holds the allowed actor state bitmask for the avoid-threat behavior
+46f3b0,g_actor_behavior_driver_evasion_mask,Holds the allowed actor state bitmask for the vehicle driver evasion behavior
+46f3b4,g_actor_behavior_melee_mask,Holds the allowed actor state bitmask for the melee attack behavior
+46f3b8,g_actor_behavior_leap_melee_mask,Holds the allowed actor state bitmask for the leap melee attack behavior
+46f3bc,g_actor_behavior_vehicle_ram_mask,Holds the allowed actor state bitmask for the vehicle ramming behavior
+46f3c0,g_actor_behavior_vehicle_charge_mask,Holds the allowed actor state bitmask for the vehicle charge pursuit behavior
+46f3c4,g_actor_behavior_cover_mask,Holds the allowed actor state bitmask shared by the take-cover and peek behaviors
+46f3c8,g_actor_behavior_vehicle_reposition_mask,Holds the allowed actor state bitmask for the vehicle reposition behavior
+46f3cc,g_actor_behavior_rally_range_trigger_mask,Holds the allowed actor state bitmask for the rally range trigger
+46f3d0,g_actor_behavior_rally_attention_trigger_mask,Holds the allowed actor state bitmask for the rally attention trigger
+46f3d4,g_actor_behavior_joint_rally_mask,Holds the allowed actor state bitmask for the joint rally behavior
+46f428,g_actor_behavior_retreat_wait_mask,Holds the allowed actor state bitmask for the retreat wait behavior group
+46f42c,g_actor_behavior_crouch_trigger_mask,Holds the allowed actor state bitmask for the crouch cover trigger
+46f430,g_actor_behavior_vehicle_grenade_trigger_mask,Holds the allowed actor state bitmask for the anti-vehicle grenade trigger
+46f434,g_actor_behavior_infantry_grenade_trigger_mask,Holds the allowed actor state bitmask for the infantry grenade throw trigger
+46f438,g_actor_behavior_evade_trigger_mask,Holds the allowed actor state bitmask for the evade trigger
+46f65c,g_actor_behavior_combat_mask,Holds the allowed actor state bitmask for the combat behavior group
+46f660,g_actor_behavior_ranged_attack_mask,Holds the allowed actor state bitmask for the ranged attack behavior
+46f664,g_actor_behavior_retreat_mask,Holds the allowed actor state bitmask for the retreat movement behavior
+46f668,g_actor_behavior_follow_mask,Holds the allowed actor state bitmask for the follow-leader behavior
+46f66c,g_actor_behavior_formation_mask,Holds the allowed actor state bitmask for the joint formation behavior
+46f6d4,g_actor_behavior_standby_mask,Holds the allowed actor state bitmask for the standby behavior group
+46f6d8,g_actor_behavior_tracking_mask,Holds the allowed actor state bitmask for the target tracking behavior
+46f6dc,g_actor_behavior_enemy_body_mask,Holds the allowed actor state bitmask for the visit-enemy-body behavior
+46f6e0,g_actor_behavior_ally_body_mask,Holds the allowed actor state bitmask for the visit-ally-body behavior
+46f70c,g_actor_behavior_postcombat_mask,Holds the allowed actor state bitmask shared by both postcombat behavior groups
+46f74c,g_actor_behavior_inspect_trigger_mask,Holds the allowed actor state bitmask for the target inspection trigger
+46f750,g_actor_behavior_grenade_probe_trigger_mask,Holds the allowed actor state bitmask for the grenade probe trigger
+46f7d0,g_actor_behavior_joint_search_mask,Holds the allowed actor state bitmask for the joint search behavior group
+46f7d4,g_actor_behavior_retreat_overheat_trigger_mask,Holds the allowed actor state bitmask for the weapon overheat retreat trigger
+46f7d8,g_actor_behavior_retreat_outmatched_trigger_mask,Holds the allowed actor state bitmask for the outmatched retreat trigger
+46f7dc,g_actor_behavior_retreat_pressure_trigger_mask,Holds the allowed actor state bitmask for the combat pressure retreat trigger
+46f7e0,g_actor_behavior_retreat_shield_trigger_mask,Holds the allowed actor state bitmask for the depleted shield retreat trigger
+46f7e4,g_actor_behavior_retreat_proximity_trigger_mask,Holds the allowed actor state bitmask for the enemy proximity retreat trigger
+46f7e8,g_actor_behavior_retreat_rally_trigger_mask,Holds the allowed actor state bitmask for the retreat-to-rally trigger
+46f840,g_actor_behavior_retreat_group_mask,Holds the allowed actor state bitmask for the retreat behavior group
+46fab4,g_actor_behavior_search_mask,Holds the allowed actor state bitmask for the target search behavior group
+46fab8,g_actor_behavior_after_search_mask,Holds the allowed actor state bitmask for the after-search reposition behavior
+46fabc,g_actor_behavior_share_sightings_mask,Holds the allowed actor state bitmask for the joint share-sightings behavior
+46fac0,g_actor_behavior_search_area_mask,Holds the allowed actor state bitmask for the search-area behavior
+46fac4,g_actor_behavior_cover_melee_trigger_mask,Holds the allowed actor state bitmask for the cover melee trigger
+46fac8,g_actor_behavior_cover_vehicle_trigger_mask,Holds the allowed actor state bitmask for the vehicle cover trigger
+46facc,g_actor_behavior_cover_pressure_trigger_mask,Holds the allowed actor state bitmask for the cover combat pressure trigger
+46fad0,g_actor_behavior_cover_rear_trigger_mask,Holds the allowed actor state bitmask for the vehicle rear-threat cover trigger
+46fb78,g_actor_behavior_cover_group_mask,Holds the allowed actor state bitmask for the cover behavior group
+46fb7c,g_actor_behavior_impulse_mask,Holds the allowed actor state bitmask for the impulse reaction behavior
+46fb80,g_actor_behavior_suppress_mask,Holds the allowed actor state bitmask for the suppressive fire behavior
+46fb84,g_actor_behavior_stalk_mask,Holds the allowed actor state bitmask for the joint stalking behavior
+46fb88,g_actor_behavior_inspect_mask,Holds the allowed actor state bitmask for the position inspection behavior
+46fb8c,g_actor_behavior_vehicle_crouch_trigger_mask,Holds the allowed actor state bitmask for the vehicle crouch trigger
+46fb90,g_actor_behavior_vehicle_entry_trigger_mask,Holds the allowed actor state bitmask shared by player-vehicle and vehicle-reentry triggers
+46fb94,g_actor_behavior_vehicle_seek_trigger_mask,Holds the allowed actor state bitmask for the vehicle seek trigger
+46fb98,g_actor_behavior_vehicle_enter_mask,Holds the allowed actor state bitmask for the joint vehicle entry behavior
+46fb9c,g_actor_behavior_vehicle_exit_trigger_mask,Holds the allowed actor state bitmask for the vehicle exit trigger
+46fba0,g_actor_behavior_vehicle_escape_trigger_mask,Holds the allowed actor state bitmask for the vehicle escape trigger
+46fba4,g_actor_behavior_vehicle_combat_mask,Holds the allowed actor state bitmask for the vehicle combat behavior
+46fbbc,g_actor_behavior_wait_mask,Holds the allowed actor state bitmask for the timed wait behavior group
+46fbc0,g_actor_behavior_vehicle_flip_mask,Holds the allowed actor state bitmask for the joint vehicle flip behavior
+46fbc4,g_actor_behavior_shoot_obstacle_mask,Holds the allowed actor state bitmask for the shoot-obstacle behavior
+46fbc8,g_actor_behavior_shoot_blocker_mask,Holds the allowed actor state bitmask for the shoot-blocker behavior
+46fbcc,g_actor_behavior_blocker_leap_mask,Holds the allowed actor state bitmask for the blocker leap behavior
+46fbd0,g_actor_behavior_cover_regroup_mask,Holds the allowed actor state bitmask for the joint cover regroup behavior
+46fbd4,g_actor_behavior_support_ally_mask,Holds the allowed actor state bitmask for the support-ally behavior
+46fbd8,g_actor_behavior_vehicle_board_mask,Holds the allowed actor state bitmask for the vehicle boarding behavior
+46fbe0,g_actor_behavior_prop_spacing_mask,Holds the allowed actor state bitmask for the behavior that keeps spacing from its target prop
+470a5c,g_game_engine_ctf_assault,Points to the shared CTF and Assault game engine instance placed in the engine table at startup
+470b48,g_actor_behavior_smash_obstacle_mask,Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
+470b54,g_actor_behavior_aggression_mask,Holds the startup capability bitmask copied into the melee aggression trigger handler
+470b60,g_actor_behavior_swarm_scatter_mask,Holds the startup capability bitmask copied into the swarm scatter behavior handler
+470b64,g_actor_behavior_swarm_attack_mask,Holds the startup capability bitmask copied into the swarm attack behavior handler
+470b68,g_actor_behavior_swarm_hold_distance_mask,Holds the startup capability bitmask copied into the swarm hold-distance behavior handler
+470b6c,g_actor_behavior_swarm_claim_body_mask,Holds the startup capability bitmask copied into the swarm claim-body trigger handler
+470c54,g_actor_behavior_provoke_ally_mask,Holds the startup capability bitmask copied into the provoke ally joint behavior handler
+475af0,g_kill_scoring_mode_engine,Points to the Slayer game engine instance placed in the engine table at startup
+475af4,g_ball_possession_mode_engine,Points to the Oddball game engine instance placed in the engine table at startup
+475af8,g_game_engine_hill,Points to the King of the Hill game engine instance placed in the engine table at startup
+475afc,g_territories_mode_engine,Points to the Territories game engine instance placed in the engine table at startup
 475cb4,g_vertex_elements,the vertex element for each input of the chip: 16 for the fixed pipeline; of which the texture stages change four; then 16 for programs
 475cbd,g_texture_vertex_elements,the vertex element that each texture stage reads: part of the table g_vertex_elements
 475d40,g_root_guess_a,0.47
 475d44,g_root_guess_b,1.47
 475d78,g_film_file_name,
+476f5c,g_numbered_records,four records with numbers of their own; nothing reads them
+477058,g_network_configuration_online_file,Tracks the online file download request for the network configuration
+479750,g_bungienet_user_settings_request,Tracks the pending online download request for bungienet user settings
+479780,g_online_daily_message_request,Tracks the pending online download request for the message of the day
+4797b0,g_simulation_entity_slayer_globals,Defines the replicated simulation entity for Slayer game engine globals
+4797b4,g_simulation_entity_ctf_globals,Defines the replicated simulation entity for CTF game engine globals
+4797b8,g_simulation_entity_oddball_globals,Defines the replicated simulation entity for Oddball game engine globals
+4797bc,g_simulation_entity_king_globals,Defines the replicated simulation entity for King game engine globals
+4797c0,g_simulation_entity_territories_globals,Defines the replicated simulation entity for Territories game engine globals
+4797c4,g_simulation_entity_juggernaut_globals,Defines the replicated simulation entity for Juggernaut game engine globals
+4797c8,g_simulation_entity_game_engine_player,Defines the replicated simulation entity for a game engine player
+4797cc,g_simulation_entity_statborg,Defines the replicated simulation entity for game engine statborg scores
+4797dc,g_simulation_entity_breakable_surface_group,Defines the replicated simulation entity for a breakable surface group
+4797e0,g_simulation_entity_unit,Defines the replicated simulation entity for a unit object
+47980c,g_simulation_entity_item,Defines the replicated simulation entity for an item object
+479810,g_simulation_entity_generic,Defines the replicated simulation entity for a generic object
+479814,g_simulation_entity_vehicle,Defines the replicated simulation entity for a vehicle object
+479818,g_simulation_entity_projectile,Defines the replicated simulation entity for a projectile object
+47982c,g_simulation_entity_weapon,Defines the replicated simulation entity for a weapon object
+479848,g_simulation_entity_turret,Defines the replicated simulation entity for a turret object
+47984c,g_simulation_entity_device,Defines the replicated simulation entity for a device object
+4798b0,g_havok_game_allocator,Provides the game allocator instance that routes Havok allocations across pools
+4798d0,g_havok_scratch_stack,the memory of the scratch stack at the start
+47d8f4,g_matchmaking_hopper_request,Tracks the online download request and readiness state for matchmaking hoppers
+47d930,g_actor_behavior_default,Defines the default fallback behavior group for actors
+47d980,g_actor_behavior_rally_group,Defines the rally behavior group that transitions back into combat
+47d9cc,g_actor_behavior_dive_trigger,Defines the trigger behavior that makes an actor dive away from danger
+47d9e0,g_actor_behavior_avoid_threat,Defines the behavior that moves an actor out of an approaching threat path
+47da30,g_actor_behavior_driver_evasion,Defines the behavior that makes a vehicle driver evade an approaching threat
+47daa8,g_actor_behavior_melee,Defines the behavior that pursues a target and executes a melee strike
+47daf8,g_actor_behavior_leap_melee,Defines the behavior that launches an actor into a leaping melee attack
+47db48,g_actor_behavior_vehicle_ram,Defines the behavior that boosts a vehicle along a heading to ram a target
+47db98,g_actor_behavior_vehicle_charging,Defines the behavior that drives a vehicle toward a target to charge or ram it
+47dbe8,g_actor_behavior_peek,Defines the behavior that exposes an actor from cover to aim and fire
+47dc38,g_actor_behavior_cover,Defines the behavior that moves an actor into cover and waits until safe
+47dc88,g_actor_behavior_vehicle_reposition,Defines the behavior that repositions a vehicle to its preferred combat range
+47dcd4,g_actor_behavior_rally_range,Defines the trigger that rallies an actor when a visible target comes within range
+47dce8,g_actor_behavior_rally_attention,Defines the trigger that rallies an actor when enemy attention falls below the threshold
+47dd00,g_actor_behavior_joint_rally,Defines the joint behavior that invites clump members to rally together
+47dd70,g_actor_behavior_retreat_wait,Defines the behavior group that watches the threat path while waiting during retreat
+47ddd0,g_actor_behavior_crouch_trigger,Defines the trigger that toggles an actor crouch state from threat thresholds
+47dde4,g_actor_behavior_vehicle_grenade,Defines the trigger that plans a leading grenade throw at a vehicle target
+47ddf8,g_actor_behavior_infantry_grenade,Defines the trigger that plans a grenade throw at a target on foot
+47de0c,g_actor_behavior_evade_trigger,Defines the trigger that plays a sideways evade animation against a target
+47de20,g_actor_behavior_combat,Defines the main combat behavior group that dispatches combat actions
+47de70,g_actor_behavior_ranged_attack,Defines the behavior that chooses firing positions and shoots at a visible target
+47dec0,g_actor_behavior_retreat,Defines the behavior that moves an actor to a safe position away from a threat
+47df10,g_actor_behavior_follow_leader,Defines the behavior that keeps an actor moving near a friendly squad leader
+47df60,g_actor_behavior_formation,Defines the joint behavior that arranges a group of actors into a formation
+47e030,g_actor_behavior_standby,Defines the standby behavior group for patrolling; holding post or idling
+47e080,g_actor_behavior_track_target,Defines the behavior that moves toward and inspects a lost target trail
+47e210,g_actor_behavior_enemy_body,Defines the postcombat behavior that visits and reacts to a fallen enemy
+47e260,g_actor_behavior_ally_body,Defines the postcombat behavior that walks to and faces a fallen ally
+47e300,g_actor_behavior_postcombat,Defines the initial postcombat behavior group for inspecting enemy bodies
+47e350,g_actor_behavior_postcombat_allies,Defines the second postcombat behavior group for visiting allies and regrouping
+47e39c,g_actor_behavior_inspect_trigger,Defines the trigger that starts inspecting a tracked target during search
+47e3b0,g_actor_behavior_grenade_probe,Defines the trigger that throws a probing grenade at a target last sighting
+47e3c8,g_actor_behavior_joint_search,Defines the joint behavior group that coordinates clump members searching for a target
+47e42c,g_actor_behavior_retreat_overheat,Defines the trigger that initiates retreat when the actor weapon overheats
+47e454,g_actor_behavior_retreat_outmatched,Defines the trigger that initiates retreat when a stronger target watches the actor
+47e468,g_actor_behavior_retreat_pressure,Defines the trigger that initiates retreat when threat pressure passes the threshold
+47e47c,g_actor_behavior_retreat_shield,Defines the trigger that initiates retreat when shield vitality drops too low
+47e490,g_actor_behavior_retreat_proximity,Defines the trigger that initiates retreat when a visible target comes too close
+47e4cc,g_actor_behavior_retreat_rally,Defines the trigger that requests a rally when an actor cannot start retreating
+47e4f8,g_actor_behavior_retreat_group,Defines the retreat behavior group coordinating escape; waiting and rallying
+47e5a8,g_actor_behavior_target_search,Defines the behavior group that coordinates searching for a lost target
+47e5f8,g_actor_behavior_after_search,Defines the behavior that moves an actor to a firing position after a search ends
+47e648,g_actor_behavior_share_sightings,Defines the joint behavior for clump allies to share target sighting reports
+47e6b8,g_actor_behavior_search_area,Defines the behavior that selects a new area to search for a lost target
+47e72c,g_actor_behavior_cover_melee,Defines the cover trigger that starts melee against a close target on foot
+47e754,g_actor_behavior_cover_vehicle,Defines the cover trigger that fires when recent vehicle damage exceeds the limit
+47e768,g_actor_behavior_cover_pressure,Defines the cover trigger that rolls for cover from threat; health and shields
+47e790,g_actor_behavior_cover_rear,Defines the cover trigger that fires when a serious threat appears behind the actor
+47e7a8,g_actor_behavior_cover_group,Defines the parent behavior group that manages cover actions and regrouping
+47e7f8,g_actor_behavior_impulse_reaction,Defines the behavior that plays a timed flinch reaction after a strong impulse
+47e848,g_actor_behavior_suppressive_fire,Defines the behavior that fires suppressively at the last known position of a target
+47e898,g_actor_behavior_stalk,Defines the joint behavior for crouching and sneaking toward a slow unaware target
+47e908,g_actor_behavior_inspect,Defines the behavior that moves to overlook and inspect a lost target location
+47e97c,g_actor_behavior_vehicle_crouch,Defines the trigger that toggles crouching inside a vehicle from recent damage
+47e990,g_actor_behavior_player_vehicle,Defines the trigger that sends an actor into a nearby friendly player vehicle
+47e9a4,g_actor_behavior_vehicle_reentry,Defines the trigger that returns an actor to a previously assigned vehicle
+47e9b8,g_actor_behavior_vehicle_seek,Defines the trigger that chooses a nearby empty vehicle to enter or flip upright
+47e9d0,g_actor_behavior_vehicle_enter,Defines the joint behavior for actors choosing seats and entering a vehicle
+47ea3c,g_actor_behavior_vehicle_exit,Defines the trigger that makes a passenger exit a driverless vehicle after waiting
+47ea50,g_actor_behavior_vehicle_escape,Defines the trigger that makes an actor bail out of a threatened or failing vehicle
+47eb08,g_actor_behavior_vehicle_combat,Defines the behavior that chooses combat positions and fires while driving a vehicle
+47ebf8,g_actor_behavior_wait,Defines the behavior group that holds position for a random duration from tag bounds
+47ec48,g_actor_behavior_vehicle_flip,Defines the joint behavior that positions actors beside an overturned vehicle to flip it
+47ecb8,g_actor_behavior_shoot_obstacle,Defines the behavior that shoots a destructible obstacle blocking the actor path
+47ed08,g_actor_behavior_shoot_blocker,Defines the behavior that shoots a destructible object hiding the actor target
+47ed58,g_actor_behavior_blocker_leap,Defines the behavior that leaps onto an object blocking access to the actor target
+47eda8,g_actor_behavior_cover_regroup,Defines the joint behavior for nearby allies to coordinate leaving cover together
+47ee68,g_actor_behavior_support_ally,Defines the behavior that provides covering fire for an ally against a shared target
+47eeb8,g_actor_behavior_vehicle_board,Defines the behavior that boards an enemy vehicle to strike or eject the rider
+47efa8,g_actor_behavior_keep_distance,Defines the behavior that keeps an actor at a safe standoff distance from enemy targets
+47f7dc,g_actor_behavior_smash_obstacle,Defines the trigger that requests a melee smash against a blocking obstacle in reach
+47f7f0,g_actor_behavior_aggression,Defines the trigger that enables aggressive melee pursuit without threat evasion
+47f858,g_actor_behavior_swarm_scatter,Defines the swarm behavior that scatters creatures away after heavy losses
+47f8a8,g_actor_behavior_swarm_attack,Defines the swarm behavior that drives creatures to rush and leap at the target
+47f8f8,g_actor_behavior_swarm_hold_distance,Defines the swarm behavior that keeps creatures back while an ally fights close by
+47f944,g_actor_behavior_swarm_claim_body,Defines the swarm trigger that sends the nearest free creature to claim a dead biped
+47faa8,g_actor_behavior_provoke_ally,Defines the joint behavior where two clump actors approach; face and gesture
+47fc90,g_camera_axis_defaults_table,Stores default input indices; scale; bounds and enable flags for four camera control axes
 48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
 480108,g_mounted_units,
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
 480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
+480120,g_havok_base_type_descriptor,Defines the root Havok serializable type descriptor inherited by physics classes
+480174,g_havok_service_registrations,Heads the list of records that create the shared services and say where each is stored
+480184,g_havok_callbacks_type,describes the record of callbacks that a class has
+4801ac,g_havok_descriptor_type,Describes the class of the type descriptors themselves
+48027c,g_havok_swept_shape_type,Describes the class of swept shapes
+4802a8,g_havok_rounded_shape_type,Describes the class of shapes with a radius; the parent of box; capsule; hull and sphere
+4802d0,g_havok_rounded_shape_parent_type,Describes the class between all shapes and those with a radius; multispheres derive from it too
+4802f8,g_havok_shape_base_type,Describes the class that all shapes derive from
+480320,g_havok_capsule_type,Describes the class of capsules
+480348,g_havok_sphere_type,Describes the class of spheres
+480370,g_havok_transform_shape_type,Describes the class of shapes that place a child shape by a transform
+48039c,g_havok_mask_filter_type,Describes the class of the collision filter that tests group masks
+4803c4,g_havok_shape_collection_type,Describes the base class of shapes that hold several child shapes
+4803ec,g_havok_child_wrapper_type,Describes the class of shapes that wrap one child shape
+480414,g_havok_shape_reference_type,Describes the class of shapes that refer to another shape; the parent of the tree shape
+48043c,g_havok_multisphere_type,Describes the class of shapes made of several spheres
+480464,g_havok_triangle_type,Describes the class of triangle shapes
+48048c,g_havok_convex_hull_type,Describes the class of convex hull shapes
+4804b4,g_havok_shape_list_type,Describes the class of shapes that are a list of other shapes
+4804dc,g_havok_contact_listener_type,Describes the class of shapes that listen for their contacts
+480504,g_havok_tree_shape_type,Describes the class of shapes that search their children through a tree
+48052c,g_havok_paired_shape_type,Describes the class of shapes made of a pair of shapes
+480554,g_havok_box_shape_type,Describes the class of box shapes
+48057c,g_havok_filter_type,Describes the base class of collision filters; the world takes such an object as its filter
+4805a4,g_havok_empty_pair_agent,Holds the shared agent that does nothing; for shape pairs that a filter excludes
+4805b0,g_cosine_of_2_degrees_1,nothing reads it
+4805b4,g_cosine_of_2_degrees_2,nothing reads it
+4805b8,g_havok_transform_volume_type,Describes the class of query volumes with a shape and a transform
+4805e0,g_havok_world_type,Describes the class of physics worlds
+480608,g_havok_rigid_body_type,Describes the class of rigid bodies; the world inserts such objects as entities
+480630,g_havok_box_volume_type,Describes the class of query volumes given by a lowest and a highest corner
+480658,g_havok_ragdoll_type,Describes the class of ragdoll joints
+480680,g_havok_limited_hinge_type,Describes the class of hinge joints with angle limits
+4806a8,g_havok_hinge_type,Describes the class of plain hinge joints
+4806d0,g_havok_ball_socket_type,Describes the class of ball and socket joints
+4806f8,g_havok_motion_deactivator_type,Describes the class of deactivators that put a body to sleep by how little it moves
+480720,g_havok_spring_type,Describes the class of spring joints
+480748,g_havok_prismatic_type,Describes the class of joints that slide along one axis
+480770,g_havok_mass_scaled_contact_table,Points to the method table that a contact with scaled body masses takes
+480880,g_havok_velocity_bias_contact_table,Points to the method table that a contact with an added velocity takes
+480990,g_havok_unmodified_contact_table,Points to the method table of a plain contact; only such a contact may take a modifier
+480aa0,g_havok_property_type,Describes the record of one object property: a key and a value
+480ac8,g_havok_world_object_type,Describes the base class of the entities and query volumes in a world
+480af0,g_havok_query_volume_type,Describes the base class of volumes that track overlaps
+480b18,g_havok_placed_shape_type,Describes the class of query shapes with a transform; the parent of the transform volume
+480b40,g_havok_entity_type,Describes the class of physics entities; the parent of rigid bodies
+480b68,g_havok_action_type,Describes the base class of world actions
+480b90,g_havok_constraint_type,Describes the base class of constraints
+480bb8,g_havok_shared_deactivator,Holds the one deactivator shared by all entities that never go to sleep
+480bc0,g_havok_joint_base_type,Describes the class between constraints and the six kinds of joints
+480be8,g_havok_entity_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
+480c10,g_havok_deactivator_base_type,Describes the class at the root of the deactivators
+480c38,g_havok_shared_deactivator_type,Describes the class of the deactivator that never lets a body sleep
+480c80,g_no_memory_exception,the std::bad_alloc that operator new throws
 480c90,g_purecall_handler,called for a call of a function that a class only declares
 480cd4,g_skip_math_errors,not 0: mathematical functions leave without a look at the exceptions
 480cdc,g_new_handler,called when there is no memory; returns 0 to give up
@@ -426,6 +975,8 @@ address,name,what it holds
 480ee4,g_create_lock,makes a critical section; returns 0 on failure
 480ee8,g_locale_code_page_wanted,the program asked for the code page of the locale
 480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text
+480f7c,g_heap_table_lock,guards the table that all heaps share
+480f90,g_heap_table_guard,what that table itself uses as its lock
 480fd8,g_unit_globals,
 483fe8,g_input_device_count,
 483fea,g_input_devices_used,
@@ -449,10 +1000,36 @@ address,name,what it holds
 484232,g_hubs_used,
 484234,g_hubs,
 48423c,g_interrupt_count,
+484248,g_voice_timer,runs once for each frame of 20 ms
+484270,g_voice_timer_call,the deferred call of g_voice_timer
+48428c,g_voice_engine,the engine; null while there is none
+484290,g_headset_format,what microphones and headphones deliver and take: 16 bits; 16000 samples per second
 4842a8,g_headset_rates,
 4842ac,g_headset_open_counts,
 4842b0,g_microphones,
 484320,g_earphones,
+484390,g_opens_headphones,not 0 = some mode plays through the headphones; so they are opened with the microphones
+484394,g_codec_stack,upper end of the stack that the codecs use in deferred calls
+484398,g_first_queue_start,when the first queue has started; in ms; 0 = none yet
+4843a0,g_first_queue_period,the time of a packet in that queue; in ms
+4847c0,g_cpu_asked,
+4847c4,g_cpu_highest_function,
+4847c8,g_cpu_vendor_1,
+4847cc,g_cpu_vendor_2,
+4847d0,g_cpu_vendor_3,
+4847d4,g_cpu_signature,
+4847d8,g_cpu_features,bit 25: SSE
+4847dc,g_cpu_brand,
+4847e4,g_fft_512,tables of the transforms by length; null = not made yet
+4847e8,g_fft_256,
+4847ec,g_fft_128,
+4847f0,g_fft_64,
+4847f4,g_fft_512_plain,the same for a way back without division
+4847f8,g_fft_256_plain,
+4847fc,g_fft_128_plain,
+484800,g_fft_64_plain,
+484804,g_fft_work,work space for the transforms
+484808,g_fft_users,how many codecs use the tables
 48480c,g_online_client,the client; 0 before XOnlineStartup
 484810,g_online_client_lock,held while the client is made or freed
 484818,g_stack_lock,taken while the stack is started or stopped
@@ -491,6 +1068,246 @@ address,name,what it holds
 484b2c,g_fast_mask,fast_pixels - 1
 484b30,g_slow_row,converts one row; any number of pixels
 484b34,g_height_times,the state of compare_heights: another entry
+484b4c,g_havok_default_filter_type,Describes the class of the default collision filter
+509438,g_placement_visible_node_count,Holds the number of octree cells found in view for the placed models
+51f0f0,g_shader_cache,
+51f400,g_transparent_plane_table,Maps cluster and instanced geometry parts to their transparent sorting planes
+5234c8,g_visibility_slot_byte_scale,Converts a stored visibility byte to a fraction between zero and one
+5234cc,g_octree_leaf_radius_1,half the edge of a leaf: 4 units; copy 1; nothing reads it
+5234d0,g_octree_leaf_scale_1,one over the edge of a leaf; copy 1; nothing reads it
+5234d4,g_octree_leaf_diagonal_1,half the diagonal of a face of a leaf; copy 1; nothing reads it
+5234d8,g_octree_search_radius_1,how far around the camera the tree is searched: 40 units; copy 1; nothing reads it
+5234dc,g_view_default_horizontal_fov,Supplies the base field of view when no camera placement is provided
+5234e0,g_minimum_fov_1,1 degrees; copy 1; nothing reads it
+5234e4,g_maximum_fov_1,110 degrees; copy 1; nothing reads it
+525908,g_octree_leaf_radius_2,half the edge of a leaf: 4 units; copy 2; nothing reads it
+52590c,g_octree_leaf_scale_2,one over the edge of a leaf; copy 2; nothing reads it
+525910,g_octree_leaf_diagonal_2,half the diagonal of a face of a leaf; copy 2; nothing reads it
+525914,g_octree_search_radius_2,how far around the camera the tree is searched: 40 units; copy 2; nothing reads it
+525918,g_default_fov_2,70 degrees; copy 2; nothing reads it
+52591c,g_minimum_fov_2,1 degrees; copy 2; nothing reads it
+525920,g_maximum_fov_2,110 degrees; copy 2; nothing reads it
+525924,g_placement_octree_leaf_radius,Sets the node radius at which the placement octree search tests and collects leaves
+525928,g_octree_leaf_scale_3,one over the edge of a leaf; copy 3; nothing reads it
+52592c,g_octree_leaf_diagonal_3,half the diagonal of a face of a leaf; copy 3; nothing reads it
+525930,g_placement_octree_search_radius,Limits the octree search bounds around the camera when gathering visible placements
+525934,g_default_fov_3,70 degrees; copy 3; nothing reads it
+525938,g_minimum_fov_3,1 degrees; copy 3; nothing reads it
+52593c,g_maximum_fov_3,110 degrees; copy 3; nothing reads it
+525940,g_octree_leaf_radius_4,half the edge of a leaf: 4 units; copy 4; nothing reads it
+525944,g_octree_leaf_scale_4,one over the edge of a leaf; copy 4; nothing reads it
+525948,g_octree_leaf_diagonal_4,half the diagonal of a face of a leaf; copy 4; nothing reads it
+52594c,g_octree_search_radius_4,how far around the camera the tree is searched: 40 units; copy 4; nothing reads it
+525950,g_octree_leaf_radius_5,half the edge of a leaf: 4 units; copy 5; nothing reads it
+525954,g_octree_leaf_scale_5,one over the edge of a leaf; copy 5; nothing reads it
+525958,g_octree_leaf_diagonal_5,half the diagonal of a face of a leaf; copy 5; nothing reads it
+52595c,g_near_detail_fade_start,where near detail begins to fade
+525960,g_middle_detail_fade_start,where middle detail begins to fade
+525964,g_far_detail_fade_start,where far detail begins to fade
+525968,g_near_detail_distance,near detail is drawn up to this distance
+52596c,g_middle_detail_distance,middle detail is drawn up to this distance
+525970,g_far_detail_distance,far detail is drawn up to this distance
+525974,g_placement_fade_start_table,where each class of detail begins to fade; nothing reads it
+525980,g_placement_draw_distance_table,Sets the maximum draw distance for each class of detail objects
+52598c,g_placement_fade_scale_table,Stores the reciprocal of the fade interval for each detail class
+525998,g_placement_fade_bias_table,Stores the far distance divided by the fade interval for each detail class
+5259a4,g_octree_leaf_radius_6,half the edge of a leaf: 4 units; copy 6; nothing reads it
+5259a8,g_octree_leaf_scale_6,one over the edge of a leaf; copy 6; nothing reads it
+5259ac,g_octree_leaf_diagonal_6,half the diagonal of a face of a leaf; copy 6; nothing reads it
+5259b0,g_octree_search_radius_6,how far around the camera the tree is searched: 40 units; copy 6; nothing reads it
+5259b4,g_placement_full_turn_radians,Scales a packed model rotation from a fraction of a turn to radians
+525a00,g_voice_channels,Holds per-player chat channels used to queue; send and receive voice packets
+52731c,g_voice_processing_mode_table,Maps voice mode indices to the processing modes selected for headset ports
+527330,g_session_lifecycle_state,Tracks the party and match sessions and the state of joining; matchmaking and play
+528000,g_network_runtime_objects,Owns the network link; message services; observer; sessions and simulation world
+546a80,g_online_result_upload_port,Holds the result upload server port in network byte order
+546a84,g_unused_web_port,80; in network order; nothing reads it
+546a8c,g_online_result_upload_connection,Maintains the HTTP connection that sends results to the selected server
+547610,g_upload_storage,
+547628,g_default_fov_4,70 degrees; copy 4; nothing reads it
+54762c,g_minimum_fov_4,1 degrees; copy 4; nothing reads it
+547630,g_maximum_fov_4,110 degrees; copy 4; nothing reads it
+547634,g_angle_wrap_period,Supplies one full turn in radians when wrapping the difference between two angles
+547638,g_angle_wrap_limit,Sets the half-turn threshold for wrapping a signed angle difference
+54763c,g_default_fov_5,70 degrees; copy 5; nothing reads it
+547640,g_minimum_fov_5,1 degrees; copy 5; nothing reads it
+547644,g_maximum_fov_5,110 degrees; copy 5; nothing reads it
+547648,g_unit_animation_periodic_weight_scale,Converts signed byte weights to fractions for periodic and sound-driven animation layers
+54764c,g_unit_animation_channel_weight_scale,Converts unsigned channel weights to fractions when blending and sampling animation frames
+547650,g_default_fov_6,70 degrees; copy 6; nothing reads it
+547654,g_minimum_fov_6,1 degrees; copy 6; nothing reads it
+547658,g_maximum_fov_6,110 degrees; copy 6; nothing reads it
+547660,g_projectile_impact_fallback,Supplies the response when a projectile has no entry for the hit material or its parents
+5476b8,g_default_fov_7,70 degrees; copy 7; nothing reads it
+5476bc,g_minimum_fov_7,1 degrees; copy 7; nothing reads it
+5476c0,g_maximum_fov_7,110 degrees; copy 7; nothing reads it
+5476c4,g_vector_half_turn_radians,Supplies pi for obtuse vector angles and the half-turn limit for axis rotations
+5476c8,g_vector_full_turn_radians,Supplies a full turn when converting a rotation to the shorter angle about the opposite axis
+5476cc,g_math_empty_bounds,Provides inverted limits for building two- or three-dimensional bounds from points
+5476e4,g_octree_leaf_radius_7,half the edge of a leaf: 4 units; copy 7; nothing reads it
+5476e8,g_octree_leaf_scale_7,one over the edge of a leaf; copy 7; nothing reads it
+5476ec,g_octree_leaf_diagonal_7,half the diagonal of a face of a leaf; copy 7; nothing reads it
+5476f0,g_octree_search_radius_7,how far around the camera the tree is searched: 40 units; copy 7; nothing reads it
+547f08,g_default_fov_8,70 degrees; copy 8; nothing reads it
+547f0c,g_minimum_fov_8,1 degrees; copy 8; nothing reads it
+547f10,g_maximum_fov_8,110 degrees; copy 8; nothing reads it
+547f14,g_sound_delay_per_unit,Converts the distance to the listener into a playback delay in milliseconds
+547f18,g_default_fov_9,70 degrees; copy 9; nothing reads it
+547f1c,g_minimum_fov_9,1 degrees; copy 9; nothing reads it
+547f20,g_maximum_fov_9,110 degrees; copy 9; nothing reads it
+547f7c,g_unused_two_thirds,stands before the distance of the fog; nothing reads it
+547f80,g_fog_default_blend_distance,Sets the distance over which fog fades when a cluster or sky supplies no positive blend distance
+54d548,g_octree_leaf_radius_8,half the edge of a leaf: 4 units; copy 8; nothing reads it
+54d54c,g_octree_leaf_scale_8,one over the edge of a leaf; copy 8; nothing reads it
+54d550,g_octree_leaf_diagonal_8,half the diagonal of a face of a leaf; copy 8; nothing reads it
+54d554,g_octree_search_radius_8,how far around the camera the tree is searched: 40 units; copy 8; nothing reads it
+54d558,g_default_fov_10,70 degrees; copy 10; nothing reads it
+54d55c,g_minimum_fov_10,1 degrees; copy 10; nothing reads it
+54d560,g_maximum_fov_10,110 degrees; copy 10; nothing reads it
+54d564,g_default_fov_11,70 degrees; copy 11; nothing reads it
+54d568,g_minimum_fov_11,1 degrees; copy 11; nothing reads it
+54d56c,g_maximum_fov_11,110 degrees; copy 11; nothing reads it
+54d570,g_font_glyph_lookup_table,Maps a font index and character code to a cached character record
+54d58c,g_full_turn_4,a full turn in radians; nothing reads it
+54d590,g_half_turn_3,half a turn in radians; nothing reads it
+54d594,g_quarter_turn,a quarter of a turn in radians; nothing reads it
+54d598,g_window_manager,Manages screen channels; controller focus; menu selections and profile and variant edits
+54e800,g_default_fov_12,70 degrees; copy 12; nothing reads it
+54e804,g_minimum_fov_12,1 degrees; copy 12; nothing reads it
+54e808,g_maximum_fov_12,110 degrees; copy 12; nothing reads it
+54e80c,g_default_fov_13,70 degrees; copy 13; nothing reads it
+54e810,g_minimum_fov_13,1 degrees; copy 13; nothing reads it
+54e814,g_maximum_fov_13,110 degrees; copy 13; nothing reads it
+54e818,g_default_fov_14,70 degrees; copy 14; nothing reads it
+54e81c,g_minimum_fov_14,1 degrees; copy 14; nothing reads it
+54e820,g_maximum_fov_14,110 degrees; copy 14; nothing reads it
+54e824,g_default_fov_15,70 degrees; copy 15; nothing reads it
+54e828,g_minimum_fov_15,1 degrees; copy 15; nothing reads it
+54e82c,g_maximum_fov_15,110 degrees; copy 15; nothing reads it
+54e830,g_full_turn_5,a full turn in radians; nothing reads it
+54e834,g_half_turn_4,half a turn in radians; nothing reads it
+54e838,g_default_fov_16,70 degrees; copy 16; nothing reads it
+54e83c,g_minimum_fov_16,1 degrees; copy 16; nothing reads it
+54e840,g_maximum_fov_16,110 degrees; copy 16; nothing reads it
+54e844,g_octree_leaf_radius_9,half the edge of a leaf: 4 units; copy 9; nothing reads it
+54e848,g_octree_leaf_scale_9,one over the edge of a leaf; copy 9; nothing reads it
+54e84c,g_octree_leaf_diagonal_9,half the diagonal of a face of a leaf; copy 9; nothing reads it
+54e850,g_octree_search_radius_9,how far around the camera the tree is searched: 40 units; copy 9; nothing reads it
+54e854,g_camera_default_fov,Supplies the default 70-degree field of view in radians for camera setup and projection
+54e858,g_camera_minimum_fov,Sets the lower field of view limit to one degree in radians
+54e85c,g_camera_maximum_fov,Sets the upper field of view limit to 110 degrees in radians
+54e860,g_camera_maximum_distance,Limits how far the observer camera can move back from its target along the viewing direction
+54e864,g_default_fov_18,70 degrees; copy 18; nothing reads it
+54e868,g_minimum_fov_18,1 degrees; copy 18; nothing reads it
+54e86c,g_maximum_fov_18,110 degrees; copy 18; nothing reads it
+54e870,g_havok_minimum_mass_ratio,Holds the smallest mass ratio of two touching bodies; 1 to 16; that needs no scaling
+54e874,g_default_fov_19,70 degrees; copy 19; nothing reads it
+54e878,g_minimum_fov_19,1 degrees; copy 19; nothing reads it
+54e87c,g_maximum_fov_19,110 degrees; copy 19; nothing reads it
+54e880,g_player_look_test_pitch,Holds the pitch; 15 degrees; from which scripts count a player as looking up or down
+54e884,g_full_turn_6,a full turn in radians; nothing reads it
+54e888,g_half_turn_5,half a turn in radians; nothing reads it
+54e88c,g_default_fov_20,70 degrees; copy 20; nothing reads it
+54e890,g_minimum_fov_20,1 degrees; copy 20; nothing reads it
+54e894,g_maximum_fov_20,110 degrees; copy 20; nothing reads it
+54e898,g_havok_default_material_index,Holds the surface material used where a contact or surface names none of its own
+54e89c,g_sound_delay_per_unit_2,milliseconds that sound takes for one world unit; copy 2; nothing reads it
+54e8e0,g_player_slots,Holds the four player slots: sign-in; profile; settings and online tasks of each controller
+557c28,g_default_fov_21,70 degrees; copy 21; nothing reads it
+557c2c,g_minimum_fov_21,1 degrees; copy 21; nothing reads it
+557c30,g_maximum_fov_21,110 degrees; copy 21; nothing reads it
+557c34,g_default_fov_22,70 degrees; copy 22; nothing reads it
+557c38,g_minimum_fov_22,1 degrees; copy 22; nothing reads it
+557c3c,g_maximum_fov_22,110 degrees; copy 22; nothing reads it
+557c54,g_default_fov_23,70 degrees; copy 23; nothing reads it
+557c58,g_minimum_fov_23,1 degrees; copy 23; nothing reads it
+557c5c,g_maximum_fov_23,110 degrees; copy 23; nothing reads it
+557c60,g_default_fov_24,70 degrees; copy 24; nothing reads it
+557c64,g_minimum_fov_24,1 degrees; copy 24; nothing reads it
+557c68,g_maximum_fov_24,110 degrees; copy 24; nothing reads it
+557c6c,g_firing_position_owners,Points to the hash table that gives the actor owning each claimed firing position
+557c70,g_character_physics_flight_rest_turn_rate,Holds the turning speed; 2 degrees; below which a slow flying character keeps its facing
+557c88,g_start_thread_id,the thread that ran the initializers; nothing reads it
+557c90,g_cache_file_table,Holds the open map cache files; which of them is current; and the maps copied to the utility drive
+55c284,g_sound_delay_per_unit_3,milliseconds that sound takes for one world unit; copy 3; nothing reads it
+55c288,g_default_fov_25,70 degrees; copy 25; nothing reads it
+55c28c,g_minimum_fov_25,1 degrees; copy 25; nothing reads it
+55c290,g_maximum_fov_25,110 degrees; copy 25; nothing reads it
+55c294,g_sound_delay_per_unit_4,milliseconds that sound takes for one world unit; copy 4; nothing reads it
+55c298,g_sound_delay_per_unit_5,milliseconds that sound takes for one world unit; copy 5; nothing reads it
+55c29c,g_sound_delay_per_unit_6,milliseconds that sound takes for one world unit; copy 6; nothing reads it
+55c2a0,g_default_fov_26,70 degrees; copy 26; nothing reads it
+55c2a4,g_minimum_fov_26,1 degrees; copy 26; nothing reads it
+55c2a8,g_maximum_fov_26,110 degrees; copy 26; nothing reads it
+55c2ac,g_default_fov_27,70 degrees; copy 27; nothing reads it
+55c2b0,g_minimum_fov_27,1 degrees; copy 27; nothing reads it
+55c2b4,g_maximum_fov_27,110 degrees; copy 27; nothing reads it
+55c2b8,g_default_fov_28,70 degrees; copy 28; nothing reads it
+55c2bc,g_minimum_fov_28,1 degrees; copy 28; nothing reads it
+55c2c0,g_maximum_fov_28,110 degrees; copy 28; nothing reads it
+55c2c4,g_default_fov_29,70 degrees; copy 29; nothing reads it
+55c2c8,g_minimum_fov_29,1 degrees; copy 29; nothing reads it
+55c2cc,g_maximum_fov_29,110 degrees; copy 29; nothing reads it
+55c2d0,g_impact_matching_normal_cosine,Holds the cosine above which two contact normals up to 4 units apart count as the same impact
+55c2d4,g_default_fov_30,70 degrees; copy 30; nothing reads it
+55c2d8,g_minimum_fov_30,1 degrees; copy 30; nothing reads it
+55c2dc,g_maximum_fov_30,110 degrees; copy 30; nothing reads it
+55caf0,g_postgame_players,Holds a row for each of 16 players of the postgame screen: name; place; score; kills and medals
+55dc30,g_postgame_teams,Holds a row for each team of the postgame screen: name; score; place and color
+55e470,g_polygon2d_full_turn_radians,Holds two pi radians for wrapping negative turn angles when selecting the next convex hull vertex
+55e474,g_default_fov_31,70 degrees; copy 31; nothing reads it
+55e478,g_minimum_fov_31,1 degrees; copy 31; nothing reads it
+55e47c,g_maximum_fov_31,110 degrees; copy 31; nothing reads it
+55e480,g_default_fov_32,70 degrees; copy 32; nothing reads it
+55e484,g_camera_minimum_field_of_view,Holds the narrowest first person field of view; 1 degree
+55e488,g_camera_maximum_field_of_view,Holds the widest first person field of view; 110 degrees
+55e48c,g_default_fov_33,70 degrees; copy 33; nothing reads it
+55e490,g_minimum_fov_33,1 degrees; copy 33; nothing reads it
+55e494,g_maximum_fov_33,110 degrees; copy 33; nothing reads it
+55e498,g_default_fov_34,70 degrees; copy 34; nothing reads it
+55e49c,g_minimum_fov_34,1 degrees; copy 34; nothing reads it
+55e4a0,g_maximum_fov_34,110 degrees; copy 34; nothing reads it
+55e4a4,g_default_fov_35,70 degrees; copy 35; nothing reads it
+55e4a8,g_minimum_fov_35,1 degrees; copy 35; nothing reads it
+55e4ac,g_maximum_fov_35,110 degrees; copy 35; nothing reads it
+55e4b0,g_default_fov_36,70 degrees; copy 36; nothing reads it
+55e4b4,g_minimum_fov_36,1 degrees; copy 36; nothing reads it
+55e4b8,g_maximum_fov_36,110 degrees; copy 36; nothing reads it
+55e4bc,g_default_fov_37,70 degrees; copy 37; nothing reads it
+55e4c0,g_minimum_fov_37,1 degrees; copy 37; nothing reads it
+55e4c4,g_maximum_fov_37,110 degrees; copy 37; nothing reads it
+55e4c8,g_golden_ratio_1,(1 + the square root of 5) / 2
+55e4cc,g_golden_ratio_1_again,the same number once more; nothing reads it
+55e4d0,g_game_engine_table,Lists the game engine object of each multiplayer game type; by engine index
+55e5b0,g_ai_central_cone_angle,Holds the half angle; 3 degrees; of the cone in which the central direction samples lie
+55e5b4,g_ai_outward_ring_angles,Holds the angles from forward; 30 and 55 degrees; of the two rings of outward direction samples
+55e5bc,g_actor_idle_look_pitch_limit,Holds the greatest pitch; 10 degrees; of an idle direction chosen around the actor facing
+55e5c0,g_unused_idle_look_angle_1,20 degrees; nothing reads it
+55e5c4,g_unused_idle_look_angle_2,20 degrees; nothing reads it
+55e5c8,g_actor_idle_look_yaw_range,Holds how far to each side; 10 degrees; an idle look may stray from the idle aiming direction
+55e5cc,g_actor_idle_look_pitch_range,Holds how far up and down; 5 degrees; an idle look may stray from the idle aiming direction
+55e5d0,g_default_fov_38,70 degrees; copy 38; nothing reads it
+55e5d4,g_minimum_fov_38,1 degrees; copy 38; nothing reads it
+55e5d8,g_maximum_fov_38,110 degrees; copy 38; nothing reads it
+55e5dc,g_octree_leaf_radius_10,half the edge of a leaf: 4 units; copy 10; nothing reads it
+55e5e0,g_octree_leaf_scale_10,one over the edge of a leaf; copy 10; nothing reads it
+55e5e4,g_octree_leaf_diagonal_10,half the diagonal of a face of a leaf; copy 10; nothing reads it
+55e5e8,g_octree_search_radius_10,how far around the camera the tree is searched: 40 units; copy 10; nothing reads it
+55e5ec,g_default_fov_39,70 degrees; copy 39; nothing reads it
+55e5f0,g_minimum_fov_39,1 degrees; copy 39; nothing reads it
+55e5f4,g_maximum_fov_39,110 degrees; copy 39; nothing reads it
+55e5f8,g_octree_leaf_radius_11,half the edge of a leaf: 4 units; copy 11; nothing reads it
+55e5fc,g_octree_leaf_scale_11,one over the edge of a leaf; copy 11; nothing reads it
+55e600,g_octree_leaf_diagonal_11,half the diagonal of a face of a leaf; copy 11; nothing reads it
+55e604,g_octree_search_radius_11,how far around the camera the tree is searched: 40 units; copy 11; nothing reads it
+55e608,g_unused_zero,nothing reads it
+55e60c,g_default_fov_40,70 degrees; copy 40; nothing reads it
+55e610,g_minimum_fov_40,1 degrees; copy 40; nothing reads it
+55e614,g_maximum_fov_40,110 degrees; copy 40; nothing reads it
+55e618,g_particle_collision_sweep_fraction,Holds the part of a sweep of 12 steps; one sixth; within which a particle hit counts
+55e61c,g_golden_ratio_2,(1 + the square root of 5) / 2
+55e620,g_golden_ratio_2_again,the same number once more; nothing reads it
+55e628,g_icosahedron_corners,its twelve corners; nothing reads them
 55f000,g_host_memory,
 55f0c0,g_saved_floating_point_state,what floating_point_save saved
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
@@ -538,6 +1355,14 @@ address,name,what it holds
 56a688,g_encoder_part_4,
 56a978,g_encoder_part_5,
 56aca0,g_encoder_settings,
+56ad00,g_minus_root_half,-sqrt(0.5)
+56ad04,g_root_half,sqrt(0.5)
+56ad08,g_minus_root_two,-sqrt(2)
+56ad0c,g_root_two,sqrt(2)
+56ad58,g_fft_one,1
+56ad80,g_fft_two_pi,2 pi
+56ada8,g_minus_half,-0.5
+56adac,g_fft_half,0.5
 56ae28,g_online_user_cipher_start,start value of the DES cipher under a user's key and for accounts
 56ae44,g_online_console_key_secret,with the key of the hard disk it gives the key that the console's own key is ciphered with
 56ae58,g_online_cipher_key_tail,makes the last 20 bytes of a DES key out of a secret

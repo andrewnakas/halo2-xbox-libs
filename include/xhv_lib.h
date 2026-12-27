@@ -1,5 +1,22 @@
-// The voice engine (namespace XHVNamespace): engine, processing modes, local and remote talkers, microphone proxy,
-// voice codecs, packet queue. Offsets are in the comments; names without a meaning are given by offset.
+// The voice engine: it carries the voices of the players between their headsets and the network, and records and plays voice
+// mail. The title drives it: CXHVEngine::DoWork must be called often, a timer does the rest every 20 ms.
+//
+// Words used here:
+//   port             a controller, 0 to 3, with a headset: a microphone and a headphone
+//   local talker     the player at a port
+//   remote talker    a player on another console, known by its XUID
+//   mode             what the voice of a local talker is used for: nothing, back to its own headphone (loopback), talk with others
+//                    (chat) or voice mail. The title enables modes, and puts each local talker into one of them.
+//   frame            20 ms of sound, the step of all work
+//   packet           a frame, as sound or encoded; to the network go 10 bytes: 2 of numbers and 8 of the codec
+//   spurt            the packets from the begin of speech to the next silence. The receiver makes up for the network's delay
+//                    anew at each spurt, because silence can be made longer or shorter without being heard.
+//   delay            how long the receiver keeps a packet before it plays it, so that late packets are still in time
+//   mix bin          one of the sound processor's inputs for mixing; each headphone has one for itself, the speakers have others
+//
+// The code runs in two places: DoWork in the title's thread, and the timer's deferred procedure call (c_chat_mode), which decodes
+// and encodes on a stack of its own. The class CXHVEngine and what begins with _XHV are the names the title sees; the rest is ours.
+// A comment that begins with a number gives the offset.
 #pragma once
 #include <xboxkrnl/xboxkrnl.h>
 #include "xl.h"
@@ -14,17 +31,81 @@ extern "C"
 	DWORD __stdcall GetLastError();
 }
 
-#define E_FAIL_ ((HRESULT)0x80004005)
-#define E_NOMEMORY_ ((HRESULT)0x8007000e)
+#ifndef E_FAIL
+#define E_FAIL ((HRESULT)0x80004005)
+#endif
+#ifndef E_OUTOFMEMORY
+#define E_OUTOFMEMORY ((HRESULT)0x8007000e)
+#endif
+
+#define PORT_COUNT 4                 // controllers, each with a headset
+#define NOT_USED (-1)                // no port, no index
+#define MILLISECOND 10000            // in the kernel's unit of time, 100 ns
+#define FRAME_TIME 20                // ms; everything here works in steps of that length
+
+// the modes a local talker can be in; mode 3 does not exist
+#define MODE_INACTIVE 0
+#define MODE_LOOPBACK 1
+#define MODE_CHAT 2
+#define MODE_MAIL 4
+#define MODE_COUNT 5
+
+// sizes in bytes. A headset takes and gives 16000 samples of 16 bits a second, a stream of a remote talker is played with 8000.
+#define HEADSET_PACKET_SAMPLES 320
+#define HEADSET_PACKET_SIZE 0x280    // 20 ms
+#define HEADSET_PACKET_COUNT 2
+#define HEADSET_BUFFER_SIZE 0x500    // both packets
+#define EFFECT_PACKET_SIZE 0x500     // what the sound processor writes in 20 ms: 32 bits for a sample
+#define STREAM_PACKET_SIZE 0x140     // 20 ms
+#define STREAM_PACKET_COUNT 2
+#define CHAT_HEADER_SIZE 2           // four bits for the spurt, twelve for the packet
+#define CHAT_CODE_SIZE 8             // a frame of the codec
+#define CHAT_PACKET_SIZE 10
+#define PACKET_NUMBER_MASK 0xfff
+#define MAIL_FRAMES 3                // the mail codec decodes 60 ms at once
+#define MAIL_RING_SIZE 4             // packets of the headset that wait to be encoded for a mail
+#define CODEC_STACK_SIZE 0x6000
+
+#define TAG_BUFFERS 0x21             // tags of the heap: sound data
+#define TAG_LOCAL_LIST 0x22          // lists of local talkers
+#define TAG_REMOTE_LIST 0x23         // lists of remote talkers
+
+#define WAVE_FORMAT_PCM 1
+#define WAVE_FORMAT_WMAVOICE9 10
+#define SPEAKER_FRONT_CENTER 4
+#define MIXBIN_FRONT_CENTER 2
+#define VOLUME_SILENT (-10000)       // hundredths of a decibel
+#define PRIORITY_MUTE (-1)
+
+#define STREAM_TAKES_PACKETS 1       // get_status of a media object
+#define STREAM_PLAYING 0x10000
+#define FLUSH_LATER 1                // flush_at: at the given time
+#define VOICE_PACKETS_AT_ONCE 0x40000000 // the stream reports packets as soon as they are done
+
+#define SPEAKERS 4                   // in place of a port: the loudspeakers instead of a headphone
+#define MAX_SPEAKER_BINS 4
+#define USUAL_STREAMS 16             // remote talkers heard at once until the title sets another number
+#define MAX_VOICE_TIME 340           // ms of voice after which a player's own headphone is quietest
+
+// The output of an effect goes to a mix bin; MIXBIN_AT gives its number. The mix bins lie behind the first 0x1400 bytes of the
+// sound processor's memory, each has 32 samples.
+#define MIXBIN_AT(offset) (((offset) - 0x1400) >> 5)
+#define EFFECT_GAIN 0x20             // offset of the loudness in the data of the headphone's effect
+#define EFFECT_ONE 8388607.0f        // 1 as a number of 24 bits
+
+// the parameter of the callback for a changed headset
+#define HEADSET_INSERTED 0
+#define HEADSET_REMOVED 1
 
 #pragma pack(push, 4)
 struct _XUID { ULONGLONG id; DWORD flags; };
 #pragma pack(pop)
 
-struct _XHV_VOICE_MASK { float values[4]; };
+// How a voice is changed, each from 0 to 1; a negative number leaves it as it is.
+struct _XHV_VOICE_MASK { float values[4]; };   // width of the spectrum, pitch, share of whispering, robot (always the same pitch)
 struct _XHV_LOCAL_TALKER_STATUS { BOOL removed; BOOL talking; };
 
-struct s_mixbin_volume { DWORD mixbin; LONG volume; };
+struct s_mixbin_volume { DWORD mixbin; LONG volume; };   // hundredths of a decibel, 0 loudest
 struct _DSMIXBINS { DWORD count; s_mixbin_volume *pairs; };
 
 struct s_effect_state           // the parameter block of one effect in the sound processor's image
@@ -59,7 +140,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	DWORD field_0c;
 	s_effect_image *effects;     // 0x10
 	DWORD first_effect;          // 0x14
-	DWORD field_18;
+	DWORD max_out_of_range;      // see s_queue_settings
 	BOOL custom_detection;       // 0x1c
 	BOOL headphone;              // 0x20
 };
@@ -75,7 +156,7 @@ struct s_wave_format            // 0x12 bytes
 };
 #pragma pack(pop)
 
-struct _XMEDIAPACKET            // 0x18 bytes
+struct s_media_packet            // 0x18 bytes
 {
 	void *buffer;
 	DWORD size;
@@ -85,26 +166,26 @@ struct _XMEDIAPACKET            // 0x18 bytes
 	void *time;
 };
 
-struct IMediaObject
+struct c_media_object
 {
-	virtual ULONG __stdcall AddRef() = 0;
-	virtual ULONG __stdcall Release() = 0;
-	virtual HRESULT __stdcall GetInfo(void *) = 0;
-	virtual HRESULT __stdcall GetStatus(DWORD *) = 0;
-	virtual HRESULT __stdcall Process(const _XMEDIAPACKET *in, const _XMEDIAPACKET *out) = 0;
+	virtual ULONG __stdcall add_reference() = 0;
+	virtual ULONG __stdcall release() = 0;
+	virtual HRESULT __stdcall get_info(void *) = 0;
+	virtual HRESULT __stdcall get_status(DWORD *) = 0;
+	virtual HRESULT __stdcall add_packet(const s_media_packet *in, const s_media_packet *out) = 0;
 };
 
 struct ITitleXHV                // what the title implements
 {
-	virtual HRESULT __stdcall PacketReady(DWORD port, DWORD size, void *data) = 0;
-	virtual HRESULT __stdcall DeviceChanged(DWORD port, DWORD event) = 0;
+	virtual HRESULT __stdcall packet_ready(DWORD port, DWORD size, void *data) = 0;
+	virtual HRESULT __stdcall device_changed(DWORD port, DWORD event) = 0;
 	virtual HRESULT __stdcall unknown_08() = 0;
-	virtual HRESULT __stdcall MicrophoneData(DWORD port, DWORD size, void *data, BOOL *talking) = 0;
-	virtual HRESULT __stdcall MailRecorded(DWORD port, DWORD duration, DWORD size) = 0;
-	virtual HRESULT __stdcall MailStopped(DWORD port) = 0;
+	virtual HRESULT __stdcall microphone_data(DWORD port, DWORD size, void *data, BOOL *talking) = 0;
+	virtual HRESULT __stdcall mail_recorded(DWORD port, DWORD duration, DWORD size) = 0;
+	virtual HRESULT __stdcall mail_stopped(DWORD port) = 0;
 };
 
-struct s_sound;                 // the sound device
+struct s_device;                 // the sound device
 
 struct s_stream_description     // 0x18 bytes
 {
@@ -117,64 +198,67 @@ struct s_stream_description     // 0x18 bytes
 };
 
 // sound library
-HRESULT __stdcall sound_create_device(const void *device, s_sound **out, void *);
-ULONG __stdcall sound_device_release(s_sound *);
-HRESULT __stdcall sound_device_set_effect_data(s_sound *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
-HRESULT __stdcall sound_device_set_mixbin_headroom(s_sound *, DWORD mixbin, DWORD);
-HRESULT __stdcall sound_stream_set_headroom(IMediaObject *stream, DWORD pause);
-HRESULT __stdcall sound_stream_set_mixbin_volumes(IMediaObject *stream, const _DSMIXBINS *);
-HRESULT __stdcall sound_stream_flush_at(IMediaObject *stream, __int64 time, DWORD flags);
+HRESULT __stdcall sound_create_device(const void *device, s_device **out, void *);
+ULONG __stdcall sound_device_release(s_device *);
+HRESULT __stdcall sound_device_set_effect_data(s_device *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
+HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *, DWORD mixbin, DWORD);
+HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, DWORD pause);
+HRESULT __stdcall sound_stream_set_mixbin_volumes(c_media_object *stream, const _DSMIXBINS *);
+HRESULT __stdcall sound_stream_flush_at(c_media_object *stream, __int64 time, DWORD flags);
 void __stdcall sound_run_events();
-HRESULT __stdcall sound_stream_set_mixbins(IMediaObject *stream, const _DSMIXBINS *);
-HRESULT __stdcall sound_create_stream(const s_stream_description *, IMediaObject **out);
+HRESULT __stdcall sound_stream_set_mixbins(c_media_object *stream, const _DSMIXBINS *);
+HRESULT __stdcall sound_create_stream(const s_stream_description *, c_media_object **out);
 // devices
 struct s_device_type;
 extern s_device_type g_microphone_type;    // microphones
 extern s_device_type g_earphone_type;    // headphones
 DWORD __stdcall input_get_devices(s_device_type *, DWORD *, DWORD *);
 HRESULT __stdcall headset_open(s_device_type *, DWORD port, DWORD packet_count, s_wave_format *,
-	void (__stdcall *callback)(void *stream_context, void *packet_context, DWORD status), void *context, IMediaObject **out);
+	void (__stdcall *callback)(void *stream_context, void *packet_context, DWORD status), void *context, c_media_object **out);
 // memory
 void *__stdcall function_012280(DWORD size, DWORD attributes);
 void __stdcall function_0122c0(void *, DWORD attributes);
 
-struct tagNciCodecBlock;
-struct NCI_CODEC_IO_BLOCK       // 0x18 bytes
+struct s_chat_codec;
+struct s_chat_codec_io       // 0x18 bytes
 {
-	void *input;
-	DWORD field_4;
-	void *output;                // 0x8
-	word field_c;
-	word field_e, field_10;
-	word field_12;
-	DWORD field_14;
+	void *samples;               // read by the encoder, written by the decoder
+	DWORD sample_count;          // written by the decoder
+	void *bits;                  // 0x8  the encoded frame
+	word size;                   // of `bits`, bytes
+	word read_byte, read_bit;    // 0 to 7
+	word write_byte;             // where the encoder writes, and where the data for the decoder ends
+	DWORD write_bit;             // 0 to 7
 };
-struct tagVoicePropertiesBlock { DWORD values[21]; };    // 0x54 bytes
+struct s_voice_effect_block { DWORD values[21]; };    // 0x54 bytes
 
-struct s_wma_format             // 0x40 bytes
+struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav_lib.h
 {
 	DWORD samples_per_second;    // 0x0
 	DWORD bytes_per_second;      // 0x4
 	word channels;               // 0x8
 	word block_align;            // 0xa
 	word tag;                    // 0xc
-	word bytes_per_frame;        // 0xe
-	byte unknown_10[8];
-	word field_18;
+	word sample_bytes;           // 0xe  always 2
+	word frame_samples;          // 0x10
+	word superframe_frames;      // 0x12
+	word packet_superframes;     // 0x14
+	word frame_parts;            // 0x16
+	word buffer_packets;         // 0x18  over how many packets the encoder may save bits
 	word unknown_1a;
-	DWORD unknown_1c[2];
-	DWORD field_24;
-	DWORD field_28;
-	DWORD unknown_2c;
+	DWORD lookahead_samples;     // 0x1c
+	DWORD lookahead_packets;     // 0x20
+	DWORD field_24;              // 0x24  always 0
+	DWORD mode;                  // 0x28
+	DWORD decoder_buffer_bits;   // 0x2c
 	word field_30;
 	word unknown_32;
-	DWORD field_34;
-	DWORD field_38;
-	DWORD field_3c;
+	DWORD flags;                 // 0x34
+	DWORD mode_tree[2];          // 0x38
 };
 
 #pragma pack(push, 1)
-struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail
+struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail: the public extensible format and values of the codec
 {
 	word tag;                    // 0x0
 	word channels;               // 0x2
@@ -185,11 +269,12 @@ struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail
 	word extra_size;             // 0x10
 	word valid_bits;             // 0x12
 	DWORD channel_mask;          // 0x14
-	DWORD field_18, field_1c;
-	word field_20;
+	DWORD field_18, field_1c;    // from here to 0x22 always 0, but for codec_field_30
+	word codec_field_30;         // 0x20  s_wma_format::field_30
 	word field_22;
-	DWORD field_24, field_28, field_2c;
-	DWORD field_30, field_34, field_38, field_3c;
+	DWORD codec_flags;           // 0x24
+	DWORD mode_tree[2];          // 0x28
+	DWORD field_30, field_34, field_38, field_3c; // always 0
 };
 #pragma pack(pop)
 
@@ -197,28 +282,28 @@ struct s_wma_encoder;
 struct s_wma_decoder;
 extern "C"
 {
-	int __cdecl nciEncodeSCMR3200WithDownsampling(void *codec, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
-	int __cdecl nciDecodeSCMR3200(void *codec, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
-	int __stdcall nciCreateVoiceFont(tagVoicePropertiesBlock *, const _XHV_VOICE_MASK *);
-	word __cdecl nciCreateVoiceFontSCMR3200(tagVoicePropertiesBlock *, const _XHV_VOICE_MASK *);
-	int __cdecl nciInitEncodeSCMR3200(tagNciCodecBlock **, DWORD);
-	HRESULT __stdcall wmavencNew(s_wma_encoder **);
-	HRESULT __stdcall wmavencDelete(s_wma_encoder *);
-	HRESULT __stdcall wmavencInitFormat(s_wma_format *, DWORD, DWORD, DWORD, DWORD, DWORD);
-	HRESULT __stdcall wmavencEncode(s_wma_encoder *, short *, DWORD, DWORD *, DWORD, DWORD, byte *, DWORD, DWORD *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
-	HRESULT __stdcall wmavencFlush(s_wma_encoder *, byte *, DWORD, DWORD *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
-	HRESULT __stdcall wmavdecNew(s_wma_decoder **);
-	HRESULT __stdcall wmavdecDelete(s_wma_decoder *);
-	HRESULT __stdcall wmavdecInit(s_wma_decoder *, s_wma_format *);
-	HRESULT __stdcall wmavdecFlushSetup(s_wma_decoder *);
-	int __stdcall wmavdecDecode(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *);
-	int __stdcall wmavdecGetPCM(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *);
+	int __cdecl chat_codec_encode_16khz(void *codec, s_chat_codec_io *, s_voice_effect_block *);
+	int __cdecl chat_codec_decode(void *codec, s_chat_codec_io *, s_voice_effect_block *);
+	int __stdcall chat_codec_make_voice_effect(s_voice_effect_block *, const _XHV_VOICE_MASK *);
+	word __cdecl voice_effect_from_mask(s_voice_effect_block *, const _XHV_VOICE_MASK *);
+	int __cdecl chat_encoder_create(s_chat_codec **, DWORD);
+	HRESULT __stdcall speech_encoder_create(s_wma_encoder **);
+	HRESULT __stdcall speech_encoder_delete(s_wma_encoder *);
+	HRESULT __stdcall speech_encoder_init_format(s_wma_format *, DWORD, DWORD, DWORD, DWORD, DWORD);
+	HRESULT __stdcall speech_encoder_encode(s_wma_encoder *, short *, DWORD, DWORD *, DWORD, DWORD, byte *, DWORD, DWORD *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+	HRESULT __stdcall speech_encoder_flush(s_wma_encoder *, byte *, DWORD, DWORD *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+	HRESULT __stdcall speech_decoder_create(s_wma_decoder **);
+	HRESULT __stdcall speech_decoder_delete(s_wma_decoder *);
+	HRESULT __stdcall speech_decoder_init(s_wma_decoder *, s_wma_format *);
+	HRESULT __stdcall speech_decoder_begin_flush(s_wma_decoder *);
+	int __stdcall speech_decoder_decode(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *);
+	int __stdcall speech_decoder_get_samples(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *);
 }
-int __stdcall function_337570(tagNciCodecBlock **, DWORD);
-int __stdcall function_337590(tagNciCodecBlock **, DWORD);
-void __stdcall function_3375b0(tagNciCodecBlock **);
-void __stdcall function_3375c0(tagNciCodecBlock **);
-HRESULT __stdcall function_337f67(s_wma_encoder *, s_wma_format *);
+int __stdcall chat_encoder_open(s_chat_codec **, DWORD);
+int __stdcall chat_decoder_open(s_chat_codec **, DWORD);
+void __stdcall chat_encoder_close(s_chat_codec **);
+void __stdcall chat_decoder_close(s_chat_codec **);
+HRESULT __stdcall speech_encoder_set_up(s_wma_encoder *, s_wma_format *);
 
 // interlocked helpers
 inline LONG exchange(volatile LONG *target, LONG value)
@@ -273,564 +358,592 @@ inline void *set_if_empty(void **slot, void *value)
 	}
 }
 
-namespace XHVNamespace
-{
-void *__stdcall XHVSysAlloc(unsigned int size, DWORD tag);
-void __stdcall XHVSysFree(void *, DWORD tag);
-HRESULT __stdcall InitializeCustomStack();
-int __stdcall CallDecoderWithStack(void *stack, int (__cdecl *function)(void *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *),
-	tagNciCodecBlock *, NCI_CODEC_IO_BLOCK *, tagVoicePropertiesBlock *);
-int __stdcall CallWMAVoiceDecodeWithStack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
+void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag);
+void __stdcall voice_engine_free(void *, DWORD tag);
+HRESULT __stdcall codec_stack_create();
+int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void *, s_chat_codec_io *, s_voice_effect_block *),
+	s_chat_codec *, s_chat_codec_io *, s_voice_effect_block *);
+int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
 	void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *);
-int __stdcall CallWMAVoiceGetPCMWithStack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),
+int __stdcall call_mail_take_samples_on_stack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),
 	void *, DWORD *, byte *, DWORD, DWORD *, __int64 *);
-void __stdcall ReleaseCustomStack();
+void __stdcall codec_stack_free();
 
 #define XHV_HEAP(tag) \
-	static void *operator new(unsigned int size) { return XHVSysAlloc(size, tag); } \
-	static void *operator new[](unsigned int size) { return XHVSysAlloc(size, tag); } \
-	static void operator delete(void *p) { XHVSysFree(p, tag); } \
-	static void operator delete[](void *p) { XHVSysFree(p, tag); }
+	static void *operator new(unsigned int size) { return voice_engine_allocate(size, tag); } \
+	static void *operator new[](unsigned int size) { return voice_engine_allocate(size, tag); } \
+	static void operator delete(void *p) { voice_engine_free(p, tag); } \
+	static void operator delete[](void *p) { voice_engine_free(p, tag); }
 
-class CBaseMode;
-class CLocalTalker;
-class CRemoteTalker;
-
-struct CEncoderInputStream      // 0x68 bytes
+// how far recording (c_local_talker) or playing (c_remote_talker) a voice mail is
+enum
 {
-	CEncoderInputStream();
-	byte field_0;                // 0x0  sequence number of the talk spurt, four bits used
-	word field_2;                // 0x2
+	MAIL_OFF,                    // the talker is not in the mail mode
+	MAIL_RECORDING,
+	MAIL_PLAYING,
+	MAIL_ENDING,                 // the work of this mail must still be finished
+	MAIL_IDLE
+};
+
+// what happened to a headset since apply_device_changes looked
+enum
+{
+	CHANGE_NONE,
+	CHANGE_REMOVED,
+	CHANGE_INSERTED,
+	CHANGE_EXCHANGED             // removed, and one inserted again
+};
+
+class c_mode;
+class c_local_talker;
+class c_remote_talker;
+
+struct s_encoder_input      // 0x68 bytes
+{
+	s_encoder_input();
+	byte spurt;                  // 0x0  number of the spurt; four bits of it go into a packet
+	word packet_number;          // 0x2  of the last packet, 12 bits; nothing reads it
 	DWORD spurt_time;            // 0x4  milliseconds of voice in this spurt
 	BOOL talking;                // 0x8
 	BOOL was_talking;            // 0xc
 	DWORD silence_time;          // 0x10
-	tagVoicePropertiesBlock font;// 0x14
+	s_voice_effect_block voice_effect; // 0x14  how the encoder changes the voice, all 0 = not at all
 };
 
-class CVoiceEncoder             // 0x70 bytes
+class c_chat_encoder             // 0x70 bytes
 {
 public:
 	XHV_HEAP(0x8016)
-	CVoiceEncoder();
-	~CVoiceEncoder() { function_336d51(); }
-	HRESULT InitEncoder();
-	HRESULT Process(byte *in, DWORD time, byte *out);
-	HRESULT SetVoiceMask(const _XHV_VOICE_MASK *);
-	BOOL VADPass(byte *);
-	void function_336d51();
+	c_chat_encoder();
+	~c_chat_encoder() { close(); }
+	HRESULT open();
+	HRESULT encode(byte *in, DWORD time, byte *out);
+	HRESULT set_voice_mask(const _XHV_VOICE_MASK *);
+	BOOL detect_voice(byte *);
+	void close();
 protected:
-	BOOL VADEngine(byte *, DWORD threshold);
+	BOOL is_loud(byte *, DWORD threshold);
 public:
-	tagNciCodecBlock *codec;     // 0x0
-	CEncoderInputStream stream;  // 0x4
-	DWORD threshold;             // 0x6c
+	s_chat_codec *codec;         // 0x0
+	s_encoder_input input;       // 0x4
+	DWORD threshold;             // 0x6c  a packet with a larger sample is voice
 };
 
-class CWMAVoiceEncoder          // 0x184 bytes
+class c_mail_encoder          // 0x184 bytes
 {
 public:
 	XHV_HEAP(0x8028)
-	CWMAVoiceEncoder() : codec(0) {}
-	~CWMAVoiceEncoder() { function_336f12(); }
-	void function_336f12();
-	HRESULT Process(byte *in, byte *out, DWORD size, DWORD *written);
-	HRESULT Flush(byte *out, DWORD size, DWORD *written);
-	DWORD GenerateWAVHeader(byte *, DWORD size);
-	void UpdateWAVFileSize(byte *, DWORD size);
-	HRESULT function_3370ca(BOOL restart);
+	c_mail_encoder() : codec(0) {}
+	~c_mail_encoder() { close(); }
+	void close();
+	HRESULT encode(byte *in, byte *out, DWORD size, DWORD *written);
+	HRESULT flush(byte *out, DWORD size, DWORD *written);
+	DWORD write_header(byte *, DWORD size);
+	void write_sizes(byte *, DWORD size);
+	HRESULT open(BOOL restart);
 
 	s_wma_encoder *codec;        // 0x0
 	s_wma_format format;         // 0x4
 	short samples[0xa0];         // 0x44
 };
 
-class CVoiceDecoder             // 4 bytes
+class c_chat_decoder             // 4 bytes
 {
 public:
 	XHV_HEAP(0x8017)
-	CVoiceDecoder() : codec(0) {}
-	~CVoiceDecoder() { function_337157(); }
-	void function_337157();
-	HRESULT InitDecoder();
-	HRESULT Process(byte *in, byte *out);
+	c_chat_decoder() : codec(0) {}
+	~c_chat_decoder() { close(); }
+	void close();
+	HRESULT open();
+	HRESULT decode(byte *in, byte *out);
 
-	tagNciCodecBlock *codec;
+	s_chat_codec *codec;
 };
 
-class CWMAVoiceDecoder          // 0x58 bytes
+class c_mail_decoder          // 0x58 bytes
 {
 public:
 	XHV_HEAP(0x8029)
-	CWMAVoiceDecoder() : codec(0), flushed(1), data(0), remaining(0), chunk(0), field_54(0) {}
-	~CWMAVoiceDecoder() { function_337262(); }
-	void function_337262();
-	HRESULT Process(byte *out, DWORD size);
-	HRESULT function_33739f(const byte *, DWORD size);
-	HRESULT function_3374b0();
-	HRESULT InitDecoderFromWAVStream(const byte *, DWORD size);
+	c_mail_decoder() : codec(0), is_new_block(1), data(0), remaining(0), chunk(0), is_ending(0) {}
+	~c_mail_decoder() { close(); }
+	void close();
+	HRESULT decode(byte *out, DWORD size);
+	HRESULT read_header(const byte *, DWORD size);
+	HRESULT create_codec();
+	HRESULT open(const byte *, DWORD size);
 
 	s_wma_decoder *codec;        // 0x0
 	s_wma_format format;         // 0x4
-	DWORD flushed;               // 0x44
+	DWORD is_new_block;          // 0x44  the data at `data` begins a block of the codec
 	byte *data;                  // 0x48
 	DWORD remaining;             // 0x4c
-	DWORD chunk;                 // 0x50
-	DWORD field_54;
+	DWORD chunk;                 // 0x50  bytes given to the codec at once
+	DWORD is_ending;             // all data was read; the codec gives what it still holds
 };
 
-class CMicrophoneProxy          // 0x94 bytes
+class c_microphone_input          // 0x94 bytes
 {
 public:
 	XHV_HEAP(0x801b)
-	class CCell                  // 0xc bytes
+	class c_packet_buffer                  // 0xc bytes
 	{
 	public:
-		CCell() : data(0), time(0), size(0) {}
-		~CCell() { XHVSysFree(data, 0x21); }
-		HRESULT Init(DWORD size);
+		c_packet_buffer() : data(0), time(0), size(0) {}
+		~c_packet_buffer() { voice_engine_free(data, TAG_BUFFERS); }
+		HRESULT allocate(DWORD bytes);
 		byte *data;
-		DWORD time;
+		DWORD time;              // number of the frame
 		DWORD size;
 	};
-	CMicrophoneProxy(BOOL custom_detection);
-	~CMicrophoneProxy();
-	void function_3361a4();      // does nothing
-	HRESULT InitializeMicrophoneProxy();
-	HRESULT EnableEncoding();
-	void DisableEncoding();
-	HRESULT function_334a37();
-	void DisableVoiceMailEncoding();
-	HRESULT InputPacket(byte *, BOOL talking);
-	byte *EncodeOutputPacket();
-	HRESULT function_334729(byte *, DWORD, DWORD *);
-	HRESULT function_33478e(byte *, DWORD, DWORD *);
-	void VADPass();
-	BOOL VCOutputPacket();
-	BOOL function_3347ce();
-	BOOL InactiveOutputPacket();
-	BOOL LBOutputPacket();
-	HRESULT function_33482b(byte *, DWORD);
-	void function_3348ac(byte *, DWORD);
-	HRESULT SetVoiceMask(const _XHV_VOICE_MASK *);
-	BOOL VoiceDetected();
+	c_microphone_input(BOOL custom_detection);
+	~c_microphone_input();
+	void clean_up();      // does nothing
+	HRESULT open();
+	HRESULT open_encoder();
+	void close_encoder();
+	HRESULT open_mail_encoder();
+	void close_mail_encoder();
+	HRESULT add_packet(byte *, BOOL talking);
+	byte *encode_packet();
+	HRESULT encode_mail(byte *, DWORD, DWORD *);
+	HRESULT flush_mail(byte *, DWORD, DWORD *);
+	void detect_voice();
+	BOOL process_chat_frame();
+	BOOL process_mail_frame();
+	BOOL skip_frame();
+	BOOL process_loopback_frame();
+	HRESULT start_mail(byte *, DWORD);
+	void finish_mail(byte *, DWORD);
+	HRESULT set_voice_mask(const _XHV_VOICE_MASK *);
+	BOOL is_voice_detected();
 private:
-	BOOL OutputPacket();
+	BOOL take_packet();
 public:
-	CCell input[2];              // 0x0
+	c_packet_buffer input[HEADSET_PACKET_COUNT]; // 0x0
 	DWORD input_index;           // 0x18
 	DWORD output_index;          // 0x1c
-	CVoiceEncoder *encoder;      // 0x20
-	CCell output;                // 0x24
-	CCell encoded;               // 0x30
-	DWORD frame;                 // 0x3c  12 bits
+	c_chat_encoder *encoder;     // 0x20
+	c_packet_buffer output;      // 0x24
+	c_packet_buffer encoded;     // 0x30
+	DWORD frame;                 // 0x3c  its number, 12 bits
 	BOOL talking;                // 0x40
 	BOOL custom_detection;       // 0x44
-	CWMAVoiceEncoder *mail_encoder; // 0x48
-	CCell mail_input[4];         // 0x4c
-	CCell mail_output;           // 0x7c
+	c_mail_encoder *mail_encoder; // 0x48
+	c_packet_buffer mail_input[MAIL_RING_SIZE]; // 0x4c
+	c_packet_buffer mail_output; // 0x7c
 	DWORD mail_input_index;      // 0x88
 	DWORD mail_output_index;     // 0x8c
-	DWORD field_90;
+	BOOL restarts_codec;         // 0x90  always 1, so each mail begins with a new codec
 };
 
-class CLocalTalker              // 0x7c bytes
+class c_local_talker              // 0x7c bytes
 {
 public:
 	XHV_HEAP(0x8019)
-	CLocalTalker();
-	~CLocalTalker();
-	HRESULT SetProcessingMode(void *mode);
-	HRESULT GetLocalTalkerStatus(_XHV_LOCAL_TALKER_STATUS *);
-	void SwitchToProcessingMode(CBaseMode *);
-	HRESULT OnRemoval();
-	HRESULT OnInsertion();
-	HRESULT OnDPCRemoval();
-	HRESULT OnDPCInsertion();
-	void ApplyDeviceChanges(ITitleXHV *);
-	HRESULT ResetHeadphone();
-	HRESULT ResetMicrophone();
-	HRESULT function_33556d();
-	void function_334b23();
-	void ShutdownInactiveMode();
-	HRESULT function_3351d7();
-	void function_334b52();
-	void LoopbackModeProcessFrame(CRemoteTalker *);
-	HRESULT InitializeVoiceChatMode();
-	void ShutdownVoiceChatMode();
-	HRESULT VADPass();
-	void CompressVoiceChatPacketForNetwork();
-	void SendOutputData(ITitleXHV *);
-	void ResetVCOutputCycle();
-	HRESULT function_334e41(const _XHV_VOICE_MASK *);
-	HRESULT function_335284();
-	void function_334b7e();
-	BOOL VoiceMailModeProcessFrame();
-	BOOL function_3340bf();
-	void function_3353bb();
-	void function_334f3a();
-	HRESULT function_335017(DWORD duration, DWORD size, byte *buffer);
-	HRESULT function_3350a8();
-	void FlushVoiceMail();
-	HRESULT function_334bc6();
-	static void __stdcall function_3351a9(void *talker, void *packet, DWORD status);
-	static void __stdcall function_3351c0(void *talker, void *packet, DWORD status);
+	c_local_talker();
+	~c_local_talker();
+	HRESULT set_mode(void *mode);
+	HRESULT get_status(_XHV_LOCAL_TALKER_STATUS *);
+	void switch_mode(c_mode *);
+	HRESULT handle_removal();
+	HRESULT handle_insertion();
+	HRESULT note_removal();
+	HRESULT note_insertion();
+	void apply_device_changes(ITitleXHV *);
+	HRESULT start_headphone();
+	HRESULT start_microphone();
+	HRESULT prepare();
+	void skip_frame();
+	void shut_down();
+	HRESULT prepare_loopback();
+	void shut_down_loopback();
+	void process_loopback_frame(c_remote_talker *);
+	HRESULT prepare_chat();
+	void shut_down_chat();
+	HRESULT detect_voice();
+	void encode_packet();
+	void send_packets(ITitleXHV *);
+	void forget_packets();
+	HRESULT set_voice_mask(const _XHV_VOICE_MASK *);
+	HRESULT prepare_mail();
+	void shut_down_mail();
+	BOOL process_mail_frame();
+	BOOL count_mail_frame();
+	void encode_mail();
+	void finish_mail();
+	HRESULT start_mail(DWORD duration, DWORD size, byte *buffer);
+	HRESULT stop_mail();
+	void flush_mail();
+	HRESULT close_headset();
+	static void __stdcall microphone_callback(void *talker, void *packet, DWORD status);
+	static void __stdcall headphone_callback(void *talker, void *packet, DWORD status);
 private:
-	HRESULT GetMicrophonePacket(_XMEDIAPACKET *, DWORD index);
-	HRESULT GetHeadphonePacket(_XMEDIAPACKET *, DWORD index);
-	void MicrophoneCallbackWork(void *);
-	void HeadphoneCallbackWork(void *);
+	HRESULT get_microphone_packet(s_media_packet *, DWORD index);
+	HRESULT get_headphone_packet(s_media_packet *, DWORD index);
+	void microphone_packet_done(void *);
+	void headphone_packet_done(void *);
 public:
-	DWORD port;                  // 0x0
-	IMediaObject *microphone;    // 0x4
-	IMediaObject *headphone;     // 0x8
+	DWORD port;                  // 0x0  NOT_USED or 0 to 3
+	c_media_object *microphone;  // 0x4
+	c_media_object *headphone;   // 0x8
 	DWORD unknown_0c;
 	byte *microphone_buffer;     // 0x10
 	byte *headphone_buffer;      // 0x14
-	CMicrophoneProxy *proxy;     // 0x18
-	CBaseMode *mode;             // 0x1c
-	CBaseMode *previous_mode;    // 0x20
+	c_microphone_input *input;   // 0x18
+	c_mode *mode;                // 0x1c
+	c_mode *previous_mode;       // 0x20
 	volatile BOOL removed;       // 0x24
-	volatile DWORD change;       // 0x28  1 removed, 2 inserted, 3 both
-	DWORD source_offset;         // 0x2c
-	DWORD voice_time;            // 0x30
-	byte *packets;               // 0x34
+	volatile DWORD change;       // 0x28  CHANGE_...
+	DWORD source_offset;         // 0x2c  where to read next in the output of the headphone's effect
+	DWORD voice_time;            // 0x30  ms, grows with voice and falls with silence; the longer, the quieter the headphone
+	byte *packets;               // 0x34  encoded ones for the title, a ring
 	DWORD max_packets;           // 0x38
 	volatile LONG packet_index;  // 0x3c
 	volatile LONG packet_count;  // 0x40
 	DWORD field_44, field_48, field_4c;
 	DWORD field_50, field_54, field_58, field_5c, field_60;
-	DWORD mail_state;            // 0x64
+	DWORD mail_state;            // 0x64  MAIL_...
 	byte *mail_buffer;           // 0x68
-	DWORD mail_written;          // 0x6c
+	DWORD mail_written;          // 0x6c  bytes, with the header
 	DWORD mail_size;             // 0x70
-	DWORD mail_max_time;         // 0x74
-	DWORD mail_time;             // 0x78
+	DWORD mail_max_time;         // 0x74  ms
+	DWORD mail_time;             // 0x78  ms
 };
 
-struct QueueConfig              // 0x28 bytes
+struct s_queue_settings              // 0x28 bytes
 {
 	DWORD packet_time;           // 0x0
 	DWORD packet_size;           // 0x4
-	DWORD field_8;
-	DWORD field_c;
-	DWORD field_10;
+	DWORD max_delay;             // ms, also the size of the queue; 0 = 500
+	DWORD min_delay;             // ms; 0 = 80
+	DWORD initial_delay;         // ms; 0 = 240
 	DWORD unknown_14;
-	double field_18;
-	DWORD field_20;
+	double wanted_loss;          // share of packets that may come too late; 0 = 0.005
+	DWORD max_out_of_range;      // after so many packets with a wrong number the queue starts anew; 0 = 10
 	DWORD unknown_24;
 };
 
-struct DLBufferList             // 0x18 bytes
+struct s_queued_packet             // 0x18 bytes
 {
 	XHV_HEAP(0x8025)
-	DLBufferList();
-	~DLBufferList() {}
+	s_queued_packet();
+	~s_queued_packet() {}
 	ULONGLONG time;              // 0x0
 	byte *data;                  // 0x8
-	DLBufferList *previous;      // 0xc
-	DLBufferList *next;          // 0x10
+	s_queued_packet *previous;   // 0xc
+	s_queued_packet *next;       // 0x10
 };
 
-struct BackupBuffer
+struct s_last_packet            // a copy of the last packet played, to fill one gap
 {
-	BackupBuffer() : data(0), used(0) {}
-	void Shutdown();
-	BOOL Initialize(DWORD size);
+	s_last_packet() : data(0), used(0) {}
+	void free();
+	BOOL allocate(DWORD size);
 	byte *data;
 	BOOL used;
 };
 
-class CNetworkQueue             // 0xb0 bytes
+class c_packet_queue             // 0xb0 bytes
 {
 public:
 	XHV_HEAP(0x8024)
-	enum StateOfPacket { packet_valid, packet_late, packet_out_of_range };
-	CNetworkQueue() :
-		lists(0), memory(0), free_list(0), first(0), last(0), output_time(0), start_time(0), start_index(0xffff), in_use(0),
+	enum e_packet_state { packet_valid, packet_late, packet_out_of_range };
+	c_packet_queue() :
+		records(0), memory(0), free_list(0), first(0), last(0), output_time(0), start_time(0), start_index(0xffff), in_use(0),
 		started(0), losses(0), synchronized(1), out_of_range(0), max_out_of_range(0)
 	{
 		frequency.QuadPart = 0;
 	}
-	~CNetworkQueue() { Shutdown(); }
-	HRESULT InitializeQueue(QueueConfig *);
-	HRESULT Flush();
-	HRESULT InputProcess(byte *);
-	HRESULT OutputProcess(byte *, DWORD *size);
-	BOOL IsHWMReached();
+	~c_packet_queue() { shut_down(); }
+	HRESULT open(s_queue_settings *);
+	HRESULT flush();
+	HRESULT add_packet(byte *);
+	HRESULT take_packet(byte *, DWORD *size);
+	BOOL is_delay_over();
 protected:
-	ULONGLONG GetTickCount();
-	void SetHighWaterMark(ULONGLONG);
-	static void __stdcall SetActivationTime(ULONGLONG, DWORD);
-	static ULONGLONG __stdcall GetRealOutputTime(ULONGLONG);
-	void SetConfigDefaults(QueueConfig *);
-	StateOfPacket GetTimestamp(DWORD, ULONGLONG *);
-	DLBufferList *RemoveFirstBuffer(DLBufferList **first, DLBufferList **last);
-	BOOL IsTimeStampInList(ULONGLONG);
-	HRESULT AddInUseBuffer(DLBufferList *);
-	DLBufferList *GetOutputWorkingBuffer(BOOL *);
-	void AddFreeBuffer(DLBufferList *);
-	void RecomputeQueueParameters();
-	void Shutdown();
-	void Reset(DWORD);
-	DLBufferList *GetInputWorkingBuffer();
+	ULONGLONG get_time();
+	void set_delay(ULONGLONG);
+	static void __stdcall set_common_start(ULONGLONG, DWORD);
+	static ULONGLONG __stdcall round_to_common_start(ULONGLONG);
+	void set_defaults(s_queue_settings *);
+	e_packet_state get_packet_time(DWORD, ULONGLONG *);
+	s_queued_packet *take_first(s_queued_packet **first, s_queued_packet **last);
+	BOOL has_time(ULONGLONG);
+	HRESULT insert(s_queued_packet *);
+	s_queued_packet *take_due_packet(BOOL *);
+	void add_free(s_queued_packet *);
+	void adapt_delay();
+	void shut_down();
+	void restart(DWORD);
+	s_queued_packet *take_free();
 public:
-	DLBufferList *lists;         // 0x0
+	s_queued_packet *records;    // 0x0  buffer_count of them
 	byte *memory;                // 0x4
 	DWORD buffer_count;          // 0x8
 	DWORD packet_time;           // 0xc
 	DWORD packet_size;           // 0x10
-	DLBufferList *free_list;     // 0x14
-	DLBufferList *first;         // 0x18
-	DLBufferList *last;          // 0x1c
-	ULONGLONG output_time;       // 0x20
+	s_queued_packet *free_list;  // 0x14
+	s_queued_packet *first;      // 0x18
+	s_queued_packet *last;       // 0x1c
+	ULONGLONG output_time;       // 0x20  ms, of the packet that is played next
 	ULONGLONG start_time;        // 0x28
 	DWORD start_index;           // 0x30
 	DWORD unknown_34;
-	ULONGLONG high_water;        // 0x38
-	ULONGLONG initial_high_water;// 0x40
-	DWORD high_water_packets;    // 0x48
-	DWORD field_4c;
-	DWORD field_50;
+	ULONGLONG delay;             // 0x38  how long a packet waits before it is played, ms
+	ULONGLONG initial_delay;     // 0x40  ms
+	DWORD delay_packets;         // 0x48  `delay` in packets
+	DWORD max_delay_packets;     // longest delay; packets further off are out of range
+	DWORD min_delay_packets;     // shortest delay, the one of losses[0]
 	DWORD in_use;                // 0x54
 	BOOL started;                // 0x58
-	double *losses;              // 0x5c
+	double *losses;              // 0x5c  for each delay the share of packets that came too late with it, 1 = all
 	DWORD loss_count;            // 0x60
 	DWORD unknown_64;
-	double field_68;
-	double field_70;
-	double field_78;
-	DWORD received;              // 0x80
+	double wanted_loss;          // the delay is chosen so that this share comes too late
+	double packet_weight;        // how much a packet counts in `losses`: its part of 30 seconds
+	double last_weight;          // weight of the last spurt; nothing reads it
+	DWORD received;              // 0x80  packets of this spurt
 	byte spurt;                  // 0x84
 	byte unknown_85[3];
-	DWORD late;                  // 0x88
+	DWORD late;                  // 0x88  packets of this spurt that came too late
 	DWORD unknown_8c;
 	LARGE_INTEGER frequency;     // 0x90
-	BOOL synchronized;           // 0x98
-	BackupBuffer backup;         // 0x9c
-	DWORD out_of_range;          // 0xa4
+	BOOL synchronized;           // 0x98  start at a multiple of the packet time counted from the first queue
+	s_last_packet last_packet;   // 0x9c
+	DWORD out_of_range;          // 0xa4  packets in succession
 	DWORD max_out_of_range;      // 0xa8
 	DWORD unknown_ac;
 };
 
-class CRemoteTalker             // 0x60 bytes
+class c_remote_talker             // 0x60 bytes
 {
 public:
 	XHV_HEAP(0x801c)
-	CRemoteTalker() :
-		index(-1), decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), pairs(0),
-		field_48(0), talking(0), mail_decoder(0), field_58(0), state(4)
+	c_remote_talker() :
+		index(NOT_USED), decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), pairs(0),
+		has_received(0), talking(0), mail_decoder(0), mail_part(0), state(MAIL_IDLE)
 	{
 		memset(&xuid, 0, sizeof(xuid));
 		memset(&mixbins, 0, sizeof(mixbins));
 	}
-	~CRemoteTalker() {}
-	void Reset();
-	void StartStream();
-	void ShutdownStream();
-	HRESULT InitializeStream(_DSMIXBINS *, DWORD max_pairs, DWORD buffer_count);
-	HRESULT InitializeLoopbackMode(_DSMIXBINS *);
-	void LoopbackModeProcessFrame();
-	HRESULT InitializeVoiceChatMode(_DSMIXBINS *);
-	void ShutdownVoiceChatMode();
-	HRESULT function_336116(_DSMIXBINS *);
-	void ShutdownVoiceMailMode();
-	HRESULT SubmitIncomingVoicePacket(void *, DWORD size);
-	void GetStreamPacket(_XMEDIAPACKET *, DWORD index);
-	void QueryQueueForOutput();
-	void DecompressVoiceChatPacketForPlayback();
-	void StreamCallbackTriggerPacketsWork(void *);
-	void StreamCallbackDoubleBufferingWork(void *);
-	DWORD GetFirstPriority();
-	HRESULT SetPlaybackPriority(DWORD port, DWORD priority);
-	HRESULT SetMixBinMapping(DWORD port, const _DSMIXBINS *);
-	void Suspend(DWORD port);
-	void Restart(DWORD port);
-	HRESULT function_335c63(DWORD size, const byte *data, BOOL);
-	void function_335cf1();
-	void function_335d22();
-	static void __stdcall function_335d82(void *talker, void *packet, DWORD status);
-	static void __stdcall function_335d99(void *talker, void *packet, DWORD status);
+	~c_remote_talker() {}
+	void reset();
+	void start_stream();
+	void close_stream();
+	HRESULT open_stream(_DSMIXBINS *, DWORD max_pairs, DWORD buffer_count);
+	HRESULT prepare_loopback(_DSMIXBINS *);
+	void process_loopback_frame();
+	HRESULT prepare_chat(_DSMIXBINS *);
+	void shut_down_chat();
+	HRESULT prepare_mail(_DSMIXBINS *);
+	void shut_down_mail();
+	HRESULT submit_packets(void *, DWORD size);
+	void get_stream_packet(s_media_packet *, DWORD index);
+	void fetch_packet();
+	void decode_packet();
+	void mail_packet_done(void *);
+	void chat_packet_done(void *);
+	DWORD get_first_priority();
+	HRESULT set_playback_priority(DWORD port, DWORD priority);
+	HRESULT set_mixbin_mapping(DWORD port, const _DSMIXBINS *);
+	void mute_port(DWORD port);
+	void unmute_port(DWORD port);
+	HRESULT play_mail(DWORD size, const byte *data, BOOL speakers);
+	void stop_mail();
+	void finish_mail();
+	static void __stdcall chat_callback(void *talker, void *packet, DWORD status);
+	static void __stdcall mail_callback(void *talker, void *packet, DWORD status);
 
 	_XUID xuid;                  // 0x0
-	CVoiceDecoder *decoder;      // 0xc
-	CNetworkQueue *queue;        // 0x10
+	c_chat_decoder *decoder;     // 0xc
+	c_packet_queue *queue;       // 0x10
 	DWORD packet_size;           // 0x14
-	IMediaObject *stream;        // 0x18
+	c_media_object *stream;      // 0x18
 	byte *stream_buffer;         // 0x1c
 	byte *packet;                // 0x20
 	byte *samples;               // 0x24
-	DWORD priorities[5];         // 0x28
+	DWORD priorities[PORT_COUNT + 1]; // 0x28  for each headphone and for the speakers
 	s_mixbin_volume *pairs;      // 0x3c
-	_DSMIXBINS mixbins;          // 0x40
-	BOOL field_48;
+	_DSMIXBINS mixbins;          // 0x40  the first four of `pairs` are the headphones, then the speakers
+	BOOL has_received;           // a packet was taken from the queue since `reset`; nothing reads it
 	volatile BOOL talking;       // 0x4c
-	DWORD index;                 // 0x50  -1: not in use
-	CWMAVoiceDecoder *mail_decoder; // 0x54
-	DWORD field_58;
-	DWORD state;                 // 0x5c
+	DWORD index;                 // 0x50  NOT_USED, or the place in c_chat_mode::remotes or the port
+	c_mail_decoder *mail_decoder; // 0x54
+	DWORD mail_part;             // which third of the decoded 60 ms of a mail is played next
+	DWORD state;                 // 0x5c  MAIL_...
 };
 
-class CBaseMode                 // 0x10 bytes
+class c_mode                 // 0x10 bytes
 {
 public:
-	virtual DWORD GetId();
-	virtual HRESULT InitializeMode(CLocalTalker *) = 0;
-	virtual void Shutdown();
-	virtual void ShutdownMode(CLocalTalker *) = 0;
-	virtual void ProcessFrame() = 0;
-	virtual HRESULT ValidateSet() = 0;
-	virtual BOOL UsesHeadphone();
-	virtual HRESULT RegisterRemoteTalker(_XUID);
-	virtual HRESULT UnregisterRemoteTalker(_XUID);
-	virtual HRESULT GetRemoteTalkers(DWORD *count, _XUID *);
-	virtual HRESULT AdditionalInitialize();
-	virtual void AddLocalTalker(CLocalTalker *);
-	virtual void RemoveLocalTalker(CLocalTalker *);
-	virtual void ResetLocalTalker(CLocalTalker *);
-	virtual void DoWork();
-	virtual HRESULT SubmitIncomingVoicePacket(_XUID, void *, DWORD size);
+	virtual DWORD get_id();
+	virtual HRESULT prepare_talker(c_local_talker *) = 0;
+	virtual void shut_down();
+	virtual void release_talker(c_local_talker *) = 0;
+	virtual void process_frame() = 0;
+	virtual HRESULT check_enabled() = 0;
+	virtual BOOL uses_headphone();
+	virtual HRESULT register_remote(_XUID);
+	virtual HRESULT unregister_remote(_XUID);
+	virtual HRESULT get_remotes(DWORD *count, _XUID *);
+	virtual HRESULT open();
+	virtual void add_talker(c_local_talker *);
+	virtual void remove_talker(c_local_talker *);
+	virtual void reset_talker(c_local_talker *);
+	virtual void do_work();
+	virtual HRESULT submit_packets(_XUID, void *, DWORD size);
 	virtual HRESULT unknown_40(DWORD);
 	virtual DWORD unknown_44();
-	virtual BOOL IsTalking(_XUID);
-	virtual HRESULT SetMixBinMapping(_XUID, DWORD port, const _DSMIXBINS *);
-	virtual HRESULT SetMixBinVolumes(_XUID, const _DSMIXBINS *);
-	virtual HRESULT SetVoiceMask(CLocalTalker *, const _XHV_VOICE_MASK *);
-	virtual HRESULT SetPlaybackPriority(_XUID, DWORD port, DWORD priority);
-	virtual HRESULT SetMaxPlaybackStreamsCount(DWORD);
-	virtual HRESULT VoiceMailRecord(CLocalTalker *, DWORD duration, DWORD size, byte *buffer);
-	virtual HRESULT VoiceMailPlay(CLocalTalker *, DWORD size, const byte *data, BOOL);
-	virtual HRESULT VoiceMailStop(CLocalTalker *, BOOL);
+	virtual BOOL is_talking(_XUID);
+	virtual HRESULT set_mixbin_mapping(_XUID, DWORD port, const _DSMIXBINS *);
+	virtual HRESULT set_mixbin_volumes(_XUID, const _DSMIXBINS *);
+	virtual HRESULT set_voice_mask(c_local_talker *, const _XHV_VOICE_MASK *);
+	virtual HRESULT set_playback_priority(_XUID, DWORD port, DWORD priority);
+	virtual HRESULT set_max_streams(DWORD);
+	virtual HRESULT record_mail(c_local_talker *, DWORD duration, DWORD size, byte *buffer);
+	virtual HRESULT play_mail(c_local_talker *, DWORD size, const byte *data, BOOL speakers);
+	virtual HRESULT stop_mail(c_local_talker *, BOOL);
 
 	DWORD max_talkers;           // 0x4
-	CLocalTalker **talkers;      // 0x8
+	c_local_talker **talkers;    // 0x8
 	DWORD talker_count;          // 0xc
 };
 
-class CInactiveMode : public CBaseMode
+class c_inactive_mode : public c_mode
 {
 public:
-	virtual HRESULT InitializeMode(CLocalTalker *);
-	virtual void ShutdownMode(CLocalTalker *);
-	virtual void ProcessFrame();
-	virtual HRESULT ValidateSet();
+	virtual HRESULT prepare_talker(c_local_talker *);
+	virtual void release_talker(c_local_talker *);
+	virtual void process_frame();
+	virtual HRESULT check_enabled();
 };
 
-class CLoopbackMode : public CBaseMode      // 0x18 bytes
+class c_loopback_mode : public c_mode      // 0x18 bytes
 {
 public:
-	virtual DWORD GetId();
-	virtual HRESULT InitializeMode(CLocalTalker *);
-	virtual void Shutdown();
-	virtual void ShutdownMode(CLocalTalker *);
-	virtual void ProcessFrame();
-	virtual HRESULT ValidateSet();
-	virtual BOOL UsesHeadphone();
-	virtual HRESULT AdditionalInitialize();
-	virtual void ResetLocalTalker(CLocalTalker *);
-	virtual HRESULT SetVoiceMask(CLocalTalker *, const _XHV_VOICE_MASK *);
-	HRESULT function_333330();
+	virtual DWORD get_id();
+	virtual HRESULT prepare_talker(c_local_talker *);
+	virtual void shut_down();
+	virtual void release_talker(c_local_talker *);
+	virtual void process_frame();
+	virtual HRESULT check_enabled();
+	virtual BOOL uses_headphone();
+	virtual HRESULT open();
+	virtual void reset_talker(c_local_talker *);
+	virtual HRESULT set_voice_mask(c_local_talker *, const _XHV_VOICE_MASK *);
+	HRESULT open_sound();
 
-	s_sound *sound;              // 0x10
-	CRemoteTalker *remote;       // 0x14  one per port
+	s_device *device;            // 0x10
+	c_remote_talker *remotes;    // 0x14  one for each port
 };
 
-class CVoiceChatMode : public CBaseMode     // 0x108 bytes
+class c_chat_mode : public c_mode     // 0x108 bytes
 {
 public:
-	virtual DWORD GetId();
-	virtual HRESULT InitializeMode(CLocalTalker *);
-	virtual void Shutdown();
-	virtual void ShutdownMode(CLocalTalker *);
-	virtual void ProcessFrame();
-	virtual HRESULT ValidateSet();
-	virtual BOOL UsesHeadphone();
-	virtual HRESULT RegisterRemoteTalker(_XUID);
-	virtual HRESULT UnregisterRemoteTalker(_XUID);
-	virtual HRESULT GetRemoteTalkers(DWORD *count, _XUID *);
-	virtual HRESULT AdditionalInitialize();
-	virtual void AddLocalTalker(CLocalTalker *);
-	virtual void RemoveLocalTalker(CLocalTalker *);
-	virtual void DoWork();
-	virtual HRESULT SubmitIncomingVoicePacket(_XUID, void *, DWORD size);
-	virtual BOOL IsTalking(_XUID);
-	virtual HRESULT SetMixBinMapping(_XUID, DWORD port, const _DSMIXBINS *);
-	virtual HRESULT SetMixBinVolumes(_XUID, const _DSMIXBINS *);
-	virtual HRESULT SetVoiceMask(CLocalTalker *, const _XHV_VOICE_MASK *);
-	virtual HRESULT SetPlaybackPriority(_XUID, DWORD port, DWORD priority);
-	virtual HRESULT SetMaxPlaybackStreamsCount(DWORD);
+	virtual DWORD get_id();
+	virtual HRESULT prepare_talker(c_local_talker *);
+	virtual void shut_down();
+	virtual void release_talker(c_local_talker *);
+	virtual void process_frame();
+	virtual HRESULT check_enabled();
+	virtual BOOL uses_headphone();
+	virtual HRESULT register_remote(_XUID);
+	virtual HRESULT unregister_remote(_XUID);
+	virtual HRESULT get_remotes(DWORD *count, _XUID *);
+	virtual HRESULT open();
+	virtual void add_talker(c_local_talker *);
+	virtual void remove_talker(c_local_talker *);
+	virtual void do_work();
+	virtual HRESULT submit_packets(_XUID, void *, DWORD size);
+	virtual BOOL is_talking(_XUID);
+	virtual HRESULT set_mixbin_mapping(_XUID, DWORD port, const _DSMIXBINS *);
+	virtual HRESULT set_mixbin_volumes(_XUID, const _DSMIXBINS *);
+	virtual HRESULT set_voice_mask(c_local_talker *, const _XHV_VOICE_MASK *);
+	virtual HRESULT set_playback_priority(_XUID, DWORD port, DWORD priority);
+	virtual HRESULT set_max_streams(DWORD);
 
-	HRESULT DSoundInitialize();
-	HRESULT SetSRCGain(DWORD port, float gain);
-	void DoDPCWork(BOOL all);
-	void function_333d31(CLocalTalker *);
-	void function_333d58(CLocalTalker *);
+	HRESULT open_sound();
+	HRESULT set_headphone_gain(DWORD port, float gain);
+	void run_work(BOOL all);
+	void mute_port(c_local_talker *);
+	void unmute_port(c_local_talker *);
 private:
-	void ScheduleEncoding(CLocalTalker *);
-	void ScheduleDecoding(CRemoteTalker *);
-	void UnscheduleEncoding(CLocalTalker *);
-	void UnscheduleDecoding(CRemoteTalker *);
-	void ScheduleCompressPacketsForNetwork();
-	void ScheduleDecompressPacketsForPlayback();
-	CRemoteTalker *GetRemoteTalker(_XUID);
-	DWORD GetRemoteTalkerIndex(_XUID);
-	CRemoteTalker *GetFirstAvailableRemoteTalker();
-	void RearrangePriorities(DWORD index);
-	HRESULT ScanLocalTalkersForVoice();
-	HRESULT ScanRemoteTalkersForVoice();
-	void DoubleBuffering();
-	static void __stdcall VoiceChatDpc(_KDPC *, void *, void *, void *);
+	void schedule_encoding(c_local_talker *);
+	void schedule_decoding(c_remote_talker *);
+	void unschedule_encoding(c_local_talker *);
+	void unschedule_decoding(c_remote_talker *);
+	void schedule_local_talkers();
+	void schedule_remote_talkers();
+	c_remote_talker *find_remote(_XUID);
+	DWORD find_remote_index(_XUID);
+	c_remote_talker *take_free_remote();
+	void sort_remote(DWORD index);
+	HRESULT detect_voices();
+	HRESULT fetch_packets();
+	void move_samples();
+	static void __stdcall timer_expired(_KDPC *, void *, void *, void *);
 public:
-	struct s_work { DWORD type; void *talker; };   // 1: encode a local talker, 2: decode a remote one
+	enum { WORK_ENCODE = 1, WORK_DECODE = 2 };
+	struct s_work { DWORD type; void *talker; }; // WORK_ENCODE a c_local_talker, WORK_DECODE a c_remote_talker
 
-	CRemoteTalker *remote_memory;// 0x10
+	c_remote_talker *remote_memory; // 0x10
 	DWORD remote_count;          // 0x14
-	DWORD max_remote;            // 0x18
+	DWORD max_remotes;           // 0x18  size of remote_memory
 	DWORD max_streams;           // 0x1c
-	CRemoteTalker **remote;      // 0x20
-	s_sound *sound;              // 0x24
+	c_remote_talker **remotes;   // 0x20  those who are registered, the most important ones first
+	s_device *device;            // 0x24
 	KTIMER timer;                // 0x28
 	KDPC dpc;                    // 0x50
 	s_work work[18];             // 0x6c
 	DWORD work_count;            // 0xfc
-	DWORD work_time;             // 0x100
+	DWORD work_time;             // 0x100  ms the work may still take
 };
 
-class CVoiceMailMode : public CBaseMode     // 0x9c bytes
+class c_mail_mode : public c_mode     // 0x9c bytes
 {
 public:
-	virtual DWORD GetId();
-	virtual HRESULT InitializeMode(CLocalTalker *);
-	virtual void Shutdown();
-	virtual void ShutdownMode(CLocalTalker *);
-	virtual void ProcessFrame();
-	virtual HRESULT ValidateSet();
-	virtual BOOL UsesHeadphone();
-	virtual HRESULT AdditionalInitialize();
-	virtual void AddLocalTalker(CLocalTalker *);
-	virtual void RemoveLocalTalker(CLocalTalker *);
-	virtual void ResetLocalTalker(CLocalTalker *);
-	virtual void DoWork();
-	virtual HRESULT VoiceMailRecord(CLocalTalker *, DWORD duration, DWORD size, byte *buffer);
-	virtual HRESULT VoiceMailPlay(CLocalTalker *, DWORD size, const byte *data, BOOL);
-	virtual HRESULT VoiceMailStop(CLocalTalker *, BOOL);
+	virtual DWORD get_id();
+	virtual HRESULT prepare_talker(c_local_talker *);
+	virtual void shut_down();
+	virtual void release_talker(c_local_talker *);
+	virtual void process_frame();
+	virtual HRESULT check_enabled();
+	virtual BOOL uses_headphone();
+	virtual HRESULT open();
+	virtual void add_talker(c_local_talker *);
+	virtual void remove_talker(c_local_talker *);
+	virtual void reset_talker(c_local_talker *);
+	virtual void do_work();
+	virtual HRESULT record_mail(c_local_talker *, DWORD duration, DWORD size, byte *buffer);
+	virtual HRESULT play_mail(c_local_talker *, DWORD size, const byte *data, BOOL speakers);
+	virtual HRESULT stop_mail(c_local_talker *, BOOL);
 
-	BOOL function_3340f3(DWORD type, void *value);
-	HRESULT function_334148();
-	void function_3343ae(DWORD port);
-	void function_3343ec(CLocalTalker *);
-	void function_334476(CLocalTalker *);
-	void function_3344bc(CLocalTalker *);
+	BOOL is_queued(DWORD type, void *value);
+	HRESULT open_sound();
+	void queue_playback_end(DWORD port);
+	void queue_recording_end(c_local_talker *);
+	void queue_frame(c_local_talker *);
+	void queue_stop(c_local_talker *);
 
-	struct s_work { DWORD type; void *value; };
+	enum
+	{
+		MAIL_WORK_FRAME = 1,        // encode a frame
+		MAIL_WORK_STOPPED = 4,      // the title stopped the recording: finish the data
+		MAIL_WORK_PLAYED = 5,       // the last packet was played
+		MAIL_WORK_RECORDED = 6,     // the recording ended by itself: finish the data and tell the title
+		MAX_MAIL_WORK = 8
+	};
+	struct s_work { DWORD type; void *value; }; // the c_local_talker, for MAIL_WORK_PLAYED the port
 
-	s_sound *sound;              // 0x10
-	CRemoteTalker *remote;       // 0x14
-	s_work work[8];              // 0x18
-	s_work done[8];              // 0x58
+	s_device *device;            // 0x10
+	c_remote_talker *remotes;    // 0x14  one for each port
+	s_work work[MAX_MAIL_WORK];  // 0x18
+	s_work done[MAX_MAIL_WORK];  // 0x58
 	DWORD work_count;            // 0x98
 };
 
+namespace XHVNamespace
+{
 class CXHVEngine                // 0x80 bytes
 {
 public:
@@ -841,9 +954,9 @@ public:
 	HRESULT __stdcall EnableProcessingMode(void *mode);
 	HRESULT __stdcall RegisterLocalTalker(DWORD port);
 	HRESULT __stdcall UnregisterLocalTalker(DWORD port);
-	HRESULT __stdcall function_33286e(DWORD port, void *mode);
+	HRESULT __stdcall SetProcessingMode(DWORD port, void *mode);
 	HRESULT __stdcall SetVoiceMask(DWORD port, const _XHV_VOICE_MASK *);
-	HRESULT __stdcall function_3328cb(DWORD port, _XHV_LOCAL_TALKER_STATUS *);
+	HRESULT __stdcall GetLocalTalkerStatus(DWORD port, _XHV_LOCAL_TALKER_STATUS *);
 	HRESULT __stdcall RegisterRemoteTalker(_XUID);
 	HRESULT __stdcall UnregisterRemoteTalker(_XUID);
 	HRESULT __stdcall GetRemoteTalkers(DWORD *count, _XUID *);
@@ -852,12 +965,12 @@ public:
 	HRESULT __stdcall SetMixBinMapping(_XUID, DWORD port, const _DSMIXBINS *);
 	HRESULT __stdcall SetPlaybackPriority(_XUID, DWORD port, DWORD priority);
 	HRESULT __stdcall SetMaxPlaybackStreamsCount(DWORD);
-	HRESULT __stdcall function_332ce1(DWORD port, DWORD duration, DWORD size, byte *buffer);
-	HRESULT __stdcall function_332d1e(DWORD port, DWORD size, const byte *data, BOOL);
-	HRESULT __stdcall function_332d5b(DWORD port);
+	HRESULT __stdcall VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte *buffer);
+	HRESULT __stdcall VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL speakers);
+	HRESULT __stdcall VoiceMailStop(DWORD port);
 	HRESULT __stdcall DoWork();
 	ULONG __stdcall Release();
-	CBaseMode *GetProcessingMode(DWORD id);
+	c_mode *GetProcessingMode(DWORD id);
 	void ScheduleWork(DWORD milliseconds);
 	HRESULT CheckDeviceChanges();
 	HRESULT NotifyDeviceChanges();
@@ -871,65 +984,61 @@ protected:
 public:
 	ITitleXHV *title;            // 0x0
 	_XHV_RUNTIME_PARAMS params;  // 0x4
-	CLocalTalker *talkers[4];    // 0x28  by port
-	CLocalTalker *talker_memory; // 0x38
+	c_local_talker *talkers[PORT_COUNT]; // 0x28  by port
+	c_local_talker *talker_memory; // 0x38
 	DWORD talker_count;          // 0x3c
-	CBaseMode *modes[5];         // 0x40  by mode id
+	c_mode *modes[MODE_COUNT];   // 0x40  by mode id
 	DWORD microphones;           // 0x54  bits by port
 	DWORD headphones;            // 0x58
-	DWORD last_microphones;      // 0x5c
+	DWORD last_microphones;      // 0x5c  as the title knows them
 	DWORD last_headphones;       // 0x60
-	DWORD field_64;
-	LARGE_INTEGER next_time;     // 0x68
+	DWORD field_64;              // set to 0, nothing reads it
+	LARGE_INTEGER next_time;     // 0x68  when the timer goes off next
 	DWORD unknown_70[2];
 	LONG references;             // 0x78
 };
 }
 
-extern KTIMER data_484248;
-extern KDPC data_484270;
-extern XHVNamespace::CXHVEngine *data_48428c;
-extern ULONGLONG data_484398;        // time the first queue started
-extern ULONGLONG data_4843a0;        // its packet time
-extern s_wave_format data_484290;
-extern BOOL data_484390;             // some mode plays through the headphones
-extern void *data_484394;            // top of the stack the codecs run on
-extern void *const data_417370;// the inactive mode
+extern KTIMER g_voice_timer;
+extern KDPC g_voice_timer_call;
+extern XHVNamespace::CXHVEngine *g_voice_engine;
+extern ULONGLONG g_first_queue_start;        // time the first queue started
+extern ULONGLONG g_first_queue_period;        // its packet time
+extern s_wave_format g_headset_format;
+extern BOOL g_opens_headphones;             // some mode plays through the headphones
+extern void *g_codec_stack;            // top of the stack the codecs run on, null: none
+extern void *const g_inactive_mode;     // what the title passes to EnableProcessingMode for the inactive mode
 
-// Destructors and array helpers the compiler makes. The linker folded equal functions of different classes.
-// @symbol ??1CLocalTalker@XHVNamespace@@QAE@XZ 0x3361a4
-// @symbol ??1CRemoteTalker@XHVNamespace@@QAE@XZ 0x3361a4
-// @symbol ??1DLBufferList@XHVNamespace@@QAE@XZ 0x3361a4
-// @symbol ??1CMicrophoneProxy@XHVNamespace@@QAE@XZ 0x335161
-// @symbol ??0CMicrophoneProxy@XHVNamespace@@QAE@H@Z 0x3350e8
-// @symbol ??0CCell@CMicrophoneProxy@XHVNamespace@@QAE@XZ 0x334ab2
-// @symbol ??_GCVoiceDecoder@XHVNamespace@@QAEPAXI@Z 0x33578e
-// Virtual members whose retail names are not known; equal ones share one address.
-// @symbol ?RegisterRemoteTalker@CBaseMode@XHVNamespace@@UAEJU_XUID@@@Z 0x3330fd
-// @symbol ?ResetLocalTalker@CBaseMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x333105
-// @symbol ?GetId@CBaseMode@XHVNamespace@@UAEKXZ 0x333108
-// @symbol ?IsTalking@CBaseMode@XHVNamespace@@UAEHU_XUID@@@Z 0x33310b
-// @symbol ?unknown_40@CBaseMode@XHVNamespace@@UAEJK@Z 0x333118
-// @symbol ?GetRemoteTalkers@CBaseMode@XHVNamespace@@UAEJPAKPAU_XUID@@@Z 0x333128
-// @symbol ?UsesHeadphone@CBaseMode@XHVNamespace@@UAEHXZ 0x333130
-// @symbol ?InitializeMode@CInactiveMode@XHVNamespace@@UAEJPAVCLocalTalker@2@@Z 0x333224
-// @symbol ?ShutdownMode@CInactiveMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x33324f
-// @symbol ?InitializeMode@CLoopbackMode@XHVNamespace@@UAEJPAVCLocalTalker@2@@Z 0x3332be
-// @symbol ?ShutdownMode@CLoopbackMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x3332ca
-// @symbol ?Shutdown@CLoopbackMode@XHVNamespace@@UAEXXZ 0x333456
-// @symbol ?ShutdownMode@CVoiceChatMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x333553
-// @symbol ?SubmitIncomingVoicePacket@CVoiceChatMode@XHVNamespace@@UAEJU_XUID@@PAXK@Z 0x333a70
-// @symbol ?SetMixBinMapping@CVoiceChatMode@XHVNamespace@@UAEJU_XUID@@KPBU_DSMIXBINS@@@Z 0x333b08
-// @symbol ?GetId@CVoiceMailMode@XHVNamespace@@UAEKXZ 0x334304
-// @symbol ?UsesHeadphone@CVoiceMailMode@XHVNamespace@@UAEHXZ 0x334308
-// @symbol ?InitializeMode@CVoiceMailMode@XHVNamespace@@UAEJPAVCLocalTalker@2@@Z 0x3340db
-// @symbol ?ShutdownMode@CVoiceMailMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x3340e7
-// @symbol ?Shutdown@CVoiceMailMode@XHVNamespace@@UAEXXZ 0x334222
-// @symbol ?DoWork@CVoiceMailMode@XHVNamespace@@UAEXXZ 0x33426e
-// @symbol ?VoiceMailRecord@CVoiceMailMode@XHVNamespace@@UAEJPAVCLocalTalker@2@KKPAE@Z 0x334322
-// @symbol ?VoiceMailPlay@CVoiceMailMode@XHVNamespace@@UAEJPAVCLocalTalker@2@KPBEH@Z 0x334363
-// @symbol ?AdditionalInitialize@CVoiceMailMode@XHVNamespace@@UAEJXZ 0x33442a
-// @symbol ?RemoveLocalTalker@CVoiceMailMode@XHVNamespace@@UAEXPAVCLocalTalker@2@@Z 0x334531
-// @symbol ?ProcessFrame@CVoiceMailMode@XHVNamespace@@UAEXXZ 0x3345b5
+// Destructors, constructors and array helpers, and members of CXHVEngine that take or return a class of ours. Equal functions of
+// different classes share one address, because the linker folded them.
+// @symbol ??1c_local_talker@@QAE@XZ 0x3361a4
+// @symbol ??1c_remote_talker@@QAE@XZ 0x3361a4
+// @symbol ??1s_queued_packet@@QAE@XZ 0x3361a4
+// @symbol ??1c_microphone_input@@QAE@XZ 0x335161
+// @symbol ??0c_microphone_input@@QAE@H@Z 0x3350e8
+// @symbol ??0c_packet_buffer@c_microphone_input@@QAE@XZ 0x334ab2
+// @symbol ??1c_packet_buffer@c_microphone_input@@QAE@XZ 0x334abf
+// @symbol ?allocate@c_packet_buffer@c_microphone_input@@QAEJK@Z 0x3348d4
+// @symbol ??0s_encoder_input@@QAE@XZ 0x334606
+// @symbol ??0c_chat_encoder@@QAE@XZ 0x334629
+// @symbol ??0c_local_talker@@QAE@XZ 0x334ac9
+// @symbol ??0c_remote_talker@@QAE@XZ 0x33327c
+// @symbol ??0c_packet_queue@@QAE@XZ 0x33568c
+// @symbol ??0s_queued_packet@@QAE@XZ 0x336191
+// @symbol ??_Ec_local_talker@@QAEPAXI@Z 0x332a9f
+// @symbol ??_Ec_remote_talker@@QAEPAXI@Z 0x33340a
+// @symbol ??_Es_queued_packet@@QAEPAXI@Z 0x3362da
+// @symbol ??_Gc_chat_encoder@@QAEPAXI@Z 0x33493a
+// @symbol ??_Gc_mail_encoder@@QAEPAXI@Z 0x33495a
+// @symbol ??_Gc_microphone_input@@QAEPAXI@Z 0x3352c2
+// @symbol ??_Gc_chat_decoder@@QAEPAXI@Z 0x33578e
+// @symbol ??_Gc_packet_queue@@QAEPAXI@Z 0x3357ae
+// @symbol ??_Gc_mail_decoder@@QAEPAXI@Z 0x335818
+// @symbol ?GetProcessingMode@CXHVEngine@XHVNamespace@@QAEPAVc_mode@@K@Z 0x332b62
+// @symbol ?SetProcessingMode@CXHVEngine@XHVNamespace@@QAGJKPAX@Z 0x33286e
+// @symbol ?GetLocalTalkerStatus@CXHVEngine@XHVNamespace@@QAGJKPAU_XHV_LOCAL_TALKER_STATUS@@@Z 0x3328cb
+// @symbol ?VoiceMailRecord@CXHVEngine@XHVNamespace@@QAGJKKKPAE@Z 0x332ce1
+// @symbol ?VoiceMailPlay@CXHVEngine@XHVNamespace@@QAGJKKPBEH@Z 0x332d1e
+// @symbol ?VoiceMailStop@CXHVEngine@XHVNamespace@@QAGJK@Z 0x332d5b
 // @symbol ??_I@YGXPAXIHP6EX0@Z@Z 0x0318d0
 // @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670

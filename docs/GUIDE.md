@@ -98,12 +98,17 @@ not see each other: RtlReAllocateHeap needs the body of RtlpGetExtraStuffPointer
 **xapi** `/O1`-like code (not yet checked for more).
 
 **xvoice** C++ part (332706..337550) `/O1 /Oi`, complete, classes in `xhv_lib.h`; from 337550 on C (`.c` files, no `xl.h`), one flag set for
-each codec: the low-rate codec "SCMR3200/Nelly" (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header
-`nelly_lib.h`) `/O2`, many small source files; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1
+each codec: the low-rate codec of the chat (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header
+`chat_codec.h`, files `chat_*.c`) `/O2`; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1
 /Oi`. Neither has `/QIfist` (`__ftol2` is called) or `/arch:SSE` where checked. Checked up to 341c65: all of it is C but the four memory
-functions 33e0eb..33e162 (`.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function. Nelly files that fill or copy
+functions 33e0eb..33e162 (`speech_memory.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function. The head of `wmav_lib.h` explains
+the codec and its words, `docs/files/xvoice_speech.txt` says what stands in which `speech_*.c`. Which functions see each other matters in three
+places: search_write_windows needs epoch_quantize in front of it, search_warp_residual (`speech_residual_shift.c`) must not see all of its
+helpers, and speech_encoder_set_up must not see encoder_clear_music_functions. In the chat codec pitch_find must not see voicing_of_pitch and spectrum_compress, and
+pitch_refine_in_spectrum not pitch_search; `docs/files/xvoice_engine.txt` lists these files, those of the engine and Intel's functions (`fft_*.asm`,
+`vector_*.asm`). Files of the chat codec that fill or copy
 a local array need `/O2 /QIf`: without `/QIf` our compiler aligns the stack (`and esp, -8`) as soon as a block of constant size in a local
-array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other Nelly files, so all of them may carry
+array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other files of that codec, so all of them may carry
 it).
 
 **bink** C (`.c` files, no `xl.h`: include `bink_lib.h`, whose head explains the player and its words; `bink_bits.h` reads bit streams), plain

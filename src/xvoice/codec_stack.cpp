@@ -1,0 +1,90 @@
+// The stack of its own on which the codecs run in a deferred call.
+// @flags /O1 /Oi
+#include "xhv_lib.h"
+
+// Frees the stack of the codecs.
+// @retail 0x33560e
+void __stdcall codec_stack_free()
+{
+	if (g_codec_stack)
+	{
+		void *stack = (void *)exchange((LONG *)&g_codec_stack, 0);
+		if (stack)
+			MmDeleteKernelStack(stack, (byte *)stack - CODEC_STACK_SIZE);
+	}
+}
+
+// Makes the stack of 24 KB on which the codecs run, because a deferred call has too little of its own. E_OUTOFMEMORY.
+// @retail 0x33563b
+HRESULT __stdcall codec_stack_create()
+{
+	if (g_codec_stack == 0)
+	{
+		void *stack = MmCreateKernelStack(CODEC_STACK_SIZE, 0);
+		if (stack == 0)
+			return E_OUTOFMEMORY;
+		if (set_if_empty(&g_codec_stack, stack))
+			MmDeleteKernelStack(stack, (byte *)stack - CODEC_STACK_SIZE);
+	}
+	return 0;
+}
+
+// Calls an encoder of chat_codec.c with the stack at `stack`, the end of the memory, because it needs more than the thread has. ebp keeps
+// the old one. Returns what the encoder returns.
+// @asm 0x336d39
+// @retail 0x336d39
+int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void *, s_chat_codec_io *, s_voice_effect_block *),
+	s_chat_codec *codec, s_chat_codec_io *block, s_voice_effect_block *effect)
+{
+	__asm
+	{
+		mov esp, stack
+		push effect
+		push block
+		push codec
+		call function
+		mov esp, ebp
+	}
+}
+
+// The same for a function that decodes a packet of a mail.
+// @asm 0x33721a
+// @retail 0x33721a
+int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
+	void *codec, byte *data, DWORD bytes, DWORD *used, DWORD more, __int64 time, DWORD *samples)
+{
+	__asm
+	{
+		mov esp, stack
+		push samples
+		push dword ptr time + 4
+		push dword ptr time
+		push more
+		push used
+		push bytes
+		push data
+		push codec
+		call function
+		mov esp, ebp
+	}
+}
+
+// The same for a function that gives out decoded samples of a mail.
+// @asm 0x337241
+// @retail 0x337241
+int __stdcall call_mail_take_samples_on_stack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),
+	void *codec, DWORD *samples, byte *buffer, DWORD bytes, DWORD *written, __int64 *time)
+{
+	__asm
+	{
+		mov esp, stack
+		push time
+		push written
+		push bytes
+		push buffer
+		push samples
+		push codec
+		call function
+		mov esp, ebp
+	}
+}

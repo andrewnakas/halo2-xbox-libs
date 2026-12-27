@@ -33,7 +33,7 @@ float_control.cpp: 32116c 3211fe 32128c 3212c5 3212d6 321308 324bd2 324bdd 324be
 math_x87.cpp: 322bd8 322bec 373b74 322b0c | Functions for the floating point unit, written by hand: acos, fmod, and the conversion to an integer. Their relatives are in the files math_*.asm.
 audio_flags.cpp: 3739fa | XGetAudioFlags: the sound settings of the console. It belongs to the functions of src/xapilib/settings.cpp, but lies among those of the C library.
 mul_div.cpp: 373a40 | MulDiv, written by hand. For each combination of signs there is a piece of code that works with positive numbers.
-row_product.cpp: 347840 | The sum of the products of two rows of numbers, for the speech codec of src/xvoice. Its name _Stof comes from the table of functions, which took it for another function that has the same code; so it stands among those of the C library.
+row_product.cpp: 347840 | The sum of the products of two rows of numbers, for the speech codec of src/xvoice. It stands here because the table of functions counts it among those of the C library, under the name of another function that has the same code.
 # The rest is assembly, which the tool does not read; nor does it see the functions in .cpp files that are marked @asm.
 # memcpy.asm: 320890
 # strchr.asm: 3219e0

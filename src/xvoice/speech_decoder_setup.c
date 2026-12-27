@@ -1,0 +1,473 @@
+// Makes, resets and frees a decoder: begin with speech_decoder_create, then speech_decoder_init, which calls speech_decoder_set_up for format
+// and buffers.
+// @flags /O1 /Oi
+#include "wmav_lib.h"
+
+void *memset(void *, int, unsigned int);
+
+HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format);
+void float_clear(float *values, word count);
+int bits_for_count(int value);
+short decoder_mode_bits(s_wmav_decoder *decoder, int mode);
+HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format);
+void __stdcall speech_decoder_delete(s_wmav_decoder *decoder);
+void fourier_transform_real();
+void fourier_inverse_real();
+
+// Clears the entries of the music decoder: this build has none.
+// @retail 0x33aaa4
+void decoder_clear_music_functions(s_wmav_decoder *decoder)
+{
+	decoder->functions.create = 0;
+	decoder->functions.init = 0;
+	decoder->functions.decode = 0;
+	decoder->functions.get_pcm = 0;
+	decoder->functions.reset = 0;
+	decoder->functions.restart = 0;
+	decoder->functions.start_superframe = 0;
+	decoder->functions.free = 0;
+}
+
+// Allocates a decoder, all zero; one that stands in its place already is deleted. WMAV_FAIL without a place for the pointer,
+// WMAV_NO_MEMORY. speech_decoder_init must follow.
+// @retail 0x33b912
+HRESULT __stdcall speech_decoder_create(s_wmav_decoder **out)
+{
+	s_wmav_decoder *decoder;
+
+	if (out == 0)
+		return WMAV_FAIL;
+	if (*out)
+	{
+		speech_decoder_delete(*out);
+		*out = 0;
+	}
+	decoder = speech_allocate(sizeof(s_wmav_decoder));
+	if (decoder != 0)
+	{
+		memset(decoder, 0, sizeof(s_wmav_decoder));
+		decoder->superframe_data = 0;
+		decoder->output_buffer = 0;
+		decoder->unused_filters = 0;
+		decoder->lsfs = 0;
+		decoder->excitation_history = 0;
+		decoder->samples = 0;
+		decoder->ready = 0;
+		decoder->real_fft = fourier_transform_real;
+		decoder->complex_fft = fourier_inverse_real;
+		decoder->functions.create = 0;
+		decoder->functions.init = 0;
+		decoder->functions.decode = 0;
+		decoder->functions.get_pcm = 0;
+		decoder->functions.reset = 0;
+		decoder->functions.restart = 0;
+		decoder->functions.start_superframe = 0;
+		decoder->functions.free = 0;
+		*out = decoder;
+		return WMAV_OK;
+	}
+	return WMAV_NO_MEMORY;
+}
+
+// Sets a decoder up for a format. WMAV_BAD_ARGUMENT without a decoder, WMAV_FAIL if the format's tag is not WMAV_TAG, otherwise
+// as speech_decoder_set_up.
+// @retail 0x33b9cd
+HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *format)
+{
+	HRESULT result;
+	int flag;
+
+	if (decoder == 0)
+		return WMAV_BAD_ARGUMENT;
+	if (format->tag == WMAV_TAG)
+	{
+		format->frame_samples = 160;
+		format->superframe_frames = 3;
+		if ((format->flags & WMAV_FLAG_FIELD_30) == 0)
+			format->field_30 = 16;
+		flag = (format->flags >> 20) & 1;
+		decoder_clear_music_functions(decoder);
+		if (decoder->functions.create)
+		{
+			decoder->music_decoder = decoder->functions.create();
+			if (decoder->music_decoder == 0)
+				return WMAV_NO_MEMORY;
+		}
+		if (decoder->functions.init)
+		{
+			result = decoder->functions.init(decoder->music_decoder, 3, format->samples_per_second, format->channels, format->bytes_per_second,
+				format->packet_size, 16, 4, format->field_30, flag, 1, &decoder->music_frame_samples);
+			if (result < 0)
+			{
+				if (decoder->music_decoder && decoder->functions.free)
+				{
+					decoder->functions.free(decoder->music_decoder);
+					decoder->music_decoder = 0;
+				}
+				return result;
+			}
+		}
+		else
+			decoder->music_frame_samples = 0;
+		return speech_decoder_set_up(decoder, format);
+	}
+	return WMAV_FAIL;
+}
+
+// Gives a decoder its format, buffers and start values. WMAV_FAIL if it has them already, WMAV_BAD_FORMAT, WMAV_NO_MEMORY;
+// speech_decoder_delete frees what was allocated.
+// @retail 0x33ac36
+HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
+{
+	HRESULT result;
+	short i;
+	int bits, count;
+	word frames;
+	float range;
+
+	if (decoder == 0 || format == 0 || decoder->ready)
+		return WMAV_FAIL;
+	if (format->flags & WMAV_FLAG_POST_FILTER)
+	{
+		decoder->post_filter_enabled = 1;
+		if (format->flags & WMAV_FLAG_BY_PART)
+			decoder->post_filter_by_part = 1;
+		else
+		{
+			decoder->post_filter_by_part = 0;
+			decoder->post_filter_step_share = 0.25f;
+			decoder->post_filter_step_samples = 40;
+			decoder->post_filter_steps = 4;
+			if (format->flags & WMAV_FLAG_STEP_20)
+			{
+				decoder->post_filter_step_samples = 20;
+				decoder->post_filter_steps = 8;
+				decoder->post_filter_step_share = 0.125f;
+			}
+			else if (format->flags & WMAV_FLAG_STEP_40)
+			{
+				decoder->post_filter_step_samples = 40;
+				decoder->post_filter_steps = 4;
+				decoder->post_filter_step_share = 0.25f;
+			}
+			else if (format->flags & WMAV_FLAG_STEP_80)
+			{
+				decoder->post_filter_step_samples = 80;
+				decoder->post_filter_steps = 2;
+				decoder->post_filter_step_share = 0.5f;
+			}
+		}
+		decoder->post_filter_shape = (word)((format->flags >> 2) & 0xf);
+		decoder->post_filter_tilt = (format->flags & WMAV_FLAG_TILT) == WMAV_FLAG_TILT;
+		decoder->post_filter_high_pass = (byte)((format->flags >> 7) & 0xf);
+	}
+	else
+	{
+		decoder->post_filter_enabled = 0;
+		decoder->post_filter_by_part = 1;
+	}
+	decoder->with_music = (format->flags >> 11) & 1;
+	if (format->flags & WMAV_FLAG_ORDER_16)
+		decoder->order = 16;
+	else
+		decoder->order = 10;
+	decoder->prediction_kind = (word)((format->flags >> 13) & 1);
+	decoder->mean_kind = (word)((format->flags >> 14) & 1);
+	format->buffer_packets = (word)((format->flags >> 15) & 0xf);
+	result = decoder_read_mode_tree(decoder, format);
+	if (result != 0)
+		return result;
+	decoder->field_10 = format->field_24;
+	decoder->channels = format->channels;
+	decoder->samples_per_second = format->samples_per_second;
+	decoder->packet_size = format->packet_size;
+	decoder->sample_bytes = format->sample_bytes;
+	decoder->frame_samples = format->frame_samples;
+	frames = format->superframe_frames;
+	decoder->superframe_frames = frames;
+	decoder->buffer_packets = format->buffer_packets;
+	decoder->joint_lsf = 1;
+	if (decoder->order == 10)
+	{
+		decoder->single_lsf_bits = 24;
+		decoder->joint_lsf_bits = 48;
+	}
+	else if (decoder->order == 16)
+	{
+		decoder->single_lsf_bits = 34;
+		decoder->joint_lsf_bits = 60;
+	}
+	decoder->superframe_count_width = 6;
+	decoder->left_bits_width = (word)bits_for_count(decoder->packet_size * 8);
+	decoder->field_18 = decoder->packet_size;
+	decoder->packet_number_width = 4;
+	decoder->joint_lsf_width = 1;
+	decoder->music_length_width = (word)bits_for_count(decoder->music_frame_samples * 2 / 32);
+	decoder->field_1c = 0;
+	decoder->field_20 = 0;
+	decoder->field_24 = 0;
+	decoder->packet_number = 0;
+	decoder->state = DECODER_NEW;
+	decoder->skip_bits = 0;
+	decoder->unused_filters = speech_allocate(decoder->superframe_frames * sizeof(float *));
+	if (decoder->unused_filters == 0)
+		return WMAV_NO_MEMORY;
+	for (i = 0; i < decoder->superframe_frames; i++)
+		decoder->unused_filters[i] = 0;
+	decoder->lsfs = speech_allocate(decoder->superframe_frames * sizeof(float *));
+	if (decoder->lsfs == 0)
+		return WMAV_NO_MEMORY;
+	for (i = 0; i < decoder->superframe_frames; i++)
+		decoder->lsfs[i] = 0;
+	for (i = 0; i < decoder->superframe_frames; i++)
+	{
+		decoder->unused_filters[i] = speech_allocate(decoder->order * sizeof(float));
+		if (decoder->unused_filters[i] == 0)
+			return WMAV_NO_MEMORY;
+	}
+	for (i = 0; i < decoder->superframe_frames; i++)
+	{
+		decoder->lsfs[i] = speech_allocate(decoder->order * sizeof(float));
+		if (decoder->lsfs[i] == 0)
+			return WMAV_NO_MEMORY;
+	}
+	for (i = 0; i < decoder->order; i++)
+		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	decoder->max_lag = (int)((float)(decoder->samples_per_second * 0.0185) + 0.2f);
+	decoder->min_lag = (int)((float)(decoder->samples_per_second * 0.0025) + 0.2f);
+	decoder->history_samples = decoder->max_lag + 8;
+	decoder->excitation_history = speech_allocate(decoder->history_samples * sizeof(float));
+	if (decoder->excitation_history == 0)
+		return WMAV_NO_MEMORY;
+	decoder->seed = 0;
+	float_clear(decoder->excitation_history, (word)decoder->history_samples);
+	decoder->last_type = CLASS_UNVOICED;
+	decoder->last_pitch = 40;
+	float_clear(decoder->output_history, decoder->order);
+	for (count = 0; count < 0x307; count++)
+		decoder->post_filter[count] = 0;
+	for (i = 0; i < decoder->order; i++)
+		decoder->last_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	for (i = 0; i < 8; i++)
+		decoder->gain_factors[i] = 1.0f;
+	range = (float)((decoder->max_lag - decoder->min_lag) * 0.0078125);
+	decoder->first_lag = (short)decoder->min_lag;
+	decoder->quarter_lags_end = (short)(range * 50.0f);
+	decoder->half_lags_end = (short)(range * 88.0f);
+	decoder->last_lag = (short)(decoder->max_lag - 1);
+	decoder->lag_difference_range = (word)((int)range << 5);
+	decoder->lag_codes = (short)(decoder->last_lag + (decoder->quarter_lags_end - (word)decoder->min_lag * 2) * 2 + decoder->half_lags_end + 1);
+	decoder->lowest_lag = -(decoder->lag_difference_range >> 1);
+	decoder->highest_lag = (decoder->lag_difference_range >> 1) - 1;
+	decoder->lag_width = (word)bits_for_count(decoder->lag_codes);
+	decoder->lag_difference_width = (word)bits_for_count(decoder->lag_difference_range);
+	decoder->pitch_width = (word)bits_for_count(decoder->max_lag - decoder->min_lag);
+	decoder->after_speech = 1;
+	decoder->first_kind_pending = 1;
+	if (decoder->joint_lsf)
+		bits = decoder->joint_lsf_bits;
+	else
+		bits = decoder->single_lsf_bits * decoder->superframe_frames;
+	decoder->superframe_size = (dword)((decoder_mode_bits(decoder, 16) + 16) * decoder->superframe_frames + bits + 25) / 8;
+	decoder->superframe_data = speech_allocate(decoder->superframe_size);
+	if (decoder->superframe_data == 0)
+		return WMAV_NO_MEMORY;
+	decoder->superframe_bits = 0;
+	decoder->output_size = decoder->frame_samples * decoder->superframe_frames + decoder->order + decoder->history_samples;
+	decoder->output_buffer = speech_allocate(decoder->output_size * sizeof(float));
+	if (decoder->output_buffer == 0)
+		return WMAV_NO_MEMORY;
+	decoder->output = decoder->output_buffer + decoder->order + decoder->history_samples;
+	decoder->field_38 = 0;
+	decoder->ready = 1;
+	decoder->speech_read = 0;
+	decoder->speech_count = 0;
+	decoder->superframe_ready = 0;
+	decoder->superframes = 0;
+	decoder->music_begins = 0;
+	decoder->music = 0;
+	if (decoder->samples)
+		speech_free(decoder->samples);
+	decoder->sample_capacity = decoder->music_frame_samples + decoder->music_frame_samples / 2;
+	decoder->samples = speech_allocate(decoder->sample_capacity * sizeof(short));
+	if (decoder->samples == 0)
+		return WMAV_NO_MEMORY;
+	memset(decoder->samples, 0, decoder->sample_capacity * sizeof(short));
+	decoder->music_tail = decoder->samples;
+	memset(decoder->blend_histories, 0, decoder->order * sizeof(float));
+	decoder->blend_weight = 0.0f;
+	decoder->music_begin_pending = 0;
+	decoder->blend_blocks = 0;
+	decoder->is_blending = 0;
+	decoder->music_tail_count = 0;
+	decoder->post_filter_overlap_left = 0;
+	decoder->music_flush = 0;
+	decoder->packet_superframes = 0;
+	decoder->stream.read = 0;
+	decoder->stream.data = 0;
+	decoder->stream.left = 0;
+	decoder->stream.size = 0;
+	decoder->stream.field_1c = 0;
+	decoder->stream.bit_count = 0;
+	decoder->stream.bits = 0;
+	decoder->stream.field_18 = 0;
+	decoder->stream.is_last = 0;
+	decoder->field_f60 = 0;
+	decoder->field_f64 = 0;
+	decoder->sample_read = 0;
+	decoder->sample_count = 0;
+	decoder->time = 0;
+	decoder->packet_time = 0;
+	decoder->samples_since_time = 0;
+	decoder->begins_inside = 0;
+	decoder->time_pending = 0;
+	decoder->has_packet_time = 0;
+	return WMAV_OK;
+}
+
+// Frees the buffers of a decoder and clears it, but does not free the decoder.
+// @retail 0x33a4da
+int speech_decoder_free_buffers(s_wmav_decoder *decoder)
+{
+	word i;
+
+	if (decoder)
+	{
+		if (decoder->superframe_data)
+		{
+			speech_free(decoder->superframe_data);
+			decoder->superframe_data = 0;
+		}
+		if (decoder->output_buffer)
+		{
+			speech_free(decoder->output_buffer);
+			decoder->output_buffer = 0;
+		}
+		if (decoder->unused_filters)
+		{
+			for (i = 0; i < decoder->superframe_frames; i++)
+			{
+				if (decoder->unused_filters[i])
+				{
+					speech_free(decoder->unused_filters[i]);
+					decoder->unused_filters[i] = 0;
+				}
+			}
+			speech_free(decoder->unused_filters);
+			decoder->unused_filters = 0;
+		}
+		if (decoder->lsfs)
+		{
+			for (i = 0; i < decoder->superframe_frames; i++)
+			{
+				if (decoder->lsfs[i])
+				{
+					speech_free(decoder->lsfs[i]);
+					decoder->lsfs[i] = 0;
+				}
+			}
+			speech_free(decoder->lsfs);
+			decoder->lsfs = 0;
+		}
+		if (decoder->excitation_history)
+		{
+			speech_free(decoder->excitation_history);
+			decoder->excitation_history = 0;
+		}
+		if (decoder->samples)
+		{
+			speech_free(decoder->samples);
+			decoder->samples = 0;
+		}
+		decoder->ready = 0;
+		memset(decoder, 0, sizeof(s_wmav_decoder));
+	}
+	return 0;
+}
+
+// Sets everything that the decoder remembers of earlier packets to its start value.
+// @retail 0x33a5eb
+void speech_decoder_reset_state(s_wmav_decoder *decoder)
+{
+	word i;
+
+	decoder->state = DECODER_NEW;
+	decoder->next_step = STEP_KIND;
+	decoder->packet_number = 0;
+	decoder->skip_bits = 0;
+	decoder->superframes = 0;
+	decoder->old_superframes = 0;
+	decoder->superframe_bits = 0;
+	for (i = 0; i < decoder->order; i++)
+		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	decoder->seed = 0;
+	float_clear(decoder->excitation_history, (word)decoder->history_samples);
+	decoder->last_type = CLASS_UNVOICED;
+	decoder->last_pitch = 40;
+	float_clear(decoder->output_history, decoder->order);
+	memset(decoder->post_filter, 0, sizeof(decoder->post_filter));
+	decoder->post_filter_overlap_left = 0;
+	for (i = 0; i < 8; i++)
+		decoder->gain_factors[i] = 1.0f;
+	decoder->stream.bits = 0;
+	decoder->stream.bit_count = 0;
+	decoder->stream.field_18 = 0;
+	decoder->stream.field_1c = 0;
+	decoder->stream.left = 0;
+	decoder->stream.is_last = 0;
+	decoder->time = 0;
+	decoder->packet_time = 0;
+	decoder->samples_since_time = 0;
+	decoder->begins_inside = 0;
+	decoder->time_pending = 0;
+	decoder->has_packet_time = 0;
+	decoder->field_f60 = 0;
+	decoder->field_f64 = 0;
+	decoder->sample_read = 0;
+	decoder->sample_count = 0;
+	decoder->speech_count = 0;
+	decoder->speech_read = 0;
+	decoder->superframe_ready = 0;
+	decoder->music = 0;
+	decoder->music_begins = 0;
+	decoder->music_begin_pending = 0;
+	decoder->music_flush = 0;
+	decoder->after_speech = 1;
+	decoder->first_kind_pending = 1;
+}
+
+// Forgets the stream so far, for a jump to another place in it. Fails as the music decoder does.
+// @retail 0x33abe7
+HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder)
+{
+	HRESULT result = WMAV_OK;
+
+	if (decoder == 0)
+		return WMAV_BAD_ARGUMENT;
+	if (decoder->functions.reset)
+	{
+		result = decoder->functions.reset(decoder->music_decoder);
+		if (result < 0)
+			return result;
+	}
+	speech_decoder_reset_state(decoder);
+	if (decoder->functions.restart)
+		result = decoder->functions.restart(decoder->music_decoder);
+	return result;
+}
+
+// Frees a decoder and its buffers.
+// @retail 0x33aadb
+void __stdcall speech_decoder_delete(s_wmav_decoder *decoder)
+{
+	if (decoder)
+	{
+		if (decoder->music_decoder && decoder->functions.free)
+		{
+			decoder->functions.free(decoder->music_decoder);
+			decoder->music_decoder = 0;
+		}
+		speech_decoder_free_buffers(decoder);
+		speech_free(decoder);
+	}
+}

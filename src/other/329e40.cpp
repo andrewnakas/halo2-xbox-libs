@@ -191,7 +191,7 @@ bool c_front_end::walk_32a6f0(bool *active, void **address, long *size)
 
 static byte data_480ef8[sizeof(c_find)];        // the table that all heaps share
 static long data_480f78;                        // heaps that use it
-extern c_spinlock data_480f7c;
+extern c_spinlock g_heap_table_lock;
 
 // the entries of a list that ends with a zero
 inline long count_entries(const byte *list, long size)
@@ -258,16 +258,16 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 
 			if (single_image)
 			{
-				data_480f7c.claim();
+				g_heap_table_lock.claim();
 				if (data_480f78++ == 0)
 				{
-					static c_thread_safe data_480f90(true);
+					static c_thread_safe g_heap_table_guard(true);
 					public_find = (c_find *)data_480ef8;
-					new (public_find) c_find(hash_size, lookaside_size, 0, true, true, source, &data_480f90);
+					new (public_find) c_find(hash_size, lookaside_size, 0, true, true, source, &g_heap_table_guard);
 				}
 				else
 					public_find = (c_find *)data_480ef8;
-				data_480f7c.release();
+				g_heap_table_lock.release();
 			}
 
 			new_pages = (c_new_pages *)memory;
@@ -295,10 +295,10 @@ c_front_end::~c_front_end()
 			new_pages->~c_new_pages();
 			if (single_image)
 			{
-				data_480f7c.claim();
+				g_heap_table_lock.claim();
 				if (--data_480f78 == 0)
 					public_find->~c_find();
-				data_480f7c.release();
+				g_heap_table_lock.release();
 			}
 			private_find->~c_find();
 			for (long i = 0; i < cache_count; i++)

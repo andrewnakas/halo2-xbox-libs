@@ -1,0 +1,473 @@
+// Line spectral frequencies: from a prediction filter to them and back, between two sets, in order; and their use by the encoder. The roots of
+// two polynomials in cos(x) are looked for in steps over a table of cosines, one polynomial after the other in turn; two secant steps make
+// each root exact.
+// @flags /O1 /Oi
+#include "wmav_lib.h"
+
+void *memcpy(void *, const void *, unsigned int);
+double fabs(double);
+double cos(double);
+#pragma intrinsic(memcpy, fabs, cos)
+
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+double cosine(double value);
+HRESULT lsf_quantize(short samples_per_second, word order, word *widths, word *indices, word frames, float **lsfs, float **out,
+	float **lpcs, float **filters, float *previous);
+
+extern const float g_lsf_means[4][16];  // line spectral frequencies to start from
+extern const float g_cosines_10[200][5];  // cosines for order 10
+extern const float g_cosines_16[320][8];  // for order 16
+
+// Line spectral frequencies between those of two frames.
+// @retail 0x343193
+void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order)
+{
+	short i;
+
+	for (i = 0; i < order; i++)
+		out[i] = (float)(1.0 - weight) * from[i] + weight * to[i];
+}
+
+// Keeps the line spectral frequencies in order and apart, so that the filter is stable.
+// @retail 0x3432e8
+void lsf_stabilize(float *lsf, dword samples_per_second, word count)
+{
+	float work[16];
+	float rate = (float)samples_per_second;
+	float distance = (float)(0.00625f * rate);
+	float low = (float)((float)rate * 0.00075f);
+	float high = (rate) * 0.499249995f;
+	float value;
+	short i, j;
+	word order = MIN(MAX(count, 1), 16);
+
+	for (i = 0; i < order; i++)
+		work[i] = rate * lsf[i];
+	work[0] = MAX(work[0], low);
+	for (i = 0; i < order - 1; i++)
+		work[i + 1] = MAX(work[i + 1], work[i] + distance);
+	work[order - 1] = MIN(work[order - 1], high);
+	for (i = 0; i < order; i++)
+		lsf[i] = 1.0f / rate * work[i];
+	for (i = 1; i < order; i++)
+	{
+		if (lsf[i] < lsf[i - 1])
+		{
+			for (i = 1; i < order; i++)
+			{
+				value = lsf[i];
+				for (j = i - 1; j >= 0 && value < lsf[j]; j--)
+					lsf[j + 1] = lsf[j];
+				lsf[j + 1] = value;
+			}
+			break;
+		}
+	}
+}
+
+// One of the two polynomials whose roots are the line spectral frequencies.
+// @retail 0x3431d5
+static void lsf_expand_polynomial(const float *x, float *f, int count)
+{
+	short i, j;
+	float b;
+
+	b = -(2.0f * x[0]);
+	f[0] = b;
+	b = -(2.0f * x[1]);
+	f[1] = b * f[0] + 2.0f;
+	f[0] -= 2.0f * x[1];
+	for (i = 2; i < count; i++)
+	{
+		b = -(2.0f * x[i]);
+		f[i] = 2.0f * f[i - 2] + b * f[i - 1];
+		for (j = i - 1; j > 1; j--)
+			f[j] = (b * f[j - 1] + f[j]) + f[j - 2];
+		f[1] = b * f[0] + f[1] + 1.0f;
+		f[0] -= 2.0f * x[i];
+	}
+}
+
+// From line spectral frequencies to the prediction filter. Does nothing for an odd order.
+// @retail 0x343441
+void lsf_to_lpc(const float *lsf, float *filter, int order)
+{
+	float even[8], odd[8], sum[8], difference[8];
+	int half;
+	int i;
+
+	if (order % 2 == 0)
+	{
+		half = order / 2;
+		for (i = 0; i < half; i++)
+		{
+			even[i] = (float)cosine(lsf[2 * i] * 6.283185482f);
+			odd[i] = (float)cosine(lsf[2 * i + 1] * 6.283185482f);
+		}
+		lsf_expand_polynomial(even, sum, half);
+		lsf_expand_polynomial(odd, difference, half);
+		even[0] = sum[0] + 1.0f;
+		odd[0] = difference[0] - 1.0f;
+		for (i = 1; i < half; i++)
+		{
+			even[i] = sum[i - 1] + sum[i];
+			odd[i] = difference[i] - difference[i - 1];
+		}
+		for (i = 0; i < half; i++)
+		{
+			filter[i] = (odd[i] + even[i]) * 0.5f;
+			filter[order - 1 - i] = (even[i] - odd[i]) * 0.5f;
+		}
+	}
+}
+
+// The value of a polynomial, by Chebyshev's recurrence
+// @asm 0x34f788
+// @retail 0x34f788
+float chebyshev_value(float x, const float *polynomial, int order)
+{
+	__asm
+	{
+		mov ecx, order
+		sar ecx, 1
+		dec ecx
+		mov edx, polynomial
+		lea ebx, [edx + ecx*4]
+		fld dword ptr [ebx]
+		sub ebx, 4
+		fld1
+		fld x
+	next:
+		fld st(0)
+		fmul dword ptr [ebx]
+		sub ebx, 4
+		dec ecx
+		faddp st(3), st
+		fxch st(1)
+		fld x
+		fmul st, st(2)
+		fadd st, st(0)
+		fsubp st(1), st
+		fchs
+		jne next
+		faddp st(2), st
+		fstp st(0)
+	}
+}
+
+// From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; WMAV_UNEXPECTED for an
+// order that is neither 10 nor 16.
+// @retail 0x34f7c2
+int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
+{
+	float difference[8];
+	float sum[8];
+	float step, first, last, value;
+	float share, start, x, size_first, size_value, size_middle;
+	float *polynomial;
+	int steps, found, half;
+	int i;
+
+	if (order != 10 && order != 16)
+		return WMAV_UNEXPECTED;
+	steps = 200;
+	if (order == 16)
+		steps = 320;
+	sum[0] = filter[0] + filter[order - 1] - 1.0f;
+	difference[0] = filter[0] - filter[order - 1] + 1.0f;
+	i = 1;
+	half = order / 2;
+	for (; i < half; i++)
+	{
+		sum[i] = filter[order - 1 - i] + filter[i] - sum[i - 1];
+		difference[i] = filter[i] - filter[order - 1 - i] + difference[i - 1];
+	}
+	sum[half - 1] = sum[half - 1] * 0.5f;
+	difference[half - 1] = (float)(difference[half - 1] * 0.5f);
+	found = 0;
+	polynomial = sum;
+	share = 3.141592741f;
+	step = share / steps;
+	if (order == 10)
+	{
+		last = first = chebyshev_value(1.0f, polynomial, order);
+		for (i = 1; i < steps;)
+		{
+			__asm
+			{
+				mov eax, i
+				mov ecx, 20
+				mul ecx
+				lea ebx, g_cosines_10
+				lea esi, [ebx + eax]
+				mov edi, polynomial
+				fld dword ptr [esi]
+				fld dword ptr [esi + 4]
+				fmul dword ptr [edi]
+				mov eax, i
+				faddp st(1), st
+				fld dword ptr [esi + 8]
+				fmul dword ptr [edi + 4]
+				inc eax
+				faddp st(1), st
+				fld dword ptr [esi + 12]
+				fmul dword ptr [edi + 8]
+				mov i, eax
+				faddp st(1), st
+				fld dword ptr [esi + 16]
+				fmul dword ptr [edi + 12]
+				faddp st(1), st
+				fadd dword ptr [edi + 16]
+				fstp value
+			}
+			if (last * value > 0.0f)
+				first = value;
+			else
+			{
+				size_value = (float)fabs(value);
+				size_first = (float)fabs(first);
+				share = step * size_value / (size_first + size_value);
+				start = (i - 1) * step;
+				x = start - share;
+				last = chebyshev_value((float)cos(x), polynomial, 10);
+				if (fabs(last) > 0.00001f)
+				{
+					if (last * first > 0.0f)
+					{
+						first = last;
+						size_middle = (float)fabs(last);
+						x = start - ((size_value * share) / (size_middle + size_value));
+					}
+					else
+					{
+						value = last;
+						size_middle = (float)fabs(last);
+						x = (((step - share) * size_first) / (size_middle + size_first)) + (i - 2) * step;
+					}
+				}
+				lsf[found++] = (float)(x * 0.159154937f);
+				if (found >= 10)
+					break;
+				polynomial = polynomial == difference ? sum : difference;
+				__asm
+				{
+					mov eax, i
+					dec eax
+					mov ecx, 20
+					mul ecx
+					lea ebx, g_cosines_10
+					lea esi, [ebx + eax]
+					mov edi, polynomial
+					fld dword ptr [esi]
+					fld dword ptr [esi + 4]
+					fmul dword ptr [edi]
+					faddp st(1), st
+					fld dword ptr [esi + 8]
+					fmul dword ptr [edi + 4]
+					faddp st(1), st
+					fld dword ptr [esi + 12]
+					fmul dword ptr [edi + 8]
+					faddp st(1), st
+					fld dword ptr [esi + 16]
+					fmul dword ptr [edi + 12]
+					faddp st(1), st
+					fadd dword ptr [edi + 16]
+					fst last
+					fstp first
+				}
+			}
+		}
+	}
+	else
+	{
+		last = first = chebyshev_value(1.0f, polynomial, order);
+		for (i = 1; i < steps;)
+		{
+			__asm
+			{
+				mov eax, i
+				shl eax, 5
+				lea ebx, g_cosines_16
+				lea esi, [ebx + eax]
+				mov edi, polynomial
+				fld dword ptr [esi]
+				fld dword ptr [esi + 4]
+				fmul dword ptr [edi]
+				mov eax, i
+				faddp st(1), st
+				fld dword ptr [esi + 8]
+				fmul dword ptr [edi + 4]
+				inc eax
+				faddp st(1), st
+				fld dword ptr [esi + 12]
+				fmul dword ptr [edi + 8]
+				mov i, eax
+				faddp st(1), st
+				fld dword ptr [esi + 16]
+				fmul dword ptr [edi + 12]
+				faddp st(1), st
+				fld dword ptr [esi + 20]
+				fmul dword ptr [edi + 16]
+				faddp st(1), st
+				fld dword ptr [esi + 24]
+				fmul dword ptr [edi + 20]
+				faddp st(1), st
+				fld dword ptr [esi + 28]
+				fmul dword ptr [edi + 24]
+				faddp st(1), st
+				fadd dword ptr [edi + 28]
+				fstp value
+			}
+			if (last * value > 0.0f)
+				first = value;
+			else
+			{
+				size_value = (float)fabs(value);
+				size_first = (float)fabs(first);
+				share = step * size_value / (size_first + size_value);
+				start = (i - 1) * step;
+				x = start - share;
+				last = chebyshev_value((float)cos(x), polynomial, order);
+				if (fabs(last) > 0.00001f)
+				{
+					if (last * first > 0.0f)
+					{
+						first = last;
+						size_middle = (float)fabs(last);
+						x = start - ((size_value * share) / (size_middle + size_value));
+					}
+					else
+					{
+						value = last;
+						size_middle = (float)fabs(last);
+						x = (((step - share) * size_first) / (size_middle + size_first)) + (i - 2) * step;
+					}
+				}
+				lsf[found++] = (float)(x * 0.159154937f);
+				if (found >= order)
+					break;
+				polynomial = polynomial == difference ? sum : difference;
+				__asm
+				{
+					mov eax, i
+					dec eax
+					shl eax, 5
+					lea ebx, g_cosines_16
+					lea esi, [ebx + eax]
+					mov edi, polynomial
+					fld dword ptr [esi]
+					fld dword ptr [esi + 4]
+					fmul dword ptr [edi]
+					faddp st(1), st
+					fld dword ptr [esi + 8]
+					fmul dword ptr [edi + 4]
+					faddp st(1), st
+					fld dword ptr [esi + 12]
+					fmul dword ptr [edi + 8]
+					faddp st(1), st
+					fld dword ptr [esi + 16]
+					fmul dword ptr [edi + 12]
+					faddp st(1), st
+					fld dword ptr [esi + 20]
+					fmul dword ptr [edi + 16]
+					faddp st(1), st
+					fld dword ptr [esi + 24]
+					fmul dword ptr [edi + 20]
+					faddp st(1), st
+					fld dword ptr [esi + 28]
+					fmul dword ptr [edi + 24]
+					faddp st(1), st
+					fadd dword ptr [edi + 28]
+					fst last
+					fstp first
+				}
+			}
+		}
+	}
+	if (found < order)
+	{
+		for (i = 0; i < order; i++)
+			lsf[i] = previous[i];
+	}
+	else
+	{
+		for (i = 0; i < order; i++)
+			previous[i] = lsf[i];
+	}
+	return 0;
+}
+
+// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. WMAV_BAD_FORMAT for
+// an unknown sample rate, WMAV_FAIL if the format wants tables that do not exist, else the result of lsf_quantize.
+// @retail 0x343748
+HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
+{
+	word kind, order;
+
+	switch (encoder->samples_per_second)
+	{
+	case 8000:
+		kind = 0;
+		order = 10;
+		break;
+	case 11025:
+		kind = 1;
+		order = 10;
+		break;
+	case 16000:
+		kind = 0;
+		order = 16;
+		break;
+	case 22050:
+		kind = 1;
+		order = 16;
+		break;
+	default:
+		return WMAV_BAD_FORMAT;
+	}
+	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
+		return WMAV_FAIL;
+	return lsf_quantize((short)encoder->samples_per_second, encoder->order, encoder->lsf_widths, encoder->lsf_indices, encoder->superframe_frames,
+		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
+}
+
+// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. WMAV_BAD_FORMAT for an unknown
+// sample rate, WMAV_FAIL if the format wants tables that do not exist.
+// @retail 0x3437f1
+HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
+{
+	word kind, order;
+	int row;
+
+	switch (encoder->samples_per_second)
+	{
+	case 8000:
+		kind = 0;
+		order = 10;
+		row = 0;
+		break;
+	case 11025:
+		kind = 1;
+		order = 10;
+		row = 1;
+		break;
+	case 16000:
+		kind = 0;
+		order = 16;
+		row = 2;
+		break;
+	case 22050:
+		kind = 1;
+		order = 16;
+		row = 3;
+		break;
+	default:
+		return WMAV_BAD_FORMAT;
+	}
+	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
+		return WMAV_FAIL;
+	memcpy(encoder->last_quantized_lsf, g_lsf_means[row], encoder->order * sizeof(float));
+	return WMAV_OK;
+}

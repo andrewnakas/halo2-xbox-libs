@@ -1,0 +1,168 @@
+// Chat codec: a finer value of the pitch, from the correlation of the samples (pitch_refine_in_time) or from the peaks of the spectrum
+// and their distances (pitch_refine_in_spectrum).
+// @flags /O2 /QIf
+#include "chat_codec.h"
+
+double sqrt(double);
+
+#define MAX_PEAKS 100
+#define MIN(a, b) ((a) > (b) ? (b) : (a))
+
+// Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which the samples resemble themselves
+// most. `peak` gets how much, up to 1.
+// @retail 0x34a160
+float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
+{
+	float near_peak[3];         // before the peak, the last one, behind the peak
+	float x, width, best, value, result, energy;
+	int range, first, end, i, best_i, lag;
+
+	x = pitch * share;
+	ROUND(range, x)
+	if (range > 4)
+		range = 4;
+	width = (float)range;
+	x = pitch - width;
+	ROUND(first, x)
+	x = width + pitch;
+	ROUND(end, x)
+	if (first < 8)
+		first = 8;
+	if (end > 160)
+		end = 160;
+	best = -3.402823466e+38f;
+	best_i = 0;
+	near_peak[0] = near_peak[1] = near_peak[2] = 0.0f;
+	lag = first;
+	i = 0;
+	do
+	{
+		value = vector_dot_product(samples, samples + lag, count - lag);
+		if (value > best)
+		{
+			best = value;
+			best_i = i;
+			near_peak[0] = near_peak[1];
+		}
+		else if (best_i == i - 1)
+			near_peak[2] = value;
+		near_peak[1] = value;
+		i++;
+		lag++;
+	} while (lag <= end);
+	lag = best_i + first;
+	if (lag > first && lag < end)
+		result = lag + parabola_find_peak(near_peak[0], best, near_peak[2], peak);
+	else
+	{
+		result = (float)lag;
+		*peak = best;
+	}
+	energy = vector_dot_product(samples, samples, count - lag);
+	*peak = *peak / (float)sqrt(vector_dot_product(samples + lag, samples + lag, count - lag) * energy + 1e-06f);
+	return result;
+}
+
+// Tries pitches around the given one in two rounds, the second one finer. `error` gets the share of the peaks that the best one
+// explains. Returns 0.
+// @retail 0x3571e0
+short pitch_refine_in_spectrum(float pitch, const float *heights, const float *frequencies, int count, float *sum, float *refined,
+	float *error)
+{
+	int fixed[100];
+	const float *table;
+	int table_count;
+	float spacing, total, best, low, high, range, step;
+	int i;
+	unsigned int at;
+	float center;
+
+	for (i = 0; i < count; i++)
+		fixed[i] = round_to_int(frequencies[i] * 2048.0f + 0.001f);
+	pitch_get_table(&table, &table_count);
+	center = pitch;
+	at = table_find_nearest(center, table, table_count);
+	if (at >= 1)
+	{
+		spacing = table[at] - table[at - 1];
+		if (at < table_count - 1)
+			spacing = (table[at + 1] - table[at - 1]) * 0.5f;
+	}
+	else
+		spacing = table[at + 1] - table[at];
+	total = 1e-10f;
+	for (i = 0; i < count; i++)
+		total += heights[i];
+	best = 0.0f;
+	step = spacing * 0.375f;
+	range = spacing * 0.75f;
+	low = center - range;
+	if (low < PITCH_MINIMUM)
+		low = PITCH_MINIMUM;
+	high = center + range;
+	if (high > PITCH_MAXIMUM)
+		high = PITCH_MAXIMUM;
+	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
+	step = spacing * 0.125f;
+	range = spacing * 0.25f;
+	low = center - range;
+	if (low < PITCH_MINIMUM)
+		low = PITCH_MINIMUM;
+	high = center + range;
+	if (high > PITCH_MAXIMUM)
+		high = PITCH_MAXIMUM;
+	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
+	*sum = total;
+	best *= 0.5f;
+	*error = best / total;
+	*refined = center;
+	return 0;
+}
+
+// Copies the peaks and adds the distances between neighbours and next neighbours as if they were peaks, so that a missing
+// fundamental does no harm. Small ones are dropped if there are ten or more.
+// @retail 0x357440
+void peaks_add_differences(const float *heights, const float *frequencies, int count, float limit, float *out_heights,
+	float *out_frequencies,
+	int *out_count)
+{
+	int n = 0;
+	int last, i, k;
+
+	last = MIN(count, MAX_PEAKS);
+	for (i = 0; i < last; i++)
+	{
+		out_heights[n] = heights[i];
+		out_frequencies[n] = frequencies[i];
+		n++;
+	}
+	last = MIN(count - 1, MAX_PEAKS - n);
+	for (i = 0; i < last; i++)
+	{
+		out_heights[n] = heights[i] * heights[i + 1];
+		out_frequencies[n] = frequencies[i + 1] - frequencies[i];
+		n++;
+	}
+	last = MIN(count - 2, MAX_PEAKS - n);
+	for (i = 0; i < last; i++)
+	{
+		out_heights[n] = heights[i] * heights[i + 2];
+		out_frequencies[n] = frequencies[i + 2] - frequencies[i];
+		n++;
+	}
+	*out_count = n;
+	if (n >= 10)
+	{
+		k = 0;
+		for (i = 0; i < n; i++)
+		{
+			if (out_heights[i] > 0.05f)
+			{
+				out_heights[k] = out_heights[i];
+				out_frequencies[k] = out_frequencies[i];
+				k++;
+			}
+		}
+		*out_count = k;
+	}
+}
