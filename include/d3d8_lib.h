@@ -1226,7 +1226,9 @@ __forceinline dword release_reference(s_resource *resource)
 
 extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
 extern "C" void __stdcall XMemFreeDefault(void *block, dword attributes);
-void __stdcall function_0122c0(void *block, dword attributes);
+// @symbol _XMemFree@8 0x122c0
+// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
+void __stdcall XMemFree(void *block, dword attributes);
 dword __stdcall d3d_linear_format(dword format);
 dword __stdcall d3d_resource_type(const s_surface *resource);
 dword __stdcall d3d_tile_pitch(dword format, dword width);

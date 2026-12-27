@@ -6,8 +6,10 @@
 
 extern RTL_CRITICAL_SECTION g_mount_lock;
 extern dword g_mounted_units;         // one bit per mounted unit
-void *__stdcall function_012280(dword size, dword attributes);      // the game's: allocates memory, 0 if there is none
-void __stdcall function_0122c0(void *memory, dword attributes);     // the game's: frees it
+// @symbol ?XMemAlloc@@YGPAXKK@Z 0x12280
+void *__stdcall XMemAlloc(dword size, dword attributes);      // the game's: allocates memory, 0 if there is none
+// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
+void __stdcall XMemFree(void *memory, dword attributes);     // the game's: frees it
 long __stdcall memory_unit_mount(dword port, dword which, STRING *name);
 void __stdcall memory_unit_unmount(dword port, dword which);
 DEVICE_OBJECT *__stdcall unit_device(dword port, dword which);
@@ -50,7 +52,7 @@ dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword
 				status = STATUS_UNRECOGNIZED_VOLUME;
 			if (status >= 0)
 			{
-				byte *block = (byte *)function_012280(k_header_bytes, k_memory_attributes);
+				byte *block = (byte *)XMemAlloc(k_header_bytes, k_memory_attributes);
 				if (block != 0)
 				{
 					LARGE_INTEGER start;
@@ -66,7 +68,7 @@ dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword
 						else
 							status = STATUS_UNRECOGNIZED_VOLUME;
 					}
-					function_0122c0(block, k_memory_attributes);
+					XMemFree(block, k_memory_attributes);
 				}
 				else
 					status = STATUS_INSUFFICIENT_RESOURCES;

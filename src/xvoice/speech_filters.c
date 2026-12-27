@@ -89,6 +89,7 @@ void lpc_weight(float *out, const float *in, float weight, word order)
 // From the excitation to speech: the filter with poles, to[n] = from[n] - filter[0] * to[n - 1] - filter[1] * to[n - 2] ..; count is a
 // multiple of 4. SSE code for orders 10 and 16. `load`: the history, newest value first, is written in front of `to`, where there must be
 // room for `order` values; without it they stand there already. `save`: the end goes to the history.
+// @asm 0x342966
 // @retail 0x342966
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save)
 {
@@ -441,6 +442,7 @@ done:
 // From speech to what the prediction leaves: the filter with zeros, to[n] = from[n] + filter[0] * from[n - 1] + filter[1] * from[n - 2] ..;
 // `to` may be `from`. The history, newest value first, is read and written. SSE code for orders 10 and 16, count must then be a multiple of
 // 4. Returns 0.
+// @asm 0x342d86
 // @retail 0x342d86
 int prediction_filter(float *to, const float *from, const float *filter, float *history, word count, word order)
 {

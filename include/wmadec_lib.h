@@ -89,8 +89,12 @@ dword __stdcall WaitForSingleObject(void *handle, dword time);
 int __stdcall SwitchToThread(void);
 int __stdcall SetEvent(void *event);
 void __stdcall Sleep(dword time);                             // ms
-void *__stdcall function_012280(dword size, dword tag);     // allocates
-void __stdcall function_0122c0(void *memory, dword tag);    // frees
+// @symbol _XMemAlloc@8 0x12280
+// @symbol ?XMemAlloc@@YGPAXKK@Z 0x12280
+void *__stdcall XMemAlloc(dword size, dword tag);           // both are the game's
+// @symbol _XMemFree@8 0x122c0
+// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
+void __stdcall XMemFree(void *memory, dword tag);
 
 // ---- the parser of the file. Its functions return one of these
 

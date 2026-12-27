@@ -47,6 +47,7 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | --- | --- |
 | `// @retail 0x40e92b` | the function below is the one at this address of the retail executable |
 | `// @symbol ??1c_stream@@UAE@XZ 0x3a1234` | the same for what has no plain name: constructors, destructors, operators, tables of virtual functions |
+| `// @asm 0x342966` | this function was hand-written assembly in retail too (with `intel` behind it: made by another compiler) |
 | `// @flags /O1 /Oi` | compiler options of this file |
 | `// 0x14` behind a member | its byte offset; `tools/layout.py check` compares it with the compiler's |
 

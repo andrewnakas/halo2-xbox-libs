@@ -28,8 +28,10 @@ struct s_wait { long seconds; long microseconds; };
 CHECK_SIZE(s_wait, 0x8);
 #pragma pack(pop)
 
-void *__stdcall function_012280(dword size, dword tag);        // of the title: these two give and take back all memory of the library
-void __stdcall function_0122c0(void *memory, dword tag);
+// @symbol ?XMemAlloc@@YGPAXKK@Z 0x12280
+void *__stdcall XMemAlloc(dword size, dword tag);        // of the title: these two give and take back all memory of the library
+// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
+void __stdcall XMemFree(void *memory, dword tag);
 long __stdcall ioctlsocket(long socket, long command, dword *argument);
 long __stdcall select(long, s_socket_set *read, s_socket_set *write, s_socket_set *failed, const s_wait *wait);
 long __stdcall WSAGetOverlappedResult(long socket, s_overlapped *, dword *done, long wait, dword *flags);
@@ -66,7 +68,7 @@ __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, 
 // @retail 0x3c205d
 void *__stdcall online_allocate(dword size, dword tag)
 {
-	return function_012280(size, tag | k_tag_online);
+	return XMemAlloc(size, tag | k_tag_online);
 }
 
 // Gives such memory back. Tag 0 = the caller does not know it. Nothing happens for address 0.
@@ -74,7 +76,7 @@ void *__stdcall online_allocate(dword size, dword tag)
 void __stdcall online_free(void *memory, dword tag)
 {
 	if (memory != 0)
-		function_0122c0(memory, tag != 0 ? tag | k_tag_online : k_tag_online | k_tag_unknown);
+		XMemFree(memory, tag != 0 ? tag | k_tag_online : k_tag_online | k_tag_unknown);
 }
 
 // Looks whether the transfer is done: 0 while it runs, k_online_done, or the error of the system.

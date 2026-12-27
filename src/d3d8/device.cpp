@@ -246,7 +246,7 @@ void s_device::close()
 	if (device->push_start != 0)
 		XMemFreeDefault(device->push_start, k_physical_memory_freed);
 	if (device->segments != 0)
-		function_0122c0(device->segments, k_header_memory_freed);
+		XMemFree(device->segments, k_header_memory_freed);
 	if (device->indices != 0)
 		release_internal_reference(device->indices);
 	for (dword i = 0; i < 4; i++)

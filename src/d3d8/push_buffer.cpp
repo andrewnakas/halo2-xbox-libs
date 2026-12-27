@@ -801,7 +801,7 @@ void __stdcall d3d_destroy_resource(s_resource *resource)
 release:
 	XMemFreeDefault((void *)block, k_physical_memory_freed);
 header:
-	function_0122c0(resource, k_header_memory_freed);
+	XMemFree(resource, k_header_memory_freed);
 }
 
 // Gives back one of the device's own references; the resource is destroyed if the title has none either.

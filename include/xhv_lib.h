@@ -231,8 +231,12 @@ DWORD __stdcall input_get_devices(s_device_type *, DWORD *, DWORD *);
 HRESULT __stdcall headset_open(s_device_type *, DWORD port, DWORD packet_count, s_wave_format *,
 	void (__stdcall *callback)(void *stream_context, void *packet_context, DWORD status), void *context, c_media_object **out);
 // memory
-void *__stdcall function_012280(DWORD size, DWORD attributes);
-void __stdcall function_0122c0(void *, DWORD attributes);
+// @symbol _XMemAlloc@8 0x12280
+// @symbol ?XMemAlloc@@YGPAXKK@Z 0x12280
+void *__stdcall XMemAlloc(DWORD size, DWORD attributes);
+// @symbol _XMemFree@8 0x122c0
+// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
+void __stdcall XMemFree(void *, DWORD attributes);
 
 struct s_chat_codec;
 struct s_chat_codec_io       // 0x18 bytes

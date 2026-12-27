@@ -190,8 +190,8 @@ struct c_audio_file               // 0xcc bytes
 
 	c_audio_file();
 	~c_audio_file();
-	void *operator new(unsigned int size) { return function_012280(size, _object_memory); }
-	void operator delete(void *memory) { function_0122c0(memory, k_object_memory_freed); }
+	void *operator new(unsigned int size) { return XMemAlloc(size, _object_memory); }
+	void operator delete(void *memory) { XMemFree(memory, k_object_memory_freed); }
 
 	virtual long __stdcall add_reference();
 	virtual long __stdcall release();
@@ -536,9 +536,9 @@ c_audio_file::~c_audio_file()
 	if (stream)
 		asf_close(&stream);
 	if (buffer)
-		function_0122c0(buffer, k_buffer_memory);
+		XMemFree(buffer, k_buffer_memory);
 	if (field_3c)
-		function_0122c0(field_3c, k_other_memory);
+		XMemFree(field_3c, k_other_memory);
 	if (file != k_invalid_handle && !keep_file)
 		CloseHandle(file);
 	if (stop_event)

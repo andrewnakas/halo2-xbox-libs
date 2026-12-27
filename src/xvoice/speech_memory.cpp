@@ -9,15 +9,17 @@
 extern "C"
 {
 	void *memset(void *, int, unsigned int);
-	void *__stdcall function_012280(unsigned int size, dword tag);
-	void __stdcall function_0122c0(void *block, dword tag);
+	// @symbol _XMemAlloc@8 0x12280
+	void *__stdcall XMemAlloc(unsigned int size, dword tag);
+	// @symbol _XMemFree@8 0x122c0
+	void __stdcall XMemFree(void *block, dword tag);
 }
 
 // Allocates memory, all zero, with a tag of the voice library; null if there is none.
 // @retail 0x33e0eb
 void *__stdcall speech_allocate_tagged(unsigned int size, unsigned long tag)
 {
-	void *result = function_012280(size, tag | k_voice_library_tag);
+	void *result = XMemAlloc(size, tag | k_voice_library_tag);
 
 	if (result != 0)
 		memset(result, 0, size);
@@ -29,7 +31,7 @@ void *__stdcall speech_allocate_tagged(unsigned int size, unsigned long tag)
 void __stdcall speech_free_tagged(void *block, unsigned long tag)
 {
 	if (block != 0)
-		function_0122c0(block, tag ? tag | k_voice_library_tag : k_voice_library_no_tag);
+		XMemFree(block, tag ? tag | k_voice_library_tag : k_voice_library_no_tag);
 }
 
 // Allocates memory for the codec, all zero; null if there is none.

@@ -134,6 +134,7 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 }
 
 // The value of a polynomial at the cosine `x`, by Chebyshev's recurrence.
+// @asm 0x34f788
 // @retail 0x34f788
 float chebyshev_value(float x, const float *polynomial, int order)
 {

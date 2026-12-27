@@ -7,7 +7,7 @@
 // @retail 0x33463f
 void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 {
-	void *p = function_012280(size, tag | 0x218a0000);
+	void *p = XMemAlloc(size, tag | 0x218a0000);
 	if (p)
 		memset(p, 0, size);
 	return p;
@@ -18,7 +18,7 @@ void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 void __stdcall voice_engine_free(void *p, DWORD tag)
 {
 	if (p)
-		function_0122c0(p, tag ? tag | 0x218a0000 : 0x218a2000);
+		XMemFree(p, tag ? tag | 0x218a0000 : 0x218a2000);
 }
 
 // Does nothing.
