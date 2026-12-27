@@ -196,7 +196,7 @@ enum                              // c_stack::flags: how far the start and the s
 #define MSG_PARTIAL            0x8000
 #define FD_SETSIZE             64
 #define INADDR_NONE            0xffffffff      // inet_addr: this is no address
-enum { k_option_plain = 0x4001 };     // ours: the socket may talk to anybody without protection. Only the online library can set it
+enum { k_option_plain = 0x4001 };     // ours: the socket may talk to anybody without protection. The value has to be the online library's object
 
 enum                              // protocols in the IP header
 {

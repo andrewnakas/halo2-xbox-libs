@@ -167,7 +167,7 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 			goto failed;
 		}
 		if (address->flags & k_request_socket_option)
-			setsockopt(socket, SOL_SOCKET, k_socket_option_4001, this, 4);
+			setsockopt(socket, SOL_SOCKET, k_option_plain, this, 4);
 		if (shared_socket != 0)
 			*shared_socket = socket;
 	}

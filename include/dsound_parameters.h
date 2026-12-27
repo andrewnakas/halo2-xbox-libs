@@ -308,7 +308,9 @@ CHECK_SIZE(s_position_event, 0x8);
 #define k_dsbpn_offsetstop 0xffffffff           // signals when the buffer stops (public name of DirectSound)
 
 // ---- what the title can set of a voice. The numbers of oscillators, envelopes and filters are packed into registers, each into a
-// ---- field of 2 to 16 bits (see c_hardware_voice): higher bits are lost. Nothing here shows their units
+// ---- field of 2 to 16 bits (see c_hardware_voice): higher bits are lost. Their units show in the game: a delay counts in 1/1500 s,
+// ---- the speed of an oscillator is 43.69 for each hertz, and the attack and the release of an envelope count in blocks of 512
+// ---- samples at 48 kHz, 1/93.75 s
 
 // One of the two oscillators (LFO), which move a voice up and down slowly and regularly. The first can move the pitch, the filter
 // and the volume, the second only the pitch.
@@ -340,8 +342,9 @@ struct s_envelope
 };
 CHECK_SIZE(s_envelope, 0x28);
 
-// The low 16 bits of each coefficient count. For a voice with a result of the 3-D sound the last two are not used.
-struct s_filter { dword mode; dword kind; dword coefficients[4]; };
+// quality: how narrow the filter is, 0 to 7; the game computes it so. The low 16 bits of each coefficient count. For a voice with a
+// result of the 3-D sound the last two are not used.
+struct s_filter { dword mode; dword quality; dword coefficients[4]; };
 CHECK_SIZE(s_filter, 0x18);
 #define k_filter_off        0                   // s_filter::mode; other numbers than these two come from the title
 #define k_filter_for_reverb 3                   // what the library sets for the first 64 processor voices in place of k_filter_off

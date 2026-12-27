@@ -278,7 +278,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		task->result = k_online_unexpected;
 		goto done;
 	}
-	setsockopt(task->socket, SOL_SOCKET, k_socket_option_4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, k_option_plain, this, 4);
 	if (FAILED(friends_init()))
 	{
 		result = k_online_no_memory;
@@ -417,7 +417,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		result = k_online_unexpected;
 		goto done;
 	}
-	setsockopt(task->socket, SOL_SOCKET, k_socket_option_4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, k_option_plain, this, 4);
 	if (FAILED(friends_change_players((long)users, task->users, task->event, (s_leave_task **)&task->presence_task)))
 	{
 		result = k_online_no_memory;

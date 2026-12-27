@@ -678,7 +678,7 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define k_http_ok            200
 #define k_http_bad_request   400         // the first status that is an error
 #define k_port_online        3074
-#define k_socket_option_4001 0x4001      // the network takes it only from this library, which shows the client as the value
+#define k_option_plain       0x4001      // the socket may talk without protection; the network wants the client as the value (see xnet.h)
 #define k_port_kerberos      0x5800      // 88 in network order
 #define k_request_timeout    30000       // ms
 #define k_long_timeout       60000       // ms: for files and for names

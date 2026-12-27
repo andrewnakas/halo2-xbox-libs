@@ -193,7 +193,7 @@ HRESULT c_client::web_request_connect(s_web_request *request)
 	if (socket == INVALID_SOCKET)
 		return HRESULT_FROM_WIN32(GetLastError());
 	if (request->flags & k_request_socket_option)
-		setsockopt(socket, SOL_SOCKET, k_socket_option_4001, this, 4);    // the client itself is the value
+		setsockopt(socket, SOL_SOCKET, k_option_plain, this, 4);    // the client itself is the value
 	socket_connect_init(socket, request->event, connection);
 	return socket_connect_start(&address, connection);
 }
