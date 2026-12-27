@@ -1,35 +1,16 @@
 // Online library: the search for a home gateway: answers to the multicast search,
 // reading its description and its replies (a small XML reader), and the text that asks it to forward a port.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	unsigned int strlen(const char *);
 	int strcmp(const char *, const char *);
-	// @symbol _strchr 0x3219f0
-	char *__cdecl strchr(const char *, int);
 	char *__cdecl strtok(char *, const char *);
-	char *__cdecl strncpy(char *, const char *, unsigned int);
-	int __cdecl _stricmp(const char *, const char *);
-	int __cdecl _strnicmp(const char *, const char *, unsigned int);
-	unsigned short __cdecl _byteswap_ushort(unsigned short);
-	char *__stdcall lstrcpynA(char *, const char *, int);
 }
 #pragma intrinsic(_byteswap_ushort)
 
-struct c_client;
-
 #pragma pack(push, 4)
-struct s_socket_address { word family; word port; dword address; byte unknown_08[8]; };
-struct s_network_address { byte unknown_00[10]; byte ethernet[6]; byte unknown_10[0x14]; };   // of this console
-struct s_network_status { dword unknown_00; byte address[4]; /* of this console */ byte unknown_08[0x34]; };
-struct s_sha { dword state[0x74 / 4]; };
-struct s_buffer { dword length; const char *data; };
-struct s_overlapped { dword unknown_00[4]; void *event; };
-struct s_timer { dword unknown_00[5]; };
 
 #define HEADER_COUNT 22
 struct s_headers                  // the fields of an answer, in the order of the table of their names
@@ -71,74 +52,8 @@ struct s_answer                   // 0x20c bytes: what the text says
 	HRESULT result;               // 0x208
 };
 
-struct s_gateway                  // 0x38f4 bytes: the task that opens a port of the gateway
-{
-	void *run;
-	void *cleanup;
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	dword state;                  // 0x10
-	long tries;                   // 0x14: searches without an answer; later ports that were taken
-	dword started;                // 0x18
-	dword deadline;               // 0x1c
-	s_timer timer;                // 0x20
-	long socket;                  // 0x34
-	dword address;                // 0x38: of the gateway
-	word port;                    // 0x3c: of this console
-	word outer_port;              // 0x3e: the port that the gateway is asked for
-	word description_port;        // 0x40: where the description is
-	word control_port;            // 0x42: where the requests go
-	s_overlapped overlapped;      // 0x44
-	s_buffer data;                // 0x58
-	byte receive[0x38];           // 0x60
-	byte request[0x150];          // 0x98
-	long is_ppp;                  // 0x1e8: the service is WANPPPConnection, else WANIPConnection
-	char description_path[0x80];  // 0x1ec
-	char control_path[0x80];      // 0x26c
-	dword body_size;              // 0x2ec: of the request that is sent
-	char body[0x600];             // 0x2f0
-	long received;                // 0x8f0: bytes in the buffer
-	char buffer[0x3000];          // 0x8f4
-};
-
-struct s_logon { byte unknown_00[0x50]; s_gateway *gateway; };
-
-struct c_client
-{
-	byte unknown_00[0xc4];
-	s_logon *current;             // 0xc4
-
-	HRESULT gateway_get_port(s_gateway *task, word *port);
-	void gateway_take_service(s_search *search, s_answer *answer, s_element *elements, long *complete);
-	void gateway_split_attributes(char *text, char **names, char **values, dword most, dword *count);
-	char *gateway_skip_prefix(char *name, s_element *elements, s_element *element, dword count);
-	long gateway_name_is(char *name, const char *wanted, s_element *elements, s_element *element, dword count);
-	HRESULT gateway_split_url(char *url, const dword *address, word port, s_socket_address *out, char **path);
-	HRESULT gateway_send_search(s_gateway *task);
-	HRESULT gateway_read_search_answer(s_gateway *task);
-	void gateway_write_request(s_gateway *task, word port);
-	void gateway_close(s_gateway *task);
-	void gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *complete);
-	void gateway_read_xml(char *text, s_search *search, s_answer *answer);
-	void gateway_choose_port(s_gateway *task);
-	HRESULT gateway_read_description(s_gateway *task);
-	HRESULT gateway_read_reply(s_gateway *task, dword status);
-
-	void web_request_shut_down(void *request);
-	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
-};
 #pragma pack(pop)
 
-void __stdcall function_2d6f84(s_sha *sha, void *hash);
-void __stdcall function_2d6f8a(s_sha *sha, const void *data, dword size);
-void __stdcall function_2d6f90(s_sha *sha);
-dword __stdcall function_3314b0();
-long __cdecl function_32173b(const char *);
-int __cdecl online_print(char *out, dword size, const char *format, ...);
-void __stdcall function_3cd0b5(s_network_status *);
-dword __stdcall function_3cd17d(s_network_address *);
-long __stdcall function_3cd193(long socket);
-long __stdcall function_3cd263(long socket, s_buffer *, long count, dword *sent, long, const s_socket_address *, long, s_overlapped *, long);
 dword __stdcall function_3ce01e(const char *);
 
 extern const char *const g_online_gateway_header_names[22];
@@ -507,8 +422,8 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	task->overlapped.event = task->event;
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
-	buffer.length = task->body_size;
-	buffer.data = text;
+	buffer.size = task->body_size;
+	buffer.data = (byte *)text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
 		result = GATEWAY_NO_NETWORK;
@@ -516,8 +431,8 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	}
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANPPPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
-	buffer.length = task->body_size;
-	buffer.data = text;
+	buffer.size = task->body_size;
+	buffer.data = (byte *)text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
 		result = GATEWAY_NO_NETWORK;
@@ -541,7 +456,7 @@ HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 	char *path;
 	s_headers headers;
 	s_socket_address address;
-	if (task->received >= (long)sizeof(task->buffer))
+	if ((long)task->received >= (long)sizeof(task->buffer))
 		return GATEWAY_BAD_ANSWER;
 	text[task->received] = 0;
 	token = strtok(text, " \t\n");
@@ -614,7 +529,7 @@ void c_client::gateway_close(s_gateway *task)
 	function_3cf990(&task->timer, 0, NEVER);
 	if (task->socket != INVALID_SOCKET)
 		function_3cd193(task->socket);
-	web_request_shut_down(task->request);
+	web_request_shut_down(&task->request);
 }
 
 // End of the reply to the request for a port: success, port taken (UPnP error 718), or failure.

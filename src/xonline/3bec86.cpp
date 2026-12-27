@@ -3,18 +3,11 @@
 // the rest a signature. A cache object reads and writes its file with asynchronous transfers; a task per operation drives them.
 // @flags /O1 /Oi
 // @symbol _memmove 0x320890
-#include "xl.h"
+#include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	int memcmp(const void *, const void *, unsigned int);
-	dword __stdcall GetLastError();
-	void __stdcall SetLastError(dword);
-	int __stdcall CloseHandle(void *);
 	dword __stdcall GetFileSize(void *, dword *);
 }
 
@@ -54,8 +47,6 @@ extern "C"
 #define TAG_TASK 0x8011
 #define TAG_CACHE 0x8012
 
-union s_large { struct { dword low; long high; }; int64 value; };
-
 struct s_cache_kind               // what the files of one kind look like
 {
 	word entries;
@@ -74,23 +65,6 @@ struct s_cache_head               // at the start of the first block
 	dword data_size;              // 0x10
 	dword next_age;               // 0x14
 };
-
-struct s_transfer                 // an asynchronous read or write
-{
-	byte unknown_00[0x34];
-};
-
-struct s_query                    // a search: what is wanted and what was found
-{
-	long found;
-	long pending;                 // 0x4: the data are not in memory and have to be read from the file
-	void *key;                    // 0x8: after a search the whole key of the entry
-	dword data_size;              // 0xc
-	byte *data;                   // 0x10
-};
-
-struct __single_inheritance c_client;
-struct c_cache_task;
 
 struct c_range                    // 0x18 bytes: a piece of the content of a file
 {
@@ -237,52 +211,7 @@ struct c_cache                    // 0x8c8 bytes
 	__forceinline HRESULT read_head(s_transfer *transfer);
 };
 
-struct c_client
-{
-	byte unknown_0000[0x1c];
-	char domain[8];               // 0x1c: four letters and a zero
-	byte unknown_0024[0x1870 - 0x24];
-	c_cache *caches[13];          // 0x1870: the open file of each kind
-
-	// the title domain GSRV has cache files of its own
-	const char *suffix() const { return *(const dword *)domain == 'VRSG' ? domain : ""; }
-
-	HRESULT cache_set_compare(c_cache *cache, long (__stdcall *compare)(const void *, const void *));
-	c_cache_task *cache_get_open_task(c_cache *cache);
-	HRESULT cache_delete(dword kind);
-	HRESULT cache_close(c_cache *cache);
-	void cache_task_free(c_cache_task *task);
-	HRESULT cache_save(c_cache *cache, c_cache_task *task);
-	HRESULT cache_find(c_cache *cache, s_query *query);
-	HRESULT cache_find_next(c_cache *cache, s_query *query);
-	HRESULT cache_remove(c_cache *cache, s_query *query);
-	HRESULT cache_save_and_close(c_cache *cache, c_cache_task *task);
-	HRESULT cache_read(c_cache *cache, c_cache_task *task, s_query *query);
-	HRESULT cache_write_latest(c_cache *cache, c_cache_task *task, void *key, void *data);
-	HRESULT cache_write_key(c_cache *cache, c_cache_task *task, void *key);
-	HRESULT cache_task_run(c_cache_task *task);
-	HRESULT cache_write_data(c_cache *cache, c_cache_task *task, void *data);
-	HRESULT cache_open(dword kind, long (__stdcall *compare)(const void *, const void *), void *event, long pooled, c_cache **out, c_cache_task **task);
-	HRESULT cache_store(c_cache *cache, c_cache_task *task, void *key, void *data, long save);
-
-	void task_init(void *task);
-	HRESULT task_continue(void *task);
-	void *memory_allocate(dword size, dword tag);
-	void *memory_allocate_cleared(dword size, dword tag);
-	void memory_free(void *, dword tag);
-	void *heap_allocate(dword size, dword tag);
-	void *heap_allocate_cleared(dword size, dword tag);
-	void heap_free(void *);
-	HRESULT file_transfer_start(s_transfer *transfer, long read);
-	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
-	HRESULT file_set_size(void *file, dword size);
-	__forceinline HRESULT write(s_transfer *transfer);
-};
-
-void __stdcall function_2d61cb(void *event);
 void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
-int __cdecl online_print(char *out, dword size, const char *format, ...);
 extern const s_cache_kind g_online_cache_kinds[13];
 
 inline s_large at_position(dword low)
@@ -648,7 +577,7 @@ dword c_cache::read_size(s_query *query, long rest)
 HRESULT c_cache::unpack_data(s_query *query)
 {
 	c_range place(range);
-	byte *out = query->data;
+	byte *out = (byte *)query->data;
 	HRESULT result = 0;
 	byte first, last;
 	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
@@ -693,7 +622,7 @@ HRESULT c_cache::check_signatures(s_query *query, long rest)
 		if (rest == 0)
 		{
 			place.keep_blocks(query->data_size / BLOCK);
-			data = query->data;
+			data = (byte *)query->data;
 		}
 		else
 			place.skip_blocks(query->data_size / BLOCK);
@@ -1245,7 +1174,7 @@ HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 	dword count = range.last_block - range.first_block;
 	if (count >= 4)
 	{
-		data = query->data;
+		data = (byte *)query->data;
 		count = query->data_size / BLOCK;
 	}
 	else

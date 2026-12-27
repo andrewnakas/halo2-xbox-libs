@@ -1,46 +1,21 @@
 // Online library: the run-time part of the ASN.1 (BER) coder behind the logon messages: memory from a fixed arena, the encoder and
 // decoder objects, tags and lengths, and the reading and writing of numbers, strings, bit strings and times.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_asn1.h"
 // @symbol _memmove 0x320890
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	unsigned int strlen(const char *);
-	char *strcpy(char *, const char *);
 	int __cdecl sprintf(char *, const char *, ...);
 }
-
-// results, with the names of the public msasn1.h: 0 is good, above 0 a warning, below 0 an error
-#define ASN1_WRN_NOEOD           0x3ea        // 1002: the message ends before the data do
-#define ASN1_ERR_EOD             0xfffffc16   // -1002: the data end too early
-#define ASN1_ERR_CORRUPT         0xfffffc15   // -1003
-#define ASN1_ERR_LARGE           0xfffffc14   // -1004: a value, the message or its depth is too large
-#define ASN1_ERR_MEMORY          0xfffffc12   // -1006
-#define ASN1_ERR_OVERFLOW        0xfffffc11   // -1007: the buffer of the caller is full
-#define ASN1_ERR_BADPDU          0xfffffc10   // -1008: no such type, or it cannot be coded this way
-#define ASN1_ERR_BADARGS         0xfffffc0f   // -1009
-#define ASN1_ERR_BADTAG          0xfffffc0d   // -1011
-#define ASN1_ERR_RULE            0xfffffc0b   // -1013: rules that are not supported
 
 // rules of coding
 #define RULES_PACKED 3                        // 1 aligned, 2 unaligned
 #define RULES_TAGGED 0x700                    // 0x100 BER, 0x200 CER, 0x400 DER
 #define RULES_CER    0x200                    // structures have no length, two zeros end them
 
-// what to do with the buffer
-#define CODER_APPEND     1
-#define CODER_FROM_START 4
-#define CODER_SET_BUFFER 8                    // the buffer is the caller's
-#define CODER_OWN_BUFFER 0x10                 // the coder makes it
-
 // tags: the class in the top bits, the number in the low ones
 #define TAG_CONSTRUCTED      0x20000000       // the contents are values with tags of their own
-#define TAG_BIT_STRING       3
-#define TAG_OCTET_STRING     4
 #define TAG_BYTE_CONSTRUCTED 0x20             // the same bit in the first byte of a tag
 #define TAG_BYTE_LONG        0x1f             // the number follows in more bytes, 7 bits each
 
@@ -48,80 +23,10 @@ extern "C"
 #define PART_DEPTH 2                          // a string and its parts, but no parts of parts
 #define TOO_DEEP   (-1)
 
-struct s_bytes { dword length; byte *data; };
-struct s_bits { dword length; byte *data; };                     // length in bits
-struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes; offset in minutes
-
-struct s_arena                    // memory for one message
-{
-	byte *start;
-	byte *end;                    // 0x4
-	byte *next;                   // 0x8
-};
-
-struct s_encoder;
-struct s_decoder;
 typedef long (__stdcall *write_type)(s_encoder *, const void *value);
 typedef long (__stdcall *write_tagged)(s_encoder *, dword tag, const void *value);
 typedef long (__stdcall *read_type)(s_decoder *, void *value);
 typedef long (__stdcall *read_tagged)(s_decoder *, dword tag, void *value);
-typedef void (__stdcall *release_type)(void *value);
-
-struct s_asn_module              // describes the messages: for each type its functions and its size
-{
-	dword name;
-	dword rules;                  // 0x4: RULES_..
-	dword flags;                  // 0x8: new coders begin with them
-	dword count;                  // 0xc: of the types
-	const release_type *release;  // 0x10
-	const dword *sizes;           // 0x14
-	const void *const *write;     // 0x18
-	const void *const *read;      // 0x1c
-};
-
-struct s_encoder                  // 0x3c bytes
-{
-	s_arena *arena;
-	dword magic;                  // 0x4: "ENCD"
-	dword unknown_8;
-	s_asn_module *module;         // 0xc
-	byte *buffer;                 // 0x10
-	dword size;                   // 0x14
-	dword length;                 // 0x18: used of the buffer, set at the end
-	long error;                   // 0x1c: ASN1_..
-	dword bit;                    // 0x20: used of the current byte, for the packed rules
-	byte *at;                     // 0x24
-	dword reserved;               // 0x28: bytes left free at the start of the buffer
-	dword rules;                  // 0x2c
-	dword flags;                  // 0x30: CODER_..
-	s_encoder *parent;            // 0x34: itself if there is none
-	s_encoder *child;             // 0x38
-};
-
-struct s_decoder                  // 0x54 bytes
-{
-	s_arena *arena;
-	dword magic;                  // 0x4: "DECD"
-	dword unknown_8;
-	s_asn_module *module;         // 0xc
-	byte *buffer;                 // 0x10
-	dword size;                   // 0x14
-	dword length;                 // 0x18: used of the buffer, set at the end
-	long error;                   // 0x1c: ASN1_..
-	dword bit;                    // 0x20: used of the current byte, for the packed rules
-	byte *at;                     // 0x24
-	dword rules;                  // 0x28
-	dword flags;                  // 0x2c
-	s_decoder *parent;            // 0x30: itself if there is none
-	s_decoder *child;             // 0x34
-	dword depth;                  // 0x38
-	long fixed;                   // 0x3c: values go to memory of the caller
-	void *fixed_memory;           // 0x40
-	dword fixed_size;             // 0x44
-	byte *fixed_next;             // 0x48
-	dword fixed_left;             // 0x4c
-	dword total;                  // 0x50: memory that the message has taken
-};
 
 extern const dword g_asn1_largest_depth, g_asn1_largest_message;                      // how deep decoders may stand in each other, and the largest message
 extern const byte g_asn1_first_bits[], g_asn1_first_bits_2[], g_asn1_last_bits[];   // the first n bits of a byte (twice), the last n bits
@@ -414,7 +319,7 @@ long __stdcall asn1_parse_digits(const char *text, dword count)
 
 // A time as text, YYYYMMDDhhmmss, with a fraction if there is one, then Z or the offset from UTC.
 // @retail 0x3ca3b5
-long __stdcall asn1_time_to_text(char *text, const s_time *time)
+long __stdcall asn1_time_to_text(char *text, const s_asn1_time *time)
 {
 	if (text != 0 && time != 0)
 	{
@@ -469,7 +374,7 @@ static dword __stdcall asn1_parse_fraction(const char *text, dword scale, const 
 
 // Reads a time from its text. Minutes and seconds may be missing, and the last part may have a fraction.
 // @retail 0x3ca529
-long __stdcall asn1_text_to_time(s_time *time, const char *text)
+long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 {
 	if (time != 0 && text != 0)
 	{
@@ -1574,8 +1479,6 @@ long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 	return 0;
 }
 
-long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth);
-
 __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
 {
 	long constructed, open;
@@ -1811,7 +1714,7 @@ bad_type:
 
 // Reads a time.
 // @retail 0x3cbd6c
-long __stdcall asn1_read_time(s_decoder *decoder, dword tag, s_time *value)
+long __stdcall asn1_read_time(s_decoder *decoder, dword tag, s_asn1_time *value)
 {
 	char *text = 0;
 	if (asn1_read_string(decoder, tag, &text))
@@ -1893,7 +1796,7 @@ long __stdcall asn1_write_bits(s_encoder *encoder, dword tag, dword length, cons
 
 // Writes a time.
 // @retail 0x3cbf40
-long __stdcall asn1_write_time(s_encoder *encoder, dword tag, const s_time *value)
+long __stdcall asn1_write_time(s_encoder *encoder, dword tag, const s_asn1_time *value)
 {
 	char text[32];
 	text[0] = 0;

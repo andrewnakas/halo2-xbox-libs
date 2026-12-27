@@ -1,7 +1,7 @@
 // Online library: messages between users. Reading one attribute of a message that has arrived (a value, or a file that has to be
 // downloaded), and writing a message: creating it, freeing it, setting an attribute.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 
 #define ONLINE_WRONG_SIZE            0x80150001 // a buffer, a list or an answer is too small
 #define ONLINE_NOT_STARTED           0x80150005 // there is no client
@@ -46,87 +46,10 @@
 #define TAG_DRAFT                    0x93       // tag of memory
 #define CP_UTF8                      0xfde9
 
-typedef unsigned short wchar;
-
-extern "C"
-{
-	void *memcpy(void *, const void *, unsigned int);
-	unsigned int __cdecl wcslen(const wchar *);
-	char *strncpy(char *, const char *, unsigned int);
-	int __stdcall MultiByteToWideChar(dword, dword, const char *, int, wchar *, int);
-	int __stdcall WideCharToMultiByte(dword, dword, const wchar *, int, char *, int, const char *, long *);
-}
-
 #pragma pack(push, 1)
-struct s_attribute { byte id; byte type; word offset; };       // the offset is the value itself for small types
 
-struct s_message_reply            // the reply with one message
-{
-	byte unknown_00[0x46];
-	word message_size;            // 0x46: of the attributes
-	byte unknown_48[0x10];
-	word count;                   // 0x58
-	word used;                    // bytes behind the attributes
-	s_attribute attributes[1];    // 0x5c, then the data they refer to
-};
 
-// an attached file as the message describes it
-struct s_named_file { dword size; byte flags; byte unknown_05[7]; char name[1]; };
-
-// the same without the name
-struct s_attached_file { dword size; dword flags; dword name_length; };
-
-struct s_upload                   // 0x10c bytes: a file sent with an attribute
-{
-	dword task;                   // the upload
-	word attribute;               // 0x4: the place of the attribute
-	word unknown_06;
-	union
-	{
-		char path[0x104];
-		const void *data;
-	};
-};
-
-struct s_draft                    // a message that is written, to be sent
-{
-	dword task;                   // the task that sends it
-	qword context;                // 0x4: the team or the competition the message is about
-	dword uploaded_low;
-	dword uploaded_high;
-	dword flags;                  // 0x14
-	byte *data;                   // 0x18: of the attributes
-	word capacity;                // 0x1c: of the data
-	word limit;                   // 0x1e: how many attributes the title has announced
-	word minutes;                 // how long the message is kept
-	word upload_count;            // 0x22
-	s_upload uploads[MOST_FILES]; // 0x24
-	byte type;                    // 0x10e4
-	word count;                   // 0x10e5
-	word used;                    // 0x10e7: bytes of the data
-	union { word key; s_attribute attribute; } items[1]; // 0x10e9
-};
 #pragma pack(pop)
-
-// the task that has read a message
-struct s_message_task { byte unknown_00[0x10]; long state; dword user; dword unknown_18; dword request; };
-
-struct c_client
-{
-	HRESULT messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags);
-	HRESULT messages_download_file(s_message_task *task, word key, void *buffer, dword size, dword event, dword out);
-	HRESULT messages_download_get_result(dword task, dword data, dword size, dword total);
-	HRESULT messages_draft_new(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out);
-	HRESULT messages_draft_free(s_draft *draft);
-	HRESULT messages_draft_set(s_draft *draft, word key, dword size, const void *value, dword flags);
-
-	HRESULT web_request_get_results(void *request, s_message_reply **data, dword *size, qword *start, qword *end, dword *status, long);
-	void *memory_allocate(dword size, dword tag);
-	void memory_free(void *, dword tag);
-	HRESULT storage_download_to_memory(long, dword, const wchar *name, void *buffer, dword size, long, dword, dword);
-	HRESULT storage_download_get_result(dword task, dword data, dword size, dword total, long created, long written);
-};
-
 
 // Reads one attribute of a message whose details have come. A file only gives its size and flags.
 // @retail 0x3a85d4
@@ -143,21 +66,21 @@ HRESULT c_client::messages_get_attribute(s_message_task *task, word key, dword s
 	file_flags = 0;
 	if (task->state != TASK_FINISHED)
 		return ONLINE_BUSY;
-	HRESULT result = web_request_get_results(&task->request, &reply, &reply_size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, (byte **)&reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		return result;
 	if (value_size != 0)
 		*value_size = 0;
 	result = MESSAGES_NO_ATTRIBUTE;
-	if (reply->message_size > 0)
+	if (reply->message.size > 0)
 	{
-		word count = reply->count;
-		byte *data = (byte *)&reply->attributes[count];
+		word count = reply->attributes.count;
+		byte *data = (byte *)&reply->attributes.items[count].attribute;
 		for (word i = 0; i < count; i++)
 		{
-			if (reply->attributes[i].id == (byte)key)
+			if (reply->attributes.items[i].attribute.id == (byte)key)
 			{
-				s_attribute *attribute = &reply->attributes[i];
+				s_message_attribute *attribute = &reply->attributes.items[i].attribute;
 				word type = attribute->type;
 				if ((byte)type != (byte)(key >> 8))
 				{
@@ -253,7 +176,7 @@ done:
 
 // Starts the download of a file of such a message into a buffer.
 // @retail 0x3a87b3
-HRESULT c_client::messages_download_file(s_message_task *task, word key, void *buffer, dword size, dword event, dword out)
+HRESULT c_client::messages_download_file(s_message_task *task, word key, void *buffer, dword size, void *event, s_file_task **out)
 {
 	s_message_reply *reply;
 	dword reply_size;
@@ -265,19 +188,19 @@ HRESULT c_client::messages_download_file(s_message_task *task, word key, void *b
 	reply = 0;
 	if (task->state != TASK_FINISHED)
 		return ONLINE_BUSY;
-	HRESULT result = web_request_get_results(&task->request, &reply, &reply_size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, (byte **)&reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		goto done;
 	result = MESSAGES_NO_ATTRIBUTE;
-	if (reply->message_size > 0)
+	if (reply->message.size > 0)
 	{
-		word count = reply->count;
-		byte *data = (byte *)&reply->attributes[count];
+		word count = reply->attributes.count;
+		byte *data = (byte *)&reply->attributes.items[count].attribute;
 		for (word i = 0; i < count; i++)
 		{
-			if (reply->attributes[i].id == (byte)key)
+			if (reply->attributes.items[i].attribute.id == (byte)key)
 			{
-				s_attribute *attribute = &reply->attributes[i];
+				s_message_attribute *attribute = &reply->attributes.items[i].attribute;
 				if (attribute->type != ATTRIBUTE_FILE)
 				{
 					result = ONLINE_WRONG_TYPE;
@@ -309,7 +232,7 @@ done:
 }
 
 // @retail 0x3a88c7
-HRESULT c_client::messages_download_get_result(dword task, dword data, dword size, dword total)
+HRESULT c_client::messages_download_get_result(s_file_task *task, void **data, dword *size, dword *total)
 {
 	return storage_download_get_result(task, data, size, total, 0, 0);
 }
@@ -364,7 +287,7 @@ HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword
 		result = 0;
 		break;
 	}
-	draft = (s_draft *)memory_allocate(limit * sizeof(s_attribute) + 0x10e9, TAG_DRAFT);
+	draft = (s_draft *)memory_allocate(limit * sizeof(s_message_attribute) + 0x10e9, TAG_DRAFT);
 	if (draft == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -373,8 +296,7 @@ HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword
 	draft->context = context;
 	draft->flags = flags;
 	draft->task = 0;
-	draft->uploaded_low = 0;
-	draft->uploaded_high = 0;
+	draft->uploaded = 0;
 	if (capacity > 0)
 		draft->capacity = capacity;
 	else
@@ -389,8 +311,8 @@ HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword
 	draft->type = type;
 	draft->limit = limit;
 	draft->upload_count = 0;
-	draft->count = 0;
-	draft->used = 0;
+	draft->attributes.count = 0;
+	draft->attributes.used = 0;
 	*out = draft;
 	result = 0;
 	goto exit;
@@ -425,7 +347,7 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 	word size = 0;
 	const void *source;
 	s_attached_file file;
-	s_attribute *item = &draft->items[draft->count].attribute;
+	s_message_attribute *item = &draft->attributes.items[draft->attributes.count].attribute;
 	*(word *)item = key;
 	switch ((byte)(key >> 8))
 	{
@@ -467,7 +389,7 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 			goto done;
 		}
 		draft->uploads[draft->upload_count].task = 0;
-		draft->uploads[draft->upload_count].attribute = draft->count;
+		draft->uploads[draft->upload_count].attribute = draft->attributes.count;
 		if (flags & FILE_IS_PATH)
 		{
 			strncpy(draft->uploads[draft->upload_count].path, (const char *)value, sizeof(draft->uploads[0].path));
@@ -495,11 +417,11 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 check:
 	if (size > 0)
 	{
-		word left = draft->capacity - draft->used;
+		word left = draft->capacity - draft->attributes.used;
 		if (left < size)
 		{
 			word capacity = draft->capacity - left + size;
-			if (capacity + draft->count * sizeof(s_attribute) + 8 > 0x1000)
+			if (capacity + draft->attributes.count * sizeof(s_message_attribute) + 8 > 0x1000)
 			{
 				result = MESSAGES_TOO_LARGE;
 				goto done;
@@ -510,12 +432,12 @@ check:
 				result = ONLINE_NO_MEMORY;
 				goto done;
 			}
-			memcpy(data, draft->data, draft->used);
+			memcpy(data, draft->data, draft->attributes.used);
 			memory_free(draft->data, TAG_DRAFT);
 			draft->data = data;
 			draft->capacity = capacity;
 		}
-		word offset = draft->used;
+		word offset = draft->attributes.used;
 		item->offset = offset;
 		switch (item->type)
 		{
@@ -541,8 +463,8 @@ check:
 			break;
 		}
 	}
-	draft->count++;
-	draft->used += size;
+	draft->attributes.count++;
+	draft->attributes.used += size;
 	result = 0;
 done:
 	return result;

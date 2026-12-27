@@ -2,37 +2,19 @@
 // a link apart, reading the head of an answer, the frame of a request task (steps, time-out, connecting, clean-up), memory, and
 // asynchronous transfers of files and sockets.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 // @symbol _memmove 0x320890
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	int memcmp(const void *, const void *, unsigned int);
-	unsigned int strlen(const char *);
 	long __cdecl atol(const char *);
 	int64 __cdecl _atoi64(const char *);
-	int __cdecl _strnicmp(const char *, const char *, unsigned int);
 	int __cdecl _vsnprintf(char *, unsigned int, const char *, char *);
 	unsigned long __cdecl _rotr(unsigned long, int);
-	unsigned short __cdecl _byteswap_ushort(unsigned short);
-	dword __stdcall GetLastError();
-	int __stdcall CloseHandle(void *);
-	void *__stdcall CreateEventA(void *, int, int, const char *);
-	char *__stdcall lstrcpynA(char *, const char *, int);
 }
 #pragma intrinsic(_rotr, _byteswap_ushort)
 
 #pragma pack(push, 4)
-struct __single_inheritance c_client;
-struct s_request;
-struct s_task;
-
-typedef HRESULT (c_client::*request_step)(s_request *);
-
-struct s_time { dword low, high; };
 
 struct s_date                     // the parts of a time, as the system calls give them
 {
@@ -46,100 +28,7 @@ struct s_date                     // the parts of a time, as the system calls gi
 	word milliseconds;            // 0xe
 };
 
-struct s_overlapped { dword internal, internal_high; dword offset; dword offset_high; void *event; };
-
-struct s_task                     // the head of every task
-{
-	HRESULT (c_client::*run)(s_task *);
-	void (c_client::*cleanup)(s_task *);
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-};
-
-struct s_transfer                 // 0x34 bytes: an asynchronous read or write of a file
-{
-	HRESULT (c_client::*run)(s_transfer *);
-	void (c_client::*cleanup)(s_transfer *);
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	void *data;                   // 0x10
-	dword size;                   // 0x14
-	dword done;                   // 0x18
-	void *file;                   // 0x1c
-	s_overlapped overlapped;      // 0x20
-};
-
-struct s_buffer { dword length; byte *data; };
-
-struct s_receive                  // 0x38 bytes: the same for a socket: sending, receiving or connecting
-{
-	HRESULT (c_client::*run)(s_receive *);
-	void (c_client::*cleanup)(s_receive *);
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	long socket;                  // 0x10
-	s_buffer *buffers;            // 0x14
-	dword count;                  // 0x18
-	dword done;                   // 0x1c
-	dword flags;                  // 0x20
-	s_overlapped overlapped;      // 0x24
-};
-
-struct s_timer { dword unknown_00[5]; };
-
-struct s_address { dword service; dword address; word port; };
-
-struct s_socket_address           // as the socket functions want it
-{
-	word family;
-	word port;                    // 0x2
-	dword address;                // 0x4
-	byte unknown_08[8];
-};
-
-struct s_request                  // 0x150 bytes
-{
-	request_step run;             // 0x0
-	request_step cleanup;         // 0x4
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	HRESULT final;                // 0x10: an error that the head of the answer names; becomes the result at the end
-	dword state;                  // 0x14
-	dword flags;                  // 0x18
-	dword timeout;                // 0x1c: milliseconds for each state; 0 = none
-	dword started;                // 0x20: when the present state began
-	dword method;                 // 0x24: of the service
-	dword delay;                  // 0x28: milliseconds to wait before the start, so that the method is not called too often
-	dword number;                 // 0x2c: which call of the method this is
-	s_address address;            // 0x30
-	s_transfer transfer;          // 0x3c
-	s_receive receive;            // 0x70
-	s_buffer data;                // 0xa8
-	byte *buffer;                 // 0xb0
-	dword buffer_size;            // 0xb4
-	dword status;                 // 0xb8: of HTTP
-	s_time modified;              // 0xbc: Last-Modified
-	s_time date;                  // 0xc4: Date
-	byte unknown_cc[4];
-	qword total;                  // 0xd0: bytes to receive
-	qword done;                   // 0xd8
-	qword sent;                   // 0xe0
-	qword size;                   // 0xe8
-	dword used;                   // 0xf0: bytes in the buffer
-	dword head;                   // 0xf4: HEAD_...
-	byte *reply;                  // 0xf8: takes the first bytes of the content, if REQUEST_FILLS_REPLY is set
-	dword reply_used;             // 0xfc
-	dword reply_size;             // 0x100
-	byte unknown_104[0x110 - 0x104];
-	request_step close;           // 0x110: is called at the end
-	byte unknown_114[4];
-	request_step download_close;       // 0x118: the same for REQUEST_IS_DOWNLOAD
-	byte unknown_11c[0x128 - 0x11c];
-	long pooled;                  // 0x128: from the heap of the client
-	s_timer timer;                // 0x12c
-};
-
-struct s_call { dword time; dword delay; s_request *request; };   // when, how long it has to wait, and what to tell it
+struct s_call { dword time; dword delay; s_web_request *request; };   // when, how long it has to wait, and what to tell it
 
 struct s_method                   // 0x6c bytes: how often one method of a service was called lately
 {
@@ -149,82 +38,29 @@ struct s_method                   // 0x6c bytes: how often one method of a servi
 	s_call calls[8];              // 0xc: the last ones, a ring
 };
 
-struct s_service { dword count; s_method *methods; };
+struct s_method_table { dword count; s_method *methods; };
 
 struct s_version { word low; word high; };
 
 struct s_socket_set { dword count; long sockets[64]; };
 struct s_wait { long seconds; long microseconds; };
 
-struct c_client
-{
-	byte unknown_00[0x98];
-	void *heap;                   // 0x98
-
-	HRESULT web_request_print_date(char *out, dword *size, const s_time *time);
-	int web_request_read_date(const char *text, s_time *out);
-	HRESULT web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags);
-	HRESULT web_request_print_post(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content_size, dword flags);
-	HRESULT web_request_begin_call(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
-	void web_request_end_call(dword service, dword method, dword number, s_request *request, long started);
-	HRESULT web_url_find_path(const char *url, dword length, const char **path, dword *path_length);
-	HRESULT web_url_read_address(const char *url, dword length, dword *address, word *port);
-	long web_request_read_line(char *line, s_request *request);
-	HRESULT web_request_read_head(s_request *request, dword size, long *body);
-	HRESULT web_request_make_event(s_request *request, void **event);
-	HRESULT web_request_run_steps(s_request *request, const request_step *steps, dword count);
-	HRESULT web_request_get_address(const s_address *address, s_socket_address *out);
-	HRESULT web_request_connect(s_request *request);
-	void web_request_shut_down(s_request *request);
-	void web_request_free(s_request *request);
-	void memory_free(void *, dword tag);
-	void memory_free_untagged(void *);
-	void heap_free(void *);
-	HRESULT file_transfer_run(s_transfer *transfer);
-	void file_transfer_free(s_transfer *transfer);
-	HRESULT file_transfer_start(s_transfer *transfer, long read);
-	void file_transfer_init(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer);
-	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, void **data);
-	void socket_transfer_free(s_receive *receive);
-	HRESULT socket_transfer_get_result(s_receive *receive, dword *size, dword *flags, s_buffer **buffers);
-	HRESULT socket_connect_run(s_receive *receive);
-	HRESULT socket_connect_start(const s_socket_address *address, s_receive *receive);
-	void socket_connect_init(long socket, void *event, s_receive *receive);
-	HRESULT socket_transfer_run(s_receive *receive);
-	HRESULT socket_transfer_start(s_receive *receive, long send);
-	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
-
-	void task_init(void *task);
-	void web_request_forget_call(s_request *request);
-	HRESULT hex_to_number(const char *text, dword length, qword *out);
-	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
-};
 #pragma pack(pop)
 
 extern "C"
 {
 	int __stdcall FileTimeToSystemTime(const s_time *, s_date *);
 	int __stdcall SystemTimeToFileTime(const s_date *, s_time *);
-	int __stdcall ReadFile(void *, void *, dword, dword *, s_overlapped *);
-	int __stdcall WriteFile(void *, const void *, dword, dword *, s_overlapped *);
 	int __stdcall GetOverlappedResult(void *, s_overlapped *, dword *, int);
 }
 
 void *__stdcall function_012280(dword size, dword tag);
 void __stdcall function_0122c0(void *memory, dword tag);
-void __stdcall function_2d61cb(void *event);
-dword __stdcall function_3314b0();
-long __cdecl function_32173b(const char *);
-long __stdcall function_3cd188(long family, long type, long protocol);
-long __stdcall function_3cd193(long socket);
 long __stdcall function_3cd1a9(long socket, long command, dword *argument);
-long __stdcall function_3cd1b4(long socket, long level, long option, const void *value, long size);
-long __stdcall function_3cd1dd(long socket, const s_socket_address *address, long size);
 long __stdcall function_3cd1e8(long, s_socket_set *read, s_socket_set *write, s_socket_set *failed, const s_wait *wait);
 long __stdcall function_3cd1f7(long socket, s_overlapped *, dword *done, long wait, dword *flags);
 long __stdcall function_3cd21c(long socket, s_buffer *, dword count, dword *done, dword *flags, s_overlapped *, void *);
 long __stdcall function_3cd245(long socket, s_buffer *, dword count, dword *done, dword flags, s_overlapped *, void *);
-dword __stdcall function_3cd718();
 
 #define BUILD 5849                 // of the library
 // Results; 0 = goes on
@@ -286,7 +122,7 @@ dword __stdcall function_3cd718();
 extern const char g_online_month_names[13][4];      // months
 extern const char g_online_day_names[7][4];       // days
 extern const s_version g_online_service_versions[];      // of each service
-extern s_service *const g_online_service_methods[SERVICE_COUNT];
+extern s_method_table *const g_online_service_methods[SERVICE_COUNT];
 
 __forceinline long set_blocking(long socket, long command, dword *argument)
 {
@@ -566,7 +402,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 // Notes a call of a method and says how long it has to wait. If the last call was too short a time ago, this one waits, is
 // refused, or takes the place of the last one, as the flags of the method say.
 // @retail 0x3c164b
-HRESULT c_client::web_request_begin_call(dword service, dword method, s_request *request, qword size, dword *delay, dword *number)
+HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_request *request, qword size, dword *delay, dword *number)
 {
 	HRESULT result = 0;
 	dword wait = 0;
@@ -597,7 +433,7 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_request 
 				else if (m->flags & LIMIT_REPLACE)
 				{
 					wait = left;
-					s_request *other = call->request;
+					s_web_request *other = call->request;
 					if (other != 0 && !(other->flags & REQUEST_REPLACED))
 					{
 						other->flags |= REQUEST_REPLACED;
@@ -626,7 +462,7 @@ done:
 // A call is over: a later one need not stop it any more. Only for the last 8 calls, and never for the first one, which has the
 // number 0.
 // @retail 0x3c1756
-void c_client::web_request_end_call(dword service, dword method, dword number, s_request *request, long started)
+void c_client::web_request_end_call(dword service, dword method, dword number, s_web_request *request, long started)
 {
 	if (service == 0 || service == NO_SERVICE)
 		return;
@@ -730,7 +566,7 @@ bad:
 // Takes over what a line of the answer's head says: length, dates, an error, the status, the time between two calls. True for
 // the empty line at the end.
 // @retail 0x3c18d4
-long c_client::web_request_read_line(char *line, s_request *request)
+long c_client::web_request_read_line(char *line, s_web_request *request)
 {
 	skip_blanks(line);
 	if (*line == 0 || (*line == '\r' && line[1] == '\n'))
@@ -762,7 +598,7 @@ long c_client::web_request_read_line(char *line, s_request *request)
 		skip_blanks(line);
 		qword value;
 		hex_to_number(line, strlen(line), &value);
-		request->final = (HRESULT)value;
+		request->server_result = (HRESULT)value;
 	}
 	else if (_strnicmp(line, "X-Delay:", 8) == 0)
 	{
@@ -771,7 +607,7 @@ long c_client::web_request_read_line(char *line, s_request *request)
 		long delay = function_32173b(line);
 		if (delay >= 0 && delay <= MAX_DELAY && request->address.service < SERVICE_COUNT && request->address.service != 0)
 		{
-			s_service *service = g_online_service_methods[request->address.service];
+			s_method_table *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
 				service->methods[request->method].delay = delay;
 		}
@@ -785,7 +621,7 @@ long c_client::web_request_read_line(char *line, s_request *request)
 		dword flags = (dword)value;
 		if ((flags & ~LIMIT_FLAGS) != 0 && request->address.service < SERVICE_COUNT && request->address.service != 0)
 		{
-			s_service *service = g_online_service_methods[request->address.service];
+			s_method_table *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
 				service->methods[request->method].flags = flags;
 		}
@@ -801,14 +637,14 @@ long c_client::web_request_read_line(char *line, s_request *request)
 		line[i] = 0;
 		request->status = function_32173b(line);
 		if (request->status >= 400)
-			request->final = E_SERVICE_ERROR;
+			request->server_result = E_SERVICE_ERROR;
 	}
 	return 0;
 }
 
 // Takes the lines of the head out of the buffer and moves the content to its front. Says when content is there to be handed on.
 // @retail 0x3c1b68
-HRESULT c_client::web_request_read_head(s_request *request, dword size, long *body)
+HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long *body)
 {
 	HRESULT result = 0;
 	*body = 0;
@@ -854,9 +690,9 @@ HRESULT c_client::web_request_read_head(s_request *request, dword size, long *bo
 								request->head |= HEAD_REPLY;
 							else
 							{
-								if (request->final >= 0)
-									request->final = E_INVALID_DATA;
-								result = request->final;
+								if (request->server_result >= 0)
+									request->server_result = E_INVALID_DATA;
+								result = request->server_result;
 								goto done;
 							}
 						}
@@ -899,7 +735,7 @@ done:
 
 // Makes an event for the request if it has none.
 // @retail 0x3c1d7f
-HRESULT c_client::web_request_make_event(s_request *request, void **event)
+HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 {
 	if (request->event == 0)
 	{
@@ -916,7 +752,7 @@ HRESULT c_client::web_request_make_event(s_request *request, void **event)
 // Does the step for the state of a request, looks at the time-out, and at the end sets the result. Unless a transfer has just
 // begun it sets the event, so that the next step follows at once.
 // @retail 0x3c1dd5
-HRESULT c_client::web_request_run_steps(s_request *request, const request_step *steps, dword count)
+HRESULT c_client::web_request_run_steps(s_web_request *request, const request_step *steps, dword count)
 {
 	HRESULT result = 0;
 	dword state = request->state;
@@ -927,7 +763,7 @@ HRESULT c_client::web_request_run_steps(s_request *request, const request_step *
 			result = ONLINE_REPLACED;
 			goto done;
 		}
-		result = (this->*steps[request->state])(request);
+		result = (this->*steps[request->state])((s_request *)request);
 	}
 	else if (request->state != count)
 	{
@@ -939,8 +775,8 @@ HRESULT c_client::web_request_run_steps(s_request *request, const request_step *
 		function_3cf990(&request->timer, 0, NEVER);
 		if (SUCCEEDED(request->result))
 		{
-			if (request->final != 0)
-				request->result = request->final;
+			if (request->server_result != 0)
+				request->result = request->server_result;
 			else
 				request->result = ONLINE_DONE;
 		}
@@ -971,7 +807,7 @@ done:
 
 // The address in the form of the socket functions.
 // @retail 0x3c1ec3
-HRESULT c_client::web_request_get_address(const s_address *address, s_socket_address *out)
+HRESULT c_client::web_request_get_address(const s_service_address *address, s_socket_address *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->family = AF_INET;
@@ -982,10 +818,10 @@ HRESULT c_client::web_request_get_address(const s_address *address, s_socket_add
 
 // Makes a socket and starts to connect to the server.
 // @retail 0x3c1ef3
-HRESULT c_client::web_request_connect(s_request *request)
+HRESULT c_client::web_request_connect(s_web_request *request)
 {
 	s_socket_address address;
-	s_receive *receive = &request->receive;
+	s_socket_transfer *receive = &request->receive;
 	HRESULT result = web_request_get_address(&request->address, &address);
 	if (FAILED(result))
 		return result;
@@ -1000,7 +836,7 @@ HRESULT c_client::web_request_connect(s_request *request)
 
 // Closes socket, file and event of a request and tells its user.
 // @retail 0x3c1f83
-void c_client::web_request_shut_down(s_request *request)
+void c_client::web_request_shut_down(s_web_request *request)
 {
 	function_3cf990(&request->timer, 0, NEVER);
 	long *socket = &request->receive.socket;
@@ -1021,8 +857,8 @@ void c_client::web_request_shut_down(s_request *request)
 			web_request_forget_call(request);
 			request->flags &= ~REQUEST_COUNTED;
 		}
-		if (request->download_close != 0)
-			(this->*request->download_close)(request);
+		if (request->stream.block != 0)
+			(this->*request->download.close)(request);
 	}
 	else
 	{
@@ -1031,8 +867,8 @@ void c_client::web_request_shut_down(s_request *request)
 			web_request_forget_call(request);
 			request->flags &= ~REQUEST_COUNTED;
 		}
-		if (request->close != 0)
-			(this->*request->close)(request);
+		if (request->stream.close != 0)
+			(this->*request->stream.close)((s_request *)request);
 	}
 	if (request->flags & REQUEST_OWN_EVENT)
 	{
@@ -1044,7 +880,7 @@ void c_client::web_request_shut_down(s_request *request)
 
 // Clean-up of a request: closes and frees it.
 // @retail 0x3c2032
-void c_client::web_request_free(s_request *request)
+void c_client::web_request_free(s_web_request *request)
 {
 	web_request_shut_down(request);
 	if (request->pooled != 0)
@@ -1114,15 +950,15 @@ HRESULT c_client::file_transfer_start(s_transfer *transfer, long read)
 
 // Fills in a transfer.
 // @retail 0x3c21f5
-void c_client::file_transfer_init(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer)
+void c_client::file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer)
 {
 	memset(transfer, 0, sizeof(*transfer));
 	transfer->result = 0;
 	transfer->file = file;
 	transfer->data = data;
 	transfer->size = size;
-	transfer->overlapped.offset = (dword)position;
-	transfer->overlapped.offset_high = (dword)(position >> 32);
+	transfer->overlapped.offset = position.low;
+	transfer->overlapped.offset_high = position.high;
 	transfer->overlapped.event = event;
 	task_init(transfer);
 	transfer->event = event;
@@ -1142,14 +978,14 @@ HRESULT c_client::file_transfer_get_result(s_transfer *transfer, dword *size, vo
 }
 
 // @retail 0x3c2271
-void c_client::socket_transfer_free(s_receive *receive)
+void c_client::socket_transfer_free(s_socket_transfer *receive)
 {
 	memory_free(receive, TAG_SOCKET_TRANSFER);
 }
 
 // Size, flags, memory and result of a transfer.
 // @retail 0x3c2282
-HRESULT c_client::socket_transfer_get_result(s_receive *receive, dword *size, dword *flags, s_buffer **buffers)
+HRESULT c_client::socket_transfer_get_result(s_socket_transfer *receive, dword *size, dword *flags, s_buffer **buffers)
 {
 	if (size != 0)
 		*size = receive->done;
@@ -1162,7 +998,7 @@ HRESULT c_client::socket_transfer_get_result(s_receive *receive, dword *size, dw
 
 // Looks whether the socket is connected.
 // @retail 0x3c22b3
-HRESULT c_client::socket_connect_run(s_receive *receive)
+HRESULT c_client::socket_connect_run(s_socket_transfer *receive)
 {
 	s_socket_set write, failed;
 	s_wait wait = { 0, 0 };
@@ -1187,7 +1023,7 @@ HRESULT c_client::socket_connect_run(s_receive *receive)
 
 // Starts to connect, without waiting.
 // @retail 0x3c235c
-HRESULT c_client::socket_connect_start(const s_socket_address *address, s_receive *receive)
+HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket_transfer *receive)
 {
 	HRESULT result = 0;
 	dword on = 1;
@@ -1206,7 +1042,7 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_receiv
 
 // Fills in the task that connects.
 // @retail 0x3c23ea
-void c_client::socket_connect_init(long socket, void *event, s_receive *receive)
+void c_client::socket_connect_init(long socket, void *event, s_socket_transfer *receive)
 {
 	memset(receive, 0, sizeof(*receive));
 	receive->result = 0;
@@ -1220,7 +1056,7 @@ void c_client::socket_connect_init(long socket, void *event, s_receive *receive)
 
 // Looks whether the transfer is done.
 // @retail 0x3c2429
-HRESULT c_client::socket_transfer_run(s_receive *receive)
+HRESULT c_client::socket_transfer_run(s_socket_transfer *receive)
 {
 	if (get_result(receive->socket, &receive->overlapped, &receive->done, 0, &receive->flags) == 0)
 	{
@@ -1237,7 +1073,7 @@ HRESULT c_client::socket_transfer_run(s_receive *receive)
 
 // Starts to send or receive.
 // @retail 0x3c248a
-HRESULT c_client::socket_transfer_start(s_receive *receive, long send)
+HRESULT c_client::socket_transfer_start(s_socket_transfer *receive, long send)
 {
 	HRESULT result = 0;
 	long status;
@@ -1256,7 +1092,7 @@ HRESULT c_client::socket_transfer_start(s_receive *receive, long send)
 
 // Fills in a transfer.
 // @retail 0x3c2507
-void c_client::socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive)
+void c_client::socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_socket_transfer *receive)
 {
 	memset(receive, 0, sizeof(*receive));
 	receive->result = 0;

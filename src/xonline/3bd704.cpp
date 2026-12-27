@@ -2,153 +2,9 @@
 // Continues 3bbd36.cpp (one source file in retail). Tag 0 as an argument means the tag of the type itself.
 // Kerberos (RFC 4120) names the structures; the first bytes of one, present, say which of its optional members are there.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_asn1.h"
 
 extern "C" int __stdcall lstrlenA(const char *);
-
-// tags as this coder keeps them: the class in the top bits, the number in the low ones
-#define APPLICATION(number) (0x40000000 | (number))
-#define CONTEXT(number) (0x80000000 | (number))
-#define TAG_INTEGER              2
-#define TAG_BIT_STRING           3
-#define TAG_OCTET_STRING         4
-#define TAG_SEQUENCE             0x10
-#define TAG_GENERALIZED_TIME     0x18
-#define TAG_GENERAL_STRING       0x1b
-
-struct s_encoder;
-
-struct s_bytes { dword length; byte *data; };
-struct s_bits { dword length; byte *data; };                     // length in bits
-struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes; offset in minutes
-
-struct s_int_list { s_int_list *next; long value; };
-struct s_string_list { s_string_list *next; char *value; };
-struct s_typed_bytes { long type; s_bytes data; };               // an address, a key, or data for the preauthentication
-struct s_typed_bytes_list { s_typed_bytes_list *next; s_typed_bytes value; };
-struct s_principal { long type; s_string_list *names; };         // the name of a user or a service
-
-struct s_encrypted                // EncryptedData, 0x14 bytes
-{
-	byte present[1];              // 0x80: version
-	long type;                    // 0x4: of the encryption
-	long version;                 // 0x8: of the key
-	s_bytes data;                 // 0xc
-};
-
-struct s_ticket                   // Ticket, 0x2c bytes
-{
-	byte present[1];              // 0x80: extensions
-	long version;                 // 0x4
-	char *realm;                  // 0x8
-	s_principal server;           // 0xc
-	s_encrypted data;             // 0x14
-	s_typed_bytes_list *extensions;   // 0x28
-};
-
-struct s_ticket_list { s_ticket_list *next; s_ticket value; };
-
-struct s_time_stamp               // PA-ENC-TS-ENC, 0x14 bytes: the preauthentication with an encrypted time
-{
-	byte present[1];              // 0x80: microseconds
-	s_time time;                  // 0x2
-	long microseconds;            // 0x10
-};
-
-struct s_authenticator            // Authenticator, 0x48 bytes: proves that the sender of a ticket knows its key
-{
-	byte present[1];              // from 0x80: checksum, key, sequence number, authorization
-	long version;                 // 0x4
-	char *realm;                  // 0x8
-	s_principal client;           // 0xc
-	s_typed_bytes checksum;       // 0x14
-	long client_microseconds;     // 0x20
-	s_time client_time;           // 0x24
-	s_typed_bytes key;            // 0x34
-	dword sequence;               // 0x40
-	s_typed_bytes_list *authorization;   // 0x44
-};
-
-struct s_application_request      // AP-REQ, 0x50 bytes: shows a ticket to a service
-{
-	long version;                 // 0x0
-	long type;                    // 0x4
-	s_bits options;               // 0x8
-	s_ticket ticket;              // 0x10
-	s_encrypted authenticator;    // 0x3c
-};
-
-struct s_ticket_info              // KrbCredInfo, 0x6c bytes: what goes with a forwarded ticket
-{
-	byte present[2];              // from 0x80: realm, client, flags, authenticated, start, end, renewal, server realm; server, addresses
-	s_typed_bytes key;            // 0x4
-	char *realm;                  // 0x10
-	s_principal client;           // 0x14
-	s_bits flags;                 // 0x1c
-	s_time authenticated;         // 0x24
-	s_time start;                 // 0x32
-	s_time end;                   // 0x40
-	s_time renewal;               // 0x4e
-	char *server_realm;           // 0x5c
-	s_principal server;           // 0x60
-	s_typed_bytes_list *addresses;   // 0x68
-};
-
-struct s_ticket_info_list { s_ticket_info_list *next; s_ticket_info value; };
-
-struct s_credentials_part         // EncKrbCredPart, 0x38 bytes: the encrypted part of s_credentials
-{
-	byte present[1];              // from 0x80: nonce, time, microseconds, sender, receiver
-	s_ticket_info_list *tickets;  // 0x4
-	long nonce;                   // 0x8
-	s_time time;                  // 0xc
-	long microseconds;            // 0x1c
-	s_typed_bytes sender;         // 0x20
-	s_typed_bytes receiver;       // 0x2c
-};
-
-struct s_request_body             // KDC-REQ-BODY, 0x70 bytes
-{
-	byte present[1];              // from 0x80: client, server, start, renewal, addresses, authorization, tickets
-	s_bits options;               // 0x4
-	s_principal client;           // 0xc
-	char *realm;                  // 0x14
-	s_principal server;           // 0x18
-	s_time start;                 // 0x20
-	s_time end;                   // 0x2e
-	s_time renewal;               // 0x3c
-	long nonce;                   // 0x4c
-	s_int_list *encryptions;      // 0x50: the types the client knows
-	s_typed_bytes_list *addresses;   // 0x54
-	s_encrypted authorization;    // 0x58
-	s_ticket_list *tickets;       // 0x6c
-};
-
-struct s_credentials              // KRB-CRED, 0x20 bytes: forwarded tickets
-{
-	long version;                 // 0x0
-	long type;                    // 0x4
-	s_ticket_list *tickets;       // 0x8
-	s_encrypted data;             // 0xc
-};
-
-struct s_request                  // AS-REQ and TGS-REQ, 0x80 bytes: asks for a ticket
-{
-	byte present[1];              // 0x80: preauthentication
-	long version;                 // 0x4
-	long type;                    // 0x8
-	s_typed_bytes_list *preauthentication;   // 0xc
-	s_request_body body;          // 0x10
-};
-
-// writing: a structure is opened with its tag and closed with the mark of the start
-long __stdcall asn1_begin_structure(s_encoder *to, dword tag, dword *mark);
-long __stdcall asn1_end_structure(s_encoder *to, dword mark);
-long __stdcall asn1_write_int(s_encoder *to, dword tag, long value);
-long __stdcall asn1_write_unsigned(s_encoder *to, dword tag, dword value);
-long __stdcall asn1_write_bytes(s_encoder *to, dword tag, dword length, const void *data);
-long __stdcall asn1_write_bits(s_encoder *to, dword tag, dword length, const void *data);
-long __stdcall asn1_write_time(s_encoder *to, dword tag, const s_time *value);
 
 __forceinline long write_data(s_encoder *to, dword length, const void *data)
 {
@@ -328,7 +184,7 @@ static long __stdcall kerberos_write_items(s_encoder *to, dword tag, s_typed_byt
 
 // Writes a ticket (Ticket).
 // @retail 0x3bdb6c
-long __stdcall kerberos_write_ticket(s_encoder *to, dword tag, s_ticket *value)
+long __stdcall kerberos_write_ticket(s_encoder *to, dword tag, s_kerberos_ticket *value)
 {
 	dword mark, list, item, length;
 	if (!asn1_begin_structure(to, tag ? tag : APPLICATION(1), &mark))
@@ -463,12 +319,12 @@ static long __stdcall kerberos_write_ticket_info(s_encoder *to, dword tag, s_tic
 
 // Writes a list of tickets that stands alone: the contents of an item with an earlier ticket.
 // @retail 0x3be3d9
-long __stdcall kerberos_write_ticket_list(s_encoder *to, dword tag, s_ticket_list **value)
+long __stdcall kerberos_write_ticket_list(s_encoder *to, dword tag, s_kerberos_ticket_list **value)
 {
 	dword mark;
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
-	for (s_ticket_list *entry = *value; entry != 0; entry = entry->next)
+	for (s_kerberos_ticket_list *entry = *value; entry != 0; entry = entry->next)
 		if (!kerberos_write_ticket(to, 0, &entry->value))
 			return 0;
 	if (!asn1_end_structure(to, mark))
@@ -497,14 +353,14 @@ static long __stdcall kerberos_write_ticket_infos(s_encoder *to, dword tag, s_ti
 
 // Writes the tickets of a message that forwards them (tag 2).
 // @retail 0x3be4a5
-static long __stdcall kerberos_write_forwarded_tickets(s_encoder *to, dword tag, s_ticket_list **value)
+static long __stdcall kerberos_write_forwarded_tickets(s_encoder *to, dword tag, s_kerberos_ticket_list **value)
 {
 	dword mark, list;
 	if (!asn1_begin_structure(to, tag ? tag : CONTEXT(2), &mark))
 		return 0;
 	if (!asn1_begin_structure(to, TAG_SEQUENCE, &list))
 		return 0;
-	for (s_ticket_list *entry = *value; entry != 0; entry = entry->next)
+	for (s_kerberos_ticket_list *entry = *value; entry != 0; entry = entry->next)
 		if (!kerberos_write_ticket(to, 0, &entry->value))
 			return 0;
 	if (!asn1_end_structure(to, list))
@@ -516,14 +372,14 @@ static long __stdcall kerberos_write_forwarded_tickets(s_encoder *to, dword tag,
 
 // Writes the additional tickets of a request (tag 11).
 // @retail 0x3be519
-static long __stdcall kerberos_write_additional_tickets(s_encoder *to, dword tag, s_ticket_list **value)
+static long __stdcall kerberos_write_additional_tickets(s_encoder *to, dword tag, s_kerberos_ticket_list **value)
 {
 	dword mark, list;
 	if (!asn1_begin_structure(to, tag ? tag : CONTEXT(11), &mark))
 		return 0;
 	if (!asn1_begin_structure(to, TAG_SEQUENCE, &list))
 		return 0;
-	for (s_ticket_list *entry = *value; entry != 0; entry = entry->next)
+	for (s_kerberos_ticket_list *entry = *value; entry != 0; entry = entry->next)
 		if (!kerberos_write_ticket(to, 0, &entry->value))
 			return 0;
 	if (!asn1_end_structure(to, list))
@@ -573,7 +429,7 @@ long __stdcall kerberos_write_credentials_part(s_encoder *to, dword tag, s_crede
 
 // Writes the body of a request (KDC-REQ-BODY): options, names, times, nonce, encryption types.
 // @retail 0x3be72e
-static long __stdcall kerberos_write_request_body_members(s_encoder *to, dword tag, s_request_body *value)
+static long __stdcall kerberos_write_request_body_members(s_encoder *to, dword tag, s_kerberos_request_body *value)
 {
 	dword mark, item, length;
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
@@ -641,7 +497,7 @@ long __stdcall kerberos_write_credentials(s_encoder *to, dword tag, s_credential
 
 // Writes what the requests AS-REQ and TGS-REQ have in common, which is all but the outer tag (KDC-REQ).
 // @retail 0x3beaf8
-static long __stdcall kerberos_write_request(s_encoder *to, dword tag, s_request *value)
+static long __stdcall kerberos_write_request(s_encoder *to, dword tag, s_kerberos_request *value)
 {
 	dword mark, item;
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
@@ -661,7 +517,7 @@ static long __stdcall kerberos_write_request(s_encoder *to, dword tag, s_request
 
 // The body of a request as a message of its own; the caller makes the checksum of it.
 // @retail 0x3bebd8
-long __stdcall kerberos_write_request_body(s_encoder *to, dword tag, s_request_body *value)
+long __stdcall kerberos_write_request_body(s_encoder *to, dword tag, s_kerberos_request_body *value)
 {
 	if (!kerberos_write_request_body_members(to, tag, value))
 		return 0;
@@ -681,14 +537,14 @@ long __stdcall kerberos_write_request_body(s_encoder *to, dword tag, s_request_b
 
 // Writes the request for a logon (AS-REQ).
 // @retail 0x3bebf2
-long __stdcall kerberos_write_as_request(s_encoder *to, dword tag, s_request *value)
+long __stdcall kerberos_write_as_request(s_encoder *to, dword tag, s_kerberos_request *value)
 {
 	WRITE_WHOLE(APPLICATION(10))
 }
 
 // Writes the request for a ticket (TGS-REQ).
 // @retail 0x3bec3c
-long __stdcall kerberos_write_tgs_request(s_encoder *to, dword tag, s_request *value)
+long __stdcall kerberos_write_tgs_request(s_encoder *to, dword tag, s_kerberos_request *value)
 {
 	WRITE_WHOLE(APPLICATION(12))
 }

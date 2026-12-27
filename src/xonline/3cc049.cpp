@@ -1,52 +1,7 @@
 // Online library: the unpacker of downloaded packages (LZX): bits from the input, the tables of the three Huffman codes, blocks
 // with and without an extra code for the low bits of the distance, plain blocks, and the call addresses of x86 code.
 // @flags /O1 /Oi
-#include "xl.h"
-
-extern "C"
-{
-	void *memcpy(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-}
-
-struct s_unpacker                 // 0x7994 bytes
-{
-	byte *window;
-	dword window_size;            // 0x4
-	dword window_mask;            // 0x8
-	dword last_offsets[3];        // 0xc: the last three distances
-	short main_table[0x400];      // 0x18: symbol, or minus the number of a node
-	short length_table[0x100];    // 0x818
-	byte main_lengths[0xa18];     // 0xa18: bits of each symbol
-	byte length_lengths[249];     // 0x1430
-	byte unknown_1529[3];
-	byte low_table[0x80];         // 0x152c: code for the low three bits of a distance
-	byte low_lengths[8];          // 0x15ac
-	short main_nodes[0x1430][2];  // 0x15b4
-	short length_nodes[498][2];   // 0x6674
-	const byte *input;            // 0x6e3c
-	const byte *input_end;        // 0x6e40
-	byte *output;                 // 0x6e44
-	dword position;               // 0x6e48: bytes unpacked so far
-	byte old_main_lengths[0xa18]; // 0x6e4c
-	byte old_length_lengths[249]; // 0x7864
-	byte unknown_795d[3];
-	dword bits;                   // 0x7960: the next bits of the input, the first one on top
-	char bit_count;               // 0x7964: how many of them, less 16
-	byte unknown_7965[3];
-	dword slots;                  // 0x7968: for distances, by the size of the window
-	bool first_block;             // 0x796c
-	bool failed;                  // 0x796d
-	dword window_position;        // 0x7970
-	dword translated_size;        // 0x7974: size of the program whose call addresses are packed as absolute ones; 0 = none
-	dword translated_position;    // 0x7978
-	dword frame;                  // 0x797c: how many blocks were unpacked
-	long block_size;              // 0x7980
-	long block_left;              // 0x7984
-	long block_type;              // 0x7988: BLOCK_..
-	long state;                   // 0x798c: UNPACK_..
-	bool long_matches;            // 0x7990: matches over 257 bytes have a length of their own; never set
-};
+#include "xonline_lib.h"
 
 #define LITERALS 0x100                   // symbols of the main code that are bytes; behind them 8 for each slot of distances
 #define LENGTH_SYMBOLS 249

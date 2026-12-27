@@ -2,22 +2,22 @@
 // titles: a small cache of names that is filled from a file or, when a name is missing there, from the message server. At
 // the end a few small questions: method numbers of the presence servers, and whether two titles belong together.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 // @symbol _memmove 0x320890
 
 #define ONLINE_DONE 0x1500f0                 // the task is finished
 #define ONLINE_NEWS 0x1500f1                 // the task goes on, and has something new for the title
-#define ONLINE_E_NO_CLIENT 0x80150005        // the library is not started
-#define MATCH_E_NO_SUCH_SESSION 0x80155100   // not one of this console's sessions
-#define MATCH_E_FAILED 0x8015511e            // the server did not answer with status 200
+#define ONLINE_NOT_STARTED 0x80150005        // the library is not started
+#define MATCH_NO_SUCH_SESSION 0x80155100   // not one of this console's sessions
+#define MATCH_FAILED 0x8015511e            // the server did not answer with status 200
 #define E_OUTOFMEMORY 0x8007000e
 #define E_UNEXPECTED 0x8000ffff
 #define HTTP_OK 200
 #define CP_UTF8 65001
 
 // numbers of the services in the table of the logon
-#define MESSAGE_SERVICE 2
-#define MATCH_SERVICE 6
+#define SERVICE_TEXTS 2
+#define SERVICE_MATCHES 6
 
 // s_match_task.kind, also the place in the table of paths at 465500
 #define MATCH_SESSION 0                      // makes or changes a session
@@ -34,11 +34,11 @@
 #define TITLE_NAMES_TASK_TAG 0x802c
 
 // the type of an attribute, in its id
-#define ATTRIBUTE_TYPE 0xf00000
-#define ATTRIBUTE_NUMBER 0
-#define ATTRIBUTE_TEXT 0x100000              // UTF-8 on the line, 16-bit characters for the title
-#define ATTRIBUTE_BYTES 0x200000
-#define ATTRIBUTE_NULL 0xf00000              // without a value
+#define QUERY_TYPE 0xf00000
+#define QUERY_NUMBER 0
+#define QUERY_TEXT 0x100000              // UTF-8 on the line, 16-bit characters for the title
+#define QUERY_BYTES 0x200000
+#define QUERY_NULL 0xf00000              // without a value
 
 // c_title_names.state
 #define TITLE_NAMES_OPEN 0                   // opens the file
@@ -51,46 +51,9 @@
 #define TITLE_NAMES_IDLE 7
 #define TITLE_NAMES_FILE 7                   // number of the file with the names
 
-typedef unsigned short wchar;
-
-extern "C"
-{
-	void *memcpy(void *, const void *, unsigned int);
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	unsigned int __cdecl wcslen(const wchar *);
-	wchar *__cdecl wcsncpy(wchar *, const wchar *, unsigned int);
-	int __stdcall MultiByteToWideChar(dword, dword, const char *, int, wchar *, int);
-	int __stdcall WideCharToMultiByte(dword, dword, const wchar *, int, char *, int, const char *, int *);
-	int __stdcall lstrlenW(const wchar *);
-}
-
 #pragma pack(push, 4)
-struct __single_inheritance c_client;
-struct s_match_task;
-struct s_title_names_task;
-struct s_request;
 typedef HRESULT (c_client::*match_callback)(s_match_task *);
 typedef HRESULT (c_client::*title_names_callback)(s_title_names_task *);
-
-struct s_user                     // 0x70 bytes, four per console
-{
-	qword id;
-	byte unknown_08[0x68];
-};
-
-struct s_network_address { byte unknown_00[0x24]; };
-
-struct s_attribute                // 0x10 bytes: a property of a session
-{
-	dword id;                     // bits 20-23: ATTRIBUTE_..
-	dword changed;                // the server does not have the value yet
-	union
-	{
-		qword value;
-		struct { const wchar *text; dword size; };
-	};
-};
 
 struct s_delete_request           // ends a session
 {
@@ -125,34 +88,6 @@ struct s_search_request           // looks for sessions
 	dword offsets[1];             // 0x38
 };
 
-struct s_match_task               // 0x50 bytes: a request to the matchmaking servers
-{
-	match_callback run;
-	void (c_client::*cleanup)(s_match_task *);
-	void *event;                  // 0x8
-	s_request *request;           // 0xc
-	dword kind;                   // 0x10: MATCH_..
-	dword id_low, id_high;        // 0x14: the session
-	dword key[4];                 // 0x1c
-	dword answer_size;            // 0x2c
-	dword status;                 // 0x30
-	dword row_limit;              // 0x34: length of rows
-	dword row_count;              // 0x38: sessions that were found
-	void **rows;                  // 0x3c: where the found sessions stand in the answer
-	byte *answer;                 // 0x40
-	dword answer_limit;           // 0x44
-	void *body;                   // 0x48: the request
-	void *qos;                    // 0x4c: an XNetQos look-up, given back at the end
-};
-
-struct s_title_names_task         // 0x10 bytes
-{
-	title_names_callback run;
-	void (c_client::*cleanup)(s_title_names_task *);
-	void *event;                  // 0x8
-	s_title_names_task *next;     // 0xc
-};
-
 struct s_title_name               // 0xc bytes
 {
 	dword title_id;
@@ -166,8 +101,6 @@ struct s_title_name_record        // 0x78 bytes: a name as the file keeps it; ti
 	word language;
 	wchar name[0x39];
 };
-
-struct s_file_query { dword found; dword size; void *key; dword data_size; void *data; };
 
 #pragma pack(push, 1)
 struct s_title_name_request       // the lengths and names follow in the answer, in the same order
@@ -192,7 +125,7 @@ struct c_title_names              // 0x1784 bytes: names of titles, and the sear
 	byte names[0x1000];           // 0x4cc: one behind the other
 	void *file;                   // 0x14cc
 	void *file_task;              // 0x14d0
-	s_file_query query;           // 0x14d4
+	s_query query;           // 0x14d4
 	s_title_name_record record;   // 0x14e8
 	dword failures;               // 0x1560: after two the server is not asked again
 	s_request *request;           // 0x1564
@@ -216,74 +149,25 @@ struct c_title_names              // 0x1784 bytes: names of titles, and the sear
 	HRESULT run_names_task(s_title_names_task *task);
 };
 
-struct c_client
-{
-	long references;              // 0x0
-	dword title_id;               // 0x4
-	byte unknown_0008[0x18a4 - 8];
-	c_title_names *title_names;   // 0x18a4
-
-	void match_pack_attributes(long changed_only, const void *base, dword count, const s_attribute *attributes, dword *offsets, byte *out);
-	HRESULT match_run(s_match_task *task);
-	HRESULT match_send(void *body, dword size, s_match_task *task, dword kind);
-	void match_end(s_match_task *task);
-	HRESULT match_new_task(s_match_task **out, dword size, dword answer_limit, qword session, void *event, dword row_count, dword kind);
-	HRESULT match_session_delete(qword session, void *event, s_match_task **out);
-	HRESULT match_session_send(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out);
-	HRESULT match_search_send(dword query, dword row_count, dword count, const s_attribute *attributes, dword answer_limit, void *event, s_match_task **out);
-	HRESULT match_session_create(dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out);
-	HRESULT match_session_update(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out);
-	HRESULT match_search_start(dword query, dword row_count, dword count, const s_attribute *attributes, dword answer_limit, void *event, s_match_task **out);
-	HRESULT match_session_find(qword session, void *event, s_match_task **out);
-	void title_names_end(s_title_names_task *task);
-	HRESULT title_name_get(dword title_id, word language, dword size, wchar *out);
-	HRESULT title_names_run(s_title_names_task *task);
-	HRESULT title_names_start(void *event, s_title_names_task **out);
-	long title_is_same(dword other);
-	long title_is_same_publisher(dword other);
-
-	s_user *logon_get_users();
-	dword router_get_type();
-	void task_init(void *task);
-	HRESULT task_continue(void *task);
-	void task_close(void *task);
-	HRESULT match_touch_session(qword session, long add);
-	HRESULT match_forget_session(qword session);
-	dword match_packed_size(long changed_only, dword count, const s_attribute *attributes);
-	HRESULT web_request_get_results(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, long);
-	HRESULT web_request_send(dword service, long, const char *path, byte *answer, dword *answer_size, long, long, const void *body, dword size, dword timeout, void *event, long, s_request **out);
-	void cache_close(void *file);
-	HRESULT cache_find(void *file, s_file_query *query);
-	HRESULT cache_save_and_close(void *file, void *task);
-	HRESULT cache_read(void *file, void *task, s_file_query *query);
-	HRESULT cache_open(long kind, long, void *event, long, void **file, void **task);
-	HRESULT cache_store(void *file, void *task, const void *key, const void *data, long);
-	void *memory_allocate(dword size, dword tag);
-	void *memory_allocate_cleared(dword size, dword tag);
-	void memory_free(void *, dword tag);
-};
-
-void __stdcall function_2d61cb(void *event);
 void __stdcall function_3cd172(void *);
-dword __stdcall function_3cd17d(s_network_address *);
 extern const char *const g_online_match_paths[];
 
 // Packs attributes into a request and notes the offset of each.
 // @retail 0x3b33ce
-void c_client::match_pack_attributes(long changed_only, const void *base, dword count, const s_attribute *attributes, dword *offsets, byte *out)
+void c_client::match_pack_attributes(long changed_only, const void *base, dword count, const s_query_attribute *attributes, dword *offsets, byte *out)
 {
 	for (dword i = 0; i < count; i++)
 	{
 		if (changed_only && !attributes[i].changed)
 			continue;
-		switch (attributes[i].id & ATTRIBUTE_TYPE)
+		switch (attributes[i].id & QUERY_TYPE)
 		{
-		case ATTRIBUTE_NULL:
+		case QUERY_NULL:
 			*offsets++ = out - (byte *)base;
 			*(dword *)out = attributes[i].id;
 			out += 4;
 			break;
-		case ATTRIBUTE_BYTES:
+		case QUERY_BYTES:
 			*offsets++ = out - (byte *)base;
 			*(dword *)out = attributes[i].id;
 			out += 4;
@@ -295,7 +179,7 @@ void c_client::match_pack_attributes(long changed_only, const void *base, dword 
 				out += attributes[i].size;
 			}
 			break;
-		case ATTRIBUTE_TEXT:
+		case QUERY_TEXT:
 		{
 			*offsets++ = out - (byte *)base;
 			dword size = WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text) + 1, 0, 0, 0, 0);
@@ -307,7 +191,7 @@ void c_client::match_pack_attributes(long changed_only, const void *base, dword 
 			out += size;
 			break;
 		}
-		case ATTRIBUTE_NUMBER:
+		case QUERY_NUMBER:
 			*offsets++ = out - (byte *)base;
 			*(dword *)out = attributes[i].id;
 			out += 4;
@@ -358,7 +242,7 @@ HRESULT c_client::match_run(s_match_task *task)
 						task->answer_size = (dword)done;
 				}
 				else
-					result = MATCH_E_FAILED;
+					result = MATCH_FAILED;
 			}
 		}
 		if (task->request != 0)
@@ -377,7 +261,7 @@ done:
 // @retail 0x3b361d
 HRESULT c_client::match_send(void *body, dword size, s_match_task *task, dword kind)
 {
-	return web_request_send(MATCH_SERVICE, kind, g_online_match_paths[kind], task->answer, &task->answer_limit, 0, 0, body, size, 30000, task->event, 0, &task->request);
+	return web_request_send(SERVICE_MATCHES, kind, g_online_match_paths[kind], task->answer, &task->answer_limit, 0, 0, (const byte *)body, size, 30000, task->event, 0, &task->request);
 }
 
 // Clean-up of a request.
@@ -431,7 +315,7 @@ HRESULT c_client::match_new_task(s_match_task **out, dword size, dword answer_li
 	}
 	if (row_count != 0)
 	{
-		(*out)->rows = (void **)memory_allocate(row_count * 4, MATCH_ROWS_TAG);
+		(*out)->rows = (byte **)((void **)memory_allocate(row_count * 4, MATCH_ROWS_TAG));
 		if ((*out)->rows == 0)
 			goto failed;
 	}
@@ -467,7 +351,7 @@ done:
 HRESULT c_client::match_session_delete(qword session, void *event, s_match_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	s_match_task *task = 0;
 	*out = 0;
 	HRESULT result = match_forget_session(session);
@@ -489,7 +373,7 @@ HRESULT c_client::match_session_delete(qword session, void *event, s_match_task 
 
 // Sends a session with its numbers of places and those attributes that have changed.
 // @retail 0x3b38a3
-HRESULT c_client::match_session_send(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out)
+HRESULT c_client::match_session_send(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	dword i;
 	s_match_task *task = 0;
@@ -524,7 +408,7 @@ HRESULT c_client::match_session_send(qword session, dword public_filled, dword p
 
 // Sends a search with its parameters, the address and kind of NAT of the console and the number of its users.
 // @retail 0x3b399f
-HRESULT c_client::match_search_send(dword query, dword row_count, dword count, const s_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
+HRESULT c_client::match_search_send(dword query, dword row_count, dword count, const s_query_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
 {
 	s_match_task *task = 0;
 	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -556,10 +440,10 @@ HRESULT c_client::match_search_send(dword query, dword row_count, dword count, c
 
 // Makes a session: all attributes are sent. The first byte of the id tells the server the kind of NAT.
 // @retail 0x3b3a94
-HRESULT c_client::match_session_create(dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out)
+HRESULT c_client::match_session_create(dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	byte session[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	session[0] = (byte)(router_get_type() << 4); // the kind of NAT; the server gives the rest
 	for (dword i = 0; i < count; i++)
@@ -569,21 +453,21 @@ HRESULT c_client::match_session_create(dword public_filled, dword public_open, d
 
 // Sends the new numbers and the changed attributes of a session of this console.
 // @retail 0x3b3b0f
-HRESULT c_client::match_session_update(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_attribute *attributes, void *event, s_match_task **out)
+HRESULT c_client::match_session_update(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	if (FAILED(match_touch_session(session, 0)))
-		return MATCH_E_NO_SUCH_SESSION;
+		return MATCH_NO_SUCH_SESSION;
 	return match_session_send(session, public_filled, public_open, private_filled, private_open, count, attributes, event, out);
 }
 
 // Starts a search with one of the title's queries.
 // @retail 0x3b3b64
-HRESULT c_client::match_search_start(dword query, dword row_count, dword count, const s_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
+HRESULT c_client::match_search_start(dword query, dword row_count, dword count, const s_query_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	return match_search_send(query, row_count, count, attributes, answer_limit, event, out);
 }
 
@@ -592,8 +476,8 @@ HRESULT c_client::match_search_start(dword query, dword row_count, dword count, 
 HRESULT c_client::match_session_find(qword session, void *event, s_match_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
-	s_attribute attribute;
+		return ONLINE_NOT_STARTED;
+	s_query_attribute attribute;
 	attribute.id = 0;
 	attribute.value = session;
 	return match_search_send(-1, 1, 1, &attribute, MIN_ANSWER_SIZE, event, out);
@@ -694,7 +578,7 @@ HRESULT c_title_names::remove_names_task(s_title_names_task *task)
 		}
 		if (file != 0)
 		{
-			client->cache_close(file);
+			client->cache_close((c_cache *)file);
 			file = 0;
 		}
 		if (request != 0)
@@ -807,7 +691,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 	switch (state)
 	{
 	case TITLE_NAMES_OPEN:
-		result = client->cache_open(TITLE_NAMES_FILE, 0, task->event, 1, &file, &file_task);
+		result = client->cache_open(TITLE_NAMES_FILE, 0, task->event, 1, (c_cache **)&file, (c_cache_task **)&file_task);
 		if (FAILED(result))
 			break;
 		state = TITLE_NAMES_FIND;
@@ -828,12 +712,12 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 				query.key = &record;
 				query.data = &record;
 				query.data_size = sizeof(record);
-				result = client->cache_find(file, &query);
+				result = client->cache_find((c_cache *)file, &query);
 				if (FAILED(result))
 					goto failed;
-				if (query.found != 0 && query.size != 0)
+				if (query.found != 0 && query.pending != 0)
 				{
-					result = client->cache_read(file, file_task, &query);
+					result = client->cache_read((c_cache *)file, (c_cache_task *)file_task, &query);
 					if (FAILED(result))
 						goto failed;
 					state = TITLE_NAMES_READ;
@@ -851,7 +735,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 				state = TITLE_NAMES_ASK;
 			else
 			{
-				result = client->cache_save_and_close(file, file_task);
+				result = client->cache_save_and_close((c_cache *)file, (c_cache_task *)file_task);
 				file = 0;
 				if (FAILED(result))
 					goto failed;
@@ -901,7 +785,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			function_2d61cb(task->event);
 			break;
 		}
-		result = client->web_request_send(MESSAGE_SERVICE, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, 60000, task->event, 1, &request);
+		result = client->web_request_send(SERVICE_TEXTS, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, 60000, task->event, 1, &request);
 		if (FAILED(result))
 		{
 			failures++;
@@ -964,7 +848,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 				if (record.name[0] != 0)
 				{
 					found = 1;
-					result = client->cache_store(file, file_task, &record, &record, 1);
+					result = client->cache_store((c_cache *)file, (c_cache_task *)file_task, &record, &record, 1);
 					if (FAILED(result))
 						goto failed;
 				}
@@ -1015,7 +899,7 @@ failed:
 	}
 	if (file != 0)
 	{
-		client->cache_close(file);
+		client->cache_close((c_cache *)file);
 		file = 0;
 	}
 	if (request != 0)
@@ -1032,7 +916,7 @@ failed:
 HRESULT c_client::title_name_get(dword title_id, word language, dword size, wchar *out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	HRESULT result = 0;
 	if (title_id != 0 && title_names != 0)
 		result = title_names->get_name(title_id, language, size, out);
@@ -1053,7 +937,7 @@ HRESULT c_client::title_names_run(s_title_names_task *task)
 HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	HRESULT result = 0;
 	*out = 0;
 	s_title_names_task *task = (s_title_names_task *)memory_allocate(sizeof(s_title_names_task), TITLE_NAMES_TASK_TAG);

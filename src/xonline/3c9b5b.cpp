@@ -1,86 +1,8 @@
 // Online library: the reader for the file list of a cabinet: reads the list from the disk block by block, checks and decrypts it
 // with the running hash, and gives out one entry with its name at a time.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 // @symbol _memmove 0x320890
-
-extern "C"
-{
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	int __stdcall CloseHandle(void *);
-}
-
-#pragma pack(push, 4)
-union s_large { struct { dword low; long high; }; int64 value; };
-
-struct s_digest { byte hash[20]; dword nonce[2]; };
-
-struct s_hash                     // 0x1a0 bytes: a running hash over a part of a cabinet, which is decrypted at the same time
-{
-	dword size;                   // 0x0: -1 unknown
-	dword done;                   // 0x4: bytes that were added
-	dword flags;                  // 0x8: HASH_..
-	const byte *key;              // 0xc
-	dword key_size;               // 0x10
-	byte digest[20];              // 0x14: what the hash has to be
-	byte context[0x74];           // 0x28
-	byte cipher[0x104];           // 0x9c
-};
-
-struct s_transfer                 // an asynchronous read or write, 0x34 bytes
-{
-	byte unknown_00[0x34];
-};
-
-struct s_cabinet_file             // an entry of the list; its name follows
-{
-	dword size;
-	dword offset;                 // in the unpacked folder
-	word folder;                  // 0x8
-	word date;                    // 0xa: with time, the place in the target file
-	word time;                    // 0xc
-	word attributes;              // 0xe
-};
-
-struct s_file_list                // 0xa3c bytes
-{
-	void *file;
-	dword unknown_04;
-	s_large offset;               // 0x8: where the next block is in the file
-	byte *buffer;                 // 0x10
-	dword buffer_size;            // 0x14
-	word index;                   // 0x18: of the next entry
-	word count;                   // 0x1a: of the entries
-	word start;                   // 0x1c: what is in the buffer and not handed out yet
-	word end;                     // 0x1e
-	word unknown_20;
-	byte flags;                   // 0x22: LIST_..
-	byte padding;                 // 0x23: so that the next entry begins at a multiple of 4
-	byte own_buffer[0x840];       // 0x24
-	s_hash hash;                  // 0x864
-	s_transfer transfer;          // 0xa04
-	void *event;                  // 0xa38
-};
-#pragma pack(pop)
-
-struct c_client
-{
-	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
-	HRESULT cabinet_files_end(s_file_list *list);
-	void file_close(void **file);
-	HRESULT cabinet_files_next(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
-	HRESULT cabinet_files_check(s_file_list *list);
-
-	HRESULT task_continue(void *task);
-	HRESULT file_transfer_start(s_transfer *transfer, long read);
-	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
-	HRESULT content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
-	HRESULT content_hash_add(s_hash *hash, byte *data, dword size);
-	HRESULT content_hash_check(s_hash *hash);
-	HRESULT content_hash_get_rest(const s_hash *hash, dword *left);
-};
 
 #define E_INVALID_DATA 0x8007000d
 #define E_MORE_DATA 0x800700ea
@@ -93,8 +15,6 @@ struct c_client
 #define LIST_FIRST_BLOCK 2               // begins in the middle of a sector
 #define LIST_PLAIN 4                     // no encryption
 #define HASH_PLAIN 1                     // s_hash.flags
-
-void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
 
 // Prepares to read the list of files. The caller may give a larger buffer.
 // @retail 0x3c9b5b
@@ -173,7 +93,7 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
-		result = file_transfer_get_result(transfer, &size, &data);
+		result = file_transfer_get_result(transfer, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
@@ -261,7 +181,7 @@ HRESULT c_client::cabinet_files_check(s_file_list *list)
 		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
-		result = file_transfer_get_result(&list->transfer, &size, &data);
+		result = file_transfer_get_result(&list->transfer, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)

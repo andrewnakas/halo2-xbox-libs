@@ -1,19 +1,8 @@
 // Online library: the list of users about whom feedback was sent lately, sending feedback (a task with one web request), and the
 // steps of the web request that downloads (GET, or POST with one block): waiting, connecting, sending, receiving, its start, progress.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 // @symbol _memmove 0x320890
-
-typedef unsigned short wchar;
-
-extern "C"
-{
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	unsigned int __cdecl wcslen(const wchar *);
-	int __stdcall lstrlenW(const wchar *);
-	int __stdcall WideCharToMultiByte(dword page, dword flags, const wchar *, int, char *, int, const char *, int *);
-}
 
 #define E_FAIL 0x80004005
 #define E_OUTOFMEMORY 0x8007000e
@@ -22,23 +11,23 @@ extern "C"
 #define E_BUFFER_TOO_SMALL 0x8007007a
 #define E_CONNECTION_RESET 0x80072746        // the socket error WSAECONNRESET: the connection ended too early
 #define ONLINE_DONE 0x1500f0                 // the task is finished
-#define ONLINE_E_NO_CLIENT 0x80150005        // the library is not started
+#define ONLINE_NOT_STARTED 0x80150005        // the library is not started
 
 // results of the callbacks and of the tasks that a request waits for
 #define REQUEST_AGAIN 0x15fffe               // a new request is in the buffer: connect once more
 #define REQUEST_NOT_NEEDED 0x15ffff          // everything is there already: no request
 
-// s_request.flags
+// s_web_request.flags
 #define REQUEST_SHUT_DOWN_SENDING 0x100000   // tell the server that nothing more is sent, whatever its address is
 #define REQUEST_SIZE_UNKNOWN 0x800000        // the answer ends with the connection
 #define REQUEST_EVENT_COMES 0x20000000       // a transfer is under way that will set the event
 #define REQUEST_IS_DOWNLOAD 0x80000000       // the kind of request with web_download_run
 
-// s_request.head while the answer is read
+// s_web_request.head while the answer is read
 #define HEAD_READING 1
 #define HEAD_OPEN 3                          // the head, or the part of the content that goes elsewhere, is not through
 
-// s_stream.notify: what happens next
+// s_download_calls.notify: what happens next
 #define NOTIFY_BEFORE 0                      // the task before the request is about to run
 #define NOTIFY_BLOCK 1                       // the task for a block
 #define NOTIFY_AFTER 2                       // the task after the request
@@ -47,7 +36,7 @@ extern "C"
 #define HTTP_OK 200
 #define HTTP_BAD_REQUEST 400                 // the first of the errors
 
-// s_request.state of a download
+// s_web_request.state of a download
 #define DOWNLOAD_WAIT_BEFORE 0
 #define DOWNLOAD_WAIT_DELAY 1
 #define DOWNLOAD_CONNECT 2
@@ -58,7 +47,7 @@ extern "C"
 #define DOWNLOAD_END 7
 #define DOWNLOAD_DONE 8
 
-#define FEEDBACK_SERVICE 8                   // number of the service in the table of the logon
+#define SERVICE_FEEDBACK 8                   // number of the service in the table of the logon
 #define FEEDBACK_HEAD 0x16                   // size of the message without its text
 #define FEEDBACK_ANSWER_SIZE 0x9c
 #define FEEDBACK_TAG 0x37                    // tags of the memory blocks
@@ -69,79 +58,8 @@ extern "C"
 #define CP_UTF8 65001
 
 #pragma pack(push, 4)
-struct __single_inheritance c_client;
-struct s_request;
-struct s_task;
-struct s_feedback_task;
-
-typedef HRESULT (c_client::*request_step)(s_request *);
-typedef HRESULT (c_client::*request_notify)(long what, s_request *, s_task *);
-
-struct s_buffer { dword length; byte *data; };
-struct s_receive { byte unknown_00[0x10]; long socket; byte unknown_14[0x38 - 0x14]; };
-struct s_timer { dword unknown_00[5]; };
-
-struct s_stream                   // who is asked and told about the progress of a request
-{
-	HRESULT (c_client::*failed)(HRESULT result, s_request *);
-	request_step answered;        // 0x4: the head of the answer is read
-	request_step full;            // 0x8: true if the task for a block has to take the buffer now
-	request_step more;            // 0xc: 0 when all is there
-	request_notify notify;        // 0x10
-	dword unknown_14;             // called when the request is closed
-	s_task *before;               // 0x18: tasks to wait for before the start, before each block, at the end
-	s_task *block;                // 0x1c
-	s_task *after;                // 0x20
-};
-
-struct s_request                  // a web request; this file has the steps of a download
-{
-	request_step run;             // 0x0
-	request_step cleanup;         // 0x4
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	HRESULT final;                // 0x10: error in the head of the answer; becomes the result at the end
-	dword state;                  // 0x14: DOWNLOAD_..
-	dword flags;                  // 0x18: REQUEST_..
-	dword timeout;                // 0x1c: ms for each state
-	dword started;                // 0x20: when the state began
-	long method;                  // 0x24: its number in the table of limits
-	dword delay;                  // 0x28: ms to wait first, by the limits
-	dword number;                 // 0x2c: of this call in the table of limits
-	dword service;                // 0x30
-	union
-	{
-		byte address_first;       // 0x34: if it is 0 the sending side is shut down after the request
-		dword address;
-	};
-	byte unknown_38[0x70 - 0x38];
-	s_receive receive;            // 0x70
-	s_buffer data;                // 0xa8
-	byte *buffer;                 // 0xb0
-	dword buffer_size;            // 0xb4
-	dword status;                 // 0xb8: HTTP status
-	byte unknown_bc[0xd0 - 0xbc];
-	qword total;                  // 0xd0: bytes to receive
-	qword done;                   // 0xd8: received
-	byte unknown_e0[0xf0 - 0xe0];
-	dword used;                   // 0xf0: of the buffer
-	dword head;                   // 0xf4: HEAD_..
-	byte unknown_f8[0x104 - 0xf8];
-	s_stream stream;              // 0x104
-	long pooled;                  // 0x128
-	s_timer timer;                // 0x12c
-};
-
-struct s_user { qword id; byte unknown_08[0x70 - 8]; };
-struct s_user_id { qword id; dword flags; };
 
 #pragma pack(push, 1)
-struct s_sent { qword id; byte kinds; };   // a bit for each kind; kinds above 7 do not fit
-struct s_sent_list                // 0xb5 bytes: the last users a user sent feedback about
-{
-	byte next;                    // the place that is used next
-	s_sent sent[SENT_USERS];      // 0x1
-};
 
 struct s_feedback                 // the message
 {
@@ -161,67 +79,13 @@ struct s_feedback_task            // 0x18 bytes
 	HRESULT (c_client::*run)(s_feedback_task *);
 	void (c_client::*cleanup)(s_feedback_task *);
 	void *event;                  // 0x8
-	s_request *request;           // 0xc
+	s_web_request *request;           // 0xc
 	dword status;                 // 0x10: HTTP status
 	s_feedback *body;             // 0x14
 };
 
-struct c_client
-{
-	long references;              // 0x0
-	dword title_id;               // 0x4
-	byte unknown_08[0xd0 - 8];
-	s_user *online_users;         // 0xd0
-	byte unknown_d4[0x18a8 - 0xd4];
-	s_sent_list sent_lists[4];    // 0x18a8
-
-	HRESULT feedback_forget_sent(long player);
-	long feedback_note_sent(long player, s_user_id about, dword kind);
-	HRESULT feedback_run(s_feedback_task *task);
-	void feedback_end(s_feedback_task *task);
-	HRESULT feedback_make_task(s_feedback_task **out, dword size, void *event);
-	HRESULT feedback_send(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out);
-	HRESULT web_download_wait_before(s_request *request);
-	HRESULT web_request_wait_delay(s_request *request);
-	HRESULT web_download_wait_after(s_request *request);
-	HRESULT web_download_close(s_request *request);
-	HRESULT web_download_run(s_request *request);
-	void web_request_forget_call(s_request *request);
-	HRESULT web_download_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, long time, long offset_low, long offset_high, s_request *request);
-	HRESULT web_download_check_answer(s_request *request);
-	long web_download_wants_more(s_request *request);
-	HRESULT web_download_get_progress(s_request *request, dword *percent, qword *done, qword *total);
-	HRESULT web_download_connected(s_request *request);
-	HRESULT web_download_sent(s_request *request);
-	HRESULT web_download_received(s_request *request);
-
-	void task_init(void *task);
-	HRESULT task_continue(void *task);
-	void task_close(void *task);
-	HRESULT web_request_get_results(s_request *, byte **data, dword *size, qword *done, qword *total, dword *status, long);
-	HRESULT web_request_send(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, long on_heap, s_request **out);
-	HRESULT web_request_print_get(dword service, const char *path, dword address, byte *buffer, dword *size, const char *headers, dword headers_size, long time, long offset_low, long offset_high, dword flags);
-	HRESULT web_request_print_post(dword service, const char *path, dword address, byte *buffer, dword *size, const char *headers, dword headers_size, qword length, dword flags);
-	void web_request_end_call(dword service, long method, dword number, s_request *, long started);
-	HRESULT web_request_read_head(s_request *request, dword size, dword *body);
-	HRESULT web_request_make_event(s_request *request, void **event);
-	HRESULT web_request_run_steps(s_request *request, const request_step *steps, dword count);
-	HRESULT web_request_connect(s_request *request);
-	void web_request_shut_down(s_request *request);
-	HRESULT web_request_free(s_request *request);
-	void *memory_allocate_cleared(dword size, dword tag);
-	void memory_free(void *, dword tag);
-	HRESULT socket_transfer_get_result(s_receive *receive, dword *size, long, long);
-	HRESULT socket_transfer_start(s_receive *receive, long send);
-	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
-	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
-};
 #pragma pack(pop)
 
-void __stdcall function_2d61cb(void *event);
-dword __stdcall function_3314b0();
-long __stdcall function_3cd193(long socket);
-long __stdcall function_3cd19e(long socket, long how);
 extern const request_step g_online_download_steps[DOWNLOAD_DONE];
 
 // Forgets about whom a player has sent feedback.
@@ -278,7 +142,7 @@ HRESULT c_client::feedback_run(s_feedback_task *task)
 			dword size = 0;
 			dword status = 0;
 			qword done, total;
-			result = web_request_get_results(task->request, &data, &size, &done, &total, &status, 0);
+			result = web_request_get_results((s_request *)task->request, &data, &size, &done, &total, &status, 0);
 			task->status = status;
 			if (data == 0 || status != HTTP_OK)
 				result = E_FAIL;
@@ -357,7 +221,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	dword size = 0;
 	dword length = 0;
 	s_feedback_task *task = 0;
@@ -393,7 +257,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 			WideCharToMultiByte(CP_UTF8, 0, text->text, count, body->text, length, 0, 0);
 		}
 		dword reply_size = FEEDBACK_ANSWER_SIZE;
-		result = web_request_send(FEEDBACK_SERVICE, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, task->body, size, REQUEST_TIMEOUT, event, 0, &task->request);
+		result = web_request_send(SERVICE_FEEDBACK, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, REQUEST_TIMEOUT, event, 0, (s_request **)&task->request);
 	}
 	if (SUCCEEDED(result))
 	{
@@ -409,23 +273,23 @@ done:
 
 // Step 0: runs the task that has to end before the request. It may say that no request is needed.
 // @retail 0x3b9076
-HRESULT c_client::web_download_wait_before(s_request *request)
+HRESULT c_client::web_download_wait_before(s_web_request *request)
 {
-	HRESULT result = task_continue(request->stream.before);
+	HRESULT result = task_continue(request->download.before);
 	if (result == 0)
 		return 0;
 	if (FAILED(result))
 		goto failed;
 	if (result == REQUEST_NOT_NEEDED)
 	{
-		if (request->stream.after == 0)
+		if (request->download.after == 0)
 		{
 			request->state = DOWNLOAD_END;
 			return 0;
 		}
-		if (request->stream.notify != 0)
+		if (request->download.notify != 0)
 		{
-			result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+			result = (this->*request->download.notify)(NOTIFY_AFTER, request, request->download.after);
 			if (FAILED(result))
 				goto failed;
 		}
@@ -451,7 +315,7 @@ failed:
 
 // Step 1, for both kinds of requests: waits the time that the limits demand, then connects.
 // @retail 0x3b9105
-HRESULT c_client::web_request_wait_delay(s_request *request)
+HRESULT c_client::web_request_wait_delay(s_web_request *request)
 {
 	if (function_3314b0() - request->started >= request->delay)
 	{
@@ -465,9 +329,9 @@ HRESULT c_client::web_request_wait_delay(s_request *request)
 
 // Step 6: runs the task that has to end after the request.
 // @retail 0x3b9136
-HRESULT c_client::web_download_wait_after(s_request *request)
+HRESULT c_client::web_download_wait_after(s_web_request *request)
 {
-	HRESULT result = task_continue(request->stream.after);
+	HRESULT result = task_continue(request->download.after);
 	if (result != 0)
 	{
 		request->state = DOWNLOAD_END;
@@ -479,7 +343,7 @@ HRESULT c_client::web_download_wait_after(s_request *request)
 
 // Step 7: closes the connection and whatever else the request has open.
 // @retail 0x3b915c
-HRESULT c_client::web_download_close(s_request *request)
+HRESULT c_client::web_download_close(s_web_request *request)
 {
 	web_request_shut_down(request);
 	request->state = DOWNLOAD_DONE;
@@ -488,32 +352,32 @@ HRESULT c_client::web_download_close(s_request *request)
 
 // Run of a download: does the step for its state.
 // @retail 0x3b9174
-HRESULT c_client::web_download_run(s_request *request)
+HRESULT c_client::web_download_run(s_web_request *request)
 {
 	return web_request_run_steps(request, g_online_download_steps, DOWNLOAD_DONE);
 }
 
 // Takes the request out of the table of limits, if it is among the last 8 calls of its method.
 // @retail 0x3b9187
-void c_client::web_request_forget_call(s_request *request)
+void c_client::web_request_forget_call(s_web_request *request)
 {
-	web_request_end_call(request->service, request->method, request->number, request, request->state > DOWNLOAD_WAIT_DELAY);
+	web_request_end_call(request->address.service, request->method, request->number, request, request->state > DOWNLOAD_WAIT_DELAY);
 }
 
 // Starts a download. With a body it is a POST, else a GET, on wish from a place in the file on.
 // @retail 0x3b91a8
-HRESULT c_client::web_download_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, long time, long offset_low, long offset_high, s_request *request)
+HRESULT c_client::web_download_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, const s_time *time, qword offset, s_web_request *request)
 {
 	HRESULT result;
-	request->run = &c_client::web_download_run;
-	request->cleanup = &c_client::web_request_free;
+	request->run = (request_step)&c_client::web_download_run;
+	request->cleanup = (request_step)&c_client::web_request_free;
 	memset(&request->timer, 0, sizeof(request->timer));
 	result = web_request_make_event(request, 0);
 	if (FAILED(result))
 		goto failed;
 	function_2d61cb(request->event);
 	request->flags |= REQUEST_IS_DOWNLOAD;
-	s_stream *stream = &request->stream;
+	s_download_calls *stream = &request->download;
 	if (stream->before != 0)
 	{
 		if (stream->notify != 0)
@@ -536,26 +400,26 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 			goto failed;
 		request->state = DOWNLOAD_CONNECT;
 	}
-	request->data.length = request->buffer_size;
+	request->data.size = request->buffer_size;
 	request->data.data = request->buffer;
 	qword length;
 	length = size;
-	if (request->service != 0)
+	if (request->address.service != 0)
 	{
 		if (body != 0)
-			result = web_request_print_post(request->service, path, request->address, request->buffer, &request->data.length, headers, headers_size, length, request->flags);
+			result = web_request_print_post(request->address.service, path, request->address.address, (char *)request->buffer, &request->data.size, headers, headers_size, length, request->flags);
 		else
-			result = web_request_print_get(request->service, path, request->address, request->buffer, &request->data.length, headers, headers_size, time, offset_low, offset_high, request->flags);
+			result = web_request_print_get(request->address.service, path, request->address.address, (char *)request->buffer, &request->data.size, headers, headers_size, time, offset, request->flags);
 	}
-	else if (request->stream.before == 0)
+	else if (request->download.before == 0)
 		result = E_INVALIDARG;
 	if (FAILED(result))
 		goto failed;
 	if (body != 0 && (dword)length != 0)
 	{
-		dword used = request->data.length;
-		request->data.length = used + size;
-		if (request->data.length > request->buffer_size)
+		dword used = request->data.size;
+		request->data.size = used + size;
+		if (request->data.size > request->buffer_size)
 		{
 			result = E_BUFFER_TOO_SMALL;
 			goto failed;
@@ -573,7 +437,7 @@ done:
 // Callback when the head of the answer is read: an error for a status from 400 on or an answer that is too large for the
 // buffer. The size that is needed is stored.
 // @retail 0x3b9328
-HRESULT c_client::web_download_check_answer(s_request *request)
+HRESULT c_client::web_download_check_answer(s_web_request *request)
 {
 	if (request->status >= HTTP_BAD_REQUEST)
 		return E_BAD_NET_REPLY;
@@ -587,17 +451,17 @@ HRESULT c_client::web_download_check_answer(s_request *request)
 
 // Callback: true until all is received.
 // @retail 0x3b9377
-long c_client::web_download_wants_more(s_request *request)
+long c_client::web_download_wants_more(s_web_request *request)
 {
 	return request->done >= request->total ? 0 : 1;
 }
 
 // How much is received, in bytes and percent.
 // @retail 0x3b93a3
-HRESULT c_client::web_download_get_progress(s_request *request, dword *percent, qword *done, qword *total)
+HRESULT c_client::web_download_get_progress(s_web_request *request, dword *percent, qword *done, qword *total)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	if (done != 0)
 		*done = request->done;
 	if (total != 0)
@@ -618,14 +482,14 @@ HRESULT c_client::web_download_get_progress(s_request *request, dword *percent, 
 
 // Step 2: when the connection is made the request is sent. If it fails a callback may give another server.
 // @retail 0x3b9441
-HRESULT c_client::web_download_connected(s_request *request)
+HRESULT c_client::web_download_connected(s_web_request *request)
 {
 	HRESULT result = task_continue(&request->receive);
 	if (result == 0)
 		return 0;
 	if (FAILED(result))
 	{
-		if (request->stream.failed != 0 && (this->*request->stream.failed)(result, request) == REQUEST_AGAIN)
+		if (request->download.failed != 0 && (this->*request->download.failed)(result, request) == REQUEST_AGAIN)
 		{
 			result = web_request_connect(request);
 			if (FAILED(result))
@@ -651,16 +515,16 @@ failed:
 
 // Step 3: when the request is sent the answer is received.
 // @retail 0x3b94de
-HRESULT c_client::web_download_sent(s_request *request)
+HRESULT c_client::web_download_sent(s_web_request *request)
 {
 	HRESULT result = task_continue(&request->receive);
 	if (result == 0)
 		return 0;
 	if (FAILED(result))
 		goto failed;
-	if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || request->address_first == 0)
+	if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || request->address.address_first == 0)
 		function_3cd19e(request->receive.socket, SHUT_DOWN_SENDING);
-	request->data.length = request->buffer_size;
+	request->data.size = request->buffer_size;
 	socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
 	result = socket_transfer_start(&request->receive, 0);
 	if (FAILED(result))
@@ -681,7 +545,7 @@ failed:
 // Step 4: takes what was received; at the end, or when the buffer has to be emptied, the task for it comes next, else more is
 // received.
 // @retail 0x3b958e
-HRESULT c_client::web_download_received(s_request *request)
+HRESULT c_client::web_download_received(s_web_request *request)
 {
 	dword size, body;
 	HRESULT result = task_continue(&request->receive);
@@ -694,12 +558,12 @@ HRESULT c_client::web_download_received(s_request *request)
 		goto failed;
 	if (size != 0)
 	{
-		result = web_request_read_head(request, size, &body);
+		result = web_request_read_head(request, size, (long *)&body);
 		if (FAILED(result))
 			goto failed;
 		if (body != 0)
 		{
-			result = (this->*request->stream.answered)(request);
+			result = (this->*request->download.answered)(request);
 			if (FAILED(result))
 				goto failed;
 			if (result == REQUEST_AGAIN)
@@ -727,16 +591,16 @@ HRESULT c_client::web_download_received(s_request *request)
 		result = E_CONNECTION_RESET;
 	if (FAILED(result))
 		goto failed;
-	result = (this->*request->stream.more)(request);
+	result = (this->*request->download.more)(request);
 	if (FAILED(result))
 		goto failed;
 	if (result == 0)
 	{
-		if (request->stream.after != 0)
+		if (request->download.after != 0)
 		{
-			if (request->stream.notify != 0)
+			if (request->download.notify != 0)
 			{
-				result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+				result = (this->*request->download.notify)(NOTIFY_AFTER, request, request->download.after);
 				if (FAILED(result))
 					goto failed;
 			}
@@ -746,11 +610,11 @@ HRESULT c_client::web_download_received(s_request *request)
 			request->state = DOWNLOAD_END;
 		return 0;
 	}
-	if ((this->*request->stream.full)(request) != 0)
+	if ((this->*request->download.full)(request) != 0)
 	{
-		if (request->stream.notify != 0)
+		if (request->download.notify != 0)
 		{
-			result = (this->*request->stream.notify)(NOTIFY_BLOCK, request, request->stream.block);
+			result = (this->*request->download.notify)(NOTIFY_BLOCK, request, request->download.block);
 			if (FAILED(result))
 				goto failed;
 		}
@@ -758,7 +622,7 @@ HRESULT c_client::web_download_received(s_request *request)
 		return 0;
 	}
 	request->data.data = request->buffer + request->used;
-	request->data.length = request->buffer_size - request->used;
+	request->data.size = request->buffer_size - request->used;
 	socket_transfer_init(request->receive.socket, &request->data, 1, 0, request->event, &request->receive);
 	result = socket_transfer_start(&request->receive, 0);
 	if (FAILED(result))

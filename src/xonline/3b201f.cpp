@@ -2,13 +2,13 @@
 // disk; one function per state of the installer. Behind it: the matchmaking sessions of this console, the results of a
 // search for sessions, and the sizes of packed attributes.
 // @flags /O1 /Oi
-#include "xl.h"
+#include "xonline_lib.h"
 // @symbol _memmove 0x320890
 
 #define ONLINE_DONE 0x1500f0                 // the task is finished; from the package: more data is needed
-#define ONLINE_E_NO_CLIENT 0x80150005        // the library is not started
-#define MATCH_E_NO_SUCH_SESSION 0x80155100   // not one of this console's sessions
-#define MATCH_E_FAILED 0x8015511e            // the server did not answer with status 200
+#define ONLINE_NOT_STARTED 0x80150005        // the library is not started
+#define MATCH_NO_SUCH_SESSION 0x80155100   // not one of this console's sessions
+#define MATCH_FAILED 0x8015511e            // the server did not answer with status 200
 #define E_FAIL 0x80004005
 #define E_INVALID_DATA 0x8007000d
 #define ERROR_FILE_NOT_FOUND 2
@@ -27,11 +27,11 @@
 #define FILE_CONTINUED 0x8000                // attribute of a cabinet's file: a further part, date and time are its place
 
 // the type of an attribute, in its id
-#define ATTRIBUTE_TYPE 0xf00000
-#define ATTRIBUTE_NUMBER 0
-#define ATTRIBUTE_TEXT 0x100000              // UTF-8 on the line, 16-bit characters for the title
-#define ATTRIBUTE_BYTES 0x200000
-#define ATTRIBUTE_NULL 0xf00000              // without a value
+#define QUERY_TYPE 0xf00000
+#define QUERY_NUMBER 0
+#define QUERY_TEXT 0x100000              // UTF-8 on the line, 16-bit characters for the title
+#define QUERY_BYTES 0x200000
+#define QUERY_NULL 0xf00000              // without a value
 
 // s_package.flags
 #define PACKAGE_READING 1                    // the cache file is read
@@ -66,171 +66,14 @@
 #define PACKAGE_STATE_WAIT_END 18            // for end_task
 #define PACKAGE_STATE_DONE 19
 
-typedef unsigned short wchar;
-
 #pragma pack(push, 4)
-union s_large { struct { dword low; long high; }; int64 value; };
 
 extern "C"
 {
-	void *memcpy(void *, const void *, unsigned int);
-	void *memmove(void *, const void *, unsigned int);
-	void *memset(void *, int, unsigned int);
-	int memcmp(const void *, const void *, unsigned int);
-	dword __stdcall GetLastError();
-	int __stdcall CloseHandle(void *);
-	void *__stdcall CreateFileA(const char *, dword access, dword share, void *, dword disposition, dword flags, void *);
-	int __stdcall GetFileSizeEx(void *, s_large *);
-	int __stdcall GetFileTime(void *, qword *, qword *, qword *);
 	dword __stdcall SetFilePointer(void *, long, long *, dword);
-	int __stdcall MultiByteToWideChar(dword, dword, const char *, int, wchar *, int);
-	int __stdcall WideCharToMultiByte(dword, dword, const wchar *, int, char *, int, const char *, int *);
-	int __stdcall lstrlenW(const wchar *);
 }
 
-struct s_transfer                 // an asynchronous read or write, 0x34 bytes
-{
-	byte unknown_00[0x1c];
-	void *file;                   // 0x1c
-	byte unknown_20[0x34 - 0x20];
-};
-
-struct s_cabinet                  // the head of a cabinet with its reserved part, 0x60 bytes
-{
-	dword signature;              // 0x0
-	dword reserved_4;
-	dword size;                   // 0x8
-	dword reserved_c;
-	dword files_offset;           // 0x10
-	dword reserved_14;
-	word version;                 // 0x18
-	word folder_count;            // 0x1a
-	word file_count;              // 0x1c
-	word flags;                   // 0x1e
-	byte unknown_20[0x44 - 0x20];
-	byte files_digest[0x1c];      // 0x44: of the list of files
-};
-
-struct s_cabinet_folder           // 0x24 bytes
-{
-	dword offset;
-	word block_count;
-	word method;
-	byte digest[20];              // 0x8
-	byte unknown_1c[8];
-};
-
-struct s_cabinet_file
-{
-	dword size;
-	dword offset;
-	word folder;                  // 0x8
-	word date;                    // 0xa: with time, the place in the target file
-	word time;                    // 0xc
-	word attributes;              // 0xe
-};
-
-struct __single_inheritance c_client;
-struct s_install;
-struct s_package;
 typedef HRESULT (c_client::*package_callback)(s_package *);
-typedef HRESULT (c_client::*install_callback)(s_install *);
-
-struct s_package                  // 0x29d30 bytes
-{
-	package_callback run;
-	void *cleanup;
-	void *event;                  // 0x8
-	dword title_id;               // 0xc: these four name the folder of the package
-	dword id_low;
-	dword id_high;
-	dword place;                  // 0x18: kind of folder; 12: the path is folder_path
-	char url[0x200];              // 0x1c
-	byte key[16];                 // 0x21c
-	byte public_key[0x350 - 0x22c]; // 0x22c
-	long state;                   // 0x350: PACKAGE_STATE_..
-	dword size;                   // 0x354: of the file that is written, or of the package's head
-	dword position;               // 0x358
-	dword block;                  // 0x35c: bytes of the write under way, or in front of the next block
-	dword flags;                  // 0x360: PACKAGE_..
-	dword folder_path;            // 0x364: address of a text if place is 12; else a number from the list of servers
-	dword servers[4];             // 0x368: size of the package, room on the disk, number of other servers, the next one
-	s_cabinet head;               // 0x378
-	dword folder;                 // 0x3d8
-	dword folder_position;        // 0x3dc
-	s_cabinet_file *entry;        // 0x3e0
-	const char *entry_name;       // 0x3e4
-	void *entry_data;             // 0x3e8
-	dword allocated;              // 0x3ec: length that the file on the disk has already
-	dword checksum;               // 0x3f0
-	word packed_size;             // 0x3f4
-	word unpacked_size;           // 0x3f6
-	dword output_size;            // 0x3f8: unpacked and not written yet
-	byte hash[0x59c - 0x3fc];     // 0x3fc: of the current folder
-	s_transfer file;              // 0x59c: the file that is written
-	s_transfer folder_task;       // 0x5d0: makes or deletes folders
-	byte unknown_604[0x628 - 0x604];
-	byte files[0x102c - 0x628];   // 0x628: the list of files; begins with the handle of the cache file
-	s_transfer cache_transfer;    // 0x102c: the last part of the list of files, with the cache file
-	byte unknown_1060[8];
-	s_cabinet_folder folders[100]; // 0x1068
-	byte input[0x10000];          // 0x1e78
-	char path[0x200];             // 0x11e78; also a sector of the cache file
-	byte unpacker[0x7994];        // 0x12078
-	byte output[0x8200];          // 0x19a0c
-	byte window[0x8108];          // 0x21c0c: of the unpacker; before that the other servers
-	dword wait_task;              // 0x29d14: waited for in PACKAGE_STATE_WAIT
-	dword end_task;               // 0x29d18: waited for before the end
-	dword next_state;             // 0x29d1c: after PACKAGE_STATE_WAIT
-	void *field_29d20;
-	byte unknown_29d24[0xc];
-};
-
-struct s_install                  // 0x29fc0 bytes: the transfer that brings the package, with the package
-{
-	void *run;
-	void *cleanup;
-	void *event;                  // 0x8
-	HRESULT result;               // 0xc
-	dword server_result;          // 0x10
-	byte unknown_14[0x1c - 0x14];
-	dword timeout;                // 0x1c
-	dword started;                // 0x20: time of the last change of state
-	dword method;
-	dword delay;
-	byte unknown_2c[4];
-	dword service;                // 0x30
-	dword address;                // 0x34
-	byte unknown_38[0xa8 - 0x38];
-	dword request_size;           // 0xa8: of the HTTP request
-	byte *request_text;
-	byte *buffer;                 // 0xb0
-	dword buffer_size;            // 0xb4
-	byte unknown_b8[0xd0 - 0xb8];
-	qword total;                  // 0xd0: bytes to receive
-	qword done;
-	qword sent;
-	byte unknown_e8[8];
-	dword received;               // 0xf0: bytes in the buffer
-	byte unknown_f4[0x104 - 0xf4];
-	install_callback callbacks[6]; // 0x104: failed, answered, head is through, more to come, notify, clean-up
-	void *tasks[3];               // 0x11c: before the request, for each part received, at the end
-	byte unknown_128[0x290 - 0x128];
-	s_package package;            // 0x290
-};
-
-struct s_attribute                // 0x10 bytes: a property of a session
-{
-	dword id;                     // bits 20-23: ATTRIBUTE_..
-	dword changed;                // the server does not have the value yet
-	union
-	{
-		qword value;
-		struct { const wchar *text; dword size; };
-	};
-};
-
-struct s_column { dword type; dword size; };
 
 struct s_match_row               // a session that was found: offsets of its attributes
 {
@@ -238,87 +81,6 @@ struct s_match_row               // a session that was found: offsets of its att
 	dword count;                  // 0x50
 	dword offsets[1];             // 0x54
 };
-
-struct s_match_task               // 0x50 bytes: a request to the matchmaking servers; its head is in 3b33ce.cpp
-{
-	byte unknown_00[0x14];
-	dword id_low;                 // 0x14: the session
-	dword id_high;
-	dword key[4];                 // 0x1c
-	byte *answer_size;            // 0x2c: a number, added to the address below
-	dword status;                 // 0x30
-	dword row_limit;              // 0x34: length of rows
-	dword row_count;              // 0x38
-	byte **rows;                  // 0x3c
-	byte *answer;                 // 0x40
-};
-
-struct c_client
-{
-	byte unknown_0000[0x13a0];
-	long install_count;           // 0x13a0: packages that are being installed
-	byte unknown_13a4[0x1b7c - 0x13a4];
-	qword own_sessions[4];        // 0x1b7c: made by this console, the last used first
-
-	void package_close(s_install *task);
-	HRESULT package_receive_head(s_install *task);
-	HRESULT package_open_file(s_install *task);
-	HRESULT package_write_file(s_install *task);
-	HRESULT package_old_deleted(s_install *task);
-	HRESULT package_create_cache(s_install *task);
-	HRESULT package_look_for_cache(s_install *task);
-	HRESULT package_resume(s_install *task);
-	HRESULT package_find_file(s_install *task);
-	HRESULT package_save_progress(s_install *task);
-	HRESULT package_run(s_package *package);
-	HRESULT package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event);
-	HRESULT match_touch_session(qword session, long add);
-	HRESULT match_forget_session(qword session);
-	HRESULT match_session_get_info(s_match_task *task, qword *session, xuid_t *key);
-	HRESULT match_search_get_results(s_match_task *task, byte ***rows, dword *count);
-	HRESULT match_search_parse(s_match_row *row, long, const s_column *columns, byte *out);
-	HRESULT match_search_results_length(dword rows, dword count, const s_column *columns);
-	dword match_packed_size(long changed_only, dword count, const s_attribute *attributes);
-
-	void task_init(void *task);
-	HRESULT task_continue(void *task);
-	HRESULT package_take_folders(s_install *task, const byte *data);
-	HRESULT package_begin_folder(s_package *package, dword folder);
-	void package_start_over(s_package *package);
-	HRESULT package_try_next_server(s_install *task);
-	HRESULT package_answered(s_install *task);
-	HRESULT package_head_is_through(s_install *task);
-	HRESULT package_wants_more(s_install *task);
-	HRESULT package_take_head(s_install *task, byte *data);
-	void package_clean_up(s_install *task);
-	HRESULT web_request_print_get(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, qword offset, long);
-	HRESULT web_request_make_event(s_install *task, void **event);
-	HRESULT file_transfer_start(s_transfer *transfer, long read);
-	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
-	HRESULT file_set_size(void *file, dword size);
-	HRESULT folder_task_init(long, const char *path, dword size, dword, void *buffer, long, long, long, void *event, s_transfer *);
-	__forceinline HRESULT delete_folder(const char *path, dword size, void *name, dword name_size, void *event, s_transfer *transfer)
-	{
-		return folder_task_init(1, path, size, name_size, name, 0, 0, 0, event, transfer);
-	}
-	__forceinline HRESULT make_folder(const char *path, dword size, void *event, s_transfer *transfer)
-	{
-		return folder_task_init(0, path, size, 0, 0, 1, 0, 0, event, transfer);
-	}
-	__forceinline HRESULT unpack_first(s_package *package, dword size)
-	{
-		return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
-			package->key, 0x10, size, package->output, 0x8200, package->head.files_digest, package->event, package->files);
-	}
-	void lzx_init(void *memory, dword size, void *unpacker);
-	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
-	HRESULT cabinet_files_next(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
-};
-
-dword __stdcall function_3314b0();
-HRESULT __stdcall online_content_get_folder(dword, dword, dword, dword folder, dword, dword *size, char *path);
-HRESULT __stdcall online_content_get_path(dword, dword, dword, dword folder, const char *name, dword, dword *size, char *path);
 
 extern install_callback const g_online_package_steps[19];           // the steps of the package, by its state
 
@@ -340,6 +102,22 @@ inline long increment(long *value)
 	}
 }
 
+__forceinline HRESULT c_client::delete_folder(const char *path, dword size, void *buffer, dword buffer_size, void *event, s_folder_task *task)
+{
+	return folder_task_init(1, (char *)path, size, buffer_size, (char *)buffer, 0, 0, 0, event, task);
+}
+
+__forceinline HRESULT c_client::make_folder(const char *path, dword size, void *event, s_folder_task *task)
+{
+	return folder_task_init(0, (char *)path, size, 0, 0, 1, 0, 0, event, task);
+}
+
+__forceinline HRESULT c_client::unpack_first(s_package *package, dword size)
+{
+	return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
+		package->key, 0x10, size, package->output, 0x8200, &package->head.files_digest, package->event, &package->files);
+}
+
 // Callback when the request is closed: cleans up the package.
 // @retail 0x3b201f
 void c_client::package_close(s_install *task)
@@ -359,7 +137,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 		dword needed = CACHE_HEAD_SIZE;
 		if (task->total < needed)
 			needed = (dword)task->total;
-		if (task->received < needed)
+		if (task->used < needed)
 			return ONLINE_DONE;
 		result = package_take_head(task, task->buffer);
 		if (FAILED(result))
@@ -388,8 +166,8 @@ HRESULT c_client::package_receive_head(s_install *task)
 			result = file_transfer_get_result(file, &size, 0);
 			if (FAILED(result))
 				return result;
-			task->received -= package->block;
-			memmove(task->buffer, task->buffer + package->block, task->received);
+			task->used -= package->block;
+			memmove(task->buffer, task->buffer + package->block, task->used);
 			size += package->position;
 			package->position += package->block;
 			if (size >= package->size)
@@ -403,7 +181,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 					return result;
 				package->file.file = (void *)-1;
 				package->state = PACKAGE_STATE_CHECK_FILE_LIST;
-				if (task->received != 0)
+				if (task->used != 0)
 					return 0;
 			}
 			return ONLINE_DONE;
@@ -413,14 +191,14 @@ HRESULT c_client::package_receive_head(s_install *task)
 	{
 		dword bytes;
 		s_transfer *file = &package->file;
-		if (package->position + task->received >= package->size)
+		if (package->position + task->used >= package->size)
 		{
 			package->block = package->size - package->position;
 			bytes = (package->block + 0x1ff) & ~0x1ff;
 		}
 		else
 		{
-			bytes = task->received & ~0x1ff;
+			bytes = task->used & ~0x1ff;
 			package->block = bytes;
 		}
 		file_transfer_init(file->file, task->buffer, bytes, at_position(package->position), package->event, file);
@@ -449,7 +227,7 @@ HRESULT c_client::package_open_file(s_install *task)
 		}
 		dword version = package->place;
 		dword size = 0x200;
-		result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, version, &size, package->path);
+		result = online_content_get_path(package->title_id, package->id, package->folder_path, package->entry_name, version, &size, package->path);
 		if (FAILED(result))
 			return result;
 		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 4, 0x68000080, 0);
@@ -472,7 +250,7 @@ HRESULT c_client::package_open_file(s_install *task)
 	if (!GetFileSizeEx(package->file.file, &present))
 		return HRESULT_FROM_WIN32(GetLastError());
 	dword wanted = (package->size + 0x1ff) & ~0x1ff;
-	if (present.value < wanted && wanted - present.low > GROW_STEP)
+	if ((int64)present.value < wanted && wanted - present.low > GROW_STEP)
 		wanted = ((present.low + 0x1ff) & ~0x1ff) + GROW_STEP;
 	result = file_set_size(package->file.file, wanted);
 	if (FAILED(result))
@@ -561,7 +339,7 @@ HRESULT c_client::package_old_deleted(s_install *task)
 		return result;
 	{
 		dword size = 0x200;
-		result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE, package->place, &size, package->path);
+		result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE, package->place, &size, package->path);
 		if (SUCCEEDED(result))
 		{
 			result = make_folder(package->path, size, package->event, &package->folder_task);
@@ -605,7 +383,7 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 	s_transfer *file = &package->file;
 	dword size = 0x200;
 	s_large present;
-	HRESULT result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
+	HRESULT result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE,
 		package->place, &size, package->path);
 	if (FAILED(result))
 		goto done;
@@ -655,13 +433,13 @@ next:
 		}
 		if (!(package->flags & PACKAGE_PLAIN))
 		{
-			task->request_size = task->buffer_size;
-			task->request_text = task->buffer;
-			result = web_request_print_get(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, 0, 0, 0);
+			task->data.size = task->buffer_size;
+			task->data.data = task->buffer;
+			result = web_request_print_get(task->address.service, package->url, task->address.address, (char *)task->buffer, &task->data.size, 0, 0, 0, 0, 0);
 			if (FAILED(result))
 				goto done;
 			size = 0x200;
-			result = online_content_get_folder(package->title_id, package->id_low, package->id_high, package->folder_path,
+			result = online_content_get_folder(package->title_id, package->id, package->folder_path,
 				package->place, &size, package->path);
 			if (FAILED(result))
 				goto done;
@@ -673,7 +451,7 @@ next:
 		else
 		{
 			size = 0x200;
-			result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
+			result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE,
 				package->place, &size, package->path);
 			if (FAILED(result))
 				goto done;
@@ -703,7 +481,7 @@ HRESULT c_client::package_resume(s_install *task)
 		goto done;
 	if (FAILED(result))
 		goto failed;
-	result = file_transfer_get_result(&package->file, &size, &data);
+	result = file_transfer_get_result(&package->file, &size, (void **)&data);
 	if (FAILED(result))
 		goto failed;
 	result = package_take_head(task, data);
@@ -728,9 +506,9 @@ HRESULT c_client::package_resume(s_install *task)
 	if (FAILED(result))
 		goto failed;
 	package->file.file = (void *)-1;
-	task->request_size = task->buffer_size;
-	task->request_text = task->buffer;
-	result = web_request_print_get(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, &time, at_position(package->folders[folder].offset).value, 0);
+	task->data.size = task->buffer_size;
+	task->data.data = task->buffer;
+	result = web_request_print_get(task->address.service, package->url, task->address.address, (char *)task->buffer, &task->data.size, 0, 0, (const s_time *)&time, at_position(package->folders[folder].offset).value, 0);
 	if (FAILED(result))
 		goto failed;
 	package->state = PACKAGE_STATE_CHECK_FILE_LIST;
@@ -748,7 +526,7 @@ HRESULT c_client::package_find_file(s_install *task)
 {
 	s_package *package = &task->package;
 	dword unused;
-	HRESULT result = cabinet_files_next(package->files, &unused, &package->entry, &package->entry_name, &package->entry_data);
+	HRESULT result = cabinet_files_next(&package->files, &unused, &package->entry, &package->entry_name, (dword *)&package->entry_data);
 	if (FAILED(result))
 		goto failed;
 	if (result == ERROR_IO_PENDING)
@@ -763,7 +541,7 @@ HRESULT c_client::package_find_file(s_install *task)
 	{
 		dword offset = package->entry->time << 16 | package->entry->date;
 		dword size = 0x200;
-		if (FAILED(online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, package->place, &size, package->path)))
+		if (FAILED(online_content_get_path(package->title_id, package->id, package->folder_path, package->entry_name, package->place, &size, package->path)))
 			goto failed;
 		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 3, 0x68000080, 0);
 		if (package->file.file == (void *)-1)
@@ -787,7 +565,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 {
 	s_package *package = &task->package;
 	HRESULT result;
-	s_transfer *target = &package->cache_transfer;
+	s_transfer *target = &package->files.transfer;
 	byte *data = (byte *)package->path;
 	dword size;
 	if (package->flags & PACKAGE_READING)
@@ -798,7 +576,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 		package->flags &= ~PACKAGE_READING;
 		if (FAILED(result))
 			return result;
-		result = file_transfer_get_result(target, &size, &data);
+		result = file_transfer_get_result(target, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (size != 0x200)
@@ -818,7 +596,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 		package->flags &= ~PACKAGE_WRITING;
 		if (FAILED(result))
 			return result;
-		result = file_transfer_get_result(target, &size, &data);
+		result = file_transfer_get_result(target, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (package->flags & PACKAGE_CONTINUED)
@@ -902,25 +680,25 @@ HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dw
 	package->run = &c_client::package_run;
 	package->state = PACKAGE_STATE_WAIT_SERVERS;
 	package->next_state = PACKAGE_STATE_DONE;
-	package->servers[0] = 0;
-	package->servers[1] = 0;
-	package->servers[2] = 0;
-	package->servers[3] = 0;
+	package->total = 0;
+	package->needed_blocks = 0;
+	package->mirror_count = 0;
+	package->next_mirror = 0;
 	package->flags = flags;
-	package->wait_task = wait_task;
-	package->end_task = end_task;
+	package->wait_task = (void *)wait_task;
+	package->end_task = (void *)end_task;
 	if (flags & PACKAGE_FRESH)
 		package->state = PACKAGE_STATE_START;
-	task->callbacks[0] = &c_client::package_try_next_server;
-	task->callbacks[1] = &c_client::package_answered;
-	task->callbacks[2] = &c_client::package_head_is_through;
-	task->callbacks[3] = &c_client::package_wants_more;
-	task->callbacks[4] = 0;
-	task->callbacks[5] = (install_callback)&c_client::package_close;
-	task->tasks[0] = package;
-	task->tasks[1] = package;
-	task->tasks[2] = package;
-	lzx_init(package->window, 0x8000, package->unpacker);
+	task->download.failed = (HRESULT (c_client::*)(HRESULT, s_web_request *))&c_client::package_try_next_server;
+	task->download.answered = (download_step)&c_client::package_answered;
+	task->download.full = (download_step)&c_client::package_head_is_through;
+	task->download.more = (download_step)&c_client::package_wants_more;
+	task->download.notify = 0;
+	task->download.close = (download_step)&c_client::package_close;
+	task->download.before = (s_task *)package;
+	task->download.block = (s_task *)package;
+	task->download.after = (s_task *)package;
+	lzx_init(package->window, 0x8000, &package->unpacker);
 	if (!(package->flags & PACKAGE_COUNTED))
 	{
 		increment(&install_count);
@@ -945,7 +723,7 @@ HRESULT c_client::match_touch_session(qword session, long add)
 		}
 	}
 	if (!add)
-		return MATCH_E_NO_SUCH_SESSION;
+		return MATCH_NO_SUCH_SESSION;
 	memmove(&own_sessions[1], own_sessions, 3 * sizeof(session));
 	own_sessions[0] = session;
 	return 0;
@@ -965,7 +743,7 @@ HRESULT c_client::match_forget_session(qword session)
 			return 0;
 		}
 	}
-	return MATCH_E_NO_SUCH_SESSION;
+	return MATCH_NO_SUCH_SESSION;
 }
 
 // The id and the key of a session that was made.
@@ -973,7 +751,7 @@ HRESULT c_client::match_forget_session(qword session)
 HRESULT c_client::match_session_get_info(s_match_task *task, qword *session, xuid_t *key)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	((dword *)session)[0] = task->id_low;
 	((dword *)session)[1] = task->id_high;
 	struct s_four { dword a[4]; };
@@ -986,16 +764,16 @@ HRESULT c_client::match_session_get_info(s_match_task *task, qword *session, xui
 HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dword *count)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	HRESULT result = 0;
 	*count = 0;
 	if (task->status != HTTP_OK)
-		result = MATCH_E_FAILED;
+		result = MATCH_FAILED;
 	else
 	{
 		byte *data = task->answer;
 		byte *row = data + 12;
-		byte *end = task->answer_size + (dword)data;
+		byte *end = (byte *)task->answer_size + (dword)data;
 		for (dword i = 0; i < task->row_limit; i++)
 		{
 			if (row + 0x54 > end)
@@ -1017,36 +795,36 @@ HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dwo
 // Copies the attributes of a session that was found into a record of the title, one behind the other in the order of the
 // columns.
 // @retail 0x3b31f8
-HRESULT c_client::match_search_parse(s_match_row *row, long, const s_column *columns, byte *out)
+HRESULT c_client::match_search_parse(s_match_row *row, long, const s_query_column *columns, byte *out)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	byte *to = out;
 	for (dword i = 0; i < row->count; i++)
 	{
 		const byte *value = (byte *)row + row->offsets[i];
 		switch (*(dword *)value)
 		{
-		case ATTRIBUTE_NUMBER:
+		case QUERY_NUMBER:
 			((dword *)to)[0] = *(dword *)(value + 4);
 			((dword *)to)[1] = *(dword *)(value + 8);
 			to += 8;
 			break;
-		case ATTRIBUTE_TEXT:
+		case QUERY_TEXT:
 		{
 			const char *text = (const char *)value + 6;
 			MultiByteToWideChar(CP_UTF8, 0, text, *(word *)(value + 4), (wchar *)to, MultiByteToWideChar(CP_UTF8, 0, text, *(word *)(value + 4), 0, 0));
 			to += columns[i].size;
 			break;
 		}
-		case ATTRIBUTE_BYTES:
+		case QUERY_BYTES:
 			*(word *)to = *(word *)(value + 4);
 			to += 2;
 			memcpy(to, value + 6, *(word *)(value + 4));
 			to += columns[i].size;
 			break;
-		case ATTRIBUTE_NULL:
-			if (columns[i].type == ATTRIBUTE_BYTES)
+		case QUERY_NULL:
+			if (columns[i].id == QUERY_BYTES)
 			{
 				*(word *)to = 0;
 				to += 2;
@@ -1060,23 +838,23 @@ HRESULT c_client::match_search_parse(s_match_row *row, long, const s_column *col
 
 // How large the answer to a search can get, for so many rows with these columns.
 // @retail 0x3b32f9
-HRESULT c_client::match_search_results_length(dword rows, dword count, const s_column *columns)
+HRESULT c_client::match_search_results_length(dword rows, dword count, const s_query_column *columns)
 {
 	if (this == 0)
-		return ONLINE_E_NO_CLIENT;
+		return ONLINE_NOT_STARTED;
 	dword size = 0x54;
 	for (dword i = 0; i < count; i++)
 	{
 		size += 8;
-		switch (columns[i].type)
+		switch (columns[i].id)
 		{
-		case ATTRIBUTE_NUMBER:
+		case QUERY_NUMBER:
 			size += 8;
 			break;
-		case ATTRIBUTE_TEXT:
+		case QUERY_TEXT:
 			size += columns[i].size * 2 + 2;
 			break;
-		case ATTRIBUTE_BYTES:
+		case QUERY_BYTES:
 			size += columns[i].size + 2;
 			break;
 		}
@@ -1086,7 +864,7 @@ HRESULT c_client::match_search_results_length(dword rows, dword count, const s_c
 
 // How many bytes the attributes take in a request; if wanted, only those that have changed.
 // @retail 0x3b3356
-dword c_client::match_packed_size(long changed_only, dword count, const s_attribute *attributes)
+dword c_client::match_packed_size(long changed_only, dword count, const s_query_attribute *attributes)
 {
 	dword size = 0;
 	for (dword i = 0; i < count; i++)
@@ -1094,15 +872,15 @@ dword c_client::match_packed_size(long changed_only, dword count, const s_attrib
 		if (changed_only && !attributes[i].changed)
 			continue;
 		size += 8;
-		switch (attributes[i].id & ATTRIBUTE_TYPE)
+		switch (attributes[i].id & QUERY_TYPE)
 		{
-		case ATTRIBUTE_NUMBER:
+		case QUERY_NUMBER:
 			size += 8;
 			break;
-		case ATTRIBUTE_TEXT:
+		case QUERY_TEXT:
 			size += WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text) + 1, 0, 0, 0, 0) + 2;
 			break;
-		case ATTRIBUTE_BYTES:
+		case QUERY_BYTES:
 			size += attributes[i].size + 2;
 			break;
 		}

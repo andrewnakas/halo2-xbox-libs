@@ -2,153 +2,15 @@
 // structure that writes or reads it. Tag 0 as an argument means the tag of the type itself.
 // Kerberos (RFC 4120) names the structures; the first bytes of one, present, say which of its optional members are there.
 // @flags /O1 /Oi
-#include "xl.h"
-
-extern "C" void *memset(void *, int, unsigned int);
-
-// tags as this coder keeps them: the class in the top bits, the number in the low ones
-#define APPLICATION(number) (0x40000000 | (number))
-#define CONTEXT(number) (0x80000000 | (number))
-#define TAG_BOOLEAN              1
-#define TAG_INTEGER              2
-#define TAG_BIT_STRING           3
-#define TAG_OCTET_STRING         4
-#define TAG_SEQUENCE             0x10
-#define TAG_GENERALIZED_TIME     0x18
-#define TAG_GENERAL_STRING       0x1b
+#include "xonline_asn1.h"
 
 #define ASN1_RULES_DER 0x400                  // one way only to write each value
 #define ASN1_FLAGS_NO_ASSERT 0x1000
 #define KERBEROS_TYPE_COUNT 0x33
 
-struct s_asn_module;
-struct s_encoder;
-struct s_decoder;
-
-struct s_bytes { dword length; byte *data; };
-struct s_bits { dword length; byte *data; };                     // length in bits
-struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes; offset in minutes
-
-struct s_int_list { s_int_list *next; long value; };
-struct s_string_list { s_string_list *next; char *value; };
-struct s_typed_bytes { long type; s_bytes data; };               // an address, a key, or data for the preauthentication
-struct s_typed_bytes_list { s_typed_bytes_list *next; s_typed_bytes value; };
-struct s_typed_time { long type; s_time time; };
-struct s_typed_time_list { s_typed_time_list *next; s_typed_time value; };
-struct s_principal { long type; s_string_list *names; };         // the name of a user or a service
-
-struct s_encrypted                // EncryptedData, 0x14 bytes
-{
-	byte present[1];              // 0x80: version
-	long type;                    // 0x4: of the encryption
-	long version;                 // 0x8: of the key
-	s_bytes data;                 // 0xc
-};
-
-struct s_ticket                   // Ticket, 0x2c bytes
-{
-	byte present[1];              // 0x80: extensions
-	long version;                 // 0x4
-	char *realm;                  // 0x8
-	s_principal server;           // 0xc
-	s_encrypted data;             // 0x14
-	s_typed_bytes_list *extensions;   // 0x28
-};
-
-struct s_reply                    // AS-REP and TGS-REP, the answer with a ticket, 0x5c bytes
-{
-	byte present[1];              // 0x80: preauthentication
-	long version;                 // 0x4
-	long type;                    // 0x8
-	s_typed_bytes_list *preauthentication;   // 0xc
-	char *realm;                  // 0x10
-	s_principal client;           // 0x14
-	s_ticket ticket;              // 0x1c
-	s_encrypted data;             // 0x48
-};
-
-struct s_reply_part               // EncKDCRepPart, its encrypted part, 0x7c bytes
-{
-	byte present[1];              // 0x80: key expiration, 0x40: start, 0x20: renewal, 0x10: addresses, 8: preauthentication
-	s_typed_bytes key;            // 0x4
-	s_typed_time_list *last_request;   // 0x10
-	long nonce;                   // 0x14
-	s_time key_expiration;        // 0x18
-	s_bits flags;                 // 0x28
-	s_time authenticated;         // 0x30
-	s_time start;                 // 0x3e
-	s_time end;                   // 0x4c
-	s_time renewal;               // 0x5a
-	char *realm;                  // 0x68
-	s_principal server;           // 0x6c
-	s_typed_bytes_list *addresses;   // 0x74
-	s_typed_bytes_list *preauthentication;   // 0x78
-};
-
-struct s_error                    // KRB-ERROR, 0x60 bytes
-{
-	byte present[1];              // from 0x80: client time, its microseconds, client realm, client name, text, data
-	long version;                 // 0x4
-	long type;                    // 0x8
-	s_time client_time;           // 0xc
-	long client_microseconds;     // 0x1c
-	s_time server_time;           // 0x20
-	long server_microseconds;     // 0x30
-	long error;                   // 0x34
-	char *client_realm;           // 0x38
-	s_principal client;           // 0x3c
-	char *realm;                  // 0x44
-	s_principal server;           // 0x48
-	s_bytes text;                 // 0x50
-	s_bytes data;                 // 0x58
-};
-
-struct s_application_reply        // AP-REP, the answer of a service to a ticket, 0x1c bytes
-{
-	long version;                 // 0x0
-	long type;                    // 0x4
-	s_encrypted data;             // 0x8
-};
-
-struct s_application_reply_part   // EncAPRepPart, its encrypted part, 0x28 bytes
-{
-	byte present[1];              // 0x80: key, 0x40: sequence number
-	s_time client_time;           // 0x2
-	long client_microseconds;     // 0x10
-	s_typed_bytes key;            // 0x14
-	dword sequence;               // 0x20
-};
-
-struct s_item_131                 // data of an item of type 131 for the preauthentication; what the two values ask for is not known
-{
-	byte present[1];              // 0x80: list
-	byte unknown_1;
-	byte flag;                    // 0x2
-	s_int_list *list;             // 0x4
-};
-
-void __stdcall asn1_init_module(s_asn_module *, dword version, dword rules, dword flags, dword count, const void *write, const void *read, const void *release, const void *sizes, dword name);
-extern const byte g_kerberos_writers[], g_kerberos_readers[], g_kerberos_releasers[], g_kerberos_type_sizes[];   // one entry for each type: writer, reader, release (none), size
-
-// writing: a structure is opened with its tag and closed with the mark of the start
-long __stdcall asn1_begin_structure(s_encoder *to, dword tag, dword *mark);
-long __stdcall asn1_end_structure(s_encoder *to, dword mark);
-long __stdcall asn1_write_int(s_encoder *to, dword tag, long value);
-long __stdcall asn1_write_bool(s_encoder *to, dword tag, byte value);
-
-// reading: an inner reader for the contents and the address of their end
-long __stdcall asn1_open_structure(s_decoder *from, dword tag, s_decoder **inner, byte **end);
-long __stdcall asn1_close_structure(s_decoder *from, s_decoder *inner, byte *end);
-long __stdcall asn1_peek_tag(s_decoder *from, dword *tag);
-long __stdcall asn1_has_more(s_decoder *from, byte *end);
-void *__stdcall asn1_allocate(s_decoder *from, dword size);
-long __stdcall asn1_read_int(s_decoder *from, dword tag, long *value);
-long __stdcall asn1_read_unsigned(s_decoder *from, dword tag, dword *value);
-long __stdcall asn1_read_string(s_decoder *from, dword tag, char **value);
-long __stdcall asn1_read_text(s_decoder *from, dword tag, s_bytes *value);
-long __stdcall asn1_read_bytes(s_decoder *from, dword tag, s_bytes *value);
-long __stdcall asn1_read_bits(s_decoder *from, dword tag, s_bits *value);
-long __stdcall asn1_read_time(s_decoder *from, dword tag, s_time *value);
+extern const void *const g_kerberos_writers[], *const g_kerberos_readers[];   // one entry for each type
+extern const release_type g_kerberos_releasers[];                             // none is used
+extern const dword g_kerberos_type_sizes[];
 
 // Describes the Kerberos messages to the ASN.1 coder: DER rules and the tables with the functions of the 51 types.
 // @retail 0x3bbd36
@@ -352,7 +214,7 @@ static long __stdcall kerberos_read_item(s_decoder *from, dword tag, s_typed_byt
 
 // Reads an error message (KRB-ERROR).
 // @retail 0x3bc2e1
-long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_error *value)
+long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error *value)
 {
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
@@ -522,7 +384,7 @@ static long __stdcall kerberos_read_reply_items(s_decoder *from, dword tag, s_ty
 
 // Reads a ticket (Ticket).
 // @retail 0x3bcaa1
-long __stdcall kerberos_read_ticket(s_decoder *from, dword tag, s_ticket *value)
+long __stdcall kerberos_read_ticket(s_decoder *from, dword tag, s_kerberos_ticket *value)
 {
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
@@ -551,7 +413,7 @@ long __stdcall kerberos_read_ticket(s_decoder *from, dword tag, s_ticket *value)
 
 // Reads what the answers AS-REP and TGS-REP have in common, which is all but the outer tag (KDC-REP).
 // @retail 0x3bcc8f
-static long __stdcall kerberos_read_reply(s_decoder *from, dword tag, s_reply *value)
+static long __stdcall kerberos_read_reply(s_decoder *from, dword tag, s_kerberos_reply *value)
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
@@ -579,7 +441,7 @@ static long __stdcall kerberos_read_reply(s_decoder *from, dword tag, s_reply *v
 
 // Reads the encrypted part of an answer, after it was deciphered (EncKDCRepPart): key, times and service of the new ticket.
 // @retail 0x3bceaa
-static long __stdcall kerberos_read_reply_part(s_decoder *from, dword tag, s_reply_part *value)
+static long __stdcall kerberos_read_reply_part(s_decoder *from, dword tag, s_kerberos_reply_part *value)
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
@@ -698,28 +560,28 @@ long __stdcall kerberos_read_application_reply_part(s_decoder *from, dword tag, 
 
 // Reads the answer to a logon (AS-REP).
 // @retail 0x3bd5bc
-long __stdcall kerberos_read_as_reply(s_decoder *from, dword tag, s_reply *value)
+long __stdcall kerberos_read_as_reply(s_decoder *from, dword tag, s_kerberos_reply *value)
 {
 	READ_WHOLE(APPLICATION(11), kerberos_read_reply)
 }
 
 // Reads the answer to a request for a ticket (TGS-REP).
 // @retail 0x3bd60e
-long __stdcall kerberos_read_tgs_reply(s_decoder *from, dword tag, s_reply *value)
+long __stdcall kerberos_read_tgs_reply(s_decoder *from, dword tag, s_kerberos_reply *value)
 {
 	READ_WHOLE(APPLICATION(13), kerberos_read_reply)
 }
 
 // Reads the encrypted part of an AS-REP.
 // @retail 0x3bd660
-long __stdcall kerberos_read_as_reply_part(s_decoder *from, dword tag, s_reply_part *value)
+long __stdcall kerberos_read_as_reply_part(s_decoder *from, dword tag, s_kerberos_reply_part *value)
 {
 	READ_WHOLE(APPLICATION(25), kerberos_read_reply_part)
 }
 
 // Reads the encrypted part of a TGS-REP. The caller tries it for the answer to a logon, too.
 // @retail 0x3bd6b2
-long __stdcall kerberos_read_tgs_reply_part(s_decoder *from, dword tag, s_reply_part *value)
+long __stdcall kerberos_read_tgs_reply_part(s_decoder *from, dword tag, s_kerberos_reply_part *value)
 {
 	READ_WHOLE(APPLICATION(26), kerberos_read_reply_part)
 }
