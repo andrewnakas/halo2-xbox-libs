@@ -632,7 +632,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
 {
 	s_convert_place saved;
-	u32 old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
+	u32 mode, old_height, old_plane_width, old_plane_height, mask_2, times, edge, block, bits, i, mask_step, whole, rows;
 	s32 old_pitch, rest_16, rest_32, pitch_16, color_step_16, color_step_32, row_step, color_row_step, to_step, last_x, last_y, at_x, at_y;
 	u8 *swapped, *block_mask;
 
@@ -640,11 +640,12 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	old_plane_height = plane_height;
 	old_plane_width = plane_width;
 	old_pitch = pitch;
-	if ((flags & 0x70000000) == 0x60000000)
+	mode = flags & 0x70000000;
+	if (mode == 0x60000000)
 	{
 		from_y >>= 1;
-		plane_height >>= 1;
 		height >>= 1;
+		plane_height >>= 1;
 		pitch *= 2;
 		plane_width *= 2;
 		mask_2 = mask_pitch;
@@ -654,13 +655,13 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		mask_2 = 0;
 	data_577ff0.surface = to;
 	TO = to + x * converter->pixel_size + old_pitch * y;
-	if ((flags & 0x70000000) == 0x20000000 || (flags & 0x70000000) == 0x50000000)
+	if (mode == 0x20000000 || mode == 0x50000000)
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);
 	pitch_16 = pitch;
 	prepare_3e97e0(16, height, flags, converter, &pitch_16, &rest_16);
 	prepare_3e97e0(32, height, flags, converter, &pitch, &rest_32);
-	if ((flags & 0x70000000) == 0x30000000 || (flags & 0x70000000) == 0x50000000 || (flags & 0x70000000) == 0x40000000)
+	if (mode == 0x30000000 || mode == 0x50000000 || mode == 0x40000000)
 		times = 2;
 	else
 		times = 1;
@@ -670,21 +671,21 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	FROM_2 = FROM + plane_width;
 	ALPHA = (u8 *)alpha + from_y * plane_width + from_x;
 	ALPHA_2 = ALPHA + plane_width;
-	edge = width & 15;
 	color_step_16 = (plane_width >> 1) - 8;
 	color_step_32 = (plane_width >> 1) - 16;
+	edge = width & 15;
 	row_step = plane_width * 15 - width + edge;
 	color_row_step = (plane_width >> 1) * 8 + ((width >> 1) & 7) - (width >> 1);
 	to_step = (edge - width) * (block >> 4) + pitch * 15;
 	if (flags & 0x10000)
 	{
 		FROM_U = (u8 *)planes + plane_width * plane_height;
-		FROM_V = (u8 *)planes + plane_width * plane_height + (plane_width >> 1) * (plane_height >> 1);
+		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
 	}
 	else
 	{
 		FROM_V = (u8 *)planes + plane_width * plane_height;
-		FROM_U = (u8 *)planes + plane_width * plane_height + (plane_width >> 1) * (plane_height >> 1);
+		FROM_U = FROM_V + (plane_width >> 1) * (plane_height >> 1);
 	}
 	FROM_U += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
 	FROM_V += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
@@ -762,8 +763,11 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	if (height & 15)
 	{
 		rows = scale(height & ~15, old_height, height);
-		copy_picture_3e9c70(to, x, y + scale(rows, old_plane_width * pitch, old_pitch * plane_width), old_pitch, (u8 *)planes, from_x,
-			from_y + rows, width, old_height - rows, old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
+		y += scale(rows, old_plane_width * pitch, old_pitch * plane_width);
+		from_y += rows;
+		old_height -= rows;
+		copy_picture_3e9c70(to, x, y, old_pitch, (u8 *)planes, from_x,
+			from_y, width, old_height, old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
 	}
 	if (data_5637dc)
 		__asm emms

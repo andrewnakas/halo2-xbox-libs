@@ -224,8 +224,9 @@ void s_miniport::function_3fe4cb()
 		function_3fe86a(i, 1);
 	REGISTER(registers, 0x2044) = 0;
 	drain(this, registers);
-	REGISTER(registers, 0x3220) = 0;
-	while (REGISTER8(registers, 0x3220) & 0x10)
+	volatile dword *control = &REGISTER(registers, 0x3220);
+	*control = 0;
+	while (*(volatile byte *)control & 0x10)
 		;
 	REGISTER(registers, 0x2500) = 0;
 	REGISTER(registers, 0x3000) = 0;

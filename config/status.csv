@@ -5073,7 +5073,7 @@
 003e97e0,matched,0,src/bink/3e97e0.c
 003e9be0,matched,0,src/bink/3e97e0.c
 003e9c70,matched,0,src/bink/3e97e0.c
-003ea0f0,near,249,src/bink/3e97e0.c
+003ea0f0,near,258,src/bink/3e97e0.c
 003eaab0,matched,0,src/bink/3e97e0.c
 003eab30,matched,0,src/bink/3e97e0.c
 003eb3a0,matched,0,src/bink/3eb3a0.c
@@ -5383,7 +5383,7 @@
 003fe374,matched,0,src/d3d8/d3d8.cpp
 003fe43d,matched,0,src/d3d8/d3d8.cpp
 003fe49b,matched,0,src/d3d8/d3d8.cpp
-003fe4cb,near,7,src/d3d8/d3d8.cpp
+003fe4cb,matched,0,src/d3d8/d3d8.cpp
 003fe67f,matched,0,src/d3d8/d3d8.cpp
 003fe86a,matched,0,src/d3d8/d3d8.cpp
 003fe927,matched,0,src/d3d8/d3d8.cpp
