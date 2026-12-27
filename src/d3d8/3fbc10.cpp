@@ -30,10 +30,10 @@ __forceinline void pause()
 __forceinline void create_object(s_miniport *miniport, dword handle, dword instance, dword kind, dword mode)
 {
 	s_registers *registers = miniport->registers;
-	REGISTER(registers, (instance + 0x70000) * 16) = kind;
-	REGISTER(registers, 0x700004 + instance * 16) = mode;
-	REGISTER(registers, 0x700008 + instance * 16) = 0;
-	REGISTER(registers, 0x70000c + instance * 16) = 0;
+	REGISTER(registers, (instance + 0x70000) << 4) = kind;
+	REGISTER(registers, 0x700004 + (instance << 4)) = mode;
+	REGISTER(registers, 0x700008 + (instance << 4)) = 0;
+	REGISTER(registers, 0x70000c + (instance << 4)) = 0;
 	dword channel = miniport->channel_number;
 	dword entry = miniport->field_130 + handle * 8;
 	registers = miniport->registers;
@@ -100,6 +100,14 @@ __forceinline int channel_busy()
 	return c != 0;
 }
 
+__forceinline dword gpu_get(s_channel *channel)
+{
+	dword get = channel->get;
+	return get;
+}
+
+extern float data_407730;
+
 HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *parameters)
 {
 	device->notifiers = XMemAllocDefault(0x60, 0xac800000);
@@ -143,11 +151,7 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 	device->miniport.function_3fe49b(&object_10);
 	device->miniport.function_3fe49b(&object_11);
 	device->miniport.function_3fe49b(&object_8);
-	dword instance = device->miniport.next_instance;
-	device->miniport.next_instance = instance + 0x33;
-	device->miniport.contexts[device->miniport.channel_number] = instance;
-	device->miniport.function_402898();
-	create_object(&device->miniport, 13, instance, 0x97, 0xa00);
+	create_context(&device->miniport, 13);
 	create_next_object(&device->miniport, 14, 0x1000039, 0);
 	create_next_object(&device->miniport, 16, 0x9f, 0);
 	create_next_object(&device->miniport, 17, 0x62, 0);
@@ -158,14 +162,14 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 	create_next_object(&device->miniport, 22, 0x72, 0);
 	create_next_object(&device->miniport, 24, 0x19, 0);
 	create_next_object(&device->miniport, 25, 0x30, 0);
-	s_registers *registers = device->miniport.registers;
-	device->registers = registers;
+	device->registers = device->miniport.registers;
 	device->channel = channel;
-	data_407498[166] = (dword)registers;
+	data_407730 = *(float *)&device->registers;
 	*(volatile dword *)0x80000000 = ((dword)device->push_start & 0xfffffff) + 1;
 	__asm wbinvd
 	function_3fac30(device);
-	WAIT_UNTIL_READ(device, *(push_dword *volatile *)&device->put)
+	while ((gpu_get(device->channel) & 0xfffffff) != ((dword)device->put & 0xfffffff))
+		pause();
 	*(volatile dword *)0x80000000 = 0xdeadbeef;
 	function_3fb910();
 	hr = function_3fc930(parameters, device);
