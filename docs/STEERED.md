@@ -2,9 +2,9 @@
 
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
-all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). 3fbc10 (Direct3D, still open) is left out.
+all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling).
 
-**81 entries** in groups A to F, which name 93 different functions (a few entries are about whole files or libraries); 15 more entries on matches that are fragile for other reasons (G).
+**83 entries** in groups A to F, which name 95 different functions (a few entries are about whole files or libraries); 15 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -49,10 +49,11 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (15)
+## C. Tests, branches and stores without effect (16)
 
 ### Invented, or without any sense as they stand
 
+- 3fc720 `d3d8/3fbc10.cpp`: `for (int i = 0; i < 1; i++) XMemFreeDefault(..);` in the inline function `free_tiled_memory`, a loop of one pass. Why: the address must cross the border of a block to be pushed from eax while the scratch registers keep their turn.
 - 34077e `xvoice/34077e.c`: `if (last_type == 0) { .. }` in the loop: a whole branch of nine lines that never runs, because `last_type` is only ever 1. Why: it keeps the loop optimiser away from the loop and moves the numbers of the temporaries; it leaves no code. That *some* branch stood there is inferred from the code, its content is a guess (the comment says so).
 - 3ea0f0 `bink/3e97e0.c`: the macro `EITHER_WAY(other, test)`, twice: the same test in both arms of an unrelated one. Why: no code is left, but it decides which variables get registers. The tests chosen as `other` have no meaning at their places.
 - 3ec770 `bink/3ebe60.c`: `value = high > 0 ? high : (u16)high`, always `high`. Why: keeps the copy apart from `high` until registers are given out (the comment says so).
@@ -77,7 +78,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/380074.cpp` (3824ea again in `dsound/38144f.cpp`): the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (30)
+## E. Spellings chosen by trial (31)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -109,6 +110,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3f8100 `d3d8/3f7ca0.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->field_954;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
 - 3f8760 `d3d8/3f7ca0.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 0x14`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant.
 - 3faed0 `d3d8/3fa5e0.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise.
+- 3fcf80 `d3d8/3fbc10.cpp`: the first step of the reciprocal square root is an `__asm` block, the second is C. Plausible (small float functions around it are assembly too). Why: this compiler does not make retail's `mov eax,K; sub eax,[value]` and the masking through one stack slot from C.
 - 3ff920 `d3d8/3ff920.cpp`: `factor = height; factor = most / (factor * size);`, one variable for two things. Plausible. Why: place of one `fstp`.
 - 3ffa80 `d3d8/3ff920.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
 - 400900 `d3d8/3ff920.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.

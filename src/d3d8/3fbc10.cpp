@@ -106,7 +106,7 @@ __forceinline dword gpu_get(s_channel *channel)
 	return get;
 }
 
-extern float data_407730;
+extern s_registers *data_407730;
 
 HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *parameters)
 {
@@ -122,49 +122,50 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 		return hr;
 	data_407490 |= 0xff7f7f;
 	device->depth_pitch = 0x40;
-	device->miniport.function_3fe005();
+	s_miniport *miniport = &device->miniport;
+	miniport->function_3fe005();
 	s_channel *channel;
 	s_graphics_object object_9, object_10, object_6, object_11, object_12, object_4, object_5, object_7, object_3, object_2, object_8;
-	device->miniport.function_3fe374(3, 0x3d, 0, 0x7ffafff, &object_3);
-	device->miniport.function_3fe374(5, 2, 0, 0x7ffafff, &object_5);
-	device->miniport.function_3fe374(4, 3, 0, 0x7ffafff, &object_4);
-	device->miniport.function_3fe374(9, 0x3d, 0, 0x7ffafff, &object_9);
+	miniport->function_3fe374(3, 0x3d, 0, 0x7ffafff, &object_3);
+	miniport->function_3fe374(5, 2, 0, 0x7ffafff, &object_5);
+	miniport->function_3fe374(4, 3, 0, 0x7ffafff, &object_4);
+	miniport->function_3fe374(9, 0x3d, 0, 0x7ffafff, &object_9);
 	device->field_247c = object_9.instance;
-	device->miniport.function_3fe374(10, 0x3d, 0, 0x7ffafff, &object_10);
+	miniport->function_3fe374(10, 0x3d, 0, 0x7ffafff, &object_10);
 	device->field_2480 = object_10.instance;
-	device->miniport.function_3fe374(11, 0x3d, 0, 0x7ffafff, &object_11);
+	miniport->function_3fe374(11, 0x3d, 0, 0x7ffafff, &object_11);
 	device->field_2484 = object_11.instance;
-	device->miniport.function_3fe374(2, 3, (dword)device->field_2490, 0x1f, &object_2);
-	device->miniport.function_3fe374(7, 0x3d, (dword)device->field_248c, 0x1f, &object_7);
-	device->miniport.function_3fe374(12, 0x3d, 0x80000000, 0x10000000, &object_12);
-	device->miniport.function_3fe374(8, 0x3d, (dword)device->gpu_time, 0x20, &object_8);
-	device->miniport.function_3fe374(6, 2, 0, 0x7ffafff, &object_6);
-	device->miniport.function_3fe43d(&object_6, &channel);
-	device->miniport.function_3fe49b(&object_6);
-	device->miniport.function_3fe49b(&object_12);
-	device->miniport.function_3fe49b(&object_2);
-	device->miniport.function_3fe49b(&object_7);
-	device->miniport.function_3fe49b(&object_4);
-	device->miniport.function_3fe49b(&object_5);
-	device->miniport.function_3fe49b(&object_3);
-	device->miniport.function_3fe49b(&object_9);
-	device->miniport.function_3fe49b(&object_10);
-	device->miniport.function_3fe49b(&object_11);
-	device->miniport.function_3fe49b(&object_8);
-	create_context(&device->miniport, 13);
-	create_next_object(&device->miniport, 14, 0x1000039, 0);
-	create_next_object(&device->miniport, 16, 0x9f, 0);
-	create_next_object(&device->miniport, 17, 0x62, 0);
-	create_next_object(&device->miniport, 18, 0x44, 0x201);
-	create_next_object(&device->miniport, 19, 0x57, 0xb00);
-	create_next_object(&device->miniport, 20, 0x43, 0);
-	create_next_object(&device->miniport, 21, 0x12, 0);
-	create_next_object(&device->miniport, 22, 0x72, 0);
-	create_next_object(&device->miniport, 24, 0x19, 0);
-	create_next_object(&device->miniport, 25, 0x30, 0);
-	device->registers = device->miniport.registers;
+	miniport->function_3fe374(2, 3, (dword)device->field_2490, 0x1f, &object_2);
+	miniport->function_3fe374(7, 0x3d, (dword)device->field_248c, 0x1f, &object_7);
+	miniport->function_3fe374(12, 0x3d, 0x80000000, 0x10000000, &object_12);
+	miniport->function_3fe374(8, 0x3d, (dword)device->gpu_time, 0x20, &object_8);
+	miniport->function_3fe374(6, 2, 0, 0x7ffafff, &object_6);
+	miniport->function_3fe43d(&object_6, &channel);
+	miniport->function_3fe49b(&object_6);
+	miniport->function_3fe49b(&object_12);
+	miniport->function_3fe49b(&object_2);
+	miniport->function_3fe49b(&object_7);
+	miniport->function_3fe49b(&object_4);
+	miniport->function_3fe49b(&object_5);
+	miniport->function_3fe49b(&object_3);
+	miniport->function_3fe49b(&object_9);
+	miniport->function_3fe49b(&object_10);
+	miniport->function_3fe49b(&object_11);
+	miniport->function_3fe49b(&object_8);
+	create_context(miniport, 13);
+	create_next_object(miniport, 14, 0x1000039, 0);
+	create_next_object(miniport, 16, 0x9f, 0);
+	create_next_object(miniport, 17, 0x62, 0);
+	create_next_object(miniport, 18, 0x44, 0x201);
+	create_next_object(miniport, 19, 0x57, 0xb00);
+	create_next_object(miniport, 20, 0x43, 0);
+	create_next_object(miniport, 21, 0x12, 0);
+	create_next_object(miniport, 22, 0x72, 0);
+	create_next_object(miniport, 24, 0x19, 0);
+	create_next_object(miniport, 25, 0x30, 0);
+	device->registers = miniport->registers;
 	device->channel = channel;
-	data_407730 = *(float *)&device->registers;
+	data_407730 = device->registers;
 	*(volatile dword *)0x80000000 = ((dword)device->push_start & 0xfffffff) + 1;
 	__asm wbinvd
 	function_3fac30(device);
@@ -175,7 +176,7 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 	hr = function_3fc930(parameters, device);
 	if (FAILED(hr))
 		return hr;
-	hr = device->miniport.function_3ff6b1(parameters->width, parameters->height, parameters->refresh, parameters->flags, parameters->format,
+	hr = miniport->function_3ff6b1(parameters->width, parameters->height, parameters->refresh, parameters->flags, parameters->format,
 		function_3f7600(device->front_buffer));
 	if (FAILED(hr))
 		return hr;
@@ -196,7 +197,7 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 		debug->flip_count = &device->miniport.flip_count;
 		debug->swap_count = &device->field_2478;
 		debug->front_buffer = device->front_buffer;
-		debug->miniport = &device->miniport;
+		debug->miniport = miniport;
 		debug->command = &device->field_8d4;
 		debug->arguments = (dword *)device->unknown_8dc;
 		debug->question = (void *)function_3f8d20;
