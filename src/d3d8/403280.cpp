@@ -45,7 +45,7 @@ void __cdecl function_403320(const char *format, ...)
 }
 
 // one argument of a texture stage as an input of the colour combiners
-dword __stdcall function_403360(dword argument, dword flags, dword place)
+dword __stdcall function_403360(dword place, dword flags, dword argument)
 {
 	dword input;
 	switch (argument & 0xf)

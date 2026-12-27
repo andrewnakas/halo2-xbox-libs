@@ -466,15 +466,18 @@ push_dword *__stdcall function_400750(push_dword *push, dword sources)
 __forceinline push_dword *next_push(s_device *device, push_dword *push)
 {
 	device->put = push;
-	if (push < device->limit)
-		return push;
-	return function_3faae0(data_408648 >> 1, data_408648);
+	push_dword *start = push;
+	if (push >= device->limit)
+		start = function_3faae0(data_408648 >> 1, data_408648);
+	return start;
 }
+
+__forceinline void push_float(push_dword *push, dword method, float a) { push[0] = method; ((float *)push)[1] = a; }
 
 void __stdcall function_400a20(s_device *device, dword changed)
 {
-	push_dword *push = begin_push(device);
-	const dword *lights = (const dword *)((byte *)device + 0x7ac);      // eight pointers, then the first enabled light and the colour sources
+	push_dword *start = begin_push(device);
+	push_dword *push = start;
 	if (changed & 0x1000)
 	{
 		dword specular = data_407498[103] != 0 || (device->flags & 0x40) ? 1 : 0;
@@ -483,34 +486,36 @@ void __stdcall function_400a20(s_device *device, dword changed)
 			dword control = 1;
 			if (specular != 0)
 			{
-				if (data_407498[104] != 0 && lights[8] != 0)
+				if (data_407498[104] != 0 && device->first_light != 0)
 					control = 0x10001;
-				push = function_400900(push);
+				push = function_400900(start);
 			}
 			push_1(push, 0x40294, control);
 			push_1(push + 2, 0x40314, 1);
 			push_1(push + 4, 0x403b8, 1);
 			dword sources = function_4005c0();
-			((dword *)lights)[9] = sources;
+			device->color_sources = sources;
 			push_1(push + 6, 0x40298, sources);
 			push = function_400750(push + 8, sources);
 		}
 		else
 		{
-			push_1(push, 0x40314, 0);
-			push_1(push + 2, 0x403b8, specular);
-			push_1(push + 4, 0x40294, 0x20001);
-			push += 6;
+			push_1(start, 0x40314, 0);
+			push_1(start + 2, 0x403b8, specular);
+			push_1(start + 4, 0x40294, 0x20001);
+			push = start + 6;
 		}
 	}
 	if (changed & 0xff8000)
 	{
-		dword sources = lights[9];
-		push_1(push, 0x403bc, lights[8]);
+		dword sources = device->color_sources;
+		push_1(push, 0x403bc, device->first_light);
 		push += 2;
-		for (dword i = 0; i < 8; i++)
+		dword i = 0;
+		for (const s_light *const *place = device->lights; i < 8; i++, place++)
 		{
-			const s_light *light = ((const s_light *const *)lights)[i];
+			const s_light *light = *place;
+			float direction[3];
 			if (light == 0)
 				continue;
 			if (!(changed & (0x10000 << i)))
@@ -520,55 +525,52 @@ void __stdcall function_400a20(s_device *device, dword changed)
 				continue;
 			}
 			push = function_400660(next_push(device, push), light, sources, i);
-			dword method = 0x41024 + i * 128;
 			if (light->kind == 3)
 			{
-				float direction[3], half[3];
+				float half[3];
 				function_3fd020(direction, (const float *)light + 27, 0.0f, device->matrices[0]);
 				function_3fcfe0(direction);
 				half[0] = direction[0];
 				half[1] = direction[1];
 				half[2] = direction[2] - 1.0f;
 				function_3fcfe0(half);
-				push[0] = method;
-				((float *)push)[1] = 1e30f;
-				push[2] = method + 0x140004;
-				((float *)push)[3] = half[0];
-				((float *)push)[4] = half[1];
-				((float *)push)[5] = half[2];
-				((float *)push)[6] = direction[0];
-				((float *)push)[7] = direction[1];
-				((float *)push)[8] = direction[2];
+				push[0] = 0x41024 + i * 128;
+				((volatile float *)push)[1] = 1e30f;
+				push[2] = 0x181028 + i * 128;
+				((volatile float *)push)[3] = half[0];
+				((volatile float *)push)[4] = half[1];
+				((volatile float *)push)[5] = half[2];
+				((volatile float *)push)[6] = direction[0];
+				((volatile float *)push)[7] = direction[1];
+				((volatile float *)push)[8] = direction[2];
 				push += 9;
 			}
 			else
 			{
 				float position[3];
-				push[0] = method;
-				((float *)push)[1] = ((const float *)light)[19];
+				push_float(push, 0x41024 + i * 128, ((const float *)light)[19]);
 				function_3fd020(position, light->position, 1.0f, device->matrices[0]);
-				push[2] = method + 0x140038;
-				((float *)push)[3] = position[0];
-				((float *)push)[4] = position[1];
-				((float *)push)[5] = position[2];
-				((float *)push)[6] = ((const float *)light)[21];
-				((float *)push)[7] = ((const float *)light)[22];
-				((float *)push)[8] = ((const float *)light)[23];
+				push[2] = 0x18105c + i * 128;
+				((volatile float *)push)[3] = position[0];
+				((volatile float *)push)[4] = position[1];
+				((volatile float *)push)[5] = position[2];
+				push[6] = ((const dword *)light)[21];
+				push[7] = ((const dword *)light)[22];
+				push[8] = ((const dword *)light)[23];
 				push += 9;
 				if (light->kind == 2)
 				{
-					float direction[3];
 					function_3fd020(direction, (const float *)light + 27, 0.0f, device->matrices[0]);
 					float scale = function_3fcf80(direction[2] * direction[2] + direction[1] * direction[1] + direction[0] * direction[0])
 						* ((const float *)light)[33];
-					push[0] = method + 0x18001c;
-					((float *)push)[1] = ((const float *)light)[30];
-					((float *)push)[2] = ((const float *)light)[31];
-					((float *)push)[3] = ((const float *)light)[32];
-					((float *)push)[4] = direction[0] * scale;
-					((float *)push)[5] = direction[1] * scale;
-					((float *)push)[6] = scale * direction[2];
-					((float *)push)[7] = ((const float *)light)[34];
+					push[0] = 0x1c1040 + i * 128;
+					push[1] = ((const dword *)light)[30];
+					push[2] = ((const dword *)light)[31];
+					push[3] = ((const dword *)light)[32];
+					((volatile float *)push)[4] = direction[0] * scale;
+					((volatile float *)push)[5] = direction[1] * scale;
+					((volatile float *)push)[6] = scale * direction[2];
+					push[7] = ((const dword *)light)[34];
 					push += 8;
 				}
 			}

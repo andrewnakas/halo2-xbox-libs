@@ -249,7 +249,10 @@ struct s_device
 	dword field_79c;
 	s_resource *field_7a0;
 	void *field_7a4;
-	byte unknown_7a8[0x7d4 - 0x7a8];
+	dword field_7a8;
+	const struct s_light *lights[8];
+	dword first_light;           // the first of the lights that are on
+	dword color_sources;
 	struct s_report *reports[64];
 	volatile dword field_8d4;    // command of the program on the other computer, and answer
 	dword field_8d8;

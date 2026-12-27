@@ -2,9 +2,9 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-dword __stdcall function_403360(dword argument, dword flags, dword place);
+dword __stdcall function_403360(dword place, dword flags, dword argument);
 
-__forceinline dword combiner_input(dword argument, dword flags, dword place) { return function_403360(argument, flags, place); }
+__forceinline dword combiner_input(dword argument, dword flags, dword place) { return function_403360(place, flags, argument); }
 
 struct s_combiners           // what goes into the push buffer: four groups of eight values with their method in front
 {

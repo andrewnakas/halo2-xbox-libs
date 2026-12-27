@@ -187,6 +187,8 @@ struct s_bitmap_header
 };
 
 // does what the other computer asks for
+__forceinline dword width_of(const s_surface *surface) { return surface->width(); }
+__forceinline dword height_of(const s_surface *surface) { return surface->height(); }
 void __stdcall function_401690()
 {
 	OBJECT_ATTRIBUTES again;
@@ -239,8 +241,10 @@ void __stdcall function_401690()
 		dword bytes = function_3f7600(&target) * target.height() + 0x40;
 		s_bitmap_header header;
 		header.bytes = 0x28;
-		header.width = target.width();
-		header.height = target.height();
+		dword columns = target.width();
+		header.width = columns;
+		dword rows = target.height();
+		header.height = rows;
 		header.planes = 1;
 		header.compression = 0;
 		header.image_bytes = bytes;

@@ -553,7 +553,6 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	for (; row_y < last; row_y += 2)
 	{
 		at = from_x;
-		left = width;
 		state = *data_484b24;
 		if (data_484b20 == 0 && start != odd)
 		{
@@ -570,13 +569,17 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 		}
 		part = state & 2 ? odd : start;
 chosen:
+		left = width;
 		if (part != 0)
 		{
 			at = data_484b10(part, from_x);
 			left = width - part;
+			even = left;
 		}
+		else
+			even = left;
 		fast = (left >> 2) & (~data_484b2c >> 2);
-		even = left - (fast << 2);
+		even -= fast << 2;
 		if (fast != 0)
 		{
 			if (at & 1)

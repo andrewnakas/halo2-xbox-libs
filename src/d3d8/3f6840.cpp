@@ -767,14 +767,27 @@ void __stdcall function_3f7870(s_surface *target, s_surface *depth)
 		function_3fd970(&device->field_948, depth);
 		device->depth_pitch = function_3f7600(depth);
 	}
-	push_dword *push = begin_push(device);
+	push_dword *start = begin_push(device);
+	push_dword *push = start;
 	dword color_data = target->data;
 	dword depth_data = depth != 0 ? depth->data : 0;
 	for (dword i = 0; i < 2; i++)
 	{
-		push = push_and_wait(push, 0x4020c, device->depth_pitch << 16 | pitch_of(target) & 0xffff);
-		push = push_and_wait(push, 0x40210, color_data);
-		push = push_and_wait(push, 0x40214, depth_data);
+		push_1(push, 0x40100, 0);
+		push_1(push + 2, 0x4020c, device->depth_pitch << 16 | pitch_of(target) & 0xffff);
+		push_1(push + 4, 0x40100, 0);
+		push_1(push + 6, 0x40110, 0);
+		push += 8;
+		push_1(push, 0x40100, 0);
+		push_1(push + 2, 0x40210, color_data);
+		push_1(push + 4, 0x40100, 0);
+		push_1(push + 6, 0x40110, 0);
+		push += 8;
+		push_1(push, 0x40100, 0);
+		push_1(push + 2, 0x40214, depth_data);
+		push_1(push + 4, 0x40100, 0);
+		push_1(push + 6, 0x40110, 0);
+		push += 8;
 	}
 	push = function_3f6390(push, device);
 	push_1(push, 0x4030c, data_4076d4 != 0 && device->depth_buffer != 0 ? 1 : 0);

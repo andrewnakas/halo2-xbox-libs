@@ -46,16 +46,20 @@ void prvUpdatePRNGSeed(word *seed);
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-void function_34077e(s_wmav_encoder *encoder)
+// Cuts the input into superframes and returns how many of them can be coded now.
+// All superframes are speech here. The loop's code shows that a branch for the other kind stood in it: count and samples have a
+// second value there, so no pointer runs along, and the compiler had numbered about a hundred expressions before the first use
+// of count. The branch never runs and left no code behind, so what stands in it (a superframe that follows music) is a guess.
+int function_34077e(s_wmav_encoder *encoder)
 {
-	int count = 0;
 	int part = encoder->field_e / encoder->field_14;
-	int superframe = encoder->field_4620;
+	int samples = encoder->field_9244;
 	int first = encoder->field_38;
 	int end = encoder->field_3c;
-	int samples = encoder->field_9244;
+	int superframe = encoder->field_4620;
+	int count = 0;
+	int last_type = 1;
 	int i;
-	int last;
 
 	if (encoder->field_24 == 3)
 	{
@@ -72,8 +76,7 @@ void function_34077e(s_wmav_encoder *encoder)
 			encoder->superframes[0].field_14 = 0;
 			encoder->superframes[0].field_10 = -1;
 			encoder->field_4614 = 1;
-			encoder->field_4618 = 1;
-			return;
+			return encoder->field_4618 = 1;
 		}
 		encoder->superframes[0].field_14 = 0;
 		encoder->superframes[0].field_10 = -1;
@@ -83,29 +86,38 @@ void function_34077e(s_wmav_encoder *encoder)
 	encoder->superframes[0].type = 1;
 	encoder->superframes[0].field_10 = -1;
 	encoder->superframes[0].field_14 = 0;
-	if (first < encoder->field_4740)
+	while (first < encoder->field_4740)
 	{
-		do
+		if (last_type == 0)
 		{
-			if (first + samples + part * 4 > (encoder->input_size - encoder->history))
-				break;
-			end += samples, first += samples;
-			encoder->superframes[count].field_8 = first - samples;
-			encoder->superframes[count + 1].field_4 = first;
-			encoder->superframes[count + 1].field_8 = end;
-			encoder->superframes[count].field_c = samples;
-			encoder->superframes[count].field_18 = -1;
-			encoder->superframes[count + 1].field_18 = -2;
-			if (encoder->superframes[count].field_4 + encoder->superframes[count].field_c > encoder->field_4740)
-				encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
-			if (encoder->superframes[count].field_c != 0)
-				count += 1;
-			else
-				encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
-			encoder->superframes[count].type = 1;
-			encoder->superframes[count].field_10 = -1;
-			encoder->superframes[count].field_14 = 0;
-		} while (first < encoder->field_4740);
+			samples = encoder->field_9248;
+			for (i = 0; i < samples; i++)
+				encoder->field_4760[first + i] = encoder->field_4754[first + i] * ((float)i / samples) + encoder->field_474c[first + i] * (1.0f - (float)i / samples);
+			for (i = 0; i < count; i++)
+				encoder->superframes[i].field_10 += samples;
+			count = i;
+			continue;
+		}
+		if (first + samples + part * 4 > encoder->input_size - encoder->history)
+			break;
+		end += samples;
+		first += samples;
+		encoder->superframes[count].field_8 = first - samples;
+		encoder->superframes[count + 1].field_4 = first;
+		encoder->superframes[count + 1].field_8 = end;
+		encoder->superframes[count].field_c = samples;
+		encoder->superframes[count].field_18 = -1;
+		encoder->superframes[count + 1].field_18 = -2;
+		if (encoder->superframes[count].field_4 + encoder->superframes[count].field_c > encoder->field_4740)
+			encoder->superframes[count].field_18 = encoder->field_4740 - encoder->superframes[count].field_4;
+		if (encoder->superframes[count].field_c != 0)
+			count++;
+		else
+			encoder->superframes[count].field_4 = encoder->superframes[count].field_8;
+		encoder->superframes[count].type = 1;
+		encoder->superframes[count].field_10 = -1;
+		encoder->superframes[count].field_14 = 0;
+		last_type = 1;
 	}
 	encoder->field_4614 = 0;
 	while (encoder->superframes[encoder->field_4614].field_4 < (encoder->field_18 + 1) * superframe && encoder->field_4614 < count)
@@ -113,7 +125,7 @@ void function_34077e(s_wmav_encoder *encoder)
 	i = 0;
 	while (encoder->superframes[i].field_4 < superframe && i < encoder->field_4614)
 		i++;
-	encoder->field_4618 = i;
+	return encoder->field_4618 = i;
 }
 
 HRESULT prvBitRateControl(s_wmav_encoder *encoder, int superframe)

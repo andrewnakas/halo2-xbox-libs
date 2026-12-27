@@ -157,14 +157,17 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 	float train[80];
 	short allowed[80];
 	short positions[32];
-	float best, sum_pitch, sum_target, sum_energy, sign, total, first, second, a, b, value, inverse;
 	float twice = 0.0f;
 	float best_sign = 1.0f;
+	short at = 0;
 	short best_at = 0;
 	short best_number = 0;
 	short best_code = 0;
-	short at = 0;
-	short size, mark, number, tries, i, k, from;
+	float best, sum_target, sum_pitch, sum_energy, sign, first, second, total, a, b, c, x, value, inverse;
+	short size, mark, found, tries, i, k, n, from;
+	float cross_sum;
+	const float *p, *q;
+	word left;
 
 	if (start != NONE)
 	{
@@ -172,37 +175,35 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 			start += pitch;
 	}
 	if (counts[0] == 0)
-	{
 		*mode = 1;
+	else
+		*mode = 0;
+	if (*mode == 0 && part == 0)
+	{
+		size = 32;
+		mark = 0;
+		if (start != NONE)
+			at = start - 16;
+		else
+			at = 0;
+	}
+	else if (*mode == 0 && part == 1)
+	{
+		size = 8;
+		mark = 1;
+		if (start != NONE)
+			at = *last - 4;
+		else
+			at = 0;
+	}
+	else
+	{
 		size = 16;
 		mark = 0;
 		if (start != NONE)
 			at = start - 8;
-	}
-	else
-	{
-		*mode = 0;
-		if (part == 0)
-		{
-			size = 32;
-			mark = 0;
-			if (start != NONE)
-				at = start - 16;
-		}
-		else if (part == 1)
-		{
-			size = 8;
-			mark = 1;
-			if (start != NONE)
-				at = *last - 4;
-		}
 		else
-		{
-			size = 16;
-			mark = 0;
-			if (start != NONE)
-				at = start - 8;
-		}
+			at = 0;
 	}
 	short_preset(allowed, 1, count);
 	if (start != NONE)
@@ -218,43 +219,38 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		}
 	}
 	memset(positions, 0, sizeof(positions));
-	number = 0;
-	tries = 0;
-	for (; number < size && tries < 500; tries++)
+	tries = found = 0;
+	while (found < size && tries < 500)
 	{
-		if (at < 0)
-		{
-			from = at;
-			do
-				from += pitch;
-			while (from < 0);
-		}
-		else
-			from = at;
+		tries++;
+		from = at;
+		while (from < 0)
+			from += pitch;
 		if (from >= count)
 		{
-			for (from = 0; from < count; from++)
+			for (i = 0; i < count; i++)
 			{
-				if (allowed[from] != 0)
+				if (allowed[i] != 0)
 					break;
 			}
+			from = i;
 		}
 		if (from < count && allowed[from] != 0)
 		{
+			positions[found] = from;
 			allowed[from] = 0;
-			positions[number] = from;
-			number++;
+			found++;
 		}
 		at++;
 	}
-	size = size < number ? size : number;
+	size = size < found ? size : found;
 	best = -3.402823466e+38f;
 	float_clear_WMSP(train, count);
 	for (i = 0; i < count; i += pitch)
 		float_add(&train[i], filter, &train[i], count - i);
-	for (i = 0; i < size; i++)
+	for (k = 0; k < size; k++)
 	{
-		from = positions[i];
+		from = positions[k];
 		with_target[from] = function_3425b3(&target[from], train, count - from);
 		with_pitch[from] = function_3425b3(&pitch_code[from], train, count - from);
 		with_noise[from] = function_3425b3(train, train, count - from);
@@ -264,32 +260,36 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 		float_clear_WMSP(sum, count);
 		sum_pitch = 0.0f;
 		sum_target = 0.0f;
-		for (i = 0; i < count; i++)
+		for (from = 0; from < count; from++)
 		{
-			if (codes[k * 80 + i] == 1.0f)
+			if (codes[k * 80 + from] == 1.0f)
 			{
-				float_add(&sum[i], filter, &sum[i], count - i);
-				sum_target += target_filtered[i];
-				sum_pitch += pitch_filtered[i];
+				float_add(&sum[from], filter, &sum[from], count - from);
+				sum_target += target_filtered[from];
+				sum_pitch += pitch_filtered[from];
 			}
-			else if (codes[k * 80 + i] == -1.0f)
+			else if (codes[k * 80 + from] == -1.0f)
 			{
-				float_sub(&sum[i], filter, &sum[i], count - i);
-				sum_target -= target_filtered[i];
-				sum_pitch -= pitch_filtered[i];
+				float_sub(&sum[from], filter, &sum[from], count - from);
+				sum_target -= target_filtered[from];
+				sum_pitch -= pitch_filtered[from];
 			}
 		}
 		sum_energy = function_3425b3(sum, sum, count);
 		sign = 1.0f;
-		for (number = 0; number < size * 2; number++)
+		for (n = 0; n < size * 2; n++)
 		{
-			from = positions[number >> 1];
+			from = positions[n >> 1];
 			if (sign > 0.0f)
 			{
+				cross_sum = 0.0f;
 				first = sum_target + with_target[from];
 				second = sum_pitch + with_pitch[from];
-				twice = correlate(&sum[from], train, count - from);
-				twice *= 2.0f;
+				q = train;
+				p = &sum[from];
+				for (left = count - from; left; left--)
+					cross_sum += *p++ * *q++;
+				twice = cross_sum * 2.0f;
 				total = sum_energy + with_noise[from] + twice;
 			}
 			else
@@ -303,11 +303,11 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 				printf("div by zero!");
 				total = 1.0f;
 			}
-			a = energy * total - second * second;
+			x = energy * total - second * second;
 			b = cross * total - second * first;
-			fabs_SpType(a);
-			if (fabs_SpType(a) > 1e-32f)
-				a = b / a;
+			fabs_SpType(x);
+			if (fabs_SpType(x) > 1e-32f)
+				a = b / x;
 			else
 			{
 				a = 0.0f;
@@ -321,9 +321,9 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 			}
 			else if (a > 1.36f)
 			{
-				b = first - second * 1.36f;
+				c = first - second * 1.36f;
 				inverse = 1.0f / total;
-				value = (b * b) * inverse;
+				value = (c * c) * inverse;
 				a = 1.36f;
 			}
 			else
@@ -336,7 +336,7 @@ void fcbsrch_one_pulse(const float *target, const float *filter, short count, fl
 				best = value;
 				*gain = (first - a * second) * inverse;
 				best_at = from;
-				best_number = number;
+				best_number = n;
 				best_sign = sign;
 				best_code = k;
 			}
@@ -941,27 +941,28 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 	float neighbours[80];
 	short best_codes[4];
 	float best[4];
-	float first, second, twice, total, a, b, value, inverse, sum, x;
+	float c, first, second, twice, total, a, b, value, inverse, sum, x;
 	float *to, *energy_to;
-	const float *from, *later;
-	short code = 0;
+	const float *from, *later, *start;
 	short sign, at, distance, last, left, other, i, k;
 	int number;
 	word n;
+	short code = 0;
 
 	float_preset(best, -3.402823466e+38f, 4);
 	float_clear_WMSP(neighbours, 80);
+	left = count - 1;
 	sum = 0.0f;
 	from = filter;
-	x = *from++;
-	total = x * x;
-	last = count - 1;
+	x = *from;
+	total = (float)(x * x);
+	from++;
 	energy_to = &energies[count - 1];
 	*energy_to-- = total;
 	to = &neighbours[count - 2];
-	for (n = last; n; n--)
+	for (n = left; n; n--)
 	{
-		x = from[0];
+		x = *from;
 		total += x * x;
 		sum += from[-1] * from[0];
 		from++;
@@ -971,8 +972,9 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 	sign = -1;
 	at = -1;
 	distance = 1;
-	left = last;
+	last = left;
 	number = 0;
+	left = count - 1;
 	for (; code < 512; code++, number++)
 	{
 		sign = -sign;
@@ -981,16 +983,16 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		if (at == last)
 		{
 			distance += 2;
+			at = 0;
 			left -= 2;
 			last -= 2;
-			at = 0;
 			sum = 0.0f;
 			to = &neighbours[count - distance - 1];
-			from = filter;
 			later = &filter[distance];
+			start = filter;
 			for (n = left; n; n--)
 			{
-				sum += *from++ * *later++;
+				sum += *start++ * *later++;
 				*to-- = sum;
 			}
 		}
@@ -1007,11 +1009,11 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 			second = with_pitch[at] - with_pitch[other];
 			twice = -(neighbours[at] * 2.0f);
 		}
-		total = energies[at] + energies[other] + twice;
-		a = energy * total - second * second;
+		total = (float)(energies[at] + energies[other] + twice);
+		x = energy * total - second * second;
 		b = cross * total - second * first;
-		if (fabs_SpType(a) > 1e-32f)
-			a = b / a;
+		if (fabs_SpType(x) > 1e-32f)
+			a = b / x;
 		else
 		{
 			a = 0.0f;
@@ -1025,9 +1027,9 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		}
 		else if (a > 1.36f)
 		{
-			b = first - second * 1.36f;
+			c = first - second * 1.36f;
 			inverse = 1.0f / total;
-			value = (b * b) * inverse;
+			value = (c * c) * inverse;
 			a = 1.36f;
 		}
 		else

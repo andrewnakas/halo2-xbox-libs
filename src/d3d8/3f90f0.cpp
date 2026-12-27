@@ -514,23 +514,23 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 			break;
 		case 0x2d:
 		case 0x31:
-			if (z != 0.0f)
+			if (z == 0.0f)
+				depth_value = 0;
+			else
 			{
 				double wide = z * 511.9375;
 				depth_value = (((dword *)&wide)[1] >> 8) - 0x8000 & 0xffff;
 			}
-			else
-				depth_value = 0;
 			break;
 		case 0x2b:
 		case 0x2f:
-			if (z != 0.0f)
+			if (z == 0.0f)
+				depth_value = 0;
+			else
 			{
 				double wide = z * 1e30;
 				depth_value = (((dword *)&wide)[1] - 0x8000000 & 0xfffffff0) << 4;
 			}
-			else
-				depth_value = 0;
 			break;
 		default:
 			__assume(0);
