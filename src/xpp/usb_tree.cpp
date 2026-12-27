@@ -1,4 +1,5 @@
-// Walking the tree of nodes. A file of its own: the callers do not see these functions.
+// Walking the tree of nodes: parent, first child, next sibling. Each returns 0 if there is none. A file of its own: the callers must
+// not see these bodies, or the compiler would use what it learns from them.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -6,7 +7,7 @@
 // @retail 0x40b0d2
 c_node *c_node::get_parent()
 {
-	if (parent != 0x80)
+	if (parent != NODE_NONE)
 		return &g_usb_nodes.nodes[parent];
 	return 0;
 }
@@ -14,7 +15,7 @@ c_node *c_node::get_parent()
 // @retail 0x40b0e9
 c_node *c_node::get_child()
 {
-	if (child != 0x80)
+	if (child != NODE_NONE)
 		return &g_usb_nodes.nodes[child];
 	return 0;
 }
@@ -22,7 +23,7 @@ c_node *c_node::get_child()
 // @retail 0x40b100
 c_node *c_node::get_sibling()
 {
-	if (sibling != 0x80)
+	if (sibling != NODE_NONE)
 		return &g_usb_nodes.nodes[sibling];
 	return 0;
 }

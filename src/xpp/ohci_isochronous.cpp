@@ -1,44 +1,32 @@
-// Host controller: isochronous endpoints. A ring of descriptors followed by the endpoint, in one block.
+// Host controller: isochronous endpoints. Each is one block of memory: a ring of descriptors followed by the endpoint. Begin with
+// ohci_attach_isochronous_buffer: a buffer with up to eight packets, one for each frame, takes the next descriptor of the ring.
+// ohci_start_isochronous gives all attached buffers their frames, and ohci_isochronous_done hears when the controller is through with one.
+// An endpoint that repeats plays the same full ring again and again; otherwise each buffer is used once.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
 #define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
-#define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
-#define ADDRESS(x) ((x) & ~0xf)   // the low four bits of a link are flags
+#define ADDRESS(x) ((x) & ~LINK_FLAGS)
 
-__forceinline s_interval *at(s_interval *intervals, byte index)
-{
-	return &intervals[index];
-}
+#define PACKET_NOT_ACCESSED 0xe000      // the bits above the offset of a packet, before the controller has been there
+#define START_AHEAD_MOST 0x400          // so many frames after the next one an endpoint may start at most
+#define FRAMES_AFTER_STOP 2             // after so many frames the controller is surely done with a stopped endpoint
 
-// how many bytes of a descriptor were transferred
-__forceinline long transferred(s_transfer_descriptor *descriptor)
-{
-	if (descriptor->buffer != 0)
-	{
-		long from = descriptor->buffer & 0xfff;
-		long to = descriptor->end & 0xfff;
-		long count;
-		if (to >= from)
-			count = descriptor->length - to + from;
-		else
-			count = descriptor->length - to + from - 0x1000;
-		return count - 1;
-	}
-	return descriptor->length;
-}
-
+// lets the kernel move the pages of a buffer again: one, or two if it crosses a page
 __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 {
 	MmLockUnlockPhysicalPage(descriptor->buffer, 1);
-	if ((descriptor->buffer ^ descriptor->end) & 0xfffff000)
+	if ((descriptor->buffer ^ descriptor->end) & ~PAGE_OFFSET)
 		MmLockUnlockPhysicalPage(descriptor->end, 1);
 }
 
+// What the callback of a buffer gets. After the transfer an offset has become the status of its packet: the condition in the high four
+// bits, below it the number of bytes.
 struct s_isochronous_result { dword condition; dword count; word offsets[8]; };
 
-// Opens an isochronous endpoint with its ring of descriptors.
+// Opens an isochronous endpoint with its ring of descriptors and puts it into `endpoint` of the request. USB_NO_MEMORY if all blocks are
+// in use, USB_NO_BANDWIDTH if the frame would be too full. The endpoint does not run yet.
 // @retail 0x40f878
 long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 {
@@ -56,18 +44,18 @@ long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 		endpoint->address = PHYSICAL(endpoint);
 		endpoint->type = ENDPOINT_ISOCHRONOUS;
 		endpoint->interval = 1;
-		endpoint->bandwidth = usb_bus_time(request->open_isochronous.packet_size, 1, 0);
+		endpoint->bandwidth = usb_bus_time(request->open_isochronous.packet_size, ENDPOINT_ISOCHRONOUS, 0);
 		endpoint->limit = (byte)count;
-		endpoint->flags = request->open_isochronous.repeat & 1;
+		endpoint->flags = request->open_isochronous.repeat & ENDPOINT_REPEATS;
 		endpoint->control.address = request->open_isochronous.address;
 		endpoint->control.number = request->open_isochronous.number;
-		endpoint->control.direction = request->open_isochronous.number & 0x80 ? 2 : 1;
+		endpoint->control.direction = request->open_isochronous.number & ENDPOINT_IN ? DIRECTION_IN : DIRECTION_OUT;
 		endpoint->control.low_speed = 0;
 		endpoint->control.skip = 1;
 		endpoint->control.isochronous = 1;
 		endpoint->control.packet_size = request->open_isochronous.packet_size;
 		endpoint->tail = PHYSICAL(endpoint->descriptors);
-		endpoint->head = ADDRESS(endpoint->tail) | endpoint->head & 0xf;
+		endpoint->head = ADDRESS(endpoint->tail) | endpoint->head & LINK_FLAGS;
 		byte i;
 		for (i = 0; i < count; i++)
 		{
@@ -97,7 +85,8 @@ long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 	return result;
 }
 
-// Closes an isochronous endpoint at the end of the frame.
+// Closes an isochronous endpoint. Always returns USB_PENDING: at the end of the frame ohci_free_isochronous does the rest. The callbacks of
+// buffers that are still attached are not called.
 // @retail 0x40fa25
 long __fastcall ohci_close_isochronous(s_host *host, s_request *request)
 {
@@ -111,7 +100,8 @@ long __fastcall ohci_close_isochronous(s_host *host, s_request *request)
 	return USB_PENDING;
 }
 
-// Unlocks the buffers that are left and frees the block.
+// The controller has left an isochronous endpoint that is to be closed: unlocks the buffers that are left, frees the block and finishes the
+// request.
 // @retail 0x40fa69
 void __fastcall ohci_free_isochronous(s_host *, s_request *request)
 {
@@ -132,7 +122,9 @@ void __fastcall ohci_free_isochronous(s_host *, s_request *request)
 	usb_finish_request(request);
 }
 
-// Puts a buffer into the ring.
+// Puts a buffer with 1 to 8 packets into the ring; the number is not checked. If the endpoint runs, the buffer gets the frames behind the
+// buffers before it, or the next frames if there are none. This request is over at once, with USB_RING_FULL if there is no place; when the
+// controller is through with the buffer, the function in the buffer record is called.
 // @retail 0x40faf2
 long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 {
@@ -151,20 +143,20 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 		descriptor->endpoint = endpoint;
 		descriptor->control.delay = request->attach.delay;
 		descriptor->control.count = buffer->count - 1;
-		dword offset = (dword)buffer->data & 0xfff;
+		dword offset = (dword)buffer->data & PAGE_OFFSET;
 		dword start = offset;
 		for (dword i = 0; i < buffer->count; i++)
 		{
-			descriptor->offsets[i] = (word)offset | 0xe000;
+			descriptor->offsets[i] = (word)offset | PACKET_NOT_ACCESSED;
 			offset += buffer->lengths[i];
 		}
 		dword length = offset - start;
 		MmLockUnlockBufferPages(buffer->data, length, 0);
 		descriptor->buffer = MmGetPhysicalAddress(buffer->data);
 		descriptor->end = MmGetPhysicalAddress(buffer->data + length - 1);
-		if (endpoint->flags & 1)
+		if (endpoint->flags & ENDPOINT_REPEATS)
 			memcpy(descriptor->saved, descriptor->offsets, sizeof(descriptor->saved));
-		if (endpoint->flags & 2)
+		if (endpoint->flags & ENDPOINT_RUNS)
 		{
 			dword frame = ohci_current_frame(host) + 1;
 			if ((long)(endpoint->next_frame - frame) > 0)
@@ -182,34 +174,36 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 	return result;
 }
 
-// Starts an isochronous endpoint at a given frame or at the next one.
+// Starts an isochronous endpoint at a given frame, or at the next one if `at_once` is set. The attached buffers get their frames one after
+// the other. Fails with USB_ALREADY_RUNNING, with USB_RING_NOT_FULL if a ring that repeats has free places, and with USB_BAD_FRAME if the
+// given frame is over or too far away. Shortly after a stop this may wait for a millisecond, so not every caller may use it then.
 // @retail 0x40fc59
 long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 {
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (endpoint->flags & 2)
+	if (endpoint->flags & ENDPOINT_RUNS)
 	{
 		result = USB_ALREADY_RUNNING;
 		goto done;
 	}
 	dword frame;
 	frame = ohci_current_frame(host);
-	if (endpoint->flags & 4)
+	if (endpoint->flags & ENDPOINT_STOPPED)
 	{
-		endpoint->flags &= ~4;
+		endpoint->flags &= ~ENDPOINT_STOPPED;
 		if (endpoint->frame == frame)
 		{
 			KfLowerIrql(irql);
 			LARGE_INTEGER delay;
-			delay.QuadPart = -10000;
-			KeDelayExecutionThread(0, 0, &delay);
+			delay.QuadPart = -MILLISECONDS(1);
+			KeDelayExecutionThread(KernelMode, 0, &delay);
 			irql = KeRaiseIrqlToDpcLevel();
 		}
 		frame = ohci_current_frame(host);
 	}
-	if (endpoint->flags & 1 && endpoint->limit != endpoint->attached)
+	if (endpoint->flags & ENDPOINT_REPEATS && endpoint->limit != endpoint->attached)
 	{
 		result = USB_RING_NOT_FULL;
 		goto done;
@@ -219,7 +213,7 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 	if (!(request->start.at_once & 1))
 	{
 		long ahead = request->start.frame - start;
-		if (ahead < 0 || ahead > 0x400)
+		if (ahead < 0 || ahead > START_AHEAD_MOST)
 		{
 			result = USB_BAD_FRAME;
 			goto done;
@@ -236,7 +230,7 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 	}
 	while (index != endpoint->current);
 	endpoint->control.skip = 0;
-	endpoint->flags |= 2;
+	endpoint->flags |= ENDPOINT_RUNS;
 	endpoint->next_frame = start;
 done:
 	KfLowerIrql(irql);
@@ -245,17 +239,19 @@ done:
 	return result;
 }
 
+// Lets the controller skip an isochronous endpoint. The attached buffers stay in the ring, and their callbacks are not called; after a new
+// start they get new frames. USB_NOT_RUNNING if the endpoint is stopped already.
 // @retail 0x40fd78
 long __fastcall ohci_stop_isochronous(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (endpoint->flags & 2)
+	if (endpoint->flags & ENDPOINT_RUNS)
 	{
 		endpoint->control.skip = 1;
-		endpoint->frame = ohci_current_frame(host) + 2;
-		endpoint->flags = endpoint->flags & ~2 | 4;
+		endpoint->frame = ohci_current_frame(host) + FRAMES_AFTER_STOP;
+		endpoint->flags = endpoint->flags & ~ENDPOINT_RUNS | ENDPOINT_STOPPED;
 	}
 	else
 		result = USB_NOT_RUNNING;
@@ -265,7 +261,9 @@ long __fastcall ohci_stop_isochronous(s_host *host, s_request *request)
 	return result;
 }
 
-// The controller is through with a buffer: links the descriptor again and calls the callback.
+// The controller is through with a buffer: links its descriptor to the end of the ring again and calls the callback of the buffer. If the
+// endpoint repeats, the buffer stays attached and locked and gets the next frames; otherwise it is given back. The result that the
+// callback gets lies on the stack here: it is valid only until the callback returns.
 // @retail 0x40fdd2
 void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *descriptor)
 {
@@ -280,7 +278,7 @@ void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *de
 	byte link;
 	dword address = PHYSICAL(descriptor);
 	endpoint->descriptors[descriptor->previous].next = address;
-	if (endpoint->flags & 1)
+	if (endpoint->flags & ENDPOINT_REPEATS)
 	{
 		dword frame = ohci_current_frame(host) + 1;
 		if ((long)(endpoint->next_frame - frame) >= 0)
@@ -297,6 +295,8 @@ void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *de
 		link = endpoint->attached == endpoint->limit;
 		endpoint->attached--;
 	}
+	// The controller does not use the descriptor at the tail. In a full ring that was the last buffer, which can run from now on; in one
+	// with free places the tail stands behind the last buffer already.
 	if (link)
 		endpoint->tail = address;
 	done(&result, context);

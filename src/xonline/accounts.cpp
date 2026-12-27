@@ -179,6 +179,8 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 		for (i = 0; i < 4; i++)
 			for (j = 0; j < 2; j++)
 				if (present & (1 << (i + j * 16)))
+					// memory_unit_read_header returns an error of Win32, a positive number, so a failure passes this test as in the original;
+					// accounts_unseal, which accounts_add calls first, is what keeps such data out
 					if (SUCCEEDED(memory_unit_read_header(i, j, data, 0x50, sizeof(s_account))))
 						accounts_add((s_account *)data, 0, (((i | 0xfffffffc) << 1) | j) << 28, last_used, users, count);
 	}

@@ -1,42 +1,15 @@
-// Host controller: the ports of the root hub.
+// Host controller: the ports of the root hub. Begin with ohci_root_hub_changed, what an interrupt of the root hub leads to. The
+// enumeration has a port reset with ohci_reset_root_port and hears of the end through the function that it hands over.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *, void *, void *);
-extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *, void *, void *);
-extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *);
-extern "C" void __stdcall ohci_shut_down(HAL_SHUTDOWN_REGISTRATION *);
-void __fastcall ohci_start_ports(s_host *host);
-void __fastcall ohci_set_registers(s_host *host);
-void __stdcall ohci_read_revision(s_host *host);
-void __stdcall ohci_take_over_controller(s_host *host);
+#define LOW_SPEED_TO_STATUS 15          // moves PORT_LOW_SPEED to USB_RESET_LOW_SPEED
 
-// how many bytes of a descriptor were transferred
-__forceinline long transferred(s_transfer_descriptor *descriptor)
-{
-	if (descriptor->buffer != 0)
-	{
-		long from = descriptor->buffer & 0xfff;
-		long to = descriptor->end & 0xfff;
-		long count;
-		if (to >= from)
-			count = descriptor->length - to + from;
-		else
-			count = descriptor->length - to + from - 0x1000;
-		return count - 1;
-	}
-	return descriptor->length;
-}
-
-__forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
-{
-	MmLockUnlockPhysicalPage(descriptor->buffer, 1);
-	if ((descriptor->buffer ^ descriptor->end) & 0xfffff000)
-		MmLockUnlockPhysicalPage(descriptor->end, 1);
-}
-
-// Also in 40dd2a.cpp: its body has to be visible here (it does not keep the pointer to the changes).
+// Tells the enumeration which ports of the root hub have lost or got a device. A port that has a new device but still counted as
+// connected has lost the old one meanwhile: that is reported first.
+// The same function stands in ohci_start.cpp. Its body has to be visible to the callers in both files: the compiler sees from it that the
+// pointer to the changes is not kept (docs/STEERED.md).
 // @retail 0x40ea0d
 void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 {
@@ -62,27 +35,30 @@ void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 	}
 }
 
-// Resets a port of the root hub; `done` is called when that is over, or after 100 ms.
+// Resets a port of the root hub; `done` is called when that is over, or after 100 ms with USB_FAILED. Only one port can be reset at a
+// time.
 // @retail 0x40ea9c
 void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
 {
 	host->port_done = done;
 	host->port_context = context;
 	s_port_status status;
-	status.current = 0x10;
+	status.current = PORT_ORDER_RESET;
 	host->registers->root_port[port - 1] = status.value;
-	start_timer(&host->port_timer, -1000000, &host->port_dpc);
+	start_timer(&host->port_timer, -MILLISECONDS(100), &host->port_dpc);
 }
 
+// Disables a port of the root hub. Nobody is told when that is done.
 // @retail 0x40eae9
 void __stdcall ohci_disable_root_port(s_host *host, dword port)
 {
 	s_port_status status;
-	status.current = 1;
+	status.current = PORT_ORDER_DISABLE;
 	host->registers->root_port[port - 1] = status.value;
 }
 
-// Timer: the reset of a port has not come to an end.
+// Timer of ohci_reset_root_port: if the reset is still waited for, reports it as failed. If its end came just before, there is nothing
+// left to do.
 // @retail 0x40eb06
 extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void *, void *)
 {
@@ -97,7 +73,8 @@ extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void 
 	}
 }
 
-// The interrupt of the root hub: ends of resets, and devices put in or taken out.
+// The interrupt of the root hub: looks at all ports for ends of resets, and for devices put in or taken out. A reset counts as good
+// here; `done` hears whether the device is a slow one.
 // @retail 0x40eb31
 void __fastcall ohci_root_hub_changed(s_host *host)
 {
@@ -111,7 +88,7 @@ void __fastcall ohci_root_hub_changed(s_host *host)
 	for (dword i = 0; i < count; i++)
 	{
 		status.value = registers->root_port[i];
-		if (status.changed & 0x10)
+		if (status.changed & PORT_RESETTING)
 		{
 			struct { void (__stdcall *done)(long, void *); void *context; } wait;
 			wait.done = host->port_done;
@@ -121,16 +98,16 @@ void __fastcall ohci_root_hub_changed(s_host *host)
 				KeCancelTimer(&host->port_timer);
 				host->port_done = 0;
 				host->port_context = 0;
-				wait.done((status.value & 0x200) << 15, wait.context);
+				wait.done((status.value & PORT_LOW_SPEED) << LOW_SPEED_TO_STATUS, wait.context);
 			}
 		}
-		if (status.changed & 1)
+		if (status.changed & PORT_CONNECTED)
 		{
 			changes.changed |= mask;
-			if (status.current & 1)
+			if (status.current & PORT_CONNECTED)
 				changes.connected |= mask;
 		}
-		status.current = 0;
+		status.current = 0;           // no order; writing back the high half clears the changes
 		mask <<= 1;
 		registers->root_port[i] = status.value;
 	}

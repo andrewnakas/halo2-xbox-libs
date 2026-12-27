@@ -1,4 +1,5 @@
-// Start of the USB stack: what the drivers need, the controllers, the memory for the nodes.
+// Start of the USB stack: what the drivers need, the controllers, the memory for the nodes. Begin with usb_start, which calls the
+// rest in order. The drivers answer it through c_needs::add_need.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -11,18 +12,30 @@ __forceinline void raise(byte *most, byte value)
 		*most = value;
 }
 
-// keeps the four largest values of a field, sorted downwards, together with `count` new ones
+#define NEEDS_KEPT 4                    // so many of each kind; also the most devices in one of the lists
+
+// What all hubs together need, for 14 of them or for 6, see usb_hub_start. How the numbers come about is not known: 13 and 5 are one
+// less than the hubs.
+#define NODES_WITH_MORE_HUBS 0x30
+#define NODES_WITH_FEW_HUBS 0x10
+#define ENDPOINTS_WITH_MORE_HUBS 13
+#define ENDPOINTS_WITH_FEW_HUBS 5
+#define CONTROL_DESCRIPTORS_LEAST 13
+#define DESCRIPTORS_PER_INTERRUPT_ENDPOINT 3
+
+// Puts `count` times the value of `need` between the four largest values of a field that are kept so far, sorted downwards. What
+// falls out behind the fourth goes to the fifth place and is not used.
 #define INSERT(field) \
 { \
 	i = 0; \
 	left = count; \
-	while (left && i < 4) \
+	while (left && i < NEEDS_KEPT) \
 	{ \
 		if (list[i].field > need->field) \
 			i++; \
 		else \
 		{ \
-			for (dword j = 4; j > i; j--) \
+			for (dword j = NEEDS_KEPT; j > i; j--) \
 				list[j].field = list[j - 1].field; \
 			list[i++].field = need->field; \
 			left--; \
@@ -40,9 +53,9 @@ c_needs::c_needs(dword count, s_preallocation *in_types)
 	types = in_types;
 	node_count = 0;
 	most_interfaces = 0;
-	memset(normal, 0, sizeof(normal));
-	memset(more, 0, sizeof(more));
-	memset(other, 0, sizeof(other));
+	memset(at_port, 0, sizeof(at_port));
+	memset(one_socket, 0, sizeof(one_socket));
+	memset(two_sockets, 0, sizeof(two_sockets));
 	memset(&pool, 0, sizeof(pool));
 }
 
@@ -61,7 +74,7 @@ void __stdcall usb_start(dword count, s_preallocation *types)
 	ohci_find_controllers();
 }
 
-// Makes a controller with its root node and starts the hardware.
+// Makes a controller with its root node and starts the hardware. Without memory it does nothing: there is no USB then.
 // @retail 0x408cd0
 void __stdcall usb_add_controller(s_resources *resources, dword size)
 {
@@ -74,15 +87,15 @@ void __stdcall usb_add_controller(s_resources *resources, dword size)
 		controller->index = g_controller_count;
 		controller->root = g_usb_nodes.take_node();
 		controller->root->type = NODE_ROOT;
-		controller->root->child = 0x80;
-		controller->root->parent = 0x80;
-		controller->root->sibling = 0x80;
+		controller->root->child = NODE_NONE;
+		controller->root->parent = NODE_NONE;
+		controller->root->sibling = NODE_NONE;
 		controller->root->controller = controller;
 		ohci_start(HOST(controller), (byte)controller->index, resources);
 	}
 }
 
-// How many devices of a public type the title asked for.
+// How many devices of a public type the title asked for; 0 if it did not name the type or gave no list.
 // @retail 0x408d4d
 dword c_needs::preallocated_count(void *type)
 {
@@ -101,7 +114,8 @@ long c_needs::no_preallocation()
 	return types == 0;
 }
 
-// Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept.
+// Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept. If more than four
+// devices may sit in both sockets, what is beyond four is added to both lists: right for eight, too few for five to seven.
 // @retail 0x408d90
 void c_needs::add_need(s_need *need)
 {
@@ -110,24 +124,24 @@ void c_needs::add_need(s_need *need)
 	s_need *list;
 	switch (need->type)
 	{
-	case 2:
-		list = other;
-		raise(&more[0].interfaces, need->interfaces);
-		if (need->count > 4)
+	case NEED_TWO_SOCKETS:
+		list = two_sockets;
+		raise(&one_socket[0].interfaces, need->interfaces);
+		if (need->count > NEEDS_KEPT)
 		{
-			need->count -= 4;
-			need->type = 1;
+			need->count -= NEEDS_KEPT;
+			need->type = NEED_ONE_SOCKET;
 			add_need(need);
-			need->count += 4;
-			count -= 4;
-			need->type = 2;
+			need->count += NEEDS_KEPT;
+			count -= NEEDS_KEPT;
+			need->type = NEED_TWO_SOCKETS;
 		}
 		break;
-	case 1:
-		list = more;
+	case NEED_ONE_SOCKET:
+		list = one_socket;
 		break;
-	case 0:
-		list = normal;
+	case NEED_AT_PORT:
+		list = at_port;
 		break;
 	}
 	raise(&list[0].interfaces, need->interfaces);
@@ -144,49 +158,50 @@ void c_needs::add_need(s_need *need)
 // @retail 0x408f92
 void c_needs::sum_needs()
 {
-	dword a = 0;
-	dword b = 0;
-	dword c = 0;
+	dword control_endpoints = 0;
+	dword bulk_endpoints = 0;
+	dword interrupt_endpoints = 0;
 
-	node_count = 0x10;
+	node_count = NODES_WITH_FEW_HUBS;
 	if (g_more_hubs)
-		node_count = 0x30;
-	s_need *needs = normal;       // the three lists in one
-	node_count += (needs[0].interfaces + needs[5].interfaces + needs[10].interfaces) * 4 + 3;
-	raise(&most_interfaces, normal[0].interfaces);
-	raise(&most_interfaces, other[0].interfaces);
-	raise(&most_interfaces, more[0].interfaces);
+		node_count = NODES_WITH_MORE_HUBS;
+	// The three lists as one array: for the compiler, which otherwise takes the numbers in another order.
+	s_need *needs = at_port;
+	node_count += (needs[0].interfaces + needs[NEEDS_PER_LIST].interfaces + needs[2 * NEEDS_PER_LIST].interfaces) * 4 + 3;
+	raise(&most_interfaces, at_port[0].interfaces);
+	raise(&most_interfaces, two_sockets[0].interfaces);
+	raise(&most_interfaces, one_socket[0].interfaces);
 	node_count += most_interfaces;
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < NEEDS_KEPT; i++)
 	{
-		c += normal[i].interrupt_endpoints + other[i].interrupt_endpoints + more[i].interrupt_endpoints;
-		a += normal[i].control_endpoints + other[i].control_endpoints + more[i].control_endpoints;
-		b += normal[i].bulk_endpoints + other[i].bulk_endpoints + more[i].bulk_endpoints;
-		pool.isochronous_endpoints += normal[i].isochronous_endpoints;
-		pool.isochronous_endpoints += other[i].isochronous_endpoints;
-		pool.isochronous_endpoints += more[i].isochronous_endpoints;
+		interrupt_endpoints += at_port[i].interrupt_endpoints + two_sockets[i].interrupt_endpoints + one_socket[i].interrupt_endpoints;
+		control_endpoints += at_port[i].control_endpoints + two_sockets[i].control_endpoints + one_socket[i].control_endpoints;
+		bulk_endpoints += at_port[i].bulk_endpoints + two_sockets[i].bulk_endpoints + one_socket[i].bulk_endpoints;
+		pool.isochronous_endpoints += at_port[i].isochronous_endpoints;
+		pool.isochronous_endpoints += two_sockets[i].isochronous_endpoints;
+		pool.isochronous_endpoints += one_socket[i].isochronous_endpoints;
 	}
 	if (g_more_hubs)
 	{
-		c += 13;
-		a += 13;
+		interrupt_endpoints += ENDPOINTS_WITH_MORE_HUBS;
+		control_endpoints += ENDPOINTS_WITH_MORE_HUBS;
 	}
 	else
 	{
-		c += 5;
-		a += 5;
+		interrupt_endpoints += ENDPOINTS_WITH_FEW_HUBS;
+		control_endpoints += ENDPOINTS_WITH_FEW_HUBS;
 	}
-	a++;
-	if (pool.control_descriptors < 13)
-		pool.control_descriptors = 13;
-	dword endpoints = a + b;
-	pool.descriptors = endpoints + c * 3 + pool.bulk_descriptors + pool.control_descriptors;
-	pool.endpoints = endpoints + c;
+	control_endpoints++;
+	if (pool.control_descriptors < CONTROL_DESCRIPTORS_LEAST)
+		pool.control_descriptors = CONTROL_DESCRIPTORS_LEAST;
+	dword endpoints = control_endpoints + bulk_endpoints;
+	pool.descriptors = endpoints + interrupt_endpoints * DESCRIPTORS_PER_INTERRUPT_ENDPOINT + pool.bulk_descriptors + pool.control_descriptors;
+	pool.endpoints = endpoints + interrupt_endpoints;
 }
 
 // Allocates the nodes and puts them all into the free list.
 // @retail 0x4090db
-void c_nodes::allocate(dword node_count, dword field)
+void c_nodes::allocate(dword node_count, dword max_interfaces)
 {
 	busy = 0;
 	free = 0;
@@ -194,9 +209,9 @@ void c_nodes::allocate(dword node_count, dword field)
 	waiting = 0;
 	current = 0;
 	nodes = new('DBSU') c_node[count];
-	most_interfaces = (byte)field;
+	most_interfaces = (byte)max_interfaces;
 	for (signed char i = 0; i < count - 1; i++)
 		nodes[i].parent = i + 1;
 	KeInitializeDpc(&dpc, usb_enumeration_timer, 0);
-	KeInitializeTimerEx(&timer, (TIMER_TYPE)0);
+	KeInitializeTimerEx(&timer, NotificationTimer);
 }

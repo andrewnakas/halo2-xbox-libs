@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """resort: moves functions into files by subject.
   resort.py PLAN OUTDIR      PLAN has lines `file.cpp: 408940 409c12-40a04a ... | what the file holds`; a range means all functions from..to
-Declarations between functions go with the next function of their old file; declarations used in several new files are repeated there.
+Only .cpp files are read. A new file gets those declarations of its functions' old files that these functions name, and what such a declaration
+names in turn; a declaration that several new files need is repeated in each.
 Writes the new files to OUTDIR only: check them with xl.py, then replace the old ones."""
 import glob, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -9,24 +10,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def chunks(t):
     """[(address or None, text)], split at blank lines outside of braces"""
-    out, cur, d = [], [], 0
-    for l in t.split('\n'):
-        c = re.sub(r"//.*|'.'|\"(\\.|[^\"])*\"", '', l)
-        if not l.strip() and d == 0:
-            if cur:
-                out.append('\n'.join(cur))
-            cur = []
+    out, chunk, depth = [], [], 0
+    for line in t.split('\n'):
+        bare = re.sub(r"//.*|'.'|\"(\\.|[^\"])*\"", '', line)
+        if not line.strip() and depth == 0:
+            if chunk:
+                out.append('\n'.join(chunk))
+            chunk = []
             continue
-        cur.append(l)
-        d += c.count('{') - c.count('}')
-    if cur:
-        out.append('\n'.join(cur))
-    r = []
-    for x in out:
-        m = re.search(r'^(?=[A-Za-z_])(?!return|typedef|struct|union|class|enum)[^;\n#=]*?\b\w+_([0-9a-f]{6})\([^;{}]*\)[^;{}]*\n\{', x, re.M)
-        k = re.search(r'^// @retail 0x([0-9a-f]+)$', x, re.M)
-        r.append((int((k or m)[1], 16) if k or m else None, x))
-    return r
+        chunk.append(line)
+        depth += bare.count('{') - bare.count('}')
+    if chunk:
+        out.append('\n'.join(chunk))
+    result = []
+    for text in out:
+        definition = re.search(r'^(?=[A-Za-z_])(?!return|typedef|struct|union|class|enum)[^;\n#=]*?\b\w+_([0-9a-f]{6})\([^;{}]*\)[^;{}]*\n\{', text, re.M)
+        tag = re.search(r'^// @retail 0x([0-9a-f]+)$', text, re.M)
+        found = tag or definition
+        result.append((int(found[1], 16) if found else None, text))
+    return result
 
 
 def names(x):
@@ -40,15 +42,15 @@ def names(x):
 
 def main(plan, outdir):
     lib = os.path.splitext(os.path.basename(plan))[0]
-    F, D, order = {}, [], []
+    functions, declarations = {}, []
     for p in sorted(glob.glob(f'{ROOT}/src/{lib}/*.cpp')):
         t = open(p).read()
         for a, x in chunks(t):
             if a:
-                F.setdefault(a, []).append((x, p))
+                functions.setdefault(a, []).append((x, p))
             elif not re.match(r'// (?!@symbol|-)[^\n]*(\n//[^\n]*)*\n#include', x) and '#include "xl.h"' not in x and not re.fullmatch(r'// ----.*', x):
-                D.append((x, p, names(x)))
-    used = set()
+                declarations.append((x, p, names(x)))
+    used, texts = set(), {}
     os.makedirs(outdir, exist_ok=True)
     files = []
     for l in open(plan):
@@ -57,39 +59,45 @@ def main(plan, outdir):
             continue
         f, rest = l.split(':', 1)
         what, note = rest.split('|')
-        A = []
+        addresses = []
         for w in what.split():
+            if not re.fullmatch(r'[0-9a-f]+(-[0-9a-f]+)?', w):   # a remark such as `(src/xonlines)`
+                continue
             lo, _, hi = w.partition('-')
             lo, hi = int(lo, 16), int(hi or lo, 16)
-            A += [a for a in sorted(F) if lo <= a <= hi and a not in used and a not in A] if hi != lo else [lo]
-        used |= set(A)
-        files.append((f, note.strip(), A))
-    for a in sorted(set(F) - used):
+            addresses += [a for a in sorted(functions) if lo <= a <= hi and a not in used and a not in addresses] if hi != lo else [lo]
+        for a in [a for a in addresses if a not in functions]:
+            print(f'{f}: no function {a:06x} in a .cpp file')
+        addresses = [a for a in addresses if a in functions]
+        used |= set(addresses)
+        files.append((f, note.strip(), addresses))
+    for a in sorted(set(functions) - used):
         print(f'not in the plan: {a:06x}')
-    for f, note, A in files:
+    for f, note, addresses in files:
         body, src = [], set()
-        for a in A:
-            x, p = F[a][0]
+        for a in addresses:
+            x, p = functions[a][0]
             body.append(x)
             src.add(p)
         text = '\n\n'.join(body)
-        have, put, need = set(), [], set(re.findall(r'\w+', text))
+        chosen, need = [], set(re.findall(r'\w+', text))
         while True:   # declarations that are needed, and what these need
-            more = [k for k, (x, p, n) in enumerate(D) if k not in put and (p in src) and n & need]
+            more = [k for k, (x, p, n) in enumerate(declarations) if k not in chosen and (p in src) and n & need]
             if not more:
                 break
-            put += more
+            chosen += more
             for k in more:
-                need |= set(re.findall(r'\w+', D[k][0]))
+                need |= set(re.findall(r'\w+', declarations[k][0]))
         head = []
-        for k in sorted(put):
-            for x in [D[k][0]]:
-                if x not in head:
-                    head.append(x)
+        for k in sorted(chosen):
+            x = declarations[k][0]
+            if x not in head:
+                head.append(x)
         # forward declarations of what is defined further down or not needed are harmless
-        open(f'{outdir}/{f}', 'w').write(f'// {note}\n// @flags /O1 /Oi /Ob1\n#include "xl.h"\n#include "{lib}_lib.h"\n\n' + '\n\n'.join(head + body) + '\n')
-    for k, (x, p, n) in enumerate(D):
-        if not any(x in open(f'{outdir}/{f}').read() for f, _, _ in files):
+        texts[f] = f'// {note}\n// @flags /O1 /Oi /Ob1\n#include "xl.h"\n#include "{lib}_lib.h"\n\n' + '\n\n'.join(head + body) + '\n'
+        open(f'{outdir}/{f}', 'w').write(texts[f])
+    for k, (x, p, n) in enumerate(declarations):
+        if not any(x in text for text in texts.values()):
             print(f'left out ({os.path.basename(p)}): {x[:100]!r}')
 
 
