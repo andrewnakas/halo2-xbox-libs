@@ -545,10 +545,8 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 	s_rectangle whole;
 	if (count == 0)
 	{
-		whole.left = left;
-		whole.top = top;
-		whole.right = right;
-		whole.bottom = bottom;
+		s_rectangle viewport = { left, top, right, bottom };
+		whole = viewport;
 		rectangles = &whole;
 		count = 1;
 	}
@@ -565,8 +563,13 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 			y = function_3fcf00((float)y * device->field_960 + 0.5f);
 			end_y = function_3fcf00((float)end_y * device->field_960 + 0.5f);
 			push_dword *push = begin_push(device);
-			push_2(push, 0x81d98, (end_x << 16) - 0x10000 | x, (end_y << 16) - 0x10000 | y);
-			push_3(push + 3, 0xc1d8c, depth_value | stencil, color, flags);
+			push[0] = 0x81d98;
+			push[1] = (end_x << 16) - 0x10000 | x;
+			push[2] = (end_y << 16) - 0x10000 | y;
+			push[3] = 0xc1d8c;
+			push[4] = depth_value | stencil;
+			push[5] = color;
+			push[6] = flags;
 			device->put = push + 7;
 		}
 		rectangles++;

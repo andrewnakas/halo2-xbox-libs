@@ -170,8 +170,7 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	u8 places[64];
 	u8 *start, *end, *at;
 	u8 count, total;
-	s8 high;
-	s16 value;
+	s8 high, value;
 	s32 i;
 	s32 found;
 	s32 changes = 0;
@@ -191,13 +190,15 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	high = (s8)(1 << (total - 1));
 	for (count = total; count > 0; count--)
 	{
+		// always `high`: the two arms differ only in how they widen it, which no code is left of. It keeps this copy apart from
+		// `high` until the registers are given out; a plain copy would be replaced by `high`
+		value = high > 0 ? high : (u16)high;
 		for (i = 0; i < found; i++)
 		{
-			value = high;
 			BITS_GET_1(bit)
 			if (bit)
 			{
-				block[places[i]] += (s8)(block[places[i]] < 0 ? -(s8)value : (s8)value);
+				block[places[i]] += (s8)(block[places[i]] < 0 ? -value : value);
 				if (changes++ == most)
 					goto done;
 			}
