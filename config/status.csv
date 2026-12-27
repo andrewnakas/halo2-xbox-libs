@@ -5247,11 +5247,11 @@
 003f5c70,matched,0,src/d3d8/d3d8.cpp
 003f5cc0,matched,0,src/d3d8/3f5240.cpp
 003f5cf0,matched,0,src/d3d8/3f5240.cpp
-003f5d20,near,55,src/d3d8/3f5240.cpp
+003f5d20,near,4,src/d3d8/d3d8.cpp
 003f5e30,matched,0,src/d3d8/d3d8.cpp
 003f5ea0,matched,0,src/d3d8/d3d8.cpp
 003f5ef0,matched,0,src/d3d8/d3d8.cpp
-003f5f30,near,20,src/d3d8/d3d8.cpp
+003f5f30,matched,0,src/d3d8/d3d8.cpp
 003f5ff0,near,6,src/d3d8/d3d8.cpp
 003f6060,matched,0,src/d3d8/d3d8.cpp
 003f6190,matched,0,src/d3d8/d3d8.cpp
@@ -5276,7 +5276,7 @@
 003f7330,matched,0,src/d3d8/3f6840.cpp
 003f7400,matched,0,src/d3d8/3f6840.cpp
 003f7410,matched,0,src/d3d8/d3d8.cpp
-003f7440,near,22,src/d3d8/d3d8.cpp
+003f7440,near,14,src/d3d8/d3d8.cpp
 003f7600,matched,0,src/d3d8/d3d8.cpp
 003f7660,matched,0,src/d3d8/d3d8.cpp
 003f76e0,matched,0,src/d3d8/3f6840.cpp
@@ -5346,11 +5346,11 @@
 003fb600,matched,0,src/d3d8/3fa5e0.cpp
 003fb640,matched,0,src/d3d8/d3d8.cpp
 003fb690,matched,0,src/d3d8/d3d8.cpp
-003fb710,near,7,src/d3d8/3fa5e0.cpp
+003fb710,matched,0,src/d3d8/3fa5e0.cpp
 003fb7a0,matched,0,src/d3d8/d3d8.cpp
 003fb810,matched,0,src/d3d8/d3d8.cpp
 003fb910,matched,0,src/d3d8/d3d8.cpp
-003fba30,near,30,src/d3d8/d3d8.cpp
+003fba30,matched,0,src/d3d8/d3d8.cpp
 003fbc10,near,65,src/d3d8/d3d8.cpp
 003fc530,matched,0,src/d3d8/d3d8.cpp
 003fc720,near,14,src/d3d8/d3d8.cpp
@@ -5439,8 +5439,8 @@
 00402898,matched,0,src/d3d8/401c33.cpp
 00403280,near,3,src/d3d8/d3d8.cpp
 00403320,matched,0,src/d3d8/403280.cpp
-00403360,near,12,src/d3d8/d3d8.cpp
-00403400,near,203,src/d3d8/d3d8.cpp
+00403360,near,15,src/d3d8/d3d8.cpp
+00403400,near,208,src/d3d8/d3d8.cpp
 00408940,matched,0,src/xpp/4086c0.cpp
 00408a4c,matched,0,src/xpp/4086c0.cpp
 00408c57,matched,0,src/xpp/4086c0_b.cpp

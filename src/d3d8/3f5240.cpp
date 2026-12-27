@@ -387,29 +387,28 @@ void __stdcall function_3f5d20(dword stage, dword value)
 {
 	s_device *device = data_407488;
 	data_404e40[stage][0] = value;
+	int anisotropic = 0;
 	dword filter = 0;
-	dword anisotropic = 0;
 	dword source = value;
 	push_dword *push = begin_push(device);
 	dword mode = value & 0xffff0000;
 	if (mode != 0)
 	{
-		push[0] = 0x41964 + stage * 4;
-		push[1] = 0xff000000;
-		push += 2;
+		*push++ = 0x41964 + stage * 4;
+		*push++ = 0xff000000;
 		source = stage;
 		switch (mode)
 		{
 		case 0x10000:
-			filter = 0x8511;
 			anisotropic = 1;
+			filter = 0x8511;
+			break;
+		case 0x30000:
+			anisotropic = 1;
+			filter = 0x8512;
 			break;
 		case 0x20000:
 			filter = 0x2400;
-			break;
-		case 0x30000:
-			filter = 0x8512;
-			anisotropic = 1;
 			break;
 		case 0x40000:
 			filter = 0x2401;
@@ -418,7 +417,7 @@ void __stdcall function_3f5d20(dword stage, dword value)
 			__assume(0);
 		}
 	}
-	data_475cbd[stage] = source + 9;
+	data_475cbd[stage] = *(volatile byte *)&source + 9;
 	push[0] = 0xc03c0 + stage * 16;
 	push[1] = filter;
 	push[2] = filter;
@@ -426,7 +425,8 @@ void __stdcall function_3f5d20(dword stage, dword value)
 	device->put = push + 4;
 	if (device->field_950 == 0 && anisotropic != 0)
 		data_407490 |= 0x200;
-	device->field_950 = (device->field_950 & ~(1 << stage)) | anisotropic << stage;
+	dword bit = 1 << stage;
+	device->field_950 = (device->field_950 & ~bit) | anisotropic << stage;
 	data_407490 |= 0x47f;
 }
 

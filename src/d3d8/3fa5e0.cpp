@@ -770,6 +770,12 @@ dword __stdcall function_3fb690(const s_surface *resource)
 	}
 }
 
+__forceinline bool late(const s_device *device, dword time)
+{
+	dword gpu_time = *device->gpu_time;
+	return device->time - time < device->time - gpu_time;
+}
+
 dword __fastcall function_3fb710(s_resource *resource)
 {
 	s_device *device = data_407488;
@@ -782,15 +788,15 @@ dword __fastcall function_3fb710(s_resource *resource)
 	}
 	if (is_set(resource))
 		return 1;
-	dword time = resource->lock;
-	if (time != 0)
+	dword result;
+	if (resource->lock != 0 && late(device, resource->lock))
+		result = 1;
+	else
 	{
-		dword gpu_time = *device->gpu_time;
-		if (device->time - time < device->time - gpu_time)
-			return 1;
+		result = 0;
+		resource->lock = result;
 	}
-	resource->lock = 0;
-	return 0;
+	return result;
 }
 
 s_surface *__stdcall function_3fb7a0(dword data, s_resource *parent, dword format, dword size)
@@ -905,8 +911,8 @@ void __stdcall function_3fba30()
 	}
 	device = data_407488;
 	data_404dd0[0][12] = 4;
-	data_404dd0[0][16] = 2;
 	data_407490 |= 0x800;
+	data_404dd0[0][16] = 2;
 	device->field_ef8 = 0.53125f;
 	device->field_efc = 0.53125f;
 	function_3f6f40(device);

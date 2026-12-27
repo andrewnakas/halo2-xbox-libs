@@ -596,10 +596,10 @@ void __stdcall function_3f7440(dword handle, dword count, const s_stream *stream
 		buffer->lock = device->time;
 		release_internal_reference(buffer);
 	}
+	data_407490 = data_407490 & ~0x70 | 0x40000000;
 	device->input_shader = handle;
 	device->stream_count = count;
 	memcpy(device->streams, streams, count * sizeof(s_stream));
-	data_407490 = data_407490 & ~0x70 | 0x40000000;
 	push_dword *push = begin_push(device);
 	const s_shader *shader = (const s_shader *)(handle - 1);
 	dword formats[16];
