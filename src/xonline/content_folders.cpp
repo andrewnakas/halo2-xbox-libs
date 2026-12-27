@@ -1,4 +1,6 @@
-// Online library: folders of downloaded content: paths, sizes, room on the disk, and the list of servers for a package.
+// Online library: folders of downloaded content: their paths (online_content_get_folder, online_content_get_path), the room on the disk, and
+// the server's list of servers for a package (package_read_server_list), with which the installation in package.cpp begins. Between them
+// two small helpers, for the size of a file and for hexadecimal numbers.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -20,11 +22,17 @@ struct s_mirror_list              // the answer to a question for servers
 	dword folder_id;              // 0xc
 	byte key[16];                 // 0x10
 	byte public_key[0x11c];       // 0x20
-	s_mirror first;               // 0x13c: each as long as its text
+	s_mirror first;               // 0x13c: more follow, each as long as its text
 };
 #pragma pack(pop)
 
-// The folder of a package or of an update, by a number for the place.
+#define MIRRORS_OFFSET 0x13c             // of s_mirror_list.first
+#define MIRROR_HEAD_SIZE 4               // of s_mirror, in front of the text
+#define MOST_MIRRORS 16                  // the others are not looked at
+
+// The folder of a package or of an update, by a number for the place (s_package.place). Of the drives in the paths t: and u: are the
+// storage of the title and of the user, d: the disc. *size is the room in bytes, then the length of the path without its zero. If there
+// is too little the result is E_BUFFER_TOO_SMALL and *size the length; else 0, also for an unknown place, and then nothing is written.
 // @retail 0x3c7d1d
 HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char *given, dword place, dword *size, char *out)
 {
@@ -37,7 +45,7 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 		length = 24;
 		if (*size <= length)
 			goto too_small;
-		printed = online_print(out, *size, "%c:\\$c\\%016I64x\\", (char)(place == 1 ? 'u' : place == 0 ? 't' : 'd'), id);
+		printed = online_print(out, *size, "%c:\\$c\\%016I64x\\", (char)(place == 1 ? 'u' : place == 0 ? 't' : 'd'), id);   // never 'd'
 		if (printed < 0)
 			goto too_small;
 		*size = printed;
@@ -112,7 +120,7 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 			goto too_small;
 		*size = printed;
 		goto done;
-	case 12:          // the caller gives the folder
+	case PLACE_GIVEN:
 		length = strlen(given);
 		if (length >= *size)
 		{
@@ -128,7 +136,7 @@ done:
 	return 0;
 }
 
-// The same with the name of a file.
+// The same with the name of a file behind it. If there is too little room *size is the length that would be needed.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -147,7 +155,8 @@ HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *
 	return result;
 }
 
-// how many clusters a folder takes
+// How many clusters a folder takes: one for itself and those of its files; with `deep` those of the folders in it, too. 0 if there is no
+// such folder.
 // @retail 0x3c7f64
 dword __stdcall online_content_count_clusters(const char *path, dword cluster_size, long deep)
 {
@@ -157,7 +166,7 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 	if (online_print(pattern, sizeof(pattern), "%s\\*.*", path) < 0)
 		return 0;
 	void *handle = FindFirstFileA(pattern, &found);
-	if (handle == (void *)-1)
+	if (handle == INVALID_HANDLE)
 		return 0;
 	do
 	{
@@ -171,7 +180,9 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 	return count;
 }
 
-// is there room for a package, with what an older version of it takes now
+// Is there room for a package, if what an older version of it takes now becomes free? `needed` is in clusters. Returns 0, also if the disk
+// does not tell its room, or E_DISK_FULL and in *missing how many clusters are too few, or the error of the system if there is no path for
+// the package. The cache file does not count as room that becomes free.
 // @retail 0x3c8036
 HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword needed, dword *missing)
 {
@@ -191,12 +202,12 @@ HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword nee
 			path[length] = '\\';
 			path[length + 1] = 0;
 		}
-		strcat(path, "cache.xcd");
+		strcat(path, CACHE_FILE);
 		if (GetFileAttributesExA(path, 0, &attributes))
 		{
 			total.high = attributes.size_high;
 			total.low = attributes.size;
-			total.value = (total.value + CLUSTER_MASK) >> 14;
+			total.value = (total.value + CLUSTER_MASK) >> CLUSTER_SHIFT;
 			used -= total.low;
 		}
 		used--;
@@ -205,7 +216,7 @@ HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword nee
 		needed += NEW_FOLDER_CLUSTERS;
 	if (GetDiskFreeSpaceExA("T:\\", &space, &total.value, 0))
 	{
-		qword left = (space >> 14) + used;
+		qword left = (space >> CLUSTER_SHIFT) + used;
 		if (left < needed)
 		{
 			result = E_DISK_FULL;
@@ -216,7 +227,7 @@ HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword nee
 	return result;
 }
 
-// Sets the end of an open file.
+// Sets the size of an open file in bytes. Returns 0 or the error of the system.
 // @retail 0x3c817c
 HRESULT c_client::file_set_size(void *file, dword size)
 {
@@ -229,7 +240,8 @@ HRESULT c_client::file_set_size(void *file, dword size)
 	return 0;
 }
 
-// a number in hexadecimal digits
+// Reads a number in hexadecimal digits, at most 16. `length` 0 = up to the zero of the text. E_INVALID_DATA if there is anything else in it;
+// *out is then not set.
 // @retail 0x3c81d1
 HRESULT c_client::hex_to_number(const char *text, dword length, qword *out)
 {
@@ -264,8 +276,9 @@ bad:
 	return result;
 }
 
-// Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later. Checks
-// the room on the disk.
+// Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later (s_package.mirrors).
+// Checks the room on the disk. A link that is not an address with a path is left out. E_INVALID_DATA if the list is damaged or no server is
+// left, else the result of online_content_check_space.
 // @retail 0x3c8296
 HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dword size)
 {
@@ -274,7 +287,7 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 	s_package *package = &task->package;
 	s_mirror_list *list = (s_mirror_list *)data;
 	if (list->count == 0)
-	goto bad;
+		goto bad;
 	memcpy(package->key, list->key, sizeof(package->key));
 	memcpy(package->public_key, list->public_key, sizeof(package->public_key));
 	package->folder_id = list->folder_id;
@@ -283,20 +296,20 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 	result = online_content_check_space(package->title_id, package->id, list->needed, &task->missing);
 	if (FAILED(result))
 		goto done;
-	if (list->count > 16)
-		list->count = 16;
+	if (list->count > MOST_MIRRORS)
+		list->count = MOST_MIRRORS;
 	{
 		s_mirror *out = package->mirrors;
 		package->mirror_count = 0;
 		package->next_mirror = 0;
-		dword offset = 0x13c;
+		dword offset = MIRRORS_OFFSET;
 		for (dword i = 0; i < list->count; i++)
 		{
 			s_mirror *mirror = (s_mirror *)(data + offset);
 			dword length = mirror->length;
-			offset += length + 4;
-			if (offset > size || mirror->length == 0 || mirror->length > 500 || data[offset - 1] != 0)
-			goto bad;
+			offset += length + MIRROR_HEAD_SIZE;
+			if (offset > size || mirror->length == 0 || mirror->length > sizeof(mirror->url) || data[offset - 1] != 0)
+				goto bad;
 			const char *path;
 			dword path_length;
 			dword address;

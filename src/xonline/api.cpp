@@ -1,43 +1,47 @@
-// Online library: the exported entries of the online library: each hands over to the client.
+// Online library: what the title calls. Each entry hands over to the method of the client with the same work, where the sentence says
+// more; XOnlineStartup and XOnlineCleanup, which make and free the client, stand in client.cpp. Without a client nearly all of them
+// return ONLINE_NOT_STARTED.
+// A title calls XOnlineStartup, XOnlineGetUsers and XOnlineLogon, then XOnlineTaskContinue again and again until the logon stands; then the
+// other services may be used. Whatever returns a task in `out` has to be driven by XOnlineTaskContinue and ended by XOnlineTaskClose.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Lets a task go on. 0 = not finished yet.
+// Lets a task do its next step. Returns 0 as long as it is not finished, then its result.
 // @retail 0x3a0620
 HRESULT __stdcall XOnlineTaskContinue(void *task)
 {
 	return g_online_client->task_continue(task);
 }
 
-// Ends a task and frees it.
+// Ends a task, also one that is not finished, and frees it.
 // @retail 0x3a062b
 HRESULT __stdcall XOnlineTaskClose(void *task)
 {
 	return g_online_client->task_close(task);
 }
 
-// The accounts on the hard disk and on the memory units.
+// Lists the accounts on the hard disk and on the memory units; `users` has room for 16.
 // @retail 0x3a0636
 HRESULT __stdcall XOnlineGetUsers(s_user *users, dword *count)
 {
 	return g_online_client->accounts_list(users, count);
 }
 
-// Starts the logon of up to four users to a list of services.
+// Starts the logon of up to four users to a list of services. `in_users` has four places, those without a user are 0.
 // @retail 0x3a0641
 HRESULT __stdcall XOnlineLogon(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {
 	return g_online_client->logon_start(in_users, in_services, in_count, event, out);
 }
 
-// The result of the logon.
+// The result of the logon: 0 while it runs, ONLINE_LOGGED_ON as long as it stands.
 // @retail 0x3a0650
 HRESULT __stdcall XOnlineLogonTaskGetResults(s_logon_task *task)
 {
 	return g_online_client->logon_get_result(task);
 }
 
-// Starts a change of the users who are logged on.
+// Starts a change of the users who are logged on; `in_users` are the new four.
 // @retail 0x3a065b
 HRESULT __stdcall XOnlineChangeLogonUsers(s_user *in_users, void *event, s_logon_task **out)
 {
@@ -58,7 +62,7 @@ s_user *__stdcall XOnlineGetLogonUsers()
 	return g_online_client->logon_get_users();
 }
 
-// Result and address of a service of the logon.
+// Returns the result that a service has in the logon, and gives its address.
 // @retail 0x3a067c
 HRESULT __stdcall XOnlineGetServiceInfo(dword id, s_service_info *info)
 {
@@ -72,14 +76,15 @@ HRESULT __stdcall XOnlineSaveLogonState(s_logon_record *record)
 	return g_online_client->logon_save(record);
 }
 
-// Leaves the title and starts its update program. The caller gives a number that is passed on.
+// Leaves the title and starts its update program. Returns 0 if that fails. `number` is passed on to the program; what it means is not
+// visible here.
 // @retail 0x3a0692
-HRESULT __stdcall online_launch_update(dword field_4)
+HRESULT __stdcall online_launch_update(dword number)
 {
-	return g_online_client->title_update_start(field_4);
+	return g_online_client->title_update_start(number);
 }
 
-// Asks whether there is new content for the title.
+// Starts to ask whether there is new content for the title.
 // @retail 0x3a069d
 HRESULT __stdcall XOnlineOfferingIsNewContentAvailable(dword flags, void *event, s_content_task **out)
 {

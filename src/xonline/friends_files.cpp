@@ -1,11 +1,17 @@
-// Online library: friends: the files with the lists, and the accepted invitation that is kept for another title.
+// Online library: friends: the files with the lists, and the accepted invitation that is kept for another title. All of them are
+// cache files (cache_tasks.cpp).
+//   friends_save_invitation, friends_get_accepted_invitation   write and read the invitation; both wait for the disk
+//   friends_file_open, _close, _release                        for the tasks that use the file with the lists of friends. Only one
+//                                                              task has it at a time; after open and close it runs friends_file_task
+//                                                              until that is done, and at the end it calls release
+//   blocked_file_open, _close, _release                        the same for the file with the lists of blocked users
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
 #define FIFTEEN_MINUTES 9000000000           // in units of 100 ns
 
-// numbers of the files
+// numbers of the files, places in c_client::caches
 #define FRIENDS_FILE 3
 #define BLOCKED_FILE 4
 #define INVITATION_FILE 8
@@ -18,7 +24,7 @@ struct s_accepted_record          // 0x120 bytes: an accepted invitation, kept f
 	qword user_id;                // 0x8: who accepted
 	s_friend sender;              // 0x10
 	word unknown_66;
-	int64 time;                   // 0x68
+	int64 time;                   // 0x68: when it was accepted, as a time of the kernel
 	s_user_id users[4];           // 0x70: everybody on this console
 	byte unknown_a0[0x120 - 0xa0];
 };
@@ -34,8 +40,9 @@ struct s_accepted                 // 0x9c bytes: the same for the title
 };
 #pragma pack(pop)
 
-// The invitation that a user has accepted in another title, if it is for this title and at most 15 minutes old. It is removed
-// from the file; returns 1 if there is none. Waits for the disk.
+// The invitation that a user has accepted in another title, if it is for this title and less than 15 minutes old. It is removed
+// from the file, also if it is too old. Returns 1 if there is none, and an error if the file cannot be read or written; `out` is all
+// zero then, or complete if only the writing failed. Waits for the disk.
 // @retail 0x3b49ce
 HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 {
@@ -68,7 +75,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 	query.key = &record;
 	memset(&record, 0, sizeof(record));
 	record.title_id = title_id;
-	result = cache_find((c_cache *)file, &query);
+	result = cache_find(file, &query);
 	if (FAILED(result))
 		goto done;
 	do
@@ -87,7 +94,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 			memcpy(out->users, record.users, sizeof(record.users));
 			found = 1;
 		}
-		result = cache_remove((c_cache *)file, &query);
+		result = cache_remove(file, &query);
 		if (FAILED(result))
 			goto done;
 	}
@@ -96,7 +103,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 	while (result == 0);
 	if (FAILED(result))
 		goto done;
-	result = cache_save_and_close((c_cache *)file, (c_cache_task *)task);
+	result = cache_save_and_close(file, task);
 	if (FAILED(result))
 		goto done;
 	file = 0;
@@ -110,13 +117,14 @@ done:
 	if (task != 0)
 		task_close(task);
 	if (file != 0)
-		cache_close((c_cache *)file);
+		cache_close(file);
 	if (event != 0)
 		CloseHandle(event);
 	return result;
 }
 
-// Keeps an accepted invitation in a file for the title that it is for. Waits for the disk.
+// Keeps an accepted invitation in a file for the title that it is for, in place of an earlier one for the same title. Returns a
+// success code of the last step or an error; E_FAIL if there is no event. Waits for the disk.
 // @retail 0x3b4cf9
 HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 {
@@ -146,7 +154,7 @@ HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 	while (result == 0);
 	if (FAILED(result))
 		goto done;
-	result = cache_store((c_cache *)file, (c_cache_task *)task, &record, 0, 1);
+	result = cache_store(file, task, &record, 0, 1);
 	if (FAILED(result))
 		goto done;
 	do
@@ -154,7 +162,7 @@ HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 	while (result == 0);
 	if (FAILED(result))
 		goto done;
-	result = cache_save_and_close((c_cache *)file, (c_cache_task *)task);
+	result = cache_save_and_close(file, task);
 	if (FAILED(result))
 		goto done;
 	file = 0;
@@ -165,13 +173,14 @@ done:
 	if (task != 0)
 		task_close(task);
 	if (file != 0)
-		cache_close((c_cache *)file);
+		cache_close(file);
 	if (event != 0)
 		CloseHandle(event);
 	return result;
 }
 
-// Opens the file of the friends for a task. Returns 1 if another task has it open.
+// Opens the file of the friends for a task. 0 if it is being opened now or the task has it already, 1 if another task has it open,
+// else an error.
 // @retail 0x3b4fbf
 HRESULT c_client::friends_file_open(s_friends_task *task)
 {
@@ -188,7 +197,7 @@ HRESULT c_client::friends_file_open(s_friends_task *task)
 	return 1;
 }
 
-// Begins to close the file, if this task has opened it.
+// Begins to write and close the file, if this task has opened it; else nothing happens and the result is 0.
 // @retail 0x3b5001
 HRESULT c_client::friends_file_close(s_friends_task *task)
 {
@@ -201,7 +210,8 @@ HRESULT c_client::friends_file_close(s_friends_task *task)
 	return result;
 }
 
-// Closes the file and waits for that. A file that cannot be closed is deleted.
+// Closes the file and waits for that, or frees only the task if the file is closed already. A file that cannot be written is
+// deleted. Nothing happens if this task has not opened it.
 // @retail 0x3b5027
 void c_client::friends_file_release(s_friends_task *task)
 {
@@ -235,7 +245,8 @@ void c_client::friends_file_release(s_friends_task *task)
 	}
 }
 
-// Opens the file of the blocked users for a task. Returns 1 if another task has it open.
+// Opens the file of the blocked users for a task. 0 if it is being opened now or the task has it already, 1 if another task has it
+// open, else an error.
 // @retail 0x3b50bb
 HRESULT c_client::blocked_file_open(s_friends_task *task)
 {
@@ -252,7 +263,7 @@ HRESULT c_client::blocked_file_open(s_friends_task *task)
 	return 1;
 }
 
-// Begins to close the file, if this task has opened it.
+// Begins to write and close the file, if this task has opened it; else nothing happens and the result is 0.
 // @retail 0x3b50fd
 HRESULT c_client::blocked_file_close(s_friends_task *task)
 {
@@ -265,7 +276,8 @@ HRESULT c_client::blocked_file_close(s_friends_task *task)
 	return result;
 }
 
-// Closes the file and waits for that. A file that cannot be closed is deleted.
+// Closes the file and waits for that, or frees only the task if the file is closed already. A file that cannot be written is
+// deleted. Nothing happens if this task has not opened it.
 // @retail 0x3b5123
 void c_client::blocked_file_release(s_friends_task *task)
 {

@@ -1,18 +1,23 @@
-// Online library: storage server: sending a block of memory, the progress of a transfer, the public entries.
+// Online library: storage server: the entries for the title, sending a block of memory, and the progress of a transfer.
+// Each entry hands over to the method that it names: names in storage_names.cpp, downloads in storage_download.cpp, folders in
+// storage_upload.cpp. A block is sent by storage_upload_memory_start, which lets storage_block_start (storage_names.cpp) do the work.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #pragma pack(push, 4)
-struct s_block_task               // a transfer that sends one block, 0x1314 bytes (0x1368 for a team)
+struct s_block_task               // a transfer that sends one block, 0x1314 bytes; for a team the room for the teams of the user follows
 {
 	s_request upload;             // 0x0
-	 s_file_request range;        // 0x150: the task that finds the server and adds the teams of the user
-	byte body[0x1000];            // 0x17c: the buffer of the request
-	byte name[0x198];             // 0x117c: the name of the file as the server gets it
+	s_file_request file_request;  // 0x150: the task that finds the server and adds the teams of the user
+	byte buffer[0x1000];          // 0x17c: of the request: head and body go through it part by part
+	byte name[STORAGE_NAME_MOST]; // 0x117c: the record of the name
 };
 #pragma pack(pop)
 
-// Public entry: makes the name of a file on the storage server.
+#define TAG_UPLOAD_FROM_MEMORY 0x20a8
+#define SIGNATURE_OF_BLOCK 4             // the kind of signature
+
+// Public entry: makes the name of a file on the storage server; the size is in characters.
 // @retail 0x3ab6b1
 HRESULT __stdcall XOnlineStorageCreateServerPath(long facility, qword user_id, qword team_id, const wchar *name, wchar *path, dword *size)
 {
@@ -40,7 +45,9 @@ HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, vo
 	return g_online_client->storage_download_get_result(task, data, size, total, created, written);
 }
 
-// Starts to send a block of memory as a file; its signature goes with the name.
+// Starts to send a block of memory as a file; its signature goes with the name. The title must keep the block until the task is over.
+// STORAGE_BAD_TEXT if the name cannot be converted, E_FAIL if there can be no signature, or the error of a step. Whether there is memory
+// for the task is not checked, as in the original.
 // @retail 0x3acd01
 HRESULT c_client::storage_upload_memory_start(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
 {
@@ -49,16 +56,16 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	long pooled = (flags >> 30) & 1;      // from the heap of the library itself
-	dword length = 0x1314;
+	dword length = sizeof(s_block_task);
 	if (team)
-		length = 0x1368;
-	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, 0x20a8) : memory_allocate_cleared(length, 0x20a8));
+		length = sizeof(s_block_task) + TEAMS_OF_ONE_SIZE;
+	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, TAG_UPLOAD_FROM_MEMORY) : memory_allocate_cleared(length, TAG_UPLOAD_FROM_MEMORY));
 	byte *volatile body;                 // volatile only for the compiler
-	byte *next = task->body;
+	byte *next = task->buffer;
 	body = next;
-	byte *file = next + 0x1000;
+	byte *file = next + sizeof(task->buffer);
 	task->upload.pooled = pooled;
-	result = service_get_info(15, (s_service_info *)&task->upload.address);
+	result = service_get_info(SERVICE_STORAGE, (s_service_info *)&task->upload.address);
 	if (FAILED(result))
 		goto failed;
 	char text[0x100];
@@ -70,20 +77,20 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	}
 	byte hash[0x14];
 	memset(hash, 0, sizeof(hash));
-	void *signature = XCalculateSignatureBegin(4);
+	void *signature = XCalculateSignatureBegin(SIGNATURE_OF_BLOCK);
 	if (signature != (void *)-1)
 	{
 		XCalculateSignatureUpdate(signature, data, size);
 		XCalculateSignatureEnd(signature, hash);
-		length = 0x198;
-		result = storage_write_name(facility, 1, user, text, 0, 1, size, size, (const s_time *)&time, hash, file, &length);
+		length = STORAGE_NAME_MOST;
+		result = storage_write_name(facility, ACTION_WRITE, user, text, 0, PACKING_BLOCK, size, size, (const s_time *)&time, hash, file, &length);
 		if (FAILED(result))
 			goto failed;
-		dword space = 0x198;
+		dword space = STORAGE_NAME_MOST;
 		if (team)
-			space += 0x54;
-		s_file_request *range = &task->range;
-		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, range, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
+			space += TEAMS_OF_ONE_SIZE;
+		s_file_request *file_request = &task->file_request;
+		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, sizeof(task->buffer), data, size, flags, LONG_TIMEOUT, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
 		if (FAILED(result))
 			goto failed;
 		*out = task;
@@ -100,7 +107,9 @@ done:
 	return result;
 }
 
-// How far a transfer is, for the three kinds of transfer tasks. A folder counts twice: written to the cabinet, then sent.
+// How far a transfer is: percent, bytes that are done, bytes in all; each only if it is asked for. The method in `run` tells the kind of
+// the task: a package that comes, a folder that is sent, or one block, sent or read. A folder counts twice: written to the cabinet, then
+// sent. 0 percent as long as the size is not known. E_INVALIDARG for any other task, else what the request says about itself.
 // @retail 0x3acec8
 HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_done, qword *out_total)
 {
@@ -131,6 +140,7 @@ HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_do
 	}
 	else if (files->run == (files_callback)&c_client::web_request_run)
 	{
+		// what is sent, and what is received
 		result = web_request_get_progress((s_request *)task, percent, &done, &total);
 		done += upload->done;
 		total += upload->total;

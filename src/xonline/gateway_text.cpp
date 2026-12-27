@@ -1,5 +1,11 @@
 // Online library: the home gateway (UPnP): the texts of the search, the description and the request for a port, with a small XML
-// reader.
+// reader. gateway_task.cpp calls them in this order:
+//   gateway_send_search         asks all devices of the house for one that connects to the internet
+//   gateway_read_search_answer  finds in the answer where the description of the gateway is
+//   gateway_read_description    finds in the description where the gateway takes requests
+//   gateway_write_request       the text that asks for a port; gateway_choose_port gives another one if it is taken
+//   gateway_read_reply          whether the port is open now
+// All of them read and change the text in the buffer of the task. A text that does not fit is GATEWAY_BAD_ANSWER.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #pragma intrinsic(_byteswap_ushort)
@@ -10,7 +16,7 @@ extern "C"
 	char *__cdecl strtok(char *, const char *);
 }
 
-#define HEADER_COUNT 22
+#define HEADER_COUNT 22              // s_headers.values: places in g_online_gateway_header_names
 #define HEADER_CACHE_CONTROL 0
 #define HEADER_EXT 2
 #define HEADER_LOCATION 3
@@ -22,6 +28,15 @@ extern "C"
 #define NET_PORT_1900 0x6c07
 #define IP_SERVICE "urn:schemas-upnp-org:service:WANIPConnection:1"
 #define PPP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
+#define NO_ADDRESS 0xffffffff            // inet_addr: the text is a name, not an address
+
+#define MOST_ATTRIBUTES 5                // of an XML element
+#define MOST_DEPTH 15                    // of elements inside each other
+#define MOST_CHILDREN 10                 // that are kept of the element with the wanted path
+
+// Other ports to ask for: FIRST_OTHER_PORT and the next OTHER_PORTS - 1
+#define FIRST_OTHER_PORT 5000
+#define OTHER_PORTS 43391
 
 #pragma pack(push, 4)
 struct s_headers                  // the fields of an answer, in the order of the table of their names
@@ -33,8 +48,8 @@ struct s_headers                  // the fields of an answer, in the order of th
 struct s_element                  // 0x34 bytes: an element of the document
 {
 	char *name;
-	char *names[5];               // 0x4: of its attributes
-	char *values[5];              // 0x18
+	char *names[MOST_ATTRIBUTES]; // 0x4: of its attributes
+	char *values[MOST_ATTRIBUTES]; // 0x18
 	dword attribute_count;        // 0x2c
 	char *text;                   // 0x30
 };
@@ -60,7 +75,7 @@ struct s_answer                   // 0x20c bytes: what the text says
 
 dword __stdcall inet_addr(const char *);
 
-extern const char *const g_online_gateway_header_names[22];
+extern const char *const g_online_gateway_header_names[HEADER_COUNT];
 extern const char *const g_online_gateway_service_path[8];
 extern const char *const g_online_gateway_reply_path[3];
 extern const char *const g_online_gateway_error_path[5];
@@ -82,7 +97,8 @@ void __stdcall online_gateway_trim(char **text)
 	}
 }
 
-// Splits the head of an answer into its lines and keeps the values of the 22 known fields; the first of each name counts.
+// Splits the head of an answer into its lines and keeps the values of the 22 known fields; the first of each name counts. A line that
+// begins with a blank goes on with the line before. Ends at the empty line or at the end of the text. The caller has cleared `headers`.
 // @retail 0x3c4fa1
 void __stdcall online_gateway_read_headers(char *text, s_headers *headers)
 {
@@ -132,7 +148,7 @@ void __stdcall online_gateway_read_headers(char *text, s_headers *headers)
 	}
 }
 
-// The result of the task, and the port that the gateway has opened, or 0.
+// The result of the task (0 while it runs), and the port that the gateway has opened, or 0.
 // @retail 0x3c5081
 HRESULT c_client::gateway_get_port(s_gateway *task, word *port)
 {
@@ -140,7 +156,8 @@ HRESULT c_client::gateway_get_port(s_gateway *task, word *port)
 	return task->result;
 }
 
-// End of a service in the description: if it is a connection to the internet, keeps the address for requests.
+// gateway_read_xml has read a service of the description to its end: if it is a connection to the internet, keeps the address for
+// requests and sets *complete to 0, which ends the reading.
 // @retail 0x3c50a3
 void c_client::gateway_take_service(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
@@ -180,7 +197,7 @@ void c_client::gateway_take_service(s_search *search, s_answer *answer, s_elemen
 	}
 }
 
-// Splits the attributes of an XML element into names and values.
+// Splits the attributes of an XML element into names and values, at most `most` of them. A name without a value gets an empty text.
 // @retail 0x3c51a6
 void c_client::gateway_split_attributes(char *text, char **names, char **values, dword most, dword *count)
 {
@@ -256,7 +273,7 @@ void c_client::gateway_split_attributes(char *text, char **names, char **values,
 }
 
 // The part of an XML name behind its namespace prefix, if the element or one around it declares that prefix; else the whole
-// name.
+// name. `elements` are the `count` elements around it, the outermost first; `element` may be 0.
 // @retail 0x3c52c1
 char *c_client::gateway_skip_prefix(char *name, s_element *elements, s_element *element, dword count)
 {
@@ -305,7 +322,7 @@ done:
 	return rest;
 }
 
-// True if an XML name is the wanted one, with or without a namespace prefix.
+// 1 if an XML name is the wanted one, with or without a namespace prefix, else 0. Upper and lower case are the same.
 // @retail 0x3c542e
 long c_client::gateway_name_is(char *name, const char *wanted, s_element *elements, s_element *element, dword count)
 {
@@ -317,7 +334,9 @@ long c_client::gateway_name_is(char *name, const char *wanted, s_element *elemen
 	return 0;
 }
 
-// Takes a link apart: address, port and path. A link without a host means the server that it came from.
+// Takes a link apart: address, port and path. The port is 80 if there is none. A link without a host means the server that it came from:
+// `address` and `port` (in network order). *path points into the link; with a port it begins behind its digits. GATEWAY_BAD_ANSWER if it
+// is no link of HTTP. A host with a name is not looked up: its address is then NO_ADDRESS.
 // @retail 0x3c5479
 HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, s_socket_address *out, char **path)
 {
@@ -390,7 +409,8 @@ done:
 	return result;
 }
 
-// Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the answer.
+// Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the next search: one second later for each
+// try. Returns 0, or GATEWAY_NO_NETWORK if they cannot be sent.
 // @retail 0x3c558b
 HRESULT c_client::gateway_send_search(s_gateway *task)
 {
@@ -430,7 +450,8 @@ done:
 	return result;
 }
 
-// Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself.
+// Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself, or to a host with a
+// name. Returns 0 or GATEWAY_BAD_ANSWER.
 // @retail 0x3c568b
 HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 {
@@ -466,7 +487,7 @@ HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 	HRESULT result = gateway_split_url(headers.values[HEADER_LOCATION], &task->address, NET_PORT_80, &address, &path);
 	if (FAILED(result))
 		return result;
-	if (address.address != 0xffffffff && address.address != task->address)
+	if (address.address != NO_ADDRESS && address.address != task->address)
 		return GATEWAY_BAD_ANSWER;
 	if (address.port == 0)
 		return GATEWAY_BAD_ANSWER;
@@ -477,7 +498,7 @@ HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 	return 0;
 }
 
-// Writes the SOAP text that asks the gateway to forward a UDP port to the same port of this console.
+// Writes the SOAP text that asks the gateway to forward a UDP port to the same port of this console, without an end in time.
 // @retail 0x3c583a
 void c_client::gateway_write_request(s_gateway *task, word port)
 {
@@ -505,7 +526,7 @@ void c_client::gateway_write_request(s_gateway *task, word port)
 		status.address[0], status.address[1], status.address[2], status.address[3], port, port);
 }
 
-// Stops the timer and closes the socket and the web request.
+// Clean-up: stops the timer and closes the socket and the web request. The memory belongs to the logon.
 // @retail 0x3c58af
 void c_client::gateway_close(s_gateway *task)
 {
@@ -515,7 +536,8 @@ void c_client::gateway_close(s_gateway *task)
 	web_request_shut_down(&task->request);
 }
 
-// End of the reply to the request for a port: success, port taken (UPnP error 718), or failure.
+// gateway_read_xml has read the reply to the request for a port to its end: answer->result becomes 0, GATEWAY_PORT_TAKEN (UPnP error
+// 718) or GATEWAY_BAD_ANSWER.
 // @retail 0x3c58e5
 void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
@@ -545,17 +567,18 @@ void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element 
 	*complete = 0;
 }
 
-// Reads an XML text in place. When an element with the wanted path ends, its direct children go to gateway_take_service or
-// gateway_take_reply.
+// Reads an XML text in place. When an element with the wanted path ends, its direct children stand in search->elements and go to
+// gateway_take_service or gateway_take_reply, which say whether to go on. If the elements do not fit together or are too deep,
+// answer->result is GATEWAY_BAD_ANSWER; if the path is not there, search->found stays 0.
 // @retail 0x3c59c7
 void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 {
-	char *start = 0;
+	char *start = 0;              // behind the '<' of the tag that is being read
 	dword depth = 0;
-	long complete = 0;
-	long single = 0;
+	long complete = 0;            // we are inside an element with the wanted path
+	long single = 0;              // the tag ends its element itself: <name/>
 	char *at;
-	s_element elements[15];
+	s_element elements[MOST_DEPTH];   // those that are open now
 	for (at = text; *at != 0; at++)
 	{
 		switch (*at)
@@ -585,7 +608,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 					at[-1] = 0;
 					single = 1;
 				}
-				if (depth >= 15)
+				if (depth >= MOST_DEPTH)
 					goto bad;
 				elements[depth].name = start;
 				while (*start != 0)
@@ -598,7 +621,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 					}
 				}
 				elements[depth].text = start + strlen(start) + 1;
-				gateway_split_attributes(start, elements[depth].names, elements[depth].values, 5, &elements[depth].attribute_count);
+				gateway_split_attributes(start, elements[depth].names, elements[depth].values, MOST_ATTRIBUTES, &elements[depth].attribute_count);
 				if (_stricmp(elements[depth].name, "?xml") != 0)
 				{
 					depth++;
@@ -620,7 +643,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 			{
 				switch (depth - search->depth)
 				{
-				case 0:
+				case 0:                      // the wanted element ends
 					if (answer->is_description)
 						gateway_take_service(search, answer, elements, &complete);
 					else
@@ -630,7 +653,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 					complete = 0;
 					search->count = 0;
 					break;
-				case 1:
+				case 1:                      // one of its children ends
 					if (search->count < search->size)
 					{
 						s_element *element = &search->elements[search->count];
@@ -673,21 +696,22 @@ void c_client::gateway_choose_port(s_gateway *task)
 	function_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
 	function_2d6f84(&sha, hash);
 	dword port = PORT_ONLINE;
-	dword step = (hash[0] & 0x7fff) + 1;      // consoles behind one gateway take different ports
+	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one gateway ask for different ports
 	long left = task->tries;
 	for (;;)
 	{
 		left -= port != task->port;
 		if (left == 0)
 			break;
-		if (port >= 5000)
-			port -= 5000;
-		port = (port + step) % 43391 + 5000;
+		if (port >= FIRST_OTHER_PORT)
+			port -= FIRST_OTHER_PORT;
+		port = (port + step) % OTHER_PORTS + FIRST_OTHER_PORT;
 	}
 	task->outer_port = (word)port;
 }
 
-// Finds in the description of the gateway where requests go; another server than the gateway is refused.
+// Finds in the description of the gateway where requests go, and keeps port and path. An address that is no link at all counts as a path at
+// the server of the description. Returns 0, or GATEWAY_BAD_ANSWER if there is none, or if it is at another server than the gateway.
 // @retail 0x3c5d34
 HRESULT c_client::gateway_read_description(s_gateway *task)
 {
@@ -695,15 +719,15 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 	char *path;
 	memset(&answer, 0, sizeof(answer));
 	{
-		s_element elements[10];
+		s_element elements[MOST_CHILDREN];
 		s_search search;
 		memset(elements, 0, sizeof(elements));
 		memset(&search, 0, sizeof(search));
 		search.elements = elements;
 		answer.is_description = 1;
 		search.path = g_online_gateway_service_path;
-		search.depth = 8;
-		search.size = 10;
+		search.depth = sizeof(g_online_gateway_service_path) / sizeof(g_online_gateway_service_path[0]);
+		search.size = MOST_CHILDREN;
 		gateway_read_xml(task->buffer, &search, &answer);
 	}
 	if (answer.result == 0)
@@ -736,12 +760,12 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 	return GATEWAY_BAD_ANSWER;
 }
 
-// The result in the reply to the request for a port.
+// The result in the reply to the request for a port, which had this HTTP status: 0, GATEWAY_PORT_TAKEN or GATEWAY_BAD_ANSWER.
 // @retail 0x3c5e55
 HRESULT c_client::gateway_read_reply(s_gateway *task, dword status)
 {
 	s_answer answer;
-	s_element elements[10];
+	s_element elements[MOST_CHILDREN];
 	s_search search;
 	memset(&answer, 0, sizeof(answer));
 	memset(elements, 0, sizeof(elements));
@@ -750,15 +774,15 @@ HRESULT c_client::gateway_read_reply(s_gateway *task, dword status)
 	if (status == HTTP_OK)
 	{
 		search.path = g_online_gateway_reply_path;
-		search.depth = 3;
+		search.depth = sizeof(g_online_gateway_reply_path) / sizeof(g_online_gateway_reply_path[0]);
 	}
 	else
 	{
 		search.path = g_online_gateway_error_path;
-		search.depth = 5;
+		search.depth = sizeof(g_online_gateway_error_path) / sizeof(g_online_gateway_error_path[0]);
 	}
 	search.elements = elements;
-	search.size = 10;
+	search.size = MOST_CHILDREN;
 	gateway_read_xml(task->buffer, &search, &answer);
 	if (search.found == 0)
 		answer.result = GATEWAY_BAD_ANSWER;

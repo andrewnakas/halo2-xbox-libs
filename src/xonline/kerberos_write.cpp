@@ -1,9 +1,12 @@
-// Online library: the Kerberos messages of the logon as ASN.1 (BER): one function for each structure that is written. Tag 0 as an
-// argument means the tag of the type itself.
+// Online library: the Kerberos messages of the logon as ASN.1 (DER): one function for each structure that is written. kerberos_encode
+// (kerberos_requests.cpp) begins: it calls asn1_encode, which finds the function of a type TYPE_.. in a table that kerberos_init_module
+// (kerberos_read.cpp) enters; that one calls the functions of the members. The structures are in xonline_asn1.h.
+// Each function returns 1, or 0 at the first failure, with the error in the encoder (ASN1_ERR_..). Tag 0 as an argument means the tag of
+// the type itself. A function for a list or a member with a tag of its own is written out for each use, as in the original.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-// one member of a structure with its own tag around it
+// one member of a structure with its own tag around it; leaves the function with 0 if something is wrong
 #define WRITE_FIELD(tag, call) \
 	if (!asn1_begin_structure(to, tag, &item)) \
 		return 0; \
@@ -39,7 +42,7 @@ __forceinline long write_flags(s_encoder *to, dword length, const void *data)
 	return asn1_write_bits(to, TAG_BIT_STRING, length, data);
 }
 
-// Writes the list of numbers of an item of type 131.
+// Writes the list of numbers of an item of type 131 (ITEM_WISH).
 // @retail 0x3bbd6c
 static long __stdcall kerberos_write_item_131_list(s_encoder *to, dword tag, s_int_list **value)
 {
@@ -90,7 +93,7 @@ long __stdcall kerberos_write_item_131(s_encoder *to, dword tag, s_item_131 *val
 		return 0;
 	if (!asn1_end_structure(to, item))
 		return 0;
-	if (value->present[0] & 0x80)
+	if (value->present[0] & WISH_HAS_LIST)
 	{
 		if (!kerberos_write_item_131_list(to, 0, &value->list))
 			return 0;
@@ -188,7 +191,7 @@ long __stdcall kerberos_write_encrypted(s_encoder *to, dword tag, s_encrypted *v
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
 	WRITE_FIELD(CONTEXT(0), asn1_write_int(to, TAG_INTEGER, value->type));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & ENCRYPTED_HAS_VERSION)
 	{
 		WRITE_FIELD(CONTEXT(1), asn1_write_int(to, TAG_INTEGER, value->version));
 	}
@@ -206,7 +209,7 @@ long __stdcall kerberos_write_time_stamp(s_encoder *to, dword tag, s_time_stamp 
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
 	WRITE_FIELD(CONTEXT(0), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->time));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & STAMP_HAS_MICROSECONDS)
 	{
 		WRITE_FIELD(CONTEXT(1), asn1_write_int(to, TAG_INTEGER, value->microseconds));
 	}
@@ -247,7 +250,7 @@ long __stdcall kerberos_write_ticket(s_encoder *to, dword tag, s_kerberos_ticket
 	WRITE_STRING(CONTEXT(1), value->realm);
 	WRITE_FIELD(CONTEXT(2), kerberos_write_principal(to, 0, &value->server));
 	WRITE_FIELD(CONTEXT(3), kerberos_write_encrypted(to, 0, &value->data));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & TICKET_HAS_EXTENSIONS)
 	{
 		WRITE_FIELD(CONTEXT(4), kerberos_write_typed_bytes_list(to, 0, &value->extensions));
 	}
@@ -270,21 +273,21 @@ long __stdcall kerberos_write_authenticator(s_encoder *to, dword tag, s_authenti
 	WRITE_FIELD(CONTEXT(0), asn1_write_int(to, TAG_INTEGER, value->version));
 	WRITE_STRING(CONTEXT(1), value->realm);
 	WRITE_FIELD(CONTEXT(2), kerberos_write_principal(to, 0, &value->client));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & AUTHENTICATOR_HAS_CHECKSUM)
 	{
 		WRITE_FIELD(CONTEXT(3), kerberos_write_typed_bytes(to, 0, &value->checksum));
 	}
 	WRITE_FIELD(CONTEXT(4), asn1_write_int(to, TAG_INTEGER, value->client_microseconds));
 	WRITE_FIELD(CONTEXT(5), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->client_time));
-	if (value->present[0] & 0x40)
+	if (value->present[0] & AUTHENTICATOR_HAS_KEY)
 	{
 		WRITE_FIELD(CONTEXT(6), kerberos_write_typed_bytes(to, 0, &value->key));
 	}
-	if (value->present[0] & 0x20)
+	if (value->present[0] & AUTHENTICATOR_HAS_SEQUENCE)
 	{
 		WRITE_FIELD(CONTEXT(7), asn1_write_unsigned(to, TAG_INTEGER, value->sequence));
 	}
-	if (value->present[0] & 0x10)
+	if (value->present[0] & AUTHENTICATOR_HAS_AUTHORIZATION)
 	{
 		WRITE_FIELD(CONTEXT(8), kerberos_write_typed_bytes_list(to, 0, &value->authorization));
 	}
@@ -324,43 +327,43 @@ static long __stdcall kerberos_write_ticket_info(s_encoder *to, dword tag, s_tic
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
 	WRITE_FIELD(CONTEXT(0), kerberos_write_typed_bytes(to, 0, &value->key));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & INFO_HAS_REALM)
 	{
 		WRITE_STRING(CONTEXT(1), value->realm);
 	}
-	if (value->present[0] & 0x40)
+	if (value->present[0] & INFO_HAS_CLIENT)
 	{
 		WRITE_FIELD(CONTEXT(2), kerberos_write_principal(to, 0, &value->client));
 	}
-	if (value->present[0] & 0x20)
+	if (value->present[0] & INFO_HAS_FLAGS)
 	{
 		WRITE_FIELD(CONTEXT(3), write_flags(to, value->flags.length, value->flags.data));
 	}
-	if (value->present[0] & 0x10)
+	if (value->present[0] & INFO_HAS_AUTHENTICATED)
 	{
 		WRITE_FIELD(CONTEXT(4), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->authenticated));
 	}
-	if (value->present[0] & 8)
+	if (value->present[0] & INFO_HAS_START)
 	{
 		WRITE_FIELD(CONTEXT(5), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->start));
 	}
-	if (value->present[0] & 4)
+	if (value->present[0] & INFO_HAS_END)
 	{
 		WRITE_FIELD(CONTEXT(6), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->end));
 	}
-	if (value->present[0] & 2)
+	if (value->present[0] & INFO_HAS_RENEWAL)
 	{
 		WRITE_FIELD(CONTEXT(7), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->renewal));
 	}
-	if (value->present[0] & 1)
+	if (value->present[0] & INFO_HAS_SERVER_REALM)
 	{
 		WRITE_STRING(CONTEXT(8), value->server_realm);
 	}
-	if (value->present[1] & 0x80)
+	if (value->present[1] & INFO_HAS_SERVER)
 	{
 		WRITE_FIELD(CONTEXT(9), kerberos_write_principal(to, 0, &value->server));
 	}
-	if (value->present[1] & 0x40)
+	if (value->present[1] & INFO_HAS_ADDRESSES)
 	{
 		WRITE_FIELD(CONTEXT(10), kerberos_write_typed_bytes_list(to, 0, &value->addresses));
 	}
@@ -452,23 +455,23 @@ long __stdcall kerberos_write_credentials_part(s_encoder *to, dword tag, s_crede
 		return 0;
 	if (!kerberos_write_ticket_infos(to, 0, &value->tickets))
 		return 0;
-	if (value->present[0] & 0x80)
+	if (value->present[0] & CREDENTIALS_HAS_NONCE)
 	{
 		WRITE_FIELD(CONTEXT(1), asn1_write_int(to, TAG_INTEGER, value->nonce));
 	}
-	if (value->present[0] & 0x40)
+	if (value->present[0] & CREDENTIALS_HAS_TIME)
 	{
 		WRITE_FIELD(CONTEXT(2), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->time));
 	}
-	if (value->present[0] & 0x20)
+	if (value->present[0] & CREDENTIALS_HAS_MICROSECONDS)
 	{
 		WRITE_FIELD(CONTEXT(3), asn1_write_int(to, TAG_INTEGER, value->microseconds));
 	}
-	if (value->present[0] & 0x10)
+	if (value->present[0] & CREDENTIALS_HAS_SENDER)
 	{
 		WRITE_FIELD(CONTEXT(4), kerberos_write_typed_bytes(to, 0, &value->sender));
 	}
-	if (value->present[0] & 8)
+	if (value->present[0] & CREDENTIALS_HAS_RECEIVER)
 	{
 		WRITE_FIELD(CONTEXT(5), kerberos_write_typed_bytes(to, 0, &value->receiver));
 	}
@@ -487,36 +490,36 @@ static long __stdcall kerberos_write_request_body_members(s_encoder *to, dword t
 	if (!asn1_begin_structure(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
 	WRITE_FIELD(CONTEXT(0), write_flags(to, value->options.length, value->options.data));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & BODY_HAS_CLIENT)
 	{
 		WRITE_FIELD(CONTEXT(1), kerberos_write_principal(to, 0, &value->client));
 	}
 	WRITE_STRING(CONTEXT(2), value->realm);
-	if (value->present[0] & 0x40)
+	if (value->present[0] & BODY_HAS_SERVER)
 	{
 		WRITE_FIELD(CONTEXT(3), kerberos_write_principal(to, 0, &value->server));
 	}
-	if (value->present[0] & 0x20)
+	if (value->present[0] & BODY_HAS_START)
 	{
 		WRITE_FIELD(CONTEXT(4), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->start));
 	}
 	WRITE_FIELD(CONTEXT(5), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->end));
-	if (value->present[0] & 0x10)
+	if (value->present[0] & BODY_HAS_RENEWAL)
 	{
 		WRITE_FIELD(CONTEXT(6), asn1_write_time(to, TAG_GENERALIZED_TIME, &value->renewal));
 	}
 	WRITE_FIELD(CONTEXT(7), asn1_write_int(to, TAG_INTEGER, value->nonce));
 	if (!kerberos_write_encryption_types(to, 0, &value->encryptions))
 		return 0;
-	if (value->present[0] & 8)
+	if (value->present[0] & BODY_HAS_ADDRESSES)
 	{
 		WRITE_FIELD(CONTEXT(9), kerberos_write_typed_bytes_list(to, 0, &value->addresses));
 	}
-	if (value->present[0] & 4)
+	if (value->present[0] & BODY_HAS_AUTHORIZATION)
 	{
 		WRITE_FIELD(CONTEXT(10), kerberos_write_encrypted(to, 0, &value->authorization));
 	}
-	if (value->present[0] & 2)
+	if (value->present[0] & BODY_HAS_TICKETS)
 	{
 		if (!kerberos_write_additional_tickets(to, 0, &value->tickets))
 			return 0;
@@ -556,7 +559,7 @@ static long __stdcall kerberos_write_request(s_encoder *to, dword tag, s_kerbero
 		return 0;
 	WRITE_FIELD(CONTEXT(1), asn1_write_int(to, TAG_INTEGER, value->version));
 	WRITE_FIELD(CONTEXT(2), asn1_write_int(to, TAG_INTEGER, value->type));
-	if (value->present[0] & 0x80)
+	if (value->present[0] & REQUEST_HAS_ITEMS)
 	{
 		if (!kerberos_write_items(to, 0, &value->preauthentication))
 			return 0;

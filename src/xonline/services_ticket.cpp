@@ -1,8 +1,14 @@
-// Online library: the ticket for the services of a logon.
+// Online library: the ticket for the services of a logon. One ticket is good for several services, and has a result for each of them. The
+// logon calls services_ticket_start, then services_ticket_continue until it is done, and services_ticket_get_result; it starts again for
+// the services whose result is SERVICE_PENDING. The states are those of console_ticket.cpp, but here one request is enough. It shows the
+// ticket for users and console, and what stands in the messages is in kerberos_requests.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Hands over the ticket of the services, and says whether it is a saved one.
+#define SERVER_FOR_SERVICES       2        // place in c_client.servers
+#define SERVICES_TICKET_DATA_SIZE 0x528    // bytes of an s_services_ticket from address to the end: the data of its record
+
+// Hands over the ticket of the services if the task is done, else 0, and says whether it is a saved one. Returns the result of the task.
 // @retail 0x3a0ea2
 HRESULT c_client::services_ticket_get_result(s_services_task *task, s_services_ticket **ticket, dword *cached)
 {
@@ -17,11 +23,12 @@ HRESULT c_client::services_ticket_get_result(s_services_task *task, s_services_t
 	return task->result;
 }
 
-// Sends the request for the services as a datagram. Each try goes to the next address of the server.
+// Sends the request for the services as a datagram and sets the time until when to wait for the answer. Each try goes to the next address
+// of the server. Fails with ONLINE_NO_MEMORY if the message cannot be built, with LOGON_SERVICES_FAILED if it cannot be sent.
 // @retail 0x3a2b04
 HRESULT c_client::services_ticket_send(s_services_task *task)
 {
-	byte data[0x5c0];
+	byte data[TICKET_MESSAGE_SIZE];
 	dword size = sizeof(data);
 
 	HRESULT result = services_ticket_encode_request(task->console_ticket, data, &size, task->ticket);
@@ -40,7 +47,7 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 		buffer.size = size;
 		buffer.data = data;
 		task->send.event = task->event;
-		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
+		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == SOCKET_ERROR)
 		{
 			current->services_state = REQUEST_NOT_SENT;
 			current->error = WSAGetLastError();
@@ -56,7 +63,13 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 	return result;
 }
 
-// The same for the ticket of the services. A new one is saved only if all of its services were granted.
+// The next step. With `file_only` only a saved ticket will do, and only as long as less than half of its life is over; else the result is
+// LOGON_NOT_SAVED. Without it the file is searched as well, but a ticket from it only stands in if the servers fail (old_ticket), and
+// only one past half of its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six
+// tries in all, and up to twice if our clock was wrong. A new ticket goes into the file if none of its services was refused.
+// Returns 0 while it runs, then ONLINE_DONE or the error: LOGON_TICKET_REFUSED if the server does not take the ticket for users and
+// console any more, what the ticket says about all services together, LOGON_SERVICES_TIMEOUT, LOGON_SERVICES_FAILED, ONLINE_NO_MEMORY
+// or an error of the look-up.
 // @retail 0x3a2c1d
 HRESULT c_client::services_ticket_continue(s_services_task *task)
 {
@@ -80,7 +93,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 		{
 		case TICKET_SEARCH_FILE:
 			if (services_file_state == CACHE_OPENING)
-				break;
+				break;                 // logon_continue drives the opening
 			if (services_file_state != CACHE_OPEN && services_file_state != CACHE_STORED)
 			{
 				task->state = TICKET_NOT_SAVED;
@@ -89,7 +102,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			}
 			current->services_cache = SAVED_SEARCHED;
 			memset(&task->query, 0, sizeof(task->query));
-			task->query.data_size = 0x528;
+			task->query.data_size = SERVICES_TICKET_DATA_SIZE;
 			task->query.data = &task->ticket->address;
 			task->query.key = task->ticket;
 			if (SUCCEEDED(cache_find(services_file, &task->query)) && task->query.found)
@@ -103,14 +116,13 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				}
 				else if (task->query.pending)
 				{
-					task->state = FAILED(cache_read(services_file, services_file_task, &task->query)) ? 4 : 3;
+					task->state = FAILED(cache_read(services_file, services_file_task, &task->query)) ? TICKET_NOT_SAVED : TICKET_READ_FILE;
 					again = 1;
 				}
 				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
 					s_services_ticket *ticket = task->ticket;
-					// a ticket whose life is more than half over is renewed
-					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					if (TICKET_IS_OLD(ticket, now))
 					{
 						if (task->file_only)
 						{
@@ -155,15 +167,15 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			}
 			break;
 		case TICKET_READ_FILE:
-			// now is set only if state 2 ran in the same call; after a wait the age below is measured with what is on the stack
+			// as in the original `now` is set only if TICKET_SEARCH_FILE ran in the same call; after a wait the age below is measured with
+			// what is on the stack
 			result = task_continue(services_file_task);
 			if (result == ONLINE_DONE)
 			{
 				if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
 					s_services_ticket *ticket = task->ticket;
-					// a ticket whose life is more than half over is renewed
-					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
+					if (TICKET_IS_OLD(ticket, now))
 					{
 						if (task->file_only)
 						{
@@ -213,6 +225,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				current->services_cache = SAVED_MISSING;
 			else
 				current->services_cache = SAVED_NOT_WANTED;
+			// goes on
 		case TICKET_ASK:
 			if (task->file_only || task->console_ticket == 0)
 			{
@@ -259,7 +272,8 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				result = services_ticket_decode_reply(task->console_ticket, task->reply, size, task->ticket);
 				if ((result & 0xffff) == KRB_AP_ERR_SKEW)
 				{
-					if (task->refused < 2)
+					// the answer has set the clock
+					if (task->refused < TICKET_REPETITIONS)
 					{
 						task->refused++;
 						task->state = TICKET_ASK;
@@ -273,6 +287,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				}
 				else if (result == NOT_ACCEPTED)
 				{
+					// not for us, or damaged: wait for another one
 					result = socket_transfer_start(&task->receive, 0);
 					if (FAILED(result))
 					{
@@ -345,7 +360,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			{
 				long incomplete = 0;
 				dword i;
-				if (task->ticket->count <= 12)
+				if (task->ticket->count <= SHORT_LIST_COUNT)
 				{
 					for (i = 0; i < task->ticket->count; i++)
 						if (FAILED(task->ticket->results[i]))
@@ -353,7 +368,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				}
 				else
 				{
-					for (i = 0; i < 16; i++)
+					for (i = 0; i < SHORT_LIST_COUNT + LONG_LIST_COUNT; i++)      // long_results stand right behind results
 						if (FAILED(task->ticket->results[i]))
 							incomplete = 1;
 				}
@@ -379,6 +394,7 @@ done:
 		task->state = TICKET_DONE;
 		if (FAILED(task->result) && !current->new_tickets && task->old_ticket != 0)
 		{
+			// the saved ticket stands in
 			current->services_cache = SAVED_USED;
 			if (task->ticket != 0)
 			{
@@ -394,12 +410,13 @@ done:
 	return task->result;
 }
 
+// Clean-up: gives up look-up and request, and frees the tickets that nobody has taken.
 // @retail 0x3a33f0
 void c_client::services_ticket_free(s_services_task *task)
 {
 	if (task->lookup.server != 0)
 		task_close(&task->lookup);
-	if (current->socket != -1)
+	if (current->socket != INVALID_SOCKET)
 		cancel_socket_requests(current->socket);
 	if (task->new_ticket != 0)
 		heap_free(task->new_ticket);
@@ -407,17 +424,20 @@ void c_client::services_ticket_free(s_services_task *task)
 		heap_free(task->old_ticket);
 	if (task->ticket != 0)
 		heap_free(task->ticket);
-	network_set_timer(&task->timer, 0, -1);
+	network_set_timer(&task->timer, 0, NEVER);
 	heap_free(task);
 }
 
-// Gets the ticket for a list of services, on wish only from the file.
+// Starts to get the ticket for a list of services, with `file_only` only from the file; else `console_ticket` is needed, which stays with
+// the caller. Fails with ONLINE_NO_MEMORY only (then the tickets made so far stay in the heap, as in the original); what goes wrong in
+// the first step comes from services_ticket_continue. A list of more than 12 may have at most four that are not below 0x100 or find no
+// place among the first 12; that is not checked.
 // @retail 0x3a346d
 HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *services, dword count, dword file_only, void *event, s_services_task **out)
 {
 	HRESULT result;
 	dword i;
-	s_services_task *task = (s_services_task *)heap_allocate_cleared(sizeof(s_services_task), 0x2019);
+	s_services_task *task = (s_services_task *)heap_allocate_cleared(sizeof(s_services_task), SERVICES_TASK_TAG);
 	if (task == 0)
 	{
 		current->no_memory = 1;
@@ -431,20 +451,21 @@ HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *s
 	task->run = &c_client::services_ticket_continue;
 	task->cleanup = &c_client::services_ticket_free;
 	task->console_ticket = console_ticket;
-	task->ticket = (s_services_ticket *)heap_allocate_cleared(sizeof(s_services_ticket), 0x2018);
+	task->ticket = (s_services_ticket *)heap_allocate_cleared(sizeof(s_services_ticket), SERVICES_TICKET_TAG);
 	if (task->ticket == 0)
 	{
 		current->no_memory = 1;
 		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
-	task->new_ticket = (s_services_ticket *)heap_allocate_cleared(sizeof(s_services_ticket), 0x2018);
+	task->new_ticket = (s_services_ticket *)heap_allocate_cleared(sizeof(s_services_ticket), SERVICES_TICKET_TAG);
 	if (task->new_ticket == 0)
 	{
 		current->no_memory = 1;
 		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
+	// both tickets get the key of the record in the file
 	for (i = 0; i < user_count; i++)
 	{
 		task->ticket->user_ids[i] = user_list[i]->id;
@@ -456,7 +477,7 @@ HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *s
 	task->ticket->title_version = title_version;
 	task->new_ticket->title_id = title_id;
 	task->new_ticket->title_version = title_version;
-	if (count <= 12)
+	if (count <= SHORT_LIST_COUNT)
 	{
 		for (i = 0; i < count; i++)
 		{
@@ -470,7 +491,7 @@ HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *s
 		dword long_count = 0;
 		for (i = 0; i < count; i++)
 		{
-			if (services[i] < 0x100 && short_count < 12)
+			if (services[i] < 0x100 && short_count < SHORT_LIST_COUNT)
 			{
 				task->ticket->short_ids[short_count] = (byte)services[i];
 				task->new_ticket->short_ids[short_count] = (byte)services[i];
@@ -489,7 +510,7 @@ HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *s
 	task->new_ticket->count = count;
 	if (console_ticket != 0)
 	{
-		task->lookup_result = server_lookup_start(2, event, &task->lookup);
+		task->lookup_result = server_lookup_start(SERVER_FOR_SERVICES, event, &task->lookup);
 		current->services_lookup = LOGON_STEP_RUNNING;
 	}
 	task->state = TICKET_SEARCH_FILE;

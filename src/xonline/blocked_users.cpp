@@ -1,13 +1,18 @@
 // Online library: the users that a player has blocked: block, unblock, and the steps of the tasks that keep the list in a file and read
 // it for the title.
+//   blocked_block_user, blocked_unblock_user   what the title calls. They tell the server and note the change in s_player.changes
+//   blocked_keeper_run                         brings such notes into the file; made by blocked_start (friends_start.cpp)
+//   blocked_get_run                            reads the list for the title; made by blocked_get_start
+// Both tasks use the same file, which only one task can have at a time (blocked_file_open).
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
-// tags of the memory blocks
-#define BLOCK_CHANGE_TAG 0x8035
+#define BLOCK_CHANGE_TAG 0x8035              // tag of the memory blocks
 
-// Tells the server that a user is blocked, and notes the change for the task that has the file.
+// Tells the server that a user is blocked, and notes the change for the task that has the file; that one is noted even if the
+// message cannot be sent. FRIENDS_NOT_STARTED without that task, FRIENDS_OWN_NAME if the player wants to block himself, else an
+// error of memory or of the sending. If there is no memory for the note the message is not freed, as in the original.
 // @retail 0x3b5bd8
 HRESULT c_client::blocked_block_user(long player, s_user_id who)
 {
@@ -18,7 +23,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 		return FRIENDS_NOT_STARTED;
 	if (who.id == online_users[player].id)
 		return FRIENDS_OWN_NAME;
-	HRESULT result = friends_new_message(PRESENCE_BLOCK, 0x30, &body);
+	HRESULT result = friends_new_message(PRESENCE_BLOCK, REQUEST_ONE_TARGET, &body);
 	if (FAILED(result))
 		return result;
 	body->user_id = players[player].user_id;
@@ -42,10 +47,11 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 	change->block = 1;
 	change->id = who.id;
 	function_2d61cb(blocked_task->event);
-	return friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, blocked_task, 0, 0);
+	return friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, blocked_task, PRESENCE_SERVER, 0);
 }
 
-// Tells the server that a user is no longer blocked, and notes the change for the task that has the file.
+// Tells the server that a user is no longer blocked, and notes the change for the task that has the file. The same results as those
+// of blocked_block_user.
 // @retail 0x3b5cf4
 HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {
@@ -56,7 +62,7 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 		return FRIENDS_NOT_STARTED;
 	if (who.id == online_users[player].id)
 		return FRIENDS_OWN_NAME;
-	HRESULT result = friends_new_message(PRESENCE_UNBLOCK, 0x30, &body);
+	HRESULT result = friends_new_message(PRESENCE_UNBLOCK, REQUEST_ONE_TARGET, &body);
 	if (FAILED(result))
 		return result;
 	body->user_id = players[player].user_id;
@@ -80,11 +86,13 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 	change->block = 0;
 	change->id = who.id;
 	function_2d61cb(blocked_task->event);
-	return friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, blocked_task, 0, 0);
+	return friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, blocked_task, PRESENCE_SERVER, 0);
 }
 
 // Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted
-// for the first player are brought into the file before.
+// are brought into the file before, but only the notes of the first player are looked at, as in the original. 0 while it works,
+// ONLINE_DONE at the end, also if the file has no list of the player: nothing is copied then. After an error the task is cleaned up,
+// but not freed.
 // @retail 0x3b5e30
 HRESULT c_client::blocked_get_run(s_friends_task *task)
 {
@@ -164,8 +172,10 @@ failed:
 	return result;
 }
 
-// Run of the task that brings noted changes of the blocked users into the file, one player after the other. It is idle in
-// between.
+// Run of the task that brings noted changes of the blocked users into the file, one player after the other. The states follow in the
+// order idle, open, find, found, saved, then find again for the next player, or close and idle. ONLINE_IDLE if there is nothing to do
+// and no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned and
+// ends the work of the task for good.
 // @retail 0x3b5fd4
 HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 {

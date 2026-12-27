@@ -1,15 +1,23 @@
-// Online library: reading files from the storage server, as a package that is installed or as a block of memory.
+// Online library: reading files from the storage server. There are two ways:
+//   storage_download             brings a package, a cabinet that is not encrypted, and has it installed in a folder (package.cpp,
+//                                package_steps.cpp). The rest of the file are callbacks of this installation
+//   storage_download_to_memory   brings one block of memory; storage_download_get_result copies it to the caller
+// Both return a task that the title lets go on; the entries for the title stand in storage_memory.cpp. The two forms are not
+// interchangeable: a file of the other form gives STORAGE_WRONG_PACKING.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define LIMITED_FOLDERS 20
-#define PACKING_CABINET 0
-#define PACKING_BLOCK 1                  // one block of memory
-#define PLACE_GIVEN 12                   // the installer gets the path of the folder
-#define TEAMS_SIZE 0x54                  // of a user's teams, behind the name of a team's file
+#define LIMITED_FOLDERS 20               // the most folders of FACILITY_LIMITED
+#define HTTP_HEAD_ROOM 500               // bytes, for the head of a request or an answer
+#define CHECK_TIMEOUT 10000              // ms, for the check of a signature
+#define CHECK_REPLY_SIZE 0x817d          // bytes; larger than s_package.check_reply (0x8090): a long answer would run over what follows
+
+// tags of the memory blocks
+#define TAG_DOWNLOAD 0x204c
+#define TAG_DOWNLOAD_TO_MEMORY 0x20a9
 
 #pragma pack(push, 4)
-struct s_names                    // behind the installation
+struct s_names                    // the names of a package, and the task that finds its server
 {
 	char name[0x100];             // on the server
 	char path[0x200];             // 0x100: of the folder on the disk
@@ -24,12 +32,12 @@ struct s_storage_install : s_install // 0x2a2fc bytes: with the two tasks behind
 #pragma pack(pop)
 
 #pragma pack(push, 1)
-struct s_file_head                // 0x94 bytes: in front of a file
+struct s_file_head                // 0x94 bytes: what the server puts in front of a file
 {
 	byte unknown_00[8];
-	s_time created;               // 0x8
+	s_time created;               // 0x8: the title gets these two times
 	byte unknown_10[9];
-	byte field_19;                // 0x19
+	byte field_19;                // 0x19: must be 0 for a package
 	long packing;                 // 0x1a: PACKING_..
 	byte unknown_1e[0x86 - 0x1e];
 	s_time written;               // 0x86
@@ -37,7 +45,9 @@ struct s_file_head                // 0x94 bytes: in front of a file
 };
 #pragma pack(pop)
 
-// Runs before an installation: for storage of the first kind it removes the oldest folders until at most 20 are left.
+// Runs before an installation of FACILITY_LIMITED: removes one of the oldest folders with each step until at most 20 are left, then returns
+// ONLINE_DONE, as it does at once for the other kinds. A folder that cannot be removed keeps the task, and with it the installation,
+// waiting: online_storage_remove_oldest does not report the error.
 // @retail 0x3c6ae3
 HRESULT c_client::storage_limit_run(s_limit_task *task)
 {
@@ -45,7 +55,7 @@ HRESULT c_client::storage_limit_run(s_limit_task *task)
 	{
 	case FACILITY_LIMITED:
 		HRESULT result = online_storage_remove_oldest(LIMITED_FOLDERS, 0);
-		if (result == 1)
+		if (result == 1)              // there are still too many
 			return 0;
 		if (FAILED(result))
 			return result;
@@ -60,7 +70,7 @@ void c_client::storage_download_close(s_install *task)
 	package_close(task);
 }
 
-// Clean-up of the task that puts the request together: ends its two tasks.
+// Clean-up of the task that completes the request (storage_file_request_run): ends its two tasks.
 // @retail 0x3c6b10
 void c_client::storage_file_request_close(s_file_request *task)
 {
@@ -76,7 +86,7 @@ void c_client::storage_file_request_close(s_file_request *task)
 	}
 }
 
-// Callback when the head of the answer is read: the file must be one block of memory, not a cabinet.
+// Callback when the head of the answer is read: the file must be one block of memory, else the request ends with STORAGE_WRONG_PACKING.
 // @retail 0x3c6b41
 HRESULT c_client::storage_check_block_head(s_request *request)
 {
@@ -85,13 +95,14 @@ HRESULT c_client::storage_check_block_head(s_request *request)
 	return 0;
 }
 
-// the time of a package that is on the disk already
+// The time when the folder of a package on the disk was last written. 0 if there is no folder, if its signatures cannot be loaded, or
+// for the files of statistics and messages.
 // @retail 0x3c6b6f
 void __stdcall online_storage_get_folder_time(dword facility, const char *path, s_time *out)
 {
 	char copy[0x100];
 	s_file_attributes attributes;
-	if (facility >= 3 && facility <= 5)
+	if (facility >= FACILITY_TEAM && facility <= FACILITY_USER)
 	{
 		dword length = strlen(path);
 		if (length <= sizeof(copy))
@@ -115,7 +126,11 @@ void __stdcall online_storage_get_folder_time(dword facility, const char *path, 
 	out->high = 0;
 }
 
-// Starts to bring a stored package into a folder. The server gets the time of the copy that is there already.
+// Starts to bring a stored package into a folder: `folder`, or without it the usual one for this kind of storage and name. The server gets the
+// time of the copy that is there already, so that it can answer that nothing has changed. Three tasks work together, all in one block
+// of memory: limit_task makes room, file_request finds the server and adds the teams, the download brings and installs the package.
+// STORAGE_BAD_TEXT if the name cannot be converted or the path is too long, E_OUTOFMEMORY, or the error of a step; then nothing runs.
+// The caller's flags are not used.
 // @retail 0x3c6c13
 HRESULT c_client::storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
 {
@@ -125,7 +140,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 	dword length;
 	dword space;
 	s_time time;
-	s_storage_install *task = (s_storage_install *)memory_allocate_cleared(sizeof(s_storage_install), 0x204c);
+	s_storage_install *task = (s_storage_install *)memory_allocate_cleared(sizeof(s_storage_install), TAG_DOWNLOAD);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -138,7 +153,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		wait->run = &c_client::storage_limit_run;
 		wait->cleanup = 0;
 		wait->facility = facility;
-		result = package_init(task, 0, storage_title_id, 0, 0, PLACE_GIVEN, PACKAGE_PLAIN, 30000, (dword)wait, 0, event);
+		result = package_init(task, 0, storage_title_id, 0, 0, PLACE_GIVEN, PACKAGE_PLAIN, REQUEST_TIMEOUT, (dword)wait, 0, event);
 		if (FAILED(result))
 			goto failed;
 		task->download.close = (download_step)&c_client::storage_download_close;
@@ -178,20 +193,20 @@ bad_name:
 		}
 		task->package.folder_path = path;
 		strcpy((char *)task->package.output, path);
-		strcat((char *)task->package.output, "cache.xcd");
+		strcat((char *)task->package.output, CACHE_FILE);
 		DeleteFileA((char *)task->package.output);
 		online_storage_get_folder_time(facility, path, &time);
 		result = storage_lookup_start(name, 0, 1, event, &file_request->name_task);
 		if (FAILED(result))
 			goto failed;
-		length = sizeof(task->package.output);
+		length = sizeof(task->package.output);         // from here on the buffer holds the name and the teams
 		char *output = (char *)task->package.output;
 		result = storage_write_name(facility, ACTION_READ, user, names->name, 0, 0, 0, 0, &time, 0, (byte *)output, &length);
 		if (FAILED(result))
 			goto failed;
 		space = sizeof(task->package.output) - length;
 		if (SUCCEEDED(storage_add_teams(facility, user, (char *)(task->package.output + length), &space, event, &file_request->teams_task)))
-			length += space;
+			length += space;                           // else they are asked for first, or, after another error, left out
 		task_init(file_request);
 		space = sizeof(task->package.output) - length;
 		file_request->event = event;
@@ -219,14 +234,15 @@ bad_name:
 		goto done;
 	}
 failed:
-	if (task->file_request != 0)
+	if (task->file_request != 0)          // a look-up that was started before this is set is not ended, as in the original
 		task_close(task->file_request);
 	memory_free_untagged(task);
 done:
 	return result;
 }
 
-// Starts to read a stored block into memory.
+// Starts to read a stored block into the caller's memory, `size` bytes. The answer first goes into a buffer of the same size behind the
+// task; storage_download_get_result copies it. E_OUTOFMEMORY, STORAGE_BAD_TEXT if the name cannot be converted, or the error of a step.
 // @retail 0x3c6f4d
 HRESULT c_client::storage_download_to_memory(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out)
 {
@@ -235,10 +251,10 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		return ONLINE_NOT_STARTED;
 	HRESULT result;
 	char text[0x100];
-	dword length = size + 0x510;
+	dword length = size + sizeof(s_file_task) - sizeof(((s_file_task *)0)->file_request.buffer) + HTTP_HEAD_ROOM + STORAGE_NAME_MOST;
 	if (team)
-		length += TEAMS_SIZE;
-	s_file_task *task = (s_file_task *)memory_allocate_cleared(length, 0x20a9);
+		length += TEAMS_OF_ONE_SIZE;
+	s_file_task *task = (s_file_task *)memory_allocate_cleared(length, TAG_DOWNLOAD_TO_MEMORY);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -249,7 +265,7 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		file_request->out = buffer;
 		file_request->out_size = size;
 		buffer = file_request->buffer;
-		size += 0x1f4;
+		size += HTTP_HEAD_ROOM;
 		char *body = (char *)buffer + size;
 		result = service_get_info(SERVICE_STORAGE, (s_service_info *)&task->request.address);
 		if (FAILED(result))
@@ -260,14 +276,14 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 			result = STORAGE_BAD_TEXT;
 			goto failed;
 		}
-		length = 0x198;
+		length = STORAGE_NAME_MOST;
 		result = storage_write_name(facility, ACTION_READ, user, text, 0, 0, 0, 0, 0, 0, (byte *)body, &length);
 		if (FAILED(result))
 			goto failed;
-		dword space = 0x198;
+		dword space = STORAGE_NAME_MOST;
 		if (team)
-			space += TEAMS_SIZE;
-		result = storage_block_start(facility, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", (byte *)buffer, size, 0, 0, flags, 60000, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, &c_client::storage_check_block_head);
+			space += TEAMS_OF_ONE_SIZE;
+		result = storage_block_start(facility, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", (byte *)buffer, size, 0, 0, flags, LONG_TIMEOUT, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, &c_client::storage_check_block_head);
 		if (FAILED(result))
 		{
 failed:
@@ -280,7 +296,10 @@ done:
 	return result;
 }
 
-// Copies what has arrived into the caller's memory; an error if the block is larger. Also gives its size and times.
+// Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
+// block, and its times (0 as long as they have not come); each of them only if it is asked for. E_BUFFER_TOO_SMALL if the block is
+// larger than what was copied, because the memory is too small or not all has come yet. After a failed request its error, and
+// nothing is copied.
 // @retail 0x3c70c5
 HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
 {
@@ -332,7 +351,9 @@ done:
 	return result;
 }
 
-// Head of a package that is not encrypted: keeps it and asks a server whether its signature is good.
+// The installer has the head of a package that is not encrypted: keeps it, checks its fixed fields and asks a server whether its signature
+// is good: the server gets the SHA-1 of the head and the signature, and answers to task->request (package_wait_signature).
+// STORAGE_WRONG_PACKING if the file is no cabinet, else the error of the request or of the check.
 // @retail 0x3c71b6
 HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 {
@@ -350,11 +371,11 @@ HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 	{
 		s_signature_check *check = &task->package.check;
 		function_2d6f90(&sha);
-		function_2d6f8a(&sha, data, 0x7c);
+		function_2d6f8a(&sha, data, SIGNED_HEAD_SIZE);
 		function_2d6f84(&sha, check->digest);
-		memcpy(check->signature, data + 0x80, sizeof(check->signature));
+		memcpy(check->signature, data + SIGNATURE_OFFSET, sizeof(check->signature));
 	}
-	result = web_request_init(SERVICE_SIGNATURES, 1, "/xsig/VerifySignature.ashx", task->package.check_reply, 0x817d, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), 10000, task->event, &task->request, 0, 0);
+	result = web_request_init(SERVICE_SIGNATURES, 1, "/xsig/VerifySignature.ashx", task->package.check_reply, CHECK_REPLY_SIZE, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), CHECK_TIMEOUT, task->event, &task->request, 0, 0);
 	if (FAILED(result))
 		goto done;
 	result = package_check_head(&(task->package.head = *(const s_cabinet *)data));

@@ -1,13 +1,18 @@
-// Online library: the Kerberos messages of the logon as ASN.1 (BER): the module with its tables, and one function for each structure
-// that is read. Tag 0 as an argument means the tag of the type itself.
+// Online library: the Kerberos messages of the logon as ASN.1: the module with its tables, and one function for each structure that is
+// read. kerberos_decode (kerberos.cpp) begins: it calls asn1_decode, which finds the function of a type TYPE_.. in the table
+// g_kerberos_readers; that one calls the functions of the members. The structures are in xonline_asn1.h, and RFC 4120 has their
+// description. Each function reads the value at the place where `from` stands and returns 1, or 0 at the first thing that is wrong; the
+// error stands in the decoder then (ASN1_ERR_..). Tag 0 as an argument means the tag of the type itself. Values may come in all ways that
+// BER allows. A function for a list or a member with a tag of its own is written out for each use, as in the original.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define ASN1_RULES_DER 0x400                  // one way only to write each value
-#define ASN1_FLAGS_NO_ASSERT 0x1000
-#define KERBEROS_TYPE_COUNT 0x33
+#define MODULE_VERSION 0x10000                // not used by the coder
+#define MODULE_FLAGS 0x1000                   // ASN1FLAGS_NOASSERT; nothing here looks at it
+#define MODULE_NAME 0x3562726b                // the bytes "krb5"
+#define KERBEROS_TYPE_COUNT 51
 
-// one member of a structure with its own tag around it
+// one member of a structure with its own tag around it; leaves the function with 0 if something is wrong
 #define READ_FIELD(tag, call) \
 	if (!asn1_open_structure(body, tag, &item, &item_end)) \
 		return 0; \
@@ -36,7 +41,7 @@ extern const dword g_kerberos_type_sizes[];
 // @retail 0x3bbd36
 void __stdcall kerberos_init_module(s_asn_module *module)
 {
-	asn1_init_module(module, 0x10000, ASN1_RULES_DER, ASN1_FLAGS_NO_ASSERT, KERBEROS_TYPE_COUNT, g_kerberos_writers, g_kerberos_readers, g_kerberos_releasers, g_kerberos_type_sizes, 0x3562726b);   // "krb5"
+	asn1_init_module(module, MODULE_VERSION, RULES_DER, MODULE_FLAGS, KERBEROS_TYPE_COUNT, g_kerberos_writers, g_kerberos_readers, g_kerberos_releasers, g_kerberos_type_sizes, MODULE_NAME);
 }
 
 // Reads the parts of a principal's name into a list.
@@ -185,7 +190,8 @@ static long __stdcall kerberos_read_item(s_decoder *from, dword tag, s_typed_byt
 	return 1;
 }
 
-// Reads an error message (KRB-ERROR).
+// Reads an error message (KRB-ERROR). Optional members, here and below: the next tag tells whether one is there, and a bit in `present`
+// notes it.
 // @retail 0x3bc2e1
 long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error *value)
 {
@@ -202,13 +208,13 @@ long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error 
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(2))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= ERROR_HAS_CLIENT_TIME;
 		READ_FIELD(CONTEXT(2), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->client_time));
 	}
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(3))
 	{
-		value->present[0] |= 0x40;
+		value->present[0] |= ERROR_HAS_CLIENT_MICROSECONDS;
 		READ_FIELD(CONTEXT(3), asn1_read_int(item, TAG_INTEGER, &value->client_microseconds));
 	}
 	READ_FIELD(CONTEXT(4), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->server_time));
@@ -217,13 +223,13 @@ long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error 
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(7))
 	{
-		value->present[0] |= 0x20;
+		value->present[0] |= ERROR_HAS_CLIENT_REALM;
 		READ_FIELD(CONTEXT(7), asn1_read_string(item, TAG_GENERAL_STRING, &value->client_realm));
 	}
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(8))
 	{
-		value->present[0] |= 0x10;
+		value->present[0] |= ERROR_HAS_CLIENT;
 		READ_FIELD(CONTEXT(8), kerberos_read_principal(item, 0, &value->client));
 	}
 	READ_FIELD(CONTEXT(9), asn1_read_string(item, TAG_GENERAL_STRING, &value->realm));
@@ -231,13 +237,13 @@ long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error 
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(11))
 	{
-		value->present[0] |= 8;
+		value->present[0] |= ERROR_HAS_TEXT;
 		READ_FIELD(CONTEXT(11), asn1_read_text(item, TAG_GENERAL_STRING, &value->text));
 	}
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(12))
 	{
-		value->present[0] |= 4;
+		value->present[0] |= ERROR_HAS_DATA;
 		READ_FIELD(CONTEXT(12), asn1_read_bytes(item, TAG_OCTET_STRING, &value->data));
 	}
 	if (!asn1_close_structure(outer, body, body_end))
@@ -261,7 +267,7 @@ long __stdcall kerberos_read_encrypted(s_decoder *from, dword tag, s_encrypted *
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(1))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= ENCRYPTED_HAS_VERSION;
 		READ_FIELD(CONTEXT(1), asn1_read_int(item, TAG_INTEGER, &value->version));
 	}
 	READ_FIELD(CONTEXT(2), asn1_read_bytes(item, TAG_OCTET_STRING, &value->data));
@@ -351,7 +357,7 @@ long __stdcall kerberos_read_ticket(s_decoder *from, dword tag, s_kerberos_ticke
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(4))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= TICKET_HAS_EXTENSIONS;
 		READ_FIELD(CONTEXT(4), kerberos_read_typed_bytes_list(item, 0, &value->extensions));
 	}
 	if (!asn1_close_structure(outer, body, body_end))
@@ -376,7 +382,7 @@ static long __stdcall kerberos_read_reply(s_decoder *from, dword tag, s_kerberos
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(2))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= REPLY_HAS_ITEMS;
 		if (!kerberos_read_reply_items(body, 0, &value->preauthentication))
 			return 0;
 	}
@@ -405,7 +411,7 @@ static long __stdcall kerberos_read_reply_part(s_decoder *from, dword tag, s_ker
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(3))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= PART_HAS_KEY_EXPIRATION;
 		READ_FIELD(CONTEXT(3), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->key_expiration));
 	}
 	READ_FIELD(CONTEXT(4), asn1_read_bits(item, TAG_BIT_STRING, &value->flags));
@@ -413,14 +419,14 @@ static long __stdcall kerberos_read_reply_part(s_decoder *from, dword tag, s_ker
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(6))
 	{
-		value->present[0] |= 0x40;
+		value->present[0] |= PART_HAS_START;
 		READ_FIELD(CONTEXT(6), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->start));
 	}
 	READ_FIELD(CONTEXT(7), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->end));
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(8))
 	{
-		value->present[0] |= 0x20;
+		value->present[0] |= PART_HAS_RENEWAL;
 		READ_FIELD(CONTEXT(8), asn1_read_time(item, TAG_GENERALIZED_TIME, &value->renewal));
 	}
 	READ_FIELD(CONTEXT(9), asn1_read_string(item, TAG_GENERAL_STRING, &value->realm));
@@ -428,13 +434,13 @@ static long __stdcall kerberos_read_reply_part(s_decoder *from, dword tag, s_ker
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(11))
 	{
-		value->present[0] |= 0x10;
+		value->present[0] |= PART_HAS_ADDRESSES;
 		READ_FIELD(CONTEXT(11), kerberos_read_typed_bytes_list(item, 0, &value->addresses));
 	}
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(12))
 	{
-		value->present[0] |= 8;
+		value->present[0] |= PART_HAS_ITEMS;
 		if (!kerberos_read_reply_part_items(body, 0, &value->preauthentication))
 			return 0;
 	}
@@ -480,13 +486,13 @@ long __stdcall kerberos_read_application_reply_part(s_decoder *from, dword tag, 
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(2))
 	{
-		value->present[0] |= 0x80;
+		value->present[0] |= RECEIPT_HAS_KEY;
 		READ_FIELD(CONTEXT(2), kerberos_read_typed_bytes(item, 0, &value->key));
 	}
 	asn1_peek_tag(body, &next);
 	if (next == CONTEXT(3))
 	{
-		value->present[0] |= 0x40;
+		value->present[0] |= RECEIPT_HAS_SEQUENCE;
 		READ_FIELD(CONTEXT(3), asn1_read_unsigned(item, TAG_INTEGER, &value->sequence));
 	}
 	if (!asn1_close_structure(outer, body, body_end))

@@ -1,5 +1,6 @@
 // Online library: installing of a package: receiving the head, the cache file and how it is used again, writing the files, and the
-// start of it all.
+// start of it all. Begin with package_init and package_run at the end of the file; the head of package.cpp says what a package is and in
+// which order the steps come.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -8,15 +9,21 @@ extern "C"
 	dword __stdcall SetFilePointer(void *, long, long *, dword);
 }
 
+// CreateFile
 #define GENERIC_READ_WRITE 0xc0000000
-#define CACHE_FILE "cache.xcd"               // in the folder of the package: its head, and how far the installation has come
-#define FOLDERS_OFFSET 0x180                 // of the list of folders in the package
-#define CACHE_HEAD_SIZE 0xf90                // up to the end of 100 folders
-#define PROGRESS_OFFSET 0x7c                 // where the cache file keeps the number of the current folder
+#define SHARE_READ 1
+#define CREATE_ALWAYS 2
+#define OPEN_EXISTING 3
+#define OPEN_ALWAYS 4
+#define FILE_DIRECT 0x60000080               // FILE_FLAG_OVERLAPPED, FILE_FLAG_NO_BUFFERING, FILE_ATTRIBUTE_NORMAL
+#define FILE_IN_ORDER 0x8000000              // FILE_FLAG_SEQUENTIAL_SCAN
+
+#define FRONT_MOST (FOLDERS_OFFSET + MOST_FOLDERS * sizeof(s_cabinet_folder))   // of a package: up to the end of 100 folders
 #define GROW_STEP 0x200000                   // files grow in steps of 2 MB
 
-extern install_callback const g_online_package_steps[19];           // the steps of the package, by its state
+extern install_callback const g_online_package_steps[PACKAGE_STATE_DONE];       // the steps of the package, by its state
 
+// Adds one to the value, in one step that no other thread can interrupt. Returns the new value.
 inline long increment(long *value)
 {
 	__asm
@@ -28,20 +35,23 @@ inline long increment(long *value)
 	}
 }
 
+// Starts to delete a folder with everything in it. `size` is the length of the path; `buffer` holds one name.
 __forceinline HRESULT c_client::delete_folder(const char *path, dword size, void *buffer, dword buffer_size, void *event, s_folder_task *task)
 {
-	return folder_task_init(1, (char *)path, size, buffer_size, (char *)buffer, 0, 0, 0, event, task);
+	return folder_task_init(FOLDER_DELETE, (char *)path, size, buffer_size, (char *)buffer, 0, 0, 0, event, task);
 }
 
+// Starts to make the folder for a file, whose name is the last part of the path.
 __forceinline HRESULT c_client::make_folder(const char *path, dword size, void *event, s_folder_task *task)
 {
-	return folder_task_init(0, (char *)path, size, 0, 0, 1, 0, 0, event, task);
+	return folder_task_init(FOLDER_MAKE, (char *)path, size, 0, 0, MAKE_WITHOUT_LAST, 0, 0, event, task);
 }
 
+// Prepares to read the list of files, `size` bytes, out of the cache file, with the memory for unpacked bytes as the buffer.
 __forceinline HRESULT c_client::unpack_first(s_package *package, dword size)
 {
-	return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
-		package->key, 0x10, size, package->output, 0x8200, &package->head.files_digest, package->event, &package->files);
+	return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? LIST_PLAIN : 0,
+		package->key, sizeof(package->key), size, package->output, sizeof(package->output), &package->head.files_digest, package->event, &package->files);
 }
 
 // Callback when the request is closed: cleans up the package.
@@ -51,7 +61,9 @@ void c_client::package_close(s_install *task)
 	package_clean_up(task);
 }
 
-// State 8: receives the head, the folders and the list of files, checks them and writes them into the cache file.
+// State 8: receives the front of the cabinet (head, list of folders, list of files), checks head and folders and writes all into the cache
+// file; state 15 checks the list of files. The first time package->size is 0, later the size of the front. E_INVALID_DATA if the sizes do
+// not fit, else the errors of the checks and of the disk.
 // @retail 0x3b2024
 HRESULT c_client::package_receive_head(s_install *task)
 {
@@ -60,7 +72,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 	dword size;
 	if (package->size == 0)
 	{
-		dword needed = CACHE_HEAD_SIZE;
+		dword needed = FRONT_MOST;
 		if (task->total < needed)
 			needed = (dword)task->total;
 		if (task->used < needed)
@@ -76,7 +88,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 		if (package->size > task->total)
 			return E_INVALID_DATA;
 		*(dword *)(task->buffer + PROGRESS_OFFSET) = 0;
-		result = file_set_size(package->file.file, (package->size + 0x1ff) & ~0x1ff);
+		result = file_set_size(package->file.file, WHOLE_SECTORS(package->size));
 		if (FAILED(result))
 			return result;
 	}
@@ -105,7 +117,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 				result = unpack_first(package, size);
 				if (FAILED(result))
 					return result;
-				package->file.file = (void *)-1;
+				package->file.file = INVALID_HANDLE;     // package->files has it now
 				package->state = PACKAGE_STATE_CHECK_FILE_LIST;
 				if (task->used != 0)
 					return 0;
@@ -120,11 +132,11 @@ HRESULT c_client::package_receive_head(s_install *task)
 		if (package->position + task->used >= package->size)
 		{
 			package->block = package->size - package->position;
-			bytes = (package->block + 0x1ff) & ~0x1ff;
+			bytes = WHOLE_SECTORS(package->block);
 		}
 		else
 		{
-			bytes = task->used & ~0x1ff;
+			bytes = task->used & ~SECTOR_MASK;
 			package->block = bytes;
 		}
 		file_transfer_init(file->file, task->buffer, bytes, at_position(package->position), package->event, file);
@@ -136,8 +148,9 @@ HRESULT c_client::package_receive_head(s_install *task)
 	return 0;
 }
 
-// State 11: opens the target of the next entry, makes its folder if there is none, and sets the length of the file, at most 2
-// MB more at a time.
+// State 11: opens the target of the next entry, makes its folder if there is none (state 14 comes back to here), and sets the length of the
+// file, at most 2 MB more at a time. An entry that goes on with a file (FILE_CONTINUED) needs it open; E_FAIL if it is not. Else the
+// errors of the system.
 // @retail 0x3b22c5
 HRESULT c_client::package_open_file(s_install *task)
 {
@@ -146,18 +159,18 @@ HRESULT c_client::package_open_file(s_install *task)
 	s_large present;
 	if (!(package->entry->attributes & FILE_CONTINUED))
 	{
-		if (package->file.file != (void *)-1)
+		if (package->file.file != INVALID_HANDLE)
 		{
 			CloseHandle(package->file.file);
-			package->file.file = (void *)-1;
+			package->file.file = INVALID_HANDLE;
 		}
-		dword version = package->place;
-		dword size = 0x200;
-		result = online_content_get_path(package->title_id, package->id, package->folder_path, package->entry_name, version, &size, package->path);
+		dword place = package->place;
+		dword size = sizeof(package->path);
+		result = online_content_get_path(package->title_id, package->id, package->folder_path, package->entry_name, place, &size, package->path);
 		if (FAILED(result))
 			return result;
-		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 4, 0x68000080, 0);
-		if (package->file.file == (void *)-1)
+		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, SHARE_READ, 0, OPEN_ALWAYS, FILE_DIRECT | FILE_IN_ORDER, 0);
+		if (package->file.file == INVALID_HANDLE)
 		{
 			dword error = GetLastError();
 			if (error == ERROR_PATH_NOT_FOUND)
@@ -171,13 +184,13 @@ HRESULT c_client::package_open_file(s_install *task)
 			return HRESULT_FROM_WIN32(error);
 		}
 	}
-	else if (package->file.file == (void *)-1)
+	else if (package->file.file == INVALID_HANDLE)
 		return E_FAIL;
 	if (!GetFileSizeEx(package->file.file, &present))
 		return HRESULT_FROM_WIN32(GetLastError());
-	dword wanted = (package->size + 0x1ff) & ~0x1ff;
+	dword wanted = WHOLE_SECTORS(package->size);
 	if ((int64)present.value < wanted && wanted - present.low > GROW_STEP)
-		wanted = ((present.low + 0x1ff) & ~0x1ff) + GROW_STEP;
+		wanted = WHOLE_SECTORS(present.low) + GROW_STEP;
 	result = file_set_size(package->file.file, wanted);
 	if (FAILED(result))
 		return result;
@@ -186,7 +199,9 @@ HRESULT c_client::package_open_file(s_install *task)
 	return 0;
 }
 
-// State 12: writes the unpacked bytes, whole sectors as long as the file goes on. A complete file is cut to its length.
+// State 12: writes the unpacked bytes, whole sectors as long as the file goes on; what is left stays in front of the next block. A complete
+// file is cut to its length. If the next file begins in the same block, state 10 comes back with the rest of it. Returns 0 or an error of
+// the disk.
 // @retail 0x3b2460
 HRESULT c_client::package_write_file(s_install *task)
 {
@@ -230,16 +245,16 @@ HRESULT c_client::package_write_file(s_install *task)
 	if (bytes >= package->size - package->position)
 	{
 		package->block = package->size - package->position;
-		bytes = (package->block + 0x1ff) & ~0x1ff;
+		bytes = WHOLE_SECTORS(package->block);
 	}
 	else
 	{
-		bytes &= ~0x1ff;
+		bytes &= ~SECTOR_MASK;
 		package->block = bytes;
 	}
 	if (package->allocated < package->position + bytes)
 	{
-		dword wanted = (package->size + 0x1ff) & ~0x1ff;
+		dword wanted = WHOLE_SECTORS(package->size);
 		if (wanted - package->allocated > GROW_STEP)
 			wanted = package->allocated + GROW_STEP;
 		result = file_set_size(package->file.file, wanted);
@@ -255,7 +270,7 @@ HRESULT c_client::package_write_file(s_install *task)
 	return 0;
 }
 
-// State 3: the old folder is deleted; makes the folder for the cache file.
+// State 3: when the old folder is deleted, begins to make the folder for the cache file.
 // @retail 0x3b260d
 HRESULT c_client::package_old_deleted(s_install *task)
 {
@@ -264,7 +279,7 @@ HRESULT c_client::package_old_deleted(s_install *task)
 	if (result == 0 || FAILED(result))
 		return result;
 	{
-		dword size = 0x200;
+		dword size = sizeof(package->path);
 		result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE, package->place, &size, package->path);
 		if (SUCCEEDED(result))
 		{
@@ -279,7 +294,7 @@ HRESULT c_client::package_old_deleted(s_install *task)
 	return result;
 }
 
-// State 4: the folder is made; creates the cache file.
+// State 4: when the folder is made, creates the cache file.
 // @retail 0x3b26ac
 HRESULT c_client::package_create_cache(s_install *task)
 {
@@ -288,8 +303,8 @@ HRESULT c_client::package_create_cache(s_install *task)
 	if (result == 0 || FAILED(result))
 		goto done;
 	result = 0;
-	package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 2, 0x60000080, 0);
-	if (package->file.file == (void *)-1)
+	package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, SHARE_READ, 0, CREATE_ALWAYS, FILE_DIRECT, 0);
+	if (package->file.file == INVALID_HANDLE)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		goto done;
@@ -300,14 +315,15 @@ done:
 	return result;
 }
 
-// State 1: looks for the cache file of an earlier attempt. Without one it sees whether the package is installed, then deletes
-// the old folder and writes the request for the whole package.
+// State 1: looks for the cache file of an earlier attempt and begins to read its front. Without one it sees first whether the package is
+// installed (state 6, which comes back to here), then writes the request for the whole package and begins to delete the old folder. For a
+// plain package the caller has written the request, and the old folder stays.
 // @retail 0x3b2731
 HRESULT c_client::package_look_for_cache(s_install *task)
 {
 	s_package *package = &task->package;
 	s_transfer *file = &package->file;
-	dword size = 0x200;
+	dword size = sizeof(package->path);
 	s_large present;
 	HRESULT result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE,
 		package->place, &size, package->path);
@@ -315,19 +331,19 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 		goto done;
 	if (!(package->flags & PACKAGE_FRESH))
 	{
-		if (file->file != 0 && file->file != (void *)-1)
+		if (file->file != 0 && file->file != INVALID_HANDLE)     // state 1 again: package_start_over has given the cache file up
 			goto next;
-		file->file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 3, 0x68000080, 0);
-		if (file->file != (void *)-1)
+		file->file = CreateFileA(package->path, GENERIC_READ_WRITE, SHARE_READ, 0, OPEN_EXISTING, FILE_DIRECT | FILE_IN_ORDER, 0);
+		if (file->file != INVALID_HANDLE)
 		{
 			if (GetFileSizeEx(file->file, &present))
 			{
 				if (present.low > FOLDERS_OFFSET)
 				{
-					package->size = CACHE_HEAD_SIZE;
-					if (present.low < CACHE_HEAD_SIZE)
+					package->size = FRONT_MOST;
+					if (present.low < FRONT_MOST)
 						package->size = present.low;
-					file_transfer_init(file->file, package->output, (package->size + 0x1ff) & ~0x1ff, at_position(0), package->event, file);
+					file_transfer_init(file->file, package->output, WHOLE_SECTORS(package->size), at_position(0), package->event, file);
 					result = file_transfer_start(file, 1);
 					if (FAILED(result))
 						goto done;
@@ -352,10 +368,10 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 next:
 	if (!(package->flags & PACKAGE_RESUMED))
 	{
-		if (file->file != (void *)-1)
+		if (file->file != INVALID_HANDLE)
 		{
 			CloseHandle(file->file);
-			file->file = (void *)-1;
+			file->file = INVALID_HANDLE;
 		}
 		if (!(package->flags & PACKAGE_PLAIN))
 		{
@@ -364,19 +380,19 @@ next:
 			result = web_request_print_get(task->address.service, package->url, task->address.address, (char *)task->buffer, &task->data.size, 0, 0, 0, 0, 0);
 			if (FAILED(result))
 				goto done;
-			size = 0x200;
+			size = sizeof(package->path);
 			result = online_content_get_folder(package->title_id, package->id, package->folder_path,
 				package->place, &size, package->path);
 			if (FAILED(result))
 				goto done;
-			result = delete_folder(package->path, size, package->output, 0x200, package->event, &package->folder_task);
+			result = delete_folder(package->path, size, package->output, sizeof(package->path), package->event, &package->folder_task);
 			if (FAILED(result))
 				goto done;
 			package->state = PACKAGE_STATE_DELETE_OLD;
 		}
 		else
 		{
-			size = 0x200;
+			size = sizeof(package->path);
 			result = online_content_get_path(package->title_id, package->id, package->folder_path, CACHE_FILE,
 				package->place, &size, package->path);
 			if (FAILED(result))
@@ -392,8 +408,8 @@ done:
 	return result;
 }
 
-// State 2: checks the head in the cache file and writes the request for the rest, from the folder that was not finished. If
-// anything is wrong it starts over.
+// State 2: checks head and folders in the cache file and writes the request for the rest, from the folder that was not finished. If
+// anything is wrong the package starts over; it never fails.
 // @retail 0x3b2a0a
 HRESULT c_client::package_resume(s_install *task)
 {
@@ -417,7 +433,7 @@ HRESULT c_client::package_resume(s_install *task)
 	if (FAILED(result))
 		goto failed;
 	folder = *(dword *)(data + PROGRESS_OFFSET);
-	if (folder >= package->head.folder_count || folder >= 100)
+	if (folder >= package->head.folder_count || folder >= MOST_FOLDERS)
 		goto failed;
 	result = package_begin_folder(package, folder);
 	if (FAILED(result))
@@ -431,7 +447,7 @@ HRESULT c_client::package_resume(s_install *task)
 	result = unpack_first(package, size);
 	if (FAILED(result))
 		goto failed;
-	package->file.file = (void *)-1;
+	package->file.file = INVALID_HANDLE;                  // package->files has it now
 	task->data.size = task->buffer_size;
 	task->data.data = task->buffer;
 	result = web_request_print_get(task->address.service, package->url, task->address.address, (char *)task->buffer, &task->data.size, 0, 0, (const s_time *)&time, at_position(package->folders[folder].offset).value, 0);
@@ -446,13 +462,14 @@ done:
 	return result;
 }
 
-// State 5: a resumed package looks in the list of files for the first one of its folder.
+// State 5: a resumed package looks in the list of files for the first one of its folder. If that is a part of a file, opens the file, which
+// must be there. If anything is wrong the package starts over; it never fails.
 // @retail 0x3b2b92
 HRESULT c_client::package_find_file(s_install *task)
 {
 	s_package *package = &task->package;
 	dword unused;
-	HRESULT result = cabinet_files_next(&package->files, &unused, &package->entry, &package->entry_name, (dword *)&package->entry_data);
+	HRESULT result = cabinet_files_next(&package->files, &unused, &package->entry, &package->entry_name, &package->entry_name_length);
 	if (FAILED(result))
 		goto failed;
 	if (result == ERROR_IO_PENDING)
@@ -465,12 +482,12 @@ HRESULT c_client::package_find_file(s_install *task)
 	package->position = 0;
 	if (package->entry->attributes & FILE_CONTINUED)
 	{
-		dword offset = package->entry->time << 16 | package->entry->date;
-		dword size = 0x200;
+		dword offset = package->entry->time << 16 | package->entry->date;     // the place in the file
+		dword size = sizeof(package->path);
 		if (FAILED(online_content_get_path(package->title_id, package->id, package->folder_path, package->entry_name, package->place, &size, package->path)))
 			goto failed;
-		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 3, 0x68000080, 0);
-		if (package->file.file == (void *)-1)
+		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, SHARE_READ, 0, OPEN_EXISTING, FILE_DIRECT | FILE_IN_ORDER, 0);
+		if (package->file.file == INVALID_HANDLE)
 			goto failed;
 		if (SetFilePointer(package->file.file, offset, 0, 0) == -1)
 			goto failed;
@@ -485,14 +502,15 @@ failed:
 	return 0;
 }
 
-// State 13: writes the number of the folder that begins now into the cache file.
+// State 13: writes the number of the folder that begins now into the cache file: reads its first sector, changes it and writes it back.
+// Returns 0 or an error of the disk.
 // @retail 0x3b2cbb
 HRESULT c_client::package_save_progress(s_install *task)
 {
 	s_package *package = &task->package;
 	HRESULT result;
 	s_transfer *target = &package->files.transfer;
-	byte *data = (byte *)package->path;
+	byte *data = (byte *)package->path;                 // has room for a sector
 	dword size;
 	if (package->flags & PACKAGE_READING)
 	{
@@ -505,10 +523,10 @@ HRESULT c_client::package_save_progress(s_install *task)
 		result = file_transfer_get_result(target, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
-		if (size != 0x200)
+		if (size != SECTOR_SIZE)
 			return E_INVALID_DATA;
 		*(dword *)(data + PROGRESS_OFFSET) = package->folder;
-		file_transfer_init(target->file, data, 0x200, at_position(0), package->event, target);
+		file_transfer_init(target->file, data, SECTOR_SIZE, at_position(0), package->event, target);
 		result = file_transfer_start(target, 0);
 		if (FAILED(result))
 			return result;
@@ -535,7 +553,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 	}
 	else
 	{
-		file_transfer_init(target->file, data, 0x200, at_position(0), package->event, target);
+		file_transfer_init(target->file, data, SECTOR_SIZE, at_position(0), package->event, target);
 		result = file_transfer_start(target, 1);
 		if (FAILED(result))
 			return result;
@@ -544,12 +562,13 @@ HRESULT c_client::package_save_progress(s_install *task)
 	return 0;
 }
 
-// Run of the package: does the step for its state. After an error the package is cleaned up and stays at the end.
+// Run of the package: does the step for its state. After an error the package is cleaned up and stays at the end. Returns what the step
+// returns; at the end the result of the download, or ONLINE_DONE if that is good.
 // @retail 0x3b2e12
 HRESULT c_client::package_run(s_package *package)
 {
 	HRESULT result = 0;
-	s_install *task = (s_install *)((byte *)package - 0x290);
+	s_install *task = (s_install *)((byte *)package - (dword)&((s_install *)0)->package);   // the download that has this package
 	long state = task->package.state;
 	if (task->package.state < PACKAGE_STATE_DONE)
 		result = (this->*g_online_package_steps[state])(task);
@@ -572,8 +591,10 @@ HRESULT c_client::package_run(s_package *package)
 	return result;
 }
 
-// Prepares a package and the request that brings it. The request runs the package before it starts, after each received part
-// and at the end.
+// Prepares a package and the download that brings it; the caller starts it with web_download_start. The download runs the package before it
+// starts, after each received part and at the end. `place` and the three ids name its folder, `flags` are PACKAGE_.., `timeout` is in ms.
+// wait_task and end_task are addresses of tasks, or 0: the package waits for the first before the request, for the second before the end.
+// Returns 0 or the error of web_request_make_event.
 // @retail 0x3b2e89
 HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event)
 {
@@ -624,7 +645,7 @@ HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dw
 	task->download.before = (s_task *)package;
 	task->download.block = (s_task *)package;
 	task->download.after = (s_task *)package;
-	lzx_init(package->window, 0x8000, &package->unpacker);
+	lzx_init(package->window, UNPACK_WINDOW, &package->unpacker);
 	if (!(package->flags & PACKAGE_COUNTED))
 	{
 		increment(&install_count);

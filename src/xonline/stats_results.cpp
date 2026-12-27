@@ -1,9 +1,11 @@
-// Online library: statistics of the players: the results of writing and reading, the sizes of columns, and a text as UTF-8.
+// Online library: statistics of the players: the results of the tasks of stats_tasks.cpp: stats_write_get_result after writing,
+// stats_read_get_result after reading. In front of them two helpers that other files use: a text as UTF-8, and the size of a column in the
+// stream of changes (stats_changes.cpp).
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 // Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one
-// that cannot be converted, has length 0.
+// that cannot be converted, has length 0. Whether there is room at `out` is not checked.
 // @retail 0x3ba6a3
 byte *c_client::text_to_utf8(word *length, byte *out, const wchar *text)
 {
@@ -14,7 +16,7 @@ byte *c_client::text_to_utf8(word *length, byte *out, const wchar *text)
 	{
 		int most = size * 3;
 		if (most <= 0xffff)
-			most = 0xffff;            // at least, not at most: the room behind out is not checked
+			most = 0xffff;            // at least, not at most
 		size = WideCharToMultiByte(CP_UTF8, 0, text, size, (char *)out, most, 0, 0);
 		if (size == 0 || size > 0xffff)
 			size = 0;
@@ -43,8 +45,8 @@ dword __stdcall online_stats_column_size(const s_stats_column *column)
 	return 0;
 }
 
-// The result of writing statistics. If the server wants a file, also its name on the server, and the users or teams that refer
-// to it.
+// The result of writing statistics: that of the task. If it is STATS_FILE_WANTED, also the name of the file for the server (an s_file_name),
+// and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0.
 // @retail 0x3ba7b3
 HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
 {
@@ -69,8 +71,10 @@ HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void *
 	return task->result;
 }
 
-// Copies the values from the answer of the server into the title's columns, the texts into its buffer. Every row must be for
-// the player and board that were asked for.
+// Copies the values from the answer of the server into the title's columns, the texts into its buffer (texts_size in bytes). Every row must
+// be for the player and board that were asked for; the columns may come in another order. ONLINE_UNEXPECTED if something else comes,
+// ONLINE_BAD_REPLY if the answer is cut off or a name does not fit into the buffer, E_FAIL if another text does not fit, else the error of
+// the request. What was copied before an error stays.
 // @retail 0x3ba817
 HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {
@@ -192,7 +196,9 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 					goto done;
 				}
 				*(wchar *)(texts + texts_used + bytes) = 0;
-				texts_used += length * 2 + 2;        // by the bytes in the answer, not by the characters: may come out larger than texts_size
+				// by the bytes in the answer, not by the characters, as in the original: may come out larger than texts_size, and then
+				// the checks above let every further text pass
+				texts_used += length * 2 + 2;
 				at += length;
 			}
 		}

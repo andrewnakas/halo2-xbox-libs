@@ -1,4 +1,5 @@
-// Online library: the first state of the news of a player; its callers must not see it.
+// Online library: the first state of the news of a player (c_events::events_init in player_events.cpp calls it for each of the four).
+// A file of its own only for the compiler: the caller must not see the body.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 

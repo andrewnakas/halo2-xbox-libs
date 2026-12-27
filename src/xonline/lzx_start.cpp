@@ -1,5 +1,6 @@
-// Online library: the unpacker of downloaded packages: making, resetting and freeing one, and one block. A file of its own: its
-// functions do not see those of lzx.cpp.
+// Online library: the unpacker of downloaded packages from the outside: lzx_init sets one up, lzx_reset makes it ready for a new folder of
+// a cabinet, lzx_unpack unpacks one block. The work is done in lzx.cpp. A file of its own: the functions here must not see those of
+// lzx.cpp, else the compiler makes other code.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -30,7 +31,7 @@ void __stdcall lzx_reset_state(s_unpacker *unpacker)
 	unpacker->failed = false;
 }
 
-// Prepares the unpacker for new data that do not depend on the earlier ones.
+// Prepares the unpacker for new data that do not depend on the earlier ones, such as the next folder of a cabinet.
 // @retail 0x3c98fd
 void c_client::lzx_reset(s_unpacker *unpacker)
 {
@@ -40,7 +41,8 @@ void c_client::lzx_reset(s_unpacker *unpacker)
 	unpacker->frame = 0;
 }
 
-// Gives the unpacker its window. The size of the window decides how many slots there are for distances.
+// Gives the unpacker its window, memory of the caller; `size` is a power of two. The size of the window decides how many slots there are for
+// distances. Always true.
 // @retail 0x3c991f
 bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 {
@@ -49,7 +51,7 @@ bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 	unpacker->window_mask = size - 1;
 	unpacker->long_matches = false;
 	unpacker->slots = 4;
-	dword covered = 4;
+	dword covered = 4;                // distances that the slots so far can give
 	do
 	{
 		covered += 1 << g_lzx_distance_bits[unpacker->slots];
@@ -59,7 +61,8 @@ bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 	return true;
 }
 
-// Unpacks one block of a cabinet; false if the data are bad.
+// Unpacks one block of a cabinet to `out`; *written is the size of what came out, 0 if the data are bad, and may be left out. False if they
+// are bad.
 // @retail 0x3c997f
 bool c_client::lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written)
 {
@@ -67,7 +70,7 @@ bool c_client::lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte 
 	if (written != 0)
 		*written = 0;
 	unpacker->input = data;
-	unpacker->input_end = data + packed_size + 4;
+	unpacker->input_end = data + packed_size + 4;      // the bit buffer reads ahead
 	unpacker->output = out;
 	lzx_start_frame(unpacker);
 	long size = lzx_unpack_blocks(unpacker, unpacked_size);

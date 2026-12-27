@@ -1,26 +1,36 @@
-// Online library: the accounts of the console on the hard disk and on memory units: signed, checked and listed.
+// Online library: the accounts of the console on the hard disk and on memory units: signed, checked and listed. accounts_list gives the
+// title the list, from which it chooses who logs on; machine_account_save keeps the account of the console itself in the same form.
+// Each account is an s_account in a sector of its own, signed with a key of the console, and its key is enciphered. An account on a
+// memory unit has to work on every console: it uses keys that are the same everywhere.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+
+#define SIGNED_SIZE        100            // bytes of an s_account in front of its digest
+#define PLACE_COUNT        8              // accounts on the hard disk
+#define MOST_ACCOUNTS      16             // eight there, and one on each of eight memory units
+#define UNIT_ACCOUNT_AT    0x50           // where the account stands in the first block of a memory unit
 
 extern const byte g_memory_unit_type[];
 extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_memory_unit_cipher_key[16], g_online_memory_unit_digest_key[16];
 
-dword __stdcall input_get_devices(const void *type, long, long);
+dword __stdcall input_get_devices(const void *type, long, long);      // a bit for each port; the units in the second slots begin at bit 16
 HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dword first, dword size);
 
-// the key and the start value come from the console, or are fixed ones for accounts that move with a memory unit
+// enciphers (`encrypt` 1) or deciphers (0) the 16 bytes of a key with triple DES. The 24 bytes for the cipher are made of `master`;
+// each digest has 20 bytes, so that the second one leaves 4 of the first
 __forceinline void cipher_key(void *data, const void *master, const qword *vector, dword encrypt)
 {
-	byte table[0x180];
-	byte key[24];
+	byte table[TRIPLE_DES_TABLE];
+	byte key[TRIPLE_DES_KEY];
 	qword feedback = *vector;
-	function_2d6f96(g_online_cipher_key_head, 16, master, 16, 0, 0, key);
-	function_2d6f96(g_online_cipher_key_tail, 16, master, 16, 0, 0, key + 4);
+	function_2d6f96(g_online_cipher_key_head, KEY_SIZE, master, KEY_SIZE, 0, 0, key);
+	function_2d6f96(g_online_cipher_key_tail, KEY_SIZE, master, KEY_SIZE, 0, 0, key + 4);
 	function_36d200(key, sizeof(key));
-	function_36d1fa(1, table, key);
-	function_36d1f4(1, 16, data, data, table, encrypt, &feedback);
+	function_36d1fa(TRIPLE_DES, table, key);
+	function_36d1f4(TRIPLE_DES, KEY_SIZE, data, data, table, encrypt, &feedback);
 }
 
+// true if the texts end with a zero and nothing is set that belongs to a logon: the flags and the memory unit
 __forceinline long is_clean(const s_account *account)
 {
 	if (account->options[3] & 0xf0)
@@ -41,11 +51,12 @@ __forceinline long set_settings(long handle, dword kind, const void *data, dword
 	return write_settings_sector(handle, kind, data, size);
 }
 
-// Waits until the file with the times of the last logons is open, or gives it up after an error.
+// Waits until the file with the times of the last logons is open, or gives it up after an error. Then everybody counts as never
+// logged on.
 // @retail 0x3b0688
 void c_client::accounts_wait_for_file()
 {
-	if (account_file_state == 1)
+	if (account_file_state == CACHE_OPENING)
 	{
 		HRESULT result;
 		do
@@ -54,11 +65,12 @@ void c_client::accounts_wait_for_file()
 		if (FAILED(result))
 			account_file_close();
 		else
-			account_file_state = 2;
+			account_file_state = CACHE_OPEN;
 	}
 }
 
-// Makes the record of a user from an account, with the memory unit it was found on.
+// Makes the record of a user from an account, with the memory unit it was found on: the value for s_user.options, or 0 for the
+// hard disk.
 // @retail 0x3b06bb
 void c_client::accounts_put_user(const s_account *account, dword memory_unit, s_user *user)
 {
@@ -69,26 +81,28 @@ void c_client::accounts_put_user(const s_account *account, dword memory_unit, s_
 		user->options |= memory_unit;
 }
 
-// Signs an account and enciphers its key: with the key of the console, or with fixed keys if there is no start value.
+// Signs an account and enciphers its key, both in place: with the key of the console and the start value `vector` of the cipher, or
+// with the fixed keys for memory units if `vector` is 0. The digest is of the plain key.
 // @retail 0x3b06e4
 void c_client::accounts_seal(s_account *account, const qword *vector)
 {
 	dword digest[5];
 	if (vector != 0)
 	{
-		function_2d6f96(XboxHDKey, 16, account, 100, 0, 0, digest);
+		function_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 		cipher_key(account->key, XboxHDKey, vector, 1);
 	}
 	else
 	{
-		function_2d6f96(g_online_memory_unit_digest_key, 16, account, 100, 0, 0, digest);
+		function_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 1);
 	}
 	account->digest[0] = digest[0];
 	account->digest[1] = digest[1];
 }
 
-// Deciphers the key of an account and checks the signature; true if the account is good.
+// The way back: deciphers the key of an account in place and checks the signature. True if the account is good; the key is changed
+// in any case.
 // @retail 0x3b07d9
 long c_client::accounts_unseal(s_account *account, const qword *vector)
 {
@@ -97,17 +111,18 @@ long c_client::accounts_unseal(s_account *account, const qword *vector)
 	{
 		void *data = account->key;
 		cipher_key(data, XboxHDKey, vector, 0);
-		function_2d6f96(XboxHDKey, 16, account, 100, 0, 0, digest);
+		function_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 	}
 	else
 	{
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 0);
-		function_2d6f96(g_online_memory_unit_digest_key, 16, account, 100, 0, 0, digest);
+		function_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
 	}
-	return memcmp(account->digest, digest, 8) != 0 ? 0 : is_clean(account);
+	return memcmp(account->digest, digest, sizeof(account->digest)) != 0 ? 0 : is_clean(account);
 }
 
-// Adds an account to the list if it is good, the last used first. Of two copies the newer one stays.
+// Adds an account to the list if it is good, the last used first; `last_used` has the times for the list. Of two copies the newer one
+// stays, at the place of the first. An account that is not good is left out without an error.
 // @retail 0x3b094c
 void c_client::accounts_add(s_account *account, const qword *vector, dword memory_unit, qword *last_used, s_user *users, dword *count)
 {
@@ -136,6 +151,7 @@ void c_client::accounts_add(s_account *account, const qword *vector, dword memor
 		for (i = 0; i < *count; i++)
 			if (last_used[i] < record.last_used)
 				break;
+		// those behind the place move up by one
 		for (j = *count; j > i; j--)
 		{
 			dword k = j - i;
@@ -148,27 +164,28 @@ void c_client::accounts_add(s_account *account, const qword *vector, dword memor
 	}
 }
 
-// Lists the accounts of the console: eight places on the hard disk, then the memory units.
+// Lists the accounts of the console, the last used first: eight places on the hard disk, then the memory units. `users` has room for
+// 16. A sector that cannot be read counts as empty; the result is always 0 once the library is started.
 // @retail 0x3b0a87
 HRESULT c_client::accounts_list(s_user *users, dword *count)
 {
-	byte data[0x1ec];
-	qword last_used[16];
-	s_account_place places[8];
+	byte data[SETTINGS_SECTOR_SIZE];
+	qword last_used[MOST_ACCOUNTS];
+	s_account_place places[PLACE_COUNT];
 	dword i, j;
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	memset(users, 0, 16 * sizeof(s_user));
+	memset(users, 0, MOST_ACCOUNTS * sizeof(s_user));
 	*count = 0;
 	accounts_wait_for_file();
-	if (get_settings(settings, (domain_letters[0] == DOMAIN_GSRV ? 12 : 0) + 3, data, sizeof(data)) == 0)
+	if (get_settings(settings, SETTINGS_FIRST(this) + SETTINGS_PLACES, data, sizeof(data)) == 0)
 		memset(data, 0, sizeof(data));
 	memcpy(places, data, sizeof(places));
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < PLACE_COUNT; i++)
 	{
 		if (places[i].used != 0)
 		{
-			if (get_settings(settings, (domain_letters[0] == DOMAIN_GSRV ? 12 : 0) + i + 4, data, sizeof(data)) == 0)
+			if (get_settings(settings, SETTINGS_FIRST(this) + i + SETTINGS_ACCOUNTS, data, sizeof(data)) == 0)
 				memset(data, 0, sizeof(data));
 			accounts_add((s_account *)data, &places[i].vector, 0, last_used, users, count);
 		}
@@ -179,23 +196,24 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 		for (i = 0; i < 4; i++)
 			for (j = 0; j < 2; j++)
 				if (present & (1 << (i + j * 16)))
-					// memory_unit_read_header returns an error of Win32, a positive number, so a failure passes this test as in the original;
-					// accounts_unseal, which accounts_add calls first, is what keeps such data out
-					if (SUCCEEDED(memory_unit_read_header(i, j, data, 0x50, sizeof(s_account))))
+					// memory_unit_read_header returns an error of Win32, a positive number, so a failure passes this test as in the
+					// original; accounts_unseal, which accounts_add calls first, is what keeps such data out
+					if (SUCCEEDED(memory_unit_read_header(i, j, data, UNIT_ACCOUNT_AT, sizeof(s_account))))
+						// the top four bits: 1 = on a memory unit, two for the port, one for the slot
 						accounts_add((s_account *)data, 0, (((i | 0xfffffffc) << 1) | j) << 28, last_used, users, count);
 	}
 	return 0;
 }
 
-// Puts the data of the machine in front of the machine account in the settings, encrypts it and writes it back. True if it was
-// written.
+// Writes the account of the console, signed and enciphered, and the console's country into the settings; the rest of the sector stays as
+// it was. True if it was written.
 // @retail 0x3b0c03
 long c_client::machine_account_save()
 {
-	byte account[0x1ec];          // its first part is the data of the machine
-	if (get_settings(settings, (domain_letters[0] == DOMAIN_GSRV ? 12 : 0) + 1, account, sizeof(account)) == 0)
+	byte account[SETTINGS_SECTOR_SIZE];    // its first part is the data of the machine
+	if (get_settings(settings, SETTINGS_FIRST(this) + SETTINGS_MACHINE, account, sizeof(account)) == 0)
 		memset(account, 0, sizeof(account));
 	memcpy(account, &machine, sizeof(machine) + 4);     // and the country
 	accounts_seal((s_account *)account, &g_online_user_cipher_start);
-	return set_settings(settings, (domain_letters[0] == DOMAIN_GSRV ? 12 : 0) + 1, account, sizeof(account)) != 0;
+	return set_settings(settings, SETTINGS_FIRST(this) + SETTINGS_MACHINE, account, sizeof(account)) != 0;
 }

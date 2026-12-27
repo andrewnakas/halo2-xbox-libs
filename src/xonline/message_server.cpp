@@ -1,14 +1,20 @@
-// Online library: listing, deleting and sending messages, and keeping the lists up to date.
+// Online library: listing, deleting and sending messages, and keeping the lists up to date. Begin with messages_step, which the logon
+// calls again and again: it learns of new and removed messages and starts the requests of the library itself, one at a time for a user.
+// Their runs are messages_list_step (the whole list), messages_fetch_step (one new message) and messages_details_step (attributes, in
+// message_list.cpp). What the title asks for goes through messages_enumerate, messages_delete, messages_send and messages_details; the
+// public functions stand behind these. message_task_new_carrier is for message_requests.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
 
-// the server for messages
-#define BLOCK_SENDER                 1          // of a deletion
-#define REPLY_LIST                   0x66
-#define REPLY_ONE                    0x67
-
+#define BLOCK_SENDER                 1          // in s_message_request.set of a deletion
 #define MOST_NEW                     4          // new messages that are fetched one by one; if there are more, the list is read
+#define NEWS_WITH_NUMBERS            3          // an s_message_news has the numbers of so many; if there are more, the list is read
+
+// room for the replies
+#define LIST_REPLY_ROOM              (LIST_REPLY_HEAD + MOST_MESSAGES * sizeof(s_message) + ANSWER_ROOM)
+#define ONE_REPLY_ROOM               (ONE_REPLY_HEAD + MOST_DETAILS + ANSWER_ROOM)
+#define DETAILS_REPLY_ROOM           (ONE_REPLY_HEAD + ANSWER_ROOM)   // and the attributes
 
 #pragma pack(push, 1)
 struct s_list_reply               // all messages of a user
@@ -25,7 +31,8 @@ struct s_list_reply               // all messages of a user
 struct s_guid { dword a; word b; word c; byte d[8]; };
 #pragma pack(pop)
 
-// Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes.
+// Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes in `*total`. For a
+// folder that is 0: its size is known when it is stored (messages_send_step).
 // @retail 0x3aa1a9
 void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *total)
 {
@@ -47,7 +54,9 @@ void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *
 	}
 }
 
-// Copies the messages that the title may see. A success code of its own says that the list has not come from the server yet.
+// Copies the messages that the title may see. `out` must have room for 125 (MOST_MESSAGES), and the rest of it is cleared; `*count`
+// becomes the number of messages. Those whose life has ended leave the list. 0, or the success code MESSAGES_INCOMPLETE if the list
+// has not come from the server yet.
 // @retail 0x3aa282
 HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *count)
 {
@@ -70,7 +79,7 @@ HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *c
 		{
 			if (messages_is_for_us(message, &listed))
 				messages_tell_removed(user, message);
-			memcpy(message, message + 1, left * sizeof(s_message));
+			memcpy(message, message + 1, left * sizeof(s_message));   // the two overlap, as in the original
 			players[user].messages->count--;
 		}
 		else
@@ -89,7 +98,9 @@ HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *c
 	return result;
 }
 
-// Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs.
+// Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs. The
+// answer is not waited for; if the server refuses, the list is read again. MESSAGES_NOT_FOUND if there is no such message, else an
+// error if there is no memory or the request cannot be started; the message stays then.
 // @retail 0x3aa39b
 HRESULT c_client::messages_delete(long user, long number, long block)
 {
@@ -107,7 +118,7 @@ HRESULT c_client::messages_delete(long user, long number, long block)
 			{
 				s_message_request *body;
 				byte *reply;
-				result = message_task_new_request(0, REQUEST_DELETE, 0x30, 0x100, user, &c_client::messages_delete_step, logon->event, &task, (s_message_head **)&body, (void **)&reply);
+				result = message_task_new_request(0, REQUEST_DELETE, DELETE_REQUEST, ANSWER_ROOM, user, &c_client::messages_delete_step, logon->event, &task, (s_message_head **)&body, (void **)&reply);
 				if (SUCCEEDED(result))
 				{
 					body->user_id = players[user].user_id;
@@ -117,7 +128,7 @@ HRESULT c_client::messages_delete(long user, long number, long block)
 						body->set |= BLOCK_SENDER;
 					if (players[user].messages->task == 0)
 					{
-						result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x100, 0, 0, (const byte *)body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, ANSWER_ROOM, 0, 0, (const byte *)body, DELETE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 							goto done;
 						task->request_open = 1;
@@ -145,7 +156,8 @@ done:
 	return result;
 }
 
-// Sends a message to one or more users.
+// Sends a message to one or more users. If it has files the last one is stored first, and messages_send_step goes on from there. An
+// error if there is no memory or if the first step cannot be started. The message must stay until the task is closed.
 // @retail 0x3aa54d
 HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_user_id *to, void *event, s_message_task **out)
 {
@@ -159,7 +171,7 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 	*out = 0;
 	if (draft->attributes.count > 0)
 	{
-		header = draft->attributes.count * sizeof(s_message_attribute) + 4;
+		header = draft->attributes.count * sizeof(s_message_attribute) + ATTRIBUTES_HEAD;
 		attributes_size = header + draft->attributes.used;
 	}
 	else
@@ -167,9 +179,9 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 		header = 0;
 		attributes_size = 0;
 	}
-	dword body_size = attributes_size + count * 8 + 0x4e;
-	dword reply_size = count * 12 + 0x126;
-	result = message_task_new_request(0, REQUEST_SEND, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_head **)((s_message_request **)&body), (void **)&reply);
+	dword body_size = attributes_size + count * 8 + SEND_REQUEST_HEAD;
+	dword reply_size = count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD + ANSWER_ROOM;
+	result = message_task_new_request(0, REQUEST_SEND, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
 		qword total;
@@ -230,18 +242,20 @@ done:
 	return result;
 }
 
-// Makes a task for a request to any service that may carry a message. The address is kept, since the files are stored first.
+// Makes a task for a request to any service that may carry a message. The address is kept, since the files are stored first;
+// message_task_send starts it. `info` points at `info_size` bytes for the caller, `body` at the request that he fills in. E_OUTOFMEMORY
+// without memory.
 // @retail 0x3aa83a
 HRESULT c_client::message_task_new_carrier(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body)
 {
 	qword total = 0;
-	s_draft *carried;
+	s_draft *carried;                // the same as draft, a second name only for the compiler
 	if (draft != 0)
 		carried = draft;
 	s_message_task *task;
 	s_post *post;
 	void *reply;
-	HRESULT result = message_task_new(0, info_size + sizeof(s_post) - 4, body_size, reply_size, user, run, cleanup, event, &task, (void **)&post, body, &reply);
+	HRESULT result = message_task_new(0, info_size + sizeof(s_post) - sizeof(post->data), body_size, reply_size, user, run, cleanup, event, &task, (void **)&post, body, &reply);
 	if (SUCCEEDED(result))
 	{
 		if (draft != 0)
@@ -263,7 +277,8 @@ HRESULT c_client::message_task_new_carrier(dword service, dword method, const ch
 	return result;
 }
 
-// Asks for a message with its attributes; the server can change its flags at the same time.
+// Asks for a message with its attributes, which have `size` bytes; the server can change its flags at the same time. `internal` is
+// OF_LIBRARY, or 0 if the title asks. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
 // @retail 0x3aa93a
 HRESULT c_client::messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
 {
@@ -271,15 +286,15 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	dword reply_size = size + 0x158;
-	HRESULT result = message_task_new_request(internal, REQUEST_DETAILS, 0x34, reply_size, user, &c_client::messages_details_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	dword reply_size = size + DETAILS_REPLY_ROOM;
+	HRESULT result = message_task_new_request(internal, REQUEST_DETAILS, DETAILS_REQUEST, reply_size, user, &c_client::messages_details_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
 		body->user_id = players[user].user_id;
 		body->number = number;
 		body->set = set;
 		body->clear = clear;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, reply, reply_size, 0, 0, (const byte *)body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, reply, reply_size, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -294,7 +309,10 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 }
 
 // Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes
-// on with the details of the first message that a listener wants.
+// on with the details of the first message that a listener wants: the task becomes one of messages_details_step. The others that are
+// wanted are marked for messages_step.
+// 0 while it works, then ONLINE_DONE or an error at each call: ONLINE_BAD_REPLY if the answer is missing or wrong, and the old list
+// stays then; or the error of the request or of the server.
 // @retail 0x3aaa12
 HRESULT c_client::messages_list_step(s_message_task *task)
 {
@@ -309,22 +327,22 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 		{
 			s_list_reply *data;
 			dword size;
-			qword start, end;
+			qword received, total;
 			dword status;
-			result = web_request_get_results(&task->request, (byte **)&data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				s_list_reply *reply;
-				if (data != 0 && status == HTTP_OK && size >= 0x26 && (reply = data)->type == REPLY_LIST)
+				if (data != 0 && status == HTTP_OK && size >= LIST_REPLY_HEAD && (reply = data)->type == REPLY_LIST)
 				{
 					result = reply->result;
 					if (SUCCEEDED(result))
 					{
-						long known[MOST_MESSAGES], is_new[MOST_MESSAGES];
+						long known[MOST_MESSAGES], is_new[MOST_MESSAGES];   // by place in the old list, and in the reply
 						qword now;
 						long listed;
 						word *count = &reply->count;
-						if (size < *count * sizeof(s_message) + 0x26)
+						if (size < *count * sizeof(s_message) + LIST_REPLY_HEAD)
 							goto bad;
 						memset(known, 0, sizeof(known));
 						memset(is_new, 0, sizeof(is_new));
@@ -352,7 +370,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 								if (j >= list->count)
 								{
 									is_new[i] = 1;
-									for (dword k = 0; k < list->new_count; k++)
+									for (dword k = 0; k < list->new_count; k++)   // need not be fetched alone any more
 									{
 										if (list->new_numbers[k] == message->number)
 										{
@@ -379,7 +397,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 									messages_tell_removed(task->user, entry);
 							}
 						}
-						long wanted = 0;
+						long wanted = 0;   // number of the message whose details this task will fetch
 						list->count = 0;
 						list->details_count = 0;
 						memset(list->messages, 0, sizeof(list->messages));
@@ -434,7 +452,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
 							body->type = REQUEST_DETAILS;
-							body->size = 0x14;
+							body->size = DETAILS_REQUEST - MESSAGE_HEAD;
 							body->sequence = sequence++;
 							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
@@ -442,7 +460,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, wanted_size + 0x158, 0, 0, (const byte *)body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, wanted_size + DETAILS_REPLY_ROOM, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -469,7 +487,8 @@ bad:
 	return result;
 }
 
-// Waits for one new message and adds it to the list. Goes on with its details if a listener wants them.
+// Waits for one new message and adds it to the list. Goes on with its details if a listener wants them. The results are those of
+// messages_list_step.
 // @retail 0x3aae77
 HRESULT c_client::messages_fetch_step(s_message_task *task)
 {
@@ -484,13 +503,13 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 		{
 			s_message_reply *data;
 			dword size;
-			qword start, end;
+			qword received, total;
 			dword status;
-			result = web_request_get_results(&task->request, (byte **)&data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				s_message_reply *reply;
-				if (data != 0 && status == HTTP_OK && size >= 0x58 && (reply = data)->type == REPLY_ONE)
+				if (data != 0 && status == HTTP_OK && size >= ONE_REPLY_HEAD && (reply = data)->type == REPLY_ONE)
 				{
 					result = reply->result;
 					if (SUCCEEDED(result))
@@ -508,7 +527,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
 							body->type = REQUEST_DETAILS;
-							body->size = 0x14;
+							body->size = DETAILS_REQUEST - MESSAGE_HEAD;
 							body->sequence = sequence++;
 							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
@@ -516,7 +535,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, message_size + 0x158, 0, 0, (const byte *)body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, message_size + DETAILS_REPLY_ROOM, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -543,7 +562,7 @@ bad:
 	return result;
 }
 
-// True if the task fetches the message with this number.
+// True if the task fetches the message with this number and has not gone on to its details.
 // @retail 0x3ab026
 long c_client::messages_is_fetching(s_message_task *task, long user, long number)
 {
@@ -571,6 +590,8 @@ HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, con
 }
 
 // Asks for the attributes of a message in the list; flags to set and to clear are sent along and changed here too.
+// MESSAGES_NOT_FOUND if there is no such message or the title may not see it, MESSAGES_NO_DETAILS if it has no attributes, else what
+// messages_details_start returns.
 // @retail 0x3ab06f
 HRESULT c_client::messages_details(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {
@@ -596,7 +617,7 @@ HRESULT c_client::messages_details(long user, long number, dword set, dword clea
 	return MESSAGES_NOT_FOUND;
 }
 
-// Asks for all messages of a user.
+// Asks for all messages of a user. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
 // @retail 0x3ab112
 HRESULT c_client::messages_list_start(long user, void *event, s_message_task **out)
 {
@@ -604,12 +625,12 @@ HRESULT c_client::messages_list_start(long user, void *event, s_message_task **o
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	HRESULT result = message_task_new_request((void *)1, REQUEST_LIST, 0x34, 0x1a8a, user, &c_client::messages_list_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	HRESULT result = message_task_new_request(OF_LIBRARY, REQUEST_LIST, DETAILS_REQUEST, LIST_REPLY_ROOM, user, &c_client::messages_list_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
-		body->size = 8;
+		body->size = LIST_REQUEST - MESSAGE_HEAD;
 		body->user_id = players[user].user_id;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1a8a, 0, 0, (const byte *)body, 0x28, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, LIST_REPLY_ROOM, 0, 0, (const byte *)body, LIST_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -623,7 +644,7 @@ HRESULT c_client::messages_list_start(long user, void *event, s_message_task **o
 	return result;
 }
 
-// Asks for one new message.
+// Asks for one new message. The task has room for the request for its details, too. An error as from messages_list_start.
 // @retail 0x3ab1d9
 HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_message_task **out)
 {
@@ -631,13 +652,13 @@ HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_me
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	HRESULT result = message_task_new_request((void *)1, REQUEST_ONE, 0x34, 0x1158, user, &c_client::messages_fetch_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	HRESULT result = message_task_new_request(OF_LIBRARY, REQUEST_ONE, DETAILS_REQUEST, ONE_REPLY_ROOM, user, &c_client::messages_fetch_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
-		body->size = 12;
+		body->size = ONE_REQUEST - MESSAGE_HEAD;
 		body->user_id = players[user].user_id;
 		body->number = number;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1158, 0, 0, (const byte *)body, 0x2c, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, ONE_REPLY_ROOM, 0, 0, (const byte *)body, ONE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -658,13 +679,15 @@ HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword
 }
 
 // Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at
-// a time: deletions, the whole list, details, single messages.
+// a time: deletions, the whole list, details, single messages. Whenever the counters and the list do not fit together the whole list
+// is read again (PLAYER_READ_MESSAGES). A request that cannot be started is dropped, without an error. Without the service for
+// messages in the logon the lists count as complete.
 // @retail 0x3ab2b5
 void c_client::messages_step(s_logon_task *logon_task)
 {
-	long silent = 0;
-	long any = 0;
-	long busy = 0;
+	long silent = 0;                  // nobody listens: only notices, no requests
+	long any = 0;                     // there is a list
+	long busy = 0;                    // a request of some user is under way
 	dword i, j, k;
 	word index;
 	if (notices_without_lists)
@@ -692,8 +715,8 @@ void c_client::messages_step(s_logon_task *logon_task)
 						s_message_task *task = list->waiting;
 						list->waiting = task->next;
 						byte *body = task->data;
-						void *const &answer = body + 0x30;     // a reference only for the compiler
-						HRESULT result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, (byte *)answer, 0x100, 0, 0, body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						void *const &answer = body + DELETE_REQUEST;     // a reference only for the compiler
+						HRESULT result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, (byte *)answer, ANSWER_ROOM, 0, 0, body, DELETE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 						{
 							message_task_close(task);
@@ -717,7 +740,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 			memset(&removed, 0, sizeof(removed));
 			if (events.events_get_message_news(i, silent, &added, &removed))
 			{
-				if (added.count <= 3 && removed.count <= 3)
+				if (added.count <= NEWS_WITH_NUMBERS && removed.count <= NEWS_WITH_NUMBERS)
 				{
 					for (j = 0; j < removed.count; j++)
 					{
@@ -736,7 +759,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 								break;
 							}
 						}
-						if (index >= count)
+						if (index >= count)          // not in the list: perhaps it is just being fetched
 						{
 							if (list->task != 0 && messages_is_fetching(list->task, i, removed.numbers[j]))
 							{
@@ -753,7 +776,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 									break;
 								}
 							}
-							if (index < list->new_count)     // retail compares index, not k
+							if (index < list->new_count)     // as in the original: index is compared, not k
 								break;
 						}
 					}
@@ -824,7 +847,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 							{
 								message->flags &= ~MESSAGE_DETAILS_WANTED;
 								list->details_count--;
-								if (messages_details_start((void *)1, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
+								if (messages_details_start(OF_LIBRARY, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
 									return;
 							}
 						}

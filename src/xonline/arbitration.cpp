@@ -1,12 +1,37 @@
-// Online library: arbitration of matches: registration, more time, the report, and the messages they are built of.
+// Online library: arbitration of matches: a server collects what each console says about the end of a round. The title makes a number for
+// the round (arbitration_create_round_id), registers this console and its users for it (arbitration_register_start), asks for more time if
+// the round lasts longer (arbitration_extend_start), and reports the result (arbitration_report_start). Each start returns a task; its
+// step waits for the answer. The time goes by datagram, the rest by web request; a report goes by datagram if the web request fails.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #define ARBITRATION_TIMED_OUT    0x8015b101   // no answer to the datagrams
-#define REGISTER_TEAMS 0x10                   // the teams of the users are sent too
+#define REGISTER_TEAMS 0x10                   // the teams of the users are sent too; what the other flags mean is not known
 #define BODY_TEAMS 8                          // the same, in the message
 
-// what a report has, in the flags of the message
+// s_arbitration_task.state
+#define ARBITRATION_WAITS 0
+#define ARBITRATION_OVER  1                   // the result stands in the request
+
+// methods of the service
+#define METHOD_REGISTER 0
+#define METHOD_EXTEND   1
+#define METHOD_REPORT   2
+
+#define ARBITRATION_PORTS 120                 // the servers have so many ports, one behind the other
+#define DATAGRAM_TRIES    3
+#define DATAGRAM_TIMEOUT  1000                // ms before a datagram is repeated
+#define ALL_USERS         15                  // a bit for each
+#define HTTP_HEAD_ROOM    0x100               // bytes for the head in front of a message
+#define ANSWER_SIZE       0x3ac8              // bytes, for the answer to a registration or a report
+#define MOST_TEXT         0x100               // characters of the text of a group; only 255 can be sent, 256 go out as none
+#define TAG_ARBITRATION   0x9b
+
+// what a report has, in the flags of the message; the highest two come from the title
+#define REPORT_FLAG_8000 0x8000
+#define REPORT_FLAG_4000 0x4000
+#define REPORT_FLAG_2000 0x2000               // these two if consoles are listed; a datagram has only the first
+#define REPORT_FLAG_1000 0x1000
 #define REPORT_GROUP_8 0x800
 #define REPORT_GROUP_C 0x400
 #define REPORT_GROUP_10 0x200
@@ -19,19 +44,19 @@ struct s_arbitration_task         // then the message, then the room for the ans
 	HRESULT (c_client::*run)(s_arbitration_task *);
 	void (c_client::*cleanup)(s_arbitration_task *);
 	void *event;                  // 0x8
-	long state;                   // 0xc: 0 running, 1 finished
+	long state;                   // 0xc: ARBITRATION_..
 	union { s_request request; s_datagram datagram; }; // 0x10: a web request, or the task of the datagrams
 	long request_open;            // 0x160
 	long datagram_open;           // 0x164
 	void *teams_task;             // 0x168: asks for the teams of the users
-	dword datagram_size;          // 0x16c: what is sent of the message if it has to go by datagram
-	word *body_flags;             // 0x170
-	word datagram_flags;          // 0x174: the flags for that case
+	dword datagram_size;          // 0x16c: bytes that are sent of head and message if it has to go by datagram
+	word *body_flags;             // 0x170: the flags in the message
+	word datagram_flags;          // 0x174: what they become for that case
 	word unknown_176;
-	byte data[4];                 // 0x178
+	byte data[4];                 // 0x178: the message; what may go by datagram has a head of HTTP in front
 };
 
-struct s_round_id { qword session; qword round; };
+struct s_round_id { qword session; qword round; };   // the round: a number that is not 0
 
 struct s_group                    // machines and users that are reported, with a text
 {
@@ -46,14 +71,14 @@ struct s_groups                   // what a report says besides the statistics
 {
 	byte machine_count;           // 0x0
 	const s_network_address *machines; // 0x4
-	const s_group *group_8;
+	const s_group *group_8;       // the next three may be 0. How they differ is not visible here
 	const s_group *group_c;
 	const s_group *group_10;
 };
 #pragma pack(pop)
 
 #pragma pack(push, 1)
-struct s_arbitration_body
+struct s_arbitration_body         // the message
 {
 	word version;                 // 0x0
 	word flags;                   // 0x2
@@ -63,9 +88,9 @@ struct s_arbitration_body
 	union
 	{
 		word seconds;             // 0x18: as the title gave them
-		byte data[2];
+		byte data[2];             // of a report: consoles, groups, changes, data, as the flags say
 	};
-	byte teams[1];                // 0x1a: the teams of the users
+	byte teams[1];                // 0x1a: of a registration: the teams of the users
 };
 
 // the answer to a registration: a word with the number of machines, then these, each followed by its users
@@ -73,6 +98,9 @@ struct s_arbitration_machine { qword id; byte unknown_8; byte user_count; };
 
 struct s_arbitration_user { qword id; dword flags; };
 #pragma pack(pop)
+
+// bytes of the message in front of a field
+#define MESSAGE_UP_TO(field) ((dword)&((s_arbitration_body *)0)->field)
 
 extern const char *g_online_arbitration_register_path, *g_online_arbitration_extend_path, *g_online_arbitration_report_path;
 
@@ -87,7 +115,8 @@ static __forceinline qword large(dword low, dword high)
 	return value.value;
 }
 
-// The size of a group in the message; 0 if its text is longer than 256 characters.
+// The size of a group in the message, in bytes; 0 if its text is longer than 256 characters. arbitration_put_group does not know this and
+// writes such a group all the same, into the room for the answer, as in the original.
 // @retail 0x3ad6ed
 int c_client::arbitration_group_size(const s_group *group)
 {
@@ -95,29 +124,30 @@ int c_client::arbitration_group_size(const s_group *group)
 	if (group->text != 0)
 	{
 		length = strlen(group->text);
-		if (length > 0x100)
+		if (length > MOST_TEXT)
 			return 0;
 	}
 	else
 		length = 0;
-	return length + (group->user_count + group->machine_count) * 8 + 3;
+	return length + (group->user_count + group->machine_count) * sizeof(qword) + 3;     // three numbers of one byte
 }
 
-// The address of the server for a session: the number of the session picks one of 120 ports.
+// The address of the server for a session: the number of the session picks the port, so that all consoles of a session come to the same.
+// The error of service_get_info if the logon did not ask for the service.
 // @retail 0x3ad723
 HRESULT c_client::arbitration_get_server(s_request_options *address, qword session)
 {
 	memset(address, 0, sizeof(*address));
-	HRESULT result = service_get_info(16, (s_service_info *)&address->address);
+	HRESULT result = service_get_info(SERVICE_ARBITRATION, (s_service_info *)&address->address);
 	if (SUCCEEDED(result))
 	{
-		address->address.port += (word)(session % 120);
+		address->address.port += (word)(session % ARBITRATION_PORTS);
 		result = 0;
 	}
 	return result;
 }
 
-// Closes what a task of the arbitration has open and frees it.
+// Clean-up: closes what a task of the arbitration has open and frees it.
 // @retail 0x3ad75c
 void c_client::arbitration_close(s_arbitration_task *task)
 {
@@ -136,17 +166,18 @@ void c_client::arbitration_close(s_arbitration_task *task)
 		task_close(task->teams_task);
 		task->teams_task = 0;
 	}
-	memory_free(task, 0x9b);
+	memory_free(task, TAG_ARBITRATION);
 }
 
-// Waits for the answer to a registration and checks the list of consoles and users in it.
+// Run: waits for the answer to a registration and checks the list of consoles and users in it; no function here hands the list out. ONLINE_DONE at
+// the end, ONLINE_UNEXPECTED if the list is damaged or the status is not 200, else the error of the request; each further call the same.
 // @retail 0x3ad7c0
 HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
-	case 0:
+	case ARBITRATION_WAITS:
 		result = task_continue(&task->request);
 		if (result == 0)
 			return 0;
@@ -159,13 +190,13 @@ HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data == 0 || status != 200 || size < 2)
+				if (data == 0 || status != HTTP_OK || size < sizeof(word))
 					goto bad;
 				word count = *(word *)data;
 				if (count == 0 || count > 0xff)
 					goto bad;
-				byte *next = data + 2;
-				dword left = size - 2;
+				byte *next = data + sizeof(word);
+				dword left = size - sizeof(word);
 				for (word i = 0; i < count; i++)
 				{
 					if (left < sizeof(s_arbitration_machine))
@@ -195,9 +226,9 @@ bad:
 		}
 finished:
 		task->request.result = result;
-		task->state = 1;
+		task->state = ARBITRATION_OVER;
 		break;
-	case 1:
+	case ARBITRATION_OVER:
 		result = task->request.result;
 		break;
 	default:
@@ -207,14 +238,15 @@ finished:
 	return result;
 }
 
-// Waits for the answer to the request for more time.
+// Run: waits for the answer to the request for more time. ONLINE_DONE when one has come; its content is not looked at.
+// ARBITRATION_TIMED_OUT if none comes, else the error of the server or of the network.
 // @retail 0x3ad8da
 HRESULT c_client::arbitration_extend_step(s_arbitration_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
-	case 0:
+	case ARBITRATION_WAITS:
 		result = datagram_run(&task->datagram);
 		if (result == 0)
 			break;
@@ -233,9 +265,9 @@ HRESULT c_client::arbitration_extend_step(s_arbitration_task *task)
 		datagram_close(&task->datagram, 1);
 		task->datagram_open = 0;
 		task->request.result = result;
-		task->state = 1;
+		task->state = ARBITRATION_OVER;
 		return result;
-	case 1:
+	case ARBITRATION_OVER:
 		result = task->request.result;
 		break;
 	default:
@@ -245,8 +277,9 @@ HRESULT c_client::arbitration_extend_step(s_arbitration_task *task)
 	return result;
 }
 
-// Waits for the answer to a report. If the web request fails without an answer, the part of the message that fits is sent by
-// datagram.
+// Run: waits for the answer to a report. If the web request fails without an answer, the part of the message that fits is sent by datagram
+// to the same address, and the task waits for that. ONLINE_DONE or the result of the datagram at the end; ARBITRATION_TIMED_OUT if there is
+// no answer to it either, else the error of the request.
 // @retail 0x3ad95a
 HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 {
@@ -255,7 +288,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 	dword length;
 	switch (task->state)
 	{
-	case 0:
+	case ARBITRATION_WAITS:
 		if (task->request_open)
 		{
 			dword size;
@@ -279,7 +312,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 				*task->body_flags = task->datagram_flags;
 				byte *body = task->data;
 				byte *reply = body + task->datagram_size;
-				result = datagram_start(2, body, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->datagram, (s_request_options *)&address, 0);
+				result = datagram_start(METHOD_REPORT, body, task->datagram_size, reply, ANSWER_SIZE, DATAGRAM_TRIES, DATAGRAM_TIMEOUT, task->event, &task->datagram, (s_request_options *)&address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
@@ -307,9 +340,9 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 			task->datagram_open = 0;
 		}
 		task->request.result = result;
-		task->state = 1;
+		task->state = ARBITRATION_OVER;
 		return result;
-	case 1:
+	case ARBITRATION_OVER:
 		result = task->request.result;
 		break;
 	default:
@@ -319,7 +352,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 	return result;
 }
 
-// A random number that is not 0.
+// Makes the number of a round: random, but not 0. ONLINE_NOT_STARTED without a client.
 // @retail 0x3adac5
 HRESULT c_client::arbitration_create_round_id(qword *round)
 {
@@ -331,7 +364,8 @@ HRESULT c_client::arbitration_create_round_id(qword *round)
 	return 0;
 }
 
-// Writes the numbers of consoles into a message, from their addresses.
+// Writes the numbers of consoles into a message, from their addresses; returns the place behind them. 0 for an address
+// that is not complete.
 // @retail 0x3adaea
 byte *c_client::arbitration_put_machines(byte count, const s_network_address *machines, byte *out)
 {
@@ -345,7 +379,7 @@ byte *c_client::arbitration_put_machines(byte count, const s_network_address *ma
 	return out;
 }
 
-// Writes a group into a message: text, consoles, users.
+// Writes a group into a message: text, consoles, users, each with its number in front. Returns the place behind it.
 // @retail 0x3adb18
 byte *c_client::arbitration_put_group(const s_group *group, byte *out)
 {
@@ -369,18 +403,19 @@ byte *c_client::arbitration_put_group(const s_group *group, byte *out)
 	return out;
 }
 
-// Allocates a task with room for the message and the answer.
+// Allocates a task with room for the message and the answer, both in bytes. Only its head is cleared. It counts as over until something is
+// under way. E_OUTOFMEMORY.
 // @retail 0x3adbb2
 HRESULT c_client::arbitration_make_task(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out, void **body, void **reply)
 {
-	*out = (s_arbitration_task *)memory_allocate(body_size + reply_size + 0x178, 0x9b);
+	*out = (s_arbitration_task *)memory_allocate(body_size + reply_size + sizeof(s_arbitration_task) - sizeof((*out)->data), TAG_ARBITRATION);
 	if (*out == 0)
 		return E_OUTOFMEMORY;
 	task_init(*out);
 	(*out)->run = run;
 	(*out)->cleanup = &c_client::arbitration_close;
 	(*out)->event = event;
-	(*out)->state = 1;
+	(*out)->state = ARBITRATION_OVER;
 	memset(&(*out)->request, 0, sizeof(s_request));
 	(*out)->request_open = 0;
 	(*out)->datagram_open = 0;
@@ -397,7 +432,8 @@ HRESULT __stdcall XOnlineArbitrationCreateRoundID(qword *round)
 	return g_online_client->arbitration_create_round_id(round);
 }
 
-// Registers this console and its users for a round, by web request.
+// Registers this console and its users for a round, by web request. `seconds` goes to the server. The teams of the users go along if
+// REGISTER_TEAMS is set; if they are not known the request waits for the task that asks for them. The error of a step if it cannot start.
 // @retail 0x3adc57
 HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds, dword flags, void *event, s_arbitration_task **out)
 {
@@ -409,14 +445,14 @@ HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds,
 	dword left;
 	s_request_options address;
 	s_arbitration_body *body;
-	dword size = 0x1a;
+	dword size = MESSAGE_UP_TO(teams);
 	dword with_teams = flags & REGISTER_TEAMS;
 	if (with_teams)
-		size = 0x170;
+		size = MESSAGE_UP_TO(teams) + TEAMS_OF_ALL_SIZE;
 	HRESULT result = arbitration_get_server(&address, id->session);
 	if (SUCCEEDED(result))
 	{
-		result = arbitration_make_task(size, 0x3ac8, &c_client::arbitration_register_step, event, &task, (void **)&body, (void **)&reply);
+		result = arbitration_make_task(size, ANSWER_SIZE, &c_client::arbitration_register_step, event, &task, (void **)&body, (void **)&reply);
 		if (SUCCEEDED(result))
 		{
 			body->version = 1;
@@ -437,20 +473,20 @@ HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds,
 			body->session = id->session;
 			body->round = id->round;
 			body->seconds = seconds;
-			size = 0x1a;
+			size = MESSAGE_UP_TO(teams);
 			if (with_teams)
 			{
-				left = 0x156;
-				result = teams_pack_or_ask(15, event, &task->request, body->teams, &left, (s_teams_task **)&task->teams_task);
+				left = TEAMS_OF_ALL_SIZE;
+				result = teams_pack_or_ask(ALL_USERS, event, &task->request, body->teams, &left, (s_teams_task **)&task->teams_task);
 				if (FAILED(result))
 					goto done;
-				size = left + 0x1a;
+				size = left + MESSAGE_UP_TO(teams);
 			}
-			result = web_request_init(16, 0, g_online_arbitration_register_path, reply, 0x3ac8, 0, 0, (const byte *)body, size, 30000, task->event, &task->request, &address, (s_task *)task->teams_task);
+			result = web_request_init(SERVICE_ARBITRATION, METHOD_REGISTER, g_online_arbitration_register_path, reply, ANSWER_SIZE, 0, 0, (const byte *)body, size, REQUEST_TIMEOUT, task->event, &task->request, &address, (s_task *)task->teams_task);
 			if (SUCCEEDED(result))
 			{
 				task->request_open = 1;
-				task->state = 0;
+				task->state = ARBITRATION_WAITS;
 				*out = task;
 				task = 0;
 			}
@@ -462,7 +498,8 @@ done:
 	return result;
 }
 
-// Asks for more time for a round, by datagram.
+// Asks for more time for a round, by datagram: the head of a web request and the message in one packet. `seconds` goes to the server. The error
+// of a step if it cannot start.
 // @retail 0x3adde5
 HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {
@@ -475,11 +512,11 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 	HRESULT result = arbitration_get_server(&address, id->session);
 	if (SUCCEEDED(result))
 	{
-		dword size = 0x11a;
-		result = arbitration_make_task(size, 0x100, &c_client::arbitration_extend_step, event, &task, (void **)&start, &reply);
+		dword size = HTTP_HEAD_ROOM + MESSAGE_UP_TO(teams);
+		result = arbitration_make_task(size, ANSWER_ROOM, &c_client::arbitration_extend_step, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
-			result = web_request_print_post(16, g_online_arbitration_extend_path, address.address.address, (char *)start, &size, 0, 0, large(0x1a, 0), address.flags);
+			result = web_request_print_post(SERVICE_ARBITRATION, g_online_arbitration_extend_path, address.address.address, (char *)start, &size, 0, 0, large(MESSAGE_UP_TO(teams), 0), address.flags);
 			if (SUCCEEDED(result))
 			{
 				s_arbitration_body *body = (s_arbitration_body *)(start + size);
@@ -489,12 +526,12 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 				body->session = id->session;
 				body->round = id->round;
 				body->seconds = seconds;
-				size += 0x1a;
-				result = datagram_start(1, start, size, reply, 0x100, 3, 1000, task->event, &task->datagram, &address, 0);
+				size += MESSAGE_UP_TO(teams);
+				result = datagram_start(METHOD_EXTEND, start, size, reply, ANSWER_ROOM, DATAGRAM_TRIES, DATAGRAM_TIMEOUT, task->event, &task->datagram, &address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
-					task->state = 0;
+					task->state = ARBITRATION_WAITS;
 					*out = task;
 					task = 0;
 				}
@@ -506,8 +543,10 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 	return result;
 }
 
-// Sends the result of a round: the changes of the statistics and what is reported about consoles and users. By web request, or
-// by datagram with as much as fits.
+// Sends the result of a round: what is reported about consoles and users (`groups`, or 0), the changes of the statistics, and a block of data
+// of the title. By web request, or if that cannot start by datagram with as much as fits. The message is built once for both: in front of it
+// stands the head for the datagram, and the flags are changed for it. So the parts are added in the order in which they stand, and after
+// the first one that does not fit none of the others counts for the datagram. The error of a step if it cannot start.
 // @retail 0x3adf1f
 HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out)
 {
@@ -518,31 +557,33 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	s_arbitration_body *body;
 	byte *next;
 	s_arbitration_task *task = 0;
-	dword limit = network_most_channel_data() - 0x100;
+	dword limit = network_most_channel_data() - HTTP_HEAD_ROOM;
 	*out = 0;
 	long full = 0;                       // the rest does not fit into a datagram
 	dword all_flags = 0;
 	dword datagram_flags = 0;
 	if (flags & 2)
 	{
-		all_flags = 0x8000;
-		datagram_flags = 0x8000;
+		all_flags = REPORT_FLAG_8000;
+		datagram_flags = REPORT_FLAG_8000;
 	}
 	if (flags & 1)
 	{
-		all_flags |= 0x4000;
-		datagram_flags |= 0x4000;
+		all_flags |= REPORT_FLAG_4000;
+		datagram_flags |= REPORT_FLAG_4000;
 	}
-	dword size = 0x18;
-	dword datagram_size = 0x18;
+	dword size = MESSAGE_UP_TO(data);
+	dword datagram_size = MESSAGE_UP_TO(data);
 	dword part;
 	if (groups != 0)
 	{
 		if (groups->machine_count > 0)
 		{
-			all_flags |= 0x3000;
-			datagram_flags |= 0x2000;
-			size += groups->machine_count * 8 + 1;
+			// the list stands in front of the groups, but does not count for the datagram, as in the original: that has the list all
+			// the same, and lacks as many bytes at its end
+			all_flags |= REPORT_FLAG_2000 | REPORT_FLAG_1000;
+			datagram_flags |= REPORT_FLAG_2000;
+			size += groups->machine_count * sizeof(qword) + 1;
 		}
 		if (groups->group_8 != 0)
 		{
@@ -591,11 +632,11 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		if (FAILED(result))
 			goto done;
 		all_flags |= REPORT_CHANGES;
-		part = changes_size + 4;
+		part = changes_size + sizeof(dword);
 		if (data_size > 0)
 		{
 			all_flags |= REPORT_DATA;
-			part += data_size + 4;
+			part += data_size + sizeof(dword);
 		}
 		size += part;
 		if (!full && part + datagram_size <= limit)
@@ -609,7 +650,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		changes_size = 0;
 		if (data_size > 0)
 		{
-			part = data_size + 4;
+			part = data_size + sizeof(dword);
 			size += part;
 			all_flags |= REPORT_DATA;
 			if (!full && part + datagram_size <= limit)
@@ -625,12 +666,12 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		goto done;
 	byte *start;
 	byte *reply;
-	result = arbitration_make_task(size + 0x100, 0x3ac8, &c_client::arbitration_report_step, event, &task, (void **)&start, (void **)&reply);
+	result = arbitration_make_task(size + HTTP_HEAD_ROOM, ANSWER_SIZE, &c_client::arbitration_report_step, event, &task, (void **)&start, (void **)&reply);
 	if (FAILED(result))
 		goto done;
 	task->request.status = 0;
-	head_size = 0x100;
-	result = web_request_print_post(16, g_online_arbitration_report_path, address.address.address, (char *)start, &head_size, 0, 0, datagram_size, address.flags);
+	head_size = HTTP_HEAD_ROOM;
+	result = web_request_print_post(SERVICE_ARBITRATION, g_online_arbitration_report_path, address.address.address, (char *)start, &head_size, 0, 0, datagram_size, address.flags);
 	if (FAILED(result))
 		goto done;
 	body = (s_arbitration_body *)(start + head_size);
@@ -660,29 +701,29 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	if (change_count > 0)
 	{
 		*(dword *)next = changes_size;
-		next += 4;
+		next += sizeof(dword);
 		stats_put_changes(title_id, change_count, (s_stats_change *)changes, (s_stats_changes *)next, changes_size);
 		next += changes_size;
 	}
 	if (data_size > 0)
 	{
 		*(dword *)next = data_size;
-		next += 4;
+		next += sizeof(dword);
 		memcpy(next, data, data_size);
 	}
-	result = web_request_init(16, 2, g_online_arbitration_report_path, reply, 0x3ac8, 0, 0, (const byte *)body, size, 30000, task->event, &task->request, &address, 0);
+	result = web_request_init(SERVICE_ARBITRATION, METHOD_REPORT, g_online_arbitration_report_path, reply, ANSWER_SIZE, 0, 0, (const byte *)body, size, REQUEST_TIMEOUT, task->event, &task->request, &address, 0);
 	if (FAILED(result))
 	{
 		memset(&task->request, 0, sizeof(task->request));
 		*task->body_flags = task->datagram_flags;
-		result = datagram_start(2, start, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->datagram, &address, 0);
+		result = datagram_start(METHOD_REPORT, start, task->datagram_size, reply, ANSWER_SIZE, DATAGRAM_TRIES, DATAGRAM_TIMEOUT, task->event, &task->datagram, &address, 0);
 		if (FAILED(result))
 			goto done;
 		task->datagram_open = 1;
 	}
 	else
 		task->request_open = 1;
-	task->state = 0;
+	task->state = ARBITRATION_WAITS;
 	*out = task;
 	task = 0;
 done:
@@ -699,7 +740,7 @@ HRESULT __stdcall XOnlineArbitrationRegister(const s_round_id *id, word seconds,
 // @retail 0x3ae33a
 HRESULT __stdcall XOnlineArbitrationExtendRound(const s_round_id *id, word seconds, void *event, s_arbitration_task **out) { return g_online_client->arbitration_extend_start(id, seconds, event, out); }
 
-// A report without the block of additional data.
+// A report without the block of additional data. The parameters are those of arbitration_report_start, all taken as numbers.
 // @retail 0x3ae345
 HRESULT c_client::arbitration_report_without_data(long id, long change_count, long changes, long groups, long flags, long event, long out)
 {

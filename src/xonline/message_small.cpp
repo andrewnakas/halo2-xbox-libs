@@ -1,14 +1,31 @@
-// Online library: small functions of the messages that message_tasks.cpp, message_list.cpp and message_server.cpp include: in retail these
-// are one source, and the callers depend on having seen these bodies.
+// Online library: small functions and sizes of the messages that message_tasks.cpp, message_list.cpp and message_server.cpp include: in
+// retail these are one source, and the callers depend on having seen these bodies. Begin reading with message_server.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Makes a task in one block with the data of its maker, the request and the reply. The library's own tasks come from its own
-// heap.
+#define MESSAGE_TASK_HEAD 0x17c              // bytes of an s_message_task in front of its data
+#define OF_LIBRARY ((void *)1)               // for `internal`: the library itself has begun the task
+
+// sizes of the requests with their heads
+#define LIST_REQUEST 0x28                    // up to user_id
+#define ONE_REQUEST 0x2c                     // up to number
+#define DELETE_REQUEST 0x30                  // up to set
+#define DETAILS_REQUEST 0x34                 // up to clear
+#define SEND_REQUEST_HEAD 0x4e               // then 8 for each receiver, then the attributes
+
+// sizes of the replies; the buffers have ANSWER_ROOM more
+#define LIST_REPLY_HEAD 0x26                 // then the messages
+#define ONE_REPLY_HEAD 0x58                  // with the message; then its attributes
+#define SEND_REPLY_HEAD 0x26                 // then SEND_REPLY_ENTRY for each receiver
+#define SEND_REPLY_ENTRY 12
+
+// Makes a task in one block with the data of its maker, the request and the reply; `info`, `body` and `reply` point at these parts
+// then, and nothing but the task's own fields is filled in. The library's own tasks come from its own heap. The task starts in the
+// state TASK_FINISHED: the caller sends the request and sets another. E_OUTOFMEMORY without memory; `*task` is 0 then.
 // @retail 0x3a9299
 HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply)
 {
-	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK) : memory_allocate(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK));
+	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + MESSAGE_TASK_HEAD, TAG_MESSAGE_TASK) : memory_allocate(info_size + body_size + reply_size + MESSAGE_TASK_HEAD, TAG_MESSAGE_TASK));
 	if (*task == 0)
 		return E_OUTOFMEMORY;
 	(*task)->internal = internal;
@@ -29,8 +46,8 @@ HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_s
 	return 0;
 }
 
-// True if the message is from this title or is wanted all the same. Says whether it is from one of the other titles that the
-// title has named.
+// True if the message is from this title or is wanted all the same: only then the title and the listeners learn of it. `*listed`
+// says whether it is from one of the other titles that the title has named.
 // @retail 0x3a9e39
 long c_client::messages_is_for_us(s_message *message, long *listed)
 {
@@ -51,7 +68,7 @@ long c_client::messages_is_for_us(s_message *message, long *listed)
 	return messages_is_wanted(message->type, flags);
 }
 
-// Makes a task and fills in the head of its request.
+// Makes a task and fills in the head of its request (REQUEST_..). `body_size` counts the head. E_OUTOFMEMORY without memory.
 // @retail 0x3a9e99
 HRESULT c_client::message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_head **body, void **reply)
 {
@@ -60,7 +77,7 @@ HRESULT c_client::message_task_new_request(void *internal, dword type, dword bod
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = type;
-		(*body)->size = body_size - 0x20;
+		(*body)->size = body_size - MESSAGE_HEAD;
 		(*body)->sequence = sequence++;
 		network_poll_logon((*body)->address, 0);
 	}

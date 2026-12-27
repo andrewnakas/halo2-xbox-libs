@@ -1,9 +1,10 @@
-// Online library: writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+// Online library: writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times. kerberos_write.cpp calls these
+// functions. A structure is written by asn1_begin_structure, the functions for its members, and asn1_end_structure.
+// Each function writes at the place where the encoder stands and returns 1, or 0 if there is no room; the error then stands in the encoder.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-// rules of coding
-#define RULES_CER    0x200                    // structures have no length, two zeros end them
+#define LENGTH_OPEN  0x80                     // stands for the length with the CER rules: two zeros end the structure
 
 #define PART_SIZE  1000                       // a longer string is written in parts
 
@@ -13,7 +14,7 @@ extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigne
 // @retail 0x3cb7fb
 long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 {
-	dword kind = (tag >> 24) & 0xe0;
+	dword kind = (tag >> 24) & (TAG_BYTE_CLASS | TAG_BYTE_CONSTRUCTED);
 	dword number = tag & 0x1fffffff;
 	dword bytes = asn1_count_bytes(number, g_asn1_tag_limits, 5);
 	if (asn1_encoder_reserve(encoder, bytes))
@@ -64,6 +65,7 @@ long __stdcall asn1_write_length(s_encoder *encoder, dword length)
 	return 0;
 }
 
+// Writes a truth value: 0xff or 0.
 // @retail 0x3cb903
 long __stdcall asn1_write_bool(s_encoder *encoder, dword tag, byte value)
 {
@@ -76,7 +78,8 @@ long __stdcall asn1_write_bool(s_encoder *encoder, dword tag, byte value)
 	return 0;
 }
 
-// Writes a number without a sign in as few bytes as possible.
+// Writes a number without a sign in as few bytes as possible; if the top bit of the first one is set, a zero byte goes in front, else it
+// would be read as a number below 0.
 // @retail 0x3cb944
 long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 {
@@ -109,7 +112,8 @@ long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 	return 0;
 }
 
-// Writes the tag of a structure and leaves one byte for its length. With the CER rules the length stays open.
+// Writes the tag of a structure and leaves one byte for its length; `mark` gets its place in the buffer, for asn1_end_structure. With the
+// CER rules the length stays open.
 // @retail 0x3cbb3d
 long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
 {
@@ -122,7 +126,7 @@ long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
 		}
 		else
 		{
-			*encoder->at = 0x80;
+			*encoder->at = LENGTH_OPEN;
 			encoder->at++;
 			*mark = 0;
 		}
@@ -177,7 +181,7 @@ long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, con
 	return 0;
 }
 
-// Writes a string of bytes or characters; one of more than 1000 bytes in parts.
+// Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are.
 // @retail 0x3cbdf9
 long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
 {
@@ -213,7 +217,7 @@ long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length
 	return 0;
 }
 
-// Writes a bit string: the number of unused bits, then the bytes with those bits cleared.
+// Writes a bit string of `length` bits: the number of unused bits in the last byte, then the bytes with those bits cleared.
 // @retail 0x3cbec4
 long __stdcall asn1_write_bits(s_encoder *encoder, dword tag, dword length, const void *data)
 {
@@ -232,7 +236,7 @@ long __stdcall asn1_write_bits(s_encoder *encoder, dword tag, dword length, cons
 	return 0;
 }
 
-// Writes a time.
+// Writes a time as a text.
 // @retail 0x3cbf40
 long __stdcall asn1_write_time(s_encoder *encoder, dword tag, const s_asn1_time *value)
 {

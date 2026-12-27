@@ -1,9 +1,10 @@
-// Online library: feedback about other users.
+// Online library: feedback about other users. Begin with feedback_send, which makes a task and sends the message; feedback_run
+// waits for the answer. What was sent already is remembered for each player. What the numbers of the kinds mean does not show here.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #define FEEDBACK_HEAD 0x16                   // size of the message without its text
-#define FEEDBACK_ANSWER_SIZE 0x9c
+#define FEEDBACK_ANSWER_SIZE 0x9c            // room for the answer
 #define FEEDBACK_TAG 0x37                    // tags of the memory blocks
 #define FEEDBACK_TASK_TAG 0x8036
 #define SENT_USERS 20                        // are remembered for each user
@@ -22,20 +23,20 @@ struct s_feedback                 // the message
 #pragma pack(pop)
 
 #pragma pack(push, 4)
-struct s_feedback_text { const wchar *text; };
+struct s_feedback_text { const wchar *text; };   // 0 = without a text
 
 struct s_feedback_task            // 0x18 bytes
 {
 	HRESULT (c_client::*run)(s_feedback_task *);
 	void (c_client::*cleanup)(s_feedback_task *);
 	void *event;                  // 0x8
-	s_web_request *request;       // 0xc
+	s_request *request;           // 0xc
 	dword status;                 // 0x10: HTTP status
 	s_feedback *body;             // 0x14
 };
 #pragma pack(pop)
 
-// Forgets about whom a player has sent feedback.
+// Forgets about whom a player has sent feedback. Always 0.
 // @retail 0x3b8c8c
 HRESULT c_client::feedback_forget_sent(long player)
 {
@@ -70,7 +71,8 @@ long c_client::feedback_note_sent(long player, s_user_id about, dword kind)
 	return 1;
 }
 
-// Run: waits for the web request.
+// Run: waits for the web request. 0 while it is under way, ONLINE_DONE at the end or if there was nothing to send. E_FAIL if there is
+// no answer or its status is not 200.
 // @retail 0x3b8d80
 HRESULT c_client::feedback_run(s_feedback_task *task)
 {
@@ -89,7 +91,7 @@ HRESULT c_client::feedback_run(s_feedback_task *task)
 			dword size = 0;
 			dword status = 0;
 			qword done, total;
-			result = web_request_get_results((s_request *)task->request, &data, &size, &done, &total, &status, 0);
+			result = web_request_get_results(task->request, &data, &size, &done, &total, &status, 0);
 			task->status = status;
 			if (data == 0 || status != HTTP_OK)
 				result = E_FAIL;
@@ -108,7 +110,7 @@ done:
 	return result;
 }
 
-// Clean-up of the task.
+// Clean-up of the task: gives up the request if it is still under way, and frees the message and the task.
 // @retail 0x3b8e19
 void c_client::feedback_end(s_feedback_task *task)
 {
@@ -122,7 +124,9 @@ void c_client::feedback_end(s_feedback_task *task)
 	memory_free(task, FEEDBACK_TASK_TAG);
 }
 
-// Makes the task with memory for its message.
+// Makes the task with memory for its message of `size` bytes, or without one if that is 0. E_OUTOFMEMORY without memory. If only that
+// for the message is missing the task is freed, but `*out` still points at it, and feedback_send closes it once more: a mistake of
+// the original.
 // @retail 0x3b8e55
 HRESULT c_client::feedback_make_task(s_feedback_task **out, dword size, void *event)
 {
@@ -161,8 +165,9 @@ done:
 	return result;
 }
 
-// Sends feedback about a user, with a text of up to 255 bytes. What was sent before is not sent again; the task is then
-// finished at once.
+// Sends feedback about a user, with a text of up to 255 bytes of UTF-8, or without one. What was sent before is not sent again; the
+// task is then finished at once. An error if there is no memory or if the request cannot be started; the feedback counts as sent
+// all the same.
 // @retail 0x3b8efe
 HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out)
 {
@@ -204,7 +209,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 			WideCharToMultiByte(CP_UTF8, 0, text->text, count, body->text, length, 0, 0);
 		}
 		dword reply_size = FEEDBACK_ANSWER_SIZE;
-		result = web_request_send(SERVICE_FEEDBACK, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, REQUEST_TIMEOUT, event, 0, (s_request **)&task->request);
+		result = web_request_send(SERVICE_FEEDBACK, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, REQUEST_TIMEOUT, event, 0, &task->request);
 	}
 	if (SUCCEEDED(result))
 	{

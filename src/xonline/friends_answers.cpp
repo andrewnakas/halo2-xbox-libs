@@ -1,4 +1,8 @@
 // Online library: what the title does with friends: join, remove, answer requests and invitations, take invitations back, get the list.
+// Each function but friends_message_removed is behind a public one of api.cpp (XOnlineFriends...) and stands for itself. The usual
+// order: make a message with friends_new_message, send it with friends_send_message without waiting for the answer, change the list in
+// memory, tell the title. friends_task must exist for that (FRIENDS_NOT_STARTED); it owns the message until the answer comes. An error
+// of the server is not reported here: the task gets it.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
@@ -8,8 +12,8 @@
 #define REQUEST_YES 1
 #define REQUEST_BLOCK 2                      // no, and never again
 
-// Keeps the invitation of a friend who plays another title in a file, for when that title is started. An error if he plays this
-// one.
+// Keeps the invitation of a friend who plays another title in a file, for when that title is started. FRIENDS_SAME_TITLE if he
+// plays this one, FRIENDS_NOT_STARTED if no friends task runs for the player; else what friends_save_invitation returns.
 // @retail 0x3b5b90
 HRESULT c_client::friends_join_game(long player, s_friend_entry *who)
 {
@@ -24,8 +28,8 @@ HRESULT c_client::friends_join_game(long player, s_friend_entry *who)
 	return FRIENDS_NOT_STARTED;
 }
 
-// Called for each message that comes or goes. When the invitation of a friend is removed his mark goes too, and the title is
-// told.
+// Listener of the messages, called for each one that comes or goes. When the invitation of a friend is removed his mark goes too,
+// and the title is told. Always 0: the details of a message are not wanted.
 // @retail 0x3b6554
 HRESULT c_client::friends_message_removed(void *, long player, long removed, s_message *message)
 {
@@ -51,7 +55,7 @@ HRESULT c_client::friends_message_removed(void *, long player, long removed, s_m
 	return 0;
 }
 
-// Copies the friends of a player for the title and returns how many there are.
+// Copies up to `count` friends of a player for the title and returns how many were copied; 0 also if no friends task runs.
 // @retail 0x3b65f8
 dword c_client::friends_get_latest(long player, dword count, s_friend *friends)
 {
@@ -61,7 +65,8 @@ dword c_client::friends_get_latest(long player, dword count, s_friend *friends)
 	return count;
 }
 
-// Tells the server that a friend is removed, and marks him in the list.
+// Tells the server that a friend is removed. In the list he only moves to the end, until the server confirms it. 1 if he is not in
+// the list of a player for whom a friends task runs, else an error if the message cannot be sent; nothing is changed then.
 // @retail 0x3b6d0e
 HRESULT c_client::friends_remove(long player, const s_user_id *who)
 {
@@ -79,12 +84,12 @@ HRESULT c_client::friends_remove(long player, const s_user_id *who)
 		result = 1;
 		goto done;
 	}
-	result = friends_new_message(PRESENCE_REMOVE_FRIEND, 0x30, &body);
+	result = friends_new_message(PRESENCE_REMOVE_FRIEND, REQUEST_ONE_TARGET, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = players[player].user_id;
 	body->target = who->id;
-	result = friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, friends_task, 0, 0);
+	result = friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 	if (FAILED(result))
 		goto done;
 	if (friends_task_exists(player))
@@ -98,8 +103,10 @@ done:
 	return result;
 }
 
-// Takes back the user's invitations to his present session: those to the friends given, or all of them if the count is 0.
-// Nothing is sent if none of them was invited.
+// Takes back the user's invitations to his present session: those to the friends given, or all of them if the count is 0. Nothing
+// is sent, and the result is 0, if none of them was invited or if `session` is not the session that he is in. To take back all of
+// them works also while no friends task runs for the player; the next one then clears the marks when it is started. With an error
+// the marks stay.
 // @retail 0x3b6e23
 HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword count, const s_friend *friends)
 {
@@ -144,10 +151,10 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 				}
 			}
 		}
-		result = friends_new_message(PRESENCE_WITHDRAW_INVITATIONS, count * 8 + 0x32, &body);
+		result = friends_new_message(PRESENCE_WITHDRAW_INVITATIONS, count * 8 + REQUEST_WITHDRAWAL, &body);
 		if (FAILED(result))
 			goto done;
-			body->user_id = players[player].user_id;
+		body->user_id = players[player].user_id;
 		body->session = session;
 		body->count = (word)count;
 		{
@@ -155,7 +162,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			for (i = 0; i < count; i++)
 				targets[i] = friends[i].id;
 		}
-		result = friends_send_message((s_message_head *)body, count * 8 + 0x32, ANSWER_ROOM, friends_task, 0, 0);
+		result = friends_send_message(body, count * 8 + REQUEST_WITHDRAWAL, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 		if (FAILED(result))
 			goto done;
 		if (friends_task_exists(player))
@@ -179,7 +186,10 @@ done:
 	return result;
 }
 
-// Answers a friend request: yes, no, or no and never again.
+// Answers a friend request: yes, no, or no and never again (REQUEST_..; another number is not caught, and the message is missing
+// then). If a friends task runs for the player the list is asked first: FRIENDS_NO_SUCH_USER if the user is not in it,
+// FRIENDS_OWN_REQUEST if it was the player who asked, 1 if there is no request. After a yes the entry changes only when the server
+// has confirmed it.
 // @retail 0x3b7003
 HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long answer)
 {
@@ -216,7 +226,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 	{
 	case REQUEST_NO:
 	case REQUEST_BLOCK:
-		size = 0x34;
+		size = REQUEST_REFUSAL;
 		result = friends_new_message(PRESENCE_REFUSE_FRIEND, size, &body);
 		if (FAILED(result))
 			goto done;
@@ -225,7 +235,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 		body->block = answer == REQUEST_BLOCK;
 		break;
 	case REQUEST_YES:
-		size = 0x30;
+		size = REQUEST_ONE_TARGET;
 		result = friends_new_message(PRESENCE_ACCEPT_FRIEND, size, &body);
 		if (FAILED(result))
 			goto done;
@@ -233,7 +243,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 		body->target = who->id;
 		break;
 	}
-	result = friends_send_message((s_message_head *)body, size, ANSWER_ROOM, friends_task, 0, 0);
+	result = friends_send_message(body, size, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 	if (FAILED(result))
 		goto done;
 	if (friends_task_exists(player))
@@ -252,8 +262,10 @@ done:
 	return result;
 }
 
-// Answers the invitation of a friend; the third answer removes the friend. With a yes to another title the invitation is kept
-// in a file, and the user's own invitations are forgotten.
+// Answers the invitation of a friend (INVITE_..); the third answer removes the friend. After a yes the user's own invitations are
+// forgotten, and if the friend plays another title the invitation is kept in a file for that title. FRIENDS_NO_SUCH_USER if the
+// friend is not in the list. Nothing is sent, and the result is 0, if there is no invitation or if the friend is in another session
+// than `who` says. If the file cannot be written the answer is not sent; its message is not freed then, as in the original.
 // @retail 0x3b71e4
 HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, long answer)
 {
@@ -272,12 +284,12 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 		}
 		if (answer == INVITE_REMOVE)
 		{
-			result = friends_new_message(PRESENCE_REMOVE_FRIEND, 0x30, &body);
+			result = friends_new_message(PRESENCE_REMOVE_FRIEND, REQUEST_ONE_TARGET, &body);
 			if (FAILED(result))
 				goto done;
 			body->user_id = players[player].user_id;
 			body->target = who->id;
-			result = friends_send_message((s_message_head *)body, 0x30, ANSWER_ROOM, friends_task, 0, 0);
+			result = friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 			if (FAILED(result))
 				goto done;
 			if (friends_task_exists(player))
@@ -291,13 +303,13 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 		else if (found->state & FRIEND_INVITED_US)
 		{
 			if (memcmp(&found->session, g_online_no_session, 8) == 0)
-				{
+			{
 				found->state &= ~FRIEND_INVITED_US;
 				result = 0;
 			}
 			else if (memcmp(&found->session, &who->session, 8) == 0)
 			{
-				result = friends_new_message(PRESENCE_ANSWER_INVITATION, 0x3a, &reply);
+				result = friends_new_message(PRESENCE_ANSWER_INVITATION, REQUEST_INVITE_ANSWER, &reply);
 				if (FAILED(result))
 					goto done;
 				reply->user_id = players[player].user_id;
@@ -323,7 +335,7 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 					players[player].flags |= PLAYER_FRIENDS_CHANGED;
 					function_2d61cb(players[player].task->event);
 				}
-				result = friends_send_message((s_message_head *)reply, 0x3a, ANSWER_ROOM, friends_task, 0, 0);
+				result = friends_send_message(reply, REQUEST_INVITE_ANSWER, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
 			}
 			else
 				result = 0;

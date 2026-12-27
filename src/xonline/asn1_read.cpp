@@ -1,20 +1,23 @@
-// Online library: reading ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+// Online library: reading ASN.1 values: tags, lengths, structures, numbers, strings, bits and times. kerberos_read.cpp calls these
+// functions. A structure is read by asn1_open_structure, the functions for its members, and asn1_close_structure.
+// Unless a sentence says otherwise a function goes on behind what it has read and returns 1, or 0 after an error, which then stands in the
+// decoder: ASN1_ERR_EOD if the data end too early, ASN1_ERR_BADTAG for another tag, ASN1_ERR_CORRUPT, ASN1_ERR_LARGE or ASN1_ERR_MEMORY.
+// `tag` is the one that must come. "Constructed" values are made up of parts with tags of their own; an open length is not told, and two
+// zeros end the contents.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-// tags: the class in the top bits, the number in the low ones
-#define TAG_BYTE_CONSTRUCTED 0x20             // the same bit in the first byte of a tag
+#define NUMBER_FULL   0xe0000000              // of a tag's number: 7 more bits would push these out
+#define LENGTH_OPEN   0x80                    // first byte of a length; below it is the length itself, above it says how many bytes follow
+#define LENGTH_LARGEST 0x84
 
 #define PART_DEPTH 2                          // a string and its parts, but no parts of parts
-#define TOO_DEEP   (-1)
+#define TOO_DEEP   (-1)                       // result of asn1_read_bytes_at_depth
 
 extern const dword g_asn1_sign_extension[4];                                // sign extension of numbers of 1 to 4 bytes
 
-long __stdcall asn1_open_contents(s_decoder *decoder, dword length, long open, s_decoder **inner, byte **end);
-long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed);
-long __stdcall asn1_read_length(s_decoder *decoder, dword *length, long *open);
-long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth);
-
+// the body of asn1_read_bytes_at_depth. A value in one piece is never copied. `in_place`: nothing at all is copied; of several parts only
+// the first one that is not empty is taken then, and closing fails if others follow
 __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
 {
 	long constructed, open;
@@ -73,8 +76,8 @@ __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, lon
 	}
 }
 
-// Begins to read contents. With a known length the same decoder goes on up to their end; without one a decoder of its own is
-// made, and the end is 0.
+// Begins to read contents. With a known length the same decoder goes on up to their end; with an open one a decoder of its own is
+// made, and the end is 0. `inner` gets the decoder to go on with.
 // @retail 0x3caa5e
 long __stdcall asn1_open_contents(s_decoder *decoder, dword length, long open, s_decoder **inner, byte **end)
 {
@@ -93,16 +96,16 @@ long __stdcall asn1_open_contents(s_decoder *decoder, dword length, long open, s
 	return 0;
 }
 
-// Reads a tag, which must be the expected one. If asked, it says whether the contents are made up of parts, instead of
-// comparing that.
+// Reads a tag, which must be `tag`. If `constructed` is not 0 it gets whether the contents are made up of parts; else that must be as in
+// `tag`, too.
 // @retail 0x3caacd
 long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 {
 	if (asn1_has_bytes(decoder, 1))
 	{
 		dword value = *decoder->at;
-		dword kind = value & 0xe0;
-		dword number = value & 0x1f;
+		dword kind = value & (TAG_BYTE_CLASS | TAG_BYTE_CONSTRUCTED);
+		dword number = value & TAG_BYTE_NUMBER;
 		decoder->at++;
 		if (number == TAG_BYTE_LONG)
 		{
@@ -114,7 +117,7 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 					return 0;
 				next = *decoder->at;
 				decoder->at++;
-				if (number & 0xe0000000)
+				if (number & NUMBER_FULL)
 				{
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
@@ -134,7 +137,8 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 	return 0;
 }
 
-// Reads a length and checks that so many bytes are there. An open length is an error if the caller does not allow it.
+// Reads a length and checks that so many bytes are there. `open` gets whether the length is open; if it is 0 the caller does not allow
+// that, and it is an error.
 // @retail 0x3cab5f
 long __stdcall asn1_read_length(s_decoder *decoder, dword *length, long *open)
 {
@@ -144,18 +148,18 @@ long __stdcall asn1_read_length(s_decoder *decoder, dword *length, long *open)
 	{
 		dword first = *decoder->at;
 		decoder->at++;
-		if (first < 0x80)
+		if (first < LENGTH_OPEN)
 			*length = first;
-		else if (first == 0x80)
+		else if (first == LENGTH_OPEN)
 		{
 			*length = 0;
 			if (open == 0)
 				goto failed;
 			*open = 1;
 		}
-		else if (first <= 0x84)
+		else if (first <= LENGTH_LARGEST)
 		{
-			dword bytes = first - 0x80;
+			dword bytes = first - LENGTH_OPEN;
 			if (!asn1_has_bytes(decoder, bytes))
 				return 0;
 			dword value = 0;
@@ -187,7 +191,8 @@ failed:
 	return 0;
 }
 
-// Reads the tag and length of a structure and begins its contents.
+// Reads the tag and length of a structure and begins its contents. `inner` gets the decoder for the members, `end` where they end, 0 with
+// an open length; both are for asn1_close_structure.
 // @retail 0x3cac38
 long __stdcall asn1_open_structure(s_decoder *decoder, dword tag, s_decoder **inner, byte **end)
 {
@@ -207,7 +212,8 @@ long __stdcall asn1_open_structure(s_decoder *decoder, dword tag, s_decoder **in
 	return 0;
 }
 
-// The next tag, without reading it, so that a missing member can be noticed. 0 at the end of the data.
+// The next tag, without reading it, so that a missing member can be noticed. The tag and the result are 0 at the end of the data; that sets
+// no error. The bit for constructed values is left out.
 // @retail 0x3caca7
 long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 {
@@ -216,8 +222,8 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 	byte *next = start + 1;
 	if (next <= decoder->buffer + decoder->size)
 	{
-		dword kind = *start & 0xc0;
-		dword number = *start & 0x1f;
+		dword kind = *start & TAG_BYTE_CLASS;
+		dword number = *start & TAG_BYTE_NUMBER;
 		decoder->at = next;
 		if (number == TAG_BYTE_LONG)
 		{
@@ -230,7 +236,7 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 					return 0;
 				value = *decoder->at;
 				decoder->at = next;
-				if (number & 0xe0000000)
+				if (number & NUMBER_FULL)
 				{
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
@@ -245,7 +251,7 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 	return 0;
 }
 
-// Reads a number without a sign of up to 32 bits.
+// Reads a number without a sign of up to 32 bits; it may have a zero byte in front.
 // @retail 0x3cad32
 long __stdcall asn1_read_unsigned(s_decoder *decoder, dword tag, dword *value)
 {
@@ -325,7 +331,7 @@ long __stdcall asn1_close_structure(s_decoder *decoder, s_decoder *inner, byte *
 	return 0;
 }
 
-// True if a structure has more in it.
+// True if a structure has more in it. If its length is open and the data are over, 0 with the error ASN1_ERR_EOD.
 // @retail 0x3caeae
 long __stdcall asn1_has_more(s_decoder *decoder, byte *end)
 {
@@ -339,7 +345,9 @@ long __stdcall asn1_has_more(s_decoder *decoder, byte *end)
 	return 0;
 }
 
-// Reads a bit string, also one in parts, as a copy or as a pointer into the message.
+// Reads a bit string, also one in parts, as a copy or, with `in_place`, as a pointer into the message; of several parts only the first one
+// that is not empty is taken then, as for byte strings. The length is in bits. The first byte of the contents says how many bits of the
+// last one do not count.
 // @retail 0x3cb298
 long __stdcall asn1_read_bit_string(s_decoder *decoder, dword tag, s_bits *value, long in_place)
 {
@@ -426,7 +434,7 @@ long __stdcall asn1_read_bits(s_decoder *decoder, dword tag, s_bits *value)
 	return asn1_read_bit_string(decoder, tag, value, 0);
 }
 
-// Reads bytes as a copy with a zero behind them; they may come in parts.
+// Reads bytes as a copy with a zero behind them, which the length does not count; they may come in parts. Without any the pointer is 0.
 // @retail 0x3cb495
 long __stdcall asn1_read_text(s_decoder *decoder, dword tag, s_bytes *value)
 {
@@ -515,7 +523,7 @@ long __stdcall asn1_read_int(s_decoder *decoder, dword tag, long *value)
 	return 0;
 }
 
-// Reads a string that ends with a zero; it may come in parts.
+// Reads a string as a copy with a zero behind it; it may come in parts.
 // @retail 0x3cb698
 long __stdcall asn1_read_string(s_decoder *decoder, dword tag, char **value)
 {
@@ -559,8 +567,8 @@ long __stdcall asn1_read_string(s_decoder *decoder, dword tag, char **value)
 	return 0;
 }
 
-// Reads a byte string. One in one piece stays in the message, parts are put together in new memory; parts of parts are an error
-// (-1).
+// Reads a byte string. One in one piece stays in the message, parts are put together in new memory. `depth`: how deep parts may stand in
+// each other; if they are deeper the result is TOO_DEEP.
 // @retail 0x3cb9cd
 long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
 {
@@ -582,14 +590,14 @@ long __stdcall asn1_read_byte_string(s_decoder *decoder, dword tag, s_bytes *val
 	return result;
 }
 
-// Reads a byte string and puts its parts together.
+// Reads a byte string: gives a pointer into the message, or new memory if it comes in parts.
 // @retail 0x3cbb27
 long __stdcall asn1_read_bytes(s_decoder *decoder, dword tag, s_bytes *value)
 {
 	return asn1_read_byte_string(decoder, tag, value, 0);
 }
 
-// Reads a time.
+// Reads a time, which stands as a text in the message.
 // @retail 0x3cbd6c
 long __stdcall asn1_read_time(s_decoder *decoder, dword tag, s_asn1_time *value)
 {

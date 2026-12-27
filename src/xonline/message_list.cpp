@@ -1,5 +1,7 @@
 // Online library: the list of messages of a user: listeners, checks of what the server sends, new and removed messages; the public
-// entries for attributes.
+// entries for attributes. message_server.cpp works with it: messages_add puts a new message into the list, messages_details_step waits
+// for the attributes of one, messages_tell_removed says that one is gone. A listener (messages_add_listener) hears of all that; the
+// lists of friends and of watched players are listeners.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
@@ -11,9 +13,7 @@
 #define ID_TEXT                      0xc4
 #define ID_LANGUAGE                  0xc5
 #define ID_FIRST_OF_TYPE             0x81       // of an invitation the session
-#define KEY_FILE                     0x9c1
-
-#define REPLY_DETAILS                0x68
+#define KEY_FILE                     0x9c1      // ATTRIBUTE_FILE and ID_FILE
 
 extern long g_online_messages_of_other_titles, g_online_messages_of_unknown_types;
 
@@ -26,7 +26,8 @@ void c_client::messages_get_list(long user, s_message **messages, dword *count)
 	*count = list->count;
 }
 
-// Adds a listener and shows it all messages that are there. Those whose details it wants are marked.
+// Adds a listener for a user, or for all users if `user` is -1, and shows it all messages that are there. Those whose details it wants
+// are marked, and messages_step asks for them. If there are 8 already nothing happens, and the caller does not learn it.
 // @retail 0x3a8ec9
 void c_client::messages_add_listener(message_listener on_message, details_listener on_details, dword user, void *object)
 {
@@ -66,6 +67,7 @@ void c_client::messages_add_listener(message_listener on_message, details_listen
 	}
 }
 
+// Removes the listener with exactly these four values.
 // @retail 0x3a8fac
 void c_client::messages_remove_listener(message_listener on_message, details_listener on_details, dword user, void *object)
 {
@@ -82,7 +84,8 @@ void c_client::messages_remove_listener(message_listener on_message, details_lis
 	}
 }
 
-// True if a message of another title is to be shown. Friend requests always are.
+// True if a message of another title is to be shown (WANTED_.. says why it may be). Friend requests always are, invitations to a game
+// with WANTED_BY_ANY_TITLE.
 // @retail 0x3a924f
 long c_client::messages_is_wanted(byte type, dword flags)
 {
@@ -112,7 +115,8 @@ long c_client::messages_is_wanted(byte type, dword flags)
 	return g_online_messages_of_other_titles;
 }
 
-// Checks number, flags, context and size of a message from the server.
+// True if number, flags, context and size of a message from the server can be right. Clears MESSAGE_DETAILS_WANTED in it, which is only
+// for the library.
 // @retail 0x3a9881
 long c_client::messages_is_valid(s_message *message)
 {
@@ -138,13 +142,13 @@ long c_client::messages_is_valid(s_message *message)
 			return 0;
 		break;
 	}
-	if (message->size != 0 && (message->size < 4 || message->size > 0x1000))
+	if (message->size != 0 && (message->size < ATTRIBUTES_HEAD || message->size > MOST_DETAILS))
 		return 0;
 	return 1;
 }
 
-// Checks the attributes of a message from the server: places, sizes, types, and whether those are there that its flags and type
-// ask for. Adds up the sizes of the files.
+// True if the attributes of a message from the server can be right: places, sizes, types, and whether exactly those with a fixed
+// meaning are there that its flags and type ask for. `size` is how many bytes have come. Adds up the sizes of the files in `*total`.
 // @retail 0x3a98e8
 long c_client::messages_are_details_valid(dword size, s_attributes *attributes, s_message *message, qword *total)
 {
@@ -159,10 +163,10 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 		return 0;
 	if (size > message->size)
 		size = message->size;
-	dword left = size - 4;
+	dword left = size - ATTRIBUTES_HEAD;   // from here on only for the data behind the list
 	if (left < attributes->count * sizeof(s_message_attribute))
 		return 0;
-	if (attributes->used != message->size - 4 - attributes->count * sizeof(s_message_attribute))
+	if (attributes->used != message->size - ATTRIBUTES_HEAD - attributes->count * sizeof(s_message_attribute))
 		return 0;
 	*total = 0;
 	left -= attributes->count * sizeof(s_message_attribute);
@@ -190,7 +194,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 			if (attribute->offset + 2 > left)
 				return 0;
 			byte *text = data + attribute->offset;
-			word text_length = *(word *)text;
+			word text_length = *(word *)text;   // with the 0 at its end; the text follows this word
 			if (text_length == 0)
 				return 0;
 			if (text_length + attribute->offset + 2 > left)
@@ -216,17 +220,17 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 		}
 		case ATTRIBUTE_FILE:
 		{
-			if (attribute->offset + 0xc > left)
+			if (attribute->offset + sizeof(s_attached_file) > left)
 				return 0;
 			s_named_file *info = (s_named_file *)(data + attribute->offset);
 			if (info->size == 0)
 				return 0;
 			if (info->name_length <= 1)
 				return 0;
-			if (info->name_length + attribute->offset + 0xc > left)
+			if (info->name_length + attribute->offset + sizeof(s_attached_file) > left)
 				return 0;
 			const char *name = info->name;
-			dword j;
+			dword j;                               // the first 0 has to be the last byte
 			for (j = 0; j < info->name_length - 1; j++)
 				if (name[j] == 0)
 					break;
@@ -335,8 +339,8 @@ void c_client::messages_tell_removed(long user, s_message *message)
 	}
 }
 
-// Takes over the flags of a message whose details have come. The listeners are told if one of them has waited or if the library
-// asked by itself.
+// Takes over the flags of a message whose details have come. The listeners are told, and the title gets a notice, if one of them has
+// waited or if the library asked by itself. Nothing happens if the message is no longer in the list.
 // @retail 0x3a9c9f
 void c_client::messages_details_arrived(long user, s_message *message, s_message_task *task)
 {
@@ -406,7 +410,7 @@ HRESULT __stdcall XOnlineMessageSetProperty(s_draft *draft, word key, dword size
 	return g_online_client->messages_draft_set(draft, key, size, value, flags);
 }
 
-// Frees the list of a user with all of its tasks.
+// Frees the list of a user with all of its tasks; requests that are under way or wait are given up.
 // @retail 0x3a9dd2
 void c_client::messages_free_list(long user, s_message_list *list)
 {
@@ -427,10 +431,12 @@ void c_client::messages_free_list(long user, s_message_list *list)
 		network_remove_notice_event(user, list->event_number);
 		list->event_number = 0;
 	}
-	memory_free(list, 0x8092);
+	memory_free(list, MESSAGE_LIST_TAG);
 }
 
-// Waits for a message with its attributes, checks them and passes them on.
+// Waits for a message with its attributes, checks them and passes them on. The attributes stay in the task, where
+// messages_get_attribute reads them. 0 while it waits, then ONLINE_DONE or an error at each call: ONLINE_BAD_REPLY if the answer is
+// missing or wrong, or what the server says.
 // @retail 0x3a9f0c
 HRESULT c_client::messages_details_step(s_message_task *task)
 {
@@ -438,7 +444,7 @@ HRESULT c_client::messages_details_step(s_message_task *task)
 	s_message_reply *data;
 	dword size;
 	dword status;
-	qword end, start;
+	qword total, received;
 	switch (task->state)
 	{
 	case TASK_SENT:
@@ -448,11 +454,11 @@ HRESULT c_client::messages_details_step(s_message_task *task)
 				goto done;
 			if (FAILED(result))
 				goto finished;
-			result = web_request_get_results(&task->request, (byte **)(byte **)&data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 			if (FAILED(result))
 				goto finished;
 			s_message_reply *reply;
-			if (data == 0 || status != HTTP_OK || size < 0x58)
+			if (data == 0 || status != HTTP_OK || size < ONE_REPLY_HEAD)
 			{
 				result = ONLINE_BAD_REPLY;
 				goto finished;
@@ -474,7 +480,7 @@ HRESULT c_client::messages_details_step(s_message_task *task)
 			}
 			if (reply->message.size > 0)
 			{
-				if (!messages_are_details_valid(size - 0x58, &reply->attributes, message, &task->total_size))
+				if (!messages_are_details_valid(size - ONE_REPLY_HEAD, &reply->attributes, message, &task->total_size))
 				{
 					result = ONLINE_BAD_REPLY;
 					goto finished;
@@ -499,8 +505,9 @@ done:
 	return result;
 }
 
-// Puts a new message in front of the list, which holds 125; of a message that is known already only the flags are taken. True
-// if a listener wants the details.
+// Puts a new message in front of the list, which holds 125: if it is full the last one goes. Of a message that is known already only
+// the flags are taken, and one whose life has ended is ignored. Messages in the list that are over leave it on the way. The listeners
+// are told what goes and what comes. True if one of them wants the details; if not, the title gets its notice now.
 // @retail 0x3aa003
 long c_client::messages_add(long user, s_message *message)
 {
@@ -521,7 +528,7 @@ long c_client::messages_add(long user, s_message *message)
 		{
 			if (messages_is_for_us(entry, &listed))
 				messages_tell_removed(user, entry);
-			memcpy(entry, entry + 1, left * sizeof(s_message));
+			memcpy(entry, entry + 1, left * sizeof(s_message));   // the two overlap, as in the original
 			list->count--;
 		}
 		else
@@ -536,9 +543,9 @@ long c_client::messages_add(long user, s_message *message)
 	}
 	if (list->count == MOST_MESSAGES)
 	{
-		list->count = 124;
-		if (messages_is_for_us(&list->messages[124], &listed))
-			messages_tell_removed(user, &list->messages[124]);
+		list->count = MOST_MESSAGES - 1;
+		if (messages_is_for_us(&list->messages[MOST_MESSAGES - 1], &listed))
+			messages_tell_removed(user, &list->messages[MOST_MESSAGES - 1]);
 	}
 	memmove(first + 1, first, list->count * sizeof(s_message));
 	*first = *message;

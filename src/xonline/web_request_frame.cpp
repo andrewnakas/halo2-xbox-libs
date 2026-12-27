@@ -1,18 +1,23 @@
-// Online library: web requests: how often a method may be called, the steps with their time-out, connecting, the end.
+// Online library: what all web requests share: how often a method may be called, the steps with their time-out, connecting, the end.
+// web_request.cpp (the usual request) and web_download.cpp (downloads) start here; web_request_run_steps is what both call again and again,
+// web_request_shut_down ends a request. The text of requests and answers is in web_request_head.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #pragma intrinsic(_byteswap_ushort)
 
-// Flags of a method: what happens to a call that comes too early
+// s_method.flags: what happens to a call that comes too early. Without any of them it goes on at once
 #define LIMIT_ADD 1                    // it waits, behind the wait of the last one
-#define LIMIT_REFUSE 2
+#define LIMIT_REFUSE 2                 // it fails
 #define LIMIT_REPLACE 4                // it waits, and the last one is given up
+
+#define CALLS_KEPT 8                   // of each method: the ring s_method.calls
 
 // Sockets
 #define SOCK_STREAM 1
 
-// Notes a call of a method and says how long it has to wait. If the last call was too short a time ago, this one waits, is
-// refused, or takes the place of the last one, as the flags of the method say.
+// Notes a call of a method and says in *delay how many ms it has to wait. If the last call was too short a time ago, this one waits, is
+// refused (ONLINE_TOO_OFTEN), or takes the place of the last one, as the flags of the method say. *number is the number of the call for
+// web_request_end_call. A service or method without a limit is not noted: delay and number are 0. `size` is not used.
 // @retail 0x3c164b
 HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_request *request, qword size, dword *delay, dword *number)
 {
@@ -22,13 +27,13 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 	if (service != 0 && service != NO_SERVICE && method < g_online_service_methods[service]->count)
 	{
 		s_method *m = &g_online_service_methods[service]->methods[method];
-		dword slot = m->count & 7;
+		dword slot = m->count & (CALLS_KEPT - 1);
 		dword now = function_3314b0();
 		if (m->count > 0)
 		{
 			if (m->delay > 0)
 			{
-				s_call *call = &m->calls[(slot - 1) & 7];
+				s_call *call = &m->calls[(slot - 1) & (CALLS_KEPT - 1)];
 				long left = call->time + m->delay;
 				if (m->flags & LIMIT_ADD)
 					left += call->delay;
@@ -40,7 +45,7 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 					result = ONLINE_TOO_OFTEN;
 					if (!(m->flags & LIMIT_ADD))
 						goto done;
-					wait = left;
+					wait = left;               // with both flags it fails, but is noted
 				}
 				else if (m->flags & LIMIT_REPLACE)
 				{
@@ -57,7 +62,7 @@ HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_requ
 			}
 		}
 		else
-			request = 0;
+			request = 0;               // the first call is noted without its request: no later one can take its place
 store:
 		count = m->count++;
 		s_call *call = &m->calls[slot];
@@ -72,7 +77,7 @@ done:
 }
 
 // A call is over: a later one need not stop it any more. Only for the last 8 calls, and never for the first one, which has the
-// number 0.
+// number 0. `request` and `started` (whether it has got as far as the connection) are not used.
 // @retail 0x3c1756
 void c_client::web_request_end_call(dword service, dword method, dword number, s_web_request *request, long started)
 {
@@ -81,14 +86,14 @@ void c_client::web_request_end_call(dword service, dword method, dword number, s
 	if (method >= g_online_service_methods[service]->count)
 		return;
 	s_method *m = &g_online_service_methods[service]->methods[method];
-	if (number != 0 && (m->count <= 8 || m->count - number <= 8))
+	if (number != 0 && (m->count <= CALLS_KEPT || m->count - number <= CALLS_KEPT))
 	{
-		function_3314b0();
-		m->calls[number & 7].request = 0;
+		function_3314b0();             // the result is not used, as in the original
+		m->calls[number & (CALLS_KEPT - 1)].request = 0;
 	}
 }
 
-// Makes an event for the request if it has none.
+// Makes an event for the request if it has none, and hands it out if `event` is not 0. Returns 0 or the error of the system.
 // @retail 0x3c1d7f
 HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 {
@@ -104,8 +109,11 @@ HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 	return 0;
 }
 
-// Does the step for the state of a request, looks at the time-out, and at the end sets the result. Unless a transfer has just
-// begun it sets the event, so that the next step follows at once.
+// Does the step for the state of a request, looks at the time-out, and at the end sets the result. `steps` has one function for each
+// state below `count`; `count` itself is the state of a request that is over. Unless a transfer has just begun it sets the event, so
+// that the next step follows at once. Returns what the step returns, mostly 0. At the end it is the result of the request: its own error,
+// what the server said in X-Err, or ONLINE_DONE. A request that a later one has replaced returns ONLINE_REPLACED, one that has been in the
+// same state for longer than request->timeout ms E_TIMEOUT, and one with a state that does not exist E_NOTIMPL.
 // @retail 0x3c1dd5
 HRESULT c_client::web_request_run_steps(s_web_request *request, const request_step *steps, dword count)
 {
@@ -160,7 +168,7 @@ done:
 	return result;
 }
 
-// The address in the form of the socket functions.
+// The address in the form of the socket functions. Always 0.
 // @retail 0x3c1ec3
 HRESULT c_client::web_request_get_address(const s_service_address *address, s_socket_address *out)
 {
@@ -171,12 +179,13 @@ HRESULT c_client::web_request_get_address(const s_service_address *address, s_so
 	return 0;
 }
 
-// Makes a socket and starts to connect to the server.
+// Makes a socket and starts to connect to the server; request->connection is then the task that connects. Returns 0 or the error of the
+// sockets.
 // @retail 0x3c1ef3
 HRESULT c_client::web_request_connect(s_web_request *request)
 {
 	s_socket_address address;
-	s_socket_transfer *receive = &request->receive;
+	s_socket_transfer *connection = &request->connection;
 	HRESULT result = web_request_get_address(&request->address, &address);
 	if (FAILED(result))
 		return result;
@@ -184,26 +193,27 @@ HRESULT c_client::web_request_connect(s_web_request *request)
 	if (socket == INVALID_SOCKET)
 		return HRESULT_FROM_WIN32(GetLastError());
 	if (request->flags & REQUEST_SOCKET_OPTION)
-		setsockopt(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
-	socket_connect_init(socket, request->event, receive);
-	return socket_connect_start(&address, receive);
+		setsockopt(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);    // the client itself is the value
+	socket_connect_init(socket, request->event, connection);
+	return socket_connect_start(&address, connection);
 }
 
-// Closes socket, file and event of a request and tells its user.
+// Closes socket, file and event of a request, takes it out of the table of limits and calls the callback for the end. May be called more
+// than once: what is closed is marked, but the callback runs each time.
 // @retail 0x3c1f83
 void c_client::web_request_shut_down(s_web_request *request)
 {
 	network_set_timer(&request->timer, 0, NEVER);
-	long *socket = &request->receive.socket;
+	long *socket = &request->connection.socket;
 	if (*socket != INVALID_SOCKET && *socket != 0)
 	{
 		closesocket(*socket);
 		*socket = INVALID_SOCKET;
 	}
-	if (request->transfer.file != (void *)-1 && request->transfer.file != 0 && !(request->flags & REQUEST_KEEPS_FILE))
+	if (request->transfer.file != INVALID_HANDLE && request->transfer.file != 0 && !(request->flags & REQUEST_KEEPS_FILE))
 	{
 		CloseHandle(request->transfer.file);
-		request->transfer.file = (void *)-1;
+		request->transfer.file = INVALID_HANDLE;
 	}
 	if (request->flags & REQUEST_IS_DOWNLOAD)
 	{
@@ -212,7 +222,7 @@ void c_client::web_request_shut_down(s_web_request *request)
 			web_request_forget_call(request);
 			request->flags &= ~REQUEST_COUNTED;
 		}
-		if (request->stream.block != 0)
+		if (request->download.close != 0)
 			(this->*request->download.close)(request);
 	}
 	else
@@ -233,7 +243,7 @@ void c_client::web_request_shut_down(s_web_request *request)
 	}
 }
 
-// Clean-up of a request: closes and frees it.
+// Clean-up of a request or download: shuts it down and frees it.
 // @retail 0x3c2032
 void c_client::web_request_free(s_web_request *request)
 {

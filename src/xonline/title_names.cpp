@@ -1,7 +1,16 @@
-// Online library: names of titles: a small cache, filled from a file or by the message server. At the end small questions about
-// messages and titles.
+// Online library: names of titles, as for a list of friends that says what each one plays. Begin with title_names_start: it makes a task, and
+// with the first one the cache c_title_names. title_name_get then gives a name at once, or an empty text and notes that it is wanted. The
+// task (run_names_task) looks for all that is wanted in the cache file, asks the service for texts for the rest, and returns ONLINE_NEWS
+// when there is a new name, so that the title asks again. Several tasks may wait; only one of them, `current`, does the work.
+// At the end stand small questions about messages and titles.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+
+#define MOST_REQUESTED 4                     // names in one request
+#define MOST_FAILURES 2                      // then the server is not asked again
+#define MOST_NAME 0x27                       // characters that are taken from an answer
+#define TITLE_NAMES_VERSION 1                // of the request
+#define NOTIFICATION_METHOD 2                // of all messages to the notification server
 
 // tags of the memory blocks
 #define TITLE_NAMES_TAG 0x802b
@@ -15,10 +24,11 @@
 #define TITLE_NAMES_WAIT_ANSWER 4
 #define TITLE_NAMES_TAKE 5                   // takes one name after the other from the answer
 #define TITLE_NAMES_CLOSE 6
-#define TITLE_NAMES_IDLE 7
-#define TITLE_NAMES_FILE 7                   // number of the file with the names
+#define TITLE_NAMES_IDLE 7                   // waits until a name is wanted
 
-// Empties the cache of names.
+#define TITLE_NAMES_FILE 7                   // kind of the cache file with the names
+
+// Fills in a new cache without names. Returns the cache.
 // @retail 0x3b3bb9
 c_title_names *c_title_names::init_names(c_client *client_, dword title_id_)
 {
@@ -43,7 +53,7 @@ c_title_names *c_title_names::init_names(c_client *client_, dword title_id_)
 	return this;
 }
 
-// Lets the first task do the work if none does, and wakes it.
+// Lets the first task do the work if none does, and sets the event of the one that works.
 // @retail 0x3b3c31
 void c_title_names::next_names_task()
 {
@@ -56,8 +66,10 @@ void c_title_names::next_names_task()
 		function_2d61cb(current->event);
 }
 
-// Makes room: removes one entry with its name. It looks for the entry of the running title from the end, and takes the newest
-// if there is none.
+// Makes room: removes one entry with its name: the last one of the running title, or the newest entry if there is none of it. E_UNEXPECTED if
+// there are no entries.
+// As in the original the search begins one place behind the last entry. If an entry of the running title has stood there before, it is
+// found, and the length of what is moved up becomes -1 entries.
 // @retail 0x3b3c57
 HRESULT c_title_names::drop_name()
 {
@@ -71,7 +83,7 @@ HRESULT c_title_names::drop_name()
 	wchar *name = items[i].name;
 	if (name != 0)
 	{
-		size = (wcslen(name) + 1) * 2;
+		size = (wcslen(name) + 1) * sizeof(wchar);
 		memmove(name, size + (byte *)name, names + used - (byte *)name - size);
 		for (dword j = 0; j < count; j++)
 			if (items[j].name > name)
@@ -85,8 +97,8 @@ HRESULT c_title_names::drop_name()
 	return 0;
 }
 
-// Takes a task out of the list. If it was at work its file and request are closed and the next one takes over. Returns 1 when
-// no task is left.
+// Takes a task out of the list. If it was at work its file and request are closed and the next one takes over. 1 when no task is left, else
+// 0; E_UNEXPECTED if the task is not in the list.
 // @retail 0x3b3d12
 HRESULT c_title_names::remove_names_task(s_title_names_task *task)
 {
@@ -127,11 +139,11 @@ HRESULT c_title_names::remove_names_task(s_title_names_task *task)
 	return first == 0;
 }
 
-// Puts an entry without a name in front; the task will look for the name.
+// Puts an entry without a name in front; the task will look for the name. If the cache is full another entry goes.
 // @retail 0x3b3db2
 HRESULT c_title_names::ask_for_name(dword title_id, word language)
 {
-	if (count >= 100)
+	if (count >= sizeof(items) / sizeof(items[0]))
 	{
 		HRESULT result = drop_name();
 		if (FAILED(result))
@@ -145,11 +157,12 @@ HRESULT c_title_names::ask_for_name(dword title_id, word language)
 	return 0;
 }
 
-// Stores the name of an entry. Returns 1 if there is no such entry.
+// Stores the name of an entry. 1 if there is no such entry, else 0. If the room for names is full, one entry goes first; whether the name fits
+// then is not checked, as in the original: an entry without a name gives no room.
 // @retail 0x3b3dfc
 HRESULT c_title_names::store_name(dword title_id, word language, const wchar *name)
 {
-	dword size = (wcslen(name) + 1) * 2;
+	dword size = (wcslen(name) + 1) * sizeof(wchar);
 	if (used + size > sizeof(names))
 	{
 		HRESULT result = drop_name();
@@ -181,8 +194,8 @@ void c_client::title_names_end(s_title_names_task *task)
 	memory_free(task, TITLE_NAMES_TASK_TAG);
 }
 
-// Copies the name of a title in a language. If it is not known the text is empty and the search for it begins; a name that is
-// asked for moves one place forward.
+// Copies the name of a title in a language; `size` is the room in characters. If it is not known the text is empty and the search for it
+// begins. Each question moves the entry one place forward, away from the end. 0, or the error of ask_for_name.
 // @retail 0x3b3ed6
 HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar *out)
 {
@@ -213,8 +226,9 @@ HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar
 	return result;
 }
 
-// Run: looks for the missing names in the file, asks the message server for the rest, four at a time, and keeps those in the
-// file. Tells when a new name has come.
+// Run: looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the
+// file. ONLINE_NEWS when a new name has come, else 0: the task never ends by itself, and an error is not returned, it only closes file
+// and request, and the next call begins again. After two failures of the server the names that are still missing become empty texts.
 // @retail 0x3b3f83
 HRESULT c_title_names::run_names_task(s_title_names_task *task)
 {
@@ -256,9 +270,9 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 					if (FAILED(result))
 						goto failed;
 					state = TITLE_NAMES_READ;
-					break;
+					break;                    // out of the loop, on to the next state
 				}
-				if (failures < 2)
+				if (failures < MOST_FAILURES)
 					missing = 1;
 				else
 					store_name(record.title_id, record.language, (const wchar *)L"");
@@ -266,7 +280,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		}
 		if (i >= count)
 		{
-			if (missing && failures < 2)
+			if (missing && failures < MOST_FAILURES)
 				state = TITLE_NAMES_ASK;
 			else
 			{
@@ -297,17 +311,17 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		dword limit = sizeof(answer_buffer);
 		request_body = (s_title_name_request *)request_buffer;
 		next_title_id = ((s_title_name_request *)request_buffer)->title_ids;
-		request_size = 6;
-		request_body->version = 1;
+		request_size = sizeof(s_title_name_request) - sizeof(request_body->title_ids);
+		request_body->version = TITLE_NAMES_VERSION;
 		request_body->count = 0;
 		request_body->language = 0;
 		for (dword i = 0; i < count; i++)
 		{
-			if (request_body->count >= 4)
+			if (request_body->count >= MOST_REQUESTED)
 				break;
 			if (items[i].name == 0 && (request_body->count == 0 || request_body->language == items[i].language))
 			{
-				request_size += 4;
+				request_size += sizeof(dword);
 				request_body->language = items[i].language;
 				request_body->count++;
 				*next_title_id = items[i].title_id;
@@ -320,7 +334,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			function_2d61cb(task->event);
 			break;
 		}
-		result = client->web_request_send(SERVICE_TEXTS, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, 60000, task->event, 1, &request);
+		result = client->web_request_send(SERVICE_TEXTS, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, LONG_TIMEOUT, task->event, 1, &request);
 		if (FAILED(result))
 		{
 			failures++;
@@ -351,30 +365,31 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		answer_position = 0;
 		client->task_close(request);
 		request = 0;
-		if (answer_size < 2 || *(word *)answer != request_body->count)
+		// the answer: how many names, then for each one its length and the text
+		if (answer_size < sizeof(word) || *(word *)answer != request_body->count)
 		{
 			failures++;
 			state = TITLE_NAMES_FIND;
 			function_2d61cb(task->event);
 			break;
 		}
-		answer_position += 2;
+		answer_position += sizeof(word);
 		state = TITLE_NAMES_TAKE;
 	}
 	case TITLE_NAMES_TAKE:
 		result = client->task_continue(file_task);
 		if (result != ONLINE_DONE)
 			break;
-		if (answer_size > answer_position && answer_size - answer_position >= 2)
+		if (answer_size > answer_position && answer_size - answer_position >= sizeof(word))
 		{
 			word *length = (word *)(answer + answer_position);
-			answer_position += 2;
+			answer_position += sizeof(word);
 			if (answer_size - answer_position >= *length && (byte *)next_title_id < (byte *)request_body + request_size)
 			{
 				memset(&record, 0, sizeof(record));
 				record.title_id = *next_title_id;
 				record.language = request_body->language;
-				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, 0x27)] = 0;
+				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, MOST_NAME)] = 0;
 				answer_position += *length;
 				next_title_id++;
 				result = store_name(record.title_id, record.language, record.name);
@@ -446,7 +461,8 @@ failed:
 	return 0;
 }
 
-// The name of a title, or an empty text as long as it is not known.
+// The name of a title, or an empty text as long as it is not known; `size` is the room in characters. Without a task for names nothing is
+// looked for.
 // @retail 0x3b45fc
 HRESULT c_client::title_name_get(dword title_id, word language, dword size, wchar *out)
 {
@@ -460,14 +476,14 @@ HRESULT c_client::title_name_get(dword title_id, word language, dword size, wcha
 	return result;
 }
 
-// Run of a task that looks for names.
+// Run of a task that looks for names: see run_names_task.
 // @retail 0x3b4630
 HRESULT c_client::title_names_run(s_title_names_task *task)
 {
 	return title_names->run_names_task(task);
 }
 
-// Starts a task that looks for the names of titles; the first one makes the cache.
+// Starts a task that looks for the names of titles; the first one makes the cache. E_OUTOFMEMORY.
 // @retail 0x3b463b
 HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 {
@@ -505,18 +521,19 @@ done:
 	return result;
 }
 
-// The same for messages to the notification server: always 2.
+// Which method of the service a message to the notification server belongs to: always the same. For the presence server see
+// online_presence_method; the limits of how often a method may be called need it.
 // @retail 0x3b4722
 dword __stdcall online_notification_method(dword)
 {
-	return 2;
+	return NOTIFICATION_METHOD;
 }
 
-// The same for a message to one of the two servers.
+// Which method a message to one of the two servers belongs to; `server` is PRESENCE_SERVER or NOTIFICATION_SERVER.
 // @retail 0x3b4728
 dword __stdcall online_friends_method(dword server, dword message)
 {
-	return server == 0 ? online_presence_method(message) : 2;
+	return server == PRESENCE_SERVER ? online_presence_method(message) : NOTIFICATION_METHOD;
 }
 
 // True if this is the running title.
