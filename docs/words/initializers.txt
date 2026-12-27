@@ -1,0 +1,1073 @@
+# Start-up and exit code of the game's file-scope objects and constants (3762e0..379c4a). The names of the globals are those of
+# halo2-decompiled where it has one; "ours" stands at the others. The sources are written with these names; the list was not applied.
+# --- functions
+3762e0 construct_unknown_object_1 | Registers the empty destructor above.
+3762f0 construct_shader_cache | The renderer's cache of vertex programs and streams.
+376300 construct_transparent_plane_table | The table of the planes that sort transparent geometry. Only its end is registered.
+376310 set_visibility_slot_byte_scale | Turns a visibility that is kept in a byte into a fraction.
+376330 set_octree_leaf_radius_1 | Copy 1 of half the edge of a leaf.
+376350 set_octree_leaf_scale_1 | Copy 1 of one over the edge of a leaf.
+376370 set_octree_leaf_diagonal_1 | Copy 1 of half the diagonal of a face.
+376390 set_octree_search_radius_1 | Copy 1 of the search radius.
+3763b0 set_view_default_horizontal_fov | Copy 1 of the default field of view. It is read where a view has no camera of its own.
+3763d0 set_minimum_fov_1 | Copy 1 of the smallest field of view.
+3763f0 set_maximum_fov_1 | Copy 1 of the largest field of view.
+376410 construct_unknown_object_2 | Registers the empty destructor above.
+376420 construct_unknown_object_3 | Registers the empty destructor above.
+376430 set_numbered_records | Gives four records the numbers 250 to 253. Nothing else in the executable uses them.
+376460 set_octree_leaf_radius_2 | Copy 2 of half the edge of a leaf.
+376480 set_octree_leaf_scale_2 | Copy 2 of one over the edge of a leaf.
+3764a0 set_octree_leaf_diagonal_2 | Copy 2 of half the diagonal of a face.
+3764c0 set_octree_search_radius_2 | Copy 2 of the search radius.
+3764e0 set_placement_visible_node_count | No cell of the placed models is visible yet.
+3764f0 set_default_fov_2 | Copy 2 of the default field of view.
+376510 set_minimum_fov_2 | Copy 2 of the smallest field of view.
+376530 set_maximum_fov_2 | Copy 2 of the largest field of view.
+376550 set_placement_octree_leaf_radius | Copy 3 of half the edge of a leaf: the one that the search reads.
+376570 set_octree_leaf_scale_3 | Copy 3 of one over the edge of a leaf.
+376590 set_octree_leaf_diagonal_3 | Copy 3 of half the diagonal of a face.
+3765b0 set_placement_octree_search_radius | Copy 3 of the search radius: the one that the search reads.
+3765d0 set_default_fov_3 | Copy 3 of the default field of view.
+3765f0 set_minimum_fov_3 | Copy 3 of the smallest field of view.
+376610 set_maximum_fov_3 | Copy 3 of the largest field of view.
+376630 set_octree_leaf_radius_4 | Copy 4 of half the edge of a leaf.
+376650 set_octree_leaf_scale_4 | Copy 4 of one over the edge of a leaf.
+376670 set_octree_leaf_diagonal_4 | Copy 4 of half the diagonal of a face.
+376690 set_octree_search_radius_4 | Copy 4 of the search radius.
+3766b0 set_octree_leaf_radius_5 | Copy 5 of half the edge of a leaf.
+3766d0 set_octree_leaf_scale_5 | Copy 5 of one over the edge of a leaf.
+3766f0 set_octree_leaf_diagonal_5 | Copy 5 of half the diagonal of a face.
+376710 set_near_detail_fade_start | Where near detail begins to fade.
+376730 set_middle_detail_fade_start | Where middle detail begins to fade.
+376750 set_far_detail_fade_start | Where far detail begins to fade.
+376770 set_near_detail_distance | The distance up to which near detail is drawn.
+376790 set_middle_detail_distance | The distance up to which middle detail is drawn.
+3767b0 set_far_detail_distance | The distance up to which far detail is drawn.
+3767d0 set_placement_fade_start_table | Puts the three distances at which detail begins to fade into a table.
+376810 set_placement_draw_distance_table | Puts the three distances up to which detail is drawn into a table.
+376850 set_placement_fade_scale_table | One over the length of the fade. At a distance d the detail is drawn with the strength bias - d * scale.
+3768c0 set_placement_fade_bias_table | The bias that goes with the scale: the strength is 0 at the end of the fade and 1 at its start.
+376920 set_octree_leaf_radius_6 | Copy 6 of half the edge of a leaf.
+376940 set_octree_leaf_scale_6 | Copy 6 of one over the edge of a leaf.
+376960 set_octree_leaf_diagonal_6 | Copy 6 of half the diagonal of a face.
+376980 set_octree_search_radius_6 | Copy 6 of the search radius.
+3769a0 set_placement_full_turn_radians | Copy 1 of a full turn: turns the packed rotation of a model into radians.
+3769c0 construct_voice_channels | Marks the voice channels of all players as closed, and the whole as not started.
+3769f0 set_voice_processing_mode_table | The voice library's modes for the four modes that the game knows for a headset: off, loopback (never chosen), chat, voice mail.
+376a20 construct_session_lifecycle_state | The party and match sessions with all their states.
+376a30 construct_network_configuration_online_file | The request for the configuration of the network.
+376a50 construct_network_runtime_objects | The network link, the message services, the sessions and the simulated world.
+376a70 construct_bungienet_user_settings_request | The request for the settings of the users from bungie.net.
+376a90 construct_online_daily_message_request | The request for the message of the day.
+376ab0 construct_simulation_entity_slayer_globals | The entity of Slayer game engine globals. It is finished at compile time; only its destructor is registered.
+376ac0 construct_simulation_entity_ctf_globals | The entity of CTF game engine globals. It is finished at compile time; only its destructor is registered.
+376ad0 construct_simulation_entity_oddball_globals | The entity of Oddball game engine globals. It is finished at compile time; only its destructor is registered.
+376ae0 construct_simulation_entity_king_globals | The entity of King game engine globals. It is finished at compile time; only its destructor is registered.
+376af0 construct_simulation_entity_territories_globals | The entity of Territories game engine globals. It is finished at compile time; only its destructor is registered.
+376b00 construct_simulation_entity_juggernaut_globals | The entity of Juggernaut game engine globals. It is finished at compile time; only its destructor is registered.
+376b10 construct_simulation_entity_game_engine_player | The entity of a game engine player. It is finished at compile time; only its destructor is registered.
+376b20 construct_simulation_entity_statborg | The entity of game engine statborg scores. It is finished at compile time; only its destructor is registered.
+376b30 construct_simulation_entity_breakable_surface_group | The entity of a breakable surface group. It is finished at compile time; only its destructor is registered.
+376b40 construct_simulation_entity_unit | The entity of a unit object. It is finished at compile time; only its destructor is registered.
+376b50 construct_simulation_entity_item | The entity of an item object. It is finished at compile time; only its destructor is registered.
+376b60 construct_simulation_entity_generic | The entity of a generic object. It is finished at compile time; only its destructor is registered.
+376b70 construct_simulation_entity_vehicle | The entity of a vehicle object. It is finished at compile time; only its destructor is registered.
+376b80 construct_simulation_entity_projectile | The entity of a projectile object. It is finished at compile time; only its destructor is registered.
+376b90 construct_simulation_entity_weapon | The entity of a weapon object. It is finished at compile time; only its destructor is registered.
+376ba0 construct_simulation_entity_turret | The entity of a turret object. It is finished at compile time; only its destructor is registered.
+376bb0 construct_simulation_entity_device | The entity of a device object. It is finished at compile time; only its destructor is registered.
+376bc0 set_online_result_upload_port | The port of the server that takes the results of a game.
+376be0 set_unused_web_port | The port of web servers. Nothing reads it.
+376bf0 construct_online_result_upload_connection | The connection that sends the results of a game, and the file that it sends: there is none yet.
+376c30 set_default_fov_4 | Copy 4 of the default field of view.
+376c50 set_minimum_fov_4 | Copy 4 of the smallest field of view.
+376c70 set_maximum_fov_4 | Copy 4 of the largest field of view.
+376c90 set_angle_wrap_limit | Copy 1 of half a turn: the limit when an angle is wrapped.
+376cb0 set_angle_wrap_period | Copy 2 of a full turn: the period when an angle is wrapped.
+376cd0 set_default_fov_5 | Copy 5 of the default field of view.
+376cf0 set_minimum_fov_5 | Copy 5 of the smallest field of view.
+376d10 set_maximum_fov_5 | Copy 5 of the largest field of view.
+376d30 set_unit_animation_periodic_weight_scale | Turns a weight that is kept in a signed byte into a fraction, for periodic animation layers.
+376d50 set_unit_animation_channel_weight_scale | The same for the weights of animation channels.
+376d70 set_default_fov_6 | Copy 6 of the default field of view.
+376d90 set_minimum_fov_6 | Copy 6 of the smallest field of view.
+376db0 set_maximum_fov_6 | Copy 6 of the largest field of view.
+376dd0 construct_projectile_impact_fallback | What a projectile does when it hits a material for which its tag has no response: it detonates, without effects.
+376ea0 set_default_fov_7 | Copy 7 of the default field of view.
+376ec0 set_minimum_fov_7 | Copy 7 of the smallest field of view.
+376ee0 set_maximum_fov_7 | Copy 7 of the largest field of view.
+376f00 set_math_empty_bounds | Bounds of nothing: each minimum is the largest number and each maximum the lowest, so that the first point sets both.
+376f50 set_vector_full_turn_radians | Copy 3 of a full turn: for rotations about an axis.
+376f70 set_vector_half_turn_radians | Copy 2 of half a turn: for the angle between two vectors.
+376f90 set_octree_leaf_radius_7 | Copy 7 of half the edge of a leaf.
+376fb0 set_octree_leaf_scale_7 | Copy 7 of one over the edge of a leaf.
+376fd0 set_octree_leaf_diagonal_7 | Copy 7 of half the diagonal of a face.
+376ff0 set_octree_search_radius_7 | Copy 7 of the search radius.
+377010 set_default_fov_8 | Copy 8 of the default field of view.
+377030 set_minimum_fov_8 | Copy 8 of the smallest field of view.
+377050 set_maximum_fov_8 | Copy 8 of the largest field of view.
+377070 set_sound_delay_per_unit | Copy 1 of the delay of sound: delays the sounds that are far from the listener.
+377090 set_default_fov_9 | Copy 9 of the default field of view.
+3770b0 set_minimum_fov_9 | Copy 9 of the smallest field of view.
+3770d0 set_maximum_fov_9 | Copy 9 of the largest field of view.
+3770f0 set_unused_two_thirds | Two thirds. It stands before the distance of the fog, and nothing reads it.
+377110 set_fog_default_blend_distance | The distance over which fog fades in, in world units, where a cluster or a sky gives none.
+377130 construct_unknown_object_4 | Registers the empty destructor above.
+377140 construct_unknown_object_5 | Registers the empty destructor above.
+377150 set_octree_leaf_radius_8 | Copy 8 of half the edge of a leaf.
+377170 set_octree_leaf_scale_8 | Copy 8 of one over the edge of a leaf.
+377190 set_octree_leaf_diagonal_8 | Copy 8 of half the diagonal of a face.
+3771b0 set_octree_search_radius_8 | Copy 8 of the search radius.
+3771d0 set_default_fov_10 | Copy 10 of the default field of view.
+3771f0 set_minimum_fov_10 | Copy 10 of the smallest field of view.
+377210 set_maximum_fov_10 | Copy 10 of the largest field of view.
+377221 set_default_fov_11 | Copy 11 of the default field of view.
+377232 set_minimum_fov_11 | Copy 11 of the smallest field of view.
+377243 set_maximum_fov_11 | Copy 11 of the largest field of view.
+377260 construct_font_glyph_lookup_table | The table of the characters that are loaded, by font and code. Only its end is registered.
+377270 set_quarter_turn | A quarter of a turn.
+377290 set_half_turn_3 | Copy 3 of half a turn.
+3772b0 set_full_turn_4 | Copy 4 of a full turn.
+3772d0 construct_havok_game_allocator | Gives the allocator 16 KB for its scratch stack. The rest is finished at compile time.
+3772f0 construct_window_manager | The windows of the menus.
+377300 set_default_fov_12 | Copy 12 of the default field of view.
+377320 set_minimum_fov_12 | Copy 12 of the smallest field of view.
+377340 set_maximum_fov_12 | Copy 12 of the largest field of view.
+377360 set_default_fov_13 | Copy 13 of the default field of view.
+377380 set_minimum_fov_13 | Copy 13 of the smallest field of view.
+3773a0 set_maximum_fov_13 | Copy 13 of the largest field of view.
+3773c0 set_default_fov_14 | Copy 14 of the default field of view.
+3773e0 set_minimum_fov_14 | Copy 14 of the smallest field of view.
+377400 set_maximum_fov_14 | Copy 14 of the largest field of view.
+377420 set_camera_axis_defaults_table | The four input axes of the cameras. The inputs and the scale of the first one are finished at compile time.
+377510 set_default_fov_15 | Copy 15 of the default field of view.
+377530 set_minimum_fov_15 | Copy 15 of the smallest field of view.
+377550 set_maximum_fov_15 | Copy 15 of the largest field of view.
+377561 set_half_turn_4 | Copy 4 of half a turn.
+377572 set_full_turn_5 | Copy 5 of a full turn.
+377590 set_default_fov_16 | Copy 16 of the default field of view.
+3775b0 set_minimum_fov_16 | Copy 16 of the smallest field of view.
+3775d0 set_maximum_fov_16 | Copy 16 of the largest field of view.
+3775f0 set_octree_leaf_radius_9 | Copy 9 of half the edge of a leaf.
+377610 set_octree_leaf_scale_9 | Copy 9 of one over the edge of a leaf.
+377630 set_octree_leaf_diagonal_9 | Copy 9 of half the diagonal of a face.
+377650 set_octree_search_radius_9 | Copy 9 of the search radius.
+377670 set_camera_default_fov | Copy 17 of the default field of view: the one of the cameras.
+377690 set_camera_minimum_fov | Copy 17 of the smallest field of view: the one of the cameras.
+3776b0 set_camera_maximum_fov | Copy 17 of the largest field of view: the one of the cameras.
+3776d0 set_camera_maximum_distance | How far a camera may move back from what it follows, in world units.
+3776f0 set_default_fov_18 | Copy 18 of the default field of view.
+377710 set_minimum_fov_18 | Copy 18 of the smallest field of view.
+377730 set_maximum_fov_18 | Copy 18 of the largest field of view.
+377750 set_havok_minimum_mass_ratio | The smallest ratio of the masses of two touching bodies, 1 to 16, that needs no scaling.
+377770 set_default_fov_19 | Copy 19 of the default field of view.
+377790 set_minimum_fov_19 | Copy 19 of the smallest field of view.
+3777b0 set_maximum_fov_19 | Copy 19 of the largest field of view.
+3777d0 set_player_look_test_pitch | From this pitch on, scripts count a player as looking up or down.
+3777f0 set_half_turn_5 | Copy 5 of half a turn.
+377810 set_full_turn_6 | Copy 6 of a full turn.
+377830 set_default_fov_20 | Copy 20 of the default field of view.
+377850 set_minimum_fov_20 | Copy 20 of the smallest field of view.
+377870 set_maximum_fov_20 | Copy 20 of the largest field of view.
+377890 set_sound_delay_per_unit_2 | Copy 2 of the delay of sound.
+3778a1 construct_player_slots | The four player slots, one for each controller.
+3778b0 construct_matchmaking_hopper_request | The request for the list of matchmaking hoppers.
+3778d0 set_default_fov_21 | Copy 21 of the default field of view.
+3778f0 set_minimum_fov_21 | Copy 21 of the smallest field of view.
+377910 set_maximum_fov_21 | Copy 21 of the largest field of view.
+377930 set_default_fov_22 | Copy 22 of the default field of view.
+377950 set_minimum_fov_22 | Copy 22 of the smallest field of view.
+377970 set_maximum_fov_22 | Copy 22 of the largest field of view.
+377990 set_actor_behavior_default_mask | The states for the default fallback behavior group for actors.
+3779a0 set_actor_behavior_rally_group_mask | The states for the rally behavior group that transitions back into combat.
+3779b0 set_actor_behavior_dive_trigger_mask | The states for the trigger behavior that makes an actor dive away from danger.
+3779c0 set_actor_behavior_avoid_threat_mask | The states for the behavior that moves an actor out of an approaching threat path.
+3779d0 set_actor_behavior_driver_evasion_mask | The states for the behavior that makes a vehicle driver evade an approaching threat.
+3779e0 set_actor_behavior_melee_mask | The states for the behavior that pursues a target and executes a melee strike.
+3779f0 set_actor_behavior_leap_melee_mask | The states for the behavior that launches an actor into a leaping melee attack.
+377a00 set_actor_behavior_vehicle_ram_mask | The states for the behavior that boosts a vehicle along a heading to ram a target.
+377a10 set_actor_behavior_vehicle_charging_mask | The states for the behavior that drives a vehicle toward a target to charge or ram it.
+377a20 set_actor_behavior_peek_mask | The states for the behavior that exposes an actor from cover to aim and fire.
+377a30 set_actor_behavior_cover_mask | The states for the behavior that moves an actor into cover and waits until safe.
+377a40 set_actor_behavior_vehicle_reposition_mask | The states for the behavior that repositions a vehicle to its preferred combat range.
+377a50 set_actor_behavior_rally_range_mask | The states for the trigger that rallies an actor when a visible target comes within range.
+377a60 set_actor_behavior_rally_attention_mask | The states for the trigger that rallies an actor when enemy attention falls below the threshold.
+377a70 set_actor_behavior_joint_rally_mask | The states for the joint behavior that invites clump members to rally together.
+377a80 set_actor_behavior_retreat_wait_mask | The states for the behavior group that watches the threat path while waiting during retreat.
+377a90 set_actor_behavior_crouch_trigger_mask | The states for the trigger that toggles an actor crouch state from threat thresholds.
+377aa0 set_actor_behavior_vehicle_grenade_mask | The states for the trigger that plans a leading grenade throw at a vehicle target.
+377ab0 set_actor_behavior_infantry_grenade_mask | The states for the trigger that plans a grenade throw at a target on foot.
+377ac0 set_actor_behavior_evade_trigger_mask | The states for the trigger that plays a sideways evade animation against a target.
+377ad0 set_actor_behavior_combat_mask | The states for the main combat behavior group that dispatches combat actions.
+377ae0 set_actor_behavior_ranged_attack_mask | The states for the behavior that chooses firing positions and shoots at a visible target.
+377af0 set_actor_behavior_retreat_mask | The states for the behavior that moves an actor to a safe position away from a threat.
+377b00 set_actor_behavior_follow_leader_mask | The states for the behavior that keeps an actor moving near a friendly squad leader.
+377b10 set_actor_behavior_formation_mask | The states for the joint behavior that arranges a group of actors into a formation.
+377b20 set_actor_behavior_standby_mask | The states for the standby behavior group for patrolling, holding post or idling.
+377b30 set_actor_behavior_track_target_mask | The states for the behavior that moves toward and inspects a lost target trail.
+377b40 set_actor_behavior_enemy_body_mask | The states for the postcombat behavior that visits and reacts to a fallen enemy.
+377b50 set_actor_behavior_ally_body_mask | The states for the postcombat behavior that walks to and faces a fallen ally.
+377b60 set_actor_behavior_postcombat_mask | The states for the initial postcombat behavior group for inspecting enemy bodies.
+377b70 set_actor_behavior_postcombat_allies_mask | The states for the second postcombat behavior group for visiting allies and regrouping.
+377b80 set_actor_behavior_inspect_trigger_mask | The states for the trigger that starts inspecting a tracked target during search.
+377b90 set_actor_behavior_grenade_probe_mask | The states for the trigger that throws a probing grenade at a target last sighting.
+377ba0 set_actor_behavior_joint_search_mask | The states for the joint behavior group that coordinates clump members searching for a target.
+377bb0 set_actor_behavior_retreat_overheat_mask | The states for the trigger that initiates retreat when the actor weapon overheats.
+377bc0 set_actor_behavior_retreat_outmatched_mask | The states for the trigger that initiates retreat when a stronger target watches the actor.
+377bd0 set_actor_behavior_retreat_pressure_mask | The states for the trigger that initiates retreat when threat pressure passes the threshold.
+377be0 set_actor_behavior_retreat_shield_mask | The states for the trigger that initiates retreat when shield vitality drops too low.
+377bf0 set_actor_behavior_retreat_proximity_mask | The states for the trigger that initiates retreat when a visible target comes too close.
+377c00 set_actor_behavior_retreat_rally_mask | The states for the trigger that requests a rally when an actor cannot start retreating.
+377c10 set_actor_behavior_retreat_group_mask | The states for the retreat behavior group coordinating escape, waiting and rallying.
+377c20 set_actor_behavior_target_search_mask | The states for the behavior group that coordinates searching for a lost target.
+377c30 set_actor_behavior_after_search_mask | The states for the behavior that moves an actor to a firing position after a search ends.
+377c40 set_actor_behavior_share_sightings_mask | The states for the joint behavior for clump allies to share target sighting reports.
+377c50 set_actor_behavior_search_area_mask | The states for the behavior that selects a new area to search for a lost target.
+377c60 set_actor_behavior_cover_melee_mask | The states for the cover trigger that starts melee against a close target on foot.
+377c70 set_actor_behavior_cover_vehicle_mask | The states for the cover trigger that fires when recent vehicle damage exceeds the limit.
+377c80 set_actor_behavior_cover_pressure_mask | The states for the cover trigger that rolls for cover from threat, health and shields.
+377c90 set_actor_behavior_cover_rear_mask | The states for the cover trigger that fires when a serious threat appears behind the actor.
+377ca0 set_actor_behavior_cover_group_mask | The states for the parent behavior group that manages cover actions and regrouping.
+377cb0 set_actor_behavior_impulse_reaction_mask | The states for the behavior that plays a timed flinch reaction after a strong impulse.
+377cc0 set_actor_behavior_suppressive_fire_mask | The states for the behavior that fires suppressively at the last known position of a target.
+377cd0 set_actor_behavior_stalk_mask | The states for the joint behavior for crouching and sneaking toward a slow unaware target.
+377ce0 set_actor_behavior_inspect_mask | The states for the behavior that moves to overlook and inspect a lost target location.
+377cf0 set_actor_behavior_vehicle_crouch_mask | The states for the trigger that toggles crouching inside a vehicle from recent damage.
+377d00 set_actor_behavior_player_vehicle_mask | The states for the trigger that sends an actor into a nearby friendly player vehicle.
+377d10 set_actor_behavior_vehicle_reentry_mask | The states for the trigger that returns an actor to a previously assigned vehicle.
+377d20 set_actor_behavior_vehicle_seek_mask | The states for the trigger that chooses a nearby empty vehicle to enter or flip upright.
+377d30 set_actor_behavior_vehicle_enter_mask | The states for the joint behavior for actors choosing seats and entering a vehicle.
+377d40 set_actor_behavior_vehicle_exit_mask | The states for the trigger that makes a passenger exit a driverless vehicle after waiting.
+377d50 set_actor_behavior_vehicle_escape_mask | The states for the trigger that makes an actor bail out of a threatened or failing vehicle.
+377d60 set_actor_behavior_vehicle_combat_mask | The states for the behavior that chooses combat positions and fires while driving a vehicle.
+377d70 set_actor_behavior_wait_mask | The states for the behavior group that holds position for a random duration from tag bounds.
+377d80 set_actor_behavior_vehicle_flip_mask | The states for the joint behavior that positions actors beside an overturned vehicle to flip it.
+377d90 set_actor_behavior_shoot_obstacle_mask | The states for the behavior that shoots a destructible obstacle blocking the actor path.
+377da0 set_actor_behavior_shoot_blocker_mask | The states for the behavior that shoots a destructible object hiding the actor target.
+377db0 set_actor_behavior_blocker_leap_mask | The states for the behavior that leaps onto an object blocking access to the actor target.
+377dc0 set_actor_behavior_cover_regroup_mask | The states for the joint behavior for nearby allies to coordinate leaving cover together.
+377dd0 set_actor_behavior_support_ally_mask | The states for the behavior that provides covering fire for an ally against a shared target.
+377de0 set_actor_behavior_vehicle_board_mask | The states for the behavior that boards an enemy vehicle to strike or eject the rider.
+377df0 set_actor_behavior_keep_distance_mask | The states for the behavior that keeps an actor at a safe standoff distance from enemy targets.
+377e00 set_default_fov_23 | Copy 23 of the default field of view.
+377e20 set_minimum_fov_23 | Copy 23 of the smallest field of view.
+377e40 set_maximum_fov_23 | Copy 23 of the largest field of view.
+377e60 set_default_fov_24 | Copy 24 of the default field of view.
+377e80 set_minimum_fov_24 | Copy 24 of the smallest field of view.
+377ea0 set_maximum_fov_24 | Copy 24 of the largest field of view.
+377ec0 construct_firing_position_owners | The table of the actors that have claimed a firing position. Only its end is registered.
+377ed0 set_character_physics_flight_rest_turn_rate | A flying character that turns slower than this keeps its direction.
+377ef0 set_start_thread_id | The thread that runs this code. Nothing reads it.
+377f00 construct_cache_file_table | The table of the open map cache files.
+377f10 set_sound_delay_per_unit_3 | Copy 3 of the delay of sound.
+377f30 set_default_fov_25 | Copy 25 of the default field of view.
+377f50 set_minimum_fov_25 | Copy 25 of the smallest field of view.
+377f70 set_maximum_fov_25 | Copy 25 of the largest field of view.
+377f90 set_sound_delay_per_unit_4 | Copy 4 of the delay of sound.
+377fb0 set_sound_delay_per_unit_5 | Copy 5 of the delay of sound.
+377fd0 set_sound_delay_per_unit_6 | Copy 6 of the delay of sound.
+377ff0 set_default_fov_26 | Copy 26 of the default field of view.
+378010 set_minimum_fov_26 | Copy 26 of the smallest field of view.
+378030 set_maximum_fov_26 | Copy 26 of the largest field of view.
+378050 set_default_fov_27 | Copy 27 of the default field of view.
+378070 set_minimum_fov_27 | Copy 27 of the smallest field of view.
+378090 set_maximum_fov_27 | Copy 27 of the largest field of view.
+3780b0 set_default_fov_28 | Copy 28 of the default field of view.
+3780d0 set_minimum_fov_28 | Copy 28 of the smallest field of view.
+3780f0 set_maximum_fov_28 | Copy 28 of the largest field of view.
+378110 set_default_fov_29 | Copy 29 of the default field of view.
+378130 set_minimum_fov_29 | Copy 29 of the smallest field of view.
+378150 set_maximum_fov_29 | Copy 29 of the largest field of view.
+378170 set_impact_matching_normal_cosine | Two contact normals with a greater cosine count as the same impact. The number was surely meant as 45 degrees, but cos takes radians: the result is 0.525, the cosine of 58 degrees. As in the original.
+378180 set_default_fov_30 | Copy 30 of the default field of view.
+3781a0 set_minimum_fov_30 | Copy 30 of the smallest field of view.
+3781c0 set_maximum_fov_30 | Copy 30 of the largest field of view.
+3781d1 construct_postgame_players | The rows of the players on the screen after a game.
+3781e8 construct_postgame_teams | The rows of the teams on the same screen.
+378200 set_polygon2d_full_turn_radians | Copy 7 of a full turn: for the convex hull of a polygon.
+378220 set_default_fov_31 | Copy 31 of the default field of view.
+378240 set_minimum_fov_31 | Copy 31 of the smallest field of view.
+378260 set_maximum_fov_31 | Copy 31 of the largest field of view.
+378280 set_default_fov_32 | Copy 32 of the default field of view.
+3782a0 set_camera_minimum_field_of_view | Copy 32 of the smallest field of view: the one of the first person cameras.
+3782c0 set_camera_maximum_field_of_view | Copy 32 of the largest field of view: the one of the first person cameras.
+3782e0 set_default_fov_33 | Copy 33 of the default field of view.
+378300 set_minimum_fov_33 | Copy 33 of the smallest field of view.
+378320 set_maximum_fov_33 | Copy 33 of the largest field of view.
+378340 set_default_fov_34 | Copy 34 of the default field of view.
+378360 set_minimum_fov_34 | Copy 34 of the smallest field of view.
+378380 set_maximum_fov_34 | Copy 34 of the largest field of view.
+3783a0 set_default_fov_35 | Copy 35 of the default field of view.
+3783c0 set_minimum_fov_35 | Copy 35 of the smallest field of view.
+3783e0 set_maximum_fov_35 | Copy 35 of the largest field of view.
+378400 set_default_fov_36 | Copy 36 of the default field of view.
+378420 set_minimum_fov_36 | Copy 36 of the smallest field of view.
+378440 set_maximum_fov_36 | Copy 36 of the largest field of view.
+378460 set_default_fov_37 | Copy 37 of the default field of view.
+378480 set_minimum_fov_37 | Copy 37 of the smallest field of view.
+3784a0 set_maximum_fov_37 | Copy 37 of the largest field of view.
+3784c0 set_golden_ratio_1_again | A second constant with the value of the first, which is set before this runs.
+3784e0 set_golden_ratio_1 | Copy 1 of the golden ratio.
+378500 set_game_engine_table | The engine of each kind of multiplayer game. Capture the flag and assault share one.
+378560 set_actor_behavior_smash_obstacle_mask | The states for the trigger that requests a melee smash against a blocking obstacle in reach.
+378570 set_actor_behavior_aggression_mask | The states for the trigger that enables aggressive melee pursuit without threat evasion.
+378580 set_actor_behavior_swarm_scatter_mask | The states for the swarm behavior that scatters creatures away after heavy losses.
+378590 set_actor_behavior_swarm_attack_mask | The states for the swarm behavior that drives creatures to rush and leap at the target.
+3785a0 set_actor_behavior_swarm_hold_distance_mask | The states for the swarm behavior that keeps creatures back while an ally fights close by.
+3785b0 set_actor_behavior_swarm_claim_body_mask | The states for the swarm trigger that sends the nearest free creature to claim a dead biped.
+3785c0 set_actor_behavior_provoke_ally_mask | The states for the joint behavior where two clump actors approach, face and gesture.
+3785d0 set_ai_central_cone_angle | Half the angle of the cone with the central directions that the artificial intelligence samples.
+3785f0 set_ai_outward_ring_angles | The angles from straight ahead of two rings of directions around that cone.
+378620 set_actor_idle_look_pitch_limit | The greatest pitch of an idle look that is chosen around the direction in which the actor stands.
+378640 set_unused_idle_look_angle_1 | An angle among those of the idle looks. Nothing reads it.
+378660 set_unused_idle_look_angle_2 | Another one. Nothing reads it.
+378680 set_actor_idle_look_yaw_range | How far to each side an idle look may stray from the direction of idle aiming.
+3786a0 set_actor_idle_look_pitch_range | How far up and down it may stray.
+3786c0 set_default_fov_38 | Copy 38 of the default field of view.
+3786e0 set_minimum_fov_38 | Copy 38 of the smallest field of view.
+378700 set_maximum_fov_38 | Copy 38 of the largest field of view.
+378720 set_octree_leaf_radius_10 | Copy 10 of half the edge of a leaf.
+378740 set_octree_leaf_scale_10 | Copy 10 of one over the edge of a leaf.
+378760 set_octree_leaf_diagonal_10 | Copy 10 of half the diagonal of a face.
+378780 set_octree_search_radius_10 | Copy 10 of the search radius.
+3787a0 set_default_fov_39 | Copy 39 of the default field of view.
+3787c0 set_minimum_fov_39 | Copy 39 of the smallest field of view.
+3787e0 set_maximum_fov_39 | Copy 39 of the largest field of view.
+378800 set_octree_leaf_radius_11 | Copy 11 of half the edge of a leaf.
+378820 set_octree_leaf_scale_11 | Copy 11 of one over the edge of a leaf.
+378840 set_octree_leaf_diagonal_11 | Copy 11 of half the diagonal of a face.
+378860 set_octree_search_radius_11 | Copy 11 of the search radius.
+378880 set_unused_zero | A zero among constants of headers. Nothing reads it.
+378890 set_default_fov_40 | Copy 40 of the default field of view.
+3788b0 set_minimum_fov_40 | Copy 40 of the smallest field of view.
+3788d0 set_maximum_fov_40 | Copy 40 of the largest field of view.
+3788f0 set_particle_collision_sweep_fraction | A hit of a particle counts within this part of a sweep over twelve steps: one sixth.
+378910 set_golden_ratio_2_again | A second constant with the value of the first, which is set before this runs.
+378930 set_icosahedron_corners | The corners of an icosahedron around the origin: (0, +-g, +-1) with the golden ratio g, and the same with x, y and z exchanged in a circle.
+378a80 set_golden_ratio_2 | Copy 2 of the golden ratio.
+378aa0 construct_havok_base_type_descriptor | hkSerializable: the class from which all others descend.
+378ad0 register_havok_object_name_registry | The registry with the names of objects.
+378af0 register_havok_startup_hook | The object that is told of the start of the library.
+378b10 register_havok_timing_buffer | The owner of the buffer for time marks.
+378b30 construct_havok_callbacks_type | CinfoFunctions: the callbacks of a class, as a class of their own. 6 settings: createFunc, initCinfoFunc, destroyCinfoFunc, getCinfoFunc and others.
+378b60 construct_havok_descriptor_type | hkClass: the class of these records themselves. 8 settings: name, cinfoFunctions, parent, sizeCinfo and others.
+378ba0 register_havok_processor_clock | The processor's clock.
+378bc0 construct_havok_swept_shape_type | hkConvexSweepShape: the class of swept shapes. Settings: childShape, maxLinearVelocity, linearVelocityClipDiff.
+378c00 register_havok_array_service | The service for arrays.
+378c20 construct_havok_rounded_shape_type | hkConvexShape: the class of convex shapes with a radius, the parent of box, capsule, hull, sphere, triangle and swept shape. Settings: radius.
+378c50 construct_havok_rounded_shape_parent_type | hkSphereRepShape: the class between all shapes and those with a radius; multispheres derive from it too.
+378c80 construct_havok_shape_base_type | hkShape: the class that all shapes derive from. Settings: userData.
+378cb0 construct_havok_capsule_type | hkCapsuleShape: the class of capsules. Settings: vertexA, vertexB.
+378cf0 construct_havok_sphere_type | hkSphereShape: the class of spheres.
+378d20 construct_havok_transform_shape_type | hkTransformShape: the class of shapes that place a child shape by a transform. Settings: childShape, transform.
+378d60 construct_havok_mask_filter_type | hkGroupFilter: the class of the collision filter that tests group masks. Settings: nextFreeSystemGroup, collisionLookupTable.
+378da0 construct_havok_shape_collection_type | hkShapeCollection: the base class of shapes that hold several child shapes.
+378dd0 construct_havok_child_wrapper_type | hkConvexWelderShape: the class of shapes that wrap one child shape. Settings: compoundShapeToBeWelded.
+378e10 construct_havok_shape_reference_type | hkBvTreeShape: the class of shapes that refer to another shape, the parent of the tree shape. Settings: shapeCollection.
+378e40 construct_havok_multisphere_type | hkMultiSphereShape: the class of shapes made of several spheres. Settings: spheres.
+378e80 construct_havok_triangle_type | hkTriangleShape: the class of triangle shapes. Settings: vertexA, vertexB, vertexC.
+378ec0 construct_havok_convex_hull_type | hkConvexVerticesShape: the class of convex hull shapes. Settings: vertices, planeEquations.
+378f00 construct_havok_shape_list_type | hkListShape: the class of shapes that are a list of other shapes. Settings: childShapes, childShapeFilterInfo.
+378f40 construct_havok_contact_listener_type | hkPhantomCallbackShape: the class of shapes that listen for their contacts.
+378f70 construct_havok_tree_shape_type | hkMoppBvTreeShape: the class of shapes that search their children through a tree. Settings: code.
+378fb0 construct_havok_paired_shape_type | hkBvShape: the class of shapes made of a pair of shapes. Settings: boundingVolumeShape, childShape.
+378ff0 construct_havok_box_shape_type | hkBoxShape: the class of box shapes. Settings: halfExtents.
+379030 construct_havok_filter_type | hkCollisionFilter: the base class of collision filters; the world takes such an object as its filter.
+379060 construct_havok_empty_pair_agent | The agent for pairs of shapes that a filter excludes: it does nothing.
+379080 set_cosine_of_2_degrees_1 | The cosine of two degrees. Nothing reads it.
+379090 set_cosine_of_2_degrees_2 | The same once more. Nothing reads it.
+3790a0 construct_havok_transform_volume_type | hkSimpleShapePhantom: the class of query volumes with a shape and a transform.
+3790d0 construct_havok_world_type | hkWorld: the class of physics worlds. 26 settings: gravity, enableSimulationIslands, broadPhaseQuerySize, broadPhaseWorldMin and others. Declares SolverType.
+379110 construct_havok_rigid_body_type | hkRigidBody: the class of rigid bodies; the world inserts such objects as entities. 13 settings: position, rotation, linearVelocity, angularVelocity and others. Declares DeactivatorType and MotionType.
+379150 construct_havok_box_volume_type | hkAabbPhantom: the class of query volumes given by a lowest and a highest corner. Settings: min, max.
+379190 construct_havok_ragdoll_type | hkRagdollConstraint: the class of ragdoll joints. 12 settings: pivotInA, pivotInB, planeAxisInA, planeAxisInB and others.
+3791d0 construct_havok_limited_hinge_type | hkLimitedHingeConstraint: the class of hinge joints with angle limits. 10 settings: pivotInA, pivotInB, axleInA, axleInB and others.
+379210 construct_havok_hinge_type | hkHingeConstraint: the class of plain hinge joints. 5 settings: pivotInA, pivotInB, axleInB, perpToAxleInA1 and others.
+379250 construct_havok_ball_socket_type | hkBallAndSocketConstraint: the class of ball and socket joints. Settings: pivotInA, pivotInB.
+379290 construct_havok_motion_deactivator_type | hkSpatialRigidBodyDeactivator: the class of deactivators that put a body to sleep by how little it moves. 5 settings: radiusSqrd, minHighFrequencyTranslation, minHighFrequencyRotation, minLowFrequencyTranslation and others.
+3792d0 construct_havok_spring_type | hkStiffSpringConstraint: the class of spring joints. Settings: pivotInA, pivotInB, springLength.
+379310 construct_havok_prismatic_type | hkPrismaticConstraint: the class of joints that slide along one axis. 9 settings: pivotInA, pivotInB, shaftInA, shaftInB and others.
+379350 construct_havok_mass_scaled_contact_table | A contact that scales the masses of the two bodies.
+379370 construct_havok_velocity_bias_contact_table | A contact that adds a velocity.
+379390 construct_havok_unmodified_contact_table | A plain contact.
+3793b0 construct_havok_property_type | Property: the record of a property of an object: a key and a value. Settings: key, value.
+3793e0 construct_havok_world_object_type | hkWorldObject: the base class of the entities and query volumes in a world. Settings: collisionFilterInfo, shape, broadPhaseType, properties. Declares BroadPhaseType.
+379420 construct_havok_query_volume_type | hkPhantom: the base class of volumes that track overlaps.
+379450 construct_havok_placed_shape_type | hkShapePhantom: the class of query shapes with a transform, the parent of the transform volume. Settings: transform.
+379480 construct_havok_entity_type | hkEntity: the class of physics entities, the parent of rigid bodies. Settings: collisionResponse, processContactCallbackDelay. Declares ResponseType.
+3794c0 construct_havok_action_type | hkAction: the base class of world actions. Settings: userData.
+3794f0 construct_havok_constraint_type | hkConstraint: the base class of constraints. Settings: bodyA, bodyB, userData.
+379520 construct_havok_shared_deactivator | The deactivator of all bodies that never go to sleep.
+379540 construct_havok_joint_base_type | hkRigidConstraint: the class between constraints and the six kinds of joints.
+379570 construct_havok_entity_deactivator_type | hkRigidBodyDeactivator: the parent class of the motion deactivator and the shared deactivator.
+3795a0 construct_havok_deactivator_base_type | hkEntityDeactivator: the class at the root of the deactivators.
+3795d0 construct_havok_shared_deactivator_type | hkFakeRigidBodyDeactivator: the class of the deactivator that never lets a body sleep.
+379600 construct_heap_area_source | A source of memory of the plain kind (c_area_source). It is finished at compile time; only its destructor is registered. Nothing else in the executable refers to it.
+379610 construct_heap_table_lock | The lock around the table that all heaps share: at most 0x1000 turns, and 0x100 waiting threads.
+379630 register_havok_solver_workspace | The working memory of the solver.
+379650 register_havok_pointer_array | The owner of a list of pointers.
+379670 register_havok_text_record | The owner of a list of text records.
+379690 construct_havok_default_filter_type | hkNullCollisionFilter: the class of the default collision filter.
+3796c0 destroy_unknown_object_1 | Does nothing.
+3796d0 destroy_transparent_plane_table | Frees the table, if there is one.
+3796f0 destroy_unknown_object_2 | Does nothing.
+379700 destroy_unknown_object_3 | Does nothing.
+379710 destroy_network_configuration_online_file | Does nothing.
+379720 destroy_network_runtime_objects | Runs the destructors of the parts of the network objects.
+379730 destroy_bungienet_user_settings_request | Does nothing.
+379740 destroy_online_daily_message_request | Does nothing.
+379750 destroy_simulation_entity_slayer_globals | Destroys it: that only sets the pointer to its methods again.
+379760 destroy_simulation_entity_ctf_globals | Destroys it: that only sets the pointer to its methods again.
+379770 destroy_simulation_entity_oddball_globals | Destroys it: that only sets the pointer to its methods again.
+379780 destroy_simulation_entity_king_globals | Destroys it: that only sets the pointer to its methods again.
+379790 destroy_simulation_entity_territories_globals | Destroys it: that only sets the pointer to its methods again.
+3797a0 destroy_simulation_entity_juggernaut_globals | Destroys it: that only sets the pointer to its methods again.
+3797b0 destroy_simulation_entity_game_engine_player | Destroys it: that only sets the pointer to its methods again.
+3797c0 destroy_simulation_entity_statborg | Destroys it: that only sets the pointer to its methods again.
+3797d0 destroy_simulation_entity_breakable_surface_group | Destroys it: that only sets the pointer to its methods again.
+3797e0 destroy_simulation_entity_unit | Destroys it: that only sets the pointer to its methods again.
+3797f0 destroy_simulation_entity_item | Destroys it: that only sets the pointer to its methods again.
+379800 destroy_simulation_entity_generic | Destroys it: that only sets the pointer to its methods again.
+379810 destroy_simulation_entity_vehicle | Destroys it: that only sets the pointer to its methods again.
+379820 destroy_simulation_entity_projectile | Destroys it: that only sets the pointer to its methods again.
+379830 destroy_simulation_entity_weapon | Destroys it: that only sets the pointer to its methods again.
+379840 destroy_simulation_entity_turret | Destroys it: that only sets the pointer to its methods again.
+379850 destroy_simulation_entity_device | Destroys it: that only sets the pointer to its methods again.
+379860 destroy_unknown_object_4 | Does nothing.
+379870 destroy_unknown_object_5 | Does nothing.
+379880 destroy_font_glyph_lookup_table | Frees the table, if there is one.
+3798a0 destroy_havok_game_allocator | Destroys it: the abstract base class leaves its methods in the object.
+3798b0 destroy_matchmaking_hopper_request | Does nothing.
+3798c0 destroy_firing_position_owners | Frees the table, if there is one.
+3798e0 destroy_havok_base_type_descriptor | Forgets the name that g_havok_base_type_descriptor may have been given.
+3798f0 destroy_havok_descriptor_type | Forgets the name that g_havok_descriptor_type may have been given.
+379900 destroy_havok_callbacks_type | Forgets the name that g_havok_callbacks_type may have been given.
+379910 destroy_havok_swept_shape_type | Forgets the name that g_havok_swept_shape_type may have been given.
+379920 destroy_havok_rounded_shape_type | Forgets the name that g_havok_rounded_shape_type may have been given.
+379930 destroy_havok_rounded_shape_parent_type | Forgets the name that g_havok_rounded_shape_parent_type may have been given.
+379940 destroy_havok_shape_base_type | Forgets the name that g_havok_shape_base_type may have been given.
+379950 destroy_havok_capsule_type | Forgets the name that g_havok_capsule_type may have been given.
+379960 destroy_havok_sphere_type | Forgets the name that g_havok_sphere_type may have been given.
+379970 destroy_havok_transform_shape_type | Forgets the name that g_havok_transform_shape_type may have been given.
+379980 destroy_havok_mask_filter_type | Forgets the name that g_havok_mask_filter_type may have been given.
+379990 destroy_havok_shape_collection_type | Forgets the name that g_havok_shape_collection_type may have been given.
+3799a0 destroy_havok_child_wrapper_type | Forgets the name that g_havok_child_wrapper_type may have been given.
+3799b0 destroy_havok_shape_reference_type | Forgets the name that g_havok_shape_reference_type may have been given.
+3799c0 destroy_havok_multisphere_type | Forgets the name that g_havok_multisphere_type may have been given.
+3799d0 destroy_havok_triangle_type | Forgets the name that g_havok_triangle_type may have been given.
+3799e0 destroy_havok_convex_hull_type | Forgets the name that g_havok_convex_hull_type may have been given.
+3799f0 destroy_havok_shape_list_type | Forgets the name that g_havok_shape_list_type may have been given.
+379a00 destroy_havok_contact_listener_type | Forgets the name that g_havok_contact_listener_type may have been given.
+379a10 destroy_havok_tree_shape_type | Forgets the name that g_havok_tree_shape_type may have been given.
+379a20 destroy_havok_paired_shape_type | Forgets the name that g_havok_paired_shape_type may have been given.
+379a30 destroy_havok_box_shape_type | Forgets the name that g_havok_box_shape_type may have been given.
+379a40 destroy_havok_filter_type | Forgets the name that g_havok_filter_type may have been given.
+379a50 destroy_havok_empty_pair_agent | Leaves the methods of the base class in it.
+379a60 destroy_havok_transform_volume_type | Forgets the name that g_havok_transform_volume_type may have been given.
+379a70 destroy_havok_world_type | Forgets the name that g_havok_world_type may have been given.
+379a80 destroy_havok_rigid_body_type | Forgets the name that g_havok_rigid_body_type may have been given.
+379a90 destroy_havok_box_volume_type | Forgets the name that g_havok_box_volume_type may have been given.
+379aa0 destroy_havok_ragdoll_type | Forgets the name that g_havok_ragdoll_type may have been given.
+379ab0 destroy_havok_limited_hinge_type | Forgets the name that g_havok_limited_hinge_type may have been given.
+379ac0 destroy_havok_hinge_type | Forgets the name that g_havok_hinge_type may have been given.
+379ad0 destroy_havok_ball_socket_type | Forgets the name that g_havok_ball_socket_type may have been given.
+379ae0 destroy_havok_motion_deactivator_type | Forgets the name that g_havok_motion_deactivator_type may have been given.
+379af0 destroy_havok_spring_type | Forgets the name that g_havok_spring_type may have been given.
+379b00 destroy_havok_prismatic_type | Forgets the name that g_havok_prismatic_type may have been given.
+379b10 destroy_havok_unmodified_contact_table | Frees its arrays, if they have grown out of the object.
+379b20 destroy_havok_velocity_bias_contact_table | Frees its arrays, if they have grown out of the object.
+379b30 destroy_havok_mass_scaled_contact_table | Frees its arrays, if they have grown out of the object.
+379b40 destroy_havok_world_object_type | Forgets the name that g_havok_world_object_type may have been given.
+379b50 destroy_havok_property_type | Forgets the name that g_havok_property_type may have been given.
+379b60 destroy_havok_query_volume_type | Forgets the name that g_havok_query_volume_type may have been given.
+379b70 destroy_havok_placed_shape_type | Forgets the name that g_havok_placed_shape_type may have been given.
+379b80 destroy_havok_entity_type | Forgets the name that g_havok_entity_type may have been given.
+379b90 destroy_havok_action_type | Forgets the name that g_havok_action_type may have been given.
+379ba0 destroy_havok_constraint_type | Forgets the name that g_havok_constraint_type may have been given.
+379bb0 destroy_havok_shared_deactivator | Forgets the name that it may have been given.
+379bc0 destroy_havok_joint_base_type | Forgets the name that g_havok_joint_base_type may have been given.
+379bd0 destroy_havok_entity_deactivator_type | Forgets the name that g_havok_entity_deactivator_type may have been given.
+379be0 destroy_havok_deactivator_base_type | Forgets the name that g_havok_deactivator_base_type may have been given.
+379bf0 destroy_havok_shared_deactivator_type | Forgets the name that g_havok_shared_deactivator_type may have been given.
+379bfa destroy_no_memory_exception | The exception for "no memory" of operator new. The function that throws it first makes it, and registers this (src/libcmt/exception_objects.cpp).
+379c10 destroy_heap_area_source | Destroys it: that only sets the pointer to its methods again.
+379c20 destroy_heap_table_lock | Closes the semaphore of the lock, if threads ever had to wait for it.
+379c30 destroy_heap_table_guard | The guard inside that table. The first heap makes it, and registers this (src/other/329e40.cpp).
+379c40 destroy_havok_default_filter_type | Forgets the name that g_havok_default_filter_type may have been given.
+# --- globals
+411ec8 havok_callbacks_members | the settings that CinfoFunctions declares (ours)
+411f28 havok_descriptor_members | the settings that hkClass declares (ours)
+411fa8 havok_type_descriptor_callback_table | Lists the callbacks that create type descriptors and export their descriptions
+412338 havok_swept_shape_members | the settings that hkConvexSweepShape declares (ours)
+412368 havok_swept_shape_callback_table | Lists the callbacks for creating swept shapes and reading and applying their settings
+412438 havok_rounded_shape_members | the settings that hkConvexShape declares (ours)
+412474 havok_shape_base_members | the settings that hkShape declares (ours)
+4124b0 havok_capsule_members | the settings that hkCapsuleShape declares (ours)
+4124d0 havok_capsule_callback_table | Lists the callbacks that create capsules and read and write their descriptions
+412508 havok_sphere_callback_table | Lists the callbacks that create spheres, export their descriptions and apply user values
+412530 havok_transform_shape_members | the settings that hkTransformShape declares (ours)
+412550 havok_transform_shape_callback_table | Lists the callbacks that create and describe a child shape placed by a transform
+413070 havok_mask_filter_members | the settings that hkGroupFilter declares (ours)
+413090 havok_mask_filter_callback_table | Lists the callbacks for creating a collision mask filter and importing and exporting its settings
+413168 havok_child_wrapper_members | the settings that hkConvexWelderShape declares (ours)
+413178 havok_child_wrapper_callback_table | Lists the callbacks for creating and describing a wrapper around a child shape
+4131bc havok_shape_reference_members | the settings that hkBvTreeShape declares (ours)
+4131ec havok_multisphere_members | the settings that hkMultiSphereShape declares (ours)
+4131fc havok_multisphere_callback_table | Lists the callbacks for creating a multisphere shape and managing its array of sphere descriptions
+413234 havok_triangle_members | the settings that hkTriangleShape declares (ours)
+413264 havok_triangle_callback_table | Lists the callbacks for creating triangle shapes, exporting their descriptions and applying user values
+413294 havok_convex_hull_members | the settings that hkConvexVerticesShape declares (ours)
+4132b4 havok_convex_hull_callback_table | Lists the callbacks for creating convex hulls and managing storage for their descriptions
+413304 havok_shape_list_members | the settings that hkListShape declares (ours)
+413324 havok_shape_list_callback_table | Lists the callbacks for creating shape lists and exporting, applying and releasing their descriptions
+413384 havok_tree_shape_members | the settings that hkMoppBvTreeShape declares (ours)
+413394 havok_tree_shape_callback_table | Lists the callbacks for creating and describing shapes that pair a child with tree code
+4133c0 havok_paired_shape_members | the settings that hkBvShape declares (ours)
+4133e0 havok_paired_shape_callback_table | Lists the callbacks for creating paired shapes, exporting their descriptions and applying user values
+413418 havok_box_shape_members | the settings that hkBoxShape declares (ours)
+413428 havok_box_shape_callback_table | Lists the callbacks for creating box shapes, exporting their descriptions and applying user values
+4137f4 havok_transform_volume_callback_table | Lists the callbacks for creating query volumes and reading and applying placed shape descriptions
+413a58 havok_world_members | the settings that hkWorld declares (ours)
+413bf8 havok_world_callback_table | Lists the callbacks for creating a physics world, exchanging settings and collecting object references
+414038 havok_rigid_body_members | the settings that hkRigidBody declares (ours)
+414108 havok_rigid_body_callback_table | Lists the callbacks that create rigid bodies, exchange motion descriptions and release properties
+4144a4 havok_box_volume_members | the settings that hkAabbPhantom declares (ours)
+4144c4 havok_box_volume_callback_table | Lists the callbacks for creating box query volumes and reading and applying their bounds
+414538 havok_ragdoll_members | the settings that hkRagdollConstraint declares (ours)
+4145f8 havok_ragdoll_callback_table | Lists the callbacks for creating ragdoll joints and importing and exporting their descriptions
+414728 havok_limited_hinge_members | the settings that hkLimitedHingeConstraint declares (ours)
+4147c8 havok_limited_hinge_callback_table | Lists the callbacks for creating limited hinges and reading and writing their settings
+414890 havok_hinge_members | the settings that hkHingeConstraint declares (ours)
+4148e0 havok_hinge_callback_table | Lists the callbacks for creating hinges and importing and exporting their descriptions
+414938 havok_ball_socket_members | the settings that hkBallAndSocketConstraint declares (ours)
+414958 havok_ball_socket_callback_table | Lists the callbacks for creating ball and socket joints and exchanging their settings
+4149b8 havok_motion_deactivator_members | the settings that hkSpatialRigidBodyDeactivator declares (ours)
+414a08 havok_motion_deactivator_callback_table | Lists the callbacks for creating motion deactivators and exchanging their sleep settings
+414adc havok_spring_members | the settings that hkStiffSpringConstraint declares (ours)
+414b0c havok_spring_callback_table | Lists the callbacks for creating springs and importing and exporting their descriptions
+414b78 havok_prismatic_members | the settings that hkPrismaticConstraint declares (ours)
+414c08 havok_prismatic_joint_callback_table | Lists the callbacks for creating prismatic joints and reading and writing their settings
+414d64 havok_property_members | the settings that Property declares (ours)
+414d88 havok_world_object_members | the settings that hkWorldObject declares (ours)
+414e94 havok_placed_shape_members | the settings that hkShapePhantom declares (ours)
+414ee8 havok_entity_members | the settings that hkEntity declares (ours)
+415094 havok_action_members | the settings that hkAction declares (ours)
+4150b0 havok_constraint_members | the settings that hkConstraint declares (ours)
+415404 havok_shared_deactivator_callback_table | Lists the type callbacks for the shared deactivator that rejects both sleep tests
+41661c heap_area_source_methods | virtual functions of c_area_source (ours)
+4173e4 loopback_mode | the engine's mode in which players hear themselves (ours)
+41745c chat_mode | the engine's mode for the talk of the players (ours)
+4174d0 mail_mode | the engine's mode for voice messages (ours)
+43e544 havok_default_filter_callback_table | callbacks of hkNullCollisionFilter (ours)
+450fa0 simulation_entity_slayer_globals_methods | virtual functions of g_simulation_entity_slayer_globals (ours)
+451058 simulation_entity_ctf_globals_methods | virtual functions of g_simulation_entity_ctf_globals (ours)
+451188 simulation_entity_oddball_globals_methods | virtual functions of g_simulation_entity_oddball_globals (ours)
+451240 simulation_entity_king_globals_methods | virtual functions of g_simulation_entity_king_globals (ours)
+451318 simulation_entity_territories_globals_methods | virtual functions of g_simulation_entity_territories_globals (ours)
+451410 simulation_entity_juggernaut_globals_methods | virtual functions of g_simulation_entity_juggernaut_globals (ours)
+4514e8 simulation_entity_game_engine_player_methods | virtual functions of g_simulation_entity_game_engine_player (ours)
+4516a8 simulation_entity_statborg_methods | virtual functions of g_simulation_entity_statborg (ours)
+4517a8 simulation_entity_breakable_surface_group_methods | virtual functions of g_simulation_entity_breakable_surface_group (ours)
+451b18 simulation_entity_unit_methods | virtual functions of g_simulation_entity_unit (ours)
+451f68 simulation_entity_item_methods | virtual functions of g_simulation_entity_item and g_simulation_entity_weapon (ours)
+452030 simulation_entity_generic_methods | virtual functions of g_simulation_entity_generic (ours)
+4520f0 simulation_entity_vehicle_methods | virtual functions of g_simulation_entity_vehicle (ours)
+452210 simulation_entity_projectile_methods | virtual functions of g_simulation_entity_projectile (ours)
+452788 simulation_entity_turret_methods | virtual functions of g_simulation_entity_turret (ours)
+452848 simulation_entity_device_methods | virtual functions of g_simulation_entity_device (ours)
+453760 havok_abstract_allocator_methods | virtual functions of the abstract allocator: all of them end the program (ours)
+461de0 havok_base_type_descriptor_name | Type name string passed to the root Havok type descriptor
+461de4 havok_object_name_registry_registration | Startup registration record for the Havok object name registry service
+461df8 havok_startup_hook_registration | Startup registration record for the Havok startup hook service
+461e04 havok_timing_buffer_registration | Startup registration record for the Havok timing buffer owner service
+461e7c havok_processor_clock_registration | Startup registration record for the Havok processor clock service
+461ee0 havok_array_service_registration | Startup registration record for the Havok array service
+461f30 havok_world_enums | the enumerations that hkWorld declares (ours)
+461f34 havok_rigid_body_enums | the enumerations that hkRigidBody declares (ours)
+461f3c havok_world_object_enums | the enumerations that hkWorldObject declares (ours)
+461f40 havok_entity_enums | the enumerations that hkEntity declares (ours)
+462cbc heap_area_source | an object of c_area_source; nothing else refers to it (ours)
+466dd8 havok_solver_workspace_registration | the record of the working memory of the solver (ours)
+466de4 havok_pointer_array_registration | Startup registration record for the Havok pointer array service
+466df0 havok_text_record_registration | Startup registration record for the Havok text record service
+467128 next_record_number | the number that the next of these records gets; begins with 250 (ours)
+46dd58 juggernaut_game_engine | Points to the singleton Juggernaut multiplayer game engine instance registered at startup
+46f38c actor_behavior_default_mask | Holds the allowed actor state bitmask for the default behavior group
+46f3a4 actor_behavior_rally_mask | Holds the allowed actor state bitmask for the rally behavior group
+46f3a8 actor_behavior_dive_trigger_mask | Holds the allowed actor state bitmask for the dive evasion trigger
+46f3ac actor_behavior_avoid_threat_mask | Holds the allowed actor state bitmask for the avoid-threat behavior
+46f3b0 actor_behavior_driver_evasion_mask | Holds the allowed actor state bitmask for the vehicle driver evasion behavior
+46f3b4 actor_behavior_melee_mask | Holds the allowed actor state bitmask for the melee attack behavior
+46f3b8 actor_behavior_leap_melee_mask | Holds the allowed actor state bitmask for the leap melee attack behavior
+46f3bc actor_behavior_vehicle_ram_mask | Holds the allowed actor state bitmask for the vehicle ramming behavior
+46f3c0 actor_behavior_vehicle_charge_mask | Holds the allowed actor state bitmask for the vehicle charge pursuit behavior
+46f3c4 actor_behavior_cover_mask | Holds the allowed actor state bitmask shared by the take-cover and peek behaviors
+46f3c8 actor_behavior_vehicle_reposition_mask | Holds the allowed actor state bitmask for the vehicle reposition behavior
+46f3cc actor_behavior_rally_range_trigger_mask | Holds the allowed actor state bitmask for the rally range trigger
+46f3d0 actor_behavior_rally_attention_trigger_mask | Holds the allowed actor state bitmask for the rally attention trigger
+46f3d4 actor_behavior_joint_rally_mask | Holds the allowed actor state bitmask for the joint rally behavior
+46f428 actor_behavior_retreat_wait_mask | Holds the allowed actor state bitmask for the retreat wait behavior group
+46f42c actor_behavior_crouch_trigger_mask | Holds the allowed actor state bitmask for the crouch cover trigger
+46f430 actor_behavior_vehicle_grenade_trigger_mask | Holds the allowed actor state bitmask for the anti-vehicle grenade trigger
+46f434 actor_behavior_infantry_grenade_trigger_mask | Holds the allowed actor state bitmask for the infantry grenade throw trigger
+46f438 actor_behavior_evade_trigger_mask | Holds the allowed actor state bitmask for the evade trigger
+46f65c actor_behavior_combat_mask | Holds the allowed actor state bitmask for the combat behavior group
+46f660 actor_behavior_ranged_attack_mask | Holds the allowed actor state bitmask for the ranged attack behavior
+46f664 actor_behavior_retreat_mask | Holds the allowed actor state bitmask for the retreat movement behavior
+46f668 actor_behavior_follow_mask | Holds the allowed actor state bitmask for the follow-leader behavior
+46f66c actor_behavior_formation_mask | Holds the allowed actor state bitmask for the joint formation behavior
+46f6d4 actor_behavior_standby_mask | Holds the allowed actor state bitmask for the standby behavior group
+46f6d8 actor_behavior_tracking_mask | Holds the allowed actor state bitmask for the target tracking behavior
+46f6dc actor_behavior_enemy_body_mask | Holds the allowed actor state bitmask for the visit-enemy-body behavior
+46f6e0 actor_behavior_ally_body_mask | Holds the allowed actor state bitmask for the visit-ally-body behavior
+46f70c actor_behavior_postcombat_mask | Holds the allowed actor state bitmask shared by both postcombat behavior groups
+46f74c actor_behavior_inspect_trigger_mask | Holds the allowed actor state bitmask for the target inspection trigger
+46f750 actor_behavior_grenade_probe_trigger_mask | Holds the allowed actor state bitmask for the grenade probe trigger
+46f7d0 actor_behavior_joint_search_mask | Holds the allowed actor state bitmask for the joint search behavior group
+46f7d4 actor_behavior_retreat_overheat_trigger_mask | Holds the allowed actor state bitmask for the weapon overheat retreat trigger
+46f7d8 actor_behavior_retreat_outmatched_trigger_mask | Holds the allowed actor state bitmask for the outmatched retreat trigger
+46f7dc actor_behavior_retreat_pressure_trigger_mask | Holds the allowed actor state bitmask for the combat pressure retreat trigger
+46f7e0 actor_behavior_retreat_shield_trigger_mask | Holds the allowed actor state bitmask for the depleted shield retreat trigger
+46f7e4 actor_behavior_retreat_proximity_trigger_mask | Holds the allowed actor state bitmask for the enemy proximity retreat trigger
+46f7e8 actor_behavior_retreat_rally_trigger_mask | Holds the allowed actor state bitmask for the retreat-to-rally trigger
+46f840 actor_behavior_retreat_group_mask | Holds the allowed actor state bitmask for the retreat behavior group
+46fab4 actor_behavior_search_mask | Holds the allowed actor state bitmask for the target search behavior group
+46fab8 actor_behavior_after_search_mask | Holds the allowed actor state bitmask for the after-search reposition behavior
+46fabc actor_behavior_share_sightings_mask | Holds the allowed actor state bitmask for the joint share-sightings behavior
+46fac0 actor_behavior_search_area_mask | Holds the allowed actor state bitmask for the search-area behavior
+46fac4 actor_behavior_cover_melee_trigger_mask | Holds the allowed actor state bitmask for the cover melee trigger
+46fac8 actor_behavior_cover_vehicle_trigger_mask | Holds the allowed actor state bitmask for the vehicle cover trigger
+46facc actor_behavior_cover_pressure_trigger_mask | Holds the allowed actor state bitmask for the cover combat pressure trigger
+46fad0 actor_behavior_cover_rear_trigger_mask | Holds the allowed actor state bitmask for the vehicle rear-threat cover trigger
+46fb78 actor_behavior_cover_group_mask | Holds the allowed actor state bitmask for the cover behavior group
+46fb7c actor_behavior_impulse_mask | Holds the allowed actor state bitmask for the impulse reaction behavior
+46fb80 actor_behavior_suppress_mask | Holds the allowed actor state bitmask for the suppressive fire behavior
+46fb84 actor_behavior_stalk_mask | Holds the allowed actor state bitmask for the joint stalking behavior
+46fb88 actor_behavior_inspect_mask | Holds the allowed actor state bitmask for the position inspection behavior
+46fb8c actor_behavior_vehicle_crouch_trigger_mask | Holds the allowed actor state bitmask for the vehicle crouch trigger
+46fb90 actor_behavior_vehicle_entry_trigger_mask | Holds the allowed actor state bitmask shared by player-vehicle and vehicle-reentry triggers
+46fb94 actor_behavior_vehicle_seek_trigger_mask | Holds the allowed actor state bitmask for the vehicle seek trigger
+46fb98 actor_behavior_vehicle_enter_mask | Holds the allowed actor state bitmask for the joint vehicle entry behavior
+46fb9c actor_behavior_vehicle_exit_trigger_mask | Holds the allowed actor state bitmask for the vehicle exit trigger
+46fba0 actor_behavior_vehicle_escape_trigger_mask | Holds the allowed actor state bitmask for the vehicle escape trigger
+46fba4 actor_behavior_vehicle_combat_mask | Holds the allowed actor state bitmask for the vehicle combat behavior
+46fbbc actor_behavior_wait_mask | Holds the allowed actor state bitmask for the timed wait behavior group
+46fbc0 actor_behavior_vehicle_flip_mask | Holds the allowed actor state bitmask for the joint vehicle flip behavior
+46fbc4 actor_behavior_shoot_obstacle_mask | Holds the allowed actor state bitmask for the shoot-obstacle behavior
+46fbc8 actor_behavior_shoot_blocker_mask | Holds the allowed actor state bitmask for the shoot-blocker behavior
+46fbcc actor_behavior_blocker_leap_mask | Holds the allowed actor state bitmask for the blocker leap behavior
+46fbd0 actor_behavior_cover_regroup_mask | Holds the allowed actor state bitmask for the joint cover regroup behavior
+46fbd4 actor_behavior_support_ally_mask | Holds the allowed actor state bitmask for the support-ally behavior
+46fbd8 actor_behavior_vehicle_board_mask | Holds the allowed actor state bitmask for the vehicle boarding behavior
+46fbe0 actor_behavior_prop_spacing_mask | Holds the allowed actor state bitmask for the behavior that keeps spacing from its target prop
+470a5c game_engine_ctf_assault | Points to the shared CTF and Assault game engine instance placed in the engine table at startup
+470b48 actor_behavior_smash_obstacle_mask | Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
+470b54 actor_behavior_aggression_mask | Holds the startup capability bitmask copied into the melee aggression trigger handler
+470b60 actor_behavior_swarm_scatter_mask | Holds the startup capability bitmask copied into the swarm scatter behavior handler
+470b64 actor_behavior_swarm_attack_mask | Holds the startup capability bitmask copied into the swarm attack behavior handler
+470b68 actor_behavior_swarm_hold_distance_mask | Holds the startup capability bitmask copied into the swarm hold-distance behavior handler
+470b6c actor_behavior_swarm_claim_body_mask | Holds the startup capability bitmask copied into the swarm claim-body trigger handler
+470c54 actor_behavior_provoke_ally_mask | Holds the startup capability bitmask copied into the provoke ally joint behavior handler
+475af0 kill_scoring_mode_engine | Points to the Slayer game engine instance placed in the engine table at startup
+475af4 ball_possession_mode_engine | Points to the Oddball game engine instance placed in the engine table at startup
+475af8 game_engine_hill | Points to the King of the Hill game engine instance placed in the engine table at startup
+475afc territories_mode_engine | Points to the Territories game engine instance placed in the engine table at startup
+476f5c numbered_records | four records with numbers of their own; nothing reads them (ours)
+477058 network_configuration_online_file | Tracks the online file download request for the network configuration
+479750 bungienet_user_settings_request | Tracks the pending online download request for bungienet user settings
+479780 online_daily_message_request | Tracks the pending online download request for the message of the day
+4797b0 simulation_entity_slayer_globals | Defines the replicated simulation entity for Slayer game engine globals
+4797b4 simulation_entity_ctf_globals | Defines the replicated simulation entity for CTF game engine globals
+4797b8 simulation_entity_oddball_globals | Defines the replicated simulation entity for Oddball game engine globals
+4797bc simulation_entity_king_globals | Defines the replicated simulation entity for King game engine globals
+4797c0 simulation_entity_territories_globals | Defines the replicated simulation entity for Territories game engine globals
+4797c4 simulation_entity_juggernaut_globals | Defines the replicated simulation entity for Juggernaut game engine globals
+4797c8 simulation_entity_game_engine_player | Defines the replicated simulation entity for a game engine player
+4797cc simulation_entity_statborg | Defines the replicated simulation entity for game engine statborg scores
+4797dc simulation_entity_breakable_surface_group | Defines the replicated simulation entity for a breakable surface group
+4797e0 simulation_entity_unit | Defines the replicated simulation entity for a unit object
+47980c simulation_entity_item | Defines the replicated simulation entity for an item object
+479810 simulation_entity_generic | Defines the replicated simulation entity for a generic object
+479814 simulation_entity_vehicle | Defines the replicated simulation entity for a vehicle object
+479818 simulation_entity_projectile | Defines the replicated simulation entity for a projectile object
+47982c simulation_entity_weapon | Defines the replicated simulation entity for a weapon object
+479848 simulation_entity_turret | Defines the replicated simulation entity for a turret object
+47984c simulation_entity_device | Defines the replicated simulation entity for a device object
+4798b0 havok_game_allocator | Provides the game allocator instance that routes Havok allocations across pools
+4798d0 havok_scratch_stack | the memory of the scratch stack at the start (ours)
+47d8f4 matchmaking_hopper_request | Tracks the online download request and readiness state for matchmaking hoppers
+47d930 actor_behavior_default | Defines the default fallback behavior group for actors
+47d980 actor_behavior_rally_group | Defines the rally behavior group that transitions back into combat
+47d9cc actor_behavior_dive_trigger | Defines the trigger behavior that makes an actor dive away from danger
+47d9e0 actor_behavior_avoid_threat | Defines the behavior that moves an actor out of an approaching threat path
+47da30 actor_behavior_driver_evasion | Defines the behavior that makes a vehicle driver evade an approaching threat
+47daa8 actor_behavior_melee | Defines the behavior that pursues a target and executes a melee strike
+47daf8 actor_behavior_leap_melee | Defines the behavior that launches an actor into a leaping melee attack
+47db48 actor_behavior_vehicle_ram | Defines the behavior that boosts a vehicle along a heading to ram a target
+47db98 actor_behavior_vehicle_charging | Defines the behavior that drives a vehicle toward a target to charge or ram it
+47dbe8 actor_behavior_peek | Defines the behavior that exposes an actor from cover to aim and fire
+47dc38 actor_behavior_cover | Defines the behavior that moves an actor into cover and waits until safe
+47dc88 actor_behavior_vehicle_reposition | Defines the behavior that repositions a vehicle to its preferred combat range
+47dcd4 actor_behavior_rally_range | Defines the trigger that rallies an actor when a visible target comes within range
+47dce8 actor_behavior_rally_attention | Defines the trigger that rallies an actor when enemy attention falls below the threshold
+47dd00 actor_behavior_joint_rally | Defines the joint behavior that invites clump members to rally together
+47dd70 actor_behavior_retreat_wait | Defines the behavior group that watches the threat path while waiting during retreat
+47ddd0 actor_behavior_crouch_trigger | Defines the trigger that toggles an actor crouch state from threat thresholds
+47dde4 actor_behavior_vehicle_grenade | Defines the trigger that plans a leading grenade throw at a vehicle target
+47ddf8 actor_behavior_infantry_grenade | Defines the trigger that plans a grenade throw at a target on foot
+47de0c actor_behavior_evade_trigger | Defines the trigger that plays a sideways evade animation against a target
+47de20 actor_behavior_combat | Defines the main combat behavior group that dispatches combat actions
+47de70 actor_behavior_ranged_attack | Defines the behavior that chooses firing positions and shoots at a visible target
+47dec0 actor_behavior_retreat | Defines the behavior that moves an actor to a safe position away from a threat
+47df10 actor_behavior_follow_leader | Defines the behavior that keeps an actor moving near a friendly squad leader
+47df60 actor_behavior_formation | Defines the joint behavior that arranges a group of actors into a formation
+47e030 actor_behavior_standby | Defines the standby behavior group for patrolling, holding post or idling
+47e080 actor_behavior_track_target | Defines the behavior that moves toward and inspects a lost target trail
+47e210 actor_behavior_enemy_body | Defines the postcombat behavior that visits and reacts to a fallen enemy
+47e260 actor_behavior_ally_body | Defines the postcombat behavior that walks to and faces a fallen ally
+47e300 actor_behavior_postcombat | Defines the initial postcombat behavior group for inspecting enemy bodies
+47e350 actor_behavior_postcombat_allies | Defines the second postcombat behavior group for visiting allies and regrouping
+47e39c actor_behavior_inspect_trigger | Defines the trigger that starts inspecting a tracked target during search
+47e3b0 actor_behavior_grenade_probe | Defines the trigger that throws a probing grenade at a target last sighting
+47e3c8 actor_behavior_joint_search | Defines the joint behavior group that coordinates clump members searching for a target
+47e42c actor_behavior_retreat_overheat | Defines the trigger that initiates retreat when the actor weapon overheats
+47e454 actor_behavior_retreat_outmatched | Defines the trigger that initiates retreat when a stronger target watches the actor
+47e468 actor_behavior_retreat_pressure | Defines the trigger that initiates retreat when threat pressure passes the threshold
+47e47c actor_behavior_retreat_shield | Defines the trigger that initiates retreat when shield vitality drops too low
+47e490 actor_behavior_retreat_proximity | Defines the trigger that initiates retreat when a visible target comes too close
+47e4cc actor_behavior_retreat_rally | Defines the trigger that requests a rally when an actor cannot start retreating
+47e4f8 actor_behavior_retreat_group | Defines the retreat behavior group coordinating escape, waiting and rallying
+47e5a8 actor_behavior_target_search | Defines the behavior group that coordinates searching for a lost target
+47e5f8 actor_behavior_after_search | Defines the behavior that moves an actor to a firing position after a search ends
+47e648 actor_behavior_share_sightings | Defines the joint behavior for clump allies to share target sighting reports
+47e6b8 actor_behavior_search_area | Defines the behavior that selects a new area to search for a lost target
+47e72c actor_behavior_cover_melee | Defines the cover trigger that starts melee against a close target on foot
+47e754 actor_behavior_cover_vehicle | Defines the cover trigger that fires when recent vehicle damage exceeds the limit
+47e768 actor_behavior_cover_pressure | Defines the cover trigger that rolls for cover from threat, health and shields
+47e790 actor_behavior_cover_rear | Defines the cover trigger that fires when a serious threat appears behind the actor
+47e7a8 actor_behavior_cover_group | Defines the parent behavior group that manages cover actions and regrouping
+47e7f8 actor_behavior_impulse_reaction | Defines the behavior that plays a timed flinch reaction after a strong impulse
+47e848 actor_behavior_suppressive_fire | Defines the behavior that fires suppressively at the last known position of a target
+47e898 actor_behavior_stalk | Defines the joint behavior for crouching and sneaking toward a slow unaware target
+47e908 actor_behavior_inspect | Defines the behavior that moves to overlook and inspect a lost target location
+47e97c actor_behavior_vehicle_crouch | Defines the trigger that toggles crouching inside a vehicle from recent damage
+47e990 actor_behavior_player_vehicle | Defines the trigger that sends an actor into a nearby friendly player vehicle
+47e9a4 actor_behavior_vehicle_reentry | Defines the trigger that returns an actor to a previously assigned vehicle
+47e9b8 actor_behavior_vehicle_seek | Defines the trigger that chooses a nearby empty vehicle to enter or flip upright
+47e9d0 actor_behavior_vehicle_enter | Defines the joint behavior for actors choosing seats and entering a vehicle
+47ea3c actor_behavior_vehicle_exit | Defines the trigger that makes a passenger exit a driverless vehicle after waiting
+47ea50 actor_behavior_vehicle_escape | Defines the trigger that makes an actor bail out of a threatened or failing vehicle
+47eb08 actor_behavior_vehicle_combat | Defines the behavior that chooses combat positions and fires while driving a vehicle
+47ebf8 actor_behavior_wait | Defines the behavior group that holds position for a random duration from tag bounds
+47ec48 actor_behavior_vehicle_flip | Defines the joint behavior that positions actors beside an overturned vehicle to flip it
+47ecb8 actor_behavior_shoot_obstacle | Defines the behavior that shoots a destructible obstacle blocking the actor path
+47ed08 actor_behavior_shoot_blocker | Defines the behavior that shoots a destructible object hiding the actor target
+47ed58 actor_behavior_blocker_leap | Defines the behavior that leaps onto an object blocking access to the actor target
+47eda8 actor_behavior_cover_regroup | Defines the joint behavior for nearby allies to coordinate leaving cover together
+47ee68 actor_behavior_support_ally | Defines the behavior that provides covering fire for an ally against a shared target
+47eeb8 actor_behavior_vehicle_board | Defines the behavior that boards an enemy vehicle to strike or eject the rider
+47efa8 actor_behavior_keep_distance | Defines the behavior that keeps an actor at a safe standoff distance from enemy targets
+47f7dc actor_behavior_smash_obstacle | Defines the trigger that requests a melee smash against a blocking obstacle in reach
+47f7f0 actor_behavior_aggression | Defines the trigger that enables aggressive melee pursuit without threat evasion
+47f858 actor_behavior_swarm_scatter | Defines the swarm behavior that scatters creatures away after heavy losses
+47f8a8 actor_behavior_swarm_attack | Defines the swarm behavior that drives creatures to rush and leap at the target
+47f8f8 actor_behavior_swarm_hold_distance | Defines the swarm behavior that keeps creatures back while an ally fights close by
+47f944 actor_behavior_swarm_claim_body | Defines the swarm trigger that sends the nearest free creature to claim a dead biped
+47faa8 actor_behavior_provoke_ally | Defines the joint behavior where two clump actors approach, face and gesture
+47fc90 camera_axis_defaults_table | Stores default input indices, scale, bounds and enable flags for four camera control axes
+480120 havok_base_type_descriptor | Defines the root Havok serializable type descriptor inherited by physics classes
+480174 havok_service_registrations | Heads the list of records that create the shared services and say where each is stored
+480184 havok_callbacks_type | describes the record of callbacks that a class has (ours)
+4801ac havok_descriptor_type | Describes the class of the type descriptors themselves
+48027c havok_swept_shape_type | Describes the class of swept shapes
+4802a8 havok_rounded_shape_type | Describes the class of shapes with a radius, the parent of box, capsule, hull and sphere
+4802d0 havok_rounded_shape_parent_type | Describes the class between all shapes and those with a radius; multispheres derive from it too
+4802f8 havok_shape_base_type | Describes the class that all shapes derive from
+480320 havok_capsule_type | Describes the class of capsules
+480348 havok_sphere_type | Describes the class of spheres
+480370 havok_transform_shape_type | Describes the class of shapes that place a child shape by a transform
+48039c havok_mask_filter_type | Describes the class of the collision filter that tests group masks
+4803c4 havok_shape_collection_type | Describes the base class of shapes that hold several child shapes
+4803ec havok_child_wrapper_type | Describes the class of shapes that wrap one child shape
+480414 havok_shape_reference_type | Describes the class of shapes that refer to another shape, the parent of the tree shape
+48043c havok_multisphere_type | Describes the class of shapes made of several spheres
+480464 havok_triangle_type | Describes the class of triangle shapes
+48048c havok_convex_hull_type | Describes the class of convex hull shapes
+4804b4 havok_shape_list_type | Describes the class of shapes that are a list of other shapes
+4804dc havok_contact_listener_type | Describes the class of shapes that listen for their contacts
+480504 havok_tree_shape_type | Describes the class of shapes that search their children through a tree
+48052c havok_paired_shape_type | Describes the class of shapes made of a pair of shapes
+480554 havok_box_shape_type | Describes the class of box shapes
+48057c havok_filter_type | Describes the base class of collision filters; the world takes such an object as its filter
+4805a4 havok_empty_pair_agent | Holds the shared agent that does nothing, for shape pairs that a filter excludes
+4805b0 cosine_of_2_degrees_1 | nothing reads it (ours)
+4805b4 cosine_of_2_degrees_2 | nothing reads it (ours)
+4805b8 havok_transform_volume_type | Describes the class of query volumes with a shape and a transform
+4805e0 havok_world_type | Describes the class of physics worlds
+480608 havok_rigid_body_type | Describes the class of rigid bodies; the world inserts such objects as entities
+480630 havok_box_volume_type | Describes the class of query volumes given by a lowest and a highest corner
+480658 havok_ragdoll_type | Describes the class of ragdoll joints
+480680 havok_limited_hinge_type | Describes the class of hinge joints with angle limits
+4806a8 havok_hinge_type | Describes the class of plain hinge joints
+4806d0 havok_ball_socket_type | Describes the class of ball and socket joints
+4806f8 havok_motion_deactivator_type | Describes the class of deactivators that put a body to sleep by how little it moves
+480720 havok_spring_type | Describes the class of spring joints
+480748 havok_prismatic_type | Describes the class of joints that slide along one axis
+480770 havok_mass_scaled_contact_table | Points to the method table that a contact with scaled body masses takes
+480880 havok_velocity_bias_contact_table | Points to the method table that a contact with an added velocity takes
+480990 havok_unmodified_contact_table | Points to the method table of a plain contact; only such a contact may take a modifier
+480aa0 havok_property_type | Describes the record of one object property: a key and a value
+480ac8 havok_world_object_type | Describes the base class of the entities and query volumes in a world
+480af0 havok_query_volume_type | Describes the base class of volumes that track overlaps
+480b18 havok_placed_shape_type | Describes the class of query shapes with a transform, the parent of the transform volume
+480b40 havok_entity_type | Describes the class of physics entities, the parent of rigid bodies
+480b68 havok_action_type | Describes the base class of world actions
+480b90 havok_constraint_type | Describes the base class of constraints
+480bb8 havok_shared_deactivator | Holds the one deactivator shared by all entities that never go to sleep
+480bc0 havok_joint_base_type | Describes the class between constraints and the six kinds of joints
+480be8 havok_entity_deactivator_type | Describes the parent class of the motion deactivator and the shared deactivator
+480c10 havok_deactivator_base_type | Describes the class at the root of the deactivators
+480c38 havok_shared_deactivator_type | Describes the class of the deactivator that never lets a body sleep
+480c80 no_memory_exception | the std::bad_alloc that operator new throws (ours)
+480f7c heap_table_lock | guards the table that all heaps share (ours)
+480f90 heap_table_guard | what that table itself uses as its lock (ours)
+484b4c havok_default_filter_type | Describes the class of the default collision filter
+509438 placement_visible_node_count | Holds the number of octree cells found in view for the placed models
+51f0f0 shader_cache | 
+51f400 transparent_plane_table | Maps cluster and instanced geometry parts to their transparent sorting planes
+5234c8 visibility_slot_byte_scale | Converts a stored visibility byte to a fraction between zero and one
+5234cc octree_leaf_radius_1 | half the edge of a leaf: 4 units; copy 1; nothing reads it (ours)
+5234d0 octree_leaf_scale_1 | one over the edge of a leaf; copy 1; nothing reads it (ours)
+5234d4 octree_leaf_diagonal_1 | half the diagonal of a face of a leaf; copy 1; nothing reads it (ours)
+5234d8 octree_search_radius_1 | how far around the camera the tree is searched: 40 units; copy 1; nothing reads it (ours)
+5234dc view_default_horizontal_fov | Supplies the base field of view when no camera placement is provided
+5234e0 minimum_fov_1 | 1 degrees; copy 1; nothing reads it (ours)
+5234e4 maximum_fov_1 | 110 degrees; copy 1; nothing reads it (ours)
+525908 octree_leaf_radius_2 | half the edge of a leaf: 4 units; copy 2; nothing reads it (ours)
+52590c octree_leaf_scale_2 | one over the edge of a leaf; copy 2; nothing reads it (ours)
+525910 octree_leaf_diagonal_2 | half the diagonal of a face of a leaf; copy 2; nothing reads it (ours)
+525914 octree_search_radius_2 | how far around the camera the tree is searched: 40 units; copy 2; nothing reads it (ours)
+525918 default_fov_2 | 70 degrees; copy 2; nothing reads it (ours)
+52591c minimum_fov_2 | 1 degrees; copy 2; nothing reads it (ours)
+525920 maximum_fov_2 | 110 degrees; copy 2; nothing reads it (ours)
+525924 placement_octree_leaf_radius | Sets the node radius at which the placement octree search tests and collects leaves
+525928 octree_leaf_scale_3 | one over the edge of a leaf; copy 3; nothing reads it (ours)
+52592c octree_leaf_diagonal_3 | half the diagonal of a face of a leaf; copy 3; nothing reads it (ours)
+525930 placement_octree_search_radius | Limits the octree search bounds around the camera when gathering visible placements
+525934 default_fov_3 | 70 degrees; copy 3; nothing reads it (ours)
+525938 minimum_fov_3 | 1 degrees; copy 3; nothing reads it (ours)
+52593c maximum_fov_3 | 110 degrees; copy 3; nothing reads it (ours)
+525940 octree_leaf_radius_4 | half the edge of a leaf: 4 units; copy 4; nothing reads it (ours)
+525944 octree_leaf_scale_4 | one over the edge of a leaf; copy 4; nothing reads it (ours)
+525948 octree_leaf_diagonal_4 | half the diagonal of a face of a leaf; copy 4; nothing reads it (ours)
+52594c octree_search_radius_4 | how far around the camera the tree is searched: 40 units; copy 4; nothing reads it (ours)
+525950 octree_leaf_radius_5 | half the edge of a leaf: 4 units; copy 5; nothing reads it (ours)
+525954 octree_leaf_scale_5 | one over the edge of a leaf; copy 5; nothing reads it (ours)
+525958 octree_leaf_diagonal_5 | half the diagonal of a face of a leaf; copy 5; nothing reads it (ours)
+52595c near_detail_fade_start | where near detail begins to fade (ours)
+525960 middle_detail_fade_start | where middle detail begins to fade (ours)
+525964 far_detail_fade_start | where far detail begins to fade (ours)
+525968 near_detail_distance | near detail is drawn up to this distance (ours)
+52596c middle_detail_distance | middle detail is drawn up to this distance (ours)
+525970 far_detail_distance | far detail is drawn up to this distance (ours)
+525974 placement_fade_start_table | where each class of detail begins to fade; nothing reads it (ours)
+525980 placement_draw_distance_table | Sets the maximum draw distance for each class of detail objects
+52598c placement_fade_scale_table | Stores the reciprocal of the fade interval for each detail class
+525998 placement_fade_bias_table | Stores the far distance divided by the fade interval for each detail class
+5259a4 octree_leaf_radius_6 | half the edge of a leaf: 4 units; copy 6; nothing reads it (ours)
+5259a8 octree_leaf_scale_6 | one over the edge of a leaf; copy 6; nothing reads it (ours)
+5259ac octree_leaf_diagonal_6 | half the diagonal of a face of a leaf; copy 6; nothing reads it (ours)
+5259b0 octree_search_radius_6 | how far around the camera the tree is searched: 40 units; copy 6; nothing reads it (ours)
+5259b4 placement_full_turn_radians | Scales a packed model rotation from a fraction of a turn to radians
+525a00 voice_channels | Holds per-player chat channels used to queue, send and receive voice packets
+52731c voice_processing_mode_table | Maps voice mode indices to the processing modes selected for headset ports
+527330 session_lifecycle_state | Tracks the party and match sessions and the state of joining, matchmaking and play
+528000 network_runtime_objects | Owns the network link, message services, observer, sessions and simulation world
+546a80 online_result_upload_port | Holds the result upload server port in network byte order
+546a84 unused_web_port | 80; in network order; nothing reads it (ours)
+546a8c online_result_upload_connection | Maintains the HTTP connection that sends results to the selected server
+547610 upload_storage | 
+547628 default_fov_4 | 70 degrees; copy 4; nothing reads it (ours)
+54762c minimum_fov_4 | 1 degrees; copy 4; nothing reads it (ours)
+547630 maximum_fov_4 | 110 degrees; copy 4; nothing reads it (ours)
+547634 angle_wrap_period | Supplies one full turn in radians when wrapping the difference between two angles
+547638 angle_wrap_limit | Sets the half-turn threshold for wrapping a signed angle difference
+54763c default_fov_5 | 70 degrees; copy 5; nothing reads it (ours)
+547640 minimum_fov_5 | 1 degrees; copy 5; nothing reads it (ours)
+547644 maximum_fov_5 | 110 degrees; copy 5; nothing reads it (ours)
+547648 unit_animation_periodic_weight_scale | Converts signed byte weights to fractions for periodic and sound-driven animation layers
+54764c unit_animation_channel_weight_scale | Converts unsigned channel weights to fractions when blending and sampling animation frames
+547650 default_fov_6 | 70 degrees; copy 6; nothing reads it (ours)
+547654 minimum_fov_6 | 1 degrees; copy 6; nothing reads it (ours)
+547658 maximum_fov_6 | 110 degrees; copy 6; nothing reads it (ours)
+547660 projectile_impact_fallback | Supplies the response when a projectile has no entry for the hit material or its parents
+5476b8 default_fov_7 | 70 degrees; copy 7; nothing reads it (ours)
+5476bc minimum_fov_7 | 1 degrees; copy 7; nothing reads it (ours)
+5476c0 maximum_fov_7 | 110 degrees; copy 7; nothing reads it (ours)
+5476c4 vector_half_turn_radians | Supplies pi for obtuse vector angles and the half-turn limit for axis rotations
+5476c8 vector_full_turn_radians | Supplies a full turn when converting a rotation to the shorter angle about the opposite axis
+5476cc math_empty_bounds | Provides inverted limits for building two- or three-dimensional bounds from points
+5476e4 octree_leaf_radius_7 | half the edge of a leaf: 4 units; copy 7; nothing reads it (ours)
+5476e8 octree_leaf_scale_7 | one over the edge of a leaf; copy 7; nothing reads it (ours)
+5476ec octree_leaf_diagonal_7 | half the diagonal of a face of a leaf; copy 7; nothing reads it (ours)
+5476f0 octree_search_radius_7 | how far around the camera the tree is searched: 40 units; copy 7; nothing reads it (ours)
+547f08 default_fov_8 | 70 degrees; copy 8; nothing reads it (ours)
+547f0c minimum_fov_8 | 1 degrees; copy 8; nothing reads it (ours)
+547f10 maximum_fov_8 | 110 degrees; copy 8; nothing reads it (ours)
+547f14 sound_delay_per_unit | Converts the distance to the listener into a playback delay in milliseconds
+547f18 default_fov_9 | 70 degrees; copy 9; nothing reads it (ours)
+547f1c minimum_fov_9 | 1 degrees; copy 9; nothing reads it (ours)
+547f20 maximum_fov_9 | 110 degrees; copy 9; nothing reads it (ours)
+547f7c unused_two_thirds | stands before the distance of the fog; nothing reads it (ours)
+547f80 fog_default_blend_distance | Sets the distance over which fog fades when a cluster or sky supplies no positive blend distance
+54d548 octree_leaf_radius_8 | half the edge of a leaf: 4 units; copy 8; nothing reads it (ours)
+54d54c octree_leaf_scale_8 | one over the edge of a leaf; copy 8; nothing reads it (ours)
+54d550 octree_leaf_diagonal_8 | half the diagonal of a face of a leaf; copy 8; nothing reads it (ours)
+54d554 octree_search_radius_8 | how far around the camera the tree is searched: 40 units; copy 8; nothing reads it (ours)
+54d558 default_fov_10 | 70 degrees; copy 10; nothing reads it (ours)
+54d55c minimum_fov_10 | 1 degrees; copy 10; nothing reads it (ours)
+54d560 maximum_fov_10 | 110 degrees; copy 10; nothing reads it (ours)
+54d564 default_fov_11 | 70 degrees; copy 11; nothing reads it (ours)
+54d568 minimum_fov_11 | 1 degrees; copy 11; nothing reads it (ours)
+54d56c maximum_fov_11 | 110 degrees; copy 11; nothing reads it (ours)
+54d570 font_glyph_lookup_table | Maps a font index and character code to a cached character record
+54d58c full_turn_4 | a full turn in radians; nothing reads it (ours)
+54d590 half_turn_3 | half a turn in radians; nothing reads it (ours)
+54d594 quarter_turn | a quarter of a turn in radians; nothing reads it (ours)
+54d598 window_manager | Manages screen channels, controller focus, menu selections and profile and variant edits
+54e800 default_fov_12 | 70 degrees; copy 12; nothing reads it (ours)
+54e804 minimum_fov_12 | 1 degrees; copy 12; nothing reads it (ours)
+54e808 maximum_fov_12 | 110 degrees; copy 12; nothing reads it (ours)
+54e80c default_fov_13 | 70 degrees; copy 13; nothing reads it (ours)
+54e810 minimum_fov_13 | 1 degrees; copy 13; nothing reads it (ours)
+54e814 maximum_fov_13 | 110 degrees; copy 13; nothing reads it (ours)
+54e818 default_fov_14 | 70 degrees; copy 14; nothing reads it (ours)
+54e81c minimum_fov_14 | 1 degrees; copy 14; nothing reads it (ours)
+54e820 maximum_fov_14 | 110 degrees; copy 14; nothing reads it (ours)
+54e824 default_fov_15 | 70 degrees; copy 15; nothing reads it (ours)
+54e828 minimum_fov_15 | 1 degrees; copy 15; nothing reads it (ours)
+54e82c maximum_fov_15 | 110 degrees; copy 15; nothing reads it (ours)
+54e830 full_turn_5 | a full turn in radians; nothing reads it (ours)
+54e834 half_turn_4 | half a turn in radians; nothing reads it (ours)
+54e838 default_fov_16 | 70 degrees; copy 16; nothing reads it (ours)
+54e83c minimum_fov_16 | 1 degrees; copy 16; nothing reads it (ours)
+54e840 maximum_fov_16 | 110 degrees; copy 16; nothing reads it (ours)
+54e844 octree_leaf_radius_9 | half the edge of a leaf: 4 units; copy 9; nothing reads it (ours)
+54e848 octree_leaf_scale_9 | one over the edge of a leaf; copy 9; nothing reads it (ours)
+54e84c octree_leaf_diagonal_9 | half the diagonal of a face of a leaf; copy 9; nothing reads it (ours)
+54e850 octree_search_radius_9 | how far around the camera the tree is searched: 40 units; copy 9; nothing reads it (ours)
+54e854 camera_default_fov | Supplies the default 70-degree field of view in radians for camera setup and projection
+54e858 camera_minimum_fov | Sets the lower field of view limit to one degree in radians
+54e85c camera_maximum_fov | Sets the upper field of view limit to 110 degrees in radians
+54e860 camera_maximum_distance | Limits how far the observer camera can move back from its target along the viewing direction
+54e864 default_fov_18 | 70 degrees; copy 18; nothing reads it (ours)
+54e868 minimum_fov_18 | 1 degrees; copy 18; nothing reads it (ours)
+54e86c maximum_fov_18 | 110 degrees; copy 18; nothing reads it (ours)
+54e870 havok_minimum_mass_ratio | Holds the smallest mass ratio of two touching bodies, 1 to 16, that needs no scaling
+54e874 default_fov_19 | 70 degrees; copy 19; nothing reads it (ours)
+54e878 minimum_fov_19 | 1 degrees; copy 19; nothing reads it (ours)
+54e87c maximum_fov_19 | 110 degrees; copy 19; nothing reads it (ours)
+54e880 player_look_test_pitch | Holds the pitch, 15 degrees, from which scripts count a player as looking up or down
+54e884 full_turn_6 | a full turn in radians; nothing reads it (ours)
+54e888 half_turn_5 | half a turn in radians; nothing reads it (ours)
+54e88c default_fov_20 | 70 degrees; copy 20; nothing reads it (ours)
+54e890 minimum_fov_20 | 1 degrees; copy 20; nothing reads it (ours)
+54e894 maximum_fov_20 | 110 degrees; copy 20; nothing reads it (ours)
+54e898 havok_default_material_index | Holds the surface material used where a contact or surface names none of its own
+54e89c sound_delay_per_unit_2 | milliseconds that sound takes for one world unit; copy 2; nothing reads it (ours)
+54e8e0 player_slots | Holds the four player slots: sign-in, profile, settings and online tasks of each controller
+557c28 default_fov_21 | 70 degrees; copy 21; nothing reads it (ours)
+557c2c minimum_fov_21 | 1 degrees; copy 21; nothing reads it (ours)
+557c30 maximum_fov_21 | 110 degrees; copy 21; nothing reads it (ours)
+557c34 default_fov_22 | 70 degrees; copy 22; nothing reads it (ours)
+557c38 minimum_fov_22 | 1 degrees; copy 22; nothing reads it (ours)
+557c3c maximum_fov_22 | 110 degrees; copy 22; nothing reads it (ours)
+557c54 default_fov_23 | 70 degrees; copy 23; nothing reads it (ours)
+557c58 minimum_fov_23 | 1 degrees; copy 23; nothing reads it (ours)
+557c5c maximum_fov_23 | 110 degrees; copy 23; nothing reads it (ours)
+557c60 default_fov_24 | 70 degrees; copy 24; nothing reads it (ours)
+557c64 minimum_fov_24 | 1 degrees; copy 24; nothing reads it (ours)
+557c68 maximum_fov_24 | 110 degrees; copy 24; nothing reads it (ours)
+557c6c firing_position_owners | Points to the hash table that gives the actor owning each claimed firing position
+557c70 character_physics_flight_rest_turn_rate | Holds the turning speed, 2 degrees, below which a slow flying character keeps its facing
+557c88 start_thread_id | the thread that ran the initializers; nothing reads it (ours)
+557c90 cache_file_table | Holds the open map cache files, which of them is current, and the maps copied to the utility drive
+55c284 sound_delay_per_unit_3 | milliseconds that sound takes for one world unit; copy 3; nothing reads it (ours)
+55c288 default_fov_25 | 70 degrees; copy 25; nothing reads it (ours)
+55c28c minimum_fov_25 | 1 degrees; copy 25; nothing reads it (ours)
+55c290 maximum_fov_25 | 110 degrees; copy 25; nothing reads it (ours)
+55c294 sound_delay_per_unit_4 | milliseconds that sound takes for one world unit; copy 4; nothing reads it (ours)
+55c298 sound_delay_per_unit_5 | milliseconds that sound takes for one world unit; copy 5; nothing reads it (ours)
+55c29c sound_delay_per_unit_6 | milliseconds that sound takes for one world unit; copy 6; nothing reads it (ours)
+55c2a0 default_fov_26 | 70 degrees; copy 26; nothing reads it (ours)
+55c2a4 minimum_fov_26 | 1 degrees; copy 26; nothing reads it (ours)
+55c2a8 maximum_fov_26 | 110 degrees; copy 26; nothing reads it (ours)
+55c2ac default_fov_27 | 70 degrees; copy 27; nothing reads it (ours)
+55c2b0 minimum_fov_27 | 1 degrees; copy 27; nothing reads it (ours)
+55c2b4 maximum_fov_27 | 110 degrees; copy 27; nothing reads it (ours)
+55c2b8 default_fov_28 | 70 degrees; copy 28; nothing reads it (ours)
+55c2bc minimum_fov_28 | 1 degrees; copy 28; nothing reads it (ours)
+55c2c0 maximum_fov_28 | 110 degrees; copy 28; nothing reads it (ours)
+55c2c4 default_fov_29 | 70 degrees; copy 29; nothing reads it (ours)
+55c2c8 minimum_fov_29 | 1 degrees; copy 29; nothing reads it (ours)
+55c2cc maximum_fov_29 | 110 degrees; copy 29; nothing reads it (ours)
+55c2d0 impact_matching_normal_cosine | Holds the cosine above which two contact normals up to 4 units apart count as the same impact
+55c2d4 default_fov_30 | 70 degrees; copy 30; nothing reads it (ours)
+55c2d8 minimum_fov_30 | 1 degrees; copy 30; nothing reads it (ours)
+55c2dc maximum_fov_30 | 110 degrees; copy 30; nothing reads it (ours)
+55caf0 postgame_players | Holds a row for each of 16 players of the postgame screen: name, place, score, kills and medals
+55dc30 postgame_teams | Holds a row for each team of the postgame screen: name, score, place and color
+55e470 polygon2d_full_turn_radians | Holds two pi radians for wrapping negative turn angles when selecting the next convex hull vertex
+55e474 default_fov_31 | 70 degrees; copy 31; nothing reads it (ours)
+55e478 minimum_fov_31 | 1 degrees; copy 31; nothing reads it (ours)
+55e47c maximum_fov_31 | 110 degrees; copy 31; nothing reads it (ours)
+55e480 default_fov_32 | 70 degrees; copy 32; nothing reads it (ours)
+55e484 camera_minimum_field_of_view | Holds the narrowest first person field of view, 1 degree
+55e488 camera_maximum_field_of_view | Holds the widest first person field of view, 110 degrees
+55e48c default_fov_33 | 70 degrees; copy 33; nothing reads it (ours)
+55e490 minimum_fov_33 | 1 degrees; copy 33; nothing reads it (ours)
+55e494 maximum_fov_33 | 110 degrees; copy 33; nothing reads it (ours)
+55e498 default_fov_34 | 70 degrees; copy 34; nothing reads it (ours)
+55e49c minimum_fov_34 | 1 degrees; copy 34; nothing reads it (ours)
+55e4a0 maximum_fov_34 | 110 degrees; copy 34; nothing reads it (ours)
+55e4a4 default_fov_35 | 70 degrees; copy 35; nothing reads it (ours)
+55e4a8 minimum_fov_35 | 1 degrees; copy 35; nothing reads it (ours)
+55e4ac maximum_fov_35 | 110 degrees; copy 35; nothing reads it (ours)
+55e4b0 default_fov_36 | 70 degrees; copy 36; nothing reads it (ours)
+55e4b4 minimum_fov_36 | 1 degrees; copy 36; nothing reads it (ours)
+55e4b8 maximum_fov_36 | 110 degrees; copy 36; nothing reads it (ours)
+55e4bc default_fov_37 | 70 degrees; copy 37; nothing reads it (ours)
+55e4c0 minimum_fov_37 | 1 degrees; copy 37; nothing reads it (ours)
+55e4c4 maximum_fov_37 | 110 degrees; copy 37; nothing reads it (ours)
+55e4c8 golden_ratio_1 | (1 + the square root of 5) / 2 (ours)
+55e4cc golden_ratio_1_again | the same number once more; nothing reads it (ours)
+55e4d0 game_engine_table | Lists the game engine object of each multiplayer game type, by engine index
+55e5b0 ai_central_cone_angle | Holds the half angle, 3 degrees, of the cone in which the central direction samples lie
+55e5b4 ai_outward_ring_angles | Holds the angles from forward, 30 and 55 degrees, of the two rings of outward direction samples
+55e5bc actor_idle_look_pitch_limit | Holds the greatest pitch, 10 degrees, of an idle direction chosen around the actor facing
+55e5c0 unused_idle_look_angle_1 | 20 degrees; nothing reads it (ours)
+55e5c4 unused_idle_look_angle_2 | 20 degrees; nothing reads it (ours)
+55e5c8 actor_idle_look_yaw_range | Holds how far to each side, 10 degrees, an idle look may stray from the idle aiming direction
+55e5cc actor_idle_look_pitch_range | Holds how far up and down, 5 degrees, an idle look may stray from the idle aiming direction
+55e5d0 default_fov_38 | 70 degrees; copy 38; nothing reads it (ours)
+55e5d4 minimum_fov_38 | 1 degrees; copy 38; nothing reads it (ours)
+55e5d8 maximum_fov_38 | 110 degrees; copy 38; nothing reads it (ours)
+55e5dc octree_leaf_radius_10 | half the edge of a leaf: 4 units; copy 10; nothing reads it (ours)
+55e5e0 octree_leaf_scale_10 | one over the edge of a leaf; copy 10; nothing reads it (ours)
+55e5e4 octree_leaf_diagonal_10 | half the diagonal of a face of a leaf; copy 10; nothing reads it (ours)
+55e5e8 octree_search_radius_10 | how far around the camera the tree is searched: 40 units; copy 10; nothing reads it (ours)
+55e5ec default_fov_39 | 70 degrees; copy 39; nothing reads it (ours)
+55e5f0 minimum_fov_39 | 1 degrees; copy 39; nothing reads it (ours)
+55e5f4 maximum_fov_39 | 110 degrees; copy 39; nothing reads it (ours)
+55e5f8 octree_leaf_radius_11 | half the edge of a leaf: 4 units; copy 11; nothing reads it (ours)
+55e5fc octree_leaf_scale_11 | one over the edge of a leaf; copy 11; nothing reads it (ours)
+55e600 octree_leaf_diagonal_11 | half the diagonal of a face of a leaf; copy 11; nothing reads it (ours)
+55e604 octree_search_radius_11 | how far around the camera the tree is searched: 40 units; copy 11; nothing reads it (ours)
+55e608 unused_zero | nothing reads it (ours)
+55e60c default_fov_40 | 70 degrees; copy 40; nothing reads it (ours)
+55e610 minimum_fov_40 | 1 degrees; copy 40; nothing reads it (ours)
+55e614 maximum_fov_40 | 110 degrees; copy 40; nothing reads it (ours)
+55e618 particle_collision_sweep_fraction | Holds the part of a sweep of 12 steps, one sixth, within which a particle hit counts
+55e61c golden_ratio_2 | (1 + the square root of 5) / 2 (ours)
+55e620 golden_ratio_2_again | the same number once more; nothing reads it (ours)
+55e628 icosahedron_corners | its twelve corners; nothing reads them (ours)
