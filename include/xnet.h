@@ -284,10 +284,10 @@ struct s_client_session           // what the online library knows about a servi
 
 struct c_client
 {
-	s_client_session *function_3a3a09(dword id);
-	long function_3a3a0e(dword id, void *time, void *digest, dword digest_size, void *ticket, dword *ticket_size);
-	long function_3a3a35(dword id, const void *times, dword count, void *digest, dword digest_size, const void *answer, dword answer_size);
-	dword function_3a3a5f(long user);
+	s_client_session *network_get_session(dword id);
+	long network_make_request(dword id, void *time, void *digest, dword digest_size, void *ticket, dword *ticket_size);
+	long network_check_reply(dword id, const void *times, dword count, void *digest, dword digest_size, const void *answer, dword answer_size);
+	dword network_get_service_address(long user);
 };
 
 struct s_socket                   // 0x60 bytes, 0xe8 for a stream
@@ -1169,7 +1169,7 @@ struct c_stack                    // 0xd50 bytes, one object: data_48481c
 	{
 		return field_91e != 0 && (field_8cd & 1) ? &field_91e : &channel->outside.port;
 	}
-	__forceinline s_client_session *client_session(dword id) { return client != 0 ? client->function_3a3a09(id) : 0; }
+	__forceinline s_client_session *client_session(dword id) { return client != 0 ? client->network_get_session(id) : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list
 	__forceinline s_socket *next_socket(s_socket *socket)
 	{
