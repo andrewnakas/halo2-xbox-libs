@@ -520,8 +520,9 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 				depth_value = 0;
 			else
 			{
-				double wide = z * 511.9375;
-				depth_value = (((dword *)&wide)[1] >> 8) - 0x8000 & 0xffff;
+				dword wide[2];
+				*(double *)wide = z * 511.9375;
+				depth_value = (wide[1] >> 8) - 0x8000 & 0xffff;
 			}
 			break;
 		case 0x2b:
@@ -530,8 +531,9 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 				depth_value = 0;
 			else
 			{
-				double wide = z * 1e30;
-				depth_value = (((dword *)&wide)[1] - 0x8000000 & 0xfffffff0) << 4;
+				dword wide[2];
+				*(double *)wide = z * 1e30;
+				depth_value = (wide[1] - 0x8000000 & 0xfffffff0) << 4;
 			}
 			break;
 		default:

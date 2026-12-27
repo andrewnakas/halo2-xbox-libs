@@ -137,9 +137,12 @@ def defined(objs, out):
 
 
 def changed_objects(out, thunks):
-    """the list of the game's objects with two changes. The title's own XMemFree (122c0): a small function that the linker would put in line
+    """the list of the game's objects with three changes. The title's own XMemFree (122c0): a small function that the linker would put in line
     where the library calls it; retail calls it, so its file must not offer it. Kernel functions that the game calls through their thunk and
-    the library through its import: known by one name, `call [__imp__x]` becomes `call _x`; the game's thunk gets a name of its own."""
+    the library through its import: known by one name, `call [__imp__x]` becomes `call _x`; the game's thunk gets a name of its own. The entry object without its
+    `standin_library_outside_*` globals: upstream's build makes them up to hold the addresses of D3DDevice_SetViewport and D3DDevice_Clear, so
+    that the linker does not pad their callers for alignment (LIBRARY_OUTSIDE in its tools/build.py); retail has no such globals, our library
+    needs no such help, and a function whose address is taken loads its parameters late (3f9fc0: 107 rows)."""
     lines = open(os.path.join(GAME, 'objects.rsp')).read().splitlines()
     name = 'unknown_012280'
     k = next((k for k, l in enumerate(lines) if name + '.obj' in l), None)
@@ -155,6 +158,21 @@ def changed_objects(out, thunks):
             lines[k] = f'"{cc.win(obj)}"'
         else:
             print('title_memory.cpp does not compile, see title_memory.log')
+    k = [k for k, l in enumerate(lines) if '\\obj\\entry.obj' in l.replace('/', '\\')]
+    if len(k) != 1:
+        sys.exit('entry.obj is not in the list of objects exactly once')
+    text = open(os.path.join(TREE, 'build', 'gen', 'entry.cpp')).read().split('\n')
+    kept = [l for l in text if 'standin_library_outside_' not in l]
+    src, obj = os.path.join(out, 'entry.cpp'), os.path.join(out, 'entry.obj')
+    if len(text) - len(kept) != 2:
+        sys.exit('entry.cpp: two standin_library_outside_ lines expected')
+    open(src, 'w').write('\n'.join(kept))
+    if os.path.exists(obj):
+        os.remove(obj)
+    run_link(['/c', '/GL', '/O1', '/Ob0', '/Gr', '/Fo' + cc.win(obj), cc.win(src)], out, 'entry.log', 'cl.exe')
+    if not os.path.exists(obj):
+        sys.exit('entry.cpp does not compile, see entry.log')
+    lines[k[0]] = f'"{cc.win(obj)}"'
     for old, new in thunks:
         for k, l in enumerate(lines):
             f = l.strip().strip('"')
