@@ -3,6 +3,8 @@
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
+#define k_tree_lengths 8                                  // of the codes of modes: 2, 4 .. 16 bits
+
 void *memset(void *, int, unsigned int);
 
 HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder);
@@ -24,8 +26,9 @@ HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 	return result;
 }
 
-// Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes, count of bits that end
-// the packet before. k_wmav_need_data if the packet is too short.
+// Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes (a number with all bits set is
+// added to the next one), count of bits that end the packet before. Then counts the packets itself, to see whether one is missing
+// (in_sequence). `bit` is the position and moves behind the head. k_wmav_need_data if the packet is too short.
 // @retail 0x33a788
 HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit, int size)
 {
@@ -100,35 +103,35 @@ void decoder_take_packet_time(s_wmav_decoder *decoder)
 	decoder->time_pending = 0;
 }
 
-// Reads the lengths of the modes' codes from the format: 17 numbers of three bits. k_wmav_bad_format if more than three modes
-// have the same length (four have the longest).
+// Reads the lengths of the modes' codes from the format: k_tree_modes numbers of three bits. mode_tree gets the mode for each code, three
+// for each length and four for the longest. k_wmav_bad_format if more modes have the same length.
 // @retail 0x33a94d
 HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
 {
 	short *tree = decoder->mode_tree;
-	word counts[8];
+	word counts[k_tree_lengths];
 	word i, position;
 	dword value;
 
 	memset(tree, -1, sizeof(decoder->mode_tree));
 	memset(counts, 0, sizeof(counts));
-	for (i = 0, position = 0; i < 17; i++)
+	for (i = 0, position = 0; i < k_tree_modes; i++)
 	{
 		value = bits_get((byte *)format->mode_tree, position, 3);
 		position += 3;
-		if (value < 7)
+		if (value < k_tree_lengths - 1)
 		{
 			if (counts[value] >= 3)
 				return k_wmav_bad_format;
 			tree[value * 3 + counts[value]] = i;
 			counts[value]++;
 		}
-		else if (value == 7)
+		else if (value == k_tree_lengths - 1)
 		{
-			if (counts[7] >= 4)
+			if (counts[k_tree_lengths - 1] >= 4)
 				return k_wmav_bad_format;
-			tree[counts[7] + 21] = i;
-			counts[7]++;
+			tree[counts[k_tree_lengths - 1] + (k_tree_lengths - 1) * 3] = i;
+			counts[k_tree_lengths - 1]++;
 		}
 		else
 			return k_wmav_bad_format;
@@ -155,7 +158,8 @@ HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 	return k_wmav_ok;
 }
 
-// Places the stream behind the given number of bits of the packet. k_wmav_fail behind its end.
+// Places the stream behind the given number of bits of the packet; the rest of a byte that was begun is taken in, and `used` counts it.
+// k_wmav_fail behind its end.
 // @retail 0x33aa44
 HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 {
@@ -183,8 +187,9 @@ HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 	return k_wmav_ok;
 }
 
-// Begins a packet: reads its head, joins its first bits to the ones left over from the last packet, and resets the decoder if a
-// packet is missing in between. Then the bits that belong to the lost packet are skipped.
+// Begins a packet: reads its head, joins its first bits to the ones left over from the last packet, and resets the decoder if a packet is
+// missing in between. Then the bits that belong to the lost packet are skipped. k_wmav_fail without `new_packet`, for a head that is cut
+// off, or if more than 32 bits are left over.
 // @retail 0x33b3e8
 HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, int new_packet, dword *used)
 {
@@ -199,11 +204,12 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 	decoder->superframes += decoder->packet_superframes;
 	if (result != 0)
 		goto fail;
+	// 1. Is a packet missing?
 	decoder->was_reset = 0;
 	decoder->after_loss = 0;
-	if (decoder->field_38)
+	if (decoder->next_packet_lost)
 	{
-		decoder->field_38 = 0;
+		decoder->next_packet_lost = 0;
 		decoder->in_sequence = 0;
 	}
 	if (decoder->in_sequence == 0)
@@ -211,6 +217,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		speech_decoder_reset(decoder);
 		decoder->was_reset = 1;
 	}
+	// 2. A fresh start: the end of an unknown superframe is of no use; it may go on into later packets (skip_bits)
 	if (decoder->state == k_decoder_new)
 	{
 		if (decoder->was_reset == 0 && decoder->left_bits == 0 && decoder->received_packet_number == 0)
@@ -236,6 +243,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 	decoder->state = k_decoder_new_packet;
 	decoder->begins_inside = 0;
 	decoder->time_pending = 0;
+	// 3. The packet begins with a superframe
 	if (decoder->left_bits == 0 && decoder->stream.bit_count == 0)
 	{
 		decoder->next_step = k_step_kind;
@@ -243,6 +251,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		result = stream_skip_to(&decoder->stream, used);
 		goto done;
 	}
+	// 4. Only bits of music are left: the music decoder must use them up first, the packet waits in next_bits
 	if (decoder->music == 1 && decoder->left_bits == 0 && decoder->stream.bit_count != 0)
 	{
 		decoder->music_flush = 1;
@@ -257,6 +266,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		decoder->stream.read = stream.read;
 		goto done;
 	}
+	// 5. The packet begins within a superframe: join both ends
 	decoder->begins_inside = 1;
 	decoder_take_packet_time(decoder);
 	stream = decoder->stream;

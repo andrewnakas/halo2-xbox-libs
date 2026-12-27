@@ -12,15 +12,21 @@ double cos(double);
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
+#define k_pi 3.141592741f
+#define k_two_pi 6.283185482f
+#define k_one_by_two_pi 0.159154937f
+#define k_steps_10 200                                    // steps from 0 to pi in which lpc_to_lsf looks for roots, order 10
+#define k_steps_16 320
+
 double cosine(double value);
 HRESULT lsf_quantize(short samples_per_second, word order, word *widths, word *indices, word frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous);
 
 extern const float g_lsf_means[4][16];  // line spectral frequencies to start from
-extern const float g_cosines_10[200][5];  // cosines for order 10
-extern const float g_cosines_16[320][8];  // for order 16
+extern const float g_cosines_10[k_steps_10][5];  // cosines for order 10
+extern const float g_cosines_16[k_steps_16][8];  // for order 16
 
-// Line spectral frequencies between those of two frames.
+// Line spectral frequencies between those of two frames; `weight` is the share of `to`, 0 to 1.
 // @retail 0x343193
 void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order)
 {
@@ -30,27 +36,29 @@ void lsf_interpolate(float *out, const float *from, const float *to, float weigh
 		out[i] = (float)(1.0 - weight) * from[i] + weight * to[i];
 }
 
-// Keeps the line spectral frequencies in order and apart, so that the filter is stable.
+// Keeps the line spectral frequencies in order and apart, so that the filter is stable: at least 1/160 of the sample rate from one to the
+// next, and within 0.00075 and 0.49925 of it.
 // @retail 0x3432e8
 void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 {
-	float work[16];
+	float hertz[k_most_order];
 	float rate = (float)samples_per_second;
 	float distance = (float)(0.00625f * rate);
-	float low = (float)((float)rate * 0.00075f);
-	float high = (rate) * 0.499249995f;
+	float lowest = (float)((float)rate * 0.00075f);
+	float highest = (rate) * 0.499249995f;
 	float value;
 	short i, j;
-	word order = MIN(MAX(count, 1), 16);
+	word order = MIN(MAX(count, 1), k_most_order);
 
 	for (i = 0; i < order; i++)
-		work[i] = rate * lsf[i];
-	work[0] = MAX(work[0], low);
+		hertz[i] = rate * lsf[i];
+	hertz[0] = MAX(hertz[0], lowest);
 	for (i = 0; i < order - 1; i++)
-		work[i + 1] = MAX(work[i + 1], work[i] + distance);
-	work[order - 1] = MIN(work[order - 1], high);
+		hertz[i + 1] = MAX(hertz[i + 1], hertz[i] + distance);
+	hertz[order - 1] = MIN(hertz[order - 1], highest);
 	for (i = 0; i < order; i++)
-		lsf[i] = 1.0f / rate * work[i];
+		lsf[i] = 1.0f / rate * hertz[i];
+	// cutting the highest one may have broken the order: then sort them
 	for (i = 1; i < order; i++)
 	{
 		if (lsf[i] < lsf[i - 1])
@@ -67,30 +75,32 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 	}
 }
 
-// One of the two polynomials whose roots are the line spectral frequencies.
+// One of the two polynomials whose roots are the line spectral frequencies: the product of 1 - 2 * cosine * z + z * z over `count` cosines,
+// its lower half without the leading 1.
 // @retail 0x3431d5
-static void lsf_expand_polynomial(const float *x, float *f, int count)
+static void lsf_expand_polynomial(const float *cosines, float *coefficients, int count)
 {
 	short i, j;
 	float b;
 
-	b = -(2.0f * x[0]);
-	f[0] = b;
-	b = -(2.0f * x[1]);
-	f[1] = b * f[0] + 2.0f;
-	f[0] -= 2.0f * x[1];
+	b = -(2.0f * cosines[0]);
+	coefficients[0] = b;
+	b = -(2.0f * cosines[1]);
+	coefficients[1] = b * coefficients[0] + 2.0f;
+	coefficients[0] -= 2.0f * cosines[1];
 	for (i = 2; i < count; i++)
 	{
-		b = -(2.0f * x[i]);
-		f[i] = 2.0f * f[i - 2] + b * f[i - 1];
+		b = -(2.0f * cosines[i]);
+		coefficients[i] = 2.0f * coefficients[i - 2] + b * coefficients[i - 1];
 		for (j = i - 1; j > 1; j--)
-			f[j] = (b * f[j - 1] + f[j]) + f[j - 2];
-		f[1] = b * f[0] + f[1] + 1.0f;
-		f[0] -= 2.0f * x[i];
+			coefficients[j] = (b * coefficients[j - 1] + coefficients[j]) + coefficients[j - 2];
+		coefficients[1] = b * coefficients[0] + coefficients[1] + 1.0f;
+		coefficients[0] -= 2.0f * cosines[i];
 	}
 }
 
-// From line spectral frequencies to the prediction filter. Does nothing for an odd order.
+// From line spectral frequencies to the prediction filter: the even ones and the odd ones give a polynomial each, the filter is half of
+// their sum. Does nothing for an odd order.
 // @retail 0x343441
 void lsf_to_lpc(const float *lsf, float *filter, int order)
 {
@@ -103,8 +113,8 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 		half = order / 2;
 		for (i = 0; i < half; i++)
 		{
-			even[i] = (float)cosine(lsf[2 * i] * 6.283185482f);
-			odd[i] = (float)cosine(lsf[2 * i + 1] * 6.283185482f);
+			even[i] = (float)cosine(lsf[2 * i] * k_two_pi);
+			odd[i] = (float)cosine(lsf[2 * i + 1] * k_two_pi);
 		}
 		lsf_expand_polynomial(even, sum, half);
 		lsf_expand_polynomial(odd, difference, half);
@@ -123,8 +133,7 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 	}
 }
 
-// The value of a polynomial, by Chebyshev's recurrence
-// @asm 0x34f788
+// The value of a polynomial at the cosine `x`, by Chebyshev's recurrence.
 // @retail 0x34f788
 float chebyshev_value(float x, const float *polynomial, int order)
 {
@@ -157,24 +166,25 @@ float chebyshev_value(float x, const float *polynomial, int order)
 	}
 }
 
-// From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; k_wmav_unexpected for an
-// order that is neither 10 nor 16.
+// From a prediction filter to its line spectral frequencies, as fractions of the sample rate. If not all are found, the ones before
+// (`previous`) stand in; `previous` is then what was found. k_wmav_unexpected for an order that is neither 10 nor 16, else 0.
 // @retail 0x34f7c2
 int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 {
 	float difference[8];
 	float sum[8];
 	float step, first, last, value;
-	float share, start, x, size_first, size_value, size_middle;
+	float distance_back, interval_end, angle, first_magnitude, value_magnitude, middle_magnitude;
 	float *polynomial;
 	int steps, found, half;
 	int i;
 
 	if (order != 10 && order != 16)
 		return k_wmav_unexpected;
-	steps = 200;
+	steps = k_steps_10;
 	if (order == 16)
-		steps = 320;
+		steps = k_steps_16;
+	// 1. The two polynomials
 	sum[0] = filter[0] + filter[order - 1] - 1.0f;
 	difference[0] = filter[0] - filter[order - 1] + 1.0f;
 	i = 1;
@@ -188,8 +198,10 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	difference[half - 1] = (float)(difference[half - 1] * 0.5f);
 	found = 0;
 	polynomial = sum;
-	share = 3.141592741f;
-	step = share / steps;
+	distance_back = k_pi;
+	step = distance_back / steps;
+	// 2. Step by step from angle 0 to pi. `first` is the value at the last step, `value` at this one, `last` the one whose sign counts. A
+	// change of sign means a root in between; the next root belongs to the other polynomial.
 	if (order == 10)
 	{
 		last = first = chebyshev_value(1.0f, polynomial, order);
@@ -226,28 +238,29 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				first = value;
 			else
 			{
-				size_value = (float)fabs(value);
-				size_first = (float)fabs(first);
-				share = step * size_value / (size_first + size_value);
-				start = (i - 1) * step;
-				x = start - share;
-				last = chebyshev_value((float)cos(x), polynomial, 10);
+				value_magnitude = (float)fabs(value);
+				first_magnitude = (float)fabs(first);
+				// the root on a straight line between the two values, then once more with the value found there
+				distance_back = step * value_magnitude / (first_magnitude + value_magnitude);
+				interval_end = (i - 1) * step;
+				angle = interval_end - distance_back;
+				last = chebyshev_value((float)cos(angle), polynomial, 10);
 				if (fabs(last) > 0.00001f)
 				{
 					if (last * first > 0.0f)
 					{
 						first = last;
-						size_middle = (float)fabs(last);
-						x = start - ((size_value * share) / (size_middle + size_value));
+						middle_magnitude = (float)fabs(last);
+						angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude));
 					}
 					else
 					{
 						value = last;
-						size_middle = (float)fabs(last);
-						x = (((step - share) * size_first) / (size_middle + size_first)) + (i - 2) * step;
+						middle_magnitude = (float)fabs(last);
+						angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step;
 					}
 				}
-				lsf[found++] = (float)(x * 0.159154937f);
+				lsf[found++] = (float)(angle * k_one_by_two_pi);
 				if (found >= 10)
 					break;
 				polynomial = polynomial == difference ? sum : difference;
@@ -324,28 +337,29 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				first = value;
 			else
 			{
-				size_value = (float)fabs(value);
-				size_first = (float)fabs(first);
-				share = step * size_value / (size_first + size_value);
-				start = (i - 1) * step;
-				x = start - share;
-				last = chebyshev_value((float)cos(x), polynomial, order);
+				value_magnitude = (float)fabs(value);
+				first_magnitude = (float)fabs(first);
+				// as above
+				distance_back = step * value_magnitude / (first_magnitude + value_magnitude);
+				interval_end = (i - 1) * step;
+				angle = interval_end - distance_back;
+				last = chebyshev_value((float)cos(angle), polynomial, order);
 				if (fabs(last) > 0.00001f)
 				{
 					if (last * first > 0.0f)
 					{
 						first = last;
-						size_middle = (float)fabs(last);
-						x = start - ((size_value * share) / (size_middle + size_value));
+						middle_magnitude = (float)fabs(last);
+						angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude));
 					}
 					else
 					{
 						value = last;
-						size_middle = (float)fabs(last);
-						x = (((step - share) * size_first) / (size_middle + size_first)) + (i - 2) * step;
+						middle_magnitude = (float)fabs(last);
+						angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step;
 					}
 				}
-				lsf[found++] = (float)(x * 0.159154937f);
+				lsf[found++] = (float)(angle * k_one_by_two_pi);
 				if (found >= order)
 					break;
 				polynomial = polynomial == difference ? sum : difference;
@@ -386,6 +400,7 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 			}
 		}
 	}
+	// 3. The result
 	if (found < order)
 	{
 		for (i = 0; i < order; i++)
@@ -399,8 +414,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	return 0;
 }
 
-// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for
-// an unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
+// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for an
+// unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
 // @retail 0x343748
 HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 {

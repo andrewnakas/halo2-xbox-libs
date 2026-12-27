@@ -7,6 +7,8 @@ double log10(double);
 void convolve_sparse(float *out, const float *a, const float *b, short count);
 float speech_dot_product(const float *a, const float *b, short count);
 
+#define k_gain_pairs 128
+
 extern const float g_unvoiced_gain_limits[];        // limits and levels of the gains
 extern const float g_unvoiced_gains[];
 extern const float g_silence_level_limits[];
@@ -15,7 +17,7 @@ extern const float g_silence_gains[];
 extern const float g_code_gain_factors[];       // pairs of gains
 extern const float g_pitch_gains[];
 
-// The best gain of the pitch part, from 0 to 1.36.
+// The best gain of the pitch part, from 0 to 1.36: `cross` is its product with the target, `energy` its own energy.
 // @retail 0x3597fc
 void adaptive_gain(float energy, float cross, float *gain)
 {
@@ -25,25 +27,26 @@ void adaptive_gain(float energy, float cross, float *gain)
 		value = 0.0f;
 	else
 		value = cross / energy;
-	if ((value > 0.0f ? value : 0.0f) < 1.36f)
+	if ((value > 0.0f ? value : 0.0f) < k_most_pitch_gain)
 		value = value > 0.0f ? value : 0.0f;
 	else
-		value = 1.36f;
+		value = k_most_pitch_gain;
 	*gain = value;
 }
 
-// The entry of a table that comes nearest, by halving the list of limits; the count must be a power of two.
+// Replaces a value by the entry of a table that comes nearest and gives its index, by halving the list of limits between the entries; the
+// count must be a power of two.
 // @retail 0x358b42
 void gain_quantize(const float *levels, const float *limits, short count, float *value, short *index)
 {
-	short last;
+	short limit;
 
 	*index = 0;
 	while (count >= 2)
 	{
 		count /= 2;
-		last = count - 1;
-		if (*value > limits[last])
+		limit = count - 1;
+		if (*value > limits[limit])
 		{
 			*index += count;
 			limits += count;
@@ -69,14 +72,16 @@ void gain_quantize_unvoiced(float *gain, short *index)
 	gain_quantize(g_unvoiced_gains, g_unvoiced_gain_limits, 64, gain, index);
 }
 
-// Quantises the gains of the pitch part and of the code vector together.
+// Quantises the gains of the pitch part and of the code vector together: of 128 pairs the one that leaves the least of the target. `energy`
+// and `pitch` belong to the filtered pitch part, `scale` is the predicted gain of the code vector. Gives both gains, the index, how much of
+// the target's energy they take away (`match`), and the factor to remember for the next prediction.
 // @retail 0x358bf8
 void gain_quantize_pair(float energy, const float *pitch, const float *code, const float *target, const float *filter, short count,
 	float *pitch_gain, float *code_gain, short *index, float *match, float scale, float *factor)
 {
 	float filtered[160];
 	float code_energy, target_pitch, target_code, pitch_code, best, value, new_pitch_gain, new_code_gain;
-	short i, best_i = 0;
+	short i, best_index = 0;
 
 	convolve_sparse(filtered, code, filter, count);
 	code_energy = speech_dot_product(filtered, filtered, count);
@@ -85,7 +90,7 @@ void gain_quantize_pair(float energy, const float *pitch, const float *code, con
 	target_code = (speech_dot_product(target, filtered, count) * 2.0f);
 	pitch_code = (speech_dot_product(pitch, filtered, count) * 2.0f);
 	best = -3.402823466e+38f;
-	for (i = 0; i < 128; i++)
+	for (i = 0; i < k_gain_pairs; i++)
 	{
 		new_pitch_gain = g_pitch_gains[i];
 		new_code_gain = scale * g_code_gain_factors[i];
@@ -94,12 +99,12 @@ void gain_quantize_pair(float energy, const float *pitch, const float *code, con
 		if (value > best)
 		{
 			best = value;
-			best_i = i;
+			best_index = i;
 		}
 	}
-	*pitch_gain = g_pitch_gains[best_i];
-	*code_gain = (scale * g_code_gain_factors[best_i]);
-	*index = best_i;
+	*pitch_gain = g_pitch_gains[best_index];
+	*code_gain = (scale * g_code_gain_factors[best_index]);
+	*index = best_index;
 	*match = best;
-	*factor = g_code_gain_factors[best_i];
+	*factor = g_code_gain_factors[best_index];
 }

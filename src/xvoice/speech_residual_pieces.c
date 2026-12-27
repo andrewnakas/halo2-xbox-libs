@@ -1,5 +1,7 @@
 // The steps of search_warp_residual (speech_residual_shift.c): pulses are found by their energy, and every piece between two of them is moved
 // a little so that it fits the target. Begin with warp_half_frame, at the end.
+// Words: `shift` is how many samples the residual lags behind (positive: it is read that much earlier), in samples with a fraction; `start` is
+// how far the half frame is done.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -22,7 +24,7 @@ void excitation_at_lag(float *out, const float *excitation, float lag);
 
 extern const float g_warp_filters[8][7];   // interpolation filters, an eighth of a sample apart
 
-// The energy around each sample, over half_window samples to either side; 0 at the edges.
+// The energy around each sample, over half_window samples to either side; 0 at the edges and behind 320 values.
 // @retail 0x34b7ff
 void warp_energy_contour(const float *in, float *out, word count, const s_shift_limits *limits)
 {
@@ -31,7 +33,7 @@ void warp_energy_contour(const float *in, float *out, word count, const s_shift_
 	float_clear(out, count);
 	for (i = limits->half_window; i < count - limits->half_window; i++)
 	{
-		if (i < 0x140)
+		if (i < 2 * k_most_frame_samples)
 			out[i] = float_dot_product(&in[i - limits->half_window], &in[i - limits->half_window], (word)(limits->half_window * 2 + 1));
 	}
 }
@@ -76,53 +78,53 @@ void warp_update_shift(word type, float correlation, float *pitch, float *shift,
 	*pitch = MIN(MAX((float)min_lag, *pitch), (float)max_lag);
 }
 
-// Clears the flag if no pulse stands out: the highest energy against a mean that leaves the loud samples out.
+// Clears the flag if no pulse stands out: the highest energy in the piece against a mean of the squares that leaves the loud samples out.
 // @retail 0x34ba06
 void warp_check_pulse(short *has_pulse, const float *residual, short count, const float *energy, const s_shift_limits *limits)
 {
-	float most, mean, value;
+	float highest_energy, mean, square;
 	short i;
 
 	if (count > 4)
 	{
-		most = energy[2];
+		highest_energy = energy[2];
 		for (i = 1; i < count - 4; i++)
 		{
-			if (most <= energy[i + 2])
-				most = energy[i + 2];
+			if (highest_energy <= energy[i + 2])
+				highest_energy = energy[i + 2];
 		}
 	}
 	else
-		most = 0.0f;
+		highest_energy = 0.0f;
 	mean = (float)(energy[2] * 1.3 + 0.005);
 	for (i = 5; i < count; i++)
 	{
-		{ double sample = residual[i]; value = (float)(sample * sample); }
-		if (value < mean * 2.885)
-			mean = (float)(value * 0.26 + mean * 0.8);
+		{ double sample = residual[i]; square = (float)(sample * sample); }
+		if (square < mean * 2.885)
+			mean = (float)(square * 0.26 + mean * 0.8);
 	}
-	if (most / (mean * count) < limits->pulse_ratio)
+	if (highest_energy / (mean * count) < limits->pulse_ratio)
 		*has_pulse = 0;
 }
 
-// The signal a lag back, in eighths of a sample, from seven samples around that place.
+// The signal `lag` samples back, rounded to eighths of a sample, from seven samples around that place.
 // @retail 0x34bac9
 void warp_interpolate(float *out, const float *in, float lag)
 {
 	double sign = (lag > 0.0f ? 1.0 : -1.0) * 4.0;
 	short whole = (short)(sign + lag * 8.0f);
-	short part;
+	short eighths;
 	const float *filter;
 	short i;
 
 	whole = whole / 8;
-	part = (short)((whole - lag) * 8.0f + 4.5f);
-	whole -= part / 8;
-	part %= 8;
+	eighths = (short)((whole - lag) * 8.0f + 4.5f);
+	whole -= eighths / 8;
+	eighths %= 8;
 	in += -3 - whole;
 	*out = 0.0f;
 	for (i = 7; i-- > 0;)
-		*out += g_warp_filters[part][i] * in[i];
+		*out += g_warp_filters[eighths][i] * in[i];
 }
 
 // What the residual should look like: every sample is the one a pitch lag before. The past stands in front of `out`.
@@ -135,51 +137,57 @@ void warp_make_target(float *out, const float *lags, const s_shift_limits *limit
 		warp_interpolate(out + i, out + i, lags[i]);
 }
 
-// Finds the next pulse, the piece around it that is shifted, and how many samples it may go to either side.
+// Finds the next pulse behind `start`, the piece around it that is shifted (`first` to `last`, the end excluded), and how many samples its
+// shift may change to either side (`left`, `right`; only set with a pulse).
 // @retail 0x34bbb4
 void warp_find_piece(short *first, short *last, short *left, short *right, short shift, float pitch, float correlation, const float *residual,
 	const float *energy, short *has_pulse, short start, short part, const s_shift_limits *limits)
 {
-	short count = limits->samples - limits->half * part - limits->half_window + 80;
-	short ahead;
-	short at, from, to;
-	short index;
+	short energy_end = limits->samples - limits->half * part - limits->half_window + 80;
+	short far_reach;
+	short expected, search_start, search_end;
+	short pulse;
 
-	at = start - shift;
-	from = at - SCALED(pitch, 0.3f);
-	ahead = SCALED(pitch, 1.3f);
-	to = at + SCALED(pitch, 1.3f);
-	to = MIN(to, count);
-	float_max(&energy[from], (short)(to - from), &index);
-	index += from + shift;
-	if (index > start + pitch)
+	// 1. The highest energy from 0.3 pitches before the start to 1.3 behind it
+	expected = start - shift;
+	search_start = expected - SCALED(pitch, 0.3f);
+	far_reach = SCALED(pitch, 1.3f);
+	search_end = expected + SCALED(pitch, 1.3f);
+	search_end = MIN(search_end, energy_end);
+	float_max(&energy[search_start], (short)(search_end - search_start), &pulse);
+	pulse += search_start + shift;
+	// more than a pitch away: there must be one a pitch earlier
+	if (pulse > start + pitch)
 	{
-		at = index - shift;
-		from = at - ahead;
-		to = at - SCALED(pitch, 0.7f);
-		to = MIN(to, count);
-		float_max(&energy[from], (short)(to - from), &index);
-		index += from + shift;
+		expected = pulse - shift;
+		search_start = expected - far_reach;
+		search_end = expected - SCALED(pitch, 0.7f);
+		search_end = MIN(search_end, energy_end);
+		float_max(&energy[search_start], (short)(search_end - search_start), &pulse);
+		pulse += search_start + shift;
 	}
-	if (index < start)
+	// already done: the one a pitch later
+	if (pulse < start)
 	{
-		at = index - shift;
-		from = at + SCALED(pitch, 0.7f);
-		to = at + ahead;
-		to = MIN(to, count);
-		float_max(&energy[from], (short)(to - from), &index);
-		index += from + shift;
+		expected = pulse - shift;
+		search_start = expected + SCALED(pitch, 0.7f);
+		search_end = expected + far_reach;
+		search_end = MIN(search_end, energy_end);
+		float_max(&energy[search_start], (short)(search_end - search_start), &pulse);
+		pulse += search_start + shift;
 	}
+	// 2. The piece ends a little behind the pulse; without a pulse in it, at the end of the half frame
 	*first = start;
-	*last = index + limits->ahead;
+	*last = pulse + limits->ahead;
 	*last = MIN(*last, limits->half + limits->ahead);
 	*has_pulse = 1;
-	if (index >= *last || index < *first)
+	if (pulse >= *last || pulse < *first)
 	{
 		*has_pulse = 0;
 		*last = MIN(*last, limits->half);
 	}
 	warp_check_pulse(has_pulse, &residual[*first - shift], (short)(*last - *first), &energy[*first - shift], limits);
+	// 3. How far it may go: farther towards no shift, and hardly away from it if the shift is large and the correlation low
 	if (*has_pulse)
 	{
 		if (shift < 0)
@@ -206,22 +214,23 @@ void warp_find_piece(short *first, short *last, short *left, short *right, short
 	}
 }
 
-// Moves one piece of the residual to where it fits the target best and stretches it on the way. A piece without a pulse, or
-// whose best correlation is below the threshold, keeps the shift of the piece before.
+// Moves one piece of the residual to where it fits the target best and stretches it on the way: the change of the shift grows from 0 to
+// `offset` over the piece. Tries `left` samples down to -`right`. A piece without a pulse, or whose best correlation is below the threshold
+// (0 to 1), keeps the shift of the piece before.
 // @retail 0x34be50
 void warp_piece(float *out, const float *residual, const float *target, float *shift, short *start, short has_pulse, short first, short last,
 	short left, short right, float threshold)
 {
-	float work[167];
-	float at_zero = 0.0f;
-	float before, middle = 0.0f, current = 0.0f;
+	float moved[167];
+	float unchanged_energy = 0.0f;
+	float earlier, middle = 0.0f, current = 0.0f;
 	short count = last - first;
 	float offset = 0.0f;
-	float energy = dot_product(&target[first], &target[first], count);
-	float best, weight, slope, curve, peak, value;
+	float target_energy = dot_product(&target[first], &target[first], count);
+	float best, change_per_sample, slope, curve, peak, peak_value;
 	short i, j;
 
-	if (energy == 0.0f)
+	if (target_energy == 0.0f)
 		has_pulse = 0;
 	if (has_pulse)
 	{
@@ -229,47 +238,49 @@ void warp_piece(float *out, const float *residual, const float *target, float *s
 		best = -1e30f;
 		for (i = 0; i <= left + right; i++)
 		{
-			weight = (float)(left - i) / (float)count;
+			change_per_sample = (float)(left - i) / (float)count;
 			for (j = 0; j < count; j++)
-				warp_interpolate(&work[j], &residual[first + j], j * weight + *shift);
+				warp_interpolate(&moved[j], &residual[first + j], j * change_per_sample + *shift);
 			if (i == left)
 			{
-				at_zero = dot_product(work, work, count);
-				if (at_zero == 0.0f)
+				unchanged_energy = dot_product(moved, moved, count);
+				if (unchanged_energy == 0.0f)
 					break;
 			}
-			before = middle;
+			earlier = middle;
 			middle = current;
-			current = dot_product(work, &target[first], count);
+			current = dot_product(moved, &target[first], count);
 			if (i > 1)
 			{
-				slope = (current - before) * 0.5f;
-				curve = (before + current) * 0.5f - middle;
+				// the peak of the parabola through three neighbours, at most half a sample from the middle one
+				slope = (current - earlier) * 0.5f;
+				curve = (earlier + current) * 0.5f - middle;
 				if (fabs(slope) <= fabs(curve) && curve < 0.0f)
 				{
 					peak = (float)(slope * -0.5 / curve);
-					value = (float)((double)peak * slope * 0.5 + middle);
+					peak_value = (float)((double)peak * slope * 0.5 + middle);
 				}
 				else if (slope > 0.0f)
 				{
-					value = (float)(curve * 0.25 + slope * 0.5 + middle);
+					peak_value = (float)(curve * 0.25 + slope * 0.5 + middle);
 					peak = 0.5f;
 				}
 				else
 				{
-					value = (float)(middle - slope * 0.5 + curve * 0.25);
+					peak_value = (float)(middle - slope * 0.5 + curve * 0.25);
 					peak = -0.5f;
 				}
-				if (value > best)
+				if (peak_value > best)
 				{
-					best = value;
+					best = peak_value;
 					offset = left - i + 1 - peak;
 				}
 			}
 		}
-		if ((energy != 0.0f && at_zero != 0.0f ? (float)(best / sqrt(energy * at_zero)) : 0.0f) < threshold)
+		if ((target_energy != 0.0f && unchanged_energy != 0.0f ? (float)(best / sqrt(target_energy * unchanged_energy)) : 0.0f) < threshold)
 			offset = 0.0f;
 	}
+	// from here on per sample
 	offset = (1.0f / count) * offset;
 	for (j = 0; j < count; j++)
 		excitation_at_lag(&out[first + j], &residual[first + j], j * offset + *shift);
@@ -277,7 +288,8 @@ void warp_piece(float *out, const float *residual, const float *target, float *s
 	*start = first + count;
 }
 
-// Shifts half a frame of the residual, piece by piece; without `bend` it moves as a whole.
+// Shifts half a frame of the residual, piece by piece; without `bend` it moves as a whole, by whole samples. `start` is where to begin, and
+// afterwards how far it went into the next half; `part` is the number of the half.
 // @retail 0x34c137
 void warp_half_frame(float *out, float *shift, float correlation, const float *target, const float *residual, short part, short *start, float pitch,
 	const float *energy, int bend, const s_shift_limits *limits)

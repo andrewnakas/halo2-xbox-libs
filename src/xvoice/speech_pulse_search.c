@@ -1,14 +1,20 @@
 // The search for the pulses of a part: begin with tracks_search, at the end. It goes from track to track, adds one or two pulses at a time and
 // keeps the best combinations; the best has the largest correlation * correlation / energy.
+// Words: `target` is the target's correlation with the filter's response, a value for each place of a pulse; `matrix` holds the products of the
+// responses at each pair of places, k_most_part values a row. p and q are the places of the pulses that a step adds. The first pulse of a step
+// is always tried as a positive one: instead of a negative one the combination so far is tried with all signs turned (MIRROR), and in the
+// end the gain may come out negative.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 #include "layout_checks.h"
 
+#define k_most_pulses 20            // of a part, and combinations that can be kept
+
 typedef struct                  // 0x94 bytes: pulses chosen so far
 {
-	short positions[20];         // 0x0
+	short positions[k_most_pulses];         // 0x0
 	short count;                 // 0x28
-	int signs[20];               // 0x2c
+	int signs[k_most_pulses];               // 0x2c
 	float correlation;           // 0x7c  of the pulses with the target
 	int unknown_80[2];           // never used
 	float energy;                // 0x88  of the filtered pulses
@@ -17,7 +23,7 @@ typedef struct                  // 0x94 bytes: pulses chosen so far
 } s_pulses;
 CHECK_SIZE(s_pulses, 0x94);
 
-#define k_frame 80                 // most samples of a part
+#define k_most_part 80                 // most samples of a part
 
 // `step_kind` of a search: which track it is
 #define k_first_track 0
@@ -48,11 +54,12 @@ CHECK_SIZE(s_pulses, 0x94);
 	positions = candidate.positions; \
 	signs = candidate.signs;
 
+// One more pulse at p: correlation and energy with it. The energy grows by its own and by twice its product with each pulse before.
 #define ADD_PULSE \
 	correlation = old_correlation + target[p]; \
-	energy = old_energy + matrix[p * k_frame + p]; \
+	energy = old_energy + matrix[p * k_most_part + p]; \
 	for (j = 0; j < old_count; j++) \
-		energy += (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
+		energy += (matrix[positions[j] * k_most_part + p] * 2.0f) * signs[j];
 
 // The worst of the kept combinations makes room, the list stays sorted by ratio
 #define INSERT \
@@ -64,12 +71,14 @@ CHECK_SIZE(s_pulses, 0x94);
 		sorted[m] = sorted[m - 1]; \
 	sorted[k] = pulses;
 
+// The pulses chosen before
 #define COPY(to, candidate) \
 	for (j = 0; j < old_count; j++) \
 	{ \
 		to->positions[j] = candidate.positions[j]; \
 		to->signs[j] = candidate.signs[j]; \
 	}
+// The new pulses behind them: one at p; two at p (SAME); at p and q with equal signs; at p and q, the second one negative
 #define STORE_ONE(to, at) \
 	to->positions[at] = p; \
 	to->signs[at] = 1; \
@@ -99,41 +108,43 @@ CHECK_SIZE(s_pulses, 0x94);
 
 int cpu_has_sse(void);
 
-// Correlation of the target with the impulse response, for every place of a pulse.
+// Correlation of the target with the impulse response, for every place of a pulse: how much of the target a pulse there gives.
 // @retail 0x367d1a
 void correlate_with_response(float *out, const float *target, const float *impulse, short count)
 {
 	short i, j;
 	float sum;
-	const float *p, *q;
+	const float *response, *target_from;
 	float *to = out;
 
 	for (i = 0; i < count; i++, to++)
 	{
 		*to = 0.0f;
 		sum = 0.0f;
-		p = impulse;
-		q = target + i;
+		response = impulse;
+		target_from = target + i;
 		for (j = count - i; j != 0; j--)
-			sum += *q++ * *p++;
+			sum += *target_from++ * *response++;
 		*to = sum;
 	}
 }
 
-// Adds two pulses of one track, with both signs of the second, to each combination kept so far, and keeps the best ones.
+// Adds two pulses of one track, which may stand at the same place, to each of the `count` combinations kept so far (`candidates`), and
+// keeps the best `keep` ones, the best first. `mirror` tries the combinations with all signs turned too; `step_kind` is k_first_track
+// (nothing is kept yet) and so on. The second pulse is tried with both signs. track_search_one_pulse is built alike.
 // @retail 0x367d6e
 void track_search_two_pulses(const float *target, const float *matrix, const short *track, short track_count,
 	short count, short keep, s_pulses *candidates, short mirror, short step_kind)
 {
-	s_pulses work[20];
-	s_pulses *sorted[20];
+	s_pulses work[k_most_pulses];
+	s_pulses *sorted[k_most_pulses];
 	s_pulses *pulses;
 	short step = track[1] - track[0];
 	short end = track[track_count - 1] + 1;
 	float best, ratio, correlation, energy, square, old_correlation, old_energy;
 	int i, j, k, m;
 	short p, q, old_count;
-	float difference, difference_energy, sum, cross, change, first;
+	float correlation_opposite, energy_opposite, own_energies, cross_energy, change, first;
 	const short *positions;
 	const int *signs;
 
@@ -141,13 +152,15 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	{
 		MIRROR(candidates, count)
 	}
-	ratio = -3.402823466e+38f;
+	// `best` is what a new combination must beat: the ratio of the worst one that is kept
+	ratio = k_lowest_float;
 	for (i = 0; i < keep; i++)
 	{
 		sorted[i] = &work[i];
 		work[i].ratio = ratio;
 	}
 	best = ratio;
+	// The same three loops twice: here for a single combination to keep, without a sorted list, below for several
 	if (keep == 1)
 	{
 		pulses = sorted[0];
@@ -155,8 +168,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 		{
 			for (p = track[0]; p < end; p += step)
 			{
+				// both pulses at p: twice the height, four times the energy
 				correlation = (float)(target[p] * 2.0f);
-				energy = (float)(matrix[p * k_frame + p] * 4.0f);
+				energy = (float)(matrix[p * k_most_part + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -165,15 +179,16 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					STORE_SAME(pulses, 0)
 					best = ratio;
 				}
+				// one at p and one at q, with equal signs and with opposite ones
 				for (q = p + step; q < end; q += step)
 				{
 					first = target[p];
-					difference = first - target[q];
+					correlation_opposite = first - target[q];
 					correlation = first + target[q];
-					sum = matrix[p * k_frame + p] + matrix[q * k_frame + q];
-					cross = matrix[p * k_frame + q] * 2.0f;
-					difference_energy = sum - cross;
-					energy = sum + cross;
+					own_energies = matrix[p * k_most_part + p] + matrix[q * k_most_part + q];
+					cross_energy = matrix[p * k_most_part + q] * 2.0f;
+					energy_opposite = own_energies - cross_energy;
+					energy = own_energies + cross_energy;
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -182,11 +197,11 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 						STORE_EQUAL(pulses, 0)
 						best = ratio;
 					}
-					square = difference * difference;
-					if (square > best * difference_energy)
+					square = correlation_opposite * correlation_opposite;
+					if (square > best * energy_opposite)
 					{
-						ratio = square / difference_energy;
-						STORE_RATIO(pulses, difference, difference_energy)
+						ratio = square / energy_opposite;
+						STORE_RATIO(pulses, correlation_opposite, energy_opposite)
 						STORE_OPPOSITE(pulses, 0)
 						best = ratio;
 					}
@@ -201,9 +216,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_most_part + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_most_part + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -215,20 +230,20 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					}
 					for (q = p + step; q < end; q += step)
 					{
-						difference = (old_correlation + target[p]) - target[q];
+						correlation_opposite = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
-						cross = matrix[p * k_frame + q] * 2.0f;
-						difference_energy = sum - cross;
-						energy = sum + cross;
+						own_energies = (old_energy + matrix[p * k_most_part + p]) + matrix[q * k_most_part + q];
+						cross_energy = matrix[p * k_most_part + q] * 2.0f;
+						energy_opposite = own_energies - cross_energy;
+						energy = own_energies + cross_energy;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_most_part + p] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy += change;
-							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
+							energy_opposite += change;
+							change = (matrix[positions[j] * k_most_part + q] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy -= change;
+							energy_opposite -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
@@ -239,12 +254,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 							STORE_EQUAL(pulses, old_count)
 							best = ratio;
 						}
-						square = difference * difference;
-						if (square > best * difference_energy)
+						square = correlation_opposite * correlation_opposite;
+						if (square > best * energy_opposite)
 						{
-							ratio = square / difference_energy;
+							ratio = square / energy_opposite;
 							COPY(pulses, candidates[i])
-							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_RATIO(pulses, correlation_opposite, energy_opposite)
 							STORE_OPPOSITE(pulses, old_count)
 							best = ratio;
 						}
@@ -260,9 +275,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_most_part + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_most_part + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -274,20 +289,20 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					}
 					for (q = p + step; q < end; q += step)
 					{
-						difference = (old_correlation + target[p]) - target[q];
+						correlation_opposite = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
-						cross = matrix[p * k_frame + q] * 2.0f;
-						difference_energy = sum - cross;
-						energy = sum + cross;
+						own_energies = (old_energy + matrix[p * k_most_part + p]) + matrix[q * k_most_part + q];
+						cross_energy = matrix[p * k_most_part + q] * 2.0f;
+						energy_opposite = own_energies - cross_energy;
+						energy = own_energies + cross_energy;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_most_part + p] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy += change;
-							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
+							energy_opposite += change;
+							change = (matrix[positions[j] * k_most_part + q] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy -= change;
+							energy_opposite -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
@@ -298,12 +313,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 							STORE_EQUAL(pulses, old_count)
 							best = ratio;
 						}
-						square = difference * difference;
-						if (square > best * difference_energy)
+						square = correlation_opposite * correlation_opposite;
+						if (square > best * energy_opposite)
 						{
-							ratio = square / difference_energy;
+							ratio = square / energy_opposite;
 							COPY(pulses, candidates[i])
-							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_RATIO(pulses, correlation_opposite, energy_opposite)
 							STORE_OPPOSITE(pulses, old_count)
 							best = ratio;
 						}
@@ -315,12 +330,13 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	}
 	else
 	{
+		// several combinations to keep: a better one goes into the sorted list (INSERT)
 		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = (float)(target[p] * 2.0f);
-				energy = (float)(matrix[p * k_frame + p] * 4.0f);
+				energy = (float)(matrix[p * k_most_part + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -333,12 +349,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (q = p + step; q < end; q += step)
 				{
 					first = target[p];
-					difference = first - target[q];
+					correlation_opposite = first - target[q];
 					correlation = first + target[q];
-					sum = matrix[p * k_frame + p] + matrix[q * k_frame + q];
-					cross = matrix[p * k_frame + q] * 2.0f;
-					difference_energy = sum - cross;
-					energy = sum + cross;
+					own_energies = matrix[p * k_most_part + p] + matrix[q * k_most_part + q];
+					cross_energy = matrix[p * k_most_part + q] * 2.0f;
+					energy_opposite = own_energies - cross_energy;
+					energy = own_energies + cross_energy;
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -348,12 +364,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 						STORE_EQUAL(pulses, 0)
 						best = sorted[keep - 1]->ratio;
 					}
-					square = difference * difference;
-					if (square > best * difference_energy)
+					square = correlation_opposite * correlation_opposite;
+					if (square > best * energy_opposite)
 					{
-						ratio = square / difference_energy;
+						ratio = square / energy_opposite;
 						INSERT
-						STORE_RATIO(pulses, difference, difference_energy)
+						STORE_RATIO(pulses, correlation_opposite, energy_opposite)
 						STORE_OPPOSITE(pulses, 0)
 						best = sorted[keep - 1]->ratio;
 					}
@@ -368,9 +384,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_most_part + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_most_part + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -383,20 +399,20 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					}
 					for (q = p + step; q < end; q += step)
 					{
-						difference = (old_correlation + target[p]) - target[q];
+						correlation_opposite = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
-						cross = matrix[p * k_frame + q] * 2.0f;
-						difference_energy = sum - cross;
-						energy = sum + cross;
+						own_energies = (old_energy + matrix[p * k_most_part + p]) + matrix[q * k_most_part + q];
+						cross_energy = matrix[p * k_most_part + q] * 2.0f;
+						energy_opposite = own_energies - cross_energy;
+						energy = own_energies + cross_energy;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_most_part + p] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy += change;
-							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
+							energy_opposite += change;
+							change = (matrix[positions[j] * k_most_part + q] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy -= change;
+							energy_opposite -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
@@ -408,13 +424,13 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 							STORE_EQUAL(pulses, old_count)
 							best = sorted[keep - 1]->ratio;
 						}
-						square = difference * difference;
-						if (square > best * difference_energy)
+						square = correlation_opposite * correlation_opposite;
+						if (square > best * energy_opposite)
 						{
-							ratio = square / difference_energy;
+							ratio = square / energy_opposite;
 							INSERT
 							COPY(pulses, candidates[i])
-							STORE_RATIO(pulses, difference, difference_energy)
+							STORE_RATIO(pulses, correlation_opposite, energy_opposite)
 							STORE_OPPOSITE(pulses, old_count)
 							best = sorted[keep - 1]->ratio;
 						}
@@ -422,6 +438,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				}
 			}
 		}
+		// on the last track only the best one is wanted
 		if (step_kind == k_last_track)
 		{
 			for (i = 0; i < count; i++)
@@ -430,9 +447,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_most_part + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_most_part + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -444,20 +461,20 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					}
 					for (q = p + step; q < end; q += step)
 					{
-						difference = (old_correlation + target[p]) - target[q];
+						correlation_opposite = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
-						cross = matrix[p * k_frame + q] * 2.0f;
-						difference_energy = sum - cross;
-						energy = sum + cross;
+						own_energies = (old_energy + matrix[p * k_most_part + p]) + matrix[q * k_most_part + q];
+						cross_energy = matrix[p * k_most_part + q] * 2.0f;
+						energy_opposite = own_energies - cross_energy;
+						energy = own_energies + cross_energy;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_most_part + p] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy += change;
-							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
+							energy_opposite += change;
+							change = (matrix[positions[j] * k_most_part + q] * 2.0f) * signs[j];
 							energy += change;
-							difference_energy -= change;
+							energy_opposite -= change;
 						}
 						square = correlation * correlation;
 						if (square > best * energy)
@@ -468,12 +485,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 							STORE_EQUAL(sorted[0], old_count)
 							best = ratio;
 						}
-						square = difference * difference;
-						if (square > best * difference_energy)
+						square = correlation_opposite * correlation_opposite;
+						if (square > best * energy_opposite)
 						{
-							ratio = square / difference_energy;
+							ratio = square / energy_opposite;
 							COPY(sorted[0], candidates[i])
-							STORE_ENERGY(sorted[0], difference, difference_energy)
+							STORE_ENERGY(sorted[0], correlation_opposite, energy_opposite)
 							STORE_OPPOSITE(sorted[0], old_count)
 							best = ratio;
 						}
@@ -485,6 +502,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	}
 	for (i = 0; i < keep; i++)
 	{
+		// back to the caller's list; the ratio is left out, nobody needs it any more
 		candidates[i].energy = sorted[i]->energy;
 		candidates[i].correlation = sorted[i]->correlation;
 		candidates[i].count = sorted[i]->count;
@@ -496,13 +514,13 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	}
 }
 
-// Adds one pulse of a track to each combination kept so far and keeps the best ones.
+// Adds one pulse of a track to each combination kept so far and keeps the best ones; see track_search_two_pulses.
 // @retail 0x3693dc
 void track_search_one_pulse(const float *target, const float *matrix, const short *track, short track_count,
 	short count, short keep, s_pulses *candidates, short mirror, short step_kind)
 {
-	s_pulses work[20];
-	s_pulses *sorted[20];
+	s_pulses work[k_most_pulses];
+	s_pulses *sorted[k_most_pulses];
 	s_pulses *pulses;
 	short step = track[1] - track[0];
 	short end = track[track_count - 1] + 1;
@@ -516,13 +534,15 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	{
 		MIRROR(candidates, count)
 	}
-	ratio = -3.402823466e+38f;
+	// what a new combination must beat
+	ratio = k_lowest_float;
 	for (i = 0; i < keep; i++)
 	{
 		sorted[i] = &work[i];
 		work[i].ratio = ratio;
 	}
 	best = ratio;
+	// a single combination to keep
 	if (keep == 1)
 	{
 		pulses = sorted[0];
@@ -531,7 +551,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = target[p];
-				energy = matrix[p * k_frame + p];
+				energy = matrix[p * k_most_part + p];
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -586,12 +606,13 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	}
 	else
 	{
+		// several of them, in a sorted list
 		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = target[p];
-				energy = matrix[p * k_frame + p];
+				energy = matrix[p * k_most_part + p];
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -648,6 +669,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	}
 	for (i = 0; i < keep; i++)
 	{
+		// back to the caller's list
 		candidates[i].energy = sorted[i]->energy;
 		candidates[i].correlation = sorted[i]->correlation;
 		candidates[i].count = sorted[i]->count;
@@ -659,8 +681,9 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	}
 }
 
-// The code of one or two pulses of a track: a sign and the places. The order of the places tells whether the signs are equal.
-// k_wmav_unexpected for other counts.
+// The code of one or two pulses of a track with `step` places: a bit for the sign (1 is positive), then the places, in the order that tells
+// whether the signs are equal: the smaller place first means opposite signs, and the bit is that of the pulse at the smaller place.
+// k_wmav_unexpected for other counts. pulse_from_code is the reverse.
 // @retail 0x369c90
 HRESULT pulse_to_code(const short *positions, const short *signs, short step, short count, short *index)
 {
@@ -708,18 +731,22 @@ HRESULT pulse_to_code(const short *positions, const short *signs, short step, sh
 	return k_wmav_ok;
 }
 
-// Correlates the impulse response with the target and with itself and searches all tracks for the best pulses and their gain.
-// k_wmav_fail for a track with more than two pulses, or a count that is no multiple of 4.
+// Finds the pulses of a part: `code` receives the code vector of `count` values, `gain` its best gain, which may be negative, `candidates`
+// (room for at least 20) in its first entry the pulses. For each of the `number` tracks the caller gives its places, their count, the count
+// of its pulses (1 or 2) and how many combinations to keep behind it. k_wmav_fail for a track with other counts of pulses, or with SSE a
+// count of samples that is no multiple of 4.
 // @retail 0x369d4b
 HRESULT tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, const short *const *tracks,
 	const short *track_counts, short number, const short *pulse_counts, const short *keep_counts, s_pulses *candidates)
 {
-	float filtered[k_frame];
-	float matrix[k_frame * k_frame];
+	float filtered[k_most_part];
+	float matrix[k_most_part * k_most_part];
 	int quarter, row, before, column;
 	int i;
-	float sum, value;
+	float energy, value;
 
+	// 1. The target's correlation with the response at each place. With SSE from the end to the start, four places at a time: first the
+	// last few products with the processor's stack of floats, then four products at once.
 	if (cpu_has_sse())
 	{
 		if (count % 4)
@@ -827,17 +854,21 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 	}
 	else
 		correlate_with_response(filtered, target, impulse, count);
-	sum = 0.0f;
+	energy = 0.0f;
+	// 2. The products of the responses at each pair of places. The diagonal: the energy of a response that is cut off at the end of the
+	// part
 	for (i = 0; i < count; i++)
 	{
 		value = impulse[i];
-		sum += value * value;
-		matrix[(count - 1 - i) * k_frame + (count - 1 - i)] = sum;
+		energy += value * value;
+		matrix[(count - 1 - i) * k_most_part + (count - 1 - i)] = energy;
 	}
+	// The other diagonals, one after the other, each from its end to its start: a product is the one below it plus one term. Both halves of
+	// the matrix are written.
 	i = count - 1;
-	column = i + k_frame + 1;
-	row = i * (k_frame * 2) / 2;
-	before = row + k_frame + 1;
+	column = i + k_most_part + 1;
+	row = i * (k_most_part * 2) / 2;
+	before = row + k_most_part + 1;
 	__asm
 	{
 		mov esi, impulse
@@ -850,7 +881,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		mov i, ebx
 		add ebx, before
 		mov edx, row
-		sub edx, k_frame
+		sub edx, k_most_part
 		mov row, edx
 		add edx, column
 		movsx eax, count
@@ -859,8 +890,8 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		fld dword ptr [esi]
 		fmul dword ptr [esi + ecx * 4]
 		add esi, 4
-		sub edx, k_frame + 1
-		sub ebx, k_frame + 1
+		sub edx, k_most_part + 1
+		sub ebx, k_most_part + 1
 		faddp st(1), st
 		fst dword ptr [edi + edx * 4]
 		dec eax
@@ -872,6 +903,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		fstp st(0)
 		jl next_diagonal
 	}
+	// 3. Track by track
 	if (pulse_counts[0] == 2)
 		track_search_two_pulses(filtered, matrix, tracks[0], track_counts[0], 0, keep_counts[0], candidates, 0, k_first_track);
 	else if (pulse_counts[0] == 1)
@@ -897,6 +929,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 			1, candidates, 1, k_last_track);
 	else
 		return k_wmav_fail;
+	// 4. The gain, and the code vector from the pulses
 	if (candidates->energy > 0.0f)
 		*gain = candidates->correlation / candidates->energy;
 	else

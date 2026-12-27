@@ -4,6 +4,10 @@
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
+#define k_most_ahead 10                                   // samples behind a half that its last piece may reach
+#define k_most_piece 90                                   // a half with them
+#define k_outside 80                                      // samples in front of the frame and behind it for which there is a residual
+
 void float_clear(float *values, word count);
 void float_copy(const float *from, float *to, word count);
 double absolute(double value);
@@ -16,24 +20,25 @@ void warp_make_target(float *out, const float *lags, const s_shift_limits *limit
 void warp_half_frame(float *out, float *shift, float correlation, const float *target, const float *residual, short part, short *start, float pitch,
 	const float *energy, int bend, const s_shift_limits *limits);
 
-// Shifts the residual of a frame so that its pitch follows the line that the decoder draws, and makes the speech that belongs
-// to it, which the search shall hit. A frame without pitch keeps its residual.
+// Shifts the residual of a frame so that its pitch follows the line that the decoder draws, and makes the speech that belongs to it, which
+// the search shall hit (work[k_work_speech]). A frame without pitch keeps its residual. The shift goes on from frame to frame.
 // @retail 0x34c226
 void search_warp_residual(s_wmav_search *search)
 {
-	float energy[320];
-	float saved[160];           // must stand in front of target: warp_make_target reads the past there
-	float target[170];
-	float out[90];
+	float energy[2 * k_most_frame_samples];
+	float saved[k_most_frame_samples];           // must stand in front of target: warp_make_target reads the past there
+	float target[k_most_frame_samples + k_most_ahead];
+	float out[k_most_piece];
 	s_shift_limits limits;
 	float pitch, difference, scale;
-	float *at;
+	float *new_pitch;
 	word type;
 	word half;
 	short offset;
 	short i;
 
-	float_clear(out, 90);
+	float_clear(out, k_most_piece);
+	// 1. The limits, in samples; `scale` is 1 for a frame of 160
 	limits.samples = search->frame_samples;
 	half = limits.samples >> 1;
 	limits.half = half;
@@ -48,47 +53,50 @@ void search_warp_residual(s_wmav_search *search)
 	limits.pulse_ratio = 0.2963f;
 	limits.end_correction = (word)(10.0f * scale);
 	limits.begin_correction = (word)(20.0f * scale);
-	float_copy(search->last_residual, saved, 160);
+	float_copy(search->last_residual, saved, k_most_frame_samples);
+	// 2. The pitch of the frame, corrected so that the shift does not grow, and of its halves
 	type = search->type;
 	pitch = search->last_pitch;
 	warp_update_shift(type, search->correlation, &search->pitch, &search->shift, (short *)&search->shift_direction, (short *)&search->shift_start,
 		(word)search->min_lag, (word)search->max_lag, &limits);
-	at = &search->pitch;
-	difference = (float)absolute(*at - pitch);
+	new_pitch = &search->pitch;
+	difference = (float)absolute(*new_pitch - pitch);
 	if (search->last_type == k_class_unvoiced || search->last_type == k_class_silence || (float)(difference / ((pitch + search->pitch) * 0.5f)) > 0.1f)
 		pitch = search->pitch;
-	search->half_pitches[0] = (word)(*at * 0.25f + pitch * 0.75f + 0.5f);
-	search->half_pitches[1] = (word)(*at * 0.75f + pitch * 0.25f + 0.5f);
+	search->half_pitches[0] = (word)(*new_pitch * 0.25f + pitch * 0.75f + 0.5f);
+	search->half_pitches[1] = (word)(*new_pitch * 0.75f + pitch * 0.25f + 0.5f);
+	// 3. The residual, half by half
 	if (type != k_class_silence && type != k_class_unvoiced)
 	{
 		warp_lag_contour(search->lags, pitch, search->pitch, search->frame_samples, &limits);
-		if (search->warp != 0 && search->frame_samples + 160 <= 320)
-			warp_energy_contour(search->residual_before, energy, (word)(search->frame_samples + 160), &limits);
+		if (search->warp != 0 && search->frame_samples + 2 * k_outside <= 2 * k_most_frame_samples)
+			warp_energy_contour(search->residual_before, energy, (word)(search->frame_samples + 2 * k_outside), &limits);
 		offset = 0;
 		for (i = 0; i < 2; i++)
 		{
-			if ((short)search->shift_start <= 90)
+			if ((short)search->shift_start <= k_most_piece)
 				float_copy(search->residual_overrun, out, search->shift_start);
 			if (search->warp != 0)
 				warp_make_target(&target[offset], &search->lags[offset], &limits);
 			warp_half_frame(out, &search->shift, search->correlation, &target[offset], &search->plain_residual[offset], i, (short *)&search->shift_start,
-				search->half_pitches[i], &energy[80 + offset], search->warp, &limits);
-			if (half + offset <= 170)
+				search->half_pitches[i], &energy[k_outside + offset], search->warp, &limits);
+			if (half + offset <= k_most_frame_samples + k_most_ahead)
 				float_copy(out, &target[offset], limits.half);
-			if ((short)search->shift_start <= 10)
+			if ((short)search->shift_start <= k_most_ahead)
 				float_copy(&out[half], search->residual_overrun, search->shift_start);
 			offset += limits.half;
 		}
 	}
 	else
 	{
-		if (search->frame_samples <= 170)
+		if (search->frame_samples <= k_most_frame_samples + k_most_ahead)
 			float_copy(search->plain_residual, target, search->frame_samples);
 		float_clear(search->lags, search->frame_samples);
 	}
-	if (search->frame_samples <= 160)
+	if (search->frame_samples <= k_most_frame_samples)
 		float_copy(target, search->residual, search->frame_samples);
 	offset = 0;
+	// 4. The speech that belongs to it, part by part
 	for (i = 0; i < search->parts; i++)
 	{
 		synthesis_filter(&search->work[search->order + offset], &search->residual[offset], search->filters[i], search->input_history,

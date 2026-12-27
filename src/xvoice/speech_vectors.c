@@ -7,16 +7,19 @@ double fabs(double);
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy, fabs)
 
+#define k_noise_seeds 0xffff
+
 int cpu_has_sse(void);
 float float_dot_product(const float *a, const float *b, word count);
 
-// The first samples of a convolution, as many as there are in the input.
+// The first `count` samples of a convolution. The SSE code needs a count that is a multiple of 4 and at least 8, and computes the first
+// four of each block with the processor's stack of floats.
 // @retail 0x342263
 void convolve_start(float *to, const float *a, const float *b, short count)
 {
 	if (cpu_has_sse())
 	{
-		int quads = count / 4;
+		int fours = count / 4;
 
 		__asm
 		{
@@ -106,24 +109,24 @@ void convolve_start(float *to, const float *a, const float *b, short count)
 			jne next
 			mov edx, b
 			inc ecx
-			cmp ecx, quads
+			cmp ecx, fours
 			movups [edi], xmm7
 			jl block
 		}
 	}
 	else
 	{
-		const float *x, *y;
-		float *at = to;
+		const float *a_backwards, *b_forwards;
+		float *sum = to;
 		short i, j;
 
-		for (i = 0; i < count; i++, at++)
+		for (i = 0; i < count; i++, sum++)
 		{
-			*at = 0.0f;
-			y = b;
-			x = a + i;
+			*sum = 0.0f;
+			b_forwards = b;
+			a_backwards = a + i;
 			for (j = 0; j <= i; j++)
-				*at += *y++ * *x--;
+				*sum += *b_forwards++ * *a_backwards--;
 		}
 	}
 }
@@ -150,7 +153,7 @@ float float_sum(const float *values, word count)
 // @retail 0x3423db
 float float_max_signed(const float *values, short count, short *index)
 {
-	float most = -3.402823466e+38f;
+	float most = k_lowest_float;
 	short i;
 
 	*index = 0;
@@ -165,7 +168,7 @@ float float_max_signed(const float *values, short count, short *index)
 	return most;
 }
 
-// The largest value and its place; the last one of equals. The same as float_max_signed.
+// The largest value and its place, the last one of equals. Reads the first value even if there are none; else as float_max_signed.
 // @retail 0x342413
 float float_max(const float *values, short count, short *index)
 {
@@ -192,7 +195,7 @@ void float_sub(const float *a, const float *b, float *out, word count)
 		*out++ = *a++ - *b++;
 }
 
-// Adds a multiple of a vector to another one.
+// A multiple of a vector plus another one: out = factor * a + b.
 // @retail 0x342479
 void float_muladd(const float *a, float factor, const float *b, float *out, word count)
 {
@@ -232,21 +235,21 @@ void short_copy(const short *from, short *to, word count)
 		*to++ = *from++;
 }
 
-// Mean of the magnitudes, at least 1.
+// Mean of the magnitudes of `size` values, at least 1.
 // @retail 0x342562
-void mean_magnitude(const float *values, float *deviation, word size)
+void mean_magnitude(const float *values, float *mean, word size)
 {
 	int count = size;
 	float scale;
 	short i;
 
-	*deviation = 0.0f;
+	*mean = 0.0f;
 	for (i = 0; i < count; i++)
-		*deviation += (float)fabs(values[i]);
+		*mean += (float)fabs(values[i]);
 	scale = 1.0f / count;
-	*deviation *= scale;
-	if (*deviation < 1.0f)
-		*deviation = 1.0f;
+	*mean *= scale;
+	if (*mean < 1.0f)
+		*mean = 1.0f;
 }
 
 // The same as float_dot_product.
@@ -281,7 +284,7 @@ float float_magnitude(float value)
 	return -value;
 }
 
-// Convolution with a vector that is mostly 0.
+// The first `count` samples of a convolution with a vector `b` that is mostly 0.
 // @retail 0x342674
 void convolve_sparse(float *out, const float *a, const float *b, short count)
 {
@@ -430,5 +433,5 @@ void samples_to_short(const float *from, short *to, int count)
 // @retail 0x341f4d
 void noise_next_seed(word *seed)
 {
-	*seed = (*seed + 1) % 0xffff;
+	*seed = (*seed + 1) % k_noise_seeds;
 }

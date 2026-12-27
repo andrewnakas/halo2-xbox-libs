@@ -5,7 +5,7 @@
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
-// Writes the lower bits of a number at a bit position, the highest one first.
+// Writes the lower `count` bits of a number at a bit position, the highest one first. The rest of the last byte becomes 0.
 // @retail 0x341c65
 void bits_put(byte *to, int position, int value, int count)
 {
@@ -32,7 +32,7 @@ void bits_put(byte *to, int position, int value, int count)
 	}
 }
 
-// Copies bits from one bit position to another.
+// Copies `count` bits from one bit position to another, eight at a time; bits behind them in the last byte are overwritten.
 // @retail 0x3426d1
 void bits_move(const byte *from, int from_position, byte *to, int to_position, int count)
 {
@@ -49,6 +49,7 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 	from_bit = from_position - from_byte * 8;
 	to_byte = to_position / 8;
 	to_bit = to_position - to_byte * 8;
+	// four ways: each side may begin on a byte or within one
 	if (from_bit == 0)
 	{
 		if (to_bit == 0)
@@ -226,7 +227,7 @@ void packet_clear(s_wmav_packet *packet)
 	packet->read = 0;
 }
 
-// Appends numbers from low to high to a packet, each with as many bits as this range needs.
+// Appends numbers from low to high to a packet, each with as many bits as this range needs, less `low`. It does not look whether they fit.
 // @retail 0x34c65d
 void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, short high, short count)
 {
@@ -262,7 +263,8 @@ void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 	memcpy(to->data, from->data, size);
 }
 
-// A packet and behind it the bits of another one; returns the number of bits. What goes beyond k_wmav_superframe_bytes is lost.
+// Makes `out` of a packet and behind it the bits of another one; returns the number of bits. What goes beyond k_wmav_superframe_bytes is
+// lost.
 // @retail 0x34c70c
 int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_packet *out)
 {

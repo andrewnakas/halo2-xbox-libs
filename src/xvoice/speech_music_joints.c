@@ -7,6 +7,13 @@ void *memcpy(void *, const void *, unsigned int);
 void *memset(void *, int, unsigned int);
 #pragma intrinsic(memcpy, memset)
 
+#define k_prime_block 80                                  // samples that the post filter takes at once
+#define k_blend_block 64
+#define k_blend_blocks 7
+#define k_filtered_blocks 4                               // of them go through the speech filters
+#define k_blend_step 0.0022271716f                        // 1 / (7 * 64 + 1)
+#define k_first_share 0.31076923f                         // 0.3 and a step; after 64 samples it is 1
+#define k_share_step 0.01076923f                          // 0.7 / 65
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 void float_clear(float *values, word count);
@@ -18,7 +25,8 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	word max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, word *overlap_left, int enabled,
 	float unused);
 
-// Remembers where the last samples of the music stand, at most a superframe of them, for decoder_blend_music_into_speech.
+// Remembers where the last samples of the music stand, from `start` to `end`, at most a superframe of them, for
+// decoder_blend_music_into_speech. Always k_wmav_ok.
 // @retail 0x346109
 HRESULT decoder_note_music_tail(s_wmav_decoder *decoder, word end, word start)
 {
@@ -55,22 +63,23 @@ void decoder_blend_music_into_speech(s_wmav_decoder *decoder)
 // @retail 0x3461b2
 void decoder_prime_speech(s_wmav_decoder *decoder)
 {
-	float history[16];
-	float filter[16];
+	float history[k_most_order];
+	float filter[k_most_order];
 	float *music;
-	float *out;
+	float *old_excitation;
 	int i, order;
 
-	if (decoder->order > 1 && decoder->order <= 16)
+	if (decoder->order > 1 && decoder->order <= k_most_order)
 	{
 		music = (float *)((byte *)decoder->output - (decoder->history_samples << 2));
-		out = decoder->excitation_history;
+		old_excitation = decoder->excitation_history;
 		order = decoder->order;
+		// histories go backwards: the newest value first
 		for (i = 0; i < order; i++)
 			history[i] = music[-1 - i];
 		memcpy(decoder->last_lsf, decoder->lsfs[0], order * sizeof(float));
 		lsf_to_lpc(decoder->lsfs[0], filter, decoder->order);
-		prediction_filter(out, music, filter, history, (word)decoder->history_samples, decoder->order);
+		prediction_filter(old_excitation, music, filter, history, (word)decoder->history_samples, decoder->order);
 		for (i = 0; i < decoder->order; i++)
 			decoder->output_history[i] = decoder->output[-1 - i];
 	}
@@ -81,116 +90,118 @@ void decoder_prime_speech(s_wmav_decoder *decoder)
 // @retail 0x3462a3
 void decoder_prime_post_filter(s_wmav_decoder *decoder)
 {
-	float *high_pass_memory = (float *)&decoder->post_filter[0x261];
+	float *high_pass_memory = (float *)&decoder->post_filter[k_post_filter_high_pass];
 	const float *music_end = decoder->output;
 	const float *music;
-	float filtered[80];
-	float filter[16];
+	float filtered[k_prime_block];
+	float filter[k_most_order];
 	word count, lag, mode;
 	int i;
 
-	if (decoder->order > 1 && decoder->order <= 16)
+	if (decoder->order > 1 && decoder->order <= k_most_order)
 	{
 		count = 0;
-		while (count + 80 < decoder->history_samples)
-			count += 80;
+		while (count + k_prime_block < decoder->history_samples)
+			count += k_prime_block;
 		switch (decoder->code_book)
 		{
 		case k_code_silence:
-			mode = 0;
+			mode = k_post_filter_silence;
 			break;
 		case k_code_noise:
-			mode = 1;
+			mode = k_post_filter_noise;
 			break;
 		default:
-			mode = 2;
+			mode = k_post_filter_pitch;
 			break;
 		}
 		lag = decoder->part_pitches[0];
 		lsf_to_lpc(decoder->lsfs[0], filter, decoder->order);
 		music = music_end - count;
-		float_clear((float *)decoder->post_filter, 0x307);
-		for (i = 0; i < count; i += 80)
-			post_filter_block(music + i, filtered, filter, (float *)decoder->post_filter, lag, 80, mode, decoder->order, (word)decoder->history_samples,
-				(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->real_fft,
-				decoder->complex_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+		float_clear((float *)decoder->post_filter, k_post_filter_state);
+		for (i = 0; i < count; i += k_prime_block)
+			post_filter_block(music + i, filtered, filter, (float *)decoder->post_filter, lag, k_prime_block, mode, decoder->order, (word)decoder->history_samples,
+				(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft,
+				decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		memset(high_pass_memory, 0, 6 * sizeof(float));
 	}
 }
 
-// Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of
-// them through the post filter, whose share gets smaller. k_wmav_fail if the music ends within one of these blocks, or for an
-// order that is not 2 to 16.
+// Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of them through
+// the post filter, whose share gets smaller. `out` may be `in`. A call may end between two blocks, the next one goes on. k_wmav_fail if the
+// music ends within one of these blocks, or for an order that is not 2 to 16; else hands an error of the post filter on.
 // @retail 0x346417
 HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in, short *out, word count)
 {
-	float weighted[16];
-	float filter[16];
-	float buffers[2][16 + 64];
-	float *residual = buffers[1] + 16;
-	float *input = buffers[0] + 16;
-	float *memory = decoder->blend_histories;
-	float *old_memory = memory + 16;
-	float weight, share, last;
+	float weighted[k_most_order];
+	float filter[k_most_order];
+	float buffers[2][k_most_order + k_blend_block];
+	float *residual = buffers[1] + k_most_order;
+	float *input = buffers[0] + k_most_order;
+	float *residual_history = decoder->blend_histories;
+	float *synthesis_history = residual_history + k_most_order;
+	float weight, share, smoothed;
 	word mode;
 	int done, i;
 	dword size;
 	HRESULT result;
 
 	size = count;
-	if ((dword)decoder->blend_blocks * 64 + size < 448 && (size & 63) != 0)
+	if ((dword)decoder->blend_blocks * k_blend_block + size < k_blend_blocks * k_blend_block && (size & (k_blend_block - 1)) != 0)
 		return k_wmav_fail;
-	if (decoder->order > 16 || decoder->order <= 1)
+	if (decoder->order > k_most_order || decoder->order <= 1)
 		return k_wmav_fail;
 	lsf_to_lpc(decoder->last_lsf, filter, decoder->order);
 	lpc_weight(weighted, filter, 0.8f, decoder->order);
 	mode = decoder->last_post_filter_mode;
-	if (mode != 0)
-		mode = 3;
+	if (mode != k_post_filter_silence)
+		mode = k_post_filter_music;
 	done = 0;
+	// the filters go on from the speech; weight is the share of the music as it is
 	if (decoder->blend_blocks == 0)
 	{
-		memcpy(memory, decoder->output_history, decoder->order * sizeof(float));
-		memcpy(old_memory, decoder->output_history, decoder->order * sizeof(float));
-		weight = 0.0022271716f;
+		memcpy(residual_history, decoder->output_history, decoder->order * sizeof(float));
+		memcpy(synthesis_history, decoder->output_history, decoder->order * sizeof(float));
+		weight = k_blend_step;
 	}
 	else
 		weight = decoder->blend_weight;
-	for (; (dword)decoder->blend_blocks < 7 && done < count; done += 64)
+	for (; (dword)decoder->blend_blocks < k_blend_blocks && done < count; done += k_blend_block)
 	{
-		for (i = 0; i < 64; i++)
+		for (i = 0; i < k_blend_block; i++)
 			input[i] = in[done + i];
-		if ((dword)decoder->blend_blocks < 4)
+		if ((dword)decoder->blend_blocks < k_filtered_blocks)
 		{
-			prediction_filter(residual, input, weighted, decoder->blend_histories, 64, decoder->order);
+			prediction_filter(residual, input, weighted, decoder->blend_histories, k_blend_block, decoder->order);
 			if (decoder->blend_blocks == 0)
 			{
-				share = 0.31076923f;
-				last = decoder->excitation_history[decoder->history_samples - 1];
-				for (i = 0; i < 64; i++)
+				// the first block also goes smoothly from the last excitation to the residual of the music
+				share = k_first_share;
+				smoothed = decoder->excitation_history[decoder->history_samples - 1];
+				for (i = 0; i < k_blend_block; i++)
 				{
-					last = (float)(1.0 - share) * last + share * residual[i];
-					residual[i] = last;
-					share = (float)(share + 0.01076923f);
+					smoothed = (float)(1.0 - share) * smoothed + share * residual[i];
+					residual[i] = smoothed;
+					share = (float)(share + k_share_step);
 				}
 			}
-			synthesis_filter(residual, residual, weighted, memory + 16, 64, decoder->order, 1, 1);
-			memcpy(input, residual, 64 * sizeof(float));
+			synthesis_filter(residual, residual, weighted, residual_history + k_most_order, k_blend_block, decoder->order, 1, 1);
+			memcpy(input, residual, k_blend_block * sizeof(float));
 		}
-		result = post_filter_block(input, residual, filter, (float *)decoder->post_filter, decoder->last_pitch, 64, mode, decoder->order, (word)(decoder->max_lag + 8),
-			(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->real_fft,
-			decoder->complex_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+		result = post_filter_block(input, residual, filter, (float *)decoder->post_filter, decoder->last_pitch, k_blend_block, mode, decoder->order, (word)(decoder->max_lag + k_lag_margin),
+			(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft,
+			decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		if (result)
 			return result;
-		for (i = 0; i < 64; i++)
+		for (i = 0; i < k_blend_block; i++)
 		{
 			out[done + i] = (short)((float)(1.0 - weight) * residual[i] + weight * input[i] + 0.5f);
-			weight += 0.0022271716f;
+			weight += k_blend_step;
 		}
 		decoder->blend_blocks++;
 	}
 	decoder->blend_weight = weight;
-	if (decoder->blend_blocks == 7)
+	if (decoder->blend_blocks == k_blend_blocks)
 		decoder->is_blending = 0;
 	return k_wmav_ok;
 }

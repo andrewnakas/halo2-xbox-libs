@@ -392,8 +392,8 @@ address,name,what it holds
 430d80,g_log10_of_2,
 430d84,g_decibels_of_amplitude,-20
 430d88,g_decibels_of_power,-10
-430d90,g_post_filter_zeros,factors of the formant filter; by shape and code book
-430e50,g_post_filter_poles,
+430d90,g_post_filter_exponents,the formant filter: power of the squeezed spectrum; by shape and mode of the post filter
+430e50,g_post_filter_divisors,the formant filter: divides the range in decibels
 430f40,g_voiced_mode_lists_625,modes to try; by the richest mode allowed; for 625 bytes a second
 430fd0,g_transition_mode_lists_625,
 431060,g_voiced_mode_lists_500,for 500 bytes a second

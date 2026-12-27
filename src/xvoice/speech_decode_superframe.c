@@ -37,8 +37,9 @@ HRESULT decoder_measure_frame(s_wmav_decoder *decoder, const byte *data, int *po
 	return k_wmav_need_data;
 }
 
-// Finds without decoding where a superframe ends, where its padding begins, and how many samples it has. k_wmav_need_data if it
-// is not all there, k_wmav_fail if it wants too many samples or has an unknown mode.
+// Finds without decoding where a superframe ends (`end`), where its padding begins (`frames_end`), and how many samples it has; positions
+// count bits. k_wmav_need_data if it is not all there (`end` is then `size`), k_wmav_fail if it wants too many samples or has an unknown
+// mode.
 // @retail 0x3472ea
 HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, int position, int size, int *end, int *frames_end, dword *samples)
 {
@@ -55,18 +56,20 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 		*end = size;
 		return k_wmav_need_data;
 	}
+	// 1. The bit for a short superframe, and its count of samples
 	if (bits_get(data, *end - 1, 1))
 	{
-		*end += 12;
+		*end += k_short_samples_width;
 		if (size < *end)
 		{
 			*end = size;
 			return k_wmav_need_data;
 		}
-		*samples = bits_get(data, *end - 12, 12);
+		*samples = bits_get(data, *end - k_short_samples_width, k_short_samples_width);
 		if (*samples > (dword)(decoder->superframe_frames * decoder->frame_samples))
 			return k_wmav_fail;
 	}
+	// 2. Line spectral frequencies, once for all frames or for each of them, and the frames
 	frames = decoder->superframe_frames;
 	if (decoder->joint_lsf)
 		*end += decoder->joint_lsf_bits;
@@ -87,6 +90,7 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 			return result;
 		}
 	}
+	// 3. The padding: a bit, and then 4 bits for its length
 	*frames_end = *end;
 	if (size >= *end + 1)
 	{
@@ -136,13 +140,14 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 		return k_wmav_fail;
 	if (decoder->speech_count != 0)
 		return k_wmav_no_memory;
+	// its head
 	samples = decoder->superframe_frames * decoder->frame_samples;
 	is_short = bits_get(data, decoder->superframe_position, 1);
 	decoder->superframe_position++;
 	if (is_short)
 	{
-		samples = bits_get(data, decoder->superframe_position, 12);
-		decoder->superframe_position += 12;
+		samples = bits_get(data, decoder->superframe_position, k_short_samples_width);
+		decoder->superframe_position += k_short_samples_width;
 	}
 	if (decoder->joint_lsf)
 	{
@@ -151,6 +156,7 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 	}
 	if (decoder->after_speech == 0)
 		decoder_prime_speech(decoder);
+	// its frames; a short one is decoded in full, then only the first samples count
 	was_speech = decoder->after_speech;
 	decoder->frame = 0;
 	while (decoder->frame < decoder->superframe_frames)
@@ -164,6 +170,7 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 		decoder->speech_count += samples - decoder->superframe_frames * decoder->frame_samples;
 	if (was_speech == 0)
 		decoder_blend_music_into_speech(decoder);
+	// the end of the output moves in front of it, for the next superframe
 	total = decoder->superframe_frames * decoder->frame_samples;
 	past = decoder->output - (decoder->history_samples + decoder->order);
 	for (i = 0; i < decoder->history_samples + decoder->order; i++)
@@ -172,8 +179,9 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 	return k_wmav_ok;
 }
 
-// Takes bits from the packet until a superframe is complete and moves the position behind it. k_wmav_need_data if the packet ends
-// first (its bits are kept), k_wmav_fail if they make no sense.
+// Takes bits from the packet until a superframe is complete and moves the position behind it. Takes as many as superframe_data has room
+// for, then looks where the superframe ends. k_wmav_need_data if the packet ends first (its bits are kept), k_wmav_fail if they make no
+// sense.
 // @retail 0x347598
 HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dword *position, int size, dword *samples)
 {

@@ -142,7 +142,8 @@ dword speech_samples_to_bits(dword samples, dword samples_per_second, dword bits
 	return (dword)(((int64)samples * bits_per_second + samples_per_second - 1) / samples_per_second);
 }
 
-// k_wmav_ok if the tables have a row with these values, else k_wmav_bad_argument. A null pointer stands for any value.
+// k_wmav_ok if the tables have a row with these values, else k_wmav_bad_argument. A null pointer stands for any value; the mode can only be
+// k_wmav_speech_only.
 // @retail 0x33d5a1
 HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *bytes_per_second, word *packet_size, word *buffer_packets, int *mode)
 {
@@ -196,38 +197,39 @@ HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *by
 HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_second, dword packet_size, word packets, word frames,
 	word music_samples, int speech_only, dword *out)
 {
-	int row, mode_bits;
-	dword speech, music; dword size;
+	int richest_mode, music_head_bits;
+	dword speech_bits, music_bits; dword packet_bits;
 
 	switch (samples_per_second)
 	{
 	case 22050:
-		row = 41;
-		mode_bits = 6;
+		richest_mode = _mode_22k_lags_4x10;
+		music_head_bits = 6;
 		break;
 	case 16000:
-		row = 33;
-		mode_bits = 5;
+		richest_mode = _mode_16k_lags_4x10;
+		music_head_bits = 5;
 		break;
 	case 11025:
-		row = 25;
-		mode_bits = 5;
+		richest_mode = _mode_11k_lags_4x10;
+		music_head_bits = 5;
 		break;
 	case 8000:
-		row = 17;
-		mode_bits = 5;
+		richest_mode = _mode_8k_lags_8x10;
+		music_head_bits = 5;
 		break;
 	default:
 		return k_wmav_fail;
 	}
-	speech = (g_encoder_mode_costs[row][0] + 17) * frames + 1;
-	music = 0;
+	// the frames in the richest mode, with the longest code of a mode; both kinds rounded up to bytes
+	speech_bits = (g_encoder_mode_costs[richest_mode][0] + 17) * frames + 1;
+	music_bits = 0;
 	if (speech_only == 0)
-		music = speech_samples_to_bits(music_samples, samples_per_second, bytes_per_second * 8) + mode_bits + 2;
-	speech = (speech + 7) / 8 * 8;
-	music = (music + 7) / 8 * 8;
-	size = packets * packet_size * 8;
-	*out = size + (speech > music ? speech : music) * 2;
+		music_bits = speech_samples_to_bits(music_samples, samples_per_second, bytes_per_second * 8) + music_head_bits + 2;
+	speech_bits = (speech_bits + 7) / 8 * 8;
+	music_bits = (music_bits + 7) / 8 * 8;
+	packet_bits = packets * packet_size * 8;
+	*out = packet_bits + (speech_bits > music_bits ? speech_bits : music_bits) * 2;
 	return k_wmav_ok;
 }
 
@@ -278,7 +280,7 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	format->mode_tree[0] = 0;
 	format->mode_tree[1] = 0;
 	position = 0;
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < k_tree_modes; i++)
 	{
 		bits_put((byte *)format->mode_tree, position, tree->modes[i].length, 3);
 		position += 3;
@@ -290,7 +292,7 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	return k_wmav_ok;
 }
 
-// k_wmav_ok if speech_fill_format could have made the format, else k_wmav_fail or k_wmav_bad_format.
+// k_wmav_ok if speech_fill_format could have made the format, else k_wmav_fail or, if the tables have no such stream, k_wmav_bad_format.
 // @retail 0x33d985
 HRESULT speech_check_format(s_wmav_format *format)
 {
@@ -338,10 +340,11 @@ HRESULT speech_check_format(s_wmav_format *format)
 				&& (format->flags & k_wmav_flag_20)
 				&& (word)((format->flags >> 21) & 7) == postfilter->step_code)
 			{
+				// the lengths of the modes' codes, as speech_fill_format packs them
 				position = 0;
 				bits[0] = 0;
 				bits[1] = 0;
-				for (i = 0; i < 17; i++)
+				for (i = 0; i < k_tree_modes; i++)
 				{
 					bits_put((byte *)bits, position, tree->modes[i].length, 3);
 					position += 3;

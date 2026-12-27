@@ -2,6 +2,10 @@
 // @flags /O1 /Oi
 #include "xl.h"
 
+#define k_voice_library_tag 0x21890000    // upper half of the tags
+#define k_voice_library_no_tag 0x21892000 // for blocks that are freed without a tag
+#define k_codec_tag 0x24
+
 extern "C"
 {
 	void *memset(void *, int, unsigned int);
@@ -13,7 +17,7 @@ extern "C"
 // @retail 0x33e0eb
 void *__stdcall speech_allocate_tagged(unsigned int size, unsigned long tag)
 {
-	void *result = function_012280(size, tag | 0x21890000);
+	void *result = function_012280(size, tag | k_voice_library_tag);
 
 	if (result != 0)
 		memset(result, 0, size);
@@ -25,19 +29,19 @@ void *__stdcall speech_allocate_tagged(unsigned int size, unsigned long tag)
 void __stdcall speech_free_tagged(void *block, unsigned long tag)
 {
 	if (block != 0)
-		function_0122c0(block, tag ? tag | 0x21890000 : 0x21892000);
+		function_0122c0(block, tag ? tag | k_voice_library_tag : k_voice_library_no_tag);
 }
 
 // Allocates memory for the codec, all zero; null if there is none.
 // @retail 0x33e14b
 extern "C" void *speech_allocate(unsigned int size)
 {
-	return speech_allocate_tagged(size, 0x24);
+	return speech_allocate_tagged(size, k_codec_tag);
 }
 
 // Frees memory of speech_allocate; null is allowed.
 // @retail 0x33e157
 extern "C" void speech_free(void *block)
 {
-	speech_free_tagged(block, 0x24);
+	speech_free_tagged(block, k_codec_tag);
 }

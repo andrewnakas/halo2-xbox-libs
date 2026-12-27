@@ -63,20 +63,21 @@ void vector_dequantize_stages(float *out, const byte *codebook, int stages, cons
 	}
 }
 
-// Reads the line spectral frequencies of one frame, order 10. k_wmav_fail if the tables do not have the stages it is made for.
+// Reads the line spectral frequencies of one frame, order 10, without their mean. As in all four readers the bits must be there:
+// decoder_read_lsf has made sure of that. k_wmav_fail if the tables do not have the stages it is made for.
 // @retail 0x351514
 HRESULT lsf_read_10(const byte *data, int *position, float *lsf)
 {
 	word indices[4];
-	int at = *position;
+	int end = *position;
 	short i;
 
 	if (g_lsf_10_stages != 4)
 		return k_wmav_fail;
 	for (i = 0; i < g_lsf_10_stages; i++)
 	{
-		at += g_lsf_10_widths[i];
-		bits_get_numbers(data, position, at, &indices[i], 0, (short)(g_lsf_10_sizes[i] - 1), 1);
+		end += g_lsf_10_widths[i];
+		bits_get_numbers(data, position, end, &indices[i], 0, (short)(g_lsf_10_sizes[i] - 1), 1);
 	}
 	vector_dequantize_stages(lsf, g_lsf_10_vectors, g_lsf_10_stages, g_lsf_10_sizes, indices, 10, g_lsf_10_gains, g_lsf_10_offsets);
 	return k_wmav_ok;
@@ -87,57 +88,58 @@ HRESULT lsf_read_10(const byte *data, int *position, float *lsf)
 HRESULT lsf_read_16(const byte *data, int *position, float *lsf)
 {
 	word indices[6];
-	int at = *position;
+	int end = *position;
 	short i;
-	int n;
+	int first_index;
 
 	if (g_lsf_16_low_stages + g_lsf_16_middle_stages + g_lsf_16_high_stages > 5)
 		return k_wmav_fail;
 	for (i = 0; i < g_lsf_16_low_stages; i++)
 	{
-		at += g_lsf_16_low_widths[i];
-		bits_get_numbers(data, position, at, &indices[i], 0, (short)(g_lsf_16_low_sizes[i] - 1), 1);
+		end += g_lsf_16_low_widths[i];
+		bits_get_numbers(data, position, end, &indices[i], 0, (short)(g_lsf_16_low_sizes[i] - 1), 1);
 	}
-	n = g_lsf_16_low_stages;
+	first_index = g_lsf_16_low_stages;
 	for (i = 0; i < g_lsf_16_middle_stages; i++)
 	{
-		at += g_lsf_16_middle_widths[i];
-		bits_get_numbers(data, position, at, &indices[n + i], 0, (short)(g_lsf_16_middle_sizes[i] - 1), 1);
+		end += g_lsf_16_middle_widths[i];
+		bits_get_numbers(data, position, end, &indices[first_index + i], 0, (short)(g_lsf_16_middle_sizes[i] - 1), 1);
 	}
-	n += g_lsf_16_middle_stages;
+	first_index += g_lsf_16_middle_stages;
 	for (i = 0; i < g_lsf_16_high_stages; i++)
 	{
-		at += g_lsf_16_high_widths[i];
-		bits_get_numbers(data, position, at, &indices[n + i], 0, (short)(g_lsf_16_high_sizes[i] - 1), 1);
+		end += g_lsf_16_high_widths[i];
+		bits_get_numbers(data, position, end, &indices[first_index + i], 0, (short)(g_lsf_16_high_sizes[i] - 1), 1);
 	}
 	vector_dequantize_stages(lsf, g_lsf_16_low_vectors, g_lsf_16_low_stages, g_lsf_16_low_sizes, indices, g_lsf_16_low_length, g_lsf_16_low_gains, g_lsf_16_low_offsets);
-	n = g_lsf_16_low_stages;
-	vector_dequantize_stages(lsf + g_lsf_16_middle_start, g_lsf_16_middle_vectors, g_lsf_16_middle_stages, g_lsf_16_middle_sizes, &indices[n],
+	first_index = g_lsf_16_low_stages;
+	vector_dequantize_stages(lsf + g_lsf_16_middle_start, g_lsf_16_middle_vectors, g_lsf_16_middle_stages, g_lsf_16_middle_sizes, &indices[first_index],
 			g_lsf_16_middle_length, g_lsf_16_middle_gains, g_lsf_16_middle_offsets);
-	n += g_lsf_16_middle_stages;
-	vector_dequantize_stages(lsf + g_lsf_16_high_start, g_lsf_16_high_vectors, g_lsf_16_high_stages, g_lsf_16_high_sizes, &indices[n],
+	first_index += g_lsf_16_middle_stages;
+	vector_dequantize_stages(lsf + g_lsf_16_high_start, g_lsf_16_high_vectors, g_lsf_16_high_stages, g_lsf_16_high_sizes, &indices[first_index],
 			g_lsf_16_high_length, g_lsf_16_high_gains, g_lsf_16_high_offsets);
 	return k_wmav_ok;
 }
 
-// Reads the line spectral frequencies of the first two frames of a superframe, order 10: a mixture of the last superframe's and
-// of this one's last frame, and what that misses. k_wmav_fail if the tables do not have the stages it is made for.
+// Reads the line spectral frequencies of the first two frames of a superframe, order 10: `out` is a mixture of the last superframe's
+// (`previous`) and of this one's last frame (`lsf`), one frame after the other, `residual` what that misses, both frames in turn.
+// `rate_index` is 0 for 8000 Hz, 1 for 11025. k_wmav_fail if the tables do not have the stages it is made for.
 // @retail 0x351762
 HRESULT lsf_read_pair_10(const byte *data, int *position, const float *lsf, const float *previous, float *out, float *residual, short rate_index)
 {
 	word indices[4];
-	int at = *position;
+	int end = *position;
 	short i;
 	float first_share, second_share;
 
 	if (g_pair_10_stages + 1 != 4)
 		return k_wmav_fail;
-	at += g_lsf_mixture_width;
-	bits_get_numbers(data, position, at, &indices[0], 0, (short)(g_lsf_mixture_count - 1), 1);
+	end += g_lsf_mixture_width;
+	bits_get_numbers(data, position, end, &indices[0], 0, (short)(g_lsf_mixture_count - 1), 1);
 	for (i = 0; i < g_pair_10_stages; i++)
 	{
-		at += g_pair_10_widths[i];
-		bits_get_numbers(data, position, at, &indices[i + 1], 0, (short)(g_pair_10_sizes[i] - 1), 1);
+		end += g_pair_10_widths[i];
+		bits_get_numbers(data, position, end, &indices[i + 1], 0, (short)(g_pair_10_sizes[i] - 1), 1);
 	}
 	// The casts to double are for the compiler, here and in lsf_read_pair_16.
 	for (i = 0; i < 10; i++)
@@ -159,37 +161,38 @@ HRESULT lsf_read_pair_10(const byte *data, int *position, const float *lsf, cons
 	return k_wmav_ok;
 }
 
-// The same as lsf_read_pair_10 for order 16, in three parts. k_wmav_fail if the tables have too many stages.
+// The same as lsf_read_pair_10 for order 16, in three parts; `rate_index` is 0 for 16000 Hz, 1 for 22050. k_wmav_fail if the tables have
+// too many stages; as in the original it lets four pass, but there is only room for three behind the index of the mixture.
 // @retail 0x3518d8
 HRESULT lsf_read_pair_16(const byte *data, int *position, const float *lsf, const float *previous, float *out, float *residual, short rate_index)
 {
 	word indices[4];
-	int at = *position;
+	int end = *position;
 	short i;
-	int n;
+	int first_index;
 	float first_share, second_share;
 
 	if (g_pair_16_low_stages + g_pair_16_middle_stages + g_pair_16_high_stages > 4)
 		return k_wmav_fail;
-	n = 1;
-	at += g_lsf_mixture_width;
-	bits_get_numbers(data, position, at, &indices[0], 0, (short)(g_lsf_mixture_count - 1), 1);
+	first_index = 1;
+	end += g_lsf_mixture_width;
+	bits_get_numbers(data, position, end, &indices[0], 0, (short)(g_lsf_mixture_count - 1), 1);
 	for (i = 0; i < g_pair_16_low_stages; i++)
 	{
-		at += g_pair_16_low_widths[i];
-		bits_get_numbers(data, position, at, &indices[n + i], 0, (short)(g_pair_16_low_sizes[i] - 1), 1);
+		end += g_pair_16_low_widths[i];
+		bits_get_numbers(data, position, end, &indices[first_index + i], 0, (short)(g_pair_16_low_sizes[i] - 1), 1);
 	}
-	n += g_pair_16_low_stages;
+	first_index += g_pair_16_low_stages;
 	for (i = 0; i < g_pair_16_middle_stages; i++)
 	{
-		at += g_pair_16_middle_widths[i];
-		bits_get_numbers(data, position, at, &indices[n + i], 0, (short)(g_pair_16_middle_sizes[i] - 1), 1);
+		end += g_pair_16_middle_widths[i];
+		bits_get_numbers(data, position, end, &indices[first_index + i], 0, (short)(g_pair_16_middle_sizes[i] - 1), 1);
 	}
-	n += g_pair_16_middle_stages;
+	first_index += g_pair_16_middle_stages;
 	for (i = 0; i < g_pair_16_high_stages; i++)
 	{
-		at += g_pair_16_high_widths[i];
-		bits_get_numbers(data, position, at, &indices[n + i], 0, (short)(g_pair_16_high_sizes[i] - 1), 1);
+		end += g_pair_16_high_widths[i];
+		bits_get_numbers(data, position, end, &indices[first_index + i], 0, (short)(g_pair_16_high_sizes[i] - 1), 1);
 	}
 	for (i = 0; i < 16; i++)
 	{
@@ -206,14 +209,14 @@ HRESULT lsf_read_pair_16(const byte *data, int *position, const float *lsf, cons
 		out[i] = (1.0f - first_share) * lsf[i] + first_share * previous[i];
 		out[i + 16] = (1.0f - second_share) * lsf[i] + second_share * previous[i];
 	}
-	n = 1;
-	vector_dequantize_stages(residual, g_pair_16_low_vectors, g_pair_16_low_stages, g_pair_16_low_sizes, &indices[n], g_pair_16_low_length,
+	first_index = 1;
+	vector_dequantize_stages(residual, g_pair_16_low_vectors, g_pair_16_low_stages, g_pair_16_low_sizes, &indices[first_index], g_pair_16_low_length,
 			g_pair_16_low_gains, g_pair_16_low_offsets);
-	n += g_pair_16_low_stages;
+	first_index += g_pair_16_low_stages;
 	vector_dequantize_stages(residual + g_pair_16_middle_start, g_pair_16_middle_vectors, g_pair_16_middle_stages, g_pair_16_middle_sizes,
-			&indices[n], g_pair_16_middle_length, g_pair_16_middle_gains, g_pair_16_middle_offsets);
-	n += g_pair_16_middle_stages;
-	vector_dequantize_stages(residual + g_pair_16_high_start, g_pair_16_high_vectors, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[n],
+			&indices[first_index], g_pair_16_middle_length, g_pair_16_middle_gains, g_pair_16_middle_offsets);
+	first_index += g_pair_16_middle_stages;
+	vector_dequantize_stages(residual + g_pair_16_high_start, g_pair_16_high_vectors, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[first_index],
 			g_pair_16_high_length, g_pair_16_high_gains, g_pair_16_high_offsets);
 	return k_wmav_ok;
 }

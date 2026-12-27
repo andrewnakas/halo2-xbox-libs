@@ -8,7 +8,8 @@ double fabs(double);
 
 int cpu_has_sse(void);
 
-// Autocorrelation of windowed samples, times the lag window.
+// Autocorrelation of windowed samples, times the lag window: correlation[lag] for `count` lags, over `total` samples. The SSE code takes
+// four lags at a time, so it writes up to three values more.
 // @retail 0x351178
 void autocorrelate_windowed(const float *samples, float *correlation, int count, int total, const float *lag_window, const float *window)
 {
@@ -156,20 +157,21 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 	}
 }
 
-// From the autocorrelation to the prediction filter and the reflection coefficients. Returns the energy that the prediction
-// leaves; an unstable filter is replaced by the one before, and the result is 0.
+// From the autocorrelation to the prediction filter and the reflection coefficients, by the Levinson-Durbin recursion. Returns the energy
+// that the prediction leaves. Without energy or for an unstable filter the filter before (`previous`) stands in, the reflection
+// coefficients are 0, and so is the result.
 // @retail 0x3512db
 float levinson_durbin(const float *correlation, float *filter, float *reflection, float *previous, int order)
 {
-	float r[17];
-	float products[16];
+	float correlation_copy[17];
+	float changes[16];
 	float error[17];
-	float left;
+	float residual_energy;
 	int i, j;
 
-	memset(r, 0, sizeof(r));
+	memset(correlation_copy, 0, sizeof(correlation_copy));
 	for (i = 0; i < order + 1; i++)
-		r[i] = correlation[i];
+		correlation_copy[i] = correlation[i];
 	error[0] = correlation[0];
 	if (error[0] <= 1.0f)
 	{
@@ -180,6 +182,7 @@ float levinson_durbin(const float *correlation, float *filter, float *reflection
 		}
 		return 0.0f;
 	}
+	// order 1
 	reflection[0] = -(correlation[1] / error[0]);
 	if (fabs(reflection[0]) >= 1.0)
 	{
@@ -192,6 +195,7 @@ float levinson_durbin(const float *correlation, float *filter, float *reflection
 	}
 	filter[0] = reflection[0];
 	error[1] = (float)((1.0f - reflection[0] * reflection[0]) * error[0]);
+	// each step adds a coefficient and corrects the ones before
 	for (i = 1; i < order; i++)
 	{
 		reflection[i] = correlation[i + 1];
@@ -209,15 +213,15 @@ float levinson_durbin(const float *correlation, float *filter, float *reflection
 		}
 		filter[i] = reflection[i];
 		for (j = 0; j < i; j++)
-			products[j] = filter[i - 1 - j] * reflection[i];
+			changes[j] = filter[i - 1 - j] * reflection[i];
 		for (j = 0; j < i; j++)
-			filter[j] = products[j] + filter[j];
+			filter[j] = changes[j] + filter[j];
 		error[i + 1] = (1.0f - (float)(reflection[i] * reflection[i])) * error[i];
 	}
 	for (i = 0; i < order; i++)
 		previous[i] = filter[i];
-	left = r[0];
+	residual_energy = correlation_copy[0];
 	for (i = 1; i <= order; i++)
-		left += filter[i - 1] * r[i];
-	return left;
+		residual_energy += filter[i - 1] * correlation_copy[i];
+	return residual_energy;
 }

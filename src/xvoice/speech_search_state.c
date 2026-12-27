@@ -21,20 +21,20 @@ double absolute(double value);
 
 extern const s_wmav_speech_mode g_encoder_modes[];
 
-// Start values of what the search keeps from packet to packet.
+// Start values of what the search keeps from superframe to superframe.
 // @retail 0x340de2
 void search_memory_init(s_wmav_memory *memory, short order)
 {
 	short i;
 
-	float_clear(memory->weighting_histories, 48);
-	float_clear(memory->excitation, 0x1a0);
-	float_clear(memory->zeros_history, 16);
-	float_clear(memory->poles_history, 16);
-	for (i = 0; i < 16; i++)
+	float_clear(memory->weighting_histories, 3 * k_most_order);
+	float_clear(memory->excitation, sizeof(memory->excitation) / sizeof(float));
+	float_clear(memory->zeros_history, k_most_order);
+	float_clear(memory->poles_history, k_most_order);
+	for (i = 0; i < k_most_order; i++)
 		memory->last_lsf[i] = memory->last_quantized_lsf[i] = (float)(i + 1) / (order + 1) * 0.5f;
-	float_clear(memory->output_history, 16);
-	float_clear(memory->post_filter, 0x307);
+	float_clear(memory->output_history, k_most_order);
+	float_clear(memory->post_filter, k_post_filter_state);
 	memory->shift = 0.0f;
 	memory->seed = 0;
 	memory->next_epoch = (word)k_no_epoch;
@@ -42,23 +42,24 @@ void search_memory_init(s_wmav_memory *memory, short order)
 	memory->last_pitch = 40.0f;
 	memory->shift_direction = 0;
 	memory->shift_start = 0;
-	float_clear(memory->input_history, 16);
-	float_clear(memory->last_residual, 0xa0);
+	float_clear(memory->input_history, k_most_order);
+	float_clear(memory->last_residual, k_most_frame_samples);
 	do_nothing();
 	srand(0);
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < k_gain_factors; i++)
 		memory->gain_factors[i] = 1.0f;
-	memory->post_filter_mode = 0;
+	memory->post_filter_mode = k_post_filter_silence;
 }
 
-// Copies a search with its old excitation. k_wmav_fail without one of the two.
+// Copies a search up to the end of its old excitation; what stands behind it is made anew for each mode. k_wmav_fail without one of the
+// two.
 // @retail 0x340efa
 HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 {
 	if (from == 0 || to == 0)
 		return k_wmav_fail;
 	if (to != from)
-		memcpy(to, from, from->history_samples * sizeof(float) + 0x4bc);
+		memcpy(to, from, from->history_samples * sizeof(float) + (int)&((s_wmav_search *)0)->excitation);
 	return k_wmav_ok;
 }
 
@@ -68,18 +69,18 @@ void search_hand_on(const s_wmav_search *from, s_wmav_search *to)
 {
 	to->seed = from->seed;
 	float_copy(from->excitation, to->excitation, (word)from->history_samples);
-	float_copy(from->weighting_histories, to->weighting_histories, 48);
+	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order);
 	to->next_epoch = from->next_epoch;
 	search_note_last_pitch(to, from);
-	float_copy(from->residual, to->last_residual, 0xa0);
+	float_copy(from->residual, to->last_residual, k_most_frame_samples);
 	to->shift_start = from->shift_start;
 	to->shift = from->shift;
 	to->shift_direction = from->shift_direction;
-	float_copy(from->residual_overrun, to->residual_overrun, 10);
+	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float));
 	float_copy(from->input_history, to->input_history, from->order);
 	float_copy(from->zeros_history, to->zeros_history, from->order);
 	float_copy(from->poles_history, to->poles_history, from->order);
-	float_copy(from->gain_factors, to->gain_factors, 8);
+	float_copy(from->gain_factors, to->gain_factors, k_gain_factors);
 	to->post_filter_mode = from->post_filter_mode;
 }
 
@@ -89,7 +90,7 @@ void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 {
 	to->seed = from->seed;
 	float_copy(from->excitation, to->excitation, (word)from->history_samples);
-	float_copy(from->weighting_histories, to->weighting_histories, 48);
+	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order);
 	to->next_epoch = from->next_epoch;
 	to->last_type = from->type;
 	if (from->pitch_coding == k_pitch_none)
@@ -101,14 +102,14 @@ void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 	to->shift_start = from->shift_start;
 	to->shift = from->shift;
 	to->shift_direction = from->shift_direction;
-	float_copy(from->residual_overrun, to->residual_overrun, 10);
+	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float));
 	float_copy(from->input_history, to->input_history, from->order);
 	float_copy(from->residual, to->last_residual, from->frame_samples);
 	float_copy(from->zeros_history, to->zeros_history, from->order);
 	float_copy(from->poles_history, to->poles_history, from->order);
 	float_copy(from->quantized_lsf, to->last_quantized_lsf, from->order);
 	float_copy(from->lsf, to->last_lsf, from->order);
-	float_copy(from->gain_factors, to->gain_factors, 8);
+	float_copy(from->gain_factors, to->gain_factors, k_gain_factors);
 	to->post_filter_mode = from->post_filter_mode;
 }
 
@@ -118,33 +119,34 @@ void search_load_memory(s_wmav_memory *from, s_wmav_search *to)
 {
 	to->seed = from->seed;
 	float_copy(from->excitation, to->excitation, (word)to->history_samples);
-	float_copy(from->weighting_histories, to->weighting_histories, 48);
+	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order);
 	to->next_epoch = from->next_epoch;
 	to->last_type = from->last_type;
 	to->last_pitch = from->last_pitch;
 	to->shift_start = from->shift_start;
 	to->shift = from->shift;
 	to->shift_direction = from->shift_direction;
-	float_copy(from->residual_overrun, to->residual_overrun, 10);
-	if (to->order <= 16)
+	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float));
+	if (to->order <= k_most_order)
 	{
 		float_copy(from->input_history, to->input_history, to->order);
 		float_copy(from->zeros_history, to->zeros_history, to->order);
 		float_copy(from->poles_history, to->poles_history, to->order);
 	}
-	if (to->frame_samples <= 0xa0)
+	if (to->frame_samples <= k_most_frame_samples)
 		float_copy(from->last_residual, to->last_residual, to->frame_samples);
 	to->output_history = from->output_history;
-	float_copy(from->gain_factors, to->gain_factors, 8);
+	float_copy(from->gain_factors, to->gain_factors, k_gain_factors);
 }
 
-// Prepares the search for a frame: input, filters, pitch and class.
+// Prepares the search for a frame: input, filters, pitch and class; for the first frame of a superframe also what the superframe before
+// left behind. The pitch is cut to a whole sample within the limits.
 // @retail 0x34174c
 void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int superframe, int frame)
 {
 	word samples = encoder->frame_samples;
 	word frames = encoder->superframe_frames;
-	short offset;
+	short first_sample;
 
 	search->order = encoder->order;
 	search->samples_per_second = encoder->samples_per_second;
@@ -159,9 +161,9 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 	search->lsf = encoder->lsfs[frame];
 	search->quantized_lsf = encoder->quantized_lsfs[frame];
 	search->next_filter = encoder->filters[frame];
-	offset = (short)((superframe * frames + frame) * samples);
-	search->input = encoder->filtered + offset;
-	search->output = encoder->output + offset;
+	first_sample = (short)((superframe * frames + frame) * samples);
+	search->input = encoder->filtered + first_sample;
+	search->output = encoder->output + first_sample;
 	packet_clear(search->packet);
 	search->mode_bits = encoder->mode_bits;
 	if (frame == 0)
@@ -190,7 +192,7 @@ HRESULT search_begin_mode(const s_wmav_mode_choice *choice, const s_wmav_search 
 	return k_wmav_ok;
 }
 
-// Copies the values of a mode from the table to the search.
+// Copies the values of a mode from the table to the search, and its values for a part to each part.
 // @retail 0x3452b4
 void search_load_mode(s_wmav_search *search, short mode)
 {
@@ -215,27 +217,28 @@ void search_load_mode(s_wmav_search *search, short mode)
 	}
 }
 
-// The pitch at each sample of a frame, on a line from the last frame's pitch. After a frame without pitch, or if the pitch
-// jumps by more than a tenth, the frame's own pitch stands everywhere.
+// The pitch of each part of a frame, on a line from the last frame's pitch, at the middle of the part. After a frame without pitch, or if
+// the pitch jumps by more than a tenth, the frame's own pitch stands everywhere. As in the original the shares are exchanged: the first
+// part gets most of the new pitch, the last one most of the old one; decoder_interpolate_pitch does the same.
 // @retail 0x3453b8
 void search_interpolate_pitch(s_wmav_search *search)
 {
-	word position = 0;
+	word end = 0;
 	word parts = search->parts;
-	float last = search->last_pitch;
-	float difference = (float)absolute(search->pitch - last);
+	float last_pitch = search->last_pitch;
+	float difference = (float)absolute(search->pitch - last_pitch);
 	float share;
 	word i;
 
-	if (search->last_type == k_class_unvoiced || search->last_type == k_class_silence || difference / ((last + search->pitch) * 0.5f) > 0.1f)
-		last = search->pitch;
+	if (search->last_type == k_class_unvoiced || search->last_type == k_class_silence || difference / ((last_pitch + search->pitch) * 0.5f) > 0.1f)
+		last_pitch = search->pitch;
 	for (i = 0; i < parts; i++)
 	{
 		word count = search->part_samples[i];
 
-		position += count;
-		share = (float)(position - count / 2) / search->frame_samples;
-		search->part_pitches[i] = (word)((float)(1.0 - share) * search->pitch + share * last + 0.5f);
+		end += count;
+		share = (float)(end - count / 2) / search->frame_samples;
+		search->part_pitches[i] = (word)((float)(1.0 - share) * search->pitch + share * last_pitch + 0.5f);
 	}
 }
 

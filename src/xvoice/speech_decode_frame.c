@@ -39,15 +39,17 @@ void window_decode(word part, int has_window, word width, float *out, const shor
 	word no_first_window);
 short noise_position(word seed, word part, word count);
 
+#define k_decoder_predictions 6
+
 extern const float g_lsf_means[4][16];
 extern const word g_epochs[];        // places of the first window
 extern const byte g_mode_code_tree[];
-extern const s_wmav_decoder_mode g_decoder_modes[17];
+extern const s_wmav_decoder_mode g_decoder_modes[k_tree_modes];
 extern const float g_noise[];
 extern const float g_unvoiced_gains[], g_silence_gains[];    // gains of the noise
 extern const float g_code_gain_factors[], g_pitch_gains[];    // gains of the pulses and of the old excitation
 extern const float g_mean_code_level;
-extern const float g_gain_prediction[6];      // prediction of the gain
+extern const float g_gain_prediction[k_decoder_predictions];      // weights of the last gain factors, see search_code_frame
 
 // The next seed of the noise, as noise_next_seed makes it.
 __inline void update_seed(word *seed)
@@ -55,7 +57,7 @@ __inline void update_seed(word *seed)
 	*seed = (*seed + 1) % 0xffff;
 }
 
-// How many bits the excitation of a frame has in a mode; -1 if there is no such mode.
+// How many bits the excitation of a frame has in a mode of the stream, without the code of the mode; -1 if there is no such mode.
 // @retail 0x34559a
 short decoder_mode_bits(s_wmav_decoder *decoder, word mode)
 {
@@ -63,12 +65,12 @@ short decoder_mode_bits(s_wmav_decoder *decoder, word mode)
 	short i;
 	word bits;
 
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < k_tree_modes; i++)
 	{
 		if (g_decoder_modes[i].number == mode)
 			break;
 	}
-	if (i >= 17)
+	if (i >= k_tree_modes)
 		return -1;
 	entry = &g_decoder_modes[i];
 	bits = (word)(entry->gain_bits + entry->code_bits) * entry->parts;
@@ -79,18 +81,20 @@ short decoder_mode_bits(s_wmav_decoder *decoder, word mode)
 	return bits;
 }
 
-// Reads the line spectral frequencies of a superframe or of one frame and keeps them in order. k_wmav_need_data if bits are
-// missing.
+// Reads the line spectral frequencies of a superframe (joint_lsf) or of one frame and keeps them in order. The last frame is coded alone;
+// the first two are a mixture of it and of the superframe before (`prediction`, pairs for both frames) and what that misses (`residual`,
+// one frame after the other). k_wmav_need_data if bits are missing, k_wmav_fail for an order that is neither 10 nor 16 or tables that do
+// not fit.
 // @retail 0x345625
 HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 {
-	float difference[16];
+	float last_difference[16];
 	float residual[2 * 16];
 	float prediction[2 * 16];
 	void *stream = decoder->superframe_data;
 	float *first, *second, *last;
 	int bits;
-	short row, i;
+	short mean_row, i;
 
 	if (decoder->joint_lsf)
 	{
@@ -110,28 +114,29 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 	{
 	case 10:
 		if (decoder->mean_kind != 0)
-			row = 1;
+			mean_row = 1;
 		else
-			row = 0;
+			mean_row = 0;
 		break;
 	case 16:
 		if (decoder->mean_kind != 0)
-			row = 3;
+			mean_row = 3;
 		else
-			row = 2;
+			mean_row = 2;
 		break;
 	default:
 		return k_wmav_fail;
 	}
+	// the superframe before, without the mean; behind music the mean stands in
 	if (decoder->after_speech == 0)
 	{
 		for (i = 0; i < decoder->order; i++)
-			difference[i] = 0.0f;
+			last_difference[i] = 0.0f;
 	}
 	else
 	{
 		for (i = 0; i < decoder->order; i++)
-			difference[i] = decoder->last_superframe_lsf[i] - g_lsf_means[row][i];
+			last_difference[i] = decoder->last_superframe_lsf[i] - g_lsf_means[mean_row][i];
 	}
 	switch (decoder->order)
 	{
@@ -140,7 +145,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 		{
 			if (lsf_read_10(stream, &decoder->superframe_position, last))
 				return k_wmav_fail;
-			if (lsf_read_pair_10(stream, &decoder->superframe_position, last, difference, residual, prediction, decoder->prediction_kind))
+			if (lsf_read_pair_10(stream, &decoder->superframe_position, last, last_difference, residual, prediction, decoder->prediction_kind))
 				return k_wmav_fail;
 		}
 		else if (lsf_read_10(stream, &decoder->superframe_position, last))
@@ -151,7 +156,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 		{
 			if (lsf_read_16(stream, &decoder->superframe_position, last))
 				return k_wmav_fail;
-			if (lsf_read_pair_16(stream, &decoder->superframe_position, last, difference, residual, prediction, decoder->prediction_kind))
+			if (lsf_read_pair_16(stream, &decoder->superframe_position, last, last_difference, residual, prediction, decoder->prediction_kind))
 				return k_wmav_fail;
 		}
 		else if (lsf_read_16(stream, &decoder->superframe_position, last))
@@ -164,9 +169,9 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 	{
 		for (i = 0; i < decoder->order; i++)
 		{
-			first[i] = g_lsf_means[row][i] - prediction[2 * i] + residual[i];
-			second[i] = residual[decoder->order + i] + g_lsf_means[row][i] - prediction[2 * i + 1];
-			last[i] += g_lsf_means[row][i];
+			first[i] = g_lsf_means[mean_row][i] - prediction[2 * i] + residual[i];
+			second[i] = residual[decoder->order + i] + g_lsf_means[mean_row][i] - prediction[2 * i + 1];
+			last[i] += g_lsf_means[mean_row][i];
 		}
 		lsf_stabilize(first, decoder->samples_per_second, decoder->order);
 		lsf_stabilize(second, decoder->samples_per_second, decoder->order);
@@ -175,7 +180,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 	else
 	{
 		for (i = 0; i < decoder->order; i++)
-			last[i] += g_lsf_means[row][i];
+			last[i] += g_lsf_means[mean_row][i];
 		lsf_stabilize(last, decoder->samples_per_second, decoder->order);
 	}
 	for (i = 0; i < decoder->order; i++)
@@ -183,7 +188,8 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 	return k_wmav_ok;
 }
 
-// Reads the mode of a frame and takes its values from the table.
+// Reads the mode of a frame and takes its values from the table. k_wmav_fail for a code or a mode that does not exist, also if the bits end
+// first.
 // @retail 0x34592f
 HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 {
@@ -195,12 +201,12 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 	if (bits_get_tree_code(g_mode_code_tree, 8, &code, decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits))
 		return k_wmav_fail;
 	mode = decoder->mode_tree[code];
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < k_tree_modes; i++)
 	{
 		if (g_decoder_modes[i].number == mode)
 			break;
 	}
-	if (i >= 17)
+	if (i >= k_tree_modes)
 		return k_wmav_fail;
 	entry = &g_decoder_modes[i];
 	decoder->type = entry->type;
@@ -212,68 +218,73 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 	return k_wmav_ok;
 }
 
-// Reads the epoch of a frame, from 6 bits or from 8 if it lies in the second half, and works out where the windows around the
-// epochs lie. k_wmav_fail for more than 11 windows, k_wmav_need_data if bits are missing.
+// Reads the epoch of a frame, from 6 bits or from 8 if it lies in the second half, and works out where the windows around the epochs lie:
+// for each half frame how many, and where the first one begins (the later ones follow a pitch apart). k_wmav_fail for more than 11 windows,
+// k_wmav_need_data if bits are missing.
 // @retail 0x3459f0
 HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 {
 	short half = decoder->frame_samples >> 1;
 	short code, more, index;
-	word flag;
-	short starts[11], centers[11];
+	word in_second_half;
+	short starts[k_most_windows], centers[k_most_windows];
 	short position, center, count, i;
 	short width;
-	word step;
-	int shorter;
-	short part;
-	int first_found, first_moves, second_found, second_moves;
+	word pitch;
+	int shorter_pitch;
+	short half_index;
+	int first_found, first_repeats, second_found, second_repeats;
 	HRESULT result;
-	short *numbers;
+	// first_window_count and what follows it as one list: two counts, then two starts; only for the compiler
+	short *window_numbers;
 
 	result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &code, 0, 0x3f, 1);
 	if (result)
 		return result;
 	index = code;
-	if (index < 54)
-		flag = 0;
+	if (index < k_short_epoch_codes)
+		in_second_half = 0;
 	else
-		flag = 1;
-	if (flag)
+		in_second_half = 1;
+	if (in_second_half)
 	{
 		result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &more, 0, 3, 1);
 		if (result)
 			return result;
-		index = code * 4 + more - 162;
+		index = code * 4 + more - k_short_epoch_codes * 3;
 	}
-	decoder->epoch_in_second_half = flag;
+	decoder->epoch_in_second_half = in_second_half;
 	decoder->epoch = g_epochs[index];
-	shorter = MIN(decoder->half_pitches[0], decoder->half_pitches[1]);
-	if (shorter <= 32)
+	// the width of the windows
+	shorter_pitch = MIN(decoder->half_pitches[0], decoder->half_pitches[1]);
+	if (shorter_pitch <= 32)
 		decoder->window_width = 16;
 	else
 		decoder->window_width = 24;
-	for (count = 0; count < 11; count++)
+	for (count = 0; count < k_most_windows; count++)
 		starts[count] = k_no_epoch;
-	for (count = 0; count < 11; count++)
+	for (count = 0; count < k_most_windows; count++)
 		centers[count] = k_no_epoch;
 	count = 0;
+	// an epoch each pitch, with the pitch of the half in which it lies
 	width = decoder->window_width;
 	position = decoder->epoch;
 	for (; position < decoder->frame_samples + width / 2; count++)
 	{
-		if (count >= 11)
+		if (count >= k_most_windows)
 			return k_wmav_fail;
 		starts[count] = position - width / 2;
 		centers[count] = position;
-		part = MIN(MAX(position / half, 0), 1);
-		position += decoder->half_pitches[part];
+		half_index = MIN(MAX(position / half, 0), 1);
+		position += decoder->half_pitches[half_index];
 	}
-	numbers = (short *)&decoder->first_window_count;
-	numbers[1] = 0;
-	numbers[0] = 0;
+	// count them, and note the first one of each half
+	window_numbers = (short *)&decoder->first_window_count;
+	window_numbers[1] = 0;
+	window_numbers[0] = 0;
 	decoder->first_window_start = decoder->second_window_start = k_no_epoch;
-	first_moves = second_moves = first_found = second_found = 0;
-	for (i = 0; i < 11; i++)
+	first_repeats = second_repeats = first_found = second_found = 0;
+	for (i = 0; i < k_most_windows; i++)
 	{
 		center = centers[i];
 		if (center >= 0 && center < half)
@@ -284,7 +295,7 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 				decoder->first_window_start = starts[i];
 				first_found = 1;
 				if (i != 0)
-					first_moves = 1;
+					first_repeats = 1;
 			}
 		}
 		else if (center >= half && center < decoder->frame_samples)
@@ -295,32 +306,34 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 				decoder->second_window_start = starts[i] - half;
 				second_found = 1;
 				if (i != 0)
-					second_moves = 1;
+					second_repeats = 1;
 			}
 		}
 	}
-	center = numbers[2];
-	if (center != k_no_epoch && first_moves == 1)
+	center = window_numbers[2];
+	if (center != k_no_epoch && first_repeats == 1)
 	{
 		if (center - decoder->half_pitches[0] + width - 1 >= 0)
 			do
 			{
-				numbers[2] -= decoder->half_pitches[0];
-				center = numbers[2];
+				window_numbers[2] -= decoder->half_pitches[0];
+				// the first window moves to the left, a pitch at a time, as long as a part of it stays in the half
+				center = window_numbers[2];
 			}
 			while (decoder->first_window_start - decoder->half_pitches[0] + width - 1 >= 0);
 	}
-	if (decoder->second_window_start != k_no_epoch && second_moves == 1)
+	if (decoder->second_window_start != k_no_epoch && second_repeats == 1)
 	{
-		while (decoder->second_window_start - (step = decoder->half_pitches[1]) + width - 1 >= 0)
-			decoder->second_window_start -= step;
+		while (decoder->second_window_start - (pitch = decoder->half_pitches[1]) + width - 1 >= 0)
+			decoder->second_window_start -= pitch;
 	}
 	decoder->first_half_empty = decoder->first_window_count == 0;
 	return k_wmav_ok;
 }
 
-// The pitch at each sample of a frame, on a line from the last frame's pitch. After a frame without pitch, or if the pitch
-// jumps by more than a tenth, the frame's own pitch stands everywhere.
+// The pitch of a frame on a line from the last frame's pitch: for each half (half_pitches), for each part (part_pitches) and for each
+// sample (`pitches`). After a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch stands everywhere. As
+// in the original the parts are the wrong way round: the first one gets most of the new pitch. Only the post filter uses them here.
 // @retail 0x345cce
 void decoder_interpolate_pitch(s_wmav_decoder *decoder, float *pitches)
 {
@@ -369,7 +382,8 @@ void decoder_end_frame(s_wmav_decoder *decoder)
 	update_seed(&decoder->seed);
 }
 
-// Runs the post filter over a frame, in steps that do not depend on its parts.
+// Runs the post filter over a frame (`in`), in steps that do not depend on its parts, and writes the samples to the output buffer. Does
+// nothing for an order that is not 2 to 16.
 // @retail 0x345fb7
 void decoder_post_filter_frame(s_wmav_decoder *decoder, const float *in, short frame)
 {
@@ -388,39 +402,41 @@ void decoder_post_filter_frame(s_wmav_decoder *decoder, const float *in, short f
 				decoder->post_filter_mode, decoder->order,
 			(word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape,
 					decoder->post_filter_tilt, decoder->post_filter_high_pass,
-			decoder->real_fft, decoder->complex_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+			decoder->forward_fft, decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		in += (short)decoder->post_filter_step_samples;
 		out += (short)decoder->post_filter_step_samples;
 	}
 }
 
-// Decodes a frame: line spectral frequencies (unless the superframe has them for all its frames), mode and pitch; then for each
-// part code vector, gains, old excitation, synthesis filter and post filter. Hands the error of a step on.
+// Decodes a frame: line spectral frequencies (unless the superframe has them for all its frames), mode and pitch; then for each part code
+// vector, gains, old excitation, synthesis filter and post filter. The samples go to their place in the output buffer. Hands the error of a
+// step on.
 // @retail 0x34685d
 HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 {
-	float history[0x1a0 + 0xa0];
-	float speech_buffer[16 + 0xa0];
-	float pitches[0xa0];
-	float old[0xa0];
-	float fresh[0xa0];
+	float history[k_most_history + k_most_frame_samples];
+	float speech_buffer[k_most_order + k_most_frame_samples];
+	float pitches[k_most_frame_samples];
+	float pitch_part[k_most_frame_samples];
+	float new_part[k_most_frame_samples];
 	float lsf[16];
 	float filter[16];
 	short unused;                // the last place of a pulse, which only the encoder needs
 	short codes[9];
-	short index, gain_index, kept, frame, k;
-	word position, count, part, i;
-	int last;
-	float pitch, old_gain, gain, scale, energy;
+	short index, gain_index, part_gain_factors, frame, k;
+	word part_start, count, part, i;
+	int last_lag_code;
+	float lag, pitch_gain, gain, gain_factor, energy;
 	float *excitation, *out;
-	float *speech = speech_buffer + 16;
+	float *speech = speech_buffer + k_most_order;
 	HRESULT result;
 
-	pitch = 0.0f;
-	old_gain = 0.0f;
-	scale = 1.0f;
+	lag = 0.0f;
+	pitch_gain = 0.0f;
+	gain_factor = 1.0f;
 	gain = 0.0f;
-	last = 0;
+	last_lag_code = 0;
+	// 1. What the frame has once: spectrum, mode, pitch, gain of silence, windows
 	frame = decoder->frame;
 	out = decoder->output + decoder->frame_samples * frame;
 	if (decoder->joint_lsf == 0)
@@ -432,7 +448,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	result = decoder_read_mode(decoder);
 	if (result)
 		return result;
-	kept = 8 / decoder->parts;
+	part_gain_factors = k_gain_factors / decoder->parts;
 	if (decoder->pitch_coding == k_pitch_frame)
 	{
 		result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &decoder->pitch, (word)decoder->min_lag,
@@ -462,24 +478,26 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	switch (decoder->code_book)
 	{
 	case k_code_silence:
-		decoder->post_filter_mode = 0;
+		decoder->post_filter_mode = k_post_filter_silence;
 		break;
 	case k_code_noise:
-		decoder->post_filter_mode = 1;
+		decoder->post_filter_mode = k_post_filter_noise;
 		break;
 	default:
-		decoder->post_filter_mode = 2;
+		decoder->post_filter_mode = k_post_filter_pitch;
 		break;
 	}
-	if (decoder->history_samples <= 0x1a0)
+	// 2. The parts, each behind the old excitation
+	if (decoder->history_samples <= k_most_history)
 		float_copy(decoder->excitation_history, history, (word)decoder->history_samples);
 	excitation = history + decoder->history_samples;
-	position = 0;
+	part_start = 0;
 	count = decoder->part_samples;
 	for (part = 0; part < decoder->parts; part++)
 	{
 		if (decoder->pitch_coding == k_pitch_part)
 		{
+			// the lag: the first one in full, the others as a difference
 			short delta;
 
 			if (part == 0)
@@ -495,17 +513,18 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 					(word)decoder->highest_lag, 1);
 				if (result)
 					return result;
-				delta += last;
+				delta += last_lag_code;
 			}
-			last = MIN(MAX(delta, -decoder->lowest_lag), decoder->lag_codes - decoder->highest_lag - 1);
-			lag_from_code(delta, &decoder->first_lag, &pitch);
-			decoder->part_pitches[part] = (word)pitch;
+			last_lag_code = MIN(MAX(delta, -decoder->lowest_lag), decoder->lag_codes - decoder->highest_lag - 1);
+			lag_from_code(delta, &decoder->first_lag, &lag);
+			decoder->part_pitches[part] = (word)lag;
 		}
+		// the code vector
 		switch (decoder->code_book)
 		{
 		case k_code_silence:
 			codes[0] = noise_position(decoder->seed, part, count);
-			float_mul(&g_noise[codes[0]], gain, fresh, count);
+			float_mul(&g_noise[codes[0]], gain, new_part, count);
 			break;
 		case k_code_noise:
 			result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &codes[0], 0, 0xff, 1);
@@ -515,7 +534,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			if (result)
 				return result;
 			gain = g_unvoiced_gains[index];
-			float_mul(&g_noise[codes[0]], gain, fresh, count);
+			float_mul(&g_noise[codes[0]], gain, new_part, count);
 			break;
 		case k_code_windows:
 			if (decoder->epoch_in_second_half == 1 && part == 0)
@@ -532,7 +551,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 				result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &codes[1], 0, 0x1f, 1);
 			if (result)
 				return result;
-			window_decode(part, (short)(&decoder->first_window_count)[part], decoder->window_width, fresh, codes, 1, (&decoder->first_window_start)[part], count,
+			window_decode(part, (short)(&decoder->first_window_count)[part], decoder->window_width, new_part, codes, 1, (&decoder->first_window_start)[part], count,
 				decoder->half_pitches[part], &unused, decoder->first_half_empty);
 			break;
 		case k_code_pulses_80:
@@ -557,7 +576,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 					return result;
 				break;
 			}
-			pulses_decode(decoder->pulses, count, fresh, codes);
+			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		case k_code_pulses_40:
 			switch (decoder->pulses)
@@ -581,7 +600,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 					return result;
 				break;
 			}
-			pulses_decode(decoder->pulses, count, fresh, codes);
+			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		case k_code_pulses_20:
 			switch (decoder->pulses)
@@ -605,77 +624,81 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 					return result;
 				break;
 			}
-			pulses_decode(decoder->pulses, count, fresh, codes);
+			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		default:
 			return k_wmav_fail;
 		}
-		scale = 1.0f;
+		// the gains of pulses: a factor of the one that the last gains predict, together with the pitch gain
+		gain_factor = 1.0f;
 		switch (decoder->code_book)
 		{
 		case k_code_windows:
 		case k_code_pulses_80:
 		case k_code_pulses_40:
 		case k_code_pulses_20:
-			energy = float_dot_product(fresh, fresh, count);
+			energy = float_dot_product(new_part, new_part, count);
 			energy = energy < count ? 1.0f : energy / count;
 			gain = (float)(g_mean_code_level / square_root(energy));
-			for (k = 0; k < 6; k++)
+			for (k = 0; k < k_decoder_predictions; k++)
 				gain = (float)(gain * power(decoder->gain_factors[k], g_gain_prediction[k]));
 			result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &gain_index, 0, 0x7f, 1);
 			if (result)
 				return result;
-			old_gain = g_pitch_gains[gain_index];
-			scale = g_code_gain_factors[gain_index];
-			gain = (float)(gain * scale);
-			scale = MIN(MAX(scale, 0.05f), 5.0f);
-			float_mul(fresh, gain, fresh, count);
+			pitch_gain = g_pitch_gains[gain_index];
+			gain_factor = g_code_gain_factors[gain_index];
+			gain = (float)(gain * gain_factor);
+			gain_factor = MIN(MAX(gain_factor, k_least_gain_factor), k_most_gain_factor);
+			float_mul(new_part, gain, new_part, count);
 			break;
 		}
-		k = 7;
-		while (k >= kept)
+		k = k_gain_factors - 1;
+		while (k >= part_gain_factors)
 		{
-			decoder->gain_factors[k] = decoder->gain_factors[k - kept];
+			decoder->gain_factors[k] = decoder->gain_factors[k - part_gain_factors];
 			k--;
 		}
-		float_fill(decoder->gain_factors, scale, kept);
+		float_fill(decoder->gain_factors, gain_factor, part_gain_factors);
+		// the old excitation, and the sum
 		switch (decoder->pitch_coding)
 		{
 		case k_pitch_none:
-			float_clear(old, count);
+			float_clear(pitch_part, count);
 			break;
 		case k_pitch_frame:
-			adaptive_code_along_lags(excitation + position, count, pitches + position);
-			float_mul(excitation + position, old_gain, old, count);
+			adaptive_code_along_lags(excitation + part_start, count, pitches + part_start);
+			float_mul(excitation + part_start, pitch_gain, pitch_part, count);
 			break;
 		case k_pitch_part:
-			adaptive_code_decode(excitation + position, count, old, pitch);
-			float_mul(old, old_gain, old, count);
+			adaptive_code_decode(excitation + part_start, count, pitch_part, lag);
+			float_mul(pitch_part, pitch_gain, pitch_part, count);
 			break;
 		}
 		if (decoder->pitch_coding == k_pitch_none)
-			float_copy(fresh, excitation + position, count);
+			float_copy(new_part, excitation + part_start, count);
 		else
-			float_add(fresh, old, excitation + position, count);
+			float_add(new_part, pitch_part, excitation + part_start, count);
+		// behind music the post filter gets its past first; then the filters
 		if (decoder->after_speech == 0)
 			decoder_prime_post_filter(decoder);
 		decoder->after_speech = 1;
 		lsf_interpolate(lsf, decoder->last_lsf, decoder->lsf, (float)(2 * part + 1) / (2 * decoder->parts), decoder->order);
 		if (decoder->order <= 16)
 			lsf_to_lpc(lsf, filter, decoder->order);
-		synthesis_filter(speech + position, excitation + position, filter, decoder->output_history, count, decoder->order, 1, 1);
+		synthesis_filter(speech + part_start, excitation + part_start, filter, decoder->output_history, count, decoder->order, 1, 1);
 		if (decoder->post_filter_by_part)
 		{
-			result = post_filter_block(speech + position, out + position, filter, (float *)decoder->post_filter, decoder->part_pitches[part],
+			result = post_filter_block(speech + part_start, out + part_start, filter, (float *)decoder->post_filter, decoder->part_pitches[part],
 					count, decoder->post_filter_mode,
 				decoder->order, (word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
-				decoder->post_filter_high_pass, decoder->real_fft, decoder->complex_fft, &decoder->post_filter_overlap_left,
+				decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft, &decoder->post_filter_overlap_left,
 						decoder->post_filter_enabled, decoder->post_filter_unused);
 			if (result)
 				return result;
 		}
-		position += count;
+		part_start += count;
 	}
+	// 3. The post filter in steps, and what the next frame needs
 	if (decoder->post_filter_by_part == 0)
 		decoder_post_filter_frame(decoder, speech, frame);
 	float_copy(excitation + (decoder->frame_samples - decoder->history_samples), decoder->excitation_history, (word)decoder->history_samples);
