@@ -130,7 +130,8 @@ void c_encoder::share_input(dword offset)
 	effects->map_encoder_input(blocks, k_encoder_input_pages);
 }
 
-// Tells the encoder into which output ring the plain samples go, and the size of that ring in bytes.
+// Tells the encoder into which output ring the plain samples go, and the size of that ring. `size` is in bytes; the encoder gets
+// it in whole dwords.
 // @retail 0x38558a
 void c_encoder::set_analog_output(dword ring, dword size)
 {
@@ -138,7 +139,8 @@ void c_encoder::set_analog_output(dword ring, dword size)
 	MEMORY(TABLE_COUNT_OF(_table_analog_ring)) = size >> 2;
 }
 
-// Tells the encoder into which output ring the encoded stream goes, and the size of that ring in bytes.
+// Tells the encoder into which output ring the encoded stream goes, and the size of that ring. `size` is in bytes; the encoder
+// gets it in whole dwords. Also sets two entries of the table that nothing here explains.
 // @retail 0x3855b2
 void c_encoder::set_digital_output(dword ring, dword size)
 {

@@ -17,8 +17,9 @@ BOOLEAN __stdcall processor_interrupt(PKINTERRUPT, void *context)
 	return (BOOLEAN)((c_processor *)context)->handle_interrupt();
 }
 
-// Does what cannot wait: lets the front end go on, and starts the encoder again after an error. What concerns the voices is left
-// to the deferred procedure. Returns 1 if the interrupt was the processor's, else 0.
+// Notes what an interrupt was about and does at once what cannot wait: takes a voice out of its list if the front end reports its
+// end, lets the front end go on, and starts the encoder again after an error. Looking at what the voices have played is left to
+// the deferred procedure. Returns 1 if the interrupt was the processor's, else 0.
 // @retail 0x37f1f0
 dword c_processor::handle_interrupt()
 {

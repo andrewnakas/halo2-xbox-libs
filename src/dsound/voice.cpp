@@ -4,7 +4,7 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// Belongs to the device; attach does the rest.
+// Takes a reference to the device; the voice stands in no list yet. attach gives it its hardware side and its settings.
 // @retail 0x37be27
 c_voice::c_voice(c_device *in)
 {
@@ -22,7 +22,8 @@ c_voice::~c_voice()
 	RELEASE(device);
 }
 
-// Ties the voice to its hardware side and its settings. A voice in space also joins the device's list of these.
+// Ties the voice to its hardware side and its settings, with a reference to each. A voice in space also joins the device's list
+// of these.
 // @retail 0x37be6c
 void __stdcall c_voice::attach(c_hardware_voice *in_voice, c_voice_settings *in_settings)
 {
@@ -44,7 +45,7 @@ void __stdcall c_voice::attach(c_hardware_voice *in_voice, c_voice_settings *in_
 	}
 }
 
-// Sets the pitch: 4096 for each octave above or below 48,000 samples a second.
+// Sets the pitch: 0 = 48,000 samples a second, and 4096 more or less for each octave above or below. Always returns 0.
 // @retail 0x37a5bb
 HRESULT __stdcall c_voice::set_pitch(long pitch)
 {
@@ -52,7 +53,7 @@ HRESULT __stdcall c_voice::set_pitch(long pitch)
 	return voice->update_pitch();
 }
 
-// Sets the pitch by samples a second; 0 = as the format says.
+// Sets the pitch by how many samples of each channel are played in a second; 0 = as many as the format says.
 // @retail 0x37bf03
 HRESULT __stdcall c_voice::set_rate(dword rate)
 {
@@ -61,7 +62,7 @@ HRESULT __stdcall c_voice::set_rate(dword rate)
 	return set_pitch(rate_to_pitch(rate));
 }
 
-// Sets the volume in hundredths of a decibel, 0 or below. The voice's headroom is taken off it.
+// Sets the volume in hundredths of a decibel, 0 or below. The voice's headroom is taken off it. Always returns 0.
 // @retail 0x37a5d4
 HRESULT __stdcall c_voice::set_volume(long volume)
 {
@@ -69,7 +70,8 @@ HRESULT __stdcall c_voice::set_volume(long volume)
 	return voice->update_volumes();
 }
 
-// Sets by how much the voice always stays below its volume, in hundredths of a decibel.
+// Sets by how much the voice always stays below its volume, in hundredths of a decibel. The volume that the title has set stays
+// the same. Always returns 0.
 // @retail 0x37a629
 HRESULT __stdcall c_voice::set_headroom(dword headroom)
 {
@@ -80,7 +82,7 @@ HRESULT __stdcall c_voice::set_headroom(dword headroom)
 	return voice->update_volumes();
 }
 
-// Sets the volumes in single mix bins.
+// Sets the volumes in single mix bins, in hundredths of a decibel. The mix bins to which the voice plays stay as they are.
 // @retail 0x37a64c
 HRESULT __stdcall c_voice::set_mixbin_volumes(const s_mixbins *volumes)
 {
@@ -88,7 +90,7 @@ HRESULT __stdcall c_voice::set_mixbin_volumes(const s_mixbins *volumes)
 	return voice->update_volumes();
 }
 
-// Sets the mix bins that the channels go to.
+// Sets the mix bins that the channels go to, with their volumes; null = the usual ones for this kind of voice.
 // @retail 0x37bf7b
 HRESULT __stdcall c_voice::set_mixbins(const s_mixbins *mixbins)
 {
@@ -96,8 +98,8 @@ HRESULT __stdcall c_voice::set_mixbins(const s_mixbins *mixbins)
 	return voice->update_mixbins();
 }
 
-// Lets the voice play into another buffer, null = not any more. A voice that plays is stopped first. Does nothing if it is the
-// same buffer as before.
+// Lets the voice play into another buffer, null = no longer into any. A voice that plays is stopped first. Does nothing if it is
+// the same buffer as before.
 // @retail 0x37bf27
 HRESULT __stdcall c_voice::set_output(s_buffer *in)
 {
@@ -131,7 +133,7 @@ HRESULT __stdcall c_voice::set_envelope(const s_envelope *envelope)
 	return voice->set_envelope(envelope);
 }
 
-// Sets the filter.
+// Sets the filter; null = send the old one again.
 // @retail 0x37a616
 HRESULT __stdcall c_voice::set_filter(const s_filter *filter)
 {
@@ -145,72 +147,70 @@ HRESULT __stdcall c_voice::get_levels(s_voice_levels *levels)
 	return voice->get_levels(levels);
 }
 
-// Sets where the voice is. This function and those below need a voice with k_voice_3d, because only that has the values. With
-// k_ds3d_deferred the change is only marked and waits for update_3d.
+// Marks 3-D values of the voice as changed; `bits` holds CHANGED_ bits. Without k_ds3d_deferred in `deferred` it also brings all
+// marked changes to the processor.
+__forceinline void c_voice::mark_3d_change(dword bits, dword deferred)
+{
+	settings->voice_3d->dirty |= bits;
+	if (!(deferred & k_ds3d_deferred))
+		update_3d();
+}
+
+// Sets where the voice is, in units of the title's space. This function and those below need a voice with k_voice_3d, because only
+// that has the values. With k_ds3d_deferred in `deferred` the change is only marked and waits for the next update_3d; else it
+// reaches the processor at once, with all others that are marked. All of these functions return 0.
 // @retail 0x37c031
 HRESULT __stdcall c_voice::set_3d_position(float x, float y, float z, dword deferred)
 {
 	settings->voice_3d->values.position.x = x;
 	settings->voice_3d->values.position.y = y;
 	settings->voice_3d->values.position.z = z;
-	settings->voice_3d->dirty |= k_changed_position;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_position, deferred);
 	return 0;
 }
 
-// Sets the volume outside of the cone.
+// Sets the volume outside of the cone, in hundredths of a decibel.
 // @retail 0x37bf98
 HRESULT __stdcall c_voice::set_cone_outside_volume(long volume, dword deferred)
 {
 	settings->voice_3d->values.cone_outside_volume = volume;
-	settings->voice_3d->dirty |= k_changed_cone_outside_volume;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_cone_outside_volume, deferred);
 	return 0;
 }
 
-// Sets the distance from which on the voice gets no quieter.
+// Sets the maximum distance. From there on the voice gets no quieter, or with k_voice_mute_far it is silent.
 // @retail 0x37bfcb
 HRESULT __stdcall c_voice::set_max_distance(float distance, dword deferred)
 {
 	settings->voice_3d->values.max_distance = distance;
-	settings->voice_3d->dirty |= k_changed_min_max_distance;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_min_max_distance, deferred);
 	return 0;
 }
 
-// Sets the distance up to which the voice is at its full volume.
+// Sets the minimum distance. Up to there the voice is at its full volume.
 // @retail 0x37bffe
 HRESULT __stdcall c_voice::set_min_distance(float distance, dword deferred)
 {
 	settings->voice_3d->values.min_distance = distance;
-	settings->voice_3d->dirty |= k_changed_min_max_distance;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_min_max_distance, deferred);
 	return 0;
 }
 
-// Sets how strong the Doppler effect is.
+// Sets how strong the Doppler effect is for this voice, 1 = as in nature. The listener's factor is multiplied with it.
 // @retail 0x37c083
 HRESULT __stdcall c_voice::set_doppler_factor(float factor, dword deferred)
 {
 	settings->voice_3d->values.doppler_factor = factor;
-	settings->voice_3d->dirty |= k_changed_doppler_factor;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_doppler_factor, deferred);
 	return 0;
 }
 
-// Sets how fast the voice gets quieter with the distance.
+// Sets how fast the voice gets quieter with the distance. The listener's factor is multiplied with it.
 // @retail 0x37c0b6
 HRESULT __stdcall c_voice::set_rolloff_factor(float factor, dword deferred)
 {
 	settings->voice_3d->values.rolloff_factor = factor;
-	settings->voice_3d->dirty |= k_changed_rolloff_factor;
-	if (!(deferred & k_ds3d_deferred))
-		update_3d();
+	mark_3d_change(k_changed_rolloff_factor, deferred);
 	return 0;
 }
 
@@ -218,6 +218,7 @@ HRESULT __stdcall c_voice::set_rolloff_factor(float factor, dword deferred)
 // @retail 0x37c0e9
 HRESULT __stdcall c_voice::set_reverb(const s_voice_reverb_values *reverb, dword deferred)
 {
+	// worded for the compiler: a copy of the whole record comes out differently
 	settings->voice_3d->reverb.values.direct = reverb->direct;
 	settings->voice_3d->reverb.values.direct_hf = reverb->direct_hf;
 	settings->voice_3d->reverb.values.room = reverb->room;

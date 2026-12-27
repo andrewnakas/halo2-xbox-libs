@@ -3,11 +3,11 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4 and 379d4b, and on wmadec at 38a2d3.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**104 entries** in groups A to F, which name 122 different functions (a few entries are about whole files or libraries); 17 more entries on matches that are fragile for other reasons (G).
+**106 entries** in groups A to F, which name 124 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -84,12 +84,12 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (50)
+## E. Spellings chosen by trial (52)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
 
-- 332368 `dsound/audio_decoder.c`: `TIMES(a, b) ((a) * (b))` for every product. Why: parentheses move the numbers of temporaries, by which operands are sorted (+54).
+- 332368 `dsound/audio_decoder.c`: `TIMES(a, b) ((a) * (b))` for every product. Why: parentheses move the numbers of temporaries, by which operands are sorted (+54). Also `if (a) do { .. } while (a);` where a `while` would say the same (51 rows).
 - 390ef1 `wmadec/transform.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: the same.
 - 391a77 `wmadec/filter.c`: `TIMES` on some of eight like lines, plain products on others. Why: moves the window of the scheduler (12 rows to 0).
 - 391ca6 `wmadec/filter_weights.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
@@ -103,7 +103,9 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 37db87, 37def9 `dsound/flat_3d.cpp`: a second name for a pointer, `const s_vector *v = b;`, used in some of the terms. Why: the order in which the factors are loaded.
 - 37dbc4 `dsound/flat_3d.cpp`: `(float)(sum / difference * 45.0f) * 4.0f`. Why: without the cast both constants are folded into one.
 - 381aa9, 3826e4, 37ba6f `dsound/hardware_voice.cpp`, `hardware_buffer_samples.cpp`, `effect_parameters.cpp`: `WRITE_VOLUMES` and `COPY_RESULT` are macros. Why: as inline functions they give other code in these three.
-- 3838a4 `dsound/reverb.cpp`: three of the five steps behind the settings are `__forceinline` functions, two stand in the function itself. Why: with a fourth one 16 rows differ. Seven of the ten choices of three fit, so the choice says nothing about the original.
+- 3838a4 `dsound/reverb.cpp`: three of the five steps behind the settings are `__forceinline` functions, two stand in the function itself. Why: with a fourth one 16 rows differ. Seven of the ten choices of three fit, so the choice says nothing about the original. The rounding to four samples is the macro `TO_FOUR_SAMPLES`; as an inline function it costs 16 rows, too.
+- 37c0e9 `dsound/voice.cpp`: the nine reverb values of a voice are copied one by one. Plausible. Why: a copy of the whole record gives other code (43 rows).
+- 382a9f `dsound/hardware_buffer.cpp`: a pointer to the place behind an event, which is then read as `behind[-1]`. Why: with a pointer to the event itself 3 rows differ.
 - 37dfe1 `dsound/flat_3d.cpp`: `((angle * (1.0f / 90.0f) - 1.0f + 1.0f) * 0.5f) * 2.0f - 0.5f`. Plausible as what is left of a general formula. Why: retail computes each step.
 - 38baf0 `wmadec/output.c`: `wide = -sine; .. (float)wide`, the same device. Why: reason not recorded for this function.
 - 3518d8 `xvoice/speech_lsf_reader.c`: `.. * scale + (double)bias` in four lines, assigned to floats. Why: about 70 more temporaries; turns a pair of address operands.
@@ -184,6 +186,7 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - 379d4b `dsound/units.cpp`: the body stands a second time in `dsound/reverb.cpp`, because ten functions there depend on which registers it leaves alone. The two copies must stay equal.
 - `__declspec(noinline)` on the bodies in `dsound_lib.h` (379c90, 379cb2, 379cc9, 379cee) and on two empty constructors in `xnet.h` (3cd272): kept from being inlined by hand. That the bodies are visible to their callers is needed; the attribute is our way to have both.
 - 350490 `xvoice/speech_lsf_quantizer.c`, 35159d, 3518d8 `xvoice/speech_lsf_reader.c`: several names for one address (`g_lsf_16_low_stages` and `g_lsf_16_middle_stages` for 42d4d8, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.
+- 38467b, 37e9ab, 37ba6f `dsound/hardware.cpp`, `processor.cpp`, `effect_parameters.cpp`: a number that is known when the program is compiled stands in a static that an inline function sets at the first call. Retail does so, and it has one address (385768) for the three statics, though each has a bit of its own that says whether it was set. Presumably the linker has folded three constants that were all 0 in the file.
 - 37daca, 3808a8 `dsound/memory.cpp`, `dsound/shared_heap.cpp`, with `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.
 
 ## Functions counted as assembly

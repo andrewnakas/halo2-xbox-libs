@@ -66,7 +66,10 @@ CHECK_SIZE(s_vector, 0xc);
 #define DS3DMODE_NORMAL               0
 #define DS3DMODE_HEADRELATIVE         1               // the position is relative to the listener
 #define DS3DMODE_DISABLE              2
-#define k_ds3d_deferred                 1               // the change waits for commit_deferred_settings
+// The change is only marked. It reaches the processor with commit_deferred_settings, or with the next change without this flag: one of
+// the listener's values brings the marked changes of all, one of a voice those of that voice. A voice that does not play takes its
+// own changes when it starts.
+#define k_ds3d_deferred                 1
 
 struct s_listener_values          // 0x3c bytes; distances in units of the title's space, speeds in such units a second
 {
@@ -104,7 +107,7 @@ struct s_reverb_values            // 0x30 bytes: the room around the listener
 	float reverb_delay;           // seconds
 	float diffusion;              // percent
 	float density;                // percent
-	float hf_reference;           // the frequency that counts as high
+	float hf_reference;           // the frequency that counts as high, in hertz
 };
 CHECK_SIZE(s_reverb_values, 0x30);
 
@@ -153,7 +156,7 @@ struct s_voice_3d                 // 0x7c bytes
 	float *rolloff_points;        // 0x50: a curve of the title's own, 0 = none
 	dword rolloff_count;          // 0x54
 	dword flags;                  // 0x58: SPACE_ bits
-	s_vector offset;              // 0x5c: the direction from the listener to the voice, of length 1
+	s_vector offset;              // 0x5c: the direction from the listener to the voice, of length 1 (flat_3d_offset names the exceptions)
 	float distance;               // 0x68
 	float speed;                  // how fast it moves away from the listener
 	float cone_angle;             // 0x70: the full angle of the cone on whose rim the listener stands, in degrees
@@ -191,18 +194,23 @@ CHECK_SIZE(s_voice_3d_result, 0x38);
 
 struct s_head_filter              // what one ear hears of a sound from some direction
 {
-	byte values[31];              // the values and the delay go into the processor's registers as they are
-	byte delay;                   // how much later the sound comes to the ear that is turned away
+	byte values[31];              // they go into the processor's registers as they are
+	byte delay;                   // how much later the sound comes to the ear that is turned away. In the register it is below 0 if
+	                              // that is the right ear
 };
 CHECK_SIZE(s_head_filter, 0x20);
 
 typedef void (__stdcall *offset_function)(dword mode, const s_vector *listener, const s_vector *voice, s_vector *offset, float *distance);
-typedef void (__stdcall *angles_function)(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation);
+typedef void (__stdcall *angles_function)(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset,
+	float distance, float *azimuth, float *elevation);
 typedef void (__stdcall *cone_angle_function)(const s_vector *orientation, const s_vector *offset, float *angle);
-typedef void (__stdcall *speed_function)(dword mode, const s_vector *listener, const s_vector *voice, const s_vector *offset, float *speed);
-typedef void (__stdcall *distance_volume_function)(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume);
+typedef void (__stdcall *speed_function)(dword mode, const s_vector *listener_velocity, const s_vector *voice_velocity, const s_vector *offset,
+	float *speed);
+typedef void (__stdcall *distance_volume_function)(float rolloff, float min_distance, float max_distance, const float *points, dword count,
+	float distance, dword mute, long *volume);
 typedef void (__stdcall *cone_volume_function)(dword inside, dword outside, long outside_volume, float angle, long *volume);
-typedef void (__stdcall *pan_function)(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear);
+typedef void (__stdcall *pan_function)(float distance_factor, float distance, float azimuth, float elevation, dword surround,
+	long *front, long *rear);
 typedef void (__stdcall *center_function)(float azimuth, float elevation, long *beside_center, long *center);
 typedef void (__stdcall *doppler_function)(float distance_factor, float doppler_factor, float speed, long *pitch);
 typedef void (__stdcall *head_filter_function)(float azimuth, float elevation, dword surround, const s_head_filter **out);
@@ -219,10 +227,13 @@ extern doppler_function g_doppler_function;
 extern head_filter_function g_head_filter_function;
 
 void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice);
-void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb, s_voice_3d_result *out);
-void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation);
+void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb,
+	s_voice_3d_result *out);
+void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset,
+	float distance, float *azimuth, float *elevation);
 void __stdcall sound_3d_head_filters(float azimuth, float elevation, dword surround, const s_head_filter **out);
-void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_reference, const s_voice_reverb *reverb, long *direct_volume, long *reverb_volume, long *direct_filter, long *reverb_filter);
+void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_reference, const s_voice_reverb *reverb,
+	long *direct_volume, long *reverb_volume, long *direct_filter, long *reverb_filter);
 void __stdcall cross_product(const s_vector *a, const s_vector *b, s_vector *product);
 float __stdcall vector_length(const s_vector *vector);
 float __stdcall normalize_on_ground(s_vector *vector);
@@ -241,6 +252,8 @@ enum e_mixbin
 	k_mixbin_count
 };
 #define k_mixbin_none       0xffffffff          // s_mixbin_volume::mixbin of a place that is not used
+#define k_mixbin_number_bits 5                  // that a mix bin's number takes in a register,
+#define k_mixbin_number_mask (k_mixbin_count - 1) // and what they can hold
 #define k_mixbins_per_voice 8
 
 struct s_mixbin_volume { dword mixbin; long volume; };
@@ -294,9 +307,10 @@ struct s_position_event           // the library signals `event` when a buffer p
 CHECK_SIZE(s_position_event, 0x8);
 #define k_dsbpn_offsetstop 0xffffffff           // signals when the buffer stops (public name of DirectSound)
 
-// ---- what the title can set of a voice. The values of oscillators, envelopes and filters go into the processor's registers as they
-// ---- are. Their units show in the game: a delay counts in 1/1500 s, the speed of an oscillator is 43.69 for each hertz, and the attack
-// ---- and the release of an envelope count in blocks of 512 samples at 48 kHz, 1/93.75 s
+// ---- what the title can set of a voice. The numbers of oscillators, envelopes and filters are packed into registers, each into a
+// ---- field of 2 to 16 bits (see c_hardware_voice): higher bits are lost. Their units show in the game: a delay counts in 1/1500 s,
+// ---- the speed of an oscillator is 43.69 for each hertz, and the attack and the release of an envelope count in blocks of 512
+// ---- samples at 48 kHz, 1/93.75 s
 
 // One of the two oscillators (LFO), which move a voice up and down slowly and regularly. The first can move the pitch, the filter
 // and the volume, the second only the pitch.
@@ -328,7 +342,9 @@ struct s_envelope
 };
 CHECK_SIZE(s_envelope, 0x28);
 
-struct s_filter { dword mode; dword quality; dword coefficients[4]; };   // quality: how narrow the filter is, 0 to 7; the game computes it so
+// quality: how narrow the filter is, 0 to 7; the game computes it so. The low 16 bits of each coefficient count. For a voice with a
+// result of the 3-D sound the last two are not used.
+struct s_filter { dword mode; dword quality; dword coefficients[4]; };
 CHECK_SIZE(s_filter, 0x18);
 #define k_filter_off        0                   // s_filter::mode; other numbers than these two come from the title
 #define k_filter_for_reverb 3                   // what the library sets for the first 64 processor voices in place of k_filter_off
@@ -392,7 +408,8 @@ CHECK_SIZE(c_device_settings, 0xb4);
 #define k_voice_wants_result    0x400000        // has an s_voice_3d_result though it is not placed in space
 #define k_voice_has_result      0x1000000       // set by the library when there is one
 #define k_voice_packet_per_part 0x20000000      // a stream: each part of the list has only one packet
-#define k_voice_packets_at_once 0x40000000      // a stream: packets go back to the title in the interrupt, not in sound_run_events
+#define k_voice_packets_at_once 0x40000000      // a stream: packets that were played go back to the title in the deferred procedure, not in
+                                              // sound_run_events
 #define k_voice_data_of_title   0x80000000      // the samples are memory of the title
 
 #define k_voice_plays_returns   (k_voice_plays_return | k_voice_plays_return_only)

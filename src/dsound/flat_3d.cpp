@@ -57,8 +57,9 @@ void __stdcall cross_product(const s_vector *a, const s_vector *b, s_vector *pro
 	product->z = b->x * a->y - a->x * v->y;
 }
 
-// Sets the height to 0 and makes the rest a vector of length 1. Returns how long the rest was. If it is 0, or has the largest
-// float in it, only the height changes.
+// Sets the height to 0 and makes the rest a vector of length 1. Returns how long the rest was. There are two exceptions, in which
+// only the height changes: if the rest is 0 the function returns 0, and if it has the largest float in it the function returns
+// that.
 // @retail 0x380168
 float __stdcall normalize_on_ground(s_vector *vector)
 {
@@ -74,7 +75,9 @@ float __stdcall normalize_on_ground(s_vector *vector)
 	return distance;
 }
 
-// Calculates the direction from the listener to a voice, as a vector of length 1, and the distance. Height does not count.
+// Calculates the direction from the listener to a voice, as a vector of length 1, and the distance. Height does not count. If
+// both are at one place the direction and the distance are 0; if a coordinate is the largest float, the direction stays as long
+// as it is and the distance is the largest float.
 // @retail 0x37debf
 void __stdcall flat_3d_offset(dword mode, const s_vector *listener, const s_vector *voice, s_vector *offset, float *distance)
 {
@@ -88,10 +91,12 @@ void __stdcall flat_3d_offset(dword mode, const s_vector *listener, const s_vect
 	*distance = normalize_on_ground(offset);
 }
 
-// Calculates the direction in which the listener hears a voice, in degrees: 0 is ahead, 90 to the right, -90 to the left. The
-// elevation is always 0. In each eighth of the circle a straight line replaces the arc tangent.
+// Calculates the direction in which the listener hears a voice, in degrees: 0 is ahead, 90 to the right, -90 to the left, and 0
+// also if both are at one place. The elevation is always 0. In each eighth of the circle a straight line replaces the arc
+// tangent.
 // @retail 0x37def9
-void __stdcall flat_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation)
+void __stdcall flat_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset,
+	float distance, float *azimuth, float *elevation)
 {
 	const s_vector *z_axis, *x_axis;
 	const s_vector *v = offset;   // a second name, worded for the compiler: it keeps the order of the factors
@@ -148,21 +153,24 @@ void __stdcall flat_3d_cone_angle(const s_vector *cone_axis, const s_vector *lis
 		*angle = (90.0f - difference / sum * 45.0f) * 4.0f;
 }
 
-// Calculates how fast a voice moves away from the listener, in units of the title's space a second.
+// Calculates how fast a voice moves away from the listener, in units of the title's space a second; below 0 it comes closer. With
+// DS3DMODE_HEADRELATIVE the voice's velocity is already relative to the listener.
 // @retail 0x37dc5a
-void __stdcall flat_3d_speed(dword mode, const s_vector *listener, const s_vector *voice, const s_vector *offset, float *speed)
+void __stdcall flat_3d_speed(dword mode, const s_vector *listener_velocity, const s_vector *voice_velocity, const s_vector *offset, float *speed)
 {
 	if (mode == DS3DMODE_HEADRELATIVE)
-		*speed = voice->z * offset->z + voice->y * offset->y + voice->x * offset->x;
+		*speed = voice_velocity->z * offset->z + voice_velocity->y * offset->y + voice_velocity->x * offset->x;
 	else
-		*speed = (voice->z - listener->z) * offset->z + (voice->y - listener->y) * offset->y + (voice->x - listener->x) * offset->x;
+		*speed = (voice_velocity->z - listener_velocity->z) * offset->z + (voice_velocity->y - listener_velocity->y) * offset->y
+			+ (voice_velocity->x - listener_velocity->x) * offset->x;
 }
 
 // Calculates the volume that is left at a distance. Up to the minimum distance it is the full one, 0. From the maximum distance
 // on it stays the same, or with `mute` the voice is silent. In between it follows the title's points if there are any, else the
 // usual curve.
 // @retail 0x37dca5
-void __stdcall flat_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume)
+void __stdcall flat_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count,
+	float distance, dword mute, long *volume)
 {
 	if (distance > min_distance)
 	{
@@ -205,7 +213,8 @@ void __stdcall flat_3d_distance_volume(float rolloff, float min_distance, float 
 }
 
 // Calculates the volume that is left at an angle to a voice's cone: all of it inside, `outside_volume` outside, and in between a
-// straight line. The angles are full ones, in degrees.
+// straight line. The angles are full ones, in degrees, and `outside` should be the larger one: if both are equal each degree
+// beyond them takes `outside_volume` off.
 // @retail 0x37ddb6
 void __stdcall flat_3d_cone_volume(dword inside, dword outside, long outside_volume, float angle, long *volume)
 {
@@ -254,9 +263,9 @@ void __stdcall flat_3d_center(float, float, long *beside_center, long *center)
 	*center = k_volume_silent;
 }
 
-// Calculates how much the Doppler effect changes the pitch of a voice; a positive speed means that it moves away. One that moves
-// away as fast as sound (342 meters a second) or faster gets the lowest pitch, one that comes closer as fast goes up by an
-// octave.
+// Calculates how much the Doppler effect changes the pitch of a voice. A positive speed means that the voice moves away. The
+// speed times the two factors is what counts, in meters a second: from the speed of sound (342) on, a voice that moves away gets
+// the lowest pitch, and one that comes closer goes up by an octave.
 // @retail 0x37de46
 void __stdcall flat_3d_doppler(float distance_factor, float doppler_factor, float speed, long *pitch)
 {
@@ -271,8 +280,8 @@ void __stdcall flat_3d_doppler(float distance_factor, float doppler_factor, floa
 		*pitch = factor_to_pitch(1.0f - value * (1.0f / speed_of_sound));
 }
 
-// Chooses the two head filters of a direction, for the left and for the right ear. With rear speakers (`surround`) the filters of
-// the front are also used for the rear.
+// Chooses the two head filters of a direction, for the left and for the right ear, by the nearest multiple of three degrees. With
+// rear speakers (`surround`) the filters of the front are also used for the rear.
 // @retail 0x37e098
 void __stdcall flat_3d_head_filters(float azimuth, float elevation, dword surround, const s_head_filter **out)
 {

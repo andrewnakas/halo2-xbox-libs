@@ -4,23 +4,26 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-inline bool differ(const s_vector *a, const s_vector *b) { return memcmp(a, b, sizeof(s_vector)) != 0; }
+// Compares the bits, not the numbers: 0 and -0 differ.
+inline bool bits_differ(const s_vector *a, const s_vector *b) { return memcmp(a, b, sizeof(s_vector)) != 0; }
 
 // Calls the chosen function for the direction in which the listener hears a voice.
 // @retail 0x379da1
-void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation)
+void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset,
+	float distance, float *azimuth, float *elevation)
 {
 	g_angles_function(mode, front, top, right, offset, distance, azimuth, elevation);
 }
 
 // Calls the chosen function for the volume that is left at a distance.
 // @retail 0x379dca
-void __stdcall sound_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume)
+void __stdcall sound_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count,
+	float distance, dword mute, long *volume)
 {
 	g_distance_volume_function(rolloff, min_distance, max_distance, points, count, distance, mute, volume);
 }
 
-// Calls the chosen function for the volume that is left beside a voice's cone.
+// Calls the chosen function for the volume that is left at an angle to a voice's cone.
 // @retail 0x379e01
 void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_volume, float angle, long *volume)
 {
@@ -79,7 +82,7 @@ void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 	if ((changed & k_changed_listener_orientation) || !(known & k_changed_listener_right))
 	{
 		cross_product(&listener->values.front, &listener->values.top, &new_listener.right);
-		if (differ(&new_listener.right, &listener->right))
+		if (bits_differ(&new_listener.right, &listener->right))
 		{
 			changed |= k_changed_listener_right;
 			listener->right = new_listener.right;
@@ -102,7 +105,7 @@ void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 			(known & (k_changed_offset | k_changed_distance)) != (k_changed_offset | k_changed_distance))
 		{
 			g_offset_function(voice->values.mode, &listener->values.position, &voice->values.position, &new_voice.offset, &new_voice.distance);
-			if (differ(&new_voice.offset, &voice->offset))
+			if (bits_differ(&new_voice.offset, &voice->offset))
 			{
 				changed |= k_changed_offset;
 				voice->offset = new_voice.offset;
@@ -165,7 +168,8 @@ void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 
 // Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends
 // has changed; a new mode counts as a change of everything. In the mode DS3DMODE_DISABLE each step gives 0. If the result of a
-// step is not what it was, it goes into `out`, and `out->dirty` gets its RESULT_ bit.
+// step is not what it was, it goes into `out`, and `out->dirty` gets its RESULT_ bit. `reverb` and `voice_reverb` may be null:
+// then the last step is left out.
 // @retail 0x37ae57
 void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb, s_voice_3d_result *out)
 {
@@ -179,8 +183,9 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 	if (changed & (k_changed_distance | k_changed_min_max_distance | k_changed_rolloff_factor | k_changed_all_rolloff_factors | k_changed_speakers))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
-			sound_3d_distance_volume(listener->values.rolloff_factor * voice->values.rolloff_factor, voice->values.min_distance, voice->values.max_distance,
-				voice->rolloff_points, voice->rolloff_count, voice->distance, (voice->flags >> 2) & 1 /* k_space_mute_far */, &now.distance_volume);
+			sound_3d_distance_volume(listener->values.rolloff_factor * voice->values.rolloff_factor, voice->values.min_distance,
+				voice->values.max_distance, voice->rolloff_points, voice->rolloff_count, voice->distance, (voice->flags & k_space_mute_far) != 0,
+				&now.distance_volume);
 		else
 			now.distance_volume = 0;
 		if (now.distance_volume != out->distance_volume)
@@ -283,7 +288,8 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 		{
-			sound_3d_reverb(voice->distance, reverb->values.room_rolloff_factor, reverb->values.hf_reference, voice_reverb, &now.direct_volume, &now.reverb_volume, &now.direct_filter, &now.reverb_filter);
+			sound_3d_reverb(voice->distance, reverb->values.room_rolloff_factor, reverb->values.hf_reference, voice_reverb,
+				&now.direct_volume, &now.reverb_volume, &now.direct_filter, &now.reverb_filter);
 			if (voice->flags & k_space_center_speaker)
 				now.reverb_filter = now.direct_filter;
 		}

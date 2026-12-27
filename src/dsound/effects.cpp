@@ -26,9 +26,9 @@ CHECK_SIZE(s_effect_memory, 0x81c);
 #define k_effect_code_offset    0x818           // s_effect_program::code
 
 // the processor's own memories, as the bus shows them; the first 0x200 bytes of the data memory are the program's
-#define k_effect_data_address   (0xfe800000 + APU_EFFECTS_DATA + 0x200)
-#define k_effect_data_2_address (0xfe800000 + APU_EFFECTS_DATA_2)
-#define k_effect_code_address   (0xfe800000 + APU_EFFECTS_CODE)
+#define k_effect_data_address   (APU_BASE + APU_EFFECTS_DATA + 0x200)
+#define k_effect_data_2_address (APU_BASE + APU_EFFECTS_DATA_2)
+#define k_effect_code_address   (APU_BASE + APU_EFFECTS_CODE)
 
 // Has no processor and no image yet; load_default_image and load_image do the rest.
 // @retail 0x37e195
@@ -58,7 +58,8 @@ void c_effects::load_default_image()
 }
 
 // Starts the image that lies in the processor's memory: decrypts its effects, turns their addresses into those of the processor's
-// own memories, and waits until the program has taken them. Fails if there is no memory. The parameter is not used.
+// own memories, and waits until the program has taken them. Fails if there is no memory, or if the effects need more scratch
+// memory than the page table has room for; the table of effects is then null or empty. The parameter is not used.
 // @retail 0x37e229
 HRESULT c_effects::start_image(byte *)
 {
@@ -73,16 +74,16 @@ HRESULT c_effects::start_image(byte *)
 	if (FAILED(result))
 		return result;
 	byte *code = memory->program.code;
-	byte *table = (byte *)layout + size;      // the start vectors of the effects, 8 bytes each; they are encrypted, too
-	byte key[8];
+	byte *table = (byte *)layout + size;      // the start vectors of the effects; they are encrypted, too
+	byte key[k_cipher_key_size];
 	make_image_key(key);
-	result = decrypt_image_part(key, table, layout->count * 8, table, 0);
+	result = decrypt_image_part(key, table, layout->count * k_cipher_vector_size, table, 0);
 	result = HRESULT_FROM_WIN32(result);
 	if (FAILED(result))
 		return result;
 	for (dword i = 0; i < layout->count; i++)
 	{
-		result = decrypt_image_part(table + i * 8, code, layout->entries[i].code_size, code, 0);
+		result = decrypt_image_part(table + i * k_cipher_vector_size, code, layout->entries[i].code_size, code, 0);
 		result = HRESULT_FROM_WIN32(result);
 		if (FAILED(result))
 			return result;
@@ -99,7 +100,8 @@ HRESULT c_effects::start_image(byte *)
 	return 0;
 }
 
-// Gives the entry of an effect. Fails if there is no such effect. The title must have loaded an image before.
+// Gives the entry of an effect. Fails if there is no such effect. The title must have loaded an image before, and without a
+// failure: this function does not check that.
 // @retail 0x37e39e
 HRESULT c_effects::find_effect(dword index, s_effect_entry **out)
 {
@@ -109,9 +111,10 @@ HRESULT c_effects::find_effect(dword index, s_effect_entry **out)
 	return 0;
 }
 
-// Asks the running program to copy a range of parameters from the shared memory, `size` bytes from `start` on. A size of 0 stands
-// for the range that set_data has collected; if there is none it does nothing. Waits until the program has done what it was asked
-// before, but not for this copy.
+// Asks the running program to copy a range of parameters from the shared memory into the processor's own. `start` and `size` are
+// in bytes, but the program copies whole dwords: a rest is left out. A size of 0 stands for the range that set_data has
+// collected; if there is none the function does nothing. Waits until the program has done what it was asked before, but not for
+// this copy.
 // @retail 0x37e3c5
 void c_effects::commit(dword start, dword size)
 {
@@ -161,9 +164,9 @@ c_effects::~c_effects()
 	FREE(description);
 }
 
-// Copies an effects image of `size` bytes into the processor's memory and starts it. `out` may be null; else it gets a pointer to
-// the image's table of effects, which belongs to this object: the next image, or the end of the object, frees it. Fails as
-// start_image does.
+// Copies an effects image of `size` bytes into the processor's memory and starts it. If `out` is not null it gets a pointer to
+// the image's table of effects. The table belongs to this object, which frees it when the next image is started, even if that
+// fails, and at its own end. Fails as start_image does; `out` then stays as it was.
 // @retail 0x37e496
 HRESULT c_effects::load_image(void *in, dword size, void **out)
 {
@@ -189,7 +192,7 @@ HRESULT c_effects::load_image(void *in, dword size, void **out)
 
 // Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred they only go into the shared memory, and
 // `commit` brings them to the processor; without it they also go into the processor's own memory at once. Fails if there is no
-// such effect.
+// such effect. Whether the bytes lie in its state is not checked.
 // @retail 0x37e52f
 HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword size, dword flags)
 {
@@ -223,6 +226,7 @@ HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword 
 }
 
 // Reads `size` bytes of an effect's state from the processor's own memory, from `offset` on. Fails if there is no such effect.
+// Whether the bytes lie in its state is not checked.
 // @retail 0x37e5d8
 HRESULT c_effects::get_data(dword effect, dword offset, void *data, dword size)
 {

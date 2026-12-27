@@ -85,7 +85,8 @@ void c_signal_processor::write(dword offset, const void *data, dword size)
 
 // Gives the effects `size` bytes of memory of their own, behind the blocks of map_blocks. Memory that is large enough already
 // stays. The processor only sees whole pages of it: a rest is left out. Fails if there are too few reserved entries, or if there
-// is no memory; in the second case the old memory is also lost.
+// is no memory. In the second case the old memory is lost, and the new size is noted without memory behind it: a second call with
+// the same size then does nothing and returns 0.
 // @retail 0x383da1
 HRESULT c_signal_processor::allocate_scratch(dword size)
 {

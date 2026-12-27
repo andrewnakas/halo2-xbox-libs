@@ -13,7 +13,9 @@ CHECK_SIZE(u_control, 0x4);
 union u_switch { dword value; struct { dword on : 1; dword rest : 31; }; };   // a register with a switch in bit 0
 CHECK_SIZE(u_switch, 0x4);
 
-inline dword ring_samples() { return k_sample_ring_size / 4; }   // samples of two channels, two bytes each
+// How many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample. In processor.cpp the
+// same number comes from g_ring_sizes, as in the executable.
+inline dword ring_samples() { return k_sample_ring_size / 4; }
 
 // Returns the size of both output rings together, in bytes.
 __forceinline dword rings_size()
@@ -31,7 +33,8 @@ c_hardware::c_hardware(c_device_settings *in)
 	settings = SHARE(c_device_settings, in);
 }
 
-// Frees the signal processors and all shared memory.
+// Frees the signal processors and those shared blocks that belong to this object. The others belong to the shared heap, which
+// frees them when nobody holds it any more.
 // @retail 0x384744
 c_hardware::~c_hardware()
 {
@@ -66,8 +69,8 @@ c_hardware::~c_hardware()
 	RELEASE(heap);
 }
 
-// Sets up the whole audio processor and the output, and starts both. Fails if there is no memory or if the codec does not answer;
-// what was made so far then stays until the end of the object.
+// Sets up the whole audio processor and the output, and starts both. Fails if there is no memory or if the output cannot be
+// opened (c_output::open); what was made so far then stays until the end of the object.
 // @retail 0x384bab
 HRESULT c_hardware::open()
 {
@@ -90,8 +93,9 @@ HRESULT c_hardware::open()
 	return result;
 }
 
-// Allocates the 16 blocks that the processor shares. If enough is left at the end of a block's last page, the shared heap takes the
-// block over, to give away the rest; else the block stays with this object. Fails if there is no memory.
+// Allocates the 16 blocks that the processor shares. If enough is left at the end of a block's last page, the shared heap takes
+// the block over, to give away the rest; else the block stays with this object. Fails if there is no memory; the blocks that are
+// there then stay until the end of the object.
 // @retail 0x3848b6
 HRESULT c_hardware::allocate_shared_memory()
 {
@@ -101,7 +105,7 @@ HRESULT c_hardware::allocate_shared_memory()
 	blocks[_shared_scratch].alignment = PAGE_SIZE;
 	blocks[_shared_rings].size = rings_size();
 	blocks[_shared_rings].alignment = PAGE_SIZE;
-	blocks[_shared_mark].size = 4;
+	blocks[_shared_mark].size = sizeof(dword);
 	blocks[_shared_mark].alignment = PAGE_SIZE;
 	blocks[_shared_voices].size = k_voice_count * sizeof(s_voice_registers);
 	blocks[_shared_voices].alignment = 0x8000;
@@ -141,7 +145,8 @@ HRESULT c_hardware::allocate_shared_memory()
 		g_shared_memory[i].size = blocks[i].size;
 		result = shared_memory_allocate(&g_shared_memory[i], blocks[i].alignment, PAGE_READWRITE);
 		if (SUCCEEDED(result))
-			g_shared_memory[i].owned = !heap->add_region(g_shared_memory[i].address, (g_shared_memory[i].size + k_page_mask) / PAGE_SIZE * PAGE_SIZE, g_shared_memory[i].size);
+			g_shared_memory[i].owned = !heap->add_region(g_shared_memory[i].address,
+				(g_shared_memory[i].size + k_page_mask) / PAGE_SIZE * PAGE_SIZE, g_shared_memory[i].size);
 	}
 	return result;
 }
@@ -210,13 +215,14 @@ HRESULT c_hardware::init_voices()
 	APU_AT(0x202ac) = 0xfff;
 	APU(PAGE) = k_returns_page;
 	APU(PAGE_ADDRESS) = g_shared_memory[_shared_returns].physical;
-	APU(SPACE_MIXBINS) = (((g_space_mixbins[3].mixbin & 0x1f) << 8 | g_space_mixbins[2].mixbin & 0x1f) << 8 | g_space_mixbins[1].mixbin & 0x1f) << 8 | g_space_mixbins[0].mixbin & 0x1f;
+	APU(SPACE_MIXBINS) = (((g_space_mixbins[3].mixbin & k_mixbin_number_mask) << 8 | g_space_mixbins[2].mixbin & k_mixbin_number_mask) << 8
+		| g_space_mixbins[1].mixbin & k_mixbin_number_mask) << 8 | g_space_mixbins[0].mixbin & k_mixbin_number_mask;
 	return 0;
 }
 
 // Opens the output and gives both channels the rings that they will play; c_hardware::open starts them. The digital channel gets
-// the ring with the encoded stream if the console plays one, else both get the ring with the plain samples. Fails if the codec
-// does not answer or there is no memory.
+// the ring with the encoded stream if the console plays one, else both get the ring with the plain samples. Fails as
+// c_output::open does, or if there is no memory.
 // @retail 0x3843a4
 HRESULT c_hardware::init_output()
 {
@@ -249,7 +255,7 @@ HRESULT c_hardware::init_output()
 	return result;
 }
 
-// Starts both signal processors and gives them 10 milliseconds.
+// Starts both signal processors and gives them 10 milliseconds. Fails if there is no memory for their objects.
 // @retail 0x3846f5
 HRESULT c_hardware::start_signal_processors()
 {
@@ -261,6 +267,13 @@ HRESULT c_hardware::start_signal_processors()
 			KeStallExecutionProcessor(k_signal_processors_start_time);
 	}
 	return result;
+}
+
+// Sets the position of one of the four rings of the effects to its start.
+__forceinline void rewind_effects_ring(dword ring)
+{
+	dword start = APU_AT(APU_EFFECTS_RING_START + ring * APU_RING_REGISTERS);
+	APU_AT(APU_EFFECTS_RING_POSITION + ring * APU_RING_REGISTERS) = start;
 }
 
 // Sets up and starts the signal processor of the effects; the first time it also loads its program. Fails if there is no memory
@@ -298,7 +311,6 @@ HRESULT c_hardware::init_effects()
 		if (SUCCEEDED(result))
 			effects->load_default_image();
 	}
-	dword value;
 	u_control control;
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
 	// only these two bits are set, the others are whatever lies on the stack, in the executable as well
@@ -307,14 +319,10 @@ HRESULT c_hardware::init_effects()
 	APU_AT(0x3ff10) = control.value;
 	APU_AT(0x3ff14) = 0xff;
 	// every ring starts at its beginning
-	value = APU(EFFECTS_RING_START);
-	APU(EFFECTS_RING_POSITION) = value;
-	value = APU_AT(APU_EFFECTS_RING_START + APU_RING_REGISTERS);
-	APU_AT(APU_EFFECTS_RING_POSITION + APU_RING_REGISTERS) = value;
-	value = APU_AT(APU_EFFECTS_RING_START + 2 * APU_RING_REGISTERS);
-	APU_AT(APU_EFFECTS_RING_POSITION + 2 * APU_RING_REGISTERS) = value;
-	value = APU_AT(APU_EFFECTS_RING_START + 3 * APU_RING_REGISTERS);
-	APU_AT(APU_EFFECTS_RING_POSITION + 3 * APU_RING_REGISTERS) = value;
+	rewind_effects_ring(0);
+	rewind_effects_ring(1);
+	rewind_effects_ring(2);
+	rewind_effects_ring(3);
 	APU(EFFECTS_RESET) = k_signal_processor_runs;
 	return result;
 }
@@ -361,7 +369,7 @@ HRESULT c_hardware::init_encoder()
 		if ((g_speaker_configuration & k_speakers_kind) != k_speakers_surround && !(g_speaker_configuration & k_speakers_encoded))
 		{
 			dword *settings = encoder->get_settings();
-			settings[1] = 0;
+			settings[1] = 0;      // nothing here shows what these two are
 			settings[2] = 0;
 			settings[3] = (g_speaker_configuration & k_speakers_kind) != k_speakers_mono ? 2 : 1;   // the number of channels
 		}
@@ -452,11 +460,15 @@ void c_hardware::set_run_mode(dword mode)
 	APU(RUN) = value;
 }
 
-// Sets where in the output rings the processor starts.
+// Sets where in the output rings the processor starts. The nine registers before that are not explained by anything here; four of
+// them get the size of the ring with plain samples, or a number made from it.
 // @symbol ?size@?1??init_ring_registers@c_hardware@@QAEXXZ@4KA 0x385768
 // @retail 0x38467b
 void c_hardware::init_ring_registers()
 {
+	// The executable calculates this number at the first call and keeps it, so it is a static. Its address is also that of the statics
+	// in restart_signal_processors and sound_effect_set_parameters, but each of the three has a mark of its own that it was set: in a
+	// later call here the number is what the last of them has stored, which can also be the size of the reverb's parameters.
 	static dword size = ring_samples();
 	APU_AT(0x2008) = size;
 	APU_AT(0x200c) = 0;
@@ -471,10 +483,10 @@ void c_hardware::init_ring_registers()
 	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_REGISTERS) = k_sample_ring_size + k_encoded_ring_first;
 }
 
-// Lets the processor pass over the voices. Returns 1 if it was running; if not, it does nothing and returns 0. It waits until the
-// processor reports that it has done so, about 0.7 milliseconds at most, or all this time if there is no memory for reports yet;
-// the result does not show whether the report came. If `idle` is 0 the processor goes on with the voices, and the result means
-// nothing.
+// Stops the processing of the voices if `idle` is not 0, or lets it go on. Returns 1 if the processor was running and has been
+// asked to stop; if it was not running nothing happens and the result is 0. After asking it waits until the processor reports
+// that it has stopped, about 0.7 milliseconds at most, or all this time if there is no memory for reports yet; the result does
+// not show whether the report came. When the voices go on, the result means nothing.
 // @retail 0x384a36
 long c_hardware::set_idle(long idle)
 {

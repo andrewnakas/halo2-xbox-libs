@@ -1,6 +1,6 @@
-// The device, of which there is one: begin with c_device::open. At the end stand the public entries that make it. They hold the
-// library's lock while the device is made or shared; all later methods take the lock themselves and fail after the console has
-// begun to shut down.
+// The device, of which there is one: begin with c_device::open. Its methods take the library's lock themselves and fail after the
+// console has begun to shut down. At the end stand the public entries that make the device; they hold the lock while it is made
+// or shared.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -29,8 +29,8 @@ c_device::~c_device()
 	RELEASE(settings);
 }
 
-// Makes the settings, the processor, and four short buffers that play silence into all mix bins but the last, so that these always
-// run. Fails if one of them cannot be made.
+// Makes the settings, the processor, and four short buffers that play silence into all mix bins but the last, so that these
+// always run. Fails if one of them cannot be made; what was made so far stays with the device.
 // @retail 0x37d5f1
 HRESULT __stdcall c_device::open()
 {
@@ -76,8 +76,9 @@ HRESULT __stdcall c_device::open()
 	return result;
 }
 
-// Gives the only device; the first call makes it. A device whose open has failed is not freed, because its own reference is left:
-// the next call gives it out as it is.
+// Returns the only device in `out`; the first call makes it. If its open fails the device can stay all the same: its own
+// reference is given back only when all four buffers of silence are there. Then the next call gives out this device, which is not
+// complete, and returns 0.
 // @retail 0x37d72a
 HRESULT __stdcall sound_share_device(c_device **out)
 {
@@ -98,7 +99,7 @@ HRESULT __stdcall sound_share_device(c_device **out)
 	return result;
 }
 
-// Counts one more reference and returns how many there are. Returns E_FAIL after the shutdown.
+// Counts one more reference and returns how many there are, or E_FAIL after the shutdown.
 // @retail 0x37a14f
 dword __stdcall c_device::add_reference()
 {
@@ -164,8 +165,9 @@ HRESULT __stdcall c_device::get_speaker_configuration(dword *configuration)
 	return 0;
 }
 
-// Loads the title's effects. `map` tells which of them have a purpose for the library, null = none. On success `description` gets a
-// pointer to a table of the effects, see c_effects::load_image.
+// Loads the title's effects. `map` tells which of them have a purpose for the library, null = none. If `description` is not null
+// it gets a pointer to a table of the effects on success. The table belongs to the library: it is good until effects are loaded
+// again, even without success, or until the device is gone. Fails as c_effects::load_image does.
 // @retail 0x37a289
 HRESULT __stdcall c_device::load_effects_image(void *image, dword size, const s_effect_map *map, void **description)
 {
@@ -176,8 +178,9 @@ HRESULT __stdcall c_device::load_effects_image(void *image, dword size, const s_
 	return processor->load_effects_image(image, size, description);
 }
 
-// Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred they take effect only with commit_effect_data.
-// Fails if there is no such effect.
+// Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred the processor does not get them until
+// commit_effect_data, or until something else brings all such changes to it: commit_deferred_settings if the listener's reverb
+// has changed, or sound_effect_set_parameters for a reverb. Fails if there is no such effect.
 // @retail 0x37a2ed
 HRESULT __stdcall c_device::set_effect_data(dword effect, dword offset, const void *data, dword size, dword flags)
 {
@@ -197,7 +200,8 @@ HRESULT __stdcall c_device::get_effect_data(dword effect, dword offset, void *da
 	return processor->effects->get_data(effect, offset, data, size);
 }
 
-// Lets all parameters take effect that were set with k_effect_deferred.
+// Asks the effects processor to take over all parameters that were changed with k_effect_deferred. Waits until it has done what it
+// was asked before, but not for this. Does nothing if there are none.
 // @retail 0x37a3ae
 HRESULT __stdcall c_device::commit_effect_data()
 {
@@ -208,7 +212,7 @@ HRESULT __stdcall c_device::commit_effect_data()
 	return 0;
 }
 
-// Sets the headroom of a mix bin. The headroom goes from 0 to 7.
+// Sets the headroom of a mix bin, from 0 to 7; only the low three bits count. The code does not show the unit.
 // @retail 0x37a3fe
 HRESULT __stdcall c_device::set_mixbin_headroom(dword mixbin, dword headroom)
 {
@@ -230,7 +234,8 @@ HRESULT __stdcall c_device::start_group()
 	return processor->start_group();
 }
 
-// Handles the events of the voices: what the library may not do in an interrupt, such as giving memory back.
+// Handles the events of the voices: what the library may not do in an interrupt, such as giving packets and processor voices
+// back.
 // @retail 0x37a4aa
 void __stdcall c_device::run_events()
 {
@@ -240,9 +245,9 @@ void __stdcall c_device::run_events()
 	processor->run_events();
 }
 
-// Makes a buffer. If that fails `out` stays as it was. `outer` is not used.
+// Makes a buffer. If that fails `out` stays as it was. The last parameter is not used.
 // @retail 0x37d159
-HRESULT __stdcall c_device::create_buffer(const s_buffer_description *description, s_buffer **out, void *outer)
+HRESULT __stdcall c_device::create_buffer(const s_buffer_description *description, s_buffer **out, void *unused)
 {
 	c_library_lock lock;
 	if (g_sound_shut_down)
@@ -258,9 +263,9 @@ HRESULT __stdcall c_device::create_buffer(const s_buffer_description *descriptio
 	return result;
 }
 
-// Makes a stream. If that fails `out` stays as it was. `outer` is not used.
+// Makes a stream. If that fails `out` stays as it was. The last parameter is not used.
 // @retail 0x37d1f5
-HRESULT __stdcall c_device::create_stream(const s_stream_description *description, c_stream_interface **out, void *outer)
+HRESULT __stdcall c_device::create_stream(const s_stream_description *description, c_stream_interface **out, void *unused)
 {
 	c_library_lock lock;
 	if (g_sound_shut_down)
@@ -276,7 +281,10 @@ HRESULT __stdcall c_device::create_stream(const s_stream_description *descriptio
 	return result;
 }
 
-// Lets all 3-D and reverb values take effect that were set with k_ds3d_deferred, those of the listener and those of the voices.
+// Brings all 3-D and reverb values to the processor that were set with k_ds3d_deferred, those of the listener and those of the
+// voices. A voice that does not play is left out. It keeps the marks of its own changes until it starts, but those of the
+// listener are cleared here: when it starts again it is not calculated anew for a listener that has moved in the meantime, unless
+// its own position was set, too.
 // @retail 0x37cd15
 HRESULT __stdcall c_device::commit_deferred_settings()
 {
@@ -293,8 +301,8 @@ HRESULT __stdcall c_device::commit_deferred_settings()
 	return 0;
 }
 
-// Sets how many meters a unit of the title's space has. This value and the next four belong to the listener; with k_ds3d_deferred a
-// change waits for commit_deferred_settings.
+// Sets how many meters a unit of the title's space has. This value and the next four belong to the listener. With k_ds3d_deferred
+// in `deferred` the change is only marked; else it reaches the processor at once, with all others that are marked.
 // @retail 0x37d286
 HRESULT __stdcall c_device::set_distance_factor(float factor, dword deferred)
 {
@@ -371,9 +379,11 @@ HRESULT __stdcall c_device::set_position(float x, float y, float z, dword deferr
 	return 0;
 }
 
-// Public entry: gives the device; the first call makes it. Only `out` is used.
+// ---- the public entries: the title calls these three
+
+// Returns the device in `out`; the first call makes it. Fails as sound_share_device does. The other two parameters are not used.
 // @retail 0x37d797
-HRESULT __stdcall sound_create_device(void *reserved, s_device **out, void *outer)
+HRESULT __stdcall sound_create_device(void *unused, s_device **out, void *unused_2)
 {
 	c_library_lock lock;
 	c_device *device;
@@ -383,7 +393,8 @@ HRESULT __stdcall sound_create_device(void *reserved, s_device **out, void *oute
 	return result;
 }
 
-// Public entry: makes a buffer, and the device if there is none yet. The buffer holds the device.
+// Makes a buffer, and the device if there is none yet. The buffer holds a reference to the device. If one of them cannot be made
+// the function fails, and `out` stays as it was.
 // @retail 0x37d7de
 HRESULT __stdcall sound_create_buffer(const s_buffer_description *description, s_buffer **out)
 {
@@ -397,7 +408,8 @@ HRESULT __stdcall sound_create_buffer(const s_buffer_description *description, s
 	return result;
 }
 
-// Public entry: makes a stream, and the device if there is none yet. The stream holds the device.
+// Makes a stream, and the device if there is none yet. The stream holds a reference to the device. If one of them cannot be made
+// the function fails, and `out` stays as it was.
 // @retail 0x37d835
 HRESULT __stdcall sound_create_stream(const s_stream_description *description, c_stream_interface **out)
 {

@@ -1,5 +1,7 @@
-// The audio processor with its 256 voices: begin with c_processor::open and c_processor::take_voices. Its hardware is set up in
-// hardware.cpp.
+// The audio processor with its 256 voices. Begin with c_processor::open and c_processor::take_voices. Behind them: starting it
+// again after an error (restart_encoder, restart_signal_processors), the headroom of the mix bins, starting a group of voices
+// together (start_group), and the title's effects and reverb. Its interrupt and its timers stand in processor_events.cpp, and
+// hardware.cpp sets up the hardware.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -22,7 +24,8 @@ __forceinline bool take_ended_voice(c_processor *processor, c_hardware_voice **v
 
 extern dword g_encoder_restarts, g_signal_processor_restarts;
 
-inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }   // samples of two channels, two bytes each
+// How many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample.
+inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }
 
 extern KINTERRUPT g_processor_interrupt;
 
@@ -162,7 +165,7 @@ HRESULT c_processor::take_voices(c_hardware_voice *voice)
 	return result;
 }
 
-// Takes the processor voices back.
+// Takes all processor voices of a voice back: they are free for others again.
 // @retail 0x37e7c8
 void c_processor::return_voices(c_hardware_voice *voice)
 {
@@ -258,7 +261,7 @@ void c_processor::restart_signal_processors()
 	APU_AT(0x5ff10) = 1;
 	APU_AT(0x5ff14) = 0xffffffff;
 	APU(ENCODER_RESET) = k_signal_processor_runs;
-	static dword size = ring_samples();
+	static dword size = ring_samples();       // a static that shares its address with others, see c_hardware::init_ring_registers
 	APU_AT(0x2008) = size;
 	APU_AT(0x200c) = 0;
 	APU_AT(0x2020) = 0x600;
@@ -271,8 +274,8 @@ void c_processor::restart_signal_processors()
 }
 
 // Handles the end of a processor voice. If it is the one with the last channels of its voice, the voice leaves the list of those
-// that run and is reported. Ignores the end while the lists are being changed, and for voices that stay in their list
-// (k_format_stays).
+// that run. If it was stopped before, the stop is now complete; if not, its end is also reported to the deferred procedure.
+// Ignores the end while the lists are being changed, and for voices that stay in their list (k_format_stays).
 // @retail 0x37ea92
 void c_processor::voice_ended(dword number)
 {
@@ -290,7 +293,7 @@ HRESULT c_processor::set_headroom(dword headroom)
 {
 	c_irql_lock lock;
 	APU_WAIT(4);
-	APU(HEADROOM_32) = headroom & 7;
+	APU(HEADROOM_32) = headroom & k_headroom_mask;
 	return 0;
 }
 
@@ -300,11 +303,12 @@ HRESULT c_processor::update_headroom(dword mixbin)
 {
 	c_irql_lock lock;
 	APU_WAIT(4);
-	(&APU(MIXBIN_HEADROOM))[mixbin] = settings->headroom[mixbin] & 7;
+	(&APU(MIXBIN_HEADROOM))[mixbin] = settings->headroom[mixbin] & k_headroom_mask;
 	return 0;
 }
 
-// Counts a voice among those that will start together. Fails if they would be more than 29 processor voices.
+// Counts a voice among those that will start together. Fails if they would be more than k_group_limit processor voices; the voice
+// is then not counted.
 // @retail 0x37ed0f
 HRESULT c_processor::join_group(c_hardware_voice *voice)
 {
@@ -320,7 +324,7 @@ HRESULT c_processor::join_group(c_hardware_voice *voice)
 	return result;
 }
 
-// Counts a voice no longer among those that will start together.
+// Counts a voice no longer among those that will start together. Does not check whether join_group had taken it.
 // @retail 0x37ed36
 void c_processor::leave_group(c_hardware_voice *voice)
 {
@@ -328,7 +332,9 @@ void c_processor::leave_group(c_hardware_voice *voice)
 }
 
 // Starts all voices that wait for each other, at the same sample. Those that have another reason for a pause go on waiting for
-// that. Fails if there is no memory for the list of their numbers.
+// that. Fails if there is no memory for the list of their numbers; then all go on waiting. The list has places for the voices
+// that join_group has counted. One that it has refused waits, too, and is started here as well: its numbers go behind the end of
+// the list, as in the executable.
 // @retail 0x37ed47
 HRESULT c_processor::start_group()
 {
@@ -336,7 +342,7 @@ HRESULT c_processor::start_group()
 	dword value = 0;
 	if (group_count)
 	{
-		word *numbers = (word *)sound_allocate(data_tag, group_count * 2, 1);
+		word *numbers = (word *)sound_allocate(data_tag, group_count * sizeof(word), 1);
 		result = HRESULT_FROM_POINTER(numbers);
 		if (SUCCEEDED(result))
 		{
@@ -357,7 +363,7 @@ HRESULT c_processor::start_group()
 				}
 			}
 			group_count = 0;
-			wait_for_room(count + 3);
+			wait_for_room(count + k_group_extra_writes);
 			APU(VOICE) = numbers[0];
 			APU(VOICE_LOCK) = 1;
 			for (i = 0; i < count; i++)
@@ -388,8 +394,8 @@ HRESULT c_processor::load_effects_image(void *image, dword size, void **descript
 	return result;
 }
 
-// Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. If the effect's state cannot
-// be read nothing happens.
+// Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. That also brings all other
+// changes to the processor that were made with k_effect_deferred. If the effect's state cannot be read nothing happens.
 // @retail 0x37ee86
 void c_processor::update_reverb()
 {
