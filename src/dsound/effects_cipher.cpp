@@ -1,6 +1,5 @@
-// The cipher of the effects images: begin with decrypt_image_part. Each byte is mixed with a secret key, with a start vector (8
-// bytes that differ from part to part, so that equal parts look different), and with a stream of random numbers that begins at
-// the key.
+// The cipher of the effects images: begin with decrypt_image_part. Each byte is mixed with a secret key, with a start vector (bytes
+// that differ from part to part, so that equal parts look different), and with a stream of random numbers that begins at the key.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -21,13 +20,13 @@ void __stdcall key_stream_next(qword seed, void *out, dword size)
 		memcpy(out, &g_key_stream, size);
 }
 
-// Makes the 8 bytes of the key that all effects images are encrypted with.
+// Makes the key that all effects images are encrypted with, k_cipher_key_size bytes.
 // @retail 0x383ef2
 void __stdcall make_image_key(void *key)
 {
 	key_stream_next(0x7fa49bca49de12ba, 0, 0);
 	for (long i = 80; i != 0; i--)
-		key_stream_next(0, key, 8);
+		key_stream_next(0, key, k_cipher_key_size);
 }
 
 // Decrypts a part of an effects image of `size` bytes. The start vector comes from `vector`. With `own_vector` it comes from the
@@ -36,13 +35,13 @@ void __stdcall make_image_key(void *key)
 // @retail 0x383f1f
 long __stdcall decrypt_image_part(void *vector, byte *in, dword size, byte *out, long own_vector)
 {
-	byte key[8];
-	byte state[8];
+	byte key[k_cipher_key_size];
+	byte state[k_cipher_vector_size];
 	dword i;
 	make_image_key(key);
 	if (own_vector)
 	{
-		for (i = 0; i < 8; i++)
+		for (i = 0; i < k_cipher_vector_size; i++)
 			state[i] = in[i] ^ key[i];
 		if (vector)
 			*(qword *)vector = *(qword *)state;
@@ -56,14 +55,14 @@ long __stdcall decrypt_image_part(void *vector, byte *in, dword size, byte *out,
 	key_stream_next(*(qword *)key, 0, 0);
 	if (own_vector)
 	{
-		in += 8;
-		size -= 8;
+		in += k_cipher_vector_size;
+		size -= k_cipher_vector_size;
 	}
 	for (i = 0; i < size; i++)
 	{
 		byte random;
-		byte value = in[i] - state[i & 7] * key[i & 7];
-		byte k = key[i & 7];
+		byte value = in[i] - state[i % k_cipher_vector_size] * key[i % k_cipher_key_size];
+		byte k = key[i % k_cipher_key_size];
 		key_stream_next(0, &random, 1);
 		out[i] = k ^ random ^ value;
 	}

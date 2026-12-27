@@ -3,7 +3,8 @@
 #pragma once
 
 // A register by its name, or by its number if nothing shows what it does: APU(VOICE_PITCH), APU_AT(0x1104).
-#define APU_AT(offset) (*(volatile dword *)(0xfe800000 + (offset)))
+#define APU_BASE 0xfe800000
+#define APU_AT(offset) (*(volatile dword *)(APU_BASE + (offset)))
 #define APU(name) APU_AT(APU_##name)
 
 // ---- interrupts, and the front end: the part that carries out what is written to the voice registers below. When it meets a command
@@ -33,7 +34,7 @@
 
 // ---- the tables in memory
 
-#define APU_RUN                     0x2000    // RUN_ bits
+#define APU_RUN                     0x2000    // k_run_on, k_run_on_2 and k_run_low_bits
 #define APU_VOICES_ADDRESS          0x202c
 #define APU_PAGES_ADDRESS           0x2030    // page table of the voices
 #define APU_PIECES_ADDRESS          0x2034    // the pieces of the streams
@@ -70,7 +71,8 @@
 #define k_queue_size                  0x80
 #define APU_ASK_NOTIFICATION        0x20104   // the processor writes notification 0 when it comes to this
 #define APU_VOICES_ON               0x2010c   // 0 = the lists of voices are passed over
-#define APU_VOICE_PLACE             0x20120   // behind which voice, or at the head of which list, the next voice comes
+#define APU_VOICE_PLACE             0x20120   // behind which voice the next voice comes: its number, or PLACE_AT_HEAD
+#define PLACE_AT_HEAD(list)         (((list) + 1) << 16 & 0x30000 | k_voice_number_none)     // of a list, a LIST_ number
 #define APU_VOICE_START             0x20124   // this one and the next three take the number of a voice in the low half
 #define APU_VOICE_STOP              0x20128
 #define APU_VOICE_RELEASE           0x2012c
@@ -81,6 +83,7 @@
 #define k_piece_slot_mask             0x3f      // and the bits that choose one of the 64
 #define APU_MIXBIN_HEADROOM         0x20200   // 32 registers
 #define APU_HEADROOM_32             0x20280
+#define k_headroom_mask               7         // the bits that count in these 33
 #define APU_SPACE_MIXBINS           0x202c0   // the four mix bins of voices in space, a byte each
 #define APU_VOICE                   0x202f8   // the voice that the registers below stand for
 #define APU_VOICE_LOCK              0x202fc   // 1 = the processor leaves the voice alone while its registers are changed
@@ -135,9 +138,10 @@
 
 // ---- the codec, which turns samples into sound, and its bus master, which reads them from memory for it (AC'97)
 
-#define CODEC(offset) (*(dword *)(0xfec00000 + (offset)))
-#define CODEC_WORD(offset) (*(word *)(0xfec00000 + (offset)))
-#define CODEC_BYTE(offset) (*(byte *)(0xfec00000 + (offset)))
+#define k_codec_base 0xfec00000
+#define CODEC(offset) (*(dword *)(k_codec_base + (offset)))
+#define CODEC_WORD(offset) (*(word *)(k_codec_base + (offset)))
+#define CODEC_BYTE(offset) (*(byte *)(k_codec_base + (offset)))
 
 #define k_codec_global_control        0x12c
 #define k_codec_global_status         0x130
@@ -151,7 +155,8 @@
 #define k_global_status_ready         0x100     // the codec answers
 #define k_global_status_interrupts    0x51      // those of the two channels, and bit 0
 
-// a channel; its registers begin at 0x100 + g_channel_registers[index]
+// a channel; its registers begin at k_codec_channels + g_channel_registers[index]
+#define k_codec_channels              0x100
 #define k_channel_blocks              0x0       // physical address of the list of blocks
 #define k_channel_current             0x4       // number of the block that is played
 #define k_channel_last                0x5       // number of the last valid block
@@ -167,9 +172,9 @@
 
 // a register of the channel `index`
 extern const dword g_channel_registers[2];
-#define CHANNEL_BYTE(offset) CODEC_BYTE(0x100 + g_channel_registers[index] + (offset))
-#define CHANNEL_WORD(offset) CODEC_WORD(0x100 + g_channel_registers[index] + (offset))
-#define CHANNEL_DWORD(offset) CODEC(0x100 + g_channel_registers[index] + (offset))
+#define CHANNEL_BYTE(offset) CODEC_BYTE(k_codec_channels + g_channel_registers[index] + (offset))
+#define CHANNEL_WORD(offset) CODEC_WORD(k_codec_channels + g_channel_registers[index] + (offset))
+#define CHANNEL_DWORD(offset) CODEC(k_codec_channels + g_channel_registers[index] + (offset))
 
 // registers of the codec itself: their numbers divided by two
 #define k_codec_master_volume         0x01      // 0 = full volume

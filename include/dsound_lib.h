@@ -56,7 +56,7 @@ void *__cdecl operator new(unsigned int size);
 inline void __cdecl operator delete(void *block) { sound_free(block); }
 
 #define OBJECT_NEW void *operator new(unsigned int size) { return sound_allocate(object_tag, size, 1); }   // in a class whose `new` is inline
-#define HRESULT_FROM_POINTER(p) ((p) ? 0 : E_OUTOFMEMORY)
+#define HRESULT_FROM_POINTER(p) ((p) ? 0 : E_OUTOFMEMORY)          // of memory that was just allocated
 
 // Worded for the compiler: the references to the library's statistics are set by start-up code in the executable. That happens when
 // an object with a constructor stands in front of them, even if the constructor comes to nothing. The text is made up.
@@ -76,6 +76,7 @@ struct s_list
 };
 CHECK_SIZE(s_list, 0x8);
 
+// Puts an entry in front of another one. In front of the list itself is its end.
 inline void list_insert_before(s_list *list, s_list *entry)
 {
 	entry->next = list;
@@ -84,6 +85,8 @@ inline void list_insert_before(s_list *list, s_list *entry)
 	entry->next->prev = entry;
 }
 
+// Puts an entry at the end of a list. The same as list_insert_before, but for the order in which the pointers are stored: the
+// executable has both.
 inline void list_insert_tail(s_list *list, s_list *entry)
 {
 	entry->next = list;
@@ -92,6 +95,7 @@ inline void list_insert_tail(s_list *list, s_list *entry)
 	entry->prev->next = entry;
 }
 
+// Puts an entry at the head of a list, or behind another entry.
 inline void list_insert_head(s_list *list, s_list *entry)
 {
 	entry->next = list->next;
@@ -100,7 +104,7 @@ inline void list_insert_head(s_list *list, s_list *entry)
 	entry->prev->next = entry;
 }
 
-#define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))
+#define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))   // an empty list, or an entry that stands in none
 s_list *__stdcall list_unlink(s_list *entry);
 void __stdcall list_move_to_tail(s_list *list, s_list *entry);
 s_list *__stdcall list_move_first(s_list *to, s_list *from);
@@ -110,7 +114,8 @@ s_list *__stdcall list_move_first(s_list *to, s_list *from);
 extern RTL_CRITICAL_SECTION g_sound_lock;
 
 // Set when the console shuts down or restarts. From then on the methods of the device, of buffers and of streams that take the
-// lock do nothing: they return E_FAIL, also those that otherwise return a number of references.
+// lock do nothing. Those that return a value return E_FAIL, also in place of a number of references; c_device::run_events returns
+// none, so its caller does not notice.
 extern dword g_sound_shut_down;
 
 long sound_take_lock();
@@ -124,8 +129,6 @@ public:
 	~c_library_lock() { if (locked) RtlLeaveCriticalSection(&g_sound_lock); }
 };
 CHECK_SIZE(c_library_lock, 0x4);
-
-#define DISPATCH_LEVEL 2                      // the interrupt level of deferred procedures
 
 #define k_dpc_object 0x13                       // KDPC::Type once the object has been initialized; the library spoils it at the end
 
@@ -207,6 +210,15 @@ CHECK_SIZE(c_fpu_state, 0x1);
 #define k_highest_pitch         8191
 #define k_processor_rate        48000           // samples of each channel a second
 
+// fractions of 24 bits, the numbers of the signal processors: from -1 to just below 1
+#define k_fraction_24_one       8388608.0       // what 1 would be: 2^23
+#define k_fraction_24_largest   0x7fffff
+#define k_fraction_24_lowest    0x800000        // -1
+#define k_fraction_24_mask      0xffffff
+
+// Returns the value, or the nearer end if it lies outside of the range from `low` to `high`.
+inline long limit(long value, long low, long high) { return value < low ? low : value > high ? high : value; }
+
 long __stdcall float_to_long(float value);
 long __stdcall factor_to_volume(float factor);
 long __stdcall factor_to_pitch(float factor);
@@ -232,11 +244,12 @@ public:
 };
 CHECK_SIZE(c_object, 0x8);
 
+// Both leave a null pointer alone and set any other to null afterwards.
 #define FREE(p) if (p) { sound_free(p); (p) = 0; }
 #define RELEASE(p) if (p) { (p)->release(); (p) = 0; }
 
 c_object *__stdcall object_add_reference(c_object *object);
-#define SHARE(type, p) ((type *)object_add_reference(p))
+#define SHARE(type, p) ((type *)object_add_reference(p))            // the same pointer, with one more reference
 
 #include "dsound_parameters.h"
 #include "dsound_hardware.h"

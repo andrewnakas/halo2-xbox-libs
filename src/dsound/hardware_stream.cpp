@@ -74,8 +74,8 @@ HRESULT c_hardware_stream::open()
 
 // Puts a packet of the title into the list of those that wait and fills the parts, which also starts the stream; while the title
 // holds the stream back (_pause_before_start) the packet only waits. The caller must have seen k_stream_takes_packets, because this
-// function does not check whether there is room. Fails if too few processor voices are free; the packet's status is then
-// E_PENDING all the same.
+// function does not check whether there is room. Fails if too few processor voices are free; the stream then does not take the
+// packet, but the packet's status is E_PENDING all the same.
 // @retail 0x37ffa6
 HRESULT c_hardware_stream::add_packet(const void *in)
 {
@@ -156,8 +156,9 @@ dword c_hardware_stream::turn_parts()
 	return result;
 }
 
-// Fills a part with the packets that wait and lets the processor play it. True if anything was added, false if the part is not
-// empty or no packet waits. With k_voice_packet_per_part or k_voice_packets_at_once a part gets only one packet.
+// Fills a part with the packets that wait and lets the processor play it. True if anything was added. False if the part is not
+// empty, if no packet waits, or if the next piece would not hold one whole block of samples. With k_voice_packet_per_part or
+// k_voice_packets_at_once a part gets samples of one packet only.
 // @retail 0x37fa09
 long c_hardware_stream::fill_part(dword number)
 {
@@ -176,9 +177,10 @@ long c_hardware_stream::fill_part(dword number)
 	return added;
 }
 
-// Cuts a packet into pieces, each without a gap between its physical pages, and adds them to a part, as many as fit. Returns how
-// many bytes were added. A packet that does not fit goes on waiting, and `position` says where it goes on; the packet belongs to
-// the part that takes its last piece.
+// Cuts what is left of a packet into pieces, each without a gap between its physical pages, and adds them to a part, as many as
+// fit. Returns how many bytes were added. A packet that does not fit goes on waiting, and `position` says where it goes on; the
+// packet belongs to the part that takes its last piece. A piece only takes whole blocks of samples. So the size of a packet must
+// be a multiple of a block: a smaller rest never fits, and the packet waits until the stream is flushed.
 // @retail 0x37f618
 dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 {
@@ -205,7 +207,7 @@ dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
-			write_piece((number + voices[i] * 2) * k_pieces_per_part + to->count, address, piece_bits, samples);
+			write_piece((number + voices[i] * k_parts_per_voice) * k_pieces_per_part + to->count, address, piece_bits, samples);
 			address += step;
 		}
 		written += length;
@@ -219,11 +221,11 @@ dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 	return written;
 }
 
-// Writes the register of a part for one processor voice: the number of the part's first piece, shifted left by 8, and how many
+// Writes the register of a part for one processor voice: the number of the part's first piece from bit 8 on, and below it how many
 // pieces are filled.
 __forceinline void write_part(dword voice, dword number, dword count)
 {
-	dword value = (number + voice * 2) << 12 & 0xffff00 | count;
+	dword value = (number + voice * k_parts_per_voice) * k_pieces_per_part << 8 & 0xffff00 | count;
 	APU(VOICE) = voice;
 	if (!number)
 		APU(VOICE_PART_0) = value;
@@ -295,8 +297,8 @@ void c_hardware_stream::finish_packets(s_list *list, dword status)
 	}
 }
 
-// Gives a packet back to the title: unlocks its memory and reports all its bytes as done. `status` only counts if the packet has
-// none yet.
+// Gives a packet back to the title: unlocks its memory and reports all its bytes as done, also if it was not played. `status`
+// only counts if the packet has none yet.
 // @retail 0x37f850
 void c_hardware_stream::return_packet(s_stream_packet *packet, dword status)
 {
@@ -316,8 +318,8 @@ void c_hardware_stream::return_finished()
 	finish_packets(&finished, E_PENDING);
 }
 
-// Reports to the title that a packet was taken: 0 bytes are done, and its status is E_PENDING. Leaves out what the title does not
-// want.
+// Sets the two numbers with which the title follows a packet, as far as it wants them: 0 bytes are done, and the status is
+// E_PENDING. At this time it is not certain yet that the stream can take the packet.
 // @retail 0x37f38a
 void __stdcall sound_packet_begin(const s_packet *packet)
 {
@@ -392,11 +394,12 @@ HRESULT c_hardware_stream::end_after_packets()
 	return result;
 }
 
-// Stops the stream and gives all packets back with the status E_ABORT. At a raised interrupt level events do the last steps
-// later: giving back the packets, and the processor voices with k_voice_takes_late. With `keep` the title can still see that the
-// release has ended. Does nothing to a stream without processor voices.
+// Stops the stream and gives its packets back. Those that wait or stand in a part get the status E_ABORT; those that were played
+// before keep theirs. At a raised interrupt level events do the last steps later: giving back the packets, and the processor
+// voices with k_voice_takes_late. With `keep_release_flags` the title can still see that the release has ended; else that is
+// cleared, and it is all that happens to a stream without processor voices.
 // @retail 0x37fbfe
-void c_hardware_stream::flush(dword keep)
+void c_hardware_stream::flush(dword keep_release_flags)
 {
 	byte irql = current_irql();
 	c_irql_level level;
@@ -429,7 +432,7 @@ void c_hardware_stream::flush(dword keep)
 		else
 			start_timer(_stream_return_packets, 0, 0);
 	}
-	if (!keep)
+	if (!keep_release_flags)
 		flags &= (word)~(k_state_ends_after_release | k_state_release_ended);
 }
 
@@ -441,17 +444,17 @@ void c_hardware_stream::flush_if_stopped()
 		flush(0);
 }
 
-// Stops the stream, at once or by the release of its envelopes; `how` holds FLUSH_ bits. The packets come back later: by an
-// event, or with k_flush_after_release when the release is over. Always returns 0.
+// Stops the stream, at once or by the release of its envelopes; `flush_flags` holds FLUSH_ bits. The packets come back later: by
+// an event, or with k_flush_after_release when the release is over. Always returns 0.
 // @retail 0x37f51f
-HRESULT c_hardware_stream::stop(dword how)
+HRESULT c_hardware_stream::stop(dword flush_flags)
 {
 	c_irql_lock lock;
 	if ((flags & k_state_plays) == k_state_plays)
 	{
-		if (how & (k_flush_by_release | k_flush_after_release))
+		if (flush_flags & (k_flush_by_release | k_flush_after_release))
 		{
-			if (how & k_flush_after_release)
+			if (flush_flags & k_flush_after_release)
 				flags |= k_state_ends_after_release;
 			else
 				flags &= ~k_state_ends_after_release;
@@ -459,19 +462,20 @@ HRESULT c_hardware_stream::stop(dword how)
 		}
 		else
 			stop_voice(0);
-		if (!(how & k_flush_after_release))
+		if (!(flush_flags & k_flush_after_release))
 			start_timer(_stream_flush, 0, 0);
 	}
 	return 0;
 }
 
-// Stops the stream at a time, or at once if the time is 0 or has passed; `how` holds FLUSH_ bits.
+// Stops the stream at a time, or at once if the time is 0 or has passed; `flush_flags` holds FLUSH_ bits. The time is a system
+// time in units of 100 ns; a negative one counts from now.
 // @retail 0x37f9d0
-HRESULT c_hardware_stream::stop_at(qword time, dword how)
+HRESULT c_hardware_stream::stop_at(qword time, dword flush_flags)
 {
 	HRESULT result = 0;
-	if (!time || !start_timer(_stream_stop, time, how))
-		result = stop(how);
+	if (!time || !start_timer(_stream_stop, time, flush_flags))
+		result = stop(flush_flags);
 	return result;
 }
 
@@ -506,7 +510,7 @@ HRESULT c_hardware_stream::pause(dword mode)
 	return E_FAIL;
 }
 
-// Tells what the stream does at the moment, as STREAM_ bits.
+// Tells what the stream does at the moment, as STREAM_ bits. Always returns 0.
 // @retail 0x37f591
 HRESULT c_hardware_stream::get_status(dword *status)
 {

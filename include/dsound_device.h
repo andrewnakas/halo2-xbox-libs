@@ -40,6 +40,9 @@ public:
 	HRESULT __stdcall set_doppler_factor(float factor, dword deferred);
 	HRESULT __stdcall set_rolloff_factor(float factor, dword deferred);
 	HRESULT __stdcall set_reverb(const s_voice_reverb_values *reverb, dword deferred);
+
+protected:
+	void mark_3d_change(dword bits, dword deferred);
 };
 CHECK_SIZE(c_voice, 0x1c);
 
@@ -59,13 +62,15 @@ CHECK_SIZE(c_voice, 0x1c);
 
 // sound_buffer_stop_at
 #define k_stop_by_release       1               // begins the release of the envelopes; the buffer stops when that is over
-#define k_stop_leave_loop       2               // and plays what is behind the loop in the meantime
+#define k_stop_leave_loop       2               // with k_stop_by_release: plays what is behind the loop in the meantime
 
-// sound_stream_flush_at stops a stream at a time. Without flags it stops it at once, whatever the time, and gives the packets
-// back. With these flags it begins to stop at the time, or at once if the time is 0 or has passed.
-#define k_flush_later           1               // stops without a release; sound_run_events gives the packets back
-#define k_flush_by_release      2               // begins the release of the envelopes; sound_run_events gives the packets back after it
-#define k_flush_after_release   4               // the same, but the status shows k_stream_release_ended when the release is over
+// sound_stream_flush_at stops a stream and gives its packets back. Without flags it does both at once, whatever the time. With these
+// flags it begins to stop at the given time, or at once if the time is 0 or has passed; when the stream has stopped,
+// sound_run_events gives the packets back.
+#define k_flush_later           1               // stops without a release of the envelopes
+#define k_flush_by_release      2               // begins the release; the stream stops when that is over
+#define k_flush_after_release   4               // the same, but the stream itself looks for the end of the release, not the event that the
+                                              // other two start, and the status then shows k_stream_release_ended
 
 // sound_buffer_pause and sound_stream_pause. _pause_before_start is for streams only: the stream takes packets, but does not start
 // until _pause_over. If it plays already, _pause_before_start does the same as _pause_over.
@@ -86,12 +91,12 @@ enum e_pause { _pause_over, _pause_now, _pause_for_group, _pause_before_start };
 // what the title holds: pointers into the objects below
 struct s_device {};
 CHECK_SIZE(s_device, 0x1);
-HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword reserved, dword reserved_2, dword flags);
+HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword unused, dword unused_2, dword flags);
 HRESULT __stdcall sound_buffer_get_status(struct s_buffer *buffer, dword *status);
 HRESULT __stdcall sound_buffer_set_data(struct s_buffer *buffer, void *data, dword size);
 struct s_buffer
 {
-	HRESULT play(dword reserved, dword reserved_2, dword flags) { return sound_buffer_play(this, reserved, reserved_2, flags); }
+	HRESULT play(dword unused, dword unused_2, dword flags) { return sound_buffer_play(this, unused, unused_2, flags); }
 	HRESULT get_status(dword *status) { return sound_buffer_get_status(this, status); }
 	HRESULT set_data(void *data, dword size) { return sound_buffer_set_data(this, data, size); }
 };
@@ -112,7 +117,7 @@ public:
 	virtual dword __stdcall release() = 0;
 	virtual HRESULT __stdcall get_info(s_stream_info *info) = 0;
 	virtual HRESULT __stdcall get_status(dword *status) = 0;
-	virtual HRESULT __stdcall add_packet(const void *packet, const void *output) = 0;
+	virtual HRESULT __stdcall add_packet(const void *packet, const void *unused) = 0;
 	virtual HRESULT __stdcall end_after_packets() = 0;
 	virtual HRESULT __stdcall flush() = 0;
 };
@@ -134,7 +139,7 @@ public:
 	virtual dword __stdcall add_reference();
 	virtual dword __stdcall release();
 	HRESULT __stdcall open(const s_buffer_description *description);
-	HRESULT __stdcall play(dword reserved, dword reserved_2, dword flags);
+	HRESULT __stdcall play(dword unused, dword unused_2, dword flags);
 	HRESULT __stdcall stop();
 	HRESULT __stdcall stop_at(qword time, dword flags);
 	HRESULT __stdcall pause(dword mode);
@@ -183,7 +188,7 @@ public:
 	virtual dword __stdcall release();
 	virtual HRESULT __stdcall get_info(s_stream_info *info);
 	virtual HRESULT __stdcall get_status(dword *status);
-	virtual HRESULT __stdcall add_packet(const void *packet, const void *output);
+	virtual HRESULT __stdcall add_packet(const void *packet, const void *unused);
 	virtual HRESULT __stdcall end_after_packets();
 	virtual HRESULT __stdcall flush();
 	HRESULT __stdcall open(const s_stream_description *description);
@@ -250,8 +255,8 @@ public:
 	HRESULT __stdcall start_group();
 	void __stdcall run_events();
 	HRESULT __stdcall commit_deferred_settings();
-	HRESULT __stdcall create_buffer(const s_buffer_description *description, s_buffer **out, void *outer);
-	HRESULT __stdcall create_stream(const s_stream_description *description, c_stream_interface **out, void *outer);
+	HRESULT __stdcall create_buffer(const s_buffer_description *description, s_buffer **out, void *unused);
+	HRESULT __stdcall create_stream(const s_stream_description *description, c_stream_interface **out, void *unused);
 	HRESULT __stdcall set_distance_factor(float factor, dword deferred);
 	HRESULT __stdcall set_doppler_factor(float factor, dword deferred);
 	HRESULT __stdcall set_rolloff_factor(float factor, dword deferred);

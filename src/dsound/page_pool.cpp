@@ -50,8 +50,8 @@ HRESULT c_page_pool::open(word count)
 	return result;
 }
 
-// Takes `count` pages out of the smallest free range that is large enough; `base` is the memory that they will show. Null if no
-// range is large enough.
+// Takes `count` pages out of the smallest free range that is large enough. `base` is the address of the memory that they will
+// show. Returns the range with one reference, or null if no free range is large enough.
 // @retail 0x380327
 s_pages *c_page_pool::take_range(dword base, word count)
 {
@@ -103,7 +103,8 @@ s_pages *c_page_pool::join(s_pages *range, s_pages *next)
 	return range;
 }
 
-// Locks memory in place and writes its physical pages into the page table of the voices, from entry `first` on.
+// Locks `count` pages of memory from the address `base` on, so that they stay in place, and writes their physical addresses into
+// the page table of the voices, from entry `first` on.
 // @retail 0x380419
 void __stdcall pages_show(dword first, dword base, dword count)
 {
@@ -129,9 +130,9 @@ void __stdcall pages_unlock(dword base, dword count)
 	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, 1);
 }
 
-// Lets the voices read `size` bytes of memory and returns the range that shows them. If there is a range already that begins at
-// the same page and has as many pages, it only gets one more reference. Null if no single free range is large enough, even if
-// enough pages are free in all.
+// Lets the voices read `size` bytes of memory and returns the range that shows them. The memory is locked in place until the last
+// `unmap` of the range. If there is a range already that begins at the same page and has as many pages, it only gets one more
+// reference. Null if no single free range is large enough, even if enough pages are free in all.
 // @retail 0x3806be
 s_pages *c_page_pool::map(void *data, dword size)
 {
@@ -160,7 +161,8 @@ done:
 	return found;
 }
 
-// Makes a range free again and joins it with its free neighbors.
+// Counts the pages of a range as free and joins the range with its free neighbors. The caller must have taken the last reference
+// away before.
 // @retail 0x38074d
 void c_page_pool::free_range(s_pages *range)
 {
@@ -182,7 +184,7 @@ void c_page_pool::free_range(s_pages *range)
 		largest = range;
 }
 
-// Takes back one `map` of a range; after the last one its pages are free again.
+// Takes back one `map` of a range. After the last one its pages are free again and the memory is unlocked.
 // @retail 0x38085d
 void c_page_pool::unmap(s_pages *range)
 {

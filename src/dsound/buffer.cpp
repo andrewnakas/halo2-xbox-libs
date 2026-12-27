@@ -1,10 +1,10 @@
-// The buffers of the title. Begin with c_buffer::open. Each method takes the library's lock and leaves the work to c_voice or to
-// the hardware side; only `lock` finds the place for new samples by itself. After the console has begun to shut down all but the
-// constructor and the destructor fail.
+// The buffers of the title. Begin with c_buffer::open. Each method takes the library's lock, but for a caller at a raised
+// interrupt level (see c_library_lock), and leaves the work to c_voice or to the hardware side; only `lock` finds the place for
+// new samples by itself. After the console has begun to shut down all but the constructor and the destructor return E_FAIL.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// Belongs to the device; open does the rest.
+// Takes a reference to the device; open does the rest.
 // @retail 0x37c1d7
 c_buffer::c_buffer(c_device *device) : c_voice(device)
 {
@@ -18,8 +18,8 @@ c_buffer::~c_buffer()
 	RELEASE(buffer_settings);
 }
 
-// Makes the settings and the hardware side from a description. Fails if there is no memory, or if too few processor voices are
-// free.
+// Makes the settings and the hardware side from a description. Fails if there is no memory, or if too few processor voices or
+// pages are free. What was made so far then stays until the buffer is given back.
 // @retail 0x37cf56
 HRESULT __stdcall c_buffer::open(const s_buffer_description *description)
 {
@@ -52,9 +52,9 @@ dword __stdcall c_buffer::release()
 	return c_voice::release();
 }
 
-// Stops the buffer and gives it other samples. Without `data` the buffer allocates memory of `size` bytes itself; with a size of
-// 0 it has no samples. Does nothing if both are as before. Fails if there is no memory, or if too few processor voices or pages
-// are free.
+// Stops the buffer and gives it other samples. If `data` is not null the samples are the title's, which must keep the memory as
+// long as the buffer uses it. Else the buffer allocates `size` bytes itself; with a size of 0 it has no samples. Does nothing if
+// both are as before. Fails if there is no memory, or if too few processor voices or pages are free.
 // @retail 0x37c937
 HRESULT __stdcall c_buffer::set_data(void *data, dword size)
 {
@@ -74,9 +74,11 @@ HRESULT __stdcall c_buffer::set_data(void *data, dword size)
 	return result;
 }
 
-// Starts to play; `flags` holds PLAY_ bits.
+// Plays the buffer; `flags` holds PLAY_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set.
+// Fails if too few processor voices or pages are free, or if the group with which it is to start is too large. The first two
+// parameters are not used.
 // @retail 0x37a7df
-HRESULT __stdcall c_buffer::play(dword reserved, dword reserved_2, dword flags)
+HRESULT __stdcall c_buffer::play(dword unused, dword unused_2, dword flags)
 {
 	c_library_lock lock;
 	if (g_sound_shut_down)
@@ -94,7 +96,8 @@ HRESULT __stdcall c_buffer::stop()
 	return hardware->stop(0);
 }
 
-// Stops at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed.
+// Stops at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed. The time is a system time in units
+// of 100 ns; a negative one counts from now.
 // @retail 0x37a87f
 HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
 {
@@ -104,7 +107,9 @@ HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
 	return hardware->stop_at(time, flags);
 }
 
-// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. A buffer that does not play stays as it is.
+// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for _pause_before_start, which is for streams only, and if
+// the group with which the buffer is to start is too large; in the second case it pauses all the same. For a buffer that does not
+// play it does nothing and returns `mode` itself.
 // @retail 0x37a8d8
 HRESULT __stdcall c_buffer::pause(dword mode)
 {
@@ -124,7 +129,8 @@ HRESULT __stdcall c_buffer::get_status(dword *status)
 	return hardware->get_status(status);
 }
 
-// Tells where the buffer plays, and from which place on the title may write new samples; both in bytes. Either pointer may be null.
+// Tells where the buffer plays, and from where on the title may write new samples; both in bytes. Either pointer may be null. If
+// the buffer does not play both are the place where it will go on.
 // @retail 0x37a97a
 HRESULT __stdcall c_buffer::get_play_position(dword *play, dword *write)
 {
@@ -145,9 +151,9 @@ HRESULT __stdcall c_buffer::set_play_position(dword position)
 }
 
 // Tells where to write `size` bytes from `offset` on. Behind its end the buffer goes on at its beginning, so that may be two
-// pieces; the second one is only given if the caller asks for it and its size. DSBLOCK_FROMWRITECURSOR takes the place from which
-// the title may write in place of `offset`, and DSBLOCK_ENTIREBUFFER the size of the buffer in place of `size`. Nothing is
-// locked: the buffer plays on.
+// pieces. The second one is only given if neither `second` nor `second_size` is null; it is null and 0 if one piece is enough.
+// DSBLOCK_FROMWRITECURSOR takes the place from which on the title may write, not `offset`, and DSBLOCK_ENTIREBUFFER takes the
+// size of the buffer, not `size`. Nothing is locked: the buffer plays on.
 // @retail 0x37a9cf
 HRESULT __stdcall c_buffer::lock(dword offset, dword size, void **first, dword *first_size, void **second, dword *second_size, dword flags)
 {
@@ -189,7 +195,7 @@ HRESULT __stdcall c_buffer::set_volume(long volume)
 	return c_voice::set_volume(volume);
 }
 
-// Sets how many samples of each channel are played in a second; 0 = as the format says.
+// Sets how many samples of each channel are played in a second; 0 = as many as the format says.
 // @retail 0x37c225
 HRESULT __stdcall c_buffer::set_rate(dword rate)
 {
@@ -199,7 +205,7 @@ HRESULT __stdcall c_buffer::set_rate(dword rate)
 	return c_voice::set_rate(rate);
 }
 
-// Sets the filter.
+// Sets the filter; null = send the old one again.
 // @retail 0x37b1e6
 HRESULT __stdcall c_buffer::set_filter(const s_filter *filter)
 {
@@ -219,7 +225,7 @@ HRESULT __stdcall c_buffer::set_headroom(dword headroom)
 	return c_voice::set_headroom(headroom);
 }
 
-// Sets the volumes in single mix bins.
+// Sets the volumes in single mix bins, in hundredths of a decibel.
 // @retail 0x37b282
 HRESULT __stdcall c_buffer::set_mixbin_volumes(const s_mixbins *volumes)
 {
@@ -229,7 +235,7 @@ HRESULT __stdcall c_buffer::set_mixbin_volumes(const s_mixbins *volumes)
 	return c_voice::set_mixbin_volumes(volumes);
 }
 
-// Sets the mix bins that the channels go to.
+// Sets the mix bins that the channels go to, with their volumes; null = the usual ones for this kind of buffer.
 // @retail 0x37c273
 HRESULT __stdcall c_buffer::set_mixbins(const s_mixbins *mixbins)
 {
@@ -249,8 +255,9 @@ HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 	return c_voice::get_levels(levels);
 }
 
-// Sets where the buffer is. This function and those below need a buffer with k_voice_3d. With k_ds3d_deferred the change waits for
-// c_device::commit_deferred_settings.
+// Sets where the buffer is, in units of the title's space. This function and those below need a buffer with k_voice_3d. With
+// k_ds3d_deferred in `deferred` the change is only marked: it takes effect with c_device::commit_deferred_settings, with the next
+// change of this buffer without that flag, or when the buffer starts.
 // @retail 0x37c3bf
 HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword deferred)
 {
@@ -260,7 +267,7 @@ HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword def
 	return c_voice::set_3d_position(x, y, z, deferred);
 }
 
-// Sets the volume outside of the cone.
+// Sets the volume outside of the cone, in hundredths of a decibel.
 // @retail 0x37c2c1
 HRESULT __stdcall c_buffer::set_cone_outside_volume(long volume, dword deferred)
 {
@@ -270,7 +277,7 @@ HRESULT __stdcall c_buffer::set_cone_outside_volume(long volume, dword deferred)
 	return c_voice::set_cone_outside_volume(volume, deferred);
 }
 
-// Sets the distance from which on the buffer gets no quieter.
+// Sets the maximum distance. From there on the buffer gets no quieter, or with k_voice_mute_far it is silent.
 // @retail 0x37c313
 HRESULT __stdcall c_buffer::set_max_distance(float distance, dword deferred)
 {
@@ -280,7 +287,7 @@ HRESULT __stdcall c_buffer::set_max_distance(float distance, dword deferred)
 	return c_voice::set_max_distance(distance, deferred);
 }
 
-// Sets the distance up to which the buffer is at its full volume.
+// Sets the minimum distance. Up to there the buffer is at its full volume.
 // @retail 0x37c369
 HRESULT __stdcall c_buffer::set_min_distance(float distance, dword deferred)
 {
@@ -290,7 +297,7 @@ HRESULT __stdcall c_buffer::set_min_distance(float distance, dword deferred)
 	return c_voice::set_min_distance(distance, deferred);
 }
 
-// Sets how strong the Doppler effect is.
+// Sets how strong the Doppler effect is for this buffer, 1 = as in nature. The listener's factor is multiplied with it.
 // @retail 0x37c426
 HRESULT __stdcall c_buffer::set_doppler_factor(float factor, dword deferred)
 {
@@ -300,7 +307,7 @@ HRESULT __stdcall c_buffer::set_doppler_factor(float factor, dword deferred)
 	return c_voice::set_doppler_factor(factor, deferred);
 }
 
-// Sets how fast the buffer gets quieter with the distance.
+// Sets how fast the buffer gets quieter with the distance. The listener's factor is multiplied with it.
 // @retail 0x37c47c
 HRESULT __stdcall c_buffer::set_rolloff_factor(float factor, dword deferred)
 {

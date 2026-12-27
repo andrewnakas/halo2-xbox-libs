@@ -63,7 +63,8 @@ class c_signal_processor                       // 0x28 bytes
 {
 public:
 	dword end;                    // 0x0, number of entries in the page table
-	dword reserved;               // 0x4, how many of them, at the end of the table, still show nothing
+	dword reserved;               // 0x4, how many of them, at the end of the table, are kept free for map_blocks and allocate_scratch.
+	                              // Those that allocate_scratch has filled still count
 	long kind;                    // 0x8, _signal_processor_encoder or _signal_processor_effects
 	s_shared_memory *page_table;  // 0xc
 	s_shared_memory *memory;      // 0x10
@@ -100,6 +101,9 @@ HRESULT __stdcall shared_memory_allocate(s_shared_memory *memory, dword alignmen
 long __stdcall codec_wait();
 long __stdcall codec_reset();
 long __stdcall codec_write(dword number, word value);
+
+#define k_cipher_key_size    8                  // bytes of the key of all effects images,
+#define k_cipher_vector_size 8                  // and of a start vector
 
 void __stdcall key_stream_next(qword seed, void *out, dword size);
 void __stdcall make_image_key(void *key);
@@ -273,6 +277,7 @@ CHECK_SIZE(s_pages, 0x14);
 #define k_parts_per_voice 2                     // see c_hardware_stream
 #define OTHER_PART(part) ((part) - 1 & 1)     // the number of the other one of the two
 #define k_pieces_per_part 16
+#define k_head_filters_per_voice 2              // places for them, see c_hardware_voice::update_head_filter
 struct s_piece { dword address; dword format; };        // a piece in _shared_pieces, as APU_PIECE_ADDRESS and APU_PIECE_FORMAT
 CHECK_SIZE(s_piece, 0x8);
 
@@ -400,7 +405,8 @@ inline dword take_bits(volatile dword *bits)
 // The processor's three lists of voices. _list_mixing has the buffers that read a mix bin, each behind the voices that play into it.
 enum e_list { _list_plain, _list_3d, _list_mixing, k_voice_list_count, _list_none = 0xff };
 #define k_processor_title_effects 1             // c_processor::flags: the title has loaded effects; nothing here reads this
-#define k_group_limit 29                        // processor voices that can start together: so many that all writes fit into the queue
+#define k_group_extra_writes 3                  // of start_group, besides one for each processor voice
+#define k_group_limit (k_queue_size / 4 - k_group_extra_writes)      // processor voices that can start together: all writes fit into the queue
 
 // The audio processor: its voices, which are given to buffers and streams, its interrupt, and the timers.
 // @symbol ??_7c_processor@@6Bc_object@@@ 0x417200
@@ -486,7 +492,7 @@ struct s_effects_layout
 {
 	dword count;
 	dword scratch_size;           // bytes that the effects need outside of the processor
-	s_effect_entry entries[1];    // `count` of them; behind them the image has a start vector of 8 bytes for each
+	s_effect_entry entries[1];    // `count` of them; behind them the image has a start vector (k_cipher_vector_size) for each
 };
 CHECK_SIZE(s_effects_layout, 0x28);
 
@@ -565,7 +571,7 @@ struct s_reverb_program           // 0x220 bytes
 	byte unknown_00[0x10];
 	dword flags;                  // 0x10
 	byte unknown_14[0xa8 - 0x14];
-	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8
+	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8: in bytes; c_reverb_converter::prepare turns `end` into samples
 	union
 	{
 		byte parameters[0x108];   // 0x118: all that follows
@@ -596,7 +602,7 @@ CHECK_SIZE(s_reverb_program, 0x220);
 #define k_reverb_parameters     0x118
 #define k_reverb_changed        4               // in `flags`: the effect takes over its parameters
 #define k_effect_deferred       1               // set_data: the change waits for c_effects::commit
-#define k_effect_unchanged      0x8000
+#define k_effect_unchanged      0x8000          // c_effects::changed: nothing waits for `commit`
 
 void __stdcall reverb_convert(const s_reverb *reverb, s_reverb_program *program);
 
@@ -608,7 +614,7 @@ public:
 	void round_times();
 	void fit_echoes();
 	void turn_into_bytes();
-	void set_echo_delays(float time);
+	void set_echo_delays(float spacing);
 	void set_reflections_volume(float factor);
 	void set_reflections_delay(float seconds);
 	void set_reverb_volume(float factor);
@@ -828,13 +834,14 @@ public:
 	void compute_volumes(dword *volumes);
 	void compute_pitch(dword *pitch);
 	void find_place(byte *list, c_hardware_voice **after);
+	void note_stop_or_end(long report);
 	void unlink(long report);
 	void end_now();
 	void update_head_filter(const s_voice_3d *voice, const s_voice_3d_result *result);
 	void apply_3d();
 	void release_note();
 	void check_stop();
-	HRESULT set_pause(dword how);
+	HRESULT set_pause(dword reasons);
 	dword play_position_bytes();
 	HRESULT take_voices();
 	void wait_for_stop();
@@ -874,12 +881,12 @@ public:
 	HRESULT pause(dword mode);
 	HRESULT get_status(dword *status);
 	HRESULT get_position(dword *play, dword *write);
-	HRESULT play(dword flags);
-	HRESULT stop(dword flags);
+	HRESULT play(dword play_flags);
+	HRESULT stop(dword stop_flags);
 	HRESULT set_position(dword position);
 	HRESULT open();
 	HRESULT data_changed();
-	HRESULT stop_at(qword time, dword flags);
+	HRESULT stop_at(qword time, dword stop_flags);
 	HRESULT release_data(long has_new_data);
 	virtual ~c_hardware_buffer();
 	virtual HRESULT set_format();
@@ -897,8 +904,8 @@ public:
 	void free_if_stopped();
 	void set_address(dword offset);
 	void unmap_data();
-	void play_range(dword flags);
-	void play_from(dword position, dword flags);
+	void play_range(dword play_flags);
+	void play_from(dword position, dword play_flags);
 };
 CHECK_SIZE(c_hardware_buffer, 0x158);
 
@@ -921,7 +928,7 @@ struct s_stream_packet            // 0x30 bytes
 {
 	s_list entry;                 // 0x0
 	s_packet packet;              // 0x8
-	dword position;               // 0x20: how many bytes have been cut into pieces already
+	dword position;               // 0x20: where the next part goes on, in bytes from the start. Only counts while the packet waits
 	dword status;                 // 0x24: E_PENDING until the packet is finished
 	dword unknown_28[2];
 };
@@ -960,14 +967,14 @@ public:
 	dword lookahead();
 	HRESULT open();
 	HRESULT get_status(dword *status);
-	HRESULT stop_at(qword time, dword flags);
+	HRESULT stop_at(qword time, dword flush_flags);
 	HRESULT end_after_packets();
-	void flush(dword keep);
+	void flush(dword keep_release_flags);
 	HRESULT add_packet(const void *packet);
 	HRESULT pause(dword mode);
 	virtual ~c_hardware_stream();
 	long has_packets();
-	HRESULT stop(dword flags);
+	HRESULT stop(dword flush_flags);
 	void end();
 	dword add_to_part(dword part, s_stream_packet *packet);
 	void play_part(dword part);

@@ -4,7 +4,7 @@
 #include "dsound_lib.h"
 
 // Calculates where the processor sees the samples that begin `offset` bytes behind the start of the data. What the effects return
-// lies in a page of its own.
+// lies in a page of its own; `offset` does not count there.
 // @retail 0x3824ee
 void c_hardware_buffer::set_address(dword offset)
 {
@@ -42,14 +42,14 @@ void c_hardware_buffer::unmap_data()
 }
 
 // Sets the range that is played and starts the voice: with k_play_looping the loop, else all from the first sample to the end. Only
-// k_play_from_start also sets the position to 0.
+// k_play_from_start also sets the position to 0. A buffer that plays already goes on in the new range.
 // @retail 0x3825a3
-void c_hardware_buffer::play_range(dword how)
+void c_hardware_buffer::play_range(dword play_flags)
 {
 	{
 		dword first, last;
 		c_irql_lock lock;
-		if (how & k_play_looping)
+		if (play_flags & k_play_looping)
 		{
 			// worded for the compiler: the two pointers keep the order of the loads
 			dword *control = &format_bits;
@@ -78,7 +78,7 @@ void c_hardware_buffer::play_range(dword how)
 			APU(VOICE_SAMPLES) = address + i * step;
 			APU(VOICE_LAST_SAMPLE) = last;
 			APU(VOICE_LOOP_START) = first;
-			if (how & k_play_from_start)
+			if (play_flags & k_play_from_start)
 				APU(VOICE_POSITION) = 0;
 			APU(VOICE_LOCK) = 0;
 		}
@@ -87,10 +87,10 @@ void c_hardware_buffer::play_range(dword how)
 	stop_timer(_buffer_free);
 }
 
-// Starts at a position, in bytes. The processor takes a position only for a voice that runs. So it first plays a silent loop of
-// 32 samples, and when that runs the function sets the range, the volumes and the position.
+// Starts at a position, in bytes. The processor takes a position only for a voice that runs. So it first plays the samples 0 to
+// 32 in a loop, silently, and when that runs the function sets the range, the volumes and the position.
 // @retail 0x3826e4
-void c_hardware_buffer::play_from(dword position, dword how)
+void c_hardware_buffer::play_from(dword position, dword play_flags)
 {
 	dword volumes[k_volume_values];
 	memset(volumes, 0xff, sizeof(volumes));
@@ -113,7 +113,7 @@ void c_hardware_buffer::play_from(dword position, dword how)
 	level.lower();
 	start();
 	while (g_processor_voices[voices[voice_count - 1]].state & k_voice_state_new) {}
-	play_range(how);
+	play_range(play_flags);
 	level.raise();
 	compute_volumes(volumes);
 	dword samples = bytes_to_samples(position);

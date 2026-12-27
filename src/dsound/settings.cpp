@@ -18,6 +18,9 @@ extern const s_voice_3d_values g_default_voice_3d;
 extern const s_voice_reverb_values g_default_voice_reverb;
 extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples
 
+// Where the center speaker stands in the mix bins of a voice in space, if the title wants one: behind the four other speakers.
+#define k_center_place 4
+
 struct s_guid { dword data[4]; };
 CHECK_SIZE(s_guid, 0x10);
 struct s_wave_format_extensible { s_wave_format format; s_guid kind; };
@@ -34,7 +37,8 @@ static dword __fastcall lowest_set_bit(dword mask)
 	__asm bsf eax, ecx
 }
 
-// Sets all to its first value and finds out which speakers the console plays for.
+// Sets all to its first value and finds out which speakers the console plays for: those that the title forces, if that is a valid
+// choice, else those of the console's settings.
 // @retail 0x37cc6a
 c_device_settings::c_device_settings()
 {
@@ -64,8 +68,8 @@ void c_device_settings::set_effect_map(const s_effect_map *map)
 		memset(&effect_map, -1, sizeof(effect_map));
 }
 
-// Takes over flags, format and mix bins, and sets all else to its first value. Fails if there is no memory for the values of a
-// voice in space.
+// Takes over flags, format and mix bins, and sets all else to its first value. A voice in space (k_voice_3d) gets its values and a
+// result of the 3-D sound; with k_voice_wants_result another voice gets such a result, too. Fails if there is no memory for these.
 // @retail 0x37cdca
 HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_format, const s_mixbins *in_mixbins)
 {
@@ -114,7 +118,7 @@ c_voice_settings::~c_voice_settings()
 	FREE(result_3d);
 }
 
-// Sets the volumes of some mix bins, in hundredths of a decibel.
+// Sets the volumes of some mix bins, in hundredths of a decibel. The numbers of the mix bins are not checked.
 // @retail 0x37a4db
 void c_voice_settings::set_mixbin_volumes(const s_mixbins *in)
 {
@@ -143,8 +147,8 @@ void c_voice_settings::fill_mixbins(dword mixbin)
 }
 
 // Sets the mix bins that the channels go to, with their volumes; without a list the usual ones for this kind of voice. If the
-// voice plays into a buffer that others can play into, the mix bin of that is added. Has to stand in front of set_format: the
-// compiler looks into it there, and the code of set_format comes out differently without that.
+// voice plays into a buffer that others can play into, the mix bin of that is added. Worded for the compiler: it has to stand in
+// front of set_format, whose code comes out differently if the compiler has not seen it.
 // @retail 0x37bc89
 void c_voice_settings::set_mixbins(const s_mixbins *in)
 {
@@ -167,7 +171,7 @@ void c_voice_settings::set_mixbins(const s_mixbins *in)
 		fill_mixbins(output->buffer_settings->input_mixbin);
 	if (flags & k_voice_3d)
 	{
-		if (mixbin_count >= 5 && mixbins[4] == _mixbin_front_center)
+		if (mixbin_count >= k_center_place + 1 && mixbins[k_center_place] == _mixbin_front_center)
 		{
 			if (!(voice_3d->flags & k_space_center_speaker))
 			{
@@ -211,7 +215,8 @@ long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
 }
 
 // Sets the buffer that the voice plays into, null for none. If others can play into it (k_voice_is_output), all channels go to the
-// mix bin that it reads, and the volume there is shared among them. With any other buffer the mix bins stay as they are.
+// mix bin that it reads, and the volume there is shared among them. With any other buffer, or none, the mix bins stay as they
+// are, but for one: that of the old buffer goes, if others could play into that.
 // @retail 0x37bd54
 void c_voice_settings::set_output(c_buffer *new_output)
 {
@@ -242,7 +247,7 @@ void c_voice_settings::set_output(c_buffer *new_output)
 	}
 }
 
-// Takes over the description of a buffer. Fails if there is no memory.
+// Takes over the description of a buffer, with memory for its samples if it says how many bytes. Fails if there is no memory.
 // @retail 0x37cef1
 HRESULT c_buffer_settings::open(const s_buffer_description *description)
 {
@@ -270,9 +275,9 @@ c_buffer_settings::~c_buffer_settings()
 	set_position_events(0, 0);
 }
 
-// Sets the samples of the buffer and plays all of them. The title's memory stays the title's, which must keep it as long as the
-// buffer uses it. Without `in` memory of `in_size` bytes is allocated; with a size of 0 there are no samples. Fails if there is
-// no memory.
+// Sets the samples of the buffer, and that all of them are played and looped; it does not start the buffer. If `in` is not null
+// the samples are the title's, which must keep the memory as long as the buffer uses it. Else memory of `in_size` bytes is
+// allocated; with a size of 0 there are no samples. Fails if there is no memory.
 // @retail 0x37c8ab
 HRESULT c_buffer_settings::set_data(void *in, dword in_size)
 {

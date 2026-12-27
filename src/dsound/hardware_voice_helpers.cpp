@@ -3,8 +3,8 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// True if the notification has been written. The processor does that, and c_hardware_voice::unlink for a voice that it takes out
-// itself.
+// True if the notification has been written. The processor does that. The one for the end is also written by
+// c_hardware_voice::unlink, when it takes out a voice that was not stopped before.
 // @retail 0x37f407
 long c_notifier::is_done(dword index)
 {

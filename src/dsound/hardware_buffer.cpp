@@ -88,8 +88,9 @@ void c_hardware_buffer::use_returns()
 	}
 }
 
-// Plays the buffer; `play_flags` holds PLAY_ bits. A buffer that reads a mix bin always loops. Fails if too few processor voices
-// or pages are free, or if the group with which it is to start is too large.
+// Plays the buffer; `play_flags` holds PLAY_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set.
+// A buffer that reads a mix bin always loops, and the other bits do not count for it. Fails if too few processor voices or pages
+// are free, or if the group with which the buffer is to start is too large.
 // @retail 0x382d22
 HRESULT c_hardware_buffer::play(dword play_flags)
 {
@@ -117,7 +118,8 @@ HRESULT c_hardware_buffer::play(dword play_flags)
 	return result;
 }
 
-// Stops the buffer, at once or by the release of its envelopes; `stop_flags` holds STOP_ bits.
+// Stops the buffer, at once or by the release of its envelopes; `stop_flags` holds STOP_ bits. Does nothing if it does not play.
+// Can fail only if the buffer is to leave its loop first; then it plays on.
 // @retail 0x382dd2
 HRESULT c_hardware_buffer::stop(dword stop_flags)
 {
@@ -144,7 +146,8 @@ HRESULT c_hardware_buffer::stop(dword stop_flags)
 	return result;
 }
 
-// Stops the buffer at a time, or at once if the time is 0 or has passed; `stop_flags` holds STOP_ bits.
+// Stops the buffer at a time, or at once if the time is 0 or has passed; `stop_flags` holds STOP_ bits. The time is a system time
+// in units of 100 ns; a negative one counts from now.
 // @retail 0x38303b
 HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
 {
@@ -154,8 +157,8 @@ HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
 	return result;
 }
 
-// Goes on at another place, `to` bytes from the beginning. Behind the end of a loop the buffer leaves the loop. A buffer that
-// does not play keeps the place for its next start.
+// Goes on at another place, `to` bytes from the beginning. Behind the end of a loop the buffer leaves the loop; if that fails, so
+// does the function. A buffer that does not play keeps the place for its next start.
 // @retail 0x382e62
 HRESULT c_hardware_buffer::set_position(dword to)
 {
@@ -188,9 +191,9 @@ HRESULT c_hardware_buffer::set_position(dword to)
 	return result;
 }
 
-// Tells where the buffer plays, and from which place on the title may write new samples; both in bytes, and either pointer may be
-// null. The second place lies ahead of the first by one frame, or by one block of the format if that is larger, and goes on at
-// the start of the loop or of the buffer. In a buffer that does not play both are where it will go on.
+// Tells where the buffer plays, and from where on the title may write new samples; both in bytes, and either pointer may be null.
+// The second place lies ahead of the first by one frame, or by one block of the format if that is larger, and goes on at the
+// start of the loop or of the buffer. In a buffer that does not play both are where it will go on. Always returns 0.
 // @retail 0x382918
 HRESULT c_hardware_buffer::get_position(dword *play, dword *write)
 {
@@ -245,7 +248,7 @@ HRESULT c_hardware_buffer::pause(dword mode)
 	return mode;
 }
 
-// Tells what the buffer does at the moment, as BUFFER_ bits.
+// Tells what the buffer does at the moment, as BUFFER_ bits. Always returns 0.
 // @retail 0x3828d6
 HRESULT c_hardware_buffer::get_status(dword *status)
 {
@@ -300,8 +303,10 @@ void c_hardware_buffer::check_positions()
 		get_position(&now, 0);
 		if (now > last_position || last_position > end)
 			pass_events(now, 1);
-		else if (now < last_position)     // the buffer has begun its loop again: first to the end, then from the start of the loop on
+		else if (now < last_position)
 		{
+			// The position went back. That counts as a new round of the loop, also when the title has set it: first to the end,
+			// then from the start of the loop on.
 			pass_events(end, 1);
 			next_event = 0;
 			pass_events(start, 0);
@@ -339,10 +344,10 @@ void c_hardware_buffer::signal_stop_events()
 {
 	for (dword i = settings->position_event_count; i > 0; i--)
 	{
-		s_position_event *next = &settings->position_events[i];
-		if (next[-1].position != k_dsbpn_offsetstop)
+		s_position_event *behind = &settings->position_events[i];   // worded for the compiler: the event is the one before this place
+		if (behind[-1].position != k_dsbpn_offsetstop)
 			break;
-		NtSetEvent((HANDLE)next[-1].event, 0);
+		NtSetEvent((HANDLE)behind[-1].event, 0);
 	}
 }
 

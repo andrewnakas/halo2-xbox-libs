@@ -5,7 +5,8 @@
 
 extern "C" double log10(double);
 
-// Converts to an integer and cuts the fraction off.
+// Converts a number to an integer by cutting its fraction off. The same function stands a second time in reverb.cpp, which says
+// why; both must stay equal.
 // @retail 0x379d4b
 long __stdcall float_to_long(float value)
 {
@@ -33,7 +34,7 @@ long __stdcall rate_to_pitch(dword rate)
 	return factor_to_pitch(rate * (1.0f / k_processor_rate));
 }
 
-// Turns a factor on the speed of playing into a pitch: 0 for 1, and 4096 more for each octave.
+// Turns a factor on the speed of playing, which must be above 0, into a pitch: 0 for 1, and 4096 more for each octave.
 // @retail 0x3801df
 long __stdcall factor_to_pitch(float factor)
 {

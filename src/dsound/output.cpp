@@ -7,8 +7,8 @@ extern c_output *g_output;
 extern KINTERRUPT g_output_interrupt;
 extern const dword g_channel_interrupts[2];   // the bits of the two channels in the interrupt status
 
-#define k_codec_poll_limit        1000   // how often the codec is asked at most,
-#define k_codec_poll_microseconds 20     // and how long the wait in between is: 20 milliseconds in all
+#define k_codec_poll_limit        1000   // how often the library waits for the codec at most,
+#define k_codec_poll_microseconds 20     // and how long each time: 20 milliseconds in all
 #define k_queue_buffer_size       0x2000 // of c_output_channel::buffer, in bytes
 
 #define FREE_CONTIGUOUS(p) if (p) { sound_contiguous_free(p); (p) = 0; }
@@ -34,7 +34,8 @@ c_output::~c_output()
 }
 
 // Takes the codec into use: interrupt, power, and full volume. With k_output_at_once the interrupt itself handles the blocks that
-// were played. Fails if the codec does not answer or the interrupt is taken.
+// were played. Fails with k_dserr_nodriver if the codec does not get ready, and with E_FAIL if it takes no command or if the
+// interrupt is taken.
 // @retail 0x38537f
 HRESULT c_output::open(dword in_flags)
 {
@@ -47,7 +48,7 @@ HRESULT c_output::open(dword in_flags)
 	if (SUCCEEDED(result))
 	{
 		for (dword i = 0; i < k_output_channel_count; i++)
-			CODEC_BYTE(0x100 + g_channel_registers[i] + k_channel_control) = k_channel_control_reset;
+			CODEC_BYTE(k_codec_channels + g_channel_registers[i] + k_channel_control) = k_channel_control_reset;
 		if (!(flags & k_output_at_once))
 			KeInitializeDpc(&dpc, output_dpc, this);
 		KIRQL irql;
@@ -108,7 +109,7 @@ HRESULT c_output::power_up()
 	return result;
 }
 
-// Waits up to 20 ms until the codec can take a command; false if it does not.
+// Waits until the codec can take a command; false if it still cannot after 20 milliseconds.
 // @retail 0x384c1f
 long __stdcall codec_wait()
 {
@@ -126,7 +127,7 @@ long __stdcall codec_wait()
 	return result;
 }
 
-// Takes the codec out of its reset and waits until it is ready; false if that takes more than 20 ms.
+// Takes the codec out of its reset and waits until it is ready; false if it is not after 20 milliseconds.
 // @retail 0x384c4c
 long __stdcall codec_reset()
 {
@@ -155,7 +156,8 @@ long __stdcall codec_reset()
 	return result;
 }
 
-// Writes a register of the codec by its number; false if the codec takes no command.
+// Writes a register of the codec; `number` is that of the register, a CODEC_ number. False if the codec takes no command, after
+// 20 milliseconds.
 // @retail 0x384cb0
 long __stdcall codec_write(dword number, word value)
 {
@@ -205,7 +207,7 @@ dword c_output::handle_interrupt()
 		{
 			if ((g_channel_interrupts[i] & status) && channels[i])
 			{
-				word state = CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + k_channel_status);
+				word state = CODEC_WORD(k_codec_channels + g_channel_registers[channels[i]->index] + k_channel_status);
 				if (state & k_channel_status_block_done)
 				{
 					result |= 1 << i;
@@ -214,7 +216,7 @@ dword c_output::handle_interrupt()
 					else
 						interrupts[i].seen++;
 				}
-				CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + k_channel_status) = state;
+				CODEC_WORD(k_codec_channels + g_channel_registers[channels[i]->index] + k_channel_status) = state;
 			}
 		}
 		if (!(flags & k_output_at_once) && (result & k_output_channel_mask))

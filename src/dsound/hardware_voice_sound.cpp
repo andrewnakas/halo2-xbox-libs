@@ -8,10 +8,9 @@
 
 extern const s_head_filter g_plain_head_filter;   // lets the sound through unchanged
 
-inline long limit(long value, long low, long high) { return value < low ? low : value > high ? high : value; }
-
-// Packs the numbers of the eight mix bins into two register values. The voice's own come first, as they stand in the settings,
-// also those that stand there twice. Each place that is left gets the lowest number that is not there yet.
+// Packs the numbers of the eight mix bins into two register values, five bits each. The voice's own come first, as they stand in
+// the settings, also those that stand there twice; each place that is left gets the lowest number that is not there yet. `bins`
+// gets six of them, three in each half. The last two go into the low ten bits of `more_bins`, whose other bits stay.
 // @retail 0x380ae6
 void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 {
@@ -29,14 +28,15 @@ void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 		if (i >= count)
 			used[count++] = mixbin;
 	}
+	// three numbers from bit 0 on, three from bit 16 on, and the last two from bit 0 on in the other value
 	*bins = 0;
 	for (i = 0; i < 3; i++)
-		*bins |= used[i] << i * 5;
+		*bins |= used[i] << i * k_mixbin_number_bits;
 	for (; i < 6; i++)
-		*bins |= used[i] << i * 5 + 1;
+		*bins |= used[i] << i * k_mixbin_number_bits + 1;
 	*more_bins &= ~k_format_last_mixbins;
 	for (; i < k_mixbins_per_voice; i++)
-		*more_bins |= used[i] << i * 5 - 30;
+		*more_bins |= used[i] << (i - 6) * k_mixbin_number_bits;
 }
 
 // Calculates the volumes in the eight mix bins as the registers take them, three values for each processor voice (see
@@ -133,8 +133,8 @@ void c_hardware_voice::compute_pitch(dword *pitch)
 	*pitch = value << 16;
 }
 
-// Sends mix bins and volumes to the processor. This function and the next five always return 0. As long as the voice has no
-// processor voices they send nothing; take_voices does it later.
+// Sends mix bins and volumes to the processor. This function and the next five always return 0. A voice without processor voices
+// only keeps its settings, and take_voices sends them later.
 // @retail 0x381c23
 HRESULT c_hardware_voice::update_mixbins()
 {
@@ -179,7 +179,8 @@ HRESULT c_hardware_voice::update_volumes()
 	return 0;
 }
 
-// Sends the pitch to the processor; of a buffer that mixes other voices, the pitch of all these.
+// Sends the pitch to the processor. For a buffer that reads a mix bin it sends the pitch of all voices that play into it, whether
+// the buffer has processor voices or not.
 // @retail 0x381d7c
 HRESULT c_hardware_voice::update_pitch()
 {
@@ -203,7 +204,8 @@ HRESULT c_hardware_voice::update_pitch()
 	return 0;
 }
 
-// Sets one of the two oscillators that move pitch, filter and volume. Any other index changes nothing.
+// Sets one of the two oscillators: number 0 moves pitch, filter and volume, number 1 only the pitch. With any other index the
+// settings stay as they are; they are sent to the processor all the same.
 // @retail 0x38144f
 HRESULT c_hardware_voice::set_oscillator(const s_oscillator *values)
 {
@@ -241,7 +243,8 @@ HRESULT c_hardware_voice::set_oscillator(const s_oscillator *values)
 	return 0;
 }
 
-// Sets one of the two envelopes. Any other index changes nothing.
+// Sets one of the two envelopes. The amounts `pitch` and `filter` only count for number 0. With any other index than 0 and 1 the
+// settings stay as they are; they are sent to the processor all the same.
 // @retail 0x38157e
 HRESULT c_hardware_voice::set_envelope(const s_envelope *values)
 {
@@ -354,7 +357,7 @@ void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice
 		sound_3d_head_filters(result->azimuth, result->elevation, HAS_REAR_SPEAKERS ? 1 : 0, filters);
 	else
 		filters[0] = filters[1] = &g_plain_head_filter;
-	dword number = voices[0] * 2 + filter_set;     // the place that is not in use
+	dword number = voices[0] * k_head_filters_per_voice + filter_set;     // the place that is not in use
 	filter_set = !filter_set;
 	APU_WAIT(19 * 4);
 	number &= 0xffff;
@@ -375,8 +378,9 @@ void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice
 	APU(VOICE_HEAD_FILTER) = number;
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices, and adds
-// what the 3-D sound has given. Fails if the voice has no processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices. What the
+// 3-D sound contributes to them stands in fields of its own, which are 0 if the voice has no result of the 3-D sound. Fails if
+// the voice has no processor voices.
 // @retail 0x3818e5
 HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 {
@@ -386,23 +390,23 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 	else
 	{
 		dword values[k_mixbins_per_voice];
-		dword a = g_processor_voices[voices[0]].volumes[0];
-		dword b = g_processor_voices[voices[0]].volumes[1];
-		dword c = g_processor_voices[voices[0]].volumes[2];
+		dword volumes_0 = g_processor_voices[voices[0]].volumes[0];
+		dword volumes_1 = g_processor_voices[voices[0]].volumes[1];
+		dword volumes_2 = g_processor_voices[voices[0]].volumes[2];
 		dword pitch = g_processor_voices[voices[0]].next_and_pitch;
 		dword i;
-		values[0] = a >> 4 & 0xfff;
-		values[1] = a >> 20;
-		values[2] = b >> 4 & 0xfff;
-		values[3] = b >> 20;
-		values[4] = c >> 4 & 0xfff;
-		values[5] = c >> 20;
-		values[6] = a & 0xf;
-		values[7] = a >> 16 & 0xf;
-		values[6] |= (b & 0xf) << 4;
-		values[7] |= (b & 0xf) << 4;          // the same bits again, not b >> 16, as in the executable
-		values[6] |= (c & 0xf) << 8;
-		values[7] |= (c >> 16 & 0xf) << 8;
+		values[0] = volumes_0 >> 4 & 0xfff;
+		values[1] = volumes_0 >> 20;
+		values[2] = volumes_1 >> 4 & 0xfff;
+		values[3] = volumes_1 >> 20;
+		values[4] = volumes_2 >> 4 & 0xfff;
+		values[5] = volumes_2 >> 20;
+		values[6] = volumes_0 & 0xf;
+		values[7] = volumes_0 >> 16 & 0xf;
+		values[6] |= (volumes_1 & 0xf) << 4;
+		values[7] |= (volumes_1 & 0xf) << 4;  // the same bits again, not volumes_1 >> 16, as in the executable
+		values[6] |= (volumes_2 & 0xf) << 8;
+		values[7] |= (volumes_2 >> 16 & 0xf) << 8;
 		for (dword k = 0; k < k_mixbins_per_voice; k++)
 			values[k] = values[k] * 100 >> 6;   // from 1/64 of a decibel to 1/100
 		levels->mixbin_count = settings->mixbin_count;

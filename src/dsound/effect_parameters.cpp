@@ -1,5 +1,5 @@
-// The parameters of effects, from natural units such as hertz and decibels: begin with sound_effect_set_parameters. The reverb's
-// own calculation stands in reverb.cpp.
+// The parameters of effects, from natural units such as hertz and decibels. Begin with sound_effect_set_parameters, which the
+// title calls; reverb_convert does the same for the listener's reverb. The reverb's own calculation stands in reverb.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
@@ -52,21 +52,23 @@ CHECK_SIZE(s_effect_result, 0x8);
 enum { filter_offset = 0x1c };   // where the coefficients stand in the state of an effect with filters, in bytes
 
 // Turns a value from -1 to 1 into a signed 24-bit fraction, the numbers of the signal processors. Values beyond that are clamped.
+// Between -1 and 0 the result is one below the usual one, because the executable only flips the bits of the amount: -0.5 gives
+// 0xbfffff, not 0xc00000.
 // @retail 0x379fc4
 static dword __stdcall to_fraction_24(double value)
 {
 	if (value >= 1.0)
-		return 0x7fffff;
+		return k_fraction_24_largest;
 	if (value <= -1.0)
-		return 0x800000;
+		return k_fraction_24_lowest;
 	if (value >= 0.0)
-		return (dword)(value * 8388608.0) & 0xffffff;
-	return 0xffffff - (dword)(value * -8388608.0);
+		return (dword)(value * k_fraction_24_one) & k_fraction_24_mask;
+	return k_fraction_24_mask - (dword)(value * -k_fraction_24_one);
 }
 
 // Calculates the five coefficients of a peaking filter, which raises or lowers one band of frequencies: `frequency` is its middle
-// in hertz, `gain` the change in decibels, and a larger `q` makes the band narrower. The effect takes the coefficients halved, as
-// 24-bit fractions.
+// in hertz, `gain` the change in decibels, and a larger `q`, which must not be 0, makes the band narrower. The effect takes the
+// coefficients halved, as 24-bit fractions.
 // @retail 0x37a032
 static void __stdcall compute_peaking_filter(float frequency, float q, float gain, dword *out)
 {
@@ -84,16 +86,16 @@ static void __stdcall compute_peaking_filter(float frequency, float q, float gai
 	out[4] = to_fraction_24(-((1.0 - low) * scale));
 }
 
-// Public entry: turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it.
-// `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device, no such
-// effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no such
-// effect, it returns 0 and leaves `out` as it was.
+// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it; the title calls
+// this directly. `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device,
+// no such effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no
+// such effect, it returns 0 and leaves `out` as it was.
 // @symbol ?reverb_parameter_bytes@?1??sound_effect_set_parameters@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
 // @retail 0x37ba6f
 HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_description *description, s_effect_result *out)
 {
 	HRESULT result = 0;
-	static dword reverb_parameter_bytes = parameters_size();
+	static dword reverb_parameter_bytes = parameters_size();     // shares its address with others, see c_hardware::init_ring_registers
 	union
 	{
 		dword filter[5];
@@ -147,8 +149,9 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 	return result;
 }
 
-// Calculates the parameters of the reverb effect from the listener's reverb. Also works in a deferred procedure.
-// The functions of the converter stand in another file: this one does not see their bodies.
+// Calculates the parameters of the reverb effect from the listener's reverb. `program` must hold the state of the effect, as for
+// c_reverb_converter::convert. Also works in a deferred procedure. The functions of the converter stand in another file: this one
+// does not see their bodies.
 // @retail 0x37b138
 void __stdcall reverb_convert(const s_reverb *reverb, s_reverb_program *program)
 {

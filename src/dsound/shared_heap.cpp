@@ -6,6 +6,7 @@
 extern dword g_heap_bytes, g_heap_used;
 
 enum { smallest_block = 0x50 };   // bytes; a smaller rest is not worth a block of its own
+enum { block_alignment = 8 };     // the size of a block is a multiple of so many bytes
 
 // Start-up code sets these two references, because an object with a constructor stands in front of them: see s_debug_setup.
 // @symbol _$E3 0x3808a8
@@ -79,7 +80,7 @@ void *c_shared_heap::allocate(dword size)
 {
 	s_heap_block *found = 0;
 	c_irql_lock lock;
-	size = (size + sizeof(s_heap_block) + 7) / 8 * 8;
+	size = (size + sizeof(s_heap_block) + block_alignment - 1) / block_alignment * block_alignment;
 	if (largest && largest->size >= size)
 	{
 		s_heap_block *block;
@@ -121,7 +122,8 @@ s_heap_block *c_shared_heap::join(s_heap_block *block, s_heap_block *next)
 	return block;
 }
 
-// Frees memory of `allocate` and joins the block with its free neighbors.
+// Frees memory of `allocate` and joins the block with its free neighbors. The block's reference to the heap goes, too; if it was
+// the last one the heap is destroyed.
 // @retail 0x3807c4
 void c_shared_heap::free(void *memory)
 {

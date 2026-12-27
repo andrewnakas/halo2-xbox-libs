@@ -1,5 +1,6 @@
 // Lists, and the library's memory. Begin with sound_allocate, which takes memory from the shared heap or from the kernel's pool.
-// What the hardware reads comes from sound_contiguous_allocate.
+// Hardware that needs memory without gaps between its physical pages gets it from sound_contiguous_allocate. Samples may lie
+// anywhere: the voices read them through a page table (page_pool.cpp).
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -51,7 +52,8 @@ void *__cdecl operator new(unsigned int size)
 	return sound_allocate(object_tag, size, 1);
 }
 
-// Allocates from the kernel's pool and counts the bytes; with `zero` the memory is filled with 0. Null if there is no memory.
+// Allocates `size` bytes from the kernel's pool and adds what the block really takes to g_pool_bytes. With `zero` the memory is
+// filled with 0. Null if there is no memory.
 // @retail 0x37d88c
 void *__stdcall sound_pool_allocate(dword tag, dword size, long zero)
 {
@@ -66,7 +68,7 @@ void *__stdcall sound_pool_allocate(dword tag, dword size, long zero)
 	return block;
 }
 
-// Frees memory of sound_pool_allocate.
+// Frees memory of sound_pool_allocate and takes it off g_pool_bytes. The block must not be null.
 // @retail 0x37d8d3
 void __stdcall sound_pool_free(void *block)
 {
@@ -74,8 +76,9 @@ void __stdcall sound_pool_free(void *block)
 	ExFreePool(block);
 }
 
-// Allocates memory without gaps between its physical pages, which the hardware can read, and counts the bytes; with `zero` it is
-// filled with 0. Null if there is none.
+// Allocates `size` bytes without gaps between the physical pages, for hardware that reads memory without a page table, and adds
+// what they really take to g_contiguous_bytes. The physical address is a multiple of `alignment`, in bytes, and `protection` is a
+// PAGE_ number of the kernel. With `zero` the memory is filled with 0. Null if there is none.
 // @retail 0x37d8eb
 void *__stdcall sound_contiguous_allocate(dword size, dword alignment, dword protection, long zero)
 {
@@ -90,7 +93,7 @@ void *__stdcall sound_contiguous_allocate(dword size, dword alignment, dword pro
 	return block;
 }
 
-// Frees memory of sound_contiguous_allocate.
+// Frees memory of sound_contiguous_allocate and takes it off g_contiguous_bytes. The block must not be null.
 // @retail 0x37d93a
 void __stdcall sound_contiguous_free(void *block)
 {
@@ -125,8 +128,8 @@ void *__stdcall sound_allocate(dword tag, dword size, long zero)
 	return block;
 }
 
-// Frees memory of sound_allocate. The mark in front of the block tells where it came from; with any other mark there nothing
-// happens.
+// Frees memory of sound_allocate, which must not be null. The mark in front of the block tells where it came from; with any other
+// mark there nothing happens.
 // @retail 0x37d9ba
 void __stdcall sound_free(void *block)
 {
