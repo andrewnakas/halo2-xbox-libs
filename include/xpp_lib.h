@@ -243,7 +243,7 @@ struct s_pool_need                // 0x10 bytes
 	byte isochronous_descriptors;
 	byte unknown_0f;
 
-	void allocate_409463();
+	void allocate_memory();
 };
 
 struct s_preallocation { void *type; dword count; };
@@ -261,10 +261,10 @@ struct c_needs                    // 0xb4 bytes
 	s_pool_need pool;             // 0xa4
 
 	c_needs(dword count, s_preallocation *types);
-	dword preallocated_count_408d4d(void *type);
-	long no_preallocation_408d84();
-	void add_need_408d90(s_need *need);
-	void sum_needs_408f92();
+	dword preallocated_count(void *type);
+	long no_preallocation();
+	void add_need(s_need *need);
+	void sum_needs();
 };
 
 // ---- the tree of hubs, devices and interfaces
@@ -309,35 +309,35 @@ struct c_node                     // 0x20 bytes
 	};
 
 	c_node();
-	c_node *get_parent_40b0d2();
-	c_node *get_child_40b0e9();
-	c_node *get_sibling_40b100();
-	void cancel_request_40b117(s_request *request);
-	void *get_extension_40b12a();
-	void *set_extension_40b12e(void *extension);
-	byte interface_number_40b13b();
-	void set_type_index_40b13f(byte value);
-	void *get_interface_descriptor_40b223();
-	void *find_endpoint_40b229(byte type, byte in, byte skip);
-	dword get_slot_40b29f();
-	long open_control_endpoint_40b2a3(s_request *request);
-	long close_control_endpoint_40b329(s_request *request);
-	c_node *find_child_40b395(byte port);
-	void add_child_40b3c6(c_node *child);
-	byte remove_child_40b40e(c_node *child);
-	void find_slot_40b46a(c_node **path, dword depth);
-	long send_request_40b4df(s_request *request);
-	void find_slot_behind_hub_40b5c9(c_node **path, dword depth);
-	void set_slot_40b60b();
-	void device_connected_40c295(byte port, byte value);
-	void hub_reset_done_40c4e1(long status, c_node *node);
-	void detach_done_40c4e6();
-	void device_removed_40c65d(byte port);
-	void reset_device_40c6d4();
-	void give_up_or_retry_40c719();
-	void port_disabled_40c7ad(long status, c_node *node);
-	void attach_done_40c8b2(long status);
-	void attach_driver_40ca3e(dword kind);
+	c_node *get_parent();
+	c_node *get_child();
+	c_node *get_sibling();
+	void cancel_request(s_request *request);
+	void *get_extension();
+	void *set_extension(void *extension);
+	byte interface_number();
+	void set_type_index(byte value);
+	void *get_interface_descriptor();
+	void *find_endpoint(byte type, byte in, byte skip);
+	dword get_slot();
+	long open_control_endpoint(s_request *request);
+	long close_control_endpoint(s_request *request);
+	c_node *find_child(byte port);
+	void add_child(c_node *child);
+	byte remove_child(c_node *child);
+	void find_slot(c_node **path, dword depth);
+	long send_request(s_request *request);
+	void find_slot_behind_hub(c_node **path, dword depth);
+	void set_slot();
+	void device_connected(byte port, byte value);
+	void hub_reset_done(long status, c_node *node);
+	void detach_done();
+	void device_removed(byte port);
+	void reset_device();
+	void give_up_or_retry();
+	void port_disabled(long status, c_node *node);
+	void attach_done(long status);
+	void attach_driver(dword kind);
 };
 
 #pragma pack(push, 1)
@@ -398,9 +398,9 @@ struct c_nodes                    // 0xe8 bytes: all nodes, and the state of the
 	c_node *nodes;                // 0xe0
 	dword active_hubs;
 
-	void allocate_4090db(dword node_count, dword field);
-	c_node *take_node_40aff0();
-	void free_node_40c263(c_node *node);
+	void allocate(dword node_count, dword field);
+	c_node *take_node();
+	void free_node(c_node *node);
 };
 
 // ---- the host controller
@@ -660,7 +660,7 @@ struct s_host_globals
 	byte unknown_30[0x10];
 	KINTERRUPT interrupts[1];     // 0x40
 };
-extern s_host_globals host_memory_55f000;
+extern s_host_globals g_host_memory;
 
 // ---- hubs
 
@@ -692,11 +692,11 @@ struct s_hub                      // 0x40 bytes
 	s_port_status status;         // 0x38
 	void *endpoint;               // 0x3c
 };
-extern KTIMER hub_timer_4841e0;
-extern s_hub *new_hub_484228;         // a hub that is not needed for long
-extern word hub_count_484230;          // number of hubs
-extern word hubs_used_484232;          // how many are used
-extern s_hub *hubs_484234;
+extern KTIMER g_hub_timer;
+extern s_hub *g_new_hub;         // a hub that is not needed for long
+extern word g_hub_count;          // number of hubs
+extern word g_hubs_used;          // how many are used
+extern s_hub *g_hubs;
 
 // ---- device drivers
 
@@ -925,7 +925,7 @@ struct s_unit_globals
 	byte block[0x3000];           // 0xc: the shared block
 	s_unit_slot *slots;           // 0x300c
 };
-extern s_unit_globals unit_globals_480fd8;
+extern s_unit_globals g_unit_globals;
 
 
 // ---- communicators (the headset at a controller)
@@ -950,8 +950,8 @@ struct s_packet_list
 	s_packet_entry *first;
 	s_packet_entry *last;
 
-	void append_41085a(s_packet_entry *entry);
-	s_packet_entry *take_first_410876();
+	void append(s_packet_entry *entry);
+	s_packet_entry *take_first();
 };
 
 class c_communicator;
@@ -1019,23 +1019,23 @@ public:
 	s_voice_stream *stream;       // 0x18
 
 	c_communicator() : node(0), packet_size(0), number(0), flags(0), references(0), callback(0), context(0), stream(0) {}
-	virtual dword __stdcall add_reference_41058f();
-	virtual dword __stdcall release_4112dc();
-	virtual long __stdcall get_info_4105ab(dword *info);
-	virtual long __stdcall get_status_410603(dword *status);
-	virtual long __stdcall queue_packet_410e77(const s_media_packet *in, const s_media_packet *out);
-	virtual long __stdcall do_nothing_4105fe();
-	virtual long __stdcall not_supported_4105f6();
-	long set_rate_410646(byte rate, KIRQL irql);
-	long set_option_410755(byte rate, KIRQL irql);
-	long open_stream_41088c(dword count, dword rate);
-	void fill_transfers_4109de();
-	void return_packets_410df6();
-	void begin_close_411173();
-	void close_4111ce();
+	virtual dword __stdcall add_reference();
+	virtual dword __stdcall release();
+	virtual long __stdcall get_info(dword *info);
+	virtual long __stdcall get_status(dword *status);
+	virtual long __stdcall queue_packet(const s_media_packet *in, const s_media_packet *out);
+	virtual long __stdcall do_nothing();
+	virtual long __stdcall not_supported();
+	long set_rate(byte rate, KIRQL irql);
+	long set_option(byte rate, KIRQL irql);
+	long open_stream(dword count, dword rate);
+	void fill_transfers();
+	void return_packets();
+	void begin_close();
+	void close();
 };
-extern c_communicator microphones_4842b0[4];     // from the headset
-extern c_communicator earphones_484320[4];     // to the headset
+extern c_communicator g_microphones[4];     // from the headset
+extern c_communicator g_earphones[4];     // to the headset
 
 // ---- filling a request
 
@@ -1074,117 +1074,117 @@ __forceinline dword whole_frame(dword frame, dword high)
 	return ((frame & 0x7fff) | high) + ((frame ^ high) & 0x8000);
 }
 
-extern c_nodes usb_nodes_484090;
+extern c_nodes g_usb_nodes;
 
-void *__stdcall allocate_at_start_40c1e9(dword size, dword tag);
-void __stdcall start_usb_408c57(dword count, s_preallocation *types);
-void __stdcall add_controller_408cd0(s_resources *resources, dword size);
-void __stdcall allocate_host_memory_40917e(s_pool_need *pool);
-void __stdcall find_controllers_40918a();
-long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resources);
-void __stdcall free_descriptor_40ebf0(s_transfer_descriptor *descriptor);
-void __fastcall link_endpoint_40ec0d(s_host *host, s_endpoint *endpoint);
-void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes);
-void __fastcall close_input_40a85e(s_input *input);
-dword __fastcall open_input_at_40abf2(s_input_type *type, dword port, s_input **input, s_polling *polling);
-void __fastcall wait_for_request_40a4f7(c_node *node, s_request *request, KEVENT *event);
-void __stdcall free_unit_409c2d(s_unit *unit);
+void *__stdcall usb_allocate_at_start(dword size, dword tag);
+void __stdcall usb_start(dword count, s_preallocation *types);
+void __stdcall usb_add_controller(s_resources *resources, dword size);
+void __stdcall ohci_allocate_memory(s_pool_need *pool);
+void __stdcall ohci_find_controllers();
+long __stdcall ohci_start(s_host *host, byte index, s_resources *resources);
+void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor);
+void __fastcall ohci_link_endpoint(s_host *host, s_endpoint *endpoint);
+void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes);
+void __fastcall input_close(s_input *input);
+dword __fastcall input_open_at(s_input_type *type, dword port, s_input **input, s_polling *polling);
+void __fastcall input_wait_for_request(c_node *node, s_request *request, KEVENT *event);
+void __stdcall memory_unit_free(s_unit *unit);
 
-void __fastcall send_unit_command_40d465(s_unit *unit);
-s_endpoint *__stdcall take_endpoint_40d73c();
-long __fastcall open_endpoint_40d74f(s_host *host, s_request *request);
-long __fastcall get_endpoint_state_40d8c3(s_host *host, s_request *request);
-long __fastcall set_endpoint_state_40d8e4(s_host *host, s_request *request);
-void __fastcall unlink_control_request_40d912(s_host *host, s_request *request);
-void __fastcall unlink_bulk_request_40d94b(s_host *host, s_request *request);
-void __fastcall unlink_interrupt_request_40d984(s_endpoint *endpoint, s_request *request);
-void __fastcall cancel_queued_requests_40d9b3(s_host *host, s_endpoint *endpoint);
-void __fastcall pause_endpoint_40da29(s_host *host, s_endpoint *endpoint);
-long __fastcall close_endpoint_40db58(s_host *host, s_request *request);
-long __fastcall flush_endpoint_40dbbf(s_host *host, s_request *request);
-void __fastcall unlink_endpoint_40ec4a(s_host *host, s_endpoint *endpoint);
-long __fastcall link_periodic_endpoint_40ed27(s_host *host, s_endpoint *endpoint);
-void __fastcall unlink_periodic_endpoint_40ef03(s_host *host, s_endpoint *endpoint);
-dword __fastcall current_frame_40f112(s_host *host);
-long __fastcall open_isochronous_40f878(s_host *host, s_request *request);
-long __fastcall close_isochronous_40fa25(s_host *host, s_request *request);
-long __fastcall attach_isochronous_buffer_40faf2(s_host *host, s_request *request);
-long __fastcall start_isochronous_40fc59(s_host *host, s_request *request);
-long __fastcall stop_isochronous_40fd78(s_host *host, s_request *request);
-long __fastcall transfer_410422(s_host *host, s_request *request);
-void __stdcall root_port_removed_40c79a(s_host *host, byte port);
-void __stdcall root_port_connected_40c46a(s_host *host, byte port);
-void hub_active_40c45c();
-void hub_idle_40c463();
-void __stdcall clear_connect_change_40dd7a(c_node *node);
-void __stdcall set_hub_active_40ddd7(s_hub *hub, dword active);
-void __stdcall start_hub_timer_40de7e(dword step);
-void __stdcall handle_port_changes_40dee1(c_node *node);
-void __stdcall close_hub_control_40e179(s_request *request, void *node);
-void __stdcall close_hub_40e19b(c_node *node);
-void __stdcall ask_next_port_40e55b(c_node *node);
-void __stdcall port_change_cleared_40e62e(s_request *request, void *node);
-void __fastcall root_hub_changed_40eb31(s_host *host);
-dword __fastcall reverse_bits_40ec9a(dword count, dword value);
-void __fastcall link_interval_40ecb0(s_host *host, dword address, byte index);
-void __fastcall follow_sound_clock_40f136(s_host *host);
-void __fastcall request_done_40f249(s_host *host, s_endpoint *endpoint, s_request *request);
-void __fastcall descriptor_done_40f2c5(s_host *host, s_endpoint *endpoint);
-void __fastcall transfer_failed_40f2f7(s_host *host, s_transfer_descriptor *descriptor);
-void __fastcall transfer_done_40f3eb(s_host *host, s_transfer_descriptor *descriptor);
-byte __fastcall finish_cancelled_40f497(s_host *host, dword frame);
-void __fastcall cancel_running_40f599(s_host *host, s_endpoint *endpoint);
-byte __fastcall finish_flushed_40f5ef(s_host *host, dword frame);
-byte __fastcall finish_closed_40f676(s_host *host, dword frame);
-void *__stdcall take_isochronous_block_40f866();
-s_transfer_descriptor *__stdcall take_descriptor_40fec2(byte index);
-byte __stdcall take_control_descriptors_40fee2(word count);
-byte __stdcall take_bulk_descriptors_40ff01(word count);
-dword __fastcall count_descriptors_40ff20(s_request *request, s_endpoint *endpoint);
-dword __fastcall next_page_piece_40ff52(byte **buffer, dword *left, dword *count);
-void __fastcall start_request_40ff8c(s_host *host, s_endpoint *endpoint, s_request *request);
-void __fastcall free_isochronous_40fa69(s_host *host, s_request *request);
-void __fastcall isochronous_done_40fdd2(s_host *host, s_isochronous_descriptor *descriptor);
-void __fastcall start_interrupt_requests_41028a(s_host *host, s_endpoint *endpoint);
-void __fastcall start_bulk_requests_4102dd(s_host *host);
-void __fastcall start_control_requests_41032a(s_host *host);
-long __stdcall dispatch_request_40dc12(s_host *host, s_request *request);
-long __stdcall cancel_host_request_40daa1(s_host *host, s_request *request);
-void __stdcall finish_request_40b040(s_request *request);
-long __stdcall win32_error_40b149(long status);
-long __stdcall nt_status_40b1b7(long status);
-word __stdcall bus_time_40b054(word size, byte kind, byte low_speed);
-s_driver *__stdcall find_driver_40b09d(dword kind);
-s_input_type *__fastcall find_input_type_409800(byte id, byte *index);
-dword __fastcall send_feedback_40a8f2(s_input *input, s_feedback *feedback);
+void __fastcall memory_unit_send_command(s_unit *unit);
+s_endpoint *__stdcall ohci_take_endpoint();
+long __fastcall ohci_open_endpoint(s_host *host, s_request *request);
+long __fastcall ohci_get_endpoint_state(s_host *host, s_request *request);
+long __fastcall ohci_set_endpoint_state(s_host *host, s_request *request);
+void __fastcall ohci_unlink_control_request(s_host *host, s_request *request);
+void __fastcall ohci_unlink_bulk_request(s_host *host, s_request *request);
+void __fastcall ohci_unlink_interrupt_request(s_endpoint *endpoint, s_request *request);
+void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint);
+void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint);
+long __fastcall ohci_close_endpoint(s_host *host, s_request *request);
+long __fastcall ohci_flush_endpoint(s_host *host, s_request *request);
+void __fastcall ohci_unlink_endpoint(s_host *host, s_endpoint *endpoint);
+long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint);
+void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint);
+dword __fastcall ohci_current_frame(s_host *host);
+long __fastcall ohci_open_isochronous(s_host *host, s_request *request);
+long __fastcall ohci_close_isochronous(s_host *host, s_request *request);
+long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request);
+long __fastcall ohci_start_isochronous(s_host *host, s_request *request);
+long __fastcall ohci_stop_isochronous(s_host *host, s_request *request);
+long __fastcall ohci_transfer(s_host *host, s_request *request);
+void __stdcall usb_root_port_removed(s_host *host, byte port);
+void __stdcall usb_root_port_connected(s_host *host, byte port);
+void usb_hub_active();
+void usb_hub_idle();
+void __stdcall usb_hub_clear_connect_change(c_node *node);
+void __stdcall usb_hub_set_active(s_hub *hub, dword active);
+void __stdcall usb_hub_start_timer(dword step);
+void __stdcall usb_hub_handle_port_changes(c_node *node);
+void __stdcall usb_hub_close_control(s_request *request, void *node);
+void __stdcall usb_hub_close(c_node *node);
+void __stdcall usb_hub_ask_next_port(c_node *node);
+void __stdcall usb_hub_port_change_cleared(s_request *request, void *node);
+void __fastcall ohci_root_hub_changed(s_host *host);
+dword __fastcall ohci_reverse_bits(dword count, dword value);
+void __fastcall ohci_link_interval(s_host *host, dword address, byte index);
+void __fastcall ohci_follow_sound_clock(s_host *host);
+void __fastcall ohci_request_done(s_host *host, s_endpoint *endpoint, s_request *request);
+void __fastcall ohci_descriptor_done(s_host *host, s_endpoint *endpoint);
+void __fastcall ohci_transfer_failed(s_host *host, s_transfer_descriptor *descriptor);
+void __fastcall ohci_transfer_done(s_host *host, s_transfer_descriptor *descriptor);
+byte __fastcall ohci_finish_cancelled(s_host *host, dword frame);
+void __fastcall ohci_cancel_running(s_host *host, s_endpoint *endpoint);
+byte __fastcall ohci_finish_flushed(s_host *host, dword frame);
+byte __fastcall ohci_finish_closed(s_host *host, dword frame);
+void *__stdcall ohci_take_isochronous_block();
+s_transfer_descriptor *__stdcall ohci_take_descriptor(byte index);
+byte __stdcall ohci_take_control_descriptors(word count);
+byte __stdcall ohci_take_bulk_descriptors(word count);
+dword __fastcall ohci_count_descriptors(s_request *request, s_endpoint *endpoint);
+dword __fastcall ohci_next_page_piece(byte **buffer, dword *left, dword *count);
+void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request *request);
+void __fastcall ohci_free_isochronous(s_host *host, s_request *request);
+void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *descriptor);
+void __fastcall ohci_start_interrupt_requests(s_host *host, s_endpoint *endpoint);
+void __fastcall ohci_start_bulk_requests(s_host *host);
+void __fastcall ohci_start_control_requests(s_host *host);
+long __stdcall ohci_dispatch_request(s_host *host, s_request *request);
+long __stdcall ohci_cancel_request(s_host *host, s_request *request);
+void __stdcall usb_finish_request(s_request *request);
+long __stdcall usb_win32_error(long status);
+long __stdcall usb_nt_status(long status);
+word __stdcall usb_bus_time(word size, byte kind, byte low_speed);
+s_driver *__stdcall usb_find_driver(dword kind);
+s_input_type *__fastcall input_find_type(byte id, byte *index);
+dword __fastcall input_send_feedback(s_input *input, s_feedback *feedback);
 
-void __stdcall set_event_when_done_40a4e6(s_request *request, void *event);
-dword __stdcall swap_dword_40b656(dword value);
-void __stdcall start_next_partial_write_40b710();
-void __fastcall mark_corrupt_40b72c(s_transfer *transfer);
-long __stdcall is_power_of_two_40b753(dword value);
-byte __stdcall lowest_bit_40b76d(dword value);
-void __fastcall run_unit_command_40d70e(s_unit *unit);
-void __stdcall start_unit_request_40c178(DEVICE_OBJECT *device, IRP *irp);
+void __stdcall input_set_event_when_done(s_request *request, void *event);
+dword __stdcall memory_unit_swap_dword(dword value);
+void __stdcall memory_unit_start_next_partial_write();
+void __fastcall memory_unit_mark_corrupt(s_transfer *transfer);
+long __stdcall memory_unit_is_power_of_two(dword value);
+byte __stdcall memory_unit_lowest_bit(dword value);
+void __fastcall memory_unit_run_command(s_unit *unit);
+void __stdcall memory_unit_start_request(DEVICE_OBJECT *device, IRP *irp);
 
-byte __fastcall take_address_40c3f7(s_controller *controller);
-void __fastcall free_address_40c428(s_controller *controller, byte address);
-void __stdcall port_reset_done_40c37b(long status, void *node);
-void __stdcall detach_40c55c(c_node *node);
-void __stdcall enumerate_next_40c5ae(s_request *request, void *node);
-void __stdcall disable_port_40c7e0(s_request *request, void *node);
-void __stdcall set_hub_port_40e092(c_node *hub, byte port, c_node *node, byte enable);
-void __stdcall reset_root_port_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context);
-void __stdcall disable_root_port_40eae9(s_host *host, dword port);
-void __stdcall device_changed_409862(s_public_type *type, dword port, byte connected);
+byte __fastcall usb_take_address(s_controller *controller);
+void __fastcall usb_free_address(s_controller *controller, byte address);
+void __stdcall usb_port_reset_done(long status, void *node);
+void __stdcall usb_detach(c_node *node);
+void __stdcall usb_enumerate_next(s_request *request, void *node);
+void __stdcall usb_disable_port(s_request *request, void *node);
+void __stdcall usb_hub_set_port(c_node *hub, byte port, c_node *node, byte enable);
+void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context);
+void __stdcall ohci_disable_root_port(s_host *host, dword port);
+void __stdcall input_device_changed(s_public_type *type, dword port, byte connected);
 
-extern s_driver *drivers_begin_4086d4[];   // the drivers of the classes, collected by the linker
-extern s_driver *drivers_end_4086ec[];
-extern s_input_type *input_types_begin_4086c4[];
-extern s_input_type *input_types_end_4086cc[];
-extern word input_device_count_483fe8;          // number of input devices
-extern word input_devices_used_483fea;          // how many are used
-extern s_input_device *input_devices_483fec;
-extern s_input *free_inputs_483ff0;      // free ones
-extern KTIMER attach_timer_484040;
-extern byte more_hubs_4086f0;
+extern s_driver *g_drivers_begin[];   // the drivers of the classes, collected by the linker
+extern s_driver *g_drivers_end[];
+extern s_input_type *g_input_types_begin[];
+extern s_input_type *g_input_types_end[];
+extern word g_input_device_count;          // number of input devices
+extern word g_input_devices_used;          // how many are used
+extern s_input_device *g_input_devices;
+extern s_input *g_free_inputs;      // free ones
+extern KTIMER g_attach_timer;
+extern byte g_more_hubs;

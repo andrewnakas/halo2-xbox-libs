@@ -1,3 +1,23 @@
+# Game files, binaries and development kits never enter this repository.
+*.iso
+*.xiso
+*.xbe
+*.xex
+*.map
+*.exe
+*.dll
+*.lib
+*.obj
+*.pdb
+*.cab
+*.7z
+*.rar
+*.zip
+/sdk/
+/orig/
+
 build/
 **/w_*
 __pycache__/
+*.pyc
+/*.log

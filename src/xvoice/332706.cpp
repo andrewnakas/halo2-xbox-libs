@@ -218,8 +218,8 @@ HRESULT CXHVEngine::CheckDeviceChanges()
 {
 	last_microphones = microphones;
 	last_headphones = headphones;
-	microphones = get_devices_409884(&microphone_type_4088b0, 0, 0);
-	headphones = get_devices_409884(&earphone_type_4088bc, 0, 0);
+	microphones = input_get_devices(&g_microphone_type, 0, 0);
+	headphones = input_get_devices(&g_earphone_type, 0, 0);
 	DWORD microphones_gone = last_microphones & ~microphones;
 	DWORD headphones_gone = last_headphones & ~headphones;
 	for (DWORD i = 0; i < 4; i++)

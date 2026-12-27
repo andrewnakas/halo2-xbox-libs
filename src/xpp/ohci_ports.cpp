@@ -3,14 +3,14 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *, void *, void *);
-extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *, void *, void *);
-extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *);
-extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *);
-void __fastcall start_ports_4093b3(s_host *host);
-void __fastcall set_host_registers_409628(s_host *host);
-void __stdcall read_revision_409689(s_host *host);
-void __stdcall take_over_controller_409694(s_host *host);
+extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *, void *, void *);
+extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *, void *, void *);
+extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *);
+extern "C" void __stdcall ohci_shut_down(HAL_SHUTDOWN_REGISTRATION *);
+void __fastcall ohci_start_ports(s_host *host);
+void __fastcall ohci_set_registers(s_host *host);
+void __stdcall ohci_read_revision(s_host *host);
+void __stdcall ohci_take_over_controller(s_host *host);
 
 // how many bytes of a descriptor were transferred
 __forceinline long transferred(s_transfer_descriptor *descriptor)
@@ -37,7 +37,8 @@ __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 }
 
 // Also in 40dd2a.cpp: its body has to be visible here (it does not keep the pointer to the changes).
-void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes)
+// @retail 0x40ea0d
+void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 {
 	byte mask = 1;
 	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
@@ -47,22 +48,23 @@ void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes
 			if (changes->connected & mask)
 			{
 				if (mask & host->connected)
-					root_port_removed_40c79a(host, i + 1);
+					usb_root_port_removed(host, i + 1);
 				else
 					host->connected |= mask;
-				root_port_connected_40c46a(host, i + 1);
+				usb_root_port_connected(host, i + 1);
 			}
 			else if (mask & host->connected)
 			{
 				host->connected &= ~mask;
-				root_port_removed_40c79a(host, i + 1);
+				usb_root_port_removed(host, i + 1);
 			}
 		}
 	}
 }
 
 // Resets a port of the root hub; `done` is called when that is over, or after 100 ms.
-void __stdcall reset_root_port_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
+// @retail 0x40ea9c
+void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
 {
 	host->port_done = done;
 	host->port_context = context;
@@ -72,7 +74,8 @@ void __stdcall reset_root_port_40ea9c(s_host *host, dword port, void (__stdcall 
 	start_timer(&host->port_timer, -1000000, &host->port_dpc);
 }
 
-void __stdcall disable_root_port_40eae9(s_host *host, dword port)
+// @retail 0x40eae9
+void __stdcall ohci_disable_root_port(s_host *host, dword port)
 {
 	s_port_status status;
 	status.current = 1;
@@ -80,7 +83,8 @@ void __stdcall disable_root_port_40eae9(s_host *host, dword port)
 }
 
 // Timer: the reset of a port has not come to an end.
-extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *context, void *, void *)
+// @retail 0x40eb06
+extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void *, void *)
 {
 	s_host *host = (s_host *)context;
 	void (__stdcall *done)(long, void *) = host->port_done;
@@ -94,7 +98,8 @@ extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *context, voi
 }
 
 // The interrupt of the root hub: ends of resets, and devices put in or taken out.
-void __fastcall root_hub_changed_40eb31(s_host *host)
+// @retail 0x40eb31
+void __fastcall ohci_root_hub_changed(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
 	dword count = host->port_count;
@@ -129,5 +134,5 @@ void __fastcall root_hub_changed_40eb31(s_host *host)
 		mask <<= 1;
 		registers->root_port[i] = status.value;
 	}
-	report_port_changes_40ea0d(host, &changes);
+	ohci_report_port_changes(host, &changes);
 }

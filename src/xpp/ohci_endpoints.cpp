@@ -38,7 +38,8 @@ __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 }
 
 // Puts a control or bulk endpoint at the head of its list.
-void __fastcall link_endpoint_40ec0d(s_host *host, s_endpoint *endpoint)
+// @retail 0x40ec0d
+void __fastcall ohci_link_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	s_endpoint **list;
 	volatile dword *head;
@@ -62,7 +63,8 @@ void __fastcall link_endpoint_40ec0d(s_host *host, s_endpoint *endpoint)
 }
 
 // Takes a control or bulk endpoint out of its list.
-void __fastcall unlink_endpoint_40ec4a(s_host *host, s_endpoint *endpoint)
+// @retail 0x40ec4a
+void __fastcall ohci_unlink_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	s_endpoint **list;
 	volatile dword *head;
@@ -99,10 +101,11 @@ void __fastcall unlink_endpoint_40ec4a(s_host *host, s_endpoint *endpoint)
 }
 
 // Makes the lists of all longer intervals below `index` go on at `address`.
-void __fastcall link_interval_40ecb0(s_host *host, dword address, byte index)
+// @retail 0x40ecb0
+void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 {
 	if (index >= 32)
-		host->shared->periodic[reverse_bits_40ec9a(5, index - 32)] = address;
+		host->shared->periodic[ohci_reverse_bits(5, index - 32)] = address;
 	else
 	{
 		byte below = index * 2 + 1;
@@ -110,7 +113,7 @@ void __fastcall link_interval_40ecb0(s_host *host, dword address, byte index)
 		{
 			s_interval *interval = &host->intervals[below];
 			if (interval->first == 0)
-				link_interval_40ecb0(host, address, below);
+				ohci_link_interval(host, address, below);
 			else
 				interval->last->next_address = address;
 			below = index << 1;
@@ -121,7 +124,8 @@ void __fastcall link_interval_40ecb0(s_host *host, dword address, byte index)
 }
 
 // Gives an interrupt or isochronous endpoint its place in the tree of intervals, where the least bandwidth is used.
-long __fastcall link_periodic_endpoint_40ed27(s_host *host, s_endpoint *endpoint)
+// @retail 0x40ed27
+long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	byte index, last, end, i;
 	word best;
@@ -211,12 +215,13 @@ long __fastcall link_periodic_endpoint_40ed27(s_host *host, s_endpoint *endpoint
 		interval->first = endpoint;
 		endpoint->next_address = endpoint->next->address;
 	}
-	link_interval_40ecb0(host, endpoint->address, index);
+	ohci_link_interval(host, endpoint->address, index);
 	return 0;
 }
 
 // Takes an endpoint out of the tree of intervals and gives its bandwidth back.
-void __fastcall unlink_periodic_endpoint_40ef03(s_host *host, s_endpoint *endpoint)
+// @retail 0x40ef03
+void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	byte first, last;
 	s_endpoint *before = 0;
@@ -260,7 +265,7 @@ void __fastcall unlink_periodic_endpoint_40ef03(s_host *host, s_endpoint *endpoi
 	if (before == 0)
 	{
 		interval->first = entry->next;
-		link_interval_40ecb0(host, address, place);
+		ohci_link_interval(host, address, place);
 	}
 	else
 	{

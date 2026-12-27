@@ -3,16 +3,16 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern word earphones_left_408884;            // how many may still be opened
-extern word microphones_left_408888;
-extern s_voice_stream *free_voice_streams_40888c;
-extern byte headset_rates_4842a8[4];          // the rate of each headset
-extern byte headset_open_counts_4842ac[4];    // how many directions of it are open
-extern byte microphone_type_4088b0[], earphone_type_4088bc[], wide_microphone_type_4088c8[];   // public types
-extern s_need communicator_need_408910;
-extern long communicators_started_40891c;
+extern word g_earphones_left;            // how many may still be opened
+extern word g_microphones_left;
+extern s_voice_stream *g_free_voice_streams;
+extern byte g_headset_rates[4];          // the rate of each headset
+extern byte g_headset_open_counts[4];    // how many directions of it are open
+extern byte g_microphone_type[], g_earphone_type[], g_wide_microphone_type[];   // public types
+extern s_need g_communicator_need;
+extern long g_communicators_started;
 struct s_voice_rate { word hertz; signed char frame_size; signed char period; };
-extern const s_voice_rate voice_rates_408890[8];
+extern const s_voice_rate g_voice_rates[8];
 
 typedef void (__stdcall *packet_function)(void *context, void *packet_context, dword status);
 void __stdcall function_37f38a(const s_media_packet *packet);
@@ -64,7 +64,7 @@ __forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
 	return 0;
 }
 
-void __stdcall voice_transfer_done_410c10(void *result, void *context);
+void __stdcall headset_voice_transfer_done(void *result, void *context);
 
 // volatile only for the compiler (docs/STEERED.md)
 struct s_isochronous_result { dword condition; dword count; volatile word status[8]; };
@@ -84,109 +84,114 @@ inline long decrement(long *number)
 
 // @symbol _$E1 0x41130f
 // @symbol _$E3 0x41133f
-c_communicator microphones_4842b0[4];
-c_communicator earphones_484320[4];
+c_communicator g_microphones[4];
+c_communicator g_earphones[4];
 
 // Makes the list of free voice streams, one for each communicator that may be open.
-void __stdcall allocate_voice_streams_4096f6(dword inputs, dword outputs)
+// @retail 0x4096f6
+void __stdcall headset_allocate_voice_streams(dword inputs, dword outputs)
 {
 	s_voice_stream *communicator;
 	dword count = inputs + outputs;
 	if (count)
 		communicator = (s_voice_stream *)ExAllocatePoolWithTag(count * sizeof(s_voice_stream), 'kwah');
-	free_voice_streams_40888c = 0;
+	g_free_voice_streams = 0;
 	for (dword i = 0; i < count; i++)
 	{
-		communicator[i].next = free_voice_streams_40888c;
-		free_voice_streams_40888c = &communicator[i];
+		communicator[i].next = g_free_voice_streams;
+		g_free_voice_streams = &communicator[i];
 	}
-	microphones_left_408888 = (word)inputs;
-	memset(&headset_open_counts_4842ac, 0, sizeof(headset_open_counts_4842ac));
-	earphones_left_408884 = (word)outputs;
+	g_microphones_left = (word)inputs;
+	memset(&g_headset_open_counts, 0, sizeof(g_headset_open_counts));
+	g_earphones_left = (word)outputs;
 }
 
 // Driver start of the headsets: at most four microphones and four earphones.
-void __stdcall start_communicators_40975d(c_needs *needs)
+// @retail 0x40975d
+void __stdcall headset_start(c_needs *needs)
 {
-	if (communicators_started_40891c)
+	if (g_communicators_started)
 		return;
-	communicators_started_40891c = 1;
+	g_communicators_started = 1;
 	dword inputs, outputs;
-	if (needs->no_preallocation_408d84())
+	if (needs->no_preallocation())
 		inputs = outputs = 4;
 	else
 	{
-		dword both = needs->preallocated_count_408d4d(wide_microphone_type_4088c8);
-		inputs = needs->preallocated_count_408d4d(microphone_type_4088b0);
-		outputs = needs->preallocated_count_408d4d(earphone_type_4088bc);
+		dword both = needs->preallocated_count(g_wide_microphone_type);
+		inputs = needs->preallocated_count(g_microphone_type);
+		outputs = needs->preallocated_count(g_earphone_type);
 		inputs += both;
 		if (inputs > 4)
 			inputs = 4;
 		if (outputs > 4)
 			outputs = 4;
 	}
-	communicator_need_408910.count = (byte)inputs;
-	needs->add_need_408d90(&communicator_need_408910);
-	communicator_need_408910.count = (byte)outputs;
-	needs->add_need_408d90(&communicator_need_408910);
-	allocate_voice_streams_4096f6(inputs, outputs);
+	g_communicator_need.count = (byte)inputs;
+	needs->add_need(&g_communicator_need);
+	g_communicator_need.count = (byte)outputs;
+	needs->add_need(&g_communicator_need);
+	headset_allocate_voice_streams(inputs, outputs);
 }
 
 // Driver attach: an interface of a headset, either the microphone or the earphone.
-void __stdcall attach_communicator_4104a8(c_node *node)
+// @retail 0x4104a8
+void __stdcall headset_attach(c_node *node)
 {
-	dword port = node->get_slot_40b29f();
+	dword port = node->get_slot();
 	if (port < 16)
 	{
 		dword wide;
-		s_interface_descriptor *descriptor = (s_interface_descriptor *)node->get_interface_descriptor_40b223();
+		s_interface_descriptor *descriptor = (s_interface_descriptor *)node->get_interface_descriptor();
 		if (descriptor->subclass == 0)
 			wide = 0;
 		else if (descriptor->subclass == 1)
 			wide = 1;
 		else
 		{
-			node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+			node->attach_done(USB_NOT_SUPPORTED);
 			return;
 		}
 		c_communicator *communicator;
-		s_endpoint_descriptor *endpoint = (s_endpoint_descriptor *)node->find_endpoint_40b229(1, 1, 0);
+		s_endpoint_descriptor *endpoint = (s_endpoint_descriptor *)node->find_endpoint(1, 1, 0);
 		if (endpoint != 0)
 		{
-			communicator = &microphones_4842b0[port];
+			communicator = &g_microphones[port];
 			communicator->wide = (byte)wide;
 			communicator->input = 1;
 		}
 		else
 		{
-			endpoint = (s_endpoint_descriptor *)node->find_endpoint_40b229(1, 0, 0);
+			endpoint = (s_endpoint_descriptor *)node->find_endpoint(1, 0, 0);
 			if (endpoint == 0 || wide)
 			{
-				node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+				node->attach_done(USB_NOT_SUPPORTED);
 				return;
 			}
-			communicator = &earphones_484320[port];
+			communicator = &g_earphones[port];
 			communicator->input = 0;
 		}
 		communicator->connected = 1;
-		node->set_extension_40b12e(communicator);
+		node->set_extension(communicator);
 		communicator->node = node;
 		communicator->number = endpoint->address;
 		communicator->packet_size = endpoint->packet_size;
-		node->set_type_index_40b13f(communicator->input ? wide ? 2 : 0 : 1);
-		node->attach_done_40c8b2(0);
+		node->set_type_index(communicator->input ? wide ? 2 : 0 : 1);
+		node->attach_done(0);
 	}
 	else
-		node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+		node->attach_done(USB_NOT_SUPPORTED);
 }
 
-dword __stdcall c_communicator::add_reference_41058f()
+// @retail 0x41058f
+dword __stdcall c_communicator::add_reference()
 {
 	return increment(&references);
 }
 
 // Whether the stream goes in or out, and the smallest packet: 10 ms.
-long __stdcall c_communicator::get_info_4105ab(dword *info)
+// @retail 0x4105ab
+long __stdcall c_communicator::get_info(dword *info)
 {
 	if (input)
 	{
@@ -204,18 +209,21 @@ long __stdcall c_communicator::get_info_4105ab(dword *info)
 	return 0;
 }
 
-long __stdcall c_communicator::not_supported_4105f6()
+// @retail 0x4105f6
+long __stdcall c_communicator::not_supported()
 {
 	return 0x80004001;
 }
 
-long __stdcall c_communicator::do_nothing_4105fe()
+// @retail 0x4105fe
+long __stdcall c_communicator::do_nothing()
 {
 	return 0;
 }
 
 // Which direction can take a packet: 2 in, 1 out, 0 none.
-long __stdcall c_communicator::get_status_410603(dword *status)
+// @retail 0x410603
+long __stdcall c_communicator::get_status(dword *status)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (open && stream->free.first != 0)
@@ -227,27 +235,28 @@ long __stdcall c_communicator::get_status_410603(dword *status)
 }
 
 // Tells the headset its sample rate.
-long c_communicator::set_rate_410646(byte rate, KIRQL irql)
+// @retail 0x410646
+long c_communicator::set_rate(byte rate, KIRQL irql)
 {
 	if (!connected)
 		return 0x8007048f;
 	s_request request;
 	SET_OPEN_CONTROL(&request);
-	long status = node->send_request_40b4df(&request);
+	long status = node->send_request(&request);
 	if (status >= 0)
 	{
 		busy = 1;
 		KfLowerIrql(irql);
 		SET_CONTROL(&request, 0, 0, 0, 0, 0, 0, 0x41, 3, 0x100 | rate, 0, 0);
-		status = node->send_request_40b4df(&request);
+		status = node->send_request(&request);
 		SET_CLOSE_CONTROL(&request, 0, 0);
-		node->send_request_40b4df(&request);
+		node->send_request(&request);
 		KeRaiseIrqlToDpcLevel();
 		flags &= ~6;
 		if (removed)
 		{
-			node->set_extension_40b12e(0);
-			node->detach_done_40c4e6();
+			node->set_extension(0);
+			node->detach_done();
 			removed = 0;
 			node = 0;
 			return 0x8007048f;
@@ -255,40 +264,42 @@ long c_communicator::set_rate_410646(byte rate, KIRQL irql)
 		if (rate == 2)
 			status = 0;
 	}
-	return HRESULT_FROM_WIN32(win32_error_40b149(status));
+	return HRESULT_FROM_WIN32(usb_win32_error(status));
 }
 
 // Changes setting 1 of the headset; what the setting means does not show here. Opening a headset sets it to 0.
-long c_communicator::set_option_410755(byte rate, KIRQL irql)
+// @retail 0x410755
+long c_communicator::set_option(byte rate, KIRQL irql)
 {
 	if (!connected)
 		return 0x8007048f;
 	s_request request;
 	SET_OPEN_CONTROL(&request);
-	long status = node->send_request_40b4df(&request);
+	long status = node->send_request(&request);
 	if (status >= 0)
 	{
 		busy = 1;
 		KfLowerIrql(irql);
 		SET_CONTROL(&request, 0, 0, 0, 0, 0, 0, 0x41, 3, rate, 1, 0);
-		status = node->send_request_40b4df(&request);
+		status = node->send_request(&request);
 		SET_CLOSE_CONTROL(&request, 0, 0);
-		node->send_request_40b4df(&request);
+		node->send_request(&request);
 		KeRaiseIrqlToDpcLevel();
 		flags &= ~6;
 		if (removed)
 		{
-			node->set_extension_40b12e(0);
-			node->detach_done_40c4e6();
+			node->set_extension(0);
+			node->detach_done();
 			removed = 0;
 			node = 0;
 			return 0x8007048f;
 		}
 	}
-	return HRESULT_FROM_WIN32(win32_error_40b149(status));
+	return HRESULT_FROM_WIN32(usb_win32_error(status));
 }
 
-void s_packet_list::append_41085a(s_packet_entry *entry)
+// @retail 0x41085a
+void s_packet_list::append(s_packet_entry *entry)
 {
 	entry->next = 0;
 	if (last != 0)
@@ -298,7 +309,8 @@ void s_packet_list::append_41085a(s_packet_entry *entry)
 	last = entry;
 }
 
-s_packet_entry *s_packet_list::take_first_410876()
+// @retail 0x410876
+s_packet_entry *s_packet_list::take_first()
 {
 	s_packet_entry *entry = first;
 	if (entry != 0)
@@ -312,21 +324,22 @@ s_packet_entry *s_packet_list::take_first_410876()
 }
 
 // Takes a voice stream, opens the isochronous endpoint and starts it.
-long c_communicator::open_stream_41088c(dword count, dword rate)
+// @retail 0x41088c
+long c_communicator::open_stream(dword count, dword rate)
 {
 	dword size = count * sizeof(s_packet_entry);
 	s_packet_entry *entries = (s_packet_entry *)ExAllocatePoolWithTag(size, 'kwah');
 	if (entries == 0)
 		return 0x8007000e;
 	memset(entries, 0, size);
-	s_voice_stream *opened = free_voice_streams_40888c;
-	free_voice_streams_40888c = opened->next;
+	s_voice_stream *opened = g_free_voice_streams;
+	g_free_voice_streams = opened->next;
 	memset(opened, 0, sizeof(*opened));
 	opened->entries = entries;
 	for (dword i = 0; i < count; i++)
-		opened->free.append_41085a(&entries[i]);
-	opened->frame_size = voice_rates_408890[rate].frame_size;
-	opened->period = voice_rates_408890[rate].period;
+		opened->free.append(&entries[i]);
+	opened->frame_size = g_voice_rates[rate].frame_size;
+	opened->period = g_voice_rates[rate].period;
 	opened->idle = 3;
 	opened->transfers[0].owner = opened->transfers[1].owner = this;
 	opened->transfers[0].bit = 1;
@@ -336,13 +349,13 @@ long c_communicator::open_stream_41088c(dword count, dword rate)
 	request.open.number = number;
 	request.open.packet_size = packet_size;
 	request.open.repeat = 0;
-	long status = node->send_request_40b4df((s_request *)&request);
+	long status = node->send_request((s_request *)&request);
 	if (status < 0)
 	{
 		ExFreePool(entries);
-		opened->next = free_voice_streams_40888c;
-		free_voice_streams_40888c = opened;
-		return HRESULT_FROM_WIN32(win32_error_40b149(status));
+		opened->next = g_free_voice_streams;
+		g_free_voice_streams = opened;
+		return HRESULT_FROM_WIN32(usb_win32_error(status));
 	}
 	opened->endpoint = request.endpoint;
 	s_short_request start;
@@ -350,14 +363,15 @@ long c_communicator::open_stream_41088c(dword count, dword rate)
 	start.endpoint = opened->endpoint;
 	start.start.frame = 0;
 	start.start.at_once = 1;
-	node->send_request_40b4df((s_request *)&start);
+	node->send_request((s_request *)&start);
 	stream = opened;
 	return 0;
 }
 
 // Hands the waiting packets to the controller, up to 8 ms in each transfer. A frame that crosses two packets goes through the
 // block.
-void c_communicator::fill_transfers_4109de()
+// @retail 0x4109de
+void c_communicator::fill_transfers()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_isochronous_buffer buffer;
@@ -372,7 +386,7 @@ void c_communicator::fill_transfers_4109de()
 		stream->idle &= ~2;
 		transfer = &stream->transfers[1];
 	}
-	buffer.done = voice_transfer_done_410c10;
+	buffer.done = headset_voice_transfer_done;
 	while (transfer != 0)
 	{
 		s_packet_entry *packet = stream->waiting.first;
@@ -423,7 +437,7 @@ void c_communicator::fill_transfers_4109de()
 		buffer.data = packet->data;
 		packet->data += transfer->length;
 		if (transfer->last)
-			stream->waiting.take_first_410876();
+			stream->waiting.take_first();
 		if (transfer->split)
 		{
 			s_voice_stream *voice = stream;
@@ -451,14 +465,15 @@ void c_communicator::fill_transfers_4109de()
 		request.endpoint = stream->endpoint;
 		request.attach.delay = 0;
 		request.attach.buffer = &buffer;
-		node->send_request_40b4df((s_request *)&request);
+		node->send_request((s_request *)&request);
 		transfer = idle_transfer(this);
 	}
 	KfLowerIrql(irql);
 }
 
 // A transfer is through. A frame of the microphone that came short is filled up with its last sample, a lost one with silence.
-void __stdcall voice_transfer_done_410c10(void *result_, void *context)
+// @retail 0x410c10
+void __stdcall headset_voice_transfer_done(void *result_, void *context)
 {
 	s_isochronous_result *result = (s_isochronous_result *)result_;
 	s_voice_transfer *transfer = (s_voice_transfer *)context;
@@ -523,44 +538,46 @@ void __stdcall voice_transfer_done_410c10(void *result_, void *context)
 		s_media_packet copy = *packet;
 		if (copy.done != 0)
 			done = *copy.done;
-		stream->free.append_41085a(packet);
+		stream->free.append(packet);
 		function_37f3a8(&copy, done, communicator->callback, communicator->context, 0);
 	}
 	if (communicator->flags & 0x20)
-		communicator->fill_transfers_4109de();
+		communicator->fill_transfers();
 }
 
 // Gives all waiting packets back to the caller as aborted.
-void c_communicator::return_packets_410df6()
+// @retail 0x410df6
+void c_communicator::return_packets()
 {
 	s_packet_entry *packet;
 	if (!((!(stream->idle & 1) && stream->transfers[0].last && (packet = stream->transfers[0].packet) != 0)
 		|| (!(stream->idle & 2) && stream->transfers[1].last && (packet = stream->transfers[1].packet) != 0)))
-		packet = stream->waiting.take_first_410876();
+		packet = stream->waiting.take_first();
 	while (packet != 0)
 	{
 		s_media_packet copy = *packet;
-		stream->free.append_41085a(packet);
+		stream->free.append(packet);
 		function_37f3a8(&copy, 0, callback, context, 0x80004004);
-		packet = stream->waiting.take_first_410876();
+		packet = stream->waiting.take_first();
 	}
 }
 
 // Queues a packet of voice.
-long __stdcall c_communicator::queue_packet_410e77(const s_media_packet *in, const s_media_packet *out)
+// @retail 0x410e77
+long __stdcall c_communicator::queue_packet(const s_media_packet *in, const s_media_packet *out)
 {
 	long result = 0;
 	const s_media_packet *packet = input ? out : in;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (open)
 	{
-		s_packet_entry *entry = stream->free.take_first_410876();
+		s_packet_entry *entry = stream->free.take_first();
 		if (entry != 0)
 		{
 			function_37f38a(packet);
 			*(s_media_packet *)entry = *packet;
-			stream->waiting.append_41085a(entry);
-			fill_transfers_4109de();
+			stream->waiting.append(entry);
+			fill_transfers();
 			goto done;
 		}
 		result = 0x800700aa;
@@ -574,22 +591,23 @@ done:
 }
 
 // Opens a headset direction with one of the eight sample rates. Both directions of a headset must have the same one.
-long __stdcall create_communicator_410f0c(void *type, dword port, dword count, const s_wave_format *format, c_communicator **out)
+// @retail 0x410f0c
+long __stdcall headset_create(void *type, dword port, dword count, const s_wave_format *format, c_communicator **out)
 {
 	c_communicator *communicator = 0;
 	long result;
 	byte rate = 2;
 	byte allowed = 0x1f;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (type == microphone_type_4088b0 || type == wide_microphone_type_4088c8)
+	if (type == g_microphone_type || type == g_wide_microphone_type)
 	{
-		if (microphones_left_408888 == 0)
+		if (g_microphones_left == 0)
 		{
 			KfLowerIrql(irql);
 			return 0x8007000e;
 		}
-		communicator = &microphones_4842b0[port];
-		if (type == wide_microphone_type_4088c8)
+		communicator = &g_microphones[port];
+		if (type == g_wide_microphone_type)
 		{
 			if (!communicator->wide)
 			{
@@ -604,20 +622,20 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 			return 0x8007048f;
 		}
 	}
-	else if (type == earphone_type_4088bc)
+	else if (type == g_earphone_type)
 	{
-		if (earphones_left_408884 == 0)
+		if (g_earphones_left == 0)
 		{
 			KfLowerIrql(irql);
 			return 0x8007000e;
 		}
-		communicator = &earphones_484320[port];
+		communicator = &g_earphones[port];
 	}
 	if (format != 0)
 	{
 		for (rate = 0; rate < 8; rate++)
 		{
-			if (format->samples_per_second == voice_rates_408890[rate].hertz)
+			if (format->samples_per_second == g_voice_rates[rate].hertz)
 			{
 				if (!(allowed & 1 << rate))
 					rate = 8;
@@ -635,11 +653,11 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 		if (communicator->connected)
 		{
 			if (communicator->wide)
-				result = communicator->set_rate_410646(rate, irql);
-			else if (headset_open_counts_4842ac[port])
+				result = communicator->set_rate(rate, irql);
+			else if (g_headset_open_counts[port])
 			{
-				headset_open_counts_4842ac[port]++;
-				if (headset_rates_4842a8[port] != rate)
+				g_headset_open_counts[port]++;
+				if (g_headset_rates[port] != rate)
 				{
 					KfLowerIrql(irql);
 					return 0x80070057;
@@ -648,14 +666,14 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 			}
 			else
 			{
-				headset_open_counts_4842ac[port] = 1;
-				headset_rates_4842a8[port] = rate;
-				result = communicator->set_rate_410646(rate, irql);
+				g_headset_open_counts[port] = 1;
+				g_headset_rates[port] = rate;
+				result = communicator->set_rate(rate, irql);
 				if (result >= 0)
-					result = communicator->set_option_410755(0, irql);
+					result = communicator->set_option(0, irql);
 			}
 			if (result >= 0)
-				result = communicator->open_stream_41088c(count, rate);
+				result = communicator->open_stream(count, rate);
 			if (result >= 0)
 			{
 				communicator->flags |= 0x22;
@@ -664,7 +682,7 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 			else
 			{
 				communicator = 0;
-				headset_open_counts_4842ac[port]--;
+				g_headset_open_counts[port]--;
 			}
 		}
 		else
@@ -675,9 +693,9 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 		if (communicator != 0)
 		{
 			if (communicator->input)
-				microphones_left_408888--;
+				g_microphones_left--;
 			else
-				earphones_left_408884--;
+				g_earphones_left--;
 		}
 	}
 	KfLowerIrql(irql);
@@ -686,21 +704,22 @@ long __stdcall create_communicator_410f0c(void *type, dword port, dword count, c
 }
 
 // The isochronous endpoint is closed.
-void __stdcall communicator_closed_4110c7(s_request *, void *context)
+// @retail 0x4110c7
+void __stdcall headset_communicator_closed(s_request *, void *context)
 {
 	c_communicator *communicator = (c_communicator *)context;
 	communicator->stream->endpoint = 0;
 	long port;
 	if (communicator->input)
-		port = communicator - microphones_4842b0;
+		port = communicator - g_microphones;
 	else
-		port = communicator - earphones_484320;
-	headset_open_counts_4842ac[port]--;
-	communicator->return_packets_410df6();
+		port = communicator - g_earphones;
+	g_headset_open_counts[port]--;
+	communicator->return_packets();
 	if (communicator->removed)
 	{
-		communicator->node->set_extension_40b12e(0);
-		communicator->node->detach_done_40c4e6();
+		communicator->node->set_extension(0);
+		communicator->node->detach_done();
 		communicator->removed = 0;
 		communicator->node = 0;
 	}
@@ -713,9 +732,10 @@ void __stdcall communicator_closed_4110c7(s_request *, void *context)
 }
 
 // Public entry: opens a headset direction and sets its callback.
-long __stdcall open_communicator_411143(void *type, dword port, dword count, const s_wave_format *format, void *callback, void *context, c_communicator **out)
+// @retail 0x411143
+long __stdcall headset_open(void *type, dword port, dword count, const s_wave_format *format, void *callback, void *context, c_communicator **out)
 {
-	long result = create_communicator_410f0c(type, port, count, format, out);
+	long result = headset_create(type, port, count, format, out);
 	if (result >= 0)
 	{
 		c_communicator *communicator = *out;
@@ -725,7 +745,8 @@ long __stdcall open_communicator_411143(void *type, dword port, dword count, con
 	return result;
 }
 
-void c_communicator::begin_close_411173()
+// @retail 0x411173
+void c_communicator::begin_close()
 {
 	open = 0;
 	if (!closing)
@@ -733,15 +754,16 @@ void c_communicator::begin_close_411173()
 		closing = 1;
 		stream->close_request.size = 0x1c;
 		stream->close_request.function = USB_CLOSE_ISOCHRONOUS;
-		stream->close_request.done = communicator_closed_4110c7;
+		stream->close_request.done = headset_communicator_closed;
 		stream->close_request.context = this;
 		stream->close_request.endpoint = stream->endpoint;
-		node->send_request_40b4df((s_request *)&stream->close_request);
+		node->send_request((s_request *)&stream->close_request);
 	}
 }
 
 // Closes the stream, waits for that and frees it.
-void c_communicator::close_4111ce()
+// @retail 0x4111ce
+void c_communicator::close()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (stream->endpoint != 0)
@@ -749,7 +771,7 @@ void c_communicator::close_4111ce()
 		busy = 1;
 		INIT_EVENT(&stream->closed, 1, 0);
 		if (!removed)
-			begin_close_411173();
+			begin_close();
 		KfLowerIrql(irql);
 		KeWaitForSingleObject(&stream->closed, (KWAIT_REASON)0, 0, 0, 0);
 	}
@@ -759,38 +781,40 @@ void c_communicator::close_4111ce()
 		KfLowerIrql(irql);
 	}
 	if (input)
-		microphones_left_408888++;
+		g_microphones_left++;
 	else
-		earphones_left_408884++;
+		g_earphones_left++;
 	ExFreePool(stream->entries);
-	stream->next = free_voice_streams_40888c;
-	free_voice_streams_40888c = stream;
+	stream->next = g_free_voice_streams;
+	g_free_voice_streams = stream;
 	stream = 0;
 }
 
 // Driver detach: the headset was taken out.
-void __stdcall detach_communicator_411295(c_node *node)
+// @retail 0x411295
+void __stdcall headset_detach(c_node *node)
 {
-	c_communicator *communicator = (c_communicator *)node->get_extension_40b12a();
+	c_communicator *communicator = (c_communicator *)node->get_extension();
 	communicator->connected = 0;
 	communicator->removed = 1;
 	if (communicator->open)
-		communicator->begin_close_411173();
+		communicator->begin_close();
 	else if (!communicator->busy)
 	{
 		communicator->node = 0;
-		node->set_extension_40b12e(0);
-		node->detach_done_40c4e6();
+		node->set_extension(0);
+		node->detach_done();
 		communicator->removed = 0;
 	}
 }
 
-dword __stdcall c_communicator::release_4112dc()
+// @retail 0x4112dc
+dword __stdcall c_communicator::release()
 {
 	long left = decrement(&references);
 	if (left < 0)
 		return 0;
 	if (left == 0)
-		close_4111ce();
+		close();
 	return left;
 }

@@ -30,7 +30,8 @@ struct s_verify { LARGE_INTEGER offset; dword length; };
 #define STEP 0x10000000
 
 // Dispatch function: puts a disk request into the queue of the unit.
-long __stdcall queue_unit_request_40b676(DEVICE_OBJECT *device, IRP *irp)
+// @retail 0x40b676
+long __stdcall memory_unit_queue_request(DEVICE_OBJECT *device, IRP *irp)
 {
 	s_unit *unit = (s_unit *)device->DeviceExtension;
 	long result = STATUS_PENDING;
@@ -51,7 +52,8 @@ long __stdcall queue_unit_request_40b676(DEVICE_OBJECT *device, IRP *irp)
 }
 
 // Completes the current disk request and starts the next one.
-void __stdcall finish_unit_request_40b6d0(s_unit *unit, long status)
+// @retail 0x40b6d0
+void __stdcall memory_unit_finish_request(s_unit *unit, long status)
 {
 	s_transfer *transfer = &unit->transfer;
 	unit->irp->IoStatus.Status = status;
@@ -64,7 +66,8 @@ void __stdcall finish_unit_request_40b6d0(s_unit *unit, long status)
 }
 
 // The unit has told its capacity: works out its geometry and answers the request that asked for it.
-void __stdcall capacity_read_40b783(s_unit *unit, long status)
+// @retail 0x40b783
+void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 {
 	s_capacity *capacity = (s_capacity *)unit->transfer.buffer;
 	IRP *irp = unit->irp;
@@ -79,16 +82,16 @@ void __stdcall capacity_read_40b783(s_unit *unit, long status)
 	{
 		dword size = swap_word(capacity->block_size);
 		dword block_size = swap_word(capacity->erase_blocks) * size;
-		dword blocks = swap_dword_40b656(capacity->last_block) + 1;
+		dword blocks = memory_unit_swap_dword(capacity->last_block) + 1;
 		qword total = (qword)blocks * size;
 		if (block_size == 0)
 			block_size = 0x2000;
-		if (is_power_of_two_40b753(size) && size <= 0x1000 && block_size <= 0x4000 && !(block_size & 0xfff) && blocks != 0
+		if (memory_unit_is_power_of_two(size) && size <= 0x1000 && block_size <= 0x4000 && !(block_size & 0xfff) && blocks != 0
 			&& total >= block_size && total <= 0x100000000)
 		{
 			unit->partition_size.QuadPart = total;
 			unit->block_size = block_size;
-			unit->block_shift = lowest_bit_40b76d(size);
+			unit->block_shift = memory_unit_lowest_bit(size);
 			unit->geometry.MediaType = FixedMedia;
 			unit->geometry.Cylinders.QuadPart = total / block_size;
 			unit->geometry.TracksPerCylinder = 1;
@@ -125,7 +128,8 @@ void __stdcall capacity_read_40b783(s_unit *unit, long status)
 }
 
 // Lets the unit check a range of blocks itself.
-void __fastcall verify_unit_40b969(s_unit *unit, IRP *irp)
+// @retail 0x40b969
+void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
 	s_transfer *transfer = &unit->transfer;
 	s_verify *verify = *(s_verify **)&STACK(irp)->buffer_offset;
@@ -134,19 +138,20 @@ void __fastcall verify_unit_40b969(s_unit *unit, IRP *irp)
 	dword blocks = verify->length >> unit->block_shift;
 	transfer->buffer = 0;
 	transfer->length = 0;
-	transfer->done = finish_unit_request_40b6d0;
+	transfer->done = memory_unit_finish_request;
 	transfer->timeout = (word)((verify->length >> 16) * 100);
 	transfer->direction = 0;
 	transfer->retries = 2;
 	memset(transfer->command.code, 0, 16);
 	transfer->command.code[0] = SCSI_VERIFY;
-	transfer->command.address = swap_dword_40b656(block);
+	transfer->command.address = memory_unit_swap_dword(block);
 	transfer->command.count = swap_word((word)blocks);
-	run_unit_command_40d70e(unit);
+	memory_unit_run_command(unit);
 }
 
-// A read is done: sectors that carry the mark of mark_corrupt become a read error.
-void __stdcall unit_read_done_40b9ea(s_unit *unit, long status)
+// A read is done: sectors that carry the mark of memory_unit_mark_corrupt become a read error.
+// @retail 0x40b9ea
+void __stdcall memory_unit_read_done(s_unit *unit, long status)
 {
 	byte *sector = unit->transfer.buffer;
 	byte *end = sector + unit->transfer.length;
@@ -177,12 +182,13 @@ void __stdcall unit_read_done_40b9ea(s_unit *unit, long status)
 			}
 		}
 	}
-	finish_unit_request_40b6d0(unit, status);
+	memory_unit_finish_request(unit, status);
 }
 
 // The next step of a write whose first or last block is not whole: read the rest of the block, then write it back with the new
 // data.
-void __stdcall partial_write_step_40bab8(s_unit *unit, long status)
+// @retail 0x40bab8
+void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 {
 	dword state = unit->flags & STATE;
 	IRP *irp = unit->irp;
@@ -199,7 +205,7 @@ void __stdcall partial_write_step_40bab8(s_unit *unit, long status)
 	}
 	else if ((state == 2 * STEP || state == 4 * STEP) && status == STATUS_DATA_ERROR)
 	{
-		mark_corrupt_40b72c(&unit->transfer);
+		memory_unit_mark_corrupt(&unit->transfer);
 		status = 0;
 		state += STEP;
 	}
@@ -210,17 +216,17 @@ void __stdcall partial_write_step_40bab8(s_unit *unit, long status)
 	{
 	case 6 * STEP:
 		unit->flags &= ~STATE;
-		RemoveEntryList(unit_globals_480fd8.waiting.Flink);
+		RemoveEntryList(g_unit_globals.waiting.Flink);
 		irp->IoStatus.Information = stack->length;
 		irp->IoStatus.Status = status;
 		IofCompleteRequest(irp, 0);
-		start_next_partial_write_40b710();
+		memory_unit_start_next_partial_write();
 		IoStartNextPacket(unit->device);
 		return;
 	case 4 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = unit_globals_480fd8.block;
+			transfer->buffer = g_unit_globals.block;
 			transfer->length = unit->block_size - unit->tail;
 			transfer->direction = 1;
 			transfer->command.code[0] = SCSI_READ;
@@ -254,7 +260,7 @@ void __stdcall partial_write_step_40bab8(s_unit *unit, long status)
 	case 2 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = unit_globals_480fd8.block;
+			transfer->buffer = g_unit_globals.block;
 			transfer->length = unit->block_size - unit->head;
 			transfer->direction = 1;
 			transfer->command.code[0] = SCSI_READ;
@@ -265,13 +271,14 @@ void __stdcall partial_write_step_40bab8(s_unit *unit, long status)
 		return;
 	}
 	s_transfer *transfer = &unit->transfer;
-	transfer->command.address = swap_dword_40b656(offset >> unit->block_shift);
+	transfer->command.address = memory_unit_swap_dword(offset >> unit->block_shift);
 	transfer->command.count = swap_word((word)(transfer->length >> unit->block_shift));
-	run_unit_command_40d70e(unit);
+	memory_unit_run_command(unit);
 }
 
 // The same for a write that lies inside one block: read what is before and behind it, then write the block.
-void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
+// @retail 0x40bc9e
+void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 {
 	IRP *irp = unit->irp;
 	dword state = unit->flags & STATE;
@@ -281,7 +288,7 @@ void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
 		state += STEP;
 	else if ((state == 2 * STEP || state == 3 * STEP) && status == STATUS_DATA_ERROR)
 	{
-		mark_corrupt_40b72c(&unit->transfer);
+		memory_unit_mark_corrupt(&unit->transfer);
 		status = 0;
 		state += STEP;
 	}
@@ -292,11 +299,11 @@ void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
 	{
 	case 5 * STEP:
 		unit->flags &= ~STATE;
-		RemoveEntryList(unit_globals_480fd8.waiting.Flink);
+		RemoveEntryList(g_unit_globals.waiting.Flink);
 		irp->IoStatus.Information = stack->length;
 		irp->IoStatus.Status = status;
 		IofCompleteRequest(irp, 0);
-		start_next_partial_write_40b710();
+		memory_unit_start_next_partial_write();
 		IoStartNextPacket(unit->device);
 		return;
 	case 4 * STEP:
@@ -314,7 +321,7 @@ void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
 	case 3 * STEP:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->buffer = unit_globals_480fd8.block + unit->transfer.length;
+			transfer->buffer = g_unit_globals.block + unit->transfer.length;
 			transfer->length = unit->tail;
 			offset = stack->offset + stack->length;
 		}
@@ -324,7 +331,7 @@ void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
 			s_transfer *transfer = &unit->transfer;
 			transfer->direction = 1;
 			transfer->command.code[0] = SCSI_READ;
-			transfer->buffer = unit_globals_480fd8.block;
+			transfer->buffer = g_unit_globals.block;
 			dword part = unit->block_size - unit->head;
 			unit->transfer.length = part;
 			offset = stack->offset - part;
@@ -334,13 +341,14 @@ void __stdcall small_write_step_40bc9e(s_unit *unit, long status)
 		return;
 	}
 	s_transfer *transfer = &unit->transfer;
-	transfer->command.address = swap_dword_40b656(offset >> unit->block_shift);
+	transfer->command.address = memory_unit_swap_dword(offset >> unit->block_shift);
 	transfer->command.count = swap_word((word)(unit->transfer.length >> unit->block_shift));
-	run_unit_command_40d70e(unit);
+	memory_unit_run_command(unit);
 }
 
 // Asks the unit for its capacity.
-long __fastcall read_capacity_40be19(s_unit *unit, IRP *)
+// @retail 0x40be19
+long __fastcall memory_unit_read_capacity(s_unit *unit, IRP *)
 {
 	s_transfer *transfer = &unit->transfer;
 	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), '__UM');
@@ -351,18 +359,19 @@ long __fastcall read_capacity_40be19(s_unit *unit, IRP *)
 	}
 	transfer->buffer = (byte *)capacity;
 	transfer->length = sizeof(s_capacity);
-	transfer->done = capacity_read_40b783;
+	transfer->done = memory_unit_capacity_read;
 	transfer->timeout = 10;
 	transfer->retries = 2;
 	transfer->direction = 1;
 	memset(transfer->command.code, 0, 16);
 	transfer->command.code[0] = SCSI_READ_CAPACITY;
-	run_unit_command_40d70e(unit);
+	memory_unit_run_command(unit);
 	return STATUS_PENDING;
 }
 
 // The whole blocks are written: waits for the shared block, then writes the incomplete ones.
-void __stdcall begin_partial_write_40be76(s_unit *unit, long status)
+// @retail 0x40be76
+void __stdcall memory_unit_begin_partial_write(s_unit *unit, long status)
 {
 	s_transfer *transfer = &unit->transfer;
 	unit->flags &= ~STATE;
@@ -379,23 +388,24 @@ void __stdcall begin_partial_write_40be76(s_unit *unit, long status)
 	transfer->timeout = 8;
 	transfer->retries = 2;
 	if (unit->flags & 0x8000000)
-		transfer->done = small_write_step_40bc9e;
+		transfer->done = memory_unit_small_write_step;
 	else
-		transfer->done = partial_write_step_40bab8;
+		transfer->done = memory_unit_partial_write_step;
 	unit->flags |= STEP;
-	if (IsListEmpty(&unit_globals_480fd8.waiting))
+	if (IsListEmpty(&g_unit_globals.waiting))
 	{
-		InsertHeadList(&unit_globals_480fd8.waiting, &irp->Tail.Overlay.ListEntry);
+		InsertHeadList(&g_unit_globals.waiting, &irp->Tail.Overlay.ListEntry);
 		transfer->done(unit, 0);
 	}
 	else
 	{
-		InsertTailList(&unit_globals_480fd8.waiting, &irp->Tail.Overlay.ListEntry);
+		InsertTailList(&g_unit_globals.waiting, &irp->Tail.Overlay.ListEntry);
 	}
 }
 
 // Control requests: geometry, partition and verify.
-void __stdcall unit_control_40bf18(s_unit *unit, IRP *irp)
+// @retail 0x40bf18
+void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 {
 	long result;
 	switch (STACK(irp)->offset_high)
@@ -409,7 +419,7 @@ void __stdcall unit_control_40bf18(s_unit *unit, IRP *irp)
 			PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
 			memset(partition, 0, sizeof(*partition));
 			if (unit->partition_size.QuadPart == 0)
-				result = read_capacity_40be19(unit, irp);
+				result = memory_unit_read_capacity(unit, irp);
 			else
 			{
 				partition->PartitionLength = unit->partition_size;
@@ -420,13 +430,13 @@ void __stdcall unit_control_40bf18(s_unit *unit, IRP *irp)
 		}
 		break;
 	case IOCTL_DISK_VERIFY:
-		verify_unit_40b969(unit, irp);
+		memory_unit_verify(unit, irp);
 		return;
 	case IOCTL_DISK_GET_DRIVE_GEOMETRY:
 		{
 			DISK_GEOMETRY *geometry = (DISK_GEOMETRY *)irp->UserBuffer;
 			if (unit->partition_size.QuadPart == 0)
-				result = read_capacity_40be19(unit, irp);
+				result = memory_unit_read_capacity(unit, irp);
 			else
 			{
 				result = 0;
@@ -445,7 +455,8 @@ void __stdcall unit_control_40bf18(s_unit *unit, IRP *irp)
 }
 
 // Reads and writes. A write is split into whole blocks and incomplete ones at its ends.
-void __fastcall unit_read_write_40bfe8(s_unit *unit, IRP *irp)
+// @retail 0x40bfe8
+void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 {
 	s_io_stack *stack = STACK(irp);
 	byte *buffer = 0;
@@ -483,7 +494,7 @@ void __fastcall unit_read_write_40bfe8(s_unit *unit, IRP *irp)
 			{
 				unit->flags |= 0x8000000;
 				unit->tail = unit->head - length;
-				begin_partial_write_40be76(unit, 0);
+				memory_unit_begin_partial_write(unit, 0);
 				return;
 			}
 			offset += unit->head;
@@ -500,19 +511,19 @@ void __fastcall unit_read_write_40bfe8(s_unit *unit, IRP *irp)
 		}
 		if (length == 0)
 		{
-			begin_partial_write_40be76(unit, 0);
+			memory_unit_begin_partial_write(unit, 0);
 			return;
 		}
 		if (unit->flags & 0xe000000)
-			unit->transfer.done = begin_partial_write_40be76;
+			unit->transfer.done = memory_unit_begin_partial_write;
 		else
-			unit->transfer.done = finish_unit_request_40b6d0;
+			unit->transfer.done = memory_unit_finish_request;
 		unit->transfer.direction = 2;
 		unit->transfer.command.code[0] = SCSI_WRITE;
 	}
 	else
 	{
-		unit->transfer.done = unit_read_done_40b9ea;
+		unit->transfer.done = memory_unit_read_done;
 		unit->transfer.direction = 1;
 		unit->transfer.command.code[0] = SCSI_READ;
 	}
@@ -522,13 +533,14 @@ void __fastcall unit_read_write_40bfe8(s_unit *unit, IRP *irp)
 	transfer->length = length;
 	transfer->timeout = 8;
 	transfer->retries = 2;
-	transfer->command.address = swap_dword_40b656(offset >> shift);
+	transfer->command.address = memory_unit_swap_dword(offset >> shift);
 	transfer->command.count = swap_word((word)(length >> shift));
-	run_unit_command_40d70e(unit);
+	memory_unit_run_command(unit);
 }
 
 // Starts the next disk request of a unit.
-void __stdcall start_unit_request_40c178(DEVICE_OBJECT *device, IRP *irp)
+// @retail 0x40c178
+void __stdcall memory_unit_start_request(DEVICE_OBJECT *device, IRP *irp)
 {
 	s_unit *unit = (s_unit *)device->DeviceExtension;
 	s_io_stack *stack = STACK(irp);
@@ -544,12 +556,12 @@ void __stdcall start_unit_request_40c178(DEVICE_OBJECT *device, IRP *irp)
 	switch (stack->major)
 	{
 	case 10:
-		unit_control_40bf18(unit, irp);
+		memory_unit_control(unit, irp);
 		break;
 	case 3:
 		IoMarkIrpMustComplete(irp);
 	case 2:
-		unit_read_write_40bfe8(unit, irp);
+		memory_unit_read_write(unit, irp);
 		break;
 	}
 }

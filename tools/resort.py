@@ -24,7 +24,8 @@ def chunks(t):
     r = []
     for x in out:
         m = re.search(r'^(?=[A-Za-z_])(?!return|typedef|struct|union|class|enum)[^;\n#=]*?\b\w+_([0-9a-f]{6})\([^;{}]*\)[^;{}]*\n\{', x, re.M)
-        r.append((int(m[1], 16) if m else None, x))
+        k = re.search(r'^// @retail 0x([0-9a-f]+)$', x, re.M)
+        r.append((int((k or m)[1], 16) if k or m else None, x))
     return r
 
 

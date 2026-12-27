@@ -4,9 +4,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image as xbe
 ROOT = xbe.ROOT
 W = os.path.dirname(ROOT)
-BIN = os.path.join(W, 'vs2003', 'msvc71', 'bin')
-ENV = dict(os.environ, WINEPREFIX=os.path.join(W, 'vs2003', 'wineprefix'), WINEDEBUG='-all',
-           INCLUDE=';'.join('Z:' + p.replace('/', '\\') for p in (os.path.join(ROOT, 'include'), os.path.join(W, 'vs2003', 'msvc71', 'include'))))
+# the compiler: VC71_BIN = the folder with cl.exe (13.10.3077) and ml.exe, VC71_INCLUDE = its standard C headers (string.h, ...)
+BIN = os.environ.get('VC71_BIN') or os.path.join(W, 'vs2003', 'msvc71', 'bin')
+STDINC = os.environ.get('VC71_INCLUDE') or os.path.join(os.path.dirname(BIN), 'include')
+NATIVE = os.name == 'nt'
+WINE = [] if NATIVE else ['wine']
+
+
+def win(p):
+    return os.path.abspath(p) if NATIVE else 'Z:' + os.path.abspath(p).replace('/', '\\')
+
+
+ENV = dict(os.environ, INCLUDE=win(os.path.join(ROOT, 'include')) + ';' + win(STDINC))
+if not NATIVE:
+    ENV['WINEDEBUG'] = '-all'
+    _own = os.path.join(W, 'vs2003', 'wineprefix')
+    if os.path.exists(_own):
+        ENV['WINEPREFIX'] = _own
 # several wine prefixes (vs2003/wp1..), one server each: a single wineserver serialises the compilers of all lanes.
 # vs2003/warm.sh keeps their servers running
 POOL = [p for p in (os.path.join(W, 'vs2003', f'wp{k}') for k in range(1, 9)) if os.path.exists(os.path.join(p, 'system.reg'))]
@@ -21,9 +35,6 @@ DEFAULT = '/O1'
 FL = re.compile(r'^\s*(?://|/\*)\s*@flags\s+(.+?)\s*(?:\*/)?\s*$', re.M)
 
 
-def win(p):
-    return 'Z:' + os.path.abspath(p).replace('/', '\\')
-
 
 def flags_of(text):
     m = FL.search(text[:3000])
@@ -35,10 +46,10 @@ def compile_file(path, obj, extra=(), text=None):
     text = text if text is not None else open(path, encoding='utf-8', errors='replace').read()
     if os.path.exists(obj):
         os.remove(obj)
-    args = ['wine', os.path.join(BIN, 'cl.exe'), '/nologo', '/c', *flags_of(text), *extra,
+    args = [*WINE, os.path.join(BIN, 'cl.exe'), '/nologo', '/c', *flags_of(text), *extra,
             '/I' + win(os.path.join(ROOT, 'include')), '/Fo' + win(obj), win(path)]
     if path.endswith('.asm'):
-        args = ['wine', os.path.join(BIN, 'ml.exe'), '/nologo', '/c', '/coff', '/Fo' + win(obj), win(path)]
+        args = [*WINE, os.path.join(BIN, 'ml.exe'), '/nologo', '/c', '/coff', '/Fo' + win(obj), win(path)]
     for k in range(3):
         try:
             # a file, not a pipe: wine's services outlive the compiler and would keep a pipe open

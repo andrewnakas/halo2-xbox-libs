@@ -1,119 +1,119 @@
 # USB and input (4086c0..4117c0)
 # --- what the drivers need
-408940 start_memory_units | Driver start of the memory units: makes one device object for each unit that may be mounted at the same time.
-408a4c start_input_devices | Driver start of the input devices: counts how many may be open at once and takes the memory for them.
-4096f6 allocate_voice_streams | Makes the list of free voice streams, one for each communicator that may be open.
-40975d start_communicators | Driver start of the headsets: at most four microphones and four earphones.
-408c57 start_usb | Starts everything: the drivers say what they need, then the memory, the nodes and the host controller are set up.
-408cd0 add_controller | Makes a controller with its root node and starts the hardware.
+408940 memory_unit_start | Driver start of the memory units: makes one device object for each unit that may be mounted at the same time.
+408a4c input_start | Driver start of the input devices: counts how many may be open at once and takes the memory for them.
+4096f6 headset_allocate_voice_streams | Makes the list of free voice streams, one for each communicator that may be open.
+40975d headset_start | Driver start of the headsets: at most four microphones and four earphones.
+408c57 usb_start | Starts everything: the drivers say what they need, then the memory, the nodes and the host controller are set up.
+408cd0 usb_add_controller | Makes a controller with its root node and starts the hardware.
 408d4d preallocated_count | How many devices of a public type the title asked for.
 408d84 no_preallocation | True if the title gave no list of device types; the drivers then take their full numbers.
 408d90 add_need | Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept.
 408f92 sum_needs | Adds up the needs of all drivers, and those of the hubs, to the numbers of nodes, endpoints and descriptors.
 4090db allocate | Allocates the nodes and puts them all into the free list.
-40917e allocate_host_memory
-40918a find_controllers | Finds the interrupt of the USB controller and adds it. Hardware of revision 0xa1 is left alone.
-4091cc start_host | Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
-409347 start_hubs | Driver start of the external hubs: 14 if the title may have more of them, else 6.
-40ea0d report_port_changes | Tells the enumeration which ports of the root hub have lost or got a device.
-4093b3 start_ports | Reads which ports have a device already and reports them.
-409463 allocate | Takes one block of contiguous memory and cuts it into the area shared with the controller, isochronous rings, endpoints and descriptors.
-409628 set_host_registers | Points the controller to its shared memory and sets the timing of the frames.
-409689 read_revision
-409694 take_over_controller | Makes the firmware give up the controller, or resumes a suspended one.
+40917e ohci_allocate_memory
+40918a ohci_find_controllers | Finds the interrupt of the USB controller and adds it. Hardware of revision 0xa1 is left alone.
+4091cc ohci_start | Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
+409347 usb_hub_start | Driver start of the external hubs: 14 if the title may have more of them, else 6.
+40ea0d ohci_report_port_changes | Tells the enumeration which ports of the root hub have lost or got a device.
+4093b3 ohci_start_ports | Reads which ports have a device already and reports them.
+409463 allocate_memory | Takes one block of contiguous memory and cuts it into the area shared with the controller, isochronous rings, endpoints and descriptors.
+409628 ohci_set_registers | Points the controller to its shared memory and sets the timing of the frames.
+409689 ohci_read_revision
+409694 ohci_take_over_controller | Makes the firmware give up the controller, or resumes a suspended one.
 # --- input devices
-409800 find_input_type | The type of input device with this number, and its place among the types that are linked in.
-409837 find_input_type_of | The type of input device behind a public type.
-409862 device_changed | Notes in the public type that a device was connected to or taken from a port.
-409884 get_devices | The ports that have a device now; if asked, also those of the last look, and those whose device was exchanged.
-4098c0 init_devices | Public entry: starts the USB stack with the title's list of device types.
-4098c5 get_device_changes | The ports whose device was put in or taken out since the last call; true if there are any.
-409932 open_input | Opens the input device at a port and slot.
-409988 close_input_device
-409994 get_input_capabilities | Asks the device which bits of its reports it uses, first of the output report, then of the input report.
-409b6c get_input_state | Copies the newest data of an input device.
-409bdf set_input_state | Sends an output report, such as the motor speeds.
-40a082 start_attach_timer | Gives the device that is being attached five seconds to answer.
-40a09d attach_timed_out | Timer: cancels the request of the device that is being attached.
-40a0ae free_input_device | Forgets a device that was taken out.
-40a0d1 find_input_device | The ready device of a type at a port.
-40a13b open_input_endpoints | Opens the control endpoint and the interrupt endpoints that the way of polling asks for.
-40a1e6 close_next_input_endpoint | Closes one endpoint after the other; each finished request calls it again.
+409800 input_find_type | The type of input device with this number, and its place among the types that are linked in.
+409837 input_find_type_of | The type of input device behind a public type.
+409862 input_device_changed | Notes in the public type that a device was connected to or taken from a port.
+409884 input_get_devices | The ports that have a device now; if asked, also those of the last look, and those whose device was exchanged.
+4098c0 input_init_devices | Public entry: starts the USB stack with the title's list of device types.
+4098c5 input_get_device_changes | The ports whose device was put in or taken out since the last call; true if there are any.
+409932 input_open | Opens the input device at a port and slot.
+409988 input_close_device
+409994 input_get_capabilities | Asks the device which bits of its reports it uses, first of the output report, then of the input report.
+409b6c input_get_state | Copies the newest data of an input device.
+409bdf input_set_state | Sends an output report, such as the motor speeds.
+40a082 input_start_attach_timer | Gives the device that is being attached five seconds to answer.
+40a09d input_attach_timed_out | Timer: cancels the request of the device that is being attached.
+40a0ae input_free | Forgets a device that was taken out.
+40a0d1 input_find | The ready device of a type at a port.
+40a13b input_open_endpoints | Opens the control endpoint and the interrupt endpoints that the way of polling asks for.
+40a1e6 input_close_next_endpoint | Closes one endpoint after the other; each finished request calls it again.
 40a297 input_report_done | A report has arrived: hands it to the type and asks for the next one. After an error the endpoint is cleared; the fourth error in a row resets the device.
 40a353 input_halt_cleared | The halt of the endpoint is cleared: polls again.
-40a3dd new_gamepad_data | Takes over the data of a gamepad. Analog buttons below 0x20 count as not pressed; a pressed one keeps the console from switching itself off.
-40a42f new_input_data | Takes over the data as they are; any report keeps the console from switching itself off.
-40a453 feedback_done | Stores the result of an output report and wakes the caller.
-40a480 output_halt_cleared | The halt of the output endpoint is cleared; the report itself still counts as failed.
-40a4e6 set_event_when_done | Callback of requests that somebody waits for.
-40a4f7 wait_for_request | Waits 50 ms for a request, then cancels it and waits for its end.
-40a544 keyboard_ready | Last step of a keyboard: the idle rate is set.
-40a5ce mouse_ready | Last step of a mouse: the idle rate is set.
-40a66b begin_input_close | Begins to close an input device, once.
-40a689 feedback_sent | An output report was sent; a halted endpoint is cleared first.
-40a70d set_keyboard_idle | The keyboard speaks the boot protocol now: tells it to report only changes.
-40a798 set_mouse_idle | Tells the mouse to report only changes.
-40a823 detach_input | Driver detach: the device was taken out.
-40a85e close_input | Closes an input device and waits until its endpoints are closed.
-40a8f2 send_feedback | Sends an output report through the interrupt endpoint, or as a control request if the device has none.
-40aa20 try_keyboard_or_mouse | The device has no descriptor of its own: perhaps it is a standard keyboard or mouse.
+40a3dd input_new_gamepad_data | Takes over the data of a gamepad. Analog buttons below 0x20 count as not pressed; a pressed one keeps the console from switching itself off.
+40a42f input_new_data | Takes over the data as they are; any report keeps the console from switching itself off.
+40a453 input_feedback_done | Stores the result of an output report and wakes the caller.
+40a480 input_output_halt_cleared | The halt of the output endpoint is cleared; the report itself still counts as failed.
+40a4e6 input_set_event_when_done | Callback of requests that somebody waits for.
+40a4f7 input_wait_for_request | Waits 50 ms for a request, then cancels it and waits for its end.
+40a544 input_keyboard_ready | Last step of a keyboard: the idle rate is set.
+40a5ce input_mouse_ready | Last step of a mouse: the idle rate is set.
+40a66b input_begin_close | Begins to close an input device, once.
+40a689 input_feedback_sent | An output report was sent; a halted endpoint is cleared first.
+40a70d input_set_keyboard_idle | The keyboard speaks the boot protocol now: tells it to report only changes.
+40a798 input_set_mouse_idle | Tells the mouse to report only changes.
+40a823 input_detach | Driver detach: the device was taken out.
+40a85e input_close | Closes an input device and waits until its endpoints are closed.
+40a8f2 input_send_feedback | Sends an output report through the interrupt endpoint, or as a control request if the device has none.
+40aa20 input_try_keyboard_or_mouse | The device has no descriptor of its own: perhaps it is a standard keyboard or mouse.
 40aafe input_descriptor_read | The descriptor of an input device has arrived: looks up its type and checks the sizes of the reports.
-40abf2 open_input_at | Opens the device of a type at a port, reads its first report and starts to poll.
-40ae42 attach_input | Driver attach: takes a free place and asks the new device for its descriptor.
+40abf2 input_open_at | Opens the device of a type at a port, reads its first report and starts to poll.
+40ae42 input_attach | Driver attach: takes a free place and asks the new device for its descriptor.
 # --- memory units
-409c12 take_unit | Takes a unit from the free list.
-409c2d free_unit | Clears a unit and puts it into the free list.
-409c55 attach_unit | Driver attach: a memory unit was put in; looks for its two bulk endpoints.
+409c12 memory_unit_take | Takes a unit from the free list.
+409c2d memory_unit_free | Clears a unit and puts it into the free list.
+409c55 memory_unit_attach | Driver attach: a memory unit was put in; looks for its two bulk endpoints.
 409ceb unit_device | The device object of the unit that is mounted at a port and slot.
-409d08 close_next_unit_endpoint | Closes one endpoint after the other; each finished request calls it again.
-409dda begin_unit_close | Begins to close the endpoints of a unit, once.
-409df4 detach_unit | Driver detach: a memory unit was taken out.
-409e29 unmount_unit | Closes the endpoints of a unit, waits for that and frees it.
-409e96 mount_unit | Opens the endpoints of the unit at a port and slot and gives the name of its device object.
-40a04a init_unit_driver | Fills the table of the driver object; most requests are not supported.
+409d08 memory_unit_close_next_endpoint | Closes one endpoint after the other; each finished request calls it again.
+409dda memory_unit_begin_close | Begins to close the endpoints of a unit, once.
+409df4 memory_unit_detach | Driver detach: a memory unit was taken out.
+409e29 memory_unit_unmount | Closes the endpoints of a unit, waits for that and frees it.
+409e96 memory_unit_mount | Opens the endpoints of the unit at a port and slot and gives the name of its device object.
+40a04a memory_unit_init_driver | Fills the table of the driver object; most requests are not supported.
 40b0d2 get_parent
 40b0e9 get_child
 40b100 get_sibling
-40b656 swap_dword | The bytes of a dword in reverse order; SCSI sends the high byte first.
-40b710 start_next_partial_write | Goes on with the next write that needs the shared block.
-40b72c mark_corrupt | Writes a mark into each sector that could not be read, so that a later read knows it.
-40b753 is_power_of_two
-40b76d lowest_bit | The number of the lowest set bit, 32 if there is none.
-40b676 queue_unit_request | Dispatch function: puts a disk request into the queue of the unit.
-40b6d0 finish_unit_request | Completes the current disk request and starts the next one.
-40b783 capacity_read | The unit has told its capacity: works out its geometry and answers the request that asked for it.
-40b969 verify_unit | Lets the unit check a range of blocks itself.
-40b9ea unit_read_done | A read is done: sectors that carry the mark of mark_corrupt become a read error.
-40bab8 partial_write_step | The next step of a write whose first or last block is not whole: read the rest of the block, then write it back with the new data.
-40bc9e small_write_step | The same for a write that lies inside one block: read what is before and behind it, then write the block.
-40be19 read_capacity | Asks the unit for its capacity.
-40be76 begin_partial_write | The whole blocks are written: waits for the shared block, then writes the incomplete ones.
-40bf18 unit_control | Control requests: geometry, partition and verify.
-40bfe8 unit_read_write | Reads and writes. A write is split into whole blocks and incomplete ones at its ends.
-40c178 start_unit_request | Starts the next disk request of a unit.
-40cfec unit_timed_out | Timer: cancels the transfers that are under way.
-40d027 begin_unit_recovery | A command failed: resets the unit in three steps, then the command is tried again.
-40d12d unit_status_read | The status of a command has arrived.
-40d1b1 read_unit_status | Asks for the status that ends each command.
-40d337 transfer_next_piece | Sends or receives the next 0x400 bytes. Bytes outside of the caller's buffer come from the shared block or go there.
-40d23a unit_piece_done | A piece is through: starts the next one. Two requests are always under way, so an error has to wait for the other one.
-40d3fd unit_command_sent | The command was sent: starts the first two pieces of the data.
-40d465 send_unit_command | Sends the SCSI command in its wrapper.
-40d50e unit_recovery_step | Next step of the recovery: clears the output endpoint, resets the unit, sends the command again.
-40d70e run_unit_command | Sends a command, or ends it at once if the unit is gone.
-41136f read_unit_header | Mounts a memory unit if need be and copies a part of the first block of its file system.
+40b656 memory_unit_swap_dword | The bytes of a dword in reverse order; SCSI sends the high byte first.
+40b710 memory_unit_start_next_partial_write | Goes on with the next write that needs the shared block.
+40b72c memory_unit_mark_corrupt | Writes a mark into each sector that could not be read, so that a later read knows it.
+40b753 memory_unit_is_power_of_two
+40b76d memory_unit_lowest_bit | The number of the lowest set bit, 32 if there is none.
+40b676 memory_unit_queue_request | Dispatch function: puts a disk request into the queue of the unit.
+40b6d0 memory_unit_finish_request | Completes the current disk request and starts the next one.
+40b783 memory_unit_capacity_read | The unit has told its capacity: works out its geometry and answers the request that asked for it.
+40b969 memory_unit_verify | Lets the unit check a range of blocks itself.
+40b9ea memory_unit_read_done | A read is done: sectors that carry the mark of memory_unit_mark_corrupt become a read error.
+40bab8 memory_unit_partial_write_step | The next step of a write whose first or last block is not whole: read the rest of the block, then write it back with the new data.
+40bc9e memory_unit_small_write_step | The same for a write that lies inside one block: read what is before and behind it, then write the block.
+40be19 memory_unit_read_capacity | Asks the unit for its capacity.
+40be76 memory_unit_begin_partial_write | The whole blocks are written: waits for the shared block, then writes the incomplete ones.
+40bf18 memory_unit_control | Control requests: geometry, partition and verify.
+40bfe8 memory_unit_read_write | Reads and writes. A write is split into whole blocks and incomplete ones at its ends.
+40c178 memory_unit_start_request | Starts the next disk request of a unit.
+40cfec memory_unit_timed_out | Timer: cancels the transfers that are under way.
+40d027 memory_unit_begin_recovery | A command failed: resets the unit in three steps, then the command is tried again.
+40d12d memory_unit_status_read | The status of a command has arrived.
+40d1b1 memory_unit_read_status | Asks for the status that ends each command.
+40d337 memory_unit_transfer_next_piece | Sends or receives the next 0x400 bytes. Bytes outside of the caller's buffer come from the shared block or go there.
+40d23a memory_unit_piece_done | A piece is through: starts the next one. Two requests are always under way, so an error has to wait for the other one.
+40d3fd memory_unit_command_sent | The command was sent: starts the first two pieces of the data.
+40d465 memory_unit_send_command | Sends the SCSI command in its wrapper.
+40d50e memory_unit_recovery_step | Next step of the recovery: clears the output endpoint, resets the unit, sends the command again.
+40d70e memory_unit_run_command | Sends a command, or ends it at once if the unit is gone.
+41136f memory_unit_read_header | Mounts a memory unit if need be and copies a part of the first block of its file system.
 # --- nodes and enumeration
 40aff0 take_node | Takes a node from the free list.
-40b040 finish_request | Calls the callback of a request.
-40b054 bus_time | How much of a frame a packet takes, in bit times; low speed devices need eight times as much.
-40b09d find_driver | The driver for a device class or an interface class.
+40b040 usb_finish_request | Calls the callback of a request.
+40b054 usb_bus_time | How much of a frame a packet takes, in bit times; low speed devices need eight times as much.
+40b09d usb_find_driver | The driver for a device class or an interface class.
 40b117 cancel_request
 40b12a get_extension
 40b12e set_extension | Sets the driver's own pointer and returns the old one.
 40b13b interface_number | The number of the interface; nodes of interfaces keep it in the field `child`.
 40b13f set_type_index | Sets which public type of the driver this device belongs to.
-40b149 win32_error | The Win32 error code for the status of a request.
-40b1b7 nt_status | The kernel's status code for the status of a request.
+40b149 usb_win32_error | The Win32 error code for the status of a request.
+40b1b7 usb_nt_status | The kernel's status code for the status of a request.
 40b223 get_interface_descriptor
 40b229 find_endpoint | The endpoint descriptor of the current interface with this type and direction; `skip` leaves out the first ones.
 40b29f get_slot
@@ -126,124 +126,124 @@
 40b4df send_request | Fills in address and speed and hands a request to the host controller. Without a callback it waits for the end.
 40b5c9 find_slot_behind_hub | The same on hardware with a built-in hub, which is left out of the way.
 40b60b set_slot | Finds the way from the root to this node, and from that its slot.
-40c1e9 allocate_at_start | Memory that is never freed: first the rest of the page of the start-up code, then the pool.
+40c1e9 usb_allocate_at_start | Memory that is never freed: first the rest of the page of the start-up code, then the pool.
 40c263 free_node | Puts a node back into the free list.
 40c295 device_connected | A device was connected to a port: enumerates it, or puts it into the queue. A new device gets 100 ms to settle.
-40c359 start_enumeration_timer | Gives a request of the enumeration five seconds.
-40c37b port_reset_done | The port is reset: the device gets 10 ms, then it is asked for its descriptor.
-40c3cc address_closed | The endpoint of address 0 is closed: the device gets 2 ms to take its new address.
-40c3f7 take_address | Takes a free device address, 1 to 127; 0 if there is none.
-40c428 free_address
-40c45c hub_active | One more hub is busy.
-40c463 hub_idle | One hub less is busy.
-40c46a root_port_connected
-40c47f reset_port | First step: resets the port of the current device.
+40c359 usb_start_enumeration_timer | Gives a request of the enumeration five seconds.
+40c37b usb_port_reset_done | The port is reset: the device gets 10 ms, then it is asked for its descriptor.
+40c3cc usb_address_closed | The endpoint of address 0 is closed: the device gets 2 ms to take its new address.
+40c3f7 usb_take_address | Takes a free device address, 1 to 127; 0 if there is none.
+40c428 usb_free_address
+40c45c usb_hub_active | One more hub is busy.
+40c463 usb_hub_idle | One hub less is busy.
+40c46a usb_root_port_connected
+40c47f usb_reset_port | First step: resets the port of the current device.
 40c4e1 hub_reset_done | A hub has reset the port of a device.
 40c4e6 detach_done | The driver has let go of the node: reports the change and frees node and address.
-40c55c detach | Tells the drivers of a device that it is gone.
-40c5ae enumerate_next | The current device is finished: takes the next one from the queue.
+40c55c usb_detach | Tells the drivers of a device that it is gone.
+40c5ae usb_enumerate_next | The current device is finished: takes the next one from the queue.
 40c65d device_removed | The device behind a port is gone, also if it is still in the queue or being enumerated.
 40c6d4 reset_device | Treats a device that no longer answers as if it was taken out and put in again.
 40c719 give_up_or_retry | The enumeration of this device failed: tries again if tries are left.
-40c79a root_port_removed
+40c79a usb_root_port_removed
 40c7ad port_disabled
-40c7e0 disable_port | The enumeration failed: disables the port, then tries again or gives up.
-40c84d close_address_zero | Closes the control endpoint, after success to open it again at the new address.
+40c7e0 usb_disable_port | The enumeration failed: disables the port, then tries again or gives up.
+40c84d usb_close_address_zero | Closes the control endpoint, after success to open it again at the new address.
 40c8b2 attach_done | The driver has taken the device or refused it: goes on with the next interface or the next device.
 40ca3e attach_driver | Looks for a driver by class and hands the node to it.
-40ca72 packet_size_read | The first 8 bytes of the device descriptor have arrived: sets the address.
-40cb4d configuration_set | The device is configured: makes a node for each interface and looks for the drivers.
-40cc94 ask_packet_size | Asks address 0 for the first 8 bytes of the device descriptor; they tell the size of a packet.
-40cd94 configuration_read | The configuration descriptor has arrived: selects it.
-40ce4d ask_configuration | The device has its address: a device class goes to its driver, otherwise the configuration is read.
-40cf98 enumeration_timer | Timer of the enumeration: a delay is over, or a request has taken too long.
+40ca72 usb_packet_size_read | The first 8 bytes of the device descriptor have arrived: sets the address.
+40cb4d usb_configuration_set | The device is configured: makes a node for each interface and looks for the drivers.
+40cc94 usb_ask_packet_size | Asks address 0 for the first 8 bytes of the device descriptor; they tell the size of a packet.
+40cd94 usb_configuration_read | The configuration descriptor has arrived: selects it.
+40ce4d usb_ask_configuration | The device has its address: a device class goes to its driver, otherwise the configuration is read.
+40cf98 usb_enumeration_timer | Timer of the enumeration: a delay is over, or a request has taken too long.
 # --- the host controller
-40d73c take_endpoint | Takes an endpoint from the free list.
-40d74f open_endpoint | Opens a control, bulk or interrupt endpoint.
-40d8c3 get_endpoint_state | 1 = halted, 2 = has requests.
-40d8e4 set_endpoint_state | Clears (4) or sets (8) the data toggle, and clears the halt unless 1 is asked for.
-40d912 unlink_control_request | Takes a request out of the control queue.
-40d94b unlink_bulk_request | Takes a request out of the bulk queue.
-40d984 unlink_interrupt_request | Takes a request out of the queue of an interrupt endpoint.
-40d9b3 cancel_queued_requests | Cancels all requests of an endpoint that the controller does not have yet.
-40da29 pause_endpoint | Lets the controller skip an endpoint. Its list may be changed when the current frame is over.
-40da66 shut_down_host | At a reboot: switches the interrupts and the controller off.
-40daa1 cancel_host_request | Cancels a request: at once if it is still queued, else at the end of the frame.
-40db58 close_endpoint | Closes an endpoint at the end of the frame.
-40dbbf flush_endpoint | Cancels all requests of an endpoint.
-40dc12 dispatch_request | Hands a request to the function that carries it out.
-40ea9c reset_root_port | Resets a port of the root hub; `done` is called when that is over, or after 100 ms.
-40eae9 disable_root_port
-40eb06 port_reset_timed_out | Timer: the reset of a port has not come to an end.
-40eb31 root_hub_changed | The interrupt of the root hub: ends of resets, and devices put in or taken out.
-40ebf0 free_descriptor | Puts a transfer descriptor into the free list.
-40ec0d link_endpoint | Puts a control or bulk endpoint at the head of its list.
-40ec4a unlink_endpoint | Takes a control or bulk endpoint out of its list.
-40ec9a reverse_bits | The lowest `count` bits in reverse order.
-40ecb0 link_interval | Makes the lists of all longer intervals below `index` go on at `address`.
-40ed27 link_periodic_endpoint | Gives an interrupt or isochronous endpoint its place in the tree of intervals, where the least bandwidth is used.
-40ef03 unlink_periodic_endpoint | Takes an endpoint out of the tree of intervals and gives its bandwidth back.
-40f07c host_interrupt | Interrupt routine: keeps the count of frames and leaves the rest to host_interrupt_dpc.
-40f112 current_frame | The number of the current frame in 32 bits.
-40f136 follow_sound_clock
-40f249 request_done | The last descriptor of a request is through.
-40f2c5 descriptor_done | A descriptor is free again: starts requests that had to wait for one.
-40f2f7 transfer_failed | A descriptor ended with an error or a short packet: gives back the others of its request.
-40f3eb transfer_done | The controller is through with a descriptor.
-40f497 finish_cancelled | Takes the descriptors of cancelled requests out of their endpoints.
-40f599 cancel_running | Cancels everything that the controller has of an endpoint.
-40f5ef finish_flushed
-40f676 finish_closed | Keeps the data toggle of closed endpoints and frees them.
-40f750 host_interrupt_dpc | What follows an interrupt: finished transfers, requests that waited for the end of the frame, changes at the ports.
-40f866 take_isochronous_block
-40f878 open_isochronous | Opens an isochronous endpoint with its ring of descriptors.
-40fa25 close_isochronous | Closes an isochronous endpoint at the end of the frame.
-40fa69 free_isochronous | Unlocks the buffers that are left and frees the block.
-40faf2 attach_isochronous_buffer | Puts a buffer into the ring.
-40fc59 start_isochronous | Starts an isochronous endpoint at a given frame or at the next one.
-40fd78 stop_isochronous
-40fdd2 isochronous_done | The controller is through with a buffer: links the descriptor again and calls the callback.
-40fec2 take_descriptor | Takes a transfer descriptor from the free list.
-40fee2 take_control_descriptors | Reserves descriptors for a control request; false if there are not enough.
-40ff01 take_bulk_descriptors | The same for a bulk request.
-40ff20 count_descriptors | How many descriptors a request needs: one a packet, three more for a control request.
-40ff52 next_page_piece
-40ff8c start_request | Cuts a request into descriptors and hands them to the controller. A packet that crosses a page gets one descriptor with both addresses.
-41028a start_interrupt_requests | Starts queued requests of an interrupt endpoint, up to three descriptors at a time.
-4102dd start_bulk_requests | Starts queued bulk requests while there are descriptors.
-41032a start_control_requests | Starts queued control requests while there are descriptors.
-410377 queue_interrupt_request
-4103aa queue_bulk_request
-4103e6 queue_control_request
-410422 transfer | Queues a control, bulk or interrupt transfer.
+40d73c ohci_take_endpoint | Takes an endpoint from the free list.
+40d74f ohci_open_endpoint | Opens a control, bulk or interrupt endpoint.
+40d8c3 ohci_get_endpoint_state | 1 = halted, 2 = has requests.
+40d8e4 ohci_set_endpoint_state | Clears (4) or sets (8) the data toggle, and clears the halt unless 1 is asked for.
+40d912 ohci_unlink_control_request | Takes a request out of the control queue.
+40d94b ohci_unlink_bulk_request | Takes a request out of the bulk queue.
+40d984 ohci_unlink_interrupt_request | Takes a request out of the queue of an interrupt endpoint.
+40d9b3 ohci_cancel_queued_requests | Cancels all requests of an endpoint that the controller does not have yet.
+40da29 ohci_pause_endpoint | Lets the controller skip an endpoint. Its list may be changed when the current frame is over.
+40da66 ohci_shut_down | At a reboot: switches the interrupts and the controller off.
+40daa1 ohci_cancel_request | Cancels a request: at once if it is still queued, else at the end of the frame.
+40db58 ohci_close_endpoint | Closes an endpoint at the end of the frame.
+40dbbf ohci_flush_endpoint | Cancels all requests of an endpoint.
+40dc12 ohci_dispatch_request | Hands a request to the function that carries it out.
+40ea9c ohci_reset_root_port | Resets a port of the root hub; `done` is called when that is over, or after 100 ms.
+40eae9 ohci_disable_root_port
+40eb06 ohci_port_reset_timed_out | Timer: the reset of a port has not come to an end.
+40eb31 ohci_root_hub_changed | The interrupt of the root hub: ends of resets, and devices put in or taken out.
+40ebf0 ohci_free_descriptor | Puts a transfer descriptor into the free list.
+40ec0d ohci_link_endpoint | Puts a control or bulk endpoint at the head of its list.
+40ec4a ohci_unlink_endpoint | Takes a control or bulk endpoint out of its list.
+40ec9a ohci_reverse_bits | The lowest `count` bits in reverse order.
+40ecb0 ohci_link_interval | Makes the lists of all longer intervals below `index` go on at `address`.
+40ed27 ohci_link_periodic_endpoint | Gives an interrupt or isochronous endpoint its place in the tree of intervals, where the least bandwidth is used.
+40ef03 ohci_unlink_periodic_endpoint | Takes an endpoint out of the tree of intervals and gives its bandwidth back.
+40f07c ohci_interrupt | Interrupt routine: keeps the count of frames and leaves the rest to ohci_interrupt_dpc.
+40f112 ohci_current_frame | The number of the current frame in 32 bits.
+40f136 ohci_follow_sound_clock
+40f249 ohci_request_done | The last descriptor of a request is through.
+40f2c5 ohci_descriptor_done | A descriptor is free again: starts requests that had to wait for one.
+40f2f7 ohci_transfer_failed | A descriptor ended with an error or a short packet: gives back the others of its request.
+40f3eb ohci_transfer_done | The controller is through with a descriptor.
+40f497 ohci_finish_cancelled | Takes the descriptors of cancelled requests out of their endpoints.
+40f599 ohci_cancel_running | Cancels everything that the controller has of an endpoint.
+40f5ef ohci_finish_flushed
+40f676 ohci_finish_closed | Keeps the data toggle of closed endpoints and frees them.
+40f750 ohci_interrupt_dpc | What follows an interrupt: finished transfers, requests that waited for the end of the frame, changes at the ports.
+40f866 ohci_take_isochronous_block
+40f878 ohci_open_isochronous | Opens an isochronous endpoint with its ring of descriptors.
+40fa25 ohci_close_isochronous | Closes an isochronous endpoint at the end of the frame.
+40fa69 ohci_free_isochronous | Unlocks the buffers that are left and frees the block.
+40faf2 ohci_attach_isochronous_buffer | Puts a buffer into the ring.
+40fc59 ohci_start_isochronous | Starts an isochronous endpoint at a given frame or at the next one.
+40fd78 ohci_stop_isochronous
+40fdd2 ohci_isochronous_done | The controller is through with a buffer: links the descriptor again and calls the callback.
+40fec2 ohci_take_descriptor | Takes a transfer descriptor from the free list.
+40fee2 ohci_take_control_descriptors | Reserves descriptors for a control request; false if there are not enough.
+40ff01 ohci_take_bulk_descriptors | The same for a bulk request.
+40ff20 ohci_count_descriptors | How many descriptors a request needs: one a packet, three more for a control request.
+40ff52 ohci_next_page_piece
+40ff8c ohci_start_request | Cuts a request into descriptors and hands them to the controller. A packet that crosses a page gets one descriptor with both addresses.
+41028a ohci_start_interrupt_requests | Starts queued requests of an interrupt endpoint, up to three descriptors at a time.
+4102dd ohci_start_bulk_requests | Starts queued bulk requests while there are descriptors.
+41032a ohci_start_control_requests | Starts queued control requests while there are descriptors.
+410377 ohci_queue_interrupt_request
+4103aa ohci_queue_bulk_request
+4103e6 ohci_queue_control_request
+410422 ohci_transfer | Queues a control, bulk or interrupt transfer.
 # --- hubs
-40dd2a hub_reset_sent | The hub has taken the order to reset a port; the end of the reset comes as a change of the port.
-40dd56 hub_port_disabled
-40dd7a clear_connect_change | A device was connected: clears the change bit of the port, then hub_device_connected goes on.
-40ddd7 set_hub_active | Counts the hubs that are busy.
-40de0d hub_timed_out | Timer of the hubs; what it does depends on what it was started for.
-40de7e start_hub_timer | Starts the timer: 10 s for a descriptor, 75 ms for a new hub, 500 ms for the rest.
-40dee1 handle_port_changes | Takes one change bit of a port after the other: clears it at the hub and acts on it.
-40e02f hub_closed | The endpoints of a hub are closed: frees it.
-40e092 set_hub_port | Lets a hub reset or disable one of its ports.
-40e179 close_hub_control
-40e19b close_hub | Closes the endpoints of a hub, the interrupt endpoint first.
-40e1cd hub_halt_cleared | The halt of the interrupt endpoint is cleared: waits for changes again.
-40e25e port_status_read | The status of a port has arrived. After the fourth error in a row the hub is reset.
-40e2b9 hub_change_cleared
-40e314 detach_hub | Driver detach: the hub is gone, and with it all devices behind it.
-40e364 hub_changes_read | The hub reports which ports have changed.
-40e430 hub_status_read | The status of the hub itself has arrived.
-40e4f0 port_powered | A port has power: goes on with the next one, then waits for changes.
-40e55b ask_next_port | Asks for the status of the next port with a change; waits for new changes if there is none.
-40e62e port_change_cleared
-40e65e hub_device_connected | A port has a new device: hands it to the enumeration.
-40e6de hub_descriptor_read | The hub has told its number of ports: gives them power.
-40e789 hub_configured | The hub is configured: asks for its hub descriptor.
-40e805 hub_configuration_read | The configuration of the hub has arrived: opens its interrupt endpoint and selects the configuration.
-40e92b attach_hub | Driver attach: takes a free hub and asks for the configuration.
+40dd2a usb_hub_reset_sent | The hub has taken the order to reset a port; the end of the reset comes as a change of the port.
+40dd56 usb_hub_port_disabled
+40dd7a usb_hub_clear_connect_change | A device was connected: clears the change bit of the port, then usb_hub_device_connected goes on.
+40ddd7 usb_hub_set_active | Counts the hubs that are busy.
+40de0d usb_hub_timed_out | Timer of the hubs; what it does depends on what it was started for.
+40de7e usb_hub_start_timer | Starts the timer: 10 s for a descriptor, 75 ms for a new hub, 500 ms for the rest.
+40dee1 usb_hub_handle_port_changes | Takes one change bit of a port after the other: clears it at the hub and acts on it.
+40e02f usb_hub_closed | The endpoints of a hub are closed: frees it.
+40e092 usb_hub_set_port | Lets a hub reset or disable one of its ports.
+40e179 usb_hub_close_control
+40e19b usb_hub_close | Closes the endpoints of a hub, the interrupt endpoint first.
+40e1cd usb_hub_halt_cleared | The halt of the interrupt endpoint is cleared: waits for changes again.
+40e25e usb_hub_port_status_read | The status of a port has arrived. After the fourth error in a row the hub is reset.
+40e2b9 usb_hub_change_cleared
+40e314 usb_hub_detach | Driver detach: the hub is gone, and with it all devices behind it.
+40e364 usb_hub_changes_read | The hub reports which ports have changed.
+40e430 usb_hub_status_read | The status of the hub itself has arrived.
+40e4f0 usb_hub_port_powered | A port has power: goes on with the next one, then waits for changes.
+40e55b usb_hub_ask_next_port | Asks for the status of the next port with a change; waits for new changes if there is none.
+40e62e usb_hub_port_change_cleared
+40e65e usb_hub_device_connected | A port has a new device: hands it to the enumeration.
+40e6de usb_hub_descriptor_read | The hub has told its number of ports: gives them power.
+40e789 usb_hub_configured | The hub is configured: asks for its hub descriptor.
+40e805 usb_hub_configuration_read | The configuration of the hub has arrived: opens its interrupt endpoint and selects the configuration.
+40e92b usb_hub_attach | Driver attach: takes a free hub and asks for the configuration.
 # --- headsets
-4104a8 attach_communicator | Driver attach: an interface of a headset, either the microphone or the earphone.
+4104a8 headset_attach | Driver attach: an interface of a headset, either the microphone or the earphone.
 41058f add_reference
 4105ab get_info | Whether the stream goes in or out, and the smallest packet: 10 ms.
 4105f6 not_supported
@@ -255,15 +255,15 @@
 410876 take_first
 41088c open_stream | Takes a voice stream, opens the isochronous endpoint and starts it.
 4109de fill_transfers | Hands the waiting packets to the controller, up to 8 ms in each transfer. A frame that crosses two packets goes through the block.
-410c10 voice_transfer_done | A transfer is through. A frame of the microphone that came short is filled up with its last sample, a lost one with silence.
+410c10 headset_voice_transfer_done | A transfer is through. A frame of the microphone that came short is filled up with its last sample, a lost one with silence.
 410df6 return_packets | Gives all waiting packets back to the caller as aborted.
 410e77 queue_packet | Queues a packet of voice.
-410f0c create_communicator | Opens a headset direction with one of the eight sample rates. Both directions of a headset must have the same one.
-4110c7 communicator_closed | The isochronous endpoint is closed.
-411143 open_communicator | Public entry: opens a headset direction and sets its callback.
+410f0c headset_create | Opens a headset direction with one of the eight sample rates. Both directions of a headset must have the same one.
+4110c7 headset_communicator_closed | The isochronous endpoint is closed.
+411143 headset_open | Public entry: opens a headset direction and sets its callback.
 411173 begin_close
 4111ce close | Closes the stream, waits for that and frees it.
-411295 detach_communicator | Driver detach: the headset was taken out.
+411295 headset_detach | Driver detach: the headset was taken out.
 4112dc release
 # --- globals
 4086c4 input_types_begin

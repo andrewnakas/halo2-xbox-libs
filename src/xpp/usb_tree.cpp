@@ -3,23 +3,26 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-c_node *c_node::get_parent_40b0d2()
+// @retail 0x40b0d2
+c_node *c_node::get_parent()
 {
 	if (parent != 0x80)
-		return &usb_nodes_484090.nodes[parent];
+		return &g_usb_nodes.nodes[parent];
 	return 0;
 }
 
-c_node *c_node::get_child_40b0e9()
+// @retail 0x40b0e9
+c_node *c_node::get_child()
 {
 	if (child != 0x80)
-		return &usb_nodes_484090.nodes[child];
+		return &g_usb_nodes.nodes[child];
 	return 0;
 }
 
-c_node *c_node::get_sibling_40b100()
+// @retail 0x40b100
+c_node *c_node::get_sibling()
 {
 	if (sibling != 0x80)
-		return &usb_nodes_484090.nodes[sibling];
+		return &g_usb_nodes.nodes[sibling];
 	return 0;
 }

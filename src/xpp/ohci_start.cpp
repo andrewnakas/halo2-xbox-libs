@@ -3,14 +3,14 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *, void *, void *);
-extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *, void *, void *);
-extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *);
-extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *);
-void __fastcall start_ports_4093b3(s_host *host);
-void __fastcall set_host_registers_409628(s_host *host);
-void __stdcall read_revision_409689(s_host *host);
-void __stdcall take_over_controller_409694(s_host *host);
+extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *, void *, void *);
+extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *, void *, void *);
+extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *);
+extern "C" void __stdcall ohci_shut_down(HAL_SHUTDOWN_REGISTRATION *);
+void __fastcall ohci_start_ports(s_host *host);
+void __fastcall ohci_set_registers(s_host *host);
+void __stdcall ohci_read_revision(s_host *host);
+void __stdcall ohci_take_over_controller(s_host *host);
 
 union s_control
 {
@@ -25,13 +25,15 @@ union s_control
 	};
 };
 
-void __stdcall allocate_host_memory_40917e(s_pool_need *pool)
+// @retail 0x40917e
+void __stdcall ohci_allocate_memory(s_pool_need *pool)
 {
-	pool->allocate_409463();
+	pool->allocate_memory();
 }
 
 // Finds the interrupt of the USB controller and adds it. Hardware of revision 0xa1 is left alone.
-void __stdcall find_controllers_40918a()
+// @retail 0x40918a
+void __stdcall ohci_find_controllers()
 {
 	if (XboxHardwareInfo.McpRevision != 0xa1)
 	{
@@ -40,30 +42,31 @@ void __stdcall find_controllers_40918a()
 		resources.length = 0x1000;
 		resources.address = 0xfed00000;
 		resources.vector = HalGetInterruptVector(1, &resources.irql);
-		add_controller_408cd0(&resources, sizeof(s_host));
+		usb_add_controller(&resources, sizeof(s_host));
 	}
 }
 
 // Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
-long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resources)
+// @retail 0x4091cc
+long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 {
 	index--;
 	host->index = index;
 	host->resource = resources->length;
 	host->registers = (volatile s_registers *)resources->address;
-	read_revision_409689(host);
-	take_over_controller_409694(host);
+	ohci_read_revision(host);
+	ohci_take_over_controller(host);
 	volatile s_registers *registers = host->registers;
 	registers->root_a = 0x1200;
 	registers->root_b = 0;
 	registers->root_status = USB_WRONG_LENGTH;
-	KeInitializeDpc(&host->interrupt_dpc, host_interrupt_dpc_40f750, host);
-	host->hcca = host_memory_55f000.areas[index];
+	KeInitializeDpc(&host->interrupt_dpc, ohci_interrupt_dpc, host);
+	host->hcca = g_host_memory.areas[index];
 	dword command = registers->command_status;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	registers->command_status = command | 1;
 	KeStallExecutionProcessor(10);
-	set_host_registers_409628(host);
+	ohci_set_registers(host);
 	registers->control = 0xbe;
 	s_frame_interval interval;
 	interval.value = registers->frame_interval;
@@ -75,28 +78,29 @@ long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resource
 	{
 		for (long i = 0; i < 2; i++)
 		{
-			s_endpoint *endpoint = take_endpoint_40d73c();
+			s_endpoint *endpoint = ohci_take_endpoint();
 			memset(endpoint, 0, sizeof(*endpoint));
-			endpoint->address = (dword)endpoint - host_memory_55f000.to_physical;
+			endpoint->address = (dword)endpoint - g_host_memory.to_physical;
 			endpoint->type = ENDPOINT_CONTROL;
 			endpoint->control.packet_size = 8;
-			link_endpoint_40ec0d(host, endpoint);
+			ohci_link_endpoint(host, endpoint);
 		}
 	}
 	KfLowerIrql(irql);
-	KeInitializeInterrupt(&host_memory_55f000.interrupts[index], (PKSERVICE_ROUTINE)host_interrupt_40f07c, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
-	KeConnectInterrupt(&host_memory_55f000.interrupts[index]);
-	host->shutdown.NotificationRoutine = shut_down_host_40da66;
+	KeInitializeInterrupt(&g_host_memory.interrupts[index], (PKSERVICE_ROUTINE)ohci_interrupt, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
+	KeConnectInterrupt(&g_host_memory.interrupts[index]);
+	host->shutdown.NotificationRoutine = ohci_shut_down;
 	host->shutdown.Priority = 1;
 	InitializeListHead(&host->shutdown.ListEntry);
 	HalRegisterShutdownNotification(&host->shutdown, 1);
 	registers->interrupt_enable = 0x80000033;
-	start_ports_4093b3(host);
+	ohci_start_ports(host);
 	return 0;
 }
 
 // Also in ohci_ports.cpp: its body has to be visible here (it does not keep the pointer to the changes).
-void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes)
+// @retail 0x40ea0d
+void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 {
 	byte mask = 1;
 	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
@@ -106,26 +110,27 @@ void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes
 			if (changes->connected & mask)
 			{
 				if (mask & host->connected)
-					root_port_removed_40c79a(host, i + 1);
+					usb_root_port_removed(host, i + 1);
 				else
 					host->connected |= mask;
-				root_port_connected_40c46a(host, i + 1);
+				usb_root_port_connected(host, i + 1);
 			}
 			else if (mask & host->connected)
 			{
 				host->connected &= ~mask;
-				root_port_removed_40c79a(host, i + 1);
+				usb_root_port_removed(host, i + 1);
 			}
 		}
 	}
 }
 
 // Reads which ports have a device already and reports them.
-void __fastcall start_ports_4093b3(s_host *host)
+// @retail 0x4093b3
+void __fastcall ohci_start_ports(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
 	KeInitializeTimerEx(&host->port_timer, (TIMER_TYPE)0);
-	KeInitializeDpc(&host->port_dpc, port_reset_timed_out_40eb06, host);
+	KeInitializeDpc(&host->port_dpc, ohci_port_reset_timed_out, host);
 	host->port_count = 4;
 	{
 		s_port_status status;
@@ -150,13 +155,14 @@ void __fastcall start_ports_4093b3(s_host *host)
 	}
 	registers->interrupt_enable = 0x40;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	report_port_changes_40ea0d(host, &changes);
+	ohci_report_port_changes(host, &changes);
 	KfLowerIrql(irql);
 }
 
 // Takes one block of contiguous memory and cuts it into the area shared with the controller, isochronous rings, endpoints and
 // descriptors.
-void s_pool_need::allocate_409463()
+// @retail 0x409463
+void s_pool_need::allocate_memory()
 {
 	dword isochronous_size = (isochronous_descriptors << 6) + 0x30;
 	dword frames;
@@ -169,71 +175,72 @@ void s_pool_need::allocate_409463()
 	size = pages << 12;
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
-	host_memory_55f000.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
+	g_host_memory.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
 	byte *end;
 	dword bytes = size;
 	memset(memory, 0, bytes);
 	dword i;
-	host_memory_55f000.areas[0] = memory;
+	g_host_memory.areas[0] = memory;
 	end = memory + bytes;
-	host_memory_55f000.endpoints = 0;
+	g_host_memory.endpoints = 0;
 	frames = isochronous_descriptors;
 	memory += 0x100;
 	i = 0;
-	host_memory_55f000.ring_size = frames;
-	host_memory_55f000.isochronous_endpoints = 0;
+	g_host_memory.ring_size = frames;
+	g_host_memory.isochronous_endpoints = 0;
 	for (; i < isochronous_endpoints; i++)
 	{
-		*(void **)memory = host_memory_55f000.isochronous_endpoints;
-		host_memory_55f000.isochronous_endpoints = memory;
+		*(void **)memory = g_host_memory.isochronous_endpoints;
+		g_host_memory.isochronous_endpoints = memory;
 		memory += isochronous_size;
-		((s_endpoint *)memory)->next = host_memory_55f000.endpoints;
-		host_memory_55f000.endpoints = (s_endpoint *)memory;
+		((s_endpoint *)memory)->next = g_host_memory.endpoints;
+		g_host_memory.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
 	for (; i < endpoints; i++)
 	{
-		((s_endpoint *)memory)->next = host_memory_55f000.endpoints;
-		host_memory_55f000.endpoints = (s_endpoint *)memory;
+		((s_endpoint *)memory)->next = g_host_memory.endpoints;
+		g_host_memory.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
 	dword count = 0;
 	s_transfer_descriptor *last;
-	host_memory_55f000.descriptors = 0;
-	host_memory_55f000.first_descriptor = (s_transfer_descriptor *)memory;
+	g_host_memory.descriptors = 0;
+	g_host_memory.first_descriptor = (s_transfer_descriptor *)memory;
 	while (memory + sizeof(s_transfer_descriptor) <= end)
 	{
 		last = (s_transfer_descriptor *)memory;
-		last->address = (dword)last - host_memory_55f000.to_physical;
-		free_descriptor_40ebf0(last);
+		last->address = (dword)last - g_host_memory.to_physical;
+		ohci_free_descriptor(last);
 		memory += sizeof(s_transfer_descriptor);
 		count++;
 	}
-	host_memory_55f000.last_descriptor = last;
-	host_memory_55f000.field_18 = 0;
-	host_memory_55f000.field_1c = 1000;
-	host_memory_55f000.control_limit = control_descriptors;
-	host_memory_55f000.bulk_limit = bulk_descriptors;
+	g_host_memory.last_descriptor = last;
+	g_host_memory.field_18 = 0;
+	g_host_memory.field_1c = 1000;
+	g_host_memory.control_limit = control_descriptors;
+	g_host_memory.bulk_limit = bulk_descriptors;
 	if (count > descriptors)
 	{
 		byte rest = (byte)(count - descriptors);
-		if (host_memory_55f000.bulk_limit != 0)
+		if (g_host_memory.bulk_limit != 0)
 		{
 			byte half = rest >> 1;
-			host_memory_55f000.bulk_limit += half;
+			g_host_memory.bulk_limit += half;
 			rest -= half;
 		}
-		host_memory_55f000.control_limit += rest;
+		g_host_memory.control_limit += rest;
 		descriptors = count;
 	}
-	host_memory_55f000.control_left = host_memory_55f000.control_limit;
-	host_memory_55f000.bulk_left = host_memory_55f000.bulk_limit;
+	g_host_memory.control_left = g_host_memory.control_limit;
+	g_host_memory.bulk_left = g_host_memory.bulk_limit;
 }
 
 // Points the controller to its shared memory and sets the timing of the frames.
-void __fastcall set_host_registers_409628(s_host *host)
+// @retail 0x409628
+void __fastcall ohci_set_registers(s_host *host)
 {
-	host->registers->hcca = (dword)host->hcca - host_memory_55f000.to_physical;
+	host->registers->hcca = (dword)host->hcca - g_host_memory.to_physical;
 	host->registers->period_current = 0;
 	host->registers->control_head = 0;
 	host->registers->control_current = 0;
@@ -245,16 +252,18 @@ void __fastcall set_host_registers_409628(s_host *host)
 	shared->largest_packet = 0x2772;
 	shared->registers->periodic_start = 0x2a29;
 	host->periodic_limit = 0x236f;
-	host->registers->low_speed_threshold = bus_time_40b054(8, 3, 1);
+	host->registers->low_speed_threshold = usb_bus_time(8, 3, 1);
 }
 
-void __stdcall read_revision_409689(s_host *host)
+// @retail 0x409689
+void __stdcall ohci_read_revision(s_host *host)
 {
 	host->registers->revision;
 }
 
 // Makes the firmware give up the controller, or resumes a suspended one.
-void __stdcall take_over_controller_409694(s_host *host)
+// @retail 0x409694
+void __stdcall ohci_take_over_controller(s_host *host)
 {
 	s_control control;
 	control.value = host->registers->control;

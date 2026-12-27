@@ -3,35 +3,36 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern RTL_CRITICAL_SECTION mount_lock_408920;
-extern dword mounted_units_480108;         // one bit per mounted unit
+extern RTL_CRITICAL_SECTION g_mount_lock;
+extern dword g_mounted_units;         // one bit per mounted unit
 void *__stdcall function_012280(dword size, dword flags);
 void __stdcall function_0122c0(void *memory, dword flags);
-long __stdcall mount_unit_409e96(dword port, dword which, STRING *name);
-void __stdcall unmount_unit_409e29(dword port, dword which);
-DEVICE_OBJECT *__stdcall unit_device_409ceb(dword port, dword which);
+long __stdcall memory_unit_mount(dword port, dword which, STRING *name);
+void __stdcall memory_unit_unmount(dword port, dword which);
+DEVICE_OBJECT *__stdcall unit_device(dword port, dword which);
 
 // Mounts a memory unit if need be and copies a part of the first block of its file system.
-dword __stdcall read_unit_header_41136f(dword port, dword which, void *to, dword offset, dword length)
+// @retail 0x41136f
+dword __stdcall memory_unit_read_header(dword port, dword which, void *to, dword offset, dword length)
 {
 	long status;
 	char buffer[0x40];
 	STRING name;
 	byte letter = (byte)((port + 0x23) * 2 + which);
-	RtlEnterCriticalSection(&mount_lock_408920);
-	if (!(mounted_units_480108 & 1 << letter - 'F'))
+	RtlEnterCriticalSection(&g_mount_lock);
+	if (!(g_mounted_units & 1 << letter - 'F'))
 	{
 		name.Length = 0;
 		name.MaximumLength = sizeof(buffer) - 2;
 		name.Buffer = buffer;
-		status = mount_unit_409e96(port, which, &name);
+		status = memory_unit_mount(port, which, &name);
 	}
 	else
 		status = 0;
 	if (status >= 0)
 	{
 		DISK_GEOMETRY geometry;
-		DEVICE_OBJECT *device = unit_device_409ceb(port, which);
+		DEVICE_OBJECT *device = unit_device(port, which);
 		status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_DRIVE_GEOMETRY, device, 0, 0, &geometry, sizeof(geometry), 0, 0);
 		if (status >= 0)
 		{
@@ -63,9 +64,9 @@ dword __stdcall read_unit_header_41136f(dword port, dword which, void *to, dword
 					status = STATUS_INSUFFICIENT_RESOURCES;
 			}
 		}
-		if (!(mounted_units_480108 & 1 << letter - 'F'))
-			unmount_unit_409e29(port, which);
+		if (!(g_mounted_units & 1 << letter - 'F'))
+			memory_unit_unmount(port, which);
 	}
-	RtlLeaveCriticalSection(&mount_lock_408920);
+	RtlLeaveCriticalSection(&g_mount_lock);
 	return RtlNtStatusToDosError(status);
 }

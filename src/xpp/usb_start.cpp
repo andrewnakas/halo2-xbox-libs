@@ -3,7 +3,7 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern byte controller_count_484088;          // number of host controllers
+extern byte g_controller_count;          // number of host controllers
 
 __forceinline void raise(byte *most, byte value)
 {
@@ -30,9 +30,9 @@ __forceinline void raise(byte *most, byte value)
 	} \
 }
 
-__forceinline void *operator new[](unsigned int size, dword tag) { return allocate_at_start_40c1e9(size, tag); }
+__forceinline void *operator new[](unsigned int size, dword tag) { return usb_allocate_at_start(size, tag); }
 
-extern "C" void __stdcall enumeration_timer_40cf98(KDPC *, void *, void *, void *);
+extern "C" void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *);
 
 c_needs::c_needs(dword count, s_preallocation *in_types)
 {
@@ -47,41 +47,44 @@ c_needs::c_needs(dword count, s_preallocation *in_types)
 }
 
 // Starts everything: the drivers say what they need, then the memory, the nodes and the host controller are set up.
-void __stdcall start_usb_408c57(dword count, s_preallocation *types)
+// @retail 0x408c57
+void __stdcall usb_start(dword count, s_preallocation *types)
 {
 	c_needs needs(count, types);
-	for (s_driver **driver = drivers_begin_4086d4; driver < drivers_end_4086ec; driver++)
+	for (s_driver **driver = g_drivers_begin; driver < g_drivers_end; driver++)
 		if (*driver != 0)
 			(*driver)->start(&needs);
-	needs.sum_needs_408f92();
-	allocate_host_memory_40917e(&needs.pool);
-	usb_nodes_484090.allocate_4090db(needs.node_count, needs.most_interfaces);
-	controller_count_484088 = 0;
-	find_controllers_40918a();
+	needs.sum_needs();
+	ohci_allocate_memory(&needs.pool);
+	g_usb_nodes.allocate(needs.node_count, needs.most_interfaces);
+	g_controller_count = 0;
+	ohci_find_controllers();
 }
 
 // Makes a controller with its root node and starts the hardware.
-void __stdcall add_controller_408cd0(s_resources *resources, dword size)
+// @retail 0x408cd0
+void __stdcall usb_add_controller(s_resources *resources, dword size)
 {
 	dword total = size + sizeof(s_controller);
-	s_controller *controller = (s_controller *)allocate_at_start_40c1e9(total, 'DBSU');
+	s_controller *controller = (s_controller *)usb_allocate_at_start(total, 'DBSU');
 	if (controller != 0)
 	{
 		memset(controller, 0, total);
-		controller_count_484088++;
-		controller->index = controller_count_484088;
-		controller->root = usb_nodes_484090.take_node_40aff0();
+		g_controller_count++;
+		controller->index = g_controller_count;
+		controller->root = g_usb_nodes.take_node();
 		controller->root->type = NODE_ROOT;
 		controller->root->child = 0x80;
 		controller->root->parent = 0x80;
 		controller->root->sibling = 0x80;
 		controller->root->controller = controller;
-		start_host_4091cc(HOST(controller), (byte)controller->index, resources);
+		ohci_start(HOST(controller), (byte)controller->index, resources);
 	}
 }
 
 // How many devices of a public type the title asked for.
-dword c_needs::preallocated_count_408d4d(void *type)
+// @retail 0x408d4d
+dword c_needs::preallocated_count(void *type)
 {
 	if (types == 0)
 		return 0;
@@ -92,13 +95,15 @@ dword c_needs::preallocated_count_408d4d(void *type)
 }
 
 // True if the title gave no list of device types; the drivers then take their full numbers.
-long c_needs::no_preallocation_408d84()
+// @retail 0x408d84
+long c_needs::no_preallocation()
 {
 	return types == 0;
 }
 
 // Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept.
-void c_needs::add_need_408d90(s_need *need)
+// @retail 0x408d90
+void c_needs::add_need(s_need *need)
 {
 	dword i, left;
 	dword count = need->count;
@@ -112,7 +117,7 @@ void c_needs::add_need_408d90(s_need *need)
 		{
 			need->count -= 4;
 			need->type = 1;
-			add_need_408d90(need);
+			add_need(need);
 			need->count += 4;
 			count -= 4;
 			need->type = 2;
@@ -136,14 +141,15 @@ void c_needs::add_need_408d90(s_need *need)
 }
 
 // Adds up the needs of all drivers, and those of the hubs, to the numbers of nodes, endpoints and descriptors.
-void c_needs::sum_needs_408f92()
+// @retail 0x408f92
+void c_needs::sum_needs()
 {
 	dword a = 0;
 	dword b = 0;
 	dword c = 0;
 
 	node_count = 0x10;
-	if (more_hubs_4086f0)
+	if (g_more_hubs)
 		node_count = 0x30;
 	s_need *needs = normal;       // the three lists in one
 	node_count += (needs[0].interfaces + needs[5].interfaces + needs[10].interfaces) * 4 + 3;
@@ -160,7 +166,7 @@ void c_needs::sum_needs_408f92()
 		pool.isochronous_endpoints += other[i].isochronous_endpoints;
 		pool.isochronous_endpoints += more[i].isochronous_endpoints;
 	}
-	if (more_hubs_4086f0)
+	if (g_more_hubs)
 	{
 		c += 13;
 		a += 13;
@@ -179,7 +185,8 @@ void c_needs::sum_needs_408f92()
 }
 
 // Allocates the nodes and puts them all into the free list.
-void c_nodes::allocate_4090db(dword node_count, dword field)
+// @retail 0x4090db
+void c_nodes::allocate(dword node_count, dword field)
 {
 	busy = 0;
 	free = 0;
@@ -190,6 +197,6 @@ void c_nodes::allocate_4090db(dword node_count, dword field)
 	most_interfaces = (byte)field;
 	for (signed char i = 0; i < count - 1; i++)
 		nodes[i].parent = i + 1;
-	KeInitializeDpc(&dpc, enumeration_timer_40cf98, 0);
+	KeInitializeDpc(&dpc, usb_enumeration_timer, 0);
 	KeInitializeTimerEx(&timer, (TIMER_TYPE)0);
 }

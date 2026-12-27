@@ -38,7 +38,7 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - One source per chunk of `./xl plan`: `src/<library>/<start address>.cpp`, first a line saying what the code does, then
   `// @flags /O1 /Oi` (or what fits the library; find out with 3-4 small functions first, and see the table below), `#include "xl.h"` (types, HRESULT macros, xuid_t, try_lock). `.c` files work too.
 - Structures shared by several files of a library go to `include/<library>.h`. Only the lane that owns the library edits it.
-- **Names carry the retail address**: functions `function_3b065b`, data `data_48480c`, members
+- **Names carry the retail address** until they get a real name (then see the last chapter): functions `function_3b065b`, data `data_48480c`, members
   `c_client::function_3b0670`. The referee resolves relocations through that suffix. A better name is fine if the suffix
   stays: `close_task_3b0670`. Functions that already have a name in the listing (libcmt, xapilib, xvoice) use exactly that
   (decorated) name: write the class/namespace so that it comes out.
@@ -97,14 +97,16 @@ were in other source files than their callers (see the note on ecx/edx in IDIOMS
 Everything here was measured. Add new facts (one line each, with an example address) to `docs/IDIOMS.md`; read it first.
 
 ## Names, comments, files by subject
-After the match a library is made readable; `src/xpp` is the example.
+After the match a library is made readable; `src/xpp` is the example. The forms are those of halo2-decompiled (see CONTRIBUTING.md).
 1. Read the whole library. Write `docs/words/<library>.txt`: a name and a sentence for each function, names for globals and record fields.
-   `../.venv/bin/python tools/words.py apply docs/words/<library>.txt` puts them in everywhere; `words.py stat` counts what is left. The address
-   stays at the end of a name. A field is found by its record (the compiler says where it is used), so equal field names of other records are safe.
+   `python tools/words.py apply docs/words/<library>.txt` puts them in everywhere: the plain name, `// @retail 0x..` above the definition, `g_`
+   in front of a global and its row in `config/globals.csv`. A field is found by its record (the compiler says where it is used), so equal
+   field names of other records are safe. `python tools/words.py stat` counts what is left. A list that exchanges two names must run only once.
 2. A name says what the code does. What the code does not show stays `field_1c`, or gets a neutral name with a remark. No names from the
    development kit, its symbols or leaked source; public Win32, NT, USB, OHCI and SCSI names are fine.
 3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header.
 4. `docs/files/<library>.txt` says which functions go into which file; `tools/resort.py` writes the new files to a folder of their own. Check them
    there: a function may need another one in its file, or must not see it. Say so in the file.
 5. A place that is worded only for the compiler gets a remark in the source, and its line in `docs/STEERED.md`.
-6. `./xl lib src/<library>` after each step, `./xl all` at the end: nothing may be lost.
+6. Read the names once more against the code: a wrong name matches too.
+7. `./xl lib src/<library>` after each step, `./xl all` at the end: nothing may be lost.

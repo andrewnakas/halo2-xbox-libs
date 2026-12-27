@@ -4,16 +4,18 @@
 #include "xpp_lib.h"
 
 // Puts a transfer descriptor into the free list.
-void __stdcall free_descriptor_40ebf0(s_transfer_descriptor *descriptor)
+// @retail 0x40ebf0
+void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor)
 {
 	descriptor->next = -1;
 	descriptor->unknown_1f = 0xff;
-	descriptor->free = host_memory_55f000.descriptors;
-	host_memory_55f000.descriptors = descriptor;
+	descriptor->free = g_host_memory.descriptors;
+	g_host_memory.descriptors = descriptor;
 }
 
 // The lowest `count` bits in reverse order.
-dword __fastcall reverse_bits_40ec9a(dword count, dword value)
+// @retail 0x40ec9a
+dword __fastcall ohci_reverse_bits(dword count, dword value)
 {
 	dword result = 0;
 	for (dword i = 0; i < count; i++)
@@ -25,55 +27,60 @@ dword __fastcall reverse_bits_40ec9a(dword count, dword value)
 }
 
 // The number of the current frame in 32 bits.
-dword __fastcall current_frame_40f112(s_host *host)
+// @retail 0x40f112
+dword __fastcall ohci_current_frame(s_host *host)
 {
 	dword high = host->frame_high;
 	dword frame = host->shared->frame;
 	return whole_frame(frame, high);
 }
 
-void *__stdcall take_isochronous_block_40f866()
+// @retail 0x40f866
+void *__stdcall ohci_take_isochronous_block()
 {
-	void *block = host_memory_55f000.isochronous_endpoints;
+	void *block = g_host_memory.isochronous_endpoints;
 	if (block != 0)
-		host_memory_55f000.isochronous_endpoints = *(void **)block;
+		g_host_memory.isochronous_endpoints = *(void **)block;
 	return block;
 }
 
 // Takes a transfer descriptor from the free list.
-s_transfer_descriptor *__stdcall take_descriptor_40fec2(byte index)
+// @retail 0x40fec2
+s_transfer_descriptor *__stdcall ohci_take_descriptor(byte index)
 {
-	s_transfer_descriptor *descriptor = host_memory_55f000.descriptors;
+	s_transfer_descriptor *descriptor = g_host_memory.descriptors;
 	if (descriptor != 0)
-		host_memory_55f000.descriptors = descriptor->free;
+		g_host_memory.descriptors = descriptor->free;
 	descriptor->control.isochronous = 0;
 	descriptor->unknown_1f = index;
 	return descriptor;
 }
 
 // Reserves descriptors for a control request; false if there are not enough.
-byte __stdcall take_control_descriptors_40fee2(word count)
+// @retail 0x40fee2
+byte __stdcall ohci_take_control_descriptors(word count)
 {
 	long result;
-	if (host_memory_55f000.control_left < count)
+	if (g_host_memory.control_left < count)
 		result = 0;
 	else
 	{
-		host_memory_55f000.control_left -= count;
+		g_host_memory.control_left -= count;
 		result = 1;
 	}
 	return (byte)result;
 }
 
 // The same for a bulk request.
-byte __stdcall take_bulk_descriptors_40ff01(word count)
+// @retail 0x40ff01
+byte __stdcall ohci_take_bulk_descriptors(word count)
 {
 	long result;
-	if (host_memory_55f000.bulk_left < count)
+	if (g_host_memory.bulk_left < count)
 		result = 0;
 	else
 	{
-		host_memory_55f000.bulk_left -= count;
+		g_host_memory.bulk_left -= count;
 		result = 1;
 	}
 	return (byte)result;

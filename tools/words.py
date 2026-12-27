@@ -6,13 +6,14 @@
 A word list has one entry a line, '#' starts a remark:
   408940 start_memory_units | One sentence that says what the function does.
   s_need.field_2 interfaces | what the field is
-The address stays at the end of a function's or global's name (start_memory_units_408940), because the referee reads it there.
+A function gets its plain name and a line `// @retail 0x408940` above its definition; a global becomes g_<name> with a row in
+config/globals.csv. Both are the form of halo2-decompiled, and the referee takes the addresses from there.
 A field is renamed in its record; then the compiler says which uses no longer fit (error C2039), so only uses of that record change.
 Check afterwards with `xl.py lib src/<library>` and, for names other libraries use, `xl.py all`.
 """
 import concurrent.futures as cf, glob, os, re, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cc
+import cc, image as xbe
 ROOT = cc.ROOT
 rd = lambda p: open(p, encoding='utf-8', errors='surrogateescape', newline='').read()
 
@@ -50,7 +51,14 @@ def apply(path, lib):
     funcs, fields = parse(path)
     new = {}
     for a, (name, _) in funcs.items():
-        new[a] = name if name == '-' else f'{name}_{a}'
+        new[a] = name if name == '-' else name if int(a, 16) in xbe.ROWS else 'g_' + name
+    twice = {n for n in new.values() if n != '-' and list(new.values()).count(n) > 1}
+    if twice:
+        sys.exit(f'two addresses with one name: {sorted(twice)}')
+    globals_file = ROOT + '/config/globals.csv'
+    rows = dict(l.split(',', 1) for l in rd(globals_file).splitlines()[1:]) if os.path.exists(globals_file) else {}
+    rows.update({a: f'{n},{funcs[a][1].replace(",", ";")}' for a, n in new.items() if n.startswith('g_')})
+    wr(globals_file, 'address,name,what it holds\n' + ''.join(f'{a},{r}\n' for a, r in sorted(rows.items())))
     pat = re.compile(r'\b([A-Za-z]\w*?)_([0-9a-f]{6})\b')   # also names of an earlier version of the list
     used, commented = set(), set()
     for p in tree():
@@ -65,16 +73,18 @@ def apply(path, lib):
         if '/src/' in p and not p.endswith('.asm'):
             for a in funcs:
                 name = new[a] if new[a] != '-' else f'function_{a}'
-                if not funcs[a][1] or name not in t:
+                if name not in t:
                     continue
                 m = re.search(DEF % name, t, re.M)
                 if m:
                     commented.add(a)
                     before = t[:m.start()].rstrip('\r\n ').splitlines()[-1:] or ['']
-                    if t[:m.start()].endswith('\n') and not t[:m.start()].endswith('\n\n') and before[0].startswith('//'):
-                        continue   # it has a comment already (delete it to get the list's)
+                    has = t[:m.start()].endswith('\n') and not t[:m.start()].endswith('\n\n') and before[0].startswith('//')
                     nl = '\r\n' if '\r\n' in t[:500] else '\n'
-                    t = t[:m.start()] + ''.join(f'// {x}{nl}' for x in wrap(funcs[a][1])) + t[m.start():]
+                    add = '' if has or not funcs[a][1] else ''.join(f'// {x}{nl}' for x in wrap(funcs[a][1]))   # an own comment stays
+                    if new[a] != '-' and not before[0].startswith('// @retail'):
+                        add += f'// @retail 0x{a}{nl}'
+                    t = t[:m.start()] + add + t[m.start():]
         if t != old:
             wr(p, t)
     for a in funcs:

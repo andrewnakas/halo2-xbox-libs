@@ -3,7 +3,9 @@
 A symbol's retail address comes from, in this order:
   1. `// @symbol <decorated name> 0x<va>` lines in the source (or an included header of this tree),
   2. config/names.csv and the names of config/functions_upstream.csv,
-  3. an address suffix in the name itself: function_3b0670, data_48480c, get_state_3b0670.
+  3. an address suffix in the name itself: function_3b0670, data_48480c, get_state_3b0670,
+  4. `// @retail 0x<va>` above the function's definition, anywhere in src/ (the form of halo2-decompiled), and config/globals.csv for
+     global variables. Members count with their class, so two classes may both have a `release`.
 Constants the compiler makes (strings, floats, tables, unwind data) are compared by content.
 """
 import os, re, struct, sys
@@ -18,6 +20,47 @@ for _v, _n in listing.NAMES.items():
     BYNAME.setdefault(_n, _v)
 for _v, _n in xbe.IMPORTS.items():
     BYNAME[xbe.import_symbol(_n)] = _v
+RETAIL = re.compile(r'^[ \t]*// @retail 0x([0-9a-fA-F]+)[ \t]*\r?\n((?:[ \t]*//[^\n]*\n)*)([^\n]*)', re.M)
+DECL = re.compile(r'((?:\w+::)?\w+)\s*\((?!\s*\*)')
+
+
+def marked():
+    """name (Class::name for a member) -> address, from the @retail lines and config/globals.csv"""
+    d = {}
+    for top, _, fs in os.walk(os.path.join(xbe.ROOT, 'src')):
+        for f in fs:
+            if f.endswith(('.c', '.cpp')) and not f.startswith('w_'):
+                x = open(os.path.join(top, f), encoding='utf-8', errors='replace').read()
+                if '@retail' not in x:
+                    continue
+                for m in RETAIL.finditer(x):
+                    n = DECL.search(m[3])
+                    a = int(m[1], 16)
+                    if not n:
+                        sys.exit(f'{f}: no function below // @retail 0x{a:x}')
+                    if d.setdefault(n[1], a) != a:
+                        sys.exit(f'{f}: {n[1]} stands for 0x{d[n[1]]:x} and 0x{a:x}; give one of them another name')
+    p = os.path.join(xbe.ROOT, 'config', 'globals.csv')
+    if os.path.exists(p):
+        for l in open(p).read().splitlines()[1:]:
+            a, n = l.split(',')[:2]
+            if d.setdefault(n, int(a, 16)) != int(a, 16):
+                sys.exit(f'config/globals.csv: {n} has two addresses')
+    return d
+
+
+MARKED = marked()
+for _n, _v in MARKED.items():
+    if _v in xbe.ROWS:
+        listing.NAMES.setdefault(_v, _n)
+
+
+def full_name(n):
+    """Class::name of a decorated member, the plain name of anything else"""
+    m = re.match(r'\?(\w+)@(\w+)@@', n)
+    return f'{m[2]}::{m[1]}' if m else base_name(n)
+
+
 ABS = {'__except_list': 0, '__fltused': None}
 
 
@@ -69,6 +112,7 @@ class Referee:
                 return int(m[1], 16)
             if b in BYNAME:
                 return BYNAME[b]
+            return MARKED.get(full_name(name))
         return None
 
     def section(self, s, base, lo, hi, depth, errs, where):

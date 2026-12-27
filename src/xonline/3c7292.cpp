@@ -674,6 +674,7 @@ done:
 	return result;
 }
 
+// @retail 0x4112dc
 __forceinline void release(c_client *client, void **task)
 {
 	if (*task != 0)

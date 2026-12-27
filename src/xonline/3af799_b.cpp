@@ -341,7 +341,7 @@ struct c_client
 };
 
 extern c_client *data_48480c;
-extern const byte memory_unit_type_4087a8[];
+extern const byte g_memory_unit_type[];
 extern const char data_4654a0[];  // "\\Device\\Harddisk0\\Partition2\\"
 extern const char data_4654d0[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 extern const qword data_56ae28;
@@ -354,8 +354,8 @@ void __stdcall function_36d1fa(dword cipher, void *table, const void *key);     
 void __stdcall function_36d200(void *key, dword size);                                                                    // XcDESKeyParity
 int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
 long __stdcall function_3cf9d6(long, dword, void *, dword size);
-dword __stdcall get_devices_409884(const void *type, long, long);
-HRESULT __stdcall read_unit_header_41136f(dword port, dword slot, void *data, dword first, dword size);
+dword __stdcall input_get_devices(const void *type, long, long);
+HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dword first, dword size);
 
 void c_client::function_3b064a(void *task)
 {
@@ -534,11 +534,11 @@ HRESULT c_client::function_3b0a87(s_user *users, dword *count)
 	}
 	if (domain[0] != 'VRSG')
 	{
-		dword present = get_devices_409884(memory_unit_type_4087a8, 0, 0);
+		dword present = input_get_devices(g_memory_unit_type, 0, 0);
 		for (i = 0; i < 4; i++)
 			for (j = 0; j < 2; j++)
 				if (present & (1 << (i + j * 16)))
-					if (SUCCEEDED(read_unit_header_41136f(i, j, data, 0x50, sizeof(s_account))))
+					if (SUCCEEDED(memory_unit_read_header(i, j, data, 0x50, sizeof(s_account))))
 						function_3b094c((s_account *)data, 0, (((i | 0xfffffffc) << 1) | j) << 28, times, users, count);
 	}
 	return 0;

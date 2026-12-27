@@ -3,8 +3,8 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define PHYSICAL(p) ((dword)(p) - host_memory_55f000.to_physical)
-#define VIRTUAL(type, address) ((type *)(host_memory_55f000.to_physical + (address)))
+#define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
+#define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
 #define ADDRESS(x) ((x) & ~0xf)   // the low four bits of a link are flags
 
 __forceinline s_interval *at(s_interval *intervals, byte index)
@@ -39,12 +39,13 @@ __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 struct s_isochronous_result { dword condition; dword count; word offsets[8]; };
 
 // Opens an isochronous endpoint with its ring of descriptors.
-long __fastcall open_isochronous_40f878(s_host *host, s_request *request)
+// @retail 0x40f878
+long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 {
 	long result;
-	dword count = host_memory_55f000.ring_size;
+	dword count = g_host_memory.ring_size;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	void *block = take_isochronous_block_40f866();
+	void *block = ohci_take_isochronous_block();
 	if (block == 0)
 		result = USB_NO_MEMORY;
 	else
@@ -55,7 +56,7 @@ long __fastcall open_isochronous_40f878(s_host *host, s_request *request)
 		endpoint->address = PHYSICAL(endpoint);
 		endpoint->type = ENDPOINT_ISOCHRONOUS;
 		endpoint->interval = 1;
-		endpoint->bandwidth = bus_time_40b054(request->open_isochronous.packet_size, 1, 0);
+		endpoint->bandwidth = usb_bus_time(request->open_isochronous.packet_size, 1, 0);
 		endpoint->limit = (byte)count;
 		endpoint->flags = request->open_isochronous.repeat & 1;
 		endpoint->control.address = request->open_isochronous.address;
@@ -81,14 +82,14 @@ long __fastcall open_isochronous_40f878(s_host *host, s_request *request)
 		}
 		endpoint->descriptors[i - 1].next = 0;
 		endpoint->descriptors[0].previous = i - 1;
-		result = link_periodic_endpoint_40ed27(host, endpoint);
+		result = ohci_link_periodic_endpoint(host, endpoint);
 		if (result >= 0)
 			request->endpoint = endpoint;
 		else
 		{
 			request->endpoint = 0;
-			*(void **)block = host_memory_55f000.isochronous_endpoints;
-			host_memory_55f000.isochronous_endpoints = block;
+			*(void **)block = g_host_memory.isochronous_endpoints;
+			g_host_memory.isochronous_endpoints = block;
 		}
 	}
 	request->status = result;
@@ -97,12 +98,13 @@ long __fastcall open_isochronous_40f878(s_host *host, s_request *request)
 }
 
 // Closes an isochronous endpoint at the end of the frame.
-long __fastcall close_isochronous_40fa25(s_host *host, s_request *request)
+// @retail 0x40fa25
+long __fastcall ohci_close_isochronous(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	unlink_periodic_endpoint_40ef03(host, endpoint);
-	pause_endpoint_40da29(host, endpoint);
+	ohci_unlink_periodic_endpoint(host, endpoint);
+	ohci_pause_endpoint(host, endpoint);
 	request->close.link = host->closed;
 	host->closed = request;
 	KfLowerIrql(irql);
@@ -110,7 +112,8 @@ long __fastcall close_isochronous_40fa25(s_host *host, s_request *request)
 }
 
 // Unlocks the buffers that are left and frees the block.
-void __fastcall free_isochronous_40fa69(s_host *, s_request *request)
+// @retail 0x40fa69
+void __fastcall ohci_free_isochronous(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	dword index = endpoint->current - endpoint->attached + endpoint->limit;
@@ -123,14 +126,15 @@ void __fastcall free_isochronous_40fa69(s_host *, s_request *request)
 	}
 	endpoint->attached--;
 	void *block = (s_isochronous_descriptor *)endpoint - endpoint->limit;
-	*(void **)block = host_memory_55f000.isochronous_endpoints;
-	host_memory_55f000.isochronous_endpoints = block;
+	*(void **)block = g_host_memory.isochronous_endpoints;
+	g_host_memory.isochronous_endpoints = block;
 	request->status = 0;
-	finish_request_40b040(request);
+	usb_finish_request(request);
 }
 
 // Puts a buffer into the ring.
-long __fastcall attach_isochronous_buffer_40faf2(s_host *host, s_request *request)
+// @retail 0x40faf2
+long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 {
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
@@ -162,7 +166,7 @@ long __fastcall attach_isochronous_buffer_40faf2(s_host *host, s_request *reques
 			memcpy(descriptor->saved, descriptor->offsets, sizeof(descriptor->saved));
 		if (endpoint->flags & 2)
 		{
-			dword frame = current_frame_40f112(host) + 1;
+			dword frame = ohci_current_frame(host) + 1;
 			if ((long)(endpoint->next_frame - frame) > 0)
 				frame = endpoint->next_frame;
 			descriptor->control.frame = frame;
@@ -174,12 +178,13 @@ long __fastcall attach_isochronous_buffer_40faf2(s_host *host, s_request *reques
 	}
 	KfLowerIrql(irql);
 	request->status = result;
-	finish_request_40b040(request);
+	usb_finish_request(request);
 	return result;
 }
 
 // Starts an isochronous endpoint at a given frame or at the next one.
-long __fastcall start_isochronous_40fc59(s_host *host, s_request *request)
+// @retail 0x40fc59
+long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 {
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
@@ -190,7 +195,7 @@ long __fastcall start_isochronous_40fc59(s_host *host, s_request *request)
 		goto done;
 	}
 	dword frame;
-	frame = current_frame_40f112(host);
+	frame = ohci_current_frame(host);
 	if (endpoint->flags & 4)
 	{
 		endpoint->flags &= ~4;
@@ -202,7 +207,7 @@ long __fastcall start_isochronous_40fc59(s_host *host, s_request *request)
 			KeDelayExecutionThread(0, 0, &delay);
 			irql = KeRaiseIrqlToDpcLevel();
 		}
-		frame = current_frame_40f112(host);
+		frame = ohci_current_frame(host);
 	}
 	if (endpoint->flags & 1 && endpoint->limit != endpoint->attached)
 	{
@@ -236,11 +241,12 @@ long __fastcall start_isochronous_40fc59(s_host *host, s_request *request)
 done:
 	KfLowerIrql(irql);
 	request->status = result;
-	finish_request_40b040(request);
+	usb_finish_request(request);
 	return result;
 }
 
-long __fastcall stop_isochronous_40fd78(s_host *host, s_request *request)
+// @retail 0x40fd78
+long __fastcall ohci_stop_isochronous(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result = 0;
@@ -248,19 +254,20 @@ long __fastcall stop_isochronous_40fd78(s_host *host, s_request *request)
 	if (endpoint->flags & 2)
 	{
 		endpoint->control.skip = 1;
-		endpoint->frame = current_frame_40f112(host) + 2;
+		endpoint->frame = ohci_current_frame(host) + 2;
 		endpoint->flags = endpoint->flags & ~2 | 4;
 	}
 	else
 		result = USB_NOT_RUNNING;
 	KfLowerIrql(irql);
 	request->status = result;
-	finish_request_40b040(request);
+	usb_finish_request(request);
 	return result;
 }
 
 // The controller is through with a buffer: links the descriptor again and calls the callback.
-void __fastcall isochronous_done_40fdd2(s_host *host, s_isochronous_descriptor *descriptor)
+// @retail 0x40fdd2
+void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *descriptor)
 {
 	s_endpoint *endpoint = descriptor->endpoint;
 	s_isochronous_result result;
@@ -275,7 +282,7 @@ void __fastcall isochronous_done_40fdd2(s_host *host, s_isochronous_descriptor *
 	endpoint->descriptors[descriptor->previous].next = address;
 	if (endpoint->flags & 1)
 	{
-		dword frame = current_frame_40f112(host) + 1;
+		dword frame = ohci_current_frame(host) + 1;
 		if ((long)(endpoint->next_frame - frame) >= 0)
 			frame = endpoint->next_frame;
 		descriptor->control.frame = frame;

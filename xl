@@ -1,2 +1,6 @@
 #!/bin/sh
-exec "$(dirname "$0")/../.venv/bin/python" "$(dirname "$0")/tools/xl.py" "$@"
+# the workbench; Python 3 with capstone (requirements.txt), or a virtual environment next to this repository
+here="$(dirname "$0")"
+python="$here/../.venv/bin/python"
+[ -x "$python" ] || python="${PYTHON:-python3}"
+exec "$python" "$here/tools/xl.py" "$@"

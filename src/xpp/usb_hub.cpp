@@ -11,100 +11,107 @@ extern union
 	byte bytes[0x30];
 	s_hub_configuration configuration;
 	s_hub_descriptor hub;
-} hub_descriptors_484178;                    // the descriptor of the configuration, later of the hub
-extern s_request hub_port_request_4841a8;     // resets and disables a port
-extern c_node *hub_port_device_4841d8;       // the device behind that port
-extern KDPC hub_timer_dpc_484208;
-extern dword hub_timer_purpose_484224;         // what the timer waits for: 0 a descriptor, 1 a reset, 2 the end of a port, 3 a new hub
+} g_hub_descriptors;                    // the descriptor of the configuration, later of the hub
+extern s_request g_hub_port_request;     // resets and disables a port
+extern c_node *g_hub_port_device;       // the device behind that port
+extern KDPC g_hub_timer_dpc;
+extern dword g_hub_timer_purpose;         // what the timer waits for: 0 a descriptor, 1 a reset, 2 the end of a port, 3 a new hub
 
-void __stdcall hub_device_connected_40e65e(s_request *request, void *context);
+void __stdcall usb_hub_device_connected(s_request *request, void *context);
 
-void __stdcall hub_changes_read_40e364(s_request *request, void *context);
+void __stdcall usb_hub_changes_read(s_request *request, void *context);
 
 // Driver start of the external hubs: 14 if the title may have more of them, else 6.
-void __stdcall start_hubs_409347(c_needs *)
+// @retail 0x409347
+void __stdcall usb_hub_start(c_needs *)
 {
-	hub_count_484230 = more_hubs_4086f0 ? 14 : 6;
-	hubs_used_484232 = 0;
-	hubs_484234 = (s_hub *)allocate_at_start_40c1e9(hub_count_484230 * sizeof(s_hub), 'HBSU');
-	memset(hubs_484234, 0, hub_count_484230 * sizeof(s_hub));
-	KeInitializeTimerEx(&hub_timer_4841e0, (TIMER_TYPE)0);
-	new_hub_484228 = 0;
+	g_hub_count = g_more_hubs ? 14 : 6;
+	g_hubs_used = 0;
+	g_hubs = (s_hub *)usb_allocate_at_start(g_hub_count * sizeof(s_hub), 'HBSU');
+	memset(g_hubs, 0, g_hub_count * sizeof(s_hub));
+	KeInitializeTimerEx(&g_hub_timer, (TIMER_TYPE)0);
+	g_new_hub = 0;
 }
 
 // The hub has taken the order to reset a port; the end of the reset comes as a change of the port.
-void __stdcall hub_reset_sent_40dd2a(s_request *request, void *context)
+// @retail 0x40dd2a
+void __stdcall usb_hub_reset_sent(s_request *request, void *context)
 {
 	if (request->status < 0)
 	{
-		KeCancelTimer(&hub_timer_4841e0);
-		((c_node *)context)->hub_reset_done_40c4e1(request->status, hub_port_device_4841d8);
+		KeCancelTimer(&g_hub_timer);
+		((c_node *)context)->hub_reset_done(request->status, g_hub_port_device);
 	}
 }
 
-void __stdcall hub_port_disabled_40dd56(s_request *request, void *context)
+// @retail 0x40dd56
+void __stdcall usb_hub_port_disabled(s_request *request, void *context)
 {
-	KeCancelTimer(&hub_timer_4841e0);
-	((c_node *)context)->port_disabled_40c7ad(request->status, hub_port_device_4841d8);
+	KeCancelTimer(&g_hub_timer);
+	((c_node *)context)->port_disabled(request->status, g_hub_port_device);
 }
 
-// A device was connected: clears the change bit of the port, then hub_device_connected goes on.
-void __stdcall clear_connect_change_40dd7a(c_node *node)
+// A device was connected: clears the change bit of the port, then usb_hub_device_connected goes on.
+// @retail 0x40dd7a
+void __stdcall usb_hub_clear_connect_change(c_node *node)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, hub_device_connected_40e65e, node, 0x23, 1, 1, hub->port, 0);
-	node->send_request_40b4df(&hub->request);
+	s_hub *hub = (s_hub *)node->get_extension();
+	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_device_connected, node, 0x23, 1, 1, hub->port, 0);
+	node->send_request(&hub->request);
 }
 
 // Counts the hubs that are busy.
-void __stdcall set_hub_active_40ddd7(s_hub *hub, dword active)
+// @retail 0x40ddd7
+void __stdcall usb_hub_set_active(s_hub *hub, dword active)
 {
 	if (hub->active && !active)
 	{
-		hub_idle_40c463();
+		usb_hub_idle();
 		hub->active = 0;
 	}
 	else if (!hub->active && active)
 	{
-		hub_active_40c45c();
+		usb_hub_active();
 		hub->active = 1;
 	}
 }
 
 // Timer of the hubs; what it does depends on what it was started for.
-extern "C" void __stdcall hub_timed_out_40de0d(KDPC *, void *context, void *, void *)
+// @retail 0x40de0d
+extern "C" void __stdcall usb_hub_timed_out(KDPC *, void *context, void *, void *)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	switch (hub_timer_purpose_484224)
+	s_hub *hub = (s_hub *)node->get_extension();
+	switch (g_hub_timer_purpose)
 	{
 	case 0:
-		node->cancel_request_40b117(&hub->request);
+		node->cancel_request(&hub->request);
 		break;
 	case 1:
-		node->hub_reset_done_40c4e1(USB_FAILED, hub_port_device_4841d8);
+		node->hub_reset_done(USB_FAILED, g_hub_port_device);
 		break;
 	case 2:
-		node->port_disabled_40c7ad(USB_FAILED, hub_port_device_4841d8);
+		node->port_disabled(USB_FAILED, g_hub_port_device);
 		break;
 	case 3:
-		if (new_hub_484228 != 0)
+		if (g_new_hub != 0)
 		{
-			set_hub_active_40ddd7(new_hub_484228, 0);
-			new_hub_484228 = 0;
+			usb_hub_set_active(g_new_hub, 0);
+			g_new_hub = 0;
 		}
 		break;
 	}
 }
 
 // Starts the timer: 10 s for a descriptor, 75 ms for a new hub, 500 ms for the rest.
-void __stdcall start_hub_timer_40de7e(dword step)
+// @retail 0x40de7e
+void __stdcall usb_hub_start_timer(dword step)
 {
-	if (new_hub_484228 != 0)
+	if (g_new_hub != 0)
 	{
-		KeCancelTimer(&hub_timer_4841e0);
-		set_hub_active_40ddd7(new_hub_484228, 0);
-		new_hub_484228 = 0;
+		KeCancelTimer(&g_hub_timer);
+		usb_hub_set_active(g_new_hub, 0);
+		g_new_hub = 0;
 	}
 	LARGE_INTEGER due;
 	if (step == 0)
@@ -113,21 +120,22 @@ void __stdcall start_hub_timer_40de7e(dword step)
 		due.QuadPart = -750000;
 	else
 		due.QuadPart = -5000000;
-	hub_timer_purpose_484224 = step;
-	KeSetTimer(&hub_timer_4841e0, due, &hub_timer_dpc_484208);
+	g_hub_timer_purpose = step;
+	KeSetTimer(&g_hub_timer, due, &g_hub_timer_dpc);
 }
 
 // Takes one change bit of a port after the other: clears it at the hub and acts on it.
-void __stdcall handle_port_changes_40dee1(c_node *node)
+// @retail 0x40dee1
+void __stdcall usb_hub_handle_port_changes(c_node *node)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	word feature;
 	if (hub->status.changed & 0x10)
 	{
-		if (hub_timer_purpose_484224 == 1 && hub_port_device_4841d8 != 0)
+		if (g_hub_timer_purpose == 1 && g_hub_port_device != 0)
 		{
 			long status = 0;
-			KeCancelTimer(&hub_timer_4841e0);
+			KeCancelTimer(&g_hub_timer);
 			if (hub->status.current & 2 && !(hub->status.current & 0x10))
 			{
 				if (hub->status.current & 0x200)
@@ -135,9 +143,9 @@ void __stdcall handle_port_changes_40dee1(c_node *node)
 			}
 			else
 				status = USB_FAILED;
-			c_node *device = hub_port_device_4841d8;
-			hub_port_device_4841d8 = 0;
-			node->hub_reset_done_40c4e1(status, device);
+			c_node *device = g_hub_port_device;
+			g_hub_port_device = 0;
+			node->hub_reset_done(status, device);
 		}
 		hub->status.changed &= ~0x10;
 		feature = 0x14;
@@ -149,14 +157,14 @@ void __stdcall handle_port_changes_40dee1(c_node *node)
 		if (hub->status.current & 1)
 		{
 			if (hub->connected & mask)
-				node->device_removed_40c65d(port);
-			clear_connect_change_40dd7a(node);
+				node->device_removed(port);
+			usb_hub_clear_connect_change(node);
 			return;
 		}
 		if (hub->connected & mask)
 		{
 			hub->connected &= ~mask;
-			node->device_removed_40c65d(port);
+			node->device_removed(port);
 		}
 		hub->status.changed &= ~1;
 		feature = 0x10;
@@ -179,109 +187,115 @@ void __stdcall handle_port_changes_40dee1(c_node *node)
 	else
 	{
 		hub->status.changed = 0;
-		port_change_cleared_40e62e(&hub->request, node);
+		usb_hub_port_change_cleared(&hub->request, node);
 		return;
 	}
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, port_change_cleared_40e62e, node, 0x23, 1, feature, hub->port, 0);
-	node->send_request_40b4df(&hub->request);
+	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_change_cleared, node, 0x23, 1, feature, hub->port, 0);
+	node->send_request(&hub->request);
 }
 
 // The endpoints of a hub are closed: frees it.
-void __stdcall hub_closed_40e02f(s_request *, void *context)
+// @retail 0x40e02f
+void __stdcall usb_hub_closed(s_request *, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	node->set_extension_40b12e(0);
+	s_hub *hub = (s_hub *)node->get_extension();
+	node->set_extension(0);
 	hub->flags &= ~1;
-	hubs_used_484232--;
+	g_hubs_used--;
 	if (hub->flags & 2)
 	{
-		set_hub_active_40ddd7(hub, 0);
-		if (hub == new_hub_484228)
+		usb_hub_set_active(hub, 0);
+		if (hub == g_new_hub)
 		{
-			KeCancelTimer(&hub_timer_4841e0);
-			new_hub_484228 = 0;
+			KeCancelTimer(&g_hub_timer);
+			g_new_hub = 0;
 		}
-		node->detach_done_40c4e6();
+		node->detach_done();
 	}
 	else
-		node->attach_done_40c8b2(USB_NO_MEMORY);
+		node->attach_done(USB_NO_MEMORY);
 }
 
 // Lets a hub reset or disable one of its ports.
-void __stdcall set_hub_port_40e092(c_node *node, byte port, c_node *device, byte disable)
+// @retail 0x40e092
+void __stdcall usb_hub_set_port(c_node *node, byte port, c_node *device, byte disable)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	byte code = 3;
 	word feature = 4;
 	dword step = 1;
-	request_callback done = hub_reset_sent_40dd2a;
+	request_callback done = usb_hub_reset_sent;
 	if (hub != 0 && hub->port_count >= port)
 	{
-		hub_port_device_4841d8 = device;
+		g_hub_port_device = device;
 		if (disable)
 		{
 			code = 1;
 			feature = 1;
-			done = hub_port_disabled_40dd56;
+			done = usb_hub_port_disabled;
 			step = 2;
 		}
-		SET_CONTROL(&hub_port_request_4841a8, 0, 0, 0, 0, done, node, 0x23, code, feature, port, 0);
-		start_hub_timer_40de7e(step);
-		node->send_request_40b4df(&hub_port_request_4841a8);
+		SET_CONTROL(&g_hub_port_request, 0, 0, 0, 0, done, node, 0x23, code, feature, port, 0);
+		usb_hub_start_timer(step);
+		node->send_request(&g_hub_port_request);
 	}
 	else
-		node->hub_reset_done_40c4e1(USB_NO_SUCH_PORT, device);
+		node->hub_reset_done(USB_NO_SUCH_PORT, device);
 }
 
-void __stdcall close_hub_control_40e179(s_request *request, void *context)
+// @retail 0x40e179
+void __stdcall usb_hub_close_control(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	SET_CLOSE_CONTROL(request, hub_closed_40e02f, node);
-	node->send_request_40b4df(request);
+	SET_CLOSE_CONTROL(request, usb_hub_closed, node);
+	node->send_request(request);
 }
 
 // Closes the endpoints of a hub, the interrupt endpoint first.
-void __stdcall close_hub_40e19b(c_node *node)
+// @retail 0x40e19b
+void __stdcall usb_hub_close(c_node *node)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	SET_CLOSE(&hub->request, hub->endpoint, close_hub_control_40e179, node);
-	node->send_request_40b4df(&hub->request);
+	s_hub *hub = (s_hub *)node->get_extension();
+	SET_CLOSE(&hub->request, hub->endpoint, usb_hub_close_control, node);
+	node->send_request(&hub->request);
 }
 
 // The halt of the interrupt endpoint is cleared: waits for changes again.
-void __stdcall hub_halt_cleared_40e1cd(s_request *request, void *context)
+// @retail 0x40e1cd
+void __stdcall usb_hub_halt_cleared(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
 	{
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 		return;
 	}
 	if (request->status < 0)
 	{
 		hub->flags |= 8;
-		node->reset_device_40c6d4();
+		node->reset_device();
 		return;
 	}
 	SET_STATE(request, hub->endpoint, 4);
-	node->send_request_40b4df(request);
-	SET_INTERRUPT(request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, hub_changes_read_40e364, node);
-	node->send_request_40b4df(request);
+	node->send_request(request);
+	SET_INTERRUPT(request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, usb_hub_changes_read, node);
+	node->send_request(request);
 }
 
 // The status of a port has arrived. After the fourth error in a row the hub is reset.
-void __stdcall port_status_read_40e25e(s_request *request, void *context)
+// @retail 0x40e25e
+void __stdcall usb_hub_port_status_read(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 	else if (request->status >= 0)
 	{
 		hub->errors = 0;
-		handle_port_changes_40dee1(node);
+		usb_hub_handle_port_changes(node);
 	}
 	else
 	{
@@ -289,47 +303,49 @@ void __stdcall port_status_read_40e25e(s_request *request, void *context)
 		if (hub->errors > 3)
 		{
 			hub->flags |= 8;
-			node->reset_device_40c6d4();
+			node->reset_device();
 		}
 		else
 		{
 			request->length = 4;
-			node->send_request_40b4df(request);
+			node->send_request(request);
 		}
 	}
 }
 
-void __stdcall hub_change_cleared_40e2b9(s_request *request, void *context)
+// @retail 0x40e2b9
+void __stdcall usb_hub_change_cleared(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 	else if (request->status < 0)
 	{
 		hub->errors++;
 		if (hub->errors > 3)
 		{
 			hub->flags |= 8;
-			node->reset_device_40c6d4();
+			node->reset_device();
 		}
 		else
 		{
 			request->length = 4;
-			node->send_request_40b4df(request);
+			node->send_request(request);
 		}
 	}
 	else
 	{
 		hub->errors = 0;
-		ask_next_port_40e55b(node);
+		usb_hub_ask_next_port(node);
 	}
 }
 
 // Driver detach: the hub is gone, and with it all devices behind it.
-void __stdcall detach_hub_40e314(c_node *node)
+// @retail 0x40e314
+void __stdcall usb_hub_detach(c_node *node)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	hub->flags |= 2;
 	dword mask = 1;
 	byte port = 1;
@@ -337,7 +353,7 @@ void __stdcall detach_hub_40e314(c_node *node)
 	{
 		if (hub->connected & mask)
 		{
-			node->device_removed_40c65d(port);
+			node->device_removed(port);
 			hub->connected &= ~mask;
 		}
 		mask <<= 1;
@@ -345,30 +361,31 @@ void __stdcall detach_hub_40e314(c_node *node)
 	}
 	while (port <= hub->port_count);
 	if (hub->flags & 8)
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 }
 
 // The hub reports which ports have changed.
-void __stdcall hub_changes_read_40e364(s_request *request, void *context)
+// @retail 0x40e364
+void __stdcall usb_hub_changes_read(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
 	{
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 		return;
 	}
 	if (request->status >= 0)
 	{
-		if (hub == new_hub_484228)
+		if (hub == g_new_hub)
 		{
-			KeCancelTimer(&hub_timer_4841e0);
-			new_hub_484228 = 0;
+			KeCancelTimer(&g_hub_timer);
+			g_new_hub = 0;
 		}
-		set_hub_active_40ddd7(hub, 1);
+		usb_hub_set_active(hub, 1);
 		hub->errors = 0;
 		hub->waiting = (byte)hub->status.current & (1 << (hub->port_count + 1)) - 1;
-		ask_next_port_40e55b(node);
+		usb_hub_ask_next_port(node);
 	}
 	else
 	{
@@ -376,24 +393,25 @@ void __stdcall hub_changes_read_40e364(s_request *request, void *context)
 		if (hub->errors > 3)
 		{
 			hub->flags |= 8;
-			node->reset_device_40c6d4();
+			node->reset_device();
 		}
 		else
 		{
-			SET_CONTROL(request, 0, 0, 0, 0, hub_halt_cleared_40e1cd, node, 2, 1, 0, hub->number, 0);
-			node->send_request_40b4df(request);
+			SET_CONTROL(request, 0, 0, 0, 0, usb_hub_halt_cleared, node, 2, 1, 0, hub->number, 0);
+			node->send_request(request);
 		}
 	}
 }
 
 // The status of the hub itself has arrived.
-void __stdcall hub_status_read_40e430(s_request *request, void *context)
+// @retail 0x40e430
+void __stdcall usb_hub_status_read(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
 	{
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 		return;
 	}
 	if (request->status < 0)
@@ -402,12 +420,12 @@ void __stdcall hub_status_read_40e430(s_request *request, void *context)
 		if (hub->errors > 3)
 		{
 			hub->flags |= 8;
-			node->reset_device_40c6d4();
+			node->reset_device();
 		}
 		else
 		{
 			request->length = 4;
-			node->send_request_40b4df(request);
+			node->send_request(request);
 		}
 		return;
 	}
@@ -425,35 +443,37 @@ void __stdcall hub_status_read_40e430(s_request *request, void *context)
 	}
 	else
 	{
-		ask_next_port_40e55b(node);
+		usb_hub_ask_next_port(node);
 		return;
 	}
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, hub_change_cleared_40e2b9, node, 0x20, 1, feature, 0, 0);
-	node->send_request_40b4df(&hub->request);
+	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_change_cleared, node, 0x20, 1, feature, 0, 0);
+	node->send_request(&hub->request);
 }
 
 // A port has power: goes on with the next one, then waits for changes.
-void __stdcall port_powered_40e4f0(s_request *request, void *context)
+// @retail 0x40e4f0
+void __stdcall usb_hub_port_powered(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->port == hub->port_count)
 	{
 		hub->port = 0;
-		SET_INTERRUPT(&hub->request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, hub_changes_read_40e364, node);
+		SET_INTERRUPT(&hub->request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, usb_hub_changes_read, node);
 	}
 	else
 	{
 		hub->port++;
 		request->setup.index = hub->port;
 	}
-	node->send_request_40b4df(&hub->request);
+	node->send_request(&hub->request);
 }
 
 // Asks for the status of the next port with a change; waits for new changes if there is none.
-void __stdcall ask_next_port_40e55b(c_node *node)
+// @retail 0x40e55b
+void __stdcall usb_hub_ask_next_port(c_node *node)
 {
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	byte waiting, mask;
 	mask = 1;
 	hub->port = 0;
@@ -471,98 +491,103 @@ void __stdcall ask_next_port_40e55b(c_node *node)
 	while (hub->port <= hub->port_count);
 	if (hub->port > hub->port_count)
 	{
-		SET_INTERRUPT(&hub->request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, hub_changes_read_40e364, node);
-		set_hub_active_40ddd7(hub, 0);
+		SET_INTERRUPT(&hub->request, hub->endpoint, &hub->status, hub->packet_size, 2, 1, usb_hub_changes_read, node);
+		usb_hub_set_active(hub, 0);
 	}
 	else if (hub->port == 0)
-		SET_CONTROL(&hub->request, &hub->status, 4, 2, 0, hub_status_read_40e430, node, 0xa0, 0, 0, 0, 4);
+		SET_CONTROL(&hub->request, &hub->status, 4, 2, 0, usb_hub_status_read, node, 0xa0, 0, 0, 0, 4);
 	else
-		SET_CONTROL(&hub->request, &hub->status, 4, 2, 0, port_status_read_40e25e, node, 0xa3, 0, 0, hub->port, 4);
-	node->send_request_40b4df(&hub->request);
+		SET_CONTROL(&hub->request, &hub->status, 4, 2, 0, usb_hub_port_status_read, node, 0xa3, 0, 0, hub->port, 4);
+	node->send_request(&hub->request);
 }
 
-void __stdcall port_change_cleared_40e62e(s_request *, void *context)
+// @retail 0x40e62e
+void __stdcall usb_hub_port_change_cleared(s_request *, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	if (hub->flags & 2)
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 	else if (hub->status.changed != 0)
-		handle_port_changes_40dee1(node);
+		usb_hub_handle_port_changes(node);
 	else
-		ask_next_port_40e55b(node);
+		usb_hub_ask_next_port(node);
 }
 
 // A port has a new device: hands it to the enumeration.
-void __stdcall hub_device_connected_40e65e(s_request *, void *context)
+// @retail 0x40e65e
+void __stdcall usb_hub_device_connected(s_request *, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
+	s_hub *hub = (s_hub *)node->get_extension();
 	hub->status.changed &= ~1;
 	byte mask = 1 << (hub->port - 1);
-	node->device_connected_40c295(hub->port, 5);
+	node->device_connected(hub->port, 5);
 	hub->connected |= mask;
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, port_change_cleared_40e62e, node, 0x23, 1, 0x10, hub->port, 0);
-	node->send_request_40b4df(&hub->request);
+	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_change_cleared, node, 0x23, 1, 0x10, hub->port, 0);
+	node->send_request(&hub->request);
 }
 
 // The hub has told its number of ports: gives them power.
-void __stdcall hub_descriptor_read_40e6de(s_request *request, void *context)
+// @retail 0x40e6de
+void __stdcall usb_hub_descriptor_read(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	KeCancelTimer(&hub_timer_4841e0);
+	s_hub *hub = (s_hub *)node->get_extension();
+	KeCancelTimer(&g_hub_timer);
 	if (request->status < 0)
 	{
-		close_hub_40e19b(node);
+		usb_hub_close(node);
 		return;
 	}
-	hub->port_count = hub_descriptors_484178.hub.port_count;
+	hub->port_count = g_hub_descriptors.hub.port_count;
 	if (hub->port_count > 7)
 		hub->port_count = 7;
-	start_hub_timer_40de7e(3);
-	new_hub_484228 = hub;
-	set_hub_active_40ddd7(hub, 1);
-	node->attach_done_40c8b2(0);
+	usb_hub_start_timer(3);
+	g_new_hub = hub;
+	usb_hub_set_active(hub, 1);
+	node->attach_done(0);
 	hub->port = 1;
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, port_powered_40e4f0, node, 0x23, 3, 8, 1, 0);
-	node->send_request_40b4df(&hub->request);
+	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_powered, node, 0x23, 3, 8, 1, 0);
+	node->send_request(&hub->request);
 }
 
 // The hub is configured: asks for its hub descriptor.
-void __stdcall hub_configured_40e789(s_request *request, void *context)
+// @retail 0x40e789
+void __stdcall usb_hub_configured(s_request *request, void *context)
 {
-	KeCancelTimer(&hub_timer_4841e0);
+	KeCancelTimer(&g_hub_timer);
 	if (request->status < 0)
 	{
-		close_hub_40e19b((c_node *)context);
+		usb_hub_close((c_node *)context);
 		return;
 	}
 	c_node *node = (c_node *)context;
-	SET_CONTROL(request, &hub_descriptors_484178, 8, 2, 1, hub_descriptor_read_40e6de, node, 0xa0, 6, 0x2900, 0, 8);
-	start_hub_timer_40de7e(0);
-	node->send_request_40b4df(request);
+	SET_CONTROL(request, &g_hub_descriptors, 8, 2, 1, usb_hub_descriptor_read, node, 0xa0, 6, 0x2900, 0, 8);
+	usb_hub_start_timer(0);
+	node->send_request(request);
 }
 
 // The configuration of the hub has arrived: opens its interrupt endpoint and selects the configuration.
-void __stdcall hub_configuration_read_40e805(s_request *request, void *context)
+// @retail 0x40e805
+void __stdcall usb_hub_configuration_read(s_request *request, void *context)
 {
 	c_node *node = (c_node *)context;
-	s_hub *hub = (s_hub *)node->get_extension_40b12a();
-	KeCancelTimer(&hub_timer_4841e0);
+	s_hub *hub = (s_hub *)node->get_extension();
+	KeCancelTimer(&g_hub_timer);
 	if (request->status >= 0)
 	{
 		dword offset = 0;
-		byte *descriptor = hub_descriptors_484178.bytes;
-		if (hub_descriptors_484178.configuration.total_length <= sizeof(hub_descriptors_484178) && request->length >= hub_descriptors_484178.configuration.total_length)
+		byte *descriptor = g_hub_descriptors.bytes;
+		if (g_hub_descriptors.configuration.total_length <= sizeof(g_hub_descriptors) && request->length >= g_hub_descriptors.configuration.total_length)
 		{
-			dword length = hub_descriptors_484178.configuration.total_length;
+			dword length = g_hub_descriptors.configuration.total_length;
 			do
 			{
 				offset += *descriptor;
 				if (*descriptor == 0 || offset >= length)
 					goto failed;
-				descriptor = &hub_descriptors_484178.bytes[offset];
+				descriptor = &g_hub_descriptors.bytes[offset];
 			}
 			while (descriptor[1] != 5);
 			s_endpoint_descriptor *endpoint = (s_endpoint_descriptor *)descriptor;
@@ -572,41 +597,42 @@ void __stdcall hub_configuration_read_40e805(s_request *request, void *context)
 				hub->packet_size = 4;
 			hub->number = endpoint->address;
 			SET_OPEN(request, endpoint->address, endpoint->attributes & 3, 0x10, hub->packet_size);
-			if (node->send_request_40b4df(request) >= 0)
+			if (node->send_request(request) >= 0)
 			{
 				hub->endpoint = request->endpoint;
-				SET_CONTROL(request, 0, 0, 0, 0, hub_configured_40e789, node, 0, 9, hub_descriptors_484178.configuration.value, 0, 0);
-				start_hub_timer_40de7e(0);
-				node->send_request_40b4df(request);
+				SET_CONTROL(request, 0, 0, 0, 0, usb_hub_configured, node, 0, 9, g_hub_descriptors.configuration.value, 0, 0);
+				usb_hub_start_timer(0);
+				node->send_request(request);
 				return;
 			}
 		}
 	}
 failed:
-	close_hub_control_40e179(request, node);
+	usb_hub_close_control(request, node);
 }
 
 // Driver attach: takes a free hub and asks for the configuration.
-void __stdcall attach_hub_40e92b(c_node *node)
+// @retail 0x40e92b
+void __stdcall usb_hub_attach(c_node *node)
 {
 	dword i = 0;
-	if (hubs_used_484232 < hub_count_484230)
+	if (g_hubs_used < g_hub_count)
 	{
-		while (hubs_484234[i].flags & 1)
+		while (g_hubs[i].flags & 1)
 			i++;
-		hubs_used_484232++;
-		s_hub *hub = &hubs_484234[i];
-		node->set_extension_40b12e(hub);
+		g_hubs_used++;
+		s_hub *hub = &g_hubs[i];
+		node->set_extension(hub);
 		hub->flags = hub->flags & 0xf5 | 1;
 		hub->connected = 0;
 		hub->errors = 0;
 		SET_OPEN_CONTROL(&hub->request);
-		node->send_request_40b4df(&hub->request);
-		SET_CONTROL(&hub->request, &hub_descriptors_484178, 0x30, 2, 1, hub_configuration_read_40e805, node, 0x80, 6, 0x200, 0, 0x30);
-		KeInitializeDpc(&hub_timer_dpc_484208, hub_timed_out_40de0d, node);
-		start_hub_timer_40de7e(0);
-		node->send_request_40b4df(&hub->request);
+		node->send_request(&hub->request);
+		SET_CONTROL(&hub->request, &g_hub_descriptors, 0x30, 2, 1, usb_hub_configuration_read, node, 0x80, 6, 0x200, 0, 0x30);
+		KeInitializeDpc(&g_hub_timer_dpc, usb_hub_timed_out, node);
+		usb_hub_start_timer(0);
+		node->send_request(&hub->request);
 	}
 	else
-		node->attach_done_40c8b2(USB_NO_MEMORY);
+		node->attach_done(USB_NO_MEMORY);
 }

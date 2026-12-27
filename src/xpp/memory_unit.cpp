@@ -3,32 +3,33 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern s_need memory_unit_need_4087d0;
-extern DRIVER_OBJECT memory_unit_driver_4087e0;
-extern byte memory_unit_type_4087a8[];        // the public type of the memory units
+extern s_need g_memory_unit_need;
+extern DRIVER_OBJECT g_memory_unit_driver;
+extern byte g_memory_unit_type[];        // the public type of the memory units
 
-extern "C" void __stdcall unit_timed_out_40cfec(KDPC *, void *, void *, void *);
+extern "C" void __stdcall memory_unit_timed_out(KDPC *, void *, void *, void *);
 
-extern DRIVER_OBJECT memory_unit_driver_4087e0;
+extern DRIVER_OBJECT g_memory_unit_driver;
 
 // Driver start of the memory units: makes one device object for each unit that may be mounted at the same time.
-void __stdcall start_memory_units_408940(c_needs *needs)
+// @retail 0x408940
+void __stdcall memory_unit_start(c_needs *needs)
 {
 	STRING name;
 	DEVICE_OBJECT *device;
 	dword count;
 
-	memset(&unit_globals_480fd8, 0, sizeof(unit_globals_480fd8));
-	InitializeListHead(&unit_globals_480fd8.waiting);
-	unit_globals_480fd8.slots = (s_unit_slot *)allocate_at_start_40c1e9(8 * sizeof(s_unit_slot), '__UM');
-	memset(unit_globals_480fd8.slots, 0, 8 * sizeof(s_unit_slot));
-	if (needs->no_preallocation_408d84() || (count = needs->preallocated_count_408d4d(memory_unit_type_4087a8) + 1) > 8)
+	memset(&g_unit_globals, 0, sizeof(g_unit_globals));
+	InitializeListHead(&g_unit_globals.waiting);
+	g_unit_globals.slots = (s_unit_slot *)usb_allocate_at_start(8 * sizeof(s_unit_slot), '__UM');
+	memset(g_unit_globals.slots, 0, 8 * sizeof(s_unit_slot));
+	if (needs->no_preallocation() || (count = needs->preallocated_count(g_memory_unit_type) + 1) > 8)
 		count = 8;
 	RtlInitAnsiString(&name, "\\Device\\MU_0");
 	for (dword i = 0; i < count; i++)
 	{
 		name.Buffer[11] = (char)(i > 9 ? i + 'A' : i + '0');
-		if (IoCreateDevice(&memory_unit_driver_4087e0, sizeof(s_unit), &name, 0x3a, 0, &device) < 0)
+		if (IoCreateDevice(&g_memory_unit_driver, sizeof(s_unit), &name, 0x3a, 0, &device) < 0)
 			break;
 		s_unit *unit = (s_unit *)device->DeviceExtension;
 		memset(unit, 0, sizeof(*unit));
@@ -38,21 +39,22 @@ void __stdcall start_memory_units_408940(c_needs *needs)
 		device->StackSize = 1;
 		device->Flags |= 4;
 		device->Flags &= ~0x10;
-		free_unit_409c2d(unit);
+		memory_unit_free(unit);
 	}
-	memory_unit_need_4087d0.count = (byte)count;
+	g_memory_unit_need.count = (byte)count;
 	if (count > 1)
-		memory_unit_need_4087d0.bulk_descriptors <<= 1;
-	needs->add_need_408d90(&memory_unit_need_4087d0);
+		g_memory_unit_need.bulk_descriptors <<= 1;
+	needs->add_need(&g_memory_unit_need);
 }
 
 // Takes a unit from the free list.
-s_unit *__stdcall take_unit_409c12()
+// @retail 0x409c12
+s_unit *__stdcall memory_unit_take()
 {
-	s_unit *unit = unit_globals_480fd8.free;
+	s_unit *unit = g_unit_globals.free;
 	if (unit != 0)
 	{
-		unit_globals_480fd8.free = unit->next;
+		g_unit_globals.free = unit->next;
 		unit->flags = 0;
 		unit->next = 0;
 	}
@@ -60,62 +62,66 @@ s_unit *__stdcall take_unit_409c12()
 }
 
 // Clears a unit and puts it into the free list.
-void __stdcall free_unit_409c2d(s_unit *unit)
+// @retail 0x409c2d
+void __stdcall memory_unit_free(s_unit *unit)
 {
 	memset(&unit->irp, 0, sizeof(s_unit) - 0x10);
 	unit->flags = 4;
-	unit->next = unit_globals_480fd8.free;
-	unit_globals_480fd8.free = unit;
+	unit->next = g_unit_globals.free;
+	g_unit_globals.free = unit;
 }
 
 // Driver attach: a memory unit was put in; looks for its two bulk endpoints.
-void __stdcall attach_unit_409c55(c_node *node)
+// @retail 0x409c55
+void __stdcall memory_unit_attach(c_node *node)
 {
-	dword port = node->get_slot_40b29f();
+	dword port = node->get_slot();
 	dword which = 0;
 	if (port >= 16)
 	{
 		port -= 16;
 		which = 1;
 	}
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
-	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint_40b229(2, 1, 0);
+	s_unit_slot *slot = &g_unit_globals.slots[port * 2 + which];
+	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint(2, 1, 0);
 	if (descriptor != 0)
 	{
 		slot->in_number = descriptor->address;
 		if (descriptor->packet_size != 0x40)
 		{
-			node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+			node->attach_done(USB_NOT_SUPPORTED);
 			return;
 		}
-		descriptor = (s_endpoint_descriptor *)node->find_endpoint_40b229(2, 0, 0);
+		descriptor = (s_endpoint_descriptor *)node->find_endpoint(2, 0, 0);
 		if (descriptor != 0)
 		{
 			slot->out_number = descriptor->address;
 			if (descriptor->packet_size != 0x40)
 			{
-				node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+				node->attach_done(USB_NOT_SUPPORTED);
 				return;
 			}
-			node->set_extension_40b12e(slot);
+			node->set_extension(slot);
 			slot->node = node;
-			slot->interface_number = node->interface_number_40b13b();
-			node->set_type_index_40b13f(0);
-			node->attach_done_40c8b2(0);
+			slot->interface_number = node->interface_number();
+			node->set_type_index(0);
+			node->attach_done(0);
 			return;
 		}
 	}
-	node->attach_done_40c8b2(USB_NOT_SUPPORTED);
+	node->attach_done(USB_NOT_SUPPORTED);
 }
 
 // The device object of the unit that is mounted at a port and slot.
-DEVICE_OBJECT *__stdcall unit_device_409ceb(dword port, dword which)
+// @retail 0x409ceb
+DEVICE_OBJECT *__stdcall unit_device(dword port, dword which)
 {
-	return unit_globals_480fd8.slots[port * 2 + which].unit->device;
+	return g_unit_globals.slots[port * 2 + which].unit->device;
 }
 
 // Closes one endpoint after the other; each finished request calls it again.
-void __stdcall close_next_unit_endpoint_409d08(s_request *, void *context)
+// @retail 0x409d08
+void __stdcall memory_unit_close_next_endpoint(s_request *, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	s_unit_slot *slot = unit->slot;
@@ -123,19 +129,19 @@ void __stdcall close_next_unit_endpoint_409d08(s_request *, void *context)
 	{
 		void *endpoint = unit->out_endpoint;
 		unit->out_endpoint = 0;
-		SET_CLOSE(&unit->close_request, endpoint, close_next_unit_endpoint_409d08, unit);
+		SET_CLOSE(&unit->close_request, endpoint, memory_unit_close_next_endpoint, unit);
 		unit->flags &= ~0x40000;
 	}
 	else if (unit->flags & 0x20000)
 	{
 		void *endpoint = unit->in_endpoint;
 		unit->in_endpoint = 0;
-		SET_CLOSE(&unit->close_request, endpoint, close_next_unit_endpoint_409d08, unit);
+		SET_CLOSE(&unit->close_request, endpoint, memory_unit_close_next_endpoint, unit);
 		unit->flags &= ~0x20000;
 	}
 	else if (unit->flags & 0x10000)
 	{
-		SET_CLOSE_CONTROL(&unit->close_request, close_next_unit_endpoint_409d08, unit);
+		SET_CLOSE_CONTROL(&unit->close_request, memory_unit_close_next_endpoint, unit);
 		unit->flags &= ~0x10000;
 	}
 	else
@@ -150,52 +156,55 @@ void __stdcall close_next_unit_endpoint_409d08(s_request *, void *context)
 		}
 		if (unit->flags & 2)
 		{
-			slot->node->detach_done_40c4e6();
+			slot->node->detach_done();
 			slot->node = 0;
 			unit->flags = unit->flags & ~2 | 4;
 		}
 		return;
 	}
-	slot->node->send_request_40b4df((s_request *)&unit->close_request);
+	slot->node->send_request((s_request *)&unit->close_request);
 }
 
 // Begins to close the endpoints of a unit, once.
-void __fastcall begin_unit_close_409dda(s_unit *unit)
+// @retail 0x409dda
+void __fastcall memory_unit_begin_close(s_unit *unit)
 {
 	if (!(unit->flags & 0x80000))
 	{
 		unit->flags |= 0x80000;
-		close_next_unit_endpoint_409d08(0, unit);
+		memory_unit_close_next_endpoint(0, unit);
 	}
 }
 
 // Driver detach: a memory unit was taken out.
-void __stdcall detach_unit_409df4(c_node *node)
+// @retail 0x409df4
+void __stdcall memory_unit_detach(c_node *node)
 {
-	s_unit_slot *slot = (s_unit_slot *)node->get_extension_40b12a();
+	s_unit_slot *slot = (s_unit_slot *)node->get_extension();
 	s_unit *unit = slot->unit;
 	if (unit != 0 && !(unit->flags & 4))
 	{
 		unit->flags |= 2;
-		begin_unit_close_409dda(unit);
+		memory_unit_begin_close(unit);
 	}
 	else
 	{
-		slot->node->detach_done_40c4e6();
+		slot->node->detach_done();
 		slot->node = 0;
 	}
 }
 
 // Closes the endpoints of a unit, waits for that and frees it.
-void __stdcall unmount_unit_409e29(dword port, dword which)
+// @retail 0x409e29
+void __stdcall memory_unit_unmount(dword port, dword which)
 {
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
+	s_unit_slot *slot = &g_unit_globals.slots[port * 2 + which];
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_unit *unit = slot->unit;
 	if (unit->slot != 0)
 	{
 		unit->flags |= 1;
-		begin_unit_close_409dda(unit);
+		memory_unit_begin_close(unit);
 		KfLowerIrql(irql);
 		KeWaitForSingleObject(&unit->closed, (KWAIT_REASON)0, 0, 0, 0);
 	}
@@ -204,16 +213,17 @@ void __stdcall unmount_unit_409e29(dword port, dword which)
 		slot->unit = 0;
 		KfLowerIrql(irql);
 	}
-	free_unit_409c2d(unit);
+	memory_unit_free(unit);
 }
 
 // Opens the endpoints of the unit at a port and slot and gives the name of its device object.
-long __stdcall mount_unit_409e96(dword port, dword which, STRING *name)
+// @retail 0x409e96
+long __stdcall memory_unit_mount(dword port, dword which, STRING *name)
 {
 	long result = 0;
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
+	s_unit_slot *slot = &g_unit_globals.slots[port * 2 + which];
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_unit *unit = take_unit_409c12();
+	s_unit *unit = memory_unit_take();
 	if (unit == 0)
 	{
 		result = STATUS_NO_MEMORY;
@@ -222,29 +232,29 @@ long __stdcall mount_unit_409e96(dword port, dword which, STRING *name)
 	}
 	if (slot->node == 0)
 	{
-		free_unit_409c2d(unit);
+		memory_unit_free(unit);
 		result = STATUS_DEVICE_NOT_CONNECTED;
 		KfLowerIrql(irql);
 		return result;
 	}
 	slot->unit = unit;
 	unit->slot = slot;
-	KeInitializeDpc(&unit->dpc, unit_timed_out_40cfec, unit);
+	KeInitializeDpc(&unit->dpc, memory_unit_timed_out, unit);
 	KeInitializeTimerEx(&unit->timer, (TIMER_TYPE)0);
 	INIT_EVENT(&unit->closed, 0, 0);
 	SET_OPEN_CONTROL(&unit->request);
-	long status = slot->node->send_request_40b4df(&unit->request);
+	long status = slot->node->send_request(&unit->request);
 	if (status >= 0)
 	{
 		unit->flags |= 0x10000;
 		SET_OPEN(&unit->request, slot->in_number, 2, 0, 0x40);
-		status = slot->node->send_request_40b4df(&unit->request);
+		status = slot->node->send_request(&unit->request);
 		if (status >= 0)
 		{
 			unit->flags |= 0x20000;
 			unit->in_endpoint = unit->request.endpoint;
 			SET_OPEN(&unit->request, slot->out_number, 2, 0, 0x40);
-			status = slot->node->send_request_40b4df(&unit->request);
+			status = slot->node->send_request(&unit->request);
 			if (status >= 0)
 			{
 				unit->flags |= 0x40000;
@@ -253,10 +263,10 @@ long __stdcall mount_unit_409e96(dword port, dword which, STRING *name)
 		}
 	}
 	if (status < 0)
-		result = nt_status_40b1b7(status);
+		result = usb_nt_status(status);
 	KfLowerIrql(irql);
 	if ((result & 0xc0000000) == 0xc0000000)
-		unmount_unit_409e29(port, which);
+		memory_unit_unmount(port, which);
 	else
 	{
 		name->Length = 12;
@@ -266,17 +276,18 @@ long __stdcall mount_unit_409e96(dword port, dword which, STRING *name)
 }
 
 // Fills the table of the driver object; most requests are not supported.
-void __stdcall init_unit_driver_40a04a()
+// @retail 0x40a04a
+void __stdcall memory_unit_init_driver()
 {
 	PDRIVER_DISPATCH invalid = IoInvalidDeviceRequest;
-	memory_unit_driver_4087e0.MajorFunction[0] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[1] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[4] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[5] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[6] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[7] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[8] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[9] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[12] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[13] = invalid;
+	g_memory_unit_driver.MajorFunction[0] = invalid;
+	g_memory_unit_driver.MajorFunction[1] = invalid;
+	g_memory_unit_driver.MajorFunction[4] = invalid;
+	g_memory_unit_driver.MajorFunction[5] = invalid;
+	g_memory_unit_driver.MajorFunction[6] = invalid;
+	g_memory_unit_driver.MajorFunction[7] = invalid;
+	g_memory_unit_driver.MajorFunction[8] = invalid;
+	g_memory_unit_driver.MajorFunction[9] = invalid;
+	g_memory_unit_driver.MajorFunction[12] = invalid;
+	g_memory_unit_driver.MajorFunction[13] = invalid;
 }

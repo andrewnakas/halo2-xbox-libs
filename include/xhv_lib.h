@@ -129,10 +129,10 @@ HRESULT __stdcall function_37c70a(IMediaObject *stream, const _DSMIXBINS *);
 HRESULT __stdcall function_37d835(const s_stream_description *, IMediaObject **out);
 // devices
 struct s_device_type;
-extern s_device_type microphone_type_4088b0;    // microphones
-extern s_device_type earphone_type_4088bc;    // headphones
-DWORD __stdcall get_devices_409884(s_device_type *, DWORD *, DWORD *);
-HRESULT __stdcall open_communicator_411143(s_device_type *, DWORD port, DWORD packet_count, s_wave_format *,
+extern s_device_type g_microphone_type;    // microphones
+extern s_device_type g_earphone_type;    // headphones
+DWORD __stdcall input_get_devices(s_device_type *, DWORD *, DWORD *);
+HRESULT __stdcall headset_open(s_device_type *, DWORD port, DWORD packet_count, s_wave_format *,
 	void (__stdcall *callback)(void *stream_context, void *packet_context, DWORD status), void *context, IMediaObject **out);
 // memory
 void *__stdcall function_012280(DWORD size, DWORD attributes);

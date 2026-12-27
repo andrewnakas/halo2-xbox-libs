@@ -1,0 +1,35 @@
+# Contributing
+
+Thank you for helping. Everything matches, so the work now is to make it readable: names, comments, files by subject. The conventions are
+those of [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled), so that the two read as one.
+
+## Who does what
+
+One [issue](https://github.com/andrewnakas/halo2-xbox-libs/issues) for each library. Write in it that you take it, or which address range
+of it; one owner for each folder at a time. An issue without news for five days is free again. Pick any that nobody has.
+
+## What a readable library looks like
+
+[src/xpp](src/xpp) is the example, and [docs/GUIDE.md](docs/GUIDE.md#names-comments-files-by-subject) says how to get there.
+
+- **Functions** say what they do, with the subject in front: `usb_hub_attach`, `ohci_open_endpoint`. Methods need no subject.
+  `// @retail 0x40e92b` stands above each one. The checker takes the address from there.
+- **Types and variables:** `s_name`, `c_name`, `u_name`, `k_name`; globals `g_name`, listed in `config/globals.csv`.
+- **Unknown stays unknown:** `function_3b065b`, `data_48480c`, `field_1c`. Better no name than a guess.
+- **Comments:** a sentence or two above each function that say what it does, in plain words. Nothing about failed attempts.
+- **Files** by subject, with a first line that says what is in them.
+- **Worded only for the compiler?** Say so in the source, and in [docs/STEERED.md](docs/STEERED.md).
+- **Numbers with a meaning** become constants.
+
+Read the names once more against the code at the end. That finds mistakes that the checker cannot see: a wrong name matches too.
+
+## Pull requests
+
+- **Nothing may be lost:** `./xl all` must say `lost 0` and 5,687. Paste its last lines into the pull request.
+- Small ones are easier to read: a file or a subject is a good size.
+- Changes in `include/` are shared; keep them to your library where you can.
+- Leave `config/status.csv` out; it is written again when the pull request is merged.
+- Commit with your GitHub no-reply address, and no paths of your own computer.
+- Tick the boxes on provenance. See [PROVENANCE.md](PROVENANCE.md) for what may not come in.
+
+By contributing you agree that your work is under GPL-3.0-or-later with the additional permission in the [README](README.md#license).

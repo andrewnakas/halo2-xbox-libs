@@ -99,6 +99,7 @@ dword __stdcall function_379f45(s_buffer *buffer);
 HRESULT __stdcall function_37b703(s_buffer *buffer);
 
 // the device's own four buffers hold it; when only they are left they are stopped and released first
+// @retail 0x4112dc
 dword __stdcall c_device::release()
 {
 	c_library_lock lock;
