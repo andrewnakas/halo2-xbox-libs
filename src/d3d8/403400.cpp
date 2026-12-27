@@ -21,7 +21,7 @@ dword __stdcall function_403400(s_device *device, dword changed)
 	if (device->pixel_shader != 0)
 		return changed;
 	dword old_flags = device->flags;
-	device->flags = old_flags & 0xfffeffbf;
+	device->flags &= 0xfffeffbf;
 	dword first = 0;
 	if (data_407498[118] != 0)
 		first = 3;
@@ -114,11 +114,16 @@ modulate:
 				input = part | function_403360(0, flags, argument2);
 				break;
 			case 17:
-				part = function_403360(0x30000, flags, argument1);
 				if (flags & 0x10)
+				{
+					part = function_403360(0x30000, flags, argument1);
 					part |= function_403360(0x20000, flags, 2);
+				}
 				else
+				{
+					part = function_403360(0x30000, flags, argument1);
 					part |= 0x200000;
+				}
 				input = part;
 				break;
 			case 18:
@@ -141,6 +146,11 @@ subtract:
 				part |= function_403360(0x20000, flags, argument2);
 				input = part | function_403360(0x10020, flags, argument1) | 0x20;
 				break;
+			case 25:
+			case 26:
+				input = function_403360(0x30000, flags, 1) | 0x200000;
+				device->flags |= 0x10000;
+				break;
 			case 22:
 				part = function_403360(0x30040, flags, argument1);
 				input = part | function_403360(0x20040, flags, argument2);
@@ -155,31 +165,34 @@ subtract:
 				input = part | function_403360(0, flags, argument2);
 				break;
 			case 24:
-				part = function_403360(0x30000, flags, argument0);
-				part |= function_403360(0x20000, flags, argument1);
-				part |= function_403360(0x10010, flags, argument0);
-				input = part | function_403360(0, flags, argument2);
-				break;
-			case 25:
-			case 26:
-				input = function_403360(0x30000, flags, 1) | 0x200000;
-				device->flags |= 0x10000;
+				{
+				dword sum = function_403360(0x30000, flags, argument0);
+				sum |= function_403360(0x20000, flags, argument1);
+				sum |= function_403360(0x10010, flags, argument0);
+				input = sum | function_403360(0, flags, argument2);
+				}
 				break;
 			default:
 				__assume(0);
 			}
 			if ((input & 0xff000000) == 0xff000000)
-				input = ((byte)~flags & 0x10) << 23 | 0x4200000 | (flags & 0x20) << 23;
+			{
+				if (flags & 0x10)
+					input = 0x4200000;
+				else
+					input = 0xc200000;
+				input |= flags & 0x20 ? 0x10000000 : 0;
+			}
 			dword group = flags & 0x48;
 			*(dword *)((byte *)out + group) = input;
 			*(dword *)((byte *)out + group + 0x24) = output;
 			if (flags & 0x80)
 				break;
 			flags |= 0xe8;
-			operation = states[16];
 			argument0 = states[17];
 			argument1 = states[18];
 			argument2 = states[19];
+			operation = states[16];
 		}
 		out++;
 		stage++;

@@ -5440,7 +5440,7 @@
 00403280,matched,0,src/d3d8/d3d8.cpp
 00403320,matched,0,src/d3d8/403280.cpp
 00403360,matched,0,src/d3d8/d3d8.cpp
-00403400,near,194,src/d3d8/d3d8.cpp
+00403400,matched,0,src/d3d8/d3d8.cpp
 00408940,matched,0,src/xpp/4086c0.cpp
 00408a4c,matched,0,src/xpp/4086c0.cpp
 00408c57,matched,0,src/xpp/4086c0_b.cpp
