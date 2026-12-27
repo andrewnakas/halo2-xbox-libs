@@ -256,7 +256,9 @@ struct s_device
 	struct s_report *reports[64];
 	volatile dword field_8d4;    // command of the program on the other computer, and answer
 	dword field_8d8;
-	byte unknown_8dc[0x934 - 0x8dc];
+	byte unknown_8dc[0x924 - 0x8dc];
+	s_pixel_shader own_shader;   // the one that SetPixelShaderProgram fills in
+	dword field_930;
 	s_registers *registers;
 	dword field_938;
 	float field_93c;

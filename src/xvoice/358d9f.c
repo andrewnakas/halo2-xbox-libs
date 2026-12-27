@@ -539,7 +539,7 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 	short pulses[5];
 	short signs[2];
 	short positions[2];
-	int result;
+	int result = 0;
 	short i, k;
 
 	widths[0] = 3;
@@ -582,7 +582,7 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 		pulses[0] = pulses[1] = pulses[2] = pulses[3] = pulses[4] = 1;
 		result = search_tracks(target, filter, count, out, gain, track_list, sizes, 5, pulses, widths, found.positions);
 		if (result != 0)
-			goto done;
+			return result;
 		if (*gain < 0.0f)
 		{
 			for (i = 0; i < found.count; i++)
@@ -597,7 +597,7 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 			signs[0] = (short)found.signs[i];
 			result = GenFcbIndex(positions, signs, sizes[i], 1, &codes[i]);
 			if (result != 0)
-				goto done;
+				break;
 		}
 	}
 	else if (number == 7)
@@ -606,7 +606,7 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 		pulses[2] = pulses[3] = pulses[4] = 1;
 		result = search_tracks(target, filter, count, out, gain, track_list, sizes, 5, pulses, widths, found.positions);
 		if (result != 0)
-			goto done;
+			return result;
 		if (*gain < 0.0f)
 		{
 			for (i = 0; i < found.count; i++)
@@ -623,15 +623,17 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 			signs[1] = (short)found.signs[i * 2 + 1];
 			result = GenFcbIndex(positions, signs, sizes[i], 2, &codes[i]);
 			if (result != 0)
-				goto done;
+				break;
 		}
+		if (result != 0)
+			return result;
 		for (i = 2; i < 5; i++)
 		{
 			positions[0] = (found.positions[i + 2] - i) / 5;
 			signs[0] = (short)found.signs[i + 2];
 			result = GenFcbIndex(positions, signs, sizes[i], 1, &codes[i]);
 			if (result != 0)
-				goto done;
+				break;
 		}
 	}
 	else if (number == 10)
@@ -639,7 +641,7 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 		pulses[0] = pulses[1] = pulses[2] = pulses[3] = pulses[4] = 2;
 		result = search_tracks(target, filter, count, out, gain, track_list, sizes, 5, pulses, widths, found.positions);
 		if (result != 0)
-			goto done;
+			return result;
 		if (*gain < 0.0f)
 		{
 			for (i = 0; i < found.count; i++)
@@ -656,9 +658,11 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 			signs[1] = (short)found.signs[i * 2 + 1];
 			result = GenFcbIndex(positions, signs, sizes[i], 2, &codes[i]);
 			if (result != 0)
-				goto done;
+				break;
 		}
 	}
+	if (result != 0)
+		return result;
 	if (count == 80)
 	{
 		if (number == 5)
@@ -696,13 +700,8 @@ int fcbsrch_V_MP(const float *target, const float *filter, short number, short c
 			InsertBits(packet, codes, 0, 0x1f, 5);
 	}
 	else
-	{
-		result = 0x80010004;
-		goto done;
-	}
-	result = 0;
-done:
-	return result;
+		return 0x80010004;
+	return 0;
 }
 
 void fcbsrch_windowed(const float *target, const float *signal, const float *filtered, const float *filter, short count, float *codes, short *index,
@@ -951,15 +950,15 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 
 	float_preset(best, -3.402823466e+38f, 4);
 	float_clear_WMSP(neighbours, 80);
-	left = count - 1;
-	sum = 0.0f;
 	from = filter;
-	x = *from;
-	total = (float)(x * x);
-	from++;
+	left = count - 1;
 	energy_to = &energies[count - 1];
-	*energy_to-- = total;
+	sum = 0.0f;
 	to = &neighbours[count - 2];
+	x = *from;
+	from++;
+	total = (float)(x * x);
+	*energy_to-- = total;
 	for (n = left; n; n--)
 	{
 		x = *from;
@@ -1001,13 +1000,13 @@ void fcbsrch_winless(const float *filter, short count, float *codes, short *inde
 		{
 			first = with_target[at] + with_target[other];
 			second = with_pitch[at] + with_pitch[other];
-			twice = neighbours[at] * 2.0f;
+			twice = (neighbours[at] * 2.0f);
 		}
 		else
 		{
 			first = with_target[at] - with_target[other];
 			second = with_pitch[at] - with_pitch[other];
-			twice = -(neighbours[at] * 2.0f);
+			twice = (-(neighbours[at] * 2.0f));
 		}
 		total = (float)(energies[at] + energies[other] + twice);
 		x = energy * total - second * second;

@@ -40,8 +40,8 @@ dword __stdcall D3DDevice_Release()
 	if (count == 1)
 	{
 		device->function_3fc530();
-		memset(device, 0, sizeof(*device));
 		data_407488 = 0;
+		memset(device, 0, sizeof(*device));
 		return 0;
 	}
 	device->field_938 = --count;
@@ -80,11 +80,10 @@ void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 	s_device *device = data_407488;
 	if (definition != 0)
 	{
-		s_pixel_shader *shader = (s_pixel_shader *)((byte *)device + 0x924);
-		shader->field_0 = 1;
-		shader->field_4 = 0;
-		shader->definition = definition;
-		function_3fa3d0(shader);
+		device->own_shader.field_0 = 1;
+		device->own_shader.field_4 = 0;
+		device->own_shader.definition = definition;
+		function_3fa3d0(&device->own_shader);
 	}
 	else
 		function_3fa3d0(0);

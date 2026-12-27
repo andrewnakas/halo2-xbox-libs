@@ -1,0 +1,106 @@
+long c_client::function_3c3d33(long second, const s_console *console, byte *out, dword *out_size, s_console_task *task)
+{
+	s_arena arena;
+	s_request request;
+	s_key console_key;
+	s_key session_key;
+	int64 time;
+	dword options;
+	char name[64];
+	s_data coded;
+	long result;
+	char *blank;
+	const char *realm;
+	dword count;
+	dword i;
+	open_arena(&arena, _alloca(2000), 2000, out, *out_size);
+	memset(&request, 0, sizeof(request));
+	console_key.kind = 23;
+	arena.client = this;
+	console_key.size = 16;
+	console_key.data = (byte *)console->key;
+	request.items = 0;
+	if (task->saved != 0)
+	{
+		function_3c2d74(&console_key, task->saved, task->session_key);
+		if (function_3c3558(&arena, task->saved, &request.items) < 0)
+			return NOT_BUILT;
+		session_key.kind = 23;
+	}
+	else
+	{
+		memcpy(task->session_key, console->key, 16);
+		session_key.kind = 23;
+	}
+	session_key.size = 16;
+	session_key.data = task->session_key;
+	if ((result = function_3c34b5(&arena, 1, &request.items)) < 0)
+		return result;
+	function_3c2722(&time);
+	if ((result = function_3c3929(&arena, &session_key, &time, &request.items)) < 0)
+		return result;
+	result = function_3c2c49(&arena, &console_key, request.body.nonce, &request.items);
+	if (result < 0)
+		return result;
+	result = function_3c2a94(&arena, console->name, &console_key, &request.items);
+	if (result < 0)
+		return result;
+	if (task->extra_size != 0)
+	{
+		result = function_3c2bba(&arena, task->extra_size, task->extra, &request.items);
+		if (result < 0)
+			return result;
+	}
+	if (request.items == 0)
+		;
+	else
+		request.flags |= 0x80;
+	options = function_3c2702(0x10000);
+	request.body.option_bits = 32;
+	request.body.options = &options;
+	function_3cd0c0(&request.body.nonce, 4);
+	function_3c262e(&request.body.till, 0, &data_466ca8);
+	if (console->domain[0] != 0)
+	{
+		if (function_3c1133(name, sizeof(name), "%s@%s", console->name, console->domain) < 0)
+			return NOT_BUILT;
+	}
+	else
+		lstrcpynA(name, console->name, sizeof(name));
+	while ((blank = strchr(name, ' ')) != 0)
+		*blank = '_';
+	if (function_3c3057(&arena, &request.body.name, 10, name, 0) != 0)
+		return NOT_BUILT;
+	request.body.flags |= 0x80;
+	realm = "XBOX.COM";
+	if (second == 0)
+		realm = console->realm;
+	lstrcpynA(task->realm, realm, sizeof(task->realm));
+	if ((result = function_3c3057(&arena, &request.body.service, 2, "krbtgt", realm)) != 0)
+		return NOT_BUILT;
+	request.body.flags |= 0x40;
+	request.body.realm = console->realm;
+	coded.size = *out_size;
+	coded.data = out;
+	request.version = 5;
+	request.type = 10;
+	request.body.encryptions = data_466ca0;
+	if (function_3c2e3f(&arena, &request, 48, &coded.size, &coded.data) != 0)
+		return NOT_BUILT;
+	*out_size = coded.size;
+	count = 0;
+	if (task->saved != 0)
+	{
+		task->id = task->saved->id;
+		for (i = 0; i < 4; i++)
+		{
+			if (task->saved->users[i] != 0)
+				task->users[count++] = task->saved->users[i];
+		}
+	}
+	if (second == 0)
+		task->users[count] = console->id;
+	task->types[task->type_count++] = request.body.nonce;
+	memcpy(task->key, console->key, 16);
+	return 0;
+}
