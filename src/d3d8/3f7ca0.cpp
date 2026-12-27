@@ -59,9 +59,9 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		else
 		{
 			target_pitch = 0x1000;
-			height = size >> 12;
 			source_pitch = 0x1000;
 			width = 0x1000;
+			height = size >> 12;
 		}
 		if (color_format == 0)
 			bytes = 1;
@@ -84,9 +84,7 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 		}
 	}
 	push_dword *push = begin_push(device);
-	push[0] = 0x86308;
-	push[1] = source->data;
-	push[2] = target->data;
+	push_2(push, 0x86308, source->data, target->data);
 	push_2(push + 3, 0x86300, color_format, target_pitch << 16 | source_pitch & 0xffff);
 	device->put = push + 6;
 	do
@@ -123,33 +121,36 @@ void __stdcall function_3f7ca0(s_surface *source, const s_rectangle *rectangles,
 			to = one_point;
 			for (dword i = 0; i < part; i++)
 			{
-				one_point[i].x = from[i].left;
-				one_point[i].y = from[i].top;
+				const s_rectangle *r = &from[i];
+				one_point[i].x = r->left;
+				one_point[i].y = r->top;
 			}
 		}
 		if (whole)
 		{
 			for (dword i = 0; i < part; i++)
 			{
-				from[i].left = 0;
-				from[i].top = 0;
-				from[i].right = width;
-				from[i].bottom = height;
+				s_rectangle *r = &from[i];
+				r->left = 0;
+				r->top = 0;
+				r->right = width;
+				r->bottom = height;
 			}
 		}
+		const s_point *at = to;
 		s_device *device = data_407488;
 		for (dword i = 0; i != part; i++)
 		{
 			push_dword *push = begin_push(device);
 			dword source_place = from[i].top << 16 | from[i].left & 0xffff;
-			dword target_place = to->y << 16 | to->x & 0xffff;
+			dword target_place = at->y << 16 | at->x & 0xffff;
 			dword extent = (from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff;
 			push[0] = 0xc4300;
 			push[1] = source_place;
 			push[2] = target_place;
 			push[3] = extent;
-			to++;
 			device->put = push + 4;
+			at++;
 		}
 	}
 	while (count != 0);
