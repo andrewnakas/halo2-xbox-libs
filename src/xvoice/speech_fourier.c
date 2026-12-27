@@ -7,7 +7,7 @@ double cos(double);
 double sin(double);
 void *memcpy(void *, const void *, unsigned int);
 
-#define COUNT 128
+#define k_count 128
 
 extern const float g_fourier_turns[];      // pairs: cosine, sine
 
@@ -82,7 +82,7 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 }
 
 // Fourier transform of real samples, 1 << log_count of them: gives the lower half of the spectrum, two values more than there
-// are samples. WMAV_BAD_ARGUMENT for more than 1024.
+// are samples. k_wmav_bad_argument for more than 1024.
 // @retail 0x33ddd6
 HRESULT fourier_transform_real(float *data, word log_count)
 {
@@ -97,7 +97,7 @@ HRESULT fourier_transform_real(float *data, word log_count)
 
 	n = (word)(1 << log_count);
 	if (n > 1024 || n == 1)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	half = (word)(n >> 1);
 	step = (word)(1024 / n);
 	for (i = 0; i < half; i++)
@@ -135,35 +135,35 @@ HRESULT fourier_transform_real(float *data, word log_count)
 	out[half + 1] = -(x * g_fourier_turns[k * 2 + 1]);
 	for (i = 0; i < n + 2; i++)
 		data[i] = out[i];
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
-// From the lower half of a spectrum back to samples. WMAV_BAD_ARGUMENT unless there are 128 and the direction is inverse.
+// From the lower half of a spectrum back to samples. k_wmav_bad_argument unless there are 128 and the direction is inverse.
 // @retail 0x33dffe
 HRESULT fourier_inverse_half_spectrum(float *data, word log_count, word inverse)
 {
-	float im[COUNT];
-	float re[COUNT];
+	float im[k_count];
+	float re[k_count];
 	int i, j;
 
 	if (inverse != 1)
-		return WMAV_BAD_ARGUMENT;
-	if (1 << log_count != COUNT)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
+	if (1 << log_count != k_count)
+		return k_wmav_bad_argument;
 	re[0] = data[0];
 	im[0] = data[1];
-	for (i = 2, j = 1; i < COUNT; i += 2, j++)
+	for (i = 2, j = 1; i < k_count; i += 2, j++)
 	{
 		re[j] = data[i];
 		im[j] = data[i + 1];
-		re[COUNT - j] = data[i];
-		im[COUNT - j] = -data[i + 1];
+		re[k_count - j] = data[i];
+		im[k_count - j] = -data[i + 1];
 	}
-	re[COUNT / 2] = data[COUNT];
-	im[COUNT / 2] = data[COUNT + 1];
+	re[k_count / 2] = data[k_count];
+	im[k_count / 2] = data[k_count + 1];
 	fourier_transform_complex(re, im, log_count, 1);
-	memcpy(data, re, COUNT * sizeof(float));
-	return WMAV_OK;
+	memcpy(data, re, k_count * sizeof(float));
+	return k_wmav_ok;
 }
 
 // From the lower half of a spectrum back to 128 samples.

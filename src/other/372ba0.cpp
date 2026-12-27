@@ -2,6 +2,7 @@
 // object that listens on four interfaces.
 // @flags /O2 /GX
 #include "xl.h"
+#include "layout_checks.h"
 
 struct c_allocator
 {
@@ -12,12 +13,13 @@ struct c_allocator
 	virtual void *allocate(long size, long memory_class) = 0;
 	virtual void release(void *block, long size, long memory_class) = 0;
 };
-extern c_allocator *data_480118;
+CHECK_SIZE(c_allocator, 0x4);
+extern c_allocator *g_480118;
 
-extern long data_484b4c[];
+extern long g_484b4c[];
 long *function_372ba0()
 {
-	return data_484b4c;
+	return g_484b4c;
 }
 
 inline void *operator new(unsigned int, void *place) { return place; }
@@ -27,6 +29,7 @@ struct c_described
 	c_described();
 	long field_0;
 };
+CHECK_SIZE(c_described, 0x4);
 // @symbol ??0c_described@@QAE@XZ 0x31bc70
 // @symbol ??3@YAXPAX0@Z 0x175f40
 void function_372bb0(void *storage)
@@ -41,23 +44,29 @@ struct c_referenced
 	word references;
 	void *operator new(unsigned int bytes)
 	{
-		c_referenced *object = (c_referenced *)data_480118->allocate(bytes, 0x22);
+		c_referenced *object = (c_referenced *)g_480118->allocate(bytes, 0x22);
 		object->size = (word)bytes;
 		return object;
 	}
 	void operator delete(void *block);
 	c_referenced() { references = 1; }
 };
+CHECK_SIZE(c_referenced, 0x8);
 
 struct c_listener_a { virtual void slot_0() = 0; };
+CHECK_SIZE(c_listener_a, 0x4);
 struct c_listener_b { virtual void slot_0() = 0; };
+CHECK_SIZE(c_listener_b, 0x4);
 struct c_listener_c { virtual void slot_0() = 0; };
+CHECK_SIZE(c_listener_c, 0x4);
 struct c_listener_d { virtual void slot_0() = 0; };
+CHECK_SIZE(c_listener_d, 0x4);
 struct c_listener : c_referenced, c_listener_a, c_listener_b, c_listener_c, c_listener_d
 {
 	c_listener() {}
 	virtual void slot_0();
 };
+CHECK_SIZE(c_listener, 0x18);
 // @symbol ??_7c_referenced@@6B@ 0x412588
 // @symbol ??_7c_listener_a@@6B@ 0x412588
 // @symbol ??_7c_listener_b@@6B@ 0x455570

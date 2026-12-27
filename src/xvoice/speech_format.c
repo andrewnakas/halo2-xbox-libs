@@ -72,7 +72,7 @@ const s_wmav_postfilter *speech_find_post_filter(dword samples_per_second, dword
 	{
 		if (list[i].bits_per_second == bytes_per_second * 8)
 		{
-			if (mode == WMAV_SPEECH_ONLY && list[i].speech_only == 1)
+			if (mode == k_wmav_speech_only && list[i].speech_only == 1)
 			{
 				result = &list[i];
 				break;
@@ -120,7 +120,7 @@ const s_wmav_mode_tree *speech_find_mode_tree(dword samples_per_second, dword by
 	{
 		if (list[i].bits_per_second == bytes_per_second * 8)
 		{
-			if (mode == WMAV_SPEECH_ONLY && list[i].speech_only == 1)
+			if (mode == k_wmav_speech_only && list[i].speech_only == 1)
 			{
 				result = &list[i];
 				break;
@@ -142,7 +142,7 @@ dword speech_samples_to_bits(dword samples, dword samples_per_second, dword bits
 	return (dword)(((int64)samples * bits_per_second + samples_per_second - 1) / samples_per_second);
 }
 
-// WMAV_OK if the tables have a row with these values, else WMAV_BAD_ARGUMENT. A null pointer stands for any value.
+// k_wmav_ok if the tables have a row with these values, else k_wmav_bad_argument. A null pointer stands for any value.
 // @retail 0x33d5a1
 HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *bytes_per_second, word *packet_size, word *buffer_packets, int *mode)
 {
@@ -181,16 +181,16 @@ HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *by
 				if (buffer_packets != 0)
 					buffer_ok = *buffer_packets >= 1 && *buffer_packets <= list[j].most_buffer_packets;
 				if (mode != 0)
-					mode_ok = *mode == WMAV_SPEECH_ONLY;
+					mode_ok = *mode == k_wmav_speech_only;
 				if (bytes_ok && packet_ok && buffer_ok && mode_ok)
-					return WMAV_OK;
+					return k_wmav_ok;
 			}
 		}
 	}
-	return WMAV_BAD_ARGUMENT;
+	return k_wmav_bad_argument;
 }
 
-// How many bits the decoder's buffer must hold: the given number of packets, and two superframes at their largest. WMAV_FAIL
+// How many bits the decoder's buffer must hold: the given number of packets, and two superframes at their largest. k_wmav_fail
 // for a sample rate that is not in the tables.
 // @retail 0x33d6d9
 HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_second, dword packet_size, word packets, word frames,
@@ -218,7 +218,7 @@ HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_sec
 		mode_bits = 5;
 		break;
 	default:
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	speech = (g_encoder_mode_costs[row][0] + 17) * frames + 1;
 	music = 0;
@@ -228,10 +228,10 @@ HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_sec
 	music = (music + 7) / 8 * 8;
 	size = packets * packet_size * 8;
 	*out = size + (speech > music ? speech : music) * 2;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
-// Fills in a format from the tables. WMAV_BAD_FORMAT if they have no such row.
+// Fills in a format from the tables. k_wmav_bad_format if they have no such row.
 // @retail 0x33d783
 HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int channels, dword bytes_per_second, int buffer_packets, int mode)
 {
@@ -242,13 +242,13 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 
 	rate = speech_find_rate(samples_per_second, channels, bytes_per_second);
 	if (rate == 0)
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	postfilter = speech_find_post_filter(samples_per_second, bytes_per_second, mode);
 	if (postfilter == 0)
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	tree = speech_find_mode_tree(samples_per_second, bytes_per_second, mode);
 	if (tree == 0)
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	format->samples_per_second = samples_per_second;
 	format->channels = (word)channels;
 	format->bytes_per_second = bytes_per_second;
@@ -264,13 +264,13 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	format->sample_bytes = 2;
 	format->lookahead_packets = (word)buffer_packets;
 	if ((word)buffer_packets > rate->most_lookahead_packets)
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	format->flags = 0;
 	format->flags |= postfilter->enabled;
 	format->flags |= postfilter->by_part << 1;
 	format->flags |= postfilter->shape << 2;
 	format->flags |= postfilter->tilt << 6;
-	format->flags |= (mode != WMAV_SPEECH_ONLY) << 11 | postfilter->high_pass << 7;
+	format->flags |= (mode != k_wmav_speech_only) << 11 | postfilter->high_pass << 7;
 	format->flags |= (rate->analysis->order == 16) << 12;
 	format->flags |= rate->analysis->prediction_kind << 13;
 	format->flags |= ((word)buffer_packets | 0x30) << 15 | rate->analysis->mean_kind << 14;
@@ -285,12 +285,12 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	}
 	format->field_30 = 0;
 	if (speech_decoder_buffer_bits(format->samples_per_second, format->bytes_per_second, format->packet_size, format->lookahead_packets + format->buffer_packets + 1,
-		format->superframe_frames, 0, format->mode == WMAV_SPEECH_ONLY, &format->decoder_buffer_bits))
-		return WMAV_BAD_FORMAT;
-	return WMAV_OK;
+		format->superframe_frames, 0, format->mode == k_wmav_speech_only, &format->decoder_buffer_bits))
+		return k_wmav_bad_format;
+	return k_wmav_ok;
 }
 
-// WMAV_OK if speech_fill_format could have made the format, else WMAV_FAIL or WMAV_BAD_FORMAT.
+// k_wmav_ok if speech_fill_format could have made the format, else k_wmav_fail or k_wmav_bad_format.
 // @retail 0x33d985
 HRESULT speech_check_format(s_wmav_format *format)
 {
@@ -306,13 +306,13 @@ HRESULT speech_check_format(s_wmav_format *format)
 	{
 		rate = speech_find_rate(format->samples_per_second, format->channels, format->bytes_per_second);
 		if (rate == 0)
-			return WMAV_BAD_FORMAT;
+			return k_wmav_bad_format;
 		postfilter = speech_find_post_filter(format->samples_per_second, format->bytes_per_second, format->mode);
 		if (postfilter == 0)
-			return WMAV_BAD_FORMAT;
+			return k_wmav_bad_format;
 		tree = speech_find_mode_tree(format->samples_per_second, format->bytes_per_second, format->mode);
 		if (tree == 0)
-			return WMAV_BAD_FORMAT;
+			return k_wmav_bad_format;
 		if (format->packet_size == rate->packet_size
 			&& format->frame_samples == rate->layout->frame_samples
 			&& format->superframe_frames == rate->layout->superframe_frames
@@ -322,20 +322,20 @@ HRESULT speech_check_format(s_wmav_format *format)
 			&& format->sample_bytes == 2
 			&& format->lookahead_packets == format->buffer_packets
 			&& format->buffer_packets <= rate->most_lookahead_packets
-			&& (format->flags & WMAV_FLAG_POST_FILTER) == postfilter->enabled
+			&& (format->flags & k_wmav_flag_post_filter) == postfilter->enabled
 			&& ((format->flags >> 1) & 1) == postfilter->by_part
 			&& (word)((format->flags >> 2) & 0xf) == postfilter->shape
 			&& ((format->flags >> 6) & 1) == postfilter->tilt
 			&& (word)((format->flags >> 7) & 0xf) == postfilter->high_pass
-			&& ((format->flags >> 11) & 1) == (dword)(format->mode != WMAV_SPEECH_ONLY))
+			&& ((format->flags >> 11) & 1) == (dword)(format->mode != k_wmav_speech_only))
 		{
 			analysis = rate->analysis;
 			if (((format->flags >> 12) & 1) == (dword)(analysis->order == 16)
 				&& (word)((format->flags >> 13) & 1) == analysis->prediction_kind
 				&& (word)((format->flags >> 14) & 1) == analysis->mean_kind
 				&& (word)((format->flags >> 15) & 0xf) == format->buffer_packets
-				&& (format->flags & WMAV_FLAG_FIELD_30)
-				&& (format->flags & WMAV_FLAG_20)
+				&& (format->flags & k_wmav_flag_field_30)
+				&& (format->flags & k_wmav_flag_20)
 				&& (word)((format->flags >> 21) & 7) == postfilter->step_code)
 			{
 				position = 0;
@@ -352,17 +352,17 @@ HRESULT speech_check_format(s_wmav_format *format)
 				{
 					if (speech_decoder_buffer_bits(format->samples_per_second, format->bytes_per_second, format->packet_size,
 							format->buffer_packets + format->lookahead_packets + 1,
-						format->superframe_frames, 0, format->mode == WMAV_SPEECH_ONLY, &size))
-						return WMAV_BAD_FORMAT;
-					return format->decoder_buffer_bits != size ? WMAV_FAIL : WMAV_OK;
+						format->superframe_frames, 0, format->mode == k_wmav_speech_only, &size))
+						return k_wmav_bad_format;
+					return format->decoder_buffer_bits != size ? k_wmav_fail : k_wmav_ok;
 				}
 			}
 		}
 	}
-	return WMAV_FAIL;
+	return k_wmav_fail;
 }
 
-// Fills in a format for the encoder. WMAV_BAD_ARGUMENT if the tables have no such stream.
+// Fills in a format for the encoder. k_wmav_bad_argument if the tables have no such stream.
 // @retail 0x337ece
 HRESULT __stdcall speech_encoder_init_format(s_wmav_format *format, dword samples_per_second, word channels, dword bytes_per_second, word buffer_packets, int mode)
 {

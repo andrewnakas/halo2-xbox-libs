@@ -17,11 +17,11 @@ void c_mode::reset_talker(c_local_talker *)
 {
 }
 
-// MODE_INACTIVE.
+// k_mode_inactive.
 // @retail 0x333108
 DWORD c_mode::get_id()
 {
-	return MODE_INACTIVE;
+	return k_mode_inactive;
 }
 
 // False.
@@ -110,7 +110,7 @@ HRESULT c_mode::open()
 
 	talker_count = 0;
 	max_talkers = g_voice_engine->params.max_local_talkers;
-	talkers = (c_local_talker **)voice_engine_allocate(max_talkers * sizeof(c_local_talker *), TAG_LOCAL_LIST);
+	talkers = (c_local_talker **)voice_engine_allocate(max_talkers * sizeof(c_local_talker *), k_tag_local_list);
 	if (talkers == 0)
 		result = E_OUTOFMEMORY;
 	else
@@ -123,7 +123,7 @@ HRESULT c_mode::open()
 // @retail 0x333211
 void c_mode::shut_down()
 {
-	voice_engine_free(talkers, TAG_LOCAL_LIST);
+	voice_engine_free(talkers, k_tag_local_list);
 	talkers = 0;
 }
 
@@ -153,7 +153,7 @@ void c_inactive_mode::release_talker(c_local_talker *talker)
 // @retail 0x33325b
 HRESULT c_inactive_mode::check_enabled()
 {
-	return this == g_voice_engine->GetProcessingMode(MODE_INACTIVE) ? 0 : E_FAIL;
+	return this == g_voice_engine->GetProcessingMode(k_mode_inactive) ? 0 : E_FAIL;
 }
 
 // See c_local_talker::prepare_loopback.
@@ -186,7 +186,7 @@ void c_loopback_mode::process_frame()
 // @retail 0x33330f
 HRESULT c_loopback_mode::check_enabled()
 {
-	return this == g_voice_engine->GetProcessingMode(MODE_LOOPBACK) ? 0 : E_FAIL;
+	return this == g_voice_engine->GetProcessingMode(k_mode_loopback) ? 0 : E_FAIL;
 }
 
 // Makes for each port a remote talker that plays the voice of the local one. E_OUTOFMEMORY, also without a sound device, E_FAIL
@@ -196,14 +196,14 @@ HRESULT c_loopback_mode::open_sound()
 {
 	HRESULT result = 0;
 	_DSMIXBINS mixbins = {0};
-	s_mixbin_volume pairs[PORT_COUNT];
+	s_mixbin_volume pairs[k_port_count];
 
 	sound_create_device(0, &device, 0);
 	if (device == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 		{
 			_DSEFFECTMAP *map = g_voice_engine->GetEffectMap(i);
 			if (map == 0)
@@ -212,11 +212,11 @@ HRESULT c_loopback_mode::open_sound()
 			pairs[i].volume = 0;
 		}
 		mixbins.count = 1;
-		remotes = new c_remote_talker[PORT_COUNT];
+		remotes = new c_remote_talker[k_port_count];
 		if (remotes == 0)
 			result = E_OUTOFMEMORY;
 		else
-			for (DWORD i = 0; i < PORT_COUNT && SUCCEEDED(result); i++)
+			for (DWORD i = 0; i < k_port_count && SUCCEEDED(result); i++)
 			{
 				mixbins.pairs = &pairs[i];
 				result = remotes[i].prepare_loopback(&mixbins);
@@ -237,7 +237,7 @@ void c_loopback_mode::shut_down()
 	}
 	if (remotes)
 	{
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 			remotes[i].shut_down_chat();
 		delete[] remotes;
 		remotes = 0;

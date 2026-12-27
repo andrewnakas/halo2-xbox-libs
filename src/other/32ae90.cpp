@@ -11,7 +11,7 @@ extern "C"
 }
 void __stdcall Sleep(dword milliseconds);
 
-long data_480fb8;                       // threads that make a semaphore now
+long g_480fb8;                       // threads that make a semaphore now
 
 c_spinlock::c_spinlock(long spins, long maximum)
 {
@@ -26,13 +26,13 @@ bool c_spinlock::create_semaphore_32aec0()
 {
 	while (semaphore == 0)
 	{
-		if (atomic_increment(&data_480fb8) == 1 && semaphore == 0)
+		if (atomic_increment(&g_480fb8) == 1 && semaphore == 0)
 		{
 			semaphore = CreateSemaphoreA(0, 0, maximum_waiting, 0);
-			atomic_decrement(&data_480fb8);
+			atomic_decrement(&g_480fb8);
 			return semaphore != 0 ? true : false;
 		}
-		atomic_decrement(&data_480fb8);
+		atomic_decrement(&g_480fb8);
 		Sleep(1);
 	}
 	return true;

@@ -1,6 +1,6 @@
 // Online library: what the title calls. Each entry hands over to the method of the client with the same work, where the sentence says
 // more; XOnlineStartup and XOnlineCleanup, which make and free the client, stand in client.cpp. Without a client nearly all of them
-// return ONLINE_NOT_STARTED.
+// return k_online_not_started.
 // A title calls XOnlineStartup, XOnlineGetUsers and XOnlineLogon, then XOnlineTaskContinue again and again until the logon stands; then the
 // other services may be used. Whatever returns a task in `out` has to be driven by XOnlineTaskContinue and ended by XOnlineTaskClose.
 // @flags /O1 /Oi
@@ -34,7 +34,7 @@ HRESULT __stdcall XOnlineLogon(s_user *in_users, dword *in_services, long in_cou
 	return g_online_client->logon_start(in_users, in_services, in_count, event, out);
 }
 
-// The result of the logon: 0 while it runs, ONLINE_LOGGED_ON as long as it stands.
+// The result of the logon: 0 while it runs, k_online_logged_on as long as it stands.
 // @retail 0x3a0650
 HRESULT __stdcall XOnlineLogonTaskGetResults(s_logon_task *task)
 {

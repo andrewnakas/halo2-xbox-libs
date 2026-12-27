@@ -54,7 +54,7 @@ void warp_lag_contour(float *lags, float from, float to, word count, const s_shi
 void warp_update_shift(word type, float correlation, float *pitch, float *shift, short *direction, short *start, short min_lag, short max_lag,
 	const s_shift_limits *limits)
 {
-	if (type == CLASS_UNVOICED || type == CLASS_SILENCE || correlation < 0.1f || absolute(*shift) > limits->most_shift)
+	if (type == k_class_unvoiced || type == k_class_silence || correlation < 0.1f || absolute(*shift) > limits->most_shift)
 	{
 		*shift = 0.0f;
 		*start = 0;

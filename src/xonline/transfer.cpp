@@ -4,6 +4,7 @@
 // from the title.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -15,14 +16,16 @@ extern "C"
 #define WSAEWOULDBLOCK 10035
 
 // Tags of memory
-#define TAG_ONLINE 0x21880000          // is added to each of the tags
-#define TAG_UNKNOWN 0x2000             // stands in for a tag that the caller does not know
-#define TAG_TRANSFER 0x8002
-#define TAG_SOCKET_TRANSFER 0x8003
+#define k_tag_online 0x21880000          // is added to each of the tags
+#define k_tag_unknown 0x2000             // stands in for a tag that the caller does not know
+#define k_tag_transfer 0x8002
+#define k_tag_socket_transfer 0x8003
 
 #pragma pack(push, 4)
 struct s_socket_set { dword count; long sockets[64]; };
+CHECK_SIZE(s_socket_set, 0x104);
 struct s_wait { long seconds; long microseconds; };
+CHECK_SIZE(s_wait, 0x8);
 #pragma pack(pop)
 
 void *__stdcall function_012280(dword size, dword tag);        // of the title: these two give and take back all memory of the library
@@ -63,7 +66,7 @@ __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, 
 // @retail 0x3c205d
 void *__stdcall online_allocate(dword size, dword tag)
 {
-	return function_012280(size, tag | TAG_ONLINE);
+	return function_012280(size, tag | k_tag_online);
 }
 
 // Gives such memory back. Tag 0 = the caller does not know it. Nothing happens for address 0.
@@ -71,10 +74,10 @@ void *__stdcall online_allocate(dword size, dword tag)
 void __stdcall online_free(void *memory, dword tag)
 {
 	if (memory != 0)
-		function_0122c0(memory, tag != 0 ? tag | TAG_ONLINE : TAG_ONLINE | TAG_UNKNOWN);
+		function_0122c0(memory, tag != 0 ? tag | k_tag_online : k_tag_online | k_tag_unknown);
 }
 
-// Looks whether the transfer is done: 0 while it runs, ONLINE_DONE, or the error of the system.
+// Looks whether the transfer is done: 0 while it runs, k_online_done, or the error of the system.
 // @retail 0x3c2128
 HRESULT c_client::file_transfer_run(s_transfer *transfer)
 {
@@ -87,7 +90,7 @@ HRESULT c_client::file_transfer_run(s_transfer *transfer)
 			transfer->result = HRESULT_FROM_WIN32(error);
 	}
 	else
-		transfer->result = ONLINE_DONE;
+		transfer->result = k_online_done;
 	return transfer->result;
 }
 
@@ -95,7 +98,7 @@ HRESULT c_client::file_transfer_run(s_transfer *transfer)
 // @retail 0x3c2184
 void c_client::file_transfer_free(s_transfer *transfer)
 {
-	memory_free(transfer, TAG_TRANSFER);
+	memory_free(transfer, k_tag_transfer);
 }
 
 // Starts to read (`read` not 0) or write. Returns 0 or the error of the system. It also sets the event, so that the task is looked at
@@ -153,7 +156,7 @@ HRESULT c_client::file_transfer_get_result(s_transfer *transfer, dword *size, vo
 // @retail 0x3c2271
 void c_client::socket_transfer_free(s_socket_transfer *transfer)
 {
-	memory_free(transfer, TAG_SOCKET_TRANSFER);
+	memory_free(transfer, k_tag_socket_transfer);
 }
 
 // How many bytes a transfer has moved, its flags and its buffers; each may be left out. Returns its result.
@@ -169,7 +172,7 @@ HRESULT c_client::socket_transfer_get_result(s_socket_transfer *transfer, dword 
 	return transfer->result;
 }
 
-// Looks whether the socket is connected: 0 while it is not, ONLINE_DONE, E_CONNECT_FAILED, or the error of select. No event tells when
+// Looks whether the socket is connected: 0 while it is not, k_online_done, k_e_connect_failed, or the error of select. No event tells when
 // the connection stands, so it sets the event each time: the task is called again at once.
 // @retail 0x3c22b3
 HRESULT c_client::socket_connect_run(s_socket_transfer *transfer)
@@ -188,9 +191,9 @@ HRESULT c_client::socket_connect_run(s_socket_transfer *transfer)
 		transfer->result = HRESULT_FROM_WIN32(WSAGetLastError());
 	else if (count != 0)
 	{
-		transfer->result = ONLINE_DONE;
+		transfer->result = k_online_done;
 		if (failed.count != 0)
-			transfer->result = E_CONNECT_FAILED;
+			transfer->result = k_e_connect_failed;
 	}
 	return transfer->result;
 }
@@ -228,7 +231,7 @@ void c_client::socket_connect_init(long socket, void *event, s_socket_transfer *
 	transfer->cleanup = &c_client::socket_transfer_free;
 }
 
-// Looks whether the transfer is done: 0 while it runs, ONLINE_DONE, or the error of the sockets.
+// Looks whether the transfer is done: 0 while it runs, k_online_done, or the error of the sockets.
 // @retail 0x3c2429
 HRESULT c_client::socket_transfer_run(s_socket_transfer *transfer)
 {
@@ -241,7 +244,7 @@ HRESULT c_client::socket_transfer_run(s_socket_transfer *transfer)
 			transfer->result = HRESULT_FROM_WIN32(error);
 	}
 	else
-		transfer->result = ONLINE_DONE;
+		transfer->result = k_online_done;
 	return transfer->result;
 }
 

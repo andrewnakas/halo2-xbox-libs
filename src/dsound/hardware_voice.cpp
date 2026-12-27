@@ -3,13 +3,15 @@
 // that a part of a stream was played.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern dword g_forced_ends;
 
-#define STOP_TIMEOUT 5000000                  // half a second, in units of 100 ns
+#define k_stop_timeout 5000000                  // half a second, in units of 100 ns
 
 struct s_list_registers { dword top, current, next; };
-extern const s_list_registers g_list_registers[VOICE_LIST_COUNT];
+CHECK_SIZE(s_list_registers, 0xc);
+extern const s_list_registers g_list_registers[k_voice_list_count];
 
 // Sets flags in one instruction, because the interrupt also changes them. That is what the cast is for: through the volatile
 // pointer the compiler would load, change and store them.
@@ -30,9 +32,9 @@ c_hardware_voice::c_hardware_voice(c_processor *in_processor, c_voice_settings *
 	LIST_INIT(ended_entry);
 	LIST_INIT(input_entry);
 	LIST_INIT(inputs);
-	list_index = LIST_NONE;
-	for (dword i = 0; i < MAX_PROCESSOR_VOICES; i++)
-		voices[i] = VOICE_NUMBER_NONE;
+	list_index = _list_none;
+	for (dword i = 0; i < k_max_processor_voices; i++)
+		voices[i] = k_voice_number_none;
 }
 
 // Leaves the buffer that it plays into, and gives back settings and processor.
@@ -50,14 +52,14 @@ HRESULT c_hardware_voice::open(dword stream)
 {
 	HRESULT result = 0;
 	if (stream)
-		format_bits |= FORMAT_STREAM;
-	if (settings->flags & VOICE_MIXES)
-		format_bits |= FORMAT_MIXES;
+		format_bits |= k_format_stream;
+	if (settings->flags & k_voice_mixes)
+		format_bits |= k_format_mixes;
 	if (stream)
-		mode_bits |= MODE_STREAM;
-	if (!(settings->flags & VOICE_READS_MIXBIN))
-		format_bits |= FORMAT_PLAYS_MEMORY;
-	if (settings->flags & VOICE_MIXES)
+		mode_bits |= k_mode_stream;
+	if (!(settings->flags & k_voice_reads_mixbin))
+		format_bits |= k_format_plays_memory;
+	if (settings->flags & k_voice_mixes)
 		voice_count = 1;
 	else
 		result = set_format();
@@ -73,9 +75,9 @@ HRESULT c_hardware_voice::set_format()
 	byte count = settings->processor_voices();
 	if (count != voice_count)
 	{
-		if (flags & STATE_HAS_VOICES)
+		if (flags & k_state_has_voices)
 		{
-			result = DSERR_INVALIDCALL;
+			result = k_dserr_invalidcall;
 			goto done;
 		}
 		voice_count = count;
@@ -86,21 +88,21 @@ HRESULT c_hardware_voice::set_format()
 		switch (settings->format.bits)
 		{
 		case 8:
-			sample_size = SAMPLES_8;
+			sample_size = k_samples_8;
 			break;
 		case 16:
-			sample_size = SAMPLES_16;
+			sample_size = k_samples_16;
 			break;
 		case 24:
-			sample_size = SAMPLES_24;
+			sample_size = k_samples_24;
 			break;
 		case 32:
-			sample_size = SAMPLES_32;
+			sample_size = k_samples_32;
 			break;
 		}
 		break;
 	case WAVE_FORMAT_PACKED:
-		sample_size = SAMPLES_PACKED;
+		sample_size = k_samples_packed;
 		break;
 	}
 	channels_minus_one = settings->format.channels - 1;
@@ -108,7 +110,7 @@ HRESULT c_hardware_voice::set_format()
 		stereo = 0;
 	else
 		stereo = 1;
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		wait_for_room(voice_count * 2);
 		for (dword i = 0; i < voice_count; i++)
@@ -127,14 +129,14 @@ HRESULT c_hardware_voice::take_voices()
 {
 	HRESULT result = 0;
 	c_irql_lock lock;
-	if (!(flags & STATE_HAS_VOICES))
+	if (!(flags & k_state_has_voices))
 	{
 		result = processor->take_voices(this);
 		if (SUCCEEDED(result))
 		{
-			dword bins, pitch, volumes[VOLUME_VALUES];
+			dword bins, pitch, volumes[k_volume_values];
 			notifier.set_voice(voices[0]);
-			set_flags(&flags, STATE_HAS_VOICES);
+			set_flags(&flags, k_state_has_voices);
 			compute_mixbins(&bins, &format_bits);
 			compute_volumes(volumes);
 			compute_pitch(&pitch);
@@ -156,9 +158,9 @@ HRESULT c_hardware_voice::take_voices()
 				APU(VOICE_MIXBINS) = bins;
 				WRITE_VOLUMES(volumes, i);
 				APU(VOICE_PITCH) = pitch;
-				APU(VOICE_HEAD_FILTER) = VOICE_NUMBER_NONE;
+				APU(VOICE_HEAD_FILTER) = k_voice_number_none;
 			}
-			if (settings->flags & VOICE_FIRST_64)
+			if (settings->flags & k_voice_first_64)
 				update_head_filter(0, 0);
 		}
 	}
@@ -170,7 +172,7 @@ HRESULT c_hardware_voice::take_voices()
 void c_hardware_voice::return_voices()
 {
 	c_irql_lock lock;
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		for (dword i = 0; i < voice_count; i++)
 		{
@@ -179,7 +181,7 @@ void c_hardware_voice::return_voices()
 		}
 		notifier.clear();
 		processor->return_voices(this);
-		keep_flags(&flags, STATE_STREAM);
+		keep_flags(&flags, k_state_stream);
 	}
 }
 
@@ -189,28 +191,28 @@ void c_hardware_voice::return_voices()
 void c_hardware_voice::start()
 {
 	c_irql_level level;
-	if (!(flags & STATE_STARTED))
+	if (!(flags & k_state_started))
 	{
 		wait_for_stop();
-		set_flags(&flags, STATE_STARTED);
-		if (settings->flags & VOICE_3D)
+		set_flags(&flags, k_state_started);
+		if (settings->flags & k_voice_3d)
 			update_3d();
 		if (settings->output)
 		{
 			c_hardware_buffer *output = settings->output->hardware;
-			if (output && (output->settings->flags & VOICE_IS_OUTPUT))
+			if (output && (output->settings->flags & k_voice_is_output))
 				output->play(0);
 		}
 
 		// what the processor still has to do comes first; then the list may change
 		level.raise();
-		APU_WAIT(QUEUE_SIZE);
+		APU_WAIT(k_queue_size);
 		processor->busy++;
 		notifier.reset();
-		if (flags & STATE_STREAM)
-			format_bits |= FORMAT_STAYS;
+		if (flags & k_state_stream)
+			format_bits |= k_format_stays;
 		else
-			format_bits &= ~FORMAT_STAYS;
+			format_bits &= ~k_format_stays;
 		byte list;
 		c_hardware_voice *after;
 		dword place;              // a voice, or the head of a list, behind which the processor puts the next voice
@@ -218,8 +220,8 @@ void c_hardware_voice::start()
 		if (after)
 			place = after->voices[after->voice_count - 1];
 		else
-			place = (list + 1) << 16 & 0x30000 | VOICE_NUMBER_NONE;   // the head of this list
-		dword pause = flags & STATE_ANY_PAUSE ? VOICE_PAUSED : 0;
+			place = (list + 1) << 16 & 0x30000 | k_voice_number_none;   // the head of this list
+		dword pause = flags & k_state_any_pause ? k_voice_paused : 0;
 		// each one is put behind the same place, so the last one goes first
 		wait_for_room(voice_count * 7);
 		for (long i = voice_count - 1; i >= 0; i--)
@@ -241,7 +243,7 @@ void c_hardware_voice::start()
 		else
 			list_insert_head(&processor->active[list], &active_entry);
 		list_index = list;
-		APU_WAIT(QUEUE_SIZE);
+		APU_WAIT(k_queue_size);
 		processor->busy--;
 		level.lower();
 		flags;                    // the executable reads them here once more, for nothing
@@ -254,30 +256,30 @@ void c_hardware_voice::start()
 void c_hardware_voice::find_place(byte *list, c_hardware_voice **after)
 {
 	c_hardware_buffer *output;
-	if (settings->output && (output = settings->output->hardware) != 0 && (((c_hardware_voice *)output)->settings->flags & VOICE_IS_OUTPUT))
+	if (settings->output && (output = settings->output->hardware) != 0 && (((c_hardware_voice *)output)->settings->flags & k_voice_is_output))
 	{
-		*list = LIST_MIXING;
+		*list = _list_mixing;
 		s_list *entry = output->active_entry.prev;
-		if (&processor->active[LIST_MIXING] == entry)
+		if (&processor->active[_list_mixing] == entry)
 			*after = 0;
 		else
 			*after = active_voice(entry);
 	}
 	else
 	{
-		if (settings->flags & VOICE_READS_MIXBIN)
+		if (settings->flags & k_voice_reads_mixbin)
 		{
-			*list = LIST_MIXING;
+			*list = _list_mixing;
 			*after = 0;
 		}
-		else if (settings->flags & VOICE_FIRST_64)
+		else if (settings->flags & k_voice_first_64)
 		{
-			*list = LIST_3D;
+			*list = _list_3d;
 			*after = 0;
 		}
 		else
 		{
-			*list = LIST_PLAIN;
+			*list = _list_plain;
 			*after = 0;
 		}
 	}
@@ -302,7 +304,7 @@ void c_hardware_voice::unlink(long report)
 	if (list == active_entry.prev)
 	{
 		before = 0;
-		before_number = VOICE_NUMBER_NONE;
+		before_number = k_voice_number_none;
 	}
 	else
 	{
@@ -312,7 +314,7 @@ void c_hardware_voice::unlink(long report)
 	if (list == active_entry.next)
 	{
 		after = 0;
-		after_number = VOICE_NUMBER_NONE;
+		after_number = k_voice_number_none;
 	}
 	else
 	{
@@ -355,13 +357,13 @@ void c_hardware_voice::unlink(long report)
 			current = after_number;
 			next = g_processor_voices[after_number].next_and_pitch;
 			next &= 0xffff;
-			if (next == VOICE_NUMBER_NONE)
+			if (next == k_voice_number_none)
 				next = top;
 			after_number = next;
 		}
 		else
 		{
-			current = VOICE_NUMBER_NONE;
+			current = k_voice_number_none;
 			after_number = top;
 		}
 		APU_AT(g_list_registers[list_index].current) = current;
@@ -378,18 +380,18 @@ void c_hardware_voice::unlink(long report)
 
 	// the same in the library's own list
 	list_unlink(&active_entry);
-	list_index = LIST_NONE;
+	list_index = _list_none;
 
 	// a stop is complete, or an end is noted and reported
-	if (flags & STATE_STOPPING)
-		keep_flags(&flags, (word)~STATE_STOPPING);
+	if (flags & k_state_stopping)
+		keep_flags(&flags, (word)~k_state_stopping);
 	else
 	{
-		notifier.entries[NOTIFICATION_END].state = NOTIFICATION_WRITTEN;
+		notifier.entries[_notification_end].state = _notification_written;
 		if (report)
 		{
 			list_insert_before(&processor->ended, &ended_entry);
-			processor->interrupts |= INTERRUPT_VOICES;
+			processor->interrupts |= k_interrupt_voices;
 			KeInsertQueueDpc(&processor->dpc, 0, 0);
 		}
 	}
@@ -401,16 +403,16 @@ void c_hardware_voice::unlink(long report)
 void c_hardware_voice::stop_voice(dword wait)
 {
 	c_irql_level level;
-	set_pause(flags & ~STATE_PAUSED_FOR_GROUP);
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	set_pause(flags & ~k_state_paused_for_group);
+	if ((flags & k_state_plays) == k_state_plays)
 	{
 		level.raise();
 		processor->busy++;
-		keep_flags(&flags, STATE_KEPT_BY_STOP);
-		format_bits &= ~(FORMAT_STAYS | FORMAT_LOOPS);
-		if (list_index < VOICE_LIST_COUNT)     // not LIST_NONE
+		keep_flags(&flags, k_state_kept_by_stop);
+		format_bits &= ~(k_format_stays | k_format_loops);
+		if (list_index < k_voice_list_count)     // not _list_none
 		{
-			set_flags(&flags, STATE_STOPPING);
+			set_flags(&flags, k_state_stopping);
 			wait_for_room(voice_count * 3);
 			for (dword i = 0; i < voice_count; i++)
 			{
@@ -422,16 +424,16 @@ void c_hardware_voice::stop_voice(dword wait)
 		processor->busy--;
 		KeQuerySystemTime(&stop_time);
 		if (!wait)
-			start_timer(CHECK_STOP, 0, 0);
+			start_timer(k_check_stop, 0, 0);
 		if (settings->output)
 		{
 			c_hardware_buffer *output = settings->output->hardware;
-			if (output && (output->settings->flags & VOICE_IS_OUTPUT))
+			if (output && (output->settings->flags & k_voice_is_output))
 			{
 				s_list *entry;
 				for (entry = output->inputs.next; entry != &output->inputs; entry = entry->next)
 				{
-					if ((input_voice(entry)->flags & STATE_PLAYS) == STATE_PLAYS)
+					if ((input_voice(entry)->flags & k_state_plays) == k_state_plays)
 						goto used;
 				}
 				output->stop(0);
@@ -440,8 +442,8 @@ void c_hardware_voice::stop_voice(dword wait)
 	used:
 		level.lower();
 	}
-	else if (!(flags & STATE_STOPPING))
-		stop_timer(CHECK_STOP);
+	else if (!(flags & k_state_stopping))
+		stop_timer(k_check_stop);
 	if (wait)
 		wait_for_stop();
 }
@@ -450,27 +452,27 @@ void c_hardware_voice::stop_voice(dword wait)
 // @retail 0x381e0e
 void c_hardware_voice::wait_for_stop()
 {
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
-		while (flags & STATE_STOPPING)
+		while (flags & k_state_stopping)
 			check_stop();
 	}
 }
 
-// Handles the event CHECK_STOP: takes a voice out of the processor's list if it was stopped half a second ago and still stands
+// Handles the event k_check_stop: takes a voice out of the processor's list if it was stopped half a second ago and still stands
 // there. The event comes again until the voice has left the list.
 // @retail 0x3811a6
 void c_hardware_voice::check_stop()
 {
 	LARGE_INTEGER now;
 	KeQuerySystemTime(&now);
-	if ((flags & (STATE_STOPPING | STATE_HAS_VOICES)) == (STATE_STOPPING | STATE_HAS_VOICES))
+	if ((flags & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))
 	{
-		if (now.QuadPart >= stop_time.QuadPart + STOP_TIMEOUT)
+		if (now.QuadPart >= stop_time.QuadPart + k_stop_timeout)
 			end_now();
 	}
 	else
-		stop_timer(CHECK_STOP);
+		stop_timer(k_check_stop);
 }
 
 // Takes a voice out of the processor's list that does not leave it by itself, while the processor passes over the voices. Then
@@ -481,7 +483,7 @@ void c_hardware_voice::end_now()
 	c_irql_lock lock;
 	g_forced_ends++;
 	long was_running = processor->set_idle(1);
-	if ((flags & (STATE_STOPPING | STATE_HAS_VOICES)) == (STATE_STOPPING | STATE_HAS_VOICES))
+	if ((flags & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))
 		unlink(0);
 	if (was_running)
 		processor->set_idle(0);
@@ -493,10 +495,10 @@ void c_hardware_voice::end_now()
 void c_hardware_voice::release_note()
 {
 	c_irql_lock lock;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
-		set_flags(&flags, STATE_RELEASED);
-		format_bits &= ~FORMAT_STAYS;
+		set_flags(&flags, k_state_released);
+		format_bits &= ~k_format_stays;
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
@@ -507,32 +509,32 @@ void c_hardware_voice::release_note()
 	}
 }
 
-// Sets the reasons for a pause; `how` holds bits of STATE_ANY_PAUSE, all others are ignored. Without any reason the voice goes
+// Sets the reasons for a pause; `how` holds bits of k_state_any_pause, all others are ignored. Without any reason the voice goes
 // on. Fails if the voice is to wait for a group and that becomes too large; the voice pauses all the same.
 // @retail 0x3811fa
 HRESULT c_hardware_voice::set_pause(dword how)
 {
 	HRESULT result = 0;
 	c_irql_lock lock;
-	how &= STATE_ANY_PAUSE;
-	if ((flags & STATE_ANY_PAUSE) != how)
+	how &= k_state_any_pause;
+	if ((flags & k_state_any_pause) != how)
 	{
-		if ((how & STATE_PAUSED_FOR_GROUP) != (flags & STATE_PAUSED_FOR_GROUP))
+		if ((how & k_state_paused_for_group) != (flags & k_state_paused_for_group))
 		{
-			if (how & STATE_PAUSED_FOR_GROUP)
+			if (how & k_state_paused_for_group)
 				result = processor->join_group(this);
 			else
 				processor->leave_group(this);
 		}
-		if (((flags & STATE_ANY_PAUSE) != 0) != (how != 0) && (flags & STATE_PLAYS) == STATE_PLAYS)
+		if (((flags & k_state_any_pause) != 0) != (how != 0) && (flags & k_state_plays) == k_state_plays)
 		{
 			dword count = voice_count;
-			dword value = how ? VOICE_PAUSED : 0;
+			dword value = how ? k_voice_paused : 0;
 			wait_for_room(count);
 			for (dword i = 0; i < voice_count; i++)
 				APU(VOICE_PAUSE) = value & 0xffff0000 | voices[i];
 		}
-		keep_flags(&flags, (word)~STATE_ANY_PAUSE);
+		keep_flags(&flags, (word)~k_state_any_pause);
 		set_flags(&flags, (word)how);
 	}
 	return result;
@@ -545,12 +547,12 @@ dword c_hardware_voice::play_position_bytes()
 {
 	dword result = 0;
 	c_irql_lock lock;
-	if ((flags & STATE_HAS_VOICES) && !(g_processor_voices[voices[voice_count - 1]].state & VOICE_STATE_NEW))
+	if ((flags & k_state_has_voices) && !(g_processor_voices[voices[voice_count - 1]].state & k_voice_state_new))
 	{
 		APU_WAIT(3 * 4);
 		APU(VOICE) = voices[0];
 		APU(VOICE_LOCK) = 1;
-		dword samples = g_processor_voices[voices[0]].position & VOICE_POSITION_BITS;
+		dword samples = g_processor_voices[voices[0]].position & k_voice_position_bits;
 		APU(VOICE_LOCK) = 0;
 		result = samples_to_bytes(samples);
 	}
@@ -562,14 +564,14 @@ dword c_hardware_voice::play_position_bytes()
 void c_notifier::reset()
 {
 	for (dword i = 0; i < count; i++)
-		entries[i].state = NOTIFICATION_PENDING;
+		entries[i].state = _notification_pending;
 }
 
 // Chooses `count` notifications from number `first` on and resets them.
 // @retail 0x381a74
 void c_notifier::set(dword first, dword in_count)
 {
-	entries = &((s_notification *)g_shared_memory[SHARED_NOTIFICATIONS].address)[first];
+	entries = &((s_notification *)g_shared_memory[_shared_notifications].address)[first];
 	count = in_count;
 	reset();
 }
@@ -578,5 +580,5 @@ void c_notifier::set(dword first, dword in_count)
 // @retail 0x381a92
 void c_notifier::set_voice(word voice)
 {
-	set(voice * NOTIFICATIONS_PER_VOICE + FIRST_VOICE_NOTIFICATION, NOTIFICATIONS_PER_VOICE);
+	set(voice * k_notifications_per_voice + k_first_voice_notification, k_notifications_per_voice);
 }

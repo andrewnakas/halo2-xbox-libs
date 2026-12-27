@@ -5,14 +5,14 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define TAG_FREE 0xff
+#define k_tag_free 0xff
 
 // Puts a transfer descriptor into the free list. Those who had reserved it count it as free themselves (ohci_descriptor_done).
 // @retail 0x40ebf0
 void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor)
 {
 	descriptor->next = -1;
-	descriptor->allocation_tag = TAG_FREE;
+	descriptor->allocation_tag = k_tag_free;
 	descriptor->free = g_host_memory.descriptors;
 	g_host_memory.descriptors = descriptor;
 }

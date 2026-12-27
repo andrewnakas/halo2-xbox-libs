@@ -12,25 +12,25 @@ extern "C"
 	int __stdcall RemoveDirectoryA(const char *);
 }
 
-#define TAG_FOLDER_TASK 0xd
-#define NAME_ROOM 0x200                  // bytes that the caller has to give for s_folder_task.name
-#define ALL_FILES "*.*"
-#define MOST_DEPTH 128                   // of a tree: s_walk_task.finds; nothing checks it
+#define k_tag_folder_task 0xd
+#define k_name_room 0x200                  // bytes that the caller has to give for s_folder_task.name
+#define k_all_files "*.*"
+#define k_most_depth 128                   // of a tree: s_walk_task.finds; nothing checks it
 
-// s_folder_task.flags; the caller gives the lower half, also MAKE_WITHOUT_LAST
-#define MAKE_FROM_HERE 0x80000000        // a part of the path that exists is found; the rest is made
-#define DELETE_EMPTY 0x40000000          // everything in the folder is gone, now the folder itself
-#define FIND_FILES 1
-#define FIND_FOLDERS 2
-#define FIND_TASK_RUNS 0x20000000        // the task for the last one is at work
-#define CALLER_FLAGS 0xffff
+// s_folder_task.flags; the caller gives the lower half, also k_make_without_last
+#define k_make_from_here 0x80000000        // a part of the path that exists is found; the rest is made
+#define k_delete_empty 0x40000000          // everything in the folder is gone, now the folder itself
+#define k_find_files 1
+#define k_find_folders 2
+#define k_find_task_runs 0x20000000        // the task for the last one is at work
+#define k_caller_flags 0xffff
 
 // s_walk_task.state, the place in g_online_folder_walk_steps
-#define WALK_NEXT 0
-#define WALK_FOLDER 1                    // the task for a folder is at work
-#define WALK_FILE 2                      // the task for a file is at work
-#define WALK_END 3
-#define WALK_DONE 4
+#define k_walk_next 0
+#define k_walk_folder 1                    // the task for a folder is at work
+#define k_walk_file 2                      // the task for a file is at work
+#define k_walk_end 3
+#define k_walk_done 4
 
 typedef HRESULT (c_client::*walk_state)(s_walk_task *);
 
@@ -81,12 +81,12 @@ HRESULT c_client::path_add_next(char *path, dword end, dword *length)
 }
 
 // Goes back to a part of the path that exists, one part in each step, then makes one folder after the other. Returns 0 while it goes on,
-// then ONLINE_DONE or an error: E_FILE_EXISTS if a file has the name of the folder, E_INVALID_DATA if no part of the path exists.
+// then k_online_done or an error: k_e_file_exists if a file has the name of the folder, k_e_invalid_data if no part of the path exists.
 // @retail 0x3c8c26
 HRESULT c_client::folder_make_step(s_folder_task *task)
 {
 	HRESULT result = 0;
-	if (!(task->flags & MAKE_FROM_HERE))
+	if (!(task->flags & k_make_from_here))
 	{
 		s_file_attributes attributes;
 		if (!GetFileAttributesExA(task->path, 0, &attributes))
@@ -96,7 +96,7 @@ HRESULT c_client::folder_make_step(s_folder_task *task)
 			{
 				if (task->position == 0)
 				{
-					result = E_INVALID_DATA;
+					result = k_e_invalid_data;
 					goto done;
 				}
 				result = path_cut_last(task->path, &task->position);
@@ -108,23 +108,23 @@ HRESULT c_client::folder_make_step(s_folder_task *task)
 				goto done;
 			}
 		}
-		else if (!(attributes.attributes & FILE_IS_FOLDER))
+		else if (!(attributes.attributes & k_file_is_folder))
 		{
-			result = E_FILE_EXISTS;
+			result = k_e_file_exists;
 			goto done;
 		}
-		task->flags |= MAKE_FROM_HERE;
+		task->flags |= k_make_from_here;
 	}
-	if (task->flags & MAKE_FROM_HERE)
+	if (task->flags & k_make_from_here)
 	{
 		result = path_add_next(task->path, task->size, &task->position);
 		if (FAILED(result))
 			goto done;
 		if (result == 1)
 		{
-			if (task->flags & MAKE_WITHOUT_LAST)
+			if (task->flags & k_make_without_last)
 			{
-				result = ONLINE_DONE;
+				result = k_online_done;
 				goto done;
 			}
 			result = 0;
@@ -134,10 +134,10 @@ HRESULT c_client::folder_make_step(s_folder_task *task)
 			result = HRESULT_FROM_WIN32(GetLastError());
 			goto done;
 		}
-		// As in the original never true: result is 0 here. Without MAKE_WITHOUT_LAST the task makes the folder but then ends with E_FAIL in
+		// As in the original never true: result is 0 here. Without k_make_without_last the task makes the folder but then ends with E_FAIL in
 		// the next step. Nothing in the library starts it so.
 		if (result == 1)
-			result = ONLINE_DONE;
+			result = k_online_done;
 	}
 done:
 	task->result = result;
@@ -156,14 +156,14 @@ long c_client::folder_is_in_list(const s_name_list *list, const char *name)
 
 // Deletes one file of a tree, or a folder that has become empty. First the files of a folder go, and the first folder in it is kept in
 // task->name; then the task goes down into that one. When a folder is gone it tries to remove the one above, and looks through that once
-// more if it is not empty. Returns 0 while it goes on, then ONLINE_DONE, or an error; a folder that is not there is none.
+// more if it is not empty. Returns 0 while it goes on, then k_online_done, or an error; a folder that is not there is none.
 // @retail 0x3c8d6f
 HRESULT c_client::folder_delete_step(s_folder_task *task)
 {
 	s_find_data found;
 	HRESULT result = 0;
 	dword error;
-	if (task->flags & DELETE_EMPTY)
+	if (task->flags & k_delete_empty)
 	{
 		if (!RemoveDirectoryA(task->path))
 		{
@@ -173,7 +173,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 				task->path[task->length] = '\\';
 				task->length++;
 				task->path[task->length] = 0;
-				task->flags &= ~DELETE_EMPTY;
+				task->flags &= ~k_delete_empty;
 				goto done;
 			}
 			if (error != ERROR_PATH_NOT_FOUND && error != ERROR_FILE_NOT_FOUND)
@@ -184,7 +184,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 		}
 		if (task->length + 1 == task->size)
 		{
-			result = ONLINE_DONE;
+			result = k_online_done;
 		}
 		else
 		{
@@ -193,24 +193,24 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 	}
 	else
 	{
-		if (task->find == INVALID_HANDLE)
+		if (task->find == k_invalid_handle)
 		{
 			if (task->length + 4 >= task->capacity)
 			{
-				result = E_BUFFER_TOO_SMALL;
+				result = k_e_buffer_too_small;
 				goto done;
 			}
-			strcpy(task->path + task->length, ALL_FILES);
+			strcpy(task->path + task->length, k_all_files);
 			task->find = FindFirstFileA(task->path, &found);
 			task->path[task->length] = 0;
-			if (task->find == INVALID_HANDLE)
+			if (task->find == k_invalid_handle)
 			{
 				error = GetLastError();
 				if (error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)
 				{
 					task->length--;
 					task->path[task->length] = 0;
-					task->flags |= DELETE_EMPTY;
+					task->flags |= k_delete_empty;
 				}
 				else
 				{
@@ -225,17 +225,17 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			if (error == ERROR_NO_MORE_FILES)
 			{
 				CloseHandle(task->find);
-				task->find = INVALID_HANDLE;
+				task->find = k_invalid_handle;
 				if (task->name[0] == 0)          // no folder in it: it is empty now
 				{
 					task->length--;
 					task->path[task->length] = 0;
-					task->flags |= DELETE_EMPTY;
+					task->flags |= k_delete_empty;
 					goto done;
 				}
 				else if (strlen(task->name) + task->length >= task->capacity)
 				{
-					result = E_BUFFER_TOO_SMALL;
+					result = k_e_buffer_too_small;
 					goto done;
 				}
 				else
@@ -255,34 +255,34 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			}
 			goto out;
 		}
-		if (found.attributes & FILE_IS_FOLDER)
+		if (found.attributes & k_file_is_folder)
 		{
 			if (task->name[0] == 0)
 			{
 				task->name_length = strlen(found.name);
 				if (task->length + task->name_length >= task->capacity)
 				{
-					result = E_BUFFER_TOO_SMALL;
+					result = k_e_buffer_too_small;
 					goto done;
 				}
 				// The whole path stands there only to be looked for in the list.
-				lstrcpynA(task->name, task->path, NAME_ROOM);
+				lstrcpynA(task->name, task->path, k_name_room);
 				task->name[task->length] = '\\';
-				if (task->length + strlen(found.name) + 1 >= NAME_ROOM)
+				if (task->length + strlen(found.name) + 1 >= k_name_room)
 				{
-					result = E_BUFFER_TOO_SMALL;
+					result = k_e_buffer_too_small;
 					goto done;
 				}
 				strcpy(task->name + task->length + 1, found.name);
 				if (folder_is_in_list(&task->kept_folders, task->name))
 					task->name[0] = 0;
 				else
-					lstrcpynA(task->name, found.name, NAME_ROOM);
+					lstrcpynA(task->name, found.name, k_name_room);
 			}
 		}
 		else if (strlen(found.name) + task->length >= task->capacity)
 		{
-			result = E_BUFFER_TOO_SMALL;
+			result = k_e_buffer_too_small;
 		}
 		else
 		{
@@ -302,19 +302,19 @@ out:
 }
 
 // Finds the next file or folder and runs a task for it; at the end it runs a last one. The name that was found stands in task->path, in place
-// of the pattern. Returns 0 while it goes on, then ONLINE_DONE, or an error, also one of the other tasks.
+// of the pattern. Returns 0 while it goes on, then k_online_done, or an error, also one of the other tasks.
 // @retail 0x3c904d
 HRESULT c_client::folder_find_step(s_folder_task *task)
 {
 	s_find_data found;
 	HRESULT result = 0;
-	if (!(task->flags & FIND_TASK_RUNS))
+	if (!(task->flags & k_find_task_runs))
 	{
 		dword error;
-		if (task->find == INVALID_HANDLE)
+		if (task->find == k_invalid_handle)
 		{
 			task->find = FindFirstFileA(task->path, &found);
-			if (task->find == INVALID_HANDLE)
+			if (task->find == k_invalid_handle)
 			{
 				error = GetLastError();
 				if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
@@ -339,23 +339,23 @@ no_more:
 					if (FAILED(result))
 						goto done;
 				}
-				result = ONLINE_DONE;
+				result = k_online_done;
 				goto done;
 			}
 			result = HRESULT_FROM_WIN32(error);
 			goto done;
 		}
-		long folder = (found.attributes >> 4) & 1;       // FILE_IS_FOLDER
-		if (!((folder && (task->flags & FIND_FOLDERS)) || (!folder && (task->flags & FIND_FILES))))
+		long folder = (found.attributes >> 4) & 1;       // k_file_is_folder
+		if (!((folder && (task->flags & k_find_folders)) || (!folder && (task->flags & k_find_files))))
 			goto done;
 		task->size = strlen(found.name);
 		if (task->size >= task->capacity)
 		{
-			result = E_BUFFER_TOO_SMALL;
+			result = k_e_buffer_too_small;
 			goto done;
 		}
 		strcpy(task->path, found.name);
-		task->flags |= FIND_TASK_RUNS;
+		task->flags |= k_find_task_runs;
 	}
 	else
 	{
@@ -364,8 +364,8 @@ no_more:
 			goto done;
 		if (FAILED(result))
 			goto done;
-		task->flags &= ~FIND_TASK_RUNS;
-		if (result == ONLINE_DONE)
+		task->flags &= ~k_find_task_runs;
+		if (result == k_online_done)
 			result = 0;
 	}
 done:
@@ -376,10 +376,10 @@ done:
 // @retail 0x3c916b
 void c_client::folder_task_stop_search(s_folder_task *task)
 {
-	if (task->find != INVALID_HANDLE)
+	if (task->find != k_invalid_handle)
 	{
 		CloseHandle(task->find);
-		task->find = INVALID_HANDLE;
+		task->find = k_invalid_handle;
 	}
 }
 
@@ -392,13 +392,13 @@ HRESULT c_client::folder_task_run(s_folder_task *task)
 		SetEvent(task->event);
 	switch (task->kind)
 	{
-	case FOLDER_MAKE:
+	case k_folder_make:
 		result = folder_make_step(task);
 		break;
-	case FOLDER_DELETE:
+	case k_folder_delete:
 		result = folder_delete_step(task);
 		break;
-	case FOLDER_FIND:
+	case k_folder_find:
 		result = folder_find_step(task);
 		break;
 	}
@@ -411,23 +411,23 @@ HRESULT c_client::folder_task_run(s_folder_task *task)
 void c_client::folder_task_close(s_folder_task *task)
 {
 	folder_task_stop_search(task);
-	memory_free(task, TAG_FOLDER_TASK);
+	memory_free(task, k_tag_folder_task);
 }
 
 // Fills in a task that makes a folder, deletes one with everything in it, or finds files (`kind` is FOLDER_..). `size` is the length of the
-// path, `capacity` the room for it, which FOLDER_MAKE does not need. `name` is used by FOLDER_DELETE only: NAME_ROOM bytes. The two tasks are
-// for FOLDER_FIND: for each file, and for the end; the last may be 0. Returns 0, or E_FAIL if the path has no backslash but should have one.
+// path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes. The two tasks are
+// for k_folder_find: for each file, and for the end; the last may be 0. Returns 0, or E_FAIL if the path has no backslash but should have one.
 // @retail 0x3c91f1
 HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task)
 {
 	memset(task, 0, sizeof(*task));
 	task->result = 0;
-	task->find = INVALID_HANDLE;
+	task->find = k_invalid_handle;
 	task->kind = kind;
 	task->path = path;
 	task->capacity = capacity;
 	task->name = name;
-	task->flags = flags & CALLER_FLAGS;
+	task->flags = flags & k_caller_flags;
 	task->found_task = found_task;
 	task->size = size;
 	task->length = size;
@@ -441,15 +441,15 @@ HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capa
 		SetEvent(event);
 	switch (task->kind)
 	{
-	case FOLDER_MAKE:
-		if (task->flags & MAKE_WITHOUT_LAST)
+	case k_folder_make:
+		if (task->flags & k_make_without_last)
 		{
 			HRESULT result = path_cut_last(task->path, &task->position);
 			if (FAILED(result))
 				return result;
 		}
 		break;
-	case FOLDER_DELETE:
+	case k_folder_delete:
 		if (path[size - 1] != '\\')
 		{
 			strcpy(path + task->length, "\\");
@@ -473,17 +473,17 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 	dword depth = task->depth;
 	void **find = &task->finds[depth];
 	dword error;
-	if (*find == INVALID_HANDLE)
+	if (*find == k_invalid_handle)
 	{
 		if (task->length + 4 >= task->capacity)
 		{
-			result = E_BUFFER_TOO_SMALL;
+			result = k_e_buffer_too_small;
 			goto failed;
 		}
-		strcpy(task->path + task->length, ALL_FILES);
+		strcpy(task->path + task->length, k_all_files);
 		*find = FindFirstFileA(task->path, &task->found);
 		task->path[task->length] = 0;
-		if (*find == INVALID_HANDLE)
+		if (*find == k_invalid_handle)
 		{
 			error = GetLastError();
 			if (error != ERROR_PATH_NOT_FOUND && error != ERROR_FILE_NOT_FOUND)
@@ -500,11 +500,11 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 		if (error == ERROR_NO_MORE_FILES)
 		{
 			CloseHandle(*find);
-			*find = INVALID_HANDLE;
+			*find = k_invalid_handle;
 up:
 			if (depth == 0)
 			{
-				task->state = WALK_END;
+				task->state = k_walk_end;
 				return 0;
 			}
 			task->depth = depth - 1;
@@ -534,11 +534,11 @@ up:
 	}
 	{
 		dword length = strlen(task->found.name);
-		if (task->found.attributes & FILE_IS_FOLDER)
+		if (task->found.attributes & k_file_is_folder)
 		{
 			if (task->length + length >= task->capacity)
 			{
-				result = E_BUFFER_TOO_SMALL;
+				result = k_e_buffer_too_small;
 				goto failed;
 			}
 			strcpy(task->path + task->length, task->found.name);
@@ -550,7 +550,7 @@ up:
 			{
 				if (task->target_length + length >= task->capacity)
 				{
-					result = E_BUFFER_TOO_SMALL;
+					result = k_e_buffer_too_small;
 					goto failed;
 				}
 				strcpy(task->target + task->target_length, task->found.name);
@@ -561,10 +561,10 @@ up:
 			}
 			task->depth = depth + 1;
 			if (task->folder_task != 0)
-				task->state = WALK_FOLDER;
+				task->state = k_walk_folder;
 		}
 		else if (task->file_task != 0)
-			task->state = WALK_FILE;
+			task->state = k_walk_file;
 	}
 	return 0;
 failed:
@@ -584,7 +584,7 @@ HRESULT c_client::folder_walk_run_folder_task(s_walk_task *task)
 			task->result = result;
 			return result;
 		}
-		task->state = WALK_NEXT;
+		task->state = k_walk_next;
 	}
 	return 0;
 }
@@ -601,7 +601,7 @@ HRESULT c_client::folder_walk_run_file_task(s_walk_task *task)
 			task->result = result;
 			return result;
 		}
-		task->state = WALK_NEXT;
+		task->state = k_walk_next;
 	}
 	return 0;
 }
@@ -613,10 +613,10 @@ void c_client::folder_walk_stop_search(s_walk_task *task)
 {
 	for (dword i = 0; i < task->depth; i++)
 	{
-		if (task->finds[i] != INVALID_HANDLE)
+		if (task->finds[i] != k_invalid_handle)
 		{
 			CloseHandle(task->finds[i]);
-			task->finds[i] = INVALID_HANDLE;
+			task->finds[i] = k_invalid_handle;
 		}
 	}
 }
@@ -626,11 +626,11 @@ void c_client::folder_walk_stop_search(s_walk_task *task)
 HRESULT c_client::folder_walk_end(s_walk_task *task)
 {
 	folder_walk_stop_search(task);
-	task->state = WALK_DONE;
+	task->state = k_walk_done;
 	return 0;
 }
 
-// Run: does the next step. Returns 0 while it goes on, then ONLINE_DONE, or an error. Sets the event each time, so that the next step follows
+// Run: does the next step. Returns 0 while it goes on, then k_online_done, or an error. Sets the event each time, so that the next step follows
 // at once.
 // @retail 0x3c9583
 HRESULT c_client::folder_walk_run(s_walk_task *task)
@@ -638,18 +638,18 @@ HRESULT c_client::folder_walk_run(s_walk_task *task)
 	HRESULT result = 0;
 	if (task->event != 0)
 		SetEvent(task->event);
-	if (task->state < WALK_DONE)
+	if (task->state < k_walk_done)
 		result = (this->*g_online_folder_walk_steps[task->state])(task);
-	else if (task->state != WALK_DONE)
+	else if (task->state != k_walk_done)
 	{
-		task->state = WALK_DONE;
+		task->state = k_walk_done;
 		task->result = E_NOTIMPL;
 	}
-	if (task->state == WALK_DONE)
+	if (task->state == k_walk_done)
 	{
 		result = task->result;
 		if (SUCCEEDED(result))
-			result = ONLINE_DONE;
+			result = k_online_done;
 	}
 	return result;
 }
@@ -659,7 +659,7 @@ HRESULT c_client::folder_walk_run(s_walk_task *task)
 void c_client::folder_walk_close(s_walk_task *task)
 {
 	folder_walk_stop_search(task);
-	memory_free(task, TAG_FOLDER_TASK);
+	memory_free(task, k_tag_folder_task);
 }
 
 // Fills in a task that goes through a tree of folders and runs other tasks for its files and folders; both may be 0. `path` ends with a
@@ -677,13 +677,13 @@ HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dwo
 		task->target = target;
 	}
 	task->result = 0;
-	task->state = WALK_NEXT;
+	task->state = k_walk_next;
 	task->capacity = capacity;
 	task->field_28 = field_28;
 	task->folder_task = folder_task;
 	task->file_task = file_task;
-	for (dword i = 0; i < MOST_DEPTH; i++)
-		task->finds[i] = INVALID_HANDLE;
+	for (dword i = 0; i < k_most_depth; i++)
+		task->finds[i] = k_invalid_handle;
 	task->depth = 0;
 	task_init(task);
 	task->run = &c_client::folder_walk_run;

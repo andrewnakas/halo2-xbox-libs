@@ -2,6 +2,7 @@
 // keeps the best combinations; the best has the largest correlation * correlation / energy.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
+#include "layout_checks.h"
 
 typedef struct                  // 0x94 bytes: pulses chosen so far
 {
@@ -14,13 +15,14 @@ typedef struct                  // 0x94 bytes: pulses chosen so far
 	float ratio;                 // 0x8c  correlation * correlation / energy
 	int unknown_90;              // never used
 } s_pulses;
+CHECK_SIZE(s_pulses, 0x94);
 
-#define FRAME 80                 // most samples of a part
+#define k_frame 80                 // most samples of a part
 
 // `step_kind` of a search: which track it is
-#define FIRST_TRACK 0
-#define MIDDLE_TRACK 1
-#define LAST_TRACK 2             // only the best combination is kept
+#define k_first_track 0
+#define k_middle_track 1
+#define k_last_track 2             // only the best combination is kept
 
 // Every candidate again with all signs turned
 #define MIRROR(candidates, count) \
@@ -48,9 +50,9 @@ typedef struct                  // 0x94 bytes: pulses chosen so far
 
 #define ADD_PULSE \
 	correlation = old_correlation + target[p]; \
-	energy = old_energy + matrix[p * FRAME + p]; \
+	energy = old_energy + matrix[p * k_frame + p]; \
 	for (j = 0; j < old_count; j++) \
-		energy += (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+		energy += (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
 
 // The worst of the kept combinations makes room, the list stays sorted by ratio
 #define INSERT \
@@ -149,12 +151,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	if (keep == 1)
 	{
 		pulses = sorted[0];
-		if (step_kind == FIRST_TRACK)
+		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = (float)(target[p] * 2.0f);
-				energy = (float)(matrix[p * FRAME + p] * 4.0f);
+				energy = (float)(matrix[p * k_frame + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -168,8 +170,8 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					first = target[p];
 					difference = first - target[q];
 					correlation = first + target[q];
-					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
-					cross = matrix[p * FRAME + q] * 2.0f;
+					sum = matrix[p * k_frame + p] + matrix[q * k_frame + q];
+					cross = matrix[p * k_frame + q] * 2.0f;
 					difference_energy = sum - cross;
 					energy = sum + cross;
 					square = correlation * correlation;
@@ -191,7 +193,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				}
 			}
 		}
-		if (step_kind == MIDDLE_TRACK)
+		if (step_kind == k_middle_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -199,9 +201,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -215,16 +217,16 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					{
 						difference = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * FRAME + p]) + matrix[q * FRAME + q];
-						cross = matrix[p * FRAME + q] * 2.0f;
+						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
+						cross = matrix[p * k_frame + q] * 2.0f;
 						difference_energy = sum - cross;
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy += change;
-							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy -= change;
 						}
@@ -250,7 +252,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				}
 			}
 		}
-		if (step_kind == LAST_TRACK)
+		if (step_kind == k_last_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -258,9 +260,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -274,16 +276,16 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					{
 						difference = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * FRAME + p]) + matrix[q * FRAME + q];
-						cross = matrix[p * FRAME + q] * 2.0f;
+						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
+						cross = matrix[p * k_frame + q] * 2.0f;
 						difference_energy = sum - cross;
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy += change;
-							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy -= change;
 						}
@@ -313,12 +315,12 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 	}
 	else
 	{
-		if (step_kind == FIRST_TRACK)
+		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = (float)(target[p] * 2.0f);
-				energy = (float)(matrix[p * FRAME + p] * 4.0f);
+				energy = (float)(matrix[p * k_frame + p] * 4.0f);
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -333,8 +335,8 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					first = target[p];
 					difference = first - target[q];
 					correlation = first + target[q];
-					sum = matrix[p * FRAME + p] + matrix[q * FRAME + q];
-					cross = matrix[p * FRAME + q] * 2.0f;
+					sum = matrix[p * k_frame + p] + matrix[q * k_frame + q];
+					cross = matrix[p * k_frame + q] * 2.0f;
 					difference_energy = sum - cross;
 					energy = sum + cross;
 					square = correlation * correlation;
@@ -358,7 +360,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				}
 			}
 		}
-		if (step_kind == MIDDLE_TRACK)
+		if (step_kind == k_middle_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -366,9 +368,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -383,16 +385,16 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					{
 						difference = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * FRAME + p]) + matrix[q * FRAME + q];
-						cross = matrix[p * FRAME + q] * 2.0f;
+						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
+						cross = matrix[p * k_frame + q] * 2.0f;
 						difference_energy = sum - cross;
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy += change;
-							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy -= change;
 						}
@@ -420,7 +422,7 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				}
 			}
 		}
-		if (step_kind == LAST_TRACK)
+		if (step_kind == k_last_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -428,9 +430,9 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 				for (p = track[0]; p < end; p += step)
 				{
 					correlation = (float)(target[p] * 2.0f) + old_correlation;
-					energy = (float)(matrix[p * FRAME + p] * 4.0f) + old_energy;
+					energy = (float)(matrix[p * k_frame + p] * 4.0f) + old_energy;
 					for (j = 0; j < old_count; j++)
-						energy += (matrix[positions[j] * FRAME + p] * 4.0f) * signs[j];
+						energy += (matrix[positions[j] * k_frame + p] * 4.0f) * signs[j];
 					square = correlation * correlation;
 					if (square > best * energy)
 					{
@@ -444,16 +446,16 @@ void track_search_two_pulses(const float *target, const float *matrix, const sho
 					{
 						difference = (old_correlation + target[p]) - target[q];
 						correlation = (old_correlation + target[p]) + target[q];
-						sum = (old_energy + matrix[p * FRAME + p]) + matrix[q * FRAME + q];
-						cross = matrix[p * FRAME + q] * 2.0f;
+						sum = (old_energy + matrix[p * k_frame + p]) + matrix[q * k_frame + q];
+						cross = matrix[p * k_frame + q] * 2.0f;
 						difference_energy = sum - cross;
 						energy = sum + cross;
 						for (j = 0; j < old_count; j++)
 						{
-							change = (matrix[positions[j] * FRAME + p] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + p] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy += change;
-							change = (matrix[positions[j] * FRAME + q] * 2.0f) * signs[j];
+							change = (matrix[positions[j] * k_frame + q] * 2.0f) * signs[j];
 							energy += change;
 							difference_energy -= change;
 						}
@@ -524,12 +526,12 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	if (keep == 1)
 	{
 		pulses = sorted[0];
-		if (step_kind == FIRST_TRACK)
+		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = target[p];
-				energy = matrix[p * FRAME + p];
+				energy = matrix[p * k_frame + p];
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -540,7 +542,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 				}
 			}
 		}
-		if (step_kind == MIDDLE_TRACK)
+		if (step_kind == k_middle_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -560,7 +562,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 				}
 			}
 		}
-		if (step_kind == LAST_TRACK)
+		if (step_kind == k_last_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -584,12 +586,12 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 	}
 	else
 	{
-		if (step_kind == FIRST_TRACK)
+		if (step_kind == k_first_track)
 		{
 			for (p = track[0]; p < end; p += step)
 			{
 				correlation = target[p];
-				energy = matrix[p * FRAME + p];
+				energy = matrix[p * k_frame + p];
 				square = correlation * correlation;
 				if (square > best * energy)
 				{
@@ -601,7 +603,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 				}
 			}
 		}
-		if (step_kind == MIDDLE_TRACK)
+		if (step_kind == k_middle_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -622,7 +624,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 				}
 			}
 		}
-		if (step_kind == LAST_TRACK)
+		if (step_kind == k_last_track)
 		{
 			for (i = 0; i < count; i++)
 			{
@@ -658,7 +660,7 @@ void track_search_one_pulse(const float *target, const float *matrix, const shor
 }
 
 // The code of one or two pulses of a track: a sign and the places. The order of the places tells whether the signs are equal.
-// WMAV_UNEXPECTED for other counts.
+// k_wmav_unexpected for other counts.
 // @retail 0x369c90
 HRESULT pulse_to_code(const short *positions, const short *signs, short step, short count, short *index)
 {
@@ -702,18 +704,18 @@ HRESULT pulse_to_code(const short *positions, const short *signs, short step, sh
 		*index = sign * step + positions[0];
 	}
 	else
-		return WMAV_UNEXPECTED;
-	return WMAV_OK;
+		return k_wmav_unexpected;
+	return k_wmav_ok;
 }
 
 // Correlates the impulse response with the target and with itself and searches all tracks for the best pulses and their gain.
-// WMAV_FAIL for a track with more than two pulses, or a count that is no multiple of 4.
+// k_wmav_fail for a track with more than two pulses, or a count that is no multiple of 4.
 // @retail 0x369d4b
 HRESULT tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, const short *const *tracks,
 	const short *track_counts, short number, const short *pulse_counts, const short *keep_counts, s_pulses *candidates)
 {
-	float filtered[FRAME];
-	float matrix[FRAME * FRAME];
+	float filtered[k_frame];
+	float matrix[k_frame * k_frame];
 	int quarter, row, before, column;
 	int i;
 	float sum, value;
@@ -721,7 +723,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 	if (cpu_has_sse())
 	{
 		if (count % 4)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		quarter = count / 4;
 		__asm
 		{
@@ -830,12 +832,12 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 	{
 		value = impulse[i];
 		sum += value * value;
-		matrix[(count - 1 - i) * FRAME + (count - 1 - i)] = sum;
+		matrix[(count - 1 - i) * k_frame + (count - 1 - i)] = sum;
 	}
 	i = count - 1;
-	column = i + FRAME + 1;
-	row = i * (FRAME * 2) / 2;
-	before = row + FRAME + 1;
+	column = i + k_frame + 1;
+	row = i * (k_frame * 2) / 2;
+	before = row + k_frame + 1;
 	__asm
 	{
 		mov esi, impulse
@@ -848,7 +850,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		mov i, ebx
 		add ebx, before
 		mov edx, row
-		sub edx, FRAME
+		sub edx, k_frame
 		mov row, edx
 		add edx, column
 		movsx eax, count
@@ -857,8 +859,8 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		fld dword ptr [esi]
 		fmul dword ptr [esi + ecx * 4]
 		add esi, 4
-		sub edx, FRAME + 1
-		sub ebx, FRAME + 1
+		sub edx, k_frame + 1
+		sub ebx, k_frame + 1
 		faddp st(1), st
 		fst dword ptr [edi + edx * 4]
 		dec eax
@@ -871,30 +873,30 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		jl next_diagonal
 	}
 	if (pulse_counts[0] == 2)
-		track_search_two_pulses(filtered, matrix, tracks[0], track_counts[0], 0, keep_counts[0], candidates, 0, FIRST_TRACK);
+		track_search_two_pulses(filtered, matrix, tracks[0], track_counts[0], 0, keep_counts[0], candidates, 0, k_first_track);
 	else if (pulse_counts[0] == 1)
-		track_search_one_pulse(filtered, matrix, tracks[0], track_counts[0], 0, keep_counts[0], candidates, 0, FIRST_TRACK);
+		track_search_one_pulse(filtered, matrix, tracks[0], track_counts[0], 0, keep_counts[0], candidates, 0, k_first_track);
 	else
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (i = 1; i < number - 1; i++)
 	{
 		if (pulse_counts[i] == 2)
 			track_search_two_pulses(filtered, matrix, tracks[i], track_counts[i], keep_counts[i - 1], keep_counts[i],
-				candidates, 1, MIDDLE_TRACK);
+				candidates, 1, k_middle_track);
 		else if (pulse_counts[i] == 1)
 			track_search_one_pulse(filtered, matrix, tracks[i], track_counts[i], keep_counts[i - 1], keep_counts[i],
-				candidates, 1, MIDDLE_TRACK);
+				candidates, 1, k_middle_track);
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	if (pulse_counts[number - 1] == 2)
 		track_search_two_pulses(filtered, matrix, tracks[number - 1], track_counts[number - 1], keep_counts[number - 2], 1,
-			candidates, 1, LAST_TRACK);
+			candidates, 1, k_last_track);
 	else if (pulse_counts[number - 1] == 1)
 		track_search_one_pulse(filtered, matrix, tracks[number - 1], track_counts[number - 1], keep_counts[number - 2],
-			1, candidates, 1, LAST_TRACK);
+			1, candidates, 1, k_last_track);
 	else
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (candidates->energy > 0.0f)
 		*gain = candidates->correlation / candidates->energy;
 	else
@@ -906,5 +908,5 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		if (candidates->positions[i] >= 0)
 			code[candidates->positions[i]] += candidates->signs[i];
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

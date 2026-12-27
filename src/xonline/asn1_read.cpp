@@ -7,12 +7,12 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define NUMBER_FULL   0xe0000000              // of a tag's number: 7 more bits would push these out
-#define LENGTH_OPEN   0x80                    // first byte of a length; below it is the length itself, above it says how many bytes follow
-#define LENGTH_LARGEST 0x84
+#define k_number_full   0xe0000000              // of a tag's number: 7 more bits would push these out
+#define k_length_open   0x80                    // first byte of a length; below it is the length itself, above it says how many bytes follow
+#define k_length_largest 0x84
 
-#define PART_DEPTH 2                          // a string and its parts, but no parts of parts
-#define TOO_DEEP   (-1)                       // result of asn1_read_bytes_at_depth
+#define k_part_depth 2                          // a string and its parts, but no parts of parts
+#define k_too_deep   (-1)                       // result of asn1_read_bytes_at_depth
 
 extern const dword g_asn1_sign_extension[4];                                // sign extension of numbers of 1 to 4 bytes
 
@@ -55,9 +55,9 @@ __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, lon
 			s_bytes part;
 			part.length = 0;
 			part.data = 0;
-			long result = asn1_read_bytes_at_depth(inner, TAG_OCTET_STRING, &part, in_place, depth);
-			if (result == TOO_DEEP)
-				return TOO_DEEP;
+			long result = asn1_read_bytes_at_depth(inner, k_tag_octet_string, &part, in_place, depth);
+			if (result == k_too_deep)
+				return k_too_deep;
 			if (result != 0 && part.length != 0)
 			{
 				if (in_place)
@@ -104,10 +104,10 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 	if (asn1_has_bytes(decoder, 1))
 	{
 		dword value = *decoder->at;
-		dword kind = value & (TAG_BYTE_CLASS | TAG_BYTE_CONSTRUCTED);
-		dword number = value & TAG_BYTE_NUMBER;
+		dword kind = value & (k_tag_byte_class | k_tag_byte_constructed);
+		dword number = value & k_tag_byte_number;
 		decoder->at++;
-		if (number == TAG_BYTE_LONG)
+		if (number == k_tag_byte_long)
 		{
 			dword next;
 			number = 0;
@@ -117,7 +117,7 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 					return 0;
 				next = *decoder->at;
 				decoder->at++;
-				if (number & NUMBER_FULL)
+				if (number & k_number_full)
 				{
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
@@ -127,8 +127,8 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 		}
 		if (constructed != 0)
 		{
-			*constructed = kind & TAG_BYTE_CONSTRUCTED;
-			kind &= ~TAG_BYTE_CONSTRUCTED;
+			*constructed = kind & k_tag_byte_constructed;
+			kind &= ~k_tag_byte_constructed;
 		}
 		if (tag == ((kind << 24) | number))
 			return 1;
@@ -148,18 +148,18 @@ long __stdcall asn1_read_length(s_decoder *decoder, dword *length, long *open)
 	{
 		dword first = *decoder->at;
 		decoder->at++;
-		if (first < LENGTH_OPEN)
+		if (first < k_length_open)
 			*length = first;
-		else if (first == LENGTH_OPEN)
+		else if (first == k_length_open)
 		{
 			*length = 0;
 			if (open == 0)
 				goto failed;
 			*open = 1;
 		}
-		else if (first <= LENGTH_LARGEST)
+		else if (first <= k_length_largest)
 		{
-			dword bytes = first - LENGTH_OPEN;
+			dword bytes = first - k_length_open;
 			if (!asn1_has_bytes(decoder, bytes))
 				return 0;
 			dword value = 0;
@@ -200,7 +200,7 @@ long __stdcall asn1_open_structure(s_decoder *decoder, dword tag, s_decoder **in
 	long open;
 	if (inner != 0)
 		*inner = decoder;
-	if (asn1_read_tag(decoder, tag | TAG_CONSTRUCTED, 0) && asn1_read_length(decoder, &length, &open))
+	if (asn1_read_tag(decoder, tag | k_tag_constructed, 0) && asn1_read_length(decoder, &length, &open))
 	{
 		if (inner == 0)
 		{
@@ -222,10 +222,10 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 	byte *next = start + 1;
 	if (next <= decoder->buffer + decoder->size)
 	{
-		dword kind = *start & TAG_BYTE_CLASS;
-		dword number = *start & TAG_BYTE_NUMBER;
+		dword kind = *start & k_tag_byte_class;
+		dword number = *start & k_tag_byte_number;
 		decoder->at = next;
-		if (number == TAG_BYTE_LONG)
+		if (number == k_tag_byte_long)
 		{
 			dword value;
 			number = 0;
@@ -236,7 +236,7 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 					return 0;
 				value = *decoder->at;
 				decoder->at = next;
-				if (number & NUMBER_FULL)
+				if (number & k_number_full)
 				{
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
@@ -366,7 +366,7 @@ long __stdcall asn1_read_bit_string(s_decoder *decoder, dword tag, s_bits *value
 				return 0;
 			while (asn1_has_more(inner, end))
 			{
-				if (asn1_read_bit_string(inner, TAG_BIT_STRING, &part, in_place) && part.length != 0)
+				if (asn1_read_bit_string(inner, k_tag_bit_string, &part, in_place) && part.length != 0)
 				{
 					if (in_place)
 					{
@@ -453,7 +453,7 @@ long __stdcall asn1_read_text(s_decoder *decoder, dword tag, s_bytes *value)
 				return 0;
 			while (asn1_has_more(inner, end))
 			{
-				if (!asn1_read_text(inner, TAG_OCTET_STRING, &part))
+				if (!asn1_read_text(inner, k_tag_octet_string, &part))
 					return 0;
 				if (part.length != 0)
 				{
@@ -541,7 +541,7 @@ long __stdcall asn1_read_string(s_decoder *decoder, dword tag, char **value)
 				return 0;
 			while (asn1_has_more(inner, end))
 			{
-				if (!asn1_read_string(inner, TAG_OCTET_STRING, &part))
+				if (!asn1_read_string(inner, k_tag_octet_string, &part))
 					return 0;
 				dword used = asn1_string_length(*value);
 				dword more = asn1_string_length(part);
@@ -568,14 +568,14 @@ long __stdcall asn1_read_string(s_decoder *decoder, dword tag, char **value)
 }
 
 // Reads a byte string. One in one piece stays in the message, parts are put together in new memory. `depth`: how deep parts may stand in
-// each other; if they are deeper the result is TOO_DEEP.
+// each other; if they are deeper the result is k_too_deep.
 // @retail 0x3cb9cd
 long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *value, long in_place, dword depth)
 {
 	if (depth-- == 0)
 	{
 		asn1_decoder_set_error(decoder, ASN1_ERR_CORRUPT);
-		return TOO_DEEP;
+		return k_too_deep;
 	}
 	return read_parts(decoder, tag, value, in_place, depth);
 }
@@ -584,8 +584,8 @@ long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *
 // @retail 0x3cbb06
 long __stdcall asn1_read_byte_string(s_decoder *decoder, dword tag, s_bytes *value, long in_place)
 {
-	long result = asn1_read_bytes_at_depth(decoder, tag, value, in_place, PART_DEPTH);
-	if (result == TOO_DEEP)
+	long result = asn1_read_bytes_at_depth(decoder, tag, value, in_place, k_part_depth);
+	if (result == k_too_deep)
 		result = 0;
 	return result;
 }

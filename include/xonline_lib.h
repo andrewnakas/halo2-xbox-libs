@@ -9,7 +9,7 @@
 //   the title          the game that runs
 //   a task             a record that stands for work under way. It begins with two pointers to methods: `run` and `cleanup`
 //   run, a step        whoever has started a task calls its `run` again and again (task_continue), and each call does one step without
-//                      waiting. 0 = not finished, call again; below 0 = it has failed; above 0 = finished, mostly ONLINE_DONE. Tasks
+//                      waiting. 0 = not finished, call again; below 0 = it has failed; above 0 = finished, mostly k_online_done. Tasks
 //                      that stay for long, as the logon, return other successes and go on: see the results below
 //   clean-up           `cleanup` ends a task at any time and frees it (task_close)
 //   the event          of a task: is set when it is worth while to call `run` again. An event of the kernel, from the caller
@@ -113,96 +113,96 @@ dword __stdcall WSAGetLastError();                                              
 long __stdcall read_settings_sector(long disk, dword sector, void *, dword size);                                         // reads a sector
 
 // results of the tasks and of the public functions: 0 = good, or the task goes on; below 0x80000000 a success
-#define ONLINE_DONE               0x1500f0    // the task has ended well
-#define ONLINE_NEWS               0x1500f1    // there is something new for the title; the task goes on
-#define ONLINE_IDLE               0x1500f2    // nothing to do for now; the task goes on
-#define ONLINE_LOGGED_ON          0x1510f0    // of the logon task: the logon stands
-#define ONLINE_USERS_CHANGING     0x1513f0    // the new tickets are in use, the gateway is told about the users
-#define ONLINE_USERS_CHANGED      0x1513f1    // the change of the users has come to its end
-#define STATS_FILE_WANTED         0x159203    // the statistics are written, a file has to follow
-#define ONLINE_WRONG_SIZE         0x80150001  // a buffer, a list or an answer is too small, or sizes in it do not fit
-#define ONLINE_NOT_LOGGED_ON      0x80150002
-#define ONLINE_NO_USER            0x80150003  // nobody is logged on there
-#define ONLINE_BAD_GUEST          0x80150004  // a guest where none is allowed, or one whose host is missing
-#define ONLINE_NOT_STARTED        0x80150005  // the library is not started
-#define ONLINE_UNEXPECTED         0x80150007  // an answer or a head that cannot be read
-#define ONLINE_NO_MEMORY          0x80150008
-#define ONLINE_BUSY               0x80150009  // there is one already, or it is not finished
-#define ONLINE_BAD_REPLY          0x8015000a  // the server sent something else
-#define ONLINE_NOT_WRITTEN        0x8015000b  // the account of the console could not be written to the disk
-#define ONLINE_WRONG_TYPE         0x8015000c  // the attribute has another type
-#define ONLINE_TOO_OFTEN          0x80150011  // the time between two calls of the method is not over
-#define ONLINE_REPLACED           0x80150012  // a later request has taken the place of this one
-#define ONLINE_NO_CABLE           0x80151000
-#define ONLINE_CANNOT_LOG_ON      0x80151001  // what the caller sees of the details 0x801519xx
-#define ONLINE_PRESENCE_REFUSED   0x80151003  // the presence server answered 0x80152001
-#define ONLINE_CONNECTION_LOST    0x80151004
-#define ONLINE_CLOSED_BY_SERVER   0x80151005  // the connection was lost with reason 2
-#define ONLINE_NO_SUCH_USER       0x80151006  // user unknown, or wrong key; or more than the four users
-#define ONLINE_SERVICE_NOT_WANTED 0x80151100  // the logon did not ask for this service
-#define ONLINE_CHANGE_FAILED      0x80151300  // change of the users
-#define ONLINE_TEAMS_UNKNOWN      0x80152102  // the teams of the users have to be asked for first
-#define ONLINE_TEAMS_FORBIDDEN    0x80154005  // the account has the flag no_teams
+#define k_online_done               0x1500f0    // the task has ended well
+#define k_online_news               0x1500f1    // there is something new for the title; the task goes on
+#define k_online_idle               0x1500f2    // nothing to do for now; the task goes on
+#define k_online_logged_on          0x1510f0    // of the logon task: the logon stands
+#define k_online_users_changing     0x1513f0    // the new tickets are in use, the gateway is told about the users
+#define k_online_users_changed      0x1513f1    // the change of the users has come to its end
+#define k_stats_file_wanted         0x159203    // the statistics are written, a file has to follow
+#define k_online_wrong_size         0x80150001  // a buffer, a list or an answer is too small, or sizes in it do not fit
+#define k_online_not_logged_on      0x80150002
+#define k_online_no_user            0x80150003  // nobody is logged on there
+#define k_online_bad_guest          0x80150004  // a guest where none is allowed, or one whose host is missing
+#define k_online_not_started        0x80150005  // the library is not started
+#define k_online_unexpected         0x80150007  // an answer or a head that cannot be read
+#define k_online_no_memory          0x80150008
+#define k_online_busy               0x80150009  // there is one already, or it is not finished
+#define k_online_bad_reply          0x8015000a  // the server sent something else
+#define k_online_not_written        0x8015000b  // the account of the console could not be written to the disk
+#define k_online_wrong_type         0x8015000c  // the attribute has another type
+#define k_online_too_often          0x80150011  // the time between two calls of the method is not over
+#define k_online_replaced           0x80150012  // a later request has taken the place of this one
+#define k_online_no_cable           0x80151000
+#define k_online_cannot_log_on      0x80151001  // what the caller sees of the details 0x801519xx
+#define k_online_presence_refused   0x80151003  // the presence server answered 0x80152001
+#define k_online_connection_lost    0x80151004
+#define k_online_closed_by_server   0x80151005  // the connection was lost with reason 2
+#define k_online_no_such_user       0x80151006  // user unknown, or wrong key; or more than the four users
+#define k_online_service_not_wanted 0x80151100  // the logon did not ask for this service
+#define k_online_change_failed      0x80151300  // change of the users
+#define k_online_teams_unknown      0x80152102  // the teams of the users have to be asked for first
+#define k_online_teams_forbidden    0x80154005  // the account has the flag no_teams
 
 // results of the logon
-#define LOGON_DETAILS          0x80151900  // the group of the following ones
-#define LOGON_NO_ADDRESS       0x80151901  // no complete network address
-#define LOGON_NAME_NOT_FOUND   0x80151903
-#define LOGON_NAME_TIMEOUT     0x80151904
-#define LOGON_CONSOLE_REFUSED  0x80151905  // unknown to the servers, or without an identity
-#define LOGON_ACCOUNT_FAILED   0x80151906  // the account of the console
-#define LOGON_ACCOUNT_TIMEOUT  0x80151907
-#define LOGON_TICKET_FAILED    0x80151908  // the ticket for users and console
-#define LOGON_TICKET_TIMEOUT   0x80151909
-#define LOGON_SERVICES_FAILED  0x8015190a  // the tickets of the services
-#define LOGON_SERVICES_TIMEOUT 0x8015190b
-#define LOGON_ACCOUNT_OUTDATED 0x8015190c  // the servers want the console to get a new account
-#define LOGON_GATEWAY_FAILED   0x8015190e
-#define LOGON_PRESENCE_FAILED  0x8015190f
-#define LOGON_TIMEOUT          0x80151911
-#define LOGON_CONSOLE_FAILED   0x80151914  // the last request, the one for the console itself
-#define LOGON_TICKET_REFUSED   0x80151915  // the ticket is revoked, expired or damaged
-#define LOGON_NOT_SAVED        0x80151916  // only the saved ticket was wanted, and there is none
+#define k_logon_details          0x80151900  // the group of the following ones
+#define k_logon_no_address       0x80151901  // no complete network address
+#define k_logon_name_not_found   0x80151903
+#define k_logon_name_timeout     0x80151904
+#define k_logon_console_refused  0x80151905  // unknown to the servers, or without an identity
+#define k_logon_account_failed   0x80151906  // the account of the console
+#define k_logon_account_timeout  0x80151907
+#define k_logon_ticket_failed    0x80151908  // the ticket for users and console
+#define k_logon_ticket_timeout   0x80151909
+#define k_logon_services_failed  0x8015190a  // the tickets of the services
+#define k_logon_services_timeout 0x8015190b
+#define k_logon_account_outdated 0x8015190c  // the servers want the console to get a new account
+#define k_logon_gateway_failed   0x8015190e
+#define k_logon_presence_failed  0x8015190f
+#define k_logon_timeout          0x80151911
+#define k_logon_console_failed   0x80151914  // the last request, the one for the console itself
+#define k_logon_ticket_refused   0x80151915  // the ticket is revoked, expired or damaged
+#define k_logon_not_saved        0x80151916  // only the saved ticket was wanted, and there is none
 
 // results of the search for a home gateway
-#define GATEWAY_NOT_FOUND  0x80151917  // no gateway answered
-#define GATEWAY_BAD_ANSWER 0x80151918
-#define GATEWAY_NO_NETWORK 0x80151919  // sending or receiving failed
-#define GATEWAY_PORT_TAKEN 0x8015191a  // another device has the port
+#define k_gateway_not_found  0x80151917  // no gateway answered
+#define k_gateway_bad_answer 0x80151918
+#define k_gateway_no_network 0x80151919  // sending or receiving failed
+#define k_gateway_port_taken 0x8015191a  // another device has the port
 
 // results: friends
-#define FRIENDS_LIST_FULL     0x80152002  // 100 friends
-#define FRIENDS_OWN_REQUEST   0x80152004  // the user has asked himself and cannot answer
-#define FRIENDS_NO_BUFFERS    0x80152006  // given to the title in place of the next one
-#define FRIENDS_KNOWN_ALREADY 0x80152007  // a friend already, or a request is open
-#define FRIENDS_NO_SUCH_USER  0x80152008  // not in the list of friends
-#define FRIENDS_OWN_NAME      0x8015200a  // a request to oneself, or a user wants to block himself
-#define FRIENDS_SAME_TITLE    0x8015200b  // the friend plays this title: nothing to keep for another one
-#define FRIENDS_NOT_STARTED   0x8015200c  // the task for friends or for blocked users does not run
+#define k_friends_list_full     0x80152002  // 100 friends
+#define k_friends_own_request   0x80152004  // the user has asked himself and cannot answer
+#define k_friends_no_buffers    0x80152006  // given to the title in place of the next one
+#define k_friends_known_already 0x80152007  // a friend already, or a request is open
+#define k_friends_no_such_user  0x80152008  // not in the list of friends
+#define k_friends_own_name      0x8015200a  // a request to oneself, or a user wants to block himself
+#define k_friends_same_title    0x8015200b  // the friend plays this title: nothing to keep for another one
+#define k_friends_not_started   0x8015200c  // the task for friends or for blocked users does not run
 
 // results: teams
-#define TEAMS_NOT_RECRUITED 0x8015210b  // there is no recruiting message of this team
+#define k_teams_not_recruited 0x8015210b  // there is no recruiting message of this team
 
 // results: matches
-#define MATCH_NO_SUCH_SESSION 0x80155100  // not one of this console's sessions
-#define MATCH_FAILED          0x8015511e  // the server did not answer with status 200
+#define k_match_no_such_session 0x80155100  // not one of this console's sessions
+#define k_match_failed          0x8015511e  // the server did not answer with status 200
 
 // results: messages
-#define MESSAGES_INCOMPLETE   0x155a01    // a success: the list has not come from the server yet
-#define MESSAGES_NOT_FOUND    0x80155a01
-#define MESSAGES_IS_FILE      0x80155a02  // the attribute has to be downloaded
-#define MESSAGES_NO_ATTRIBUTE 0x80155a03  // the message has none with this key
-#define MESSAGES_NO_DETAILS   0x80155a05  // the message has no attributes
-#define MESSAGES_TOO_LARGE    0x80155a08  // more than 4 KB of attributes
+#define k_messages_incomplete   0x155a01    // a success: the list has not come from the server yet
+#define k_messages_not_found    0x80155a01
+#define k_messages_is_file      0x80155a02  // the attribute has to be downloaded
+#define k_messages_no_attribute 0x80155a03  // the message has none with this key
+#define k_messages_no_details   0x80155a05  // the message has no attributes
+#define k_messages_too_large    0x80155a08  // more than 4 KB of attributes
 
 // results: files on the storage server
-#define STORAGE_NOT_CHANGED   0x15c013    // the installer then keeps what is there
-#define STORAGE_TOO_LARGE     0x8015c003  // more than the limit in the name
-#define STORAGE_NO_FILES      0x8015c004  // the folder has no files
-#define STORAGE_BAD_NAME      0x8015c005  // the record of the name is damaged
-#define STORAGE_BAD_TEXT      0x8015c008  // the text of the name cannot be converted
-#define STORAGE_BAD_FACILITY  0x8015c009
-#define STORAGE_WRONG_PACKING 0x8015c00e  // the file is a cabinet but one block was expected, or the other way round
+#define k_storage_not_changed   0x15c013    // the installer then keeps what is there
+#define k_storage_too_large     0x8015c003  // more than the limit in the name
+#define k_storage_no_files      0x8015c004  // the folder has no files
+#define k_storage_bad_name      0x8015c005  // the record of the name is damaged
+#define k_storage_bad_text      0x8015c008  // the text of the name cannot be converted
+#define k_storage_bad_facility  0x8015c009
+#define k_storage_wrong_packing 0x8015c00e  // the file is a cabinet but one block was expected, or the other way round
 
 // results of Win32, of the sockets and of NT
 #define ERROR_FILE_NOT_FOUND    2
@@ -211,7 +211,7 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define ERROR_NO_MORE_FILES     0x12
 #define ERROR_NOT_READY         0x15
 #define ERROR_NOT_SUPPORTED     50
-#define ERROR_BAD_PARAMETER     87                  // ERROR_INVALID_PARAMETER
+#define k_error_bad_parameter     87                  // ERROR_INVALID_PARAMETER
 #define ERROR_DIR_NOT_EMPTY     0x91
 #define ERROR_NO_MORE_ITEMS     0x103               // also as the result of the list of files
 #define ERROR_IO_INCOMPLETE     996
@@ -219,35 +219,35 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define E_NOTIMPL               0x80004001
 #define E_FAIL                  0x80004005
 #define E_UNEXPECTED            0x8000ffff
-#define E_INVALID_DATA          0x8007000d
+#define k_e_invalid_data          0x8007000d
 #define E_OUTOFMEMORY           0x8007000e
-#define E_BAD_LENGTH            0x80070018
-#define E_BAD_ADDRESS           0x80070035
-#define E_BAD_NET_REPLY         0x8007003a          // ERROR_BAD_NET_RESP of Win32
-#define E_TOO_MANY_NAMES        0x80070044          // ERROR_TOO_MANY_NAMES
-#define E_FILE_EXISTS           0x80070050
+#define k_e_bad_length            0x80070018
+#define k_e_bad_address           0x80070035
+#define k_e_bad_net_reply         0x8007003a          // ERROR_BAD_NET_RESP of Win32
+#define k_e_too_many_names        0x80070044          // ERROR_TOO_MANY_NAMES
+#define k_e_file_exists           0x80070050
 #define E_INVALIDARG            0x80070057
-#define E_DISK_FULL             0x80070070          // ERROR_DISK_FULL
-#define E_BUFFER_TOO_SMALL      0x8007007a          // ERROR_INSUFFICIENT_BUFFER
-#define E_MORE_DATA             0x800700ea
-#define E_FILE_INVALID          0x800703ee          // ERROR_FILE_INVALID
-#define E_SERVICE_ERROR         0x8007042a
-#define E_NOT_FOUND             0x80070490
-#define E_USER_EXISTS           0x80070524          // ERROR_USER_EXISTS of Win32
-#define E_NO_SUCH_USER          0x80070525          // ERROR_NO_SUCH_USER of Win32
-#define E_TIMEOUT               0x800705b4          // ERROR_TIMEOUT of Win32
-#define E_CONNECT_FAILED        0x80072741          // the socket error WSAEADDRNOTAVAIL
-#define E_CONNECTION_RESET      0x80072746          // WSAECONNRESET: the connection ended too early
-#define E_NO_BUFFERS            0x80072747          // the socket error WSAENOBUFS
-#define E_CONNECTION_TIMED_OUT  0x8007274c          // WSAETIMEDOUT
-#define NOT_ACCEPTED            ((long)0xc000006d)  // STATUS_LOGON_FAILURE: the answer is not to be trusted
-#define NOT_BUILT               ((long)0xc000009a)  // STATUS_INSUFFICIENT_RESOURCES: also when the coding of a message fails
+#define k_e_disk_full             0x80070070          // ERROR_DISK_FULL
+#define k_e_buffer_too_small      0x8007007a          // ERROR_INSUFFICIENT_BUFFER
+#define k_e_more_data             0x800700ea
+#define k_e_file_invalid          0x800703ee          // ERROR_FILE_INVALID
+#define k_e_service_error         0x8007042a
+#define k_e_not_found             0x80070490
+#define k_e_user_exists           0x80070524          // ERROR_USER_EXISTS of Win32
+#define k_e_no_such_user          0x80070525          // ERROR_NO_SUCH_USER of Win32
+#define k_e_timeout               0x800705b4          // ERROR_TIMEOUT of Win32
+#define k_e_connect_failed        0x80072741          // the socket error WSAEADDRNOTAVAIL
+#define k_e_connection_reset      0x80072746          // WSAECONNRESET: the connection ended too early
+#define k_e_no_buffers            0x80072747          // the socket error WSAENOBUFS
+#define k_e_connection_timed_out  0x8007274c          // WSAETIMEDOUT
+#define k_not_accepted            ((long)0xc000006d)  // STATUS_LOGON_FAILURE: the answer is not to be trusted
+#define k_not_built               ((long)0xc000009a)  // STATUS_INSUFFICIENT_RESOURCES: also when the coding of a message fails
 #define LAST_ERROR()            HRESULT_FROM_WIN32(GetLastError())
 
 // results of the callbacks and of the tasks that a request calls
-#define REQUEST_PART_READY 0x15fffd  // the buffer is full: the caller has to take it
-#define REQUEST_AGAIN      0x15fffe  // a new request is in the buffer: connect once more
-#define REQUEST_NOT_NEEDED 0x15ffff  // everything is there already: no request
+#define k_request_part_ready 0x15fffd  // the buffer is full: the caller has to take it
+#define k_request_again      0x15fffe  // a new request is in the buffer: connect once more
+#define k_request_not_needed 0x15ffff  // everything is there already: no request
 
 // error codes in the answers of the ticket servers (Kerberos, RFC 4120)
 #define KDC_ERR_C_PRINCIPAL_UNKNOWN 6
@@ -260,493 +260,493 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 #define KRB_AP_ERR_SKEW             0x25  // our clock is wrong; the answer has set it
 
 // the services by number
-#define SERVICE_PRESENCE   1
-#define SERVICE_TEXTS      2   // texts of messages, check of names
-#define SERVICE_CONTENT    4
-#define SERVICE_MATCHES    6
-#define SERVICE_STATS      7
-#define SERVICE_FEEDBACK   8
-#define SERVICE_SIGNATURES 12
-#define SERVICE_FILE_NAMES 14
-#define SERVICE_STORAGE    15
-#define SERVICE_ARBITRATION 16
-#define SERVICE_MESSAGES   18
-#define SERVICE_TEAMS      19
-#define SERVICE_PROBE      20  // the second server that finds out the kind of router
-#define SERVICE_COUNT      21
-#define NO_SERVICE         0xffffffff
+#define k_service_presence   1
+#define k_service_texts      2   // texts of messages, check of names
+#define k_service_content    4
+#define k_service_matches    6
+#define k_service_stats      7
+#define k_service_feedback   8
+#define k_service_signatures 12
+#define k_service_file_names 14
+#define k_service_storage    15
+#define k_service_arbitration 16
+#define k_service_messages   18
+#define k_service_teams      19
+#define k_service_probe      20  // the second server that finds out the kind of router
+#define k_service_count      21
+#define k_no_service         0xffffffff
 
 // the services of a logon
-#define SERVICE_PLACES     16          // so many can a logon have
-#define SHORT_LIST_COUNT   12          // s_services_ticket: up to so many stand in ids; if there are more, so many in short_ids
-#define LONG_LIST_COUNT    4           // and the others in long_ids
-#define SERVICE_PENDING    1           // s_service.result: none yet; the next ticket is asked for it
-#define SERVICE_ERROR_1101 0x80151101  // a result of the presence service that a ticket can bring; what it means is not visible here
+#define k_service_places     16          // so many can a logon have
+#define k_short_list_count   12          // s_services_ticket: up to so many stand in ids; if there are more, so many in short_ids
+#define k_long_list_count    4           // and the others in long_ids
+#define k_service_pending    1           // s_service.result: none yet; the next ticket is asked for it
+#define k_service_error_1101 0x80151101  // a result of the presence service that a ticket can bring; what it means is not visible here
 
 // the servers for presence, notices and teams: places in g_online_presence_paths
-#define PRESENCE_SERVER     0
-#define NOTIFICATION_SERVER 1
-#define TEAMS_SERVER        2
+#define k_presence_server     0
+#define k_notification_server 1
+#define k_teams_server        2
 
 // requests to these servers
-#define PRESENCE_FETCH_NEWS           8      // to the notification server
-#define PRESENCE_REMOVE_FRIEND        0x3ed
-#define PRESENCE_ACCEPT_FRIEND        0x3ee
-#define PRESENCE_REFUSE_FRIEND        0x3ef
-#define PRESENCE_BLOCK                0x3f0
-#define PRESENCE_UNBLOCK              0x3f1
-#define PRESENCE_WITHDRAW_INVITATIONS 0x3f3
-#define PRESENCE_ANSWER_INVITATION    0x3f4
-#define PRESENCE_LEAVE                0x400  // to the presence server: a user is gone
-#define PRESENCE_FETCH_LISTS          0x401
-#define PRESENCE_0407                 0x407
-#define PRESENCE_WATCH_PEERS          0x412
-#define PRESENCE_STOP_WATCHING        0x413
-#define PRESENCE_ASK_FRIEND           0x416
-#define PRESENCE_GAME_INVITE          0x417
+#define k_presence_fetch_news           8      // to the notification server
+#define k_presence_remove_friend        0x3ed
+#define k_presence_accept_friend        0x3ee
+#define k_presence_refuse_friend        0x3ef
+#define k_presence_block                0x3f0
+#define k_presence_unblock              0x3f1
+#define k_presence_withdraw_invitations 0x3f3
+#define k_presence_answer_invitation    0x3f4
+#define k_presence_leave                0x400  // to the presence server: a user is gone
+#define k_presence_fetch_lists          0x401
+#define k_presence_0407                 0x407
+#define k_presence_watch_peers          0x412
+#define k_presence_stop_watching        0x413
+#define k_presence_ask_friend           0x416
+#define k_presence_game_invite          0x417
 
 // which method of the service these requests count as; each has its own limit of how often it may be called
-#define PRESENCE_METHOD_0407  0
-#define PRESENCE_METHOD_OTHER 1
-#define PRESENCE_METHOD_NEWS  2  // all requests to the notification server
-#define PRESENCE_METHOD_WATCH 3
-#define PRESENCE_METHOD_STOP  4  // no longer to watch
+#define k_presence_method_0407  0
+#define k_presence_method_other 1
+#define k_presence_method_news  2  // all requests to the notification server
+#define k_presence_method_watch 3
+#define k_presence_method_stop  4  // no longer to watch
 
 // kinds of news that wait at the notification server; NEWS_BIT is the bit of a kind in what network_get_first_notice returns
-#define NEWS_LIST_0      0  // both are changes of the list of friends
-#define NEWS_LIST_1      1
-#define NEWS_STATES      2  // what friends do
-#define NEWS_INVITATIONS 3  // from friends
-#define NEWS_ANSWERS     4  // to the user's invitations
-#define NEWS_OF_PEERS    6  // about watched players
+#define k_news_list_0      0  // both are changes of the list of friends
+#define k_news_list_1      1
+#define k_news_states      2  // what friends do
+#define k_news_invitations 3  // from friends
+#define k_news_answers     4  // to the user's invitations
+#define k_news_of_peers    6  // about watched players
 #define NEWS_BIT(kind)   (1 << (kind))
 
 // requests about teams
-#define TEAMS_OF_USER           0x408
-#define TEAM_MEMBERS            0x409
-#define TEAM_CREATE             0x40a
-#define TEAM_DELETE             0x40b
-#define TEAM_REMOVE_MEMBER      0x40c
-#define TEAM_SET_MEMBER         0x40e
-#define TEAM_RECRUIT            0x40f  // sent with a message
-#define TEAM_ANSWER             0x410  // the answer to it, with a message
-#define TEAMS_FOR_REQUEST       0x411  // for a request that carries them
-#define TEAMS_FOR_REQUEST_REPLY 0x45c
+#define k_teams_of_user           0x408
+#define k_team_members            0x409
+#define k_team_create             0x40a
+#define k_team_delete             0x40b
+#define k_team_remove_member      0x40c
+#define k_team_set_member         0x40e
+#define k_team_recruit            0x40f  // sent with a message
+#define k_team_answer             0x410  // the answer to it, with a message
+#define k_teams_for_request       0x411  // for a request that carries them
+#define k_teams_for_request_reply 0x45c
 
 // room for the teams of the users that go along with a request, in bytes (teams_pack_info)
-#define TEAMS_OF_ONE_SIZE 0x54   // the most for one user: 12 of head, eight numbers of teams, 8 of data
-#define TEAMS_OF_ALL_SIZE 0x156  // the most for four users, with the 6 bytes in front
+#define k_teams_of_one_size 0x54   // the most for one user: 12 of head, eight numbers of teams, 8 of data
+#define k_teams_of_all_size 0x156  // the most for four users, with the 6 bytes in front
 
 // requests to the server for messages
-#define MESSAGE_METHOD_OTHER   0    // each has its own limit of how often it may be called
-#define MESSAGE_METHOD_SEND    1
-#define MESSAGE_METHOD_DETAILS 2
-#define REQUEST_LIST           0xd
-#define REQUEST_ONE            0xe  // one message without its attributes
-#define REQUEST_DETAILS        0xf  // one with them; may change its flags
-#define REQUEST_DELETE         0x10
-#define REQUEST_SEND           0x11
+#define k_message_method_other   0    // each has its own limit of how often it may be called
+#define k_message_method_send    1
+#define k_message_method_details 2
+#define k_request_list           0xd
+#define k_request_one            0xe  // one message without its attributes
+#define k_request_details        0xf  // one with them; may change its flags
+#define k_request_delete         0x10
+#define k_request_send           0x11
 
 // the replies to them, in the same order
-#define REPLY_LIST             0x66
-#define REPLY_ONE              0x67
-#define REPLY_DETAILS          0x68
-#define REPLY_DELETED          0x69
-#define REPLY_MESSAGE_SENT     0x6a
+#define k_reply_list             0x66
+#define k_reply_one              0x67
+#define k_reply_details          0x68
+#define k_reply_deleted          0x69
+#define k_reply_message_sent     0x6a
 
-#define MESSAGE_PATH           "/xpnfront/xmessaging.srf"  // the page for all of these requests
+#define k_message_path           "/xpnfront/xmessaging.srf"  // the page for all of these requests
 
 // how far a step of the logon is (the two-bit fields of s_logon_task)
-#define LOGON_STEP_RUNNING 1
-#define LOGON_STEP_DONE    2
-#define LOGON_STEP_FAILED  3
+#define k_logon_step_running 1
+#define k_logon_step_done    2
+#define k_logon_step_failed  3
 
 // states of the logon
-#define LOGON_ADDRESS        1   // waits until the console has an address
-#define LOGON_START_ACCOUNT  9
-#define LOGON_ACCOUNT        10  // waits for the account of the console
-#define LOGON_START_TICKET   11
-#define LOGON_TICKET         12  // waits for the ticket for users and console
-#define LOGON_START_SERVICES 13
-#define LOGON_SERVICES       14  // waits for the tickets of the services
-#define LOGON_TAKE_SERVICES  15  // puts the new tickets into use
-#define LOGON_GATEWAY        16  // waits for the secure connection
-#define LOGON_PRESENCE       17  // waits for the presence server
-#define LOGON_ASK_KEY        19  // asks for the signing key
-#define LOGON_KEY            20
-#define LOGON_PROBE          21  // waits until the kind of router is known
-#define LOGON_OVER           99  // logged on, or failed; the connection is watched
+#define k_logon_address        1   // waits until the console has an address
+#define k_logon_start_account  9
+#define k_logon_account        10  // waits for the account of the console
+#define k_logon_start_ticket   11
+#define k_logon_ticket         12  // waits for the ticket for users and console
+#define k_logon_start_services 13
+#define k_logon_services       14  // waits for the tickets of the services
+#define k_logon_take_services  15  // puts the new tickets into use
+#define k_logon_gateway        16  // waits for the secure connection
+#define k_logon_presence       17  // waits for the presence server
+#define k_logon_ask_key        19  // asks for the signing key
+#define k_logon_key            20
+#define k_logon_probe          21  // waits until the kind of router is known
+#define k_logon_over           99  // logged on, or failed; the connection is watched
 
 // whether a saved ticket was used
-#define SAVED_NOT_WANTED 0
-#define SAVED_SEARCHED   1
-#define SAVED_USED       2
-#define SAVED_MISSING    3
+#define k_saved_not_wanted 0
+#define k_saved_searched   1
+#define k_saved_used       2
+#define k_saved_missing    3
 
 // states of the tasks that get tickets
-#define TICKET_SEARCH_FILE 2     // looks for a saved ticket
-#define TICKET_READ_FILE   3     // it is being read
-#define TICKET_NOT_SAVED   4
-#define TICKET_ASK         5
-#define TICKET_LOOKUP      6     // waits for the address of the server
-#define TICKET_REQUESTS    7     // one request after the other: each user, then the console
-#define TICKET_ANSWER      8     // waits for the answer, repeats the request
-#define TICKET_PAUSE       0x12  // two seconds after a new account
-#define TICKET_DONE        99
+#define k_ticket_search_file 2     // looks for a saved ticket
+#define k_ticket_read_file   3     // it is being read
+#define k_ticket_not_saved   4
+#define k_ticket_ask         5
+#define k_ticket_lookup      6     // waits for the address of the server
+#define k_ticket_requests    7     // one request after the other: each user, then the console
+#define k_ticket_answer      8     // waits for the answer, repeats the request
+#define k_ticket_pause       0x12  // two seconds after a new account
+#define k_ticket_done        99
 
-#define TICKET_MESSAGE_SIZE 0x5c0  // bytes: the most for a request to a ticket server, and for its answer
+#define k_ticket_message_size 0x5c0  // bytes: the most for a request to a ticket server, and for its answer
 #define TICKET_IS_OLD(ticket, now) ((now) > (ticket)->start && ((ticket)->end - (ticket)->start) * 50 < ((now) - (ticket)->start) * 100)  // more than half of its life is over
-#define TICKET_REPETITIONS  2      // so often a request is sent anew because of an error in the answer. With the six tries for each server
+#define k_ticket_repetitions  2      // so often a request is sent anew because of an error in the answer. With the six tries for each server
                                    // that makes the eight nonces that a ticket has room for
 
 // what became of a request for a ticket (the three-bit fields)
-#define REQUEST_SENT         1
-#define REQUEST_DONE         2
-#define REQUEST_REFUSED      3  // or a bad answer
-#define REQUEST_NOT_SENT     4
-#define REQUEST_NOT_RECEIVED 5
-#define REQUEST_NO_MEMORY    6
-#define REQUEST_TIMED_OUT    7
+#define k_request_sent         1
+#define k_request_done         2
+#define k_request_refused      3  // or a bad answer
+#define k_request_not_sent     4
+#define k_request_not_received 5
+#define k_request_no_memory    6
+#define k_request_timed_out    7
 
 // states of the cache files of the client
-#define CACHE_OPENING 1
-#define CACHE_OPEN    2
-#define CACHE_STORING 3  // a record is being stored
-#define CACHE_STORED  4
-#define CACHE_SAVING  5  // all blocks are being written
-#define CACHE_SAVED   6
-#define CACHE_NONE    8  // not to be used
+#define k_cache_opening 1
+#define k_cache_open    2
+#define k_cache_storing 3  // a record is being stored
+#define k_cache_stored  4
+#define k_cache_saving  5  // all blocks are being written
+#define k_cache_saved   6
+#define k_cache_none    8  // not to be used
 
 // kinds of cache files: the place in c_client.caches; other files have the numbers of the other kinds
-#define CACHE_KIND_LOGONS   0
-#define CACHE_KIND_TICKETS  1  // for users and console
-#define CACHE_KIND_SERVICES 2  // tickets for the services
-#define CACHE_KIND_COUNT    13
+#define k_cache_kind_logons   0
+#define k_cache_kind_tickets  1  // for users and console
+#define k_cache_kind_services 2  // tickets for the services
+#define k_cache_kind_count    13
 
 // sectors of the settings on the hard disk, for read_settings_sector
-#define SETTINGS_MACHINE       1      // the account of the console
-#define SETTINGS_PLACES        3      // which of the next ones have an account: s_account_place
-#define SETTINGS_ACCOUNTS      4      // the first of eight, one for each account
-#define SETTINGS_SECTOR_SIZE   0x1ec  // bytes that a sector has for us
-#define SETTINGS_FIRST(client) ((client)->domain_letters[0] == DOMAIN_GSRV ? 12 : 0)  // added to the numbers above
+#define k_settings_machine       1      // the account of the console
+#define k_settings_places        3      // which of the next ones have an account: s_account_place
+#define k_settings_accounts      4      // the first of eight, one for each account
+#define k_settings_sector_size   0x1ec  // bytes that a sector has for us
+#define SETTINGS_FIRST(client) ((client)->domain_letters[0] == k_domain_gsrv ? 12 : 0)  // added to the numbers above
 
 // state of the secure connection: result of network_poll_logon, which has more of them
-#define GATEWAY_LOST   1
-#define GATEWAY_ON     6
-#define CLOSE_REASON_2 2  // why the server has closed it; what it means is not visible here
+#define k_gateway_lost   1
+#define k_gateway_on     6
+#define k_close_reason_2 2  // why the server has closed it; what it means is not visible here
 
 // what the home router does with our port: result of network_test_router
-#define ROUTER_TEST_NO_ROUTER  0  // the server sees our own address
-#define ROUTER_TEST_OPEN       1  // the test was good, or it could not be made
-#define ROUTER_TEST_SILENT     2  // the second server did not answer
-#define ROUTER_TEST_MANY_PORTS 3  // the router gives us another port for each target, or there is no server to ask
-#define ROUTER_TEST_RUNNING    4  // not known yet: ask again
+#define k_router_test_no_router  0  // the server sees our own address
+#define k_router_test_open       1  // the test was good, or it could not be made
+#define k_router_test_silent     2  // the second server did not answer
+#define k_router_test_many_ports 3  // the router gives us another port for each target, or there is no server to ask
+#define k_router_test_running    4  // not known yet: ask again
 
 // c_client.user_marks
-#define USER_NOTED_BY_PRESENCE 1  // the presence server has answered with an error or a note about him
-#define USER_REFUSED           2  // by the ticket servers
+#define k_user_noted_by_presence 1  // the presence server has answered with an error or a note about him
+#define k_user_refused           2  // by the ticket servers
 
 // s_player.flags
-#define PLAYER_LISTS_FETCHED    1
-#define PLAYER_NEW              2     // the states in the list of friends are of an earlier logon
-#define PLAYER_INVITES_OVER     4     // the user's invitations were withdrawn while no friends task ran
-#define PLAYER_FRIENDS_CHANGED  8     // the title has to be told
-#define PLAYER_BUSY             0x10  // the task of the user is not in its steady state
-#define PLAYER_NEWS_FETCHED     0x20  // no changes of the list wait at the server any more
-#define PLAYER_READ_MESSAGES    0x40  // the list of messages has to be read from the server
-#define PLAYER_MESSAGES_LOADING 0x80  // it has not been read since the logon
+#define k_player_lists_fetched    1
+#define k_player_new              2     // the states in the list of friends are of an earlier logon
+#define k_player_invites_over     4     // the user's invitations were withdrawn while no friends task ran
+#define k_player_friends_changed  8     // the title has to be told
+#define k_player_busy             0x10  // the task of the user is not in its steady state
+#define k_player_news_fetched     0x20  // no changes of the list wait at the server any more
+#define k_player_read_messages    0x40  // the list of messages has to be read from the server
+#define k_player_messages_loading 0x80  // it has not been read since the logon
 
 // s_friend.state, the same bits in s_peer_flags
-#define FRIEND_ONLINE              1
-#define FRIEND_HIDDEN              4            // on, but wants to look as if not
-#define FRIEND_JOINABLE            0x10         // others can join his game
-#define FRIEND_GUESTS              0x60         // how many guests he has
-#define FRIEND_SENT_INVITE         0x4000000    // the user has invited the friend
-#define FRIEND_INVITED_US          0x8000000    // an invitation of the friend is open
-#define FRIEND_ACCEPTED            0x10000000   // the friend's answer to the user's invitation
-#define FRIEND_REFUSED             0x20000000
-#define FRIEND_ASKED_BY_US         0x40000000   // friendship asked for by the user
-#define FRIEND_ASKS_US             0x80000000   // or by the other one
-#define FRIEND_OUR_INVITE_BITS     0x34000000   // the user's invitation and its answer
-#define FRIEND_INVITE_BITS         0x3c000000
-#define FRIEND_REQUEST_BITS        0xc0000000   // friendship asked for, not agreed yet
-#define FRIEND_OWN_BITS            0xfc000000   // kept here; the server sends the others with the friend's state
+#define k_friend_online              1
+#define k_friend_hidden              4            // on, but wants to look as if not
+#define k_friend_joinable            0x10         // others can join his game
+#define k_friend_guests              0x60         // how many guests he has
+#define k_friend_sent_invite         0x4000000    // the user has invited the friend
+#define k_friend_invited_us          0x8000000    // an invitation of the friend is open
+#define k_friend_accepted            0x10000000   // the friend's answer to the user's invitation
+#define k_friend_refused             0x20000000
+#define k_friend_asked_by_us         0x40000000   // friendship asked for by the user
+#define k_friend_asks_us             0x80000000   // or by the other one
+#define k_friend_our_invite_bits     0x34000000   // the user's invitation and its answer
+#define k_friend_invite_bits         0x3c000000
+#define k_friend_request_bits        0xc0000000   // friendship asked for, not agreed yet
+#define k_friend_own_bits            0xfc000000   // kept here; the server sends the others with the friend's state
 
 // the version of a friend
-#define FRIEND_NO_VERSION_2 -2  // handled the same; nothing here sets it
-#define FRIEND_NO_VERSION   -1  // being removed, or known only from news about his state
+#define k_friend_no_version_2 -2  // handled the same; nothing here sets it
+#define k_friend_no_version   -1  // being removed, or known only from news about his state
 
 // answers to an invitation
-#define INVITE_NO     0
-#define INVITE_YES    1
-#define INVITE_REMOVE 2  // takes the friend out of the list
+#define k_invite_no     0
+#define k_invite_yes    1
+#define k_invite_remove 2  // takes the friend out of the list
 
 // s_friends_task.kind
-#define FRIENDS_TASK_REQUEST     0  // waits for one request; nothing makes it
-#define FRIENDS_TASK_LISTS       1  // fetches the lists of all users after the logon
-#define FRIENDS_TASK_SENDER      2  // owns the messages under way
-#define FRIENDS_TASK_OF_USER     3  // keeps the list of one user up to date
-#define FRIENDS_TASK_BLOCK_LIST  4  // brings changes of the lists of blocked users into the file
-#define FRIENDS_TASK_GET_BLOCKED 5  // reads the list of blocked users for the title
+#define k_friends_task_request     0  // waits for one request; nothing makes it
+#define k_friends_task_lists       1  // fetches the lists of all users after the logon
+#define k_friends_task_sender      2  // owns the messages under way
+#define k_friends_task_of_user     3  // keeps the list of one user up to date
+#define k_friends_task_block_list  4  // brings changes of the lists of blocked users into the file
+#define k_friends_task_get_blocked 5  // reads the list of blocked users for the title
 
 // s_friends_task.state
-#define FRIENDS_STATE_OPEN       0   // the file has to be opened
-#define FRIENDS_STATE_FIND       1   // when it is open the record is looked for
-#define FRIENDS_STATE_FOUND      2   // when the record is there it is used
-#define FRIENDS_STATE_CLOSE      3   // waits until the file is closed
-#define FRIENDS_STATE_REPLY      4   // waits for the lists from the server
-#define FRIENDS_STATE_RUNNING    5   // takes news about friends
-#define FRIENDS_STATE_STOP       6   // the title wants to end the task: write the list into the file
-#define FRIENDS_STATE_IDLE       7   // waits for a change of the blocked users
-#define FRIENDS_STATE_SAVE_OPEN  8   // the file has to be opened for saving
-#define FRIENDS_STATE_SAVE       9
-#define FRIENDS_STATE_SAVED      10  // when the list is stored: the next one, or the file is closed
-#define FRIENDS_STATE_SAVE_CLOSE 11
-#define FRIENDS_STATE_DONE       12
+#define k_friends_state_open       0   // the file has to be opened
+#define k_friends_state_find       1   // when it is open the record is looked for
+#define k_friends_state_found      2   // when the record is there it is used
+#define k_friends_state_close      3   // waits until the file is closed
+#define k_friends_state_reply      4   // waits for the lists from the server
+#define k_friends_state_running    5   // takes news about friends
+#define k_friends_state_stop       6   // the title wants to end the task: write the list into the file
+#define k_friends_state_idle       7   // waits for a change of the blocked users
+#define k_friends_state_save_open  8   // the file has to be opened for saving
+#define k_friends_state_save       9
+#define k_friends_state_saved      10  // when the list is stored: the next one, or the file is closed
+#define k_friends_state_save_close 11
+#define k_friends_state_done       12
 
 // types of messages
-#define MESSAGE_FROM_TITLE           1  // the text or the file of a title
-#define MESSAGE_FRIEND_REQUEST       2
-#define MESSAGE_GAME_INVITE          3
-#define MESSAGE_TEAM_RECRUIT         4
-#define MESSAGE_COMPETITION_REMINDER 5
-#define MESSAGE_COMPETITION_REQUEST  6
-#define MESSAGE_TYPE_7               7  // cannot be sent by a user
+#define k_message_from_title           1  // the text or the file of a title
+#define k_message_friend_request       2
+#define k_message_game_invite          3
+#define k_message_team_recruit         4
+#define k_message_competition_reminder 5
+#define k_message_competition_request  6
+#define k_message_type_7               7  // cannot be sent by a user
 
 // flags of a message
-#define MESSAGE_HAS_FILE          4         // a file, a word and a number that come together
-#define MESSAGE_HAS_TEXT          8         // a text and its language
-#define MESSAGE_ABOUT_TEAM        0x40      // the context is a team
-#define MESSAGE_ABOUT_COMPETITION 0x80      // the context is a competition
-#define MESSAGE_OF_LISTED_TITLE   0x100     // of a summary: from another title that the title has named
-#define MESSAGE_DETAILS_WANTED    0x200000  // set here: a listener waits for the attributes
-#define MESSAGE_FOR_ANY_TITLE     0x800000  // wanted even if it comes from another title
+#define k_message_has_file          4         // a file, a word and a number that come together
+#define k_message_has_text          8         // a text and its language
+#define k_message_about_team        0x40      // the context is a team
+#define k_message_about_competition 0x80      // the context is a competition
+#define k_message_of_listed_title   0x100     // of a summary: from another title that the title has named
+#define k_message_details_wanted    0x200000  // set here: a listener waits for the attributes
+#define k_message_for_any_title     0x800000  // wanted even if it comes from another title
 
 // flags for messages_is_wanted
-#define WANTED_ALWAYS           1
-#define WANTED_BY_ANY_TITLE     4
-#define WANTED_BY_LISTED_TITLES 0x20
+#define k_wanted_always           1
+#define k_wanted_by_any_title     4
+#define k_wanted_by_listed_titles 0x20
 
 // types of attributes of a message; the type is the high byte of a key
-#define ATTRIBUTE_NOTHING  1
-#define ATTRIBUTE_BYTE     2
-#define ATTRIBUTE_WORD     3
-#define ATTRIBUTE_DWORD    4
-#define ATTRIBUTE_QWORD    5
-#define ATTRIBUTE_TEXT     6   // UTF-8 on the way, wide characters for the title
-#define ATTRIBUTE_QWORD_7  7   // handled like the type before
-#define ATTRIBUTE_BLOB     8   // a word for the size, then the bytes
-#define ATTRIBUTE_FILE     9   // stored apart, the message has its size and its name
-#define ATTRIBUTE_BOOL     10
-#define ATTRIBUTE_DWORD_11 11  // handled like a dword
+#define k_attribute_nothing  1
+#define k_attribute_byte     2
+#define k_attribute_word     3
+#define k_attribute_dword    4
+#define k_attribute_qword    5
+#define k_attribute_text     6   // UTF-8 on the way, wide characters for the title
+#define k_attribute_qword_7  7   // handled like the type before
+#define k_attribute_blob     8   // a word for the size, then the bytes
+#define k_attribute_file     9   // stored apart, the message has its size and its name
+#define k_attribute_bool     10
+#define k_attribute_dword_11 11  // handled like a dword
 
 // an attribute with a fixed meaning
-#define ATTRIBUTE_SESSION 0x581  // of an invitation: the session
+#define k_attribute_session 0x581  // of an invitation: the session
 
 // states of a message task
-#define TASK_UPLOADING 0  // the files go first
-#define TASK_SENT      1  // the request is under way
-#define TASK_FINISHED  2  // the result stands in the request
+#define k_task_uploading 0  // the files go first
+#define k_task_sent      1  // the request is under way
+#define k_task_finished  2  // the result stands in the request
 
 // files of messages and of packages
-#define FILE_IS_PATH    2       // flag of a file: the title gives a path, not the bytes
-#define FILE_OF_MESSAGE 2       // kind of a stored file
-#define FILE_IS_FOLDER  0x10    // FILE_ATTRIBUTE_DIRECTORY
-#define FILE_NAME_SIZE  0x44
-#define FILE_CONTINUED  0x8000  // attribute of a cabinet's file: a further part, date and time are its place
+#define k_file_is_path    2       // flag of a file: the title gives a path, not the bytes
+#define k_file_of_message 2       // kind of a stored file
+#define k_file_is_folder  0x10    // FILE_ATTRIBUTE_DIRECTORY
+#define k_file_name_size  0x44
+#define k_file_continued  0x8000  // attribute of a cabinet's file: a further part, date and time are its place
 
 // attributes of a search: the type stands in the id
-#define QUERY_NUMBER 0         // 8 bytes
-#define QUERY_TEXT   0x100000  // UTF-8 on the line, 16-bit characters for the title
-#define QUERY_BYTES  0x200000
-#define QUERY_NULL   0xf00000  // without a value
-#define QUERY_TYPE   0xf00000  // the bits of the type
+#define k_query_number 0         // 8 bytes
+#define k_query_text   0x100000  // UTF-8 on the line, 16-bit characters for the title
+#define k_query_bytes  0x200000
+#define k_query_null   0xf00000  // without a value
+#define k_query_type   0xf00000  // the bits of the type
 
 // columns of the statistics with a number of their own
-#define COLUMN_ID_TEXT 0xfffb  // up to 0x300 bytes of text
-#define COLUMN_ID_NAME 0xfffd  // the name of the player, up to 32 characters
+#define k_column_id_text 0xfffb  // up to 0x300 bytes of text
+#define k_column_id_name 0xfffd  // the name of the player, up to 32 characters
 
 // s_package.state: the place in the table at 56b508
-#define PACKAGE_STATE_WAIT_SERVERS     0   // the list of servers, or the request of a plain package
-#define PACKAGE_STATE_START            1
-#define PACKAGE_STATE_READ_CACHE       2   // the head of the cache file is read
-#define PACKAGE_STATE_DELETE_OLD       3   // the old folder is being deleted
-#define PACKAGE_STATE_MAKE_FOLDER      4   // the folder of the cache file is being made
-#define PACKAGE_STATE_FIND_FILE        5   // resumed: looks for the first file of the folder
-#define PACKAGE_STATE_CHECK_INSTALLED  6
-#define PACKAGE_STATE_WAIT             7   // for wait_task, then next_state
-#define PACKAGE_STATE_RECEIVE_HEAD     8
-#define PACKAGE_STATE_WAIT_SIGNATURE   9   // the server's word on the signature
-#define PACKAGE_STATE_UNPACK           10
-#define PACKAGE_STATE_OPEN_FILE        11
-#define PACKAGE_STATE_WRITE_FILE       12
-#define PACKAGE_STATE_SAVE_PROGRESS    13  // the number of the folder goes into the cache file
-#define PACKAGE_STATE_MAKE_FILE_FOLDER 14  // the folder of the next file is being made
-#define PACKAGE_STATE_CHECK_FILE_LIST  15
-#define PACKAGE_STATE_FINISH           16  // marks the signature file as complete
-#define PACKAGE_STATE_DELETE_CACHE     17
-#define PACKAGE_STATE_WAIT_END         18  // for end_task
-#define PACKAGE_STATE_DONE             19
+#define k_package_state_wait_servers     0   // the list of servers, or the request of a plain package
+#define k_package_state_start            1
+#define k_package_state_read_cache       2   // the head of the cache file is read
+#define k_package_state_delete_old       3   // the old folder is being deleted
+#define k_package_state_make_folder      4   // the folder of the cache file is being made
+#define k_package_state_find_file        5   // resumed: looks for the first file of the folder
+#define k_package_state_check_installed  6
+#define k_package_state_wait             7   // for wait_task, then next_state
+#define k_package_state_receive_head     8
+#define k_package_state_wait_signature   9   // the server's word on the signature
+#define k_package_state_unpack           10
+#define k_package_state_open_file        11
+#define k_package_state_write_file       12
+#define k_package_state_save_progress    13  // the number of the folder goes into the cache file
+#define k_package_state_make_file_folder 14  // the folder of the next file is being made
+#define k_package_state_check_file_list  15
+#define k_package_state_finish           16  // marks the signature file as complete
+#define k_package_state_delete_cache     17
+#define k_package_state_wait_end         18  // for end_task
+#define k_package_state_done             19
 
 // s_package.flags
-#define PACKAGE_READING       1           // the cache file is read
-#define PACKAGE_WRITING       2
-#define PACKAGE_PLAIN         0x1000000   // not encrypted; a server checks the signature
-#define PACKAGE_COUNTED       0x2000000   // counted in install_count
-#define PACKAGE_UTILITY_DRIVE 0x4000000   // formats the utility drive first; has a second signature file, target.xbx
-#define PACKAGE_FRESH         0x8000000   // no question for servers, no look for an earlier part
-#define PACKAGE_NOT_INSTALLED 0x10000000  // looked already: it is not installed
-#define PACKAGE_CONTINUED     0x20000000  // the next entry goes on with the open file
-#define PACKAGE_RESUMED       0x40000000  // the cache file of an earlier attempt is used
-#define PACKAGE_DONE          0x80000000  // nothing more to receive
+#define k_package_reading       1           // the cache file is read
+#define k_package_writing       2
+#define k_package_plain         0x1000000   // not encrypted; a server checks the signature
+#define k_package_counted       0x2000000   // counted in install_count
+#define k_package_utility_drive 0x4000000   // formats the utility drive first; has a second signature file, target.xbx
+#define k_package_fresh         0x8000000   // no question for servers, no look for an earlier part
+#define k_package_not_installed 0x10000000  // looked already: it is not installed
+#define k_package_continued     0x20000000  // the next entry goes on with the open file
+#define k_package_resumed       0x40000000  // the cache file of an earlier attempt is used
+#define k_package_done          0x80000000  // nothing more to receive
 
 // s_request.flags
-#define REQUEST_OWN_EVENT         1           // the event was made here
-#define REQUEST_HEAD_UNSENT       2           // the first block, with the head, is not sent yet
-#define REQUEST_KEEPS_FILE        4           // the file is not closed at the end
-#define REQUEST_FILLS_REPLY_BIT   8           // the next but two in the third byte of the flags
-#define REQUEST_COUNTED           0x10000     // stands in the list of calls of its method
-#define REQUEST_REPLACED          0x20000     // a later call takes its place
-#define REQUEST_FILLS_REPLY       0x80000     // the first bytes of the content go to a buffer of their own
-#define REQUEST_SHUT_DOWN_SENDING 0x100000    // tell the server that nothing more is sent, whatever its address is
-#define REQUEST_PART_FULL         0x200000    // cleared when the caller reads the results: the buffer is free again
-#define REQUEST_BY_PARTS          0x400000    // the answer is larger than the buffer and comes in parts
-#define REQUEST_SIZE_UNKNOWN      0x800000    // the answer ends with the connection
-#define GET_WITHOUT_HOST          0x1000000   // the caller gives these lines
-#define GET_WITHOUT_TYPE          0x2000000
-#define POST_HTTP_1_1             0x8000000   // else 1.0
-#define POST_WITHOUT_TYPE         0x10000000
-#define REQUEST_EVENT_COMES       0x20000000  // a transfer has just begun: do not call the task again at once
-#define REQUEST_SOCKET_OPTION     0x40000000  // the socket gets option 0x4001
-#define REQUEST_IS_DOWNLOAD       0x80000000  // the kind of request with web_download_run
+#define k_request_own_event         1           // the event was made here
+#define k_request_head_unsent       2           // the first block, with the head, is not sent yet
+#define k_request_keeps_file        4           // the file is not closed at the end
+#define k_request_fills_reply_bit   8           // the next but two in the third byte of the flags
+#define k_request_counted           0x10000     // stands in the list of calls of its method
+#define k_request_replaced          0x20000     // a later call takes its place
+#define k_request_fills_reply       0x80000     // the first bytes of the content go to a buffer of their own
+#define k_request_shut_down_sending 0x100000    // tell the server that nothing more is sent, whatever its address is
+#define k_request_part_full         0x200000    // cleared when the caller reads the results: the buffer is free again
+#define k_request_by_parts          0x400000    // the answer is larger than the buffer and comes in parts
+#define k_request_size_unknown      0x800000    // the answer ends with the connection
+#define k_get_without_host          0x1000000   // the caller gives these lines
+#define k_get_without_type          0x2000000
+#define k_post_http_1_1             0x8000000   // else 1.0
+#define k_post_without_type         0x10000000
+#define k_request_event_comes       0x20000000  // a transfer has just begun: do not call the task again at once
+#define k_request_socket_option     0x40000000  // the socket gets option 0x4001
+#define k_request_is_download       0x80000000  // the kind of request with web_download_run
 
 // s_web_request.state of a download
-#define DOWNLOAD_WAIT_BEFORE 0
-#define DOWNLOAD_WAIT_DELAY  1
-#define DOWNLOAD_CONNECT     2
-#define DOWNLOAD_SEND        3
-#define DOWNLOAD_RECEIVE     4
-#define DOWNLOAD_BLOCK       5  // the task for a block has the full buffer
-#define DOWNLOAD_WAIT_AFTER  6
-#define DOWNLOAD_END         7
-#define DOWNLOAD_DONE        8
+#define k_download_wait_before 0
+#define k_download_wait_delay  1
+#define k_download_connect     2
+#define k_download_send        3
+#define k_download_receive     4
+#define k_download_block       5  // the task for a block has the full buffer
+#define k_download_wait_after  6
+#define k_download_end         7
+#define k_download_done        8
 
 // s_web_request.head: how far the answer is
-#define HEAD_READING 1  // the lines of the head are being read
-#define HEAD_REPLY   2  // content goes to the reply
-#define HEAD_OPEN    3  // the head, or the part of the content that goes elsewhere, is not through
+#define k_head_reading 1  // the lines of the head are being read
+#define k_head_reply   2  // content goes to the reply
+#define k_head_open    3  // the head, or the part of the content that goes elsewhere, is not through
 
 // s_upload_calls.notify: what happens next
-#define NOTIFY_BEFORE 0  // the task before the request is about to run
-#define NOTIFY_BLOCK  1  // the task for a block
-#define NOTIFY_AFTER  2  // the task after the request
+#define k_notify_before 0  // the task before the request is about to run
+#define k_notify_block  1  // the task for a block
+#define k_notify_after  2  // the task after the request
 
 // tasks for folders (folder_tasks.cpp)
-#define FOLDER_MAKE       0  // s_folder_task.kind
-#define FOLDER_DELETE     1  // with everything in it
-#define FOLDER_FIND       2  // nothing in the library asks for it
-#define MAKE_WITHOUT_LAST 1  // flag: the last part of the path is the name of a file
+#define k_folder_make       0  // s_folder_task.kind
+#define k_folder_delete     1  // with everything in it
+#define k_folder_find       2  // nothing in the library asks for it
+#define k_make_without_last 1  // flag: the last part of the path is the name of a file
 
 // a package on the disk
-#define PLACE_GIVEN 12           // s_package.place: the caller gives the path of the folder
-#define CACHE_FILE  "cache.xcd"  // in the folder of a package while it is installed: its head, and how far the installation has come
+#define k_place_given 12           // s_package.place: the caller gives the path of the folder
+#define k_cache_file  "cache.xcd"  // in the folder of a package while it is installed: its head, and how far the installation has come
 
 // storage: whose a file is; it also decides about the folder on the disk (g_online_storage_folders)
-#define FACILITY_LIMITED 1  // files that belong to statistics; only 20 of their folders stay on the disk
-#define FACILITY_MESSAGE 2  // files of messages
-#define FACILITY_TEAM    3
-#define FACILITY_TITLE   4
-#define FACILITY_USER    5
+#define k_facility_limited 1  // files that belong to statistics; only 20 of their folders stay on the disk
+#define k_facility_message 2  // files of messages
+#define k_facility_team    3
+#define k_facility_title   4
+#define k_facility_user    5
 
 // storage: what the record of a name is made for (s_storage_name.action)
-#define ACTION_WRITE 1
-#define ACTION_READ  2
+#define k_action_write 1
+#define k_action_read  2
 
 // storage: how a file is packed
-#define PACKING_CABINET 0  // a folder with files
-#define PACKING_BLOCK   1  // one block of memory
+#define k_packing_cabinet 0  // a folder with files
+#define k_packing_block   1  // one block of memory
 
 // storage: sizes in bytes, names
-#define STORAGE_NAME_MOST 0x198              // the record of a name with the head for the server behind it
-#define SIGNATURE_FILE    "contentmeta.xbx"  // in each folder: the signatures of its files
+#define k_storage_name_most 0x198              // the record of a name with the head for the server behind it
+#define k_signature_file    "contentmeta.xbx"  // in each folder: the signatures of its files
 
 // sockets and network
-#define SHUT_DOWN_SENDING  1           // SD_SEND of the sockets
+#define k_shut_down_sending  1           // SD_SEND of the sockets
 #define AF_INET            2
-#define SHUT_DOWN_BOTH     2           // SD_BOTH
+#define k_shut_down_both     2           // SD_BOTH
 #define SOCK_DGRAM         2
-#define HTTP_OK            200
-#define HTTP_BAD_REQUEST   400         // the first status that is an error
-#define PORT_ONLINE        3074
-#define SOCKET_OPTION_4001 0x4001      // the network takes it only from this library, which shows the client as the value
-#define PORT_KERBEROS      0x5800      // 88 in network order
-#define REQUEST_TIMEOUT    30000       // ms
-#define LONG_TIMEOUT       60000       // ms: for files and for names
+#define k_http_ok            200
+#define k_http_bad_request   400         // the first status that is an error
+#define k_port_online        3074
+#define k_socket_option_4001 0x4001      // the network takes it only from this library, which shows the client as the value
+#define k_port_kerberos      0x5800      // 88 in network order
+#define k_request_timeout    30000       // ms
+#define k_long_timeout       60000       // ms: for files and for names
 #define SOL_SOCKET         0xffff
 #define INVALID_SOCKET     -1
-#define NEVER              0xffffffff  // for a timer: stops it
+#define k_never              0xffffffff  // for a timer: stops it
 #define SOCKET_ERROR       -1
 
 // tags of the memory blocks
-#define TEXT_CHECK_TAG      0xa7
-#define ACCOUNT_TAG         0x2010
-#define TICKET_TAG          0x2014
-#define TICKET_TASK_TAG     0x2015
-#define MACHINE_TASK_TAG    0x2016
-#define CONSOLE_TASK_TAG    0x2017
-#define SERVICES_TICKET_TAG 0x2018
-#define SERVICES_TASK_TAG   0x2019
-#define CLIENT_TAG          0x8001
-#define LOGON_TASK_TAG      0x801a
-#define GATEWAY_TAG         0x8043
-#define FRIENDS_TASK_TAG 0x1f
-#define FRIENDS_BODY_TAG 0x20
-#define TAG_MESSAGE_TASK 0x91
-#define FRIENDS_LIST_TAG 0x2033
-#define BLOCK_LIST_TAG   0x2034
-#define OPEN_REQUEST_TAG 0x8021
-#define MESSAGE_LIST_TAG 0x8092
-#define TEAM_TAG         0x80a6
+#define k_text_check_tag      0xa7
+#define k_account_tag         0x2010
+#define k_ticket_tag          0x2014
+#define k_ticket_task_tag     0x2015
+#define k_machine_task_tag    0x2016
+#define k_console_task_tag    0x2017
+#define k_services_ticket_tag 0x2018
+#define k_services_task_tag   0x2019
+#define k_client_tag          0x8001
+#define k_logon_task_tag      0x801a
+#define k_gateway_tag         0x8043
+#define k_friends_task_tag 0x1f
+#define k_friends_body_tag 0x20
+#define k_tag_message_task 0x91
+#define k_friends_list_tag 0x2033
+#define k_block_list_tag   0x2034
+#define k_open_request_tag 0x8021
+#define k_message_list_tag 0x8092
+#define k_team_tag         0x80a6
 
 // sizes and limits
-#define MOST_LISTENERS 8
-#define NAME_SIZE      0x10
-#define MESSAGE_HEAD   0x20    // size of the head, which is not counted in the size of a message
-#define MOST_FRIENDS   100
-#define MOST_MESSAGES  125     // in the list of a user
-#define ANSWER_ROOM    0x100   // for the head of an answer
-#define MOST_DETAILS   0x1000  // bytes of the attributes of a message
-#define ATTRIBUTES_HEAD 4      // of an s_attributes: count and used
-#define SECTOR_SIZE    0x200   // of the hard disk: a file without buffers is read and written in whole ones
-#define SECTOR_MASK    0x1ff
-#define WHOLE_SECTORS(size) (((size) + SECTOR_MASK) & ~SECTOR_MASK)   // rounded up
-#define CLUSTER_SHIFT  14
-#define CLUSTER_MASK   0x3fff
+#define k_most_listeners 8
+#define k_name_size      0x10
+#define k_message_head   0x20    // size of the head, which is not counted in the size of a message
+#define k_most_friends   100
+#define k_most_messages  125     // in the list of a user
+#define k_answer_room    0x100   // for the head of an answer
+#define k_most_details   0x1000  // bytes of the attributes of a message
+#define k_attributes_head 4      // of an s_attributes: count and used
+#define k_sector_size    0x200   // of the hard disk: a file without buffers is read and written in whole ones
+#define k_sector_mask    0x1ff
+#define WHOLE_SECTORS(size) (((size) + k_sector_mask) & ~k_sector_mask)   // rounded up
+#define k_cluster_shift  14
+#define k_cluster_mask   0x3fff
 #define CLUSTER_SIZE   0x4000  // of the hard disk
-#define MOST_FOLDERS   100     // in a cabinet
+#define k_most_folders   100     // in a cabinet
 
 // other numbers
-#define INVALID_HANDLE      (void *)-1   // no file, no search
-#define TRIPLE_DES          1         // number of the cipher for function_36d1fa and function_36d1f4
-#define TRIPLE_DES_KEY      24        // bytes of its key, and of the table that is made of it
-#define TRIPLE_DES_TABLE    0x180
-#define KEY_SIZE            16        // bytes of the keys of accounts, consoles and tickets
-#define SERIAL_SIZE         12        // digits of the serial number of a console
-#define HASH_PLAIN          1         // no key, no encryption: only SHA-1
-#define HASH_SIZE_UNKNOWN   -1        // s_hash.size
-#define LIST_PLAIN          4         // flag of s_file_list that the caller may give: the list is not encrypted
-#define UNPACK_WINDOW       0x8000    // bytes: the unpacker of a package reaches back so far
-#define UNPACK_BLOCK_STARTS 1
-#define UNPACK_IN_BLOCK     2
-#define GUEST_NUMBER        3         // 0 = the user himself
-#define LENGTH_SYMBOLS      249
-#define LITERALS            0x100     // symbols of the main code that are bytes; behind them 8 for each slot of distances
-#define NOTHING_SEEN        0x100     // the lowest value of a counter in c_player_events; the counters count in steps of 0x100
-#define REPLY_RESULT_AT     8         // in dwords: a reply has its result right behind the head
-#define TEST_TITLE          0x4d2     // counts as another title even for itself
+#define k_invalid_handle      (void *)-1   // no file, no search
+#define k_triple_des          1         // number of the cipher for function_36d1fa and function_36d1f4
+#define k_triple_des_key      24        // bytes of its key, and of the table that is made of it
+#define k_triple_des_table    0x180
+#define k_key_size            16        // bytes of the keys of accounts, consoles and tickets
+#define k_serial_size         12        // digits of the serial number of a console
+#define k_hash_plain          1         // no key, no encryption: only SHA-1
+#define k_hash_size_unknown   -1        // s_hash.size
+#define _list_plain          4         // flag of s_file_list that the caller may give: the list is not encrypted
+#define k_unpack_window       0x8000    // bytes: the unpacker of a package reaches back so far
+#define k_unpack_block_starts 1
+#define k_unpack_in_block     2
+#define k_guest_number        3         // 0 = the user himself
+#define k_length_symbols      249
+#define k_literals            0x100     // symbols of the main code that are bytes; behind them 8 for each slot of distances
+#define k_nothing_seen        0x100     // the lowest value of a counter in c_player_events; the counters count in steps of 0x100
+#define k_reply_result_at     8         // in dwords: a reply has its result right behind the head
+#define k_test_title          0x4d2     // counts as another title even for itself
 #define CP_UTF8             0xfde9
-#define DRAFT_OF_LIBRARY    0x200000  // in a message to send: the task frees it
-#define DOMAIN_GSRV         'VRSG'    // the text "GSRV" in memory; such an executable has its accounts in other places
+#define k_draft_of_library    0x200000  // in a message to send: the task frees it
+#define k_domain_gsrv         'VRSG'    // the text "GSRV" in memory; such an executable has its accounts in other places
 
 #pragma pack(push, 4)
 struct c_cache;
@@ -973,13 +973,13 @@ struct s_web_request              // 0x140 bytes
 	qword size;                   // 0xe8: bytes to send
 	dword used;                   // 0xf0: of the buffer; while sending: taken from the body
 	union { dword head; struct { byte head_state : 2; }; };   // 0xf4: bytes in front of the body; for the answer HEAD_..
-	byte *reply;                  // 0xf8: takes the first bytes of the content, if REQUEST_FILLS_REPLY is set
+	byte *reply;                  // 0xf8: takes the first bytes of the content, if k_request_fills_reply is set
 	dword reply_used;             // 0xfc
 	dword reply_size;             // 0x100
 	union
 	{
 		s_upload_calls stream;    // 0x104: of the usual request
-		s_download_calls download;   // with REQUEST_IS_DOWNLOAD
+		s_download_calls download;   // with k_request_is_download
 	};
 	long pooled;                  // 0x128: from the heap of the client
 	s_timer timer;                // 0x12c
@@ -1213,7 +1213,7 @@ struct s_ticket_task              // 0x670 bytes: asks for a ticket
 	s_overlapped send;            // 0x58
 	s_buffer buffer;              // 0x6c
 	s_socket_transfer receive;    // 0x74
-	byte reply[TICKET_MESSAGE_SIZE];            // 0xac
+	byte reply[k_ticket_message_size];            // 0xac
 	s_ticket *ticket;             // 0x66c
 };
 
@@ -1233,7 +1233,7 @@ struct s_machine_task             // 0x668 bytes: asks for the console's account
 	s_overlapped send;            // 0x50
 	s_buffer buffer;              // 0x64
 	s_socket_transfer receive;    // 0x6c
-	byte reply[TICKET_MESSAGE_SIZE];            // 0xa4
+	byte reply[k_ticket_message_size];            // 0xa4
 	s_ticket *ticket;             // 0x664
 };
 
@@ -1274,7 +1274,7 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	s_overlapped send;            // 0x58
 	s_buffer buffer;              // 0x6c
 	s_socket_transfer receive;    // 0x74
-	byte reply[TICKET_MESSAGE_SIZE];            // 0xac
+	byte reply[k_ticket_message_size];            // 0xac
 	s_query query;                // 0x66c
 	dword stored;                 // 0x680: the new tickets were put into the file, or that was tried
 	dword from_file;              // 0x684: the tickets are saved ones
@@ -1623,7 +1623,7 @@ struct s_friend_entry : s_friend  // 0x74 bytes
 {
 	byte unknown_56[0x68 - 0x56];
 	qword invited_session;        // 0x68: to which the friend has invited
-	long version;                 // 0x70: of the list when the entry last changed, or FRIEND_NO_VERSION
+	long version;                 // 0x70: of the list when the entry last changed, or k_friend_no_version
 };
 
 struct s_friends_list
@@ -1671,7 +1671,7 @@ struct s_player                   // 0x48 bytes: what the client knows about a u
 	union
 	{
 		dword flags;              // 0xc: PLAYER_..
-		struct { dword other_flags : 4; dword busy : 1; };   // busy = PLAYER_BUSY
+		struct { dword other_flags : 4; dword busy : 1; };   // busy = k_player_busy
 	};
 	dword state;                  // 0x10: that he reports
 	qword session;                // 0x14: that he reports
@@ -1708,15 +1708,15 @@ struct s_friends_message : s_message_head   // a request about friends or blocke
 #pragma pack(pop)
 
 // sizes of these requests with the head; the content ends with a different field for each
-#define REQUEST_ONE_TARGET      0x30  // up to target
-#define REQUEST_REFUSAL         0x34  // up to block
-#define REQUEST_INVITE_ANSWER   0x3a  // up to accepted
-#define REQUEST_WITHDRAWAL      0x32  // up to count; 8 more for each target
+#define k_request_one_target      0x30  // up to target
+#define k_request_refusal         0x34  // up to block
+#define k_request_invite_answer   0x3a  // up to accepted
+#define k_request_withdrawal      0x32  // up to count; 8 more for each target
 
 #pragma pack(push, 1)
 struct s_news_request             // 0x34 bytes: asks for one kind of news about friends or watched players
 {
-	dword type;                   // PRESENCE_FETCH_NEWS
+	dword type;                   // k_presence_fetch_news
 	dword size;                   // 0x4: of what follows the head
 	union { dword sequence; long user; };   // 0x8: about watched players the number of the user stands here
 	byte address[0x14];           // 0xc
@@ -1728,7 +1728,7 @@ struct s_news_request             // 0x34 bytes: asks for one kind of news about
 };
 #pragma pack(pop)
 
-#define FRIENDS_NEWS_ROOM 0x800   // the buffer for the news about friends
+#define k_friends_news_room 0x800   // the buffer for the news about friends
 
 struct s_open_request             // 0x10 bytes: a message under way
 {
@@ -1950,7 +1950,7 @@ struct s_peer_task : s_service_task   // 0x2c8 bytes, 0x1a50 for the news
 	union { s_peer_news news; byte reply_data[0x128]; };   // 0x1a0
 };
 
-struct s_query_column { dword id; dword size; };           // what the title wants to read; the kind of the value is in the bits 20-23, see QUERY_TYPE
+struct s_query_column { dword id; dword size; };           // what the title wants to read; the kind of the value is in the bits 20-23, see k_query_type
 
 struct s_query_attribute          // 0x10 bytes: a property of a session
 {
@@ -2067,14 +2067,14 @@ struct s_storage_name             // the record of a name: this, the name withou
 {
 	word action;                  // 0x0: ACTION_..
 	word version;                 // 0x2: 1
-	dword service;                // 0x4: SERVICE_STORAGE
+	dword service;                // 0x4: k_service_storage
 	long team;                    // 0x8: 1 if the file belongs to a team
 	qword user_id;                // 0xc: who asks
 	dword machine[2];             // 0x14: number of the console
 	word length;                  // 0x1c: of the name
 };
 
-struct s_write_wish               // 0x16 bytes: the wish for ACTION_WRITE
+struct s_write_wish               // 0x16 bytes: the wish for k_action_write
 {
 	dword zero[2];
 	s_time time;                  // 0x8: from the caller
@@ -2111,11 +2111,11 @@ struct s_file_name                // the server name of a file
 
 // The front of a package as it comes and as cache.xcd keeps it: s_cabinet, an s_digest of it (at 0x60), four free bytes, the signature
 // (0x100 bytes), and at 0x180 the list of folders. The list of files stands at files_offset.
-#define HEAD_DIGEST_OFFSET 0x60
-#define SIGNED_HEAD_SIZE   0x7c   // the head and its digest
-#define PROGRESS_OFFSET    0x7c   // the cache file keeps the number of the current folder in the four free bytes
-#define SIGNATURE_OFFSET   0x80
-#define FOLDERS_OFFSET     0x180
+#define k_head_digest_offset 0x60
+#define k_signed_head_size   0x7c   // the head and its digest
+#define k_progress_offset    0x7c   // the cache file keeps the number of the current folder in the four free bytes
+#define k_signature_offset   0x80
+#define k_folders_offset     0x180
 
 struct s_cabinet                  // the head of a cabinet with its reserved part, 0x60 bytes
 {
@@ -2242,7 +2242,7 @@ struct s_files_task               // 0x21f58 bytes, then the name: sends the fil
 	long state;                   // 0xc
 	HRESULT result;               // 0x10
 	dword title_id;               // 0x14
-	dword flags;                  // 0x18: see FILES_WAIT
+	dword flags;                  // 0x18: see k_files_wait
 	long user;                    // 0x1c
 	s_file_name name;             // 0x20: with the rest of its body up to 0x1d4
 	byte unknown_40[0x58 - 0x40];
@@ -2448,7 +2448,7 @@ struct s_package                  // 0x29d20 bytes: a package that is installed
 	s_folder_task folder_task;    // 0x5d0: makes or deletes folders
 	s_file_list files;            // 0x628: the list of files, in the cache file
 	dword unknown_1064;
-	s_cabinet_folder folders[MOST_FOLDERS]; // 0x1068
+	s_cabinet_folder folders[k_most_folders]; // 0x1068
 	byte input[0x10000];          // 0x1e78
 	char path[0x200];             // 0x11e78; also a sector of the cache file
 	s_unpacker unpacker;          // 0x12078
@@ -2459,9 +2459,9 @@ struct s_package                  // 0x29d20 bytes: a package that is installed
 		byte window[0x8108];      // of the unpacker, later
 		struct { s_signature_check check; byte check_reply[0x8108 - 0x78]; };   // of a package from the storage server, before the start
 	};
-	void *wait_task;              // 0x29d14: waited for in PACKAGE_STATE_WAIT
+	void *wait_task;              // 0x29d14: waited for in k_package_state_wait
 	void *end_task;               // 0x29d18: waited for before the end
-	dword next_state;             // 0x29d1c: after PACKAGE_STATE_WAIT
+	dword next_state;             // 0x29d1c: after k_package_state_wait
 };
 
 struct s_limit_task               // the task before an installation: makes room among the folders of one kind
@@ -2524,11 +2524,11 @@ struct s_stats_task               // 0x758 bytes: statistics that are written or
 	long start;                   // 0x178: the request is still to be sent
 	union
 	{
-		void *before;             // 0x17c: STATS_POST waits for this task
-		dword row_count;          // STATS_READ
+		void *before;             // 0x17c: k_stats_post waits for this task
+		dword row_count;          // k_stats_read
 	};
 	dword unknown_180;
-	HRESULT result;               // 0x184: STATS_FILE_WANTED if a file has to follow
+	HRESULT result;               // 0x184: k_stats_file_wanted if a file has to follow
 	s_commit_task commit;         // 0x188: reports the file
 	s_file_name file_name;        // 0x5a0: the name for the file that has to follow, with the rest of its body up to the end
 	byte unknown_5c0[0x5d8 - 0x5c0];
@@ -2539,7 +2539,7 @@ struct s_stats_task               // 0x758 bytes: statistics that are written or
 
 struct s_stats_column             // 0x10 bytes: a value and its column
 {
-	word id;                      // see COLUMN_ID_NAME
+	word id;                      // see k_column_id_name
 	long type;                    // 0x4: COLUMN_..
 	union
 	{
@@ -3402,7 +3402,7 @@ extern "C"
 }
 
 // the type of a column, here and in the messages about columns
-enum { COLUMN_EMPTY, COLUMN_DWORD, COLUMN_QWORD, COLUMN_DOUBLE, COLUMN_TEXT, COLUMN_TYPE_COUNT };
+enum e_column { _column_empty, _column_dword, _column_qword, _column_double, _column_text, k_column_type_count };
 
 #pragma pack(push, 1)
 struct s_team_properties          // 0x686 bytes: the texts of a team
@@ -3440,7 +3440,7 @@ struct s_team_reply               // the teams of a user
 #pragma pack(push, 4)
 struct s_team_body                // the requests
 {
-	dword type;                   // 0x0: TEAM_CREATE..
+	dword type;                   // 0x0: k_team_create..
 	dword size;                   // 0x4: of the part behind the online id
 	long user;                    // 0x8
 	byte online_id[0x14];         // 0xc: of the console, from the network stack
@@ -3570,7 +3570,7 @@ extern const qword g_online_user_cipher_start;
 extern const byte g_online_no_session[8];
 extern const char *const g_online_presence_paths[];
 extern const dword g_online_stats_type_sizes[5];           // sizes of the types of columns; of a text the most
-extern s_method_table *const g_online_service_methods[SERVICE_COUNT];
+extern s_method_table *const g_online_service_methods[k_service_count];
 extern dword (__stdcall *g_online_signature_add_call)(void *hash, const void *data, dword size);
 extern dword (__stdcall *g_online_signature_end_call)(void *hash, void *signature);
 extern const byte g_lzx_distance_bits[];    // extra bits of each distance slot
@@ -3603,3 +3603,175 @@ __forceinline void close_task(c_client *client, void **task)
 		*task = 0;
 	}
 }
+
+// ---- the sizes of the records. They stand here and not behind each record, because the number of declarations in front of a
+// class decides registers in a few functions (docs/STEERED.md, G)
+#include "layout_checks.h"
+CHECK_SIZE(s_user_id, 0xc);
+CHECK_SIZE(s_time, 0x8);
+CHECK_SIZE(s_large, 0x8);
+CHECK_SIZE(s_timer, 0x14);
+CHECK_SIZE(s_sha, 0x74);
+CHECK_SIZE(s_digest, 0x1c);
+CHECK_SIZE(s_overlapped, 0x14);
+CHECK_SIZE(s_buffer, 0x8);
+CHECK_SIZE(s_socket_address, 0x10);
+CHECK_SIZE(s_network_address, 0x24);
+CHECK_SIZE(s_network_status, 0x3c);
+CHECK_SIZE(s_file_attributes, 0x24);
+CHECK_SIZE(s_find_data, 0x140);
+CHECK_SIZE(s_certificate, 0x1d8);
+CHECK_SIZE(s_executable, 0x128);
+CHECK_SIZE(s_debug_monitor, 0x18);
+CHECK_SIZE(s_processor, 0x254);
+CHECK_SIZE(s_task, 0x10);
+CHECK_SIZE(s_transfer, 0x34);
+CHECK_SIZE(s_socket_transfer, 0x38);
+CHECK_SIZE(s_query, 0x14);
+CHECK_SIZE(s_service_address, 0xc);
+CHECK_SIZE(s_request_options, 0x10);
+CHECK_SIZE(s_server_address, 0xc);
+CHECK_SIZE(s_upload_calls, 0x1c);
+CHECK_SIZE(s_download_calls, 0x24);
+CHECK_SIZE(s_web_request, 0x140);
+CHECK_SIZE(s_request, 0x150);
+CHECK_SIZE(s_datagram, 0xbc);
+CHECK_SIZE(s_service_name, 0x14);
+CHECK_SIZE(s_user, 0x70);
+CHECK_SIZE(s_account, 0x6c);
+CHECK_SIZE(s_machine, 0x6c);
+CHECK_SIZE(s_machine_account, 0x54);
+CHECK_SIZE(s_account_record, 0x18);
+CHECK_SIZE(s_account_place, 0xc);
+CHECK_SIZE(s_addresses, 0x28);
+CHECK_SIZE(s_server, 0x44);
+CHECK_SIZE(s_lookup, 0x18);
+CHECK_SIZE(s_ticket, 0x568);
+CHECK_SIZE(s_session, 0xdc);
+CHECK_SIZE(s_services_ticket, 0x6e0);
+CHECK_SIZE(s_service, 0x14);
+CHECK_SIZE(s_service_info, 0xc);
+CHECK_SIZE(s_ticket_task, 0x670);
+CHECK_SIZE(s_machine_task, 0x668);
+CHECK_SIZE(s_console_task, 0xb4);
+CHECK_SIZE(s_services_task, 0x698);
+CHECK_SIZE(s_logon_task, 0x414);
+CHECK_SIZE(s_logon_record, 0x204);
+CHECK_SIZE(s_launch_data, 0xc00);
+CHECK_SIZE(s_signing_key, 0x64);
+CHECK_SIZE(s_message, 0x34);
+CHECK_SIZE(s_message_attribute, 0x4);
+CHECK_SIZE(s_attributes, 0x8);
+CHECK_SIZE(s_message_reply, 0x60);
+CHECK_SIZE(s_attached_file, 0xc);
+CHECK_SIZE(s_named_file, 0xd);
+CHECK_SIZE(s_message_file, 0x10c);
+CHECK_SIZE(s_draft, 0x10ed);
+CHECK_SIZE(s_send_request, 0x56);
+CHECK_SIZE(s_message_head, 0x20);
+CHECK_SIZE(s_message_request, 0x38);
+CHECK_SIZE(s_message_summary, 0x40);
+CHECK_SIZE(s_post, 0x98);
+CHECK_SIZE(s_message_task, 0x214);
+CHECK_SIZE(s_request_info, 0xc);
+CHECK_SIZE(s_message_list, 0x1988);
+CHECK_SIZE(s_message_news, 0x1c);
+CHECK_SIZE(s_listener, 0x10);
+CHECK_SIZE(s_notice, 0x9);
+CHECK_SIZE(c_notices, 0x54);
+CHECK_SIZE(c_player_events, 0xb0);
+CHECK_SIZE(c_events, 0x2c0);
+CHECK_SIZE(s_friend, 0x56);
+CHECK_SIZE(s_friend_entry, 0x74);
+CHECK_SIZE(s_friends_list, 0x2d80);
+CHECK_SIZE(s_blocked, 0x10);
+CHECK_SIZE(s_block_list, 0xfd0);
+CHECK_SIZE(s_block_change, 0x18);
+CHECK_SIZE(s_team_info, 0x58);
+CHECK_SIZE(s_player, 0x48);
+CHECK_SIZE(s_friends_message, 0x3a);
+CHECK_SIZE(s_news_request, 0x34);
+CHECK_SIZE(s_open_request, 0x10);
+CHECK_SIZE(s_friends_task, 0x64);
+CHECK_SIZE(s_leave_body, 0x28);
+CHECK_SIZE(s_leave_task, 0x1c);
+CHECK_SIZE(s_sent, 0x9);
+CHECK_SIZE(s_sent_list, 0xb5);
+CHECK_SIZE(s_session_id, 0x8);
+CHECK_SIZE(s_peer_flags, 0x4);
+CHECK_SIZE(s_peer_data, 0x3d);
+CHECK_SIZE(s_peer, 0x44);
+CHECK_SIZE(s_peer_group, 0x14);
+CHECK_SIZE(s_wanted_peer, 0x10);
+CHECK_SIZE(s_peer_slot, 0xc);
+CHECK_SIZE(c_peer_pool, 0x109a8);
+CHECK_SIZE(c_peer_list, 0x1c578);
+CHECK_SIZE(s_service_task, 0x1a0);
+CHECK_SIZE(s_peer_news, 0x42);
+CHECK_SIZE(s_peer_task, 0x2c8);
+CHECK_SIZE(s_query_column, 0x8);
+CHECK_SIZE(s_query_attribute, 0x10);
+CHECK_SIZE(s_search_body, 0x24);
+CHECK_SIZE(s_search_reply, 0x10);
+CHECK_SIZE(s_search_task, 0x1a0);
+CHECK_SIZE(s_member_properties, 0x8);
+CHECK_SIZE(c_title, 0x4);
+CHECK_SIZE(s_team_member, 0x92);
+CHECK_SIZE(s_member_entry, 0x1c);
+CHECK_SIZE(s_member_reply, 0x3bc6);
+CHECK_SIZE(s_member_index, 0x10);
+CHECK_SIZE(s_member_list, 0x43a8);
+CHECK_SIZE(s_teams_task, 0x310);
+CHECK_SIZE(s_storage_name, 0x1e);
+CHECK_SIZE(s_write_wish, 0x16);
+CHECK_SIZE(s_upload_head, 0x90);
+CHECK_SIZE(s_file_name, 0x20);
+CHECK_SIZE(s_cabinet, 0x60);
+CHECK_SIZE(s_cabinet_folder, 0x24);
+CHECK_SIZE(s_cabinet_file, 0x10);
+CHECK_SIZE(s_hash, 0x1a0);
+CHECK_SIZE(s_file_list, 0xa3c);
+CHECK_SIZE(s_name_list, 0xc);
+CHECK_SIZE(s_folder_task, 0x58);
+CHECK_SIZE(s_walk_task, 0x378);
+CHECK_SIZE(s_file_callback, 0xc);
+CHECK_SIZE(s_files_task, 0x21f5c);
+CHECK_SIZE(s_file_request, 0x2c);
+CHECK_SIZE(s_memory_request, 0x38);
+CHECK_SIZE(s_file_task, 0x188);
+CHECK_SIZE(s_lookup_answer, 0x416);
+CHECK_SIZE(s_name_record, 0x94);
+CHECK_SIZE(s_lookup_task, 0x628);
+CHECK_SIZE(s_mirror, 0x1f8);
+CHECK_SIZE(s_unpacker, 0x7994);
+CHECK_SIZE(s_signature_check, 0x78);
+CHECK_SIZE(s_package, 0x29d20);
+CHECK_SIZE(s_limit_task, 0x10);
+CHECK_SIZE(s_install, 0x29fc0);
+CHECK_SIZE(s_file_report, 0x400);
+CHECK_SIZE(s_commit_task, 0x418);
+CHECK_SIZE(s_stats_task, 0x758);
+CHECK_SIZE(s_stats_column, 0x10);
+CHECK_SIZE(s_stats_row, 0x18);
+CHECK_SIZE(s_title_names_task, 0x10);
+CHECK_SIZE(s_match_task, 0x50);
+CHECK_SIZE(s_gateway, 0x38f4);
+CHECK_SIZE(s_content_query, 0x18);
+CHECK_SIZE(s_content_task, 0x298);
+CHECK_SIZE(s_asn_module, 0x20);
+CHECK_SIZE(c_client, 0x1ba0);
+CHECK_SIZE(s_team_properties, 0x686);
+CHECK_SIZE(s_team_entry, 0x1f);
+CHECK_SIZE(s_team_reply, 0x3fa8);
+CHECK_SIZE(s_team_body, 0x44);
+CHECK_SIZE(s_team_index, 0x10);
+CHECK_SIZE(s_team_list, 0x41c8);
+CHECK_SIZE(s_title_name, 0xc);
+CHECK_SIZE(s_title_name_record, 0x78);
+CHECK_SIZE(s_title_name_request, 0x16);
+CHECK_SIZE(c_title_names, 0x1784);
+CHECK_SIZE(s_stats_packed_row, 0xc);
+CHECK_SIZE(s_stats_packed_column, 0x3);
+CHECK_SIZE(s_call, 0xc);
+CHECK_SIZE(s_method, 0x6c);
+CHECK_SIZE(s_method_table, 0x8);

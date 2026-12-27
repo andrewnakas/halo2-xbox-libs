@@ -3,6 +3,7 @@
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
+#include "layout_checks.h"
 
 extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *, void *, void *);
 extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *, void *, void *);
@@ -13,20 +14,20 @@ void __fastcall ohci_set_registers(s_host *host);
 void __stdcall ohci_read_revision(s_host *host);
 void __stdcall ohci_take_over_controller(s_host *host);
 
-#define CONTROLLER_ADDRESS 0xfed00000
-#define CONTROLLER_SIZE 0x1000
-#define CONTROLLER_INTERRUPT 1
-#define RESOURCE_MEMORY 3               // s_resources::type
-#define CHIP_WITHOUT_USB 0xa1           // XboxHardwareInfo.McpRevision
+#define k_controller_address 0xfed00000
+#define k_controller_size 0x1000
+#define k_controller_interrupt 1
+#define k_resource_memory 3               // s_resources::type
+#define k_chip_without_usb 0xa1           // XboxHardwareInfo.McpRevision
 
 // The timing of a frame, in bit times. A frame would have 12000; this is a little less, and ohci_follow_sound_clock changes it.
-#define FRAME_INTERVAL 11992
-#define FRAME_LARGEST_PACKET 10098      // as much may be sent at once in a full frame
-#define FRAME_PERIODIC_START 10793      // from here down the polled endpoints come first: nine tenths of the frame
-#define FRAME_PERIODIC_LIMIT 9071       // what the polled endpoints may take in all
+#define k_frame_interval 11992
+#define k_frame_largest_packet 10098      // as much may be sent at once in a full frame
+#define k_frame_periodic_start 10793      // from here down the polled endpoints come first: nine tenths of the frame
+#define k_frame_periodic_limit 9071       // what the polled endpoints may take in all
 
-#define AREA_SIZE 0x100                 // of the memory shared with the controller (s_shared)
-#define DESCRIPTORS_EXTRA 8
+#define k_area_size 0x100                 // of the memory shared with the controller (s_shared)
+#define k_descriptors_extra 8
 
 union s_control
 {
@@ -40,6 +41,7 @@ union s_control
 		dword rest : 23;
 	};
 };
+CHECK_SIZE(s_control, 0x4);
 
 // Takes the memory that the drivers need, see s_pool_need::allocate_memory.
 // @retail 0x40917e
@@ -53,13 +55,13 @@ void __stdcall ohci_allocate_memory(s_pool_need *pool)
 // @retail 0x40918a
 void __stdcall ohci_find_controllers()
 {
-	if (XboxHardwareInfo.McpRevision != CHIP_WITHOUT_USB)
+	if (XboxHardwareInfo.McpRevision != k_chip_without_usb)
 	{
 		s_resources resources;
-		resources.type = RESOURCE_MEMORY;
-		resources.length = CONTROLLER_SIZE;
-		resources.address = CONTROLLER_ADDRESS;
-		resources.vector = HalGetInterruptVector(CONTROLLER_INTERRUPT, &resources.irql);
+		resources.type = k_resource_memory;
+		resources.length = k_controller_size;
+		resources.address = k_controller_address;
+		resources.vector = HalGetInterruptVector(k_controller_interrupt, &resources.irql);
 		usb_add_controller(&resources, sizeof(s_host));
 	}
 }
@@ -76,32 +78,32 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 	ohci_read_revision(host);
 	ohci_take_over_controller(host);
 	volatile s_registers *registers = host->registers;
-	registers->root_a = ROOT_NO_OVERCURRENT | ROOT_ALWAYS_POWERED;
+	registers->root_a = k_root_no_overcurrent | k_root_always_powered;
 	registers->root_b = 0;
-	registers->root_status = ROOT_NO_WAKEUP;
+	registers->root_status = k_root_no_wakeup;
 	KeInitializeDpc(&host->interrupt_dpc, ohci_interrupt_dpc, host);
 	host->hcca = g_host_memory.areas[index];
 	dword command = registers->command_status;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	registers->command_status = command | COMMAND_RESET;
+	registers->command_status = command | k_command_reset;
 	KeStallExecutionProcessor(10);
 	ohci_set_registers(host);
-	registers->control = CONTROL_OPERATIONAL | CONTROL_BULK | CONTROL_CONTROL | CONTROL_ISOCHRONOUS | CONTROL_PERIODIC | CONTROL_RATIO;
+	registers->control = k_control_operational | k_control_bulk | k_control_control | k_control_isochronous | k_control_periodic | k_control_ratio;
 	s_frame_interval interval;
 	interval.value = registers->frame_interval;
-	interval.interval = FRAME_INTERVAL;
-	interval.largest_packet = FRAME_LARGEST_PACKET;
+	interval.interval = k_frame_interval;
+	interval.largest_packet = k_frame_largest_packet;
 	interval.toggle ^= 1;
 	registers->frame_interval = interval.value;
 	// Two control endpoints that nobody uses, for hardware without the built-in hub; what for does not show here.
-	if (!(XboxHardwareInfo.Flags & HARDWARE_BUILT_IN_HUB))
+	if (!(XboxHardwareInfo.Flags & k_hardware_built_in_hub))
 	{
 		for (long i = 0; i < 2; i++)
 		{
 			s_endpoint *endpoint = ohci_take_endpoint();
 			memset(endpoint, 0, sizeof(*endpoint));
 			endpoint->address = (dword)endpoint - g_host_memory.to_physical;
-			endpoint->type = ENDPOINT_CONTROL;
+			endpoint->type = k_endpoint_control;
 			endpoint->control.packet_size = 8;
 			ohci_link_endpoint(host, endpoint);
 		}
@@ -113,7 +115,7 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 	host->shutdown.Priority = 1;
 	InitializeListHead(&host->shutdown.ListEntry);
 	HalRegisterShutdownNotification(&host->shutdown, 1);
-	registers->interrupt_enable = INTERRUPTS_AT_START;
+	registers->interrupt_enable = k_interrupts_at_start;
 	ohci_start_ports(host);
 	return 0;
 }
@@ -154,7 +156,7 @@ void __fastcall ohci_start_ports(s_host *host)
 	volatile s_registers *registers = host->registers;
 	KeInitializeTimerEx(&host->port_timer, NotificationTimer);
 	KeInitializeDpc(&host->port_dpc, ohci_port_reset_timed_out, host);
-	host->port_count = ROOT_PORT_COUNT;
+	host->port_count = k_root_port_count;
 	// writing back the high half clears the bits for changes; a low half of 0 gives no order
 	{
 		s_port_status status;
@@ -169,7 +171,7 @@ void __fastcall ohci_start_ports(s_host *host)
 	{
 		s_port_status status;
 		status.value = registers->root_port[i];
-		if (status.value & PORT_CONNECTED)
+		if (status.value & k_port_connected)
 		{
 			changes.connected |= mask;
 			changes.changed |= mask;
@@ -177,7 +179,7 @@ void __fastcall ohci_start_ports(s_host *host)
 		status.current = 0;
 		registers->root_port[i] = status.value;
 	}
-	registers->interrupt_enable = INTERRUPT_ROOT_HUB;
+	registers->interrupt_enable = k_interrupt_root_hub;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	ohci_report_port_changes(host, &changes);
 	KfLowerIrql(irql);
@@ -194,8 +196,8 @@ void s_pool_need::allocate_memory()
 	dword frames;
 	if (endpoints < isochronous_endpoints)
 		endpoints = isochronous_endpoints;
-	dword size = isochronous_endpoints * isochronous_size + ((descriptors + DESCRIPTORS_EXTRA) << 5) + endpoints * sizeof(s_endpoint);
-	dword pages = (size + PAGE_OFFSET) >> PAGE_SHIFT;
+	dword size = isochronous_endpoints * isochronous_size + ((descriptors + k_descriptors_extra) << 5) + endpoints * sizeof(s_endpoint);
+	dword pages = (size + k_page_offset) >> PAGE_SHIFT;
 	if (pages << PAGE_SHIFT < size + (pages << 4))
 		pages++;
 	size = pages << PAGE_SHIFT;
@@ -211,7 +213,7 @@ void s_pool_need::allocate_memory()
 	end = memory + bytes;
 	g_host_memory.endpoints = 0;
 	frames = isochronous_descriptors;
-	memory += AREA_SIZE;
+	memory += k_area_size;
 	i = 0;
 	// the isochronous blocks, each with an ordinary endpoint behind it
 	g_host_memory.ring_size = frames;
@@ -280,10 +282,10 @@ void __fastcall ohci_set_registers(s_host *host)
 	host->registers->done_head = 0;
 	// volatile only for the compiler: it keeps the order of these two stores (docs/STEERED.md)
 	volatile s_host *shared = host;
-	shared->largest_packet = FRAME_LARGEST_PACKET;
-	shared->registers->periodic_start = FRAME_PERIODIC_START;
-	host->periodic_limit = FRAME_PERIODIC_LIMIT;
-	host->registers->low_speed_threshold = usb_bus_time(8, ENDPOINT_INTERRUPT, 1);
+	shared->largest_packet = k_frame_largest_packet;
+	shared->registers->periodic_start = k_frame_periodic_start;
+	host->periodic_limit = k_frame_periodic_limit;
+	host->registers->low_speed_threshold = usb_bus_time(8, k_endpoint_interrupt, 1);
 }
 
 // Reads the revision of the controller and does nothing with it.
@@ -303,14 +305,14 @@ void __stdcall ohci_take_over_controller(s_host *host)
 	if (control.interrupt_routing)
 	{
 		dword command = host->registers->command_status;
-		command |= COMMAND_TAKE_OVER;
+		command |= k_command_take_over;
 		host->registers->command_status = command;
-		while (host->registers->control & CONTROL_ROUTED)
+		while (host->registers->control & k_control_routed)
 			;
 	}
-	else if (control.state != STATE_RESET && control.state != STATE_OPERATIONAL)
+	else if (control.state != k_state_reset && control.state != k_state_operational)
 	{
-		control.state = STATE_RESUME;
+		control.state = k_state_resume;
 		host->registers->control = control.value;
 		LARGE_INTEGER delay;
 		delay.QuadPart = -MILLISECONDS(20);

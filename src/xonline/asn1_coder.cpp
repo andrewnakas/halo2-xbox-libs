@@ -8,10 +8,10 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define DECODER_MAGIC 'DCED'                  // the bytes "DECD"
-#define ENCODER_MAGIC 'DCNE'                  // the bytes "ENCD"
-#define BUFFER_STEP   0x80                    // bytes: the least size of a buffer, and the least step of the packed rules
-#define LARGEST_STEP  0x100                   // the most that a buffer grows at once with the tagged rules
+#define k_decoder_magic 'DCED'                  // the bytes "DECD"
+#define k_encoder_magic 'DCNE'                  // the bytes "ENCD"
+#define k_buffer_step   0x80                    // bytes: the least size of a buffer, and the least step of the packed rules
+#define k_largest_step  0x100                   // the most that a buffer grows at once with the tagged rules
 
 typedef long (__stdcall *write_type)(s_encoder *, const void *value);
 typedef long (__stdcall *write_tagged)(s_encoder *, dword tag, const void *value);
@@ -159,7 +159,7 @@ void __stdcall asn1_init_module(s_asn_module *module, dword, dword rules, dword 
 	module->count = count;
 	module->release = release;
 	module->sizes = sizes;
-	if ((rules & RULES_PACKED) || (rules & RULES_TAGGED))
+	if ((rules & k_rules_packed) || (rules & k_rules_tagged))
 	{
 		module->write = write;
 		module->read = read;
@@ -372,16 +372,16 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 		{
 			if (encoder->size - (encoder->bit != 0) - (dword)encoder->at + (dword)old >= bytes)
 				return 1;
-			if (encoder->flags & CODER_SET_BUFFER)
+			if (encoder->flags & k_coder_set_buffer)
 			{
 				asn1_encoder_set_error(encoder, ASN1_ERR_OVERFLOW);
 				return 0;
 			}
 			dword old_size = encoder->size;
-			if (encoder->rules & RULES_PACKED)
-				encoder->size = encoder->size + (bytes > BUFFER_STEP ? bytes : BUFFER_STEP);
+			if (encoder->rules & k_rules_packed)
+				encoder->size = encoder->size + (bytes > k_buffer_step ? bytes : k_buffer_step);
 			else
-				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < LARGEST_STEP ? (bytes > old_size ? bytes : old_size) : LARGEST_STEP);
+				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < k_largest_step ? (bytes > old_size ? bytes : old_size) : k_largest_step);
 			encoder->buffer = grow(encoder->arena, old, old_size, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -392,7 +392,7 @@ long __stdcall asn1_encoder_reserve(s_encoder *encoder, dword bytes)
 		else
 		{
 			dword reserved = encoder->reserved;
-			encoder->size = bytes + reserved > BUFFER_STEP ? bytes + reserved : BUFFER_STEP;
+			encoder->size = bytes + reserved > k_buffer_step ? bytes + reserved : k_buffer_step;
 			encoder->buffer = allocate(encoder->arena, encoder->size);
 			if (encoder->buffer != 0)
 			{
@@ -423,12 +423,12 @@ long __stdcall asn1_decoder_create(s_arena *arena, s_asn_module *module, s_decod
 			memset(decoder, 0, sizeof(*decoder));
 			decoder->error = 0;
 			decoder->arena = arena;
-			decoder->magic = DECODER_MAGIC;
+			decoder->magic = k_decoder_magic;
 			decoder->flags = module->flags;
 			decoder->module = module;
 			if (data != 0)
 			{
-				decoder->flags |= CODER_SET_BUFFER;
+				decoder->flags |= k_coder_set_buffer;
 				decoder->at = data;
 				decoder->buffer = data;
 				decoder->size = size;
@@ -556,12 +556,12 @@ long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encod
 			memset(encoder, 0, sizeof(*encoder));
 			encoder->error = 0;
 			encoder->arena = arena;
-			encoder->magic = ENCODER_MAGIC;
+			encoder->magic = k_encoder_magic;
 			encoder->flags = module->flags;
 			encoder->module = module;
 			if (data != 0 && size != 0)
 			{
-				encoder->flags |= CODER_SET_BUFFER;
+				encoder->flags |= k_coder_set_buffer;
 				encoder->buffer = data;
 				encoder->at = data;
 				encoder->size = size;
@@ -576,11 +576,11 @@ long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encod
 				encoder->parent = encoder;
 				encoder->rules = module->rules;
 			}
-			if (!(encoder->flags & CODER_SET_BUFFER) && parent != 0)
+			if (!(encoder->flags & k_coder_set_buffer) && parent != 0)
 			{
-				if (encoder->rules & RULES_PACKED)
+				if (encoder->rules & k_rules_packed)
 					;
-				else if (encoder->rules & RULES_TAGGED)
+				else if (encoder->rules & k_rules_tagged)
 					;
 				else
 					return ASN1_ERR_RULE;
@@ -608,7 +608,7 @@ long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword f
 	{
 		asn1_decoder_set_error(decoder, 0);
 		*value = 0;
-		if (flags & CODER_SET_BUFFER)
+		if (flags & k_coder_set_buffer)
 		{
 			if (data == 0 || size == 0)
 			{
@@ -621,7 +621,7 @@ long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword f
 			decoder->length = 0;
 			decoder->bit = 0;
 		}
-		else if ((flags & CODER_FROM_START) || !((decoder->flags | flags) & CODER_APPEND))
+		else if ((flags & k_coder_from_start) || !((decoder->flags | flags) & k_coder_append))
 		{
 			decoder->at = decoder->buffer;
 			decoder->length = 0;
@@ -641,7 +641,7 @@ long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword f
 			*value = asn1_decoder_allocate(decoder, bytes);
 			if (*value != 0)
 			{
-				if (decoder->rules & RULES_PACKED)
+				if (decoder->rules & k_rules_packed)
 				{
 					read_type read = (read_type)decoder->module->read[type];
 					if (read == 0)
@@ -654,7 +654,7 @@ long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword f
 					else if (decoder->parent->error >= 0)
 						asn1_decoder_set_error(decoder, ASN1_ERR_CORRUPT);
 				}
-				else if (decoder->rules & RULES_TAGGED)
+				else if (decoder->rules & k_rules_tagged)
 				{
 					read_tagged read = (read_tagged)decoder->module->read[type];
 					if (read == 0)
@@ -741,25 +741,25 @@ long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dw
 	if (encoder != 0)
 	{
 		asn1_encoder_set_error(encoder, 0);
-		if (flags & CODER_SET_BUFFER)
+		if (flags & k_coder_set_buffer)
 		{
-			encoder->flags |= CODER_SET_BUFFER;
+			encoder->flags |= k_coder_set_buffer;
 			encoder->buffer = data;
 			encoder->at = data;
 			encoder->size = size;
 			encoder->length = 0;
 			encoder->bit = 0;
 		}
-		else if ((encoder->flags | flags) & CODER_OWN_BUFFER)
+		else if ((encoder->flags | flags) & k_coder_own_buffer)
 		{
-			encoder->flags &= ~CODER_SET_BUFFER;
+			encoder->flags &= ~k_coder_set_buffer;
 			encoder->buffer = 0;
 			encoder->at = 0;
 			encoder->size = 0;
 			encoder->length = 0;
 			encoder->bit = 0;
 		}
-		else if ((flags & CODER_FROM_START) || !((encoder->flags | flags) & CODER_APPEND))
+		else if ((flags & k_coder_from_start) || !((encoder->flags | flags) & k_coder_append))
 		{
 			encoder->at = encoder->buffer;
 			encoder->length = 0;
@@ -767,7 +767,7 @@ long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dw
 		}
 		if (type < encoder->module->count)
 		{
-			if (encoder->rules & RULES_PACKED)
+			if (encoder->rules & k_rules_packed)
 			{
 				write_type write = (write_type)encoder->module->write[type];
 				if (write == 0)
@@ -777,7 +777,7 @@ long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dw
 				else if (encoder->parent->error >= 0)
 					asn1_encoder_set_error(encoder, ASN1_ERR_CORRUPT);
 			}
-			else if (encoder->rules & RULES_TAGGED)
+			else if (encoder->rules & k_rules_tagged)
 			{
 				write_tagged write = (write_tagged)encoder->module->write[type];
 				if (write == 0)
@@ -791,7 +791,7 @@ long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dw
 				return asn1_encoder_set_error(encoder, ASN1_ERR_RULE);
 			if (encoder->parent->error < 0)
 			{
-				if ((encoder->flags | flags) & CODER_OWN_BUFFER)
+				if ((encoder->flags | flags) & k_coder_own_buffer)
 				{
 					encoder->buffer = 0;
 					encoder->at = 0;

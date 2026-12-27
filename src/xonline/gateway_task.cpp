@@ -6,20 +6,20 @@
 #include "xonline_lib.h"
 
 // s_gateway.state
-#define GATEWAY_OPEN_SOCKET 0
-#define GATEWAY_SEARCH 1                 // waits for an answer to the search
-#define GATEWAY_DESCRIPTION 2            // waits for the description of the gateway
-#define GATEWAY_MAP_PORT 3               // waits for the reply to the request for a port
-#define GATEWAY_OVER 99
+#define k_gateway_open_socket 0
+#define k_gateway_search 1                 // waits for an answer to the search
+#define k_gateway_description 2            // waits for the description of the gateway
+#define k_gateway_map_port 3               // waits for the reply to the request for a port
+#define k_gateway_over 99
 
-#define SEARCH_TRIES 6                   // a second each
-#define PORT_TRIES 5                     // other ports, when the first is taken
-#define GATEWAY_TIMEOUT 5000             // ms, for each state of a request to the gateway
+#define k_search_tries 6                   // a second each
+#define k_port_tries 5                     // other ports, when the first is taken
+#define k_gateway_timeout 5000             // ms, for each state of a request to the gateway
 
 // s_logon_task.router_state
-#define ROUTER_SEARCHING 1
-#define ROUTER_PORT_OPEN 2
-#define ROUTER_FAILED 3
+#define k_router_searching 1
+#define k_router_port_open 2
+#define k_router_failed 3
 
 extern const char *g_online_gateway_ip_headers, *g_online_gateway_ppp_headers;
 
@@ -29,18 +29,18 @@ __forceinline HRESULT ask_for_port(c_client *client, s_gateway *task)
 	char text[0x100];
 	s_request_options options;
 	memset(&options, 0, sizeof(options));
-	options.flags = REQUEST_SOCKET_OPTION | POST_WITHOUT_TYPE | POST_HTTP_1_1 | REQUEST_SIZE_UNKNOWN | REQUEST_SHUT_DOWN_SENDING;
-	options.address.service = NO_SERVICE;
+	options.flags = k_request_socket_option | k_post_without_type | k_post_http_1_1 | k_request_size_unknown | k_request_shut_down_sending;
+	options.address.service = k_no_service;
 	options.address.address = task->address;
 	options.address.port = task->control_port;
 	memset(&task->request, 0, sizeof(task->request));
 	int length = online_print(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\n%s", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->control_port, task->is_ppp != 0 ? g_online_gateway_ppp_headers : g_online_gateway_ip_headers);
-	return client->web_request_init(NO_SERVICE, -1, task->control_path, (byte *)task->buffer, sizeof(task->buffer), text, length, (const byte *)task->body, task->body_size, GATEWAY_TIMEOUT, task->event, &task->request, &options, 0);
+	return client->web_request_init(k_no_service, -1, task->control_path, (byte *)task->buffer, sizeof(task->buffer), text, length, (const byte *)task->body, task->body_size, k_gateway_timeout, task->event, &task->request, &options, 0);
 }
 
 // Run: searches (six times, once a second), reads the description of the gateway, asks for the port. A port that is taken is replaced by
-// another one, five times. Returns 0 while it goes on, then ONLINE_DONE, GATEWAY_NOT_FOUND if nobody answered, GATEWAY_NO_NETWORK if a
-// socket failed, or GATEWAY_BAD_ANSWER for everything else. The result also goes into the state of the router in the logon task.
+// another one, five times. Returns 0 while it goes on, then k_online_done, k_gateway_not_found if nobody answered, k_gateway_no_network if a
+// socket failed, or k_gateway_bad_answer for everything else. The result also goes into the state of the router in the logon task.
 // @retail 0x3c5ef6
 HRESULT c_client::gateway_run(s_gateway *task)
 {
@@ -51,14 +51,14 @@ HRESULT c_client::gateway_run(s_gateway *task)
 	dword status;
 	switch (task->state)
 	{
-	case GATEWAY_OPEN_SOCKET:
+	case k_gateway_open_socket:
 		task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
 		if (task->socket == INVALID_SOCKET)
 		{
-			task->result = GATEWAY_NO_NETWORK;
+			task->result = k_gateway_no_network;
 			break;
 		}
-		setsockopt(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
+		setsockopt(task->socket, SOL_SOCKET, k_socket_option_4001, this, 4);
 		task->data.size = sizeof(task->buffer);
 		task->data.data = (byte *)task->buffer;
 		socket_transfer_init(task->socket, &task->data, 1, 0, task->event, &task->receive);
@@ -70,30 +70,30 @@ HRESULT c_client::gateway_run(s_gateway *task)
 		}
 		if (FAILED(socket_transfer_start(&task->receive, 0)))
 		{
-			task->result = GATEWAY_NO_NETWORK;
+			task->result = k_gateway_no_network;
 			goto done;
 		}
-		task->state = GATEWAY_SEARCH;
+		task->state = k_gateway_search;
 		// goes on with the next state
-	case GATEWAY_SEARCH:
+	case k_gateway_search:
 		result = task_continue(&task->receive);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			task->received = 0;
 			socket_transfer_get_result(&task->receive, &task->received, 0, 0);
 			size = task->received;
-			result = GATEWAY_BAD_ANSWER;
+			result = k_gateway_bad_answer;
 			if (size < sizeof(task->buffer))
 			{
 				task->buffer[size] = 0;
 				result = gateway_read_search_answer(task);
 			}
-			if (result == GATEWAY_BAD_ANSWER)
+			if (result == k_gateway_bad_answer)
 			{
 				// from another device, perhaps: waits for the next answer
 				if (SUCCEEDED(socket_transfer_start(&task->receive, 0)))
 					break;
-				task->result = GATEWAY_NO_NETWORK;
+				task->result = k_gateway_no_network;
 				goto done;
 			}
 			if (FAILED(result))
@@ -110,15 +110,15 @@ HRESULT c_client::gateway_run(s_gateway *task)
 				request->buffer_size = sizeof(task->buffer);
 				task_init(request);
 				request->event = task->event;
-				request->address.service = NO_SERVICE;
+				request->address.service = k_no_service;
 				request->result = 0;
 				request->server_result = 0;
 				request->address.address = task->address;
 				request->address.port = task->description_port;
 				request->method = -1;
 				request->delay = 0;
-				request->flags = REQUEST_SOCKET_OPTION | GET_WITHOUT_HOST | GET_WITHOUT_TYPE | REQUEST_SIZE_UNKNOWN | REQUEST_SHUT_DOWN_SENDING;
-				request->timeout = GATEWAY_TIMEOUT;
+				request->flags = k_request_socket_option | k_get_without_host | k_get_without_type | k_request_size_unknown | k_request_shut_down_sending;
+				request->timeout = k_gateway_timeout;
 				s_download_calls *calls = &request->download;
 				calls->close = 0;
 				calls->notify = 0;
@@ -134,20 +134,20 @@ HRESULT c_client::gateway_run(s_gateway *task)
 				if (FAILED(web_download_get(task->description_path, text, length, 0, position.value, request)))
 				{
 bad:                                   // the later states jump here, too
-					task->result = GATEWAY_BAD_ANSWER;
+					task->result = k_gateway_bad_answer;
 					break;
 				}
 			}
-			task->state = GATEWAY_DESCRIPTION;
+			task->state = k_gateway_description;
 		}
 		else if (FAILED(result))
-			task->result = GATEWAY_NO_NETWORK;
+			task->result = k_gateway_no_network;
 		else if (GetTickCount() >= task->deadline)
 		{
 			task->tries++;
-			if (task->tries >= SEARCH_TRIES)
+			if (task->tries >= k_search_tries)
 			{
-				task->result = GATEWAY_NOT_FOUND;
+				task->result = k_gateway_not_found;
 				break;
 			}
 			result = gateway_send_search(task);
@@ -155,9 +155,9 @@ bad:                                   // the later states jump here, too
 				task->result = result;
 		}
 		break;
-	case GATEWAY_DESCRIPTION:
+	case k_gateway_description:
 		result = task_continue(&task->request);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			result = web_request_get_results(&task->request, 0, 0, (qword *)&done, &total, &status, 0);
 			web_request_shut_down(&task->request);
@@ -168,7 +168,7 @@ bad:                                   // the later states jump here, too
 			if (size >= sizeof(task->buffer))
 				goto bad;
 			task->buffer[size] = 0;
-			if (status != HTTP_OK)
+			if (status != k_http_ok)
 				goto bad;
 			if (FAILED(gateway_read_description(task)))
 				goto bad;
@@ -176,18 +176,18 @@ bad:                                   // the later states jump here, too
 			gateway_write_request(task, task->outer_port);
 			if (FAILED(ask_for_port(this, task)))
 				goto bad;
-			task->state = GATEWAY_MAP_PORT;
+			task->state = k_gateway_map_port;
 		}
 		else if (FAILED(result))
 		{
 			web_request_shut_down(&task->request);
-			task->result = GATEWAY_NO_NETWORK;
+			task->result = k_gateway_no_network;
 			goto done;
 		}
 		break;
-	case GATEWAY_MAP_PORT:
+	case k_gateway_map_port:
 		result = task_continue(&task->request);
-		if (result == ONLINE_DONE || FAILED(result))
+		if (result == k_online_done || FAILED(result))
 		{
 			done.low = 0;
 			web_request_get_results(&task->request, 0, 0, (qword *)&done, &total, &status, 0);
@@ -198,10 +198,10 @@ bad:                                   // the later states jump here, too
 				goto bad;
 			task->buffer[size] = 0;
 			result = gateway_read_reply(task, status);
-			if (result == GATEWAY_PORT_TAKEN)
+			if (result == k_gateway_port_taken)
 			{
 				task->tries++;
-				if (task->tries > PORT_TRIES)
+				if (task->tries > k_port_tries)
 					goto bad;
 				gateway_choose_port(task);
 				gateway_write_request(task, task->outer_port);
@@ -213,8 +213,8 @@ bad:                                   // the later states jump here, too
 				goto bad;
 			else
 			{
-				task->result = ONLINE_DONE;
-				task->state = GATEWAY_OVER;
+				task->result = k_online_done;
+				task->state = k_gateway_over;
 			}
 		}
 		break;
@@ -222,11 +222,11 @@ bad:                                   // the later states jump here, too
 done:
 	if (task->result != 0)
 	{
-		if (task->result == ONLINE_DONE)
-			current->router_state = ROUTER_PORT_OPEN;
+		if (task->result == k_online_done)
+			current->router_state = k_router_port_open;
 		else
-			current->router_state = ROUTER_FAILED;
-		task->state = GATEWAY_OVER;
+			current->router_state = k_router_failed;
+		task->state = k_gateway_over;
 	}
 	return task->result;
 }
@@ -245,7 +245,7 @@ HRESULT c_client::gateway_start(dword address, word port, void *event, s_gateway
 	task->outer_port = port;
 	task->started = GetTickCount();
 	task->result = 0;
-	current->router_state = ROUTER_SEARCHING;
+	current->router_state = k_router_searching;
 	gateway_run(task);
 	return 0;
 }

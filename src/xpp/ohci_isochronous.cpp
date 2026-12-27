@@ -5,28 +5,30 @@
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
+#include "layout_checks.h"
 
 #define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
-#define ADDRESS(x) ((x) & ~LINK_FLAGS)
+#define ADDRESS(x) ((x) & ~k_link_flags)
 
-#define PACKET_NOT_ACCESSED 0xe000      // the bits above the offset of a packet, before the controller has been there
-#define START_AHEAD_MOST 0x400          // so many frames after the next one an endpoint may start at most
-#define FRAMES_AFTER_STOP 2             // after so many frames the controller is surely done with a stopped endpoint
+#define k_packet_not_accessed 0xe000      // the bits above the offset of a packet, before the controller has been there
+#define k_start_ahead_most 0x400          // so many frames after the next one an endpoint may start at most
+#define k_frames_after_stop 2             // after so many frames the controller is surely done with a stopped endpoint
 
 // lets the kernel move the pages of a buffer again: one, or two if it crosses a page
 __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 {
 	MmLockUnlockPhysicalPage(descriptor->buffer, 1);
-	if ((descriptor->buffer ^ descriptor->end) & ~PAGE_OFFSET)
+	if ((descriptor->buffer ^ descriptor->end) & ~k_page_offset)
 		MmLockUnlockPhysicalPage(descriptor->end, 1);
 }
 
 // What the callback of a buffer gets. After the transfer an offset has become the status of its packet: the condition in the high four
 // bits, below it the number of bytes.
 struct s_isochronous_result { dword condition; dword count; word offsets[8]; };
+CHECK_SIZE(s_isochronous_result, 0x18);
 
-// Opens an isochronous endpoint with its ring of descriptors and puts it into `endpoint` of the request. USB_NO_MEMORY if all blocks are
-// in use, USB_NO_BANDWIDTH if the frame would be too full. The endpoint does not run yet.
+// Opens an isochronous endpoint with its ring of descriptors and puts it into `endpoint` of the request. k_usb_no_memory if all blocks are
+// in use, k_usb_no_bandwidth if the frame would be too full. The endpoint does not run yet.
 // @retail 0x40f878
 long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 {
@@ -35,27 +37,27 @@ long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	void *block = ohci_take_isochronous_block();
 	if (block == 0)
-		result = USB_NO_MEMORY;
+		result = k_usb_no_memory;
 	else
 	{
 		memset(block, 0, count * sizeof(s_isochronous_descriptor) + sizeof(s_endpoint));
 		s_endpoint *endpoint = (s_endpoint *)((s_isochronous_descriptor *)block + count);
 		endpoint->descriptors = (s_isochronous_descriptor *)block;
 		endpoint->address = PHYSICAL(endpoint);
-		endpoint->type = ENDPOINT_ISOCHRONOUS;
+		endpoint->type = k_endpoint_isochronous;
 		endpoint->interval = 1;
-		endpoint->bandwidth = usb_bus_time(request->open_isochronous.packet_size, ENDPOINT_ISOCHRONOUS, 0);
+		endpoint->bandwidth = usb_bus_time(request->open_isochronous.packet_size, k_endpoint_isochronous, 0);
 		endpoint->limit = (byte)count;
-		endpoint->flags = request->open_isochronous.repeat & ENDPOINT_REPEATS;
+		endpoint->flags = request->open_isochronous.repeat & k_endpoint_repeats;
 		endpoint->control.address = request->open_isochronous.address;
 		endpoint->control.number = request->open_isochronous.number;
-		endpoint->control.direction = request->open_isochronous.number & ENDPOINT_IN ? DIRECTION_IN : DIRECTION_OUT;
+		endpoint->control.direction = request->open_isochronous.number & k_endpoint_in ? k_direction_in : k_direction_out;
 		endpoint->control.low_speed = 0;
 		endpoint->control.skip = 1;
 		endpoint->control.isochronous = 1;
 		endpoint->control.packet_size = request->open_isochronous.packet_size;
 		endpoint->tail = PHYSICAL(endpoint->descriptors);
-		endpoint->head = ADDRESS(endpoint->tail) | endpoint->head & LINK_FLAGS;
+		endpoint->head = ADDRESS(endpoint->tail) | endpoint->head & k_link_flags;
 		byte i;
 		for (i = 0; i < count; i++)
 		{
@@ -85,7 +87,7 @@ long __fastcall ohci_open_isochronous(s_host *host, s_request *request)
 	return result;
 }
 
-// Closes an isochronous endpoint. Always returns USB_PENDING: at the end of the frame ohci_free_isochronous does the rest. The callbacks of
+// Closes an isochronous endpoint. Always returns k_usb_pending: at the end of the frame ohci_free_isochronous does the rest. The callbacks of
 // buffers that are still attached are not called.
 // @retail 0x40fa25
 long __fastcall ohci_close_isochronous(s_host *host, s_request *request)
@@ -97,7 +99,7 @@ long __fastcall ohci_close_isochronous(s_host *host, s_request *request)
 	request->close.link = host->closed;
 	host->closed = request;
 	KfLowerIrql(irql);
-	return USB_PENDING;
+	return k_usb_pending;
 }
 
 // The controller has left an isochronous endpoint that is to be closed: unlocks the buffers that are left, frees the block and finishes the
@@ -123,7 +125,7 @@ void __fastcall ohci_free_isochronous(s_host *, s_request *request)
 }
 
 // Puts a buffer with 1 to 8 packets into the ring; the number is not checked. If the endpoint runs, the buffer gets the frames behind the
-// buffers before it, or the next frames if there are none. This request is over at once, with USB_RING_FULL if there is no place; when the
+// buffers before it, or the next frames if there are none. This request is over at once, with k_usb_ring_full if there is no place; when the
 // controller is through with the buffer, the function in the buffer record is called.
 // @retail 0x40faf2
 long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
@@ -132,7 +134,7 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (endpoint->limit == endpoint->attached)
-		result = USB_RING_FULL;
+		result = k_usb_ring_full;
 	else
 	{
 		s_isochronous_descriptor *descriptor = &endpoint->descriptors[endpoint->current];
@@ -143,20 +145,20 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 		descriptor->endpoint = endpoint;
 		descriptor->control.delay = request->attach.delay;
 		descriptor->control.count = buffer->count - 1;
-		dword offset = (dword)buffer->data & PAGE_OFFSET;
+		dword offset = (dword)buffer->data & k_page_offset;
 		dword start = offset;
 		for (dword i = 0; i < buffer->count; i++)
 		{
-			descriptor->offsets[i] = (word)offset | PACKET_NOT_ACCESSED;
+			descriptor->offsets[i] = (word)offset | k_packet_not_accessed;
 			offset += buffer->lengths[i];
 		}
 		dword length = offset - start;
 		MmLockUnlockBufferPages(buffer->data, length, 0);
 		descriptor->buffer = MmGetPhysicalAddress(buffer->data);
 		descriptor->end = MmGetPhysicalAddress(buffer->data + length - 1);
-		if (endpoint->flags & ENDPOINT_REPEATS)
+		if (endpoint->flags & k_endpoint_repeats)
 			memcpy(descriptor->saved, descriptor->offsets, sizeof(descriptor->saved));
-		if (endpoint->flags & ENDPOINT_RUNS)
+		if (endpoint->flags & k_endpoint_runs)
 		{
 			dword frame = ohci_current_frame(host) + 1;
 			if ((long)(endpoint->next_frame - frame) > 0)
@@ -175,7 +177,7 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 }
 
 // Starts an isochronous endpoint at a given frame, or at the next one if `at_once` is set. The attached buffers get their frames one after
-// the other. Fails with USB_ALREADY_RUNNING, with USB_RING_NOT_FULL if a ring that repeats has free places, and with USB_BAD_FRAME if the
+// the other. Fails with k_usb_already_running, with k_usb_ring_not_full if a ring that repeats has free places, and with k_usb_bad_frame if the
 // given frame is over or too far away. Shortly after a stop this may wait for a millisecond, so not every caller may use it then.
 // @retail 0x40fc59
 long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
@@ -183,16 +185,16 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (endpoint->flags & ENDPOINT_RUNS)
+	if (endpoint->flags & k_endpoint_runs)
 	{
-		result = USB_ALREADY_RUNNING;
+		result = k_usb_already_running;
 		goto done;
 	}
 	dword frame;
 	frame = ohci_current_frame(host);
-	if (endpoint->flags & ENDPOINT_STOPPED)
+	if (endpoint->flags & k_endpoint_stopped)
 	{
-		endpoint->flags &= ~ENDPOINT_STOPPED;
+		endpoint->flags &= ~k_endpoint_stopped;
 		if (endpoint->frame == frame)
 		{
 			KfLowerIrql(irql);
@@ -203,9 +205,9 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 		}
 		frame = ohci_current_frame(host);
 	}
-	if (endpoint->flags & ENDPOINT_REPEATS && endpoint->limit != endpoint->attached)
+	if (endpoint->flags & k_endpoint_repeats && endpoint->limit != endpoint->attached)
 	{
-		result = USB_RING_NOT_FULL;
+		result = k_usb_ring_not_full;
 		goto done;
 	}
 	dword start;
@@ -213,9 +215,9 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 	if (!(request->start.at_once & 1))
 	{
 		long ahead = request->start.frame - start;
-		if (ahead < 0 || ahead > START_AHEAD_MOST)
+		if (ahead < 0 || ahead > k_start_ahead_most)
 		{
-			result = USB_BAD_FRAME;
+			result = k_usb_bad_frame;
 			goto done;
 		}
 		start = request->start.frame;
@@ -230,7 +232,7 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 	}
 	while (index != endpoint->current);
 	endpoint->control.skip = 0;
-	endpoint->flags |= ENDPOINT_RUNS;
+	endpoint->flags |= k_endpoint_runs;
 	endpoint->next_frame = start;
 done:
 	KfLowerIrql(irql);
@@ -240,21 +242,21 @@ done:
 }
 
 // Lets the controller skip an isochronous endpoint. The attached buffers stay in the ring, and their callbacks are not called; after a new
-// start they get new frames. USB_NOT_RUNNING if the endpoint is stopped already.
+// start they get new frames. k_usb_not_running if the endpoint is stopped already.
 // @retail 0x40fd78
 long __fastcall ohci_stop_isochronous(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (endpoint->flags & ENDPOINT_RUNS)
+	if (endpoint->flags & k_endpoint_runs)
 	{
 		endpoint->control.skip = 1;
-		endpoint->frame = ohci_current_frame(host) + FRAMES_AFTER_STOP;
-		endpoint->flags = endpoint->flags & ~ENDPOINT_RUNS | ENDPOINT_STOPPED;
+		endpoint->frame = ohci_current_frame(host) + k_frames_after_stop;
+		endpoint->flags = endpoint->flags & ~k_endpoint_runs | k_endpoint_stopped;
 	}
 	else
-		result = USB_NOT_RUNNING;
+		result = k_usb_not_running;
 	KfLowerIrql(irql);
 	request->status = result;
 	usb_finish_request(request);
@@ -278,7 +280,7 @@ void __fastcall ohci_isochronous_done(s_host *host, s_isochronous_descriptor *de
 	byte link;
 	dword address = PHYSICAL(descriptor);
 	endpoint->descriptors[descriptor->previous].next = address;
-	if (endpoint->flags & ENDPOINT_REPEATS)
+	if (endpoint->flags & k_endpoint_repeats)
 	{
 		dword frame = ohci_current_frame(host) + 1;
 		if ((long)(endpoint->next_frame - frame) >= 0)

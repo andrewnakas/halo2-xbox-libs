@@ -2,15 +2,17 @@
 // inside the heap (its pages were overwritten) into a dead heap and a report.
 // @flags /O2 /GX
 #include "other_lib.h"
+#include "layout_checks.h"
 
 extern "C" int __cdecl atexit(void (__cdecl *function)());
 // @symbol _atexit 0x320fb4
 
-#define ALIVE 0xdeadbeef
+#define k_alive 0xdeadbeef
 #define GUARDED __try {
 #define END_GUARDED } __except (1) { state = 0; report_exception_72c70("(unknown exception type)"); }
 
 struct s_cache_size { long allocation_size; long cache_size; long chunk_size; long page_size; };
+CHECK_SIZE(s_cache_size, 0x10);
 
 // @symbol ??0c_front_end@@QAE@PBUs_cache_size@@0JJJJPBJPAUc_area_source@@_N3JJ3@Z 0x32a850
 // the bit that says that the shared lock was made
@@ -54,11 +56,12 @@ struct c_front_end                      // 0x34 bytes
 	virtual void report_exception_72c70(const char *message);
 	virtual void *new_special_32a460(long size);
 };
+CHECK_SIZE(c_front_end, 0x34);
 
 bool c_front_end::delete_allocation_329e40(void *address, long size)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			return heap->delete_allocation_32ca20(address, size) ? true : false;
 	END_GUARDED
 	return false;
@@ -67,7 +70,7 @@ bool c_front_end::delete_allocation_329e40(void *address, long size)
 void c_front_end::delete_all_329ef0(bool recycle)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			heap->delete_all_32cab0(recycle);
 	END_GUARDED
 }
@@ -75,7 +78,7 @@ void c_front_end::delete_all_329ef0(bool recycle)
 bool c_front_end::find_details_329f70(void *address, long *size)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			return heap->find_details_32be10(address, 0, size) ? true : false;
 	END_GUARDED
 	return false;
@@ -84,7 +87,7 @@ bool c_front_end::find_details_329f70(void *address, long *size)
 bool c_front_end::known_32a020(void *address)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			return heap->known_32beb0(address) ? true : false;
 	END_GUARDED
 	return false;
@@ -93,7 +96,7 @@ bool c_front_end::known_32a020(void *address)
 void c_front_end::lock_all_32a0c0()
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			heap->lock_all_32bf00();
 	END_GUARDED
 }
@@ -101,7 +104,7 @@ void c_front_end::lock_all_32a0c0()
 bool c_front_end::multiple_delete_32a140(long count, void **addresses, long size)
 {
 	GUARDED
-		if (count > 0 && addresses != 0 && state == ALIVE)
+		if (count > 0 && addresses != 0 && state == k_alive)
 			return heap->multiple_delete_32c020(count, addresses, size) ? true : false;
 	END_GUARDED
 	return false;
@@ -110,7 +113,7 @@ bool c_front_end::multiple_delete_32a140(long count, void **addresses, long size
 bool c_front_end::multiple_new_32a1f0(long *actual, void **addresses, long requested, long size, long *space, bool zero)
 {
 	GUARDED
-		if (addresses != 0 && state == ALIVE && requested > 0 && size >= 0)
+		if (addresses != 0 && state == k_alive && requested > 0 && size >= 0)
 			return heap->multiple_new_32cb20(actual, addresses, requested, size > 0 ? size : 1, space, zero) ? true : false;
 	END_GUARDED
 	return false;
@@ -119,7 +122,7 @@ bool c_front_end::multiple_new_32a1f0(long *actual, void **addresses, long reque
 void *c_front_end::new_allocation_32a2c0(long size, long *space, bool zero)
 {
 	GUARDED
-		if (state == ALIVE && size >= 0)
+		if (state == k_alive && size >= 0)
 			return heap->new_allocation_32c110(size > 0 ? size : 1, space, zero);
 	END_GUARDED
 	return 0;
@@ -130,7 +133,7 @@ void *c_front_end::resize_32a370(void *address, long new_size, long move, long *
 	GUARDED
 		if (address != 0)
 		{
-			if (state == ALIVE && new_size >= 0)
+			if (state == k_alive && new_size >= 0)
 				return heap->resize_32cc40(address, new_size > 0 ? new_size : 1, move, space, keep, zero);
 		}
 		else
@@ -142,7 +145,7 @@ void *c_front_end::resize_32a370(void *address, long new_size, long move, long *
 void *c_front_end::new_special_32a460(long size)
 {
 	GUARDED
-		if (state == ALIVE && size > 0)
+		if (state == k_alive && size > 0)
 			return heap->new_special(size);
 	END_GUARDED
 	return 0;
@@ -151,7 +154,7 @@ void *c_front_end::new_special_32a460(long size)
 bool c_front_end::truncate_32a510(long maximum_free_space)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			return heap->truncate_32c180(maximum_free_space) ? true : false;
 	END_GUARDED
 	return false;
@@ -160,7 +163,7 @@ bool c_front_end::truncate_32a510(long maximum_free_space)
 void c_front_end::unlock_all_32a5b0()
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			heap->unlock_all_32c1e0(false);
 	END_GUARDED
 }
@@ -168,7 +171,7 @@ void c_front_end::unlock_all_32a5b0()
 bool c_front_end::verify_32a630(void *address, long *size)
 {
 	GUARDED
-		if (state == ALIVE)
+		if (state == k_alive)
 			return address == 0 || heap->verify_32c300(address, size);
 	END_GUARDED
 	return false;
@@ -178,7 +181,7 @@ bool c_front_end::walk_32a6f0(bool *active, void **address, long *size)
 {
 	GUARDED
 		bool found;
-		if (state == ALIVE && heap->walk_32c380(&found, address, size))
+		if (state == k_alive && heap->walk_32c380(&found, address, size))
 		{
 			*active = found ? 1 : 0;
 			return true;
@@ -189,8 +192,8 @@ bool c_front_end::walk_32a6f0(bool *active, void **address, long *size)
 
 // ---- everything of the heaps that belong to nobody else
 
-static byte data_480ef8[sizeof(c_find)];        // the table that all heaps share
-static long data_480f78;                        // heaps that use it
+static byte g_480ef8[sizeof(c_find)];        // the table that all heaps share
+static long g_480f78;                        // heaps that use it
 extern c_spinlock g_heap_table_lock;
 
 // the entries of a list that ends with a zero
@@ -222,7 +225,7 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 	single_image = single;
 	cache_count = small_count + large_count;
 	size = cache_count * (sizeof(c_cache) + sizeof(c_cache *)) + sizeof(c_thread_safe) + sizeof(c_find) + sizeof(c_new_pages) + sizeof(c_heap);
-	state = ALIVE;
+	state = k_alive;
 
 	if (c_sizes::is_power_of_two_32ee00(mask + 1) && small_count >= 1 && large_count >= 3 && small_stride > 0
 		&& c_sizes::is_power_of_two_32ee00(small_stride) && large_stride >= small_stride && c_sizes::is_power_of_two_32ee00(large_stride))
@@ -259,14 +262,14 @@ c_front_end::c_front_end(const s_cache_size *small_sizes, const s_cache_size *la
 			if (single_image)
 			{
 				g_heap_table_lock.claim();
-				if (data_480f78++ == 0)
+				if (g_480f78++ == 0)
 				{
 					static c_thread_safe g_heap_table_guard(true);
-					public_find = (c_find *)data_480ef8;
+					public_find = (c_find *)g_480ef8;
 					new (public_find) c_find(hash_size, lookaside_size, 0, true, true, source, &g_heap_table_guard);
 				}
 				else
-					public_find = (c_find *)data_480ef8;
+					public_find = (c_find *)g_480ef8;
 				g_heap_table_lock.release();
 			}
 
@@ -289,14 +292,14 @@ c_front_end::~c_front_end()
 {
 	__try
 	{
-		if (state == ALIVE && cache_count > 0 && size > 0)
+		if (state == k_alive && cache_count > 0 && size > 0)
 		{
 			heap->~c_heap();
 			new_pages->~c_new_pages();
 			if (single_image)
 			{
 				g_heap_table_lock.claim();
-				if (--data_480f78 == 0)
+				if (--g_480f78 == 0)
 					public_find->~c_find();
 				g_heap_table_lock.release();
 			}

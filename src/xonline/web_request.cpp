@@ -6,31 +6,31 @@
 // web_request_free. What both kinds of requests share stands in web_request_frame.cpp and web_request_head.cpp.
 //
 // The body comes block by block, from memory or from a file. s_upload_calls says from where: `notify` asks for the next block, and the
-// task `block` runs until it is there. A step that fails puts the error into request->result, and the state goes to REQUEST_STATE_END.
+// task `block` runs until it is there. A step that fails puts the error into request->result, and the state goes to k_request_state_end.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 // s_request.state of the usual request
-#define REQUEST_STATE_WAIT_BEFORE 0
-#define REQUEST_STATE_WAIT_DELAY 1
-#define REQUEST_STATE_CONNECT 2
-#define REQUEST_STATE_BLOCK 3                // waits for the next block of the body
-#define REQUEST_STATE_SEND 4
-#define REQUEST_STATE_RECEIVE 5
-#define REQUEST_STATE_RECEIVE_PART 6         // the same with REQUEST_BY_PARTS
-#define REQUEST_STATE_PART_FULL 7            // until the caller has read the part
-#define REQUEST_STATE_WAIT_AFTER 8
-#define REQUEST_STATE_END 9
-#define REQUEST_STATE_DONE 10
+#define k_request_state_wait_before 0
+#define k_request_state_wait_delay 1
+#define k_request_state_connect 2
+#define k_request_state_block 3                // waits for the next block of the body
+#define k_request_state_send 4
+#define k_request_state_receive 5
+#define k_request_state_receive_part 6         // the same with k_request_by_parts
+#define k_request_state_part_full 7            // until the caller has read the part
+#define k_request_state_wait_after 8
+#define k_request_state_end 9
+#define k_request_state_done 10
 
 // s_request.wait.state
-#define PART_COMES 0                         // the next part of the body is on its way
-#define PART_READY 1
+#define k_part_comes 0                         // the next part of the body is on its way
+#define k_part_ready 1
 
-#define REQUEST_TAG 0x2022                   // tag of the memory block
+#define k_request_tag 0x2022                   // tag of the memory block
 #define WHOLE_DWORDS(size) (((size) + 3) & ~3)   // rounded up: a file is read to such an address
 
-extern const request_step g_online_request_steps[REQUEST_STATE_DONE];
+extern const request_step g_online_request_steps[k_request_state_done];
 
 // Step 1, for both kinds of requests (the numbers of the states are the same so far): waits the time that the limits demand, then
 // connects. If that cannot begin the error is only returned, and the state goes on as in the original.
@@ -41,7 +41,7 @@ HRESULT c_client::web_request_wait_delay(s_web_request *request)
 	{
 		request->delay = 0;
 		HRESULT result = web_request_connect(request);
-		request->state = DOWNLOAD_CONNECT;
+		request->state = k_download_connect;
 		return result;
 	}
 	return 0;
@@ -51,11 +51,11 @@ HRESULT c_client::web_request_wait_delay(s_web_request *request)
 // @retail 0x3b9187
 void c_client::web_request_forget_call(s_web_request *request)
 {
-	web_request_end_call(request->address.service, request->method, request->number, request, request->state > DOWNLOAD_WAIT_DELAY);
+	web_request_end_call(request->address.service, request->method, request->number, request, request->state > k_download_wait_delay);
 }
 
 // Step 0: runs the task that has to end before the request, then connects, at once or after the delay. If the task says
-// REQUEST_NOT_NEEDED, there is no request, and the task for the end comes next.
+// k_request_not_needed, there is no request, and the task for the end comes next.
 // @retail 0x3b987b
 HRESULT c_client::web_request_wait_before(s_request *request)
 {
@@ -64,38 +64,38 @@ HRESULT c_client::web_request_wait_before(s_request *request)
 		return 0;
 	if (FAILED(result))
 		goto failed;
-	if (result == REQUEST_NOT_NEEDED)
+	if (result == k_request_not_needed)
 	{
 		result = 0;
 		if (request->stream.after != 0)
 		{
 			if (request->stream.notify != 0)
 			{
-				result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+				result = (this->*request->stream.notify)(k_notify_after, request, request->stream.after);
 				if (FAILED(result))
 					goto failed;
 				result = 0;
 			}
-			request->state = REQUEST_STATE_WAIT_AFTER;
+			request->state = k_request_state_wait_after;
 			goto done;
 		}
-		request->state = REQUEST_STATE_END;
+		request->state = k_request_state_end;
 		goto done;
 	}
 	if (request->delay != 0)
 	{
 		network_set_timer(&request->timer, request->event, request->delay);
-		request->state = REQUEST_STATE_WAIT_DELAY;
+		request->state = k_request_state_wait_delay;
 		return 0;
 	}
 	result = web_request_connect(request);
 	if (FAILED(result))
 		goto failed;
-	request->state = REQUEST_STATE_CONNECT;
+	request->state = k_request_state_connect;
 	return 0;
 failed:
 	request->result = result;
-	request->state = REQUEST_STATE_END;
+	request->state = k_request_state_end;
 done:
 	return result;
 }
@@ -109,7 +109,7 @@ HRESULT c_client::web_request_connected(s_request *request)
 		return 0;
 	if (FAILED(result))
 		goto failed;
-	request->flags |= REQUEST_HEAD_UNSENT;
+	request->flags |= k_request_head_unsent;
 	request->done = 0;
 	request->sent = 0;
 	request->used = 0;
@@ -117,15 +117,15 @@ HRESULT c_client::web_request_connected(s_request *request)
 	s_upload_calls *calls = &request->stream;
 	if (calls->notify != 0)
 	{
-		result = (this->*calls->notify)(NOTIFY_BLOCK, request, calls->block);
+		result = (this->*calls->notify)(k_notify_block, request, calls->block);
 		if (FAILED(result))
 			goto failed;
 	}
-	request->state = REQUEST_STATE_BLOCK;
+	request->state = k_request_state_block;
 	return 0;
 failed:
 	request->result = result;
-	request->state = REQUEST_STATE_END;
+	request->state = k_request_state_end;
 	return result;
 }
 
@@ -136,7 +136,7 @@ HRESULT c_client::web_request_wait_after(s_request *request)
 	HRESULT result = task_continue(request->stream.after);
 	if (result != 0)
 	{
-		request->state = REQUEST_STATE_END;
+		request->state = k_request_state_end;
 		if (FAILED(result))
 		{
 			request->result = result;
@@ -151,22 +151,22 @@ HRESULT c_client::web_request_wait_after(s_request *request)
 HRESULT c_client::web_request_close(s_request *request)
 {
 	web_request_shut_down(request);
-	request->state = REQUEST_STATE_DONE;
+	request->state = k_request_state_done;
 	return request->result;
 }
 
 // Run of a request: does the step for its state. Returns 0 until all is done, then the result of the request; in between also
-// REQUEST_PART_READY, when the caller has to take a part of the answer.
+// k_request_part_ready, when the caller has to take a part of the answer.
 // @retail 0x3b99cd
 HRESULT c_client::web_request_run(s_request *request)
 {
-	return web_request_run_steps(request, g_online_request_steps, REQUEST_STATE_DONE);
+	return web_request_run_steps(request, g_online_request_steps, k_request_state_done);
 }
 
 // Starts a request that is filled in already: writes the head and a first part of the body into the buffer, and begins with the first
 // step that is needed. `body` may be 0; it comes in front of the request->size bytes that the callbacks bring. An address without a
 // service means that the task before writes the request (E_INVALIDARG if there is none). After an error the request is shut down but
-// not freed; for E_BUFFER_TOO_SMALL request->data.size says how much is needed.
+// not freed; for k_e_buffer_too_small request->data.size says how much is needed.
 // @retail 0x3b99e0
 HRESULT c_client::web_request_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request)
 {
@@ -179,29 +179,29 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 	if (FAILED(result))
 		goto failed;
 	SetEvent(request->event);
-	request->flags &= ~REQUEST_IS_DOWNLOAD;
+	request->flags &= ~k_request_is_download;
 	s_upload_calls *calls = &request->stream;
 	if (calls->before != 0)
 	{
 		if (calls->notify != 0)
 		{
-			result = (this->*calls->notify)(NOTIFY_BEFORE, request, calls->before);
+			result = (this->*calls->notify)(k_notify_before, request, calls->before);
 			if (FAILED(result))
 				goto failed;
 		}
-		request->state = REQUEST_STATE_WAIT_BEFORE;
+		request->state = k_request_state_wait_before;
 	}
 	else if (request->delay != 0)
 	{
 		network_set_timer(&request->timer, request->event, request->delay);
-		request->state = REQUEST_STATE_WAIT_DELAY;
+		request->state = k_request_state_wait_delay;
 	}
 	else
 	{
 		result = web_request_connect(request);
 		if (FAILED(result))
 			goto failed;
-		request->state = REQUEST_STATE_CONNECT;
+		request->state = k_request_state_connect;
 	}
 	length = request->size;
 	request->data.size = request->buffer_size;
@@ -220,7 +220,7 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 		request->data.size = offset + size;
 		if (request->data.size > request->buffer_size)
 		{
-			result = E_BUFFER_TOO_SMALL;
+			result = k_e_buffer_too_small;
 			goto failed;
 		}
 		memmove(request->buffer + offset, body, size);
@@ -252,7 +252,7 @@ HRESULT c_client::web_request_no_callback(s_request *request)
 // @retail 0x3b9b80
 HRESULT c_client::web_request_copy_block(long what, s_request *request, s_task *)
 {
-	if (what == NOTIFY_BLOCK)
+	if (what == k_notify_block)
 	{
 		dword size = request->buffer_size - request->data.size;
 		byte *to = request->data.data + request->data.size;
@@ -263,7 +263,7 @@ HRESULT c_client::web_request_copy_block(long what, s_request *request, s_task *
 		memcpy(to, from, size);
 		request->used += size;
 		request->data.size += size;
-		request->wait.state = PART_COMES;
+		request->wait.state = k_part_comes;
 	}
 	return 0;
 }
@@ -272,7 +272,7 @@ HRESULT c_client::web_request_copy_block(long what, s_request *request, s_task *
 // @retail 0x3b9be5
 HRESULT c_client::web_request_block_ready(s_task *)
 {
-	return ONLINE_DONE;
+	return k_online_done;
 }
 
 // Waits for the part of the file that is being read. It was read to a whole number of dwords; moves it down to the end of what is in the
@@ -301,38 +301,38 @@ HRESULT c_client::web_request_file_read(s_request *request)
 		request->data.size += size;
 		request->data.data = request->buffer;
 	}
-	request->wait.state = PART_READY;
+	request->wait.state = k_part_ready;
 	return 0;
 }
 
-// Run of the task for a block that comes from a file: 0 until it is read, then ONLINE_DONE or the error.
+// Run of the task for a block that comes from a file: 0 until it is read, then k_online_done or the error.
 // @retail 0x3b9c7e
 HRESULT c_client::web_request_file_run(s_task *wait)
 {
 	HRESULT result = 0;
 	s_request *request = (s_request *)((byte *)wait - (dword)&((s_request *)0)->wait);   // the request that has this task
-	if (request->wait.state == PART_COMES)
+	if (request->wait.state == k_part_comes)
 		result = web_request_file_read(request);
 	else
 	{
-		request->wait.state = PART_READY;
+		request->wait.state = k_part_ready;
 		request->result = E_FAIL;
 	}
-	if (request->wait.state == PART_READY)
+	if (request->wait.state == k_part_ready)
 	{
 		result = request->result;
 		if (SUCCEEDED(result))
-			result = ONLINE_DONE;
+			result = k_online_done;
 	}
 	return result;
 }
 
-// How much of the body is sent, in bytes and percent; each of the three may be left out. ONLINE_NOT_STARTED without the client, else 0.
+// How much of the body is sent, in bytes and percent; each of the three may be left out. k_online_not_started without the client, else 0.
 // @retail 0x3b9cc5
 HRESULT c_client::web_request_get_progress(s_request *request, dword *percent, qword *sent, qword *size)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	if (sent != 0)
 		*sent = request->sent;
 	if (size != 0)
@@ -353,12 +353,12 @@ HRESULT c_client::web_request_get_progress(s_request *request, dword *percent, q
 
 // The answer of a request with its status, sizes in bytes and date; each may be left out. `size` is what is in the buffer now, `done`
 // what has come so far, `total` the size of the whole content. If the answer comes in parts the buffer is free for the next one after
-// this. Returns the result of the request, or ONLINE_NOT_STARTED without the client.
+// this. Returns the result of the request, or k_online_not_started without the client.
 // @retail 0x3b9d63
 HRESULT c_client::web_request_get_results(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, qword *date)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	task_no_op((long)request);      // does nothing, as in the original
 	if (data != 0)
 		*data = request->buffer;
@@ -372,7 +372,7 @@ HRESULT c_client::web_request_get_results(s_request *request, byte **data, dword
 		*status = request->status;
 	if (date != 0)
 		*date = request->date_value;
-	request->flags &= ~REQUEST_PART_FULL;
+	request->flags &= ~k_request_part_full;
 	return request->result;
 }
 
@@ -391,11 +391,11 @@ HRESULT c_client::web_request_send_block(s_request *request)
 	if (FAILED(result))
 	{
 		request->result = result;
-		request->state = REQUEST_STATE_END;
+		request->state = k_request_state_end;
 		return result;
 	}
-	request->flags |= REQUEST_EVENT_COMES;
-	request->state = REQUEST_STATE_SEND;
+	request->flags |= k_request_event_comes;
+	request->state = k_request_state_send;
 	return 0;
 }
 
@@ -414,11 +414,11 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 	if (FAILED(result))
 		goto failed;
 	sent = size;
-	if (request->flags & REQUEST_HEAD_UNSENT)
+	if (request->flags & k_request_head_unsent)
 	{
 		sent -= request->head;
 		request->head = 0;
-		request->flags &= ~REQUEST_HEAD_UNSENT;
+		request->flags &= ~k_request_head_unsent;
 	}
 	request->sent += sent;
 	result = (this->*request->stream.more)(request);
@@ -426,23 +426,23 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 		goto failed;
 	if (result == 0)
 	{
-		if ((request->flags & REQUEST_SHUT_DOWN_SENDING) || !request->address.address_first)
-			shutdown(request->connection.socket, SHUT_DOWN_SENDING);
+		if ((request->flags & k_request_shut_down_sending) || !request->address.address_first)
+			shutdown(request->connection.socket, k_shut_down_sending);
 		request->data.data = request->buffer;
 		request->data.size = request->buffer_size;
 		socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
 		result = socket_transfer_start(&request->connection, 0);
 		if (FAILED(result))
 			goto failed;
-		request->flags |= REQUEST_EVENT_COMES;
+		request->flags |= k_request_event_comes;
 		request->done = 0;
-		if (request->flags & REQUEST_SIZE_UNKNOWN)
+		if (request->flags & k_request_size_unknown)
 			request->total = request->buffer_size;
 		else
 			request->total = 0;
 		request->used = 0;
-		request->head = HEAD_READING;
-		request->state = request->flags & REQUEST_BY_PARTS ? REQUEST_STATE_RECEIVE_PART : REQUEST_STATE_RECEIVE;
+		request->head = k_head_reading;
+		request->state = request->flags & k_request_by_parts ? k_request_state_receive_part : k_request_state_receive;
 	}
 	else if (size < request->data.size)
 	{
@@ -452,7 +452,7 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 		result = socket_transfer_start(&request->connection, 1);
 		if (FAILED(result))
 			goto failed;
-		request->flags |= REQUEST_EVENT_COMES;
+		request->flags |= k_request_event_comes;
 	}
 	else
 	{
@@ -461,21 +461,21 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 		s_upload_calls *calls = &request->stream;
 		if (calls->notify != 0)
 		{
-			result = (this->*calls->notify)(NOTIFY_BLOCK, request, calls->block);
+			result = (this->*calls->notify)(k_notify_block, request, calls->block);
 			if (FAILED(result))
 				goto failed;
 		}
-		request->state = REQUEST_STATE_BLOCK;
+		request->state = k_request_state_block;
 	}
 	return 0;
 failed:
 	request->result = result;
-	request->state = REQUEST_STATE_END;
+	request->state = k_request_state_end;
 	return result;
 }
 
 // Step 5: receives until the answer is complete or the buffer is full. A full buffer is no error: the caller sees that `done` is less
-// than `total`. A connection that ends early is one (E_CONNECTION_RESET), unless the size is not known.
+// than `total`. A connection that ends early is one (k_e_connection_reset), unless the size is not known.
 // @retail 0x3ba024
 HRESULT c_client::web_request_received(s_request *request)
 {
@@ -501,33 +501,33 @@ HRESULT c_client::web_request_received(s_request *request)
 				goto failed;
 			request->done += request->used;
 		}
-		else if (!(request->head & HEAD_OPEN))
+		else if (!(request->head & k_head_open))
 		{
 			request->done += size;
 			request->used += size;
 		}
 	}
-	else if (request->flags & REQUEST_SIZE_UNKNOWN)
+	else if (request->flags & k_request_size_unknown)
 		request->total = request->done;
 	else
-		result = E_CONNECTION_RESET;
+		result = k_e_connection_reset;
 	if (FAILED(result))
 		goto failed;
-	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
+	if (!(request->head & k_head_open) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
-		shutdown(request->connection.socket, SHUT_DOWN_BOTH);
+		shutdown(request->connection.socket, k_shut_down_both);
 		if (request->stream.after != 0)
 		{
 			if (request->stream.notify != 0)
 			{
-				result = (this->*request->stream.notify)(NOTIFY_AFTER, request, request->stream.after);
+				result = (this->*request->stream.notify)(k_notify_after, request, request->stream.after);
 				if (FAILED(result))
 					goto failed;
 			}
-			request->state = REQUEST_STATE_WAIT_AFTER;
+			request->state = k_request_state_wait_after;
 		}
 		else
-			request->state = REQUEST_STATE_END;
+			request->state = k_request_state_end;
 	}
 	else
 	{
@@ -537,16 +537,16 @@ HRESULT c_client::web_request_received(s_request *request)
 		result = socket_transfer_start(&request->connection, 0);
 		if (FAILED(result))
 			goto failed;
-		request->flags |= REQUEST_EVENT_COMES;
+		request->flags |= k_request_event_comes;
 	}
 	return 0;
 failed:
 	request->result = result;
-	request->state = REQUEST_STATE_END;
+	request->state = k_request_state_end;
 	return result;
 }
 
-// Step 6: the same for an answer that comes in parts. When the buffer is full, or all is there, it returns REQUEST_PART_READY: the caller
+// Step 6: the same for an answer that comes in parts. When the buffer is full, or all is there, it returns k_request_part_ready: the caller
 // has to take the part with web_request_get_results.
 // @retail 0x3ba1c7
 HRESULT c_client::web_request_part_received(s_request *request)
@@ -573,25 +573,25 @@ HRESULT c_client::web_request_part_received(s_request *request)
 				goto failed;
 			request->done += request->used;
 		}
-		else if (!(request->head & HEAD_OPEN))
+		else if (!(request->head & k_head_open))
 		{
 			request->done += size;
 			request->used += size;
 		}
 	}
-	else if (request->flags & REQUEST_SIZE_UNKNOWN)
+	else if (request->flags & k_request_size_unknown)
 		request->total = request->done;
 	else
-		result = E_CONNECTION_RESET;
+		result = k_e_connection_reset;
 	if (FAILED(result))
 		goto failed;
-	if (!(request->head & HEAD_OPEN) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
+	if (!(request->head & k_head_open) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
 		if (request->done >= request->total)
-			shutdown(request->connection.socket, SHUT_DOWN_BOTH);
-		request->flags |= REQUEST_PART_FULL;
-		request->state = REQUEST_STATE_PART_FULL;
-		return REQUEST_PART_READY;
+			shutdown(request->connection.socket, k_shut_down_both);
+		request->flags |= k_request_part_full;
+		request->state = k_request_state_part_full;
+		return k_request_part_ready;
 	}
 	request->data.data = request->buffer + request->used;
 	request->data.size = request->buffer_size - request->used;
@@ -599,11 +599,11 @@ HRESULT c_client::web_request_part_received(s_request *request)
 	result = socket_transfer_start(&request->connection, 0);
 	if (FAILED(result))
 		goto failed;
-	request->flags |= REQUEST_EVENT_COMES;
+	request->flags |= k_request_event_comes;
 	return 0;
 failed:
 	request->result = result;
-	request->state = REQUEST_STATE_END;
+	request->state = k_request_state_end;
 	return result;
 }
 
@@ -612,7 +612,7 @@ failed:
 HRESULT c_client::web_request_part_taken(s_request *request)
 {
 	HRESULT result = 0;
-	if (!(request->flags & REQUEST_PART_FULL))
+	if (!(request->flags & k_request_part_full))
 	{
 		request->used = 0;
 		if (request->done < request->total)
@@ -624,16 +624,16 @@ HRESULT c_client::web_request_part_taken(s_request *request)
 			if (FAILED(result))
 			{
 				request->result = result;
-				request->state = REQUEST_STATE_END;
+				request->state = k_request_state_end;
 			}
 			else
 			{
-				request->flags |= REQUEST_EVENT_COMES;
-				request->state = REQUEST_STATE_RECEIVE_PART;
+				request->flags |= k_request_event_comes;
+				request->state = k_request_state_receive_part;
 			}
 		}
 		else
-			request->state = REQUEST_STATE_END;
+			request->state = k_request_state_end;
 	}
 	return result;
 }
@@ -648,7 +648,7 @@ HRESULT c_client::web_request_start_without_block(const char *path, const char *
 // Fills in a request whose body is in memory and starts it. The caller has cleared it. The address is that of the service, or the one in
 // `options`. `reply` also holds the head and the blocks of the body while they are sent, so it must have room for the head. `timeout` is
 // in ms, for each state; a longer delay by the limits is cut to it. `before` is a task that has to end first, or 0. Returns 0, an error
-// of service_get_info, ONLINE_TOO_OFTEN, or an error of web_request_start.
+// of service_get_info, k_online_too_often, or an error of web_request_start.
 // @retail 0x3ba40f
 HRESULT c_client::web_request_init(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, s_request_options *options, s_task *before)
 {
@@ -656,7 +656,7 @@ HRESULT c_client::web_request_init(dword service, long method, const char *path,
 	task_init(&request->wait);
 	request->wait.event = event;
 	request->wait.run = &c_client::web_request_block_ready;
-	request->wait.state = PART_COMES;
+	request->wait.state = k_part_comes;
 	s_upload_calls *calls = &request->stream;
 	calls->more = &c_client::web_request_has_more;
 	calls->received = &c_client::web_request_no_callback;
@@ -688,7 +688,7 @@ HRESULT c_client::web_request_init(dword service, long method, const char *path,
 	result = web_request_begin_call(service, method, request, headers_size + body_size, &request->delay, &request->number);
 	if (FAILED(result))
 		goto done;
-	request->flags |= REQUEST_COUNTED;
+	request->flags |= k_request_counted;
 	if (request->delay > timeout)
 		request->delay = timeout;
 	request->transfer.data = (void *)body;
@@ -700,16 +700,16 @@ done:
 }
 
 // Makes and starts a request with a body in memory. The answer goes into the caller's buffer, or behind the request if `reply` is 0. If
-// the start fails, *out is not set, and a request from the heap of the library is not freed; for E_BUFFER_TOO_SMALL *reply_size says how
-// much is needed. The other results are those of web_request_init, E_OUTOFMEMORY and ONLINE_NOT_STARTED.
+// the start fails, *out is not set, and a request from the heap of the library is not freed; for k_e_buffer_too_small *reply_size says how
+// much is needed. The other results are those of web_request_init, E_OUTOFMEMORY and k_online_not_started.
 // @retail 0x3ba54a
 HRESULT c_client::web_request_send(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long on_heap, s_request **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result;
 	dword size = *reply_size;
-	s_request *request = (s_request *)(on_heap != 0 ? heap_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), REQUEST_TAG) : memory_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), REQUEST_TAG));
+	s_request *request = (s_request *)(on_heap != 0 ? heap_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), k_request_tag) : memory_allocate(sizeof(s_request) + (reply != 0 ? 0 : size), k_request_tag));
 	if (request == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -720,7 +720,7 @@ HRESULT c_client::web_request_send(dword service, long method, const char *path,
 	result = web_request_init(service, method, path, reply != 0 ? reply : (byte *)(request + 1), size, headers, headers_size, body, body_size, timeout, event, request, 0, 0);
 	if (FAILED(result))
 	{
-		if (result == E_BUFFER_TOO_SMALL)
+		if (result == k_e_buffer_too_small)
 			*reply_size = request->data.size;
 		if (on_heap != 0)
 			heap_free(0);       // as in the original: the request is lost
@@ -738,13 +738,13 @@ done:
 HRESULT c_client::web_request_read_block(long what, s_request *request, s_task *)
 {
 	HRESULT result = 0;
-	if (what == NOTIFY_BLOCK)
+	if (what == k_notify_block)
 	{
 		dword offset = WHOLE_DWORDS(request->data.size);
-		file_transfer_init(request->transfer.file, request->buffer + offset, (request->buffer_size - offset) & ~SECTOR_MASK, *(s_large *)&request->done, request->event, &request->transfer);
+		file_transfer_init(request->transfer.file, request->buffer + offset, (request->buffer_size - offset) & ~k_sector_mask, *(s_large *)&request->done, request->event, &request->transfer);
 		result = file_transfer_start(&request->transfer, 1);
 		if (SUCCEEDED(result))
-			request->wait.state = PART_COMES;
+			request->wait.state = k_part_comes;
 	}
 	return result;
 }

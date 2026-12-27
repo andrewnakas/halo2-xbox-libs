@@ -4,7 +4,7 @@
 #include "wmav_lib.h"
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
-#define HISTORY 416
+#define k_history 416
 
 int cpu_has_sse(void);
 void speech_convolve(float *out, const float *a, const float *b, short count);
@@ -585,19 +585,19 @@ void lag_search_candidates(const float *target, const float *excitation, const f
 	}
 }
 
-// Finds the lag near a first guess that fits the target best, in steps of a quarter, a half or a whole sample. WMAV_FAIL if the
+// Finds the lag near a first guess that fits the target best, in steps of a quarter, a half or a whole sample. k_wmav_fail if the
 // guess is out of range.
 // @retail 0x35b4ec
 HRESULT lag_search(const float *target, const float *excitation, const float *filter, short again, word count, const float *limits, float *lag,
 	short *index, float *out, word range)
 {
-	float phases[3][HISTORY + 160];
+	float phases[3][k_history + 160];
 	float candidates[4];
 	float score;
 	float best_lag, from, to;
 	int best, low, high, i, quarters, halves, wholes, span, phase, near_lag;
 	int length;
-	const float *current = excitation + HISTORY;
+	const float *current = excitation + k_history;
 
 	if (again == 0)
 	{
@@ -618,10 +618,10 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		}
 		if (low <= high)
 		{
-			excitation_interpolate(current, &phases[0][HISTORY], length, low, high, 0);
+			excitation_interpolate(current, &phases[0][k_history], length, low, high, 0);
 			for (i = 0; i < 4; i++)
 			{
-				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[0][HISTORY], filter, length, low, high, &score, &best))
+				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[0][k_history], filter, length, low, high, &score, &best))
 					best_lag = best - 0.5f;
 			}
 		}
@@ -639,16 +639,16 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		}
 		if (low <= high)
 		{
-			excitation_interpolate(current, &phases[1][HISTORY], length, low, high, 1);
+			excitation_interpolate(current, &phases[1][k_history], length, low, high, 1);
 			for (i = 0; i < 4; i++)
 			{
-				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
+				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[1][k_history], filter, length, low, high, &score, &best))
 					best_lag = best - 0.75f;
 			}
-			excitation_interpolate(current, &phases[2][HISTORY], length, low, high, 2);
+			excitation_interpolate(current, &phases[2][k_history], length, low, high, 2);
 			for (i = 0; i < 4; i++)
 			{
-				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
+				if (candidates[i] <= limits[2] && lag_search_range(target, &phases[2][k_history], filter, length, low, high, &score, &best))
 					best_lag = best - 0.25f;
 			}
 		}
@@ -660,7 +660,7 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		halves = (int)((limits[2] - limits[1]) * 2.0f);
 		wholes = (int)(limits[3] - limits[2]);
 		if (*lag < limits[0] || *lag > limits[3])
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		lag_to_code(*lag, limits, &best);
 		low = best - span;
 		if (low <= 0)
@@ -691,16 +691,16 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 			low = (int)(from + 1.29999995f);
 			high = (int)(to + 0.5f);
 			high = (int)MIN((float)high, limits[2]);
-			excitation_interpolate(current, &phases[0][HISTORY], length, low, high, 0);
-			if (lag_search_range(target, &phases[0][HISTORY], filter, length, low, high, &score, &best))
+			excitation_interpolate(current, &phases[0][k_history], length, low, high, 0);
+			if (lag_search_range(target, &phases[0][k_history], filter, length, low, high, &score, &best))
 				best_lag = best - 0.5f;
 			if (limits[1] - 0.600000024f > from)
 			{
 				low = (int)(from + 1.54999995f);
 				high = (int)(to + 0.75f);
 				high = (int)MIN((float)high, limits[1]);
-				excitation_interpolate(current, &phases[1][HISTORY], length, low, high, 1);
-				if (lag_search_range(target, &phases[1][HISTORY], filter, length, low, high, &score, &best))
+				excitation_interpolate(current, &phases[1][k_history], length, low, high, 1);
+				if (lag_search_range(target, &phases[1][k_history], filter, length, low, high, &score, &best))
 					best_lag = best - 0.75f;
 			}
 			if (from < limits[1])
@@ -708,8 +708,8 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 				low = (int)(from + 1.04999995f);
 				high = (int)(to + 0.25f);
 				high = (int)MIN((float)high, limits[1]);
-				excitation_interpolate(current, &phases[2][HISTORY], length, low, high, 2);
-				if (lag_search_range(target, &phases[2][HISTORY], filter, length, low, high, &score, &best))
+				excitation_interpolate(current, &phases[2][k_history], length, low, high, 2);
+				if (lag_search_range(target, &phases[2][k_history], filter, length, low, high, &score, &best))
 					best_lag = best - 0.25f;
 			}
 		}
@@ -729,11 +729,11 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		if (phase == 3)
 			history = current;
 		else
-			history = &phases[phase][HISTORY];
+			history = &phases[phase][k_history];
 		adaptive_code_store(history, out, (float *)current, best_lag, length, phase);
 	}
 	*lag = best_lag;
 	lag_to_code(best_lag, limits, &best);
 	*index = (short)best;
-	return WMAV_OK;
+	return k_wmav_ok;
 }

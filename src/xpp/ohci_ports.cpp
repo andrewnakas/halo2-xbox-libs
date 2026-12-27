@@ -4,7 +4,7 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define LOW_SPEED_TO_STATUS 15          // moves PORT_LOW_SPEED to USB_RESET_LOW_SPEED
+#define k_low_speed_to_status 15          // moves k_port_low_speed to k_usb_reset_low_speed
 
 // Tells the enumeration which ports of the root hub have lost or got a device. A port that has a new device but still counted as
 // connected has lost the old one meanwhile: that is reported first.
@@ -35,7 +35,7 @@ void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 	}
 }
 
-// Resets a port of the root hub; `done` is called when that is over, or after 100 ms with USB_FAILED. Only one port can be reset at a
+// Resets a port of the root hub; `done` is called when that is over, or after 100 ms with k_usb_failed. Only one port can be reset at a
 // time.
 // @retail 0x40ea9c
 void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
@@ -43,7 +43,7 @@ void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *d
 	host->port_done = done;
 	host->port_context = context;
 	s_port_status status;
-	status.current = PORT_ORDER_RESET;
+	status.current = k_port_order_reset;
 	host->registers->root_port[port - 1] = status.value;
 	start_timer(&host->port_timer, -MILLISECONDS(100), &host->port_dpc);
 }
@@ -53,7 +53,7 @@ void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *d
 void __stdcall ohci_disable_root_port(s_host *host, dword port)
 {
 	s_port_status status;
-	status.current = PORT_ORDER_DISABLE;
+	status.current = k_port_order_disable;
 	host->registers->root_port[port - 1] = status.value;
 }
 
@@ -69,7 +69,7 @@ extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void 
 	{
 		host->port_done = 0;
 		host->port_context = 0;
-		done(USB_FAILED, port_context);
+		done(k_usb_failed, port_context);
 	}
 }
 
@@ -88,7 +88,7 @@ void __fastcall ohci_root_hub_changed(s_host *host)
 	for (dword i = 0; i < count; i++)
 	{
 		status.value = registers->root_port[i];
-		if (status.changed & PORT_RESETTING)
+		if (status.changed & k_port_resetting)
 		{
 			struct { void (__stdcall *done)(long, void *); void *context; } wait;
 			wait.done = host->port_done;
@@ -98,13 +98,13 @@ void __fastcall ohci_root_hub_changed(s_host *host)
 				KeCancelTimer(&host->port_timer);
 				host->port_done = 0;
 				host->port_context = 0;
-				wait.done((status.value & PORT_LOW_SPEED) << LOW_SPEED_TO_STATUS, wait.context);
+				wait.done((status.value & k_port_low_speed) << k_low_speed_to_status, wait.context);
 			}
 		}
-		if (status.changed & PORT_CONNECTED)
+		if (status.changed & k_port_connected)
 		{
 			changes.changed |= mask;
-			if (status.current & PORT_CONNECTED)
+			if (status.current & k_port_connected)
 				changes.connected |= mask;
 		}
 		status.current = 0;           // no order; writing back the high half clears the changes

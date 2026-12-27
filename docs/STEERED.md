@@ -39,7 +39,7 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3fc530 `d3d8/device.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
 - 3ff920 `d3d8/state_changes.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded.
 - 400a20 `d3d8/state_changes.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack.
-- 403360 `d3d8/patches.cpp`: `*(volatile dword *)&g_device.flags |= DEVICE_STAGES_USE_SPECULAR`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function.
+- 403360 `d3d8/patches.cpp`: `*(volatile dword *)&g_device.flags |= k_device_stages_use_specular`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function.
 
 ## B. References to temporaries (6)
 
@@ -69,12 +69,12 @@ A computed value is bound to a constant reference. It means the same as a variab
 ### Without effect, but plausible
 
 - 3e97e0 `bink/convert.c`: `do { again = 0; f(flags); } while (again);`, a loop that runs once. Plausible as what is left of a macro or a removed retry. Why: leaves the padding of a loop head in front of the block.
-- 33b88c `xvoice/speech_decoder.c`: `if (used > decoder->bits_used) return WMAV_FAIL;` in front of `return WMAV_FAIL;`. Plausible (two error cases). Why: the pair is compared twice, which turns the operands of the first comparison.
+- 33b88c `xvoice/speech_decoder.c`: `if (used > decoder->bits_used) return k_wmav_fail;` in front of `return k_wmav_fail;`. Plausible (two error cases). Why: the pair is compared twice, which turns the operands of the first comparison.
 - 38c069 `wmadec/block_header.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`gain < 55`) has equal arms. Plausible. Why: reason not recorded.
 - 3df8d3 `xnet/udp.cpp`: `found`, which notes that a socket has got the packet, though nothing depends on it. Plausible (it may once have been counted). Why: retail stores it (2 rows).
 - 3d05e3 `xnet/ip.cpp`: `else if (value == k_address_everybody) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: retail has the test (17 rows).
 - 349c50 `xvoice/chat_window.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
-- 32116c, 3211fe `libcmt/float_control.cpp`: `case X87_NEAREST: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
+- 32116c, 3211fe `libcmt/float_control.cpp`: `case k_x87_nearest: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
 - 332368 `dsound/audio_decoder.c`: `if (codec->last_line < end) end = codec->last_line;` a few lines after `end` was cut to `last_line` already. Why: retail tests it twice.
 - 37cc6a `dsound/settings.cpp`: `listener.dirty` and `reverb.dirty` get the same value twice. Why: retail stores them twice.
@@ -131,7 +131,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3ce35a `xnet/socket_options.cpp`: two labels, `bad_default` and `bad`, at one place. Why: the order of the exits (5 rows).
 - 3dd914 `xnet/tcp_connection.cpp`: `!HAS_FLAG(socket->flags, k_socket_ending)`, a shift, for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
 - 356650 `xvoice/chat_pitch_list.c`: `last = i == 0 ? 0 : found_count - 1;` as a named value. Plausible. Why: a variable does not move the rotation of the scratch registers, an expression does.
-- 3e0af0 `bink/movie.c`: `!(flags & MOVIE_IN_MEMORY)` twice although its copy `in_memory` exists. Plausible. Why: one temporary more; turns the operands in a later loop.
+- 3e0af0 `bink/movie.c`: `!(flags & k_movie_in_memory)` twice although its copy `in_memory` exists. Plausible. Why: one temporary more; turns the operands in a later loop.
 - 3f8100 `d3d8/textures_and_viewport.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->target_height;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
 - 3f8760 `d3d8/textures_and_viewport.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 0x14`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant.
 - 3faed0 `d3d8/push_buffer.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise.
@@ -168,8 +168,8 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 
 ## G. Fragile for other reasons (16)
 
-- 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good).
-- 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/3c8a68.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.
+- 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h` stand at the end of these headers, and `xl.h` has none.
+- 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.
 - 3ddd6b `xnet/tcp_connection.cpp`: needs the body of 3dd35d (`tcp_measure_round_trip`) in its file. 3dffcc `xnet/icmp.cpp`: the opposite; it must not see the functions that it calls and has a file of its own.
 - d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).

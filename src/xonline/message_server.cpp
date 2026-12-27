@@ -6,15 +6,16 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
+#include "layout_checks.h"
 
-#define BLOCK_SENDER                 1          // in s_message_request.set of a deletion
-#define MOST_NEW                     4          // new messages that are fetched one by one; if there are more, the list is read
-#define NEWS_WITH_NUMBERS            3          // an s_message_news has the numbers of so many; if there are more, the list is read
+#define k_block_sender                 1          // in s_message_request.set of a deletion
+#define k_most_new                     4          // new messages that are fetched one by one; if there are more, the list is read
+#define k_news_with_numbers            3          // an s_message_news has the numbers of so many; if there are more, the list is read
 
 // room for the replies
-#define LIST_REPLY_ROOM              (LIST_REPLY_HEAD + MOST_MESSAGES * sizeof(s_message) + ANSWER_ROOM)
-#define ONE_REPLY_ROOM               (ONE_REPLY_HEAD + MOST_DETAILS + ANSWER_ROOM)
-#define DETAILS_REPLY_ROOM           (ONE_REPLY_HEAD + ANSWER_ROOM)   // and the attributes
+#define k_list_reply_room              (k_list_reply_head + k_most_messages * sizeof(s_message) + k_answer_room)
+#define k_one_reply_room               (k_one_reply_head + k_most_details + k_answer_room)
+#define k_details_reply_room           (k_one_reply_head + k_answer_room)   // and the attributes
 
 #pragma pack(push, 1)
 struct s_list_reply               // all messages of a user
@@ -25,10 +26,12 @@ struct s_list_reply               // all messages of a user
 	word count;                   // 0x24
 	s_message messages[1];        // 0x26
 };
+CHECK_SIZE(s_list_reply, 0x5a);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
 struct s_guid { dword a; word b; word c; byte d[8]; };
+CHECK_SIZE(s_guid, 0x10);
 #pragma pack(pop)
 
 // Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes in `*total`. For a
@@ -46,7 +49,7 @@ void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *
 		{
 			s_message_attribute *attribute = &draft->attributes.items[file->attribute].attribute;
 			s_named_file *stored = (s_named_file *)(draft->data + attribute->offset);
-			online_print(stored->name, FILE_NAME_SIZE, "//msg.%02x/u:%016I64x/%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x_%02x",
+			online_print(stored->name, k_file_name_size, "//msg.%02x/u:%016I64x/%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x_%02x",
 				(byte)(user.flags >> 8), user.id, guid.a, guid.b, guid.c, guid.d[0], guid.d[1], guid.d[2], guid.d[3],
 				guid.d[4], guid.d[5], guid.d[6], guid.d[7], attribute->id);
 			*total += stored->size;
@@ -54,20 +57,20 @@ void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *
 	}
 }
 
-// Copies the messages that the title may see. `out` must have room for 125 (MOST_MESSAGES), and the rest of it is cleared; `*count`
-// becomes the number of messages. Those whose life has ended leave the list. 0, or the success code MESSAGES_INCOMPLETE if the list
+// Copies the messages that the title may see. `out` must have room for 125 (k_most_messages), and the rest of it is cleared; `*count`
+// becomes the number of messages. Those whose life has ended leave the list. 0, or the success code k_messages_incomplete if the list
 // has not come from the server yet.
 // @retail 0x3aa282
 HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *count)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = 0;
 	dword written = 0;
 	qword now;
 	long listed;
-	if (players[user].flags & PLAYER_MESSAGES_LOADING)
-		result = MESSAGES_INCOMPLETE;
+	if (players[user].flags & k_player_messages_loading)
+		result = k_messages_incomplete;
 	get_system_time_3303f3(&now);
 	s_message *message = players[user].messages->messages;
 	word left = players[user].messages->count;
@@ -93,20 +96,20 @@ HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *c
 			message++;
 		}
 	}
-	memset(next, 0, (MOST_MESSAGES - written) * sizeof(s_message_summary));
+	memset(next, 0, (k_most_messages - written) * sizeof(s_message_summary));
 	*count = written;
 	return result;
 }
 
 // Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs. The
-// answer is not waited for; if the server refuses, the list is read again. MESSAGES_NOT_FOUND if there is no such message, else an
+// answer is not waited for; if the server refuses, the list is read again. k_messages_not_found if there is no such message, else an
 // error if there is no memory or the request cannot be started; the message stays then.
 // @retail 0x3aa39b
 HRESULT c_client::messages_delete(long user, long number, long block)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	HRESULT result = MESSAGES_NOT_FOUND;
+		return k_online_not_started;
+	HRESULT result = k_messages_not_found;
 	s_message_task *task = 0;
 	s_message *message = players[user].messages->messages;
 	for (word i = 0; i < players[user].messages->count; message++, i++)
@@ -118,21 +121,21 @@ HRESULT c_client::messages_delete(long user, long number, long block)
 			{
 				s_message_request *body;
 				byte *reply;
-				result = message_task_new_request(0, REQUEST_DELETE, DELETE_REQUEST, ANSWER_ROOM, user, &c_client::messages_delete_step, logon->event, &task, (s_message_head **)&body, (void **)&reply);
+				result = message_task_new_request(0, k_request_delete, k_delete_request, k_answer_room, user, &c_client::messages_delete_step, logon->event, &task, (s_message_head **)&body, (void **)&reply);
 				if (SUCCEEDED(result))
 				{
 					body->user_id = players[user].user_id;
 					body->number = number;
 					body->set = 0;
 					if (block && message->sender != 0)
-						body->set |= BLOCK_SENDER;
+						body->set |= k_block_sender;
 					if (players[user].messages->task == 0)
 					{
-						result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, ANSWER_ROOM, 0, 0, (const byte *)body, DELETE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_answer_room, 0, 0, (const byte *)body, k_delete_request, k_request_timeout, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 							goto done;
 						task->request_open = 1;
-						task->state = TASK_SENT;
+						task->state = k_task_sent;
 						players[user].messages->task = task;
 					}
 					else
@@ -162,7 +165,7 @@ done:
 HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_user_id *to, void *event, s_message_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result;
 	s_message_task *task = 0;
 	s_send_request *body;
@@ -171,7 +174,7 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 	*out = 0;
 	if (draft->attributes.count > 0)
 	{
-		header = draft->attributes.count * sizeof(s_message_attribute) + ATTRIBUTES_HEAD;
+		header = draft->attributes.count * sizeof(s_message_attribute) + k_attributes_head;
 		attributes_size = header + draft->attributes.used;
 	}
 	else
@@ -179,9 +182,9 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 		header = 0;
 		attributes_size = 0;
 	}
-	dword body_size = attributes_size + count * 8 + SEND_REQUEST_HEAD;
-	dword reply_size = count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD + ANSWER_ROOM;
-	result = message_task_new_request(0, REQUEST_SEND, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	dword body_size = attributes_size + count * 8 + k_send_request_head;
+	dword reply_size = count * k_send_reply_entry + k_send_reply_head + k_answer_room;
+	result = message_task_new_request(0, k_request_send, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
 		qword total;
@@ -216,20 +219,20 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 			MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
 			online_message_file_end(draft->minutes, (int64 *)&time);
 			if (info->size == 0)
-				result = storage_upload_folder_start(FILE_OF_MESSAGE, user, name, time, file->path, 0, event, &file->task);
+				result = storage_upload_folder_start(k_file_of_message, user, name, time, file->path, 0, event, &file->task);
 			else
-				result = storage_upload_memory_start(FILE_OF_MESSAGE, user, name, time, file->data, info->size, 0, event, &file->task);
+				result = storage_upload_memory_start(k_file_of_message, user, name, time, file->data, info->size, 0, event, &file->task);
 			if (FAILED(result))
 				goto done;
-			task->state = TASK_UPLOADING;
+			task->state = k_task_uploading;
 		}
 		else
 		{
-			result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_SEND, MESSAGE_PATH, reply, reply_size, 0, 0, (const byte *)body, body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+			result = web_request_init(k_service_messages, k_message_method_send, k_message_path, reply, reply_size, 0, 0, (const byte *)body, body_size, k_request_timeout, task->event, &task->request, 0, 0);
 			if (FAILED(result))
 				goto done;
 			task->request_open = 1;
-			task->state = TASK_SENT;
+			task->state = k_task_sent;
 		}
 		task->draft = draft;
 		draft->task = task;
@@ -278,7 +281,7 @@ HRESULT c_client::message_task_new_carrier(dword service, dword method, const ch
 }
 
 // Asks for a message with its attributes, which have `size` bytes; the server can change its flags at the same time. `internal` is
-// OF_LIBRARY, or 0 if the title asks. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
+// k_of_library, or 0 if the title asks. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
 // @retail 0x3aa93a
 HRESULT c_client::messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
 {
@@ -286,19 +289,19 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	dword reply_size = size + DETAILS_REPLY_ROOM;
-	HRESULT result = message_task_new_request(internal, REQUEST_DETAILS, DETAILS_REQUEST, reply_size, user, &c_client::messages_details_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	dword reply_size = size + k_details_reply_room;
+	HRESULT result = message_task_new_request(internal, k_request_details, k_details_request, reply_size, user, &c_client::messages_details_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
 		body->user_id = players[user].user_id;
 		body->number = number;
 		body->set = set;
 		body->clear = clear;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, reply, reply_size, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(k_service_messages, k_message_method_details, k_message_path, reply, reply_size, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
-			task->state = TASK_SENT;
+			task->state = k_task_sent;
 			*out = task;
 			task = 0;
 		}
@@ -311,7 +314,7 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 // Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes
 // on with the details of the first message that a listener wants: the task becomes one of messages_details_step. The others that are
 // wanted are marked for messages_step.
-// 0 while it works, then ONLINE_DONE or an error at each call: ONLINE_BAD_REPLY if the answer is missing or wrong, and the old list
+// 0 while it works, then k_online_done or an error at each call: k_online_bad_reply if the answer is missing or wrong, and the old list
 // stays then; or the error of the request or of the server.
 // @retail 0x3aaa12
 HRESULT c_client::messages_list_step(s_message_task *task)
@@ -319,7 +322,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case TASK_SENT:
+	case k_task_sent:
 		result = task_continue(&task->request);
 		if (result == 0)
 			break;
@@ -333,16 +336,16 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 			if (SUCCEEDED(result))
 			{
 				s_list_reply *reply;
-				if (data != 0 && status == HTTP_OK && size >= LIST_REPLY_HEAD && (reply = data)->type == REPLY_LIST)
+				if (data != 0 && status == k_http_ok && size >= k_list_reply_head && (reply = data)->type == k_reply_list)
 				{
 					result = reply->result;
 					if (SUCCEEDED(result))
 					{
-						long known[MOST_MESSAGES], is_new[MOST_MESSAGES];   // by place in the old list, and in the reply
+						long known[k_most_messages], is_new[k_most_messages];   // by place in the old list, and in the reply
 						qword now;
 						long listed;
 						word *count = &reply->count;
-						if (size < *count * sizeof(s_message) + LIST_REPLY_HEAD)
+						if (size < *count * sizeof(s_message) + k_list_reply_head)
 							goto bad;
 						memset(known, 0, sizeof(known));
 						memset(is_new, 0, sizeof(is_new));
@@ -388,9 +391,9 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						{
 							if (!known[i])
 							{
-								if (entry->flags & MESSAGE_DETAILS_WANTED)
+								if (entry->flags & k_message_details_wanted)
 								{
-									entry->flags &= ~MESSAGE_DETAILS_WANTED;
+									entry->flags &= ~k_message_details_wanted;
 									list->details_count--;
 								}
 								if (messages_is_for_us(entry, &listed))
@@ -412,7 +415,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 								if (is_new[i] && messages_is_for_us(entry, &listed))
 								{
 									long unwanted = 1;
-									for (dword k = 0; k < MOST_LISTENERS; k++)
+									for (dword k = 0; k < k_most_listeners; k++)
 									{
 										message_listener on_message = message_listeners[k].on_message;
 										if (on_message != 0 && (message_listeners[k].user == -1 || message_listeners[k].user == task->user))
@@ -425,9 +428,9 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 													wanted = entry->number;
 													wanted_size = entry->size;
 												}
-												else if (wanted != entry->number && !(entry->flags & MESSAGE_DETAILS_WANTED))
+												else if (wanted != entry->number && !(entry->flags & k_message_details_wanted))
 												{
-													entry->flags |= MESSAGE_DETAILS_WANTED;
+													entry->flags |= k_message_details_wanted;
 													list->details_count++;
 												}
 												unwanted = 0;
@@ -440,7 +443,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 								}
 								entry++;
 								list->count++;
-								if (list->count >= MOST_MESSAGES)
+								if (list->count >= k_most_messages)
 									break;
 							}
 						}
@@ -451,8 +454,8 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							task->request_open = 0;
 							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
-							body->type = REQUEST_DETAILS;
-							body->size = DETAILS_REQUEST - MESSAGE_HEAD;
+							body->type = k_request_details;
+							body->size = k_details_request - k_message_head;
 							body->sequence = sequence++;
 							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
@@ -460,7 +463,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, wanted_size + DETAILS_REPLY_ROOM, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(k_service_messages, k_message_method_details, k_message_path, (byte *)answer, wanted_size + k_details_reply_room, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -469,18 +472,18 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							}
 						}
 						else
-							result = ONLINE_DONE;
+							result = k_online_done;
 					}
 				}
 				else
 bad:
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 			}
 		}
 		task->request.result = result;
-		task->state = TASK_FINISHED;
+		task->state = k_task_finished;
 		break;
-	case TASK_FINISHED:
+	case k_task_finished:
 		result = task->request.result;
 		break;
 	}
@@ -495,7 +498,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case TASK_SENT:
+	case k_task_sent:
 		result = task_continue(&task->request);
 		if (result == 0)
 			break;
@@ -509,7 +512,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 			if (SUCCEEDED(result))
 			{
 				s_message_reply *reply;
-				if (data != 0 && status == HTTP_OK && size >= ONE_REPLY_HEAD && (reply = data)->type == REPLY_ONE)
+				if (data != 0 && status == k_http_ok && size >= k_one_reply_head && (reply = data)->type == k_reply_one)
 				{
 					result = reply->result;
 					if (SUCCEEDED(result))
@@ -526,8 +529,8 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							task->request_open = 0;
 							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
-							body->type = REQUEST_DETAILS;
-							body->size = DETAILS_REQUEST - MESSAGE_HEAD;
+							body->type = k_request_details;
+							body->size = k_details_request - k_message_head;
 							body->sequence = sequence++;
 							network_poll_logon(body->address, 0);
 							body->user_id = players[task->user].user_id;
@@ -535,7 +538,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, (byte *)answer, message_size + DETAILS_REPLY_ROOM, 0, 0, (const byte *)body, DETAILS_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(k_service_messages, k_message_method_details, k_message_path, (byte *)answer, message_size + k_details_reply_room, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -544,18 +547,18 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 							}
 						}
 						else
-							result = ONLINE_DONE;
+							result = k_online_done;
 					}
 				}
 				else
 bad:
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 			}
 		}
 		task->request.result = result;
-		task->state = TASK_FINISHED;
+		task->state = k_task_finished;
 		break;
-	case TASK_FINISHED:
+	case k_task_finished:
 		result = task->request.result;
 		break;
 	}
@@ -590,13 +593,13 @@ HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, con
 }
 
 // Asks for the attributes of a message in the list; flags to set and to clear are sent along and changed here too.
-// MESSAGES_NOT_FOUND if there is no such message or the title may not see it, MESSAGES_NO_DETAILS if it has no attributes, else what
+// k_messages_not_found if there is no such message or the title may not see it, k_messages_no_details if it has no attributes, else what
 // messages_details_start returns.
 // @retail 0x3ab06f
 HRESULT c_client::messages_details(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*out = 0;
 	s_message *message = players[user].messages->messages;
 	for (word i = 0; i < players[user].messages->count; message++, i++)
@@ -607,14 +610,14 @@ HRESULT c_client::messages_details(long user, long number, dword set, dword clea
 			if (!messages_is_for_us(message, &listed))
 				break;
 			if (message->size == 0)
-				return MESSAGES_NO_DETAILS;
+				return k_messages_no_details;
 			HRESULT result = messages_details_start(0, user, message->number, message->size, set, clear, event, out);
 			if (SUCCEEDED(result))
 				message->flags = (message->flags | set) & ~clear;
 			return result;
 		}
 	}
-	return MESSAGES_NOT_FOUND;
+	return k_messages_not_found;
 }
 
 // Asks for all messages of a user. An error if there is no memory or if the request cannot be started; `*out` is 0 then.
@@ -625,16 +628,16 @@ HRESULT c_client::messages_list_start(long user, void *event, s_message_task **o
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	HRESULT result = message_task_new_request(OF_LIBRARY, REQUEST_LIST, DETAILS_REQUEST, LIST_REPLY_ROOM, user, &c_client::messages_list_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	HRESULT result = message_task_new_request(k_of_library, k_request_list, k_details_request, k_list_reply_room, user, &c_client::messages_list_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
-		body->size = LIST_REQUEST - MESSAGE_HEAD;
+		body->size = k_list_request - k_message_head;
 		body->user_id = players[user].user_id;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, LIST_REPLY_ROOM, 0, 0, (const byte *)body, LIST_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_list_reply_room, 0, 0, (const byte *)body, k_list_request, k_request_timeout, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
-			task->state = TASK_SENT;
+			task->state = k_task_sent;
 			*out = task;
 			task = 0;
 		}
@@ -652,17 +655,17 @@ HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_me
 	s_message_task *task = 0;
 	s_message_request *body;
 	byte *reply;
-	HRESULT result = message_task_new_request(OF_LIBRARY, REQUEST_ONE, DETAILS_REQUEST, ONE_REPLY_ROOM, user, &c_client::messages_fetch_step, event, &task, (s_message_head **)&body, (void **)&reply);
+	HRESULT result = message_task_new_request(k_of_library, k_request_one, k_details_request, k_one_reply_room, user, &c_client::messages_fetch_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
-		body->size = ONE_REQUEST - MESSAGE_HEAD;
+		body->size = k_one_request - k_message_head;
 		body->user_id = players[user].user_id;
 		body->number = number;
-		result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, ONE_REPLY_ROOM, 0, 0, (const byte *)body, ONE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_one_reply_room, 0, 0, (const byte *)body, k_one_request, k_request_timeout, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
-			task->state = TASK_SENT;
+			task->state = k_task_sent;
 			*out = task;
 			task = 0;
 		}
@@ -680,7 +683,7 @@ HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword
 
 // Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at
 // a time: deletions, the whole list, details, single messages. Whenever the counters and the list do not fit together the whole list
-// is read again (PLAYER_READ_MESSAGES). A request that cannot be started is dropped, without an error. Without the service for
+// is read again (k_player_read_messages). A request that cannot be started is dropped, without an error. Without the service for
 // messages in the logon the lists count as complete.
 // @retail 0x3ab2b5
 void c_client::messages_step(s_logon_task *logon_task)
@@ -692,10 +695,10 @@ void c_client::messages_step(s_logon_task *logon_task)
 	word index;
 	if (notices_without_lists)
 	{
-		for (i = 0; i < MOST_LISTENERS; i++)
+		for (i = 0; i < k_most_listeners; i++)
 			if (message_listeners[i].on_message != 0)
 				break;
-		if (i >= MOST_LISTENERS)
+		if (i >= k_most_listeners)
 			silent = 1;
 	}
 	for (i = 0; i < 4; i++)
@@ -715,17 +718,17 @@ void c_client::messages_step(s_logon_task *logon_task)
 						s_message_task *task = list->waiting;
 						list->waiting = task->next;
 						byte *body = task->data;
-						void *const &answer = body + DELETE_REQUEST;     // a reference only for the compiler
-						HRESULT result = web_request_init(SERVICE_MESSAGES, MESSAGE_METHOD_OTHER, MESSAGE_PATH, (byte *)answer, ANSWER_ROOM, 0, 0, body, DELETE_REQUEST, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						void *const &answer = body + k_delete_request;     // a reference only for the compiler
+						HRESULT result = web_request_init(k_service_messages, k_message_method_other, k_message_path, (byte *)answer, k_answer_room, 0, 0, body, k_delete_request, k_request_timeout, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 						{
 							message_task_close(task);
-							players[i].flags |= PLAYER_READ_MESSAGES;
+							players[i].flags |= k_player_read_messages;
 						}
 						else
 						{
 							task->request_open = 1;
-							task->state = TASK_SENT;
+							task->state = k_task_sent;
 							list->task = task;
 							busy = 1;
 							break;
@@ -740,7 +743,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 			memset(&removed, 0, sizeof(removed));
 			if (events.events_get_message_news(i, silent, &added, &removed))
 			{
-				if (added.count <= NEWS_WITH_NUMBERS && removed.count <= NEWS_WITH_NUMBERS)
+				if (added.count <= k_news_with_numbers && removed.count <= k_news_with_numbers)
 				{
 					for (j = 0; j < removed.count; j++)
 					{
@@ -763,7 +766,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 						{
 							if (list->task != 0 && messages_is_fetching(list->task, i, removed.numbers[j]))
 							{
-								players[i].flags |= PLAYER_READ_MESSAGES;
+								players[i].flags |= k_player_read_messages;
 								added.count = 0;
 								break;
 							}
@@ -771,7 +774,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 							{
 								if (list->new_numbers[k] == removed.numbers[j])
 								{
-									players[i].flags |= PLAYER_READ_MESSAGES;
+									players[i].flags |= k_player_read_messages;
 									added.count = 0;
 									break;
 								}
@@ -783,7 +786,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 					if (added.count > 0)
 					{
 						const dword &total = list->new_count + added.count;     // a reference only for the compiler
-						if (total <= MOST_NEW)
+						if (total <= k_most_new)
 						{
 							for (dword n = 0; n < added.count; n++)
 							{
@@ -791,7 +794,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 								{
 									if (removed.numbers[k] == added.numbers[n])
 									{
-										players[i].flags |= PLAYER_READ_MESSAGES;
+										players[i].flags |= k_player_read_messages;
 										break;
 									}
 								}
@@ -803,23 +806,23 @@ void c_client::messages_step(s_logon_task *logon_task)
 							}
 						}
 						else
-							players[i].flags |= PLAYER_READ_MESSAGES;
+							players[i].flags |= k_player_read_messages;
 					}
 				}
 				else
-					players[i].flags |= PLAYER_READ_MESSAGES;
+					players[i].flags |= k_player_read_messages;
 			}
 		}
 	}
 	if (any && !busy && !silent)
 	{
-		if (FAILED(service_get_info(SERVICE_MESSAGES, 0)))
+		if (FAILED(service_get_info(k_service_messages, 0)))
 		{
 			for (i = 0; i < 4; i++)
 			{
 				if (players[i].messages != 0)
 				{
-					players[i].flags &= ~PLAYER_MESSAGES_LOADING;
+					players[i].flags &= ~k_player_messages_loading;
 					events.players[i].loading = 0;
 				}
 			}
@@ -831,9 +834,9 @@ void c_client::messages_step(s_logon_task *logon_task)
 				s_message_list *list = players[i].messages;
 				if (list != 0)
 				{
-					if (players[i].flags & PLAYER_READ_MESSAGES)
+					if (players[i].flags & k_player_read_messages)
 					{
-						players[i].flags &= ~PLAYER_READ_MESSAGES;
+						players[i].flags &= ~k_player_read_messages;
 						list->new_count = 0;
 						if (messages_list_start(i, logon_task->event, &list->task) == 0)
 							return;
@@ -843,18 +846,18 @@ void c_client::messages_step(s_logon_task *logon_task)
 						s_message *message = list->messages;
 						for (index = 0; index < list->count; message++, index++)
 						{
-							if (message->flags & MESSAGE_DETAILS_WANTED)
+							if (message->flags & k_message_details_wanted)
 							{
-								message->flags &= ~MESSAGE_DETAILS_WANTED;
+								message->flags &= ~k_message_details_wanted;
 								list->details_count--;
-								if (messages_details_start(OF_LIBRARY, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
+								if (messages_details_start(k_of_library, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
 									return;
 							}
 						}
 					}
-					if (players[i].flags & PLAYER_MESSAGES_LOADING)
+					if (players[i].flags & k_player_messages_loading)
 					{
-						players[i].flags &= ~PLAYER_MESSAGES_LOADING;
+						players[i].flags &= ~k_player_messages_loading;
 						events.players[i].loading = 0;
 					}
 					if (list->new_count > 0)

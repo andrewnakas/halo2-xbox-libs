@@ -9,7 +9,7 @@ void *memset(void *, int, unsigned int);
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-#define IS_VOICED(type) ((type) == CLASS_VOICED || (type) == CLASS_TRANSITION)
+#define IS_VOICED(type) ((type) == k_class_voiced || (type) == k_class_transition)
 
 double absolute(double value);
 void pitch_prime_energy_levels(s_wmav_pitch_analysis *pitch, const float *samples, int parts);
@@ -35,7 +35,7 @@ void encoder_filter_input(s_wmav_encoder *encoder)
 {
 	int count = encoder->superframe_frames * encoder->packet_superframes * encoder->frame_samples;
 
-	if (encoder->state == ENCODER_NEW)
+	if (encoder->state == k_encoder_new)
 		high_pass_filter(encoder->raw_input, encoder->filtered, encoder->high_pass_state, count + encoder->lookahead_samples,
 			encoder->samples_per_second);
 	else
@@ -197,7 +197,7 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 	float level, left, energy, crossings, value;
 	int i;
 
-	if (encoder->samples_per_second == 16000 && encoder->frame_types[frame] > CLASS_UNVOICED)
+	if (encoder->samples_per_second == 16000 && encoder->frame_types[frame] > k_class_unvoiced)
 	{
 		int part_index = superframe * encoder->superframe_frames + frame;
 
@@ -210,9 +210,9 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 			left = (float)(left * (1.0f - value * value));
 		}
 		if (left > 0.2f && (level < 0.2f || encoder->part_analyses[part_index].correlation < 0.9f))
-			encoder->frame_types[frame] = CLASS_UNVOICED;
+			encoder->frame_types[frame] = k_class_unvoiced;
 	}
-	if (encoder->samples_per_second == 8000 && (encoder->bytes_per_second == 500 || encoder->bytes_per_second == 625) && encoder->frame_types[frame] > CLASS_UNVOICED)
+	if (encoder->samples_per_second == 8000 && (encoder->bytes_per_second == 500 || encoder->bytes_per_second == 625) && encoder->frame_types[frame] > k_class_unvoiced)
 	{
 		int part_index = (superframe * encoder->superframe_frames + frame) * encoder->frame_parts;
 
@@ -229,7 +229,7 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 			crossings = MIN(encoder->part_analyses[part_index].zero_crossings, encoder->part_analyses[part_index + 1].zero_crossings);
 			value = MAX(encoder->part_analyses[part_index].peakiness, encoder->part_analyses[part_index + 1].peakiness);
 			if ((left > 0.6f || crossings > 0.5f) && value < 1.4f)
-				encoder->frame_types[frame] = CLASS_UNVOICED;
+				encoder->frame_types[frame] = k_class_unvoiced;
 		}
 	}
 }
@@ -262,44 +262,44 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 	next_type = part[1].type;
 	next_energy = part[1].energy;
 	third_energy = part[2].energy;
-	if (last_type == CLASS_VOICED)
+	if (last_type == k_class_voiced)
 		voiced = encoder->voiced_count + 1;
 	else
 		voiced = 0;
 	if (voiced > 500)
 		voiced = 500;
-	if (silence > 20 && type != CLASS_SILENCE)
+	if (silence > 20 && type != k_class_silence)
 	{
 		count = 0;
 		for (i = 1; i <= 5; i++)
 		{
-			if (part[i].type == CLASS_SILENCE)
+			if (part[i].type == k_class_silence)
 				count++;
 		}
 		if (count >= 4 && energy < encoder->pitch_analysis.noise_level * 0.6f + encoder->pitch_analysis.speech_level * 0.4f)
-			type = CLASS_SILENCE;
+			type = k_class_silence;
 	}
-	if (IS_VOICED(last_type) && type == CLASS_SILENCE)
-		type = CLASS_UNVOICED;
-	if (last_type == CLASS_VOICED && next_type == CLASS_VOICED && type == CLASS_UNVOICED)
-		type = CLASS_VOICED;
+	if (IS_VOICED(last_type) && type == k_class_silence)
+		type = k_class_unvoiced;
+	if (last_type == k_class_voiced && next_type == k_class_voiced && type == k_class_unvoiced)
+		type = k_class_voiced;
 	if (voiced <= 1 && (IS_VOICED(next_type) || IS_VOICED(part[2].type)))
 	{
 		if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
 			(next_energy - last_energy > step || third_energy - energy > step)) || energy - last_energy > step ||
 			next_energy - energy > large_step)
-			type = CLASS_TRANSITION;
+			type = k_class_transition;
 	}
 	if (IS_VOICED(last_type) && !(IS_VOICED(next_type) && IS_VOICED(part[2].type)))
 	{
 		if (energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&
 			(next_energy - last_energy < -step || third_energy - energy < -step))
-			type = CLASS_TRANSITION;
+			type = k_class_transition;
 	}
-	if ((last_type == CLASS_SILENCE || last_type == CLASS_UNVOICED) && (next_type == CLASS_SILENCE || next_type == CLASS_UNVOICED) && type == CLASS_VOICED)
-		type = CLASS_TRANSITION;
+	if ((last_type == k_class_silence || last_type == k_class_unvoiced) && (next_type == k_class_silence || next_type == k_class_unvoiced) && type == k_class_voiced)
+		type = k_class_transition;
 	part[0].type = type;
-	if (type == CLASS_SILENCE)
+	if (type == k_class_silence)
 		silence++;
 	else
 		silence = 0;
@@ -610,7 +610,7 @@ done:
 			result_value = other_value;
 		}
 	}
-	if (last_type == CLASS_VOICED)
+	if (last_type == k_class_voiced)
 	{
 		larger = MAX(result, last_pitch);
 		if (fabs(result - last_pitch) / larger > 0.3f)
@@ -669,7 +669,7 @@ done:
 			}
 		}
 	}
-	if (part[0].type == CLASS_VOICED)
+	if (part[0].type == k_class_voiced)
 	{
 		if (part[0].correlation >= 0.8f)
 		{
@@ -704,7 +704,7 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 		quarter = part / 4;
 	else
 		quarter = 0;
-	if (encoder->state == ENCODER_NEW)
+	if (encoder->state == k_encoder_new)
 	{
 		pitch_prime_energy_levels(&encoder->pitch_analysis, encoder->filtered, encoder->part_analysis_count);
 		i = 0;
@@ -726,7 +726,7 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 		{
 			for (i = encoder->part_analysis_count / -2; i < 0; i++)
 			{
-				encoder->part_types[i] = CLASS_SILENCE;
+				encoder->part_types[i] = k_class_silence;
 				encoder->part_energies[i] = -50.0f;
 			}
 			encoder->part_types[0] = (byte)encoder->part_analyses[0].type;
@@ -800,7 +800,7 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 	return 0;
 }
 
-// Class, pitch and correlation of each frame from those of its parts. WMAV_UNEXPECTED unless a frame has one or two parts.
+// Class, pitch and correlation of each frame from those of its parts. k_wmav_unexpected unless a frame has one or two parts.
 // @retail 0x344ef5
 HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 {
@@ -810,7 +810,7 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 	int frame, first, i;
 	float larger;
 
-	if (encoder->state == ENCODER_NEW)
+	if (encoder->state == k_encoder_new)
 	{
 		for (frame = 0; frame < encoder->superframe_frames; frame++)
 		{
@@ -830,20 +830,20 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 			part_smooth_class(encoder, &encoder->part_analyses[first + total + i]);
 			part_smooth_pitch(encoder, &encoder->part_analyses[first + total + i]);
 		}
-		encoder->frame_types[frame] = CLASS_SILENCE;
+		encoder->frame_types[frame] = k_class_silence;
 		for (i = 0; i < encoder->frame_parts; i++)
 		{
-			if (encoder->part_analyses[first + i].type == CLASS_TRANSITION)
+			if (encoder->part_analyses[first + i].type == k_class_transition)
 			{
-				encoder->frame_types[frame] = CLASS_TRANSITION;
+				encoder->frame_types[frame] = k_class_transition;
 				break;
 			}
-			else if (encoder->part_analyses[first + i].type == CLASS_VOICED)
-				encoder->frame_types[frame] = CLASS_VOICED;
-			else if (encoder->part_analyses[first + i].type == CLASS_UNVOICED)
+			else if (encoder->part_analyses[first + i].type == k_class_voiced)
+				encoder->frame_types[frame] = k_class_voiced;
+			else if (encoder->part_analyses[first + i].type == k_class_unvoiced)
 			{
-				if (encoder->frame_types[frame] != CLASS_VOICED)
-					encoder->frame_types[frame] = CLASS_UNVOICED;
+				if (encoder->frame_types[frame] != k_class_voiced)
+					encoder->frame_types[frame] = k_class_unvoiced;
 			}
 		}
 		if (encoder->frame_parts == 1)
@@ -870,19 +870,19 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 			}
 		}
 		else
-			return WMAV_UNEXPECTED;
+			return k_wmav_unexpected;
 		encoder_check_unvoiced(encoder, superframe, frame);
-		if (encoder->last_frame_type == CLASS_VOICED && encoder->frame_types[frame] == CLASS_VOICED)
+		if (encoder->last_frame_type == k_class_voiced && encoder->frame_types[frame] == k_class_voiced)
 		{
 			larger = MAX(encoder->last_frame_pitch, encoder->frame_pitches[frame]);
 			if (fabs(encoder->last_frame_pitch - encoder->frame_pitches[frame]) / larger > 0.2)
-				encoder->frame_types[frame] = CLASS_TRANSITION;
+				encoder->frame_types[frame] = k_class_transition;
 		}
-		if ((encoder->last_frame_type == CLASS_VOICED || encoder->last_frame_type == CLASS_TRANSITION) && encoder->frame_types[frame] == CLASS_VOICED)
+		if ((encoder->last_frame_type == k_class_voiced || encoder->last_frame_type == k_class_transition) && encoder->frame_types[frame] == k_class_voiced)
 		{
 			larger = MAX(encoder->last_frame_pitch, encoder->frame_pitches[frame]);
 			if (fabs(encoder->last_frame_pitch - encoder->frame_pitches[frame]) / larger > 0.1)
-				encoder->frame_types[frame] = CLASS_TRANSITION;
+				encoder->frame_types[frame] = k_class_transition;
 		}
 		encoder->last_frame_type = encoder->frame_types[frame];
 		encoder->last_frame_pitch = encoder->frame_pitches[frame];
@@ -891,5 +891,5 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 	}
 	encoder->last_frame_type = last_class;
 	encoder->last_frame_pitch = last_pitch;
-	return WMAV_OK;
+	return k_wmav_ok;
 }

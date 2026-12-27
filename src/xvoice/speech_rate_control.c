@@ -2,6 +2,7 @@
 // input into superframes.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
+#include "layout_checks.h"
 
 typedef struct s_rate_entry         // 0xe8 bytes: modes allowed at one bit rate
 {
@@ -9,6 +10,7 @@ typedef struct s_rate_entry         // 0xe8 bytes: modes allowed at one bit rate
 	dword bits_per_second;
 	s_wmav_mode_set sets[4];
 } s_rate_entry;
+CHECK_SIZE(s_rate_entry, 0xe8);
 
 void *memset(void *, int, unsigned int);
 void *memcpy(void *, const void *, unsigned int);
@@ -18,7 +20,7 @@ void *memcpy(void *, const void *, unsigned int);
 
 extern const s_rate_entry g_speech_rate_modes[7];
 
-// Works out how many bits there are, and takes the modes that the bit rate allows from the table. WMAV_FAIL if it has no such
+// Works out how many bits there are, and takes the modes that the bit rate allows from the table. k_wmav_fail if it has no such
 // bit rate.
 // @retail 0x33f70f
 HRESULT rate_control_init(s_wmav_encoder *encoder)
@@ -29,7 +31,7 @@ HRESULT rate_control_init(s_wmav_encoder *encoder)
 	dword k;
 
 	if (control == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (k = 0; k < 7; k++)
 	{
 		if (encoder->samples_per_second == g_speech_rate_modes[k].samples_per_second && encoder->bytes_per_second * 8 == g_speech_rate_modes[k].bits_per_second)
@@ -39,7 +41,7 @@ HRESULT rate_control_init(s_wmav_encoder *encoder)
 		}
 	}
 	if (entry == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (i = 0; i < 4; i++)
 		control->sets[i] = entry->sets[i];
 	control->bits_per_part = (int)(((float)encoder->frame_samples / (encoder->frame_parts * encoder->samples_per_second)) * (encoder->bytes_per_second * 8) + 0.2f);
@@ -60,7 +62,7 @@ HRESULT rate_control_init(s_wmav_encoder *encoder)
 		control->sets[0].level = control->sets[0].music_level;
 	if (encoder->field_4728)
 		control->sets[1].level = control->sets[1].music_level;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Goes back to the levels that fit the bit rate on average.
@@ -73,7 +75,7 @@ HRESULT rate_control_reset_levels(s_wmav_encoder *encoder)
 	for (i = 0; i < 4; i++)
 		control->levels[i] = control->most_levels[i] = control->sets[i].level;
 	control->music_bits = (int)((dword)encoder->music_samples * control->bits_per_sample);
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // About how many bits a superframe of speech takes with the given levels. by_frame: the classes of its frames are known,
@@ -96,7 +98,7 @@ int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int
 			type = part[i].type;
 			bits += mode_bits[control->sets[type].modes[levels[type]]].bits;
 			control->counts[type]++;
-			if (type == CLASS_SILENCE && encoder->field_4724 && part->energy < 30.0)
+			if (type == k_class_silence && encoder->field_4724 && part->energy < 30.0)
 			{
 				bits += mode_bits[control->silence_mode].bits - mode_bits[control->sets[0].modes[levels[0]]].bits;
 				control->silent_count++;
@@ -112,7 +114,7 @@ int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int
 			type = encoder->frame_types[i];
 			bits += mode_bits[control->sets[type].modes[levels[type]]].bits;
 			control->counts[type] += encoder->frame_parts;
-			if (type == CLASS_SILENCE && encoder->field_4724)
+			if (type == k_class_silence && encoder->field_4724)
 			{
 				silent = 1;
 				for (j = 0; j < encoder->frame_parts; j++)
@@ -331,16 +333,16 @@ HRESULT encoder_music_buffer_room(s_wmav_encoder *encoder, int superframe)
 	int bytes = (int)((dword)encoder->packet_samples * encoder->rate_control->bits_per_sample) >> 3;
 	int left, count, used;
 
-	if (encoder->superframes[superframe].type == SUPERFRAME_MUSIC)
+	if (encoder->superframes[superframe].type == k_superframe_music)
 	{
 		left = encoder->left_bits + encoder->header_bits + encoder->buffer_bits;
-		if (encoder->superframes[superframe - 1].type == SUPERFRAME_MUSIC)
+		if (encoder->superframes[superframe - 1].type == k_superframe_music)
 		{
 			if (superframe == 0)
 				if ((int)((dword)encoder->buffer_bits >> 3) < encoder->music_buffer_bytes)
 					encoder->music_buffer_bytes = encoder->buffer_bits >> 3;
 		}
-		else if (encoder->superframes[superframe - 1].type == SUPERFRAME_SPEECH)
+		else if (encoder->superframes[superframe - 1].type == k_superframe_speech)
 		{
 			used = encoder->music_buffer_size;
 			count = (encoder->lookahead_packets + encoder->buffer_packets + 1) * bytes;
@@ -351,9 +353,9 @@ HRESULT encoder_music_buffer_room(s_wmav_encoder *encoder, int superframe)
 			encoder->music_buffer_bytes = MIN(encoder->music_buffer_bytes, encoder->most_music_buffer_bytes);
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // About how many bits the superframes from first to last take with the given levels. Music takes music_bits for each
@@ -370,7 +372,7 @@ int rate_control_expected_bits(s_wmav_encoder *encoder, const int *levels, int f
 	control->silent_count = 0;
 	for (i = first; i < last; i++)
 	{
-		if (encoder->superframes[i].type == SUPERFRAME_SPEECH)
+		if (encoder->superframes[i].type == k_superframe_speech)
 			total += rate_control_superframe_bits(encoder, levels, i, by_frame);
 		else
 		{
@@ -381,7 +383,7 @@ int rate_control_expected_bits(s_wmav_encoder *encoder, const int *levels, int f
 	return total;
 }
 
-// Sets the modes to try for each frame of a superframe, the bits it shall take and the most it may. WMAV_UNEXPECTED for a class
+// Sets the modes to try for each frame of a superframe, the bits it shall take and the most it may. k_wmav_unexpected for a class
 // or a bit rate that is not foreseen.
 // @retail 0x33ffbb
 HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int extra)
@@ -398,7 +400,7 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		type = encoder->frame_types[i];
 		modes[i] = control->sets[type].modes[control->levels[type]];
 		low_modes[i] = control->sets[type].modes[control->most_levels[type]];
-		if (type == CLASS_SILENCE && encoder->field_4724)
+		if (type == k_class_silence && encoder->field_4724)
 		{
 			silent = 1;
 			for (j = 0; j < encoder->frame_parts; j++)
@@ -421,10 +423,10 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			switch (encoder->frame_types[i])
 			{
-			case CLASS_SILENCE:
-			case CLASS_UNVOICED:
+			case k_class_silence:
+			case k_class_unvoiced:
 				break;
-			case CLASS_TRANSITION:
+			case k_class_transition:
 				part = encoder->frame_parts * i;
 				if (encoder->bytes_per_second == 625)
 				{
@@ -442,12 +444,12 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 						modes[i] = 7;
 				}
 				break;
-			case CLASS_VOICED:
+			case k_class_voiced:
 				if (encoder->frame_bits[i] >= mode_bits[7].bits && encoder->most_frame_bits[i] >= mode_bits[12].bits)
 					modes[i] = 12;
 				break;
 			default:
-				return WMAV_UNEXPECTED;
+				return k_wmav_unexpected;
 			}
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
@@ -459,7 +461,7 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
-			if (encoder->frame_types[i] == CLASS_VOICED || encoder->frame_types[i] == CLASS_TRANSITION)
+			if (encoder->frame_types[i] == k_class_voiced || encoder->frame_types[i] == k_class_transition)
 			{
 				if (modes[i] == 10 && encoder->most_frame_bits[i] >= mode_bits[13].bits)
 				{
@@ -485,21 +487,21 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			switch (encoder->frame_types[i])
 			{
-			case CLASS_SILENCE:
-			case CLASS_UNVOICED:
+			case k_class_silence:
+			case k_class_unvoiced:
 				break;
-			case CLASS_TRANSITION:
+			case k_class_transition:
 				if (modes[i] < 23 && encoder->most_frame_bits[i] >= mode_bits[23].bits)
 					modes[i] = 23;
 				else if (modes[i] < 20 && encoder->most_frame_bits[i] >= mode_bits[20].bits)
 					modes[i] = 20;
 				break;
-			case CLASS_VOICED:
+			case k_class_voiced:
 				if (modes[i] < 20 && encoder->most_frame_bits[i] >= mode_bits[20].bits)
 					modes[i] = 20;
 				break;
 			default:
-				return WMAV_UNEXPECTED;
+				return k_wmav_unexpected;
 			}
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
@@ -511,18 +513,18 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			switch (encoder->frame_types[i])
 			{
-			case CLASS_SILENCE:
-			case CLASS_UNVOICED:
+			case k_class_silence:
+			case k_class_unvoiced:
 				break;
-			case CLASS_VOICED:
-			case CLASS_TRANSITION:
+			case k_class_voiced:
+			case k_class_transition:
 				if (modes[i] < 29 && encoder->most_frame_bits[i] >= mode_bits[29].bits)
 					modes[i] = 29;
 				else if (modes[i] < 28 && encoder->most_frame_bits[i] >= mode_bits[28].bits)
 					modes[i] = 28;
 				break;
 			default:
-				return WMAV_UNEXPECTED;
+				return k_wmav_unexpected;
 			}
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
@@ -534,21 +536,21 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			switch (encoder->frame_types[i])
 			{
-			case CLASS_SILENCE:
-			case CLASS_UNVOICED:
+			case k_class_silence:
+			case k_class_unvoiced:
 				break;
-			case CLASS_TRANSITION:
+			case k_class_transition:
 				if (modes[i] < 31 && encoder->most_frame_bits[i] >= mode_bits[31].bits)
 					modes[i] = 31;
 				else if (modes[i] < 28 && encoder->most_frame_bits[i] >= mode_bits[28].bits)
 					modes[i] = 28;
 				break;
-			case CLASS_VOICED:
+			case k_class_voiced:
 				if (modes[i] < 28 && encoder->most_frame_bits[i] >= mode_bits[28].bits)
 					modes[i] = 28;
 				break;
 			default:
-				return WMAV_UNEXPECTED;
+				return k_wmav_unexpected;
 			}
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
@@ -560,28 +562,28 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		{
 			switch (encoder->frame_types[i])
 			{
-			case CLASS_SILENCE:
-			case CLASS_UNVOICED:
+			case k_class_silence:
+			case k_class_unvoiced:
 				break;
-			case CLASS_TRANSITION:
+			case k_class_transition:
 				if (modes[i] < 39 && encoder->most_frame_bits[i] >= mode_bits[39].bits)
 					modes[i] = 39;
 				else if (modes[i] < 36 && encoder->most_frame_bits[i] >= mode_bits[36].bits)
 					modes[i] = 36;
 				break;
-			case CLASS_VOICED:
+			case k_class_voiced:
 				if (modes[i] < 36 && encoder->most_frame_bits[i] >= mode_bits[36].bits)
 					modes[i] = 36;
 				break;
 			default:
-				return WMAV_UNEXPECTED;
+				return k_wmav_unexpected;
 			}
 			encoder->mode_choices[i].count = 1;
 			encoder->mode_choices[i].modes[0] = (word)modes[i];
 		}
 	}
 	else
-		return WMAV_UNEXPECTED;
+		return k_wmav_unexpected;
 
 	for (i = encoder->superframe_frames - 1; i >= 0; i--)
 	{
@@ -600,7 +602,7 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	encoder->frame_bit_limits[encoder->superframe_frames - 1] = lowest;
 	for (i = encoder->superframe_frames - 2; i >= 0; i--)
 		encoder->frame_bit_limits[i] = lowest - modes[i + 1];
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Cuts the input into superframes and returns how many of them can be coded now.
@@ -616,10 +618,10 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	int end = encoder->output_position;
 	int superframe = encoder->packet_samples;
 	int count = 0;
-	int last_type = SUPERFRAME_SPEECH;
+	int last_type = k_superframe_speech;
 	int i;
 
-	if (encoder->state == ENCODER_NEW)
+	if (encoder->state == k_encoder_new)
 	{
 		encoder->superframes[-1].type = (byte)encoder->first_type;
 		if (encoder->input_end == 0)
@@ -630,7 +632,7 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 			encoder->superframes[1].output_position = 0;
 			encoder->superframes[0].samples = samples;
 			encoder->superframes[0].short_samples = 0;
-			encoder->superframes[0].type = SUPERFRAME_SPEECH;
+			encoder->superframes[0].type = k_superframe_speech;
 			encoder->superframes[0].is_transition = 0;
 			encoder->superframes[0].music_offset = -1;
 			encoder->planned_superframes = 1;
@@ -641,12 +643,12 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	}
 	encoder->superframes[0].input_position = first;
 	encoder->superframes[0].output_position = end;
-	encoder->superframes[0].type = SUPERFRAME_SPEECH;
+	encoder->superframes[0].type = k_superframe_speech;
 	encoder->superframes[0].music_offset = -1;
 	encoder->superframes[0].is_transition = 0;
 	while (first < encoder->input_end)
 	{
-		if (last_type == SUPERFRAME_MUSIC)
+		if (last_type == k_superframe_music)
 		{
 			samples = encoder->music_samples;
 			for (i = 0; i < samples; i++)
@@ -672,10 +674,10 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 			count++;
 		else
 			encoder->superframes[count].input_position = encoder->superframes[count].output_position;
-		encoder->superframes[count].type = SUPERFRAME_SPEECH;
+		encoder->superframes[count].type = k_superframe_speech;
 		encoder->superframes[count].music_offset = -1;
 		encoder->superframes[count].is_transition = 0;
-		last_type = SUPERFRAME_SPEECH;
+		last_type = k_superframe_speech;
 	}
 	encoder->planned_superframes = 0;
 	while (encoder->superframes[encoder->planned_superframes].input_position < (encoder->lookahead_packets + 1) * superframe && encoder->planned_superframes < count)
@@ -693,7 +695,7 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 {
 	s_wmav_superframe *info = &encoder->superframes[superframe];
 
-	if (info->type == SUPERFRAME_SPEECH)
+	if (info->type == k_superframe_speech)
 	{
 		dword input_count = encoder->input_count;
 		int part_samples = encoder->frame_samples / encoder->frame_parts;
@@ -800,7 +802,7 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 
 		for (i = superframe; i < encoder->planned_superframes; i++)
 		{
-			if (encoder->superframes[i].type == SUPERFRAME_SPEECH)
+			if (encoder->superframes[i].type == k_superframe_speech)
 			{
 				speech += encoder->superframe_frames * encoder->frame_samples;
 				seen = 1;
@@ -813,5 +815,5 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 		not_music = (float)(1.0f - (float)music / (float)total);
 		encoder->speech_share = MAX(speech_part, not_music);
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

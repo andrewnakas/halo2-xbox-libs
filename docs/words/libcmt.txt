@@ -209,7 +209,7 @@
 3228bb fwrite | Writes `count` items of `size` bytes. Returns how many whole ones were written.
 322907 _flush | Writes what a buffer still holds and empties it; what was read is dropped. Returns 0, or EOF on failure.
 322964 _fflush_lk | The same, and for a stream opened with 'c' the system writes its own buffers too.
-322992 flush_streams | Flushes all streams. FLUSH_ALL: every one, returns how many it did; FLUSH_WRITTEN: only those that can be written, returns 0 or EOF.
+322992 flush_streams | Flushes all streams. _flush_all: every one, returns how many it did; _flush_written: only those that can be written, returns 0 or EOF.
 322a67 fflush | Writes what the buffer of a stream holds, or with 0 the buffers of all that can be written. Returns 0, or EOF on failure.
 322ab7 _flushall | Flushes every stream, returns how many.
 322ac0 install_float_conversions | Sets the pointers through which printf and scanf reach the conversions of floating point numbers. A program that needs none links without them.
@@ -373,7 +373,7 @@
 328d15 long_double_to_float | The same for float.
 328d2b text_to_double | The double that a text begins with, with the results of _ld12cvt.
 328d58 text_to_float | The float that a text begins with, with the results of _ld12cvt.
-328d85 __strgtold12 | Reads a decimal number, as far as the text goes on as one; *end is the first character behind it. `scale` is added to the exponent if the text has none, `decimals` of the digits stand behind the point if it has none, and with `short_exponent` a sign alone starts an exponent. Returns 0, or what is wrong (NO_NUMBER, ...).
+328d85 __strgtold12 | Reads a decimal number, as far as the text goes on as one; *end is the first character behind it. `scale` is added to the exponent if the text has none, `decimals` of the digits stand behind the point if it has none, and with `short_exponent` a sign alone starts an exponent. Returns 0, or what is wrong (k_no_number, ...).
 3291fc can_read | 1 if the memory can be read.
 329217 can_write | 1 if the memory can be written.
 329232 _ValidateExecute | 1 if the address can be read; whether it holds code is not tested.
@@ -390,7 +390,7 @@
 3296ca __mtold12 | Turns decimal digits (0..9, not characters) into a number. They must not all be zero.
 329798 __ld12mul | a *= b, rounded to 80 bits. What is too large becomes infinite, what is too small 0.
 3299ba __multtenpow12 | Multiplies a number by a power of ten. Without `keep_extra` it is cut to 64 bits first.
-329a30 $I10_OUTPUT | The decimal digits of a number of 80 bits: `digits` of them (21 at most), or with DIGITS_ARE_DECIMALS so many behind the decimal point; zeros at the end are left out. Returns 0 if it is infinite or no number, and gives a text such as "1#INF" then.
+329a30 $I10_OUTPUT | The decimal digits of a number of 80 bits: `digits` of them (21 at most), or with k_digits_are_decimals so many behind the decimal point; zeros at the end are left out. Returns 0 if it is infinite or no number, and gives a text such as "1#INF" then.
 329ca7 _setmode_lk | Makes a file that the caller has locked text or binary (_O_TEXT, _O_BINARY). Returns what it was, or -1 for another mode.
 372c50 _aullshr | Shifts edx:eax to the right by cl bits, without sign.
 372c70 _aullrem | a % b without sign.

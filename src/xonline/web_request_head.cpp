@@ -3,6 +3,7 @@
 // links. The requests themselves are in web_request.cpp and web_download.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 #pragma intrinsic(_rotr)
 
 struct s_date;
@@ -16,13 +17,13 @@ extern "C"
 	int __stdcall SystemTimeToFileTime(const s_date *, s_time *);
 }
 
-#define BUILD 5849                 // of the library; the servers get it as the last part of the version
-#define GET_HTTP_1_0 0x4000000     // s_request.flags: HTTP 1.0, else 1.1
-#define LIMIT_FLAGS 0x1f           // the bits of s_method.flags that have a meaning (LIMIT_.. in web_request_frame.cpp)
-#define MAX_DELAY 3600000          // ms: an hour
-#define DATE_LENGTH 29             // of a text like "Sun, 06 Nov 1994 08:49:37 GMT"
-#define DATE_ROOM 40
-#define HEAD_RESERVE 100           // when a head did not fit although its length was reckoned, so much more is asked for
+#define k_build 5849                 // of the library; the servers get it as the last part of the version
+#define k_get_http_1_0 0x4000000     // s_request.flags: HTTP 1.0, else 1.1
+#define k_limit_flags 0x1f           // the bits of s_method.flags that have a meaning (LIMIT_.. in web_request_frame.cpp)
+#define k_max_delay 3600000          // ms: an hour
+#define k_date_length 29             // of a text like "Sun, 06 Nov 1994 08:49:37 GMT"
+#define k_date_room 40
+#define k_head_reserve 100           // when a head did not fit although its length was reckoned, so much more is asked for
 
 #pragma pack(push, 4)
 struct s_date                     // the parts of a time, as the system calls give them
@@ -36,8 +37,10 @@ struct s_date                     // the parts of a time, as the system calls gi
 	word second;                  // 0xc
 	word milliseconds;            // 0xe
 };
+CHECK_SIZE(s_date, 0x10);
 
 struct s_version { word low; word high; };   // the two numbers in front of BUILD, the high one first
+CHECK_SIZE(s_version, 0x4);
 #pragma pack(pop)
 
 extern const char g_online_month_names[13][4];         // from 1 on, as in s_date
@@ -64,22 +67,22 @@ int __cdecl online_print(char *out, dword size, const char *format, ...)
 }
 
 // A time as it stands in the head of a web request. *size is the room, at least 40 bytes, and then the length of the text; with less room
-// the result is E_BUFFER_TOO_SMALL.
+// the result is k_e_buffer_too_small.
 // @retail 0x3c115b
 HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *time)
 {
 	s_date date;
-	if (*size < DATE_ROOM)
+	if (*size < k_date_room)
 	{
-		*size = DATE_ROOM;
-		return E_BUFFER_TOO_SMALL;
+		*size = k_date_room;
+		return k_e_buffer_too_small;
 	}
 	FileTimeToSystemTime(time, &date);
 	int length = online_print(out, *size, "%s, %02d %s %4d %02d:%02d:%02d GMT", g_online_day_names[date.weekday], date.day, g_online_month_names[date.month], date.year, date.hour, date.minute, date.second);
 	if (length < 0)
 	{
-		*size = DATE_ROOM;
-		return E_BUFFER_TOO_SMALL;
+		*size = k_date_room;
+		return k_e_buffer_too_small;
 	}
 	*size = length;
 	return 0;
@@ -91,9 +94,9 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 {
 	char copy[32];
 	s_date date;
-	if (strlen(text) != DATE_LENGTH)
+	if (strlen(text) != k_date_length)
 		return 0;
-	lstrcpynA(copy, text, DATE_LENGTH + 1);
+	lstrcpynA(copy, text, k_date_length + 1);
 	if (copy[3] != ',' || copy[4] != ' ' || copy[11] != ' ' || copy[16] != ' ' || copy[19] != ':' || copy[22] != ':' || copy[25] != ' ' || copy[26] != 'G' || copy[27] != 'M' || copy[28] != 'T')
 		return 0;
 	memset(&date, 0, sizeof(date));
@@ -126,12 +129,12 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 }
 
 // Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since then; else the
-// server sends all of it. *size is the room, then the length of the head. If there is too little, the result is E_BUFFER_TOO_SMALL and
+// server sends all of it. *size is the room, then the length of the head. If there is too little, the result is k_e_buffer_too_small and
 // *size what is needed. The numbers in the sum are the most that the fixed texts below can take.
 // @retail 0x3c133c
 HRESULT c_client::web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
 {
-	char date[DATE_ROOM];
+	char date[k_date_room];
 	char range[12];               // the offset as a number
 	dword date_size;
 	int length = 0;
@@ -142,9 +145,9 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		web_request_print_date(date, &date_size, time);
 	}
 	dword needed = strlen(path) + 52;
-	if (!(flags & GET_WITHOUT_TYPE))
+	if (!(flags & k_get_without_type))
 		needed += 29;
-	if (!(flags & GET_WITHOUT_HOST))
+	if (!(flags & k_get_without_host))
 		needed += 23;
 	if (headers != 0)
 		needed += headers_size;
@@ -155,40 +158,40 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 	if (left < needed)
 	{
 		*size = needed;
-		return E_BUFFER_TOO_SMALL;
+		return k_e_buffer_too_small;
 	}
 	const s_version *version = &g_online_service_versions[service];
 	word high = version->high;
 	word low = version->low;
-	const char *format = flags & GET_HTTP_1_0 ? "GET %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "GET %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
+	const char *format = flags & k_get_http_1_0 ? "GET %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "GET %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
 	char *text = *(char *volatile *)&out;   // volatile only for the compiler
-	length = online_print(text, left, format, path, service, high, low, BUILD);
+	length = online_print(text, left, format, path, service, high, low, k_build);
 	if (length < 0)
 	{
-		*size = needed + HEAD_RESERVE;
-		return E_BUFFER_TOO_SMALL;
+		*size = needed + k_head_reserve;
+		return k_e_buffer_too_small;
 	}
 	left -= length;
 	text += length;
-	if (!(flags & GET_WITHOUT_TYPE))
+	if (!(flags & k_get_without_type))
 	{
 		length = online_print(text, left, "Content-type: xon/%x\r\n", service);
 		if (length < 0)
 		{
-			*size = needed + HEAD_RESERVE;
-			result = E_BUFFER_TOO_SMALL;
+			*size = needed + k_head_reserve;
+			result = k_e_buffer_too_small;
 			goto done;
 		}
 		left -= length;
 		text += length;
 	}
-	if (!(flags & GET_WITHOUT_HOST))
+	if (!(flags & k_get_without_host))
 	{
 		length = online_print(text, left, "Host: %d.%d.%d.%d\r\n", ((byte *)&address)[0], ((byte *)&address)[1], ((byte *)&address)[2], ((byte *)&address)[3]);
 		if (length < 0)
 		{
-			*size = needed + HEAD_RESERVE;
-			result = E_BUFFER_TOO_SMALL;
+			*size = needed + k_head_reserve;
+			result = k_e_buffer_too_small;
 			goto done;
 		}
 		left -= length;
@@ -199,8 +202,8 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		length = online_print(text, left, "If-Range: %s\r\n", date);
 		if (length < 0)
 		{
-			*size = needed + HEAD_RESERVE;
-			result = E_BUFFER_TOO_SMALL;
+			*size = needed + k_head_reserve;
+			result = k_e_buffer_too_small;
 			goto done;
 		}
 		left -= length;
@@ -208,8 +211,8 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		length = online_print(text, left, "Range: bytes=%s-\r\n", range);
 		if (length < 0)
 		{
-			*size = needed + HEAD_RESERVE;
-			result = E_BUFFER_TOO_SMALL;
+			*size = needed + k_head_reserve;
+			result = k_e_buffer_too_small;
 			goto done;
 		}
 		left -= length;
@@ -223,8 +226,8 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 	length = online_print(text, left, "\r\n");
 	if (length < 0)
 	{
-		*size = needed + HEAD_RESERVE;
-		result = E_BUFFER_TOO_SMALL;
+		*size = needed + k_head_reserve;
+		result = k_e_buffer_too_small;
 		goto done;
 	}
 	*size = text - out + length;
@@ -241,7 +244,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	char *text = out;
 	int length;
 	dword needed = strlen(path) + 53;
-	if (!(flags & POST_WITHOUT_TYPE))
+	if (!(flags & k_post_without_type))
 		needed += 29;
 	if (headers != 0)
 		needed += headers_size;
@@ -250,27 +253,27 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	if (left < needed)
 	{
 		*size = needed;
-		return E_BUFFER_TOO_SMALL;
+		return k_e_buffer_too_small;
 	}
 	const s_version *version = &g_online_service_versions[service];
 	word high = version->high;
 	word low = version->low;
-	const char *format = flags & POST_HTTP_1_1 ? "POST %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "POST %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
-	length = online_print(out, left, format, path, service, high, low, BUILD);
+	const char *format = flags & k_post_http_1_1 ? "POST %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "POST %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
+	length = online_print(out, left, format, path, service, high, low, k_build);
 	if (length < 0)
 	{
-		*size = needed + HEAD_RESERVE;
-		return E_BUFFER_TOO_SMALL;
+		*size = needed + k_head_reserve;
+		return k_e_buffer_too_small;
 	}
 	left -= length;
 	text = out + length;
-	if (!(flags & POST_WITHOUT_TYPE))
+	if (!(flags & k_post_without_type))
 	{
 		length = online_print(text, left, "Content-type: xon/%x\r\n", service);
 		if (length < 0)
 		{
-			*size = needed + HEAD_RESERVE;
-			return E_BUFFER_TOO_SMALL;
+			*size = needed + k_head_reserve;
+			return k_e_buffer_too_small;
 		}
 		left -= length;
 		text += length;
@@ -278,8 +281,8 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	length = online_print(text, left, "Content-Length: %I64u\r\n", content_size);
 	if (length < 0)
 	{
-		*size = needed + HEAD_RESERVE;
-		return E_BUFFER_TOO_SMALL;
+		*size = needed + k_head_reserve;
+		return k_e_buffer_too_small;
 	}
 	left -= length;
 	text += length;
@@ -291,14 +294,14 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	length = online_print(text, left, "\r\n");
 	if (length < 0)
 	{
-		*size = needed + HEAD_RESERVE;
-		return E_BUFFER_TOO_SMALL;
+		*size = needed + k_head_reserve;
+		return k_e_buffer_too_small;
 	}
 	*size = length - (dword)out + (dword)text;
 	return 0;
 }
 
-// The part of a link from the first slash on; E_INVALID_DATA if there is none, and the path is 0.
+// The part of a link from the first slash on; k_e_invalid_data if there is none, and the path is 0.
 // @retail 0x3c17a8
 HRESULT c_client::web_url_find_path(const char *url, dword length, const char **path, dword *path_length)
 {
@@ -315,11 +318,11 @@ HRESULT c_client::web_url_find_path(const char *url, dword length, const char **
 		}
 		url++;
 	}
-	return E_INVALID_DATA;
+	return k_e_invalid_data;
 }
 
 // Reads an address of four numbers with or without a port; without one it is 3074. The address is in network order, the port is not. The
-// text has no zero at its end. E_BAD_ADDRESS if anything else stands in it; the port may then be wrong.
+// text has no zero at its end. k_e_bad_address if anything else stands in it; the port may then be wrong.
 // @retail 0x3c17e0
 HRESULT c_client::web_url_read_address(const char *url, dword length, dword *address, word *port)
 {
@@ -330,7 +333,7 @@ HRESULT c_client::web_url_read_address(const char *url, dword length, dword *add
 	long no_digit = 1;
 	long has_port = 0;
 	*address = 0;
-	*port = PORT_ONLINE;
+	*port = k_port_online;
 	while (length-- != 0)
 	{
 		if (dots > 3)
@@ -383,7 +386,7 @@ HRESULT c_client::web_url_read_address(const char *url, dword length, dword *add
 		return 0;
 	}
 bad:
-	return E_BAD_ADDRESS;
+	return k_e_bad_address;
 }
 
 // Takes over what a line of the answer's head says: length, dates, an error of the server, the status, and how often the method may be
@@ -399,7 +402,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 		line += 15;
 		skip_blanks(line);
 		int64 total = _atoi64(line);
-		request->flags &= ~REQUEST_SIZE_UNKNOWN;
+		request->flags &= ~k_request_size_unknown;
 		request->total = total;
 	}
 	else if (_strnicmp(line, "Last-Modified:", 14) == 0)
@@ -428,7 +431,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 		line += 8;
 		skip_blanks(line);
 		long delay = atoi(line);
-		if (delay >= 0 && delay <= MAX_DELAY && request->address.service < SERVICE_COUNT && request->address.service != 0)
+		if (delay >= 0 && delay <= k_max_delay && request->address.service < k_service_count && request->address.service != 0)
 		{
 			s_method_table *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
@@ -443,7 +446,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 		hex_to_number(line, strlen(line), &value);
 		dword flags = (dword)value;
 		// as in the original: the flags are taken only if one of the bits without a meaning is set
-		if ((flags & ~LIMIT_FLAGS) != 0 && request->address.service < SERVICE_COUNT && request->address.service != 0)
+		if ((flags & ~k_limit_flags) != 0 && request->address.service < k_service_count && request->address.service != 0)
 		{
 			s_method_table *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
@@ -460,28 +463,28 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 			i++;
 		line[i] = 0;
 		request->status = atoi(line);
-		if (request->status >= HTTP_BAD_REQUEST)
-			request->server_result = E_SERVICE_ERROR;      // unless a line X-Err behind it says more
+		if (request->status >= k_http_bad_request)
+			request->server_result = k_e_service_error;      // unless a line X-Err behind it says more
 	}
 	return 0;
 }
 
 // Has to be called for each part of an answer that comes in; `size` is how many bytes have come. Takes the lines of the head out of the
-// buffer and moves the content to its front; the unfinished line at the end stays for the next call. With REQUEST_FILLS_REPLY the first
+// buffer and moves the content to its front; the unfinished line at the end stays for the next call. With k_request_fills_reply the first
 // reply_size bytes of the content go to request->reply. *body is 1 only once, in the call that finishes all this: then request->used is
 // what the buffer has of the content. Returns 0, or an error if the whole content is smaller than the reply: that of the server, or
-// E_INVALID_DATA.
+// k_e_invalid_data.
 // @retail 0x3c1b68
 HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long *body)
 {
 	HRESULT result = 0;
 	*body = 0;
-	if (request->head & HEAD_OPEN)
+	if (request->head & k_head_open)
 	{
 		byte *text = request->buffer;
 		byte *line = text;
 		dword left = request->used + size;
-		if (request->head & HEAD_REPLY)
+		if (request->head & k_head_reply)
 		{
 			size = left;
 			if (size > request->reply_size - request->reply_used)
@@ -494,12 +497,12 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 			request->used = left;
 			if (request->reply_size == request->reply_used)
 			{
-				request->head &= ~HEAD_REPLY;
+				request->head &= ~k_head_reply;
 				*body = 1;
 			}
 			goto done;
 		}
-		while (left > 1 && (request->head & HEAD_OPEN))
+		while (left > 1 && (request->head & k_head_open))
 		{
 			if (*text == '\r' && text[1] == '\n')
 			{
@@ -508,18 +511,18 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 				left -= 2;
 				if (web_request_read_line((char *)line, request) != 0)
 				{
-					request->head &= ~HEAD_READING;
-					if (request->flags & REQUEST_FILLS_REPLY)
+					request->head &= ~k_head_reading;
+					if (request->flags & k_request_fills_reply)
 					{
 						size = left;
 						if (size < request->reply_size)
 						{
 							if (request->total >= request->reply_size)
-								request->head |= HEAD_REPLY;
+								request->head |= k_head_reply;
 							else
 							{
 								if (request->server_result >= 0)
-									request->server_result = E_INVALID_DATA;
+									request->server_result = k_e_invalid_data;
 								result = request->server_result;
 								goto done;
 							}
@@ -549,7 +552,7 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 				left--;
 			}
 		}
-		if (request->head & HEAD_OPEN)
+		if (request->head & k_head_open)
 		{
 			byte *rest_end = text + left;
 			size = rest_end - line;

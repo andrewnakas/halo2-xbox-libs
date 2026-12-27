@@ -39,7 +39,7 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe);
 HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe);
 
 // Appends the bits of the superframe just coded to the buffer, with the bit for speech or music and, for a superframe that is
-// not full, its count of samples in front. WMAV_FAIL if the buffer has no room.
+// not full, its count of samples in front. k_wmav_fail if the buffer has no room.
 // @retail 0x3391ea
 HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_superframe *info)
 {
@@ -48,7 +48,7 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	encoder->superframe_count = 0;
 	bits = encoder->coded_bits;
 	encoder->coded_written = (short)encoder->coded_bits;
-	for (i = 0; i < WMAV_MOST_SUPERFRAMES; i++)
+	for (i = 0; i < k_wmav_most_superframes; i++)
 	{
 		if (encoder->superframe_bits[i] == -1)
 			break;
@@ -59,12 +59,12 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	if (speech)
 	{
 		if (encoder->buffer_bits + bits + 2 >= encoder->buffer_size * 8)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	else
 	{
 		if (encoder->buffer_bits + bits + 1 >= encoder->buffer_size * 8)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	for (k = -1; k < encoder->time_stamp_count - 1; k++)
 	{
@@ -92,12 +92,12 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	bits_move(encoder->coded, encoder->coded_read, encoder->buffer, encoder->buffer_bits, bits);
 	encoder->buffer_bits += bits;
 	if (encoder->buffer_bits >= encoder->buffer_size * 8)
-		return WMAV_FAIL;
-	return WMAV_OK;
+		return k_wmav_fail;
+	return k_wmav_ok;
 }
 
 // Fills a packet: its head, the bits left over from the last superframe, then the first bits of the buffer. The rest of a
-// superframe that does not fit waits in left_buffer for the next packet. WMAV_FAIL if the left over bits are more than the head
+// superframe that does not fit waits in left_buffer for the next packet. k_wmav_fail if the left over bits are more than the head
 // can tell.
 // @retail 0x3393a2
 HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, dword *written, int *samples, int64 *time)
@@ -124,10 +124,10 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 	max = (1 << encoder->superframe_count_width) - 1;
 	room -= encoder->left_bits;
 	if (room < 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (encoder->left_bits >= 1 << encoder->left_bits_width)
-		return WMAV_FAIL;
-	for (i = 0; i < WMAV_MOST_SUPERFRAMES; i++)
+		return k_wmav_fail;
+	for (i = 0; i < k_wmav_most_superframes; i++)
 	{
 		if (encoder->superframe_bits[i] == -1 || encoder->superframe_bits[i] >= room)
 			break;
@@ -139,7 +139,7 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 	next = i;
 	width += encoder->joint_lsf_width + encoder->left_bits_width + encoder->superframe_count_width;
 	if ((dword)width > 32)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	number = (number << encoder->joint_lsf_width) + 1;
 	number = (number << encoder->superframe_count_width) + count;
 	number = (number << encoder->left_bits_width) + encoder->left_bits;
@@ -222,7 +222,7 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 	}
 	if (next == -1)
 	{
-		for (i = 0; i < WMAV_MOST_SUPERFRAMES; i++)
+		for (i = 0; i < k_wmav_most_superframes; i++)
 			encoder->superframe_bits[i] = -1;
 		encoder->superframe_times[0] = (int64)(dword)encoder->superframe_samples[count - 1] * 10000000 / encoder->samples_per_second
 			+ encoder->superframe_times[count - 1];
@@ -232,7 +232,7 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 		int first = encoder->superframe_bits[next];
 		int to = 0;
 
-		for (i = next; i < WMAV_MOST_SUPERFRAMES; i++)
+		for (i = next; i < k_wmav_most_superframes; i++)
 		{
 			if (encoder->superframe_bits[i] == -1)
 				break;
@@ -241,14 +241,14 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 			encoder->superframe_bits[to] = encoder->superframe_bits[i] - first;
 			to++;
 		}
-		for (i = to; i < WMAV_MOST_SUPERFRAMES; i++)
+		for (i = to; i < k_wmav_most_superframes; i++)
 		{
 			if (encoder->superframe_bits[i] == -1)
 				break;
 			encoder->superframe_bits[i] = -1;
 		}
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Remembers the time that the caller gives for the first sample of its input.
@@ -306,14 +306,14 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 	byte last_type = encoder->superframes[index - 1].type;
 	int frame;
 
-	if (encoder->superframes[index].type == SUPERFRAME_SPEECH)
+	if (encoder->superframes[index].type == k_superframe_speech)
 	{
 		frame = encoder->superframes[index].input_position / encoder->superframe_length;
 		encoder_collect_filters(encoder, frame);
 		result = encoder_classify_frames(encoder, frame);
 		if (result != 0)
 			return result;
-		if (last_type == SUPERFRAME_MUSIC)
+		if (last_type == k_superframe_music)
 		{
 			result = encoder_reset_last_lsf(encoder);
 			if (result != 0)
@@ -323,7 +323,7 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 		if (result != 0)
 			return result;
 		encoder->speech_position = encoder->superframes[index].output_position;
-		if (last_type == SUPERFRAME_MUSIC)
+		if (last_type == k_superframe_music)
 		{
 			result = encoder_prime_speech(encoder);
 			if (result != 0)
@@ -342,7 +342,7 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 		if (result != 0)
 			return result;
 	}
-	else if (encoder->superframes[index].type == SUPERFRAME_MUSIC)
+	else if (encoder->superframes[index].type == k_superframe_music)
 	{
 		if (encoder->superframes[index].samples != 0)
 		{
@@ -357,7 +357,7 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 				return result;
 		}
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Takes samples until a packet and what the encoder must see behind it are there; then codes the packet. Without enough input
@@ -373,15 +373,15 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	dword i;
 
 	if (encoder == 0 || input == 0 || used == 0 || packet == 0 || written == 0 || output != 0 && output_written == 0)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	if (!encoder->ready)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	encoder->real_fft = fourier_transform_real;
 	encoder->complex_fft = fourier_inverse_real;
 	if (cpu_has_sse())
 		FLUSH_TO_ZERO();
 	if (encoder->order != 10 && encoder->order != 16)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	count = encoder->packet_samples;
 	encoder_note_input_time(encoder, time);
 	for (i = 0; i < input_size / encoder->sample_bytes && encoder->input_count + i < encoder->lookahead_samples + count; i++)
@@ -398,7 +398,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 			*samples = 0;
 		if (output)
 			*output_written = 0;
-		return WMAV_OK;
+		return k_wmav_ok;
 	}
 	encoder->wants_output = 1;
 	if (output == 0)
@@ -434,7 +434,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	if (output)
 	{
 		if ((short)output_size < (short)encoder->sample_bytes * (short)count)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		samples_to_short(encoder->output, output, count);
 		*output_written = encoder->sample_bytes * count;
 	}
@@ -445,7 +445,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	first = count - size;
 	memcpy(encoder->output + first - count, encoder->output + first, (encoder->output_position - first) * sizeof(float));
 	if (encoder->output_position < count || encoder->input_position < count || encoder->input_count < (dword)count)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	encoder->input_count -= count;
 	encoder->output_position -= count;
 	encoder->input_position -= count;
@@ -453,9 +453,9 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	for (i = 0; i < (dword)(encoder->part_analysis_count - size); i++)
 		encoder->part_analyses[i] = encoder->part_analyses[i + size];
 	encoder_shift_input_times(encoder);
-	if (encoder->state == ENCODER_NEW)
-		encoder->state = ENCODER_RUNNING;
-	return WMAV_OK;
+	if (encoder->state == k_encoder_new)
+		encoder->state = k_encoder_running;
+	return k_wmav_ok;
 }
 
 // At the end of the input: codes the next packet, with silence behind the last sample. Writes 0 bytes when nothing is left.
@@ -470,9 +470,9 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 	int64 time;
 
 	if (encoder == 0 || packet == 0 || written == 0 || output != 0 && output_written == 0)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	if (!encoder->ready)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	encoder->real_fft = fourier_transform_real;
 	encoder->complex_fft = fourier_inverse_real;
 	if (cpu_has_sse())
@@ -481,7 +481,7 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 	encoder->wants_output = 1;
 	if (output == 0)
 		encoder->wants_output = 0;
-	if (encoder->state != ENCODER_FLUSHING)
+	if (encoder->state != k_encoder_flushing)
 	{
 		encoder->input_end = encoder->input_count;
 		if (encoder->input_count < encoder->input_size - encoder->history)
@@ -567,13 +567,13 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 		if (size > encoder->input_end)
 			size = encoder->input_end;
 		if (output_size < encoder->sample_bytes * size)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		samples_to_short(encoder->output, output, size);
 		*output_written = encoder->sample_bytes * size;
 	}
 	encoder->input_position -= (short)MIN(encoder->input_position, (int)done);
 	encoder->output_position -= (short)done;
-	encoder->state = ENCODER_FLUSHING;
+	encoder->state = k_encoder_flushing;
 	if (encoder->planned_superframes != 0 || encoder->output_position != 0)
 	{
 		for (i = 0; i < (int)(encoder->history - count + encoder->input_count); i++)
@@ -593,5 +593,5 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 			encoder->part_analyses[i] = encoder->part_analyses[i + size];
 		encoder_shift_input_times(encoder);
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

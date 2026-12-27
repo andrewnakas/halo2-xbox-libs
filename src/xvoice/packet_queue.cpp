@@ -2,9 +2,11 @@
 // have come too, and fits that delay to what the network does.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
+#include "layout_checks.h"
 extern "C" double __cdecl fabs(double);
 
 struct s_packet_header { word spurt : 4; word index : 12; };
+CHECK_SIZE(s_packet_header, 0x2);
 
 // An empty one, in no list.
 // @retail 0x336191
@@ -18,7 +20,7 @@ void s_last_packet::free()
 {
 	if (data)
 	{
-		voice_engine_free(data, TAG_BUFFERS);
+		voice_engine_free(data, k_tag_buffers);
 		data = 0;
 	}
 }
@@ -27,7 +29,7 @@ void s_last_packet::free()
 // @retail 0x3361bb
 BOOL s_last_packet::allocate(DWORD size)
 {
-	data = (byte *)voice_engine_allocate(size, TAG_BUFFERS);
+	data = (byte *)voice_engine_allocate(size, k_tag_buffers);
 	if (data == 0)
 		return 0;
 	used = 1;
@@ -71,7 +73,7 @@ ULONGLONG __stdcall c_packet_queue::round_to_common_start(ULONGLONG time)
 void c_packet_queue::set_defaults(s_queue_settings *config)
 {
 	if (config->packet_time == 0)
-		config->packet_time = FRAME_TIME;
+		config->packet_time = k_frame_time;
 	if (config->min_delay == 0)
 		config->min_delay = 80;
 	if (config->max_delay == 0)
@@ -92,10 +94,10 @@ c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULON
 	e_packet_state result;
 
 	*time = 0;
-	DWORD expected = ((DWORD)(output_time / packet_time) + start_index) & PACKET_NUMBER_MASK;
-	DWORD base = expected + PACKET_NUMBER_MASK + 1;
-	DWORD low = (base - max_delay_packets) & PACKET_NUMBER_MASK;
-	DWORD high = (base + max_delay_packets) & PACKET_NUMBER_MASK;
+	DWORD expected = ((DWORD)(output_time / packet_time) + start_index) & k_packet_number_mask;
+	DWORD base = expected + k_packet_number_mask + 1;
+	DWORD low = (base - max_delay_packets) & k_packet_number_mask;
+	DWORD high = (base + max_delay_packets) & k_packet_number_mask;
 
 	if (low < high)
 	{
@@ -126,7 +128,7 @@ c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULON
 		}
 	}
 	if (result == packet_valid)
-		*time = ((index - expected) & PACKET_NUMBER_MASK) * packet_time + output_time;
+		*time = ((index - expected) & k_packet_number_mask) * packet_time + output_time;
 	if (result == packet_out_of_range)
 		out_of_range++;
 	else
@@ -311,14 +313,14 @@ void c_packet_queue::adapt_delay()
 // @retail 0x336782
 void c_packet_queue::shut_down()
 {
-	voice_engine_free(losses, TAG_BUFFERS);
+	voice_engine_free(losses, k_tag_buffers);
 	losses = 0;
 	if (records)
 	{
 		delete[] records;
 		records = 0;
 	}
-	voice_engine_free(memory, TAG_BUFFERS);
+	voice_engine_free(memory, k_tag_buffers);
 	memory = 0;
 	last_packet.free();
 }
@@ -359,13 +361,13 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 		max_delay_packets = config.max_delay / packet_time;
 		packet_size = config.packet_size;
 		loss_count = max_delay_packets - min_delay_packets + 1;
-		losses = (double *)voice_engine_allocate(loss_count * sizeof(double), TAG_BUFFERS);
+		losses = (double *)voice_engine_allocate(loss_count * sizeof(double), k_tag_buffers);
 		if (losses == 0)
 		{
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		memory = (byte *)voice_engine_allocate(packet_size * buffer_count, TAG_BUFFERS);
+		memory = (byte *)voice_engine_allocate(packet_size * buffer_count, k_tag_buffers);
 		if (memory == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -433,7 +435,7 @@ HRESULT c_packet_queue::flush()
 void c_packet_queue::restart(DWORD index)
 {
 	start_time += output_time;
-	start_index = (index - delay_packets) & PACKET_NUMBER_MASK;
+	start_index = (index - delay_packets) & k_packet_number_mask;
 	output_time = 0;
 	late = 0;
 	received = 0;

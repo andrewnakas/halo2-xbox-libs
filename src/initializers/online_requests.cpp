@@ -2,14 +2,16 @@
 // does nothing, but is registered all the same. These were compiled for size.
 // @flags /O1
 #include "initializers_lib.h"
+#include "layout_checks.h"
 
-#define REQUEST_INITIALIZED 1
+#define k_request_initialized 1
 
 struct s_pending_request
 {
 	long unknown_0;
-	byte flags;                     // 0x4: REQUEST_INITIALIZED, and others that are set later
+	byte flags;                     // 0x4: k_request_initialized, and others that are set later
 };
+CHECK_SIZE(s_pending_request, 0x8);
 extern s_pending_request g_network_configuration_online_file, g_bungienet_user_settings_request,
 	g_online_daily_message_request, g_matchmaking_hopper_request;
 
@@ -23,7 +25,7 @@ void destroy_network_configuration_online_file()
 // @retail 0x376a30
 void construct_network_configuration_online_file()
 {
-	g_network_configuration_online_file.flags |= REQUEST_INITIALIZED;
+	g_network_configuration_online_file.flags |= k_request_initialized;
 	atexit(destroy_network_configuration_online_file);
 }
 
@@ -37,7 +39,7 @@ void destroy_bungienet_user_settings_request()
 // @retail 0x376a70
 void construct_bungienet_user_settings_request()
 {
-	g_bungienet_user_settings_request.flags |= REQUEST_INITIALIZED;
+	g_bungienet_user_settings_request.flags |= k_request_initialized;
 	atexit(destroy_bungienet_user_settings_request);
 }
 
@@ -51,7 +53,7 @@ void destroy_online_daily_message_request()
 // @retail 0x376a90
 void construct_online_daily_message_request()
 {
-	g_online_daily_message_request.flags |= REQUEST_INITIALIZED;
+	g_online_daily_message_request.flags |= k_request_initialized;
 	atexit(destroy_online_daily_message_request);
 }
 
@@ -65,6 +67,6 @@ void destroy_matchmaking_hopper_request()
 // @retail 0x3778b0
 void construct_matchmaking_hopper_request()
 {
-	g_matchmaking_hopper_request.flags |= REQUEST_INITIALIZED;
+	g_matchmaking_hopper_request.flags |= k_request_initialized;
 	atexit(destroy_matchmaking_hopper_request);
 }

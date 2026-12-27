@@ -22,7 +22,7 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 	if (HAS_BUFFER(stream))
 		buffer_size = stream->_bufsiz;
 	else
-		buffer_size = BUFFER_SIZE;
+		buffer_size = k_buffer_size;
 	while (left != 0)
 	{
 		if (HAS_BUFFER(stream) && stream->_cnt != 0)
@@ -93,7 +93,7 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 	if (HAS_BUFFER(stream))
 		buffer_size = stream->_bufsiz;
 	else
-		buffer_size = BUFFER_SIZE;
+		buffer_size = k_buffer_size;
 	while (left != 0)
 	{
 		if (HAS_BIG_BUFFER(stream) && stream->_cnt != 0)
@@ -222,10 +222,10 @@ extern "C" int __cdecl _filbuf(FILE *stream)
 		stream->_cnt = 0;
 		return EOF;
 	}
-	if (!(stream->_flag & (_IOWRT | _IORW)) && (FILE_FLAGS(stream->_file) & (FILE_TEXT | FILE_AT_END)) == (FILE_TEXT | FILE_AT_END))
-		stream->_flag |= STREAM_ENDS_WITH_MARK;
-	if (stream->_bufsiz == SMALL_BUFFER_SIZE && (stream->_flag & _IOMYBUF) && !(stream->_flag & STREAM_CHOSEN_SIZE))
-		stream->_bufsiz = BUFFER_SIZE;
+	if (!(stream->_flag & (_IOWRT | _IORW)) && (FILE_FLAGS(stream->_file) & (_file_text | _file_at_end)) == (_file_text | _file_at_end))
+		stream->_flag |= _stream_ends_with_mark;
+	if (stream->_bufsiz == k_small_buffer_size && (stream->_flag & _IOMYBUF) && !(stream->_flag & k_stream_chosen_size))
+		stream->_bufsiz = k_buffer_size;
 	stream->_cnt--;
 	return *(unsigned char *)stream->_ptr++;
 }
@@ -271,7 +271,7 @@ extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 		stream->_cnt = stream->_bufsiz - 1;
 		if (size > 0)
 			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & FILE_APPEND)
+		else if (FILE_FLAGS(file) & _file_append)
 			_lseek(file, 0, SEEK_END);
 		*stream->_base = (char)c;
 	}
@@ -328,7 +328,7 @@ extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 		stream->_cnt = stream->_bufsiz - sizeof(wchar_t);
 		if (size > 0)
 			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & FILE_APPEND)
+		else if (FILE_FLAGS(file) & _file_append)
 			_lseek(file, 0, SEEK_END);
 		*(wchar_t *)stream->_base = (wchar_t)c;
 	}
@@ -354,7 +354,7 @@ extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
 {
 	if (!(stream->_flag & _IOSTRG))
 	{
-		if (FILE_FLAGS(stream->_file) & FILE_TEXT)
+		if (FILE_FLAGS(stream->_file) & _file_text)
 		{
 			char bytes[5];
 			int size = wctomb(bytes, c);
@@ -412,10 +412,10 @@ extern "C" int __cdecl _ungetc_lk(int c, FILE *stream)
 extern "C" void __cdecl _getbuf(FILE *stream)
 {
 	g_stream_changes++;
-	if ((stream->_base = (char *)malloc(BUFFER_SIZE)) != 0)
+	if ((stream->_base = (char *)malloc(k_buffer_size)) != 0)
 	{
 		stream->_flag |= _IOMYBUF;
-		stream->_bufsiz = BUFFER_SIZE;
+		stream->_bufsiz = k_buffer_size;
 	}
 	else
 	{
@@ -434,7 +434,7 @@ extern "C" void __cdecl _freebuf(FILE *stream)
 	if (IN_USE(stream) && (stream->_flag & _IOMYBUF))
 	{
 		free(stream->_base);
-		stream->_flag &= ~(_IOMYBUF | STREAM_CHOSEN_SIZE);
+		stream->_flag &= ~(_IOMYBUF | k_stream_chosen_size);
 		stream->_base = stream->_ptr = 0;
 		stream->_cnt = 0;
 	}
@@ -457,7 +457,7 @@ extern "C" int __cdecl _stbuf(FILE *stream)
 	g_stream_changes++;
 	if (HAS_BUFFER(stream))
 		return 0;
-	if (g_console_buffers[index] == 0 && (g_console_buffers[index] = (char *)malloc(BUFFER_SIZE)) == 0)
+	if (g_console_buffers[index] == 0 && (g_console_buffers[index] = (char *)malloc(k_buffer_size)) == 0)
 	{
 		stream->_ptr = stream->_base = (char *)&stream->_charbuf;
 		stream->_cnt = stream->_bufsiz = 2;
@@ -465,9 +465,9 @@ extern "C" int __cdecl _stbuf(FILE *stream)
 	else
 	{
 		stream->_ptr = stream->_base = g_console_buffers[index];
-		stream->_cnt = stream->_bufsiz = BUFFER_SIZE;
+		stream->_cnt = stream->_bufsiz = k_buffer_size;
 	}
-	stream->_flag |= _IOWRT | STREAM_LENT_BUFFER | STREAM_PRINTF_BUFFER;
+	stream->_flag |= _IOWRT | _stream_lent_buffer | _stream_printf_buffer;
 	return 1;
 }
 
@@ -477,10 +477,10 @@ extern "C" void __cdecl _ftbuf(int buffered, FILE *stream)
 {
 	if (buffered)
 	{
-		if (stream->_flag & STREAM_PRINTF_BUFFER)
+		if (stream->_flag & _stream_printf_buffer)
 		{
 			_flush(stream);
-			stream->_flag &= ~(STREAM_LENT_BUFFER | STREAM_PRINTF_BUFFER);
+			stream->_flag &= ~(_stream_lent_buffer | _stream_printf_buffer);
 			stream->_bufsiz = 0;
 			stream->_base = stream->_ptr = 0;
 		}

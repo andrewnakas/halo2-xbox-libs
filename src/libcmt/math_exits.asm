@@ -234,7 +234,7 @@ test_high_half:
 	je restore_control_2
 	mov eax, ERROR_INEXACT
 report:
-	cmp edx, OPERATION_POW
+	cmp edx, _operation_pow
 	je two_arguments
 	call _math_report_error
 	pop edx

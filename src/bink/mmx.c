@@ -4,7 +4,7 @@
 
 static s32 g_processor_has_mmx = -1;       // -1 = not tested yet
 
-// Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (MOVIE_NO_MMX). The processor
+// Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (k_movie_no_mmx). The processor
 // is only asked the first time.
 // @retail 0x372030
 void __cdecl movie_choose_mmx(u32 flags)
@@ -39,7 +39,7 @@ void __cdecl movie_choose_mmx(u32 flags)
 		}
 		g_processor_has_mmx = found;
 	}
-	if (g_processor_has_mmx != 0 && !(flags & MOVIE_NO_MMX))
+	if (g_processor_has_mmx != 0 && !(flags & k_movie_no_mmx))
 		g_movie_uses_mmx = 1;
 	else
 		g_movie_uses_mmx = 0;

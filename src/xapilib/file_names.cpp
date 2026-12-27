@@ -3,7 +3,7 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define ENTRY_SIZE 0x146                     // bytes of a folder's entry with the longest name
+#define k_entry_size 0x146                     // bytes of a folder's entry with the longest name
 
 #define FILE_ATTRIBUTE_OFFLINE 0x1000
 #define FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 0x2000
@@ -11,7 +11,7 @@
 #define KEPT_ATTRIBUTES (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_TEMPORARY \
 	| FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
 
-#define DIRECTORY_BUFFER 0x148               // bytes: one entry with the longest name
+#define k_directory_buffer 0x148               // bytes: one entry with the longest name
 
 // Makes a folder. FALSE on failure, and if it exists already.
 // @retail 0x331a35
@@ -25,7 +25,7 @@ BOOL WINAPI CreateDirectoryA(const char *path, void *security)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtCreateFile(&directory, READ_DIRECTORY, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, SHARE_READ_WRITE, FILE_CREATE, OPEN_DIRECTORY);
+	status = NtCreateFile(&directory, k_read_directory, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, k_share_read_write, FILE_CREATE, k_open_directory);
 	if (NT_SUCCESS(status))
 	{
 		NtClose(directory);
@@ -48,7 +48,7 @@ BOOL WINAPI RemoveDirectoryA(const char *path)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtOpenFile(&directory, DELETE | SYNCHRONIZE, &attributes, &io, SHARE_ALL, OPEN_DIRECTORY);
+	status = NtOpenFile(&directory, DELETE | SYNCHRONIZE, &attributes, &io, k_share_all, k_open_directory);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);
@@ -83,7 +83,7 @@ extern "C" void WINAPI XapiDirectoryInformationToFindData(const FILE_DIRECTORY_I
 // @retail 0x331b9b
 HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 {
-	BYTE buffer[DIRECTORY_BUFFER];
+	BYTE buffer[k_directory_buffer];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING name, pattern;
 	IO_STATUS_BLOCK io;
@@ -112,7 +112,7 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 	}
 	if (pattern.Length == 3 && pattern.Buffer[0] == '*' && pattern.Buffer[1] == '.' && pattern.Buffer[2] == '*')
 		pattern.Length = 0;                  // all files, also those without a dot
-	status = NtOpenFile(&directory, READ_DIRECTORY, &attributes, &io, SHARE_READ_WRITE, OPEN_DIRECTORY);
+	status = NtOpenFile(&directory, k_read_directory, &attributes, &io, k_share_read_write, k_open_directory);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);
@@ -133,7 +133,7 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 // @retail 0x331ca8
 BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data)
 {
-	BYTE buffer[DIRECTORY_BUFFER];
+	BYTE buffer[k_directory_buffer];
 	IO_STATUS_BLOCK io;
 	NTSTATUS status = NtQueryDirectoryFile(find, 0, 0, 0, &io, buffer, sizeof(buffer), FileDirectoryInformation, 0, FALSE);
 	if (!NT_SUCCESS(status))
@@ -162,7 +162,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 	restart = TRUE;
 	do
 	{
-		status = NtQueryDirectoryFile(directory, 0, 0, 0, &io, buffer, ENTRY_SIZE, FileDirectoryInformation, 0, restart);
+		status = NtQueryDirectoryFile(directory, 0, 0, 0, &io, buffer, k_entry_size, FileDirectoryInformation, 0, restart);
 		restart = FALSE;
 		if (!NT_SUCCESS(status))
 			break;
@@ -170,7 +170,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 		buffer->FileName[buffer->FileNameLength] = 0;
 		RtlInitAnsiString(&name, buffer->FileName);
 		InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, directory, 0);
-		status = NtOpenFile(&file, DELETE | SYNCHRONIZE | FILE_WRITE_ATTRIBUTES | (is_directory ? FILE_LIST_DIRECTORY : 0), &attributes, &io, SHARE_ALL,
+		status = NtOpenFile(&file, DELETE | SYNCHRONIZE | FILE_WRITE_ATTRIBUTES | (is_directory ? FILE_LIST_DIRECTORY : 0), &attributes, &io, k_share_all,
 			FILE_OPEN_FOR_BACKUP_INTENT | (is_directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE));
 		if (!NT_SUCCESS(status))
 			break;
@@ -207,7 +207,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 // @retail 0x2d6989
 NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root)
 {
-	BYTE buffer[ENTRY_SIZE];
+	BYTE buffer[k_entry_size];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING name;
 	IO_STATUS_BLOCK io;
@@ -216,7 +216,7 @@ NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, root, 0);
-	status = NtOpenFile(&file, DELETE | FILE_WRITE_ATTRIBUTES | READ_DIRECTORY, &attributes, &io, SHARE_READ_WRITE, OPEN_DIRECTORY);
+	status = NtOpenFile(&file, DELETE | FILE_WRITE_ATTRIBUTES | k_read_directory, &attributes, &io, k_share_read_write, k_open_directory);
 	if (NT_SUCCESS(status))
 	{
 		status = XapiNukeDirectoryFromHandle(file, (FILE_DIRECTORY_INFORMATION *)buffer);
@@ -238,7 +238,7 @@ extern "C" BOOL WINAPI SetFileAttributesA(const char *path, DWORD file_attribute
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtOpenFile(&file, SYNCHRONIZE | FILE_WRITE_ATTRIBUTES, &attributes, &io, SHARE_ALL,
+	status = NtOpenFile(&file, SYNCHRONIZE | FILE_WRITE_ATTRIBUTES, &attributes, &io, k_share_all,
 		FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT);
 	if (!NT_SUCCESS(status))
 	{
@@ -312,7 +312,7 @@ BOOL WINAPI DeleteFileA(const char *path)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtOpenFile(&file, DELETE, &attributes, &io, SHARE_ALL, FILE_OPEN_FOR_BACKUP_INTENT | FILE_NON_DIRECTORY_FILE);
+	status = NtOpenFile(&file, DELETE, &attributes, &io, k_share_all, FILE_OPEN_FOR_BACKUP_INTENT | FILE_NON_DIRECTORY_FILE);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);

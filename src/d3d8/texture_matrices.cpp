@@ -16,11 +16,11 @@ __forceinline void push_row(push_dword *push, float a, float b, float c, float d
 // @retail 0x4001f0
 void __stdcall d3d_send_texture_matrices(s_device *device)
 {
-	if ((device->vertex_shader->flags & (SHADER_TRANSFORMED | SHADER_PROGRAM)) || (device->constant_mode & ~CONSTANTS_NO_VIEWPORT) == CONSTANTS_ALL)
+	if ((device->vertex_shader->flags & (k_shader_transformed | k_shader_program)) || (device->constant_mode & ~k_constants_no_viewport) == k_constants_all)
 		return;
 	for (dword i = 0; i < 4; i++)
 	{
-		dword transform = g_stage_states[i][TS_TRANSFORM];
+		dword transform = g_stage_states[i][_ts_transform];
 		push_dword *start = begin_push(device);
 		if (transform == 0)
 		{
@@ -28,7 +28,7 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 			device->put = start + 2;
 			continue;
 		}
-		dword index = g_stage_states[i][TS_COORDINATES];
+		dword index = g_stage_states[i][_ts_coordinates];
 		dword inputs;
 		dword generated = index & 0xffff0000;
 		if (generated != 0)
@@ -41,7 +41,7 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 				inputs = 2;
 		}
 		push_1(start, METHOD(1, NV097_SET_TEXTURE_MATRIX_ENABLE) + i * 4, 1);
-		const float (*m)[4] = (const float (*)[4])device->matrices[MATRIX_TEXTURE + i];
+		const float (*m)[4] = (const float (*)[4])device->matrices[k_matrix_texture + i];
 		dword count = transform & 0xff;
 		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);      // coordinates in, coordinates out, projected
 		start[2] = METHOD(16, NV097_SET_TEXTURE_MATRIX) + i * 64;

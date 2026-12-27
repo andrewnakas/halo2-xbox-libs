@@ -18,7 +18,7 @@ void __stdcall d3d_update_projection()
 	float scale_z = (device->viewport_far - device->viewport_near) * device->depth_scale;
 	float offset_z = device->depth_scale * device->viewport_near;
 	float w;
-	if (g_render_states[RS_DEPTH_TEST] == DEPTH_TEST_BY_W)
+	if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 	{
 		w = device->inverse_far_w * device->depth_scale;
 		scale_x *= w;
@@ -39,8 +39,8 @@ void __stdcall d3d_update_projection()
 	matrix.m[3][1] = offset_y;
 	matrix.m[3][2] = offset_z;
 	matrix.m[3][3] = w;
-	d3d_multiply_matrices(device->projection_viewport, device->matrices[MATRIX_PROJECTION], matrix.m[0]);
-	g_changes |= CHANGED_MATRICES;
+	d3d_multiply_matrices(device->projection_viewport, device->matrices[k_matrix_projection], matrix.m[0]);
+	g_changes |= k_changed_matrices;
 }
 
 extern const dword g_coordinate_counts[4];
@@ -52,45 +52,45 @@ void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 	shader->flags = 0;
 	shader->coordinate_counts = 0;
 	for (dword i = 0; i < 16; i++)
-		shader->slots[i].format = SLOT_NOTHING;
-	dword position = format & VERTEX_POSITION;
+		shader->slots[i].format = k_slot_nothing;
+	dword position = format & k_vertex_position;
 	dword offset = 0;
-	if (position == VERTEX_TRANSFORMED)
+	if (position == k_vertex_transformed)
 	{
-		shader->flags |= SHADER_TRANSFORMED;
-		shader->slots[ELEMENT_POSITION].format = SLOT_FLOATS(4);
+		shader->flags |= k_shader_transformed;
+		shader->slots[_element_position].format = SLOT_FLOATS(4);
 		offset = 16;
 	}
 	else if (position != 0)
 	{
-		shader->slots[ELEMENT_POSITION].format = SLOT_FLOATS(3);
+		shader->slots[_element_position].format = SLOT_FLOATS(3);
 		offset = 12;
-		if (position >= VERTEX_ONE_WEIGHT)
+		if (position >= k_vertex_one_weight)
 		{
-			dword weights = ((position - VERTEX_ONE_WEIGHT) >> 1) + 1;
-			shader->slots[ELEMENT_WEIGHTS].offset = 12;
-			shader->slots[ELEMENT_WEIGHTS].format = SLOT_FLOATS(weights);
+			dword weights = ((position - k_vertex_one_weight) >> 1) + 1;
+			shader->slots[_element_weights].offset = 12;
+			shader->slots[_element_weights].format = SLOT_FLOATS(weights);
 			offset = weights * 4 + 12;
 		}
 	}
-	if (format & VERTEX_NORMAL)
+	if (format & k_vertex_normal)
 	{
-		shader->slots[ELEMENT_NORMAL].offset = offset;
-		shader->slots[ELEMENT_NORMAL].format = SLOT_FLOATS(3);
+		shader->slots[_element_normal].offset = offset;
+		shader->slots[_element_normal].format = SLOT_FLOATS(3);
 		offset += 12;
 	}
-	if (format & VERTEX_DIFFUSE)
+	if (format & k_vertex_diffuse)
 	{
-		shader->slots[ELEMENT_DIFFUSE].offset = offset;
-		shader->slots[ELEMENT_DIFFUSE].format = SLOT_COLOR;
-		shader->flags |= SHADER_DIFFUSE;
+		shader->slots[_element_diffuse].offset = offset;
+		shader->slots[_element_diffuse].format = k_slot_color;
+		shader->flags |= k_shader_diffuse;
 		offset += 4;
 	}
-	if (format & VERTEX_SPECULAR)
+	if (format & k_vertex_specular)
 	{
-		shader->slots[ELEMENT_SPECULAR].offset = offset;
-		shader->slots[ELEMENT_SPECULAR].format = SLOT_COLOR;
-		shader->flags |= SHADER_SPECULAR;
+		shader->slots[_element_specular].offset = offset;
+		shader->slots[_element_specular].format = k_slot_color;
+		shader->flags |= k_shader_specular;
 		offset += 4;
 	}
 	dword count = (format >> 8) & 0xf;       // sets of texture coordinates, then the size of each in two bits
@@ -98,8 +98,8 @@ void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 	for (dword i = 0; i < count; i++)
 	{
 		dword size = g_coordinate_counts[sizes & 3];
-		shader->slots[ELEMENT_COORDINATES + i].offset = offset;
-		shader->slots[ELEMENT_COORDINATES + i].format = SLOT_FLOATS(size);
+		shader->slots[_element_coordinates + i].offset = offset;
+		shader->slots[_element_coordinates + i].format = SLOT_FLOATS(size);
 		shader->coordinate_counts |= size << (i * 8);
 		offset += size * 4;
 		sizes >>= 2;
@@ -162,7 +162,7 @@ void __stdcall d3d_load_shader(dword handle, dword address)
 {
 	s_device *device = g_current_device;
 	s_shader *shader = (s_shader *)(handle - 1);
-	if (!(device->flags & DEVICE_NO_COPIES))
+	if (!(device->flags & k_device_no_copies))
 		d3d_remember_shader(shader, address);
 	dword count = shader->program_size;
 	push_dword *push = reserve_push(count + 2);
@@ -178,7 +178,7 @@ void __stdcall D3DDevice_LoadVertexShaderProgram(const dword *code, dword addres
 {
 	s_device *device = g_current_device;
 	dword count = ((const word *)code)[1] * 4;      // dwords
-	if (!(device->flags & DEVICE_NO_COPIES))
+	if (!(device->flags & k_device_no_copies))
 		memcpy(device->program[address], code + 1, count * 4);
 	push_dword *push = reserve_push(count + 19);      // 2, and a header for each 32 dwords
 	push_1(push, METHOD(1, NV097_SET_TRANSFORM_PROGRAM_LOAD), address);
@@ -213,15 +213,15 @@ void __stdcall d3d_select_shader(dword handle, dword address)
 	{
 		s_shader *shader = (s_shader *)(handle - 1);
 		dword flags = device->vertex_shader->flags;
-		g_changes |= CHANGED_SHADER;
+		g_changes |= k_changed_shader;
 		device->vertex_shader = shader;
 		device->vertex_shader_handle = handle;
-		if ((shader->flags ^ flags) & (SHADER_PROGRAM | SHADER_TRANSFORMED | SHADER_WRITES_CONSTANTS))
+		if ((shader->flags ^ flags) & (k_shader_program | k_shader_transformed | k_shader_writes_constants))
 		{
-			g_changes |= CHANGED_LIGHTING;
+			g_changes |= k_changed_lighting;
 			push_dword *push = begin_push(device);
 			push = d3d_push_viewport(device, push);
-			push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_PROGRAM, shader->flags & SHADER_WRITES_CONSTANTS);
+			push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_program, shader->flags & k_shader_writes_constants);
 			device->put = push + 3;
 		}
 	}
@@ -233,21 +233,21 @@ void __stdcall d3d_select_shader(dword handle, dword address)
 
 extern const dword g_fixed_pipeline_constants[12];
 
-// Sets how many constants vertex programs have (CONSTANTS_), and with CONSTANTS_NO_VIEWPORT that the library puts nothing of its own
-// there. CONSTANTS_FIXED restores what the fixed pipeline needs.
+// Sets how many constants vertex programs have (CONSTANTS_), and with k_constants_no_viewport that the library puts nothing of its own
+// there. k_constants_fixed restores what the fixed pipeline needs.
 // @retail 0x3f6e10
 void __stdcall D3DDevice_SetShaderConstantMode(dword mode)
 {
 	s_device *device = g_current_device;
-	if (mode & CONSTANTS_NO_VIEWPORT)
-		device->flags |= DEVICE_OWN_CONSTANTS;
+	if (mode & k_constants_no_viewport)
+		device->flags |= k_device_own_constants;
 	else
-		device->flags &= ~DEVICE_OWN_CONSTANTS;
-	mode &= ~CONSTANTS_NO_VIEWPORT;
+		device->flags &= ~k_device_own_constants;
+	mode &= ~k_constants_no_viewport;
 	device->constant_mode = mode;
-	if (mode == CONSTANTS_FIXED)
+	if (mode == k_constants_fixed)
 	{
-		g_changes |= CHANGED_MATRICES | CHANGED_TEXTURE_MATRICES | CHANGED_LIGHTING;
+		g_changes |= k_changed_matrices | k_changed_texture_matrices | k_changed_lighting;
 		push_dword *push = begin_push(device);
 		push_1(push, METHOD(1, NV097_SET_TRANSFORM_CONSTANT_LOAD), 60);
 		push[2] = METHOD(12, NV097_SET_TRANSFORM_CONSTANT);
@@ -272,16 +272,16 @@ extern const dword g_pass_through_program_no_fog[48];
 // @retail 0x3f6f40
 void __stdcall d3d_load_pass_through_program(s_device *device)
 {
-	if (!(device->vertex_shader->flags & SHADER_TRANSFORMED))
+	if (!(device->vertex_shader->flags & k_shader_transformed))
 		return;
 	const dword *program;
 	dword count;
-	if (g_render_states[RS_FOG_MODE] == 0)
+	if (g_render_states[_rs_fog_mode] == 0)
 	{
 		program = g_pass_through_program_no_fog;
 		count = 48;
 	}
-	else if (device->flags & DEVICE_AFFINE)
+	else if (device->flags & k_device_affine)
 	{
 		count = 44;
 		program = g_pass_through_program_affine;
@@ -294,13 +294,13 @@ void __stdcall d3d_load_pass_through_program(s_device *device)
 	push_dword *push = reserve_push(count + 30);
 	push_1(push, METHOD(1, NV097_SET_TRANSFORM_CONSTANT_LOAD), 0);
 	push[2] = METHOD(8, NV097_SET_TRANSFORM_CONSTANT);
-	float w = g_render_states[RS_DEPTH_TEST] == DEPTH_TEST_BY_W ? device->depth_scale * device->inverse_far_w : 1.0f;
+	float w = g_render_states[_rs_depth_test] == k_depth_test_by_w ? device->depth_scale * device->inverse_far_w : 1.0f;
 	((float *)push)[3] = device->scale_x;
 	((float *)push)[4] = device->scale_y;
 	((float *)push)[5] = device->depth_scale;
 	((float *)push)[6] = w;
 	float half = 0.0f;
-	if ((device->flags & DEVICE_SAMPLES) && g_render_states[RS_ANTIALIAS] != 0)
+	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
 		half = 0.5f;
 	((float *)push)[7] = device->offset_x - half;
 	((float *)push)[8] = device->offset_y - half;
@@ -322,7 +322,7 @@ void __stdcall d3d_set_vertex_shader(dword handle)
 	if (handle & 1)
 	{
 		shader = (s_shader *)(handle - 1);
-		if (shader->flags & SHADER_PROGRAM)
+		if (shader->flags & k_shader_program)
 		{
 			d3d_load_shader(handle, 0);
 			d3d_select_shader(handle, 0);
@@ -334,47 +334,47 @@ void __stdcall d3d_set_vertex_shader(dword handle)
 		shader = &g_format_shader;
 		d3d_shader_from_format(shader, handle);
 	}
-	g_changes |= CHANGED_SHADER;
+	g_changes |= k_changed_shader;
 	if (sizes != shader->coordinate_counts)
-		g_changes |= CHANGED_TEXTURE_MATRICES;
+		g_changes |= k_changed_texture_matrices;
 	if (flags != shader->flags)
-		g_changes |= CHANGED_MATRICES | CHANGED_TEXTURE_MATRICES | CHANGED_LIGHTING;
+		g_changes |= k_changed_matrices | k_changed_texture_matrices | k_changed_lighting;
 	device->vertex_shader_handle = handle;
 	device->vertex_shader = shader;
 	device->program_start = 0;
 	push_dword *push = begin_push(device);
-	if (!(shader->flags & SHADER_DIFFUSE))
+	if (!(shader->flags & k_shader_diffuse))
 	{
-		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + ELEMENT_DIFFUSE * 4), 0xffffffff);
+		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + _element_diffuse * 4), 0xffffffff);
 		push += 2;
 	}
-	if (!(shader->flags & SHADER_SPECULAR))
+	if (!(shader->flags & k_shader_specular))
 	{
-		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + ELEMENT_SPECULAR * 4), 0);
+		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + _element_specular * 4), 0);
 		push += 2;
 	}
-	if (!(shader->flags & SHADER_BACK_DIFFUSE))
+	if (!(shader->flags & k_shader_back_diffuse))
 	{
-		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + ELEMENT_BACK_DIFFUSE * 4), 0xffffffff);
+		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + _element_back_diffuse * 4), 0xffffffff);
 		push += 2;
 	}
-	if (!(shader->flags & SHADER_BACK_SPECULAR))
+	if (!(shader->flags & k_shader_back_specular))
 	{
-		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + ELEMENT_BACK_SPECULAR * 4), 0);
+		push_1(push, METHOD(1, NV097_SET_VERTEX_DATA4UB + _element_back_specular * 4), 0);
 		push += 2;
 	}
-	if (shader->flags & SHADER_TRANSFORMED)
+	if (shader->flags & k_shader_transformed)
 	{
 		push = d3d_push_viewport(device, push);
 		push_1(push, METHOD(1, NV097_SET_TRANSFORM_PROGRAM_START), 0);
-		push_2(push + 2, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_PROGRAM, 0);
+		push_2(push + 2, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_program, 0);
 		device->put = push + 5;
 		d3d_load_pass_through_program(device);
 		return;
 	}
-	if ((shader->flags ^ flags) & (SHADER_PROGRAM | SHADER_TRANSFORMED))
+	if ((shader->flags ^ flags) & (k_shader_program | k_shader_transformed))
 	{
-		push_1(push, METHOD(1, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_FIXED);
+		push_1(push, METHOD(1, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_fixed);
 		push += 2;
 		push = d3d_push_viewport(device, push);
 	}
@@ -609,7 +609,7 @@ ASSEMBLY void __stdcall d3d_end_mmx_and_stop()
 // @retail 0x3f7410
 void __stdcall d3d_set_vertex_constants(dword index, const float *values, dword count)
 {
-	if (!(g_device.flags & DEVICE_NO_COPIES))
+	if (!(g_device.flags & k_device_no_copies))
 		memcpy(g_shader_constants[index], values, count * 4);
 	D3DDevice_SetVertexShaderConstants_3f7330(index, values, count);
 }
@@ -634,7 +634,7 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 	s_device *device = g_current_device;
 	if (handle == 0)
 	{
-		g_changes = g_changes & ~CHANGED_DIRECT_STREAMS | CHANGED_SHADER;
+		g_changes = g_changes & ~k_changed_direct_streams | k_changed_shader;
 		for (dword i = 0; i < device->stream_count; i++)
 		{
 			s_resource *buffer = device->streams[i].buffer;
@@ -645,14 +645,14 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 		return;
 	}
 	for (dword i = 0; i < count; i++)
-		streams[i].buffer->common += RESOURCE_USE;
+		streams[i].buffer->common += k_resource_use;
 	for (dword i = 0; i < device->stream_count; i++)
 	{
 		s_resource *buffer = device->streams[i].buffer;
 		buffer->lock = device->time;
 		release_internal_reference(buffer);
 	}
-	g_changes = g_changes & ~CHANGED_SHADER | CHANGED_DIRECT_STREAMS;
+	g_changes = g_changes & ~k_changed_shader | k_changed_direct_streams;
 	device->direct_shader = handle;
 	device->stream_count = count;
 	memcpy(device->streams, streams, count * sizeof(s_stream));
@@ -671,17 +671,17 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 	device->put = push + 34;
 }
 
-__forceinline dword bits_of(dword format) { return g_format_properties[format] & PROPERTY_BITS; }
+__forceinline dword bits_of(dword format) { return g_format_properties[format] & k_property_bits; }
 
 // bytes of a line; the compressed formats store blocks of 4 x 4 pixels in 8 or 16 bytes, a line of them here
 __forceinline dword bytes_for(int format, dword width)
 {
 	switch (format)
 	{
-	case FORMAT_DXT1:
+	case k_format_dxt1:
 		return width * 2;
-	case FORMAT_DXT3:
-	case FORMAT_DXT5:
+	case k_format_dxt3:
+	case k_format_dxt5:
 		return width * 4;
 	default:
 		return bits_of(format) * width >> 3;
@@ -704,13 +704,13 @@ dword __stdcall d3d_surface_pitch(s_surface *surface)
 		dword width = 1 << (surface->format >> 20 & 0xf);
 		switch ((int)FORMAT_CODE(surface))
 		{
-		case FORMAT_DXT1:
+		case k_format_dxt1:
 			return width * 2;
-		case FORMAT_DXT3:
-		case FORMAT_DXT5:
+		case k_format_dxt3:
+		case k_format_dxt5:
 			return width * 4;
 		default:
-			return (g_format_properties[FORMAT_CODE(surface)] & PROPERTY_BITS) * width >> 3;
+			return (g_format_properties[FORMAT_CODE(surface)] & k_property_bits) * width >> 3;
 		}
 	}
 	return (((const byte *)&surface->size)[3] + 1) * 64;
@@ -721,9 +721,9 @@ __forceinline bool is_compressed(int format)
 	bool compressed = false;
 	switch (format)
 	{
-	case FORMAT_DXT1:
-	case FORMAT_DXT3:
-	case FORMAT_DXT5:
+	case k_format_dxt1:
+	case k_format_dxt3:
+	case k_format_dxt5:
 		compressed = true;
 	}
 	return compressed;
@@ -788,7 +788,7 @@ void d3d_fill_unused_table()
 HRESULT __stdcall D3DDevice_Reset(const s_parameters *parameters)
 {
 	s_device *device = g_current_device;
-	d3d_wait_for_fence(device->time, WAIT_FOR_ALL);
+	d3d_wait_for_fence(device->time, k_wait_for_all);
 	s_miniport *miniport = &device->miniport;
 	dword index = miniport->flip_count & 1;
 	while (miniport->flips[index].pending != 0)
@@ -805,7 +805,7 @@ HRESULT __stdcall D3DDevice_Reset(const s_parameters *parameters)
 	if (FAILED(hr))
 		return hr;
 	D3DDevice_SetRenderTarget(device->back_buffer, device->own_depth_buffer);
-	D3DDevice_Clear(0, 0, CLEAR_DEPTH | CLEAR_STENCIL, 0, 1.0f, 0);
+	D3DDevice_Clear(0, 0, k_clear_depth | k_clear_stencil, 0, 1.0f, 0);
 	return 0;
 }
 
@@ -858,19 +858,19 @@ void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 		push += 8;
 	}
 	push = d3d_push_control(push, device);
-	push_1(push, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), g_render_states[RS_DEPTH_TEST] != 0 && device->depth_buffer != 0 ? 1 : 0);
-	push_1(push + 2, METHOD(1, NV097_SET_STENCIL_TEST_ENABLE), g_render_states[RS_STENCIL] != 0 && device->depth_buffer != 0 ? 1 : 0);
+	push_1(push, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), g_render_states[_rs_depth_test] != 0 && device->depth_buffer != 0 ? 1 : 0);
+	push_1(push + 2, METHOD(1, NV097_SET_STENCIL_TEST_ENABLE), g_render_states[_rs_stencil] != 0 && device->depth_buffer != 0 ? 1 : 0);
 	push += 4;
-	if ((device->flags & DEVICE_STALL_LATER) && target == device->back_buffer)
+	if ((device->flags & k_device_stall_later) && target == device->back_buffer)
 	{
-		device->flags &= ~DEVICE_STALL_LATER;
+		device->flags &= ~k_device_stall_later;
 		push_1(push, METHOD(1, NV097_FLIP_STALL), 0);      // drawing into this buffer has to wait until it has left the display
 		push += 2;
 	}
 	device->put = push;
 	device->target_format = d3d_target_format(target, depth);
 	d3d_update_scale(device, (void *)&g_whole_viewport);
-	D3DDevice_SetRenderState_Dxt1NoiseEnable(g_render_states[RS_NOISE]);
+	D3DDevice_SetRenderState_Dxt1NoiseEnable(g_render_states[_rs_noise]);
 }
 
 // Sets target and depth buffer of the same size and format as before; only the addresses are sent.
@@ -904,13 +904,13 @@ void __stdcall D3DDevice_SetRenderTargetFast(s_surface *target, s_surface *depth
 		data = depth->data;
 		push_1(push + 4, METHOD(1, NV097_SET_SURFACE_ZETA_OFFSET), data);
 		push_1(push + 6, METHOD(1, NV097_SET_SURFACE_ZETA_OFFSET), data);
-		push_1(push + 8, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), g_render_states[RS_DEPTH_TEST] != 0);
-		push_1(push + 10, METHOD(1, NV097_SET_STENCIL_TEST_ENABLE), g_render_states[RS_STENCIL]);
+		push_1(push + 8, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), g_render_states[_rs_depth_test] != 0);
+		push_1(push + 10, METHOD(1, NV097_SET_STENCIL_TEST_ENABLE), g_render_states[_rs_stencil]);
 		push += 12;
 	}
-	if ((device->flags & DEVICE_STALL_LATER) && target == device->back_buffer)
+	if ((device->flags & k_device_stall_later) && target == device->back_buffer)
 	{
-		device->flags &= ~DEVICE_STALL_LATER;
+		device->flags &= ~k_device_stall_later;
 		push_1(push, METHOD(1, NV097_FLIP_STALL), 0);
 		push += 2;
 	}

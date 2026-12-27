@@ -1,32 +1,32 @@
 // Online library: names of titles, as for a list of friends that says what each one plays. Begin with title_names_start: it makes a task, and
 // with the first one the cache c_title_names. title_name_get then gives a name at once, or an empty text and notes that it is wanted. The
-// task (run_names_task) looks for all that is wanted in the cache file, asks the service for texts for the rest, and returns ONLINE_NEWS
+// task (run_names_task) looks for all that is wanted in the cache file, asks the service for texts for the rest, and returns k_online_news
 // when there is a new name, so that the title asks again. Several tasks may wait; only one of them, `current`, does the work.
 // At the end stand small questions about messages and titles.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define MOST_REQUESTED 4                     // names in one request
-#define MOST_FAILURES 2                      // then the server is not asked again
-#define MOST_NAME 0x27                       // characters that are taken from an answer
-#define TITLE_NAMES_VERSION 1                // of the request
-#define NOTIFICATION_METHOD 2                // of all messages to the notification server
+#define k_most_requested 4                     // names in one request
+#define k_most_failures 2                      // then the server is not asked again
+#define k_most_name 0x27                       // characters that are taken from an answer
+#define k_title_names_version 1                // of the request
+#define k_notification_method 2                // of all messages to the notification server
 
 // tags of the memory blocks
-#define TITLE_NAMES_TAG 0x802b
-#define TITLE_NAMES_TASK_TAG 0x802c
+#define k_title_names_tag 0x802b
+#define k_title_names_task_tag 0x802c
 
 // c_title_names.state
-#define TITLE_NAMES_OPEN 0                   // opens the file
-#define TITLE_NAMES_FIND 1                   // looks in the file for the next name that is missing
-#define TITLE_NAMES_READ 2
-#define TITLE_NAMES_ASK 3                    // asks the server for up to four names
-#define TITLE_NAMES_WAIT_ANSWER 4
-#define TITLE_NAMES_TAKE 5                   // takes one name after the other from the answer
-#define TITLE_NAMES_CLOSE 6
-#define TITLE_NAMES_IDLE 7                   // waits until a name is wanted
+#define k_title_names_open 0                   // opens the file
+#define k_title_names_find 1                   // looks in the file for the next name that is missing
+#define k_title_names_read 2
+#define k_title_names_ask 3                    // asks the server for up to four names
+#define k_title_names_wait_answer 4
+#define k_title_names_take 5                   // takes one name after the other from the answer
+#define k_title_names_close 6
+#define k_title_names_idle 7                   // waits until a name is wanted
 
-#define TITLE_NAMES_FILE 7                   // kind of the cache file with the names
+#define k_title_names_file 7                   // kind of the cache file with the names
 
 // Fills in a new cache without names. Returns the cache.
 // @retail 0x3b3bb9
@@ -47,7 +47,7 @@ c_title_names *c_title_names::init_names(c_client *client_, dword title_id_)
 	next_title_id = 0;
 	answer_size = 0;
 	answer_position = 0;
-	state = TITLE_NAMES_IDLE;
+	state = k_title_names_idle;
 	memset(items, 0, sizeof(items));
 	memset(names, 0, sizeof(names));
 	return this;
@@ -60,7 +60,7 @@ void c_title_names::next_names_task()
 	if (current == 0 && first != 0)
 	{
 		current = first;
-		state = TITLE_NAMES_IDLE;
+		state = k_title_names_idle;
 	}
 	if (current != 0)
 		SetEvent(current->event);
@@ -188,10 +188,10 @@ void c_client::title_names_end(s_title_names_task *task)
 {
 	if (title_names->remove_names_task(task) == 1)
 	{
-		memory_free(title_names, TITLE_NAMES_TAG);
+		memory_free(title_names, k_title_names_tag);
 		title_names = 0;
 	}
-	memory_free(task, TITLE_NAMES_TASK_TAG);
+	memory_free(task, k_title_names_task_tag);
 }
 
 // Copies the name of a title in a language; `size` is the room in characters. If it is not known the text is empty and the search for it
@@ -227,7 +227,7 @@ HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar
 }
 
 // Run: looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the
-// file. ONLINE_NEWS when a new name has come, else 0: the task never ends by itself, and an error is not returned, it only closes file
+// file. k_online_news when a new name has come, else 0: the task never ends by itself, and an error is not returned, it only closes file
 // and request, and the next call begins again. After two failures of the server the names that are still missing become empty texts.
 // @retail 0x3b3f83
 HRESULT c_title_names::run_names_task(s_title_names_task *task)
@@ -239,16 +239,16 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		return 0;
 	switch (state)
 	{
-	case TITLE_NAMES_OPEN:
-		result = client->cache_open(TITLE_NAMES_FILE, 0, task->event, 1, (c_cache **)&file, (c_cache_task **)&file_task);
+	case k_title_names_open:
+		result = client->cache_open(k_title_names_file, 0, task->event, 1, (c_cache **)&file, (c_cache_task **)&file_task);
 		if (FAILED(result))
 			break;
-		state = TITLE_NAMES_FIND;
-	case TITLE_NAMES_FIND:
+		state = k_title_names_find;
+	case k_title_names_find:
 	{
 		long missing = 0;
 		result = client->task_continue(file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			break;
 		for (i = 0; i < count; i++)
 		{
@@ -269,10 +269,10 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 					result = client->cache_read((c_cache *)file, (c_cache_task *)file_task, &query);
 					if (FAILED(result))
 						goto failed;
-					state = TITLE_NAMES_READ;
+					state = k_title_names_read;
 					break;                    // out of the loop, on to the next state
 				}
-				if (failures < MOST_FAILURES)
+				if (failures < k_most_failures)
 					missing = 1;
 				else
 					store_name(record.title_id, record.language, (const wchar *)L"");
@@ -280,44 +280,44 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		}
 		if (i >= count)
 		{
-			if (missing && failures < MOST_FAILURES)
-				state = TITLE_NAMES_ASK;
+			if (missing && failures < k_most_failures)
+				state = k_title_names_ask;
 			else
 			{
 				result = client->cache_save_and_close((c_cache *)file, (c_cache_task *)file_task);
 				file = 0;
 				if (FAILED(result))
 					goto failed;
-				state = TITLE_NAMES_CLOSE;
+				state = k_title_names_close;
 			}
 			SetEvent(task->event);
 			break;
 		}
 	}
-	case TITLE_NAMES_READ:
+	case k_title_names_read:
 		result = client->task_continue(file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			break;
 		result = store_name(record.title_id, record.language, record.name);
 		if (FAILED(result))
 			goto failed;
 		if (record.name[0] != 0)
 			found = 1;
-		state = TITLE_NAMES_FIND;
+		state = k_title_names_find;
 		SetEvent(task->event);
 		break;
-	case TITLE_NAMES_ASK:
+	case k_title_names_ask:
 	{
 		dword limit = sizeof(answer_buffer);
 		request_body = (s_title_name_request *)request_buffer;
 		next_title_id = ((s_title_name_request *)request_buffer)->title_ids;
 		request_size = sizeof(s_title_name_request) - sizeof(request_body->title_ids);
-		request_body->version = TITLE_NAMES_VERSION;
+		request_body->version = k_title_names_version;
 		request_body->count = 0;
 		request_body->language = 0;
 		for (dword i = 0; i < count; i++)
 		{
-			if (request_body->count >= MOST_REQUESTED)
+			if (request_body->count >= k_most_requested)
 				break;
 			if (items[i].name == 0 && (request_body->count == 0 || request_body->language == items[i].language))
 			{
@@ -330,20 +330,20 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		}
 		if (request_body->count == 0)
 		{
-			state = TITLE_NAMES_FIND;
+			state = k_title_names_find;
 			SetEvent(task->event);
 			break;
 		}
-		result = client->web_request_send(SERVICE_TEXTS, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, LONG_TIMEOUT, task->event, 1, &request);
+		result = client->web_request_send(k_service_texts, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, k_long_timeout, task->event, 1, &request);
 		if (FAILED(result))
 		{
 			failures++;
 			break;
 		}
 		next_title_id = ((s_title_name_request *)request_buffer)->title_ids;
-		state = TITLE_NAMES_WAIT_ANSWER;
+		state = k_title_names_wait_answer;
 	}
-	case TITLE_NAMES_WAIT_ANSWER:
+	case k_title_names_wait_answer:
 	{
 		byte *data = 0;
 		dword status = 0;
@@ -352,10 +352,10 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		result = client->task_continue(request);
 		if (FAILED(result))
 			failures++;
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			break;
 		result = client->web_request_get_results(request, &data, &size, &done, &total, &status, 0);
-		if (FAILED(result) || data == 0 || status != HTTP_OK)
+		if (FAILED(result) || data == 0 || status != k_http_ok)
 		{
 			failures++;
 			goto done;
@@ -369,16 +369,16 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		if (answer_size < sizeof(word) || *(word *)answer != request_body->count)
 		{
 			failures++;
-			state = TITLE_NAMES_FIND;
+			state = k_title_names_find;
 			SetEvent(task->event);
 			break;
 		}
 		answer_position += sizeof(word);
-		state = TITLE_NAMES_TAKE;
+		state = k_title_names_take;
 	}
-	case TITLE_NAMES_TAKE:
+	case k_title_names_take:
 		result = client->task_continue(file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			break;
 		if (answer_size > answer_position && answer_size - answer_position >= sizeof(word))
 		{
@@ -389,7 +389,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 				memset(&record, 0, sizeof(record));
 				record.title_id = *next_title_id;
 				record.language = request_body->language;
-				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, MOST_NAME)] = 0;
+				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, k_most_name)] = 0;
 				answer_position += *length;
 				next_title_id++;
 				result = store_name(record.title_id, record.language, record.name);
@@ -402,7 +402,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 					if (FAILED(result))
 						goto failed;
 				}
-				state = TITLE_NAMES_TAKE;
+				state = k_title_names_take;
 				SetEvent(task->event);
 				break;
 			}
@@ -411,22 +411,22 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			failures++;
 		else
 			failures = 0;
-		state = TITLE_NAMES_FIND;
+		state = k_title_names_find;
 		SetEvent(task->event);
 		break;
-	case TITLE_NAMES_CLOSE:
+	case k_title_names_close:
 		result = client->task_continue(file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			break;
 		client->task_close(file_task);
 		file_task = 0;
-		state = TITLE_NAMES_IDLE;
-	case TITLE_NAMES_IDLE:
+		state = k_title_names_idle;
+	case k_title_names_idle:
 		for (i = 0; i < count; i++)
 		{
 			if (items[i].name == 0)
 			{
-				state = TITLE_NAMES_OPEN;
+				state = k_title_names_open;
 				SetEvent(task->event);
 				break;
 			}
@@ -439,7 +439,7 @@ done:
 	if (FAILED(result))
 		goto failed;
 	if (found)
-		return ONLINE_NEWS;
+		return k_online_news;
 	return 0;
 failed:
 	if (file_task != 0)
@@ -457,7 +457,7 @@ failed:
 		client->task_close(request);
 		request = 0;
 	}
-	state = TITLE_NAMES_IDLE;
+	state = k_title_names_idle;
 	return 0;
 }
 
@@ -467,7 +467,7 @@ failed:
 HRESULT c_client::title_name_get(dword title_id, word language, dword size, wchar *out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = 0;
 	if (title_id != 0 && title_names != 0)
 		result = title_names->get_name(title_id, language, size, out);
@@ -488,10 +488,10 @@ HRESULT c_client::title_names_run(s_title_names_task *task)
 HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = 0;
 	*out = 0;
-	s_title_names_task *task = (s_title_names_task *)memory_allocate(sizeof(s_title_names_task), TITLE_NAMES_TASK_TAG);
+	s_title_names_task *task = (s_title_names_task *)memory_allocate(sizeof(s_title_names_task), k_title_names_task_tag);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -504,7 +504,7 @@ HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 	task->event = event;
 	if (title_names == 0)
 	{
-		title_names = (c_title_names *)memory_allocate(sizeof(c_title_names), TITLE_NAMES_TAG);
+		title_names = (c_title_names *)memory_allocate(sizeof(c_title_names), k_title_names_tag);
 		if (title_names == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -517,7 +517,7 @@ HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 	task = 0;
 done:
 	if (task != 0)
-		memory_free(task, TITLE_NAMES_TASK_TAG);
+		memory_free(task, k_title_names_task_tag);
 	return result;
 }
 
@@ -526,14 +526,14 @@ done:
 // @retail 0x3b4722
 dword __stdcall online_notification_method(dword)
 {
-	return NOTIFICATION_METHOD;
+	return k_notification_method;
 }
 
-// Which method a message to one of the two servers belongs to; `server` is PRESENCE_SERVER or NOTIFICATION_SERVER.
+// Which method a message to one of the two servers belongs to; `server` is k_presence_server or k_notification_server.
 // @retail 0x3b4728
 dword __stdcall online_friends_method(dword server, dword message)
 {
-	return server == PRESENCE_SERVER ? online_presence_method(message) : NOTIFICATION_METHOD;
+	return server == k_presence_server ? online_presence_method(message) : k_notification_method;
 }
 
 // True if this is the running title.

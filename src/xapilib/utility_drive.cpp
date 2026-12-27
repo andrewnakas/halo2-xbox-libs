@@ -15,10 +15,10 @@ extern "C"
 	extern OBJECT_STRING g_drive_n;                           // "\\??\\N:", the secondary utility drive
 }
 
-#define CLUSTER_SIZE (0x4000 << (EXECUTABLE->flags >> EXECUTABLE_CLUSTER_SHIFT))   // of the utility drives, in bytes
-#define PARTITION_PATH "\\Device\\Harddisk0\\Partition%d\\"
+#define CLUSTER_SIZE (0x4000 << (EXECUTABLE->flags >> k_executable_cluster_shift))   // of the utility drives, in bytes
+#define k_partition_path "\\Device\\Harddisk0\\Partition%d\\"
 
-#define NO_ENTRY 0xffffffff
+#define k_no_entry 0xffffffff
 
 // Chooses the partition for the utility drive and notes it in the table on the disk. The title keeps the one that it had; else
 // it gets one that no entry names, else the one used longest ago. `format` says whether that must be formatted. If the content
@@ -26,7 +26,7 @@ extern "C"
 // @retail 0x2d592c
 NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *format)
 {
-	BYTE sector[SECTOR_SIZE];
+	BYTE sector[k_sector_size];
 	s_cache_table *table = (s_cache_table *)sector;
 	s_cache_partition *entries = table->entries;
 	OBJECT_ATTRIBUTES attributes;
@@ -38,33 +38,33 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 	DWORD count, last, partition, found, i, p;
 
 	InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, SHARE_READ_WRITE, FILE_SYNCHRONOUS_IO_ALERT);
+	status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
 	if (NT_SUCCESS(status))
 	{
-		offset.LowPart = CACHE_TABLE_OFFSET;
+		offset.LowPart = k_cache_table_offset;
 		offset.HighPart = 0;
 		status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 		if (NT_SUCCESS(status))
 		{
-			found = HalDiskCachePartitionCount - 1;   // the entry that makes room; as in the original not limited to CACHE_PARTITIONS
-			if (table->magic != CACHE_TABLE_MAGIC || table->end != CACHE_TABLE_END || table->version != CACHE_TABLE_VERSION)
+			found = HalDiskCachePartitionCount - 1;   // the entry that makes room; as in the original not limited to k_cache_partitions
+			if (table->magic != k_cache_table_magic || table->end != k_cache_table_end || table->version != k_cache_table_version)
 			{
 				memset(table, 0, sizeof(sector));
-				table->magic = CACHE_TABLE_MAGIC;
-				table->version = CACHE_TABLE_VERSION;
-				table->end = CACHE_TABLE_END;
+				table->magic = k_cache_table_magic;
+				table->version = k_cache_table_version;
+				table->end = k_cache_table_end;
 			}
 			*format = TRUE;
 			count = HalDiskCachePartitionCount;
-			if (count > CACHE_PARTITIONS)
-				count = CACHE_PARTITIONS;
+			if (count > k_cache_partitions)
+				count = k_cache_partitions;
 			last = count - 1;
 			partition = 0;
 			for (i = 0; i < count; i++)
 			{
 				if (title_id == entries[i].title_id && entries[i].valid)
 				{
-					partition = entries[i].partition + FIRST_CACHE_PARTITION;
+					partition = entries[i].partition + k_first_cache_partition;
 					found = i;
 					*format = FALSE;
 					break;
@@ -78,13 +78,13 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 						if (entries[i].valid && entries[i].partition == p)
 							break;
 					if (i == count)
-						partition = p + FIRST_CACHE_PARTITION;
+						partition = p + k_first_cache_partition;
 				}
 				if (partition == 0)
-					partition = entries[last].partition + FIRST_CACHE_PARTITION;
+					partition = entries[last].partition + k_first_cache_partition;
 			}
-			if (partition >= count + FIRST_CACHE_PARTITION)
-				partition = count + FIRST_CACHE_PARTITION - 1;
+			if (partition >= count + k_first_cache_partition)
+				partition = count + k_first_cache_partition - 1;
 			*result = partition;
 			g_utility_drive_entry = temporary ? last : 0;
 			if (g_utility_drive_entry < found)
@@ -92,7 +92,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 			else if (g_utility_drive_entry > found)
 				memmove(&entries[found], &entries[found + 1], (last - found) * sizeof(entries[0]));
 			entries[g_utility_drive_entry].title_id = title_id;
-			entries[g_utility_drive_entry].partition = partition - FIRST_CACHE_PARTITION;
+			entries[g_utility_drive_entry].partition = partition - k_first_cache_partition;
 			entries[g_utility_drive_entry].valid = temporary == 0;
 			NtWriteFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 		}
@@ -106,7 +106,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 // @retail 0x2d5b77
 extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	ULONG cluster_size;
 	NTSTATUS status;
 	BOOL result;
@@ -119,7 +119,7 @@ extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 		{
 			format = format || must_format;
 			cluster_size = CLUSTER_SIZE;
-			_snprintf(path, sizeof(path), PARTITION_PATH, partition);
+			_snprintf(path, sizeof(path), k_partition_path, partition);
 		}
 	}
 	if (NT_SUCCESS(status))
@@ -156,7 +156,7 @@ done:
 // @retail 0x2d5c7c
 extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING target;
 	ULONG length;
@@ -192,7 +192,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 	DWORD partition = 0;
 
 	{
-		BYTE sector[SECTOR_SIZE];
+		BYTE sector[k_sector_size];
 		s_cache_table *table = (s_cache_table *)sector;
 		s_cache_partition *entries = table->entries;
 		OBJECT_ATTRIBUTES attributes;
@@ -201,25 +201,25 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		DWORD title_id = EXECUTABLE->certificate->title_id;
 		DWORD count, last, primary, p, i;
 
-		if (g_utility_drive_entry == NO_ENTRY)
+		if (g_utility_drive_entry == k_no_entry)
 		{
 			XapiSetLastNTError(STATUS_UNSUCCESSFUL);
 			return FALSE;
 		}
 		InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
-		status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, SHARE_READ_WRITE, FILE_SYNCHRONOUS_IO_ALERT);
+		status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
 		if (NT_SUCCESS(status))
 		{
-			offset.LowPart = CACHE_TABLE_OFFSET;
+			offset.LowPart = k_cache_table_offset;
 			offset.HighPart = 0;
 			status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 			if (NT_SUCCESS(status))
 			{
 				count = HalDiskCachePartitionCount;
 				last = count - 1;                // as in the original: before the count is limited
-				if (count > CACHE_PARTITIONS)
-					count = CACHE_PARTITIONS;
-				if (table->magic == CACHE_TABLE_MAGIC && table->end == CACHE_TABLE_END && table->version == CACHE_TABLE_VERSION)
+				if (count > k_cache_partitions)
+					count = k_cache_partitions;
+				if (table->magic == k_cache_table_magic && table->end == k_cache_table_end && table->version == k_cache_table_version)
 				{
 					primary = entries[g_utility_drive_entry].partition;
 					for (p = 0; p < count; p++)
@@ -230,7 +230,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 								if (entries[i].valid && entries[i].partition == p)
 									break;
 							if (i == count)
-								partition = p + FIRST_CACHE_PARTITION;
+								partition = p + k_first_cache_partition;
 						}
 					}
 					if (g_utility_drive_entry == last)
@@ -238,9 +238,9 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 					else
 						g_secondary_drive_entry = last;
 					if (partition == 0)
-						partition = entries[g_secondary_drive_entry].partition + FIRST_CACHE_PARTITION;
+						partition = entries[g_secondary_drive_entry].partition + k_first_cache_partition;
 					else
-						entries[g_secondary_drive_entry].partition = partition - FIRST_CACHE_PARTITION;
+						entries[g_secondary_drive_entry].partition = partition - k_first_cache_partition;
 					entries[g_secondary_drive_entry].valid = 0;
 					entries[g_secondary_drive_entry].title_id = title_id;
 					NtWriteFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
@@ -253,10 +253,10 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 	}
 	if (partition != 0)
 	{
-		char path[PATH_SIZE];
+		char path[k_path_size];
 		OBJECT_STRING root, volume;
 		ULONG cluster_size = CLUSTER_SIZE;
-		_snprintf(path, sizeof(path), PARTITION_PATH, partition);
+		_snprintf(path, sizeof(path), k_partition_path, partition);
 		RtlInitAnsiString(&root, path);
 		RtlInitAnsiString(&volume, path);
 		volume.Length--;
@@ -268,13 +268,13 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		}
 		else
 		{
-			g_secondary_drive_entry = NO_ENTRY;
+			g_secondary_drive_entry = k_no_entry;
 			return FALSE;
 		}
 	}
 	if (NT_ERROR(status))
 	{
-		g_secondary_drive_entry = NO_ENTRY;
+		g_secondary_drive_entry = k_no_entry;
 		XapiSetLastNTError(status);
 		return FALSE;
 	}

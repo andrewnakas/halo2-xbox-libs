@@ -19,7 +19,7 @@ void frame_quantize(s_frame_codes *codes, s_encoder_state *encoder, s_frame_para
 	params->first_pitch = pitch_of_first_half(encoder->sent_pitch, pitch, encoder->sent_voicing, half->voicing[0]);
 	codes->gain = frame_gain_quantize(params->gain);
 	memcpy(params->exact_spectrum, params->spectrum, sizeof(params->exact_spectrum));
-	spectrum_quantize(params->spectrum, codes->spectrum, CHAT_CODEC_ORDER, half->voicing[0]);
+	spectrum_quantize(params->spectrum, codes->spectrum, k_chat_codec_order, half->voicing[0]);
 	encoder->sent_voicing = half->voicing[0];
 	encoder->sent_pitch = half->pitch;
 }
@@ -38,7 +38,7 @@ void frame_dequantize(s_frame_codes *codes, s_decoder_state *decoder, s_frame_pa
 	half->pitch = pitch;
 	params->first_pitch = pitch_of_first_half(previous, pitch, voicing, half->voicing[0]);
 	params->gain = frame_gain_dequantize(codes->gain);
-	spectrum_dequantize(codes->spectrum, params->spectrum, CHAT_CODEC_ORDER, half->voicing[0]);
+	spectrum_dequantize(codes->spectrum, params->spectrum, k_chat_codec_order, half->voicing[0]);
 }
 
 // Writes the 17 numbers of a frame, 64 bits, to a ring of `size` bytes, and moves the position on.

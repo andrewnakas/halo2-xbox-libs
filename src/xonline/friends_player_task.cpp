@@ -4,20 +4,21 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
+#include "layout_checks.h"
 
-#define RETRY_TIME 30000                     // ms after a failure
+#define k_retry_time 30000                     // ms after a failure
 
 // the data of the title in the news about a friend come in two parts
-#define MOST_FIRST_DATA 0x18
-#define MOST_SECOND_DATA 8
+#define k_most_first_data 0x18
+#define k_most_second_data 8
 
 // kinds of changes of the list
-#define CHANGE_NOTHING 0
-#define CHANGE_ASKED_BY_US 1                 // the user's request has arrived, or has failed
-#define CHANGE_ASKS_US 2
-#define CHANGE_FRIEND 3
-#define CHANGE_REMOVED_4 4                   // both take the friend out of the list
-#define CHANGE_REMOVED_5 5
+#define k_change_nothing 0
+#define k_change_asked_by_us 1                 // the user's request has arrived, or has failed
+#define k_change_asks_us 2
+#define k_change_friend 3
+#define k_change_removed_4 4                   // both take the friend out of the list
+#define k_change_removed_5 5
 
 #pragma pack(push, 1)
 struct s_friends_news             // 0x3e bytes: news about the friends of a user; s_peer_news has the same head
@@ -34,8 +35,10 @@ struct s_friends_news             // 0x3e bytes: news about the friends of a use
 	dword unknown_36;
 	dword counter_count;          // 0x3a: in dwords
 };                                // the counters follow (see player_events.cpp), then the entries
+CHECK_SIZE(s_friends_news, 0x3e);
 
 struct s_entry_header { dword unknown_00; word size; };   // in front of each entry; the size is that of the entry
+CHECK_SIZE(s_entry_header, 0x6);
 
 struct s_change_entry             // a change of the list of friends
 {
@@ -46,6 +49,7 @@ struct s_change_entry             // a change of the list of friends
 	word name_size;               // 0x12
 	char name[1];                 // 0x14
 };
+CHECK_SIZE(s_change_entry, 0x15);
 
 struct s_state_entry              // what a friend does; the data of his title are in two parts at the end
 {
@@ -57,6 +61,7 @@ struct s_state_entry              // what a friend does; the data of his title a
 	word second_size;             // 0x1a
 	byte data[1];                 // 0x1c
 };
+CHECK_SIZE(s_state_entry, 0x1d);
 
 struct s_invite_entry             // 0x1c bytes: a friend invites the user
 {
@@ -65,63 +70,65 @@ struct s_invite_entry             // 0x1c bytes: a friend invites the user
 	dword title_id;               // 0x10
 	qword field_14;
 };
+CHECK_SIZE(s_invite_entry, 0x1c);
 
 struct s_answer_entry { qword id; byte unknown_08[0x10]; word accepted; }; // 0x1a bytes: a friend's answer to the user
+CHECK_SIZE(s_answer_entry, 0x1a);
 #pragma pack(pop)
 
-#define CHANGE_HEAD 0x14                     // sizes of these entries without their names and data
-#define STATE_HEAD 0x1c
+#define k_change_head 0x14                     // sizes of these entries without their names and data
+#define k_state_head 0x1c
 
 // Clean-up of the task of a player: lets it write the list into the file, which is waited for, then frees both. If the title has not
 // ended it before, news that are under way are given up.
 // @retail 0x3b661a
 void c_client::friends_player_task_end(s_friends_task *task)
 {
-	if (task->state != FRIENDS_STATE_DONE)
+	if (task->state != k_friends_state_done)
 	{
-		if (task->state == FRIENDS_STATE_RUNNING || task->state == FRIENDS_STATE_STOP)
-			task->state = FRIENDS_STATE_SAVE_OPEN;
+		if (task->state == k_friends_state_running || task->state == k_friends_state_stop)
+			task->state = k_friends_state_save_open;
 		while (task_continue(task) == 0)
 			;
 	}
 	messages_remove_listener(&c_client::friends_message_removed, 0, task->player, task);
 	friends_task_clean_up(task);
-	players[task->player].flags &= ~PLAYER_BUSY;
+	players[task->player].flags &= ~k_player_busy;
 	if (players[task->player].friends != 0)
 	{
 		memory_free_untagged(players[task->player].friends);
 		players[task->player].friends = 0;
 	}
 	players[task->player].task = 0;
-	memory_free(task, FRIENDS_TASK_TAG);
+	memory_free(task, k_friends_task_tag);
 }
 
 // Takes the news about friends from the notification server: changes of the list, states, invitations, answers. The counters
-// that come with them go to the network library. ONLINE_WRONG_SIZE if the sizes do not fit; what stood in front of that place is
-// taken over all the same. ONLINE_UNEXPECTED if the server reports an error; E_INVALIDARG for an unknown change of the list, if no
+// that come with them go to the network library. k_online_wrong_size if the sizes do not fit; what stood in front of that place is
+// taken over all the same. k_online_unexpected if the server reports an error; E_INVALIDARG for an unknown change of the list, if no
 // good one follows. That the user is one of the four is not checked, as in the original.
 // @retail 0x3b7b95
 HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 {
 	HRESULT result;
-	if (size < sizeof(s_friends_news) || size != notice->size + MESSAGE_HEAD)
+	if (size < sizeof(s_friends_news) || size != notice->size + k_message_head)
 	{
-		result = ONLINE_WRONG_SIZE;
+		result = k_online_wrong_size;
 		goto done;
 	}
 	result = notice->result;
 	if (FAILED(result))
 	{
-		result = ONLINE_UNEXPECTED;
+		result = k_online_unexpected;
 		goto done;
 	}
 	{
 		s_player *player = friends_find_player(notice->user_id);
-		byte *end = (byte *)notice + notice->size + MESSAGE_HEAD;
+		byte *end = (byte *)notice + notice->size + k_message_head;
 		byte *data = (byte *)((dword *)(notice + 1) + notice->counter_count);
 		if (data > end)
 		{
-			result = ONLINE_WRONG_SIZE;
+			result = k_online_wrong_size;
 			goto done;
 		}
 		network_store_notices(friends_find_player_index(notice->user_id), (dword *)(notice + 1), notice->counter_count);
@@ -131,50 +138,50 @@ HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 			data += sizeof(s_entry_header);
 			if (data > end)
 			{
-				result = ONLINE_WRONG_SIZE;
+				result = k_online_wrong_size;
 				goto done;
 			}
 			byte *next = data + header->size;
 			switch (notice->kind)
 			{
-			case NEWS_LIST_0:
-			case NEWS_LIST_1:
+			case k_news_list_0:
+			case k_news_list_1:
 				{
 					s_change_entry *entry = (s_change_entry *)data;
-					byte *name = data + CHANGE_HEAD;
-					data += CHANGE_HEAD;
+					byte *name = data + k_change_head;
+					data += k_change_head;
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
 					dword name_size = entry->name_size;
 					data += name_size;
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
 					switch (entry->kind)
 					{
-					case CHANGE_NOTHING:
+					case k_change_nothing:
 						break;
-					case CHANGE_ASKED_BY_US:
+					case k_change_asked_by_us:
 						if (SUCCEEDED(entry->result))
-							result = friends_set_entry(player->friends, entry->id, (char *)name, name_size, FRIEND_ASKED_BY_US, entry->version);
+							result = friends_set_entry(player->friends, entry->id, (char *)name, name_size, k_friend_asked_by_us, entry->version);
 						if (player->request_by_name != 0)
 							friends_request_by_name_done(player->request_by_name, entry->result);
 						break;
-					case CHANGE_ASKS_US:
+					case k_change_asks_us:
 						if (SUCCEEDED(entry->result))
-							result = friends_set_entry(player->friends, entry->id, (char *)name, name_size, FRIEND_ASKS_US, entry->version);
+							result = friends_set_entry(player->friends, entry->id, (char *)name, name_size, k_friend_asks_us, entry->version);
 						break;
-					case CHANGE_FRIEND:
+					case k_change_friend:
 						if (SUCCEEDED(entry->result))
 							result = friends_set_entry(player->friends, entry->id, (char *)name, name_size, 0, entry->version);
 						break;
-					case CHANGE_REMOVED_4:
-					case CHANGE_REMOVED_5:
+					case k_change_removed_4:
+					case k_change_removed_5:
 						if (SUCCEEDED(entry->result))
 							result = friends_remove_entry(player->friends, entry->id, entry->version);
 						break;
@@ -184,62 +191,62 @@ HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 					}
 				}
 				break;
-			case NEWS_STATES:
+			case k_news_states:
 				{
 					s_state_entry *entry = (s_state_entry *)data;
-					byte *first_data = data + STATE_HEAD;
-					data += STATE_HEAD;
+					byte *first_data = data + k_state_head;
+					data += k_state_head;
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
 					data += entry->second_size + entry->first_size;
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
-					if (entry->second_size <= MOST_SECOND_DATA && entry->first_size <= MOST_FIRST_DATA)   // the second goes in front
+					if (entry->second_size <= k_most_second_data && entry->first_size <= k_most_first_data)   // the second goes in front
 						friends_set_state(player->friends, entry->id, entry->title_id, entry->state, entry->session, entry->second_size, entry->data + entry->first_size, entry->first_size, first_data);
 				}
 				break;
-			case NEWS_INVITATIONS:
+			case k_news_invitations:
 				{
 					s_invite_entry *entry = (s_invite_entry *)data;
 					data += sizeof(s_invite_entry);
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
 					friends_set_invitation(player->friends, entry->id, entry->title_id, entry->session, entry->field_14);
 				}
 				break;
-			case NEWS_ANSWERS:
+			case k_news_answers:
 				{
 					s_answer_entry *entry = (s_answer_entry *)data;
 					data += sizeof(s_answer_entry);
 					if (data > end || data > next)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto done;
 					}
 					if (entry->accepted == 0)
-						friends_change_marks(player->friends, entry->id, 0, FRIEND_REFUSED);
+						friends_change_marks(player->friends, entry->id, 0, k_friend_refused);
 					else
-						friends_change_marks(player->friends, entry->id, 0, FRIEND_ACCEPTED);
+						friends_change_marks(player->friends, entry->id, 0, k_friend_accepted);
 				}
 				break;
 			}
 			if (data != next)
 			{
-				result = ONLINE_WRONG_SIZE;
+				result = k_online_wrong_size;
 				goto done;
 			}
 		}
 		if (data != end)
-			result = ONLINE_WRONG_SIZE;
+			result = k_online_wrong_size;
 	}
 done:
 	return result;
@@ -247,7 +254,7 @@ done:
 
 // Run of the task of one player: asks for news when some wait and tells the title when the list has changed. When the task is to
 // stop it writes the list into the file.
-// Returns ONLINE_NEWS if the list has changed, 0 if not or while the file is written, ONLINE_DONE when the task is over. After a
+// Returns k_online_news if the list has changed, 0 if not or while the file is written, k_online_done when the task is over. After a
 // bad answer it asks again 30 seconds later. An error of the file, or a request that cannot be sent, ends the task: it is returned
 // and the task cleaned up, but not freed.
 // @retail 0x3b7e92
@@ -256,22 +263,22 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 	HRESULT result;
 	s_friends_news *data = 0;
 	dword status = 0;
-	players[task->player].flags |= PLAYER_BUSY;
-	if (task->title_names_task != 0 && task_continue(task->title_names_task) == ONLINE_NEWS)
-		players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
+	players[task->player].flags |= k_player_busy;
+	if (task->title_names_task != 0 && task_continue(task->title_names_task) == k_online_news)
+		players[task->player].flags |= k_player_friends_changed;
 	switch (task->state)
 	{
-	case FRIENDS_STATE_SAVE_OPEN:
+	case k_friends_state_save_open:
 		result = friends_file_open(task);
 		if (result != 0)   // 1: another task has the file; the event brings us back
 		{
 			SetEvent(task->event);
 			goto finish;
 		}
-		task->state = FRIENDS_STATE_SAVE;
-	case FRIENDS_STATE_SAVE:
+		task->state = k_friends_state_save;
+	case k_friends_state_save:
 		result = task_continue(friends_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		{
 			s_friends_list *list = players[task->player].friends;
@@ -286,10 +293,10 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 					goto failed;
 			}
 		}
-		task->state = FRIENDS_STATE_SAVED;
-	case FRIENDS_STATE_SAVED:
+		task->state = k_friends_state_saved;
+	case k_friends_state_saved:
 		result = task_continue(friends_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		if (task->list != 0)
 		{
@@ -299,40 +306,40 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		result = friends_file_close(task);
 		if (FAILED(result))
 			goto failed;
-		task->state = FRIENDS_STATE_SAVE_CLOSE;
-	case FRIENDS_STATE_SAVE_CLOSE:
+		task->state = k_friends_state_save_close;
+	case k_friends_state_save_close:
 		result = task_continue(friends_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		friends_file_release(task);
-		task->state = FRIENDS_STATE_DONE;
-	case FRIENDS_STATE_DONE:
-		result = ONLINE_DONE;
+		task->state = k_friends_state_done;
+	case k_friends_state_done:
+		result = k_online_done;
 		goto failed;
-	case FRIENDS_STATE_STOP:
+	case k_friends_state_stop:
 		if (task->requests == 0)
 		{
-			task->state = FRIENDS_STATE_SAVE_OPEN;
+			task->state = k_friends_state_save_open;
 			SetEvent(task->event);
 			break;
 		}
-	case FRIENDS_STATE_RUNNING:
+	case k_friends_state_running:
 		if (memcmp(&players[task->player].last_session, &players[task->player].session, 8) != 0)
 		{
 			friends_forget_our_invitations(players[task->player].friends);
 			players[task->player].last_session = players[task->player].session;
-			players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
+			players[task->player].flags |= k_player_friends_changed;
 		}
 		if (task->requests == 0)
 		{
-			if (!(players[task->player].flags & PLAYER_NEWS_FETCHED) && !(network_get_first_notice(task->player) & (NEWS_BIT(NEWS_LIST_0) | NEWS_BIT(NEWS_LIST_1))))
+			if (!(players[task->player].flags & k_player_news_fetched) && !(network_get_first_notice(task->player) & (NEWS_BIT(k_news_list_0) | NEWS_BIT(k_news_list_1))))
 			{
-				players[task->player].flags |= PLAYER_NEWS_FETCHED;
-				players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
+				players[task->player].flags |= k_player_news_fetched;
+				players[task->player].flags |= k_player_friends_changed;
 				SetEvent(task->event);
 				break;
 			}
-			if (task->failed_at == 0 || GetTickCount() - task->failed_at >= RETRY_TIME)
+			if (task->failed_at == 0 || GetTickCount() - task->failed_at >= k_retry_time)
 			{
 				task->failed_at = 0;
 				result = friends_fetch_waiting_news(task);
@@ -351,13 +358,13 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 			result = task_continue(task->requests->request);
 			if (result == 0)
 				goto finish;
-			if (result == ONLINE_DONE)
+			if (result == k_online_done)
 			{
 				result = web_request_get_results(task->requests->request, (byte **)&data, 0, &size, &total, &status, 0);
-				if (data == 0 || status != HTTP_OK)
+				if (data == 0 || status != k_http_ok)
 				{
 					task->failed_at = GetTickCount();
-					result = ONLINE_UNEXPECTED;
+					result = k_online_unexpected;
 				}
 			}
 			else if (FAILED(result))
@@ -365,7 +372,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 			if (SUCCEEDED(result))
 			{
 				if (SUCCEEDED(friends_take_news(data, size)))
-					players[task->player].flags |= PLAYER_FRIENDS_CHANGED;
+					players[task->player].flags |= k_player_friends_changed;
 				else
 					task->failed_at = GetTickCount();
 			}
@@ -376,14 +383,14 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 				task->requests = 0;
 			}
 		}
-		if (task->state == FRIENDS_STATE_STOP)
+		if (task->state == k_friends_state_stop)
 		{
-			task->state = FRIENDS_STATE_SAVE_OPEN;
+			task->state = k_friends_state_save_open;
 			SetEvent(task->event);
-			players[task->player].flags &= ~PLAYER_FRIENDS_CHANGED;
+			players[task->player].flags &= ~k_player_friends_changed;
 			break;
 		}
-		if (task->failed_at == 0 || GetTickCount() - task->failed_at >= RETRY_TIME)
+		if (task->failed_at == 0 || GetTickCount() - task->failed_at >= k_retry_time)
 		{
 			result = friends_fetch_waiting_news(task);
 			if (FAILED(result))
@@ -398,14 +405,14 @@ finish:
 	if (SUCCEEDED(result))
 	{
 ready:
-		if ((players[task->player].flags & PLAYER_FRIENDS_CHANGED) && (players[task->player].flags & PLAYER_NEWS_FETCHED) && task->state == FRIENDS_STATE_RUNNING)
+		if ((players[task->player].flags & k_player_friends_changed) && (players[task->player].flags & k_player_news_fetched) && task->state == k_friends_state_running)
 		{
-			players[task->player].flags &= ~PLAYER_FRIENDS_CHANGED;
-			result = ONLINE_NEWS;
+			players[task->player].flags &= ~k_player_friends_changed;
+			result = k_online_news;
 		}
 		else
 			result = 0;
-		players[task->player].busy = task->state != FRIENDS_STATE_RUNNING;
+		players[task->player].busy = task->state != k_friends_state_running;
 	}
 	else
 failed:

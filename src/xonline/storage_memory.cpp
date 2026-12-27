@@ -3,6 +3,7 @@
 // storage_upload.cpp. A block is sent by storage_upload_memory_start, which lets storage_block_start (storage_names.cpp) do the work.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 #pragma pack(push, 4)
 struct s_block_task               // a transfer that sends one block, 0x1314 bytes; for a team the room for the teams of the user follows
@@ -10,12 +11,13 @@ struct s_block_task               // a transfer that sends one block, 0x1314 byt
 	s_request upload;             // 0x0
 	s_file_request file_request;  // 0x150: the task that finds the server and adds the teams of the user
 	byte buffer[0x1000];          // 0x17c: of the request: head and body go through it part by part
-	byte name[STORAGE_NAME_MOST]; // 0x117c: the record of the name
+	byte name[k_storage_name_most]; // 0x117c: the record of the name
 };
+CHECK_SIZE(s_block_task, 0x1314);
 #pragma pack(pop)
 
-#define TAG_UPLOAD_FROM_MEMORY 0x20a8
-#define SIGNATURE_OF_BLOCK 4             // the kind of signature
+#define k_tag_upload_from_memory 0x20a8
+#define k_signature_of_block 4             // the kind of signature
 
 // Public entry: makes the name of a file on the storage server; the size is in characters.
 // @retail 0x3ab6b1
@@ -46,51 +48,51 @@ HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, vo
 }
 
 // Starts to send a block of memory as a file; its signature goes with the name. The title must keep the block until the task is over.
-// STORAGE_BAD_TEXT if the name cannot be converted, E_FAIL if there can be no signature, or the error of a step. Whether there is memory
+// k_storage_bad_text if the name cannot be converted, E_FAIL if there can be no signature, or the error of a step. Whether there is memory
 // for the task is not checked, as in the original.
 // @retail 0x3acd01
 HRESULT c_client::storage_upload_memory_start(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
 {
 	HRESULT result;
-	long team = facility == FACILITY_TEAM;
+	long team = facility == k_facility_team;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	long pooled = (flags >> 30) & 1;      // from the heap of the library itself
 	dword length = sizeof(s_block_task);
 	if (team)
-		length = sizeof(s_block_task) + TEAMS_OF_ONE_SIZE;
-	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, TAG_UPLOAD_FROM_MEMORY) : memory_allocate_cleared(length, TAG_UPLOAD_FROM_MEMORY));
+		length = sizeof(s_block_task) + k_teams_of_one_size;
+	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, k_tag_upload_from_memory) : memory_allocate_cleared(length, k_tag_upload_from_memory));
 	byte *volatile body;                 // volatile only for the compiler
 	byte *next = task->buffer;
 	body = next;
 	byte *file = next + sizeof(task->buffer);
 	task->upload.pooled = pooled;
-	result = service_get_info(SERVICE_STORAGE, (s_service_info *)&task->upload.address);
+	result = service_get_info(k_service_storage, (s_service_info *)&task->upload.address);
 	if (FAILED(result))
 		goto failed;
 	char text[0x100];
 	length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
 	if (length == 0)
 	{
-		result = STORAGE_BAD_TEXT;
+		result = k_storage_bad_text;
 		goto failed;
 	}
 	byte hash[0x14];
 	memset(hash, 0, sizeof(hash));
-	void *signature = XCalculateSignatureBegin(SIGNATURE_OF_BLOCK);
+	void *signature = XCalculateSignatureBegin(k_signature_of_block);
 	if (signature != (void *)-1)
 	{
 		XCalculateSignatureUpdate(signature, data, size);
 		XCalculateSignatureEnd(signature, hash);
-		length = STORAGE_NAME_MOST;
-		result = storage_write_name(facility, ACTION_WRITE, user, text, 0, PACKING_BLOCK, size, size, (const s_time *)&time, hash, file, &length);
+		length = k_storage_name_most;
+		result = storage_write_name(facility, k_action_write, user, text, 0, k_packing_block, size, size, (const s_time *)&time, hash, file, &length);
 		if (FAILED(result))
 			goto failed;
-		dword space = STORAGE_NAME_MOST;
+		dword space = k_storage_name_most;
 		if (team)
-			space += TEAMS_OF_ONE_SIZE;
+			space += k_teams_of_one_size;
 		s_file_request *file_request = &task->file_request;
-		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, sizeof(task->buffer), data, size, flags, LONG_TIMEOUT, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
+		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, sizeof(task->buffer), data, size, flags, k_long_timeout, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
 		if (FAILED(result))
 			goto failed;
 		*out = task;
@@ -116,7 +118,7 @@ HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_do
 	HRESULT result;
 	qword done, total;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_files_task *files = (s_files_task *)task;
 	s_request *upload = (s_request *)task;
 	if (files->run == (files_callback)&c_client::web_download_run)

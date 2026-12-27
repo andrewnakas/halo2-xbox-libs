@@ -5,7 +5,7 @@
 #include "crt_files.h"
 #include "crt_format.h"
 
-enum { UNLIMITED = 0x7fffffff };
+enum { k_unlimited = 0x7fffffff };
 
 // ---- into memory
 
@@ -34,7 +34,7 @@ extern "C" int __cdecl sprintf(char *buffer, const char *format, ...)
 	FILE stream;
 	va_list arguments;
 	va_start(arguments, format);
-	stream._cnt = UNLIMITED;
+	stream._cnt = k_unlimited;
 	stream._flag = _IOWRT | _IOSTRG;
 	stream._ptr = stream._base = buffer;
 	int length = _output(&stream, format, arguments);
@@ -62,7 +62,7 @@ extern "C" int __cdecl _vsnprintf(char *buffer, size_t count, const char *format
 extern "C" int __cdecl vsprintf(char *buffer, const char *format, va_list arguments)
 {
 	FILE stream;
-	stream._cnt = UNLIMITED;
+	stream._cnt = k_unlimited;
 	stream._flag = _IOWRT | _IOSTRG;
 	stream._ptr = stream._base = buffer;
 	int length = _output(&stream, format, arguments);
@@ -98,7 +98,7 @@ extern "C" int __cdecl swprintf(wchar_t *buffer, const wchar_t *format, ...)
 	va_start(arguments, format);
 	stream._flag = _IOWRT | _IOSTRG;
 	stream._ptr = stream._base = (char *)buffer;
-	stream._cnt = UNLIMITED;
+	stream._cnt = k_unlimited;
 	int length = _woutput(&stream, format, arguments);
 	putc(0, &stream);
 	putc(0, &stream);

@@ -62,7 +62,7 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 	finish:
 		cmp g_skip_math_errors, 0
 		jne _fast_exit
-		mov edx, 13                    // OPERATION_ACOS
+		mov edx, 13                    // _operation_acos
 		lea ecx, g_acos_name
 		jmp _math_exit
 	not_below_1:
@@ -95,7 +95,7 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 	report:
 		cmp g_skip_math_errors, 0
 		jne _fast_exit
-		mov edx, 13                    // OPERATION_ACOS
+		mov edx, 13                    // _operation_acos
 		lea ecx, g_acos_name
 		call math_report_error
 		pop edx

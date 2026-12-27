@@ -55,11 +55,11 @@ void search_warp_residual(s_wmav_search *search)
 		(word)search->min_lag, (word)search->max_lag, &limits);
 	at = &search->pitch;
 	difference = (float)absolute(*at - pitch);
-	if (search->last_type == CLASS_UNVOICED || search->last_type == CLASS_SILENCE || (float)(difference / ((pitch + search->pitch) * 0.5f)) > 0.1f)
+	if (search->last_type == k_class_unvoiced || search->last_type == k_class_silence || (float)(difference / ((pitch + search->pitch) * 0.5f)) > 0.1f)
 		pitch = search->pitch;
 	search->half_pitches[0] = (word)(*at * 0.25f + pitch * 0.75f + 0.5f);
 	search->half_pitches[1] = (word)(*at * 0.75f + pitch * 0.25f + 0.5f);
-	if (type != CLASS_SILENCE && type != CLASS_UNVOICED)
+	if (type != k_class_silence && type != k_class_unvoiced)
 	{
 		warp_lag_contour(search->lags, pitch, search->pitch, search->frame_samples, &limits);
 		if (search->warp != 0 && search->frame_samples + 160 <= 320)

@@ -5,12 +5,12 @@
 double __cdecl sqrt(double);
 #pragma intrinsic(sqrt)
 
-extern const word g_critical_bands[CRITICAL_BANDS];   // upper edges in Hz
+extern const word g_critical_bands[k_critical_bands];   // upper edges in Hz
 extern const float g_window_2048[], g_window_1024[], g_window_512[], g_window_256[], g_window_128[], g_window_64[];
 extern dword g_transform_without_sse;
 
-#define ALIGNMENT      32                     // bytes, of the spectra, for SSE
-#define SMALLEST_BLOCK 128                    // samples
+#define k_alignment      32                     // bytes, of the spectra, for SSE
+#define k_smallest_block 128                    // samples
 
 // Turns a number into an integer and cuts the fraction off.
 // @retail 0x3901a2
@@ -32,7 +32,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 	if (codec->version == 1)
 	{
 		edges[0] = 0;
-		for (i = 0; i < CRITICAL_BANDS; i++)
+		for (i = 0; i < k_critical_bands; i++)
 		{
 			edge = float_truncate(g_critical_bands[i] * codec->double_frame * period + 0.5f);
 			edges[i + 1] = edge;
@@ -223,7 +223,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 						edges[n] = edge;
 						n++;
 					}
-				} while (k < CRITICAL_BANDS && edges[n - 1] <= size / 2);
+				} while (k < k_critical_bands && edges[n - 1] <= size / 2);
 				edges[n - 1] = size / 2;
 				codec->band_counts[i] = n - 1;
 			}
@@ -232,7 +232,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 				for (k = 0; k < codec->band_counts[i]; k++)      // to the nearest multiple of 4
 					edges[k + 1] = (edges[k + 1] + 2) / 4 * 4;
 			}
-			edges += BAND_EDGES;
+			edges += k_band_edges;
 		}
 	}
 	codec->band_edges = codec->all_band_edges;
@@ -405,7 +405,7 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 						break;
 					}
 				}
-				edges += BAND_EDGES;
+				edges += k_band_edges;
 			}
 		}
 		codec->noise_band = codec->noise_bands[0];
@@ -437,7 +437,7 @@ long __stdcall codec_allocate(s_codec *codec)
 		goto done;
 	}
 	memset(codec->overlap_memory, 0, size);
-	codec->spectra = (float *)decoder_allocate_aligned(codec->channel_count * codec->block_samples * sizeof(float), ALIGNMENT);
+	codec->spectra = (float *)decoder_allocate_aligned(codec->channel_count * codec->block_samples * sizeof(float), k_alignment);
 	if (codec->spectra == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -450,7 +450,7 @@ long __stdcall codec_allocate(s_codec *codec)
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	codec->all_band_edges = (long *)decoder_allocate_memory(codec->size_count * BAND_EDGES * sizeof(long));
+	codec->all_band_edges = (long *)decoder_allocate_memory(codec->size_count * k_band_edges * sizeof(long));
 	if (codec->all_band_edges == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -489,7 +489,7 @@ done:
 }
 
 // Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do
-// the work. DECODER_UNSUPPORTED for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
+// the work. k_decoder_unsupported for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
 // @retail 0x38caf0
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, word unknown)
@@ -498,12 +498,12 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 	long n, half, size, k;
 
 	codec->version = version;
-	codec->has_exponents = options & OPTION_EXPONENTS;
-	codec->has_weights_by_block = options & OPTION_WEIGHTS_BY_BLOCK;
+	codec->has_exponents = options & k_option_exponents;
+	codec->has_weights_by_block = options & k_option_weights_by_block;
 	if (channels <= 2)
 	{
-		codec->has_superframe_heads = (options >> 1) & 1;   // OPTION_SUPERFRAME_HEADS
-		codec->has_block_sizes = codec->has_superframe_heads && (options & OPTION_BLOCK_SIZES);
+		codec->has_superframe_heads = (options >> 1) & 1;   // k_option_superframe_heads
+		codec->has_block_sizes = codec->has_superframe_heads && (options & k_option_block_sizes);
 		if (codec->has_block_sizes)
 		{
 			codec->max_blocks = (options >> 3) & 3;
@@ -514,8 +514,8 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 		}
 		else
 			codec->max_blocks = 1;
-		if (codec->max_blocks > frame_samples / SMALLEST_BLOCK)
-			codec->max_blocks = frame_samples / SMALLEST_BLOCK;
+		if (codec->max_blocks > frame_samples / k_smallest_block)
+			codec->max_blocks = frame_samples / k_smallest_block;
 		if (codec->has_exponents == 0)
 			codec->noise_level = 0.04f;
 		else
@@ -553,16 +553,16 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			// the upper 9 % of the lines are left out
 			codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
 			codec->first_line = codec->frame_first_line;
-			codec->tree_index = TREE_HIGH;
+			codec->tree_index = k_tree_high;
 			if (codec->bits_per_line < 0.72f)
 			{
 				if ((long)sample_rate >= 32000)
-					codec->tree_index = TREE_LOW;
+					codec->tree_index = k_tree_low;
 			}
 			else if (codec->bits_per_line < 1.16f)
 			{
 				if ((long)sample_rate >= 32000)
-					codec->tree_index = TREE_MIDDLE;
+					codec->tree_index = k_tree_middle;
 			}
 			result = codec_allocate(codec);
 			if (result < 0)
@@ -589,10 +589,10 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 				codec->write_samples = stereo_write_samples_16;
 		}
 		else
-			result = DECODER_UNSUPPORTED;
+			result = k_decoder_unsupported;
 	}
 	else
-		result = DECODER_UNSUPPORTED;
+		result = k_decoder_unsupported;
 done:
 	return result;
 }

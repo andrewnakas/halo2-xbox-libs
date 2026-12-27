@@ -6,30 +6,32 @@
 // at its end, which tells the statistics server that the file is there.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
-#define STATS_COMMIT_METHOD 7              // of the service: a file is in place
-#define MOST_REFERENCES 20                 // users or teams that refer to a file
-#define MOST_NAME 0x100                    // characters of the name of a file, without a zero
-#define WRITE_REPLY_SIZE 0x388             // bytes, for the answer after writing
+#define k_stats_commit_method 7              // of the service: a file is in place
+#define k_most_references 20                 // users or teams that refer to a file
+#define k_most_name 0x100                    // characters of the name of a file, without a zero
+#define k_write_reply_size 0x388             // bytes, for the answer after writing
 
 // kinds of the statistics task, see g_online_stats_page_indices
-#define STATS_WRITE 0
-#define STATS_READ  1
-#define STATS_POST  4                      // the only kind that may wait for another task; nothing here starts one
+#define k_stats_write 0
+#define k_stats_read  1
+#define k_stats_post  4                      // the only kind that may wait for another task; nothing here starts one
 
 // s_commit_task.state
-#define COMMIT_SEND 0
-#define COMMIT_WAIT 1
-#define COMMIT_TOLD 2                      // one step more to say so
-#define COMMIT_OVER 3
+#define k_commit_send 0
+#define k_commit_wait 1
+#define k_commit_told 2                      // one step more to say so
+#define k_commit_over 3
 
 // tags of the memory
-#define MEMORY_BODY       0x30
-#define MEMORY_REPLY      0x31
-#define MEMORY_STATS_TASK 0x802f
+#define k_memory_body       0x30
+#define k_memory_reply      0x31
+#define k_memory_stats_task 0x802f
 
 #pragma pack(push, 1)
 struct s_stats_packed_request { dword title_id; qword id; dword board; dword count; };   // a row; then `count` columns
+CHECK_SIZE(s_stats_packed_request, 0x14);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
@@ -42,8 +44,10 @@ struct s_sent_files               // the task that has sent the files (s_files_t
 	byte unknown_24[0x21d98 - 0x24];
 	s_commit_task task;           // 0x21d98
 };
+CHECK_SIZE(s_sent_files, 0x221b0);
 
 struct s_stats_page { long service; const char *path; };
+CHECK_SIZE(s_stats_page, 0x8);
 #pragma pack(pop)
 
 extern const s_stats_page g_online_stats_pages[8];       // the pages of the statistics servers
@@ -57,17 +61,17 @@ HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **files, vo
 }
 
 // The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server when the file is
-// there. The answer is the record of the name, a word with the number of references, and these. STATS_FILE_WANTED; STORAGE_BAD_NAME if
-// there are too many references, STORAGE_BAD_TEXT if the name is too long.
+// there. The answer is the record of the name, a word with the number of references, and these. k_stats_file_wanted; k_storage_bad_name if
+// there are too many references, k_storage_bad_text if the name is too long.
 // @retail 0x3ad01c
 HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
 {
-	dword size = STORAGE_NAME_MOST;
+	dword size = k_storage_name_most;
 	online_storage_check_name(answer, &size);      // only for the size: its result is an error, as more follows, and is not looked at
 	s_commit_task *commit = &task->commit;
 	memcpy(task->file_name.body, answer, size);
 	task->file_name.size = size;
-	task->file_name.facility = FACILITY_LIMITED;
+	task->file_name.facility = k_facility_limited;
 	task->file_name.data = (const byte *)commit;
 	task->file_name.data_size = sizeof(s_commit_task);
 	task->file_name.before = 0;
@@ -78,26 +82,26 @@ HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, lon
 	commit->run = &c_client::stats_commit_step;
 	commit->cleanup = &c_client::stats_commit_close;
 	commit->event = task->event;
-	commit->state = COMMIT_SEND;
+	commit->state = k_commit_send;
 	commit->report.title_id = title_id;
 	commit->report.packed_size = 0;
 	commit->report.disk_size = 0;
 	commit->report.name_length = task->name_length;
 	commit->report.count = *(word *)answer;
 	answer += sizeof(word);
-	if (commit->report.count > MOST_REFERENCES)
-		return STORAGE_BAD_NAME;
-	if (commit->report.name_length > MOST_NAME)
-		return STORAGE_BAD_TEXT;
+	if (commit->report.count > k_most_references)
+		return k_storage_bad_name;
+	if (commit->report.name_length > k_most_name)
+		return k_storage_bad_text;
 	strcpy(commit->report.name, task->text);
 	size = commit->report.count * sizeof(s_user_id);
 	memcpy(commit->report.name + commit->report.name_length, answer, size);
 	commit->size = commit->report.name_length + size + sizeof(s_file_report) - sizeof(commit->report.name);
-	return STATS_FILE_WANTED;
+	return k_stats_file_wanted;
 }
 
 // Run of a statistics task: sends the request the first time, then waits for the answer. If the server wants a file, the task that reports the
-// file is prepared. At the end the result of the server, mostly ONLINE_DONE or STATS_FILE_WANTED. ONLINE_BAD_REPLY without an answer or if
+// file is prepared. At the end the result of the server, mostly k_online_done or k_stats_file_wanted. k_online_bad_reply without an answer or if
 // the status is not 200, else the error of the request.
 // @retail 0x3bb26c
 HRESULT c_client::stats_step(s_stats_task *task)
@@ -107,14 +111,14 @@ HRESULT c_client::stats_step(s_stats_task *task)
 	if (task->start != 0)
 	{
 		dword index = g_online_stats_page_indices[task->kind];
-		result = web_request_init(g_online_stats_pages[index].service, index, g_online_stats_pages[index].path, task->reply, task->reply_size, 0, 0, task->body, task->body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, (s_task *)(task->kind == STATS_POST ? task->before : 0));
+		result = web_request_init(g_online_stats_pages[index].service, index, g_online_stats_pages[index].path, task->reply, task->reply_size, 0, 0, task->body, task->body_size, k_request_timeout, task->event, &task->request, 0, (s_task *)(task->kind == k_stats_post ? task->before : 0));
 		task->start = 0;
 		if (SUCCEEDED(result))
 			task->request_open = 1;
 		return result;
 	}
 	if (task->request_open == 0)
-		return ONLINE_DONE;
+		return k_online_done;
 	result = task_continue(&task->request);
 	if (result != 0)
 	{
@@ -126,13 +130,13 @@ HRESULT c_client::stats_step(s_stats_task *task)
 			result = web_request_get_results(&task->request, &data, &size, &done, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data != 0 && status == HTTP_OK)
+				if (data != 0 && status == k_http_ok)
 				{
-					if (result == STATS_FILE_WANTED)
+					if (result == k_stats_file_wanted)
 						result = stats_prepare_file(task, data, size);
 				}
 				else
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 			}
 		}
 	}
@@ -148,25 +152,25 @@ void c_client::stats_close(s_stats_task *task)
 		web_request_shut_down(&task->request);
 		task->request_open = 0;
 	}
-	if (task->kind == STATS_POST && task->before != 0)
+	if (task->kind == k_stats_post && task->before != 0)
 	{
 		task_close(task->before);
 		task->before = 0;
 	}
 	if (task->body != 0)
 	{
-		memory_free(task->body, MEMORY_BODY);
+		memory_free(task->body, k_memory_body);
 		task->body = 0;
 	}
 	if (task->reply != 0)
 	{
-		memory_free(task->reply, MEMORY_REPLY);
+		memory_free(task->reply, k_memory_reply);
 		task->reply = 0;
 	}
-	memory_free(task, MEMORY_STATS_TASK);
+	memory_free(task, k_memory_stats_task);
 }
 
-// Runs after a file of the statistics is sent: tells the statistics server the sizes of the file and waits for the answer. ONLINE_DONE at the
+// Runs after a file of the statistics is sent: tells the statistics server the sizes of the file and waits for the answer. k_online_done at the
 // end; the error of the request; E_FAIL if it is called once more.
 // @retail 0x3bb3f8
 HRESULT c_client::stats_commit_step(s_commit_task *task)
@@ -174,30 +178,30 @@ HRESULT c_client::stats_commit_step(s_commit_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case COMMIT_SEND:
+	case k_commit_send:
 		{
 			s_sent_files *files = (s_sent_files *)((byte *)task - 0x21d98);
 			task->report.packed_size = files->packed_size;
 			task->report.disk_size = files->disk_size;
-			dword reply_size = task->size + ANSWER_ROOM;
-			result = web_request_send(SERVICE_STATS, STATS_COMMIT_METHOD, "/xstats/xstatscommitatt.ashx", 0, &reply_size, 0, 0, (const byte *)&task->report, task->size, REQUEST_TIMEOUT, task->event, 1, &task->request);
+			dword reply_size = task->size + k_answer_room;
+			result = web_request_send(k_service_stats, k_stats_commit_method, "/xstats/xstatscommitatt.ashx", 0, &reply_size, 0, 0, (const byte *)&task->report, task->size, k_request_timeout, task->event, 1, &task->request);
 			if (SUCCEEDED(result))
-				task->state = COMMIT_WAIT;
+				task->state = k_commit_wait;
 		}
 		break;
-	case COMMIT_WAIT:
+	case k_commit_wait:
 		result = task_continue(task->request);
 		if (result != 0 && SUCCEEDED(result))
 		{
-			task->state = COMMIT_TOLD;
+			task->state = k_commit_told;
 			result = 0;
 		}
 		break;
-	case COMMIT_TOLD:
-		task->state = COMMIT_OVER;
-		result = ONLINE_DONE;
+	case k_commit_told:
+		task->state = k_commit_over;
+		result = k_online_done;
 		break;
-	case COMMIT_OVER:
+	case k_commit_over:
 		result = E_FAIL;
 		break;
 	default:
@@ -224,7 +228,7 @@ void c_client::stats_commit_close(s_commit_task *task)
 HRESULT c_client::stats_create_task(dword kind, dword body_size, dword reply_size, void *event, s_stats_task **out)
 {
 	HRESULT result = 0;
-	s_stats_task *task = (s_stats_task *)memory_allocate_cleared(sizeof(s_stats_task), MEMORY_STATS_TASK);
+	s_stats_task *task = (s_stats_task *)memory_allocate_cleared(sizeof(s_stats_task), k_memory_stats_task);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -235,13 +239,13 @@ HRESULT c_client::stats_create_task(dword kind, dword body_size, dword reply_siz
 	task->run = &c_client::stats_step;
 	task->cleanup = &c_client::stats_close;
 	task->event = event;
-	task->body = (byte *)memory_allocate_cleared(body_size, MEMORY_BODY);
+	task->body = (byte *)memory_allocate_cleared(body_size, k_memory_body);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	task->reply = (byte *)memory_allocate_cleared(reply_size, MEMORY_REPLY);
+	task->reply = (byte *)memory_allocate_cleared(reply_size, k_memory_reply);
 	if (task->reply == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -266,7 +270,7 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	dword size = 0;
 	s_stats_task *task = 0;
 	dword i, j;
@@ -277,7 +281,7 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 		for (dword l = 0; l < rows[k].count; l++)
 			size += g_online_stats_type_sizes[rows[k].columns[l].type] + sizeof(s_stats_packed_column);
 	}
-	result = stats_create_task(STATS_WRITE, size, WRITE_REPLY_SIZE, event, &task);
+	result = stats_create_task(k_stats_write, size, k_write_reply_size, event, &task);
 	if (FAILED(result))
 		goto done;
 	dword at = 0;
@@ -298,9 +302,9 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 			packed->type = (byte)row->columns[j].type;
 			at += sizeof(s_stats_packed_column);
 			s_stats_column *column = &row->columns[j];
-			if (column->id == COLUMN_ID_NAME)
+			if (column->id == k_column_id_name)
 			{
-				if (column->type == COLUMN_TEXT)
+				if (column->type == _column_text)
 				{
 					dword length = wcslen(column->text) * sizeof(wchar);
 					task->body[at++] = (byte)length;
@@ -316,7 +320,7 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 			}
 		}
 	}
-	task->reply_size = WRITE_REPLY_SIZE;
+	task->reply_size = k_write_reply_size;
 	task->body_size = at;
 	*out = task;
 	task = 0;
@@ -332,29 +336,29 @@ HRESULT c_client::stats_read_start(dword count, s_stats_row *rows, void *event, 
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_stats_task *task = 0;
 	dword columns = 0;
 	dword i, j;
 	for (i = 0; i < count; i++)
 		columns += rows[i].count;
 	dword size = (columns + count * 10) * 2;      // 20 bytes for each row, 2 for each column
-	dword reply_size = ANSWER_ROOM;
+	dword reply_size = k_answer_room;
 	for (i = 0; i < count; i++)
 	{
 		reply_size += sizeof(s_stats_packed_row);
 		for (j = 0; j < rows[i].count; j++)
 		{
 			word id = rows[i].columns[j].id;
-			if (id == COLUMN_ID_NAME)
+			if (id == k_column_id_name)
 				reply_size += 0x44;       // head, length, 32 wide characters
-			else if (id == COLUMN_ID_TEXT)
+			else if (id == k_column_id_text)
 				reply_size += 0x305;      // head, length as a word, text
 			else
 				reply_size += 11;         // head, 8 bytes at most
 		}
 	}
-	result = stats_create_task(STATS_READ, size, reply_size, event, &task);
+	result = stats_create_task(k_stats_read, size, reply_size, event, &task);
 	if (FAILED(result))
 		goto done;
 	task->row_count = count;

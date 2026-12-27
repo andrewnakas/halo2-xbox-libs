@@ -2,6 +2,7 @@
 // c_voice_settings::open_voice. The hardware side reads them; nothing here writes to the processor.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern "C" dword __stdcall XGetAudioFlags();
 
@@ -18,7 +19,9 @@ extern const s_voice_reverb_values g_default_voice_reverb;
 extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples
 
 struct s_guid { dword data[4]; };
+CHECK_SIZE(s_guid, 0x10);
 struct s_wave_format_extensible { s_wave_format format; s_guid kind; };
+CHECK_SIZE(s_wave_format_extensible, 0x28);
 extern const s_guid g_pcm_guid;     // plain samples
 extern const s_guid g_adpcm_guid;   // compressed
 
@@ -36,18 +39,18 @@ static dword __fastcall lowest_set_bit(dword mask)
 c_device_settings::c_device_settings()
 {
 	listener.values = g_default_listener;
-	listener.dirty = CHANGED_LISTENER;
-	reverb.dirty = CHANGED_REVERB;
+	listener.dirty = k_changed_listener;
+	reverb.dirty = k_changed_reverb;
 	reverb.values = g_default_reverb;
-	listener.dirty = CHANGED_LISTENER;     // these two are set once more, as in the executable
-	reverb.dirty = CHANGED_REVERB;
+	listener.dirty = k_changed_listener;     // these two are set once more, as in the executable
+	reverb.dirty = k_changed_reverb;
 	dword configuration = g_forced_speaker_configuration;
-	if ((configuration & SPEAKERS_KIND) > SPEAKERS_SURROUND || (configuration & ~SPEAKERS_VALID))
+	if ((configuration & k_speakers_kind) > k_speakers_surround || (configuration & ~k_speakers_valid))
 		configuration = XGetAudioFlags();
 	g_speaker_configuration = configuration;
-	for (dword i = 0; i < MIXBIN_MIXING; i++)
+	for (dword i = 0; i < _mixbin_mixing; i++)
 		headroom[i] = 1;
-	headroom[MIXBIN_MIXING] = 0;
+	headroom[_mixbin_mixing] = 0;
 	set_effect_map(0);
 }
 
@@ -68,13 +71,13 @@ HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_for
 {
 	HRESULT result = 0;
 	flags = in_flags;
-	if (flags & VOICE_READS_MIXBIN)
+	if (flags & k_voice_reads_mixbin)
 		headroom = 0;
-	else if (flags & VOICE_FIRST_64)
+	else if (flags & k_voice_first_64)
 		headroom = 0;
 	else
 		headroom = 600;               // six decibels
-	if (flags & VOICE_3D)
+	if (flags & k_voice_3d)
 	{
 		voice_3d = (s_voice_space *)sound_allocate(data_tag, sizeof(s_voice_space), 1);
 		result = HRESULT_FROM_POINTER(voice_3d);
@@ -82,15 +85,15 @@ HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_for
 		{
 			voice_3d->values = g_default_voice_3d;
 			voice_3d->reverb.values = g_default_voice_reverb;
-			voice_3d->dirty = CHANGED_VOICE;
-			voice_3d->reverb.dirty = CHANGED_VOICE_REVERB;
+			voice_3d->dirty = k_changed_voice;
+			voice_3d->reverb.dirty = k_changed_voice_reverb;
 		}
 	}
-	if (SUCCEEDED(result) && (flags & (VOICE_3D | VOICE_WANTS_RESULT)))
+	if (SUCCEEDED(result) && (flags & (k_voice_3d | k_voice_wants_result)))
 	{
 		result_3d = (s_voice_3d_result *)sound_allocate(data_tag, sizeof(s_voice_3d_result), 1);
 		result = HRESULT_FROM_POINTER(result_3d);
-		flags |= VOICE_HAS_RESULT;
+		flags |= k_voice_has_result;
 	}
 	if (SUCCEEDED(result))
 	{
@@ -132,8 +135,8 @@ void c_voice_settings::fill_mixbins(dword mixbin)
 	if (used < format.channels)
 	{
 		dword missing = format.channels - used;
-		if (mixbin_count + missing > MIXBINS_PER_VOICE)
-			mixbin_count = MIXBINS_PER_VOICE - missing;
+		if (mixbin_count + missing > k_mixbins_per_voice)
+			mixbin_count = k_mixbins_per_voice - missing;
 		while (missing--)
 			mixbins[mixbin_count++] = (byte)mixbin;
 	}
@@ -147,7 +150,7 @@ void c_voice_settings::set_mixbins(const s_mixbins *in)
 {
 	if (!in)
 	{
-		if (flags & VOICE_FIRST_64)
+		if (flags & k_voice_first_64)
 			in = &g_space_voice_mixbins;
 		else if (output)
 			in = &g_no_mixbins;
@@ -160,40 +163,40 @@ void c_voice_settings::set_mixbins(const s_mixbins *in)
 		volumes[mixbins[i]] = in->entries[i].volume;
 	}
 	mixbin_count = in->count;
-	if (output && (output->buffer_settings->flags & VOICE_IS_OUTPUT))
+	if (output && (output->buffer_settings->flags & k_voice_is_output))
 		fill_mixbins(output->buffer_settings->input_mixbin);
-	if (flags & VOICE_3D)
+	if (flags & k_voice_3d)
 	{
-		if (mixbin_count >= 5 && mixbins[4] == MIXBIN_FRONT_CENTER)
+		if (mixbin_count >= 5 && mixbins[4] == _mixbin_front_center)
 		{
-			if (!(voice_3d->flags & SPACE_CENTER_SPEAKER))
+			if (!(voice_3d->flags & k_space_center_speaker))
 			{
-				voice_3d->flags |= SPACE_CENTER_SPEAKER;
-				voice_3d->dirty |= CHANGED_SPEAKERS;
+				voice_3d->flags |= k_space_center_speaker;
+				voice_3d->dirty |= k_changed_speakers;
 			}
 		}
-		else if (voice_3d->flags & SPACE_CENTER_SPEAKER)
+		else if (voice_3d->flags & k_space_center_speaker)
 		{
-			voice_3d->flags &= ~SPACE_CENTER_SPEAKER;
-			voice_3d->dirty |= CHANGED_SPEAKERS;
+			voice_3d->flags &= ~k_space_center_speaker;
+			voice_3d->dirty |= k_changed_speakers;
 		}
 	}
 }
 
 // Takes over a format and the pitch for its sample rate. If the format names its speakers and `take_speakers` is set, the
-// channels go to these, but not those of a voice in the first 64 (VOICE_FIRST_64). True if they do.
+// channels go to these, but not those of a voice in the first 64 (k_voice_first_64). True if they do.
 // @retail 0x37c825
 long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
 {
 	long done = 0;
 	dword mask = format_from_wave(&format, in);
-	if (mask && !(flags & VOICE_FIRST_64) && take_speakers)
+	if (mask && !(flags & k_voice_first_64) && take_speakers)
 	{
-		s_mixbin_volume entries[MIXBINS_PER_VOICE];
+		s_mixbin_volume entries[k_mixbins_per_voice];
 		s_mixbins bins;
 		bins.count = 0;
 		bins.entries = entries;
-		while (mask && bins.count < MIXBINS_PER_VOICE)
+		while (mask && bins.count < k_mixbins_per_voice)
 		{
 			entries[bins.count].mixbin = lowest_set_bit(mask);
 			entries[bins.count].volume = 0;
@@ -207,7 +210,7 @@ long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
 	return done;
 }
 
-// Sets the buffer that the voice plays into, null for none. If others can play into it (VOICE_IS_OUTPUT), all channels go to the
+// Sets the buffer that the voice plays into, null for none. If others can play into it (k_voice_is_output), all channels go to the
 // mix bin that it reads, and the volume there is shared among them. With any other buffer the mix bins stay as they are.
 // @retail 0x37bd54
 void c_voice_settings::set_output(c_buffer *new_output)
@@ -215,10 +218,10 @@ void c_voice_settings::set_output(c_buffer *new_output)
 	c_irql_lock lock;
 	if (output)
 	{
-		if (output->buffer_settings->flags & VOICE_IS_OUTPUT)
+		if (output->buffer_settings->flags & k_voice_is_output)
 		{
 			dword mixbin = output->buffer_settings->input_mixbin;
-			byte kept[MIXBINS_PER_VOICE];
+			byte kept[k_mixbins_per_voice];
 			dword count = 0;
 			for (dword i = 0; i < mixbin_count; i++)
 				if (mixbin != mixbins[i])
@@ -230,7 +233,7 @@ void c_voice_settings::set_output(c_buffer *new_output)
 		output = 0;
 	}
 	output = SHARE(c_buffer, new_output);
-	if (output && (output->buffer_settings->flags & VOICE_IS_OUTPUT))
+	if (output && (output->buffer_settings->flags & k_voice_is_output))
 	{
 		dword mixbin = output->buffer_settings->input_mixbin;
 		mixbin_count = 0;
@@ -244,15 +247,15 @@ void c_voice_settings::set_output(c_buffer *new_output)
 HRESULT c_buffer_settings::open(const s_buffer_description *description)
 {
 	const s_wave_format *format = &g_mixing_format;
-	if (!(description->flags & VOICE_READS_MIXBIN))
+	if (!(description->flags & k_voice_reads_mixbin))
 		format = description->format;
 	HRESULT result = open_voice(description->flags, format, description->mixbins);
 	if (SUCCEEDED(result))
 	{
-		if (description->flags & VOICE_PLAYS_RETURNS)
+		if (description->flags & k_voice_plays_returns)
 			input_mixbin = description->input_mixbin;
-		else if (description->flags & VOICE_MIXES)
-			input_mixbin = MIXBIN_MIXING;
+		else if (description->flags & k_voice_mixes)
+			input_mixbin = _mixbin_mixing;
 		if (description->bytes)
 			result = set_data(0, description->bytes);
 	}
@@ -274,7 +277,7 @@ c_buffer_settings::~c_buffer_settings()
 HRESULT c_buffer_settings::set_data(void *in, dword in_size)
 {
 	HRESULT result = 0;
-	if (flags & VOICE_DATA_OF_TITLE)
+	if (flags & k_voice_data_of_title)
 		data = 0;
 	else
 		FREE(data);
@@ -283,12 +286,12 @@ HRESULT c_buffer_settings::set_data(void *in, dword in_size)
 	{
 		if (in)
 		{
-			flags |= VOICE_DATA_OF_TITLE;
+			flags |= k_voice_data_of_title;
 			data = in;
 		}
 		else
 		{
-			flags &= ~VOICE_DATA_OF_TITLE;
+			flags &= ~k_voice_data_of_title;
 			data = sound_allocate(data_tag, size, 0);
 			result = HRESULT_FROM_POINTER(data);
 		}

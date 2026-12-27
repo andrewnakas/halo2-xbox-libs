@@ -46,7 +46,7 @@ void gain_quantize_pair(float energy, const float *pitch, const float *code, con
 
 extern const float g_gain_prediction[8];      // prediction of the gain
 
-// Codes the excitation of a frame in one mode: for each part the pitch part, the code vector and their gains. WMAV_FAIL for an
+// Codes the excitation of a frame in one mode: for each part the pitch part, the code vector and their gains. k_wmav_fail for an
 // unknown code book or a part whose length is no multiple of 4; else hands the error of a step on.
 // @retail 0x34dc2e
 HRESULT search_code_frame(s_wmav_search *search)
@@ -82,7 +82,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	HRESULT result;
 
 	packet_put_numbers(search->packet, &search->mode_code, 0, (1 << (byte)search->mode_code_width) - 1, 1);
-	if (search->pitch_coding == PITCH_NONE)
+	if (search->pitch_coding == k_pitch_none)
 	{
 		for (i = 0; i < search->parts; i++)
 			search->part_pitches[i] = 0;
@@ -100,7 +100,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	codes = (short)((float)((int)((limits[1] - limits[0]) * 4.0f) + (int)(limits[2] - limits[1]) * 2) + ((float)(int)(limits[3] - limits[2]) + 1.0f));
 	low = -(width >> 1);
 	high = (width >> 1) - 1;
-	if (search->pitch_coding == PITCH_FRAME)
+	if (search->pitch_coding == k_pitch_frame)
 	{
 		pitch = (short)search->pitch;
 		packet_put_numbers(search->packet, &pitch, (word)search->min_lag, (word)(search->max_lag - 1), 1);
@@ -108,7 +108,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	}
 	else
 		lag = search->pitch;
-	if (search->code_book == CODE_WINDOWS || search->code_book == CODE_UNFINISHED)
+	if (search->code_book == k_code_windows || search->code_book == k_code_unfinished)
 	{
 		result = search_write_windows(search, starts, counts, &window_mode);
 		if (result != 0)
@@ -121,8 +121,8 @@ HRESULT search_code_frame(s_wmav_search *search)
 		filter = search->filters[i];
 		out = &search->work[192 + offset];
 		if (count % 4 != 0)
-			return WMAV_FAIL;
-		if (search->code_books[i] == CODE_NOISE || search->code_books[i] == CODE_SILENCE)
+			return k_wmav_fail;
+		if (search->code_books[i] == k_code_noise || search->code_books[i] == k_code_silence)
 			result = weighting_impulse_response(impulse, filter, filter, count, search->weight_in, search->weight_out, search->order);
 		else
 			result = weighting_impulse_response(impulse, filter, formant, count, search->weight_in, search->weight_out, search->order);
@@ -136,10 +136,10 @@ HRESULT search_code_frame(s_wmav_search *search)
 			float_copy(goal, target, count);
 		switch (search->pitch_coding)
 		{
-		case PITCH_NONE:
+		case k_pitch_none:
 			float_clear(excitation, count);
 			break;
-		case PITCH_FRAME:
+		case k_pitch_frame:
 			adaptive_code_along_lags(excitation, count, &search->lags[offset]);
 			if (count <= 160)
 				float_copy(excitation, pitch_code, count);
@@ -149,7 +149,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 			adaptive_gain(energy, cross, &pitch_gain);
 			speech_muladd(filtered, -pitch_gain, target, target, count);
 			break;
-		case PITCH_PART:
+		case k_pitch_part:
 			float_copy(excitation - 416, old_excitation, 416);
 			float_copy(&search->residual[offset], old_excitation + 416, count);
 			result = lag_search(goal, old_excitation, impulse, 1, count, limits, &lag, &code_index, pitch_code, width);
@@ -183,48 +183,48 @@ HRESULT search_code_frame(s_wmav_search *search)
 		}
 		switch (search->code_books[i])
 		{
-		case CODE_SILENCE:
+		case k_code_silence:
 			noise_code_for_silence(search->seed, count, code, &search->plain_residual[offset], &gain, i);
 			break;
-		case CODE_NOISE:
+		case k_code_noise:
 			noise_code_search(target, impulse, count, code, &gain, indices);
 			packet_put_numbers(search->packet, indices, 0, 255, 1);
 			break;
-		case CODE_WINDOWS:
+		case k_code_windows:
 			float_clear(windowed, 160);
 			window_code_search(windowed, plain, target, impulse, count, &search->work[688 + offset], starts, search->half_pitches[i],
 				search->window_width, counts, i, &gain, windowed, 0.0f, 0.0f, 1, 1, &unused, search->packet, window_mode);
 			break;
-		case CODE_UNFINISHED:
+		case k_code_unfinished:
 			break;
-		case CODE_PULSES_80:
-		case CODE_PULSES_40:
-		case CODE_PULSES_20:
+		case k_code_pulses_80:
+		case k_code_pulses_40:
+		case k_code_pulses_20:
 			result = pulse_code_search(target, impulse, search->part_pulses[i], count, &search->work[688 + offset], &gain, search->packet,
 				search->search_width);
 			if (result != 0)
 				return result;
 			break;
 		default:
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		switch (search->code_books[i])
 		{
-		case CODE_SILENCE:
+		case k_code_silence:
 			gain_quantize_silence(&gain, &index);
 			packet_put_numbers(search->packet, &index, 0, 255, 1);
 			break;
-		case CODE_NOISE:
+		case k_code_noise:
 			gain_quantize_unvoiced(&gain, &index);
 			packet_put_numbers(search->packet, &index, 0, 63, 1);
 			break;
-		case CODE_UNFINISHED:            // no mode uses it: the number that is written was never set
+		case k_code_unfinished:            // no mode uses it: the number that is written was never set
 			packet_put_numbers(search->packet, &joint_index, 0, 511, 1);
 			break;
-		case CODE_WINDOWS:
-		case CODE_PULSES_80:
-		case CODE_PULSES_40:
-		case CODE_PULSES_20:
+		case k_code_windows:
+		case k_code_pulses_80:
+		case k_code_pulses_40:
+		case k_code_pulses_20:
 			sample = count;
 			predicted = 173.520004272f / (float)sqrt(MAX(speech_dot_product(&search->work[688 + offset], &search->work[688 + offset], count) / (float)count, 1.0f));
 			for (k = 0; k < 8; k++)
@@ -234,7 +234,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 			packet_put_numbers(search->packet, &joint_index, 0, 127, 1);
 			break;
 		default:
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		for (k = 7; k >= per_part; k--)
 			search->gain_factors[k] = search->gain_factors[k - per_part];
@@ -243,23 +243,23 @@ HRESULT search_code_frame(s_wmav_search *search)
 		scaled = &search->work[688 + offset];
 		switch (search->code_books[i])
 		{
-		case CODE_SILENCE:
-		case CODE_NOISE:
+		case k_code_silence:
+		case k_code_noise:
 			float_mul(code, gain, scaled, count);
 			float_copy(&search->work[688 + offset], out, count);
 			break;
-		case CODE_WINDOWS:
-		case CODE_PULSES_80:
-		case CODE_PULSES_40:
-		case CODE_PULSES_20:
+		case k_code_windows:
+		case k_code_pulses_80:
+		case k_code_pulses_40:
+		case k_code_pulses_20:
 			speech_mul(&search->work[688 + offset], gain, scaled, count);
 			float_copy(&search->work[688 + offset], out, count);
 			break;
 		default:
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		float_clear(&search->work[848 + offset], count);
-		if (search->pitch_coding == PITCH_NONE)
+		if (search->pitch_coding == k_pitch_none)
 		{
 			float_copy(out, excitation, count);
 			float_clear(&search->work[528 + offset], count);
@@ -293,5 +293,5 @@ HRESULT search_code_frame(s_wmav_search *search)
 	search->signal_to_noise = (float)(log10(signal / noise) * 10.0);
 	excitation = search->excitation;
 	float_copy(excitation + samples, excitation, (word)search->history_samples);
-	return WMAV_OK;
+	return k_wmav_ok;
 }

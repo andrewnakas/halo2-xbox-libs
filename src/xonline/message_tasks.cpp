@@ -1,14 +1,15 @@
 // Online library: the tasks behind all requests that have to do with messages: making and freeing them, storing the files, sending, the
-// answer. A task that carries a message (task->draft) goes through TASK_UPLOADING, once for each file, then TASK_SENT, then
-// TASK_FINISHED; one without files begins with TASK_SENT.
+// answer. A task that carries a message (task->draft) goes through k_task_uploading, once for each file, then k_task_sent, then
+// k_task_finished; one without files begins with k_task_sent.
 //   message_task_send    starts a task of message_requests.cpp; messages_send (message_server.cpp) starts its own
 //   messages_send_step   the run of both
 //   message_task_close   the end
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
+#include "layout_checks.h"
 
-#define UPLOAD_FROM_OWN_HEAP         0x40000000 // flag: takes its memory from the heap of the library
+#define k_upload_from_own_heap         0x40000000 // flag: takes its memory from the heap of the library
 
 #pragma pack(push, 1)
 struct s_send_reply
@@ -19,6 +20,7 @@ struct s_send_reply
 	word count;                   // 0x24
 	struct { qword id; HRESULT result; } users[1]; // 0x26: for each receiver
 };
+CHECK_SIZE(s_send_reply, 0x32);
 #pragma pack(pop)
 
 // Lets go of the message of a task: gives up the upload that runs, and frees the message if it was made by the library.
@@ -36,7 +38,7 @@ __forceinline void c_client::release_draft(s_message_task *task)
 			}
 		}
 		task->draft->task = 0;
-		if (task->draft->flags & DRAFT_OF_LIBRARY)
+		if (task->draft->flags & k_draft_of_library)
 			messages_draft_free(task->draft);
 		task->draft = 0;
 	}
@@ -58,21 +60,21 @@ HRESULT c_client::message_task_send(s_message_task *task)
 		MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
 		online_message_file_end(draft->minutes, (int64 *)&time);
 		if (info->size == 0)
-			result = storage_upload_folder_start(FILE_OF_MESSAGE, task->user, name, time, file->path, 0, task->event, &file->task);
+			result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, 0, task->event, &file->task);
 		else
-			result = storage_upload_memory_start(FILE_OF_MESSAGE, task->user, name, time, file->data, info->size, 0, task->event, &file->task);
+			result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, 0, task->event, &file->task);
 		if (SUCCEEDED(result))
-			task->state = TASK_UPLOADING;
+			task->state = k_task_uploading;
 	}
 	else
 	{
 		byte *body = task->post.data + task->post.info_size;
 		byte *reply = body + task->post.body_size;
-		result = web_request_init(task->post.service, task->post.method, task->post.url, reply, task->post.reply_size, 0, 0, body, task->post.body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(task->post.service, task->post.method, task->post.url, reply, task->post.reply_size, 0, 0, body, task->post.body_size, k_request_timeout, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
-			task->state = TASK_SENT;
+			task->state = k_task_sent;
 		}
 	}
 	return result;
@@ -99,8 +101,8 @@ HRESULT c_client::message_task_get_reply(s_message_task *task, dword **data, dwo
 {
 	dword status;
 	HRESULT result = web_request_get_results(&task->request, (byte **)data, size, 0, 0, &status, 0);
-	if (SUCCEEDED(result) && (*data == 0 || status != HTTP_OK))
-		result = ONLINE_BAD_REPLY;
+	if (SUCCEEDED(result) && (*data == 0 || status != k_http_ok))
+		result = k_online_bad_reply;
 	return result;
 }
 
@@ -118,10 +120,10 @@ void c_client::message_task_close(s_message_task *task)
 	if (task->internal != 0)
 		heap_free(task);
 	else
-		memory_free(task, TAG_MESSAGE_TASK);
+		memory_free(task, k_tag_message_task);
 }
 
-// Waits for the answer to a deletion. 0 while it waits, then ONLINE_DONE or an error at each call: ONLINE_BAD_REPLY if the answer is
+// Waits for the answer to a deletion. 0 while it waits, then k_online_done or an error at each call: k_online_bad_reply if the answer is
 // missing or wrong, or what the server says. After an error the list is read again, because the message is gone here.
 // @retail 0x3a9407
 HRESULT c_client::messages_delete_step(s_message_task *task)
@@ -129,7 +131,7 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case TASK_SENT:
+	case k_task_sent:
 		result = task_continue(&task->request);
 		if (result == 0)
 			break;
@@ -142,22 +144,22 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 			result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data != 0 && status == HTTP_OK && size >= MESSAGE_HEAD + sizeof(HRESULT) && *data == REPLY_DELETED)
+				if (data != 0 && status == k_http_ok && size >= k_message_head + sizeof(HRESULT) && *data == k_reply_deleted)
 				{
-					result = data[REPLY_RESULT_AT];
+					result = data[k_reply_result_at];
 					if (SUCCEEDED(result))
-						result = ONLINE_DONE;
+						result = k_online_done;
 				}
 				else
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 			}
 		}
 		task->request.result = result;
-		task->state = TASK_FINISHED;
+		task->state = k_task_finished;
 		if (FAILED(result))
-			players[task->user].flags |= PLAYER_READ_MESSAGES;
+			players[task->user].flags |= k_player_read_messages;
 		break;
-	case TASK_FINISHED:
+	case k_task_finished:
 		result = task->request.result;
 		break;
 	}
@@ -166,7 +168,7 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 
 // Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Also the run of
 // the requests that carry a message to another service, but their reply is left to the caller (message_request_step).
-// 0 while it works, then the same result at each call: ONLINE_DONE, 1 if some of the receivers did not get it, ONLINE_BAD_REPLY if the
+// 0 while it works, then the same result at each call: k_online_done, 1 if some of the receivers did not get it, k_online_bad_reply if the
 // answer is missing or wrong, or the error of an upload, of the request or of the server.
 // @retail 0x3a94b5
 HRESULT c_client::messages_send_step(s_message_task *task)
@@ -178,7 +180,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 	qword total, received;
 	switch (task->state)
 	{
-	case TASK_SENT:
+	case k_task_sent:
 		result = task_continue(&task->request);
 		if (result == 0)
 			goto done;
@@ -187,11 +189,11 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 		result = web_request_get_results(&task->request, (byte **)&data, &size, &received, &total, &status, 0);
 		if (FAILED(result))
 			goto finished;
-		if (data != 0 && status == HTTP_OK)
+		if (data != 0 && status == k_http_ok)
 		{
 			if (task->run != &c_client::messages_send_step)   // a request to another service
 				goto finished;
-			if (size >= SEND_REPLY_HEAD && data->type == REPLY_MESSAGE_SENT && size >= data->count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD)
+			if (size >= k_send_reply_head && data->type == k_reply_message_sent && size >= data->count * k_send_reply_entry + k_send_reply_head)
 			{
 				result = data->result;
 				if (FAILED(result))
@@ -209,15 +211,15 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 					if (failed > 0)
 						result = 1;
 					else
-						result = ONLINE_DONE;
+						result = k_online_done;
 					goto finished;
 				}
 			}
 		}
 bad:
-		result = ONLINE_BAD_REPLY;
+		result = k_online_bad_reply;
 		goto finished;
-	case TASK_UPLOADING:
+	case k_task_uploading:
 		{
 			s_message_file *file = &task->draft->uploads[task->draft->upload_count - 1];
 			result = task_continue(file->task);
@@ -260,9 +262,9 @@ bad:
 					MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
 					online_message_file_end(task->draft->minutes, (int64 *)&time);
 					if (info->size == 0)
-						result = storage_upload_folder_start(FILE_OF_MESSAGE, task->user, name, time, file->path, UPLOAD_FROM_OWN_HEAP, task->event, &file->task);
+						result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, k_upload_from_own_heap, task->event, &file->task);
 					else
-						result = storage_upload_memory_start(FILE_OF_MESSAGE, task->user, name, time, file->data, info->size, UPLOAD_FROM_OWN_HEAP, task->event, &file->task);
+						result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, k_upload_from_own_heap, task->event, &file->task);
 					if (FAILED(result))
 						goto finished;
 					goto running;
@@ -276,12 +278,12 @@ bad:
 					if (task->run == &c_client::messages_send_step)
 					{
 						s_send_request *send = (s_send_request *)body;
-						service = SERVICE_MESSAGES;
-						method = MESSAGE_METHOD_SEND;
-						url = MESSAGE_PATH;
-						body_size = send->attributes_size + send->user_count * 8 + SEND_REQUEST_HEAD;
+						service = k_service_messages;
+						method = k_message_method_send;
+						url = k_message_path;
+						body_size = send->attributes_size + send->user_count * 8 + k_send_request_head;
 						reply = body + body_size;
-						reply_size = send->user_count * SEND_REPLY_ENTRY + SEND_REPLY_HEAD + ANSWER_ROOM;
+						reply_size = send->user_count * k_send_reply_entry + k_send_reply_head + k_answer_room;
 					}
 					else
 					{
@@ -294,19 +296,19 @@ bad:
 						reply_size = post->reply_size;
 						reply = body + body_size;
 					}
-					result = web_request_init(service, method, url, reply, reply_size, 0, 0, body, body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+					result = web_request_init(service, method, url, reply, reply_size, 0, 0, body, body_size, k_request_timeout, task->event, &task->request, 0, 0);
 					if (FAILED(result))
 					{
 finished:
 						release_draft(task);
 						task->request.result = result;
-						task->state = TASK_FINISHED;
+						task->state = k_task_finished;
 						return result;
 					}
 					else
 					{
 						task->request_open = 1;
-						task->state = TASK_SENT;
+						task->state = k_task_sent;
 running:
 						result = 0;
 					}
@@ -314,7 +316,7 @@ running:
 			}
 			break;
 		}
-	case TASK_FINISHED:
+	case k_task_finished:
 		result = task->request.result;
 		break;
 	}

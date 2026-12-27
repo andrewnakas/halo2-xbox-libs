@@ -18,6 +18,7 @@
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
 #include "dsound_registers.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -32,13 +33,13 @@ extern "C"
 #define E_ABORT               0x80004004
 #define E_FAIL                0x80004005
 #define E_OUTOFMEMORY         0x8007000e
-#define DSERR_INVALIDCALL     0x88780032
-#define DSERR_NODRIVER        0x88780078
+#define k_dserr_invalidcall     0x88780032
+#define k_dserr_nodriver        0x88780078
 
 // ---- memory
 
 #define PAGE_SHIFT 12
-#define PAGE_MASK  0xfff
+#define k_page_mask  0xfff
 
 enum { object_tag = 0x626f5344, data_tag = 0x61645344 };   // the kernel records a four-character tag with each block of its pool
 enum { pool_block = 0x6c6f6f70, heap_block = 0x706f6c73 }; // the mark in front of a block of sound_allocate: where it came from
@@ -64,6 +65,7 @@ struct s_debug_setup
 {
 	s_debug_setup() { if (debugging()) DbgPrint("sound library\n"); }
 };
+CHECK_SIZE(s_debug_setup, 0x1);
 
 // ---- lists: rings that go through the list itself, so an empty list points to itself
 
@@ -72,6 +74,7 @@ struct s_list
 	s_list *next;
 	s_list *prev;
 };
+CHECK_SIZE(s_list, 0x8);
 
 inline void list_insert_before(s_list *list, s_list *entry)
 {
@@ -120,10 +123,11 @@ public:
 	c_library_lock() { locked = (byte)sound_take_lock(); }
 	~c_library_lock() { if (locked) RtlLeaveCriticalSection(&g_sound_lock); }
 };
+CHECK_SIZE(c_library_lock, 0x4);
 
 #define DISPATCH_LEVEL 2                      // the interrupt level of deferred procedures
 
-#define DPC_OBJECT 0x13                       // KDPC::Type once the object has been initialized; the library spoils it at the end
+#define k_dpc_object 0x13                       // KDPC::Type once the object has been initialized; the library spoils it at the end
 
 inline byte current_irql() { __asm movzx eax, byte ptr fs:[0x24] }     // the interrupt level
 inline dword current_dpc() { __asm mov eax, fs:[0x58] }                // not 0 in a deferred procedure
@@ -158,6 +162,7 @@ public:
 		}
 	}
 };
+CHECK_SIZE(c_irql_level, 0x8);
 
 // keeps the interrupt level raised while it lives
 class c_irql_lock : public c_irql_level
@@ -166,6 +171,7 @@ public:
 	c_irql_lock() { raise(); }
 	~c_irql_lock() { lower(); }
 };
+CHECK_SIZE(c_irql_lock, 0x8);
 
 extern long g_fpu_saves;                      // how many of these objects want the state kept at the moment
 extern FLOATING_SAVE_AREA g_fpu_state;
@@ -191,14 +197,15 @@ public:
 			KeRestoreFloatingPointState((PKFLOATING_SAVE)&g_fpu_state);
 	}
 };
+CHECK_SIZE(c_fpu_state, 0x1);
 
 // ---- units
 
-#define VOLUME_SILENT         (-10000)        // volumes are in hundredths of a decibel, 0 = full strength
-#define PITCH_OCTAVE          4096            // pitches: 0 = the processor's own rate, and this much more for each octave
-#define LOWEST_PITCH          (-32767)
-#define HIGHEST_PITCH         8191
-#define PROCESSOR_RATE        48000           // samples of each channel a second
+#define k_volume_silent         (-10000)        // volumes are in hundredths of a decibel, 0 = full strength
+#define k_pitch_octave          4096            // pitches: 0 = the processor's own rate, and this much more for each octave
+#define k_lowest_pitch          (-32767)
+#define k_highest_pitch         8191
+#define k_processor_rate        48000           // samples of each channel a second
 
 long __stdcall float_to_long(float value);
 long __stdcall factor_to_volume(float factor);
@@ -223,6 +230,7 @@ public:
 	virtual dword __stdcall release();
 	virtual void __stdcall destroy();
 };
+CHECK_SIZE(c_object, 0x8);
 
 #define FREE(p) if (p) { sound_free(p); (p) = 0; }
 #define RELEASE(p) if (p) { (p)->release(); (p) = 0; }

@@ -2,8 +2,9 @@
 // GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601, a bias is in minutes.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
+#include "layout_checks.h"
 
-#define LAST_WEEK 5                          // of a month
+#define k_last_week 5                          // of a month
 
 struct s_user_settings                       // 0x100 bytes: all settings of the owner at once, in the order of the XC_ numbers
 {
@@ -21,13 +22,14 @@ struct s_user_settings                       // 0x100 bytes: all settings of the
 	DWORD flags;                             // 0x58: XC_MISC
 	DWORD unknown_5c[41];
 };
+CHECK_SIZE(s_user_settings, 0x100);
 
 #define TIME_ZONE_ID_UNKNOWN 0               // there is no summer time
 #define TIME_ZONE_ID_STANDARD 1
 #define TIME_ZONE_ID_DAYLIGHT 2
 #define TIME_ZONE_ID_INVALID 0xffffffff
 
-#define PROCESSOR_HERTZ 733333333
+#define k_processor_hertz 733333333
 
 #define MINUTES(x) ((__int64)((x) * 60) * 10000000)      // in units of 100 ns
 
@@ -166,7 +168,7 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 		goto done;
 	}
 	number = cutover->day;
-	if (number > LAST_WEEK || number == 0)
+	if (number > k_last_week || number == 0)
 		return FALSE;
 	weekday = cutover->day_of_week;
 	month = cutover->month;
@@ -371,6 +373,6 @@ extern "C" BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *counter)
 extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 {
 	frequency->HighPart = 0;
-	frequency->LowPart = PROCESSOR_HERTZ;
+	frequency->LowPart = k_processor_hertz;
 	return TRUE;
 }

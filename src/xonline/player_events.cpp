@@ -7,40 +7,40 @@
 
 // c_player_events.counters: a counter is followed by what belongs to it, the newest first. The low byte of a counter has its size
 // with what follows, less one, in the lowest two bits, and its place above them.
-#define COUNTER_WORDS 15                     // dwords of all counters
-#define COUNTER_NEWS 0                       // then a bit for each kind of news that waits at the server, NEWS_BIT
-#define COUNTER_2 2                          // not read here
-#define COUNTER_MESSAGES 3                   // messages that came in, then the numbers of three
-#define COUNTER_DETAILS 7                    // then flags and types of the same three
-#define COUNTER_REMOVED 11                   // messages that were removed, then the numbers of three
-#define COUNTER_VALUE 0xffffff00
+#define k_counter_words 15                     // dwords of all counters
+#define k_counter_news 0                       // then a bit for each kind of news that waits at the server, NEWS_BIT
+#define k_counter_2 2                          // not read here
+#define k_counter_messages 3                   // messages that came in, then the numbers of three
+#define k_counter_details 7                    // then flags and types of the same three
+#define k_counter_removed 11                   // messages that were removed, then the numbers of three
+#define k_counter_value 0xffffff00
 #define COUNTER_HEAD(place, size) ((place) << 2 | ((size) - 1))
-#define LOOK_INTERVAL 15                     // ms
-#define NEWEST 3                             // so many messages have their number behind a counter
+#define k_look_interval 15                     // ms
+#define k_newest 3                             // so many messages have their number behind a counter
 
 // c_player_events.seen
-#define SEEN_MESSAGES 1
-#define SEEN_DETAILS 2
-#define SEEN_REMOVED 3
+#define k_seen_messages 1
+#define k_seen_details 2
+#define k_seen_removed 3
 
-#define MOST_NOTICES 8
+#define k_most_notices 8
 
 // the flags of a notice, made from those of the message; the bits 16 to 23 of the message stand four places higher
-#define MESSAGE_FLAG_10 0x10                 // meaning not known
-#define NOTICE_4 4                           // the message has a text
-#define NOTICE_8 8                           // flag 0x10 of the message
-#define NOTICE_100 0x100                     // flag 0x20 of the message
+#define k_message_flag_10 0x10                 // meaning not known
+#define k_notice_4 4                           // the message has a text
+#define k_notice_8 8                           // flag 0x10 of the message
+#define k_notice_100 0x100                     // flag 0x20 of the message
 
 // what the title learns with a notice
-#define NOTICES_MORE 1                       // more are in the queue
-#define NOTICES_LOST 2                       // there were more than the queue can hold
-#define NOTICES_WAIT 0x80000000              // none yet: the list of messages is still being read
+#define k_notices_more 1                       // more are in the queue
+#define k_notices_lost 2                       // there were more than the queue can hold
+#define k_notices_wait 0x80000000              // none yet: the list of messages is still being read
 
 // Moves an index of the ring to the next place.
 __forceinline void advance(dword *index)
 {
 	++*index;
-	if (*index >= MOST_NOTICES)
+	if (*index >= k_most_notices)
 		*index = 0;
 }
 
@@ -53,18 +53,18 @@ long c_player_events::get_news(long with_details, dword numbers, dword details, 
 	if (out != 0)
 	{
 		out->count = 0;
-		dword now = counters[numbers] & COUNTER_VALUE;
+		dword now = counters[numbers] & k_counter_value;
 		dword details_now;
 		if (with_details)
-			details_now = counters[details] & COUNTER_VALUE;
+			details_now = counters[details] & k_counter_value;
 		if (now > *seen)
 		{
 			out->count = (now - *seen) >> 8;
 			*seen = now;
 			if (with_details)
 				*seen_details = details_now;
-			dword last = out->count > NEWEST ? NEWEST - 1 : out->count - 1;   // they come the newest first and go out the oldest first
-			for (dword i = 0; i < NEWEST; i++)
+			dword last = out->count > k_newest ? k_newest - 1 : out->count - 1;   // they come the newest first and go out the oldest first
+			for (dword i = 0; i < k_newest; i++)
 			{
 				if (i < out->count)
 				{
@@ -88,15 +88,15 @@ long c_player_events::get_news(long with_details, dword numbers, dword details, 
 // @retail 0x3bb950
 void c_player_events::read_counters()
 {
-	if (time == 0 || GetTickCount() - time >= LOOK_INTERVAL)
+	if (time == 0 || GetTickCount() - time >= k_look_interval)
 	{
 		memset(counters, 0, sizeof(counters));
-		counters[COUNTER_NEWS] = COUNTER_HEAD(COUNTER_NEWS, 2);   // the network library fills in those that are named here
-		counters[COUNTER_2] = COUNTER_HEAD(COUNTER_2, 1);
-		counters[COUNTER_MESSAGES] = COUNTER_HEAD(COUNTER_MESSAGES, 1 + NEWEST);
-		counters[COUNTER_DETAILS] = COUNTER_HEAD(COUNTER_DETAILS, 1 + NEWEST);
-		counters[COUNTER_REMOVED] = COUNTER_HEAD(COUNTER_REMOVED, 1 + NEWEST);
-		client->network_read_notices(player, counters, COUNTER_WORDS);
+		counters[k_counter_news] = COUNTER_HEAD(k_counter_news, 2);   // the network library fills in those that are named here
+		counters[k_counter_2] = COUNTER_HEAD(k_counter_2, 1);
+		counters[k_counter_messages] = COUNTER_HEAD(k_counter_messages, 1 + k_newest);
+		counters[k_counter_details] = COUNTER_HEAD(k_counter_details, 1 + k_newest);
+		counters[k_counter_removed] = COUNTER_HEAD(k_counter_removed, 1 + k_newest);
+		client->network_read_notices(player, counters, k_counter_words);
 		time = GetTickCount();
 	}
 }
@@ -108,7 +108,7 @@ c_notices::c_notices()
 	end = 0;
 	start = 0;
 	lost = 0;
-	for (dword i = 0; i < MOST_NOTICES; i++)
+	for (dword i = 0; i < k_most_notices; i++)
 		list[i].number = 0;
 }
 
@@ -132,12 +132,12 @@ void c_notices::add(byte type, dword number, dword flags)
 	}
 	list[end].number = number;
 	list[end].type = type;
-	if (flags & MESSAGE_HAS_TEXT)
-		notice_flags = NOTICE_4;
-	if (flags & MESSAGE_FLAG_10)
-		notice_flags |= NOTICE_8;
-	if (flags & WANTED_BY_LISTED_TITLES)
-		notice_flags |= NOTICE_100;
+	if (flags & k_message_has_text)
+		notice_flags = k_notice_4;
+	if (flags & k_message_flag_10)
+		notice_flags |= k_notice_8;
+	if (flags & k_wanted_by_listed_titles)
+		notice_flags |= k_notice_100;
 	list[end].flags = (flags & 0xff0000) << 4 | notice_flags;
 	advance(&end);
 }
@@ -147,7 +147,7 @@ void c_notices::add(byte type, dword number, dword flags)
 long c_player_events::peer_news_wait()
 {
 	read_counters();
-	return counters[COUNTER_NEWS + 1] >> NEWS_OF_PEERS & 1;
+	return counters[k_counter_news + 1] >> k_news_of_peers & 1;
 }
 
 // Puts a notice about a message into the queue of the player. The last parameter is not used.
@@ -184,10 +184,10 @@ void c_events::events_change_players(const s_user *before, const s_user *after)
 		for (j = 0; j < 4; j++)
 			if (*(qword *)&before[j].id != 0 && *(qword *)&before[j].id == *(qword *)&after[i].id)
 				goto found;
-		players[i].seen[0] = NOTHING_SEEN;
-		players[i].seen[1] = NOTHING_SEEN;
-		players[i].seen[2] = NOTHING_SEEN;
-		players[i].seen[3] = NOTHING_SEEN;
+		players[i].seen[0] = k_nothing_seen;
+		players[i].seen[1] = k_nothing_seen;
+		players[i].seen[2] = k_nothing_seen;
+		players[i].seen[3] = k_nothing_seen;
 		continue;
 found:
 		players[i] = old[j];
@@ -203,7 +203,7 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 	memset(out, 0, sizeof(*out));
 	if (do_not_wait == 0 && loading != 0)
 	{
-		*flags |= NOTICES_WAIT;
+		*flags |= k_notices_wait;
 		return 0;
 	}
 	if (list[start].number == 0)
@@ -211,15 +211,15 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 	*out = list[start];
 	list[start].number = 0;
 	start++;
-	if (start >= MOST_NOTICES)
+	if (start >= k_most_notices)
 		start = 0;
 	if (lost != 0)
 	{
 		lost = 0;
-		*flags |= NOTICES_LOST;
+		*flags |= k_notices_lost;
 	}
 	if (list[start].number != 0)
-		*flags |= NOTICES_MORE;
+		*flags |= k_notices_more;
 	return 1;
 }
 
@@ -229,10 +229,10 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 long c_player_events::get_message_news(long make_notices, s_message_news *added, s_message_news *removed)
 {
 	read_counters();
-	long result = get_news(1, COUNTER_MESSAGES, COUNTER_DETAILS, &seen[SEEN_MESSAGES], &seen[SEEN_DETAILS], added);
+	long result = get_news(1, k_counter_messages, k_counter_details, &seen[k_seen_messages], &seen[k_seen_details], added);
 	if (result != 0 && make_notices != 0)
 	{
-		dword count = added->count > NEWEST ? NEWEST : added->count;
+		dword count = added->count > k_newest ? k_newest : added->count;
 		for (dword i = 0; i < count; i++)
 		{
 			byte type = (byte)(added->details[i] >> 24);
@@ -241,7 +241,7 @@ long c_player_events::get_message_news(long make_notices, s_message_news *added,
 				add_notice(type, added->numbers[i], flags, 1);
 		}
 	}
-	return get_news(0, COUNTER_REMOVED, 0, &seen[SEEN_REMOVED], 0, removed) | result;
+	return get_news(0, k_counter_removed, 0, &seen[k_seen_removed], 0, removed) | result;
 }
 
 // The next notice for the player: 1 if there was one, else 0. See c_notices::take.

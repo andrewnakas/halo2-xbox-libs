@@ -3,25 +3,25 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define MOST_PEERS                   1000
+#define k_most_peers                   1000
 
 // s_service_task.state of the three requests of the list
-#define PEER_TASK_START              0          // the request goes out at the next step
-#define PEER_TASK_IDLE               3
+#define k_peer_task_start              0          // the request goes out at the next step
+#define k_peer_task_idle               3
 
 // sizes in bytes
-#define STOP_REQUEST_SIZE            0x28       // head and user
-#define WATCH_REQUEST_HEAD           0x2a       // then 8 for each peer
-#define PEER_REPLY_SIZE              0x124      // room for the answers to these two
-#define NEWS_HEAD                    0x3e       // of an s_peer_news, without its counters
-#define NEWS_ROOM                    0x1870     // for the counters and the entries
+#define k_stop_request_size            0x28       // head and user
+#define k_watch_request_head           0x2a       // then 8 for each peer
+#define k_peer_reply_size              0x124      // room for the answers to these two
+#define k_news_head                    0x3e       // of an s_peer_news, without its counters
+#define k_news_room                    0x1870     // for the counters and the entries
 
 // tags of the memory blocks
-#define PEER_BODY_TAG                0x8f
-#define PEER_LIST_TAG                0x808e
-#define WATCH_TASK_TAG               0x809c
-#define STOP_TASK_TAG                0x809d
-#define NEWS_TASK_TAG                0x809e
+#define k_peer_body_tag                0x8f
+#define k_peer_list_tag                0x808e
+#define k_watch_task_tag               0x809c
+#define k_stop_task_tag                0x809d
+#define k_news_task_tag                0x809e
 
 // Counts the peer of a slot out of its group, and his invitation too. A group without peers has no session and is free again. The
 // slot keeps its pointer to the group.

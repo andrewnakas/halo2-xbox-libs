@@ -3,6 +3,7 @@
 // in a register).
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
+#include "layout_checks.h"
 
 // ---- arrays of players
 
@@ -19,7 +20,9 @@ void construct_player_slots()
 }
 
 struct s_postgame_player { byte unknown_0[0x114]; };
+CHECK_SIZE(s_postgame_player, 0x114);
 struct s_postgame_team { byte unknown_0[0x84]; };
+CHECK_SIZE(s_postgame_team, 0x84);
 extern s_postgame_player g_postgame_players[16];
 extern s_postgame_team g_postgame_teams[16];
 
@@ -31,20 +34,20 @@ void postgame_team_constructor();
 // @symbol ?postgame_player_constructor@@YAXXZ 0x232d54
 // @symbol ?postgame_team_constructor@@YAXXZ 0x232d67
 
-#define COUNT(array) (sizeof(array) / sizeof(array[0]))
+#define k_count(array) (sizeof(array) / sizeof(array[0]))
 
 // The rows of the players on the screen after a game.
 // @retail 0x3781d1
 void construct_postgame_players()
 {
-	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), COUNT(g_postgame_players), postgame_player_constructor);
+	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), k_count(g_postgame_players), postgame_player_constructor);
 }
 
 // The rows of the teams on the same screen.
 // @retail 0x3781e8
 void construct_postgame_teams()
 {
-	vector_constructor_iterator(g_postgame_teams, sizeof(g_postgame_teams[0]), COUNT(g_postgame_teams), postgame_team_constructor);
+	vector_constructor_iterator(g_postgame_teams, sizeof(g_postgame_teams[0]), k_count(g_postgame_teams), postgame_team_constructor);
 }
 
 // ---- hash tables: the global is a pointer, empty at the start; at the exit the memory goes back to where it came from
@@ -54,11 +57,13 @@ struct c_data_allocator
 	virtual void *allocate(long size) = 0;
 	virtual void deallocate(void *block) = 0;
 };
+CHECK_SIZE(c_data_allocator, 0x4);
 struct s_hash_table
 {
 	byte unknown_0[0x34];           // name, sizes, functions
 	c_data_allocator *allocator;    // 0x34
 };
+CHECK_SIZE(s_hash_table, 0x38);
 extern s_hash_table *g_transparent_plane_table, *g_font_glyph_lookup_table, *g_firing_position_owners;
 
 // Frees the table, if there is one.

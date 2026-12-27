@@ -12,11 +12,11 @@ extern "C" int __cdecl _ioinit()
 {
 	s_file_handle *handle;
 	int i;
-	if ((handle = (s_file_handle *)malloc(BLOCK_FILES * sizeof(s_file_handle))) == 0)
+	if ((handle = (s_file_handle *)malloc(k_block_files * sizeof(s_file_handle))) == 0)
 		return -1;
 	g_file_handles[0] = handle;
-	g_file_handle_count = BLOCK_FILES;
-	for (; handle < g_file_handles[0] + BLOCK_FILES; handle++)
+	g_file_handle_count = k_block_files;
+	for (; handle < g_file_handles[0] + k_block_files; handle++)
 	{
 		handle->flags = 0;
 		handle->os_handle = -1;
@@ -26,8 +26,8 @@ extern "C" int __cdecl _ioinit()
 	for (i = 0; i < 3; i++)
 	{
 		handle = g_file_handles[0] + i;
-		handle->flags = FILE_OPEN | FILE_TEXT;
-		handle->flags |= FILE_CONSOLE;
+		handle->flags = FILE_OPEN | _file_text;
+		handle->flags |= _file_console;
 	}
 	return 0;
 }
@@ -40,34 +40,34 @@ extern "C" int __cdecl _alloc_osfhnd()
 	int result = -1;
 	int i;
 	s_file_handle *handle;
-	if (!_mtinitlocknum(LOCK_FILE_HANDLES))
+	if (!_mtinitlocknum(k_lock_file_handles))
 		return -1;
-	_lock(LOCK_FILE_HANDLES);
+	_lock(k_lock_file_handles);
 	__try
 	{
-		for (i = 0; i < FILE_BLOCKS; i++)
+		for (i = 0; i < k_file_blocks; i++)
 		{
 			if (g_file_handles[i] != 0)
 			{
-				for (handle = g_file_handles[i]; handle < g_file_handles[i] + BLOCK_FILES; handle++)
+				for (handle = g_file_handles[i]; handle < g_file_handles[i] + k_block_files; handle++)
 				{
 					if (!(handle->flags & FILE_OPEN))
 					{
 						if (handle->lock_ready == 0)
 						{
-							_lock(LOCK_NEW_LOCKS);
+							_lock(k_lock_new_locks);
 							__try
 							{
 								if (handle->lock_ready == 0)
 								{
-									if (!__crtInitCritSecAndSpinCount(handle->lock, SPINS))
+									if (!__crtInitCritSecAndSpinCount(handle->lock, k_spins))
 										return -1;
 									handle->lock_ready++;
 								}
 							}
 							__finally
 							{
-								_unlock(LOCK_NEW_LOCKS);
+								_unlock(k_lock_new_locks);
 							}
 						}
 						RtlEnterCriticalSection(handle->lock);
@@ -77,7 +77,7 @@ extern "C" int __cdecl _alloc_osfhnd()
 							continue;
 						}
 						handle->os_handle = -1;
-						result = i * BLOCK_FILES + (handle - g_file_handles[i]);
+						result = i * k_block_files + (handle - g_file_handles[i]);
 						break;
 					}
 				}
@@ -86,18 +86,18 @@ extern "C" int __cdecl _alloc_osfhnd()
 			}
 			else
 			{
-				if ((handle = (s_file_handle *)malloc(BLOCK_FILES * sizeof(s_file_handle))) != 0)
+				if ((handle = (s_file_handle *)malloc(k_block_files * sizeof(s_file_handle))) != 0)
 				{
 					g_file_handles[i] = handle;
-					g_file_handle_count += BLOCK_FILES;
-					for (; handle < g_file_handles[i] + BLOCK_FILES; handle++)
+					g_file_handle_count += k_block_files;
+					for (; handle < g_file_handles[i] + k_block_files; handle++)
 					{
 						handle->flags = 0;
 						handle->os_handle = -1;
 						handle->peeked = '\n';
 						handle->lock_ready = 0;
 					}
-					result = i * BLOCK_FILES;
+					result = i * k_block_files;
 					if (!_lock_fhandle(result))
 						result = -1;
 				}
@@ -107,7 +107,7 @@ extern "C" int __cdecl _alloc_osfhnd()
 	}
 	__finally
 	{
-		_unlock(LOCK_FILE_HANDLES);
+		_unlock(k_lock_file_handles);
 	}
 	return result;
 }
@@ -158,19 +158,19 @@ extern "C" int __cdecl _lock_fhandle(int file)
 	s_file_handle *handle = FILE_HANDLE(file);
 	if (handle->lock_ready == 0)
 	{
-		_lock(LOCK_NEW_LOCKS);
+		_lock(k_lock_new_locks);
 		__try
 		{
 			if (handle->lock_ready == 0)
 			{
-				if (!__crtInitCritSecAndSpinCount(handle->lock, SPINS))
+				if (!__crtInitCritSecAndSpinCount(handle->lock, k_spins))
 					return 0;
 				handle->lock_ready++;
 			}
 		}
 		__finally
 		{
-			_unlock(LOCK_NEW_LOCKS);
+			_unlock(k_lock_new_locks);
 		}
 	}
 	RtlEnterCriticalSection(FILE_HANDLE(file)->lock);
@@ -190,18 +190,18 @@ extern "C" int __cdecl _isatty(int file)
 {
 	if ((unsigned int)file >= g_file_handle_count)
 		return 0;
-	return (char)FILE_HANDLE(file)->flags & FILE_CONSOLE;
+	return (char)FILE_HANDLE(file)->flags & _file_console;
 }
 
 // Makes a file that the caller has locked text or binary (_O_TEXT, _O_BINARY). Returns what it was, or -1 for another mode.
 // @retail 0x329ca7
 extern "C" int __cdecl _setmode_lk(int file, int mode)
 {
-	int was_text = FILE_HANDLE(file)->flags & FILE_TEXT;
+	int was_text = FILE_HANDLE(file)->flags & _file_text;
 	if (mode == _O_BINARY)
-		FILE_HANDLE(file)->flags &= ~FILE_TEXT;
+		FILE_HANDLE(file)->flags &= ~_file_text;
 	else if (mode == _O_TEXT)
-		FILE_HANDLE(file)->flags |= FILE_TEXT;
+		FILE_HANDLE(file)->flags |= _file_text;
 	else
 	{
 		*_errno() = EINVAL;

@@ -6,7 +6,7 @@
 void *memset(void *, int, unsigned int);
 void *memcpy(void *, const void *, unsigned int);
 
-#define LOUDEST_SAMPLE 32767.0f
+#define k_loudest_sample 32767.0f
 
 extern const float g_cycle_correction[];         // levels for the interpolation in cycle_resample
 extern const float g_unvoiced_levels[6];
@@ -21,7 +21,7 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 	float *out = output;
 	float work[8];
 	float position;
-	float length = decoder->time_scale * CHAT_CODEC_FRAME;
+	float length = decoder->time_scale * k_chat_codec_frame;
 	int restart = 0;
 	int i;
 
@@ -62,9 +62,9 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 			}
 			harmonics_synthesize(decoder->phases, 1, out, work, decoder->overlap, half->pitch, half->voicing[0], magnitude, decoder->last_levels,
 				phase, decoder->last_phases, position, begins, &decoder->seed);
-			out += CHAT_CODEC_BLOCK;
-			*count += CHAT_CODEC_BLOCK;
-			decoder->position += CHAT_CODEC_BLOCK;
+			out += k_chat_codec_block;
+			*count += k_chat_codec_block;
+			decoder->position += k_chat_codec_block;
 		}
 	}
 	if (decoder->position > length)
@@ -115,14 +115,14 @@ void harmonics_synthesize(s_harmonic_phases *state, int keep, float *output, flo
 	voiced_total = voiced * parts;
 	factor = unvoiced_get_level(pitch, step);
 	harmonics_get_levels(factor, spacing, amplitudes, phases, count, voiced, magnitude, old_magnitude, phase, old_phase, position);
-	harmonics_make_phases(state, work, spacing, amplitudes, phases, count, &common, &offset, keep, CHAT_CODEC_BLOCK, restart);
+	harmonics_make_phases(state, work, spacing, amplitudes, phases, count, &common, &offset, keep, k_chat_codec_block, restart);
 	phases_add_excitation(common, offset, work, phases, count, regenerated);
 	phases_disperse(pitch, phases, regenerated, count);
 	for (i = 0; i < count; i++)
 		amplitudes[i] = exp2_fast(amplitudes[i]);
 	harmonics_split(amplitudes, phases, count, total, parts, voiced);
 	phases_randomize(phases, total, voiced_total, seed);
-	harmonics_overlap_add(amplitudes, step, phases, total, CHAT_CODEC_BLOCK, output, from);
+	harmonics_overlap_add(amplitudes, step, phases, total, k_chat_codec_block, output, from);
 }
 
 // Phases as places in a circle of 256.
@@ -145,8 +145,8 @@ static void harmonics_limit(float *amplitudes, int count)
 
 	for (i = 0; i < count; i++)
 		sum += amplitudes[i];
-	if (sum > LOUDEST_SAMPLE)
-		factor = LOUDEST_SAMPLE / sum;
+	if (sum > k_loudest_sample)
+		factor = k_loudest_sample / sum;
 	vector_scale(amplitudes, count, factor, amplitudes);
 }
 

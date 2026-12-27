@@ -5,38 +5,39 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <share.h>
+#include "layout_checks.h"
 
 // @symbol __iob 0x462100
 
 enum                              // flags of a stream beside the public ones of stdio.h
 {
-	STREAM_LENT_BUFFER = 0x100,   // the buffer is not from _getbuf
-	STREAM_CHOSEN_SIZE = 0x400,   // the size of the buffer is not to be changed; nobody here sets it
-	STREAM_PRINTF_BUFFER = 0x1000,                      // the buffer is there for one call of printf only
-	STREAM_ENDS_WITH_MARK = 0x2000,                     // the text ended with the character 0x1a
-	STREAM_COMMIT = 0x4000        // a flush goes on to the disk
+	_stream_lent_buffer = 0x100,   // the buffer is not from _getbuf
+	k_stream_chosen_size = 0x400,   // the size of the buffer is not to be changed; nobody here sets it
+	_stream_printf_buffer = 0x1000,                      // the buffer is there for one call of printf only
+	_stream_ends_with_mark = 0x2000,                     // the text ended with the character 0x1a
+	_stream_commit = 0x4000        // a flush goes on to the disk
 };
 
 enum                              // s_file_handle::flags
 {
 	FILE_OPEN = 1,
-	FILE_AT_END = 2,              // the character 0x1a was read
-	FILE_BEGINS_WITH_NEWLINE = 4, // what was read last begins with a line feed; its carriage return was read before
-	FILE_KIND_8 = 8,              // treated like the console by some functions; nobody here sets it
-	FILE_APPEND = 0x20,
-	FILE_CONSOLE = 0x40,
-	FILE_TEXT = 0x80
+	_file_at_end = 2,              // the character 0x1a was read
+	_file_begins_with_newline = 4, // what was read last begins with a line feed; its carriage return was read before
+	_file_kind_8 = 8,              // treated like the console by some functions; nobody here sets it
+	_file_append = 0x20,
+	_file_console = 0x40,
+	_file_text = 0x80
 };
 
 enum
 {
-	STREAMS = 20,                 // those with a place of their own: _iob
-	MAX_STREAMS = 512,
-	BUFFER_SIZE = 0x1000,
-	SMALL_BUFFER_SIZE = 0x200,
-	FILE_BLOCKS = 64,             // of file handles
-	BLOCK_FILES = 32,             // file handles in each
-	TEXT_END = 0x1a               // the character that ends a text file
+	k_streams = 20,                 // those with a place of their own: _iob
+	k_max_streams = 512,
+	k_buffer_size = 0x1000,
+	k_small_buffer_size = 0x200,
+	k_file_blocks = 64,             // of file handles
+	k_block_files = 32,             // file handles in each
+	k_text_end = 0x1a               // the character that ends a text file
 };
 
 struct s_file_handle              // 0x28 bytes
@@ -45,10 +46,12 @@ struct s_file_handle              // 0x28 bytes
 	unsigned char flags;          // 0x4
 	char peeked;                  // 0x5: a character that was read too early, '\n': none
 	int lock_ready;               // 0x8
-	unsigned char lock[CRITICAL_SECTION_SIZE];          // 0xc
+	unsigned char lock[k_critical_section_size];          // 0xc
 };
+CHECK_SIZE(s_file_handle, 0x28);
 
-struct s_locked_stream { FILE stream; unsigned char lock[CRITICAL_SECTION_SIZE]; };          // a stream behind the first 20
+struct s_locked_stream { FILE stream; unsigned char lock[k_critical_section_size]; };          // a stream behind the first 20
+CHECK_SIZE(s_locked_stream, 0x3c);
 
 extern "C"
 {
@@ -111,5 +114,5 @@ extern "C"
 #define IS_OPEN(file) ((unsigned int)(file) < g_file_handle_count && (FILE_HANDLE(file)->flags & FILE_OPEN))
 
 #define IN_USE(stream) ((stream)->_flag & (_IOREAD | _IOWRT | _IORW))
-#define HAS_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _IONBF | STREAM_LENT_BUFFER))      // or is known to have none
-#define HAS_BIG_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | STREAM_LENT_BUFFER))
+#define HAS_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _IONBF | _stream_lent_buffer))      // or is known to have none
+#define HAS_BIG_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _stream_lent_buffer))

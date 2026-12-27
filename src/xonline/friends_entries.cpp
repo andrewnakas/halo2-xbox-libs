@@ -5,7 +5,7 @@
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
-#define STATE_DATA_SIZE 0x20                 // bytes from the title of a friend, in s_friend.presence
+#define k_state_data_size 0x20                 // bytes from the title of a friend, in s_friend.presence
 
 // Order of two friends: negative if `a` comes first, positive if `b` does. First who invites the user, then who has accepted, was
 // invited, asks to be a friend, was asked, is online, plays this title; then by name. Those without a version (being removed, or
@@ -13,32 +13,32 @@
 // @retail 0x3b6262
 long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 {
-	long difference = (a->version == FRIEND_NO_VERSION) - (b->version == FRIEND_NO_VERSION);
+	long difference = (a->version == k_friend_no_version) - (b->version == k_friend_no_version);
 	if (difference != 0)
 		return difference;
 	if (a->state != b->state)
 	{
-		difference = (b->state & FRIEND_INVITED_US) - (a->state & FRIEND_INVITED_US);
+		difference = (b->state & k_friend_invited_us) - (a->state & k_friend_invited_us);
 		if (difference != 0)
 			return difference;
-		difference = (b->state & FRIEND_ACCEPTED) - (a->state & FRIEND_ACCEPTED);
+		difference = (b->state & k_friend_accepted) - (a->state & k_friend_accepted);
 		if (difference != 0)
 			return difference;
-		difference = ((b->state & FRIEND_SENT_INVITE) && !(b->state & FRIEND_REFUSED)) - ((a->state & FRIEND_SENT_INVITE) && !(a->state & FRIEND_REFUSED));
+		difference = ((b->state & k_friend_sent_invite) && !(b->state & k_friend_refused)) - ((a->state & k_friend_sent_invite) && !(a->state & k_friend_refused));
 		if (difference != 0)
 			return difference;
-		difference = ((b->state >> 1) & FRIEND_ASKED_BY_US) - ((a->state >> 1) & FRIEND_ASKED_BY_US);   // FRIEND_ASKS_US, one place lower
+		difference = ((b->state >> 1) & k_friend_asked_by_us) - ((a->state >> 1) & k_friend_asked_by_us);   // k_friend_asks_us, one place lower
 		if (difference != 0)
 			return difference;
-		difference = (b->state & FRIEND_ASKED_BY_US) - (a->state & FRIEND_ASKED_BY_US);
+		difference = (b->state & k_friend_asked_by_us) - (a->state & k_friend_asked_by_us);
 		if (difference != 0)
 			return difference;
 	}
-	long first = a->state & FRIEND_ONLINE;
-	if (a->state & FRIEND_HIDDEN)
+	long first = a->state & k_friend_online;
+	if (a->state & k_friend_hidden)
 		first = 0;
-	long second = b->state & FRIEND_ONLINE;
-	if (b->state & FRIEND_HIDDEN)
+	long second = b->state & k_friend_online;
+	if (b->state & k_friend_hidden)
 		second = 0;
 	difference = second - first;
 	if (difference != 0)
@@ -61,7 +61,7 @@ HRESULT c_client::friends_sort(s_friends_list *list)
 	if (list != 0)
 	{
 		s_friend_entry *friends = list->entries;
-		if (friends != 0 && list->count > 0 && list->count <= MOST_FRIENDS)
+		if (friends != 0 && list->count > 0 && list->count <= k_most_friends)
 		{
 			dword count = list->count;
 			s_friend_entry moved;
@@ -135,49 +135,49 @@ HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title,
 			break;
 	if (i == list->count)
 	{
-		if (list->count == MOST_FRIENDS)
+		if (list->count == k_most_friends)
 		{
 			i--;
-			if (list->entries[i].version == FRIEND_NO_VERSION)
+			if (list->entries[i].version == k_friend_no_version)
 				memset(&list->entries[i], 0, sizeof(s_friend_entry));
 			else
 				return E_FAIL;
 		}
 		else
 			list->count++;
-		list->entries[i].version = FRIEND_NO_VERSION;
+		list->entries[i].version = k_friend_no_version;
 	}
 	list->entries[i].id = id;
-	list->entries[i].state = (list->entries[i].state & FRIEND_OWN_BITS) | state;
+	list->entries[i].state = (list->entries[i].state & k_friend_own_bits) | state;
 	list->entries[i].session = session;
 	list->entries[i].title_id = title;
 	list->entries[i].presence_size = (byte)size + (byte)more_size;
 	if (memcmp(&list->entries[i].session, &list->entries[i].invited_session, 8) != 0)
-		list->entries[i].state &= ~FRIEND_INVITED_US;
+		list->entries[i].state &= ~k_friend_invited_us;
 	else if (memcmp(&list->entries[i].session, g_online_no_session, 8) != 0)
-		list->entries[i].state |= FRIEND_INVITED_US;
+		list->entries[i].state |= k_friend_invited_us;
 	if (memcmp(&list->entries[i].session, g_online_no_session, 8) != 0)
 	{
 		long player = friends_find_player_index(list->user_id);
 		if (memcmp(&list->entries[i].session, &players[player].session, 8) == 0)
-			list->entries[i].state &= ~FRIEND_INVITE_BITS;
+			list->entries[i].state &= ~k_friend_invite_bits;
 	}
 	if (size > 0 && data != 0)
 		memcpy(list->entries[i].presence, data, size);
 	if (more_size > 0 && more != 0)
 		memcpy(list->entries[i].presence + size, more, more_size);
-	memset(list->entries[i].presence + size + more_size, 0, STATE_DATA_SIZE - more_size - size);
+	memset(list->entries[i].presence + size + more_size, 0, k_state_data_size - more_size - size);
 	friends_move_to_place(list, i);
 	return 0;
 }
 
-// Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is FRIEND_ASKED_BY_US,
-// FRIEND_ASKS_US, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes; E_FAIL if the list is
+// Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is k_friend_asked_by_us,
+// k_friend_asks_us, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes; E_FAIL if the list is
 // full and its last entry has a version.
 // @retail 0x3b699d
 HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *name, dword name_size, dword request, dword version)
 {
-	if (id == 0 || name_size > NAME_SIZE || name_size == 0)
+	if (id == 0 || name_size > k_name_size || name_size == 0)
 		return E_INVALIDARG;
 	dword i;
 	for (i = 0; i < list->count; i++)
@@ -185,10 +185,10 @@ HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *
 			break;
 	if (i == list->count)
 	{
-		if (list->count == MOST_FRIENDS)
+		if (list->count == k_most_friends)
 		{
 			i--;
-			if (list->entries[i].version == FRIEND_NO_VERSION)
+			if (list->entries[i].version == k_friend_no_version)
 				memset(&list->entries[i], 0, sizeof(s_friend_entry));
 			else
 				return E_FAIL;
@@ -196,27 +196,27 @@ HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *
 		else
 			list->count++;
 	}
-	if (version >= list->entries[i].version || list->entries[i].version == FRIEND_NO_VERSION || list->entries[i].version == FRIEND_NO_VERSION_2)
+	if (version >= list->entries[i].version || list->entries[i].version == k_friend_no_version || list->entries[i].version == k_friend_no_version_2)
 	{
 		list->entries[i].id = id;
-		list->entries[i].state = (list->entries[i].state & ~FRIEND_REQUEST_BITS) | request;
+		list->entries[i].state = (list->entries[i].state & ~k_friend_request_bits) | request;
 		list->entries[i].version = version;
 		if (name_size > 0 && name != 0)
 		{
 			memcpy(list->entries[i].name, name, name_size);
-			if (name_size < NAME_SIZE)
+			if (name_size < k_name_size)
 				list->entries[i].name[name_size] = 0;
 			else
-				list->entries[i].name[NAME_SIZE - 1] = 0;
+				list->entries[i].name[k_name_size - 1] = 0;
 		}
-		if (version != FRIEND_NO_VERSION && version != FRIEND_NO_VERSION_2)
+		if (version != k_friend_no_version && version != k_friend_no_version_2)
 			list->version++;
 		friends_move_to_place(list, i);
 	}
 	return 0;
 }
 
-// Takes a friend out of the list if the news is not older than his entry. Without a version (FRIEND_NO_VERSION) he only loses his
+// Takes a friend out of the list if the news is not older than his entry. Without a version (k_friend_no_version) he only loses his
 // invitations and moves to the end. Always 0, also if he is not in the list.
 // @retail 0x3b6ad2
 HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword version)
@@ -224,9 +224,9 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 	for (dword i = 0; i < list->count; i++)
 		if (list->entries[i].id == id)
 		{
-			if (version != FRIEND_NO_VERSION && version != FRIEND_NO_VERSION_2)
+			if (version != k_friend_no_version && version != k_friend_no_version_2)
 			{
-				if (version >= list->entries[i].version || list->entries[i].version == FRIEND_NO_VERSION || list->entries[i].version == FRIEND_NO_VERSION_2)
+				if (version >= list->entries[i].version || list->entries[i].version == k_friend_no_version || list->entries[i].version == k_friend_no_version_2)
 				{
 					for (i++; i < list->count; i++)
 						list->entries[i - 1] = list->entries[i];
@@ -237,7 +237,7 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 			}
 			else
 			{
-				list->entries[i].state &= ~FRIEND_INVITE_BITS;
+				list->entries[i].state &= ~k_friend_invite_bits;
 				list->entries[i].version = version;
 				memset(&list->entries[i].invited_session, 0, 8);
 				friends_move_to_place(list, i);
@@ -272,7 +272,7 @@ void c_client::friends_set_invitation(s_friends_list *list, qword id, dword titl
 			list->entries[i].field_20 = field_20;
 			list->entries[i].title_id = title;
 			list->entries[i].invited_session = session;
-			list->entries[i].state |= FRIEND_INVITED_US;
+			list->entries[i].state |= k_friend_invited_us;
 			friends_move_to_place(list, i);
 			break;
 		}
@@ -287,7 +287,7 @@ void c_client::friends_clear_invitation(s_friends_list *list, qword id, qword se
 		{
 			if (memcmp(&session, &list->entries[i].session, 8) == 0)
 			{
-				list->entries[i].state &= ~FRIEND_INVITED_US;
+				list->entries[i].state &= ~k_friend_invited_us;
 				memset(&list->entries[i].field_20, 0, 8);
 				memset(&list->entries[i].invited_session, 0, 8);
 				friends_move_to_place(list, i);
@@ -301,6 +301,6 @@ void c_client::friends_clear_invitation(s_friends_list *list, qword id, qword se
 void c_client::friends_forget_our_invitations(s_friends_list *list)
 {
 	for (dword i = 0; i < list->count; i++)
-		list->entries[i].state &= ~FRIEND_OUR_INVITE_BITS;
+		list->entries[i].state &= ~k_friend_our_invite_bits;
 	friends_sort(list);
 }

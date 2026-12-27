@@ -8,15 +8,15 @@
 c_hardware_buffer::c_hardware_buffer(c_processor *processor, c_buffer_settings *in) : c_hardware_voice(processor, in)
 {
 	settings = SHARE(c_buffer_settings, in);
-	for (dword i = 0; i < BUFFER_TIMER_COUNT; i++)
+	for (dword i = 0; i < k_buffer_timer_count; i++)
 	{
 		timers[i].index = i;
 		LIST_INIT(timers[i].entry);
 		timers[i].voice = this;
 	}
-	timers[BUFFER_CHECK_STOP].flags |= TIMER_EVENT | TIMER_REPEATS;
-	timers[BUFFER_FREE].flags |= TIMER_EVENT | TIMER_REPEATS;
-	timers[BUFFER_CHECK_POSITIONS].flags |= TIMER_EVENT | TIMER_REPEATS;
+	timers[_buffer_check_stop].flags |= k_timer_event | k_timer_repeats;
+	timers[_buffer_free].flags |= k_timer_event | k_timer_repeats;
+	timers[_buffer_check_positions].flags |= k_timer_event | k_timer_repeats;
 }
 
 // Frees the processor voices, ends the timers and gives back the settings.
@@ -24,18 +24,18 @@ c_hardware_buffer::c_hardware_buffer(c_processor *processor, c_buffer_settings *
 c_hardware_buffer::~c_hardware_buffer()
 {
 	free_resources();
-	for (dword i = 0; i < BUFFER_TIMER_COUNT; i++)
+	for (dword i = 0; i < k_buffer_timer_count; i++)
 		stop_timer(i);
 	RELEASE(settings);
 }
 
-// Sets the format and takes what the buffer needs, unless it is to do that only when it plays (VOICE_TAKES_LATE). Fails as
+// Sets the format and takes what the buffer needs, unless it is to do that only when it plays (k_voice_takes_late). Fails as
 // prepare does.
 // @retail 0x382f58
 HRESULT c_hardware_buffer::open()
 {
 	HRESULT result = c_hardware_voice::open(0);
-	if (SUCCEEDED(result) && !(settings->flags & VOICE_TAKES_LATE))
+	if (SUCCEEDED(result) && !(settings->flags & k_voice_takes_late))
 		result = prepare();
 	return result;
 }
@@ -46,9 +46,9 @@ HRESULT c_hardware_buffer::open()
 HRESULT c_hardware_buffer::prepare()
 {
 	HRESULT result = take_voices();
-	if (SUCCEEDED(result) && !(settings->flags & VOICE_MIXES))
+	if (SUCCEEDED(result) && !(settings->flags & k_voice_mixes))
 	{
-		if (settings->flags & VOICE_PLAYS_RETURNS)
+		if (settings->flags & k_voice_plays_returns)
 			use_returns();
 		else if (settings->data && settings->size)
 			result = map_data();
@@ -61,9 +61,9 @@ HRESULT c_hardware_buffer::prepare()
 HRESULT c_hardware_buffer::map_data()
 {
 	HRESULT result = 0;
-	if (!(flags & STATE_MAPPED))
+	if (!(flags & k_state_mapped))
 	{
-		set_flags(&flags, STATE_MAPPED);
+		set_flags(&flags, k_state_mapped);
 		pages = processor->pages.map(settings->data, settings->size);
 		if (!pages)
 			result = E_OUTOFMEMORY;
@@ -79,11 +79,11 @@ HRESULT c_hardware_buffer::map_data()
 // @retail 0x382be3
 void c_hardware_buffer::use_returns()
 {
-	if (!(flags & STATE_MAPPED))
+	if (!(flags & k_state_mapped))
 	{
-		set_flags(&flags, STATE_MAPPED);
-		dword bytes = samples_to_bytes(FRAME_SAMPLES);
-		settings->set_data((byte *)g_shared_memory[SHARED_RETURNS].address + (settings->input_mixbin - MIXBIN_RETURNS) * bytes, bytes);
+		set_flags(&flags, k_state_mapped);
+		dword bytes = samples_to_bytes(k_frame_samples);
+		settings->set_data((byte *)g_shared_memory[_shared_returns].address + (settings->input_mixbin - _mixbin_returns) * bytes, bytes);
 		set_address(settings->play_start);
 	}
 }
@@ -93,25 +93,25 @@ void c_hardware_buffer::use_returns()
 // @retail 0x382d22
 HRESULT c_hardware_buffer::play(dword play_flags)
 {
-	if (settings->flags & VOICE_READS_MIXBIN)
-		play_flags = PLAY_LOOPING;
+	if (settings->flags & k_voice_reads_mixbin)
+		play_flags = k_play_looping;
 	HRESULT result = prepare();
-	if (SUCCEEDED(result) && (play_flags & PLAY_WITH_GROUP) && !(flags & (STATE_PAUSED_FOR_GROUP | STATE_STARTED)))
-		result = set_pause(STATE_PAUSED_FOR_GROUP);
+	if (SUCCEEDED(result) && (play_flags & k_play_with_group) && !(flags & (k_state_paused_for_group | k_state_started)))
+		result = set_pause(k_state_paused_for_group);
 	if (SUCCEEDED(result))
 	{
-		if (settings->flags & VOICE_MIXES)
+		if (settings->flags & k_voice_mixes)
 			start();
 		else
 		{
-			dword start = (play_flags & PLAY_FROM_START) || (flags & (STATE_ANY_PAUSE | STATE_STARTED)) ? 0 : position;
+			dword start = (play_flags & k_play_from_start) || (flags & (k_state_any_pause | k_state_started)) ? 0 : position;
 			position = 0;
 			if (start)
 				play_from(start, play_flags);
 			else
 				play_range(play_flags);
 			if (settings->position_event_count)
-				start_timer(BUFFER_CHECK_POSITIONS, 0, 0);
+				start_timer(_buffer_check_positions, 0, 0);
 		}
 	}
 	return result;
@@ -122,23 +122,23 @@ HRESULT c_hardware_buffer::play(dword play_flags)
 HRESULT c_hardware_buffer::stop(dword stop_flags)
 {
 	HRESULT result = 0;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
-		if (stop_flags & STOP_BY_RELEASE)
+		if (stop_flags & k_stop_by_release)
 		{
-			if ((stop_flags & STOP_LEAVE_LOOP) && (flags & (STATE_LOOPS | STATE_PLAYS)) == (STATE_LOOPS | STATE_PLAYS))
+			if ((stop_flags & k_stop_leave_loop) && (flags & (k_state_loops | k_state_plays)) == (k_state_loops | k_state_plays))
 				result = play(0);
 			if (SUCCEEDED(result))
 				release_note();
 		}
 		else
 		{
-			if (!(settings->flags & VOICE_READS_MIXBIN))
+			if (!(settings->flags & k_voice_reads_mixbin))
 				get_position(&position, 0);
 			stop_voice(0);
 			check_positions();
-			if (settings->flags & VOICE_TAKES_LATE)
-				start_timer(BUFFER_FREE, 0, 0);
+			if (settings->flags & k_voice_takes_late)
+				start_timer(_buffer_free, 0, 0);
 		}
 	}
 	return result;
@@ -149,7 +149,7 @@ HRESULT c_hardware_buffer::stop(dword stop_flags)
 HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
 {
 	HRESULT result = 0;
-	if (!time || !start_timer(BUFFER_STOP, time, stop_flags))
+	if (!time || !start_timer(_buffer_stop, time, stop_flags))
 		result = stop(stop_flags);
 	return result;
 }
@@ -161,11 +161,11 @@ HRESULT c_hardware_buffer::set_position(dword to)
 {
 	HRESULT result = 0;
 	c_irql_level level;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
 		volatile dword *state = &g_processor_voices[voices[voice_count - 1]].state;
-		while (*state & VOICE_STATE_NEW) {}
-		if ((flags & (STATE_LOOPS | STATE_PLAYS)) == (STATE_LOOPS | STATE_PLAYS) && to >= settings->loop_start + settings->loop_length)
+		while (*state & k_voice_state_new) {}
+		if ((flags & (k_state_loops | k_state_plays)) == (k_state_loops | k_state_plays) && to >= settings->loop_start + settings->loop_length)
 			result = play(0);
 		if (SUCCEEDED(result))
 		{
@@ -195,18 +195,18 @@ HRESULT c_hardware_buffer::set_position(dword to)
 HRESULT c_hardware_buffer::get_position(dword *play, dword *write)
 {
 	c_irql_lock lock;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
 		dword now = play_position_bytes();
 		if (play)
 			*play = now;
 		if (write)
 		{
-			dword ahead = samples_to_bytes(FRAME_SAMPLES);
+			dword ahead = samples_to_bytes(k_frame_samples);
 			if (ahead < settings->format.block_size)
 				ahead = settings->format.block_size;
 			*write = now + ahead;
-			if ((flags & STATE_LOOPS) && now >= settings->loop_start && now < settings->loop_start + settings->loop_length)
+			if ((flags & k_state_loops) && now >= settings->loop_start && now < settings->loop_start + settings->loop_length)
 			{
 				*write %= settings->loop_length;
 				*write += settings->loop_start;
@@ -225,21 +225,21 @@ HRESULT c_hardware_buffer::get_position(dword *play, dword *write)
 	return 0;
 }
 
-// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for PAUSE_BEFORE_START, and if the group becomes too
+// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for _pause_before_start, and if the group becomes too
 // large. For a buffer that does not play it does nothing and returns `mode` itself, as the executable does.
 // @retail 0x382863
 HRESULT c_hardware_buffer::pause(dword mode)
 {
 	HRESULT result;
 	c_irql_lock lock;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
-		if (mode == PAUSE_OVER)
-			return set_pause(flags & ~(STATE_PAUSED | STATE_PAUSED_FOR_GROUP));
-		if (mode == PAUSE_NOW)
-			return set_pause(flags & ~STATE_PAUSED_FOR_GROUP | STATE_PAUSED);
-		if (mode == PAUSE_FOR_GROUP)
-			return set_pause(flags & ~STATE_PAUSED | STATE_PAUSED_FOR_GROUP);
+		if (mode == _pause_over)
+			return set_pause(flags & ~(k_state_paused | k_state_paused_for_group));
+		if (mode == _pause_now)
+			return set_pause(flags & ~k_state_paused_for_group | k_state_paused);
+		if (mode == _pause_for_group)
+			return set_pause(flags & ~k_state_paused | k_state_paused_for_group);
 		return E_FAIL;
 	}
 	return mode;
@@ -250,17 +250,17 @@ HRESULT c_hardware_buffer::pause(dword mode)
 HRESULT c_hardware_buffer::get_status(dword *status)
 {
 	dword state = flags;
-	if ((state & STATE_PLAYS) == STATE_PLAYS)
+	if ((state & k_state_plays) == k_state_plays)
 	{
-		if (state & STATE_ANY_PAUSE)
-			*status = BUFFER_PAUSED;
+		if (state & k_state_any_pause)
+			*status = k_buffer_paused;
 		else
-			*status = BUFFER_PLAYING;
-		if (state & STATE_LOOPS)
-			*status |= BUFFER_LOOPING;
+			*status = k_buffer_playing;
+		if (state & k_state_loops)
+			*status |= k_buffer_looping;
 	}
-	else                          // one that is still stopping counts as playing: the comparison gives 1, BUFFER_PLAYING
-		*status = (state & (STATE_STOPPING | STATE_HAS_VOICES)) == (STATE_STOPPING | STATE_HAS_VOICES);
+	else                          // one that is still stopping counts as playing: the comparison gives 1, k_buffer_playing
+		*status = (state & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices);
 	return 0;
 }
 
@@ -268,13 +268,13 @@ HRESULT c_hardware_buffer::get_status(dword *status)
 // @retail 0x3829f7
 dword c_hardware_buffer::poll()
 {
-	dword result = notifier.is_done(NOTIFICATION_END);
+	dword result = notifier.is_done(_notification_end);
 	if (result)
 	{
-		notifier.entries[NOTIFICATION_END].state = NOTIFICATION_PENDING;
+		notifier.entries[_notification_end].state = _notification_pending;
 		stop_voice(0);
-		if (settings->flags & VOICE_TAKES_LATE)
-			start_timer(BUFFER_FREE, 0, 0);
+		if (settings->flags & k_voice_takes_late)
+			start_timer(_buffer_free, 0, 0);
 	}
 	return result;
 }
@@ -287,7 +287,7 @@ void c_hardware_buffer::check_positions()
 	if (settings->position_event_count)
 	{
 		dword start, end, now;
-		if (format_bits & FORMAT_LOOPS)
+		if (format_bits & k_format_loops)
 		{
 			start = settings->loop_start;
 			end = settings->loop_length + start;
@@ -307,9 +307,9 @@ void c_hardware_buffer::check_positions()
 			pass_events(start, 0);
 			pass_events(now, 1);
 		}
-		if (!(flags & (STATE_STOPPING | STATE_STARTED)))
+		if (!(flags & (k_state_stopping | k_state_started)))
 		{
-			stop_timer(BUFFER_CHECK_POSITIONS);
+			stop_timer(_buffer_check_positions);
 			signal_stop_events();
 		}
 	}
@@ -323,7 +323,7 @@ void c_hardware_buffer::pass_events(dword to, dword signal)
 	while (next_event < settings->position_event_count)
 	{
 		s_position_event *next = &settings->position_events[next_event];
-		if (next->position == DSBPN_OFFSETSTOP || next->position >= to)
+		if (next->position == k_dsbpn_offsetstop || next->position >= to)
 			break;
 		if (signal)
 			NtSetEvent((HANDLE)next->event, 0);
@@ -332,7 +332,7 @@ void c_hardware_buffer::pass_events(dword to, dword signal)
 	last_position = to;
 }
 
-// Signals the events that wait for the stop (DSBPN_OFFSETSTOP). They stand at the end of the list, because it is sorted by the
+// Signals the events that wait for the stop (k_dsbpn_offsetstop). They stand at the end of the list, because it is sorted by the
 // positions.
 // @retail 0x382a9f
 void c_hardware_buffer::signal_stop_events()
@@ -340,7 +340,7 @@ void c_hardware_buffer::signal_stop_events()
 	for (dword i = settings->position_event_count; i > 0; i--)
 	{
 		s_position_event *next = &settings->position_events[i];
-		if (next[-1].position != DSBPN_OFFSETSTOP)
+		if (next[-1].position != k_dsbpn_offsetstop)
 			break;
 		NtSetEvent((HANDLE)next[-1].event, 0);
 	}
@@ -353,17 +353,17 @@ HRESULT c_hardware_buffer::data_changed()
 {
 	HRESULT result = 0;
 	position = 0;
-	if (!(settings->flags & VOICE_TAKES_LATE))
+	if (!(settings->flags & k_voice_takes_late))
 		result = prepare();
 	return result;
 }
 
 // Stops the buffer and lets go of its samples, because they will change. If there will be no new ones, a buffer with
-// VOICE_TAKES_LATE also gives its processor voices back. Always returns 0.
+// k_voice_takes_late also gives its processor voices back. Always returns 0.
 // @retail 0x3830cc
 HRESULT c_hardware_buffer::release_data(long has_new_data)
 {
-	if (!has_new_data && (settings->flags & VOICE_TAKES_LATE))
+	if (!has_new_data && (settings->flags & k_voice_takes_late))
 		free_resources();
 	else
 		unmap_data();
@@ -377,26 +377,26 @@ void c_hardware_buffer::free_resources()
 {
 	stop(0);
 	wait_for_stop();
-	for (dword i = 0; i < BUFFER_TIMER_COUNT; i++)
-		if (timers[i].flags & TIMER_EVENT)
+	for (dword i = 0; i < k_buffer_timer_count; i++)
+		if (timers[i].flags & k_timer_event)
 			stop_timer(i);
 	unmap_data();
-	keep_flags(&flags, STATE_KEPT_BY_STOP);
+	keep_flags(&flags, k_state_kept_by_stop);
 	return_voices();
 }
 
-// Handles the event BUFFER_FREE: gives back what the buffer has taken, if it no longer plays. The event comes again until that is
+// Handles the event _buffer_free: gives back what the buffer has taken, if it no longer plays. The event comes again until that is
 // done.
 // @retail 0x383074
 void c_hardware_buffer::free_if_stopped()
 {
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
-		if (!(flags & (STATE_STOPPING | STATE_STARTED)))
+		if (!(flags & (k_state_stopping | k_state_started)))
 			free_resources();
 	}
 	else
-		stop_timer(BUFFER_FREE);
+		stop_timer(_buffer_free);
 }
 
 // Stops the buffer and takes over another format from the settings. If the new format needs another number of processor voices
@@ -405,7 +405,7 @@ void c_hardware_buffer::free_if_stopped()
 HRESULT c_hardware_buffer::set_format()
 {
 	HRESULT result;
-	long active = flags & STATE_HAS_VOICES;
+	long active = flags & k_state_has_voices;
 	if (active)
 	{
 		result = stop(0);
@@ -422,7 +422,7 @@ HRESULT c_hardware_buffer::set_format()
 }
 
 // Starts one of the buffer's timers, or one of its events, for which the time does not count; `index` is a number from
-// BUFFER_CHECK_STOP to BUFFER_PAUSE. True if it waits now, false if the time of a timer is 0 or has passed.
+// _buffer_check_stop to _buffer_pause. True if it waits now, false if the time of a timer is 0 or has passed.
 // @retail 0x382ad9
 long c_hardware_buffer::start_timer(dword index, qword time, dword value)
 {
@@ -445,22 +445,22 @@ void c_hardware_buffer::handle(dword index, dword value)
 {
 	switch (index)
 	{
-	case BUFFER_CHECK_STOP:
+	case _buffer_check_stop:
 		check_stop();
 		break;
-	case BUFFER_FREE:
+	case _buffer_free:
 		free_if_stopped();
 		break;
-	case BUFFER_CHECK_POSITIONS:
+	case _buffer_check_positions:
 		check_positions();
 		break;
-	case BUFFER_PLAY:
+	case _buffer_play:
 		play(value);
 		break;
-	case BUFFER_STOP:
+	case _buffer_stop:
 		stop(value);
 		break;
-	case BUFFER_PAUSE:
+	case _buffer_pause:
 		pause(value);
 		break;
 	}

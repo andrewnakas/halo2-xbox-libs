@@ -42,7 +42,7 @@ int s_miniport::start()
 			gamma[table][i + 512] = (byte)i;
 		}
 	}
-	_outp(FIELD_PORT, 1);
+	_outp(k_field_port, 1);
 	dword value;      // sets five bits of a register in the chip's PCI space; what they do is not known
 	HalReadWritePCISpace(1, 0, 0x4c, &value, 4, 0);
 	((byte *)&value)[3] |= 0x1f;
@@ -57,10 +57,10 @@ int s_miniport::start()
 // @retail 0x3fe165
 int s_miniport::map_registers()
 {
-	registers = (s_registers *)CHIP_ADDRESS;
-	set_register(&REGISTER(CHIP_ADDRESS, NV_PBUS_PCI_NV_1), REGISTER(CHIP_ADDRESS, NV_PBUS_PCI_NV_1) | 4);
-	REGISTER(CHIP_ADDRESS, NV_PCRTC_INTR_EN_0) = 0;
-	REGISTER(CHIP_ADDRESS, NV_PTIMER_INTR_EN_0) = 0;
+	registers = (s_registers *)k_chip_address;
+	set_register(&REGISTER(k_chip_address, NV_PBUS_PCI_NV_1), REGISTER(k_chip_address, NV_PBUS_PCI_NV_1) | 4);
+	REGISTER(k_chip_address, NV_PCRTC_INTR_EN_0) = 0;
+	REGISTER(k_chip_address, NV_PTIMER_INTR_EN_0) = 0;
 	return 1;
 }
 
@@ -96,7 +96,7 @@ int s_miniport::start_units()
 	start_display();
 	reset_gamma(0);
 	reset_overlay();
-	graphics_channel = NO_CHANNEL;
+	graphics_channel = k_no_channel;
 	clear_context_table();
 	reset_fifo();
 	return 1;
@@ -143,10 +143,10 @@ void s_miniport::reset_gamma(dword index)
 	}
 }
 
-#define PLACE_PROCESSOR 1     // an address of the processor in physical memory, PCI for the chip
-#define PLACE_CHIP 2          // an address as the chip counts its memory
-#define PLACE_AGP 3           // never used
-#define AGP_WINDOW 0x40000000
+#define k_place_processor 1     // an address of the processor in physical memory, PCI for the chip
+#define k_place_chip 2          // an address as the chip counts its memory
+#define k_place_agp 3           // never used
+#define k_agp_window 0x40000000
 
 // Turns an address into a physical one and says where it lies (PLACE_). With `agp` it is an address of the AGP window.
 // @retail 0x3fe32d
@@ -154,18 +154,18 @@ void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword
 {
 	if (agp)
 	{
-		*base = address & PHYSICAL_BITS | AGP_WINDOW;
-		*place = PLACE_AGP;
+		*base = address & k_physical_bits | k_agp_window;
+		*place = k_place_agp;
 	}
-	else if ((address & 0xf0000000) != CACHED_ADDRESS)
+	else if ((address & 0xf0000000) != k_cached_address)
 	{
 		*base = address;
-		*place = PLACE_CHIP;
+		*place = k_place_chip;
 	}
 	else
 	{
-		*base = address & PHYSICAL_BITS;
-		*place = PLACE_PROCESSOR;
+		*base = address & k_physical_bits;
+		*place = k_place_processor;
 	}
 }
 
@@ -193,11 +193,11 @@ int s_miniport::create_memory_object(dword handle, dword kind, dword address, dw
 		break;
 	}
 	type |= base << 20 | NV_DMA_PAGE_TABLE | NV_DMA_PAGE_ENTRY;
-	if (place == PLACE_CHIP)
+	if (place == k_place_chip)
 		;
-	else if (place == PLACE_AGP)
+	else if (place == k_place_agp)
 		type |= NV_DMA_TARGET_AGP;
-	else if (place == PLACE_PROCESSOR)
+	else if (place == k_place_processor)
 		type |= NV_DMA_TARGET_PCI;
 	REGISTER(registers, NV_PRAMIN + 8 + instance * 16) = value;
 	REGISTER(registers, NV_PRAMIN + 12 + instance * 16) = value;
@@ -221,7 +221,7 @@ int s_miniport::open_channel(s_graphics_object *object, s_channel **channel)
 	field_110 = 0;
 	field_118 = 0;
 	dword instance = next_instance;
-	next_instance = instance + INSTANCE(CHANNEL_STATE_SIZE);
+	next_instance = instance + INSTANCE(k_channel_state_size);
 	context_instance = instance;
 	open_fifo_channel(8, 128, 128, object);
 	*channel = (s_channel *)((byte *)registers + ((channel_number + 0x80) << 16));      // from 0x800000 on, 64 KB for each channel
@@ -250,7 +250,7 @@ void s_miniport::stop()
 		timer_running = 0;
 	}
 	if (AvGetSavedDataAddress() == 0)
-		AvSendTVEncoderOption(registers, ENCODER_BLANK, 1, 0);
+		AvSendTVEncoderOption(registers, k_encoder_blank, 1, 0);
 	for (int i = 0; i < 8; i++)
 		free_tile(i, 1);
 	REGISTER(registers, NV_PFIFO_DMA_TIMESLICE) = 0;
@@ -264,7 +264,7 @@ void s_miniport::stop()
 	REGISTER(registers, NV_PFIFO_CACHE0_PULL0) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
-	switch_fifo_channel(QUEUE_NO_CHANNEL);
+	switch_fifo_channel(k_queue_no_channel);
 	REGISTER(registers, NV_PFIFO_CACHE1_PUT) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_GET) = 0;
 	dword caches = REGISTER(registers, NV_PFIFO_CACHES);
@@ -287,7 +287,7 @@ void s_miniport::stop()
 	REGISTER(registers, NV_PFIFO_CACHES) = caches;
 	REGISTER(registers, NV_PFIFO_DMA) = 0;
 	REGISTER(registers, NV_PFIFO_INTR_EN_0) = 0;
-	switch_graphics_channel(NO_CHANNEL);
+	switch_graphics_channel(k_no_channel);
 	REGISTER(registers, NV_PFB_CFG0) = saved_config_0;
 	REGISTER(registers, NV_PFB_CFG1) = saved_config_1;
 	REGISTER(registers, NV_PMC_ENABLE) = saved_enable;
@@ -303,7 +303,7 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 	s_registers *registers = this->registers;
 	dword saved;
 	stop_pusher(&saved);
-	dword second_bank = flags & TILE_SECOND_BANK;
+	dword second_bank = flags & k_tile_second_bank;
 	dword tile_place = RDI_TILE(index);
 	dword limit_place = RDI_TILE_LIMIT(index);
 	dword last = memory + size - 1;
@@ -320,17 +320,17 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 		REGISTER(slot, NV_PGRAPH_TILE_PITCH) = pitch;
 		if (second_bank)
 		{
-			*second = memory | TILE_BANK | TILE_VALID;
-			*first = memory | TILE_BANK | TILE_VALID;
+			*second = memory | k_tile_bank | k_tile_valid;
+			*first = memory | k_tile_bank | k_tile_valid;
 			REGISTER(registers, NV_PGRAPH_RDI_INDEX) = tile_place;
-			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | TILE_BANK | TILE_VALID;
+			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | k_tile_bank | k_tile_valid;
 		}
 		else
 		{
-			*second = memory | TILE_VALID;
-			*first = memory | TILE_VALID;
+			*second = memory | k_tile_valid;
+			*first = memory | k_tile_valid;
 			REGISTER(registers, NV_PGRAPH_RDI_INDEX) = tile_place;
-			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | TILE_VALID;
+			REGISTER(registers, NV_PGRAPH_RDI_DATA) = memory | k_tile_valid;
 		}
 		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = limit_place;
 		REGISTER(registers, NV_PGRAPH_RDI_DATA) = last;
@@ -340,11 +340,11 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 	while (READ(registers, NV_PFB_TILE + index * 16) != READ(registers, NV_PGRAPH_TILE + index * 16) ||
 		READ(registers, NV_PFB_TILE_PITCH + index * 16) != READ(registers, NV_PGRAPH_TILE_PITCH + index * 16) ||
 		((READ(registers, NV_PFB_TILE_LIMIT + index * 16) ^ READ(registers, NV_PGRAPH_TILE_LIMIT + index * 16)) & 0xffffc000));      // units of 16 KB
-	if (flags & TILE_COMPRESSED)
+	if (flags & k_tile_compressed)
 	{
-		dword value = start >> 2 | ZCOMP_VALID;
-		if (flags & TILE_32_BITS)
-			value |= TILE_32_BITS;
+		dword value = start >> 2 | k_zcomp_valid;
+		if (flags & k_tile_32_bits)
+			value |= k_tile_32_bits;
 		dword address = RDI_ZCOMP(index);
 		do
 		{
@@ -357,14 +357,14 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 		while (READ(registers, NV_PFB_ZCOMP + index * 4) != READ(registers, NV_PGRAPH_ZCOMP + index * 4));
 		if (offset != 0)
 		{
-			value = index | offset | ZCOMP_VALID;
+			value = index | offset | k_zcomp_valid;
 			do
 			{
 				wait_for_graphics();
-				REGISTER(registers, PFB_ZCOMP_OFFSET) = value;
-				REGISTER(registers, PGRAPH_ZCOMP_OFFSET) = value;
+				REGISTER(registers, k_pfb_zcomp_offset) = value;
+				REGISTER(registers, k_pgraph_zcomp_offset) = value;
 			}
-			while (READ(registers, PFB_ZCOMP_OFFSET) != READ(registers, PGRAPH_ZCOMP_OFFSET));
+			while (READ(registers, k_pfb_zcomp_offset) != READ(registers, k_pgraph_zcomp_offset));
 		}
 	}
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = saved;
@@ -398,8 +398,8 @@ int s_miniport::free_tile(dword index, dword offset)
 	REGISTER(registers, NV_PGRAPH_RDI_DATA) = 0;
 	if (offset != 0)
 	{
-		REGISTER(registers, PFB_ZCOMP_OFFSET) = 0;
-		REGISTER(registers, PGRAPH_ZCOMP_OFFSET) = 0;
+		REGISTER(registers, k_pfb_zcomp_offset) = 0;
+		REGISTER(registers, k_pgraph_zcomp_offset) = 0;
 	}
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = saved;
 	return 1;
@@ -456,7 +456,7 @@ void s_miniport::set_alarm(qword time, dword absolute)
 	}
 }
 
-// Changes the pixel clock for the interlaced modes with MODE_PIXEL_CLOCK, on consoles whose hardware flags do not have the bit 0x200. For the
+// Changes the pixel clock for the interlaced modes with k_mode_pixel_clock, on consoles whose hardware flags do not have the bit 0x200. For the
 // others the kernel's own clock stays.
 // @retail 0x3fea5b
 void s_miniport::set_pixel_clock()

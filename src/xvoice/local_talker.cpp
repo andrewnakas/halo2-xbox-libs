@@ -7,7 +7,7 @@ using namespace XHVNamespace;
 // @retail 0x3340a4
 BOOL c_local_talker::process_mail_frame()
 {
-	return input->process_mail_frame() && mail_state == MAIL_RECORDING;
+	return input->process_mail_frame() && mail_state == _mail_recording;
 }
 
 // Adds a frame to the duration of the mail; false if the mail has no room for it.
@@ -15,8 +15,8 @@ BOOL c_local_talker::process_mail_frame()
 BOOL c_local_talker::count_mail_frame()
 {
 	BOOL result = 1;
-	if (mail_time <= mail_max_time - FRAME_TIME)
-		mail_time += FRAME_TIME;
+	if (mail_time <= mail_max_time - k_frame_time)
+		mail_time += k_frame_time;
 	else
 		result = 0;
 	return result;
@@ -25,7 +25,7 @@ BOOL c_local_talker::count_mail_frame()
 // A talker that belongs to no port and has no headset.
 // @retail 0x334ac9
 c_local_talker::c_local_talker() :
-	port(NOT_USED), removed(1), change(0), packet_index(0), packet_count(0), field_50(0)
+	port(k_not_used), removed(1), change(0), packet_index(0), packet_count(0), field_50(0)
 {
 	microphone = 0;
 	headphone = 0;
@@ -42,7 +42,7 @@ c_local_talker::c_local_talker() :
 	field_58 = 0;
 	field_5c = 0;
 	field_60 = 0;
-	mail_state = MAIL_OFF;
+	mail_state = _mail_off;
 	mail_buffer = 0;
 	mail_written = 0;
 	mail_size = 0;
@@ -64,7 +64,7 @@ void c_local_talker::process_loopback_frame(c_remote_talker *talker)
 	if (input->process_loopback_frame())
 	{
 		byte *packet = input->encode_packet();
-		talker->submit_packets(packet, CHAT_PACKET_SIZE);
+		talker->submit_packets(packet, k_chat_packet_size);
 	}
 }
 
@@ -82,7 +82,7 @@ void c_local_talker::shut_down_chat()
 {
 	if (input)
 		input->close_encoder();
-	voice_engine_free(packets, TAG_BUFFERS);
+	voice_engine_free(packets, k_tag_buffers);
 	packets = 0;
 }
 
@@ -134,7 +134,7 @@ HRESULT c_local_talker::note_removal()
 {
 	removed = 1;
 	switch_mode((c_mode *)g_inactive_mode);
-	change = change == CHANGE_INSERTED ? CHANGE_NONE : CHANGE_REMOVED;
+	change = change == _change_inserted ? _change_none : _change_removed;
 	return 0;
 }
 
@@ -143,7 +143,7 @@ HRESULT c_local_talker::note_removal()
 HRESULT c_local_talker::note_insertion()
 {
 	if (microphone == 0)
-		change = change == CHANGE_REMOVED ? CHANGE_EXCHANGED : CHANGE_INSERTED;
+		change = change == _change_removed ? _change_exchanged : _change_inserted;
 	removed = 0;
 	return 0;
 }
@@ -153,8 +153,8 @@ HRESULT c_local_talker::note_insertion()
 HRESULT c_local_talker::get_microphone_packet(s_media_packet *packet, DWORD index)
 {
 	memset(packet, 0, sizeof(*packet));
-	packet->buffer = microphone_buffer + index * HEADSET_PACKET_SIZE;
-	packet->size = HEADSET_PACKET_SIZE;
+	packet->buffer = microphone_buffer + index * k_headset_packet_size;
+	packet->size = k_headset_packet_size;
 	packet->context = (void *)index;
 	return 0;
 }
@@ -164,8 +164,8 @@ HRESULT c_local_talker::get_microphone_packet(s_media_packet *packet, DWORD inde
 HRESULT c_local_talker::get_headphone_packet(s_media_packet *packet, DWORD index)
 {
 	memset(packet, 0, sizeof(*packet));
-	packet->buffer = headphone_buffer + index * HEADSET_PACKET_SIZE;
-	packet->size = HEADSET_PACKET_SIZE;
+	packet->buffer = headphone_buffer + index * k_headset_packet_size;
+	packet->size = k_headset_packet_size;
 	packet->context = (void *)index;
 	return 0;
 }
@@ -208,21 +208,21 @@ void c_local_talker::headphone_packet_done(void *context)
 		DWORD available = (position - source_offset + size) % size;
 		word *to = (word *)packet.buffer;
 		DWORD *from = (DWORD *)((byte *)buffer + source_offset);
-		DWORD count = HEADSET_PACKET_SAMPLES;
-		if (size - source_offset < EFFECT_PACKET_SIZE)
+		DWORD count = k_headset_packet_samples;
+		if (size - source_offset < k_effect_packet_size)
 		{
 			DWORD first = (size - source_offset) / 4;
 			for (DWORD i = 0; i < first; i++)
 				*to++ = (word)(*from++ >> 16);
 			from = (DWORD *)buffer;
-			count = HEADSET_PACKET_SAMPLES - first;
+			count = k_headset_packet_samples - first;
 		}
 		for (DWORD i = 0; i < count; i++)
 			*to++ = (word)(*from++ >> 16);
-		if (available >= EFFECT_PACKET_SIZE)
-			source_offset = (source_offset + EFFECT_PACKET_SIZE) % size;
+		if (available >= k_effect_packet_size)
+			source_offset = (source_offset + k_effect_packet_size) % size;
 		else
-			source_offset = (position + size - EFFECT_PACKET_SIZE / 2) % size;
+			source_offset = (position + size - k_effect_packet_size / 2) % size;
 		headphone->add_packet(&packet, 0);
 	}
 }
@@ -271,13 +271,13 @@ HRESULT c_local_talker::detect_voice()
 	{
 		if (input->is_voice_detected())
 		{
-			if (voice_time < MAX_VOICE_TIME)
-				voice_time += FRAME_TIME;
+			if (voice_time < k_max_voice_time)
+				voice_time += k_frame_time;
 		}
 		else
 		{
 			if (voice_time > 0)
-				voice_time -= FRAME_TIME;
+				voice_time -= k_frame_time;
 		}
 		return 0;
 	}
@@ -289,7 +289,7 @@ HRESULT c_local_talker::detect_voice()
 void c_local_talker::encode_packet()
 {
 	byte *packet = input->encode_packet();
-	memcpy(packets + packet_index * CHAT_PACKET_SIZE, packet, CHAT_PACKET_SIZE);
+	memcpy(packets + packet_index * k_chat_packet_size, packet, k_chat_packet_size);
 	exchange(&packet_index, (packet_index + 1) % max_packets);
 	increment(&packet_count);
 }
@@ -308,13 +308,13 @@ void c_local_talker::flush_mail()
 // @retail 0x334f3a
 void c_local_talker::finish_mail()
 {
-	if (mail_state == MAIL_ENDING && mail_buffer)
+	if (mail_state == _mail_ending && mail_buffer)
 	{
 		flush_mail();
 		input->finish_mail(mail_buffer, mail_written);
 		KIRQL irql = KeRaiseIrqlToDpcLevel();
 		mail_buffer = 0;
-		mail_state = MAIL_IDLE;
+		mail_state = _mail_idle;
 		KfLowerIrql(irql);
 		g_voice_engine->title->mail_recorded(port, mail_time, mail_written);
 	}
@@ -337,7 +337,7 @@ void c_local_talker::send_packets(ITitleXHV *title)
 {
 	DWORD count = packet_count < max_packets ? packet_count : max_packets;
 	for (DWORD i = 0; i < count; i++)
-		title->packet_ready(port, CHAT_PACKET_SIZE, packets + i * CHAT_PACKET_SIZE);
+		title->packet_ready(port, k_chat_packet_size, packets + i * k_chat_packet_size);
 	forget_packets();
 }
 
@@ -349,22 +349,22 @@ HRESULT c_local_talker::start_mail(DWORD duration, DWORD size, byte *buffer)
 {
 	HRESULT result = E_FAIL;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (mail_state != MAIL_OFF)
+	if (mail_state != _mail_off)
 	{
 		mail_buffer = buffer;
 		mail_size = size;
 		mail_written = 0;
 		mail_time = 0;
-		mail_max_time = duration - duration % FRAME_TIME;
+		mail_max_time = duration - duration % k_frame_time;
 	}
 	KfLowerIrql(irql);
-	if (mail_state != MAIL_OFF)
+	if (mail_state != _mail_off)
 	{
 		memset(buffer, 0, size);
 		mail_written = input->start_mail(mail_buffer, mail_size);
 		if (mail_written != 0)
 		{
-			mail_state = MAIL_RECORDING;
+			mail_state = _mail_recording;
 			result = 0;
 		}
 	}
@@ -377,11 +377,11 @@ HRESULT c_local_talker::stop_mail()
 {
 	HRESULT result = E_FAIL;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (mail_state == MAIL_IDLE || mail_state == MAIL_ENDING || mail_state == MAIL_OFF)
+	if (mail_state == _mail_idle || mail_state == _mail_ending || mail_state == _mail_off)
 		result = 0;
-	else if (mail_state == MAIL_RECORDING || mail_state == MAIL_PLAYING)
+	else if (mail_state == _mail_recording || mail_state == _mail_playing)
 	{
-		mail_state = MAIL_ENDING;
+		mail_state = _mail_ending;
 		result = 0;
 	}
 	KfLowerIrql(irql);
@@ -411,7 +411,7 @@ HRESULT c_local_talker::prepare_loopback()
 	HRESULT result;
 	if (headphone_buffer == 0)
 	{
-		headphone_buffer = (byte *)voice_engine_allocate(HEADSET_BUFFER_SIZE, TAG_BUFFERS);
+		headphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
 		if (headphone_buffer == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -438,7 +438,7 @@ HRESULT c_local_talker::prepare_chat()
 	voice_time = 0;
 	if (headphone_buffer == 0)
 	{
-		headphone_buffer = (byte *)voice_engine_allocate(HEADSET_BUFFER_SIZE, TAG_BUFFERS);
+		headphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
 		if (headphone_buffer == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -448,7 +448,7 @@ HRESULT c_local_talker::prepare_chat()
 	result = input->open_encoder();
 	if (SUCCEEDED(result))
 	{
-		packets = (byte *)voice_engine_allocate(max_packets * CHAT_PACKET_SIZE, TAG_BUFFERS);
+		packets = (byte *)voice_engine_allocate(max_packets * k_chat_packet_size, k_tag_buffers);
 		if (packets == 0)
 			result = E_OUTOFMEMORY;
 	}
@@ -465,7 +465,7 @@ HRESULT c_local_talker::prepare_mail()
 	HRESULT result;
 	if (headphone_buffer == 0)
 	{
-		headphone_buffer = (byte *)voice_engine_allocate(HEADSET_BUFFER_SIZE, TAG_BUFFERS);
+		headphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
 		if (headphone_buffer == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -483,7 +483,7 @@ done:
 // @retail 0x3352e2
 HRESULT c_local_talker::handle_removal()
 {
-	change = CHANGE_NONE;
+	change = _change_none;
 	close_headset();
 	removed = 1;
 	return 0;
@@ -498,7 +498,7 @@ HRESULT c_local_talker::start_microphone()
 	c_microphone_input *device = input;
 	device->input_index = 0;
 	device->output_index = 0;
-	for (DWORD i = 0; i < HEADSET_PACKET_COUNT; i++)
+	for (DWORD i = 0; i < k_headset_packet_count; i++)
 	{
 		get_microphone_packet(&packet, i);
 		if (FAILED(microphone->add_packet(0, &packet)))
@@ -518,10 +518,10 @@ HRESULT c_local_talker::start_headphone()
 		return 0;
 	if (mode->uses_headphone())
 		g_voice_engine->GetSRCInfo((word)port, 0, 0, &source_offset);
-	for (DWORD i = 0; i < HEADSET_PACKET_COUNT; i++)
+	for (DWORD i = 0; i < k_headset_packet_count; i++)
 	{
 		get_headphone_packet(&packet, i);
-		memset(packet.buffer, 0, HEADSET_PACKET_SIZE);
+		memset(packet.buffer, 0, k_headset_packet_size);
 		if (FAILED(headphone->add_packet(&packet, 0)))
 			return E_FAIL;
 	}
@@ -533,7 +533,7 @@ HRESULT c_local_talker::start_headphone()
 // @retail 0x3353bb
 void c_local_talker::encode_mail()
 {
-	if (mail_state == MAIL_RECORDING)
+	if (mail_state == _mail_recording)
 	{
 		HRESULT result = 0;
 		DWORD written = 0;
@@ -567,9 +567,9 @@ void c_local_talker::shut_down()
 		delete input;
 		input = 0;
 	}
-	voice_engine_free(microphone_buffer, TAG_BUFFERS);
+	voice_engine_free(microphone_buffer, k_tag_buffers);
 	microphone_buffer = 0;
-	voice_engine_free(headphone_buffer, TAG_BUFFERS);
+	voice_engine_free(headphone_buffer, k_tag_buffers);
 	headphone_buffer = 0;
 }
 
@@ -581,12 +581,12 @@ HRESULT c_local_talker::handle_insertion()
 
 	if (microphone)
 		handle_removal();
-	result = headset_open(&g_microphone_type, port, HEADSET_PACKET_COUNT, &g_headset_format, microphone_callback, this, &microphone);
+	result = headset_open(&g_microphone_type, port, k_headset_packet_count, &g_headset_format, microphone_callback, this, &microphone);
 	if (FAILED(result))
 		goto done;
 	if (g_opens_headphones)
 	{
-		result = headset_open(&g_earphone_type, port, HEADSET_PACKET_COUNT, &g_headset_format, headphone_callback, this, &headphone);
+		result = headset_open(&g_earphone_type, port, k_headset_packet_count, &g_headset_format, headphone_callback, this, &headphone);
 		if (FAILED(result))
 			goto done;
 		if (headphone_buffer)
@@ -603,7 +603,7 @@ HRESULT c_local_talker::handle_insertion()
 			goto done;
 	}
 	removed = 0;
-	change = CHANGE_NONE;
+	change = _change_none;
 done:
 	if (FAILED(result))
 		handle_removal();
@@ -617,21 +617,21 @@ void c_local_talker::apply_device_changes(ITitleXHV *title)
 {
 	switch (change)
 	{
-	case CHANGE_REMOVED:
+	case _change_removed:
 		handle_removal();
-		title->device_changed(port, HEADSET_REMOVED);
+		title->device_changed(port, k_headset_removed);
 		break;
-	case CHANGE_INSERTED:
+	case _change_inserted:
 		handle_insertion();
 		switch_mode(previous_mode);
-		title->device_changed(port, HEADSET_INSERTED);
+		title->device_changed(port, k_headset_inserted);
 		break;
-	case CHANGE_EXCHANGED:
+	case _change_exchanged:
 		handle_removal();
-		title->device_changed(port, HEADSET_REMOVED);
+		title->device_changed(port, k_headset_removed);
 		handle_insertion();
 		switch_mode(previous_mode);
-		title->device_changed(port, HEADSET_INSERTED);
+		title->device_changed(port, k_headset_inserted);
 		break;
 	}
 }
@@ -644,7 +644,7 @@ HRESULT c_local_talker::prepare()
 
 	if (microphone_buffer == 0)
 	{
-		microphone_buffer = (byte *)voice_engine_allocate(HEADSET_BUFFER_SIZE, TAG_BUFFERS);
+		microphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
 		if (microphone_buffer == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -664,7 +664,7 @@ HRESULT c_local_talker::prepare()
 	{
 		if (g_voice_engine->params.headphone)
 		{
-			headphone_buffer = (byte *)voice_engine_allocate(HEADSET_BUFFER_SIZE, TAG_BUFFERS);
+			headphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
 			if (headphone_buffer == 0)
 				result = E_OUTOFMEMORY;
 		}

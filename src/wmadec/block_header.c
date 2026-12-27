@@ -6,14 +6,14 @@ double __cdecl sqrt(double);
 
 extern const word g_noise_gain_codes[], g_exponent_codes[];     // code trees of differences
 
-#define GAIN_BITS         7                   // of the block's gain, and of the first noise band's
-#define GAIN_GOES_ON      0x7f                // another piece follows; the pieces are added
-#define FIRST_NOISE_GAIN  -19                 // added to the first one
-#define SAME_NOISE_GAIN   18                  // code for a difference of 0
-#define SAME_EXPONENT     60                  // code for a difference of 0
-#define EXPONENT_BEFORE   36                  // the first exponent is a difference to this
-#define FIRST_EXPONENT_BITS 5                 // in version 1 the first one is written in full, with this many bits,
-#define FIRST_EXPONENT      10                // and this is added
+#define k_gain_bits         7                   // of the block's gain, and of the first noise band's
+#define k_gain_goes_on      0x7f                // another piece follows; the pieces are added
+#define k_first_noise_gain  -19                 // added to the first one
+#define k_same_noise_gain   18                  // code for a difference of 0
+#define k_same_exponent     60                  // code for a difference of 0
+#define k_exponent_before   36                  // the first exponent is a difference to this
+#define k_first_exponent_bits 5                 // in version 1 the first one is written in full, with this many bits,
+#define k_first_exponent      10                // and this is added
 
 // The same as in codec_setup.c. A copy, because the compiler must see it when it compiles block_set_size.
 // @retail 0x3901a2
@@ -25,7 +25,7 @@ static dword __stdcall float_truncate(float value)
 // Notes the sizes of the block behind the current one, of the one before it and of the current one itself. The last two only
 // come with the first block of a superframe and are else 0. `after` is 0 in streams without sizes: there each block is a whole
 // frame.
-// DECODER_BAD_DATA if the blocks reach over the end of the frame.
+// k_decoder_bad_data if the blocks reach over the end of the frame.
 // @retail 0x38aaef
 long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long current)
 {
@@ -62,14 +62,14 @@ long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long
 		frame->starts[index + 1] = frame->starts[index] + frame->sizes[index];
 		frame->sizes[index + 1] = after;
 		if (frame->starts[index + 1] + after > codec->frame_samples)
-			return DECODER_BAD_DATA;
+			return k_decoder_bad_data;
 		frame->count++;
 	}
 	return 0;
 }
 
 // Sets everything that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out.
-// DECODER_BAD_DATA for a size that the stream should not have.
+// k_decoder_bad_data for a size that the stream should not have.
 // @retail 0x38bdfe
 long __stdcall block_set_size(s_codec *codec)
 {
@@ -86,11 +86,11 @@ long __stdcall block_set_size(s_codec *codec)
 		codec->size_index = index;
 		if (index >= codec->size_count)
 		{
-			result = DECODER_BAD_DATA;
+			result = k_decoder_bad_data;
 			goto done;
 		}
 		codec->band_count = codec->band_counts[index];
-		codec->band_edges = codec->all_band_edges + BAND_EDGES * index;
+		codec->band_edges = codec->all_band_edges + k_band_edges * index;
 	}
 	else
 	{
@@ -182,7 +182,7 @@ void __stdcall channel_choose_tree(s_decoder *decoder, s_channel *channel)
 {
 	s_codec *codec = decoder->codec;
 
-	if (codec->tree_index == TREE_HIGH)
+	if (codec->tree_index == k_tree_high)
 	{
 		if (codec->is_sum_difference == 1)
 		{
@@ -197,7 +197,7 @@ void __stdcall channel_choose_tree(s_decoder *decoder, s_channel *channel)
 			channel->levels = g_levels_high;
 		}
 	}
-	else if (codec->tree_index == TREE_LOW)
+	else if (codec->tree_index == k_tree_low)
 	{
 		if (codec->is_sum_difference == 1)
 		{
@@ -212,7 +212,7 @@ void __stdcall channel_choose_tree(s_decoder *decoder, s_channel *channel)
 			channel->levels = g_levels_low;
 		}
 	}
-	else if (codec->tree_index == TREE_MIDDLE)
+	else if (codec->tree_index == k_tree_middle)
 	{
 		if (codec->is_sum_difference == 1)
 		{
@@ -242,7 +242,7 @@ long __stdcall block_read_filters(s_decoder *decoder, dword *size)
 	s_channel *channel;
 	byte *indices;
 	float *weights;
-	float values[FILTER_ORDER];
+	float values[k_filter_order];
 	dword value;
 	dword n;
 	short i, count;
@@ -255,7 +255,7 @@ long __stdcall block_read_filters(s_decoder *decoder, dword *size)
 			if (has_own == 1)
 			{
 				indices = (byte *)channel->weights_2;           // they stand there until the weights overwrite them
-				while (*index < FILTER_ORDER)
+				while (*index < k_filter_order)
 				{
 					if (*index == 0 || *index == 8 || *index == 9)      // see g_line_spectrum
 						n = 3;
@@ -268,7 +268,7 @@ long __stdcall block_read_filters(s_decoder *decoder, dword *size)
 					*size += n;
 					(*index)++;
 				}
-				filter_from_indices(codec, indices, values, FILTER_ORDER);
+				filter_from_indices(codec, indices, values, k_filter_order);
 				result = filter_to_weights(codec, values, channel);
 				if (result < 0)
 					goto done;
@@ -310,7 +310,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *size)
 
 	switch (decoder->header_state)
 	{
-	case HEADER_NOISE_BANDS:
+	case _header_noise_bands:
 		while (*number < codec->channel_count)
 		{
 			channel = &codec->channels[*number];
@@ -348,10 +348,10 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *size)
 			*index = (short)codec->noise_band;
 			(*number)++;
 		}
-		decoder->header_state = HEADER_NOISE_GAINS;
+		decoder->header_state = _header_noise_gains;
 		*number = 0;
 		*index = 0;
-	case HEADER_NOISE_GAINS:
+	case _header_noise_gains:
 		while (*number < codec->channel_count)
 		{
 			channel = &codec->channels[*number];
@@ -363,12 +363,12 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *size)
 				{
 					if (*index == 0)
 					{
-						result = bits_read(&decoder->bits, GAIN_BITS, &value);
+						result = bits_read(&decoder->bits, k_gain_bits, &value);
 						if (result < 0)
 							goto done;
-						gains[0] = value + FIRST_NOISE_GAIN;
+						gains[0] = value + k_first_noise_gain;
 						(*index)++;
-						*size += GAIN_BITS;
+						*size += k_gain_bits;
 					}
 					while (*index < bands[0])
 					{
@@ -378,7 +378,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *size)
 						result = bits_skip(&decoder->bits, count);
 						if (result < 0)
 							goto done;
-						gains[*index] = gains[*index - 1] + code - SAME_NOISE_GAIN;
+						gains[*index] = gains[*index - 1] + code - k_same_noise_gain;
 						(*index)++;
 					}
 				}
@@ -395,7 +395,7 @@ done:
 // @retail 0x38fa5c
 void __stdcall block_noise_levels(s_decoder *decoder)
 {
-	float energies[CRITICAL_BANDS];
+	float energies[k_critical_bands];
 	float *weights, *to, *p;
 	float sum;
 	byte *bands;
@@ -442,7 +442,7 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 }
 
 // Reads the head of a block: the sizes of blocks, which channels have values, gain, noise bands, exponents or filters. If the
-// data runs out it goes on with the same part next time. Ends with header_state HEADER_DONE. DECODER_BAD_DATA is an error in
+// data runs out it goes on with the same part next time. Ends with header_state _header_done. k_decoder_bad_data is an error in
 // the stream.
 // @retail 0x38fb92
 long __stdcall block_read_header(s_decoder *decoder, dword *size)
@@ -459,7 +459,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 
 	switch (decoder->header_state)
 	{
-	case HEADER_SIZES:
+	case k_header_sizes:
 		if (codec->has_block_sizes)
 		{
 			GET_LOG(i, codec->max_blocks);
@@ -480,14 +480,14 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 				current = codec->frame_samples / (1 << value);
 				codec->reads_three_sizes = 0;
 				if (before < codec->smallest_block || before > codec->frame_samples || current < codec->smallest_block || current > codec->frame_samples)
-					return DECODER_BAD_DATA;
+					return k_decoder_bad_data;
 			}
 			result = bits_read(&decoder->bits, bits, &value);
 			if (result < 0)
 				goto done;
 			after = codec->frame_samples / (1 << value);
 			if (after < codec->smallest_block || after > codec->frame_samples)
-				return DECODER_BAD_DATA;
+				return k_decoder_bad_data;
 		}
 		result = frame_add_block(decoder, after, before, current);
 		if (result < 0)
@@ -529,17 +529,17 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 				goto done;
 			break;
 		}
-		decoder->header_state = HEADER_GAIN;
-	case HEADER_GAIN:
-		result = bits_need(&decoder->bits, 3 * GAIN_BITS);
+		decoder->header_state = _header_gain;
+	case _header_gain:
+		result = bits_need(&decoder->bits, 3 * k_gain_bits);
 		if (result < 0)
 			goto done;
 		for (;;)
 		{
-			result = bits_read(&decoder->bits, GAIN_BITS, &value);
+			result = bits_read(&decoder->bits, k_gain_bits, &value);
 			if (result < 0)
 				goto done;
-			if (value != GAIN_GOES_ON)
+			if (value != k_gain_goes_on)
 				break;
 			codec->gain += value;
 		}
@@ -547,17 +547,17 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 		codec_choose_level_bits(codec, codec->gain);
 		decoder->channel = 0;
 		decoder->index = (short)codec->noise_band;
-		decoder->header_state = HEADER_NOISE_BANDS;
-	case HEADER_NOISE_BANDS:
-	case HEADER_NOISE_GAINS:
+		decoder->header_state = _header_noise_bands;
+	case _header_noise_bands:
+	case _header_noise_gains:
 		if (codec->has_noise == 1)
 		{
 			result = block_read_noise_bands(decoder, size);
 			if (result < 0)
 				goto done;
 		}
-		decoder->header_state = HEADER_HAS_EXPONENTS;
-	case HEADER_HAS_EXPONENTS:
+		decoder->header_state = _header_has_exponents;
+	case _header_has_exponents:
 		result = bits_need(&decoder->bits, 1);
 		if (result < 0)
 			goto done;
@@ -588,8 +588,8 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 		}
 		decoder->channel = 0;
 		decoder->index = 0;
-		decoder->header_state = HEADER_EXPONENTS;
-	case HEADER_EXPONENTS:
+		decoder->header_state = _header_exponents;
+	case _header_exponents:
 		has_own = &codec->this_frame.has_exponents[codec->block_index];
 		if (codec->has_exponents == 1)
 		{
@@ -603,11 +603,11 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 					{
 						if (codec->version == 1)
 						{
-							result = bits_read(&decoder->bits, FIRST_EXPONENT_BITS, &value);
+							result = bits_read(&decoder->bits, k_first_exponent_bits, &value);
 							if (result < 0)
 								goto done;
-							exponents[0] = value + FIRST_EXPONENT;
-							*size += FIRST_EXPONENT_BITS;
+							exponents[0] = value + k_first_exponent;
+							*size += k_first_exponent_bits;
 							decoder->index++;
 						}
 						while (decoder->index < codec->band_count)
@@ -620,8 +620,8 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 							result = bits_skip(&decoder->bits, value);
 							if (result < 0)
 								goto done;
-							code -= SAME_EXPONENT;
-							exponents[decoder->index] = (decoder->index == 0 ? EXPONENT_BEFORE : exponents[decoder->index - 1]) + code;
+							code -= k_same_exponent;
+							exponents[decoder->index] = (decoder->index == 0 ? k_exponent_before : exponents[decoder->index - 1]) + code;
 							decoder->index++;
 						}
 						codec->exponents_size = codec->this_frame.sizes[codec->block_index];
@@ -655,7 +655,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 				block_noise_levels(decoder);
 		}
 	}
-	decoder->header_state = HEADER_DONE;
+	decoder->header_state = _header_done;
 done:
 	return result;
 }

@@ -6,9 +6,9 @@
 double __cdecl sqrt(double);
 #pragma intrinsic(sqrt)
 
-extern const float g_line_spectrum[FILTER_ORDER][16];    // rows 0, 8 and 9 have only 8 entries
-extern float g_root_mantissas[MANTISSAS];
-extern float g_root_exponents[EXPONENTS];
+extern const float g_line_spectrum[k_filter_order][16];    // rows 0, 8 and 9 have only 8 entries
+extern float g_root_mantissas[k_mantissas];
+extern float g_root_exponents[k_exponents];
 
 // Worded for the compiler: a product in parentheses. Without them it sorts sums of products another way.
 #define TIMES(a, b) ((a) * (b))
@@ -170,12 +170,12 @@ void __stdcall make_root_tables(s_codec *codec)
 	union { float real; long bits; } value;
 	long i;
 
-	for (i = 0; i < MANTISSAS; i++)
+	for (i = 0; i < k_mantissas; i++)
 	{
 		value.bits = (i | 0x7f000) << 11;     // a float from 1 to 2: the exponent of 1 and the upper bits of a mantissa
 		g_root_mantissas[i] = (float)(1.0 / sqrt(sqrt(value.real)));
 	}
-	for (i = 1; i < EXPONENTS - 1; i++)
+	for (i = 1; i < k_exponents - 1; i++)
 	{
 		value.bits = i << 23;
 		g_root_exponents[i] = (float)(1.0 / sqrt(sqrt(value.real)));

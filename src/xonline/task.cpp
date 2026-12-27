@@ -22,16 +22,16 @@ void c_client::task_no_op(long)
 HRESULT c_client::task_continue(void *task)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	return (this->*((s_task *)task)->run)((s_task *)task);
 }
 
-// Ends a task, whether it is finished or not, and frees it. The result is 0, or ONLINE_NOT_STARTED.
+// Ends a task, whether it is finished or not, and frees it. The result is 0, or k_online_not_started.
 // @retail 0x3b0670
 HRESULT c_client::task_close(void *task)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	(this->*((s_task *)task)->cleanup)((s_task *)task);
 	return 0;
 }

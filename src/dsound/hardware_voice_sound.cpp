@@ -4,7 +4,7 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-#define REGISTER_SILENT 0xfff      // the registers take a volume in 12 bits: how many 1/64 of a decibel it lies below full strength
+#define k_register_silent 0xfff      // the registers take a volume in 12 bits: how many 1/64 of a decibel it lies below full strength
 
 extern const s_head_filter g_plain_head_filter;   // lets the sound through unchanged
 
@@ -15,11 +15,11 @@ inline long limit(long value, long low, long high) { return value < low ? low : 
 // @retail 0x380ae6
 void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 {
-	dword used[MIXBINS_PER_VOICE];
+	dword used[k_mixbins_per_voice];
 	dword count, i;
 	for (count = 0; count < settings->mixbin_count; count++)
 		used[count] = settings->mixbins[count];
-	for (dword mixbin = 0; count < MIXBINS_PER_VOICE; mixbin++)
+	for (dword mixbin = 0; count < k_mixbins_per_voice; mixbin++)
 	{
 		for (i = 0; i < count; i++)
 		{
@@ -34,8 +34,8 @@ void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 		*bins |= used[i] << i * 5;
 	for (; i < 6; i++)
 		*bins |= used[i] << i * 5 + 1;
-	*more_bins &= ~FORMAT_LAST_MIXBINS;
-	for (; i < MIXBINS_PER_VOICE; i++)
+	*more_bins &= ~k_format_last_mixbins;
+	for (; i < k_mixbins_per_voice; i++)
 		*more_bins |= used[i] << i * 5 - 30;
 }
 
@@ -44,21 +44,21 @@ void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 // @retail 0x380b97
 void c_hardware_voice::compute_volumes(dword *volumes)
 {
-	dword values[MIXBINS_PER_VOICE];
+	dword values[k_mixbins_per_voice];
 	long has_result = 0;          // the voice has a result of the 3-D sound: then these are its volumes for each kind of mix bin
 	long common, front, rear, center, reverb;
-	if (settings->result_3d && (settings->flags & VOICE_HAS_RESULT))
+	if (settings->result_3d && (settings->flags & k_voice_has_result))
 	{
 		common = settings->result_3d->cone_volume + settings->result_3d->distance_volume;
-		common = limit(common, VOLUME_SILENT, 0);
+		common = limit(common, k_volume_silent, 0);
 		front = settings->result_3d->direct_volume + settings->result_3d->beside_center_volume + settings->result_3d->front_volume + common;
-		front = limit(front, VOLUME_SILENT, 0);
+		front = limit(front, k_volume_silent, 0);
 		rear = settings->result_3d->direct_volume + settings->result_3d->rear_volume + common;
-		rear = limit(rear, VOLUME_SILENT, 0);
+		rear = limit(rear, k_volume_silent, 0);
 		center = settings->result_3d->direct_volume + settings->result_3d->center_volume + settings->result_3d->front_volume + common;
-		center = limit(center, VOLUME_SILENT, 0);
+		center = limit(center, k_volume_silent, 0);
 		reverb = settings->result_3d->reverb_volume + common;
-		reverb = limit(reverb, VOLUME_SILENT, 0);
+		reverb = limit(reverb, k_volume_silent, 0);
 		has_result = 1;
 	}
 
@@ -66,7 +66,7 @@ void c_hardware_voice::compute_volumes(dword *volumes)
 	dword bins_per_voice = settings->mixbin_count / voice_count;
 	for (dword v = 0; v < voice_count; v++)
 	{
-		for (dword i = 0; i < MIXBINS_PER_VOICE; i++)
+		for (dword i = 0; i < k_mixbins_per_voice; i++)
 		{
 			if (i >= v * bins_per_voice && i < (v + 1) * bins_per_voice)
 			{
@@ -78,33 +78,33 @@ void c_hardware_voice::compute_volumes(dword *volumes)
 					default:
 						values[i] -= common;
 						break;
-					case MIXBIN_3D_FRONT:
-					case MIXBIN_3D_FRONT + 1:
+					case _mixbin_3d_front:
+					case _mixbin_3d_front + 1:
 						values[i] -= front;
 						break;
-					case MIXBIN_3D_REAR:
-					case MIXBIN_3D_REAR + 1:
+					case _mixbin_3d_rear:
+					case _mixbin_3d_rear + 1:
 						values[i] -= rear;
 						break;
-					case MIXBIN_REVERB:
+					case _mixbin_reverb:
 						values[i] -= reverb;
 						break;
-					case MIXBIN_FRONT_CENTER:
+					case _mixbin_front_center:
 						values[i] -= center;
 						break;
 					}
 				}
 				values[i] = values[i] * 64 / 100;     // from 1/100 of a decibel to 1/64
-				if (values[i] > REGISTER_SILENT)
-					values[i] = REGISTER_SILENT;
+				if (values[i] > k_register_silent)
+					values[i] = k_register_silent;
 			}
 			else
-				values[i] = REGISTER_SILENT;
+				values[i] = k_register_silent;
 		}
 		// two mix bins with all 12 bits in each value, and four bits each of the last two
 		volumes[v] = values[1] << 20 | (values[7] & 0xf) << 16 | (values[0] & 0xfff) << 4 | values[6] & 0xf;
-		volumes[v + MAX_PROCESSOR_VOICES] = values[3] << 20 | (values[7] >> 4 & 0xf) << 16 | (values[2] & 0xfff) << 4 | values[6] >> 4 & 0xf;
-		volumes[v + 2 * MAX_PROCESSOR_VOICES] = values[5] << 20 | (values[7] >> 8 & 0xf) << 16 | (values[4] & 0xfff) << 4 | values[6] >> 8 & 0xf;
+		volumes[v + k_max_processor_voices] = values[3] << 20 | (values[7] >> 4 & 0xf) << 16 | (values[2] & 0xfff) << 4 | values[6] >> 4 & 0xf;
+		volumes[v + 2 * k_max_processor_voices] = values[5] << 20 | (values[7] >> 8 & 0xf) << 16 | (values[4] & 0xfff) << 4 | values[6] >> 8 & 0xf;
 	}
 }
 
@@ -114,12 +114,12 @@ void c_hardware_voice::compute_volumes(dword *volumes)
 void c_hardware_voice::compute_pitch(dword *pitch)
 {
 	long value;
-	if (settings->flags & VOICE_READS_MIXBIN)
+	if (settings->flags & k_voice_reads_mixbin)
 		value = 0;
 	else
 	{
 		value = settings->pitch;
-		if (settings->result_3d && (settings->flags & VOICE_HAS_RESULT))
+		if (settings->result_3d && (settings->flags & k_voice_has_result))
 			value += settings->result_3d->doppler_pitch;
 		if (settings->output && settings->output->hardware)
 		{
@@ -128,7 +128,7 @@ void c_hardware_voice::compute_pitch(dword *pitch)
 			if (output->settings->result_3d)
 				value += output->settings->result_3d->doppler_pitch;
 		}
-		value = limit(value, LOWEST_PITCH, HIGHEST_PITCH);
+		value = limit(value, k_lowest_pitch, k_highest_pitch);
 	}
 	*pitch = value << 16;
 }
@@ -139,9 +139,9 @@ void c_hardware_voice::compute_pitch(dword *pitch)
 HRESULT c_hardware_voice::update_mixbins()
 {
 	c_irql_lock lock;
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
-		dword bins, volumes[VOLUME_VALUES];
+		dword bins, volumes[k_volume_values];
 		compute_mixbins(&bins, &format_bits);
 		compute_volumes(volumes);
 		wait_for_room(voice_count * 8);
@@ -163,9 +163,9 @@ HRESULT c_hardware_voice::update_mixbins()
 HRESULT c_hardware_voice::update_volumes()
 {
 	c_irql_lock lock;
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
-		dword volumes[VOLUME_VALUES];
+		dword volumes[k_volume_values];
 		compute_volumes(volumes);
 		wait_for_room(voice_count * 6);
 		for (dword i = 0; i < voice_count; i++)
@@ -184,12 +184,12 @@ HRESULT c_hardware_voice::update_volumes()
 HRESULT c_hardware_voice::update_pitch()
 {
 	c_irql_lock lock;
-	if (settings->flags & VOICE_READS_MIXBIN)
+	if (settings->flags & k_voice_reads_mixbin)
 	{
 		for (s_list *entry = inputs.next; entry != &inputs; entry = entry->next)
 			input_voice(entry)->update_pitch();
 	}
-	else if (flags & STATE_HAS_VOICES)
+	else if (flags & k_state_has_voices)
 	{
 		dword pitch;
 		compute_pitch(&pitch);
@@ -224,7 +224,7 @@ HRESULT c_hardware_voice::set_oscillator(const s_oscillator *values)
 		lfo_2_delta = values->delta;
 		lfo_2_pitch = (byte)values->pitch;
 	}
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		wait_for_room(voice_count * 7);
 		for (dword i = 0; i < voice_count; i++)
@@ -268,7 +268,7 @@ HRESULT c_hardware_voice::set_envelope(const s_envelope *values)
 		envelope_2_hold = values->hold;
 		envelope_2_sustain = values->sustain;
 	}
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		wait_for_room(voice_count * 9);
 		for (dword i = 0; i < voice_count; i++)
@@ -306,13 +306,13 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 		values.coefficients[3] = filter_3;
 	}
 	// the first 64 voices need their filter for the reverb, so it is never off
-	if ((settings->flags & VOICE_FIRST_64) && values.mode == FILTER_OFF)
-		values.mode = FILTER_FOR_REVERB;
+	if ((settings->flags & k_voice_first_64) && values.mode == k_filter_off)
+		values.mode = k_filter_for_reverb;
 	filter_mode = values.mode;
 	filter_kind = values.kind;
 	filter_bits = values.coefficients[0] & 0xffff;
 	filter_bits |= values.coefficients[1] << 16;
-	if (settings->result_3d && (settings->flags & VOICE_HAS_RESULT))
+	if (settings->result_3d && (settings->flags & k_voice_has_result))
 	{
 		filter_bits_2 = settings->result_3d->direct_filter & 0xffff;
 		filter_bits_2 |= settings->result_3d->reverb_filter << 16;
@@ -322,7 +322,7 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 		filter_bits_2 = values.coefficients[2] & 0xffff;
 		filter_bits_2 |= values.coefficients[3] << 16;
 	}
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		wait_for_room(voice_count * 6);
 		for (dword i = 0; i < voice_count; i++)
@@ -381,11 +381,11 @@ void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice
 HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 {
 	HRESULT result = 0;
-	if (!(flags & STATE_HAS_VOICES))
-		result = DSERR_INVALIDCALL;
+	if (!(flags & k_state_has_voices))
+		result = k_dserr_invalidcall;
 	else
 	{
-		dword values[MIXBINS_PER_VOICE];
+		dword values[k_mixbins_per_voice];
 		dword a = g_processor_voices[voices[0]].volumes[0];
 		dword b = g_processor_voices[voices[0]].volumes[1];
 		dword c = g_processor_voices[voices[0]].volumes[2];
@@ -403,7 +403,7 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 		values[7] |= (b & 0xf) << 4;          // the same bits again, not b >> 16, as in the executable
 		values[6] |= (c & 0xf) << 8;
 		values[7] |= (c >> 16 & 0xf) << 8;
-		for (dword k = 0; k < MIXBINS_PER_VOICE; k++)
+		for (dword k = 0; k < k_mixbins_per_voice; k++)
 			values[k] = values[k] * 100 >> 6;   // from 1/64 of a decibel to 1/100
 		levels->mixbin_count = settings->mixbin_count;
 		for (i = 0; i < settings->mixbin_count; i++)
@@ -411,13 +411,13 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 			levels->volumes[i].mixbin = settings->mixbins[i];
 			levels->volumes[i].volume = -(long)values[i];
 		}
-		for (; i < MIXBINS_PER_VOICE; i++)
+		for (; i < k_mixbins_per_voice; i++)
 		{
-			levels->volumes[i].mixbin = MIXBIN_NONE;
-			levels->volumes[i].volume = VOLUME_SILENT;
+			levels->volumes[i].mixbin = k_mixbin_none;
+			levels->volumes[i].volume = k_volume_silent;
 		}
 		levels->pitch = (short)(pitch >> 16);
-		if (settings->result_3d && (settings->flags & VOICE_HAS_RESULT))
+		if (settings->result_3d && (settings->flags & k_voice_has_result))
 		{
 			levels->distance_volume = settings->result_3d->distance_volume;
 			levels->cone_volume = settings->result_3d->cone_volume;
@@ -443,7 +443,7 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 void c_hardware_voice::update_3d()
 {
 	c_fpu_state state;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
 		sound_3d_locate(&processor->settings->listener, settings->voice_3d);
 		sound_3d_compute(&processor->settings->listener, settings->voice_3d, &processor->settings->reverb, &settings->voice_3d->reverb, settings->result_3d);
@@ -458,13 +458,13 @@ void c_hardware_voice::update_3d()
 // @retail 0x381e2a
 void c_hardware_voice::apply_3d()
 {
-	if (settings->result_3d->dirty & RESULT_VOLUMES)
+	if (settings->result_3d->dirty & k_result_volumes)
 		update_volumes();
-	if (settings->result_3d->dirty & RESULT_DOPPLER)
+	if (settings->result_3d->dirty & k_result_doppler)
 		update_pitch();
-	if (settings->result_3d->dirty & RESULT_ANGLES)
+	if (settings->result_3d->dirty & k_result_angles)
 		update_head_filter(0, 0);
-	if (settings->result_3d->dirty & RESULT_FILTERS)
+	if (settings->result_3d->dirty & k_result_filters)
 		set_filter(0);
 	settings->result_3d->dirty = 0;
 }
@@ -472,9 +472,9 @@ void c_hardware_voice::apply_3d()
 // Sends to the processor all that depends on the buffer that the voice plays into: mix bins, volumes and pitch.
 __forceinline void c_hardware_voice::write_output_registers()
 {
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
-		dword bins, pitch, volumes[VOLUME_VALUES];
+		dword bins, pitch, volumes[k_volume_values];
 		compute_mixbins(&bins, &format_bits);
 		compute_volumes(volumes);
 		compute_pitch(&pitch);
@@ -503,7 +503,7 @@ HRESULT c_hardware_voice::connect_output()
 		output = 0;
 	else
 		output = settings->output->hardware;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 		stop_voice(0);
 	list_insert_before(&output->inputs, &input_entry);
 	write_output_registers();
@@ -519,7 +519,7 @@ HRESULT c_hardware_voice::disconnect_output()
 	c_irql_lock lock;
 	if (settings->output && settings->output->hardware)
 	{
-		if ((flags & STATE_PLAYS) == STATE_PLAYS)
+		if ((flags & k_state_plays) == k_state_plays)
 			stop_voice(0);
 		list_unlink(&input_entry);
 		write_output_registers();

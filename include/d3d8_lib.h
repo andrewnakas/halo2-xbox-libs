@@ -27,54 +27,55 @@
 #pragma once
 #include "xl.h"
 #include <string.h>
+#include "layout_checks.h"
 
 #define ASSEMBLY __declspec(naked)    // in front of functions that are hand-written assembly in the executable too
 
 typedef volatile dword push_dword;   // writes to the push buffer keep their order
 
 // ---- errors
-#define ERROR_FAIL 0x80004005                 // E_FAIL
-#define ERROR_NO_MEMORY 0x8007000e            // E_OUTOFMEMORY
-#define ERROR_ARGUMENT 0x80070057             // E_INVALIDARG
+#define k_error_fail 0x80004005                 // E_FAIL
+#define k_error_no_memory 0x8007000e            // E_OUTOFMEMORY
+#define k_error_argument 0x80070057             // E_INVALIDARG
 #define ERROR_NOT_FOUND 0x88760866            // D3DERR_NOTFOUND
-#define ERROR_TEST_NOT_FINISHED 0x88760828    // the chip has not written the result of a visibility test yet
+#define k_error_test_not_finished 0x88760828    // the chip has not written the result of a visibility test yet
 
 // ---- memory: attributes for XMemAllocDefault and XMemFreeDefault (see include/xapi_lib.h): from the heap or physical, protection, alignment;
 // 0x80 in the third byte stands for this library
-#define HEADER_MEMORY 0x64800000              // headers and lists, cleared
-#define HEADER_MEMORY_FREED 0x24800000
-#define PUSH_BUFFER_MEMORY 0xbc800000
-#define BUFFER_MEMORY 0xbe800000              // back buffers and depth buffer
-#define TEXTURE_MEMORY 0xb7800000
-#define PALETTE_MEMORY 0xb6800000
-#define NOTIFIER_MEMORY 0xac800000
-#define FILM_MEMORY 0xae800000
-#define REPORT_MEMORY 0xa1800000
-#define PHYSICAL_MEMORY_FREED 0xa1800000      // for all of the physical ones
+#define k_header_memory 0x64800000              // headers and lists, cleared
+#define k_header_memory_freed 0x24800000
+#define k_push_buffer_memory 0xbc800000
+#define k_buffer_memory 0xbe800000              // back buffers and depth buffer
+#define k_texture_memory 0xb7800000
+#define k_palette_memory 0xb6800000
+#define k_notifier_memory 0xac800000
+#define k_film_memory 0xae800000
+#define k_report_memory 0xa1800000
+#define k_physical_memory_freed 0xa1800000      // for all of the physical ones
 
-#define PHYSICAL_BITS 0xfffffff            // the bits of an address that the chip wants
-#define CACHED_ADDRESS 0x80000000             // physical memory as the processor sees it
-#define UNCACHED_ADDRESS 0xf0000000           // the same without its cache, for writing
+#define k_physical_bits 0xfffffff            // the bits of an address that the chip wants
+#define k_cached_address 0x80000000             // physical memory as the processor sees it
+#define k_uncached_address 0xf0000000           // the same without its cache, for writing
 
 // ---- resources: `common`
-#define RESOURCE_REFERENCES 0xffff            // the title's references
-#define RESOURCE_TYPE 0x70000
-#define TYPE_VERTEX_BUFFER 0
-#define TYPE_INDEX_BUFFER 0x10000
-#define TYPE_PUSH_BUFFER 0x20000              // commands that were recorded
-#define TYPE_PALETTE 0x30000
-#define TYPE_TEXTURE 0x40000
-#define TYPE_SURFACE 0x50000
-#define TYPE_PATCHES 0x60000                  // changes for a recorded push buffer
-#define RESOURCE_USES 0x780000                // the device's own references ..
-#define RESOURCE_USE 0x80000                  // .. and one of them
-#define RESOURCE_HELD (RESOURCE_USES | RESOURCE_REFERENCES)
-#define RESOURCE_ALLOCATED 0x1000000          // on all headers for which this library has taken memory, and on its own buffers
-#define RESOURCE_OWN_PICTURE 0x80000000       // a surface with its picture right behind it; of a push buffer: its memory is not freed
+#define k_resource_references 0xffff            // the title's references
+#define k_resource_type 0x70000
+#define k_type_vertex_buffer 0
+#define k_type_index_buffer 0x10000
+#define k_type_push_buffer 0x20000              // commands that were recorded
+#define k_type_palette 0x30000
+#define k_type_texture 0x40000
+#define k_type_surface 0x50000
+#define k_type_patches 0x60000                  // changes for a recorded push buffer
+#define k_resource_uses 0x780000                // the device's own references ..
+#define k_resource_use 0x80000                  // .. and one of them
+#define k_resource_held (k_resource_uses | k_resource_references)
+#define k_resource_allocated 0x1000000          // on all headers for which this library has taken memory, and on its own buffers
+#define k_resource_own_picture 0x80000000       // a surface with its picture right behind it; of a push buffer: its memory is not freed
 
 // the public numbers of the kinds (D3DRTYPE_); those from 8 on exist only on the console
-enum { RTYPE_SURFACE = 1, RTYPE_VOLUME, RTYPE_TEXTURE, RTYPE_VOLUME_TEXTURE, RTYPE_CUBE_TEXTURE, RTYPE_VERTEX_BUFFER, RTYPE_INDEX_BUFFER,
-	RTYPE_PUSH_BUFFER, RTYPE_PALETTE, RTYPE_PATCHES };
+enum e_rtype { _rtype_surface = 1, _rtype_volume, _rtype_texture, _rtype_volume_texture, _rtype_cube_texture, _rtype_vertex_buffer, _rtype_index_buffer,
+	_rtype_push_buffer, _rtype_palette, _rtype_patches };
 
 struct s_resource            // every resource starts with these three
 {
@@ -82,14 +83,15 @@ struct s_resource            // every resource starts with these three
 	dword data;              // physical address
 	dword lock;              // the fence after its last use, 0 = not in use
 };
+CHECK_SIZE(s_resource, 0xc);
 
 // `format` of a surface, in the chip's form (NV097_SET_TEXTURE_FORMAT)
-#define HEADER_OBJECT_A 1                     // the memory object of NV097_SET_CONTEXT_DMA_A: ordinary memory
-#define HEADER_CUBE 4
-#define HEADER_NO_BORDER 8                    // the color outside comes from the texture stage state, not from the texture
-#define HEADER_DIMENSIONS 0xf0                // 2 or 3
-#define HEADER_FORMAT 0xff00                  // FORMAT_ number
-#define HEADER_LEVELS 0xf0000                 // then the logarithms of width, height and depth, four bits each
+#define k_header_object_a 1                     // the memory object of NV097_SET_CONTEXT_DMA_A: ordinary memory
+#define k_header_cube 4
+#define k_header_no_border 8                    // the color outside comes from the texture stage state, not from the texture
+#define k_header_dimensions 0xf0                // 2 or 3
+#define k_header_format 0xff00                  // FORMAT_ number
+#define k_header_levels 0xf0000                 // then the logarithms of width, height and depth, four bits each
 
 struct s_surface : s_resource    // textures and surfaces
 {
@@ -99,54 +101,56 @@ struct s_surface : s_resource    // textures and surfaces
 
 	__forceinline dword width() const { return size == 0 ? 1 << ((format >> 20) & 0xf) : (size & 0xfff) + 1; }
 	__forceinline dword height() const { return size == 0 ? 1 << ((format >> 24) & 0xf) : ((size >> 12) & 0xfff) + 1; }
-	__forceinline dword format_code() const { return (format & HEADER_FORMAT) >> 8; }
+	__forceinline dword format_code() const { return (format & k_header_format) >> 8; }
 };
+CHECK_SIZE(s_surface, 0x18);
 
 #define MAXIMUM(a, b) ((a) > (b) ? (a) : (b))
 #define MINIMUM(a, b) ((a) < (b) ? (a) : (b))
 
 // the number of a surface's format; the compiler reads it from memory each time, if no variable stands between
-#define FORMAT_CODE(surface) (((surface)->format & HEADER_FORMAT) >> 8)
+#define FORMAT_CODE(surface) (((surface)->format & k_header_format) >> 8)
 
 // formats: the chip's numbers. Those without LINEAR_ are swizzled.
-#define FORMAT_A1R5G5B5 0x02
-#define FORMAT_X1R5G5B5 0x03
-#define FORMAT_R5G6B5 0x05
-#define FORMAT_A8R8G8B8 0x06
-#define FORMAT_X8R8G8B8 0x07
-#define FORMAT_DXT1 0x0c
-#define FORMAT_DXT3 0x0e
-#define FORMAT_DXT5 0x0f
-#define FORMAT_LINEAR_A1R5G5B5 0x10
-#define FORMAT_LINEAR_R5G6B5 0x11
-#define FORMAT_LINEAR_A8R8G8B8 0x12
-#define FORMAT_LINEAR_L8 0x13
-#define FORMAT_LINEAR_G8B8 0x17
-#define FORMAT_LINEAR_X1R5G5B5 0x1c
-#define FORMAT_LINEAR_X8R8G8B8 0x1e
-#define FORMAT_D24S8 0x2a                     // depth, 24 bits, and stencil
-#define FORMAT_F24S8 0x2b                     // the same, the depth being a float
-#define FORMAT_D16 0x2c
-#define FORMAT_F16 0x2d
-#define FORMAT_LINEAR_D24S8 0x2e
-#define FORMAT_LINEAR_F24S8 0x2f
-#define FORMAT_LINEAR_D16 0x30
-#define FORMAT_LINEAR_F16 0x31
+#define k_format_a1r5g5b5 0x02
+#define k_format_x1r5g5b5 0x03
+#define k_format_r5g6b5 0x05
+#define k_format_a8r8g8b8 0x06
+#define k_format_x8r8g8b8 0x07
+#define k_format_dxt1 0x0c
+#define k_format_dxt3 0x0e
+#define k_format_dxt5 0x0f
+#define k_format_linear_a1r5g5b5 0x10
+#define k_format_linear_r5g6b5 0x11
+#define k_format_linear_a8r8g8b8 0x12
+#define k_format_linear_l8 0x13
+#define k_format_linear_g8b8 0x17
+#define k_format_linear_x1r5g5b5 0x1c
+#define k_format_linear_x8r8g8b8 0x1e
+#define k_format_d24s8 0x2a                     // depth, 24 bits, and stencil
+#define k_format_f24s8 0x2b                     // the same, the depth being a float
+#define k_format_d16 0x2c
+#define k_format_f16 0x2d
+#define k_format_linear_d24s8 0x2e
+#define k_format_linear_f24s8 0x2f
+#define k_format_linear_d16 0x30
+#define k_format_linear_f16 0x31
 
 // g_format_properties
-#define PROPERTY_SWIZZLED 1
-#define PROPERTY_LINEAR 2
-#define PROPERTY_BITS 0x3c                    // the bits of a pixel, as a number
-#define PROPERTY_DEPTH 0x40                   // can be a depth buffer
-#define PROPERTY_TARGET 0x80                  // can be a render target
+#define k_property_swizzled 1
+#define k_property_linear 2
+#define k_property_bits 0x3c                    // the bits of a pixel, as a number
+#define k_property_depth 0x40                   // can be a depth buffer
+#define k_property_target 0x80                  // can be a render target
 
 // the largest values of a depth buffer
-#define HIGHEST_D16 65535.0f
-#define HIGHEST_D24 16777215.0f
-#define HIGHEST_F16 511.9375f
-#define HIGHEST_F24 1e30f
+#define k_highest_d16 65535.0f
+#define k_highest_d24 16777215.0f
+#define k_highest_f16 511.9375f
+#define k_highest_f24 1e30f
 
 struct s_fence { dword time; push_dword *push; };     // its number, and its place in the push buffer
+CHECK_SIZE(s_fence, 0x8);
 
 struct s_shader              // a vertex shader; its handle is the address + 1
 {
@@ -161,31 +165,34 @@ struct s_shader              // a vertex shader; its handle is the address + 1
 	s_slot slots[16];
 	dword program[1];        // push buffer code that loads constants and program
 };
+CHECK_SIZE(s_shader, 0x118);
 
-#define SHADER_WRITES_CONSTANTS 1
-#define SHADER_TRANSFORMED 2                  // the vertices are in screen coordinates already
-#define SHADER_PROGRAM 0x10                   // a vertex program, not the fixed pipeline
-#define SHADER_DIFFUSE 0x400                  // the vertices have these colors
-#define SHADER_SPECULAR 0x800
-#define SHADER_BACK_DIFFUSE 0x1000
-#define SHADER_BACK_SPECULAR 0x2000
+#define k_shader_writes_constants 1
+#define k_shader_transformed 2                  // the vertices are in screen coordinates already
+#define k_shader_program 0x10                   // a vertex program, not the fixed pipeline
+#define k_shader_diffuse 0x400                  // the vertices have these colors
+#define k_shader_specular 0x800
+#define k_shader_back_diffuse 0x1000
+#define k_shader_back_specular 0x2000
 
 #define SLOT_FLOATS(count) ((count) << 4 | 2)
-#define SLOT_COLOR 0x40                       // four bytes
-#define SLOT_NOTHING 2                        // no floats
+#define k_slot_color 0x40                       // four bytes
+#define k_slot_nothing 2                        // no floats
 
 // vertex format codes (the public D3DFVF_ numbers)
-#define VERTEX_POSITION 0xe
-#define VERTEX_PLAIN 2                        // x, y, z
-#define VERTEX_TRANSFORMED 4                  // position with 1 / w, in pixels
-#define VERTEX_ONE_WEIGHT 6                   // from here on in steps of 2: one more blending weight each
-#define VERTEX_NORMAL 0x10
-#define VERTEX_DIFFUSE 0x40
-#define VERTEX_SPECULAR 0x80
+#define k_vertex_position 0xe
+#define k_vertex_plain 2                        // x, y, z
+#define k_vertex_transformed 4                  // position with 1 / w, in pixels
+#define k_vertex_one_weight 6                   // from here on in steps of 2: one more blending weight each
+#define k_vertex_normal 0x10
+#define k_vertex_diffuse 0x40
+#define k_vertex_specular 0x80
 
 struct s_stream { s_resource *buffer; dword stride, offset; };         // as the title gives them directly
+CHECK_SIZE(s_stream, 0xc);
 
 struct s_stream_source { dword stride, offset; s_resource *buffer; };  // as the library keeps them
+CHECK_SIZE(s_stream_source, 0xc);
 
 struct s_parameters          // how the device is to be set up; the public D3DPRESENT_PARAMETERS
 {
@@ -200,45 +207,47 @@ struct s_parameters          // how the device is to be set up; the public D3DPR
 	const s_surface *buffers[3];    // the title's own buffers, null = the library makes them
 	const s_surface *depth;
 };
+CHECK_SIZE(s_parameters, 0x44);
 
-#define SWAP_EFFECT_COPY 3
+#define k_swap_effect_copy 3
 
 // `multisample`
-#define MULTISAMPLE_NONE 0x11
+#define k_multisample_none 0x11
 #define MULTISAMPLE_X(samples) ((samples) >> 4 & 0xf)      // samples side by side ..
 #define MULTISAMPLE_Y(samples) ((samples) & 0xf)           // .. and one above the other
-#define MULTISAMPLE_QUINCUNX 0x100            // the filter that makes one pixel out of the samples; without these two FILTER_LINEAR
-#define MULTISAMPLE_GAUSSIAN 0x200
-#define MULTISAMPLE_BY_CHIP 0x1000            // multisampling: the chip writes several samples; without it supersampling
-#define MULTISAMPLE_SCALED 0x2000
-#define MULTISAMPLE_FORMAT 0xf0000            // another format for the back buffer than for the picture
+#define k_multisample_quincunx 0x100            // the filter that makes one pixel out of the samples; without these two k_filter_linear
+#define k_multisample_gaussian 0x200
+#define k_multisample_by_chip 0x1000            // multisampling: the chip writes several samples; without it supersampling
+#define k_multisample_scaled 0x2000
+#define k_multisample_format 0xf0000            // another format for the back buffer than for the picture
 
 // how the target's samples are arranged: values of the two render states MULTISAMPLE_MODE and TARGET_MULTISAMPLE_MODE
-#define SAMPLES_ONE 0
-#define SAMPLES_TWO 1
-#define SAMPLES_FOUR 2
+#define k_samples_one 0
+#define k_samples_two 1
+#define k_samples_four 2
 
 // `flags`
-#define SHOW_WIDE 0x10
-#define SHOW_INTERLACED 0x20
-#define SHOW_PROGRESSIVE 0x40
-#define SHOW_FIELDS 0x80                      // each half picture is a picture of its own
-#define SHOW_PIXEL_CLOCK 0x100                // asks for a mode with MODE_PIXEL_CLOCK
-#define SHOW_EMULATE_REFRESH 0x200            // if the display cannot do 50 or 60, count them with the timer
+#define k_show_wide 0x10
+#define k_show_interlaced 0x20
+#define k_show_progressive 0x40
+#define k_show_fields 0x80                      // each half picture is a picture of its own
+#define k_show_pixel_clock 0x100                // asks for a mode with k_mode_pixel_clock
+#define k_show_emulate_refresh 0x200            // if the display cannot do 50 or 60, count them with the timer
 
 // `interval`
-#define INTERVAL_DEFAULT 0
-#define INTERVAL_ONE 1
-#define INTERVAL_TWO 2
-#define INTERVAL_FOUR 4                       // the chip gets 3 for it
-#define INTERVAL_AT_ONCE 0x80000000           // do not wait for the retrace if the picture is late (or at all, alone)
+#define k_interval_default 0
+#define k_interval_one 1
+#define k_interval_two 2
+#define k_interval_four 4                       // the chip gets 3 for it
+#define k_interval_at_once 0x80000000           // do not wait for the retrace if the picture is late (or at all, alone)
 
 // bits of D3DDevice_Swap
-#define SWAP_DRAW 1                           // draw the back buffer into the front buffer
-#define SWAP_TARGET 2                         // only make the front buffer the target; the title draws itself
-#define SWAP_FINISH 4
+#define k_swap_draw 1                           // draw the back buffer into the front buffer
+#define k_swap_target 2                         // only make the front buffer the target; the title draws itself
+#define k_swap_finish 4
 
 struct s_viewport { dword x, y, width, height; float near_z, far_z; };
+CHECK_SIZE(s_viewport, 0x18);
 
 struct s_channel            // the user registers of the push buffer channel
 {
@@ -246,6 +255,7 @@ struct s_channel            // the user registers of the push buffer channel
 	volatile dword put;      // the chip reads as far as this
 	volatile dword get;      // and is here
 };
+CHECK_SIZE(s_channel, 0x48);
 
 struct s_registers          // the graphics chip; the driver reaches the other registers with REGISTER (d3d8_miniport.h)
 {
@@ -259,15 +269,19 @@ struct s_registers          // the graphics chip; the driver reaches the other r
 	byte unknown_400704[0x400b10 - 0x400704];
 	volatile dword mark;                      // NV_PGRAPH_PATT_COLOR0. No pattern is ever used; the fences leave their place here
 };
+CHECK_SIZE(s_registers, 0x400b14);
 
-#define WRITE_BUFFER_FLUSH 0x10000            // is set to empty it, and goes out when that is done
+#define k_write_buffer_flush 0x10000            // is set to empty it, and goes out when that is done
 
 struct s_flip { volatile dword pending; volatile dword retrace; dword address; };     // a picture to be shown at a retrace
+CHECK_SIZE(s_flip, 0xc);
 
 struct s_channel;
 struct s_graphics_object { dword handle; word field_4, engine; dword kind; dword instance; };     // `instance`: address in instance memory / 16
+CHECK_SIZE(s_graphics_object, 0x10);
 
 struct s_list { s_list *next, *previous; };
+CHECK_SIZE(s_list, 0x8);
 
 struct s_event              // a kernel event
 {
@@ -275,10 +289,12 @@ struct s_event              // a kernel event
 	dword signaled;
 	s_list waiting;
 };
+CHECK_SIZE(s_event, 0x10);
 
-#define NO_CHANNEL 2                          // `graphics_channel` between two channels
+#define k_no_channel 2                          // `graphics_channel` between two channels
 
 struct s_clock { dword divider, multiplier, one, shift; };     // rate = crystal * multiplier / (one << shift) / divider
+CHECK_SIZE(s_clock, 0x10);
 
 struct s_miniport           // the driver: what lies below Direct3D
 {
@@ -313,7 +329,7 @@ struct s_miniport           // the driver: what lies below Direct3D
 	dword fifo_contexts;     // address of the states of the channels in the queue
 	dword fifo_contexts_2;   // their second part, never used
 	dword handle_table;
-	dword graphics_channel;  // the current one, or NO_CHANNEL
+	dword graphics_channel;  // the current one, or k_no_channel
 	dword graphics_contexts[2];   // their states: address in instance memory / 16
 	dword context_table;     // the chip's table of them, also / 16
 	dword contexts[2];       // the 3-D object of each channel
@@ -396,24 +412,29 @@ struct s_miniport           // the driver: what lies below Direct3D
 	int set_tile(dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
 	int free_tile(dword index, dword offset);
 };
+CHECK_SIZE(s_miniport, 0x850);
 
 struct s_pixel_shader { dword field_0, field_4; const dword *definition; };      // `definition`: the first 57 render states, then three dwords
+CHECK_SIZE(s_pixel_shader, 0xc);
 
 struct s_tile { dword flags; dword memory; dword size, pitch, depth_start, depth_offset; };
+CHECK_SIZE(s_tile, 0x18);
 
-#define TILE_SECOND_BANK 1                    // depth lies in the other bank than color, so that both can be open
-#define TILE_COMPRESSED 0x80000000            // depth values are compressed ..
-#define TILE_32_BITS 0x4000000                // .. of 32 bits each
-#define TILE_COLOR 0                          // the numbers of the library's own two
-#define TILE_DEPTH 1
+#define k_tile_second_bank 1                    // depth lies in the other bank than color, so that both can be open
+#define k_tile_compressed 0x80000000            // depth values are compressed ..
+#define k_tile_32_bits 0x4000000                // .. of 32 bits each
+#define k_tile_color 0                          // the numbers of the library's own two
+#define k_tile_depth 1
 
 struct s_rectangle { long left, top, right, bottom; };
+CHECK_SIZE(s_rectangle, 0x10);
 struct s_point { long x, y; };
+CHECK_SIZE(s_point, 0x8);
 
 struct s_device
 {
 	push_dword *put;             // next free dword of the push buffer
-	push_dword *limit;           // from here on begin_push asks for a new segment; see PUSH_ROOM
+	push_dword *limit;           // from here on begin_push asks for a new segment; see k_push_room
 	dword flags;                 // DEVICE_ bits
 	dword texture_kinds[4];      // KIND_ bits of the texture that is set
 	dword base_index;            // is added to all indices
@@ -435,7 +456,7 @@ struct s_device
 	dword cached_wraps;
 	s_fence recent[64];          // the last fences, by (number / 2) & 63
 	byte patches[64][20];        // read as g_device_patches
-	s_resource *recording;       // while DEVICE_RECORDING: the resource that gets the commands, in place of the push buffer
+	s_resource *recording;       // while k_device_recording: the resource that gets the commands, in place of the push buffer
 	dword recorded;              // bytes
 	dword field_76c;
 	dword *outside_put;          // the write position in the push buffer meanwhile
@@ -455,7 +476,7 @@ struct s_device
 	dword color_sources;         // see d3d_color_sources
 	struct s_report *reports[64];    // results of visibility tests, 256 in each block
 	volatile dword tool_command; // TOOL_ number: what the tool on another computer wants, and the answer
-	dword tool_state;            // TOOL_FILMS, TOOL_PLAYS
+	dword tool_state;            // k_tool_films, k_tool_plays
 	void *tool_data;             // what the command is about; later the memory for a picture
 	byte unknown_8e0[0x924 - 0x8e0];
 	s_pixel_shader own_shader;   // the one that SetPixelShaderProgram fills in
@@ -548,191 +569,192 @@ struct s_device
 
 	void close();
 };
+CHECK_SIZE(s_device, 0x24a0);
 
 // `flags` of the device
-#define DEVICE_NOISE 1                        // the noise for DXT1 is switched on
-#define DEVICE_AFFINE 2                       // the projection leaves w alone
-#define DEVICE_RECORDING 4
-#define DEVICE_NO_COPIES 0x10                 // the title wants a "pure" device (D3DCREATE_PUREDEVICE): some states are not kept
-#define DEVICE_STAGES_USE_SPECULAR 0x40       // an argument of a texture stage is the specular color, so it must be calculated
-#define DEVICE_STALL_LATER 0x100              // the chip has not been told yet to wait for the old picture to leave the display
-#define DEVICE_OWN_CONSTANTS 0x200            // the title uses all constants: no viewport in them
-#define DEVICE_DRAWING 0x800                  // between begin and end of a primitive: no fence may be written
-#define DEVICE_FENCE_LATER 0x1000             // a segment began meanwhile
-#define DEVICE_STOPPED 0x2000                 // see g_stop_after_kick
-#define DEVICE_SWAPS_BY_COPY 0x4000
-#define DEVICE_SAMPLES 0x8000                 // the target has several samples for a pixel
-#define DEVICE_BUMP_STAGES 0x10000            // a texture stage has a bump operation
+#define k_device_noise 1                        // the noise for DXT1 is switched on
+#define k_device_affine 2                       // the projection leaves w alone
+#define k_device_recording 4
+#define k_device_no_copies 0x10                 // the title wants a "pure" device (D3DCREATE_PUREDEVICE): some states are not kept
+#define k_device_stages_use_specular 0x40       // an argument of a texture stage is the specular color, so it must be calculated
+#define k_device_stall_later 0x100              // the chip has not been told yet to wait for the old picture to leave the display
+#define k_device_own_constants 0x200            // the title uses all constants: no viewport in them
+#define k_device_drawing 0x800                  // between begin and end of a primitive: no fence may be written
+#define k_device_fence_later 0x1000             // a segment began meanwhile
+#define k_device_stopped 0x2000                 // see g_stop_after_kick
+#define k_device_swaps_by_copy 0x4000
+#define k_device_samples 0x8000                 // the target has several samples for a pixel
+#define k_device_bump_stages 0x10000            // a texture stage has a bump operation
 
 // `texture_kinds`: bits of the header, and
-#define KIND_CUBE HEADER_CUBE
-#define KIND_DEPTH 0x40000000                 // a linear depth texture
-#define KIND_NONE 0x80000000                  // no texture
-#define KIND_HEADER_BITS 0x20f4               // the bits of the header that count
-#define KIND_LINEAR_DEPTH_BIT 0x2000          // of the format: on for 0x20 and more
-#define DIMENSIONS_2 0x20                     // HEADER_DIMENSIONS
-#define DIMENSIONS_3 0x30
+#define k_kind_cube k_header_cube
+#define k_kind_depth 0x40000000                 // a linear depth texture
+#define k_kind_none 0x80000000                  // no texture
+#define k_kind_header_bits 0x20f4               // the bits of the header that count
+#define k_kind_linear_depth_bit 0x2000          // of the format: on for 0x20 and more
+#define k_dimensions_2 0x20                     // k_header_dimensions
+#define k_dimensions_3 0x30
 
 // `clip_flags`
-#define CLIP_FIXED_GIVEN 1                    // the title has set the range, it is not calculated
-#define CLIP_PROGRAM_GIVEN 2
+#define k_clip_fixed_given 1                    // the title has set the range, it is not calculated
+#define k_clip_program_given 2
 
 // `matrices`
-#define MATRIX_VIEW 0
-#define MATRIX_PROJECTION 1
-#define MATRIX_TEXTURE 2                      // for four stages
-#define MATRIX_WORLD 6                        // four, for vertex blending
+#define k_matrix_view 0
+#define k_matrix_projection 1
+#define k_matrix_texture 2                      // for four stages
+#define k_matrix_world 6                        // four, for vertex blending
 
 // `mode` of D3DDevice_SetShaderConstantMode
-#define CONSTANTS_FIXED 0                     // 96 constants, the rest belongs to the fixed pipeline
-#define CONSTANTS_ALL 1                       // all 192: the fixed pipeline cannot be used
-#define CONSTANTS_NO_VIEWPORT 0x10
+#define k_constants_fixed 0                     // 96 constants, the rest belongs to the fixed pipeline
+#define k_constants_all 1                       // all 192: the fixed pipeline cannot be used
+#define k_constants_no_viewport 0x10
 
 // `flags` for d3d_set_fence
-#define FENCE_NEW_SEGMENT 1
-#define FENCE_NO_KICK 2
+#define k_fence_new_segment 1
+#define k_fence_no_kick 2
 
 // `flags` for d3d_wait_for_fence; the title's callback gets them too
-#define WAIT_FOR_SWAP 1
-#define WAIT_FOR_ALL 2
-#define WAIT_FOR_SPACE 8                      // the fence stands in the push buffer behind other commands: the chip need not be idle for it
-#define WAIT_FOR_RESOURCE 0x10
-#define WAIT_SPINS 0x80000000                 // told to the callback: it is short, the thread does not sleep
+#define k_wait_for_swap 1
+#define k_wait_for_all 2
+#define k_wait_for_space 8                      // the fence stands in the push buffer behind other commands: the chip need not be idle for it
+#define k_wait_for_resource 0x10
+#define k_wait_spins 0x80000000                 // told to the callback: it is short, the thread does not sleep
 
 // `debug_registers` of the driver: the two that render states change, their registers and bits
-#define DEBUG_DEPTH 5
-#define DEBUG_DEPTH_2 6
-#define REGISTER_DEBUG_DEPTH 0x400094
-#define REGISTER_DEBUG_DEPTH_2 0x400b80
-#define DEBUG_DEPTH_KEEP_UNCOMPRESSED 8
-#define DEBUG_DEPTH_2_ALWAYS_READ 0x100000
-#define DEBUG_DEPTH_2_READ 0x8000000
+#define k_debug_depth 5
+#define k_debug_depth_2 6
+#define k_register_debug_depth 0x400094
+#define k_register_debug_depth_2 0x400b80
+#define k_debug_depth_keep_uncompressed 8
+#define k_debug_depth_2_always_read 0x100000
+#define k_debug_depth_2_read 0x8000000
 
 // `flags` for D3DDevice_Clear
-#define CLEAR_DEPTH 1
-#define CLEAR_STENCIL 2
-#define CLEAR_COLOR 0xf0                      // red, green, blue, alpha: a bit each
+#define k_clear_depth 1
+#define k_clear_stencil 2
+#define k_clear_color 0xf0                      // red, green, blue, alpha: a bit each
 
 // ---- software commands: the low five bits of the value of NO_OPERATION, the argument above. Some have two arguments, which the methods
 // SET_ZSTENCIL_CLEAR_VALUE and SET_COLOR_CLEAR_VALUE leave in the chip's registers
-#define COMMAND_SHOW_PICTURE 1                // interval in the lowest 3 bits, 8 = at once; the rest is the address
-#define SHOW_AT_ONCE 8
-#define COMMAND_SIGNAL_FENCE 5
-#define COMMAND_CALLBACK 6                    // calls a function; arguments: function, its argument
-#define COMMAND_CALLBACK_IDLE 7               // the same, when the chip is idle
-#define COMMAND_NOISE 8                       // the noise for DXT1: 1 = on
-#define COMMAND_WRITE_REGISTER 9              // arguments: register, value
-#define COMMAND_NOTHING 11
-#define COMMAND_PATCH_COUNTED 12              // argument: address of a record for d3d_run_patches
-#define COMMAND_PATCH_OF_DEVICE 13            // argument: number of the record in the device
-#define COMMAND_PATCH 14
+#define k_command_show_picture 1                // interval in the lowest 3 bits, 8 = at once; the rest is the address
+#define k_show_at_once 8
+#define k_command_signal_fence 5
+#define k_command_callback 6                    // calls a function; arguments: function, its argument
+#define k_command_callback_idle 7               // the same, when the chip is idle
+#define k_command_noise 8                       // the noise for DXT1: 1 = on
+#define k_command_write_register 9              // arguments: register, value
+#define k_command_nothing 11
+#define k_command_patch_counted 12              // argument: address of a record for d3d_run_patches
+#define k_command_patch_of_device 13            // argument: number of the record in the device
+#define k_command_patch 14
 #define COMMAND(number, argument) ((argument) << 5 | (number))
 
 // ---- changes that are sent before the next draw: g_changes
 #define CHANGED_TEXTURE(stage) (1 << (stage))
-#define CHANGED_TEXTURES 0xf
-#define CHANGED_STREAM_FORMATS 0x10
-#define CHANGED_STREAMS 0x40
-#define CHANGED_SHADER 0x70                   // both, and 0x20, which nothing here looks at
-#define CHANGED_POINTS 0x100
-#define CHANGED_MATRICES 0x200
-#define CHANGED_TEXTURE_MATRICES 0x400
-#define CHANGED_COMBINERS 0x800
-#define CHANGED_LIGHTING 0x1000
-#define CHANGED_FOG 0x2000
-#define CHANGED_TEXTURE_PROGRAMS 0x4000
-#define CHANGED_LIGHT_COLORS 0x8000           // the material's: the products for all lights
+#define k_changed_textures 0xf
+#define k_changed_stream_formats 0x10
+#define k_changed_streams 0x40
+#define k_changed_shader 0x70                   // both, and 0x20, which nothing here looks at
+#define k_changed_points 0x100
+#define k_changed_matrices 0x200
+#define k_changed_texture_matrices 0x400
+#define k_changed_combiners 0x800
+#define k_changed_lighting 0x1000
+#define k_changed_fog 0x2000
+#define k_changed_texture_programs 0x4000
+#define k_changed_light_colors 0x8000           // the material's: the products for all lights
 #define CHANGED_LIGHT(i) (0x10000 << (i))
-#define CHANGED_LIGHTS 0xff0000
-#define CHANGED_ALL (CHANGED_TEXTURES | CHANGED_SHADER | CHANGED_POINTS | CHANGED_MATRICES | CHANGED_TEXTURE_MATRICES | CHANGED_COMBINERS | \
-	CHANGED_LIGHTING | CHANGED_FOG | CHANGED_TEXTURE_PROGRAMS | CHANGED_LIGHTS)
-#define CHANGED_DIRECT_STREAMS 0x40000000     // not a change: the streams come from the title directly
-#define CHANGED_OWN_MATRICES 0x80000000       // not a change: the title sends its matrices itself
+#define k_changed_lights 0xff0000
+#define CHANGED_ALL (k_changed_textures | k_changed_shader | k_changed_points | k_changed_matrices | k_changed_texture_matrices | k_changed_combiners | \
+	k_changed_lighting | k_changed_fog | k_changed_texture_programs | k_changed_lights)
+#define k_changed_direct_streams 0x40000000     // not a change: the streams come from the title directly
+#define k_changed_own_matrices 0x80000000       // not a change: the title sends its matrices itself
 
 // ---- render states. 0 to 91: one method each (g_render_state_methods). 92 to 135: only kept, and marked in g_changes. From 136 on each has
 // a function. 0 to 56 are the pixel shader's.
 enum
 {
-	RS_FINAL_COMBINER = 8,       // two dwords
-	RS_DEPTH_FUNCTION = 57, RS_ALPHA_FUNCTION, RS_BLEND, RS_ALPHA_TEST, RS_ALPHA_REFERENCE, RS_SOURCE_BLEND, RS_TARGET_BLEND, RS_DEPTH_WRITE,
-	RS_DITHER, RS_SHADE_MODE, RS_COLOR_WRITE, RS_STENCIL_DEPTH_FAIL, RS_STENCIL_PASS, RS_STENCIL_FUNCTION, RS_STENCIL_REFERENCE,
-	RS_STENCIL_MASK, RS_STENCIL_WRITE_MASK, RS_BLEND_OPERATION, RS_BLEND_COLOR, RS_SWATH_WIDTH, RS_OFFSET_SLOPE, RS_OFFSET_UNITS,
-	RS_OFFSET_POINTS, RS_OFFSET_LINES, RS_OFFSET_AREAS, RS_DEPTH_CLIP, RS_STIPPLE,
-	RS_FOG = 92, RS_FOG_MODE, RS_FOG_START, RS_FOG_END, RS_FOG_DENSITY, RS_FOG_BY_RANGE,
-	RS_WRAP_0,                   // for four sets of texture coordinates
-	RS_LIGHTING = 102, RS_SPECULAR, RS_LOCAL_VIEWER, RS_COLOR_VERTEX,
-	RS_BACK_SPECULAR_SOURCE, RS_BACK_DIFFUSE_SOURCE, RS_BACK_AMBIENT_SOURCE, RS_BACK_EMISSIVE_SOURCE,
-	RS_SPECULAR_SOURCE, RS_DIFFUSE_SOURCE, RS_AMBIENT_SOURCE, RS_EMISSIVE_SOURCE,
-	RS_BACK_AMBIENT, RS_AMBIENT, RS_POINT_SIZE, RS_POINT_SIZE_LEAST, RS_POINT_SPRITE, RS_POINT_SCALE,
-	RS_POINT_SCALE_A, RS_POINT_SCALE_B, RS_POINT_SCALE_C, RS_POINT_SIZE_MOST,
-	RS_SWAP_FILTER = 126,        // FILTER_ number for the back buffer at a swap by copy
-	RS_INTERVAL,                 // INTERVAL_ number
-	RS_TEXTURE_PROGRAMS = 136, RS_VERTEX_BLEND, RS_FOG_COLOR, RS_FILL_MODE, RS_BACK_FILL_MODE, RS_TWO_SIDED, RS_NORMALIZE, RS_DEPTH_TEST,
-	RS_STENCIL, RS_STENCIL_FAIL, RS_FRONT_FACE, RS_CULL_MODE, RS_TEXTURE_FACTOR, RS_Z_BIAS, RS_LOGIC_OPERATION, RS_EDGE_ANTIALIAS,
-	RS_ANTIALIAS, RS_MULTISAMPLE_MASK, RS_MULTISAMPLE_MODE, RS_TARGET_MULTISAMPLE_MODE, RS_SHADOW_FUNCTION, RS_LINE_WIDTH, RS_SAMPLE_ALPHA,
-	RS_NOISE, RS_YUV, RS_OCCLUSION_CULL, RS_STENCIL_CULL, RS_DEPTH_ALWAYS_READ, RS_DEPTH_READ, RS_KEEP_UNCOMPRESSED, RS_COUNT
+	_rs_final_combiner = 8,       // two dwords
+	_rs_depth_function = 57, _rs_alpha_function, _rs_blend, _rs_alpha_test, _rs_alpha_reference, _rs_source_blend, _rs_target_blend, _rs_depth_write,
+	_rs_dither, _rs_shade_mode, _rs_color_write, _rs_stencil_depth_fail, _rs_stencil_pass, _rs_stencil_function, _rs_stencil_reference,
+	_rs_stencil_mask, _rs_stencil_write_mask, _rs_blend_operation, _rs_blend_color, _rs_swath_width, _rs_offset_slope, _rs_offset_units,
+	_rs_offset_points, _rs_offset_lines, _rs_offset_areas, _rs_depth_clip, _rs_stipple,
+	_rs_fog = 92, _rs_fog_mode, _rs_fog_start, _rs_fog_end, _rs_fog_density, _rs_fog_by_range,
+	_rs_wrap_0,                   // for four sets of texture coordinates
+	_rs_lighting = 102, _rs_specular, _rs_local_viewer, _rs_color_vertex,
+	_rs_back_specular_source, _rs_back_diffuse_source, _rs_back_ambient_source, _rs_back_emissive_source,
+	_rs_specular_source, _rs_diffuse_source, _rs_ambient_source, _rs_emissive_source,
+	_rs_back_ambient, _rs_ambient, k_rs_point_size, k_rs_point_size_least, _rs_point_sprite, _rs_point_scale,
+	_rs_point_scale_a, _rs_point_scale_b, _rs_point_scale_c, k_rs_point_size_most,
+	_rs_swap_filter = 126,        // FILTER_ number for the back buffer at a swap by copy
+	_rs_interval,                 // INTERVAL_ number
+	_rs_texture_programs = 136, _rs_vertex_blend, _rs_fog_color, _rs_fill_mode, _rs_back_fill_mode, _rs_two_sided, _rs_normalize, _rs_depth_test,
+	_rs_stencil, _rs_stencil_fail, _rs_front_face, _rs_cull_mode, _rs_texture_factor, _rs_z_bias, _rs_logic_operation, _rs_edge_antialias,
+	_rs_antialias, _rs_multisample_mask, _rs_multisample_mode, _rs_target_multisample_mode, _rs_shadow_function, _rs_line_width, _rs_sample_alpha,
+	_rs_noise, _rs_yuv, _rs_occlusion_cull, _rs_stencil_cull, _rs_depth_always_read, _rs_depth_read, _rs_keep_uncompressed, k_rs_count
 };
-#define FIRST_MARKED_STATE 92                 // where the second and the third group begin
-#define FIRST_FUNCTION_STATE 136
-#define PIXEL_SHADER_STATES 57
+#define k_first_marked_state 92                 // where the second and the third group begin
+#define k_first_function_state 136
+#define k_pixel_shader_states 57
 
-#define DEPTH_TEST_BY_W 2                     // RS_DEPTH_TEST
+#define k_depth_test_by_w 2                     // _rs_depth_test
 
 // ---- texture stage states: the numbers 0 to 11 are about the texture, 12 to 20 about the combiners
-enum
+enum e_ts
 {
-	TS_ADDRESS_U, TS_ADDRESS_V, TS_ADDRESS_W, TS_MAGNIFY, TS_MINIFY, TS_MIP_FILTER, TS_DETAIL_BIAS, TS_FIRST_LEVEL, TS_ANISOTROPY,
-	TS_COLOR_KEY_MODE, TS_COLOR_SIGNS, TS_ALPHA_KILL, TS_COLOR_OPERATION, TS_COLOR_ARGUMENT_0, TS_COLOR_ARGUMENT_1, TS_COLOR_ARGUMENT_2,
-	TS_ALPHA_OPERATION, TS_ALPHA_ARGUMENT_0, TS_ALPHA_ARGUMENT_1, TS_ALPHA_ARGUMENT_2, TS_RESULT, TS_TRANSFORM, TS_BUMP_MATRIX,
-	TS_BUMP_SCALE = 26, TS_BUMP_OFFSET, TS_COORDINATES, TS_BORDER_COLOR, TS_COLOR_KEY, TS_COUNT = 32
+	_ts_address_u, _ts_address_v, _ts_address_w, _ts_magnify, _ts_minify, _ts_mip_filter, _ts_detail_bias, _ts_first_level, _ts_anisotropy,
+	_ts_color_key_mode, _ts_color_signs, _ts_alpha_kill, _ts_color_operation, _ts_color_argument_0, _ts_color_argument_1, _ts_color_argument_2,
+	_ts_alpha_operation, _ts_alpha_argument_0, _ts_alpha_argument_1, _ts_alpha_argument_2, _ts_result, _ts_transform, _ts_bump_matrix,
+	_ts_bump_scale = 26, _ts_bump_offset, _ts_coordinates, _ts_border_color, _ts_color_key, k_ts_count = 32
 };
 
-// TS_MAGNIFY, TS_MINIFY, TS_MIP_FILTER: the public D3DTEXF_ numbers but 4
-#define FILTER_POINT 1
-#define FILTER_LINEAR 2
-#define FILTER_ANISOTROPIC 3
-#define FILTER_QUINCUNX 4                     // five samples; this and the next only to make a picture smaller
-#define FILTER_GAUSSIAN 5
+// _ts_magnify, _ts_minify, _ts_mip_filter: the public D3DTEXF_ numbers but 4
+#define k_filter_point 1
+#define k_filter_linear 2
+#define k_filter_anisotropic 3
+#define k_filter_quincunx 4                     // five samples; this and the next only to make a picture smaller
+#define k_filter_gaussian 5
 
-// TS_COORDINATES: a set of the vertex in the low half, or generated ones (the public D3DTSS_TCI_ numbers and one more)
-#define COORDINATES_FROM_NORMAL 0x10000
-#define COORDINATES_FROM_POSITION 0x20000
-#define COORDINATES_FROM_REFLECTION 0x30000
-#define COORDINATES_FROM_OBJECT 0x40000
+// _ts_coordinates: a set of the vertex in the low half, or generated ones (the public D3DTSS_TCI_ numbers and one more)
+#define k_coordinates_from_normal 0x10000
+#define k_coordinates_from_position 0x20000
+#define k_coordinates_from_reflection 0x30000
+#define k_coordinates_from_object 0x40000
 
-// TS_TRANSFORM
-#define TRANSFORM_PROJECTED 0x100             // divide by the last coordinate; the count stands in the low byte
+// _ts_transform
+#define k_transform_projected 0x100             // divide by the last coordinate; the count stands in the low byte
 
 // operations (the public D3DTOP_ meanings, with other numbers from 12 on)
-enum { OP_DISABLE = 1, OP_ARGUMENT_1, OP_ARGUMENT_2, OP_MODULATE, OP_MODULATE_2X, OP_MODULATE_4X, OP_ADD, OP_ADD_SIGNED, OP_ADD_SIGNED_2X,
-	OP_SUBTRACT, OP_ADD_SMOOTH, OP_BLEND_DIFFUSE_ALPHA, OP_BLEND_CURRENT_ALPHA, OP_BLEND_TEXTURE_ALPHA, OP_BLEND_FACTOR_ALPHA,
-	OP_BLEND_TEXTURE_ALPHA_PREMULTIPLIED, OP_PREMODULATE, OP_MODULATE_ALPHA_ADD_COLOR, OP_MODULATE_COLOR_ADD_ALPHA,
-	OP_MODULATE_INVERSE_ALPHA_ADD_COLOR, OP_MODULATE_INVERSE_COLOR_ADD_ALPHA, OP_DOT_PRODUCT, OP_MULTIPLY_ADD, OP_INTERPOLATE, OP_BUMP,
-	OP_BUMP_LUMINANCE };
+enum e_op { _op_disable = 1, _op_argument_1, _op_argument_2, _op_modulate, _op_modulate_2x, _op_modulate_4x, _op_add, _op_add_signed, _op_add_signed_2x,
+	_op_subtract, _op_add_smooth, _op_blend_diffuse_alpha, _op_blend_current_alpha, _op_blend_texture_alpha, _op_blend_factor_alpha,
+	_op_blend_texture_alpha_premultiplied, _op_premodulate, _op_modulate_alpha_add_color, _op_modulate_color_add_alpha,
+	_op_modulate_inverse_alpha_add_color, _op_modulate_inverse_color_add_alpha, _op_dot_product, _op_multiply_add, _op_interpolate, _op_bump,
+	_op_bump_luminance };
 
 // arguments (the public D3DTA_ numbers)
-enum { ARGUMENT_DIFFUSE, ARGUMENT_CURRENT, ARGUMENT_TEXTURE, ARGUMENT_FACTOR, ARGUMENT_SPECULAR, ARGUMENT_TEMPORARY };
-#define ARGUMENT_KIND 0xf
-#define ARGUMENT_COMPLEMENT 0x10
-#define ARGUMENT_ALPHA 0x20                   // its alpha in all components
+enum e_argument { _argument_diffuse, _argument_current, _argument_texture, _argument_factor, _argument_specular, _argument_temporary };
+#define k_argument_kind 0xf
+#define k_argument_complement 0x10
+#define k_argument_alpha 0x20                   // its alpha in all components
 
 // programs of a texture stage in the chip
-#define PROGRAM_NONE 0
-#define PROGRAM_2D 1
-#define PROGRAM_3D 2                          // also for depth textures, whose third coordinate is what they are compared with
-#define PROGRAM_CUBE 3
-#define PROGRAM_PASS_THROUGH 4
-#define PROGRAM_CLIP_PLANE 5
-#define PROGRAM_BUMP 6
-#define PROGRAM_BUMP_LUMINANCE 7
-#define PROGRAM_DOT_DEPTH 10
-#define PROGRAM_DOT_3D 13
-#define PROGRAM_DOT_CUBE 14
-#define PROGRAM_DOT_PRODUCT 17
+#define k_program_none 0
+#define k_program_2d 1
+#define k_program_3d 2                          // also for depth textures, whose third coordinate is what they are compared with
+#define k_program_cube 3
+#define k_program_pass_through 4
+#define k_program_clip_plane 5
+#define k_program_bump 6
+#define k_program_bump_luminance 7
+#define k_program_dot_depth 10
+#define k_program_dot_3d 13
+#define k_program_dot_cube 14
+#define k_program_dot_product 17
 
 // the elements of a vertex, by their number in the chip
-enum { ELEMENT_POSITION, ELEMENT_WEIGHTS, ELEMENT_NORMAL, ELEMENT_DIFFUSE, ELEMENT_SPECULAR, ELEMENT_FOG, ELEMENT_POINT_SIZE,
-	ELEMENT_BACK_DIFFUSE, ELEMENT_BACK_SPECULAR, ELEMENT_COORDINATES };      // four sets of coordinates
+enum e_element { _element_position, _element_weights, _element_normal, _element_diffuse, _element_specular, _element_fog, k_element_point_size,
+	_element_back_diffuse, _element_back_specular, _element_coordinates };      // four sets of coordinates
 
 // where the title has red the chip wants blue
 #define EXCHANGE_RED_BLUE(color) (((color) & 0xff00ff00) | ((color) & 0xff) << 16 | ((color) >> 16) & 0xff)
@@ -741,19 +763,19 @@ enum { ELEMENT_POSITION, ELEMENT_WEIGHTS, ELEMENT_NORMAL, ELEMENT_DIFFUSE, ELEME
 #define METHOD(count, method) ((count) << 18 | (method))      // the values go to `method` and the methods behind it
 #define METHOD_ON(subchannel, count, method) ((count) << 18 | (subchannel) << 13 | (method))      // for another object than the 3-D one
 #define REPEATED(method) (0x40000000 | (method))              // all values go to the same method
-#define JUMP(address) (((dword)(address) & PHYSICAL_BITS) + 1)     // the chip reads on at another address
+#define JUMP(address) (((dword)(address) & k_physical_bits) + 1)     // the chip reads on at another address
 
-#define PUSH_ROOM 128                         // dwords that a function may write after one begin_push. `limit` lies so much and one dword (for a
+#define k_push_room 128                         // dwords that a function may write after one begin_push. `limit` lies so much and one dword (for a
                                               // jump) before the end of the segment
 
 // what is bound to the subchannels of the push buffer
-#define SUBCHANNEL_3D 0
-#define SUBCHANNEL_MEMORY_COPY 1
-#define SUBCHANNEL_BLIT 2
-#define SUBCHANNEL_SURFACES 3                 // from where to where a blit goes
-#define SUBCHANNEL_PATTERN 5
+#define k_subchannel_3d 0
+#define k_subchannel_memory_copy 1
+#define k_subchannel_blit 2
+#define k_subchannel_surfaces 3                 // from where to where a blit goes
+#define k_subchannel_pattern 5
 
-#define SET_OBJECT 0                          // which object the subchannel means from now on; for all kinds of objects
+#define k_set_object 0                          // which object the subchannel means from now on; for all kinds of objects
 #define NV097_NO_OPERATION 0x100
 #define NV097_WAIT_FOR_IDLE 0x110
 #define NV097_SET_FLIP_READ 0x120
@@ -889,7 +911,7 @@ enum { ELEMENT_POSITION, ELEMENT_WEIGHTS, ELEMENT_NORMAL, ELEMENT_DIFFUSE, ELEME
 #define NV097_SET_CONTROL0_Z_PERSPECTIVE 0x10000              // depth by w
 #define NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE 0x100000
 #define NV097_SET_CONTROL0_CRYCB_TO_RGB 0x10000000
-#define GET_REPORT_PIXEL_COUNT 0x1000000                      // the method behind NV097_SET_ZPASS_PIXEL_COUNT_ENABLE: write a report
+#define k_get_report_pixel_count 0x1000000                      // the method behind NV097_SET_ZPASS_PIXEL_COUNT_ENABLE: write a report
 #define NV097_SET_FOG_MODE_V_LINEAR 0x2601
 #define NV097_SET_FOG_MODE_V_EXP 0x800
 #define NV097_SET_FOG_MODE_V_EXP2 0x801
@@ -911,13 +933,13 @@ enum { ELEMENT_POSITION, ELEMENT_WEIGHTS, ELEMENT_NORMAL, ELEMENT_DIFFUSE, ELEME
 #define NV097_SET_TEXGEN_OBJECT_LINEAR 0x2401
 #define NV097_SET_TEXGEN_NORMAL_MAP 0x8511
 #define NV097_SET_TEXGEN_REFLECTION_MAP 0x8512
-#define OCCLUDE_BY_DEPTH 1                                    // NV097_SET_OCCLUDE_ZSTENCIL_EN
-#define OCCLUDE_BY_STENCIL 2
-#define EXECUTE_FIXED 4                                       // NV097_SET_TRANSFORM_EXECUTION_MODE: the fixed pipeline ..
-#define EXECUTE_PROGRAM 6                                     // .. or a program
+#define k_occlude_by_depth 1                                    // NV097_SET_OCCLUDE_ZSTENCIL_EN
+#define k_occlude_by_stencil 2
+#define k_execute_fixed 4                                       // NV097_SET_TRANSFORM_EXECUTION_MODE: the fixed pipeline ..
+#define k_execute_program 6                                     // .. or a program
 #define NV097_SET_ANTI_ALIASING_CONTROL_ENABLE 1              // the use of alpha in the next three bits, the mask in the high half
 
-#define OTHER_STAGE_INPUT_BEFORE 0x210000                     // NV097_SET_SHADER_OTHER_STAGE_INPUT: stage 2 may use stage 1, stage 3 stage 2
+#define k_other_stage_input_before 0x210000                     // NV097_SET_SHADER_OTHER_STAGE_INPUT: stage 2 may use stage 1, stage 3 stage 2
 
 // the 2-D objects
 #define NV039_SET_CONTEXT_DMA_NOTIFIES 0x180
@@ -934,31 +956,31 @@ enum { ELEMENT_POSITION, ELEMENT_WEIGHTS, ELEMENT_NORMAL, ELEMENT_DIFFUSE, ELEME
 #define NV09F_CONTROL_POINT_IN 0x300
 
 // ---- options of the kernel's AvSendTVEncoderOption, known by what they do here
-#define ENCODER_SETTINGS 6                    // asks for cable, region and allowed modes, as MODE_ bits
-#define ENCODER_BLANK 9                       // 1 = the screen stays black
-#define ENCODER_FLICKER_FILTER 0xb
-#define ENCODER_SOFT_FILTER 0xe
-#define ENCODER_FIELD 0xf                     // asks which half picture is shown
+#define k_encoder_settings 6                    // asks for cable, region and allowed modes, as MODE_ bits
+#define k_encoder_blank 9                       // 1 = the screen stays black
+#define k_encoder_flicker_filter 0xb
+#define k_encoder_soft_filter 0xe
+#define k_encoder_field 0xf                     // asks which half picture is shown
 
 // `mode_flags` of the driver, and the modes in g_video_modes: the kernel's description of a mode
-#define MODE_CABLE 0xff                       // AV_PACK_ number
-#define MODE_REGION 0xff00
-#define MODE_WIDE 0x10000
-#define MODE_HIGH_DEFINITION 0xe0000          // 0x20000: 1280 x 720, 0x40000: 1920 x 1080, 0x80000: 480 lines, progressive
-#define MODE_ALWAYS_WIDE 0x60000              // the first two
-#define MODE_INTERLACED 0x200000
-#define MODE_60_HERTZ 0x400000
-#define MODE_50_HERTZ 0x800000
-#define MODE_FIELDS 0x1000000                 // the title draws half pictures
-#define MODE_PIXEL_CLOCK 0x2000000            // 640 pixels a line with a pixel clock of their own, see s_miniport::set_pixel_clock
+#define k_mode_cable 0xff                       // AV_PACK_ number
+#define k_mode_region 0xff00
+#define k_mode_wide 0x10000
+#define k_mode_high_definition 0xe0000          // 0x20000: 1280 x 720, 0x40000: 1920 x 1080, 0x80000: 480 lines, progressive
+#define k_mode_always_wide 0x60000              // the first two
+#define k_mode_interlaced 0x200000
+#define k_mode_60_hertz 0x400000
+#define k_mode_50_hertz 0x800000
+#define k_mode_fields 0x1000000                 // the title draws half pictures
+#define k_mode_pixel_clock 0x2000000            // 640 pixels a line with a pixel clock of their own, see s_miniport::set_pixel_clock
 
 // what NV097_SET_BEGIN_END begins; 0 ends it
-#define DRAW_TRIANGLES 5
+#define k_draw_triangles 5
 
 // names under which the chip knows the objects
-enum { OBJECT_NOTIFIER = 2, OBJECT_MEMORY, OBJECT_MEMORY_WRITE, OBJECT_MEMORY_READ, OBJECT_PUSH_BUFFER, OBJECT_COPY_NOTIFIER, OBJECT_FENCE,
-	OBJECT_COLOR, OBJECT_DEPTH, OBJECT_COPY_TARGET, OBJECT_REPORTS, OBJECT_3D, OBJECT_MEMORY_COPY, OBJECT_BLIT = 16, OBJECT_SURFACES,
-	OBJECT_PATTERN, OBJECT_COLOR_KEY, OBJECT_OPERATION, OBJECT_BLEND, OBJECT_BLEND_4, OBJECT_CLIP = 24, OBJECT_NULL };
+enum e_object { _object_notifier = 2, _object_memory, _object_memory_write, _object_memory_read, _object_push_buffer, _object_copy_notifier, _object_fence,
+	_object_color, _object_depth, _object_copy_target, _object_reports, _object_3d, _object_memory_copy, _object_blit = 16, _object_surfaces,
+	_object_pattern, _object_color_key, _object_operation, _object_blend, _object_blend_4, _object_clip = 24, _object_null };
 
 // ---- the globals that the title uses as well. They stay data_ with their address, because the title's link gives them its own names
 // (tools/gamelink.py); in the sources they have these
@@ -975,8 +997,8 @@ extern "C" s_device *g_current_device;
 extern "C" dword g_segment_size;
 extern dword g_push_buffer_size;                        // bytes
 extern "C" dword g_changes;
-extern "C" dword g_stage_states[4][TS_COUNT];
-extern dword g_texture_coordinate_indices[4][32];       // TS_COORDINATES of each stage, seen as an array of its own
+extern "C" dword g_stage_states[4][k_ts_count];
+extern dword g_texture_coordinate_indices[4][32];       // _ts_coordinates of each stage, seen as an array of its own
 extern dword g_device_created;                          // 1 = there is a device
 extern const byte g_format_properties[];     // PROPERTY_ bits, by FORMAT_ number
 extern const dword g_detail_biases[];                   // floats: `detail_bias` of the device for each multisampling
@@ -1170,36 +1192,36 @@ extern const s_viewport g_whole_viewport;
 // the texture of a surface, or null
 __forceinline s_resource *parent_of(const s_resource *resource)
 {
-	return (resource->common & RESOURCE_TYPE) == TYPE_SURFACE ? ((const s_surface *)resource)->parent : 0;
+	return (resource->common & k_resource_type) == k_type_surface ? ((const s_surface *)resource)->parent : 0;
 }
 
 // one more reference of the title; the first one of a surface holds its texture too. Returns their number
 __forceinline dword add_reference(s_resource *resource)
 {
-	if (!(resource->common & RESOURCE_REFERENCES))
+	if (!(resource->common & k_resource_references))
 	{
 		s_resource *parent = parent_of(resource);
 		if (parent != 0)
 			d3d_add_reference(parent);
 	}
-	return ++resource->common & RESOURCE_REFERENCES;
+	return ++resource->common & k_resource_references;
 }
 
 // the opposite; destroys the resource if the device does not use it either
 __forceinline dword release_reference(s_resource *resource)
 {
-	if ((resource->common & RESOURCE_REFERENCES) == 1)
+	if ((resource->common & k_resource_references) == 1)
 	{
 		s_resource *parent = parent_of(resource);
 		if (parent != 0)
 			D3DResource_Release(parent);
-		if (!(resource->common & RESOURCE_USES))
+		if (!(resource->common & k_resource_uses))
 		{
 			d3d_destroy_resource(resource);
 			return 0;
 		}
 	}
-	return --resource->common & RESOURCE_REFERENCES;
+	return --resource->common & k_resource_references;
 }
 
 extern "C" void *__stdcall XMemAllocDefault(dword size, dword attributes);
@@ -1220,22 +1242,22 @@ __forceinline void forget_tile(dword index)
 	memset(&device->tiles[index], 0, sizeof(s_tile));
 }
 
-// the device's own references, RESOURCE_USES
+// the device's own references, k_resource_uses
 __forceinline void add_internal_reference(s_resource *resource)
 {
-	if (!(resource->common & RESOURCE_USES))
+	if (!(resource->common & k_resource_uses))
 	{
 		s_resource *parent = parent_of(resource);
 		if (parent != 0)
-			parent->common += RESOURCE_USE;
+			parent->common += k_resource_use;
 	}
-	resource->common += RESOURCE_USE;
+	resource->common += k_resource_use;
 }
 
 __forceinline void release_internal_reference(s_resource *resource)
 {
-	resource->common -= RESOURCE_USE;
-	if (!(resource->common & RESOURCE_HELD))
+	resource->common -= k_resource_use;
+	if (!(resource->common & k_resource_held))
 		d3d_destroy_resource(resource);
 }
 
@@ -1248,7 +1270,7 @@ __forceinline void touch(s_device *device, s_surface *surface)
 	resource->lock = device->time;
 }
 
-// room for PUSH_ROOM dwords; returns the next free place. The caller writes there and then moves `put`
+// room for k_push_room dwords; returns the next free place. The caller writes there and then moves `put`
 __forceinline push_dword *begin_push(s_device *device)
 {
 	push_dword *put = device->put;
@@ -1262,11 +1284,11 @@ __forceinline push_dword *reserve_push(dword count)
 {
 	s_device *device = g_current_device;
 	push_dword *push = device->put;
-	if (push + count < device->limit + PUSH_ROOM)
+	if (push + count < device->limit + k_push_room)
 		return push;
 	dword size = g_segment_size;
 	dword wanted = g_segment_size >> 1;
-	dword bytes = count * 4 + (PUSH_ROOM + 1) * 4;
+	dword bytes = count * 4 + (k_push_room + 1) * 4;
 	if (bytes > wanted)
 		wanted = bytes;
 	if (bytes > size)
@@ -1274,25 +1296,25 @@ __forceinline push_dword *reserve_push(dword count)
 	return d3d_make_space(wanted, size);
 }
 
-extern void (__stdcall *const g_render_state_functions[])(dword);      // of the render states from FIRST_FUNCTION_STATE on
-extern const dword g_changes_of_render_states[];     // CHANGED_ bits of the states from FIRST_MARKED_STATE on
+extern void (__stdcall *const g_render_state_functions[])(dword);      // of the render states from k_first_function_state on
+extern const dword g_changes_of_render_states[];     // CHANGED_ bits of the states from k_first_marked_state on
 extern const dword g_render_state_methods[];     // the method of each state before that
 
 // sets any render state: sends it, marks it, or calls its function
 __forceinline void set_render_state(int state, dword value)
 {
-	if (state < FIRST_MARKED_STATE)
+	if (state < k_first_marked_state)
 	{
 		D3DDevice_SetRenderState_Simple(g_render_state_methods[state], value);
 		g_render_states[state] = value;
 	}
-	else if (state < FIRST_FUNCTION_STATE)
+	else if (state < k_first_function_state)
 	{
-		g_changes |= g_changes_of_render_states[state - FIRST_MARKED_STATE];
+		g_changes |= g_changes_of_render_states[state - k_first_marked_state];
 		g_render_states[state] = value;
 	}
 	else
-		g_render_state_functions[state - FIRST_FUNCTION_STATE](value);
+		g_render_state_functions[state - k_first_function_state](value);
 }
 
 // a method with two floats; returns the next free place

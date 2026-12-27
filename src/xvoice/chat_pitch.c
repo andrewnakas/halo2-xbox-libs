@@ -3,21 +3,21 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-#define PEAK_LEVELS 102                // values of the spectrum that are looked at, up to 1600 Hz
+#define k_peak_levels 102                // values of the spectrum that are looked at, up to 1600 Hz
 
 // The table of the 89 pitches that are tried, and their number.
 // @retail 0x349010
 void pitch_get_table(const float **table, int *count)
 {
 	*table = g_pitches;
-	*count = PITCH_COUNT;
+	*count = k_pitch_count;
 }
 
 // Makes the state of pitch_find. 1 without memory.
 // @retail 0x349030
 short pitch_finder_create(s_pitch_finder **state)
 {
-	*state = chat_codec_allocate(sizeof(s_pitch_finder), CHAT_MEMORY_PITCH);
+	*state = chat_codec_allocate(sizeof(s_pitch_finder), k_chat_memory_pitch);
 	if (*state == 0)
 		return 1;
 	(*state)->pitch = 100.0f;
@@ -30,7 +30,7 @@ short pitch_finder_create(s_pitch_finder **state)
 short pitch_finder_free(s_pitch_finder **state)
 {
 	if (*state != 0)
-		chat_codec_free(*state, CHAT_MEMORY_PITCH);
+		chat_codec_free(*state, k_chat_memory_pitch);
 	return 0;
 }
 
@@ -62,7 +62,7 @@ static int spectrum_find_bandwidth(const float *values, int count)
 // @retail 0x349170
 float pitch_find(const float *spectrum, s_pitch_finder *state)
 {
-	float magnitudes[PEAK_LEVELS];
+	float magnitudes[k_peak_levels];
 	int peaks[51];
 	float values[3];
 	float pitches[3];
@@ -70,8 +70,8 @@ float pitch_find(const float *spectrum, s_pitch_finder *state)
 	float scale;
 	int i, count, peak_count, last, chosen, band, best;
 
-	spectrum_energies_of_pairs(spectrum, PEAK_LEVELS, magnitudes);
-	ippsMinIndx_32f(magnitudes, PEAK_LEVELS, &scale, &i);
+	spectrum_energies_of_pairs(spectrum, k_peak_levels, magnitudes);
+	ippsMinIndx_32f(magnitudes, k_peak_levels, &scale, &i);
 	count = spectrum_find_bandwidth(magnitudes, 96);
 	peaks_select(magnitudes, count, peaks, &peak_count, scale);
 	if (scale > 0.0f)

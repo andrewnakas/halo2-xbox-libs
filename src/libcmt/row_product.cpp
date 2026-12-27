@@ -1,7 +1,9 @@
 // The sum of the products of two rows of numbers, for the speech codec of src/xvoice. It stands here because the table of
 // functions (config/functions.csv) counts it among those of the C library, under the name of another function that has the same code.
 // @flags /O1
+#include "layout_checks.h"
 struct s_row { const float *values; int count; };
+CHECK_SIZE(s_row, 0x8);
 
 extern "C" float __cdecl float_dot_product(const float *, s_row);          // src/xvoice
 

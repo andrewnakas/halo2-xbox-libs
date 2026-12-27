@@ -3,12 +3,14 @@
 // who is next. The answers come to probe_results.cpp; the other side is in probe_listener.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 struct s_server_message           // 0x18 bytes: the server passes on what follows
 {
 	s_attribute header;           // k_message_pass_on
 	byte online_id[k_online_id_size];    // 0x4: to this console
 };
+CHECK_SIZE(s_server_message, 0x18);
 
 struct s_channel_message          // 0x10 bytes: a probe through a channel; a large one has k_large_probe_extra zeros behind it
 {
@@ -18,6 +20,7 @@ struct s_channel_message          // 0x10 bytes: a probe through a channel; a la
 	byte probe;                   // 0xe
 	byte flags;                   // 0xf
 };
+CHECK_SIZE(s_channel_message, 0x10);
 
 #define LIST_EMPTY(head) ((head)->Flink == (head))
 

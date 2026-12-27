@@ -4,9 +4,9 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define LENGTH_OPEN  0x80                     // stands for the length with the CER rules: two zeros end the structure
+#define k_length_open  0x80                     // stands for the length with the CER rules: two zeros end the structure
 
-#define PART_SIZE  1000                       // a longer string is written in parts
+#define k_part_size  1000                       // a longer string is written in parts
 
 extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigned_limits[4];   // first values that need one byte more: tags, lengths, numbers
 
@@ -14,7 +14,7 @@ extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigne
 // @retail 0x3cb7fb
 long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 {
-	dword kind = (tag >> 24) & (TAG_BYTE_CLASS | TAG_BYTE_CONSTRUCTED);
+	dword kind = (tag >> 24) & (k_tag_byte_class | k_tag_byte_constructed);
 	dword number = tag & 0x1fffffff;
 	dword bytes = asn1_count_bytes(number, g_asn1_tag_limits, 5);
 	if (asn1_encoder_reserve(encoder, bytes))
@@ -26,7 +26,7 @@ long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 		}
 		else
 		{
-			*encoder->at = (byte)(kind | TAG_BYTE_LONG);
+			*encoder->at = (byte)(kind | k_tag_byte_long);
 			encoder->at++;
 			switch (bytes)
 			{
@@ -117,16 +117,16 @@ long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 // @retail 0x3cbb3d
 long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
 {
-	if (asn1_write_tag(encoder, tag | TAG_CONSTRUCTED) && asn1_encoder_reserve(encoder, 1))
+	if (asn1_write_tag(encoder, tag | k_tag_constructed) && asn1_encoder_reserve(encoder, 1))
 	{
-		if (encoder->rules != RULES_CER)
+		if (encoder->rules != k_rules_cer)
 		{
 			*mark = encoder->at - encoder->buffer;
 			encoder->at++;
 		}
 		else
 		{
-			*encoder->at = LENGTH_OPEN;
+			*encoder->at = k_length_open;
 			encoder->at++;
 			*mark = 0;
 		}
@@ -140,7 +140,7 @@ long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
 // @retail 0x3cbb94
 long __stdcall asn1_end_structure(s_encoder *encoder, dword mark)
 {
-	if (encoder->rules != RULES_CER)
+	if (encoder->rules != k_rules_cer)
 	{
 		byte *start = encoder->buffer + mark;
 		dword length = encoder->at - start - 1;
@@ -185,7 +185,7 @@ long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, con
 // @retail 0x3cbdf9
 long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
 {
-	if (length <= PART_SIZE)
+	if (length <= k_part_size)
 	{
 		if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
 		{
@@ -201,8 +201,8 @@ long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length
 		{
 			while (length != 0)
 			{
-				dword part = length > PART_SIZE ? PART_SIZE : length;
-				if (!asn1_write_tag(encoder, TAG_OCTET_STRING))
+				dword part = length > k_part_size ? k_part_size : length;
+				if (!asn1_write_tag(encoder, k_tag_octet_string))
 					return 0;
 				if (!asn1_write_length(encoder, part))
 					return 0;

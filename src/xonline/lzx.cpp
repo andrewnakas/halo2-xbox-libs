@@ -12,27 +12,27 @@
 #include "xonline_lib.h"
 
 // s_unpacker.block_type: the three kinds of LZX
-#define BLOCK_VERBATIM 1
-#define BLOCK_ALIGNED 2                  // with a code for the low bits of the distance
-#define BLOCK_UNCOMPRESSED 3
-#define X86_CALL 0xe8
-#define CALL_TAIL 6                      // in the last bytes of a block no calls are looked for
-#define TRANSLATED_FRAMES 0x8000         // after these many blocks calls stay as they are
+#define k_block_verbatim 1
+#define k_block_aligned 2                  // with a code for the low bits of the distance
+#define k_block_uncompressed 3
+#define k_x86_call 0xe8
+#define k_call_tail 6                      // in the last bytes of a block no calls are looked for
+#define k_translated_frames 0x8000         // after these many blocks calls stay as they are
 
-#define MAIN_TABLE_BITS 10
-#define LENGTH_TABLE_BITS 8              // also of the code in which the code lengths are written
-#define LOW_TABLE_BITS 7
+#define k_main_table_bits 10
+#define k_length_table_bits 8              // also of the code in which the code lengths are written
+#define k_low_table_bits 7
 #define TABLE_INDEX(bits, table_bits) ((bits) >> (32 - (table_bits)))
 #define FIRST_TREE_BIT(table_bits) (1u << (31 - (table_bits)))   // the bit behind those that the table takes
 
-#define SHORTEST_MATCH 2
-#define LONG_MATCH 0x101                 // the longest length that a symbol can give
+#define k_shortest_match 2
+#define k_long_match 0x101                 // the longest length that a symbol can give
 
 // The code of the code lengths: symbols up to 16 are differences, the others are runs
-#define LENGTH_CODE_SYMBOLS 20
-#define RUN_OF_ZEROS 17                  // 4 to 19 lengths of 0
-#define LONG_RUN_OF_ZEROS 18             // 20 to 51
-#define RUN_OF_SAME 19                   // 4 or 5 times the length that follows
+#define k_length_code_symbols 20
+#define k_run_of_zeros 17                  // 4 to 19 lengths of 0
+#define k_long_run_of_zeros 18             // 20 to 51
+#define k_run_of_same 19                   // 4 or 5 times the length that follows
 
 // The bit buffer of the inner loop: the next bit is on top, and `count` + 16 bits are valid; at least 16 before each code.
 #define FILL_BITS() \
@@ -74,19 +74,19 @@ void __stdcall lzx_reset_translation(s_unpacker *unpacker)
 // @retail 0x3cc057
 void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 {
-	if (size <= CALL_TAIL)
+	if (size <= k_call_tail)
 	{
 		unpacker->translated_position += size;
 		return;
 	}
-	byte saved[CALL_TAIL];
+	byte saved[k_call_tail];
 	byte *end = data + size;
-	memcpy(saved, end - CALL_TAIL, CALL_TAIL);
-	memset(end - CALL_TAIL, X86_CALL, CALL_TAIL);       // stops the search
-	dword stop = unpacker->translated_position + size - CALL_TAIL;
+	memcpy(saved, end - k_call_tail, k_call_tail);
+	memset(end - k_call_tail, k_x86_call, k_call_tail);       // stops the search
+	dword stop = unpacker->translated_position + size - k_call_tail;
 	for (;;)
 	{
-		while (*data++ != X86_CALL)
+		while (*data++ != k_x86_call)
 			unpacker->translated_position++;
 		dword position = unpacker->translated_position;
 		if (position >= stop)
@@ -99,8 +99,8 @@ void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 		data += 4;
 		unpacker->translated_position += 5;
 	}
-	unpacker->translated_position = stop + CALL_TAIL;
-	memcpy((byte *)((dword)end - CALL_TAIL), saved, CALL_TAIL);
+	unpacker->translated_position = stop + k_call_tail;
+	memcpy((byte *)((dword)end - k_call_tail), saved, k_call_tail);
 }
 
 // Unpacks so many bytes, with the heads of the blocks that begin there, and hands them out. Returns how many, or -1 for bad data. As in the
@@ -111,7 +111,7 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 	long total = 0;
 	while (size > 0)
 	{
-		if (unpacker->state == UNPACK_BLOCK_STARTS)
+		if (unpacker->state == k_unpack_block_starts)
 		{
 			if (unpacker->first_block)
 			{
@@ -125,7 +125,7 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 				else
 					unpacker->translated_size = 0;
 			}
-			if (unpacker->block_type == BLOCK_UNCOMPRESSED)
+			if (unpacker->block_type == k_block_uncompressed)
 			{
 				if ((unpacker->block_size & 1) && unpacker->input < unpacker->input_end)
 					unpacker->input++;             // the input goes on at an even place
@@ -137,22 +137,22 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 			dword middle = lzx_take_bits(unpacker, 8);
 			dword low = lzx_take_bits(unpacker, 8);
 			unpacker->block_left = unpacker->block_size = (((high << 8) + middle) << 8) + low;
-			if (unpacker->block_type == BLOCK_ALIGNED)
+			if (unpacker->block_type == k_block_aligned)
 				lzx_read_low_code(unpacker);
-			if (unpacker->block_type == BLOCK_VERBATIM || unpacker->block_type == BLOCK_ALIGNED)
+			if (unpacker->block_type == k_block_verbatim || unpacker->block_type == k_block_aligned)
 			{
-				memcpy(unpacker->old_main_lengths, unpacker->main_lengths, unpacker->slots * 8 + LITERALS);
+				memcpy(unpacker->old_main_lengths, unpacker->main_lengths, unpacker->slots * 8 + k_literals);
 				memcpy(unpacker->old_length_lengths, unpacker->length_lengths, sizeof(unpacker->length_lengths));
 				lzx_read_codes(unpacker);
 			}
-			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
+			else if (unpacker->block_type == k_block_uncompressed)
 			{
 				if (!lzx_read_distances(unpacker))
 					return -1;
 			}
 			else
 				return -1;
-			unpacker->state = UNPACK_IN_BLOCK;
+			unpacker->state = k_unpack_in_block;
 		}
 		while (unpacker->block_left > 0 && size > 0)
 		{
@@ -161,11 +161,11 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 			if (part == 0)
 				return -1;
 			dword position = unpacker->window_position;
-			if (unpacker->block_type == BLOCK_ALIGNED)
+			if (unpacker->block_type == k_block_aligned)
 				error = lzx_decode(unpacker, position, part, 1);
-			else if (unpacker->block_type == BLOCK_VERBATIM)
+			else if (unpacker->block_type == k_block_verbatim)
 				error = lzx_decode(unpacker, position, part, 0);
-			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
+			else if (unpacker->block_type == k_block_uncompressed)
 				error = lzx_copy_plain(unpacker, position, part);
 			else
 				error = -1;
@@ -176,7 +176,7 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 			total += part;
 		}
 		if (unpacker->block_left == 0)
-			unpacker->state = UNPACK_BLOCK_STARTS;
+			unpacker->state = k_unpack_block_starts;
 		if (size == 0)
 			lzx_start_bits(unpacker);
 	}
@@ -191,7 +191,7 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 // @retail 0x3cc319
 void __stdcall lzx_start_bits(s_unpacker *unpacker)
 {
-	if (unpacker->block_type != BLOCK_UNCOMPRESSED)
+	if (unpacker->block_type != k_block_uncompressed)
 	{
 		const byte *in = unpacker->input;
 		if (in + 4 <= unpacker->input_end)
@@ -298,10 +298,10 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 	long end = position + size;
 	while (position < end)
 	{
-		long symbol = unpacker->main_table[TABLE_INDEX(bits, MAIN_TABLE_BITS)];
+		long symbol = unpacker->main_table[TABLE_INDEX(bits, k_main_table_bits)];
 		if (symbol < 0)
 		{
-			dword mask = FIRST_TREE_BIT(MAIN_TABLE_BITS);
+			dword mask = FIRST_TREE_BIT(k_main_table_bits);
 			do
 			{
 				symbol = -symbol;
@@ -316,7 +316,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 			return -1;
 		byte used = unpacker->main_lengths[symbol];
 		DROP_BITS(used);
-		symbol -= LITERALS;
+		symbol -= k_literals;
 		if (symbol < 0)
 			window[position++] = (byte)symbol;
 		else
@@ -324,10 +324,10 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 			long length = symbol & 7;
 			if (length == 7)
 			{
-				length = unpacker->length_table[TABLE_INDEX(bits, LENGTH_TABLE_BITS)];
+				length = unpacker->length_table[TABLE_INDEX(bits, k_length_table_bits)];
 				if (length < 0)
 				{
-					dword mask = FIRST_TREE_BIT(LENGTH_TABLE_BITS);
+					dword mask = FIRST_TREE_BIT(k_length_table_bits);
 					do
 					{
 						length = -length;
@@ -358,7 +358,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 						else
 							offset = 0;
 						offset = g_lzx_first_distances[slot] + offset * 8;
-						long low = (char)unpacker->low_table[TABLE_INDEX(bits, LOW_TABLE_BITS)];
+						long low = (char)unpacker->low_table[TABLE_INDEX(bits, k_low_table_bits)];
 						DROP_BITS(unpacker->low_lengths[low]);
 						offset += low;
 					}
@@ -393,8 +393,8 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 					unpacker->last_offsets[0] = offset;
 				}
 			}
-			length += SHORTEST_MATCH;
-			if (unpacker->long_matches && length == LONG_MATCH)
+			length += k_shortest_match;
+			if (unpacker->long_matches && length == k_long_match)
 			{
 				// The rest of the length: 8 bits behind a 0, 10 behind 10 (from 0x100 on), 12 behind 110 (from 0x500 on), 15 behind 111.
 				dword value = bits >> 23;
@@ -426,7 +426,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 						value = (more | value) + 0x100;
 					}
 				}
-				length = value + LONG_MATCH;
+				length = value + k_long_match;
 			}
 			dword from = (position - offset) & window_mask;
 			if (from + length > window_size)      // the source goes over the end of the window
@@ -458,7 +458,7 @@ void __stdcall lzx_write_output(s_unpacker *unpacker, dword size, const byte *da
 	if (unpacker->output != 0)
 	{
 		memcpy(unpacker->output, data, size);
-		if (unpacker->translated_size != 0 && unpacker->frame < TRANSLATED_FRAMES)
+		if (unpacker->translated_size != 0 && unpacker->frame < k_translated_frames)
 			lzx_translate_calls(unpacker, unpacker->output, size);
 	}
 }
@@ -472,17 +472,17 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 	short table[0x100];
 	byte code_lengths[24];
 	long i;
-	for (i = 0; i < LENGTH_CODE_SYMBOLS; i++)
+	for (i = 0; i < k_length_code_symbols; i++)
 		code_lengths[i] = (byte)lzx_take_bits(unpacker, 4);
 	if (unpacker->failed)
 		return false;
-	lzx_make_table(unpacker, LENGTH_CODE_SYMBOLS, code_lengths, LENGTH_TABLE_BITS, table, nodes[0]);
+	lzx_make_table(unpacker, k_length_code_symbols, code_lengths, k_length_table_bits, table, nodes[0]);
 	for (i = 0; i < count; i++)
 	{
-		short symbol = table[TABLE_INDEX(unpacker->bits, LENGTH_TABLE_BITS)];
+		short symbol = table[TABLE_INDEX(unpacker->bits, k_length_table_bits)];
 		if (symbol < 0)
 		{
-			dword mask = FIRST_TREE_BIT(LENGTH_TABLE_BITS);
+			dword mask = FIRST_TREE_BIT(k_length_table_bits);
 			do
 			{
 				symbol = -symbol;
@@ -496,7 +496,7 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 		lzx_drop_bits(unpacker, code_lengths[symbol]);
 		if (unpacker->failed)
 			return false;
-		if (symbol == RUN_OF_ZEROS)
+		if (symbol == k_run_of_zeros)
 		{
 			long run = (byte)lzx_take_bits(unpacker, 4) + 4;
 			if (i + run >= count)
@@ -505,7 +505,7 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 				lengths[i++] = 0;
 			i--;
 		}
-		else if (symbol == LONG_RUN_OF_ZEROS)
+		else if (symbol == k_long_run_of_zeros)
 		{
 			long run = (byte)lzx_take_bits(unpacker, 5) + 20;
 			if (i + run >= count)
@@ -514,15 +514,15 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 				lengths[i++] = 0;
 			i--;
 		}
-		else if (symbol == RUN_OF_SAME)
+		else if (symbol == k_run_of_same)
 		{
 			long run = (byte)lzx_take_bits(unpacker, 1) + 4;
 			if (i + run >= count)
 				run = count - i;
-			symbol = table[TABLE_INDEX(unpacker->bits, LENGTH_TABLE_BITS)];
+			symbol = table[TABLE_INDEX(unpacker->bits, k_length_table_bits)];
 			if (symbol < 0)
 			{
-				dword mask = FIRST_TREE_BIT(LENGTH_TABLE_BITS);
+				dword mask = FIRST_TREE_BIT(k_length_table_bits);
 				do
 				{
 					symbol = -symbol;
@@ -549,15 +549,15 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 // @retail 0x3ccbd0
 bool __stdcall lzx_read_codes(s_unpacker *unpacker)
 {
-	if (!lzx_read_lengths(unpacker, LITERALS, unpacker->old_main_lengths, unpacker->main_lengths))
+	if (!lzx_read_lengths(unpacker, k_literals, unpacker->old_main_lengths, unpacker->main_lengths))
 		return false;
-	if (!lzx_read_lengths(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + LITERALS, unpacker->main_lengths + LITERALS))
+	if (!lzx_read_lengths(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + k_literals, unpacker->main_lengths + k_literals))
 		return false;
-	if (!lzx_make_table(unpacker, unpacker->slots * 8 + LITERALS, unpacker->main_lengths, MAIN_TABLE_BITS, unpacker->main_table, unpacker->main_nodes[0]))
+	if (!lzx_make_table(unpacker, unpacker->slots * 8 + k_literals, unpacker->main_lengths, k_main_table_bits, unpacker->main_table, unpacker->main_nodes[0]))
 		return false;
-	if (!lzx_read_lengths(unpacker, LENGTH_SYMBOLS, unpacker->old_length_lengths, unpacker->length_lengths))
+	if (!lzx_read_lengths(unpacker, k_length_symbols, unpacker->old_length_lengths, unpacker->length_lengths))
 		return false;
-	if (!lzx_make_table(unpacker, LENGTH_SYMBOLS, unpacker->length_lengths, LENGTH_TABLE_BITS, unpacker->length_table, unpacker->length_nodes[0]))
+	if (!lzx_make_table(unpacker, k_length_symbols, unpacker->length_lengths, k_length_table_bits, unpacker->length_table, unpacker->length_nodes[0]))
 		return false;
 	return true;
 }
@@ -669,21 +669,21 @@ bool __stdcall lzx_make_low_table(s_unpacker *, const byte *lengths, byte *table
 		starts[i + 1] = starts[i] + (counts[i] << (16 - i));
 	if (starts[17] != 0)          // a word: the 0x10000 of a full code is 0 here
 		return false;
-	for (i = 1; i <= LOW_TABLE_BITS; i++)
+	for (i = 1; i <= k_low_table_bits; i++)
 	{
-		starts[i] >>= 16 - LOW_TABLE_BITS;
-		counts[i] = 1 << (LOW_TABLE_BITS - i);
+		starts[i] >>= 16 - k_low_table_bits;
+		counts[i] = 1 << (k_low_table_bits - i);
 	}
-	for (i = LOW_TABLE_BITS + 1; i <= 16; i++)
+	for (i = k_low_table_bits + 1; i <= 16; i++)
 		counts[i] = 1 << (16 - i);
-	memset(table, 0, 1 << LOW_TABLE_BITS);
+	memset(table, 0, 1 << k_low_table_bits);
 	for (byte symbol = 0; symbol < 8; symbol++)
 	{
 		byte length = lengths[symbol];
 		if (length != 0)
 		{
 			word next = starts[length] + counts[length];
-			if (next > 1 << LOW_TABLE_BITS)
+			if (next > 1 << k_low_table_bits)
 				return false;
 			for (word k = starts[length]; k < next; k++)
 				table[k] = symbol;

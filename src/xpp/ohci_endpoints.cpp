@@ -23,7 +23,7 @@ __forceinline long load(s_interval *interval)
 
 // The list for a control or a bulk endpoint: ours, and the register in which the controller looks for the first one.
 #define SELECT_LIST(host, endpoint, list, head) \
-	if ((endpoint)->type == ENDPOINT_CONTROL) \
+	if ((endpoint)->type == k_endpoint_control) \
 	{ \
 		list = &(host)->control_list; \
 		head = &(host)->registers->control_head; \
@@ -85,8 +85,8 @@ void __fastcall ohci_unlink_endpoint(s_host *host, s_endpoint *endpoint)
 // @retail 0x40ecb0
 void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 {
-	if (index >= INTERVAL_LEAVES)
-		host->shared->periodic[ohci_reverse_bits(INTERVAL_LEAVES_WIDTH, index - INTERVAL_LEAVES)] = address;
+	if (index >= k_interval_leaves)
+		host->shared->periodic[ohci_reverse_bits(k_interval_leaves_width, index - k_interval_leaves)] = address;
 	else
 	{
 		byte below = index * 2 + 1;
@@ -105,7 +105,7 @@ void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 }
 
 // Puts an interrupt or isochronous endpoint into the tree of intervals. An interrupt endpoint goes where the least bandwidth is used
-// among the places with its interval, or the next shorter one there is; an isochronous one always to place 0. USB_NO_BANDWIDTH if the frame
+// among the places with its interval, or the next shorter one there is; an isochronous one always to place 0. k_usb_no_bandwidth if the frame
 // would be too full; the tree is not changed then.
 // @retail 0x40ed27
 long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
@@ -113,13 +113,13 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	byte index, last, end, i;
 	word best;
 	// the place
-	if (endpoint->type == ENDPOINT_INTERRUPT)
+	if (endpoint->type == k_endpoint_interrupt)
 	{
 		s_interval *tree = host->intervals;
 		byte size;
-		for (size = INTERVAL_LEAVES; size > endpoint->interval; size >>= 1)
+		for (size = k_interval_leaves; size > endpoint->interval; size >>= 1)
 			;
-		best = FRAME_BITS;
+		best = k_frame_bits;
 		i = size;
 		end = (size << 1) - 1;
 		for (; i <= end; i++)
@@ -138,7 +138,7 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 		best = host->intervals[0].below + host->intervals[0].own;
 	}
 	if (endpoint->bandwidth + best > host->periodic_limit)
-		return USB_NO_BANDWIDTH;
+		return k_usb_no_bandwidth;
 	// the bandwidth: here, `above` for all places below, and `below` upwards as long as this branch is the fuller one
 	s_interval *interval = at(host->intervals, index);
 	endpoint->interval_index = index;
@@ -154,7 +154,7 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 		i <<= 1;
 		last = last * 2 + 1;
 	}
-	while (last <= INTERVAL_COUNT)
+	while (last <= k_interval_count)
 	{
 		for (byte j = i; j <= last; j++)
 			at(host->intervals, j)->above += endpoint->bandwidth;
@@ -272,7 +272,7 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 		first <<= 1;
 		last = last * 2 + 1;
 	}
-	while (last <= INTERVAL_COUNT)
+	while (last <= k_interval_count)
 	{
 		for (byte i = first; i <= last; i++)
 			at(host->intervals, i)->above -= endpoint->bandwidth;

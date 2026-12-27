@@ -3,8 +3,10 @@
 #include "initializers_lib.h"
 
 #include "other_lib.h"
+#include "layout_checks.h"
 
 struct c_bad_alloc { long unknown_0[3]; ~c_bad_alloc(); };     // std::bad_alloc
+CHECK_SIZE(c_bad_alloc, 0xc);
 // @symbol ??1c_bad_alloc@@QAE@XZ 0x3202df
 extern c_bad_alloc g_no_memory_exception;
 extern s_virtual_object g_heap_area_source;

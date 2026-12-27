@@ -3,7 +3,7 @@
 // @flags /O1 /Oi
 #include "xapi_heap.h"
 
-#define RANGE_PAGE_RESERVE 0x10000           // bytes reserved for records of ranges, which are committed page by page
+#define k_range_page_reserve 0x10000           // bytes reserved for records of ranges, which are committed page by page
 
 // Takes an unused record for a range; if none is left, commits another page of them. Returns 0 if there is no memory.
 // @retail 0x2d3115
@@ -28,7 +28,7 @@ s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment)
 		}
 		else
 		{
-			reserved = RANGE_PAGE_RESERVE;
+			reserved = k_range_page_reserve;
 			page = 0;
 			if (!NT_SUCCESS(NtAllocateVirtualMemory((void **)&page, 0, &reserved, MEM_RESERVE, PAGE_READWRITE)))
 				return 0;
@@ -149,7 +149,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				segment->largest_range = 0;
 			last = segment->last;
 			block = (s_heap_block *)address;
-			if (!(last->flags & BLOCK_LAST) || (ULONG_PTR)(last + last->size) != range->address)
+			if (!(last->flags & k_block_last) || (ULONG_PTR)(last + last->size) != range->address)
 			{
 				if (previous == 0)
 					entry = segment->first;
@@ -158,7 +158,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 					entry = (s_heap_block *)previous->size;
 					entry = (s_heap_block *)((BYTE *)entry + ((s_heap_range *volatile &)previous)->address);   // volatile only for the compiler
 				}
-				while (!(entry->flags & BLOCK_LAST))
+				while (!(entry->flags & k_block_last))
 				{
 					before = entry;
 					entry += entry->size;
@@ -172,14 +172,14 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				}
 				last = entry;
 			}
-			last->flags &= ~BLOCK_LAST;
+			last->flags &= ~k_block_last;
 			range->address += *size;
 			range->size -= *size;
 			if (range->size == 0)
 			{
 				if (range->address == (ULONG_PTR)segment->end)
 				{
-					block->flags = BLOCK_LAST;
+					block->flags = k_block_last;
 					segment->last = block;
 				}
 				else
@@ -193,13 +193,13 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 			}
 			else
 			{
-				block->flags = BLOCK_LAST;
+				block->flags = k_block_last;
 				segment->last = block;
 			}
 			block->segment = last->segment;
-			block->size = (WORD)(*size / UNIT);
+			block->size = (WORD)(*size / k_unit);
 			block->previous_size = last->size;
-			if (!(block->flags & BLOCK_LAST))
+			if (!(block->flags & k_block_last))
 				(block + block->size)->previous_size = block->size;
 			if (segment->largest_range == 0)
 			{
@@ -225,7 +225,7 @@ NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 {
 	void *base;
 	SIZE_T size;
-	if (!(segment->flags & SEGMENT_FROM_CALLER))
+	if (!(segment->flags & k_segment_from_caller))
 	{
 		base = segment->base;
 		size = 0;
@@ -246,7 +246,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 	SIZE_T committed;
 	WORD previous_size;
 
-	first = (s_heap_block *)(((ULONG_PTR)(segment + 1) + (UNIT - 1)) & ~(UNIT - 1));
+	first = (s_heap_block *)(((ULONG_PTR)(segment + 1) + (k_unit - 1)) & ~(k_unit - 1));
 	page_count = ((BYTE *)end - (BYTE *)base) / PAGE_SIZE;
 	if (heap == base)
 		previous_size = heap->entry.size;
@@ -265,13 +265,13 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 	uncommitted_pages = ((BYTE *)end - (BYTE *)uncommitted) / PAGE_SIZE;
 	segment->entry.previous_size = previous_size;
 	segment->entry.size = size;
-	segment->entry.flags = BLOCK_BUSY;
+	segment->entry.flags = k_block_busy;
 	segment->entry.segment = index;
 	segment->flags = flags;
 	segment->heap = heap;
 	segment->base = base;
 	segment->end = (s_heap_block *)((BYTE *)base + page_count * PAGE_SIZE);
-	segment->signature = SEGMENT_SIGNATURE;
+	segment->signature = k_segment_signature;
 	segment->first = first;
 	segment->page_count = page_count;
 	segment->uncommitted_pages = uncommitted_pages;
@@ -279,7 +279,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 		RtlpInsertUnCommittedPages(segment, (ULONG_PTR)uncommitted, uncommitted_pages * PAGE_SIZE);
 	heap->segments[index] = segment;
 	size = segment->entry.size;
-	first->flags = BLOCK_LAST;
+	first->flags = k_block_last;
 	segment->last = first;
 	first->previous_size = size;
 	first->segment = index;
@@ -301,8 +301,8 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 
 	page_count = (size + (PAGE_SIZE - 1)) / PAGE_SIZE;
 	bytes = page_count * PAGE_SIZE;
-	unused_index = HEAP_SEGMENTS;
-	for (index = 0; index < HEAP_SEGMENTS; index++)
+	unused_index = k_heap_segments;
+	for (index = 0; index < k_heap_segments; index++)
 	{
 		segment = heap->segments[index];
 		if (segment != 0)
@@ -312,17 +312,17 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 				block = RtlpFindAndCommitPages(heap, segment, &bytes, 0);
 				if (block != 0)
 				{
-					bytes = bytes / UNIT;
+					bytes = bytes / k_unit;
 					block = RtlpCoalesceFreeBlocks(heap, block, &bytes, FALSE);
 					RtlpInsertFreeBlock(heap, block, bytes);
 					return block;
 				}
 			}
 		}
-		else if (unused_index == HEAP_SEGMENTS)
+		else if (unused_index == k_heap_segments)
 			unused_index = index;
 	}
-	if (unused_index != HEAP_SEGMENTS && (heap->flags & HEAP_GROWABLE))
+	if (unused_index != k_heap_segments && (heap->flags & HEAP_GROWABLE))
 	{
 		segment = 0;
 		needed = size + PAGE_SIZE;
@@ -381,7 +381,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 	if (leading == 1)
 	{
 		address += PAGE_SIZE;
-		leading += PAGE_SIZE / UNIT;
+		leading += PAGE_SIZE / k_unit;
 	}
 	else if (block->previous_size != 0 && address == (ULONG_PTR)block)
 		previous = block - block->previous_size;
@@ -392,9 +392,9 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 	if (trailing == 1)
 	{
 		size -= PAGE_SIZE;
-		trailing += PAGE_SIZE / UNIT;
+		trailing += PAGE_SIZE / k_unit;
 	}
-	else if (trailing == 0 && !(block->flags & BLOCK_LAST))
+	else if (trailing == 0 && !(block->flags & k_block_last))
 		next = rest;
 	rest -= trailing;
 	if (size > address)
@@ -420,7 +420,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		segment->uncommitted_pages += size / PAGE_SIZE;
 		if (leading != 0)
 		{
-			block->flags = BLOCK_LAST;
+			block->flags = k_block_last;
 			block->size = leading;
 			heap->total_free += leading;
 			segment->last = block;
@@ -428,7 +428,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		}
 		else if (previous != 0)
 		{
-			previous->flags |= BLOCK_LAST;
+			previous->flags |= k_block_last;
 			segment->last = previous;
 		}
 		else if ((ULONG_PTR)segment->last >= address && (ULONG_PTR)segment->last < address + size)

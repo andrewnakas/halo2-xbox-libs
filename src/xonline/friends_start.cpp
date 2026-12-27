@@ -5,24 +5,26 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
+#include "layout_checks.h"
 
 // results for a user in the reply with the lists; with all three the list of messages is read again
-#define REPLY_USER_ERROR 0x80151200          // becomes the result of the user
-#define REPLY_USER_NOTE 0x1512f0             // the same
-#define REPLY_FETCH_MESSAGES 0x1512f1        // nothing else
+#define k_reply_user_error 0x80151200          // becomes the result of the user
+#define k_reply_user_note 0x1512f0             // the same
+#define k_reply_fetch_messages 0x1512f1        // nothing else
 
-#define LISTS_REPLY_SIZE 0x128c              // most for one user: head, 100 friends with their names, 250 blocked users
-#define LISTS_REPLY_HEAD 0x10                // of it counted in its size: from result to blocked_count
+#define k_lists_reply_size 0x128c              // most for one user: head, 100 friends with their names, 250 blocked users
+#define k_lists_reply_head 0x10                // of it counted in its size: from result to blocked_count
 
 // s_reply_friend.kind
-#define REPLY_FRIEND 0
-#define REPLY_ASKED_BY_US 1
-#define REPLY_ASKS_US 2
+#define k_reply_friend 0
+#define k_reply_asked_by_us 1
+#define k_reply_asks_us 2
 
-#define LIST_NOT_CHANGED -1                  // the version of a list that need not be stored
+#define k_list_not_changed -1                  // the version of a list that need not be stored
 
 #pragma pack(push, 4)
 struct s_random_key { dword words[4]; };
+CHECK_SIZE(s_random_key, 0x10);
 #pragma pack(pop)
 
 #pragma pack(push, 1)
@@ -32,6 +34,7 @@ struct s_reply_friend             // one friend in the reply of the server
 	word name_size;               // 0x8
 	byte kind;                    // 0xa: REPLY_..
 };                                // the name follows
+CHECK_SIZE(s_reply_friend, 0xb);
 
 struct s_lists_body               // asks for the lists of a user; the name follows
 {
@@ -51,6 +54,7 @@ struct s_lists_body               // asks for the lists of a user; the name foll
 	dword title_id;               // 0x76
 	byte unknown_7a[0x98 - 0x7a];
 };
+CHECK_SIZE(s_lists_body, 0x98);
 
 struct s_lists_reply              // the lists of one user
 {
@@ -65,9 +69,10 @@ struct s_lists_reply              // the lists of one user
 	word blocked_count;           // 0x2e
 	byte data[1];                 // 0x30
 };
+CHECK_SIZE(s_lists_reply, 0x31);
 #pragma pack(pop)
 
-// Run of the task that owns the messages under way: frees those that are finished. 0 while any are left, ONLINE_IDLE if none are, or
+// Run of the task that owns the messages under way: frees those that are finished. 0 while any are left, k_online_idle if none are, or
 // the error of the first that has failed; that one is freed too, and the task can go on.
 // @retail 0x3b5e0c
 HRESULT c_client::friends_sender_run(s_friends_task *task)
@@ -75,17 +80,17 @@ HRESULT c_client::friends_sender_run(s_friends_task *task)
 	HRESULT result = friends_check_requests(task);
 	if (FAILED(result))
 		return result;
-	return task->requests != 0 ? 0 : ONLINE_IDLE;
+	return task->requests != 0 ? 0 : k_online_idle;
 }
 
 // Takes the list of friends from the answer of the server: `count` entries from `*data` on, which is moved behind them, and sorts
-// it. ONLINE_WRONG_SIZE if there are more than 100 or if they go beyond `end`, ONLINE_UNEXPECTED if something else is wrong with them;
+// it. k_online_wrong_size if there are more than 100 or if they go beyond `end`, k_online_unexpected if something else is wrong with them;
 // the list is not to be used then.
 // @retail 0x3b66b5
 HRESULT c_client::friends_take_list(s_friends_list *list, word count, dword version, byte **data, byte *end)
 {
-	if (count > MOST_FRIENDS)
-		return ONLINE_WRONG_SIZE;
+	if (count > k_most_friends)
+		return k_online_wrong_size;
 	list->version = version;
 	list->count = count;
 	memset(list->entries, 0, sizeof(list->entries));
@@ -94,31 +99,31 @@ HRESULT c_client::friends_take_list(s_friends_list *list, word count, dword vers
 		s_reply_friend *entry = (s_reply_friend *)*data;
 		*data += sizeof(s_reply_friend);
 		if (*data > end)
-			return ONLINE_WRONG_SIZE;
+			return k_online_wrong_size;
 		list->entries[i].id = entry->id;
-		if (entry->kind == REPLY_FRIEND)
+		if (entry->kind == k_reply_friend)
 			list->entries[i].state = 0;
-		else if (entry->kind == REPLY_ASKED_BY_US)
-			list->entries[i].state = FRIEND_ASKED_BY_US;
-		else if (entry->kind == REPLY_ASKS_US)
-			list->entries[i].state = FRIEND_ASKS_US;
+		else if (entry->kind == k_reply_asked_by_us)
+			list->entries[i].state = k_friend_asked_by_us;
+		else if (entry->kind == k_reply_asks_us)
+			list->entries[i].state = k_friend_asks_us;
 		else
-			return ONLINE_UNEXPECTED;
-		if (entry->name_size > NAME_SIZE || *data + entry->name_size > end)
-			return ONLINE_WRONG_SIZE;
+			return k_online_unexpected;
+		if (entry->name_size > k_name_size || *data + entry->name_size > end)
+			return k_online_wrong_size;
 		memcpy(list->entries[i].name, *data, entry->name_size);
 		*data += entry->name_size;
 		list->entries[i].version = version;
 	}
 	if (!friends_list_is_valid(list, 0))
-		return ONLINE_UNEXPECTED;
+		return k_online_unexpected;
 	friends_sort(list);
 	return 0;
 }
 
 // Run after a logon: takes the versions of the saved lists from the files, asks the server for the lists of all players at
 // once, and saves those that have changed. The states follow in the order open, find, reply, saved, close, done.
-// 0 while it works, ONLINE_DONE at the end. After an error the task is cleaned up, but not freed; the lists that are in memory then
+// 0 while it works, k_online_done at the end. After an error the task is cleaned up, but not freed; the lists that are in memory then
 // stay there.
 // @retail 0x3b7462
 HRESULT c_client::friends_lists_run(s_friends_task *task)
@@ -127,12 +132,12 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 	dword i;
 	switch (task->state)
 	{
-	case FRIENDS_STATE_SAVED:
+	case k_friends_state_saved:
 		result = task_continue(friends_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		result = task_continue(blocked_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		if (task->list != 0)
 		{
@@ -143,7 +148,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 		{
 			if (players[i].friends != 0 && !friends_task_exists(i))
 			{
-				if (players[i].friends->version == LIST_NOT_CHANGED)
+				if (players[i].friends->version == k_list_not_changed)
 				{
 					memory_free_untagged(players[i].friends);
 					players[i].friends = 0;
@@ -160,7 +165,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 			}
 			if (players[i].blocked != 0)
 			{
-				if (players[i].blocked->version == LIST_NOT_CHANGED)
+				if (players[i].blocked->version == k_list_not_changed)
 				{
 					memory_free_untagged(players[i].blocked);
 					players[i].blocked = 0;
@@ -184,21 +189,21 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 		result = blocked_file_close(task);
 		if (FAILED(result))
 			goto failed;
-		task->state = FRIENDS_STATE_CLOSE;
-	case FRIENDS_STATE_CLOSE:
+		task->state = k_friends_state_close;
+	case k_friends_state_close:
 		result = task_continue(friends_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		result = task_continue(blocked_file_task);
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 			goto finish;
 		friends_file_release(task);
 		blocked_file_release(task);
-		task->state = FRIENDS_STATE_DONE;
-	case FRIENDS_STATE_DONE:
-		result = ONLINE_DONE;
+		task->state = k_friends_state_done;
+	case k_friends_state_done:
+		result = k_online_done;
 		goto failed;
-	case FRIENDS_STATE_REPLY:
+	case k_friends_state_reply:
 		{
 			s_lists_reply *data = 0;
 			dword status = 0;
@@ -210,18 +215,18 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 				goto zero;
 			if (FAILED(result))
 				goto failed;
-			if (result != ONLINE_DONE)
+			if (result != k_online_done)
 				goto finish;
 			result = web_request_get_results(task->requests->request, (byte **)&data, 0, &size, &total, &status, 0);
 			if (FAILED(result))
 				goto failed;
-			if (data == 0 || status != HTTP_OK)
+			if (data == 0 || status != k_http_ok)
 			{
 				result = E_FAIL;
 				goto failed;
 			}
 			for (i = 0; i < 4; i++)
-				if (players[i].user_id != 0 && !(players[i].flags & PLAYER_LISTS_FETCHED))
+				if (players[i].user_id != 0 && !(players[i].flags & k_player_lists_fetched))
 					count++;
 			reply = data;
 			for (dword k = 0, offset = 0; k < count; k++)
@@ -229,44 +234,44 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 				s_player *player;
 				byte *cursor, *end;
 				dword j;
-				offset += MESSAGE_HEAD;
-				if (offset > size || reply->size < LISTS_REPLY_HEAD)
+				offset += k_message_head;
+				if (offset > size || reply->size < k_lists_reply_head)
 				{
-					result = ONLINE_WRONG_SIZE;
+					result = k_online_wrong_size;
 					goto failed;
 				}
 				offset += reply->size;
 				if (offset > size)
 				{
-					result = ONLINE_WRONG_SIZE;
+					result = k_online_wrong_size;
 					goto failed;
 				}
 				player = friends_find_player_by_sequence(reply->sequence);
 				if (player == 0)
 				{
-					result = ONLINE_WRONG_SIZE;
+					result = k_online_wrong_size;
 					goto failed;
 				}
 				cursor = reply->data;
-				end = cursor + reply->size - LISTS_REPLY_HEAD;
-				if (FAILED(reply->result) || reply->result == REPLY_USER_NOTE || reply->result == REPLY_FETCH_MESSAGES)
+				end = cursor + reply->size - k_lists_reply_head;
+				if (FAILED(reply->result) || reply->result == k_reply_user_note || reply->result == k_reply_fetch_messages)
 				{
 					switch (reply->result)
 					{
-					case REPLY_USER_ERROR:
-					case REPLY_USER_NOTE:
-					case REPLY_FETCH_MESSAGES:
+					case k_reply_user_error:
+					case k_reply_user_note:
+					case k_reply_fetch_messages:
 						for (j = 0; j < 4; j++)
-							if (task->users[j].id == player->user_id && !(task->users[j].flags & GUEST_NUMBER))
+							if (task->users[j].id == player->user_id && !(task->users[j].flags & k_guest_number))
 								break;
 						if (j < 4)
 						{
-							players[j].flags |= PLAYER_READ_MESSAGES;
-							if (reply->result != REPLY_FETCH_MESSAGES)
+							players[j].flags |= k_player_read_messages;
+							if (reply->result != k_reply_fetch_messages)
 							{
 								if (SUCCEEDED(task->users[j].result))
 									task->users[j].result = reply->result;
-								user_marks[j] |= USER_NOTED_BY_PRESENCE;
+								user_marks[j] |= k_user_noted_by_presence;
 							}
 						}
 						break;
@@ -282,7 +287,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 						goto failed;
 				}
 				else if (player->friends->version != 0)
-					player->friends->version = LIST_NOT_CHANGED;
+					player->friends->version = k_list_not_changed;
 				if (player->blocked->version != reply->blocked_version)
 				{
 					result = blocked_take_list(player->blocked, reply->blocked_count, reply->blocked_version, &cursor, end);
@@ -290,23 +295,23 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 						goto failed;
 					if (cursor != end)
 					{
-						result = ONLINE_WRONG_SIZE;
+						result = k_online_wrong_size;
 						goto failed;
 					}
 				}
 				else if (player->blocked->version != 0)
-					player->blocked->version = LIST_NOT_CHANGED;
-				player->flags |= PLAYER_LISTS_FETCHED;
-				reply = (s_lists_reply *)((byte *)reply + reply->size + MESSAGE_HEAD);
+					player->blocked->version = k_list_not_changed;
+				player->flags |= k_player_lists_fetched;
+				reply = (s_lists_reply *)((byte *)reply + reply->size + k_message_head);
 			}
 			task_close(task->requests->request);
 			heap_free(task->requests);
 			task->requests = 0;
 			SetEvent(task->event);
-			task->state = FRIENDS_STATE_SAVED;
+			task->state = k_friends_state_saved;
 			goto zero;
 		}
-	case FRIENDS_STATE_OPEN:
+	case k_friends_state_open:
 		result = friends_file_open(task);
 		if (result != 0)
 		{
@@ -319,17 +324,17 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 			SetEvent(task->event);
 			goto finish;
 		}
-		task->state = FRIENDS_STATE_FIND;
-	case FRIENDS_STATE_FIND:
+		task->state = k_friends_state_find;
+	case k_friends_state_find:
 		{
 			result = task_continue(friends_file_task);
-			if (result != ONLINE_DONE)
+			if (result != k_online_done)
 				goto finish;
 			result = task_continue(blocked_file_task);
-			if (result != ONLINE_DONE)
+			if (result != k_online_done)
 				goto finish;
 			for (i = 0; i < 4; i++)
-				if (players[i].user_id != 0 && !(players[i].flags & PLAYER_LISTS_FETCHED))
+				if (players[i].user_id != 0 && !(players[i].flags & k_player_lists_fetched))
 				{
 					memset(&task->query, 0, sizeof(task->query));
 					task->query.key = players[i].friends;
@@ -344,12 +349,12 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 				}
 			s_lists_body *body = (s_lists_body *)task->body;
 			for (i = 0; i < 4; i++)
-				if (players[i].user_id != 0 && !(players[i].flags & PLAYER_LISTS_FETCHED))
+				if (players[i].user_id != 0 && !(players[i].flags & k_player_lists_fetched))
 				{
 					dword length = strlen(task->users[i].name) + 1;
 					memset(body, 0, length + sizeof(s_lists_body));
-					body->message = PRESENCE_FETCH_LISTS;
-					body->size = length + sizeof(s_lists_body) - MESSAGE_HEAD;
+					body->message = k_presence_fetch_lists;
+					body->size = length + sizeof(s_lists_body) - k_message_head;
 					body->sequence = sequence++;
 					network_poll_logon(body->address, 0);
 					players[i].sequence = body->sequence;
@@ -365,7 +370,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 					memcpy(body + 1, task->users[i].name, length);
 					body = (s_lists_body *)((byte *)(body + 1) + length);
 				}
-			s_open_request *request = (s_open_request *)heap_allocate(sizeof(s_open_request), OPEN_REQUEST_TAG);
+			s_open_request *request = (s_open_request *)heap_allocate(sizeof(s_open_request), k_open_request_tag);
 			if (request == 0)
 			{
 				result = E_OUTOFMEMORY;
@@ -373,12 +378,12 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 			}
 			request->body = 0;
 			request->on_heap = 1;
-			result = web_request_send(SERVICE_PRESENCE, online_presence_method(PRESENCE_FETCH_LISTS), g_online_presence_paths[PRESENCE_SERVER], task->answer, &task->answer_size, 0, 0, (const byte *)task->body, task->body_size, REQUEST_TIMEOUT, task->event, 1, &request->request);
+			result = web_request_send(k_service_presence, online_presence_method(k_presence_fetch_lists), g_online_presence_paths[k_presence_server], task->answer, &task->answer_size, 0, 0, (const byte *)task->body, task->body_size, k_request_timeout, task->event, 1, &request->request);
 			if (SUCCEEDED(result))
 			{
 				request->next = task->requests;
 				task->requests = request;
-				task->state = FRIENDS_STATE_REPLY;
+				task->state = k_friends_state_reply;
 				goto zero;
 			}
 			heap_free(request);
@@ -401,34 +406,34 @@ failed:
 // @retail 0x3b82cc
 HRESULT c_client::friends_make_task(s_friends_task **out, void *event, dword kind, long player)
 {
-	*out = (s_friends_task *)memory_allocate_cleared(sizeof(s_friends_task), FRIENDS_TASK_TAG);
+	*out = (s_friends_task *)memory_allocate_cleared(sizeof(s_friends_task), k_friends_task_tag);
 	if (*out == 0)
 		return E_OUTOFMEMORY;
 	task_init(*out);
 	(*out)->event = event;
 	switch (kind)
 	{
-	case FRIENDS_TASK_REQUEST:
+	case k_friends_task_request:
 		(*out)->run = &c_client::friends_request_run;
 		(*out)->cleanup = &c_client::friends_task_end;
 		break;
-	case FRIENDS_TASK_LISTS:
+	case k_friends_task_lists:
 		(*out)->run = &c_client::friends_lists_run;
 		(*out)->cleanup = &c_client::friends_task_end;
 		break;
-	case FRIENDS_TASK_SENDER:
+	case k_friends_task_sender:
 		(*out)->run = &c_client::friends_sender_run;
 		(*out)->cleanup = &c_client::friends_task_end;
 		break;
-	case FRIENDS_TASK_OF_USER:
+	case k_friends_task_of_user:
 		(*out)->run = &c_client::friends_player_run;
 		(*out)->cleanup = &c_client::friends_player_task_end;
 		break;
-	case FRIENDS_TASK_BLOCK_LIST:
+	case k_friends_task_block_list:
 		(*out)->run = &c_client::blocked_keeper_run;
 		(*out)->cleanup = &c_client::friends_task_end;
 		break;
-	case FRIENDS_TASK_GET_BLOCKED:
+	case k_friends_task_get_blocked:
 		(*out)->run = &c_client::blocked_get_run;
 		(*out)->cleanup = &c_client::friends_task_end;
 		break;
@@ -454,52 +459,52 @@ HRESULT c_client::friends_lists_start(s_user *users, void *event, s_friends_task
 	s_friends_task *task = (s_friends_task *)out;   // the value is only for the compiler; the next call sets it
 	dword count = 0;
 	*out = 0;
-	result = friends_make_task(&task, event, FRIENDS_TASK_LISTS, 0);
+	result = friends_make_task(&task, event, k_friends_task_lists, 0);
 	if (FAILED(result))
 		goto failed;
-	task->state = FRIENDS_STATE_OPEN;
+	task->state = k_friends_state_open;
 	task->users = users;
 	for (dword i = 0; i < 4; i++)
-		if (task->users[i].id != 0 && !(task->users[i].flags & GUEST_NUMBER) && !(players[i].flags & PLAYER_LISTS_FETCHED))
+		if (task->users[i].id != 0 && !(task->users[i].flags & k_guest_number) && !(players[i].flags & k_player_lists_fetched))
 		{
 			memset(&players[i], 0, sizeof(players[i]));
 			players[i].user_id = task->users[i].id;
-			players[i].flags |= PLAYER_NEW;
+			players[i].flags |= k_player_new;
 			count++;
-			players[i].friends = (s_friends_list *)memory_allocate_cleared(sizeof(s_friends_list), FRIENDS_LIST_TAG);
+			players[i].friends = (s_friends_list *)memory_allocate_cleared(sizeof(s_friends_list), k_friends_list_tag);
 			if (players[i].friends == 0)
 			{
 				result = E_OUTOFMEMORY;
 				goto failed;
 			}
 			players[i].friends->user_id = task->users[i].id;
-			players[i].blocked = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), BLOCK_LIST_TAG);
+			players[i].blocked = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), k_block_list_tag);
 			if (players[i].blocked == 0)
 			{
 				result = E_OUTOFMEMORY;
 				goto failed;
 			}
 			players[i].blocked->user_id = task->users[i].id;
-			players[i].messages = (s_message_list *)memory_allocate_cleared(sizeof(s_message_list), MESSAGE_LIST_TAG);
+			players[i].messages = (s_message_list *)memory_allocate_cleared(sizeof(s_message_list), k_message_list_tag);
 			if (players[i].messages == 0)
 			{
 				result = E_OUTOFMEMORY;
 				goto failed;
 			}
-			players[i].flags |= PLAYER_MESSAGES_LOADING;
+			players[i].flags |= k_player_messages_loading;
 			events.players[i].loading = 1;
 			task->body_size += strlen(users[i].name) + 1 + sizeof(s_lists_body);
 		}
 	if (count > 0)
 	{
-		task->body = (s_lists_body *)memory_allocate(task->body_size, FRIENDS_BODY_TAG);
+		task->body = (s_lists_body *)memory_allocate(task->body_size, k_friends_body_tag);
 		if (task->body == 0)
 		{
 			result = E_OUTOFMEMORY;
 			goto failed;
 		}
-		task->answer_size = count * LISTS_REPLY_SIZE + ANSWER_ROOM;
-		task->answer = (byte *)memory_allocate(task->answer_size, FRIENDS_BODY_TAG);
+		task->answer_size = count * k_lists_reply_size + k_answer_room;
+		task->answer = (byte *)memory_allocate(task->answer_size, k_friends_body_tag);
 		if (task->answer == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -507,7 +512,7 @@ HRESULT c_client::friends_lists_start(s_user *users, void *event, s_friends_task
 		}
 	}
 	else
-		task->state = FRIENDS_STATE_DONE;
+		task->state = k_friends_state_done;
 	*out = task;
 failed:
 	if (FAILED(result))
@@ -524,7 +529,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 {
 	HRESULT result;
 	*out = 0;
-	s_leave_task *task = (s_leave_task *)memory_allocate_cleared(sizeof(s_leave_task), FRIENDS_TASK_TAG);
+	s_leave_task *task = (s_leave_task *)memory_allocate_cleared(sizeof(s_leave_task), k_friends_task_tag);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -534,7 +539,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 	task->run = &c_client::friends_leave_run;
 	task->cleanup = &c_client::friends_leave_end;
 	task->event = event;
-	task->body = (s_leave_body *)memory_allocate_cleared(4 * sizeof(s_leave_body), FRIENDS_BODY_TAG);
+	task->body = (s_leave_body *)memory_allocate_cleared(4 * sizeof(s_leave_body), k_friends_body_tag);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -548,7 +553,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 		for (i = 0; i < 4; i++)
 		{
 			memset(&players[i], 0, sizeof(players[i]));
-			players[i].flags |= PLAYER_NEW;
+			players[i].flags |= k_player_new;
 		}
 		for (i = 0; i < 4; i++)
 		{
@@ -561,7 +566,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 				old[i].messages->event_number = 0;
 			}
 			for (j = 0; j < 4; j++)
-				if (id == users[j].id && !(users[j].flags & GUEST_NUMBER))
+				if (id == users[j].id && !(users[j].flags & k_guest_number))
 				{
 					players[j] = old[i];
 					if (i != j)
@@ -580,7 +585,7 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 			}
 			if (old[i].team != 0)
 			{
-				memory_free(old[i].team, TEAM_TAG);
+				memory_free(old[i].team, k_team_tag);
 				old[i].team = 0;
 			}
 			if (old[i].task != 0)
@@ -596,8 +601,8 @@ HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_lea
 				old[i].blocked = 0;
 			}
 			s_leave_body *body = &task->body[task->count];
-			body->message = PRESENCE_LEAVE;
-			body->size = sizeof(s_leave_body) - MESSAGE_HEAD;
+			body->message = k_presence_leave;
+			body->size = sizeof(s_leave_body) - k_message_head;
 			body->sequence = sequence++;
 			network_poll_logon(body->address, 0);
 			body->user_id = id;
@@ -619,22 +624,22 @@ done:
 	return result;
 }
 
-// Makes the task that owns the messages of the friends service; without it most functions about friends return FRIENDS_NOT_STARTED.
+// Makes the task that owns the messages of the friends service; without it most functions about friends return k_friends_not_started.
 // E_OUTOFMEMORY without memory.
 // @retail 0x3b87be
 HRESULT c_client::friends_start(void *event, s_friends_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*out = 0;
-	HRESULT result = friends_make_task(&friends_task, event, FRIENDS_TASK_SENDER, 0);
+	HRESULT result = friends_make_task(&friends_task, event, k_friends_task_sender, 0);
 	if (SUCCEEDED(result))
 		*out = friends_task;
 	return result;
 }
 
 // Makes the task that keeps the list of one player up to date. Reads the list from the file and waits for that, and lets the other
-// friends tasks run meanwhile if one of them has the file; the states of an earlier logon are cleared. FRIENDS_NOT_STARTED before
+// friends tasks run meanwhile if one of them has the file; the states of an earlier logon are cleared. k_friends_not_started before
 // friends_start, E_FAIL if the file has no list of this player; after an error nothing is left of the task.
 // @retail 0x3b87f3
 HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_task **out)
@@ -643,15 +648,15 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	dword i;
 	s_friends_list *list;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*out = 0;
 	s_friends_task *task = 0;
 	if (friends_task == 0)
 	{
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 		goto done;
 	}
-	result = friends_make_task(&task, event, FRIENDS_TASK_OF_USER, player);
+	result = friends_make_task(&task, event, k_friends_task_of_user, player);
 	if (FAILED(result))
 		goto failed;
 	while ((result = friends_file_open(task)) == 1)
@@ -668,8 +673,8 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 				result = task_continue(players[i].task);
 				if (FAILED(result))
 					goto failed;
-				if (result == ONLINE_NEWS)
-					players[i].flags |= PLAYER_FRIENDS_CHANGED;
+				if (result == k_online_news)
+					players[i].flags |= k_player_friends_changed;
 			}
 	}
 	if (FAILED(result))
@@ -679,7 +684,7 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	while (result == 0);
 	if (FAILED(result))
 		goto failed;
-	players[player].friends = (s_friends_list *)memory_allocate_cleared(sizeof(s_friends_list), FRIENDS_LIST_TAG);
+	players[player].friends = (s_friends_list *)memory_allocate_cleared(sizeof(s_friends_list), k_friends_list_tag);
 	if (players[player].friends == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -713,12 +718,12 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	if (FAILED(result))
 		goto failed;
 	list = players[player].friends;
-	if (players[player].flags & PLAYER_NEW)
+	if (players[player].flags & k_player_new)
 	{
-		players[player].flags &= ~(PLAYER_NEW | PLAYER_INVITES_OVER);
+		players[player].flags &= ~(k_player_new | k_player_invites_over);
 		for (i = 0; i < list->count; i++)
 		{
-			list->entries[i].state &= FRIEND_REQUEST_BITS;
+			list->entries[i].state &= k_friend_request_bits;
 			list->entries[i].title_id = 0;
 			memset(&list->entries[i].session, 0, 8);
 			memset(&list->entries[i].field_20, 0, 8);
@@ -726,14 +731,14 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 		}
 		friends_sort(list);
 	}
-	else if (players[player].flags & PLAYER_INVITES_OVER)
+	else if (players[player].flags & k_player_invites_over)
 	{
-		players[player].flags &= ~PLAYER_INVITES_OVER;
+		players[player].flags &= ~k_player_invites_over;
 		friends_forget_our_invitations(list);
 	}
 	for (i = 0; i < list->count; i++)
 		if (memcmp(&players[player].session, g_online_no_session, 8) != 0 && memcmp(&list->entries[i].session, &players[player].session, 8) == 0)
-			list->entries[i].state &= ~FRIEND_INVITE_BITS;
+			list->entries[i].state &= ~k_friend_invite_bits;
 	friends_file_close(task);
 	do
 		result = task_continue(friends_file_task);
@@ -741,18 +746,18 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	if (FAILED(result))
 		goto failed;
 	friends_file_release(task);
-	players[player].flags &= ~(PLAYER_FRIENDS_CHANGED | PLAYER_NEWS_FETCHED);
-	task->state = FRIENDS_STATE_RUNNING;
+	players[player].flags &= ~(k_player_friends_changed | k_player_news_fetched);
+	task->state = k_friends_state_running;
 	SetEvent(event);
 	task->body_size = sizeof(s_news_request);
-	task->body = (s_lists_body *)memory_allocate(task->body_size, FRIENDS_BODY_TAG);
+	task->body = (s_lists_body *)memory_allocate(task->body_size, k_friends_body_tag);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto failed;
 	}
-	task->answer_size = FRIENDS_NEWS_ROOM;
-	task->answer = (byte *)memory_allocate(task->answer_size, FRIENDS_BODY_TAG);
+	task->answer_size = k_friends_news_room;
+	task->answer = (byte *)memory_allocate(task->answer_size, k_friends_body_tag);
 	if (task->answer == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -770,7 +775,7 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 failed:
 	if (task != 0)
 	{
-		task->state = FRIENDS_STATE_DONE;
+		task->state = k_friends_state_done;
 		friends_player_task_end(task);
 	}
 done:
@@ -785,18 +790,18 @@ HRESULT c_client::blocked_get_start(long player, long, void *event, s_friends_ta
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*out = 0;
 	*count = 0;
-	memset(blocked, 0, MOST_BLOCKED * sizeof(s_blocked));
+	memset(blocked, 0, k_most_blocked * sizeof(s_blocked));
 	s_friends_task *task = 0;
-	result = friends_make_task(&task, event, FRIENDS_TASK_GET_BLOCKED, player);
+	result = friends_make_task(&task, event, k_friends_task_get_blocked, player);
 	if (FAILED(result))
 		goto done;
-	task->state = FRIENDS_STATE_OPEN;
+	task->state = k_friends_state_open;
 	task->out = blocked;
 	task->out_count = count;
-	task->list = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), BLOCK_LIST_TAG);
+	task->list = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), k_block_list_tag);
 	if (task->list == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -819,14 +824,14 @@ HRESULT c_client::blocked_start(void *event, s_friends_task **out)
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_friends_task *task = 0;
 	*out = 0;
-	result = friends_make_task(&task, event, FRIENDS_TASK_BLOCK_LIST, 0);
+	result = friends_make_task(&task, event, k_friends_task_block_list, 0);
 	if (FAILED(result))
 		goto done;
-	task->state = FRIENDS_STATE_IDLE;
-	task->list = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), BLOCK_LIST_TAG);
+	task->state = k_friends_state_idle;
+	task->list = (s_block_list *)memory_allocate_cleared(sizeof(s_block_list), k_block_list_tag);
 	if (task->list == 0)
 	{
 		result = E_OUTOFMEMORY;

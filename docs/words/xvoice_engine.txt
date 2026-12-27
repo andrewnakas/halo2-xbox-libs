@@ -57,7 +57,7 @@
 # --- the modes
 3330fd c_mode::register_remote | Fails. Only the chat mode has remote talkers, and has its own function; so it is with most of the functions below.
 333105 c_mode::reset_talker | Does nothing.
-333108 c_mode::get_id | MODE_INACTIVE.
+333108 c_mode::get_id | k_mode_inactive.
 33310b c_mode::is_talking | False.
 333110 c_mode::submit_packets | Fails.
 333118 c_mode::unknown_40 | Fails. The meaning of this place in the table is not known.
@@ -127,7 +127,7 @@
 334148 c_mail_mode::open_sound | Makes for each port a remote talker that plays mails in its headphone. Fails as the one of the loopback mode does.
 334222 c_mail_mode::shut_down | Frees the list, the sound device and the remote talkers.
 33426e c_mail_mode::do_work | Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended.
-334304 c_mail_mode::get_id | MODE_MAIL.
+334304 c_mail_mode::get_id | k_mode_mail.
 334308 c_mail_mode::uses_headphone | True.
 33430c c_mail_mode::add_talker | A local talker enters the mode and can record from now on.
 334322 c_mail_mode::record_mail | Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded is finished first.
@@ -215,7 +215,7 @@
 3358e5 c_remote_talker::mail_packet_done | The stream has played a packet of a mail: hands over the next 20 ms. After every third packet the next 60 ms are decoded; at the end of the mail the stream stops.
 33599e c_remote_talker::process_loopback_frame | Takes the next packet, if one has waited long enough, and decodes it.
 3359d0 c_remote_talker::get_first_priority | The lowest, that is the best, of the priorities for all ports.
-3359ea c_remote_talker::set_playback_priority | Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. PRIORITY_MUTE makes him silent there. Returns the error of the sound library, or E_FAIL for a wrong port; as in the original the interrupt level stays raised after that.
+3359ea c_remote_talker::set_playback_priority | Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. k_priority_mute makes him silent there. Returns the error of the sound library, or E_FAIL for a wrong port; as in the original the interrupt level stays raised after that.
 335a93 c_remote_talker::set_mixbin_mapping | Chooses the mix bins and volumes for a port, one for a headphone, up to four for the speakers with port 4. Returns the error of the sound library, or E_FAIL for a wrong number; as in the original the interrupt level stays raised after that.
 335b34 c_remote_talker::mute_port | Makes him silent in the headphone of a port for the moment.
 335b9e c_remote_talker::unmute_port | Gives all headphones their volume back.
@@ -298,17 +298,17 @@
 337670 chat_codec_encode | Encodes a frame of 160 samples to 8 bytes. `effect` changes the voice; null leaves it as it is. A CHAT_CODEC_ERROR_... for a wrong argument, else 0.
 3377e0 chat_codec_encode_16khz | The same for a frame of 320 samples at 16000 per second. Only every second sample is used, without a filter, so what lies above 4000 Hz is heard as noise.
 337950 chat_codec_decode | Decodes 8 bytes to a frame of 160 samples. If the decoder was opened for it, `parameters` gets the gain, 12 filter coefficients and 12 reflection coefficients. A CHAT_CODEC_ERROR_... for a wrong argument or if there is no whole frame, else 0.
-337c20 chat_encoder_delete | Frees an encoder and sets the pointer to null. CHAT_CODEC_ERROR_HANDLE if it is none; for a decoder, oddly, CHAT_CODEC_ERROR_NOT_DECODER.
+337c20 chat_encoder_delete | Frees an encoder and sets the pointer to null. k_chat_codec_error_handle if it is none; for a decoder, oddly, k_chat_codec_error_not_decoder.
 337ca0 chat_decoder_delete | Frees a decoder. Unlike the other one it leaves the pointer as it is. Errors as there.
-337d30 chat_encoder_create | Makes an encoder. CHAT_CODEC_ERROR_MEMORY; nothing is left then. `mode` is only handed on.
-337dc0 chat_decoder_create | Makes a decoder. CHAT_CODEC_ERROR_MEMORY; as in the original the decoder is not freed if the last two allocations fail.
+337d30 chat_encoder_create | Makes an encoder. k_chat_codec_error_memory; nothing is left then. `mode` is only handed on.
+337dc0 chat_decoder_create | Makes a decoder. k_chat_codec_error_memory; as in the original the decoder is not freed if the last two allocations fail.
 337e70 chat_codec_list_functions | Makes the table with the codec's entries. Nobody reads it. 1 without memory, else 0.
-33bf10 voice_effect_from_mask | Makes the effect for a mask and writes it in the caller's form, with its check sum. CHAT_CODEC_ERROR_EFFECT or CHAT_CODEC_ERROR_MASK for a null pointer.
+33bf10 voice_effect_from_mask | Makes the effect for a mask and writes it in the caller's form, with its check sum. k_chat_codec_error_effect or k_chat_codec_error_mask for a null pointer.
 33bf70 frame_codes_pack | Writes the 17 numbers of a frame, 64 bits, to a ring of `size` bytes, and moves the position on.
 33bfe0 frame_codes_unpack | Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on.
 33c050 frame_quantize | Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these.
 33c100 frame_dequantize | Turns the numbers of a frame back into parameters.
-33c190 encoder_state_create | Makes the state of an encoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+33c190 encoder_state_create | Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
 33c270 encoder_state_free | Frees it. Returns 0.
 33c2d0 encoder_find_pitch | The pitch of the frame, found in the spectrum of 291 samples. `energy` gets their mean square.
 33c360 encoder_get_spectrum | Levels and phases of the spectrum, 256 of each, of a window that is as long as the pitch needs, moved to where speech begins. `width` gets its length and `position` how far it was moved.
@@ -318,19 +318,19 @@
 33c8d0 voice_effect_set | Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: pitch times 0.5 to 3.5, spectrum stretched by 0.65 to 1.5, robot at 50 to 500 Hz, and how much voice is left when whispering. Returns 0.
 33ca60 voice_effect_copy | Copies an effect without its head. Returns 0.
 33cad0 voice_effect_export | Writes an effect in the caller's form, with a check sum. Returns 0.
-33cb70 voice_effect_import | Reads an effect from the caller's form. CHAT_CODEC_ERROR_CHECK_SUM if the sum is wrong; it covers only the head.
+33cb70 voice_effect_import | Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong; it covers only the head.
 33cc20 conceal_frame | Puts noise like that of the pauses in place of a missing frame, and lets the voice come back softly after it. As long as no frame is missing it only learns how the pauses sound.
 33cd10 concealment_create | Makes the state of conceal_frame. 1 without memory.
 33cd80 concealment_free | Frees it. Returns 0.
 33cdb0 concealment_is_frame_good | 0 if the current frame is missing.
 33cdc0 concealment_note_frame | Notes that the next frame is missing. As in the original only after another missing one, so it never happens.
-33cde0 decoder_state_create | Makes the state of a decoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+33cde0 decoder_state_create | Makes the state of a decoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
 33cef0 decoder_state_free | Frees it. Returns 0.
 33cf60 decoder_begin_frame | Prepares the state for a new frame of parameters.
 33cfb0 decoder_keep_frame | Keeps the parameters of a frame that is used up, for the way to the next one.
 33d010 decoder_synthesize_frame | Makes the samples for the parameters of a frame. `written` gets their number, 160.
 33d0e0 code_bits_copy | Copies `count` bits from a ring to whole bytes.
-33d150 chat_codec_seek | Finds the end of the next `count` frames in the caller's ring. A CHAT_CODEC_ERROR_... for a wrong argument, CHAT_CODEC_ERROR_NO_FRAME if the ring does not hold as many, CHAT_CODEC_ERROR_LOST if no end was found.
+33d150 chat_codec_seek | Finds the end of the next `count` frames in the caller's ring. A CHAT_CODEC_ERROR_... for a wrong argument, k_chat_codec_error_no_frame if the ring does not hold as many, k_chat_codec_error_lost if no end was found.
 33d240 decoder_needs_frame | Whether the parameters of the last frame are used up.
 33d250 decoder_get_last_voicing | The voicing at the end of the last frame.
 33d260 decoder_get_last_pitch | The pitch at the end of the last frame.

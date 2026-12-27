@@ -3,6 +3,7 @@
 // how loud and dampened it goes to the reverb.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -20,8 +21,9 @@ struct s_reflection
 	float line_delay;             // of its tap in the lines 4 to 7, in seconds: this,
 	float line_delay_slope;       // and so much more for each second of the late reverb's delay
 };
+CHECK_SIZE(s_reflection, 0x14);
 
-#define LARGEST_FACTOR 0x7fffff         // just below 1, as a 24-bit fraction
+#define k_largest_factor 0x7fffff         // just below 1, as a 24-bit fraction
 const float g_fraction_24 = 8388608.0f;
 const float g_fraction_16 = 65536.0f;
 extern s_reflection g_reflections[4];
@@ -85,7 +87,7 @@ __forceinline double pole_from_power(double c, double high)
 void c_reverb_converter::compute_low_pass(long volume, long high_volume, float frequency, float rate, float *pole, float *gain)
 {
 	double angle = frequency / rate * two_pi;
-	if (volume <= VOLUME_SILENT)
+	if (volume <= k_volume_silent)
 	{
 		*pole = 0.0f;
 		*gain = 0.0f;
@@ -118,7 +120,7 @@ long __stdcall low_pass_pole(long volume, long high_volume, float frequency, flo
 {
 	long result = 0;
 	// worded for the compiler: the executable reads the parameter from the stack here, and again further down
-	if (volume > VOLUME_SILENT && *(volatile long *)&high_volume != 0)
+	if (volume > k_volume_silent && *(volatile long *)&high_volume != 0)
 	{
 		double c = cos(frequency / rate * two_pi);
 		double high = volume_to_factor(high_volume * 2);
@@ -144,8 +146,8 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 	float high_obstruction = values->obstruction * (1.0f - values->obstruction_lf_ratio);
 	float high_occlusion = values->occlusion * (1.0f - values->occlusion_lf_ratio);
 	long high = float_to_long(high_obstruction + high_occlusion) + values->direct_hf;
-	if (high < VOLUME_SILENT)
-		high = VOLUME_SILENT;
+	if (high < k_volume_silent)
+		high = k_volume_silent;
 	else if (high > 0)
 		high = 0;
 	float room = occlusion;
@@ -153,19 +155,19 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 	{
 		long volume;
 		if (distance <= 1e-05f)       // never true here
-			volume = VOLUME_SILENT;
+			volume = k_volume_silent;
 		else
 			volume = float_to_long((float)log10(distance) * 2000.0f);
 		room = volume + occlusion;    // so the reverb gets more of a voice that is far away
 	}
 	*reverb_volume = float_to_long(room) + values->room;
 	long high_room = float_to_long(high_occlusion) + values->room;   // not room_hf, as in the executable
-	if (high_room < VOLUME_SILENT)
-		high_room = VOLUME_SILENT;
+	if (high_room < k_volume_silent)
+		high_room = k_volume_silent;
 	else if (high_room > 0)
 		high_room = 0;
-	*direct_filter = low_pass_pole(0, high, hf_reference, PROCESSOR_RATE);
-	*reverb_filter = low_pass_pole(0, high_room, hf_reference, PROCESSOR_RATE);
+	*direct_filter = low_pass_pole(0, high, hf_reference, k_processor_rate);
+	*reverb_filter = low_pass_pole(0, high_room, hf_reference, k_processor_rate);
 }
 
 // Turns the ends of the delay lines from bytes into samples, four bytes each, and clears field_0 of the filters.
@@ -173,14 +175,14 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 void c_reverb_converter::prepare()
 {
 	dword i;
-	for (i = 0; i < REVERB_LINES; i++)
+	for (i = 0; i < k_reverb_lines; i++)
 	{
 		program->lines[i].end--;
 		program->lines[i].end >>= 2;
 		program->lines[i].end++;
 	}
 	program->field_1a4 = 4;
-	for (i = 0; i < REVERB_FILTERS; i++)
+	for (i = 0; i < k_reverb_filters; i++)
 		program->filters[i].field_0 = 0;
 }
 
@@ -189,9 +191,9 @@ void c_reverb_converter::prepare()
 void c_reverb_converter::set_input_filter(long volume, float frequency)
 {
 	float pole, gain;
-	compute_low_pass(0, volume, frequency, PROCESSOR_RATE, &pole, &gain);
-	program->filters[REVERB_FILTER_INPUT].pole = float_to_long(pole * g_fraction_24);
-	program->filters[REVERB_FILTER_INPUT].gain = float_to_long(gain * g_fraction_24);
+	compute_low_pass(0, volume, frequency, k_processor_rate, &pole, &gain);
+	program->filters[_reverb_filter_input].pole = float_to_long(pole * g_fraction_24);
+	program->filters[_reverb_filter_input].gain = float_to_long(gain * g_fraction_24);
 }
 
 // Sets the volumes of the four early reflections. `factor` is that of all together, 1 = full strength.
@@ -268,17 +270,17 @@ void c_reverb_converter::set_decay_filters(float decay, float ratio, float frequ
 	compute_decay_filter(&filter, program->last_line_tap >> 2, decay, ratio, frequency);
 	for (i = 0; i < 3; i++)
 	{
-		program->filters[i + REVERB_FILTERS_QUARTER].pole = filter.pole;
-		program->filters[i + REVERB_FILTERS_QUARTER].gain = filter.gain;
+		program->filters[i + _reverb_filters_quarter].pole = filter.pole;
+		program->filters[i + _reverb_filters_quarter].gain = filter.gain;
 	}
 	compute_decay_filter(&filter, program->last_line_tap, decay, ratio, frequency);
 	for (i = 0; i < 2; i++)
 	{
-		program->filters[i + REVERB_FILTERS_LAST].pole = filter.pole;
-		program->filters[i + REVERB_FILTERS_LAST].gain = filter.gain;
+		program->filters[i + _reverb_filters_last].pole = filter.pole;
+		program->filters[i + _reverb_filters_last].gain = filter.gain;
 	}
 	for (i = 0; i < 4; i++)
-		compute_decay_filter(&program->filters[i + REVERB_FILTERS_LATE], program->lines[i + REVERB_LINE_LATE].end, decay, ratio, frequency);
+		compute_decay_filter(&program->filters[i + _reverb_filters_late], program->lines[i + k_reverb_line_late].end, decay, ratio, frequency);
 }
 
 // Sets how much the lines are mixed with each other, from 0, not at all, to 1.
@@ -300,7 +302,7 @@ __forceinline void c_reverb_converter::round_times()
 {
 	long i;
 	dword k;
-	for (k = 0; k < REVERB_LINES; k++)
+	for (k = 0; k < k_reverb_lines; k++)
 		program->lines[k].end = (program->lines[k].end + 1) & ~3;
 	for (i = 0; i < 5; i++)
 		program->taps[i] = (program->taps[i] + 1) & ~3;
@@ -310,7 +312,7 @@ __forceinline void c_reverb_converter::round_times()
 	for (i = 0; i < 4; i++)
 		program->line_taps[i] = (program->line_taps[i] + 1) & ~3;
 	program->last_line_tap = (program->last_line_tap + 1) & ~3;
-	for (k = 0; k < REVERB_LINES; k++)
+	for (k = 0; k < k_reverb_lines; k++)
 		program->lines[k].end--;
 }
 
@@ -393,16 +395,16 @@ void c_reverb_converter::convert(const s_reverb *reverb, s_reverb_program *to)
 	// the taps of the reflections and the last one must not lie behind the end of their lines, and the eight mix factors must stay between
 	// -1 and 1
 	for (i = 0; i < 4; i++)
-		if (program->line_taps[i] > program->lines[i + REVERB_LINE_REFLECTIONS].end)
-			program->line_taps[i] = program->lines[i + REVERB_LINE_REFLECTIONS].end;
-	if (program->last_line_tap > program->lines[REVERB_LINE_LAST_TAP].end)
-		program->last_line_tap = program->lines[REVERB_LINE_LAST_TAP].end;
+		if (program->line_taps[i] > program->lines[i + k_reverb_line_reflections].end)
+			program->line_taps[i] = program->lines[i + k_reverb_line_reflections].end;
+	if (program->last_line_tap > program->lines[k_reverb_line_last_tap].end)
+		program->last_line_tap = program->lines[k_reverb_line_last_tap].end;
 	for (i = 0; i < 8; i++)
 	{
-		if (program->mix_factors[0][i] > LARGEST_FACTOR)
-			program->mix_factors[0][i] = LARGEST_FACTOR;
-		else if (program->mix_factors[0][i] < -LARGEST_FACTOR)
-			program->mix_factors[0][i] = -LARGEST_FACTOR;
+		if (program->mix_factors[0][i] > k_largest_factor)
+			program->mix_factors[0][i] = k_largest_factor;
+		else if (program->mix_factors[0][i] < -k_largest_factor)
+			program->mix_factors[0][i] = -k_largest_factor;
 	}
 
 	turn_into_bytes();

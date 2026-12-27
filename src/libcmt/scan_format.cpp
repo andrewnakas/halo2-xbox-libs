@@ -9,7 +9,7 @@
 
 extern "C" int __cdecl isspace(int);
 
-enum { SET_SIZE = 32 };            // bytes of a set of characters, with a bit for each
+enum { k_set_size = 32 };            // bytes of a set of characters, with a bit for each
 
 // Turns A..F and a..f into the characters behind '9', so that '0' subtracted gives the value. Digits stay.
 // @retail 0x32528c
@@ -53,7 +53,7 @@ static int skip_space(int *position, FILE *stream)
 // @retail 0x3252d4
 extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list arguments)
 {
-	char number_text[FLOAT_LENGTH + 1];
+	char number_text[k_float_length + 1];
 	char *table = 0;               // of the characters in [], a bit for each
 	int table_allocated = 0;
 	void *target = 0;
@@ -200,16 +200,16 @@ unknown:
 					{
 						__try
 						{
-							table = (char *)_alloca(SET_SIZE);
+							table = (char *)_alloca(k_set_size);
 						}
 						__except (1)
 						{
-							if ((table = (char *)malloc(SET_SIZE)) == 0)
+							if ((table = (char *)malloc(k_set_size)) == 0)
 								goto finish;
 							table_allocated = 1;
 						}
 					}
-					memset(table, 0, SET_SIZE);
+					memset(table, 0, k_set_size);
 					if (type == '{')
 					{
 						if (*set == ']')
@@ -484,8 +484,8 @@ after_sign_f:
 						width--;
 						c = NEXT();
 					}
-					if (!width_given || width > FLOAT_LENGTH)
-						width = FLOAT_LENGTH;
+					if (!width_given || width > k_float_length)
+						width = k_float_length;
 					while (IS_CLASS(c, _DIGIT) && width--)
 					{
 						started++;

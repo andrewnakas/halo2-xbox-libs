@@ -2,6 +2,7 @@
 // own calculation stands in reverb.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -34,9 +35,11 @@ struct s_effect_description
 		byte data[1];
 	};
 };
+CHECK_SIZE(s_effect_description, 0x34);
 
 // The same as the effect takes it: behind the type 0x14 bytes for a filter, 0x2c for two filters, 0x108 for the reverb.
 struct s_effect_result { dword type; byte data[1]; };
+CHECK_SIZE(s_effect_result, 0x8);
 
 // Gives the title the values that went to the effect, if it wants them. A macro: as a function it gives other code.
 #define COPY_RESULT(values, size) \
@@ -68,7 +71,7 @@ static dword __stdcall to_fraction_24(double value)
 static void __stdcall compute_peaking_filter(float frequency, float q, float gain, dword *out)
 {
 	double amplitude = pow(10.0, gain * 0.025);   // the square root of the gain as a factor
-	double angle = g_two_pi * (frequency / (double)PROCESSOR_RATE);
+	double angle = g_two_pi * (frequency / (double)k_processor_rate);
 	double alpha = sinh(1.0 / (q + q)) * sin(angle);
 	double middle = cos(angle) * -2.0;
 	double low = alpha / amplitude;
@@ -97,7 +100,7 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 		struct { dword volume; dword filter_1[5]; dword filter_2[5]; } filters;
 	};
 	if (!g_sound_device)
-		result = DSERR_INVALIDCALL;
+		result = k_dserr_invalidcall;
 	else
 	{
 		switch (description->type)
@@ -107,14 +110,14 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 			s_reverb_program program;
 			s_reverb reverb;
 			c_reverb_converter converter;
-			if (FAILED(g_sound_device->get_effect_data(effect, 0, &program, REVERB_PARAMETERS)))
+			if (FAILED(g_sound_device->get_effect_data(effect, 0, &program, k_reverb_parameters)))
 				break;
 			reverb.values = description->reverb;
 			converter.convert(&reverb, &program);
-			program.flags |= REVERB_CHANGED;
-			result = g_sound_device->set_effect_data(effect, REVERB_FLAGS, &program.flags, sizeof(program.flags), EFFECT_DEFERRED);
+			program.flags |= k_reverb_changed;
+			result = g_sound_device->set_effect_data(effect, k_reverb_flags, &program.flags, sizeof(program.flags), k_effect_deferred);
 			if (SUCCEEDED(result))
-				result = g_sound_device->set_effect_data(effect, REVERB_PARAMETERS, program.parameters, reverb_parameter_bytes, EFFECT_DEFERRED);
+				result = g_sound_device->set_effect_data(effect, k_reverb_parameters, program.parameters, reverb_parameter_bytes, k_effect_deferred);
 			if (SUCCEEDED(result))
 				result = g_sound_device->commit_effect_data();
 			COPY_RESULT(program.parameters, reverb_parameter_bytes)
@@ -137,7 +140,7 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 			break;
 		}
 		default:
-			result = DSERR_INVALIDCALL;
+			result = k_dserr_invalidcall;
 			break;
 		}
 	}

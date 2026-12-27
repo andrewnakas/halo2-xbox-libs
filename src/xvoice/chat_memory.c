@@ -4,7 +4,7 @@
 
 void *memset(void *, int, unsigned int);
 
-#define MEMORY_TAG 0x21890000          // goes with each CHAT_MEMORY_...
+#define k_memory_tag 0x21890000          // goes with each CHAT_MEMORY_...
 
 void *__stdcall function_012280(dword size, dword tag);
 void __stdcall function_0122c0(void *pointer, dword tag);

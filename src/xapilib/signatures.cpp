@@ -6,31 +6,31 @@
 // @symbol _XapipCalculateContentSignatureUpdate@12 0x2d66bf
 extern "C"
 {
-	extern HANDLE (WINAPI *g_online_signature_begin_call)(DWORD flags);  // XOnline sets these three, see SIGNATURE_ONLINE
+	extern HANDLE (WINAPI *g_online_signature_begin_call)(DWORD flags);  // XOnline sets these three, see k_signature_online
 	extern DWORD (WINAPI *g_online_signature_add_call)(void *context, const void *data, DWORD size);
 	extern DWORD (WINAPI *g_online_signature_end_call)(void *context, void *signature);
 }
 
-#define HMAC_BLOCK 16                        // double words
-#define HMAC_INNER 0x36363636                // public numbers of HMAC
-#define HMAC_OUTER 0x5c5c5c5c
+#define k_hmac_block 16                        // double words
+#define k_hmac_inner 0x36363636                // public numbers of HMAC
+#define k_hmac_outer 0x5c5c5c5c
 
-#define SETTINGS_SIZE 256                    // all settings of the console in its memory chip
-#define SETTINGS_KEY_AT 0x36                 // by the public layout of that chip the end of the serial number and the network address
-#define ONLINE_SIGNATURE_SIZE 100
+#define k_settings_size 256                    // all settings of the console in its memory chip
+#define k_settings_key_at 0x36                 // by the public layout of that chip the end of the serial number and the network address
+#define k_online_signature_size 100
 
 // Begins a keyed digest (HMAC with SHA-1). Of a key longer than 64 bytes only the first 64 count; the standard would take its
 // digest.
 // @retail 0x2d6459
 void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context)
 {
-	DWORD block[HMAC_BLOCK];
+	DWORD block[k_hmac_block];
 	if (key_size > sizeof(block))
 		key_size = sizeof(block);
 	memset(block, 0, sizeof(block));
 	memcpy(block, key, key_size);
-	for (DWORD i = 0; i < HMAC_BLOCK; i++)
-		block[i] ^= HMAC_INNER;
+	for (DWORD i = 0; i < k_hmac_block; i++)
+		block[i] ^= k_hmac_inner;
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, block, sizeof(block));
 }
@@ -48,15 +48,15 @@ void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size,
 {
 	struct
 	{
-		DWORD block[HMAC_BLOCK];
-		BYTE digest[DIGEST_SIZE];
+		DWORD block[k_hmac_block];
+		BYTE digest[k_digest_size];
 	} outer;
 	if (key_size > sizeof(outer.block))
 		key_size = sizeof(outer.block);
 	memset(outer.block, 0, sizeof(outer.block));
 	memcpy(outer.block, key, key_size);
-	for (DWORD i = 0; i < HMAC_BLOCK; i++)
-		outer.block[i] ^= HMAC_OUTER;
+	for (DWORD i = 0; i < k_hmac_block; i++)
+		outer.block[i] ^= k_hmac_outer;
 	XcSHAFinal_2d6f84(context, outer.digest);
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, &outer, sizeof(outer));
@@ -68,7 +68,7 @@ void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size,
 // @retail 0x2d6532
 extern "C" BOOL WINAPI XapiConvertSignatureToNonRoamable(s_signature_context *context, const BYTE *signature, BYTE *result)
 {
-	BYTE settings[SETTINGS_SIZE];
+	BYTE settings[k_settings_size];
 	const BYTE *key;
 	ULONG type, length;
 	BYTE any;
@@ -76,16 +76,16 @@ extern "C" BOOL WINAPI XapiConvertSignatureToNonRoamable(s_signature_context *co
 
 	key = XboxHDKey;
 	any = 0;
-	for (i = 0; i < KEY_SIZE; i++)
+	for (i = 0; i < k_key_size; i++)
 		any |= key[i];
 	if (any == 0)
 	{
 		XQueryValue(XC_MAX_ALL, &type, settings, sizeof(settings), &length);
-		key = settings + SETTINGS_KEY_AT;
+		key = settings + k_settings_key_at;
 	}
-	XShaHmacInitialize(key, KEY_SIZE, context->sha);
-	XcSHAUpdate_2d6f8a(context->sha, signature, DIGEST_SIZE);
-	XShaHmacComputeFinal(context->sha, key, KEY_SIZE, result);
+	XShaHmacInitialize(key, k_key_size, context->sha);
+	XcSHAUpdate_2d6f8a(context->sha, signature, k_digest_size);
+	XShaHmacComputeFinal(context->sha, key, k_key_size, result);
 	return TRUE;
 }
 
@@ -99,7 +99,7 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD
 	HANDLE result;
 	DWORD i;
 
-	context = (s_signature_context *)title_allocate_012280(sizeof(*context), MEMORY_ATTRIBUTES);
+	context = (s_signature_context *)title_allocate_012280(sizeof(*context), k_memory_attributes);
 	if (context == 0)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -109,7 +109,7 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD
 	context->flags = flags;
 	if (certificate->title_id != title_id)
 	{
-		for (i = 0; i < ALTERNATE_TITLES; i++)
+		for (i = 0; i < k_alternate_titles; i++)
 		{
 			if (certificate->alternate_title_ids[i] == 0)
 				goto denied;
@@ -127,7 +127,7 @@ denied:
 	}
 	else
 		context->key = XboxSignatureKey;
-	XShaHmacInitialize(context->key, KEY_SIZE, context->sha);
+	XShaHmacInitialize(context->key, k_key_size, context->sha);
 	return context;
 done:
 	return result;
@@ -137,17 +137,17 @@ done:
 // @retail 0x2d6627
 extern "C" DWORD WINAPI XapipCalculateSaveGameSignatureEnd(s_signature_context *context, BYTE *signature)
 {
-	BYTE roamable[DIGEST_SIZE];
+	BYTE roamable[k_digest_size];
 	BOOL result = TRUE;
-	BOOL local = context->flags & SIGNATURE_LOCAL;
+	BOOL local = context->flags & k_signature_local;
 
 	if (signature != 0)
 	{
-		XShaHmacComputeFinal(context->sha, context->key, KEY_SIZE, local ? roamable : signature);
+		XShaHmacComputeFinal(context->sha, context->key, k_key_size, local ? roamable : signature);
 		if (local)
 			result = XapiConvertSignatureToNonRoamable(context, roamable, signature);
 	}
-	title_free_0122c0(context, MEMORY_ATTRIBUTES);
+	title_free_0122c0(context, k_memory_attributes);
 	return result ? 0 : GetLastError();
 }
 
@@ -155,13 +155,13 @@ extern "C" DWORD WINAPI XapipCalculateSaveGameSignatureEnd(s_signature_context *
 // @retail 0x2d6689
 extern "C" HANDLE WINAPI XapipCalculateContentSignatureBegin(void)
 {
-	s_signature_context *context = (s_signature_context *)title_allocate_012280(sizeof(*context), MEMORY_ATTRIBUTES);
+	s_signature_context *context = (s_signature_context *)title_allocate_012280(sizeof(*context), k_memory_attributes);
 	if (context == 0)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return INVALID_HANDLE_VALUE;
 	}
-	context->flags = SIGNATURE_CONTENT;
+	context->flags = k_signature_content;
 	context->key = 0;
 	XcSHAInit_2d6f90(context->sha);
 	return context;
@@ -188,7 +188,7 @@ extern "C" DWORD WINAPI XapipCalculateContentSignatureEnd(s_signature_context *c
 {
 	if (signature != 0)
 		XcSHAFinal_2d6f84(context->sha, signature);
-	title_free_0122c0(context, MEMORY_ATTRIBUTES);
+	title_free_0122c0(context, k_memory_attributes);
 	return 0;
 }
 
@@ -199,11 +199,11 @@ extern "C" DWORD WINAPI XCalculateSignatureGetSize(DWORD flags)
 	DWORD size;
 	switch (flags)
 	{
-	case SIGNATURE_ROAMABLE: case SIGNATURE_LOCAL: case SIGNATURE_CONTENT: case SIGNATURE_CONTENT_4:
-		size = DIGEST_SIZE;
+	case k_signature_roamable: case k_signature_local: case k_signature_content: case k_signature_content_4:
+		size = k_digest_size;
 		break;
-	case SIGNATURE_ONLINE:
-		size = ONLINE_SIGNATURE_SIZE;
+	case k_signature_online:
+		size = k_online_signature_size;
 		break;
 	default:
 		size = 0;
@@ -218,13 +218,13 @@ extern "C" HANDLE WINAPI XCalculateSignatureBeginEx(DWORD flags, DWORD title_id)
 {
 	switch (flags)
 	{
-	case SIGNATURE_ROAMABLE:
-	case SIGNATURE_LOCAL:
+	case k_signature_roamable:
+	case k_signature_local:
 		return XapipCalculateSaveGameSignatureBegin(flags, title_id);
-	case SIGNATURE_CONTENT:
-	case SIGNATURE_CONTENT_4:
+	case k_signature_content:
+	case k_signature_content_4:
 		return XapipCalculateContentSignatureBegin();
-	case SIGNATURE_ONLINE:
+	case k_signature_online:
 		return g_online_signature_begin_call(flags);
 	default:
 		SetLastError(ERROR_NOT_SUPPORTED);
@@ -245,13 +245,13 @@ extern "C" DWORD WINAPI XCalculateSignatureUpdate(s_signature_context *context, 
 {
 	switch (context->flags)
 	{
-	case SIGNATURE_ROAMABLE:
-	case SIGNATURE_LOCAL:
+	case k_signature_roamable:
+	case k_signature_local:
 		return XapipCalculateSaveGameSignatureUpdate(context, data, size);
-	case SIGNATURE_CONTENT:
-	case SIGNATURE_CONTENT_4:
+	case k_signature_content:
+	case k_signature_content_4:
 		return XapipCalculateContentSignatureUpdate(context, data, size);
-	case SIGNATURE_ONLINE:
+	case k_signature_online:
 		return g_online_signature_add_call(context, data, size);
 	default:
 		return ERROR_NOT_SUPPORTED;
@@ -264,13 +264,13 @@ extern "C" DWORD WINAPI XCalculateSignatureEnd(s_signature_context *context, BYT
 {
 	switch (context->flags)
 	{
-	case SIGNATURE_ROAMABLE:
-	case SIGNATURE_LOCAL:
+	case k_signature_roamable:
+	case k_signature_local:
 		return XapipCalculateSaveGameSignatureEnd(context, signature);
-	case SIGNATURE_CONTENT:
-	case SIGNATURE_CONTENT_4:
+	case k_signature_content:
+	case k_signature_content_4:
 		return XapipCalculateContentSignatureEnd(context, signature);
-	case SIGNATURE_ONLINE:
+	case k_signature_online:
 		return g_online_signature_end_call(context, signature);
 	default:
 		return ERROR_NOT_SUPPORTED;

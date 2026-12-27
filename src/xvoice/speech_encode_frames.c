@@ -34,7 +34,7 @@ void post_filter_block(const float *input, float *out, const float *filter, floa
 	float unused);
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
 
-// Writes the indices of the line spectral frequencies. WMAV_FAIL if they do not have 48 bits (order 10) or 60 (order 16)
+// Writes the indices of the line spectral frequencies. k_wmav_fail if they do not have 48 bits (order 10) or 60 (order 16)
 // together.
 // @retail 0x34132a
 HRESULT encoder_write_lsf(s_wmav_encoder *encoder)
@@ -53,7 +53,7 @@ HRESULT encoder_write_lsf(s_wmav_encoder *encoder)
 			bits += encoder->lsf_widths[i];
 		}
 		if (bits != 48)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		break;
 	case 16000:
 	case 22050:
@@ -64,10 +64,10 @@ HRESULT encoder_write_lsf(s_wmav_encoder *encoder)
 			bits += encoder->lsf_widths[i];
 		}
 		if (bits != 60)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		break;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // The encoder's own decoder: speech from the excitation of a frame, with the post filter if the caller wants the samples.
@@ -98,10 +98,10 @@ void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *rea
 			{
 				switch (search->code_books[i])
 				{
-				case CODE_SILENCE:
+				case k_code_silence:
 					search->post_filter_modes[i] = 0;
 					break;
-				case CODE_NOISE:
+				case k_code_noise:
 					search->post_filter_modes[i] = 1;
 					break;
 				default:
@@ -138,10 +138,10 @@ void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *rea
 		in = search->output;
 		switch (search->post_filter_class)
 		{
-		case CLASS_SILENCE:
+		case k_class_silence:
 			mode = 0;
 			break;
-		case CLASS_UNVOICED:
+		case k_class_unvoiced:
 			mode = 1;
 			break;
 		default:
@@ -213,10 +213,10 @@ HRESULT encoder_prime_post_filter(s_wmav_encoder *encoder, const s_wmav_search *
 		default:
 			mode = 2;
 			break;
-		case CODE_NOISE:
+		case k_code_noise:
 			mode = 1;
 			break;
-		case CODE_SILENCE:
+		case k_code_silence:
 			mode = 0;
 			break;
 		}
@@ -227,10 +227,10 @@ HRESULT encoder_prime_post_filter(s_wmav_encoder *encoder, const s_wmav_search *
 				encoder->real_fft, encoder->complex_fft, &encoder->post_filter_overlap_left, encoder->post_filter_enabled, encoder->post_filter_unused);
 		memset(state, 0, 6 * sizeof(float));
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
-// Fills the histories of the speech coder from the music in front, so that they fit when speech begins. WMAV_FAIL for an order
+// Fills the histories of the speech coder from the music in front, so that they fit when speech begins. k_wmav_fail for an order
 // that is not possible.
 // @retail 0x3415c4
 HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
@@ -245,7 +245,7 @@ HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 	short i;
 
 	if (order <= 1 || order > 16)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	in = encoder->input + position;
 	out = encoder->output + position;
 	for (i = 1; i <= order; i++)
@@ -257,11 +257,11 @@ HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 	float_clear(memory->poles_history, order);
 	float_clear(&memory->weighting_histories[16], 32);
 	memory->last_pitch = 0.0f;
-	memory->last_type = CLASS_SILENCE;
+	memory->last_type = k_class_silence;
 	memory->shift_start = 0;
 	memory->shift = 0.0f;
 	memory->shift_direction = 0;
-	memory->next_epoch = (word)NO_EPOCH;
+	memory->next_epoch = (word)k_no_epoch;
 	memcpy(memory->last_lsf, encoder->lsfs[0], order * sizeof(float));
 	memcpy(memory->last_quantized_lsf, encoder->quantized_lsfs[0], order * sizeof(float));
 	out -= encoder->history_samples;
@@ -295,7 +295,7 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 	encoder->coded_bits = 0;
 	packet_clear(encoder->coded);
 	if (encoder_write_lsf(encoder))
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	count = encoder->superframe_frames;
 	for (i = 0; i < count; i++)
 	{
@@ -331,9 +331,9 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 			encoder_prime_post_filter(encoder, search);
 		encoder->last_frame_type = search->type;
 		started = 1;
-		if (search->pitch_coding == PITCH_NONE)
+		if (search->pitch_coding == k_pitch_none)
 			encoder->last_frame_pitch = 0.0f;
-		else if (search->pitch_coding == PITCH_PART)
+		else if (search->pitch_coding == k_pitch_part)
 			encoder->last_frame_pitch = search->last_and_part_pitches[search->parts];
 		else
 			encoder->last_frame_pitch = search->pitch;
@@ -353,5 +353,5 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 	encoder->coded_bits = encoder->coded_written - encoder->coded_read;
 	search_save_memory(search, encoder->memory);
 	encoder->speech_started = 1;
-	return WMAV_OK;
+	return k_wmav_ok;
 }

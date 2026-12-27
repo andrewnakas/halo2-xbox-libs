@@ -5,7 +5,7 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define ZEROED 8                       // HEAP_ZERO_MEMORY
+#define k_zeroed 8                       // HEAP_ZERO_MEMORY
 
 extern "C"
 {
@@ -55,7 +55,7 @@ void *c_client::heap_allocate(dword size, dword tag)
 // @retail 0x3c20f9
 void *c_client::heap_allocate_cleared(dword size, dword tag)
 {
-	return RtlAllocateHeap(heap, ZEROED, size);
+	return RtlAllocateHeap(heap, k_zeroed, size);
 }
 
 // Gives memory back to the library's own heap; 0 is allowed.

@@ -200,11 +200,11 @@ void epoch_find(const float *signal, s_wmav_search *search)
 
 	float_clear(work, 320);
 	search->window_width = MIN(pitches[0], pitches[1]) > 32 ? 24 : 16;
-	if (type != CLASS_VOICED && type != CLASS_TRANSITION)
+	if (type != k_class_voiced && type != k_class_transition)
 		voiced = 0;
 	else
 		voiced = 1;
-	first = search->next_epoch != (word)NO_EPOCH ? search->next_epoch - 5 : 0;
+	first = search->next_epoch != (word)k_no_epoch ? search->next_epoch - 5 : 0;
 	first = MAX(first, -count);
 	sums = work - first;
 	for (i = first; i < count - 1; i++)
@@ -246,16 +246,16 @@ void search_find_epoch(s_wmav_search *search)
 	}
 	switch (search->type)
 	{
-	case CLASS_VOICED:
-	case CLASS_TRANSITION:
+	case k_class_voiced:
+	case k_class_transition:
 		epoch_find(&signal[search->frame_samples], search);
 		break;
-	case CLASS_SILENCE:
-	case CLASS_UNVOICED:
-		search->next_epoch = (word)NO_EPOCH;
+	case k_class_silence:
+	case k_class_unvoiced:
+		search->next_epoch = (word)k_no_epoch;
 		break;
 	default:
-		search->next_epoch = (word)NO_EPOCH;
+		search->next_epoch = (word)k_no_epoch;
 		break;
 	}
 }

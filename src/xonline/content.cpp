@@ -3,6 +3,7 @@
 // library stores one there.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -11,36 +12,36 @@ extern "C"
 }
 
 // Results of the task; both are successes
-#define CONTENT_IS_NEW 0x153101
-#define CONTENT_NOTHING_NEW 0x153102
-#define CONTENT_FILE 5                       // number of the file with the earlier answers
-#define CONTENT_QUERY_SIZE 0x15              // s_content_query without the padding
-#define CONTENT_TASK_TAG 0x8044
-#define CONTENT_TIMEOUT 10000                // ms
-#define CONTENT_METHOD 1                     // of SERVICE_CONTENT
-#define FIRST_CONTENT_TIME 0x1c16d689bbd8600 // 2001-11-15 00:01: without an earlier answer everything after this is new
+#define k_content_is_new 0x153101
+#define k_content_nothing_new 0x153102
+#define k_content_file 5                       // number of the file with the earlier answers
+#define k_content_query_size 0x15              // s_content_query without the padding
+#define k_content_task_tag 0x8044
+#define k_content_timeout 10000                // ms
+#define k_content_method 1                     // of k_service_content
+#define k_first_content_time 0x1c16d689bbd8600 // 2001-11-15 00:01: without an earlier answer everything after this is new
 
 // Of XGetGameRegion, and the country that stands for each region when that of the console is not known
-#define REGION_JAPAN 2
-#define REGION_REST 4                        // neither America nor Japan
-#define COUNTRY_OF_AMERICA 0x67
-#define COUNTRY_OF_JAPAN 0x35
-#define COUNTRY_OF_REST 0x23
+#define k_region_japan 2
+#define k_region_rest 4                        // neither America nor Japan
+#define k_country_of_america 0x67
+#define k_country_of_japan 0x35
+#define k_country_of_rest 0x23
 
 // s_content_task.state
-#define CONTENT_READ_RECORD 0                // when the file is open, looks for an earlier answer
-#define CONTENT_WAIT_LOGON 1
-#define CONTENT_SEND 2
-#define CONTENT_WAIT_REPLY 3
-#define CONTENT_WAIT_FILE 4                  // until the file is written
-#define CONTENT_DONE 5
-#define CONTENT_NO_ACCOUNT 6
+#define k_content_read_record 0                // when the file is open, looks for an earlier answer
+#define k_content_wait_logon 1
+#define k_content_send 2
+#define k_content_wait_reply 3
+#define k_content_wait_file 4                  // until the file is written
+#define k_content_done 5
+#define k_content_no_account 6
 
 // s_content_task.file_state
-#define RECORDS_OPENING 1
-#define RECORDS_OPEN 2
-#define RECORDS_WRITING 5
-#define RECORDS_WRITTEN 6
+#define k_records_opening 1
+#define k_records_open 2
+#define k_records_writing 5
+#define k_records_written 6
 
 #pragma pack(push, 4)
 struct s_content_record           // 0x1c bytes: an earlier answer
@@ -51,6 +52,7 @@ struct s_content_record           // 0x1c bytes: an earlier answer
 	qword since;                  // 0xc: what the next question starts from
 	qword not_before;             // 0x14: no question before this time
 };
+CHECK_SIZE(s_content_record, 0x1c);
 #pragma pack(pop)
 
 // Puts the value there if the place is 0, in one step that no other thread can interrupt. Returns what was there before.
@@ -66,37 +68,37 @@ inline void *claim(void *volatile *place, void *value)
 }
 
 // Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there is, the
-// earlier answer is removed from the file. Returns 0 while it goes on, then CONTENT_IS_NEW, CONTENT_NOTHING_NEW (also without a question
+// earlier answer is removed from the file. Returns 0 while it goes on, then k_content_is_new, k_content_nothing_new (also without a question
 // if the earlier answer forbids one now, or if the console has no account), or an error of the file, the logon or the request.
 // @retail 0x3b0ca0
 HRESULT c_client::content_run(s_content_task *task)
 {
 	HRESULT result;
-	if (task->state == CONTENT_NO_ACCOUNT)
+	if (task->state == k_content_no_account)
 	{
-		result = CONTENT_NOTHING_NEW;
+		result = k_content_nothing_new;
 		goto done;
 	}
-	if (task->file_state == RECORDS_OPENING || task->file_state == RECORDS_WRITING)
+	if (task->file_state == k_records_opening || task->file_state == k_records_writing)
 	{
 		result = task_continue(task->file_task);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
-			if (task->file_state == RECORDS_OPENING)
-				task->file_state = RECORDS_OPEN;
-			else if (task->file_state == RECORDS_WRITING)
-				task->file_state = RECORDS_WRITTEN;
+			if (task->file_state == k_records_opening)
+				task->file_state = k_records_open;
+			else if (task->file_state == k_records_writing)
+				task->file_state = k_records_written;
 		}
 		if (FAILED(result))
 			goto done;
 	}
-	if (task->logon != 0 && task->state >= CONTENT_WAIT_LOGON && task->state <= CONTENT_WAIT_REPLY)
+	if (task->logon != 0 && task->state >= k_content_wait_logon && task->state <= k_content_wait_reply)
 	{
 		result = task_continue(task->logon);
-		if (result == ONLINE_LOGGED_ON)
+		if (result == k_online_logged_on)
 		{
-			if (task->state == CONTENT_WAIT_LOGON)
-				task->state = CONTENT_SEND;
+			if (task->state == k_content_wait_logon)
+				task->state = k_content_send;
 		}
 		else if (FAILED(result))
 			goto done;
@@ -110,8 +112,8 @@ HRESULT c_client::content_run(s_content_task *task)
 			again = 0;
 			switch (task->state)
 			{
-			case CONTENT_READ_RECORD:
-				if (task->file_state != RECORDS_OPEN)
+			case k_content_read_record:
+				if (task->file_state != k_records_open)
 					break;
 				memset(&record, 0, sizeof(record));
 				record.title_id = task->query.title_id;
@@ -127,33 +129,33 @@ HRESULT c_client::content_run(s_content_task *task)
 					get_system_time_3303f3(&now);
 					if (record.not_before > now)
 					{
-						result = CONTENT_NOTHING_NEW;
+						result = k_content_nothing_new;
 						goto done;
 					}
 					task->query.since = record.since;
 					task->has_record = 1;
 				}
 				else
-					task->query.since = FIRST_CONTENT_TIME;
-				task->state = task->logon == 0 ? CONTENT_SEND : CONTENT_WAIT_LOGON;
+					task->query.since = k_first_content_time;
+				task->state = task->logon == 0 ? k_content_send : k_content_wait_logon;
 				again = 1;
 				break;
-			case CONTENT_SEND:
-				result = web_request_init(SERVICE_CONTENT, CONTENT_METHOD, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->query, CONTENT_QUERY_SIZE, CONTENT_TIMEOUT, task->event, &task->request, 0, 0);
+			case k_content_send:
+				result = web_request_init(k_service_content, k_content_method, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->query, k_content_query_size, k_content_timeout, task->event, &task->request, 0, 0);
 				if (FAILED(result))
 					goto done;
-				task->state = CONTENT_WAIT_REPLY;
+				task->state = k_content_wait_reply;
 				break;
-			case CONTENT_WAIT_REPLY:
+			case k_content_wait_reply:
 				result = task_continue(&task->request);
 				if (result == 0)
 					break;
-				if (result != CONTENT_IS_NEW)
+				if (result != k_content_is_new)
 					goto done;
 				if (!task->has_record)
 					goto done;
 				memset(&query, 0, sizeof(query));
-				task->kept_result = CONTENT_IS_NEW;
+				task->kept_result = k_content_is_new;
 				memset(&record, 0, sizeof(record));
 				record.title_id = task->query.title_id;
 				record.country = task->query.country;
@@ -162,11 +164,11 @@ HRESULT c_client::content_run(s_content_task *task)
 				result = cache_save(task->file, task->file_task);
 				if (FAILED(result))
 					goto done;
-				task->file_state = RECORDS_WRITING;
-				task->state = CONTENT_WAIT_FILE;
+				task->file_state = k_records_writing;
+				task->state = k_content_wait_file;
 				break;
-			case CONTENT_WAIT_FILE:
-				if (task->file_state == RECORDS_WRITTEN)
+			case k_content_wait_file:
+				if (task->file_state == k_records_written)
 					task->result = task->kept_result;
 				break;
 			}
@@ -178,7 +180,7 @@ done:
 	if (result != 0)
 	{
 		task->result = result;
-		task->state = CONTENT_DONE;
+		task->state = k_content_done;
 	}
 	return result;
 }
@@ -198,43 +200,43 @@ void c_client::content_end(s_content_task *task)
 		web_request_shut_down(&task->request);
 		if (content_task == task)
 			content_task = 0;
-		memory_free(task, CONTENT_TASK_TAG);
+		memory_free(task, k_content_task_tag);
 	}
 }
 
-// Starts the question whether there is new content for this title; only one can run at a time (else ONLINE_BUSY). It logs on by itself if
+// Starts the question whether there is new content for this title; only one can run at a time (else k_online_busy). It logs on by itself if
 // nobody is logged on, and ends at the first run if the console has no account. `flags` go to the server. The other errors are
-// ONLINE_NOT_STARTED, ONLINE_NO_MEMORY, and those of the logon and of the file; *out is then 0.
+// k_online_not_started, k_online_no_memory, and those of the logon and of the file; *out is then 0.
 // @retail 0x3b0fbe
 HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*out = 0;
-	s_content_task *task = (s_content_task *)memory_allocate_cleared(sizeof(s_content_task), CONTENT_TASK_TAG);
+	s_content_task *task = (s_content_task *)memory_allocate_cleared(sizeof(s_content_task), k_content_task_tag);
 	if (task == 0)
-		return ONLINE_NO_MEMORY;
+		return k_online_no_memory;
 	if (claim((void *volatile *)&content_task, task) != 0)
 	{
-		memory_free(task, CONTENT_TASK_TAG);
-		return ONLINE_BUSY;
+		memory_free(task, k_content_task_tag);
+		return k_online_busy;
 	}
 	content_started = 1;
 	task_init(task);
 	task->run = &c_client::content_run;
 	task->cleanup = &c_client::content_end;
 	task->event = event;
-	task->state = CONTENT_READ_RECORD;
+	task->state = k_content_read_record;
 	task->result = 0;
 	byte country = this->country;
 	if (country == 0)
 	{
 		dword game_region = XGetGameRegion();
-		if (game_region & REGION_REST)
-			country = COUNTRY_OF_REST;
+		if (game_region & k_region_rest)
+			country = k_country_of_rest;
 		else
-			country = game_region & REGION_JAPAN ? COUNTRY_OF_JAPAN : COUNTRY_OF_AMERICA;
+			country = game_region & k_region_japan ? k_country_of_japan : k_country_of_america;
 	}
 	task->query.title_id = title_id;
 	task->query.country = country;
@@ -244,11 +246,11 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	{
 		s_user accounts[16];
 		s_user users[4];
-		dword service = SERVICE_CONTENT;
+		dword service = k_service_content;
 		dword count;
 		if (FAILED(accounts_list(accounts, &count)) || count == 0)
-			task->state = CONTENT_NO_ACCOUNT;
-		if (task->state != CONTENT_NO_ACCOUNT)
+			task->state = k_content_no_account;
+		if (task->state != k_content_no_account)
 		{
 			memset(users, 0, sizeof(users));
 			result = logon_start(users, &service, 1, task->event, (s_logon_task **)&task->logon);
@@ -256,10 +258,10 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 				goto failed;
 		}
 	}
-	result = cache_open(CONTENT_FILE, 0, event, 0, &task->file, &task->file_task);
+	result = cache_open(k_content_file, 0, event, 0, &task->file, &task->file_task);
 	if (SUCCEEDED(result))
 	{
-		task->file_state = RECORDS_OPENING;
+		task->file_state = k_records_opening;
 		*out = task;
 		result = 0;
 	}

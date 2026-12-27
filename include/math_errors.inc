@@ -19,4 +19,4 @@ ERROR_INEXACT	equ 8
 ; numbers of the functions
 OPERATION_SQRT	equ 5
 OPERATION_ASIN	equ 0eh
-OPERATION_POW	equ 1dh
+_operation_pow	equ 1dh

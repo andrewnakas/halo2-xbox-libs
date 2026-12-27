@@ -3,6 +3,7 @@
 // some states change them: where the picture lies in the render target, and how large one of the title's pixels is there.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
+#include "layout_checks.h"
 
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters);
 
@@ -17,7 +18,7 @@ HRESULT __stdcall Direct3D_CreateDevice(dword adapter, dword type, void *window,
 		g_segment_size = 32 * 1024;
 	g_current_device = &g_device;
 	g_device_created = 1;
-	g_device.flags |= flags & DEVICE_NO_COPIES;
+	g_device.flags |= flags & k_device_no_copies;
 	HRESULT hr = d3d_open_device(&g_device, parameters);
 	if (FAILED(hr))
 	{
@@ -41,7 +42,7 @@ void __stdcall D3DDevice_SetRenderState_EdgeAntiAlias(dword value)
 	push_dword *push = begin_push(device);
 	push_2(push, METHOD(2, NV097_SET_LINE_SMOOTH_ENABLE), value, value);
 	device->put = push + 3;
-	g_render_states[RS_EDGE_ANTIALIAS] = value;
+	g_render_states[_rs_edge_antialias] = value;
 }
 
 // Sets how depths are compared when a depth texture is read as a shadow.
@@ -52,7 +53,7 @@ void __stdcall D3DDevice_SetRenderState_ShadowFunc(dword value)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_SHADOW_DEPTH_FUNC), value - 0x200);     // the public numbers begin at 0x200, those of the chip at 0
 	device->put = push + 2;
-	g_render_states[RS_SHADOW_FUNCTION] = value;
+	g_render_states[_rs_shadow_function] = value;
 }
 
 // Sets the color of the fog; the chip wants red and blue exchanged.
@@ -63,7 +64,7 @@ void __stdcall D3DDevice_SetRenderState_FogColor(dword value)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_FOG_COLOR), EXCHANGE_RED_BLUE(value));
 	device->put = push + 2;
-	g_render_states[RS_FOG_COLOR] = value;
+	g_render_states[_rs_fog_color] = value;
 }
 
 // Sets which side of the triangles is not drawn: 0 = both are drawn, else the winding of those that are left out. The chip
@@ -82,11 +83,11 @@ void __stdcall D3DDevice_SetRenderState_CullMode(dword value)
 	else
 	{
 		push[1] = 1;
-		push_1(push + 2, METHOD(1, NV097_SET_CULL_FACE), NV097_SET_CULL_FACE_V_FRONT + (value != g_render_states[RS_FRONT_FACE]));
+		push_1(push + 2, METHOD(1, NV097_SET_CULL_FACE), NV097_SET_CULL_FACE_V_FRONT + (value != g_render_states[_rs_front_face]));
 		push += 4;
 	}
 	device->put = push;
-	g_render_states[RS_CULL_MODE] = value;
+	g_render_states[_rs_cull_mode] = value;
 }
 
 // Sets which winding is the front, and sends the cull mode again, which depends on it.
@@ -97,8 +98,8 @@ void __stdcall D3DDevice_SetRenderState_FrontFace(dword value)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_FRONT_FACE), value);
 	device->put = push + 2;
-	g_render_states[RS_FRONT_FACE] = value;
-	D3DDevice_SetRenderState_CullMode(g_render_states[RS_CULL_MODE]);
+	g_render_states[_rs_front_face] = value;
+	D3DDevice_SetRenderState_CullMode(g_render_states[_rs_cull_mode]);
 }
 
 // Lets the chip normalize the normals after they were transformed. The matrices are sent again, because their inverse needs no
@@ -110,8 +111,8 @@ void __stdcall D3DDevice_SetRenderState_NormalizeNormals(dword value)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_NORMALIZATION_ENABLE), value);
 	device->put = push + 2;
-	g_changes |= CHANGED_MATRICES;
-	g_render_states[RS_NORMALIZE] = value;
+	g_changes |= k_changed_matrices;
+	g_render_states[_rs_normalize] = value;
 }
 
 // Sets the depth test: 0 = off, 1 = by z, 2 = by w. Without a depth buffer it stays off in the chip. A change from or to w
@@ -122,11 +123,11 @@ void __stdcall D3DDevice_SetRenderState_ZEnable(dword value)
 	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), value != 0 && device->depth_buffer != 0 ? 1 : 0);
-	push_1(push + 2, METHOD(1, NV097_SET_ZMIN_MAX_CONTROL), g_render_states[RS_DEPTH_CLIP]);
+	push_1(push + 2, METHOD(1, NV097_SET_ZMIN_MAX_CONTROL), g_render_states[_rs_depth_clip]);
 	device->put = push + 4;
-	dword old = g_render_states[RS_DEPTH_TEST];
-	g_render_states[RS_DEPTH_TEST] = value;
-	if (old == DEPTH_TEST_BY_W || value == DEPTH_TEST_BY_W)
+	dword old = g_render_states[_rs_depth_test];
+	g_render_states[_rs_depth_test] = value;
+	if (old == k_depth_test_by_w || value == k_depth_test_by_w)
 	{
 		d3d_update_projection();
 		d3d_load_pass_through_program(device);
@@ -141,10 +142,10 @@ void __stdcall D3DDevice_SetRenderState_ZEnable(dword value)
 __forceinline dword stencil_mode()
 {
 	dword mode = 0;
-	if (g_render_states[RS_STENCIL_CULL] != 0)
-		mode = OCCLUDE_BY_STENCIL;
-	if (g_render_states[RS_OCCLUSION_CULL] != 0 && (g_render_states[RS_STENCIL] == 0 || g_render_states[RS_STENCIL_FAIL] == NV097_SET_STENCIL_OP_V_KEEP))
-		mode |= OCCLUDE_BY_DEPTH;
+	if (g_render_states[_rs_stencil_cull] != 0)
+		mode = k_occlude_by_stencil;
+	if (g_render_states[_rs_occlusion_cull] != 0 && (g_render_states[_rs_stencil] == 0 || g_render_states[_rs_stencil_fail] == NV097_SET_STENCIL_OP_V_KEEP))
+		mode |= k_occlude_by_depth;
 	return mode;
 }
 
@@ -153,7 +154,7 @@ __forceinline dword stencil_mode()
 void __stdcall D3DDevice_SetRenderState_StencilEnable(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_STENCIL] = value;
+	g_render_states[_rs_stencil] = value;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_OCCLUDE_ZSTENCIL_EN), stencil_mode());
 	push_1(push + 2, METHOD(1, NV097_SET_STENCIL_TEST_ENABLE), value != 0 && device->depth_buffer != 0 ? 1 : 0);
@@ -165,7 +166,7 @@ void __stdcall D3DDevice_SetRenderState_StencilEnable(dword value)
 void __stdcall D3DDevice_SetRenderState_StencilFail(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_STENCIL_FAIL] = value;
+	g_render_states[_rs_stencil_fail] = value;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_OCCLUDE_ZSTENCIL_EN), stencil_mode());
 	push_1(push + 2, METHOD(1, NV097_SET_STENCIL_OP_FAIL), value);
@@ -188,7 +189,7 @@ void __stdcall D3DDevice_SetRenderState_TextureFactor(dword value)
 		while (--i != 0);
 		device->put = push;
 	}
-	g_render_states[RS_TEXTURE_FACTOR] = value;
+	g_render_states[_rs_texture_factor] = value;
 }
 
 // Sets the width of lines, a float in pixels. The chip gets eighths of a pixel, at most 511.
@@ -202,7 +203,7 @@ void __stdcall D3DDevice_SetRenderState_LineWidth(dword value)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), width);
 	device->put = push + 2;
-	g_render_states[RS_LINE_WIDTH] = value;
+	g_render_states[_rs_line_width] = value;
 }
 
 // Switches the noise that hides the coarse colors of DXT1 textures. It is used only for targets of 32 bits a pixel, and is
@@ -212,17 +213,17 @@ void __stdcall D3DDevice_SetRenderState_Dxt1NoiseEnable(dword value)
 {
 	s_device *device = g_current_device;
 	dword enable = 0;
-	if ((g_format_properties[device->render_target->format_code()] & PROPERTY_BITS) == 32)
+	if ((g_format_properties[device->render_target->format_code()] & k_property_bits) == 32)
 		enable = value;
-	if (enable != (device->flags & DEVICE_NOISE))
+	if (enable != (device->flags & k_device_noise))
 	{
-		device->flags ^= DEVICE_NOISE;
+		device->flags ^= k_device_noise;
 		push_dword *push = begin_push(device);
 		push_1(push, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
-		push_1(push + 2, METHOD(1, NV097_NO_OPERATION), COMMAND(COMMAND_NOISE, enable));
+		push_1(push + 2, METHOD(1, NV097_NO_OPERATION), COMMAND(k_command_noise, enable));
 		device->put = push + 4;
 	}
-	g_render_states[RS_NOISE] = value;
+	g_render_states[_rs_noise] = value;
 }
 
 // Switches the conversion of textures from YUV to RGB.
@@ -230,7 +231,7 @@ void __stdcall D3DDevice_SetRenderState_Dxt1NoiseEnable(dword value)
 void __stdcall D3DDevice_SetRenderState_YuvEnable(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_YUV] = value;
+	g_render_states[_rs_yuv] = value;
 	push_dword *push = begin_push(device);
 	device->put = d3d_push_control(push, device);
 }
@@ -240,7 +241,7 @@ void __stdcall D3DDevice_SetRenderState_YuvEnable(dword value)
 void __stdcall D3DDevice_SetRenderState_OcclusionCullEnable(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_OCCLUSION_CULL] = value;
+	g_render_states[_rs_occlusion_cull] = value;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_OCCLUDE_ZSTENCIL_EN), stencil_mode());
 	device->put = push + 2;
@@ -251,7 +252,7 @@ void __stdcall D3DDevice_SetRenderState_OcclusionCullEnable(dword value)
 void __stdcall D3DDevice_SetRenderState_StencilCullEnable(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_STENCIL_CULL] = value;
+	g_render_states[_rs_stencil_cull] = value;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_OCCLUDE_ZSTENCIL_EN), stencil_mode());
 	device->put = push + 2;
@@ -261,7 +262,7 @@ void __stdcall D3DDevice_SetRenderState_StencilCullEnable(dword value)
 // @retail 0x3f5950
 void __stdcall D3DDevice_SetRenderState_RopZCmpAlwaysRead(dword value)
 {
-	g_render_states[RS_DEPTH_ALWAYS_READ] = value;
+	g_render_states[_rs_depth_always_read] = value;
 	d3d_send_depth_bits();
 }
 
@@ -269,7 +270,7 @@ void __stdcall D3DDevice_SetRenderState_RopZCmpAlwaysRead(dword value)
 // @retail 0x3f5970
 void __stdcall D3DDevice_SetRenderState_RopZRead(dword value)
 {
-	g_render_states[RS_DEPTH_READ] = value;
+	g_render_states[_rs_depth_read] = value;
 	d3d_send_depth_bits();
 }
 
@@ -277,11 +278,11 @@ void __stdcall D3DDevice_SetRenderState_RopZRead(dword value)
 // @retail 0x3f5990
 void __stdcall D3DDevice_SetRenderState_DoNotCullUncompressed(dword value)
 {
-	g_render_states[RS_KEEP_UNCOMPRESSED] = value;
+	g_render_states[_rs_keep_uncompressed] = value;
 	d3d_send_depth_bits();
 }
 
-// a state below FIRST_MARKED_STATE whose method the caller knows
+// a state below k_first_marked_state whose method the caller knows
 __forceinline void set_simple(dword state, dword method, dword value)
 {
 	D3DDevice_SetRenderState_Simple(method, value);
@@ -296,12 +297,12 @@ void __stdcall D3DDevice_SetRenderState_ZBias(dword value)
 	dword enable = value != 0;
 	float units = -(float)value;
 	float slope = units * 0.25f;
-	set_simple(RS_OFFSET_SLOPE, METHOD(1, NV097_SET_POLYGON_OFFSET_SCALE_FACTOR), as_dword(slope));
-	set_simple(RS_OFFSET_UNITS, METHOD(1, NV097_SET_POLYGON_OFFSET_BIAS), as_dword(units));
-	set_simple(RS_OFFSET_POINTS, METHOD(1, NV097_SET_POLY_OFFSET_POINT_ENABLE), enable);
-	set_simple(RS_OFFSET_LINES, METHOD(1, NV097_SET_POLY_OFFSET_LINE_ENABLE), enable);
-	set_simple(RS_OFFSET_AREAS, METHOD(1, NV097_SET_POLY_OFFSET_FILL_ENABLE), enable);
-	g_render_states[RS_Z_BIAS] = value;
+	set_simple(_rs_offset_slope, METHOD(1, NV097_SET_POLYGON_OFFSET_SCALE_FACTOR), as_dword(slope));
+	set_simple(_rs_offset_units, METHOD(1, NV097_SET_POLYGON_OFFSET_BIAS), as_dword(units));
+	set_simple(_rs_offset_points, METHOD(1, NV097_SET_POLY_OFFSET_POINT_ENABLE), enable);
+	set_simple(_rs_offset_lines, METHOD(1, NV097_SET_POLY_OFFSET_LINE_ENABLE), enable);
+	set_simple(_rs_offset_areas, METHOD(1, NV097_SET_POLY_OFFSET_FILL_ENABLE), enable);
+	g_render_states[_rs_z_bias] = value;
 }
 
 // Sets how many samples the back buffer has for a pixel (a SAMPLES_ number).
@@ -309,7 +310,7 @@ void __stdcall D3DDevice_SetRenderState_ZBias(dword value)
 void __stdcall D3DDevice_SetRenderState_MultiSampleMode(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_MULTISAMPLE_MODE] = value;
+	g_render_states[_rs_multisample_mode] = value;
 	if (device->render_target == device->back_buffer)
 		d3d_update_scale(device, 0);
 }
@@ -319,7 +320,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleMode(dword value)
 void __stdcall D3DDevice_SetRenderState_MultiSampleRenderTargetMode(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_TARGET_MULTISAMPLE_MODE] = value;
+	g_render_states[_rs_target_multisample_mode] = value;
 	if (device->render_target != device->back_buffer)
 		d3d_update_scale(device, 0);
 }
@@ -329,7 +330,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleRenderTargetMode(dword value)
 void __stdcall D3DDevice_SetRenderState_MultiSampleAntiAlias(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_ANTIALIAS] = value;
+	g_render_states[_rs_antialias] = value;
 	d3d_load_pass_through_program(device);
 	d3d_send_antialiasing(device);
 	push_dword *push = begin_push(device);
@@ -341,7 +342,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleAntiAlias(dword value)
 void __stdcall D3DDevice_SetRenderState_MultiSampleMask(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_MULTISAMPLE_MASK] = value;
+	g_render_states[_rs_multisample_mask] = value;
 	d3d_send_antialiasing(device);
 }
 
@@ -350,7 +351,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleMask(dword value)
 void __stdcall D3DDevice_SetRenderState_SampleAlpha(dword value)
 {
 	s_device *device = g_current_device;
-	g_render_states[RS_SAMPLE_ALPHA] = value;
+	g_render_states[_rs_sample_alpha] = value;
 	d3d_send_antialiasing(device);
 }
 
@@ -371,7 +372,7 @@ void __stdcall D3DDevice_SetRenderState_LogicOp(dword value)
 		push += 3;
 	}
 	device->put = push;
-	g_render_states[RS_LOGIC_OPERATION] = value;
+	g_render_states[_rs_logic_operation] = value;
 }
 
 // Sets how polygons are filled: points, lines or area. The back gets its own mode only with two-sided lighting.
@@ -380,20 +381,20 @@ void __stdcall D3DDevice_SetRenderState_FillMode(dword value)
 {
 	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
-	dword back = g_render_states[RS_BACK_FILL_MODE];
-	if (g_render_states[RS_TWO_SIDED] == 0)
+	dword back = g_render_states[_rs_back_fill_mode];
+	if (g_render_states[_rs_two_sided] == 0)
 		back = value;
 	push_2(push, METHOD(2, NV097_SET_FRONT_POLYGON_MODE), value, back);
 	device->put = push + 3;
-	g_render_states[RS_FILL_MODE] = value;
+	g_render_states[_rs_fill_mode] = value;
 }
 
 // Sets how the backs of polygons are filled.
 // @retail 0x3f5bf0
 void __stdcall D3DDevice_SetRenderState_BackFillMode(dword value)
 {
-	g_render_states[RS_BACK_FILL_MODE] = value;
-	D3DDevice_SetRenderState_FillMode(g_render_states[RS_FILL_MODE]);
+	g_render_states[_rs_back_fill_mode] = value;
+	D3DDevice_SetRenderState_FillMode(g_render_states[_rs_fill_mode]);
 }
 
 // Switches the lighting of the backs, with material and colors of their own.
@@ -405,9 +406,9 @@ void __stdcall D3DDevice_SetRenderState_TwoSidedLighting(dword value)
 	push_1(push, METHOD(1, NV097_SET_LIGHT_TWO_SIDE_ENABLE), value);
 	device->put = push + 2;
 	if (value != 0)
-		g_changes |= CHANGED_LIGHTING | CHANGED_LIGHT_COLORS;
-	g_render_states[RS_TWO_SIDED] = value;
-	D3DDevice_SetRenderState_FillMode(g_render_states[RS_FILL_MODE]);
+		g_changes |= k_changed_lighting | k_changed_light_colors;
+	g_render_states[_rs_two_sided] = value;
+	D3DDevice_SetRenderState_FillMode(g_render_states[_rs_fill_mode]);
 }
 
 // Sets how many matrices a vertex is blended from.
@@ -415,11 +416,11 @@ void __stdcall D3DDevice_SetRenderState_TwoSidedLighting(dword value)
 void __stdcall D3DDevice_SetRenderState_VertexBlend(dword value)
 {
 	s_device *device = g_current_device;
-	g_changes |= CHANGED_MATRICES;
+	g_changes |= k_changed_matrices;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_SKIN_MODE), value);
 	device->put = push + 2;
-	g_render_states[RS_VERTEX_BLEND] = value;
+	g_render_states[_rs_vertex_blend] = value;
 }
 
 // Sets which program (PROGRAM_) each texture stage of the pixel shader runs, 5 bits for each stage.
@@ -427,8 +428,8 @@ void __stdcall D3DDevice_SetRenderState_VertexBlend(dword value)
 void __stdcall d3d_set_state_texture_programs(dword value)
 {
 	g_current_device->texture_programs = value;
-	g_changes |= CHANGED_TEXTURE_PROGRAMS;
-	g_render_states[RS_TEXTURE_PROGRAMS] = value;
+	g_changes |= k_changed_texture_programs;
+	g_render_states[_rs_texture_programs] = value;
 }
 
 // Sets a render state that is one method and one value for the chip; `method` is the whole header. The caller keeps the copy.
@@ -471,41 +472,41 @@ void __stdcall D3DDevice_SetTextureStageState_TexCoordIndex(dword stage, dword v
 	dword mode = value & 0xffff0000;
 	if (mode != 0)
 	{
-		push[0] = METHOD(1, NV097_SET_VERTEX_DATA4UB + ELEMENT_COORDINATES * 4) + stage * 4;
+		push[0] = METHOD(1, NV097_SET_VERTEX_DATA4UB + _element_coordinates * 4) + stage * 4;
 		push[1] = 0xff000000;      // 0, 0, 0, 1 as long as no stream gives the coordinates
 		push += 2;
 		source = stage;
 		switch (mode)
 		{
-		case COORDINATES_FROM_NORMAL:
+		case k_coordinates_from_normal:
 			uses_normal = 1;
 			generated = NV097_SET_TEXGEN_NORMAL_MAP;
 			break;
-		case COORDINATES_FROM_REFLECTION:
+		case k_coordinates_from_reflection:
 			uses_normal = 1;
 			generated = NV097_SET_TEXGEN_REFLECTION_MAP;
 			break;
-		case COORDINATES_FROM_POSITION:
+		case k_coordinates_from_position:
 			generated = NV097_SET_TEXGEN_EYE_LINEAR;
 			break;
-		case COORDINATES_FROM_OBJECT:
+		case k_coordinates_from_object:
 			generated = NV097_SET_TEXGEN_OBJECT_LINEAR;
 			break;
 		default:
 			__assume(0);
 		}
 	}
-	g_texture_vertex_elements[stage] = source + ELEMENT_COORDINATES;
+	g_texture_vertex_elements[stage] = source + _element_coordinates;
 	push[0] = METHOD(3, NV097_SET_TEXGEN_S) + stage * 16;
 	push[1] = generated;
 	push[2] = generated;
 	push[3] = generated;
 	device->put = push + 4;
 	if (device->normal_stages == 0 && uses_normal != 0)
-		g_changes |= CHANGED_MATRICES;
+		g_changes |= k_changed_matrices;
 	dword bit = 1 << stage;
 	device->normal_stages = (device->normal_stages & ~bit) | uses_normal << stage;
-	g_changes |= CHANGED_TEXTURES | CHANGED_SHADER | CHANGED_TEXTURE_MATRICES;
+	g_changes |= k_changed_textures | k_changed_shader | k_changed_texture_matrices;
 }
 
 // Sets a value of a stage's bump environment (matrix, scale, offset). Without a pixel shader the stage behind it uses the
@@ -518,7 +519,7 @@ void __stdcall D3DDevice_SetTextureStageState_BumpEnv(dword stage, dword state, 
 	if (unit & 3)       // neither 0 nor 4
 	{
 		push_dword *push = begin_push(device);
-		push[0] = METHOD(1, NV097_SET_TEXTURE_SET_BUMP_ENV_MAT - TS_BUMP_MATRIX * 4) + (unit * 16 + state) * 4;
+		push[0] = METHOD(1, NV097_SET_TEXTURE_SET_BUMP_ENV_MAT - _ts_bump_matrix * 4) + (unit * 16 + state) * 4;
 		push[1] = value;
 		device->put = push + 2;
 	}
@@ -534,7 +535,7 @@ void __stdcall D3DDevice_SetTextureStageState_BorderColor(dword stage, dword val
 	push[0] = METHOD(1, NV097_SET_TEXTURE_BORDER_COLOR) + stage * 64;
 	push[1] = value;
 	device->put = push + 2;
-	g_stage_states[stage][TS_BORDER_COLOR] = value;
+	g_stage_states[stage][_ts_border_color] = value;
 }
 
 // Sets the color that counts as transparent.
@@ -546,39 +547,40 @@ void __stdcall D3DDevice_SetTextureStageState_ColorKeyColor(dword stage, dword v
 	push[0] = METHOD(1, NV097_SET_COLOR_KEY_COLOR) + stage * 4;
 	push[1] = value;
 	device->put = push + 2;
-	g_stage_states[stage][TS_COLOR_KEY] = value;
+	g_stage_states[stage][_ts_color_key] = value;
 }
 
 // Sets any texture stage state by number: most are only kept and marked for the next draw, four kinds go to the chip at once.
 // @retail 0x3f5f30
 void __stdcall d3d_set_stage_state(dword stage, dword state, dword value)
 {
-	if ((int)state < TS_COLOR_OPERATION)
+	if ((int)state < _ts_color_operation)
 	{
 		g_changes |= CHANGED_TEXTURE(stage);
 		g_stage_states[stage][state] = value;
 	}
-	else if (state == TS_COLOR_OPERATION)
+	else if (state == _ts_color_operation)
 	{
-		g_changes |= value < OP_BUMP ? CHANGED_COMBINERS : CHANGED_COMBINERS | CHANGED_TEXTURE_PROGRAMS | CHANGED_TEXTURES;
-		g_stage_states[stage][TS_COLOR_OPERATION] = value;
+		g_changes |= value < _op_bump ? k_changed_combiners : k_changed_combiners | k_changed_texture_programs | k_changed_textures;
+		g_stage_states[stage][_ts_color_operation] = value;
 	}
-	else if ((int)state < TS_BUMP_MATRIX)
+	else if ((int)state < _ts_bump_matrix)
 	{
 		g_changes |= g_changes_of_stage_states[state];
 		g_stage_states[stage][state] = value;
 	}
-	else if (state == TS_COORDINATES)
+	else if (state == _ts_coordinates)
 		D3DDevice_SetTextureStageState_TexCoordIndex(stage, value);
-	else if (state == TS_BORDER_COLOR)
+	else if (state == _ts_border_color)
 		D3DDevice_SetTextureStageState_BorderColor(stage, value);
-	else if (state == TS_COLOR_KEY)
+	else if (state == _ts_color_key)
 		D3DDevice_SetTextureStageState_ColorKeyColor(stage, value);
-	else if ((int)state <= TS_BUMP_OFFSET)
+	else if ((int)state <= _ts_bump_offset)
 		D3DDevice_SetTextureStageState_BumpEnv(stage, state, value);
 }
 
 struct s_six { dword values[6]; };     // the four of the matrix, scale, offset
+CHECK_SIZE(s_six, 0x18);
 
 // Writes the bump environments of three stages again, because a pixel shader shifts them by one unit. Returns the next free
 // place.
@@ -589,7 +591,7 @@ push_dword *__stdcall d3d_push_bump_environments(push_dword *push, s_device *dev
 	for (dword i = 0; i <= 2; i++)
 	{
 		push[0] = METHOD(6, NV097_SET_TEXTURE_SET_BUMP_ENV_MAT + 1 * 64) + i * 64;
-		*(s_six *)(push + 1) = *(s_six *)&g_stage_states[stage][TS_BUMP_MATRIX];
+		*(s_six *)(push + 1) = *(s_six *)&g_stage_states[stage][_ts_bump_matrix];
 		push += 7;
 		stage++;
 	}
@@ -597,6 +599,7 @@ push_dword *__stdcall d3d_push_bump_environments(push_dword *push, s_device *dev
 }
 
 struct s_vector4 { float x, y, z, w; };
+CHECK_SIZE(s_vector4, 0x10);
 
 // Calculates offset and scale that turn the projected position into pixels and depth.
 // @retail 0x3f6060
@@ -605,7 +608,7 @@ void __stdcall d3d_viewport_transform(s_vector4 *offset, s_vector4 *scale)
 	s_device *device = g_current_device;
 	float x = (float)device->viewport_x * device->scale_x + device->offset_x;
 	float y = (float)device->viewport_y * device->scale_y + device->offset_y;
-	if ((device->flags & DEVICE_SAMPLES) && g_render_states[RS_ANTIALIAS] != 0)
+	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
 	{
 		x -= 0.5f;
 		y -= 0.5f;
@@ -629,19 +632,19 @@ void __stdcall d3d_viewport_transform(s_vector4 *offset, s_vector4 *scale)
 // @retail 0x3f6190
 push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 {
-	if (device->vertex_shader->flags & (SHADER_TRANSFORMED | SHADER_PROGRAM))
+	if (device->vertex_shader->flags & (k_shader_transformed | k_shader_program))
 	{
 		s_vector4 scale, offset;
 		d3d_viewport_transform(&offset, &scale);
-		if (!(device->flags & DEVICE_OWN_CONSTANTS))
+		if (!(device->flags & k_device_own_constants))
 		{
 			push_vector(push, METHOD(4, NV097_SET_VIEWPORT_OFFSET), &offset.x);
 			push_vector(push + 5, METHOD(4, NV097_SET_VIEWPORT_SCALE), &scale.x);
 			push += 10;
 		}
-		if (!(device->clip_flags & CLIP_PROGRAM_GIVEN))
+		if (!(device->clip_flags & k_clip_program_given))
 		{
-			if (g_render_states[RS_DEPTH_TEST] == DEPTH_TEST_BY_W)
+			if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 			{
 				device->program_clip_near = device->inverse_far_w * device->near_w * device->depth_scale;
 				device->program_clip_far = device->depth_scale;
@@ -658,7 +661,7 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 	{
 		float x = (float)device->viewport_x * device->scale_x + device->offset_x;
 		float y = (float)device->viewport_y * device->scale_y + device->offset_y;
-		if ((device->flags & DEVICE_SAMPLES) && g_render_states[RS_ANTIALIAS] != 0)
+		if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
 		{
 			x -= 0.5f;
 			y -= 0.5f;
@@ -669,9 +672,9 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 		((float *)push)[3] = 0.0f;
 		((float *)push)[4] = 0.0f;
 		push += 5;
-		if (!(device->clip_flags & CLIP_FIXED_GIVEN))
+		if (!(device->clip_flags & k_clip_fixed_given))
 		{
-			if (g_render_states[RS_DEPTH_TEST] == DEPTH_TEST_BY_W)
+			if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 			{
 				device->fixed_clip_near = device->inverse_far_w * device->near_w * device->depth_scale;
 				device->fixed_clip_far = device->depth_scale;
@@ -691,14 +694,14 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 push_dword *__stdcall d3d_push_control(push_dword *push, s_device *device)
 {
 	dword mode = NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE | NV097_SET_CONTROL0_STENCIL_WRITE;
-	if (g_render_states[RS_YUV] != 0)
+	if (g_render_states[_rs_yuv] != 0)
 		mode = NV097_SET_CONTROL0_CRYCB_TO_RGB | NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE | NV097_SET_CONTROL0_STENCIL_WRITE;
-	if (g_render_states[RS_DEPTH_TEST] == DEPTH_TEST_BY_W)
+	if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 		mode |= NV097_SET_CONTROL0_Z_PERSPECTIVE;
 	if (device->depth_buffer != 0)
 	{
 		dword format = device->depth_buffer->format_code();
-		if (format == FORMAT_F16 || format == FORMAT_F24S8 || format == FORMAT_LINEAR_F16 || format == FORMAT_LINEAR_F24S8)
+		if (format == k_format_f16 || format == k_format_f24s8 || format == k_format_linear_f16 || format == k_format_linear_f24s8)
 			mode |= NV097_SET_CONTROL0_Z_FORMAT_FLOAT;
 	}
 	push_1(push, METHOD(1, NV097_SET_CONTROL0), mode);
@@ -709,8 +712,8 @@ push_dword *__stdcall d3d_push_control(push_dword *push, s_device *device)
 // @retail 0x3f63f0
 void __stdcall d3d_send_antialiasing(s_device *device)
 {
-	dword mode = g_render_states[RS_MULTISAMPLE_MASK] << 16 | g_render_states[RS_SAMPLE_ALPHA];
-	if ((device->flags & DEVICE_SAMPLES) && g_render_states[RS_ANTIALIAS] != 0)
+	dword mode = g_render_states[_rs_multisample_mask] << 16 | g_render_states[_rs_sample_alpha];
+	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
 		mode |= NV097_SET_ANTI_ALIASING_CONTROL_ENABLE;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_ANTI_ALIASING_CONTROL), mode);
@@ -723,20 +726,20 @@ void __stdcall d3d_send_antialiasing(s_device *device)
 void __stdcall d3d_send_depth_bits()
 {
 	s_device *device = g_current_device;
-	device->miniport.debug_registers[DEBUG_DEPTH] &= ~DEBUG_DEPTH_KEEP_UNCOMPRESSED;
-	if (g_render_states[RS_KEEP_UNCOMPRESSED] != 0)
-		device->miniport.debug_registers[DEBUG_DEPTH] |= DEBUG_DEPTH_KEEP_UNCOMPRESSED;
-	device->miniport.debug_registers[DEBUG_DEPTH_2] &= ~(DEBUG_DEPTH_2_READ | DEBUG_DEPTH_2_ALWAYS_READ | 0x10000000);
-	if (g_render_states[RS_DEPTH_ALWAYS_READ] != 0)
-		device->miniport.debug_registers[DEBUG_DEPTH_2] |= DEBUG_DEPTH_2_ALWAYS_READ;
-	if (g_render_states[RS_DEPTH_READ] != 0)
-		device->miniport.debug_registers[DEBUG_DEPTH_2] |= DEBUG_DEPTH_2_READ;
+	device->miniport.debug_registers[k_debug_depth] &= ~k_debug_depth_keep_uncompressed;
+	if (g_render_states[_rs_keep_uncompressed] != 0)
+		device->miniport.debug_registers[k_debug_depth] |= k_debug_depth_keep_uncompressed;
+	device->miniport.debug_registers[k_debug_depth_2] &= ~(k_debug_depth_2_read | k_debug_depth_2_always_read | 0x10000000);
+	if (g_render_states[_rs_depth_always_read] != 0)
+		device->miniport.debug_registers[k_debug_depth_2] |= k_debug_depth_2_always_read;
+	if (g_render_states[_rs_depth_read] != 0)
+		device->miniport.debug_registers[k_debug_depth_2] |= k_debug_depth_2_read;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
-	push_2(push + 2, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), REGISTER_DEBUG_DEPTH, device->miniport.debug_registers[DEBUG_DEPTH]);
-	push_1(push + 5, METHOD(1, NV097_NO_OPERATION), COMMAND_WRITE_REGISTER);
-	push_2(push + 7, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), REGISTER_DEBUG_DEPTH_2, device->miniport.debug_registers[DEBUG_DEPTH_2]);
-	push_1(push + 10, METHOD(1, NV097_NO_OPERATION), COMMAND_WRITE_REGISTER);
+	push_2(push + 2, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), k_register_debug_depth, device->miniport.debug_registers[k_debug_depth]);
+	push_1(push + 5, METHOD(1, NV097_NO_OPERATION), k_command_write_register);
+	push_2(push + 7, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), k_register_debug_depth_2, device->miniport.debug_registers[k_debug_depth_2]);
+	push_1(push + 10, METHOD(1, NV097_NO_OPERATION), k_command_write_register);
 	device->put = push + 12;
 }
 
@@ -751,7 +754,7 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 	{
 		float x = device->buffer_scale_x;
 		float y = device->buffer_scale_y;
-		samples = g_render_states[RS_MULTISAMPLE_MODE];
+		samples = g_render_states[_rs_multisample_mode];
 		dword wanted_width = d3d_float_to_int((float)device->front_buffer->width() * x + 0.5f);
 		dword wanted_height = d3d_float_to_int((float)device->front_buffer->height() * y + 0.5f);
 		scale_x = x;
@@ -765,7 +768,7 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 	{
 		scale_x = 1.0f;
 		scale_y = 1.0f;
-		samples = g_render_states[RS_TARGET_MULTISAMPLE_MODE];
+		samples = g_render_states[_rs_target_multisample_mode];
 		s_surface *target = device->render_target;
 		dword w = target->width();
 		width = w;
@@ -774,14 +777,14 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 	}
 	dword format = device->target_format;
 	dword flags = device->flags;
-	flags &= ~DEVICE_SAMPLES;
+	flags &= ~k_device_samples;
 	device->flags = flags;
-	if (samples != SAMPLES_ONE && !(format & NV097_SET_SURFACE_FORMAT_SWIZZLE))
+	if (samples != k_samples_one && !(format & NV097_SET_SURFACE_FORMAT_SWIZZLE))
 	{
-		device->flags = flags | DEVICE_SAMPLES;
+		device->flags = flags | k_device_samples;
 		scale_x *= 0.5f;
 		width = (width + 1) >> 1;
-		if (samples == SAMPLES_FOUR)
+		if (samples == k_samples_four)
 		{
 			scale_y *= 0.5f;
 			height = (height + 1) >> 1;
@@ -802,8 +805,8 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 	{
 		device->scale = scale;
 		device->detail_bias = g_detail_biases[d3d_float_to_int(scale + scale + 0.5f)];
-		g_changes |= CHANGED_TEXTURES | CHANGED_POINTS;
-		dword line = d3d_float_to_int(as_float(g_render_states[RS_LINE_WIDTH]) * scale * 8.0f + 0.5f);
+		g_changes |= k_changed_textures | k_changed_points;
+		dword line = d3d_float_to_int(as_float(g_render_states[_rs_line_width]) * scale * 8.0f + 0.5f);
 		if (line > 511)
 			line = 511;
 		push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), line);
@@ -811,7 +814,7 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 	}
 	device->put = push;
 	d3d_send_antialiasing(device);
-	if (device->vertex_shader->flags & SHADER_TRANSFORMED)
+	if (device->vertex_shader->flags & k_shader_transformed)
 		d3d_load_pass_through_program(device);
 	D3DDevice_SetViewport(viewport);
 }

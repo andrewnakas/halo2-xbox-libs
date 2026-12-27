@@ -3,12 +3,14 @@
 // then find_catch. The words are explained in crt_eh.h.
 // @flags /O1
 #include "crt_eh.h"
+#include "layout_checks.h"
 
 // @symbol ?_CallMemberFunction1@@YGXPAX00@Z 0x32203a
 // @symbol ?_CallMemberFunction2@@YGXPAX00H@Z 0x32203a
 #pragma intrinsic(strcmp)
 
 struct s_type_name { void *vtable; void *readable; char decorated[1]; };   // the start of a type_info
+CHECK_SIZE(s_type_name, 0xc);
 
 struct s_displacement             // how a pointer to a class becomes one to its base
 {
@@ -16,6 +18,7 @@ struct s_displacement             // how a pointer to a class becomes one to its
 	int table_offset;             // 0x4: of the table of virtual bases, negative: none
 	int entry_offset;             // 0x8: in that table
 };
+CHECK_SIZE(s_displacement, 0xc);
 
 struct s_catchable_type           // a type in whose form an exception can be caught
 {
@@ -25,10 +28,12 @@ struct s_catchable_type           // a type in whose form an exception can be ca
 	int size;                     // 0x14
 	void *copy;                   // 0x18: the copy constructor
 };
+CHECK_SIZE(s_catchable_type, 0x1c);
 
-enum { TYPE_PLAIN_DATA = 1, TYPE_BY_REFERENCE_ONLY = 2, TYPE_HAS_VIRTUAL_BASES = 4 };
+enum e_type { _type_plain_data = 1, _type_by_reference_only = 2, _type_has_virtual_bases = 4 };
 
 struct s_catchable_types { int count; const s_catchable_type *types[1]; };
+CHECK_SIZE(s_catchable_types, 0x8);
 
 typedef int (__cdecl *forward_handler)(EHExceptionRecord *, EHRegistrationNode *, void *context, void *dispatcher,
 	const _s_FuncInfo *, int depth, EHRegistrationNode *marker, int recursive);
@@ -40,8 +45,9 @@ struct s_throw_info               // what a throw tells about its object
 	forward_handler forward;      // 0x8: searches in place of the frame handler, for exceptions of a newer form
 	const s_catchable_types *types;                     // 0xc
 };
+CHECK_SIZE(s_throw_info, 0x10);
 
-enum { THROWN_CONST = 1, THROWN_VOLATILE = 2 };
+enum { _thrown_const = 1, _thrown_volatile = 2 };
 
 struct s_catch                    // 0x10 bytes: one catch block
 {
@@ -50,23 +56,25 @@ struct s_catch                    // 0x10 bytes: one catch block
 	int object_offset;            // 0x8: in the frame, 0: the object has no name
 	void *handler;                // 0xc
 };
+CHECK_SIZE(s_catch, 0x10);
 
-enum
+enum e_catch
 {
-	CATCH_CONST = 1,
-	CATCH_VOLATILE = 2,
-	CATCH_REFERENCE = 8,
-	CATCH_INTO_NODE = 0x80000000  // the object goes to the handler frame itself
+	_catch_const = 1,
+	_catch_volatile = 2,
+	_catch_reference = 8,
+	_catch_into_node = 0x80000000  // the object goes to the handler frame itself
 };
 
 struct s_unwind_entry { int next; void *action; };      // the state outside of this one, and the call of a destructor
+CHECK_SIZE(s_unwind_entry, 0x8);
 
-enum { CXX_MAGIC_BITS = 0x1fffffff };                   // of _s_FuncInfo::magic; the others are not looked at
+enum { k_cxx_magic_bits = 0x1fffffff };                   // of _s_FuncInfo::magic; the others are not looked at
 
 enum                              // for _CallSettingFrame, which tells it to a debugger
 {
-	CODE_CATCH = 0x100,
-	CODE_UNWIND = 0x103
+	_code_catch = 0x100,
+	_code_unwind = 0x103
 };
 
 extern "C"
@@ -105,11 +113,11 @@ static int type_matches(const s_catch *handler, const s_catchable_type *type, co
 		return 1;
 	if (handler->type != type->type && strcmp(handler->type->decorated, type->type->decorated) != 0)
 		return 0;
-	if ((type->properties & TYPE_BY_REFERENCE_ONLY) && !(handler->adjectives & CATCH_REFERENCE))
+	if ((type->properties & _type_by_reference_only) && !(handler->adjectives & _catch_reference))
 		return 0;
-	if ((info->attributes & THROWN_CONST) && !(handler->adjectives & CATCH_CONST))
+	if ((info->attributes & _thrown_const) && !(handler->adjectives & _catch_const))
 		return 0;
-	if ((info->attributes & THROWN_VOLATILE) && !(handler->adjectives & CATCH_VOLATILE))
+	if ((info->attributes & _thrown_volatile) && !(handler->adjectives & _catch_volatile))
 		return 0;
 	return 1;
 }
@@ -118,7 +126,7 @@ static int type_matches(const s_catch *handler, const s_catchable_type *type, co
 // @retail 0x326c32
 static int unwind_filter(s_exception_pointers *pointers)
 {
-	if (pointers->record->code != CXX_EXCEPTION)
+	if (pointers->record->code != k_cxx_exception)
 		return 0;
 	_getptd()->unwinding = 0;
 	terminate();
@@ -143,7 +151,7 @@ extern "C" void __cdecl __FrameUnwindToState(EHRegistrationNode *node, void *, c
 				if (UNWIND_MAP(info)[state].action != 0)
 				{
 					node->state = next;
-					_CallSettingFrame(UNWIND_MAP(info)[state].action, node, CODE_UNWIND);
+					_CallSettingFrame(UNWIND_MAP(info)[state].action, node, _code_unwind);
 				}
 			}
 			__except (unwind_filter((s_exception_pointers *)_exception_info()))
@@ -251,15 +259,15 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 {
 	void **object;
 	if (IS_CATCH_ALL(handler)
-		|| (handler->object_offset == 0 && !(handler->adjectives & CATCH_INTO_NODE)))
+		|| (handler->object_offset == 0 && !(handler->adjectives & _catch_into_node)))
 		return;
-	if (handler->adjectives & CATCH_INTO_NODE)
+	if (handler->adjectives & _catch_into_node)
 		object = (void **)node;
 	else
-		object = (void **)((char *)node + handler->object_offset + FRAME_OFFSET);
+		object = (void **)((char *)node + handler->object_offset + k_frame_offset);
 	__try
 	{
-		if (handler->adjectives & CATCH_REFERENCE)
+		if (handler->adjectives & _catch_reference)
 		{
 			if (can_read(record->object, 1) && can_write(object, 1))
 			{
@@ -269,7 +277,7 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 			else
 				_inconsistency();
 		}
-		else if (type->properties & TYPE_PLAIN_DATA)
+		else if (type->properties & _type_plain_data)
 		{
 			if (can_read(record->object, 1) && can_write(object, 1))
 			{
@@ -292,7 +300,7 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 			if (can_read(record->object, 1) && can_write(object, 1)
 				&& _ValidateExecute((int (__stdcall *)())type->copy))
 			{
-				if (type->properties & TYPE_HAS_VIRTUAL_BASES)
+				if (type->properties & _type_has_virtual_bases)
 					_CallMemberFunction2(object, type->copy, adjust_pointer(record->object, &type->displacement), 1);
 				else
 					_CallMemberFunction1(object, type->copy, adjust_pointer(record->object, &type->displacement));
@@ -323,7 +331,7 @@ static void catch_exception(EHExceptionRecord *record, EHRegistrationNode *node,
 		_UnwindNestedFrames(marker, record);
 	__FrameUnwindToState(node, dispatcher, info, entry->try_low);
 	node->state = entry->try_high + 1;
-	next = call_catch_block(record, node, context, info, handler->handler, depth, CODE_CATCH);
+	next = call_catch_block(record, node, context, info, handler->handler, depth, _code_catch);
 	if (next != 0)
 		_JumpToContinuation(next, node);
 }
@@ -414,21 +422,21 @@ next_entry:	;
 }
 
 // What the frame handler does: destroys the objects of the frame during an unwind, else looks for a catch block. Always returns
-// CONTINUE_SEARCH, unless a handler of the exception itself decides.
+// _continue_search, unless a handler of the exception itself decides.
 // @retail 0x3273a9
 extern "C" int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *record, EHRegistrationNode *node, void *context,
 	void *dispatcher, const _s_FuncInfo *info, int depth, EHRegistrationNode *marker, int recursive)
 {
-	if ((info->magic & CXX_MAGIC_BITS) != CXX_MAGIC)
+	if ((info->magic & k_cxx_magic_bits) != k_cxx_magic)
 		_inconsistency();
-	if (record->flags & EXCEPTION_ANY_UNWIND)
+	if (record->flags & k_exception_any_unwind)
 	{
 		if (info->state_count != 0 && depth == 0)
 			__FrameUnwindToState(node, dispatcher, info, -1);
 	}
 	else if (info->try_count != 0)
 	{
-		if (record->code == CXX_EXCEPTION && record->magic > CXX_MAGIC)
+		if (record->code == k_cxx_exception && record->magic > k_cxx_magic)
 		{
 			forward_handler forward = THROW_INFO(record)->forward;
 			if (forward != 0)
@@ -436,5 +444,5 @@ extern "C" int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *record, EHRe
 		}
 		find_catch(record, node, context, dispatcher, info, recursive, depth, marker);
 	}
-	return CONTINUE_SEARCH;
+	return _continue_search;
 }

@@ -2,6 +2,7 @@
 // methods of s_wire_name at the end write and read names as they stand in the messages.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 struct s_label                    // a part of a name
 {
@@ -11,6 +12,7 @@ struct s_label                    // a part of a name
 	const s_label *next() const { return (const s_label *)(text + size); }
 	bool last() const { return size == 0; }
 };
+CHECK_SIZE(s_label, 0x2);
 
 extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);
 
@@ -45,6 +47,7 @@ struct s_name_message             // the names and answers follow
 	word answer_count;            // 0x6
 	word other_counts[2];         // 0x8: of two more parts, which are not looked at
 };
+CHECK_SIZE(s_name_message, 0xc);
 
 // Starts to ask the name servers for the addresses of a name. `out` gets the place of the result, which the caller frees with
 // free_lookup: its status is WSAEINPROGRESS until the lookup ends, with 0 or an error; then `event` is set, if it is not 0.

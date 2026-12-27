@@ -3,8 +3,10 @@
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48
 #include "wmav_lib.h"
+#include "layout_checks.h"
 
 typedef struct s_low_pass { float a[4]; float gain; } s_low_pass;
+CHECK_SIZE(s_low_pass, 0x14);
 
 double log10(double);
 double pow(double, double);
@@ -457,104 +459,104 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 	{
 		energy = &part->energy;
 		if (*energy < 30.0f)
-			type = CLASS_SILENCE;
+			type = k_class_silence;
 		else if (*energy < 0.2f * range + noise)
 		{
 			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > 25.0)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (*energy < 0.5f * range + noise)
 		{
 			if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (part->zero_crossings < 0.2f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
 				if (part->correlation < 0.6f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 			}
 			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.5f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.6f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->peakiness > 1.5f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.7f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->correlation < 0.3f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else if (part->correlation > 0.6f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else if (0.7f * range + noise < *energy)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		else
 		{
 			if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.85f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 		}
 		last_energy = *energy;
 		found = type;
-		if (type != CLASS_SILENCE)
+		if (type != k_class_silence)
 			hangover = 6;
 		else
 		{
@@ -566,15 +568,15 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 			else
 			{
 				if (*energy < 0.2f * range + noise)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 2.0f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		part->type = type;
@@ -587,104 +589,104 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 	{
 		energy = &part->energy;
 		if (*energy < 30.0f)
-			type = CLASS_SILENCE;
+			type = k_class_silence;
 		else if (*energy < 0.2f * range + noise)
 		{
 			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > 25.0)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (*energy < 0.5f * range + noise)
 		{
 			if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (part->zero_crossings < 0.2f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
 				if (part->correlation < 0.6f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 			}
 			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.5f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.6f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->peakiness > 1.5f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.7f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->correlation < 0.3f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else if (part->correlation > 0.6f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else if (0.7f * range + noise < *energy)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		else
 		{
 			if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.85f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 		}
 		last_energy = *energy;
 		found = type;
-		if (type != CLASS_SILENCE)
+		if (type != k_class_silence)
 			hangover = 6;
 		else
 		{
@@ -696,15 +698,15 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 			else
 			{
 				if (*energy < 0.2f * range + noise)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 2.0f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		part->type = type;
@@ -717,104 +719,104 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 	{
 		energy = &part->energy;
 		if (*energy < 30.0f)
-			type = CLASS_SILENCE;
+			type = k_class_silence;
 		else if (*energy < 0.2f * range + noise)
 		{
 			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > 25.0)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (*energy < 0.5f * range + noise)
 		{
 			if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (part->zero_crossings < 0.2f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
 				if (part->correlation < 0.6f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 			}
 			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.5f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.6f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->peakiness > 1.5f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.7f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->correlation < 0.3f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else if (part->correlation > 0.6f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else if (0.7f * range + noise < *energy)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		else
 		{
 			if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.85f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 		}
 		last_energy = *energy;
 		found = type;
-		if (type != CLASS_SILENCE)
+		if (type != k_class_silence)
 			hangover = 6;
 		else
 		{
@@ -826,15 +828,15 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 			else
 			{
 				if (*energy < 0.2f * range + noise)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 2.0f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		part->type = type;
@@ -847,104 +849,104 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 	{
 		energy = &part->energy;
 		if (*energy < 30.0f)
-			type = CLASS_SILENCE;
+			type = k_class_silence;
 		else if (*energy < 0.2f * range + noise)
 		{
 			if (part->peakiness > 2.5 || fabs(last_energy - *energy) > 25.0)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (*energy < 0.5f * range + noise)
 		{
 			if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_SILENCE;
+				type = k_class_silence;
 		}
 		else if (part->zero_crossings < 0.2f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
 			{
 				if (part->correlation < 0.6)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 			}
 			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.5f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.6f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->peakiness > 1.5f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 		}
 		else if (part->zero_crossings < 0.7f)
 		{
 			if (*energy < 0.3f * range + noise && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 			else if (part->correlation > 0.7f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else if (part->correlation < 0.3f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else if (part->correlation > 0.6f)
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else if (0.7f * range + noise < *energy)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 			else
 			{
 				if (part->peakiness > 1.6f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		else
 		{
 			if (part->peakiness > 1.7f)
-				type = CLASS_TRANSITION;
+				type = k_class_transition;
 			else if (part->correlation > 0.85f)
-				type = CLASS_VOICED;
+				type = k_class_voiced;
 			else
-				type = CLASS_UNVOICED;
+				type = k_class_unvoiced;
 		}
 		last_energy = *energy;
 		found = type;
-		if (type != CLASS_SILENCE)
+		if (type != k_class_silence)
 			hangover = 6;
 		else
 		{
@@ -956,15 +958,15 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 			else
 			{
 				if (*energy < 0.2f * range + noise)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = CLASS_VOICED;
+					type = k_class_voiced;
 				else if (fabs(last_energy - *energy) > 25.0 || part->peakiness > 2.0f)
-					type = CLASS_TRANSITION;
+					type = k_class_transition;
 				else
-					type = CLASS_UNVOICED;
+					type = k_class_unvoiced;
 			}
 		}
 		part->type = type;
@@ -977,7 +979,7 @@ void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub)
 		active_count = 500;
 	if (voiced_count > 500)
 		voiced_count = 500;
-	if (type == CLASS_VOICED)
+	if (type == k_class_voiced)
 	{
 		voiced_count++;
 		if (voiced_count > 3)
@@ -1113,7 +1115,7 @@ void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *pitch, dword s
 	part->unused = pitch->unused;
 }
 
-// Allocates the buffers of the pitch analysis and sets its start values. WMAV_NO_MEMORY leaves what was allocated for
+// Allocates the buffers of the pitch analysis and sets its start values. k_wmav_no_memory leaves what was allocated for
 // pitch_analysis_free.
 // @retail 0x33f453
 HRESULT pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_second, word samples, word parts, int mode, int filtered_count, dword step, short max_lag)
@@ -1137,7 +1139,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_seco
 	pitch->energy_count = (int)(ratio * (samples_per_second * 1.52f) + 0.2f);
 	pitch->energies = speech_allocate(pitch->energy_count * sizeof(float));
 	if (pitch->energies == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	for (i = 0; i < pitch->energy_count; i++)
 		pitch->energies[i] = 100.0f;
 	pitch->smoothed = 100.0f;
@@ -1149,10 +1151,10 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_seco
 	pitch->noise_level = 30.0f;
 	pitch->decimated = speech_allocate(filtered_count * sizeof(float) / step + 3 * sizeof(float));
 	if (pitch->decimated == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	pitch->filtered = speech_allocate(pitch->filtered_count * sizeof(float));
 	if (pitch->filtered == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	for (i = 0; i < pitch->filtered_count; i++)
 		pitch->filtered[i] = 0.0f;
 	pitch->correlation = 0;
@@ -1161,14 +1163,14 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_seco
 	size = (max_lag + 1) * sizeof(float);
 	pitch->correlation = speech_allocate(size);
 	if (pitch->correlation == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	pitch->peaks = speech_allocate(size);
 	if (pitch->peaks == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	pitch->unused = speech_allocate(size);
 	if (pitch->unused == 0)
-		return WMAV_NO_MEMORY;
-	return WMAV_OK;
+		return k_wmav_no_memory;
+	return k_wmav_ok;
 }
 
 // Works out energy, zero crossings, peaks and pitch candidates of a part.

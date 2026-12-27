@@ -2,13 +2,13 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define VIDEO_STANDARD_PAL 3
-#define VIDEO_CABLE_HIGH_DEFINITION 1
-#define VIDEO_FLAGS 0x5f
-#define VIDEO_FLAGS_HIGH_DEFINITION 0xe      // the three modes with more lines
+#define k_video_standard_pal 3
+#define k_video_cable_high_definition 1
+#define k_video_flags 0x5f
+#define k_video_flags_high_definition 0xe      // the three modes with more lines
 
-#define LANGUAGES 9
-#define LANGUAGE_ENGLISH 1
+#define k_languages 9
+#define k_language_english 1
 
 // Reads a setting of the console (one of the XC_ numbers). Returns 0 or an error code.
 // @retail 0x2d6f62
@@ -45,16 +45,16 @@ extern "C" DWORD WINAPI XGetVideoFlags(void)
 {
 	ULONG type, value;
 	if (NT_SUCCESS(ExQueryNonVolatileSetting_2d6f9c(XC_VIDEO, &type, &value, sizeof(value), 0)))
-		value = (value >> 16) & VIDEO_FLAGS;
+		value = (value >> 16) & k_video_flags;
 	else
 		value = 0;
 	switch (video_cable_kind())
 	{
-	case VIDEO_CABLE_HIGH_DEFINITION:
-		if (XGetVideoStandard() != VIDEO_STANDARD_PAL)
+	case k_video_cable_high_definition:
+		if (XGetVideoStandard() != k_video_standard_pal)
 			break;
 	default:
-		value &= ~VIDEO_FLAGS_HIGH_DEFINITION;
+		value &= ~k_video_flags_high_definition;
 	}
 	return value;
 }
@@ -66,8 +66,8 @@ int WINAPI XGetLanguage(void)
 	ULONG type, value;
 	if (NT_SUCCESS(ExQueryNonVolatileSetting_2d6f9c(XC_LANGUAGE, &type, &value, sizeof(value), 0)))
 	{
-		if (value > LANGUAGES)
-			return LANGUAGE_ENGLISH;
+		if (value > k_languages)
+			return k_language_english;
 		return value;
 	}
 	return 0;
@@ -78,7 +78,7 @@ int WINAPI XGetLanguage(void)
 extern "C" DWORD WINAPI XGetAutoLogonFlag(void)
 {
 	ULONG type, value;
-	if (NT_SUCCESS(ExQueryNonVolatileSetting_2d6f9c(XC_MISC, &type, &value, sizeof(value), 0)) && !(value & MISC_NO_AUTO_LOGON))
+	if (NT_SUCCESS(ExQueryNonVolatileSetting_2d6f9c(XC_MISC, &type, &value, sizeof(value), 0)) && !(value & k_misc_no_auto_logon))
 		return 1;
 	return 2;
 }

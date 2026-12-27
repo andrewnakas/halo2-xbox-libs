@@ -4,7 +4,7 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-#define VOICED_ENOUGH 0.8f              // above it the tables for voiced frames are used
+#define k_voiced_enough 0.8f              // above it the tables for voiced frames are used
 
 extern const float g_voiced_mean[12], g_unvoiced_mean[12];
 extern const float *const g_voiced_predictors[6];          // matrices with two rows
@@ -42,7 +42,7 @@ void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 	float prediction[2];
 	int i, n, k;
 
-	if (voicing > VOICED_ENOUGH)
+	if (voicing > k_voiced_enough)
 	{
 		mean = g_voiced_mean;
 		predictors = g_voiced_predictors;
@@ -96,7 +96,7 @@ void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 	float prediction[2];
 	int i, k, n;
 
-	if (voicing > VOICED_ENOUGH)
+	if (voicing > k_voiced_enough)
 	{
 		mean = g_voiced_mean;
 		predictors = g_voiced_predictors;

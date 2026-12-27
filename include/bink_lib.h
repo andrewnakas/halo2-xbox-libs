@@ -25,6 +25,7 @@
 //   the feeder    the helper thread that moves decoded sound into the sound buffers
 //   a converter   turns rows of a picture into pixels of a surface
 #pragma once
+#include "layout_checks.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,47 +42,47 @@ typedef long s32;
 
 // ---- flags of a movie: what the game gives to movie_open, together with what the file says (both numbered alike)
 
-#define MOVIE_SHOW_ALPHA      0x800        // movie_copy: the transparency in place of the brightness, and the other way round
-#define MOVIE_FRAME_RATE      0x1000       // g_next_frame_rate holds for this movie
-#define MOVIE_PRELOAD         0x2000       // the whole file is read into memory at once
-#define MOVIE_CHOSEN_TRACKS   0x4000       // g_next_track_ids says which tracks play; else the one with the id 0
-#define MOVIE_OLD             0x8000       // from the file: an older version: colors with a sign, no size in front of the brightness
-#define MOVIE_SWAP_RED_BLUE   0x10000      // red and blue of the surface change places
-#define MOVIE_GRAY            0x20000      // without colors; the file then may have no color planes
-#define MOVIE_NO_MMX          0x40000
-#define MOVIE_NO_SKIP         0x80000      // late pictures are copied all the same
-#define MOVIE_ALPHA           0x100000     // the transparency is decoded, if the file has it
-#define MOVIE_NO_FILL         0x200000     // movie_open does not fill the ring of the file
-#define MOVIE_READ_RATE       0x400000     // g_next_read_rate holds for this movie
-#define MOVIE_NAME_IS_HANDLE  0x800000     // `name` is an open file
-#define MOVIE_RING_SIZE       0x1000000    // g_next_ring_size holds for this movie
-#define MOVIE_OWN_FILES       0x2000000    // g_next_open_file holds for this movie
-#define MOVIE_IN_MEMORY       0x4000000    // `name` points to the whole movie
-#define MOVIE_NO_READER       0x8000000    // no helper thread reads ahead
-#define MOVIE_COPY_ALL        0x80000000   // movie_copy: also what did not change
+#define k_movie_show_alpha      0x800        // movie_copy: the transparency in place of the brightness, and the other way round
+#define k_movie_frame_rate      0x1000       // g_next_frame_rate holds for this movie
+#define k_movie_preload         0x2000       // the whole file is read into memory at once
+#define k_movie_chosen_tracks   0x4000       // g_next_track_ids says which tracks play; else the one with the id 0
+#define k_movie_old             0x8000       // from the file: an older version: colors with a sign, no size in front of the brightness
+#define k_movie_swap_red_blue   0x10000      // red and blue of the surface change places
+#define k_movie_gray            0x20000      // without colors; the file then may have no color planes
+#define k_movie_no_mmx          0x40000
+#define k_movie_no_skip         0x80000      // late pictures are copied all the same
+#define k_movie_alpha           0x100000     // the transparency is decoded, if the file has it
+#define k_movie_no_fill         0x200000     // movie_open does not fill the ring of the file
+#define k_movie_read_rate       0x400000     // g_next_read_rate holds for this movie
+#define k_movie_name_is_handle  0x800000     // `name` is an open file
+#define k_movie_ring_size       0x1000000    // g_next_ring_size holds for this movie
+#define k_movie_own_files       0x2000000    // g_next_open_file holds for this movie
+#define k_movie_in_memory       0x4000000    // `name` points to the whole movie
+#define k_movie_no_reader       0x8000000    // no helper thread reads ahead
+#define k_movie_copy_all        0x80000000   // movie_copy: also what did not change
 
 // how the picture is enlarged: one of these numbers in three bits of the flags
-#define MOVIE_SIZE            0x70000000
-#define SIZE_HIGH             0x10000000   // doubled in height
-#define SIZE_HIGH_GAPS        0x20000000   // every other row of the surface is left out
-#define SIZE_WIDE             0x30000000   // doubled in width
-#define SIZE_BOTH             0x40000000   // doubled in width and height
-#define SIZE_WIDE_GAPS        0x50000000   // doubled in width; every other row of the surface is left out
-#define SIZE_HALF_ROWS        0x60000000   // only every other row of the picture, to every other row of the surface
-#define SIZE_AS_IT_IS         0x70000000   // movie_open: not enlarged; without any of these the file decides
+#define k_movie_size            0x70000000
+#define k_size_high             0x10000000   // doubled in height
+#define k_size_high_gaps        0x20000000   // every other row of the surface is left out
+#define k_size_wide             0x30000000   // doubled in width
+#define k_size_both             0x40000000   // doubled in width and height
+#define k_size_wide_gaps        0x50000000   // doubled in width; every other row of the surface is left out
+#define k_size_half_rows        0x60000000   // only every other row of the picture, to every other row of the surface
+#define k_size_as_it_is         0x70000000   // movie_open: not enlarged; without any of these the file decides
 
 // ---- pixel formats of a surface: the low four bits of the flags of movie_copy; the highest bits of a pixel are named first
 
-#define SURFACE_MASK          15
-#define SURFACE_32            3            // unused, red, green, blue: 8 bits each
-#define SURFACE_32_ALPHA      5            // transparency, red, green, blue: 8 bits each
-#define SURFACE_4444          7            // transparency, red, green, blue: 4 bits each
-#define SURFACE_5551          8            // transparency 1 bit, red, green, blue 5 bits each
-#define SURFACE_555           9
-#define SURFACE_565           10
-#define SURFACE_655           11
-#define SURFACE_664           12
-#define SURFACE_YUY2          13           // two pixels in four bytes: brightness, U, brightness, V
+#define k_surface_mask          15
+#define k_surface_32            3            // unused, red, green, blue: 8 bits each
+#define k_surface_32_alpha      5            // transparency, red, green, blue: 8 bits each
+#define k_surface_4444          7            // transparency, red, green, blue: 4 bits each
+#define k_surface_5551          8            // transparency 1 bit, red, green, blue 5 bits each
+#define k_surface_555           9
+#define k_surface_565           10
+#define k_surface_655           11
+#define k_surface_664           12
+#define k_surface_yuy2          13           // two pixels in four bytes: brightness, U, brightness, V
 
 // ---- helper threads: a thread that runs the most urgent of its jobs every period
 
@@ -97,12 +98,13 @@ struct s_job                       // 0x18 bytes
 	job_get_urgency get_urgency;   // 0x10
 	job_run run;                   // 0x14
 };
+CHECK_SIZE(s_job, 0x18);
 
-#define WORKER_NOT_STARTED     0
-#define WORKER_RUNS            1
-#define WORKER_PAUSED          2           // whoever paused it has its mutex
-#define WORKER_ENDS            3
-#define WORKER_PAUSE_WANTED    4
+#define k_worker_not_started     0
+#define k_worker_runs            1
+#define k_worker_paused          2           // whoever paused it has its mutex
+#define k_worker_ends            3
+#define k_worker_pause_wanted    4
 
 typedef struct s_worker            // 0x24 bytes
 {
@@ -116,6 +118,7 @@ typedef struct s_worker            // 0x24 bytes
 	u32 round;                     // 0x1c: how often the jobs were run
 	s32 job_count;                 // 0x20
 } s_worker;
+CHECK_SIZE(s_worker, 0x24);
 
 s_worker *__stdcall worker_create(s32 rate);
 void __stdcall worker_add_job(s_worker *worker, s_job *job, job_get_urgency get_urgency, job_run run);
@@ -167,6 +170,7 @@ typedef struct s_track_output      // 0x100 bytes: the part of a track that belo
 	s32 bin_volumes[8];            // 0xa4: hundredths of a decibel
 	u8 unknown_c4[0x100 - 0xc4];
 } s_track_output;
+CHECK_SIZE(s_track_output, 0x100);
 
 struct s_track                     // 0x17c bytes
 {
@@ -203,6 +207,7 @@ struct s_track                     // 0x17c bytes
 	s32 channels;                  // 0x78
 	u32 output[0x100 / 4];         // 0x7c: s_track_output
 };
+CHECK_SIZE(s_track, 0x17c);
 
 typedef s32 (__stdcall *open_track)(s_track *track, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie);
 typedef open_track (__stdcall *sound_system)(void *parameter);
@@ -239,15 +244,16 @@ struct s_movie_io                  // 0x13c bytes
 	s_job job;                     // 0xfc: of the reader
 	u8 unknown_114[0x13c - 0x114];
 };
+CHECK_SIZE(s_movie_io, 0x13c);
 
-#define WHERE_IT_IS (-1)           // as an offset: go on behind the last reading
+#define k_where_it_is (-1)           // as an offset: go on behind the last reading
 
 // opens the file and fills in the functions of `io`; returns 0 on failure
 typedef s32 (__stdcall *open_file)(s_movie_io *io, const char *name, u32 flags);
 
 // ---- the movie. Times are milliseconds
 
-#define LIST_COUNT 9               // lists of values for a row of blocks, see plane_decode
+#define k_list_count 9               // lists of values for a row of blocks, see plane_decode
 
 struct s_movie                     // 0x394 bytes
 {
@@ -336,7 +342,7 @@ struct s_movie                     // 0x394 bytes
 	s32 keep_mask;                 // 0x30c: the last picture was not copied, so its changes still count
 	s32 left_out;                  // 0x310: this picture came too late and was not copied
 	u32 left_out_count;            // 0x314
-	void *lists[LIST_COUNT];       // 0x318: memory for the lists of values
+	void *lists[k_list_count];       // 0x318: memory for the lists of values
 	u32 late_count;                // 0x33c: late pictures in a row
 	u32 delay;                     // 0x340: how far the picture may stay behind the clock
 	u32 delay_step;                // 0x344: how much of that goes with each frame
@@ -346,12 +352,13 @@ struct s_movie                     // 0x394 bytes
 	s_job feed_job;                // 0x354: of the feeder
 	u8 unknown_36c[0x394 - 0x36c];
 };
+CHECK_SIZE(s_movie, 0x394);
 
 // what a track is
 #define TRACK_RATE(type)      ((type) & 0xffff)                       // samples per second
-#define TRACK_PLAYABLE        0x90000000                              // one of these two bits: this player can decode it
-#define TRACK_NOT_COSINE      0x80000000                              // Fourier transform, whatever the next bit says
-#define TRACK_IS_COSINE       0x10000000                              // cosine transform
+#define k_track_playable        0x90000000                              // one of these two bits: this player can decode it
+#define k_track_not_cosine      0x80000000                              // Fourier transform, whatever the next bit says
+#define k_track_is_cosine       0x10000000                              // cosine transform
 #define TRACK_BITS(type)      (((((type) >> 30) & 1) + 1) << 3)       // 8 or 16
 #define TRACK_CHANNELS(type)  ((((type) >> 29) & 1) + 1)              // 1 or 2
 
@@ -359,7 +366,7 @@ struct s_movie                     // 0x394 bytes
 
 open_track __stdcall sound_output_system(void *parameter);
 
-#define TRACK_COSINE 1             // type of a track decoder: cosine transform for each channel, else Fourier transform for all
+#define k_track_cosine 1             // type of a track decoder: cosine transform for each channel, else Fourier transform for all
 void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type);
 void __stdcall track_decoder_decode(void *decoder, u8 **data, u32 *size, u8 *in, u8 **in_end);
 void __stdcall track_decoder_close(void *decoder);

@@ -2,6 +2,7 @@
 // with send_ip_packet for the way out; ip_receive_piece keeps pieces until it has a whole packet.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 enum                              // s_ip_header::fragment
 {
@@ -29,6 +30,7 @@ struct s_reassembly               // a packet that is put together: 0x44 bytes a
 	dword highest_end;            // 0x40: the end of the farthest piece so far, in units
 	byte bits[1];                 // 0x44: one for each unit that has come
 };
+CHECK_SIZE(s_reassembly, 0x48);
 
 // Checks a packet's IP header and hands the packet to its protocol: UDP, TCP or ICMP. Pieces are put together first. What is
 // damaged or not for us is dropped.

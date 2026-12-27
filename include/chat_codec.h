@@ -17,71 +17,72 @@
 // chat_codec_encode and chat_codec_decode (chat_codec.c) do a frame each; begin there.
 #pragma once
 #include "ipps_lib.h"
+#include "layout_checks.h"
 
 typedef unsigned char byte;
 typedef unsigned short word;
 typedef unsigned long dword;
 
-#define CHAT_CODEC_MAGIC 0xface
-#define CHAT_CODEC_ENCODER 10
-#define CHAT_CODEC_DECODER 11
+#define k_chat_codec_magic 0xface
+#define k_chat_codec_encoder 10
+#define k_chat_codec_decoder 11
 
-#define CHAT_CODEC_FRAME 160           // samples of a frame
-#define CHAT_CODEC_BLOCK 80            // samples of half a frame
-#define CHAT_CODEC_FRAME_BITS 64
-#define CHAT_CODEC_DELAY 145           // samples: the middle of the encoder's window lies this far before the newest one
-#define CHAT_CODEC_ORDER 12            // coefficients of the prediction filter
-#define CHAT_CODEC_LEVELS 65           // levels or phases of the decoder's spectrum, both ends included
-#define PITCH_WINDOW 291               // samples in which the pitch is searched
-#define PITCH_COUNT 89                 // pitches that are tried
-#define PITCH_MINIMUM 8.0f             // samples: 1000 Hz
-#define PITCH_MAXIMUM 160.0f           // samples: 50 Hz
+#define k_chat_codec_frame 160           // samples of a frame
+#define k_chat_codec_block 80            // samples of half a frame
+#define k_chat_codec_frame_bits 64
+#define k_chat_codec_delay 145           // samples: the middle of the encoder's window lies this far before the newest one
+#define k_chat_codec_order 12            // coefficients of the prediction filter
+#define k_chat_codec_levels 65           // levels or phases of the decoder's spectrum, both ends included
+#define k_pitch_window 291               // samples in which the pitch is searched
+#define k_pitch_count 89                 // pitches that are tried
+#define k_pitch_minimum 8.0f             // samples: 1000 Hz
+#define k_pitch_maximum 160.0f           // samples: 50 Hz
 
-#define TWO_PI 6.283185482f
-#define TURNS_PER_RADIAN 0.159154937f        // 1 / (2 pi)
-#define CIRCLE_PER_RADIAN 40.743663788f      // 256 / (2 pi): the tables of sines have 256 values for a circle
+#define k_two_pi 6.283185482f
+#define k_turns_per_radian 0.159154937f        // 1 / (2 pi)
+#define k_circle_per_radian 40.743663788f      // 256 / (2 pi): the tables of sines have 256 values for a circle
 
 enum
 {
-	CHAT_CODEC_ERROR_MEMORY = 6000,
-	CHAT_CODEC_ERROR_TABLES = 6005,       // or the processor has no SSE
-	CHAT_CODEC_ERROR_HANDLE = 6100,       // not a codec
-	CHAT_CODEC_ERROR_NOT_ENCODER = 6110,
-	CHAT_CODEC_ERROR_NOT_DECODER = 6115,
-	CHAT_CODEC_ERROR_SAMPLES = 6125,      // these are wrong members of s_chat_codec_io
-	CHAT_CODEC_ERROR_BITS = 6130,
-	CHAT_CODEC_ERROR_READ_BIT = 6135,
-	CHAT_CODEC_ERROR_WRITE_BIT = 6140,
-	CHAT_CODEC_ERROR_READ_BYTE = 6145,
-	CHAT_CODEC_ERROR_WRITE_BYTE = 6150,
-	CHAT_CODEC_ERROR_NO_FRAME = 0x180b,   // the ring does not hold a whole frame
-	CHAT_CODEC_ERROR_POINTER = 6170,
-	CHAT_CODEC_ERROR_LOST = 0x1829,       // no end of a frame was found
-	CHAT_CODEC_ERROR_CHECK_SUM = 6602,
-	CHAT_CODEC_ERROR_MASK = 6650,
-	CHAT_CODEC_ERROR_EFFECT = 6651
+	k_chat_codec_error_memory = 6000,
+	k_chat_codec_error_tables = 6005,       // or the processor has no SSE
+	k_chat_codec_error_handle = 6100,       // not a codec
+	k_chat_codec_error_not_encoder = 6110,
+	k_chat_codec_error_not_decoder = 6115,
+	k_chat_codec_error_samples = 6125,      // these are wrong members of s_chat_codec_io
+	k_chat_codec_error_bits = 6130,
+	k_chat_codec_error_read_bit = 6135,
+	k_chat_codec_error_write_bit = 6140,
+	k_chat_codec_error_read_byte = 6145,
+	k_chat_codec_error_write_byte = 6150,
+	k_chat_codec_error_no_frame = 0x180b,   // the ring does not hold a whole frame
+	k_chat_codec_error_pointer = 6170,
+	k_chat_codec_error_lost = 0x1829,       // no end of a frame was found
+	k_chat_codec_error_check_sum = 6602,
+	k_chat_codec_error_mask = 6650,
+	k_chat_codec_error_effect = 6651
 };
 
 // Who has a block of memory, see chat_codec_allocate.
 enum
 {
-	CHAT_MEMORY_SHARED = 0x24,            // tables of the transforms, input
-	CHAT_MEMORY_OVERLAP = 0x8002,
-	CHAT_MEMORY_OUTPUT = 0x8003,
-	CHAT_MEMORY_LAST_FRAME = 0x8004,
-	CHAT_MEMORY_DECODER = 0x8005,
-	CHAT_MEMORY_CREAK = 0x8006,
-	CHAT_MEMORY_CREAK_CEPSTRUM = 0x8007,
-	CHAT_MEMORY_ENCODER = 0x8008,
-	CHAT_MEMORY_EFFECT = 0x8009,
-	CHAT_MEMORY_ONSET = 0x800a,
-	CHAT_MEMORY_CONCEALMENT = 0x800b,
-	CHAT_MEMORY_NOISE = 0x800c,
-	CHAT_MEMORY_PHASES = 0x800d,
-	CHAT_MEMORY_PITCH = 0x800e,
-	CHAT_MEMORY_CODEC = 0x8010,
-	CHAT_MEMORY_PACKET = 0x8011,
-	CHAT_MEMORY_FUNCTIONS = 0x8012
+	k_chat_memory_shared = 0x24,            // tables of the transforms, input
+	k_chat_memory_overlap = 0x8002,
+	k_chat_memory_output = 0x8003,
+	k_chat_memory_last_frame = 0x8004,
+	k_chat_memory_decoder = 0x8005,
+	k_chat_memory_creak = 0x8006,
+	k_chat_memory_creak_cepstrum = 0x8007,
+	k_chat_memory_encoder = 0x8008,
+	k_chat_memory_effect = 0x8009,
+	k_chat_memory_onset = 0x800a,
+	k_chat_memory_concealment = 0x800b,
+	k_chat_memory_noise = 0x800c,
+	k_chat_memory_phases = 0x800d,
+	k_chat_memory_pitch = 0x800e,
+	k_chat_memory_codec = 0x8010,
+	k_chat_memory_packet = 0x8011,
+	k_chat_memory_functions = 0x8012
 };
 
 typedef struct s_chat_codec_io         // 0x18 bytes: one call of the encoder or decoder
@@ -97,6 +98,7 @@ typedef struct s_chat_codec_io         // 0x18 bytes: one call of the encoder or
 	byte write_bit;                    // 0x14  0 to 7
 	byte unknown_15[3];
 } s_chat_codec_io;
+CHECK_SIZE(s_chat_codec_io, 0x18);
 
 typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is. Unnamed fields: constants, see chat_codec_get_info
 {
@@ -114,6 +116,7 @@ typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is. Unnamed
 	word delay_frames;                 // 0x48  the delay of 145 samples in whole frames, rounded up: 1
 	word delay_rest;                   // 0x4a  what these are longer than the delay: 15 samples
 } s_chat_codec_info;
+CHECK_SIZE(s_chat_codec_info, 0x4c);
 
 typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the encoder uses it
 {
@@ -134,6 +137,7 @@ typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the enco
 	float robot_factor;                // 0x4c  how much of the real frequency is added to it: 0
 	float whisper_voicing;             // 0x50  0 to 1, how much voicing is left
 } s_voice_effect;
+CHECK_SIZE(s_voice_effect, 0x54);
 
 typedef struct s_voice_effect_block    // 0x48 bytes: the same as the caller keeps it
 {
@@ -154,6 +158,7 @@ typedef struct s_voice_effect_block    // 0x48 bytes: the same as the caller kee
 	float robot_factor;                // 0x40
 	float whisper_voicing;             // 0x44
 } s_voice_effect_block;
+CHECK_SIZE(s_voice_effect_block, 0x48);
 
 typedef struct s_voice_mask            // 0x10 bytes: each 0 to 1, or negative: not changed
 {
@@ -162,6 +167,7 @@ typedef struct s_voice_mask            // 0x10 bytes: each 0 to 1, or negative: 
 	float whisper;                     // 0x8   how much voicing is left
 	float robot;                       // 0xc   the pitch of the robot
 } s_voice_mask;
+CHECK_SIZE(s_voice_mask, 0x10);
 
 typedef struct s_frame_codes           // 0x44 bytes: the 17 numbers that are packed for a frame
 {
@@ -171,12 +177,14 @@ typedef struct s_frame_codes           // 0x44 bytes: the 17 numbers that are pa
 	int spectrum[13];                  // 0xc   two for each of the first four pairs, then one and a 0 for each of the last two; the 13th is 0
 	int check;                         // 0x40  0
 } s_frame_codes;
+CHECK_SIZE(s_frame_codes, 0x44);
 
 typedef struct s_half_frame            // 0x28 bytes
 {
 	float pitch;                       // 0x0
 	float voicing[9];                  // 0x4   only the first value is used
 } s_half_frame;
+CHECK_SIZE(s_half_frame, 0x28);
 
 typedef struct s_frame_parameters      // 0xb4 bytes: how a frame sounds
 {
@@ -188,11 +196,13 @@ typedef struct s_frame_parameters      // 0xb4 bytes: how a frame sounds
 	float spectrum[12];                // 0x54  arc sines of 12 reflection coefficients
 	float exact_spectrum[12];          // 0x84  `spectrum` before it was quantized; nothing reads it
 } s_frame_parameters;
+CHECK_SIZE(s_frame_parameters, 0xb4);
 
 typedef struct s_complex
 {
 	float re, im;
 } s_complex;
+CHECK_SIZE(s_complex, 0x8);
 
 typedef struct s_sample_ring           // 0xc bytes
 {
@@ -200,6 +210,7 @@ typedef struct s_sample_ring           // 0xc bytes
 	int position;                      // 0x4   next sample to write
 	float *samples;                    // 0x8
 } s_sample_ring;
+CHECK_SIZE(s_sample_ring, 0xc);
 
 typedef struct s_high_pass             // 0xc bytes
 {
@@ -207,12 +218,14 @@ typedef struct s_high_pass             // 0xc bytes
 	float output;                      // 0x4
 	float factor;                      // 0x8
 } s_high_pass;
+CHECK_SIZE(s_high_pass, 0xc);
 
 typedef struct s_pitch_finder          // 8 bytes
 {
 	float pitch;                       // 0x0   of the last frame
 	float rate;                        // 0x4   how well it explained that frame
 } s_pitch_finder;
+CHECK_SIZE(s_pitch_finder, 0x8);
 
 typedef struct s_creak_detector        // 0xc bytes
 {
@@ -220,6 +233,7 @@ typedef struct s_creak_detector        // 0xc bytes
 	float count;                       // 0x4   for how many frames the pitch has been steady
 	float *cepstrum;                   // 0x8   13 values
 } s_creak_detector;
+CHECK_SIZE(s_creak_detector, 0xc);
 
 typedef struct s_onset_finder          // 0x30 bytes
 {
@@ -230,6 +244,7 @@ typedef struct s_onset_finder          // 0x30 bytes
 	int index;                         // 0x28  newest of the four
 	int best;                          // 0x2c  where the last frame changed most, 0 to 158
 } s_onset_finder;
+CHECK_SIZE(s_onset_finder, 0x30);
 
 typedef struct s_encoder_state         // 0x54 bytes
 {
@@ -254,6 +269,7 @@ typedef struct s_encoder_state         // 0x54 bytes
 	s_voice_effect *effect;            // 0x48
 	int unknown_4c[2];
 } s_encoder_state;
+CHECK_SIZE(s_encoder_state, 0x54);
 
 typedef struct s_concealment           // 0x14 bytes: see conceal_frame
 {
@@ -263,6 +279,7 @@ typedef struct s_concealment           // 0x14 bytes: see conceal_frame
 	float *spectrum;                   // 0xc   how the pauses sound, 12 values
 	int countdown;                     // 0x10  frames in which the voice comes back
 } s_concealment;
+CHECK_SIZE(s_concealment, 0x14);
 
 typedef struct s_harmonic_phases       // 0x14 bytes
 {
@@ -272,6 +289,7 @@ typedef struct s_harmonic_phases       // 0x14 bytes
 	float phase_change;                // 0xc
 	float spacing;                     // 0x10  distance of the harmonics, in steps of a spectrum with 512 values
 } s_harmonic_phases;
+CHECK_SIZE(s_harmonic_phases, 0x14);
 
 typedef struct s_decoder_state         // 0x94 bytes
 {
@@ -299,6 +317,7 @@ typedef struct s_decoder_state         // 0x94 bytes
 	int last_block_counts[2];          // 0x84  blocks made with each half of the last frame, and of this one; nothing reads them
 	int block_counts[2];               // 0x8c
 } s_decoder_state;
+CHECK_SIZE(s_decoder_state, 0x94);
 
 struct s_codec_setup                   // what the caller may attach to a codec
 {
@@ -317,12 +336,13 @@ typedef struct s_chat_codec_functions  // 0x1c bytes: the entries of the codec
 	int (*free_encode)(struct s_chat_codec **);
 	int (*free_decode)(struct s_chat_codec **);
 } s_chat_codec_functions;
+CHECK_SIZE(s_chat_codec_functions, 0x1c);
 
 typedef struct s_chat_codec            // 0x2c bytes
 {
-	dword magic;                       // 0x0   CHAT_CODEC_MAGIC
+	dword magic;                       // 0x0   k_chat_codec_magic
 	dword field_4, field_8;            // 0x3000003 and 0x3010003 in an encoder, see s_chat_codec_info
-	byte type;                         // 0xc   CHAT_CODEC_ENCODER or CHAT_CODEC_DECODER
+	byte type;                         // 0xc   k_chat_codec_encoder or k_chat_codec_decoder
 	union
 	{
 		s_encoder_state *encoder;
@@ -335,6 +355,7 @@ typedef struct s_chat_codec            // 0x2c bytes
 	s_chat_codec_functions *functions; // 0x24
 	struct s_codec_setup *setup;       // 0x28  null
 } s_chat_codec;
+CHECK_SIZE(s_chat_codec, 0x2c);
 
 typedef struct s_bit_ring              // 0x18 bytes: a place in a ring of bits
 {
@@ -345,6 +366,7 @@ typedef struct s_bit_ring              // 0x18 bytes: a place in a ring of bits
 	word *write_byte;                  // 0x10  next byte to write
 	byte *write_bit;                   // 0x14
 } s_bit_ring;
+CHECK_SIZE(s_bit_ring, 0x18);
 
 typedef struct s_pair_code_book        // 0x20 bytes: for two values of the spectrum at once, see pair_quantize
 {
@@ -357,12 +379,14 @@ typedef struct s_pair_code_book        // 0x20 bytes: for two values of the spec
 	int special_count;                 // 0x18  how many these are
 	const int *specials;               // 0x1c  their numbers
 } s_pair_code_book;
+CHECK_SIZE(s_pair_code_book, 0x20);
 
 typedef struct s_small_code_book       // 8 bytes: with one stage
 {
 	int count;                         // 0x0
 	const float *values;               // 0x4
 } s_small_code_book;
+CHECK_SIZE(s_small_code_book, 0x8);
 
 // To the nearest integer, by a macro or a function: some functions match only with one of the two.
 #define ROUND(to, from) \
@@ -556,7 +580,7 @@ int random_next(int *seed);
 // tables
 extern const float g_gains[64];                       // for the gain of a frame
 extern const float g_voicings[8];
-extern const float g_pitches[PITCH_COUNT];            // samples, from short to long
+extern const float g_pitches[k_pitch_count];            // samples, from short to long
 extern const short g_frame_code_bits[17];             // how many bits each number of s_frame_codes has
 extern int g_frame_steps[];                           // distances from frame to frame in bytes, 0 at the end
 extern const float *const g_sine_table;               // 256 values for a circle

@@ -2,6 +2,7 @@
 // its own, because it must not see the bodies of the functions that it calls.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 enum                              // s_control_message::type
 {
@@ -31,6 +32,7 @@ struct s_control_message
 	s_ip_address gateway;         // 0x4: of a redirect: the better router
 	s_ip_header packet;           // 0x8: the start of the packet that this is about
 };
+CHECK_SIZE(s_control_message, 0x1c);
 
 // size of an IP header; 0 if it is not one of version 4
 __forceinline dword header_size(const s_ip_header *header)

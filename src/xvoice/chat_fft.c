@@ -45,13 +45,13 @@ void fft_forward(float *data, int order)
 	}
 }
 
-// The way back. With FFT_DIVIDE_INVERSE the result is divided by 2^`order`, with FFT_NO_DIVISION it is not.
+// The way back. With k_fft_divide_inverse the result is divided by 2^`order`, with k_fft_no_division it is not.
 // @retail 0x3482c0
 void fft_inverse(float *data, int order, int flag)
 {
 	float out[1026];
 
-	if (flag == FFT_DIVIDE_INVERSE)
+	if (flag == k_fft_divide_inverse)
 	{
 		if (order == 9)
 		{
@@ -111,14 +111,14 @@ int fft_create_tables(void)
 	if (g_fft_users == 0 || g_fft_512 == 0 || g_fft_256 == 0 || g_fft_128 == 0 || g_fft_64 == 0 || g_fft_512_plain == 0
 		|| g_fft_256_plain == 0 || g_fft_128_plain == 0 || g_fft_64_plain == 0)
 	{
-		result += ippsFFTInitAlloc_R_32f(&g_fft_512, 9, FFT_DIVIDE_INVERSE, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_256, 8, FFT_DIVIDE_INVERSE, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_128, 7, FFT_DIVIDE_INVERSE, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_64, 6, FFT_DIVIDE_INVERSE, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_512_plain, 9, FFT_NO_DIVISION, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_256_plain, 8, FFT_NO_DIVISION, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_128_plain, 7, FFT_NO_DIVISION, 1);
-		result += ippsFFTInitAlloc_R_32f(&g_fft_64_plain, 6, FFT_NO_DIVISION, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_512, 9, k_fft_divide_inverse, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_256, 8, k_fft_divide_inverse, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_128, 7, k_fft_divide_inverse, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_64, 6, k_fft_divide_inverse, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_512_plain, 9, k_fft_no_division, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_256_plain, 8, k_fft_no_division, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_128_plain, 7, k_fft_no_division, 1);
+		result += ippsFFTInitAlloc_R_32f(&g_fft_64_plain, 6, k_fft_no_division, 1);
 		size = 0;
 		result += ippsFFTGetBufSize_R_32f(g_fft_512, &size);
 		result += ippsFFTGetBufSize_R_32f(g_fft_256, &need);
@@ -142,7 +142,7 @@ int fft_create_tables(void)
 		result += ippsFFTGetBufSize_R_32f(g_fft_64_plain, &need);
 		if (need > size)
 			size = need;
-		g_fft_work = chat_codec_allocate(size, CHAT_MEMORY_SHARED);
+		g_fft_work = chat_codec_allocate(size, k_chat_memory_shared);
 		if (g_fft_work == 0)
 			result -= 9;
 	}
@@ -167,7 +167,7 @@ void fft_free_tables(void)
 		ippsFFTFree_R_32f(g_fft_256_plain);
 		ippsFFTFree_R_32f(g_fft_128_plain);
 		ippsFFTFree_R_32f(g_fft_64_plain);
-		chat_codec_free(g_fft_work, CHAT_MEMORY_SHARED);
+		chat_codec_free(g_fft_work, k_chat_memory_shared);
 		g_fft_512 = 0;
 		g_fft_256 = 0;
 		g_fft_128 = 0;

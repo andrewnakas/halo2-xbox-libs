@@ -249,7 +249,7 @@ HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 	return c_voice::get_levels(levels);
 }
 
-// Sets where the buffer is. This function and those below need a buffer with VOICE_3D. With DS3D_DEFERRED the change waits for
+// Sets where the buffer is. This function and those below need a buffer with k_voice_3d. With k_ds3d_deferred the change waits for
 // c_device::commit_deferred_settings.
 // @retail 0x37c3bf
 HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword deferred)

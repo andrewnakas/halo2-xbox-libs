@@ -6,7 +6,7 @@ double sqrt(double);
 void *memset(void *, int, unsigned int);
 int printf(const char *, ...);
 
-#define NONE ((short)NO_EPOCH)
+#define k_none ((short)k_no_epoch)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
@@ -90,7 +90,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	const float *p, *q;
 	word left;
 
-	if (start != NONE)
+	if (start != k_none)
 	{
 		while (start + window - 1 < 0)
 			start += pitch;
@@ -103,7 +103,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	{
 		size = 32;
 		mark = 0;
-		if (start != NONE)
+		if (start != k_none)
 			at = start - 16;
 		else
 			at = 0;
@@ -112,7 +112,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	{
 		size = 8;
 		mark = 1;
-		if (start != NONE)
+		if (start != k_none)
 			at = *last - 4;
 		else
 			at = 0;
@@ -121,13 +121,13 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	{
 		size = 16;
 		mark = 0;
-		if (start != NONE)
+		if (start != k_none)
 			at = start - 8;
 		else
 			at = 0;
 	}
 	short_fill(allowed, 1, count);
-	if (start != NONE)
+	if (start != k_none)
 	{
 		for (k = 0; k < 10; k++)
 		{
@@ -739,7 +739,7 @@ void two_pulse_search(const float *filter, short count, float *codes, short *ind
 	}
 }
 
-// Works out the windows of a frame from its epoch and writes the epoch's number. WMAV_FAIL for more than 11 windows.
+// Works out the windows of a frame from its epoch and writes the epoch's number. k_wmav_fail for more than 11 windows.
 // @retail 0x35a7d0
 HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts, short *mode)
 {
@@ -754,7 +754,7 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 	half = search->frame_samples / 2;
 	width = search->window_width;
 	peak = search->epoch;
-	if (search->last_type == CLASS_VOICED || search->last_type == CLASS_TRANSITION)
+	if (search->last_type == k_class_voiced || search->last_type == k_class_transition)
 		voiced = 1;
 	if (search->epoch_is_new == 0 && voiced != 0)
 	{
@@ -784,20 +784,20 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 		packet_put_numbers(search->packet, &low, 0, 3, 1);
 	}
 	for (i = 0; i < 11; i++)
-		begins[i] = NONE;
+		begins[i] = k_none;
 	for (i = 0; i < 11; i++)
-		epochs[i] = NONE;
+		epochs[i] = k_none;
 	for (at = peak, i = 0; at < search->frame_samples + width / 2; i++)
 	{
 		if (i >= 11)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		begins[i] = at - width / 2;
 		epochs[i] = at;
 		part = (short)MIN(MAX(at / half, 0), 1);
 		at += search->half_pitches[part];
 	}
 	counts[0] = counts[1] = 0;
-	starts[0] = starts[1] = NONE;
+	starts[0] = starts[1] = k_none;
 	found_first = found_second = 0;
 	late_first = late_second = 0;
 	for (i = 0; i < 11; i++)
@@ -825,17 +825,17 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 			}
 		}
 	}
-	if (starts[0] != NONE && late_first == 1)
+	if (starts[0] != k_none && late_first == 1)
 	{
 		while (starts[0] - search->half_pitches[0] + width - 1 >= 0)
 			starts[0] -= search->half_pitches[0];
 	}
-	if (starts[1] != NONE && late_second == 1)
+	if (starts[1] != k_none && late_second == 1)
 	{
 		while (starts[1] - search->half_pitches[1] + width - 1 >= 0)
 			starts[1] -= search->half_pitches[1];
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Finds and writes the code vector of a half frame in the mode with windows.

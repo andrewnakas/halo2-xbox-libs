@@ -4,11 +4,11 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define SERVER_FOR_ACCOUNTS 0              // place in c_client.servers
-#define FACTORY_ONLINE_KEY  0x102          // XC_FACTORY_ONLINE_KEY: the console's own key, enciphered
-#define DEVELOPMENT_KERNEL  2              // XBOX_HW_FLAG_DEVKIT_KERNEL
-#define DIGEST_SIZE         20
-#define ACCOUNT_PAUSE       2000           // ms after a new account, before the next request
+#define k_server_for_accounts 0              // place in c_client.servers
+#define k_factory_online_key  0x102          // XC_FACTORY_ONLINE_KEY: the console's own key, enciphered
+#define k_development_kernel  2              // XBOX_HW_FLAG_DEVKIT_KERNEL
+#define k_digest_size         20
+#define k_account_pause       2000           // ms after a new account, before the next request
 
 extern "C"
 {
@@ -18,35 +18,35 @@ extern "C"
 extern const byte g_online_console_key_secret[16], g_online_test_console_key[16], g_online_empty_disk_key[16];
 
 // Asks for the account with the console's serial number and its own key; each try goes to the next address of the server. Fails with
-// LOGON_CONSOLE_REFUSED if the console has no identity and the title does not allow a made-up one, with ONLINE_NO_MEMORY if the message
-// cannot be built, with LOGON_ACCOUNT_FAILED if it cannot be sent.
+// k_logon_console_refused if the console has no identity and the title does not allow a made-up one, with k_online_no_memory if the message
+// cannot be built, with k_logon_account_failed if it cannot be sent.
 // @retail 0x3a1bcb
 HRESULT c_client::console_account_send(s_machine_task *task)
 {
 	HRESULT result;
-	byte data[TICKET_MESSAGE_SIZE];
+	byte data[k_ticket_message_size];
 	dword size = sizeof(data);
 	struct { dword unknown_0; char serial[20]; byte key[24]; } identity;
-	byte digest[DIGEST_SIZE];
+	byte digest[k_digest_size];
 	s_user user;
 	long no_identity = 0;         // no serial number, or no key of its own
 
 	if (FAILED(console_get_serial((byte *)identity.serial)))
 		no_identity = 1;
-	if (XboxHardwareInfo.flags & DEVELOPMENT_KERNEL)
+	if (XboxHardwareInfo.flags & k_development_kernel)
 		no_identity = 1;
 	dword type, type_size;
 	if (!no_identity)
 	{
-		if (memcmp(XboxHDKey, g_online_empty_disk_key, KEY_SIZE) == 0 || ExQueryNonVolatileSetting_2d6f9c(FACTORY_ONLINE_KEY, &type, identity.key, KEY_SIZE, &type_size) != 0)
+		if (memcmp(XboxHDKey, g_online_empty_disk_key, k_key_size) == 0 || ExQueryNonVolatileSetting_2d6f9c(k_factory_online_key, &type, identity.key, k_key_size, &type_size) != 0)
 			no_identity = 1;
 		else
 		{
 			// the key is enciphered with RC4, under a key that is made of the one of the hard disk
 			byte cipher[0x104];
-			XcHMAC_2d6f96(g_online_console_key_secret, KEY_SIZE, XboxHDKey, KEY_SIZE, 0, 0, digest);
-			function_36d1ee(cipher, DIGEST_SIZE, digest);
-			function_36d1e8(cipher, KEY_SIZE, identity.key);
+			XcHMAC_2d6f96(g_online_console_key_secret, k_key_size, XboxHDKey, k_key_size, 0, 0, digest);
+			function_36d1ee(cipher, k_digest_size, digest);
+			function_36d1e8(cipher, k_key_size, identity.key);
 		}
 	}
 	if (no_identity)
@@ -57,32 +57,32 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		{
 			s_network_address address;
 			network_get_own_address(&address);
-			XcHMAC_2d6f96(this->serial, SERIAL_SIZE, address.ethernet, sizeof(address.ethernet), 0, 0, digest);
-			for (dword i = 0; i < SERIAL_SIZE; i++)
+			XcHMAC_2d6f96(this->serial, k_serial_size, address.ethernet, sizeof(address.ethernet), 0, 0, digest);
+			for (dword i = 0; i < k_serial_size; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
 			identity.serial[9] = '9';
 			identity.serial[8] = '9';
-			memcpy(identity.key, g_online_test_console_key, KEY_SIZE);
+			memcpy(identity.key, g_online_test_console_key, k_key_size);
 		}
 		else
 		{
 			current->unknown_console = 1;
-			result = LOGON_CONSOLE_REFUSED;
+			result = k_logon_console_refused;
 			goto done;
 		}
 	}
 
 	memset(&user, 0, sizeof(user));
-	memcpy(user.name, identity.serial, SERIAL_SIZE);
-	memcpy(user.key, identity.key, KEY_SIZE);
+	memcpy(user.name, identity.serial, k_serial_size);
+	memcpy(user.key, identity.key, k_key_size);
 	memcpy(user.realm, "MACS.XBOX.COM", 14);
 	if (task->ticket == 0)
 	{
-		task->ticket = (s_ticket *)heap_allocate_cleared(sizeof(s_ticket), TICKET_TAG);
+		task->ticket = (s_ticket *)heap_allocate_cleared(sizeof(s_ticket), k_ticket_tag);
 		if (task->ticket == 0)
 		{
 			current->no_memory = 1;
-			result = ONLINE_NO_MEMORY;
+			result = k_online_no_memory;
 			goto done;
 		}
 	}
@@ -90,25 +90,25 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 	if (FAILED(result))
 	{
 		current->no_memory = 1;
-		result = ONLINE_NO_MEMORY;
+		result = k_online_no_memory;
 		goto done;
 	}
 	s_socket_address address;
 	address.family = AF_INET;
 	address.address = task->addresses->list[task->attempt % task->addresses->count];
-	address.port = PORT_KERBEROS;
+	address.port = k_port_kerberos;
 	s_buffer buffer;
 	buffer.size = size;
 	buffer.data = data;
 	task->send.event = task->event;
 	if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == SOCKET_ERROR)
 	{
-		current->machine_state = REQUEST_NOT_SENT;
+		current->machine_state = k_request_not_sent;
 		current->error = WSAGetLastError();
-		result = LOGON_ACCOUNT_FAILED;
+		result = k_logon_account_failed;
 		goto done;
 	}
-	current->machine_state = REQUEST_SENT;
+	current->machine_state = k_request_sent;
 	task->deadline = GetTickCount() + g_online_account_timeouts[task->attempt];
 	network_set_timer(&task->timer, task->event, g_online_account_timeouts[task->attempt]);
 done:
@@ -117,8 +117,8 @@ done:
 
 // Waits for the address of the server, then for the account, keeps it on the hard disk, and pauses for two seconds. The request is
 // repeated after four seconds without an answer, six tries in all, and up to twice if our clock was wrong or the server wants proof of
-// the key. Returns 0 while it runs, then ONLINE_DONE or the error: LOGON_CONSOLE_REFUSED if the servers do not take this console,
-// ONLINE_NOT_WRITTEN if the disk fails, LOGON_ACCOUNT_TIMEOUT without any answer, else LOGON_ACCOUNT_FAILED, ONLINE_NO_MEMORY or an
+// the key. Returns 0 while it runs, then k_online_done or the error: k_logon_console_refused if the servers do not take this console,
+// k_online_not_written if the disk fails, k_logon_account_timeout without any answer, else k_logon_account_failed, k_online_no_memory or an
 // error of the look-up.
 // @retail 0x3a1e60
 HRESULT c_client::console_account_continue(s_machine_task *task)
@@ -126,12 +126,12 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case TICKET_LOOKUP:
+	case k_ticket_lookup:
 		result = server_lookup_continue(&task->lookup);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			server_lookup_get_result(&task->lookup, &task->addresses);
-			current->machine_lookup = LOGON_STEP_DONE;
+			current->machine_lookup = k_logon_step_done;
 			task->buffer.size = sizeof(task->reply);
 			task->buffer.data = task->reply;
 			socket_transfer_init(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
@@ -144,22 +144,22 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			result = socket_transfer_start(&task->receive, 0);
 			if (FAILED(result))
 			{
-				current->machine_state = REQUEST_NOT_SENT;
+				current->machine_state = k_request_not_sent;
 				current->error = result;
-				task->result = LOGON_ACCOUNT_FAILED;
+				task->result = k_logon_account_failed;
 				goto done;
 			}
-			task->state = TICKET_ANSWER;
+			task->state = k_ticket_answer;
 		}
 		else if (FAILED(result))
 		{
-			current->machine_lookup = LOGON_STEP_FAILED;
+			current->machine_lookup = k_logon_step_failed;
 			task->result = result;
 		}
 		break;
-	case TICKET_ANSWER:
+	case k_ticket_answer:
 		result = task_continue(&task->receive);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			dword size = 0;
 			socket_transfer_get_result(&task->receive, &size, 0, 0);
@@ -167,7 +167,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			if ((result & 0xffff) == KRB_AP_ERR_SKEW || (result & 0xffff) == KDC_ERR_PREAUTH_REQUIRED)
 			{
 				// the answer has set the clock, or has brought data for the next request
-				if (task->refused < TICKET_REPETITIONS)
+				if (task->refused < k_ticket_repetitions)
 				{
 					task->refused++;
 					result = console_account_send(task);
@@ -179,55 +179,55 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 					result = socket_transfer_start(&task->receive, 0);
 					if (FAILED(result))
 					{
-						current->machine_state = REQUEST_NOT_SENT;
+						current->machine_state = k_request_not_sent;
 						current->error = result;
-						task->result = LOGON_ACCOUNT_FAILED;
+						task->result = k_logon_account_failed;
 						goto done;
 					}
 				}
 				else
 				{
-					current->machine_state = REQUEST_REFUSED;
+					current->machine_state = k_request_refused;
 					current->error = result;
-					task->result = LOGON_ACCOUNT_FAILED;
+					task->result = k_logon_account_failed;
 					goto done;
 				}
 			}
-			else if (result == NOT_ACCEPTED)
+			else if (result == k_not_accepted)
 			{
 				// not for us, or damaged: wait for another one
 				result = socket_transfer_start(&task->receive, 0);
 				if (FAILED(result))
 				{
-					current->machine_state = REQUEST_NOT_SENT;
+					current->machine_state = k_request_not_sent;
 					current->error = result;
-					task->result = LOGON_ACCOUNT_FAILED;
+					task->result = k_logon_account_failed;
 					goto done;
 				}
 			}
-			else if (result == NOT_BUILT)
+			else if (result == k_not_built)
 			{
-				current->machine_state = REQUEST_NO_MEMORY;
-				task->result = ONLINE_NO_MEMORY;
+				current->machine_state = k_request_no_memory;
+				task->result = k_online_no_memory;
 				goto done;
 			}
 			else if (FAILED(result))
 			{
-				current->machine_state = REQUEST_REFUSED;
+				current->machine_state = k_request_refused;
 				current->error = result;
 				if ((result & 0xffff) == KDC_ERR_PREAUTH_FAILED || (result & 0xffff) == KDC_ERR_C_PRINCIPAL_UNKNOWN || (result & 0xffff) == KDC_ERR_CLIENT_REVOKED)
 				{
 					current->refused_console = 1;
-					task->result = LOGON_CONSOLE_REFUSED;
+					task->result = k_logon_console_refused;
 				}
 				else
-					task->result = LOGON_ACCOUNT_FAILED;
+					task->result = k_logon_account_failed;
 			}
 			else if (task->ticket->account == 0)
 			{
 				// a ticket, but no account with it
-				current->machine_state = REQUEST_REFUSED;
-				result = LOGON_ACCOUNT_FAILED;
+				current->machine_state = k_request_refused;
+				result = k_logon_account_failed;
 				current->error = result;
 				task->result = result;
 				goto done;
@@ -241,23 +241,23 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 				memcpy(machine.key, task->ticket->account->key, sizeof(machine.key));
 				if (machine_account_save() == 0)
 				{
-					current->machine_state = REQUEST_REFUSED;
-					result = ONLINE_NOT_WRITTEN;
+					current->machine_state = k_request_refused;
+					result = k_online_not_written;
 					current->error = result;
 					task->result = result;
 					goto done;
 				}
-				current->machine_state = REQUEST_DONE;
-				task->state = TICKET_PAUSE;
-				task->deadline = GetTickCount() + ACCOUNT_PAUSE;
-				network_set_timer(&task->timer, task->event, ACCOUNT_PAUSE);
+				current->machine_state = k_request_done;
+				task->state = k_ticket_pause;
+				task->deadline = GetTickCount() + k_account_pause;
+				network_set_timer(&task->timer, task->event, k_account_pause);
 			}
 		}
 		else if (FAILED(result))
 		{
-			current->machine_state = REQUEST_NOT_RECEIVED;
+			current->machine_state = k_request_not_received;
 			current->error = result;
-			task->result = LOGON_ACCOUNT_FAILED;
+			task->result = k_logon_account_failed;
 			goto done;
 		}
 		else if (GetTickCount() >= task->deadline)
@@ -265,8 +265,8 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			task->attempt++;
 			if (task->attempt >= g_online_account_tries)
 			{
-				current->machine_state = REQUEST_TIMED_OUT;
-				task->result = LOGON_ACCOUNT_TIMEOUT;
+				current->machine_state = k_request_timed_out;
+				task->result = k_logon_account_timeout;
 			}
 			else
 			{
@@ -276,17 +276,17 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			}
 		}
 		break;
-	case TICKET_PAUSE:
+	case k_ticket_pause:
 		if (GetTickCount() >= task->deadline)
 		{
-			task->state = TICKET_DONE;
-			task->result = ONLINE_DONE;
+			task->state = k_ticket_done;
+			task->result = k_online_done;
 		}
 		break;
 	}
 done:
 	if (task->result != 0)
-		task->state = TICKET_DONE;
+		task->state = k_ticket_done;
 	return task->result;
 }
 
@@ -306,22 +306,22 @@ void c_client::console_account_free(s_machine_task *task)
 			heap_free(task->ticket->account);
 		heap_free(task->ticket);
 	}
-	network_set_timer(&task->timer, 0, NEVER);
+	network_set_timer(&task->timer, 0, k_never);
 	heap_free(task);
 }
 
-// Starts to get the account of the console; is done at once if a saved one may be used and is there. Fails with ONLINE_NO_MEMORY, or if
+// Starts to get the account of the console; is done at once if a saved one may be used and is there. Fails with k_online_no_memory, or if
 // the look-up of the server cannot begin.
 // @retail 0x3a22d5
 HRESULT c_client::console_account_start(dword use_saved, void *event, s_machine_task **out)
 {
 	HRESULT result = 0;
 	*out = 0;
-	s_machine_task *task = (s_machine_task *)heap_allocate_cleared(sizeof(s_machine_task), MACHINE_TASK_TAG);
+	s_machine_task *task = (s_machine_task *)heap_allocate_cleared(sizeof(s_machine_task), k_machine_task_tag);
 	if (task == 0)
 	{
 		current->no_memory = 1;
-		result = ONLINE_NO_MEMORY;
+		result = k_online_no_memory;
 		goto done;
 	}
 	task_init(task);
@@ -331,21 +331,21 @@ HRESULT c_client::console_account_start(dword use_saved, void *event, s_machine_
 	task->result = 0;
 	if (use_saved)
 	{
-		current->machine_cache = SAVED_SEARCHED;
+		current->machine_cache = k_saved_searched;
 		if (machine.id != 0)
 		{
-			current->machine_cache = SAVED_USED;
-			task->state = TICKET_DONE;
-			task->result = ONLINE_DONE;
+			current->machine_cache = k_saved_used;
+			task->state = k_ticket_done;
+			task->result = k_online_done;
 		}
 		else
-			current->machine_cache = SAVED_MISSING;
+			current->machine_cache = k_saved_missing;
 	}
 	if (task->result == 0)
 	{
-		result = server_lookup_start(SERVER_FOR_ACCOUNTS, event, &task->lookup);
-		current->machine_lookup = LOGON_STEP_RUNNING;
-		task->state = TICKET_LOOKUP;
+		result = server_lookup_start(k_server_for_accounts, event, &task->lookup);
+		current->machine_lookup = k_logon_step_running;
+		task->state = k_ticket_lookup;
 		console_account_continue(task);
 	}
 	*out = task;

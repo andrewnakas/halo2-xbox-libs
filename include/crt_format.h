@@ -1,34 +1,37 @@
 // C library: what the interpreters of format strings share: _output, _woutput and _input.
 #pragma once
 #include "crt_lib.h"
+#include "layout_checks.h"
 
 enum                              // flags of a conversion
 {
-	FORMAT_SIGN = 1,              // '+'
-	FORMAT_SPACE = 2,             // ' '
-	FORMAT_LEFT = 4,              // '-'
-	FORMAT_ZEROS = 8,             // '0'
-	FORMAT_LONG = 0x10,
-	FORMAT_SHORT = 0x20,
-	FORMAT_SIGNED = 0x40,         // the conversion has a sign
-	FORMAT_ALTERNATE = 0x80,      // '#'
-	FORMAT_NEGATIVE = 0x100,
-	FORMAT_OCTAL_ZERO = 0x200,    // the octal number begins with 0
-	FORMAT_WIDE = 0x800,
-	FORMAT_64 = 0x8000
+	_format_sign = 1,              // '+'
+	_format_space = 2,             // ' '
+	_format_left = 4,              // '-'
+	_format_zeros = 8,             // '0'
+	_format_long = 0x10,
+	_format_short = 0x20,
+	_format_signed = 0x40,         // the conversion has a sign
+	_format_alternate = 0x80,      // '#'
+	_format_negative = 0x100,
+	_format_octal_zero = 0x200,    // the octal number begins with 0
+	_format_wide = 0x800,
+	_format_64 = 0x8000
 };
 
-enum format_state { IN_TEXT, AFTER_PERCENT, IN_FLAGS, IN_WIDTH, AFTER_DOT, IN_PRECISION, IN_SIZE, AT_TYPE };
+enum format_state { _in_text, _after_percent, _in_flags, _in_width, _after_dot, _in_precision, k_in_size, _at_type };
 
 enum
 {
-	FORMAT_BUFFER = 512,          // characters
-	FLOAT_LENGTH = 0x15d,         // the longest number besides its decimals
-	NO_PRECISION = -1
+	k_format_buffer = 512,          // characters
+	k_float_length = 0x15d,         // the longest number besides its decimals
+	k_no_precision = -1
 };
 
 struct s_counted_string { short length; short capacity; char *text; };      // for %Z; the length is in bytes
+CHECK_SIZE(s_counted_string, 0x8);
 struct s_double_bits { unsigned long low, high; };
+CHECK_SIZE(s_double_bits, 0x8);
 
 extern "C"
 {

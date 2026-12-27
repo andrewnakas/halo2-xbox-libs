@@ -6,8 +6,8 @@ typedef int (__cdecl *compare_function)(const void *, const void *);
 
 enum
 {
-	SHORT_RANGE = 8,              // up to so many elements go to selection_sort
-	MAX_RANGES = 30               // enough for any array, because the larger part of a range is the one that waits
+	k_short_range = 8,              // up to so many elements go to selection_sort
+	k_max_ranges = 30               // enough for any array, because the larger part of a range is the one that waits
 };
 
 // Exchanges two elements byte by byte.
@@ -46,7 +46,7 @@ extern "C" void __cdecl qsort(void *base, size_t count, size_t width, compare_fu
 	char *middle;
 	char *up, *down;              // meet each other from both ends
 	size_t size;
-	char *lows[MAX_RANGES], *highs[MAX_RANGES];                // ranges still to sort
+	char *lows[k_max_ranges], *highs[k_max_ranges];                // ranges still to sort
 	int ranges;
 
 	if (count < 2 || width == 0)
@@ -56,7 +56,7 @@ extern "C" void __cdecl qsort(void *base, size_t count, size_t width, compare_fu
 	high = (char *)base + width * (count - 1);
 sort:
 	size = (high - low) / width + 1;
-	if (size <= SHORT_RANGE)
+	if (size <= k_short_range)
 		selection_sort(low, high, width, compare);
 	else
 	{

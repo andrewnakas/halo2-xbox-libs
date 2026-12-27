@@ -5,12 +5,14 @@
 #include "crt_math.h"
 #include <errno.h>
 #include <fpieee.h>
+#include "layout_checks.h"
 
 struct s_function_name { int code; char *name; };
+CHECK_SIZE(s_function_name, 0x8);
 
 extern "C"
 {
-	extern const s_function_name g_function_names[OPERATION_NAMES];
+	extern const s_function_name g_function_names[k_operation_names];
 
 	void __cdecl _raise_exc(_FPIEEE_RECORD *, unsigned int *control, unsigned int flags, unsigned int operation,
 		const double *argument, double *result);
@@ -31,15 +33,15 @@ enum                              // exceptions of the system, with their public
 
 enum                              // exponents of a double, for a fraction of 0.5 or more and less than 1
 {
-	SMALLEST_NORMAL_EXPONENT = -1021,
-	SMALLEST_EXPONENT = -1074,    // below it nothing is left
-	EXCEPTION_SCALE = 1536        // a result that is too small comes with its exponent raised by this
+	k_smallest_normal_exponent = -1021,
+	k_smallest_exponent = -1074,    // below it nothing is left
+	k_exception_scale = 1536        // a result that is too small comes with its exponent raised by this
 };
 
 // The name of a function, 0 if the table has none.
 __forceinline char *function_name(int operation)
 {
-	for (int i = 0; i < OPERATION_NAMES; i++)
+	for (int i = 0; i < k_operation_names; i++)
 		if (g_function_names[i].code == operation)
 			return g_function_names[i].name;
 	return 0;
@@ -59,61 +61,61 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	*(int *)&record->Cause = 0;
 	*(int *)&record->Enable = 0;
 	*(int *)&record->Status = 0;
-	if (flags & FAULT_INEXACT)
+	if (flags & k_fault_inexact)
 	{
 		record->Cause.Inexact = 1;
 		code = STATUS_FLOAT_INEXACT_RESULT;
 	}
-	if (flags & FAULT_UNDERFLOW)
+	if (flags & k_fault_underflow)
 	{
 		record->Cause.Underflow = 1;
 		code = STATUS_FLOAT_UNDERFLOW;
 	}
-	if (flags & FAULT_OVERFLOW)
+	if (flags & k_fault_overflow)
 	{
 		record->Cause.Overflow = 1;
 		code = STATUS_FLOAT_OVERFLOW;
 	}
-	if (flags & FAULT_ZERO_DIVIDE)
+	if (flags & k_fault_zero_divide)
 	{
 		record->Cause.ZeroDivide = 1;
 		code = STATUS_FLOAT_DIVIDE_BY_ZERO;
 	}
-	if (flags & FAULT_INVALID)
+	if (flags & k_fault_invalid)
 	{
 		record->Cause.InvalidOperation = 1;
 		code = STATUS_FLOAT_INVALID_OPERATION;
 	}
-	record->Enable.InvalidOperation = (*control & X87_INVALID) ? 0 : 1;
-	record->Enable.ZeroDivide = (*control & X87_ZERO_DIVIDE) ? 0 : 1;
-	record->Enable.Overflow = (*control & X87_OVERFLOW) ? 0 : 1;
-	record->Enable.Underflow = (*control & X87_UNDERFLOW) ? 0 : 1;
-	record->Enable.Inexact = (*control & X87_INEXACT) ? 0 : 1;
+	record->Enable.InvalidOperation = (*control & _x87_invalid) ? 0 : 1;
+	record->Enable.ZeroDivide = (*control & _x87_zero_divide) ? 0 : 1;
+	record->Enable.Overflow = (*control & _x87_overflow) ? 0 : 1;
+	record->Enable.Underflow = (*control & _x87_underflow) ? 0 : 1;
+	record->Enable.Inexact = (*control & _x87_inexact) ? 0 : 1;
 
 	status = _statfp();
-	if (status & X87_INVALID)
+	if (status & _x87_invalid)
 		record->Status.InvalidOperation = 1;
-	if (status & X87_ZERO_DIVIDE)
+	if (status & _x87_zero_divide)
 		record->Status.ZeroDivide = 1;
-	if (status & X87_OVERFLOW)
+	if (status & _x87_overflow)
 		record->Status.Overflow = 1;
-	if (status & X87_UNDERFLOW)
+	if (status & _x87_underflow)
 		record->Status.Underflow = 1;
-	if (status & X87_INEXACT)
+	if (status & _x87_inexact)
 		record->Status.Inexact = 1;
 
-	switch (*control & X87_ROUNDING)
+	switch (*control & k_x87_rounding)
 	{
-	case X87_TOWARDS_ZERO: record->RoundingMode = _FpRoundChopped; break;
-	case X87_UP: record->RoundingMode = _FpRoundPlusInfinity; break;
-	case X87_DOWN: record->RoundingMode = _FpRoundMinusInfinity; break;
-	case X87_NEAREST: record->RoundingMode = _FpRoundNearest; break;
+	case k_x87_towards_zero: record->RoundingMode = _FpRoundChopped; break;
+	case k_x87_up: record->RoundingMode = _FpRoundPlusInfinity; break;
+	case k_x87_down: record->RoundingMode = _FpRoundMinusInfinity; break;
+	case k_x87_nearest: record->RoundingMode = _FpRoundNearest; break;
 	}
-	switch (*control & X87_PRECISION)
+	switch (*control & k_x87_precision)
 	{
-	case X87_64_BITS: record->Precision = _FpPrecisionFull; break;
-	case X87_53_BITS: record->Precision = _FpPrecision53; break;
-	case X87_24_BITS: record->Precision = _FpPrecision24; break;
+	case k_x87_64_bits: record->Precision = _FpPrecisionFull; break;
+	case k_x87_53_bits: record->Precision = _FpPrecision53; break;
+	case k_x87_24_bits: record->Precision = _FpPrecision24; break;
 	}
 	record->Operation = operation;
 	record->Operand1.OperandValid = 1;
@@ -127,27 +129,27 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 
 	// the handler may have changed the modes
 	if (record->Enable.InvalidOperation)
-		*control &= ~X87_INVALID;
+		*control &= ~_x87_invalid;
 	if (record->Enable.ZeroDivide)
-		*control &= ~X87_ZERO_DIVIDE;
+		*control &= ~_x87_zero_divide;
 	if (record->Enable.Overflow)
-		*control &= ~X87_OVERFLOW;
+		*control &= ~_x87_overflow;
 	if (record->Enable.Underflow)
-		*control &= ~X87_UNDERFLOW;
+		*control &= ~_x87_underflow;
 	if (record->Enable.Inexact)
-		*control &= ~X87_INEXACT;
+		*control &= ~_x87_inexact;
 	switch (record->RoundingMode)
 	{
-	case _FpRoundChopped: *control |= X87_TOWARDS_ZERO; break;
-	case _FpRoundPlusInfinity: *control = (*control & ~X87_ROUNDING) | X87_UP; break;
-	case _FpRoundMinusInfinity: *control = (*control & ~X87_ROUNDING) | X87_DOWN; break;
-	case _FpRoundNearest: *control &= ~X87_ROUNDING; break;
+	case _FpRoundChopped: *control |= k_x87_towards_zero; break;
+	case _FpRoundPlusInfinity: *control = (*control & ~k_x87_rounding) | k_x87_up; break;
+	case _FpRoundMinusInfinity: *control = (*control & ~k_x87_rounding) | k_x87_down; break;
+	case _FpRoundNearest: *control &= ~k_x87_rounding; break;
 	}
 	switch (record->Precision)               // clears the rounding bits, not its own, as in the original
 	{
-	case _FpPrecision24: *control &= ~X87_ROUNDING; break;
-	case _FpPrecision53: *control = (*control & ~X87_ROUNDING) | X87_53_BITS; break;
-	case _FpPrecisionFull: *control = (*control & ~X87_ROUNDING) | X87_64_BITS; break;
+	case _FpPrecision24: *control &= ~k_x87_rounding; break;
+	case _FpPrecision53: *control = (*control & ~k_x87_rounding) | k_x87_53_bits; break;
+	case _FpPrecisionFull: *control = (*control & ~k_x87_rounding) | k_x87_64_bits; break;
 	}
 	*result = record->Result.Value.Fp64Value;
 }
@@ -157,41 +159,41 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 // @retail 0x3246b5
 extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned int control)
 {
-	unsigned int left = flags & FAULTS_OF_UNIT;
-	if ((flags & FAULT_INVALID) && (control & X87_INVALID))
+	unsigned int left = flags & k_faults_of_unit;
+	if ((flags & k_fault_invalid) && (control & _x87_invalid))
 	{
-		_set_statfp(X87_INVALID);
-		left &= ~FAULT_INVALID;
+		_set_statfp(_x87_invalid);
+		left &= ~k_fault_invalid;
 	}
-	else if ((flags & FAULT_ZERO_DIVIDE) && (control & X87_ZERO_DIVIDE))
+	else if ((flags & k_fault_zero_divide) && (control & _x87_zero_divide))
 	{
-		_set_statfp(X87_ZERO_DIVIDE);
-		left &= ~FAULT_ZERO_DIVIDE;
+		_set_statfp(_x87_zero_divide);
+		left &= ~k_fault_zero_divide;
 	}
-	else if ((flags & FAULT_OVERFLOW) && (control & X87_OVERFLOW))
+	else if ((flags & k_fault_overflow) && (control & _x87_overflow))
 	{
-		_set_statfp(X87_OVERFLOW);
-		switch (control & X87_ROUNDING)
+		_set_statfp(_x87_overflow);
+		switch (control & k_x87_rounding)
 		{
-		case X87_TOWARDS_ZERO: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
-		case X87_UP: *result = *result > 0.0 ? g_infinity : -g_largest_double; break;
-		case X87_DOWN: *result = *result > 0.0 ? g_largest_double : -g_infinity; break;
-		case X87_NEAREST: *result = *result > 0.0 ? g_infinity : -g_infinity; break;
+		case k_x87_towards_zero: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
+		case k_x87_up: *result = *result > 0.0 ? g_infinity : -g_largest_double; break;
+		case k_x87_down: *result = *result > 0.0 ? g_largest_double : -g_infinity; break;
+		case k_x87_nearest: *result = *result > 0.0 ? g_infinity : -g_infinity; break;
 		}
-		left &= ~FAULT_OVERFLOW;
+		left &= ~k_fault_overflow;
 	}
-	else if ((flags & FAULT_UNDERFLOW) && (control & X87_UNDERFLOW))
+	else if ((flags & k_fault_underflow) && (control & _x87_underflow))
 	{
 		int inexact = 0;
-		if (flags & FAULT_INEXACT)
+		if (flags & k_fault_inexact)
 			inexact = 1;
 		if (*result != 0.0)
 		{
 			int unscaled, exponent, negative;
 			u_double_parts x;
 			x.value = _decomp(*result, &unscaled);
-			exponent = unscaled - EXCEPTION_SCALE;
-			if (exponent < SMALLEST_EXPONENT)
+			exponent = unscaled - k_exception_scale;
+			if (exponent < k_smallest_exponent)
 			{
 				x.value *= 0.0;
 				inexact = 1;
@@ -200,7 +202,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			{
 				negative = x.value < 0.0;
 				x.words[3] = (x.words[3] & 0xf) | 0x10;
-				for (; exponent < SMALLEST_NORMAL_EXPONENT; exponent++)
+				for (; exponent < k_smallest_normal_exponent; exponent++)
 				{
 					if ((x.low & 1) && !inexact)
 						inexact = 1;
@@ -217,13 +219,13 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 		else
 			inexact = 1;
 		if (inexact)
-			_set_statfp(X87_UNDERFLOW);
-		left &= ~FAULT_UNDERFLOW;
+			_set_statfp(_x87_underflow);
+		left &= ~k_fault_underflow;
 	}
-	if ((flags & FAULT_INEXACT) && (control & X87_INEXACT))
+	if ((flags & k_fault_inexact) && (control & _x87_inexact))
 	{
-		_set_statfp(X87_INEXACT);
-		left &= ~FAULT_INEXACT;
+		_set_statfp(_x87_inexact);
+		left &= ~k_fault_inexact;
 	}
 	return left == 0;
 }
@@ -249,15 +251,15 @@ extern "C" void __cdecl _set_errno(int kind)
 extern "C" int __cdecl _errcode(unsigned int flags)
 {
 	int kind;
-	if (flags & FAULT_PRECISION_LOST)
+	if (flags & k_fault_precision_lost)
 		kind = _TLOSS;
-	else if (flags & FAULT_INVALID)
+	else if (flags & k_fault_invalid)
 		kind = _DOMAIN;
-	else if (flags & FAULT_ZERO_DIVIDE)
+	else if (flags & k_fault_zero_divide)
 		kind = _SING;
-	else if (flags & FAULT_OVERFLOW)
+	else if (flags & k_fault_overflow)
 		kind = _OVERFLOW;
-	else if (flags & FAULT_UNDERFLOW)
+	else if (flags & k_fault_underflow)
 		kind = _UNDERFLOW;
 	else
 		kind = 0;
@@ -278,12 +280,12 @@ extern "C" double __cdecl _umatherr(int kind, int operation, double first, doubl
 		*(__int64 *)&exception.arg1 = *(__int64 *)&first;
 		*(__int64 *)&exception.arg2 = *(__int64 *)&second;
 		*(__int64 *)&exception.retval = *(__int64 *)&result;
-		_ctrlfp(control, X87_WHOLE_WORD);
+		_ctrlfp(control, k_x87_whole_word);
 		if (!_matherr(&exception))
 			_set_errno(kind);
 		return exception.retval;
 	}
-	_ctrlfp(control, X87_WHOLE_WORD);
+	_ctrlfp(control, k_x87_whole_word);
 	_set_errno(kind);
 	return result;
 }
@@ -295,7 +297,7 @@ extern "C" double __cdecl _handle_qnan1(int operation, double x, unsigned int co
 	if (g_no_matherr == 0)
 		return _umatherr(_DOMAIN, operation, x, 0.0, x, control);
 	*_errno() = EDOM;
-	_ctrlfp(control, X87_WHOLE_WORD);
+	_ctrlfp(control, k_x87_whole_word);
 	return x;
 }
 
@@ -315,7 +317,7 @@ extern "C" double __cdecl _except1(unsigned int flags, int operation, double x, 
 	if (g_no_matherr == 0 && kind != 0)
 		return _umatherr(kind, operation, x, 0.0, result, control);
 	_set_errno(kind);
-	_ctrlfp(control, X87_WHOLE_WORD);
+	_ctrlfp(control, k_x87_whole_word);
 	return result;
 }
 
@@ -331,28 +333,28 @@ extern "C" void __cdecl _87except(int operation, struct _exception *error, unsig
 	{
 	case _DOMAIN:
 	case _TLOSS:
-		flags = FAULT_INVALID;
+		flags = k_fault_invalid;
 		break;
 	case _SING:
-		flags = FAULT_ZERO_DIVIDE;
+		flags = k_fault_zero_divide;
 		break;
 	case _OVERFLOW:
-		flags = FAULT_OVERFLOW | FAULT_INEXACT;
+		flags = k_fault_overflow | k_fault_inexact;
 		break;
 	case _UNDERFLOW:
-		flags = FAULT_UNDERFLOW | FAULT_INEXACT;
+		flags = k_fault_underflow | k_fault_inexact;
 		break;
-	case ERROR_KIND_INEXACT:
-		flags = FAULT_INEXACT;
+	case _error_kind_inexact:
+		flags = k_fault_inexact;
 		break;
-	case ERROR_KIND_NOT_A_NUMBER:
+	case _error_kind_not_a_number:
 		error->type = _DOMAIN;
 	default:
 		goto finish;
 	}
 	if (!_handle_exc(flags, &error->retval, control))
 	{
-		if (operation == OPERATION_ATAN2 || operation == OPERATION_FMOD || operation == OPERATION_POW)
+		if (operation == _operation_atan2 || operation == _operation_fmod || operation == _operation_pow)
 		{
 			record.Operand2.OperandValid = 1;
 			record.Operand2.Format = _FpFormatFp64;
@@ -363,7 +365,7 @@ extern "C" void __cdecl _87except(int operation, struct _exception *error, unsig
 		_raise_exc(&record, &control, flags, operation, &error->arg1, &error->retval);
 	}
 finish:
-	_ctrlfp(control, X87_WHOLE_WORD);
-	if (error->type == ERROR_KIND_INEXACT || g_no_matherr != 0 || !_matherr(error))
+	_ctrlfp(control, k_x87_whole_word);
+	if (error->type == _error_kind_inexact || g_no_matherr != 0 || !_matherr(error))
 		_set_errno(error->type);
 }

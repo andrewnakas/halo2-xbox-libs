@@ -2,19 +2,22 @@
 // @flags /O1
 #include "crt_lib.h"
 #include <errno.h>
+#include "layout_checks.h"
 
 // @symbol __tls_array 0x4
 // @symbol __tls_index 0x480100
 
 struct s_notification { void *next, *previous; void (__stdcall *routine)(int starts); };
+CHECK_SIZE(s_notification, 0xc);
 struct s_error_number { unsigned long os_error; int error; };
+CHECK_SIZE(s_error_number, 0x8);
 enum
 {
-	ERROR_NUMBERS = 0x2d,
-	FIRST_ACCESS_ERROR = 19, LAST_ACCESS_ERROR = 36,    // errors of the system that all become EACCES
-	FIRST_FORMAT_ERROR = 188, LAST_FORMAT_ERROR = 202,  // ... ENOEXEC
+	k_error_numbers = 0x2d,
+	k_first_access_error = 19, k_last_access_error = 36,    // errors of the system that all become EACCES
+	k_first_format_error = 188, k_last_format_error = 202,  // ... ENOEXEC
 	DISPATCH_LEVEL = 2,           // interrupt level at which a thread cannot wait any more
-	BUG_NOT_AT_THIS_LEVEL = 10
+	k_bug_not_at_this_level = 10
 };
 
 extern "C"
@@ -26,7 +29,7 @@ extern "C"
 	extern unsigned char g_exception_actions[];
 	extern int *g_multibyte_data;
 	extern s_notification g_thread_notification;
-	extern const s_error_number g_error_numbers[ERROR_NUMBERS];
+	extern const s_error_number g_error_numbers[k_error_numbers];
 	extern void (__cdecl *g_thread_begins)();
 	extern void (__cdecl *g_thread_ends)();
 }
@@ -43,7 +46,7 @@ __forceinline char *current_thread() { __asm mov eax, fs:[0x28] }
 __forceinline s_thread_data **thread_data_place()
 {
 	if (current_irql() >= DISPATCH_LEVEL)
-		KeBugCheck(BUG_NOT_AT_THIS_LEVEL);
+		KeBugCheck(k_bug_not_at_this_level);
 	if (*(void **)(current_thread() + 0x28) != 0)
 		return &thread_data;
 	return &g_early_thread_data;
@@ -74,7 +77,7 @@ extern "C" s_thread_data *__cdecl _getptd()
 			thread->handle = -1;
 		}
 		else
-			_amsg_exit(MESSAGE_NO_THREAD_DATA);
+			_amsg_exit(k_message_no_thread_data);
 	}
 	return thread;
 }
@@ -101,7 +104,7 @@ extern "C" void __stdcall _freefls(void *data)
 			free(thread->buffer_48);
 		if (thread->exception_actions != g_exception_actions)
 			free(thread->exception_actions);
-		_lock(LOCK_CODE_PAGE);
+		_lock(k_lock_code_page);
 		__try
 		{
 			multibyte_data = thread->multibyte_data;
@@ -110,7 +113,7 @@ extern "C" void __stdcall _freefls(void *data)
 		}
 		__finally
 		{
-			_unlock(LOCK_CODE_PAGE);
+			_unlock(k_lock_code_page);
 		}
 		free(thread);
 	}
@@ -189,7 +192,7 @@ extern "C" void __cdecl _dosmaperr(unsigned long os_error)
 {
 	unsigned int i;
 	_getptd()->os_error = os_error;
-	for (i = 0; i < ERROR_NUMBERS; i++)
+	for (i = 0; i < k_error_numbers; i++)
 	{
 		if (os_error == g_error_numbers[i].os_error)
 		{
@@ -197,9 +200,9 @@ extern "C" void __cdecl _dosmaperr(unsigned long os_error)
 			return;
 		}
 	}
-	if (os_error >= FIRST_ACCESS_ERROR && os_error <= LAST_ACCESS_ERROR)
+	if (os_error >= k_first_access_error && os_error <= k_last_access_error)
 		_getptd()->error = EACCES;
-	else if (os_error >= FIRST_FORMAT_ERROR && os_error <= LAST_FORMAT_ERROR)
+	else if (os_error >= k_first_format_error && os_error <= k_last_format_error)
 		_getptd()->error = ENOEXEC;
 	else
 		_getptd()->error = EINVAL;

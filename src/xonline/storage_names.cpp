@@ -7,6 +7,7 @@
 // storage_upload.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -16,13 +17,14 @@ extern "C"
 }
 
 // s_storage_name.action has two more values that nothing in the library uses
-#define ACTION_3 3                       // only title and version follow
-#define ACTION_4 4                       // the same head as for reading
+#define k_action_3 3                       // only title and version follow
+#define k_action_4 4                       // the same head as for reading
 
-#define LARGEST_UPLOAD 100000000         // bytes; goes into each name that is made for writing
+#define k_largest_upload 100000000         // bytes; goes into each name that is made for writing
 
 #pragma pack(push, 1)
-struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for ACTION_READ; extra: bytes that follow, here 0
+struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for k_action_read; extra: bytes that follow, here 0
+CHECK_SIZE(s_read_wish, 0xa);
 
 struct s_read_head                // 0x19 bytes: what stands behind the wish of a file that is read
 {
@@ -33,12 +35,13 @@ struct s_read_head                // 0x19 bytes: what stands behind the wish of 
 	dword field_d;
 	s_time time;                  // 0x11: of the copy that is here already; 0 = none
 };
+CHECK_SIZE(s_read_head, 0x19);
 #pragma pack(pop)
 
 extern const char *const g_online_storage_folders[6];      // folders by FACILITY_..
 
 // Checks that the lengths in the record of a name fit together: it must be exactly *size bytes long, without a head behind it.
-// STORAGE_BAD_NAME if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
+// k_storage_bad_name if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
 // and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
 // @retail 0x3c7292
 HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
@@ -53,14 +56,14 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	dword extra;
 	switch (((s_storage_name *)name)->action)
 	{
-	case ACTION_WRITE:
+	case k_action_write:
 		name += length;
 		length += sizeof(s_write_wish);
 		if (length > *size)
 			goto bad;
 		extra = ((s_write_wish *)name)->extra;
 		break;
-	case ACTION_READ:
+	case k_action_read:
 		name += length;
 		length += sizeof(s_read_wish);
 		if (length > *size)
@@ -76,7 +79,7 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	if (length != *size)
 	{
 bad:
-		result = STORAGE_BAD_NAME;
+		result = k_storage_bad_name;
 	}
 	else
 		result = 0;
@@ -92,7 +95,7 @@ HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 }
 
 // Copies the part of a path behind the last slash. *size is the room in bytes and becomes the length with the zero; if that is not
-// less than the room nothing is copied, and the result is 0 all the same. STORAGE_BAD_TEXT if there is no slash.
+// less than the room nothing is copied, and the result is 0 all the same. k_storage_bad_text if there is no slash.
 // @retail 0x3c7306
 HRESULT __stdcall online_storage_last_part(const char *path, char *out, dword *size)
 {
@@ -111,32 +114,32 @@ HRESULT __stdcall online_storage_last_part(const char *path, char *out, dword *s
 		}
 		at--;
 	}
-	return STORAGE_BAD_TEXT;
+	return k_storage_bad_text;
 }
 
-// The size in bytes of an s_file_name with its record; STORAGE_BAD_NAME if the record is larger than any that is made here.
+// The size in bytes of an s_file_name with its record; k_storage_bad_name if the record is larger than any that is made here.
 // @retail 0x3c7357
 HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size)
 {
-	if (name->size > STORAGE_NAME_MOST)
-		return STORAGE_BAD_NAME;
+	if (name->size > k_storage_name_most)
+		return k_storage_bad_name;
 	*size = name->size + sizeof(s_file_name) - sizeof(name->body);
 	return 0;
 }
 
-// STORAGE_BAD_FACILITY if it is none of the five.
+// k_storage_bad_facility if it is none of the five.
 // @retail 0x3c737a
 HRESULT c_client::storage_check_facility(dword facility)
 {
-	if (facility > 0 && facility <= FACILITY_USER)
+	if (facility > 0 && facility <= k_facility_user)
 		return 0;
-	return STORAGE_BAD_FACILITY;
+	return k_storage_bad_facility;
 }
 
 // Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; behind it stands the
-// head for this action. For ACTION_WRITE `first` is the size on the disk, `second` the size of the data, `time` the time that the caller
-// gave and `hash` the signature, or 0; for ACTION_READ `time` is that of the copy that is here already, or 0. *size is the room in bytes
-// and becomes the size that is needed; E_BUFFER_TOO_SMALL if that is more. ONLINE_NO_USER or ONLINE_NO_SUCH_USER without a user.
+// head for this action. For k_action_write `first` is the size on the disk, `second` the size of the data, `time` the time that the caller
+// gave and `hash` the signature, or 0; for k_action_read `time` is that of the copy that is here already, or 0. *size is the room in bytes
+// and becomes the size that is needed; k_e_buffer_too_small if that is more. k_online_no_user or k_online_no_such_user without a user.
 // @retail 0x3c7394
 HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size)
 {
@@ -145,21 +148,21 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 	byte user_flags;
 	long team = 0;
 	dword length = strlen(name);
-	if (facility == FACILITY_TEAM)
+	if (facility == k_facility_team)
 		team = 1;
 	if (*size >= sizeof(s_storage_name))
 	{
 		s_storage_name *head = (s_storage_name *)out;
 		head->action = action;
 		head->version = 1;
-		head->service = SERVICE_STORAGE;
+		head->service = k_service_storage;
 		head->team = team;
 		console_get_id(head->machine);
 		users = logon_get_users();
 		if (users == 0)
-			return ONLINE_NO_USER;
+			return k_online_no_user;
 		if (user >= 4)
-			return ONLINE_NO_SUCH_USER;
+			return k_online_no_such_user;
 		head->user_id = users[user].id;
 		user_flags = users[user].flag_bytes[1];
 		head->length = (word)length;
@@ -168,7 +171,7 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 	byte *const &text = out + sizeof(s_storage_name);     // a reference only for the compiler
 	if (total <= *size)
 		memcpy(text, name, length);
-	if (action == ACTION_WRITE)
+	if (action == k_action_write)
 	{
 		s_write_wish *write = (s_write_wish *)(out + total);
 		total += sizeof(s_write_wish);
@@ -177,7 +180,7 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			memset(write->zero, 0, sizeof(write->zero));
 			write->time = *time;
 			write->extra = 0;
-			write->largest_size = LARGEST_UPLOAD;
+			write->largest_size = k_largest_upload;
 		}
 	}
 	else
@@ -192,7 +195,7 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 	}
 	switch (action)
 	{
-	case ACTION_WRITE:
+	case k_action_write:
 		{
 			s_upload_head *head = (s_upload_head *)(out + total);
 			total += sizeof(s_upload_head);
@@ -214,8 +217,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			}
 		}
 		break;
-	case ACTION_READ:
-	case ACTION_4:
+	case k_action_read:
+	case k_action_4:
 		{
 			s_read_head *head = (s_read_head *)(out + total);
 			total += sizeof(s_read_head);
@@ -233,7 +236,7 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			}
 		}
 		break;
-	case ACTION_3:
+	case k_action_3:
 		{
 			dword *head = (dword *)(out + total);
 			total += 2 * sizeof(dword);
@@ -246,20 +249,20 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 		break;
 	}
 	if (total > *size)
-		result = E_BUFFER_TOO_SMALL;
+		result = k_e_buffer_too_small;
 	*size = total;
 	return result;
 }
 
 // The folder on the disk for a stored file: that of its kind of storage, then the last part of the name and a backslash. *size is the
-// room in bytes and becomes the length with the zero. E_BUFFER_TOO_SMALL if it does not fit, STORAGE_BAD_FACILITY or STORAGE_BAD_TEXT.
+// room in bytes and becomes the length with the zero. k_e_buffer_too_small if it does not fit, k_storage_bad_facility or k_storage_bad_text.
 // @retail 0x3c75b1
 HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out, dword *size)
 {
 	HRESULT result = storage_check_facility(facility);
 	if (FAILED(result))
 		return result;
-	if (facility > 0 && facility <= FACILITY_USER)
+	if (facility > 0 && facility <= k_facility_user)
 	{
 		const char *folder = g_online_storage_folders[facility];
 		dword length = strlen(folder);
@@ -284,7 +287,7 @@ HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out
 		if (SUCCEEDED(result))
 		{
 			if (length > *size)
-				result = E_BUFFER_TOO_SMALL;
+				result = k_e_buffer_too_small;
 			else
 				*(word *)(out + length - 1) = '\\';
 			*size = length;
@@ -293,10 +296,10 @@ HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out
 			*size = length;
 		return result;
 	}
-	return STORAGE_BAD_FACILITY;
+	return k_storage_bad_facility;
 }
 
-// Removes the oldest folder of FACILITY_LIMITED, by the time it was made, if there are more than `limit`. Only one with each call: 1 = there
+// Removes the oldest folder of k_facility_limited, by the time it was made, if there are more than `limit`. Only one with each call: 1 = there
 // are still too many, 0 = no more than `limit`. If a folder cannot be removed the result is 1, too: the error is overwritten, as in
 // the original.
 // @retail 0x3c7640
@@ -314,7 +317,7 @@ HRESULT __stdcall online_storage_remove_oldest(dword limit, long)
 	{
 		do
 		{
-			if (found.attributes & FILE_IS_FOLDER)
+			if (found.attributes & k_file_is_folder)
 			{
 				count++;
 				if (CompareFileTime(&found.created, &oldest.created) < 0)
@@ -349,15 +352,15 @@ HRESULT c_client::storage_get_server(void *task, s_service_address *out)
 	{
 		out->port = server.port;
 		out->zero = 0;
-		out->service = SERVICE_STORAGE;
+		out->service = k_service_storage;
 		result = storage_open_server(server.address, &out->address);
 	}
 	return result;
 }
 
-// Runs before the request: waits for the address of the server and for the teams of the user; ONLINE_DONE when both are there. The request
+// Runs before the request: waits for the address of the server and for the teams of the user; k_online_done when both are there. The request
 // was written without the teams (storage_block_start), so they are put behind the name, and head and body are written once more for
-// the new length. Any failure ends the request; E_BUFFER_TOO_SMALL if head, name and teams are more than its buffer, which is noticed
+// the new length. Any failure ends the request; k_e_buffer_too_small if head, name and teams are more than its buffer, which is noticed
 // only after they have been written there, as in the original.
 // @retail 0x3c77a3
 HRESULT c_client::storage_file_request_run(s_file_request *task)
@@ -399,13 +402,13 @@ HRESULT c_client::storage_file_request_run(s_file_request *task)
 			request->data.size += task->size + added;
 			if (request->data.size > request->buffer_size)
 			{
-				result = E_BUFFER_TOO_SMALL;
+				result = k_e_buffer_too_small;
 				goto done;
 			}
 		}
 	}
 	if (task->name_task == 0 && task->teams_task == 0)
-		result = ONLINE_DONE;
+		result = k_online_done;
 done:
 	return result;
 }
@@ -419,7 +422,7 @@ void c_client::storage_block_close(s_file_task *task)
 }
 
 // Puts the teams of the user at `out` if the file belongs to a team; else *size becomes 0. *size is the room in bytes and becomes the size of
-// the teams. If they are not known a task is made that asks for them, and the result is ONLINE_TEAMS_UNKNOWN: the caller has to wait for
+// the teams. If they are not known a task is made that asks for them, and the result is k_online_teams_unknown: the caller has to wait for
 // *task. With any other failure *task is 0.
 // @retail 0x3c7955
 HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task)
@@ -427,14 +430,14 @@ HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword 
 	HRESULT result = 0;
 	dword space = *size;
 	*task = 0;
-	if (facility == FACILITY_TEAM)
+	if (facility == k_facility_team)
 	{
 		result = teams_pack_info(1 << user, (byte *)out, size);
-		if (result == ONLINE_TEAMS_UNKNOWN)
+		if (result == k_online_teams_unknown)
 		{
 			result = teams_ask_start(1 << user, event, 0, (byte *)out, space, (s_teams_task **)task);
 			if (SUCCEEDED(result))
-				result = ONLINE_TEAMS_UNKNOWN;
+				result = k_online_teams_unknown;
 			else
 				goto failed;
 		}
@@ -442,7 +445,7 @@ HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword 
 			goto failed;
 		else if (*size > space)
 		{
-			result = E_BUFFER_TOO_SMALL;
+			result = k_e_buffer_too_small;
 failed:
 			if (*task != 0)
 			{
@@ -458,44 +461,44 @@ failed:
 	return result;
 }
 
-// Makes the name of a file on the server for a team, the title or a user; other kinds give STORAGE_BAD_FACILITY. *size is the room in
-// characters and becomes the length with the zero; E_BUFFER_TOO_SMALL if that is more. `out` may be 0 to learn the length.
+// Makes the name of a file on the server for a team, the title or a user; other kinds give k_storage_bad_facility. *size is the room in
+// characters and becomes the length with the zero; k_e_buffer_too_small if that is more. `out` may be 0 to learn the length.
 // @retail 0x3c79f2
 HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size)
 {
 	HRESULT result = 0;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	const wchar *format;
 	dword length;
 	switch (facility)
 	{
-	case FACILITY_TEAM:
+	case k_facility_team:
 		format = L"//tteam.%08x/u:%016I64x/%08x/%016I64x/";
 		length = wcslen(format) + 24;         // %08x becomes 4 characters longer, %016I64x 8
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, team_id, storage_title_id, user_id);
 		break;
-	case FACILITY_TITLE:
+	case k_facility_title:
 		format = L"//title.%08x/t:%08x/";
 		length = wcslen(format) + 8;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, storage_title_id);
 		break;
-	case FACILITY_USER:
+	case k_facility_user:
 		format = L"//tuser.%08x/u:%016I64x/%08x/";
 		length = wcslen(format) + 16;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, user_id, storage_title_id);
 		break;
-	case FACILITY_LIMITED:
-		result = STORAGE_BAD_FACILITY;
+	case k_facility_limited:
+		result = k_storage_bad_facility;
 		goto done;
-	case FACILITY_MESSAGE:
-		result = STORAGE_BAD_FACILITY;
+	case k_facility_message:
+		result = k_storage_bad_facility;
 		goto done;
 	default:
-		result = STORAGE_BAD_FACILITY;
+		result = k_storage_bad_facility;
 		goto done;
 	}
 	length += wcslen(name) + 1;
@@ -505,7 +508,7 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 			wcscat(out, name);
 	}
 	else
-		result = E_BUFFER_TOO_SMALL;
+		result = k_e_buffer_too_small;
 	*size = length;
 done:
 	return result;
@@ -520,7 +523,7 @@ done:
 HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (c_client::*close)(s_file_task *), request_step received)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result;
 	dword length;
 	s_request *request = &task->request;
@@ -539,7 +542,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	request->delay = 0;
 	if (reply_size > 0)
 	{
-		request->flag_bytes[2] |= REQUEST_FILLS_REPLY_BIT;
+		request->flag_bytes[2] |= k_request_fills_reply_bit;
 		request->reply = (byte *)name_body;
 		request->reply_used = 0;
 		request->reply_size = reply_size;
@@ -572,7 +575,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	result = storage_add_teams(facility, user, name_body + name_size, &space, event, &file_request->teams_task);
 	if (SUCCEEDED(result))
 		length = *(volatile dword *)&name_size + space;     // volatile only for the compiler
-	else if (result == ONLINE_TEAMS_UNKNOWN)
+	else if (result == k_online_teams_unknown)
 		length = name_size;
 	else
 		goto failed;

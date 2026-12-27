@@ -1,6 +1,7 @@
 // Repairing recorded push buffers that are run again, text for the debugger, and the inputs of the color combiners for combiners.cpp.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
+#include "layout_checks.h"
 
 extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, char *arguments);
 void __cdecl function_36d1e2(const char *text);
@@ -13,10 +14,11 @@ struct s_patch
 	dword *data;              // blocks: bytes, offset, contents; bytes 0xffffffff ends them
 	byte *base;               // to which the offsets count
 };
+CHECK_SIZE(s_patch, 0x14);
 
-#define PATCH_HAS_DATA 0x20000000
-#define PATCH_WAITING 0x40000000              // has been ordered and not been done yet
-#define PATCH_KEPT 0x80000000                 // is used again
+#define k_patch_has_data 0x20000000
+#define k_patch_waiting 0x40000000              // has been ordered and not been done yet
+#define k_patch_kept 0x80000000                 // is used again
 
 // Repairs recorded push buffers that are run from the push buffer: writes the jump back to its caller, and data that the title
 // has changed.
@@ -28,7 +30,7 @@ void __stdcall d3d_run_patches(s_patch *patch)
 	{
 		dword target = patch->target;
 		*patch->place = JUMP(target);
-		if (target & PATCH_HAS_DATA)
+		if (target & k_patch_has_data)
 		{
 			dword *data = patch->data;
 			byte *base = patch->base;
@@ -44,8 +46,8 @@ void __stdcall d3d_run_patches(s_patch *patch)
 		}
 		next = patch->next;
 		patch->next = -1;
-		if (target & PATCH_KEPT)
-			patch->target = target & ~PATCH_WAITING;
+		if (target & k_patch_kept)
+			patch->target = target & ~k_patch_waiting;
 		patch = (s_patch *)next;
 	}
 	while ((dword)(next + 1) > 1);      // neither 0 nor -1
@@ -61,18 +63,18 @@ void __cdecl d3d_debug_print(const char *format, ...)
 }
 
 // `place` holds the number of the input in the high half and these three; `flags` is that of d3d_send_combiners
-#define INPUT_COMPLEMENT 0x10
-#define INPUT_ALPHA 0x20
-#define INPUT_SIGNED 0x40
+#define k_input_complement 0x10
+#define k_input_alpha 0x20
+#define k_input_signed 0x40
 
 // what the chip can put into a combiner
-#define REGISTER_CONSTANT 1                   // the texture factor
-#define REGISTER_DIFFUSE 4
-#define REGISTER_SPECULAR 5
-#define REGISTER_TEXTURE 8                    // and the stage
-#define REGISTER_CURRENT 12
-#define REGISTER_TEMPORARY 13
-#define NO_TEXTURE 0xffffffff
+#define k_register_constant 1                   // the texture factor
+#define k_register_diffuse 4
+#define k_register_specular 5
+#define k_register_texture 8                    // and the stage
+#define k_register_current 12
+#define k_register_temporary 13
+#define k_no_texture 0xffffffff
 
 // Turns an argument of a texture stage into an input of the combiners, shifted to its place; `place` says which of the four
 // inputs and how it is mapped.
@@ -80,39 +82,39 @@ void __cdecl d3d_debug_print(const char *format, ...)
 dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 {
 	dword input;
-	switch (argument & ARGUMENT_KIND)
+	switch (argument & k_argument_kind)
 	{
-	case ARGUMENT_TEXTURE:
+	case _argument_texture:
 	{
 		dword stage = flags & 3;
 		if (g_stage_textures[stage] == 0)
-			input = NO_TEXTURE;
+			input = k_no_texture;
 		else
-			input = stage + REGISTER_TEXTURE;
+			input = stage + k_register_texture;
 		break;
 	}
-	case ARGUMENT_FACTOR:
-		input = REGISTER_CONSTANT;
+	case _argument_factor:
+		input = k_register_constant;
 		break;
-	case ARGUMENT_SPECULAR:
-		input = REGISTER_SPECULAR;
-		*(volatile dword *)&g_device.flags |= DEVICE_STAGES_USE_SPECULAR;      // volatile only for the compiler
+	case _argument_specular:
+		input = k_register_specular;
+		*(volatile dword *)&g_device.flags |= k_device_stages_use_specular;      // volatile only for the compiler
 		break;
-	case ARGUMENT_TEMPORARY:
-		input = REGISTER_TEMPORARY;
+	case _argument_temporary:
+		input = k_register_temporary;
 		break;
-	case ARGUMENT_CURRENT:
-		input = REGISTER_CURRENT;
+	case _argument_current:
+		input = k_register_current;
 		if (!(flags & 0x10))      // the first stage has no result before it, it gets the diffuse color
 			break;
-	case ARGUMENT_DIFFUSE:
-		input = REGISTER_DIFFUSE;
+	case _argument_diffuse:
+		input = k_register_diffuse;
 		break;
 	default:
 		__assume(0);
 	}
-	dword mapping = (place | flags | argument) >> 1 & 0x10;      // INPUT_ALPHA and ARGUMENT_ALPHA are the same bit: alpha instead of the color
-	mapping |= ((place ^ argument) & INPUT_COMPLEMENT) << 1;     // 1 - x; twice is nothing
-	mapping |= place & INPUT_SIGNED;                             // 2 * x - 1
+	dword mapping = (place | flags | argument) >> 1 & 0x10;      // k_input_alpha and k_argument_alpha are the same bit: alpha instead of the color
+	mapping |= ((place ^ argument) & k_input_complement) << 1;     // 1 - x; twice is nothing
+	mapping |= place & k_input_signed;                             // 2 * x - 1
 	return (mapping | input) << (place >> 13 & 0x78);            // 8 bits for each input, D the lowest
 }

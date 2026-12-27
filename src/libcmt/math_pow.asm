@@ -85,13 +85,13 @@ result_ready:
 	cmp _g_skip_math_errors, 0
 	jne __fast_exit
 	lea ecx, _g_pow_name
-	mov edx, OPERATION_POW
+	mov edx, _operation_pow
 	jmp _math_exit_test_range
 report:
 	cmp _g_skip_math_errors, 0
 	jne __fast_exit
 	lea ecx, _g_pow_name
-	mov edx, OPERATION_POW
+	mov edx, _operation_pow
 	call __startTwoArgErrorHandling
 	pop edx
 	ret

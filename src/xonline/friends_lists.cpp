@@ -5,9 +5,9 @@
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
-#define OLD_BLOCKED 25                       // so many leave a list of blocked users that is full
-#define GUESTS_SHIFT 5                       // place of FRIEND_GUESTS
-#define RANDOM_ID_KIND 0x80                  // the upper half of the first byte of random_id is always this
+#define k_old_blocked 25                       // so many leave a list of blocked users that is full
+#define k_guests_shift 5                       // place of k_friend_guests
+#define k_random_id_kind 0x80                  // the upper half of the first byte of random_id is always this
 
 // The friend with this name, 0 if there is none; upper and lower case are the same.
 // @retail 0x3b54a1
@@ -25,11 +25,11 @@ s_friend_entry *c_client::friends_find_by_name(s_friends_list *list, const char 
 HRESULT c_client::blocked_add(s_block_list *list, qword id)
 {
 	dword i;
-	if (list->count >= MOST_BLOCKED)
+	if (list->count >= k_most_blocked)
 	{
-		list->count -= OLD_BLOCKED;
+		list->count -= k_old_blocked;
 		for (i = 0; i < list->count; i++)
-			list->entries[i].id = list->entries[i + OLD_BLOCKED].id;
+			list->entries[i].id = list->entries[i + k_old_blocked].id;
 	}
 	for (i = 0; i < list->count; i++)
 		if (list->entries[i].id == id)
@@ -75,20 +75,20 @@ long c_client::friends_list_is_valid(s_friends_list *list, long allow_unconfirme
 {
 	if (list == 0)
 		return 0;
-	if (list->count > MOST_FRIENDS)
+	if (list->count > k_most_friends)
 		return 0;
 	for (dword i = 0; i < list->count; i++)
 	{
 		const s_friend_entry *entry = &list->entries[i];
 		if (entry->id == 0)
 			return 0;
-		if (!allow_unconfirmed && (entry->version == FRIEND_NO_VERSION || entry->version == FRIEND_NO_VERSION_2))
+		if (!allow_unconfirmed && (entry->version == k_friend_no_version || entry->version == k_friend_no_version_2))
 			return 0;
-		if (entry->id_flags & GUEST_NUMBER)
+		if (entry->id_flags & k_guest_number)
 			return 0;
-		if (entry->name[0] == 0 && entry->version != FRIEND_NO_VERSION)
+		if (entry->name[0] == 0 && entry->version != k_friend_no_version)
 			return 0;
-		if ((entry->state & FRIEND_REQUEST_BITS) == FRIEND_REQUEST_BITS)
+		if ((entry->state & k_friend_request_bits) == k_friend_request_bits)
 			return 0;
 	}
 	return 1;
@@ -100,10 +100,10 @@ long c_client::blocked_list_is_valid(s_block_list *list)
 {
 	if (list == 0)
 		return 0;
-	if (list->count > MOST_BLOCKED)
+	if (list->count > k_most_blocked)
 		return 0;
 	for (dword i = 0; i < list->count; i++)
-		if (list->entries[i].id == 0 || (list->entries[i].id_flags & GUEST_NUMBER))
+		if (list->entries[i].id == 0 || (list->entries[i].id_flags & k_guest_number))
 			return 0;
 	return 1;
 }
@@ -114,7 +114,7 @@ word c_client::friends_count_guests(qword id)
 {
 	word count = 0;
 	for (dword i = 0; i < 4; i++)
-		if (*(qword *)&online_users[i].id == id && (online_users[i].flags & GUEST_NUMBER))
+		if (*(qword *)&online_users[i].id == id && (online_users[i].flags & k_guest_number))
 			count++;
 	return count;
 }
@@ -123,10 +123,10 @@ word c_client::friends_count_guests(qword id)
 // @retail 0x3b5799
 void c_events::forget_seen_counters(long player)
 {
-	players[player].seen[0] = NOTHING_SEEN;
-	players[player].seen[1] = NOTHING_SEEN;
-	players[player].seen[2] = NOTHING_SEEN;
-	players[player].seen[3] = NOTHING_SEEN;
+	players[player].seen[0] = k_nothing_seen;
+	players[player].seen[1] = k_nothing_seen;
+	players[player].seen[2] = k_nothing_seen;
+	players[player].seen[3] = k_nothing_seen;
 }
 
 // Clears the state of the friends service and makes the random id and key that go to the server with the question for the lists.
@@ -144,11 +144,11 @@ HRESULT c_client::friends_init()
 	for (dword i = 0; i < 4; i++)
 	{
 		memset(&players[i], 0, sizeof(s_player));
-		players[i].flags |= PLAYER_NEW;
+		players[i].flags |= k_player_new;
 	}
 	network_random_bytes(random_id, sizeof(random_id));
 	network_random_bytes(random_key, sizeof(random_key));
-	random_id[0] = (random_id[0] & 0xf) | RANDOM_ID_KIND;
+	random_id[0] = (random_id[0] & 0xf) | k_random_id_kind;
 	return 0;
 }
 
@@ -211,7 +211,7 @@ void c_client::friends_shut_down()
 		}
 		if (players[i].team != 0)
 		{
-			memory_free(players[i].team, TEAM_TAG);
+			memory_free(players[i].team, k_team_tag);
 			players[i].team = 0;
 		}
 	}
@@ -219,18 +219,18 @@ void c_client::friends_shut_down()
 }
 
 // Reports the state of a user (FRIEND_..) and his session to his friends, with up to 32 bytes from the title; `data` is their
-// address. The number of his guests is added. A state without FRIEND_ONLINE becomes "on, but hidden". It goes out with the next
-// message that keeps the connection alive, or at once if the session or FRIEND_JOINABLE has changed. Returns 0 even if the network
+// address. The number of his guests is added. A state without k_friend_online becomes "on, but hidden". It goes out with the next
+// message that keeps the connection alive, or at once if the session or k_friend_joinable has changed. Returns 0 even if the network
 // library refuses it because there are too many bytes.
 // @retail 0x3b594b
 HRESULT c_client::notification_set_state(long player, dword state, qword session, long size, long data)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	if (0 == (state & FRIEND_ONLINE))           // this way round only for the compiler
-		state |= FRIEND_ONLINE | FRIEND_HIDDEN;
-	state = friends_count_guests(*(qword *)&online_users[player].id) << GUESTS_SHIFT | (state & ~FRIEND_GUESTS);
-	network_set_presence(player, state, &session, size, data, ((players[player].state ^ state) & FRIEND_JOINABLE) || memcmp(&players[player].session, &session, 8) != 0);
+		return k_online_not_started;
+	if (0 == (state & k_friend_online))           // this way round only for the compiler
+		state |= k_friend_online | k_friend_hidden;
+	state = friends_count_guests(*(qword *)&online_users[player].id) << k_guests_shift | (state & ~k_friend_guests);
+	network_set_presence(player, state, &session, size, data, ((players[player].state ^ state) & k_friend_joinable) || memcmp(&players[player].session, &session, 8) != 0);
 	players[player].state = state;
 	players[player].session = session;
 	return 0;
@@ -246,13 +246,13 @@ HRESULT c_client::notification_set_state(long player, dword state, qword session
 HRESULT c_client::friends_copy(long player, dword first, dword *count, s_friend *out, dword *first_out, dword *after)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	dword copied = 0;
-	if (friends_task_exists(player) && !(players[player].flags & PLAYER_BUSY))
+	if (friends_task_exists(player) && !(players[player].flags & k_player_busy))
 	{
 		s_friends_list *list = players[player].friends;
 		dword total = list->count;
-		while (total > 0 && list->entries[total - 1].version == FRIEND_NO_VERSION)
+		while (total > 0 && list->entries[total - 1].version == k_friend_no_version)
 			total--;
 		if (first + *count > total)
 		{
@@ -269,16 +269,16 @@ HRESULT c_client::friends_copy(long player, dword first, dword *count, s_friend 
 			if (to >= &out[*count])
 				break;
 			*to = *entry;
-			if (to->state & FRIEND_HIDDEN)
+			if (to->state & k_friend_hidden)
 			{
-				if (!(to->state & (FRIEND_INVITED_US | FRIEND_ACCEPTED)))
-					to->state &= FRIEND_OWN_BITS;
+				if (!(to->state & (k_friend_invited_us | k_friend_accepted)))
+					to->state &= k_friend_own_bits;
 				else
-					to->state &= ~FRIEND_HIDDEN;
+					to->state &= ~k_friend_hidden;
 			}
-			if (!(to->state & FRIEND_ONLINE))
+			if (!(to->state & k_friend_online))
 			{
-				to->state &= FRIEND_OWN_BITS & ~FRIEND_INVITED_US;
+				to->state &= k_friend_own_bits & ~k_friend_invited_us;
 				memset(&to->field_20, 0, 8);
 				memset(&to->session, 0, 8);
 				to->title_id = 0;

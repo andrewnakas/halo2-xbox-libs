@@ -1,5 +1,5 @@
 // The decoder of a sound track: begin with track_decoder_decode, at the end, and track_decode_block. A block of samples was
-// packed as its spectrum, by a cosine transform (TRACK_COSINE) or a real Fourier transform. A line is one value of the
+// packed as its spectrum, by a cosine transform (k_track_cosine) or a real Fourier transform. A line is one value of the
 // spectrum; lines form bands whose level is packed once. Blocks overlap by 1/16 of their length, where the end of one is
 // blended with the start of the next.
 //
@@ -7,6 +7,7 @@
 // then the other lines (track_read_lines). It ends at a whole word of 32 bits.
 // @flags /O2 /QIfist
 #include "bink_bits.h"
+#include "layout_checks.h"
 
 double __cdecl sqrt(double);
 void *__cdecl memcpy(void *, const void *, unsigned int);
@@ -34,15 +35,16 @@ typedef struct s_track_decoder     // 0x34 bytes
 	s32 *work;                     // 0x24: tables of the transform
 	float *table;                  // 0x28
 	s16 *blend;                    // 0x2c: the end of the last block
-	s32 type;                      // 0x30: TRACK_COSINE or 0
+	s32 type;                      // 0x30: k_track_cosine or 0
 } s_track_decoder;
+CHECK_SIZE(s_track_decoder, 0x34);
 
-#define BAND_COUNT 25
-#define LINES_AT_ONCE 8            // so many lines or a multiple of them share their number of bits
+#define k_band_count 25
+#define k_lines_at_once 8            // so many lines or a multiple of them share their number of bits
 
 // lengths of runs, in groups of 8 lines
 static u8 g_line_run_lengths[16] = { 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 32, 64 };
-static u32 g_band_ends[BAND_COUNT] =       // in Hz
+static u32 g_band_ends[k_band_count] =       // in Hz
 {
 	0, 100, 200, 300, 400, 510, 630, 770, 920, 1080, 1270, 1480, 1720, 2000, 2320, 2700, 3150, 3700, 4400, 5300, 6400, 7700, 9500, 12000,
 	15500
@@ -116,10 +118,10 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 		if (value)
 		{
 			BITS_GET(value, u32, 4, 15);
-			end = at + g_line_run_lengths[value] * LINES_AT_ONCE;
+			end = at + g_line_run_lengths[value] * k_lines_at_once;
 		}
 		else
-			end = at + LINES_AT_ONCE;
+			end = at + k_lines_at_once;
 		if (end > count)
 			end = count;
 		BITS_GET(size, u32, 4, 15);
@@ -176,7 +178,7 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32 *work, float *table, s16 *out, u8 *in, u32 band_count,
 	const u32 *bands, s32 type)
 {
-	float levels[BAND_COUNT + 1];
+	float levels[k_band_count + 1];
 	float lines[0x1000];
 	s_bits stream;
 	float *to;
@@ -184,7 +186,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 	u32 i, j, value;
 
 	BITS_START(stream, in);
-	if (type & TRACK_COSINE)
+	if (type & k_track_cosine)
 	{
 		// two bits without a meaning here
 		stream.bits = *stream.from >> 2;
@@ -202,7 +204,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 			levels[j] = g_band_levels[value];
 		}
 		track_read_lines(to, transform_size, &stream, levels, bands);
-		if (type & TRACK_COSINE)
+		if (type & k_track_cosine)
 			ddct(transform_size, 1, to, work, table);
 		else
 			rdft(transform_size, -1, to, work, table);
@@ -216,7 +218,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 }
 
 // Makes the decoder of a sound track. The sample rate decides how long its blocks are: 2,048 samples from 44,100 Hz on,
-// 1,024 from 22,050 Hz on, else 512. With TRACK_COSINE each channel is transformed by itself, else both channels as one with
+// 1,024 from 22,050 Hz on, else 512. With k_track_cosine each channel is transformed by itself, else both channels as one with
 // twice the rate. Returns 0 if there is no memory.
 // @retail 0x3e4e00
 void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
@@ -235,7 +237,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 	else
 		size = 512;
 	bytes = size * channels * 2;
-	if (!(type & TRACK_COSINE))
+	if (!(type & k_track_cosine))
 	{
 		// the samples of both channels alternate, and are transformed as if they were one channel
 		rate *= channels;
@@ -244,7 +246,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 	}
 	half = size >> 1;
 	rate = (rate + 1) >> 1;
-	for (i = 0; i < BAND_COUNT; i++)
+	for (i = 0; i < k_band_count; i++)
 	{
 		if (g_band_ends[i] >= rate)          // no more bands than half the sample rate allows
 			break;
@@ -252,7 +254,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 	count = i;
 	movie_memory_reserve(&bands, (count + 1) * 4);
 	movie_memory_reserve(&work, ((u32)sqrt((float)half) + 2) * 4);
-	if (type & TRACK_COSINE)
+	if (type & k_track_cosine)
 		movie_memory_reserve(&table, size * 5 * 4 / 4);
 	else
 		movie_memory_reserve(&table, half * 4 - 1);

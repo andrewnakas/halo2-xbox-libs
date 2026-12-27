@@ -8,7 +8,7 @@ int __cdecl catch_guard_handler(EHExceptionRecord *, s_catch_guard *, void *, vo
 int __cdecl translator_guard_handler(EHExceptionRecord *, s_translator_guard *, void *, void *);
 extern "C" void __stdcall notify_unwind(long code);     // try_frames.cpp
 
-#define ONLY_TELL_ADDRESS ((EHExceptionRecord *)0x123)  // for _CallSETranslator
+#define k_only_tell_address ((EHExceptionRecord *)0x123)  // for _CallSETranslator
 
 // The settings of this part decide how the compiler loads parameters.
 #pragma optimize("g", off)
@@ -18,7 +18,7 @@ extern "C" void __stdcall notify_unwind(long code);     // try_frames.cpp
 // @retail 0x32200a
 void __stdcall _JumpToContinuation(void *target, EHRegistrationNode *node)
 {
-	long frame = (long)node + FRAME_OFFSET;
+	long frame = (long)node + k_frame_offset;
 	__asm
 	{
 		mov ebx, fs:[0]
@@ -117,7 +117,7 @@ int __cdecl catch_guard_handler(EHExceptionRecord *record, s_catch_guard *guard,
 	if (guard->cookie != g_security_cookie)
 	{
 		record->flags |= EXCEPTION_STACK_INVALID;
-		return CONTINUE_SEARCH;
+		return _continue_search;
 	}
 	return __InternalCxxFrameHandler(record, guard->node, context, 0, guard->info, guard->depth, (EHRegistrationNode *)guard, 0);
 }
@@ -125,13 +125,13 @@ int __cdecl catch_guard_handler(EHExceptionRecord *record, s_catch_guard *guard,
 #pragma optimize("g", off)
 
 // Calls the translator of the thread, which may turn an exception of the system into a C++ exception by throwing one. Returns 1
-// if it threw one and nobody around here caught it, 0 if it just returned. With ONLY_TELL_ADDRESS as the record it only stores,
+// if it threw one and nobody around here caught it, 0 if it just returned. With k_only_tell_address as the record it only stores,
 // through `node`, the address where it goes on.
 // @retail 0x322104
 int __cdecl _CallSETranslator(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *,
 	const _s_FuncInfo *info, int depth, EHRegistrationNode *marker)
 {
-	if (record == ONLY_TELL_ADDRESS)
+	if (record == k_only_tell_address)
 	{
 		__asm
 		{
@@ -191,17 +191,17 @@ int __cdecl translator_guard_handler(EHExceptionRecord *record, s_translator_gua
 	if (guard->cookie != g_security_cookie)
 	{
 		record->flags |= EXCEPTION_STACK_INVALID;
-		return CONTINUE_SEARCH;
+		return _continue_search;
 	}
-	if (record->flags & EXCEPTION_ANY_UNWIND)
+	if (record->flags & k_exception_any_unwind)
 	{
 		guard->unwound = 1;
-		return CONTINUE_SEARCH;
+		return _continue_search;
 	}
 	__InternalCxxFrameHandler(record, guard->node, context, 0, guard->info, guard->depth, guard->marker, 1);
 	if (!guard->unwound)
 		_UnwindNestedFrames((EHRegistrationNode *)guard, record);
-	_CallSETranslator(ONLY_TELL_ADDRESS, (EHRegistrationNode *)&go_on, 0, 0, 0, 0, 0);
+	_CallSETranslator(k_only_tell_address, (EHRegistrationNode *)&go_on, 0, 0, 0, 0, 0);
 	__asm
 	{
 		mov eax, go_on
@@ -317,7 +317,7 @@ extern "C" __declspec(naked) void *__stdcall _CallSettingFrame(void *, EHRegistr
 		push ebx
 		push ecx
 		mov eax, [ebp + 12]            // node
-		add eax, 12                    // FRAME_OFFSET
+		add eax, 12                    // k_frame_offset
 		mov [ebp - 4], eax             // the frame of its function
 		mov eax, [ebp + 8]             // block
 		push ebp
@@ -335,7 +335,7 @@ extern "C" __declspec(naked) void *__stdcall _CallSettingFrame(void *, EHRegistr
 		mov ecx, [ebp + 16]
 		push ebp
 		mov ebp, ebx
-		cmp ecx, 100h                  // CODE_CATCH
+		cmp ecx, 100h                  // _code_catch
 		jne not_a_handler
 		mov ecx, 2                     // the debugger is told of the end of a catch block with another code
 	not_a_handler:

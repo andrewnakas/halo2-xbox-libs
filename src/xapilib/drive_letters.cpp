@@ -11,7 +11,7 @@ extern "C"
 	extern OBJECT_STRING g_user_data_directory;               // "\\Device\\Harddisk0\\partition1\\UDATA"
 }
 
-#define TITLE_TEXT_SIZE 142                  // characters of the file with the title's name
+#define k_title_text_size 142                  // characters of the file with the title's name
 
 // Writes a section of the executable into a new file of the folder `path`, whose buffer has `size` bytes. A file that has a
 // content already stays as it is. A section that cannot be loaded is no failure.
@@ -30,7 +30,7 @@ NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, co
 	RtlInitAnsiString(&path_string, path);
 	InitializeObjectAttributes(&attributes, &path_string, OBJ_CASE_INSENSITIVE, 0, 0);
 	NTSTATUS status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, 0, FILE_ATTRIBUTE_SYSTEM, FILE_SHARE_READ,
-		FILE_OPEN_IF, OPEN_NEW_FILE);
+		FILE_OPEN_IF, k_open_new_file);
 	*end = 0;
 	if (NT_SUCCESS(status))
 	{
@@ -61,11 +61,11 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 	OBJECT_ATTRIBUTES attributes;
 	IO_STATUS_BLOCK io;
 	OBJECT_STRING path_string;
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	NTSTATUS status;
 
 	InitializeObjectAttributes(&attributes, directory, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtCreateFile(&handle, READ_DIRECTORY, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, SHARE_READ_WRITE, FILE_OPEN_IF, OPEN_DIRECTORY);
+	status = NtCreateFile(&handle, k_read_directory, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, k_share_read_write, FILE_OPEN_IF, k_open_directory);
 	if (NT_SUCCESS(status))
 		NtClose(handle);
 	else if (status == STATUS_NOT_A_DIRECTORY)
@@ -80,8 +80,8 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 		strcpy(path + directory->Length + 1, name);
 		RtlInitAnsiString(&path_string, path);
 		InitializeObjectAttributes(&attributes, &path_string, OBJ_CASE_INSENSITIVE, 0, 0);
-		status = NtCreateFile(&handle, READ_DIRECTORY | FILE_GENERIC_WRITE, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, SHARE_READ_WRITE,
-			create ? FILE_OPEN_IF : FILE_OPEN, OPEN_DIRECTORY);
+		status = NtCreateFile(&handle, k_read_directory | FILE_GENERIC_WRITE, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, k_share_read_write,
+			create ? FILE_OPEN_IF : FILE_OPEN, k_open_directory);
 		if (NT_SUCCESS(status))
 		{
 			if (touch)
@@ -106,7 +106,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 					RtlInitAnsiString(&file_string, path);
 					InitializeObjectAttributes(&attributes, &file_string, OBJ_CASE_INSENSITIVE, 0, 0);
 					status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, 0, FILE_ATTRIBUTE_SYSTEM, FILE_SHARE_READ,
-						FILE_OPEN_IF, OPEN_NEW_FILE);
+						FILE_OPEN_IF, k_open_new_file);
 					*end = 0;
 					if (NT_SUCCESS(status))
 					{
@@ -122,8 +122,8 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 							}
 							else
 							{
-								WCHAR text[TITLE_TEXT_SIZE];
-								int length = _snwprintf(text, TITLE_TEXT_SIZE, L"%lc%ls%lc%ls%ls", UNICODE_MARK, L"TitleName", '=', title, L"\r\n") * sizeof(WCHAR);
+								WCHAR text[k_title_text_size];
+								int length = _snwprintf(text, k_title_text_size, L"%lc%ls%lc%ls%ls", k_unicode_mark, L"TitleName", '=', title, L"\r\n") * sizeof(WCHAR);
 								status = NtWriteFile(file, 0, 0, 0, &io, text, length, 0);
 							}
 						}

@@ -4,6 +4,7 @@
 // A trigger chooses a behavior, a group chooses among its children, a joint behavior is for several actors at once.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
+#include "layout_checks.h"
 
 // what all kinds of behaviors begin with
 struct s_slot_handler
@@ -12,6 +13,7 @@ struct s_slot_handler
 	short kind;                     // 0x2: trigger, group, action, ...
 	long mask;                      // 0x4
 };
+CHECK_SIZE(s_slot_handler, 0x8);
 
 extern s_slot_handler g_actor_behavior_default, g_actor_behavior_rally_group, g_actor_behavior_dive_trigger,
 	g_actor_behavior_avoid_threat, g_actor_behavior_driver_evasion, g_actor_behavior_melee, g_actor_behavior_leap_melee,

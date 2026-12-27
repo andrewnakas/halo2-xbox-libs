@@ -33,19 +33,19 @@ dword __stdcall online_stats_column_size(const s_stats_column *column)
 {
 	switch (column->type)
 	{
-	case COLUMN_EMPTY:
+	case _column_empty:
 		return 4;
-	case COLUMN_DWORD:
+	case _column_dword:
 		return 8;
-	case COLUMN_QWORD:
+	case _column_qword:
 		return 12;
-	case COLUMN_DOUBLE:
+	case _column_double:
 		return 12;
 	}
 	return 0;
 }
 
-// The result of writing statistics: that of the task. If it is STATS_FILE_WANTED, also the name of the file for the server (an s_file_name),
+// The result of writing statistics: that of the task. If it is k_stats_file_wanted, also the name of the file for the server (an s_file_name),
 // and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0.
 // @retail 0x3ba7b3
 HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
@@ -54,8 +54,8 @@ HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void *
 	dword reference_count = 0;
 	void *users = 0;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	if (task->result == STATS_FILE_WANTED)
+		return k_online_not_started;
+	if (task->result == k_stats_file_wanted)
 	{
 		s_file_report *report = &task->commit.report;
 		reference_count = report->count;
@@ -72,15 +72,15 @@ HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void *
 }
 
 // Copies the values from the answer of the server into the title's columns, the texts into its buffer (texts_size in bytes). Every row must
-// be for the player and board that were asked for; the columns may come in another order. ONLINE_UNEXPECTED if something else comes,
-// ONLINE_BAD_REPLY if the answer is cut off or a name does not fit into the buffer, E_FAIL if another text does not fit, else the error of
+// be for the player and board that were asked for; the columns may come in another order. k_online_unexpected if something else comes,
+// k_online_bad_reply if the answer is cut off or a name does not fit into the buffer, E_FAIL if another text does not fit, else the error of
 // the request. What was copied before an error stays.
 // @retail 0x3ba817
 HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	dword at = 0;
 	byte *data = 0;
 	dword texts_used = 0;
@@ -96,21 +96,21 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 	{
 		if (size - at < sizeof(s_stats_packed_row))
 		{
-			result = ONLINE_BAD_REPLY;
+			result = k_online_bad_reply;
 			goto done;
 		}
 		s_stats_packed_row *row = (s_stats_packed_row *)(data + at);
 		at += sizeof(s_stats_packed_row);
 		if (rows[i].id != row->id || rows[i].board != row->board)
 		{
-			result = ONLINE_UNEXPECTED;
+			result = k_online_unexpected;
 			goto done;
 		}
 		for (dword j = 0; j < rows[i].count; j++)
 		{
 			if (size - at < sizeof(s_stats_packed_column))
 			{
-				result = ONLINE_BAD_REPLY;
+				result = k_online_bad_reply;
 				goto done;
 			}
 			s_stats_packed_column *packed = (s_stats_packed_column *)(data + at);
@@ -124,42 +124,42 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 				}
 			if (column == 0)
 			{
-				result = ONLINE_UNEXPECTED;
+				result = k_online_unexpected;
 				goto done;
 			}
-			if (packed->type >= COLUMN_TYPE_COUNT)
+			if (packed->type >= k_column_type_count)
 			{
-				result = ONLINE_BAD_REPLY;
+				result = k_online_bad_reply;
 				goto done;
 			}
 			column->type = packed->type;
-			if (column->type != COLUMN_TEXT)
+			if (column->type != _column_text)
 			{
 				if (size - at < g_online_stats_type_sizes[packed->type])
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				memcpy(&column->value, data + at, g_online_stats_type_sizes[packed->type]);
 				at += g_online_stats_type_sizes[packed->type];
 			}
-			else if (column->id == COLUMN_ID_NAME)
+			else if (column->id == k_column_id_name)
 			{
 				if (size - at < 1)
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				dword length = data[at];
 				at++;
 				if (size - at < length)
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				if (texts_size - texts_used < length + 2)
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				column->text = (wchar *)(texts + texts_used);
@@ -172,14 +172,14 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 			{
 				if (size - at < 2)
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				dword length = *(word *)(data + at);
 				at += 2;
 				if (size - at < length)
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto done;
 				}
 				int wide = MultiByteToWideChar(CP_UTF8, 0, (char *)data + at, length, 0, 0);
@@ -192,7 +192,7 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 				column->text = (wchar *)(texts + texts_used);
 				if (MultiByteToWideChar(CP_UTF8, 0, (char *)data + at, length, (wchar *)(texts + texts_used), wide) != wide)
 				{
-					result = ONLINE_UNEXPECTED;
+					result = k_online_unexpected;
 					goto done;
 				}
 				*(wchar *)(texts + texts_used + bytes) = 0;

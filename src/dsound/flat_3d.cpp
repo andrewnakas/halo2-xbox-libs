@@ -1,6 +1,7 @@
 // The 3-D functions for a flat world, which know no height: flat_3d_install, at the end, chooses them.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -11,9 +12,10 @@ extern "C"
 
 const float speed_of_sound = 342.0f;   // meters a second
 
-#define LARGEST_FLOAT 3.4028235e+38f   // the largest finite number
+#define k_largest_float 3.4028235e+38f   // the largest finite number
 
 struct s_range { float from, to; };
+CHECK_SIZE(s_range, 0x8);
 
 inline float dot(const s_vector *a, const s_vector *b) { return a->x * b->x + a->y * b->y + a->z * b->z; }
 
@@ -21,7 +23,7 @@ extern const s_vector g_ahead, g_to_the_right;   // the directions of a voice wh
 
 extern const s_head_filter g_head_filters[];   // two for each three degrees, from straight behind (180) to straight ahead (0)
 
-extern dword data_3871f0;   // nothing here reads it
+extern dword g_3871f0;   // nothing here reads it
 
 // Returns the volume that is left when the distance has grown by this factor of the minimum distance: about -600, six decibels,
 // for 1. Below 0 it is the full volume, 0.
@@ -38,7 +40,7 @@ long __stdcall rolloff_to_volume(float factor)
 long __stdcall share_to_volume(float factor)
 {
 	if (factor <= 0.0f)
-		return VOLUME_SILENT;
+		return k_volume_silent;
 	if (factor >= 1.0f)
 		return 0;
 	return float_to_long((float)log10(factor) * 1000.0f);   // power: 10 decibels for each power of ten
@@ -63,8 +65,8 @@ float __stdcall normalize_on_ground(s_vector *vector)
 	vector->y = 0.0f;
 	if (vector->x == 0.0f && vector->z == 0.0f)
 		return 0.0f;
-	if (LARGEST_FLOAT == vector->x || LARGEST_FLOAT == vector->z)
-		return LARGEST_FLOAT;
+	if (k_largest_float == vector->x || k_largest_float == vector->z)
+		return k_largest_float;
 	float distance = (float)sqrt(vector->x * vector->x + vector->z * vector->z);
 	float scale = 1.0f / distance;
 	vector->x *= scale;
@@ -165,7 +167,7 @@ void __stdcall flat_3d_distance_volume(float rolloff, float min_distance, float 
 	if (distance > min_distance)
 	{
 		if (mute && distance >= max_distance)
-			*volume = VOLUME_SILENT;
+			*volume = k_volume_silent;
 		else
 		{
 			if (distance > max_distance)
@@ -240,7 +242,7 @@ void __stdcall flat_3d_pan(float distance_factor, float distance, float azimuth,
 	else
 	{
 		*front = 0;
-		*rear = VOLUME_SILENT;
+		*rear = k_volume_silent;
 	}
 }
 
@@ -249,7 +251,7 @@ void __stdcall flat_3d_pan(float distance_factor, float distance, float azimuth,
 void __stdcall flat_3d_center(float, float, long *beside_center, long *center)
 {
 	*beside_center = 0;
-	*center = VOLUME_SILENT;
+	*center = k_volume_silent;
 }
 
 // Calculates how much the Doppler effect changes the pitch of a voice; a positive speed means that it moves away. One that moves
@@ -262,9 +264,9 @@ void __stdcall flat_3d_doppler(float distance_factor, float doppler_factor, floa
 	if (value == 0.0f)
 		*pitch = 0;
 	else if (value >= speed_of_sound)
-		*pitch = LOWEST_PITCH;
+		*pitch = k_lowest_pitch;
 	else if (value <= -speed_of_sound)
-		*pitch = PITCH_OCTAVE;
+		*pitch = k_pitch_octave;
 	else
 		*pitch = factor_to_pitch(1.0f - value * (1.0f / speed_of_sound));
 }
@@ -307,5 +309,5 @@ void flat_3d_install()
 	g_center_function = flat_3d_center;
 	g_doppler_function = flat_3d_doppler;
 	g_head_filter_function = flat_3d_head_filters;
-	data_3871f0 = 2;
+	g_3871f0 = 2;
 }

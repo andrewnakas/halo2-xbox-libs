@@ -7,6 +7,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cc
 from style import CODE, read
 os.chdir(cc.ROOT)
+# the checks of these stand at their end: the number of declarations in front of a class decides registers there (docs/STEERED.md, G)
+AT_END = ('include/xnet.h', 'include/xonline_lib.h')
+SKIP = ('include/xl.h', 'include/layout_checks.h')      # in front of all, for the same reason
 MARK = b'layout-probe-begin..'
 HEAD = re.compile(r'^([ \t]*)(typedef )?(struct|class|union) (\w+)?([^;{}()\n]*)(//[^\n]*)?\r?\n?[ \t]*\{', re.M)
 
@@ -35,7 +38,7 @@ def records(text):
         for line in body.split('\n'):
             c = re.sub(r'//.*', '', line)
             f = re.match(r'^\s*[\w\s*:<>,]*?[\s*](\w+)\s*((?:\[[^\]]*\])*)\s*;\s*//\s*(0x[0-9a-f]+)\b(?!\s*(bytes|=))', line)
-            if d == 0 and f:
+            if d == 0 and f and ',' not in c.split('[')[0]:
                 fields.append((f[1], int(f[3], 16)))
             d += c.count('{') - c.count('}')
         out.append((tail[1] if m[2] else m[4], m[1], len(text) if end < 0 else end + 1, (m[6] or '') + text[i:end], fields, bool(m[2])))
@@ -47,7 +50,8 @@ def ask(source, items, all_c):
     text, todo, got = read(source), list(range(len(items))), {}
     for _ in range(12):
         lines = [f'0x{0x5a000000 + k:x}, (unsigned long)({items[k]}),' for k in todo]
-        probe = text + '\n#line 1 "PROBE"\nextern const unsigned long zz_probe[];\nconst unsigned long zz_probe[] = { 0x1a5ec0de, 0x9e0be000,\n' + '\n'.join(lines) + '\n0x5b000000 };\n'
+        space = ''.join(f'using namespace {n};\n' for n in set(re.findall(r'^namespace (\w+)', ' '.join([text] + [read(h) for h in includes(source, set())]), re.M)))
+        probe = text + '\n' + space + '#line 1 "PROBE"\nextern const unsigned long zz_probe[];\nconst unsigned long zz_probe[] = { 0x1a5ec0de, 0x9e0be000,\n' + '\n'.join(lines) + '\n0x5b000000 };\n'
         with tempfile.TemporaryDirectory(dir='build') as d:
             p = os.path.join(os.path.dirname(source), f'zz_{os.path.basename(d)}{os.path.splitext(source)[1]}')
             open(p, 'w', encoding='latin1', newline='').write(probe)
@@ -63,7 +67,11 @@ def ask(source, items, all_c):
         bad = {int(x) - 3 for x in re.findall(r'(?i)probe\((\d+)\) : (?:fatal )?error', msg)}
         if not bad:
             return {}, msg[:300]
-        todo = [k for j, k in enumerate(todo) if j not in bad]
+        names = {re.search(r'\((?!char)(\w+)( \*|\))', items[todo[j]])[1] for j in bad if 0 <= j < len(todo)}
+        left = [k for k in todo if re.search(r'\((?!char)(\w+)( \*|\))', items[k])[1] not in names]
+        if left == todo:
+            return {}, msg[:300]
+        todo = left
         if not todo:
             return {}, 'nothing left'
     return {}, 'too many errors'
@@ -78,8 +86,18 @@ def includes(f, seen):
     return seen
 
 
+def with_include(f, text):
+    """the header of the checks, behind the last #include in front of the first check"""
+    if f in SKIP or 'CHECK_SIZE(' not in text or 'layout_checks.h' in text:
+        return text
+    first = text.find('CHECK_SIZE(')
+    at = [m.end() for m in re.finditer(r'^#[ \t]*(include .*|pragma once)\n', text[:first], re.M)]
+    at = at[-1] if at else re.match(r'(//.*\n)*', text).end()
+    return text[:at] + '#include "layout_checks.h"\n' + text[at:]
+
+
 def main(write, words):
-    files = [f for f in CODE if not f.endswith(('.asm', '.inc')) and (not words or any(w in f for w in words))]
+    files = [f for f in CODE if f not in SKIP and not f.endswith(('.asm', '.inc')) and (not words or any(w in f for w in words))]
     recs = {f: records(read(f)) for f in files}
     recs = {f: r for f, r in recs.items() if r}
     sources = [f for f in CODE if f.endswith(('.c', '.cpp'))]
@@ -103,7 +121,7 @@ def main(write, words):
     wrong = unknown = sizes = offsets = 0
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         for f, what, best, err in ex.map(work, recs):
-            size = {}
+            size, shift = {}, {}
             if not best:
                 print(f'{f}: not compiled: {err}')
             for k, (name, x, off) in enumerate(what):
@@ -112,21 +130,34 @@ def main(write, words):
                 elif x is None:
                     size[name] = best[k]; sizes += 1
                 else:
+                    if best[k] != off and name in size and off > size[name] + 0x200:
+                        continue      # a value, not an offset
                     offsets += 1
                     if best[k] != off:
-                        wrong += 1; print(f'{f}: {name}::{x} is at {best[k]:#x}, the comment says {off:#x}')
+                        shift.setdefault(name, []).append((x, best[k], off))
+            for name, bad in shift.items():
+                count = sum(1 for k, w in enumerate(what) if w[0] == name and w[1] and k in best)
+                if len(bad) == count > 1 and len({off - at for _, at, off in bad}) == 1:
+                    print(f'{f}: {name}: the comments count from {bad[0][2] - bad[0][1]:#x}, its place in a larger record')
+                    continue
+                for x, at, off in bad:
+                    wrong += 1; print(f'{f}: {name}::{x} is at {at:#x}, the comment says {off:#x}')
             text = read(f)
+            if f in AT_END and write:
+                new = [f'CHECK_SIZE({n}, {size[n]:#x});' for n, *_ in recs[f] if n in size and f'CHECK_SIZE({n},' not in text]
+                if new and 'layout_checks.h' not in text:
+                    new = ['', '// ---- the sizes of the records. They stand here and not behind each record, because the number of declarations in front of a',
+                           '// class decides registers in a few functions (docs/STEERED.md, G)', '#include "layout_checks.h"'] + new
+                if new:
+                    text = text.rstrip('\n') + '\n' + '\n'.join(new) + '\n'
             for name, tab, end, note, _, _ in sorted(recs[f], key=lambda r: -r[2]):
                 m = re.search(r'\b(0x[0-9a-f]+) bytes', note)
                 if m and name in size and int(m[1], 16) != size[name]:
                     wrong += 1; print(f'{f}: {name} has {size[name]:#x} bytes, the comment says {m[1]}')
-                if write and name in size and not re.search(rf'CHECK_SIZE\({name},', text):
+                if write and f not in AT_END and name in size and not re.search(rf'CHECK_SIZE\({name},', text):
                     text = text[:end] + ('' if text[:end].endswith('\n') else '\n') + f'{tab}CHECK_SIZE({name}, {size[name]:#x});\n' + text[end:]
-            if write and text != read(f):
-                if 'layout_checks.h' not in ' '.join([text] + [read(h) for h in includes(f, set())]):
-                    last = [m for m in re.finditer(r'^#(include .*|pragma once)\n', text[:text.find('struct')], re.M)]
-                    at = last[-1].end() if last else text.find('\n', text.rfind('//', 0, text.find('struct'))) + 1
-                    text = text[:at] + '#include "layout_checks.h"\n' + text[at:]
+            if write:
+                text = with_include(f, text)
                 open(f, 'w', encoding='latin1', newline='').write(text)
     print(f'{sizes} sizes, {offsets} offsets asked; {wrong} comments are wrong, {unknown} could not be asked')
     return wrong

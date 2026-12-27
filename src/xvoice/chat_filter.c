@@ -23,7 +23,7 @@ void envelope_to_filter(float *envelope, int order, float *gain, float *coeffici
 	}
 	spectrum[128] = exp2_fast(envelope[255]);
 	spectrum[129] = 0.0f;
-	fft_inverse(spectrum, 7, FFT_DIVIDE_INVERSE);
+	fft_inverse(spectrum, 7, k_fft_divide_inverse);
 	vector_scale(spectrum + 1, order, 0.999998987f, spectrum + 1);
 	filter_from_correlation(spectrum, order, coefficients, reflections, &error);
 	*gain = log2_fast(error) * 0.5f;

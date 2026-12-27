@@ -10,7 +10,7 @@ void *memset(void *, int, unsigned int);
 short harmonic_phases_create(s_harmonic_phases **out)
 {
 	short result = 0;
-	s_harmonic_phases *state = chat_codec_allocate(sizeof(s_harmonic_phases), CHAT_MEMORY_PHASES);
+	s_harmonic_phases *state = chat_codec_allocate(sizeof(s_harmonic_phases), k_chat_memory_phases);
 
 	*out = state;
 	if (state == 0)
@@ -25,7 +25,7 @@ short harmonic_phases_create(s_harmonic_phases **out)
 void harmonic_phases_free(s_harmonic_phases **state)
 {
 	if (*state != 0)
-		chat_codec_free(*state, CHAT_MEMORY_PHASES);
+		chat_codec_free(*state, k_chat_memory_phases);
 }
 
 // By how much the phase grows from harmonic to harmonic, estimated from neighbours and next neighbours.
@@ -35,7 +35,7 @@ static float harmonics_get_step(int count, const float *x, const float *y)
 	float imaginary[8];
 	float real[8];
 	float first, second, turns;
-	float circle = TWO_PI;
+	float circle = k_two_pi;
 	int i, j, k, n;
 
 	memset(real, 0, sizeof(real));
@@ -50,7 +50,7 @@ static float harmonics_get_step(int count, const float *x, const float *y)
 	}
 	first = (float)atan2(imaginary[1], real[1]);
 	second = (float)atan2(imaginary[2], real[2]);
-	turns = (first * 2.0f - second) * TURNS_PER_RADIAN;
+	turns = (first * 2.0f - second) * k_turns_per_radian;
 	ROUND(n, turns)
 	return ((n * circle + second) * 0.5f + first) * 0.5f;
 }
@@ -68,7 +68,7 @@ static float harmonics_get_offset(int count, const float *phases, const float *w
 	for (i = 0; i < count; i++)
 	{
 		phase += step;
-		x = (phases[i] - phase) * CIRCLE_PER_RADIAN;
+		x = (phases[i] - phase) * k_circle_per_radian;
 		ROUND(k, x)
 		k &= 0xff;
 		cosines += g_cosine_table[k] * weights[i];
@@ -106,7 +106,7 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	for (i = 0; i < number; i++)
 	{
 		phases[i] -= offsets[i];
-		f = phases[i] * CIRCLE_PER_RADIAN;
+		f = phases[i] * k_circle_per_radian;
 		ROUND(k, f)
 		k &= 0xff;
 		weights[i] = exp2_fast(levels[i] * 0.25f);
@@ -148,9 +148,9 @@ void harmonics_make_phases(s_harmonic_phases *state, float *phases, float freque
 	}
 	else
 		harmonics_split_phases(state, phases, count, frequency, steps, restart, levels, offsets, &phase, &offset);
-	x = phase * TURNS_PER_RADIAN;
+	x = phase * k_turns_per_radian;
 	ROUND(turns, x)
-	phase = phase - turns * TWO_PI;
+	phase = phase - turns * k_two_pi;
 	*phase_out = phase;
 	*offset_out = offset;
 	state->spacing = frequency;

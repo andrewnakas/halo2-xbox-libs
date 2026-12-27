@@ -4,14 +4,16 @@
 #include "crt_lib.h"
 #include <errno.h>
 #include <excpt.h>
+#include "layout_checks.h"
 
 struct s_numbered_lock { void *lock; int kind; };
-enum { LOCK_MADE_AT_START = 1, STATUS_NO_MEMORY = 0xc0000017 };
+CHECK_SIZE(s_numbered_lock, 0x8);
+enum { k_lock_made_at_start = 1, STATUS_NO_MEMORY = 0xc0000017 };
 
 extern "C"
 {
-	extern s_numbered_lock g_locks[LOCK_COUNT];
-	extern unsigned char g_static_locks[][CRITICAL_SECTION_SIZE];
+	extern s_numbered_lock g_locks[k_lock_count];
+	extern unsigned char g_static_locks[][k_critical_section_size];
 	extern int (__stdcall *g_create_lock)(void *critical_section, unsigned long spins);
 }
 
@@ -22,13 +24,13 @@ extern "C"
 extern "C" int __cdecl _mtinitlocks()
 {
 	int i;
-	unsigned char (*next)[CRITICAL_SECTION_SIZE];
-	for (i = 0, next = g_static_locks; i < LOCK_COUNT; i++)
+	unsigned char (*next)[k_critical_section_size];
+	for (i = 0, next = g_static_locks; i < k_lock_count; i++)
 	{
-		if (g_locks[i].kind == LOCK_MADE_AT_START)
+		if (g_locks[i].kind == k_lock_made_at_start)
 		{
 			g_locks[i].lock = next++;
-			if (!__crtInitCritSecAndSpinCount(g_locks[i].lock, SPINS))
+			if (!__crtInitCritSecAndSpinCount(g_locks[i].lock, k_spins))
 			{
 				g_locks[i].lock = 0;
 				return 0;
@@ -43,9 +45,9 @@ extern "C" int __cdecl _mtinitlocks()
 extern "C" void __cdecl _mtdeletelocks()
 {
 	int i;
-	for (i = 0; i < LOCK_COUNT; i++)
+	for (i = 0; i < k_lock_count; i++)
 	{
-		if (g_locks[i].lock != 0 && g_locks[i].kind != LOCK_MADE_AT_START)
+		if (g_locks[i].lock != 0 && g_locks[i].kind != k_lock_made_at_start)
 		{
 			free(g_locks[i].lock);
 			g_locks[i].lock = 0;
@@ -67,17 +69,17 @@ extern "C" int __cdecl _mtinitlocknum(int number)
 	void *lock;
 	if (g_locks[number].lock != 0)
 		return 1;
-	if ((lock = malloc(CRITICAL_SECTION_SIZE)) == 0)
+	if ((lock = malloc(k_critical_section_size)) == 0)
 	{
 		*_errno() = ENOMEM;
 		return 0;
 	}
-	_lock(LOCK_NEW_LOCKS);
+	_lock(k_lock_new_locks);
 	__try
 	{
 		if (g_locks[number].lock == 0)
 		{
-			if (!__crtInitCritSecAndSpinCount(lock, SPINS))
+			if (!__crtInitCritSecAndSpinCount(lock, k_spins))
 			{
 				free(lock);
 				*_errno() = ENOMEM;
@@ -90,7 +92,7 @@ extern "C" int __cdecl _mtinitlocknum(int number)
 	}
 	__finally
 	{
-		_unlock(LOCK_NEW_LOCKS);
+		_unlock(k_lock_new_locks);
 	}
 	return 1;
 }
@@ -101,7 +103,7 @@ extern "C" void __cdecl _lock(int number)
 {
 	if (g_locks[number].lock == 0)
 		if (!_mtinitlocknum(number))
-			_amsg_exit(MESSAGE_LOCK);
+			_amsg_exit(k_message_lock);
 	RtlEnterCriticalSection(g_locks[number].lock);
 }
 

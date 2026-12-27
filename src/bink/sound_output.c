@@ -4,6 +4,7 @@
 // again and again.
 // @flags /O2 /QIfist
 #include "bink_lib.h"
+#include "layout_checks.h"
 
 int __cdecl abs(int);
 double __cdecl log10(double);
@@ -21,6 +22,7 @@ typedef struct s_wave_format
 	u16 bits;                      // 0xe
 	u16 extra;                     // 0x10
 } s_wave_format;
+CHECK_SIZE(s_wave_format, 0x14);
 
 typedef struct s_buffer_description
 {
@@ -31,10 +33,13 @@ typedef struct s_buffer_description
 	void *bins;                    // 0x10
 	u32 input_bin;                 // 0x14
 } s_buffer_description;
+CHECK_SIZE(s_buffer_description, 0x18);
 
 // a mix bin, and the volume in it in hundredths of a decibel
 typedef struct s_bin { u32 bin; s32 volume; } s_bin;
+CHECK_SIZE(s_bin, 0x8);
 typedef struct s_bins { u32 count; const s_bin *bins; } s_bins;
+CHECK_SIZE(s_bins, 0x8);
 
 typedef s32 (__stdcall *create_sound)(void *, void **device, void *);
 
@@ -57,27 +62,27 @@ u32 __stdcall sound_device_release(void *system);
 s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
 u32 __stdcall sound_buffer_release(void *buffer);
 
-#define NO_DEVICE ((void *)-1)
+#define k_no_device ((void *)-1)
 
-static void *g_player_sound_device = NO_DEVICE;     // the DirectSound device; NO_DEVICE = none was chosen yet
+static void *g_player_sound_device = k_no_device;     // the DirectSound device; k_no_device = none was chosen yet
 static s32 g_sound_device_is_ours;         // we make the device, and release it
 static s32 g_sound_device_fixed;           // another device is refused; nothing sets it
-static s32 data_5709f8;                    // only ever set to 0
+static s32 g_5709f8;                    // only ever set to 0
 static create_sound g_create_sound_device; // makes the device
-static s32 data_570a08;                    // only ever set to 0
+static s32 g_570a08;                    // only ever set to 0
 static s32 g_sound_device_users;           // open tracks, and sound_output_system while it tries the device
 
 #define OUTPUT(track) ((s_track_output *)(track)->output)
 
-#define MOST_VOLUME        0x7fff
-#define LEAST_DECIBEL      (-10000)        // silence, in hundredths of a decibel
-#define USUAL_BIN_COUNT    6               // the mix bins 0 to 5: the speakers
-#define MOST_BINS          8
-#define SAFE_DISTANCE      0x400           // so many bytes in front of the play position are not written
+#define k_most_volume        0x7fff
+#define k_least_decibel      (-10000)        // silence, in hundredths of a decibel
+#define k_usual_bin_count    6               // the mix bins 0 to 5: the speakers
+#define k_most_bins          8
+#define k_safe_distance      0x400           // so many bytes in front of the play position are not written
 #define WAVE_FORMAT_PCM    1
 #define DSBCAPS_CTRLFREQUENCY 0x20
 #define DSBCAPS_CTRLVOLUME 0x80
-#define DSBPLAY_LOOPING    1
+#define k_dsbplay_looping    1
 
 // Turns a volume of 0 to 32767 into hundredths of a decibel for the sound buffer; a tenth of the volume is 33 dB less.
 static __inline s32 to_decibel(s32 volume)
@@ -86,12 +91,12 @@ static __inline s32 to_decibel(s32 volume)
 	float level;
 
 	if (volume == 0)
-		return LEAST_DECIBEL;
+		return k_least_decibel;
 	level = volume * (1.0f / 32767.0f);
 	level = (float)log10(level);
 	result = (s32)(__int64)(level * 3333.33333f);
-	if (result < LEAST_DECIBEL)
-		result = LEAST_DECIBEL;
+	if (result < k_least_decibel)
+		result = k_least_decibel;
 	return result;
 }
 
@@ -100,7 +105,7 @@ static __inline s32 to_decibel(s32 volume)
 // @retail 0x3e3120
 static void sound_output_update(s_track_output *output)
 {
-	s_bin entries[MOST_BINS];
+	s_bin entries[k_most_bins];
 	s_bins bins;
 	u32 i;
 	u32 rate;
@@ -110,15 +115,15 @@ static void sound_output_update(s_track_output *output)
 	{
 		rate = output->rate;
 		volume = output->volume;
-		if (volume > MOST_VOLUME)
-			volume = MOST_VOLUME;
+		if (volume > k_most_volume)
+			volume = k_most_volume;
 		sound_buffer_set_rate(output->buffer, rate);
 		sound_buffer_set_volume(output->buffer, to_decibel(volume));
 		sound_buffer_set_headroom(output->buffer, 0);
 		bins.bins = entries;
 		if (output->bin_count == 0)
 		{
-			bins.count = USUAL_BIN_COUNT;
+			bins.count = k_usual_bin_count;
 			entries[0].bin = 0;
 			entries[0].volume = 0;
 			entries[1].bin = 1;
@@ -202,7 +207,7 @@ static void sound_output_get_position(void *buffer, u32 *play_out, u32 *write_ou
 		sound_buffer_get_play_position(buffer, &play_1, &write_1);
 		sound_buffer_get_play_position(buffer, &play, &write);
 		sound_buffer_get_play_position(buffer, &play, &write);
-	} while (play - play_1 >= SAFE_DISTANCE || write - write_1 >= SAFE_DISTANCE);
+	} while (play - play_1 >= k_safe_distance || write - write_1 >= k_safe_distance);
 	*play_out = play;
 	*write_out = write;
 }
@@ -253,10 +258,10 @@ static s32 __stdcall sound_output_ready(s_track *track)
 			size = OUTPUT(track)->size - OUTPUT(track)->position + play;
 		else
 			size = play - OUTPUT(track)->position;
-		if (size < SAFE_DISTANCE)
+		if (size < k_safe_distance)
 			size = 0;
 		else
-			size = (size - SAFE_DISTANCE) & ~3;
+			size = (size - k_safe_distance) & ~3;
 		if (size < OUTPUT(track)->chunk_size && (OUTPUT(track)->available == 0 || size == 0))
 			return 0;
 		if (size < OUTPUT(track)->most_available)
@@ -296,7 +301,7 @@ static void sound_output_start(s_track_output *output)
 
 	output->playing = 1;
 	moved = 0;
-	sound_buffer_play(output->buffer, 0, 0, DSBPLAY_LOOPING);
+	sound_buffer_play(output->buffer, 0, 0, k_dsbplay_looping);
 	output->paused = 0;
 	time = movie_get_time();
 	sound_buffer_get_play_position(output->buffer, &play, &write);
@@ -308,7 +313,7 @@ static void sound_output_start(s_track_output *output)
 		else if (!moved && movie_get_time() - time > 50)
 		{
 			moved = 0;          // it is 0 already: only for the compiler
-			sound_buffer_play(output->buffer, 0, 0, DSBPLAY_LOOPING);
+			sound_buffer_play(output->buffer, 0, 0, k_dsbplay_looping);
 			output->paused = 0;
 			time = movie_get_time();
 			sound_buffer_get_play_position(output->buffer, &play, &write);
@@ -337,8 +342,8 @@ static s32 __stdcall sound_output_unlock(s_track *track, u32 size)
 // @retail 0x3e3700
 static void __stdcall sound_output_set_volume(s_track *track, s32 volume)
 {
-	if (volume > MOST_VOLUME)
-		volume = MOST_VOLUME;
+	if (volume > k_most_volume)
+		volume = k_most_volume;
 	OUTPUT(track)->volume = volume;
 	sound_output_update(OUTPUT(track));
 }
@@ -357,8 +362,8 @@ static void __stdcall sound_output_set_pan(s_track *track, s32 pan)
 // @retail 0x3e3760
 static void __stdcall sound_output_set_mixbins(s_track *track, const u32 *bins, u32 count)
 {
-	if (count > MOST_BINS)
-		count = MOST_BINS;
+	if (count > k_most_bins)
+		count = k_most_bins;
 	OUTPUT(track)->bin_count = count;
 	memcpy(OUTPUT(track)->bins, bins, count * 4);
 	sound_output_update(OUTPUT(track));
@@ -371,15 +376,15 @@ static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 
 	u32 i;
 	s32 volume;
 
-	if (count > MOST_BINS)
-		count = MOST_BINS;
+	if (count > k_most_bins)
+		count = k_most_bins;
 	OUTPUT(track)->bin_volume_count = count;
 	memcpy(OUTPUT(track)->volume_bins, bins, count * 4);
 	for (i = 0; i < count; i++)
 	{
 		volume = volumes[i];
-		if (volume > MOST_VOLUME)
-			volume = MOST_VOLUME;
+		if (volume > k_most_volume)
+			volume = k_most_volume;
 		OUTPUT(track)->bin_volumes[i] = to_decibel(volume);
 	}
 	sound_output_update(OUTPUT(track));
@@ -456,7 +461,7 @@ static s32 sound_output_open_device(void)
 				return 0;
 			}
 		}
-		data_570a08 = 0;
+		g_570a08 = 0;
 	}
 	return 1;
 }
@@ -464,10 +469,10 @@ static s32 sound_output_open_device(void)
 // One user of the device less; the last one releases it if it is ours.
 static __inline void release_device(void)
 {
-	if (--g_sound_device_users == 0 && g_sound_device_is_ours && g_player_sound_device != 0 && g_player_sound_device != NO_DEVICE)
+	if (--g_sound_device_users == 0 && g_sound_device_is_ours && g_player_sound_device != 0 && g_player_sound_device != k_no_device)
 	{
 		sound_device_release(g_player_sound_device);
-		g_player_sound_device = NO_DEVICE;
+		g_player_sound_device = k_no_device;
 	}
 }
 
@@ -533,8 +538,8 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 	track->wanted_size = OUTPUT(track)->chunk_size;
 	if (track->bits == 8)
 		track->wanted_size = OUTPUT(track)->chunk_size * 2;
-	OUTPUT(track)->volume = MOST_VOLUME;
-	OUTPUT(track)->pan = MOST_VOLUME;
+	OUTPUT(track)->volume = k_most_volume;
+	OUTPUT(track)->pan = k_most_volume;
 	OUTPUT(track)->bin_count = 0;
 	OUTPUT(track)->bin_volume_count = 0;
 	sound_output_update(OUTPUT(track));
@@ -563,7 +568,7 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 // @retail 0x3e3c90
 open_track __stdcall sound_output_system(void *parameter)
 {
-	if (g_player_sound_device == NO_DEVICE)
+	if (g_player_sound_device == k_no_device)
 		g_player_sound_device = parameter;
 	else if (g_player_sound_device != parameter)
 	{
@@ -574,7 +579,7 @@ open_track __stdcall sound_output_system(void *parameter)
 	if (g_player_sound_device != 0)
 	{
 		g_sound_device_is_ours = 0;
-		data_5709f8 = 0;
+		g_5709f8 = 0;
 	}
 	else
 	{

@@ -3,11 +3,11 @@
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-extern const float g_root_mantissas[MANTISSAS];
-extern const float g_root_exponents[EXPONENTS];
+extern const float g_root_mantissas[k_mantissas];
+extern const float g_root_exponents[k_exponents];
 
-#define ROOT_2    1.414213538f
-#define ROOT_HALF 0.707106769f
+#define k_root_2    1.414213538f
+#define k_root_half 0.707106769f
 
 // x ^ (-1/4), from the two tables of make_root_tables.
 __forceinline float get_root(float x)
@@ -27,7 +27,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 {
 	float *weights = channel->weights_2;
 	long count, shift, half, quarter, eighth, sixteenth, i;
-	float a[FILTER_ORDER];
+	float a[k_filter_order];
 	float filters[4][8];                                                // for filter_weights_at_four, each for four lines
 	const float *table;
 	float *to;
@@ -47,12 +47,12 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	quarter = half >> 1;
 	eighth = quarter >> 1;
 	sixteenth = eighth >> 1;
-	for (i = 0; i < FILTER_ORDER; i++)
+	for (i = 0; i < k_filter_order; i++)
 		a[i] = -values[i];
 
 	// first the lines at multiples of a sixteenth, whose sines are constants
 	p = a[7] + 1.0f;
-	r = TIMES(a[3], ROOT_2);
+	r = TIMES(a[3], k_root_2);
 	filters[1][6] = r + p;
 	q = 1.0f - a[7];
 	filters[2][6] = q + a[3];
@@ -62,7 +62,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	filters[1][7] = q;
 
 	p2 = a[1] + a[9];
-	r = TIMES(a[5], ROOT_2);
+	r = TIMES(a[5], k_root_2);
 	filters[1][0] = r + p2;
 	q = a[1] - a[9];
 	filters[2][0] = q + a[5];
@@ -72,7 +72,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	filters[1][1] = q;
 
 	p3 = a[0] + a[8];
-	r = TIMES(a[4], ROOT_2);
+	r = TIMES(a[4], k_root_2);
 	filters[1][2] = r + p3;
 	q = a[0] - a[8];
 	filters[2][2] = q + a[4];
@@ -81,7 +81,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	filters[2][3] = q - a[4];
 	filters[1][3] = q;
 
-	r = TIMES(a[6], ROOT_2);
+	r = TIMES(a[6], k_root_2);
 	a2 = a[2];
 	filters[1][4] = r + a2;
 	filters[2][4] = a[6] + a2;
@@ -96,11 +96,11 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	v = p - a[3];
 	w = a[5] + p2;
 	x0 = (s + a2 + p3) + w + u;
-	r = TIMES(p3 - t - a2, ROOT_HALF);
+	r = TIMES(p3 - t - a2, k_root_half);
 	x1 = v + r;
 	x2 = u - w;
 	x3 = v - r;
-	r = TIMES(p3 - s + a2, ROOT_HALF);
+	r = TIMES(p3 - s + a2, k_root_half);
 	y3 = a[5] - p2 + r;
 	y2 = t + p3 - a2;
 	to = weights;
@@ -121,12 +121,12 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 	old_sine = 0.0f;
 	old_cosine = 1.0f;
 	table = g_sines_by_size[count >> 7];
-	sine = table[SIN_16];
-	cosine = table[COS_16];
+	sine = table[_sin_16];
+	cosine = table[_cos_16];
 	twice = TIMES(sine, 2);
-	sine2 = table[SIN_4];
-	cosine2 = table[COS_4];
-	twice2 = table[TWICE_SIN_4];
+	sine2 = table[_sin_4];
+	cosine2 = table[_cos_4];
+	twice2 = table[_twice_sin_4];
 	old_sine2 = 0.0f;
 	old_cosine2 = 1.0f;
 	for (i = 1; i < sixteenth; i++)
@@ -207,8 +207,8 @@ long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *chann
 		s1 = TIMES(sine2, 0.382683426f);
 		filter_weights_at_four(eighth - i, filters[1], weights, half, c1 - s2, s1 + c2);
 		filter_weights_at_four(i + eighth, filters[2], weights, half, s2 + c1, c2 - s1);
-		c1 = TIMES(cosine2, ROOT_HALF);
-		s1 = TIMES(sine2, ROOT_HALF);
+		c1 = TIMES(cosine2, k_root_half);
+		s1 = TIMES(sine2, k_root_half);
 		filter_weights_at_four(quarter - i, filters[3], weights, half, c1 - s1, s1 + c1);
 		x = old_cosine2 - TIMES(sine2, twice2);
 		y = TIMES(twice2, cosine2) + old_sine2;

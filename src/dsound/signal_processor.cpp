@@ -3,7 +3,7 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// Has no memory yet; `in_kind` is SIGNAL_PROCESSOR_ENCODER or SIGNAL_PROCESSOR_EFFECTS.
+// Has no memory yet; `in_kind` is _signal_processor_encoder or _signal_processor_effects.
 // @retail 0x383c2c
 c_signal_processor::c_signal_processor(long in_kind) : end(0), kind(in_kind)
 {
@@ -33,7 +33,7 @@ void c_signal_processor::map_memory(dword in_reserved)
 	void *address;
 	dword size;
 	dword used;
-	dword block = kind == SIGNAL_PROCESSOR_EFFECTS ? SHARED_EFFECTS : SHARED_ENCODER;
+	dword block = kind == _signal_processor_effects ? _shared_effects : _shared_encoder;
 	memory = &g_shared_memory[block];
 	page_table = &g_shared_memory[block + 1];
 	end = (word)(page_table->size / sizeof(s_page_entry));
@@ -47,7 +47,7 @@ void c_signal_processor::map_memory(dword in_reserved)
 		table[i].address = physical_next_page(&address, &size, &used);
 		table[i].control = 0;
 	}
-	if (kind)                     // SIGNAL_PROCESSOR_EFFECTS
+	if (kind)                     // _signal_processor_effects
 	{
 		APU(EFFECTS_PAGES_ADDRESS) = page_table->physical;
 		APU(EFFECTS_PAGE_COUNT) = first_reserved();
@@ -66,7 +66,7 @@ void c_signal_processor::map_blocks(const s_block *blocks, dword count, dword *o
 {
 	dword page = first_reserved();
 	reserved -= count;
-	s_page_entry *table = (s_page_entry *)g_shared_memory[SHARED_EFFECTS_PAGES].address;
+	s_page_entry *table = (s_page_entry *)g_shared_memory[_shared_effects_pages].address;
 	for (dword i = 0; i < count; i++)
 	{
 		table[page + i].address = blocks[i].physical;
@@ -90,7 +90,7 @@ void c_signal_processor::write(dword offset, const void *data, dword size)
 HRESULT c_signal_processor::allocate_scratch(dword size)
 {
 	dword page = first_reserved();
-	s_page_entry *table = (s_page_entry *)g_shared_memory[SHARED_EFFECTS_PAGES].address;
+	s_page_entry *table = (s_page_entry *)g_shared_memory[_shared_effects_pages].address;
 	dword pages = size >> PAGE_SHIFT;
 	if (pages > reserved)
 		goto no_memory;

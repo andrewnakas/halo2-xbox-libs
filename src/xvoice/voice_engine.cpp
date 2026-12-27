@@ -79,7 +79,7 @@ HRESULT CXHVEngine::RegisterLocalTalker(DWORD port)
 	else
 	{
 		for (; i < params.max_local_talkers; i++)
-			if (talker_memory[i].port == NOT_USED)
+			if (talker_memory[i].port == k_not_used)
 				break;
 		talker_memory[i].port = port;
 		talkers[port] = &talker_memory[i];
@@ -105,10 +105,10 @@ HRESULT CXHVEngine::SetVoiceMask(DWORD port, const _XHV_VOICE_MASK *mask)
 {
 	c_local_talker *talker = talkers[port];
 	HRESULT result;
-	if (talker && modes[MODE_CHAT])
-		result = modes[MODE_CHAT]->set_voice_mask(talker, mask);
-	else if (talker && modes[MODE_LOOPBACK])
-		result = modes[MODE_LOOPBACK]->set_voice_mask(talker, mask);
+	if (talker && modes[k_mode_chat])
+		result = modes[k_mode_chat]->set_voice_mask(talker, mask);
+	else if (talker && modes[k_mode_loopback])
+		result = modes[k_mode_loopback]->set_voice_mask(talker, mask);
 	else
 		result = E_FAIL;
 	return result;
@@ -129,8 +129,8 @@ HRESULT CXHVEngine::GetLocalTalkerStatus(DWORD port, _XHV_LOCAL_TALKER_STATUS *s
 // @retail 0x3328ee
 HRESULT CXHVEngine::RegisterRemoteTalker(_XUID xuid)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->register_remote(xuid);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->register_remote(xuid);
 	return E_FAIL;
 }
 
@@ -138,8 +138,8 @@ HRESULT CXHVEngine::RegisterRemoteTalker(_XUID xuid)
 // @retail 0x33291a
 HRESULT CXHVEngine::UnregisterRemoteTalker(_XUID xuid)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->unregister_remote(xuid);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->unregister_remote(xuid);
 	return E_FAIL;
 }
 
@@ -147,8 +147,8 @@ HRESULT CXHVEngine::UnregisterRemoteTalker(_XUID xuid)
 // @retail 0x332946
 HRESULT CXHVEngine::GetRemoteTalkers(DWORD *count, _XUID *xuids)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->get_remotes(count, xuids);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->get_remotes(count, xuids);
 	return E_FAIL;
 }
 
@@ -156,8 +156,8 @@ HRESULT CXHVEngine::GetRemoteTalkers(DWORD *count, _XUID *xuids)
 // @retail 0x33296a
 HRESULT CXHVEngine::SubmitIncomingVoicePacket(_XUID xuid, void *data, DWORD size)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->submit_packets(xuid, data, size);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->submit_packets(xuid, data, size);
 	return E_FAIL;
 }
 
@@ -166,8 +166,8 @@ HRESULT CXHVEngine::SubmitIncomingVoicePacket(_XUID xuid, void *data, DWORD size
 BOOL CXHVEngine::IsTalking(_XUID xuid)
 {
 	BOOL result = 0;
-	if (modes[MODE_CHAT])
-		result = modes[MODE_CHAT]->is_talking(xuid);
+	if (modes[k_mode_chat])
+		result = modes[k_mode_chat]->is_talking(xuid);
 	return result;
 }
 
@@ -175,8 +175,8 @@ BOOL CXHVEngine::IsTalking(_XUID xuid)
 // @retail 0x3329c4
 HRESULT CXHVEngine::SetMixBinMapping(_XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->set_mixbin_mapping(xuid, port, mixbins);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->set_mixbin_mapping(xuid, port, mixbins);
 	return E_FAIL;
 }
 
@@ -184,8 +184,8 @@ HRESULT CXHVEngine::SetMixBinMapping(_XUID xuid, DWORD port, const _DSMIXBINS *m
 // @retail 0x3329f8
 HRESULT CXHVEngine::SetPlaybackPriority(_XUID xuid, DWORD port, DWORD priority)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->set_playback_priority(xuid, port, priority);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->set_playback_priority(xuid, port, priority);
 	return E_FAIL;
 }
 
@@ -193,8 +193,8 @@ HRESULT CXHVEngine::SetPlaybackPriority(_XUID xuid, DWORD port, DWORD priority)
 // @retail 0x332a2c
 HRESULT CXHVEngine::SetMaxPlaybackStreamsCount(DWORD count)
 {
-	if (modes[MODE_CHAT])
-		return modes[MODE_CHAT]->set_max_streams(count);
+	if (modes[k_mode_chat])
+		return modes[k_mode_chat]->set_max_streams(count);
 	return E_FAIL;
 }
 
@@ -202,7 +202,7 @@ HRESULT CXHVEngine::SetMaxPlaybackStreamsCount(DWORD count)
 // @retail 0x332a4c
 void CXHVEngine::ShutdownProcessingModes()
 {
-	for (DWORD i = MODE_COUNT - 1; ; i--)
+	for (DWORD i = k_mode_count - 1; ; i--)
 	{
 		if (modes[i])
 		{
@@ -221,7 +221,7 @@ void CXHVEngine::ShutdownEngine()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	KeCancelTimer(&g_voice_timer);
-	for (DWORD i = 0; i < PORT_COUNT; i++)
+	for (DWORD i = 0; i < k_port_count; i++)
 	{
 		if (talkers[i])
 		{
@@ -252,7 +252,7 @@ c_mode *CXHVEngine::GetProcessingMode(DWORD id)
 // @retail 0x332b6d
 void CXHVEngine::ScheduleWork(DWORD milliseconds)
 {
-	next_time.QuadPart += milliseconds * MILLISECOND;
+	next_time.QuadPart += milliseconds * k_millisecond;
 	KeSetTimer(&g_voice_timer, next_time, &g_voice_timer_call);
 }
 
@@ -267,7 +267,7 @@ HRESULT CXHVEngine::CheckDeviceChanges()
 	headphones = input_get_devices(&g_earphone_type, 0, 0);
 	DWORD microphones_gone = last_microphones & ~microphones;
 	DWORD headphones_gone = last_headphones & ~headphones;
-	for (DWORD i = 0; i < PORT_COUNT; i++)
+	for (DWORD i = 0; i < k_port_count; i++)
 	{
 		if ((microphones_gone & (1 << i)) || (headphones_gone & (1 << i)))
 		{
@@ -289,7 +289,7 @@ HRESULT CXHVEngine::NotifyDeviceChanges()
 {
 	if (title == 0)
 		return E_FAIL;
-	for (DWORD i = 0; i < PORT_COUNT; i++)
+	for (DWORD i = 0; i < k_port_count; i++)
 		if (talkers[i])
 			talkers[i]->apply_device_changes(title);
 	return 0;
@@ -301,7 +301,7 @@ void CXHVEngine::DisableLocalTalker(DWORD port)
 {
 	talkers[port]->switch_mode((c_mode *)g_inactive_mode);
 	talkers[port]->handle_removal();
-	talkers[port]->port = NOT_USED;
+	talkers[port]->port = k_not_used;
 	talkers[port] = 0;
 	talker_count--;
 }
@@ -330,8 +330,8 @@ HRESULT CXHVEngine::GetSRCInfo(DWORD port, DWORD *size, void **buffer, DWORD *po
 HRESULT CXHVEngine::VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
 	c_local_talker *talker = talkers[port];
-	if (talker && modes[MODE_MAIL] && talkers)
-		return modes[MODE_MAIL]->record_mail(talker, duration, size, buffer);
+	if (talker && modes[k_mode_mail] && talkers)
+		return modes[k_mode_mail]->record_mail(talker, duration, size, buffer);
 	return E_FAIL;
 }
 
@@ -340,8 +340,8 @@ HRESULT CXHVEngine::VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte
 HRESULT CXHVEngine::VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL speakers)
 {
 	c_local_talker *talker = talkers[port];
-	if (talker && modes[MODE_MAIL] && talkers)
-		return modes[MODE_MAIL]->play_mail(talker, size, data, speakers);
+	if (talker && modes[k_mode_mail] && talkers)
+		return modes[k_mode_mail]->play_mail(talker, size, data, speakers);
 	return E_FAIL;
 }
 
@@ -350,8 +350,8 @@ HRESULT CXHVEngine::VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL
 HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 {
 	c_local_talker *talker = talkers[port];
-	if (talker && modes[MODE_MAIL] && talkers)
-		return modes[MODE_MAIL]->stop_mail(talker, 1);
+	if (talker && modes[k_mode_mail] && talkers)
+		return modes[k_mode_mail]->stop_mail(talker, 1);
 	return E_FAIL;
 }
 
@@ -481,7 +481,7 @@ HRESULT __stdcall voice_engine_stop_mail(CXHVEngine *engine, DWORD port)
 HRESULT CXHVEngine::DoWork()
 {
 	NotifyDeviceChanges();
-	for (DWORD i = 0; i < MODE_COUNT; i++)
+	for (DWORD i = 0; i < k_mode_count; i++)
 		if (modes[i])
 			modes[i]->do_work();
 	return 0;
@@ -505,7 +505,7 @@ HRESULT CXHVEngine::DoDPCWork()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	CheckDeviceChanges();
-	for (DWORD i = 0; i < MODE_COUNT; i++)
+	for (DWORD i = 0; i < k_mode_count; i++)
 		if (modes[i])
 			modes[i]->process_frame();
 	KfLowerIrql(irql);
@@ -530,7 +530,7 @@ HRESULT __stdcall voice_engine_unregister_local_talker(CXHVEngine *engine, DWORD
 // @retail 0x332f4c
 void __stdcall voice_engine_timer_expired(KDPC *, void *, void *, void *)
 {
-	g_voice_engine->ScheduleWork(FRAME_TIME);
+	g_voice_engine->ScheduleWork(k_frame_time);
 	g_voice_engine->DoDPCWork();
 }
 

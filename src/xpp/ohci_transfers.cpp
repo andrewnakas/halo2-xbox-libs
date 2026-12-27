@@ -6,11 +6,11 @@
 #include "xpp_lib.h"
 
 #define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
-#define ADDRESS(x) ((x) & ~LINK_FLAGS)
+#define ADDRESS(x) ((x) & ~k_link_flags)
 
-#define CONTROL_EXTRA_DESCRIPTORS 3     // the setup packet, its 8 bytes, which lie in a descriptor of their own, and the status packet
-#define INTERRUPT_DESCRIPTORS_MOST 3    // that an interrupt endpoint may have at a time
-#define TAG_SETUP_BYTES 0xfe            // see allocation_tag
+#define k_control_extra_descriptors 3     // the setup packet, its 8 bytes, which lie in a descriptor of their own, and the status packet
+#define k_interrupt_descriptors_most 3    // that an interrupt endpoint may have at a time
+#define k_tag_setup_bytes 0xfe            // see allocation_tag
 
 // The queues: the first request and the last one, linked by `queued`.
 #define APPEND_REQUEST(first, last, request) \
@@ -39,8 +39,8 @@ dword __fastcall ohci_count_descriptors(s_request *request, s_endpoint *endpoint
 		if (request->length % packet_size)
 			count++;
 	}
-	if (endpoint->type == ENDPOINT_CONTROL)
-		count += CONTROL_EXTRA_DESCRIPTORS;
+	if (endpoint->type == k_endpoint_control)
+		count += k_control_extra_descriptors;
 	return count;
 }
 
@@ -50,7 +50,7 @@ dword __fastcall ohci_count_descriptors(s_request *request, s_endpoint *endpoint
 dword __fastcall ohci_next_page_piece(byte **buffer, dword *left, dword *count)
 {
 	dword address = MmGetPhysicalAddress(*buffer);
-	*count = PAGE_SIZE - ((dword)*buffer & PAGE_OFFSET);
+	*count = PAGE_SIZE - ((dword)*buffer & k_page_offset);
 	if (*count > *left)
 		*count = *left;
 	*left -= *count;
@@ -75,35 +75,35 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 	// The request leaves the queue. Its first descriptor is the unused one at the end of the endpoint's list.
 	endpoint->pending--;
 	endpoint->running++;
-	request->flags = request->flags & ~REQUEST_IS_QUEUED | REQUEST_IS_STARTED;
+	request->flags = request->flags & ~k_request_is_queued | k_request_is_started;
 	if (endpoint->tail != 0)
 		descriptor = VIRTUAL(s_transfer_descriptor, endpoint->tail);
 	else
 	{
 		descriptor = ohci_take_descriptor(index);
-		endpoint->head = ADDRESS(descriptor->address) | endpoint->head & LINK_FLAGS;
+		endpoint->head = ADDRESS(descriptor->address) | endpoint->head & k_link_flags;
 	}
 	// the setup packet of a control request; the 8 bytes are copied to a descriptor, because the controller needs a physical address
 	s_transfer_descriptor *first = descriptor;
-	if (endpoint->type == ENDPOINT_CONTROL)
+	if (endpoint->type == k_endpoint_control)
 	{
-		s_transfer_descriptor *setup = ohci_take_descriptor(TAG_SETUP_BYTES - index);
+		s_transfer_descriptor *setup = ohci_take_descriptor(k_tag_setup_bytes - index);
 		((dword *)setup)[0] = ((dword *)&request->setup)[0];
 		((dword *)setup)[1] = ((dword *)&request->setup)[1];
 		descriptor = ohci_take_descriptor(index);
-		toggle = TOGGLE_DATA0;
-		first->control.condition = CONDITION_NOT_ACCESSED;
-		first->control.toggle = TOGGLE_DATA0;
-		first->control.delay = DELAY_NO_INTERRUPT;
+		toggle = k_toggle_data0;
+		first->control.condition = k_condition_not_accessed;
+		first->control.toggle = k_toggle_data0;
+		first->control.delay = k_delay_no_interrupt;
 		first->control.errors = 0;
-		first->control.direction = DIRECTION_SETUP;
+		first->control.direction = k_direction_setup;
 		first->control.rounding = 0;
 		first->buffer = setup->address;
 		first->next = descriptor->address;
 		first->end = setup->address + sizeof(s_setup) - 1;
 		first->endpoint = endpoint;
 		first->flags = 0;
-		first->kind = KIND_SETUP;
+		first->kind = k_kind_setup;
 		first->length = 0;
 		first->request = request;
 	}
@@ -116,7 +116,7 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 			buffer = (byte *)request->buffer;
 		}
 		else
-			request->direction = DIRECTION_OUT;
+			request->direction = k_direction_out;
 		if (left != 0)
 		{
 			do
@@ -152,14 +152,14 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 						}
 					}
 					descriptor->end = address - 1;
-					descriptor->control.condition = CONDITION_NOT_ACCESSED;
+					descriptor->control.condition = k_condition_not_accessed;
 					descriptor->control.rounding = 0;
 					toggle ^= 1;          // of a control request: DATA1, DATA0, ..; otherwise it stays below 2, and the endpoint counts
 					descriptor->control.toggle = toggle;
 					descriptor->endpoint = endpoint;
 					descriptor->flags = 0;
-					descriptor->kind = KIND_DATA;
-					descriptor->control.delay = DELAY_NO_INTERRUPT;
+					descriptor->kind = k_kind_data;
+					descriptor->control.delay = k_delay_no_interrupt;
 					descriptor->control.direction = request->direction;
 					descriptor->control.errors = 0;
 					descriptor->request = request;
@@ -176,19 +176,19 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 		}
 	}
 	// The status packet of a control request goes against the direction of the data. The last descriptor reports the end.
-	if (endpoint->type == ENDPOINT_CONTROL)
+	if (endpoint->type == k_endpoint_control)
 	{
 		descriptor->control.rounding = 0;
-		descriptor->control.direction = request->direction == DIRECTION_IN ? DIRECTION_OUT : DIRECTION_IN;
+		descriptor->control.direction = request->direction == k_direction_in ? k_direction_out : k_direction_in;
 		descriptor->control.delay = request->interrupt_delay;
-		descriptor->control.toggle = TOGGLE_DATA1;
+		descriptor->control.toggle = k_toggle_data1;
 		descriptor->control.errors = 0;
-		descriptor->control.condition = CONDITION_NOT_ACCESSED;
+		descriptor->control.condition = k_condition_not_accessed;
 		descriptor->buffer = 0;
 		descriptor->end = 0;
 		descriptor->endpoint = endpoint;
-		descriptor->flags = LAST_OF_REQUEST;
-		descriptor->kind = KIND_STATUS;
+		descriptor->flags = k_last_of_request;
+		descriptor->kind = k_kind_status;
 		descriptor->request = request;
 		descriptor->length = 0;
 		last = descriptor;
@@ -198,30 +198,30 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 	else
 	{
 		last->control.delay = request->interrupt_delay;
-		last->flags = LAST_OF_REQUEST;
+		last->flags = k_last_of_request;
 	}
 	// One more descriptor is the new end of the list. With the new tail the controller sees all of it. `length` counts from now on what was
 	// transferred.
-	descriptor->kind = KIND_TAIL;
+	descriptor->kind = k_kind_tail;
 	request->locked_bytes = (word)request->length;
 	request->length = 0;
 	endpoint->tail = descriptor->address;
 	if (endpoint->pauses == 0)
 		endpoint->control.skip = 0;
-	if (endpoint->type == ENDPOINT_CONTROL)
-		host->registers->command_status = COMMAND_CONTROL_FILLED;
-	else if (endpoint->type == ENDPOINT_BULK)
-		host->registers->command_status = COMMAND_BULK_FILLED;
+	if (endpoint->type == k_endpoint_control)
+		host->registers->command_status = k_command_control_filled;
+	else if (endpoint->type == k_endpoint_bulk)
+		host->registers->command_status = k_command_bulk_filled;
 }
 
-// Starts queued requests of an interrupt endpoint while it has no more than INTERRUPT_DESCRIPTORS_MOST descriptors with them.
+// Starts queued requests of an interrupt endpoint while it has no more than k_interrupt_descriptors_most descriptors with them.
 // @retail 0x41028a
 void __fastcall ohci_start_interrupt_requests(s_host *host, s_endpoint *endpoint)
 {
 	while (endpoint->queue != 0)
 	{
 		s_request *request = endpoint->queue;
-		if (endpoint->used + request->descriptors_needed > INTERRUPT_DESCRIPTORS_MOST)
+		if (endpoint->used + request->descriptors_needed > k_interrupt_descriptors_most)
 			break;
 		DROP_FIRST_REQUEST(endpoint->queue, endpoint->queue_end, request)
 		endpoint->used += request->descriptors_needed;
@@ -257,45 +257,45 @@ void __fastcall ohci_start_control_requests(s_host *host)
 	}
 }
 
-// Queues an interrupt request and starts it if it is its turn. USB_TOO_LONG if it could never be started.
+// Queues an interrupt request and starts it if it is its turn. k_usb_too_long if it could never be started.
 // @retail 0x410377
 long __fastcall ohci_queue_interrupt_request(s_host *host, s_endpoint *endpoint, s_request *request)
 {
-	if (request->descriptors_needed > INTERRUPT_DESCRIPTORS_MOST)
-		return USB_TOO_LONG;
+	if (request->descriptors_needed > k_interrupt_descriptors_most)
+		return k_usb_too_long;
 	if (endpoint->queue_end != 0)
 		endpoint->queue_end->queued = request;
 	else
 		endpoint->queue = request;
 	endpoint->queue_end = request;
 	ohci_start_interrupt_requests(host, endpoint);
-	return USB_PENDING;
+	return k_usb_pending;
 }
 
-// Queues a bulk request and starts it if it is its turn. USB_TOO_LONG if it could never be started.
+// Queues a bulk request and starts it if it is its turn. k_usb_too_long if it could never be started.
 // @retail 0x4103aa
 long __fastcall ohci_queue_bulk_request(s_host *host, s_request *request)
 {
 	if (request->descriptors_needed > g_host_memory.bulk_limit)
-		return USB_TOO_LONG;
+		return k_usb_too_long;
 	APPEND_REQUEST(host->bulk_queue, host->bulk_queue_end, request)
 	ohci_start_bulk_requests(host);
-	return USB_PENDING;
+	return k_usb_pending;
 }
 
-// Queues a control request and starts it if it is its turn. USB_TOO_LONG if it could never be started.
+// Queues a control request and starts it if it is its turn. k_usb_too_long if it could never be started.
 // @retail 0x4103e6
 long __fastcall ohci_queue_control_request(s_host *host, s_request *request)
 {
 	if (request->descriptors_needed > g_host_memory.control_limit)
-		return USB_TOO_LONG;
+		return k_usb_too_long;
 	APPEND_REQUEST(host->control_queue, host->control_queue_end, request)
 	ohci_start_control_requests(host);
-	return USB_PENDING;
+	return k_usb_pending;
 }
 
-// Queues a control, bulk or interrupt transfer and returns USB_PENDING; the end comes through the callback. A request that needs more
-// descriptors than there are for its kind is refused with USB_TOO_LONG, one for another type of endpoint with USB_FAILED; it is not
+// Queues a control, bulk or interrupt transfer and returns k_usb_pending; the end comes through the callback. A request that needs more
+// descriptors than there are for its kind is refused with k_usb_too_long, one for another type of endpoint with k_usb_failed; it is not
 // queued then, and the endpoint forgets it.
 // @retail 0x410422
 long __fastcall ohci_transfer(s_host *host, s_request *request)
@@ -305,21 +305,21 @@ long __fastcall ohci_transfer(s_host *host, s_request *request)
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	endpoint->pending++;
 	request->queued = 0;
-	request->flags = REQUEST_IS_QUEUED;
+	request->flags = k_request_is_queued;
 	long result;
 	switch (endpoint->type)
 	{
-	case ENDPOINT_CONTROL:
+	case k_endpoint_control:
 		result = ohci_queue_control_request(host, request);
 		break;
-	case ENDPOINT_BULK:
+	case k_endpoint_bulk:
 		result = ohci_queue_bulk_request(host, request);
 		break;
-	case ENDPOINT_INTERRUPT:
+	case k_endpoint_interrupt:
 		result = ohci_queue_interrupt_request(host, endpoint, request);
 		break;
 	default:
-		result = USB_FAILED;
+		result = k_usb_failed;
 		break;
 	}
 	if (result < 0)

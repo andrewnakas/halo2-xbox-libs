@@ -136,8 +136,8 @@ void __stdcall pages_unlock(dword base, dword count)
 s_pages *c_page_pool::map(void *data, dword size)
 {
 	c_irql_level level;
-	dword count = (((dword)data & PAGE_MASK) + size + PAGE_MASK) >> PAGE_SHIFT;
-	data = (void *)((dword)data & ~PAGE_MASK);
+	dword count = (((dword)data & k_page_mask) + size + k_page_mask) >> PAGE_SHIFT;
+	data = (void *)((dword)data & ~k_page_mask);
 	s_pages *found;
 	level.raise();
 	for (s_pages *range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)

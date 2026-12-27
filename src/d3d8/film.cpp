@@ -5,6 +5,7 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "layout_checks.h"
 #undef min
 #undef max
 
@@ -22,34 +23,34 @@ extern "C" int __stdcall SetEndOfFile(void *file);
 extern "C" int __cdecl sprintf(char *text, const char *format, ...);
 
 // `tool_command`: the high byte, for errors with a number below. From the tool:
-#define TOOL_START 0x21000000                 // begin a film; the data is an s_order
-#define TOOL_STOP 0x23000000
-#define TOOL_WAIT 0x28000000                  // stand still until the tool writes something else
-#define TOOL_PLAY 0x29000000                  // send the frames of the file
-#define TOOL_QUESTION 0x41000000              // the data: number of the question, where the answer goes
+#define k_tool_start 0x21000000                 // begin a film; the data is an s_order
+#define k_tool_stop 0x23000000
+#define k_tool_wait 0x28000000                  // stand still until the tool writes something else
+#define k_tool_play 0x29000000                  // send the frames of the file
+#define k_tool_question 0x41000000              // the data: number of the question, where the answer goes
 // to the tool:
-#define TOOL_STARTED 0x22000000
-#define TOOL_STOPPED 0x24000000
-#define TOOL_NO_MEMORY 0x25000003
-#define TOOL_NO_FILE 0x25000004
-#define TOOL_FRAME 0x26000000                 // a frame is ready; the tool writes 0 when it has it
-#define TOOL_PLAYING 0x2a000000
-#define TOOL_ANSWER 0x43000000
-#define TOOL_NO_ANSWER 0x44000004
+#define k_tool_started 0x22000000
+#define k_tool_stopped 0x24000000
+#define k_tool_no_memory 0x25000003
+#define k_tool_no_file 0x25000004
+#define k_tool_frame 0x26000000                 // a frame is ready; the tool writes 0 when it has it
+#define k_tool_playing 0x2a000000
+#define k_tool_answer 0x43000000
+#define k_tool_no_answer 0x44000004
 
 // `tool_state`
-#define TOOL_FILMS 0x10
-#define TOOL_PLAYS 0x20
+#define k_tool_films 0x10
+#define k_tool_plays 0x20
 
 // g_film_options
-#define FILM_SHIFT 3                          // the size: whole, a half, a quarter, an eighth
-#define FILM_TRUE_COLOR 4                     // 32 bits for each pixel and not 16
-#define FILM_INTERVAL 0x70                    // which interval the swaps get meanwhile, 0 = the title's
-#define FILM_TO_FILE 0x80
+#define k_film_shift 3                          // the size: whole, a half, a quarter, an eighth
+#define k_film_true_color 4                     // 32 bits for each pixel and not 16
+#define k_film_interval 0x70                    // which interval the swaps get meanwhile, 0 = the title's
+#define k_film_to_file 0x80
 
 #define SECTORS(bytes) ((bytes) + 0x1ff & ~0x1ff)      // files are read and written in units of 512 bytes
 #define WAIT_TIMEOUT 0x102                    // of WaitForSingleObject
-#define NO_INTERVAL 0xffffffff                // g_film_saved_interval
+#define k_no_interval 0xffffffff                // g_film_saved_interval
 
 struct s_picture_file        // in front of each picture
 {
@@ -59,12 +60,13 @@ struct s_picture_file        // in front of each picture
 	long frame;              // its number; counts down when the film is played
 	byte unknown_1c[0x40 - 0x1c];
 };
+CHECK_SIZE(s_picture_file, 0x40);
 
 extern dword g_film_frame_size;            // bytes of a frame
 extern dword g_film_question;
 extern IO_STATUS_BLOCK g_film_status;
 extern dword g_film_order_flags;
-extern dword g_film_saved_interval;            // the title's interval while the film has its own, or NO_INTERVAL
+extern dword g_film_saved_interval;            // the title's interval while the film has its own, or k_no_interval
 extern int64 g_film_last_time;            // when the last frame was taken
 extern long g_film_frame_count;             // number of frames
 extern int64 g_film_interval;            // ticks between frames
@@ -77,7 +79,7 @@ extern OBJECT_STRING g_film_file_name;
 // tells the tool that a frame is there and waits until it has it; after ten seconds the film ends
 __forceinline void wait_for_frame(s_device *device)
 {
-	device->tool_command = TOOL_FRAME;
+	device->tool_command = k_tool_frame;
 	dword i = 0;
 	do
 	{
@@ -85,11 +87,11 @@ __forceinline void wait_for_frame(s_device *device)
 		if (i++ >= 10000)
 		{
 			device->tool_command = 0;
-			device->tool_state &= ~TOOL_FILMS;
+			device->tool_state &= ~k_tool_films;
 			g_film_frame_count--;
 		}
 	}
-	while (device->tool_command == TOOL_FRAME);
+	while (device->tool_command == k_tool_frame);
 }
 
 // Takes a frame for the tool: draws the front buffer small into the tool's memory and writes it to the film, or reads the
@@ -104,7 +106,7 @@ void __stdcall d3d_film_frame()
 	scales[1] = 2.0f;
 	scales[2] = 4.0f;
 	scales[3] = 8.0f;
-	if (mode & TOOL_PLAYS)
+	if (mode & k_tool_plays)
 	{
 		dword bytes = SECTORS(g_film_frame_size);
 		NTSTATUS status = NtReadFile(g_film_file, 0, 0, 0, &g_film_status, device->tool_data, bytes, &g_film_position);
@@ -126,7 +128,7 @@ void __stdcall d3d_film_frame()
 			wait_for_frame(device);
 		return;
 	}
-	if (!(mode & TOOL_FILMS))
+	if (!(mode & k_tool_films))
 		return;
 	if (g_film_last_time != 0)
 	{
@@ -138,7 +140,7 @@ void __stdcall d3d_film_frame()
 	}
 	else
 		QueryPerformanceCounter((LARGE_INTEGER *)&g_film_last_time);
-	if (g_film_options & FILM_TO_FILE)
+	if (g_film_options & k_film_to_file)
 	{
 		if (WaitForSingleObject(g_film_file, 1000) == WAIT_TIMEOUT)
 		{
@@ -148,22 +150,22 @@ void __stdcall d3d_film_frame()
 	}
 	s_surface *front = g_current_device->front_buffer;
 	add_reference(front);
-	dword shift = g_film_options & FILM_SHIFT;
-	dword true_color = g_film_options & FILM_TRUE_COLOR;
+	dword shift = g_film_options & k_film_shift;
+	dword true_color = g_film_options & k_film_true_color;
 	dword height = front->height();
 	dword width = front->width();
 	s_surface target;
-	d3d_make_surface_header(width >> shift, height >> shift, true_color != 0 ? FORMAT_LINEAR_X8R8G8B8 : FORMAT_LINEAR_X1R5G5B5,
-		(dword)device->tool_data + sizeof(s_picture_file) & PHYSICAL_BITS, 0, &target);
+	d3d_make_surface_header(width >> shift, height >> shift, true_color != 0 ? k_format_linear_x8r8g8b8 : k_format_linear_x1r5g5b5,
+		(dword)device->tool_data + sizeof(s_picture_file) & k_physical_bits, 0, &target);
 	d3d_draw_scaled_copy(&target, front, scales[shift]);
 	D3DResource_Release(front);
-	d3d_wait_for_fence(g_current_device->time, WAIT_FOR_ALL);
+	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
 	LARGE_INTEGER *times = (LARGE_INTEGER *)device->tool_data;
 	QueryPerformanceCounter(times);
 	times++;
 	QueryPerformanceFrequency(times);
 	((dword *)times)[4] = g_film_frame_count;      // `frame`
-	if (g_film_options & FILM_TO_FILE)
+	if (g_film_options & k_film_to_file)
 	{
 		dword bytes = SECTORS(g_film_frame_size);
 		if (NtWriteFile(g_film_file, 0, 0, 0, &g_film_status, device->tool_data, bytes, &g_film_position) >= 0)
@@ -184,46 +186,47 @@ void __stdcall d3d_film_frame()
 // @retail 0x4015e0
 void __stdcall d3d_film_before_swap()
 {
-	if ((g_current_device->tool_state & TOOL_FILMS) && (g_film_options & FILM_INTERVAL) && g_film_saved_interval == NO_INTERVAL)
+	if ((g_current_device->tool_state & k_tool_films) && (g_film_options & k_film_interval) && g_film_saved_interval == k_no_interval)
 	{
-		g_film_saved_interval = g_render_states[RS_INTERVAL];
+		g_film_saved_interval = g_render_states[_rs_interval];
 		switch (g_film_options >> 4 & 7)
 		{
 		case 1:
-			g_render_states[RS_INTERVAL] = INTERVAL_ONE;
+			g_render_states[_rs_interval] = k_interval_one;
 			break;
 		case 2:
-			g_render_states[RS_INTERVAL] = INTERVAL_TWO;
+			g_render_states[_rs_interval] = k_interval_two;
 			break;
 		case 3:
-			g_render_states[RS_INTERVAL] = INTERVAL_FOUR;
+			g_render_states[_rs_interval] = k_interval_four;
 			break;
 		case 4:
-			g_render_states[RS_INTERVAL] = INTERVAL_AT_ONCE;
+			g_render_states[_rs_interval] = k_interval_at_once;
 			break;
 		case 5:
-			g_render_states[RS_INTERVAL] = INTERVAL_AT_ONCE | INTERVAL_ONE;
+			g_render_states[_rs_interval] = k_interval_at_once | k_interval_one;
 			break;
 		case 6:
-			g_render_states[RS_INTERVAL] = INTERVAL_AT_ONCE | INTERVAL_TWO;
+			g_render_states[_rs_interval] = k_interval_at_once | k_interval_two;
 			break;
 		case 7:
-			g_render_states[RS_INTERVAL] = INTERVAL_AT_ONCE | INTERVAL_FOUR;
+			g_render_states[_rs_interval] = k_interval_at_once | k_interval_four;
 			break;
 		}
 	}
 }
 
-#define LARGEST_FILE 0x40000000
+#define k_largest_file 0x40000000
 
 // for NtCreateFile
-#define CASE_INSENSITIVE 0x40
+#define k_case_insensitive 0x40
 #define OPEN_EXISTING 1
-#define SEQUENTIAL 4
-#define UNBUFFERED 8
-#define NOT_A_DIRECTORY 0x40
+#define k_sequential 4
+#define k_unbuffered 8
+#define k_not_a_directory 0x40
 
 struct s_order { dword options, milliseconds, flags, last; };      // what the last two are for is not known
+CHECK_SIZE(s_order, 0x10);
 
 struct s_bitmap_header       // the public BITMAPINFOHEADER; only its last member has another use
 {
@@ -232,6 +235,7 @@ struct s_bitmap_header       // the public BITMAPINFOHEADER; only its last membe
 	word planes, bits;
 	dword compression, image_bytes, dots_x, dots_y, colors, pitch;
 };
+CHECK_SIZE(s_bitmap_header, 0x28);
 
 // Restores the title's interval and does what the tool has asked for: begin a film, end it, play it back, answer a question.
 // Otherwise takes the next picture.
@@ -240,29 +244,29 @@ void __stdcall d3d_film_after_swap()
 {
 	OBJECT_ATTRIBUTES again;
 	s_device *device = g_current_device;
-	if (g_film_saved_interval != NO_INTERVAL && (device->tool_state & TOOL_FILMS))
+	if (g_film_saved_interval != k_no_interval && (device->tool_state & k_tool_films))
 	{
-		g_render_states[RS_INTERVAL] = g_film_saved_interval;
-		g_film_saved_interval = NO_INTERVAL;
+		g_render_states[_rs_interval] = g_film_saved_interval;
+		g_film_saved_interval = k_no_interval;
 	}
 	dword command = device->tool_command;
 	switch (command & 0xff000000)      // the order of the cases is the original's
 	{
-	case TOOL_STOP:
-		if ((g_film_options & FILM_TO_FILE) && g_film_file != 0)
+	case k_tool_stop:
+		if ((g_film_options & k_film_to_file) && g_film_file != 0)
 		{
 			byte remove = 1;
 			NtSetInformationFile(g_film_file, &g_film_status, &remove, 1, (FILE_INFORMATION_CLASS)13);      // the file is deleted when it is closed
 			NtClose(g_film_file);
 			g_film_file = 0;
 		}
-		device->tool_state &= ~(TOOL_FILMS | TOOL_PLAYS);
-		device->tool_command = TOOL_STOPPED;
+		device->tool_state &= ~(k_tool_films | k_tool_plays);
+		device->tool_command = k_tool_stopped;
 		if (device->tool_data != 0)
-			XMemFreeDefault(device->tool_data, PHYSICAL_MEMORY_FREED);
+			XMemFreeDefault(device->tool_data, k_physical_memory_freed);
 		device->tool_data = 0;
 		break;
-	case TOOL_START:
+	case k_tool_start:
 	{
 		const s_order *order = (s_order *)device->tool_data;
 		dword options = order->options;
@@ -272,19 +276,19 @@ void __stdcall d3d_film_after_swap()
 		g_film_options = options;
 		g_film_order_flags = flags;
 		g_film_order_last = last;
-		g_film_saved_interval = NO_INTERVAL;
+		g_film_saved_interval = k_no_interval;
 		LARGE_INTEGER frequency;
 		QueryPerformanceFrequency(&frequency);
 		g_film_interval = frequency.QuadPart * milliseconds / 1000;
 		g_film_last_time = 0;
 		s_surface *front = g_current_device->front_buffer;
 		add_reference(front);
-		dword shift = g_film_options & FILM_SHIFT;
-		dword true_color = g_film_options & FILM_TRUE_COLOR;
+		dword shift = g_film_options & k_film_shift;
+		dword true_color = g_film_options & k_film_true_color;
 		dword height = front->height();
 		dword width = front->width();
 		s_surface target;
-		d3d_make_surface_header(width >> shift, height >> shift, true_color != 0 ? FORMAT_LINEAR_X8R8G8B8 : FORMAT_LINEAR_X1R5G5B5, 0, 0, &target);
+		d3d_make_surface_header(width >> shift, height >> shift, true_color != 0 ? k_format_linear_x8r8g8b8 : k_format_linear_x1r5g5b5, 0, 0, &target);
 		dword bytes = d3d_surface_pitch(&target) * target.height() + sizeof(s_picture_file);
 		s_bitmap_header header;
 		header.bytes = sizeof(header);
@@ -303,32 +307,32 @@ void __stdcall d3d_film_after_swap()
 		header.pitch = d3d_surface_pitch(&target);
 		D3DResource_Release(front);
 		const dword &size = SECTORS(bytes);      // a reference only for the compiler
-		void *memory = XMemAllocDefault(size, FILM_MEMORY);
+		void *memory = XMemAllocDefault(size, k_film_memory);
 		device->tool_data = memory;
 		if (memory == 0)
 		{
-			device->tool_command = TOOL_NO_MEMORY;
+			device->tool_command = k_tool_no_memory;
 			return;
 		}
 		*(s_bitmap_header *)memory = header;      // only for the start; the first frame writes over it
-		if (g_film_options & FILM_TO_FILE)
+		if (g_film_options & k_film_to_file)
 		{
 			LARGE_INTEGER space;
 			g_film_file = (void *)-1;
 			if (!GetDiskFreeSpaceExA("t:", &space, 0, 0))
 				d3d_debug_print("GetDiskFreeSpaceEx failed with %08x\n", GetLastError());
-			if (space.QuadPart > LARGEST_FILE)
-				space.QuadPart = LARGEST_FILE;
+			if (space.QuadPart > k_largest_file)
+				space.QuadPart = k_largest_file;
 			OBJECT_ATTRIBUTES attributes;
 			attributes.RootDirectory = 0;
-			attributes.Attributes = CASE_INSENSITIVE;
+			attributes.Attributes = k_case_insensitive;
 			attributes.ObjectName = &g_film_file_name;
 			// makes it new
-			NTSTATUS status = NtCreateFile(&g_film_file, 0x40100100, &attributes, &g_film_status, &space, 0, 0, 0, UNBUFFERED | NOT_A_DIRECTORY);
+			NTSTATUS status = NtCreateFile(&g_film_file, 0x40100100, &attributes, &g_film_status, &space, 0, 0, 0, k_unbuffered | k_not_a_directory);
 			if (status < 0)
 			{
 				d3d_debug_print("createfile error - st=%08x\n", status);
-				device->tool_command = TOOL_NO_FILE;
+				device->tool_command = k_tool_no_file;
 				return;
 			}
 			g_film_position.QuadPart = 0;
@@ -336,12 +340,12 @@ void __stdcall d3d_film_after_swap()
 			SetEndOfFile(g_film_file);
 			SetFilePointerEx(g_film_file, g_film_position, 0, 0);
 		}
-		device->tool_state |= TOOL_FILMS;
-		device->tool_command = TOOL_STARTED;
+		device->tool_state |= k_tool_films;
+		device->tool_command = k_tool_started;
 		g_film_frame_count = 0;
 		break;
 	}
-	case TOOL_WAIT:
+	case k_tool_wait:
 		while (command != 0)
 		{
 			Sleep(1);
@@ -350,7 +354,7 @@ void __stdcall d3d_film_after_swap()
 	case 0:
 		d3d_film_frame();
 		break;
-	case TOOL_QUESTION:
+	case k_tool_question:
 	{
 		dword *data = (dword *)device->tool_data;
 		g_film_question = data[0];
@@ -358,17 +362,17 @@ void __stdcall d3d_film_after_swap()
 		{
 		case 1:      // which version is this
 			sprintf((char *)data[1], "%s:%s", "1.00.5849.1", "Release");
-			device->tool_command = TOOL_ANSWER;
+			device->tool_command = k_tool_answer;
 			break;
 		default:
-			device->tool_command = TOOL_NO_ANSWER;
+			device->tool_command = k_tool_no_answer;
 			break;
 		}
 		break;
 	}
-	case TOOL_PLAY:
+	case k_tool_play:
 	{
-		device->tool_state = device->tool_state & ~TOOL_FILMS | TOOL_PLAYS;
+		device->tool_state = device->tool_state & ~k_tool_films | k_tool_plays;
 		if (WaitForSingleObject(g_film_file, 1000) == WAIT_TIMEOUT)
 		{
 			d3d_debug_print("Wait for image write timed-out\n");
@@ -379,17 +383,17 @@ void __stdcall d3d_film_after_swap()
 		NtClose(g_film_file);
 		g_film_file = (void *)-1;
 		again.RootDirectory = 0;
-		again.Attributes = CASE_INSENSITIVE;
+		again.Attributes = k_case_insensitive;
 		again.ObjectName = &g_film_file_name;
-		NTSTATUS status = NtCreateFile(&g_film_file, 0x80110000, &again, &g_film_status, 0, 0, 0, OPEN_EXISTING, UNBUFFERED | SEQUENTIAL);
+		NTSTATUS status = NtCreateFile(&g_film_file, 0x80110000, &again, &g_film_status, 0, 0, 0, OPEN_EXISTING, k_unbuffered | k_sequential);
 		if (status < 0)
 		{
 			d3d_debug_print("Unable to re-open movie cache file, status=%08x\n", status);
-			device->tool_command = TOOL_NO_FILE;
+			device->tool_command = k_tool_no_file;
 			return;
 		}
 		g_film_position.QuadPart = 0;
-		device->tool_command = TOOL_PLAYING;
+		device->tool_command = k_tool_playing;
 		break;
 	}
 	}

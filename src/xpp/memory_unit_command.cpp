@@ -19,19 +19,19 @@ void __stdcall memory_unit_piece_done(s_request *request, void *context);
 #define PIECE_TIME MILLISECONDS(150)    // for the data, after the last piece was started,
 #define RECOVERY_TIME MILLISECONDS(100) // and for a step of the recovery. For the status it has transfer.timeout_10ms
 
-#define PIECE_SIZE 0x400
+#define k_piece_size 0x400
 
-#define COMMAND_SIGNATURE 'CBSU'        // "USBC" in memory
+#define k_command_signature 'CBSU'        // "USBC" in memory
 #define STATUS_SIGNATURE 'SBSU'
-#define MASS_STORAGE_RESET 0xff         // request of the class: puts the unit back into order
+#define k_mass_storage_reset 0xff         // request of the class: puts the unit back into order
 
 // Stops the timer, if it runs.
 __forceinline void stop_timer(s_unit *unit)
 {
-	if (unit->flags & UNIT_TIMER_RUNS)
+	if (unit->flags & k_unit_timer_runs)
 	{
 		KeCancelTimer(&unit->timer);
-		unit->flags &= ~UNIT_TIMER_RUNS;
+		unit->flags &= ~k_unit_timer_runs;
 	}
 }
 
@@ -40,10 +40,10 @@ __forceinline void stop_timer(s_unit *unit)
 void __stdcall memory_unit_timed_out(KDPC *, void *context, void *, void *)
 {
 	s_unit *unit = (s_unit *)context;
-	unit->flags &= ~UNIT_TIMER_RUNS;
-	if (unit->flags & UNIT_REQUEST_1_RUNS)
+	unit->flags &= ~k_unit_timer_runs;
+	if (unit->flags & k_unit_request_1_runs)
 		unit->slot->node->cancel_request(&unit->request);
-	if (unit->flags & UNIT_REQUEST_2_RUNS)
+	if (unit->flags & k_unit_request_2_runs)
 		unit->slot->node->cancel_request((s_request *)&unit->second_request);
 }
 
@@ -54,18 +54,18 @@ void __fastcall memory_unit_begin_recovery(s_unit *unit, long status)
 {
 	s_unit_slot *slot = unit->slot;
 	stop_timer(unit);
-	if (unit->flags & UNIT_GONE)
+	if (unit->flags & k_unit_gone)
 	{
 		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
-	unit->flags |= UNIT_CLEARS_IN;
+	unit->flags |= k_unit_clears_in;
 	unit->moved = status;             // kept for the case that all tries fail
-	SET_STATE(&unit->request, unit->in_endpoint, ENDPOINT_STATE_DATA0);
+	SET_STATE(&unit->request, unit->in_endpoint, k_endpoint_state_data0);
 	slot->node->send_request(&unit->request);
-	unit->flags |= UNIT_TIMER_RUNS | UNIT_REQUEST_1_RUNS;
+	unit->flags |= k_unit_timer_runs | k_unit_request_1_runs;
 	start_timer(&unit->timer, -RECOVERY_TIME, &unit->dpc);
-	SET_CONTROL(&unit->request, 0, 0, 0, 0, memory_unit_recovery_step, unit, SETUP_ENDPOINT, CLEAR_FEATURE, FEATURE_ENDPOINT_HALT, slot->in_number, 0);
+	SET_CONTROL(&unit->request, 0, 0, 0, 0, memory_unit_recovery_step, unit, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, slot->in_number, 0);
 	slot->node->send_request(&unit->request);
 }
 
@@ -78,16 +78,16 @@ void __stdcall memory_unit_status_read(s_request *request, void *context)
 	s_unit *unit = (s_unit *)context;
 	long result = 0;
 	stop_timer(unit);
-	unit->flags &= ~UNIT_REQUEST_1_RUNS;
+	unit->flags &= ~k_unit_request_1_runs;
 	if (request->status < 0)
 		result = usb_nt_status(request->status);
 	if (unit->status.signature != STATUS_SIGNATURE)
 		result = STATUS_UNSUCCESSFUL;
 	if (unit->status.tag != unit->transfer.command.tag)
 		result = STATUS_UNSUCCESSFUL;
-	if (unit->status.status == COMMAND_OUT_OF_STEP)
+	if (unit->status.status == k_command_out_of_step)
 		result = STATUS_UNSUCCESSFUL;
-	if (unit->status.status == COMMAND_FAILED)
+	if (unit->status.status == k_command_failed)
 		result = STATUS_DATA_ERROR;
 	if (IS_ERROR(result))
 		memory_unit_begin_recovery(unit, result);
@@ -99,7 +99,7 @@ void __stdcall memory_unit_status_read(s_request *request, void *context)
 // @retail 0x40d1b1
 void __fastcall memory_unit_read_status(s_unit *unit)
 {
-	SET_TRANSFER(&unit->request, unit->in_endpoint, &unit->status, sizeof(unit->status), DIRECTION_IN, 0, memory_unit_status_read, unit);
+	SET_TRANSFER(&unit->request, unit->in_endpoint, &unit->status, sizeof(unit->status), k_direction_in, 0, memory_unit_status_read, unit);
 	start_timer(&unit->timer, (int64)unit->transfer.timeout_10ms * -MILLISECONDS(10), &unit->dpc);
 	unit->slot->node->send_request(&unit->request);
 }
@@ -110,20 +110,20 @@ void __fastcall memory_unit_read_status(s_unit *unit)
 void __stdcall memory_unit_piece_done(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
-	if (unit->flags & UNIT_ERROR_WAITS)
+	if (unit->flags & k_unit_error_waits)
 	{
 		// this is the other one; the status of the one that failed first counts
 		long status;
-		unit->flags &= ~UNIT_ERROR_WAITS;
+		unit->flags &= ~k_unit_error_waits;
 		if (request == &unit->request)
 			status = unit->second_request.status;
 		else
 			status = unit->request.status;
-		unit->flags &= ~(UNIT_REQUEST_1_RUNS | UNIT_REQUEST_2_RUNS);
+		unit->flags &= ~(k_unit_request_1_runs | k_unit_request_2_runs);
 		memory_unit_begin_recovery(unit, usb_nt_status(status));
 		return;
 	}
-	if (request->status >= 0 && !(unit->flags & UNIT_GONE))
+	if (request->status >= 0 && !(unit->flags & k_unit_gone))
 	{
 		if (unit->moved < unit->transfer.length)
 			memory_unit_transfer_next_piece(request, unit);
@@ -131,37 +131,37 @@ void __stdcall memory_unit_piece_done(s_request *request, void *context)
 		{
 			if (request == &unit->request)
 			{
-				unit->flags &= ~UNIT_REQUEST_1_RUNS;
-				if (unit->flags & UNIT_REQUEST_2_RUNS)
+				unit->flags &= ~k_unit_request_1_runs;
+				if (unit->flags & k_unit_request_2_runs)
 					return;
 			}
 			else
 			{
-				unit->flags &= ~UNIT_REQUEST_2_RUNS;
-				if (unit->flags & UNIT_REQUEST_1_RUNS)
+				unit->flags &= ~k_unit_request_2_runs;
+				if (unit->flags & k_unit_request_1_runs)
 					return;
 			}
-			unit->flags |= UNIT_REQUEST_1_RUNS;
+			unit->flags |= k_unit_request_1_runs;
 			memory_unit_read_status(unit);
 		}
 		return;
 	}
 	if (request == &unit->request)
 	{
-		unit->flags &= ~UNIT_REQUEST_1_RUNS;
-		if (unit->flags & UNIT_REQUEST_2_RUNS)
+		unit->flags &= ~k_unit_request_1_runs;
+		if (unit->flags & k_unit_request_2_runs)
 		{
-			unit->flags |= UNIT_ERROR_WAITS;
+			unit->flags |= k_unit_error_waits;
 			unit->slot->node->cancel_request((s_request *)&unit->second_request);
 			return;
 		}
 	}
 	else
 	{
-		unit->flags &= ~UNIT_REQUEST_2_RUNS;
-		if (unit->flags & UNIT_REQUEST_1_RUNS)
+		unit->flags &= ~k_unit_request_2_runs;
+		if (unit->flags & k_unit_request_1_runs)
 		{
-			unit->flags |= UNIT_ERROR_WAITS;
+			unit->flags |= k_unit_error_waits;
 			unit->slot->node->cancel_request(&unit->request);
 			return;
 		}
@@ -169,25 +169,25 @@ void __stdcall memory_unit_piece_done(s_request *request, void *context)
 	memory_unit_begin_recovery(unit, usb_nt_status(request->status));
 }
 
-// Sends or receives the next piece, at most PIECE_SIZE bytes. With UNIT_SHARED_ENDS the bytes outside of the caller's buffer come from the
+// Sends or receives the next piece, at most k_piece_size bytes. With k_unit_shared_ends the bytes outside of the caller's buffer come from the
 // shared block or go there. (The borders lie between pieces: no piece is part this and part that.)
 // @retail 0x40d337
 void __fastcall memory_unit_transfer_next_piece(s_request *request, s_unit *unit)
 {
 	void *endpoint;
 	byte direction;
-	if ((unit->transfer.direction & UNIT_DIRECTION_MASK) == UNIT_DIRECTION_IN)
+	if ((unit->transfer.direction & k_unit_direction_mask) == k_unit_direction_in)
 	{
 		endpoint = unit->in_endpoint;
-		direction = DIRECTION_IN;
+		direction = k_direction_in;
 	}
 	else
 	{
 		endpoint = unit->out_endpoint;
-		direction = DIRECTION_OUT;
+		direction = k_direction_out;
 	}
 	byte *buffer;
-	if (unit->transfer.direction & UNIT_SHARED_ENDS)
+	if (unit->transfer.direction & k_unit_shared_ends)
 	{
 		if (unit->moved < unit->transfer.skip_head)
 			buffer = g_unit_globals.block + unit->moved;
@@ -199,8 +199,8 @@ void __fastcall memory_unit_transfer_next_piece(s_request *request, s_unit *unit
 	else
 		buffer = unit->transfer.buffer + unit->moved;
 	dword length = unit->transfer.length - unit->moved;
-	if (length > PIECE_SIZE)
-		length = PIECE_SIZE;
+	if (length > k_piece_size)
+		length = k_piece_size;
 	unit->moved += length;
 	SET_TRANSFER(request, endpoint, buffer, length, direction, 0, memory_unit_piece_done, unit);
 	start_timer(&unit->timer, -PIECE_TIME, &unit->dpc);
@@ -213,7 +213,7 @@ void __fastcall memory_unit_transfer_next_piece(s_request *request, s_unit *unit
 void __stdcall memory_unit_command_sent(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
-	if (request->status >= 0 && !(unit->flags & UNIT_GONE))
+	if (request->status >= 0 && !(unit->flags & k_unit_gone))
 	{
 		if (unit->transfer.buffer != 0)
 		{
@@ -221,7 +221,7 @@ void __stdcall memory_unit_command_sent(s_request *request, void *context)
 			memory_unit_transfer_next_piece(&unit->request, unit);
 			if (unit->moved < unit->transfer.length)
 			{
-				unit->flags |= UNIT_REQUEST_2_RUNS;
+				unit->flags |= k_unit_request_2_runs;
 				memory_unit_transfer_next_piece((s_request *)&unit->second_request, unit);
 			}
 		}
@@ -230,7 +230,7 @@ void __stdcall memory_unit_command_sent(s_request *request, void *context)
 	}
 	else
 	{
-		unit->flags &= ~UNIT_REQUEST_1_RUNS;
+		unit->flags &= ~k_unit_request_1_runs;
 		memory_unit_begin_recovery(unit, usb_nt_status(request->status));
 	}
 }
@@ -241,16 +241,16 @@ void __stdcall memory_unit_command_sent(s_request *request, void *context)
 void __fastcall memory_unit_send_command(s_unit *unit)
 {
 	s_command *command = &unit->transfer.command;
-	command->signature = COMMAND_SIGNATURE;
+	command->signature = k_command_signature;
 	command->tag = (dword)unit->irp;
 	command->length = unit->transfer.length;
 	command->flags = unit->transfer.direction << 7;       // bit 0, the data goes to the console, becomes bit 7
 	command->lun = 0;
-	command->size = SCSI_COMMAND_SIZE;
-	unit->flags |= UNIT_TIMER_RUNS;
+	command->size = k_scsi_command_size;
+	unit->flags |= k_unit_timer_runs;
 	start_timer(&unit->timer, -COMMAND_TIME, &unit->dpc);
-	unit->flags |= UNIT_REQUEST_1_RUNS;
-	SET_TRANSFER(&unit->request, unit->out_endpoint, command, sizeof(*command), DIRECTION_OUT, 0, memory_unit_command_sent, unit);
+	unit->flags |= k_unit_request_1_runs;
+	SET_TRANSFER(&unit->request, unit->out_endpoint, command, sizeof(*command), k_direction_out, 0, memory_unit_command_sent, unit);
 	unit->slot->node->send_request(&unit->request);
 }
 
@@ -262,36 +262,36 @@ void __stdcall memory_unit_recovery_step(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	s_unit_slot *slot = unit->slot;
-	dword step = unit->flags & UNIT_RECOVERY;
-	unit->flags &= ~UNIT_REQUEST_1_RUNS;
+	dword step = unit->flags & k_unit_recovery;
+	unit->flags &= ~k_unit_request_1_runs;
 	stop_timer(unit);
-	if (unit->flags & UNIT_GONE)
+	if (unit->flags & k_unit_gone)
 	{
 		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
 	if (request->status < 0)
 	{
-		unit->flags &= ~UNIT_RECOVERY;
+		unit->flags &= ~k_unit_recovery;
 		slot->node->reset_device();
 		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
 	switch (step)
 	{
-	case UNIT_CLEARS_IN:
-		unit->flags = unit->flags & ~UNIT_CLEARS_IN | UNIT_CLEARS_OUT;
-		SET_STATE(&unit->request, unit->out_endpoint, ENDPOINT_STATE_DATA0);
+	case k_unit_clears_in:
+		unit->flags = unit->flags & ~k_unit_clears_in | k_unit_clears_out;
+		SET_STATE(&unit->request, unit->out_endpoint, k_endpoint_state_data0);
 		slot->node->send_request(&unit->request);
-		SET_CONTROL(&unit->request, 0, 0, 0, 0, memory_unit_recovery_step, unit, SETUP_ENDPOINT, CLEAR_FEATURE, FEATURE_ENDPOINT_HALT, slot->out_number, 0);
+		SET_CONTROL(&unit->request, 0, 0, 0, 0, memory_unit_recovery_step, unit, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, slot->out_number, 0);
 		break;
-	case UNIT_CLEARS_OUT:
-		unit->flags = unit->flags & ~UNIT_CLEARS_OUT | UNIT_RESETS;
-		SET_CONTROL(&unit->request, 0, 0, DIRECTION_OUT, 0, memory_unit_recovery_step, unit,
-			SETUP_CLASS | SETUP_INTERFACE, MASS_STORAGE_RESET, 0, slot->interface_number, 0);
+	case k_unit_clears_out:
+		unit->flags = unit->flags & ~k_unit_clears_out | k_unit_resets;
+		SET_CONTROL(&unit->request, 0, 0, k_direction_out, 0, memory_unit_recovery_step, unit,
+			k_setup_class | k_setup_interface, k_mass_storage_reset, 0, slot->interface_number, 0);
 		break;
-	case UNIT_RESETS:
-		unit->flags &= ~UNIT_RESETS;
+	case k_unit_resets:
+		unit->flags &= ~k_unit_resets;
 		if (unit->transfer.retries-- != 0)
 			memory_unit_send_command(unit);
 		else
@@ -300,8 +300,8 @@ void __stdcall memory_unit_recovery_step(s_request *request, void *context)
 	default:
 		return;
 	}
-	unit->flags |= UNIT_TIMER_RUNS | UNIT_REQUEST_1_RUNS;
+	unit->flags |= k_unit_timer_runs | k_unit_request_1_runs;
 	start_timer(&unit->timer, -RECOVERY_TIME, &unit->dpc);
-	unit->flags |= UNIT_REQUEST_1_RUNS;
+	unit->flags |= k_unit_request_1_runs;
 	slot->node->send_request(&unit->request);
 }

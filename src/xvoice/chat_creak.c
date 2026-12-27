@@ -68,12 +68,12 @@ static void creak_compare_spectrum(float *cepstrum, float *distance, const float
 // @retail 0x348e50
 short creak_detector_create(s_creak_detector **out)
 {
-	s_creak_detector *state = chat_codec_allocate(sizeof(s_creak_detector), CHAT_MEMORY_CREAK);
+	s_creak_detector *state = chat_codec_allocate(sizeof(s_creak_detector), k_chat_memory_creak);
 
 	*out = state;
 	if (state == 0)
 		return 1;
-	state->cepstrum = chat_codec_allocate(13 * sizeof(float), CHAT_MEMORY_CREAK_CEPSTRUM);
+	state->cepstrum = chat_codec_allocate(13 * sizeof(float), k_chat_memory_creak_cepstrum);
 	if (state->cepstrum == 0)
 		return 1;
 	state->pitch = 1000.0f;
@@ -90,8 +90,8 @@ short creak_detector_free(s_creak_detector **out)
 
 	if (state != 0)
 	{
-		chat_codec_free(state->cepstrum, CHAT_MEMORY_CREAK_CEPSTRUM);
-		chat_codec_free(state, CHAT_MEMORY_CREAK);
+		chat_codec_free(state->cepstrum, k_chat_memory_creak_cepstrum);
+		chat_codec_free(state, k_chat_memory_creak);
 	}
 	return 0;
 }

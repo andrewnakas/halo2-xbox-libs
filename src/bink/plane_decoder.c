@@ -4,16 +4,16 @@
 #include "lists.c"
 
 // The types of a block. The numbers in the lists are these.
-#define BLOCK_SAME              0          // as in the last picture
-#define BLOCK_DOUBLED           1          // 16x16 pixels: an enlarged block of one of the types 3, 5, 6, 8, 9
-#define BLOCK_MOVED             2          // from another place of the last picture
-#define BLOCK_RUNS              3          // runs of colors, along one of 16 orders
-#define BLOCK_MOVED_CHANGED     4          // moved, and differences added to a few pixels
-#define BLOCK_TRANSFORMED       5          // cosine transform
-#define BLOCK_ONE_COLOR         6
-#define BLOCK_MOVED_TRANSFORMED 7          // moved, and a transformed difference added
-#define BLOCK_TWO_COLORS        8          // a pattern of two colors
-#define BLOCK_RAW               9          // 64 colors
+#define k_block_same              0          // as in the last picture
+#define k_block_doubled           1          // 16x16 pixels: an enlarged block of one of the types 3, 5, 6, 8, 9
+#define k_block_moved             2          // from another place of the last picture
+#define k_block_runs              3          // runs of colors, along one of 16 orders
+#define k_block_moved_changed     4          // moved, and differences added to a few pixels
+#define k_block_transformed       5          // cosine transform
+#define k_block_one_color         6
+#define k_block_moved_transformed 7          // moved, and a transformed difference added
+#define k_block_two_colors        8          // a pattern of two colors
+#define k_block_raw               9          // 64 colors
 
 // how many bits a number up to x takes; as in the original the table is never used, x is always larger
 extern const u8 g_bit_counts[129];
@@ -325,7 +325,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	BITS_START(stream, data);
 	unchanged = 0;
 	read_color_row = list_read_signed_colors;
-	if (!(flags & MOVIE_OLD))
+	if (!(flags & k_movie_old))
 		read_color_row = list_read_colors;
 	start_list(&types, width, 1, 4, 0, lists[0]);
 	start_list(&sub_types, width / 2, 1, 4, 0, lists[1]);
@@ -358,19 +358,19 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 		{
 			switch (*types.read++)
 			{
-			case BLOCK_SAME:
+			case k_block_same:
 				moved = from;
 				copy_block(to, moved, pitch);
 				if (mask[x >> 1] == 0)
 					unchanged++;
 				break;
-			case BLOCK_DOUBLED:
+			case k_block_doubled:
 				// its two rows of blocks are written with the first one; the second one only passes over them
 				if (!(y & 8))
 				{
 					switch (*sub_types.read++)
 					{
-					case BLOCK_RUNS:
+					case k_block_runs:
 					{
 						u8 *line, *line_2;
 						const u16 *in;
@@ -409,14 +409,14 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 						BITS_STORE(&stream);
 						break;
 					}
-					case BLOCK_TRANSFORMED:
+					case k_block_transformed:
 						block[0] = *(s16 *)first_values.read;
 						first_values.read += 2;
 						block_read_coefficients(block, &stream);
 						BITS_GET_FROM(stream, value, u32, 4, 15);
 						block_transform_doubled(to, pitch, block, value);
 						break;
-					case BLOCK_ONE_COLOR:
+					case k_block_one_color:
 					{
 						u8 *line, *line_2;
 
@@ -432,7 +432,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 						}
 						break;
 					}
-					case BLOCK_TWO_COLORS:
+					case k_block_two_colors:
 					{
 						u32 first, second, bits;
 						u8 *line, *line_2;
@@ -465,7 +465,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 						}
 						break;
 					}
-					case BLOCK_RAW:
+					case k_block_raw:
 					{
 						u8 *line = to;
 						u8 *line_2 = to + pitch;
@@ -529,12 +529,12 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				x += step;
 				mask[x >> 1] = 1;
 				break;
-			case BLOCK_MOVED:
+			case k_block_moved:
 				mask[x >> 1] = 1;
 				moved = MOVED(from);
 				copy_block(to, moved, pitch);
 				break;
-			case BLOCK_RUNS:
+			case k_block_runs:
 			{
 				const u8 *order;
 				BITS_LOCALS;
@@ -548,14 +548,14 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				BITS_STORE(&stream);
 				break;
 			}
-			case BLOCK_MOVED_CHANGED:
+			case k_block_moved_changed:
 				mask[x >> 1] = 1;
 				moved = MOVED(from);
 				GET_PIXELS(moved, pitch);
 				BITS_GET_FROM(stream, value, u32, 7, 127);
 				block_add_differences(to, pitch, &stream, value, pixels);
 				break;
-			case BLOCK_TRANSFORMED:
+			case k_block_transformed:
 				mask[x >> 1] = 1;
 				block[0] = *(s16 *)first_values.read;
 				first_values.read += 2;
@@ -563,7 +563,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				BITS_GET_FROM(stream, value, u32, 4, 15);
 				block_transform(to, pitch, block, value);
 				break;
-			case BLOCK_ONE_COLOR:
+			case k_block_one_color:
 			{
 				u8 *line, *line_2;
 
@@ -589,7 +589,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				FILL_8(line_2, value);
 				break;
 			}
-			case BLOCK_MOVED_TRANSFORMED:
+			case k_block_moved_transformed:
 				mask[x >> 1] = 1;
 				moved = MOVED(from);
 				GET_PIXELS(moved, pitch);
@@ -599,7 +599,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				BITS_GET_FROM(stream, value, u32, 4, 15);
 				block_transform_add(to, pitch, block, value, pixels);
 				break;
-			case BLOCK_TWO_COLORS:
+			case k_block_two_colors:
 			{
 				u32 first, second, bits;
 				u8 *line, *line_2;
@@ -617,7 +617,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				}
 				break;
 			}
-			case BLOCK_RAW:
+			case k_block_raw:
 				mask[x >> 1] = 1;
 				PUT_BLOCK(to, colors.read, pitch);
 				colors.read += 64;

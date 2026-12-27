@@ -8,9 +8,9 @@ extern "C" int __cdecl _ismbcspace(unsigned int);
 // the value of a digit, -1 for any other character
 #define DIGIT(c) ((c) >= '0' && (c) <= '9' ? (c) - '0' : -1)
 
-enum { RANDOM_FACTOR = 214013, RANDOM_STEP = 2531011 };
+enum { k_random_factor = 214013, k_random_step = 2531011 };
 const __int64 k_start_of_1970 = 116444736000000000;    // in 100 ns since 1601
-enum { TIME_UNITS_PER_SECOND = 10000000 };
+enum { k_time_units_per_second = 10000000 };
 
 // The number at the start of a text, after spaces and a sign. 0 if there is none; a number that is too large is not noticed.
 // @retail 0x3216e3
@@ -77,7 +77,7 @@ extern "C" void __cdecl srand(unsigned int seed)
 extern "C" int __cdecl rand()
 {
 	s_thread_data *thread = _getptd();
-	return ((thread->random_seed = thread->random_seed * RANDOM_FACTOR + RANDOM_STEP) >> 16) & 0x7fff;
+	return ((thread->random_seed = thread->random_seed * k_random_factor + k_random_step) >> 16) & 0x7fff;
 }
 
 // The seconds since the start of 1970, universal time; also stored in *result unless that is 0.
@@ -86,7 +86,7 @@ extern "C" time_t __cdecl time(time_t *result)
 {
 	unsigned __int64 now;
 	GetSystemTimeAsFileTime(&now);
-	time_t seconds = (time_t)((now - k_start_of_1970) / TIME_UNITS_PER_SECOND);
+	time_t seconds = (time_t)((now - k_start_of_1970) / k_time_units_per_second);
 	if (result)
 		*result = seconds;
 	return seconds;

@@ -20,6 +20,7 @@
 #pragma once
 #include <xboxkrnl/xboxkrnl.h>
 #include "xl.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -38,75 +39,80 @@ extern "C"
 #define E_OUTOFMEMORY ((HRESULT)0x8007000e)
 #endif
 
-#define PORT_COUNT 4                 // controllers, each with a headset
-#define NOT_USED (-1)                // no port, no index
-#define MILLISECOND 10000            // in the kernel's unit of time, 100 ns
-#define FRAME_TIME 20                // ms; everything here works in steps of that length
+#define k_port_count 4                 // controllers, each with a headset
+#define k_not_used (-1)                // no port, no index
+#define k_millisecond 10000            // in the kernel's unit of time, 100 ns
+#define k_frame_time 20                // ms; everything here works in steps of that length
 
 // the modes a local talker can be in; mode 3 does not exist
-#define MODE_INACTIVE 0
-#define MODE_LOOPBACK 1
-#define MODE_CHAT 2
-#define MODE_MAIL 4
-#define MODE_COUNT 5
+#define k_mode_inactive 0
+#define k_mode_loopback 1
+#define k_mode_chat 2
+#define k_mode_mail 4
+#define k_mode_count 5
 
 // sizes in bytes. A headset takes and gives 16000 samples of 16 bits a second, a stream of a remote talker is played with 8000.
-#define HEADSET_PACKET_SAMPLES 320
-#define HEADSET_PACKET_SIZE 0x280    // 20 ms
-#define HEADSET_PACKET_COUNT 2
-#define HEADSET_BUFFER_SIZE 0x500    // both packets
-#define EFFECT_PACKET_SIZE 0x500     // what the sound processor writes in 20 ms: 32 bits for a sample
-#define STREAM_PACKET_SIZE 0x140     // 20 ms
-#define STREAM_PACKET_COUNT 2
-#define CHAT_HEADER_SIZE 2           // four bits for the spurt, twelve for the packet
-#define CHAT_CODE_SIZE 8             // a frame of the codec
-#define CHAT_PACKET_SIZE 10
-#define PACKET_NUMBER_MASK 0xfff
-#define MAIL_FRAMES 3                // the mail codec decodes 60 ms at once
-#define MAIL_RING_SIZE 4             // packets of the headset that wait to be encoded for a mail
-#define CODEC_STACK_SIZE 0x6000
+#define k_headset_packet_samples 320
+#define k_headset_packet_size 0x280    // 20 ms
+#define k_headset_packet_count 2
+#define k_headset_buffer_size 0x500    // both packets
+#define k_effect_packet_size 0x500     // what the sound processor writes in 20 ms: 32 bits for a sample
+#define k_stream_packet_size 0x140     // 20 ms
+#define k_stream_packet_count 2
+#define k_chat_header_size 2           // four bits for the spurt, twelve for the packet
+#define k_chat_code_size 8             // a frame of the codec
+#define k_chat_packet_size 10
+#define k_packet_number_mask 0xfff
+#define k_mail_frames 3                // the mail codec decodes 60 ms at once
+#define k_mail_ring_size 4             // packets of the headset that wait to be encoded for a mail
+#define k_codec_stack_size 0x6000
 
-#define TAG_BUFFERS 0x21             // tags of the heap: sound data
-#define TAG_LOCAL_LIST 0x22          // lists of local talkers
-#define TAG_REMOTE_LIST 0x23         // lists of remote talkers
+#define k_tag_buffers 0x21             // tags of the heap: sound data
+#define k_tag_local_list 0x22          // lists of local talkers
+#define k_tag_remote_list 0x23         // lists of remote talkers
 
 #define WAVE_FORMAT_PCM 1
 #define WAVE_FORMAT_WMAVOICE9 10
-#define SPEAKER_FRONT_CENTER 4
-#define MIXBIN_FRONT_CENTER 2
-#define VOLUME_SILENT (-10000)       // hundredths of a decibel
-#define PRIORITY_MUTE (-1)
+#define k_speaker_front_center 4
+#define _mixbin_front_center 2
+#define k_volume_silent (-10000)       // hundredths of a decibel
+#define k_priority_mute (-1)
 
-#define STREAM_TAKES_PACKETS 1       // get_status of a media object
-#define STREAM_PLAYING 0x10000
-#define FLUSH_LATER 1                // flush_at: at the given time
-#define VOICE_PACKETS_AT_ONCE 0x40000000 // the stream reports packets as soon as they are done
+#define k_stream_takes_packets 1       // get_status of a media object
+#define k_stream_playing 0x10000
+#define k_flush_later 1                // flush_at: at the given time
+#define k_voice_packets_at_once 0x40000000 // the stream reports packets as soon as they are done
 
-#define SPEAKERS 4                   // in place of a port: the loudspeakers instead of a headphone
-#define MAX_SPEAKER_BINS 4
-#define USUAL_STREAMS 16             // remote talkers heard at once until the title sets another number
-#define MAX_VOICE_TIME 340           // ms of voice after which a player's own headphone is quietest
+#define k_speakers 4                   // in place of a port: the loudspeakers instead of a headphone
+#define k_max_speaker_bins 4
+#define k_usual_streams 16             // remote talkers heard at once until the title sets another number
+#define k_max_voice_time 340           // ms of voice after which a player's own headphone is quietest
 
 // The output of an effect goes to a mix bin; MIXBIN_AT gives its number. The mix bins lie behind the first 0x1400 bytes of the
 // sound processor's memory, each has 32 samples.
 #define MIXBIN_AT(offset) (((offset) - 0x1400) >> 5)
-#define EFFECT_GAIN 0x20             // offset of the loudness in the data of the headphone's effect
-#define EFFECT_ONE 8388607.0f        // 1 as a number of 24 bits
+#define k_effect_gain 0x20             // offset of the loudness in the data of the headphone's effect
+#define k_effect_one 8388607.0f        // 1 as a number of 24 bits
 
 // the parameter of the callback for a changed headset
-#define HEADSET_INSERTED 0
-#define HEADSET_REMOVED 1
+#define k_headset_inserted 0
+#define k_headset_removed 1
 
 #pragma pack(push, 4)
 struct _XUID { ULONGLONG id; DWORD flags; };
+CHECK_SIZE(_XUID, 0xc);
 #pragma pack(pop)
 
 // How a voice is changed, each from 0 to 1; a negative number leaves it as it is.
 struct _XHV_VOICE_MASK { float values[4]; };   // width of the spectrum, pitch, share of whispering, robot (always the same pitch)
+CHECK_SIZE(_XHV_VOICE_MASK, 0x10);
 struct _XHV_LOCAL_TALKER_STATUS { BOOL removed; BOOL talking; };
+CHECK_SIZE(_XHV_LOCAL_TALKER_STATUS, 0x8);
 
 struct s_mixbin_volume { DWORD mixbin; LONG volume; };   // hundredths of a decibel, 0 loudest
+CHECK_SIZE(s_mixbin_volume, 0x8);
 struct _DSMIXBINS { DWORD count; s_mixbin_volume *pairs; };
+CHECK_SIZE(_DSMIXBINS, 0x8);
 
 struct s_effect_state           // the parameter block of one effect in the sound processor's image
 {
@@ -117,6 +123,7 @@ struct s_effect_state           // the parameter block of one effect in the soun
 	byte unknown_20[0x14];
 	DWORD position;              // 0x34
 };
+CHECK_SIZE(s_effect_state, 0x38);
 
 struct _DSEFFECTMAP             // 0x20 bytes
 {
@@ -129,8 +136,10 @@ struct _DSEFFECTMAP             // 0x20 bytes
 	void *buffer;                // 0x18
 	DWORD buffer_size;           // 0x1c
 };
+CHECK_SIZE(_DSEFFECTMAP, 0x20);
 
 struct s_effect_image { DWORD count; DWORD size; _DSEFFECTMAP maps[1]; };
+CHECK_SIZE(s_effect_image, 0x28);
 
 struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 {
@@ -144,6 +153,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	BOOL custom_detection;       // 0x1c
 	BOOL headphone;              // 0x20
 };
+CHECK_SIZE(_XHV_RUNTIME_PARAMS, 0x24);
 
 #pragma pack(push, 1)
 struct s_wave_format            // 0x12 bytes
@@ -154,6 +164,7 @@ struct s_wave_format            // 0x12 bytes
 	word block_align, bits_per_sample;
 	word extra_size;
 };
+CHECK_SIZE(s_wave_format, 0x12);
 #pragma pack(pop)
 
 struct s_media_packet            // 0x18 bytes
@@ -165,6 +176,7 @@ struct s_media_packet            // 0x18 bytes
 	void *context;               // 0x10
 	void *time;
 };
+CHECK_SIZE(s_media_packet, 0x18);
 
 struct c_media_object
 {
@@ -174,6 +186,7 @@ struct c_media_object
 	virtual HRESULT __stdcall get_status(DWORD *) = 0;
 	virtual HRESULT __stdcall add_packet(const s_media_packet *in, const s_media_packet *out) = 0;
 };
+CHECK_SIZE(c_media_object, 0x4);
 
 struct ITitleXHV                // what the title implements
 {
@@ -184,6 +197,7 @@ struct ITitleXHV                // what the title implements
 	virtual HRESULT __stdcall mail_recorded(DWORD port, DWORD duration, DWORD size) = 0;
 	virtual HRESULT __stdcall mail_stopped(DWORD port) = 0;
 };
+CHECK_SIZE(ITitleXHV, 0x4);
 
 struct s_device;                 // the sound device
 
@@ -196,6 +210,7 @@ struct s_stream_description     // 0x18 bytes
 	void *context;
 	const _DSMIXBINS *mixbins;
 };
+CHECK_SIZE(s_stream_description, 0x18);
 
 // sound library
 HRESULT __stdcall sound_create_device(const void *device, s_device **out, void *);
@@ -230,7 +245,9 @@ struct s_chat_codec_io       // 0x18 bytes
 	word write_byte;             // where the encoder writes, and where the data for the decoder ends
 	DWORD write_bit;             // 0 to 7
 };
+CHECK_SIZE(s_chat_codec_io, 0x18);
 struct s_voice_effect_block { DWORD values[21]; };    // 0x54 bytes
+CHECK_SIZE(s_voice_effect_block, 0x54);
 
 struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav_lib.h
 {
@@ -256,6 +273,7 @@ struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav
 	DWORD flags;                 // 0x34
 	DWORD mode_tree[2];          // 0x38
 };
+CHECK_SIZE(s_wma_format, 0x40);
 
 #pragma pack(push, 1)
 struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail: the public extensible format and values of the codec
@@ -276,6 +294,7 @@ struct s_mail_wave_header       // 0x40 bytes, the "fmt " chunk of a voice mail:
 	DWORD mode_tree[2];          // 0x28
 	DWORD field_30, field_34, field_38, field_3c; // always 0
 };
+CHECK_SIZE(s_mail_wave_header, 0x40);
 #pragma pack(pop)
 
 struct s_wma_encoder;
@@ -376,22 +395,22 @@ void __stdcall codec_stack_free();
 	static void operator delete[](void *p) { voice_engine_free(p, tag); }
 
 // how far recording (c_local_talker) or playing (c_remote_talker) a voice mail is
-enum
+enum e_mail
 {
-	MAIL_OFF,                    // the talker is not in the mail mode
-	MAIL_RECORDING,
-	MAIL_PLAYING,
-	MAIL_ENDING,                 // the work of this mail must still be finished
-	MAIL_IDLE
+	_mail_off,                    // the talker is not in the mail mode
+	_mail_recording,
+	_mail_playing,
+	_mail_ending,                 // the work of this mail must still be finished
+	_mail_idle
 };
 
 // what happened to a headset since apply_device_changes looked
-enum
+enum e_change
 {
-	CHANGE_NONE,
-	CHANGE_REMOVED,
-	CHANGE_INSERTED,
-	CHANGE_EXCHANGED             // removed, and one inserted again
+	_change_none,
+	_change_removed,
+	_change_inserted,
+	_change_exchanged             // removed, and one inserted again
 };
 
 class c_mode;
@@ -409,6 +428,7 @@ struct s_encoder_input      // 0x68 bytes
 	DWORD silence_time;          // 0x10
 	s_voice_effect_block voice_effect; // 0x14  how the encoder changes the voice, all 0 = not at all
 };
+CHECK_SIZE(s_encoder_input, 0x68);
 
 class c_chat_encoder             // 0x70 bytes
 {
@@ -428,6 +448,7 @@ public:
 	s_encoder_input input;       // 0x4
 	DWORD threshold;             // 0x6c  a packet with a larger sample is voice
 };
+CHECK_SIZE(c_chat_encoder, 0x70);
 
 class c_mail_encoder          // 0x184 bytes
 {
@@ -446,6 +467,7 @@ public:
 	s_wma_format format;         // 0x4
 	short samples[0xa0];         // 0x44
 };
+CHECK_SIZE(c_mail_encoder, 0x184);
 
 class c_chat_decoder             // 4 bytes
 {
@@ -459,6 +481,7 @@ public:
 
 	s_chat_codec *codec;
 };
+CHECK_SIZE(c_chat_decoder, 0x4);
 
 class c_mail_decoder          // 0x58 bytes
 {
@@ -480,6 +503,7 @@ public:
 	DWORD chunk;                 // 0x50  bytes given to the codec at once
 	DWORD is_ending;             // all data was read; the codec gives what it still holds
 };
+CHECK_SIZE(c_mail_decoder, 0x58);
 
 class c_microphone_input          // 0x94 bytes
 {
@@ -489,7 +513,7 @@ public:
 	{
 	public:
 		c_packet_buffer() : data(0), time(0), size(0) {}
-		~c_packet_buffer() { voice_engine_free(data, TAG_BUFFERS); }
+		~c_packet_buffer() { voice_engine_free(data, k_tag_buffers); }
 		HRESULT allocate(DWORD bytes);
 		byte *data;
 		DWORD time;              // number of the frame
@@ -519,7 +543,7 @@ public:
 private:
 	BOOL take_packet();
 public:
-	c_packet_buffer input[HEADSET_PACKET_COUNT]; // 0x0
+	c_packet_buffer input[k_headset_packet_count]; // 0x0
 	DWORD input_index;           // 0x18
 	DWORD output_index;          // 0x1c
 	c_chat_encoder *encoder;     // 0x20
@@ -529,12 +553,13 @@ public:
 	BOOL talking;                // 0x40
 	BOOL custom_detection;       // 0x44
 	c_mail_encoder *mail_encoder; // 0x48
-	c_packet_buffer mail_input[MAIL_RING_SIZE]; // 0x4c
+	c_packet_buffer mail_input[k_mail_ring_size]; // 0x4c
 	c_packet_buffer mail_output; // 0x7c
 	DWORD mail_input_index;      // 0x88
 	DWORD mail_output_index;     // 0x8c
 	BOOL restarts_codec;         // 0x90  always 1, so each mail begins with a new codec
 };
+CHECK_SIZE(c_microphone_input, 0x94);
 
 class c_local_talker              // 0x7c bytes
 {
@@ -583,7 +608,7 @@ private:
 	void microphone_packet_done(void *);
 	void headphone_packet_done(void *);
 public:
-	DWORD port;                  // 0x0  NOT_USED or 0 to 3
+	DWORD port;                  // 0x0  k_not_used or 0 to 3
 	c_media_object *microphone;  // 0x4
 	c_media_object *headphone;   // 0x8
 	DWORD unknown_0c;
@@ -609,6 +634,7 @@ public:
 	DWORD mail_max_time;         // 0x74  ms
 	DWORD mail_time;             // 0x78  ms
 };
+CHECK_SIZE(c_local_talker, 0x7c);
 
 struct s_queue_settings              // 0x28 bytes
 {
@@ -622,6 +648,7 @@ struct s_queue_settings              // 0x28 bytes
 	DWORD max_out_of_range;      // after so many packets with a wrong number the queue starts anew; 0 = 10
 	DWORD unknown_24;
 };
+CHECK_SIZE(s_queue_settings, 0x28);
 
 struct s_queued_packet             // 0x18 bytes
 {
@@ -633,6 +660,7 @@ struct s_queued_packet             // 0x18 bytes
 	s_queued_packet *previous;   // 0xc
 	s_queued_packet *next;       // 0x10
 };
+CHECK_SIZE(s_queued_packet, 0x18);
 
 struct s_last_packet            // a copy of the last packet played, to fill one gap
 {
@@ -642,6 +670,7 @@ struct s_last_packet            // a copy of the last packet played, to fill one
 	byte *data;
 	BOOL used;
 };
+CHECK_SIZE(s_last_packet, 0x8);
 
 class c_packet_queue             // 0xb0 bytes
 {
@@ -714,14 +743,15 @@ public:
 	DWORD max_out_of_range;      // 0xa8
 	DWORD unknown_ac;
 };
+CHECK_SIZE(c_packet_queue, 0xb0);
 
 class c_remote_talker             // 0x60 bytes
 {
 public:
 	XHV_HEAP(0x801c)
 	c_remote_talker() :
-		index(NOT_USED), decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), pairs(0),
-		has_received(0), talking(0), mail_decoder(0), mail_part(0), state(MAIL_IDLE)
+		index(k_not_used), decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), pairs(0),
+		has_received(0), talking(0), mail_decoder(0), mail_part(0), state(_mail_idle)
 	{
 		memset(&xuid, 0, sizeof(xuid));
 		memset(&mixbins, 0, sizeof(mixbins));
@@ -762,16 +792,17 @@ public:
 	byte *stream_buffer;         // 0x1c
 	byte *packet;                // 0x20
 	byte *samples;               // 0x24
-	DWORD priorities[PORT_COUNT + 1]; // 0x28  for each headphone and for the speakers
+	DWORD priorities[k_port_count + 1]; // 0x28  for each headphone and for the speakers
 	s_mixbin_volume *pairs;      // 0x3c
 	_DSMIXBINS mixbins;          // 0x40  the first four of `pairs` are the headphones, then the speakers
 	BOOL has_received;           // a packet was taken from the queue since `reset`; nothing reads it
 	volatile BOOL talking;       // 0x4c
-	DWORD index;                 // 0x50  NOT_USED, or the place in c_chat_mode::remotes or the port
+	DWORD index;                 // 0x50  k_not_used, or the place in c_chat_mode::remotes or the port
 	c_mail_decoder *mail_decoder; // 0x54
 	DWORD mail_part;             // which third of the decoded 60 ms of a mail is played next
 	DWORD state;                 // 0x5c  MAIL_...
 };
+CHECK_SIZE(c_remote_talker, 0x60);
 
 class c_mode                 // 0x10 bytes
 {
@@ -808,6 +839,7 @@ public:
 	c_local_talker **talkers;    // 0x8
 	DWORD talker_count;          // 0xc
 };
+CHECK_SIZE(c_mode, 0x10);
 
 class c_inactive_mode : public c_mode
 {
@@ -817,6 +849,7 @@ public:
 	virtual void process_frame();
 	virtual HRESULT check_enabled();
 };
+CHECK_SIZE(c_inactive_mode, 0x10);
 
 class c_loopback_mode : public c_mode      // 0x18 bytes
 {
@@ -836,6 +869,7 @@ public:
 	s_device *device;            // 0x10
 	c_remote_talker *remotes;    // 0x14  one for each port
 };
+CHECK_SIZE(c_loopback_mode, 0x18);
 
 class c_chat_mode : public c_mode     // 0x108 bytes
 {
@@ -883,8 +917,8 @@ private:
 	void move_samples();
 	static void __stdcall timer_expired(_KDPC *, void *, void *, void *);
 public:
-	enum { WORK_ENCODE = 1, WORK_DECODE = 2 };
-	struct s_work { DWORD type; void *talker; }; // WORK_ENCODE a c_local_talker, WORK_DECODE a c_remote_talker
+	enum { _work_encode = 1, _work_decode = 2 };
+	struct s_work { DWORD type; void *talker; }; // _work_encode a c_local_talker, _work_decode a c_remote_talker
 
 	c_remote_talker *remote_memory; // 0x10
 	DWORD remote_count;          // 0x14
@@ -898,6 +932,7 @@ public:
 	DWORD work_count;            // 0xfc
 	DWORD work_time;             // 0x100  ms the work may still take
 };
+CHECK_SIZE(c_chat_mode, 0x108);
 
 class c_mail_mode : public c_mode     // 0x9c bytes
 {
@@ -925,22 +960,23 @@ public:
 	void queue_frame(c_local_talker *);
 	void queue_stop(c_local_talker *);
 
-	enum
+	enum e_mail_work
 	{
-		MAIL_WORK_FRAME = 1,        // encode a frame
-		MAIL_WORK_STOPPED = 4,      // the title stopped the recording: finish the data
-		MAIL_WORK_PLAYED = 5,       // the last packet was played
-		MAIL_WORK_RECORDED = 6,     // the recording ended by itself: finish the data and tell the title
-		MAX_MAIL_WORK = 8
+		_mail_work_frame = 1,        // encode a frame
+		_mail_work_stopped = 4,      // the title stopped the recording: finish the data
+		_mail_work_played = 5,       // the last packet was played
+		_mail_work_recorded = 6,     // the recording ended by itself: finish the data and tell the title
+		k_max_mail_work = 8
 	};
-	struct s_work { DWORD type; void *value; }; // the c_local_talker, for MAIL_WORK_PLAYED the port
+	struct s_work { DWORD type; void *value; }; // the c_local_talker, for _mail_work_played the port
 
 	s_device *device;            // 0x10
 	c_remote_talker *remotes;    // 0x14  one for each port
-	s_work work[MAX_MAIL_WORK];  // 0x18
-	s_work done[MAX_MAIL_WORK];  // 0x58
+	s_work work[k_max_mail_work];  // 0x18
+	s_work done[k_max_mail_work];  // 0x58
 	DWORD work_count;            // 0x98
 };
+CHECK_SIZE(c_mail_mode, 0x9c);
 
 namespace XHVNamespace
 {
@@ -984,10 +1020,10 @@ protected:
 public:
 	ITitleXHV *title;            // 0x0
 	_XHV_RUNTIME_PARAMS params;  // 0x4
-	c_local_talker *talkers[PORT_COUNT]; // 0x28  by port
+	c_local_talker *talkers[k_port_count]; // 0x28  by port
 	c_local_talker *talker_memory; // 0x38
 	DWORD talker_count;          // 0x3c
-	c_mode *modes[MODE_COUNT];   // 0x40  by mode id
+	c_mode *modes[k_mode_count];   // 0x40  by mode id
 	DWORD microphones;           // 0x54  bits by port
 	DWORD headphones;            // 0x58
 	DWORD last_microphones;      // 0x5c  as the title knows them
@@ -997,6 +1033,7 @@ public:
 	DWORD unknown_70[2];
 	LONG references;             // 0x78
 };
+CHECK_SIZE(CXHVEngine, 0x80);
 }
 
 extern KTIMER g_voice_timer;

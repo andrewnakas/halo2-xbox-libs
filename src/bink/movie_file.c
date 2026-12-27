@@ -3,6 +3,7 @@
 // Who has the lock of `io` works with the file itself and may move the ring; taking bytes out of the ring needs no lock.
 // @flags /O2
 #include "bink_lib.h"
+#include "layout_checks.h"
 
 void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
@@ -40,6 +41,7 @@ typedef struct s_file              // the file system's own part of s_movie_io, 
 	volatile u32 rate;             // 0x7c: bytes per second of a slower drive that is imitated; 0 = none
 	volatile s32 wait;             // 0x80: milliseconds that it still has to wait for that; less than 0 = waited too long
 } s_file;
+CHECK_SIZE(s_file, 0x38);
 
 #define FILE(io) ((s_file *)(io)->system)
 
@@ -52,7 +54,7 @@ static u32 __stdcall movie_file_read_header(s_movie_io *io, s32 offset, void *da
 
 	if (io->lock != 0)
 		io->lock(io);
-	if (offset != WHERE_IT_IS && FILE(io)->position != offset)
+	if (offset != k_where_it_is && FILE(io)->position != offset)
 	{
 		SetFilePointer(FILE(io)->handle, FILE(io)->first + offset, 0, FILE_BEGIN);
 		FILE(io)->position = offset;
@@ -100,7 +102,7 @@ static u32 __stdcall movie_file_read_frame(s_movie_io *io, u32 frame, u32 offset
 	if (io->error)
 		return 0;
 	start = movie_get_time();
-	if (offset != WHERE_IT_IS && FILE(io)->read_position != offset)
+	if (offset != k_where_it_is && FILE(io)->read_position != offset)
 	{
 		locked = 1;
 		if (io->lock != 0)
@@ -285,13 +287,13 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 	return got;
 }
 
-// Opens the file of a movie by its name, or takes an open one (MOVIE_NAME_IS_HANDLE) and begins where that stands. Fills in
+// Opens the file of a movie by its name, or takes an open one (k_movie_name_is_handle) and begins where that stands. Fills in
 // the functions of `io`. Returns 0 if the file cannot be opened, else 1.
 // @retail 0x3e9190
 s32 __stdcall movie_file_open(s_movie_io *io, const char *name, u32 flags)
 {
 	memset(io, 0, sizeof(*io));
-	if (flags & MOVIE_NAME_IS_HANDLE)
+	if (flags & k_movie_name_is_handle)
 	{
 		FILE(io)->handle = (void *)name;
 		FILE(io)->is_foreign = 1;

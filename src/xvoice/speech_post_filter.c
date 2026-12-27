@@ -6,7 +6,7 @@ typedef int (*t_fft)(float *values, int bits);
 
 // 0xc1c bytes last from frame to frame: input and output of the prediction filter, the old residual, the new one (160 values),
 // and behind that: loudness, high-pass filter, what the formant filter adds to the next frames
-enum { OLD_RESIDUAL = 432, GAIN = 160, IN_1 = 161, IN_2 = 162, OUT_1 = 164, OUT_2 = 165, OVERLAP = 167 };
+enum { k_old_residual = 432, k_gain = 160, k_in_1 = 161, k_in_2 = 162, k_out_1 = 164, k_out_2 = 165, k_overlap = 167 };
 
 double fabs(double);
 double sqrt(double);
@@ -41,7 +41,7 @@ static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 	for (i = 0; i < 64; i++)
 		phase[128 - i] = phase[i];
 	result = forward(phase, 7);
-	if (result != WMAV_OK)
+	if (result != k_wmav_ok)
 		return result;
 	for (i = 1; i < 64; i++)
 	{
@@ -52,7 +52,7 @@ static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 	phase[0] = 0.0f;
 	phase[1] = 0.0f;
 	inverse(phase, 7);
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Gives the values the loudness of the input, by a gain that follows slowly.
@@ -139,7 +139,7 @@ void spectrum_multiply(float *spectrum, const float *response)
 	}
 }
 
-// How much a filter leans to low frequencies: the correlation of neighbours, divided by the energy. WMAV_FAIL and 0 without
+// How much a filter leans to low frequencies: the correlation of neighbours, divided by the energy. k_wmav_fail and 0 without
 // energy.
 // @retail 0x34c850
 static HRESULT filter_tilt(const float *filter, word order, float *tilt)
@@ -161,10 +161,10 @@ static HRESULT filter_tilt(const float *filter, word order, float *tilt)
 	if (energy == 0.0f)
 	{
 		*tilt = 0.0f;
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	*tilt = product / energy;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // From a spectrum to its impulse response, cut off behind some samples, without its tilt if wanted, with the energy one; then
@@ -183,7 +183,7 @@ static HRESULT response_finish(float *response, short count, int take_tilt_out, 
 	{
 		response[count - 1] = 0.0f;
 		result = filter_tilt(response, count, &tilt);
-		if (result != WMAV_OK)
+		if (result != k_wmav_ok)
 			return result;
 		tilt = (float)(tilt * -0.2);
 		work[0] = response[0];
@@ -205,7 +205,7 @@ static HRESULT response_finish(float *response, short count, int take_tilt_out, 
 	return forward(response, 7);
 }
 
-// The formant filter: spectrum of the prediction filter, its logarithm flattened, back with minimum phase. WMAV_FAIL if the
+// The formant filter: spectrum of the prediction filter, its logarithm flattened, back with minimum phase. k_wmav_fail if the
 // spectrum is flat.
 // @retail 0x34c9dc
 static HRESULT formant_filter_response(const float *filter, float *response, short count, word shape, int take_tilt_out, t_fft forward, t_fft inverse,
@@ -229,7 +229,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	for (i = order + 1; i < 130; i++)
 		spectrum[i] = 0.0f;
 	result = forward(spectrum, 7);
-	if (result != WMAV_OK)
+	if (result != k_wmav_ok)
 		return result;
 	__asm
 	{
@@ -276,7 +276,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	range = most - least;
 	power = range / power;
 	if (most == least)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	range = (float)(1.0 / range);
 	factor = power * 0.05f;
 	power = (float)((log(10.0) * 0.05) * power);
@@ -331,7 +331,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		jne next_exp
 	}
 	result = turn_phase(phase, forward, inverse);
-	if (result != WMAV_OK)
+	if (result != k_wmav_ok)
 		return result;
 	phases = phase;
 	amplitudes = spectrum;
@@ -360,8 +360,8 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 }
 
 // The post filter over 16 to 80 samples (160 in mode 0): raises the pitch (mode 2) and the formants (all but mode 0), keeps the
-// loudness and takes the lowest frequencies out. If it is not enabled it copies. WMAV_BAD_ARGUMENT for a count, mode or order
-// out of range; if a step fails, nothing is written, but the result is WMAV_OK.
+// loudness and takes the lowest frequencies out. If it is not enabled it copies. k_wmav_bad_argument for a count, mode or order
+// out of range; if a step fails, nothing is written, but the result is k_wmav_ok.
 // @retail 0x34ccbf
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
 	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left, int enabled)
@@ -383,19 +383,19 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	if (!enabled)
 	{
 		float_copy(input, out, count);
-		return WMAV_OK;
+		return k_wmav_ok;
 	}
 	if (count < 16 || count > 160 || (count > 80 && mode != 0) || mode < 0 || mode > 3 || order <= 1 || order > 16)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	if (count <= 80)
 		extra = MIN(count - 1, 127 - count);
 	else
 		extra = 0;
 	memset(work, 0, sizeof(work));
 	if (state == 0 || input == 0 || out == 0 || filter == 0)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	out_history = state + 16;
-	residual = out_history + OLD_RESIDUAL;
+	residual = out_history + k_old_residual;
 	if (prediction_filter(residual, input, filter, state, count, order))
 		goto done;
 	if (mode != 2)
@@ -433,10 +433,10 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	synthesis_filter(&work[size], mixed, filter, out_history, count, order, 1, 1);
 	for (i = 0; i < order; i++)
 		shaped[i] = filter[i];
-	if (filter_tilt(shaped, order, &tilt) != WMAV_OK)
+	if (filter_tilt(shaped, order, &tilt) != k_wmav_ok)
 		goto done;
 	tilt = (float)(tilt * -0.7);
-	overlap = residual + OVERLAP;
+	overlap = residual + k_overlap;
 	synthesis = &work[order];
 	shaped[0] = tilt + filter[0];
 	for (i = 1; i < order; i++)
@@ -476,7 +476,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	}
 	else
 	{
-		if (formant_filter_response(shaped, response, extra, shape, take_tilt_out, forward, inverse, order + 1, mode) != WMAV_OK)
+		if (formant_filter_response(shaped, response, extra, shape, take_tilt_out, forward, inverse, order + 1, mode) != k_wmav_ok)
 			goto done;
 		float_copy(synthesis, spectrum, count);
 		for (i = count; i < 256; i++)
@@ -526,7 +526,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 			*overlap_left = rest;
 		}
 	}
-	function_loudness(input, mixed, &residual[GAIN], count);
+	function_loudness(input, mixed, &residual[k_gain], count);
 	if (high_pass <= 8)
 	{
 		for (k = 0; k < count; k++)
@@ -534,19 +534,19 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	}
 	else
 	{
-		out[0] = (a * mixed[0]) + (b * residual[IN_1]) + (a * residual[IN_2]) - (c * residual[OUT_1])
-			- (d * residual[OUT_2]);
-		out[1] = (a * mixed[1]) + (b * mixed[0]) + (a * residual[IN_1]) - (c * out[0])
-			- (d * residual[OUT_1]);
+		out[0] = (a * mixed[0]) + (b * residual[k_in_1]) + (a * residual[k_in_2]) - (c * residual[k_out_1])
+			- (d * residual[k_out_2]);
+		out[1] = (a * mixed[1]) + (b * mixed[0]) + (a * residual[k_in_1]) - (c * out[0])
+			- (d * residual[k_out_1]);
 		for (i = 2; i < count; i++)
 			out[i] = (a * mixed[i]) + (b * mixed[i - 1]) + (a * mixed[i - 2]) - (c * out[i - 1])
 				- (d * out[i - 2]);
-		residual[IN_1] = mixed[count - 1];
-		residual[IN_2] = mixed[count - 2];
-		residual[OUT_1] = out[count - 1];
-		residual[OUT_2] = out[count - 2];
+		residual[k_in_1] = mixed[count - 1];
+		residual[k_in_2] = mixed[count - 2];
+		residual[k_out_1] = out[count - 1];
+		residual[k_out_2] = out[count - 2];
 	}
 	float_copy(&residual[count - history], residual - history, history);
 done:
-	return WMAV_OK;
+	return k_wmav_ok;
 }

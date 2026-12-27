@@ -3,11 +3,11 @@
 #include "chat_codec.h"
 
 // head of an effect: field_0, and field_8 with field_a
-#define EFFECT_KIND 0x1811
-#define EFFECT_VERSION 0x30100
+#define k_effect_kind 0x1811
+#define k_effect_version 0x30100
 
-// Makes the effect for a mask and writes it in the caller's form, with its check sum. CHAT_CODEC_ERROR_EFFECT or
-// CHAT_CODEC_ERROR_MASK for a null pointer.
+// Makes the effect for a mask and writes it in the caller's form, with its check sum. k_chat_codec_error_effect or
+// k_chat_codec_error_mask for a null pointer.
 // @retail 0x33bf10
 word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *mask)
 {
@@ -15,13 +15,13 @@ word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *ma
 	s_voice_effect local;
 
 	if (effect == 0)
-		result = CHAT_CODEC_ERROR_EFFECT;
+		result = k_chat_codec_error_effect;
 	else if (mask == 0)
-		result = CHAT_CODEC_ERROR_MASK;
+		result = k_chat_codec_error_mask;
 	else
 	{
-		local.field_0 = EFFECT_KIND;
-		*(dword *)&local.field_8 = EFFECT_VERSION;
+		local.field_0 = k_effect_kind;
+		*(dword *)&local.field_8 = k_effect_version;
 		voice_effect_set(mask, &local);
 		voice_effect_export(&local, effect);
 	}
@@ -144,7 +144,7 @@ word voice_effect_export(const s_voice_effect *from, s_voice_effect_block *to)
 	return 0;
 }
 
-// Reads an effect from the caller's form. CHAT_CODEC_ERROR_CHECK_SUM if the sum is wrong; it covers only the head.
+// Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong; it covers only the head.
 // @retail 0x33cb70
 word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 {
@@ -175,6 +175,6 @@ word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 	for (i = 0; i < 2; i++)
 		sum += (&to->field_8)[i];
 	if (sum != from->check_sum)
-		result = CHAT_CODEC_ERROR_CHECK_SUM;
+		result = k_chat_codec_error_check_sum;
 	return (word)result;
 }

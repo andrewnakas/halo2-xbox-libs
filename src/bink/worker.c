@@ -22,7 +22,7 @@ void __stdcall Sleep(u32 time);
 #define THREAD_PRIORITY_BELOW_NORMAL (-1)
 #define THREAD_PRIORITY_TIME_CRITICAL 15
 
-#define MOST_JOBS 16                       // the least urgent ones beyond that have to wait
+#define k_most_jobs 16                       // the least urgent ones beyond that have to wait
 
 // Waits until both handles were signaled, in whichever order. Either may be null.
 // @retail 0x3e3d30
@@ -58,8 +58,8 @@ static void wait_for_both(void *a, void *b)
 // @retail 0x3e3d80
 static void worker_run_jobs(s_worker *worker)
 {
-	void *mutexes[MOST_JOBS];
-	s_job *order[MOST_JOBS];
+	void *mutexes[k_most_jobs];
+	s_job *order[k_most_jobs];
 	s_job *sorted, *job, *before;
 	u32 count, urgency, index;
 
@@ -69,7 +69,7 @@ static void worker_run_jobs(s_worker *worker)
 		sorted = 0;
 		for (job = worker->jobs; job != 0; job = job->next)
 		{
-			if (worker->state != WORKER_RUNS)
+			if (worker->state != k_worker_runs)
 				return;
 			urgency = job->get_urgency(job, worker->round);
 			job->urgency = urgency;
@@ -106,7 +106,7 @@ link:
 		count = 0;
 		for (job = sorted; job != 0; job = job->next_sorted)
 		{
-			if (count >= MOST_JOBS)
+			if (count >= k_most_jobs)
 				break;
 			mutexes[count] = job->mutex;
 			order[count] = job;
@@ -134,10 +134,10 @@ static u32 __stdcall worker_main(void *parameter)
 		WaitForSingleObject(worker->mutex, INFINITE);
 		switch (worker->state)
 		{
-		case WORKER_ENDS:
+		case k_worker_ends:
 			ReleaseMutex(worker->mutex);
 			return 0;
-		case WORKER_RUNS:
+		case k_worker_runs:
 			if (worker->jobs != 0)
 				worker_run_jobs(worker);
 			break;
@@ -164,7 +164,7 @@ s_worker *__stdcall worker_create(s32 rate)
 		}
 		else
 			low = 0;
-		worker->state = WORKER_NOT_STARTED;
+		worker->state = k_worker_not_started;
 		worker->jobs = 0;
 		worker->round = 1;
 		worker->job_count = 0;
@@ -203,14 +203,14 @@ static void worker_tell_to_end(s_worker *worker)
 	u32 state = worker->state;
 
 	SetEvent(worker->wake);
-	worker->state = WORKER_ENDS;
+	worker->state = k_worker_ends;
 	SetThreadPriority(worker->handle, THREAD_PRIORITY_TIME_CRITICAL);
 	switch (state)
 	{
-	case WORKER_NOT_STARTED:
+	case k_worker_not_started:
 		ResumeThread(worker->handle);
 		break;
-	case WORKER_PAUSED:
+	case k_worker_paused:
 		ReleaseMutex(worker->mutex);
 		break;
 	}
@@ -234,38 +234,38 @@ void __stdcall worker_pause_two(s_worker *a, s_worker *b)
 	{
 		if (b != 0)
 		{
-			a->state = WORKER_PAUSE_WANTED;
-			b->state = WORKER_PAUSE_WANTED;
+			a->state = k_worker_pause_wanted;
+			b->state = k_worker_pause_wanted;
 			wait_for_both(a->mutex, b->mutex);
-			a->state = WORKER_PAUSED;
-			b->state = WORKER_PAUSED;
+			a->state = k_worker_paused;
+			b->state = k_worker_paused;
 		}
 		else
 		{
-			a->state = WORKER_PAUSE_WANTED;
+			a->state = k_worker_pause_wanted;
 			WaitForSingleObject(a->mutex, INFINITE);
-			a->state = WORKER_PAUSED;
+			a->state = k_worker_paused;
 		}
 	}
 	else if (b != 0)
 	{
-		b->state = WORKER_PAUSE_WANTED;
+		b->state = k_worker_pause_wanted;
 		WaitForSingleObject(b->mutex, INFINITE);
-		b->state = WORKER_PAUSED;
+		b->state = k_worker_paused;
 	}
 }
 
 // Lets a thread run that was not started yet or was paused.
 static __inline void resume(s_worker *worker)
 {
-	if (worker->state == WORKER_NOT_STARTED)
+	if (worker->state == k_worker_not_started)
 	{
-		worker->state = WORKER_RUNS;
+		worker->state = k_worker_runs;
 		ResumeThread(worker->handle);
 	}
 	else
 	{
-		worker->state = WORKER_RUNS;
+		worker->state = k_worker_runs;
 		ReleaseMutex(worker->mutex);
 	}
 }
@@ -388,9 +388,9 @@ static s32 worker_remove_job(s_worker *worker, s_job *job, s32 end)
 	}
 	else
 	{
-		worker->state = WORKER_PAUSE_WANTED;
+		worker->state = k_worker_pause_wanted;
 		WaitForSingleObject(worker->mutex, INFINITE);
-		worker->state = WORKER_RUNS;
+		worker->state = k_worker_runs;
 		ReleaseMutex(worker->mutex);
 		ended = 0;
 	}
@@ -432,10 +432,10 @@ s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *wor
 				else
 				{
 					worker_tell_to_end(worker_a);
-					worker_b->state = WORKER_PAUSE_WANTED;
+					worker_b->state = k_worker_pause_wanted;
 					wait_for_both(worker_a->handle, worker_b->mutex);
 					worker_free(worker_a);
-					worker_b->state = WORKER_PAUSED;
+					worker_b->state = k_worker_paused;
 					worker_resume(worker_b);
 					result = 1;
 				}
@@ -444,10 +444,10 @@ s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *wor
 			if (worker_b->jobs == 0)
 			{
 				worker_tell_to_end(worker_b);
-				worker_a->state = WORKER_PAUSE_WANTED;
+				worker_a->state = k_worker_pause_wanted;
 				wait_for_both(worker_b->handle, worker_a->mutex);
 				worker_free(worker_b);
-				worker_a->state = WORKER_PAUSED;
+				worker_a->state = k_worker_paused;
 				worker_resume(worker_a);
 				result = 2;
 				goto removed;

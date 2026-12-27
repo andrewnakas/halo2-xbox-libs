@@ -4,6 +4,7 @@
 // nothing is found.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -11,9 +12,9 @@ extern "C"
 }
 
 // s_team.flags, s_team_member.flags
-#define TEAM_RECRUITS 1                       // a recruiting message of this team or member is here
-#define TEAM_INVITES 2                        // a game invitation of it is here
-#define TEAM_MEMBER_4 4                       // of a member: s_member_entry.field_9 is 0
+#define k_team_recruits 1                       // a recruiting message of this team or member is here
+#define k_team_invites 2                        // a game invitation of it is here
+#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads
@@ -24,6 +25,7 @@ struct s_team                     // 0x6a2 bytes, what the game reads
 	s_time created;               // 0x696
 	dword members;                // 0x69e
 };
+CHECK_SIZE(s_team, 0x6a2);
 #pragma pack(pop)
 
 // The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived. `teams` must
@@ -32,7 +34,7 @@ struct s_team                     // 0x6a2 bytes, what the game reads
 HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *teams)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = list->result;
 	if (SUCCEEDED(result))
 	{
@@ -68,13 +70,13 @@ HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *tea
 					{
 						switch (messages[j].type)
 						{
-						case MESSAGE_GAME_INVITE:
-							if ((messages[j].flags & MESSAGE_ABOUT_TEAM) && teams[i].id == messages[j].context)
-								list->index[i].flags |= TEAM_INVITES;
+						case k_message_game_invite:
+							if ((messages[j].flags & k_message_about_team) && teams[i].id == messages[j].context)
+								list->index[i].flags |= k_team_invites;
 							break;
-						case MESSAGE_TEAM_RECRUIT:
+						case k_message_team_recruit:
 							if (teams[i].id == messages[j].context)
-								list->index[i].flags |= TEAM_RECRUITS;
+								list->index[i].flags |= k_team_recruits;
 							break;
 						}
 					}
@@ -91,7 +93,7 @@ HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *tea
 HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id *members)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = list->result;
 	if (SUCCEEDED(result))
 	{
@@ -127,13 +129,13 @@ HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id
 					{
 						switch (messages[j].type)
 						{
-						case MESSAGE_GAME_INVITE:
+						case k_message_game_invite:
 							if (members[i].id == messages[j].sender)
-								list->index[i].flags |= TEAM_INVITES;
+								list->index[i].flags |= k_team_invites;
 							break;
-						case MESSAGE_TEAM_RECRUIT:
+						case k_message_team_recruit:
 							if (members[i].id == messages[j].sender)
-								list->index[i].flags |= TEAM_RECRUITS;
+								list->index[i].flags |= k_team_recruits;
 							break;
 						}
 					}
@@ -196,7 +198,7 @@ HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dwo
 HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *team)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = list->result;
 	if (SUCCEEDED(result))
 	{
@@ -220,7 +222,7 @@ HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *tea
 HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = list->result;
 	if (SUCCEEDED(result))
 	{
@@ -233,7 +235,7 @@ HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_
 				result = teams_unpack_member(list->index[i].entry, member);
 				member->flags = list->index[i].flags;
 				if (list->index[i].entry->field_9 == 0)
-					member->flags |= TEAM_MEMBER_4;
+					member->flags |= k_team_member_4;
 				break;
 			}
 		}

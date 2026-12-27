@@ -1,6 +1,7 @@
 // Chat codec: asks the processor what it can, because the transforms use SSE.
 // @flags /O2 /QIf
 #include "chat_codec.h"
+#include "layout_checks.h"
 
 typedef struct s_processor             // 0x2c bytes
 {
@@ -16,6 +17,7 @@ typedef struct s_processor             // 0x2c bytes
 	int sse;                           // 0x24
 	int sse2;                          // 0x28
 } s_processor;
+CHECK_SIZE(s_processor, 0x2c);
 
 // Fills in what cpuid says about the processor. Needs a processor that has cpuid.
 // @asm 0x348810

@@ -20,7 +20,7 @@ c_chat_encoder::c_chat_encoder() : codec(0), threshold(0)
 // @retail 0x33469f
 HRESULT c_microphone_input::add_packet(byte *data, BOOL is_talking)
 {
-	memcpy(input[input_index].data, data, HEADSET_PACKET_SIZE);
+	memcpy(input[input_index].data, data, k_headset_packet_size);
 	talking = is_talking;
 	input_index = (input_index - 1) & 1;
 	return 0;
@@ -33,7 +33,7 @@ BOOL c_microphone_input::take_packet()
 	memcpy(output.data, input[output_index].data, output.size);
 	output.time = frame;
 	output_index = (output_index - 1) & 1;
-	frame = (frame + 1) & PACKET_NUMBER_MASK;
+	frame = (frame + 1) & k_packet_number_mask;
 	return 1;
 }
 
@@ -51,7 +51,7 @@ HRESULT c_microphone_input::encode_mail(byte *out, DWORD size, DWORD *written)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	memcpy(mail_output.data, mail_input[mail_output_index].data, mail_input[mail_output_index].size);
-	mail_output_index = (mail_output_index + 1) & (MAIL_RING_SIZE - 1);
+	mail_output_index = (mail_output_index + 1) & (k_mail_ring_size - 1);
 	KfLowerIrql(irql);
 	return mail_encoder->encode(mail_output.data, out, size, written);
 }
@@ -92,7 +92,7 @@ BOOL c_microphone_input::process_mail_frame()
 	if (take_packet())
 	{
 		memcpy(mail_input[mail_input_index].data, output.data, output.size);
-		mail_input_index = (mail_input_index + 1) & (MAIL_RING_SIZE - 1);
+		mail_input_index = (mail_input_index + 1) & (k_mail_ring_size - 1);
 		return restarts_codec;
 	}
 	return 0;
@@ -102,7 +102,7 @@ BOOL c_microphone_input::process_mail_frame()
 // @retail 0x33481b
 BOOL c_microphone_input::skip_frame()
 {
-	frame = (frame + 1) & PACKET_NUMBER_MASK;
+	frame = (frame + 1) & k_packet_number_mask;
 	return 1;
 }
 
@@ -119,7 +119,7 @@ HRESULT c_microphone_input::start_mail(byte *buffer, DWORD size)
 			KIRQL irql = KeRaiseIrqlToDpcLevel();
 			mail_input_index = 0;
 			mail_output_index = 0;
-			for (DWORD i = 0; i < MAIL_RING_SIZE; i++)
+			for (DWORD i = 0; i < k_mail_ring_size; i++)
 				memset(mail_input[i].data, 0, mail_input[i].size);
 			KfLowerIrql(irql);
 		}
@@ -158,7 +158,7 @@ BOOL c_microphone_input::is_voice_detected()
 HRESULT c_microphone_input::c_packet_buffer::allocate(DWORD bytes)
 {
 	size = bytes;
-	data = (byte *)voice_engine_allocate(bytes, TAG_BUFFERS);
+	data = (byte *)voice_engine_allocate(bytes, k_tag_buffers);
 	if (data == 0)
 		return E_OUTOFMEMORY;
 	if (size == 0)
@@ -185,13 +185,13 @@ BOOL c_microphone_input::process_loopback_frame()
 HRESULT c_microphone_input::open()
 {
 	HRESULT result;
-	for (DWORD i = 0; i < HEADSET_PACKET_COUNT; i++)
+	for (DWORD i = 0; i < k_headset_packet_count; i++)
 	{
-		result = input[i].allocate(HEADSET_PACKET_SIZE);
+		result = input[i].allocate(k_headset_packet_size);
 		if (FAILED(result))
 			goto done;
 	}
-	result = output.allocate(HEADSET_PACKET_SIZE);
+	result = output.allocate(k_headset_packet_size);
 done:
 	return result;
 }
@@ -232,7 +232,7 @@ HRESULT c_microphone_input::open_encoder()
 		{
 			result = encoder->open();
 			if (SUCCEEDED(result))
-				result = encoded.allocate(CHAT_PACKET_SIZE);
+				result = encoded.allocate(k_chat_packet_size);
 		}
 		if (FAILED(result))
 			close_encoder();
@@ -252,13 +252,13 @@ HRESULT c_microphone_input::open_mail_encoder()
 			result = E_OUTOFMEMORY;
 		else
 		{
-			for (DWORD i = 0; i < MAIL_RING_SIZE; i++)
+			for (DWORD i = 0; i < k_mail_ring_size; i++)
 			{
-				result = mail_input[i].allocate(HEADSET_PACKET_SIZE);
+				result = mail_input[i].allocate(k_headset_packet_size);
 				if (FAILED(result))
 					goto done;
 			}
-			result = mail_output.allocate(HEADSET_PACKET_SIZE);
+			result = mail_output.allocate(k_headset_packet_size);
 		}
 done:
 		if (FAILED(result))

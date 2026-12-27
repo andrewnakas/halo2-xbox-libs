@@ -5,6 +5,7 @@
 // static function calls them with arguments in registers.
 // @flags /O2
 #include "bink_bits.h"
+#include "layout_checks.h"
 
 void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
@@ -207,6 +208,7 @@ typedef struct s_list              // 0x30 bytes
 	u32 count_bits;                // 0x28: of the number of values in a row
 	u8 *data;                      // 0x2c: memory for a row
 } s_list;
+CHECK_SIZE(s_list, 0x30);
 
 typedef struct s_color_tables      // 0x184 bytes: for the high half of a color, one table for each high half before it
 {
@@ -215,6 +217,7 @@ typedef struct s_color_tables      // 0x184 bytes: for the high half of a color,
 	const u8 *tables[16];          // 0x140
 	u32 last;                      // 0x180: the previous high half
 } s_color_tables;
+CHECK_SIZE(s_color_tables, 0x184);
 
 typedef void (__cdecl *read_colors)(s_list *list, s_bits *stream, s_color_tables *tables);
 

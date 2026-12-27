@@ -2,10 +2,13 @@
 // Begin with receive_packet for the way in, and with output_add and output_run for the way out.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 struct s_capture_entry { dword size; dword time; };    // in front of each packet: the size with this header, and milliseconds since the start
+CHECK_SIZE(s_capture_entry, 0x8);
 
 struct s_processor_block { byte unknown_00[0x1c]; dword idle_ticks; };    // a part of the block that belongs to a processor
+CHECK_SIZE(s_processor_block, 0x20);
 
 // the block of the processor that runs this
 inline s_processor_block *processor_block()

@@ -2,69 +2,71 @@
 // Begin with c_device_settings for what all voices share and c_voice_settings for a single voice. s_buffer_description and
 // s_stream_description are what the title supplies. Included by dsound_lib.h.
 #pragma once
+#include "layout_checks.h"
 
 struct s_vector { float x, y, z; };
+CHECK_SIZE(s_vector, 0xc);
 
 // 3-D sound: a voice in space is heard relative to the listener. What the title sets is marked in `dirty`; what follows from it is
 // calculated again when it is asked for (sound_3d_locate, sound_3d_compute). The low half of the bits belongs to the listener, the
 // high half to the voice.
-#define CHANGED_LISTENER_POSITION     0x00000001
-#define CHANGED_LISTENER_VELOCITY     0x00000002
-#define CHANGED_LISTENER_ORIENTATION  0x00000004
-#define CHANGED_ALL_DISTANCE_FACTORS  0x00000008
-#define CHANGED_ALL_ROLLOFF_FACTORS   0x00000010
-#define CHANGED_ALL_DOPPLER_FACTORS   0x00000020
-#define CHANGED_LISTENER_RIGHT        0x00000040      // calculated, not set by the title
-#define CHANGED_POSITION              0x00010000
-#define CHANGED_VELOCITY              0x00020000
-#define CHANGED_CONE_SIZE             0x00040000
-#define CHANGED_CONE_ORIENTATION      0x00080000
-#define CHANGED_CONE_OUTSIDE_VOLUME   0x00100000
-#define CHANGED_MIN_MAX_DISTANCE      0x00200000
-#define CHANGED_MODE                  0x00400000
-#define CHANGED_DISTANCE_FACTOR       0x00800000
-#define CHANGED_ROLLOFF_FACTOR        0x01000000
-#define CHANGED_DOPPLER_FACTOR        0x02000000
-#define CHANGED_SPEAKERS              0x04000000      // the SPACE_ flags
-#define CHANGED_OFFSET                0x08000000      // this one and the next four are calculated
-#define CHANGED_DISTANCE              0x10000000
-#define CHANGED_ANGLES                0x20000000
-#define CHANGED_CONE_ANGLE            0x40000000
-#define CHANGED_SPEED                 0x80000000
+#define k_changed_listener_position     0x00000001
+#define k_changed_listener_velocity     0x00000002
+#define k_changed_listener_orientation  0x00000004
+#define k_changed_all_distance_factors  0x00000008
+#define k_changed_all_rolloff_factors   0x00000010
+#define k_changed_all_doppler_factors   0x00000020
+#define k_changed_listener_right        0x00000040      // calculated, not set by the title
+#define k_changed_position              0x00010000
+#define k_changed_velocity              0x00020000
+#define k_changed_cone_size             0x00040000
+#define k_changed_cone_orientation      0x00080000
+#define k_changed_cone_outside_volume   0x00100000
+#define k_changed_min_max_distance      0x00200000
+#define k_changed_mode                  0x00400000
+#define k_changed_distance_factor       0x00800000
+#define k_changed_rolloff_factor        0x01000000
+#define k_changed_doppler_factor        0x02000000
+#define k_changed_speakers              0x04000000      // the SPACE_ flags
+#define k_changed_offset                0x08000000      // this one and the next four are calculated
+#define k_changed_distance              0x10000000
+#define k_changed_angles                0x20000000
+#define k_changed_cone_angle            0x40000000
+#define k_changed_speed                 0x80000000
 
-#define CHANGED_LISTENER              0x0000003f      // all that the title sets of the listener
-#define CHANGED_LISTENER_HALF         0x0000007f
-#define CHANGED_VOICE                 0x07ff0000      // all that the title sets of the voice
-#define CHANGED_VOICE_HALF            0xffff0000
+#define k_changed_listener              0x0000003f      // all that the title sets of the listener
+#define k_changed_listener_half         0x0000007f
+#define k_changed_voice                 0x07ff0000      // all that the title sets of the voice
+#define k_changed_voice_half            0xffff0000
 
 // The same for the reverb. The low twelve bits belong to the listener's reverb: one for each value of s_reverb_values, in this
 // order. The seven bits of the voice are always set together.
-#define CHANGED_REVERB_ROLLOFF        0x00000004
-#define CHANGED_REVERB_HF_REFERENCE   0x00000800
-#define CHANGED_REVERB                0x00000fff
-#define CHANGED_VOICE_REVERB          0x007f0000
+#define k_changed_reverb_rolloff        0x00000004
+#define k_changed_reverb_hf_reference   0x00000800
+#define k_changed_reverb                0x00000fff
+#define k_changed_voice_reverb          0x007f0000
 
 // s_voice_3d::flags
-#define SPACE_REAR_SPEAKERS           1               // the voice uses the rear speakers
-#define SPACE_CENTER_SPEAKER          2               // and the one in the center
-#define SPACE_MUTE_FAR                4               // it is silent at its maximum distance
+#define k_space_rear_speakers           1               // the voice uses the rear speakers
+#define k_space_center_speaker          2               // and the one in the center
+#define k_space_mute_far                4               // it is silent at its maximum distance
 
 // s_voice_3d_result::dirty
-#define RESULT_DISTANCE_VOLUME        0x01
-#define RESULT_CONE_VOLUME            0x02
-#define RESULT_PAN                    0x04
-#define RESULT_CENTER                 0x08
-#define RESULT_REVERB                 0x10
-#define RESULT_VOLUMES                0x1f            // all of these
-#define RESULT_DOPPLER                0x20
-#define RESULT_ANGLES                 0x40
-#define RESULT_FILTERS                0x80
+#define k_result_distance_volume        0x01
+#define k_result_cone_volume            0x02
+#define k_result_pan                    0x04
+#define k_result_center                 0x08
+#define k_result_reverb                 0x10
+#define k_result_volumes                0x1f            // all of these
+#define k_result_doppler                0x20
+#define k_result_angles                 0x40
+#define k_result_filters                0x80
 
 // public names of DirectSound
 #define DS3DMODE_NORMAL               0
 #define DS3DMODE_HEADRELATIVE         1               // the position is relative to the listener
 #define DS3DMODE_DISABLE              2
-#define DS3D_DEFERRED                 1               // the change waits for commit_deferred_settings
+#define k_ds3d_deferred                 1               // the change waits for commit_deferred_settings
 
 struct s_listener_values          // 0x3c bytes; distances in units of the title's space, speeds in such units a second
 {
@@ -76,6 +78,7 @@ struct s_listener_values          // 0x3c bytes; distances in units of the title
 	float rolloff_factor;         // 0x34: how fast voices get quieter, 1 = by six decibels with each doubling of the distance
 	float doppler_factor;         // 0x38: how strong the Doppler effect is, 1 = as in nature
 };
+CHECK_SIZE(s_listener_values, 0x3c);
 
 struct s_listener                 // 0x50 bytes
 {
@@ -84,6 +87,7 @@ struct s_listener                 // 0x50 bytes
 	s_listener_values values;     // 0x8
 	s_vector right;               // 0x44: follows from front and top
 };
+CHECK_SIZE(s_listener, 0x50);
 
 // The reverb values are those of the public guideline I3DL2 for interactive 3-D sound. Volumes are in hundredths of a decibel;
 // "high frequencies" are those from hf_reference on, and their volumes come on top of the other ones.
@@ -102,8 +106,10 @@ struct s_reverb_values            // 0x30 bytes: the room around the listener
 	float density;                // percent
 	float hf_reference;           // the frequency that counts as high
 };
+CHECK_SIZE(s_reverb_values, 0x30);
 
 struct s_reverb { dword dirty; s_reverb_values values; };
+CHECK_SIZE(s_reverb, 0x34);
 
 struct s_voice_reverb_values      // 0x24 bytes: a voice in that room
 {
@@ -117,8 +123,10 @@ struct s_voice_reverb_values      // 0x24 bytes: a voice in that room
 	long occlusion;               // a wall between them: the same, but the reverb is also dampened
 	float occlusion_lf_ratio;
 };
+CHECK_SIZE(s_voice_reverb_values, 0x24);
 
 struct s_voice_reverb { dword dirty; s_voice_reverb_values values; };
+CHECK_SIZE(s_voice_reverb, 0x28);
 
 struct s_voice_3d_values          // 0x48 bytes
 {
@@ -135,6 +143,7 @@ struct s_voice_3d_values          // 0x48 bytes
 	float rolloff_factor;         // 0x40
 	float doppler_factor;         // 0x44
 };
+CHECK_SIZE(s_voice_3d_values, 0x48);
 
 struct s_voice_3d                 // 0x7c bytes
 {
@@ -151,11 +160,13 @@ struct s_voice_3d                 // 0x7c bytes
 	float azimuth;                // 0x74: the direction in which the listener hears the voice, in degrees: 0 = ahead, 90 = right,
 	float elevation;              // 0x78: and the height of that direction
 };
+CHECK_SIZE(s_voice_3d, 0x7c);
 
 struct s_voice_space : s_voice_3d // 0xa4 bytes: all that a voice in space needs
 {
 	s_voice_reverb reverb;        // 0x7c
 };
+CHECK_SIZE(s_voice_space, 0xa4);
 
 struct s_voice_3d_result          // 0x38 bytes: what the parameters come to in the units of the processor
 {
@@ -174,6 +185,7 @@ struct s_voice_3d_result          // 0x38 bytes: what the parameters come to in 
 	long direct_filter;           // low-pass filter of the direct sound, which dampens the high frequencies: see low_pass_pole
 	long reverb_filter;           // and of what goes to the reverb
 };
+CHECK_SIZE(s_voice_3d_result, 0x38);
 
 // ---- the chosen 3-D functions; flat_3d_install sets them
 
@@ -182,6 +194,7 @@ struct s_head_filter              // what one ear hears of a sound from some dir
 	byte values[31];              // the values and the delay go into the processor's registers as they are
 	byte delay;                   // how much later the sound comes to the ear that is turned away
 };
+CHECK_SIZE(s_head_filter, 0x20);
 
 typedef void (__stdcall *offset_function)(dword mode, const s_vector *listener, const s_vector *voice, s_vector *offset, float *distance);
 typedef void (__stdcall *angles_function)(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation);
@@ -217,34 +230,37 @@ void flat_3d_install();
 
 // The processor mixes all voices into 32 sums, the mix bins; a voice plays into up to eight of them. The first six go to the
 // speakers, in the order of the channel mask of the public wave format.
-enum
+enum e_mixbin
 {
-	MIXBIN_FRONT_LEFT, MIXBIN_FRONT_RIGHT, MIXBIN_FRONT_CENTER, MIXBIN_LOW_FREQUENCY, MIXBIN_BACK_LEFT, MIXBIN_BACK_RIGHT,
-	MIXBIN_3D_FRONT,              // 6 and 7: voices in space, left and right
-	MIXBIN_3D_REAR = 8,           // 8 and 9
-	MIXBIN_REVERB = 10,           // what goes to the reverb
-	MIXBIN_RETURNS = 11,          // the first one whose sum the effects return
-	MIXBIN_MIXING = 31,           // where buffers with VOICE_MIXES read
-	MIXBIN_COUNT
+	_mixbin_front_left, _mixbin_front_right, _mixbin_front_center, _mixbin_low_frequency, _mixbin_back_left, _mixbin_back_right,
+	_mixbin_3d_front,              // 6 and 7: voices in space, left and right
+	_mixbin_3d_rear = 8,           // 8 and 9
+	_mixbin_reverb = 10,           // what goes to the reverb
+	_mixbin_returns = 11,          // the first one whose sum the effects return
+	_mixbin_mixing = 31,           // where buffers with k_voice_mixes read
+	k_mixbin_count
 };
-#define MIXBIN_NONE       0xffffffff          // s_mixbin_volume::mixbin of a place that is not used
-#define MIXBINS_PER_VOICE 8
+#define k_mixbin_none       0xffffffff          // s_mixbin_volume::mixbin of a place that is not used
+#define k_mixbins_per_voice 8
 
 struct s_mixbin_volume { dword mixbin; long volume; };
+CHECK_SIZE(s_mixbin_volume, 0x8);
 struct s_mixbins { dword count; s_mixbin_volume *entries; };
+CHECK_SIZE(s_mixbins, 0x8);
 
 struct s_effect_map               // which effects of the title's image have a purpose for the library
 {
-	dword reverb;                 // number of the effect that is the listener's reverb, or EFFECT_NONE
+	dword reverb;                 // number of the effect that is the listener's reverb, or k_effect_none
 	dword field_4;
 };
-#define EFFECT_NONE 0xffffffff
+CHECK_SIZE(s_effect_map, 0x8);
+#define k_effect_none 0xffffffff
 
 // public names of Windows, but for the last one
 #define WAVE_FORMAT_PCM        1
 #define WAVE_FORMAT_EXTENSIBLE 0xfffe
 #define WAVE_FORMAT_PACKED     0x69           // the console's compressed format: ADPCM, four bits a sample in blocks of 64
-#define PACKED_BLOCK_SAMPLES   64
+#define k_packed_block_samples   64
 
 struct s_wave_format              // the public wave format header
 {
@@ -258,6 +274,7 @@ struct s_wave_format              // the public wave format header
 	word samples_per_block;
 	dword channel_mask;
 };
+CHECK_SIZE(s_wave_format, 0x18);
 
 struct s_voice_format             // 0xc bytes
 {
@@ -267,13 +284,15 @@ struct s_voice_format             // 0xc bytes
 	dword rate;
 	dword block_size;             // bytes in a block: one sample of all channels, or 64 samples of compressed data
 };
+CHECK_SIZE(s_voice_format, 0xc);
 
 struct s_position_event           // the library signals `event` when a buffer passes this position
 {
-	dword position;               // in bytes, or DSBPN_OFFSETSTOP
+	dword position;               // in bytes, or k_dsbpn_offsetstop
 	dword event;
 };
-#define DSBPN_OFFSETSTOP 0xffffffff           // signals when the buffer stops (public name of DirectSound)
+CHECK_SIZE(s_position_event, 0x8);
+#define k_dsbpn_offsetstop 0xffffffff           // signals when the buffer stops (public name of DirectSound)
 
 // ---- what the title can set of a voice. The values of oscillators, envelopes and filters go into the processor's registers as they
 // ---- are; nothing here shows their units
@@ -289,6 +308,7 @@ struct s_oscillator
 	long filter;
 	long volume;
 };
+CHECK_SIZE(s_oscillator, 0x18);
 
 // One of the two envelopes, which move a voice once from its start to its end. The first can move the pitch and the filter. The
 // names of the times follow the usual order of an envelope; the code only shows which two share a register.
@@ -305,15 +325,17 @@ struct s_envelope
 	long pitch;
 	long filter;
 };
+CHECK_SIZE(s_envelope, 0x28);
 
 struct s_filter { dword mode; dword kind; dword coefficients[4]; };
-#define FILTER_OFF        0                   // s_filter::mode; other numbers than these two come from the title
-#define FILTER_FOR_REVERB 3                   // what the library sets for the first 64 processor voices in place of FILTER_OFF
+CHECK_SIZE(s_filter, 0x18);
+#define k_filter_off        0                   // s_filter::mode; other numbers than these two come from the title
+#define k_filter_for_reverb 3                   // what the library sets for the first 64 processor voices in place of k_filter_off
 
 struct s_voice_levels             // 0x5c bytes: what the processor uses at the moment
 {
 	dword mixbin_count;
-	s_mixbin_volume volumes[MIXBINS_PER_VOICE];
+	s_mixbin_volume volumes[k_mixbins_per_voice];
 	long pitch;                   // 0x44
 	long distance_volume;         // 0x48: from here on what the voice's place comes to, 0 for others
 	long cone_volume;
@@ -321,22 +343,23 @@ struct s_voice_levels             // 0x5c bytes: what the processor uses at the 
 	long direct_volume;
 	long reverb_volume;
 };
+CHECK_SIZE(s_voice_levels, 0x5c);
 
 // ---- settings
 
 extern dword g_speaker_configuration;         // which speakers the console plays for, as SPEAKERS_ bits
 extern dword g_forced_speaker_configuration;  // the same, forced by the title; 0xffffffff = take that of the console
 
-#define SPEAKERS_KIND         0xffff          // one of the next three
-#define SPEAKERS_STEREO       0
-#define SPEAKERS_MONO         1
-#define SPEAKERS_SURROUND     2
-#define SPEAKERS_ENCODED      0x10000         // the digital output gets an encoded stream for all speakers, not plain stereo
-#define SPEAKERS_VALID        0x3ffff         // bits that a title may force
-#define SPEAKERS_NO_REAR      0x80000000      // voices in space do not use the rear speakers
+#define k_speakers_kind         0xffff          // one of the next three
+#define k_speakers_stereo       0
+#define k_speakers_mono         1
+#define k_speakers_surround     2
+#define k_speakers_encoded      0x10000         // the digital output gets an encoded stream for all speakers, not plain stereo
+#define k_speakers_valid        0x3ffff         // bits that a title may force
+#define k_speakers_no_rear      0x80000000      // voices in space do not use the rear speakers
 
 // true if there are speakers behind the listener
-#define HAS_REAR_SPEAKERS     ((g_speaker_configuration & SPEAKERS_KIND) == SPEAKERS_SURROUND || (g_speaker_configuration & SPEAKERS_ENCODED))
+#define HAS_REAR_SPEAKERS     ((g_speaker_configuration & k_speakers_kind) == k_speakers_surround || (g_speaker_configuration & k_speakers_encoded))
 
 class c_buffer;
 
@@ -348,32 +371,33 @@ class c_device_settings : public c_object      // 0xb4 bytes
 {
 public:
 	s_effect_map effect_map;      // 0x8
-	byte headroom[MIXBIN_COUNT];  // 0x10: 0 to 7 for each mix bin; the code does not show in which unit
+	byte headroom[k_mixbin_count];  // 0x10: 0 to 7 for each mix bin; the code does not show in which unit
 	s_listener listener;          // 0x30
 	s_reverb reverb;              // 0x80
 
 	c_device_settings();
 	void set_effect_map(const s_effect_map *map);
 };
+CHECK_SIZE(c_device_settings, 0xb4);
 
 // flags of a buffer or stream, as the title gives them; those with a name in brackets are public ones of DirectSound
-#define VOICE_3D              0x10            // the voice is placed in space (DSBCAPS_CTRL3D)
-#define VOICE_MIXES           0x2000          // a buffer that mixes what other voices play into it
-#define VOICE_MUTE_FAR        0x20000         // silent from the maximum distance on (DSBCAPS_MUTE3DATMAXDISTANCE)
-#define VOICE_TAKES_LATE      0x40000         // takes processor voices only to play, and gives them back then (DSBCAPS_LOCDEFER)
-#define VOICE_PLAYS_RETURN    0x80000         // a buffer that plays what the effects return in a mix bin; voices can play into it, too
-#define VOICE_PLAYS_RETURN_ONLY 0x100000      // the same, but other voices cannot play into it
-#define VOICE_TAKES_FIRST_64  0x200000        // takes a processor voice that can be placed in space
-#define VOICE_WANTS_RESULT    0x400000        // has an s_voice_3d_result though it is not placed in space
-#define VOICE_HAS_RESULT      0x1000000       // set by the library when there is one
-#define VOICE_PACKET_PER_PART 0x20000000      // a stream: each part of the list has only one packet
-#define VOICE_PACKETS_AT_ONCE 0x40000000      // a stream: packets go back to the title in the interrupt, not in sound_run_events
-#define VOICE_DATA_OF_TITLE   0x80000000      // the samples are memory of the title
+#define k_voice_3d              0x10            // the voice is placed in space (DSBCAPS_CTRL3D)
+#define k_voice_mixes           0x2000          // a buffer that mixes what other voices play into it
+#define k_voice_mute_far        0x20000         // silent from the maximum distance on (DSBCAPS_MUTE3DATMAXDISTANCE)
+#define k_voice_takes_late      0x40000         // takes processor voices only to play, and gives them back then (DSBCAPS_LOCDEFER)
+#define k_voice_plays_return    0x80000         // a buffer that plays what the effects return in a mix bin; voices can play into it, too
+#define k_voice_plays_return_only 0x100000      // the same, but other voices cannot play into it
+#define k_voice_takes_first_64  0x200000        // takes a processor voice that can be placed in space
+#define k_voice_wants_result    0x400000        // has an s_voice_3d_result though it is not placed in space
+#define k_voice_has_result      0x1000000       // set by the library when there is one
+#define k_voice_packet_per_part 0x20000000      // a stream: each part of the list has only one packet
+#define k_voice_packets_at_once 0x40000000      // a stream: packets go back to the title in the interrupt, not in sound_run_events
+#define k_voice_data_of_title   0x80000000      // the samples are memory of the title
 
-#define VOICE_PLAYS_RETURNS   (VOICE_PLAYS_RETURN | VOICE_PLAYS_RETURN_ONLY)
-#define VOICE_READS_MIXBIN    (VOICE_MIXES | VOICE_PLAYS_RETURNS)
-#define VOICE_IS_OUTPUT       (VOICE_MIXES | VOICE_PLAYS_RETURN)              // other voices can play into it
-#define VOICE_FIRST_64        (VOICE_3D | VOICE_TAKES_FIRST_64)
+#define k_voice_plays_returns   (k_voice_plays_return | k_voice_plays_return_only)
+#define k_voice_reads_mixbin    (k_voice_mixes | k_voice_plays_returns)
+#define k_voice_is_output       (k_voice_mixes | k_voice_plays_return)              // other voices can play into it
+#define k_voice_first_64        (k_voice_3d | k_voice_takes_first_64)
 
 // What buffers and streams have in common.
 // @symbol ??_7c_voice_settings@@6B@ 0x417130
@@ -388,8 +412,8 @@ public:
 	long volume;                  // 0x1c, the headroom is taken off already
 	long headroom;                // 0x20: how far the voice always stays below its volume, in hundredths of a decibel
 	dword mixbin_count;           // 0x24
-	byte mixbins[MIXBINS_PER_VOICE];   // 0x28
-	long volumes[MIXBIN_COUNT];   // 0x30
+	byte mixbins[k_mixbins_per_voice];   // 0x28
+	long volumes[k_mixbin_count];   // 0x30
 	c_buffer *output;             // 0xb0, the buffer that it plays into
 	s_voice_space *voice_3d;      // 0xb4
 	s_voice_3d_result *result_3d; // 0xb8
@@ -404,6 +428,7 @@ public:
 	HRESULT open_voice(dword flags, const s_wave_format *format, const s_mixbins *mixbins);
 	long set_format(const s_wave_format *format, long take_speakers);
 };
+CHECK_SIZE(c_voice_settings, 0xbc);
 
 struct s_buffer_description       // 0x18 bytes, what the title gives
 {
@@ -412,8 +437,9 @@ struct s_buffer_description       // 0x18 bytes, what the title gives
 	dword bytes;                  // of the samples, 0 = sound_buffer_set_data comes later
 	const s_wave_format *format;  // not used if the buffer reads a mix bin
 	const s_mixbins *mixbins;     // 0 = the usual ones
-	dword input_mixbin;           // which one it reads, with VOICE_PLAYS_RETURNS
+	dword input_mixbin;           // which one it reads, with k_voice_plays_returns
 };
+CHECK_SIZE(s_buffer_description, 0x18);
 
 // @symbol ??_7c_buffer_settings@@6B@ 0x41718c
 // @symbol ??_Gc_buffer_settings@@UAEPAXI@Z 0x37d4a3
@@ -438,6 +464,7 @@ public:
 	HRESULT set_data(void *data, dword size);
 	HRESULT open(const s_buffer_description *description);
 };
+CHECK_SIZE(c_buffer_settings, 0xe0);
 
 struct s_stream_description       // 0x18 bytes, what the title gives
 {
@@ -448,6 +475,7 @@ struct s_stream_description       // 0x18 bytes, what the title gives
 	dword callback_context;
 	const s_mixbins *mixbins;
 };
+CHECK_SIZE(s_stream_description, 0x18);
 
 // @symbol ??_7c_stream_settings@@6B@ 0x41719c
 // @symbol ??_Gc_stream_settings@@UAEPAXI@Z 0x37d03d
@@ -462,3 +490,4 @@ public:
 	virtual ~c_stream_settings() {}
 	HRESULT open(const s_stream_description *description);
 };
+CHECK_SIZE(c_stream_settings, 0xc8);

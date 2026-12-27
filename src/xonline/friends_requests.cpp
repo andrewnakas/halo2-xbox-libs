@@ -5,8 +5,9 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
+#include "layout_checks.h"
 
-#define MOST_NEWS 20                         // entries in one reply with news
+#define k_most_news 20                         // entries in one reply with news
 
 #pragma pack(push, 4)
 struct s_presence_reply           // the answer that friends_request_run waits for; nothing in the game asks for it
@@ -20,6 +21,7 @@ struct s_presence_reply           // the answer that friends_request_run waits f
 	dword field_5c;
 	dword field_60[4];
 };
+CHECK_SIZE(s_presence_reply, 0x70);
 
 struct s_reply_copy               // what it copies from there
 {
@@ -32,6 +34,7 @@ struct s_reply_copy               // what it copies from there
 	dword field_40;
 	dword field_44[4];
 };
+CHECK_SIZE(s_reply_copy, 0x54);
 #pragma pack(pop)
 
 // The next notice for a user: `out` is the address of an s_notice, `flags` that of a dword which tells how it stands with the queue
@@ -45,7 +48,7 @@ long c_client::notification_get(long player, long out, long flags)
 }
 
 // Asks the notification server for one kind of news (NEWS_..) about the friends of a user, and puts the request in front of the list
-// of the task. The task needs its buffers for that, else the result is ONLINE_UNEXPECTED. FRIENDS_NO_BUFFERS if the network has no
+// of the task. The task needs its buffers for that, else the result is k_online_unexpected. k_friends_no_buffers if the network has no
 // memory left.
 // @retail 0x3b4777
 HRESULT c_client::friends_fetch_news(long player, word kind, s_friends_task *task)
@@ -54,7 +57,7 @@ HRESULT c_client::friends_fetch_news(long player, word kind, s_friends_task *tas
 	s_open_request *item = 0;
 	if (task->body != 0 && task->body_size == sizeof(s_news_request) && task->answer != 0)
 	{
-		item = (s_open_request *)heap_allocate(sizeof(s_open_request), OPEN_REQUEST_TAG);
+		item = (s_open_request *)heap_allocate(sizeof(s_open_request), k_open_request_tag);
 		if (item == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -63,34 +66,34 @@ HRESULT c_client::friends_fetch_news(long player, word kind, s_friends_task *tas
 		item->body = 0;
 		item->on_heap = 1;
 		s_news_request *body = (s_news_request *)task->body;
-		body->type = PRESENCE_FETCH_NEWS;
-		body->size = sizeof(s_news_request) - MESSAGE_HEAD;
+		body->type = k_presence_fetch_news;
+		body->size = sizeof(s_news_request) - k_message_head;
 		body->sequence = sequence++;
 		network_poll_logon(body->address, 0);
 		body->user_id = players[player].user_id;
 		body->kind = kind;
 		body->field_2a = 0;
-		body->most = MOST_NEWS;
-		body->room = FRIENDS_NEWS_ROOM;
-		result = web_request_send(SERVICE_PRESENCE, PRESENCE_METHOD_NEWS, g_online_presence_paths[NOTIFICATION_SERVER], task->answer, &task->answer_size, 0, 0, (const byte *)task->body, task->body_size, REQUEST_TIMEOUT, task->event, 1, &item->request);
+		body->most = k_most_news;
+		body->room = k_friends_news_room;
+		result = web_request_send(k_service_presence, k_presence_method_news, g_online_presence_paths[k_notification_server], task->answer, &task->answer_size, 0, 0, (const byte *)task->body, task->body_size, k_request_timeout, task->event, 1, &item->request);
 		if (FAILED(result))
 			goto failed;
 		item->next = task->requests;
 		task->requests = item;
 		goto done;
 	}
-	result = ONLINE_UNEXPECTED;
+	result = k_online_unexpected;
 failed:
 	if (item != 0)
 		heap_free(item);
 done:
-	if (result == E_NO_BUFFERS)
-		result = FRIENDS_NO_BUFFERS;
+	if (result == k_e_no_buffers)
+		result = k_friends_no_buffers;
 	return result;
 }
 
-// Run of a friends task of the kind FRIENDS_TASK_REQUEST, which the game never makes: waits for one request, copies parts of the
-// answer and frees the request. 0 while it runs or if there is no request; ONLINE_UNEXPECTED if there is no answer or its status is
+// Run of a friends task of the kind k_friends_task_request, which the game never makes: waits for one request, copies parts of the
+// answer and frees the request. 0 while it runs or if there is no request; k_online_unexpected if there is no answer or its status is
 // not 200.
 // @retail 0x3b4896
 HRESULT c_client::friends_request_run(s_friends_task *task)
@@ -104,13 +107,13 @@ HRESULT c_client::friends_request_run(s_friends_task *task)
 	result = task_continue(task->requests->request);
 	if (result == 0)
 		goto done;
-	if (result == ONLINE_DONE)
+	if (result == k_online_done)
 	{
 		result = web_request_get_results(task->requests->request, &data, 0, &done, &total, &status, 0);
-		if (data == 0 || status != HTTP_OK)
+		if (data == 0 || status != k_http_ok)
 		{
 			task->failed_at = GetTickCount();
-			result = ONLINE_UNEXPECTED;
+			result = k_online_unexpected;
 		}
 	}
 	if (SUCCEEDED(result))
@@ -131,9 +134,9 @@ HRESULT c_client::friends_request_run(s_friends_task *task)
 	if (task->requests != 0)
 	{
 		if (task->requests->body != 0)
-			memory_free(task->requests->body, FRIENDS_BODY_TAG);
+			memory_free(task->requests->body, k_friends_body_tag);
 		task_close(task->requests->request);
-		memory_free(task->requests, OPEN_REQUEST_TAG);
+		memory_free(task->requests, k_open_request_tag);
 		task->requests = 0;
 	}
 done:
@@ -145,8 +148,8 @@ done:
 HRESULT c_client::friends_enumerate_finish(s_friends_task *task)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	task->state = FRIENDS_STATE_STOP;
+		return k_online_not_started;
+	task->state = k_friends_state_stop;
 	SetEvent(task->event);
 	return 0;
 }
@@ -157,12 +160,12 @@ HRESULT c_client::friends_enumerate_finish(s_friends_task *task)
 HRESULT c_client::friends_get_title_name(long title_id, long language, long size, long out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	return title_name_get(title_id, language, size, (wchar *)out);
 }
 
-// Sends a message to one of the servers (PRESENCE_SERVER, NOTIFICATION_SERVER) and puts the request in front of the list of the
-// task, which then owns the message. If the sending fails the message is freed, and the result is FRIENDS_NO_BUFFERS if the network
+// Sends a message to one of the servers (k_presence_server, k_notification_server) and puts the request in front of the list of the
+// task, which then owns the message. If the sending fails the message is freed, and the result is k_friends_no_buffers if the network
 // has no memory left. Without memory for the entry of the list, or without a task, it is not freed, as in the original; without a
 // task the result is even a success code. `on_heap` says that the message is from the heap of the library.
 // @retail 0x3b4c15
@@ -175,7 +178,7 @@ HRESULT c_client::friends_send_message(s_message_head *body, dword size, dword a
 		result = 6;   // ERROR_INVALID_HANDLE of Win32, but not as an HRESULT that counts as an error
 		goto done;
 	}
-	item = (s_open_request *)(on_heap ? heap_allocate(sizeof(s_open_request), OPEN_REQUEST_TAG) : memory_allocate(sizeof(s_open_request), OPEN_REQUEST_TAG));
+	item = (s_open_request *)(on_heap ? heap_allocate(sizeof(s_open_request), k_open_request_tag) : memory_allocate(sizeof(s_open_request), k_open_request_tag));
 	if (item == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -183,7 +186,7 @@ HRESULT c_client::friends_send_message(s_message_head *body, dword size, dword a
 	}
 	item->body = body;
 	item->on_heap = on_heap;
-	result = web_request_send(SERVICE_PRESENCE, online_friends_method(server, body->type), g_online_presence_paths[server], 0, &answer_size, 0, 0, (const byte *)body, size, REQUEST_TIMEOUT, task->event, on_heap, &item->request);
+	result = web_request_send(k_service_presence, online_friends_method(server, body->type), g_online_presence_paths[server], 0, &answer_size, 0, 0, (const byte *)body, size, k_request_timeout, task->event, on_heap, &item->request);
 	if (SUCCEEDED(result))
 	{
 		item->next = task->requests;
@@ -198,18 +201,18 @@ HRESULT c_client::friends_send_message(s_message_head *body, dword size, dword a
 		}
 		else
 		{
-			memory_free(item, OPEN_REQUEST_TAG);
-			memory_free(body, FRIENDS_BODY_TAG);
+			memory_free(item, k_open_request_tag);
+			memory_free(body, k_friends_body_tag);
 		}
-		if (result == E_NO_BUFFERS)
-			result = FRIENDS_NO_BUFFERS;
+		if (result == k_e_no_buffers)
+			result = k_friends_no_buffers;
 	}
 done:
 	return result;
 }
 
 // Run of the task that friends_change_players has made: tells the server which users are gone, and runs the task that fetches the
-// lists of the new ones. 0 while one of them is under way, ONLINE_DONE when both are through; an error of either ends it, E_FAIL if
+// lists of the new ones. 0 while one of them is under way, k_online_done when both are through; an error of either ends it, E_FAIL if
 // the status of the answer is not 200.
 // @retail 0x3b4e51
 HRESULT c_client::friends_leave_run(s_leave_task *task)
@@ -219,23 +222,23 @@ HRESULT c_client::friends_leave_run(s_leave_task *task)
 	dword status = 0;
 	if (task->request == 0 && task->body != 0 && task->count > 0)
 	{
-		answer_size = ANSWER_ROOM;
-		result = web_request_send(SERVICE_PRESENCE, online_presence_method(PRESENCE_LEAVE), g_online_presence_paths[PRESENCE_SERVER], 0, &answer_size, 0, 0, (const byte *)task->body, task->count * sizeof(s_leave_body), REQUEST_TIMEOUT, task->event, 1, &task->request);
+		answer_size = k_answer_room;
+		result = web_request_send(k_service_presence, online_presence_method(k_presence_leave), g_online_presence_paths[k_presence_server], 0, &answer_size, 0, 0, (const byte *)task->body, task->count * sizeof(s_leave_body), k_request_timeout, task->event, 1, &task->request);
 	}
 	if (task->request != 0)
 	{
 		result = task_continue(task->request);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			result = web_request_get_results(task->request, 0, 0, 0, 0, &status, 0);
-			if (SUCCEEDED(result) && status != HTTP_OK)
+			if (SUCCEEDED(result) && status != k_http_ok)
 			{
 				result = E_FAIL;
 				goto done;
 			}
 			task_close(task->request);
 			task->request = 0;
-			memory_free(task->body, FRIENDS_BODY_TAG);
+			memory_free(task->body, k_friends_body_tag);
 			task->body = 0;
 		}
 	}
@@ -244,7 +247,7 @@ HRESULT c_client::friends_leave_run(s_leave_task *task)
 	if (task->lists_task != 0)
 	{
 		result = task_continue(task->lists_task);
-		if (result == ONLINE_DONE)
+		if (result == k_online_done)
 		{
 			task_close(task->lists_task);
 			task->lists_task = 0;
@@ -253,7 +256,7 @@ HRESULT c_client::friends_leave_run(s_leave_task *task)
 	if (FAILED(result))
 		goto done;
 	if (task->request == 0 && task->lists_task == 0)
-		result = ONLINE_DONE;
+		result = k_online_done;
 	else
 		result = 0;
 done:
@@ -271,7 +274,7 @@ void c_client::friends_leave_end(s_leave_task *task)
 	}
 	if (task->body != 0)
 	{
-		memory_free(task->body, FRIENDS_BODY_TAG);
+		memory_free(task->body, k_friends_body_tag);
 		task->body = 0;
 	}
 	if (task->lists_task != 0)
@@ -279,7 +282,7 @@ void c_client::friends_leave_end(s_leave_task *task)
 		task_close(task->lists_task);
 		task->lists_task = 0;
 	}
-	memory_free(task, FRIENDS_TASK_TAG);
+	memory_free(task, k_friends_task_tag);
 }
 
 // Looks at all open requests of a task and frees those that are finished. It stops at the first that has failed (E_FAIL if its status
@@ -301,10 +304,10 @@ HRESULT c_client::friends_check_requests(s_friends_task *task)
 		}
 		else
 		{
-			if (result == ONLINE_DONE)
+			if (result == k_online_done)
 			{
 				result = web_request_get_results(item->request, 0, 0, 0, 0, &status, 0);
-				if (SUCCEEDED(result) && status != HTTP_OK)
+				if (SUCCEEDED(result) && status != k_http_ok)
 					result = E_FAIL;
 			}
 			s_open_request *old = item;
@@ -323,8 +326,8 @@ HRESULT c_client::friends_check_requests(s_friends_task *task)
 			else
 			{
 				if (old->body != 0)
-					memory_free(old->body, FRIENDS_BODY_TAG);
-				memory_free(old, OPEN_REQUEST_TAG);
+					memory_free(old->body, k_friends_body_tag);
+				memory_free(old, k_open_request_tag);
 			}
 			if (FAILED(result))
 				break;
@@ -353,8 +356,8 @@ void c_client::friends_task_clean_up(s_friends_task *task)
 		else
 		{
 			if (old->body != 0)
-				memory_free(old->body, FRIENDS_BODY_TAG);
-			memory_free(old, OPEN_REQUEST_TAG);
+				memory_free(old->body, k_friends_body_tag);
+			memory_free(old, k_open_request_tag);
 		}
 	}
 	friends_file_release(task);
@@ -371,22 +374,22 @@ void c_client::friends_task_clean_up(s_friends_task *task)
 	}
 	if (task->body != 0)
 	{
-		memory_free(task->body, FRIENDS_BODY_TAG);
+		memory_free(task->body, k_friends_body_tag);
 		task->body = 0;
 		task->body_size = 0;
 	}
 	if (task->answer != 0)
 	{
-		memory_free(task->answer, FRIENDS_BODY_TAG);
+		memory_free(task->answer, k_friends_body_tag);
 		task->answer = 0;
 		task->answer_size = 0;
 	}
-	if (task->kind == FRIENDS_TASK_OF_USER && task->event_number != 0)
+	if (task->kind == k_friends_task_of_user && task->event_number != 0)
 	{
 		network_remove_notice_event(task->player, task->event_number);
 		task->event_number = 0;
 	}
-	task->state = FRIENDS_STATE_DONE;
+	task->state = k_friends_state_done;
 }
 
 // Clean-up of a friends task: frees the task too, and the client forgets it if it is one of its two lasting tasks.
@@ -398,7 +401,7 @@ void c_client::friends_task_end(s_friends_task *task)
 	else if (task == friends_task)
 		friends_task = 0;
 	friends_task_clean_up(task);
-	memory_free(task, FRIENDS_TASK_TAG);
+	memory_free(task, k_friends_task_tag);
 }
 
 // Asks for the news that wait at the server, one kind at a time; the states come last. 0 if none wait, or an error if the request
@@ -408,16 +411,16 @@ HRESULT c_client::friends_fetch_waiting_news(s_friends_task *task)
 {
 	HRESULT result;
 	byte waiting = network_get_first_notice(task->player);
-	if (waiting & NEWS_BIT(NEWS_LIST_0))
-		result = friends_fetch_news(task->player, NEWS_LIST_0, task);
-	else if (waiting & NEWS_BIT(NEWS_LIST_1))
-		result = friends_fetch_news(task->player, NEWS_LIST_1, task);
-	else if (waiting & NEWS_BIT(NEWS_INVITATIONS))
-		result = friends_fetch_news(task->player, NEWS_INVITATIONS, task);
-	else if (waiting & NEWS_BIT(NEWS_ANSWERS))
-		result = friends_fetch_news(task->player, NEWS_ANSWERS, task);
-	else if (waiting & NEWS_BIT(NEWS_STATES))
-		result = friends_fetch_news(task->player, NEWS_STATES, task);
+	if (waiting & NEWS_BIT(k_news_list_0))
+		result = friends_fetch_news(task->player, k_news_list_0, task);
+	else if (waiting & NEWS_BIT(k_news_list_1))
+		result = friends_fetch_news(task->player, k_news_list_1, task);
+	else if (waiting & NEWS_BIT(k_news_invitations))
+		result = friends_fetch_news(task->player, k_news_invitations, task);
+	else if (waiting & NEWS_BIT(k_news_answers))
+		result = friends_fetch_news(task->player, k_news_answers, task);
+	else if (waiting & NEWS_BIT(k_news_states))
+		result = friends_fetch_news(task->player, k_news_states, task);
 	else
 		result = 0;
 	return result;

@@ -76,91 +76,91 @@ void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 	}
 
 	// the listener's right axis
-	if ((changed & CHANGED_LISTENER_ORIENTATION) || !(known & CHANGED_LISTENER_RIGHT))
+	if ((changed & k_changed_listener_orientation) || !(known & k_changed_listener_right))
 	{
 		cross_product(&listener->values.front, &listener->values.top, &new_listener.right);
 		if (differ(&new_listener.right, &listener->right))
 		{
-			changed |= CHANGED_LISTENER_RIGHT;
+			changed |= k_changed_listener_right;
 			listener->right = new_listener.right;
 		}
-		known |= CHANGED_LISTENER_RIGHT;
+		known |= k_changed_listener_right;
 	}
 
 	// a new mode changes everything; without 3-D sound nothing else counts
-	if (changed & CHANGED_MODE)
+	if (changed & k_changed_mode)
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
-			changed |= CHANGED_VOICE;
+			changed |= k_changed_voice;
 		else
-			changed &= CHANGED_MODE;
+			changed &= k_changed_mode;
 	}
 	if (voice && voice->values.mode != DS3DMODE_DISABLE)
 	{
 		// offset and distance
-		if ((changed & (CHANGED_POSITION | CHANGED_LISTENER_POSITION | CHANGED_MODE)) ||
-			(known & (CHANGED_OFFSET | CHANGED_DISTANCE)) != (CHANGED_OFFSET | CHANGED_DISTANCE))
+		if ((changed & (k_changed_position | k_changed_listener_position | k_changed_mode)) ||
+			(known & (k_changed_offset | k_changed_distance)) != (k_changed_offset | k_changed_distance))
 		{
 			g_offset_function(voice->values.mode, &listener->values.position, &voice->values.position, &new_voice.offset, &new_voice.distance);
 			if (differ(&new_voice.offset, &voice->offset))
 			{
-				changed |= CHANGED_OFFSET;
+				changed |= k_changed_offset;
 				voice->offset = new_voice.offset;
 			}
 			if (new_voice.distance != voice->distance)
 			{
-				changed |= CHANGED_DISTANCE;
+				changed |= k_changed_distance;
 				voice->distance = new_voice.distance;
 			}
-			known |= CHANGED_OFFSET | CHANGED_DISTANCE;
+			known |= k_changed_offset | k_changed_distance;
 		}
 		// the direction in which the listener hears the voice
-		if ((changed & (CHANGED_OFFSET | CHANGED_DISTANCE | CHANGED_LISTENER_ORIENTATION | CHANGED_LISTENER_RIGHT | CHANGED_MODE)) ||
-			(known & CHANGED_ANGLES) != CHANGED_ANGLES)
+		if ((changed & (k_changed_offset | k_changed_distance | k_changed_listener_orientation | k_changed_listener_right | k_changed_mode)) ||
+			(known & k_changed_angles) != k_changed_angles)
 		{
 			sound_3d_angles(voice->values.mode, &listener->values.front, &listener->values.top, &listener->right, &voice->offset, voice->distance,
 				&new_voice.azimuth, &new_voice.elevation);
 			if (new_voice.azimuth != voice->azimuth || new_voice.elevation != voice->elevation)
 			{
-				changed |= CHANGED_ANGLES;
+				changed |= k_changed_angles;
 				voice->azimuth = new_voice.azimuth;
 				voice->elevation = new_voice.elevation;
 			}
-			known |= CHANGED_ANGLES;
+			known |= k_changed_angles;
 		}
 		// the angle to the voice's cone
-		if ((changed & (CHANGED_OFFSET | CHANGED_CONE_ORIENTATION)) || (known & CHANGED_CONE_ANGLE) != CHANGED_CONE_ANGLE)
+		if ((changed & (k_changed_offset | k_changed_cone_orientation)) || (known & k_changed_cone_angle) != k_changed_cone_angle)
 		{
 			g_cone_angle_function(&voice->values.cone_orientation, &voice->offset, &new_voice.cone_angle);
 			if (new_voice.cone_angle != voice->cone_angle)
 			{
-				changed |= CHANGED_CONE_ANGLE;
+				changed |= k_changed_cone_angle;
 				voice->cone_angle = new_voice.cone_angle;
 			}
-			known |= CHANGED_CONE_ANGLE;
+			known |= k_changed_cone_angle;
 		}
 		// the speed on the line between the two
-		if ((changed & (CHANGED_OFFSET | CHANGED_VELOCITY | CHANGED_LISTENER_VELOCITY | CHANGED_MODE)) || (known & CHANGED_SPEED) != CHANGED_SPEED)
+		if ((changed & (k_changed_offset | k_changed_velocity | k_changed_listener_velocity | k_changed_mode)) || (known & k_changed_speed) != k_changed_speed)
 		{
 			g_speed_function(voice->values.mode, &listener->values.velocity, &voice->values.velocity, &voice->offset, &new_voice.speed);
 			if (new_voice.speed != voice->speed)
 			{
-				changed |= CHANGED_SPEED;
+				changed |= k_changed_speed;
 				voice->speed = new_voice.speed;
 			}
-			known |= CHANGED_SPEED;
+			known |= k_changed_speed;
 		}
 	}
 
 	// the low half of the bits goes back to the listener, the high half to the voice
-	if (changed & CHANGED_LISTENER_HALF)
-		listener->dirty = changed & CHANGED_LISTENER_HALF;
-	if (known & CHANGED_LISTENER_HALF)
-		listener->known = known & CHANGED_LISTENER_HALF;
-	if (changed & CHANGED_VOICE_HALF)
-		voice->dirty = changed & CHANGED_VOICE_HALF;
-	if (known & CHANGED_VOICE_HALF)
-		voice->known = known & CHANGED_VOICE_HALF;
+	if (changed & k_changed_listener_half)
+		listener->dirty = changed & k_changed_listener_half;
+	if (known & k_changed_listener_half)
+		listener->known = known & k_changed_listener_half;
+	if (changed & k_changed_voice_half)
+		voice->dirty = changed & k_changed_voice_half;
+	if (known & k_changed_voice_half)
+		voice->known = known & k_changed_voice_half;
 }
 
 // Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends
@@ -172,26 +172,26 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 	c_fpu_state state;
 	s_voice_3d_result now;
 	dword changed = listener->dirty | voice->dirty;
-	if (changed & CHANGED_MODE)
-		changed |= CHANGED_VOICE_HALF;
+	if (changed & k_changed_mode)
+		changed |= k_changed_voice_half;
 
 	// the volume that is left at this distance
-	if (changed & (CHANGED_DISTANCE | CHANGED_MIN_MAX_DISTANCE | CHANGED_ROLLOFF_FACTOR | CHANGED_ALL_ROLLOFF_FACTORS | CHANGED_SPEAKERS))
+	if (changed & (k_changed_distance | k_changed_min_max_distance | k_changed_rolloff_factor | k_changed_all_rolloff_factors | k_changed_speakers))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 			sound_3d_distance_volume(listener->values.rolloff_factor * voice->values.rolloff_factor, voice->values.min_distance, voice->values.max_distance,
-				voice->rolloff_points, voice->rolloff_count, voice->distance, (voice->flags >> 2) & 1 /* SPACE_MUTE_FAR */, &now.distance_volume);
+				voice->rolloff_points, voice->rolloff_count, voice->distance, (voice->flags >> 2) & 1 /* k_space_mute_far */, &now.distance_volume);
 		else
 			now.distance_volume = 0;
 		if (now.distance_volume != out->distance_volume)
 		{
-			out->dirty |= RESULT_DISTANCE_VOLUME;
+			out->dirty |= k_result_distance_volume;
 			out->distance_volume = now.distance_volume;
 		}
 	}
 
 	// the volume that is left beside the voice's cone
-	if (changed & (CHANGED_CONE_ANGLE | CHANGED_CONE_SIZE | CHANGED_CONE_OUTSIDE_VOLUME))
+	if (changed & (k_changed_cone_angle | k_changed_cone_size | k_changed_cone_outside_volume))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 			sound_3d_cone_volume(voice->values.inside_cone, voice->values.outside_cone, voice->values.cone_outside_volume, voice->cone_angle, &now.cone_volume);
@@ -199,17 +199,17 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 			now.cone_volume = 0;
 		if (now.cone_volume != out->cone_volume)
 		{
-			out->dirty |= RESULT_CONE_VOLUME;
+			out->dirty |= k_result_cone_volume;
 			out->cone_volume = now.cone_volume;
 		}
 	}
 
 	// the shares of the front and the rear speakers
-	if (changed & (CHANGED_ANGLES | CHANGED_DISTANCE | CHANGED_DISTANCE_FACTOR | CHANGED_ALL_DISTANCE_FACTORS | CHANGED_SPEAKERS))
+	if (changed & (k_changed_angles | k_changed_distance | k_changed_distance_factor | k_changed_all_distance_factors | k_changed_speakers))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 			sound_3d_pan(listener->values.distance_factor * voice->values.distance_factor, voice->distance, voice->azimuth, voice->elevation,
-				voice->flags & SPACE_REAR_SPEAKERS, &now.front_volume, &now.rear_volume);
+				voice->flags & k_space_rear_speakers, &now.front_volume, &now.rear_volume);
 		else
 		{
 			now.front_volume = 0;
@@ -217,16 +217,16 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 		}
 		if (now.front_volume != out->front_volume || now.rear_volume != out->rear_volume)
 		{
-			out->dirty |= RESULT_PAN;
+			out->dirty |= k_result_pan;
 			out->front_volume = now.front_volume;
 			out->rear_volume = now.rear_volume;
 		}
 	}
 
 	// the shares of the center speaker and of those beside it
-	if (changed & (CHANGED_ANGLES | CHANGED_SPEAKERS))
+	if (changed & (k_changed_angles | k_changed_speakers))
 	{
-		if (voice->values.mode != DS3DMODE_DISABLE && (voice->flags & SPACE_CENTER_SPEAKER))
+		if (voice->values.mode != DS3DMODE_DISABLE && (voice->flags & k_space_center_speaker))
 			sound_3d_center(voice->azimuth, voice->elevation, &now.beside_center_volume, &now.center_volume);
 		else
 		{
@@ -235,14 +235,14 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 		}
 		if (now.beside_center_volume != out->beside_center_volume || now.center_volume != out->center_volume)
 		{
-			out->dirty |= RESULT_CENTER;
+			out->dirty |= k_result_center;
 			out->beside_center_volume = now.beside_center_volume;
 			out->center_volume = now.center_volume;
 		}
 	}
 
 	// the Doppler effect
-	if (changed & (CHANGED_SPEED | CHANGED_DISTANCE_FACTOR | CHANGED_ALL_DISTANCE_FACTORS | CHANGED_DOPPLER_FACTOR | CHANGED_ALL_DOPPLER_FACTORS))
+	if (changed & (k_changed_speed | k_changed_distance_factor | k_changed_all_distance_factors | k_changed_doppler_factor | k_changed_all_doppler_factors))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 			sound_3d_doppler(listener->values.distance_factor * voice->values.distance_factor, listener->values.doppler_factor * voice->values.doppler_factor,
@@ -251,13 +251,13 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 			now.doppler_pitch = 0;
 		if (now.doppler_pitch != out->doppler_pitch)
 		{
-			out->dirty |= RESULT_DOPPLER;
+			out->dirty |= k_result_doppler;
 			out->doppler_pitch = now.doppler_pitch;
 		}
 	}
 
 	// the direction, for the head filters
-	if (changed & CHANGED_ANGLES)
+	if (changed & k_changed_angles)
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 		{
@@ -271,20 +271,20 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 		}
 		if (now.azimuth != out->azimuth || now.elevation != out->elevation)
 		{
-			out->dirty |= RESULT_ANGLES;
+			out->dirty |= k_result_angles;
 			out->azimuth = now.azimuth;
 			out->elevation = now.elevation;
 		}
 	}
 
 	// the direct sound, and what goes to the reverb: volumes and low-pass filters
-	if (reverb && voice_reverb && ((changed & (CHANGED_DISTANCE | CHANGED_SPEAKERS)) ||
-		((reverb->dirty | voice_reverb->dirty) & (CHANGED_VOICE_REVERB | CHANGED_REVERB_ROLLOFF | CHANGED_REVERB_HF_REFERENCE))))
+	if (reverb && voice_reverb && ((changed & (k_changed_distance | k_changed_speakers)) ||
+		((reverb->dirty | voice_reverb->dirty) & (k_changed_voice_reverb | k_changed_reverb_rolloff | k_changed_reverb_hf_reference))))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
 		{
 			sound_3d_reverb(voice->distance, reverb->values.room_rolloff_factor, reverb->values.hf_reference, voice_reverb, &now.direct_volume, &now.reverb_volume, &now.direct_filter, &now.reverb_filter);
-			if (voice->flags & SPACE_CENTER_SPEAKER)
+			if (voice->flags & k_space_center_speaker)
 				now.reverb_filter = now.direct_filter;
 		}
 		else
@@ -296,13 +296,13 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 		}
 		if (now.direct_volume != out->direct_volume || now.reverb_volume != out->reverb_volume)
 		{
-			out->dirty |= RESULT_REVERB;
+			out->dirty |= k_result_reverb;
 			out->direct_volume = now.direct_volume;
 			out->reverb_volume = now.reverb_volume;
 		}
 		if (now.direct_filter != out->direct_filter || now.reverb_filter != out->reverb_filter)
 		{
-			out->dirty |= RESULT_FILTERS;
+			out->dirty |= k_result_filters;
 			out->direct_filter = now.direct_filter;
 			out->reverb_filter = now.reverb_filter;
 		}

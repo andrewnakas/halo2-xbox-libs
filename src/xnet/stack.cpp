@@ -2,6 +2,7 @@
 // stack_base.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 __forceinline void *c_stack::operator new(unsigned int size)
 {
@@ -20,6 +21,7 @@ struct s_version                  // 0x190 bytes: what WSAStartup tells about th
 	word max_datagram;            // 0x188
 	char *vendor;                 // 0x18c
 };
+CHECK_SIZE(s_version, 0x190);
 
 // waits until nobody else starts or stops the stack
 __forceinline void lock_stack()

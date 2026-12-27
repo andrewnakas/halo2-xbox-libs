@@ -2,6 +2,7 @@
 // In a "fraction" of three longs the highest long stands first, and bit 0 is the highest bit of the first.
 #pragma once
 #include "crt_format.h"
+#include "layout_checks.h"
 
 #pragma pack(push, 2)
 struct s_long_double              // 12 bytes
@@ -11,6 +12,7 @@ struct s_long_double              // 12 bytes
 	unsigned long high;           // 0x6: its highest bit is the one before the point
 	unsigned short exponent;      // 0xa: plus 0x3fff, and the sign
 };
+CHECK_SIZE(s_long_double, 0xc);
 
 struct s_long_double_10           // the format of the floating point unit
 {
@@ -18,6 +20,7 @@ struct s_long_double_10           // the format of the floating point unit
 	unsigned long high;           // 0x4
 	unsigned short exponent;      // 0x8
 };
+CHECK_SIZE(s_long_double_10, 0xa);
 #pragma pack(pop)
 
 union u_long_double               // the same seen in other ways
@@ -27,6 +30,7 @@ union u_long_double               // the same seen in other ways
 	unsigned short words[6];
 	unsigned char bytes[12];
 };
+CHECK_SIZE(u_long_double, 0xc);
 
 struct s_float_text               // from _$I10_OUTPUT
 {
@@ -35,6 +39,7 @@ struct s_float_text               // from _$I10_OUTPUT
 	char length;                  // 0x3
 	char digits[22];              // 0x4
 };
+CHECK_SIZE(s_float_text, 0x1a);
 
 struct s_float_format             // of float or double
 {
@@ -45,6 +50,7 @@ struct s_float_format             // of float or double
 	int bits;                     // 0x10
 	int bias;                     // 0x14
 };
+CHECK_SIZE(s_float_format, 0x18);
 
 struct s_decimal                  // from _fltout2
 {
@@ -53,14 +59,15 @@ struct s_decimal                  // from _fltout2
 	int is_number;                // 0: infinite or not a number; digits is a text then
 	char *digits;
 };
+CHECK_SIZE(s_decimal, 0x10);
 
 enum
 {
-	LONG_DOUBLE_BIAS = 0x3fff,
-	LONG_DOUBLE_SIGN = 0x8000,
-	LONG_DOUBLE_SPECIAL = 0x7fff, // exponent of what is infinite or not a number
-	DOUBLE_BIAS = 0x3ff,
-	DOUBLE_SPECIAL = 0x7ff        // the same for double
+	k_long_double_bias = 0x3fff,
+	k_long_double_sign = 0x8000,
+	k_long_double_special = 0x7fff, // exponent of what is infinite or not a number
+	k_double_bias = 0x3ff,
+	k_double_special = 0x7ff        // the same for double
 };
 
 extern "C"

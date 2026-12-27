@@ -9,16 +9,18 @@
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
+#include "layout_checks.h"
 
 union u_kind                      // of a device or an interface, to look up its driver
 {
 	dword value;
 	struct { byte type, class_code, subclass, protocol; };
 };
+CHECK_SIZE(u_kind, 0x4);
 
-#define FIRST_PACKET_SIZE 8             // each device can take a packet of this size
-#define DEVICE_DESCRIPTOR_SIZE 0x12     // of the whole one
-#define ADDRESS_COUNT 0x80
+#define k_first_packet_size 8             // each device can take a packet of this size
+#define k_device_descriptor_size 0x12     // of the whole one
+#define k_address_count 0x80
 
 // the next control transfer with the same request: size, endpoint, direction and context stay
 #define SET_NEXT_CONTROL(r, buffer_, length_, done_, setup_type_, setup_request_, value_, index_, setup_length_) \
@@ -38,7 +40,7 @@ __forceinline void attach_interface(c_node *node)
 	kind.class_code = CURRENT_INTERFACE->class_code;
 	kind.subclass = CURRENT_INTERFACE->subclass;
 	kind.protocol = CURRENT_INTERFACE->protocol;
-	kind.type = DRIVER_OF_INTERFACES;
+	kind.type = k_driver_of_interfaces;
 	node->attach_driver(kind.value);
 }
 
@@ -46,23 +48,23 @@ __forceinline void attach_interface(c_node *node)
 // @retail 0x40c359
 void __fastcall usb_start_enumeration_timer()
 {
-	g_usb_nodes.timer_state = ENUMERATION_TIMER_REQUEST;
+	g_usb_nodes.timer_state = k_enumeration_timer_request;
 	start_timer(&g_usb_nodes.timer, -MILLISECONDS(5000), &g_usb_nodes.dpc);
 }
 
 // The reset of the port is over: the device gets 10 ms, then it is asked for its descriptor. If the reset has failed, the port is
-// disabled. `status` is USB_RESET_LOW_SPEED if the device is a slow one.
+// disabled. `status` is k_usb_reset_low_speed if the device is a slow one.
 // @retail 0x40c37b
 void __stdcall usb_port_reset_done(long status, void *context)
 {
-	g_usb_nodes.state = STAGE_AFTER_RESET;
+	g_usb_nodes.state = k_stage_after_reset;
 	if (status < 0)
 		usb_disable_port(0, context);
 	else
 	{
-		if (status == USB_RESET_LOW_SPEED)
-			((c_node *)context)->port |= NODE_LOW_SPEED;
-		g_usb_nodes.timer_state = ENUMERATION_TIMER_RESET;
+		if (status == k_usb_reset_low_speed)
+			((c_node *)context)->port |= k_node_low_speed;
+		g_usb_nodes.timer_state = k_enumeration_timer_reset;
 		start_timer(&g_usb_nodes.timer, -MILLISECONDS(10), &g_usb_nodes.dpc);
 	}
 }
@@ -71,8 +73,8 @@ void __stdcall usb_port_reset_done(long status, void *context)
 // @retail 0x40c3cc
 void __stdcall usb_address_closed(s_request *, void *)
 {
-	g_usb_nodes.state = STAGE_AFTER_ADDRESS;
-	g_usb_nodes.timer_state = ENUMERATION_TIMER_ADDRESS;
+	g_usb_nodes.state = k_stage_after_address;
+	g_usb_nodes.timer_state = k_enumeration_timer_address;
 	start_timer(&g_usb_nodes.timer, -MILLISECONDS(2), &g_usb_nodes.dpc);
 }
 
@@ -83,7 +85,7 @@ byte __fastcall usb_take_address(s_controller *controller)
 	byte index = 0;
 	dword mask = 1;
 	byte address;
-	for (address = 1; address < ADDRESS_COUNT; address++)
+	for (address = 1; address < k_address_count; address++)
 	{
 		if (!(controller->addresses[index] & mask))
 		{
@@ -97,7 +99,7 @@ byte __fastcall usb_take_address(s_controller *controller)
 			mask = 1;
 		}
 	}
-	address &= ADDRESS_COUNT - 1;
+	address &= k_address_count - 1;
 	return address;
 }
 
@@ -133,7 +135,7 @@ void usb_hub_idle()
 // @retail 0x40c46a
 void __stdcall usb_root_port_connected(s_host *host, byte port)
 {
-	((s_controller *)host - 1)->root->device_connected(port, ENUMERATION_TRIES);
+	((s_controller *)host - 1)->root->device_connected(port, k_enumeration_tries);
 }
 
 // First step: resets the port of the current device. usb_port_reset_done goes on. If the device was taken out meanwhile, it is given up.
@@ -147,12 +149,12 @@ void usb_reset_port()
 		usb_disable_port(0, node);
 		return;
 	}
-	g_usb_nodes.state = STAGE_RESET;
+	g_usb_nodes.state = k_stage_reset;
 	c_node *hub = node->get_parent();
-	if (hub->type == NODE_ROOT)
-		ohci_reset_root_port(host, node->port & NODE_PORT, usb_port_reset_done, node);
+	if (hub->type == k_node_root)
+		ohci_reset_root_port(host, node->port & k_node_port, usb_port_reset_done, node);
 	else
-		usb_hub_set_port(hub, node->port & ~NODE_LOW_SPEED, node, 0);
+		usb_hub_set_port(hub, node->port & ~k_node_low_speed, node, 0);
 }
 
 // A hub has reset the port of a device, or has failed to.
@@ -167,13 +169,13 @@ void c_node::hub_reset_done(long status, c_node *node)
 // @retail 0x40c4e6
 void c_node::detach_done()
 {
-	if (type_index != TYPE_INDEX_NONE)
+	if (type_index != k_type_index_none)
 	{
 		s_public_type *public_type = driver->types[type_index];
 		if (public_type != 0)
 			input_device_changed(public_type, slot, 0);
 	}
-	if (type == NODE_INTERFACE)
+	if (type == k_node_interface)
 	{
 		c_node *device = get_parent();
 		if (!device->remove_child(this))
@@ -192,7 +194,7 @@ void c_node::detach_done()
 // @retail 0x40c55c
 void __stdcall usb_detach(c_node *node)
 {
-	if (node->type == NODE_COMPOSITE)
+	if (node->type == k_node_composite)
 	{
 		c_node *child = node->get_child();
 		while (child != 0)
@@ -229,8 +231,8 @@ void __stdcall usb_enumerate_next(s_request *, void *context)
 		g_usb_nodes.current = g_usb_nodes.waiting;
 		g_usb_nodes.waiting = g_usb_nodes.current->next;
 		g_usb_nodes.tries = g_usb_nodes.current->address;     // device_connected has put them there
-		g_usb_nodes.state = STAGE_SETTLE;
-		g_usb_nodes.current->type = NODE_CURRENT;
+		g_usb_nodes.state = k_stage_settle;
+		g_usb_nodes.current->type = k_node_current;
 		g_usb_nodes.current->next = 0;
 		g_usb_nodes.current->address = 0;
 		LARGE_INTEGER now;
@@ -239,7 +241,7 @@ void __stdcall usb_enumerate_next(s_request *, void *context)
 			usb_reset_port();
 		else
 		{
-			g_usb_nodes.timer_state = ENUMERATION_TIMER_SETTLE;
+			g_usb_nodes.timer_state = k_enumeration_timer_settle;
 			KeSetTimer(&g_usb_nodes.timer, g_usb_nodes.current->time, &g_usb_nodes.dpc);
 		}
 	}
@@ -254,7 +256,7 @@ void c_node::device_removed(byte in_port)
 	if (node != 0)
 	{
 		remove_child(node);
-		if (node->type == NODE_WAITING)
+		if (node->type == k_node_waiting)
 		{
 			if (g_usb_nodes.waiting == node)
 				g_usb_nodes.waiting = node->next;
@@ -280,16 +282,16 @@ void c_node::device_removed(byte in_port)
 void c_node::reset_device()
 {
 	c_node *device;
-	if (type == NODE_INTERFACE)
+	if (type == k_node_interface)
 		device = get_parent();
 	else
 		device = this;
 	c_node *hub = device->get_parent();
 	if (hub != 0)
 	{
-		byte number = device->port & NODE_PORT;
+		byte number = device->port & k_node_port;
 		hub->device_removed(number);
-		hub->device_connected(number, ENUMERATION_TRIES);
+		hub->device_connected(number, k_enumeration_tries);
 	}
 }
 
@@ -301,7 +303,7 @@ void c_node::give_up_or_retry()
 	byte tries = 0;
 	byte number = 0;
 	c_node *hub = 0;
-	g_usb_nodes.state = STAGE_FAILED;
+	g_usb_nodes.state = k_stage_failed;
 	if (!g_usb_nodes.removed)
 	{
 		hub = get_parent();
@@ -309,7 +311,7 @@ void c_node::give_up_or_retry()
 		if (g_usb_nodes.tries)
 		{
 			tries = g_usb_nodes.tries;
-			number = port & NODE_PORT;
+			number = port & k_node_port;
 		}
 	}
 	if (address != 0)
@@ -333,7 +335,7 @@ void __stdcall usb_root_port_removed(s_host *host, byte port)
 // @retail 0x40c7ad
 void c_node::port_disabled(long status, c_node *node)
 {
-	g_usb_nodes.state = STAGE_DISABLED;
+	g_usb_nodes.state = k_stage_disabled;
 	if (status < 0 && !g_usb_nodes.removed)
 		node->address = 0;
 	if (g_usb_nodes.removed)
@@ -345,18 +347,18 @@ void c_node::port_disabled(long status, c_node *node)
 // @retail 0x40c7e0
 void __stdcall usb_disable_port(s_request *, void *context)
 {
-	g_usb_nodes.state = STAGE_DISABLE;
+	g_usb_nodes.state = k_stage_disable;
 	if (!g_usb_nodes.removed)
 	{
 		c_node *node = (c_node *)context;
 		c_node *hub = node->get_parent();
-		if (hub->type == NODE_ROOT)
+		if (hub->type == k_node_root)
 		{
-			ohci_disable_root_port(HOST(node->controller), node->port & NODE_PORT);
+			ohci_disable_root_port(HOST(node->controller), node->port & k_node_port);
 			node->port_disabled(0, node);
 		}
 		else
-			usb_hub_set_port(hub, node->port & ~NODE_LOW_SPEED, node, 1);
+			usb_hub_set_port(hub, node->port & ~k_node_low_speed, node, 1);
 	}
 	else
 	{
@@ -371,47 +373,47 @@ void __stdcall usb_disable_port(s_request *, void *context)
 void __stdcall usb_close_enumeration_endpoint(s_request *request, void *context)
 {
 	KeCancelTimer(&g_usb_nodes.timer);
-	g_usb_nodes.state = STAGE_CLOSE;
+	g_usb_nodes.state = k_stage_close;
 	if (request->status >= 0 && !g_usb_nodes.removed)
 		g_usb_nodes.request.done = usb_address_closed;
 	else
 		g_usb_nodes.request.done = usb_disable_port;
 	c_node *node = (c_node *)context;
 	g_usb_nodes.request.size = sizeof(s_close_request);
-	g_usb_nodes.request.function = USB_CLOSE;
+	g_usb_nodes.request.function = k_usb_close;
 	ohci_dispatch_request(HOST(node->controller), &g_usb_nodes.request);
 	node->endpoint = 0;
 }
 
 // The driver has taken the device or refused it (`status`). An interface that is refused is freed, and the next interface of the device
-// gets its turn; when no interface is left at all, or a device without such children is refused, the port is disabled. USB_NOT_SUPPORTED
+// gets its turn; when no interface is left at all, or a device without such children is refused, the port is disabled. k_usb_not_supported
 // means that another try is no use. At the end the control endpoint of the enumeration is closed and the next device begins.
 // @retail 0x40c8b2
 void c_node::attach_done(long status)
 {
 	long again = 1;
-	g_usb_nodes.state = STAGE_ATTACHED;
+	g_usb_nodes.state = k_stage_attached;
 	// what the driver has said
 	if (status < 0)
 	{
-		if (status == USB_NOT_SUPPORTED)
+		if (status == k_usb_not_supported)
 			again = 0;
 		driver = 0;
 	}
-	else if (type_index != TYPE_INDEX_NONE)
+	else if (type_index != k_type_index_none)
 	{
 		s_public_type *public_type = driver->types[type_index];
 		if (public_type != 0)
 			input_device_changed(public_type, slot, 1);
 	}
 	// Devices with a driver for the whole device never had the second control endpoint of the enumeration.
-	if (type != NODE_DEVICE && type != NODE_HUB)
+	if (type != k_node_device && type != k_node_hub)
 	{
 		c_node *node = this;
 		void *old_endpoint = endpoint;
 		endpoint = 0;
 		request_callback done = usb_enumerate_next;
-		if (type == NODE_INTERFACE)
+		if (type == k_node_interface)
 		{
 			c_node *after = get_sibling();
 			node = get_parent();
@@ -434,7 +436,7 @@ void c_node::attach_done(long status)
 					byte *descriptor = g_usb_nodes.interface_descriptor;
 					do
 						descriptor += *descriptor;
-					while (descriptor[1] != DESCRIPTOR_INTERFACE);
+					while (descriptor[1] != k_descriptor_interface);
 					g_usb_nodes.interface_descriptor = descriptor;
 					attach_interface(after);
 					return;
@@ -451,7 +453,7 @@ void c_node::attach_done(long status)
 		g_usb_nodes.request.done = done;
 		g_usb_nodes.request.endpoint = old_endpoint;
 		g_usb_nodes.request.size = sizeof(s_close_request);
-		g_usb_nodes.request.function = USB_CLOSE;
+		g_usb_nodes.request.function = k_usb_close;
 		g_usb_nodes.request.context = node;
 		ohci_dispatch_request(HOST(node->controller), &g_usb_nodes.request);
 	}
@@ -466,12 +468,12 @@ void c_node::attach_done(long status)
 }
 
 // Looks for a driver by class and hands the node to it; the driver answers with attach_done. Without a driver, or at a place that is not
-// for devices, the answer is USB_NOT_SUPPORTED.
+// for devices, the answer is k_usb_not_supported.
 // @retail 0x40ca3e
 void c_node::attach_driver(dword kind)
 {
 	set_slot();
-	if (slot != SLOT_NONE)
+	if (slot != k_slot_none)
 	{
 		driver = usb_find_driver(kind);
 		if (driver != 0)
@@ -479,10 +481,10 @@ void c_node::attach_driver(dword kind)
 			driver->attach(this);
 			return;
 		}
-		attach_done(USB_NOT_SUPPORTED);
+		attach_done(k_usb_not_supported);
 	}
 	else
-		attach_done(USB_NOT_SUPPORTED);
+		attach_done(k_usb_not_supported);
 }
 
 // The first 8 bytes of the device descriptor have arrived: gives the device its address. After an error or with a descriptor that makes
@@ -491,21 +493,21 @@ void c_node::attach_driver(dword kind)
 void __stdcall usb_packet_size_read(s_request *request, void *context)
 {
 	KeCancelTimer(&g_usb_nodes.timer);
-	g_usb_nodes.state = STAGE_ADDRESS;
+	g_usb_nodes.state = k_stage_address;
 	if (request->status >= 0 && !g_usb_nodes.removed)
 	{
-		if (request->length >= sizeof(g_usb_nodes.device) && g_usb_nodes.device.packet_size <= 0x40 && g_usb_nodes.device.type == DESCRIPTOR_DEVICE
-			&& (g_usb_nodes.device.length == sizeof(g_usb_nodes.device) || g_usb_nodes.device.length == DEVICE_DESCRIPTOR_SIZE))
+		if (request->length >= sizeof(g_usb_nodes.device) && g_usb_nodes.device.packet_size <= 0x40 && g_usb_nodes.device.type == k_descriptor_device
+			&& (g_usb_nodes.device.length == sizeof(g_usb_nodes.device) || g_usb_nodes.device.length == k_device_descriptor_size))
 		{
 			c_node *node = (c_node *)context;
 			node->packet_size = g_usb_nodes.device.packet_size;
 			node->address = usb_take_address(node->controller);
-			SET_NEXT_CONTROL(&g_usb_nodes.request, 0, 0, usb_close_enumeration_endpoint, 0, SET_ADDRESS, node->address, 0, 0);
+			SET_NEXT_CONTROL(&g_usb_nodes.request, 0, 0, usb_close_enumeration_endpoint, 0, k_set_address, node->address, 0, 0);
 			usb_start_enumeration_timer();
 			ohci_dispatch_request(HOST(node->controller), &g_usb_nodes.request);
 			return;
 		}
-		request->status = USB_FAILED;
+		request->status = k_usb_failed;
 	}
 	usb_close_enumeration_endpoint(request, context);
 }
@@ -517,7 +519,7 @@ void __stdcall usb_packet_size_read(s_request *request, void *context)
 void __stdcall usb_configuration_set(s_request *request, c_node *node)
 {
 	KeCancelTimer(&g_usb_nodes.timer);
-	g_usb_nodes.state = STAGE_INTERFACES;
+	g_usb_nodes.state = k_stage_interfaces;
 	if (request->status >= 0 && !g_usb_nodes.removed)
 	{
 		node->toggle = 0;
@@ -528,24 +530,24 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 			if (descriptor >= g_usb_nodes.configuration + sizeof(g_usb_nodes.configuration) || *descriptor == 0)
 			{
 				g_usb_nodes.tries = 0;
-				request->status = USB_NOT_SUPPORTED;
+				request->status = k_usb_not_supported;
 				usb_close_enumeration_endpoint(request, node);
 				return;
 			}
 		}
-		while (descriptor[1] != DESCRIPTOR_INTERFACE);
+		while (descriptor[1] != k_descriptor_interface);
 		g_usb_nodes.interface_descriptor = descriptor;
 		if (g_usb_nodes.header.interface_count != 1 && g_usb_nodes.most_interfaces != 0)
 		{
-			node->type = NODE_COMPOSITE;
-			node->child = NODE_NONE;
+			node->type = k_node_composite;
+			node->child = k_node_none;
 			for (dword i = 0; i < g_usb_nodes.header.interface_count && g_usb_nodes.most_interfaces > i; i++)
 			{
 				c_node *child = g_usb_nodes.take_node();
 				if (child == 0)
 					break;
-				child->type = NODE_INTERFACE;
-				child->port = node->port & NODE_LOW_SPEED | (byte)i + 1;
+				child->type = k_node_interface;
+				child->port = node->port & k_node_low_speed | (byte)i + 1;
 				child->address = node->address;
 				child->endpoint = node->endpoint;
 				child->controller = node->controller;
@@ -557,7 +559,7 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 			node = node->get_child();
 		}
 		else
-			node->type = NODE_SINGLE;
+			node->type = k_node_single;
 		attach_interface(node);
 	}
 	else
@@ -569,7 +571,7 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 void __fastcall usb_ask_packet_size(c_node *node)
 {
 	s_host *host = HOST(node->controller);
-	g_usb_nodes.state = STAGE_PACKET_SIZE;
+	g_usb_nodes.state = k_stage_packet_size;
 	if (g_usb_nodes.removed)
 	{
 		usb_disable_port(0, node);
@@ -577,13 +579,13 @@ void __fastcall usb_ask_packet_size(c_node *node)
 	}
 	node->toggle = 0;
 	s_request *request = &g_usb_nodes.request;
-	SET_OPEN(&g_usb_nodes.request, 0, ENDPOINT_CONTROL, 0, FIRST_PACKET_SIZE);
+	SET_OPEN(&g_usb_nodes.request, 0, k_endpoint_control, 0, k_first_packet_size);
 	g_usb_nodes.request.open.low_speed = node->port >> 7;
 	g_usb_nodes.request.open.address = 0;
 	ohci_dispatch_request(host, request);
 	node->endpoint = g_usb_nodes.request.endpoint;
-	SET_CONTROL_ON(&g_usb_nodes.request, node->endpoint, &g_usb_nodes.device, sizeof(g_usb_nodes.device), DIRECTION_IN, 0, usb_packet_size_read, node,
-		SETUP_IN, GET_DESCRIPTOR, DESCRIPTOR_VALUE(DESCRIPTOR_DEVICE), 0, sizeof(g_usb_nodes.device));
+	SET_CONTROL_ON(&g_usb_nodes.request, node->endpoint, &g_usb_nodes.device, sizeof(g_usb_nodes.device), k_direction_in, 0, usb_packet_size_read, node,
+		k_setup_in, k_get_descriptor, DESCRIPTOR_VALUE(k_descriptor_device), 0, sizeof(g_usb_nodes.device));
 	usb_start_enumeration_timer();
 	ohci_dispatch_request(host, request);
 }
@@ -593,23 +595,23 @@ void __fastcall usb_ask_packet_size(c_node *node)
 void __stdcall usb_configuration_read(s_request *request, void *context)
 {
 	KeCancelTimer(&g_usb_nodes.timer);
-	g_usb_nodes.state = STAGE_SELECT;
+	g_usb_nodes.state = k_stage_select;
 	if (request->status >= 0 && !g_usb_nodes.removed)
 	{
 		if (g_usb_nodes.header.total_length > sizeof(g_usb_nodes.configuration))
 		{
 			g_usb_nodes.tries = 0;
-			request->status = USB_NOT_SUPPORTED;
+			request->status = k_usb_not_supported;
 			usb_close_enumeration_endpoint(request, context);
 		}
 		else if (g_usb_nodes.header.total_length != request->length)
 		{
-			request->status = USB_WRONG_LENGTH;
+			request->status = k_usb_wrong_length;
 			usb_close_enumeration_endpoint(request, context);
 		}
 		else
 		{
-			SET_NEXT_CONTROL(&g_usb_nodes.request, 0, 0, (request_callback)usb_configuration_set, 0, SET_CONFIGURATION, g_usb_nodes.header.value, 0, 0);
+			SET_NEXT_CONTROL(&g_usb_nodes.request, 0, 0, (request_callback)usb_configuration_set, 0, k_set_configuration, g_usb_nodes.header.value, 0, 0);
 			usb_start_enumeration_timer();
 			ohci_dispatch_request(HOST(((c_node *)context)->controller), &g_usb_nodes.request);
 		}
@@ -622,7 +624,7 @@ void __stdcall usb_configuration_read(s_request *request, void *context)
 // @retail 0x40ce4d
 void __fastcall usb_ask_configuration(s_request *, c_node *node)
 {
-	g_usb_nodes.state = STAGE_CONFIGURATION;
+	g_usb_nodes.state = k_stage_configuration;
 	if (g_usb_nodes.removed)
 	{
 		usb_disable_port(0, node);
@@ -630,23 +632,23 @@ void __fastcall usb_ask_configuration(s_request *, c_node *node)
 	}
 	if (g_usb_nodes.device.class_code != 0)
 	{
-		node->type = g_usb_nodes.device.class_code != CLASS_HUB ? NODE_DEVICE : NODE_HUB;
+		node->type = g_usb_nodes.device.class_code != k_class_hub ? k_node_device : k_node_hub;
 		u_kind kind;
 		kind.class_code = g_usb_nodes.device.class_code;
 		kind.subclass = g_usb_nodes.device.subclass;
 		kind.protocol = g_usb_nodes.device.protocol;
-		kind.type = DRIVER_OF_DEVICES;
+		kind.type = k_driver_of_devices;
 		node->attach_driver(kind.value);
 		return;
 	}
 	s_request *request = &g_usb_nodes.request;
-	SET_OPEN(&g_usb_nodes.request, 0, ENDPOINT_CONTROL, 0, g_usb_nodes.device.packet_size);
+	SET_OPEN(&g_usb_nodes.request, 0, k_endpoint_control, 0, g_usb_nodes.device.packet_size);
 	g_usb_nodes.request.open.low_speed = node->port >> 7;
 	g_usb_nodes.request.open.address = node->address;
 	ohci_dispatch_request(HOST(node->controller), request);
 	node->endpoint = g_usb_nodes.request.endpoint;
-	SET_CONTROL_ON(&g_usb_nodes.request, node->endpoint, &g_usb_nodes.header, sizeof(g_usb_nodes.configuration), DIRECTION_IN, 1, usb_configuration_read, node,
-		SETUP_IN, GET_DESCRIPTOR, DESCRIPTOR_VALUE(DESCRIPTOR_CONFIGURATION), 0, sizeof(g_usb_nodes.configuration));
+	SET_CONTROL_ON(&g_usb_nodes.request, node->endpoint, &g_usb_nodes.header, sizeof(g_usb_nodes.configuration), k_direction_in, 1, usb_configuration_read, node,
+		k_setup_in, k_get_descriptor, DESCRIPTOR_VALUE(k_descriptor_configuration), 0, sizeof(g_usb_nodes.configuration));
 	usb_start_enumeration_timer();
 	ohci_dispatch_request(HOST(node->controller), request);
 }
@@ -657,16 +659,16 @@ void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *)
 {
 	switch (g_usb_nodes.timer_state)
 	{
-	case ENUMERATION_TIMER_SETTLE:
+	case k_enumeration_timer_settle:
 		usb_reset_port();
 		break;
-	case ENUMERATION_TIMER_REQUEST:
+	case k_enumeration_timer_request:
 		ohci_cancel_request(HOST(g_usb_nodes.current->controller), &g_usb_nodes.request);
 		break;
-	case ENUMERATION_TIMER_RESET:
+	case k_enumeration_timer_reset:
 		usb_ask_packet_size(g_usb_nodes.current);
 		break;
-	case ENUMERATION_TIMER_ADDRESS:
+	case k_enumeration_timer_address:
 		usb_ask_configuration(&g_usb_nodes.request, g_usb_nodes.current);
 		break;
 	}

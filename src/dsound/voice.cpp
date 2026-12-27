@@ -28,18 +28,18 @@ void __stdcall c_voice::attach(c_hardware_voice *in_voice, c_voice_settings *in_
 {
 	voice = SHARE(c_hardware_voice, in_voice);
 	settings = SHARE(c_voice_settings, in_settings);
-	if (settings->flags & VOICE_3D)
+	if (settings->flags & k_voice_3d)
 	{
 		list_insert_before(&device->voices, &entry);
-		if (HAS_REAR_SPEAKERS && !(g_speaker_configuration & SPEAKERS_NO_REAR))
+		if (HAS_REAR_SPEAKERS && !(g_speaker_configuration & k_speakers_no_rear))
 		{
-			settings->voice_3d->flags |= SPACE_REAR_SPEAKERS;
-			settings->voice_3d->dirty |= CHANGED_SPEAKERS;
+			settings->voice_3d->flags |= k_space_rear_speakers;
+			settings->voice_3d->dirty |= k_changed_speakers;
 		}
-		if (settings->flags & VOICE_MUTE_FAR)
+		if (settings->flags & k_voice_mute_far)
 		{
-			settings->voice_3d->flags |= SPACE_MUTE_FAR;
-			settings->voice_3d->dirty |= CHANGED_SPEAKERS;
+			settings->voice_3d->flags |= k_space_mute_far;
+			settings->voice_3d->dirty |= k_changed_speakers;
 		}
 	}
 }
@@ -145,16 +145,16 @@ HRESULT __stdcall c_voice::get_levels(s_voice_levels *levels)
 	return voice->get_levels(levels);
 }
 
-// Sets where the voice is. This function and those below need a voice with VOICE_3D, because only that has the values. With
-// DS3D_DEFERRED the change is only marked and waits for update_3d.
+// Sets where the voice is. This function and those below need a voice with k_voice_3d, because only that has the values. With
+// k_ds3d_deferred the change is only marked and waits for update_3d.
 // @retail 0x37c031
 HRESULT __stdcall c_voice::set_3d_position(float x, float y, float z, dword deferred)
 {
 	settings->voice_3d->values.position.x = x;
 	settings->voice_3d->values.position.y = y;
 	settings->voice_3d->values.position.z = z;
-	settings->voice_3d->dirty |= CHANGED_POSITION;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_position;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -164,8 +164,8 @@ HRESULT __stdcall c_voice::set_3d_position(float x, float y, float z, dword defe
 HRESULT __stdcall c_voice::set_cone_outside_volume(long volume, dword deferred)
 {
 	settings->voice_3d->values.cone_outside_volume = volume;
-	settings->voice_3d->dirty |= CHANGED_CONE_OUTSIDE_VOLUME;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_cone_outside_volume;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -175,8 +175,8 @@ HRESULT __stdcall c_voice::set_cone_outside_volume(long volume, dword deferred)
 HRESULT __stdcall c_voice::set_max_distance(float distance, dword deferred)
 {
 	settings->voice_3d->values.max_distance = distance;
-	settings->voice_3d->dirty |= CHANGED_MIN_MAX_DISTANCE;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_min_max_distance;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -186,8 +186,8 @@ HRESULT __stdcall c_voice::set_max_distance(float distance, dword deferred)
 HRESULT __stdcall c_voice::set_min_distance(float distance, dword deferred)
 {
 	settings->voice_3d->values.min_distance = distance;
-	settings->voice_3d->dirty |= CHANGED_MIN_MAX_DISTANCE;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_min_max_distance;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -197,8 +197,8 @@ HRESULT __stdcall c_voice::set_min_distance(float distance, dword deferred)
 HRESULT __stdcall c_voice::set_doppler_factor(float factor, dword deferred)
 {
 	settings->voice_3d->values.doppler_factor = factor;
-	settings->voice_3d->dirty |= CHANGED_DOPPLER_FACTOR;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_doppler_factor;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -208,8 +208,8 @@ HRESULT __stdcall c_voice::set_doppler_factor(float factor, dword deferred)
 HRESULT __stdcall c_voice::set_rolloff_factor(float factor, dword deferred)
 {
 	settings->voice_3d->values.rolloff_factor = factor;
-	settings->voice_3d->dirty |= CHANGED_ROLLOFF_FACTOR;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->dirty |= k_changed_rolloff_factor;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }
@@ -227,8 +227,8 @@ HRESULT __stdcall c_voice::set_reverb(const s_voice_reverb_values *reverb, dword
 	settings->voice_3d->reverb.values.obstruction_lf_ratio = reverb->obstruction_lf_ratio;
 	settings->voice_3d->reverb.values.occlusion = reverb->occlusion;
 	settings->voice_3d->reverb.values.occlusion_lf_ratio = reverb->occlusion_lf_ratio;
-	settings->voice_3d->reverb.dirty |= CHANGED_VOICE_REVERB;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->voice_3d->reverb.dirty |= k_changed_voice_reverb;
+	if (!(deferred & k_ds3d_deferred))
 		update_3d();
 	return 0;
 }

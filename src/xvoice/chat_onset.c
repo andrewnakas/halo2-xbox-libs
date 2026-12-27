@@ -80,7 +80,7 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 // @retail 0x348a80
 short onset_finder_create(s_onset_finder **out)
 {
-	s_onset_finder *state = chat_codec_allocate(sizeof(s_onset_finder), CHAT_MEMORY_ONSET);
+	s_onset_finder *state = chat_codec_allocate(sizeof(s_onset_finder), k_chat_memory_onset);
 
 	*out = state;
 	if (state == 0)
@@ -99,6 +99,6 @@ short onset_finder_create(s_onset_finder **out)
 short onset_finder_free(s_onset_finder **state)
 {
 	if (*state != 0)
-		chat_codec_free(*state, CHAT_MEMORY_ONSET);
+		chat_codec_free(*state, k_chat_memory_onset);
 	return 0;
 }

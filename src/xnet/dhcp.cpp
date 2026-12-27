@@ -2,6 +2,7 @@
 // what follows if no answer comes, is in address.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 extern "C" unsigned int __cdecl strlen(const char *);
 #pragma intrinsic(strlen)
@@ -45,7 +46,7 @@ enum
 	k_dhcp_overload_server_name = 2,
 };
 
-#define VENDOR "XBOX 1.0"             // k_dhcp_option_vendor
+#define k_vendor "XBOX 1.0"             // k_dhcp_option_vendor
 
 #pragma pack(push, 1)
 struct s_dhcp_message             // 0xf0 bytes and the options
@@ -70,7 +71,9 @@ struct s_dhcp_message             // 0xf0 bytes and the options
 
 	long find_option(dword size, byte code, dword wanted, long several, const byte **out, dword *out_size);
 };
+CHECK_SIZE(s_dhcp_message, 0xf1);
 struct s_dhcp_packet { s_udp_header udp; s_dhcp_message message; };
+CHECK_SIZE(s_dhcp_packet, 0xf9);
 
 // These three look for an option: every answer needs the type and the server, a lease also needs its time. False if it is missing
 // or makes no sense.
@@ -161,9 +164,9 @@ void c_stack::dhcp_send()
 	if (search_state != k_search_decline)
 	{
 		*out++ = k_dhcp_option_vendor;
-		*out++ = sizeof(VENDOR) - 1;
-		memcpy(out, VENDOR, sizeof(VENDOR) - 1);
-		out += sizeof(VENDOR) - 1;
+		*out++ = sizeof(k_vendor) - 1;
+		memcpy(out, k_vendor, sizeof(k_vendor) - 1);
+		out += sizeof(k_vendor) - 1;
 		*out++ = k_dhcp_option_wanted;
 		if (search_state == k_search_inform)
 		{

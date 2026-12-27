@@ -76,7 +76,7 @@
 3f6c60 D3DDevice_LoadVertexShaderProgram | Loads a vertex program into the chip; `code` begins with a header whose high half is the number of instructions, of four dwords each.
 3f6cf0 D3DDevice_SelectVertexShaderDirect | Chooses the program at `address` and the vertex elements that it reads. With null the elements stay.
 3f6d50 d3d_select_shader | Makes a shader the current one, whose program is loaded at `address` already. With handle 0 only the program changes.
-3f6e10 D3DDevice_SetShaderConstantMode | Sets how many constants vertex programs have (CONSTANTS_), and with CONSTANTS_NO_VIEWPORT that the library puts nothing of its own there. CONSTANTS_FIXED restores what the fixed pipeline needs.
+3f6e10 D3DDevice_SetShaderConstantMode | Sets how many constants vertex programs have (CONSTANTS_), and with k_constants_no_viewport that the library puts nothing of its own there. k_constants_fixed restores what the fixed pipeline needs.
 3f6f40 d3d_load_pass_through_program | Loads the small vertex program for vertices that are transformed already, with scale and offset as its constants. Does nothing for other vertices.
 3f7060 d3d_set_vertex_shader | Sets the vertex shader: an odd handle is a shader record + 1, an even one a vertex format code. Colors that the vertices do not have get usual values.
 3f71d0 D3DDevice_SetVertexShaderConstant1_3f71d0 | Sets one constant of the vertex programs, four floats, and keeps a copy.
@@ -94,7 +94,7 @@
 # --- surfaces, textures and their formats
 3f7600 d3d_surface_pitch | Returns the bytes from one line of a surface to the next; for compressed formats from one line of blocks to the next.
 3f7660 d3d_first_level_size | Returns the bytes of the first level of a surface.
-3f7ca0 d3d_copy_rectangles | Copies rectangles from one surface to another, both of one format. Without rectangles all is copied, without points each goes to the place it came from. Surfaces that are not stored line by line are copied whole. As in the original: a whole surface of more than LARGEST_PITCH bytes loses what is left below a multiple of 4,096 bytes; and the title's rectangles, though const, are overwritten if the surface is copied whole.
+3f7ca0 d3d_copy_rectangles | Copies rectangles from one surface to another, both of one format. Without rectangles all is copied, without points each goes to the place it came from. Surfaces that are not stored line by line are copied whole. As in the original: a whole surface of more than k_largest_pitch bytes loses what is left below a multiple of 4,096 bytes; and the title's rectangles, though const, are overwritten if the surface is copied whole.
 3fd780 d3d_linear_format | Returns the format with the same pixels that is stored line by line; others come back as they are.
 3fd820 d3d_tile_pitch | Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain pitch, rounded up to 64.
 3fd860 d3d_target_format | Returns formats and arrangement of render target and depth buffer in the chip's form. Without a depth buffer it takes one that fits the target's pixel size.
@@ -115,7 +115,7 @@
 3fb7a0 d3d_create_level_surface | Makes a surface that stands for one level of a texture and holds a reference to it. Null if there is no memory.
 3fad50 d3d_wait_for_resource | Waits until the chip does not use a resource any more. One that the device holds is waited for as if it were used until now.
 # --- the push buffer and its fences
-3fa680 d3d_set_fence | Writes a fence: when the chip gets there, it writes the fence's number to memory. FENCE_NEW_SEGMENT also begins a segment, FENCE_NO_KICK keeps the chip from being told. Returns the number.
+3fa680 d3d_set_fence | Writes a fence: when the chip gets there, it writes the fence's number to memory. k_fence_new_segment also begins a segment, k_fence_no_kick keeps the chip from being told. Returns the number.
 3fa750 d3d_distance_to_fence | Returns how many bytes the chip has to read until it reaches a fence, 0 if it is behind it already.
 3fa780 d3d_find_fence | Finds the fence with a number, or the first segment behind it if it is too old to be in the short list. Null if its place in the push buffer has been used again.
 3fa880 d3d_read_position | Returns a place that the chip has certainly reached in the push buffer. While it runs commands elsewhere, that is the last fence that left its mark in the chip.
@@ -163,9 +163,9 @@
 3fd6b0 d3d_specular_factors | Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power below 1 by a formula.
 3fd770 d3d_lowest_bit | Returns the number of the lowest bit that is set, which is the logarithm of a power of 2.
 # --- visibility tests, tiles, the encoder
-3f8570 d3d_find_report | Finds the memory for the result of a visibility test and marks it as open. Memory is taken for REPORTS_IN_BLOCK results at a time; null if there is none.
+3f8570 d3d_find_report | Finds the memory for the result of a visibility test and marks it as open. Memory is taken for k_reports_in_block results at a time; null if there is none.
 3f85d0 D3DDevice_EndVisibilityTest | Ends counting the visible pixels; the chip writes the number to result `index`. Returns E_OUTOFMEMORY if there is no memory for it.
-3f8630 D3DDevice_GetVisibilityTestResult | Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far, ERROR_TEST_NOT_FINISHED is returned, and the push buffer is sent off.
+3f8630 D3DDevice_GetVisibilityTestResult | Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far, k_error_test_not_finished is returned, and the push buffer is sent off.
 3f8690 d3d_set_tile | Declares a piece of memory as a tile, which the chip reads and writes faster; null frees the tile.
 3f8a50 d3d_create_picture | Makes a surface header with its picture behind it in one piece of memory. Null if there is none.
 3f8ad0 D3DDevice_PersistDisplay | Leaves the picture on the screen for the next title: copies it into memory of its own, which lives through the restart. Fails with E_FAIL without a device or without memory.
@@ -203,7 +203,7 @@
 3fe2f3 s_miniport::reset_gamma | Fills a gamma table with values that change nothing.
 3fe4cb s_miniport::stop | Stops the queue and the graphics engine, blanks the screen unless a picture is kept, and gives the registers their old values.
 3ff490 d3d_shut_down | The console is about to restart: stops the driver.
-3fea5b s_miniport::set_pixel_clock | Changes the pixel clock for the interlaced modes with MODE_PIXEL_CLOCK, on consoles whose hardware flags do not have the bit 0x200. For the others the kernel's own clock stays.
+3fea5b s_miniport::set_pixel_clock | Changes the pixel clock for the interlaced modes with k_mode_pixel_clock, on consoles whose hardware flags do not have the bit 0x200. For the others the kernel's own clock stays.
 401c33 s_miniport::read_clocks | Switches all units of the chip on and calculates the rates of its three clocks from their dividers.
 401d96 s_miniport::claim_instance_memory | Claims the chip's instance memory from the kernel, clears it and divides it up: table of handles, state of the channels, objects.
 401e96 s_miniport::start_display | Sets registers of the display controller and of the bus behind it. What most of them do is not known.
@@ -216,11 +216,11 @@
 3fe32d d3d_split_address | Turns an address into a physical one and says where it lies (PLACE_). With `agp` it is an address of the AGP window.
 3fe374 s_miniport::create_memory_object | Makes an object through which the chip may use a piece of memory; `limit` is its size - 1. Always returns 1.
 3fe49b s_miniport::register_object | Enters an object into the table in which the chip looks handles up. Always returns 1.
-402868 s_miniport::enter_handle | Writes one entry of the table in which the chip looks handles up. `hash` is the place, `type` the engine (ENGINE_GRAPHICS or 0).
+402868 s_miniport::enter_handle | Writes one entry of the table in which the chip looks handles up. `hash` is the place, `type` the engine (k_engine_graphics or 0).
 3fe43d s_miniport::open_channel | Opens channel 0, whose commands come from the push buffer that `object` describes; `channel` becomes its registers. Always returns 1.
 4026ce s_miniport::open_fifo_channel | Sets the queue up for a channel. `requests`, `trigger` and `size` (bytes) say how it fetches from memory.
 402898 s_miniport::fill_graphics_context | Writes the state in which the graphics engine starts a channel into instance memory. The numbers are data, and for most words it is not known what they stand for. Known by their shape: the 136 groups of four dwords are the vertex programs, the 768 dwords behind them the 192 vertex constants, of which some get values at the end.
-4022f7 s_miniport::switch_graphics_channel | Makes another channel the current one of the graphics engine, NO_CHANNEL for none.
+4022f7 s_miniport::switch_graphics_channel | Makes another channel the current one of the graphics engine, k_no_channel for none.
 402418 s_miniport::save_graphics_channel | Lets the engine write the state of its channel to instance memory.
 4024d6 s_miniport::switch_fifo_channel | Makes another channel the current one of the queue: writes the state of the old one to instance memory and loads that of the new one.
 4022b8 s_miniport::wait_for_graphics | Waits until the graphics engine is idle, and handles the interrupts that it needs for that.

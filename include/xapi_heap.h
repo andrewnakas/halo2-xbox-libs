@@ -8,12 +8,13 @@
 // What is too long for a segment (direct_threshold) comes straight from the kernel; such a direct block has an s_heap_direct in front.
 #pragma once
 #include "xapi_lib.h"
+#include "layout_checks.h"
 
-#define UNIT 16                              // bytes
-#define FREE_LISTS 128                       // blocks of fewer units have a list of their size; the first list has the longer ones
-#define HEAP_SEGMENTS 64
-#define MAXIMUM_UNITS 0xff00                 // of one block
-#define FILL_PATTERN 0xfeeefeee              // free memory with BLOCK_FILLED; nothing in this library fills it
+#define k_unit 16                              // bytes
+#define k_free_lists 128                       // blocks of fewer units have a list of their size; the first list has the longer ones
+#define k_heap_segments 64
+#define k_maximum_units 0xff00                 // of one block
+#define k_fill_pattern 0xfeeefeee              // free memory with k_block_filled; nothing in this library fills it
 
 // ---- flags for a heap or one call (public names of Windows)
 
@@ -23,16 +24,16 @@
 #define HEAP_ZERO_MEMORY 8
 #define HEAP_REALLOC_IN_PLACE_ONLY 0x10
 #define HEAP_DISABLE_COALESCE_ON_FREE 0x80
-#define HEAP_SETTABLE_USER_VALUE 0x100
-#define HEAP_SETTABLE_USER_FLAGS 0xe00       // three bits that a caller may keep with a block, see BLOCK_USER_FLAGS
-#define HEAP_PRIVATE 0x1000                  // the class of heaps that HeapCreate makes
-#define HEAP_LOCK_FROM_CALLER 0x80000000
-#define HEAP_TAG_SHIFT 18                    // twelve bits: a number that groups blocks for debugging
-#define HEAP_TAG_MASK 0x3ffc0000
-#define HEAP_FORCED_FLAGS 0x6001007d         // those of a heap that hold for each call
+#define k_heap_settable_user_value 0x100
+#define k_heap_settable_user_flags 0xe00       // three bits that a caller may keep with a block, see k_block_user_flags
+#define k_heap_private 0x1000                  // the class of heaps that HeapCreate makes
+#define k_heap_lock_from_caller 0x80000000
+#define k_heap_tag_shift 18                    // twelve bits: a number that groups blocks for debugging
+#define k_heap_tag_mask 0x3ffc0000
+#define k_heap_forced_flags 0x6001007d         // those of a heap that hold for each call
 
-#define HEAP_DEBUG_TAGS 0x800                // flags of g_heap_debug_flags, as in the global flags of Windows: tags in use
-#define HEAP_DEBUG_NO_COALESCE 0x200000      // only leaves a flag in the heap: RtlFreeHeap joins freed blocks all the same
+#define k_heap_debug_tags 0x800                // flags of g_heap_debug_flags, as in the global flags of Windows: tags in use
+#define k_heap_debug_no_coalesce 0x200000      // only leaves a flag in the heap: RtlFreeHeap joins freed blocks all the same
 
 struct s_heap;
 
@@ -50,13 +51,14 @@ struct s_heap_parameters                     // 0x30 bytes
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x24: the caller's way to commit memory
 	DWORD unknown_28[2];
 };
+CHECK_SIZE(s_heap_parameters, 0x30);
 
-#define BLOCK_BUSY 1
-#define BLOCK_EXTRA 2                        // the last unit holds an s_heap_extra
-#define BLOCK_FILLED 4                       // free, and filled with FILL_PATTERN
-#define BLOCK_DIRECT 8                       // memory straight from the kernel
-#define BLOCK_LAST 0x10                      // the last one before memory that is not committed
-#define BLOCK_USER_FLAGS 0xe0                // HEAP_SETTABLE_USER_FLAGS >> 4
+#define k_block_busy 1
+#define k_block_extra 2                        // the last unit holds an s_heap_extra
+#define k_block_filled 4                       // free, and filled with k_fill_pattern
+#define k_block_direct 8                       // memory straight from the kernel
+#define k_block_last 0x10                      // the last one before memory that is not committed
+#define k_block_user_flags 0xe0                // k_heap_settable_user_flags >> 4
 
 struct s_heap_block                          // one unit
 {
@@ -68,14 +70,16 @@ struct s_heap_block                          // one unit
 	BYTE tag;
 	LIST_ENTRY free;                         // 0x8: only while the block is free
 };
+CHECK_SIZE(s_heap_block, 0x10);
 
-struct s_heap_extra                          // what the last unit of a block with BLOCK_EXTRA says, 16 bytes
+struct s_heap_extra                          // what the last unit of a block with k_block_extra says, 16 bytes
 {
 	WORD unknown_0;
-	WORD tag;                                // see HEAP_TAG_SHIFT; with the highest bit set it is not passed on
+	WORD tag;                                // see k_heap_tag_shift; with the highest bit set it is not passed on
 	DWORD carried_value;                     // 0x4: goes along when the block moves
 	DWORD unknown_8[2];
 };
+CHECK_SIZE(s_heap_extra, 0x10);
 
 struct s_heap_direct                         // in front of memory straight from the kernel, 0x30 bytes
 {
@@ -85,8 +89,10 @@ struct s_heap_direct                         // in front of memory straight from
 	SIZE_T reserved;                         // 0x1c
 	s_heap_block block;                      // 0x20; its size counts the unused bytes
 };
+CHECK_SIZE(s_heap_direct, 0x30);
 
 struct s_heap_notify { void *memory; SIZE_T size; DWORD unknown_8; };   // for the debug monitor
+CHECK_SIZE(s_heap_notify, 0xc);
 
 struct s_heap_range                          // reserved memory that is not committed
 {
@@ -95,6 +101,7 @@ struct s_heap_range                          // reserved memory that is not comm
 	SIZE_T size;
 	DWORD unknown_c;
 };
+CHECK_SIZE(s_heap_range, 0x10);
 
 struct s_heap_range_page                     // storage for ranges
 {
@@ -103,12 +110,13 @@ struct s_heap_range_page                     // storage for ranges
 	SIZE_T committed;
 	DWORD unknown_c;
 };
+CHECK_SIZE(s_heap_range_page, 0x10);
 
 struct s_heap_segment                        // 0x48 bytes
 {
 	s_heap_block entry;
-	DWORD signature;                         // 0x10: SEGMENT_SIGNATURE
-	DWORD flags;                             // 0x14: SEGMENT_FROM_CALLER
+	DWORD signature;                         // 0x10: k_segment_signature
+	DWORD flags;                             // 0x14: k_segment_from_caller
 	s_heap *heap;                            // 0x18
 	SIZE_T largest_range;                    // 0x1c, in bytes
 	void *base;                              // 0x20
@@ -119,17 +127,18 @@ struct s_heap_segment                        // 0x48 bytes
 	DWORD range_count;                       // 0x34
 	s_heap_range *ranges;                    // 0x38
 	DWORD unknown_3c;
-	s_heap_block *last;                      // 0x40: the block with BLOCK_LAST that changed last
+	s_heap_block *last;                      // 0x40: the block with k_block_last that changed last
 	DWORD unknown_44;
 };
+CHECK_SIZE(s_heap_segment, 0x48);
 
-#define SEGMENT_SIGNATURE 0xffeeffee
-#define SEGMENT_FROM_CALLER 1                // its memory is not the heap's own
+#define k_segment_signature 0xffeeffee
+#define k_segment_from_caller 1                // its memory is not the heap's own
 
 struct s_heap                                // 0x590 bytes
 {
 	s_heap_block entry;
-	DWORD signature;                         // 0x10: HEAP_SIGNATURE
+	DWORD signature;                         // 0x10: k_heap_signature
 	DWORD flags;                             // 0x14: HEAP_ flags
 	DWORD forced_flags;                      // 0x18: those that hold for each call
 	DWORD direct_threshold;                  // 0x1c, in units
@@ -148,18 +157,19 @@ struct s_heap                                // 0x590 bytes
 	DWORD alignment_round;                   // 0x50: 31, for a header and rounding up
 	DWORD alignment_mask;                    // 0x54: ~15
 	LIST_ENTRY direct_blocks;                // 0x58: s_heap_direct
-	s_heap_segment *segments[HEAP_SEGMENTS];  // 0x60
+	s_heap_segment *segments[k_heap_segments];  // 0x60
 	BYTE free_bits[16];                      // 0x160: which free lists have blocks
 	WORD field_170;                          // 0xffff, never read
 	WORD unknown_172[5];
-	void *tag_records;                       // 0x17c: 0 without HEAP_DEBUG_TAGS
-	LIST_ENTRY free_lists[FREE_LISTS];       // 0x180
+	void *tag_records;                       // 0x17c: 0 without k_heap_debug_tags
+	LIST_ENTRY free_lists[k_free_lists];       // 0x180
 	RTL_CRITICAL_SECTION *lock;              // 0x580: 0 with HEAP_NO_SERIALIZE
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584
 	DWORD unknown_588[2];
 };
+CHECK_SIZE(s_heap, 0x590);
 
-#define HEAP_SIGNATURE 0xeeffeeff
+#define k_heap_signature 0xeeffeeff
 
 extern "C"
 {
@@ -206,8 +216,8 @@ extern "C"
 	{ \
 		LIST_ENTRY *place, *item; \
 		s_heap_block *other; \
-		(block)->flags &= ~(BLOCK_BUSY | BLOCK_EXTRA | BLOCK_FILLED); \
-		if ((units) < FREE_LISTS) \
+		(block)->flags &= ~(k_block_busy | k_block_extra | k_block_filled); \
+		if ((units) < k_free_lists) \
 		{ \
 			place = &(heap)->free_lists[units]; \
 			if (IsListEmpty(place)) \

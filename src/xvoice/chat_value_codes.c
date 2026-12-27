@@ -11,8 +11,8 @@ int pitch_quantize(float pitch)
 {
 	float level;
 
-	pitch = pitch > PITCH_MINIMUM ? pitch : PITCH_MINIMUM;
-	pitch = pitch > PITCH_MAXIMUM ? PITCH_MAXIMUM : pitch;
+	pitch = pitch > k_pitch_minimum ? pitch : k_pitch_minimum;
+	pitch = pitch > k_pitch_maximum ? k_pitch_maximum : pitch;
 	level = (float)(5.075173854827881 - log(pitch));
 	return round_to_int(level * 85.12109375f);
 }

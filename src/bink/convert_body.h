@@ -11,6 +11,7 @@
 //   COLOR_ONCE(y, b, g, r, alpha), NEXT_ALPHA(alpha)    the same in two steps, for the converters that do not double anything
 #pragma once
 #include "bink_lib.h"
+#include "layout_checks.h"
 
 // ---- where the converters read and write; every converter leaves the pointers behind its last pixel
 
@@ -27,6 +28,7 @@ typedef struct s_convert_place     // 0x28 bytes
 	s32 pitch;                     // 0x20: from a row to the copy of it when the height is doubled
 	u8 *surface;                   // 0x24: nothing reads it
 } s_convert_place;
+CHECK_SIZE(s_convert_place, 0x28);
 
 extern s_convert_place g_place;
 
@@ -68,6 +70,7 @@ typedef struct s_convert_fast
 	u32 shift;                     // 1 << shift pixels at a time, so count must be a multiple of that
 	void (__stdcall *convert)(u32 count);
 } s_convert_fast;
+CHECK_SIZE(s_convert_fast, 0x8);
 
 typedef struct s_convert_set
 {
@@ -76,6 +79,7 @@ typedef struct s_convert_set
 	convert_row gray_row;          // 0x8
 	convert_rows gray_rows;        // 0xc
 } s_convert_set;
+CHECK_SIZE(s_convert_set, 0x10);
 
 typedef struct s_converter         // 0xb4 bytes
 {
@@ -92,6 +96,7 @@ typedef struct s_converter         // 0xb4 bytes
 	s_convert_set twice_high;      // 0x94
 	s_convert_set twice_both;      // 0xa4
 } s_converter;
+CHECK_SIZE(s_converter, 0xb4);
 
 void __cdecl convert_picture(u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter);

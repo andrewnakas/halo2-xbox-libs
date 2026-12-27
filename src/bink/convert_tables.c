@@ -88,20 +88,20 @@ void __stdcall convert_set_surface(u32 surface)
 		test_time_stamp();
 	switch (surface)
 	{
-	case SURFACE_5551:
-	case SURFACE_555:
+	case k_surface_5551:
+	case k_surface_555:
 		FORMAT(3, 3, 5, 3, 10, 0x4210421, 0x25422542, 0x7fe07fe0)
 		break;
-	case SURFACE_565:
+	case k_surface_565:
 		FORMAT(3, 2, 5, 3, 11, 0x8410841, 0x25422542, 0x7fe07fe0)
 		break;
-	case SURFACE_4444:
+	case k_surface_4444:
 		FORMAT(4, 4, 4, 4, 8, 0x1110111, 0x12a112a1, 0x7ff07ff0)
 		break;
-	case SURFACE_664:
+	case k_surface_664:
 		FORMAT(2, 2, 6, 4, 12, 0x11041104, 0x12a112a1, 0x7ff07ff0)
 		break;
-	case SURFACE_655:
+	case k_surface_655:
 		FORMAT(2, 3, 6, 3, 11, 0x8420842, 0x25422542, 0x7fe07fe0)
 		break;
 	default:

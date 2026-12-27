@@ -6,13 +6,13 @@
 
 void *__cdecl memcpy(void *, const void *, unsigned int);
 
-#define FIRST_ROOM 32
+#define k_first_room 32
 
-static u32 g_movie_first_block_sizes[FIRST_ROOM];
-static void **g_movie_first_block_pointers[FIRST_ROOM];
+static u32 g_movie_first_block_sizes[k_first_room];
+static void **g_movie_first_block_pointers[k_first_room];
 static void ***g_movie_block_pointers = g_movie_first_block_pointers;   // where the addresses of the blocks go
 static u32 *g_movie_block_sizes = g_movie_first_block_sizes;            // bytes
-static u32 g_movie_block_room = FIRST_ROOM;    // of both lists
+static u32 g_movie_block_room = k_first_room;    // of both lists
 static u32 g_movie_reserved_size;              // bytes of all blocks
 static u32 g_movie_block_count;
 
@@ -34,7 +34,7 @@ void __stdcall movie_memory_reserve(void *pointer, u32 size)
 		sizes = (u32 *)(pointers + g_movie_block_room * 2);
 		memcpy(sizes, g_movie_block_sizes, g_movie_block_room * 4);
 		g_movie_block_room *= 2;
-		if (g_movie_block_room != FIRST_ROOM * 2)          // the first lists were not allocated
+		if (g_movie_block_room != k_first_room * 2)          // the first lists were not allocated
 			movie_memory_free(g_movie_block_pointers);
 		g_movie_block_pointers = pointers;
 		g_movie_block_sizes = sizes;

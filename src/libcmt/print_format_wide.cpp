@@ -72,7 +72,7 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 	union { char *bytes; wchar_t *wide; } text;
 	int length;
 	int is_wide;
-	union { char bytes[FORMAT_BUFFER]; wchar_t wide[FORMAT_BUFFER]; } buffer;
+	union { char bytes[k_format_buffer]; wchar_t wide[k_format_buffer]; } buffer;
 	char *allocated;               // for floating point numbers that are longer
 	int padding;
 	wchar_t character;
@@ -81,44 +81,44 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 	length = 0;
 	written = 0;
 	allocated = 0;
-	state = IN_TEXT;
+	state = _in_text;
 	while ((c = *format++) != 0 && written >= 0)
 	{
 		kind = FORMAT_CLASS(c);
 		state = NEXT_STATE(kind, state);
 		switch (state)
 		{
-		case IN_TEXT:
+		case _in_text:
 plain:
 			is_wide = 1;
 			print_wide_character(c, stream, &written);
 			break;
 
-		case AFTER_PERCENT:
+		case _after_percent:
 			prefix_length = width = no_output = upper_case = 0;
 			flags = 0;
-			precision = NO_PRECISION;
+			precision = k_no_precision;
 			is_wide = 0;
 			break;
 
-		case IN_FLAGS:
+		case _in_flags:
 			switch (c)
 			{
-			case '-': flags |= FORMAT_LEFT; break;
-			case '+': flags |= FORMAT_SIGN; break;
-			case ' ': flags |= FORMAT_SPACE; break;
-			case '#': flags |= FORMAT_ALTERNATE; break;
-			case '0': flags |= FORMAT_ZEROS; break;
+			case '-': flags |= _format_left; break;
+			case '+': flags |= _format_sign; break;
+			case ' ': flags |= _format_space; break;
+			case '#': flags |= _format_alternate; break;
+			case '0': flags |= _format_zeros; break;
 			}
 			break;
 
-		case IN_WIDTH:
+		case _in_width:
 			if (c == '*')
 			{
 				width = va_arg(arguments, int);
 				if (width < 0)
 				{
-					flags |= FORMAT_LEFT;
+					flags |= _format_left;
 					width = -width;
 				}
 			}
@@ -126,66 +126,66 @@ plain:
 				width = width * 10 + (c - '0');
 			break;
 
-		case AFTER_DOT:
+		case _after_dot:
 			precision = 0;
 			break;
 
-		case IN_PRECISION:
+		case _in_precision:
 			if (c == '*')
 			{
 				precision = va_arg(arguments, int);
 				if (precision < 0)
-					precision = NO_PRECISION;
+					precision = k_no_precision;
 			}
 			else
 				precision = precision * 10 + (c - '0');
 			break;
 
-		case IN_SIZE:
+		case k_in_size:
 			switch (c)
 			{
 			case 'l':
-				flags |= FORMAT_LONG;
+				flags |= _format_long;
 				break;
 			case 'I':
 				if (*format == '6' && *(format + 1) == '4')
 				{
 					format += 2;
-					flags |= FORMAT_64;
+					flags |= _format_64;
 				}
 				else if (*format == '3' && *(format + 1) == '2')
 				{
 					format += 2;
-					flags &= ~FORMAT_64;
+					flags &= ~_format_64;
 				}
 				else if (*format == 'd' || *format == 'i' || *format == 'o' || *format == 'u' || *format == 'x' || *format == 'X')
 				{
 				}
 				else
 				{
-					state = IN_TEXT;
+					state = _in_text;
 					goto plain;
 				}
 				break;
 			case 'h':
-				flags |= FORMAT_SHORT;
+				flags |= _format_short;
 				break;
 			case 'w':
-				flags |= FORMAT_WIDE;
+				flags |= _format_wide;
 				break;
 			}
 			break;
 
-		case AT_TYPE:
+		case _at_type:
 			switch (c)
 			{
 			case 'C':
-				if (!(flags & (FORMAT_SHORT | FORMAT_LONG | FORMAT_WIDE)))
-					flags |= FORMAT_SHORT;
+				if (!(flags & (_format_short | _format_long | _format_wide)))
+					flags |= _format_short;
 			case 'c':
 				is_wide = 1;
 				character = va_arg(arguments, wchar_t);
-				if (flags & FORMAT_SHORT)
+				if (flags & _format_short)
 				{
 					char bytes[2];
 					bytes[0] = (char)(character & 0xff);
@@ -207,7 +207,7 @@ plain:
 					text.bytes = "(null)";
 					length = strlen(text.bytes);
 				}
-				else if (flags & FORMAT_WIDE)
+				else if (flags & _format_wide)
 				{
 					text.wide = (wchar_t *)string->text;
 					length = string->length / (int)sizeof(wchar_t);
@@ -223,13 +223,13 @@ plain:
 			}
 
 			case 'S':
-				if (!(flags & (FORMAT_SHORT | FORMAT_LONG | FORMAT_WIDE)))
-					flags |= FORMAT_SHORT;
+				if (!(flags & (_format_short | _format_long | _format_wide)))
+					flags |= _format_short;
 			case 's':
 			{
-				int left = precision == NO_PRECISION ? INT_MAX : precision;
+				int left = precision == k_no_precision ? INT_MAX : precision;
 				text.bytes = va_arg(arguments, char *);
-				if (flags & FORMAT_SHORT)
+				if (flags & _format_short)
 				{
 					if (text.bytes == 0)
 						text.bytes = "(null)";
@@ -257,7 +257,7 @@ plain:
 			case 'n':
 			{
 				void *target = va_arg(arguments, void *);
-				if (flags & FORMAT_SHORT)
+				if (flags & _format_short)
 					*(short *)target = (short)written;
 				else
 					*(int *)target = written;
@@ -273,7 +273,7 @@ plain:
 			case 'f':
 			case 'g':
 			{
-				flags |= FORMAT_SIGNED;
+				flags |= _format_signed;
 				text.bytes = buffer.bytes;
 				if (precision < 0)
 					precision = 6;
@@ -281,26 +281,26 @@ plain:
 					precision = 1;
 				else
 				{
-					if (precision > FORMAT_BUFFER)
-						precision = FORMAT_BUFFER;
-					if (precision > FORMAT_BUFFER - FLOAT_LENGTH)
+					if (precision > k_format_buffer)
+						precision = k_format_buffer;
+					if (precision > k_format_buffer - k_float_length)
 					{
-						allocated = (char *)malloc(FLOAT_LENGTH + precision);
+						allocated = (char *)malloc(k_float_length + precision);
 						if (allocated != 0)
 							text.bytes = allocated;
 						else
-							precision = FORMAT_BUFFER - FLOAT_LENGTH;
+							precision = k_format_buffer - k_float_length;
 					}
 				}
 				floating = va_arg(arguments, s_double_bits);
 				g_format_float(&floating, text.bytes, (char)c, precision, upper_case);
-				if ((flags & FORMAT_ALTERNATE) && precision == 0)
+				if ((flags & _format_alternate) && precision == 0)
 					g_add_decimal_point(text.bytes);
-				if (c == 'g' && !(flags & FORMAT_ALTERNATE))
+				if (c == 'g' && !(flags & _format_alternate))
 					g_drop_zeros(text.bytes);
 				if (*text.bytes == '-')
 				{
-					flags |= FORMAT_NEGATIVE;
+					flags |= _format_negative;
 					text.bytes++;
 				}
 				length = strlen(text.bytes);
@@ -309,7 +309,7 @@ plain:
 
 			case 'd':
 			case 'i':
-				flags |= FORMAT_SIGNED;
+				flags |= _format_signed;
 				radix = 10;
 				goto integer;
 			case 'u':
@@ -324,7 +324,7 @@ plain:
 				digit_offset = 'a' - '9' - 1;
 hexadecimal:
 				radix = 16;
-				if (flags & FORMAT_ALTERNATE)
+				if (flags & _format_alternate)
 				{
 					prefix[0] = '0';
 					prefix[1] = (wchar_t)('x' - 'a' + '9' + 1 + digit_offset);
@@ -333,49 +333,49 @@ hexadecimal:
 				goto integer;
 			case 'o':
 				radix = 8;
-				if (flags & FORMAT_ALTERNATE)
-					flags |= FORMAT_OCTAL_ZERO;
+				if (flags & _format_alternate)
+					flags |= _format_octal_zero;
 integer:
 			{
 				unsigned __int64 number;
 				int digit;
 				__int64 value;
-				if (flags & FORMAT_64)
+				if (flags & _format_64)
 					value = va_arg(arguments, __int64);
-				else if (flags & FORMAT_SHORT)
+				else if (flags & _format_short)
 				{
-					if (flags & FORMAT_SIGNED)
+					if (flags & _format_signed)
 						value = (short)va_arg(arguments, int);
 					else
 						value = (unsigned short)va_arg(arguments, int);
 				}
 				else
 				{
-					if (flags & FORMAT_SIGNED)
+					if (flags & _format_signed)
 						value = va_arg(arguments, int);
 					else
 						value = (unsigned int)va_arg(arguments, int);
 				}
-				if ((flags & FORMAT_SIGNED) && value < 0)
+				if ((flags & _format_signed) && value < 0)
 				{
 					number = -value;
-					flags |= FORMAT_NEGATIVE;
+					flags |= _format_negative;
 				}
 				else
 					number = value;
-				if (!(flags & FORMAT_64))
+				if (!(flags & _format_64))
 					number &= 0xffffffff;
 				if (precision < 0)
 					precision = 1;
 				else
 				{
-					flags &= ~FORMAT_ZEROS;
-					if (precision > FORMAT_BUFFER)
-						precision = FORMAT_BUFFER;
+					flags &= ~_format_zeros;
+					if (precision > k_format_buffer)
+						precision = k_format_buffer;
 				}
 				if (number == 0)
 					prefix_length = 0;
-				text.bytes = &buffer.bytes[FORMAT_BUFFER - 1];
+				text.bytes = &buffer.bytes[k_format_buffer - 1];
 				while (precision-- > 0 || number != 0)
 				{
 					digit = (int)(number % radix) + '0';
@@ -384,9 +384,9 @@ integer:
 						digit += digit_offset;
 					*text.bytes-- = (char)digit;
 				}
-				length = &buffer.bytes[FORMAT_BUFFER - 1] - text.bytes;
+				length = &buffer.bytes[k_format_buffer - 1] - text.bytes;
 				text.bytes++;
-				if ((flags & FORMAT_OCTAL_ZERO) && (*text.bytes != '0' || length == 0))
+				if ((flags & _format_octal_zero) && (*text.bytes != '0' || length == 0))
 				{
 					*--text.bytes = '0';
 					length++;
@@ -397,29 +397,29 @@ integer:
 
 			if (!no_output)
 			{
-				if (flags & FORMAT_SIGNED)
+				if (flags & _format_signed)
 				{
-					if (flags & FORMAT_NEGATIVE)
+					if (flags & _format_negative)
 					{
 						prefix[0] = '-';
 						prefix_length = 1;
 					}
-					else if (flags & FORMAT_SIGN)
+					else if (flags & _format_sign)
 					{
 						prefix[0] = '+';
 						prefix_length = 1;
 					}
-					else if (flags & FORMAT_SPACE)
+					else if (flags & _format_space)
 					{
 						prefix[0] = ' ';
 						prefix_length = 1;
 					}
 				}
 				padding = width - length - prefix_length;
-				if (!(flags & (FORMAT_LEFT | FORMAT_ZEROS)))
+				if (!(flags & (_format_left | _format_zeros)))
 					print_wide_repeated(' ', padding, stream, &written);
 				print_wide_text(prefix, prefix_length, stream, &written);
-				if ((flags & FORMAT_ZEROS) && !(flags & FORMAT_LEFT))
+				if ((flags & _format_zeros) && !(flags & _format_left))
 					print_wide_repeated('0', padding, stream, &written);
 				if (!is_wide && length > 0)
 				{
@@ -436,7 +436,7 @@ integer:
 				}
 				else
 					print_wide_text(text.wide, length, stream, &written);
-				if (flags & FORMAT_LEFT)
+				if (flags & _format_left)
 					print_wide_repeated(' ', padding, stream, &written);
 			}
 			if (allocated)

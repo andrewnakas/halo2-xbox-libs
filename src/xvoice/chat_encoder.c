@@ -5,25 +5,25 @@
 void *memset(void *, int, unsigned int);
 void *memcpy(void *, const void *, unsigned int);
 
-#define INPUT_RING 371                 // samples: enough for a window of 291 with its middle 145 samples back, and a frame
+#define k_input_ring 371                 // samples: enough for a window of 291 with its middle 145 samples back, and a frame
 
 extern const float g_pitch_window[];   // first half of a window for 291 samples, its middle too
 
-// Makes the state of an encoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+// Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
 // @retail 0x33c190
 short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 {
-	s_encoder_state *encoder = chat_codec_allocate(sizeof(s_encoder_state), CHAT_MEMORY_ENCODER);
+	s_encoder_state *encoder = chat_codec_allocate(sizeof(s_encoder_state), k_chat_memory_encoder);
 
 	*out = encoder;
 	if (encoder == 0)
 		return 1;
 	encoder->field_40 = value;
 	encoder->uses_effect = 1;
-	encoder->effect = chat_codec_allocate(sizeof(s_voice_effect), CHAT_MEMORY_EFFECT);
+	encoder->effect = chat_codec_allocate(sizeof(s_voice_effect), k_chat_memory_effect);
 	if (encoder->effect == 0)
 		return 1;
-	if (sample_ring_create(INPUT_RING, &encoder->input))
+	if (sample_ring_create(k_input_ring, &encoder->input))
 		return 1;
 	if (input_high_pass_create(&encoder->preprocess, 0.99f))
 		return 1;
@@ -39,7 +39,7 @@ short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 	encoder->sent_voicing = 0.0f;
 	encoder->sent_pitch = 100.0f;
 	if (processor_check())
-		return CHAT_CODEC_ERROR_TABLES;
+		return k_chat_codec_error_tables;
 	if (fft_create_tables())
 		return 1;
 	return 0;
@@ -58,8 +58,8 @@ short encoder_state_free(s_encoder_state **state)
 		pitch_finder_free(&encoder->pitch_state);
 		creak_detector_free(&encoder->creak);
 		onset_finder_free(&encoder->onset);
-		chat_codec_free(encoder->effect, CHAT_MEMORY_EFFECT);
-		chat_codec_free(encoder, CHAT_MEMORY_ENCODER);
+		chat_codec_free(encoder->effect, k_chat_memory_effect);
+		chat_codec_free(encoder, k_chat_memory_encoder);
 		fft_free_tables();
 	}
 	return 0;
@@ -71,10 +71,10 @@ static float encoder_find_pitch(s_sample_ring *input, s_pitch_finder *pitch_stat
 {
 	float samples[514];
 
-	sample_ring_get(input, CHAT_CODEC_DELAY, PITCH_WINDOW, samples);
-	window_symmetric(samples, g_pitch_window, samples, PITCH_WINDOW);
-	*energy = vector_dot_product(samples, samples, PITCH_WINDOW) * (1.0f / PITCH_WINDOW);
-	fft_centered(samples, PITCH_WINDOW, samples, 9);
+	sample_ring_get(input, k_chat_codec_delay, k_pitch_window, samples);
+	window_symmetric(samples, g_pitch_window, samples, k_pitch_window);
+	*energy = vector_dot_product(samples, samples, k_pitch_window) * (1.0f / k_pitch_window);
+	fft_centered(samples, k_pitch_window, samples, 9);
 	return pitch_find(samples, pitch_state);
 }
 
@@ -86,10 +86,10 @@ static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pi
 {
 	float samples[261];
 	int count = window_length_for_pitch(pitch);
-	int onset = onset_find(onset_state, input, CHAT_CODEC_DELAY, count, samples);
+	int onset = onset_find(onset_state, input, k_chat_codec_delay, count, samples);
 
 	*position = onset;
-	sample_ring_get(input, onset + CHAT_CODEC_DELAY, count, samples);
+	sample_ring_get(input, onset + k_chat_codec_delay, count, samples);
 	vector_scale(samples, count, 2.0f, samples);
 	window_hamming(samples, count);
 	fft_centered(samples, count, spectrum, 9);
@@ -108,7 +108,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 	float coefficients[100];
 	float reflections[100];
 	float envelope[256];
-	float samples[PITCH_WINDOW];
+	float samples[k_pitch_window];
 	float warped[256];
 	int count, k;
 	float gain = 1.0f;
@@ -154,7 +154,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 	if (encoder->uses_effect)
 		effect->gain_change = params->gain / gain;
 	reflections_to_angles(12, reflections, params->spectrum);
-	sample_ring_get(input, position + CHAT_CODEC_DELAY, width, samples);
+	sample_ring_get(input, position + k_chat_codec_delay, width, samples);
 	vector_scale(samples, width, 2.0f, samples);
 	window_hamming(samples, width);
 	pitch_refine_in_time(samples, width, half->pitch, peak, 0.0f);
@@ -212,10 +212,10 @@ short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame
 	if ((encoder->field_28 & encoder->field_20) == 0)
 		return 1;
 	{
-		float samples[CHAT_CODEC_FRAME];
+		float samples[k_chat_codec_frame];
 
-		input_high_pass(input, samples, CHAT_CODEC_FRAME, encoder->preprocess, halve);
-		sample_ring_put(buffer, 0, CHAT_CODEC_FRAME, samples);
+		input_high_pass(input, samples, k_chat_codec_frame, encoder->preprocess, halve);
+		sample_ring_put(buffer, 0, k_chat_codec_frame, samples);
 	}
 	{
 		float phase[256];
@@ -224,7 +224,7 @@ short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame
 		encoder_get_spectrum(buffer, magnitude, half->pitch, encoder->onset, phase, &width, &position);
 		encoder_find_parameters(encoder, buffer, magnitude, phase, params, width, position, &creak, &peak);
 	}
-	encoder_find_first_half(encoder, params, CHAT_CODEC_DELAY + CHAT_CODEC_BLOCK, (short)encoder->field_28, peak, creak);
+	encoder_find_first_half(encoder, params, k_chat_codec_delay + k_chat_codec_block, (short)encoder->field_28, peak, creak);
 	creak_note_frame(params, encoder->creak);
 	encoder->last_pitch = half->pitch;
 	encoder->last_voicing = half->voicing[0];

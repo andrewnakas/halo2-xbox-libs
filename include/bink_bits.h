@@ -2,6 +2,7 @@
 // local variables, `bits` (what was read but not used), `from` (the next word) and `left` (how many bits are left).
 #pragma once
 #include "bink_lib.h"
+#include "layout_checks.h"
 
 typedef struct s_bits
 {
@@ -10,6 +11,7 @@ typedef struct s_bits
 	u32 left;                      // 0x8: how many bits are left
 	const u32 *start;              // 0xc: the first word
 } s_bits;
+CHECK_SIZE(s_bits, 0x10);
 
 #define BITS_START(stream, data) \
 	(stream).start = (const u32 *)(data); \

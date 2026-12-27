@@ -4,6 +4,7 @@
 // Sizes of swizzled and compressed textures are logarithms. Compressed ones are stored in blocks of 4 x 4 pixels, so no size counts as less than 2.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
+#include "layout_checks.h"
 
 float __stdcall d3d_exponential(float value);
 float __stdcall d3d_logarithm(float value);
@@ -250,8 +251,8 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword norm
 
 // by the logarithm of the power, three entries for each factor of 2
 extern const float g_specular_offsets[], g_specular_slopes[];
-#define ENTRIES_PER_E 4.328084946f            // 3 / ln 2
-#define LOGARITHM_OF_64 4.158883095f
+#define k_entries_per_e 4.328084946f            // 3 / ln 2
+#define k_logarithm_of_64 4.158883095f
 
 // Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
 // below 1 by a formula.
@@ -260,13 +261,13 @@ void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {
 	if (power < 1.0f)
 	{
-		float value = power == 0.0f ? 0.0f : d3d_exponential(-LOGARITHM_OF_64 / power);
+		float value = power == 0.0f ? 0.0f : d3d_exponential(-k_logarithm_of_64 / power);
 		*offset = -value;
 		*slope = 1.0f - (1.0f - value) * power;
 	}
 	else
 	{
-		power = d3d_logarithm(power) * ENTRIES_PER_E;
+		power = d3d_logarithm(power) * k_entries_per_e;
 		int index = d3d_float_to_int(power);
 		float part = power - (float)index;
 		float rest = 1.0f - part;
@@ -292,32 +293,32 @@ dword __stdcall d3d_linear_format(dword format)
 {
 	switch (format)
 	{
-	case FORMAT_A8R8G8B8:
-		format = FORMAT_LINEAR_A8R8G8B8;
+	case k_format_a8r8g8b8:
+		format = k_format_linear_a8r8g8b8;
 		break;
-	case FORMAT_X8R8G8B8:
-		format = FORMAT_LINEAR_X8R8G8B8;
+	case k_format_x8r8g8b8:
+		format = k_format_linear_x8r8g8b8;
 		break;
-	case FORMAT_R5G6B5:
-		format = FORMAT_LINEAR_R5G6B5;
+	case k_format_r5g6b5:
+		format = k_format_linear_r5g6b5;
 		break;
-	case FORMAT_X1R5G5B5:
-		format = FORMAT_LINEAR_X1R5G5B5;
+	case k_format_x1r5g5b5:
+		format = k_format_linear_x1r5g5b5;
 		break;
-	case FORMAT_A1R5G5B5:
-		format = FORMAT_LINEAR_A1R5G5B5;
+	case k_format_a1r5g5b5:
+		format = k_format_linear_a1r5g5b5;
 		break;
-	case FORMAT_D16:
-		format = FORMAT_LINEAR_D16;
+	case k_format_d16:
+		format = k_format_linear_d16;
 		break;
-	case FORMAT_D24S8:
-		format = FORMAT_LINEAR_D24S8;
+	case k_format_d24s8:
+		format = k_format_linear_d24s8;
 		break;
-	case FORMAT_F16:
-		format = FORMAT_LINEAR_F16;
+	case k_format_f16:
+		format = k_format_linear_f16;
 		break;
-	case FORMAT_F24S8:
-		format = FORMAT_LINEAR_F24S8;
+	case k_format_f24s8:
+		format = k_format_linear_f24s8;
 		break;
 	}
 	return format;
@@ -330,7 +331,7 @@ extern const dword g_tile_pitches[26];    // the pitches a tile can have
 // @retail 0x3fd820
 dword __stdcall d3d_tile_pitch(dword format, dword width)
 {
-	dword pitch = ((g_format_properties[format] & PROPERTY_BITS) * width >> 3) + 63 & ~63;
+	dword pitch = ((g_format_properties[format] & k_property_bits) * width >> 3) + 63 & ~63;
 	for (dword i = 0; i < 26; i++)
 	{
 		if (pitch <= g_tile_pitches[i])
@@ -352,43 +353,43 @@ dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 	int code = target->format_code();
 	switch (code)
 	{
-	case FORMAT_A8R8G8B8:
+	case k_format_a8r8g8b8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8;
 		swizzled = true;
 		break;
-	case FORMAT_LINEAR_A8R8G8B8:
+	case k_format_linear_a8r8g8b8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8;
 		swizzled = false;
 		break;
-	case FORMAT_X8R8G8B8:
+	case k_format_x8r8g8b8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X8R8G8B8_Z8R8G8B8;
 		swizzled = true;
 		break;
-	case FORMAT_LINEAR_X8R8G8B8:
+	case k_format_linear_x8r8g8b8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X8R8G8B8_Z8R8G8B8;
 		swizzled = false;
 		break;
-	case FORMAT_R5G6B5:
+	case k_format_r5g6b5:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5;
 		swizzled = true;
 		break;
-	case FORMAT_LINEAR_R5G6B5:
+	case k_format_linear_r5g6b5:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5;
 		swizzled = false;
 		break;
-	case FORMAT_X1R5G5B5:
+	case k_format_x1r5g5b5:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X1R5G5B5_Z1R5G5B5;
 		swizzled = true;
 		break;
-	case FORMAT_LINEAR_X1R5G5B5:
+	case k_format_linear_x1r5g5b5:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X1R5G5B5_Z1R5G5B5;
 		swizzled = false;
 		break;
-	case FORMAT_LINEAR_L8:
+	case k_format_linear_l8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_B8;
 		swizzled = false;
 		break;
-	case FORMAT_LINEAR_G8B8:
+	case k_format_linear_g8b8:
 		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_G8B8;
 		swizzled = false;
 		break;
@@ -403,22 +404,22 @@ dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 	{
 		switch (depth->format_code())
 		{
-		case FORMAT_D24S8:
-		case FORMAT_F24S8:
-		case FORMAT_LINEAR_D24S8:
-		case FORMAT_LINEAR_F24S8:
+		case k_format_d24s8:
+		case k_format_f24s8:
+		case k_format_linear_d24s8:
+		case k_format_linear_f24s8:
 			mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 			return mode;
-		case FORMAT_D16:
-		case FORMAT_F16:
-		case FORMAT_LINEAR_D16:
-		case FORMAT_LINEAR_F16:
+		case k_format_d16:
+		case k_format_f16:
+		case k_format_linear_d16:
+		case k_format_linear_f16:
 			mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z16;
 			return mode;
 		}
 		return mode;
 	}
-	if ((g_format_properties[code] & PROPERTY_BITS) == 32)
+	if ((g_format_properties[code] & k_property_bits) == 32)
 		mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 	else
 		mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z16;
@@ -431,21 +432,21 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 {
 	switch (depth->format_code())
 	{
-	case FORMAT_D16:
-	case FORMAT_LINEAR_D16:
-		*scale = HIGHEST_D16;
+	case k_format_d16:
+	case k_format_linear_d16:
+		*scale = k_highest_d16;
 		break;
-	case FORMAT_D24S8:
-	case FORMAT_LINEAR_D24S8:
-		*scale = HIGHEST_D24;
+	case k_format_d24s8:
+	case k_format_linear_d24s8:
+		*scale = k_highest_d24;
 		break;
-	case FORMAT_F16:
-	case FORMAT_LINEAR_F16:
-		*scale = HIGHEST_F16;
+	case k_format_f16:
+	case k_format_linear_f16:
+		*scale = k_highest_f16;
 		break;
-	case FORMAT_F24S8:
-	case FORMAT_LINEAR_F24S8:
-		*scale = HIGHEST_F24;
+	case k_format_f24s8:
+	case k_format_linear_f24s8:
+		*scale = k_highest_f24;
 		break;
 	default:
 		__assume(0);
@@ -457,9 +458,9 @@ __forceinline bool is_compressed(int format)
 	bool compressed = false;
 	switch (format)
 	{
-	case FORMAT_DXT1:
-	case FORMAT_DXT3:
-	case FORMAT_DXT5:
+	case k_format_dxt1:
+	case k_format_dxt3:
+	case k_format_dxt5:
 		compressed = true;
 	}
 	return compressed;
@@ -480,7 +481,7 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 		int width = (int)(format >> 20 & 0xf) - level;
 		int height = (int)(format >> 24 & 0xf) - level;
 		int depth = (int)(format >> 28) - level;
-		dword bits = g_format_properties[surface->format_code()] & PROPERTY_BITS;
+		dword bits = g_format_properties[surface->format_code()] & k_property_bits;
 		*out_height = 1 << (height <= 0 ? 0 : height);
 		*out_depth = 1 << (depth <= 0 ? 0 : depth);
 		*out_width = 1 << (width <= 0 ? 0 : width);
@@ -490,11 +491,11 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 		dword rows = 1 << maximum(least, height);
 		switch (code)
 		{
-		case FORMAT_DXT1:
+		case k_format_dxt1:
 			*out_pitch = columns * 2;
 			break;
-		case FORMAT_DXT3:
-		case FORMAT_DXT5:
+		case k_format_dxt3:
+		case k_format_dxt5:
 			*out_pitch = columns * 4;
 			break;
 		default:
@@ -513,10 +514,11 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 }
 
 // the public D3DUSAGE_ numbers
-#define USAGE_RENDER_TARGET 1
-#define USAGE_DEPTH_BUFFER 2
+#define k_usage_render_target 1
+#define k_usage_depth_buffer 2
 
 struct s_description { dword format, type, usage, bytes, multisample, width, height; };
+CHECK_SIZE(s_description, 0x1c);
 
 // Fills in the title's description of one level of a surface.
 // @retail 0x3fdb20
@@ -528,16 +530,16 @@ void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_descr
 	if (level == 0)
 	{
 		byte properties = g_format_properties[surface->format_code()];
-		if (properties & PROPERTY_TARGET)
-			description->usage = USAGE_RENDER_TARGET;
-		else if (properties & PROPERTY_DEPTH)
-			description->usage = USAGE_DEPTH_BUFFER;
+		if (properties & k_property_target)
+			description->usage = k_usage_render_target;
+		else if (properties & k_property_depth)
+			description->usage = k_usage_depth_buffer;
 	}
 	s_device *device = g_current_device;
 	if (surface->data == device->back_buffer->data)
 		description->multisample = device->multisample;
 	else
-		description->multisample = MULTISAMPLE_NONE;
+		description->multisample = k_multisample_none;
 	dword width, height, bytes, depth, pitch;
 	d3d_level_size(surface, level, &width, &height, &depth, &pitch, &bytes);
 	description->width = width;
@@ -549,10 +551,10 @@ __forceinline dword level_bytes(int format, dword width, dword bits)
 {
 	switch (format)
 	{
-	case FORMAT_DXT1:
+	case k_format_dxt1:
 		return (1 << width) * 2;
-	case FORMAT_DXT3:
-	case FORMAT_DXT5:
+	case k_format_dxt3:
+	case k_format_dxt5:
 		return (1 << width) * 4;
 	default:
 		return (1 << width) * bits >> 3;
@@ -565,8 +567,8 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 	dword *out_format,
 	dword *out_size)
 {
-	dword data = surface->data | CACHED_ADDRESS;
-	dword bits = g_format_properties[surface->format_code()] & PROPERTY_BITS;
+	dword data = surface->data | k_cached_address;
+	dword bits = g_format_properties[surface->format_code()] & k_property_bits;
 	dword size = surface->size;
 	dword pitch, bytes;
 	if (size == 0)
@@ -581,7 +583,7 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 			dword w = width;
 			dword h = height;
 			dword d = depth;
-			dword i = (surface->format & HEADER_LEVELS) >> 16;
+			dword i = (surface->format & k_header_levels) >> 16;
 			dword total = 0;
 			for (; i != 0; i--)
 			{
@@ -633,10 +635,10 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 	dword *out_size)
 {
 	byte properties = g_format_properties[format];
-	dword bits = properties & PROPERTY_BITS;
+	dword bits = properties & k_property_bits;
 	dword bytes = 0;
 	dword log_width, log_height, log_depth, line_width, line_height;
-	if ((properties & PROPERTY_SWIZZLED) || (int)format == FORMAT_DXT1 || (int)format > 0xd && (int)format <= FORMAT_DXT5)
+	if ((properties & k_property_swizzled) || (int)format == k_format_dxt1 || (int)format > 0xd && (int)format <= k_format_dxt5)
 	{
 		log_width = d3d_lowest_bit(width);
 		log_height = d3d_lowest_bit(height);
@@ -675,7 +677,7 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 	}
 	// from the highest bits down: the logarithms, levels, format, dimensions, HEADER_ bits
 	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0
-		? 3 : 2)) << 4 | (cube != 0 ? HEADER_CUBE : 0) | HEADER_NO_BORDER | HEADER_OBJECT_A;
+		? 3 : 2)) << 4 | (cube != 0 ? k_header_cube : 0) | k_header_no_border | k_header_object_a;
 	if (line_width != 0)
 		*out_size = (((pitch >> 6) - 1) << 12 | line_height - 1) << 12 | line_width - 1;
 	else

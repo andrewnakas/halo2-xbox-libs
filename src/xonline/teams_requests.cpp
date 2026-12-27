@@ -6,6 +6,7 @@
 // that, as long as create->task is not set), and nobody else has the address.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -14,6 +15,7 @@ extern "C"
 
 #pragma pack(push, 4)
 struct s_short_task : s_service_task { byte reply_data[0x124]; dword unknown_2c4; };   // when only the result counts
+CHECK_SIZE(s_short_task, 0x2c8);
 
 struct s_create_task : s_service_task // 0x960 bytes
 {
@@ -21,6 +23,7 @@ struct s_create_task : s_service_task // 0x960 bytes
 	s_team_properties team;       // 0x2d4: a copy; nothing here reads it
 	word unknown_95a[3];
 };
+CHECK_SIZE(s_create_task, 0x960);
 
 struct s_team_create              // 0x18 bytes: looks at the texts of a new team, then makes it
 {
@@ -31,31 +34,32 @@ struct s_team_create              // 0x18 bytes: looks at the texts of a new tea
 	s_name_task *names;           // 0x10: checks the texts
 	s_service_task *task;         // 0x14: makes the team
 };
+CHECK_SIZE(s_team_create, 0x18);
 #pragma pack(pop)
 
 // s_team_create.state
-#define CREATE_CHECK_TEXTS 0
-#define CREATE_SEND        1
+#define k_create_check_texts 0
+#define k_create_send        1
 
-#define TEXTS_NOT_CHECKED 0x80157102     // of the check: the team is made without it
+#define k_texts_not_checked 0x80157102     // of the check: the team is made without it
 
 // methods of the service, see online_teams_request_method
-#define METHOD_CHANGE    0
-#define METHOD_LIST      1
-#define METHOD_ANSWER    2
-#define METHOD_RECRUIT   3
-#define METHOD_FOR_REQUEST 4
-#define METHOD_OTHER     5
+#define k_method_change    0
+#define k_method_list      1
+#define k_method_answer    2
+#define k_method_recruit   3
+#define k_method_for_request 4
+#define k_method_other     5
 
 // tags of the memory blocks
-#define TAG_TEAM_BODY     0x84
-#define TAG_CREATE_TASK   0x8086         // the request
-#define TAG_DELETE        0x8088
-#define TAG_SET_MEMBER    0x8089
-#define TAG_REMOVE_MEMBER 0x808a
-#define TAG_LIST_TEAMS    0x808b
-#define TAG_LIST_MEMBERS  0x808c
-#define TAG_CREATE        0x808d         // the task with both steps
+#define k_tag_team_body     0x84
+#define k_tag_create_task   0x8086         // the request
+#define k_tag_delete        0x8088
+#define k_tag_set_member    0x8089
+#define k_tag_remove_member 0x808a
+#define k_tag_list_teams    0x808b
+#define k_tag_list_members  0x808c
+#define k_tag_create        0x808d         // the task with both steps
 
 // bytes of an s_team_body up to a field; s_team_body.size counts from the id on
 #define BODY_UP_TO(field) ((dword)&((s_team_body *)0)->field)
@@ -70,26 +74,26 @@ long __stdcall online_teams_request_method(long type)
 {
 	switch (type)
 	{
-	case TEAMS_OF_USER:
-	case TEAM_MEMBERS:
-		return METHOD_LIST;
-	case TEAM_CREATE:
-	case TEAM_DELETE:
-	case TEAM_REMOVE_MEMBER:
+	case k_teams_of_user:
+	case k_team_members:
+		return k_method_list;
+	case k_team_create:
+	case k_team_delete:
+	case k_team_remove_member:
 	case 0x40d:                       // nothing in the library sends it
-	case TEAM_SET_MEMBER:
-		return METHOD_CHANGE;
-	case TEAM_RECRUIT:
-		return METHOD_RECRUIT;
-	case TEAM_ANSWER:
-		return METHOD_ANSWER;
-	case TEAMS_FOR_REQUEST:
-		return METHOD_FOR_REQUEST;
+	case k_team_set_member:
+		return k_method_change;
+	case k_team_recruit:
+		return k_method_recruit;
+	case k_team_answer:
+		return k_method_answer;
+	case k_teams_for_request:
+		return k_method_for_request;
 	}
-	return METHOD_OTHER;
+	return k_method_other;
 }
 
-// Run of all requests but the one that makes a team: at the end the result is the one in the answer, ONLINE_DONE if that is 0. The error of
+// Run of all requests but the one that makes a team: at the end the result is the one in the answer, k_online_done if that is 0. The error of
 // the request if it failed.
 // @retail 0x3ae672
 HRESULT c_client::teams_request_step(s_service_task *task)
@@ -99,7 +103,7 @@ HRESULT c_client::teams_request_step(s_service_task *task)
 	{
 		result = ((s_team_reply *)task->reply)->result;
 		if (result == 0)
-			result = ONLINE_DONE;
+			result = k_online_done;
 	}
 	return result;
 }
@@ -110,7 +114,7 @@ void c_client::teams_request_free_body(s_service_task *task)
 {
 	if (task->body != 0)
 	{
-		memory_free(task->body, TAG_TEAM_BODY);
+		memory_free(task->body, k_tag_team_body);
 		task->body = 0;
 	}
 }
@@ -129,10 +133,10 @@ void c_client::teams_create_close(s_team_create *task)
 		service_task_close(task->task);
 		task->task = 0;
 	}
-	memory_free(task, TAG_CREATE);
+	memory_free(task, k_tag_create);
 }
 
-// Run: waits for the check of the four texts, then for the request that makes the team. ONLINE_DONE when it is made. A refused text gives
+// Run: waits for the check of the four texts, then for the request that makes the team. k_online_done when it is made. A refused text gives
 // the error for that text; else the error of the check, of the request or in the answer.
 // @retail 0x3ae6fa
 HRESULT c_client::teams_create_step(s_team_create *task)
@@ -140,9 +144,9 @@ HRESULT c_client::teams_create_step(s_team_create *task)
 	HRESULT result = 0;
 	switch (task->state)
 	{
-	case CREATE_CHECK_TEXTS:
+	case k_create_check_texts:
 		result = task_continue(task->names);
-		if (FAILED(result) && result != TEXTS_NOT_CHECKED)
+		if (FAILED(result) && result != k_texts_not_checked)
 			break;
 		if (result == 0)
 			break;
@@ -156,15 +160,15 @@ HRESULT c_client::teams_create_step(s_team_create *task)
 		task_close(task->names);
 		result = 0;
 		task->names = 0;
-		task->state = CREATE_SEND;
+		task->state = k_create_send;
 		break;
-	case CREATE_SEND:
+	case k_create_send:
 		result = task_continue(task->task);
 		if (result != 0 && SUCCEEDED(result))
 		{
 			result = ((s_team_reply *)task->task->reply)->result;
 			if (result == 0)
-				result = ONLINE_DONE;
+				result = k_online_done;
 		}
 		break;
 	}
@@ -187,13 +191,13 @@ HRESULT c_client::teams_check_properties(const char *, const s_team_properties *
 }
 
 // Starts to make a team: prepares the request and has the texts checked first. `properties` are those of the user as its first member, who
-// becomes its owner; `member_limit` is the most members. ONLINE_TEAMS_FORBIDDEN if the account may have no teams, E_INVALIDARG if a text is
+// becomes its owner; `member_limit` is the most members. k_online_teams_forbidden if the account may have no teams, E_INVALIDARG if a text is
 // too long, E_FAIL without a connection to the service, E_OUTOFMEMORY, or the error of logon_check_user or of the check.
 // @retail 0x3aebbb
 HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_member_properties *properties, dword member_limit, void *event, s_team_create **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_user *its;
 	s_team_create *create = 0;
 	s_create_task *task;
@@ -207,7 +211,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 	its = &logon_get_users()[user];
 	if (its->no_teams)
 	{
-		result = ONLINE_TEAMS_FORBIDDEN;
+		result = k_online_teams_forbidden;
 		goto done;
 	}
 	if (team == 0)
@@ -219,7 +223,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 	if (FAILED(result))
 		goto done;
 
-	create = (s_team_create *)memory_allocate_cleared(sizeof(s_team_create), TAG_CREATE);
+	create = (s_team_create *)memory_allocate_cleared(sizeof(s_team_create), k_tag_create);
 	if (create == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -228,7 +232,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 	task_init(create);
 	create->run = &c_client::teams_create_step;
 	create->cleanup = &c_client::teams_create_close;
-	task = (s_create_task *)memory_allocate_cleared(sizeof(s_create_task), TAG_CREATE_TASK);
+	task = (s_create_task *)memory_allocate_cleared(sizeof(s_create_task), k_tag_create_task);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -236,27 +240,27 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 	}
 	service_task_init(task, &g_online_teams_service, event);
 	task->close = &c_client::teams_request_free_body;
-	task->tag = TAG_CREATE_TASK;
+	task->tag = k_tag_create_task;
 	// sizes in bytes, with the zero
 	name_size = wcslen(team->name) * 2 + 2;
 	description_size = wcslen(team->description) * 2 + 2;
 	motto_size = wcslen(team->motto) * 2 + 2;
 	url_size = wcslen(team->url) * 2 + 2;
 	task->body_size = BODY_UP_TO(data) + (word)name_size + team->size + properties->length + (word)description_size + (word)motto_size + (word)url_size;
-	body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+	body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 	task->body = body;
 	if (body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+	if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 	{
 		result = E_FAIL;
 		goto done;
 	}
 	body->user = user;
-	body->type = TEAM_CREATE;
+	body->type = k_team_create;
 	body->size = SIZE_UP_TO(data);
 	body->id = its->id;
 	body->title_id = team_title.get(title_id);
@@ -300,7 +304,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 	}
 	task->reply_size = sizeof(task->reply_data);
 	task->reply = (s_team_reply *)task->reply_data;
-	create->state = CREATE_CHECK_TEXTS;
+	create->state = k_create_check_texts;
 	create->task = task;
 	names[0] = team->name;
 	names[1] = team->description;
@@ -323,21 +327,21 @@ done:
 HRESULT c_client::teams_delete_start(long user, s_user_id team, void *event, s_service_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = logon_check_user("XOnlineTeamDelete", user);
 	if (SUCCEEDED(result))
 	{
 		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), TAG_DELETE);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_delete);
 		if (task == 0)
 			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::teams_request_step;
 		task->close = &c_client::teams_request_free_body;
-		task->tag = TAG_DELETE;
+		task->tag = k_tag_delete;
 		task->body_size = BODY_UP_TO(member);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		task->body = body;
 		if (body == 0)
 		{
@@ -345,12 +349,12 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 		{
 			result = E_FAIL;
 			goto done;
 		}
-		body->type = TEAM_DELETE;
+		body->type = k_team_delete;
 		body->size = SIZE_UP_TO(member);
 		body->user = user;
 		body->id = users[user].id;
@@ -373,21 +377,21 @@ done:
 HRESULT c_client::teams_set_member_start(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_service_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = logon_check_user("XOnlineTeamMemberSetProperties", user);
 	if (SUCCEEDED(result))
 	{
 		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), TAG_SET_MEMBER);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_set_member);
 		if (task == 0)
 			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::teams_request_step;
 		task->close = &c_client::teams_request_free_body;
-		task->tag = TAG_SET_MEMBER;
+		task->tag = k_tag_set_member;
 		task->body_size = properties->length + BODY_UP_TO(member_data);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		task->body = body;
 		if (body == 0)
 		{
@@ -395,12 +399,12 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 		{
 			result = E_FAIL;
 			goto done;
 		}
-		body->type = TEAM_SET_MEMBER;
+		body->type = k_team_set_member;
 		body->size = SIZE_UP_TO(member_data);
 		body->user = user;
 		body->id = users[user].id;
@@ -431,21 +435,21 @@ done:
 HRESULT c_client::teams_remove_member_start(long user, s_user_id team, s_user_id member, void *event, s_service_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = logon_check_user("XOnlineTeamMemberRemove", user);
 	if (SUCCEEDED(result))
 	{
 		s_user *its = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), TAG_REMOVE_MEMBER);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_remove_member);
 		if (task == 0)
 			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::teams_request_step;
 		task->close = &c_client::teams_request_free_body;
-		task->tag = TAG_REMOVE_MEMBER;
+		task->tag = k_tag_remove_member;
 		task->body_size = BODY_UP_TO(privileges);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		task->body = body;
 		if (body == 0)
 		{
@@ -453,12 +457,12 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 		{
 			result = E_FAIL;
 			goto done;
 		}
-		body->type = TEAM_REMOVE_MEMBER;
+		body->type = k_team_remove_member;
 		body->size = SIZE_UP_TO(privileges);
 		body->user = user;
 		body->id = its[user].id;
@@ -470,7 +474,7 @@ no_memory:
 		task->reply_size = sizeof(task->reply_data);
 		for (dword i = 0; i < 4; i++)
 		{
-			if (online_users[i].id == member.id && !((online_users[i].flags ^ member.flags) & GUEST_NUMBER))
+			if (online_users[i].id == member.id && !((online_users[i].flags ^ member.flags) & k_guest_number))
 			{
 				teams_forget_info(i);
 				break;
@@ -490,17 +494,17 @@ done:
 HRESULT c_client::teams_list_start(long user, s_user_id owner, void *event, s_service_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = logon_check_user("XOnlineTeamEnumerateByUserXUID", user);
 	if (SUCCEEDED(result))
 	{
 		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_team_list *task = (s_team_list *)memory_allocate_cleared(sizeof(s_team_list), TAG_LIST_TEAMS);
+		s_team_list *task = (s_team_list *)memory_allocate_cleared(sizeof(s_team_list), k_tag_list_teams);
 		if (task == 0)
 			goto no_memory;
 		task->body_size = BODY_UP_TO(owner) + sizeof(qword);
-		task->body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+		task->body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		if (task->body == 0)
 		{
 no_memory:
@@ -510,14 +514,14 @@ no_memory:
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::teams_request_step;
 		task->close = &c_client::teams_request_free_body;
-		task->tag = TAG_LIST_TEAMS;
+		task->tag = k_tag_list_teams;
 		body = (s_team_body *)task->body;
-		if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 		{
 			result = E_FAIL;
 			goto done;
 		}
-		body->type = TEAMS_OF_USER;
+		body->type = k_teams_of_user;
 		body->size = SIZE_UP_TO(owner) + sizeof(qword);
 		body->user = user;
 		body->id = users[user].id;
@@ -542,21 +546,21 @@ done:
 HRESULT c_client::teams_list_members_start(long user, s_user_id team, dword flags, void *event, s_service_task **out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result = logon_check_user("XOnlineTeamMembersEnumerate", user);
 	if (SUCCEEDED(result))
 	{
 		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_member_list *task = (s_member_list *)memory_allocate_cleared(sizeof(s_member_list), TAG_LIST_MEMBERS);
+		s_member_list *task = (s_member_list *)memory_allocate_cleared(sizeof(s_member_list), k_tag_list_members);
 		if (task == 0)
 			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::teams_request_step;
 		task->close = &c_client::teams_request_free_body;
-		task->tag = TAG_LIST_MEMBERS;
+		task->tag = k_tag_list_members;
 		task->body_size = BODY_UP_TO(field_34) + sizeof(dword);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, TAG_TEAM_BODY);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		task->body = body;
 		if (body == 0)
 		{
@@ -564,13 +568,13 @@ no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		if (network_poll_logon(body->online_id, 0) != GATEWAY_ON)
+		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
 		{
 			result = E_FAIL;
 			goto done;
 		}
 		body->team = team.id;
-		body->type = TEAM_MEMBERS;
+		body->type = k_team_members;
 		body->size = SIZE_UP_TO(field_34) + sizeof(dword);
 		body->user = user;
 		body->id = users[user].id;

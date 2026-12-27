@@ -8,7 +8,7 @@
 3875f3 c_audio_file::fill_buffer | Reads the part of the file that is wanted into `to`. The buffer moves on only if the wanted position is before it or in its second half; if it does not move, nothing is read unless `always` is set. Fails with the error of the system; an asynchronous read is not waited for here.
 387687 c_audio_file::get_info | Tells the caller how large its buffers should be: 4,096 bytes for each channel, which are 2,048 samples.
 3876ab c_audio_file::end_after_packets | Does nothing. It has the place of the function of that name in c_stream_interface (include/dsound_device.h).
-3876b0 c_audio_file::get_status | Tells whether add_packet can take a packet: AUDIO_FILE_TAKES_OUTPUT, or 0 if it is asynchronous and all records of the queue are in use.
+3876b0 c_audio_file::get_status | Tells whether add_packet can take a packet: k_audio_file_takes_output, or 0 if it is asynchronous and all records of the queue are in use.
 3876f4 c_audio_file::get_texts | Copies title, author, copyright, description and rating, see asf_get_texts. E_FAIL if they cannot be read.
 387710 c_audio_file::get_description | Tells version, sample rate, channels, duration in milliseconds and bit rate of the stream.
 38774a c_audio_file::get_position | Returns the position in the file from which was read last, in bytes. The other two parameters are ignored: it does not move anything.
@@ -29,33 +29,33 @@
 387db0 audio_file_create | Makes an audio file object that reads through a callback. The decoder yields to other threads after each `yield_period` blocks, 1,000 if that is 0. `out` gets the object, null on failure: E_FAIL without a callback or if the stream cannot be opened, E_OUTOFMEMORY.
 387e31 WmaCreateInMemoryDecoder | Public entry, the only one that the game uses: makes an object that decodes a stream which the callback hands over piece by piece.
 # --- the parser of the file: packets
-387e3a asf_next_payload | Moves on to the next superframe of the audio stream: through the packets of the file and the payloads in them, past those of other streams. Returns 0 when there is one, ASF_END behind the last packet, ASF_WAIT if the packet is not there yet (the same packet is tried again next time), else an error.
+387e3a asf_next_payload | Moves on to the next superframe of the audio stream: through the packets of the file and the payloads in them, past those of other streams. Returns 0 when there is one, k_asf_end behind the last packet, k_asf_wait if the packet is not there yet (the same packet is tried again next time), else an error.
 387ff7 asf_close | Closes the parser and its decoder, frees everything and sets the pointer to null. Null is allowed. Returns 0.
-3880de asf_create | Closes what `out` points to and makes a new parser, which gets its data from `reader`. ASF_FAILED if there is no memory. asf_open comes next.
-38812a asf_get_info | Copies what the file object wants to know of the header. ASF_UNSUPPORTED if the sample rate is not one of the seven usual ones.
-388205 asf_get_texts | Copies the five texts of the header (UTF-16). The caller sets the size of each of its buffers in bytes, 0 for a text it does not want, and gets the size of the text; with a null buffer it gets the size alone. A text that is longer than the buffer is cut. ASF_READ_FAILED if one cannot be read.
-388463 asf_seek | Continues at the packet for a time in milliseconds, calculated as if all packets were equally long. Returns the time at which that packet begins, or the whole duration if that cannot be found out. As in the original the errors ASF_FAILED and ASF_BAD_ARGUMENT (1 and 2) look like times.
-388533 asf_decode_block | Has the decoder decode the next block, whose samples asf_take_samples then hands out. Returns 0 also when the data has run out for the moment: then there are no samples, and the next call goes on at the same place. ASF_END at the end of the stream, else an error.
+3880de asf_create | Closes what `out` points to and makes a new parser, which gets its data from `reader`. k_asf_failed if there is no memory. asf_open comes next.
+38812a asf_get_info | Copies what the file object wants to know of the header. k_asf_unsupported if the sample rate is not one of the seven usual ones.
+388205 asf_get_texts | Copies the five texts of the header (UTF-16). The caller sets the size of each of its buffers in bytes, 0 for a text it does not want, and gets the size of the text; with a null buffer it gets the size alone. A text that is longer than the buffer is cut. k_asf_read_failed if one cannot be read.
+388463 asf_seek | Continues at the packet for a time in milliseconds, calculated as if all packets were equally long. Returns the time at which that packet begins, or the whole duration if that cannot be found out. As in the original the errors k_asf_failed and k_asf_bad_argument (1 and 2) look like times.
+388533 asf_decode_block | Has the decoder decode the next block, whose samples asf_take_samples then hands out. Returns 0 also when the data has run out for the moment: then there are no samples, and the next call goes on at the same place. k_asf_end at the end of the stream, else an error.
 3886b0 asf_take_samples | Hands out up to `count` samples for each channel. With a `right` of its own a stereo stream is taken apart into two buffers, half the number at a time; else the channels alternate in `left`. Returns the number for each channel.
-388777 asf_feed_decoder | The decoder's reader: copies up to 128 bytes of the superframe to `copy`. Returns DATA_NEW_SUPERFRAME for its first piece, 0 for the others and also, with a size of 0, while the next packet is not there yet. DATA_NEW_SUPERFRAME with a size of 0 is the end of the stream.
-388aa9 asf_open | Reads the header of the file and opens a decoder for its audio stream; the first packet comes next. ASF_READ_FAILED for any trouble with the header, ASF_UNSUPPORTED for a format that the decoder does not know, ASF_BAD_PROTECTION if the stream is protected by something else than "DRM", ASF_FAILED if the decoder fails for another reason.
+388777 asf_feed_decoder | The decoder's reader: copies up to 128 bytes of the superframe to `copy`. Returns k_data_new_superframe for its first piece, 0 for the others and also, with a size of 0, while the next packet is not there yet. k_data_new_superframe with a size of 0 is the end of the stream.
+388aa9 asf_open | Reads the header of the file and opens a decoder for its audio stream; the first packet comes next. k_asf_read_failed for any trouble with the header, k_asf_unsupported for a format that the decoder does not know, k_asf_bad_protection if the stream is protected by something else than "DRM", k_asf_failed if the decoder fails for another reason.
 # --- the parser of the file: the header
 388b7d asf_time_to_ms | Turns a time in units of 100 ns into milliseconds.
 388bb6 asf_copy_from_header | Copies `size` bytes at `position` of the file, 128 at a time. Returns `size`, or 0 if not all of them can be read.
 388c29 asf_read_object_header | Reads the head of the next object: its GUID and its size in bytes, which counts the 24 bytes of this head too.
-388ce0 asf_read_header_object | Reads the header object, which holds all the others, and its size. ASF_BAD_HEADER if the file does not begin with one.
-388dd1 asf_read_file_properties | Reads the file properties: number and size of the packets, duration, preroll. ASF_FAILED if there are no packets or if they differ in size.
-388e8a asf_read_stream_properties | Reads the properties of a stream. That of audio becomes the stream to be played, with its WAVE format: version 1 or 2 of the codec; ASF_FAILED for another one. Streams that are not audio are passed over.
+388ce0 asf_read_header_object | Reads the header object, which holds all the others, and its size. k_asf_bad_header if the file does not begin with one.
+388dd1 asf_read_file_properties | Reads the file properties: number and size of the packets, duration, preroll. k_asf_failed if there are no packets or if they differ in size.
+388e8a asf_read_stream_properties | Reads the properties of a stream. That of audio becomes the stream to be played, with its WAVE format: version 1 or 2 of the codec; k_asf_failed for another one. Streams that are not audio are passed over.
 389181 asf_read_protection | Reads the object about protection: secret data, kind of protection, key name; the address for a licence is passed over. As in the original nothing checks that the three fit into their places.
 389387 asf_read_text_sizes | Reads the sizes of the five texts and notes where they begin. asf_get_texts reads them.
 389427 asf_read_attributes | Reads the list of names with values (extended content description); only the first such object counts. As in the original a name of more than 124 bytes goes wrong: `name` points to words, so that each further piece lands twice as far as it should, behind the memory of the name.
 389779 asf_read_extra | Reads an object whose meaning is not known: 4 bytes that are ignored, a size, and as many bytes, which are kept in `extra`. Nothing here uses them.
 38985a asf_read_header | Reads the whole header, object by object; unknown ones are passed over. With `load` 0 the attributes are passed over too. At the end first_packet and data_start are the position of the first packet.
 # --- the parser of the file: heads of packets and payloads
-3899c3 asf_read_packet_header | Reads the head of the packet at `packet`: how its fields are coded, its length and padding, when it is to be played, and the number of payloads. ASF_FAILED for a form that is not supported, ASF_READ_FAILED if it is not there.
-389dcb asf_read_payload_header | Reads the head of the payload at parse_offset of the packet and moves parse_offset behind the whole payload. ASF_READ_FAILED if it is not there, ASF_END if it does not fit into the packet.
+3899c3 asf_read_packet_header | Reads the head of the packet at `packet`: how its fields are coded, its length and padding, when it is to be played, and the number of payloads. k_asf_failed for a form that is not supported, k_asf_read_failed if it is not there.
+389dcb asf_read_payload_header | Reads the head of the payload at parse_offset of the packet and moves parse_offset behind the whole payload. k_asf_read_failed if it is not there, k_asf_end if it does not fit into the packet.
 # --- the decoder as the parser sees it
-38a0c5 decoder_open | Makes a decoder for a format. E_OUTOFMEMORY, DECODER_UNSUPPORTED, or E_FAIL for all other errors; as in the original the memory is not given back then.
+38a0c5 decoder_open | Makes a decoder for a format. E_OUTOFMEMORY, k_decoder_unsupported, or E_FAIL for all other errors; as in the original the memory is not given back then.
 38a13f decoder_close | Closes a decoder and sets the pointer to null. Null is allowed. Returns 0.
 38a16b decoder_reset | See superframe_reset. E_INVALIDARG without a decoder.
 38a189 decoder_begin_superframe | See superframe_begin. E_INVALIDARG without a decoder.
@@ -65,14 +65,14 @@
 38a21a decoder_allocate | Allocates a decoder and clears it. Null if there is no memory. The two parameters only go to decoder_notice.
 38a2d3 codec_set_up_channels | Gives each channel its parts of the memory that all channels share, and clears the rest.
 38a4af superframe_reset | Forgets the bits that were read, after a seek or an error. The next superframe may have any number.
-38a4e3 superframe_begin | Reads the head of the next superframe. If its number does not follow the last one, something was lost: then it skips the bits that finish a frame of the superframe before, clears the overlap, and the next block will not be heard. DECODER_NO_DATA if the data has run out; the call can be repeated.
-38a6bd superframe_decode_block | Decodes the next block and makes its samples ready; `count` gets their number. All samples of the block before must have been taken. Returns SUPERFRAME_DONE behind the last block of the superframe, DECODER_NO_DATA if the data has run out: then the next call goes on at the same place. DECODER_BAD_DATA is an error in the stream.
+38a4e3 superframe_begin | Reads the head of the next superframe. If its number does not follow the last one, something was lost: then it skips the bits that finish a frame of the superframe before, clears the overlap, and the next block will not be heard. k_decoder_no_data if the data has run out; the call can be repeated.
+38a6bd superframe_decode_block | Decodes the next block and makes its samples ready; `count` gets their number. All samples of the block before must have been taken. Returns k_superframe_done behind the last block of the superframe, k_decoder_no_data if the data has run out: then the next call goes on at the same place. k_decoder_bad_data is an error in the stream.
 38a855 superframe_take_samples | Hands out samples of the block, see codec_take_samples; 0 while a block is half decoded.
 38a886 block_decode | Decodes a block in three steps, each of which can be repeated when the data runs out: its head, its values, and then, without reading, the spectrum and the transform. For all streams but those of block_decode_directly.
-38aaef frame_add_block | Notes the sizes of the block behind the current one, of the one before it and of the current one itself. The last two only come with the first block of a superframe and are else 0. `after` is 0 in streams without sizes: there each block is a whole frame. DECODER_BAD_DATA if the blocks reach over the end of the frame.
+38aaef frame_add_block | Notes the sizes of the block behind the current one, of the one before it and of the current one itself. The last two only come with the first block of a superframe and are else 0. `after` is 0 in streams without sizes: there each block is a whole frame. k_decoder_bad_data if the blocks reach over the end of the frame.
 38abac block_decode_directly | The same for streams with exponents and without noise. The values go into the spectrum as soon as they are read, without a list of them.
 38ae2a decoder_read_own_data | The reader if the caller gives none: hands out the data that the decoder itself holds, once. It does not fill `copy`, but bits_fetch reads only that; so it could not work, and nothing here uses it.
-38ae77 decoder_set_up | Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and which functions decode. superframe_samples is not used. DECODER_UNSUPPORTED or E_INVALIDARG for a format that is not known, E_OUTOFMEMORY.
+38ae77 decoder_set_up | Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and which functions decode. superframe_samples is not used. k_decoder_unsupported or E_INVALIDARG for a format that is not known, E_OUTOFMEMORY.
 38b086 decoder_frame_samples | Returns the number of samples in a frame: 512 up to 16,000 a second, 1,024 or 2,048 above; twice as many, and so on, until a frame has at least one byte. 0 for an unknown version, for more than 48,000 a second or without a bit rate.
 # --- the codec: memory and setup
 38b167 decoder_free_aligned | Frees memory of decoder_allocate_aligned. Null is allowed.
@@ -84,31 +84,31 @@
 38b43f codec_free | Frees the state of a codec and all its memory.
 38b555 codec_set_band_edges | Makes the edges of the bands for each block size: after tables for some rates and sizes, else after the critical bands of hearing. All edges but those of version 1 are multiples of 4.
 38baf0 channel_write_samples | Writes up to `count` samples of one channel, which may be any number: the block fades in over the overlap of the block before, with a window from an oscillator, and the rest is copied. `count` gets their number. Returns 0.
-38bdfe block_set_size | Sets everything that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out. DECODER_BAD_DATA for a size that the stream should not have.
+38bdfe block_set_size | Sets everything that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out. k_decoder_bad_data for a size that the stream should not have.
 38c069 codec_choose_level_bits | Chooses how many bits a level has that is written in full: the louder the block, the fewer.
 38c146 channel_band_factor | Returns the factor for the values of a band: the gain times the band's exponent against the largest one, but no less than 71 steps below it.
-38c180 channel_read_spectrum | Reads the values of a channel straight into its spectrum, each one times the factor of its band. DECODER_BAD_DATA if there are no exponents yet; other errors come from the reader.
+38c180 channel_read_spectrum | Reads the values of a channel straight into its spectrum, each one times the factor of its band. k_decoder_bad_data if there are no exponents yet; other errors come from the reader.
 38c440 codec_drop_first_samples | Decides how much is not heard at the beginning of a stream: the first block, or two frames if all channels are coded in it but have only zeros.
 38c4c0 drop_samples | Takes samples that are not to be heard off the beginning of the output. As in the original it moves half as much as it should: the caller gives the number of channels for `size`, but a sample has two bytes.
-38c519 channel_look_for_values | Notes in has_values whether one of the values is not 0. Only at the beginning of a stream (CODEC_FIRST_BLOCK), else it notes 0.
+38c519 channel_look_for_values | Notes in has_values whether one of the values is not 0. Only at the beginning of a stream (k_codec_first_block), else it notes 0.
 38c557 channel_look_for_lines | The same for the spectrum.
 38c594 decoder_allocate_aligned | Allocates memory at a multiple of `alignment`, a power of two up to 128. The byte in front of it says how far it was moved. Null if there is no memory.
 38c5d1 codec_allocate | Allocates the memory of a codec whose format is known, and calculates bands and noise. E_OUTOFMEMORY.
 38c773 block_finish | Makes the samples of a decoded block ready to be taken; `count` gets their number. Moves on past those that are not to be heard, and turns the oscillators of the window by as much: by nothing or half of it, other parts do not come up.
 38ca0c write_samples | Writes the samples of all channels with channel_write_samples, which can do any number of them.
 38ca58 codec_take_samples | Writes up to `count` samples for each channel, as many as fit into `size` bytes, with the channels alternating. `count` gets their number. Returns 0.
-38caf0 codec_set_up | Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do the work. DECODER_UNSUPPORTED for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
+38caf0 codec_set_up | Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do the work. k_decoder_unsupported for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
 # --- the reader of bits
 38ce1a bits_initialize | Clears the reader of bits. The caller sets the function that brings the data.
 38ce55 bits_forget | Forgets all bits that are not read yet. The next superframe may have any number.
-38ce6e bits_fetch | Asks the reader for more data, reads the head of a new superframe and fills `bits`; `left` gets the bytes that are left then. No more data is no error: is_at_end is set. DECODER_SUPERFRAME_LOST if the number does not follow the last one; the bits then stand behind the head of the new superframe.
+38ce6e bits_fetch | Asks the reader for more data, reads the head of a new superframe and fills `bits`; `left` gets the bytes that are left then. No more data is no error: is_at_end is set. k_decoder_superframe_lost if the number does not follow the last one; the bits then stand behind the head of the new superframe.
 38cffa bits_rewind | Goes back to the beginning of the superframe, behind its head.
 38d059 bits_peek_some | Returns the next `count` bits at the upper end of `value`, without taking them. If there are fewer, as at the end of the stream, zeros follow them.
-38d0da bits_peek | The same for streams whose superframes have heads: DECODER_NO_DATA if there are not so many bits.
-38d15e bits_need | DECODER_NO_DATA if there are not `count` bits, after it has asked for more once. So a part of a block is only begun when all of it is there.
-38d1cd bits_skip | Skips up to 25 bits. DECODER_NO_DATA if there are not so many.
+38d0da bits_peek | The same for streams whose superframes have heads: k_decoder_no_data if there are not so many bits.
+38d15e bits_need | k_decoder_no_data if there are not `count` bits, after it has asked for more once. So a part of a block is only begun when all of it is there.
+38d1cd bits_skip | Skips up to 25 bits. k_decoder_no_data if there are not so many.
 38d23f bits_read_last | Finishes a value whose first bits, `high`, are read already, while the last bytes of the data come up; `count` bits are missing. Called by bits_read only.
-38d2e5 bits_read | Reads a value of up to 32 bits. DECODER_NO_DATA if there are not so many.
+38d2e5 bits_read | Reads a value of up to 32 bits. k_decoder_no_data if there are not so many.
 # --- output of samples
 38d3c3 channel_save_overlap | Lets the second half of a block fade out and keeps it, for the next block to fade in over it. A value has 17 bits: the lower 16 go to `overlap`, the sign to `overlap_signs`. Returns 0.
 38ddff channel_write_samples_16 | The same as channel_write_samples, but with a window from a table, and only 16 samples at a time where the blocks overlap. Returns 1 if another number is wanted, and `count` is a multiple of 16 then; the caller begins again with write_samples.
@@ -116,12 +116,12 @@
 38f400 write_samples_16 | Writes the samples of all channels with channel_write_samples_16. If the number does not fit that, write_samples takes over from then on.
 # --- what a block says
 38f46b channel_read_pair | Reads the next value and the zeros in front of it into `run`, `level` and `is_negative`: a code from the tree, a code and both numbers in full, or the code for "only zeros from here on".
-38f5c2 channel_read_values_to | Reads the values of a channel up to number `end`. If the data runs out it goes on at the same place next time. DECODER_BAD_DATA if the zeros reach over the end.
+38f5c2 channel_read_values_to | Reads the values of a channel up to number `end`. If the data runs out it goes on at the same place next time. k_decoder_bad_data if the zeros reach over the end.
 38f63f channel_choose_tree | Chooses the code tree of the second channel, which has trees of its own for the difference of two channels.
 38f70e block_read_filters | Reads the weights of a block that come from a filter: ten numbers for each channel, turned into a weight for each line. A block without such numbers takes over those of the block before, stretched to its own size.
 38f83c block_read_noise_bands | Reads for each channel which bands have only noise, and how loud: the first gain in full, the others as differences.
 38fa5c block_noise_levels | Calculates the levels of the noise bands of all channels against the last one, from the weights of their lines.
-38fb92 block_read_header | Reads the head of a block: the sizes of blocks, which channels have values, gain, noise bands, exponents or filters. If the data runs out it goes on with the same part next time. Ends with header_state HEADER_DONE. DECODER_BAD_DATA is an error in the stream.
+38fb92 block_read_header | Reads the head of a block: the sizes of blocks, which channels have values, gain, noise bands, exponents or filters. If the data runs out it goes on with the same part next time. Ends with header_state _header_done. k_decoder_bad_data is an error in the stream.
 390118 channel_read_values | Reads the values of a channel, if it has any.
 390138 block_read_values | Reads the values of all channels.
 3901a2 float_truncate | Turns a number into an integer and cuts the fraction off.
@@ -143,17 +143,17 @@
 391a1c make_root_tables | Makes the tables of x ^ (-1/4), one for the mantissa and one for the exponent of a float.
 391a77 filter_weights_at_four | Calculates the weights at four lines, i, n - i, n + i and 2n - i, for which the same sines and cosines serve.
 391ca6 filter_to_weights | Calculates the weight of each line from the ten coefficients of a filter: the square root of the filter's gain at that frequency. Each step of the loop makes sixteen of them. The largest one goes to `divisor`. E_FAIL if all are 0.
-392447 tree_read_code | Looks up the next code. `length` gets its number of bits, which the caller has to skip, `value` its value, and `rest` (may be null) the bits behind it. DECODER_NO_DATA if there are too few bits. An entry of the tree is either the way to the next branch, or, with the highest bit set, a value and the length of its code; a value of 0x3fc or more says how far behind the entry the real one stands. The first eight steps take two bits each, the others one.
+392447 tree_read_code | Looks up the next code. `length` gets its number of bits, which the caller has to skip, `value` its value, and `rest` (may be null) the bits behind it. k_decoder_no_data if there are too few bits. An entry of the tree is either the way to the next branch, or, with the highest bit set, a value and the length of its code; a value of 0x3fc or more says how far behind the entry the real one stands. The first eight steps take two bits each, the others one.
 # --- tables and globals
 392830 low_bits | masks of the lowest 0 to 32 bits
 3929b8 exponent_codes | code tree of the differences between exponents; 60 stands for 0
 392b80 noise_gain_codes | code tree of the differences between the gains of noise bands; 18 stands for 0
-392c18 codes_high | code tree for TREE_HIGH: pairs of a run of zeros and a level
-3932e8 codes_middle | code tree for TREE_MIDDLE
-394928 difference_codes_high | code tree for the difference of two channels; TREE_HIGH
-394fc8 difference_codes_middle | code tree for the difference of two channels; TREE_MIDDLE
-395f70 codes_low | code tree for TREE_LOW
-396928 difference_codes_low | code tree for the difference of two channels; TREE_LOW
+392c18 codes_high | code tree for k_tree_high: pairs of a run of zeros and a level
+3932e8 codes_middle | code tree for k_tree_middle
+394928 difference_codes_high | code tree for the difference of two channels; k_tree_high
+394fc8 difference_codes_middle | code tree for the difference of two channels; k_tree_middle
+395f70 codes_low | code tree for k_tree_low
+396928 difference_codes_low | code tree for the difference of two channels; k_tree_low
 39259c asf_header | GUID of the header object
 3925ac asf_file_properties | GUID of the file properties
 3925bc asf_stream_properties | GUID of the stream properties

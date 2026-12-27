@@ -15,9 +15,9 @@ extern "C"
 	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 }
 
-#define SHORT_PATH_SIZE 360
+#define k_short_path_size 360
 
-#define SAVED_HEAD 8                         // bytes of an s_saved_d_drive in front of the texts
+#define k_saved_head 8                         // bytes of an s_saved_d_drive in front of the texts
 
 // Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks takes over, if there is
 // one (XOnline has one). Returns only on failure, with an error code.
@@ -26,7 +26,7 @@ int WINAPI XLaunchNewImageA(const char *path, void *data)
 {
 	for (launch_hook *hook = g_launch_hooks; hook < g_launch_hooks_end; hook++)
 		if (*hook != 0)
-			return (*hook)(path, data, LAUNCH_UPDATE_DASHBOARD, LDT_TITLE);
+			return (*hook)(path, data, k_launch_update_dashboard, LDT_TITLE);
 	return XapipLaunchNewImageInternal(path, data, 0, LDT_TITLE);
 }
 
@@ -42,7 +42,7 @@ NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, B
 		return STATUS_NO_MEMORY;
 	MmPersistContiguousMemory(*LaunchDataPage, PAGE_SIZE, TRUE);
 	if (d_drive == 0)
-		d_drive = DISC_DRIVE;
+		d_drive = k_disc_drive;
 	char *launch_path = (*LaunchDataPage)->Header.szLaunchPath;
 	memset(*LaunchDataPage, 0, PAGE_SIZE);
 	(*LaunchDataPage)->Header.dwLaunchDataType = type;
@@ -54,12 +54,12 @@ NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, B
 	{
 		if (d_drive != 0 && with_d_drive)
 		{
-			lstrcpynA(launch_path, d_drive, LAUNCH_PATH_SIZE - 1);
+			lstrcpynA(launch_path, d_drive, k_launch_path_size - 1);
 			length = strlen(launch_path);
 			launch_path[length] = ';';
 			length++;
 		}
-		lstrcpynA(launch_path + length, path, LAUNCH_PATH_SIZE - length);
+		lstrcpynA(launch_path + length, path, k_launch_path_size - length);
 	}
 	return 0;
 }
@@ -72,7 +72,7 @@ DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data)
 	if (*LaunchDataPage != 0)
 	{
 		if ((*LaunchDataPage)->Header.dwLaunchDataType == LDT_FROM_DASHBOARD
-			|| (*LaunchDataPage)->Header.dwLaunchDataType == LDT_FOR_ANY_TITLE
+			|| (*LaunchDataPage)->Header.dwLaunchDataType == k_ldt_for_any_title
 			|| (*LaunchDataPage)->Header.dwTitleId == EXECUTABLE->certificate->title_id)
 		{
 			*type = (*LaunchDataPage)->Header.dwLaunchDataType;
@@ -103,7 +103,7 @@ DWORD WINAPI XWriteTitleInfoAndRebootA(const char *path, const char *d_drive, DW
 // @retail 0x2d0e12
 void WINAPI XapipUpdateGetCurrentDDriveMapping(char *d_drive, DWORD size)
 {
-	char target[LAUNCH_PATH_SIZE];
+	char target[k_launch_path_size];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING link;
 	HANDLE handle;
@@ -123,7 +123,7 @@ void WINAPI XapipUpdateGetCurrentDDriveMapping(char *d_drive, DWORD size)
 	if (NT_SUCCESS(status))
 		lstrcpynA(d_drive, target, size < link.Length + 1 ? size : link.Length + 1);
 	else
-		lstrcpynA(d_drive, DISC_DRIVE, size);
+		lstrcpynA(d_drive, k_disc_drive, size);
 }
 
 // Saves the target of drive D: and the path of the program in the unused part of the launch data page, so that the next title
@@ -133,7 +133,7 @@ void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const 
 {
 	PLAUNCH_DATA_PAGE page = *LaunchDataPage;
 	DWORD length = strlen(d_drive) + 1;
-	if (strlen(path) + length + SAVED_HEAD < sizeof(page->Pad))
+	if (strlen(path) + length + k_saved_head < sizeof(page->Pad))
 	{
 		BYTE *saved = page->Pad;
 		*(WORD *)saved = 1;
@@ -150,13 +150,13 @@ void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const 
 	}
 }
 
-// Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with LAUNCH_DRIVE_Y, on the partition of
+// Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with k_launch_drive_y, on the partition of
 // the dashboard; into the dashboard if `path` is 0. Returns only on failure: ERROR_INVALID_PARAMETER for any other path.
 // @retail 0x2d111e
 DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD flags, DWORD type)
 {
-	char d_drive[SHORT_PATH_SIZE];
-	char full_path[SHORT_PATH_SIZE];
+	char d_drive[k_short_path_size];
+	char full_path[k_short_path_size];
 	if (path == 0)
 		return XWriteTitleInfoAndRebootA(0, 0, data != 0 ? LDT_LAUNCH_DASHBOARD : LDT_NONE, EXECUTABLE->certificate->title_id, data);
 
@@ -182,7 +182,7 @@ DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD fla
 			if (_snprintf(full_path, sizeof(full_path), g_update_path_format, title_id, path) < 0)
 				goto invalid;
 		}
-		else if ((flags & LAUNCH_DRIVE_Y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
+		else if ((flags & k_launch_drive_y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
 		{
 			path += 3;
 			if (_snprintf(full_path, sizeof(full_path), "%s%s", g_dashboard_partition, path) < 0)
@@ -213,7 +213,7 @@ invalid:
 // @retail 0x2d1ad8
 void WINAPI XapiBootToDash(DWORD reason, DWORD parameter_1, DWORD parameter_2)
 {
-	if (EXECUTABLE->certificate->title_id != DASHBOARD_TITLE_ID)
+	if (EXECUTABLE->certificate->title_id != k_dashboard_title_id)
 	{
 		struct { DWORD reason; DWORD title_id; DWORD parameters[2]; BYTE unknown_10[0xbf0]; } data;   // the launch data of the dashboard
 		memset(&data, 0, sizeof(data));

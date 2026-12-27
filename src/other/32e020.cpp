@@ -264,7 +264,7 @@ bool c_cache::truncate_32e840()
 
 void c_cache::update_32ea10(c_heap *new_heap, c_new_pages *pages, c_cache *new_parent, c_find *new_private, c_find *new_public)
 {
-	if (new_parent != NO_PARENT)
+	if (new_parent != k_no_parent)
 		new_parent->children++;
 	update_32fc70(new_heap, pages, new_parent, new_private, new_public);
 }

@@ -7,6 +7,7 @@
 
 #pragma warning(disable: 4291)
 #include <new>
+#include "layout_checks.h"
 
 typedef void (__cdecl *t_descriptor_callback)();        // make, prepare, clean up, save, load; the types differ
 struct s_havok_enum;                                    // an enumeration: its name, and the names of its values
@@ -20,6 +21,7 @@ struct s_havok_type_member              // one setting: a field of the record wi
 	word flags;                     // 0xc
 	word offset;                    // 0xe: in the record
 };
+CHECK_SIZE(s_havok_type_member, 0x10);
 
 struct c_havok_type_descriptor          // 0x28 bytes, the vtable first
 {
@@ -29,11 +31,12 @@ struct c_havok_type_descriptor          // 0x28 bytes, the vtable first
 		const s_havok_enum *const *enums, long enum_count, const s_havok_type_member *members, long member_count);
 	~c_havok_type_descriptor();     // that of the base class: it forgets the name in the registry of objects
 };
+CHECK_SIZE(c_havok_type_descriptor, 0x28);
 // @symbol ??0c_havok_type_descriptor@@QAE@PBDPAU0@PBQ6AXXZJPBQBUs_havok_enum@@JPBUs_havok_type_member@@J@Z 0x2d9750
 // @symbol ??1c_havok_type_descriptor@@QAE@XZ 0x3192b0
 
 #define LIST(array) array, sizeof(array) / sizeof(array[0])     // two arguments: a list and its length
-#define NO_LIST 0, 0
+#define k_no_list 0, 0
 
 extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_callbacks_type, g_havok_descriptor_type,
 	g_havok_swept_shape_type, g_havok_rounded_shape_type, g_havok_rounded_shape_parent_type, g_havok_shape_base_type,
@@ -87,7 +90,7 @@ void destroy_havok_base_type_descriptor()
 void construct_havok_base_type_descriptor()
 {
 	new (&g_havok_base_type_descriptor) c_havok_type_descriptor(g_havok_base_type_descriptor_name, 0,
-		0, 0, NO_LIST, NO_LIST);
+		0, 0, k_no_list, k_no_list);
 	atexit(destroy_havok_base_type_descriptor);
 }
 
@@ -104,7 +107,7 @@ void destroy_havok_callbacks_type()
 void construct_havok_callbacks_type()
 {
 	new (&g_havok_callbacks_type) c_havok_type_descriptor("CinfoFunctions", 0,
-		0, 24, NO_LIST, LIST(g_havok_callbacks_members));
+		0, 24, k_no_list, LIST(g_havok_callbacks_members));
 	atexit(destroy_havok_callbacks_type);
 }
 
@@ -120,7 +123,7 @@ void destroy_havok_descriptor_type()
 void construct_havok_descriptor_type()
 {
 	new (&g_havok_descriptor_type) c_havok_type_descriptor("hkClass", &g_havok_base_type_descriptor,
-		g_havok_type_descriptor_callback_table, 32, NO_LIST, LIST(g_havok_descriptor_members));
+		g_havok_type_descriptor_callback_table, 32, k_no_list, LIST(g_havok_descriptor_members));
 	atexit(destroy_havok_descriptor_type);
 }
 
@@ -136,7 +139,7 @@ void destroy_havok_swept_shape_type()
 void construct_havok_swept_shape_type()
 {
 	new (&g_havok_swept_shape_type) c_havok_type_descriptor("hkConvexSweepShape", &g_havok_rounded_shape_type,
-		g_havok_swept_shape_callback_table, 20, NO_LIST, LIST(g_havok_swept_shape_members));
+		g_havok_swept_shape_callback_table, 20, k_no_list, LIST(g_havok_swept_shape_members));
 	atexit(destroy_havok_swept_shape_type);
 }
 
@@ -153,7 +156,7 @@ void destroy_havok_rounded_shape_type()
 void construct_havok_rounded_shape_type()
 {
 	new (&g_havok_rounded_shape_type) c_havok_type_descriptor("hkConvexShape", &g_havok_rounded_shape_parent_type,
-		0, 8, NO_LIST, LIST(g_havok_rounded_shape_members));
+		0, 8, k_no_list, LIST(g_havok_rounded_shape_members));
 	atexit(destroy_havok_rounded_shape_type);
 }
 
@@ -169,7 +172,7 @@ void destroy_havok_rounded_shape_parent_type()
 void construct_havok_rounded_shape_parent_type()
 {
 	new (&g_havok_rounded_shape_parent_type) c_havok_type_descriptor("hkSphereRepShape", &g_havok_shape_base_type,
-		0, 4, NO_LIST, NO_LIST);
+		0, 4, k_no_list, k_no_list);
 	atexit(destroy_havok_rounded_shape_parent_type);
 }
 
@@ -185,7 +188,7 @@ void destroy_havok_shape_base_type()
 void construct_havok_shape_base_type()
 {
 	new (&g_havok_shape_base_type) c_havok_type_descriptor("hkShape", &g_havok_base_type_descriptor,
-		0, 4, NO_LIST, LIST(g_havok_shape_base_members));
+		0, 4, k_no_list, LIST(g_havok_shape_base_members));
 	atexit(destroy_havok_shape_base_type);
 }
 
@@ -201,7 +204,7 @@ void destroy_havok_capsule_type()
 void construct_havok_capsule_type()
 {
 	new (&g_havok_capsule_type) c_havok_type_descriptor("hkCapsuleShape", &g_havok_rounded_shape_type,
-		g_havok_capsule_callback_table, 48, NO_LIST, LIST(g_havok_capsule_members));
+		g_havok_capsule_callback_table, 48, k_no_list, LIST(g_havok_capsule_members));
 	atexit(destroy_havok_capsule_type);
 }
 
@@ -217,7 +220,7 @@ void destroy_havok_sphere_type()
 void construct_havok_sphere_type()
 {
 	new (&g_havok_sphere_type) c_havok_type_descriptor("hkSphereShape", &g_havok_rounded_shape_type,
-		g_havok_sphere_callback_table, 8, NO_LIST, NO_LIST);
+		g_havok_sphere_callback_table, 8, k_no_list, k_no_list);
 	atexit(destroy_havok_sphere_type);
 }
 
@@ -233,7 +236,7 @@ void destroy_havok_transform_shape_type()
 void construct_havok_transform_shape_type()
 {
 	new (&g_havok_transform_shape_type) c_havok_type_descriptor("hkTransformShape", &g_havok_shape_base_type,
-		g_havok_transform_shape_callback_table, 80, NO_LIST, LIST(g_havok_transform_shape_members));
+		g_havok_transform_shape_callback_table, 80, k_no_list, LIST(g_havok_transform_shape_members));
 	atexit(destroy_havok_transform_shape_type);
 }
 
@@ -249,7 +252,7 @@ void destroy_havok_mask_filter_type()
 void construct_havok_mask_filter_type()
 {
 	new (&g_havok_mask_filter_type) c_havok_type_descriptor("hkGroupFilter", &g_havok_filter_type,
-		g_havok_mask_filter_callback_table, 132, NO_LIST, LIST(g_havok_mask_filter_members));
+		g_havok_mask_filter_callback_table, 132, k_no_list, LIST(g_havok_mask_filter_members));
 	atexit(destroy_havok_mask_filter_type);
 }
 
@@ -265,7 +268,7 @@ void destroy_havok_shape_collection_type()
 void construct_havok_shape_collection_type()
 {
 	new (&g_havok_shape_collection_type) c_havok_type_descriptor("hkShapeCollection", &g_havok_shape_base_type,
-		0, 4, NO_LIST, NO_LIST);
+		0, 4, k_no_list, k_no_list);
 	atexit(destroy_havok_shape_collection_type);
 }
 
@@ -281,7 +284,7 @@ void destroy_havok_child_wrapper_type()
 void construct_havok_child_wrapper_type()
 {
 	new (&g_havok_child_wrapper_type) c_havok_type_descriptor("hkConvexWelderShape", &g_havok_shape_base_type,
-		g_havok_child_wrapper_callback_table, 8, NO_LIST, LIST(g_havok_child_wrapper_members));
+		g_havok_child_wrapper_callback_table, 8, k_no_list, LIST(g_havok_child_wrapper_members));
 	atexit(destroy_havok_child_wrapper_type);
 }
 
@@ -297,7 +300,7 @@ void destroy_havok_shape_reference_type()
 void construct_havok_shape_reference_type()
 {
 	new (&g_havok_shape_reference_type) c_havok_type_descriptor("hkBvTreeShape", &g_havok_shape_base_type,
-		0, 8, NO_LIST, LIST(g_havok_shape_reference_members));
+		0, 8, k_no_list, LIST(g_havok_shape_reference_members));
 	atexit(destroy_havok_shape_reference_type);
 }
 
@@ -313,7 +316,7 @@ void destroy_havok_multisphere_type()
 void construct_havok_multisphere_type()
 {
 	new (&g_havok_multisphere_type) c_havok_type_descriptor("hkMultiSphereShape", &g_havok_rounded_shape_parent_type,
-		g_havok_multisphere_callback_table, 16, NO_LIST, LIST(g_havok_multisphere_members));
+		g_havok_multisphere_callback_table, 16, k_no_list, LIST(g_havok_multisphere_members));
 	atexit(destroy_havok_multisphere_type);
 }
 
@@ -329,7 +332,7 @@ void destroy_havok_triangle_type()
 void construct_havok_triangle_type()
 {
 	new (&g_havok_triangle_type) c_havok_type_descriptor("hkTriangleShape", &g_havok_rounded_shape_type,
-		g_havok_triangle_callback_table, 64, NO_LIST, LIST(g_havok_triangle_members));
+		g_havok_triangle_callback_table, 64, k_no_list, LIST(g_havok_triangle_members));
 	atexit(destroy_havok_triangle_type);
 }
 
@@ -345,7 +348,7 @@ void destroy_havok_convex_hull_type()
 void construct_havok_convex_hull_type()
 {
 	new (&g_havok_convex_hull_type) c_havok_type_descriptor("hkConvexVerticesShape", &g_havok_rounded_shape_type,
-		g_havok_convex_hull_callback_table, 32, NO_LIST, LIST(g_havok_convex_hull_members));
+		g_havok_convex_hull_callback_table, 32, k_no_list, LIST(g_havok_convex_hull_members));
 	atexit(destroy_havok_convex_hull_type);
 }
 
@@ -361,7 +364,7 @@ void destroy_havok_shape_list_type()
 void construct_havok_shape_list_type()
 {
 	new (&g_havok_shape_list_type) c_havok_type_descriptor("hkListShape", &g_havok_shape_collection_type,
-		g_havok_shape_list_callback_table, 28, NO_LIST, LIST(g_havok_shape_list_members));
+		g_havok_shape_list_callback_table, 28, k_no_list, LIST(g_havok_shape_list_members));
 	atexit(destroy_havok_shape_list_type);
 }
 
@@ -377,7 +380,7 @@ void destroy_havok_contact_listener_type()
 void construct_havok_contact_listener_type()
 {
 	new (&g_havok_contact_listener_type) c_havok_type_descriptor("hkPhantomCallbackShape", &g_havok_shape_base_type,
-		0, 4, NO_LIST, NO_LIST);
+		0, 4, k_no_list, k_no_list);
 	atexit(destroy_havok_contact_listener_type);
 }
 
@@ -393,7 +396,7 @@ void destroy_havok_tree_shape_type()
 void construct_havok_tree_shape_type()
 {
 	new (&g_havok_tree_shape_type) c_havok_type_descriptor("hkMoppBvTreeShape", &g_havok_shape_reference_type,
-		g_havok_tree_shape_callback_table, 12, NO_LIST, LIST(g_havok_tree_shape_members));
+		g_havok_tree_shape_callback_table, 12, k_no_list, LIST(g_havok_tree_shape_members));
 	atexit(destroy_havok_tree_shape_type);
 }
 
@@ -409,7 +412,7 @@ void destroy_havok_paired_shape_type()
 void construct_havok_paired_shape_type()
 {
 	new (&g_havok_paired_shape_type) c_havok_type_descriptor("hkBvShape", &g_havok_shape_base_type,
-		g_havok_paired_shape_callback_table, 12, NO_LIST, LIST(g_havok_paired_shape_members));
+		g_havok_paired_shape_callback_table, 12, k_no_list, LIST(g_havok_paired_shape_members));
 	atexit(destroy_havok_paired_shape_type);
 }
 
@@ -425,7 +428,7 @@ void destroy_havok_box_shape_type()
 void construct_havok_box_shape_type()
 {
 	new (&g_havok_box_shape_type) c_havok_type_descriptor("hkBoxShape", &g_havok_rounded_shape_type,
-		g_havok_box_shape_callback_table, 32, NO_LIST, LIST(g_havok_box_shape_members));
+		g_havok_box_shape_callback_table, 32, k_no_list, LIST(g_havok_box_shape_members));
 	atexit(destroy_havok_box_shape_type);
 }
 
@@ -441,7 +444,7 @@ void destroy_havok_filter_type()
 void construct_havok_filter_type()
 {
 	new (&g_havok_filter_type) c_havok_type_descriptor("hkCollisionFilter", &g_havok_base_type_descriptor,
-		0, 1, NO_LIST, NO_LIST);
+		0, 1, k_no_list, k_no_list);
 	atexit(destroy_havok_filter_type);
 }
 
@@ -457,7 +460,7 @@ void destroy_havok_transform_volume_type()
 void construct_havok_transform_volume_type()
 {
 	new (&g_havok_transform_volume_type) c_havok_type_descriptor("hkSimpleShapePhantom", &g_havok_placed_shape_type,
-		g_havok_transform_volume_callback_table, 96, NO_LIST, NO_LIST);
+		g_havok_transform_volume_callback_table, 96, k_no_list, k_no_list);
 	atexit(destroy_havok_transform_volume_type);
 }
 
@@ -507,7 +510,7 @@ void destroy_havok_box_volume_type()
 void construct_havok_box_volume_type()
 {
 	new (&g_havok_box_volume_type) c_havok_type_descriptor("hkAabbPhantom", &g_havok_query_volume_type,
-		g_havok_box_volume_callback_table, 64, NO_LIST, LIST(g_havok_box_volume_members));
+		g_havok_box_volume_callback_table, 64, k_no_list, LIST(g_havok_box_volume_members));
 	atexit(destroy_havok_box_volume_type);
 }
 
@@ -523,7 +526,7 @@ void destroy_havok_ragdoll_type()
 void construct_havok_ragdoll_type()
 {
 	new (&g_havok_ragdoll_type) c_havok_type_descriptor("hkRagdollConstraint", &g_havok_joint_base_type,
-		g_havok_ragdoll_callback_table, 144, NO_LIST, LIST(g_havok_ragdoll_members));
+		g_havok_ragdoll_callback_table, 144, k_no_list, LIST(g_havok_ragdoll_members));
 	atexit(destroy_havok_ragdoll_type);
 }
 
@@ -539,7 +542,7 @@ void destroy_havok_limited_hinge_type()
 void construct_havok_limited_hinge_type()
 {
 	new (&g_havok_limited_hinge_type) c_havok_type_descriptor("hkLimitedHingeConstraint", &g_havok_joint_base_type,
-		g_havok_limited_hinge_callback_table, 144, NO_LIST, LIST(g_havok_limited_hinge_members));
+		g_havok_limited_hinge_callback_table, 144, k_no_list, LIST(g_havok_limited_hinge_members));
 	atexit(destroy_havok_limited_hinge_type);
 }
 
@@ -555,7 +558,7 @@ void destroy_havok_hinge_type()
 void construct_havok_hinge_type()
 {
 	new (&g_havok_hinge_type) c_havok_type_descriptor("hkHingeConstraint", &g_havok_joint_base_type,
-		g_havok_hinge_callback_table, 96, NO_LIST, LIST(g_havok_hinge_members));
+		g_havok_hinge_callback_table, 96, k_no_list, LIST(g_havok_hinge_members));
 	atexit(destroy_havok_hinge_type);
 }
 
@@ -571,7 +574,7 @@ void destroy_havok_ball_socket_type()
 void construct_havok_ball_socket_type()
 {
 	new (&g_havok_ball_socket_type) c_havok_type_descriptor("hkBallAndSocketConstraint", &g_havok_joint_base_type,
-		g_havok_ball_socket_callback_table, 48, NO_LIST, LIST(g_havok_ball_socket_members));
+		g_havok_ball_socket_callback_table, 48, k_no_list, LIST(g_havok_ball_socket_members));
 	atexit(destroy_havok_ball_socket_type);
 }
 
@@ -588,7 +591,7 @@ void destroy_havok_motion_deactivator_type()
 void construct_havok_motion_deactivator_type()
 {
 	new (&g_havok_motion_deactivator_type) c_havok_type_descriptor("hkSpatialRigidBodyDeactivator", &g_havok_entity_deactivator_type,
-		g_havok_motion_deactivator_callback_table, 20, NO_LIST, LIST(g_havok_motion_deactivator_members));
+		g_havok_motion_deactivator_callback_table, 20, k_no_list, LIST(g_havok_motion_deactivator_members));
 	atexit(destroy_havok_motion_deactivator_type);
 }
 
@@ -604,7 +607,7 @@ void destroy_havok_spring_type()
 void construct_havok_spring_type()
 {
 	new (&g_havok_spring_type) c_havok_type_descriptor("hkStiffSpringConstraint", &g_havok_joint_base_type,
-		g_havok_spring_callback_table, 64, NO_LIST, LIST(g_havok_spring_members));
+		g_havok_spring_callback_table, 64, k_no_list, LIST(g_havok_spring_members));
 	atexit(destroy_havok_spring_type);
 }
 
@@ -620,7 +623,7 @@ void destroy_havok_prismatic_type()
 void construct_havok_prismatic_type()
 {
 	new (&g_havok_prismatic_type) c_havok_type_descriptor("hkPrismaticConstraint", &g_havok_joint_base_type,
-		g_havok_prismatic_joint_callback_table, 160, NO_LIST, LIST(g_havok_prismatic_members));
+		g_havok_prismatic_joint_callback_table, 160, k_no_list, LIST(g_havok_prismatic_members));
 	atexit(destroy_havok_prismatic_type);
 }
 
@@ -636,7 +639,7 @@ void destroy_havok_property_type()
 void construct_havok_property_type()
 {
 	new (&g_havok_property_type) c_havok_type_descriptor("Property", 0,
-		0, 8, NO_LIST, LIST(g_havok_property_members));
+		0, 8, k_no_list, LIST(g_havok_property_members));
 	atexit(destroy_havok_property_type);
 }
 
@@ -669,7 +672,7 @@ void destroy_havok_query_volume_type()
 void construct_havok_query_volume_type()
 {
 	new (&g_havok_query_volume_type) c_havok_type_descriptor("hkPhantom", &g_havok_world_object_type,
-		0, 24, NO_LIST, NO_LIST);
+		0, 24, k_no_list, k_no_list);
 	atexit(destroy_havok_query_volume_type);
 }
 
@@ -685,7 +688,7 @@ void destroy_havok_placed_shape_type()
 void construct_havok_placed_shape_type()
 {
 	new (&g_havok_placed_shape_type) c_havok_type_descriptor("hkShapePhantom", &g_havok_query_volume_type,
-		0, 96, NO_LIST, LIST(g_havok_placed_shape_members));
+		0, 96, k_no_list, LIST(g_havok_placed_shape_members));
 	atexit(destroy_havok_placed_shape_type);
 }
 
@@ -718,7 +721,7 @@ void destroy_havok_action_type()
 void construct_havok_action_type()
 {
 	new (&g_havok_action_type) c_havok_type_descriptor("hkAction", &g_havok_base_type_descriptor,
-		0, 4, NO_LIST, LIST(g_havok_action_members));
+		0, 4, k_no_list, LIST(g_havok_action_members));
 	atexit(destroy_havok_action_type);
 }
 
@@ -734,7 +737,7 @@ void destroy_havok_constraint_type()
 void construct_havok_constraint_type()
 {
 	new (&g_havok_constraint_type) c_havok_type_descriptor("hkConstraint", &g_havok_base_type_descriptor,
-		0, 12, NO_LIST, LIST(g_havok_constraint_members));
+		0, 12, k_no_list, LIST(g_havok_constraint_members));
 	atexit(destroy_havok_constraint_type);
 }
 
@@ -750,7 +753,7 @@ void destroy_havok_joint_base_type()
 void construct_havok_joint_base_type()
 {
 	new (&g_havok_joint_base_type) c_havok_type_descriptor("hkRigidConstraint", &g_havok_constraint_type,
-		0, 12, NO_LIST, NO_LIST);
+		0, 12, k_no_list, k_no_list);
 	atexit(destroy_havok_joint_base_type);
 }
 
@@ -766,7 +769,7 @@ void destroy_havok_entity_deactivator_type()
 void construct_havok_entity_deactivator_type()
 {
 	new (&g_havok_entity_deactivator_type) c_havok_type_descriptor("hkRigidBodyDeactivator", &g_havok_deactivator_base_type,
-		0, 1, NO_LIST, NO_LIST);
+		0, 1, k_no_list, k_no_list);
 	atexit(destroy_havok_entity_deactivator_type);
 }
 
@@ -782,7 +785,7 @@ void destroy_havok_deactivator_base_type()
 void construct_havok_deactivator_base_type()
 {
 	new (&g_havok_deactivator_base_type) c_havok_type_descriptor("hkEntityDeactivator", &g_havok_base_type_descriptor,
-		0, 1, NO_LIST, NO_LIST);
+		0, 1, k_no_list, k_no_list);
 	atexit(destroy_havok_deactivator_base_type);
 }
 
@@ -798,7 +801,7 @@ void destroy_havok_shared_deactivator_type()
 void construct_havok_shared_deactivator_type()
 {
 	new (&g_havok_shared_deactivator_type) c_havok_type_descriptor("hkFakeRigidBodyDeactivator", &g_havok_entity_deactivator_type,
-		g_havok_shared_deactivator_callback_table, 1, NO_LIST, NO_LIST);
+		g_havok_shared_deactivator_callback_table, 1, k_no_list, k_no_list);
 	atexit(destroy_havok_shared_deactivator_type);
 }
 
@@ -814,6 +817,6 @@ void destroy_havok_default_filter_type()
 void construct_havok_default_filter_type()
 {
 	new (&g_havok_default_filter_type) c_havok_type_descriptor("hkNullCollisionFilter", &g_havok_filter_type,
-		g_havok_default_filter_callback_table, 1, NO_LIST, NO_LIST);
+		g_havok_default_filter_callback_table, 1, k_no_list, k_no_list);
 	atexit(destroy_havok_default_filter_type);
 }

@@ -4,6 +4,7 @@
 // @flags /O1 /Oi /Ob1
 #define inline __inline
 #include "xl.h"
+#include "layout_checks.h"
 
 void *__cdecl memset(void *, int, unsigned int);
 
@@ -11,12 +12,13 @@ void *__cdecl memset(void *, int, unsigned int);
 // factors.
 #define TIMES(a, b) ((a) * (b))
 
-#define DECODER_FAILED  0x80040002
-#define NOISE_UNIT      1.86264515e-9f   // 2^-29: brings the random numbers to about -2.5 .. 2.5
+#define k_decoder_failed  0x80040002
+#define k_noise_unit      1.86264515e-9f   // 2^-29: brings the random numbers to about -2.5 .. 2.5
 
 // A window lets a block fade in and out, so that it blends into its neighbors: a rising and a falling part of a sine curve. Its
 // values come from an oscillator: each new sine is the one before the last plus step * cosine, and the cosine accordingly.
 typedef struct s_window_oscillator { float sine, cosine, old_sine, old_cosine, step; } s_window_oscillator;
+CHECK_SIZE(s_window_oscillator, 0x14);
 
 // The first values for a window of `size` samples: the beginning of an entry of g_sines_by_size.
 typedef struct s_window_start
@@ -25,6 +27,7 @@ typedef struct s_window_start
 	float unknown_08[6];
 	float step_sine;              // 0x20, of pi / (2 * size), a whole step
 } s_window_start;
+CHECK_SIZE(s_window_start, 0x24);
 extern const s_window_start *const g_sines_by_size[];   // by the size / 128
 
 // The decoder's state and a channel of it, as far as these two functions use them. The whole records are s_codec and s_channel in
@@ -57,6 +60,7 @@ typedef struct s_codec
 	const float *rising_window;   // 0x428, the first value of the table
 	const float *falling_window;  // 0x42c, the end of the table
 } s_codec;
+CHECK_SIZE(s_codec, 0x430);
 
 typedef struct s_channel
 {
@@ -70,6 +74,7 @@ typedef struct s_channel
 	dword unknown_64[2];
 	float divisor;                // 0x6c, of all values
 } s_channel;
+CHECK_SIZE(s_channel, 0x70);
 
 // Chooses the windows at the two ends of a block and sets their oscillators. Where two blocks meet the smaller one gives the size.
 // Fails for a size that no window has.
@@ -99,7 +104,7 @@ long __stdcall codec_choose_windows(s_codec *codec)
 		codec->rising_window = codec->windows[0];
 		break;
 	default:
-		return DECODER_FAILED;
+		return k_decoder_failed;
 	}
 	start = g_sines_by_size[size >> 7];
 	codec->rising.sine = start->sine;
@@ -130,7 +135,7 @@ long __stdcall codec_choose_windows(s_codec *codec)
 		codec->falling_window = codec->windows[5] + 64;
 		break;
 	default:
-		return DECODER_FAILED;
+		return k_decoder_failed;
 	}
 	start = g_sines_by_size[size >> 7];
 	codec->falling.sine = start->cosine;
@@ -192,7 +197,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, con
 	{
 		long empty_band_index;    // of its own, because the levels and gains are only there for the empty bands
 		float last;
-		float noise = TIMES(codec->noise_level, NOISE_UNIT);
+		float noise = TIMES(codec->noise_level, k_noise_unit);
 		long end = codec->first_line;
 		// below the first line: only noise, with the first weight
 		for (; i < end; i++)
@@ -221,7 +226,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, con
 			end = codec->band_edges[band + 1] < codec->last_line ? codec->band_edges[band + 1] : codec->last_line;
 			if (is_empty[band] == 1)
 			{
-				float level = TIMES(TIMES(TIMES(decoder_gain_factor(band_gains[empty_band_index]), band_levels[empty_band_index]), factor), NOISE_UNIT);
+				float level = TIMES(TIMES(TIMES(decoder_gain_factor(band_gains[empty_band_index]), band_levels[empty_band_index]), factor), k_noise_unit);
 				for (; i < end; i++)
 				{
 					float value = TIMES(next_random(codec), weights[i]);

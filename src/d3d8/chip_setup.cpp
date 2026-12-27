@@ -58,8 +58,8 @@ void s_miniport::claim_instance_memory()
 	saved_config_1 = READ(registers, NV_PFB_CFG1);
 	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;
 	dword offset;
-	dword end = (dword)MmClaimGpuInstanceMemory(INSTANCE_MEMORY_SIZE, (SIZE_T *)&offset);
-	instance_memory = end - INSTANCE_MEMORY_SIZE;
+	dword end = (dword)MmClaimGpuInstanceMemory(k_instance_memory_size, (SIZE_T *)&offset);
+	instance_memory = end - k_instance_memory_size;
 	dword address = offset + NV_PRAMIN;
 	handle_table = address;      // 512 entries of 8 bytes
 	REGISTER(registers, NV_PFIFO_RAMHT) = offset >> 8 & 0x1f0 | NV_PFIFO_RAMHT_SEARCH_128;
@@ -70,7 +70,7 @@ void s_miniport::claim_instance_memory()
 	REGISTER(registers, NV_PFIFO_RAMFC) = (address & 0x1fc00 | 0x200) << 7 | fifo_contexts >> 8 & 0x1fc;
 	next_instance = INSTANCE(address + 0x20 - NV_PRAMIN);
 	set_register(&REGISTER(registers, 0x100214), READ(registers, 0x100214) & ~1);
-	for (dword i = NV_PRAMIN; i < NV_PRAMIN + INSTANCE_MEMORY_SIZE; i += 4)
+	for (dword i = NV_PRAMIN; i < NV_PRAMIN + k_instance_memory_size; i += 4)
 		REGISTER(registers, offset + i) = 0;
 	dword instance = next_instance;
 	next_instance = instance + 8;
@@ -173,8 +173,8 @@ void s_miniport::start_graphics()
 	settings[1] = 0x118700;
 	settings[2] = 0x28c3ff;
 	settings[3] = 0xf3de0479;
-	settings[DEBUG_DEPTH] = 4;
-	settings[DEBUG_DEPTH_2] = 0x45ead10e;
+	settings[k_debug_depth] = 4;
+	settings[k_debug_depth_2] = 0x45ead10e;
 	settings[8] = 0x78;
 	settings[9] = 0x40;
 	REGISTER(registers, NV_PGRAPH_DEBUG_0) = settings[0];
@@ -182,8 +182,8 @@ void s_miniport::start_graphics()
 	REGISTER(registers, 0x400880) = settings[2];
 	REGISTER(registers, NV_PGRAPH_DEBUG_3) = settings[3];
 	REGISTER(registers, NV_PGRAPH_DEBUG_4) = settings[4];
-	REGISTER(registers, REGISTER_DEBUG_DEPTH) = settings[DEBUG_DEPTH];
-	REGISTER(registers, REGISTER_DEBUG_DEPTH_2) = settings[DEBUG_DEPTH_2];
+	REGISTER(registers, k_register_debug_depth) = settings[k_debug_depth];
+	REGISTER(registers, k_register_debug_depth_2) = settings[k_debug_depth_2];
 	REGISTER(registers, 0x400b84) = settings[7];
 	REGISTER(registers, 0x400098) = settings[8];
 	REGISTER(registers, 0x40009c) = settings[9];
@@ -213,17 +213,17 @@ void s_miniport::start_graphics()
 		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = RDI_ZCOMP(i);
 		REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
 	}
-	value = REGISTER(registers, PFB_ZCOMP_OFFSET);
-	REGISTER(registers, PGRAPH_ZCOMP_OFFSET) = value;
-	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = RDI_ZCOMP_OFFSET;
+	value = REGISTER(registers, k_pfb_zcomp_offset);
+	REGISTER(registers, k_pgraph_zcomp_offset) = value;
+	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = k_rdi_zcomp_offset;
 	REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
 	value = REGISTER(registers, NV_PFB_CFG0);
 	REGISTER(registers, NV_PGRAPH_CFG0) = value;
-	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = RDI_CFG0;
+	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = k_rdi_cfg0;
 	REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
 	value = REGISTER(registers, NV_PFB_CFG1);
 	REGISTER(registers, NV_PGRAPH_CFG1) = value;
-	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = RDI_CFG1;
+	REGISTER(registers, NV_PGRAPH_RDI_INDEX) = k_rdi_cfg1;
 	REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
 	REGISTER(registers, NV_PGRAPH_CTX_SWITCH1) = 0;
 	REGISTER(registers, NV_PGRAPH_CTX_SWITCH2) = 0;
@@ -254,7 +254,7 @@ void s_miniport::wait_for_graphics()
 }
 
 
-// Makes another channel the current one of the graphics engine, NO_CHANNEL for none.
+// Makes another channel the current one of the graphics engine, k_no_channel for none.
 // @retail 0x4022f7
 void s_miniport::switch_graphics_channel(dword channel)
 {
@@ -268,7 +268,7 @@ void s_miniport::switch_graphics_channel(dword channel)
 	if (graphics_channel != channel)
 		save_graphics_channel(graphics_channel);
 	graphics_channel = channel;
-	if (channel == NO_CHANNEL)
+	if (channel == k_no_channel)
 	{
 		REGISTER(registers, NV_PGRAPH_CTX_CONTROL) = NV_PGRAPH_CTX_CONTROL_DEVICE | NV_PGRAPH_CTX_CONTROL_TIME;
 		REGISTER(registers, 0x400764) = 0x8000000;
@@ -302,7 +302,7 @@ void s_miniport::switch_graphics_channel(dword channel)
 void s_miniport::save_graphics_channel(dword channel)
 {
 	s_registers *registers = this->registers;
-	if (channel != NO_CHANNEL)
+	if (channel != k_no_channel)
 	{
 		REGISTER(registers, NV_PGRAPH_CHANNEL_CTX_POINTER) = graphics_contexts[channel] & 0xffff;
 		REGISTER(registers, NV_PGRAPH_CHANNEL_CTX_TRIGGER) = NV_PGRAPH_CHANNEL_CTX_TRIGGER_WRITE_OUT;
@@ -326,7 +326,7 @@ void s_miniport::start_fifo()
 	volatile dword *pull = &REGISTER(registers, NV_PFIFO_CACHE1_PULL0);
 	*pull = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = 0;
-	switch_fifo_channel(QUEUE_NO_CHANNEL);
+	switch_fifo_channel(k_queue_no_channel);
 	REGISTER(registers, NV_PFIFO_CACHE1_PUT) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_GET) = 0;
 	*pull = 1;
@@ -373,7 +373,7 @@ void s_miniport::switch_fifo_channel(dword channel)
 	}
 	REGISTER(registers, NV_PFIFO_CACHE1_PUSH1) = channel & NV_PFIFO_CACHE1_PUSH1_CHID;
 	dword bit = 1 << channel;
-	if ((dma_channels & bit) && channel != QUEUE_NO_CHANNEL)
+	if ((dma_channels & bit) && channel != k_queue_no_channel)
 		set_register(&REGISTER(registers, NV_PFIFO_CACHE1_PUSH1), READ(registers, NV_PFIFO_CACHE1_PUSH1) | NV_PFIFO_CACHE1_PUSH1_MODE_DMA);
 	context = &REGISTER(registers, channel * 64 + contexts);
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT) = READ(context, 0);
@@ -389,7 +389,7 @@ void s_miniport::switch_fifo_channel(dword channel)
 	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT) = READ(context, 0x28);
 	REGISTER(registers, NV_PFIFO_CACHE1_SEMAPHORE) = READ(context, 0x2c);
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_SUBROUTINE) = READ(context, 0x30);
-	if ((dma_channels & (1 << channel)) && channel != QUEUE_NO_CHANNEL)
+	if ((dma_channels & (1 << channel)) && channel != k_queue_no_channel)
 		REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = 1;
 	REGISTER(registers, NV_PFIFO_TIMESLICE) = 0x1fffff;
 	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = pull;
@@ -405,7 +405,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	s_registers *registers = this->registers;
 	dword i = REGISTER(registers, NV_PFIFO_CACHES);
 	REGISTER(registers, NV_PFIFO_CACHES) = 0;
-	for (i = 0; i < CHANNEL_STATE_SIZE / 4; i++)
+	for (i = 0; i < k_channel_state_size / 4; i++)
 		((volatile dword *)registers)[context_instance * 4 + NV_PRAMIN / 4 + i] = 0;
 	set_register(&((volatile dword *)registers)[context_table * 4 + NV_PRAMIN / 4 + channel], context_instance);
 	graphics_contexts[channel] = context_instance;
@@ -452,7 +452,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	used_channels |= 1 << channel;
 }
 
-// Writes one entry of the table in which the chip looks handles up. `hash` is the place, `type` the engine (ENGINE_GRAPHICS or 0).
+// Writes one entry of the table in which the chip looks handles up. `hash` is the place, `type` the engine (k_engine_graphics or 0).
 // @retail 0x402868
 void s_miniport::enter_handle(dword channel, dword instance, dword hash, dword handle, dword type)
 {

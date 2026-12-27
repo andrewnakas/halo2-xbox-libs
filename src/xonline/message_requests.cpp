@@ -5,22 +5,23 @@
 // The small functions of message_draft.cpp have to stay out of this file: the callers here do not know their bodies.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 // replies of the server for teams
-#define REPLY_TEAM_RECRUIT           0x45a
-#define REPLY_ANSWER_RECRUIT         0x45b
+#define k_reply_team_recruit           0x45a
+#define k_reply_answer_recruit         0x45b
 
 // answers to a team that recruits
-#define ANSWER_NO                    0
-#define ANSWER_NEVER                 2
+#define k_answer_no                    0
+#define k_answer_never                 2
 
 // sizes of the requests without the attributes and what else follows
-#define GAME_INVITE_HEAD             0x3c
-#define FRIEND_REQUEST_HEAD          0x46
-#define RECRUIT_HEAD                 0x58
-#define RECRUIT_ANSWER_SIZE          0x39
+#define k_game_invite_head             0x3c
+#define k_friend_request_head          0x46
+#define k_recruit_head                 0x58
+#define k_recruit_answer_size          0x39
 
-#define BY_NAME_TIME                 60000      // ms that a friend request by name waits for its result
+#define k_by_name_time                 60000      // ms that a friend request by name waits for its result
 
 #pragma pack(push, 4)
 struct s_game_invite              // 0x34 bytes: an invitation as the title gives it
@@ -33,6 +34,7 @@ struct s_game_invite              // 0x34 bytes: an invitation as the title give
 	qword field_28;               // 0x28
 	dword field_30;
 };
+CHECK_SIZE(s_game_invite, 0x34);
 
 struct s_game_invite_request      // sends or answers an invitation
 {
@@ -47,6 +49,7 @@ struct s_game_invite_request      // sends or answers an invitation
 	word draft_size;              // 0x3a
 	qword targets[1];             // 0x3c: then the attributes of the message
 };
+CHECK_SIZE(s_game_invite_request, 0x44);
 #pragma pack(pop)
 
 #pragma pack(push, 2)
@@ -60,6 +63,7 @@ struct s_friend_request           // a friend request
 	char name[0x10];              // 0x36
 	byte data[2];                 // 0x46: the attributes of the message
 };
+CHECK_SIZE(s_friend_request, 0x48);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
@@ -88,6 +92,7 @@ struct s_recruit_request          // recruits a user for a team, or answers that
 		};
 	};
 };
+CHECK_SIZE(s_recruit_request, 0x5c);
 #pragma pack(pop)
 
 // Ends the waiting of a friend request by name with the result that the friends service has got. The errors "exists" and "no such
@@ -98,11 +103,11 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 	s_request_info *info = message_task_get_info(task);
 	dword user = message_task_get_user(task);
 	if (SUCCEEDED(result))
-		result = ONLINE_DONE;
-	else if (result == E_USER_EXISTS)
-		result = FRIENDS_KNOWN_ALREADY;
-	else if (result == E_NO_SUCH_USER)
-		result = FRIENDS_NO_SUCH_USER;
+		result = k_online_done;
+	else if (result == k_e_user_exists)
+		result = k_friends_known_already;
+	else if (result == k_e_no_such_user)
+		result = k_friends_no_such_user;
 	info->time = 0;
 	info->result = result;
 	players[user].request_by_name = 0;
@@ -111,7 +116,7 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 
 // Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the
 // friends service knows the result, and lets the friends tasks run meanwhile. 0 while it works, then the same result at each call:
-// ONLINE_DONE, ONLINE_BAD_REPLY if the reply is another one than expected, E_TIMEOUT after the 60 s, or the error of the request, of
+// k_online_done, k_online_bad_reply if the reply is another one than expected, k_e_timeout after the 60 s, or the error of the request, of
 // the server or of a friends task.
 // @retail 0x3a680e
 HRESULT c_client::message_request_step(s_message_task *task)
@@ -132,36 +137,36 @@ HRESULT c_client::message_request_step(s_message_task *task)
 			goto failed;
 		if (info->expected_reply != 0)
 		{
-			if (size < MESSAGE_HEAD)
+			if (size < k_message_head)
 			{
-				result = ONLINE_BAD_REPLY;
+				result = k_online_bad_reply;
 				goto failed;
 			}
 			if (*data != info->expected_reply)
 			{
-				result = ONLINE_BAD_REPLY;
+				result = k_online_bad_reply;
 				goto failed;
 			}
 			switch (*data)
 			{
-			case REPLY_TEAM_RECRUIT:
-				if (size < MESSAGE_HEAD + sizeof(HRESULT))
+			case k_reply_team_recruit:
+				if (size < k_message_head + sizeof(HRESULT))
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto failed;
 				}
-				result = data[REPLY_RESULT_AT];
+				result = data[k_reply_result_at];
 				break;
-			case REPLY_ANSWER_RECRUIT:
-				if (size < MESSAGE_HEAD + sizeof(HRESULT))
+			case k_reply_answer_recruit:
+				if (size < k_message_head + sizeof(HRESULT))
 				{
-					result = ONLINE_BAD_REPLY;
+					result = k_online_bad_reply;
 					goto failed;
 				}
-				result = data[REPLY_RESULT_AT];
+				result = data[k_reply_result_at];
 				break;
 			default:
-				result = ONLINE_UNEXPECTED;
+				result = k_online_unexpected;
 				goto failed;
 			}
 		}
@@ -169,10 +174,10 @@ HRESULT c_client::message_request_step(s_message_task *task)
 			goto failed;
 		if (info->time == 0)
 		{
-			result = ONLINE_DONE;
+			result = k_online_done;
 			goto failed;   // not an error: this only stores the result
 		}
-		info->result = ONLINE_DONE;   // the request is through, now it waits for the friends service
+		info->result = k_online_done;   // the request is through, now it waits for the friends service
 		result = 0;
 	}
 	else if (SUCCEEDED(result) && info->time != 0)
@@ -193,14 +198,14 @@ failed:
 				info->result = result;
 				goto done;
 			}
-			if (result == ONLINE_NEWS)
-				players[user].flags |= PLAYER_FRIENDS_CHANGED;
+			if (result == k_online_news)
+				players[user].flags |= k_player_friends_changed;
 		}
 		if (info->time != 0)
 		{
-			if (GetTickCount() - info->time > BY_NAME_TIME)
+			if (GetTickCount() - info->time > k_by_name_time)
 			{
-				result = E_TIMEOUT;
+				result = k_e_timeout;
 				friends_request_by_name_done(task, result);
 			}
 			else
@@ -223,7 +228,7 @@ void c_client::message_request_close(s_message_task *task)
 	message_task_close_carrier(task);
 }
 
-// Makes a request to one of the services in g_online_message_services (PRESENCE_SERVER..), with the head filled in and room for a
+// Makes a request to one of the services in g_online_message_services (k_presence_server..), with the head filled in and room for a
 // reply. The caller adds the rest. `expected_reply` 0: only the status of the answer counts. E_OUTOFMEMORY without memory.
 // @retail 0x3a7136
 HRESULT c_client::message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body)
@@ -232,7 +237,7 @@ HRESULT c_client::message_request_new(long service, dword request, dword size, d
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = request;
-		(*body)->size = size - MESSAGE_HEAD;
+		(*body)->size = size - k_message_head;
 		(*body)->sequence = sequence++;
 		network_poll_logon((*body)->address, 0);
 		(*info)->result = 0;
@@ -242,7 +247,7 @@ HRESULT c_client::message_request_new(long service, dword request, dword size, d
 	return result;
 }
 
-// Invites users to a session. The session becomes an attribute of the message if the caller has not set it; ONLINE_WRONG_SIZE if
+// Invites users to a session. The session becomes an attribute of the message if the caller has not set it; k_online_wrong_size if
 // there is no place left for it. If a friends task runs for the user, those of the receivers who are friends are marked as invited.
 // The flags of the public function are not used.
 // @retail 0x3a743d
@@ -251,7 +256,7 @@ HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, q
 	s_game_invite_request *body;
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_draft *own_draft = 0;
 	s_request_info *info;
@@ -263,22 +268,22 @@ HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, q
 	{
 		if (draft != 0)
 		{
-			if (messages_draft_get(draft, ATTRIBUTE_SESSION, 8, &given_session, 0, 0) != MESSAGES_NO_ATTRIBUTE)
+			if (messages_draft_get(draft, k_attribute_session, 8, &given_session, 0, 0) != k_messages_no_attribute)
 				goto check;
 			if (messages_draft_free_places(draft) < 1)
 			{
-				result = ONLINE_WRONG_SIZE;
+				result = k_online_wrong_size;
 				goto done;
 			}
 		}
 		else
 		{
-			result = messages_draft_new(MESSAGE_GAME_INVITE, 1, 8, 0, 0, 0, &own_draft);
+			result = messages_draft_new(k_message_game_invite, 1, 8, 0, 0, 0, &own_draft);
 			if (FAILED(result))
 				goto done;
 			draft = own_draft;
 		}
-		result = messages_draft_set(draft, ATTRIBUTE_SESSION, 8, &session, 0);
+		result = messages_draft_set(draft, k_attribute_session, 8, &session, 0);
 		if (FAILED(result))
 			goto done;
 check:
@@ -286,7 +291,7 @@ check:
 		if (FAILED(result))
 			goto done;
 		length = messages_draft_size(draft);
-		result = message_request_new(PRESENCE_SERVER, PRESENCE_GAME_INVITE, length + count * 8 + GAME_INVITE_HEAD, 0, ANSWER_ROOM, user, draft, event, &task, &info, &body);
+		result = message_request_new(k_presence_server, k_presence_game_invite, length + count * 8 + k_game_invite_head, 0, k_answer_room, user, draft, event, &task, &info, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = online_users[user].id;
@@ -314,10 +319,10 @@ check:
 			for (i = 0; i < count; i++)
 			{
 				s_friend_entry *found = friends_find(players[user].friends, targets[i].id);
-				if (found != 0 && found->version != FRIEND_NO_VERSION && !found->request)
-					friends_change_marks(players[user].friends, targets[i].id, FRIEND_ACCEPTED | FRIEND_REFUSED, FRIEND_SENT_INVITE);
+				if (found != 0 && found->version != k_friend_no_version && !found->request)
+					friends_change_marks(players[user].friends, targets[i].id, k_friend_accepted | k_friend_refused, k_friend_sent_invite);
 			}
-			players[user].flags |= PLAYER_FRIENDS_CHANGED;
+			players[user].flags |= k_player_friends_changed;
 			SetEvent(players[user].task->event);
 		}
 		*out = task;
@@ -342,7 +347,7 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	*out = 0;
 	result = logon_check_user("XOnlineGameInviteAnswer", user);
@@ -350,18 +355,18 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 		goto done;
 	s_request_info *info;
 	s_game_invite_request *body;
-	result = message_request_new(PRESENCE_SERVER, PRESENCE_ANSWER_INVITATION, REQUEST_INVITE_ANSWER, 0, ANSWER_ROOM, user, 0, event, &task, &info, &body);
+	result = message_request_new(k_presence_server, k_presence_answer_invitation, k_request_invite_answer, 0, k_answer_room, user, 0, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
 	body->target = invite->id;
 	body->session = invite->session;
-	if (answer == INVITE_REMOVE)
-		body->count = INVITE_REMOVE;
-	else if (answer == INVITE_YES)
+	if (answer == k_invite_remove)
+		body->count = k_invite_remove;
+	else if (answer == k_invite_yes)
 	{
-		body->count = INVITE_YES;
-		if (invite->title_id != title_id || title_id == TEST_TITLE)
+		body->count = k_invite_yes;
+		if (invite->title_id != title_id || title_id == k_test_title)
 		{
 			s_friend entry;
 			memset(&entry, 0, sizeof(entry));
@@ -376,16 +381,16 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 		}
 	}
 	else
-		body->count = INVITE_NO;
+		body->count = k_invite_no;
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
 	if (friends_task != 0 && friends_task_exists(user))
 	{
 		friends_clear_invitation(players[user].friends, invite->id, invite->session);
-		if (answer == INVITE_YES)
+		if (answer == k_invite_yes)
 			friends_forget_our_invitations(players[user].friends);
-		players[user].flags |= PLAYER_FRIENDS_CHANGED;
+		players[user].flags |= k_player_friends_changed;
 		SetEvent(players[user].task->event);
 	}
 	*out = task;
@@ -396,15 +401,15 @@ done:
 	return result;
 }
 
-// Asks a user to be a friend. FRIENDS_NOT_STARTED before friends_start, FRIENDS_OWN_NAME if it is the user himself. If a friends task
-// runs for the user also FRIENDS_LIST_FULL with 100 friends, and FRIENDS_KNOWN_ALREADY for a friend or if a request is open.
+// Asks a user to be a friend. k_friends_not_started before friends_start, k_friends_own_name if it is the user himself. If a friends task
+// runs for the user also k_friends_list_full with 100 friends, and k_friends_known_already for a friend or if a request is open.
 // @retail 0x3a78cc
 HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
 	s_friend_request *body;
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_draft *own_draft = 0;
 	word length;
@@ -415,31 +420,31 @@ HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, v
 		goto done;
 	if (friends_task == 0)
 	{
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 		goto done;
 	}
 	if (target.id == online_users[user].id)
 	{
-		result = FRIENDS_OWN_NAME;
+		result = k_friends_own_name;
 		goto done;
 	}
 	if (friends_task_exists(user))
 	{
-		if (players[user].friends->count >= MOST_FRIENDS)
+		if (players[user].friends->count >= k_most_friends)
 		{
-			result = FRIENDS_LIST_FULL;
+			result = k_friends_list_full;
 			goto done;
 		}
 		s_friend_entry *found = friends_find(players[user].friends, target.id);
-		if (found != 0 && found->version != FRIEND_NO_VERSION)
+		if (found != 0 && found->version != k_friend_no_version)
 		{
-			result = FRIENDS_KNOWN_ALREADY;
+			result = k_friends_known_already;
 			goto done;
 		}
 	}
 	if (draft == 0)
 	{
-		result = messages_draft_new(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
+		result = messages_draft_new(k_message_friend_request, 0, 0, 0, 0, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
@@ -448,7 +453,7 @@ HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, v
 	if (FAILED(result))
 		goto done;
 	length = messages_draft_size(draft);
-	result = message_request_new(PRESENCE_SERVER, PRESENCE_ASK_FRIEND, length + FRIEND_REQUEST_HEAD, 0, ANSWER_ROOM, user, draft, event, &task, &info, (s_game_invite_request **)&body);
+	result = message_request_new(k_presence_server, k_presence_ask_friend, length + k_friend_request_head, 0, k_answer_room, user, draft, event, &task, &info, (s_game_invite_request **)&body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -479,14 +484,14 @@ done:
 }
 
 // The same with the name of the user, up to 15 characters (else E_INVALIDARG). Here a friends task has to run for the player. Only one
-// at a time for each player (ONLINE_BUSY), because the result comes with the news about friends, see message_request_step.
+// at a time for each player (k_online_busy), because the result comes with the news about friends, see message_request_step.
 // @retail 0x3a7aeb
 HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
 	HRESULT result;
 	s_friend_request *body;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_draft *own_draft = 0;
 	s_request_info *info;
@@ -498,33 +503,33 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 		goto done;
 	if (players[user].request_by_name != 0)
 	{
-		result = ONLINE_BUSY;
+		result = k_online_busy;
 		goto done;
 	}
 	name_length = strlen(name) + 1;
-	if (name_length > 1 && name_length <= NAME_SIZE)
+	if (name_length > 1 && name_length <= k_name_size)
 	{
 		if (friends_task != 0 && friends_task_exists(user))
 		{
 			if (_stricmp(name, online_users[user].name) == 0)
 			{
-				result = FRIENDS_OWN_NAME;
+				result = k_friends_own_name;
 				goto done;
 			}
-			if (players[user].friends->count >= MOST_FRIENDS)
+			if (players[user].friends->count >= k_most_friends)
 			{
-				result = FRIENDS_LIST_FULL;
+				result = k_friends_list_full;
 				goto done;
 			}
 			s_friend_entry *found = friends_find_by_name(players[user].friends, name);
-			if (found != 0 && found->version != FRIEND_NO_VERSION)
+			if (found != 0 && found->version != k_friend_no_version)
 			{
-				result = FRIENDS_KNOWN_ALREADY;
+				result = k_friends_known_already;
 				goto done;
 			}
 			if (draft == 0)
 			{
-				result = messages_draft_new(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
+				result = messages_draft_new(k_message_friend_request, 0, 0, 0, 0, 0, &own_draft);
 				if (FAILED(result))
 					goto done;
 				draft = own_draft;
@@ -533,7 +538,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 			if (FAILED(result))
 				goto done;
 			length = messages_draft_size(draft);
-			result = message_request_new(PRESENCE_SERVER, PRESENCE_ASK_FRIEND, length + FRIEND_REQUEST_HEAD, 0, ANSWER_ROOM, user, draft, event, &task, &info, (s_game_invite_request **)&body);
+			result = message_request_new(k_presence_server, k_presence_ask_friend, length + k_friend_request_head, 0, k_answer_room, user, draft, event, &task, &info, (s_game_invite_request **)&body);
 			if (FAILED(result))
 				goto done;
 			body->user_id = online_users[user].id;
@@ -541,7 +546,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 			body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
 			body->draft_size = length;
 			memcpy(body->name, name, name_length);
-			memset(body->name + name_length, 0, NAME_SIZE - name_length);
+			memset(body->name + name_length, 0, k_name_size - name_length);
 			messages_draft_write(task, length, body->data);
 			info->time = GetTickCount();
 			if (info->time == 0)
@@ -559,7 +564,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 			task = 0;
 		}
 		else
-			result = FRIENDS_NOT_STARTED;
+			result = k_friends_not_started;
 	}
 	else
 		result = E_INVALIDARG;
@@ -581,7 +586,7 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 	s_recruit_request *body;
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_draft *own_draft = 0;
 	word length;
@@ -593,7 +598,7 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 		goto done;
 	if (draft == 0)
 	{
-		result = messages_draft_new(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
+		result = messages_draft_new(k_message_team_recruit, 0, 0, team.id, k_message_about_team, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
@@ -602,8 +607,8 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 	if (FAILED(result))
 		goto done;
 	length = messages_draft_size(draft);
-	total = properties->length + length + RECRUIT_HEAD;
-	result = message_request_new(TEAMS_SERVER, TEAM_RECRUIT, total, REPLY_TEAM_RECRUIT, ANSWER_ROOM, user, draft, event, &task, &info, (s_game_invite_request **)&body);
+	total = properties->length + length + k_recruit_head;
+	result = message_request_new(k_teams_server, k_team_recruit, total, k_reply_team_recruit, k_answer_room, user, draft, event, &task, &info, (s_game_invite_request **)&body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -648,7 +653,7 @@ HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *n
 	s_recruit_request *body;
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_draft *own_draft = 0;
 	word length;
@@ -660,7 +665,7 @@ HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *n
 		goto done;
 	if (draft == 0)
 	{
-		result = messages_draft_new(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
+		result = messages_draft_new(k_message_team_recruit, 0, 0, team.id, k_message_about_team, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
@@ -669,8 +674,8 @@ HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *n
 	if (FAILED(result))
 		goto done;
 	length = messages_draft_size(draft);
-	total = properties->length + length + RECRUIT_HEAD;
-	result = message_request_new(TEAMS_SERVER, TEAM_RECRUIT, total, REPLY_TEAM_RECRUIT, ANSWER_ROOM, user, draft, event, &task, &info, (s_game_invite_request **)&body);
+	total = properties->length + length + k_recruit_head;
+	result = message_request_new(k_teams_server, k_team_recruit, total, k_reply_team_recruit, k_answer_room, user, draft, event, &task, &info, (s_game_invite_request **)&body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -708,7 +713,7 @@ done:
 	return result;
 }
 
-// Answers a team that recruits; there must be a message from it, else TEAMS_NOT_RECRUITED. After "no" or "never" what is known about
+// Answers a team that recruits; there must be a message from it, else k_teams_not_recruited. After "no" or "never" what is known about
 // the user's teams counts as out of date.
 // @retail 0x3a81ad
 HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
@@ -716,7 +721,7 @@ HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, v
 	s_recruit_request *body;
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_message_task *task = 0;
 	s_message *messages;
 	dword count;
@@ -728,14 +733,14 @@ HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, v
 		goto done;
 	messages_get_list(user, &messages, &count);
 	for (i = 0; i < count; i++)
-		if (messages[i].type == MESSAGE_TEAM_RECRUIT && messages[i].context == team.id)
+		if (messages[i].type == k_message_team_recruit && messages[i].context == team.id)
 			break;
 	if (i >= count)
 	{
-		result = TEAMS_NOT_RECRUITED;
+		result = k_teams_not_recruited;
 		goto done;
 	}
-	result = message_request_new(TEAMS_SERVER, TEAM_ANSWER, RECRUIT_ANSWER_SIZE, REPLY_ANSWER_RECRUIT, ANSWER_ROOM, user, 0, event, &task, &info, (s_game_invite_request **)&body);
+	result = message_request_new(k_teams_server, k_team_answer, k_recruit_answer_size, k_reply_answer_recruit, k_answer_room, user, 0, event, &task, &info, (s_game_invite_request **)&body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -746,7 +751,7 @@ HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, v
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
-	if (answer == ANSWER_NO || answer == ANSWER_NEVER)
+	if (answer == k_answer_no || answer == k_answer_never)
 		teams_forget_info(user);
 	*out = task;
 	task = 0;

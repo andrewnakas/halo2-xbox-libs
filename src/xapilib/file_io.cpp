@@ -3,9 +3,9 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define NO_COMPLETION 1                      // the lowest bit of an event's handle: do not tell a completion port
+#define k_no_completion 1                      // the lowest bit of an event's handle: do not tell a completion port
 
-#define CREATE_ATTRIBUTES 0x7fa7             // the attributes that a new file may get; the rest of the word are flags
+#define k_create_attributes 0x7fa7             // the attributes that a new file may get; the rest of the word are flags
 
 // Opens or makes a file. Returns INVALID_HANDLE_VALUE on failure. On success the last error is ERROR_ALREADY_EXISTS if
 // CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0.
@@ -58,7 +58,7 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	}
 	if (!(flags & FILE_FLAG_BACKUP_SEMANTICS))
 		options |= FILE_NON_DIRECTORY_FILE;
-	status = NtCreateFile(&file, access | SYNCHRONIZE | FILE_READ_ATTRIBUTES, &attributes, &io, 0, flags & CREATE_ATTRIBUTES, share, create, options);
+	status = NtCreateFile(&file, access | SYNCHRONIZE | FILE_READ_ATTRIBUTES, &attributes, &io, 0, flags & k_create_attributes, share, create, options);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);
@@ -95,7 +95,7 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 		offset.LowPart = overlapped->Offset;
 		offset.HighPart = overlapped->OffsetHigh;
 		overlapped->Internal = STATUS_PENDING;
-		status = NtReadFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & NO_COMPLETION ? 0 : overlapped,
+		status = NtReadFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & k_no_completion ? 0 : overlapped,
 			(PIO_STATUS_BLOCK)overlapped, buffer, size, &offset);
 		if (NT_SUCCESS(status) && status != STATUS_PENDING)
 		{
@@ -154,7 +154,7 @@ BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *writte
 		offset.LowPart = overlapped->Offset;
 		offset.HighPart = overlapped->OffsetHigh;
 		overlapped->Internal = STATUS_PENDING;
-		status = NtWriteFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & NO_COMPLETION ? 0 : overlapped,
+		status = NtWriteFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & k_no_completion ? 0 : overlapped,
 			(PIO_STATUS_BLOCK)overlapped, (void *)buffer, size, &offset);
 		if (!NT_ERROR(status) && status != STATUS_PENDING)
 		{

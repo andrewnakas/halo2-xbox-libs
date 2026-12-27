@@ -8,10 +8,10 @@
 // @retail 0x3c984b
 void __stdcall lzx_clear_lengths(s_unpacker *unpacker)
 {
-	memset(unpacker->main_lengths, 0, unpacker->slots * 8 + LITERALS);
-	memset(unpacker->old_main_lengths, 0, unpacker->slots * 8 + LITERALS);
-	memset(unpacker->length_lengths, 0, LENGTH_SYMBOLS);
-	memset(unpacker->old_length_lengths, 0, LENGTH_SYMBOLS);
+	memset(unpacker->main_lengths, 0, unpacker->slots * 8 + k_literals);
+	memset(unpacker->old_main_lengths, 0, unpacker->slots * 8 + k_literals);
+	memset(unpacker->length_lengths, 0, k_length_symbols);
+	memset(unpacker->old_length_lengths, 0, k_length_symbols);
 }
 
 // Back to the state before the first block.
@@ -23,7 +23,7 @@ void __stdcall lzx_reset_state(s_unpacker *unpacker)
 	unpacker->last_offsets[2] = 1;
 	unpacker->window_position = 0;
 	unpacker->position = 0;
-	unpacker->state = UNPACK_BLOCK_STARTS;
+	unpacker->state = k_unpack_block_starts;
 	unpacker->block_left = 0;
 	unpacker->block_type = 0;
 	unpacker->first_block = true;

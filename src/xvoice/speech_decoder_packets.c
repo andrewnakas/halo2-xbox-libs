@@ -11,7 +11,7 @@ HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder);
 // @retail 0x33a75a
 HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 {
-	HRESULT result = WMAV_OK;
+	HRESULT result = k_wmav_ok;
 
 	if (decoder->functions.restart)
 	{
@@ -25,7 +25,7 @@ HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 }
 
 // Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes, count of bits that end
-// the packet before. WMAV_NEED_DATA if the packet is too short.
+// the packet before. k_wmav_need_data if the packet is too short.
 // @retail 0x33a788
 HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit, int size)
 {
@@ -34,24 +34,24 @@ HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit
 	int number, joint_lsf, count, value, left_bits;
 
 	if (decoder->packet_number_width + position > bits)
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	number = bits_get(data, position, decoder->packet_number_width);
 	position += decoder->packet_number_width;
 	if (decoder->joint_lsf_width + position > bits)
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	joint_lsf = bits_get(data, position, decoder->joint_lsf_width);
 	position += decoder->joint_lsf_width;
 	count = 0;
 	do
 	{
 		if (decoder->superframe_count_width + position > bits)
-			return WMAV_NEED_DATA;
+			return k_wmav_need_data;
 		value = bits_get(data, position, decoder->superframe_count_width);
 		position += decoder->superframe_count_width;
 		count += value;
 	} while (value == (1 << decoder->superframe_count_width) - 1);
 	if (decoder->left_bits_width + position > bits)
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	left_bits = bits_get(data, position, decoder->left_bits_width);
 	position += decoder->left_bits_width;
 	decoder->received_packet_number = (short)number;
@@ -59,7 +59,7 @@ HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit
 	decoder->packet_superframes = count;
 	decoder->left_bits = left_bits;
 	*bit = position;
-	if (decoder->state == DECODER_NEW)
+	if (decoder->state == k_decoder_new)
 		decoder->packet_number = decoder->received_packet_number;
 	else
 	{
@@ -68,7 +68,7 @@ HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit
 			decoder->packet_number = 0;
 	}
 	decoder->in_sequence = decoder->packet_number == decoder->received_packet_number;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // How many decoded samples wait for the caller.
@@ -100,7 +100,7 @@ void decoder_take_packet_time(s_wmav_decoder *decoder)
 	decoder->time_pending = 0;
 }
 
-// Reads the lengths of the modes' codes from the format: 17 numbers of three bits. WMAV_BAD_FORMAT if more than three modes
+// Reads the lengths of the modes' codes from the format: 17 numbers of three bits. k_wmav_bad_format if more than three modes
 // have the same length (four have the longest).
 // @retail 0x33a94d
 HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
@@ -119,21 +119,21 @@ HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
 		if (value < 7)
 		{
 			if (counts[value] >= 3)
-				return WMAV_BAD_FORMAT;
+				return k_wmav_bad_format;
 			tree[value * 3 + counts[value]] = i;
 			counts[value]++;
 		}
 		else if (value == 7)
 		{
 			if (counts[7] >= 4)
-				return WMAV_BAD_FORMAT;
+				return k_wmav_bad_format;
 			tree[counts[7] + 21] = i;
 			counts[7]++;
 		}
 		else
-			return WMAV_BAD_FORMAT;
+			return k_wmav_bad_format;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Takes bytes of the packet until more than 24 bits are ready or the packet is empty; tells how many bits came in.
@@ -151,11 +151,11 @@ HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 		*added += 8;
 	}
 	if (stream->left < 0 || stream->bit_count > 32)
-		return WMAV_FAIL;
-	return WMAV_OK;
+		return k_wmav_fail;
+	return k_wmav_ok;
 }
 
-// Places the stream behind the given number of bits of the packet. WMAV_FAIL behind its end.
+// Places the stream behind the given number of bits of the packet. k_wmav_fail behind its end.
 // @retail 0x33aa44
 HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 {
@@ -164,7 +164,7 @@ HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 	stream->read = stream->data + (*used >> 3);
 	stream->left = stream->size - (*used >> 3);
 	if (stream->left < 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	bits = *used & 7;
 	if (bits == 0)
 	{
@@ -179,8 +179,8 @@ HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 		*used += stream->bit_count;
 	}
 	if (stream->left < 0)
-		return WMAV_FAIL;
-	return WMAV_OK;
+		return k_wmav_fail;
+	return k_wmav_ok;
 }
 
 // Begins a packet: reads its head, joins its first bits to the ones left over from the last packet, and resets the decoder if a
@@ -211,7 +211,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		speech_decoder_reset(decoder);
 		decoder->was_reset = 1;
 	}
-	if (decoder->state == DECODER_NEW)
+	if (decoder->state == k_decoder_new)
 	{
 		if (decoder->was_reset == 0 && decoder->left_bits == 0 && decoder->received_packet_number == 0)
 			decoder->after_loss = 0;
@@ -233,12 +233,12 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 			decoder->superframes = decoder->packet_superframes;
 		}
 	}
-	decoder->state = DECODER_NEW_PACKET;
+	decoder->state = k_decoder_new_packet;
 	decoder->begins_inside = 0;
 	decoder->time_pending = 0;
 	if (decoder->left_bits == 0 && decoder->stream.bit_count == 0)
 	{
-		decoder->next_step = STEP_KIND;
+		decoder->next_step = k_step_kind;
 		decoder_take_packet_time(decoder);
 		result = stream_skip_to(&decoder->stream, used);
 		goto done;
@@ -274,13 +274,13 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		goto fail;
 	goto done;
 fail:
-	result = WMAV_FAIL;
+	result = k_wmav_fail;
 done:
 	return result;
 }
 
-// Reads the bit that tells speech from music and chooses the next step. WMAV_NEED_DATA at the end of the packet,
-// WMAV_NOTHING_LEFT when it has no superframe left.
+// Reads the bit that tells speech from music and chooses the next step. k_wmav_need_data at the end of the packet,
+// k_wmav_nothing_left when it has no superframe left.
 // @retail 0x33b5ba
 HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 {
@@ -303,7 +303,7 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 			if (added == 0)
 			{
 				*stop = 1;
-				return WMAV_NEED_DATA;
+				return k_wmav_need_data;
 			}
 			decoder->bits_used += added;
 		}
@@ -318,10 +318,10 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 			}
 			if (bit == 0)
 			{
-				decoder->next_step = STEP_MUSIC;
+				decoder->next_step = k_step_music;
 				if (decoder->music == 0)
 				{
-					decoder->state = DECODER_MUSIC_BEGINS;
+					decoder->state = k_decoder_music_begins;
 					decoder->music_begins = 1;
 					if (decoder->music_decoder)
 						decoder_restart_music(decoder);
@@ -332,18 +332,18 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 			}
 			else
 			{
-				decoder->next_step = STEP_SPEECH;
+				decoder->next_step = k_step_speech;
 				decoder->music = 0;
 			}
 			decoder->superframes--;
 			*stop = 0;
-			return WMAV_OK;
+			return k_wmav_ok;
 		}
 		*stop = 1;
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	decoder->stream.left = 0;
 	decoder->stream.bit_count = 0;
 	*stop = 1;
-	return WMAV_NOTHING_LEFT;
+	return k_wmav_nothing_left;
 }

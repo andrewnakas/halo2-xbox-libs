@@ -29,7 +29,7 @@ c_page::c_page(void *page_address, c_cache *page_cache, long page_size, c_cache 
 
 long c_page::get_size_32f160()
 {
-	return parent == NO_PARENT ? size : cache->allocation_size;
+	return parent == k_no_parent ? size : cache->allocation_size;
 }
 
 bool c_page::delete_allocation_32f180(s_allocation *allocation)
@@ -45,7 +45,7 @@ bool c_page::delete_allocation_32f180(s_allocation *allocation)
 		available++;
 		if (allocated <= 0)
 		{
-			if (cache->parent != NO_PARENT)
+			if (cache->parent != k_no_parent)
 				cache->new_pages->delete_page_32b2c0(this);
 			else
 				cache->release_space_32fc30(cache->heap->maximum_free_pages);

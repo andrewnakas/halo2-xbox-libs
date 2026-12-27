@@ -8,7 +8,7 @@ extern "C"
 	int __stdcall VirtualFree(void *address, dword size, dword type);
 }
 
-long data_480ef0;                       // the page size, once somebody asked for it
+long g_480ef0;                       // the page size, once somebody asked for it
 
 c_area_source::c_area_source()
 {
@@ -22,9 +22,9 @@ void c_area_source::delete_area_329d30(void *address, long, bool)
 
 long c_area_source::get_page_size_329d60()
 {
-	if (data_480ef0 <= 0)
-		data_480ef0 = 0x1000;
-	return data_480ef0;
+	if (g_480ef0 <= 0)
+		g_480ef0 = 0x1000;
+	return g_480ef0;
 }
 
 // an area aligned beyond a page: reserve more than needed, give it back, take the aligned part of it

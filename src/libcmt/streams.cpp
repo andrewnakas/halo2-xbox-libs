@@ -105,7 +105,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			else
 			{
 				commit_given = 1;
-				flags |= STREAM_COMMIT;
+				flags |= _stream_commit;
 			}
 			break;
 		case 'n':
@@ -114,7 +114,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			else
 			{
 				commit_given = 1;
-				flags &= ~STREAM_COMMIT;
+				flags &= ~_stream_commit;
 			}
 			break;
 		case 'S':                  // will be read from start to end
@@ -214,7 +214,7 @@ extern "C" int __cdecl _fcloseall()
 {
 	int count = 0;
 	int i;
-	_lock(LOCK_STREAMS);
+	_lock(k_lock_streams);
 	__try
 	{
 		for (i = 3; i < g_stream_count; i++)
@@ -226,7 +226,7 @@ extern "C" int __cdecl _fcloseall()
 					if (fclose(g_streams[i]) != EOF)
 						count++;
 				}
-				if (i >= STREAMS)
+				if (i >= k_streams)
 				{
 					free(g_streams[i]);
 					g_streams[i] = 0;
@@ -236,7 +236,7 @@ extern "C" int __cdecl _fcloseall()
 	}
 	__finally
 	{
-		_unlock(LOCK_STREAMS);
+		_unlock(k_lock_streams);
 	}
 	return count;
 }
@@ -250,16 +250,16 @@ extern "C" int __cdecl __initstdio()
 {
 	int i;
 	if (g_stream_count == 0)
-		g_stream_count = MAX_STREAMS;
-	else if (g_stream_count < STREAMS)
-		g_stream_count = STREAMS;
+		g_stream_count = k_max_streams;
+	else if (g_stream_count < k_streams)
+		g_stream_count = k_streams;
 	if ((g_streams = (FILE **)calloc(g_stream_count, sizeof(FILE *))) == 0)
 	{
-		g_stream_count = STREAMS;
+		g_stream_count = k_streams;
 		if ((g_streams = (FILE **)calloc(g_stream_count, sizeof(FILE *))) == 0)
-			return MESSAGE_NO_STREAMS;
+			return k_message_no_streams;
 	}
-	for (i = 0; i < STREAMS; i++)
+	for (i = 0; i < k_streams; i++)
 		g_streams[i] = &_iob[i];
 	for (i = 0; i < 3; i++)
 		if (FILE_HANDLE(i)->os_handle == -1 || FILE_HANDLE(i)->os_handle == 0)
@@ -282,7 +282,7 @@ extern "C" FILE *__cdecl _getstream()
 {
 	FILE *result = 0;
 	int i;
-	_lock(LOCK_STREAMS);
+	_lock(k_lock_streams);
 	__try
 	{
 		for (i = 0; i < g_stream_count; i++)
@@ -291,8 +291,8 @@ extern "C" FILE *__cdecl _getstream()
 			{
 				if (!IN_USE(g_streams[i]))
 				{
-					if (i > 2 && i < STREAMS)
-						if (!_mtinitlocknum(i + LOCK_FIRST_STREAM))
+					if (i > 2 && i < k_streams)
+						if (!_mtinitlocknum(i + k_lock_first_stream))
 							break;
 					lock_stream_number(i, g_streams[i]);
 					if (IN_USE(g_streams[i]))
@@ -308,7 +308,7 @@ extern "C" FILE *__cdecl _getstream()
 			{
 				if ((g_streams[i] = (FILE *)malloc(sizeof(s_locked_stream))) != 0)
 				{
-					if (!__crtInitCritSecAndSpinCount(LOCK_OF(g_streams[i]), SPINS))
+					if (!__crtInitCritSecAndSpinCount(LOCK_OF(g_streams[i]), k_spins))
 					{
 						free(g_streams[i]);
 						g_streams[i] = 0;
@@ -332,7 +332,7 @@ extern "C" FILE *__cdecl _getstream()
 	}
 	__finally
 	{
-		_unlock(LOCK_STREAMS);
+		_unlock(k_lock_streams);
 	}
 	return result;
 }
@@ -343,8 +343,8 @@ extern "C" FILE *__cdecl _getstream()
 // @retail 0x324da6
 extern "C" void __cdecl lock_stream(FILE *stream)
 {
-	if (stream >= _iob && stream <= &_iob[STREAMS - 1])
-		_lock((stream - _iob) + LOCK_FIRST_STREAM);
+	if (stream >= _iob && stream <= &_iob[k_streams - 1])
+		_lock((stream - _iob) + k_lock_first_stream);
 	else
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
@@ -353,8 +353,8 @@ extern "C" void __cdecl lock_stream(FILE *stream)
 // @retail 0x324df8
 extern "C" void __cdecl unlock_stream(FILE *stream)
 {
-	if (stream >= _iob && stream <= &_iob[STREAMS - 1])
-		_unlock((stream - _iob) + LOCK_FIRST_STREAM);
+	if (stream >= _iob && stream <= &_iob[k_streams - 1])
+		_unlock((stream - _iob) + k_lock_first_stream);
 	else
 		RtlLeaveCriticalSection(LOCK_OF(stream));
 }
@@ -363,8 +363,8 @@ extern "C" void __cdecl unlock_stream(FILE *stream)
 // @retail 0x324dd5
 extern "C" void __cdecl lock_stream_number(int index, void *stream)
 {
-	if (index < STREAMS)
-		_lock(index + LOCK_FIRST_STREAM);
+	if (index < k_streams)
+		_lock(index + k_lock_first_stream);
 	else
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
@@ -373,8 +373,8 @@ extern "C" void __cdecl lock_stream_number(int index, void *stream)
 // @retail 0x324e27
 extern "C" void __cdecl unlock_stream_number(int index, void *stream)
 {
-	if (index < STREAMS)
-		_unlock(index + LOCK_FIRST_STREAM);
+	if (index < k_streams)
+		_unlock(index + k_lock_first_stream);
 	else
 		RtlLeaveCriticalSection(LOCK_OF(stream));
 }

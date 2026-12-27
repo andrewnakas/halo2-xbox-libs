@@ -2,6 +2,7 @@
 // (s_driver). Begin with chip_start, then chip_run, which does the work after an interrupt, and chip_send.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 enum
 {
@@ -37,6 +38,7 @@ struct s_short_packet             // the first part of s_packet: enough for a pa
 		release = 0;
 	}
 };
+CHECK_SIZE(s_short_packet, 0x14);
 
 void __stdcall system_shuts_down(HAL_SHUTDOWN_REGISTRATION *registration);
 BOOLEAN __stdcall chip_interrupt_routine(KINTERRUPT *, void *stack);
@@ -48,9 +50,11 @@ __forceinline s_packet *first_packet(const s_packet_list *list)
 }
 
 struct s_adapter_address { word unknown_00; s_mac mac; dword address; };
+CHECK_SIZE(s_adapter_address, 0xc);
 
 // the header of 8 bytes that stands behind an Ethernet header with a size in the place of the type (RFC 1042)
 struct s_wrapped_type { dword start; word organization; word type; };
+CHECK_SIZE(s_wrapped_type, 0x8);
 
 // the memory that a block stands for; `physical_offset` turns our addresses into those of the chip
 __forceinline byte *buffer_of(const s_chip_block *block, dword physical_offset)

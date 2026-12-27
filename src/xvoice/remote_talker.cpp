@@ -12,10 +12,10 @@ void c_remote_talker::reset()
 	talking = 0;
 	has_received = 0;
 	packet_size = 0;
-	memset(packet, 0, CHAT_PACKET_SIZE);
-	memset(samples, 0, 2 * STREAM_PACKET_SIZE);
+	memset(packet, 0, k_chat_packet_size);
+	memset(samples, 0, 2 * k_stream_packet_size);
 	memset(&xuid, 0, sizeof(xuid));
-	index = NOT_USED;
+	index = k_not_used;
 	memset(priorities, 0xff, sizeof(priorities));
 }
 
@@ -25,19 +25,19 @@ void c_remote_talker::close_stream()
 {
 	if (stream)
 	{
-		sound_stream_flush_at(stream, 0, FLUSH_LATER);
+		sound_stream_flush_at(stream, 0, k_flush_later);
 		DWORD status = 0;
 		do
 		{
 			sound_run_events();
 			stream->get_status(&status);
-		} while (status & STREAM_PLAYING);
+		} while (status & k_stream_playing);
 		stream->release();
 		stream = 0;
 	}
-	voice_engine_free(stream_buffer, TAG_BUFFERS);
+	voice_engine_free(stream_buffer, k_tag_buffers);
 	stream_buffer = 0;
-	voice_engine_free(pairs, TAG_BUFFERS);
+	voice_engine_free(pairs, k_tag_buffers);
 	pairs = 0;
 }
 
@@ -56,9 +56,9 @@ void c_remote_talker::shut_down_chat()
 		delete queue;
 		queue = 0;
 	}
-	voice_engine_free(packet, TAG_BUFFERS);
+	voice_engine_free(packet, k_tag_buffers);
 	packet = 0;
-	voice_engine_free(samples, TAG_BUFFERS);
+	voice_engine_free(samples, k_tag_buffers);
 	samples = 0;
 }
 
@@ -67,9 +67,9 @@ void c_remote_talker::shut_down_chat()
 HRESULT c_remote_talker::submit_packets(void *data, DWORD size)
 {
 	HRESULT result = 0;
-	DWORD count = size / CHAT_PACKET_SIZE;
+	DWORD count = size / k_chat_packet_size;
 	for (DWORD i = 0; i < count; i++)
-		result = queue->add_packet((byte *)data + i * CHAT_PACKET_SIZE);
+		result = queue->add_packet((byte *)data + i * k_chat_packet_size);
 	return result;
 }
 
@@ -78,10 +78,10 @@ HRESULT c_remote_talker::submit_packets(void *data, DWORD size)
 void c_remote_talker::get_stream_packet(s_media_packet *out, DWORD number)
 {
 	memset(out, 0, sizeof(*out));
-	out->buffer = stream_buffer + number * STREAM_PACKET_SIZE;
-	out->size = STREAM_PACKET_SIZE;
+	out->buffer = stream_buffer + number * k_stream_packet_size;
+	out->size = k_stream_packet_size;
 	out->context = (void *)number;
-	memset(out->buffer, 0, STREAM_PACKET_SIZE);
+	memset(out->buffer, 0, k_stream_packet_size);
 }
 
 // Takes the next packet from the queue; packet_size is 0 if there is none.
@@ -107,24 +107,24 @@ void c_remote_talker::decode_packet()
 // @retail 0x3358e5
 void c_remote_talker::mail_packet_done(void *context)
 {
-	if (state == MAIL_PLAYING)
+	if (state == _mail_playing)
 	{
 		s_media_packet out;
 		get_stream_packet(&out, (DWORD)context);
-		memcpy(out.buffer, samples + mail_part * STREAM_PACKET_SIZE, out.size);
-		mail_part = (mail_part + 1) % MAIL_FRAMES;
+		memcpy(out.buffer, samples + mail_part * k_stream_packet_size, out.size);
+		mail_part = (mail_part + 1) % k_mail_frames;
 		stream->add_packet(&out, 0);
 		if (mail_part == 0)
 		{
 			KFLOATING_SAVE save;
-			memset(samples, 0, MAIL_FRAMES * STREAM_PACKET_SIZE);
+			memset(samples, 0, k_mail_frames * k_stream_packet_size);
 			KeSaveFloatingPointState(&save);
-			HRESULT result = mail_decoder->decode(samples, MAIL_FRAMES * STREAM_PACKET_SIZE);
+			HRESULT result = mail_decoder->decode(samples, k_mail_frames * k_stream_packet_size);
 			KeRestoreFloatingPointState(&save);
 			if (result == 1)
 			{
-				state = MAIL_ENDING;
-				sound_stream_flush_at(stream, 0, FLUSH_LATER);
+				state = _mail_ending;
+				sound_stream_flush_at(stream, 0, k_flush_later);
 			}
 			else
 				mail_part = 0;
@@ -138,7 +138,7 @@ void c_remote_talker::process_loopback_frame()
 {
 	if (queue->is_delay_over())
 	{
-		memcpy(samples + STREAM_PACKET_SIZE, samples, STREAM_PACKET_SIZE);
+		memcpy(samples + k_stream_packet_size, samples, k_stream_packet_size);
 		fetch_packet();
 		decode_packet();
 	}
@@ -148,14 +148,14 @@ void c_remote_talker::process_loopback_frame()
 // @retail 0x3359d0
 DWORD c_remote_talker::get_first_priority()
 {
-	DWORD result = PRIORITY_MUTE;
-	for (DWORD i = 0; i < PORT_COUNT + 1; i++)
+	DWORD result = k_priority_mute;
+	for (DWORD i = 0; i < k_port_count + 1; i++)
 		if (priorities[i] < result)
 			result = priorities[i];
 	return result;
 }
 
-// Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. PRIORITY_MUTE makes
+// Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. k_priority_mute makes
 // him silent there. Returns the error of the sound library, or E_FAIL for a wrong port; as in the original the interrupt level
 // stays raised after that.
 // @retail 0x3359ea
@@ -170,23 +170,23 @@ HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
 		result = E_FAIL;
 		goto done;
 	}
-	if (port < SPEAKERS)
+	if (port < k_speakers)
 	{
-		if (priority == PRIORITY_MUTE)
-			pairs[port].volume = VOLUME_SILENT;
-		else if (priorities[port] == PRIORITY_MUTE)
+		if (priority == k_priority_mute)
+			pairs[port].volume = k_volume_silent;
+		else if (priorities[port] == k_priority_mute)
 			pairs[port].volume = 0;
 	}
 	else
 	{
-		if (priority == PRIORITY_MUTE)
+		if (priority == k_priority_mute)
 		{
-			for (i = SPEAKERS; i < mixbins.count; i++)
-				pairs[i].volume = VOLUME_SILENT;
+			for (i = k_speakers; i < mixbins.count; i++)
+				pairs[i].volume = k_volume_silent;
 		}
-		else if (priorities[port] == PRIORITY_MUTE)
+		else if (priorities[port] == k_priority_mute)
 		{
-			for (i = SPEAKERS; i < mixbins.count; i++)
+			for (i = k_speakers; i < mixbins.count; i++)
 				pairs[i].volume = 0;
 		}
 	}
@@ -206,7 +206,7 @@ HRESULT c_remote_talker::set_mixbin_mapping(DWORD port, const _DSMIXBINS *in)
 	HRESULT result;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 
-	if (port < SPEAKERS)
+	if (port < k_speakers)
 	{
 		if (in->count != 1)
 		{
@@ -218,17 +218,17 @@ HRESULT c_remote_talker::set_mixbin_mapping(DWORD port, const _DSMIXBINS *in)
 	}
 	else
 	{
-		if (in->count > MAX_SPEAKER_BINS)
+		if (in->count > k_max_speaker_bins)
 		{
 			result = E_FAIL;
 			goto done;
 		}
 		for (DWORD i = 0; i < in->count; i++)
 		{
-			pairs[SPEAKERS + i].mixbin = in->pairs[i].mixbin;
-			pairs[SPEAKERS + i].volume = in->pairs[i].volume;
+			pairs[k_speakers + i].mixbin = in->pairs[i].mixbin;
+			pairs[k_speakers + i].volume = in->pairs[i].volume;
 		}
-		mixbins.count = in->count + SPEAKERS;
+		mixbins.count = in->count + k_speakers;
 	}
 	c_media_object *output = stream;
 	result = sound_stream_set_mixbins(output, &mixbins);
@@ -242,15 +242,15 @@ done:
 void c_remote_talker::mute_port(DWORD port)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_mixbin_volume silent[PORT_COUNT];
+	s_mixbin_volume silent[k_port_count];
 	_DSMIXBINS bins;
 
-	for (DWORD i = 0; i < PORT_COUNT; i++)
+	for (DWORD i = 0; i < k_port_count; i++)
 	{
 		silent[i].mixbin = pairs[i].mixbin;
-		silent[i].volume = i == port ? VOLUME_SILENT : pairs[i].volume;
+		silent[i].volume = i == port ? k_volume_silent : pairs[i].volume;
 	}
-	bins.count = PORT_COUNT;
+	bins.count = k_port_count;
 	bins.pairs = silent;
 	sound_stream_set_mixbin_volumes(stream, &bins);
 	KfLowerIrql(irql);
@@ -263,7 +263,7 @@ void c_remote_talker::unmute_port(DWORD port)
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	_DSMIXBINS bins;
 
-	bins.count = PORT_COUNT;
+	bins.count = k_port_count;
 	bins.pairs = pairs;
 	sound_stream_set_mixbin_volumes(stream, &bins);
 	KfLowerIrql(irql);
@@ -278,16 +278,16 @@ void c_remote_talker::start_stream()
 	{
 		sound_run_events();
 		stream->get_status(&status);
-	} while (status & STREAM_PLAYING);
+	} while (status & k_stream_playing);
 	sound_run_events();
 	sound_stream_set_headroom(stream, 0);
 
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	memset(stream_buffer, 0, 2 * STREAM_PACKET_SIZE);
-	for (DWORD i = 0; i < STREAM_PACKET_COUNT; i++)
+	memset(stream_buffer, 0, 2 * k_stream_packet_size);
+	for (DWORD i = 0; i < k_stream_packet_count; i++)
 	{
 		stream->get_status(&status);
-		if (status & STREAM_TAKES_PACKETS)
+		if (status & k_stream_takes_packets)
 		{
 			s_media_packet out;
 			get_stream_packet(&out, i);
@@ -311,7 +311,7 @@ HRESULT c_remote_talker::play_mail(DWORD size, const byte *data, BOOL speakers)
 		const _DSMIXBINS *used;
 		if (speakers)
 		{
-			pair.mixbin = MIXBIN_FRONT_CENTER;
+			pair.mixbin = _mixbin_front_center;
 			pair.volume = mixbins.pairs[0].volume;
 			bins.count = 1;
 			bins.pairs = &pair;
@@ -325,8 +325,8 @@ HRESULT c_remote_talker::play_mail(DWORD size, const byte *data, BOOL speakers)
 		KfLowerIrql(irql);
 		if (SUCCEEDED(result))
 		{
-			state = MAIL_PLAYING;
-			memset(samples, 0, MAIL_FRAMES * STREAM_PACKET_SIZE);
+			state = _mail_playing;
+			memset(samples, 0, k_mail_frames * k_stream_packet_size);
 			start_stream();
 		}
 	}
@@ -338,10 +338,10 @@ HRESULT c_remote_talker::play_mail(DWORD size, const byte *data, BOOL speakers)
 void c_remote_talker::stop_mail()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (state == MAIL_PLAYING)
+	if (state == _mail_playing)
 	{
-		state = MAIL_ENDING;
-		sound_stream_flush_at(stream, 0, FLUSH_LATER);
+		state = _mail_ending;
+		sound_stream_flush_at(stream, 0, k_flush_later);
 	}
 	KfLowerIrql(irql);
 }
@@ -350,9 +350,9 @@ void c_remote_talker::stop_mail()
 // @retail 0x335d22
 void c_remote_talker::finish_mail()
 {
-	if (state == MAIL_ENDING)
+	if (state == _mail_ending)
 	{
-		state = MAIL_IDLE;
+		state = _mail_idle;
 		mail_decoder->close();
 	}
 }
@@ -363,7 +363,7 @@ void c_remote_talker::chat_packet_done(void *context)
 {
 	s_media_packet out;
 	get_stream_packet(&out, (DWORD)context);
-	memcpy(out.buffer, samples + STREAM_PACKET_SIZE, out.size);
+	memcpy(out.buffer, samples + k_stream_packet_size, out.size);
 	stream->add_packet(&out, 0);
 }
 
@@ -392,7 +392,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_pairs, DWORD buff
 	s_wave_format format = {0};
 	s_stream_description description = {0};
 
-	pairs = (s_mixbin_volume *)voice_engine_allocate(max_pairs * sizeof(s_mixbin_volume), TAG_BUFFERS);
+	pairs = (s_mixbin_volume *)voice_engine_allocate(max_pairs * sizeof(s_mixbin_volume), k_tag_buffers);
 	if (pairs == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -405,15 +405,15 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_pairs, DWORD buff
 		pairs[i].mixbin = in->pairs[i].mixbin;
 		pairs[i].volume = in->pairs[i].volume;
 	}
-	DWORD size = buffer_count * STREAM_PACKET_SIZE;
-	samples = (byte *)voice_engine_allocate(size, TAG_BUFFERS);
+	DWORD size = buffer_count * k_stream_packet_size;
+	samples = (byte *)voice_engine_allocate(size, k_tag_buffers);
 	if (samples == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
 	memset(samples, 0, size);
-	stream_buffer = (byte *)voice_engine_allocate(STREAM_PACKET_COUNT * STREAM_PACKET_SIZE, TAG_BUFFERS);
+	stream_buffer = (byte *)voice_engine_allocate(k_stream_packet_count * k_stream_packet_size, k_tag_buffers);
 	if (stream_buffer == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -427,10 +427,10 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_pairs, DWORD buff
 	format.block_align = 2;
 	format.bytes_per_second = 16000;
 	format.tag = WAVE_FORMAT_PCM;
-	description.packet_count = STREAM_PACKET_COUNT;
+	description.packet_count = k_stream_packet_count;
 	description.format = &format;
 	description.mixbins = in;
-	description.flags = VOICE_PACKETS_AT_ONCE;
+	description.flags = k_voice_packets_at_once;
 	description.context = this;
 	description.callback = buffer_count > 2 ? mail_callback : chat_callback;
 	result = sound_create_stream(&description, &stream);
@@ -447,9 +447,9 @@ HRESULT c_remote_talker::prepare_chat(_DSMIXBINS *in)
 	HRESULT result;
 	s_queue_settings config;
 
-	for (DWORD i = 0; i < PORT_COUNT + 1; i++)
-		priorities[i] = PRIORITY_MUTE;
-	result = open_stream(in, PORT_COUNT + MAX_SPEAKER_BINS, 2);
+	for (DWORD i = 0; i < k_port_count + 1; i++)
+		priorities[i] = k_priority_mute;
+	result = open_stream(in, k_port_count + k_max_speaker_bins, 2);
 	if (FAILED(result))
 		goto done;
 	decoder = new c_chat_decoder;
@@ -468,18 +468,18 @@ HRESULT c_remote_talker::prepare_chat(_DSMIXBINS *in)
 		goto done;
 	}
 	memset(&config, 0, sizeof(config));
-	config.packet_size = CHAT_PACKET_SIZE;
+	config.packet_size = k_chat_packet_size;
 	config.max_out_of_range = g_voice_engine->params.max_out_of_range;
 	result = queue->open(&config);
 	if (FAILED(result))
 		goto done;
-	packet = (byte *)voice_engine_allocate(CHAT_PACKET_SIZE, TAG_BUFFERS);
+	packet = (byte *)voice_engine_allocate(k_chat_packet_size, k_tag_buffers);
 	if (packet == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	memset(packet, 0, CHAT_PACKET_SIZE);
+	memset(packet, 0, k_chat_packet_size);
 done:
 	if (FAILED(result))
 		shut_down_chat();
@@ -496,9 +496,9 @@ void c_remote_talker::shut_down_mail()
 		delete mail_decoder;
 		mail_decoder = 0;
 	}
-	voice_engine_free(packet, TAG_BUFFERS);
+	voice_engine_free(packet, k_tag_buffers);
 	packet = 0;
-	voice_engine_free(samples, TAG_BUFFERS);
+	voice_engine_free(samples, k_tag_buffers);
 	samples = 0;
 }
 
@@ -529,7 +529,7 @@ HRESULT c_remote_talker::prepare_loopback(_DSMIXBINS *in)
 		goto done;
 	}
 	memset(&config, 0, sizeof(config));
-	config.packet_size = CHAT_PACKET_SIZE;
+	config.packet_size = k_chat_packet_size;
 	config.max_out_of_range = g_voice_engine->params.max_out_of_range;
 	config.initial_delay = 40;
 	config.min_delay = 40;
@@ -537,15 +537,15 @@ HRESULT c_remote_talker::prepare_loopback(_DSMIXBINS *in)
 	result = queue->open(&config);
 	if (FAILED(result))
 		goto done;
-	packet = (byte *)voice_engine_allocate(CHAT_PACKET_SIZE, TAG_BUFFERS);
+	packet = (byte *)voice_engine_allocate(k_chat_packet_size, k_tag_buffers);
 	if (packet == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	memset(packet, 0, CHAT_PACKET_SIZE);
-	memset(stream_buffer, 0, 2 * STREAM_PACKET_SIZE);
-	for (DWORD i = 0; i < STREAM_PACKET_COUNT; i++)
+	memset(packet, 0, k_chat_packet_size);
+	memset(stream_buffer, 0, 2 * k_stream_packet_size);
+	for (DWORD i = 0; i < k_stream_packet_count; i++)
 	{
 		s_media_packet out;
 		get_stream_packet(&out, i);
@@ -563,7 +563,7 @@ HRESULT c_remote_talker::prepare_mail(_DSMIXBINS *in)
 {
 	HRESULT result;
 
-	result = open_stream(in, 1, MAIL_FRAMES);
+	result = open_stream(in, 1, k_mail_frames);
 	if (FAILED(result))
 		goto done;
 	mail_decoder = new c_mail_decoder;
@@ -572,13 +572,13 @@ HRESULT c_remote_talker::prepare_mail(_DSMIXBINS *in)
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	packet = (byte *)voice_engine_allocate(0xbb, TAG_BUFFERS);
+	packet = (byte *)voice_engine_allocate(0xbb, k_tag_buffers);
 	if (packet == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	memset(packet, 0, CHAT_PACKET_SIZE);
+	memset(packet, 0, k_chat_packet_size);
 done:
 	if (FAILED(result))
 		shut_down_mail();

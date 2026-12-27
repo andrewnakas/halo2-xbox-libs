@@ -9,24 +9,25 @@
 // @symbol ??_Gc_audio_file@@QAEPAXI@Z 0x387a2b
 #include "wmadec_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "layout_checks.h"
 #pragma warning(disable: 4035)
 
-#define PCM_FORMAT         1                  // s_wave_format::tag
-#define BYTES_PER_SAMPLE   2
-#define SAMPLES_AT_ONCE    0x800              // for each channel
-#define INVALID_HANDLE     ((void *)0xffffffff)
-#define INVALID_SIZE       0xffffffff
-#define FOREVER            0xffffffff
-#define PAUSE_TIMEOUT      2000               // ms
-#define USUAL_YIELD_PERIOD 1000               // blocks
-#define AUDIO_FILE_TAKES_OUTPUT 2             // of get_status
-#define SPARE_BYTES        32                 // behind the end of a c_memory_reader's ring
+#define k_pcm_format         1                  // s_wave_format::tag
+#define k_bytes_per_sample   2
+#define k_samples_at_once    0x800              // for each channel
+#define k_invalid_handle     ((void *)0xffffffff)
+#define k_invalid_size       0xffffffff
+#define k_forever            0xffffffff
+#define k_pause_timeout      2000               // ms
+#define k_usual_yield_period 1000               // blocks
+#define k_audio_file_takes_output 2             // of get_status
+#define k_spare_bytes        32                 // behind the end of a c_memory_reader's ring
 
 // Marks of the memory, for the function that allocates it.
-#define OBJECT_MEMORY       0x6482a001
-#define OBJECT_MEMORY_FREED 0x6482a000
-#define BUFFER_MEMORY       0x64820002
-#define OTHER_MEMORY        0x64820003
+#define _object_memory       0x6482a001
+#define k_object_memory_freed 0x6482a000
+#define k_buffer_memory       0x64820002
+#define k_other_memory        0x64820003
 
 // Adds or subtracts 1 so that no other thread can come in between. Returns the new value.
 inline long increment(long *value)
@@ -94,6 +95,7 @@ struct s_packet                   // 0x18 bytes: a buffer of the caller
 	void *event;                  // 0x10: is signalled at the end; may be null
 	void *time;                   // 0x14: nothing here uses it
 };
+CHECK_SIZE(s_packet, 0x18);
 
 struct s_object_info              // c_audio_file::get_info
 {
@@ -102,10 +104,11 @@ struct s_object_info              // c_audio_file::get_info
 	dword output_size;            // bytes of a buffer
 	dword field_c;                // always 0
 };
+CHECK_SIZE(s_object_info, 0x10);
 
 struct s_wave_format
 {
-	word tag;                     // PCM_FORMAT
+	word tag;                     // k_pcm_format
 	word channels;
 	dword rate;                   // samples per second
 	dword byte_rate;
@@ -113,8 +116,10 @@ struct s_wave_format
 	word bits;
 	word extra_size;
 };
+CHECK_SIZE(s_wave_format, 0x14);
 
 struct s_audio_description { dword version, rate, channels, duration, bit_rate; };   // the duration in ms
+CHECK_SIZE(s_audio_description, 0x14);
 
 // Brings a part of the stream: points `out` to `size` bytes at `position` and returns their number, 0 if they are not there.
 typedef dword (__stdcall *read_callback)(void *context, dword position, dword size, byte **out);
@@ -126,6 +131,7 @@ struct s_queued_packet            // 0x24 bytes
 	c_audio_file *owner;          // 0x8
 	s_packet packet;              // 0xc
 };
+CHECK_SIZE(s_queued_packet, 0x24);
 
 // The parser reads from one of two kinds of objects, which `type` tells apart: c_audio_file or this one. Nothing in the executable
 // makes one of these; what is known comes from its function `read`.
@@ -144,10 +150,11 @@ struct c_memory_reader
 	byte unknown_54[0x5c - 0x54];
 	dword field_5c;
 	byte unknown_60[0x88 - 0x60];
-	dword has_no_spare;           // 0x88: 0 = the first SPARE_BYTES of the ring stand once more behind its end
+	dword has_no_spare;           // 0x88: 0 = the first k_spare_bytes of the ring stand once more behind its end
 
 	dword read(dword position, dword size, byte **out);
 };
+CHECK_SIZE(c_memory_reader, 0x8c);
 
 struct c_audio_file               // 0xcc bytes
 {
@@ -165,7 +172,7 @@ struct c_audio_file               // 0xcc bytes
 	void *paused_event;           // 0x54: the thread has paused
 	dword silence_left;           // 0x58: bytes
 	void *stop_event;             // 0x5c: the thread is to end
-	void *file;                   // 0x60: INVALID_HANDLE with a callback
+	void *file;                   // 0x60: k_invalid_handle with a callback
 	s_overlapped overlapped;      // 0x64
 	dword field_78;
 	RTL_CRITICAL_SECTION lock;    // 0x7c
@@ -183,8 +190,8 @@ struct c_audio_file               // 0xcc bytes
 
 	c_audio_file();
 	~c_audio_file();
-	void *operator new(unsigned int size) { return function_012280(size, OBJECT_MEMORY); }
-	void operator delete(void *memory) { function_0122c0(memory, OBJECT_MEMORY_FREED); }
+	void *operator new(unsigned int size) { return function_012280(size, _object_memory); }
+	void operator delete(void *memory) { function_0122c0(memory, k_object_memory_freed); }
 
 	virtual long __stdcall add_reference();
 	virtual long __stdcall release();
@@ -223,6 +230,7 @@ struct c_audio_file               // 0xcc bytes
 	dword read(dword position, dword size, byte **out);
 	HRESULT open(read_callback callback, void *context, dword yield_period, s_wave_format *format);
 };
+CHECK_SIZE(c_audio_file, 0xcc);
 
 extern "C" extern dword g_silence_after_seek;   // ms
 
@@ -322,7 +330,7 @@ HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 {
 	dword blocks = 0;
 	HRESULT status = 0;
-	dword count = packet->size / (file->info.channels * BYTES_PER_SAMPLE);
+	dword count = packet->size / (file->info.channels * k_bytes_per_sample);
 	dword done = 0;
 	short *buffer = (short *)packet->buffer;
 
@@ -337,22 +345,22 @@ HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 			dword error = asf_decode_block(file->stream);
 			if (error != 0)
 			{
-				if (error != ASF_END)
+				if (error != k_asf_end)
 					status = E_FAIL;
 				break;
 			}
 		}
 		short *to = buffer + file->info.channels * done;
 		dword wanted = count - done;
-		if (wanted > SAMPLES_AT_ONCE)
-			wanted = SAMPLES_AT_ONCE;
+		if (wanted > k_samples_at_once)
+			wanted = k_samples_at_once;
 		dword got = asf_take_samples(file->stream, to, 0, wanted);
 		if (got < wanted)
 			file->needs_block = 1;
 		done += got;
 	}
 	if (packet->completed)
-		*packet->completed = done * file->info.channels * BYTES_PER_SAMPLE;
+		*packet->completed = done * file->info.channels * k_bytes_per_sample;
 	if (packet->event)
 		SetEvent(packet->event);
 	if (packet->status)
@@ -387,7 +395,7 @@ HRESULT __stdcall c_audio_file::get_info(s_object_info *info)
 {
 	info->field_4 = info->field_c = 0;
 	info->field_0 = 3;
-	info->output_size = this->info.channels << 12;    // SAMPLES_AT_ONCE * BYTES_PER_SAMPLE
+	info->output_size = this->info.channels << 12;    // k_samples_at_once * k_bytes_per_sample
 	return 0;
 }
 
@@ -398,14 +406,14 @@ HRESULT __stdcall c_audio_file::end_after_packets()
 	return 0;
 }
 
-// Tells whether add_packet can take a packet: AUDIO_FILE_TAKES_OUTPUT, or 0 if it is asynchronous and all records of the queue
+// Tells whether add_packet can take a packet: k_audio_file_takes_output, or 0 if it is asynchronous and all records of the queue
 // are in use.
 // @retail 0x3876b0
 HRESULT __stdcall c_audio_file::get_status(dword *status)
 {
 	if (status)
 	{
-		*status = AUDIO_FILE_TAKES_OUTPUT;
+		*status = k_audio_file_takes_output;
 		if (is_asynchronous)
 		{
 			RtlEnterCriticalSection(&lock);
@@ -460,7 +468,7 @@ HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
 			if (pause_event == 0)
 				return E_FAIL;
 			SetEvent(pause_event);
-			if (WaitForSingleObject(paused_event, PAUSE_TIMEOUT) != 0)
+			if (WaitForSingleObject(paused_event, k_pause_timeout) != 0)
 				return E_FAIL;
 			while (!list_is_empty(&queued_packets))
 			{
@@ -491,7 +499,7 @@ HRESULT __stdcall c_audio_file::get_size(dword *size)
 {
 	HRESULT result = 0;
 	*size = GetFileSize(file, 0);
-	if (*size == INVALID_SIZE)
+	if (*size == k_invalid_size)
 		result = HRESULT_FROM_WIN32(GetLastError());
 	return result;
 }
@@ -508,7 +516,7 @@ dword c_memory_reader::read(dword position, dword size, byte **out)
 {
 	dword offset = position % buffer_size;
 	dword count = size;
-	if (offset + size > buffer_size + (has_no_spare ? 0 : SPARE_BYTES))
+	if (offset + size > buffer_size + (has_no_spare ? 0 : k_spare_bytes))
 		count = buffer_size - offset;
 	if ((flags & 0x10) && position + size > field_5c - field_4c)
 		return 0;
@@ -524,14 +532,14 @@ c_audio_file::~c_audio_file()
 	if (stop_event)
 		SetEvent(stop_event);
 	if (thread)
-		WaitForSingleObject(thread, FOREVER);
+		WaitForSingleObject(thread, k_forever);
 	if (stream)
 		asf_close(&stream);
 	if (buffer)
-		function_0122c0(buffer, BUFFER_MEMORY);
+		function_0122c0(buffer, k_buffer_memory);
 	if (field_3c)
-		function_0122c0(field_3c, OTHER_MEMORY);
-	if (file != INVALID_HANDLE && !keep_file)
+		function_0122c0(field_3c, k_other_memory);
+	if (file != k_invalid_handle && !keep_file)
 		CloseHandle(file);
 	if (stop_event)
 		CloseHandle(stop_event);
@@ -556,7 +564,7 @@ long __stdcall c_audio_file::add_reference()
 void c_audio_file::fill_with_silence(const s_packet *packet)
 {
 	if (silence_left == 0)
-		silence_left = sample_rate(info.rate_index) * g_silence_after_seek / 1000 * info.channels * BYTES_PER_SAMPLE;
+		silence_left = sample_rate(info.rate_index) * g_silence_after_seek / 1000 * info.channels * k_bytes_per_sample;
 	dword size = silence_left <= packet->size ? silence_left : packet->size;
 	memset(packet->buffer, 0, size);
 	silence_left -= size;
@@ -572,7 +580,7 @@ HRESULT __stdcall c_audio_file::add_packet(const s_packet *in, const s_packet *o
 {
 	HRESULT result = 0;
 
-	if (!is_asynchronous && file == INVALID_HANDLE)
+	if (!is_asynchronous && file == k_invalid_handle)
 		return audio_file_decode(this, out);
 	if (is_asynchronous)
 	{
@@ -646,11 +654,11 @@ dword c_audio_file::read(dword position, dword size, byte **out)
 // @retail 0x387bff
 HRESULT __stdcall audio_file_get_format(c_audio_file *file, s_wave_format *format)
 {
-	format->tag = PCM_FORMAT;
+	format->tag = k_pcm_format;
 	format->rate = file->sample_rate(file->info.rate_index);
 	format->channels = (word)file->info.channels;
 	format->extra_size = 0;
-	format->block_size = format->channels * BYTES_PER_SAMPLE;
+	format->block_size = format->channels * k_bytes_per_sample;
 	format->byte_rate = format->block_size * format->rate;
 	format->bits = 16;
 	return 0;
@@ -698,7 +706,7 @@ extern "C" dword __stdcall asf_read(s_stream *, void *reader, dword position, dw
 // An object that is not open. `open` comes next.
 c_audio_file::c_audio_file()
 {
-	file = INVALID_HANDLE;
+	file = k_invalid_handle;
 	buffer = 0;
 	field_a8 = 0;
 	field_3c = 0;
@@ -718,7 +726,7 @@ c_audio_file::c_audio_file()
 	paused_event = 0;
 	silence_left = 0;
 	type = 1;
-	yield_period = USUAL_YIELD_PERIOD;
+	yield_period = k_usual_yield_period;
 	needs_block = 1;
 	stream = 0;
 	memset(&stream, 0, sizeof(stream));       // once more, as in the original
@@ -735,7 +743,7 @@ c_audio_file::c_audio_file()
 HRESULT __stdcall audio_file_create(read_callback callback, void *context, dword yield_period, s_wave_format *format, c_audio_file **out)
 {
 	if (yield_period == 0)
-		yield_period = USUAL_YIELD_PERIOD;
+		yield_period = k_usual_yield_period;
 	if (callback == 0)
 	{
 		*out = 0;

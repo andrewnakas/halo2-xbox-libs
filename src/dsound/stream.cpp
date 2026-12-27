@@ -93,8 +93,8 @@ HRESULT __stdcall c_stream::add_packet(const void *packet, const void *)
 		return E_FAIL;
 	dword status;
 	HRESULT result = hardware->get_status(&status);
-	if (SUCCEEDED(result) && !(status & STREAM_TAKES_PACKETS))
-		result = DSERR_INVALIDCALL;
+	if (SUCCEEDED(result) && !(status & k_stream_takes_packets))
+		result = k_dserr_invalidcall;
 	if (SUCCEEDED(result))
 		result = hardware->add_packet(packet);
 	return result;

@@ -2,6 +2,7 @@
 // functions for floats in assembly.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_miniport.h"
+#include "layout_checks.h"
 
 
 __forceinline void pause()
@@ -17,13 +18,13 @@ __forceinline void pause()
 { \
 	s_channel *channel = (device)->channel; \
 	dword get = channel->get; \
-	if (((dword)(position) ^ get) & PHYSICAL_BITS) \
+	if (((dword)(position) ^ get) & k_physical_bits) \
 	{ \
-		dword wanted = (dword)(position) & PHYSICAL_BITS; \
+		dword wanted = (dword)(position) & k_physical_bits; \
 		do \
 		{ \
 			pause(); \
-			get = channel->get & PHYSICAL_BITS; \
+			get = channel->get & k_physical_bits; \
 		} \
 		while (get != wanted); \
 	} \
@@ -42,7 +43,7 @@ __forceinline void create_object(s_miniport *miniport, dword handle, dword insta
 	dword entry = miniport->handle_table + handle * 8;
 	registers = miniport->registers;
 	REGISTER(registers, entry) = handle;
-	REGISTER(registers, entry + 4) = channel << 24 | instance & 0xffff | HANDLE_VALID | ENGINE_GRAPHICS << 16;
+	REGISTER(registers, entry + 4) = channel << 24 | instance & 0xffff | k_handle_valid | k_engine_graphics << 16;
 }
 
 __forceinline void create_next_object(s_miniport *miniport, dword handle, dword kind, dword mode)
@@ -54,7 +55,7 @@ __forceinline void create_next_object(s_miniport *miniport, dword handle, dword 
 __forceinline void create_context(s_miniport *miniport, dword handle)
 {
 	dword instance = miniport->next_instance;
-	miniport->next_instance = instance + INSTANCE(KELVIN_OBJECT_SIZE);
+	miniport->next_instance = instance + INSTANCE(k_kelvin_object_size);
 	miniport->contexts[miniport->channel_number] = instance;
 	miniport->fill_graphics_context();
 	create_object(miniport, handle, instance, NV097_KELVIN_PRIMITIVE, 0xa00);
@@ -72,6 +73,7 @@ struct s_debug_data          // what a debugger wants to know about the device; 
 	void *question;
 	dword signature;
 };
+CHECK_SIZE(s_debug_data, 0x24);
 
 __forceinline dword current_processor()
 {
@@ -118,9 +120,9 @@ extern s_registers *g_chip_registers;
 // @retail 0x3fbc10
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters)
 {
-	device->notifiers = XMemAllocDefault(3 * 32, NOTIFIER_MEMORY);      // one for the fences, one for errors, one for copies
+	device->notifiers = XMemAllocDefault(3 * 32, k_notifier_memory);      // one for the fences, one for errors, one for copies
 	if (device->notifiers == 0)
-		return ERROR_NO_MEMORY;
+		return k_error_no_memory;
 	device->gpu_time = (dword *)device->notifiers;
 	device->notifier = (dword *)device->notifiers + 8;
 	device->copy_notifier = device->notifier + 8;
@@ -134,20 +136,20 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	miniport->start();
 	s_channel *channel;
 	s_graphics_object color, depth, push_buffer, copy_target, reports, memory_write, memory_read, copy_notifier, memory, notifier, fence;
-	miniport->create_memory_object(OBJECT_MEMORY, NV_DMA_IN_MEMORY, 0, LAST_OF_MEMORY, &memory);
-	miniport->create_memory_object(OBJECT_MEMORY_READ, NV_DMA_FROM_MEMORY, 0, LAST_OF_MEMORY, &memory_read);
-	miniport->create_memory_object(OBJECT_MEMORY_WRITE, NV_DMA_TO_MEMORY, 0, LAST_OF_MEMORY, &memory_write);
-	miniport->create_memory_object(OBJECT_COLOR, NV_DMA_IN_MEMORY, 0, LAST_OF_MEMORY, &color);
+	miniport->create_memory_object(_object_memory, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &memory);
+	miniport->create_memory_object(_object_memory_read, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &memory_read);
+	miniport->create_memory_object(_object_memory_write, NV_DMA_TO_MEMORY, 0, k_last_of_memory, &memory_write);
+	miniport->create_memory_object(_object_color, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &color);
 	device->color_instance = color.instance;
-	miniport->create_memory_object(OBJECT_DEPTH, NV_DMA_IN_MEMORY, 0, LAST_OF_MEMORY, &depth);
+	miniport->create_memory_object(_object_depth, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &depth);
 	device->depth_instance = depth.instance;
-	miniport->create_memory_object(OBJECT_COPY_TARGET, NV_DMA_IN_MEMORY, 0, LAST_OF_MEMORY, &copy_target);
+	miniport->create_memory_object(_object_copy_target, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &copy_target);
 	device->copy_instance = copy_target.instance;
-	miniport->create_memory_object(OBJECT_NOTIFIER, NV_DMA_TO_MEMORY, (dword)device->notifier, 32 - 1, &notifier);
-	miniport->create_memory_object(OBJECT_COPY_NOTIFIER, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, 32 - 1, &copy_notifier);
-	miniport->create_memory_object(OBJECT_REPORTS, NV_DMA_IN_MEMORY, CACHED_ADDRESS, 0x10000000, &reports);
-	miniport->create_memory_object(OBJECT_FENCE, NV_DMA_IN_MEMORY, (dword)device->gpu_time, 32, &fence);
-	miniport->create_memory_object(OBJECT_PUSH_BUFFER, NV_DMA_FROM_MEMORY, 0, LAST_OF_MEMORY, &push_buffer);
+	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, (dword)device->notifier, 32 - 1, &notifier);
+	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, 32 - 1, &copy_notifier);
+	miniport->create_memory_object(_object_reports, NV_DMA_IN_MEMORY, k_cached_address, 0x10000000, &reports);
+	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, (dword)device->gpu_time, 32, &fence);
+	miniport->create_memory_object(_object_push_buffer, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &push_buffer);
 	miniport->open_channel(&push_buffer, &channel);
 	miniport->register_object(&push_buffer);
 	miniport->register_object(&reports);
@@ -160,26 +162,26 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	miniport->register_object(&depth);
 	miniport->register_object(&copy_target);
 	miniport->register_object(&fence);
-	create_context(miniport, OBJECT_3D);
-	create_next_object(miniport, OBJECT_MEMORY_COPY, 0x1000000 | NV039_MEMORY_TO_MEMORY_FORMAT, 0);
-	create_next_object(miniport, OBJECT_BLIT, NV09F_IMAGE_BLIT, 0);
-	create_next_object(miniport, OBJECT_SURFACES, NV062_CONTEXT_SURFACES_2D, 0);
-	create_next_object(miniport, OBJECT_PATTERN, NV044_CONTEXT_PATTERN, 0x201);
-	create_next_object(miniport, OBJECT_COLOR_KEY, NV057_CONTEXT_COLOR_KEY, 0xb00);
-	create_next_object(miniport, OBJECT_OPERATION, NV043_CONTEXT_ROP, 0);
-	create_next_object(miniport, OBJECT_BLEND, NV012_CONTEXT_BETA, 0);
-	create_next_object(miniport, OBJECT_BLEND_4, NV072_CONTEXT_BETA4, 0);
-	create_next_object(miniport, OBJECT_CLIP, NV019_CONTEXT_CLIP_RECTANGLE, 0);
-	create_next_object(miniport, OBJECT_NULL, NV01_NULL, 0);
+	create_context(miniport, _object_3d);
+	create_next_object(miniport, _object_memory_copy, 0x1000000 | NV039_MEMORY_TO_MEMORY_FORMAT, 0);
+	create_next_object(miniport, _object_blit, NV09F_IMAGE_BLIT, 0);
+	create_next_object(miniport, _object_surfaces, NV062_CONTEXT_SURFACES_2D, 0);
+	create_next_object(miniport, _object_pattern, NV044_CONTEXT_PATTERN, 0x201);
+	create_next_object(miniport, _object_color_key, NV057_CONTEXT_COLOR_KEY, 0xb00);
+	create_next_object(miniport, _object_operation, NV043_CONTEXT_ROP, 0);
+	create_next_object(miniport, _object_blend, NV012_CONTEXT_BETA, 0);
+	create_next_object(miniport, _object_blend_4, NV072_CONTEXT_BETA4, 0);
+	create_next_object(miniport, _object_clip, NV019_CONTEXT_CLIP_RECTANGLE, 0);
+	create_next_object(miniport, _object_null, NV01_NULL, 0);
 	device->registers = miniport->registers;
 	device->channel = channel;
 	g_chip_registers = device->registers;
-	*(volatile dword *)CACHED_ADDRESS = JUMP(device->push_start);      // the chip begins to read at address 0: from there it jumps to the push buffer
+	*(volatile dword *)k_cached_address = JUMP(device->push_start);      // the chip begins to read at address 0: from there it jumps to the push buffer
 	__asm wbinvd
 	d3d_kick(device);
-	while ((gpu_get(device->channel) & PHYSICAL_BITS) != ((dword)device->put & PHYSICAL_BITS))
+	while ((gpu_get(device->channel) & k_physical_bits) != ((dword)device->put & k_physical_bits))
 		pause();
-	*(volatile dword *)CACHED_ADDRESS = 0xdeadbeef;
+	*(volatile dword *)k_cached_address = 0xdeadbeef;
 	d3d_bind_objects();
 	hr = d3d_create_buffers(parameters, device);
 	if (FAILED(hr))
@@ -192,13 +194,13 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	while (channel_busy())
 		;
 	device->vertex_shader = &g_format_shader;
-	d3d_set_vertex_shader(VERTEX_TRANSFORMED);      // another one first, so that the next call sends everything
-	d3d_set_vertex_shader(VERTEX_PLAIN);
+	d3d_set_vertex_shader(k_vertex_transformed);      // another one first, so that the next call sends everything
+	d3d_set_vertex_shader(k_vertex_plain);
 	memset(&g_direct_shader, 0, sizeof(g_direct_shader));
-	g_direct_shader.flags = SHADER_PROGRAM;
+	g_direct_shader.flags = k_shader_program;
 	D3DDevice_SetRenderTarget(device->back_buffer, device->own_depth_buffer);
 	d3d_set_first_states();
-	D3DDevice_Clear(0, 0, CLEAR_DEPTH | CLEAR_STENCIL, 0, 1.0f, 0);
+	D3DDevice_Clear(0, 0, k_clear_depth | k_clear_stencil, 0, 1.0f, 0);
 	s_debug_data *debug = debug_data();
 	if (debug != 0)
 	{
@@ -215,7 +217,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	s_device *current = g_current_device;
 	if (g_soft_display_filter_known == 0 || g_soft_display_filter != 0)
 	{
-		AvSendTVEncoderOption(current->miniport.registers, ENCODER_SOFT_FILTER, 0, 0);
+		AvSendTVEncoderOption(current->miniport.registers, k_encoder_soft_filter, 0, 0);
 		g_soft_display_filter_known = 1;
 		g_soft_display_filter = 0;
 	}
@@ -230,7 +232,7 @@ void s_device::close()
 	s_device *device = this;
 	if (device->put != 0)
 	{
-		d3d_wait_for_fence(g_current_device->time, WAIT_FOR_ALL);
+		d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
 		*device->put = JUMP(device->push_start);
 		device->put = device->push_start;
 		d3d_kick(device);
@@ -242,9 +244,9 @@ void s_device::close()
 		;
 	d3d_free_buffers(device);
 	if (device->push_start != 0)
-		XMemFreeDefault(device->push_start, PHYSICAL_MEMORY_FREED);
+		XMemFreeDefault(device->push_start, k_physical_memory_freed);
 	if (device->segments != 0)
-		function_0122c0(device->segments, HEADER_MEMORY_FREED);
+		function_0122c0(device->segments, k_header_memory_freed);
 	if (device->indices != 0)
 		release_internal_reference(device->indices);
 	for (dword i = 0; i < 4; i++)
@@ -262,12 +264,12 @@ void s_device::close()
 	for (dword i = 0; i < sizeof(device->reports) / 4; i++)
 	{
 		if (device->reports[i] != 0)
-			XMemFreeDefault(device->reports[i], PHYSICAL_MEMORY_FREED);
+			XMemFreeDefault(device->reports[i], k_physical_memory_freed);
 	}
 	if (device->notifiers != 0)
-		XMemFreeDefault(device->notifiers, PHYSICAL_MEMORY_FREED);
+		XMemFreeDefault(device->notifiers, k_physical_memory_freed);
 	if (device->field_7a4 != 0)
-		XMemFreeDefault(device->field_7a4, HEADER_MEMORY_FREED);
+		XMemFreeDefault(device->field_7a4, k_header_memory_freed);
 	if (miniport->registers != 0)
 	{
 		((dword *)miniport->registers)[NV_PMC_INTR_EN_0 / 4] = 0;
@@ -280,7 +282,7 @@ void s_device::close()
 __forceinline void free_tiled_memory(void *memory)
 {
 	for (int i = 0; i < 1; i++)
-		XMemFreeDefault(memory, PHYSICAL_MEMORY_FREED);
+		XMemFreeDefault(memory, k_physical_memory_freed);
 }
 
 // Gives back the render target, the depth buffer, the buffers of the device and their memory. Blanks the screen first, unless a
@@ -289,7 +291,7 @@ __forceinline void free_tiled_memory(void *memory)
 void __stdcall d3d_free_buffers(s_device *device)
 {
 	if (AvGetSavedDataAddress() == 0)
-		AvSendTVEncoderOption(device->miniport.registers, ENCODER_BLANK, 1, 0);
+		AvSendTVEncoderOption(device->miniport.registers, k_encoder_blank, 1, 0);
 	if (device->render_target != 0)
 	{
 		touch(device, device->render_target);
@@ -318,27 +320,27 @@ void __stdcall d3d_free_buffers(s_device *device)
 	}
 	if (device->depth_memory != 0)
 	{
-		forget_tile(TILE_DEPTH);
+		forget_tile(k_tile_depth);
 		free_tiled_memory(device->depth_memory);
 		device->depth_memory = 0;
 	}
 	if (device->buffer_memory != 0)
 	{
-		forget_tile(TILE_COLOR);
+		forget_tile(k_tile_color);
 		free_tiled_memory(device->buffer_memory);
 		device->buffer_memory = 0;
 	}
 	if (device->extra_memory != 0)
 	{
-		XMemFreeDefault(device->extra_memory, PHYSICAL_MEMORY_FREED);
+		XMemFreeDefault(device->extra_memory, k_physical_memory_freed);
 		device->extra_memory = 0;
 	}
 }
 
 __forceinline void make_surface(s_surface *surface, dword address, dword format, dword size)
 {
-	surface->common = RESOURCE_ALLOCATED | TYPE_SURFACE | 1;
-	surface->data = address & PHYSICAL_BITS;
+	surface->common = k_resource_allocated | k_type_surface | 1;
+	surface->data = address & k_physical_bits;
 	surface->format = format;
 	surface->size = size;
 	surface->parent = 0;
@@ -366,39 +368,39 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 	dword depth_format = d3d_linear_format(parameters->depth_format);
 	dword width = parameters->width;
 	dword height = parameters->height;
-	g_render_states[RS_INTERVAL] = parameters->interval;
+	g_render_states[_rs_interval] = parameters->interval;
 	device->swap_effect = parameters->swap_effect;
 	dword count = extra + 1;
 	device->buffer_count = count;
-	device->flags &= ~DEVICE_SWAPS_BY_COPY;
+	device->flags &= ~k_device_swaps_by_copy;
 	dword separate = 0;
-	if ((parameters->multisample & (MULTISAMPLE_BY_CHIP | MULTISAMPLE_SCALED)) || parameters->swap_effect == SWAP_EFFECT_COPY)
+	if ((parameters->multisample & (k_multisample_by_chip | k_multisample_scaled)) || parameters->swap_effect == k_swap_effect_copy)
 	{
 		separate = 1;
-		device->flags |= DEVICE_SWAPS_BY_COPY;
+		device->flags |= k_device_swaps_by_copy;
 	}
 	dword samples = parameters->multisample;
 	if (samples == 0)
-		samples = MULTISAMPLE_NONE;
+		samples = k_multisample_none;
 	dword samples_x = MULTISAMPLE_X(samples);
 	dword samples_y = MULTISAMPLE_Y(samples);
 	device->multisample = samples;
 	device->buffer_scale_x = (float)samples_x;
 	device->buffer_scale_y = (float)samples_y;
-	dword mode = SAMPLES_ONE;
-	if (samples & MULTISAMPLE_BY_CHIP)
+	dword mode = k_samples_one;
+	if (samples & k_multisample_by_chip)
 	{
-		mode = SAMPLES_FOUR;
+		mode = k_samples_four;
 		if ((byte)samples == 0x21)      // two side by side
-			mode = SAMPLES_TWO;
+			mode = k_samples_two;
 	}
-	dword filter = FILTER_LINEAR;
-	if (samples & MULTISAMPLE_QUINCUNX)
-		filter = FILTER_QUINCUNX;
-	else if (samples & MULTISAMPLE_GAUSSIAN)
-		filter = FILTER_GAUSSIAN;
-	g_render_states[RS_MULTISAMPLE_MODE] = mode;
-	g_render_states[RS_SWAP_FILTER] = filter;
+	dword filter = k_filter_linear;
+	if (samples & k_multisample_quincunx)
+		filter = k_filter_quincunx;
+	else if (samples & k_multisample_gaussian)
+		filter = k_filter_gaussian;
+	g_render_states[_rs_multisample_mode] = mode;
+	g_render_states[_rs_swap_filter] = filter;
 	if (parameters->buffers[0] != 0)
 	{
 		for (dword i = 0; i < count; i++)
@@ -416,19 +418,19 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 	{
 		dword format = color_format;
 		dword surface_format, surface_size;
-		switch (parameters->multisample & MULTISAMPLE_FORMAT)
+		switch (parameters->multisample & k_multisample_format)
 		{
 		case 0x10000:
-			format = FORMAT_LINEAR_X1R5G5B5;
+			format = k_format_linear_x1r5g5b5;
 			break;
 		case 0x20000:
-			format = FORMAT_LINEAR_R5G6B5;
+			format = k_format_linear_r5g6b5;
 			break;
 		case 0x30000:
-			format = FORMAT_LINEAR_X8R8G8B8;
+			format = k_format_linear_x8r8g8b8;
 			break;
 		case 0x40000:
-			format = FORMAT_LINEAR_A8R8G8B8;
+			format = k_format_linear_a8r8g8b8;
 			break;
 		}
 		dword full_width = width * samples_x;
@@ -437,9 +439,9 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		dword size = d3d_make_format(full_width, full_height, 1, 1, format, pitch, 0, 0, &surface_format, &surface_size);
 		dword pictures = separate ? 1 : count;
 		dword total = round_to_pages(pictures * size, pitch);
-		dword address = (dword)XMemAllocDefault(total, BUFFER_MEMORY);
+		dword address = (dword)XMemAllocDefault(total, k_buffer_memory);
 		if (address == 0)
-			return ERROR_NO_MEMORY;
+			return k_error_no_memory;
 		device->buffer_memory = (void *)address;
 		for (dword i = 0; i < pictures; i++)
 		{
@@ -454,15 +456,15 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			tile.memory = (dword)device->buffer_memory;
 			tile.size = total;
 			tile.pitch = d3d_surface_pitch(device->back_buffer);
-			d3d_set_tile(TILE_COLOR, &tile);
+			d3d_set_tile(k_tile_color, &tile);
 		}
 		if (separate)
 		{
 			address = d3d_make_format(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
 			size = address;
-			address = (dword)XMemAllocDefault(address * extra, BUFFER_MEMORY);
+			address = (dword)XMemAllocDefault(address * extra, k_buffer_memory);
 			if (address == 0)
-				return ERROR_NO_MEMORY;
+				return k_error_no_memory;
 			device->extra_memory = (void *)address;
 			for (dword i = 1; i <= extra; i++)
 			{
@@ -476,9 +478,9 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			pitch = d3d_tile_pitch(depth_format, full_width);
 			size = d3d_make_format(full_width, full_height, 1, 1, depth_format, pitch, 0, 0, &surface_format, &surface_size);
 			total = round_to_pages(size, pitch);
-			address = (dword)XMemAllocDefault(total, BUFFER_MEMORY);
+			address = (dword)XMemAllocDefault(total, k_buffer_memory);
 			if (address == 0)
-				return ERROR_NO_MEMORY;
+				return k_error_no_memory;
 			device->depth_memory = (void *)address;
 			device->own_depth_buffer = &device->depth_header;
 			make_surface(&device->depth_header, address, surface_format, surface_size);
@@ -486,13 +488,13 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			{
 				s_tile tile;
 				memset(&tile, 0, sizeof(tile));
-				tile.flags = TILE_COMPRESSED | TILE_SECOND_BANK;
+				tile.flags = k_tile_compressed | k_tile_second_bank;
 				tile.memory = address;
 				tile.size = total;
 				tile.pitch = d3d_surface_pitch(device->own_depth_buffer);
-				if ((g_format_properties[depth_format] & PROPERTY_BITS) == 32)
-					tile.flags = TILE_COMPRESSED | TILE_32_BITS | TILE_SECOND_BANK;
-				d3d_set_tile(TILE_DEPTH, &tile);
+				if ((g_format_properties[depth_format] & k_property_bits) == 32)
+					tile.flags = k_tile_compressed | k_tile_32_bits | k_tile_second_bank;
+				d3d_set_tile(k_tile_depth, &tile);
 			}
 		}
 	}

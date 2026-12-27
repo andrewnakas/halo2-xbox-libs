@@ -46,7 +46,7 @@ short input_high_pass_create(s_high_pass **state, float factor)
 {
 	short result = 0;
 
-	*state = chat_codec_allocate(sizeof(s_high_pass), CHAT_MEMORY_SHARED);
+	*state = chat_codec_allocate(sizeof(s_high_pass), k_chat_memory_shared);
 	if (*state == 0)
 		result = 1;
 	else
@@ -62,7 +62,7 @@ short input_high_pass_create(s_high_pass **state, float factor)
 // @retail 0x3495f0
 void input_high_pass_free(s_high_pass **state)
 {
-	chat_codec_free(*state, CHAT_MEMORY_SHARED);
+	chat_codec_free(*state, k_chat_memory_shared);
 	*state = 0;
 }
 
@@ -71,7 +71,7 @@ void input_high_pass_free(s_high_pass **state)
 int sample_ring_create(int size, s_sample_ring **out)
 {
 	int result = 0;
-	s_sample_ring *buffer = chat_codec_allocate(sizeof(s_sample_ring), CHAT_MEMORY_SHARED);
+	s_sample_ring *buffer = chat_codec_allocate(sizeof(s_sample_ring), k_chat_memory_shared);
 
 	*out = buffer;
 	if (buffer == 0)
@@ -80,10 +80,10 @@ int sample_ring_create(int size, s_sample_ring **out)
 	{
 		buffer->size = size;
 		buffer->position = 0;
-		buffer->samples = chat_codec_allocate(size * sizeof(float), CHAT_MEMORY_SHARED);
+		buffer->samples = chat_codec_allocate(size * sizeof(float), k_chat_memory_shared);
 		if (buffer->samples == 0)
 		{
-			chat_codec_free(buffer, CHAT_MEMORY_SHARED);
+			chat_codec_free(buffer, k_chat_memory_shared);
 			buffer = 0;
 			result = 1;
 		}
@@ -98,8 +98,8 @@ void sample_ring_free(s_sample_ring **buffer)
 {
 	if (*buffer != 0)
 	{
-		chat_codec_free((*buffer)->samples, CHAT_MEMORY_SHARED);
-		chat_codec_free(*buffer, CHAT_MEMORY_SHARED);
+		chat_codec_free((*buffer)->samples, k_chat_memory_shared);
+		chat_codec_free(*buffer, k_chat_memory_shared);
 	}
 }
 

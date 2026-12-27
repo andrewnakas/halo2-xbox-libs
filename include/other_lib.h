@@ -3,6 +3,7 @@
 // heap belongs to one thread. The class names are the words of the library's own error messages.
 #pragma once
 #include "xl.h"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -82,20 +83,22 @@ struct c_sizes
 	static bool __cdecl get_shift_32edd0(long size, long *shift);
 	static bool __cdecl is_power_of_two_32ee00(long size);
 };
+CHECK_SIZE(c_sizes, 0x1);
 
 // counts its objects; the first one fills in the limits of the system
-extern long data_480fbc;                // environments alive
-extern long data_480fc0;                // allocation granularity
-extern short data_480fc4;               // processors
-extern long data_480fc8;                // memory of the machine
-extern long data_480fcc;                // page size
+extern long g_480fbc;                // environments alive
+extern long g_480fc0;                // allocation granularity
+extern short g_480fc4;               // processors
+extern long g_480fc8;                // memory of the machine
+extern long g_480fcc;                // page size
 
 struct c_environment
 {
 	c_environment();
 	~c_environment();
-	static long get_page_size() { return data_480fcc; }
+	static long get_page_size() { return g_480fcc; }
 };
+CHECK_SIZE(c_environment, 0x1);
 // @symbol ??0c_environment@@QAE@XZ 0x32ee20
 // @symbol ??1c_environment@@QAE@XZ 0x32ee60
 
@@ -130,6 +133,7 @@ struct c_spinlock : c_environment       // 0x14 bytes
 			wake_all_32aff0();
 	}
 };
+CHECK_SIZE(c_spinlock, 0x14);
 // @symbol ??0c_spinlock@@QAE@JJ@Z 0x32ae90
 // @symbol ??1c_spinlock@@QAE@XZ 0x32b070
 
@@ -190,6 +194,7 @@ struct c_sharelock : c_environment      // 0x20 bytes
 			wake_all_32ffd0();
 	}
 };
+CHECK_SIZE(c_sharelock, 0x20);
 // @symbol ??0c_sharelock@@QAE@JJ@Z 0x32fea0
 // @symbol ??1c_sharelock@@QAE@XZ 0x3300d0
 
@@ -211,6 +216,7 @@ struct c_thread_safe                    // 0x24 bytes
 
 	bool must_lock() { return active && GetCurrentThreadId() != engaged_by; }
 };
+CHECK_SIZE(c_thread_safe, 0x24);
 // @symbol ??0c_thread_safe@@QAE@_N@Z 0x32ec10
 // @symbol ??1c_thread_safe@@QAE@XZ 0x32ed60
 
@@ -224,6 +230,7 @@ struct c_area_source
 	virtual void *new_area_329d80(long alignment_mask, long size, bool commit);
 	virtual ~c_area_source();
 };
+CHECK_SIZE(c_area_source, 0x4);
 // @symbol ??0c_area_source@@QAE@XZ 0x329d20
 // @symbol ??1c_area_source@@UAE@XZ 0x329e10
 // @symbol ??_Gc_area_source@@UAEPAXI@Z 0x329e20
@@ -231,11 +238,11 @@ struct c_area_source
 
 // ---- processor cache lines
 
-extern bool data_462cc0;                // the processor has prefetch instructions
+extern bool g_462cc0;                // the processor has prefetch instructions
 
 inline void prefetch(void *address, long size)
 {
-	if (data_462cc0)
+	if (g_462cc0)
 	{
 		for (; size > 0; size -= 0x20)
 		{
@@ -251,7 +258,7 @@ inline void prefetch(void *address, long size)
 
 inline void prefetch_once(void *address, long size)
 {
-	if (data_462cc0)
+	if (g_462cc0)
 	{
 		for (; size > 0; size -= 0x20)
 		{
@@ -279,6 +286,7 @@ struct c_list                           // both the head of a list (last, first)
 	void insert_before_32ef00(c_list *list, c_list *link);
 	void insert_after_32ef50(c_list *list, c_list *link);
 };
+CHECK_SIZE(c_list, 0x8);
 // @symbol ??0c_list@@QAE@XZ 0x32ee70
 // @symbol ??1c_list@@QAE@XZ 0x32efa0
 
@@ -291,7 +299,7 @@ struct c_heap;
 struct c_new_pages;
 struct c_page;
 
-#define NO_PARENT ((c_cache *)-1)
+#define k_no_parent ((c_cache *)-1)
 
 struct s_allocation                     // where an address stands: 0x28 bytes
 {
@@ -306,21 +314,26 @@ struct s_allocation                     // where an address stands: 0x28 bytes
 	long word;                      // 0x20
 	long shift;                     // 0x24
 };
+CHECK_SIZE(s_allocation, 0x28);
 
 struct c_bucket_link { c_list bucket_link; };
+CHECK_SIZE(c_bucket_link, 0x8);
 struct c_new_page_link : c_bucket_link { c_list new_page_link; };
+CHECK_SIZE(c_new_page_link, 0x10);
 struct c_find_link : c_new_page_link
 {
 	c_list private_link;            // 0x10
 	c_find_link();
 	~c_find_link();
 };
+CHECK_SIZE(c_find_link, 0x18);
 // @symbol ??1c_bucket_link@@QAE@XZ 0x32efb0
 // @symbol ??1c_new_page_link@@QAE@XZ 0x32efc0
 // @symbol ??0c_find_link@@QAE@XZ 0x32f010
 // @symbol ??1c_find_link@@QAE@XZ 0x32f070
 
 struct c_public_find_link : c_find_link { c_list public_link; };
+CHECK_SIZE(c_public_find_link, 0x20);
 
 struct c_page : c_public_find_link      // 0x3c bytes and the bit map
 {
@@ -331,7 +344,7 @@ struct c_page : c_public_find_link      // 0x3c bytes and the bit map
 	short available;                // 0x2e
 	short first_free;               // 0x30
 	c_cache *cache;                 // 0x34
-	c_cache *parent;                // 0x38: of its cache, NO_PARENT for a page with an area of its own
+	c_cache *parent;                // 0x38: of its cache, k_no_parent for a page with an area of its own
 	dword vector[1];                // 0x3c: two bits for each allocation
 
 	c_page(void *address, c_cache *cache, long size, c_cache *parent, long version);
@@ -360,6 +373,7 @@ struct c_page : c_public_find_link      // 0x3c bytes and the bit map
 	static c_page *from_private_link(c_list *link) { return from_link(link, 0x10); }
 	static c_page *from_public_link(c_list *link) { return from_link(link, 0x18); }
 };
+CHECK_SIZE(c_page, 0x40);
 // @symbol ??1c_page@@QAE@XZ 0x32f6e0
 // @symbol ??0c_page@@QAE@PAXPAUc_cache@@J1J@Z 0x32f0d0
 
@@ -381,6 +395,7 @@ struct c_connections : c_environment, c_sizes // 0x18 bytes
 	void insert_in_find_32f790(c_page *page);
 	void connect_32f7c0(c_heap *heap, c_new_pages *new_pages, c_cache *parent, c_find *private_find, c_find *public_find);
 };
+CHECK_SIZE(c_connections, 0x18);
 // @symbol ??0c_connections@@QAE@XZ 0x32f740
 // @symbol ??1c_connections@@QAE@XZ 0x32f820
 
@@ -431,10 +446,12 @@ struct c_bucket : c_connections         // 0x58 bytes
 	void release_space_32fc30(long maximum_pages);
 	void update_32fc70(c_heap *heap, c_new_pages *new_pages, c_cache *parent, c_find *private_find, c_find *public_find);
 };
+CHECK_SIZE(c_bucket, 0x58);
 // @symbol ??0c_bucket@@QAE@JJJ@Z 0x32fd20
 // @symbol ??1c_bucket@@QAE@XZ 0x32fcd0
 
 struct s_deleted { void *address; c_page *page; long version; };
+CHECK_SIZE(s_deleted, 0xc);
 
 struct c_cache : c_bucket               // 0x88 bytes
 {
@@ -480,6 +497,7 @@ struct c_cache : c_bucket               // 0x88 bytes
 	void update_32ea10(c_heap *heap, c_new_pages *new_pages, c_cache *parent, c_find *private_find, c_find *public_find);
 	bool delete_data_page_32eaa0(void *address);
 };
+CHECK_SIZE(c_cache, 0x88);
 // @symbol ??0c_cache@@QAE@JJJJ_NPAUc_thread_safe@@@Z 0x32e020
 // @symbol ??1c_cache@@QAE@XZ 0x32ea30
 // @symbol ??_Gc_cache@@QAEPAXI@Z 0x32a810
@@ -527,6 +545,7 @@ struct c_new_pages : c_environment, c_sizes // 0x50 bytes
 	void *new_special_32ba90(long size);
 	bool walk_32bbb0(s_allocation *allocation, c_find *find);
 };
+CHECK_SIZE(c_new_pages, 0x50);
 inline bool c_cache::walk(s_allocation *allocation, c_find *find) { return new_pages->walk_32bbb0(allocation, find); }
 // @symbol ??0c_new_pages@@QAE@PBJPAUc_area_source@@JPAUc_thread_safe@@@Z 0x32b0e0
 // @symbol ??1c_new_pages@@QAE@XZ 0x32bd20
@@ -583,6 +602,7 @@ struct c_find : c_environment, c_sizes  // 0x7c bytes
 	void grow_32da70();
 	void insert_page_32deb0(c_page *page);
 };
+CHECK_SIZE(c_find, 0x7c);
 // @symbol ??0c_find@@QAE@JJJ_N0PAUc_area_source@@PAUc_thread_safe@@@Z 0x32cdf0
 // @symbol ??1c_find@@QAE@XZ 0x32d600
 // @symbol ??_Gc_find@@QAEPAXI@Z 0x32a7f0
@@ -634,6 +654,7 @@ struct c_heap : c_environment, c_sizes  // 0x58 bytes
 	void *resize_32cc40(void *address, long new_size, long move, long *space, bool keep, bool zero);
 	void *new_special(long size) { return new_pages->new_special_32ba90(size); }
 };
+CHECK_SIZE(c_heap, 0x58);
 // @symbol ??0c_heap@@QAE@PAPAUc_cache@@0JPAUc_new_pages@@PAUc_find@@2PAUc_area_source@@JJJJPAUc_thread_safe@@@Z 0x32c490
 // @symbol ??1c_heap@@QAE@XZ 0x32c3e0
 // @symbol ??_Gc_heap@@QAEPAXI@Z 0x32a7b0

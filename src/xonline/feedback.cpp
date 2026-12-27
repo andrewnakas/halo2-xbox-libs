@@ -2,13 +2,14 @@
 // waits for the answer. What was sent already is remembered for each player. What the numbers of the kinds mean does not show here.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
-#define FEEDBACK_HEAD 0x16                   // size of the message without its text
-#define FEEDBACK_ANSWER_SIZE 0x9c            // room for the answer
-#define FEEDBACK_TAG 0x37                    // tags of the memory blocks
-#define FEEDBACK_TASK_TAG 0x8036
-#define SENT_USERS 20                        // are remembered for each user
-#define MOST_TEXT 255                        // bytes of UTF-8
+#define k_feedback_head 0x16                   // size of the message without its text
+#define k_feedback_answer_size 0x9c            // room for the answer
+#define k_feedback_tag 0x37                    // tags of the memory blocks
+#define k_feedback_task_tag 0x8036
+#define k_sent_users 20                        // are remembered for each user
+#define k_most_text 255                        // bytes of UTF-8
 
 #pragma pack(push, 1)
 struct s_feedback                 // the message
@@ -20,10 +21,12 @@ struct s_feedback                 // the message
 	byte length;                  // 0x15: of the text
 	char text[1];                 // 0x16: UTF-8
 };
+CHECK_SIZE(s_feedback, 0x17);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
 struct s_feedback_text { const wchar *text; };   // 0 = without a text
+CHECK_SIZE(s_feedback_text, 0x4);
 
 struct s_feedback_task            // 0x18 bytes
 {
@@ -34,6 +37,7 @@ struct s_feedback_task            // 0x18 bytes
 	dword status;                 // 0x10: HTTP status
 	s_feedback *body;             // 0x14
 };
+CHECK_SIZE(s_feedback_task, 0x18);
 #pragma pack(pop)
 
 // Forgets about whom a player has sent feedback. Always 0.
@@ -41,7 +45,7 @@ struct s_feedback_task            // 0x18 bytes
 HRESULT c_client::feedback_forget_sent(long player)
 {
 	sent_lists[player].next = 0;
-	for (dword i = 0; i < SENT_USERS; i++)
+	for (dword i = 0; i < k_sent_users; i++)
 	{
 		sent_lists[player].sent[i].id = 0;
 		sent_lists[player].sent[i].kinds = 0;
@@ -55,23 +59,23 @@ HRESULT c_client::feedback_forget_sent(long player)
 long c_client::feedback_note_sent(long player, s_user_id about, dword kind)
 {
 	dword i;
-	for (i = 0; i < SENT_USERS; i++)
+	for (i = 0; i < k_sent_users; i++)
 		if (sent_lists[player].sent[i].id == about.id)
 			break;
-	if (i == SENT_USERS)
+	if (i == k_sent_users)
 	{
 		i = sent_lists[player].next;
 		sent_lists[player].sent[i].id = about.id;
 		sent_lists[player].sent[i].kinds = 0;
-		sent_lists[player].next = (byte)(sent_lists[player].next + 1) % SENT_USERS;
+		sent_lists[player].next = (byte)(sent_lists[player].next + 1) % k_sent_users;
 	}
-	if (i < SENT_USERS && (sent_lists[player].sent[i].kinds & (1 << kind)))
+	if (i < k_sent_users && (sent_lists[player].sent[i].kinds & (1 << kind)))
 		return 0;
 	sent_lists[player].sent[i].kinds |= 1 << kind;
 	return 1;
 }
 
-// Run: waits for the web request. 0 while it is under way, ONLINE_DONE at the end or if there was nothing to send. E_FAIL if there is
+// Run: waits for the web request. 0 while it is under way, k_online_done at the end or if there was nothing to send. E_FAIL if there is
 // no answer or its status is not 200.
 // @retail 0x3b8d80
 HRESULT c_client::feedback_run(s_feedback_task *task)
@@ -79,7 +83,7 @@ HRESULT c_client::feedback_run(s_feedback_task *task)
 	HRESULT result;
 	if (task->request == 0)
 	{
-		result = ONLINE_DONE;
+		result = k_online_done;
 		goto done;
 	}
 	result = task_continue(task->request);
@@ -93,7 +97,7 @@ HRESULT c_client::feedback_run(s_feedback_task *task)
 			qword done, total;
 			result = web_request_get_results(task->request, &data, &size, &done, &total, &status, 0);
 			task->status = status;
-			if (data == 0 || status != HTTP_OK)
+			if (data == 0 || status != k_http_ok)
 				result = E_FAIL;
 		}
 		if (task->request != 0)
@@ -104,7 +108,7 @@ HRESULT c_client::feedback_run(s_feedback_task *task)
 		if (FAILED(result))
 			goto done;
 	}
-	if (result != ONLINE_DONE)
+	if (result != k_online_done)
 		result = 0;
 done:
 	return result;
@@ -120,8 +124,8 @@ void c_client::feedback_end(s_feedback_task *task)
 		task->request = 0;
 	}
 	if (task->body != 0)
-		memory_free(task->body, FEEDBACK_TAG);
-	memory_free(task, FEEDBACK_TASK_TAG);
+		memory_free(task->body, k_feedback_tag);
+	memory_free(task, k_feedback_task_tag);
 }
 
 // Makes the task with memory for its message of `size` bytes, or without one if that is 0. E_OUTOFMEMORY without memory. If only that
@@ -131,7 +135,7 @@ void c_client::feedback_end(s_feedback_task *task)
 HRESULT c_client::feedback_make_task(s_feedback_task **out, dword size, void *event)
 {
 	HRESULT result = 0;
-	*out = (s_feedback_task *)memory_allocate_cleared(sizeof(s_feedback_task), FEEDBACK_TASK_TAG);
+	*out = (s_feedback_task *)memory_allocate_cleared(sizeof(s_feedback_task), k_feedback_task_tag);
 	if (*out == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -144,7 +148,7 @@ HRESULT c_client::feedback_make_task(s_feedback_task **out, dword size, void *ev
 	(*out)->body = 0;
 	if (size > 0)
 	{
-		(*out)->body = (s_feedback *)memory_allocate_cleared(size, FEEDBACK_TAG);
+		(*out)->body = (s_feedback *)memory_allocate_cleared(size, k_feedback_tag);
 		if ((*out)->body == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -158,8 +162,8 @@ failed:
 	if (*out != 0)
 	{
 		if ((*out)->body != 0)
-			memory_free((*out)->body, FEEDBACK_TAG);
-		memory_free(*out, FEEDBACK_TASK_TAG);
+			memory_free((*out)->body, k_feedback_tag);
+		memory_free(*out, k_feedback_task_tag);
 	}
 done:
 	return result;
@@ -173,20 +177,20 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	dword size = 0;
 	dword length = 0;
 	s_feedback_task *task = 0;
 	*out = 0;
 	if (feedback_note_sent(player, about, kind) == 1)
 	{
-		size = FEEDBACK_HEAD;
+		size = k_feedback_head;
 		if (text->text != 0)
 		{
 			length = WideCharToMultiByte(CP_UTF8, 0, text->text, lstrlenW(text->text) + 1, 0, 0, 0, 0);
-			if (length > MOST_TEXT)
-				length = MOST_TEXT;
-			size = length + FEEDBACK_HEAD;
+			if (length > k_most_text)
+				length = k_most_text;
+			size = length + k_feedback_head;
 		}
 	}
 	result = feedback_make_task(&task, size, event);
@@ -208,8 +212,8 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 			body->length = (byte)length;
 			WideCharToMultiByte(CP_UTF8, 0, text->text, count, body->text, length, 0, 0);
 		}
-		dword reply_size = FEEDBACK_ANSWER_SIZE;
-		result = web_request_send(SERVICE_FEEDBACK, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, REQUEST_TIMEOUT, event, 0, &task->request);
+		dword reply_size = k_feedback_answer_size;
+		result = web_request_send(k_service_feedback, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, k_request_timeout, event, 0, &task->request);
 	}
 	if (SUCCEEDED(result))
 	{

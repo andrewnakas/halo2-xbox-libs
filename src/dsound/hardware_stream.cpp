@@ -7,9 +7,9 @@
 // number among all pieces; the registers show 64 at a time.
 __forceinline void write_piece(dword place, dword address, dword kind, dword samples)
 {
-	dword slot = place & PIECE_SLOT_MASK;
+	dword slot = place & k_piece_slot_mask;
 	kind = kind & 0xffff0000 | samples;
-	place &= PIECE_WINDOW_MASK;
+	place &= k_piece_window_mask;
 	APU(PIECE) = place;
 	(&APU(PIECE_ADDRESS))[slot * 2] = address;
 	(&APU(PIECE_FORMAT))[slot * 2] = kind;
@@ -24,26 +24,26 @@ c_hardware_stream::c_hardware_stream(c_processor *processor, c_stream_settings *
 	LIST_INIT(free);
 	LIST_INIT(waiting);
 	LIST_INIT(finished);
-	for (i = 0; i < PARTS_PER_VOICE; i++)
+	for (i = 0; i < k_parts_per_voice; i++)
 		LIST_INIT(parts[i].packets);
-	for (i = 0; i < STREAM_TIMER_COUNT; i++)
+	for (i = 0; i < k_stream_timer_count; i++)
 	{
 		timers[i].index = i;
 		LIST_INIT(timers[i].entry);
 		timers[i].voice = this;
 	}
-	timers[STREAM_CHECK_STOP].flags |= TIMER_EVENT | TIMER_REPEATS;
-	timers[STREAM_FREE].flags |= TIMER_EVENT;
-	timers[STREAM_RETURN_PACKETS].flags |= TIMER_EVENT | TIMER_REPEATS;
-	timers[STREAM_FLUSH].flags |= TIMER_EVENT | TIMER_REPEATS;
-	set_flags(&flags, STATE_STREAM);
+	timers[_stream_check_stop].flags |= k_timer_event | k_timer_repeats;
+	timers[_stream_free].flags |= k_timer_event;
+	timers[_stream_return_packets].flags |= k_timer_event | k_timer_repeats;
+	timers[_stream_flush].flags |= k_timer_event | k_timer_repeats;
+	set_flags(&flags, k_state_stream);
 }
 
 // Ends the timers, gives back all packets and frees the processor voices.
 // @retail 0x37fe5a
 c_hardware_stream::~c_hardware_stream()
 {
-	for (dword i = 0; i < STREAM_TIMER_COUNT; i++)
+	for (dword i = 0; i < k_stream_timer_count; i++)
 		stop_timer(i);
 	flush(0);
 	free_resources();
@@ -52,7 +52,7 @@ c_hardware_stream::~c_hardware_stream()
 }
 
 // Sets the format, makes the room for packets, and takes processor voices unless it is to do that only when it plays
-// (VOICE_TAKES_LATE). Fails if there is no memory, or if too few processor voices are free.
+// (k_voice_takes_late). Fails if there is no memory, or if too few processor voices are free.
 // @retail 0x37f478
 HRESULT c_hardware_stream::open()
 {
@@ -66,14 +66,14 @@ HRESULT c_hardware_stream::open()
 	{
 		for (dword i = 0; i < settings->packet_count; i++)
 			list_insert_tail(&free, &packets[i].entry);
-		if (!(settings->flags & VOICE_TAKES_LATE))
+		if (!(settings->flags & k_voice_takes_late))
 			result = take_voices();
 	}
 	return result;
 }
 
 // Puts a packet of the title into the list of those that wait and fills the parts, which also starts the stream; while the title
-// holds the stream back (PAUSE_BEFORE_START) the packet only waits. The caller must have seen STREAM_TAKES_PACKETS, because this
+// holds the stream back (_pause_before_start) the packet only waits. The caller must have seen k_stream_takes_packets, because this
 // function does not check whether there is room. Fails if too few processor voices are free; the packet's status is then
 // E_PENDING all the same.
 // @retail 0x37ffa6
@@ -82,11 +82,11 @@ HRESULT c_hardware_stream::add_packet(const void *in)
 	c_irql_level level;
 	const s_packet *packet = (const s_packet *)in;
 	sound_packet_begin(packet);
-	if (!(flags & STATE_RELEASE_ENDED))
+	if (!(flags & k_state_release_ended))
 	{
-		keep_flags(&flags, (word)~STATE_LAST_PACKETS);
-		stop_timer(STREAM_FLUSH);
-		stop_timer(STREAM_FREE);
+		keep_flags(&flags, (word)~k_state_last_packets);
+		stop_timer(_stream_flush);
+		stop_timer(_stream_free);
 	}
 	HRESULT result = take_voices();
 	if (SUCCEEDED(result))
@@ -102,14 +102,14 @@ HRESULT c_hardware_stream::add_packet(const void *in)
 		level.raise();
 		list_insert_before(&waiting, &taken->entry);
 		level.lower();
-		if (!(flags & STATE_HOLDS_PACKETS))
+		if (!(flags & k_state_holds_packets))
 			turn_parts();
 	}
 	return result;
 }
 
-// Empties the parts that were played and fills them again, until there is nothing more to fill. Returns PART_PLAYED if something
-// was played, and PART_FILLED if something was filled.
+// Empties the parts that were played and fills them again, until there is nothing more to fill. Returns _part_played if something
+// was played, and _part_filled if something was filled.
 // @retail 0x37fcee
 dword c_hardware_stream::turn_parts()
 {
@@ -121,53 +121,53 @@ dword c_hardware_stream::turn_parts()
 		// what was played, in the order in which it plays
 		dword i;
 		dword number = part;
-		for (i = 0; i < PARTS_PER_VOICE; i++)
+		for (i = 0; i < k_parts_per_voice; i++)
 		{
 			if (!notifier.is_done(number))
 				break;
 			empty_part(number, 0);
-			result |= PART_PLAYED;
-			if ((flags & STATE_ENDS_AFTER_RELEASE) && !notifier.entries[number].envelope_runs)
+			result |= _part_played;
+			if ((flags & k_state_ends_after_release) && !notifier.entries[number].envelope_runs)
 			{
-				flags &= ~STATE_ENDS_AFTER_RELEASE;
-				flags |= STATE_RELEASE_ENDED;
+				flags &= ~k_state_ends_after_release;
+				flags |= k_state_release_ended;
 			}
 			number = OTHER_PART(number);
 		}
-		if (flags & STATE_RELEASE_ENDED)
+		if (flags & k_state_release_ended)
 			break;
 
 		// what is empty now, first the part that plays next
 		number = parts_filled + part & 1;
-		for (i = 0; i < PARTS_PER_VOICE; i++)
+		for (i = 0; i < k_parts_per_voice; i++)
 		{
 			if (!fill_part(number))
 			{
 				more = 0;
 				break;
 			}
-			result |= PART_FILLED;
+			result |= _part_filled;
 			number = OTHER_PART(number);
 		}
 	}
 	while (more);
-	if (settings->flags & VOICE_PACKETS_AT_ONCE)
+	if (settings->flags & k_voice_packets_at_once)
 		return_finished();
 	return result;
 }
 
 // Fills a part with the packets that wait and lets the processor play it. True if anything was added, false if the part is not
-// empty or no packet waits. With VOICE_PACKET_PER_PART or VOICE_PACKETS_AT_ONCE a part gets only one packet.
+// empty or no packet waits. With k_voice_packet_per_part or k_voice_packets_at_once a part gets only one packet.
 // @retail 0x37fa09
 long c_hardware_stream::fill_part(dword number)
 {
 	long added = 0;
 	if (!parts[number].count)
 	{
-		while (parts[number].count < PIECES_PER_PART && waiting.next != &waiting && add_to_part(number, (s_stream_packet *)waiting.next))
+		while (parts[number].count < k_pieces_per_part && waiting.next != &waiting && add_to_part(number, (s_stream_packet *)waiting.next))
 		{
 			added = 1;
-			if (settings->flags & (VOICE_PACKETS_AT_ONCE | VOICE_PACKET_PER_PART))
+			if (settings->flags & (k_voice_packets_at_once | k_voice_packet_per_part))
 				break;
 		}
 		if (added)
@@ -192,7 +192,7 @@ dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 		size -= packet->position;
 	}
 	dword most = samples_to_bytes(0xffff);     // a piece has 16 bits for the number of samples
-	while (written < size && to->count < PIECES_PER_PART)
+	while (written < size && to->count < k_pieces_per_part)
 	{
 		dword length;
 		dword address = physical_run(data + written, size - written < most ? size - written : most, 0, &length);
@@ -205,7 +205,7 @@ dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 		wait_for_room(voice_count * 3);
 		for (dword i = 0; i < voice_count; i++)
 		{
-			write_piece((number + voices[i] * 2) * PIECES_PER_PART + to->count, address, piece_bits, samples);
+			write_piece((number + voices[i] * 2) * k_pieces_per_part + to->count, address, piece_bits, samples);
 			address += step;
 		}
 		written += length;
@@ -238,13 +238,13 @@ void c_hardware_stream::play_part(dword number)
 	wait_for_room(voice_count * 2);
 	for (dword i = 0; i < voice_count; i++)
 		write_part(voices[i], number, parts[number].count & 0xff);
-	notifier.entries[number].state = NOTIFICATION_PENDING;
+	notifier.entries[number].state = _notification_pending;
 	if (!parts_filled++)
 		part = number;
-	if (!(settings->flags & VOICE_PACKETS_AT_ONCE))
-		start_timer(STREAM_RETURN_PACKETS, 0, 0);
+	if (!(settings->flags & k_voice_packets_at_once))
+		start_timer(_stream_return_packets, 0, 0);
 	start();
-	set_pause(flags & ~STATE_STARVED);
+	set_pause(flags & ~k_state_starved);
 }
 
 // Empties a part; its packets are finished with this status. Does nothing if the part is empty.
@@ -306,13 +306,13 @@ void c_hardware_stream::return_packet(s_stream_packet *packet, dword status)
 	sound_packet_finish(&packet->packet, packet->packet.size, (packet_function)settings->callback, (void *)settings->callback_context, status);
 }
 
-// Handles the event STREAM_RETURN_PACKETS: gives the finished packets back to the title. The event comes again as long as the
+// Handles the event _stream_return_packets: gives the finished packets back to the title. The event comes again as long as the
 // stream plays.
 // @retail 0x37fae6
 void c_hardware_stream::return_finished()
 {
-	if ((flags & STATE_PLAYS) != STATE_PLAYS)
-		stop_timer(STREAM_RETURN_PACKETS);
+	if ((flags & k_state_plays) != k_state_plays)
+		stop_timer(_stream_return_packets);
 	finish_packets(&finished, E_PENDING);
 }
 
@@ -347,37 +347,37 @@ void __stdcall sound_packet_finish(const s_packet *packet, dword done, packet_fu
 // @retail 0x37fdd2
 dword c_hardware_stream::poll()
 {
-	if (notifier.is_done(NOTIFICATION_END))
+	if (notifier.is_done(_notification_end))
 	{
-		notifier.entries[NOTIFICATION_END].state = NOTIFICATION_PENDING;
-		if (flags & STATE_ENDS_AFTER_RELEASE)
+		notifier.entries[_notification_end].state = _notification_pending;
+		if (flags & k_state_ends_after_release)
 		{
-			flags &= ~STATE_ENDS_AFTER_RELEASE;
-			flags |= STATE_RELEASE_ENDED;
+			flags &= ~k_state_ends_after_release;
+			flags |= k_state_release_ended;
 		}
 		flush(1);
 	}
-	else if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	else if ((flags & k_state_plays) == k_state_plays)
 	{
-		if ((turn_parts() & (PART_PLAYED | PART_FILLED)) == PART_PLAYED && !parts_filled)
+		if ((turn_parts() & (_part_played | _part_filled)) == _part_played && !parts_filled)
 		{
-			if (flags & (STATE_LAST_PACKETS | STATE_RELEASE_ENDED))
+			if (flags & (k_state_last_packets | k_state_release_ended))
 				end();
-			else if (!(flags & STATE_STARVED))
-				set_pause(STATE_STARVED);
+			else if (!(flags & k_state_starved))
+				set_pause(k_state_starved);
 		}
 	}
 	return 1;
 }
 
-// Stops the stream after its last packet. With VOICE_TAKES_LATE an event then gives its processor voices back.
+// Stops the stream after its last packet. With k_voice_takes_late an event then gives its processor voices back.
 // @retail 0x37f5eb
 void c_hardware_stream::end()
 {
 	stop_voice(0);
 	part = 0;
-	if (settings->flags & VOICE_TAKES_LATE)
-		start_timer(STREAM_FREE, 0, 0);
+	if (settings->flags & k_voice_takes_late)
+		start_timer(_stream_free, 0, 0);
 }
 
 // Lets the stream stop after the last packet that it has, because no more will come. If it has none it stops at once.
@@ -386,28 +386,28 @@ HRESULT c_hardware_stream::end_after_packets()
 {
 	HRESULT result = 0;
 	if (has_packets())
-		set_flags(&flags, STATE_LAST_PACKETS);
+		set_flags(&flags, k_state_last_packets);
 	else
-		result = stop(FLUSH_LATER);
+		result = stop(k_flush_later);
 	return result;
 }
 
 // Stops the stream and gives all packets back with the status E_ABORT. At a raised interrupt level events do the last steps
-// later: giving back the packets, and the processor voices with VOICE_TAKES_LATE. With `keep` the title can still see that the
+// later: giving back the packets, and the processor voices with k_voice_takes_late. With `keep` the title can still see that the
 // release has ended. Does nothing to a stream without processor voices.
 // @retail 0x37fbfe
 void c_hardware_stream::flush(dword keep)
 {
 	byte irql = current_irql();
 	c_irql_level level;
-	if (flags & STATE_HAS_VOICES)
+	if (flags & k_state_has_voices)
 	{
 		dword i;
 		level.raise();
-		for (i = 0; i < STREAM_TIMER_COUNT; i++)
+		for (i = 0; i < k_stream_timer_count; i++)
 			stop_timer(i);
 		dword number = part;
-		for (i = 0; i < PARTS_PER_VOICE; i++)
+		for (i = 0; i < k_parts_per_voice; i++)
 		{
 			empty_part(number, E_ABORT);
 			number = OTHER_PART(number);
@@ -417,50 +417,50 @@ void c_hardware_stream::flush(dword keep)
 		level.lower();
 		wait_for_stop();
 		finish_packets(&waiting, E_ABORT);
-		if (settings->flags & VOICE_TAKES_LATE)
+		if (settings->flags & k_voice_takes_late)
 		{
 			if (!irql)
 				free_resources();
 			else
-				start_timer(STREAM_FREE, 0, 0);
+				start_timer(_stream_free, 0, 0);
 		}
 		if (!irql)
 			return_finished();
 		else
-			start_timer(STREAM_RETURN_PACKETS, 0, 0);
+			start_timer(_stream_return_packets, 0, 0);
 	}
 	if (!keep)
-		flags &= (word)~(STATE_ENDS_AFTER_RELEASE | STATE_RELEASE_ENDED);
+		flags &= (word)~(k_state_ends_after_release | k_state_release_ended);
 }
 
-// Handles the event STREAM_FLUSH: gives all packets back when the stream no longer plays. The event comes again until then.
+// Handles the event _stream_flush: gives all packets back when the stream no longer plays. The event comes again until then.
 // @retail 0x37fcde
 void c_hardware_stream::flush_if_stopped()
 {
-	if (!(flags & (STATE_STOPPING | STATE_STARTED)))
+	if (!(flags & (k_state_stopping | k_state_started)))
 		flush(0);
 }
 
 // Stops the stream, at once or by the release of its envelopes; `how` holds FLUSH_ bits. The packets come back later: by an
-// event, or with FLUSH_AFTER_RELEASE when the release is over. Always returns 0.
+// event, or with k_flush_after_release when the release is over. Always returns 0.
 // @retail 0x37f51f
 HRESULT c_hardware_stream::stop(dword how)
 {
 	c_irql_lock lock;
-	if ((flags & STATE_PLAYS) == STATE_PLAYS)
+	if ((flags & k_state_plays) == k_state_plays)
 	{
-		if (how & (FLUSH_BY_RELEASE | FLUSH_AFTER_RELEASE))
+		if (how & (k_flush_by_release | k_flush_after_release))
 		{
-			if (how & FLUSH_AFTER_RELEASE)
-				flags |= STATE_ENDS_AFTER_RELEASE;
+			if (how & k_flush_after_release)
+				flags |= k_state_ends_after_release;
 			else
-				flags &= ~STATE_ENDS_AFTER_RELEASE;
+				flags &= ~k_state_ends_after_release;
 			release_note();
 		}
 		else
 			stop_voice(0);
-		if (!(how & FLUSH_AFTER_RELEASE))
-			start_timer(STREAM_FLUSH, 0, 0);
+		if (!(how & k_flush_after_release))
+			start_timer(_stream_flush, 0, 0);
 	}
 	return 0;
 }
@@ -470,7 +470,7 @@ HRESULT c_hardware_stream::stop(dword how)
 HRESULT c_hardware_stream::stop_at(qword time, dword how)
 {
 	HRESULT result = 0;
-	if (!time || !start_timer(STREAM_STOP, time, how))
+	if (!time || !start_timer(_stream_stop, time, how))
 		result = stop(how);
 	return result;
 }
@@ -480,26 +480,26 @@ HRESULT c_hardware_stream::stop_at(qword time, dword how)
 // @retail 0x380074
 HRESULT c_hardware_stream::pause(dword mode)
 {
-	if (mode == PAUSE_OVER)
+	if (mode == _pause_over)
 	{
-		if (flags & STATE_HOLDS_PACKETS)
+		if (flags & k_state_holds_packets)
 		{
-			flags &= ~STATE_HOLDS_PACKETS;
+			flags &= ~k_state_holds_packets;
 			turn_parts();
 		}
-		return set_pause(flags & ~(STATE_PAUSED | STATE_PAUSED_FOR_GROUP));
+		return set_pause(flags & ~(k_state_paused | k_state_paused_for_group));
 	}
-	else if (mode == PAUSE_NOW)
-		return set_pause(flags & ~STATE_PAUSED_FOR_GROUP | STATE_PAUSED);
-	else if (mode == PAUSE_FOR_GROUP)
-		return set_pause(flags & ~STATE_PAUSED | STATE_PAUSED_FOR_GROUP);
-	else if (mode == PAUSE_BEFORE_START)
+	else if (mode == _pause_now)
+		return set_pause(flags & ~k_state_paused_for_group | k_state_paused);
+	else if (mode == _pause_for_group)
+		return set_pause(flags & ~k_state_paused | k_state_paused_for_group);
+	else if (mode == _pause_before_start)
 	{
-		if ((flags & STATE_PLAYS) == STATE_PLAYS)
-			return set_pause(flags & ~(STATE_PAUSED | STATE_PAUSED_FOR_GROUP));
+		if ((flags & k_state_plays) == k_state_plays)
+			return set_pause(flags & ~(k_state_paused | k_state_paused_for_group));
 		else
 		{
-			flags |= STATE_HOLDS_PACKETS;
+			flags |= k_state_holds_packets;
 			return 0;
 		}
 	}
@@ -512,24 +512,24 @@ HRESULT c_hardware_stream::get_status(dword *status)
 {
 	dword now = flags;
 	if (free.next != &free)
-		*status = STREAM_TAKES_PACKETS;
+		*status = k_stream_takes_packets;
 	else
 		*status = 0;
-	if (now & STATE_RELEASE_ENDED)
-		*status |= STREAM_RELEASE_ENDED;
-	if ((now & STATE_PLAYS) == STATE_PLAYS)
+	if (now & k_state_release_ended)
+		*status |= k_stream_release_ended;
+	if ((now & k_state_plays) == k_state_plays)
 	{
-		if (now & STATE_ANY_PAUSE)
+		if (now & k_state_any_pause)
 		{
-			*status |= STREAM_PAUSED;
-			if (now & STATE_STARVED)
-				*status |= STREAM_STARVED;
+			*status |= k_stream_paused;
+			if (now & k_state_starved)
+				*status |= k_stream_starved;
 		}
 		else
-			*status |= STREAM_PLAYING;
+			*status |= k_stream_playing;
 	}
-	else if ((now & (STATE_STOPPING | STATE_HAS_VOICES)) == (STATE_STOPPING | STATE_HAS_VOICES))   // still stopping
-		*status |= STREAM_PLAYING;
+	else if ((now & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))   // still stopping
+		*status |= k_stream_playing;
 	return 0;
 }
 
@@ -537,7 +537,7 @@ HRESULT c_hardware_stream::get_status(dword *status)
 // @retail 0x379eeb
 dword c_hardware_stream::lookahead()
 {
-	return (settings->sample_size() * FRAME_SAMPLES > settings->format.block_size ? settings->sample_size() * FRAME_SAMPLES : settings->format.block_size) * 2;
+	return (settings->sample_size() * k_frame_samples > settings->format.block_size ? settings->sample_size() * k_frame_samples : settings->format.block_size) * 2;
 }
 
 // Stops the stream, waits until the processor has let go of it, and gives its processor voices back.
@@ -545,12 +545,12 @@ dword c_hardware_stream::lookahead()
 void c_hardware_stream::free_resources()
 {
 	stop_voice(1);
-	for (dword i = 0; i < STREAM_TIMER_COUNT; i++)
+	for (dword i = 0; i < k_stream_timer_count; i++)
 	{
-		if (timers[i].flags & TIMER_EVENT)
+		if (timers[i].flags & k_timer_event)
 			stop_timer(i);
 	}
-	keep_flags(&flags, STATE_KEPT_BY_STOP);
+	keep_flags(&flags, k_state_kept_by_stop);
 	return_voices();
 }
 
@@ -559,7 +559,7 @@ void c_hardware_stream::free_resources()
 // @retail 0x37feb7
 HRESULT c_hardware_stream::set_format()
 {
-	dword had_voices = flags & STATE_HAS_VOICES;
+	dword had_voices = flags & k_state_has_voices;
 	if (had_voices)
 	{
 		flush(0);
@@ -575,18 +575,18 @@ HRESULT c_hardware_stream::set_format()
 			switch (settings->format.bits)
 			{
 			case 8:
-				piece_size = PIECE_8;
+				piece_size = _piece_8;
 				break;
 			case 16:
-				piece_size = PIECE_16;
+				piece_size = _piece_16;
 				break;
 			case 32:
-				piece_size = PIECE_32;
+				piece_size = _piece_32;
 				break;
 			}
 			break;
 		case WAVE_FORMAT_PACKED:
-			piece_size = PIECE_PACKED;
+			piece_size = _piece_packed;
 			break;
 		}
 		piece_channels_minus_one = settings->format.channels - 1;
@@ -601,7 +601,7 @@ HRESULT c_hardware_stream::set_format()
 }
 
 // Starts one of the stream's timers, or one of its events, for which the time does not count; `index` is a number from
-// STREAM_CHECK_STOP to STREAM_PAUSE. True if it waits now, false if the time of a timer is 0 or has passed.
+// _stream_check_stop to _stream_pause. True if it waits now, false if the time of a timer is 0 or has passed.
 // @retail 0x37f8dc
 long c_hardware_stream::start_timer(dword index, qword time, dword value)
 {
@@ -624,22 +624,22 @@ void c_hardware_stream::handle(dword index, dword value)
 {
 	switch (index)
 	{
-	case STREAM_PAUSE:
+	case _stream_pause:
 		pause(value);
 		break;
-	case STREAM_STOP:
+	case _stream_stop:
 		stop(value);
 		break;
-	case STREAM_FLUSH:
+	case _stream_flush:
 		flush_if_stopped();
 		break;
-	case STREAM_RETURN_PACKETS:
+	case _stream_return_packets:
 		return_finished();
 		break;
-	case STREAM_FREE:
+	case _stream_free:
 		free_resources();
 		break;
-	case STREAM_CHECK_STOP:
+	case _stream_check_stop:
 		check_stop();
 		break;
 	}

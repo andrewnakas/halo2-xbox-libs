@@ -10,9 +10,11 @@ leaked material are in here or were used: see [LEGAL.md](LEGAL.md) and [PROVENAN
 
 ## How it reads today
 
-The match is done; the words are not. Most functions still have a number for a name. The USB and input library, [src/xpp](src/xpp), is
-the first readable one and the example for the others. `python tools/words.py stat` counts what is left. Help is very welcome:
-[CONTRIBUTING.md](CONTRIBUTING.md), and the [issues](https://github.com/andrewnakas/halo2-xbox-libs/issues) say who works on what.
+Nearly every function has a name, a sentence that says what it does, and its address in the executable; the files are sorted by subject.
+Start with [docs/READING_THE_SOURCE.md](docs/READING_THE_SOURCE.md). Names and forms follow
+[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled). Not done yet: `src/other` and `src/zlib`. `python tools/words.py stat`
+counts what is left. Help is very welcome: [CONTRIBUTING.md](CONTRIBUTING.md), and the
+[issues](https://github.com/andrewnakas/halo2-xbox-libs/issues) say who works on what.
 
 310 functions are assembly: 241 were hand-written in retail, 69 came from Intel's compiler. [docs/STEERED.md](docs/STEERED.md) lists the
 places in the C and C++ sources that are worded only for the compiler.
@@ -39,6 +41,8 @@ are not in this repository.
 
 ## Documents
 
+- [docs/READING_THE_SOURCE.md](docs/READING_THE_SOURCE.md): where things are, and what the names say
+- [docs/RENAMES.tsv](docs/RENAMES.tsv): each function's address, name and file, and the file it was in before
 - [docs/GUIDE.md](docs/GUIDE.md): the tools, the flags of each library, how a library is made readable
 - [docs/IDIOMS.md](docs/IDIOMS.md): what the compiler does with which spelling, measured
 - [docs/STEERED.md](docs/STEERED.md): spellings that exist only for the compiler

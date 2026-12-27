@@ -7,9 +7,9 @@ extern c_output *g_output;
 extern KINTERRUPT g_output_interrupt;
 extern const dword g_channel_interrupts[2];   // the bits of the two channels in the interrupt status
 
-#define CODEC_POLL_LIMIT        1000   // how often the codec is asked at most,
-#define CODEC_POLL_MICROSECONDS 20     // and how long the wait in between is: 20 milliseconds in all
-#define QUEUE_BUFFER_SIZE       0x2000 // of c_output_channel::buffer, in bytes
+#define k_codec_poll_limit        1000   // how often the codec is asked at most,
+#define k_codec_poll_microseconds 20     // and how long the wait in between is: 20 milliseconds in all
+#define k_queue_buffer_size       0x2000 // of c_output_channel::buffer, in bytes
 
 #define FREE_CONTIGUOUS(p) if (p) { sound_contiguous_free(p); (p) = 0; }
 
@@ -33,7 +33,7 @@ c_output::~c_output()
 	g_output = 0;
 }
 
-// Takes the codec into use: interrupt, power, and full volume. With OUTPUT_AT_ONCE the interrupt itself handles the blocks that
+// Takes the codec into use: interrupt, power, and full volume. With k_output_at_once the interrupt itself handles the blocks that
 // were played. Fails if the codec does not answer or the interrupt is taken.
 // @retail 0x38537f
 HRESULT c_output::open(dword in_flags)
@@ -41,28 +41,28 @@ HRESULT c_output::open(dword in_flags)
 	HRESULT result = 0;
 	flags = in_flags;
 	if (!codec_reset())
-		result = DSERR_NODRIVER;
+		result = k_dserr_nodriver;
 	if (SUCCEEDED(result))
 		result = power_up();
 	if (SUCCEEDED(result))
 	{
-		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
-			CODEC_BYTE(0x100 + g_channel_registers[i] + CHANNEL_CONTROL) = CHANNEL_CONTROL_RESET;
-		if (!(flags & OUTPUT_AT_ONCE))
+		for (dword i = 0; i < k_output_channel_count; i++)
+			CODEC_BYTE(0x100 + g_channel_registers[i] + k_channel_control) = k_channel_control_reset;
+		if (!(flags & k_output_at_once))
 			KeInitializeDpc(&dpc, output_dpc, this);
 		KIRQL irql;
-		dword vector = HalGetInterruptVector(CODEC_INTERRUPT, &irql);
+		dword vector = HalGetInterruptVector(k_codec_interrupt, &irql);
 		KeInitializeInterrupt(&g_output_interrupt, output_interrupt, this, vector, irql, LevelSensitive, 1);
 		if (!KeConnectInterrupt(&g_output_interrupt))
 			result = E_FAIL;
 		if (SUCCEEDED(result))
 		{
-			if (!codec_write(CODEC_MASTER_VOLUME, 0))
+			if (!codec_write(k_codec_master_volume, 0))
 				result = E_FAIL;
 		}
 		if (SUCCEEDED(result))
 		{
-			if (!codec_write(CODEC_SAMPLES_VOLUME, CODEC_SAMPLES_UNCHANGED))
+			if (!codec_write(k_codec_samples_volume, k_codec_samples_unchanged))
 				result = E_FAIL;
 		}
 		if (SUCCEEDED(result))
@@ -84,7 +84,7 @@ void c_output::close()
 		KeDisconnectInterrupt(&g_output_interrupt);
 		g_output_interrupt.ServiceRoutine = 0;
 	}
-	if (dpc.Type == DPC_OBJECT)
+	if (dpc.Type == k_dpc_object)
 	{
 		KeRemoveQueueDpc(&dpc);
 		dpc.Type = ~dpc.Type;
@@ -94,7 +94,7 @@ void c_output::close()
 		HalRegisterShutdownNotification(&shutdown, 0);
 		shutdown.NotificationRoutine = 0;
 	}
-	for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+	for (dword i = 0; i < k_output_channel_count; i++)
 		close_channel(i);
 }
 
@@ -103,7 +103,7 @@ void c_output::close()
 HRESULT c_output::power_up()
 {
 	HRESULT result = 0;
-	if (!codec_write(CODEC_POWER, 0))
+	if (!codec_write(k_codec_power, 0))
 		result = E_FAIL;
 	return result;
 }
@@ -112,16 +112,16 @@ HRESULT c_output::power_up()
 // @retail 0x384c1f
 long __stdcall codec_wait()
 {
-	long tries = CODEC_POLL_LIMIT;
+	long tries = k_codec_poll_limit;
 	long result = 1;
-	while (CODEC(CODEC_ACCESS) & CODEC_ACCESS_BUSY)
+	while (CODEC(k_codec_access) & k_codec_access_busy)
 	{
 		if (!tries--)
 		{
 			result = 0;
 			break;
 		}
-		KeStallExecutionProcessor(CODEC_POLL_MICROSECONDS);
+		KeStallExecutionProcessor(k_codec_poll_microseconds);
 	}
 	return result;
 }
@@ -130,27 +130,27 @@ long __stdcall codec_wait()
 // @retail 0x384c4c
 long __stdcall codec_reset()
 {
-	dword control = CODEC(CODEC_GLOBAL_CONTROL);
+	dword control = CODEC(k_codec_global_control);
 	long result = 1;
-	long tries = CODEC_POLL_LIMIT;
-	if (!(control & GLOBAL_CONTROL_RUN))
+	long tries = k_codec_poll_limit;
+	if (!(control & k_global_control_run))
 	{
-		control |= GLOBAL_CONTROL_RUN;
-		CODEC(CODEC_GLOBAL_CONTROL) = control;
+		control |= k_global_control_run;
+		CODEC(k_codec_global_control) = control;
 	}
-	if (control & GLOBAL_CONTROL_LINK_OFF)
+	if (control & k_global_control_link_off)
 	{
-		control &= ~(GLOBAL_CONTROL_LINK_OFF | GLOBAL_CONTROL_WARM_RESET);
-		CODEC(CODEC_GLOBAL_CONTROL) = control;
+		control &= ~(k_global_control_link_off | k_global_control_warm_reset);
+		CODEC(k_codec_global_control) = control;
 	}
-	while (!(CODEC(CODEC_GLOBAL_STATUS) & GLOBAL_STATUS_READY))
+	while (!(CODEC(k_codec_global_status) & k_global_status_ready))
 	{
 		if (!tries--)
 		{
 			result = 0;
 			break;
 		}
-		KeStallExecutionProcessor(CODEC_POLL_MICROSECONDS);
+		KeStallExecutionProcessor(k_codec_poll_microseconds);
 	}
 	return result;
 }
@@ -192,34 +192,34 @@ void c_output::close_channel(dword index)
 }
 
 // Checks which channels have played a block, and handles that at once or leaves it to the deferred procedure. The result is 0 if
-// the interrupt was not the codec's; else it has OUTPUT_OURS and a bit for each channel that has played one.
+// the interrupt was not the codec's; else it has k_output_ours and a bit for each channel that has played one.
 // @retail 0x38516b
 dword c_output::handle_interrupt()
 {
 	dword result;
-	dword status = CODEC(CODEC_GLOBAL_STATUS) & GLOBAL_STATUS_INTERRUPTS;
+	dword status = CODEC(k_codec_global_status) & k_global_status_interrupts;
 	if (status)
 	{
-		result = OUTPUT_OURS;
-		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+		result = k_output_ours;
+		for (dword i = 0; i < k_output_channel_count; i++)
 		{
 			if ((g_channel_interrupts[i] & status) && channels[i])
 			{
-				word state = CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + CHANNEL_STATUS);
-				if (state & CHANNEL_STATUS_BLOCK_DONE)
+				word state = CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + k_channel_status);
+				if (state & k_channel_status_block_done)
 				{
 					result |= 1 << i;
-					if (flags & OUTPUT_AT_ONCE)
+					if (flags & k_output_at_once)
 						channels[i]->block_done();
 					else
 						interrupts[i].seen++;
 				}
-				CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + CHANNEL_STATUS) = state;
+				CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + k_channel_status) = state;
 			}
 		}
-		if (!(flags & OUTPUT_AT_ONCE) && (result & OUTPUT_CHANNEL_MASK))
+		if (!(flags & k_output_at_once) && (result & k_output_channel_mask))
 			KeInsertQueueDpc(&dpc, 0, 0);
-		CODEC(CODEC_GLOBAL_STATUS) = status & ~1;
+		CODEC(k_codec_global_status) = status & ~1;
 	}
 	else
 		result = 0;
@@ -236,7 +236,7 @@ void c_output::finish_interrupts()
 	{
 		KeSynchronizeExecution(&g_output_interrupt, output_take_interrupts, this);
 		more = 0;
-		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+		for (dword i = 0; i < k_output_channel_count; i++)
 		{
 			if (interrupts[i].pending)
 			{
@@ -259,7 +259,7 @@ void c_output::finish_interrupts()
 // @retail 0x384c9c
 void c_output::take_interrupts()
 {
-	for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+	for (dword i = 0; i < k_output_channel_count; i++)
 	{
 		interrupts[i].pending += interrupts[i].seen;
 		interrupts[i].seen = 0;
@@ -304,14 +304,14 @@ HRESULT c_output_channel::open(dword in_flags, void (__stdcall *in_callback)(dwo
 	flags = in_flags;
 	callback = in_callback;
 	callback_value = value;
-	blocks = (s_sample_block *)sound_contiguous_allocate(BLOCKS_PER_CHANNEL * sizeof(s_sample_block), PAGE_SIZE, PAGE_READWRITE, 1);
+	blocks = (s_sample_block *)sound_contiguous_allocate(k_blocks_per_channel * sizeof(s_sample_block), PAGE_SIZE, PAGE_READWRITE, 1);
 	HRESULT result = HRESULT_FROM_POINTER(blocks);
 	if (SUCCEEDED(result))
 	{
 		blocks_physical = MmGetPhysicalAddress(blocks);
-		if (in_flags & CHANNEL_QUEUE)
+		if (in_flags & k_channel_queue)
 		{
-			buffer = sound_contiguous_allocate(QUEUE_BUFFER_SIZE, PAGE_SIZE, PAGE_READWRITE, 1);
+			buffer = sound_contiguous_allocate(k_queue_buffer_size, PAGE_SIZE, PAGE_READWRITE, 1);
 			result = HRESULT_FROM_POINTER(buffer);
 		}
 		if (SUCCEEDED(result))
@@ -331,16 +331,16 @@ void c_output_channel::close()
 	blocks_physical = 0;
 }
 
-// Plays the blocks, the first one from `bytes` on; with START_WHERE_IT_IS the channel goes on where it was.
+// Plays the blocks, the first one from `bytes` on; with k_start_where_it_is the channel goes on where it was.
 // @retail 0x384fca
 void c_output_channel::start(dword bytes)
 {
 	c_irql_lock lock;
-	if (CHANNEL_BYTE(CHANNEL_STATUS) & CHANNEL_STATUS_STOPPED)
+	if (CHANNEL_BYTE(k_channel_status) & k_channel_status_stopped)
 		reset();
-	if (bytes != START_WHERE_IT_IS)
+	if (bytes != k_start_where_it_is)
 		seek(bytes);
-	CHANNEL_BYTE(CHANNEL_CONTROL) = CHANNEL_CONTROL_INTERRUPTS | CHANNEL_CONTROL_RUN;
+	CHANNEL_BYTE(k_channel_control) = k_channel_control_interrupts | k_channel_control_run;
 }
 
 // Stops the channel where it is.
@@ -348,7 +348,7 @@ void c_output_channel::start(dword bytes)
 void c_output_channel::stop()
 {
 	c_irql_lock lock;
-	CHANNEL_BYTE(CHANNEL_CONTROL) = 0;
+	CHANNEL_BYTE(k_channel_control) = 0;
 }
 
 // Resets the channel and writes its registers again. It does not play until `start`.
@@ -356,11 +356,11 @@ void c_output_channel::stop()
 void c_output_channel::reset()
 {
 	c_irql_lock lock;
-	CHANNEL_BYTE(CHANNEL_CONTROL) = CHANNEL_CONTROL_RESET;
-	while (CHANNEL_BYTE(CHANNEL_CONTROL) & CHANNEL_CONTROL_RESET) {}
-	CHANNEL_DWORD(CHANNEL_BLOCKS) = blocks_physical;
-	if (index == OUTPUT_DIGITAL)
-		CODEC(CODEC_DIGITAL_FORMAT) = digital_format;
+	CHANNEL_BYTE(k_channel_control) = k_channel_control_reset;
+	while (CHANNEL_BYTE(k_channel_control) & k_channel_control_reset) {}
+	CHANNEL_DWORD(k_channel_blocks) = blocks_physical;
+	if (index == _output_digital)
+		CODEC(k_codec_digital_format) = digital_format;
 	set_blocks(first, count, 1, 1);
 }
 
@@ -372,7 +372,7 @@ void c_output_channel::clear(long forget_position)
 	stop();
 	reset();
 	set_blocks(0, 0, 1, 1);
-	flags &= ~CHANNEL_FILLED_UP;
+	flags &= ~k_channel_filled_up;
 	if (forget_position)
 	{
 		position = 0;
@@ -381,17 +381,17 @@ void c_output_channel::clear(long forget_position)
 }
 
 // Adds a block of samples behind the others; `address` is physical, `size` in bytes. A block that is only there to fill up
-// (CHANNEL_FILLED_UP) is replaced. It does not check whether there is room: a channel has 32 blocks.
+// (k_channel_filled_up) is replaced. It does not check whether there is room: a channel has 32 blocks.
 // @retail 0x384e79
 void c_output_channel::add_block(dword address, dword size)
 {
 	c_irql_lock lock;
-	if (flags & CHANNEL_FILLED_UP)
+	if (flags & k_channel_filled_up)
 	{
-		flags &= ~CHANNEL_FILLED_UP;
+		flags &= ~k_channel_filled_up;
 		count--;
 	}
-	byte i = (first + count) & (BLOCKS_PER_CHANNEL - 1);
+	byte i = (first + count) & (k_blocks_per_channel - 1);
 	blocks[i].address = address;
 	blocks[i].count = size >> 1;
 	blocks[i].reserved = 0;
@@ -409,10 +409,10 @@ void c_output_channel::set_blocks(byte in_first, byte in_count, long set_first, 
 	if (in_count)
 	{
 		last = in_first + in_count - 1;
-		if (flags & CHANNEL_QUEUE)
+		if (flags & k_channel_queue)
 		{
-			in_first &= BLOCKS_PER_CHANNEL - 1;
-			last &= BLOCKS_PER_CHANNEL - 1;
+			in_first &= k_blocks_per_channel - 1;
+			last &= k_blocks_per_channel - 1;
 		}
 		else
 		{
@@ -426,9 +426,9 @@ void c_output_channel::set_blocks(byte in_first, byte in_count, long set_first, 
 		last = 0;
 	}
 	if (set_first)
-		CHANNEL_BYTE(CHANNEL_CURRENT) = in_first;
+		CHANNEL_BYTE(k_channel_current) = in_first;
 	if (set_last)
-		CHANNEL_BYTE(CHANNEL_LAST) = last;
+		CHANNEL_BYTE(k_channel_last) = last;
 	first = in_first;
 	count = in_count;
 }
@@ -437,7 +437,7 @@ void c_output_channel::set_blocks(byte in_first, byte in_count, long set_first, 
 // @retail 0x384dd5
 void c_output_channel::seek(dword bytes)
 {
-	CHANNEL_WORD(CHANNEL_SAMPLES_LEFT) = (word)blocks[first].count - (word)(bytes >> 1);
+	CHANNEL_WORD(k_channel_samples_left) = (word)blocks[first].count - (word)(bytes >> 1);
 	field_2c = 0;
 }
 
@@ -446,10 +446,10 @@ void c_output_channel::seek(dword bytes)
 void c_output_channel::set_digital_format(dword value)
 {
 	c_irql_lock lock;
-	if (index == OUTPUT_DIGITAL)
+	if (index == _output_digital)
 	{
 		digital_format = value;
-		CODEC(CODEC_DIGITAL_FORMAT) = value;
+		CODEC(k_codec_digital_format) = value;
 	}
 }
 
@@ -461,7 +461,7 @@ void c_output_channel::block_done()
 	if (count)
 	{
 		position += blocks[first].count;
-		if (flags & CHANNEL_QUEUE)
+		if (flags & k_channel_queue)
 		{
 			if (count > 2)
 				set_blocks(first + 1, count - 1, 0, 0);

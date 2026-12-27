@@ -3,7 +3,7 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-#define LARGEST_FLOAT 3.40282e38f
+#define k_largest_float 3.40282e38f
 
 // The table of the second stage: `other` if the first number is one of the special ones.
 static __inline const float *choose_table(int code, const float *usual, const float *other, int special_count, const int *special)
@@ -65,7 +65,7 @@ static void pair_find_best(const float *values, const float *table, int count, i
 	for (k = 0; k < kept; k++)
 	{
 		indices[k] = 0;
-		best[k] = LARGEST_FLOAT;
+		best[k] = k_largest_float;
 	}
 	for (i = 0; i < count; i++)
 	{
@@ -96,7 +96,7 @@ void pair_quantize(int *codes, float *values, int kept, int count, const float *
 	float rest[2];
 	float turned[2];
 	float a, b, distance;
-	float best = LARGEST_FLOAT;
+	float best = k_largest_float;
 	const float *second_table;
 	int i, code, code_2;
 

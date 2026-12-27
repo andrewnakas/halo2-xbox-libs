@@ -2,15 +2,17 @@
 // _amsg_exit is for errors.
 // @flags /O1
 #include "crt_lib.h"
+#include "layout_checks.h"
 
 struct s_fatal_message { unsigned int number; const char *text; };
+CHECK_SIZE(s_fatal_message, 0x8);
 
 enum
 {
-	FATAL_MESSAGES = 19,
-	EXIT_LIST_SIZE = 32,          // functions, at the start
-	EXIT_LIST_GROWTH = 0x800,     // bytes, at most
-	EXIT_LIST_SMALL_GROWTH = 0x10
+	k_fatal_messages = 19,
+	k_exit_list_size = 32,          // functions, at the start
+	k_exit_list_growth = 0x800,     // bytes, at most
+	k_exit_list_small_growth = 0x10
 };
 
 // Calls the functions of a table, up to but not including `end`; empty places are left out.
@@ -38,7 +40,7 @@ extern "C"
 	extern void (__cdecl *g_purecall_handler)();
 	extern void (__cdecl *g_message_hook)();
 	extern void (__cdecl *g_fatal_exit)(int code);
-	extern s_fatal_message g_fatal_messages[FATAL_MESSAGES];
+	extern s_fatal_message g_fatal_messages[k_fatal_messages];
 }
 
 // ---- the exit list
@@ -52,10 +54,10 @@ static _onexit_t add_exit_function(_onexit_t function)
 	size_t size = _msize(g_exit_functions);
 	if (size < (char *)g_exit_functions_end - (char *)g_exit_functions + sizeof(exit_function))
 	{
-		grown = (exit_function *)realloc(g_exit_functions, size + (size < EXIT_LIST_GROWTH ? size : EXIT_LIST_GROWTH));
+		grown = (exit_function *)realloc(g_exit_functions, size + (size < k_exit_list_growth ? size : k_exit_list_growth));
 		if (grown == 0)
 		{
-			grown = (exit_function *)realloc(g_exit_functions, size + EXIT_LIST_SMALL_GROWTH);
+			grown = (exit_function *)realloc(g_exit_functions, size + k_exit_list_small_growth);
 			if (grown == 0)
 				return 0;
 		}
@@ -70,9 +72,9 @@ static _onexit_t add_exit_function(_onexit_t function)
 // @retail 0x320f54
 extern "C" int __cdecl __onexitinit()
 {
-	g_exit_functions = (exit_function *)malloc(EXIT_LIST_SIZE * sizeof(exit_function));
+	g_exit_functions = (exit_function *)malloc(k_exit_list_size * sizeof(exit_function));
 	if (g_exit_functions == 0)
-		return MESSAGE_NO_EXIT_LIST;
+		return k_message_no_exit_list;
 	*g_exit_functions = 0;
 	g_exit_functions_end = g_exit_functions;
 	return 0;
@@ -106,14 +108,14 @@ extern "C" int __cdecl atexit(exit_function function)
 // @retail 0x3242d6
 void lock_exit_list()
 {
-	_lock(LOCK_EXIT_LIST);
+	_lock(k_lock_exit_list);
 }
 
 // Releases the lock of the exit list.
 // @retail 0x3242df
 void unlock_exit_list()
 {
-	_unlock(LOCK_EXIT_LIST);
+	_unlock(k_lock_exit_list);
 }
 
 // ---- the way out
@@ -123,7 +125,7 @@ void unlock_exit_list()
 // @retail 0x3242e8
 extern "C" void __cdecl exit_program(int quick, int go_on)
 {
-	_lock(LOCK_EXIT_LIST);
+	_lock(k_lock_exit_list);
 	__try
 	{
 		g_program_ends = 1;
@@ -143,7 +145,7 @@ extern "C" void __cdecl exit_program(int quick, int go_on)
 	__finally
 	{
 		if (go_on)
-			_unlock(LOCK_EXIT_LIST);
+			_unlock(k_lock_exit_list);
 	}
 	if (!go_on)
 		KeBugCheck(0);
@@ -167,7 +169,7 @@ extern "C" int __cdecl _purecall()
 {
 	if (g_purecall_handler != 0)
 		g_purecall_handler();
-	_amsg_exit(MESSAGE_PURE_CALL);
+	_amsg_exit(k_message_pure_call);
 }
 
 // Prints the text of a fatal error for the debugger and ends the program.
@@ -184,7 +186,7 @@ extern "C" void __cdecl _amsg_exit(int message)
 extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 {
 	unsigned int i;
-	for (i = 0; i < FATAL_MESSAGES; i++)
+	for (i = 0; i < k_fatal_messages; i++)
 		if (number == g_fatal_messages[i].number)
 			break;
 	if (number == g_fatal_messages[i].number)           // for an unknown number it looks behind the table, as in the original
@@ -195,15 +197,15 @@ extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 // @retail 0x328261
 extern "C" void __cdecl _FF_MSGBANNER()
 {
-	_NMSG_WRITE(MESSAGE_LINE_END);
+	_NMSG_WRITE(k_message_line_end);
 	if (g_message_hook != 0)
 		g_message_hook();
-	_NMSG_WRITE(MESSAGE_RUNTIME_ERROR);
+	_NMSG_WRITE(k_message_runtime_error);
 }
 
 // Ends the program: printf or scanf needs floating point numbers, but the conversions are not linked in.
 // @retail 0x3293e7
 void __cdecl float_not_loaded()
 {
-	_amsg_exit(MESSAGE_NO_FLOAT);
+	_amsg_exit(k_message_no_float);
 }

@@ -2,6 +2,7 @@
 // save_settings; save_connection keeps what a connection has found for the next start.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 #define INVALID_HANDLE_VALUE ((HANDLE)-1)
 
@@ -27,6 +28,7 @@ struct s_sector
 	dword checksum;               // 0x1f8: over the whole sector, with 0 in this place
 	dword end_magic;              // 0x1fc
 };
+CHECK_SIZE(s_sector, 0x200);
 
 // Opens the whole hard disk; the settings lie in its sectors 8 to 31. Returns INVALID_HANDLE_VALUE if that fails.
 // @retail 0x3cf8ae

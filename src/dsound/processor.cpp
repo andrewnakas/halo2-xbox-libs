@@ -22,7 +22,7 @@ __forceinline bool take_ended_voice(c_processor *processor, c_hardware_voice **v
 
 extern dword g_encoder_restarts, g_signal_processor_restarts;
 
-inline dword ring_samples() { return g_ring_sizes[RING_SAMPLES] / 4; }   // samples of two channels, two bytes each
+inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }   // samples of two channels, two bytes each
 
 extern KINTERRUPT g_processor_interrupt;
 
@@ -36,13 +36,13 @@ void __stdcall processor_shut_down(PHAL_SHUTDOWN_REGISTRATION registration);
 // @retail 0x37e63c
 c_processor::c_processor(c_device_settings *settings) : c_hardware(settings), free_voice_count(&g_free_voices), free_3d_voice_count(&g_free_3d_voices)
 {
-	for (dword i = 0; i < VOICE_LIST_COUNT; i++)
+	for (dword i = 0; i < k_voice_list_count; i++)
 		LIST_INIT(active[i]);
 	LIST_INIT(ended);
 	LIST_INIT(timers);
 	LIST_INIT(events);
-	*free_voice_count = VOICE_COUNT - VOICE_3D_COUNT;
-	*free_3d_voice_count = VOICE_3D_COUNT;
+	*free_voice_count = k_voice_count - k_voice_3d_count;
+	*free_3d_voice_count = k_voice_3d_count;
 }
 
 // Stops the processor, then its interrupt, its timer and its deferred procedure.
@@ -56,12 +56,12 @@ c_processor::~c_processor()
 		g_processor_interrupt.ServiceRoutine = 0;
 	}
 	KeCancelTimer(&timer);
-	if (dpc.Type == DPC_OBJECT)
+	if (dpc.Type == k_dpc_object)
 	{
 		KeRemoveQueueDpc(&dpc);
 		dpc.Type = ~dpc.Type;
 	}
-	if (timer_dpc.Type == DPC_OBJECT)
+	if (timer_dpc.Type == k_dpc_object)
 	{
 		KeRemoveQueueDpc(&timer_dpc);
 		timer_dpc.Type = ~dpc.Type;
@@ -83,14 +83,14 @@ HRESULT c_processor::open()
 	HRESULT result = c_hardware::open();
 	if (SUCCEEDED(result))
 	{
-		result = pages.open(VOICE_PAGE_COUNT);
+		result = pages.open(k_voice_page_count);
 		if (SUCCEEDED(result))
 		{
 			KIRQL irql;
 			KeInitializeDpc(&dpc, processor_dpc, this);
 			KeInitializeTimerEx(&timer, NotificationTimer);
 			KeInitializeDpc(&timer_dpc, processor_timer_dpc, this);
-			dword vector = HalGetInterruptVector(PROCESSOR_INTERRUPT, &irql);
+			dword vector = HalGetInterruptVector(k_processor_interrupt, &irql);
 			KeInitializeInterrupt(&g_processor_interrupt, processor_interrupt, this, vector, irql, LevelSensitive, 1);
 			if (!KeConnectInterrupt(&g_processor_interrupt))
 				result = E_FAIL;
@@ -104,7 +104,7 @@ HRESULT c_processor::open()
 			}
 		}
 	}
-	for (dword i = 0; i < MIXBIN_COUNT && SUCCEEDED(result); i++)
+	for (dword i = 0; i < k_mixbin_count && SUCCEEDED(result); i++)
 		result = update_headroom(i);
 	return result;
 }
@@ -115,7 +115,7 @@ void c_processor::stop()
 {
 	c_irql_lock lock;
 	busy++;
-	for (dword i = 0; i < VOICE_LIST_COUNT; i++)
+	for (dword i = 0; i < k_voice_list_count; i++)
 	{
 		for (s_list *entry = active[i].next; entry != &active[i]; entry = entry->next)
 			active_voice(entry)->stop_voice(0);
@@ -125,7 +125,7 @@ void c_processor::stop()
 }
 
 // Gives a voice as many processor voices as its channels need: from the first 64, which can be placed in space, if it asks for that
-// (VOICE_FIRST_64), else from the others. Fails if too few of these are free.
+// (k_voice_first_64), else from the others. Fails if too few of these are free.
 // @retail 0x37e737
 HRESULT c_processor::take_voices(c_hardware_voice *voice)
 {
@@ -134,12 +134,12 @@ HRESULT c_processor::take_voices(c_hardware_voice *voice)
 	busy++;
 	dword *free;
 	dword first = 0;
-	if (voice->settings->flags & VOICE_FIRST_64)
+	if (voice->settings->flags & k_voice_first_64)
 		free = free_3d_voice_count;
 	else
 	{
 		free = free_voice_count;
-		first = VOICE_3D_COUNT;
+		first = k_voice_3d_count;
 	}
 	if (voice->voice_count <= *free)
 	{
@@ -157,7 +157,7 @@ HRESULT c_processor::take_voices(c_hardware_voice *voice)
 		result = 0;
 	}
 	else
-		result = DSERR_INVALIDCALL;
+		result = k_dserr_invalidcall;
 	busy--;
 	return result;
 }
@@ -171,9 +171,9 @@ void c_processor::return_voices(c_hardware_voice *voice)
 	for (word i = 0; i < voice->voice_count; i++)
 	{
 		dword number = voice->voices[i];
-		voice->voices[i] = VOICE_NUMBER_NONE;
+		voice->voices[i] = k_voice_number_none;
 		voices[number] = 0;
-		if (number < VOICE_3D_COUNT)
+		if (number < k_voice_3d_count)
 			++*free_3d_voice_count;
 		else
 			++*free_voice_count;
@@ -187,10 +187,10 @@ void c_processor::return_voices(c_hardware_voice *voice)
 void c_processor::wait_for_marks()
 {
 	dword tries = 100;
-	volatile dword *mark = (volatile dword *)g_shared_memory[SHARED_MARK].address;
+	volatile dword *mark = (volatile dword *)g_shared_memory[_shared_mark].address;
 	*mark = ~++g_last_mark;
 	hold_marks(1);
-	APU(MARK_ADDRESS) = g_shared_memory[SHARED_MARK].physical;
+	APU(MARK_ADDRESS) = g_shared_memory[_shared_mark].physical;
 	APU(MARK_VALUE) = g_last_mark;
 	hold_marks(0);
 	while (*mark != g_last_mark && tries--)
@@ -202,7 +202,7 @@ void c_processor::wait_for_marks()
 void c_processor::poll_voices()
 {
 	wait_for_marks();
-	for (dword i = 0; i < VOICE_LIST_COUNT; i++)
+	for (dword i = 0; i < k_voice_list_count; i++)
 	{
 		s_list *entry = active[i].next;
 		while (entry != &active[i])
@@ -224,19 +224,19 @@ void c_processor::poll_voices()
 void c_processor::restart_encoder()
 {
 	g_encoder_restarts++;
-	set_run_mode(RUN_STOP);
-	if (output.channels[OUTPUT_ANALOG])
-		output.channels[OUTPUT_ANALOG]->reset();
-	if (output.channels[OUTPUT_DIGITAL])
-		output.channels[OUTPUT_DIGITAL]->reset();
+	set_run_mode(_run_stop);
+	if (output.channels[_output_analog])
+		output.channels[_output_analog]->reset();
+	if (output.channels[_output_digital])
+		output.channels[_output_digital]->reset();
 	init_ring_registers();
-	APU(ENCODER_RESET) = SIGNAL_PROCESSOR_HALTED;
+	APU(ENCODER_RESET) = k_signal_processor_halted;
 	init_encoder();
-	if (output.channels[OUTPUT_ANALOG])
-		output.channels[OUTPUT_ANALOG]->start(START_WHERE_IT_IS);
-	if (output.channels[OUTPUT_DIGITAL])
-		output.channels[OUTPUT_DIGITAL]->start(START_WHERE_IT_IS);
-	set_run_mode(RUN_NORMAL);
+	if (output.channels[_output_analog])
+		output.channels[_output_analog]->start(k_start_where_it_is);
+	if (output.channels[_output_digital])
+		output.channels[_output_digital]->start(k_start_where_it_is);
+	set_run_mode(_run_normal);
 }
 
 // Starts both signal processors and both output channels again. c_processor::run_events does that when the encoder's memory was
@@ -246,37 +246,37 @@ void c_processor::restart_encoder()
 void c_processor::restart_signal_processors()
 {
 	g_signal_processor_restarts++;
-	output.channels[OUTPUT_DIGITAL]->reset();
-	output.channels[OUTPUT_ANALOG]->reset();
-	set_run_mode(RUN_STOP);
-	APU(EFFECTS_RESET) = SIGNAL_PROCESSOR_HALTED;
+	output.channels[_output_digital]->reset();
+	output.channels[_output_analog]->reset();
+	set_run_mode(_run_stop);
+	APU(EFFECTS_RESET) = k_signal_processor_halted;
 	APU_AT(0x3ff10) = 1;
 	APU_AT(0x3ff14) = 0xff;
 	APU(EFFECTS_RING_POSITION) = 0;
-	APU(EFFECTS_RESET) = SIGNAL_PROCESSOR_RUNS;
-	APU(ENCODER_RESET) = SIGNAL_PROCESSOR_HALTED;
+	APU(EFFECTS_RESET) = k_signal_processor_runs;
+	APU(ENCODER_RESET) = k_signal_processor_halted;
 	APU_AT(0x5ff10) = 1;
 	APU_AT(0x5ff14) = 0xffffffff;
-	APU(ENCODER_RESET) = SIGNAL_PROCESSOR_RUNS;
+	APU(ENCODER_RESET) = k_signal_processor_runs;
 	static dword size = ring_samples();
 	APU_AT(0x2008) = size;
 	APU_AT(0x200c) = 0;
 	APU_AT(0x2020) = 0x600;
-	APU(OUTPUT_RING_POSITION) = SAMPLE_RING_FIRST;
-	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_REGISTERS) = g_ring_sizes[RING_SAMPLES] + ENCODED_RING_FIRST;
-	KeStallExecutionProcessor(SIGNAL_PROCESSORS_START_TIME);
-	set_run_mode(RUN_NORMAL);
-	output.channels[OUTPUT_DIGITAL]->start(START_WHERE_IT_IS);
-	output.channels[OUTPUT_ANALOG]->start(START_WHERE_IT_IS);
+	APU(OUTPUT_RING_POSITION) = k_sample_ring_first;
+	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_REGISTERS) = g_ring_sizes[_ring_samples] + k_encoded_ring_first;
+	KeStallExecutionProcessor(k_signal_processors_start_time);
+	set_run_mode(_run_normal);
+	output.channels[_output_digital]->start(k_start_where_it_is);
+	output.channels[_output_analog]->start(k_start_where_it_is);
 }
 
 // Handles the end of a processor voice. If it is the one with the last channels of its voice, the voice leaves the list of those
 // that run and is reported. Ignores the end while the lists are being changed, and for voices that stay in their list
-// (FORMAT_STAYS).
+// (k_format_stays).
 // @retail 0x37ea92
 void c_processor::voice_ended(dword number)
 {
-	if (number < VOICE_COUNT && !busy && !(g_processor_voices[number].format & FORMAT_STAYS))
+	if (number < k_voice_count && !busy && !(g_processor_voices[number].format & k_format_stays))
 	{
 		c_hardware_voice *voice = voices[number];
 		if (number == voice->voices[voice->voice_count - 1] && voice->active_entry.next != &voice->active_entry)
@@ -313,8 +313,8 @@ HRESULT c_processor::join_group(c_hardware_voice *voice)
 	result = 0;
 	count = voice->voice_count;
 	before = group_count;
-	if (count + before > GROUP_LIMIT)
-		result = DSERR_INVALIDCALL;
+	if (count + before > k_group_limit)
+		result = k_dserr_invalidcall;
 	else
 		group_count = before + count;
 	return result;
@@ -343,17 +343,17 @@ HRESULT c_processor::start_group()
 			c_irql_lock lock;
 			busy++;
 			dword i, count = 0;
-			for (i = 0; i < VOICE_COUNT; i++)
+			for (i = 0; i < k_voice_count; i++)
 			{
 				c_hardware_voice *voice = voices[i];
 				if (voice)
 				{
-					if ((voice->flags & (STATE_ANY_PAUSE | STATE_PLAYS)) == (STATE_PAUSED_FOR_GROUP | STATE_PLAYS))
+					if ((voice->flags & (k_state_any_pause | k_state_plays)) == (k_state_paused_for_group | k_state_plays))
 					{
 						for (dword j = 0; j < voice->voice_count; j++)
 							numbers[count++] = voice->voices[j];
 					}
-					voice->flags &= ~STATE_PAUSED_FOR_GROUP;
+					voice->flags &= ~k_state_paused_for_group;
 				}
 			}
 			group_count = 0;
@@ -382,9 +382,9 @@ HRESULT c_processor::load_effects_image(void *image, dword size, void **descript
 {
 	HRESULT result = effects->load_image(image, size, description);
 	if (SUCCEEDED(result))
-		flags |= PROCESSOR_TITLE_EFFECTS;
+		flags |= k_processor_title_effects;
 	else
-		flags &= ~PROCESSOR_TITLE_EFFECTS;
+		flags &= ~k_processor_title_effects;
 	return result;
 }
 
@@ -395,15 +395,15 @@ void c_processor::update_reverb()
 {
 	c_fpu_state state;
 	dword effect;
-	if ((settings->reverb.dirty & CHANGED_REVERB) && (effect = settings->effect_map.reverb) != EFFECT_NONE)
+	if ((settings->reverb.dirty & k_changed_reverb) && (effect = settings->effect_map.reverb) != k_effect_none)
 	{
 		s_reverb_program program;
-		if (SUCCEEDED(effects->get_data(effect, 0, &program, REVERB_PARAMETERS)))
+		if (SUCCEEDED(effects->get_data(effect, 0, &program, k_reverb_parameters)))
 		{
 			reverb_convert(&settings->reverb, &program);
-			program.flags |= REVERB_CHANGED;
-			effects->set_data(settings->effect_map.reverb, REVERB_FLAGS, &program.flags, sizeof(program.flags), EFFECT_DEFERRED);
-			effects->set_data(settings->effect_map.reverb, REVERB_PARAMETERS, program.parameters, sizeof(program.parameters), EFFECT_DEFERRED);
+			program.flags |= k_reverb_changed;
+			effects->set_data(settings->effect_map.reverb, k_reverb_flags, &program.flags, sizeof(program.flags), k_effect_deferred);
+			effects->set_data(settings->effect_map.reverb, k_reverb_parameters, program.parameters, sizeof(program.parameters), k_effect_deferred);
 			effects->commit(0, 0);
 		}
 	}

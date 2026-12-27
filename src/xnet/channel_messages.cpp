@@ -2,6 +2,7 @@
 // knows. Begin with receive_open_message for what comes in, and with the three channel_ask_... for our own questions.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 struct s_server_request           // k_message_ask_server, 0x7c bytes; the ticket and the filler follow
 {
@@ -14,6 +15,7 @@ struct s_server_request           // k_message_ask_server, 0x7c bytes; the ticke
 	s_attribute number_header;    // 0x18
 	byte number[k_number_size];   // 0x1c
 };
+CHECK_SIZE(s_server_request, 0x7c);
 
 struct s_direct_request           // k_message_ask_direct, 0x20 bytes; the ticket and the filler follow
 {
@@ -25,6 +27,7 @@ struct s_direct_request           // k_message_ask_direct, 0x20 bytes; the ticke
 	s_block8 nonce;               // 0x14
 	dword user_bits;              // 0x1c
 };
+CHECK_SIZE(s_direct_request, 0x20);
 
 enum { k_cipher_des = 1, k_cipher_triple_des = 2 };    // flags of the next two: which cipher the server wants
 
@@ -44,6 +47,7 @@ struct s_server_answer            // k_message_answer_server, 0x40 bytes; number
 	word keep_alive_delay;        // 0x3c
 	word zero;                    // 0x3e
 };
+CHECK_SIZE(s_server_answer, 0x40);
 
 // true for an address that a side can have made up, 0.n.n.i: the first number is 0, the three others are not all 0
 __forceinline bool is_index(dword index) { return (index & 0xffffff00) != 0 && (byte)index == 0; }
@@ -108,6 +112,7 @@ struct s_direct_answer            // k_message_answer_direct, 0x24 bytes; the ti
 	word lost_delay;              // 0x20: in seconds
 	word keep_alive_delay;        // 0x22
 };
+CHECK_SIZE(s_direct_answer, 0x24);
 #pragma pack(pop)
 
 // Takes a message outside of a channel and hands it on by its type. Address and port are those of the sender, or 0 if the server

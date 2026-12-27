@@ -3,18 +3,22 @@
 // in the executable.
 // @flags /O2 /Gz
 #include "d3d8_lib.h"
+#include "layout_checks.h"
 
 struct s_locked { dword pitch; void *bits; };
+CHECK_SIZE(s_locked, 0x8);
 struct s_locked_box { dword row_pitch, slice_pitch; void *bits; };
+CHECK_SIZE(s_locked_box, 0xc);
 struct s_box { dword left, top, right, bottom, front, back; };
+CHECK_SIZE(s_box, 0x18);
 struct s_description;
 
-#define LOCK_NO_WAIT 0x20                     // `flags` of the functions that lock: the title knows that the chip is done with it
-#define LOCK_UNCACHED 0x40
-#define USAGE_BORDER_COLOR 0x10000            // `usage` of a texture: the color outside comes from the texture itself
-#define GAMMA_BYTES 0x300                     // red, green, blue: 256 values each
-#define CALLBACK_IDLE 1                       // `type` of a callback: only when the chip is idle
-#define FRONT_BUFFER -1                       // `index` of a back buffer
+#define k_lock_no_wait 0x20                     // `flags` of the functions that lock: the title knows that the chip is done with it
+#define k_lock_uncached 0x40
+#define k_usage_border_color 0x10000            // `usage` of a texture: the color outside comes from the texture itself
+#define k_gamma_bytes 0x300                     // red, green, blue: 256 values each
+#define k_callback_idle 1                       // `type` of a callback: only when the chip is idle
+#define k_front_buffer -1                       // `index` of a back buffer
 
 extern dword g_index_data;            // base of the indices of the next draw
 extern dword g_soft_display_filter;
@@ -76,7 +80,7 @@ void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 	s_device *device = g_current_device;
 	g_index_data = indices != 0 ? indices->data : 0;
 	if (indices != 0)
-		indices->common += RESOURCE_USE;
+		indices->common += k_resource_use;
 	s_resource *old = device->indices;
 	if (old != 0)
 		release_internal_reference(old);
@@ -121,10 +125,10 @@ void __stdcall D3DDevice_SetDepthClipPlanes(float near_z, float far_z, dword fla
 	{
 		device->program_clip_near = near_z;
 		device->program_clip_far = far_z;
-		*(dword *)&device->clip_flags |= CLIP_PROGRAM_GIVEN;
+		*(dword *)&device->clip_flags |= k_clip_program_given;
 	}
 	else
-		*(dword *)&device->clip_flags &= ~CLIP_PROGRAM_GIVEN;
+		*(dword *)&device->clip_flags &= ~k_clip_program_given;
 	push_dword *push = begin_push(device);
 	device->put = d3d_push_viewport(device, push);
 }
@@ -134,10 +138,10 @@ void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dwo
 	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
 	push_2(push, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), (dword)callback, context);
-	if (type == CALLBACK_IDLE)
+	if (type == k_callback_idle)
 	{
 		push_1(push + 3, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
-		push_1(push + 5, METHOD(1, NV097_NO_OPERATION), COMMAND_CALLBACK_IDLE);
+		push_1(push + 5, METHOD(1, NV097_NO_OPERATION), k_command_callback_idle);
 		device->put = push + 7;
 	}
 	else
@@ -148,7 +152,7 @@ void __stdcall D3DDevice_SetFlickerFilter(dword value)
 {
 	if (g_flicker_filter_known == 0 || g_flicker_filter != value)
 	{
-		AvSendTVEncoderOption(g_current_device->miniport.registers, ENCODER_FLICKER_FILTER, value, 0);
+		AvSendTVEncoderOption(g_current_device->miniport.registers, k_encoder_flicker_filter, value, 0);
 		g_flicker_filter_known = 1;
 		g_flicker_filter = value;
 	}
@@ -159,10 +163,10 @@ void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 	s_device *device = g_current_device;
 	s_miniport *miniport = &device->miniport;
 	dword next = device->swap_count & 1;
-	if (memcmp(miniport->gamma[device->miniport.gamma_index], ramp, GAMMA_BYTES))
+	if (memcmp(miniport->gamma[device->miniport.gamma_index], ramp, k_gamma_bytes))
 	{
 		byte *gamma = miniport->gamma[next];
-		memcpy(gamma, ramp, GAMMA_BYTES);
+		memcpy(gamma, ramp, k_gamma_bytes);
 		miniport->gamma_index = next;
 		miniport->load_gamma(gamma);
 	}
@@ -183,53 +187,53 @@ HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 
 void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
-	s_surface *surface = index == FRONT_BUFFER ? g_current_device->front_buffer : g_current_device->back_buffer;
+	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
 	d3d_add_reference(surface);
 	*result = surface;
 }
 
 s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 {
-	s_surface *surface = index == FRONT_BUFFER ? g_current_device->front_buffer : g_current_device->back_buffer;
+	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
 	d3d_add_reference(surface);
 	return surface;
 }
 
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
-	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), HEADER_MEMORY);
+	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), k_header_memory);
 	if (palette == 0)
 		return 0;
 	dword bytes = g_palette_sizes[size];
-	void *memory = XMemAllocDefault(bytes, PALETTE_MEMORY);
+	void *memory = XMemAllocDefault(bytes, k_palette_memory);
 	if (memory == 0)
 	{
-		XMemFreeDefault(palette, HEADER_MEMORY_FREED);
+		XMemFreeDefault(palette, k_header_memory_freed);
 		return 0;
 	}
-	palette->common = size << 30 | RESOURCE_ALLOCATED | TYPE_PALETTE | 1;
-	palette->data = (dword)memory & PHYSICAL_BITS;
+	palette->common = size << 30 | k_resource_allocated | k_type_palette | 1;
+	palette->data = (dword)memory & k_physical_bits;
 	return palette;
 }
 
 s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
 {
 	dword format_bits, size;
-	dword bytes = d3d_make_format(width, height, depth, levels, format, 0, type == RTYPE_CUBE_TEXTURE, type == RTYPE_VOLUME_TEXTURE,
+	dword bytes = d3d_make_format(width, height, depth, levels, format, 0, type == _rtype_cube_texture, type == _rtype_volume_texture,
 		&format_bits, &size);
-	if (usage & USAGE_BORDER_COLOR)
-		format_bits &= ~HEADER_NO_BORDER;
-	s_surface *texture = (s_surface *)XMemAllocDefault(sizeof(s_surface), HEADER_MEMORY);
+	if (usage & k_usage_border_color)
+		format_bits &= ~k_header_no_border;
+	s_surface *texture = (s_surface *)XMemAllocDefault(sizeof(s_surface), k_header_memory);
 	if (texture == 0)
 		return 0;
-	void *memory = XMemAllocDefault(bytes, TEXTURE_MEMORY);
+	void *memory = XMemAllocDefault(bytes, k_texture_memory);
 	if (memory == 0)
 	{
-		XMemFreeDefault(texture, HEADER_MEMORY_FREED);
+		XMemFreeDefault(texture, k_header_memory_freed);
 		return 0;
 	}
-	texture->common = RESOURCE_ALLOCATED | TYPE_TEXTURE | 1;
-	texture->data = (dword)memory & PHYSICAL_BITS;
+	texture->common = k_resource_allocated | k_type_texture | 1;
+	texture->data = (dword)memory & k_physical_bits;
 	texture->format = format_bits;
 	texture->size = size;
 	texture->lock = 0;
@@ -249,13 +253,13 @@ void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description
 // gives the title the address and the pitch of one level; `rectangle` of the callers is not looked at
 __forceinline void lock_level(s_surface *surface, dword face, dword level, s_locked *locked, dword flags)
 {
-	if (!(flags & LOCK_NO_WAIT))
+	if (!(flags & k_lock_no_wait))
 		D3DResource_BlockUntilNotBusy(surface);
 	dword pitch, bytes, format, size;
 	dword bits;
 	d3d_find_level(surface, face, level, &bits, &pitch, &bytes, &format, &size);
-	if (flags & LOCK_UNCACHED)
-		bits |= UNCACHED_ADDRESS;
+	if (flags & k_lock_uncached)
+		bits |= k_uncached_address;
 	locked->bits = (void *)bits;
 	locked->pitch = pitch;
 }
@@ -289,13 +293,13 @@ void __stdcall D3DCubeTexture_UnlockRect(s_surface *texture, dword face, dword l
 
 void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
 {
-	if (!(flags & LOCK_NO_WAIT))
+	if (!(flags & k_lock_no_wait))
 		D3DResource_BlockUntilNotBusy(texture);
 	dword pitch, bytes, format, size;
 	dword bits;
 	d3d_find_level(texture, 0, level, &bits, &pitch, &bytes, &format, &size);
-	if (flags & LOCK_UNCACHED)
-		bits |= UNCACHED_ADDRESS;
+	if (flags & k_lock_uncached)
+		bits |= k_uncached_address;
 	locked->bits = (void *)bits;
 	locked->row_pitch = pitch;
 	locked->slice_pitch = bytes;
@@ -314,7 +318,7 @@ s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level
 
 void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 {
-	palette->common = 1 | TYPE_PALETTE | size << 30;
+	palette->common = 1 | k_type_palette | size << 30;
 	palette->data = data;
 	palette->lock = 0;
 }
@@ -329,6 +333,7 @@ enum _D3DCUBEMAP_FACES;
 namespace D3D
 {
 	struct CDevice { void LazySetStateVB(dword base); };
+	CHECK_SIZE(CDevice, 0x1);
 
 	volatile dword *__stdcall MakeRequestedSpace(dword wanted, dword size)
 	{

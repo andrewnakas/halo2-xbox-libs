@@ -20,16 +20,16 @@
 #define APU_MARK_VALUE              0x1334
 #define APU_HOLD                    0x1510    // bit 0
 
-#define INTERRUPT_ANY               0x01
-#define INTERRUPT_ENCODER           0x08      // the encoder's processor has stopped
-#define INTERRUPT_FRONT_END         0x10      // the front end has stopped at a method
-#define INTERRUPT_VOICES            0x40      // notifications of voices were written
+#define k_interrupt_any               0x01
+#define k_interrupt_encoder           0x08      // the encoder's processor has stopped
+#define k_interrupt_front_end         0x10      // the front end has stopped at a method
+#define k_interrupt_voices            0x40      // notifications of voices were written
 
-#define FRONT_END_STOPPED           0x80
-#define FRONT_END_STATE             0xe0      // 0 = it works
-#define FRONT_END_ON                0x1007
-#define FRONT_END_TRAPPED           0xf00     // all four bits: stopped at a method for the library
-#define METHOD_VOICE_ENDED          0x8000    // in APU_TRAPPED_METHOD; the value is the number of the voice
+#define k_front_end_stopped           0x80
+#define k_front_end_state             0xe0      // 0 = it works
+#define k_front_end_on                0x1007
+#define k_front_end_trapped           0xf00     // all four bits: stopped at a method for the library
+#define k_method_voice_ended          0x8000    // in APU_TRAPPED_METHOD; the value is the number of the voice
 
 // ---- the tables in memory
 
@@ -50,9 +50,9 @@
 #define APU_ENCODER_PAGE_COUNT      0x20dc
 #define APU_RING_LAST_PAGE          0x20e0
 
-#define RUN_ON                      0x08      // voices and effects are processed
-#define RUN_ON_2                    0x10      // a second bit that also counts as running; what sets it apart does not show here
-#define RUN_LOW_BITS                0x07
+#define k_run_on                      0x08      // voices and effects are processed
+#define k_run_on_2                    0x10      // a second bit that also counts as running; what sets it apart does not show here
+#define k_run_low_bits                0x07
 
 // ---- the rings between the signal processors and memory: up to four each, 0x10 apart
 
@@ -67,7 +67,7 @@
 // ---- the queue of the front end. Whoever writes to these registers must first wait until the queue has room
 
 #define APU_QUEUE_ROOM              0x20010   // free bytes; a write takes four
-#define QUEUE_SIZE                  0x80
+#define k_queue_size                  0x80
 #define APU_ASK_NOTIFICATION        0x20104   // the processor writes notification 0 when it comes to this
 #define APU_VOICES_ON               0x2010c   // 0 = the lists of voices are passed over
 #define APU_VOICE_PLACE             0x20120   // behind which voice, or at the head of which list, the next voice comes
@@ -77,8 +77,8 @@
 #define APU_VOICE_PAUSE             0x20140
 #define APU_HEAD_FILTER             0x20160   // the head filter that APU_HEAD_FILTER_VALUES stand for
 #define APU_PIECE                   0x20190   // the first of the 64 pieces that APU_PIECE_ADDRESS and APU_PIECE_FORMAT stand for:
-#define PIECE_WINDOW_MASK           0x3fffc0  // these bits of a piece's number,
-#define PIECE_SLOT_MASK             0x3f      // and the bits that choose one of the 64
+#define k_piece_window_mask           0x3fffc0  // these bits of a piece's number,
+#define k_piece_slot_mask             0x3f      // and the bits that choose one of the 64
 #define APU_MIXBIN_HEADROOM         0x20200   // 32 registers
 #define APU_HEADROOM_32             0x20280
 #define APU_SPACE_MIXBINS           0x202c0   // the four mix bins of voices in space, a byte each
@@ -118,8 +118,8 @@
 #define APU_SCRATCH_PAGE            0x21800   // the same for the scratch memory of the effects
 #define APU_SCRATCH_PAGE_ADDRESS    0x21808
 
-#define VOICE_NUMBER_NONE           0xffff    // no voice, no head filter
-#define VOICE_PAUSED                0x40000   // in APU_VOICE_PAUSE
+#define k_voice_number_none           0xffff    // no voice, no head filter
+#define k_voice_paused                0x40000   // in APU_VOICE_PAUSE
 
 // ---- the signal processors: a program memory and two data memories of their own, and some registers
 
@@ -129,9 +129,9 @@
 #define APU_EFFECTS_RESET           0x3fffc   // SIGNAL_PROCESSOR_ numbers
 #define APU_ENCODER_RESET           0x5fffc
 
-#define SIGNAL_PROCESSOR_OFF        0
-#define SIGNAL_PROCESSOR_HALTED     1
-#define SIGNAL_PROCESSOR_RUNS       3
+#define k_signal_processor_off        0
+#define k_signal_processor_halted     1
+#define k_signal_processor_runs       3
 
 // ---- the codec, which turns samples into sound, and its bus master, which reads them from memory for it (AC'97)
 
@@ -139,31 +139,31 @@
 #define CODEC_WORD(offset) (*(word *)(0xfec00000 + (offset)))
 #define CODEC_BYTE(offset) (*(byte *)(0xfec00000 + (offset)))
 
-#define CODEC_GLOBAL_CONTROL        0x12c
-#define CODEC_GLOBAL_STATUS         0x130
-#define CODEC_ACCESS                0x134
-#define CODEC_ACCESS_BUSY           0x1       // a command is under way
-#define CODEC_DIGITAL_FORMAT        0x17c     // the status bits of the digital output (IEC 60958)
+#define k_codec_global_control        0x12c
+#define k_codec_global_status         0x130
+#define k_codec_access                0x134
+#define k_codec_access_busy           0x1       // a command is under way
+#define k_codec_digital_format        0x17c     // the status bits of the digital output (IEC 60958)
 
-#define GLOBAL_CONTROL_RUN          0x2       // 0 = the codec is held in its cold reset
-#define GLOBAL_CONTROL_WARM_RESET   0x4
-#define GLOBAL_CONTROL_LINK_OFF     0x8
-#define GLOBAL_STATUS_READY         0x100     // the codec answers
-#define GLOBAL_STATUS_INTERRUPTS    0x51      // those of the two channels, and bit 0
+#define k_global_control_run          0x2       // 0 = the codec is held in its cold reset
+#define k_global_control_warm_reset   0x4
+#define k_global_control_link_off     0x8
+#define k_global_status_ready         0x100     // the codec answers
+#define k_global_status_interrupts    0x51      // those of the two channels, and bit 0
 
 // a channel; its registers begin at 0x100 + g_channel_registers[index]
-#define CHANNEL_BLOCKS              0x0       // physical address of the list of blocks
-#define CHANNEL_CURRENT             0x4       // number of the block that is played
-#define CHANNEL_LAST                0x5       // number of the last valid block
-#define CHANNEL_STATUS              0x6
-#define CHANNEL_SAMPLES_LEFT        0x8       // in the current block
-#define CHANNEL_CONTROL             0xb
+#define k_channel_blocks              0x0       // physical address of the list of blocks
+#define k_channel_current             0x4       // number of the block that is played
+#define k_channel_last                0x5       // number of the last valid block
+#define k_channel_status              0x6
+#define k_channel_samples_left        0x8       // in the current block
+#define k_channel_control             0xb
 
-#define CHANNEL_STATUS_STOPPED      0x1
-#define CHANNEL_STATUS_BLOCK_DONE   0x8
-#define CHANNEL_CONTROL_RUN         0x01
-#define CHANNEL_CONTROL_RESET       0x02
-#define CHANNEL_CONTROL_INTERRUPTS  0x1c      // after the last valid block, after an error, after a block
+#define k_channel_status_stopped      0x1
+#define k_channel_status_block_done   0x8
+#define k_channel_control_run         0x01
+#define k_channel_control_reset       0x02
+#define k_channel_control_interrupts  0x1c      // after the last valid block, after an error, after a block
 
 // a register of the channel `index`
 extern const dword g_channel_registers[2];
@@ -172,12 +172,12 @@ extern const dword g_channel_registers[2];
 #define CHANNEL_DWORD(offset) CODEC(0x100 + g_channel_registers[index] + (offset))
 
 // registers of the codec itself: their numbers divided by two
-#define CODEC_MASTER_VOLUME         0x01      // 0 = full volume
-#define CODEC_SAMPLES_VOLUME        0x0c      // of what the bus master plays
-#define CODEC_SAMPLES_UNCHANGED     0x808     // neither louder nor quieter
-#define CODEC_POWER                 0x13      // 0 = everything has power
+#define k_codec_master_volume         0x01      // 0 = full volume
+#define k_codec_samples_volume        0x0c      // of what the bus master plays
+#define k_codec_samples_unchanged     0x808     // neither louder nor quieter
+#define k_codec_power                 0x13      // 0 = everything has power
 
 // ---- the lines on which they interrupt
 
-#define PROCESSOR_INTERRUPT         5
-#define CODEC_INTERRUPT             6
+#define k_processor_interrupt         5
+#define k_codec_interrupt             6

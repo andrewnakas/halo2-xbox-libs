@@ -4,6 +4,7 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "presence_small.cpp"
+#include "layout_checks.h"
 
 extern "C"
 {
@@ -21,16 +22,17 @@ struct s_peer_body                // the request that tells whom to watch
 	word count;                   // 0x28
 	qword ids[1];                 // 0x2a
 };
+CHECK_SIZE(s_peer_body, 0x32);
 #pragma pack(pop)
 
 // The number of the web method that a request belongs to. `service` is the place of its server in g_online_message_services:
-// PRESENCE_SERVER, NOTIFICATION_SERVER, else the one for teams.
+// k_presence_server, k_notification_server, else the one for teams.
 // @retail 0x3a5ce4
 HRESULT c_client::message_get_method(long service, long message)
 {
-	if (service == PRESENCE_SERVER)
+	if (service == k_presence_server)
 		return online_presence_method(message);
-	if (service == NOTIFICATION_SERVER)
+	if (service == k_notification_server)
 		return online_notification_method(message);
 	return online_teams_request_method(message);
 }
@@ -98,14 +100,14 @@ s_peer *c_peer_pool::take_free()
 HRESULT c_client::presence_add_names(c_peer_list *list, dword order, dword count, s_user_id *users)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	for (dword i = 0; i < count; i++)
 	{
 		dword known = list->wanted_count;
 		for (dword j = 0; j < known; j++)
 			if (users[i].id == list->wanted[j].id && order == list->wanted[j].order)
 				goto next;
-		if (list->wanted_count >= MOST_PEERS)
+		if (list->wanted_count >= k_most_peers)
 			break;
 		list->wanted[list->wanted_count].id = users[i].id;
 		list->wanted[list->wanted_count].order = order;
@@ -120,13 +122,13 @@ next:	;
 HRESULT c_client::presence_clear_names(c_peer_list *list)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	list->wanted_count = 0;
 	memset(list->wanted, 0, sizeof(list->wanted));
 	return 0;
 }
 
-// 0 if a user is logged on at this place. ONLINE_NOT_LOGGED_ON without a logon, ONLINE_NO_USER if nobody is there, ONLINE_BAD_GUEST if
+// 0 if a user is logged on at this place. k_online_not_logged_on without a logon, k_online_no_user if nobody is there, k_online_bad_guest if
 // it is only a guest. The name of the public function that asks is not used.
 // @retail 0x3a5e69
 HRESULT c_client::logon_check_user(const char *caller, long index)
@@ -134,19 +136,19 @@ HRESULT c_client::logon_check_user(const char *caller, long index)
 	HRESULT result = 0;
 	s_user *user = logon_get_users();
 	if (user == 0)
-		result = ONLINE_NOT_LOGGED_ON;
+		result = k_online_not_logged_on;
 	else
 	{
 		user += index;
 		if (((dword *)&user->id)[0] == 0 && ((dword *)&user->id)[1] == 0)   // tested by halves
-			result = ONLINE_NO_USER;
-		else if (user->flags & GUEST_NUMBER)
-			result = ONLINE_BAD_GUEST;
+			result = k_online_no_user;
+		else if (user->flags & k_guest_number)
+			result = k_online_bad_guest;
 	}
 	return result;
 }
 
-// Continues a request for news: 0 while it runs. At the end the result in the reply counts, with ONLINE_DONE for 0.
+// Continues a request for news: 0 while it runs. At the end the result in the reply counts, with k_online_done for 0.
 // @retail 0x3a5ea6
 HRESULT c_client::notification_continue(s_service_task *task)
 {
@@ -155,7 +157,7 @@ HRESULT c_client::notification_continue(s_service_task *task)
 	{
 		result = ((s_peer_news *)task->reply)->result;
 		if (result == 0)
-			result = ONLINE_DONE;
+			result = k_online_done;
 	}
 	return result;
 }
@@ -166,7 +168,7 @@ void c_client::presence_free_body(s_service_task *task)
 {
 	if (task->body != 0)
 	{
-		memory_free(task->body, PEER_BODY_TAG);
+		memory_free(task->body, k_peer_body_tag);
 		task->body = 0;
 	}
 }
@@ -214,8 +216,8 @@ HRESULT c_peer_list::join_group(long slot)
 	}
 	else
 	{
-		dword unused = MOST_PEERS;
-		for (dword i = 0; i < MOST_PEERS; i++)
+		dword unused = k_most_peers;
+		for (dword i = 0; i < k_most_peers; i++)
 		{
 			if (compare_sessions(&peer->data.session, &groups[i].session) == 0)
 			{
@@ -225,7 +227,7 @@ HRESULT c_peer_list::join_group(long slot)
 					groups[i].inviting++;
 				return 0;
 			}
-			if (groups[i].count == 0 && unused == MOST_PEERS)
+			if (groups[i].count == 0 && unused == k_most_peers)
 				unused = i;
 		}
 		*(qword *)&groups[unused].session = *(qword *)&peer->data.session;
@@ -268,28 +270,28 @@ int __stdcall online_compare_peers(const s_peer *a, const s_peer *b)
 	int order;
 	if (a->data.state.value != b->data.state.value)
 	{
-		order = (b->data.state.value & FRIEND_INVITED_US) - (a->data.state.value & FRIEND_INVITED_US);
+		order = (b->data.state.value & k_friend_invited_us) - (a->data.state.value & k_friend_invited_us);
 		if (order != 0)
 			return order;
-		order = (b->data.state.value & FRIEND_ACCEPTED) - (a->data.state.value & FRIEND_ACCEPTED);
+		order = (b->data.state.value & k_friend_accepted) - (a->data.state.value & k_friend_accepted);
 		if (order != 0)
 			return order;
-		order = ((b->data.state.value & FRIEND_SENT_INVITE) && !(b->data.state.value & FRIEND_REFUSED)) - ((a->data.state.value & FRIEND_SENT_INVITE) && !(a->data.state.value & FRIEND_REFUSED));
+		order = ((b->data.state.value & k_friend_sent_invite) && !(b->data.state.value & k_friend_refused)) - ((a->data.state.value & k_friend_sent_invite) && !(a->data.state.value & k_friend_refused));
 		if (order != 0)
 			return order;
 		// the topmost bit, moved out of the sign: he has asked us to be a friend
-		order = ((b->data.state.value >> 1) & FRIEND_ASKED_BY_US) - ((a->data.state.value >> 1) & FRIEND_ASKED_BY_US);
+		order = ((b->data.state.value >> 1) & k_friend_asked_by_us) - ((a->data.state.value >> 1) & k_friend_asked_by_us);
 		if (order != 0)
 			return order;
-		order = (b->data.state.value & FRIEND_ASKED_BY_US) - (a->data.state.value & FRIEND_ASKED_BY_US);
+		order = (b->data.state.value & k_friend_asked_by_us) - (a->data.state.value & k_friend_asked_by_us);
 		if (order != 0)
 			return order;
 	}
-	int first = a->data.state.value & FRIEND_ONLINE;
-	if (a->data.state.value & FRIEND_HIDDEN)
+	int first = a->data.state.value & k_friend_online;
+	if (a->data.state.value & k_friend_hidden)
 		first = 0;
-	int second = b->data.state.value & FRIEND_ONLINE;
-	if (b->data.state.value & FRIEND_HIDDEN)
+	int second = b->data.state.value & k_friend_online;
+	if (b->data.state.value & k_friend_hidden)
 		second = 0;
 	return second - first;
 }
@@ -324,14 +326,14 @@ HRESULT c_peer_list::prepare_request()
 {
 	HRESULT result = 0;
 	s_user *users = client->logon_get_users();
-	watch_task->body_size = slot_count * 8 + WATCH_REQUEST_HEAD;
+	watch_task->body_size = slot_count * 8 + k_watch_request_head;
 	s_peer_body *body = (s_peer_body *)watch_task->body;
-	body->type = PRESENCE_WATCH_PEERS;
-	body->size = slot_count * 8 + WATCH_REQUEST_HEAD - MESSAGE_HEAD;
+	body->type = k_presence_watch_peers;
+	body->size = slot_count * 8 + k_watch_request_head - k_message_head;
 	body->user = user;
 	body->id = users[user].id;
 	body->count = (word)slot_count;
-	if (client->network_poll_logon(body->address, 0) != GATEWAY_ON)
+	if (client->network_poll_logon(body->address, 0) != k_gateway_on)
 		result = E_FAIL;
 	else
 	{
@@ -339,8 +341,8 @@ HRESULT c_peer_list::prepare_request()
 		for (dword i = 0; i < slot_count; i++)
 			ids[i] = slots[i].peer->data.id;
 		watch_task->reply = watch_task->reply_data;
-		watch_task->reply_size = PEER_REPLY_SIZE;
-		watch_task->state = PEER_TASK_START;
+		watch_task->reply_size = k_peer_reply_size;
+		watch_task->state = k_peer_task_start;
 		watching = 1;
 	}
 	return result;

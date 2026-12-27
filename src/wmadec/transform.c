@@ -7,7 +7,7 @@ double __cdecl cos(double);
 #pragma intrinsic(sin, cos)
 
 
-#define PI 3.141592653589793
+#define k_pi 3.141592653589793
 
 // Worded for the compiler: products and differences in parentheses. Without them it sorts sums of products another way.
 #define TIMES(a, b) ((a) * (b))
@@ -23,8 +23,8 @@ void __stdcall fourier_transform(float *values, long bits)
 	long half;
 	double angle = 1.0 / count;
 	float x;
-	float cosine = (float)cos(angle * PI);
-	float twice = (float)(sin((float)(angle * -PI)) * 2);
+	float cosine = (float)cos(angle * k_pi);
+	float twice = (float)(sin((float)(angle * -k_pi)) * 2);
 	float sine = twice * 0.5f;
 	float w, y, z;
 
@@ -392,26 +392,26 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 	{
 		table = g_sines_by_size[count >> 7];
 		scale = cosine;
-		cosine *= table[COS_1];
-		sine = (float)(-scale * table[SIN_1]);
-		old_cosine = (float)(scale * table[COS_3]);
-		old_sine = (float)(scale * table[SIN_3]);
-		outer_cosine = table[COS_4];
-		outer_sine = table[SIN_4];
-		twice = -table[TWICE_SIN_4];
+		cosine *= table[_cos_1];
+		sine = (float)(-scale * table[_sin_1]);
+		old_cosine = (float)(scale * table[_cos_3]);
+		old_sine = (float)(scale * table[_sin_3]);
+		outer_cosine = table[_cos_4];
+		outer_sine = table[_sin_4];
+		twice = -table[_twice_sin_4];
 	}
 	else
 	{
 		float size = (float)count, *where = &size;
 		double period = 1.0f / *where;
-		double angle = (float)(period * (-PI / 4));
+		double angle = (float)(period * (-k_pi / 4));
 
 		cosine = (float)((float)cos(angle) * cosine);
 		sine = (float)(sin(angle) * gain);
-		angle = (float)(period * (PI * 3 / 4));
+		angle = (float)(period * (k_pi * 3 / 4));
 		old_cosine = (float)(cos(angle) * gain);
 		old_sine = (float)(sin(angle) * gain);
-		angle = (float)(period * -PI);
+		angle = (float)(period * -k_pi);
 		twice = (float)(sin(angle) * 2);
 		outer_cosine = (float)cos(angle);
 		outer_sine = (float)(twice * -0.5f);

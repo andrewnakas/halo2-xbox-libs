@@ -12,10 +12,10 @@ extern const float g_gain_powers[];           // powers of two from 16 on
 extern const float g_exponents_down[];        // 10 ^ (-n / 16), times a power of two
 extern const float g_exponents_up[];          // 10 ^ (n / 16), divided by a power of two
 
-#define FIRST_GAIN  18                        // the gains from here to before GAINS_END stand in g_gain_fractions
-#define GAINS_END   146
-#define NOISE_SHARE 0.02f                     // of the noise that is mixed into values
-#define NOISE_UNIT 1.862645149e-9f            // 2^-29: brings the random numbers to about -2.5 .. 2.5
+#define k_first_gain  18                        // the gains from here to before k_gains_end stand in g_gain_fractions
+#define k_gains_end   146
+#define k_noise_share 0.02f                     // of the noise that is mixed into values
+#define k_noise_unit 1.862645149e-9f            // 2^-29: brings the random numbers to about -2.5 .. 2.5
 
 // A product, rounded to float.
 #define MUL(a, b) ((float)((a) * (b)))
@@ -30,14 +30,14 @@ static __forceinline float times_power(double value, long power)
 // @retail 0x38c0d5
 float __stdcall decoder_gain_factor(long step)
 {
-	if (step < FIRST_GAIN)
+	if (step < k_first_gain)
 	{
 		if (step < 0)
 			return 0.382943869f / (1 << ((-step >> 3) + 1));
 		return 0.869439781f * (1 << ((step >> 3) + 1));
 	}
-	if (step < GAINS_END)
-		return times_power(g_gain_fractions[step - FIRST_GAIN], step >> 3);
+	if (step < k_gains_end)
+		return times_power(g_gain_fractions[step - k_first_gain], step >> 3);
 	return (float)pow(10.0, step * 0.05f);
 }
 
@@ -198,10 +198,10 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	ratio.log = log;
 	count = codec->frame_samples / codec->exponents_size;
 	GET_LOG(i, count);
-	old_edges = codec->all_band_edges + i * BAND_EDGES;
+	old_edges = codec->all_band_edges + i * k_band_edges;
 	GET_LOG(i, count);
 	ratio.bands = codec->band_counts[i];
-	edges = codec->all_band_edges + codec->size_index * BAND_EDGES;
+	edges = codec->all_band_edges + codec->size_index * k_band_edges;
 	channel_noise_levels(codec, channel, edges, old_edges, ratio);
 	position = (0 << log) >> 6;                   // line 0 in the lines of the older block
 	while (position >= old_edges[old_band + 1])
@@ -213,7 +213,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	{
 		gain = codec->gain_factor;
 		for (; line < codec->first_line; line++)
-			to[line] = (float)(codec->noise_level * (get_noise(codec) * NOISE_UNIT) * pow(10.0, (exponents[old_band] - largest) * 0.0625f) * gain);
+			to[line] = (float)(codec->noise_level * (get_noise(codec) * k_noise_unit) * pow(10.0, (exponents[old_band] - largest) * 0.0625f) * gain);
 	}
 	// up to here every band has values
 	while (line < codec->noise_line)
@@ -224,7 +224,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 		end = get_end(old_band, old_edges, ratio.bands, log, codec->noise_line);
 		scale = channel_band_factor(codec, channel, old_band);
 		for (; line < end; line++, n++)
-			to[line] = (input[n] + get_noise(codec) * (NOISE_UNIT * NOISE_SHARE)) * scale;
+			to[line] = (input[n] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
 		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 			old_band++;
 		while (line >= edges[band + 1])
@@ -246,7 +246,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 					old_band++;
 				end = get_end(old_band, old_edges, ratio.bands, log, stop);
 				for (; line < end; line++)
-					to[line] = scale * (get_noise(codec) * NOISE_UNIT);
+					to[line] = scale * (get_noise(codec) * k_noise_unit);
 				if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 					old_band++;
 			}
@@ -263,7 +263,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 				end = *edge;
 			scale = channel_band_factor(codec, channel, old_band);
 			for (; line < end; line++, n++)
-				to[line] = (input[n] + get_noise(codec) * (NOISE_UNIT * NOISE_SHARE)) * scale;
+				to[line] = (input[n] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
 		}
 		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
 			old_band++;
@@ -277,9 +277,9 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 		stop = ((codec->last_line - 1) << log) >> 6;
 		while (stop < old_edges[old_band])
 			old_band--;
-		scale = channel_band_factor(codec, channel, old_band) * NOISE_SHARE;
+		scale = channel_band_factor(codec, channel, old_band) * k_noise_share;
 		for (; line < count; line++)
-			to[line] = scale * (get_noise(codec) * NOISE_UNIT);
+			to[line] = scale * (get_noise(codec) * k_noise_unit);
 	}
 	return 0;
 }

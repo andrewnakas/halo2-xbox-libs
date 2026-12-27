@@ -11,22 +11,22 @@ extern "C"
 	wchar __cdecl towlower(wchar);
 }
 
-#define LOOKUP_FOUND 0x1500f1            // the end of a look-up that found a server
-#define TAG_LOOKUP 0x50
+#define k_lookup_found 0x1500f1            // the end of a look-up that found a server
+#define k_tag_lookup 0x50
 
 // s_lookup_task.state
-#define LOOKUP_OPEN_CACHE 0              // waits until the file is open
-#define LOOKUP_SEARCH_CACHE 1
-#define LOOKUP_ASK 2                     // sends the name to the server
-#define LOOKUP_WAIT_ANSWER 3
-#define LOOKUP_STORE 4                   // puts the answer into the file
-#define LOOKUP_WAIT_STORE 5
-#define LOOKUP_SAVE_CACHE 6              // writes the file and closes it
-#define LOOKUP_WAIT_SAVE 7
-#define LOOKUP_FAILED 8
-#define LOOKUP_DONE 9                    // the server is known: record.server
+#define k_lookup_open_cache 0              // waits until the file is open
+#define k_lookup_search_cache 1
+#define k_lookup_ask 2                     // sends the name to the server
+#define k_lookup_wait_answer 3
+#define k_lookup_store 4                   // puts the answer into the file
+#define k_lookup_wait_store 5
+#define k_lookup_save_cache 6              // writes the file and closes it
+#define k_lookup_wait_save 7
+#define k_lookup_failed 8
+#define k_lookup_done 9                    // the server is known: record.server
 
-#define CACHE_SERVER_NAMES 10            // kind of cache file
+#define k_cache_server_names 10            // kind of cache file
 
 extern const char *g_online_storage_lookup_headers;    // more lines for the head of the request: none
 extern dword g_online_storage_lookup_headers_size;
@@ -50,13 +50,13 @@ void c_client::storage_lookup_close(s_lookup_task *task)
 		if (task->request_pooled)
 			heap_free(task->request);
 		else
-			memory_free(task->request, TAG_LOOKUP);
+			memory_free(task->request, k_tag_lookup);
 		task->request = 0;
 	}
 	if (task->pooled)
 		heap_free(task);
 	else
-		memory_free(task, TAG_LOOKUP);
+		memory_free(task, k_tag_lookup);
 }
 
 // The server that was found. Else the error, E_FAIL as long as the look-up runs, and nothing is copied.
@@ -64,8 +64,8 @@ void c_client::storage_lookup_close(s_lookup_task *task)
 HRESULT c_client::storage_lookup_get_result(s_lookup_task *task, s_server_address *out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	if (task->state == LOOKUP_DONE)
+		return k_online_not_started;
+	if (task->state == k_lookup_done)
 		*out = task->record.server;
 	return task->result;
 }
@@ -100,7 +100,7 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 }
 
 // Run: looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server
-// and stores the answer. At the end LOOKUP_FOUND, also when only the storing has failed. An error if the file cannot be opened or
+// and stores the answer. At the end k_lookup_found, also when only the storing has failed. An error if the file cannot be opened or
 // searched, or if the server does not answer; it is returned again with each further call.
 // @retail 0x3c85d2
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
@@ -108,21 +108,21 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 	HRESULT result = 0;
 	switch (task->state)
 	{
-	case LOOKUP_OPEN_CACHE:
+	case k_lookup_open_cache:
 		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (FAILED(result))
 		{
 			task->result = result;
-			task->state = LOOKUP_FAILED;
+			task->state = k_lookup_failed;
 			goto done;
 		}
-		task->state = LOOKUP_SEARCH_CACHE;
+		task->state = k_lookup_search_cache;
 		result = 0;
 		SetEvent(task->event);
 		goto done;
-	case LOOKUP_SEARCH_CACHE:
+	case k_lookup_search_cache:
 		{
 			s_name_record best;
 			s_time now;
@@ -137,7 +137,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			if (FAILED(result))
 			{
 				task->result = result;
-				task->state = LOOKUP_FAILED;
+				task->state = k_lookup_failed;
 				goto done;
 			}
 			while (task->query.found)
@@ -154,13 +154,13 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				if (FAILED(result))
 				{
 					task->result = result;
-					task->state = LOOKUP_FAILED;
+					task->state = k_lookup_failed;
 					goto done;
 				}
 			}
 			if (wcslen(best.name) > 0)
 			{
-				task->state = LOOKUP_SAVE_CACHE;
+				task->state = k_lookup_save_cache;
 				result = 0;
 				SetEvent(task->event);
 				// as in the original too much is copied: it runs over task->name up to its end, so that the search for old records below
@@ -169,14 +169,14 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			}
 			else
 			{
-				task->request = (s_request *)heap_allocate_cleared(sizeof(s_request), TAG_LOOKUP);
+				task->request = (s_request *)heap_allocate_cleared(sizeof(s_request), k_tag_lookup);
 				if (task->request == 0)
 				{
 					result = E_OUTOFMEMORY;
 					task->result = result;
 					break;
 				}
-				task->state = LOOKUP_ASK;
+				task->state = k_lookup_ask;
 				result = 0;
 				SetEvent(task->event);
 			}
@@ -198,23 +198,23 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			}
 		}
 		break;
-	case LOOKUP_ASK:
+	case k_lookup_ask:
 		text_to_utf8(&task->length, (byte *)task->text, task->name);
-		result = web_request_init(SERVICE_FILE_NAMES, 0, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + sizeof(task->length), LONG_TIMEOUT, task->event, task->request, 0, 0);
+		result = web_request_init(k_service_file_names, 0, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + sizeof(task->length), k_long_timeout, task->event, task->request, 0, 0);
 		if (FAILED(result))
 		{
 			task->result = result;
-			task->state = LOOKUP_FAILED;         // without effect, as in the original: the next line sets another one
+			task->state = k_lookup_failed;         // without effect, as in the original: the next line sets another one
 		}
-		task->state = LOOKUP_WAIT_ANSWER;
+		task->state = k_lookup_wait_answer;
 		break;
-	case LOOKUP_WAIT_ANSWER:
+	case k_lookup_wait_answer:
 		result = task_continue(task->request);
 		if (result == 0)
 			break;
-		if (result != ONLINE_DONE)
+		if (result != k_online_done)
 		{
-			task->state = LOOKUP_FAILED;
+			task->state = k_lookup_failed;
 			task->result = result;
 			break;
 		}
@@ -224,84 +224,84 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			task->record.expires = task->answer.expires;
 			if (task->cache != 0)
 			{
-				task->state = LOOKUP_STORE;
+				task->state = k_lookup_store;
 				result = 0;
 				SetEvent(task->event);
 				goto done;
 			}
 			else
 			{
-				result = LOOKUP_FOUND;
+				result = k_lookup_found;
 				task->result = result;
-				task->state = LOOKUP_DONE;
+				task->state = k_lookup_done;
 			}
 		}
 		break;
-	case LOOKUP_STORE:
+	case k_lookup_store:
 		{
 			// the name in the answer may be shorter than what was asked for; it is stored for all names that begin with it
 			if (MultiByteToWideChar(CP_UTF8, 0, task->answer.name, task->answer.name_length, task->record.name, sizeof(task->record.name) / 2 - 1) == 0 && task->answer.name_length != 0)
 			{
-				task->result = LOOKUP_FOUND;
-				task->state = LOOKUP_DONE;
+				task->result = k_lookup_found;
+				task->state = k_lookup_done;
 				break;
 			}
 			cache_set_compare(task->cache, 0);
 			result = cache_store(task->cache, task->cache_task, task->record.name, 0, 1);
 			if (FAILED(result))
 			{
-				result = LOOKUP_FOUND;
+				result = k_lookup_found;
 				task->result = result;
-				task->state = LOOKUP_DONE;
+				task->state = k_lookup_done;
 				break;
 			}
-			task->state = LOOKUP_WAIT_STORE;
+			task->state = k_lookup_wait_store;
 		}
 		break;
-	case LOOKUP_WAIT_STORE:
+	case k_lookup_wait_store:
 		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (FAILED(result))
 		{
-			result = LOOKUP_FOUND;
+			result = k_lookup_found;
 			task->result = result;
-			task->state = LOOKUP_DONE;
+			task->state = k_lookup_done;
 			break;
 		}
-		task->state = LOOKUP_SAVE_CACHE;
+		task->state = k_lookup_save_cache;
 		result = 0;
 		SetEvent(task->event);
 		goto done;
-	case LOOKUP_SAVE_CACHE:
+	case k_lookup_save_cache:
 		if (FAILED(cache_save_and_close(task->cache, task->cache_task)))
 		{
-			result = LOOKUP_FOUND;
+			result = k_lookup_found;
 			task->result = result;
-			task->state = LOOKUP_DONE;
+			task->state = k_lookup_done;
 			break;
 		}
-		task->state = LOOKUP_WAIT_SAVE;
-	case LOOKUP_WAIT_SAVE:
+		task->state = k_lookup_wait_save;
+	case k_lookup_wait_save:
 		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (SUCCEEDED(result))
 		{
-			task->state = LOOKUP_DONE;
-			result = LOOKUP_FOUND;
+			task->state = k_lookup_done;
+			result = k_lookup_found;
 			task->result = result;
 			task->cache = 0;
 		}
 		else
 		{
-			task->state = LOOKUP_DONE;
-			result = LOOKUP_FOUND;
+			task->state = k_lookup_done;
+			result = k_lookup_found;
 			task->result = result;
 		}
 		break;
-	case LOOKUP_FAILED:
-	case LOOKUP_DONE:
+	case k_lookup_failed:
+	case k_lookup_done:
 		result = task->result;
 		break;
 	}
@@ -314,7 +314,7 @@ done:
 // @retail 0x3c8a68
 HRESULT c_client::storage_open_server(dword address, dword *out)
 {
-	HRESULT result = network_address_for_server(address, SERVICE_STORAGE, &address);
+	HRESULT result = network_address_for_server(address, k_service_storage, &address);
 	if (result == 0)
 	{
 		if (memcmp(&address, &server_address, sizeof(address)) != 0)
@@ -336,8 +336,8 @@ HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long po
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	s_lookup_task *task = (s_lookup_task *)allocate(pooled, sizeof(s_lookup_task), TAG_LOOKUP);
+		return k_online_not_started;
+	s_lookup_task *task = (s_lookup_task *)allocate(pooled, sizeof(s_lookup_task), k_tag_lookup);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -352,16 +352,16 @@ HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long po
 	task->event = event;
 	if (no_cache == 0)
 	{
-		task->state = LOOKUP_OPEN_CACHE;
+		task->state = k_lookup_open_cache;
 		task->request_pooled = 1;
-		result = cache_open(CACHE_SERVER_NAMES, 0, event, pooled, &task->cache, &task->cache_task);
+		result = cache_open(k_cache_server_names, 0, event, pooled, &task->cache, &task->cache_task);
 		if (SUCCEEDED(result))
 			goto started;
 		task->cache = 0;
 		task->cache_task = 0;
 	}
 	task->request_pooled = pooled;
-	task->request = (s_request *)allocate(pooled, sizeof(s_request), TAG_LOOKUP);
+	task->request = (s_request *)allocate(pooled, sizeof(s_request), k_tag_lookup);
 	if (task->request == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -370,7 +370,7 @@ HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long po
 		goto done;
 	}
 	result = 0;
-	task->state = LOOKUP_ASK;
+	task->state = k_lookup_ask;
 started:
 	*out = task;
 done:

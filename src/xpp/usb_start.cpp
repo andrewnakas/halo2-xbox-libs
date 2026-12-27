@@ -12,16 +12,16 @@ __forceinline void raise(byte *most, byte value)
 		*most = value;
 }
 
-#define NEEDS_KEPT 4                    // so many of each kind; also the most devices in one of the lists
+#define k_needs_kept 4                    // so many of each kind; also the most devices in one of the lists
 
 // What all hubs together need, for 14 of them or for 6, see usb_hub_start. How the numbers come about is not known: 13 and 5 are one
 // less than the hubs.
-#define NODES_WITH_MORE_HUBS 0x30
-#define NODES_WITH_FEW_HUBS 0x10
-#define ENDPOINTS_WITH_MORE_HUBS 13
-#define ENDPOINTS_WITH_FEW_HUBS 5
-#define CONTROL_DESCRIPTORS_LEAST 13
-#define DESCRIPTORS_PER_INTERRUPT_ENDPOINT 3
+#define k_nodes_with_more_hubs 0x30
+#define k_nodes_with_few_hubs 0x10
+#define k_endpoints_with_more_hubs 13
+#define k_endpoints_with_few_hubs 5
+#define k_control_descriptors_least 13
+#define k_descriptors_per_interrupt_endpoint 3
 
 // Puts `count` times the value of `need` between the four largest values of a field that are kept so far, sorted downwards. What
 // falls out behind the fourth goes to the fifth place and is not used.
@@ -29,13 +29,13 @@ __forceinline void raise(byte *most, byte value)
 { \
 	i = 0; \
 	left = count; \
-	while (left && i < NEEDS_KEPT) \
+	while (left && i < k_needs_kept) \
 	{ \
 		if (list[i].field > need->field) \
 			i++; \
 		else \
 		{ \
-			for (dword j = NEEDS_KEPT; j > i; j--) \
+			for (dword j = k_needs_kept; j > i; j--) \
 				list[j].field = list[j - 1].field; \
 			list[i++].field = need->field; \
 			left--; \
@@ -86,10 +86,10 @@ void __stdcall usb_add_controller(s_resources *resources, dword size)
 		g_controller_count++;
 		controller->index = g_controller_count;
 		controller->root = g_usb_nodes.take_node();
-		controller->root->type = NODE_ROOT;
-		controller->root->child = NODE_NONE;
-		controller->root->parent = NODE_NONE;
-		controller->root->sibling = NODE_NONE;
+		controller->root->type = k_node_root;
+		controller->root->child = k_node_none;
+		controller->root->parent = k_node_none;
+		controller->root->sibling = k_node_none;
 		controller->root->controller = controller;
 		ohci_start(HOST(controller), (byte)controller->index, resources);
 	}
@@ -124,23 +124,23 @@ void c_needs::add_need(s_need *need)
 	s_need *list;
 	switch (need->type)
 	{
-	case NEED_TWO_SOCKETS:
+	case k_need_two_sockets:
 		list = two_sockets;
 		raise(&one_socket[0].interfaces, need->interfaces);
-		if (need->count > NEEDS_KEPT)
+		if (need->count > k_needs_kept)
 		{
-			need->count -= NEEDS_KEPT;
-			need->type = NEED_ONE_SOCKET;
+			need->count -= k_needs_kept;
+			need->type = k_need_one_socket;
 			add_need(need);
-			need->count += NEEDS_KEPT;
-			count -= NEEDS_KEPT;
-			need->type = NEED_TWO_SOCKETS;
+			need->count += k_needs_kept;
+			count -= k_needs_kept;
+			need->type = k_need_two_sockets;
 		}
 		break;
-	case NEED_ONE_SOCKET:
+	case k_need_one_socket:
 		list = one_socket;
 		break;
-	case NEED_AT_PORT:
+	case k_need_at_port:
 		list = at_port;
 		break;
 	}
@@ -162,17 +162,17 @@ void c_needs::sum_needs()
 	dword bulk_endpoints = 0;
 	dword interrupt_endpoints = 0;
 
-	node_count = NODES_WITH_FEW_HUBS;
+	node_count = k_nodes_with_few_hubs;
 	if (g_more_hubs)
-		node_count = NODES_WITH_MORE_HUBS;
+		node_count = k_nodes_with_more_hubs;
 	// The three lists as one array: for the compiler, which otherwise takes the numbers in another order.
 	s_need *needs = at_port;
-	node_count += (needs[0].interfaces + needs[NEEDS_PER_LIST].interfaces + needs[2 * NEEDS_PER_LIST].interfaces) * 4 + 3;
+	node_count += (needs[0].interfaces + needs[k_needs_per_list].interfaces + needs[2 * k_needs_per_list].interfaces) * 4 + 3;
 	raise(&most_interfaces, at_port[0].interfaces);
 	raise(&most_interfaces, two_sockets[0].interfaces);
 	raise(&most_interfaces, one_socket[0].interfaces);
 	node_count += most_interfaces;
-	for (dword i = 0; i < NEEDS_KEPT; i++)
+	for (dword i = 0; i < k_needs_kept; i++)
 	{
 		interrupt_endpoints += at_port[i].interrupt_endpoints + two_sockets[i].interrupt_endpoints + one_socket[i].interrupt_endpoints;
 		control_endpoints += at_port[i].control_endpoints + two_sockets[i].control_endpoints + one_socket[i].control_endpoints;
@@ -183,19 +183,19 @@ void c_needs::sum_needs()
 	}
 	if (g_more_hubs)
 	{
-		interrupt_endpoints += ENDPOINTS_WITH_MORE_HUBS;
-		control_endpoints += ENDPOINTS_WITH_MORE_HUBS;
+		interrupt_endpoints += k_endpoints_with_more_hubs;
+		control_endpoints += k_endpoints_with_more_hubs;
 	}
 	else
 	{
-		interrupt_endpoints += ENDPOINTS_WITH_FEW_HUBS;
-		control_endpoints += ENDPOINTS_WITH_FEW_HUBS;
+		interrupt_endpoints += k_endpoints_with_few_hubs;
+		control_endpoints += k_endpoints_with_few_hubs;
 	}
 	control_endpoints++;
-	if (pool.control_descriptors < CONTROL_DESCRIPTORS_LEAST)
-		pool.control_descriptors = CONTROL_DESCRIPTORS_LEAST;
+	if (pool.control_descriptors < k_control_descriptors_least)
+		pool.control_descriptors = k_control_descriptors_least;
 	dword endpoints = control_endpoints + bulk_endpoints;
-	pool.descriptors = endpoints + interrupt_endpoints * DESCRIPTORS_PER_INTERRUPT_ENDPOINT + pool.bulk_descriptors + pool.control_descriptors;
+	pool.descriptors = endpoints + interrupt_endpoints * k_descriptors_per_interrupt_endpoint + pool.bulk_descriptors + pool.control_descriptors;
 	pool.endpoints = endpoints + interrupt_endpoints;
 }
 

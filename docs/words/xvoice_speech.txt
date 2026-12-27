@@ -2,12 +2,12 @@
 # The codec's functions once had the names of the upstream project's table; those stay in config/functions.csv.
 
 # encoder: entries
-337ece speech_encoder_init_format | Fills in a format for the encoder. WMAV_BAD_ARGUMENT if the tables have no such stream.
-337f15 speech_encoder_create | Allocates an encoder, all zero. WMAV_BAD_ARGUMENT without a place for the pointer, WMAV_NO_MEMORY; speech_encoder_set_up must follow.
+337ece speech_encoder_init_format | Fills in a format for the encoder. k_wmav_bad_argument if the tables have no such stream.
+337f15 speech_encoder_create | Allocates an encoder, all zero. k_wmav_bad_argument without a place for the pointer, k_wmav_no_memory; speech_encoder_set_up must follow.
 337f67 speech_encoder_set_up | Gives a new encoder its format, buffers and start values. After a failure what is allocated stays with the encoder, and speech_encoder_delete frees it.
 338e15 speech_encoder_delete | Frees an encoder and all of its buffers.
-3391ea encoder_append_superframe | Appends the bits of the superframe just coded to the buffer, with the bit for speech or music and, for a superframe that is not full, its count of samples in front. WMAV_FAIL if the buffer has no room.
-3393a2 encoder_write_packet | Fills a packet: its head, the bits left over from the last superframe, then the first bits of the buffer. The rest of a superframe that does not fit waits in left_buffer for the next packet. WMAV_FAIL if the left over bits are more than the head can tell.
+3391ea encoder_append_superframe | Appends the bits of the superframe just coded to the buffer, with the bit for speech or music and, for a superframe that is not full, its count of samples in front. k_wmav_fail if the buffer has no room.
+3393a2 encoder_write_packet | Fills a packet: its head, the bits left over from the last superframe, then the first bits of the buffer. The rest of a superframe that does not fit waits in left_buffer for the next packet. k_wmav_fail if the left over bits are more than the head can tell.
 33975f encoder_note_input_time | Remembers the time that the caller gives for the first sample of its input.
 3397f6 encoder_shift_input_times | The input moves on by one packet: counts the noted times from the new start, and forgets those in front of it except the last one.
 33995a encoder_encode_superframe | Codes one superframe and appends its bits to the buffer. Fails as its steps do.
@@ -19,31 +19,31 @@
 33a4da speech_decoder_free_buffers | Frees the buffers of a decoder and clears it, but does not free the decoder.
 33a5eb speech_decoder_reset_state | Sets everything that the decoder remembers of earlier packets to its start value.
 33a75a decoder_restart_music | Restarts the music decoder, if there is one; fails as that does.
-33a788 decoder_read_packet_header | Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes, count of bits that end the packet before. WMAV_NEED_DATA if the packet is too short.
+33a788 decoder_read_packet_header | Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes, count of bits that end the packet before. k_wmav_need_data if the packet is too short.
 33a8d6 decoder_waiting_samples | How many decoded samples wait for the caller.
 33a914 decoder_take_packet_time | From here on times are counted from the time of the packet, if the caller gave one.
-33a94d decoder_read_mode_tree | Reads the lengths of the modes' codes from the format: 17 numbers of three bits. WMAV_BAD_FORMAT if more than three modes have the same length (four have the longest).
+33a94d decoder_read_mode_tree | Reads the lengths of the modes' codes from the format: 17 numbers of three bits. k_wmav_bad_format if more than three modes have the same length (four have the longest).
 33a9e9 stream_fetch_bits | Takes bytes of the packet until more than 24 bits are ready or the packet is empty; tells how many bits came in.
-33aa44 stream_skip_to | Places the stream behind the given number of bits of the packet. WMAV_FAIL behind its end.
+33aa44 stream_skip_to | Places the stream behind the given number of bits of the packet. k_wmav_fail behind its end.
 33aaa4 decoder_clear_music_functions | Clears the entries of the music decoder: this build has none.
 33aadb speech_decoder_delete | Frees a decoder and its buffers.
-33ab15 speech_decoder_get_samples | Copies decoded samples to the caller. WMAV_BAD_ARGUMENT without a decoder; an access violation is caught and gives WMAV_FAIL.
-33ab7a speech_decoder_begin_flush | The packets are at their end: WMAV_NEED_DATA if speech_decoder_decode shall be called once more, because samples wait or a superframe is not done, WMAV_NOTHING_LEFT if all is out. WMAV_FAIL for bits without a superframe or the reverse.
+33ab15 speech_decoder_get_samples | Copies decoded samples to the caller. k_wmav_bad_argument without a decoder; an access violation is caught and gives k_wmav_fail.
+33ab7a speech_decoder_begin_flush | The packets are at their end: k_wmav_need_data if speech_decoder_decode shall be called once more, because samples wait or a superframe is not done, k_wmav_nothing_left if all is out. k_wmav_fail for bits without a superframe or the reverse.
 33abe7 speech_decoder_reset | Forgets the stream so far, for a jump to another place in it. Fails as the music decoder does.
-33ac36 speech_decoder_set_up | Gives a decoder its format, buffers and start values. WMAV_FAIL if it has them already, WMAV_BAD_FORMAT, WMAV_NO_MEMORY; speech_decoder_delete frees what was allocated.
+33ac36 speech_decoder_set_up | Gives a decoder its format, buffers and start values. k_wmav_fail if it has them already, k_wmav_bad_format, k_wmav_no_memory; speech_decoder_delete frees what was allocated.
 33b3e8 decoder_begin_packet | Begins a packet: reads its head, joins its first bits to the ones left over from the last packet, and resets the decoder if a packet is missing in between. Then the bits that belong to the lost packet are skipped.
-33b5ba decoder_read_superframe_kind | Reads the bit that tells speech from music and chooses the next step. WMAV_NEED_DATA at the end of the packet, WMAV_NOTHING_LEFT when it has no superframe left.
+33b5ba decoder_read_superframe_kind | Reads the bit that tells speech from music and chooses the next step. k_wmav_need_data at the end of the packet, k_wmav_nothing_left when it has no superframe left.
 
 # decoder: steps and entries
-33b6a4 decoder_step_speech | Decodes a superframe of speech: first from the bits left over, then from the packet. WMAV_NEED_DATA if the superframe goes on in the next packet.
-33b7a7 decoder_step_last_music | Reads how many samples count in a last superframe of music, coded in units of 32. WMAV_NEED_DATA at the end of the packet.
-33b82e decoder_read_last_music_bit | Reads the bit that marks the last superframe of music before speech. WMAV_NEED_DATA at the end of the packet.
-33b88c decoder_check_music_flush | Counts off the superframes of music that began in the packet before; after the last one the bits of the new packet are next. WMAV_FAIL if the music decoder read farther than that.
-33b912 speech_decoder_create | Allocates a decoder, all zero; one that stands in its place already is deleted. WMAV_FAIL without a place for the pointer, WMAV_NO_MEMORY. speech_decoder_init must follow.
-33b9cd speech_decoder_init | Sets a decoder up for a format. WMAV_BAD_ARGUMENT without a decoder, WMAV_FAIL if the format's tag is not WMAV_TAG, otherwise as speech_decoder_set_up.
-33babe decoder_step_music | Begins a superframe of music. WMAV_FAIL without a music decoder.
+33b6a4 decoder_step_speech | Decodes a superframe of speech: first from the bits left over, then from the packet. k_wmav_need_data if the superframe goes on in the next packet.
+33b7a7 decoder_step_last_music | Reads how many samples count in a last superframe of music, coded in units of 32. k_wmav_need_data at the end of the packet.
+33b82e decoder_read_last_music_bit | Reads the bit that marks the last superframe of music before speech. k_wmav_need_data at the end of the packet.
+33b88c decoder_check_music_flush | Counts off the superframes of music that began in the packet before; after the last one the bits of the new packet are next. k_wmav_fail if the music decoder read farther than that.
+33b912 speech_decoder_create | Allocates a decoder, all zero; one that stands in its place already is deleted. k_wmav_fail without a place for the pointer, k_wmav_no_memory. speech_decoder_init must follow.
+33b9cd speech_decoder_init | Sets a decoder up for a format. k_wmav_bad_argument without a decoder, k_wmav_fail if the format's tag is not k_wmav_tag, otherwise as speech_decoder_set_up.
+33babe decoder_step_music | Begins a superframe of music. k_wmav_fail without a music decoder.
 33bb13 decoder_decode_next | Goes through the steps of the bit stream until a superframe is decoded or the data ends. If samples still wait, it only tells their count.
-33bd5f speech_decoder_decode | Takes bytes of the stream and decodes the next superframe. Gives back how many bytes it used and how many samples wait. WMAV_NEED_DATA if the superframe goes on in the next packet, WMAV_NOTHING_LEFT if none is left in this one.
+33bd5f speech_decoder_decode | Takes bytes of the stream and decodes the next superframe. Gives back how many bytes it used and how many samples wait. k_wmav_need_data if the superframe goes on in the next packet, k_wmav_nothing_left if none is left in this one.
 
 # formats
 33d3e5 speech_find_rate | The row of a sample rate, channel count and bit rate; null if there is none.
@@ -51,15 +51,15 @@
 33d4db speech_find_mode_tree | The lengths of the modes' codes for a sample rate and bit rate; null if there is none.
 33d566 speech_samples_to_bits | How many bits a number of samples has at a bit rate, rounded up.
 33d589 encoder_clear_music_functions | Clears the entries of the music encoder: this build has none.
-33d5a1 speech_check_config | WMAV_OK if the tables have a row with these values, else WMAV_BAD_ARGUMENT. A null pointer stands for any value.
-33d6d9 speech_decoder_buffer_bits | How many bits the decoder's buffer must hold: the given number of packets, and two superframes at their largest. WMAV_FAIL for a sample rate that is not in the tables.
-33d783 speech_fill_format | Fills in a format from the tables. WMAV_BAD_FORMAT if they have no such row.
-33d985 speech_check_format | WMAV_OK if speech_fill_format could have made the format, else WMAV_FAIL or WMAV_BAD_FORMAT.
+33d5a1 speech_check_config | k_wmav_ok if the tables have a row with these values, else k_wmav_bad_argument. A null pointer stands for any value.
+33d6d9 speech_decoder_buffer_bits | How many bits the decoder's buffer must hold: the given number of packets, and two superframes at their largest. k_wmav_fail for a sample rate that is not in the tables.
+33d783 speech_fill_format | Fills in a format from the tables. k_wmav_bad_format if they have no such row.
+33d985 speech_check_format | k_wmav_ok if speech_fill_format could have made the format, else k_wmav_fail or k_wmav_bad_format.
 
 # Fourier transforms
 33dc2e fourier_transform_complex | Fourier transform of complex numbers in place, forward or inverse; the inverse divides by their count.
-33ddd6 fourier_transform_real | Fourier transform of real samples, 1 << log_count of them: gives the lower half of the spectrum, two values more than there are samples. WMAV_BAD_ARGUMENT for more than 1024.
-33dffe fourier_inverse_half_spectrum | From the lower half of a spectrum back to samples. WMAV_BAD_ARGUMENT unless there are 128 and the direction is inverse.
+33ddd6 fourier_transform_real | Fourier transform of real samples, 1 << log_count of them: gives the lower half of the spectrum, two values more than there are samples. k_wmav_bad_argument for more than 1024.
+33dffe fourier_inverse_half_spectrum | From the lower half of a spectrum back to samples. k_wmav_bad_argument unless there are 128 and the direction is inverse.
 33e0d8 fourier_inverse_real | From the lower half of a spectrum back to 128 samples.
 
 # memory
@@ -79,39 +79,39 @@
 33f2e8 pitch_nearest_candidate | The candidate with the best correlation within 20 percent of a given pitch; if there is none, the one nearest to it.
 33f3aa pitch_analysis_free | Frees the buffers of the pitch analysis.
 33f405 part_analysis_init | Sets up what is known of one part.
-33f453 pitch_analysis_init | Allocates the buffers of the pitch analysis and sets its start values. WMAV_NO_MEMORY leaves what was allocated for pitch_analysis_free.
+33f453 pitch_analysis_init | Allocates the buffers of the pitch analysis and sets its start values. k_wmav_no_memory leaves what was allocated for pitch_analysis_free.
 33f5bb part_analyse | Works out energy, zero crossings, peaks and pitch candidates of a part.
 33f696 pitch_prime_energy_levels | Shows some parts of the input to pitch_track_energy_levels before their analysis begins.
 
 # encoder: bits
-33f70f rate_control_init | Works out how many bits there are, and takes the modes that the bit rate allows from the table. WMAV_FAIL if it has no such bit rate.
+33f70f rate_control_init | Works out how many bits there are, and takes the modes that the bit rate allows from the table. k_wmav_fail if it has no such bit rate.
 33f8c3 rate_control_reset_levels | Goes back to the levels that fit the bit rate on average.
 33f910 rate_control_superframe_bits | About how many bits a superframe of speech takes with the given levels. by_frame: the classes of its frames are known, otherwise those of the parts stand in. Counts the parts of each class on the way.
 33fab3 rate_control_adjust_levels | Raises the levels of voiced parts and transitions while the bits are below `low`, or lowers all of them, the richest first, while they are above. Returns the bits that result.
 33fe36 encoder_keep_last_superframe | Hands the last superframe of the list on as the first of the next packet.
 33fe5c encoder_music_buffer_room | At a superframe of music: how many bytes of the music encoder's buffer count as full.
 33ff42 rate_control_expected_bits | About how many bits the superframes from first to last take with the given levels. Music takes music_bits for each superframe.
-33ffbb rate_control_choose_modes | Sets the modes to try for each frame of a superframe, the bits it shall take and the most it may. WMAV_UNEXPECTED for a class or a bit rate that is not foreseen.
+33ffbb rate_control_choose_modes | Sets the modes to try for each frame of a superframe, the bits it shall take and the most it may. k_wmav_unexpected for a class or a bit rate that is not foreseen.
 34077e encoder_cut_superframes | Cuts the input into superframes and returns how many of them can be coded now.
 3409e7 rate_control_plan_superframe | Before a superframe is coded: chooses the levels for it, so that the bits in the buffer stay between half and four fifths of what may be saved up, and never above 99 percent.
 
 # encoder: speech frames
 340de2 search_memory_init | Start values of what the search keeps from packet to packet.
-340efa search_copy | Copies a search with its old excitation. WMAV_FAIL without one of the two.
+340efa search_copy | Copies a search with its old excitation. k_wmav_fail without one of the two.
 340f34 search_hand_on | After a frame: what the next one needs from it goes to its own search.
 341050 search_save_memory | After the last frame of a superframe: saves what the next superframe needs.
 3411e9 search_load_memory | Before the first frame of a superframe: the reverse of search_save_memory.
-34132a encoder_write_lsf | Writes the indices of the line spectral frequencies. WMAV_FAIL if they do not have 48 bits (order 10) or 60 (order 16) together.
+34132a encoder_write_lsf | Writes the indices of the line spectral frequencies. k_wmav_fail if they do not have 48 bits (order 10) or 60 (order 16) together.
 3413f2 encoder_blend_music_into_speech | Fades from the end of the music to the speech that follows.
 341471 encoder_prime_post_filter | Runs the post filter over the last samples in front of the speech, so that its state fits when speech begins.
-3415c4 encoder_prime_speech | Fills the histories of the speech coder from the music in front, so that they fit when speech begins. WMAV_FAIL for an order that is not possible.
+3415c4 encoder_prime_speech | Fills the histories of the speech coder from the music in front, so that they fit when speech begins. k_wmav_fail for an order that is not possible.
 34174c search_begin_frame | Prepares the search for a frame: input, filters, pitch and class.
-3418ec search_begin_mode | Prepares the search for the next mode of the list: a copy of the frame's search, with the mode's values and without bits. WMAV_FAIL without a search.
+3418ec search_begin_mode | Prepares the search for the next mode of the list: a copy of the frame's search, with the mode's values and without bits. k_wmav_fail without a search.
 34193a encoder_encode_speech | Codes a superframe of speech: for each frame it tries modes until one is good enough, and writes the bits of the best. Fails as the steps do.
 
 # filters and vectors
 341c65 bits_put | Writes the lower bits of a number at a bit position, the highest one first.
-341cc5 encoder_make_mode_codes | From the lengths of the modes' codes to the codes, and the bits of a frame in each mode. WMAV_BAD_FORMAT for an unknown sample rate, WMAV_FAIL if too many modes have codes of one length.
+341cc5 encoder_make_mode_codes | From the lengths of the modes' codes to the codes, and the bits of a frame in each mode. k_wmav_bad_format for an unknown sample rate, k_wmav_fail if too many modes have codes of one length.
 341eae lattice_filter | Lattice filter with zeros and poles.
 341f4d noise_next_seed | The next seed of the noise.
 341f63 encoder_synthesize_frame | The encoder's own decoder: speech from the excitation of a frame, with the post filter if the caller wants the samples.
@@ -145,14 +145,14 @@
 34353e adaptive_code_along_lags | The old excitation along a pitch that changes from sample to sample.
 343573 encoder_filter_input | Runs the high-pass filter over the new input; the first time over the lookahead too.
 3435d2 encoder_collect_filters | Takes the filters of a superframe's frames from the analysis of the parts.
-343748 encoder_quantize_lsf | Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. WMAV_BAD_FORMAT for an unknown sample rate, WMAV_FAIL if the format wants tables that do not exist, else the result of lsf_quantize.
-3437f1 encoder_reset_last_lsf | Forgets the line spectral frequencies of the superframe before: the mean stands in for them. WMAV_BAD_FORMAT for an unknown sample rate, WMAV_FAIL if the format wants tables that do not exist.
+343748 encoder_quantize_lsf | Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for an unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
+3437f1 encoder_reset_last_lsf | Forgets the line spectral frequencies of the superframe before: the mean stands in for them. k_wmav_bad_format for an unknown sample rate, k_wmav_fail if the format wants tables that do not exist.
 34388b encoder_check_unvoiced | Makes a quiet voiced or transition frame unvoiced if the prediction leaves much of its energy. Only at 16000 Hz, and at 8000 Hz with 500 or 625 bytes a second.
 343aab encoder_analyse_parts | Filters, pitch and class of all parts of the new input.
 3440cd part_smooth_class | Corrects the class of a part by its neighbours.
 34434a part_smooth_pitch | Chooses the pitch of a part so that it runs evenly from its neighbours.
 344c54 encoder_blend_input_at_transitions | Runs the high-pass filter over the input where speech and music meet, with coefficients that change step by step, so that the filter comes in or goes out without a click.
-344ef5 encoder_classify_frames | Class, pitch and correlation of each frame from those of its parts. WMAV_UNEXPECTED unless a frame has one or two parts.
+344ef5 encoder_classify_frames | Class, pitch and correlation of each frame from those of its parts. k_wmav_unexpected unless a frame has one or two parts.
 3452b4 search_load_mode | Copies the values of a mode from the table to the search.
 3453b8 search_interpolate_pitch | The pitch at each sample of a frame, on a line from the last frame's pitch. After a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch stands everywhere.
 34547d search_note_last_pitch | Remembers the pitch and the class of the frame just coded.
@@ -164,25 +164,25 @@
 
 # decoder: frames
 34559a decoder_mode_bits | How many bits the excitation of a frame has in a mode; -1 if there is no such mode.
-345625 decoder_read_lsf | Reads the line spectral frequencies of a superframe or of one frame and keeps them in order. WMAV_NEED_DATA if bits are missing.
+345625 decoder_read_lsf | Reads the line spectral frequencies of a superframe or of one frame and keeps them in order. k_wmav_need_data if bits are missing.
 34592f decoder_read_mode | Reads the mode of a frame and takes its values from the table.
-3459f0 decoder_read_windows | Reads the epoch of a frame, from 6 bits or from 8 if it lies in the second half, and works out where the windows around the epochs lie. WMAV_FAIL for more than 11 windows, WMAV_NEED_DATA if bits are missing.
+3459f0 decoder_read_windows | Reads the epoch of a frame, from 6 bits or from 8 if it lies in the second half, and works out where the windows around the epochs lie. k_wmav_fail for more than 11 windows, k_wmav_need_data if bits are missing.
 345cce decoder_interpolate_pitch | The pitch at each sample of a frame, on a line from the last frame's pitch. After a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch stands everywhere.
-345e2c decoder_copy_speech | Hands out the decoded speech as 16-bit samples, as many as fit, behind what the buffer has already; `size` and `used` count bytes. What does not fit waits for the next call. WMAV_FAIL for a null pointer.
+345e2c decoder_copy_speech | Hands out the decoded speech as 16-bit samples, as many as fit, behind what the buffer has already; `size` and `used` count bytes. What does not fit waits for the next call. k_wmav_fail for a null pointer.
 345f20 decoder_end_frame | Keeps what the next frame needs of this one.
 345fb7 decoder_post_filter_frame | Runs the post filter over a frame, in steps that do not depend on its parts.
 346109 decoder_note_music_tail | Remembers where the last samples of the music stand, at most a superframe of them, for decoder_blend_music_into_speech.
 346150 decoder_blend_music_into_speech | Fades on a straight line from the end of the music to the speech that was just decoded.
 3461b2 decoder_prime_speech | Fills the filters from the music in front of the speech: what the prediction leaves of it becomes the old excitation. Nothing for an order that is not 2 to 16.
 3462a3 decoder_prime_post_filter | Runs the post filter over the music in front of the speech, 80 samples at a time, so that its state fits. Nothing for an order that is not 2 to 16.
-346417 decoder_blend_speech_into_music | Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of them through the post filter, whose share gets smaller. WMAV_FAIL if the music ends within one of these blocks, or for an order that is not 2 to 16.
+346417 decoder_blend_speech_into_music | Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of them through the post filter, whose share gets smaller. k_wmav_fail if the music ends within one of these blocks, or for an order that is not 2 to 16.
 346748 decoder_note_history | Keeps the last samples that were played in front of the output buffer, where the filters look for the past.
-3467f5 decoder_measure_frame | Steps over the mode and the bits of a frame without decoding it. WMAV_NEED_DATA if they are not all there, WMAV_FAIL for an unknown mode.
+3467f5 decoder_measure_frame | Steps over the mode and the bits of a frame without decoding it. k_wmav_need_data if they are not all there, k_wmav_fail for an unknown mode.
 34685d decoder_decode_frame | Decodes a frame: line spectral frequencies (unless the superframe has them for all its frames), mode and pitch; then for each part code vector, gains, old excitation, synthesis filter and post filter. Hands the error of a step on.
-3472ea decoder_measure_superframe | Finds without decoding where a superframe ends, where its padding begins, and how many samples it has. WMAV_NEED_DATA if it is not all there, WMAV_FAIL if it wants too many samples or has an unknown mode.
-34743d decoder_decode_superframe | Decodes the superframe that was collected; the speech stays in the output buffer. WMAV_FAIL if there is none or its bits make no sense, WMAV_NO_MEMORY if the speech before has not been taken yet.
-347598 decoder_collect_superframe | Takes bits from the packet until a superframe is complete and moves the position behind it. WMAV_NEED_DATA if the packet ends first (its bits are kept), WMAV_FAIL if they make no sense.
-34764d decoder_synthesize | Decodes the superframe that is ready, unless earlier speech is still waiting, and hands samples out; `size` and `written` count bytes. WMAV_FAIL for a null pointer or if the superframe makes no sense.
+3472ea decoder_measure_superframe | Finds without decoding where a superframe ends, where its padding begins, and how many samples it has. k_wmav_need_data if it is not all there, k_wmav_fail if it wants too many samples or has an unknown mode.
+34743d decoder_decode_superframe | Decodes the superframe that was collected; the speech stays in the output buffer. k_wmav_fail if there is none or its bits make no sense, k_wmav_no_memory if the speech before has not been taken yet.
+347598 decoder_collect_superframe | Takes bits from the packet until a superframe is complete and moves the position behind it. k_wmav_need_data if the packet ends first (its bits are kept), k_wmav_fail if they make no sense.
+34764d decoder_synthesize | Decodes the superframe that is ready, unless earlier speech is still waiting, and hands samples out; `size` and `written` count bytes. k_wmav_fail for a null pointer or if the superframe makes no sense.
 3476cb decoder_take_speech | Hands decoded speech out, at most `samples` samples; `written` counts bytes. The result of decoder_synthesize.
 
 # vectors and bits
@@ -194,8 +194,8 @@
 347821 bits_for_count | How many bits a number below the value needs, at most 32.
 347840 dot_product | The same as float_dot_product. (Defined in src/libcmt/row_product.cpp.)
 347855 bits_get | Reads a number of up to 32 bits at a bit position, the highest bit first.
-3478aa bits_get_tree_code | Follows a code tree to a leaf: a leaf has its top bit set, a node holds the width of the next step and the distance to its children. WMAV_NEED_DATA if the bits end first.
-347920 bits_get_numbers | Reads some numbers from low to high, each with as many bits as this range needs. WMAV_NEED_DATA, and nothing is read, if they are not all there.
+3478aa bits_get_tree_code | Follows a code tree to a leaf: a leaf has its top bit set, a node holds the width of the next step and the distance to its children. k_wmav_need_data if the bits end first.
+347920 bits_get_numbers | Reads some numbers from low to high, each with as many bits as this range needs. k_wmav_need_data, and nothing is read, if they are not all there.
 34b7dc absolute | The magnitude of a number.
 34b7e3 cosine | Cosine.
 34b7ea power | A number to a power.
@@ -217,20 +217,20 @@
 34c64a packet_clear | Empties a packet.
 34c65d packet_put_numbers | Appends numbers from low to high to a packet, each with as many bits as this range needs.
 34c6c3 packet_copy | Copies a packet.
-34c70c packet_join | A packet and behind it the bits of another one; returns the number of bits. What goes beyond WMAV_SUPERFRAME_BYTES is lost.
+34c70c packet_join | A packet and behind it the bits of another one; returns the number of bits. What goes beyond k_wmav_superframe_bytes is lost.
 
 # post filter
 34c802 spectrum_multiply | Product of two spectra: the first and the last value are real, 63 complex ones between them.
-34c850 filter_tilt | How much a filter leans to low frequencies: the correlation of neighbours, divided by the energy. WMAV_FAIL and 0 without energy.
+34c850 filter_tilt | How much a filter leans to low frequencies: the correlation of neighbours, divided by the energy. k_wmav_fail and 0 without energy.
 34c8cf response_finish | From a spectrum to its impulse response, cut off behind some samples, without its tilt if wanted, with the energy one; then back to a spectrum. Hands the result of a transform on.
-34c9dc formant_filter_response | The formant filter: spectrum of the prediction filter, its logarithm flattened, back with minimum phase. WMAV_FAIL if the spectrum is flat.
-34ccbf post_filter_block | The post filter over 16 to 80 samples (160 in mode 0): raises the pitch (mode 2) and the formants (all but mode 0), keeps the loudness and takes the lowest frequencies out. If it is not enabled it copies. WMAV_BAD_ARGUMENT for a count, mode or order out of range; if a step fails, nothing is written, but the result is WMAV_OK.
+34c9dc formant_filter_response | The formant filter: spectrum of the prediction filter, its logarithm flattened, back with minimum phase. k_wmav_fail if the spectrum is flat.
+34ccbf post_filter_block | The post filter over 16 to 80 samples (160 in mode 0): raises the pitch (mode 2) and the formants (all but mode 0), keeps the loudness and takes the lowest frequencies out. If it is not enabled it copies. k_wmav_bad_argument for a count, mode or order out of range; if a step fails, nothing is written, but the result is k_wmav_ok.
 
 # encoder: choice of the mode
 34d4e1 encoder_pick_mode | Which of the tried modes is taken. At 500 and 625 bytes a second the shortest one that sounds good enough, else the one that sounds best; at 1000 the first one if several were tried; the last one for all other formats.
 34d60e encoder_try_next_mode | Notes that a mode was tried, and whether another one shall be: not after the last one, and at 1000 bytes a second not if the first of two sounds good enough.
 34d66d encoder_list_modes | The modes to try for a voiced or transition frame, from its loudness, the bits it may take and jumps of the pitch. Only at 8000 Hz with 500 or 625 bytes a second.
-34dc2e search_code_frame | Codes the excitation of a frame in one mode: for each part the pitch part, the code vector and their gains. WMAV_FAIL for an unknown code book or a part whose length is no multiple of 4; else hands the error of a step on.
+34dc2e search_code_frame | Codes the excitation of a frame in one mode: for each part the pitch part, the code vector and their gains. k_wmav_fail for an unknown code book or a part whose length is no multiple of 4; else hands the error of a step on.
 
 # encoder: weighting
 34e7b7 weighting_zero_input | With `save` the weighting filter over an excitation, whose end stays in the histories; without it what the filter still gives from the past if nothing comes in. Returns 0.
@@ -249,18 +249,18 @@
 
 # encoder: spectrum
 34f788 chebyshev_value | Value of a polynomial, by Chebyshev's recurrence.
-34f7c2 lpc_to_lsf | From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; WMAV_UNEXPECTED for an order that is neither 10 nor 16.
+34f7c2 lpc_to_lsf | From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; k_wmav_unexpected for an order that is neither 10 nor 16.
 34fc71 lsf_weights | How much an error in each line spectral frequency would be heard: from the filter's gain there.
 34fdb6 vector_quantize_stages | Multi-stage vector quantiser that keeps the best eight paths from stage to stage. Gives the best one back, or with `all` all eight.
-350490 lsf_quantize | Quantises the line spectral frequencies of one frame or of three: the last one alone, the first two from it and the superframe before. WMAV_FAIL for other counts, orders and sample rates.
+350490 lsf_quantize | Quantises the line spectral frequencies of one frame or of three: the last one alone, the first two from it and the superframe before. k_wmav_fail for other counts, orders and sample rates.
 351178 autocorrelate_windowed | Autocorrelation of windowed samples, times the lag window.
 3512db levinson_durbin | From the autocorrelation to the prediction filter and the reflection coefficients. Returns the energy that the prediction leaves; an unstable filter is replaced by the one before, and the result is 0.
 
 # decoder: spectrum
-351514 lsf_read_10 | Reads the line spectral frequencies of one frame, order 10. WMAV_FAIL if the tables do not have the stages it is made for.
-35159d lsf_read_16 | Reads the line spectral frequencies of one frame, order 16, in three parts. WMAV_FAIL if the tables have too many stages.
-351762 lsf_read_pair_10 | Reads the line spectral frequencies of the first two frames of a superframe, order 10: a mixture of the last superframe's and of this one's last frame, and what that misses. WMAV_FAIL if the tables do not have the stages it is made for.
-3518d8 lsf_read_pair_16 | The same as lsf_read_pair_10 for order 16, in three parts. WMAV_FAIL if the tables have too many stages.
+351514 lsf_read_10 | Reads the line spectral frequencies of one frame, order 10. k_wmav_fail if the tables do not have the stages it is made for.
+35159d lsf_read_16 | Reads the line spectral frequencies of one frame, order 16, in three parts. k_wmav_fail if the tables have too many stages.
+351762 lsf_read_pair_10 | Reads the line spectral frequencies of the first two frames of a superframe, order 10: a mixture of the last superframe's and of this one's last frame, and what that misses. k_wmav_fail if the tables do not have the stages it is made for.
+3518d8 lsf_read_pair_16 | The same as lsf_read_pair_10 for order 16, in three parts. k_wmav_fail if the tables have too many stages.
 
 # decoder: code vectors
 351b77 window_add_pulse | Adds the pulse outside of the windows to the code vector of a half frame and repeats it at the pitch.
@@ -289,22 +289,22 @@
 359721 pulse_guess_signs | The sign of a pulse at each place, from the signal and from its correlation with the filter.
 3597a8 epoch_quantize | The entry of the table of epochs that comes nearest.
 3597fc adaptive_gain | The best gain of the pitch part, from 0 to 1.36.
-359873 pulse_code_search | Finds the 5, 7 or 10 pulses on five tracks that fit the target best and writes their code. WMAV_UNEXPECTED for a part that has not 80, 40 or 20 samples; else hands the error of a step on.
+359873 pulse_code_search | Finds the 5, 7 or 10 pulses on five tracks that fit the target best and writes their code. k_wmav_unexpected for a part that has not 80, 40 or 20 samples; else hands the error of a step on.
 359e04 window_search | Finds the four best sets of three or four pulses in the windows, each with the best gain of the pitch part.
 35a4a8 two_pulse_search | Finds the four best pairs of pulses for a half frame without a window.
-35a7d0 search_write_windows | Works out the windows of a frame from its epoch and writes the epoch's number. WMAV_FAIL for more than 11 windows.
+35a7d0 search_write_windows | Works out the windows of a frame from its epoch and writes the epoch's number. k_wmav_fail for more than 11 windows.
 35aad0 window_code_search | Finds and writes the code vector of a half frame in the mode with windows.
 35ad99 lag_to_code | The number of a pitch lag: quarters of a sample first, then halves, then whole ones.
 35ae04 adaptive_code_store | The old excitation at the lag that was found, as the decoder will make it.
 35afbc excitation_interpolate | The old excitation, moved by a fraction of a sample, for a whole range of lags.
 35b0af lag_search_range | Compares the lags of a range; returns 1 if one of them is better than the best so far.
 35b2c2 lag_search_candidates | The lags of a range that fit best, a given number of them. Only lag_search calls it, in a way that nobody asks for.
-35b4ec lag_search | Finds the lag near a first guess that fits the target best, in steps of a quarter, a half or a whole sample. WMAV_FAIL if the guess is out of range.
+35b4ec lag_search | Finds the lag near a first guess that fits the target best, in steps of a quarter, a half or a whole sample. k_wmav_fail if the guess is out of range.
 367d1a correlate_with_response | Correlation of the target with the impulse response, for every place of a pulse.
 367d6e track_search_two_pulses | Adds two pulses of one track, with both signs of the second, to each combination kept so far, and keeps the best ones.
 3693dc track_search_one_pulse | Adds one pulse of a track to each combination kept so far and keeps the best ones.
-369c90 pulse_to_code | The code of one or two pulses of a track: a sign and the places. The order of the places tells whether the signs are equal. WMAV_UNEXPECTED for other counts.
-369d4b tracks_search | Correlates the impulse response with the target and with itself and searches all tracks for the best pulses and their gain. WMAV_FAIL for a track with more than two pulses, or a count that is no multiple of 4.
+369c90 pulse_to_code | The code of one or two pulses of a track: a sign and the places. The order of the places tells whether the signs are equal. k_wmav_unexpected for other counts.
+369d4b tracks_search | Correlates the impulse response with the target and with itself and searches all tracks for the best pulses and their gain. k_wmav_fail for a track with more than two pulses, or a count that is no multiple of 4.
 
 # tables: formats
 418b18 speech_post_filters_8k | the post filter's settings; by bit rate

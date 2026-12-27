@@ -157,7 +157,7 @@ float chebyshev_value(float x, const float *polynomial, int order)
 	}
 }
 
-// From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; WMAV_UNEXPECTED for an
+// From a prediction filter to its line spectral frequencies. If not all are found, the ones before stand in; k_wmav_unexpected for an
 // order that is neither 10 nor 16.
 // @retail 0x34f7c2
 int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
@@ -171,7 +171,7 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	int i;
 
 	if (order != 10 && order != 16)
-		return WMAV_UNEXPECTED;
+		return k_wmav_unexpected;
 	steps = 200;
 	if (order == 16)
 		steps = 320;
@@ -399,8 +399,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	return 0;
 }
 
-// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. WMAV_BAD_FORMAT for
-// an unknown sample rate, WMAV_FAIL if the format wants tables that do not exist, else the result of lsf_quantize.
+// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for
+// an unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
 // @retail 0x343748
 HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 {
@@ -425,16 +425,16 @@ HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 		order = 16;
 		break;
 	default:
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	}
 	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	return lsf_quantize((short)encoder->samples_per_second, encoder->order, encoder->lsf_widths, encoder->lsf_indices, encoder->superframe_frames,
 		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
 }
 
-// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. WMAV_BAD_FORMAT for an unknown
-// sample rate, WMAV_FAIL if the format wants tables that do not exist.
+// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. k_wmav_bad_format for an unknown
+// sample rate, k_wmav_fail if the format wants tables that do not exist.
 // @retail 0x3437f1
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 {
@@ -464,10 +464,10 @@ HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 		row = 3;
 		break;
 	default:
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	}
 	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	memcpy(encoder->last_quantized_lsf, g_lsf_means[row], encoder->order * sizeof(float));
-	return WMAV_OK;
+	return k_wmav_ok;
 }

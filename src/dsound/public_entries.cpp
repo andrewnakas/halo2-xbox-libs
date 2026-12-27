@@ -18,7 +18,7 @@ extern "C"
 	long __stdcall CloseHandle(void *handle);
 }
 
-#define INVALID_HANDLE ((void *)-1)
+#define k_invalid_handle ((void *)-1)
 #define OPEN_EXISTING  3
 
 // Public entry: chooses the 3-D functions that know no height and need no center speaker.
@@ -51,13 +51,13 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 	dword size;
 	c_library_lock lock;
 	if (!g_sound_device)
-		result = DSERR_INVALIDCALL;
+		result = k_dserr_invalidcall;
 	if (SUCCEEDED(result))
 	{
-		if (flags & IMAGE_IN_SECTION)
+		if (flags & k_image_in_section)
 		{
 			handle = XGetSectionHandleA(name);
-			if (handle == INVALID_HANDLE)
+			if (handle == k_invalid_handle)
 				result = HRESULT_FROM_WIN32(GetLastError());
 			if (SUCCEEDED(result))
 			{
@@ -75,7 +75,7 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 		else
 		{
 			handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-			if (handle == INVALID_HANDLE)
+			if (handle == k_invalid_handle)
 				result = HRESULT_FROM_WIN32(GetLastError());
 			if (SUCCEEDED(result))
 			{
@@ -97,16 +97,16 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 	}
 	if (SUCCEEDED(result))
 		result = g_sound_device->load_effects_image(image, size, map, description);
-	if (flags & IMAGE_IN_SECTION)
+	if (flags & k_image_in_section)
 	{
-		if (handle && handle != INVALID_HANDLE)
+		if (handle && handle != k_invalid_handle)
 			XFreeSectionByHandle(handle);
 	}
 	else
 	{
 		if (image)
 			sound_free(image);
-		if (handle && handle != INVALID_HANDLE)
+		if (handle && handle != k_invalid_handle)
 			CloseHandle(handle);
 	}
 	return result;
@@ -140,7 +140,7 @@ HRESULT __stdcall sound_device_get_effect_data(s_device *device, dword effect, d
 	return static_cast<c_device *>(device)->get_effect_data(effect, offset, data, size);
 }
 
-// Public entry: changes `size` bytes of the state of an effect; with EFFECT_DEFERRED the change waits for a commit.
+// Public entry: changes `size` bytes of the state of an effect; with k_effect_deferred the change waits for a commit.
 // @retail 0x37b60d
 HRESULT __stdcall sound_device_set_effect_data(s_device *device, dword effect, dword offset, const void *data, dword size, dword flags)
 {
@@ -154,7 +154,7 @@ HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *device, dword mixbi
 	return static_cast<c_device *>(device)->set_mixbin_headroom(mixbin, headroom);
 }
 
-// Public entry: starts all voices that wait for each other (PAUSE_FOR_GROUP).
+// Public entry: starts all voices that wait for each other (_pause_for_group).
 // @retail 0x37b657
 HRESULT __stdcall sound_device_start_group(s_device *device)
 {
@@ -175,7 +175,7 @@ HRESULT __stdcall sound_device_create_stream(s_device *device, const s_stream_de
 	return static_cast<c_device *>(device)->create_stream(description, out, outer);
 }
 
-// Public entry: lets all 3-D and reverb values take effect that were set with DS3D_DEFERRED.
+// Public entry: lets all 3-D and reverb values take effect that were set with k_ds3d_deferred.
 // @retail 0x37d141
 HRESULT __stdcall sound_device_commit_deferred_settings(s_device *device)
 {
@@ -344,7 +344,7 @@ HRESULT __stdcall sound_buffer_get_levels(s_buffer *buffer, s_voice_levels *leve
 	return static_cast<c_buffer *>(buffer)->get_levels(levels);
 }
 
-// Public entry: sets where a buffer is. This function and the next six need a buffer with VOICE_3D.
+// Public entry: sets where a buffer is. This function and the next six need a buffer with k_voice_3d.
 // @retail 0x37c668
 HRESULT __stdcall sound_buffer_set_3d_position(s_buffer *buffer, float x, float y, float z, dword deferred)
 {

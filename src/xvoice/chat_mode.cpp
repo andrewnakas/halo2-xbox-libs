@@ -3,13 +3,13 @@
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-#define MAX_ENCODED_TALKERS 2        // local talkers whose voice is encoded in one frame
+#define k_max_encoded_talkers 2        // local talkers whose voice is encoded in one frame
 
 // Queues the current frame of a local talker for encoding. It counts as two units of time, a frame to be decoded as one.
 // @retail 0x3334ed
 void c_chat_mode::schedule_encoding(c_local_talker *talker)
 {
-	work[work_count].type = WORK_ENCODE;
+	work[work_count].type = _work_encode;
 	work[work_count].talker = talker;
 	work_count++;
 	work_time += 2;
@@ -19,7 +19,7 @@ void c_chat_mode::schedule_encoding(c_local_talker *talker)
 // @retail 0x333515
 void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 {
-	work[work_count].type = WORK_DECODE;
+	work[work_count].type = _work_decode;
 	work[work_count].talker = talker;
 	work_count++;
 	work_time++;
@@ -45,7 +45,7 @@ void c_chat_mode::release_talker(c_local_talker *talker)
 // @retail 0x33355f
 void c_chat_mode::schedule_local_talkers()
 {
-	DWORD budget = MAX_ENCODED_TALKERS;
+	DWORD budget = k_max_encoded_talkers;
 	DWORD next = 0;
 
 	for (DWORD i = 0; i < talker_count && budget; i++)
@@ -81,14 +81,14 @@ void c_chat_mode::schedule_remote_talkers()
 		}
 		else
 		{
-			memset(talker->samples, 0, STREAM_PACKET_SIZE);
+			memset(talker->samples, 0, k_stream_packet_size);
 			talker->talking = 0;
 		}
 	}
 	for (; i < remote_count; i++)
 	{
 		c_remote_talker *talker = remotes[i];
-		memset(talker->samples, 0, STREAM_PACKET_SIZE);
+		memset(talker->samples, 0, k_stream_packet_size);
 		talker->talking = 0;
 	}
 }
@@ -97,7 +97,7 @@ void c_chat_mode::schedule_remote_talkers()
 // @retail 0x33363e
 HRESULT c_chat_mode::check_enabled()
 {
-	return this == g_voice_engine->GetProcessingMode(MODE_CHAT) ? 0 : E_FAIL;
+	return this == g_voice_engine->GetProcessingMode(k_mode_chat) ? 0 : E_FAIL;
 }
 
 // The remote talker with this user id, null if there is none.
@@ -135,7 +135,7 @@ c_remote_talker *c_chat_mode::take_free_remote()
 	c_remote_talker *result = 0;
 	if (remote_count != max_remotes)
 		for (DWORD i = 0; i < max_remotes; i++)
-			if (remote_memory[i].index == NOT_USED)
+			if (remote_memory[i].index == k_not_used)
 			{
 				result = &remote_memory[i];
 				result->index = i;
@@ -241,28 +241,28 @@ HRESULT c_chat_mode::open_sound()
 {
 	HRESULT result = 0;
 	_DSMIXBINS mixbins = {0};
-	s_mixbin_volume pairs[PORT_COUNT + 1];
+	s_mixbin_volume pairs[k_port_count + 1];
 
 	sound_create_device(0, &device, 0);
 	if (device == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
-		mixbins.count = PORT_COUNT + 1;
+		mixbins.count = k_port_count + 1;
 		mixbins.pairs = pairs;
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 		{
 			_DSEFFECTMAP *map = g_voice_engine->GetEffectMap(i);
 			if (map == 0)
 				return E_FAIL;
 			s_effect_state *state = map->state;
 			pairs[i].mixbin = MIXBIN_AT(state->output_offset);
-			pairs[i].volume = VOLUME_SILENT;
+			pairs[i].volume = k_volume_silent;
 			sound_device_set_mixbin_headroom(device, pairs[i].mixbin, 0);
 			state->field_1c = 3;
 		}
-		pairs[SPEAKERS].mixbin = MIXBIN_FRONT_CENTER;
-		pairs[SPEAKERS].volume = VOLUME_SILENT;
+		pairs[k_speakers].mixbin = _mixbin_front_center;
+		pairs[k_speakers].volume = k_volume_silent;
 		for (DWORD i = 0; i < max_remotes && SUCCEEDED(result); i++)
 			result = remote_memory[i].prepare_chat(&mixbins);
 	}
@@ -275,7 +275,7 @@ void c_chat_mode::shut_down()
 {
 	KeCancelTimer(&timer);
 	c_mode::shut_down();
-	voice_engine_free(remotes, TAG_REMOTE_LIST);
+	voice_engine_free(remotes, k_tag_remote_list);
 	remotes = 0;
 	if (remote_memory)
 	{
@@ -310,7 +310,7 @@ HRESULT c_chat_mode::detect_voices()
 void c_chat_mode::move_samples()
 {
 	for (DWORD i = 0; i < remote_count; i++)
-		memcpy(remotes[i]->samples + STREAM_PACKET_SIZE, remotes[i]->samples, STREAM_PACKET_SIZE);
+		memcpy(remotes[i]->samples + k_stream_packet_size, remotes[i]->samples, k_stream_packet_size);
 }
 
 // Takes the next packet from the queues of all remote talkers, as soon as one of them has waited long enough. E_FAIL if there
@@ -348,10 +348,10 @@ HRESULT c_chat_mode::submit_packets(_XUID xuid, void *data, DWORD size)
 // @retail 0x333aa6
 HRESULT c_chat_mode::set_headphone_gain(DWORD port, float gain)
 {
-	LONG value = (LONG)(gain * EFFECT_ONE);
+	LONG value = (LONG)(gain * k_effect_one);
 	s_device *device = this->device;
 	DWORD first = g_voice_engine->params.first_effect;
-	return sound_device_set_effect_data(device, first + port, EFFECT_GAIN, &value, sizeof(value), 0);
+	return sound_device_set_effect_data(device, first + port, k_effect_gain, &value, sizeof(value), 0);
 }
 
 // True while the voice of the remote talker is played; false also if he is not registered.
@@ -407,7 +407,7 @@ void c_chat_mode::run_work(BOOL all)
 		{
 			count = 2;
 			for (DWORD i = 1; i <= 2; i++)
-				if (work[work_count - i].type == WORK_ENCODE)
+				if (work[work_count - i].type == _work_encode)
 				{
 					count = 1;
 					break;
@@ -419,10 +419,10 @@ void c_chat_mode::run_work(BOOL all)
 			work_count--;
 			switch (work[work_count].type)
 			{
-			case WORK_ENCODE:
+			case _work_encode:
 				((c_local_talker *)work[work_count].talker)->encode_packet();
 				break;
-			case WORK_DECODE:
+			case _work_decode:
 				((c_remote_talker *)work[work_count].talker)->decode_packet();
 				break;
 			}
@@ -431,7 +431,7 @@ void c_chat_mode::run_work(BOOL all)
 		if (work_count)
 		{
 			LARGE_INTEGER time;
-			time.QuadPart = -MILLISECOND;
+			time.QuadPart = -k_millisecond;
 			KeSetTimer(&timer, time, &dpc);
 		}
 		KfLowerIrql(irql);
@@ -536,7 +536,7 @@ void c_chat_mode::process_frame()
 		schedule_remote_talkers();
 	work_time = work_time % 2 == 0 ? work_time / 2 : work_time / 2 + 1;
 	LARGE_INTEGER time;
-	time.QuadPart = -(LONGLONG)((19 - work_time) * MILLISECOND);
+	time.QuadPart = -(LONGLONG)((19 - work_time) * k_millisecond);
 	KeSetTimer(&timer, time, &dpc);
 }
 
@@ -551,7 +551,7 @@ void c_chat_mode::do_work()
 	for (i = 0; i < talker_count; i++)
 		talkers[i]->send_packets(g_voice_engine->title);
 	for (i = 0; i < talker_count; i++)
-		set_headphone_gain(talkers[i]->port, 0.125f - talkers[i]->voice_time * ((0.125f - 0.03125f) / (float)MAX_VOICE_TIME));
+		set_headphone_gain(talkers[i]->port, 0.125f - talkers[i]->voice_time * ((0.125f - 0.03125f) / (float)k_max_voice_time));
 }
 
 // Removes a remote talker and ends his stream; his outputs become silent. E_FAIL if he is not registered.
@@ -566,7 +566,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 	{
 		talker = remotes[index];
 		unschedule_decoding(talker);
-		sound_stream_flush_at(talker->stream, 0, FLUSH_LATER);
+		sound_stream_flush_at(talker->stream, 0, k_flush_later);
 		talker->reset();
 		for (; index < remote_count - 1; index++)
 			remotes[index] = remotes[index + 1];
@@ -577,13 +577,13 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 	if (talker)
 	{
 		_DSMIXBINS mixbins = {0};
-		s_mixbin_volume pairs[PORT_COUNT];
-		mixbins.count = PORT_COUNT;
+		s_mixbin_volume pairs[k_port_count];
+		mixbins.count = k_port_count;
 		mixbins.pairs = pairs;
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 		{
 			pairs[i].mixbin = MIXBIN_AT(g_voice_engine->GetEffectMap(i)->state->output_offset);
-			pairs[i].volume = VOLUME_SILENT;
+			pairs[i].volume = k_volume_silent;
 		}
 		sound_stream_set_mixbins(talker->stream, &mixbins);
 		return 0;
@@ -616,8 +616,8 @@ HRESULT c_chat_mode::open()
 		work_time = 0;
 		max_remotes = g_voice_engine->params.max_remote_talkers;
 		max_streams = max_remotes;
-		if (max_streams > USUAL_STREAMS)
-			max_streams = USUAL_STREAMS;
+		if (max_streams > k_usual_streams)
+			max_streams = k_usual_streams;
 		if (max_remotes == 0)
 			result = E_FAIL;
 		else
@@ -627,7 +627,7 @@ HRESULT c_chat_mode::open()
 				result = E_OUTOFMEMORY;
 			else
 			{
-				remotes = (c_remote_talker **)voice_engine_allocate(max_remotes * sizeof(c_remote_talker *), TAG_REMOTE_LIST);
+				remotes = (c_remote_talker **)voice_engine_allocate(max_remotes * sizeof(c_remote_talker *), k_tag_remote_list);
 				if (remotes == 0)
 					result = E_OUTOFMEMORY;
 				else

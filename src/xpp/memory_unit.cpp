@@ -12,12 +12,12 @@ extern byte g_memory_unit_type[];        // the public type of the memory units
 
 extern "C" void __stdcall memory_unit_timed_out(KDPC *, void *, void *, void *);
 
-#define MEMORY_UNIT_DEVICE_TYPE 0x3a
-#define DEVICE_NAME "\\Device\\MU_"     // and one digit
-#define DEVICE_NAME_LENGTH 12
+#define k_memory_unit_device_type 0x3a
+#define k_device_name "\\Device\\MU_"     // and one digit
+#define k_device_name_length 12
 
 // Driver start of the memory units: makes one device object for each unit that may be mounted at the same time, one more than the title
-// asked for, at most MEMORY_UNIT_SLOT_COUNT. If one cannot be made, it goes on with those that it has.
+// asked for, at most k_memory_unit_slot_count. If one cannot be made, it goes on with those that it has.
 // @retail 0x408940
 void __stdcall memory_unit_start(c_needs *needs)
 {
@@ -27,21 +27,21 @@ void __stdcall memory_unit_start(c_needs *needs)
 
 	memset(&g_unit_globals, 0, sizeof(g_unit_globals));
 	InitializeListHead(&g_unit_globals.waiting);
-	g_unit_globals.slots = (s_unit_slot *)usb_allocate_at_start(MEMORY_UNIT_SLOT_COUNT * sizeof(s_unit_slot), '__UM');
-	memset(g_unit_globals.slots, 0, MEMORY_UNIT_SLOT_COUNT * sizeof(s_unit_slot));
-	if (needs->no_preallocation() || (count = needs->preallocated_count(g_memory_unit_type) + 1) > MEMORY_UNIT_SLOT_COUNT)
-		count = MEMORY_UNIT_SLOT_COUNT;
-	RtlInitAnsiString(&name, DEVICE_NAME "0");
+	g_unit_globals.slots = (s_unit_slot *)usb_allocate_at_start(k_memory_unit_slot_count * sizeof(s_unit_slot), '__UM');
+	memset(g_unit_globals.slots, 0, k_memory_unit_slot_count * sizeof(s_unit_slot));
+	if (needs->no_preallocation() || (count = needs->preallocated_count(g_memory_unit_type) + 1) > k_memory_unit_slot_count)
+		count = k_memory_unit_slot_count;
+	RtlInitAnsiString(&name, k_device_name "0");
 	for (dword i = 0; i < count; i++)
 	{
-		name.Buffer[DEVICE_NAME_LENGTH - 1] = (char)(i > 9 ? i + 'A' : i + '0');
-		if (IoCreateDevice(&g_memory_unit_driver, sizeof(s_unit), &name, MEMORY_UNIT_DEVICE_TYPE, 0, &device) < 0)
+		name.Buffer[k_device_name_length - 1] = (char)(i > 9 ? i + 'A' : i + '0');
+		if (IoCreateDevice(&g_memory_unit_driver, sizeof(s_unit), &name, k_memory_unit_device_type, 0, &device) < 0)
 			break;
 		s_unit *unit = (s_unit *)device->DeviceExtension;
 		memset(unit, 0, sizeof(*unit));
 		unit->device = device;
 		unit->index = i;
-		unit->flags = UNIT_FREE;
+		unit->flags = k_unit_free;
 		device->StackSize = 1;
 		// flags of the kernel for which xboxkrnl.h has no names
 		device->Flags |= 4;
@@ -68,14 +68,14 @@ s_unit *__stdcall memory_unit_take()
 	return unit;
 }
 
-#define UNIT_KEPT 0x10                  // the first bytes of s_unit, which stay: device object, index, slot and flags
+#define k_unit_kept 0x10                  // the first bytes of s_unit, which stay: device object, index, slot and flags
 
 // Clears a unit and puts it into the free list.
 // @retail 0x409c2d
 void __stdcall memory_unit_free(s_unit *unit)
 {
-	memset(&unit->irp, 0, sizeof(s_unit) - UNIT_KEPT);
-	unit->flags = UNIT_FREE;
+	memset(&unit->irp, 0, sizeof(s_unit) - k_unit_kept);
+	unit->flags = k_unit_free;
 	unit->next = g_unit_globals.free;
 	g_unit_globals.free = unit;
 }
@@ -87,28 +87,28 @@ void __stdcall memory_unit_attach(c_node *node)
 {
 	dword port = node->get_slot();
 	dword which = 0;
-	if (port >= SLOT_SECOND_SOCKET)
+	if (port >= k_slot_second_socket)
 	{
-		port -= SLOT_SECOND_SOCKET;
+		port -= k_slot_second_socket;
 		which = 1;
 	}
 	s_unit_slot *slot = &g_unit_globals.slots[port * 2 + which];
-	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint(ENDPOINT_BULK, 1, 0);
+	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint(k_endpoint_bulk, 1, 0);
 	if (descriptor != 0)
 	{
 		slot->in_number = descriptor->address;
-		if (descriptor->packet_size != MEMORY_UNIT_PACKET)
+		if (descriptor->packet_size != k_memory_unit_packet)
 		{
-			node->attach_done(USB_NOT_SUPPORTED);
+			node->attach_done(k_usb_not_supported);
 			return;
 		}
-		descriptor = (s_endpoint_descriptor *)node->find_endpoint(ENDPOINT_BULK, 0, 0);
+		descriptor = (s_endpoint_descriptor *)node->find_endpoint(k_endpoint_bulk, 0, 0);
 		if (descriptor != 0)
 		{
 			slot->out_number = descriptor->address;
-			if (descriptor->packet_size != MEMORY_UNIT_PACKET)
+			if (descriptor->packet_size != k_memory_unit_packet)
 			{
-				node->attach_done(USB_NOT_SUPPORTED);
+				node->attach_done(k_usb_not_supported);
 				return;
 			}
 			node->set_extension(slot);
@@ -119,7 +119,7 @@ void __stdcall memory_unit_attach(c_node *node)
 			return;
 		}
 	}
-	node->attach_done(USB_NOT_SUPPORTED);
+	node->attach_done(k_usb_not_supported);
 }
 
 // The device object of the unit that is mounted at a port and slot. There must be one: that is not checked.
@@ -136,40 +136,40 @@ void __stdcall memory_unit_close_next_endpoint(s_request *, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	s_unit_slot *slot = unit->slot;
-	if (unit->flags & UNIT_OUT_OPEN)
+	if (unit->flags & k_unit_out_open)
 	{
 		void *endpoint = unit->out_endpoint;
 		unit->out_endpoint = 0;
 		SET_CLOSE(&unit->close_request, endpoint, memory_unit_close_next_endpoint, unit);
-		unit->flags &= ~UNIT_OUT_OPEN;
+		unit->flags &= ~k_unit_out_open;
 	}
-	else if (unit->flags & UNIT_IN_OPEN)
+	else if (unit->flags & k_unit_in_open)
 	{
 		void *endpoint = unit->in_endpoint;
 		unit->in_endpoint = 0;
 		SET_CLOSE(&unit->close_request, endpoint, memory_unit_close_next_endpoint, unit);
-		unit->flags &= ~UNIT_IN_OPEN;
+		unit->flags &= ~k_unit_in_open;
 	}
-	else if (unit->flags & UNIT_CONTROL_OPEN)
+	else if (unit->flags & k_unit_control_open)
 	{
 		SET_CLOSE_CONTROL(&unit->close_request, memory_unit_close_next_endpoint, unit);
-		unit->flags &= ~UNIT_CONTROL_OPEN;
+		unit->flags &= ~k_unit_control_open;
 	}
 	else
 	{
-		unit->flags &= ~UNIT_CLOSING;
+		unit->flags &= ~k_unit_closing;
 		unit->slot = 0;
-		if (unit->flags & UNIT_UNMOUNTING)
+		if (unit->flags & k_unit_unmounting)
 		{
 			slot->unit = 0;
 			KeSetEvent(&unit->closed, 0, 0);
-			unit->flags &= ~UNIT_UNMOUNTING;
+			unit->flags &= ~k_unit_unmounting;
 		}
-		if (unit->flags & UNIT_REMOVED)
+		if (unit->flags & k_unit_removed)
 		{
 			slot->node->detach_done();
 			slot->node = 0;
-			unit->flags = unit->flags & ~UNIT_REMOVED | UNIT_FREE;
+			unit->flags = unit->flags & ~k_unit_removed | k_unit_free;
 		}
 		return;
 	}
@@ -180,9 +180,9 @@ void __stdcall memory_unit_close_next_endpoint(s_request *, void *context)
 // @retail 0x409dda
 void __fastcall memory_unit_begin_close(s_unit *unit)
 {
-	if (!(unit->flags & UNIT_CLOSING))
+	if (!(unit->flags & k_unit_closing))
 	{
-		unit->flags |= UNIT_CLOSING;
+		unit->flags |= k_unit_closing;
 		memory_unit_close_next_endpoint(0, unit);
 	}
 }
@@ -195,9 +195,9 @@ void __stdcall memory_unit_detach(c_node *node)
 {
 	s_unit_slot *slot = (s_unit_slot *)node->get_extension();
 	s_unit *unit = slot->unit;
-	if (unit != 0 && !(unit->flags & UNIT_FREE))
+	if (unit != 0 && !(unit->flags & k_unit_free))
 	{
-		unit->flags |= UNIT_REMOVED;
+		unit->flags |= k_unit_removed;
 		memory_unit_begin_close(unit);
 	}
 	else
@@ -217,7 +217,7 @@ void __stdcall memory_unit_unmount(dword port, dword which)
 	s_unit *unit = slot->unit;
 	if (unit->slot != 0)
 	{
-		unit->flags |= UNIT_UNMOUNTING;
+		unit->flags |= k_unit_unmounting;
 		memory_unit_begin_close(unit);
 		KfLowerIrql(irql);
 		KeWaitForSingleObject(&unit->closed, Executive, KernelMode, 0, 0);
@@ -262,18 +262,18 @@ long __stdcall memory_unit_mount(dword port, dword which, STRING *name)
 	long status = slot->node->send_request(&unit->request);
 	if (status >= 0)
 	{
-		unit->flags |= UNIT_CONTROL_OPEN;
-		SET_OPEN(&unit->request, slot->in_number, ENDPOINT_BULK, 0, MEMORY_UNIT_PACKET);
+		unit->flags |= k_unit_control_open;
+		SET_OPEN(&unit->request, slot->in_number, k_endpoint_bulk, 0, k_memory_unit_packet);
 		status = slot->node->send_request(&unit->request);
 		if (status >= 0)
 		{
-			unit->flags |= UNIT_IN_OPEN;
+			unit->flags |= k_unit_in_open;
 			unit->in_endpoint = unit->request.endpoint;
-			SET_OPEN(&unit->request, slot->out_number, ENDPOINT_BULK, 0, MEMORY_UNIT_PACKET);
+			SET_OPEN(&unit->request, slot->out_number, k_endpoint_bulk, 0, k_memory_unit_packet);
 			status = slot->node->send_request(&unit->request);
 			if (status >= 0)
 			{
-				unit->flags |= UNIT_OUT_OPEN;
+				unit->flags |= k_unit_out_open;
 				unit->out_endpoint = unit->request.endpoint;
 			}
 		}
@@ -285,8 +285,8 @@ long __stdcall memory_unit_mount(dword port, dword which, STRING *name)
 		memory_unit_unmount(port, which);
 	else
 	{
-		name->Length = DEVICE_NAME_LENGTH;
-		sprintf(name->Buffer, DEVICE_NAME "%x", unit->index);
+		name->Length = k_device_name_length;
+		sprintf(name->Buffer, k_device_name "%x", unit->index);
 	}
 	return result;
 }

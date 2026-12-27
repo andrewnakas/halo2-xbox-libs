@@ -4,29 +4,30 @@
 // Only for the compiler online_stats_column_size stands in another file (stats_results.cpp): its body must not be seen here.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 // kinds of changes with a form of their own. Two kinds share a form; what differs between them the server decides.
-#define CHANGE_USER        0x8001
-#define CHANGE_TEAM        0x8002
-#define CHANGE_USER_2      0x8003
-#define CHANGE_TEAM_2      0x8004
-#define CHANGE_USER_PAIR   0x8005
-#define CHANGE_TEAM_PAIR   0x8006
-#define CHANGE_USER_TEST   0x8007
-#define CHANGE_TEAM_TEST   0x8008
+#define k_change_user        0x8001
+#define k_change_team        0x8002
+#define k_change_user_2      0x8003
+#define k_change_team_2      0x8004
+#define k_change_user_pair   0x8005
+#define k_change_team_pair   0x8006
+#define k_change_user_test   0x8007
+#define k_change_team_test   0x8008
 
 #define IS_GROUP(x) is_group(*(qword *)&(x))
 
 // bytes that a value takes in the stream, with its tag
-#define SIZE_BYTE 2
-#define SIZE_WORD 3
-#define SIZE_DWORD 5
-#define SIZE_USER 9
-#define SIZE_DOUBLE 9
-#define SIZE_TEAM (4 * SIZE_USER)
+#define k_size_byte 2
+#define k_size_word 3
+#define k_size_dword 5
+#define k_size_user 9
+#define k_size_double 9
+#define k_size_team (4 * k_size_user)
 
 // the tag in front of a value in the stream of changes; the types of s_stats_value have the same numbers
-enum { VALUE_EMPTY, VALUE_BYTE, VALUE_WORD, VALUE_DWORD, VALUE_QWORD, VALUE_DOUBLE, VALUE_TEXT, VALUE_USER };
+enum e_value { _value_empty, _value_byte, _value_word, _value_dword, _value_qword, _value_double, _value_text, _value_user };
 
 #pragma pack(push, 4)
 struct s_stats_value              // 0x18 bytes: a parameter of a transaction
@@ -43,6 +44,7 @@ struct s_stats_value              // 0x18 bytes: a parameter of a transaction
 	};
 	dword unknown_10[2];
 };
+CHECK_SIZE(s_stats_value, 0x18);
 
 struct s_stats_change             // 0x88 bytes: one step of a transaction. The kinds say no more than their contents do.
 {
@@ -55,7 +57,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword count;          // 0x8
 			s_stats_value *values; // 0xc
 		} list;
-		struct                    // CHANGE_USER, CHANGE_USER_2: columns of a player
+		struct                    // k_change_user, k_change_user_2: columns of a player
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
@@ -63,7 +65,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword count;          // 0x1c
 			s_stats_column *columns; // 0x20
 		} user;
-		struct                    // CHANGE_TEAM, CHANGE_TEAM_2: columns of a team
+		struct                    // k_change_team, k_change_team_2: columns of a team
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
@@ -71,7 +73,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword count;          // 0x40
 			s_stats_column *columns; // 0x44
 		} team;
-		struct                    // CHANGE_USER_PAIR: two players and three numbers, perhaps the result of a match
+		struct                    // k_change_user_pair: two players and three numbers, perhaps the result of a match
 		{
 			xuid_t first;         // 0x8
 			xuid_t second;        // 0x14
@@ -79,7 +81,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword field_24;       // 0x24: goes out as a word
 			double values[3];     // 0x28
 		} pair;
-		struct                    // CHANGE_TEAM_PAIR: the same for two teams
+		struct                    // k_change_team_pair: the same for two teams
 		{
 			xuid_t first[4];      // 0x8
 			xuid_t second[4];     // 0x38
@@ -87,7 +89,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword field_6c;       // 0x6c: goes out as a word
 			double values[3];     // 0x70
 		} teams;
-		struct                    // CHANGE_USER_TEST: a column of a player, presumably a condition for other steps
+		struct                    // k_change_user_test: a column of a player, presumably a condition for other steps
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
@@ -95,7 +97,7 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 			dword unknown_1c;
 			s_stats_column column; // 0x20
 		} user_test;
-		struct                    // CHANGE_TEAM_TEST: the same for a team
+		struct                    // k_change_team_test: the same for a team
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
@@ -104,13 +106,16 @@ struct s_stats_change             // 0x88 bytes: one step of a transaction. The 
 		} team_test;
 	};
 };
+CHECK_SIZE(s_stats_change, 0x88);
 
 // one change in the message: this head, then the values with their tags
 struct s_stats_change_head { word kind; word count; }; // count: values that follow
+CHECK_SIZE(s_stats_change_head, 0x4);
 #pragma pack(pop)
 
 #pragma pack(push, 1)
 struct s_stats_changes { dword title_id; word count; byte data[1]; };   // the message; count: of the changes
+CHECK_SIZE(s_stats_changes, 0x7);
 #pragma pack(pop)
 
 void __stdcall online_stats_put_value(byte **cursor, byte type, const void *data, dword size);
@@ -123,7 +128,7 @@ __forceinline bool is_group(qword id)
 
 __forceinline void put_word(byte **cursor, word value)
 {
-	online_stats_put_value(cursor, VALUE_WORD, &value, 2);
+	online_stats_put_value(cursor, _value_word, &value, 2);
 }
 
 // Writes one value with its tag, `size` bytes, and moves the cursor behind it.
@@ -146,24 +151,24 @@ void __stdcall online_stats_put_value(byte **cursor, byte type, const void *data
 // @retail 0x3ba75c
 void __stdcall online_stats_put_column(byte **cursor, const s_stats_column *column, dword)
 {
-	online_stats_put_value(cursor, VALUE_WORD, &column->id, 2);
+	online_stats_put_value(cursor, _value_word, &column->id, 2);
 	switch (column->type)
 	{
-	case COLUMN_EMPTY:
+	case _column_empty:
 		{
 			byte *to = *cursor;
-			*to++ = VALUE_EMPTY;
+			*to++ = _value_empty;
 			*cursor = to;
 		}
 		break;
-	case COLUMN_DWORD:
-		online_stats_put_value(cursor, VALUE_DWORD, &column->value, 4);
+	case _column_dword:
+		online_stats_put_value(cursor, _value_dword, &column->value, 4);
 		break;
-	case COLUMN_QWORD:
-		online_stats_put_value(cursor, VALUE_QWORD, &column->value, 8);
+	case _column_qword:
+		online_stats_put_value(cursor, _value_qword, &column->value, 8);
 		break;
-	case COLUMN_DOUBLE:
-		online_stats_put_value(cursor, VALUE_DOUBLE, &column->value, 8);
+	case _column_double:
+		online_stats_put_value(cursor, _value_double, &column->value, 8);
 		break;
 	}
 }
@@ -203,46 +208,46 @@ dword c_client::stats_columns_size(dword count, const s_stats_column *columns, c
 }
 
 // Adds the size of one change in the stream to *size, in bytes. Also sets *group if one of its ids has the top byte 0xfe; of a team only the
-// first member is looked at, of a pair only the first of the two. The only error is ONLINE_NOT_STARTED.
+// first member is looked at, of a pair only the first of the two. The only error is k_online_not_started.
 // @retail 0x3bab61
 HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_change *changes, dword index, dword *size, dword *group)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	*size += sizeof(s_stats_change_head);
 	switch (changes[index].kind)
 	{
-	case CHANGE_USER:
-	case CHANGE_USER_2:
+	case k_change_user:
+	case k_change_user_2:
 		if (IS_GROUP(changes[index].user.user))
 			*group = 1;
-		*size += stats_columns_size(changes[index].user.count, changes[index].user.columns, &changes[index]) + SIZE_USER + SIZE_DWORD + SIZE_WORD;
+		*size += stats_columns_size(changes[index].user.count, changes[index].user.columns, &changes[index]) + k_size_user + k_size_dword + k_size_word;
 		break;
-	case CHANGE_TEAM:
-	case CHANGE_TEAM_2:
+	case k_change_team:
+	case k_change_team_2:
 		if (IS_GROUP(changes[index].team.users[0]))
 			*group = 1;
-		*size += stats_columns_size(changes[index].team.count, changes[index].team.columns, &changes[index]) + SIZE_TEAM + SIZE_DWORD + SIZE_WORD;
+		*size += stats_columns_size(changes[index].team.count, changes[index].team.columns, &changes[index]) + k_size_team + k_size_dword + k_size_word;
 		break;
-	case CHANGE_USER_PAIR:
+	case k_change_user_pair:
 		if (IS_GROUP(changes[index].pair.first))
 			*group = 1;
-		*size += 2 * SIZE_USER + SIZE_DWORD + SIZE_WORD + 3 * SIZE_DOUBLE;
+		*size += 2 * k_size_user + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
-	case CHANGE_TEAM_PAIR:
+	case k_change_team_pair:
 		if (IS_GROUP(changes[index].teams.first[0]))
 			*group = 1;
-		*size += 2 * SIZE_TEAM + SIZE_DWORD + SIZE_WORD + 3 * SIZE_DOUBLE;
+		*size += 2 * k_size_team + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
-	case CHANGE_USER_TEST:
+	case k_change_user_test:
 		if (IS_GROUP(changes[index].user_test.user))
 			*group = 1;
-		*size += online_stats_column_size(&changes[index].user_test.column) + SIZE_USER + SIZE_DWORD + SIZE_BYTE;
+		*size += online_stats_column_size(&changes[index].user_test.column) + k_size_user + k_size_dword + k_size_byte;
 		break;
-	case CHANGE_TEAM_TEST:
+	case k_change_team_test:
 		if (IS_GROUP(changes[index].team_test.users[0]))
 			*group = 1;
-		*size += online_stats_column_size(&changes[index].team_test.column) + SIZE_TEAM + SIZE_DWORD + SIZE_BYTE;
+		*size += online_stats_column_size(&changes[index].team_test.column) + k_size_team + k_size_dword + k_size_byte;
 		break;
 	default:
 		for (dword i = 0; i < changes[index].list.count; i++)
@@ -250,29 +255,29 @@ HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_chang
 			*size += 1;                       // the tag
 			switch (changes[index].list.values[i].type)
 			{
-			case VALUE_BYTE:
+			case _value_byte:
 				*size += 1;
 				break;
-			case VALUE_WORD:
+			case _value_word:
 				*size += 2;
 				break;
-			case VALUE_DWORD:
+			case _value_dword:
 				*size += 4;
 				break;
-			case VALUE_QWORD:
+			case _value_qword:
 				*size += 8;
 				break;
-			case VALUE_DOUBLE:
+			case _value_double:
 				*size += 8;
 				break;
-			case VALUE_TEXT:
+			case _value_text:
 				{
 					int length = wcslen(changes[index].list.values[i].text);
 					length = WideCharToMultiByte(CP_UTF8, 0, changes[index].list.values[i].text, length, 0, 0, 0, 0);
 					*size += length + sizeof(word);
 				}
 				break;
-			case VALUE_USER:
+			case _value_user:
 				{
 					*size += 8;
 					qword id = changes[index].list.values[i].value64;
@@ -319,74 +324,74 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 		cursor += sizeof(*head);
 		switch (change->kind)
 		{
-		case CHANGE_USER:
-		case CHANGE_USER_2:
+		case k_change_user:
+		case k_change_user_2:
 			{
 				head->count = (word)change->user.count * 2 + 3;       // of a column its number and its value count
-				online_stats_put_value(&cursor, VALUE_USER, &change->user.user, 8);
-				online_stats_put_value(&cursor, VALUE_DWORD, &change->user.board, 4);
+				online_stats_put_value(&cursor, _value_user, &change->user.user, 8);
+				online_stats_put_value(&cursor, _value_dword, &change->user.board, 4);
 				put_word(&cursor, (word)change->user.field_18);
 				for (dword j = 0; j < change->user.count; j++)
 					online_stats_put_column(&cursor, &change->user.columns[j], (byte *)out - cursor + size);
 			}
 			break;
-		case CHANGE_TEAM:
-		case CHANGE_TEAM_2:
+		case k_change_team:
+		case k_change_team_2:
 			{
 				head->count = ((word)change->team.count + 3) * 2;
 				stats_sort_users(change->team.users, ids);
 				for (long k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, VALUE_USER, &ids[k], 8);
-				online_stats_put_value(&cursor, VALUE_DWORD, &change->team.board, 4);
+					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				online_stats_put_value(&cursor, _value_dword, &change->team.board, 4);
 				put_word(&cursor, (word)change->team.field_3c);
 				for (dword j = 0; j < change->team.count; j++)
 					online_stats_put_column(&cursor, &change->team.columns[j], (byte *)out - cursor + size);
 			}
 			break;
-		case CHANGE_USER_PAIR:
+		case k_change_user_pair:
 			{
 				head->count = 7;
-				online_stats_put_value(&cursor, VALUE_USER, &change->pair.first, 8);
-				online_stats_put_value(&cursor, VALUE_USER, &change->pair.second, 8);
-				online_stats_put_value(&cursor, VALUE_DWORD, &change->pair.board, 4);
+				online_stats_put_value(&cursor, _value_user, &change->pair.first, 8);
+				online_stats_put_value(&cursor, _value_user, &change->pair.second, 8);
+				online_stats_put_value(&cursor, _value_dword, &change->pair.board, 4);
 				put_word(&cursor, (word)change->pair.field_24);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->pair.values[0], 8);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->pair.values[1], 8);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->pair.values[2], 8);
+				online_stats_put_value(&cursor, _value_double, &change->pair.values[0], 8);
+				online_stats_put_value(&cursor, _value_double, &change->pair.values[1], 8);
+				online_stats_put_value(&cursor, _value_double, &change->pair.values[2], 8);
 			}
 			break;
-		case CHANGE_TEAM_PAIR:
+		case k_change_team_pair:
 			{
 				long k;
 				head->count = 13;
 				stats_sort_users(change->teams.first, ids);
 				for (k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, VALUE_USER, &ids[k], 8);
+					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
 				stats_sort_users(change->teams.second, ids);
 				for (k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, VALUE_USER, &ids[k], 8);
-				online_stats_put_value(&cursor, VALUE_DWORD, &change->teams.board, 4);
+					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				online_stats_put_value(&cursor, _value_dword, &change->teams.board, 4);
 				put_word(&cursor, (word)change->teams.field_6c);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->teams.values[0], 8);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->teams.values[1], 8);
-				online_stats_put_value(&cursor, VALUE_DOUBLE, &change->teams.values[2], 8);
+				online_stats_put_value(&cursor, _value_double, &change->teams.values[0], 8);
+				online_stats_put_value(&cursor, _value_double, &change->teams.values[1], 8);
+				online_stats_put_value(&cursor, _value_double, &change->teams.values[2], 8);
 			}
 			break;
-		case CHANGE_USER_TEST:
+		case k_change_user_test:
 			head->count = 5;
-			online_stats_put_value(&cursor, VALUE_USER, &change->user_test.user, 8);
-			online_stats_put_value(&cursor, VALUE_DWORD, &change->user_test.board, 4);
-			online_stats_put_value(&cursor, VALUE_BYTE, &change->user_test.field_18, 1);
+			online_stats_put_value(&cursor, _value_user, &change->user_test.user, 8);
+			online_stats_put_value(&cursor, _value_dword, &change->user_test.board, 4);
+			online_stats_put_value(&cursor, _value_byte, &change->user_test.field_18, 1);
 			online_stats_put_column(&cursor, &change->user_test.column, (byte *)out - cursor + size);
 			break;
-		case CHANGE_TEAM_TEST:
+		case k_change_team_test:
 			{
 				head->count = 8;
 				stats_sort_users(change->team_test.users, ids);
 				for (long k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, VALUE_USER, &ids[k], 8);
-				online_stats_put_value(&cursor, VALUE_DWORD, &change->team_test.board, 4);
-				online_stats_put_value(&cursor, VALUE_BYTE, &change->team_test.field_3c, 1);
+					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				online_stats_put_value(&cursor, _value_dword, &change->team_test.board, 4);
+				online_stats_put_value(&cursor, _value_byte, &change->team_test.field_3c, 1);
 				online_stats_put_column(&cursor, &change->team_test.column, (byte *)out - cursor + size);
 			}
 			break;
@@ -397,27 +402,27 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 				s_stats_value *value = &change->list.values[j];
 				switch (value->type)
 				{
-				case VALUE_EMPTY:
-					*cursor++ = VALUE_EMPTY;
+				case _value_empty:
+					*cursor++ = _value_empty;
 					break;
-				case VALUE_BYTE:
-					online_stats_put_value(&cursor, VALUE_BYTE, &value->value, 1);
+				case _value_byte:
+					online_stats_put_value(&cursor, _value_byte, &value->value, 1);
 					break;
-				case VALUE_WORD:
-					online_stats_put_value(&cursor, VALUE_WORD, &value->value, 2);
+				case _value_word:
+					online_stats_put_value(&cursor, _value_word, &value->value, 2);
 					break;
-				case VALUE_DWORD:
-					online_stats_put_value(&cursor, VALUE_DWORD, &value->value, 4);
+				case _value_dword:
+					online_stats_put_value(&cursor, _value_dword, &value->value, 4);
 					break;
-				case VALUE_QWORD:
-					online_stats_put_value(&cursor, VALUE_QWORD, &value->value, 8);
+				case _value_qword:
+					online_stats_put_value(&cursor, _value_qword, &value->value, 8);
 					break;
-				case VALUE_DOUBLE:
-					online_stats_put_value(&cursor, VALUE_DOUBLE, &value->value, 8);
+				case _value_double:
+					online_stats_put_value(&cursor, _value_double, &value->value, 8);
 					break;
-				case VALUE_TEXT:
+				case _value_text:
 					{
-						*cursor++ = VALUE_TEXT;
+						*cursor++ = _value_text;
 						int length = wcslen(value->text);
 						length = WideCharToMultiByte(CP_UTF8, 0, value->text, length, (char *)cursor + 2, (byte *)out - cursor + size, 0, 0);
 						byte *to = cursor;
@@ -425,8 +430,8 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 						cursor = to + length + 2;
 					}
 					break;
-				case VALUE_USER:
-					online_stats_put_value(&cursor, VALUE_USER, &value->value, 8);
+				case _value_user:
+					online_stats_put_value(&cursor, _value_user, &value->value, 8);
 					break;
 				}
 			}

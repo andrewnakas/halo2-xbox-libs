@@ -667,11 +667,11 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 		for (m = 0; m < order; m++)
 			out[i * order + m] = sums[i][m];
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Quantises the line spectral frequencies of one frame or of three: the last one alone, the first two from it and the
-// superframe before. WMAV_FAIL for other counts, orders and sample rates.
+// superframe before. k_wmav_fail for other counts, orders and sample rates.
 // @retail 0x350490
 HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *indices, short frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous)
@@ -689,9 +689,9 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 	const word *table;
 
 	if (frames != 1 && frames != 3)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (order <= 1 || order > 16)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	switch (samples_per_second)
 	{
 	case 8000:
@@ -707,7 +707,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 		rate_index = 3;
 		break;
 	default:
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	for (i = 0; i < 10; i++)
 	{
@@ -728,7 +728,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_vectors_at_8k,
 					g_lsf_10_stages, g_lsf_10_sizes, indices, 10, 0,
 				g_encoder_lsf_gains_at_8k, g_encoder_lsf_offsets_at_8k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_10_stages; i++)
 				widths[n++] = g_lsf_10_widths[i];
@@ -738,13 +738,13 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_vectors_at_11k,
 					g_lsf_10_stages, g_lsf_10_sizes, indices, 10, 0,
 				g_encoder_lsf_gains_at_11k, g_encoder_lsf_offsets_at_11k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_10_stages; i++)
 				widths[n++] = g_lsf_10_widths[i];
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	else if (order == 16)
 	{
@@ -753,7 +753,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_low_vectors_at_16k,
 					g_lsf_16_low_stages, g_lsf_16_low_sizes, indices, g_lsf_16_low_length, 0,
 				g_encoder_lsf_low_gains_at_16k, g_encoder_lsf_low_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_low_stages; i++)
 				widths[n++] = g_lsf_16_low_widths[i];
@@ -761,7 +761,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 					out[last_frame] + g_lsf_16_middle_start, g_encoder_lsf_middle_vectors_at_16k, g_lsf_16_middle_stages, g_lsf_16_middle_sizes,
 					&indices[n], g_lsf_16_middle_length, 0,
 				g_encoder_lsf_middle_gains_at_16k, g_encoder_lsf_middle_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_middle_stages; i++)
 				widths[n++] = g_lsf_16_middle_widths[i];
@@ -769,7 +769,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 					out[last_frame] + g_lsf_16_high_start, g_encoder_lsf_high_vectors_at_16k, g_lsf_16_high_stages, g_lsf_16_high_sizes,
 					&indices[n], g_lsf_16_high_length, 0,
 				g_encoder_lsf_high_gains_at_16k, g_encoder_lsf_high_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_high_stages; i++)
 				widths[n++] = g_lsf_16_high_widths[i];
@@ -779,7 +779,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_low_vectors_at_22k,
 					g_lsf_16_low_stages, g_lsf_16_low_sizes, indices, g_lsf_16_low_length, 0,
 				g_encoder_lsf_low_gains_at_22k, g_encoder_lsf_low_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_low_stages; i++)
 				widths[n++] = g_lsf_16_low_widths[i];
@@ -787,7 +787,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 					out[last_frame] + g_lsf_16_middle_start, g_encoder_lsf_middle_vectors_at_22k, g_lsf_16_middle_stages, g_lsf_16_middle_sizes,
 					&indices[n], g_lsf_16_middle_length, 0,
 				g_encoder_lsf_middle_gains_at_22k, g_encoder_lsf_middle_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_middle_stages; i++)
 				widths[n++] = g_lsf_16_middle_widths[i];
@@ -795,16 +795,16 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 					out[last_frame] + g_lsf_16_high_start, g_encoder_lsf_high_vectors_at_22k, g_lsf_16_high_stages, g_lsf_16_high_sizes,
 					&indices[n], g_lsf_16_high_length, 0,
 				g_encoder_lsf_high_gains_at_22k, g_encoder_lsf_high_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_lsf_16_high_stages; i++)
 				widths[n++] = g_lsf_16_high_widths[i];
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	else
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (frames == 3)
 	{
 		switch (samples_per_second)
@@ -874,7 +874,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 		{
 			result = vector_quantize_stages(pair, pair_weights, pair, g_encoder_pair_vectors_at_8k, g_pair_10_stages, g_pair_10_sizes, &indices[n], 20, 0,
 				g_encoder_pair_gains_at_8k, g_encoder_pair_offsets_at_8k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_10_stages; i++)
 				widths[n++] = g_pair_10_widths[i];
@@ -883,13 +883,13 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 		{
 			result = vector_quantize_stages(pair, pair_weights, pair, g_encoder_pair_vectors_at_11k, g_pair_10_stages, g_pair_10_sizes, &indices[n], 20, 0,
 				g_encoder_pair_gains_at_11k, g_encoder_pair_offsets_at_11k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_10_stages; i++)
 				widths[n++] = g_pair_10_widths[i];
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		else if (order == 16)
 		{
@@ -898,21 +898,21 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(pair, pair_weights, pair, g_encoder_pair_low_vectors_at_16k, g_pair_16_low_stages,
 					g_pair_16_low_sizes, &indices[n], g_pair_16_low_length, 0,
 				g_encoder_pair_low_gains_at_16k, g_encoder_pair_low_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_low_stages; i++)
 				widths[n++] = g_pair_16_low_widths[i];
 			result = vector_quantize_stages(pair + g_pair_16_middle_start, pair_weights + g_pair_16_middle_start, pair + g_pair_16_middle_start,
 					g_encoder_pair_middle_vectors_at_16k, g_pair_16_middle_stages, g_pair_16_middle_sizes, &indices[n], g_pair_16_middle_length, 0,
 				g_encoder_pair_middle_gains_at_16k, g_encoder_pair_middle_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_middle_stages; i++)
 				widths[n++] = g_pair_16_middle_widths[i];
 			result = vector_quantize_stages(pair + g_pair_16_high_start, pair_weights + g_pair_16_high_start, pair + g_pair_16_high_start,
 					g_encoder_pair_high_vectors_at_16k, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[n], g_pair_16_high_length, 0,
 				g_encoder_pair_high_gains_at_16k, g_encoder_pair_high_offsets_at_16k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_high_stages; i++)
 				widths[n++] = g_pair_16_high_widths[i];
@@ -922,30 +922,30 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			result = vector_quantize_stages(pair, pair_weights, pair, g_encoder_pair_low_vectors_at_22k, g_pair_16_low_stages,
 					g_pair_16_low_sizes, &indices[n], g_pair_16_low_length, 0,
 				g_encoder_pair_low_gains_at_22k, g_encoder_pair_low_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_low_stages; i++)
 				widths[n++] = g_pair_16_low_widths[i];
 			result = vector_quantize_stages(pair + g_pair_16_middle_start, pair_weights + g_pair_16_middle_start, pair + g_pair_16_middle_start,
 					g_encoder_pair_middle_vectors_at_22k, g_pair_16_middle_stages, g_pair_16_middle_sizes, &indices[n], g_pair_16_middle_length, 0,
 				g_encoder_pair_middle_gains_at_22k, g_encoder_pair_middle_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_middle_stages; i++)
 				widths[n++] = g_pair_16_middle_widths[i];
 			result = vector_quantize_stages(pair + g_pair_16_high_start, pair_weights + g_pair_16_high_start, pair + g_pair_16_high_start,
 					g_encoder_pair_high_vectors_at_22k, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[n], g_pair_16_high_length, 0,
 				g_encoder_pair_high_gains_at_22k, g_encoder_pair_high_offsets_at_22k);
-			if (result != WMAV_OK)
+			if (result != k_wmav_ok)
 				return result;
 			for (i = 0; i < g_pair_16_high_stages; i++)
 				widths[n++] = g_pair_16_high_widths[i];
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		else
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		for (k = 0; k < order; k++)
 		{
 			out[0][k] = g_lsf_means[rate_index][k] - pair[k * 2] + best_a[k];
@@ -962,5 +962,5 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 	if (frames == 3)
 		for (i = 0; i < order; i++)
 			previous[i] = out[2][i];
-	return WMAV_OK;
+	return k_wmav_ok;
 }

@@ -10,16 +10,16 @@ void c_hardware_buffer::set_address(dword offset)
 {
 	dword page;
 	c_irql_lock lock;
-	if (settings->flags & VOICE_PLAYS_RETURNS)
+	if (settings->flags & k_voice_plays_returns)
 	{
-		offset = (dword)settings->data & PAGE_MASK;
-		page = RETURNS_PAGE;
+		offset = (dword)settings->data & k_page_mask;
+		page = k_returns_page;
 	}
 	else
 	{
-		offset += (dword)settings->data & PAGE_MASK;
+		offset += (dword)settings->data & k_page_mask;
 		page = pages->first + (offset >> PAGE_SHIFT);
-		offset &= PAGE_MASK;
+		offset &= k_page_mask;
 	}
 	address = page << PAGE_SHIFT | offset;
 }
@@ -30,9 +30,9 @@ void c_hardware_buffer::unmap_data()
 {
 	stop(0);
 	wait_for_stop();
-	if (flags & STATE_MAPPED)
+	if (flags & k_state_mapped)
 	{
-		keep_flags(&flags, (word)~STATE_MAPPED);
+		keep_flags(&flags, (word)~k_state_mapped);
 		if (pages)
 		{
 			processor->pages.unmap(pages);
@@ -41,31 +41,31 @@ void c_hardware_buffer::unmap_data()
 	}
 }
 
-// Sets the range that is played and starts the voice: with PLAY_LOOPING the loop, else all from the first sample to the end. Only
-// PLAY_FROM_START also sets the position to 0.
+// Sets the range that is played and starts the voice: with k_play_looping the loop, else all from the first sample to the end. Only
+// k_play_from_start also sets the position to 0.
 // @retail 0x3825a3
 void c_hardware_buffer::play_range(dword how)
 {
 	{
 		dword first, last;
 		c_irql_lock lock;
-		if (how & PLAY_LOOPING)
+		if (how & k_play_looping)
 		{
 			// worded for the compiler: the two pointers keep the order of the loads
 			dword *control = &format_bits;
-			*control |= FORMAT_LOOPS;
+			*control |= k_format_loops;
 			c_buffer_settings *loop = settings;
 			dword start = loop->loop_start;
 			first = bytes_to_samples(start);
 			last = bytes_to_samples(loop->loop_length + start);
-			set_flags(&flags, STATE_LOOPS);
+			set_flags(&flags, k_state_loops);
 		}
 		else
 		{
-			format_bits &= ~FORMAT_LOOPS;
+			format_bits &= ~k_format_loops;
 			first = 0;
 			last = bytes_to_samples(settings->play_length);
-			keep_flags(&flags, (word)~STATE_LOOPS);
+			keep_flags(&flags, (word)~k_state_loops);
 		}
 		dword step = settings->format.bits * 2 / 8;     // bytes of two samples, one for each of the two channels
 		last--;
@@ -78,13 +78,13 @@ void c_hardware_buffer::play_range(dword how)
 			APU(VOICE_SAMPLES) = address + i * step;
 			APU(VOICE_LAST_SAMPLE) = last;
 			APU(VOICE_LOOP_START) = first;
-			if (how & PLAY_FROM_START)
+			if (how & k_play_from_start)
 				APU(VOICE_POSITION) = 0;
 			APU(VOICE_LOCK) = 0;
 		}
 	}
 	start();
-	stop_timer(BUFFER_FREE);
+	stop_timer(_buffer_free);
 }
 
 // Starts at a position, in bytes. The processor takes a position only for a voice that runs. So it first plays a silent loop of
@@ -92,12 +92,12 @@ void c_hardware_buffer::play_range(dword how)
 // @retail 0x3826e4
 void c_hardware_buffer::play_from(dword position, dword how)
 {
-	dword volumes[VOLUME_VALUES];
+	dword volumes[k_volume_values];
 	memset(volumes, 0xff, sizeof(volumes));
 	dword i;
 	c_irql_level level;
 	level.raise();
-	format_bits |= FORMAT_LOOPS;
+	format_bits |= k_format_loops;
 	wait_for_room(voice_count * 10);
 	for (i = 0; i < voice_count; i++)
 	{
@@ -106,13 +106,13 @@ void c_hardware_buffer::play_from(dword position, dword how)
 		APU(VOICE_FORMAT) = voice_format(i);
 		WRITE_VOLUMES(volumes, i);
 		APU(VOICE_SAMPLES) = address;
-		APU(VOICE_LAST_SAMPLE) = FRAME_SAMPLES;
+		APU(VOICE_LAST_SAMPLE) = k_frame_samples;
 		APU(VOICE_LOOP_START) = 0;
 		APU(VOICE_LOCK) = 0;
 	}
 	level.lower();
 	start();
-	while (g_processor_voices[voices[voice_count - 1]].state & VOICE_STATE_NEW) {}
+	while (g_processor_voices[voices[voice_count - 1]].state & k_voice_state_new) {}
 	play_range(how);
 	level.raise();
 	compute_volumes(volumes);

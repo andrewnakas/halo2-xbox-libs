@@ -2,15 +2,16 @@
 // address can be used. Physical memory stands in physical_memory.cpp, the heap itself in heap_blocks.cpp.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
+#include "layout_checks.h"
 
 extern "C"
 {
-	// by the bits at ATTRIBUTE_PROTECTION_SHIFT: read only; writable without cache; writable; writable with write combining
+	// by the bits at k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
 	extern DWORD g_physical_protections[4];
 	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc
 }
 
-#define ADDRESS_SPACE 0x7ffe0000             // bytes that a program can address
+#define k_address_space 0x7ffe0000             // bytes that a program can address
 
 struct s_memory_status
 {
@@ -20,29 +21,30 @@ struct s_memory_status
 	SIZE_T page_file, page_file_free;        // 0x10
 	SIZE_T address_space, address_space_free;   // 0x18
 };
+CHECK_SIZE(s_memory_status, 0x20);
 
-#define PAGE_MASK ~(PAGE_SIZE - 1)
+#define k_page_mask ~(PAGE_SIZE - 1)
 
-// Allocates memory by the attributes: from the process heap, or physical memory with ATTRIBUTE_PHYSICAL. Alignment and page
+// Allocates memory by the attributes: from the process heap, or physical memory with k_attribute_physical. Alignment and page
 // protection count for physical memory only. Returns 0 on failure.
 // @retail 0x2d09c0
 void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
 {
 	void *memory;
-	if (attributes & ATTRIBUTE_PHYSICAL)
+	if (attributes & k_attribute_physical)
 	{
-		if ((attributes & 0xf << ATTRIBUTE_ALIGNMENT_SHIFT) == 0)
-			attributes = attributes & 0xfcffffff | ALIGNMENT_PAGE << ATTRIBUTE_ALIGNMENT_SHIFT;
-		DWORD alignment = attributes >> ATTRIBUTE_ALIGNMENT_SHIFT & 0xf;
-		if (alignment == ALIGNMENT_LOW_MEMORY)
-			memory = XPhysicalAllocEx(size, 0, 0xffffff, PAGE_SIZE, g_physical_protections[attributes >> ATTRIBUTE_PROTECTION_SHIFT & 3]);
+		if ((attributes & 0xf << k_attribute_alignment_shift) == 0)
+			attributes = attributes & 0xfcffffff | k_alignment_page << k_attribute_alignment_shift;
+		DWORD alignment = attributes >> k_attribute_alignment_shift & 0xf;
+		if (alignment == k_alignment_low_memory)
+			memory = XPhysicalAllocEx(size, 0, 0xffffff, PAGE_SIZE, g_physical_protections[attributes >> k_attribute_protection_shift & 3]);
 		else
-			memory = XPhysicalAlloc(size, ANY_ADDRESS, 1 << alignment, g_physical_protections[attributes >> ATTRIBUTE_PROTECTION_SHIFT & 3]);
-		if (memory != 0 && (attributes & ATTRIBUTE_ZERO))
+			memory = XPhysicalAlloc(size, k_any_address, 1 << alignment, g_physical_protections[attributes >> k_attribute_protection_shift & 3]);
+		if (memory != 0 && (attributes & k_attribute_zero))
 			memset(memory, 0, size);
 	}
 	else
-		memory = LocalAlloc(attributes >> 24 & LMEM_ZEROINIT, size);   // ATTRIBUTE_ZERO becomes LMEM_ZEROINIT
+		memory = LocalAlloc(attributes >> 24 & LMEM_ZEROINIT, size);   // k_attribute_zero becomes LMEM_ZEROINIT
 	return memory;
 }
 
@@ -50,7 +52,7 @@ void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
 // @retail 0x2d0a60
 void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
 {
-	if (attributes & ATTRIBUTE_PHYSICAL)
+	if (attributes & k_attribute_physical)
 		physical_memory_free(memory);
 	else
 		LocalFree(memory);
@@ -60,7 +62,7 @@ void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
 // @retail 0x2d14a7
 HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum)
 {
-	DWORD flags = options & (HEAP_NO_SERIALIZE | HEAP_GENERATE_EXCEPTIONS) | HEAP_PRIVATE;
+	DWORD flags = options & (HEAP_NO_SERIALIZE | HEAP_GENERATE_EXCEPTIONS) | k_heap_private;
 	if (maximum < PAGE_SIZE)
 	{
 		if (maximum == 0)
@@ -158,8 +160,8 @@ extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
 	status->page_file_free = 0;
 	status->physical = statistics.TotalPhysicalPages << PAGE_SHIFT;
 	status->physical_free = statistics.AvailablePages << PAGE_SHIFT;
-	status->address_space = ADDRESS_SPACE;
-	status->address_space_free = ADDRESS_SPACE - statistics.VirtualMemoryBytesReserved;
+	status->address_space = k_address_space;
+	status->address_space_free = k_address_space - statistics.VirtualMemoryBytesReserved;
 }
 
 // TRUE if one of the pages cannot be read. Reads one byte of each.
@@ -177,8 +179,8 @@ extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
 		__try
 		{
 			*first;
-			first = (BYTE *)((ULONG_PTR)first & PAGE_MASK);
-			last = (BYTE *)((ULONG_PTR)last & PAGE_MASK);
+			first = (BYTE *)((ULONG_PTR)first & k_page_mask);
+			last = (BYTE *)((ULONG_PTR)last & k_page_mask);
 			while (first != last)
 			{
 				first += PAGE_SIZE;
@@ -208,8 +210,8 @@ extern "C" BOOL WINAPI IsBadWritePtr(void *memory, UINT size)
 		__try
 		{
 			*first = *first;
-			first = (BYTE *)((ULONG_PTR)first & PAGE_MASK);
-			last = (BYTE *)((ULONG_PTR)last & PAGE_MASK);
+			first = (BYTE *)((ULONG_PTR)first & k_page_mask);
+			last = (BYTE *)((ULONG_PTR)last & k_page_mask);
 			while (first != last)
 			{
 				first += PAGE_SIZE;

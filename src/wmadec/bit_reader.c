@@ -12,9 +12,9 @@ static __forceinline byte header_bits(s_codec *codec)
 	return 0;
 }
 
-#define PEEKED_BITS  23                       // what tree_read_code looks at
-#define TREE_VALUE   0x8000                   // this entry of the tree is a value
-#define VALUE_BEHIND 0x3fc                    // the value stands behind the entry, 1 to 4 places on
+#define k_peeked_bits  23                       // what tree_read_code looks at
+#define k_tree_value   0x8000                   // this entry of the tree is a value
+#define k_value_behind 0x3fc                    // the value stands behind the entry, 1 to 4 places on
 
 // The next four bytes, the highest first.
 #define READ_DWORD(p) ((((((p)[0] << 8 | (p)[1]) << 8) | (p)[2]) << 8) | (p)[3])
@@ -59,7 +59,7 @@ void __stdcall bits_forget(s_bit_reader *bits)
 }
 
 // Asks the reader for more data, reads the head of a new superframe and fills `bits`; `left` gets the bytes that are left then.
-// No more data is no error: is_at_end is set. DECODER_SUPERFRAME_LOST if the number does not follow the last one; the bits then
+// No more data is no error: is_at_end is set. k_decoder_superframe_lost if the number does not follow the last one; the bits then
 // stand behind the head of the new superframe.
 // @retail 0x38ce6e
 long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
@@ -73,7 +73,7 @@ long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 	if (result < 0)
 		goto done;
 	bits->data = bits->buffer;            // `read` has copied the data there
-	is_new = result == DATA_NEW_SUPERFRAME;
+	is_new = result == k_data_new_superframe;
 	if (bits->size == 0)
 	{
 		bits->decoder->is_at_end = 1;
@@ -112,7 +112,7 @@ long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 				bits->size = bits->superframe_size - 4;
 				bits->bits = bits->head;
 				bits->bits_left = 32 - n;     // the head has at most 32 bits
-				result = DECODER_SUPERFRAME_LOST;
+				result = k_decoder_superframe_lost;
 				goto done;
 			}
 		}
@@ -169,7 +169,7 @@ long __stdcall bits_peek_some(s_bit_reader *bits, dword count, dword *value)
 	return result;
 }
 
-// The same for streams whose superframes have heads: DECODER_NO_DATA if there are not so many bits.
+// The same for streams whose superframes have heads: k_decoder_no_data if there are not so many bits.
 // @retail 0x38d0da
 long __stdcall bits_peek(s_bit_reader *bits, dword count, dword *value)
 {
@@ -184,12 +184,12 @@ long __stdcall bits_peek(s_bit_reader *bits, dword count, dword *value)
 			return result;
 	}
 	if (bits->bits_left < count)
-		return DECODER_NO_DATA;
+		return k_decoder_no_data;
 	*value = bits->bits >> (byte)((byte)bits->bits_left - (byte)count) << (32 - count);
 	return result;
 }
 
-// DECODER_NO_DATA if there are not `count` bits, after it has asked for more once. So a part of a block is only begun when all
+// k_decoder_no_data if there are not `count` bits, after it has asked for more once. So a part of a block is only begun when all
 // of it is there.
 // @retail 0x38d15e
 long __stdcall bits_need(s_bit_reader *bits, dword count)
@@ -205,11 +205,11 @@ long __stdcall bits_need(s_bit_reader *bits, dword count)
 			return result;
 	}
 	if (count > bits->bits_left + bits->size * 8)
-		return DECODER_NO_DATA;
+		return k_decoder_no_data;
 	return result;
 }
 
-// Skips up to 25 bits. DECODER_NO_DATA if there are not so many.
+// Skips up to 25 bits. k_decoder_no_data if there are not so many.
 // @retail 0x38d1cd
 long __stdcall bits_skip(s_bit_reader *bits, dword count)
 {
@@ -226,7 +226,7 @@ long __stdcall bits_skip(s_bit_reader *bits, dword count)
 	if (count <= bits->bits_left)
 		bits->bits_left -= count;
 	else
-		result = DECODER_NO_DATA;
+		result = k_decoder_no_data;
 	return result;
 }
 
@@ -265,7 +265,7 @@ long __stdcall bits_read_last(s_bit_reader *bits, dword high, dword count, dword
 	return result;
 }
 
-// Reads a value of up to 32 bits. DECODER_NO_DATA if there are not so many.
+// Reads a value of up to 32 bits. k_decoder_no_data if there are not so many.
 // @retail 0x38d2e5
 long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 {
@@ -282,7 +282,7 @@ long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 	if ((dword)(bits->size << 3) < count && bits->bits_left + bits->size * 8 < count)
 	{
 		*value = 0;
-		return DECODER_NO_DATA;
+		return k_decoder_no_data;
 	}
 	if (count <= bits->bits_left)
 	{
@@ -309,7 +309,7 @@ long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 }
 
 // Looks up the next code. `length` gets its number of bits, which the caller has to skip, `value` its value, and `rest` (may be
-// null) the bits behind it. DECODER_NO_DATA if there are too few bits. An entry of the tree is either the way to the next
+// null) the bits behind it. k_decoder_no_data if there are too few bits. An entry of the tree is either the way to the next
 // branch, or, with the highest bit set, a value and the length of its code; a value of 0x3fc or more says how far behind the
 // entry the real one stands. The first eight steps take two bits each, the others one.
 // @retail 0x392447
@@ -319,7 +319,7 @@ long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *lengt
 	const word *branch = tree;
 	long result, i;
 
-	result = bits->get_bits(bits, PEEKED_BITS, &data);
+	result = bits->get_bits(bits, k_peeked_bits, &data);
 	if (result < 0)
 		goto done;
 	left = data;
@@ -327,7 +327,7 @@ long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *lengt
 	{
 		branch += left >> 30;
 		entry = *branch;
-		if (entry & TREE_VALUE)
+		if (entry & k_tree_value)
 			goto found;
 		left <<= 2;
 		branch += entry;
@@ -336,7 +336,7 @@ long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *lengt
 	{
 		branch += left >> 30;
 		entry = *branch;
-		if (entry & TREE_VALUE)
+		if (entry & k_tree_value)
 			goto found;
 		left <<= 2;
 		branch += entry;
@@ -345,7 +345,7 @@ long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *lengt
 	{
 		branch += left >> 31;
 		entry = *branch;
-		if (entry & TREE_VALUE)
+		if (entry & k_tree_value)
 			goto found;
 		left <<= 1;
 		branch += entry;
@@ -353,7 +353,7 @@ long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *lengt
 found:
 	*length = (entry >> 10) & 0x1f;
 	*value = entry & 0x3ff;
-	if (*value >= VALUE_BEHIND)
+	if (*value >= k_value_behind)
 		*value = branch[(*value & 3) + 1];
 	if (rest != 0)
 		*rest = data << *length;

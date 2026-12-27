@@ -32,7 +32,7 @@ BOOL c_mail_mode::is_queued(DWORD type, void *value)
 // @retail 0x334127
 HRESULT c_mail_mode::check_enabled()
 {
-	return this == g_voice_engine->GetProcessingMode(MODE_MAIL) ? 0 : E_FAIL;
+	return this == g_voice_engine->GetProcessingMode(k_mode_mail) ? 0 : E_FAIL;
 }
 
 // Makes for each port a remote talker that plays mails in its headphone. Fails as the one of the loopback mode does.
@@ -41,14 +41,14 @@ HRESULT c_mail_mode::open_sound()
 {
 	HRESULT result = 0;
 	_DSMIXBINS mixbins = {0};
-	s_mixbin_volume pairs[PORT_COUNT];
+	s_mixbin_volume pairs[k_port_count];
 
 	sound_create_device(0, &device, 0);
 	if (device == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 		{
 			_DSEFFECTMAP *map = g_voice_engine->GetEffectMap(i);
 			if (map == 0)
@@ -57,11 +57,11 @@ HRESULT c_mail_mode::open_sound()
 			pairs[i].volume = 0;
 		}
 		mixbins.count = 1;
-		remotes = new c_remote_talker[PORT_COUNT];
+		remotes = new c_remote_talker[k_port_count];
 		if (remotes == 0)
 			result = E_OUTOFMEMORY;
 		else
-			for (DWORD i = 0; i < PORT_COUNT && SUCCEEDED(result); i++)
+			for (DWORD i = 0; i < k_port_count && SUCCEEDED(result); i++)
 			{
 				mixbins.pairs = &pairs[i];
 				result = remotes[i].prepare_mail(&mixbins);
@@ -82,7 +82,7 @@ void c_mail_mode::shut_down()
 	}
 	if (remotes)
 	{
-		for (DWORD i = 0; i < PORT_COUNT; i++)
+		for (DWORD i = 0; i < k_port_count; i++)
 			remotes[i].shut_down_mail();
 		delete[] remotes;
 		remotes = 0;
@@ -106,28 +106,28 @@ void c_mail_mode::do_work()
 		DWORD port = (DWORD)done[i].value;
 		switch (done[i].type)
 		{
-		case MAIL_WORK_FRAME:
+		case _mail_work_frame:
 			talker->encode_mail();
 			break;
-		case MAIL_WORK_STOPPED:
+		case _mail_work_stopped:
 			g_voice_engine->title->mail_stopped(talker->port);
 			break;
-		case MAIL_WORK_PLAYED:
+		case _mail_work_played:
 			remotes[port].finish_mail();
 			g_voice_engine->title->mail_stopped(port);
 			break;
-		case MAIL_WORK_RECORDED:
+		case _mail_work_recorded:
 			talker->finish_mail();
 			break;
 		}
 	}
 }
 
-// MODE_MAIL.
+// k_mode_mail.
 // @retail 0x334304
 DWORD c_mail_mode::get_id()
 {
-	return MODE_MAIL;
+	return k_mode_mail;
 }
 
 // True.
@@ -142,7 +142,7 @@ BOOL c_mail_mode::uses_headphone()
 void c_mail_mode::add_talker(c_local_talker *talker)
 {
 	c_mode::add_talker(talker);
-	talker->mail_state = MAIL_IDLE;
+	talker->mail_state = _mail_idle;
 }
 
 // Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded is
@@ -152,7 +152,7 @@ HRESULT c_mail_mode::record_mail(c_local_talker *talker, DWORD duration, DWORD s
 {
 	DWORD state = talker->mail_state;
 	HRESULT result = stop_mail(talker, 0);
-	if (state == MAIL_RECORDING)
+	if (state == _mail_recording)
 		talker->finish_mail();
 	if (SUCCEEDED(result))
 		result = talker->start_mail(duration, size, buffer);
@@ -179,11 +179,11 @@ HRESULT c_mail_mode::play_mail(c_local_talker *talker, DWORD size, const byte *d
 // @retail 0x3343ae
 void c_mail_mode::queue_playback_end(DWORD port)
 {
-	if (work_count < MAX_MAIL_WORK)
+	if (work_count < k_max_mail_work)
 	{
-		if (!is_queued(MAIL_WORK_PLAYED, (void *)port))
+		if (!is_queued(_mail_work_played, (void *)port))
 		{
-			work[work_count].type = MAIL_WORK_PLAYED;
+			work[work_count].type = _mail_work_played;
 			work[work_count].value = (void *)port;
 			work_count++;
 		}
@@ -194,11 +194,11 @@ void c_mail_mode::queue_playback_end(DWORD port)
 // @retail 0x3343ec
 void c_mail_mode::queue_recording_end(c_local_talker *talker)
 {
-	if (work_count < MAX_MAIL_WORK)
+	if (work_count < k_max_mail_work)
 	{
-		if (!is_queued(MAIL_WORK_RECORDED, talker))
+		if (!is_queued(_mail_work_recorded, talker))
 		{
-			work[work_count].type = MAIL_WORK_RECORDED;
+			work[work_count].type = _mail_work_recorded;
 			work[work_count].value = talker;
 			work_count++;
 		}
@@ -229,9 +229,9 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 {
 	if (talker->count_mail_frame())
 	{
-		if (work_count < MAX_MAIL_WORK)
+		if (work_count < k_max_mail_work)
 		{
-			work[work_count].type = MAIL_WORK_FRAME;
+			work[work_count].type = _mail_work_frame;
 			work[work_count].value = talker;
 			work_count++;
 		}
@@ -247,21 +247,21 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 // @retail 0x3344bc
 void c_mail_mode::queue_stop(c_local_talker *talker)
 {
-	if (work_count < MAX_MAIL_WORK)
+	if (work_count < k_max_mail_work)
 	{
-		if (talker->mail_state == MAIL_RECORDING)
+		if (talker->mail_state == _mail_recording)
 		{
-			if (!is_queued(MAIL_WORK_STOPPED, talker))
+			if (!is_queued(_mail_work_stopped, talker))
 			{
-				work[work_count].type = MAIL_WORK_STOPPED;
+				work[work_count].type = _mail_work_stopped;
 				work[work_count].value = talker;
 				work_count++;
 			}
 			queue_recording_end(talker);
 		}
-		else if (!is_queued(MAIL_WORK_PLAYED, (void *)talker->port))
+		else if (!is_queued(_mail_work_played, (void *)talker->port))
 		{
-			work[work_count].type = MAIL_WORK_PLAYED;
+			work[work_count].type = _mail_work_played;
 			work[work_count].value = (void *)talker->port;
 			work_count++;
 		}
@@ -274,8 +274,8 @@ void c_mail_mode::remove_talker(c_local_talker *talker)
 {
 	DWORD state = talker->mail_state;
 	talker->stop_mail();
-	talker->mail_state = MAIL_OFF;
-	if (state == MAIL_RECORDING)
+	talker->mail_state = _mail_off;
+	if (state == _mail_recording)
 		queue_stop(talker);
 	c_mode::remove_talker(talker);
 }
@@ -305,7 +305,7 @@ void c_mail_mode::process_frame()
 		if (talker->process_mail_frame())
 			queue_frame(talker);
 	}
-	for (i = 0; i < PORT_COUNT; i++)
-		if (remotes[i].state == MAIL_ENDING)
+	for (i = 0; i < k_port_count; i++)
+		if (remotes[i].state == _mail_ending)
 			queue_playback_end(i);
 }

@@ -2,12 +2,16 @@
 // receive_protected_packet, for which the picture of a packet above s_packet in xnet.h helps, then receive_channel_message.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 __forceinline bool is_open(const s_channel *channel) { return channel != 0 && channel->state >= k_channel_open; }
 
 struct s_renewal { s_attribute header; dword user_bits; s_block8 time; };    // k_message_renew; the ticket follows
+CHECK_SIZE(s_renewal, 0x10);
 struct s_renewed { s_attribute header; s_block8 time; };    // k_message_renewed: the time of the renewal that it answers
+CHECK_SIZE(s_renewed, 0xc);
 struct s_dword_message { s_attribute header; dword value; };    // k_message_close; also the start of k_message_notices
+CHECK_SIZE(s_dword_message, 0x8);
 enum { k_renew_ticket_size = 0x514 };    // room for the longest ticket that can go through a channel
 
 // How much of a packet, behind its secret part, goes into the digest as it is: what is readable of the fields and the clear part,

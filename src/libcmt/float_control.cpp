@@ -24,25 +24,25 @@ extern "C"
 static unsigned int control_from_x87(unsigned short control)
 {
 	unsigned int result = 0;
-	if (control & X87_INVALID) result |= _EM_INVALID;
-	if (control & X87_ZERO_DIVIDE) result |= _EM_ZERODIVIDE;
-	if (control & X87_OVERFLOW) result |= _EM_OVERFLOW;
-	if (control & X87_UNDERFLOW) result |= _EM_UNDERFLOW;
-	if (control & X87_INEXACT) result |= _EM_INEXACT;
-	if (control & X87_DENORMAL) result |= _EM_DENORMAL;
-	switch (control & X87_ROUNDING)
+	if (control & _x87_invalid) result |= _EM_INVALID;
+	if (control & _x87_zero_divide) result |= _EM_ZERODIVIDE;
+	if (control & _x87_overflow) result |= _EM_OVERFLOW;
+	if (control & _x87_underflow) result |= _EM_UNDERFLOW;
+	if (control & _x87_inexact) result |= _EM_INEXACT;
+	if (control & _x87_denormal) result |= _EM_DENORMAL;
+	switch (control & k_x87_rounding)
 	{
-	case X87_NEAREST: result |= _RC_NEAR; break;
-	case X87_DOWN: result |= _RC_DOWN; break;
-	case X87_UP: result |= _RC_UP; break;
-	case X87_TOWARDS_ZERO: result |= _RC_CHOP; break;
+	case k_x87_nearest: result |= _RC_NEAR; break;
+	case k_x87_down: result |= _RC_DOWN; break;
+	case k_x87_up: result |= _RC_UP; break;
+	case k_x87_towards_zero: result |= _RC_CHOP; break;
 	}
-	switch (control & X87_PRECISION)
+	switch (control & k_x87_precision)
 	{
-	case X87_24_BITS: result |= _PC_24; break;
-	case X87_53_BITS: result |= _PC_53; break;
+	case k_x87_24_bits: result |= _PC_24; break;
+	case k_x87_53_bits: result |= _PC_53; break;
 	}
-	if (control & X87_AFFINE) result |= _IC_AFFINE;
+	if (control & k_x87_affine) result |= _IC_AFFINE;
 	return result;
 }
 
@@ -51,25 +51,25 @@ static unsigned int control_from_x87(unsigned short control)
 static unsigned int control_to_x87(unsigned int control)
 {
 	unsigned int result = 0;
-	if (control & _EM_INVALID) result |= X87_INVALID;
-	if (control & _EM_ZERODIVIDE) result |= X87_ZERO_DIVIDE;
-	if (control & _EM_OVERFLOW) result |= X87_OVERFLOW;
-	if (control & _EM_UNDERFLOW) result |= X87_UNDERFLOW;
-	if (control & _EM_INEXACT) result |= X87_INEXACT;
-	if (control & _EM_DENORMAL) result |= X87_DENORMAL;
+	if (control & _EM_INVALID) result |= _x87_invalid;
+	if (control & _EM_ZERODIVIDE) result |= _x87_zero_divide;
+	if (control & _EM_OVERFLOW) result |= _x87_overflow;
+	if (control & _EM_UNDERFLOW) result |= _x87_underflow;
+	if (control & _EM_INEXACT) result |= _x87_inexact;
+	if (control & _EM_DENORMAL) result |= _x87_denormal;
 	switch (control & _MCW_RC)
 	{
-	case _RC_NEAR: result |= X87_NEAREST; break;
-	case _RC_DOWN: result |= X87_DOWN; break;
-	case _RC_UP: result |= X87_UP; break;
-	case _RC_CHOP: result |= X87_TOWARDS_ZERO; break;
+	case _RC_NEAR: result |= k_x87_nearest; break;
+	case _RC_DOWN: result |= k_x87_down; break;
+	case _RC_UP: result |= k_x87_up; break;
+	case _RC_CHOP: result |= k_x87_towards_zero; break;
 	}
 	switch (control & _MCW_PC)
 	{
-	case _PC_64: result |= X87_64_BITS; break;
-	case _PC_53: result |= X87_53_BITS; break;
+	case _PC_64: result |= k_x87_64_bits; break;
+	case _PC_53: result |= k_x87_53_bits; break;
 	}
-	if (control & _IC_AFFINE) result |= X87_AFFINE;
+	if (control & _IC_AFFINE) result |= k_x87_affine;
 	return result;
 }
 
@@ -78,12 +78,12 @@ static unsigned int control_to_x87(unsigned int control)
 unsigned int status_from_x87(unsigned short status)
 {
 	unsigned int result = 0;
-	if (status & X87_INVALID) result |= _SW_INVALID;
-	if (status & X87_ZERO_DIVIDE) result |= _SW_ZERODIVIDE;
-	if (status & X87_OVERFLOW) result |= _SW_OVERFLOW;
-	if (status & X87_UNDERFLOW) result |= _SW_UNDERFLOW;
-	if (status & X87_INEXACT) result |= _SW_INEXACT;
-	if (status & X87_DENORMAL) result |= _SW_DENORMAL;
+	if (status & _x87_invalid) result |= _SW_INVALID;
+	if (status & _x87_zero_divide) result |= _SW_ZERODIVIDE;
+	if (status & _x87_overflow) result |= _SW_OVERFLOW;
+	if (status & _x87_underflow) result |= _SW_UNDERFLOW;
+	if (status & _x87_inexact) result |= _SW_INEXACT;
+	if (status & _x87_denormal) result |= _SW_DENORMAL;
 	return result;
 }
 
@@ -162,7 +162,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 {
 	int integer;
 	double number;
-	if (flags & X87_INVALID)
+	if (flags & _x87_invalid)
 	{
 		__asm
 		{
@@ -171,7 +171,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 			fwait
 		}
 	}
-	if (flags & X87_OVERFLOW)
+	if (flags & _x87_overflow)
 	{
 		__asm
 		{
@@ -182,7 +182,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 			fstsw ax
 		}
 	}
-	if (flags & X87_UNDERFLOW)
+	if (flags & _x87_underflow)
 	{
 		__asm
 		{
@@ -191,7 +191,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 			fwait
 		}
 	}
-	if (flags & X87_ZERO_DIVIDE)
+	if (flags & _x87_zero_divide)
 	{
 		__asm
 		{
@@ -202,7 +202,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 			fwait
 		}
 	}
-	if (flags & X87_INEXACT)
+	if (flags & _x87_inexact)
 	{
 		__asm
 		{

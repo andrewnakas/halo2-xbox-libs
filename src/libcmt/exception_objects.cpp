@@ -43,7 +43,7 @@ __forceinline int array_unwind_filter(s_exception_pointers *pointers)
 	EHExceptionRecord *record = pointers->record;
 	switch (record->code)
 	{
-	case CXX_EXCEPTION:
+	case k_cxx_exception:
 		terminate();
 	default:
 		return 0;
@@ -156,7 +156,7 @@ const char *exception::what() const
 // Frees the readable name.
 type_info::~type_info()
 {
-	_lock(LOCK_TYPE_NAMES);
+	_lock(k_lock_type_names);
 	__try
 	{
 		if (name != 0)
@@ -164,7 +164,7 @@ type_info::~type_info()
 	}
 	__finally
 	{
-		_unlock(LOCK_TYPE_NAMES);
+		_unlock(k_lock_type_names);
 	}
 }
 
@@ -174,7 +174,7 @@ type_info::~type_info()
 // @retail 0x322f78
 extern "C" void __stdcall _CxxThrowException(void *object, const _s__ThrowInfo *info)
 {
-	static const EHExceptionRecord base = { CXX_EXCEPTION, EXCEPTION_NONCONTINUABLE, 0, 0, CXX_ARGUMENTS, CXX_MAGIC, 0, 0 };
+	static const EHExceptionRecord base = { k_cxx_exception, EXCEPTION_NONCONTINUABLE, 0, 0, k_cxx_arguments, k_cxx_magic, 0, 0 };
 	EHExceptionRecord record = base;
 	record.object = object;
 	record.throw_info = info;

@@ -35,7 +35,7 @@ static int pitch_find_near_last(const float *costs, float pitch, float cost, flo
 			at = i;
 		}
 		i++;
-	} while (i < PITCH_COUNT && g_pitches[i] <= high);
+	} while (i < k_pitch_count && g_pitches[i] <= high);
 	if (cost > best)
 		best = (best + cost) * 0.5f;
 	*result = best;
@@ -49,7 +49,7 @@ static int pitch_find_maxima(const float *costs, int *found, int *chosen)
 {
 	int best = 0;
 	int count = 0;
-	int i = PITCH_COUNT - 1;
+	int i = k_pitch_count - 1;
 	float last = -1.0f;
 	float limit;
 
@@ -113,7 +113,7 @@ static void pitch_drop_short(const float *costs, int *found, int *found_count, i
 				float value;
 				int index;
 
-				ippsMinIndx_32f(&costs[i], PITCH_COUNT - i, &value, &index);
+				ippsMinIndx_32f(&costs[i], k_pitch_count - i, &value, &index);
 				found[0] = index + i;
 			}
 			else
@@ -185,7 +185,7 @@ static float pitch_try_neighbors(int index, const int *peaks, int peak_count, co
 		n = 1;
 	}
 	index++;
-	if (index < PITCH_COUNT)
+	if (index < k_pitch_count)
 	{
 		tries[n] = (pitch + g_pitches[index]) * 0.5f;
 		n++;
@@ -208,7 +208,7 @@ static float pitch_try_neighbors(int index, const int *peaks, int peak_count, co
 int pitch_list_candidates(const float *magnitudes, int count, const int *peaks, int peak_count, float *pitches, float *values, float pitch,
 	float value, int *chosen)
 {
-	float costs[PITCH_COUNT];
+	float costs[k_pitch_count];
 	int found[6];
 	float scale, best, old, cost;
 	int found_count, selected, at, i, n, index, last;

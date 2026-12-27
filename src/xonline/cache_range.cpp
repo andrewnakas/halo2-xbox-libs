@@ -33,9 +33,9 @@ c_range &c_range::operator=(const c_range &other)
 void c_range::skip_front(dword count)
 {
 	first_offset += count;
-	while (first_offset >= CONTENT)
+	while (first_offset >= k_content)
 	{
-		first_offset -= CONTENT;
+		first_offset -= k_content;
 		first_block++;
 	}
 	size -= count;
@@ -47,7 +47,7 @@ void c_range::drop_back(dword count)
 {
 	if (count > last_offset)
 	{
-		last_offset += CONTENT;
+		last_offset += k_content;
 		last_block--;
 	}
 	last_offset -= count;
@@ -62,7 +62,7 @@ void c_range::skip_blocks(dword blocks)
 	first_block = 0;
 	last_block -= blocks;
 	first_offset = 0;
-	size = last_block * CONTENT + last_offset + 1;
+	size = last_block * k_content + last_offset + 1;
 }
 
 // Keeps only the first blocks and counts from the first one: their place in a buffer of its own.
@@ -71,7 +71,7 @@ void c_range::keep_blocks(dword blocks)
 {
 	last_block -= first_block;
 	first_block = 0;
-	size += (blocks - last_block) * CONTENT - last_offset - 1;
+	size += (blocks - last_block) * k_content - last_offset - 1;
 	last_block = blocks - 1;
-	last_offset = CONTENT - 1;
+	last_offset = k_content - 1;
 }

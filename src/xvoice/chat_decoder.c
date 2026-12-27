@@ -6,14 +6,14 @@
 void *memcpy(void *, const void *, unsigned int);
 
 // what ring_find_frame_end returns without a result
-#define FRAME_NOT_THERE 0xffff
-#define FRAME_LOST 0xfffe
+#define k_frame_not_there 0xffff
+#define k_frame_lost 0xfffe
 
-// Makes the state of a decoder. 1 without memory, CHAT_CODEC_ERROR_TABLES without SSE; the caller must free what was made.
+// Makes the state of a decoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
 // @retail 0x33cde0
 word decoder_state_create(s_decoder_state **out, int mode, int want_parameters)
 {
-	s_decoder_state *decoder = chat_codec_allocate(sizeof(s_decoder_state), CHAT_MEMORY_DECODER);
+	s_decoder_state *decoder = chat_codec_allocate(sizeof(s_decoder_state), k_chat_memory_decoder);
 
 	*out = decoder;
 	if (decoder == 0)
@@ -21,10 +21,10 @@ word decoder_state_create(s_decoder_state **out, int mode, int want_parameters)
 	decoder->field_50 = mode;
 	if (want_parameters)
 		decoder->gives_parameters = 1;
-	decoder->overlap = chat_codec_allocate(CHAT_CODEC_BLOCK * sizeof(float), CHAT_MEMORY_OVERLAP);
+	decoder->overlap = chat_codec_allocate(k_chat_codec_block * sizeof(float), k_chat_memory_overlap);
 	if (decoder->overlap == 0)
 		return 1;
-	decoder->output = chat_codec_allocate(CHAT_CODEC_FRAME * sizeof(float), CHAT_MEMORY_OUTPUT);
+	decoder->output = chat_codec_allocate(k_chat_codec_frame * sizeof(float), k_chat_memory_output);
 	if (decoder->output == 0)
 		return 1;
 	if (harmonic_phases_create(&decoder->phases))
@@ -36,16 +36,16 @@ word decoder_state_create(s_decoder_state **out, int mode, int want_parameters)
 	decoder->last_block_counts[0] = 1;
 	decoder->last_block_counts[1] = 1;
 	decoder->seed = 1;
-	decoder->last_levels = chat_codec_allocate(CHAT_CODEC_LEVELS * sizeof(float), CHAT_MEMORY_LAST_FRAME);
+	decoder->last_levels = chat_codec_allocate(k_chat_codec_levels * sizeof(float), k_chat_memory_last_frame);
 	if (decoder->last_levels == 0)
 		return 1;
-	decoder->last_phases = chat_codec_allocate(CHAT_CODEC_LEVELS * sizeof(float), CHAT_MEMORY_LAST_FRAME);
+	decoder->last_phases = chat_codec_allocate(k_chat_codec_levels * sizeof(float), k_chat_memory_last_frame);
 	if (decoder->last_phases == 0)
 		return 1;
 	decoder->last_first_pitch = 100.0f;
 	decoder->last_half[0] = 100.0f;
 	if (processor_check())
-		return CHAT_CODEC_ERROR_TABLES;
+		return k_chat_codec_error_tables;
 	if (fft_create_tables())
 		return 1;
 	return 0;
@@ -59,12 +59,12 @@ word decoder_state_free(s_decoder_state **out)
 
 	if (decoder != 0)
 	{
-		chat_codec_free(decoder->overlap, CHAT_MEMORY_OVERLAP);
-		chat_codec_free(decoder->output, CHAT_MEMORY_OUTPUT);
+		chat_codec_free(decoder->overlap, k_chat_memory_overlap);
+		chat_codec_free(decoder->output, k_chat_memory_output);
 		harmonic_phases_free(&decoder->phases);
-		chat_codec_free(decoder->last_levels, CHAT_MEMORY_LAST_FRAME);
-		chat_codec_free(decoder->last_phases, CHAT_MEMORY_LAST_FRAME);
-		chat_codec_free(decoder, CHAT_MEMORY_DECODER);
+		chat_codec_free(decoder->last_levels, k_chat_memory_last_frame);
+		chat_codec_free(decoder->last_phases, k_chat_memory_last_frame);
+		chat_codec_free(decoder, k_chat_memory_decoder);
 	}
 	fft_free_tables();
 	return 0;
@@ -104,8 +104,8 @@ static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameter
 			decoder->last_block_counts[i] = decoder->block_counts[i];
 		for (i = 0; i < 2; i++)
 			decoder->block_counts[i] = 0;
-		memcpy(decoder->last_levels, magnitude, CHAT_CODEC_LEVELS * sizeof(float));
-		memcpy(decoder->last_phases, phase, CHAT_CODEC_LEVELS * sizeof(float));
+		memcpy(decoder->last_levels, magnitude, k_chat_codec_levels * sizeof(float));
+		memcpy(decoder->last_phases, phase, k_chat_codec_levels * sizeof(float));
 		memcpy(decoder->last_half, &params->pitch, sizeof(decoder->last_half));
 		decoder->last_first_pitch = params->first_pitch;
 	}
@@ -151,7 +151,7 @@ void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count
 }
 
 // Finds the end of the next `count` frames in the caller's ring. A CHAT_CODEC_ERROR_... for a wrong argument,
-// CHAT_CODEC_ERROR_NO_FRAME if the ring does not hold as many, CHAT_CODEC_ERROR_LOST if no end was found.
+// k_chat_codec_error_no_frame if the ring does not hold as many, k_chat_codec_error_lost if no end was found.
 // @retail 0x33d150
 dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word *position, byte *bit)
 {
@@ -159,33 +159,33 @@ dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word
 	word found;
 
 	if (io == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	if (io->bits == 0)
-		return CHAT_CODEC_ERROR_BITS;
+		return k_chat_codec_error_bits;
 	if (io->samples == 0)
-		return CHAT_CODEC_ERROR_SAMPLES;
+		return k_chat_codec_error_samples;
 	if (io->read_byte >= io->size)
-		return CHAT_CODEC_ERROR_READ_BYTE;
+		return k_chat_codec_error_read_byte;
 	if (io->write_byte >= io->size)
-		return CHAT_CODEC_ERROR_WRITE_BYTE;
+		return k_chat_codec_error_write_byte;
 	if (io->read_bit > 7)
-		return CHAT_CODEC_ERROR_READ_BIT;
+		return k_chat_codec_error_read_bit;
 	if (io->write_bit > 7)
-		return CHAT_CODEC_ERROR_WRITE_BIT;
-	if (codec != 0 && codec->magic == CHAT_CODEC_MAGIC)
+		return k_chat_codec_error_write_bit;
+	if (codec != 0 && codec->magic == k_chat_codec_magic)
 	{
 		if (codec->setup != 0 && codec->setup->steps != 0)
 			steps = codec->setup->steps;
 		found = ring_find_frame_end(io->bits, io->read_byte, io->write_byte, io->size, count, steps);
-		if (found == FRAME_NOT_THERE)
-			return CHAT_CODEC_ERROR_NO_FRAME;
-		if (found == FRAME_LOST)
-			return CHAT_CODEC_ERROR_LOST;
+		if (found == k_frame_not_there)
+			return k_chat_codec_error_no_frame;
+		if (found == k_frame_lost)
+			return k_chat_codec_error_lost;
 		*position = found;
 		*bit = 0;
 		return 0;
 	}
-	return CHAT_CODEC_ERROR_HANDLE;
+	return k_chat_codec_error_handle;
 }
 
 // Whether the parameters of the last frame are used up.
@@ -210,7 +210,7 @@ float decoder_get_last_pitch(s_decoder_state *decoder)
 }
 
 // Goes on by `count` frames in a ring and returns the new position. A frame ends where the highest bit of a byte is 0; `steps`
-// are the distances to try, 0 at the end. FRAME_NOT_THERE if the ring does not hold as many, FRAME_LOST if no distance fits.
+// are the distances to try, 0 at the end. k_frame_not_there if the ring does not hold as many, k_frame_lost if no distance fits.
 // @retail 0x33d270
 word ring_find_frame_end(byte *data, int read, int write, int size, int count, int *steps)
 {
@@ -220,7 +220,7 @@ word ring_find_frame_end(byte *data, int read, int write, int size, int count, i
 	int rest;
 
 	if (read == write)
-		return FRAME_NOT_THERE;
+		return k_frame_not_there;
 	passed = write > read;
 	if (steps == 0)
 		steps = g_frame_steps;
@@ -234,7 +234,7 @@ word ring_find_frame_end(byte *data, int read, int write, int size, int count, i
 			if (rest <= *step)
 			{
 				if (write > read)
-					return FRAME_NOT_THERE;
+					return k_frame_not_there;
 				read = *step - rest;
 				passed = 1;
 			}
@@ -242,17 +242,17 @@ word ring_find_frame_end(byte *data, int read, int write, int size, int count, i
 				read += *step;
 			step++;
 			if (passed && read > write)
-				return FRAME_NOT_THERE;
+				return k_frame_not_there;
 			if (read != 0)
 				last = data[read - 1] & 0x80;
 			else
 				last = data[size - 1] & 0x80;
 			if (*step == 0 && last)
-				return FRAME_LOST;
+				return k_frame_lost;
 			if (write == read)
 			{
 				if (last)
-					return FRAME_NOT_THERE;
+					return k_frame_not_there;
 				break;
 			}
 		} while (last);

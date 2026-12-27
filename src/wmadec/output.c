@@ -57,7 +57,7 @@ void __stdcall drop_samples(s_codec *codec, word *count, word size, byte *to)
 	}
 }
 
-// Notes in has_values whether one of the values is not 0. Only at the beginning of a stream (CODEC_FIRST_BLOCK), else it notes
+// Notes in has_values whether one of the values is not 0. Only at the beginning of a stream (k_codec_first_block), else it notes
 // 0.
 // @retail 0x38c519
 void __stdcall channel_look_for_values(short *values, long count, s_channel *channel, dword status)
@@ -65,7 +65,7 @@ void __stdcall channel_look_for_values(short *values, long count, s_channel *cha
 	long i;
 
 	channel->has_values = 0;
-	if (status == CODEC_FIRST_BLOCK && channel->is_coded && values != 0)
+	if (status == k_codec_first_block && channel->is_coded && values != 0)
 	{
 		for (i = 0; i < count; i++)
 		{
@@ -86,7 +86,7 @@ void __stdcall channel_look_for_lines(float *spectrum, long count, s_channel *ch
 	long i;
 
 	channel->has_values = 0;
-	if (status == CODEC_FIRST_BLOCK && channel->is_coded && values != 0)
+	if (status == k_codec_first_block && channel->is_coded && values != 0)
 	{
 		for (i = 0; i < count; i++)
 		{
@@ -133,7 +133,7 @@ void __stdcall block_finish(s_codec *codec, word *count)
 	n = codec->size - codec->next_size;
 	if (n > 0)
 		*count += (word)(n >> 1);
-	if (codec->status == CODEC_FIRST_BLOCK)
+	if (codec->status == k_codec_first_block)
 		codec_drop_first_samples(codec);
 	else if (codec->drops_next_block == 1)
 		codec->samples_to_drop = codec->block_size;
@@ -215,8 +215,8 @@ void __stdcall block_finish(s_codec *codec, word *count)
 		}
 	}
 	codec->samples_to_drop -= dropped;
-	if (codec->status == CODEC_FIRST_BLOCK)
-		codec->status = CODEC_RUNNING;
+	if (codec->status == k_codec_first_block)
+		codec->status = k_codec_running;
 }
 
 // Writes up to `count` samples of one channel, which may be any number: the block fades in over the overlap of the block
@@ -389,8 +389,8 @@ long __stdcall codec_take_samples(s_codec *codec, word *count, short *to, dword 
 		if (codec->samples_to_drop != 0)
 			drop_samples(codec, (word *)&done, codec->channel_count, (byte *)to);
 	} while (done == 0 && left != 0);
-	if (codec->status == CODEC_FIRST_BLOCK)
-		codec->status = CODEC_RUNNING;
+	if (codec->status == k_codec_first_block)
+		codec->status = k_codec_running;
 	*count = done;
 	return 0;
 }

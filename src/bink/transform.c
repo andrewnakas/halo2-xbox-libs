@@ -143,7 +143,7 @@ static void transform_block(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 }
 
 #define TWICE(value) ((value) | ((value) << 8))
-#define FOUR(a, b) ((u8)PIXEL(a) | ((u8)PIXEL(b) << 16))
+#define k_four(a, b) ((u8)PIXEL(a) | ((u8)PIXEL(b) << 16))
 
 // The same, but writes each pixel four times: 16x16 pixels.
 // @retail 0x3eb6d0
@@ -162,10 +162,10 @@ static void transform_block_doubled(u8 *out, u32 pitch, const s16 *in, const s32
 	for (i = 8; i != 0; i--)
 	{
 		ROW
-		p0 = FOUR(t0 + t7, t1 + t6);
-		p3 = FOUR(t1 - t6, t0 - t7);
-		p2 = FOUR(t3 + t4, t2 - t5);
-		p1 = FOUR(t2 + t5, t3 - t4);
+		p0 = k_four(t0 + t7, t1 + t6);
+		p3 = k_four(t1 - t6, t0 - t7);
+		p2 = k_four(t3 + t4, t2 - t5);
+		p1 = k_four(t2 + t5, t3 - t4);
 		p0 = TWICE(p0);
 		p3 = TWICE(p3);
 		p2 = TWICE(p2);

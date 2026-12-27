@@ -7,9 +7,9 @@
 
 enum
 {
-	POWERS_PER_DIGIT = 7,         // the power is taken in digits of three bits; a table has the values 1..7 of each
-	INFINITE_TOP = 0x7fff8000,    // the highest long of infinity
-	MINUS_INFINITE_TOP = 0xffff8000
+	k_powers_per_digit = 7,         // the power is taken in digits of three bits; a table has the values 1..7 of each
+	k_infinite_top = 0x7fff8000,    // the highest long of infinity
+	k_minus_infinite_top = 0xffff8000
 };
 
 // Adds two longs. Returns the carry.
@@ -65,7 +65,7 @@ extern "C" void __cdecl __shr_12(u_long_double *a)
 extern "C" void __cdecl __mtold12(const char *digits, unsigned int count, u_long_double *number)
 {
 	u_long_double other;
-	unsigned short exponent = LONG_DOUBLE_BIAS + 79;      // the number is counted in units of the lowest of 80 bits
+	unsigned short exponent = k_long_double_bias + 79;      // the number is counted in units of the lowest of 80 bits
 	number->parts[0] = 0;
 	number->parts[1] = 0;
 	number->parts[2] = 0;
@@ -111,18 +111,18 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 	product.parts[2] = 0;
 	exponent_a = a->words[5];
 	exponent_b = b->words[5];
-	sign = (exponent_a ^ exponent_b) & LONG_DOUBLE_SIGN;
-	exponent_a &= LONG_DOUBLE_SPECIAL;
-	exponent_b &= LONG_DOUBLE_SPECIAL;
+	sign = (exponent_a ^ exponent_b) & k_long_double_sign;
+	exponent_a &= k_long_double_special;
+	exponent_b &= k_long_double_special;
 	exponent = exponent_a + exponent_b;
-	if (exponent_a >= LONG_DOUBLE_SPECIAL || exponent_b >= LONG_DOUBLE_SPECIAL || exponent > LONG_DOUBLE_SPECIAL + LONG_DOUBLE_BIAS - 1)
+	if (exponent_a >= k_long_double_special || exponent_b >= k_long_double_special || exponent > k_long_double_special + k_long_double_bias - 1)
 	{
-		a->parts[2] = sign ? MINUS_INFINITE_TOP : INFINITE_TOP;
+		a->parts[2] = sign ? k_minus_infinite_top : k_infinite_top;
 		a->parts[1] = 0;
 		a->parts[0] = 0;
 		return;
 	}
-	if (exponent <= LONG_DOUBLE_BIAS - 64)           // below that no bit is left
+	if (exponent <= k_long_double_bias - 64)           // below that no bit is left
 	{
 		a->parts[2] = 0;
 		a->parts[1] = 0;
@@ -166,7 +166,7 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		p += 2;
 		i++;
 	}
-	exponent -= LONG_DOUBLE_BIAS - 1;
+	exponent -= k_long_double_bias - 1;
 	while ((short)exponent > 0 && !(product.parts[2] & 0x80000000))
 	{
 		__shl_12(&product);
@@ -213,9 +213,9 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		else
 			product.number.low++;
 	}
-	if (exponent >= LONG_DOUBLE_SPECIAL)
+	if (exponent >= k_long_double_special)
 	{
-		a->parts[2] = sign ? MINUS_INFINITE_TOP : INFINITE_TOP;
+		a->parts[2] = sign ? k_minus_infinite_top : k_infinite_top;
 		a->parts[1] = 0;
 		a->parts[0] = 0;
 		return;
@@ -245,7 +245,7 @@ extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigne
 	{
 		u_long_double *factor;
 		int digit;
-		table += POWERS_PER_DIGIT;
+		table += k_powers_per_digit;
 		digit = power & 7;
 		power >>= 3;
 		if (digit == 0)

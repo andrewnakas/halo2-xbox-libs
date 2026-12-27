@@ -33,8 +33,8 @@ void __stdcall memory_unit_start_next_partial_write()
 // @retail 0x40b72c
 void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 {
-	for (dword i = 0; i < transfer->length; i += SECTOR_BYTES)
-		memcpy(transfer->buffer + i, CORRUPT_MARK, sizeof(CORRUPT_MARK));
+	for (dword i = 0; i < transfer->length; i += k_sector_bytes)
+		memcpy(transfer->buffer + i, k_corrupt_mark, sizeof(k_corrupt_mark));
 }
 
 // True if exactly one bit is set, but not for 1: a unit with blocks of a single byte is not supported.
@@ -60,7 +60,7 @@ byte __stdcall memory_unit_lowest_bit(dword value)
 void __fastcall memory_unit_run_command(s_unit *unit)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (unit->flags & UNIT_GONE)
+	if (unit->flags & k_unit_gone)
 		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 	else
 		memory_unit_send_command(unit);

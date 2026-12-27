@@ -23,7 +23,7 @@ void cycle_from_harmonics(const float *amplitudes, const int *phases, int count,
 		out[j] = value * sines[phases[i]];
 		out[j + 1] = -(value * cosines[phases[i]]);
 	}
-	fft_inverse(out, order, FFT_NO_DIVISION);
+	fft_inverse(out, order, k_fft_no_division);
 }
 
 // Reads a period of 2^`order` samples again and again, `step` further each time, with a cubic B-spline between them. Returns

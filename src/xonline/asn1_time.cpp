@@ -4,13 +4,13 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define SECONDS_AT  14                 // where the text goes on behind the seconds
-#define SHORTEST    10                 // letters of a time: up to the hour
+#define k_seconds_at  14                 // where the text goes on behind the seconds
+#define k_shortest    10                 // letters of a time: up to the hour
 
 // parts of one; with so many digits a fraction is read
-#define HOUR_PARTS   10000000
-#define MINUTE_PARTS 100000
-#define SECOND_PARTS 1000
+#define k_hour_parts   10000000
+#define k_minute_parts 100000
+#define k_second_parts 1000
 
 extern "C"
 {
@@ -64,11 +64,11 @@ long __stdcall asn1_time_to_text(char *text, const s_asn1_time *time)
 		if (time->milliseconds != 0)
 		{
 			if (time->milliseconds % 100 == 0)
-				sprintf(text + SECONDS_AT, ".%01d", time->milliseconds / 100);
+				sprintf(text + k_seconds_at, ".%01d", time->milliseconds / 100);
 			else if (time->milliseconds % 10 == 0)
-				sprintf(text + SECONDS_AT, ".%02d", time->milliseconds / 10);
+				sprintf(text + k_seconds_at, ".%02d", time->milliseconds / 10);
 			else
-				sprintf(text + SECONDS_AT, ".%03d", time->milliseconds);
+				sprintf(text + k_seconds_at, ".%03d", time->milliseconds);
 		}
 		if (time->utc)
 			strcpy(text + asn1_string_length(text), "Z");
@@ -121,20 +121,20 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 		long offset = 0, utc = 0, minute = 0, second = 0, milliseconds = 0;
 		const char *at;
 		dword value;
-		if (asn1_string_length(text) >= SHORTEST)
+		if (asn1_string_length(text) >= k_shortest)
 		{
 			year = asn1_parse_digits(text, 4);
 			month = asn1_parse_digits(text + 4, 2);
 			day = asn1_parse_digits(text + 6, 2);
 			hour = asn1_parse_digits(text + 8, 2);
-			at = text + SHORTEST;
+			at = text + k_shortest;
 			if (*at == '.' || *at == ',')
 			{
-				value = asn1_parse_fraction(at + 1, HOUR_PARTS, &at) * 60;
-				minute = value / HOUR_PARTS;
-				value = value % HOUR_PARTS * 60;
-				second = value / HOUR_PARTS;
-				milliseconds = value % HOUR_PARTS / (HOUR_PARTS / 1000);
+				value = asn1_parse_fraction(at + 1, k_hour_parts, &at) * 60;
+				minute = value / k_hour_parts;
+				value = value % k_hour_parts * 60;
+				second = value / k_hour_parts;
+				milliseconds = value % k_hour_parts / (k_hour_parts / 1000);
 			}
 			else if (asn1_is_digit(*at))
 			{
@@ -142,16 +142,16 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 				at += 2;
 				if (*at == '.' || *at == ',')
 				{
-					value = asn1_parse_fraction(at + 1, MINUTE_PARTS, &at) * 60;
-					second = value / MINUTE_PARTS;
-					milliseconds = value % MINUTE_PARTS / (MINUTE_PARTS / 1000);
+					value = asn1_parse_fraction(at + 1, k_minute_parts, &at) * 60;
+					second = value / k_minute_parts;
+					milliseconds = value % k_minute_parts / (k_minute_parts / 1000);
 				}
 				else if (asn1_is_digit(*at))
 				{
 					second = asn1_parse_digits(at, 2);
 					at += 2;
 					if (*at == '.' || *at == ',')
-						milliseconds = asn1_parse_fraction(at + 1, SECOND_PARTS, &at);
+						milliseconds = asn1_parse_fraction(at + 1, k_second_parts, &at);
 				}
 			}
 			// the offset, hhmm or hh: read like a fraction, so that two digits stand for hours

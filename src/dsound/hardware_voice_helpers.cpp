@@ -10,9 +10,9 @@ long c_notifier::is_done(dword index)
 {
 	switch (entries[index].state)
 	{
-	case NOTIFICATION_WRITTEN:
+	case _notification_written:
 		return 1;
-	case NOTIFICATION_PENDING:
+	case _notification_pending:
 		return 0;
 	default:
 		return 0;
@@ -25,7 +25,7 @@ dword c_hardware_voice::bytes_to_samples(dword bytes)
 {
 	dword samples = bytes / settings->format.block_size;
 	if (settings->format.tag == WAVE_FORMAT_PACKED)
-		samples *= PACKED_BLOCK_SAMPLES;
+		samples *= k_packed_block_samples;
 	return samples;
 }
 
@@ -35,7 +35,7 @@ dword c_hardware_voice::bytes_to_samples(dword bytes)
 dword c_hardware_voice::samples_to_bytes(dword samples)
 {
 	if (settings->format.tag == WAVE_FORMAT_PACKED)
-		return samples / PACKED_BLOCK_SAMPLES * settings->format.block_size;
+		return samples / k_packed_block_samples * settings->format.block_size;
 	return settings->format.block_size * samples;
 }
 

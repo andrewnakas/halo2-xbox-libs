@@ -72,14 +72,14 @@ short decoder_mode_bits(s_wmav_decoder *decoder, word mode)
 		return -1;
 	entry = &g_decoder_modes[i];
 	bits = (word)(entry->gain_bits + entry->code_bits) * entry->parts;
-	if (entry->pitch_coding == PITCH_FRAME)
+	if (entry->pitch_coding == k_pitch_frame)
 		bits += decoder->pitch_width;
-	else if (entry->pitch_coding == PITCH_PART)
+	else if (entry->pitch_coding == k_pitch_part)
 		bits += (entry->parts - 1) * decoder->lag_difference_width + decoder->lag_width;
 	return bits;
 }
 
-// Reads the line spectral frequencies of a superframe or of one frame and keeps them in order. WMAV_NEED_DATA if bits are
+// Reads the line spectral frequencies of a superframe or of one frame and keeps them in order. k_wmav_need_data if bits are
 // missing.
 // @retail 0x345625
 HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
@@ -105,7 +105,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 		last = decoder->lsfs[decoder->frame];
 	}
 	if ((dword)decoder->superframe_bits < (dword)(decoder->superframe_position + bits))
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	switch (decoder->order)
 	{
 	case 10:
@@ -121,7 +121,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 			row = 2;
 		break;
 	default:
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	if (decoder->after_speech == 0)
 	{
@@ -139,26 +139,26 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 		if (decoder->joint_lsf)
 		{
 			if (lsf_read_10(stream, &decoder->superframe_position, last))
-				return WMAV_FAIL;
+				return k_wmav_fail;
 			if (lsf_read_pair_10(stream, &decoder->superframe_position, last, difference, residual, prediction, decoder->prediction_kind))
-				return WMAV_FAIL;
+				return k_wmav_fail;
 		}
 		else if (lsf_read_10(stream, &decoder->superframe_position, last))
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		break;
 	case 16:
 		if (decoder->joint_lsf)
 		{
 			if (lsf_read_16(stream, &decoder->superframe_position, last))
-				return WMAV_FAIL;
+				return k_wmav_fail;
 			if (lsf_read_pair_16(stream, &decoder->superframe_position, last, difference, residual, prediction, decoder->prediction_kind))
-				return WMAV_FAIL;
+				return k_wmav_fail;
 		}
 		else if (lsf_read_16(stream, &decoder->superframe_position, last))
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		break;
 	default:
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	}
 	if (decoder->joint_lsf)
 	{
@@ -180,7 +180,7 @@ HRESULT decoder_read_lsf(s_wmav_decoder *decoder)
 	}
 	for (i = 0; i < decoder->order; i++)
 		decoder->last_superframe_lsf[i] = last[i];
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Reads the mode of a frame and takes its values from the table.
@@ -193,7 +193,7 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 	short i;
 
 	if (bits_get_tree_code(g_mode_code_tree, 8, &code, decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits))
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	mode = decoder->mode_tree[code];
 	for (i = 0; i < 17; i++)
 	{
@@ -201,7 +201,7 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 			break;
 	}
 	if (i >= 17)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	entry = &g_decoder_modes[i];
 	decoder->type = entry->type;
 	decoder->pitch_coding = entry->pitch_coding;
@@ -209,11 +209,11 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 	decoder->code_book = entry->code_book;
 	decoder->pulses = entry->pulses;
 	decoder->part_samples = decoder->frame_samples / decoder->parts;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Reads the epoch of a frame, from 6 bits or from 8 if it lies in the second half, and works out where the windows around the
-// epochs lie. WMAV_FAIL for more than 11 windows, WMAV_NEED_DATA if bits are missing.
+// epochs lie. k_wmav_fail for more than 11 windows, k_wmav_need_data if bits are missing.
 // @retail 0x3459f0
 HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 {
@@ -253,16 +253,16 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 	else
 		decoder->window_width = 24;
 	for (count = 0; count < 11; count++)
-		starts[count] = NO_EPOCH;
+		starts[count] = k_no_epoch;
 	for (count = 0; count < 11; count++)
-		centers[count] = NO_EPOCH;
+		centers[count] = k_no_epoch;
 	count = 0;
 	width = decoder->window_width;
 	position = decoder->epoch;
 	for (; position < decoder->frame_samples + width / 2; count++)
 	{
 		if (count >= 11)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		starts[count] = position - width / 2;
 		centers[count] = position;
 		part = MIN(MAX(position / half, 0), 1);
@@ -271,7 +271,7 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 	numbers = (short *)&decoder->first_window_count;
 	numbers[1] = 0;
 	numbers[0] = 0;
-	decoder->first_window_start = decoder->second_window_start = NO_EPOCH;
+	decoder->first_window_start = decoder->second_window_start = k_no_epoch;
 	first_moves = second_moves = first_found = second_found = 0;
 	for (i = 0; i < 11; i++)
 	{
@@ -300,7 +300,7 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 		}
 	}
 	center = numbers[2];
-	if (center != NO_EPOCH && first_moves == 1)
+	if (center != k_no_epoch && first_moves == 1)
 	{
 		if (center - decoder->half_pitches[0] + width - 1 >= 0)
 			do
@@ -310,13 +310,13 @@ HRESULT decoder_read_windows(s_wmav_decoder *decoder)
 			}
 			while (decoder->first_window_start - decoder->half_pitches[0] + width - 1 >= 0);
 	}
-	if (decoder->second_window_start != NO_EPOCH && second_moves == 1)
+	if (decoder->second_window_start != k_no_epoch && second_moves == 1)
 	{
 		while (decoder->second_window_start - (step = decoder->half_pitches[1]) + width - 1 >= 0)
 			decoder->second_window_start -= step;
 	}
 	decoder->first_half_empty = decoder->first_window_count == 0;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // The pitch at each sample of a frame, on a line from the last frame's pitch. After a frame without pitch, or if the pitch
@@ -331,7 +331,7 @@ void decoder_interpolate_pitch(s_wmav_decoder *decoder, float *pitches)
 	word position;
 	int i;
 
-	if (decoder->last_type == CLASS_UNVOICED || decoder->last_type == CLASS_SILENCE || difference / ((pitch + last) * 0.5f) > 0.1f)
+	if (decoder->last_type == k_class_unvoiced || decoder->last_type == k_class_silence || difference / ((pitch + last) * 0.5f) > 0.1f)
 		last = pitch;
 	decoder->half_pitches[0] = (word)(pitch * 0.25f + last * 0.75f + 0.5f);
 	decoder->half_pitches[1] = (word)(pitch * 0.75f + last * 0.25f + 0.5f);
@@ -353,10 +353,10 @@ void decoder_end_frame(s_wmav_decoder *decoder)
 {
 	switch (decoder->pitch_coding)
 	{
-	case PITCH_NONE:
+	case k_pitch_none:
 		decoder->last_pitch = 0;
 		break;
-	case PITCH_PART:
+	case k_pitch_part:
 		decoder->last_pitch = decoder->part_pitches[decoder->parts - 1];
 		break;
 	default:
@@ -426,14 +426,14 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	if (decoder->joint_lsf == 0)
 	{
 		if (decoder_read_lsf(decoder))
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	decoder->lsf = decoder->lsfs[frame];
 	result = decoder_read_mode(decoder);
 	if (result)
 		return result;
 	kept = 8 / decoder->parts;
-	if (decoder->pitch_coding == PITCH_FRAME)
+	if (decoder->pitch_coding == k_pitch_frame)
 	{
 		result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &decoder->pitch, (word)decoder->min_lag,
 			(word)(decoder->max_lag - 1), 1);
@@ -441,19 +441,19 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			return result;
 		decoder_interpolate_pitch(decoder, pitches);
 	}
-	if (decoder->pitch_coding == PITCH_NONE)
+	if (decoder->pitch_coding == k_pitch_none)
 	{
 		for (i = 0; i < decoder->parts; i++)
 			decoder->part_pitches[i] = 0;
 	}
-	if (decoder->code_book == CODE_SILENCE)
+	if (decoder->code_book == k_code_silence)
 	{
 		result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &index, 0, 0xff, 1);
 		if (result)
 			return result;
 		gain = g_silence_gains[index];
 	}
-	if (decoder->code_book == CODE_WINDOWS)
+	if (decoder->code_book == k_code_windows)
 	{
 		result = decoder_read_windows(decoder);
 		if (result)
@@ -461,10 +461,10 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	}
 	switch (decoder->code_book)
 	{
-	case CODE_SILENCE:
+	case k_code_silence:
 		decoder->post_filter_mode = 0;
 		break;
-	case CODE_NOISE:
+	case k_code_noise:
 		decoder->post_filter_mode = 1;
 		break;
 	default:
@@ -478,7 +478,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	count = decoder->part_samples;
 	for (part = 0; part < decoder->parts; part++)
 	{
-		if (decoder->pitch_coding == PITCH_PART)
+		if (decoder->pitch_coding == k_pitch_part)
 		{
 			short delta;
 
@@ -503,11 +503,11 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 		}
 		switch (decoder->code_book)
 		{
-		case CODE_SILENCE:
+		case k_code_silence:
 			codes[0] = noise_position(decoder->seed, part, count);
 			float_mul(&g_noise[codes[0]], gain, fresh, count);
 			break;
-		case CODE_NOISE:
+		case k_code_noise:
 			result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &codes[0], 0, 0xff, 1);
 			if (result)
 				return result;
@@ -517,7 +517,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			gain = g_unvoiced_gains[index];
 			float_mul(&g_noise[codes[0]], gain, fresh, count);
 			break;
-		case CODE_WINDOWS:
+		case k_code_windows:
 			if (decoder->epoch_in_second_half == 1 && part == 0)
 				result = bits_get_numbers(decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits, &codes[0], 0, 0x3ff, 1);
 			else
@@ -535,7 +535,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			window_decode(part, (short)(&decoder->first_window_count)[part], decoder->window_width, fresh, codes, 1, (&decoder->first_window_start)[part], count,
 				decoder->half_pitches[part], &unused, decoder->first_half_empty);
 			break;
-		case CODE_PULSES_80:
+		case k_code_pulses_80:
 			switch (decoder->pulses)
 			{
 			case 5:
@@ -559,7 +559,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			}
 			pulses_decode(decoder->pulses, count, fresh, codes);
 			break;
-		case CODE_PULSES_40:
+		case k_code_pulses_40:
 			switch (decoder->pulses)
 			{
 			case 5:
@@ -583,7 +583,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			}
 			pulses_decode(decoder->pulses, count, fresh, codes);
 			break;
-		case CODE_PULSES_20:
+		case k_code_pulses_20:
 			switch (decoder->pulses)
 			{
 			case 5:
@@ -608,15 +608,15 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			pulses_decode(decoder->pulses, count, fresh, codes);
 			break;
 		default:
-			return WMAV_FAIL;
+			return k_wmav_fail;
 		}
 		scale = 1.0f;
 		switch (decoder->code_book)
 		{
-		case CODE_WINDOWS:
-		case CODE_PULSES_80:
-		case CODE_PULSES_40:
-		case CODE_PULSES_20:
+		case k_code_windows:
+		case k_code_pulses_80:
+		case k_code_pulses_40:
+		case k_code_pulses_20:
 			energy = float_dot_product(fresh, fresh, count);
 			energy = energy < count ? 1.0f : energy / count;
 			gain = (float)(g_mean_code_level / square_root(energy));
@@ -641,19 +641,19 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 		float_fill(decoder->gain_factors, scale, kept);
 		switch (decoder->pitch_coding)
 		{
-		case PITCH_NONE:
+		case k_pitch_none:
 			float_clear(old, count);
 			break;
-		case PITCH_FRAME:
+		case k_pitch_frame:
 			adaptive_code_along_lags(excitation + position, count, pitches + position);
 			float_mul(excitation + position, old_gain, old, count);
 			break;
-		case PITCH_PART:
+		case k_pitch_part:
 			adaptive_code_decode(excitation + position, count, old, pitch);
 			float_mul(old, old_gain, old, count);
 			break;
 		}
-		if (decoder->pitch_coding == PITCH_NONE)
+		if (decoder->pitch_coding == k_pitch_none)
 			float_copy(fresh, excitation + position, count);
 		else
 			float_add(fresh, old, excitation + position, count);
@@ -681,5 +681,5 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 	float_copy(excitation + (decoder->frame_samples - decoder->history_samples), decoder->excitation_history, (word)decoder->history_samples);
 	decoder_end_frame(decoder);
 	decoder->frame++;
-	return WMAV_OK;
+	return k_wmav_ok;
 }

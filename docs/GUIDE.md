@@ -39,7 +39,7 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - One source per chunk of `./xl plan`: `src/<library>/<start address>.cpp`, first a line saying what the code does, then
   `// @flags /O1 /Oi` (or what fits the library; find out with 3-4 small functions first, and see the table below), `#include "xl.h"` (types, HRESULT macros, xuid_t, try_lock). `.c` files work too.
 - Structures shared by several files of a library go to `include/<library>.h`. Only the lane that owns the library edits it.
-- **Names carry the retail address** until they get a real name (then see the last chapter): functions `function_3b065b`, data `data_48480c`, members
+- **Names carry the retail address** until they get a real name (then see the last chapter): functions `function_3b065b`, data `g_48480c` (the listing says `data_48480c`; both are understood), members
   `c_client::function_3b0670`. The referee resolves relocations through that suffix. A better name is fine if the suffix
   stays: `close_task_3b0670`. Functions that already have a name in the listing (libcmt, xapilib, xvoice) use exactly that
   (decorated) name: write the class/namespace so that it comes out.
@@ -148,7 +148,8 @@ After the match a library is made readable; `src/xpp` is the example. The forms 
    field names of other records are safe. `python tools/words.py stat` counts what is left. A list that exchanges two names must run only once.
 2. A name says what the code does. What the code does not show stays `field_1c`, or gets a neutral name with a remark. No names from the
    development kit, its symbols or leaked source; public Win32, NT, USB, OHCI and SCSI names are fine.
-3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header.
+3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header: `k_name`, in an enum `_name`
+   (`tools/style.py`). `tools/layout.py write` adds `CHECK_SIZE` to the records and checks the offsets in the comments.
 4. `docs/files/<library>.txt` says which functions go into which file; `tools/resort.py` writes the new files to a folder of their own (it reads
    `.cpp` files only; sort a C library by hand). Check them
    there: a function may need another one in its file, or must not see it. Say so in the file.

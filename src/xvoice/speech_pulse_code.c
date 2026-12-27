@@ -2,6 +2,7 @@
 // speech_pulse_search.c), pulses_decode makes the code vector from what was read.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
+#include "layout_checks.h"
 
 typedef struct                  // 0xb90 bytes: twenty times the s_pulses of tracks_search, of which the first one holds the result
 {
@@ -9,6 +10,7 @@ typedef struct                  // 0xb90 bytes: twenty times the s_pulses of tra
 	short count;                 // 0x28
 	int signs[729];              // 0x2c
 } s_found_pulses;
+CHECK_SIZE(s_found_pulses, 0xb90);
 
 void float_clear(float *values, short count);
 void pulse_from_code(short code, short tracks, short pulses, short *positions, short *signs);
@@ -17,7 +19,7 @@ int tracks_search(const float *target, const float *impulse, short count, float 
 int pulse_to_code(short *positions, short *signs, short step, int count, short *index);
 void packet_put_numbers(byte *packet, const void *values, int low, int high, short count);
 
-// Finds the 5, 7 or 10 pulses on five tracks that fit the target best and writes their code. WMAV_UNEXPECTED for a part that
+// Finds the 5, 7 or 10 pulses on five tracks that fit the target best and writes their code. k_wmav_unexpected for a part that
 // has not 80, 40 or 20 samples; else hands the error of a step on.
 // @retail 0x359873
 int pulse_code_search(const float *target, const float *filter, short pulse_count, short count, float *out, float *gain, byte *packet, short effort)
@@ -192,7 +194,7 @@ int pulse_code_search(const float *target, const float *filter, short pulse_coun
 			packet_put_numbers(packet, codes, 0, 0x1f, 5);
 	}
 	else
-		return WMAV_UNEXPECTED;
+		return k_wmav_unexpected;
 	return 0;
 }
 

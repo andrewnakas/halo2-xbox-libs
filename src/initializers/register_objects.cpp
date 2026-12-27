@@ -6,8 +6,10 @@
 // @ltcg
 // @nopin
 #include "initializers_lib.h"
+#include "layout_checks.h"
 
 struct s_object { long words[5]; };     // any of them; the words mean nothing
+CHECK_SIZE(s_object, 0x14);
 extern s_object g_shader_cache, g_session_lifecycle_state, g_cache_file_table,
 	g_network_runtime_objects, g_window_manager, g_online_result_upload_connection;
 
@@ -20,8 +22,9 @@ struct s_upload_storage
 	long attempt_count;             // 0x10
 	dword expires;                  // 0x14: milliseconds, as GetTickCount counts them
 };
+CHECK_SIZE(s_upload_storage, 0x18);
 extern s_upload_storage g_upload_storage;
-extern long data_54760c;                // stands between the two, and nothing else uses it
+extern long g_54760c;                // stands between the two, and nothing else uses it
 
 // nowhere defined: calls that keep the stand-ins from being changed
 void outside_1(long value);
@@ -155,7 +158,7 @@ void construct_window_manager()
 void construct_online_result_upload_connection()
 {
 	http_connection_constructor(&g_online_result_upload_connection);
-	data_54760c = 0;
+	g_54760c = 0;
 	g_upload_storage.buffer = 0;
 	g_upload_storage.capacity = 0;
 	g_upload_storage.bytes_written = 0;

@@ -2,8 +2,10 @@
 // addresses that the frame handler makes.
 // @flags /O1
 #include "crt_eh.h"
+#include "layout_checks.h"
 
 struct _EXCEPTION_POINTERS { EHExceptionRecord *record; void *context; };
+CHECK_SIZE(_EXCEPTION_POINTERS, 0x8);
 typedef long (__stdcall *exception_filter)(_EXCEPTION_POINTERS *);
 
 extern "C"

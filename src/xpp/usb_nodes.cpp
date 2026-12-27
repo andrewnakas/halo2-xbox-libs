@@ -6,23 +6,23 @@
 #include "xpp_lib.h"
 
 #define TRANSFER_ERRORS \
-	case USB_CONDITION: case USB_CONDITION | 1: case USB_CONDITION | 2: case USB_CONDITION | 3: case USB_HALTED: \
-	case USB_CONDITION | 5: case USB_CONDITION | 6: case USB_CONDITION | 7: case USB_CONDITION | 8: case USB_CONDITION | 9: \
-	case USB_CONDITION | 10: case USB_CONDITION | 11: case USB_CONDITION | 12: case USB_CONDITION | 13: case USB_CONDITION | 14
+	case k_usb_condition: case k_usb_condition | 1: case k_usb_condition | 2: case k_usb_condition | 3: case k_usb_halted: \
+	case k_usb_condition | 5: case k_usb_condition | 6: case k_usb_condition | 7: case k_usb_condition | 8: case k_usb_condition | 9: \
+	case k_usb_condition | 10: case k_usb_condition | 11: case k_usb_condition | 12: case k_usb_condition | 13: case k_usb_condition | 14
 
-__forceinline long is_built_in_hub(c_node *node) { return node->type == NODE_HUB && (node->port & NODE_PORT) == 1; }
+__forceinline long is_built_in_hub(c_node *node) { return node->type == k_node_hub && (node->port & k_node_port) == 1; }
 
 // The end of the first page of memory, where the start-up code lies.
-#define START_PAGE_END 0x80001000
+#define k_start_page_end 0x80001000
 
 extern dword g_start_page_left;         // what is left of the page the initialisation may use
 
 c_node::c_node()
 {
-	type = NODE_FREE;
-	parent = NODE_NONE;
-	child = NODE_NONE;
-	sibling = NODE_NONE;
+	type = k_node_free;
+	parent = k_node_none;
+	child = k_node_none;
+	sibling = k_node_none;
 }
 
 // Takes a node from the free list. It does not notice an empty list: sum_needs has to count enough of them.
@@ -31,11 +31,11 @@ c_node *c_nodes::take_node()
 {
 	byte index = free;
 	free = nodes[index].parent;
-	nodes[index].parent = NODE_NONE;
-	nodes[index].child = NODE_NONE;
-	nodes[index].sibling = NODE_NONE;
+	nodes[index].parent = k_node_none;
+	nodes[index].child = k_node_none;
+	nodes[index].sibling = k_node_none;
 	nodes[index].extension = 0;
-	nodes[index].type_index = TYPE_INDEX_NONE;
+	nodes[index].type_index = k_type_index_none;
 	return &nodes[index];
 }
 
@@ -117,18 +117,18 @@ long __stdcall usb_win32_error(long status)
 	switch (status)
 	{
 	TRANSFER_ERRORS:
-	case USB_CONDITION | 0x10:
-	case USB_WRONG_LENGTH:
+	case k_usb_condition | 0x10:
+	case k_usb_wrong_length:
 		return ERROR_IO_DEVICE;
-	case USB_NO_BANDWIDTH:
+	case k_usb_no_bandwidth:
 		return ERROR_NO_SYSTEM_RESOURCES;
-	case USB_NO_MEMORY:
+	case k_usb_no_memory:
 		return ERROR_OUTOFMEMORY;
-	case USB_CANCELLED:
+	case k_usb_cancelled:
 		return ERROR_CANCELLED;
 	default:
 		return ERROR_GEN_FAILURE;
-	case USB_PENDING:
+	case k_usb_pending:
 		return ERROR_IO_PENDING;
 	case 0:
 		return 0;
@@ -142,17 +142,17 @@ long __stdcall usb_nt_status(long status)
 	switch (status)
 	{
 	TRANSFER_ERRORS:
-	case USB_CONDITION | 0x10:
-	case USB_WRONG_LENGTH:
+	case k_usb_condition | 0x10:
+	case k_usb_wrong_length:
 		return STATUS_IO_DEVICE_ERROR;
-	case USB_NO_BANDWIDTH:
-	case USB_NO_MEMORY:
+	case k_usb_no_bandwidth:
+	case k_usb_no_memory:
 		return STATUS_INSUFFICIENT_RESOURCES;
-	case USB_CANCELLED:
+	case k_usb_cancelled:
 		return STATUS_CANCELLED;
 	default:
 		return STATUS_UNSUCCESSFUL;
-	case USB_PENDING:
+	case k_usb_pending:
 		return STATUS_PENDING;
 	case 0:
 		return 0;
@@ -181,17 +181,17 @@ void *c_node::find_endpoint(byte in_type, byte in, byte skip)
 		descriptor = (s_endpoint_descriptor *)((byte *)descriptor + descriptor->length);
 		if ((byte *)descriptor >= end)
 			break;
-		if (descriptor->type == DESCRIPTOR_ENDPOINT && (descriptor->attributes & ENDPOINT_TYPE_MASK) == in_type && in_type != ENDPOINT_CONTROL
-			&& !(descriptor->address & ENDPOINT_IN) == !in && skip-- == 0)
+		if (descriptor->type == k_descriptor_endpoint && (descriptor->attributes & k_endpoint_type_mask) == in_type && in_type != k_endpoint_control
+			&& !(descriptor->address & k_endpoint_in) == !in && skip-- == 0)
 		{
 			result = descriptor;
 			break;
 		}
-	} while (descriptor->type != DESCRIPTOR_INTERFACE);
+	} while (descriptor->type != k_descriptor_interface);
 	return result;
 }
 
-// Where the device sits, see SLOT_SECOND_SOCKET.
+// Where the device sits, see k_slot_second_socket.
 // @retail 0x40b29f
 dword c_node::get_slot()
 {
@@ -204,7 +204,7 @@ dword c_node::get_slot()
 long c_node::open_control_endpoint(s_request *request)
 {
 	c_node *device = 0;
-	if (type == NODE_INTERFACE)
+	if (type == k_node_interface)
 	{
 		device = get_parent();
 		if (device->endpoint != 0)
@@ -217,11 +217,11 @@ long c_node::open_control_endpoint(s_request *request)
 	}
 	request->open.address = address;
 	request->open.number = 0;
-	request->open.type = ENDPOINT_CONTROL;
+	request->open.type = k_endpoint_control;
 	request->open.packet_size = packet_size;
 	request->open.low_speed = port >> 7;
 	request->open.toggle = 0;
-	request->function = USB_OPEN;
+	request->function = k_usb_open;
 	long result = ohci_dispatch_request(HOST(controller), request);
 	if (SUCCEEDED(result))
 	{
@@ -239,7 +239,7 @@ long c_node::close_control_endpoint(s_request *request)
 {
 	void *old = endpoint;
 	endpoint = 0;
-	if (type == NODE_INTERFACE)
+	if (type == k_node_interface)
 	{
 		for (c_node *node = get_parent()->get_child(); node != 0; node = node->get_sibling())
 		{
@@ -252,7 +252,7 @@ long c_node::close_control_endpoint(s_request *request)
 		}
 		get_parent()->endpoint = 0;
 	}
-	request->function = USB_CLOSE;
+	request->function = k_usb_close;
 	request->endpoint = old;
 	request->close.next = 0;
 	return ohci_dispatch_request(HOST(controller), request);
@@ -263,7 +263,7 @@ long c_node::close_control_endpoint(s_request *request)
 c_node *c_node::find_child(byte in_port)
 {
 	c_node *node = get_child();
-	while (node != 0 && (node->port & ~NODE_LOW_SPEED) != (in_port & ~NODE_LOW_SPEED))
+	while (node != 0 && (node->port & ~k_node_low_speed) != (in_port & ~k_node_low_speed))
 		node = node->get_sibling();
 	return node;
 }
@@ -273,14 +273,14 @@ c_node *c_node::find_child(byte in_port)
 void c_node::add_child(c_node *node)
 {
 	byte index = node - g_usb_nodes.nodes;
-	node->sibling = NODE_NONE;
+	node->sibling = k_node_none;
 	node->parent = this - g_usb_nodes.nodes;
 	c_node *last = get_child();
 	if (last == 0)
 		child = index;
 	else
 	{
-		while (last->sibling != NODE_NONE)
+		while (last->sibling != k_node_none)
 			last = last->get_sibling();
 		last->sibling = index;
 	}
@@ -295,7 +295,7 @@ byte c_node::remove_child(c_node *node)
 	if (before == node)
 	{
 		child = node->sibling;
-		if (child == NODE_NONE)
+		if (child == k_node_none)
 			more = 0;
 	}
 	else
@@ -309,36 +309,36 @@ byte c_node::remove_child(c_node *node)
 		if (before != 0)
 			before->sibling = node->sibling;
 	}
-	node->sibling = NODE_NONE;
-	node->parent = NODE_NONE;
+	node->sibling = k_node_none;
+	node->parent = k_node_none;
 	return more;
 }
 
 // Works out the slot from the ports on the way: 0..3 for the port of the console (ports 3, 4, 1, 2 of the root in this order),
-// SLOT_SECOND_SOCKET more for what sits in the third port of the hub there. SLOT_NONE = not a place for devices: port 5 or higher of the
+// k_slot_second_socket more for what sits in the third port of the hub there. k_slot_none = not a place for devices: port 5 or higher of the
 // console or of that hub, or a hub too deep down. path[0] is the root, path[depth] the device.
 // @retail 0x40b46a
 void c_node::find_slot(c_node **path, dword depth)
 {
-	slot = (path[1]->port & NODE_PORT) - 1;
+	slot = (path[1]->port & k_node_port) - 1;
 	if ((long)slot >= 4)
 	{
-		slot = SLOT_NONE;
+		slot = k_slot_none;
 		return;
 	}
 	slot ^= 2;
-	if (path[depth]->type == NODE_HUB)
+	if (path[depth]->type == k_node_hub)
 	{
 		if (depth != 1 && !(g_more_hubs && depth == 2))
-			slot = SLOT_NONE;
+			slot = k_slot_none;
 	}
 	else if (depth > 1)
 	{
-		dword number = (path[2]->port & NODE_PORT) - 1;
+		dword number = (path[2]->port & k_node_port) - 1;
 		if (number > 3)
-			slot = SLOT_NONE;
+			slot = k_slot_none;
 		else if (number == 2)
-			slot += SLOT_SECOND_SOCKET;
+			slot += k_slot_second_socket;
 	}
 }
 
@@ -351,7 +351,7 @@ long c_node::send_request(s_request *request)
 	byte wait = 0;
 	long result;
 
-	if ((request->function & USB_MAY_COME_LATER) && request->done == 0)
+	if ((request->function & k_usb_may_come_later) && request->done == 0)
 	{
 		wait = 1;
 		INIT_EVENT(&event, NotificationEvent, 0);
@@ -360,25 +360,25 @@ long c_node::send_request(s_request *request)
 	}
 	switch (request->function)
 	{
-	case USB_CLOSE_CONTROL:
+	case k_usb_close_control:
 		result = close_control_endpoint(request);
 		break;
-	case USB_OPEN_CONTROL:
+	case k_usb_open_control:
 		result = open_control_endpoint(request);
 		break;
-	case USB_CLOSE:
+	case k_usb_close:
 		request->open.toggle = &toggle;
 		goto send;
-	case USB_CONTROL:
+	case k_usb_control:
 		if (request->endpoint == 0)
 			request->endpoint = endpoint;
-		if (request->setup.request == SET_CONFIGURATION)
+		if (request->setup.request == k_set_configuration)
 			toggle = 0;           // all endpoints begin again with DATA0
 		goto send;
-	case USB_OPEN_ISOCHRONOUS:
+	case k_usb_open_isochronous:
 		request->open.address = address;
 		goto send;
-	case USB_OPEN:
+	case k_usb_open:
 		request->open.address = address;
 		request->open.toggle = &toggle;
 		request->open.low_speed = port >> 7;
@@ -401,12 +401,12 @@ send:
 }
 
 // Works out the slot on hardware with a built-in hub in the first port: as find_slot, but without that hub, so that its ports count as
-// the console's. The hub itself gets slot 0; what sits at the other ports of the root gets SLOT_NONE.
+// the console's. The hub itself gets slot 0; what sits at the other ports of the root gets k_slot_none.
 // @retail 0x40b5c9
 void c_node::find_slot_behind_hub(c_node **path, dword depth)
 {
 	if (!is_built_in_hub(path[1]))
-		slot = SLOT_NONE;
+		slot = k_slot_none;
 	else if (depth == 1)
 		slot = 0;
 	else
@@ -427,11 +427,11 @@ void c_node::set_slot()
 	{
 		i--;
 		path[i] = path[i + 1]->get_parent();
-	} while (path[i]->type != NODE_ROOT);
+	} while (path[i]->type != k_node_root);
 
 	dword depth = 5 - i;
 	c_node **start = &path[i];
-	if (XboxHardwareInfo.Flags & HARDWARE_BUILT_IN_HUB)
+	if (XboxHardwareInfo.Flags & k_hardware_built_in_hub)
 		find_slot_behind_hub(start, depth);
 	else
 		find_slot(start, depth);
@@ -447,7 +447,7 @@ void *__stdcall usb_allocate_at_start(dword size, dword tag)
 	void *result;
 	if (g_start_page_left >= needed)
 	{
-		result = (void *)(START_PAGE_END - g_start_page_left);
+		result = (void *)(k_start_page_end - g_start_page_left);
 		g_start_page_left -= needed;
 		KfLowerIrql(irql);
 		memset(result, 0xcc, needed);
@@ -465,7 +465,7 @@ void *__stdcall usb_allocate_at_start(dword size, dword tag)
 void c_nodes::free_node(c_node *node)
 {
 	byte index = node - nodes;
-	nodes[index].type = NODE_FREE;
+	nodes[index].type = k_node_free;
 	nodes[index].parent = free;
 	free = index;
 }
@@ -478,7 +478,7 @@ void c_node::device_connected(byte in_port, byte retries_left)
 	c_node *node = g_usb_nodes.take_node();
 	if (node != 0)
 	{
-		node->type = NODE_WAITING;
+		node->type = k_node_waiting;
 		node->port = in_port;
 		node->next = 0;
 		node->controller = controller;
@@ -501,14 +501,14 @@ void c_node::device_connected(byte in_port, byte retries_left)
 		}
 		else
 		{
-			node->type = NODE_CURRENT;
+			node->type = k_node_current;
 			g_usb_nodes.tries = retries_left;
 			g_usb_nodes.busy = 1;
 			g_usb_nodes.removed = 0;
 			g_usb_nodes.current = node;
-			g_usb_nodes.state = STAGE_SETTLE;
+			g_usb_nodes.state = k_stage_settle;
 			node->address = 0;
-			g_usb_nodes.timer_state = ENUMERATION_TIMER_SETTLE;
+			g_usb_nodes.timer_state = k_enumeration_timer_settle;
 			start_timer(&g_usb_nodes.timer, -USB_SETTLE_TIME, &g_usb_nodes.dpc);
 		}
 	}

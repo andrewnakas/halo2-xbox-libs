@@ -20,7 +20,7 @@
 46182c c_initializers_end | end of that table
 461848 launch_hooks | functions that take over XLaunchNewImageA
 461850 launch_hooks_end | end of that table
-461860 physical_protections | by ATTRIBUTE_PROTECTION_SHIFT: read only; writable without cache; writable; writable with write combining
+461860 physical_protections | by k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
 461870 dashboard_partition | "\\Device\\Harddisk0\\Partition2\\"
 461890 update_path_format | "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 4618c0 drive_y | "\\??\\Y:", the partition of the dashboard
@@ -68,7 +68,7 @@
 2d0834 XWriteTitleInfoNoReboot | Writes into the launch data page what is to be started next: the path, with the target of drive D: and a semicolon in front if `with_d_drive` is set, and 3,072 bytes of data unless `type` is LDT_NONE. The page outlives the restart. STATUS_NO_MEMORY if there is no page.
 2d0915 XGetLaunchInfo | Takes the data that the title before this one has left, and frees their page. ERROR_NOT_FOUND if there are none, or if they are for another title.
 2d0979 XWriteTitleInfoAndRebootA | Writes the launch data page and restarts the console. Returns only if there is no memory for the page, with an error code.
-2d09c0 XMemAllocDefault | Allocates memory by the attributes: from the process heap, or physical memory with ATTRIBUTE_PHYSICAL. Alignment and page protection count for physical memory only. Returns 0 on failure.
+2d09c0 XMemAllocDefault | Allocates memory by the attributes: from the process heap, or physical memory with k_attribute_physical. Alignment and page protection count for physical memory only. Returns 0 on failure.
 2d0a60 XMemFreeDefault | Frees memory of XMemAllocDefault. The attributes must say again whether it is physical memory.
 2d0a7a mainXapiStartup | The title's first thread: starts the library, runs the initializers and calls the title's main function. If that returns, the console goes back to the dashboard.
 2d0aee mainCRTStartup | The entry of the executable: works out how much memory each thread needs for its variables and starts the first thread. Without a thread the console restarts into the dashboard.
@@ -81,7 +81,7 @@
 2d0ea4 XapipUpdateSaveDDriveMappingToLaunchPage | Saves the target of drive D: and the path of the program in the unused part of the launch data page, so that the next title finds its drive D: again. Does nothing if both are too long for it.
 2d0f25 XapipUpdateDetectAndVerify | Looks whether drive T: has an update for this version of the title: the signed file must list the version, and the program must have the same title id. Any failure gives ERROR_INVALID_DATA.
 2d10a7 XapipUpdateDashIfNecessary | Restarts into the disc's dashupdate.xbe if the dashboard or its online part is missing or older. Returns if there is nothing to do.
-2d111e XapipLaunchNewImageInternal | Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with LAUNCH_DRIVE_Y, on the partition of the dashboard; into the dashboard if `path` is 0. Returns only on failure: ERROR_INVALID_PARAMETER for any other path.
+2d111e XapipLaunchNewImageInternal | Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with k_launch_drive_y, on the partition of the dashboard; into the dashboard if `path` is 0. Returns only on failure: ERROR_INVALID_PARAMETER for any other path.
 2d129f XapipUpdateRebootIfNecessary | At the start of a title: restarts into its update, if there is a valid one. Else, if a launch has saved the target of drive D:, connects the drive with it again. Returns 0 always.
 # --- strings, heaps, memory
 2d1404 lstrcpynA | Copies at most size - 1 characters and ends the text with 0. Returns `to`, or 0 if memory was not accessible.
@@ -92,7 +92,7 @@
 2d1529 GetProcessHeap | The heap of the title, which start-up makes.
 2d152f LocalAlloc | Allocates from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
 2d154c LocalFree | Frees a block of the process heap. Returns 0, or the block itself on failure.
-2d156a XPhysicalAlloc | Allocates memory that is contiguous in physical memory too, at `address`, or anywhere if that is ANY_ADDRESS. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+2d156a XPhysicalAlloc | Allocates memory that is contiguous in physical memory too, at `address`, or anywhere if that is k_any_address. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 2d15ad XPhysicalAllocEx | The same, between two physical addresses. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 2d15da XPhysicalProtect | Changes the protection of pages.
 2d15ea physical_memory_free | Frees memory of XPhysicalAlloc and XPhysicalAllocEx.

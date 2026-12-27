@@ -28,7 +28,7 @@ void window_cosine(float *samples, int count, float a, float b)
 	float *end = samples + count - 1;
 	int half = count >> 1;
 	float x = b;
-	float cosine = (float)cos(TWO_PI / (count - 1));
+	float cosine = (float)cos(k_two_pi / (count - 1));
 	float y = b * cosine;
 	float z, factor;
 	int i;

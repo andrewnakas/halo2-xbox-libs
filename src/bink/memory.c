@@ -7,10 +7,10 @@ void *__cdecl malloc(unsigned int);
 void __cdecl free(void *);
 
 // The two bytes in front of a block: how far it lies behind the memory that was allocated for it, and before that who
-// allocated it. Before these stands the function that frees it, for BLOCK_OF_GAME.
-#define BLOCK_OF_MALLOC 0
-#define BLOCK_OF_GAME   3
-#define BLOCK_EXTRA     64                 // more bytes than wanted
+// allocated it. Before these stands the function that frees it, for k_block_of_game.
+#define k_block_of_malloc 0
+#define k_block_of_game   3
+#define k_block_extra     64                 // more bytes than wanted
 
 static allocate_block g_movie_allocate_function;
 static free_block g_movie_free_function;
@@ -36,25 +36,25 @@ void *__stdcall movie_memory_allocate(u32 size)
 		return 0;
 	if (g_movie_allocate_function != 0)
 	{
-		block = (u8 *)g_movie_allocate_function(size + BLOCK_EXTRA);
+		block = (u8 *)g_movie_allocate_function(size + k_block_extra);
 		if (block != 0)
 		{
 			if (block == (u8 *)-1)
 				return 0;
-			kind = BLOCK_OF_GAME;
+			kind = k_block_of_game;
 			goto found;
 		}
 	}
-	block = (u8 *)malloc(size + BLOCK_EXTRA);
+	block = (u8 *)malloc(size + k_block_extra);
 	if (block == 0)
 		return 0;
-	kind = BLOCK_OF_MALLOC;
+	kind = k_block_of_malloc;
 found:
-	offset = (u8)(BLOCK_EXTRA - ((u32)block & 31));
+	offset = (u8)(k_block_extra - ((u32)block & 31));
 	block += offset;
 	block[-1] = offset;
 	block[-2] = kind;
-	if (kind == BLOCK_OF_GAME)
+	if (kind == k_block_of_game)
 		((free_block *)block)[-2] = g_movie_free_function;
 	return block;
 }
@@ -67,7 +67,7 @@ void __stdcall movie_memory_free(void *block)
 
 	if (block != 0)
 	{
-		if (((u8 *)block)[-2] == BLOCK_OF_GAME)
+		if (((u8 *)block)[-2] == k_block_of_game)
 		{
 			start = (u8 *)block - ((u8 *)block)[-1];
 			((free_block *)block)[-2](start);

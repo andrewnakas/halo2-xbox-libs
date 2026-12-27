@@ -28,15 +28,15 @@ void decoder_clear_music_functions(s_wmav_decoder *decoder)
 	decoder->functions.free = 0;
 }
 
-// Allocates a decoder, all zero; one that stands in its place already is deleted. WMAV_FAIL without a place for the pointer,
-// WMAV_NO_MEMORY. speech_decoder_init must follow.
+// Allocates a decoder, all zero; one that stands in its place already is deleted. k_wmav_fail without a place for the pointer,
+// k_wmav_no_memory. speech_decoder_init must follow.
 // @retail 0x33b912
 HRESULT __stdcall speech_decoder_create(s_wmav_decoder **out)
 {
 	s_wmav_decoder *decoder;
 
 	if (out == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (*out)
 	{
 		speech_decoder_delete(*out);
@@ -64,12 +64,12 @@ HRESULT __stdcall speech_decoder_create(s_wmav_decoder **out)
 		decoder->functions.start_superframe = 0;
 		decoder->functions.free = 0;
 		*out = decoder;
-		return WMAV_OK;
+		return k_wmav_ok;
 	}
-	return WMAV_NO_MEMORY;
+	return k_wmav_no_memory;
 }
 
-// Sets a decoder up for a format. WMAV_BAD_ARGUMENT without a decoder, WMAV_FAIL if the format's tag is not WMAV_TAG, otherwise
+// Sets a decoder up for a format. k_wmav_bad_argument without a decoder, k_wmav_fail if the format's tag is not k_wmav_tag, otherwise
 // as speech_decoder_set_up.
 // @retail 0x33b9cd
 HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *format)
@@ -78,12 +78,12 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 	int flag;
 
 	if (decoder == 0)
-		return WMAV_BAD_ARGUMENT;
-	if (format->tag == WMAV_TAG)
+		return k_wmav_bad_argument;
+	if (format->tag == k_wmav_tag)
 	{
 		format->frame_samples = 160;
 		format->superframe_frames = 3;
-		if ((format->flags & WMAV_FLAG_FIELD_30) == 0)
+		if ((format->flags & k_wmav_flag_field_30) == 0)
 			format->field_30 = 16;
 		flag = (format->flags >> 20) & 1;
 		decoder_clear_music_functions(decoder);
@@ -91,7 +91,7 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 		{
 			decoder->music_decoder = decoder->functions.create();
 			if (decoder->music_decoder == 0)
-				return WMAV_NO_MEMORY;
+				return k_wmav_no_memory;
 		}
 		if (decoder->functions.init)
 		{
@@ -111,10 +111,10 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 			decoder->music_frame_samples = 0;
 		return speech_decoder_set_up(decoder, format);
 	}
-	return WMAV_FAIL;
+	return k_wmav_fail;
 }
 
-// Gives a decoder its format, buffers and start values. WMAV_FAIL if it has them already, WMAV_BAD_FORMAT, WMAV_NO_MEMORY;
+// Gives a decoder its format, buffers and start values. k_wmav_fail if it has them already, k_wmav_bad_format, k_wmav_no_memory;
 // speech_decoder_delete frees what was allocated.
 // @retail 0x33ac36
 HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
@@ -126,11 +126,11 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	float range;
 
 	if (decoder == 0 || format == 0 || decoder->ready)
-		return WMAV_FAIL;
-	if (format->flags & WMAV_FLAG_POST_FILTER)
+		return k_wmav_fail;
+	if (format->flags & k_wmav_flag_post_filter)
 	{
 		decoder->post_filter_enabled = 1;
-		if (format->flags & WMAV_FLAG_BY_PART)
+		if (format->flags & k_wmav_flag_by_part)
 			decoder->post_filter_by_part = 1;
 		else
 		{
@@ -138,19 +138,19 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 			decoder->post_filter_step_share = 0.25f;
 			decoder->post_filter_step_samples = 40;
 			decoder->post_filter_steps = 4;
-			if (format->flags & WMAV_FLAG_STEP_20)
+			if (format->flags & k_wmav_flag_step_20)
 			{
 				decoder->post_filter_step_samples = 20;
 				decoder->post_filter_steps = 8;
 				decoder->post_filter_step_share = 0.125f;
 			}
-			else if (format->flags & WMAV_FLAG_STEP_40)
+			else if (format->flags & k_wmav_flag_step_40)
 			{
 				decoder->post_filter_step_samples = 40;
 				decoder->post_filter_steps = 4;
 				decoder->post_filter_step_share = 0.25f;
 			}
-			else if (format->flags & WMAV_FLAG_STEP_80)
+			else if (format->flags & k_wmav_flag_step_80)
 			{
 				decoder->post_filter_step_samples = 80;
 				decoder->post_filter_steps = 2;
@@ -158,7 +158,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 			}
 		}
 		decoder->post_filter_shape = (word)((format->flags >> 2) & 0xf);
-		decoder->post_filter_tilt = (format->flags & WMAV_FLAG_TILT) == WMAV_FLAG_TILT;
+		decoder->post_filter_tilt = (format->flags & k_wmav_flag_tilt) == k_wmav_flag_tilt;
 		decoder->post_filter_high_pass = (byte)((format->flags >> 7) & 0xf);
 	}
 	else
@@ -167,7 +167,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 		decoder->post_filter_by_part = 1;
 	}
 	decoder->with_music = (format->flags >> 11) & 1;
-	if (format->flags & WMAV_FLAG_ORDER_16)
+	if (format->flags & k_wmav_flag_order_16)
 		decoder->order = 16;
 	else
 		decoder->order = 10;
@@ -207,29 +207,29 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->field_20 = 0;
 	decoder->field_24 = 0;
 	decoder->packet_number = 0;
-	decoder->state = DECODER_NEW;
+	decoder->state = k_decoder_new;
 	decoder->skip_bits = 0;
 	decoder->unused_filters = speech_allocate(decoder->superframe_frames * sizeof(float *));
 	if (decoder->unused_filters == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	for (i = 0; i < decoder->superframe_frames; i++)
 		decoder->unused_filters[i] = 0;
 	decoder->lsfs = speech_allocate(decoder->superframe_frames * sizeof(float *));
 	if (decoder->lsfs == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	for (i = 0; i < decoder->superframe_frames; i++)
 		decoder->lsfs[i] = 0;
 	for (i = 0; i < decoder->superframe_frames; i++)
 	{
 		decoder->unused_filters[i] = speech_allocate(decoder->order * sizeof(float));
 		if (decoder->unused_filters[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 	}
 	for (i = 0; i < decoder->superframe_frames; i++)
 	{
 		decoder->lsfs[i] = speech_allocate(decoder->order * sizeof(float));
 		if (decoder->lsfs[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 	}
 	for (i = 0; i < decoder->order; i++)
 		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
@@ -238,10 +238,10 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->history_samples = decoder->max_lag + 8;
 	decoder->excitation_history = speech_allocate(decoder->history_samples * sizeof(float));
 	if (decoder->excitation_history == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	decoder->seed = 0;
 	float_clear(decoder->excitation_history, (word)decoder->history_samples);
-	decoder->last_type = CLASS_UNVOICED;
+	decoder->last_type = k_class_unvoiced;
 	decoder->last_pitch = 40;
 	float_clear(decoder->output_history, decoder->order);
 	for (count = 0; count < 0x307; count++)
@@ -271,12 +271,12 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->superframe_size = (dword)((decoder_mode_bits(decoder, 16) + 16) * decoder->superframe_frames + bits + 25) / 8;
 	decoder->superframe_data = speech_allocate(decoder->superframe_size);
 	if (decoder->superframe_data == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	decoder->superframe_bits = 0;
 	decoder->output_size = decoder->frame_samples * decoder->superframe_frames + decoder->order + decoder->history_samples;
 	decoder->output_buffer = speech_allocate(decoder->output_size * sizeof(float));
 	if (decoder->output_buffer == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	decoder->output = decoder->output_buffer + decoder->order + decoder->history_samples;
 	decoder->field_38 = 0;
 	decoder->ready = 1;
@@ -291,7 +291,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->sample_capacity = decoder->music_frame_samples + decoder->music_frame_samples / 2;
 	decoder->samples = speech_allocate(decoder->sample_capacity * sizeof(short));
 	if (decoder->samples == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	memset(decoder->samples, 0, decoder->sample_capacity * sizeof(short));
 	decoder->music_tail = decoder->samples;
 	memset(decoder->blend_histories, 0, decoder->order * sizeof(float));
@@ -322,7 +322,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->begins_inside = 0;
 	decoder->time_pending = 0;
 	decoder->has_packet_time = 0;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Frees the buffers of a decoder and clears it, but does not free the decoder.
@@ -391,8 +391,8 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 {
 	word i;
 
-	decoder->state = DECODER_NEW;
-	decoder->next_step = STEP_KIND;
+	decoder->state = k_decoder_new;
+	decoder->next_step = k_step_kind;
 	decoder->packet_number = 0;
 	decoder->skip_bits = 0;
 	decoder->superframes = 0;
@@ -402,7 +402,7 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
 	decoder->seed = 0;
 	float_clear(decoder->excitation_history, (word)decoder->history_samples);
-	decoder->last_type = CLASS_UNVOICED;
+	decoder->last_type = k_class_unvoiced;
 	decoder->last_pitch = 40;
 	float_clear(decoder->output_history, decoder->order);
 	memset(decoder->post_filter, 0, sizeof(decoder->post_filter));
@@ -440,10 +440,10 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 // @retail 0x33abe7
 HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder)
 {
-	HRESULT result = WMAV_OK;
+	HRESULT result = k_wmav_ok;
 
 	if (decoder == 0)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	if (decoder->functions.reset)
 	{
 		result = decoder->functions.reset(decoder->music_decoder);

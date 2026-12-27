@@ -1,5 +1,5 @@
 // Memory from the process heap: new and delete, malloc, calloc, realloc, free. Begin with malloc. The heap itself is in
-// src/xapilib. With g_heap_kind HEAP_SMALL_BLOCKS a heap for small blocks would be asked first; it is not linked in, so what is
+// src/xapilib. With g_heap_kind _heap_small_blocks a heap for small blocks would be asked first; it is not linked in, so what is
 // left of it here takes a lock for nothing.
 // @flags /O1
 #include "crt_lib.h"
@@ -41,7 +41,7 @@ extern "C" void *__cdecl _heap_alloc(size_t size)
 {
 	if (size == 0)
 		size = 1;
-	if (g_heap_kind != HEAP_OF_SYSTEM)
+	if (g_heap_kind != _heap_of_system)
 		size = ROUND_TO_16(size);
 	return RtlAllocateHeap(GetProcessHeap(), 0, size);
 }
@@ -52,7 +52,7 @@ extern "C" void *__cdecl _heap_alloc(size_t size)
 extern "C" void *__cdecl _nh_malloc(size_t size, int call_handler)
 {
 	void *memory;
-	if (size <= MAX_BLOCK_SIZE)
+	if (size <= k_max_block_size)
 	{
 		do
 		{
@@ -96,21 +96,21 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 		free(block);
 		return 0;
 	}
-	if (g_heap_kind == HEAP_SMALL_BLOCKS)
+	if (g_heap_kind == _heap_small_blocks)
 	{
 		do
 		{
 			result = 0;
-			if (size <= MAX_BLOCK_SIZE)
+			if (size <= k_max_block_size)
 			{
-				_lock(LOCK_SMALL_BLOCKS);
+				_lock(k_lock_small_blocks);
 				__try
 				{
 					handled = 0;
 				}
 				__finally
 				{
-					_unlock(LOCK_SMALL_BLOCKS);
+					_unlock(k_lock_small_blocks);
 				}
 				if (handled == 0)
 				{
@@ -129,7 +129,7 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 		do
 		{
 			result = 0;
-			if (size <= MAX_BLOCK_SIZE)
+			if (size <= k_max_block_size)
 			{
 				if (size == 0)
 					size = 1;
@@ -142,22 +142,22 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 	return 0;
 }
 
-// The size of a block in bytes, as it was asked for (rounded up if the heap is not HEAP_OF_SYSTEM).
+// The size of a block in bytes, as it was asked for (rounded up if the heap is not _heap_of_system).
 // @retail 0x3243b8
 extern "C" size_t __cdecl _msize(void *block)
 {
 	size_t size;
 	int handled;                  // by the heap for small blocks
-	if (g_heap_kind == HEAP_SMALL_BLOCKS)
+	if (g_heap_kind == _heap_small_blocks)
 	{
-		_lock(LOCK_SMALL_BLOCKS);
+		_lock(k_lock_small_blocks);
 		__try
 		{
 			handled = 0;
 		}
 		__finally
 		{
-			_unlock(LOCK_SMALL_BLOCKS);
+			_unlock(k_lock_small_blocks);
 		}
 		if (handled == 0)
 			size = RtlSizeHeap(GetProcessHeap(), 0, block);
@@ -174,16 +174,16 @@ extern "C" void __cdecl free(void *block)
 	int handled;                  // by the heap for small blocks
 	if (block == 0)
 		return;
-	if (g_heap_kind == HEAP_SMALL_BLOCKS)
+	if (g_heap_kind == _heap_small_blocks)
 	{
-		_lock(LOCK_SMALL_BLOCKS);
+		_lock(k_lock_small_blocks);
 		__try
 		{
 			handled = 0;
 		}
 		__finally
 		{
-			_unlock(LOCK_SMALL_BLOCKS);
+			_unlock(k_lock_small_blocks);
 		}
 		if (handled == 0)
 			HeapFree(GetProcessHeap(), 0, block);
@@ -203,9 +203,9 @@ extern "C" void *__cdecl calloc(size_t count, size_t size)
 	do
 	{
 		memory = 0;
-		if (size <= MAX_BLOCK_SIZE)
+		if (size <= k_max_block_size)
 		{
-			if (g_heap_kind == HEAP_SMALL_BLOCKS)
+			if (g_heap_kind == _heap_small_blocks)
 				size = ROUND_TO_16(size);
 			memory = RtlAllocateHeap(GetProcessHeap(), HEAP_ZERO_MEMORY, size);
 		}

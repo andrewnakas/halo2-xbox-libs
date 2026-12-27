@@ -10,7 +10,7 @@ char *strcpy(char *, const char *);
 static void free_functions(s_chat_codec_functions **functions)
 {
 	if (functions != 0)
-		chat_codec_free(*functions, CHAT_MEMORY_FUNCTIONS);
+		chat_codec_free(*functions, k_chat_memory_functions);
 }
 
 // Opens a decoder, see chat_decoder_create. With `mode` it also gives out the parameters of each frame, see chat_codec_decode.
@@ -44,13 +44,13 @@ int chat_codec_get_info(s_chat_codec_info *info)
 	info->field_28 = 0x3010003;
 	info->samples_per_second = 8000;
 	info->bits_per_sample = 16;
-	info->samples_per_frame = CHAT_CODEC_FRAME;
+	info->samples_per_frame = k_chat_codec_frame;
 	info->bits_per_second = 3200;
-	info->bits_per_frame = CHAT_CODEC_FRAME_BITS;
+	info->bits_per_frame = k_chat_codec_frame_bits;
 	info->field_40 = 64;
 	info->field_44 = 64;
-	info->delay_frames = (word)ceil((double)CHAT_CODEC_DELAY / CHAT_CODEC_FRAME);
-	info->delay_rest = info->delay_frames * CHAT_CODEC_FRAME - CHAT_CODEC_DELAY;
+	info->delay_frames = (word)ceil((double)k_chat_codec_delay / k_chat_codec_frame);
+	info->delay_rest = info->delay_frames * k_chat_codec_frame - k_chat_codec_delay;
 	info->field_32 = 1;
 	info->field_34 = 1;
 	return 0;
@@ -66,23 +66,23 @@ int chat_codec_encode(s_chat_codec *codec, s_chat_codec_io *io, const s_voice_ef
 	int result;
 
 	if (io == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	if (io->bits == 0)
-		return CHAT_CODEC_ERROR_BITS;
+		return k_chat_codec_error_bits;
 	if (io->samples == 0)
-		return CHAT_CODEC_ERROR_SAMPLES;
+		return k_chat_codec_error_samples;
 	if (io->read_byte >= io->size)
-		return CHAT_CODEC_ERROR_READ_BYTE;
+		return k_chat_codec_error_read_byte;
 	if (io->write_byte >= io->size)
-		return CHAT_CODEC_ERROR_WRITE_BYTE;
+		return k_chat_codec_error_write_byte;
 	if (io->read_bit > 7)
-		return CHAT_CODEC_ERROR_READ_BIT;
+		return k_chat_codec_error_read_bit;
 	if (io->write_bit > 7)
-		return CHAT_CODEC_ERROR_WRITE_BIT;
-	if (codec == 0 || codec->magic != CHAT_CODEC_MAGIC)
-		return CHAT_CODEC_ERROR_HANDLE;
-	if (codec->type != CHAT_CODEC_ENCODER)
-		return CHAT_CODEC_ERROR_NOT_ENCODER;
+		return k_chat_codec_error_write_bit;
+	if (codec == 0 || codec->magic != k_chat_codec_magic)
+		return k_chat_codec_error_handle;
+	if (codec->type != k_chat_codec_encoder)
+		return k_chat_codec_error_not_encoder;
 	encoder = codec->state.encoder;
 	if (effect == 0)
 		encoder->uses_effect = 0;
@@ -116,23 +116,23 @@ int chat_codec_encode_16khz(s_chat_codec *codec, s_chat_codec_io *io, const s_vo
 	int result;
 
 	if (io == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	if (io->bits == 0)
-		return CHAT_CODEC_ERROR_BITS;
+		return k_chat_codec_error_bits;
 	if (io->samples == 0)
-		return CHAT_CODEC_ERROR_SAMPLES;
+		return k_chat_codec_error_samples;
 	if (io->read_byte >= io->size)
-		return CHAT_CODEC_ERROR_READ_BYTE;
+		return k_chat_codec_error_read_byte;
 	if (io->write_byte >= io->size)
-		return CHAT_CODEC_ERROR_WRITE_BYTE;
+		return k_chat_codec_error_write_byte;
 	if (io->read_bit > 7)
-		return CHAT_CODEC_ERROR_READ_BIT;
+		return k_chat_codec_error_read_bit;
 	if (io->write_bit > 7)
-		return CHAT_CODEC_ERROR_WRITE_BIT;
-	if (codec == 0 || codec->magic != CHAT_CODEC_MAGIC)
-		return CHAT_CODEC_ERROR_HANDLE;
-	if (codec->type != CHAT_CODEC_ENCODER)
-		return CHAT_CODEC_ERROR_NOT_ENCODER;
+		return k_chat_codec_error_write_bit;
+	if (codec == 0 || codec->magic != k_chat_codec_magic)
+		return k_chat_codec_error_handle;
+	if (codec->type != k_chat_codec_encoder)
+		return k_chat_codec_error_not_encoder;
 	encoder = codec->state.encoder;
 	if (effect == 0)
 		encoder->uses_effect = 0;
@@ -164,8 +164,8 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 {
 	s_frame_parameters params;
 	s_frame_codes codes;
-	float filter[CHAT_CODEC_ORDER + 1];
-	float reflections[CHAT_CODEC_ORDER];
+	float filter[k_chat_codec_order + 1];
+	float reflections[k_chat_codec_order];
 	word check;
 	word position;
 	byte bits;
@@ -173,34 +173,34 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 	float *from;
 	int result, i;
 
-	if (codec == 0 || codec->magic != CHAT_CODEC_MAGIC)
-		return CHAT_CODEC_ERROR_HANDLE;
-	if (codec->type != CHAT_CODEC_DECODER)
-		return CHAT_CODEC_ERROR_NOT_DECODER;
+	if (codec == 0 || codec->magic != k_chat_codec_magic)
+		return k_chat_codec_error_handle;
+	if (codec->type != k_chat_codec_decoder)
+		return k_chat_codec_error_not_decoder;
 	decoder = codec->state.decoder;
 	codec->io = io;
 	if (concealment_is_frame_good(decoder->fade) != 0)
 	{
 		if (io == 0)
-			return CHAT_CODEC_ERROR_POINTER;
+			return k_chat_codec_error_pointer;
 		if (io->bits == 0)
-			return CHAT_CODEC_ERROR_BITS;
+			return k_chat_codec_error_bits;
 		if (io->samples == 0)
-			return CHAT_CODEC_ERROR_SAMPLES;
+			return k_chat_codec_error_samples;
 		if (io->read_byte >= io->size)
-			return CHAT_CODEC_ERROR_READ_BYTE;
+			return k_chat_codec_error_read_byte;
 		if (io->write_byte >= io->size)
-			return CHAT_CODEC_ERROR_WRITE_BYTE;
+			return k_chat_codec_error_write_byte;
 		if (io->read_bit > 7)
-			return CHAT_CODEC_ERROR_READ_BIT;
+			return k_chat_codec_error_read_bit;
 		if (io->write_bit > 7)
-			return CHAT_CODEC_ERROR_WRITE_BIT;
+			return k_chat_codec_error_write_bit;
 		if (decoder_needs_frame(decoder))
 		{
 			result = chat_codec_seek(codec, io, 1, &position, &bits);
 			if (result != 0)
 				return result;
-			code_bits_copy(io->bits, &io->read_byte, &io->read_bit, io->size, CHAT_CODEC_FRAME_BITS, decoder->packet);
+			code_bits_copy(io->bits, &io->read_byte, &io->read_bit, io->size, k_chat_codec_frame_bits, decoder->packet);
 		}
 		position = 0;
 		bits = 0;
@@ -210,9 +210,9 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 	else
 	{
 		if (io == 0)
-			return CHAT_CODEC_ERROR_POINTER;
+			return k_chat_codec_error_pointer;
 		if (io->samples == 0)
-			return CHAT_CODEC_ERROR_SAMPLES;
+			return k_chat_codec_error_samples;
 	}
 	conceal_frame(decoder->fade, &params);
 	decoder_synthesize_frame(decoder, &params, io->samples, &io->sample_count, reflections, filter);
@@ -222,34 +222,34 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 	{
 		*parameters = params.gain;
 		from = filter;
-		for (i = 0; i < CHAT_CODEC_ORDER; i++)
+		for (i = 0; i < k_chat_codec_order; i++)
 			parameters[i + 1] = *from++;
-		parameters += CHAT_CODEC_ORDER + 1;
+		parameters += k_chat_codec_order + 1;
 		from = reflections;
-		for (i = 0; i < CHAT_CODEC_ORDER; i++)
+		for (i = 0; i < k_chat_codec_order; i++)
 			*parameters++ = *from++;
 	}
 	return 0;
 }
 
-// Frees an encoder and sets the pointer to null. CHAT_CODEC_ERROR_HANDLE if it is none; for a decoder, oddly,
-// CHAT_CODEC_ERROR_NOT_DECODER.
+// Frees an encoder and sets the pointer to null. k_chat_codec_error_handle if it is none; for a decoder, oddly,
+// k_chat_codec_error_not_decoder.
 // @retail 0x337c20
 int chat_encoder_delete(s_chat_codec **codec)
 {
 	s_chat_codec *block;
 
 	if (codec == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	block = *codec;
-	if (block == 0 || block->magic != CHAT_CODEC_MAGIC)
-		return CHAT_CODEC_ERROR_HANDLE;
-	if (block->type != CHAT_CODEC_ENCODER)
-		return CHAT_CODEC_ERROR_NOT_DECODER;
+	if (block == 0 || block->magic != k_chat_codec_magic)
+		return k_chat_codec_error_handle;
+	if (block->type != k_chat_codec_encoder)
+		return k_chat_codec_error_not_decoder;
 	block->magic = 0;
 	encoder_state_free(&block->state.encoder);
 	free_functions(&block->functions);
-	chat_codec_free(block, CHAT_MEMORY_CODEC);
+	chat_codec_free(block, k_chat_memory_codec);
 	*codec = 0;
 	return 0;
 }
@@ -262,53 +262,53 @@ int chat_decoder_delete(s_chat_codec **codec)
 	s_decoder_state *state;
 
 	if (codec == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	block = *codec;
-	if (block == 0 || block->magic != CHAT_CODEC_MAGIC)
-		return CHAT_CODEC_ERROR_HANDLE;
-	if (block->type != CHAT_CODEC_DECODER)
-		return CHAT_CODEC_ERROR_NOT_DECODER;
+	if (block == 0 || block->magic != k_chat_codec_magic)
+		return k_chat_codec_error_handle;
+	if (block->type != k_chat_codec_decoder)
+		return k_chat_codec_error_not_decoder;
 	state = block->state.decoder;
 	block->magic = 0;
 	concealment_free(&state->fade);
-	chat_codec_free(state->packet, CHAT_MEMORY_PACKET);
+	chat_codec_free(state->packet, k_chat_memory_packet);
 	decoder_state_free(&block->state.decoder);
 	free_functions(&block->functions);
-	chat_codec_free(block, CHAT_MEMORY_CODEC);
+	chat_codec_free(block, k_chat_memory_codec);
 	return 0;
 }
 
-// Makes an encoder. CHAT_CODEC_ERROR_MEMORY; nothing is left then. `mode` is only handed on.
+// Makes an encoder. k_chat_codec_error_memory; nothing is left then. `mode` is only handed on.
 // @retail 0x337d30
 int chat_encoder_create(s_chat_codec **codec, dword mode)
 {
 	s_chat_codec *block;
 
 	if (codec == 0)
-		return CHAT_CODEC_ERROR_POINTER;
+		return k_chat_codec_error_pointer;
 	*codec = 0;
-	block = chat_codec_allocate(sizeof(s_chat_codec), CHAT_MEMORY_CODEC);
+	block = chat_codec_allocate(sizeof(s_chat_codec), k_chat_memory_codec);
 	*codec = block;
 	if (block == 0)
-		return CHAT_CODEC_ERROR_MEMORY;
-	block->type = CHAT_CODEC_ENCODER;
-	block->magic = CHAT_CODEC_MAGIC;
+		return k_chat_codec_error_memory;
+	block->type = k_chat_codec_encoder;
+	block->magic = k_chat_codec_magic;
 	block->field_4 = 0x3000003;
 	block->field_8 = 0x3010003;
 	if (encoder_state_create(&block->state.encoder, block->field_18, mode) != 0)
 	{
 		chat_encoder_delete(codec);
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	}
 	if (chat_codec_list_functions(&block->functions) != 0)
 	{
 		chat_encoder_delete(codec);
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	}
 	return 0;
 }
 
-// Makes a decoder. CHAT_CODEC_ERROR_MEMORY; as in the original the decoder is not freed if the last two allocations fail.
+// Makes a decoder. k_chat_codec_error_memory; as in the original the decoder is not freed if the last two allocations fail.
 // @retail 0x337dc0
 int chat_decoder_create(s_chat_codec **codec, dword mode)
 {
@@ -316,29 +316,29 @@ int chat_decoder_create(s_chat_codec **codec, dword mode)
 	s_decoder_state *state;
 
 	if (codec == 0)
-		return CHAT_CODEC_ERROR_POINTER;
-	block = chat_codec_allocate(sizeof(s_chat_codec), CHAT_MEMORY_CODEC);
+		return k_chat_codec_error_pointer;
+	block = chat_codec_allocate(sizeof(s_chat_codec), k_chat_memory_codec);
 	*codec = block;
 	if (block == 0)
-		return CHAT_CODEC_ERROR_MEMORY;
-	block->type = CHAT_CODEC_DECODER;
-	block->magic = CHAT_CODEC_MAGIC;
+		return k_chat_codec_error_memory;
+	block->type = k_chat_codec_decoder;
+	block->magic = k_chat_codec_magic;
 	if (decoder_state_create(&block->state.decoder, block->field_18, mode) != 0)
 	{
 		chat_decoder_delete(codec);
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	}
 	state = block->state.decoder;
 	if (concealment_create(&state->fade) != 0)
 	{
 		chat_decoder_delete(codec);
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	}
-	state->packet = chat_codec_allocate(9, CHAT_MEMORY_PACKET);
+	state->packet = chat_codec_allocate(9, k_chat_memory_packet);
 	if (state->packet == 0)
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	if (chat_codec_list_functions(&block->functions) != 0)
-		return CHAT_CODEC_ERROR_MEMORY;
+		return k_chat_codec_error_memory;
 	return 0;
 }
 
@@ -346,7 +346,7 @@ int chat_decoder_create(s_chat_codec **codec, dword mode)
 // @retail 0x337e70
 short chat_codec_list_functions(s_chat_codec_functions **functions)
 {
-	*functions = chat_codec_allocate(sizeof(s_chat_codec_functions), CHAT_MEMORY_FUNCTIONS);
+	*functions = chat_codec_allocate(sizeof(s_chat_codec_functions), k_chat_memory_functions);
 	if (*functions == 0)
 		return 1;
 	(*functions)->get_info = chat_codec_get_info;

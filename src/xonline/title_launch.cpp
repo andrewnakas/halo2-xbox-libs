@@ -17,19 +17,19 @@ extern "C"
 }
 
 #define EXECUTABLE ((s_executable *)0x10000)
-#define EXECUTABLE_STARTS_DASHBOARD 0x10      // s_executable.flags: instead of an update; named after its only use, below
+#define k_executable_starts_dashboard 0x10      // s_executable.flags: instead of an update; named after its only use, below
 
 // s_launch_data.type
-#define LAUNCH_TITLE_UPDATE 0
-#define LAUNCH_NO_UPDATE 1                    // to the dashboard, because the executable must not be updated
-#define LAUNCH_WITH_LOGON 8                   // the online dashboard gets the logon record
-#define LOGON_RECORD_OFFSET (sizeof(s_launch_data) - sizeof(s_logon_record))   // where it is in the launch data
+#define k_launch_title_update 0
+#define k_launch_no_update 1                    // to the dashboard, because the executable must not be updated
+#define k_launch_with_logon 8                   // the online dashboard gets the logon record
+#define k_logon_record_offset (sizeof(s_launch_data) - sizeof(s_logon_record))   // where it is in the launch data
 
 // flags of online_launch_image
-#define LAUNCH_UPDATE_DASHBOARD 1             // looks for a newer dashboard first
-#define LAUNCH_ALLOW_Y 2                      // paths on drive Y are allowed
+#define k_launch_update_dashboard 1             // looks for a newer dashboard first
+#define k_launch_allow_y 2                      // paths on drive Y are allowed
 
-#define MONITOR_REBOOT 2                      // what the debug monitor is told
+#define k_monitor_reboot 2                      // what the debug monitor is told
 
 __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
 
@@ -38,7 +38,7 @@ __forceinline void tell_monitor_reboot()
 {
 	s_debug_monitor *monitor = current_processor()->monitor;
 	if (monitor != 0)
-		monitor->notify(MONITOR_REBOOT, 0);
+		monitor->notify(k_monitor_reboot, 0);
 }
 
 extern const char g_online_partition2_path[];  // "\\Device\\Harddisk0\\Partition2\\"
@@ -47,7 +47,7 @@ extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Parti
 // Restarts the console with another executable: from the disc (d:\), the update folder of the title (t:\$u\) or, if allowed, drive Y. Without a
 // path the dashboard, or if the type of the launch data is not one of the usual ones the online dashboard, from the hard disk or else
 // from the disc. `type` (LDT_..) is that of the page in memory if there are data. Returns only after an error, a number of Win32:
-// ERROR_BAD_PARAMETER for any other path, or one that is too long.
+// k_error_bad_parameter for any other path, or one that is too long.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
@@ -61,7 +61,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		{
 			if (data->type <= 5 || (data->type >= 0x100 && data->type < 0x10000))
 			{
-				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV)     // as in the original: without effect, both are 0 already
+				if (EXECUTABLE->certificate->domain == k_domain_gsrv)     // as in the original: without effect, both are 0 already
 				{
 					path = 0;
 					drive = 0;
@@ -70,10 +70,10 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 			else
 			{
 				memset(data->data, 0, sizeof(data->data));
-				if (data->type == LAUNCH_WITH_LOGON)
+				if (data->type == k_launch_with_logon)
 				{
-					data->logon_offset = LOGON_RECORD_OFFSET;
-					g_online_client->logon_save((s_logon_record *)((byte *)data + LOGON_RECORD_OFFSET));
+					data->logon_offset = k_logon_record_offset;
+					g_online_client->logon_save((s_logon_record *)((byte *)data + k_logon_record_offset));
 				}
 				else
 					data->logon_offset = 0;
@@ -83,9 +83,9 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 				OBJECT_ATTRIBUTES attributes;
 				IO_STATUS_BLOCK io;
 				HANDLE file;
-				if (EXECUTABLE->certificate->domain != DOMAIN_GSRV)
+				if (EXECUTABLE->certificate->domain != k_domain_gsrv)
 				{
-					if (flags & LAUNCH_UPDATE_DASHBOARD)
+					if (flags & k_launch_update_dashboard)
 						XapipUpdateDashIfNecessary(data);
 					RtlInitAnsiString(&name, "\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
@@ -99,7 +99,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 						NtClose(file);
 					}
 				}
-				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV || !NT_SUCCESS(status))
+				if (EXECUTABLE->certificate->domain == k_domain_gsrv || !NT_SUCCESS(status))
 				{
 					RtlInitAnsiString(&name, "\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
@@ -142,7 +142,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 			if (online_print(full_path, sizeof(full_path), g_online_update_path_format, title_id, path) < 0)
 				goto invalid;
 		}
-		else if ((flags & LAUNCH_ALLOW_Y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
+		else if ((flags & k_launch_allow_y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
 		{
 			path += 3;
 			if (online_print(full_path, sizeof(full_path), "%s%s", g_online_partition2_path, path) < 0)
@@ -167,19 +167,19 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	}
 	return RtlNtStatusToDosError(status);
 invalid:
-	return ERROR_BAD_PARAMETER;
+	return k_error_bad_parameter;
 }
 
 // Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag
-// EXECUTABLE_STARTS_DASHBOARD, the dashboard is started instead. Returns only after an error, and then 0 all the same.
+// k_executable_starts_dashboard, the dashboard is started instead. Returns only after an error, and then 0 all the same.
 // @retail 0x3b056f
 HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 {
-	if (EXECUTABLE->flags & EXECUTABLE_STARTS_DASHBOARD)
+	if (EXECUTABLE->flags & k_executable_starts_dashboard)
 	{
 		s_launch_data page;
 		memset(&page, 0, sizeof(page));
-		page.type = LAUNCH_NO_UPDATE;
+		page.type = k_launch_no_update;
 		page.field_4 = 0;
 		page.field_8 = 1;
 		page.field_c = 0;
@@ -193,14 +193,14 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 }
 
 // Starts the update of the running title. `field_4` is a number of the caller that goes into the launch data as it is. Returns only after an
-// error, and then 0 all the same; ONLINE_NOT_STARTED without a client.
+// error, and then 0 all the same; k_online_not_started without a client.
 // @retail 0x3b05ef
 HRESULT c_client::title_update_start(dword field_4)
 {
 	s_launch_data page;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	page.type = LAUNCH_TITLE_UPDATE;
+		return k_online_not_started;
+	page.type = k_launch_title_update;
 	page.field_4 = field_4;
 	page.field_8 = 0;
 	page.field_c = 0;

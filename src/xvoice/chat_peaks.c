@@ -77,7 +77,7 @@ static void spectrum_to_correlation(const float *magnitudes, int count, float *c
 	}
 	data[n++] = 0.0f;
 	data[n] = 0.0f;
-	fft_inverse(data, 6, FFT_DIVIDE_INVERSE);
+	fft_inverse(data, 6, k_fft_divide_inverse);
 	memcpy(correlation, data, (order + 1) * sizeof(float));
 }
 

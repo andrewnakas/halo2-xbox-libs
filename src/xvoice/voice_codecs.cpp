@@ -4,19 +4,19 @@
 extern "C" int __cdecl abs(int);
 
 // How large a sample must be, of 32768, for its packet to count as voice. Oddly it takes more to go on speaking than to begin.
-#define LOUD_AFTER_SILENCE 600
-#define LOUD_AFTER_VOICE 800
-#define SILENCE_LIMIT 200            // ms of silence that still belong to the spurt
-#define MAX_SPURT_TIME 30000         // ms, then a new spurt begins
+#define k_loud_after_silence 600
+#define k_loud_after_voice 800
+#define k_silence_limit 200            // ms of silence that still belong to the spurt
+#define k_max_spurt_time 30000         // ms, then a new spurt begins
 
 // The begin of a voice mail: "RIFF" with its size, "WAVE", "fmt " with 0x40 bytes, "data" with its size.
-#define MAIL_HEADER_SIZE 0x5c
-#define MAIL_FORMAT_EXTRA 0x2e       // bytes of the format after `extra_size`
+#define k_mail_header_size 0x5c
+#define k_mail_format_extra 0x2e       // bytes of the format after `extra_size`
 
 // what the mail codec returns; the last one from its decoder, meaning that the buffer for the samples is not full yet
-#define CODEC_BLOCK_DONE 4
-#define CODEC_FAILED ((int)0x80004005)
-#define CODEC_NEEDS_DATA ((int)0x80040004)
+#define k_codec_block_done 4
+#define k_codec_failed ((int)0x80004005)
+#define k_codec_needs_data ((int)0x80040004)
 
 // Closes the codec.
 // @retail 0x336d51
@@ -35,7 +35,7 @@ BOOL c_chat_encoder::is_loud(byte *data, DWORD limit)
 {
 	DWORD peak = 0;
 	BOOL result = 0;
-	for (DWORD i = 0; i < HEADSET_PACKET_SAMPLES; i++)
+	for (DWORD i = 0; i < k_headset_packet_samples; i++)
 	{
 		DWORD level = abs(((short *)data)[i]);
 		if (level > peak)
@@ -57,8 +57,8 @@ HRESULT c_chat_encoder::encode(byte *in, DWORD time, byte *out)
 	input.packet_number = *(word *)out >> 4;
 	memset(&block, 0, sizeof(block));
 	block.samples = in;
-	block.bits = out + CHAT_HEADER_SIZE;
-	block.size = CHAT_CODE_SIZE;
+	block.bits = out + k_chat_header_size;
+	block.size = k_chat_code_size;
 	if (in_deferred_call())
 	{
 		KFLOATING_SAVE save;
@@ -98,7 +98,7 @@ HRESULT c_chat_encoder::open()
 		result = E_OUTOFMEMORY;
 		close();
 	}
-	threshold = LOUD_AFTER_SILENCE;
+	threshold = k_loud_after_silence;
 	return result;
 }
 
@@ -112,21 +112,21 @@ BOOL c_chat_encoder::detect_voice(byte *data)
 	if (input.talking)
 	{
 		input.silence_time = 0;
-		threshold = LOUD_AFTER_VOICE;
+		threshold = k_loud_after_voice;
 	}
 	else
 	{
-		input.silence_time += FRAME_TIME;
-		threshold = LOUD_AFTER_SILENCE;
-		input.talking = input.silence_time <= SILENCE_LIMIT;
+		input.silence_time += k_frame_time;
+		threshold = k_loud_after_silence;
+		input.talking = input.silence_time <= k_silence_limit;
 	}
-	if ((!input.talking && input.was_talking) || input.spurt_time > MAX_SPURT_TIME)
+	if ((!input.talking && input.was_talking) || input.spurt_time > k_max_spurt_time)
 	{
 		input.spurt++;
 		input.spurt_time = 0;
 	}
 	if (input.talking)
-		input.spurt_time += FRAME_TIME;
+		input.spurt_time += k_frame_time;
 	return input.talking;
 }
 
@@ -211,9 +211,9 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 	header->samples_per_second = format.samples_per_second;
 	header->field_18 = 0;
 	header->field_1c = 0;
-	header->extra_size = MAIL_FORMAT_EXTRA;
+	header->extra_size = k_mail_format_extra;
 	header->valid_bits = 16;
-	header->channel_mask = SPEAKER_FRONT_CENTER;
+	header->channel_mask = k_speaker_front_center;
 	header->codec_field_30 = format.field_30;
 	header->field_22 = 0;
 	header->codec_flags = format.flags;
@@ -227,7 +227,7 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 	*(DWORD *)out = 0x61746164;   // "data"
 	out += 4;
 	*(DWORD *)out = 0;
-	return MAIL_HEADER_SIZE;
+	return k_mail_header_size;
 }
 
 // Writes the size of the mail into its header; as in the original the sizes count the header with them, although `size`
@@ -235,8 +235,8 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 // @retail 0x3370b6
 void c_mail_encoder::write_sizes(byte *out, DWORD size)
 {
-	*(DWORD *)(out + 4) = size + MAIL_HEADER_SIZE - 8;
-	*(DWORD *)(out + MAIL_HEADER_SIZE - 4) = size;
+	*(DWORD *)(out + 4) = size + k_mail_header_size - 8;
+	*(DWORD *)(out + k_mail_header_size - 4) = size;
 }
 
 // Opens the codec for 8,000 samples and 625 bytes per second. An open one is closed first if `restart` allows it, else E_FAIL.
@@ -291,9 +291,9 @@ HRESULT c_chat_decoder::decode(byte *in, byte *out)
 
 	memset(&block, 0, sizeof(block));
 	block.samples = out;
-	block.bits = in + CHAT_HEADER_SIZE;
-	block.write_byte = CHAT_CODE_SIZE;
-	block.size = CHAT_CODE_SIZE + 1;
+	block.bits = in + k_chat_header_size;
+	block.write_byte = k_chat_code_size;
+	block.size = k_chat_code_size + 1;
 	if (in_deferred_call())
 	{
 		KFLOATING_SAVE save;
@@ -352,7 +352,7 @@ HRESULT c_mail_decoder::decode(byte *out, DWORD size)
 				{
 					status = speech_decoder_begin_flush(codec);
 					is_ending = 1;
-					if (status == CODEC_BLOCK_DONE || status == CODEC_FAILED)
+					if (status == k_codec_block_done || status == k_codec_failed)
 					{
 						result = 1;
 						goto done;
@@ -369,7 +369,7 @@ HRESULT c_mail_decoder::decode(byte *out, DWORD size)
 		do
 		{
 			status = call_mail_decode_on_stack(g_codec_stack, speech_decoder_decode, codec, data, chunk, &used, is_new_block, 0, &samples);
-			if (status == CODEC_FAILED)
+			if (status == k_codec_failed)
 			{
 				result = 1;
 				goto done;
@@ -394,7 +394,7 @@ HRESULT c_mail_decoder::decode(byte *out, DWORD size)
 				out += written;
 				size -= written;
 			}
-		} while (status != CODEC_BLOCK_DONE && status != CODEC_NEEDS_DATA && size >= format.sample_bytes);
+		} while (status != k_codec_block_done && status != k_codec_needs_data && size >= format.sample_bytes);
 	} while (size >= format.sample_bytes);
 done:
 	return result;
@@ -431,7 +431,7 @@ HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 							format.block_align = header->block_align;
 							format.channels = header->channels;
 							format.samples_per_second = header->samples_per_second;
-							if (header->valid_bits == 16 && header->channel_mask == SPEAKER_FRONT_CENTER && header->extra_size == MAIL_FORMAT_EXTRA)
+							if (header->valid_bits == 16 && header->channel_mask == k_speaker_front_center && header->extra_size == k_mail_format_extra)
 							{
 								format.field_30 = header->codec_field_30;
 								format.flags = header->codec_flags;
@@ -442,7 +442,7 @@ HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 								{
 									in += 4;
 									DWORD bytes = *(DWORD *)in;
-									if (bytes == size - (MAIL_HEADER_SIZE - 8))
+									if (bytes == size - (k_mail_header_size - 8))
 									{
 										in += 4;
 										chunk = 0;

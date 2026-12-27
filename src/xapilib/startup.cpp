@@ -2,6 +2,7 @@
 // thread, and XapiInitProcess, which sets up heap and drives and may restart the console into the title's update.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
+#include "layout_checks.h"
 
 typedef void (__cdecl *initializer)(void);
 
@@ -28,7 +29,7 @@ extern "C"
 	extern qword g_original_code_selector;                    // before its limit was lowered; 0 if it was not
 }
 
-#define DASHBOARD_BLOCKS_WANTED 16           // with drive 'T': the room that the title needs, probably in blocks of the memory display
+#define k_dashboard_blocks_wanted 16           // with drive 'T': the room that the title needs, probably in blocks of the memory display
 
 // The variables of each thread. They stand in errors.cpp as well: the linker joins them.
 __declspec(thread) DWORD thread_index_first;
@@ -51,7 +52,7 @@ DWORD WINAPI mainXapiStartup(void *)
 	_rtinit();
 	_cinit();
 	title_main_012190(0, 0, 0);
-	XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, DASHBOARD_ERROR_GENERAL, 0);
+	XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_general, 0);
 	return 0;
 }
 
@@ -61,7 +62,7 @@ DWORD WINAPI mainXapiStartup(void *)
 void __cdecl mainCRTStartup(void)
 {
 	s_executable *executable = EXECUTABLE;
-	DWORD size = executable->headers_size - (DWORD)executable->certificate + EXECUTABLE_BASE;   // what the headers have room for
+	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;   // what the headers have room for
 	if (size < executable->certificate->size)
 		executable->certificate->size = size;
 	// the variables of a thread stand in front of its record: the index is negative, counted in pointers
@@ -69,7 +70,7 @@ void __cdecl mainCRTStartup(void)
 	*g_tls_directory.index = (int)g_thread_storage_size / -4;
 	HANDLE thread = CreateThread(0, 0, mainXapiStartup, 0, 0, 0);
 	if (thread == 0)
-		XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, DASHBOARD_ERROR_GENERAL, 0);
+		XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_general, 0);
 	CloseHandle(thread);
 }
 
@@ -108,7 +109,7 @@ struct s_selector                            // how the processor wants the desc
 	WORD limit_low;                          // the limit is the last page or byte of the segment
 	WORD base_low;
 	DWORD base_middle : 8;
-	DWORD type : 5;                          // CODE_SELECTOR
+	DWORD type : 5;                          // k_code_selector
 	DWORD privilege : 2;
 	DWORD present : 1;
 	DWORD limit_high : 4;
@@ -118,8 +119,9 @@ struct s_selector                            // how the processor wants the desc
 	DWORD pages : 1;                         // the limit counts pages
 	DWORD base_high : 8;
 };
+CHECK_SIZE(s_selector, 0x8);
 
-#define CODE_SELECTOR 0x1b                   // code that may be read, and has been used
+#define k_code_selector 0x1b                   // code that may be read, and has been used
 
 struct s_image_header                        // of a Windows program (PE), as the kernel is one
 {
@@ -129,6 +131,7 @@ struct s_image_header                        // of a Windows program (PE), as th
 	WORD optional_size, flags;               // 0x14
 	BYTE optional[1];                        // 0x18; the sections follow behind it
 };
+CHECK_SIZE(s_image_header, 0x1c);
 
 struct s_image_section                       // 0x28 bytes
 {
@@ -136,12 +139,13 @@ struct s_image_section                       // 0x28 bytes
 	DWORD size, address;                     // 0x8
 	BYTE unknown_10[0x18];
 };
+CHECK_SIZE(s_image_section, 0x28);
 
-#define KERNEL_IMAGE 0x80010000              // where the kernel stands in memory
-#define IMAGE_HEADER_AT 0x3c                 // offset of a number that says where its s_image_header is
-#define PATCH_FROM 0x20c5048d                // lea eax, [eax * 8 + 0x20]
-#define PATCH_TO 0x28c5048d                  // lea eax, [eax * 8 + 0x28]
-#define INIT_NAME 0x54494e49                 // 'INIT'
+#define k_kernel_image 0x80010000              // where the kernel stands in memory
+#define k_image_header_at 0x3c                 // offset of a number that says where its s_image_header is
+#define k_patch_from 0x20c5048d                // lea eax, [eax * 8 + 0x20]
+#define k_patch_to 0x28c5048d                  // lea eax, [eax * 8 + 0x28]
+#define k_init_name 0x54494e49                 // 'INIT'
 
 extern "C" qword WINAPI XapiChangeCodeSelectorLimit(s_selector selector);   // code_selector.asm; returns the old one
 
@@ -150,15 +154,15 @@ extern "C" qword WINAPI XapiChangeCodeSelectorLimit(s_selector selector);   // c
 // @retail 0x2d1e10
 void WINAPI XapiRestrictCodeSelectorLimit(void)
 {
-	s_image_header *header = (s_image_header *)(KERNEL_IMAGE + *(DWORD *)(KERNEL_IMAGE + IMAGE_HEADER_AT));
+	s_image_header *header = (s_image_header *)(k_kernel_image + *(DWORD *)(k_kernel_image + k_image_header_at));
 	s_image_section *section = (s_image_section *)(header->optional + header->optional_size) + (header->section_count - 1);
-	if (section->name[0] == INIT_NAME)      // the kernel's start-up code
+	if (section->name[0] == k_init_name)      // the kernel's start-up code
 	{
 		s_selector selector;
-		DWORD limit = (KERNEL_IMAGE + section->address) >> PAGE_SHIFT;
+		DWORD limit = (k_kernel_image + section->address) >> PAGE_SHIFT;
 		selector.base_low = 0;
 		selector.base_middle = 0;
-		selector.type = CODE_SELECTOR;
+		selector.type = k_code_selector;
 		selector.privilege = 0;
 		selector.present = 1;
 		selector.limit_high = (WORD)(limit >> 16);
@@ -199,12 +203,12 @@ void WINAPI XapiApplyKernelPatches(void)
 		break;
 	}
 	DWORD *code = (DWORD *)address;
-	if (code != 0 && *code == PATCH_FROM)
+	if (code != 0 && *code == k_patch_from)
 	{
 		ULONG protect = MmQueryAddressProtect(code);
 		MmSetAddressProtect(code, sizeof(*code), PAGE_READWRITE);
 		__asm cli
-		*code = PATCH_TO;
+		*code = k_patch_to;
 		__asm sti
 		MmSetAddressProtect(code, sizeof(*code), protect);
 	}
@@ -225,13 +229,13 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 	if (g_process_heap == 0)
 	{
 		*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
-		*parameter_1 = DASHBOARD_ERROR_GENERAL;
+		*parameter_1 = k_dashboard_error_general;
 		return FALSE;
 	}
-	if (!(EXECUTABLE->flags & EXECUTABLE_NO_DISK) && !NT_SUCCESS(XapiFormatFATVolume(&g_data_partition)))
+	if (!(EXECUTABLE->flags & k_executable_no_disk) && !NT_SUCCESS(XapiFormatFATVolume(&g_data_partition)))
 	{
 		*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
-		*parameter_1 = DASHBOARD_ERROR_DISK;
+		*parameter_1 = k_dashboard_error_disk;
 		ready = FALSE;
 		goto done;
 	}
@@ -241,11 +245,11 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 		if (!NT_SUCCESS(status) && status != STATUS_OBJECT_NAME_COLLISION)
 		{
 			*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
-			*parameter_1 = DASHBOARD_ERROR_GENERAL;
+			*parameter_1 = k_dashboard_error_general;
 			return FALSE;
 		}
 	}
-	if (!(EXECUTABLE->flags & (EXECUTABLE_NO_DISK | EXECUTABLE_NO_TITLE_DRIVES)))
+	if (!(EXECUTABLE->flags & (k_executable_no_disk | k_executable_no_title_drives)))
 	{
 		const WCHAR *title = EXECUTABLE->certificate->title_name;
 		status = XapiSetupPerTitleDriveLetters(EXECUTABLE->certificate->title_id, title);
@@ -255,26 +259,26 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 			{
 				*reason = LDT_LAUNCH_DASHBOARD_REASON_SAVEDATA;
 				*parameter_1 = 'T';
-				*parameter_2 = DASHBOARD_BLOCKS_WANTED;
+				*parameter_2 = k_dashboard_blocks_wanted;
 			}
 			else
 			{
 				*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
-				*parameter_1 = DASHBOARD_ERROR_DISK;
+				*parameter_1 = k_dashboard_error_disk;
 			}
 			return FALSE;
 		}
 	}
-	if (!(EXECUTABLE->flags & EXECUTABLE_NO_DISK) && (EXECUTABLE->flags & EXECUTABLE_UTILITY_DRIVE))
+	if (!(EXECUTABLE->flags & k_executable_no_disk) && (EXECUTABLE->flags & k_executable_utility_drive))
 	{
-		if (!XMountUtilityDrive(EXECUTABLE->flags & EXECUTABLE_FORMAT_UTILITY_DRIVE))
-			XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, DASHBOARD_ERROR_DISK, 0);
+		if (!XMountUtilityDrive(EXECUTABLE->flags & k_executable_format_utility_drive))
+			XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_disk, 0);
 	}
 	rating = EXECUTABLE->certificate->rating;
 	if (rating < XGetParentalControlSetting())
 	{
 		*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
-		*parameter_1 = DASHBOARD_ERROR_RATING;
+		*parameter_1 = k_dashboard_error_rating;
 		*parameter_2 = rating;
 		return FALSE;
 	}

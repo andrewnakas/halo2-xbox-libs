@@ -5,18 +5,18 @@
 
 // an entry of the list: the first place, and what stands there
 #define ENTRY(place, kind) (((place) << 2) + (kind))
-#define SIXTEEN 0                  // four groups of four places, the first one comes at once
-#define SPLIT 1                    // four groups of four places
-#define FOUR 2
-#define ONE 3
+#define k_sixteen 0                  // four groups of four places, the first one comes at once
+#define k_split 1                    // four groups of four places
+#define k_four 2
+#define k_one 3
 
 // opens a group of sixteen: its last twelve places go to the end of the list
 #define SPLIT_GROUP \
 	place >>= 2; \
-	*at = (u8)ENTRY(place, FOUR); \
-	*end++ = (u8)ENTRY(place, 16 + FOUR); \
-	*end++ = (u8)ENTRY(place, 32 + FOUR); \
-	*end++ = (u8)ENTRY(place, 48 + FOUR);
+	*at = (u8)ENTRY(place, k_four); \
+	*end++ = (u8)ENTRY(place, 16 + k_four); \
+	*end++ = (u8)ENTRY(place, 32 + k_four); \
+	*end++ = (u8)ENTRY(place, 48 + k_four);
 
 // a coefficient with `count` more bits below its highest one, and its sign
 #define COEFFICIENT(place) \
@@ -32,7 +32,7 @@
 #define PLACE(READ) \
 	BITS_GET_1(bit) \
 	if (bit) \
-		*--start = (u8)ENTRY(place, ONE); \
+		*--start = (u8)ENTRY(place, k_one); \
 	else \
 	{ \
 		READ(place) \
@@ -52,14 +52,14 @@
 			{ \
 				switch (place & 3) \
 				{ \
-				case SIXTEEN: \
+				case k_sixteen: \
 					place >>= 2; \
-					*at = (u8)ENTRY(place, 16 + SPLIT); \
+					*at = (u8)ENTRY(place, 16 + k_split); \
 					goto four_##READ; \
-				case SPLIT: \
+				case k_split: \
 					SPLIT_GROUP \
 					continue; \
-				case FOUR: \
+				case k_four: \
 					place >>= 2; \
 					*at++ = 0; \
 				four_##READ: \
@@ -71,7 +71,7 @@
 					place++; \
 					PLACE(READ) \
 					continue; \
-				case ONE: \
+				case k_one: \
 					place >>= 2; \
 					READ(place) \
 					*at = 0; \
@@ -103,12 +103,12 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	BITS_GET(total, u8, 4, 15)
 	start = list + 68;
 	end = start + 6;
-	start[0] = ENTRY(4, SIXTEEN);
-	start[1] = ENTRY(24, SIXTEEN);
-	start[2] = ENTRY(44, SIXTEEN);
-	start[3] = ENTRY(1, ONE);
-	start[4] = ENTRY(2, ONE);
-	start[5] = ENTRY(3, ONE);
+	start[0] = ENTRY(4, k_sixteen);
+	start[1] = ENTRY(24, k_sixteen);
+	start[2] = ENTRY(44, k_sixteen);
+	start[3] = ENTRY(1, k_one);
+	start[4] = ENTRY(2, k_one);
+	start[5] = ENTRY(3, k_one);
 	high = (s16)(1 << ((s8)total - 1));
 	count = total;
 	while (count > 1)
@@ -185,10 +185,10 @@ void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 most)
 	total++;
 	start = list + 68;
 	end = start + 4;
-	start[0] = ENTRY(4, SIXTEEN);
-	start[1] = ENTRY(24, SIXTEEN);
-	start[2] = ENTRY(44, SIXTEEN);
-	start[3] = ENTRY(0, FOUR);
+	start[0] = ENTRY(4, k_sixteen);
+	start[1] = ENTRY(24, k_sixteen);
+	start[2] = ENTRY(44, k_sixteen);
+	start[3] = ENTRY(0, k_four);
 	found = 0;
 	high = (s8)(1 << (total - 1));
 	for (count = total; count > 0; count--)

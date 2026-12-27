@@ -78,7 +78,7 @@ exception_filter WINAPI SetUnhandledExceptionFilter(exception_filter filter)
 LONG WINAPI UnhandledExceptionFilter(void *pointers)
 {
 	s_debug_monitor *monitor = current_processor()->monitor;
-	BOOL handled = monitor != 0 ? monitor->notify(MONITOR_EXCEPTION, 0) : FALSE;
+	BOOL handled = monitor != 0 ? monitor->notify(k_monitor_exception, 0) : FALSE;
 	if (!handled && g_unhandled_exception_filter != 0)
 	{
 		if (g_unhandled_exception_filter(pointers) == EXCEPTION_CONTINUE_EXECUTION)

@@ -45,9 +45,9 @@ void set_particle_collision_sweep_fraction()
 
 // ---- distances of the ground detail, in world units. The last third of each distance is for fading out
 
-#define NEAR_DETAIL 8.0f
-#define MIDDLE_DETAIL 16.0f
-#define FAR_DETAIL 24.0f
+#define k_near_detail 8.0f
+#define k_middle_detail 16.0f
+#define k_far_detail 24.0f
 
 extern float g_near_detail_fade_start, g_middle_detail_fade_start, g_far_detail_fade_start, g_near_detail_distance,
 	g_middle_detail_distance, g_far_detail_distance;
@@ -56,42 +56,42 @@ extern float g_near_detail_fade_start, g_middle_detail_fade_start, g_far_detail_
 // @retail 0x376710
 void set_near_detail_fade_start()
 {
-	g_near_detail_fade_start = NEAR_DETAIL * 2.0f / 3.0f;
+	g_near_detail_fade_start = k_near_detail * 2.0f / 3.0f;
 }
 
 // Where middle detail begins to fade.
 // @retail 0x376730
 void set_middle_detail_fade_start()
 {
-	g_middle_detail_fade_start = MIDDLE_DETAIL * 2.0f / 3.0f;
+	g_middle_detail_fade_start = k_middle_detail * 2.0f / 3.0f;
 }
 
 // Where far detail begins to fade.
 // @retail 0x376750
 void set_far_detail_fade_start()
 {
-	g_far_detail_fade_start = FAR_DETAIL * 2.0f / 3.0f;
+	g_far_detail_fade_start = k_far_detail * 2.0f / 3.0f;
 }
 
 // The distance up to which near detail is drawn.
 // @retail 0x376770
 void set_near_detail_distance()
 {
-	g_near_detail_distance = NEAR_DETAIL;
+	g_near_detail_distance = k_near_detail;
 }
 
 // The distance up to which middle detail is drawn.
 // @retail 0x376790
 void set_middle_detail_distance()
 {
-	g_middle_detail_distance = MIDDLE_DETAIL;
+	g_middle_detail_distance = k_middle_detail;
 }
 
 // The distance up to which far detail is drawn.
 // @retail 0x3767b0
 void set_far_detail_distance()
 {
-	g_far_detail_distance = FAR_DETAIL;
+	g_far_detail_distance = k_far_detail;
 }
 
 // by class: near, middle, far
@@ -234,7 +234,7 @@ void set_ai_outward_ring_angles()
 // ---- cosines
 
 #pragma intrinsic(cos)
-#define TWO_DEGREES 0.034906586856492394
+#define k_two_degrees 0.034906586856492394
 
 extern float g_impact_matching_normal_cosine, g_cosine_of_2_degrees_1, g_cosine_of_2_degrees_2;
 
@@ -250,14 +250,14 @@ void set_impact_matching_normal_cosine()
 // @retail 0x379080
 void set_cosine_of_2_degrees_1()
 {
-	g_cosine_of_2_degrees_1 = (float)cos(TWO_DEGREES);
+	g_cosine_of_2_degrees_1 = (float)cos(k_two_degrees);
 }
 
 // The same once more. Nothing reads it.
 // @retail 0x379090
 void set_cosine_of_2_degrees_2()
 {
-	g_cosine_of_2_degrees_2 = (float)cos(TWO_DEGREES);
+	g_cosine_of_2_degrees_2 = (float)cos(k_two_degrees);
 }
 
 // ---- whole numbers

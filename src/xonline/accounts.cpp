@@ -5,10 +5,10 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define SIGNED_SIZE        100            // bytes of an s_account in front of its digest
-#define PLACE_COUNT        8              // accounts on the hard disk
-#define MOST_ACCOUNTS      16             // eight there, and one on each of eight memory units
-#define UNIT_ACCOUNT_AT    0x50           // where the account stands in the first block of a memory unit
+#define k_signed_size        100            // bytes of an s_account in front of its digest
+#define k_place_count        8              // accounts on the hard disk
+#define k_most_accounts      16             // eight there, and one on each of eight memory units
+#define k_unit_account_at    0x50           // where the account stands in the first block of a memory unit
 
 extern const byte g_memory_unit_type[];
 extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_memory_unit_cipher_key[16], g_online_memory_unit_digest_key[16];
@@ -20,14 +20,14 @@ HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dw
 // each digest has 20 bytes, so that the second one leaves 4 of the first
 __forceinline void cipher_key(void *data, const void *master, const qword *vector, dword encrypt)
 {
-	byte table[TRIPLE_DES_TABLE];
-	byte key[TRIPLE_DES_KEY];
+	byte table[k_triple_des_table];
+	byte key[k_triple_des_key];
 	qword feedback = *vector;
-	XcHMAC_2d6f96(g_online_cipher_key_head, KEY_SIZE, master, KEY_SIZE, 0, 0, key);
-	XcHMAC_2d6f96(g_online_cipher_key_tail, KEY_SIZE, master, KEY_SIZE, 0, 0, key + 4);
+	XcHMAC_2d6f96(g_online_cipher_key_head, k_key_size, master, k_key_size, 0, 0, key);
+	XcHMAC_2d6f96(g_online_cipher_key_tail, k_key_size, master, k_key_size, 0, 0, key + 4);
 	function_36d200(key, sizeof(key));
-	function_36d1fa(TRIPLE_DES, table, key);
-	function_36d1f4(TRIPLE_DES, KEY_SIZE, data, data, table, encrypt, &feedback);
+	function_36d1fa(k_triple_des, table, key);
+	function_36d1f4(k_triple_des, k_key_size, data, data, table, encrypt, &feedback);
 }
 
 // true if the texts end with a zero and nothing is set that belongs to a logon: the flags and the memory unit
@@ -56,7 +56,7 @@ __forceinline long set_settings(long handle, dword kind, const void *data, dword
 // @retail 0x3b0688
 void c_client::accounts_wait_for_file()
 {
-	if (account_file_state == CACHE_OPENING)
+	if (account_file_state == k_cache_opening)
 	{
 		HRESULT result;
 		do
@@ -65,7 +65,7 @@ void c_client::accounts_wait_for_file()
 		if (FAILED(result))
 			account_file_close();
 		else
-			account_file_state = CACHE_OPEN;
+			account_file_state = k_cache_open;
 	}
 }
 
@@ -89,12 +89,12 @@ void c_client::accounts_seal(s_account *account, const qword *vector)
 	dword digest[5];
 	if (vector != 0)
 	{
-		XcHMAC_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(XboxHDKey, k_key_size, account, k_signed_size, 0, 0, digest);
 		cipher_key(account->key, XboxHDKey, vector, 1);
 	}
 	else
 	{
-		XcHMAC_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(g_online_memory_unit_digest_key, k_key_size, account, k_signed_size, 0, 0, digest);
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 1);
 	}
 	account->digest[0] = digest[0];
@@ -111,12 +111,12 @@ long c_client::accounts_unseal(s_account *account, const qword *vector)
 	{
 		void *data = account->key;
 		cipher_key(data, XboxHDKey, vector, 0);
-		XcHMAC_2d6f96(XboxHDKey, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(XboxHDKey, k_key_size, account, k_signed_size, 0, 0, digest);
 	}
 	else
 	{
 		cipher_key(account->key, g_online_memory_unit_cipher_key, &g_online_user_cipher_start, 0);
-		XcHMAC_2d6f96(g_online_memory_unit_digest_key, KEY_SIZE, account, SIGNED_SIZE, 0, 0, digest);
+		XcHMAC_2d6f96(g_online_memory_unit_digest_key, k_key_size, account, k_signed_size, 0, 0, digest);
 	}
 	return memcmp(account->digest, digest, sizeof(account->digest)) != 0 ? 0 : is_clean(account);
 }
@@ -169,28 +169,28 @@ void c_client::accounts_add(s_account *account, const qword *vector, dword memor
 // @retail 0x3b0a87
 HRESULT c_client::accounts_list(s_user *users, dword *count)
 {
-	byte data[SETTINGS_SECTOR_SIZE];
-	qword last_used[MOST_ACCOUNTS];
-	s_account_place places[PLACE_COUNT];
+	byte data[k_settings_sector_size];
+	qword last_used[k_most_accounts];
+	s_account_place places[k_place_count];
 	dword i, j;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	memset(users, 0, MOST_ACCOUNTS * sizeof(s_user));
+		return k_online_not_started;
+	memset(users, 0, k_most_accounts * sizeof(s_user));
 	*count = 0;
 	accounts_wait_for_file();
-	if (get_settings(settings, SETTINGS_FIRST(this) + SETTINGS_PLACES, data, sizeof(data)) == 0)
+	if (get_settings(settings, SETTINGS_FIRST(this) + k_settings_places, data, sizeof(data)) == 0)
 		memset(data, 0, sizeof(data));
 	memcpy(places, data, sizeof(places));
-	for (i = 0; i < PLACE_COUNT; i++)
+	for (i = 0; i < k_place_count; i++)
 	{
 		if (places[i].used != 0)
 		{
-			if (get_settings(settings, SETTINGS_FIRST(this) + i + SETTINGS_ACCOUNTS, data, sizeof(data)) == 0)
+			if (get_settings(settings, SETTINGS_FIRST(this) + i + k_settings_accounts, data, sizeof(data)) == 0)
 				memset(data, 0, sizeof(data));
 			accounts_add((s_account *)data, &places[i].vector, 0, last_used, users, count);
 		}
 	}
-	if (domain_letters[0] != DOMAIN_GSRV)
+	if (domain_letters[0] != k_domain_gsrv)
 	{
 		dword present = input_get_devices(g_memory_unit_type, 0, 0);
 		for (i = 0; i < 4; i++)
@@ -198,7 +198,7 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 				if (present & (1 << (i + j * 16)))
 					// memory_unit_read_header returns an error of Win32, a positive number, so a failure passes this test as in the
 					// original; accounts_unseal, which accounts_add calls first, is what keeps such data out
-					if (SUCCEEDED(memory_unit_read_header(i, j, data, UNIT_ACCOUNT_AT, sizeof(s_account))))
+					if (SUCCEEDED(memory_unit_read_header(i, j, data, k_unit_account_at, sizeof(s_account))))
 						// the top four bits: 1 = on a memory unit, two for the port, one for the slot
 						accounts_add((s_account *)data, 0, (((i | 0xfffffffc) << 1) | j) << 28, last_used, users, count);
 	}
@@ -210,10 +210,10 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 // @retail 0x3b0c03
 long c_client::machine_account_save()
 {
-	byte account[SETTINGS_SECTOR_SIZE];    // its first part is the data of the machine
-	if (get_settings(settings, SETTINGS_FIRST(this) + SETTINGS_MACHINE, account, sizeof(account)) == 0)
+	byte account[k_settings_sector_size];    // its first part is the data of the machine
+	if (get_settings(settings, SETTINGS_FIRST(this) + k_settings_machine, account, sizeof(account)) == 0)
 		memset(account, 0, sizeof(account));
 	memcpy(account, &machine, sizeof(machine) + 4);     // and the country
 	accounts_seal((s_account *)account, &g_online_user_cipher_start);
-	return set_settings(settings, SETTINGS_FIRST(this) + SETTINGS_MACHINE, account, sizeof(account)) != 0;
+	return set_settings(settings, SETTINGS_FIRST(this) + k_settings_machine, account, sizeof(account)) != 0;
 }

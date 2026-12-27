@@ -3,7 +3,7 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define UNITS_PER_MILLISECOND 10000          // of the kernel's time, 100 ns
+#define k_units_per_millisecond 10000          // of the kernel's time, 100 ns
 #define MAXIMUM_WAIT_OBJECTS 64
 
 // Closes a handle. FALSE on failure; GetLastError then says why.
@@ -45,7 +45,7 @@ extern "C" LARGE_INTEGER *WINAPI XapiFormatTimeOut(LARGE_INTEGER *timeout, DWORD
 {
 	if (milliseconds == INFINITE)
 		return 0;
-	timeout->QuadPart = (unsigned __int64)milliseconds * UNITS_PER_MILLISECOND;
+	timeout->QuadPart = (unsigned __int64)milliseconds * k_units_per_millisecond;
 	timeout->QuadPart = -timeout->QuadPart;
 	return timeout;
 }

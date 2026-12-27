@@ -173,5 +173,5 @@ HRESULT search_weight_target(s_wmav_search *search)
 		synthesis_filter(out + offset, work, weighted, search->poles_history, search->part_samples[i], search->order, 1, 1);
 		offset += search->part_samples[i];
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

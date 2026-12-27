@@ -88,7 +88,7 @@ s_codec *codec_create(void)
 	codec->level_bits = 9;
 	codec->level_mask = 0x1ff;
 	codec->version = 0;
-	codec->status = CODEC_CLEAR;
+	codec->status = k_codec_clear;
 	codec->field_4c = 0;
 	codec->drops_next_block = 0;
 	codec->sample_rate = 0;

@@ -15,7 +15,7 @@ s_endpoint *__stdcall ohci_take_endpoint()
 	return endpoint;
 }
 
-// Opens a control, bulk or interrupt endpoint and puts it into `endpoint` of the request. After USB_NO_MEMORY or USB_NO_BANDWIDTH that
+// Opens a control, bulk or interrupt endpoint and puts it into `endpoint` of the request. After k_usb_no_memory or k_usb_no_bandwidth that
 // is 0, or as it was if there was no endpoint left. The controller skips the endpoint until it has something to do.
 // @retail 0x40d74f
 long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
@@ -24,7 +24,7 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_endpoint *endpoint = ohci_take_endpoint();
 	if (endpoint == 0)
-		result = USB_NO_MEMORY;
+		result = k_usb_no_memory;
 	else
 	{
 		memset(endpoint, 0, sizeof(*endpoint));
@@ -34,10 +34,10 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 		endpoint->bandwidth = usb_bus_time(request->open.packet_size, endpoint->type, request->open.low_speed);
 		endpoint->control.address = request->open.address;
 		endpoint->control.number = request->open.number;
-		if (endpoint->type == ENDPOINT_CONTROL)
-			endpoint->control.direction = DIRECTION_SETUP;    // the descriptors say it
+		if (endpoint->type == k_endpoint_control)
+			endpoint->control.direction = k_direction_setup;    // the descriptors say it
 		else
-			endpoint->control.direction = request->open.number & ENDPOINT_IN ? DIRECTION_IN : DIRECTION_OUT;
+			endpoint->control.direction = request->open.number & k_endpoint_in ? k_direction_in : k_direction_out;
 		endpoint->control.low_speed = request->open.low_speed;
 		endpoint->control.skip = 1;
 		endpoint->control.isochronous = 0;
@@ -48,12 +48,12 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 		if (request->open.toggle != 0)
 		{
 			dword mask = 1 << endpoint->control.number;
-			if (endpoint->control.direction == DIRECTION_IN)
+			if (endpoint->control.direction == k_direction_in)
 				mask <<= 16;
 			if (mask & *request->open.toggle)
-				endpoint->head = HEAD_DATA1;
+				endpoint->head = k_head_data1;
 		}
-		if (endpoint->type != ENDPOINT_CONTROL && endpoint->type != ENDPOINT_BULK)
+		if (endpoint->type != k_endpoint_control && endpoint->type != k_endpoint_bulk)
 			result = ohci_link_periodic_endpoint(host, endpoint);
 		else
 			ohci_link_endpoint(host, endpoint);
@@ -71,30 +71,30 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 	return result;
 }
 
-// Puts the state of an endpoint into `state` of the request: ENDPOINT_STATE_HALTED, ENDPOINT_STATE_BUSY. Returns 0, always.
+// Puts the state of an endpoint into `state` of the request: k_endpoint_state_halted, k_endpoint_state_busy. Returns 0, always.
 // @retail 0x40d8c3
 long __fastcall ohci_get_endpoint_state(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
-	request->state = endpoint->head & HEAD_HALTED;
+	request->state = endpoint->head & k_head_halted;
 	if (endpoint->pending || endpoint->running)
-		request->state |= ENDPOINT_STATE_BUSY;
+		request->state |= k_endpoint_state_busy;
 	return 0;
 }
 
-// Lets an endpoint begin again with DATA0 or DATA1 if asked to, and clears its halt unless ENDPOINT_STATE_HALTED is asked for. This is
+// Lets an endpoint begin again with DATA0 or DATA1 if asked to, and clears its halt unless k_endpoint_state_halted is asked for. This is
 // only our side: the halt in the device is cleared with a request to it.
 // @retail 0x40d8e4
 long __fastcall ohci_set_endpoint_state(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	dword state = request->state;
-	if (state & ENDPOINT_STATE_DATA0)
-		endpoint->head &= ~HEAD_DATA1;
-	if (state & ENDPOINT_STATE_DATA1)
-		endpoint->head |= HEAD_DATA1;
-	if (!(state & ENDPOINT_STATE_HALTED) && endpoint->head & HEAD_HALTED)
-		endpoint->head &= ~HEAD_HALTED;
+	if (state & k_endpoint_state_data0)
+		endpoint->head &= ~k_head_data1;
+	if (state & k_endpoint_state_data1)
+		endpoint->head |= k_head_data1;
+	if (!(state & k_endpoint_state_halted) && endpoint->head & k_head_halted)
+		endpoint->head &= ~k_head_halted;
 	return 0;
 }
 
@@ -138,7 +138,7 @@ void __fastcall ohci_unlink_interrupt_request(s_endpoint *endpoint, s_request *r
 	UNLINK_REQUEST(endpoint->queue, endpoint->queue_end, request)
 }
 
-// Cancels all requests of an endpoint that the controller does not have yet. They finish with USB_CANCELLED before this returns.
+// Cancels all requests of an endpoint that the controller does not have yet. They finish with k_usb_cancelled before this returns.
 // @retail 0x40d9b3
 void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 {
@@ -151,15 +151,15 @@ void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 		s_request *last_kept;
 		switch (endpoint->type)
 		{
-		case ENDPOINT_INTERRUPT:
+		case k_endpoint_interrupt:
 			link = &endpoint->queue;
 			end = &endpoint->queue_end;
 			break;
-		case ENDPOINT_BULK:
+		case k_endpoint_bulk:
 			link = &host->bulk_queue;
 			end = &host->bulk_queue_end;
 			break;
-		case ENDPOINT_CONTROL:
+		case k_endpoint_control:
 			link = &host->control_queue;
 			end = &host->control_queue_end;
 			break;
@@ -172,7 +172,7 @@ void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 			if (request->endpoint == endpoint)
 			{
 				*link = request->queued;
-				request->status = USB_CANCELLED;
+				request->status = k_usb_cancelled;
 				endpoint->pending--;
 				usb_finish_request(request);
 			}
@@ -194,15 +194,15 @@ void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	endpoint->pauses++;
-	if (!(endpoint->flags & ENDPOINT_PAUSED))
+	if (!(endpoint->flags & k_endpoint_paused))
 	{
 		endpoint->control.skip = 1;
 		endpoint->frame = ohci_current_frame(host) + 1;
 		if (host->interrupts != 0)
-			endpoint->flags |= ENDPOINT_FRAME_MORE;
-		host->registers->interrupt_status = INTERRUPT_FRAME;
-		host->registers->interrupt_enable = INTERRUPT_FRAME;
-		endpoint->flags |= ENDPOINT_PAUSED;
+			endpoint->flags |= k_endpoint_frame_more;
+		host->registers->interrupt_status = k_interrupt_frame;
+		host->registers->interrupt_enable = k_interrupt_frame;
+		endpoint->flags |= k_endpoint_paused;
 	}
 }
 
@@ -212,54 +212,54 @@ extern "C" void __stdcall ohci_shut_down(HAL_SHUTDOWN_REGISTRATION *registration
 {
 	s_host *host = CONTAINING_RECORD(registration, s_host, shutdown);
 	KIRQL irql = KfRaiseIrql(g_host_memory.interrupts[host->index].Irql);
-	host->registers->interrupt_disable = INTERRUPTS_AT_START;
-	host->registers->control = CONTROL_RATIO;     // and state 0, reset
+	host->registers->interrupt_disable = k_interrupts_at_start;
+	host->registers->control = k_control_ratio;     // and state 0, reset
 	KfLowerIrql(irql);
 }
 
-// Cancels a transfer. If it is still queued, it finishes with USB_CANCELLED before this returns 0. If the controller has it, it finishes
-// at the end of the frame, and this returns USB_CANCELLING; so it does if the request is being cancelled already or its endpoint is being
+// Cancels a transfer. If it is still queued, it finishes with k_usb_cancelled before this returns 0. If the controller has it, it finishes
+// at the end of the frame, and this returns k_usb_cancelling; so it does if the request is being cancelled already or its endpoint is being
 // closed.
 // @retail 0x40daa1
 long __stdcall ohci_cancel_request(s_host *host, s_request *request)
 {
-	if (request->flags & REQUEST_IS_CANCELLED)
-		return USB_CANCELLING;
+	if (request->flags & k_request_is_cancelled)
+		return k_usb_cancelling;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result;
-	if (endpoint->flags & ENDPOINT_CLOSING)
-		result = USB_CANCELLING;
-	else if (request->flags & REQUEST_IS_QUEUED)
+	if (endpoint->flags & k_endpoint_closing)
+		result = k_usb_cancelling;
+	else if (request->flags & k_request_is_queued)
 	{
 		switch (endpoint->type)
 		{
-		case ENDPOINT_CONTROL:
+		case k_endpoint_control:
 			ohci_unlink_control_request(host, request);
 			break;
-		case ENDPOINT_BULK:
+		case k_endpoint_bulk:
 			ohci_unlink_bulk_request(host, request);
 			break;
-		case ENDPOINT_INTERRUPT:
+		case k_endpoint_interrupt:
 			ohci_unlink_interrupt_request(endpoint, request);
 			break;
 		default:
-			result = USB_FAILED;
+			result = k_usb_failed;
 			goto done;
 		}
 		endpoint->pending--;
-		request->flags |= REQUEST_IS_CANCELLED;
-		request->status = USB_CANCELLED;
+		request->flags |= k_request_is_cancelled;
+		request->status = k_usb_cancelled;
 		usb_finish_request(request);
 		result = 0;
 	}
 	else
 	{
-		request->flags |= REQUEST_IS_CANCELLED;
+		request->flags |= k_request_is_cancelled;
 		request->queued = host->cancelled;
 		host->cancelled = request;
 		ohci_pause_endpoint(host, endpoint);
-		result = USB_CANCELLING;
+		result = k_usb_cancelling;
 	}
 done:
 	KfLowerIrql(irql);
@@ -267,15 +267,15 @@ done:
 }
 
 // Closes an endpoint: cancels its queued requests at once, and leaves the rest to ohci_finish_closed at the end of the frame. Always
-// returns USB_PENDING.
+// returns k_usb_pending.
 // @retail 0x40db58
 long __fastcall ohci_close_endpoint(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	endpoint->flags |= ENDPOINT_CLOSING;
+	endpoint->flags |= k_endpoint_closing;
 	ohci_cancel_queued_requests(host, endpoint);
-	if (endpoint->type != ENDPOINT_CONTROL && endpoint->type != ENDPOINT_BULK)
+	if (endpoint->type != k_endpoint_control && endpoint->type != k_endpoint_bulk)
 		ohci_unlink_periodic_endpoint(host, endpoint);
 	else
 		ohci_unlink_endpoint(host, endpoint);
@@ -283,11 +283,11 @@ long __fastcall ohci_close_endpoint(s_host *host, s_request *request)
 	request->close.link = host->closed;
 	host->closed = request;
 	KfLowerIrql(irql);
-	return USB_PENDING;
+	return k_usb_pending;
 }
 
 // Cancels all requests of an endpoint. Queued ones finish at once; if there were no others, this returns 0. If the controller has some,
-// it returns USB_PENDING, and ohci_finish_flushed cancels them at the end of the frame and finishes this request.
+// it returns k_usb_pending, and ohci_finish_flushed cancels them at the end of the frame and finishes this request.
 // @retail 0x40dbbf
 long __fastcall ohci_flush_endpoint(s_host *host, s_request *request)
 {
@@ -300,13 +300,13 @@ long __fastcall ohci_flush_endpoint(s_host *host, s_request *request)
 		request->close.link = host->flushed;
 		host->flushed = request;
 		ohci_pause_endpoint(host, endpoint);
-		result = USB_PENDING;
+		result = k_usb_pending;
 	}
 	KfLowerIrql(irql);
 	return result;
 }
 
-// Hands a request to the function that carries it out and returns the status. If that is not USB_PENDING or USB_CANCELLING, the request
+// Hands a request to the function that carries it out and returns the status. If that is not k_usb_pending or k_usb_cancelling, the request
 // is over: it gets the status, and its callback is called here. Attaching, starting and stopping isochronous endpoints does that itself
 // as well, so a callback would be called twice for them; their only user, the headset, gives none.
 // @retail 0x40dc12
@@ -315,46 +315,46 @@ long __stdcall ohci_dispatch_request(s_host *host, s_request *request)
 	long result;
 	switch (request->function)
 	{
-	case USB_OPEN:
+	case k_usb_open:
 		result = ohci_open_endpoint(host, request);
 		break;
-	case USB_GET_STATE:
+	case k_usb_get_state:
 		result = ohci_get_endpoint_state(host, request);
 		break;
-	case USB_SET_STATE:
+	case k_usb_set_state:
 		result = ohci_set_endpoint_state(host, request);
 		break;
-	case USB_GET_FRAME:
+	case k_usb_get_frame:
 		request->state = ohci_current_frame(host);
 		result = 0;
 		break;
-	case USB_OPEN_ISOCHRONOUS:
+	case k_usb_open_isochronous:
 		result = ohci_open_isochronous(host, request);
 		break;
-	case USB_ATTACH_BUFFER:
+	case k_usb_attach_buffer:
 		result = ohci_attach_isochronous_buffer(host, request);
 		break;
-	case USB_START:
+	case k_usb_start:
 		result = ohci_start_isochronous(host, request);
 		break;
-	case USB_STOP:
+	case k_usb_stop:
 		result = ohci_stop_isochronous(host, request);
 		break;
-	case USB_CONTROL:
-	case USB_TRANSFER:
+	case k_usb_control:
+	case k_usb_transfer:
 		result = ohci_transfer(host, request);
 		break;
-	case USB_CLOSE:
+	case k_usb_close:
 		result = ohci_close_endpoint(host, request);
 		break;
-	case USB_FLUSH:
+	case k_usb_flush:
 		result = ohci_flush_endpoint(host, request);
 		break;
-	case USB_CLOSE_ISOCHRONOUS:
+	case k_usb_close_isochronous:
 		result = ohci_close_isochronous(host, request);
 		break;
 	default:
-		result = USB_UNKNOWN_FUNCTION;
+		result = k_usb_unknown_function;
 		break;
 	}
 	if (!IS_PENDING(result))

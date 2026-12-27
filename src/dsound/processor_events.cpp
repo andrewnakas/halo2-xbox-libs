@@ -23,16 +23,16 @@ BOOLEAN __stdcall processor_interrupt(PKINTERRUPT, void *context)
 dword c_processor::handle_interrupt()
 {
 	dword state = APU(INTERRUPTS);
-	dword ours = state & INTERRUPT_ANY;
+	dword ours = state & k_interrupt_any;
 	if (ours)
 	{
 		APU(INTERRUPTS) = state;
 		interrupts |= state;
-		if (state & INTERRUPT_FRONT_END)
+		if (state & k_interrupt_front_end)
 			handle_front_end();
-		if (state & INTERRUPT_ENCODER)
+		if (state & k_interrupt_encoder)
 			restart_encoder();
-		if (state & INTERRUPT_VOICES)
+		if (state & k_interrupt_voices)
 			KeInsertQueueDpc(&dpc, 0, 0);
 		APU(INTERRUPTS);          // the value is not used; probably read so that the write above has reached the processor
 	}
@@ -64,9 +64,9 @@ void c_processor::finish_interrupts()
 	for (;;)
 	{
 		KeSynchronizeExecution(&g_processor_interrupt, processor_take_interrupts, this);
-		if (!(taken_interrupts & INTERRUPT_ANY))
+		if (!(taken_interrupts & k_interrupt_any))
 			break;
-		if (taken_interrupts & INTERRUPT_VOICES)
+		if (taken_interrupts & k_interrupt_voices)
 			poll_voices();
 		taken_interrupts = 0;
 	}
@@ -79,18 +79,18 @@ void c_processor::handle_front_end()
 	dword state = APU(FRONT_END);
 	dword method = APU(TRAPPED_METHOD);
 	dword value = APU(TRAPPED_VALUE);
-	if ((state & FRONT_END_TRAPPED) == FRONT_END_TRAPPED)
+	if ((state & k_front_end_trapped) == k_front_end_trapped)
 		handle_trap(method & 0xffff, value);
-	set_front_end(FRONT_END_STOP);
-	set_front_end(FRONT_END_GO);
+	set_front_end(_front_end_stop);
+	set_front_end(_front_end_go);
 }
 
-// Carries out a method, a command that the processor leaves to the library. There is one that counts, METHOD_VOICE_ENDED: the
+// Carries out a method, a command that the processor leaves to the library. There is one that counts, k_method_voice_ended: the
 // processor voice `value` has come to its end. All others are ignored.
 // @retail 0x37f052
 void c_processor::handle_trap(dword method, dword value)
 {
-	if (method == METHOD_VOICE_ENDED)
+	if (method == k_method_voice_ended)
 		voice_ended(value);
 }
 
@@ -126,7 +126,7 @@ void c_processor::run_timers()
 			KeSetTimer(&timer, *(LARGE_INTEGER *)&next->time, &timer_dpc);
 			break;
 		}
-		next->flags &= ~TIMER_WAITS;
+		next->flags &= ~k_timer_waits;
 		list_unlink(&next->entry);
 		next->voice->handle(next->index, next->value);
 	}
@@ -139,12 +139,12 @@ long c_processor::start_timer(s_voice_timer *added)
 {
 	c_irql_lock lock;
 	long waits;
-	if (added->flags & TIMER_EVENT)
+	if (added->flags & k_timer_event)
 		waits = add_event(added);
 	else
 		waits = add_timer(added);
 	if (waits)
-		added->flags |= TIMER_WAITS;
+		added->flags |= k_timer_waits;
 	return waits;
 }
 
@@ -163,7 +163,7 @@ long c_processor::add_timer(s_voice_timer *added)
 		if ((int64)added->time > now.QuadPart)
 		{
 			waits = 1;
-			if (added->flags & TIMER_WAITS)
+			if (added->flags & k_timer_waits)
 				cancel_timer(added);
 			s_list *entry = timers.next;
 			while (entry != &timers && (int64)((s_voice_timer *)entry)->time <= (int64)added->time)
@@ -184,7 +184,7 @@ long c_processor::add_timer(s_voice_timer *added)
 // @retail 0x37eae2
 long c_processor::add_event(s_voice_timer *timer)
 {
-	if (!(timer->flags & TIMER_WAITS))
+	if (!(timer->flags & k_timer_waits))
 		list_insert_before(&events, &timer->entry);
 	return 1;
 }
@@ -194,14 +194,14 @@ long c_processor::add_event(s_voice_timer *timer)
 void c_processor::cancel_timer(s_voice_timer *old)
 {
 	c_irql_lock lock;
-	if (old->flags & TIMER_WAITS)
+	if (old->flags & k_timer_waits)
 	{
-		if (old->flags & TIMER_EVENT)
+		if (old->flags & k_timer_event)
 			list_unlink(&old->entry);
 		else
 			remove_timer(old);
 	}
-	old->flags &= ~TIMER_WAITS;
+	old->flags &= ~k_timer_waits;
 }
 
 // Takes a timer out of the list. If it was the first one the kernel's timer is set for the next; if no timer is left it is stopped.
@@ -234,10 +234,10 @@ void c_processor::run_events()
 		s_voice_timer *event;
 		while ((event = (s_voice_timer *)list_unlink(due.next)) != (s_voice_timer *)&due)
 		{
-			if (event->flags & TIMER_REPEATS)
+			if (event->flags & k_timer_repeats)
 				list_insert_before(&events, &event->entry);
 			else
-				event->flags &= ~TIMER_WAITS;
+				event->flags &= ~k_timer_waits;
 			lock.lower();
 			event->voice->handle(event->index, event->value);
 			lock.raise();

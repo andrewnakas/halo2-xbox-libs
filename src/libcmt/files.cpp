@@ -25,7 +25,7 @@ enum                              // for CreateFileA, with their public names
 {
 	GENERIC_READ = 0x80000000,
 	GENERIC_WRITE = 0x40000000,
-	DELETE_ACCESS = 0x10000,      // DELETE
+	k_delete_access = 0x10000,      // DELETE
 	FILE_SHARE_READ = 1,
 	FILE_SHARE_WRITE = 2,
 	FILE_SHARE_DELETE = 4,
@@ -42,7 +42,7 @@ enum                              // for CreateFileA, with their public names
 	FILE_FLAG_RANDOM_ACCESS = 0x10000000
 };
 
-enum { TEXT_CHUNK = 1024 };       // bytes of a text that are written at once
+enum { k_text_chunk = 1024 };       // bytes of a text that are written at once
 
 #pragma auto_inline(off)
 
@@ -61,7 +61,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 	{
 		bool text = (flags & _O_TEXT) || g_default_file_mode != _O_BINARY;
 		if (text)
-			kind = FILE_TEXT;
+			kind = _file_text;
 	}
 	switch (flags & (_O_WRONLY | _O_RDWR))
 	{
@@ -131,7 +131,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 	}
 	if (flags & _O_TEMPORARY)
 	{
-		access |= DELETE_ACCESS;
+		access |= k_delete_access;
 		attributes |= FILE_FLAG_DELETE_ON_CLOSE;
 		share |= FILE_SHARE_DELETE;
 	}
@@ -158,9 +158,9 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 	_set_osfhnd(file, handle);
 	kind |= FILE_OPEN;
 	FILE_HANDLE(file)->flags = kind;
-	if (!(kind & (FILE_CONSOLE | FILE_KIND_8)) && (kind & FILE_TEXT) && (flags & _O_RDWR))
+	if (!(kind & (_file_console | _file_kind_8)) && (kind & _file_text) && (flags & _O_RDWR))
 	{
-		// a text may end with the character TEXT_END: it is cut off, so that something can be appended. Read as text it counts for
+		// a text may end with the character k_text_end: it is cut off, so that something can be appended. Read as text it counts for
 		// 0 bytes, but stands in `last`.
 		if ((position = _lseek_lk(file, -1, SEEK_END)) == -1)
 		{
@@ -173,7 +173,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		else
 		{
 			last = 0;
-			if (_read_lk(file, &last, 1) == 0 && last == TEXT_END)
+			if (_read_lk(file, &last, 1) == 0 && last == k_text_end)
 			{
 				if (_chsize_lk(file, position) == -1)
 				{
@@ -188,8 +188,8 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 			}
 		}
 	}
-	if (!(kind & (FILE_CONSOLE | FILE_KIND_8)) && (flags & _O_APPEND))
-		FILE_HANDLE(file)->flags |= FILE_APPEND;
+	if (!(kind & (_file_console | _file_kind_8)) && (flags & _O_APPEND))
+		FILE_HANDLE(file)->flags |= _file_append;
 	return file;
 }
 
@@ -265,7 +265,7 @@ extern "C" int __cdecl _close(int file)
 
 // ---- reading and writing
 
-// Reads from a file that the caller has locked. In a text file CR LF becomes LF, and the character TEXT_END ends the file. Returns
+// Reads from a file that the caller has locked. In a text file CR LF becomes LF, and the character k_text_end ends the file. Returns
 // the number of bytes, 0 at the end, -1 on failure.
 // @retail 0x32750c
 extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
@@ -275,9 +275,9 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 	char next;
 	char *to = (char *)buffer;
 	char *from, *end;
-	if (count == 0 || (FILE_HANDLE(file)->flags & FILE_AT_END))
+	if (count == 0 || (FILE_HANDLE(file)->flags & _file_at_end))
 		return 0;
-	if ((FILE_HANDLE(file)->flags & (FILE_CONSOLE | FILE_KIND_8)) && FILE_HANDLE(file)->peeked != '\n')
+	if ((FILE_HANDLE(file)->flags & (_file_console | _file_kind_8)) && FILE_HANDLE(file)->peeked != '\n')
 	{
 		*to++ = FILE_HANDLE(file)->peeked;
 		size++;
@@ -299,20 +299,20 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 		return -1;
 	}
 	size += done;
-	if (FILE_HANDLE(file)->flags & FILE_TEXT)
+	if (FILE_HANDLE(file)->flags & _file_text)
 	{
 		if (done != 0 && *(char *)buffer == '\n')
-			FILE_HANDLE(file)->flags |= FILE_BEGINS_WITH_NEWLINE;
+			FILE_HANDLE(file)->flags |= _file_begins_with_newline;
 		else
-			FILE_HANDLE(file)->flags &= ~FILE_BEGINS_WITH_NEWLINE;
+			FILE_HANDLE(file)->flags &= ~_file_begins_with_newline;
 		from = to = (char *)buffer;
 		end = from + size;
 		while (from < end)
 		{
-			if (*from == TEXT_END)
+			if (*from == k_text_end)
 			{
-				if (!(FILE_HANDLE(file)->flags & FILE_CONSOLE))
-					FILE_HANDLE(file)->flags |= FILE_AT_END;
+				if (!(FILE_HANDLE(file)->flags & _file_console))
+					FILE_HANDLE(file)->flags |= _file_at_end;
 				break;
 			}
 			else if (*from != '\r')
@@ -335,7 +335,7 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 				from++;            // the last character is CR: look whether LF follows in the file
 				if ((!ReadFile(FILE_HANDLE(file)->os_handle, &next, 1, &done, 0) && GetLastError() != 0) || done == 0)
 					*to++ = '\r';
-				else if (FILE_HANDLE(file)->flags & (FILE_CONSOLE | FILE_KIND_8))
+				else if (FILE_HANDLE(file)->flags & (_file_console | _file_kind_8))
 				{
 					if (next == '\n')
 						*to++ = '\n';
@@ -403,12 +403,12 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 	char *to;
 	int size;
 	char c;
-	char text[TEXT_CHUNK + 4];
+	char text[k_text_chunk + 4];
 	if (count == 0)
 		return 0;
-	if (FILE_HANDLE(file)->flags & FILE_APPEND)
+	if (FILE_HANDLE(file)->flags & _file_append)
 		_lseeki64_lk(file, 0, SEEK_END);
-	if (FILE_HANDLE(file)->flags & FILE_TEXT)
+	if (FILE_HANDLE(file)->flags & _file_text)
 	{
 		from = (const char *)buffer;
 		os_error = 0;
@@ -416,7 +416,7 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 		{
 			to = text;
 			size = 0;
-			while (size < TEXT_CHUNK && (unsigned int)(from - (const char *)buffer) < count)
+			while (size < k_text_chunk && (unsigned int)(from - (const char *)buffer) < count)
 			{
 				c = *from++;
 				if (c == '\n')
@@ -464,7 +464,7 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 				_dosmaperr(os_error);
 			return -1;
 		}
-		if ((FILE_HANDLE(file)->flags & FILE_CONSOLE) && *(const char *)buffer == TEXT_END)
+		if ((FILE_HANDLE(file)->flags & _file_console) && *(const char *)buffer == k_text_end)
 			return 0;
 		*_errno() = ENOSPC;
 		*__doserrno() = 0;
@@ -560,7 +560,7 @@ extern "C" long __cdecl _lseek_lk(int file, long offset, int origin)
 		_dosmaperr(error);
 		return -1;
 	}
-	FILE_HANDLE(file)->flags &= ~FILE_AT_END;
+	FILE_HANDLE(file)->flags &= ~_file_at_end;
 	return position;
 }
 
@@ -614,7 +614,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 		_dosmaperr(error);
 		return -1;
 	}
-	FILE_HANDLE(file)->flags &= ~FILE_AT_END;
+	FILE_HANDLE(file)->flags &= ~_file_at_end;
 	return position.all;
 }
 
@@ -623,7 +623,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 // @retail 0x3294cd
 extern "C" int __cdecl _chsize_lk(int file, long size)
 {
-	char zeros[BUFFER_SIZE];
+	char zeros[k_buffer_size];
 	int result = 0;
 	long position, end, missing;
 	int mode, part;

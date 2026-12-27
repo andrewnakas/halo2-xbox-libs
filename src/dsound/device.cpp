@@ -46,30 +46,30 @@ HRESULT __stdcall c_device::open()
 	if (SUCCEEDED(result))
 	{
 		s_buffer_description description;
-		s_mixbin_volume entries[MIXBINS_PER_VOICE];
+		s_mixbin_volume entries[k_mixbins_per_voice];
 		s_mixbins bins;
 		memset(&description, 0, sizeof(description));
 		memset(entries, 0, sizeof(entries));
 		description.size = sizeof(description);
 		description.format = &g_silence_format;
 		description.mixbins = &bins;
-		bins.count = MIXBINS_PER_VOICE;
+		bins.count = k_mixbins_per_voice;
 		bins.entries = entries;
-		silence_data = sound_allocate(object_tag, SILENCE_SIZE, 1);
+		silence_data = sound_allocate(object_tag, k_silence_size, 1);
 		result = HRESULT_FROM_POINTER(silence_data);
 		if (SUCCEEDED(result))
 		{
-			for (dword i = 0; SUCCEEDED(result) && i < SILENCE_BUFFERS; i++)
+			for (dword i = 0; SUCCEEDED(result) && i < k_silence_buffers; i++)
 			{
-				for (dword j = 0; j < MIXBINS_PER_VOICE; j++)
-					entries[j].mixbin = i * MIXBINS_PER_VOICE + j;
-				if (entries[MIXBINS_PER_VOICE - 1].mixbin == MIXBIN_MIXING)
+				for (dword j = 0; j < k_mixbins_per_voice; j++)
+					entries[j].mixbin = i * k_mixbins_per_voice + j;
+				if (entries[k_mixbins_per_voice - 1].mixbin == _mixbin_mixing)
 					bins.count--;
 				result = create_buffer(&description, &silence[i], 0);
 				if (SUCCEEDED(result))
-					result = silence[i]->set_data(silence_data, SILENCE_SIZE);
+					result = silence[i]->set_data(silence_data, k_silence_size);
 				if (SUCCEEDED(result))
-					result = silence[i]->play(0, 0, PLAY_LOOPING);
+					result = silence[i]->play(0, 0, k_play_looping);
 			}
 		}
 	}
@@ -117,16 +117,16 @@ dword __stdcall c_device::release()
 	if (g_sound_shut_down)
 		return E_FAIL;
 	dword count = c_object::release();
-	if (count == 1 + SILENCE_BUFFERS)     // its own reference, and one of each buffer
+	if (count == 1 + k_silence_buffers)     // its own reference, and one of each buffer
 	{
 		dword i, status;
-		for (i = 0; i < SILENCE_BUFFERS; i++)
+		for (i = 0; i < k_silence_buffers; i++)
 			sound_buffer_stop(silence[i]);
-		for (i = 0; i < SILENCE_BUFFERS; i++)
+		for (i = 0; i < k_silence_buffers; i++)
 		{
 			do
 				run_events();
-			while (SUCCEEDED(silence[i]->get_status(&status)) && (status & BUFFER_PLAYING));
+			while (SUCCEEDED(silence[i]->get_status(&status)) && (status & k_buffer_playing));
 			if (silence[i])
 			{
 				sound_buffer_release(silence[i]);
@@ -160,7 +160,7 @@ HRESULT __stdcall c_device::get_speaker_configuration(dword *configuration)
 	c_library_lock lock;
 	if (g_sound_shut_down)
 		return E_FAIL;
-	*configuration = g_speaker_configuration & ~SPEAKERS_NO_REAR;
+	*configuration = g_speaker_configuration & ~k_speakers_no_rear;
 	return 0;
 }
 
@@ -176,7 +176,7 @@ HRESULT __stdcall c_device::load_effects_image(void *image, dword size, const s_
 	return processor->load_effects_image(image, size, description);
 }
 
-// Changes `size` bytes of an effect's state, from `offset` on. With EFFECT_DEFERRED they take effect only with commit_effect_data.
+// Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred they take effect only with commit_effect_data.
 // Fails if there is no such effect.
 // @retail 0x37a2ed
 HRESULT __stdcall c_device::set_effect_data(dword effect, dword offset, const void *data, dword size, dword flags)
@@ -197,7 +197,7 @@ HRESULT __stdcall c_device::get_effect_data(dword effect, dword offset, void *da
 	return processor->effects->get_data(effect, offset, data, size);
 }
 
-// Lets all parameters take effect that were set with EFFECT_DEFERRED.
+// Lets all parameters take effect that were set with k_effect_deferred.
 // @retail 0x37a3ae
 HRESULT __stdcall c_device::commit_effect_data()
 {
@@ -219,7 +219,7 @@ HRESULT __stdcall c_device::set_mixbin_headroom(dword mixbin, dword headroom)
 	return processor->update_headroom(mixbin);
 }
 
-// Starts all voices that wait for each other (PAUSE_FOR_GROUP), all at the same sample. Fails if there is no memory for the list of
+// Starts all voices that wait for each other (_pause_for_group), all at the same sample. Fails if there is no memory for the list of
 // them.
 // @retail 0x37a45d
 HRESULT __stdcall c_device::start_group()
@@ -276,7 +276,7 @@ HRESULT __stdcall c_device::create_stream(const s_stream_description *descriptio
 	return result;
 }
 
-// Lets all 3-D and reverb values take effect that were set with DS3D_DEFERRED, those of the listener and those of the voices.
+// Lets all 3-D and reverb values take effect that were set with k_ds3d_deferred, those of the listener and those of the voices.
 // @retail 0x37cd15
 HRESULT __stdcall c_device::commit_deferred_settings()
 {
@@ -293,7 +293,7 @@ HRESULT __stdcall c_device::commit_deferred_settings()
 	return 0;
 }
 
-// Sets how many meters a unit of the title's space has. This value and the next four belong to the listener; with DS3D_DEFERRED a
+// Sets how many meters a unit of the title's space has. This value and the next four belong to the listener; with k_ds3d_deferred a
 // change waits for commit_deferred_settings.
 // @retail 0x37d286
 HRESULT __stdcall c_device::set_distance_factor(float factor, dword deferred)
@@ -302,8 +302,8 @@ HRESULT __stdcall c_device::set_distance_factor(float factor, dword deferred)
 	if (g_sound_shut_down)
 		return E_FAIL;
 	settings->listener.values.distance_factor = factor;
-	settings->listener.dirty |= CHANGED_ALL_DISTANCE_FACTORS;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->listener.dirty |= k_changed_all_distance_factors;
+	if (!(deferred & k_ds3d_deferred))
 		commit_deferred_settings();
 	return 0;
 }
@@ -316,8 +316,8 @@ HRESULT __stdcall c_device::set_doppler_factor(float factor, dword deferred)
 	if (g_sound_shut_down)
 		return E_FAIL;
 	settings->listener.values.doppler_factor = factor;
-	settings->listener.dirty |= CHANGED_ALL_DOPPLER_FACTORS;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->listener.dirty |= k_changed_all_doppler_factors;
+	if (!(deferred & k_ds3d_deferred))
 		commit_deferred_settings();
 	return 0;
 }
@@ -330,8 +330,8 @@ HRESULT __stdcall c_device::set_rolloff_factor(float factor, dword deferred)
 	if (g_sound_shut_down)
 		return E_FAIL;
 	settings->listener.values.rolloff_factor = factor;
-	settings->listener.dirty |= CHANGED_ALL_ROLLOFF_FACTORS;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->listener.dirty |= k_changed_all_rolloff_factors;
+	if (!(deferred & k_ds3d_deferred))
 		commit_deferred_settings();
 	return 0;
 }
@@ -349,8 +349,8 @@ HRESULT __stdcall c_device::set_orientation(float front_x, float front_y, float 
 	settings->listener.values.top.x = top_x;
 	settings->listener.values.top.y = top_y;
 	settings->listener.values.top.z = top_z;
-	settings->listener.dirty |= CHANGED_LISTENER_ORIENTATION;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->listener.dirty |= k_changed_listener_orientation;
+	if (!(deferred & k_ds3d_deferred))
 		commit_deferred_settings();
 	return 0;
 }
@@ -365,8 +365,8 @@ HRESULT __stdcall c_device::set_position(float x, float y, float z, dword deferr
 	settings->listener.values.position.x = x;
 	settings->listener.values.position.y = y;
 	settings->listener.values.position.z = z;
-	settings->listener.dirty |= CHANGED_LISTENER_POSITION;
-	if (!(deferred & DS3D_DEFERRED))
+	settings->listener.dirty |= k_changed_listener_position;
+	if (!(deferred & k_ds3d_deferred))
 		commit_deferred_settings();
 	return 0;
 }

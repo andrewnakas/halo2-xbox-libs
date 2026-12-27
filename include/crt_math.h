@@ -9,6 +9,7 @@
 #pragma once
 #include <float.h>
 #include <math.h>
+#include "layout_checks.h"
 
 // @symbol __matherr 0x333108
 
@@ -68,70 +69,70 @@
 
 enum                              // exceptions in the status word; in the control word the same bits mask them
 {
-	X87_INVALID = 1,
-	X87_DENORMAL = 2,
-	X87_ZERO_DIVIDE = 4,
-	X87_OVERFLOW = 8,
-	X87_UNDERFLOW = 0x10,
-	X87_INEXACT = 0x20
+	_x87_invalid = 1,
+	_x87_denormal = 2,
+	_x87_zero_divide = 4,
+	_x87_overflow = 8,
+	_x87_underflow = 0x10,
+	_x87_inexact = 0x20
 };
 
 enum                              // the rest of the control word
 {
-	X87_PRECISION = 0x300,
-	X87_24_BITS = 0,
-	X87_53_BITS = 0x200,
-	X87_64_BITS = 0x300,
-	X87_ROUNDING = 0xc00,
-	X87_NEAREST = 0,
-	X87_DOWN = 0x400,
-	X87_UP = 0x800,
-	X87_TOWARDS_ZERO = 0xc00,
-	X87_AFFINE = 0x1000,          // two infinities, with signs
-	X87_WHOLE_WORD = 0xffff
+	k_x87_precision = 0x300,
+	k_x87_24_bits = 0,
+	k_x87_53_bits = 0x200,
+	k_x87_64_bits = 0x300,
+	k_x87_rounding = 0xc00,
+	k_x87_nearest = 0,
+	k_x87_down = 0x400,
+	k_x87_up = 0x800,
+	k_x87_towards_zero = 0xc00,
+	k_x87_affine = 0x1000,          // two infinities, with signs
+	k_x87_whole_word = 0xffff
 };
 
 enum                              // the exceptions once more, as the functions for errors count them
 {
-	FAULT_OVERFLOW = 1,
-	FAULT_UNDERFLOW = 2,
-	FAULT_ZERO_DIVIDE = 4,
-	FAULT_INVALID = 8,
-	FAULT_INEXACT = 0x10,
-	FAULT_PRECISION_LOST = 0x20,  // the argument was too large for a sensible result
-	FAULTS_OF_UNIT = 0x1f         // all but the last
+	k_fault_overflow = 1,
+	k_fault_underflow = 2,
+	k_fault_zero_divide = 4,
+	k_fault_invalid = 8,
+	k_fault_inexact = 0x10,
+	k_fault_precision_lost = 0x20,  // the argument was too large for a sensible result
+	k_faults_of_unit = 0x1f         // all but the last
 };
 
 enum                              // kinds of error beside those of math.h (_DOMAIN .. _PLOSS)
 {
-	ERROR_KIND_NOT_A_NUMBER = 7,  // the argument was a quiet NaN
-	ERROR_KIND_INEXACT = 8
+	_error_kind_not_a_number = 7,  // the argument was a quiet NaN
+	_error_kind_inexact = 8
 };
 
 enum                              // numbers of the mathematical functions, see g_function_names
 {
-	OPERATION_FLOOR = 11,
-	OPERATION_CEIL = 12,
-	OPERATION_ACOS = 13,
-	OPERATION_ATAN2 = 16,
-	OPERATION_FMOD = 22,
-	OPERATION_POW = 29,
-	OPERATION_NAMES = 29          // length of the table of names
+	_operation_floor = 11,
+	_operation_ceil = 12,
+	_operation_acos = 13,
+	_operation_atan2 = 16,
+	_operation_fmod = 22,
+	_operation_pow = 29,
+	k_operation_names = 29          // length of the table of names
 };
 
 enum                              // from _sptype
 {
-	SPECIAL_INFINITE = 1,
-	SPECIAL_MINUS_INFINITE = 2,
-	SPECIAL_QUIET_NAN = 3,
-	SPECIAL_SIGNALLING_NAN = 4
+	_special_infinite = 1,
+	_special_minus_infinite = 2,
+	_special_quiet_nan = 3,
+	_special_signalling_nan = 4
 };
 
 enum                              // from _d_inttype and its relatives in assembly
 {
-	INTEGER_KIND_NONE = 0,        // no whole number
-	INTEGER_KIND_ODD = 1,
-	INTEGER_KIND_EVEN = 2
+	_integer_kind_none = 0,        // no whole number
+	_integer_kind_odd = 1,
+	_integer_kind_even = 2
 };
 
 union u_double_parts
@@ -140,11 +141,12 @@ union u_double_parts
 	struct { unsigned long low, high; };
 	unsigned short words[4];
 };
+CHECK_SIZE(u_double_parts, 0x8);
 
 #define HIGH_LONG(x) (((u_double_parts *)&(x))->high)
 #define LOW_LONG(x) (((u_double_parts *)&(x))->low)
 #define TOP_WORD(x) (((unsigned short *)&(x))[3])      // sign, 11 bits of exponent, 4 bits of the fraction
-enum { DOUBLE_SIGN = 0x8000, DOUBLE_EXPONENT = 0x7ff0, DOUBLE_QUIET = 8 };  // in the top word; the last one makes a NaN quiet
+enum { k_double_sign = 0x8000, k_double_exponent = 0x7ff0, k_double_quiet = 8 };  // in the top word; the last one makes a NaN quiet
 #define IS_INFINITE(x) (HIGH_LONG(x) == 0x7ff00000 && LOW_LONG(x) == 0)
 #define IS_MINUS_INFINITE(x) (HIGH_LONG(x) == 0xfff00000 && LOW_LONG(x) == 0)
 

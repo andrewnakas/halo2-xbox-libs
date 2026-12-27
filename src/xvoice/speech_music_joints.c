@@ -25,7 +25,7 @@ HRESULT decoder_note_music_tail(s_wmav_decoder *decoder, word end, word start)
 	decoder->music_tail_count = end - start;
 	decoder->music_tail_count = MIN(decoder->music_tail_count, decoder->superframe_frames * decoder->frame_samples);
 	decoder->music_tail = decoder->samples + start;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Fades on a straight line from the end of the music to the speech that was just decoded.
@@ -96,10 +96,10 @@ void decoder_prime_post_filter(s_wmav_decoder *decoder)
 			count += 80;
 		switch (decoder->code_book)
 		{
-		case CODE_SILENCE:
+		case k_code_silence:
 			mode = 0;
 			break;
-		case CODE_NOISE:
+		case k_code_noise:
 			mode = 1;
 			break;
 		default:
@@ -119,7 +119,7 @@ void decoder_prime_post_filter(s_wmav_decoder *decoder)
 }
 
 // Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of
-// them through the post filter, whose share gets smaller. WMAV_FAIL if the music ends within one of these blocks, or for an
+// them through the post filter, whose share gets smaller. k_wmav_fail if the music ends within one of these blocks, or for an
 // order that is not 2 to 16.
 // @retail 0x346417
 HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in, short *out, word count)
@@ -139,9 +139,9 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 
 	size = count;
 	if ((dword)decoder->blend_blocks * 64 + size < 448 && (size & 63) != 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (decoder->order > 16 || decoder->order <= 1)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	lsf_to_lpc(decoder->last_lsf, filter, decoder->order);
 	lpc_weight(weighted, filter, 0.8f, decoder->order);
 	mode = decoder->last_post_filter_mode;
@@ -192,7 +192,7 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 	decoder->blend_weight = weight;
 	if (decoder->blend_blocks == 7)
 		decoder->is_blending = 0;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Keeps the last samples that were played in front of the output buffer, where the filters look for the past.
@@ -220,5 +220,5 @@ HRESULT decoder_note_history(s_wmav_decoder *decoder, const short *samples, word
 		while (i < history)
 			out[i++] = samples[from++];
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

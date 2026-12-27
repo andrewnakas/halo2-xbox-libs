@@ -6,10 +6,10 @@
 
 #pragma code_seg("BINKYUY2")
 
-#define COLORS 0xff00ff00          // the color differences in two pixels
-#define NO_COLORS 0x80008000       // and their values for gray
+#define k_colors 0xff00ff00          // the color differences in two pixels
+#define k_no_colors 0x80008000       // and their values for gray
 
-#define ONE(y) ((y) << 16 | (y))   // the same brightness for both pixels
+#define k_one(y) ((y) << 16 | (y))   // the same brightness for both pixels
 
 #define PUT_PAIRS(to, a, b) \
 	*(PIXEL *)(to) = (a); \
@@ -26,8 +26,8 @@ static void yuy2_gray_row_both(u32 x, u32 count)
 
 	while ((left -= 2) >= 0)
 	{
-		a = ONE(FROM[0]) | NO_COLORS;
-		b = ONE(FROM[1]) | NO_COLORS;
+		a = k_one(FROM[0]) | k_no_colors;
+		b = k_one(FROM[1]) | k_no_colors;
 		PUT_PAIRS(TO, a, b)
 		FROM += 2;
 		TO += 8;
@@ -43,11 +43,11 @@ static u32 yuy2_gray_rows_both(u32 count, u32 x)
 
 	do
 	{
-		a = ONE(FROM[0]) | NO_COLORS;
-		b = ONE(FROM[1]) | NO_COLORS;
+		a = k_one(FROM[0]) | k_no_colors;
+		b = k_one(FROM[1]) | k_no_colors;
 		PUT_PAIRS(TO, a, b)
-		a = ONE(FROM_2[0]) | NO_COLORS;
-		b = ONE(FROM_2[1]) | NO_COLORS;
+		a = k_one(FROM_2[0]) | k_no_colors;
+		b = k_one(FROM_2[1]) | k_no_colors;
 		PUT_PAIRS(TO_2, a, b)
 		FROM += 2;
 		FROM_2 += 2;
@@ -66,9 +66,9 @@ static void yuy2_gray_row_wide(u32 x, u32 count)
 
 	while ((left -= 2) >= 0)
 	{
-		value = ONE(FROM[0]) | NO_COLORS;
+		value = k_one(FROM[0]) | k_no_colors;
 		*(PIXEL *)TO = value;
-		value = ONE(FROM[1]) | NO_COLORS;
+		value = k_one(FROM[1]) | k_no_colors;
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
 		TO += 8;
@@ -84,14 +84,14 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 
 	do
 	{
-		value = ONE(FROM[0]) | NO_COLORS;
+		value = k_one(FROM[0]) | k_no_colors;
 		*(PIXEL *)TO = value;
-		value = ONE(FROM[1]) | NO_COLORS;
+		value = k_one(FROM[1]) | k_no_colors;
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
-		value = ONE(FROM_2[0]) | NO_COLORS;
+		value = k_one(FROM_2[0]) | k_no_colors;
 		*(PIXEL *)TO_2 = value;
-		value = ONE(FROM_2[1]) | NO_COLORS;
+		value = k_one(FROM_2[1]) | k_no_colors;
 		FROM_2 += 2;
 		*(PIXEL *)(TO_2 + 4) = value;
 		TO += 8;
@@ -106,7 +106,7 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 \
 	while ((left -= 2) >= 0) \
 	{ \
-		value = FROM[1] << 16 | FROM[0] | NO_COLORS; \
+		value = FROM[1] << 16 | FROM[0] | k_no_colors; \
 		FROM += 2; \
 		PUT(TO, value) \
 		TO += 4; \
@@ -118,10 +118,10 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 \
 	do \
 	{ \
-		value = FROM[1] << 16 | FROM[0] | NO_COLORS; \
+		value = FROM[1] << 16 | FROM[0] | k_no_colors; \
 		FROM += 2; \
 		PUT(TO, value) \
-		value = FROM_2[1] << 16 | FROM_2[0] | NO_COLORS; \
+		value = FROM_2[1] << 16 | FROM_2[0] | k_no_colors; \
 		FROM_2 += 2; \
 		PUT(TO_2, value) \
 		TO += 4; \
@@ -155,7 +155,7 @@ static void yuy2_color_row_both(u32 x, u32 count)
 		a = ((*FROM_V << 8 | FROM[0]) << 8 | *FROM_U) << 8 | FROM[0];
 		FROM_V++;
 		FROM_U++;
-		b = FROM[1] << 16 | (a & COLORS) | FROM[1];
+		b = FROM[1] << 16 | (a & k_colors) | FROM[1];
 		PUT_PAIRS(TO, a, b)
 		FROM += 2;
 		TO += 8;
@@ -174,10 +174,10 @@ static u32 yuy2_color_rows_both(u32 count, u32 x)
 		a = ((*FROM_V << 8 | FROM[0]) << 8 | *FROM_U) << 8 | FROM[0];
 		FROM_V++;
 		FROM_U++;
-		b = FROM[1] << 16 | (a & COLORS) | FROM[1];
+		b = FROM[1] << 16 | (a & k_colors) | FROM[1];
 		PUT_PAIRS(TO, a, b)
-		c = FROM_2[0] << 16 | (a & COLORS) | FROM_2[0];
-		d = FROM_2[1] << 16 | (b & COLORS) | FROM_2[1];
+		c = FROM_2[0] << 16 | (a & k_colors) | FROM_2[0];
+		d = FROM_2[1] << 16 | (b & k_colors) | FROM_2[1];
 		PUT_PAIRS(TO_2, c, d)
 		FROM += 2;
 		FROM_2 += 2;
@@ -200,7 +200,7 @@ static void yuy2_color_row_wide(u32 x, u32 count)
 		FROM_V++;
 		FROM_U++;
 		*(PIXEL *)TO = value;
-		value = FROM[1] << 16 | (value & COLORS) | FROM[1];
+		value = FROM[1] << 16 | (value & k_colors) | FROM[1];
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
 		TO += 8;
@@ -220,12 +220,12 @@ static u32 yuy2_color_rows_wide(u32 count, u32 x)
 		FROM_V++;
 		FROM_U++;
 		*(PIXEL *)TO = value;
-		value = FROM[1] << 16 | (value & COLORS) | FROM[1];
+		value = FROM[1] << 16 | (value & k_colors) | FROM[1];
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
-		value = FROM_2[0] << 16 | (value & COLORS) | FROM_2[0];
+		value = FROM_2[0] << 16 | (value & k_colors) | FROM_2[0];
 		*(PIXEL *)TO_2 = value;
-		value = FROM_2[1] << 16 | (value & COLORS) | FROM_2[1];
+		value = FROM_2[1] << 16 | (value & k_colors) | FROM_2[1];
 		FROM_2 += 2;
 		*(PIXEL *)(TO_2 + 4) = value;
 		TO += 8;
@@ -259,7 +259,7 @@ static u32 yuy2_color_rows_wide(u32 count, u32 x)
 		FROM_U++; \
 		FROM += 2; \
 		PUT(TO, value) \
-		value = FROM_2[1] << 16 | (value & COLORS) | FROM_2[0]; \
+		value = FROM_2[1] << 16 | (value & k_colors) | FROM_2[0]; \
 		FROM_2 += 2; \
 		PUT(TO_2, value) \
 		TO += 4; \

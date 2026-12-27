@@ -9,7 +9,7 @@ extern "C"
 	int __cdecl __ascii_stricmp(const char *, const char *);
 }
 
-enum { SET_SIZE = 32 };
+enum { k_set_size = 32 };
 #define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
 
 // Compares at most `count` characters without regard to case: 0 if they are equal, negative if `a` comes first, else positive.
@@ -54,10 +54,10 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 	unsigned char *p;
 	const unsigned char *d = (const unsigned char *)delimiters;
 	unsigned char *token;
-	unsigned char set[SET_SIZE];  // a bit for each character that is a delimiter
+	unsigned char set[k_set_size];  // a bit for each character that is a delimiter
 	int i;
 	s_thread_data *thread = _getptd();
-	for (i = 0; i < SET_SIZE; i++)
+	for (i = 0; i < k_set_size; i++)
 		set[i] = 0;
 	do
 		set[*d >> 3] |= 1 << (*d & 7);

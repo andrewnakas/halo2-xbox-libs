@@ -4,6 +4,7 @@
 #include "initializers_lib.h"
 
 #include <new>
+#include "layout_checks.h"
 
 // ---- services: objects that the library makes when it starts. Each has a record in a list, with the function that makes it
 
@@ -13,6 +14,7 @@ struct s_havok_registration             // 0xc bytes
 	s_havok_registration *next;     // 0x4
 	void **storage;                 // 0x8: the global that then points to it
 };
+CHECK_SIZE(s_havok_registration, 0xc);
 extern s_havok_registration *g_havok_service_registrations;
 extern s_havok_registration g_havok_object_name_registry_registration, g_havok_startup_hook_registration,
 	g_havok_timing_buffer_registration, g_havok_processor_clock_registration, g_havok_array_service_registration,
@@ -88,6 +90,7 @@ struct c_game_havok_memory
 	const void *methods;
 	void havok_allocator_set_stack_buffer(void *buffer, long size);
 };
+CHECK_SIZE(c_game_havok_memory, 0x4);
 // @symbol ?havok_allocator_set_stack_buffer@c_game_havok_memory@@QAEXPAXJ@Z 0x2d6fc0
 extern c_game_havok_memory g_havok_game_allocator;
 extern byte g_havok_scratch_stack[0x4000];
@@ -112,15 +115,20 @@ void construct_havok_game_allocator()
 // contact takes the table of one of them. That is why their globals are called tables
 
 struct c_havok_empty_pair_agent { long unknown_0[3]; c_havok_empty_pair_agent(); ~c_havok_empty_pair_agent(); };
+CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
 struct c_havok_mass_scaled_contact { byte unknown_0[0x110]; c_havok_mass_scaled_contact(); ~c_havok_mass_scaled_contact(); };
+CHECK_SIZE(c_havok_mass_scaled_contact, 0x110);
 struct c_havok_velocity_bias_contact { byte unknown_0[0x110]; c_havok_velocity_bias_contact(); ~c_havok_velocity_bias_contact(); };
+CHECK_SIZE(c_havok_velocity_bias_contact, 0x110);
 struct c_havok_default_contact_constraint
 {
 	byte unknown_0[0x110];
 	c_havok_default_contact_constraint();
 	~c_havok_default_contact_constraint();
 };
+CHECK_SIZE(c_havok_default_contact_constraint, 0x110);
 struct c_havok_shared_deactivator { long unknown_0[2]; c_havok_shared_deactivator(); ~c_havok_shared_deactivator(); };
+CHECK_SIZE(c_havok_shared_deactivator, 0x8);
 // @symbol ??0c_havok_empty_pair_agent@@QAE@XZ 0x301a50
 // @symbol ??1c_havok_empty_pair_agent@@QAE@XZ 0x318970
 // @symbol ??0c_havok_mass_scaled_contact@@QAE@XZ 0x315700

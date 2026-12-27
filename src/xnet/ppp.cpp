@@ -3,6 +3,7 @@
 // packets that come in.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 extern "C" unsigned int __cdecl strlen(const char *);
 #pragma intrinsic(strlen)
@@ -76,8 +77,10 @@ enum
 };
 
 struct s_tag { word type; word size; };   // k_tag_...: a part of a message of the search; the content follows
+CHECK_SIZE(s_tag, 0x4);
 
 struct s_discovery_packet { s_ethernet_header ethernet; s_pppoe_message message; };
+CHECK_SIZE(s_discovery_packet, 0x17);
 
 struct s_ppp_control              // a message about options, or about name and password
 {
@@ -86,6 +89,7 @@ struct s_ppp_control              // a message about options, or about name and 
 	word size;                    // 0x2
 	byte data[1];                 // 0x4
 };
+CHECK_SIZE(s_ppp_control, 0x6);
 
 // true for the options of the addresses that we ask for: our own and those of two name servers
 __forceinline long is_address(byte type)

@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include "layout_checks.h"
 
 // @symbol ??3@YAXPAX@Z 0x321379
 // @symbol __except_handler3 0x320638
@@ -32,6 +33,7 @@ struct FrameInfo                  // a C++ exception that is being handled
 	void *object;
 	FrameInfo *next;
 };
+CHECK_SIZE(FrameInfo, 0x8);
 
 struct s_thread_data              // 0x88 bytes, from _getptd
 {
@@ -67,35 +69,36 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	int unwinding;                // 0x80: number of unwinds under way
 	FrameInfo *frame_chain;       // 0x84: the exceptions that are being handled
 };
+CHECK_SIZE(s_thread_data, 0x88);
 
 // ---- numbered locks
 
 enum
 {
-	LOCK_STREAMS = 1,             // the table of streams
-	LOCK_SMALL_BLOCKS = 4,        // the heap for small blocks, which is not linked in
-	LOCK_EXIT_LIST = 8,
-	LOCK_NEW_LOCKS = 10,          // making a critical section that is made at its first use
-	LOCK_FILE_HANDLES = 11,       // finding a free file handle
-	LOCK_CODE_PAGE = 13,
-	LOCK_TYPE_NAMES = 14,         // the readable names of type_info
-	LOCK_FIRST_STREAM = 16,       // one for each of the first 20 streams
-	LOCK_COUNT = 36,
+	k_lock_streams = 1,             // the table of streams
+	k_lock_small_blocks = 4,        // the heap for small blocks, which is not linked in
+	k_lock_exit_list = 8,
+	k_lock_new_locks = 10,          // making a critical section that is made at its first use
+	k_lock_file_handles = 11,       // finding a free file handle
+	k_lock_code_page = 13,
+	k_lock_type_names = 14,         // the readable names of type_info
+	k_lock_first_stream = 16,       // one for each of the first 20 streams
+	k_lock_count = 36,
 
-	CRITICAL_SECTION_SIZE = 0x1c,
-	SPINS = 4000                  // how often a lock is tried before the thread waits; the kernel has no use for it
+	k_critical_section_size = 0x1c,
+	k_spins = 4000                  // how often a lock is tried before the thread waits; the kernel has no use for it
 };
 
 enum                              // fatal messages
 {
-	MESSAGE_NO_FLOAT = 2,         // the conversions of floating point numbers are not linked in
-	MESSAGE_NO_THREAD_DATA = 16,
-	MESSAGE_LOCK = 17,
-	MESSAGE_NO_EXIT_LIST = 24,
-	MESSAGE_PURE_CALL = 25,
-	MESSAGE_NO_STREAMS = 26,
-	MESSAGE_LINE_END = 252,
-	MESSAGE_RUNTIME_ERROR = 255
+	k_message_no_float = 2,         // the conversions of floating point numbers are not linked in
+	k_message_no_thread_data = 16,
+	k_message_lock = 17,
+	k_message_no_exit_list = 24,
+	k_message_pure_call = 25,
+	k_message_no_streams = 26,
+	k_message_line_end = 252,
+	k_message_runtime_error = 255
 };
 
 enum                              // errors of the system, with their public names
@@ -108,11 +111,11 @@ enum                              // errors of the system, with their public nam
 
 enum                              // g_heap_kind
 {
-	HEAP_OF_SYSTEM = 1,
-	HEAP_SMALL_BLOCKS = 3
+	_heap_of_system = 1,
+	_heap_small_blocks = 3
 };
 
-enum { MAX_BLOCK_SIZE = 0xffffffe0 };
+enum { k_max_block_size = 0xffffffe0 };
 
 #define ROUND_TO_16(size) ((size) + 15 & ~15)
 

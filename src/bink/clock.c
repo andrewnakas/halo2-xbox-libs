@@ -9,7 +9,7 @@ s32 __stdcall QueryPerformanceFrequency(__int64 *frequency);
 s32 __stdcall QueryPerformanceCounter(__int64 *count);
 u32 __stdcall GetTickCount(void);
 
-#define MOST_DIFFERENCE 200                // milliseconds that the two may move apart from one call to the next
+#define k_most_difference 200                // milliseconds that the two may move apart from one call to the next
 
 static s32 g_clock_unread = 1;             // 1 = the clock was not read yet
 static s32 g_clock_correction;             // milliseconds that are added to the fast counter
@@ -46,7 +46,7 @@ u32 __stdcall movie_get_time(void)
 		time = (u32)((unsigned __int64)((now - g_clock_start) * 1000) / (unsigned __int64)g_clock_frequency) + g_clock_correction;
 		slow = ticks - g_clock_last_ticks;
 		fast = time - g_clock_last_time;
-		if (abs(slow - fast) > MOST_DIFFERENCE)
+		if (abs(slow - fast) > k_most_difference)
 		{
 			behind = slow - fast;
 			g_clock_correction += behind;

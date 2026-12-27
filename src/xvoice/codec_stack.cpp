@@ -10,7 +10,7 @@ void __stdcall codec_stack_free()
 	{
 		void *stack = (void *)exchange((LONG *)&g_codec_stack, 0);
 		if (stack)
-			MmDeleteKernelStack(stack, (byte *)stack - CODEC_STACK_SIZE);
+			MmDeleteKernelStack(stack, (byte *)stack - k_codec_stack_size);
 	}
 }
 
@@ -20,11 +20,11 @@ HRESULT __stdcall codec_stack_create()
 {
 	if (g_codec_stack == 0)
 	{
-		void *stack = MmCreateKernelStack(CODEC_STACK_SIZE, 0);
+		void *stack = MmCreateKernelStack(k_codec_stack_size, 0);
 		if (stack == 0)
 			return E_OUTOFMEMORY;
 		if (set_if_empty(&g_codec_stack, stack))
-			MmDeleteKernelStack(stack, (byte *)stack - CODEC_STACK_SIZE);
+			MmDeleteKernelStack(stack, (byte *)stack - k_codec_stack_size);
 	}
 	return 0;
 }

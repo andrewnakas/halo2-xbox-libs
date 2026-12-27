@@ -4,8 +4,8 @@
 #pragma once
 
 // Where a transform divides by its length, for ippsFFTInitAlloc_R_32f. (1: forward, 4: both by its root; not used here.)
-#define FFT_DIVIDE_INVERSE 2
-#define FFT_NO_DIVISION 8
+#define k_fft_divide_inverse 2
+#define k_fft_no_division 8
 
 typedef struct s_fft_spec s_fft_spec;   // see fft_real.asm
 

@@ -12,7 +12,7 @@ extern "C"
 }
 void __stdcall Sleep(dword milliseconds);
 
-long data_480fd0;                       // threads that make a semaphore now
+long g_480fd0;                       // threads that make a semaphore now
 
 c_sharelock::c_sharelock(long spins, long shared)
 {
@@ -36,13 +36,13 @@ bool c_sharelock::create_semaphore_32ff50(void **semaphore)
 {
 	while (*semaphore == 0)
 	{
-		if (atomic_increment(&data_480fd0) == 1 && *semaphore == 0)
+		if (atomic_increment(&g_480fd0) == 1 && *semaphore == 0)
 		{
 			*semaphore = CreateSemaphoreA(0, 0, 0x100, 0);
-			atomic_decrement(&data_480fd0);
+			atomic_decrement(&g_480fd0);
 			return *semaphore != 0 ? true : false;
 		}
-		atomic_decrement(&data_480fd0);
+		atomic_decrement(&g_480fd0);
 		Sleep(1);
 	}
 	return true;

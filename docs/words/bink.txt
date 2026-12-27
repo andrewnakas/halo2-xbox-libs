@@ -8,7 +8,7 @@
 36d390 movie_memory_set_functions | Sets the functions that allocate and free memory from now on; null means malloc and free.
 36d3b0 movie_memory_allocate | Allocates `size` bytes at a multiple of 32. Asks the game's function first, and malloc if that returns null; -1 from it means that malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. The bytes in front of the block say where it really begins, and which function frees it.
 36d420 movie_memory_free | Frees a block with the function that belongs to it. Null is allowed.
-372030 movie_choose_mmx | Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (MOVIE_NO_MMX). The processor is only asked the first time.
+372030 movie_choose_mmx | Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (k_movie_no_mmx). The processor is only asked the first time.
 # --- the movie
 3e0400 movie_allocate | Allocates a block with all reserved ones behind it, and counts the bytes in movie->allocated_size. Returns 0 if there is no memory.
 3e0420 movie_set_error | Keeps the text of the last error. As in the original its length is not checked, and there is room for 256 characters.
@@ -27,7 +27,7 @@
 3e0a90 feeder_get_urgency | How urgently the feeder should feed the tracks of this movie: once a round, 0 = not at all.
 3e0ab0 feeder_run | The feeder's work for a movie: moves its decoded sound into the sound system.
 3e0af0 movie_open | Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie itself in memory. Returns 0 on failure and keeps a text that says why. A track that cannot be played is left out, and is no failure.
-3e1a10 movie_copy_part | Copies a part of the current picture to a surface, in the pixel format that the low bits of `flags` name (SURFACE_...). Only the changed blocks are copied if enough of them stayed the same. With sound, a picture that is more than two frames late is not copied, but at most three times in a row. Returns 1 if the picture was left out, or if a late one was copied only because of MOVIE_NO_SKIP; else 0.
+3e1a10 movie_copy_part | Copies a part of the current picture to a surface, in the pixel format that the low bits of `flags` name (SURFACE_...). Only the changed blocks are copied if enough of them stayed the same. With sound, a picture that is more than two frames late is not copied, but at most three times in a row. Returns 1 if the picture was left out, or if a late one was copied only because of k_movie_no_skip; else 0.
 3e22d0 movie_end_frame | Notes how long the frame took from the start of its decoding up to `time`, if it is one of the two slowest.
 3e2330 movie_wait | Returns 1 while it is too early for the next frame, and uses the time to read ahead; 0 when the next frame is due. Always 1 while the movie is paused or its sound is turned off, always 0 after an error. If the player is more than two frames late, the clock is moved: at once without sound, bit by bit within a second with sound.
 3e2530 movie_pause | Pauses the movie with its sound, or goes on. Returns `pause`, or 0 without a movie.
@@ -83,7 +83,7 @@
 3e46d0 track_write_stereo | The same for two channels that lie one behind the other; the samples alternate.
 3e4750 track_read_lines | Reads the lines of a block from the third one on. A run of 8 to 512 lines shares the number of bits that each line takes, 0 for a run of zeros; each line is multiplied with the level of its band.
 3e4a40 track_decode_block | Decodes a block of all channels into 16-bit samples. Returns the number of bytes it took from `in`, a multiple of 4.
-3e4e00 track_decoder_open | Makes the decoder of a sound track. The sample rate decides how long its blocks are: 2,048 samples from 44,100 Hz on, 1,024 from 22,050 Hz on, else 512. With TRACK_COSINE each channel is transformed by itself, else both channels as one with twice the rate. Returns 0 if there is no memory.
+3e4e00 track_decoder_open | Makes the decoder of a sound track. The sample rate decides how long its blocks are: 2,048 samples from 44,100 Hz on, 1,024 from 22,050 Hz on, else 512. With k_track_cosine each channel is transformed by itself, else both channels as one with twice the rate. Returns 0 if there is no memory.
 3e5030 track_decoder_decode | Decodes one block. `data` and `size` get the samples and their number of bytes, `in_end` the place behind the block's data. The first 1/16 of a block is blended with the last 1/16 of the one before, which was held back for that.
 3e5100 track_decoder_close | Frees the decoder of a sound track.
 # --- files
@@ -94,7 +94,7 @@
 3e8f60 movie_file_set_ring | Sets the memory of the ring, the size of the file, and the rate in bytes per second that a slower drive is imitated with, 0 for none.
 3e8fc0 movie_file_close | Closes the file, but not one that the game had opened itself.
 3e9000 movie_file_read_ahead | Reads the next part of the file into the ring if there is room for it and as much left in the file. Returns the number of bytes, 0 if nothing was read, -1 if somebody else works with the file.
-3e9190 movie_file_open | Opens the file of a movie by its name, or takes an open one (MOVIE_NAME_IS_HANDLE) and begins where that stands. Fills in the functions of `io`. Returns 0 if the file cannot be opened, else 1.
+3e9190 movie_file_open | Opens the file of a movie by its name, or takes an open one (k_movie_name_is_handle) and begins where that stands. Fills in the functions of `io`. Returns 0 if the file cannot be opened, else 1.
 # --- picture decoder: lists
 3e5110 symbols_merge | Merges two lists of `count` symbols into one; each bit says from which one the next symbol comes, until one of them is used up. Returns the number of bits used.
 3e5180 symbols_read | Reads which of the 16 code tables is used, and which value each of its 16 symbols stands for: the order is given as steps of a merge sort, or as a list of the first few.
@@ -293,12 +293,12 @@
 56cfa8 open_track_count | opened tracks of all movies; as in the original it is never counted down
 56cfac reader | the helper thread that reads the files ahead
 56cfb0 feeder | the helper thread that moves decoded sound into the sound system
-56cfb4 next_frame_rate | frame rate for the next movie with MOVIE_FRAME_RATE; NOT_SET
-56cfb8 next_ring_size | bytes of the file's ring for the next movie with MOVIE_RING_SIZE; NOT_SET
-56cfbc next_read_rate | bytes per second for the next movie with MOVIE_READ_RATE; NOT_SET
+56cfb4 next_frame_rate | frame rate for the next movie with k_movie_frame_rate; k_not_set
+56cfb8 next_ring_size | bytes of the file's ring for the next movie with k_movie_ring_size; k_not_set
+56cfbc next_read_rate | bytes per second for the next movie with k_movie_read_rate; k_not_set
 56cfc0 next_track_count | number of tracks that the next movie plays
 56cfc4 next_track_ids | the ids of these tracks
-56cfe4 next_open_file | function that opens the file of the next movie with MOVIE_OWN_FILES
+56cfe4 next_open_file | function that opens the file of the next movie with k_movie_own_files
 5709ec player_sound_device | the DirectSound device; -1 = none was chosen yet
 5709f0 sound_device_is_ours | the player makes the device and releases it
 5709f4 sound_device_fixed | if it is set another device is refused; nothing sets it

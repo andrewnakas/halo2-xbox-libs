@@ -51,12 +51,12 @@ void conceal_frame(s_concealment *fade, s_frame_parameters *frame)
 // @retail 0x33cd10
 word concealment_create(s_concealment **out)
 {
-	s_concealment *fade = chat_codec_allocate(sizeof(s_concealment), CHAT_MEMORY_CONCEALMENT);
+	s_concealment *fade = chat_codec_allocate(sizeof(s_concealment), k_chat_memory_concealment);
 
 	*out = fade;
 	if (fade == 0)
 		return 1;
-	fade->spectrum = chat_codec_allocate(12 * sizeof(float), CHAT_MEMORY_NOISE);
+	fade->spectrum = chat_codec_allocate(12 * sizeof(float), k_chat_memory_noise);
 	if (fade->spectrum == 0)
 		return 1;
 	memcpy(fade->spectrum, g_first_noise, 12 * sizeof(float));
@@ -73,8 +73,8 @@ word concealment_free(s_concealment **fade)
 {
 	if (*fade != 0)
 	{
-		chat_codec_free((*fade)->spectrum, CHAT_MEMORY_NOISE);
-		chat_codec_free(*fade, CHAT_MEMORY_CONCEALMENT);
+		chat_codec_free((*fade)->spectrum, k_chat_memory_noise);
+		chat_codec_free(*fade, k_chat_memory_concealment);
 	}
 	return 0;
 }

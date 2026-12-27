@@ -5,9 +5,10 @@
 //   gateway_read_description    finds in the description where the gateway takes requests
 //   gateway_write_request       the text that asks for a port; gateway_choose_port gives another one if it is taken
 //   gateway_read_reply          whether the port is open now
-// All of them read and change the text in the buffer of the task. A text that does not fit is GATEWAY_BAD_ANSWER.
+// All of them read and change the text in the buffer of the task. A text that does not fit is k_gateway_bad_answer.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "layout_checks.h"
 #pragma intrinsic(_byteswap_ushort)
 
 extern "C"
@@ -16,43 +17,45 @@ extern "C"
 	char *__cdecl strtok(char *, const char *);
 }
 
-#define HEADER_COUNT 22              // s_headers.values: places in g_online_gateway_header_names
-#define HEADER_CACHE_CONTROL 0
-#define HEADER_EXT 2
-#define HEADER_LOCATION 3
-#define HEADER_SERVER 4
-#define HEADER_SEARCH_TARGET 5       // ST
-#define HEADER_SERVICE_NAME 6        // USN
-#define UPNP_CONFLICT_IN_MAPPING_ENTRY 718
-#define NET_PORT_80 0x5000               // ports in the byte order of the network
-#define NET_PORT_1900 0x6c07
-#define IP_SERVICE "urn:schemas-upnp-org:service:WANIPConnection:1"
-#define PPP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
-#define NO_ADDRESS 0xffffffff            // inet_addr: the text is a name, not an address
+#define k_header_count 22              // s_headers.values: places in g_online_gateway_header_names
+#define k_header_cache_control 0
+#define k_header_ext 2
+#define k_header_location 3
+#define k_header_server 4
+#define k_header_search_target 5       // ST
+#define k_header_service_name 6        // USN
+#define k_upnp_conflict_in_mapping_entry 718
+#define k_net_port_80 0x5000               // ports in the byte order of the network
+#define k_net_port_1900 0x6c07
+#define k_ip_service "urn:schemas-upnp-org:service:WANIPConnection:1"
+#define k_ppp_service "urn:schemas-upnp-org:service:WANPPPConnection:1"
+#define k_no_address 0xffffffff            // inet_addr: the text is a name, not an address
 
-#define MOST_ATTRIBUTES 5                // of an XML element
-#define MOST_DEPTH 15                    // of elements inside each other
-#define MOST_CHILDREN 10                 // that are kept of the element with the wanted path
+#define k_most_attributes 5                // of an XML element
+#define k_most_depth 15                    // of elements inside each other
+#define k_most_children 10                 // that are kept of the element with the wanted path
 
-// Other ports to ask for: FIRST_OTHER_PORT and the next OTHER_PORTS - 1
-#define FIRST_OTHER_PORT 5000
-#define OTHER_PORTS 43391
+// Other ports to ask for: k_first_other_port and the next k_other_ports - 1
+#define k_first_other_port 5000
+#define k_other_ports 43391
 
 #pragma pack(push, 4)
 struct s_headers                  // the fields of an answer, in the order of the table of their names
 {
-	char *values[HEADER_COUNT];
+	char *values[k_header_count];
 	char *rest;                   // 0x58: the text behind the last line that was read
 };
+CHECK_SIZE(s_headers, 0x5c);
 
 struct s_element                  // 0x34 bytes: an element of the document
 {
 	char *name;
-	char *names[MOST_ATTRIBUTES]; // 0x4: of its attributes
-	char *values[MOST_ATTRIBUTES]; // 0x18
+	char *names[k_most_attributes]; // 0x4: of its attributes
+	char *values[k_most_attributes]; // 0x18
 	dword attribute_count;        // 0x2c
 	char *text;                   // 0x30
 };
+CHECK_SIZE(s_element, 0x34);
 
 struct s_search                   // what is looked for: a path of names, and room for the elements below it
 {
@@ -63,6 +66,7 @@ struct s_search                   // what is looked for: a path of names, and ro
 	dword count;                  // 0x10
 	long found;                   // 0x14
 };
+CHECK_SIZE(s_search, 0x18);
 
 struct s_answer                   // 0x20c bytes: what the text says
 {
@@ -71,11 +75,12 @@ struct s_answer                   // 0x20c bytes: what the text says
 	char url[0x200];              // 0x8: where the service takes requests
 	HRESULT result;               // 0x208
 };
+CHECK_SIZE(s_answer, 0x20c);
 #pragma pack(pop)
 
 dword __stdcall inet_addr(const char *);
 
-extern const char *const g_online_gateway_header_names[HEADER_COUNT];
+extern const char *const g_online_gateway_header_names[k_header_count];
 extern const char *const g_online_gateway_service_path[8];
 extern const char *const g_online_gateway_reply_path[3];
 extern const char *const g_online_gateway_error_path[5];
@@ -130,7 +135,7 @@ void __stdcall online_gateway_read_headers(char *text, s_headers *headers)
 		{
 			*colon = 0;
 			online_gateway_trim(&line);
-			for (long i = 0; i < HEADER_COUNT; i++)
+			for (long i = 0; i < k_header_count; i++)
 			{
 				if (_stricmp(g_online_gateway_header_names[i], line) == 0)
 				{
@@ -152,7 +157,7 @@ void __stdcall online_gateway_read_headers(char *text, s_headers *headers)
 // @retail 0x3c5081
 HRESULT c_client::gateway_get_port(s_gateway *task, word *port)
 {
-	*port = task->result == ONLINE_DONE ? task->outer_port : 0;
+	*port = task->result == k_online_done ? task->outer_port : 0;
 	return task->result;
 }
 
@@ -185,9 +190,9 @@ void c_client::gateway_take_service(s_search *search, s_answer *answer, s_elemen
 	}
 	if (type != 0 && id != 0 && url != 0)
 	{
-		if (_stricmp(type, IP_SERVICE) != 0)
+		if (_stricmp(type, k_ip_service) != 0)
 		{
-			if (_stricmp(type, PPP_SERVICE) != 0)
+			if (_stricmp(type, k_ppp_service) != 0)
 				return;
 			current->gateway->is_ppp = 1;
 		}
@@ -335,8 +340,8 @@ long c_client::gateway_name_is(char *name, const char *wanted, s_element *elemen
 }
 
 // Takes a link apart: address, port and path. The port is 80 if there is none. A link without a host means the server that it came from:
-// `address` and `port` (in network order). *path points into the link; with a port it begins behind its digits. GATEWAY_BAD_ANSWER if it
-// is no link of HTTP. A host with a name is not looked up: its address is then NO_ADDRESS.
+// `address` and `port` (in network order). *path points into the link; with a port it begins behind its digits. k_gateway_bad_answer if it
+// is no link of HTTP. A host with a name is not looked up: its address is then k_no_address.
 // @retail 0x3c5479
 HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, s_socket_address *out, char **path)
 {
@@ -348,7 +353,7 @@ HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, 
 	long same_server = 0;
 	memset(out, 0, sizeof(*out));
 	out->family = AF_INET;
-	out->port = NET_PORT_80;
+	out->port = k_net_port_80;
 	*path = 0;
 	if (_strnicmp(url, "http://", 7) == 0)
 	{
@@ -363,7 +368,7 @@ HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, 
 	}
 	else
 	{
-		result = GATEWAY_BAD_ANSWER;
+		result = k_gateway_bad_answer;
 		goto done;
 	}
 	for (; *at != 0; at++)
@@ -398,7 +403,7 @@ HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, 
 		out->address = inet_addr(host);
 		if (out->address == 0)
 		{
-			result = GATEWAY_BAD_ANSWER;
+			result = k_gateway_bad_answer;
 			goto done;
 		}
 	}
@@ -410,7 +415,7 @@ done:
 }
 
 // Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the next search: one second later for each
-// try. Returns 0, or GATEWAY_NO_NETWORK if they cannot be sent.
+// try. Returns 0, or k_gateway_no_network if they cannot be sent.
 // @retail 0x3c558b
 HRESULT c_client::gateway_send_search(s_gateway *task)
 {
@@ -421,7 +426,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	const char *text;
 	address.family = AF_INET;
 	address.address = inet_addr("239.255.255.250");
-	address.port = NET_PORT_1900;
+	address.port = k_net_port_1900;
 	task->overlapped.event = task->event;
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
@@ -429,7 +434,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	buffer.data = (byte *)text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
-		result = GATEWAY_NO_NETWORK;
+		result = k_gateway_no_network;
 		goto done;
 	}
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANPPPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
@@ -438,7 +443,7 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	buffer.data = (byte *)text;
 	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
-		result = GATEWAY_NO_NETWORK;
+		result = k_gateway_no_network;
 		goto done;
 	}
 	task->deadline = (task->tries + 1) * 1000 + task->started;
@@ -451,7 +456,7 @@ done:
 }
 
 // Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself, or to a host with a
-// name. Returns 0 or GATEWAY_BAD_ANSWER.
+// name. Returns 0 or k_gateway_bad_answer.
 // @retail 0x3c568b
 HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 {
@@ -461,38 +466,38 @@ HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 	s_headers headers;
 	s_socket_address address;
 	if ((long)task->received >= (long)sizeof(task->buffer))
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	text[task->received] = 0;
 	token = strtok(text, " \t\n");
 	if (token == 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	if (_stricmp(token, "HTTP/1.1") != 0 && _stricmp(token, "HTTP/1.0") != 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	token = strtok(0, " ");
 	if (token == 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	if (_stricmp(token, "200") != 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	token = strtok(0, " \t\r");
 	if (token == 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	if (_stricmp(token, "OK") != 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	memset(&headers, 0, sizeof(headers));
 	online_gateway_read_headers(token + strlen(token) + 2, &headers);
-	if (headers.values[HEADER_CACHE_CONTROL] == 0 || headers.values[HEADER_EXT] == 0 || headers.values[HEADER_LOCATION] == 0 || headers.values[HEADER_SERVER] == 0 || headers.values[HEADER_SEARCH_TARGET] == 0 || headers.values[HEADER_SERVICE_NAME] == 0)
-		return GATEWAY_BAD_ANSWER;
-	if (_stricmp(headers.values[HEADER_SEARCH_TARGET], IP_SERVICE) != 0 && _stricmp(headers.values[HEADER_SEARCH_TARGET], PPP_SERVICE) != 0)
-		return GATEWAY_BAD_ANSWER;
-	HRESULT result = gateway_split_url(headers.values[HEADER_LOCATION], &task->address, NET_PORT_80, &address, &path);
+	if (headers.values[k_header_cache_control] == 0 || headers.values[k_header_ext] == 0 || headers.values[k_header_location] == 0 || headers.values[k_header_server] == 0 || headers.values[k_header_search_target] == 0 || headers.values[k_header_service_name] == 0)
+		return k_gateway_bad_answer;
+	if (_stricmp(headers.values[k_header_search_target], k_ip_service) != 0 && _stricmp(headers.values[k_header_search_target], k_ppp_service) != 0)
+		return k_gateway_bad_answer;
+	HRESULT result = gateway_split_url(headers.values[k_header_location], &task->address, k_net_port_80, &address, &path);
 	if (FAILED(result))
 		return result;
-	if (address.address != NO_ADDRESS && address.address != task->address)
-		return GATEWAY_BAD_ANSWER;
+	if (address.address != k_no_address && address.address != task->address)
+		return k_gateway_bad_answer;
 	if (address.port == 0)
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	if (strlen(path) >= sizeof(task->description_path))
-		return GATEWAY_BAD_ANSWER;
+		return k_gateway_bad_answer;
 	lstrcpynA(task->description_path, path, sizeof(task->description_path));
 	task->description_port = _byteswap_ushort(address.port);
 	return 0;
@@ -504,7 +509,7 @@ void c_client::gateway_write_request(s_gateway *task, word port)
 {
 	s_network_status status;
 	network_get_state(&status);
-	const char *service = task->is_ppp != 0 ? PPP_SERVICE : IP_SERVICE;
+	const char *service = task->is_ppp != 0 ? k_ppp_service : k_ip_service;
 	task->body_size = online_print(task->body, sizeof(task->body),
 		"<s:Envelope\r\n"
 		"    xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"\r\n"
@@ -530,14 +535,14 @@ void c_client::gateway_write_request(s_gateway *task, word port)
 // @retail 0x3c58af
 void c_client::gateway_close(s_gateway *task)
 {
-	network_set_timer(&task->timer, 0, NEVER);
+	network_set_timer(&task->timer, 0, k_never);
 	if (task->socket != INVALID_SOCKET)
 		closesocket(task->socket);
 	web_request_shut_down(&task->request);
 }
 
-// gateway_read_xml has read the reply to the request for a port to its end: answer->result becomes 0, GATEWAY_PORT_TAKEN (UPnP error
-// 718) or GATEWAY_BAD_ANSWER.
+// gateway_read_xml has read the reply to the request for a port to its end: answer->result becomes 0, k_gateway_port_taken (UPnP error
+// 718) or k_gateway_bad_answer.
 // @retail 0x3c58e5
 void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
@@ -557,19 +562,19 @@ void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element 
 				error_text = element->text;
 		}
 	}
-	if (answer->status == HTTP_OK)
+	if (answer->status == k_http_ok)
 		answer->result = 0;
 	else if (error_code != 0 && error_text != 0)
-		answer->result = atoi(error_code) == UPNP_CONFLICT_IN_MAPPING_ENTRY ? GATEWAY_PORT_TAKEN : GATEWAY_BAD_ANSWER;
+		answer->result = atoi(error_code) == k_upnp_conflict_in_mapping_entry ? k_gateway_port_taken : k_gateway_bad_answer;
 	else
-		answer->result = GATEWAY_BAD_ANSWER;
+		answer->result = k_gateway_bad_answer;
 	search->found = 1;
 	*complete = 0;
 }
 
 // Reads an XML text in place. When an element with the wanted path ends, its direct children stand in search->elements and go to
 // gateway_take_service or gateway_take_reply, which say whether to go on. If the elements do not fit together or are too deep,
-// answer->result is GATEWAY_BAD_ANSWER; if the path is not there, search->found stays 0.
+// answer->result is k_gateway_bad_answer; if the path is not there, search->found stays 0.
 // @retail 0x3c59c7
 void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 {
@@ -578,7 +583,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 	long complete = 0;            // we are inside an element with the wanted path
 	long single = 0;              // the tag ends its element itself: <name/>
 	char *at;
-	s_element elements[MOST_DEPTH];   // those that are open now
+	s_element elements[k_most_depth];   // those that are open now
 	for (at = text; *at != 0; at++)
 	{
 		switch (*at)
@@ -608,7 +613,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 					at[-1] = 0;
 					single = 1;
 				}
-				if (depth >= MOST_DEPTH)
+				if (depth >= k_most_depth)
 					goto bad;
 				elements[depth].name = start;
 				while (*start != 0)
@@ -621,7 +626,7 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 					}
 				}
 				elements[depth].text = start + strlen(start) + 1;
-				gateway_split_attributes(start, elements[depth].names, elements[depth].values, MOST_ATTRIBUTES, &elements[depth].attribute_count);
+				gateway_split_attributes(start, elements[depth].names, elements[depth].values, k_most_attributes, &elements[depth].attribute_count);
 				if (_stricmp(elements[depth].name, "?xml") != 0)
 				{
 					depth++;
@@ -680,7 +685,7 @@ next:
 	}
 	return;
 bad:
-	answer->result = GATEWAY_BAD_ANSWER;
+	answer->result = k_gateway_bad_answer;
 }
 
 // The next port to ask for, by the number of tries: 3074, then a row whose step comes from the console's Ethernet address. The
@@ -695,7 +700,7 @@ void c_client::gateway_choose_port(s_gateway *task)
 	XcSHAInit_2d6f90(&sha);
 	XcSHAUpdate_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
 	XcSHAFinal_2d6f84(&sha, hash);
-	dword port = PORT_ONLINE;
+	dword port = k_port_online;
 	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one gateway ask for different ports
 	long left = task->tries;
 	for (;;)
@@ -703,15 +708,15 @@ void c_client::gateway_choose_port(s_gateway *task)
 		left -= port != task->port;
 		if (left == 0)
 			break;
-		if (port >= FIRST_OTHER_PORT)
-			port -= FIRST_OTHER_PORT;
-		port = (port + step) % OTHER_PORTS + FIRST_OTHER_PORT;
+		if (port >= k_first_other_port)
+			port -= k_first_other_port;
+		port = (port + step) % k_other_ports + k_first_other_port;
 	}
 	task->outer_port = (word)port;
 }
 
 // Finds in the description of the gateway where requests go, and keeps port and path. An address that is no link at all counts as a path at
-// the server of the description. Returns 0, or GATEWAY_BAD_ANSWER if there is none, or if it is at another server than the gateway.
+// the server of the description. Returns 0, or k_gateway_bad_answer if there is none, or if it is at another server than the gateway.
 // @retail 0x3c5d34
 HRESULT c_client::gateway_read_description(s_gateway *task)
 {
@@ -719,7 +724,7 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 	char *path;
 	memset(&answer, 0, sizeof(answer));
 	{
-		s_element elements[MOST_CHILDREN];
+		s_element elements[k_most_children];
 		s_search search;
 		memset(elements, 0, sizeof(elements));
 		memset(&search, 0, sizeof(search));
@@ -727,7 +732,7 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 		answer.is_description = 1;
 		search.path = g_online_gateway_service_path;
 		search.depth = sizeof(g_online_gateway_service_path) / sizeof(g_online_gateway_service_path[0]);
-		search.size = MOST_CHILDREN;
+		search.size = k_most_children;
 		gateway_read_xml(task->buffer, &search, &answer);
 	}
 	if (answer.result == 0)
@@ -739,10 +744,10 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 			{
 				task->control_port = _byteswap_ushort(address.port);
 				if (answer.result == 0 && address.address != task->address)
-					answer.result = GATEWAY_BAD_ANSWER;
+					answer.result = k_gateway_bad_answer;
 			}
 			else
-				answer.result = GATEWAY_BAD_ANSWER;
+				answer.result = k_gateway_bad_answer;
 		}
 		else
 		{
@@ -757,21 +762,21 @@ HRESULT c_client::gateway_read_description(s_gateway *task)
 		lstrcpynA(task->control_path, path, sizeof(task->control_path));
 		return 0;
 	}
-	return GATEWAY_BAD_ANSWER;
+	return k_gateway_bad_answer;
 }
 
-// The result in the reply to the request for a port, which had this HTTP status: 0, GATEWAY_PORT_TAKEN or GATEWAY_BAD_ANSWER.
+// The result in the reply to the request for a port, which had this HTTP status: 0, k_gateway_port_taken or k_gateway_bad_answer.
 // @retail 0x3c5e55
 HRESULT c_client::gateway_read_reply(s_gateway *task, dword status)
 {
 	s_answer answer;
-	s_element elements[MOST_CHILDREN];
+	s_element elements[k_most_children];
 	s_search search;
 	memset(&answer, 0, sizeof(answer));
 	memset(elements, 0, sizeof(elements));
 	answer.status = status;
 	memset(&search, 0, sizeof(search));
-	if (status == HTTP_OK)
+	if (status == k_http_ok)
 	{
 		search.path = g_online_gateway_reply_path;
 		search.depth = sizeof(g_online_gateway_reply_path) / sizeof(g_online_gateway_reply_path[0]);
@@ -782,9 +787,9 @@ HRESULT c_client::gateway_read_reply(s_gateway *task, dword status)
 		search.depth = sizeof(g_online_gateway_error_path) / sizeof(g_online_gateway_error_path[0]);
 	}
 	search.elements = elements;
-	search.size = MOST_CHILDREN;
+	search.size = k_most_children;
 	gateway_read_xml(task->buffer, &search, &answer);
 	if (search.found == 0)
-		answer.result = GATEWAY_BAD_ANSWER;
+		answer.result = k_gateway_bad_answer;
 	return answer.result;
 }

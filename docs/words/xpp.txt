@@ -1,6 +1,6 @@
 # USB and input (4086c0..4117c0)
 # --- what the drivers need
-408940 memory_unit_start | Driver start of the memory units: makes one device object for each unit that may be mounted at the same time, one more than the title asked for, at most MEMORY_UNIT_SLOT_COUNT.
+408940 memory_unit_start | Driver start of the memory units: makes one device object for each unit that may be mounted at the same time, one more than the title asked for, at most k_memory_unit_slot_count.
 408a4c input_start | Driver start of the input devices: counts how many may be open at once, takes the memory for them and notes what they need of the USB stack.
 4096f6 headset_allocate_voice_streams | Makes the list of free voice streams, one for each communicator that may be open.
 40975d headset_start | Driver start of the headsets: at most four microphones, ordinary and wide ones together, and four earphones.
@@ -39,7 +39,7 @@
 40a0d1 input_find | The ready device of a type at a port; 0 if there is none.
 40a13b input_open_endpoints | Opens the control endpoint and the interrupt endpoint for reports from the device, and the one to the device if `polling` asks for it and the device has one.
 40a1e6 input_close_next_endpoint | Closes one endpoint after the other; each finished request calls it again.
-40a297 input_report_done | A report has arrived: hands it to the type and, with INPUT_POLLS, asks for the next one.
+40a297 input_report_done | A report has arrived: hands it to the type and, with k_input_polls, asks for the next one.
 40a353 input_halt_cleared | The halt of the endpoint is cleared: polls again.
 40a3dd input_new_gamepad_data | Takes over the data of a gamepad.
 40a42f input_new_data | Takes over the data as they are; any report keeps the console from switching itself off.
@@ -55,10 +55,10 @@
 40a798 input_set_mouse_idle | Tells the mouse to report only changes.
 40a823 input_detach | Driver detach: the device was taken out.
 40a85e input_close | Closes an input device and waits until its endpoints are closed; if it was taken out, they may be closed already.
-40a8f2 input_send_feedback | Sends an output report through the interrupt endpoint for that, or as a control request if it is not open: because the device has none, or because it was opened without POLLING_OUT_ENDPOINT.
+40a8f2 input_send_feedback | Sends an output report through the interrupt endpoint for that, or as a control request if it is not open: because the device has none, or because it was opened without k_polling_out_endpoint.
 40aa20 input_try_keyboard_or_mouse | The device has not given a descriptor of the console's own kind that makes sense: perhaps it is a standard keyboard or mouse.
 40aafe input_descriptor_read | The descriptor of an input device has arrived: looks up its type and checks the sizes of the reports.
-40abf2 input_open_at | Opens the device of a type at a port, reads its first report and, with POLLING_AUTOMATIC, starts to poll.
+40abf2 input_open_at | Opens the device of a type at a port, reads its first report and, with k_polling_automatic, starts to poll.
 40ae42 input_attach | Driver attach: takes a free place and asks the new device for its descriptor.
 # --- memory units
 409c12 memory_unit_take | Takes a unit from the free list; 0 if all are mounted.
@@ -95,7 +95,7 @@
 40d027 memory_unit_begin_recovery | A command failed with `status`: begins the recovery by clearing the halt of the input endpoint; memory_unit_recovery_step goes on.
 40d12d memory_unit_status_read | The status of a command has arrived, or has failed to.
 40d1b1 memory_unit_read_status | Asks for the status that ends each command.
-40d337 memory_unit_transfer_next_piece | Sends or receives the next piece, at most PIECE_SIZE bytes.
+40d337 memory_unit_transfer_next_piece | Sends or receives the next piece, at most k_piece_size bytes.
 40d23a memory_unit_piece_done | A piece is through: starts the next one with the same request, or asks for the status when all pieces are through.
 40d3fd memory_unit_command_sent | The command was sent: starts the first piece of the data, and the second one if there is more.
 40d465 memory_unit_send_command | Sends the SCSI command of unit->transfer in its wrapper.
@@ -116,13 +116,13 @@
 40b1b7 usb_nt_status | The kernel's status code for the status of a request: 0 if all is well, STATUS_PENDING if it is not over yet.
 40b223 get_interface_descriptor | The descriptor of the interface that is being attached; only for its driver, and only until the driver calls attach_done.
 40b229 find_endpoint | The endpoint descriptor of the interface that is being attached, by type and direction; `skip` leaves out the first ones. 0 if there is none before the next interface begins.
-40b29f get_slot | Where the device sits, see SLOT_SECOND_SOCKET.
+40b29f get_slot | Where the device sits, see k_slot_second_socket.
 40b2a3 open_control_endpoint | Opens the control endpoint.
 40b329 close_control_endpoint | Closes the control endpoint, unless another interface of the device still uses it.
 40b395 find_child | The node behind a port; 0 if there is none.
 40b3c6 add_child | Puts a node at the end of the children.
 40b40e remove_child | Takes a node out of the tree; false if it was the only child.
-40b46a find_slot | Works out the slot from the ports on the way: 0..3 for the port of the console (ports 3, 4, 1, 2 of the root in this order), SLOT_SECOND_SOCKET more for what sits in the third port of the hub there.
+40b46a find_slot | Works out the slot from the ports on the way: 0..3 for the port of the console (ports 3, 4, 1, 2 of the root in this order), k_slot_second_socket more for what sits in the third port of the hub there.
 40b4df send_request | Fills in address and speed and hands a request to the host controller.
 40b5c9 find_slot_behind_hub | Works out the slot on hardware with a built-in hub in the first port: as find_slot, but without that hub, so that its ports count as the console's.
 40b60b set_slot | Finds the way from the root to this node, and from that its slot.
@@ -160,8 +160,8 @@
 # --- the host controller
 40d73c ohci_take_endpoint | Takes an endpoint from the free list; 0 if it is empty.
 40d74f ohci_open_endpoint | Opens a control, bulk or interrupt endpoint and puts it into `endpoint` of the request.
-40d8c3 ohci_get_endpoint_state | Puts the state of an endpoint into `state` of the request: ENDPOINT_STATE_HALTED, ENDPOINT_STATE_BUSY.
-40d8e4 ohci_set_endpoint_state | Lets an endpoint begin again with DATA0 or DATA1 if asked to, and clears its halt unless ENDPOINT_STATE_HALTED is asked for.
+40d8c3 ohci_get_endpoint_state | Puts the state of an endpoint into `state` of the request: k_endpoint_state_halted, k_endpoint_state_busy.
+40d8e4 ohci_set_endpoint_state | Lets an endpoint begin again with DATA0 or DATA1 if asked to, and clears its halt unless k_endpoint_state_halted is asked for.
 40d912 ohci_unlink_control_request | Takes a request out of the control queue.
 40d94b ohci_unlink_bulk_request | Takes a request out of the bulk queue.
 40d984 ohci_unlink_interrupt_request | Takes a request out of the queue of an interrupt endpoint.
@@ -172,7 +172,7 @@
 40db58 ohci_close_endpoint | Closes an endpoint: cancels its queued requests at once, and leaves the rest to ohci_finish_closed at the end of the frame.
 40dbbf ohci_flush_endpoint | Cancels all requests of an endpoint.
 40dc12 ohci_dispatch_request | Hands a request to the function that carries it out and returns the status.
-40ea9c ohci_reset_root_port | Resets a port of the root hub; `done` is called when that is over, or after 100 ms with USB_FAILED.
+40ea9c ohci_reset_root_port | Resets a port of the root hub; `done` is called when that is over, or after 100 ms with k_usb_failed.
 40eae9 ohci_disable_root_port | Disables a port of the root hub.
 40eb06 ohci_port_reset_timed_out | Timer of ohci_reset_root_port: if the reset is still waited for, reports it as failed.
 40eb31 ohci_root_hub_changed | The interrupt of the root hub: looks at all ports for ends of resets, and for devices put in or taken out.
@@ -188,7 +188,7 @@
 40f136 ohci_follow_sound_clock | Keeps the length of a frame in step with the clock of the sound chip, so that a headset gives and takes as many samples as the sound chip plays.
 40f249 ohci_request_done | The last descriptor of a request is through: unlocks the buffer and finishes the request with the status that it has.
 40f2c5 ohci_descriptor_done | A descriptor is free again: counts it for its kind and starts requests that had to wait for one.
-40f2f7 ohci_transfer_failed | A descriptor ended with an error or a short packet: gives back the others of its request, which the controller has not used, and finishes the request, after an error with USB_CONDITION and the condition.
+40f2f7 ohci_transfer_failed | A descriptor ended with an error or a short packet: gives back the others of its request, which the controller has not used, and finishes the request, after an error with k_usb_condition and the condition.
 40f3eb ohci_transfer_done | The controller is through with a descriptor: counts its bytes and gives it back; the last one of a request finishes it with status 0.
 40f497 ohci_finish_cancelled | Takes the descriptors of cancelled requests out of their endpoints and finishes the requests, if the controller has left the endpoint alone long enough.
 40f599 ohci_cancel_running | Cancels everything that the controller has of an endpoint and frees the unused descriptor at the end of its list.
@@ -209,13 +209,13 @@
 40ff20 ohci_count_descriptors | How many descriptors a request needs: one a packet, three more for a control request.
 40ff52 ohci_next_page_piece | Cuts the next piece off a buffer: up to the end of the page, or all that is left.
 40ff8c ohci_start_request | Cuts a request into descriptors and hands them to the controller.
-41028a ohci_start_interrupt_requests | Starts queued requests of an interrupt endpoint while it has no more than INTERRUPT_DESCRIPTORS_MOST descriptors with them.
+41028a ohci_start_interrupt_requests | Starts queued requests of an interrupt endpoint while it has no more than k_interrupt_descriptors_most descriptors with them.
 4102dd ohci_start_bulk_requests | Starts queued bulk requests while there are descriptors.
 41032a ohci_start_control_requests | Starts queued control requests while there are descriptors.
 410377 ohci_queue_interrupt_request | Queues an interrupt request and starts it if it is its turn.
 4103aa ohci_queue_bulk_request | Queues a bulk request and starts it if it is its turn.
 4103e6 ohci_queue_control_request | Queues a control request and starts it if it is its turn.
-410422 ohci_transfer | Queues a control, bulk or interrupt transfer and returns USB_PENDING; the end comes through the callback.
+410422 ohci_transfer | Queues a control, bulk or interrupt transfer and returns k_usb_pending; the end comes through the callback.
 # --- hubs
 40dd2a usb_hub_reset_sent | The order to reset a port was sent.
 40dd56 usb_hub_port_disabled | A port is disabled, or that has failed: tells the enumeration.
@@ -248,13 +248,13 @@
 4105ab get_info | Whether the packets come from the communicator or go to it, and the bytes of the smallest packet, 10 ms: info[1] for one that takes packets, info[2] for one that gives them.
 4105f6 not_supported | A method that communicators do not have.
 4105fe do_nothing | A method that has nothing to do here; succeeds.
-410603 get_status | Whether another packet can be queued: CAN_GIVE_PACKET for a microphone, CAN_TAKE_PACKET for an earphone, 0 if the queue is full or the headset is gone.
+410603 get_status | Whether another packet can be queued: k_can_give_packet for a microphone, k_can_take_packet for an earphone, 0 if the queue is full or the headset is gone.
 410646 set_rate | Tells the headset its sample rate, a place in g_voice_rates.
 410755 set_option | Changes setting 1 of the headset; what the setting means does not show here.
 41085a append | Puts a packet at the end of a list.
 410876 take_first | Takes the first packet out of a list; 0 if it is empty.
 41088c open_stream | Takes a voice stream with places for `count` packets, opens the isochronous endpoint and starts it at once; without packets it gives nothing to the controller.
-4109de fill_transfers | Hands the waiting packets to the controller, up to FRAMES_PER_TRANSFER ms in each transfer, as long as there are packets and one of the two transfers is idle.
+4109de fill_transfers | Hands the waiting packets to the controller, up to k_frames_per_transfer ms in each transfer, as long as there are packets and one of the two transfers is idle.
 410c10 headset_voice_transfer_done | A transfer is through.
 410df6 return_packets | Gives all packets back to the caller with E_ABORT and 0 bytes: first one that has left the list of waiting packets already, because its last transfer is under way, then those that wait.
 410e77 queue_packet | Queues a packet of voice: a microphone fills the packet `out`, an earphone plays the packet `in`; the other one is not looked at.

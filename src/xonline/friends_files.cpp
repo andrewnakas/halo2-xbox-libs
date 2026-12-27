@@ -8,13 +8,14 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
+#include "layout_checks.h"
 
-#define FIFTEEN_MINUTES 9000000000           // in units of 100 ns
+#define k_fifteen_minutes 9000000000           // in units of 100 ns
 
 // numbers of the files, places in c_client::caches
-#define FRIENDS_FILE 3
-#define BLOCKED_FILE 4
-#define INVITATION_FILE 8
+#define k_friends_file 3
+#define k_blocked_file 4
+#define k_invitation_file 8
 
 #pragma pack(push, 4)
 struct s_accepted_record          // 0x120 bytes: an accepted invitation, kept for the title that is started because of it
@@ -28,6 +29,7 @@ struct s_accepted_record          // 0x120 bytes: an accepted invitation, kept f
 	s_user_id users[4];           // 0x70: everybody on this console
 	byte unknown_a0[0x120 - 0xa0];
 };
+CHECK_SIZE(s_accepted_record, 0x120);
 
 struct s_accepted                 // 0x9c bytes: the same for the title
 {
@@ -38,6 +40,7 @@ struct s_accepted                 // 0x9c bytes: the same for the title
 	int64 time;                   // 0x64
 	s_user_id users[4];           // 0x6c
 };
+CHECK_SIZE(s_accepted, 0x9c);
 #pragma pack(pop)
 
 // The invitation that a user has accepted in another title, if it is for this title and less than 15 minutes old. It is removed
@@ -47,7 +50,7 @@ struct s_accepted                 // 0x9c bytes: the same for the title
 HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	HRESULT result;
 	void *event;
 	c_cache *file = 0;
@@ -63,7 +66,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 		result = E_FAIL;
 		goto done;
 	}
-	result = cache_open(INVITATION_FILE, 0, event, 0, &file, &task);
+	result = cache_open(k_invitation_file, 0, event, 0, &file, &task);
 	if (FAILED(result))
 		goto done;
 	do
@@ -86,7 +89,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 	if (record.sender.title_id == title_id)
 	{
 		get_system_time_3303f3(&now);
-		if (query.found && (qword)(now - record.time) < FIFTEEN_MINUTES)
+		if (query.found && (qword)(now - record.time) < k_fifteen_minutes)
 		{
 			memcpy(&out->sender, &record.sender, sizeof(s_friend));
 			out->user_id = record.user_id;
@@ -146,7 +149,7 @@ HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 		result = E_FAIL;
 		goto done;
 	}
-	result = cache_open(INVITATION_FILE, 0, event, 0, &file, &task);
+	result = cache_open(k_invitation_file, 0, event, 0, &file, &task);
 	if (FAILED(result))
 		goto done;
 	do
@@ -188,7 +191,7 @@ HRESULT c_client::friends_file_open(s_friends_task *task)
 		return 0;
 	if (friends_file == 0)
 	{
-		HRESULT result = cache_open(FRIENDS_FILE, 0, task->event, 1, &friends_file, &friends_file_task);
+		HRESULT result = cache_open(k_friends_file, 0, task->event, 1, &friends_file, &friends_file_task);
 		if (FAILED(result))
 			return result;
 		task->friends_open = 1;
@@ -241,7 +244,7 @@ void c_client::friends_file_release(s_friends_task *task)
 			friends_file_task = 0;
 		}
 		if (FAILED(result))
-			cache_delete(FRIENDS_FILE);
+			cache_delete(k_friends_file);
 	}
 }
 
@@ -254,7 +257,7 @@ HRESULT c_client::blocked_file_open(s_friends_task *task)
 		return 0;
 	if (blocked_file == 0)
 	{
-		HRESULT result = cache_open(BLOCKED_FILE, 0, task->event, 1, &blocked_file, &blocked_file_task);
+		HRESULT result = cache_open(k_blocked_file, 0, task->event, 1, &blocked_file, &blocked_file_task);
 		if (FAILED(result))
 			return result;
 		task->blocked_open = 1;
@@ -307,6 +310,6 @@ void c_client::blocked_file_release(s_friends_task *task)
 			blocked_file_task = 0;
 		}
 		if (FAILED(result))
-			cache_delete(BLOCKED_FILE);
+			cache_delete(k_blocked_file);
 	}
 }

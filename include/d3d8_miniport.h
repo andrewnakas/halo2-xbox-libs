@@ -142,7 +142,7 @@
 #define NV_PFIFO_CACHE1_PUSH1_MODE_DMA 0x100
 #define NV_PFIFO_CACHE1_DMA_PUSH_STATE 0x10   // it is reading just now
 #define NV_PFIFO_CACHE1_DMA_PUSH_STATUS 0x1000    // it was stopped by an error
-#define LOW_MARK 0x10                         // of NV_PFIFO_CACHE1_STATUS and NV_PFIFO_RUNOUT_STATUS: empty
+#define k_low_mark 0x10                         // of NV_PFIFO_CACHE1_STATUS and NV_PFIFO_RUNOUT_STATUS: empty
 #define NV_PGRAPH_INTR_NOTIFY 1
 #define NV_PGRAPH_INTR_CONTEXT_SWITCH 0x1000
 #define NV_PGRAPH_INTR_ERROR 0x100000
@@ -157,30 +157,30 @@
 
 // NV_PGRAPH_RDI_INDEX and .._DATA reach memory inside the graphics engine: part in the high half, place in the low one. The engine has copies of the
 // memory controller's settings there
-#define RDI_CFG0 0xea0000
-#define RDI_CFG1 0xea0004
-#define RDI_ZCOMP_OFFSET 0xea000c
+#define k_rdi_cfg0 0xea0000
+#define k_rdi_cfg1 0xea0004
+#define k_rdi_zcomp_offset 0xea000c
 #define RDI_TILE(index) ((index) * 4 + 0x10 & 0x1ffc | 0xea0000)
 #define RDI_TILE_LIMIT(index) ((index) * 4 + 0x30 & 0x1ffc | 0xea0000)
 #define RDI_TILE_PITCH(index) ((index) * 4 + 0x50 & 0x1ffc | 0xea0000)
 #define RDI_ZCOMP(index) ((index) * 4 + 0x90 & 0x1ffc | 0xea0000)
 
 // tiles: one more setting for compressed depth, in the memory controller and in the engine. The names are ours
-#define PFB_ZCOMP_OFFSET 0x100324
-#define PGRAPH_ZCOMP_OFFSET 0x4009a0
-#define TILE_VALID 1
-#define TILE_BANK 2
-#define ZCOMP_VALID 0x80000000
+#define k_pfb_zcomp_offset 0x100324
+#define k_pgraph_zcomp_offset 0x4009a0
+#define k_tile_valid 1
+#define k_tile_bank 2
+#define k_zcomp_valid 0x80000000
 
 // `display_mode`: which kind of mode it is, as the list of modes shows
-#define DISPLAY_KIND 0xc0000000
-#define DISPLAY_60_HERTZ 0
-#define DISPLAY_50_HERTZ 0x40000000
-#define DISPLAY_HIGH_DEFINITION 0x80000000    // the fourth kind is VGA
+#define k_display_kind 0xc0000000
+#define k_display_60_hertz 0
+#define k_display_50_hertz 0x40000000
+#define k_display_high_definition 0x80000000    // the fourth kind is VGA
 
-#define QUEUE_NO_CHANNEL 1                    // the queue is switched to this channel, which nobody uses, when it has none
+#define k_queue_no_channel 1                    // the queue is switched to this channel, which nobody uses, when it has none
 
-#define FIELD_PORT 0x80c0                     // a port of the console: bit 5 tells which half picture is shown
+#define k_field_port 0x80c0                     // a port of the console: bit 5 tells which half picture is shown
 
 // the kinds of objects in the chip (classes), by their public names
 #define NV_DMA_FROM_MEMORY 2                  // memory objects: the chip reads there ..
@@ -203,17 +203,17 @@
 #define NV097_KELVIN_PRIMITIVE 0x97
 #define NV09F_IMAGE_BLIT 0x9f
 
-#define LAST_OF_MEMORY 0x7ffafff              // 128 MB without the last 20 KB, which are the chip's instance memory
-#define INSTANCE_MEMORY_SIZE 0x5000
-#define CHANNEL_STATE_SIZE 0x37f0             // the state of a channel in the graphics engine
-#define KELVIN_OBJECT_SIZE 0x330              // the 3-D object, all others have 16 bytes
+#define k_last_of_memory 0x7ffafff              // 128 MB without the last 20 KB, which are the chip's instance memory
+#define k_instance_memory_size 0x5000
+#define k_channel_state_size 0x37f0             // the state of a channel in the graphics engine
+#define k_kelvin_object_size 0x330              // the 3-D object, all others have 16 bytes
 #define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
-#define ENGINE_GRAPHICS 1                     // `engine` of an object: the graphics engine, or none for memory objects
+#define k_engine_graphics 1                     // `engine` of an object: the graphics engine, or none for memory objects
 
 // the second dword of an entry in the table of handles: channel in the bits from 24 on, engine from 16 on, then the address of the object / 16
-#define HANDLE_VALID 0x80000000
+#define k_handle_valid 0x80000000
 
-#define CHIP_ADDRESS 0xfd000000               // where the console has the chip's registers
+#define k_chip_address 0xfd000000               // where the console has the chip's registers
 
 // a register of the graphics chip by its byte offset
 #define REGISTER(base, offset) (*(volatile dword *)((byte *)(base) + (offset)))
@@ -260,7 +260,7 @@ extern dword g_shown_picture;      // the address of the picture that the displa
 // lets the interrupt functions run by hand until the chip has emptied its queue
 __forceinline void drain(s_miniport *miniport, s_registers *registers)
 {
-	while (!(REGISTER8(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK) || !(REGISTER8(registers, NV_PFIFO_RUNOUT_STATUS) & LOW_MARK)
+	while (!(REGISTER8(registers, NV_PFIFO_CACHE1_STATUS) & k_low_mark) || !(REGISTER8(registers, NV_PFIFO_RUNOUT_STATUS) & k_low_mark)
 		|| (REGISTER8(registers, NV_PFIFO_CACHE1_DMA_PUSH) & NV_PFIFO_CACHE1_DMA_PUSH_STATE))
 	{
 		d3d_handle_fifo(miniport);

@@ -23,6 +23,7 @@
 #define inline __inline
 #endif
 #include "xl.h"
+#include "layout_checks.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,12 +44,12 @@ void __cdecl free(void *);
 
 // ---- results of the decoder; its functions also return the ones above and 0
 
-#define DECODER_UNSUPPORTED     0x80040000    // a format that it does not know
-#define DECODER_SUPERFRAME_LOST 0x80040001    // the number of a superframe does not follow the last one
-#define DECODER_BAD_DATA        0x80040002    // the stream says something impossible
-#define DECODER_NO_DATA         0x80040004    // the data has run out; the same call can go on later
-#define DATA_NEW_SUPERFRAME     3             // of the reader: the data begins a superframe
-#define SUPERFRAME_DONE         4             // the last block of the superframe has been decoded
+#define k_decoder_unsupported     0x80040000    // a format that it does not know
+#define k_decoder_superframe_lost 0x80040001    // the number of a superframe does not follow the last one
+#define k_decoder_bad_data        0x80040002    // the stream says something impossible
+#define k_decoder_no_data         0x80040004    // the data has run out; the same call can go on later
+#define k_data_new_superframe     3             // of the reader: the data begins a superframe
+#define k_superframe_done         4             // the last block of the superframe has been decoded
 
 // Rounds to the nearest integer.
 static __forceinline long round_float(float x)
@@ -76,6 +77,7 @@ typedef struct s_overlapped
 	dword offset_high;
 	void *event;
 } s_overlapped;
+CHECK_SIZE(s_overlapped, 0x14);
 
 dword __stdcall SetFilePointer(void *file, long distance, long *distance_high, dword method);
 int __stdcall ReadFile(void *file, void *buffer, dword size, dword *read, s_overlapped *overlapped);
@@ -92,17 +94,17 @@ void __stdcall function_0122c0(void *memory, dword tag);    // frees
 
 // ---- the parser of the file. Its functions return one of these
 
-#define ASF_FAILED          1     // also: no memory for the parser, or a form that is not supported
-#define ASF_BAD_ARGUMENT    2
-#define ASF_READ_FAILED     3
-#define ASF_BAD_HEADER      4     // also: a packet with a bad head
-#define ASF_NO_MEMORY       5
-#define ASF_END             6     // no more packets; also: a payload that does not fit into its packet
-#define ASF_UNSUPPORTED     7     // also: a size in the header that is too large
-#define ASF_BAD_PROTECTION  0xc
-#define ASF_PROTECTED       0xe
-#define ASF_BAD_STATE       0x11
-#define ASF_WAIT            0x12  // the packet is not there yet
+#define k_asf_failed          1     // also: no memory for the parser, or a form that is not supported
+#define k_asf_bad_argument    2
+#define k_asf_read_failed     3
+#define k_asf_bad_header      4     // also: a packet with a bad head
+#define k_asf_no_memory       5
+#define k_asf_end             6     // no more packets; also: a payload that does not fit into its packet
+#define k_asf_unsupported     7     // also: a size in the header that is too large
+#define k_asf_bad_protection  0xc
+#define k_asf_protected       0xe
+#define k_asf_bad_state       0x11
+#define k_asf_wait            0x12  // the packet is not there yet
 
 // what the file object keeps of the stream's header (asf_get_info)
 typedef struct s_stream_info
@@ -118,6 +120,7 @@ typedef struct s_stream_info
 	dword extra_size;            // 0x20
 	dword bit_rate;              // 0x24: bits per second
 } s_stream_info;
+CHECK_SIZE(s_stream_info, 0x28);
 
 typedef struct s_stream s_stream;
 typedef struct s_decoder s_decoder;
@@ -125,6 +128,7 @@ typedef struct s_codec s_codec;
 typedef struct s_channel s_channel;
 
 typedef struct s_decoder_handle { s_decoder *decoder; } s_decoder_handle;
+CHECK_SIZE(s_decoder_handle, 0x4);
 
 #pragma pack(push, 2)
 typedef struct s_attribute       // 0xe bytes: a name with a value
@@ -135,12 +139,14 @@ typedef struct s_attribute       // 0xe bytes: a name with a value
 	short value_size;            // 0x8: bytes
 	byte *value;                 // 0xa
 } s_attribute;
+CHECK_SIZE(s_attribute, 0xe);
 
 typedef struct s_attribute_list  // 0x6 bytes
 {
 	short count;
 	s_attribute *items;          // 0x2
 } s_attribute_list;
+CHECK_SIZE(s_attribute_list, 0x6);
 
 typedef struct s_texts           // the five texts of the content description, sizes in bytes
 {
@@ -155,6 +161,7 @@ typedef struct s_texts           // the five texts of the content description, s
 	byte *description;           // 0x16
 	byte *rating;                // 0x1a
 } s_texts;
+CHECK_SIZE(s_texts, 0x1e);
 #pragma pack(pop)
 
 typedef struct s_packet_header   // 0x48 bytes, at 0xdc of the stream (asf_read_packet_header)
@@ -186,6 +193,7 @@ typedef struct s_packet_header   // 0x48 bytes, at 0xdc of the stream (asf_read_
 	dword payload_flags_offset;  // 0x11c
 	dword payload_count;         // 0x120
 } s_packet_header;
+CHECK_SIZE(s_packet_header, 0x48);
 
 typedef struct s_payload_header  // 0x24 bytes, at 0x124 of the stream (asf_read_payload_header)
 {
@@ -209,25 +217,26 @@ typedef struct s_payload_header  // 0x24 bytes, at 0x124 of the stream (asf_read
 	word sub_payload_left;       // 0x144
 	word unknown_146;
 } s_payload_header;
+CHECK_SIZE(s_payload_header, 0x24);
 
 // s_payload_header::sub_payload_state
-enum { SUB_PAYLOAD_FIRST = 1, SUB_PAYLOAD_DATA, SUB_PAYLOAD_NEXT, SUB_PAYLOADS_DONE };
+enum e_sub { _sub_payload_first = 1, _sub_payload_data, _sub_payload_next, _sub_payloads_done };
 
 // s_stream::state: what comes next
 enum
 {
-	STREAM_CREATED = 1,
-	STREAM_PACKET = 3,           // the head of the next packet
-	STREAM_PAYLOAD_HEAD,
-	STREAM_PAYLOAD,              // the data of an ordinary payload
-	STREAM_SUPERFRAME,           // the decoder begins a superframe
-	STREAM_BLOCK,                // the decoder decodes a block
-	STREAM_PAYLOAD_DONE,
-	STREAM_COMPRESSED_PAYLOAD
+	_stream_created = 1,
+	_stream_packet = 3,           // the head of the next packet
+	_stream_payload_head,
+	_stream_payload,              // the data of an ordinary payload
+	_stream_superframe,           // the decoder begins a superframe
+	_stream_block,                // the decoder decodes a block
+	_stream_payload_done,
+	_stream_compressed_payload
 };
 
 // s_stream::waits_for: what the decoder could not finish because the data ran out
-enum { WAITS_FOR_NOTHING, WAITS_FOR_BLOCK, WAITS_FOR_SUPERFRAME };
+enum e_waits_for { _waits_for_nothing, _waits_for_block, _waits_for_superframe };
 
 struct s_stream                  // 0x160 bytes
 {
@@ -288,6 +297,7 @@ struct s_stream                  // 0x160 bytes
 	byte has_superframe;         // 0x15e: one has been begun since the parser was made
 	byte unknown_15f;
 };
+CHECK_SIZE(s_stream, 0x160);
 
 // Points `data` to a part of the current packet's file; the result is the number of bytes that are there.
 #define READ_PACKET(at, count) asf_read(stream, stream->packet_reader, (at), (count), &data)
@@ -317,10 +327,10 @@ dword __stdcall asf_read_payload_header(s_stream *stream);
 // ---- the decoder
 
 // s_stream::options, from the WAVE format of the stream. Bits 3 and 4 say how small a block can be.
-#define OPTION_EXPONENTS        1             // the weights come from exponents, else from a filter
-#define OPTION_SUPERFRAME_HEADS 2
-#define OPTION_BLOCK_SIZES      4             // the blocks have several sizes; only with heads
-#define OPTION_WEIGHTS_BY_BLOCK 0x20          // the filter is calculated for the lines of the block, else for a whole frame
+#define k_option_exponents        1             // the weights come from exponents, else from a filter
+#define k_option_superframe_heads 2
+#define k_option_block_sizes      4             // the blocks have several sizes; only with heads
+#define k_option_weights_by_block 0x20          // the filter is calculated for the lines of the block, else for a whole frame
 
 // The decoder's reader (asf_feed_decoder): copies the next piece of data to `copy`, at most 256 bytes, and points `data` to it.
 // `size` 0 = there is none.
@@ -346,6 +356,7 @@ struct s_bit_reader              // 0x138 bytes
 	byte buffer[0x100];          // 0x34
 	long (__stdcall *get_bits)(s_bit_reader *bits, dword count, dword *value);   // 0x134: bits_peek or bits_peek_some
 };
+CHECK_SIZE(s_bit_reader, 0x138);
 
 typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 {
@@ -357,10 +368,12 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	dword field_8c;
 	long has_exponents[16];      // 0x90: 1 = the block has exponents or a filter of its own, 0 = it takes over the last ones
 } s_blocks;
+CHECK_SIZE(s_blocks, 0xd0);
 
 // A window lets a block fade in and out. An oscillator calculates its curve: each new sine is the one before the last plus
 // step * cosine, and the cosine accordingly.
 typedef struct s_oscillator { float sine, cosine, old_sine, old_cosine, step; } s_oscillator;
+CHECK_SIZE(s_oscillator, 0x14);
 
 struct s_channel                 // 0x70 bytes
 {
@@ -390,6 +403,7 @@ struct s_channel                 // 0x70 bytes
 	float *weights_2;            // 0x68: the same as `weights`
 	float divisor;               // 0x6c: the largest weight
 };
+CHECK_SIZE(s_channel, 0x70);
 
 typedef struct s_block_ratio     // the block that the exponents came with, against the block being decoded
 {
@@ -397,27 +411,28 @@ typedef struct s_block_ratio     // the block that the exponents came with, agai
 	long log;                    // 0x4: log2 of it, 6 = equal
 	long bands;                  // 0x8: bands of the older block
 } s_block_ratio;
+CHECK_SIZE(s_block_ratio, 0xc);
 
 // the first parameter of decoder_notice
-enum { NOTICE_MADE, NOTICE_SET_UP, NOTICE_FREED };
+enum e_notice { _notice_made, _notice_set_up, _notice_freed };
 
 // s_codec::status
-#define CODEC_CLEAR       0
-#define CODEC_RUNNING     1
-#define CODEC_FIRST_BLOCK 3      // set up, and the first block has not been finished yet
+#define k_codec_clear       0
+#define k_codec_running     1
+#define k_codec_first_block 3      // set up, and the first block has not been finished yet
 
 // s_codec::tree_index: which code trees. The names mean the bits for each line
-#define TREE_LOW    1            // less than 0.72, from 32,000 samples a second on
-#define TREE_MIDDLE 2            // less than 1.16, from 32,000 samples a second on
-#define TREE_HIGH   3            // all others
+#define k_tree_low    1            // less than 0.72, from 32,000 samples a second on
+#define k_tree_middle 2            // less than 1.16, from 32,000 samples a second on
+#define k_tree_high   3            // all others
 
-#define CRITICAL_BANDS 25
-#define BAND_EDGES   26          // places for each block size in all_band_edges
-#define FILTER_ORDER 10
+#define k_critical_bands 25
+#define k_band_edges   26          // places for each block size in all_band_edges
+#define k_filter_order 10
 
 // Sizes of the two tables of make_root_tables.
-#define MANTISSAS 0x1000
-#define EXPONENTS 0x100
+#define k_mantissas 0x1000
+#define k_exponents 0x100
 
 struct s_codec
 {
@@ -451,7 +466,7 @@ struct s_codec
 	long block_samples;          // 0x60: of the block, at first of a frame
 	dword has_superframe_heads;  // 0x64
 	dword has_block_sizes;       // 0x68: the blocks have several sizes
-	dword has_weights_by_block;  // 0x6c: OPTION_WEIGHTS_BY_BLOCK
+	dword has_weights_by_block;  // 0x6c: k_option_weights_by_block
 	long block_index;            // 0x70: in the frame
 	short value_position;        // 0x74: the next value, or, in channel_read_spectrum, the line of the value just read
 	word unknown_76;
@@ -500,7 +515,7 @@ struct s_codec
 	float *spectra;              // 0x3a4: memory of all channels, here and below
 	long *all_exponents;         // 0x3a8
 	long *band_counts;           // 0x3ac: for each block size
-	long *all_band_edges;        // 0x3b0: BAND_EDGES for each block size
+	long *all_band_edges;        // 0x3b0: k_band_edges for each block size
 	short *overlap_memory;       // 0x3b4
 	long samples_to_drop;        // 0x3b8: that are not to be heard
 	float noise_frequency;       // 0x3bc: Hz, where the noise begins
@@ -528,28 +543,29 @@ struct s_codec
 	const float *rising_window;  // 0x428: the next value of the table
 	const float *falling_window; // 0x42c: the end of the table
 };
+CHECK_SIZE(s_codec, 0x430);
 
 // s_decoder::state: what comes next
-enum { SUPERFRAME_BEGINS, FRAME_BEGINS, BLOCK_BEGINS, BLOCK_DECODES, BLOCK_FINISHES, BLOCK_FINISHED };
+enum { _superframe_begins, _frame_begins, _block_begins, _block_decodes, _block_finishes, _block_finished };
 
 // s_decoder::block_state
-enum { BLOCK_HEADER, BLOCK_VALUES, BLOCK_SPECTRUM };
+enum e_block { _block_header, _block_values, _block_spectrum };
 
 // s_decoder::header_state: the part of a block's head that comes next
-enum
+enum e_header
 {
-	HEADER_SIZES,                // the sizes of blocks, and which channels have values
-	HEADER_GAIN,
-	HEADER_NOISE_BANDS,          // which bands have only noise
-	HEADER_NOISE_GAINS,
-	HEADER_HAS_EXPONENTS,        // s_blocks::has_exponents
-	HEADER_EXPONENTS,            // or filters
-	HEADER_DONE
+	k_header_sizes,                // the sizes of blocks, and which channels have values
+	_header_gain,
+	_header_noise_bands,          // which bands have only noise
+	_header_noise_gains,
+	_header_has_exponents,        // s_blocks::has_exponents
+	_header_exponents,            // or filters
+	_header_done
 };
 
 // s_decoder::pair_state
-#define PAIR_CODE    0
-#define PAIR_IN_FULL 3           // the code said that run and level follow in full
+#define k_pair_code    0
+#define k_pair_in_full 3           // the code said that run and level follow in full
 
 struct s_decoder                 // 0x1a0 bytes. The states are kept because the data can run out at any place
 {
@@ -575,12 +591,13 @@ struct s_decoder                 // 0x1a0 bytes. The states are kept because the
 	long (__stdcall *decode_block)(s_decoder *decoder, dword *size);   // 0x198: block_decode or block_decode_directly
 	long (__stdcall *read_values)(s_decoder *decoder, s_channel *channels, dword *size);   // 0x19c
 };
+CHECK_SIZE(s_decoder, 0x1a0);
 
 // ---- the code trees of values (tree_read_code), by TREE_ and for the second channel if it is a difference. Each code from
-// CODE_PAIRS on stands for a pair: a run in the second table, a level in the third
-#define CODE_IN_FULL 0           // run and level follow in full
-#define CODE_END     1           // only zeros from here on
-#define CODE_PAIRS   2
+// k_code_pairs on stands for a pair: a run in the second table, a level in the third
+#define k_code_in_full 0           // run and level follow in full
+#define k_code_end     1           // only zeros from here on
+#define k_code_pairs   2
 extern const word g_codes_low[], g_runs_low[], g_levels_low[];
 extern const word g_codes_middle[], g_runs_middle[], g_levels_middle[];
 extern const word g_codes_high[], g_runs_high[], g_levels_high[];
@@ -589,7 +606,7 @@ extern const word g_difference_codes_middle[], g_difference_runs_middle[], g_dif
 extern const word g_difference_codes_high[], g_difference_runs_high[], g_difference_levels_high[];
 
 // ---- sines and cosines, for n = 64 to 2048 samples. Index: n / 128. Entry: the angle in units of pi / (4 * n)
-enum { SIN_1, COS_1, SIN_3, COS_3, SIN_4, COS_4, SIN_8, COS_8, SIN_2, COS_2, TWICE_SIN_4, SIN_16, COS_16 };
+enum { _sin_1, _cos_1, _sin_3, _cos_3, _sin_4, _cos_4, _sin_8, _cos_8, _sin_2, _cos_2, _twice_sin_4, _sin_16, _cos_16 };
 extern const float *const g_sines_by_size[];
 
 // ---- decoder.c: first what the parser calls

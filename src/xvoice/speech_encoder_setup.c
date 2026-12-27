@@ -22,7 +22,7 @@ void pitch_analysis_free(s_wmav_pitch_analysis *pitch);
 
 extern const word g_encoder_mode_count;
 
-// Allocates an encoder, all zero. WMAV_BAD_ARGUMENT without a place for the pointer, WMAV_NO_MEMORY; speech_encoder_set_up must
+// Allocates an encoder, all zero. k_wmav_bad_argument without a place for the pointer, k_wmav_no_memory; speech_encoder_set_up must
 // follow.
 // @retail 0x337f15
 HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
@@ -30,16 +30,16 @@ HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
 	s_wmav_encoder *encoder;
 
 	if (out == 0)
-		return WMAV_BAD_ARGUMENT;
+		return k_wmav_bad_argument;
 	encoder = speech_allocate(sizeof(s_wmav_encoder));
 	if (encoder == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	memset(encoder, 0, sizeof(s_wmav_encoder));
 	encoder->ready = 0;
 	encoder->real_fft = fourier_transform_real;
 	encoder->complex_fft = fourier_inverse_real;
 	*out = encoder;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Gives a new encoder its format, buffers and start values. After a failure what is allocated stays with the encoder, and
@@ -55,7 +55,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	int i, count, part;
 
 	if (encoder == 0 || format == 0 || encoder->ready)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	encoder->ready = 1;
 	encoder->raw_input_buffer = 0;
 	encoder->input_buffer = 0;
@@ -86,10 +86,10 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->mode_bits = 0;
 	encoder->time_stamps = 0;
 	if (speech_check_format(format))
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	rate = speech_find_rate(format->samples_per_second, format->channels, format->bytes_per_second);
 	if (rate == 0)
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	encoder_clear_music_functions(&encoder->music);
 	encoder->channels = format->channels;
 	encoder->samples_per_second = format->samples_per_second;
@@ -104,43 +104,43 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->lookahead_packets = format->lookahead_packets;
 	encoder->lookahead_samples = format->lookahead_samples;
 	encoder->mode = format->mode;
-	if (format->flags & WMAV_FLAG_ORDER_16)
+	if (format->flags & k_wmav_flag_order_16)
 		encoder->filter_order = 16;
 	else
 		encoder->filter_order = 10;
 	encoder->prediction_kind = (word)((format->flags >> 13) & 1);
 	encoder->mean_kind = (word)((format->flags >> 14) & 1);
-	if (format->flags & WMAV_FLAG_POST_FILTER)
+	if (format->flags & k_wmav_flag_post_filter)
 	{
 		encoder->post_filter_enabled = 1;
-		if (format->flags & WMAV_FLAG_BY_PART)
+		if (format->flags & k_wmav_flag_by_part)
 			encoder->post_filter_by_part = 1;
 		else
 		{
 			encoder->post_filter_by_part = 0;
-			if (format->flags & WMAV_FLAG_STEP_20)
+			if (format->flags & k_wmav_flag_step_20)
 			{
 				encoder->post_filter_step_samples = 20;
 				encoder->post_filter_steps = 8;
 				encoder->post_filter_step_share = 0.125f;
 			}
-			else if (format->flags & WMAV_FLAG_STEP_40)
+			else if (format->flags & k_wmav_flag_step_40)
 			{
 				encoder->post_filter_step_samples = 40;
 				encoder->post_filter_steps = 4;
 				encoder->post_filter_step_share = 0.25f;
 			}
-			else if (format->flags & WMAV_FLAG_STEP_80)
+			else if (format->flags & k_wmav_flag_step_80)
 			{
 				encoder->post_filter_step_samples = 80;
 				encoder->post_filter_steps = 2;
 				encoder->post_filter_step_share = 0.5f;
 			}
 			else
-				return WMAV_FAIL;
+				return k_wmav_fail;
 		}
 		encoder->post_filter_shape = (word)((format->flags >> 2) & 0xf);
-		encoder->post_filter_tilt = (format->flags & WMAV_FLAG_TILT) == WMAV_FLAG_TILT;
+		encoder->post_filter_tilt = (format->flags & k_wmav_flag_tilt) == k_wmav_flag_tilt;
 		encoder->post_filter_high_pass = (byte)((format->flags >> 7) & 0xf);
 	}
 	else
@@ -154,28 +154,28 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->left_bits_width = rate->left_bits_width;
 	encoder->header_bits = encoder->superframe_count_width + encoder->left_bits_width + encoder->packet_number_width + encoder->joint_lsf_width;
 	encoder->wants_output = 1;
-	encoder->state = ENCODER_NEW;
+	encoder->state = k_encoder_new;
 	encoder->packet_samples = encoder->frame_samples * encoder->packet_superframes * encoder->superframe_frames;
 	encoder->history = 0x400;
 	encoder->input_size = encoder->packet_samples + encoder->lookahead_samples + encoder->history;
 	encoder->input_end = encoder->input_size;
 	encoder->raw_input_buffer = speech_allocate(encoder->input_size * sizeof(short));
 	if (encoder->raw_input_buffer == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (i = 0; i < encoder->history; i++)
 		encoder->raw_input_buffer[i] = 0;
 	encoder->raw_input = encoder->raw_input_buffer + encoder->history;
 	encoder->input_count = 0;
 	encoder->input_buffer = speech_allocate(encoder->input_size * sizeof(short));
 	if (encoder->input_buffer == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (i = 0; i < encoder->history; i++)
 		encoder->input_buffer[i] = 0;
 	encoder->input = encoder->input_buffer + encoder->history;
 	encoder->filtered_size = encoder->input_size;
 	encoder->filtered_buffer = speech_allocate(encoder->filtered_size * sizeof(float));
 	if (encoder->filtered_buffer == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	for (i = 0; i < encoder->history; i++)
 		encoder->filtered_buffer[i] = 0.0f;
 	memset(encoder->high_pass_state, 0, sizeof(encoder->high_pass_state));
@@ -185,19 +185,19 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->window_size = rate->analysis->window_size;
 	encoder->filters = speech_allocate(encoder->superframe_frames * sizeof(float *));
 	if (encoder->filters == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->quantized_filters = speech_allocate(encoder->superframe_frames * sizeof(float *));
 	if (encoder->quantized_filters == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->reflections = speech_allocate(encoder->superframe_frames * sizeof(float *));
 	if (encoder->reflections == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->quantized_lsfs = speech_allocate(encoder->superframe_frames * sizeof(float *));
 	if (encoder->quantized_lsfs == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->lsfs = speech_allocate(encoder->superframe_frames * sizeof(float *));
 	if (encoder->lsfs == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	for (i = 0; i < encoder->superframe_frames; i++)
 	{
 		encoder->filters[i] = 0;
@@ -210,19 +210,19 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	{
 		encoder->filters[i] = speech_allocate(encoder->filter_order * sizeof(float));
 		if (encoder->filters[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 		encoder->quantized_filters[i] = speech_allocate(encoder->filter_order * sizeof(float));
 		if (encoder->quantized_filters[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 		encoder->reflections[i] = speech_allocate(encoder->filter_order * sizeof(float));
 		if (encoder->reflections[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 		encoder->quantized_lsfs[i] = speech_allocate(encoder->filter_order * sizeof(float));
 		if (encoder->quantized_lsfs[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 		encoder->lsfs[i] = speech_allocate(encoder->filter_order * sizeof(float));
 		if (encoder->lsfs[i] == 0)
-			return WMAV_NO_MEMORY;
+			return k_wmav_no_memory;
 	}
 	for (i = 0; i < (int)encoder->window_size; i++)
 		encoder->window[i] = 0.54f - 0.46f * (float)cos(2 * i * 3.141592741f / encoder->window_size);
@@ -248,61 +248,61 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	for (i = 1; i < 5; i++)
 		encoder->average_pitches[i] = encoder->average_pitches[0];
 	encoder->last_frame_pitch = encoder->average_pitches[0];
-	encoder->last_frame_type = CLASS_SILENCE;
+	encoder->last_frame_type = k_class_silence;
 	encoder->frame_pitches = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->frame_pitches == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->frame_types = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->frame_types == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->frame_correlations = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->frame_correlations == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->part_samples = encoder->frame_samples / encoder->frame_parts;
 	encoder->field_4784 = speech_allocate(encoder->part_samples * sizeof(int));
 	if (encoder->field_4784 == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->mode_bits = speech_allocate(g_encoder_mode_count * 8);
 	if (encoder->mode_bits == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	tree = speech_find_mode_tree(encoder->samples_per_second, encoder->bytes_per_second, encoder->mode);
 	if (tree == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (encoder_make_mode_codes(encoder->mode_bits, tree->modes, encoder->samples_per_second))
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	encoder->buffer_size = (encoder->lookahead_packets + encoder->buffer_packets + 1) * encoder->frame_samples * encoder->packet_superframes * encoder->superframe_frames
 		* encoder->bytes_per_second / encoder->samples_per_second;
 	encoder->buffer_bits = 0;
 	encoder->packet_number = 0;
 	encoder->buffer = speech_allocate(encoder->buffer_size);
 	if (encoder->buffer == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->frame_bit_limits = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->frame_bit_limits == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->frame_bits = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->frame_bits == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->most_frame_bits = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->most_frame_bits == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->field_4704 = speech_allocate(encoder->superframe_frames * sizeof(int));
 	if (encoder->field_4704 == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->left_bits = 0;
 	encoder->left_samples = 0;
 	encoder->left_size = (1 << encoder->left_bits_width) / 8 + 1;
 	encoder->left_buffer = speech_allocate(encoder->left_size);
 	if (encoder->left_buffer == 0)
-		return WMAV_NO_MEMORY;
-	for (i = 0; i < WMAV_MOST_SUPERFRAMES; i++)
+		return k_wmav_no_memory;
+	for (i = 0; i < k_wmav_most_superframes; i++)
 		encoder->superframe_bits[i] = -1;
 	encoder->superframe_count = 0;
 	encoder->packets = 0;
 	search_memory_init(encoder->memory, encoder->order);
 	encoder->searches = speech_allocate(format->samples_per_second == 8000 ? 0xfea0 : 0x3fa8);
 	if (encoder->searches == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->enough_signal_to_noise = 0.0f;
 	if (encoder->samples_per_second == 8000)
 	{
@@ -311,7 +311,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		else if (encoder->bytes_per_second == 625)
 			encoder->enough_signal_to_noise = 13.0f;
 	}
-	if (encoder->mode != WMAV_SPEECH_ONLY)
+	if (encoder->mode != k_wmav_speech_only)
 	{
 		int delay, value;
 
@@ -319,7 +319,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		{
 			encoder->music_encoder = encoder->music.create();
 			if (encoder->music_encoder == 0)
-				return WMAV_NO_MEMORY;
+				return k_wmav_no_memory;
 		}
 		if (encoder->music.init)
 		{
@@ -331,7 +331,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 				if (encoder->music_encoder)
 				{
 					if (encoder->music.free == 0)
-						return WMAV_FAIL;
+						return k_wmav_fail;
 					encoder->music.free(encoder->music_encoder);
 					encoder->music_encoder = 0;
 				}
@@ -349,7 +349,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		{
 			encoder->field_9230 = speech_allocate(encoder->field_71a4 * sizeof(int));
 			if (encoder->field_9230 == 0)
-				return WMAV_NO_MEMORY;
+				return k_wmav_no_memory;
 		}
 		count = encoder->music_buffer_size;
 		encoder->most_music_buffer_bytes = MAX((int)(encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes * encoder->bytes_per_second
@@ -368,9 +368,9 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->output_size = encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes + MAX(encoder->order + encoder->history_samples, music_delay) + 0x600;
 	encoder->output_buffer = speech_allocate(encoder->output_size * sizeof(float));
 	if (encoder->output_buffer == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->output = encoder->output_buffer + MAX(encoder->order + encoder->history_samples, music_delay);
-	encoder->first_type = SUPERFRAME_SPEECH;
+	encoder->first_type = k_superframe_speech;
 	encoder->speech_started = 1;
 	switch (encoder->samples_per_second)
 	{
@@ -387,11 +387,11 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		count = rate->most_lookahead_packets * 15 + 19;
 		break;
 	default:
-		return WMAV_BAD_FORMAT;
+		return k_wmav_bad_format;
 	}
 	encoder->field_4638 = speech_allocate(count * sizeof(int));
 	if (encoder->field_4638 == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->input_position = 0;
 	encoder->output_position = 0;
 	count = encoder->lookahead_samples / (encoder->superframe_frames * encoder->frame_samples) + encoder->packet_superframes;
@@ -399,7 +399,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		count = count * 3 / 2;
 	encoder->superframes = speech_allocate((count + 2) * sizeof(s_wmav_superframe));
 	if (encoder->superframes == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->superframes++;
 	encoder->superframes[-1].is_transition = 0;
 	encoder->superframes[-1].music_offset = -1;
@@ -416,28 +416,28 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	}
 	encoder->rate_control = speech_allocate(0x13c);
 	if (encoder->rate_control == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	if (rate_control_init(encoder))
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (pitch_analysis_init(&encoder->pitch_analysis, encoder->samples_per_second, encoder->frame_samples, encoder->frame_parts, encoder->mode,
 		rate->layout->pitch_window, rate->layout->pitch_decimation, (word)encoder->max_lag))
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	encoder->part_analyses = speech_allocate(encoder->part_analysis_count * sizeof(s_wmav_part));
 	if (encoder->part_analyses == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	memset(encoder->part_analyses, 0, sizeof(encoder->part_analyses));     // as in the original: only the size of the pointer
 	for (part = 0; part < encoder->part_analysis_count; part++)
 		part_analysis_init(&encoder->part_analyses[part], &encoder->pitch_analysis, encoder->samples_per_second, (word)encoder->min_lag, rate->layout->pitch_decimation);
 	encoder->time_stamp_capacity = (word)(encoder->lookahead_samples / (encoder->superframe_frames * encoder->frame_samples) + encoder->packet_superframes);
 	encoder->time_stamps = speech_allocate((encoder->time_stamp_capacity + 1) * sizeof(s_wmav_time_stamp));
 	if (encoder->time_stamps == 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	memset(encoder->time_stamps, 0, (encoder->time_stamp_capacity + 1) * sizeof(s_wmav_time_stamp));
 	encoder->time_stamps++;
 	encoder->time_stamps[-1].sample = -(encoder->superframe_frames * encoder->frame_samples);
 	encoder->time_stamps[-1].time = encoder->time_stamps[-1].sample * 10000000 / encoder->samples_per_second;
 	encoder->time_stamp_count = 0;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Frees an encoder and all of its buffers.
@@ -482,7 +482,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->left_buffer);
 	FREE(encoder->output_buffer);
 	FREE(encoder->field_4638);
-	if (encoder->mode != WMAV_SPEECH_ONLY)
+	if (encoder->mode != k_wmav_speech_only)
 	{
 		int count = encoder->part_analysis_count + 1;
 
@@ -508,7 +508,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->mode_bits);
 	encoder->superframes--;
 	FREE(encoder->superframes);
-	if (encoder->mode != WMAV_SPEECH_ONLY)
+	if (encoder->mode != k_wmav_speech_only)
 	{
 		if (encoder->music_encoder && encoder->music.free)
 		{

@@ -7,12 +7,12 @@
 extern s_service_name g_online_query_service;
 
 // tags of the memory blocks
-#define TAG_QUERY_BODY  0x56
-#define TAG_QUERY_REPLY 0x57
-#define TAG_QUERY_TASK  0x8055
+#define k_tag_query_body  0x56
+#define k_tag_query_reply 0x57
+#define k_tag_query_task  0x8055
 
-#define LEAST_REPLY_SIZE 0x200           // bytes
-#define HTTP_HEAD_ROOM 300               // bytes, for the head of the answer
+#define k_least_reply_size 0x200           // bytes
+#define k_http_head_room 300               // bytes, for the head of the answer
 
 // Frees the body and the answer of a search.
 // @retail 0x3afd7c
@@ -20,35 +20,35 @@ void c_client::query_free(s_service_task *task)
 {
 	if (task->body != 0)
 	{
-		memory_free(task->body, TAG_QUERY_BODY);
+		memory_free(task->body, k_tag_query_body);
 		task->body = 0;
 	}
 	if (task->reply != 0)
 	{
-		memory_free(task->reply, TAG_QUERY_REPLY);
+		memory_free(task->reply, k_tag_query_reply);
 		task->reply = 0;
 	}
 }
 
 // The size of the results in the title's memory, in bytes, for a number of rows with these columns; the size of a text column is in
-// characters. Without a client the result is the number ONLINE_NOT_STARTED.
+// characters. Without a client the result is the number k_online_not_started.
 // @retail 0x3afdbb
 dword c_client::query_results_size(dword rows, dword count, const s_query_column *columns)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	dword size = 0;
 	for (dword i = 0; i < count; i++)
 	{
-		switch (columns[i].id & QUERY_TYPE)
+		switch (columns[i].id & k_query_type)
 		{
-		case QUERY_NUMBER:
+		case k_query_number:
 			size += 8;
 			break;
-		case QUERY_TEXT:
+		case k_query_text:
 			size += columns[i].size * 2;
 			break;
-		case QUERY_BYTES:
+		case k_query_bytes:
 			size += columns[i].size + 2;
 			break;
 		}
@@ -56,7 +56,7 @@ dword c_client::query_results_size(dword rows, dword count, const s_query_column
 	return size * rows;
 }
 
-// Writes the values to search for into the message: number, length, bytes; texts as UTF-8 without a zero. A value QUERY_NULL is left out, so
+// Writes the values to search for into the message: number, length, bytes; texts as UTF-8 without a zero. A value k_query_null is left out, so
 // *written may be less than count. Returns the size in bytes.
 // @retail 0x3afe14
 dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attribute *attributes, dword *written)
@@ -66,9 +66,9 @@ dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attr
 	for (dword i = 0; i < count; i++)
 	{
 		dword id = attributes[i].id;
-		switch (id & QUERY_TYPE)
+		switch (id & k_query_type)
 		{
-		case QUERY_NUMBER:
+		case k_query_number:
 			*(dword *)out = id;
 			out += 4;
 			*(dword *)out = 8;
@@ -76,7 +76,7 @@ dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attr
 			*(qword *)out = attributes[i].value;
 			out += 8;
 			break;
-		case QUERY_TEXT:
+		case k_query_text:
 		{
 			dword size = WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
 			*(dword *)out = attributes[i].id;
@@ -87,7 +87,7 @@ dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attr
 			out += size;
 			break;
 		}
-		case QUERY_BYTES:
+		case k_query_bytes:
 			*(dword *)out = id;
 			out += 4;
 			*(dword *)out = attributes[i].size;
@@ -98,7 +98,7 @@ dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attr
 				out += attributes[i].size;
 			}
 			break;
-		case QUERY_NULL:
+		case k_query_null:
 			(*written)--;
 			break;
 		}
@@ -106,7 +106,7 @@ dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attr
 	return out - start;
 }
 
-// The most bytes that these values take in the message: for a value QUERY_NULL 8 are counted that are not written.
+// The most bytes that these values take in the message: for a value k_query_null 8 are counted that are not written.
 // @retail 0x3aff20
 dword c_client::query_attributes_size(dword count, const s_query_attribute *attributes)
 {
@@ -114,15 +114,15 @@ dword c_client::query_attributes_size(dword count, const s_query_attribute *attr
 	for (dword i = 0; i < count; i++)
 	{
 		size += 8;
-		switch (attributes[i].id & QUERY_TYPE)
+		switch (attributes[i].id & k_query_type)
 		{
-		case QUERY_NUMBER:
+		case k_query_number:
 			size += 8;
 			break;
-		case QUERY_TEXT:
+		case k_query_text:
 			size += WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
 			break;
-		case QUERY_BYTES:
+		case k_query_bytes:
 			size += attributes[i].size;
 			break;
 		}
@@ -138,16 +138,16 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 {
 	HRESULT result = 0;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
-	s_search_task *task = (s_search_task *)memory_allocate_cleared(sizeof(s_search_task), TAG_QUERY_TASK);
+		return k_online_not_started;
+	s_search_task *task = (s_search_task *)memory_allocate_cleared(sizeof(s_search_task), k_tag_query_task);
 	if (task == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
-		task->tag = TAG_QUERY_TASK;
+		task->tag = k_tag_query_task;
 		dword columns_size = column_count * sizeof(s_query_column);
 		task->body_size = query_attributes_size(count, attributes) + columns_size + sizeof(s_search_body) - sizeof(s_query_column);
-		s_search_body *body = (s_search_body *)memory_allocate_cleared(task->body_size, TAG_QUERY_BODY);
+		s_search_body *body = (s_search_body *)memory_allocate_cleared(task->body_size, k_tag_query_body);
 		body->title_id = title_id;
 		body->field_4 = field_4;
 		body->field_8 = field_8;
@@ -157,8 +157,8 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 		memcpy(body->columns, columns, columns_size);
 		query_pack_attributes((byte *)&body->columns[column_count], count, attributes, &body->attribute_count);
 		task->reply_size = query_results_size(rows, column_count, columns) + rows * column_count * 2 * sizeof(dword) + 12;
-		task->reply_size = (task->reply_size > LEAST_REPLY_SIZE ? task->reply_size : LEAST_REPLY_SIZE) + HTTP_HEAD_ROOM;
-		s_search_reply *reply = (s_search_reply *)memory_allocate_cleared(task->reply_size, TAG_QUERY_REPLY);
+		task->reply_size = (task->reply_size > k_least_reply_size ? task->reply_size : k_least_reply_size) + k_http_head_room;
+		s_search_reply *reply = (s_search_reply *)memory_allocate_cleared(task->reply_size, k_tag_query_reply);
 		service_task_init(task, &g_online_query_service, event);
 		task->reply = reply;
 		task->body = body;
@@ -171,18 +171,18 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 // Unpacks the rows of the answer into the buffer of the title, column behind column: a number takes 8 bytes, a text its column with zeros
 // behind it (none if it fills the column), bytes their column with a word for the length in front. *total is what the server has found,
 // *rows what is in the answer. *size is the size of the buffer in bytes and becomes the size for as many rows as were asked for;
-// E_BUFFER_TOO_SMALL if that is more. If the search failed, its error, and *rows is 0. The lengths in the answer are not checked.
+// k_e_buffer_too_small if that is more. If the search failed, its error, and *rows is 0. The lengths in the answer are not checked.
 // @retail 0x3b00d5
 HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_search_body *body = (s_search_body *)task->body;
 	dword needed = query_results_size(body->rows, body->column_count, body->columns);
 	if (*size < needed)
 	{
 		*size = needed;
-		return E_BUFFER_TOO_SMALL;
+		return k_e_buffer_too_small;
 	}
 	*size = needed;
 	memset(out, 0, needed);
@@ -202,19 +202,19 @@ HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *ro
 				data += sizeof(dword);            // not looked at; presumably the number of the column
 				dword length = *(dword *)data;
 				data += sizeof(dword);
-				switch (body->columns[j].id & QUERY_TYPE)
+				switch (body->columns[j].id & k_query_type)
 				{
-				case QUERY_NUMBER:
+				case k_query_number:
 					*(qword *)to = *(qword *)data;
 					data += 8;
 					to += 8;
 					break;
-				case QUERY_TEXT:
+				case k_query_text:
 					MultiByteToWideChar(CP_UTF8, 0, (const char *)data, length, (wchar *)to, body->columns[j].size);
 					data += length;
 					to += body->columns[j].size * 2;
 					break;
-				case QUERY_BYTES:
+				case k_query_bytes:
 					*(word *)to = (word)length;
 					to += 2;
 					memcpy(to, data, length < body->columns[j].size ? length : body->columns[j].size);

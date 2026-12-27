@@ -37,8 +37,8 @@ void search_memory_init(s_wmav_memory *memory, short order)
 	float_clear(memory->post_filter, 0x307);
 	memory->shift = 0.0f;
 	memory->seed = 0;
-	memory->next_epoch = (word)NO_EPOCH;
-	memory->last_type = CLASS_UNVOICED;
+	memory->next_epoch = (word)k_no_epoch;
+	memory->last_type = k_class_unvoiced;
 	memory->last_pitch = 40.0f;
 	memory->shift_direction = 0;
 	memory->shift_start = 0;
@@ -51,15 +51,15 @@ void search_memory_init(s_wmav_memory *memory, short order)
 	memory->post_filter_mode = 0;
 }
 
-// Copies a search with its old excitation. WMAV_FAIL without one of the two.
+// Copies a search with its old excitation. k_wmav_fail without one of the two.
 // @retail 0x340efa
 HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 {
 	if (from == 0 || to == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (to != from)
 		memcpy(to, from, from->history_samples * sizeof(float) + 0x4bc);
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // After a frame: what the next one needs from it goes to its own search.
@@ -92,9 +92,9 @@ void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 	float_copy(from->weighting_histories, to->weighting_histories, 48);
 	to->next_epoch = from->next_epoch;
 	to->last_type = from->type;
-	if (from->pitch_coding == PITCH_NONE)
+	if (from->pitch_coding == k_pitch_none)
 		to->last_pitch = 0.0f;
-	else if (from->pitch_coding == PITCH_PART)
+	else if (from->pitch_coding == k_pitch_part)
 		to->last_pitch = from->last_and_part_pitches[from->parts];
 	else
 		to->last_pitch = from->pitch;
@@ -178,16 +178,16 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 }
 
 // Prepares the search for the next mode of the list: a copy of the frame's search, with the mode's values and without bits.
-// WMAV_FAIL without a search.
+// k_wmav_fail without a search.
 // @retail 0x3418ec
 HRESULT search_begin_mode(const s_wmav_mode_choice *choice, const s_wmav_search *from, s_wmav_search **searches, short index)
 {
 	if (search_copy(from, searches[index]))
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	searches[index]->packet_read = 0;
 	searches[index]->packet_written = 0;
 	search_load_mode(searches[index], (short)choice->modes[index]);
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Copies the values of a mode from the table to the search.
@@ -227,7 +227,7 @@ void search_interpolate_pitch(s_wmav_search *search)
 	float share;
 	word i;
 
-	if (search->last_type == CLASS_UNVOICED || search->last_type == CLASS_SILENCE || difference / ((last + search->pitch) * 0.5f) > 0.1f)
+	if (search->last_type == k_class_unvoiced || search->last_type == k_class_silence || difference / ((last + search->pitch) * 0.5f) > 0.1f)
 		last = search->pitch;
 	for (i = 0; i < parts; i++)
 	{
@@ -244,9 +244,9 @@ void search_interpolate_pitch(s_wmav_search *search)
 void search_note_last_pitch(s_wmav_search *to, const s_wmav_search *from)
 {
 	to->last_type = from->type;
-	if (from->pitch_coding == PITCH_NONE)
+	if (from->pitch_coding == k_pitch_none)
 		to->last_pitch = 0.0f;
-	else if (from->pitch_coding == PITCH_PART)
+	else if (from->pitch_coding == k_pitch_part)
 		to->last_pitch = from->last_and_part_pitches[from->parts];
 	else
 		to->last_pitch = from->pitch;

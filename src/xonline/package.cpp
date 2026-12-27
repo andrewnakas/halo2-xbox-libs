@@ -10,8 +10,8 @@
 //   blocks   8 front of the cabinet into the cache file, 15 its list of files, 9 signature (plain ones); then for each file 10, 11, 14, 12
 //            and for each folder of the cabinet 13
 //   end      16, 18, 17
-// A step returns 0 if it wants to be called again, ONLINE_DONE if the download has to go on (with more bytes, or with the request), or an
-// error, which ends the installation. There are two kinds: encrypted packages with a list of servers, and plain ones (PACKAGE_PLAIN)
+// A step returns 0 if it wants to be called again, k_online_done if the download has to go on (with more bytes, or with the request), or an
+// error, which ends the installation. There are two kinds: encrypted packages with a list of servers, and plain ones (k_package_plain)
 // from the storage server.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -23,25 +23,25 @@ extern "C"
 	int __stdcall XInstallContentSignaturesWithFileName(dword, dword, const char *path, dword flags);
 }
 
-#define HTTP_PARTIAL 206
-#define HTTP_RANGE_NOT_SATISFIABLE 416
-#define CABINET_SIGNATURE 'FCSM'         // "MSCF" in memory
-#define CABINET_VERSION 0x103
-#define CABINET_FLAGS 7                  // the bits of s_cabinet.flags that are looked at
-#define CABINET_HAS_EXTRA 4              // with reserved parts, and not one of several cabinets
-#define HEAD_EXTRA 0x158                 // the reserved part of the head: up to the list of folders
-#define BLOCK_HEAD_SIZE 8                // s_package.checksum, packed_size, unpacked_size
-#define KEY_LENGTH_MOST 0x4000           // of a public key, as XcPKGetKeyLen gives it
+#define k_http_partial 206
+#define k_http_range_not_satisfiable 416
+#define k_cabinet_signature 'FCSM'         // "MSCF" in memory
+#define k_cabinet_version 0x103
+#define k_cabinet_flags 7                  // the bits of s_cabinet.flags that are looked at
+#define k_cabinet_has_extra 4              // with reserved parts, and not one of several cabinets
+#define k_head_extra 0x158                 // the reserved part of the head: up to the list of folders
+#define k_block_head_size 8                // s_package.checksum, packed_size, unpacked_size
+#define k_key_length_most 0x4000           // of a public key, as XcPKGetKeyLen gives it
 
 // s_cabinet_folder.method
 #define PACKING(method) ((method) & 15)
-#define PACKING_NONE 0
-#define PACKING_LZX 3
+#define k_packing_none 0
+#define k_packing_lzx 3
 #define WINDOW_BITS(method) (((method) >> 8) & 0x1f)
 
 // flags of XInstallContentSignatures..., which sign the head of a signature file with the key of this console
-#define SIGNATURES_UNSIGNED 1            // it comes from the server and is not signed so yet
-#define SIGNATURES_COMPLETE 2            // all files of the folder are there
+#define k_signatures_unsigned 1            // it comes from the server and is not signed so yet
+#define k_signatures_complete 2            // all files of the folder are there
 
 bool __stdcall function_36d20c(const byte *signature, const void *key, const byte *digest);   // XcVerifyPKCS1Signature
 dword __stdcall function_36d212(const void *key);                                  // XcPKGetKeyLen
@@ -60,18 +60,18 @@ inline long decrement(long *value)
 
 __forceinline bool is_signed(const byte *signature, const void *key, const byte *digest)
 {
-	return (function_36d212(key) & 0x7fffffff) <= KEY_LENGTH_MOST && function_36d20c(signature, key, digest);
+	return (function_36d212(key) & 0x7fffffff) <= k_key_length_most && function_36d20c(signature, key, digest);
 }
 
 // Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts. Returns 0 or
-// E_INVALID_DATA, as do the next checks.
+// k_e_invalid_data, as do the next checks.
 // @retail 0x3b1165
 HRESULT c_client::package_check_head(const s_cabinet *head)
 {
-	bool bad = head->signature != CABINET_SIGNATURE || head->version != CABINET_VERSION || (head->flags & CABINET_FLAGS) != CABINET_HAS_EXTRA
-		|| head->number != 0 || head->head_extra != HEAD_EXTRA || head->folder_extra != sizeof(s_digest);
+	bool bad = head->signature != k_cabinet_signature || head->version != k_cabinet_version || (head->flags & k_cabinet_flags) != k_cabinet_has_extra
+		|| head->number != 0 || head->head_extra != k_head_extra || head->folder_extra != sizeof(s_digest);
 	if (bad)
-		return E_INVALID_DATA;
+		return k_e_invalid_data;
 	return 0;
 }
 
@@ -83,18 +83,18 @@ HRESULT c_client::package_check_signature(const s_package *package, const byte *
 	byte context[0x74];
 	byte digest[20];
 	const void *key = package->public_key;
-	dword size = SIGNED_HEAD_SIZE;
+	dword size = k_signed_head_size;
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, &size, sizeof(size));
 	XcSHAUpdate_2d6f8a(context, head, size);
 	XcSHAFinal_2d6f84(context, digest);
 	if (!is_signed(signature, key, digest))
-		return E_INVALID_DATA;
+		return k_e_invalid_data;
 	return 0;
 }
 
 // The answer to the question for servers has arrived: takes the keys and the servers from it. An error of the request or of the server,
-// E_NOT_FOUND if the server does not know the package, or the result of package_read_server_list.
+// k_e_not_found if the server does not know the package, or the result of package_read_server_list.
 // @retail 0x3b1229
 HRESULT c_client::package_take_servers(s_install *task)
 {
@@ -106,14 +106,14 @@ HRESULT c_client::package_take_servers(s_install *task)
 	HRESULT result = web_request_get_results(request, &data, &size, 0, &total, &status, 0);
 	if (SUCCEEDED(result))
 	{
-		if (status != HTTP_OK)
+		if (status != k_http_ok)
 		{
 			result = request->server_result;
 			if (SUCCEEDED(result))
-				result = E_SERVICE_ERROR;
+				result = k_e_service_error;
 		}
 		else if (request->server_result == 1)
-			result = E_NOT_FOUND;
+			result = k_e_not_found;
 		else
 			result = package_read_server_list(task, data, size);
 	}
@@ -125,11 +125,11 @@ HRESULT c_client::package_take_servers(s_install *task)
 HRESULT c_client::package_take_signed_head(s_install *task, const byte *data)
 {
 	s_package *package = &task->package;
-	HRESULT result = package_check_signature(package, data, data + SIGNATURE_OFFSET);
+	HRESULT result = package_check_signature(package, data, data + k_signature_offset);
 	if (FAILED(result))
 		goto done;
 	memcpy(&package->head, data, sizeof(package->head));
-	result = content_hash_start(package->key, sizeof(package->key), sizeof(package->head), 0, (const s_digest *)(data + HEAD_DIGEST_OFFSET), &package->hash);
+	result = content_hash_start(package->key, sizeof(package->key), sizeof(package->head), 0, (const s_digest *)(data + k_head_digest_offset), &package->hash);
 	if (FAILED(result))
 		goto done;
 	result = content_hash_add(&package->hash, (byte *)&package->head, sizeof(package->head));
@@ -153,7 +153,7 @@ HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 {
 	HRESULT result;
 	dword size = task->package.head.folder_count * sizeof(s_cabinet_folder);
-	if (task->package.head.folder_count > MOST_FOLDERS)
+	if (task->package.head.folder_count > k_most_folders)
 		goto bad;
 	memcpy(task->package.folders, data, size);
 	result = content_hash_start(task->package.key, sizeof(task->package.key), size, task->package.plain, &task->package.head.folders_digest, &task->package.hash);
@@ -168,21 +168,21 @@ HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 	task->package.size = task->package.folders[0].offset;
 	if (task->package.size < task->package.head.files_offset)
 bad:
-		result = E_INVALID_DATA;
+		result = k_e_invalid_data;
 	else
 		result = 0;
 done:
 	return result;
 }
 
-// Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker. E_INVALID_DATA if there is no such folder.
+// Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker. k_e_invalid_data if there is no such folder.
 // @retail 0x3b13de
 HRESULT c_client::package_begin_folder(s_package *package, dword index)
 {
 	s_cabinet_folder *folder = &package->folders[index];
 	if (index >= package->head.folder_count)
-		return E_INVALID_DATA;
-	memset(&package->checksum, 0, BLOCK_HEAD_SIZE);
+		return k_e_invalid_data;
+	memset(&package->checksum, 0, k_block_head_size);
 	package->output_size = 0;
 	package->block = 0;
 	dword size = (index == package->head.folder_count - 1 ? package->head.size : folder[1].offset) - folder->offset;
@@ -202,16 +202,16 @@ void c_client::package_start_over(s_package *package)
 	package->size = 0;
 	package->position = 0;
 	package->entry = 0;
-	if (package->files.file != 0 && package->files.file != INVALID_HANDLE)
+	if (package->files.file != 0 && package->files.file != k_invalid_handle)
 	{
 		package->file.file = package->files.file;
-		package->files.file = INVALID_HANDLE;
+		package->files.file = k_invalid_handle;
 	}
-	package->flags &= ~PACKAGE_RESUMED;
-	package->state = PACKAGE_STATE_START;
+	package->flags &= ~k_package_resumed;
+	package->state = k_package_state_start;
 }
 
-// Callback when the request has failed: writes a request for the next server of the list and returns REQUEST_AGAIN, or returns the error if
+// Callback when the request has failed: writes a request for the next server of the list and returns k_request_again, or returns the error if
 // there is none. A resumed package asks for the rest only, if the server's file is not newer than the cache file.
 // @retail 0x3b14d3
 HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
@@ -221,7 +221,7 @@ HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
 	qword *range_time;
 	qword range_start;
 	dword i;
-	if (task->package.flags & PACKAGE_RESUMED)
+	if (task->package.flags & k_package_resumed)
 	{
 		if (!GetFileTime(task->package.files.file, 0, 0, &time))
 		{
@@ -259,7 +259,7 @@ HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
 				task->server_result = 0;
 				if (FAILED(web_request_print_get(task->address.service, task->package.url, task->address.address, (char *)task->data.data, request_size, 0, 0, (const s_time *)range_time, range_start, 0)))
 					goto done;
-				return REQUEST_AGAIN;
+				return k_request_again;
 			}
 		}
 	}
@@ -273,7 +273,7 @@ done:
 //   206  the rest comes, as asked for
 //   416  there is no rest: all was there already
 //   else the next server is tried
-// Returns 0, REQUEST_AGAIN or E_BAD_NET_REPLY.
+// Returns 0, k_request_again or k_e_bad_net_reply.
 // @retail 0x3b1657
 HRESULT c_client::package_answered(s_install *task)
 {
@@ -281,25 +281,25 @@ HRESULT c_client::package_answered(s_install *task)
 	s_package *package = &task->package;
 	switch (task->status)
 	{
-	case HTTP_OK:
-		if ((package->flags & PACKAGE_PLAIN) && task->server_result == STORAGE_NOT_CHANGED)
+	case k_http_ok:
+		if ((package->flags & k_package_plain) && task->server_result == k_storage_not_changed)
 		{
-			task->package.flags |= PACKAGE_DONE;
-			if (package->file.file != INVALID_HANDLE && package->file.file != 0)
+			task->package.flags |= k_package_done;
+			if (package->file.file != k_invalid_handle && package->file.file != 0)
 				CloseHandle(package->file.file);
 			task->done = task->reply_used;
 			task->total = task->reply_size;
-			package->state = PACKAGE_STATE_DELETE_CACHE;
+			package->state = k_package_state_delete_cache;
 			task->server_result = 0;
 		}
 		else
 		{
-			package->state = PACKAGE_STATE_RECEIVE_HEAD;
-			if (package->flags & PACKAGE_RESUMED)
+			package->state = k_package_state_receive_head;
+			if (package->flags & k_package_resumed)
 				package_start_over(package);
 		}
 		break;
-	case HTTP_PARTIAL:
+	case k_http_partial:
 	{
 		qword total = task->package.total;
 		if (total > task->total)
@@ -309,12 +309,12 @@ HRESULT c_client::package_answered(s_install *task)
 		}
 		break;
 	}
-	case HTTP_RANGE_NOT_SATISFIABLE:
-		package->flags |= PACKAGE_DONE;
-		package->state = PACKAGE_STATE_FINISH;
+	case k_http_range_not_satisfiable:
+		package->flags |= k_package_done;
+		package->state = k_package_state_finish;
 		break;
 	default:
-		result = package_try_next_server(E_BAD_NET_REPLY, task);
+		result = package_try_next_server(k_e_bad_net_reply, task);
 		break;
 	}
 	return result;
@@ -347,7 +347,7 @@ HRESULT c_client::package_wait_signature(s_install *task)
 		result = package_get_signature_results(&task->request, &results, &count);
 		if (SUCCEEDED(result) && count == 1 && SUCCEEDED(results[0]))
 		{
-			task->package.state = PACKAGE_STATE_UNPACK;
+			task->package.state = k_package_state_unpack;
 			result = 0;
 		}
 	}
@@ -356,7 +356,7 @@ HRESULT c_client::package_wait_signature(s_install *task)
 
 // State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet; state 12 writes it. At
 // the end of a folder its hash is checked. The first folder has the file with the content signatures: behind it they are installed, so
-// that the system can check the other files. ONLINE_DONE if a block is not complete in the buffer, and at the end of the package.
+// that the system can check the other files. k_online_done if a block is not complete in the buffer, and at the end of the package.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
@@ -384,27 +384,27 @@ HRESULT c_client::package_unpack(s_install *task)
 			result = cabinet_files_end(&package->files);
 			if (FAILED(result))
 				goto done;
-			package->flags |= PACKAGE_DONE;
-			if (package->file.file != INVALID_HANDLE)
+			package->flags |= k_package_done;
+			if (package->file.file != k_invalid_handle)
 			{
 				CloseHandle(package->file.file);
-				package->file.file = INVALID_HANDLE;
+				package->file.file = k_invalid_handle;
 			}
-			package->state = PACKAGE_STATE_FINISH;
-			result = ONLINE_DONE;
+			package->state = k_package_state_finish;
+			result = k_online_done;
 			goto done;
 		}
 		dword entry_size = package->entry->size;
-		if (package->entry->attributes & FILE_CONTINUED)
+		if (package->entry->attributes & k_file_continued)
 		{
 			package->size += entry_size;
-			package->flags |= PACKAGE_CONTINUED;
+			package->flags |= k_package_continued;
 		}
 		else
 		{
 			package->position = 0;
 			package->size = entry_size;
-			package->state = PACKAGE_STATE_OPEN_FILE;
+			package->state = k_package_state_open_file;
 		}
 		folder = package->entry->folder;
 		if (folder != package->folder)
@@ -415,24 +415,24 @@ HRESULT c_client::package_unpack(s_install *task)
 			if (package->folder == 0)
 			{
 				dword length = sizeof(path);
-				if (package->file.file != INVALID_HANDLE)
+				if (package->file.file != k_invalid_handle)
 				{
 					CloseHandle(package->file.file);
-					package->file.file = INVALID_HANDLE;
+					package->file.file = k_invalid_handle;
 				}
 				length = sizeof(path);
 				result = online_content_get_folder(package->title_id, package->id, package->folder_path, package->place, &length, path);
 				if (FAILED(result))
 					goto done;
-				if (!XInstallContentSignaturesEx(package->title_id, 0, path, SIGNATURES_UNSIGNED))
+				if (!XInstallContentSignaturesEx(package->title_id, 0, path, k_signatures_unsigned))
 					goto not_installed;
-				if (package->flags & PACKAGE_UTILITY_DRIVE)
+				if (package->flags & k_package_utility_drive)
 				{
 					length = 0x200;          // as in the original: more than path has
 					result = online_content_get_path(package->title_id, package->id, package->folder_path, "target.xbx", package->place, &length, path);
 					if (FAILED(result))
 						goto done;
-					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, SIGNATURES_UNSIGNED | SIGNATURES_COMPLETE))
+					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, k_signatures_unsigned | k_signatures_complete))
 					{
 not_installed:
 						HRESULT error = HRESULT_FROM_WIN32(GetLastError());
@@ -444,27 +444,27 @@ not_installed:
 			result = package_begin_folder(package, folder);
 			if (FAILED(result))
 				goto done;
-			package->state = PACKAGE_STATE_SAVE_PROGRESS;
+			package->state = k_package_state_save_progress;
 			goto done;
 		}
-		if (package->state != PACKAGE_STATE_UNPACK)
+		if (package->state != k_package_state_unpack)
 			goto done;
 	}
 	data = task->buffer;
 	size = task->used;
 	if (package->unpacked_size == 0)
 	{
-		if (size < BLOCK_HEAD_SIZE)
+		if (size < k_block_head_size)
 		{
-			result = ONLINE_DONE;
+			result = k_online_done;
 			goto done;
 		}
-		result = content_hash_add(&package->hash, (byte *)data, BLOCK_HEAD_SIZE);
+		result = content_hash_add(&package->hash, (byte *)data, k_block_head_size);
 		if (FAILED(result))
 			goto done;
 		*(qword *)&package->checksum = *(const qword *)data;      // all three fields of the head
-		size -= BLOCK_HEAD_SIZE;
-		data += BLOCK_HEAD_SIZE;
+		size -= k_block_head_size;
+		data += k_block_head_size;
 		package->output_size = 0;
 	}
 	if (package->output_size == 0)
@@ -477,18 +477,18 @@ not_installed:
 			dword method = package->folders[package->folder].method;
 			switch (PACKING(method))
 			{
-			case PACKING_NONE:
+			case k_packing_none:
 				memcpy(package->output, data, package->packed_size);
 				package->output_size = package->packed_size;
 				break;
 			default:
-				result = E_INVALID_DATA;
+				result = k_e_invalid_data;
 				goto done;
-			case PACKING_LZX:
+			case k_packing_lzx:
 				folder = 1 << WINDOW_BITS(method);             // here the size of the window
-				if (folder > UNPACK_WINDOW || !lzx_unpack(&package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
+				if (folder > k_unpack_window || !lzx_unpack(&package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
 				{
-					result = E_INVALID_DATA;
+					result = k_e_invalid_data;
 					goto done;
 				}
 				break;
@@ -502,11 +502,11 @@ not_installed:
 		}
 		else
 		{
-			result = ONLINE_DONE;
+			result = k_online_done;
 			goto move;
 		}
 	}
-	package->state = PACKAGE_STATE_WRITE_FILE;
+	package->state = k_package_state_write_file;
 move:
 	task->used = size;
 	memmove(task->buffer, data, size);
@@ -522,7 +522,7 @@ HRESULT c_client::package_file_folder_made(s_install *task)
 	if (result != 0 && SUCCEEDED(result))
 	{
 		result = 0;
-		task->package.state = PACKAGE_STATE_OPEN_FILE;
+		task->package.state = k_package_state_open_file;
 	}
 	return result;
 }
@@ -531,10 +531,10 @@ HRESULT c_client::package_file_folder_made(s_install *task)
 // @retail 0x3b1c1e
 HRESULT c_client::package_wait_servers(s_install *task)
 {
-	HRESULT result = task_continue(task->package.flags & PACKAGE_PLAIN ? task->file_request : &task->request);
+	HRESULT result = task_continue(task->package.flags & k_package_plain ? task->file_request : &task->request);
 	if (result == 0 || FAILED(result))
 		return result;
-	if (!(task->package.flags & PACKAGE_PLAIN))
+	if (!(task->package.flags & k_package_plain))
 	{
 		result = package_take_servers(task);
 		if (FAILED(result))
@@ -542,12 +542,12 @@ HRESULT c_client::package_wait_servers(s_install *task)
 	}
 	else
 		result = 0;
-	task->package.state = PACKAGE_STATE_START;
+	task->package.state = k_package_state_start;
 	return result;
 }
 
-// State 7: waits for the other task, if there is one, then goes on with the next state. Returns ONLINE_DONE, so that the request is sent, or
-// REQUEST_NOT_NEEDED if nothing is left to do.
+// State 7: waits for the other task, if there is one, then goes on with the next state. Returns k_online_done, so that the request is sent, or
+// k_request_not_needed if nothing is left to do.
 // @retail 0x3b1c78
 HRESULT c_client::package_wait(s_install *task)
 {
@@ -558,7 +558,7 @@ HRESULT c_client::package_wait(s_install *task)
 			return result;
 	}
 	task->package.state = task->package.next_state;
-	return task->package.next_state != PACKAGE_STATE_WAIT_END ? ONLINE_DONE : REQUEST_NOT_NEEDED;
+	return task->package.next_state != k_package_state_wait_end ? k_online_done : k_request_not_needed;
 }
 
 // State 6: there is no cache file. If the content signatures can be loaded the package is installed already; otherwise begins
@@ -579,16 +579,16 @@ HRESULT c_client::package_check_installed(s_install *task)
 	}
 	if (signatures == 0)
 	{
-		task->package.flags |= PACKAGE_NOT_INSTALLED;
-		task->package.state = PACKAGE_STATE_START;
-		if (task->package.flags & PACKAGE_UTILITY_DRIVE)
+		task->package.flags |= k_package_not_installed;
+		task->package.state = k_package_state_start;
+		if (task->package.flags & k_package_utility_drive)
 			XFormatUtilityDrive();
 	}
 	else
 	{
 		XCloseContentSignatures(signatures);
-		task->package.next_state = PACKAGE_STATE_WAIT_END;
-		task->package.state = PACKAGE_STATE_WAIT;
+		task->package.next_state = k_package_state_wait_end;
+		task->package.state = k_package_state_wait;
 	}
 	return 0;
 }
@@ -605,14 +605,14 @@ HRESULT c_client::package_check_file_list(s_install *task)
 	if (result != 0)
 		goto done;
 	size = package->size - package->head.files_offset;
-	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? LIST_PLAIN : 0,
+	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? _list_plain : 0,
 		package->key, sizeof(package->key), size, 0, 0, &package->head.files_digest, package->event, &package->files);
 	if (SUCCEEDED(result))
 	{
-		if (package->flags & PACKAGE_RESUMED)
-			package->state = PACKAGE_STATE_FIND_FILE;
+		if (package->flags & k_package_resumed)
+			package->state = k_package_state_find_file;
 		else
-			package->state = package->flags & PACKAGE_PLAIN ? PACKAGE_STATE_WAIT_SIGNATURE : PACKAGE_STATE_UNPACK;
+			package->state = package->flags & k_package_plain ? k_package_state_wait_signature : k_package_state_unpack;
 	}
 	else
 	{
@@ -632,13 +632,13 @@ HRESULT c_client::package_finish(s_install *task)
 	HRESULT result = online_content_get_folder(task->package.title_id, task->package.id, task->package.folder_path, task->package.place, &size, path);
 	if (SUCCEEDED(result))
 	{
-		if (!XInstallContentSignaturesEx(task->package.title_id, 0, path, SIGNATURES_COMPLETE))
+		if (!XInstallContentSignaturesEx(task->package.title_id, 0, path, k_signatures_complete))
 			result = HRESULT_FROM_WIN32(GetLastError());
 		else
 		{
 			file_close(&task->package.files.file);
 			result = 0;
-			task->package.state = PACKAGE_STATE_WAIT_END;
+			task->package.state = k_package_state_wait_end;
 		}
 	}
 	return result;
@@ -656,7 +656,7 @@ HRESULT c_client::package_wait_end(s_install *task)
 			goto done;
 		result = 0;
 	}
-	task->package.state = PACKAGE_STATE_DELETE_CACHE;
+	task->package.state = k_package_state_delete_cache;
 done:
 	return result;
 }
@@ -667,7 +667,7 @@ HRESULT c_client::package_delete_cache(s_install *task)
 {
 	file_close(&task->package.files.file);
 	dword size = sizeof(task->package.path);
-	HRESULT result = online_content_get_path(task->package.title_id, task->package.id, task->package.folder_path, CACHE_FILE, task->package.place, &size, task->package.path);
+	HRESULT result = online_content_get_path(task->package.title_id, task->package.id, task->package.folder_path, k_cache_file, task->package.place, &size, task->package.path);
 	if (SUCCEEDED(result))
 	{
 		if (!DeleteFileA(task->package.path))
@@ -676,7 +676,7 @@ HRESULT c_client::package_delete_cache(s_install *task)
 			if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
 				return HRESULT_FROM_WIN32(error);
 		}
-		task->package.state = PACKAGE_STATE_DONE;
+		task->package.state = k_package_state_done;
 		result = 0;
 	}
 	return result;
@@ -696,16 +696,16 @@ HRESULT c_client::package_take_head(s_install *task, const byte *data)
 void c_client::package_clean_up(s_install *task)
 {
 	s_package *package = &task->package;
-	if (package->file.file != INVALID_HANDLE)
+	if (package->file.file != k_invalid_handle)
 	{
 		CloseHandle(package->file.file);
-		package->file.file = INVALID_HANDLE;
+		package->file.file = k_invalid_handle;
 	}
 	file_close(&package->files.file);
 	web_request_shut_down(&task->request);
-	if (package->flags & PACKAGE_COUNTED)
+	if (package->flags & k_package_counted)
 	{
-		package->flags &= ~PACKAGE_COUNTED;
+		package->flags &= ~k_package_counted;
 		decrement(&install_count);
 	}
 	if (task->file_request != 0)

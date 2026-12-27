@@ -14,9 +14,9 @@ extern "C"
 
 enum
 {
-	MAX_PRINTED_DIGITS = 21,
-	DOUBLE_DIGITS = 17,           // so many tell every double from its neighbours
-	DIGITS_ARE_DECIMALS = 1
+	k_max_printed_digits = 21,
+	k_double_digits = 17,           // so many tell every double from its neighbours
+	k_digits_are_decimals = 1
 };
 
 // ---- small helpers of printf
@@ -282,14 +282,14 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 	unsigned long implied = 0x80000000;                 // the bit before the point, which a double does not store
 	unsigned short exponent, stored;
 	int sign;
-	stored = (((unsigned short *)from)[3] >> 4) & DOUBLE_SPECIAL;
-	sign = ((unsigned short *)from)[3] & LONG_DOUBLE_SIGN;
+	stored = (((unsigned short *)from)[3] >> 4) & k_double_special;
+	sign = ((unsigned short *)from)[3] & k_long_double_sign;
 	high = from->high & 0xfffff;
 	low = from->low;
 	switch (stored)
 	{
-	case DOUBLE_SPECIAL:
-		exponent = LONG_DOUBLE_SPECIAL;
+	case k_double_special:
+		exponent = k_long_double_special;
 		break;
 	case 0:
 		if (high == 0 && low == 0)
@@ -299,11 +299,11 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 			to->exponent = 0;
 			return;
 		}
-		exponent = stored + LONG_DOUBLE_BIAS - DOUBLE_BIAS + 1;
+		exponent = stored + k_long_double_bias - k_double_bias + 1;
 		implied = 0;
 		break;
 	default:
-		exponent = stored + LONG_DOUBLE_BIAS - DOUBLE_BIAS;
+		exponent = stored + k_long_double_bias - k_double_bias;
 		break;
 	}
 	to->high = implied | (high << 11) | (low >> 21);
@@ -325,7 +325,7 @@ extern "C" s_decimal *__cdecl _fltout2(s_double_bits value, s_decimal *number, c
 	s_long_double_10 wide;
 	s_float_text text;
 	__dtold(&wide, &value);
-	number->is_number = $I10_OUTPUT(wide, DOUBLE_DIGITS, 0, &text);
+	number->is_number = $I10_OUTPUT(wide, k_double_digits, 0, &text);
 	number->sign = text.sign;
 	number->exponent = text.exponent;
 	strcpy(digits, text.digits);
@@ -344,7 +344,7 @@ __forceinline int write_zero(s_float_text *out)
 	return 1;
 }
 
-// The decimal digits of a number of 80 bits: `digits` of them (21 at most), or with DIGITS_ARE_DECIMALS so many behind the
+// The decimal digits of a number of 80 bits: `digits` of them (21 at most), or with k_digits_are_decimals so many behind the
 // decimal point; zeros at the end are left out. Returns 0 if it is infinite or no number, and gives a text such as "1#INF"
 // then.
 // @retail 0x329a30
@@ -358,15 +358,15 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 	int shift, i, n;
 	char *p, round;
 	exponent = value.exponent;
-	sign = exponent & LONG_DOUBLE_SIGN;
-	exponent &= LONG_DOUBLE_SPECIAL;
+	sign = exponent & k_long_double_sign;
+	exponent &= k_long_double_special;
 	if (sign)
 		out->sign = '-';
 	else
 		out->sign = ' ';
 	if (exponent == 0 && value.high == 0 && value.low == 0)
 		goto zero;
-	if (exponent == LONG_DOUBLE_SPECIAL)
+	if (exponent == k_long_double_special)
 	{
 		out->exponent = 1;
 		if ((value.high != 0x80000000 || value.low != 0) && !(value.high & 0x40000000))
@@ -399,13 +399,13 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		number.number.low = value.low;
 		number.number.extra = 0;
 		__multtenpow12(&number, -power, 1);
-		if (number.number.exponent >= LONG_DOUBLE_BIAS)
+		if (number.number.exponent >= k_long_double_bias)
 		{
 			power++;
 			__ld12mul(&number, (u_long_double *)tenth);
 		}
 		out->exponent = power;
-		if (flags & DIGITS_ARE_DECIMALS)
+		if (flags & k_digits_are_decimals)
 		{
 			digits += power;
 			if (digits <= 0)
@@ -414,9 +414,9 @@ zero:
 				return write_zero(out);
 			}
 		}
-		if (digits > MAX_PRINTED_DIGITS)
-			digits = MAX_PRINTED_DIGITS;
-		shift = number.number.exponent - (LONG_DOUBLE_BIAS - 1);
+		if (digits > k_max_printed_digits)
+			digits = k_max_printed_digits;
+		shift = number.number.exponent - (k_long_double_bias - 1);
 		number.number.exponent = 0;
 		for (i = 0; i < 8; i++)
 			__shl_12(&number);

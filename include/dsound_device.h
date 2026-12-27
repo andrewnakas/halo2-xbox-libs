@@ -1,6 +1,7 @@
 // What the title holds: the device, the buffers and the streams, and the numbers of the public functions. Begin with c_device, at
 // the end; c_buffer and c_stream come before it, and what these two share is c_voice. Included by dsound_lib.h.
 #pragma once
+#include "layout_checks.h"
 
 class c_device;
 
@@ -40,6 +41,7 @@ public:
 	HRESULT __stdcall set_rolloff_factor(float factor, dword deferred);
 	HRESULT __stdcall set_reverb(const s_voice_reverb_values *reverb, dword deferred);
 };
+CHECK_SIZE(c_voice, 0x1c);
 
 // ---- numbers of the public functions. A time is the kernel's system time in units of 100 ns; a negative one counts from now
 
@@ -48,41 +50,42 @@ public:
 #define DSBLOCK_ENTIREBUFFER  2               // the whole buffer, not `size`
 
 // sound_load_effects_image
-#define IMAGE_IN_SECTION      1               // the name is that of a section of the executable, not of a file
+#define k_image_in_section      1               // the name is that of a section of the executable, not of a file
 
 // sound_buffer_play
-#define PLAY_LOOPING          1               // repeats the loop
-#define PLAY_FROM_START       2               // from the beginning, not from where the buffer has stopped
-#define PLAY_WITH_GROUP       4               // waits for sound_device_start_group
+#define k_play_looping          1               // repeats the loop
+#define k_play_from_start       2               // from the beginning, not from where the buffer has stopped
+#define k_play_with_group       4               // waits for sound_device_start_group
 
 // sound_buffer_stop_at
-#define STOP_BY_RELEASE       1               // begins the release of the envelopes; the buffer stops when that is over
-#define STOP_LEAVE_LOOP       2               // and plays what is behind the loop in the meantime
+#define k_stop_by_release       1               // begins the release of the envelopes; the buffer stops when that is over
+#define k_stop_leave_loop       2               // and plays what is behind the loop in the meantime
 
 // sound_stream_flush_at stops a stream at a time. Without flags it stops it at once, whatever the time, and gives the packets
 // back. With these flags it begins to stop at the time, or at once if the time is 0 or has passed.
-#define FLUSH_LATER           1               // stops without a release; sound_run_events gives the packets back
-#define FLUSH_BY_RELEASE      2               // begins the release of the envelopes; sound_run_events gives the packets back after it
-#define FLUSH_AFTER_RELEASE   4               // the same, but the status shows STREAM_RELEASE_ENDED when the release is over
+#define k_flush_later           1               // stops without a release; sound_run_events gives the packets back
+#define k_flush_by_release      2               // begins the release of the envelopes; sound_run_events gives the packets back after it
+#define k_flush_after_release   4               // the same, but the status shows k_stream_release_ended when the release is over
 
-// sound_buffer_pause and sound_stream_pause. PAUSE_BEFORE_START is for streams only: the stream takes packets, but does not start
-// until PAUSE_OVER. If it plays already, PAUSE_BEFORE_START does the same as PAUSE_OVER.
-enum { PAUSE_OVER, PAUSE_NOW, PAUSE_FOR_GROUP, PAUSE_BEFORE_START };
+// sound_buffer_pause and sound_stream_pause. _pause_before_start is for streams only: the stream takes packets, but does not start
+// until _pause_over. If it plays already, _pause_before_start does the same as _pause_over.
+enum e_pause { _pause_over, _pause_now, _pause_for_group, _pause_before_start };
 
 // sound_buffer_get_status; the first and the last are public ones of DirectSound
-#define BUFFER_PLAYING        1
-#define BUFFER_PAUSED         2
-#define BUFFER_LOOPING        4
+#define k_buffer_playing        1
+#define k_buffer_paused         2
+#define k_buffer_looping        4
 
 // c_stream::get_status
-#define STREAM_TAKES_PACKETS  0x00001         // there is a free place for a packet
-#define STREAM_PLAYING        0x10000
-#define STREAM_PAUSED         0x20000
-#define STREAM_STARVED        0x40000         // paused because it has no packets
-#define STREAM_RELEASE_ENDED  0x80000
+#define k_stream_takes_packets  0x00001         // there is a free place for a packet
+#define k_stream_playing        0x10000
+#define k_stream_paused         0x20000
+#define k_stream_starved        0x40000         // paused because it has no packets
+#define k_stream_release_ended  0x80000
 
 // what the title holds: pointers into the objects below
 struct s_device {};
+CHECK_SIZE(s_device, 0x1);
 HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword reserved, dword reserved_2, dword flags);
 HRESULT __stdcall sound_buffer_get_status(struct s_buffer *buffer, dword *status);
 HRESULT __stdcall sound_buffer_set_data(struct s_buffer *buffer, void *data, dword size);
@@ -92,6 +95,7 @@ struct s_buffer
 	HRESULT get_status(dword *status) { return sound_buffer_get_status(this, status); }
 	HRESULT set_data(void *data, dword size) { return sound_buffer_set_data(this, data, size); }
 };
+CHECK_SIZE(s_buffer, 0x1);
 struct s_stream_info              // c_stream::get_info
 {
 	dword field_0;                // always 5
@@ -99,6 +103,7 @@ struct s_stream_info              // c_stream::get_info
 	dword field_8;                // always 0
 	dword lookahead;              // bytes that the stream reads ahead
 };
+CHECK_SIZE(s_stream_info, 0x10);
 class __declspec(novtable) c_stream_interface
 {
 public:
@@ -153,6 +158,7 @@ public:
 	HRESULT __stdcall set_reverb(const s_voice_reverb_values *reverb, dword deferred);
 	HRESULT __stdcall set_data(void *data, dword size);
 };
+CHECK_SIZE(c_buffer, 0x24);
 
 // @symbol ??_7c_stream@@6Bc_stream_interface@@@ 0x417170
 // @symbol ??_7c_stream@@6Bc_voice@@@ 0x417160
@@ -194,6 +200,7 @@ public:
 	HRESULT __stdcall set_output(s_buffer *output);
 	HRESULT __stdcall set_mixbins(const s_mixbins *mixbins);
 };
+CHECK_SIZE(c_stream, 0x28);
 
 extern c_device *g_sound_device;
 HRESULT __stdcall sound_share_device(c_device **out);
@@ -208,8 +215,9 @@ struct s_device_caps              // sound_device_get_caps
 	dword free_pages;             // of 4,096 bytes: memory that the voices could still read
 	dword memory;                 // bytes that the library has taken
 };
+CHECK_SIZE(s_device_caps, 0x10);
 
-enum { SILENCE_BUFFERS = 4, SILENCE_SIZE = 0x40 };      // the size in bytes
+enum { k_silence_buffers = 4, k_silence_size = 0x40 };      // the size in bytes
 
 // The device: the title makes its buffers and streams with it and sets what holds for all of them.
 // @symbol ??_7c_device@@6B@ 0x417120
@@ -224,7 +232,7 @@ public:
 	c_device_settings *settings;  // 0x8
 	c_processor *processor;       // 0xc
 	s_list voices;                // 0x10, the voices that are placed in space
-	s_buffer *silence[SILENCE_BUFFERS];   // 0x18, they keep all mix bins but MIXBIN_MIXING running
+	s_buffer *silence[k_silence_buffers];   // 0x18, they keep all mix bins but _mixbin_mixing running
 	void *silence_data;           // 0x28
 
 	c_device();
@@ -250,3 +258,4 @@ public:
 	HRESULT __stdcall set_orientation(float front_x, float front_y, float front_z, float top_x, float top_y, float top_z, dword deferred);
 	HRESULT __stdcall set_position(float x, float y, float z, dword deferred);
 };
+CHECK_SIZE(c_device, 0x2c);

@@ -27,7 +27,7 @@ void output_give_new(float *buffer, int *held, int count, short *out, short *wri
 	int room, i, k, rest;
 	float x;
 
-	if (old + count < CHAT_CODEC_FRAME)     // never: every call brings 160
+	if (old + count < k_chat_codec_frame)     // never: every call brings 160
 	{
 		*written = 0;
 		for (i = 0; i < old; i++)
@@ -38,9 +38,9 @@ void output_give_new(float *buffer, int *held, int count, short *out, short *wri
 	}
 	else
 	{
-		*written = CHAT_CODEC_FRAME;
+		*written = k_chat_codec_frame;
 		out += old;
-		room = CHAT_CODEC_FRAME - old;
+		room = k_chat_codec_frame - old;
 		for (i = 0; i < room; i++)
 		{
 			x = buffer[i];

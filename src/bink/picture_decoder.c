@@ -15,21 +15,21 @@ u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_al
 	u32 unchanged, result;
 	const u8 *next;
 
-	if (file_flags & MOVIE_ALPHA)
+	if (file_flags & k_movie_alpha)
 	{
-		if (flags & MOVIE_ALPHA)
+		if (flags & k_movie_alpha)
 			plane_decode(alpha, old_alpha, mask, EIGHTS(width), EIGHTS(height), plane_width, 1, lists, data + 4, flags, &unchanged);
 		data += *(u32 *)data;
 	}
 	// the size of the brightness stands in front of it, except in old files
 	unchanged = 0;
-	if (!(flags & MOVIE_OLD))
+	if (!(flags & k_movie_old))
 		data += 4;
 	next = plane_decode(picture, old_picture, mask, EIGHTS(width), EIGHTS(height), plane_width, 1, lists, data, flags, &unchanged);
-	if (!(flags & MOVIE_OLD))
+	if (!(flags & k_movie_old))
 		next = data - 4 + ((u32 *)data)[-1];
 	result = unchanged >> 2;          // from blocks of 8x8
-	if (!(flags & MOVIE_GRAY))
+	if (!(flags & k_movie_gray))
 	{
 		picture += plane_width * plane_height;
 		old_picture += plane_width * plane_height;

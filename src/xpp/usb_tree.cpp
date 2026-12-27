@@ -7,7 +7,7 @@
 // @retail 0x40b0d2
 c_node *c_node::get_parent()
 {
-	if (parent != NODE_NONE)
+	if (parent != k_node_none)
 		return &g_usb_nodes.nodes[parent];
 	return 0;
 }
@@ -15,7 +15,7 @@ c_node *c_node::get_parent()
 // @retail 0x40b0e9
 c_node *c_node::get_child()
 {
-	if (child != NODE_NONE)
+	if (child != k_node_none)
 		return &g_usb_nodes.nodes[child];
 	return 0;
 }
@@ -23,7 +23,7 @@ c_node *c_node::get_child()
 // @retail 0x40b100
 c_node *c_node::get_sibling()
 {
-	if (sibling != NODE_NONE)
+	if (sibling != k_node_none)
 		return &g_usb_nodes.nodes[sibling];
 	return 0;
 }

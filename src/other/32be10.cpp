@@ -291,7 +291,7 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long maximum_free
 					{
 						if ((dword)page < smallest_mask)
 							smallest_mask = page - 1;
-						cache->update_32ea10(this, pages, top ? NO_PARENT : parent, private_find, public_find);
+						cache->update_32ea10(this, pages, top ? k_no_parent : parent, private_find, public_find);
 					}
 					else
 						report_failure_32ae60("Parent bucket is invalid", true);

@@ -5,7 +5,7 @@
 
 double sqrt(double);
 
-#define MAX_PEAKS 100
+#define k_max_peaks 100
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
 // Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which the samples resemble themselves
@@ -97,20 +97,20 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 	step = spacing * 0.375f;
 	range = spacing * 0.75f;
 	low = center - range;
-	if (low < PITCH_MINIMUM)
-		low = PITCH_MINIMUM;
+	if (low < k_pitch_minimum)
+		low = k_pitch_minimum;
 	high = center + range;
-	if (high > PITCH_MAXIMUM)
-		high = PITCH_MAXIMUM;
+	if (high > k_pitch_maximum)
+		high = k_pitch_maximum;
 	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
 	step = spacing * 0.125f;
 	range = spacing * 0.25f;
 	low = center - range;
-	if (low < PITCH_MINIMUM)
-		low = PITCH_MINIMUM;
+	if (low < k_pitch_minimum)
+		low = k_pitch_minimum;
 	high = center + range;
-	if (high > PITCH_MAXIMUM)
-		high = PITCH_MAXIMUM;
+	if (high > k_pitch_maximum)
+		high = k_pitch_maximum;
 	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
 	*sum = total;
 	best *= 0.5f;
@@ -129,21 +129,21 @@ void peaks_add_differences(const float *heights, const float *frequencies, int c
 	int n = 0;
 	int last, i, k;
 
-	last = MIN(count, MAX_PEAKS);
+	last = MIN(count, k_max_peaks);
 	for (i = 0; i < last; i++)
 	{
 		out_heights[n] = heights[i];
 		out_frequencies[n] = frequencies[i];
 		n++;
 	}
-	last = MIN(count - 1, MAX_PEAKS - n);
+	last = MIN(count - 1, k_max_peaks - n);
 	for (i = 0; i < last; i++)
 	{
 		out_heights[n] = heights[i] * heights[i + 1];
 		out_frequencies[n] = frequencies[i + 1] - frequencies[i];
 		n++;
 	}
-	last = MIN(count - 2, MAX_PEAKS - n);
+	last = MIN(count - 2, k_max_peaks - n);
 	for (i = 0; i < last; i++)
 	{
 		out_heights[n] = heights[i] * heights[i + 2];

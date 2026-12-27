@@ -16,7 +16,7 @@ HRESULT decoder_copy_speech(s_wmav_decoder *decoder, short *buffer, dword size, 
 extern const short g_padding_lengths[16];     // bits of the padding
 extern const word g_mode_code_tree[];
 
-// Steps over the mode and the bits of a frame without decoding it. WMAV_NEED_DATA if they are not all there, WMAV_FAIL for an
+// Steps over the mode and the bits of a frame without decoding it. k_wmav_need_data if they are not all there, k_wmav_fail for an
 // unknown mode.
 // @retail 0x3467f5
 HRESULT decoder_measure_frame(s_wmav_decoder *decoder, const byte *data, int *position, int size, dword samples_per_second)
@@ -24,21 +24,21 @@ HRESULT decoder_measure_frame(s_wmav_decoder *decoder, const byte *data, int *po
 	short code;
 	short bits;
 
-	if (bits_get_tree_code(g_mode_code_tree, 8, &code, data, position, size) == WMAV_NEED_DATA)
-		return WMAV_NEED_DATA;
+	if (bits_get_tree_code(g_mode_code_tree, 8, &code, data, position, size) == k_wmav_need_data)
+		return k_wmav_need_data;
 	bits = decoder_mode_bits(decoder, decoder->mode_tree[code]);
 	if (bits < 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (size >= *position + bits)
 	{
 		*position += bits;
-		return WMAV_OK;
+		return k_wmav_ok;
 	}
-	return WMAV_NEED_DATA;
+	return k_wmav_need_data;
 }
 
-// Finds without decoding where a superframe ends, where its padding begins, and how many samples it has. WMAV_NEED_DATA if it
-// is not all there, WMAV_FAIL if it wants too many samples or has an unknown mode.
+// Finds without decoding where a superframe ends, where its padding begins, and how many samples it has. k_wmav_need_data if it
+// is not all there, k_wmav_fail if it wants too many samples or has an unknown mode.
 // @retail 0x3472ea
 HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, int position, int size, int *end, int *frames_end, dword *samples)
 {
@@ -53,7 +53,7 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 	if (size < *end)
 	{
 		*end = size;
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	}
 	if (bits_get(data, *end - 1, 1))
 	{
@@ -61,11 +61,11 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 		if (size < *end)
 		{
 			*end = size;
-			return WMAV_NEED_DATA;
+			return k_wmav_need_data;
 		}
 		*samples = bits_get(data, *end - 12, 12);
 		if (*samples > (dword)(decoder->superframe_frames * decoder->frame_samples))
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	frames = decoder->superframe_frames;
 	if (decoder->joint_lsf)
@@ -74,7 +74,7 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 	if (size < *end)
 	{
 		*end = size;
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	}
 	for (i = 0; i < frames; i++)
 	{
@@ -97,7 +97,7 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 			if (size < *end + 4)
 			{
 				*end = size;
-				return WMAV_NEED_DATA;
+				return k_wmav_need_data;
 			}
 			code = (short)bits_get(data, *end, 4);
 			*end += 4;
@@ -105,23 +105,23 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 			if (size < padding_end)
 			{
 				*end = size;
-				return WMAV_NEED_DATA;
+				return k_wmav_need_data;
 			}
 			*end = padding_end;
 		}
 		if (size < *end)
-			return WMAV_NEED_DATA;
-		return WMAV_OK;
+			return k_wmav_need_data;
+		return k_wmav_ok;
 	}
 	else
 	{
 		*end = size;
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	}
 }
 
-// Decodes the superframe that was collected; the speech stays in the output buffer. WMAV_FAIL if there is none or its bits make
-// no sense, WMAV_NO_MEMORY if the speech before has not been taken yet.
+// Decodes the superframe that was collected; the speech stays in the output buffer. k_wmav_fail if there is none or its bits make
+// no sense, k_wmav_no_memory if the speech before has not been taken yet.
 // @retail 0x34743d
 HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 {
@@ -133,9 +133,9 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 	HRESULT result;
 
 	if (decoder->superframe_ready != 1)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	if (decoder->speech_count != 0)
-		return WMAV_NO_MEMORY;
+		return k_wmav_no_memory;
 	samples = decoder->superframe_frames * decoder->frame_samples;
 	is_short = bits_get(data, decoder->superframe_position, 1);
 	decoder->superframe_position++;
@@ -147,7 +147,7 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 	if (decoder->joint_lsf)
 	{
 		if (decoder_read_lsf(decoder))
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	if (decoder->after_speech == 0)
 		decoder_prime_speech(decoder);
@@ -158,7 +158,7 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 		result = decoder_decode_frame(decoder);
 		decoder->speech_count += decoder->frame_samples;
 		if (result)
-			return WMAV_FAIL;
+			return k_wmav_fail;
 	}
 	if (samples < (dword)(decoder->superframe_frames * decoder->frame_samples))
 		decoder->speech_count += samples - decoder->superframe_frames * decoder->frame_samples;
@@ -169,11 +169,11 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 	for (i = 0; i < decoder->history_samples + decoder->order; i++)
 		past[i] = past[total + i];
 	decoder->superframe_position = decoder->superframe_bits;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
-// Takes bits from the packet until a superframe is complete and moves the position behind it. WMAV_NEED_DATA if the packet ends
-// first (its bits are kept), WMAV_FAIL if they make no sense.
+// Takes bits from the packet until a superframe is complete and moves the position behind it. k_wmav_need_data if the packet ends
+// first (its bits are kept), k_wmav_fail if they make no sense.
 // @retail 0x347598
 HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dword *position, int size, dword *samples)
 {
@@ -188,46 +188,46 @@ HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dw
 	decoder->superframe_bits += count;
 	result = decoder_measure_superframe(decoder, decoder->superframe_data, 0, decoder->superframe_bits, &end, &frames_end, samples);
 	decoder->superframe_ready = 0;
-	if (result == WMAV_OK)
+	if (result == k_wmav_ok)
 	{
 		*position += end - start;
 		decoder->superframe_bits = frames_end;
 		decoder->superframe_ready = 1;
-		return WMAV_OK;
+		return k_wmav_ok;
 	}
-	if (result == WMAV_NEED_DATA)
+	if (result == k_wmav_need_data)
 	{
 		*samples = 0;
 		*position = size;
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	}
-	return WMAV_FAIL;
+	return k_wmav_fail;
 }
 
 // Decodes the superframe that is ready, unless earlier speech is still waiting, and hands samples out; `size` and `written`
-// count bytes. WMAV_FAIL for a null pointer or if the superframe makes no sense.
+// count bytes. k_wmav_fail for a null pointer or if the superframe makes no sense.
 // @retail 0x34764d
 HRESULT decoder_synthesize(s_wmav_decoder *decoder, short *out, dword size, dword *written)
 {
 	if (decoder == 0 || out == 0 || written == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	*written = 0;
 	if (decoder->speech_count == 0)
 	{
 		if (decoder->superframe_ready == 1)
 		{
 			decoder->superframe_position = 0;
-			if (decoder_decode_superframe(decoder) != WMAV_OK)
-				return WMAV_FAIL;
+			if (decoder_decode_superframe(decoder) != k_wmav_ok)
+				return k_wmav_fail;
 			decoder->superframe_bits -= decoder->superframe_position;
 		}
 	}
 	if (decoder->speech_count > 0)
 	{
-		if (decoder_copy_speech(decoder, out, size, written) == WMAV_FAIL)
-			return WMAV_FAIL;
+		if (decoder_copy_speech(decoder, out, size, written) == k_wmav_fail)
+			return k_wmav_fail;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Hands decoded speech out, at most `samples` samples; `written` counts bytes. The result of decoder_synthesize.
@@ -238,7 +238,7 @@ HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, 
 }
 
 // Hands out the decoded speech as 16-bit samples, as many as fit, behind what the buffer has already; `size` and `used` count
-// bytes. What does not fit waits for the next call. WMAV_FAIL for a null pointer.
+// bytes. What does not fit waits for the next call. k_wmav_fail for a null pointer.
 // @retail 0x345e2c
 HRESULT decoder_copy_speech(s_wmav_decoder *decoder, byte *buffer, dword size, int *used)
 {
@@ -247,7 +247,7 @@ HRESULT decoder_copy_speech(s_wmav_decoder *decoder, byte *buffer, dword size, i
 	int i;
 
 	if (decoder == 0 || buffer == 0 || used == 0)
-		return WMAV_FAIL;
+		return k_wmav_fail;
 	left = decoder->speech_count - decoder->speech_read;
 	count = MIN(left, (int)(size / decoder->sample_bytes));
 	to = (short *)(buffer + *used);
@@ -268,5 +268,5 @@ HRESULT decoder_copy_speech(s_wmav_decoder *decoder, byte *buffer, dword size, i
 		decoder->speech_read = 0;
 		decoder->speech_count = 0;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }

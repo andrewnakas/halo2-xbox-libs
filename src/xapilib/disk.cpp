@@ -2,10 +2,10 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define DATA_CLUSTER_SIZE 0x4000             // bytes, on the partitions of the dashboard and of the titles
+#define k_data_cluster_size 0x4000             // bytes, on the partitions of the dashboard and of the titles
 
-#define VOLUME_MAGIC 0x58544146              // 'FATX'
-#define SMALL_ENTRIES_LIMIT 0xfff0           // with fewer clusters an entry of the allocation table has 16 bits, else 32
+#define k_volume_magic 0x58544146              // 'FATX'
+#define k_small_entries_limit 0xfff0           // with fewer clusters an entry of the allocation table has 16 bits, else 32
 
 // Checks that a volume can be opened and that its clusters have this size in bytes; STATUS_UNRECOGNIZED_VOLUME if they have
 // another one.
@@ -17,7 +17,7 @@ NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_s
 	IO_STATUS_BLOCK io;
 	FILE_FS_SIZE_INFORMATION information;
 	InitializeObjectAttributes(&attributes, name, OBJ_CASE_INSENSITIVE, 0, 0);
-	NTSTATUS status = NtOpenFile(&volume, READ_DIRECTORY, &attributes, &io, SHARE_READ_WRITE, OPEN_FOR_SIZES);
+	NTSTATUS status = NtOpenFile(&volume, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes);
 	if (NT_SUCCESS(status))
 	{
 		status = NtQueryVolumeInformationFile(volume, &io, &information, sizeof(information), FileFsSizeInformation);
@@ -32,7 +32,7 @@ NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_s
 // @retail 0x2d1b3d
 NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name)
 {
-	return XapiValidateDiskPartitionEx(name, DATA_CLUSTER_SIZE);
+	return XapiValidateDiskPartitionEx(name, k_data_cluster_size);
 }
 
 // The free and the whole space of a disk in bytes; what may be used and what is free are the same here. FALSE on failure.
@@ -50,7 +50,7 @@ BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULA
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtOpenFile(&file, READ_DIRECTORY, &attributes, &io, SHARE_READ_WRITE, OPEN_FOR_SIZES);
+	status = NtOpenFile(&file, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);
@@ -90,7 +90,7 @@ extern "C" DWORD WINAPI XGetDiskClusterSizeA(const char *path)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
-	status = NtOpenFile(&file, READ_DIRECTORY, &attributes, &io, SHARE_READ_WRITE, OPEN_FOR_SIZES);
+	status = NtOpenFile(&file, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes);
 	if (!NT_SUCCESS(status))
 	{
 		XapiSetLastNTError(status);
@@ -170,7 +170,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		return FALSE;
 	}
 	table_size = (DWORD)(size / cluster_size) + 1;             // first the number of entries, one for each cluster, then bytes
-	if (table_size < SMALL_ENTRIES_LIMIT)
+	if (table_size < k_small_entries_limit)
 	{
 		table_size *= 2;
 		small_entries = TRUE;
@@ -196,7 +196,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		return FALSE;
 	}
 
-	block = (DWORD *)title_allocate_012280(block_size, MEMORY_ATTRIBUTES);
+	block = (DWORD *)title_allocate_012280(block_size, k_memory_attributes);
 	if (block == 0)
 	{
 		NtClose(volume);
@@ -204,7 +204,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		return FALSE;
 	}
 	memset(block, 0xff, block_size);
-	block[0] = VOLUME_MAGIC;
+	block[0] = k_volume_magic;
 	block[3] = 1;                                              // the cluster of the root folder
 	block[2] = (UCHAR)(cluster_size >> sector_shift);          // sectors in a cluster
 	*(WORD *)&block[4] = 0;
@@ -217,7 +217,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		status = NtWriteFile(volume, 0, 0, 0, &io, block, block_size, &offset);
 		if (!NT_SUCCESS(status))
 		{
-			title_free_0122c0(block, MEMORY_ATTRIBUTES);
+			title_free_0122c0(block, k_memory_attributes);
 			goto dismount;
 		}
 		memset(block, 0, block_size);
@@ -259,7 +259,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		left -= block_size;
 	} while (left != 0);
 done:
-	title_free_0122c0(block, MEMORY_ATTRIBUTES);
+	title_free_0122c0(block, k_memory_attributes);
 dismount:
 	NtFsControlFile(volume, 0, 0, 0, &io, FSCTL_DISMOUNT_VOLUME, 0, 0, 0, 0);
 	NtClose(volume);

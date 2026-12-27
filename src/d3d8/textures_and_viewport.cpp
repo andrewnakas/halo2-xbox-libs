@@ -4,6 +4,7 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "layout_checks.h"
 #undef min
 #undef max
 
@@ -11,25 +12,26 @@ struct s_report              // written by the graphics chip at the end of a vis
 {
 	dword time_low, time_high;
 	dword pixels;
-	dword status;            // REPORT_OPEN until then
+	dword status;            // k_report_open until then
 };
+CHECK_SIZE(s_report, 0x10);
 
-#define REPORT_OPEN 0xffffffff
-#define REPORTS_IN_BLOCK 256
+#define k_report_open 0xffffffff
+#define k_reports_in_block 256
 
 
 // questions of d3d_answer_question: the kind in the highest byte, what is asked for in the others
-#define QUESTION_KIND 0xff000000
-#define QUESTION_RENDER_STATE 0x89000000      // + RS_ number
-#define QUESTION_STAGE_STATE 0x8a000000       // + stage * 256 + TS_ number
-#define QUESTION_PALETTE 0x8b000000           // + stage
-enum
+#define k_question_kind 0xff000000
+#define k_question_render_state 0x89000000      // + RS_ number
+#define k_question_stage_state 0x8a000000       // + stage * 256 + TS_ number
+#define k_question_palette 0x8b000000           // + stage
+enum e_question
 {
-	QUESTION_FINISH = 0x87000001,             // not a question: waits until the chip has done everything
-	QUESTION_FRONT_BUFFER = 0x88000001, QUESTION_BACK_BUFFER, QUESTION_THIRD_BUFFER, QUESTION_DEPTH_BUFFER,
-	QUESTION_TEXTURE,                         // for four stages
-	QUESTION_TILE = 0x88000009,               // for eight tiles
-	QUESTION_GAMMA = 0x88000011, QUESTION_PUT, QUESTION_RENDER_TARGET, QUESTION_FIELD_1C1C
+	_question_finish = 0x87000001,             // not a question: waits until the chip has done everything
+	_question_front_buffer = 0x88000001, _question_back_buffer, _question_third_buffer, _question_depth_buffer,
+	_question_texture,                         // for four stages
+	_question_tile = 0x88000009,               // for eight tiles
+	_question_gamma = 0x88000011, _question_put, _question_render_target, _question_field_1c1c
 };
 
 extern dword g_soft_display_filter, g_flicker_filter, g_soft_display_filter_known, g_flicker_filter_known;
@@ -41,12 +43,12 @@ void __stdcall d3d_send_changes();
 void __stdcall d3d_set_stage_state(dword stage, dword state, dword value);
 void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader);
 
-#define COPY_PITCH 4096           // a surface that is copied whole goes in lines of this length ..
-#define LARGEST_PITCH 0x1fc0      // .. or in one line, if that is not longer than this
+#define k_copy_pitch 4096           // a surface that is copied whole goes in lines of this length ..
+#define k_largest_pitch 0x1fc0      // .. or in one line, if that is not longer than this
 
 // Copies rectangles from one surface to another, both of one format. Without rectangles all is copied, without points each goes
 // to the place it came from. Surfaces that are not stored line by line are copied whole.
-// As in the original: a whole surface of more than LARGEST_PITCH bytes loses what is left below a multiple of 4,096 bytes; and the
+// As in the original: a whole surface of more than k_largest_pitch bytes loses what is left below a multiple of 4,096 bytes; and the
 // title's rectangles, though const, are overwritten if the surface is copied whole.
 // @retail 0x3f7ca0
 void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectangles, dword count, s_surface *target, const s_point *points)
@@ -57,7 +59,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 	dword source_pitch = d3d_surface_pitch(source);
 	dword target_pitch = d3d_surface_pitch(target);
 	dword whole;
-	if ((properties & PROPERTY_SWIZZLED) || format == FORMAT_DXT1 || format > 0xd && format <= FORMAT_DXT5)
+	if ((properties & k_property_swizzled) || format == k_format_dxt1 || format > 0xd && format <= k_format_dxt5)
 		whole = 1;
 	else
 		whole = 0;
@@ -69,7 +71,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 	if (whole)
 	{
 		dword size = d3d_first_level_size(source);
-		if (size <= LARGEST_PITCH)
+		if (size <= k_largest_pitch)
 		{
 			source_pitch = (size + 63) & ~63;
 			target_pitch = source_pitch;
@@ -78,10 +80,10 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 		}
 		else
 		{
-			target_pitch = COPY_PITCH;
-			source_pitch = COPY_PITCH;
-			width = COPY_PITCH;
-			height = size / COPY_PITCH;
+			target_pitch = k_copy_pitch;
+			source_pitch = k_copy_pitch;
+			width = k_copy_pitch;
+			height = size / k_copy_pitch;
 		}
 		if (color_format == 0)
 			bytes = 1;
@@ -104,8 +106,8 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 		}
 	}
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD_ON(SUBCHANNEL_SURFACES, 2, NV062_SET_OFFSET_SOURCE), source->data, target->data);
-	push_2(push + 3, METHOD_ON(SUBCHANNEL_SURFACES, 2, NV062_SET_COLOR_FORMAT), color_format, target_pitch << 16 | source_pitch & 0xffff);
+	push_2(push, METHOD_ON(k_subchannel_surfaces, 2, NV062_SET_OFFSET_SOURCE), source->data, target->data);
+	push_2(push + 3, METHOD_ON(k_subchannel_surfaces, 2, NV062_SET_COLOR_FORMAT), color_format, target_pitch << 16 | source_pitch & 0xffff);
 	device->put = push + 6;
 	do
 	{
@@ -166,7 +168,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 			dword source_place = from[i].top << 16 | from[i].left & 0xffff;
 			dword target_place = at->y << 16 | at->x & 0xffff;
 			dword extent = (from[i].bottom - from[i].top) << 16 ^ (from[i].right - from[i].left) & 0xffff;
-			push[0] = METHOD_ON(SUBCHANNEL_BLIT, 3, NV09F_CONTROL_POINT_IN);
+			push[0] = METHOD_ON(k_subchannel_blit, 3, NV09F_CONTROL_POINT_IN);
 			push[1] = source_place;
 			push[2] = target_place;
 			push[3] = extent;
@@ -188,7 +190,7 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 	s_device *device = g_current_device;
 	memcpy(device->matrices[index], matrix, 64);
 	g_changes |= g_changes_of_matrices[index];
-	if (index == MATRIX_PROJECTION)
+	if (index == k_matrix_projection)
 	{
 		if (matrix[10] != matrix[11] && matrix[10] != 0.0f)
 		{
@@ -200,10 +202,10 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 			device->near_w = 0.0f;
 			*(float *)&device->far_w = 1.0f;
 		}
-		device->flags &= ~DEVICE_AFFINE;
+		device->flags &= ~k_device_affine;
 		device->inverse_far_w = 1.0f / *(float *)&device->far_w;
 		if (matrix[3] == 0.0f && matrix[7] == 0.0f && matrix[11] == 0.0f && ((const dword *)matrix)[15] == 0x3f800000)      // 1.0f
-			device->flags |= DEVICE_AFFINE;
+			device->flags |= k_device_affine;
 		d3d_update_projection();
 		d3d_load_pass_through_program(device);
 	}
@@ -252,7 +254,7 @@ void __stdcall D3DDevice_SetViewport(void *data)
 		device->viewport_height = bottom - top;
 		device->viewport_near = viewport->near_z;
 		device->viewport_far = viewport->far_z;
-		g_changes |= CHANGED_POINTS;
+		g_changes |= k_changed_points;
 	}
 	D3DDevice_SetScissors(0, 0, 0);
 	d3d_update_projection();
@@ -277,11 +279,11 @@ void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 		push_dword *push = begin_push(device);
 		push_1(push, METHOD(1, NV097_SET_TEXTURE_CONTROL0) + stage * 64, 0);
 		device->put = push + 2;
-		device->texture_kinds[stage] = KIND_NONE;
-		g_changes |= CHANGED_COMBINERS | CHANGED_TEXTURE_PROGRAMS;
+		device->texture_kinds[stage] = k_kind_none;
+		g_changes |= k_changed_combiners | k_changed_texture_programs;
 		return;
 	}
-	texture->common += RESOURCE_USE;
+	texture->common += k_resource_use;
 	push_dword *start = begin_push(device);
 	push_2(start, METHOD(2, NV097_SET_TEXTURE_OFFSET) + stage * 64, texture->data, texture->format);
 	push_dword *push = start + 3;
@@ -294,23 +296,23 @@ void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 		push_1(push + 2, METHOD(1, NV097_SET_TEXTURE_IMAGE_RECT) + stage * 64, width << 16 | height);
 		push += 4;
 	}
-	dword format = texture->format & KIND_HEADER_BITS;
-	if (device->texture_kinds[stage] != (texture->format & KIND_HEADER_BITS))
+	dword format = texture->format & k_kind_header_bits;
+	if (device->texture_kinds[stage] != (texture->format & k_kind_header_bits))
 	{
-		if (format & KIND_LINEAR_DEPTH_BIT)
+		if (format & k_kind_linear_depth_bit)
 		{
-			dword code = texture->format & HEADER_FORMAT;
-			format &= ~KIND_LINEAR_DEPTH_BIT;
-			if (code >= FORMAT_D24S8 << 8 && code <= FORMAT_LINEAR_F16 << 8)
-				format |= KIND_DEPTH;
+			dword code = texture->format & k_header_format;
+			format &= ~k_kind_linear_depth_bit;
+			if (code >= k_format_d24s8 << 8 && code <= k_format_linear_f16 << 8)
+				format |= k_kind_depth;
 		}
 		device->texture_kinds[stage] = format;
-		g_changes |= CHANGED_TEXTURE_PROGRAMS;
+		g_changes |= k_changed_texture_programs;
 		if (old == 0)
 		{
 			push_1(push, METHOD(1, NV097_SET_TEXTURE_CONTROL0) + stage * 64, device->texture_controls[stage]);
 			push += 2;
-			g_changes |= CHANGED_COMBINERS;
+			g_changes |= k_changed_combiners;
 		}
 	}
 	device->put = push;
@@ -329,7 +331,7 @@ void __stdcall D3DDevice_SetPalette(dword stage, s_resource *palette)
 	device->palettes[stage] = palette;
 	if (palette != 0)
 	{
-		palette->common += RESOURCE_USE;
+		palette->common += k_resource_use;
 		dword size = palette->common >> 28;       // the size code, where the chip wants it
 		push_dword *push = begin_push(device);
 		push_1(push, METHOD(1, NV097_SET_TEXTURE_PALETTE) + stage * 64, palette->data | size);
@@ -337,22 +339,22 @@ void __stdcall D3DDevice_SetPalette(dword stage, s_resource *palette)
 	}
 }
 
-// Finds the memory for the result of a visibility test and marks it as open. Memory is taken for REPORTS_IN_BLOCK results at a time; null if
+// Finds the memory for the result of a visibility test and marks it as open. Memory is taken for k_reports_in_block results at a time; null if
 // there is none.
 // @retail 0x3f8570
 s_report *__stdcall d3d_find_report(dword index)
 {
 	s_device *device = g_current_device;
-	dword block = index / REPORTS_IN_BLOCK;
+	dword block = index / k_reports_in_block;
 	if (device->reports[block] == 0)
 	{
-		device->reports[block] = (s_report *)XMemAllocDefault(REPORTS_IN_BLOCK * sizeof(s_report), REPORT_MEMORY);
+		device->reports[block] = (s_report *)XMemAllocDefault(k_reports_in_block * sizeof(s_report), k_report_memory);
 		if (device->reports[block] == 0)
 			return 0;
 	}
-	s_report *report = &device->reports[block][index % REPORTS_IN_BLOCK];
-	if (!(device->flags & DEVICE_RECORDING))
-		report->status = REPORT_OPEN;
+	s_report *report = &device->reports[block][index % k_reports_in_block];
+	if (!(device->flags & k_device_recording))
+		report->status = k_report_open;
 	return report;
 }
 
@@ -363,27 +365,27 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 {
 	s_report *report = d3d_find_report(index);
 	if (report == 0)
-		return ERROR_NO_MEMORY;
+		return k_error_no_memory;
 	s_device *device = g_current_device;
 	report->time_low = device->time;       // the chip overwrites it; until then the fence behind which the result comes
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, (dword)report & PHYSICAL_BITS | GET_REPORT_PIXEL_COUNT);
+	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, (dword)report & k_physical_bits | k_get_report_pixel_count);
 	device->put = push + 3;
 	return 0;
 }
 
 // Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far,
-// ERROR_TEST_NOT_FINISHED is returned, and the push buffer is sent off.
+// k_error_test_not_finished is returned, and the push buffer is sent off.
 // @retail 0x3f8630
 HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, dword *time)
 {
 	s_device *device = g_current_device;
-	s_report *report = &device->reports[index / REPORTS_IN_BLOCK][index % REPORTS_IN_BLOCK];
-	if (report->status == REPORT_OPEN)
+	s_report *report = &device->reports[index / k_reports_in_block][index % k_reports_in_block];
+	if (report->status == k_report_open)
 	{
 		if (report->time_low == device->time)      // the end of the test may not have been sent yet
 			d3d_set_fence(0);
-		return ERROR_TEST_NOT_FINISHED;
+		return k_error_test_not_finished;
 	}
 	*pixels = report->pixels;
 	if (time != 0)
@@ -402,14 +404,14 @@ void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 	if (tile != 0 && tile->memory != 0)
 	{
 		s_tile copy = *tile;
-		if (!(copy.flags & TILE_COMPRESSED))
+		if (!(copy.flags & k_tile_compressed))
 		{
 			copy.depth_offset = 0;
 			copy.depth_start = 0;
 		}
 		s_tile *place = &device->tiles[index];
 		*place = copy;
-		device->miniport.set_tile(index, copy.memory & PHYSICAL_BITS, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
+		device->miniport.set_tile(index, copy.memory & k_physical_bits, copy.size, copy.pitch, copy.flags, copy.depth_start, copy.depth_offset);
 	}
 	else
 	{
@@ -486,8 +488,8 @@ s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 	s_surface *surface = (s_surface *)MmAllocateContiguousMemoryEx(size + 64, 0, 0x7ffffff, 64, PAGE_READWRITE | PAGE_WRITECOMBINE);
 	if (surface == 0)
 		return 0;
-	surface->data = (dword)((byte *)surface + 64) & PHYSICAL_BITS;
-	surface->common = RESOURCE_OWN_PICTURE | RESOURCE_ALLOCATED | TYPE_SURFACE | 1;
+	surface->data = (dword)((byte *)surface + 64) & k_physical_bits;
+	surface->common = k_resource_own_picture | k_resource_allocated | k_type_surface | 1;
 	surface->format = height;
 	surface->size = width;
 	surface->parent = 0;
@@ -508,7 +510,7 @@ HRESULT __stdcall D3DDevice_PersistDisplay()
 		AvSetSavedDataAddress(0);
 	}
 	if (device->reference_count == 0)
-		return ERROR_FAIL;
+		return k_error_fail;
 	s_miniport *miniport = &device->miniport;
 	dword index = miniport->flip_count & 1;
 	while (miniport->flips[index].pending != 0)
@@ -519,9 +521,9 @@ HRESULT __stdcall D3DDevice_PersistDisplay()
 	dword height = surface->height();
 	s_surface *copy = d3d_create_picture(width, height, format);
 	if (copy == 0)
-		return ERROR_FAIL;
+		return k_error_fail;
 	d3d_copy_rectangles(surface, 0, 0, copy, 0);
-	d3d_wait_for_fence(g_current_device->time, WAIT_FOR_ALL);
+	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
 	void *registers = miniport->registers;      // the display shows the copy from now on
 	dword mode = device->miniport.display_mode;
 	dword step = 0;
@@ -545,7 +547,7 @@ void __stdcall d3d_set_flicker_filter(dword value)
 	s_device *device = g_current_device;
 	if (g_flicker_filter_known != 0 && g_flicker_filter == value)
 		return;
-	AvSendTVEncoderOption(device->miniport.registers, ENCODER_FLICKER_FILTER, value, 0);
+	AvSendTVEncoderOption(device->miniport.registers, k_encoder_flicker_filter, value, 0);
 	g_flicker_filter_known = 1;
 	g_flicker_filter = value;
 }
@@ -557,7 +559,7 @@ void __stdcall D3DDevice_SetSoftDisplayFilter(dword enable)
 	s_device *device = g_current_device;
 	if (g_soft_display_filter_known != 0 && g_soft_display_filter == (enable != 0))
 		return;
-	AvSendTVEncoderOption(device->miniport.registers, ENCODER_SOFT_FILTER, enable, 0);
+	AvSendTVEncoderOption(device->miniport.registers, k_encoder_soft_filter, enable, 0);
 	g_soft_display_filter_known = 1;
 	g_soft_display_filter = enable != 0;
 }
@@ -568,7 +570,7 @@ void __stdcall D3DDevice_SetStipple(const dword *pattern)
 {
 	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
-	if (!(device->flags & DEVICE_NO_COPIES))
+	if (!(device->flags & k_device_no_copies))
 		memcpy(device->stipple, pattern, sizeof(device->stipple));
 	push[0] = METHOD(32, NV097_SET_STIPPLE_PATTERN);
 	memcpy((dword *)push + 1, pattern, 32 * 4);
@@ -576,6 +578,7 @@ void __stdcall D3DDevice_SetStipple(const dword *pattern)
 }
 
 struct s_gamma { byte values[0x300]; };
+CHECK_SIZE(s_gamma, 0x300);
 
 // Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. Returns
 // E_INVALIDARG for questions that it does not know.
@@ -583,87 +586,88 @@ struct s_gamma { byte values[0x300]; };
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 {
 	s_device *device = g_current_device;
-	dword kind = question & QUESTION_KIND;
-	if (kind == QUESTION_RENDER_STATE)
+	dword kind = question & k_question_kind;
+	if (kind == k_question_render_state)
 	{
-		*answer = g_render_states[question & ~QUESTION_KIND];
+		*answer = g_render_states[question & ~k_question_kind];
 		return 0;
 	}
-	if (kind == QUESTION_STAGE_STATE)
+	if (kind == k_question_stage_state)
 	{
 		dword state = question & 0xff;
 		dword stage = (question >> 8) & 0xffff;
-		if (stage >= 4 || state >= TS_COUNT)
-			return ERROR_ARGUMENT;
+		if (stage >= 4 || state >= k_ts_count)
+			return k_error_argument;
 		*answer = g_stage_states[stage][state];
 		return 0;
 	}
-	if (kind == QUESTION_PALETTE)
+	if (kind == k_question_palette)
 	{
 		dword stage = question & 0xff;
 		if (stage >= 4)
-			return ERROR_ARGUMENT;
+			return k_error_argument;
 		s_resource *palette = device->palettes[stage];
 		if (palette == 0)
-			return ERROR_ARGUMENT;
+			return k_error_argument;
 		int size = palette->common >> 30;
 		if (size > 3)
-			return ERROR_ARGUMENT;
+			return k_error_argument;
 		dword count = 1 << (8 - size);
 		answer[0] = count;       // then the colors
-		memcpy(answer + 1, (const void *)(palette->data | CACHED_ADDRESS), count * 4);
+		memcpy(answer + 1, (const void *)(palette->data | k_cached_address), count * 4);
 		return 0;
 	}
 	switch (question)
 	{
-	case QUESTION_FINISH:
+	case _question_finish:
 		d3d_kick_and_wait(device);
 		return 0;
-	case QUESTION_FRONT_BUFFER:
+	case _question_front_buffer:
 		*answer = (dword)device->front_buffer;
 		return 0;
-	case QUESTION_BACK_BUFFER:
+	case _question_back_buffer:
 		*answer = (dword)device->back_buffer;
 		return 0;
-	case QUESTION_THIRD_BUFFER:
+	case _question_third_buffer:
 		*answer = (dword)device->third_buffer;
 		return 0;
-	case QUESTION_DEPTH_BUFFER:
+	case _question_depth_buffer:
 		*answer = (dword)device->depth_buffer;
 		return 0;
-	case QUESTION_TEXTURE:
-	case QUESTION_TEXTURE + 1:
-	case QUESTION_TEXTURE + 2:
-	case QUESTION_TEXTURE + 3:
-		*answer = (dword)device->textures[question - QUESTION_TEXTURE];
+	case _question_texture:
+	case _question_texture + 1:
+	case _question_texture + 2:
+	case _question_texture + 3:
+		*answer = (dword)device->textures[question - _question_texture];
 		return 0;
-	case QUESTION_TILE:
-	case QUESTION_TILE + 1:
-	case QUESTION_TILE + 2:
-	case QUESTION_TILE + 3:
-	case QUESTION_TILE + 4:
-	case QUESTION_TILE + 5:
-	case QUESTION_TILE + 6:
-	case QUESTION_TILE + 7:
-		*(s_tile *)answer = device->tiles[question - QUESTION_TILE];
+	case _question_tile:
+	case _question_tile + 1:
+	case _question_tile + 2:
+	case _question_tile + 3:
+	case _question_tile + 4:
+	case _question_tile + 5:
+	case _question_tile + 6:
+	case _question_tile + 7:
+		*(s_tile *)answer = device->tiles[question - _question_tile];
 		return 0;
-	case QUESTION_GAMMA:
+	case _question_gamma:
 		*(s_gamma *)answer = *(const s_gamma *)device->miniport.gamma[device->miniport.gamma_index];
 		return 0;
-	case QUESTION_PUT:
+	case _question_put:
 		*answer = (dword)device->put;
 		return 0;
-	case QUESTION_RENDER_TARGET:
+	case _question_render_target:
 		*answer = (dword)device->render_target;
 		return 0;
-	case QUESTION_FIELD_1C1C:
+	case _question_field_1c1c:
 		*answer = device->field_1c1c;
 		return 0;
 	}
-	return ERROR_ARGUMENT;
+	return k_error_argument;
 }
 
 struct s_setting { int number; dword value; };
+CHECK_SIZE(s_setting, 0x8);
 
 extern const s_setting g_quad_render_states[20];
 extern const s_setting g_quad_stage_states[11];
@@ -678,7 +682,7 @@ void __stdcall d3d_set_quad_states()
 	{
 		int state = g_quad_render_states[i].number;
 		dword value = g_quad_render_states[i].value;
-		if (state < FIRST_MARKED_STATE && (g_current_device->flags & DEVICE_NO_COPIES) || value != g_render_states[state])
+		if (state < k_first_marked_state && (g_current_device->flags & k_device_no_copies) || value != g_render_states[state])
 			set_render_state(state, value);
 	}
 	for (dword i = 0; i < 11; i++)
@@ -687,21 +691,21 @@ void __stdcall d3d_set_quad_states()
 			d3d_set_stage_state(0, g_quad_stage_states[i].number, g_quad_stage_states[i].value);
 	}
 	D3DDevice_SetPixelShader(0);
-	dword filter = g_render_states[RS_SWAP_FILTER];
-	if (filter != g_stage_states[0][TS_MINIFY])
+	dword filter = g_render_states[_rs_swap_filter];
+	if (filter != g_stage_states[0][_ts_minify])
 	{
 		g_changes |= CHANGED_TEXTURE(0);
-		g_stage_states[0][TS_MINIFY] = filter;
+		g_stage_states[0][_ts_minify] = filter;
 	}
-	if (filter != g_stage_states[0][TS_MAGNIFY])
+	if (filter != g_stage_states[0][_ts_magnify])
 	{
 		g_changes |= CHANGED_TEXTURE(0);
-		g_stage_states[0][TS_MAGNIFY] = filter;
+		g_stage_states[0][_ts_magnify] = filter;
 	}
-	if (g_stage_states[1][TS_COLOR_OPERATION] != OP_DISABLE)
+	if (g_stage_states[1][_ts_color_operation] != _op_disable)
 	{
-		g_changes |= CHANGED_COMBINERS;
-		g_stage_states[1][TS_COLOR_OPERATION] = OP_DISABLE;
+		g_changes |= k_changed_combiners;
+		g_stage_states[1][_ts_color_operation] = _op_disable;
 	}
 	d3d_send_changes();
 	{
@@ -711,7 +715,7 @@ void __stdcall d3d_set_quad_states()
 		device->put = d3d_push_program(push + 2, g_quad_program, 8);
 	}
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_PROGRAM, 0);
+	push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_program, 0);
 	push_1(push + 3, METHOD(1, NV097_SET_TRANSFORM_PROGRAM_START), 0);
-	device->put = push_two(push + 5, METHOD(2, NV097_SET_CLIP_MIN), 0.0f, HIGHEST_D24);
+	device->put = push_two(push + 5, METHOD(2, NV097_SET_CLIP_MIN), 0.0f, k_highest_d24);
 }

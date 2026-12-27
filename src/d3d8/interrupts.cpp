@@ -4,6 +4,7 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_miniport.h"
 #include <conio.h>
+#include "layout_checks.h"
 #pragma intrinsic(_inp)
 extern "C" void _ReadWriteBarrier();
 #pragma intrinsic(_ReadWriteBarrier)
@@ -17,12 +18,12 @@ extern s_fence g_device_patches[];     // 64 records of 20 bytes, see d3d_run_pa
 void __cdecl d3d_debug_print(const char *text, ...);
 
 // the `type` of an error
-#define ERROR_OF_ENGINE 0
-#define ERROR_OF_QUEUE 1
-#define ERROR_OF_COMMAND 3
+#define k_error_of_engine 0
+#define k_error_of_queue 1
+#define k_error_of_command 3
 
 struct s_patch;
-#define PATCH_SIZE 20
+#define k_patch_size 20
 void __stdcall d3d_run_patches(s_patch *patch);
 
 // Reads the processor's clock counter; only the low half is used.
@@ -36,9 +37,9 @@ dword s_miniport::read_processor_clock()
 // asks which half picture is shown; the answer is the other way round at 50 hertz
 __forceinline void read_field(s_miniport *miniport)
 {
-	dword field = ~(_inp(FIELD_PORT) >> 5) & 1;
+	dword field = ~(_inp(k_field_port) >> 5) & 1;
 	miniport->first_field = field;
-	if ((miniport->display_mode & DISPLAY_KIND) == DISPLAY_50_HERTZ)
+	if ((miniport->display_mode & k_display_kind) == k_display_50_hertz)
 		miniport->first_field = field == 0;
 }
 
@@ -50,9 +51,9 @@ byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
 	s_registers *registers = miniport->registers;
 	if (miniport->interrupts_enabled == 0 || READ(registers, NV_PMC_INTR_EN_0) == 0)
 		return 0;
-	dword kind = miniport->display_mode & DISPLAY_KIND;
-	dword interlaced = kind == DISPLAY_HIGH_DEFINITION && (miniport->mode_flags & MODE_INTERLACED) ? 1 : 0;
-	if (miniport->deferred_call_pending == 0 && ((miniport->mode_flags & MODE_FIELDS) || interlaced)
+	dword kind = miniport->display_mode & k_display_kind;
+	dword interlaced = kind == k_display_high_definition && (miniport->mode_flags & k_mode_interlaced) ? 1 : 0;
+	if (miniport->deferred_call_pending == 0 && ((miniport->mode_flags & k_mode_fields) || interlaced)
 		&& (READ(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC))
 	{
 		read_field(miniport);
@@ -144,10 +145,11 @@ dword s_miniport::show_due_pictures()
 }
 
 struct s_retrace { dword count, flips, kind; };      // for the title's callback
+CHECK_SIZE(s_retrace, 0xc);
 
-#define RETRACE_NOTHING 0
-#define RETRACE_SHOWN 1       // a new picture is on the screen
-#define RETRACE_LATE 2        // one should be, but the title was not ready
+#define k_retrace_nothing 0
+#define k_retrace_shown 1       // a new picture is on the screen
+#define k_retrace_late 2        // one should be, but the title was not ready
 
 // A vertical retrace: counts it, shows what is due and calls the title's callback. Always returns 0.
 // @retail 0x3fed90
@@ -160,15 +162,15 @@ dword s_miniport::handle_retrace()
 	retrace_clock = now;
 	retrace_count++;
 	byte saved = READ8(registers, NV_PRMCIO_CRX);
-	dword kind = RETRACE_NOTHING;
+	dword kind = k_retrace_nothing;
 	if (show_due_pictures() != 0)
-		kind = RETRACE_SHOWN;
+		kind = k_retrace_shown;
 	else if (retrace_count == next_flip_retrace)
 	{
 		next_flip_retrace++;
-		kind = RETRACE_LATE;
+		kind = k_retrace_late;
 	}
-	if (!(mode_flags & MODE_FIELDS))      // with half pictures the interrupt function has done it already
+	if (!(mode_flags & k_mode_fields))      // with half pictures the interrupt function has done it already
 		read_field(this);
 	do
 		REGISTER(registers, NV_PCRTC_INTR_0) = 1;
@@ -262,7 +264,7 @@ dword s_miniport::handle_graphics()
 			if (method == NV097_NO_OPERATION)
 				run_command(data);
 			else
-				d3d_stop_on_error(ERROR_OF_ENGINE, source, method, data);
+				d3d_stop_on_error(k_error_of_engine, source, method, data);
 		}
 	}
 done:
@@ -274,7 +276,7 @@ done:
 __forceinline void report_error(dword type, dword source, dword method, dword data)
 {
 	d3d_debug_print(g_text_chip_error);
-	dword status = REGISTER(CHIP_ADDRESS, NV_PGRAPH_CTX_SWITCH1);
+	dword status = REGISTER(k_chip_address, NV_PGRAPH_CTX_SWITCH1);
 	d3d_debug_print(g_text_new_line);
 	d3d_debug_print(g_text_error_details, type, source, status & 0xff, method, data);
 	__asm int 3
@@ -311,7 +313,7 @@ dword __stdcall d3d_handle_fifo(s_miniport *miniport)
 	}
 	if (status & NV_PFIFO_INTR_0_DMA_PUSHER)
 	{
-		report_error(ERROR_OF_QUEUE, 0, 0, 0);
+		report_error(k_error_of_queue, 0, 0, 0);
 		REGISTER(registers, NV_PFIFO_INTR_0) = NV_PFIFO_INTR_0_DMA_PUSHER;
 		REGISTER(registers, NV_PFIFO_CACHE1_DMA_STATE) = 0;
 		if (READ(registers, NV_PFIFO_CACHE1_DMA_PUT) != READ(registers, NV_PFIFO_CACHE1_DMA_GET))
@@ -319,14 +321,14 @@ dword __stdcall d3d_handle_fifo(s_miniport *miniport)
 	}
 	if (READ(registers, NV_PFIFO_CACHE1_DMA_PUSH) & NV_PFIFO_CACHE1_DMA_PUSH_STATUS)
 	{
-		while (!(READ(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK) && READ(registers, NV_PFIFO_INTR_0) == 0)
+		while (!(READ(registers, NV_PFIFO_CACHE1_STATUS) & k_low_mark) && READ(registers, NV_PFIFO_INTR_0) == 0)
 		{
 			if (READ(registers, NV_PGRAPH_INTR) != 0)
 				miniport->handle_graphics();
 			if (READ(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC)
 				miniport->handle_retrace();
 		}
-		if (READ8(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK)
+		if (READ8(registers, NV_PFIFO_CACHE1_STATUS) & k_low_mark)
 		{
 			while (READ8(registers, NV_PFIFO_CACHES) & 0x10)
 				;
@@ -350,6 +352,7 @@ struct s_swap                 // for the title's callback
 	dword time;               // processor clocks until then
 	dword frame_time;         // processor clocks of an interval
 };
+CHECK_SIZE(s_swap, 0x14);
 
 // Runs a software command from the push buffer (COMMAND_), for which the chip has stopped.
 // @retail 0x3ff240
@@ -359,10 +362,10 @@ void s_miniport::run_command(dword data)
 	dword argument = data >> 5;
 	switch (data & 0x1f)
 	{
-	case COMMAND_SHOW_PICTURE:
+	case k_command_show_picture:
 	{
 		dword interval = argument & 7;
-		dword at_once = argument & SHOW_AT_ONCE;
+		dword at_once = argument & k_show_at_once;
 		dword address = argument & ~0xf;
 		dword picture = last_flip_retrace + interval;
 		dword late = 0;
@@ -404,43 +407,43 @@ void s_miniport::run_command(dword data)
 		}
 		break;
 	}
-	case COMMAND_PATCH_OF_DEVICE:
+	case k_command_patch_of_device:
 		g_patches_waiting--;
-		d3d_run_patches((s_patch *)((byte *)g_device_patches + argument * PATCH_SIZE));
+		d3d_run_patches((s_patch *)((byte *)g_device_patches + argument * k_patch_size));
 		d3d_flush_write_buffer();
 		break;
-	case COMMAND_PATCH_COUNTED:
+	case k_command_patch_counted:
 		g_patches_waiting--;
-	case COMMAND_PATCH:
-		d3d_run_patches((s_patch *)(argument | CACHED_ADDRESS));
+	case k_command_patch:
+		d3d_run_patches((s_patch *)(argument | k_cached_address));
 		d3d_flush_write_buffer();
 		break;
-	case COMMAND_SIGNAL_FENCE:
+	case k_command_signal_fence:
 		KeSetEvent((PKEVENT)&fence_event, 1, 0);
 		break;
-	case COMMAND_CALLBACK:
-	case COMMAND_CALLBACK_IDLE:
+	case k_command_callback:
+	case k_command_callback_idle:
 	{
 		void (__cdecl *callback)(dword) = (void (__cdecl *)(dword))REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
 		callback(REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE));
 		break;
 	}
-	case COMMAND_NOISE:
+	case k_command_noise:
 		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = 0xe00050;
 		REGISTER(registers, NV_PGRAPH_RDI_DATA) = argument;
 		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = 0xdf0008;
 		REGISTER(registers, NV_PGRAPH_RDI_DATA) = argument;
 		break;
-	case COMMAND_WRITE_REGISTER:
+	case k_command_write_register:
 	{
 		dword offset = REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
 		REGISTER(registers, offset) = REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE);
 		break;
 	}
-	case COMMAND_NOTHING:
+	case k_command_nothing:
 		break;
 	default:
-		report_error(ERROR_OF_COMMAND, 0, 0, data);
+		report_error(k_error_of_command, 0, 0, data);
 		break;
 	}
 }
@@ -453,7 +456,7 @@ void __stdcall d3d_shut_down(void **routine)
 	s_registers *registers = miniport->registers;
 	if (g_video_settings != 0)
 	{
-		if ((g_video_settings & MODE_CABLE) != AV_PACK_SCART && (g_video_settings & MODE_CABLE) != AV_PACK_VGA)
+		if ((g_video_settings & k_mode_cable) != AV_PACK_SCART && (g_video_settings & k_mode_cable) != AV_PACK_VGA)
 			REGISTER(registers, 0x68084c) = 0x800080;      // a register without a public name; probably what black is for this cable
 		else
 			REGISTER(registers, 0x68084c) = 0;

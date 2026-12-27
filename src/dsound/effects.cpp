@@ -2,6 +2,7 @@
 // c_effects::load_image.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "layout_checks.h"
 
 extern byte g_default_effects_image[];
 enum { default_image_size = 0x5cc };
@@ -16,16 +17,18 @@ struct s_effect_program           // the head of the program, from 0x800 of the 
 	dword field_14;               // 0x814
 	byte code[1];                 // 0x818
 };
+CHECK_SIZE(s_effect_program, 0x1c);
 struct s_effect_memory { byte system[0x800]; s_effect_program program; };
+CHECK_SIZE(s_effect_memory, 0x81c);
 
-#define EFFECT_COMMAND_COPY   2               // copies `data_count` dwords
-#define EFFECT_COMMAND_START  3               // loads the effects and runs them
-#define EFFECT_CODE_OFFSET    0x818           // s_effect_program::code
+#define k_effect_command_copy   2               // copies `data_count` dwords
+#define k_effect_command_start  3               // loads the effects and runs them
+#define k_effect_code_offset    0x818           // s_effect_program::code
 
 // the processor's own memories, as the bus shows them; the first 0x200 bytes of the data memory are the program's
-#define EFFECT_DATA_ADDRESS   (0xfe800000 + APU_EFFECTS_DATA + 0x200)
-#define EFFECT_DATA_2_ADDRESS (0xfe800000 + APU_EFFECTS_DATA_2)
-#define EFFECT_CODE_ADDRESS   (0xfe800000 + APU_EFFECTS_CODE)
+#define k_effect_data_address   (0xfe800000 + APU_EFFECTS_DATA + 0x200)
+#define k_effect_data_2_address (0xfe800000 + APU_EFFECTS_DATA_2)
+#define k_effect_code_address   (0xfe800000 + APU_EFFECTS_CODE)
 
 // Has no processor and no image yet; load_default_image and load_image do the rest.
 // @retail 0x37e195
@@ -35,7 +38,7 @@ c_effects::c_effects()
 	image = 0;
 	field_14 = 0x1000;
 	field_10 = 0;
-	changed = EFFECT_UNCHANGED;
+	changed = k_effect_unchanged;
 	changed_size = 0;
 }
 
@@ -48,8 +51,8 @@ void c_effects::load_default_image()
 	image = standard;
 	standard->data = g_default_effects_image;
 	standard->size = default_image_size;
-	processor = new c_signal_processor(SIGNAL_PROCESSOR_EFFECTS);
-	processor->map_memory(MAX_SCRATCH_PAGES + ENCODER_INPUT_PAGES + 1);   // the last one for what the effects return
+	processor = new c_signal_processor(_signal_processor_effects);
+	processor->map_memory(k_max_scratch_pages + k_encoder_input_pages + 1);   // the last one for what the effects return
 	if (processor)
 		processor->write(0, image->data, image->size);
 }
@@ -85,13 +88,13 @@ HRESULT c_effects::start_image(byte *)
 			return result;
 		code += layout->entries[i].code_size;
 		// the new addresses: the code goes behind the default image, the data into the processor's own memories
-		layout->entries[i].code += image->size + (EFFECT_CODE_ADDRESS - EFFECT_CODE_OFFSET);
-		layout->entries[i].data_2 += EFFECT_DATA_2_ADDRESS;
-		layout->entries[i].data += (long)(EFFECT_DATA_ADDRESS - EFFECT_CODE_OFFSET) / 4 - memory->program.code_count;
-		layout->entries[i].scratch += (dword)processor->scratch.address - EFFECTS_MEMORY_SIZE;
+		layout->entries[i].code += image->size + (k_effect_code_address - k_effect_code_offset);
+		layout->entries[i].data_2 += k_effect_data_2_address;
+		layout->entries[i].data += (long)(k_effect_data_address - k_effect_code_offset) / 4 - memory->program.code_count;
+		layout->entries[i].scratch += (dword)processor->scratch.address - k_effects_memory_size;
 	}
 	memcpy(description, layout, size);
-	memory->program.command = EFFECT_COMMAND_START;
+	memory->program.command = k_effect_command_start;
 	while (memory->program.command) {}
 	return 0;
 }
@@ -101,7 +104,7 @@ HRESULT c_effects::start_image(byte *)
 HRESULT c_effects::find_effect(dword index, s_effect_entry **out)
 {
 	if (index > description->count - 1)
-		return DSERR_INVALIDCALL;
+		return k_dserr_invalidcall;
 	*out = &description->entries[index];
 	return 0;
 }
@@ -116,19 +119,19 @@ void c_effects::commit(dword start, dword size)
 	{
 		start = changed;
 		size = changed_size;
-		if (start == EFFECT_UNCHANGED)
+		if (start == k_effect_unchanged)
 			return;
 		if (!size)
 			return;
 	}
 	s_effect_program *program = &((s_effect_memory *)processor->memory->address)->program;
 	while (program->command) {}
-	program->to = start / 4 - program->code_count - EFFECT_CODE_OFFSET / 4;
+	program->to = start / 4 - program->code_count - k_effect_code_offset / 4;
 	program->from = start;
 	program->data_count = size / 4;
-	program->command = EFFECT_COMMAND_COPY;
+	program->command = k_effect_command_copy;
 	changed_size = 0;
-	changed = EFFECT_UNCHANGED;
+	changed = k_effect_unchanged;
 }
 
 // Lets the effects processor see the encoder's input, in which it writes.
@@ -173,7 +176,7 @@ HRESULT c_effects::load_image(void *in, dword size, void **out)
 	program->from = from->from;
 	program->data_count = from->data_count;
 	program->field_14 = from->field_14;
-	processor->write(EFFECT_CODE_OFFSET, from->code, size - EFFECT_CODE_OFFSET);
+	processor->write(k_effect_code_offset, from->code, size - k_effect_code_offset);
 	HRESULT result = start_image((byte *)in);
 	if (SUCCEEDED(result))
 	{
@@ -184,7 +187,7 @@ HRESULT c_effects::load_image(void *in, dword size, void **out)
 	return result;
 }
 
-// Changes `size` bytes of an effect's state, from `offset` on. With EFFECT_DEFERRED they only go into the shared memory, and
+// Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred they only go into the shared memory, and
 // `commit` brings them to the processor; without it they also go into the processor's own memory at once. Fails if there is no
 // such effect.
 // @retail 0x37e52f
@@ -195,13 +198,13 @@ HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword 
 	if (SUCCEEDED(result))
 	{
 		s_effect_memory *memory = (s_effect_memory *)processor->memory->address;
-		dword start = (dword)entry->data + memory->program.code_count * 4 - (EFFECT_DATA_ADDRESS - EFFECT_CODE_OFFSET) + offset;   // in the shared memory
+		dword start = (dword)entry->data + memory->program.code_count * 4 - (k_effect_data_address - k_effect_code_offset) + offset;   // in the shared memory
 		processor->write(start, data, size);
-		if (flags & EFFECT_DEFERRED)
+		if (flags & k_effect_deferred)
 		{
 			// One range for all that has changed, with the gaps between. What overlaps is counted twice, so the range may end behind the
 			// last changed byte.
-			if (changed != EFFECT_UNCHANGED)
+			if (changed != k_effect_unchanged)
 			{
 				if (changed + changed_size < start)
 					size += start - changed_size - changed;

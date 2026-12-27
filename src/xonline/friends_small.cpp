@@ -4,7 +4,7 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define MOST_BLOCKED 250                     // users in a list of blocked users
+#define k_most_blocked 250                     // users in a list of blocked users
 
 // Which method of the presence service (PRESENCE_METHOD_..) a message to the presence server counts as. Each method has its own
 // shortest time between two calls.
@@ -13,14 +13,14 @@ dword __stdcall online_presence_method(dword message)
 {
 	switch (message)
 	{
-	case PRESENCE_0407:
-		return PRESENCE_METHOD_0407;
-	case PRESENCE_WATCH_PEERS:
-		return PRESENCE_METHOD_WATCH;
-	case PRESENCE_STOP_WATCHING:
-		return PRESENCE_METHOD_STOP;
+	case k_presence_0407:
+		return k_presence_method_0407;
+	case k_presence_watch_peers:
+		return k_presence_method_watch;
+	case k_presence_stop_watching:
+		return k_presence_method_stop;
 	}
-	return PRESENCE_METHOD_OTHER;
+	return k_presence_method_other;
 }
 
 // Makes a message with its head; the caller fills in the content behind it. `size` counts both. E_OUTOFMEMORY without memory;
@@ -28,11 +28,11 @@ dword __stdcall online_presence_method(dword message)
 // @retail 0x3b4bc3
 HRESULT c_client::friends_new_message(dword message, dword size, s_friends_message **out)
 {
-	s_friends_message *body = (s_friends_message *)memory_allocate(size, FRIENDS_BODY_TAG);
+	s_friends_message *body = (s_friends_message *)memory_allocate(size, k_friends_body_tag);
 	if (body == 0)
 		return E_OUTOFMEMORY;
 	body->type = message;
-	body->size = size - MESSAGE_HEAD;
+	body->size = size - k_message_head;
 	body->sequence = sequence++;
 	network_poll_logon(body->address, 0);
 	*out = body;
@@ -89,13 +89,13 @@ s_friend_entry *c_client::friends_find(s_friends_list *list, qword id)
 }
 
 // Takes the list of blocked users from the answer of the server: `count` ids from `*data` on, which is moved behind them.
-// ONLINE_WRONG_SIZE if there are more than 250 or if they go beyond `end`; the list is incomplete then.
+// k_online_wrong_size if there are more than 250 or if they go beyond `end`; the list is incomplete then.
 // @retail 0x3b552e
 HRESULT c_client::blocked_take_list(s_block_list *list, word count, dword version, byte **data, byte *end)
 {
 	dword i;
-	if (count > MOST_BLOCKED)
-		return ONLINE_WRONG_SIZE;
+	if (count > k_most_blocked)
+		return k_online_wrong_size;
 	list->count = count;
 	list->version = version;
 	for (i = 0; i < count; i++)
@@ -103,10 +103,10 @@ HRESULT c_client::blocked_take_list(s_block_list *list, word count, dword versio
 		qword *id = (qword *)*data;
 		*data += sizeof(qword);
 		if (*data > end)
-			return ONLINE_WRONG_SIZE;
+			return k_online_wrong_size;
 		list->entries[i].id = *id;
 	}
-	for (; i < MOST_BLOCKED; i++)
+	for (; i < k_most_blocked; i++)
 		list->entries[i].id = 0;
 	return 0;
 }

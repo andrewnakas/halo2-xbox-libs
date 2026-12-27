@@ -1,31 +1,31 @@
 // Online library: what the title does with friends: join, remove, answer requests and invitations, take invitations back, get the list.
 // Each function but friends_message_removed is behind a public one of api.cpp (XOnlineFriends...) and stands for itself. The usual
 // order: make a message with friends_new_message, send it with friends_send_message without waiting for the answer, change the list in
-// memory, tell the title. friends_task must exist for that (FRIENDS_NOT_STARTED); it owns the message until the answer comes. An error
+// memory, tell the title. friends_task must exist for that (k_friends_not_started); it owns the message until the answer comes. An error
 // of the server is not reported here: the task gets it.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 
 // answers to a friend request and to an invitation
-#define REQUEST_NO 0
-#define REQUEST_YES 1
-#define REQUEST_BLOCK 2                      // no, and never again
+#define k_request_no 0
+#define k_request_yes 1
+#define k_request_block 2                      // no, and never again
 
-// Keeps the invitation of a friend who plays another title in a file, for when that title is started. FRIENDS_SAME_TITLE if he
-// plays this one, FRIENDS_NOT_STARTED if no friends task runs for the player; else what friends_save_invitation returns.
+// Keeps the invitation of a friend who plays another title in a file, for when that title is started. k_friends_same_title if he
+// plays this one, k_friends_not_started if no friends task runs for the player; else what friends_save_invitation returns.
 // @retail 0x3b5b90
 HRESULT c_client::friends_join_game(long player, s_friend_entry *who)
 {
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	if (friends_task != 0 && friends_task_exists(player))
 	{
 		if (who->title_id != title_id)
 			return friends_save_invitation(player, who);
-		return FRIENDS_SAME_TITLE;
+		return k_friends_same_title;
 	}
-	return FRIENDS_NOT_STARTED;
+	return k_friends_not_started;
 }
 
 // Listener of the messages, called for each one that comes or goes. When the invitation of a friend is removed his mark goes too,
@@ -33,7 +33,7 @@ HRESULT c_client::friends_join_game(long player, s_friend_entry *who)
 // @retail 0x3b6554
 HRESULT c_client::friends_message_removed(void *, long player, long removed, s_message *message)
 {
-	if (removed && message->type == MESSAGE_GAME_INVITE)
+	if (removed && message->type == k_message_game_invite)
 	{
 		s_friends_list *list = players[player].friends;
 		if (list != 0)
@@ -41,11 +41,11 @@ HRESULT c_client::friends_message_removed(void *, long player, long removed, s_m
 			for (word i = 0; i < list->count; i++)
 				if (list->entries[i].id == message->sender)
 				{
-					if (list->entries[i].state & FRIEND_INVITED_US)
+					if (list->entries[i].state & k_friend_invited_us)
 					{
-						list->entries[i].state &= ~FRIEND_INVITED_US;
+						list->entries[i].state &= ~k_friend_invited_us;
 						friends_sort(list);
-						players[player].flags |= PLAYER_FRIENDS_CHANGED;
+						players[player].flags |= k_player_friends_changed;
 						SetEvent(players[player].task->event);
 					}
 					break;
@@ -72,11 +72,11 @@ HRESULT c_client::friends_remove(long player, const s_user_id *who)
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_friends_message *body = 0;
 	if (friends_task == 0)
 	{
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 		goto done;
 	}
 	if (friends_task_exists(player) && friends_find(players[player].friends, who->id) == 0)
@@ -84,19 +84,19 @@ HRESULT c_client::friends_remove(long player, const s_user_id *who)
 		result = 1;
 		goto done;
 	}
-	result = friends_new_message(PRESENCE_REMOVE_FRIEND, REQUEST_ONE_TARGET, &body);
+	result = friends_new_message(k_presence_remove_friend, k_request_one_target, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = players[player].user_id;
 	body->target = who->id;
-	result = friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
+	result = friends_send_message(body, k_request_one_target, k_answer_room, friends_task, k_presence_server, 0);
 	if (FAILED(result))
 		goto done;
 	if (friends_task_exists(player))
 	{
-		friends_remove_entry(players[player].friends, who->id, FRIEND_NO_VERSION);
+		friends_remove_entry(players[player].friends, who->id, k_friend_no_version);
 		friends_sort(players[player].friends);
-		players[player].flags |= PLAYER_FRIENDS_CHANGED;
+		players[player].flags |= k_player_friends_changed;
 		SetEvent(players[player].task->event);
 	}
 done:
@@ -113,7 +113,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 	HRESULT result;
 	dword i;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_friends_message *body = 0;
 	if (friends_task != 0 && (count == 0 || friends_task_exists(player)))
 	{
@@ -127,7 +127,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			for (i = 0; i < count; i++)
 			{
 				s_friend_entry *found = friends_find(players[player].friends, friends[i].id);
-				if (found != 0 && (found->state & FRIEND_SENT_INVITE))
+				if (found != 0 && (found->state & k_friend_sent_invite))
 					break;
 			}
 			if (i == count)
@@ -142,7 +142,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			if (list != 0)
 			{
 				for (i = 0; i < list->count; i++)
-					if (list->entries[i].state & FRIEND_SENT_INVITE)
+					if (list->entries[i].state & k_friend_sent_invite)
 						break;
 				if (i == list->count)
 				{
@@ -151,7 +151,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 				}
 			}
 		}
-		result = friends_new_message(PRESENCE_WITHDRAW_INVITATIONS, count * 8 + REQUEST_WITHDRAWAL, &body);
+		result = friends_new_message(k_presence_withdraw_invitations, count * 8 + k_request_withdrawal, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = players[player].user_id;
@@ -162,7 +162,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			for (i = 0; i < count; i++)
 				targets[i] = friends[i].id;
 		}
-		result = friends_send_message(body, count * 8 + REQUEST_WITHDRAWAL, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
+		result = friends_send_message(body, count * 8 + k_request_withdrawal, k_answer_room, friends_task, k_presence_server, 0);
 		if (FAILED(result))
 			goto done;
 		if (friends_task_exists(player))
@@ -170,37 +170,37 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			if (count > 0)
 			{
 				for (i = 0; i < count; i++)
-					friends_change_marks(players[player].friends, friends[i].id, FRIEND_OUR_INVITE_BITS, 0);
+					friends_change_marks(players[player].friends, friends[i].id, k_friend_our_invite_bits, 0);
 			}
 			else
 				friends_forget_our_invitations(players[player].friends);
-			players[player].flags |= PLAYER_FRIENDS_CHANGED;
+			players[player].flags |= k_player_friends_changed;
 			SetEvent(players[player].task->event);
 		}
 		else
-			players[player].flags |= PLAYER_INVITES_OVER;
+			players[player].flags |= k_player_invites_over;
 	}
 	else
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 done:
 	return result;
 }
 
 // Answers a friend request: yes, no, or no and never again (REQUEST_..; another number is not caught, and the message is missing
-// then). If a friends task runs for the player the list is asked first: FRIENDS_NO_SUCH_USER if the user is not in it,
-// FRIENDS_OWN_REQUEST if it was the player who asked, 1 if there is no request. After a yes the entry changes only when the server
+// then). If a friends task runs for the player the list is asked first: k_friends_no_such_user if the user is not in it,
+// k_friends_own_request if it was the player who asked, 1 if there is no request. After a yes the entry changes only when the server
 // has confirmed it.
 // @retail 0x3b7003
 HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long answer)
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_friends_message *body = 0;
 	dword size = 0;
 	if (friends_task == 0)
 	{
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 		goto done;
 	}
 	if (friends_task_exists(player))
@@ -208,15 +208,15 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 		s_friend_entry *found = friends_find(players[player].friends, who->id);
 		if (found == 0)
 		{
-			result = FRIENDS_NO_SUCH_USER;
+			result = k_friends_no_such_user;
 			goto done;
 		}
-		if (found->state & FRIEND_ASKED_BY_US)
+		if (found->state & k_friend_asked_by_us)
 		{
-			result = FRIENDS_OWN_REQUEST;
+			result = k_friends_own_request;
 			goto done;
 		}
-		if (!(found->state & FRIEND_ASKS_US))
+		if (!(found->state & k_friend_asks_us))
 		{
 			result = 1;
 			goto done;
@@ -224,38 +224,38 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 	}
 	switch (answer)
 	{
-	case REQUEST_NO:
-	case REQUEST_BLOCK:
-		size = REQUEST_REFUSAL;
-		result = friends_new_message(PRESENCE_REFUSE_FRIEND, size, &body);
+	case k_request_no:
+	case k_request_block:
+		size = k_request_refusal;
+		result = friends_new_message(k_presence_refuse_friend, size, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = players[player].user_id;
 		body->target = who->id;
-		body->block = answer == REQUEST_BLOCK;
+		body->block = answer == k_request_block;
 		break;
-	case REQUEST_YES:
-		size = REQUEST_ONE_TARGET;
-		result = friends_new_message(PRESENCE_ACCEPT_FRIEND, size, &body);
+	case k_request_yes:
+		size = k_request_one_target;
+		result = friends_new_message(k_presence_accept_friend, size, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = players[player].user_id;
 		body->target = who->id;
 		break;
 	}
-	result = friends_send_message(body, size, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
+	result = friends_send_message(body, size, k_answer_room, friends_task, k_presence_server, 0);
 	if (FAILED(result))
 		goto done;
 	if (friends_task_exists(player))
 	{
-		if (answer == REQUEST_YES)
+		if (answer == k_request_yes)
 			friends_sort(players[player].friends);
-		else if (answer == REQUEST_NO || answer == REQUEST_BLOCK)
+		else if (answer == k_request_no || answer == k_request_block)
 		{
-			friends_remove_entry(players[player].friends, who->id, FRIEND_NO_VERSION);
+			friends_remove_entry(players[player].friends, who->id, k_friend_no_version);
 			friends_sort(players[player].friends);
 		}
-		players[player].flags |= PLAYER_FRIENDS_CHANGED;
+		players[player].flags |= k_player_friends_changed;
 		SetEvent(players[player].task->event);
 	}
 done:
@@ -263,7 +263,7 @@ done:
 }
 
 // Answers the invitation of a friend (INVITE_..); the third answer removes the friend. After a yes the user's own invitations are
-// forgotten, and if the friend plays another title the invitation is kept in a file for that title. FRIENDS_NO_SUCH_USER if the
+// forgotten, and if the friend plays another title the invitation is kept in a file for that title. k_friends_no_such_user if the
 // friend is not in the list. Nothing is sent, and the result is 0, if there is no invitation or if the friend is in another session
 // than `who` says. If the file cannot be written the answer is not sent; its message is not freed then, as in the original.
 // @retail 0x3b71e4
@@ -271,7 +271,7 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 {
 	HRESULT result;
 	if (this == 0)
-		return ONLINE_NOT_STARTED;
+		return k_online_not_started;
 	s_friends_message *reply = 0;
 	s_friends_message *body = 0;
 	if (friends_task != 0 && friends_task_exists(player))
@@ -279,52 +279,52 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 		s_friend_entry *found = friends_find(players[player].friends, who->id);
 		if (found == 0)
 		{
-			result = FRIENDS_NO_SUCH_USER;
+			result = k_friends_no_such_user;
 			goto done;
 		}
-		if (answer == INVITE_REMOVE)
+		if (answer == k_invite_remove)
 		{
-			result = friends_new_message(PRESENCE_REMOVE_FRIEND, REQUEST_ONE_TARGET, &body);
+			result = friends_new_message(k_presence_remove_friend, k_request_one_target, &body);
 			if (FAILED(result))
 				goto done;
 			body->user_id = players[player].user_id;
 			body->target = who->id;
-			result = friends_send_message(body, REQUEST_ONE_TARGET, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
+			result = friends_send_message(body, k_request_one_target, k_answer_room, friends_task, k_presence_server, 0);
 			if (FAILED(result))
 				goto done;
 			if (friends_task_exists(player))
 			{
-				friends_remove_entry(players[player].friends, who->id, FRIEND_NO_VERSION);
+				friends_remove_entry(players[player].friends, who->id, k_friend_no_version);
 				friends_sort(players[player].friends);
-				players[player].flags |= PLAYER_FRIENDS_CHANGED;
+				players[player].flags |= k_player_friends_changed;
 				SetEvent(players[player].task->event);
 			}
 		}
-		else if (found->state & FRIEND_INVITED_US)
+		else if (found->state & k_friend_invited_us)
 		{
 			if (memcmp(&found->session, g_online_no_session, 8) == 0)
 			{
-				found->state &= ~FRIEND_INVITED_US;
+				found->state &= ~k_friend_invited_us;
 				result = 0;
 			}
 			else if (memcmp(&found->session, &who->session, 8) == 0)
 			{
-				result = friends_new_message(PRESENCE_ANSWER_INVITATION, REQUEST_INVITE_ANSWER, &reply);
+				result = friends_new_message(k_presence_answer_invitation, k_request_invite_answer, &reply);
 				if (FAILED(result))
 					goto done;
 				reply->user_id = players[player].user_id;
 				reply->target = who->id;
 				reply->target_session = who->session;
-				players[player].flags |= PLAYER_FRIENDS_CHANGED;
-				if (answer == INVITE_NO)
+				players[player].flags |= k_player_friends_changed;
+				if (answer == k_invite_no)
 				{
 					reply->accepted = 0;
 					friends_clear_invitation(players[player].friends, who->id, who->session);
 				}
-				else if (answer == INVITE_YES)
+				else if (answer == k_invite_yes)
 				{
 					reply->accepted = 1;
-					if (who->title_id != title_id || title_id == TEST_TITLE)
+					if (who->title_id != title_id || title_id == k_test_title)
 					{
 						result = friends_save_invitation(player, who);
 						if (FAILED(result))
@@ -332,10 +332,10 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 					}
 					friends_clear_invitation(players[player].friends, who->id, who->session);
 					friends_forget_our_invitations(players[player].friends);
-					players[player].flags |= PLAYER_FRIENDS_CHANGED;
+					players[player].flags |= k_player_friends_changed;
 					SetEvent(players[player].task->event);
 				}
-				result = friends_send_message(reply, REQUEST_INVITE_ANSWER, ANSWER_ROOM, friends_task, PRESENCE_SERVER, 0);
+				result = friends_send_message(reply, k_request_invite_answer, k_answer_room, friends_task, k_presence_server, 0);
 			}
 			else
 				result = 0;
@@ -344,7 +344,7 @@ HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, lo
 			result = 0;
 	}
 	else
-		result = FRIENDS_NOT_STARTED;
+		result = k_friends_not_started;
 done:
 	return result;
 }

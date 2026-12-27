@@ -17,7 +17,7 @@ long __stdcall float_to_long(float value)
 long __stdcall factor_to_volume(float factor)
 {
 	if (factor <= 0.0f)
-		return VOLUME_SILENT;
+		return k_volume_silent;
 	if (factor >= 1.0f)
 		return 0;
 	return float_to_long((float)log10(factor) * 2000.0f);   // 20 decibels for each power of ten
@@ -28,16 +28,16 @@ long __stdcall factor_to_volume(float factor)
 long __stdcall rate_to_pitch(dword rate)
 {
 	c_fpu_state state;
-	if (rate == PROCESSOR_RATE)
+	if (rate == k_processor_rate)
 		return 0;
-	return factor_to_pitch(rate * (1.0f / PROCESSOR_RATE));
+	return factor_to_pitch(rate * (1.0f / k_processor_rate));
 }
 
 // Turns a factor on the speed of playing into a pitch: 0 for 1, and 4096 more for each octave.
 // @retail 0x3801df
 long __stdcall factor_to_pitch(float factor)
 {
-	float octave = PITCH_OCTAVE;
+	float octave = k_pitch_octave;
 	long pitch;
 	__asm
 	{

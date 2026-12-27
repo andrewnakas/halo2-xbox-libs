@@ -9,7 +9,7 @@ extern "C"
 	int __cdecl _d_inttype(double);
 }
 
-enum { DOUBLE_HALF_EXPONENT = 1022 };                   // exponent, as a double stores it, of 0.5 up to 1
+enum { k_double_half_exponent = 1022 };                   // exponent, as a double stores it, of 0.5 up to 1
 
 #pragma auto_inline(off)
 
@@ -19,35 +19,35 @@ enum { DOUBLE_HALF_EXPONENT = 1022 };                   // exponent, as a double
 extern "C" double __cdecl ceil(double x)
 {
 	double result;
-	unsigned int control = _ctrlfp(g_ceil_control, X87_WHOLE_WORD);
-	if ((TOP_WORD(x) & DOUBLE_EXPONENT) == DOUBLE_EXPONENT)
+	unsigned int control = _ctrlfp(g_ceil_control, k_x87_whole_word);
+	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
 	{
 		switch (_sptype(x))
 		{
-		case SPECIAL_INFINITE:
-		case SPECIAL_MINUS_INFINITE:
-			_ctrlfp(control, X87_WHOLE_WORD);
+		case _special_infinite:
+		case _special_minus_infinite:
+			_ctrlfp(control, k_x87_whole_word);
 			return x;
-		case SPECIAL_QUIET_NAN:
-			return _handle_qnan1(OPERATION_CEIL, x, control);
+		case _special_quiet_nan:
+			return _handle_qnan1(_operation_ceil, x, control);
 		default:
-			return _except1(FAULT_INVALID, OPERATION_CEIL, x, x + 1.0, control);
+			return _except1(k_fault_invalid, _operation_ceil, x, x + 1.0, control);
 		}
 	}
 	result = _frnd(x);
 	if (result == x)
 	{
-		_ctrlfp(control, X87_WHOLE_WORD);
+		_ctrlfp(control, k_x87_whole_word);
 		return result;
 	}
 	else
 	{
-		if (control & X87_INEXACT)
+		if (control & _x87_inexact)
 		{
-			_ctrlfp(control, X87_WHOLE_WORD);
+			_ctrlfp(control, k_x87_whole_word);
 			return result;
 		}
-		return _except1(FAULT_INEXACT, OPERATION_CEIL, x, result, control);
+		return _except1(k_fault_inexact, _operation_ceil, x, result, control);
 	}
 }
 
@@ -56,35 +56,35 @@ extern "C" double __cdecl ceil(double x)
 extern "C" double __cdecl floor(double x)
 {
 	double result;
-	unsigned int control = _ctrlfp(g_floor_control, X87_WHOLE_WORD);
-	if ((TOP_WORD(x) & DOUBLE_EXPONENT) == DOUBLE_EXPONENT)
+	unsigned int control = _ctrlfp(g_floor_control, k_x87_whole_word);
+	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
 	{
 		switch (_sptype(x))
 		{
-		case SPECIAL_INFINITE:
-		case SPECIAL_MINUS_INFINITE:
-			_ctrlfp(control, X87_WHOLE_WORD);
+		case _special_infinite:
+		case _special_minus_infinite:
+			_ctrlfp(control, k_x87_whole_word);
 			return x;
-		case SPECIAL_QUIET_NAN:
-			return _handle_qnan1(OPERATION_FLOOR, x, control);
+		case _special_quiet_nan:
+			return _handle_qnan1(_operation_floor, x, control);
 		default:
-			return _except1(FAULT_INVALID, OPERATION_FLOOR, x, x + 1.0, control);
+			return _except1(k_fault_invalid, _operation_floor, x, x + 1.0, control);
 		}
 	}
 	result = _frnd(x);
 	if (result == x)
 	{
-		_ctrlfp(control, X87_WHOLE_WORD);
+		_ctrlfp(control, k_x87_whole_word);
 		return result;
 	}
 	else
 	{
-		if (control & X87_INEXACT)
+		if (control & _x87_inexact)
 		{
-			_ctrlfp(control, X87_WHOLE_WORD);
+			_ctrlfp(control, k_x87_whole_word);
 			return result;
 		}
-		return _except1(FAULT_INEXACT, OPERATION_FLOOR, x, result, control);
+		return _except1(k_fault_inexact, _operation_floor, x, result, control);
 	}
 }
 
@@ -110,7 +110,7 @@ extern "C" double __cdecl _frnd(double x)
 extern "C" double __cdecl _set_exp(double x, int exponent)
 {
 	double result = x;
-	TOP_WORD(result) = (TOP_WORD(x) & 0x800f) | ((exponent + DOUBLE_HALF_EXPONENT) << 4);
+	TOP_WORD(result) = (TOP_WORD(x) & 0x800f) | ((exponent + k_double_half_exponent) << 4);
 	return result;
 }
 
@@ -119,14 +119,14 @@ extern "C" double __cdecl _set_exp(double x, int exponent)
 extern "C" int __cdecl _sptype(double x)
 {
 	if (IS_INFINITE(x))
-		return SPECIAL_INFINITE;
+		return _special_infinite;
 	if (IS_MINUS_INFINITE(x))
-		return SPECIAL_MINUS_INFINITE;
-	if ((TOP_WORD(x) & (DOUBLE_EXPONENT | DOUBLE_QUIET)) == (DOUBLE_EXPONENT | DOUBLE_QUIET))
-		return SPECIAL_QUIET_NAN;
-	if ((TOP_WORD(x) & (DOUBLE_EXPONENT | DOUBLE_QUIET)) == DOUBLE_EXPONENT
+		return _special_minus_infinite;
+	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == (k_double_exponent | k_double_quiet))
+		return _special_quiet_nan;
+	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == k_double_exponent
 		&& ((HIGH_LONG(x) & 0x7ffff) || LOW_LONG(x)))
-		return SPECIAL_SIGNALLING_NAN;
+		return _special_signalling_nan;
 	return 0;
 }
 
@@ -141,7 +141,7 @@ extern "C" double __cdecl _decomp(double x, int *result)
 		mantissa = 0.0;
 		exponent = 0;
 	}
-	else if ((TOP_WORD(x) & DOUBLE_EXPONENT) == 0
+	else if ((TOP_WORD(x) & k_double_exponent) == 0
 		&& ((HIGH_LONG(x) & 0xfffff) || LOW_LONG(x)))
 	{
 		int negative;
@@ -157,13 +157,13 @@ extern "C" double __cdecl _decomp(double x, int *result)
 		}
 		TOP_WORD(x) &= ~0x10;
 		if (negative)
-			TOP_WORD(x) |= DOUBLE_SIGN;
+			TOP_WORD(x) |= k_double_sign;
 		mantissa = _set_exp(x, 0);
 	}
 	else
 	{
 		mantissa = _set_exp(x, 0);
-		exponent = ((TOP_WORD(x) >> 4) & 0x7ff) - DOUBLE_HALF_EXPONENT;
+		exponent = ((TOP_WORD(x) >> 4) & 0x7ff) - k_double_half_exponent;
 	}
 	*result = exponent;
 	return mantissa;
@@ -174,22 +174,22 @@ extern "C" double __cdecl _decomp(double x, int *result)
 extern "C" int __cdecl _fpclass(double x)
 {
 	int sign;
-	if ((TOP_WORD(x) & DOUBLE_EXPONENT) == DOUBLE_EXPONENT)
+	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
 	{
 		switch (_sptype(x))
 		{
-		case SPECIAL_INFINITE:
+		case _special_infinite:
 			return _FPCLASS_PINF;
-		case SPECIAL_MINUS_INFINITE:
+		case _special_minus_infinite:
 			return _FPCLASS_NINF;
-		case SPECIAL_QUIET_NAN:
+		case _special_quiet_nan:
 			return _FPCLASS_QNAN;
 		default:
 			return _FPCLASS_SNAN;
 		}
 	}
-	sign = TOP_WORD(x) & DOUBLE_SIGN;
-	if ((TOP_WORD(x) & DOUBLE_EXPONENT) == 0 && ((HIGH_LONG(x) & 0xfffff) != 0 || LOW_LONG(x) != 0))
+	sign = TOP_WORD(x) & k_double_sign;
+	if ((TOP_WORD(x) & k_double_exponent) == 0 && ((HIGH_LONG(x) & 0xfffff) != 0 || LOW_LONG(x) != 0))
 		return sign ? _FPCLASS_ND : _FPCLASS_PD;
 	if (x == 0.0)
 		return sign ? _FPCLASS_NZ : _FPCLASS_PZ;
@@ -204,16 +204,16 @@ extern "C" int __cdecl _d_inttype(double x)
 {
 	double half, whole;
 	if (_fpclass(x) & (_FPCLASS_ND | _FPCLASS_PD))
-		return INTEGER_KIND_NONE;
+		return _integer_kind_none;
 	whole = _frnd(x);
 	if (whole == x)
 	{
 		half = x / 2;
 		if (_frnd(half) == half)
-			return INTEGER_KIND_EVEN;
-		return INTEGER_KIND_ODD;
+			return _integer_kind_even;
+		return _integer_kind_odd;
 	}
-	return INTEGER_KIND_NONE;
+	return _integer_kind_none;
 }
 
 // x to the power of y if one of them is infinite. Returns 1 if there is no result, which is not a number then.
@@ -259,9 +259,9 @@ extern "C" int __cdecl _powhlp(double x, double y, double *result)
 	{
 		int type = _d_inttype(y);
 		if (y > 0.0)
-			*result = type == INTEGER_KIND_ODD ? -g_infinity : g_infinity;
+			*result = type == _integer_kind_odd ? -g_infinity : g_infinity;
 		else if (y < 0.0)
-			*result = type == INTEGER_KIND_ODD ? g_minus_zero : 0.0;
+			*result = type == _integer_kind_odd ? g_minus_zero : 0.0;
 		else
 			*result = 1.0;
 	}

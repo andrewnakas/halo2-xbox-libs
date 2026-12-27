@@ -15,12 +15,12 @@ extern "C"
 	extern SIZE_T g_heap_decommit_block_threshold;            // default: only from blocks of at least so many bytes
 }
 
-#define MAXIMUM_DIRECT_THRESHOLD (MAXIMUM_UNITS * UNIT)
-#define HIGHEST_ADDRESS 0x7ffdefff
-#define RESERVE_GRANULARITY 0x10000
-#define TAG_RECORDS_SIZE 0x60c
-#define FIRST_RANGES 8                       // records of ranges that stand behind the heap's own record
-#define OWN_LOCK ((void *)-1)                // the lock will stand behind the heap's own record
+#define k_maximum_direct_threshold (k_maximum_units * k_unit)
+#define k_highest_address 0x7ffdefff
+#define k_reserve_granularity 0x10000
+#define k_tag_records_size 0x60c
+#define k_first_ranges 8                       // records of ranges that stand behind the heap's own record
+#define k_own_lock ((void *)-1)                // the lock will stand behind the heap's own record
 
 // a setting that is not given gets its default; what follows is written into both arms
 #define DEFAULT_THEN(field, value, next) \
@@ -34,8 +34,8 @@ extern "C"
 		next \
 	}
 #define LIMIT_DIRECT_THRESHOLD \
-	if (settings.direct_threshold == 0 || settings.direct_threshold > MAXIMUM_DIRECT_THRESHOLD) \
-		settings.direct_threshold = MAXIMUM_DIRECT_THRESHOLD;
+	if (settings.direct_threshold == 0 || settings.direct_threshold > k_maximum_direct_threshold) \
+		settings.direct_threshold = k_maximum_direct_threshold;
 
 // Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default.
 // Returns 0 on failure.
@@ -69,7 +69,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		if (!NT_SUCCESS(status))
 			return 0;
 	}
-	if (g_heap_debug_flags & HEAP_DEBUG_NO_COALESCE)
+	if (g_heap_debug_flags & k_heap_debug_no_coalesce)
 		flags |= HEAP_DISABLE_COALESCE_ON_FREE;
 	if (settings.segment_reserve == 0)
 		settings.segment_reserve = g_heap_segment_reserve;
@@ -77,7 +77,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		settings.segment_commit = g_heap_segment_commit;
 	DEFAULT_THEN(decommit_block_threshold, g_heap_decommit_block_threshold,
 		DEFAULT_THEN(decommit_total_threshold, g_heap_decommit_total_threshold,
-			DEFAULT_THEN(maximum_size, HIGHEST_ADDRESS, LIMIT_DIRECT_THRESHOLD)))
+			DEFAULT_THEN(maximum_size, k_highest_address, LIMIT_DIRECT_THRESHOLD)))
 	if (commit == 0)
 	{
 		commit = PAGE_SIZE;
@@ -90,7 +90,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	{
 		commit = commit + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 		if (reserve == 0)
-			reserve = commit + (RESERVE_GRANULARITY - 1) & ~(RESERVE_GRANULARITY - 1);
+			reserve = commit + (k_reserve_granularity - 1) & ~(k_reserve_granularity - 1);
 		else
 			reserve = reserve + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 	}
@@ -98,11 +98,11 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	if (!(flags & HEAP_NO_SERIALIZE))
 	{
 		if (lock != 0)
-			flags |= HEAP_LOCK_FROM_CALLER;
+			flags |= k_heap_lock_from_caller;
 		else
 		{
 			size += sizeof(RTL_CRITICAL_SECTION);
-			lock = OWN_LOCK;
+			lock = k_own_lock;
 		}
 	}
 	else if (lock != 0)
@@ -155,7 +155,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 				uncommitted = committed;
 			}
 		}
-		segment_flags = SEGMENT_FROM_CALLER;
+		segment_flags = k_segment_from_caller;
 		heap = (s_heap *)base;
 	}
 	else
@@ -184,9 +184,9 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	}
 
 	range = (s_heap_range *)((ULONG_PTR)(heap + 1) + 7 & ~7);
-	size += FIRST_RANGES * sizeof(s_heap_range);
+	size += k_first_ranges * sizeof(s_heap_range);
 	link = &heap->unused_ranges;
-	i = FIRST_RANGES;
+	i = k_first_ranges;
 	while (i--)
 	{
 		*link = range;
@@ -195,30 +195,30 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	}
 	header_end = (BYTE *)range;
 	*link = 0;
-	if (g_heap_debug_flags & HEAP_DEBUG_TAGS)
+	if (g_heap_debug_flags & k_heap_debug_tags)
 	{
 		heap->tag_records = (void *)((ULONG_PTR)header_end + 7 & ~7);
-		size += TAG_RECORDS_SIZE;
-		header_end = (BYTE *)heap->tag_records + TAG_RECORDS_SIZE;
+		size += k_tag_records_size;
+		header_end = (BYTE *)heap->tag_records + k_tag_records_size;
 	}
-	size = size + (UNIT - 1) & ~(UNIT - 1);
+	size = size + (k_unit - 1) & ~(k_unit - 1);
 	heap->entry.size = (WORD)(size >> 4);
-	heap->entry.flags = BLOCK_BUSY;
-	heap->signature = HEAP_SIGNATURE;
+	heap->entry.flags = k_block_busy;
+	heap->signature = k_heap_signature;
 	heap->flags = flags;
-	heap->forced_flags = flags & HEAP_FORCED_FLAGS;
+	heap->forced_flags = flags & k_heap_forced_flags;
 	heap->field_170 = 0xffff;
 	heap->header_size = (WORD)(header_end - (BYTE *)heap);
 	heap->field_3c = 0;
 	list = &heap->free_lists[0];
-	i = FREE_LISTS;
+	i = k_free_lists;
 	while (i--)
 	{
 		InitializeListHead(list);
 		list++;
 	}
 	InitializeListHead(&heap->direct_blocks);
-	if (lock == OWN_LOCK)
+	if (lock == k_own_lock)
 	{
 		lock = header_end;
 		RtlInitializeCriticalSection((PRTL_CRITICAL_SECTION)lock);
@@ -232,10 +232,10 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->decommit_block_threshold = settings.decommit_block_threshold >> 4;
 	heap->decommit_total_threshold = settings.decommit_total_threshold >> 4;
 	heap->maximum_size = settings.maximum_size;
-	heap->direct_threshold = settings.direct_threshold + (UNIT - 1) >> 4;
+	heap->direct_threshold = settings.direct_threshold + (k_unit - 1) >> 4;
 	heap->commit = settings.commit;
-	heap->alignment_round = UNIT + (UNIT - 1);
-	heap->alignment_mask = ~(UNIT - 1);
+	heap->alignment_round = k_unit + (k_unit - 1);
+	heap->alignment_mask = ~(k_unit - 1);
 	return heap;
 }
 
@@ -271,7 +271,7 @@ HANDLE WINAPI RtlDestroyHeap(HANDLE handle)
 		size = 0;
 		NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
 	}
-	i = HEAP_SEGMENTS;
+	i = k_heap_segments;
 	while (i--)
 	{
 		s_heap_segment *segment = heap->segments[i];

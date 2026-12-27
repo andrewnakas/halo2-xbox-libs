@@ -2,6 +2,7 @@
 // consoles and probe_receive_channel_answer for servers; probe_fill_quality makes the results.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 extern "C" long __stdcall MulDiv(long number, long numerator, long denominator);
 
@@ -16,6 +17,7 @@ struct s_channel_reply            // the answer to a probe through a channel; th
 	dword gap;                    // 0x14
 	byte data[1];                 // 0x18
 };
+CHECK_SIZE(s_channel_reply, 0x1c);
 enum { k_channel_reply_head_size = 0x18 };
 
 enum                              // of the rates, in bits per second

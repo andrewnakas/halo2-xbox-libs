@@ -10,7 +10,7 @@ extern "C"
 	unsigned long __cdecl _exception_code(void);
 }
 
-#define LONG_TAG 0x3c000000                  // a tag above 255, for which the header of a block has no room
+#define k_long_tag 0x3c000000                  // a tag above 255, for which the header of a block has no room
 
 // Takes a free block of any length out of its list; a list that becomes empty loses its bit.
 #define REMOVE_ANY_BLOCK(heap, block) \
@@ -19,7 +19,7 @@ extern "C"
 		LIST_ENTRY *previous_entry = (block)->free.Blink; \
 		previous_entry->Flink = next_entry; \
 		next_entry->Blink = previous_entry; \
-		if (next_entry == previous_entry && (block)->size < FREE_LISTS) \
+		if (next_entry == previous_entry && (block)->size < k_free_lists) \
 			CLEAR_FREE_BIT(heap, block) \
 	}
 
@@ -27,17 +27,17 @@ extern "C"
 #define REMOVE_FREE_BLOCK(heap, block) \
 	{ \
 		REMOVE_ANY_BLOCK(heap, block) \
-		if ((block)->flags & BLOCK_FILLED) \
+		if ((block)->flags & k_block_filled) \
 		{ \
 			SIZE_T fill_size = ((block)->size << 4) - 0x18; \
 			SIZE_T fill_found; \
-			if (((block)->flags & BLOCK_EXTRA) && fill_size > 4) \
+			if (((block)->flags & k_block_extra) && fill_size > 4) \
 				fill_size -= 4; \
-			fill_found = RtlCompareMemoryUlong((BYTE *)(block) + 0x18, fill_size, FILL_PATTERN); \
+			fill_found = RtlCompareMemoryUlong((BYTE *)(block) + 0x18, fill_size, k_fill_pattern); \
 		} \
 	}
 
-// The same for a block of fewer than FREE_LISTS units.
+// The same for a block of fewer than k_free_lists units.
 #define REMOVE_SMALL_BLOCK(heap, block) \
 	{ \
 		LIST_ENTRY *next_entry = (block)->free.Flink; \
@@ -48,11 +48,11 @@ extern "C"
 			CLEAR_FREE_BIT(heap, block) \
 	}
 
-// Puts a free block into a list, by its length in units. Like INSERT_FREE_BLOCK, but clears all flags except BLOCK_LAST.
+// Puts a free block into a list, by its length in units. Like INSERT_FREE_BLOCK, but clears all flags except k_block_last.
 #define INSERT_SMALL_BLOCK(heap, block, units) \
 	{ \
 		LIST_ENTRY *list; \
-		(block)->flags &= BLOCK_LAST; \
+		(block)->flags &= k_block_last; \
 		list = &(heap)->free_lists[units]; \
 		if (IsListEmpty(list)) \
 			SET_FREE_BIT(heap, block) \
@@ -63,7 +63,7 @@ extern "C"
 	{ \
 		LIST_ENTRY *list, *place; \
 		s_heap_block *other; \
-		(block)->flags &= BLOCK_LAST; \
+		(block)->flags &= k_block_last; \
 		list = &(heap)->free_lists[0]; \
 		place = list->Flink; \
 		while (list != place) \
@@ -78,7 +78,7 @@ extern "C"
 
 #define INSERT_ANY_BLOCK(heap, block, units) \
 	{ \
-		if ((units) < FREE_LISTS) \
+		if ((units) < k_free_lists) \
 			INSERT_SMALL_BLOCK(heap, block, units) \
 		else \
 			INSERT_LARGE_BLOCK(heap, block, units) \
@@ -104,7 +104,7 @@ s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, S
 	s_heap_block *other;
 
 	other = block - block->previous_size;
-	if (other != block && !(other->flags & BLOCK_BUSY) && *size + other->size <= MAXIMUM_UNITS)
+	if (other != block && !(other->flags & k_block_busy) && *size + other->size <= k_maximum_units)
 	{
 		if (listed)
 		{
@@ -113,20 +113,20 @@ s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, S
 			listed = FALSE;
 		}
 		REMOVE_FREE_BLOCK(heap, other)
-		other->flags = block->flags & BLOCK_LAST;
-		if (other->flags & BLOCK_LAST)
+		other->flags = block->flags & k_block_last;
+		if (other->flags & k_block_last)
 			heap->segments[other->segment]->last = other;
 		block = other;
 		*size += other->size;
 		heap->total_free -= other->size;
 		other->size = (WORD)*size;
-		if (!(other->flags & BLOCK_LAST))
+		if (!(other->flags & k_block_last))
 			(other + *size)->previous_size = (WORD)*size;
 	}
-	if (!(block->flags & BLOCK_LAST))
+	if (!(block->flags & k_block_last))
 	{
 		other = block + *size;
-		if (!(other->flags & BLOCK_BUSY) && *size + other->size <= MAXIMUM_UNITS)
+		if (!(other->flags & k_block_busy) && *size + other->size <= k_maximum_units)
 		{
 			if (listed)
 			{
@@ -134,14 +134,14 @@ s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, S
 				heap->total_free -= block->size;
 				listed = FALSE;
 			}
-			block->flags = other->flags & BLOCK_LAST;
-			if (block->flags & BLOCK_LAST)
+			block->flags = other->flags & k_block_last;
+			if (block->flags & k_block_last)
 				heap->segments[block->segment]->last = block;
 			REMOVE_FREE_BLOCK(heap, other)
 			*size += other->size;
 			heap->total_free -= other->size;
 			block->size = (WORD)*size;
-			if (!(block->flags & BLOCK_LAST))
+			if (!(block->flags & k_block_last))
 				(block + *size)->previous_size = (WORD)*size;
 		}
 	}
@@ -163,10 +163,10 @@ void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 	heap->total_free += size;
 	while (size != 0)
 	{
-		if (size > MAXIMUM_UNITS)
+		if (size > k_maximum_units)
 		{
-			units = MAXIMUM_UNITS;
-			if (size == MAXIMUM_UNITS + 1)
+			units = k_maximum_units;
+			if (size == k_maximum_units + 1)
 				units -= 16;
 			block->flags = 0;
 		}
@@ -185,7 +185,7 @@ void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 		if (block >= segment->end)
 			return;
 	}
-	if (!(flags & BLOCK_LAST))
+	if (!(flags & k_block_last))
 		block->previous_size = previous_size;
 }
 
@@ -193,7 +193,7 @@ void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 // @retail 0x2d3845
 void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block)
 {
-	if (block->flags & BLOCK_DIRECT)
+	if (block->flags & k_block_direct)
 		return &CONTAINING_RECORD(block, s_heap_direct, block)->extra;
 	return block + block->size - 1;
 }
@@ -211,14 +211,14 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		return FALSE;
 	block_flags = block->flags;
 	next = block + block->size;
-	if (block_flags & BLOCK_LAST)
+	if (block_flags & k_block_last)
 	{
 		free_units = (units - block->size) << 4;
 		free_units = free_units + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 		next = RtlpFindAndCommitPages(heap, heap->segments[block->segment], &free_units, next);
 		if (next == 0)
 			return FALSE;
-		free_units = free_units / UNIT;
+		free_units = free_units / k_unit;
 		next = RtlpCoalesceFreeBlocks(heap, next, &free_units, FALSE);
 		next_flags = next->flags;
 		if (free_units + block->size < units)
@@ -232,7 +232,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	else
 	{
 		next_flags = next->flags;
-		if (next_flags & BLOCK_BUSY)
+		if (next_flags & k_block_busy)
 			return FALSE;
 		free_units = block->size + next->size;
 		if (free_units < units)
@@ -247,7 +247,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		units += free_units;
 		free_units = 0;
 	}
-	if (block_flags & BLOCK_EXTRA)
+	if (block_flags & k_block_extra)
 	{
 		s_heap_extra *old_extra = (s_heap_extra *)(block + block->size - 1);
 		s_heap_extra *new_extra = (s_heap_extra *)(block + units - 1);
@@ -256,7 +256,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	if (free_units == 0)
 	{
 		block->size = (WORD)units;
-		BYTE last = next_flags & BLOCK_LAST;
+		BYTE last = next_flags & k_block_last;
 		block->flags |= last;
 		block->unused_bytes = (BYTE)((units << 4) - bytes);
 		if (!last)
@@ -271,7 +271,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		rest = block + units;
 		rest->previous_size = (WORD)units;
 		rest->segment = block->segment;
-		if (next_flags & BLOCK_LAST)
+		if (next_flags & k_block_last)
 		{
 			heap->segments[rest->segment]->last = rest;
 			rest->flags = next_flags;
@@ -282,9 +282,9 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		else
 		{
 			next = rest + free_units;
-			if (next->flags & BLOCK_BUSY)
+			if (next->flags & k_block_busy)
 			{
-				rest->flags = next_flags & ~BLOCK_LAST;
+				rest->flags = next_flags & ~k_block_last;
 				rest->size = (WORD)free_units;
 				(rest + free_units)->previous_size = (WORD)free_units;
 				INSERT_FREE_BLOCK(heap, rest, (WORD)free_units)
@@ -297,10 +297,10 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 				heap->total_free -= next->size;
 				free_units += next->size;
 				rest->flags = next_flags;
-				if (free_units <= MAXIMUM_UNITS)
+				if (free_units <= k_maximum_units)
 				{
 					rest->size = (WORD)free_units;
-					if (!(next_flags & BLOCK_LAST))
+					if (!(next_flags & k_block_last))
 						(rest + free_units)->previous_size = (WORD)free_units;
 					else
 						heap->segments[rest->segment]->last = rest;
@@ -314,8 +314,8 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	}
 	if ((flags & HEAP_ZERO_MEMORY) && bytes > old_bytes)
 		memset((BYTE *)(block + 1) + old_bytes, 0, bytes - old_bytes);
-	block->flags &= ~BLOCK_USER_FLAGS;
-	block->flags |= flags >> 4 & BLOCK_USER_FLAGS;
+	block->flags &= ~k_block_user_flags;
+	block->flags |= flags >> 4 & k_block_user_flags;
 	return TRUE;
 }
 
@@ -324,9 +324,9 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 {
 	s_heap_block *block = (s_heap_block *)memory - 1;
-	if (!(block->flags & BLOCK_BUSY))
+	if (!(block->flags & k_block_busy))
 		return (SIZE_T)-1;
-	if (block->flags & BLOCK_DIRECT)
+	if (block->flags & k_block_direct)
 		return CONTAINING_RECORD(block, s_heap_direct, block)->committed - block->size;
 	return (block->size << 4) - block->unused_bytes;
 }
@@ -351,7 +351,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 	NTSTATUS status;
 
 	flags |= heap->forced_flags;
-	bytes = ((size != 0 ? size : 1) + UNIT + (UNIT - 1)) & ~(UNIT - 1);
+	bytes = ((size != 0 ? size : 1) + k_unit + (k_unit - 1)) & ~(k_unit - 1);
 	units = bytes >> 4;
 	__try
 	{
@@ -360,7 +360,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 			RtlEnterCriticalSection(heap->lock);
 			locked = TRUE;
 		}
-		if (units < FREE_LISTS)
+		if (units < k_free_lists)
 		{
 			list = &heap->free_lists[units];
 			if (!IsListEmpty(list))
@@ -370,7 +370,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 				REMOVE_SMALL_BLOCK(heap, block)
 				heap->total_free -= units;
 				busy = block;
-				busy->flags = BLOCK_BUSY | (block_flags & BLOCK_LAST);
+				busy->flags = k_block_busy | (block_flags & k_block_last);
 				busy->unused_bytes = (BYTE)(bytes - size);
 				busy->tag = 0;
 			}
@@ -418,7 +418,7 @@ found:
 				block_flags = block->flags;
 				heap->total_free -= block->size;
 				busy = block;
-				busy->flags = BLOCK_BUSY;
+				busy->flags = k_block_busy;
 				free_units = busy->size - units;
 				busy->size = (WORD)units;
 				busy->unused_bytes = (BYTE)(bytes - size);
@@ -428,7 +428,7 @@ found:
 					if (free_units == 1)
 					{
 						busy->size += 1;
-						busy->unused_bytes += UNIT;
+						busy->unused_bytes += k_unit;
 					}
 					else
 					{
@@ -437,7 +437,7 @@ found:
 						rest->previous_size = (WORD)units;
 						rest->segment = busy->segment;
 						rest->size = (WORD)free_units;
-						if (block_flags & BLOCK_LAST)
+						if (block_flags & k_block_last)
 						{
 							INSERT_ANY_BLOCK(heap, rest, (WORD)free_units)
 							heap->total_free += free_units;
@@ -445,7 +445,7 @@ found:
 						else
 						{
 							next = rest + free_units;
-							if (next->flags & BLOCK_BUSY)
+							if (next->flags & k_block_busy)
 							{
 								next->previous_size = (WORD)free_units;
 								INSERT_ANY_BLOCK(heap, rest, (WORD)free_units)
@@ -457,10 +457,10 @@ found:
 								REMOVE_ANY_BLOCK(heap, next)
 								heap->total_free -= next->size;
 								free_units += next->size;
-								if (free_units <= MAXIMUM_UNITS)
+								if (free_units <= k_maximum_units)
 								{
 									rest->size = (WORD)free_units;
-									if (!(rest->flags & BLOCK_LAST))
+									if (!(rest->flags & k_block_last))
 										(rest + free_units)->previous_size = (WORD)free_units;
 									INSERT_ANY_BLOCK(heap, rest, (WORD)free_units)
 									heap->total_free += free_units;
@@ -470,15 +470,15 @@ found:
 							}
 						}
 						block_flags = 0;
-						if (rest->flags & BLOCK_LAST)
+						if (rest->flags & k_block_last)
 						{
 							segment = heap->segments[rest->segment];
 							segment->last = rest;
 						}
 					}
 				}
-				if (block_flags & BLOCK_LAST)
-					busy->flags |= BLOCK_LAST;
+				if (block_flags & k_block_last)
+					busy->flags |= k_block_last;
 			}
 			result = busy + 1;
 			if (locked)
@@ -525,13 +525,13 @@ large:
 		{
 			s_heap_direct *direct;
 			direct = 0;
-			bytes += sizeof(s_heap_direct) - UNIT;
+			bytes += sizeof(s_heap_direct) - k_unit;
 			status = NtAllocateVirtualMemory((void **)&direct, 0, &bytes, MEM_COMMIT | (flags & HEAP_ZERO_MEMORY ? 0 : MEM_NOZERO), PAGE_READWRITE);
 			if (NT_SUCCESS(status))
 			{
 				memset(direct, 0, sizeof(*direct));
 				direct->block.size = (WORD)(bytes - size);
-				direct->block.flags = BLOCK_BUSY | BLOCK_EXTRA | BLOCK_DIRECT;
+				direct->block.flags = k_block_busy | k_block_extra | k_block_direct;
 				direct->committed = bytes;
 				direct->reserved = bytes;
 				InsertTailList(&heap->direct_blocks, &direct->entry)
@@ -560,7 +560,7 @@ done:
 			RtlLeaveCriticalSection(heap->lock);
 	}
 	if (result != 0)
-		notify_monitor(MONITOR_ALLOCATED, result, size);
+		notify_monitor(k_monitor_allocated, result, size);
 	return result;
 }
 
@@ -578,7 +578,7 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 
 	if (memory == 0)
 		return TRUE;
-	notify_monitor(MONITOR_FREED, memory, 0);
+	notify_monitor(k_monitor_freed, memory, 0);
 	flags |= heap->forced_flags;
 	block = (s_heap_block *)memory - 1;
 	__try
@@ -588,18 +588,18 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 			RtlEnterCriticalSection(heap->lock);
 			locked = TRUE;
 		}
-		if (!(block->flags & BLOCK_DIRECT))
+		if (!(block->flags & k_block_direct))
 		{
 			units = block->size;
 			joined = RtlpCoalesceFreeBlocks(heap, block, &units, FALSE);
-			if (units < FREE_LISTS)
+			if (units < k_free_lists)
 			{
 				INSERT_SMALL_BLOCK(heap, joined, (WORD)units)
 				heap->total_free += units;
 			}
 			else if (units >= heap->decommit_block_threshold && heap->total_free + units >= heap->decommit_total_threshold)
 				RtlpDeCommitFreeBlock(heap, joined, units);
-			else if (units <= MAXIMUM_UNITS)
+			else if (units <= k_maximum_units)
 			{
 				INSERT_LARGE_BLOCK(heap, joined, (WORD)units)
 				heap->total_free += units;
@@ -654,8 +654,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 	if (size > 0x7fffffff)
 		return 0;
 	bytes = ((size != 0 ? size : 1) + heap->alignment_round) & heap->alignment_mask;
-	if ((flags & (LONG_TAG | HEAP_SETTABLE_USER_VALUE)) || heap->tag_records != 0 || (((s_heap_block *)memory - 1)->flags & BLOCK_EXTRA))
-		bytes += UNIT;
+	if ((flags & (k_long_tag | k_heap_settable_user_value)) || heap->tag_records != 0 || (((s_heap_block *)memory - 1)->flags & k_block_extra))
+		bytes += k_unit;
 	__try
 	{
 		if (!(flags & HEAP_NO_SERIALIZE))
@@ -667,14 +667,14 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 		__try
 		{
 			block = (s_heap_block *)memory - 1;
-			if (block->flags & BLOCK_BUSY)
+			if (block->flags & k_block_busy)
 			{
-				if (block->flags & BLOCK_DIRECT)
+				if (block->flags & k_block_direct)
 				{
 					s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 					old_bytes = direct->committed - block->size;
 					old_units = (block->size + old_bytes) >> 4;
-					bytes += sizeof(s_heap_direct) - UNIT;
+					bytes += sizeof(s_heap_direct) - k_unit;
 					bytes = (bytes + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
 				}
 				else
@@ -688,11 +688,11 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 					if (units + 1 == old_units)
 					{
 						units++;
-						bytes += UNIT;
+						bytes += k_unit;
 					}
-					if (block->flags & BLOCK_DIRECT)
+					if (block->flags & k_block_direct)
 						block->size = (WORD)(bytes - size);
-					else if (block->flags & BLOCK_EXTRA)
+					else if (block->flags & k_block_extra)
 					{
 						old_extra = (s_heap_extra *)(block + block->size - 1);
 						new_extra = (s_heap_extra *)(block + units - 1);
@@ -705,8 +705,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						memset((BYTE *)memory + old_bytes, 0, size - old_bytes);
 					if (units != old_units)
 					{
-						free_flags = block->flags & ~BLOCK_BUSY;
-						if (free_flags & BLOCK_DIRECT)
+						free_flags = block->flags & ~k_block_busy;
+						if (free_flags & k_block_direct)
 						{
 							s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 							free_address = (BYTE *)direct + bytes;
@@ -723,8 +723,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 							rest->segment = block->segment;
 							free_units = block->size - units;
 							block->size = (WORD)units;
-							block->flags &= ~BLOCK_LAST;
-							if (free_flags & BLOCK_LAST)
+							block->flags &= ~k_block_last;
+							if (free_flags & k_block_last)
 							{
 								s_heap_segment *segment = heap->segments[rest->segment];
 								segment->last = rest;
@@ -735,7 +735,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 							else
 							{
 								next = rest + free_units;
-								if (next->flags & BLOCK_BUSY)
+								if (next->flags & k_block_busy)
 								{
 									rest->size = (WORD)free_units;
 									(rest + free_units)->previous_size = (WORD)free_units;
@@ -748,10 +748,10 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 									REMOVE_FREE_BLOCK(heap, next)
 									heap->total_free -= next->size;
 									free_units += next->size;
-									if (free_units <= MAXIMUM_UNITS)
+									if (free_units <= k_maximum_units)
 									{
 										rest->size = (WORD)free_units;
-										if (!(rest->flags & BLOCK_LAST))
+										if (!(rest->flags & k_block_last))
 											(rest + free_units)->previous_size = (WORD)free_units;
 										else
 										{
@@ -768,38 +768,38 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						}
 					}
 				}
-				else if ((block->flags & BLOCK_DIRECT) || !RtlpGrowBlockInPlace(heap, flags, block, size, units))
+				else if ((block->flags & k_block_direct) || !RtlpGrowBlockInPlace(heap, flags, block, size, units))
 				{
 					if (flags & HEAP_REALLOC_IN_PLACE_ONLY)
 						memory = 0;
 					else
 					{
-						flags &= ~HEAP_TAG_MASK;
-						if (block->flags & BLOCK_EXTRA)
+						flags &= ~k_heap_tag_mask;
+						if (block->flags & k_block_extra)
 						{
-							flags &= ~HEAP_SETTABLE_USER_FLAGS;
-							flags |= ((block->flags & BLOCK_USER_FLAGS) | HEAP_SETTABLE_USER_VALUE >> 4) << 4;
+							flags &= ~k_heap_settable_user_flags;
+							flags |= ((block->flags & k_block_user_flags) | k_heap_settable_user_value >> 4) << 4;
 							old_extra = (s_heap_extra *)RtlpGetExtraStuffPointer(block);
 							__try
 							{
 								if (old_extra->tag != 0 && !(old_extra->tag & 0x8000))
-									flags |= old_extra->tag << HEAP_TAG_SHIFT;
+									flags |= old_extra->tag << k_heap_tag_shift;
 							}
 							__except (EXCEPTION_EXECUTE_HANDLER)
 							{
-								block->flags &= ~BLOCK_EXTRA;
+								block->flags &= ~k_block_extra;
 							}
 						}
 						else if (block->tag != 0)
-							flags |= block->tag << HEAP_TAG_SHIFT;
+							flags |= block->tag << k_heap_tag_shift;
 						new_memory = RtlAllocateHeap(heap, flags & ~HEAP_ZERO_MEMORY, size);
 						if (new_memory != 0)
 						{
 							new_block = (s_heap_block *)new_memory - 1;
-							if (new_block->flags & BLOCK_EXTRA)
+							if (new_block->flags & k_block_extra)
 							{
 								new_extra = (s_heap_extra *)RtlpGetExtraStuffPointer(new_block);
-								if (block->flags & BLOCK_EXTRA)
+								if (block->flags & k_block_extra)
 								{
 									old_extra = (s_heap_extra *)RtlpGetExtraStuffPointer(block);
 									new_extra->carried_value = old_extra->carried_value;
@@ -838,8 +838,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 	}
 	if (old_memory == memory)
 	{
-		notify_monitor(MONITOR_FREED, memory, 0);
-		notify_monitor(MONITOR_ALLOCATED, memory, size);
+		notify_monitor(k_monitor_freed, memory, 0);
+		notify_monitor(k_monitor_allocated, memory, size);
 	}
 	return memory;
 }

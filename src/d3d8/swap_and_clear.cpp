@@ -4,10 +4,12 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "layout_checks.h"
 #undef min
 #undef max
 
 struct s_setting { int number; dword value; };
+CHECK_SIZE(s_setting, 0x8);
 
 struct s_saved_state             // what d3d_set_quad_states changes
 {
@@ -17,8 +19,9 @@ struct s_saved_state             // what d3d_set_quad_states changes
 	dword texture_programs;
 	dword states[20];
 	dword stage_states[11];
-	dword pixel_states[PIXEL_SHADER_STATES];
+	dword pixel_states[k_pixel_shader_states];
 };
+CHECK_SIZE(s_saved_state, 0x170);
 
 extern const s_setting g_quad_render_states[20];
 extern const s_setting g_quad_stage_states[11];
@@ -43,16 +46,16 @@ void __stdcall d3d_save_states(s_saved_state *saved)
 	s_device *device = g_current_device;
 	saved->pixel_shader = device->pixel_shader;
 	saved->vertex_shader = device->vertex_shader_handle;
-	saved->stage_1_operation = g_stage_states[1][TS_COLOR_OPERATION];
+	saved->stage_1_operation = g_stage_states[1][_ts_color_operation];
 	for (dword i = 0; i < 20; i++)
 		saved->states[i] = g_render_states[g_quad_render_states[i].number];
 	for (dword i = 0; i < 11; i++)
 		saved->stage_states[i] = g_stage_states[0][g_quad_stage_states[i].number];
 	if (saved->pixel_shader != 0)
 	{
-		for (dword i = 0; i < PIXEL_SHADER_STATES; i++)
+		for (dword i = 0; i < k_pixel_shader_states; i++)
 			saved->pixel_states[i] = g_render_states[i];
-		saved->texture_programs = g_render_states[RS_TEXTURE_PROGRAMS];
+		saved->texture_programs = g_render_states[_rs_texture_programs];
 	}
 }
 
@@ -63,18 +66,18 @@ void __stdcall d3d_restore_states(s_saved_state *saved)
 {
 	s_device *device = g_current_device;
 	D3DDevice_SetPixelShader(saved->pixel_shader);
-	dword no_copies = device->flags & DEVICE_NO_COPIES;
+	dword no_copies = device->flags & k_device_no_copies;
 	dword operation = saved->stage_1_operation;
-	if (operation != g_stage_states[1][TS_COLOR_OPERATION])
+	if (operation != g_stage_states[1][_ts_color_operation])
 	{
-		g_changes |= operation < OP_BUMP ? CHANGED_COMBINERS : CHANGED_COMBINERS | CHANGED_TEXTURE_PROGRAMS | CHANGED_TEXTURES;
-		g_stage_states[1][TS_COLOR_OPERATION] = operation;
+		g_changes |= operation < _op_bump ? k_changed_combiners : k_changed_combiners | k_changed_texture_programs | k_changed_textures;
+		g_stage_states[1][_ts_color_operation] = operation;
 	}
 	for (dword i = 0; i < 20; i++)
 	{
 		int number = g_quad_render_states[i].number;
 		dword value = saved->states[i];
-		if ((number >= FIRST_MARKED_STATE || !(g_current_device->flags & DEVICE_NO_COPIES)) && value != g_render_states[number])
+		if ((number >= k_first_marked_state || !(g_current_device->flags & k_device_no_copies)) && value != g_render_states[number])
 			set_render_state(number, value);
 	}
 	for (dword i = 0; i < 11; i++)
@@ -86,14 +89,14 @@ void __stdcall d3d_restore_states(s_saved_state *saved)
 	{
 		if (saved->pixel_shader != 0)
 		{
-			for (dword i = 0; i < PIXEL_SHADER_STATES; i++)
+			for (dword i = 0; i < k_pixel_shader_states; i++)
 			{
 				const dword *definition = saved->pixel_shader->definition;
 				// without a last combiner of its own the shader has not changed those two states
-				if (definition[RS_FINAL_COMBINER] != 0 || definition[RS_FINAL_COMBINER + 1] != 0 || i < RS_FINAL_COMBINER || i > RS_FINAL_COMBINER + 1)
+				if (definition[_rs_final_combiner] != 0 || definition[_rs_final_combiner + 1] != 0 || i < _rs_final_combiner || i > _rs_final_combiner + 1)
 					set_render_state(i, saved->pixel_states[i]);
 			}
-			set_render_state(RS_TEXTURE_PROGRAMS, saved->texture_programs);
+			set_render_state(_rs_texture_programs, saved->texture_programs);
 		}
 		s_device *current = g_current_device;
 		push_dword *push = begin_push(current);
@@ -102,14 +105,14 @@ void __stdcall d3d_restore_states(s_saved_state *saved)
 	}
 	push_dword *push = begin_push(device);
 	dword flags = device->vertex_shader->flags;
-	if (!(flags & (SHADER_TRANSFORMED | SHADER_PROGRAM)))
+	if (!(flags & (k_shader_transformed | k_shader_program)))
 	{
-		push_1(push, METHOD(1, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_FIXED);
+		push_1(push, METHOD(1, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_fixed);
 		push += 2;
 	}
 	else
 	{
-		push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), EXECUTE_PROGRAM, flags & SHADER_WRITES_CONSTANTS);
+		push_2(push, METHOD(2, NV097_SET_TRANSFORM_EXECUTION_MODE), k_execute_program, flags & k_shader_writes_constants);
 		push_1(push + 3, METHOD(1, NV097_SET_TRANSFORM_PROGRAM_START), device->program_start);
 		push += 5;
 	}
@@ -169,7 +172,7 @@ __forceinline void begin_drawing(dword type)
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_BEGIN_END), type);
 	device->put = push + 2;
-	device->flags |= DEVICE_DRAWING;
+	device->flags |= k_device_drawing;
 }
 
 __forceinline void set_vertex_data(dword index, float a, float b)
@@ -189,37 +192,37 @@ void __stdcall d3d_draw_screen_quad(s_device *device)
 	dword height = device->render_target->height();
 	float offset_x = 0.0f;
 	float offset_y = 0.0f;
-	if (g_stage_states[0][TS_MINIFY] == FILTER_QUINCUNX || g_stage_states[0][TS_MINIFY] == FILTER_GAUSSIAN)
+	if (g_stage_states[0][_ts_minify] == k_filter_quincunx || g_stage_states[0][_ts_minify] == k_filter_gaussian)
 	{
 		if (scale_x == 2.0f)
 			offset_x = 0.5f;
 		if (scale_y == 2.0f)
 			offset_y = 0.5f;
 	}
-	begin_drawing(DRAW_TRIANGLES);
-	set_vertex_data(ELEMENT_COORDINATES, offset_x, offset_y);
-	set_vertex_data(ELEMENT_POSITION, 0.0f, 0.0f);
-	set_vertex_data(ELEMENT_COORDINATES, (float)width * scale_x * 4.0f + offset_x, offset_y);
-	set_vertex_data(ELEMENT_POSITION, (float)width * 4.0f, 0.0f);
-	set_vertex_data(ELEMENT_COORDINATES, offset_x, (float)height * scale_y * 4.0f + offset_y);
-	set_vertex_data(ELEMENT_POSITION, 0.0f, (float)height * 4.0f);
+	begin_drawing(k_draw_triangles);
+	set_vertex_data(_element_coordinates, offset_x, offset_y);
+	set_vertex_data(_element_position, 0.0f, 0.0f);
+	set_vertex_data(_element_coordinates, (float)width * scale_x * 4.0f + offset_x, offset_y);
+	set_vertex_data(_element_position, (float)width * 4.0f, 0.0f);
+	set_vertex_data(_element_coordinates, offset_x, (float)height * scale_y * 4.0f + offset_y);
+	set_vertex_data(_element_position, 0.0f, (float)height * 4.0f);
 	D3DDevice_End();
 }
 
 __forceinline dword flip_command(dword address)
 {
-	dword interval = g_render_states[RS_INTERVAL];
-	if (interval == INTERVAL_DEFAULT)
-		interval = INTERVAL_ONE;
-	if (interval & INTERVAL_ONE)
+	dword interval = g_render_states[_rs_interval];
+	if (interval == k_interval_default)
+		interval = k_interval_one;
+	if (interval & k_interval_one)
 		address |= 1;
-	if (interval & INTERVAL_TWO)
+	if (interval & k_interval_two)
 		address |= 2;
-	if (interval & INTERVAL_FOUR)
+	if (interval & k_interval_four)
 		address |= 3;
-	if (interval & INTERVAL_AT_ONCE)
-		address |= SHOW_AT_ONCE;
-	return COMMAND(COMMAND_SHOW_PICTURE, address);
+	if (interval & k_interval_at_once)
+		address |= k_show_at_once;
+	return COMMAND(k_command_show_picture, address);
 }
 
 // Returns the software command that shows a picture, with the presentation interval in its low bits.
@@ -235,7 +238,7 @@ dword __stdcall d3d_flip_command(dword address)
 void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 {
 	s_saved_state saved;
-	if (flags & (SWAP_DRAW | SWAP_TARGET))
+	if (flags & (k_swap_draw | k_swap_target))
 	{
 		if (device->buffer_count == 3)
 		{
@@ -250,7 +253,7 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 		}
 		d3d_save_targets(device);
 		d3d_target_front_buffer(device);
-		if (flags & SWAP_DRAW)
+		if (flags & k_swap_draw)
 		{
 			d3d_save_states(&saved);
 			d3d_set_quad_states();
@@ -259,7 +262,7 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 		push_dword *push = start;
 		if (device->buffer_count < 3)      // the front buffer is on the screen: draw into it only after a retrace
 		{
-			if (g_render_states[RS_INTERVAL] != INTERVAL_AT_ONCE)
+			if (g_render_states[_rs_interval] != k_interval_at_once)
 			{
 				push_1(start, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
 				push = start + 2;
@@ -279,12 +282,12 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 		}
 		device->put = push;
 	}
-	if (flags & SWAP_DRAW)
+	if (flags & k_swap_draw)
 	{
 		d3d_draw_screen_quad(device);
 		d3d_restore_states(&saved);
 	}
-	if (flags & SWAP_FINISH)
+	if (flags & k_swap_finish)
 	{
 		d3d_restore_targets(device);
 		if (device->buffer_count == 3)
@@ -326,8 +329,8 @@ void __stdcall d3d_swap_by_flip(s_device *device)
 	push_1(push + 4, METHOD(1, NV097_FLIP_INCREMENT_WRITE), 0);
 	push_1(push + 6, METHOD(1, NV097_NO_OPERATION), 0);
 	push += 8;
-	if (device->render_target != device->back_buffer && g_render_states[RS_INTERVAL] != INTERVAL_AT_ONCE)
-		device->flags |= DEVICE_STALL_LATER;
+	if (device->render_target != device->back_buffer && g_render_states[_rs_interval] != k_interval_at_once)
+		device->flags |= k_device_stall_later;
 	else
 	{
 		push_1(push, METHOD(1, NV097_FLIP_STALL), 0);
@@ -346,8 +349,8 @@ void __stdcall d3d_switch_display_mode(s_device *device)
 	dword mode = device->miniport.display_mode;
 	dword format = device->miniport.display_format;
 	s_registers *registers = device->miniport.registers;
-	d3d_wait_for_fence(g_current_device->time, WAIT_FOR_ALL);
-	if (device->miniport.mode_flags & MODE_FIELDS)
+	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
+	if (device->miniport.mode_flags & k_mode_fields)
 		pitch >>= 1;
 	dword data = device->front_buffer->data;
 	dword step = 0;
@@ -359,11 +362,11 @@ void __stdcall d3d_switch_display_mode(s_device *device)
 		step = AvSetDisplayMode(registers, step, mode, format, pitch, data);
 	}
 	while (step != 0);
-	if (device->miniport.mode_flags & MODE_FIELDS)
-		AvSendTVEncoderOption(device->miniport.registers, ENCODER_FLICKER_FILTER, 0, 0);
+	if (device->miniport.mode_flags & k_mode_fields)
+		AvSendTVEncoderOption(device->miniport.registers, k_encoder_flicker_filter, 0, 0);
 	s_miniport *miniport = &device->miniport;
 	dword field;
-	AvSendTVEncoderOption(miniport->registers, ENCODER_FIELD, 0, &field);
+	AvSendTVEncoderOption(miniport->registers, k_encoder_field, 0, &field);
 	if (!((device->miniport.retrace_count ^ field) & 1))      // from now on the lowest bit of the count tells which half picture is shown
 		device->miniport.retrace_count++;
 	g_flicker_filter_known = 0;
@@ -377,7 +380,7 @@ void __stdcall d3d_switch_display_mode(s_device *device)
 		MmFreeContiguousMemory(saved);
 		AvSetSavedDataAddress(0);
 	}
-	AvSendTVEncoderOption(registers, ENCODER_BLANK, 0, 0);
+	AvSendTVEncoderOption(registers, k_encoder_blank, 0, 0);
 	device->miniport.mode_pending = 0;
 }
 
@@ -397,7 +400,7 @@ __forceinline void next_picture(s_device *device)
 	d3d_set_fence(0);
 	dword time = device->swap_times[(device->swap_count - 1) & 1];
 	if (time != 0)
-		d3d_wait_for_fence(time, WAIT_FOR_SWAP);
+		d3d_wait_for_fence(time, k_wait_for_swap);
 	device->swap_count++;
 }
 
@@ -410,27 +413,27 @@ dword __stdcall D3DDevice_Swap(dword flags)
 	if (device->tool_command != 0 || device->tool_state != 0)
 		d3d_film_before_swap();
 	if (flags == 0)
-		flags = SWAP_DRAW | SWAP_FINISH;
-	if (device->flags & DEVICE_SWAPS_BY_COPY)
+		flags = k_swap_draw | k_swap_finish;
+	if (device->flags & k_device_swaps_by_copy)
 	{
-		if (flags & (SWAP_DRAW | SWAP_TARGET))
+		if (flags & (k_swap_draw | k_swap_target))
 			next_picture(device);
 		d3d_swap_by_copy(device, flags);
-		if (flags & SWAP_FINISH)
+		if (flags & k_swap_finish)
 			d3d_finish_swap(device);
 	}
 	else
 	{
-		if (flags & SWAP_FINISH)
+		if (flags & k_swap_finish)
 		{
 			next_picture(device);
 			d3d_swap_by_flip(device);
 			d3d_finish_swap(device);
 		}
 	}
-	if (flags & SWAP_FINISH)
+	if (flags & k_swap_finish)
 	{
-		g_changes |= CHANGED_LIGHTS | CHANGED_LIGHTING;      // the lights are sent again for each picture; the reason is not known
+		g_changes |= k_changed_lights | k_changed_lighting;      // the lights are sent again for each picture; the reason is not known
 		if (device->tool_command != 0 || device->tool_state != 0)
 			d3d_film_after_swap();
 	}
@@ -445,19 +448,19 @@ void __stdcall D3DDevice_SetBackBufferScale(float scale_x, float scale_y)
 	dword samples = device->multisample;
 	scale_x = (float)MULTISAMPLE_X(samples) * scale_x;
 	scale_y = (float)MULTISAMPLE_Y(samples) * scale_y;
-	if (device->swap_effect != SWAP_EFFECT_COPY)
+	if (device->swap_effect != k_swap_effect_copy)
 	{
 		if (scale_x == 1.0f && scale_y == 1.0f)
 		{
 			if (device->back_buffer->size == device->front_buffer->size && device->back_buffer->format == device->front_buffer->format)
-				device->flags &= ~DEVICE_SWAPS_BY_COPY;
+				device->flags &= ~k_device_swaps_by_copy;
 		}
 		else
 		{
-			device->flags |= DEVICE_SWAPS_BY_COPY;
-			if (device->flags & DEVICE_STALL_LATER)
+			device->flags |= k_device_swaps_by_copy;
+			if (device->flags & k_device_stall_later)
 			{
-				device->flags &= ~DEVICE_STALL_LATER;
+				device->flags &= ~k_device_stall_later;
 				push_dword *push = begin_push(device);
 				push_1(push, METHOD(1, NV097_FLIP_STALL), 0);
 				device->put = push + 2;
@@ -482,14 +485,14 @@ void __stdcall d3d_draw_scaled_copy(s_surface *target, s_surface *texture, float
 	d3d_set_quad_states();
 	float scale_x = device->buffer_scale_x;
 	float scale_y = device->buffer_scale_y;
-	dword filter = g_stage_states[0][TS_MINIFY];
+	dword filter = g_stage_states[0][_ts_minify];
 	device->buffer_scale_x = scale;
 	device->buffer_scale_y = scale;
-	g_stage_states[0][TS_MINIFY] = FILTER_GAUSSIAN;
+	g_stage_states[0][_ts_minify] = k_filter_gaussian;
 	d3d_draw_screen_quad(device);
 	device->buffer_scale_x = scale_x;
 	device->buffer_scale_y = scale_y;
-	g_stage_states[0][TS_MINIFY] = filter;
+	g_stage_states[0][_ts_minify] = filter;
 	d3d_restore_states(&saved);
 	d3d_restore_targets(device);
 }
@@ -511,7 +514,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	s_surface *target = device->render_target;
 	dword depth_value = 0;
 	dword old_format = 0;
-	if (g_format_properties[target->format_code()] & PROPERTY_SWIZZLED)      // the chip clears them as if they were stored line by line
+	if (g_format_properties[target->format_code()] & k_property_swizzled)      // the chip clears them as if they were stored line by line
 	{
 		old_format = d3d_target_format(target, depth);
 		dword format = old_format & ~NV097_SET_SURFACE_FORMAT_SWIZZLE | NV097_SET_SURFACE_FORMAT_PITCH;
@@ -519,40 +522,40 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 		push_1(push, METHOD(1, NV097_SET_SURFACE_FORMAT), format);
 		device->put = push + 2;
 	}
-	if (flags & CLEAR_COLOR)
+	if (flags & k_clear_color)
 	{
 		switch (target->format_code())      // from 32 to 16 bits
 		{
-		case FORMAT_R5G6B5:
-		case FORMAT_LINEAR_A1R5G5B5:      // as in the original, though this format has five bits for green
+		case k_format_r5g6b5:
+		case k_format_linear_a1r5g5b5:      // as in the original, though this format has five bits for green
 			color = (((color >> 3 & 0x1f0000 | color & 0xfc00) >> 2) | color & 0xf8) >> 3;
 			break;
-		case FORMAT_X1R5G5B5:
-		case FORMAT_LINEAR_X1R5G5B5:
+		case k_format_x1r5g5b5:
+		case k_format_linear_x1r5g5b5:
 			color = (((color >> 3 & 0x1f0000 | color & 0xf800) >> 3) | color & 0xf8) >> 3;
 			break;
 		}
 	}
 	if (depth == 0)
 	{
-		flags &= ~(CLEAR_DEPTH | CLEAR_STENCIL);
+		flags &= ~(k_clear_depth | k_clear_stencil);
 		if (flags == 0)
 			return;
 	}
-	if (flags & SWAP_DRAW)
+	if (flags & k_swap_draw)
 	{
 		switch (depth->format_code())
 		{
-		case FORMAT_D16:
-		case FORMAT_LINEAR_D16:
-			depth_value = clamp_depth(d3d_float_to_int(z * HIGHEST_D16), 0xffff);
+		case k_format_d16:
+		case k_format_linear_d16:
+			depth_value = clamp_depth(d3d_float_to_int(z * k_highest_d16), 0xffff);
 			break;
-		case FORMAT_D24S8:
-		case FORMAT_LINEAR_D24S8:
-			depth_value = clamp_depth(d3d_float_to_int(z * HIGHEST_D24), 0xffffff) << 8;
+		case k_format_d24s8:
+		case k_format_linear_d24s8:
+			depth_value = clamp_depth(d3d_float_to_int(z * k_highest_d24), 0xffffff) << 8;
 			break;
-		case FORMAT_F16:
-		case FORMAT_LINEAR_F16:
+		case k_format_f16:
+		case k_format_linear_f16:
 			if (z == 0.0f)
 				depth_value = 0;
 			else
@@ -562,8 +565,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 				depth_value = (wide[1] >> 8) - 0x8000 & 0xffff;
 			}
 			break;
-		case FORMAT_F24S8:
-		case FORMAT_LINEAR_F24S8:
+		case k_format_f24s8:
+		case k_format_linear_f24s8:
 			if (z == 0.0f)
 				depth_value = 0;
 			else
@@ -623,7 +626,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	}
 }
 
-#define SHADER_TEXTURE_PROGRAMS 54     // in a definition; among the render states it has number RS_TEXTURE_PROGRAMS
+#define k_shader_texture_programs 54     // in a definition; among the render states it has number _rs_texture_programs
 
 // Sets the pixel shader, null = the texture stage states make the combiners' program. Everything in the definition goes to the
 // chip at once.
@@ -635,29 +638,29 @@ void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader)
 	device->pixel_shader = shader;
 	if (shader == 0)
 	{
-		g_changes |= CHANGED_COMBINERS | CHANGED_TEXTURE_PROGRAMS;
+		g_changes |= k_changed_combiners | k_changed_texture_programs;
 		if (device->final_combiner != 0)
-			g_changes |= CHANGED_FOG;
-		D3DDevice_SetRenderState_TextureFactor(g_render_states[RS_TEXTURE_FACTOR]);
+			g_changes |= k_changed_fog;
+		D3DDevice_SetRenderState_TextureFactor(g_render_states[_rs_texture_factor]);
 		push_dword *push = begin_push(device);
 		push = d3d_push_bump_environments(push, device);
-		push_1(push, METHOD(1, NV097_SET_SHADER_OTHER_STAGE_INPUT), OTHER_STAGE_INPUT_BEFORE);
+		push_1(push, METHOD(1, NV097_SET_SHADER_OTHER_STAGE_INPUT), k_other_stage_input_before);
 		device->put = push + 2;
 		return;
 	}
-	dword final_combiner = shader->definition[RS_FINAL_COMBINER + 1] | shader->definition[RS_FINAL_COMBINER];
+	dword final_combiner = shader->definition[_rs_final_combiner + 1] | shader->definition[_rs_final_combiner];
 	if (final_combiner == 0 && device->final_combiner != 0)
-		g_changes |= CHANGED_FOG;
+		g_changes |= k_changed_fog;
 	device->final_combiner = final_combiner;
 	device->fits_programs = shader->definition[59] & 0x100;      // behind the 57 states and one or two dwords that are not looked at
 	const dword *definition = shader->definition;
-	device->texture_programs = definition[SHADER_TEXTURE_PROGRAMS];
-	g_changes |= CHANGED_TEXTURE_PROGRAMS;
+	device->texture_programs = definition[k_shader_texture_programs];
+	g_changes |= k_changed_texture_programs;
 	push_dword *push = begin_push(device);
-	if (!(device->flags & DEVICE_NO_COPIES))
+	if (!(device->flags & k_device_no_copies))
 	{
-		memcpy(g_render_states, definition, PIXEL_SHADER_STATES * 4);
-		g_render_states[RS_TEXTURE_PROGRAMS] = definition[SHADER_TEXTURE_PROGRAMS];
+		memcpy(g_render_states, definition, k_pixel_shader_states * 4);
+		g_render_states[_rs_texture_programs] = definition[k_shader_texture_programs];
 	}
 	if (old == 0)
 		push = d3d_push_bump_environments(push, device);
@@ -678,8 +681,8 @@ void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader)
 	if (device->final_combiner != 0)
 	{
 		push[60] = METHOD(2, NV097_SET_COMBINER_SPECULAR_FOG_CW0);
-		push[61] = definition[RS_FINAL_COMBINER];
-		push[62] = definition[RS_FINAL_COMBINER + 1];
+		push[61] = definition[_rs_final_combiner];
+		push[62] = definition[_rs_final_combiner + 1];
 		device->put = push + 63;
 	}
 	else

@@ -5,11 +5,11 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// s_file_list.flags; LIST_PLAIN comes from the caller
-#define LIST_READING 1                   // a transfer is under way
-#define LIST_FIRST_BLOCK 2               // nothing is read yet: the list begins in the middle of a sector
+// s_file_list.flags; _list_plain comes from the caller
+#define k_list_reading 1                   // a transfer is under way
+#define k_list_first_block 2               // nothing is read yet: the list begins in the middle of a sector
 
-// Prepares to read the list of files: `count` entries, `size` bytes from `offset` in the file on. `flags` is 0 or LIST_PLAIN; without it
+// Prepares to read the list of files: `count` entries, `size` bytes from `offset` in the file on. `flags` is 0 or _list_plain; without it
 // the list is decrypted with the key. `digest` is the hash that it has to have. The caller may give a larger buffer, else `buffer` is 0. The
 // file stays open and belongs to the caller. Always returns 0.
 // @retail 0x3c9b5b
@@ -18,7 +18,7 @@ HRESULT c_client::cabinet_files_start(void *file, dword offset, word count, dwor
 	list->file = file;
 	list->offset.value = offset;
 	list->count = count;
-	list->flags = (byte)flags | LIST_FIRST_BLOCK;
+	list->flags = (byte)flags | k_list_first_block;
 	list->event = event;
 	list->padding = 0;
 	list->index = 0;
@@ -34,17 +34,17 @@ HRESULT c_client::cabinet_files_start(void *file, dword offset, word count, dwor
 		list->buffer = list->own_buffer;
 		list->buffer_size = sizeof(list->own_buffer);
 	}
-	return content_hash_start(key, key_size, size, (flags >> 2) & HASH_PLAIN /* set by LIST_PLAIN */, digest, &list->hash);
+	return content_hash_start(key, key_size, size, (flags >> 2) & k_hash_plain /* set by _list_plain */, digest, &list->hash);
 }
 
-// When all entries are read: checks the hash of the list. For a plain one the space behind it counts as zeros. Returns 0, E_MORE_DATA if
+// When all entries are read: checks the hash of the list. For a plain one the space behind it counts as zeros. Returns 0, k_e_more_data if
 // there are more entries, or an error of content_hash_check.
 // @retail 0x3c9be7
 HRESULT c_client::cabinet_files_end(s_file_list *list)
 {
 	if (list->index < list->count)
-		return E_MORE_DATA;
-	if ((list->hash.flags & HASH_PLAIN) && list->hash.size > list->hash.done)
+		return k_e_more_data;
+	if ((list->hash.flags & k_hash_plain) && list->hash.size > list->hash.done)
 	{
 		byte zeros[0x100];
 		dword left = list->hash.size - list->hash.done;
@@ -64,23 +64,23 @@ HRESULT c_client::cabinet_files_end(s_file_list *list)
 // @retail 0x3c9c81
 void c_client::file_close(void **file)
 {
-	if (*file != INVALID_HANDLE && *file != 0)
+	if (*file != k_invalid_handle && *file != 0)
 	{
 		CloseHandle(*file);
-		*file = INVALID_HANDLE;
+		*file = k_invalid_handle;
 	}
 }
 
 // The next entry with its number, its name and the length of the name with its zero. They stay in the buffer until the next call. Returns 0,
 // ERROR_IO_PENDING while the next block is read (call it again), ERROR_NO_MORE_ITEMS at the end (these two are no failures), or an error:
-// E_INVALID_DATA also for an entry that does not fit into the buffer.
+// k_e_invalid_data also for an entry that does not fit into the buffer.
 // @retail 0x3c9c9e
 HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length)
 {
 	HRESULT result;
 	if (list->index >= list->count)
 		return ERROR_NO_MORE_ITEMS;
-	if (list->flags & LIST_READING)
+	if (list->flags & k_list_reading)
 	{
 		dword size;
 		byte *data = 0;
@@ -88,19 +88,19 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 		result = task_continue(transfer);
 		if (result == 0)
 			return ERROR_IO_PENDING;
-		list->flags &= ~LIST_READING;
+		list->flags &= ~k_list_reading;
 		if (FAILED(result))
 			return result;
 		result = file_transfer_get_result(transfer, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
-			return E_INVALID_DATA;
+			return k_e_invalid_data;
 		list->offset.value += size;
-		if (list->flags & LIST_FIRST_BLOCK)
+		if (list->flags & k_list_first_block)
 		{
 			size -= list->end;
-			list->flags &= ~LIST_FIRST_BLOCK;
+			list->flags &= ~k_list_first_block;
 		}
 		dword left;
 		result = content_hash_get_rest(&list->hash, &left);
@@ -146,12 +146,12 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 	kept += list->padding;
 	list->start = list->padding;
 	list->end = (word)kept;
-	dword wanted = (list->buffer_size - kept) & ~SECTOR_MASK;
+	dword wanted = (list->buffer_size - kept) & ~k_sector_mask;
 	if (wanted == 0)
-		return E_INVALID_DATA;
-	if (list->flags & LIST_FIRST_BLOCK)
+		return k_e_invalid_data;
+	if (list->flags & k_list_first_block)
 	{
-		dword first = list->offset.low & ~SECTOR_MASK;
+		dword first = list->offset.low & ~k_sector_mask;
 		list->start = (word)list->offset.low - (word)first;
 		list->end = list->start;
 		list->offset.low = first;
@@ -161,7 +161,7 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 	result = file_transfer_start(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
-	list->flags |= LIST_READING;
+	list->flags |= k_list_reading;
 	return ERROR_IO_PENDING;
 }
 
@@ -171,26 +171,26 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 HRESULT c_client::cabinet_files_check(s_file_list *list)
 {
 	HRESULT result;
-	if (list->flags & LIST_READING)
+	if (list->flags & k_list_reading)
 	{
 		dword size, left;
 		byte *data = 0;
 		result = task_continue(&list->transfer);
 		if (result == 0)
 			return ERROR_IO_PENDING;
-		list->flags &= ~LIST_READING;
+		list->flags &= ~k_list_reading;
 		if (FAILED(result))
 			return result;
 		result = file_transfer_get_result(&list->transfer, &size, (void **)&data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
-			return E_INVALID_DATA;
+			return k_e_invalid_data;
 		list->offset.value += size;
-		if (list->flags & LIST_FIRST_BLOCK)
+		if (list->flags & k_list_first_block)
 		{
 			size -= list->end;
-			list->flags &= ~LIST_FIRST_BLOCK;
+			list->flags &= ~k_list_first_block;
 		}
 		result = content_hash_get_rest(&list->hash, &left);
 		if (FAILED(result))
@@ -207,17 +207,17 @@ HRESULT c_client::cabinet_files_check(s_file_list *list)
 	}
 	list->start = 0;
 	list->end = 0;
-	if (list->flags & LIST_FIRST_BLOCK)
+	if (list->flags & k_list_first_block)
 	{
-		dword first = list->offset.low & ~SECTOR_MASK;
+		dword first = list->offset.low & ~k_sector_mask;
 		list->start = (word)list->offset.low - (word)first;
 		list->end = list->start;
 		list->offset.low = first;
 	}
-	file_transfer_init(list->file, list->buffer, list->buffer_size & ~SECTOR_MASK, list->offset, list->event, &list->transfer);
+	file_transfer_init(list->file, list->buffer, list->buffer_size & ~k_sector_mask, list->offset, list->event, &list->transfer);
 	result = file_transfer_start(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
-	list->flags |= LIST_READING;
+	list->flags |= k_list_reading;
 	return ERROR_IO_PENDING;
 }

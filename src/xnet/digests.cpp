@@ -22,7 +22,7 @@ extern "C" unsigned long __cdecl _lrotl(unsigned long, int);
 #pragma intrinsic(_lrotl)
 
 // the steps of the four rounds (RFC 1321)
-#define STEP(function, a, b, c, d, part, constant, shift) a = b + _lrotl(function(b, c, d) + (part) + (constant) + a, shift)
+#define k_step(function, a, b, c, d, part, constant, shift) a = b + _lrotl(function(b, c, d) + (part) + (constant) + a, shift)
 #define F(x, y, z) ((((y) ^ (z)) & (x)) ^ (z))
 #define G(x, y, z) ((((x) ^ (y)) & (z)) ^ (y))
 #define H(x, y, z) ((x) ^ (y) ^ (z))
@@ -97,10 +97,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = -16;
 	do
 	{
-		STEP(F, a, b, c, d, parts[i + 16], constant[0], 7);
-		STEP(F, d, a, b, c, parts[i + 17], constant[1], 12);
-		STEP(F, c, d, a, b, parts[i + 18], constant[2], 17);
-		STEP(F, b, c, d, a, parts[i + 19], constant[3], 22);
+		k_step(F, a, b, c, d, parts[i + 16], constant[0], 7);
+		k_step(F, d, a, b, c, parts[i + 17], constant[1], 12);
+		k_step(F, c, d, a, b, parts[i + 18], constant[2], 17);
+		k_step(F, b, c, d, a, parts[i + 19], constant[3], 22);
 		constant += 4;
 		i += 4;
 	}
@@ -108,10 +108,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = -16;
 	do
 	{
-		STEP(G, a, b, c, d, parts[i + 17], constant[0], 5);
-		STEP(G, d, a, b, c, parts[i + 22], constant[1], 9);
-		STEP(G, c, d, a, b, parts[i + 27], constant[2], 14);
-		STEP(G, b, c, d, a, parts[i + 16], constant[3], 20);
+		k_step(G, a, b, c, d, parts[i + 17], constant[0], 5);
+		k_step(G, d, a, b, c, parts[i + 22], constant[1], 9);
+		k_step(G, c, d, a, b, parts[i + 27], constant[2], 14);
+		k_step(G, b, c, d, a, parts[i + 16], constant[3], 20);
 		constant += 4;
 		i += 4;
 	}
@@ -119,10 +119,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = 16;
 	do
 	{
-		STEP(H, a, b, c, d, parts[i + 5], constant[0], 4);
-		STEP(H, d, a, b, c, parts[i + 8], constant[1], 11);
-		STEP(H, c, d, a, b, parts[i + 11], constant[2], 16);
-		STEP(H, b, c, d, a, parts[i + 14], constant[3], 23);
+		k_step(H, a, b, c, d, parts[i + 5], constant[0], 4);
+		k_step(H, d, a, b, c, parts[i + 8], constant[1], 11);
+		k_step(H, c, d, a, b, parts[i + 11], constant[2], 16);
+		k_step(H, b, c, d, a, parts[i + 14], constant[3], 23);
 		constant += 4;
 		i -= 4;
 	}
@@ -130,10 +130,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = 16;
 	do
 	{
-		STEP(I, a, b, c, d, parts[i], constant[0], 6);
-		STEP(I, d, a, b, c, parts[i + 7], constant[1], 10);
-		STEP(I, c, d, a, b, parts[i + 14], constant[2], 15);
-		STEP(I, b, c, d, a, parts[i + 5], constant[3], 21);
+		k_step(I, a, b, c, d, parts[i], constant[0], 6);
+		k_step(I, d, a, b, c, parts[i + 7], constant[1], 10);
+		k_step(I, c, d, a, b, parts[i + 14], constant[2], 15);
+		k_step(I, b, c, d, a, parts[i + 5], constant[3], 21);
 		constant += 4;
 		i -= 4;
 	}

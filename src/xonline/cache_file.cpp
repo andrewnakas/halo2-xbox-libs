@@ -10,13 +10,13 @@
 #define STATUS_OBJECT_PATH_NOT_FOUND 0xc000003a
 
 // Tags of memory
-#define TAG_BLOCKS 0x13
+#define k_tag_blocks 0x13
 
 // Rounded up to the content of whole blocks: a record with data starts on a block of its own.
 __forceinline dword whole_blocks(dword size)
 {
-	if (size % CONTENT != 0)
-		size = (size / CONTENT + 1) * CONTENT;
+	if (size % k_content != 0)
+		size = (size / k_content + 1) * k_content;
 	return size;
 }
 
@@ -75,7 +75,7 @@ void c_cache_task::wait_for_end()
 		s_transfer *wait = transfer;
 		if (wait != 0)
 		{
-			if (state < STATE_READING || state > STATE_READING_REST)
+			if (state < k_state_reading || state > k_state_reading_rest)
 				wait = cache->task.transfer;
 			if (wait != 0)
 			{
@@ -92,20 +92,20 @@ void c_cache_task::wait_for_end()
 // @retail 0x3bee68
 void c_cache::close()
 {
-	if (file != INVALID_HANDLE)
+	if (file != k_invalid_handle)
 		CloseHandle(file);
 	if (blocks != 0)
 	{
 		if (pooled != 0)
 			client->heap_free(blocks);
 		else
-			client->memory_free(blocks, TAG_BLOCKS);
+			client->memory_free(blocks, k_tag_blocks);
 	}
 	client->caches[kind] = 0;
 	if (pooled != 0)
 		client->heap_free(this);
 	else
-		client->memory_free(this, TAG_CACHE);
+		client->memory_free(this, k_tag_cache);
 }
 
 // Sets the range to the entry that is kept as the latest; it holds key and data. 0 if this kind has none.
@@ -114,7 +114,7 @@ long c_cache::find_latest_place(dword index)
 {
 	if (index < head->latest)
 	{
-		range.set((g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + LATEST_EXTRA) * index + sizeof(s_cache_head), g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + LATEST_EXTRA, index);
+		range.set((g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + k_latest_extra) * index + sizeof(s_cache_head), g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + k_latest_extra, index);
 		return 1;
 	}
 	return 0;
@@ -126,15 +126,15 @@ long c_cache::find_key_place(dword index)
 {
 	if (index < head->entries)
 	{
-		dword size = g_online_cache_kinds[kind].key_size + KEY_AT;
+		dword size = g_online_cache_kinds[kind].key_size + k_key_at;
 		dword start = table;
 		dword left = size * index;
-		dword room = CONTENT - start % CONTENT;
+		dword room = k_content - start % k_content;
 		while (left > room)
 		{
 			start += room;
 			left -= room - room % size;
-			room = CONTENT;
+			room = k_content;
 		}
 		if (room - left >= size)
 			start += left;
@@ -166,8 +166,8 @@ void c_cache::sign_blocks(byte *data, dword first, dword last)
 	for (dword i = first; i <= last; i++)
 	{
 		byte digest[20];
-		XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + i * BLOCK, CONTENT, 0, 0, digest);
-		memcpy(data + i * BLOCK + CONTENT, digest, BLOCK - CONTENT);
+		XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + i * k_block, k_content, 0, 0, digest);
+		memcpy(data + i * k_block + k_content, digest, k_block - k_content);
 	}
 }
 
@@ -175,13 +175,13 @@ void c_cache::sign_blocks(byte *data, dword first, dword last)
 // @retail 0x3bf12b
 void c_cache::lay_out()
 {
-	dword size = g_online_cache_kinds[kind].key_size + KEY_AT;
-	table = (g_online_cache_kinds[kind].data_size + g_online_cache_kinds[kind].key_size + LATEST_EXTRA) * g_online_cache_kinds[kind].latest + sizeof(s_cache_head);
-	dword room = CONTENT - table % CONTENT;
+	dword size = g_online_cache_kinds[kind].key_size + k_key_at;
+	table = (g_online_cache_kinds[kind].data_size + g_online_cache_kinds[kind].key_size + k_latest_extra) * g_online_cache_kinds[kind].latest + sizeof(s_cache_head);
+	dword room = k_content - table % k_content;
 	if (room < size)
 	{
 		table += room;
-		room = CONTENT;
+		room = k_content;
 	}
 	contents = table;
 	dword left = g_online_cache_kinds[kind].entries * size;
@@ -189,7 +189,7 @@ void c_cache::lay_out()
 	{
 		contents += room;
 		left -= room - room % size;
-		room = CONTENT;
+		room = k_content;
 	}
 	contents += room;
 }
@@ -198,15 +198,15 @@ void c_cache::lay_out()
 // @retail 0x3bf20a
 void c_cache::copy_out(const byte *data, const c_range *place, dword size, void *out)
 {
-	dword room = CONTENT - place->first_offset;
-	const byte *from = data + place->first_block * BLOCK + place->first_offset;
+	dword room = k_content - place->first_offset;
+	const byte *from = data + place->first_block * k_block + place->first_offset;
 	while (room < size)
 	{
 		memmove(out, from, room);
 		size -= room;
 		out = (byte *)out + room;
-		from += room + (BLOCK - CONTENT);
-		room = CONTENT;
+		from += room + (k_block - k_content);
+		room = k_content;
 	}
 	memmove(out, from, size);
 }
@@ -216,15 +216,15 @@ void c_cache::copy_out(const byte *data, const c_range *place, dword size, void 
 const byte *c_cache::copy_in(const byte *from, const c_range *place, byte *data)
 {
 	dword size = place->size;
-	dword room = CONTENT - place->first_offset;
-	byte *to = data + place->first_block * BLOCK + place->first_offset;
+	dword room = k_content - place->first_offset;
+	byte *to = data + place->first_block * k_block + place->first_offset;
 	while (room < size)
 	{
 		memcpy(to, from, room);
 		from += room;
 		size -= room;
-		to += room + (BLOCK - CONTENT);
-		room = CONTENT;
+		to += room + (k_block - k_content);
+		room = k_content;
 	}
 	memcpy(to, from, size);
 	return from + size;
@@ -236,16 +236,16 @@ const byte *c_cache::copy_in(const byte *from, const c_range *place, byte *data)
 dword c_cache::read_size(s_query *query, long rest)
 {
 	dword count;
-	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
+	if (range.last_block - range.first_block >= k_buffer_blocks)
 	{
 		if (rest != 0)
-			count = range.last_block - query->data_size / BLOCK - range.first_block + 1;
+			count = range.last_block - query->data_size / k_block - range.first_block + 1;
 		else
-			count = query->data_size / BLOCK;
+			count = query->data_size / k_block;
 	}
 	else
 		count = range.last_block - range.first_block + 1;
-	return count * BLOCK;
+	return count * k_block;
 }
 
 // Takes the data that were read out of their blocks, into the memory of the caller. The marks in front and behind must be the one of the
@@ -257,16 +257,16 @@ HRESULT c_cache::unpack_data(s_query *query)
 	byte *out = (byte *)query->data;
 	HRESULT result = 0;
 	byte first, last;
-	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
+	if (range.last_block - range.first_block >= k_buffer_blocks)
 	{
-		place.keep_blocks(query->data_size / BLOCK);
+		place.keep_blocks(query->data_size / k_block);
 		copy_out(out, &place, 1, &first);
 		place.skip_front(1);
 		copy_out(out, &place, place.size, out);
 		out += place.size;
 		place = range;
-		place.skip_blocks(query->data_size / BLOCK);
-		copy_out(buffer, &place, (query->data_size + 1) % CONTENT + place.last_block * CONTENT, out);
+		place.skip_blocks(query->data_size / k_block);
+		copy_out(buffer, &place, (query->data_size + 1) % k_content + place.last_block * k_content, out);
 		place.skip_front(place.size - 1);
 		copy_out(buffer, &place, 1, &last);
 	}
@@ -295,15 +295,15 @@ HRESULT c_cache::check_signatures(s_query *query, long rest)
 {
 	c_range place(range);
 	byte *data = buffer;
-	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
+	if (range.last_block - range.first_block >= k_buffer_blocks)
 	{
 		if (rest == 0)
 		{
-			place.keep_blocks(query->data_size / BLOCK);
+			place.keep_blocks(query->data_size / k_block);
 			data = (byte *)query->data;
 		}
 		else
-			place.skip_blocks(query->data_size / BLOCK);
+			place.skip_blocks(query->data_size / k_block);
 	}
 	else
 	{
@@ -325,10 +325,10 @@ HRESULT c_cache::check_signatures(s_query *query, long rest)
 // @retail 0x3bf537
 void c_cache::put_first_mark(byte *data, c_range *place)
 {
-	mark = data[place->first_block * BLOCK + place->first_offset] + 1;
-	if (mark == EMPTY)
-		mark = EMPTY + 1;
-	data[place->first_block * BLOCK + place->first_offset] = mark;
+	mark = data[place->first_block * k_block + place->first_offset] + 1;
+	if (mark == k_empty)
+		mark = k_empty + 1;
+	data[place->first_block * k_block + place->first_offset] = mark;
 	place->skip_front(1);
 }
 
@@ -336,7 +336,7 @@ void c_cache::put_first_mark(byte *data, c_range *place)
 // @retail 0x3bf57d
 void c_cache::put_last_mark(byte *data, c_range *place)
 {
-	data[place->last_block * BLOCK + place->last_offset] = mark;
+	data[place->last_block * k_block + place->last_offset] = mark;
 	place->drop_back(1);
 }
 
@@ -356,7 +356,7 @@ long c_cache::is_key(const void *key, const void *entry_key)
 // @retail 0x3bf94e
 void c_cache::format()
 {
-	memset(blocks, 0, block_count * BLOCK);
+	memset(blocks, 0, block_count * k_block);
 	head->entries = g_online_cache_kinds[kind].entries;
 	head->latest = g_online_cache_kinds[kind].latest;
 	head->key_size = g_online_cache_kinds[kind].key_size;
@@ -367,12 +367,12 @@ void c_cache::format()
 	for (i = 0; i < head->latest; i++)
 	{
 		find_latest_place(i);
-		blocks[range.first_block * BLOCK + range.first_offset] = EMPTY;
+		blocks[range.first_block * k_block + range.first_offset] = k_empty;
 	}
 	for (i = 0; i < head->entries; i++)
 	{
 		find_key_place(i);
-		blocks[range.first_block * BLOCK + range.first_offset] = EMPTY;
+		blocks[range.first_block * k_block + range.first_offset] = k_empty;
 	}
 }
 
@@ -397,7 +397,7 @@ HRESULT c_cache::open_file()
 		InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
 		status = NtCreateFile(&file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE | FILE_READ_ATTRIBUTES, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL,
 			FILE_SHARE_READ, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING);
-		if (file == INVALID_HANDLE)
+		if (file == k_invalid_handle)
 		{
 			if (status == STATUS_OBJECT_PATH_NOT_FOUND)
 			{
@@ -447,10 +447,10 @@ long c_cache::find_latest(long copy_key, s_query *query)
 	if (g_online_cache_kinds[kind].latest == 0)
 		return 0;
 	find_latest_place(0);
-	if ((blocks + range.first_block * BLOCK)[range.first_offset] != EMPTY)
+	if ((blocks + range.first_block * k_block)[range.first_offset] != k_empty)
 	{
-		copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + KEY_AT, found);
-		found += KEY_AT;
+		copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, found);
+		found += k_key_at;
 		query->found = is_key(key, found);
 		if (query->found != 0)
 		{
@@ -478,7 +478,7 @@ long c_cache::find_latest(long copy_key, s_query *query)
 			{
 				query->found = 0;
 				find_latest_place(0);
-				blocks[range.first_block * BLOCK + range.first_offset] = EMPTY;
+				blocks[range.first_block * k_block + range.first_offset] = k_empty;
 			}
 		}
 	}
@@ -504,7 +504,7 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 	for (dword i = entry; i < g_online_cache_kinds[kind].entries && query->found == 0; i++)
 	{
 		find_key_place(i);
-		if (blocks[range.first_block * BLOCK + range.first_offset] == EMPTY)
+		if (blocks[range.first_block * k_block + range.first_offset] == k_empty)
 		{
 			if (empty == 0)
 			{
@@ -515,8 +515,8 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 		else
 		{
 			byte *here = buffer;
-			copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + KEY_AT, here);
-			byte *here_key = here + KEY_AT;
+			copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, here);
+			byte *here_key = here + k_key_at;
 			query->found = is_key(key, here_key);
 			if (query->found != 0)
 			{
@@ -553,7 +553,7 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 // @retail 0x3c002a
 HRESULT c_cache::read_part(c_range *part, s_transfer *transfer)
 {
-	client->file_transfer_init(file, buffer, (part->last_block - part->first_block + 1) * BLOCK, at_position(part->first_block * BLOCK), event, transfer);
+	client->file_transfer_init(file, buffer, (part->last_block - part->first_block + 1) * k_block, at_position(part->first_block * k_block), event, transfer);
 	return client->file_transfer_start(transfer, 1);
 }
 
@@ -575,12 +575,12 @@ const byte *c_cache::pack_data(const byte *data, c_range *place, dword blocks, l
 		if (first != 0)
 		{
 			memset(out + 1, 0, place->size);
-			place->size = g_online_cache_kinds[kind].data_size % ((dword)BUFFER_BLOCKS * CONTENT);
+			place->size = g_online_cache_kinds[kind].data_size % ((dword)k_buffer_blocks * k_content);
 		}
 		else
 		{
 			memset(out, 0, place->size);
-			place->size = (g_online_cache_kinds[kind].data_size + 1) % ((dword)BUFFER_BLOCKS * CONTENT);
+			place->size = (g_online_cache_kinds[kind].data_size + 1) % ((dword)k_buffer_blocks * k_content);
 		}
 	}
 	return copy_in(data, place, out);
@@ -591,9 +591,9 @@ const byte *c_cache::pack_data(const byte *data, c_range *place, dword blocks, l
 void c_cache::enter_key(const void *key)
 {
 	find_key_place(entry);
-	byte *to = blocks + range.first_block * BLOCK + range.first_offset;
+	byte *to = blocks + range.first_block * k_block + range.first_offset;
 	to[0] = mark;
-	memcpy(to + KEY_AT, key, g_online_cache_kinds[kind].key_size);
+	memcpy(to + k_key_at, key, g_online_cache_kinds[kind].key_size);
 	dword age = head->next_age++;
 	*(dword *)(to + 1) = age;
 }
@@ -604,7 +604,7 @@ HRESULT c_cache::write_key(const void *key, s_transfer *transfer)
 {
 	enter_key(key);
 	sign_blocks(blocks, range.first_block, range.last_block);
-	client->file_transfer_init(file, blocks + range.first_block * BLOCK, BLOCK, at_position(range.first_block * BLOCK), event, transfer);
+	client->file_transfer_init(file, blocks + range.first_block * k_block, k_block, at_position(range.first_block * k_block), event, transfer);
 	return client->file_transfer_start(transfer, 0);
 }
 
@@ -615,21 +615,21 @@ HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 {
 	byte *data = buffer;
 	find_key_place(entry);
-	copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + KEY_AT, data);
-	if (!is_key(query->key, data + KEY_AT))
+	copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, data);
+	if (!is_key(query->key, data + k_key_at))
 		return E_FAIL;
 	mark = data[0];
 	find_data_place();
-	dword position = range.first_block * BLOCK;
+	dword position = range.first_block * k_block;
 	dword count = range.last_block - range.first_block;
-	if (count >= BUFFER_BLOCKS)
+	if (count >= k_buffer_blocks)
 	{
 		data = (byte *)query->data;
-		count = query->data_size / BLOCK;
+		count = query->data_size / k_block;
 	}
 	else
 		count++;
-	client->file_transfer_init(file, data, count * BLOCK, at_position(position), event, transfer);
+	client->file_transfer_init(file, data, count * k_block, at_position(position), event, transfer);
 	return client->file_transfer_start(transfer, 1);
 }
 
@@ -637,8 +637,8 @@ HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 // @retail 0x3c02af
 HRESULT c_cache::read_rest(s_query *query, s_transfer *transfer)
 {
-	client->file_transfer_init(file, buffer, (range.last_block - range.first_block - query->data_size / BLOCK + 1) * BLOCK,
-		at_position((range.first_block + query->data_size / BLOCK) * BLOCK), event, transfer);
+	client->file_transfer_init(file, buffer, (range.last_block - range.first_block - query->data_size / k_block + 1) * k_block,
+		at_position((range.first_block + query->data_size / k_block) * k_block), event, transfer);
 	return client->file_transfer_start(transfer, 1);
 }
 
@@ -650,7 +650,7 @@ void c_cache::set_latest(const void *key, const void *data)
 		return;
 	find_latest_place(0);
 	c_range *place = &range;
-	byte *to = blocks + place->first_block * BLOCK + place->first_offset;
+	byte *to = blocks + place->first_block * k_block + place->first_offset;
 	put_first_mark(blocks, &range);
 	*(dword *)(to + 1) = entry;
 	range.skip_front(4);
@@ -675,11 +675,11 @@ void c_cache::set_latest(const void *key, const void *data)
 void c_cache::remove_entry()
 {
 	find_key_place(entry);
-	blocks[range.first_block * BLOCK + range.first_offset] = EMPTY;
+	blocks[range.first_block * k_block + range.first_offset] = k_empty;
 	if (g_online_cache_kinds[kind].latest != 0 && is_latest != 0)
 	{
 		find_latest_place(0);
-		blocks[range.first_block * BLOCK + range.first_offset] = EMPTY;
+		blocks[range.first_block * k_block + range.first_offset] = k_empty;
 	}
 	entry = g_online_cache_kinds[kind].entries;
 }
@@ -688,7 +688,7 @@ void c_cache::remove_entry()
 // @retail 0x3c0848
 HRESULT c_cache::set_file_size()
 {
-	return client->file_set_size(file, count_all_blocks() * BLOCK);
+	return client->file_set_size(file, count_all_blocks() * k_block);
 }
 
 // Packs and signs one piece of the data and starts to write it; *data goes on behind it. If it begins in the last block of the table, the
@@ -697,17 +697,17 @@ HRESULT c_cache::set_file_size()
 HRESULT c_cache::write_part(c_range *part, const byte **data, s_transfer *transfer)
 {
 	s_large position;
-	position.low = part->first_block * BLOCK;
+	position.low = part->first_block * k_block;
 	position.high = 0;
 	dword count = part->last_block - part->first_block + 1;
 	c_range place(*part);
 	place.last_block -= place.first_block;
 	place.first_block = 0;
-	*data = pack_data(*data, &place, BUFFER_BLOCKS, 1, buffer);
+	*data = pack_data(*data, &place, k_buffer_blocks, 1, buffer);
 	if (part->first_block == block_count - 1)
-		memcpy(blocks + part->first_block * BLOCK + part->first_offset, buffer + part->first_offset, CONTENT - part->first_offset);
+		memcpy(blocks + part->first_block * k_block + part->first_offset, buffer + part->first_offset, k_content - part->first_offset);
 	sign_blocks(buffer, 0, count - 1);
-	client->file_transfer_init(file, buffer, count * BLOCK, position, event, transfer);
+	client->file_transfer_init(file, buffer, count * k_block, position, event, transfer);
 	return client->write(transfer);
 }
 
@@ -716,7 +716,7 @@ HRESULT c_cache::write_part(c_range *part, const byte **data, s_transfer *transf
 HRESULT c_cache::init_cache(dword kind, long (__stdcall *compare)(const void *, const void *), void *event, c_client *client)
 {
 	HRESULT result = 0;
-	file = INVALID_HANDLE;
+	file = k_invalid_handle;
 	this->kind = kind;
 	this->compare = compare;
 	this->event = event;
@@ -725,7 +725,7 @@ HRESULT c_cache::init_cache(dword kind, long (__stdcall *compare)(const void *, 
 	entry = 0;
 	lay_out();
 	dword count = count_blocks(contents);
-	blocks = (byte *)(pooled != 0 ? client->heap_allocate(count * BLOCK, TAG_BLOCKS) : client->memory_allocate(count * BLOCK, TAG_BLOCKS));
+	blocks = (byte *)(pooled != 0 ? client->heap_allocate(count * k_block, k_tag_blocks) : client->memory_allocate(count * k_block, k_tag_blocks));
 	if (blocks == 0)
 		result = E_OUTOFMEMORY;
 	else

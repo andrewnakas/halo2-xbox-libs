@@ -2,6 +2,7 @@
 // compared. Begin with XCreateSaveGame and XFindFirstSaveGame.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
+#include "layout_checks.h"
 
 // @symbol _memmove 0x320890
 extern "C"
@@ -16,21 +17,22 @@ extern "C"
 	extern const char g_find_all_pattern[];                   // "*"
 }
 
-#define HASH_DIGITS 12
-#define HASH_PRIME 0xffffffffffc5            // the largest prime number below 2^48
+#define k_hash_digits 12
+#define k_hash_prime 0xffffffffffc5            // the largest prime number below 2^48
 
-#define SAVE_TEXT_SIZE 152                   // characters of the file with the name of a saved game
-#define SAVE_NO_COPY 1                       // flag of XCreateSaveGame: the file gets a line that forbids copies
+#define k_save_text_size 152                   // characters of the file with the name of a saved game
+#define k_save_no_copy 1                       // flag of XCreateSaveGame: the file gets a line that forbids copies
 
 struct s_find_save                           // 0x110 bytes
 {
-	DWORD magic;                             // FIND_SAVE
+	DWORD magic;                             // k_find_save
 	HANDLE find;                             // 0x4
 	DWORD directory_length;                  // 0x8
-	char directory[PATH_SIZE];               // 0xc
+	char directory[k_path_size];               // 0xc
 };
+CHECK_SIZE(s_find_save, 0x110);
 
-#define META_BUFFER 140                      // characters of a line that are looked at
+#define k_meta_buffer 140                      // characters of a line that are looked at
 
 // A number up to 15 as a hexadecimal digit, with capital letters.
 // @retail 0x3309a4
@@ -48,10 +50,10 @@ extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWO
 	int i;
 
 	for (i = 0; name[i] != 0; i++)
-		hash = (hash * 0x10000 + name[i]) % HASH_PRIME;
-	for (i = HASH_DIGITS - 1; i >= 0; i--)
-		text[i] = HexDigitToChar((int)(hash >> ((HASH_DIGITS - 1 - i) * 4)) & 15);
-	text[HASH_DIGITS] = 0;
+		hash = (hash * 0x10000 + name[i]) % k_hash_prime;
+	for (i = k_hash_digits - 1; i >= 0; i--)
+		text[i] = HexDigitToChar((int)(hash >> ((k_hash_digits - 1 - i) * 4)) & 15);
+	text[k_hash_digits] = 0;
 }
 
 // Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if it is
@@ -65,7 +67,7 @@ extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rew
 	if (rewind)
 		SetFilePointer(file, 0, 0, FILE_BEGIN);
 	BOOL result;
-	if ((!ReadFile(file, &signature, sizeof(signature), &read, 0) || read != sizeof(signature)) && signature != UNICODE_MARK)
+	if ((!ReadFile(file, &signature, sizeof(signature), &read, 0) || read != sizeof(signature)) && signature != k_unicode_mark)
 		result = FALSE;
 	else
 		result = TRUE;
@@ -77,7 +79,7 @@ extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rew
 // @retail 0x330a92
 extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, WCHAR *value, int count)
 {
-	WCHAR buffer[META_BUFFER + 1];
+	WCHAR buffer[k_meta_buffer + 1];
 	DWORD read, room, offset, bytes, name_length;
 	BOOL skip_line, found, full;
 	WCHAR *fill, *text, *end;
@@ -87,10 +89,10 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 	skip_line = FALSE;
 	found = FALSE;
 	fill = buffer;
-	room = META_BUFFER;
+	room = k_meta_buffer;
 	full = FALSE;
 	name_length = wcslen(name);
-	buffer[META_BUFFER] = 0;
+	buffer[k_meta_buffer] = 0;
 	for (;;)
 	{
 		if (!full)
@@ -102,9 +104,9 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 		full = FALSE;
 		if (skip_line)
 		{
-			end = wcsstr(buffer, LINE_END);
+			end = wcsstr(buffer, k_line_end);
 			fill = buffer;
-			room = META_BUFFER;
+			room = k_meta_buffer;
 			if (end == 0)
 				continue;
 			offset = (BYTE *)end - (BYTE *)buffer + 4;
@@ -113,7 +115,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 				rest = bytes - offset;
 				memmove(buffer, (BYTE *)buffer + offset, rest);
 				fill = (WCHAR *)((BYTE *)buffer + rest);
-				room = META_BUFFER - rest / 2;
+				room = k_meta_buffer - rest / 2;
 			}
 			skip_line = FALSE;
 			continue;
@@ -122,12 +124,12 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 		if (text != 0 && text[name_length] == '=')
 		{
 			text = text + name_length + 1;
-			end = wcsstr(text, LINE_END);
+			end = wcsstr(text, k_line_end);
 			if (end == 0)
 			{
 				skip_line = TRUE;
 				fill = buffer;
-				room = META_BUFFER;
+				room = k_meta_buffer;
 				continue;
 			}
 			length = count - 1 < end - text ? count - 1 : end - text;
@@ -160,12 +162,12 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 	strcpy(data->directory, directory);
 	strcpy(data->directory + directory_length, data->file.name);
 	length = name_length + directory_length;
-	if ((DWORD)length < PATH_SIZE - 1)
+	if ((DWORD)length < k_path_size - 1)
 	{
 		data->directory[name_length + directory_length] = '\\';
 		data->directory[name_length + directory_length + 1] = 0;
 	}
-	if (length < PATH_SIZE - 13)               // room for g_saved_game_metadata_name
+	if (length < k_path_size - 13)               // room for g_saved_game_metadata_name
 	{
 		strcpy(data->directory + name_length + directory_length, g_saved_game_metadata_name);
 		file = CreateFileA(data->directory, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -173,7 +175,7 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 		{
 			found = XapiValidateAndSkipUnicodeSignature(file, TRUE);
 			if (found)
-				found = XapiFindValueInMetaFile(file, NAME_KEY, data->display_name, DISPLAY_NAME_SIZE);
+				found = XapiFindValueInMetaFile(file, k_name_key, data->display_name, k_display_name_size);
 			CloseHandle(file);
 		}
 		data->directory[name_length + directory_length + 1] = 0;
@@ -186,13 +188,13 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 // @retail 0x330d16
 extern "C" DWORD WINAPI XapiVerifyGameName(const char *path, const WCHAR *name)
 {
-	WCHAR text[DISPLAY_NAME_SIZE];
+	WCHAR text[k_display_name_size];
 	DWORD error;
 	HANDLE file = CreateFileA(path, GENERIC_READ | SYNCHRONIZE, 0, 0, OPEN_ALWAYS, FILE_ATTRIBUTE_SYSTEM, 0);
 	error = 0;
 	if (file != INVALID_HANDLE_VALUE)
 	{
-		if (!XapiValidateAndSkipUnicodeSignature(file, TRUE) || !XapiFindValueInMetaFile(file, NAME_KEY, text, DISPLAY_NAME_SIZE)
+		if (!XapiValidateAndSkipUnicodeSignature(file, TRUE) || !XapiFindValueInMetaFile(file, k_name_key, text, k_display_name_size)
 			|| wcscmp(text, name) != 0)
 			error = ERROR_NO_MATCH;
 		CloseHandle(file);
@@ -208,7 +210,7 @@ extern "C" void WINAPI XapiTouchDirectoryTimestamp(const char *path)
 {
 	FILE_BASIC_INFORMATION basic;
 	IO_STATUS_BLOCK io;
-	HANDLE directory = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, SHARE_READ_WRITE, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
+	HANDLE directory = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, k_share_read_write, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, 0);
 	if (directory != INVALID_HANDLE_VALUE)
 	{
 		memset(&basic, 0, sizeof(basic));
@@ -223,8 +225,8 @@ extern "C" void WINAPI XapiTouchDirectoryTimestamp(const char *path)
 // @retail 0x330df2
 extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size)
 {
-	WCHAR text[SAVE_TEXT_SIZE];
-	char path[PATH_SIZE];
+	WCHAR text[k_save_text_size];
+	char path[k_path_size];
 	OBJECT_STRING string;
 	OBJECT_ATTRIBUTES attributes;
 	IO_STATUS_BLOCK io;
@@ -236,7 +238,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 
 	strcpy(path, root);
 	length = strlen(path);
-	XapiSaveGameHashEncode(name, path + length, PATH_SIZE - 13 - length);
+	XapiSaveGameHashEncode(name, path + length, k_path_size - 13 - length);
 	length = strlen(path);
 	if (disposition == OPEN_EXISTING)
 	{
@@ -271,7 +273,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 		InitializeObjectAttributes(&attributes, &string, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
 		allocation.QuadPart = 1;
 		status = NtCreateFile(&file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, &allocation, FILE_ATTRIBUTE_SYSTEM, 0,
-			FILE_OPEN_IF, OPEN_NEW_FILE);
+			FILE_OPEN_IF, k_open_new_file);
 		path[length] = 0;
 		if (!NT_SUCCESS(status))
 		{
@@ -279,8 +281,8 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 			RemoveDirectoryA(path);
 			return error;
 		}
-		_snwprintf(text, SAVE_TEXT_SIZE, flags & SAVE_NO_COPY ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls",
-			UNICODE_MARK, NAME_KEY, '=', name, LINE_END, L"NoCopy=1\r\n");
+		_snwprintf(text, k_save_text_size, flags & k_save_no_copy ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls",
+			k_unicode_mark, k_name_key, '=', name, k_line_end, L"NoCopy=1\r\n");
 		left = wcslen(text) * 2;
 		while (left != 0)
 		{
@@ -317,7 +319,7 @@ done:
 // @retail 0x331055
 extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 {
-	char path[PATH_SIZE + 64];
+	char path[k_path_size + 64];
 	DWORD start;
 	DWORD length, error;
 
@@ -344,7 +346,7 @@ extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 // @retail 0x331125
 extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *data)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	DWORD length;
 	HANDLE find;
 	s_find_save *save;
@@ -374,13 +376,13 @@ extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *
 		}
 		if (find != INVALID_HANDLE_VALUE)
 		{
-			save = (s_find_save *)title_allocate_012280(sizeof(*save), MEMORY_ATTRIBUTES);
+			save = (s_find_save *)title_allocate_012280(sizeof(*save), k_memory_attributes);
 			if (save != 0)
 			{
-				save->magic = FIND_SAVE;
+				save->magic = k_find_save;
 				save->find = find;
 				save->directory_length = length;
-				lstrcpynA(save->directory, root, PATH_SIZE);
+				lstrcpynA(save->directory, root, k_path_size);
 				find = save;
 			}
 			else

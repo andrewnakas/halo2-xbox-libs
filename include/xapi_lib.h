@@ -15,6 +15,7 @@
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "layout_checks.h"
 #pragma warning(disable: 4035)   // inline functions that leave their result in eax
 
 extern "C"
@@ -36,7 +37,7 @@ extern "C"
 
 // ---- the header of the running executable, always mapped at 0x10000
 
-#define ALTERNATE_TITLES 16
+#define k_alternate_titles 16
 
 struct s_certificate                         // 0x1ec bytes
 {
@@ -44,7 +45,7 @@ struct s_certificate                         // 0x1ec bytes
 	DWORD time;                              // in seconds since 1970
 	DWORD title_id;                          // 0x8
 	WCHAR title_name[40];                    // 0xc
-	DWORD alternate_title_ids[ALTERNATE_TITLES];   // 0x5c: other titles whose data this one may use; the list ends with 0
+	DWORD alternate_title_ids[k_alternate_titles];   // 0x5c: other titles whose data this one may use; the list ends with 0
 	DWORD allowed_media;                     // 0x9c
 	DWORD region;                            // 0xa0
 	DWORD rating;                            // 0xa4
@@ -52,6 +53,7 @@ struct s_certificate                         // 0x1ec bytes
 	DWORD version;                           // 0xac
 	BYTE keys[0x1ec - 0xb0];
 };
+CHECK_SIZE(s_certificate, 0x1ec);
 
 struct s_tls_directory
 {
@@ -62,6 +64,7 @@ struct s_tls_directory
 	DWORD zero_size;                         // 0x10: bytes that follow and are only cleared
 	DWORD characteristics;
 };
+CHECK_SIZE(s_tls_directory, 0x18);
 
 struct s_executable
 {
@@ -83,17 +86,18 @@ struct s_executable
 	DWORD heap_commit;                       // 0x138
 	BYTE unknown_13c[0x184 - 0x13c];         // not used in this library
 };
+CHECK_SIZE(s_executable, 0x184);
 
-#define EXECUTABLE_BASE 0x10000
-#define EXECUTABLE ((s_executable *)EXECUTABLE_BASE)
+#define k_executable_base 0x10000
+#define EXECUTABLE ((s_executable *)k_executable_base)
 
-#define EXECUTABLE_UTILITY_DRIVE 1           // the title wants drive Z: at its start
-#define EXECUTABLE_FORMAT_UTILITY_DRIVE 2    // formatted
-#define EXECUTABLE_NO_DISK 8                 // the title does without the disk
-#define EXECUTABLE_NO_TITLE_DRIVES 0x10      // no drives T: and U:
-#define EXECUTABLE_CLUSTER_SHIFT 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
+#define k_executable_utility_drive 1           // the title wants drive Z: at its start
+#define k_executable_format_utility_drive 2    // formatted
+#define k_executable_no_disk 8                 // the title does without the disk
+#define k_executable_no_title_drives 0x10      // no drives T: and U:
+#define k_executable_cluster_shift 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
 
-#define DASHBOARD_TITLE_ID 0xfffe0000
+#define k_dashboard_title_id 0xfffe0000
 
 // ---- the processor block behind fs
 
@@ -104,11 +108,12 @@ struct s_debug_monitor                       // only on consoles for developers
 	BYTE unknown_18[0x24 - 0x18];
 	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where in a thread's variables its last error is
 };
+CHECK_SIZE(s_debug_monitor, 0x28);
 
-#define MONITOR_RESTART 2                    // the console is about to restart
-#define MONITOR_ALLOCATED 10                 // with an s_heap_notify
-#define MONITOR_FREED 11                     // the same
-#define MONITOR_EXCEPTION 12                 // an exception that nobody handles; TRUE if the monitor has dealt with it
+#define k_monitor_restart 2                    // the console is about to restart
+#define k_monitor_allocated 10                 // with an s_heap_notify
+#define k_monitor_freed 11                     // the same
+#define k_monitor_exception 12                 // an exception that nobody handles; TRUE if the monitor has dealt with it
 
 struct s_processor
 {
@@ -116,6 +121,7 @@ struct s_processor
 	BYTE unknown_04[0x250 - 4];
 	s_debug_monitor *monitor;                // 0x250
 };
+CHECK_SIZE(s_processor, 0x254);
 
 __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
 __forceinline KIRQL current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
@@ -129,7 +135,7 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define WAIT_FAILED 0xffffffff
 #define INVALID_SET_FILE_POINTER 0xffffffff
 #define INVALID_FILE_SIZE 0xffffffff
-#define ANY_ADDRESS 0xffffffff               // XPhysicalAlloc may choose the address
+#define k_any_address 0xffffffff               // XPhysicalAlloc may choose the address
 #define CREATE_NEW 1                         // what CreateFileA does if the file is there or missing
 #define CREATE_ALWAYS 2
 #define OPEN_EXISTING 3
@@ -142,8 +148,8 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define EXCEPTION_CONTINUE_SEARCH 0
 #define EXCEPTION_CONTINUE_EXECUTION -1
 #define LMEM_ZEROINIT 0x40
-#define PATH_SIZE 260                        // characters of a path, with the 0 at the end
-#define UNICODE_MARK 0xfeff                  // stands in front of a text in UTF-16
+#define k_path_size 260                        // characters of a path, with the 0 at the end
+#define k_unicode_mark 0xfeff                  // stands in front of a text in UTF-16
 #define PAGE_SHIFT 12
 
 #define ERROR_FILE_NOT_FOUND 2
@@ -182,25 +188,25 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define FILE_FLAG_BACKUP_SEMANTICS 0x2000000
 
 // how the kernel is asked to open a file or folder: who else may use it, what is wanted (READ_), and the options (OPEN_)
-#define SHARE_READ_WRITE (FILE_SHARE_READ | FILE_SHARE_WRITE)
-#define SHARE_ALL (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-#define READ_DIRECTORY (SYNCHRONIZE | FILE_LIST_DIRECTORY)
-#define OPEN_DIRECTORY (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT)
-#define OPEN_FOR_SIZES (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_FREE_SPACE_QUERY)
-#define OPEN_NEW_FILE (FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH)
+#define k_share_read_write (FILE_SHARE_READ | FILE_SHARE_WRITE)
+#define k_share_all (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+#define k_read_directory (SYNCHRONIZE | FILE_LIST_DIRECTORY)
+#define k_open_directory (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT)
+#define k_open_for_sizes (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_FREE_SPACE_QUERY)
+#define k_open_new_file (FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH)
 
 // bits of the setting XC_MISC, besides XC_MISC_FLAG_DISABLE_DST
-#define MISC_POWER_DOWN 1                    // the console switches itself off
-#define MISC_NO_AUTO_LOGON 4
+#define k_misc_power_down 1                    // the console switches itself off
+#define k_misc_no_auto_logon 4
 
 // attributes of XMemAllocDefault and of the title's allocator
-#define ATTRIBUTE_PHYSICAL 0x80000000        // memory that is contiguous in physical memory too
-#define ATTRIBUTE_ZERO 0x40000000            // cleared
-#define ATTRIBUTE_PROTECTION_SHIFT 28        // two bits: the index in g_physical_protections
-#define ATTRIBUTE_ALIGNMENT_SHIFT 24         // four bits: the power of 2 to which physical memory is aligned; 0 stands for a page
-#define ALIGNMENT_PAGE 12
-#define ALIGNMENT_LOW_MEMORY 1               // not an alignment: a page in the first 16 megabytes
-#define MEMORY_ATTRIBUTES 0x24830000         // of all memory that this library takes from the title: from its heap, not cleared
+#define k_attribute_physical 0x80000000        // memory that is contiguous in physical memory too
+#define k_attribute_zero 0x40000000            // cleared
+#define k_attribute_protection_shift 28        // two bits: the index in g_physical_protections
+#define k_attribute_alignment_shift 24         // four bits: the power of 2 to which physical memory is aligned; 0 stands for a page
+#define k_alignment_page 12
+#define k_alignment_low_memory 1               // not an alignment: a page in the first 16 megabytes
+#define k_memory_attributes 0x24830000         // of all memory that this library takes from the title: from its heap, not cleared
 
 typedef struct _OVERLAPPED
 {
@@ -208,21 +214,22 @@ typedef struct _OVERLAPPED
 	DWORD Offset, OffsetHigh;
 	HANDLE hEvent;
 } OVERLAPPED;
+CHECK_SIZE(OVERLAPPED, 0x14);
 
 typedef DWORD (WINAPI *thread_start)(void *);
 
 // ---- starting another title. The kernel's public header has the launch data page and the LDT_ numbers
 
-#define LAUNCH_UPDATE_DASHBOARD 1            // flags of XapipLaunchNewImageInternal and of a launch hook: a hook may update the dashboard first
-#define LAUNCH_DRIVE_Y 2                     // the path may be on drive Y:
+#define k_launch_update_dashboard 1            // flags of XapipLaunchNewImageInternal and of a launch hook: a hook may update the dashboard first
+#define k_launch_drive_y 2                     // the path may be on drive Y:
 
-#define LDT_FOR_ANY_TITLE 3                  // type of launch data that whatever title comes next may take, as with LDT_FROM_DASHBOARD
-#define LAUNCH_PATH_SIZE sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520
-#define DISC_DRIVE "\\Device\\Cdrom0"
+#define k_ldt_for_any_title 3                  // type of launch data that whatever title comes next may take, as with LDT_FROM_DASHBOARD
+#define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520
+#define k_disc_drive "\\Device\\Cdrom0"
 
-#define DASHBOARD_ERROR_GENERAL 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
-#define DASHBOARD_ERROR_DISK 2               // the disk cannot be used
-#define DASHBOARD_ERROR_RATING 4             // the owner does not allow this rating, which is the second parameter
+#define k_dashboard_error_general 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
+#define k_dashboard_error_disk 2               // the disk cannot be used
+#define k_dashboard_error_rating 4             // the owner does not allow this rating, which is the second parameter
 
 struct s_saved_d_drive                       // stands behind the header of the launch data, where the page has room (Pad)
 {
@@ -231,34 +238,36 @@ struct s_saved_d_drive                       // stands behind the header of the 
 	DWORD type;                              // of the launch data
 	char text[1];                            // 0x8: the target of drive D:, then the path of the program
 };
+CHECK_SIZE(s_saved_d_drive, 0xc);
 
 // Tells a debug monitor that the console restarts.
 __forceinline void tell_monitor_restart()
 {
 	s_debug_monitor *monitor = current_processor()->monitor;
 	if (monitor != 0)
-		monitor->notify(MONITOR_RESTART, 0);
+		monitor->notify(k_monitor_restart, 0);
 }
 
 // ---- the signed file of content (ContentMeta.xbx). The title's update has one as well
 
-#define DIGEST_SIZE 20                       // of SHA-1
-#define KEY_SIZE XBOX_KEY_LENGTH             // 16
+#define k_digest_size 20                       // of SHA-1
+#define k_key_size XBOX_KEY_LENGTH             // 16
 
 struct s_content_section
 {
 	DWORD offset, size;                      // in the file, in bytes
-	BYTE digest[DIGEST_SIZE];
+	BYTE digest[k_digest_size];
 };
+CHECK_SIZE(s_content_section, 0x1c);
 
-#define CONTENT_FILE_MAGIC 0x46534358        // 'XCSF'
-#define CONTENT_USABLE 1                     // whoever loads or lists content wants this flag; XInstallContentSignaturesEx sets or clears it
-#define CONTENT_HAS_OPTIONS 0x80000000
+#define k_content_file_magic 0x46534358        // 'XCSF'
+#define k_content_usable 1                     // whoever loads or lists content wants this flag; XInstallContentSignaturesEx sets or clears it
+#define k_content_has_options 0x80000000
 
 struct s_content_header                      // 0x88 bytes
 {
-	BYTE signature[DIGEST_SIZE];             // of all that follows, up to header_size
-	DWORD magic;                             // 0x14: CONTENT_FILE_MAGIC
+	BYTE signature[k_digest_size];             // of all that follows, up to header_size
+	DWORD magic;                             // 0x14: k_content_file_magic
 	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
 	DWORD content_type;                      // 0x1c
 	DWORD flags;                             // 0x20: CONTENT_ flags
@@ -269,27 +278,30 @@ struct s_content_header                      // 0x88 bytes
 	s_content_section files;                 // 0x50: the signatures of its files
 	s_content_section options;               // 0x6c
 };
+CHECK_SIZE(s_content_header, 0x88);
 
 struct s_content_options                     // 0x70 bytes
 {
-	WORD size;                               // 0x70
+	WORD size;                               // of this record: 0x70
 	WORD version;                            // 1
 	BYTE unknown_04[0x6c];
 };
+CHECK_SIZE(s_content_options, 0x70);
 
 struct s_loaded_content                      // the block that holds the signatures of a piece of content
 {
-	DWORD magic;                             // 0x0: LOADED_CONTENT_MAGIC
+	DWORD magic;                             // 0x0: k_loaded_content_magic
 	BYTE *field_4;                           // both point to the place in `files` that its third number names; nothing here uses them
 	BYTE *field_8;
 	DWORD *files;                            // 0xc: files_data
 	s_content_options *options;              // 0x10: options_data
-	BYTE digest[DIGEST_SIZE];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options
+	BYTE digest[k_digest_size];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options
 	s_content_options options_data;          // 0x28
 	BYTE files_data[1];                      // 0x98
 };
+CHECK_SIZE(s_loaded_content, 0x9c);
 
-#define LOADED_CONTENT_MAGIC 0x66736378      // 'xcsf'
+#define k_loaded_content_magic 0x66736378      // 'xcsf'
 
 typedef BYTE sha_context[0x74];
 
@@ -298,6 +310,7 @@ struct s_thread_notify                       // whoever wants to know when a thr
 	LIST_ENTRY entry;
 	void (WINAPI *routine)(BOOL create);
 };
+CHECK_SIZE(s_thread_notify, 0xc);
 
 extern "C"
 {
@@ -400,15 +413,16 @@ extern "C"
 struct s_signature_context                   // 0x7c bytes
 {
 	DWORD flags;                             // a SIGNATURE_ number
-	const BYTE *key;                         // 0x4: KEY_SIZE bytes; 0 for content
+	const BYTE *key;                         // 0x4: k_key_size bytes; 0 for content
 	BYTE sha[0x74];                          // 0x8
 };
+CHECK_SIZE(s_signature_context, 0x7c);
 
-#define SIGNATURE_ROAMABLE 0                 // of a saved game; good on any console
-#define SIGNATURE_LOCAL 1                    // of a saved game; good on this console only
-#define SIGNATURE_CONTENT 2                  // a digest without a key
-#define SIGNATURE_CONTENT_4 4                // the same; what the difference is does not show
-#define SIGNATURE_ONLINE 8                   // XOnline makes it (g_online_signature_begin_call and the two others)
+#define k_signature_roamable 0                 // of a saved game; good on any console
+#define k_signature_local 1                    // of a saved game; good on this console only
+#define k_signature_content 2                  // a digest without a key
+#define k_signature_content_4 4                // the same; what the difference is does not show
+#define k_signature_online 8                   // XOnline makes it (g_online_signature_begin_call and the two others)
 
 // ---- the utility drives: sector 4 of the disk says which title owns which cache partition, the one mounted last first
 
@@ -418,26 +432,29 @@ struct s_cache_partition
 	DWORD partition;                         // counted from 0; the first is partition 3 of the disk
 	DWORD valid;                             // 0: the partition may be taken
 };
+CHECK_SIZE(s_cache_partition, 0xc);
 
-#define CACHE_TABLE_MAGIC 0x97315286
-#define CACHE_TABLE_END 0xaa550000
-#define CACHE_TABLE_VERSION 2
-#define CACHE_TABLE_OFFSET 0x800             // on the disk, in bytes
-#define SECTOR_SIZE 512
-#define CACHE_PARTITIONS 41
-#define FIRST_CACHE_PARTITION 3
+#define k_cache_table_magic 0x97315286
+#define k_cache_table_end 0xaa550000
+#define k_cache_table_version 2
+#define k_cache_table_offset 0x800             // on the disk, in bytes
+#define k_sector_size 512
+#define k_cache_partitions 41
+#define k_first_cache_partition 3
 
 struct s_cache_table                         // 0x200 bytes
 {
 	DWORD magic;
-	DWORD version;                           // CACHE_TABLE_VERSION
-	s_cache_partition entries[CACHE_PARTITIONS];   // 0x8, one for each partition
+	DWORD version;                           // k_cache_table_version
+	s_cache_partition entries[k_cache_partitions];   // 0x8, one for each partition
 	DWORD unknown_1f4;
 	DWORD end;                               // 0x1f8
 	DWORD unknown_1fc;
 };
+CHECK_SIZE(s_cache_table, 0x200);
 
 struct s_file_time { DWORD low, high; };     // the 64-bit time as two halves, 4-byte aligned
+CHECK_SIZE(s_file_time, 0x8);
 
 struct s_file_attribute_data                 // 0x24 bytes
 {
@@ -445,6 +462,7 @@ struct s_file_attribute_data                 // 0x24 bytes
 	s_file_time creation, access, write;     // 0x4
 	DWORD size_high, size_low;               // 0x1c
 };
+CHECK_SIZE(s_file_attribute_data, 0x24);
 
 extern "C"
 {
@@ -462,18 +480,19 @@ extern "C"
 
 // ---- finding files, content and saved games
 
-#define FIND_CONTENT 0x434f4e54              // 'CONT': what a handle for XFindClose begins with
-#define FIND_SAVE 0x53425645                 // 'SBVE'
-#define FIND_NICK 0x4e49434b                 // 'NICK': has no handle of the kernel, only memory; nothing in this library makes one
-#define FIND_OTHER 0xbe4bea00                // the same, but with a handle
+#define k_find_content 0x434f4e54              // 'CONT': what a handle for XFindClose begins with
+#define k_find_save 0x53425645                 // 'SBVE'
+#define k_find_nick 0x4e49434b                 // 'NICK': has no handle of the kernel, only memory; nothing in this library makes one
+#define k_find_other 0xbe4bea00                // the same, but with a handle
 
-#define NAME_KEY L"Name"                     // the files with names are texts with lines "Name=value"
-#define LINE_END L"\r\n"
+#define k_name_key L"Name"                     // the files with names are texts with lines "Name=value"
+#define k_line_end L"\r\n"
 
 struct s_system_time
 {
 	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;
 };
+CHECK_SIZE(s_system_time, 0x10);
 
 struct s_time_zone                           // 0xac bytes
 {
@@ -485,6 +504,7 @@ struct s_time_zone                           // 0xac bytes
 	s_system_time daylight_date;             // 0x98
 	LONG daylight_bias;                      // 0xa8: added to it in summer
 };
+CHECK_SIZE(s_time_zone, 0xac);
 
 struct s_find_data                           // 0x140 bytes
 {
@@ -492,27 +512,30 @@ struct s_find_data                           // 0x140 bytes
 	s_file_time creation, access, write;     // 0x4
 	DWORD size_high, size_low;               // 0x1c
 	DWORD reserved[2];
-	char name[PATH_SIZE];                    // 0x2c
+	char name[k_path_size];                    // 0x2c
 	char short_name[14];                     // 0x130
 };
+CHECK_SIZE(s_find_data, 0x140);
 
-#define DISPLAY_NAME_SIZE 128                // characters, with the 0 at the end
+#define k_display_name_size 128                // characters, with the 0 at the end
 
 struct s_find_content_data
 {
 	s_find_data file;
 	DWORD offering_low, offering_high;       // 0x140
 	DWORD kind_bits;                         // 0x148
-	char directory[PATH_SIZE];               // 0x14c: its path, without a backslash at the end
-	WCHAR display_name[DISPLAY_NAME_SIZE];   // 0x250
+	char directory[k_path_size];               // 0x14c: its path, without a backslash at the end
+	WCHAR display_name[k_display_name_size];   // 0x250
 };
+CHECK_SIZE(s_find_content_data, 0x350);
 
 struct s_find_save_data
 {
 	s_find_data file;
-	char directory[PATH_SIZE];               // 0x140: its path, with a backslash at the end
-	WCHAR display_name[DISPLAY_NAME_SIZE];   // 0x244
+	char directory[k_path_size];               // 0x140: its path, with a backslash at the end
+	WCHAR display_name[k_display_name_size];   // 0x244
 };
+CHECK_SIZE(s_find_save_data, 0x344);
 
 extern "C"
 {

@@ -16,14 +16,14 @@ extern "C"
 	extern unsigned __int64 g_original_code_selector;         // before its limit was lowered; 0 if it was not
 }
 
-#define POWER_DOWN_TIME 216000000000         // six hours, in units of 100 ns
+#define k_power_down_time 216000000000         // six hours, in units of 100 ns
 
 // Starts the six hours again after which the console switches itself off. Input calls it.
 // @retail 0x2d6004
 extern "C" void WINAPI XAutoPowerDownResetTimer(void)
 {
 	LARGE_INTEGER due;
-	due.QuadPart = -POWER_DOWN_TIME;
+	due.QuadPart = -k_power_down_time;
 	KeSetTimer(&g_power_down_timer, due, &g_power_down_dpc);
 }
 
@@ -48,7 +48,7 @@ void WINAPI XapiInitAutoPowerDown(void)
 	if (!(XboxHardwareInfo.Flags & XBOX_HW_FLAG_ARCADE))
 	{
 		if (XQueryValue(XC_MISC, &type, &value, sizeof(value), &length) == 0)
-			g_power_down_wanted = value & MISC_POWER_DOWN;
+			g_power_down_wanted = value & k_misc_power_down;
 		else
 			g_power_down_setting_failed = TRUE;
 	}

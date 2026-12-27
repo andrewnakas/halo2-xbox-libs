@@ -2,23 +2,25 @@
 // second. Begin with _setmbcp.
 // @flags /O1
 #include "crt_lib.h"
+#include "layout_checks.h"
 
 #pragma intrinsic(memset, memcpy)
 
 enum
 {
-	KINDS = 4,                    // of characters, a bit for each
-	CODE_PAGES = 5,
-	CASE_INFOS = 12,
-	CODE_PAGE_OF_LOCALE = -4
+	k_kinds = 4,                    // of characters, a bit for each
+	k_code_pages = 5,
+	k_case_infos = 12,
+	k_code_page_of_locale = -4
 };
 
 struct s_code_page                // 0x3c bytes
 {
 	int number;                   // 0x0
-	unsigned short case_info[CASE_INFOS]; // 0x4: what it means is not known
-	unsigned char ranges[KINDS][8];                     // 0x1c: pairs of first and last character for each kind; 0: end
+	unsigned short case_info[k_case_infos]; // 0x4: what it means is not known
+	unsigned char ranges[k_kinds][8];                     // 0x1c: pairs of first and last character for each kind; 0: end
 };
+CHECK_SIZE(s_code_page, 0x3c);
 
 struct s_multibyte_data           // 0x220 bytes, shared by the threads
 {
@@ -30,18 +32,19 @@ struct s_multibyte_data           // 0x220 bytes, shared by the threads
 	unsigned char kinds[257];     // 0x1c: of the characters -1..255
 	unsigned char cases[256];     // 0x11d
 };
+CHECK_SIZE(s_multibyte_data, 0x220);
 
 extern "C"
 {
 	extern int g_code_page;
 	extern int g_code_page_is_multibyte;
 	extern int g_code_page_locale;
-	extern unsigned short g_code_page_case_info[CASE_INFOS];
+	extern unsigned short g_code_page_case_info[k_case_infos];
 	extern unsigned char g_character_kinds[257];
 	extern unsigned char g_character_cases[256];
 	extern s_multibyte_data *g_multibyte_data;
-	extern s_code_page g_code_pages[CODE_PAGES];
-	extern unsigned char g_kind_bits[KINDS];
+	extern s_code_page g_code_pages[k_code_pages];
+	extern unsigned char g_kind_bits[k_kinds];
 	extern int g_locale_code_page_wanted;
 	extern int g_locale_code_page;
 	extern int g_code_page_is_set;
@@ -56,7 +59,7 @@ static void __cdecl clear_code_page()
 	g_code_page = 0;
 	g_code_page_is_multibyte = 0;
 	g_code_page_locale = 0;
-	for (i = 0; i < CASE_INFOS; i++)
+	for (i = 0; i < k_case_infos; i++)
 		g_code_page_case_info[i] = 0;
 }
 
@@ -89,12 +92,12 @@ static int __cdecl load_code_page(int code_page)
 		clear_code_page();
 		return 0;
 	}
-	for (i = 0; i < CODE_PAGES; i++)
+	for (i = 0; i < k_code_pages; i++)
 	{
 		if (g_code_pages[i].number == code_page)
 		{
 			memset(g_character_kinds, 0, sizeof(g_character_kinds));
-			for (kind = 0; kind < KINDS; kind++)
+			for (kind = 0; kind < k_kinds; kind++)
 			{
 				for (range = g_code_pages[i].ranges[kind]; range[0] && range[1]; range += 2)
 					for (c = range[0]; c <= range[1]; c++)
@@ -115,11 +118,11 @@ static int __cdecl load_code_page(int code_page)
 	return -1;
 }
 
-// The code page that is meant: CODE_PAGE_OF_LOCALE stands for that of the locale.
+// The code page that is meant: k_code_page_of_locale stands for that of the locale.
 __forceinline int resolve_code_page(int code_page)
 {
 	g_locale_code_page_wanted = 0;
-	if (code_page == CODE_PAGE_OF_LOCALE)
+	if (code_page == k_code_page_of_locale)
 	{
 		g_locale_code_page_wanted = 1;
 		return g_locale_code_page;
@@ -127,7 +130,7 @@ __forceinline int resolve_code_page(int code_page)
 	return code_page;
 }
 
-// Sets the code page of multibyte characters, CODE_PAGE_OF_LOCALE: that of the locale. The threads get a new set of tables if
+// Sets the code page of multibyte characters, k_code_page_of_locale: that of the locale. The threads get a new set of tables if
 // somebody uses the old one. Returns 0, or -1 on failure.
 // @retail 0x328813
 extern "C" int __cdecl _setmbcp(int code_page)
@@ -135,7 +138,7 @@ extern "C" int __cdecl _setmbcp(int code_page)
 	int result = -1;
 	int i;
 	s_multibyte_data *data;
-	_lock(LOCK_CODE_PAGE);
+	_lock(k_lock_code_page);
 	__try
 	{
 		code_page = resolve_code_page(code_page);
@@ -166,7 +169,7 @@ extern "C" int __cdecl _setmbcp(int code_page)
 	}
 	__finally
 	{
-		_unlock(LOCK_CODE_PAGE);
+		_unlock(k_lock_code_page);
 	}
 	return result;
 }

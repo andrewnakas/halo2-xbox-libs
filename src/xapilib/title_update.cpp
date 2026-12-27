@@ -10,23 +10,23 @@ extern "C"
 	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 }
 
-#define UPDATE_PATH "t:\\$u\\"
-#define UPDATE_VERSIONS 16
+#define k_update_path "t:\\$u\\"
+#define k_update_versions 16
 
-#define HEADER_READ 0x178                    // bytes of an executable's header, as much as is needed
-#define CERTIFICATE_READ 0x1d0               // bytes of its certificate, all but the end
+#define k_header_read 0x178                    // bytes of an executable's header, as much as is needed
+#define k_certificate_read 0x1d0               // bytes of its certificate, all but the end
 
-#define SHORT_PATH_SIZE 360
+#define k_short_path_size 360
 
 // Writes the path of a file of the title's update. If `path` is too short, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and
 // `size` says how many bytes are needed.
 // @retail 0x2d0b60
 BOOL WINAPI BuildUpdateFilePath(const char *name, char *path, DWORD *size)
 {
-	int length = _snprintf(path, *size, UPDATE_PATH "%s", name);
+	int length = _snprintf(path, *size, k_update_path "%s", name);
 	if (length < 0)
 	{
-		*size = strlen(name) + sizeof(UPDATE_PATH);
+		*size = strlen(name) + sizeof(k_update_path);
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
 		return FALSE;
 	}
@@ -62,14 +62,14 @@ HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 	s_executable header;
 	DWORD size;
 	HANDLE file = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
-	if (file == INVALID_HANDLE_VALUE || !ReadFile(file, &header, HEADER_READ, &size, 0))
+	if (file == INVALID_HANDLE_VALUE || !ReadFile(file, &header, k_header_read, &size, 0))
 		goto error;
-	if (size != HEADER_READ || (DWORD)header.certificate < header.base)
+	if (size != k_header_read || (DWORD)header.certificate < header.base)
 		goto bad;
 	size = (DWORD)header.certificate - header.base;
-	if (!SetFilePointer(file, size, 0, FILE_BEGIN) || !ReadFile(file, certificate, CERTIFICATE_READ, &size, 0))
+	if (!SetFilePointer(file, size, 0, FILE_BEGIN) || !ReadFile(file, certificate, k_certificate_read, &size, 0))
 		goto error;
-	if (size != CERTIFICATE_READ)
+	if (size != k_certificate_read)
 	{
 bad:
 		SetLastError(ERROR_INVALID_DATA);
@@ -86,8 +86,8 @@ error:
 // @retail 0x2d0cf5
 void WINAPI XoRebootToUpdaterWhilePreservingDDrive(const char *path, DWORD type, void *data)
 {
-	char d_drive[LAUNCH_PATH_SIZE];
-	char target[LAUNCH_PATH_SIZE];
+	char d_drive[k_launch_path_size];
+	char target[k_launch_path_size];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING link;
 	HANDLE handle;
@@ -107,7 +107,7 @@ void WINAPI XoRebootToUpdaterWhilePreservingDDrive(const char *path, DWORD type,
 	if (NT_SUCCESS(status))
 		lstrcpynA(d_drive, target, link.Length + 1 > sizeof(target) ? sizeof(target) : link.Length + 1);
 	else
-		lstrcpynA(d_drive, DISC_DRIVE, sizeof(d_drive));
+		lstrcpynA(d_drive, k_disc_drive, sizeof(d_drive));
 	XWriteTitleInfoAndRebootA(path + sizeof("D:\\") - 1, d_drive, type, EXECUTABLE->certificate->title_id, data);
 }
 
@@ -147,10 +147,10 @@ BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void
 HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWORD version, DWORD)
 {
 	HRESULT result;
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	s_content_header header;
-	struct { DWORD count; DWORD versions[UPDATE_VERSIONS]; } known;   // the versions of the title that the update is for
-	BYTE digest[DIGEST_SIZE];
+	struct { DWORD count; DWORD versions[k_update_versions]; } known;   // the versions of the title that the update is for
+	BYTE digest[k_digest_size];
 	OVERLAPPED overlapped;
 	sha_context context;
 	s_certificate certificate;
@@ -165,7 +165,7 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 		goto bad;
 	if (!XapiLoadContentMetadataHeader(file, title_id, TRUE, &header))
 		goto bad;
-	if (!(header.flags & CONTENT_USABLE))
+	if (!(header.flags & k_content_usable))
 		goto bad;
 	memset(&overlapped, 0, sizeof(overlapped));
 	overlapped.Offset = header.description.offset;
@@ -178,7 +178,7 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 	XcSHAFinal_2d6f84(context, digest);
 	if (memcmp(digest, header.description.digest, sizeof(digest)) != 0)
 		goto bad;
-	if (known.count > UPDATE_VERSIONS)
+	if (known.count > k_update_versions)
 		goto bad;
 	for (i = 0; i < known.count; i++)
 		if (known.versions[i] == version)
@@ -224,15 +224,15 @@ void WINAPI XapipUpdateDashIfNecessary(void *data)
 int WINAPI XapipUpdateRebootIfNecessary(void)
 {
 	BYTE data[sizeof((*LaunchDataPage)->LaunchData)];
-	char mapping[SHORT_PATH_SIZE];
-	char path[SHORT_PATH_SIZE];
-	char name[SHORT_PATH_SIZE];
+	char mapping[k_short_path_size];
+	char path[k_short_path_size];
+	char name[k_short_path_size];
 	DWORD type;
 	char *saved_drive;
 	OBJECT_STRING device;
 
 	DWORD title_id = EXECUTABLE->certificate->title_id;
-	if (title_id == DASHBOARD_TITLE_ID)
+	if (title_id == k_dashboard_title_id)
 		return 0;
 	BOOL saved = XoUpdateGetSavedDataFromLaunchPage(&saved_drive, &type, data);
 	char *d_drive;
@@ -249,7 +249,7 @@ int WINAPI XapipUpdateRebootIfNecessary(void)
 		length++;
 		strncpy(name, XeImageFileName->Buffer + length, XeImageFileName->Length - length);
 		name[XeImageFileName->Length - length] = 0;
-		if (_snprintf(path, sizeof(path), "%s%s", UPDATE_PATH, name) < 0)
+		if (_snprintf(path, sizeof(path), "%s%s", k_update_path, name) < 0)
 			return 0;
 		if (SUCCEEDED(XapipUpdateDetectAndVerify(name, title_id, EXECUTABLE->certificate->version, 0)))
 			XapipLaunchNewImageInternal(path, type == LDT_NONE ? 0 : data, 0, type);

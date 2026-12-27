@@ -162,7 +162,7 @@ dword bits_get(const byte *from, int position, int count)
 }
 
 // Follows a code tree to a leaf: a leaf has its top bit set, a node holds the width of the next step and the distance to its
-// children. WMAV_NEED_DATA if the bits end first.
+// children. k_wmav_need_data if the bits end first.
 // @retail 0x3478aa
 HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte *data, int *position, int size)
 {
@@ -187,13 +187,13 @@ HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte 
 			left--;
 		}
 		else
-			return WMAV_NEED_DATA;
+			return k_wmav_need_data;
 	} while (left > 0);
 	*out = value & 0xfff;
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
-// Reads some numbers from low to high, each with as many bits as this range needs. WMAV_NEED_DATA, and nothing is read, if they
+// Reads some numbers from low to high, each with as many bits as this range needs. k_wmav_need_data, and nothing is read, if they
 // are not all there.
 // @retail 0x347920
 HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, int low, int high, short count)
@@ -209,13 +209,13 @@ HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, 
 		width++;
 	}
 	if (*position + count * width > size)
-		return WMAV_NEED_DATA;
+		return k_wmav_need_data;
 	for (i = 0; i < count; i++)
 	{
 		*out++ = (short)(bits_get(data, *position, width) + low);
 		*position += width;
 	}
-	return WMAV_OK;
+	return k_wmav_ok;
 }
 
 // Empties a packet.
@@ -257,12 +257,12 @@ void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 	to->bits = *bits;
 	to->read = from->read;
 	size = *bits / 8 + 1;
-	if (size > WMAV_SUPERFRAME_BYTES)
-		size = WMAV_SUPERFRAME_BYTES;
+	if (size > k_wmav_superframe_bytes)
+		size = k_wmav_superframe_bytes;
 	memcpy(to->data, from->data, size);
 }
 
-// A packet and behind it the bits of another one; returns the number of bits. What goes beyond WMAV_SUPERFRAME_BYTES is lost.
+// A packet and behind it the bits of another one; returns the number of bits. What goes beyond k_wmav_superframe_bytes is lost.
 // @retail 0x34c70c
 int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_packet *out)
 {
@@ -293,7 +293,7 @@ int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_pa
 		{
 			index++;
 			bit = 7;
-			if (index == WMAV_SUPERFRAME_BYTES)
+			if (index == k_wmav_superframe_bytes)
 				break;
 			at = &out->data[index];
 			*at = 0;

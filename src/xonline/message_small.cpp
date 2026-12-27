@@ -3,29 +3,29 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define MESSAGE_TASK_HEAD 0x17c              // bytes of an s_message_task in front of its data
-#define OF_LIBRARY ((void *)1)               // for `internal`: the library itself has begun the task
+#define k_message_task_head 0x17c              // bytes of an s_message_task in front of its data
+#define k_of_library ((void *)1)               // for `internal`: the library itself has begun the task
 
 // sizes of the requests with their heads
-#define LIST_REQUEST 0x28                    // up to user_id
-#define ONE_REQUEST 0x2c                     // up to number
-#define DELETE_REQUEST 0x30                  // up to set
-#define DETAILS_REQUEST 0x34                 // up to clear
-#define SEND_REQUEST_HEAD 0x4e               // then 8 for each receiver, then the attributes
+#define k_list_request 0x28                    // up to user_id
+#define k_one_request 0x2c                     // up to number
+#define k_delete_request 0x30                  // up to set
+#define k_details_request 0x34                 // up to clear
+#define k_send_request_head 0x4e               // then 8 for each receiver, then the attributes
 
-// sizes of the replies; the buffers have ANSWER_ROOM more
-#define LIST_REPLY_HEAD 0x26                 // then the messages
-#define ONE_REPLY_HEAD 0x58                  // with the message; then its attributes
-#define SEND_REPLY_HEAD 0x26                 // then SEND_REPLY_ENTRY for each receiver
-#define SEND_REPLY_ENTRY 12
+// sizes of the replies; the buffers have k_answer_room more
+#define k_list_reply_head 0x26                 // then the messages
+#define k_one_reply_head 0x58                  // with the message; then its attributes
+#define k_send_reply_head 0x26                 // then k_send_reply_entry for each receiver
+#define k_send_reply_entry 12
 
 // Makes a task in one block with the data of its maker, the request and the reply; `info`, `body` and `reply` point at these parts
 // then, and nothing but the task's own fields is filled in. The library's own tasks come from its own heap. The task starts in the
-// state TASK_FINISHED: the caller sends the request and sets another. E_OUTOFMEMORY without memory; `*task` is 0 then.
+// state k_task_finished: the caller sends the request and sets another. E_OUTOFMEMORY without memory; `*task` is 0 then.
 // @retail 0x3a9299
 HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply)
 {
-	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + MESSAGE_TASK_HEAD, TAG_MESSAGE_TASK) : memory_allocate(info_size + body_size + reply_size + MESSAGE_TASK_HEAD, TAG_MESSAGE_TASK));
+	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + k_message_task_head, k_tag_message_task) : memory_allocate(info_size + body_size + reply_size + k_message_task_head, k_tag_message_task));
 	if (*task == 0)
 		return E_OUTOFMEMORY;
 	(*task)->internal = internal;
@@ -33,7 +33,7 @@ HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_s
 	(*task)->run = run;
 	(*task)->cleanup = cleanup;
 	(*task)->event = event;
-	(*task)->state = TASK_FINISHED;
+	(*task)->state = k_task_finished;
 	(*task)->user = user;
 	(*task)->next = 0;
 	memset(&(*task)->request, 0, sizeof(s_request));
@@ -63,8 +63,8 @@ long c_client::messages_is_for_us(s_message *message, long *listed)
 		}
 	}
 	dword flags = 0;
-	if (message->flags & MESSAGE_FOR_ANY_TITLE)
-		flags = WANTED_BY_ANY_TITLE;
+	if (message->flags & k_message_for_any_title)
+		flags = k_wanted_by_any_title;
 	return messages_is_wanted(message->type, flags);
 }
 
@@ -77,7 +77,7 @@ HRESULT c_client::message_task_new_request(void *internal, dword type, dword bod
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = type;
-		(*body)->size = body_size - MESSAGE_HEAD;
+		(*body)->size = body_size - k_message_head;
 		(*body)->sequence = sequence++;
 		network_poll_logon((*body)->address, 0);
 	}

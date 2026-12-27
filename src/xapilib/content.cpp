@@ -10,19 +10,19 @@ extern "C"
 	extern const char g_content_metadata_name[];              // "\\ContentMeta.xbx": the signed file in each folder of content
 }
 
-#define READ_AT_ONCE 512
-#define COPY_AT_ONCE 0x4000
+#define k_read_at_once 512
+#define k_copy_at_once 0x4000
 
-#define CONTENT_OPTIONS_VERSION 1
-#define TITLE_ID_AT 0x24                     // in an s_content_header
-#define OPTIONS_SIGNED 12                    // bytes
+#define k_content_options_version 1
+#define k_title_id_at 0x24                     // in an s_content_header
+#define k_options_signed 12                    // bytes
 
-#define INSTALL_UNCHECKED 1                  // flags of XInstallContentSignaturesEx: do not check the signature that is there
-#define INSTALL_USABLE 2                     // the content is complete: sets CONTENT_USABLE
+#define k_install_unchecked 1                  // flags of XInstallContentSignaturesEx: do not check the signature that is there
+#define k_install_usable 2                     // the content is complete: sets k_content_usable
 
-#define LOADED_CONTENT_HEAD 0x98             // bytes of an s_loaded_content in front of the signatures
+#define k_loaded_content_head 0x98             // bytes of an s_loaded_content in front of the signatures
 
-#define FIRST_READ 0x1c                      // bytes of the head that are read first: up to the length of the rest
+#define k_first_read 0x1c                      // bytes of the head that are read first: up to the length of the rest
 
 // The path of the signed file of a folder of content. `path` must have room for 16 characters more than `directory`.
 // @retail 0x2d28db
@@ -46,9 +46,9 @@ void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key)
 // @retail 0x2d2938
 BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest)
 {
-	BYTE buffer[READ_AT_ONCE];
+	BYTE buffer[k_read_at_once];
 	sha_context context;
-	BYTE key[DIGEST_SIZE];
+	BYTE key[k_digest_size];
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 
@@ -90,7 +90,7 @@ BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_con
 // @retail 0x2d2a1d
 BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL verify, s_content_header *header)
 {
-	BYTE digest[DIGEST_SIZE];
+	BYTE digest[k_digest_size];
 	LARGE_INTEGER offset;
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
@@ -98,18 +98,18 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	BOOL result;
 
 	offset.QuadPart = 0;
-	status = NtReadFile(file, 0, 0, 0, &io, header, FIRST_READ, &offset);
+	status = NtReadFile(file, 0, 0, 0, &io, header, k_first_read, &offset);
 	if (!NT_SUCCESS(status))
 		goto failed;
-	if (io.Information != FIRST_READ)
+	if (io.Information != k_first_read)
 		goto bad;
 	size = header->header_size;
 	if (size > sizeof(*header))
 		size = sizeof(*header);
-	status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + FIRST_READ, size - FIRST_READ, 0);
+	status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + k_first_read, size - k_first_read, 0);
 	if (!NT_SUCCESS(status))
 		goto failed;
-	if (io.Information != size - FIRST_READ)
+	if (io.Information != size - k_first_read)
 	{
 bad:
 		status = STATUS_INVALID_DEVICE_REQUEST;
@@ -117,7 +117,7 @@ failed:
 		XapiSetLastNTError(status);
 		return FALSE;
 	}
-	if (header->magic != CONTENT_FILE_MAGIC)
+	if (header->magic != k_content_file_magic)
 	{
 		SetLastError(ERROR_INVALID_DATA);
 		result = FALSE;
@@ -150,7 +150,7 @@ extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_conte
 	sha_context context;
 	DWORD read;
 
-	if (header->flags & CONTENT_HAS_OPTIONS)
+	if (header->flags & k_content_has_options)
 	{
 		if (header->options.offset == 0 || header->options.size != sizeof(*options))
 			goto failed;
@@ -158,11 +158,11 @@ extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_conte
 		overlapped.Offset = header->options.offset;
 		if (!ReadFile(file, options, sizeof(*options), &read, &overlapped))
 			goto failed;
-		if (read != sizeof(*options) || options->size != sizeof(*options) || options->version != CONTENT_OPTIONS_VERSION)
+		if (read != sizeof(*options) || options->size != sizeof(*options) || options->version != k_content_options_version)
 			goto failed;
 		XcSHAInit_2d6f90(context);
-		XcSHAUpdate_2d6f8a(context, &header->title_id, header->header_size - TITLE_ID_AT);
-		XcSHAUpdate_2d6f8a(context, options, OPTIONS_SIGNED);
+		XcSHAUpdate_2d6f8a(context, &header->title_id, header->header_size - k_title_id_at);
+		XcSHAUpdate_2d6f8a(context, options, k_options_signed);
 		XcSHAFinal_2d6f84(context, content->digest);
 	}
 	return TRUE;
@@ -177,7 +177,7 @@ failed:
 // @retail 0x2d2bbf
 extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 {
-	char target[PATH_SIZE];
+	char target[k_path_size];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING link;
 	ULONG length;
@@ -260,7 +260,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		target = CreateFileA(target_path, GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
 		if (target == INVALID_HANDLE_VALUE)
 			goto done;
-		buffer = MmAllocateSystemMemory(COPY_AT_ONCE, PAGE_READWRITE);
+		buffer = MmAllocateSystemMemory(k_copy_at_once, PAGE_READWRITE);
 		if (buffer == 0)
 		{
 			SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -268,7 +268,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		}
 		while (copy.left != 0)
 		{
-			DWORD part = COPY_AT_ONCE;
+			DWORD part = k_copy_at_once;
 			if (copy.left < part)
 				part = copy.left;
 			if (!ReadFile(source, buffer, part, &copy.count, 0) || copy.count != part)
@@ -279,7 +279,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		}
 		CloseHandle(source);
 		source = INVALID_HANDLE_VALUE;
-		MmFreeSystemMemory(buffer, COPY_AT_ONCE);
+		MmFreeSystemMemory(buffer, k_copy_at_once);
 		buffer = 0;
 	}
 	else
@@ -288,13 +288,13 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		if (target == INVALID_HANDLE_VALUE)
 			goto leave;
 	}
-	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & INSTALL_UNCHECKED, &header))
+	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & k_install_unchecked, &header))
 		goto remove;
 	header.title_id = title_id != 0 ? title_id : EXECUTABLE->certificate->title_id;
-	if (flags & INSTALL_USABLE)
-		header.flags |= CONTENT_USABLE;
+	if (flags & k_install_usable)
+		header.flags |= k_content_usable;
 	else
-		header.flags &= ~CONTENT_USABLE;
+		header.flags &= ~k_content_usable;
 	if (!XapiComputeContentHeaderSignature(target, 0, &header, header.signature))
 		return FALSE;                        // as in the original: the target stays open
 	{
@@ -316,7 +316,7 @@ done:
 	if (source != INVALID_HANDLE_VALUE)
 		CloseHandle(source);
 	if (buffer != 0)
-		MmFreeSystemMemory(buffer, COPY_AT_ONCE);
+		MmFreeSystemMemory(buffer, k_copy_at_once);
 remove:
 	if (target != INVALID_HANDLE_VALUE)
 	{
@@ -335,7 +335,7 @@ leave:
 // @retail 0x2d2ef9
 extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XInstallContentSignaturesWithFileName(title_id, source_path, path, flags);
 }
@@ -344,7 +344,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *s
 // @retail 0x2d2f2a
 extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	XapiComputeContentMetadataFileName(directory, path);
 	DeleteFileA(path);
 	NTSTATUS status = XapiNukeDirectory(directory, ObDosDevicesDirectory());
@@ -361,7 +361,7 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 {
 	sha_context context;
 	s_content_header header;
-	BYTE digest[DIGEST_SIZE];
+	BYTE digest[k_digest_size];
 	OVERLAPPED overlapped;
 	DWORD read;
 	s_loaded_content *content = 0;
@@ -371,12 +371,12 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 		return 0;
 	if (!XapiLoadContentMetadataHeader(file, title_id != 0 ? title_id : EXECUTABLE->certificate->title_id, TRUE, &header))
 		goto failed;
-	if (!(header.flags & CONTENT_USABLE) || header.files.size == 0)
+	if (!(header.flags & k_content_usable) || header.files.size == 0)
 	{
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		goto failed;
 	}
-	content = (s_loaded_content *)title_allocate_012280(header.files.size + LOADED_CONTENT_HEAD, MEMORY_ATTRIBUTES);
+	content = (s_loaded_content *)title_allocate_012280(header.files.size + k_loaded_content_head, k_memory_attributes);
 	if (content == 0)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -400,7 +400,7 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 	XcSHAFinal_2d6f84(context, digest);
 	if (memcmp(digest, header.files.digest, sizeof(digest)) == 0)
 	{
-		content->magic = LOADED_CONTENT_MAGIC;
+		content->magic = k_loaded_content_magic;
 		return content;
 	}
 	goto release;
@@ -408,7 +408,7 @@ failed:
 	CloseHandle(file);
 release:
 	if (content != 0)
-		title_free_0122c0(content, MEMORY_ATTRIBUTES);
+		title_free_0122c0(content, k_memory_attributes);
 	return 0;
 }
 
@@ -416,7 +416,7 @@ release:
 // @retail 0x2d30d5
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, const char *directory)
 {
-	char path[PATH_SIZE];
+	char path[k_path_size];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XLoadContentSignaturesWithFileName(title_id, path);
 }
@@ -426,5 +426,5 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, con
 extern "C" void WINAPI XCloseContentSignatures(s_loaded_content *content)
 {
 	content->magic = 0;
-	title_free_0122c0(content, MEMORY_ATTRIBUTES);
+	title_free_0122c0(content, k_memory_attributes);
 }

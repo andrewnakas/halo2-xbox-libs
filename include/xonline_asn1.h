@@ -5,6 +5,7 @@
 // get one of the structures below, and kerberos_encode and kerberos_decode turn that into the bytes of a message and back.
 #pragma once
 #include "xonline_lib.h"
+#include "layout_checks.h"
 
 #pragma pack(push, 4)
 
@@ -13,13 +14,13 @@
 // tags as the coder keeps them: the class in the top bits, the number in the low ones
 #define APPLICATION(number) (0x40000000 | (number))
 #define CONTEXT(number)     (0x80000000 | (number))
-#define TAG_BOOLEAN              1
-#define TAG_INTEGER              2
-#define TAG_BIT_STRING           3
-#define TAG_OCTET_STRING         4
-#define TAG_SEQUENCE             0x10
-#define TAG_GENERALIZED_TIME     0x18
-#define TAG_GENERAL_STRING       0x1b
+#define k_tag_boolean              1
+#define k_tag_integer              2
+#define k_tag_bit_string           3
+#define k_tag_octet_string         4
+#define k_tag_sequence             0x10
+#define k_tag_generalized_time     0x18
+#define k_tag_general_string       0x1b
 
 // results, with the names of the public msasn1.h: 0 is good, above 0 a warning, below 0 an error
 #define ASN1_WRN_NOEOD           0x3ea        // 1002: the message ends before the data do
@@ -34,20 +35,22 @@
 #define ASN1_ERR_RULE            0xfffffc0b   // -1013: rules that are not supported
 
 // rules of coding, a bit for each. All messages here are written as DER and read as BER; the packed rules are never used
-#define RULES_PACKED             3            // the bits of the packed rules (PER): 1 aligned, 2 unaligned
-#define RULES_BER                0x100
-#define RULES_CER                0x200
-#define RULES_DER                0x400
-#define RULES_TAGGED             (RULES_BER | RULES_CER | RULES_DER)      // each value has a tag and a length
+#define k_rules_packed             3            // the bits of the packed rules (PER): 1 aligned, 2 unaligned
+#define k_rules_ber                0x100
+#define k_rules_cer                0x200
+#define k_rules_der                0x400
+#define k_rules_tagged             (k_rules_ber | k_rules_cer | k_rules_der)      // each value has a tag and a length
 
 // what to do with the buffer
-#define CODER_APPEND             1
-#define CODER_FROM_START         4
-#define CODER_SET_BUFFER         8            // the buffer is the caller's
-#define CODER_OWN_BUFFER         0x10         // the coder makes it
+#define k_coder_append             1
+#define k_coder_from_start         4
+#define k_coder_set_buffer         8            // the buffer is the caller's
+#define k_coder_own_buffer         0x10         // the coder makes it
 
 struct s_bytes { dword length; byte *data; };
+CHECK_SIZE(s_bytes, 0x8);
 struct s_bits { dword length; byte *data; }; // length in bits
+CHECK_SIZE(s_bits, 0x8);
 struct s_asn1_time                // 14 bytes: as it stands in a message
 {
 	word year;
@@ -56,6 +59,7 @@ struct s_asn1_time                // 14 bytes: as it stands in a message
 	byte utc;                     // 0xa
 	short offset;                 // 0xc: in minutes
 };
+CHECK_SIZE(s_asn1_time, 0xe);
 
 struct s_arena                    // memory for one message
 {
@@ -63,6 +67,7 @@ struct s_arena                    // memory for one message
 	byte *end;                    // 0x4
 	byte *next;                   // 0x8
 };
+CHECK_SIZE(s_arena, 0xc);
 
 struct s_encoder;
 struct s_decoder;
@@ -85,6 +90,7 @@ struct s_encoder                  // 0x3c bytes
 	s_encoder *parent;            // 0x34: itself if there is none
 	s_encoder *child;             // 0x38
 };
+CHECK_SIZE(s_encoder, 0x3c);
 
 struct s_decoder                  // 0x54 bytes
 {
@@ -110,6 +116,7 @@ struct s_decoder                  // 0x54 bytes
 	dword fixed_left;             // 0x4c
 	dword total;                  // 0x50: memory that the message has taken
 };
+CHECK_SIZE(s_decoder, 0x54);
 
 void __stdcall asn1_decoder_align(s_decoder *decoder);
 void __stdcall asn1_encoder_align(s_encoder *encoder);
@@ -174,59 +181,66 @@ long __stdcall asn1_write_int(s_encoder *encoder, dword tag, long value);
 // ---- the messages
 
 struct s_int_list { s_int_list *next; long value; };
+CHECK_SIZE(s_int_list, 0x8);
 struct s_string_list { s_string_list *next; char *value; };
+CHECK_SIZE(s_string_list, 0x8);
 struct s_typed_bytes { long type; s_bytes data; }; // an address, a key, or data for the preauthentication
+CHECK_SIZE(s_typed_bytes, 0xc);
 struct s_typed_bytes_list { s_typed_bytes_list *next; s_typed_bytes value; };
+CHECK_SIZE(s_typed_bytes_list, 0x10);
 struct s_typed_time { long type; s_asn1_time time; };
+CHECK_SIZE(s_typed_time, 0x14);
 struct s_typed_time_list { s_typed_time_list *next; s_typed_time value; };
+CHECK_SIZE(s_typed_time_list, 0x18);
 struct s_principal { long type; s_string_list *names; }; // the name of a user or a service
+CHECK_SIZE(s_principal, 0x8);
 
 // Bits of present; the first optional member of a structure has 0x80
-#define ENCRYPTED_HAS_VERSION         0x80
-#define TICKET_HAS_EXTENSIONS         0x80
-#define BODY_HAS_CLIENT               0x80   // s_kerberos_request_body
-#define BODY_HAS_SERVER               0x40
-#define BODY_HAS_START                0x20
-#define BODY_HAS_RENEWAL              0x10
-#define BODY_HAS_ADDRESSES            8
-#define BODY_HAS_AUTHORIZATION        4
-#define BODY_HAS_TICKETS              2
-#define REQUEST_HAS_ITEMS             0x80   // items: preauthentication
-#define REPLY_HAS_ITEMS               0x80
-#define PART_HAS_KEY_EXPIRATION       0x80   // s_kerberos_reply_part
-#define PART_HAS_START                0x40
-#define PART_HAS_RENEWAL              0x20
-#define PART_HAS_ADDRESSES            0x10
-#define PART_HAS_ITEMS                8
-#define ERROR_HAS_CLIENT_TIME         0x80
-#define ERROR_HAS_CLIENT_MICROSECONDS 0x40
-#define ERROR_HAS_CLIENT_REALM        0x20
-#define ERROR_HAS_CLIENT              0x10
-#define ERROR_HAS_TEXT                8
-#define ERROR_HAS_DATA                4
-#define AUTHENTICATOR_HAS_CHECKSUM    0x80
-#define AUTHENTICATOR_HAS_KEY         0x40
-#define AUTHENTICATOR_HAS_SEQUENCE    0x20
-#define AUTHENTICATOR_HAS_AUTHORIZATION 0x10
-#define RECEIPT_HAS_KEY               0x80   // s_application_reply_part
-#define RECEIPT_HAS_SEQUENCE          0x40
-#define STAMP_HAS_MICROSECONDS        0x80
-#define WISH_HAS_LIST                 0x80   // s_item_131
-#define INFO_HAS_REALM                0x80   // s_ticket_info, first byte
-#define INFO_HAS_CLIENT               0x40
-#define INFO_HAS_FLAGS                0x20
-#define INFO_HAS_AUTHENTICATED        0x10
-#define INFO_HAS_START                8
-#define INFO_HAS_END                  4
-#define INFO_HAS_RENEWAL              2
-#define INFO_HAS_SERVER_REALM         1
-#define INFO_HAS_SERVER               0x80   // second byte
-#define INFO_HAS_ADDRESSES            0x40
-#define CREDENTIALS_HAS_NONCE         0x80   // s_credentials_part
-#define CREDENTIALS_HAS_TIME          0x40
-#define CREDENTIALS_HAS_MICROSECONDS  0x20
-#define CREDENTIALS_HAS_SENDER        0x10
-#define CREDENTIALS_HAS_RECEIVER      8
+#define k_encrypted_has_version         0x80
+#define k_ticket_has_extensions         0x80
+#define k_body_has_client               0x80   // s_kerberos_request_body
+#define k_body_has_server               0x40
+#define k_body_has_start                0x20
+#define k_body_has_renewal              0x10
+#define k_body_has_addresses            8
+#define k_body_has_authorization        4
+#define k_body_has_tickets              2
+#define k_request_has_items             0x80   // items: preauthentication
+#define k_reply_has_items               0x80
+#define k_part_has_key_expiration       0x80   // s_kerberos_reply_part
+#define k_part_has_start                0x40
+#define k_part_has_renewal              0x20
+#define k_part_has_addresses            0x10
+#define k_part_has_items                8
+#define k_error_has_client_time         0x80
+#define k_error_has_client_microseconds 0x40
+#define k_error_has_client_realm        0x20
+#define k_error_has_client              0x10
+#define k_error_has_text                8
+#define k_error_has_data                4
+#define k_authenticator_has_checksum    0x80
+#define k_authenticator_has_key         0x40
+#define k_authenticator_has_sequence    0x20
+#define k_authenticator_has_authorization 0x10
+#define k_receipt_has_key               0x80   // s_application_reply_part
+#define k_receipt_has_sequence          0x40
+#define k_stamp_has_microseconds        0x80
+#define k_wish_has_list                 0x80   // s_item_131
+#define k_info_has_realm                0x80   // s_ticket_info, first byte
+#define k_info_has_client               0x40
+#define k_info_has_flags                0x20
+#define k_info_has_authenticated        0x10
+#define k_info_has_start                8
+#define k_info_has_end                  4
+#define k_info_has_renewal              2
+#define k_info_has_server_realm         1
+#define k_info_has_server               0x80   // second byte
+#define k_info_has_addresses            0x40
+#define k_credentials_has_nonce         0x80   // s_credentials_part
+#define k_credentials_has_time          0x40
+#define k_credentials_has_microseconds  0x20
+#define k_credentials_has_sender        0x10
+#define k_credentials_has_receiver      8
 
 struct s_encrypted                // EncryptedData, 0x14 bytes
 {
@@ -235,6 +249,7 @@ struct s_encrypted                // EncryptedData, 0x14 bytes
 	long version;                 // 0x8: of the key
 	s_bytes data;                 // 0xc
 };
+CHECK_SIZE(s_encrypted, 0x14);
 
 struct s_kerberos_ticket          // Ticket, 0x2c bytes
 {
@@ -245,8 +260,10 @@ struct s_kerberos_ticket          // Ticket, 0x2c bytes
 	s_encrypted data;             // 0x14
 	s_typed_bytes_list *extensions; // 0x28
 };
+CHECK_SIZE(s_kerberos_ticket, 0x2c);
 
 struct s_kerberos_ticket_list { s_kerberos_ticket_list *next; s_kerberos_ticket value; };
+CHECK_SIZE(s_kerberos_ticket_list, 0x30);
 struct s_kerberos_request_body    // KDC-REQ-BODY, 0x70 bytes
 {
 	byte present[1];              // BODY_HAS_..
@@ -263,6 +280,7 @@ struct s_kerberos_request_body    // KDC-REQ-BODY, 0x70 bytes
 	s_encrypted authorization;    // 0x58
 	s_kerberos_ticket_list *tickets; // 0x6c
 };
+CHECK_SIZE(s_kerberos_request_body, 0x70);
 
 struct s_kerberos_request         // AS-REQ and TGS-REQ, 0x80 bytes: asks for a ticket
 {
@@ -272,6 +290,7 @@ struct s_kerberos_request         // AS-REQ and TGS-REQ, 0x80 bytes: asks for a 
 	s_typed_bytes_list *preauthentication; // 0xc: items that prove who asks, or say more about the request: ITEM_..
 	s_kerberos_request_body body; // 0x10
 };
+CHECK_SIZE(s_kerberos_request, 0x80);
 
 struct s_kerberos_reply           // AS-REP and TGS-REP, the answer with a ticket, 0x5c bytes
 {
@@ -284,6 +303,7 @@ struct s_kerberos_reply           // AS-REP and TGS-REP, the answer with a ticke
 	s_kerberos_ticket ticket;     // 0x1c
 	s_encrypted data;             // 0x48
 };
+CHECK_SIZE(s_kerberos_reply, 0x5c);
 
 struct s_kerberos_reply_part      // EncKDCRepPart, its encrypted part, 0x7c bytes
 {
@@ -302,6 +322,7 @@ struct s_kerberos_reply_part      // EncKDCRepPart, its encrypted part, 0x7c byt
 	s_typed_bytes_list *addresses; // 0x74
 	s_typed_bytes_list *preauthentication; // 0x78
 };
+CHECK_SIZE(s_kerberos_reply_part, 0x7c);
 
 struct s_kerberos_error           // KRB-ERROR, 0x60 bytes
 {
@@ -320,6 +341,7 @@ struct s_kerberos_error           // KRB-ERROR, 0x60 bytes
 	s_bytes text;                 // 0x50: from these servers not a text, but the nonce of the request
 	s_bytes data;                 // 0x58
 };
+CHECK_SIZE(s_kerberos_error, 0x60);
 
 struct s_authenticator            // Authenticator, 0x48 bytes: proves that the sender of a ticket knows its key
 {
@@ -334,6 +356,7 @@ struct s_authenticator            // Authenticator, 0x48 bytes: proves that the 
 	dword sequence;               // 0x40
 	s_typed_bytes_list *authorization; // 0x44
 };
+CHECK_SIZE(s_authenticator, 0x48);
 
 struct s_application_request      // AP-REQ, 0x50 bytes: shows a ticket to a service
 {
@@ -343,6 +366,7 @@ struct s_application_request      // AP-REQ, 0x50 bytes: shows a ticket to a ser
 	s_kerberos_ticket ticket;     // 0x10
 	s_encrypted authenticator;    // 0x3c
 };
+CHECK_SIZE(s_application_request, 0x50);
 
 struct s_application_reply        // AP-REP, the answer of a service to a ticket, 0x1c bytes
 {
@@ -350,6 +374,7 @@ struct s_application_reply        // AP-REP, the answer of a service to a ticket
 	long type;                    // 0x4
 	s_encrypted data;             // 0x8
 };
+CHECK_SIZE(s_application_reply, 0x1c);
 
 struct s_application_reply_part   // EncAPRepPart, its encrypted part, 0x24 bytes
 {
@@ -359,6 +384,7 @@ struct s_application_reply_part   // EncAPRepPart, its encrypted part, 0x24 byte
 	s_typed_bytes key;            // 0x14
 	dword sequence;               // 0x20
 };
+CHECK_SIZE(s_application_reply_part, 0x24);
 
 struct s_time_stamp               // PA-ENC-TS-ENC, 0x14 bytes: the preauthentication with an encrypted time
 {
@@ -366,6 +392,7 @@ struct s_time_stamp               // PA-ENC-TS-ENC, 0x14 bytes: the preauthentic
 	s_asn1_time time;             // 0x2
 	long microseconds;            // 0x10
 };
+CHECK_SIZE(s_time_stamp, 0x14);
 
 struct s_item_131                 // data of an item of type 131 for the preauthentication; what the two values ask for is not known
 {
@@ -374,6 +401,7 @@ struct s_item_131                 // data of an item of type 131 for the preauth
 	byte flag;                    // 0x2
 	s_int_list *list;             // 0x4
 };
+CHECK_SIZE(s_item_131, 0x8);
 
 struct s_ticket_info              // KrbCredInfo, 0x6c bytes: what goes with a forwarded ticket
 {
@@ -390,8 +418,10 @@ struct s_ticket_info              // KrbCredInfo, 0x6c bytes: what goes with a f
 	s_principal server;           // 0x60
 	s_typed_bytes_list *addresses; // 0x68
 };
+CHECK_SIZE(s_ticket_info, 0x6c);
 
 struct s_ticket_info_list { s_ticket_info_list *next; s_ticket_info value; };
+CHECK_SIZE(s_ticket_info_list, 0x70);
 struct s_credentials_part         // EncKrbCredPart, 0x38 bytes: the encrypted part of s_credentials
 {
 	byte present[1];              // CREDENTIALS_HAS_..
@@ -402,6 +432,7 @@ struct s_credentials_part         // EncKrbCredPart, 0x38 bytes: the encrypted p
 	s_typed_bytes sender;         // 0x20
 	s_typed_bytes receiver;       // 0x2c
 };
+CHECK_SIZE(s_credentials_part, 0x38);
 
 struct s_credentials              // KRB-CRED, 0x20 bytes: forwarded tickets
 {
@@ -410,6 +441,7 @@ struct s_credentials              // KRB-CRED, 0x20 bytes: forwarded tickets
 	s_kerberos_ticket_list *tickets; // 0x8
 	s_encrypted data;             // 0xc
 };
+CHECK_SIZE(s_credentials, 0x20);
 
 #pragma pack(pop)
 
@@ -423,66 +455,66 @@ extern "C"
 
 // Results of the functions kerberos_...; 0 = good. Some are above 0: test for "not 0", not for "below 0"
 #define KRB_ERR_GENERIC 60                 // no memory, or a message that cannot be coded or decoded
-#define SERVER_ERROR 0xafff0000            // with the error code of an answer in the lower half
-#define OUT_OF_SPACE ((long)0xafff003c)    // KRB_ERR_GENERIC in the form of an error from a server
+#define k_server_error 0xafff0000            // with the error code of an answer in the lower half
+#define k_out_of_space ((long)0xafff003c)    // KRB_ERR_GENERIC in the form of an error from a server
 
 // Kerberos (RFC 4120), encryption (RFC 4757)
-#define KERBEROS_VERSION 5
+#define k_kerberos_version 5
 #define KRB_AS_REQ 10                      // types of messages
 #define KRB_TGS_REQ 12
 #define KRB_AP_REQ 14
 #define KRB_AP_REP 15
-#define NAME_SERVICE 2                     // kinds of names
-#define NAME_ENTERPRISE 10
-#define RC4_HMAC 23                        // the only kind of encryption that is used here
-#define CHECKSUM_MD5 7                     // the kind of a checksum
-#define DATA_FOR_SERVICE -131              // stands in for the kind of a checksum or key: the data are for service or console
-#define OPTION_CANONICALIZE 0x10000
-#define OPTION_MUTUAL 0x20000000           // the service has to prove itself, too
+#define k_name_service 2                     // kinds of names
+#define k_name_enterprise 10
+#define k_rc4_hmac 23                        // the only kind of encryption that is used here
+#define k_checksum_md5 7                     // the kind of a checksum
+#define k_data_for_service -131              // stands in for the kind of a checksum or key: the data are for service or console
+#define k_option_canonicalize 0x10000
+#define k_option_mutual 0x20000000           // the service has to prove itself, too
 
 // What a piece of encrypted data or a checksum is for; goes into its key, so that nothing can be used for another purpose
-#define USE_TIME 1
-#define USE_FIRST_REPLY 3
-#define USE_TICKET_REQUEST 7               // an authenticator for the ticket service
-#define USE_REPLY 8                        // RFC 4757 has this number also for the first reply
-#define USE_SERVICE_REQUEST 11             // an authenticator for any other service
-#define USE_SERVICE_REPLY 12
-#define USE_REQUEST_KEY 0x400              // these and the rest are not part of Kerberos
-#define USE_NONCE_KEY 0x402
-#define USE_WANTED_SERVICES 0x4b1
-#define USE_GRANTED_SERVICES 0x4b2
-#define USE_ACCOUNT 0x4b3
+#define k_use_time 1
+#define k_use_first_reply 3
+#define k_use_ticket_request 7               // an authenticator for the ticket service
+#define k_use_reply 8                        // RFC 4757 has this number also for the first reply
+#define k_use_service_request 11             // an authenticator for any other service
+#define k_use_service_reply 12
+#define k_use_request_key 0x400              // these and the rest are not part of Kerberos
+#define k_use_nonce_key 0x402
+#define k_use_wanted_services 0x4b1
+#define k_use_granted_services 0x4b2
+#define k_use_account 0x4b3
 
 // Items that go with a request or an answer (PA-DATA); from 0x82 on not part of RFC 4120
-#define ITEM_TICKET_REQUEST 1              // the ticket that the request is built on, with an authenticator
-#define ITEM_TIME 2
-#define ITEM_PREVIOUS_TICKET 0x82
-#define ITEM_WISH 0x83
-#define ITEM_WANTED_SERVICES 0xc9
-#define ITEM_GRANTED_SERVICES 0xca
-#define ITEM_ACCOUNT 0xcb
-#define ITEM_KEY_PROOF 0xcc
-#define ITEM_ERROR_DATA 0xcd
-#define ITEM_VERSIONS 0xce
+#define k_item_ticket_request 1              // the ticket that the request is built on, with an authenticator
+#define k_item_time 2
+#define k_item_previous_ticket 0x82
+#define k_item_wish 0x83
+#define k_item_wanted_services 0xc9
+#define k_item_granted_services 0xca
+#define k_item_account 0xcb
+#define k_item_key_proof 0xcc
+#define k_item_error_data 0xcd
+#define k_item_versions 0xce
 
 // Types of the message coder: their numbers in its tables
-#define TYPE_ERROR 5
-#define TYPE_ENCRYPTED 6
-#define TYPE_TIME_STAMP 9
-#define TYPE_WISH 28
-#define TYPE_TICKET 29
-#define TYPE_AUTHENTICATOR 31
-#define TYPE_AP_REQ 32
-#define TYPE_AP_REP 33
-#define TYPE_AP_REP_PART 34
-#define TYPE_TICKET_LIST 41
-#define TYPE_REQUEST_BODY 42
-#define TYPE_AS_REP 43
-#define TYPE_TGS_REP 44
-#define TYPE_AS_REP_PART 45
-#define TYPE_TGS_REP_PART 46
-#define TYPE_AS_REQ 48
-#define TYPE_TGS_REQ 49
+#define k_type_error 5
+#define k_type_encrypted 6
+#define k_type_time_stamp 9
+#define k_type_wish 28
+#define k_type_ticket 29
+#define k_type_authenticator 31
+#define k_type_ap_req 32
+#define k_type_ap_rep 33
+#define k_type_ap_rep_part 34
+#define k_type_ticket_list 41
+#define k_type_request_body 42
+#define k_type_as_rep 43
+#define k_type_tgs_rep 44
+#define k_type_as_rep_part 45
+#define k_type_tgs_rep_part 46
+#define k_type_as_req 48
+#define k_type_tgs_req 49
 
 #define ALIGNED(size) (((size) + 3) & ~3)
 
@@ -505,11 +537,11 @@ extern "C"
 	}
 
 // more of tags
-#define TAG_CONSTRUCTED      0x20000000       // the contents are values with tags of their own
-#define TAG_BYTE_LONG        0x1f             // the number follows in more bytes, 7 bits each, all but the last with 0x80
-#define TAG_BYTE_NUMBER      0x1f             // in the first byte of a tag: the number, unless it is TAG_BYTE_LONG
-#define TAG_BYTE_CONSTRUCTED 0x20             // the same as TAG_CONSTRUCTED
-#define TAG_BYTE_CLASS       0xc0
+#define k_tag_constructed      0x20000000       // the contents are values with tags of their own
+#define k_tag_byte_long        0x1f             // the number follows in more bytes, 7 bits each, all but the last with 0x80
+#define k_tag_byte_number      0x1f             // in the first byte of a tag: the number, unless it is k_tag_byte_long
+#define k_tag_byte_constructed 0x20             // the same as k_tag_constructed
+#define k_tag_byte_class       0xc0
 
 struct s_ticket_memory : s_arena  // memory for one message: taken from the front, given back in sections
 {
@@ -519,6 +551,7 @@ struct s_ticket_memory : s_arena  // memory for one message: taken from the fron
 	byte *marks[8];               // 0x18: where each open section begins
 	c_client *client;             // 0x38: for the tables of the coder, and title and version
 };
+CHECK_SIZE(s_ticket_memory, 0x3c);
 
 struct s_md5                      // 0x70 bytes
 {
@@ -526,8 +559,10 @@ struct s_md5                      // 0x70 bytes
 	dword unknown_58;
 	byte digest[16];              // 0x5c
 };
+CHECK_SIZE(s_md5, 0x70);
 
 struct s_sealed { byte checksum[16]; byte random[8]; }; // in front of encrypted data
+CHECK_SIZE(s_sealed, 0x18);
 
 extern const byte g_asn1_first_bits[], g_asn1_first_bits_2[], g_asn1_last_bits[];   // the first n bits of a byte (twice), the last n bits
 

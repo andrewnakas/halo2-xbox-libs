@@ -17,17 +17,17 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 
 	switch (decoder->pair_state)
 	{
-	case PAIR_CODE:
+	case k_pair_code:
 		result = tree_read_code(channel->codes, &decoder->bits, &value, &code, &rest);
 		if (result < 0)
 			break;
 		result = bits_skip(&decoder->bits, value);
 		if (result < 0)
 			break;
-		if (code == CODE_IN_FULL)
+		if (code == k_code_in_full)
 		{
-	case PAIR_IN_FULL:
-			decoder->pair_state = PAIR_IN_FULL;
+	case k_pair_in_full:
+			decoder->pair_state = k_pair_in_full;
 			// from the top: the level, the run (frame_bits) and the sign
 			n = (word)codec->frame_bits + (word)codec->level_bits + 1;
 			result = bits_need(&decoder->bits, n);
@@ -40,9 +40,9 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 			codec->level = (short)(value >> n);
 			codec->is_negative = (value & 1) - 1;
 			codec->run = ((short)(0xffffffff >> (32 - n)) >> 1) & ((short)value >> 1) & 0x7fffffff;
-			decoder->pair_state = PAIR_CODE;
+			decoder->pair_state = k_pair_code;
 		}
-		else if (code == CODE_END)
+		else if (code == k_code_end)
 		{
 			// a value of 0 at the very end, and a run up to there
 			codec->level = 0;
@@ -55,8 +55,8 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 			result = bits_skip(&decoder->bits, 1);
 			if (result < 0)
 				break;
-			codec->run = channel->runs[code - CODE_PAIRS] & 0x7fffffff;
-			codec->level = channel->levels[code - CODE_PAIRS];
+			codec->run = channel->runs[code - k_code_pairs] & 0x7fffffff;
+			codec->level = channel->levels[code - k_code_pairs];
 			codec->is_negative = (rest >> 31) - 1;
 		}
 		break;
@@ -65,7 +65,7 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 }
 
 // Reads the values of a channel up to number `end`. If the data runs out it goes on at the same place next time.
-// DECODER_BAD_DATA if the zeros reach over the end.
+// k_decoder_bad_data if the zeros reach over the end.
 // @retail 0x38f5c2
 long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, long unused, long end, dword *size)
 {
@@ -82,13 +82,13 @@ long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, lo
 		codec->level = ((word)codec->level ^ (word)codec->is_negative) - (word)codec->is_negative;
 		if (*position + codec->run >= end)
 		{
-			result = DECODER_BAD_DATA;
+			result = k_decoder_bad_data;
 			break;
 		}
 		*position += (short)codec->run;
 		values[*position] = codec->level;
 		(*position)++;
-		decoder->pair_state = PAIR_CODE;
+		decoder->pair_state = k_pair_code;
 	}
 	return result;
 }
@@ -139,7 +139,7 @@ float __stdcall channel_band_factor(s_codec *codec, s_channel *channel, long ban
 	return g_exponents_down[n] / (1 << (n >> 2)) * codec->gain_factor;
 }
 
-// Reads the values of a channel straight into its spectrum, each one times the factor of its band. DECODER_BAD_DATA if there
+// Reads the values of a channel straight into its spectrum, each one times the factor of its band. k_decoder_bad_data if there
 // are no exponents yet; other errors come from the reader.
 // @retail 0x38c180
 long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size)
@@ -154,19 +154,19 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 
 	if (codec->exponents_size <= 0)
 	{
-		result = DECODER_BAD_DATA;
+		result = k_decoder_bad_data;
 		goto done;
 	}
 	if (codec->this_frame.sizes[codec->block_index] <= 0)
 	{
-		result = DECODER_BAD_DATA;
+		result = k_decoder_bad_data;
 		goto done;
 	}
 	// lines of this block times `ratio` / 4096 are lines of the block that the exponents came with
 	ratio = (codec->exponents_size << 12) / codec->this_frame.sizes[codec->block_index];
 	GET_LOG(shift, ratio);
 	GET_LOG(n, codec->frame_samples / codec->exponents_size);
-	edges = codec->all_band_edges + BAND_EDGES * n;
+	edges = codec->all_band_edges + k_band_edges * n;
 	GET_LOG(n, codec->frame_samples / codec->exponents_size);
 	bands = codec->band_counts[n];
 	i = 0;

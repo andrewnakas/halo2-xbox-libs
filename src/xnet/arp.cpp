@@ -2,6 +2,7 @@
 // (output.cpp) asks where to send a packet; arp_receive learns the addresses.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "layout_checks.h"
 
 #pragma pack(push, 1)
 struct s_arp_message
@@ -16,6 +17,7 @@ struct s_arp_message
 	s_mac target_mac;             // 0x12
 	dword target;                 // 0x18
 };
+CHECK_SIZE(s_arp_message, 0x1c);
 #pragma pack(pop)
 
 enum

@@ -17,18 +17,18 @@ extern "C"
 }
 
 // c_cache_task.kind
-#define TASK_OPEN 0
-#define TASK_STORE 1               // a record: data, key, latest
-#define TASK_SAVE 2                // head and table
-#define TASK_READ 3
-#define TASK_FORMAT 4
-#define TASK_SAVE_AND_CLOSE 5
-#define TASK_WRITE_DATA 6          // this one and the next two are the parts of TASK_STORE
-#define TASK_WRITE_KEY 7
-#define TASK_WRITE_LATEST 8
+#define k_task_open 0
+#define k_task_store 1               // a record: data, key, latest
+#define k_task_save 2                // head and table
+#define k_task_read 3
+#define k_task_format 4
+#define k_task_save_and_close 5
+#define k_task_write_data 6          // this one and the next two are the parts of k_task_store
+#define k_task_write_key 7
+#define k_task_write_latest 8
 
 // Tags of memory
-#define TAG_TASK 0x8011
+#define k_tag_task 0x8011
 
 // Sets what the task has to do; it is not begun yet.
 // @retail 0x3bedb1
@@ -49,8 +49,8 @@ void c_cache_task::prepare(dword kind, void *key, void *data, s_query *query, lo
 dword c_cache::count_blocks(dword size)
 {
 	size--;
-	dword count = size / CONTENT;
-	if (size % CONTENT != 0)
+	dword count = size / k_content;
+	if (size % k_content != 0)
 		count++;
 	return count;
 }
@@ -60,12 +60,12 @@ dword c_cache::count_blocks(dword size)
 void c_cache::get_part(c_range *part)
 {
 	*part = range;
-	if (part->last_block - part->first_block >= BUFFER_BLOCKS)
+	if (part->last_block - part->first_block >= k_buffer_blocks)
 	{
-		part->last_block = part->first_block + BUFFER_BLOCKS - 1;
-		part->last_offset = CONTENT - 1;
+		part->last_block = part->first_block + k_buffer_blocks - 1;
+		part->last_offset = k_content - 1;
 	}
-	part->size = (part->last_block - part->first_block) * CONTENT - part->first_offset + part->last_offset + 1;
+	part->size = (part->last_block - part->first_block) * k_content - part->first_offset + part->last_offset + 1;
 }
 
 // Deletes the cache file of a kind; closes it first if it is open, also while a task uses it. Returns 0 or the error of the system.
@@ -111,7 +111,7 @@ void c_client::cache_task_free(c_cache_task *task)
 	if (task->pooled != 0)
 		heap_free(task);
 	else
-		memory_free(task, TAG_TASK);
+		memory_free(task, k_tag_task);
 }
 
 // Signs head and table and starts to write them. The start_ functions return 0, or an error, and then the task is done.
@@ -123,32 +123,32 @@ HRESULT c_cache_task::start_save()
 	if (FAILED(result))
 	{
 		transfer = 0;
-		state = STATE_DONE;
+		state = k_state_done;
 		this->result = result;
 	}
 	else
-		state = STATE_WRITING;
+		state = k_state_writing;
 	return result;
 }
 
-// Waits until head and table are written. The run_ functions return 0 while they wait, then ONLINE_DONE or an error.
+// Waits until head and table are written. The run_ functions return 0 while they wait, then k_online_done or an error.
 // @retail 0x3bf751
 HRESULT c_cache_task::run_save()
 {
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
-			state = STATE_DONE;
+			state = k_state_done;
 			if (SUCCEEDED(result))
 			{
-				HRESULT error = check_size(cache->block_count * BLOCK);
+				HRESULT error = check_size(cache->block_count * k_block);
 				if (FAILED(error))
 					result = error;
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 			release_cache();
 	}
 	return result;
@@ -164,12 +164,12 @@ HRESULT c_cache_task::start_save_and_close()
 	{
 		cache->close();
 		cache = 0;
-		state = STATE_DONE;
+		state = k_state_done;
 		this->result = result;
 		transfer = 0;
 	}
 	else
-		state = STATE_WRITING;
+		state = k_state_writing;
 	return result;
 }
 
@@ -177,20 +177,20 @@ HRESULT c_cache_task::start_save_and_close()
 // @retail 0x3bf82d
 HRESULT c_cache_task::run_save_and_close()
 {
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
-			state = STATE_DONE;
+			state = k_state_done;
 			if (SUCCEEDED(result))
 			{
-				HRESULT error = check_size(cache->block_count * BLOCK);
+				HRESULT error = check_size(cache->block_count * k_block);
 				if (FAILED(error))
 					result = error;
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 		{
 			release_cache();
 			cache->close();
@@ -204,20 +204,20 @@ HRESULT c_cache_task::run_save_and_close()
 // @retail 0x3bf887
 HRESULT c_cache_task::run_write_latest()
 {
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
-			state = STATE_DONE;
+			state = k_state_done;
 			if (SUCCEEDED(result))
 			{
-				HRESULT error = check_size(cache->count_blocks(cache->table) * BLOCK);
+				HRESULT error = check_size(cache->count_blocks(cache->table) * k_block);
 				if (FAILED(error))
 					result = error;
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 			transfer = 0;
 	}
 	return result;
@@ -227,20 +227,20 @@ HRESULT c_cache_task::run_write_latest()
 // @retail 0x3bf8d7
 HRESULT c_cache_task::run_write_key()
 {
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
-			state = STATE_DONE;
+			state = k_state_done;
 			if (SUCCEEDED(result))
 			{
-				HRESULT error = check_size(BLOCK);
+				HRESULT error = check_size(k_block);
 				if (FAILED(error))
 					result = error;
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 			transfer = 0;
 	}
 	return result;
@@ -263,7 +263,7 @@ HRESULT c_cache::check_file(long *bad)
 {
 	*bad = 1;
 	dword present = GetFileSize(file, 0);
-	dword size = count_all_blocks() * BLOCK;
+	dword size = count_all_blocks() * k_block;
 	if (present != size)
 		return client->file_set_size(file, size);
 	if (head->entries == g_online_cache_kinds[kind].entries && head->latest == g_online_cache_kinds[kind].latest
@@ -287,7 +287,7 @@ HRESULT c_client::cache_save(c_cache *cache, c_cache_task *task)
 {
 	if (cache->busy != 0)
 		return E_FAIL;
-	task->prepare(TASK_SAVE, 0, 0, 0, 1);
+	task->prepare(k_task_save, 0, 0, 0, 1);
 	HRESULT result = task->start_save();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -361,7 +361,7 @@ HRESULT c_client::cache_save_and_close(c_cache *cache, c_cache_task *task)
 		while (task_continue(task) == 0)
 			;
 	}
-	task->prepare(TASK_SAVE_AND_CLOSE, 0, 0, 0, 1);
+	task->prepare(k_task_save_and_close, 0, 0, 0, 1);
 	HRESULT result = task->start_save_and_close();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -378,10 +378,10 @@ HRESULT c_cache_task::start_read()
 	{
 		transfer = 0;
 		this->result = result;
-		state = STATE_DONE;
+		state = k_state_done;
 	}
 	else
-		state = STATE_READING;
+		state = k_state_reading;
 	return result;
 }
 
@@ -391,20 +391,20 @@ HRESULT c_cache_task::start_read()
 HRESULT c_cache_task::run_read()
 {
 	HRESULT error = 0;
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
 			if (FAILED(result))
-				state = STATE_DONE;
+				state = k_state_done;
 			else
 			{
-				if (state == STATE_READING_REST)
-					state = STATE_DONE;
-				if (state == STATE_READING)
+				if (state == k_state_reading_rest)
+					state = k_state_done;
+				if (state == k_state_reading)
 				{
-					if (cache->range.last_block - cache->range.first_block >= BUFFER_BLOCKS)
+					if (cache->range.last_block - cache->range.first_block >= k_buffer_blocks)
 					{
 						error = check_read(0);
 						if (FAILED(error))
@@ -414,12 +414,12 @@ HRESULT c_cache_task::run_read()
 						if (FAILED(error))
 							goto bad;
 						result = 0;
-						state = STATE_READING_REST;
+						state = k_state_reading_rest;
 					}
 					else
-						state = STATE_DONE;
+						state = k_state_done;
 				}
-				if (state == STATE_DONE)
+				if (state == k_state_done)
 				{
 					error = check_read(1);
 					if (FAILED(error))
@@ -436,11 +436,11 @@ bad:
 				if (FAILED(error))
 				{
 					result = error;
-					state = STATE_DONE;
+					state = k_state_done;
 				}
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 			release_cache();
 	}
 	return result;
@@ -456,11 +456,11 @@ HRESULT c_cache_task::start_format()
 	if (FAILED(result))
 	{
 		transfer = 0;
-		state = STATE_DONE;
+		state = k_state_done;
 		this->result = result;
 	}
 	else
-		state = STATE_WRITING;
+		state = k_state_writing;
 	return result;
 }
 
@@ -475,10 +475,10 @@ HRESULT c_cache_task::start_write_latest()
 	{
 		transfer = 0;
 		this->result = result;
-		state = STATE_DONE;
+		state = k_state_done;
 	}
 	else
-		state = STATE_WRITING;
+		state = k_state_writing;
 	return result;
 }
 
@@ -492,10 +492,10 @@ HRESULT c_cache_task::start_write_key()
 	{
 		transfer = 0;
 		this->result = result;
-		state = STATE_DONE;
+		state = k_state_done;
 	}
 	else
-		state = STATE_WRITING;
+		state = k_state_writing;
 	return result;
 }
 
@@ -505,7 +505,7 @@ HRESULT c_client::cache_read(c_cache *cache, c_cache_task *task, s_query *query)
 {
 	if (cache->busy != 0)
 		return E_FAIL;
-	task->prepare(TASK_READ, 0, 0, query, 1);
+	task->prepare(k_task_read, 0, 0, query, 1);
 	HRESULT result = task->start_read();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -517,7 +517,7 @@ HRESULT c_client::cache_read(c_cache *cache, c_cache_task *task, s_query *query)
 // @retail 0x3c0971
 HRESULT c_client::cache_write_latest(c_cache *cache, c_cache_task *task, void *key, void *data)
 {
-	task->prepare(TASK_WRITE_LATEST, key, data, 0, 1);
+	task->prepare(k_task_write_latest, key, data, 0, 1);
 	return task->start_write_latest();
 }
 
@@ -525,7 +525,7 @@ HRESULT c_client::cache_write_latest(c_cache *cache, c_cache_task *task, void *k
 // @retail 0x3c0990
 HRESULT c_client::cache_write_key(c_cache *cache, c_cache_task *task, void *key)
 {
-	task->prepare(TASK_WRITE_KEY, key, 0, 0, 1);
+	task->prepare(k_task_write_key, key, 0, 0, 1);
 	return task->start_write_key();
 }
 
@@ -542,33 +542,33 @@ HRESULT c_cache_task::start_open()
 		result = cache->read_head(transfer);
 		if (SUCCEEDED(result))
 		{
-			state = STATE_READING;
+			state = k_state_reading;
 			goto done;
 		}
 	}
 	result = cache->set_file_size();
 	if (FAILED(result))
 		goto failed;
-	prepare(TASK_FORMAT, 0, 0, 0, 1);
+	prepare(k_task_format, 0, 0, 0, 1);
 	result = start_format();
 done:
 	if (FAILED(result))
 	{
 failed:
-		state = STATE_DONE;
+		state = k_state_done;
 		this->result = result;
 	}
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 		transfer = 0;
 	return result;
 }
 
-// Waits for the head and checks it; a bad file is made empty, and the run is then that of TASK_FORMAT. After an error of the disk the file
+// Waits for the head and checks it; a bad file is made empty, and the run is then that of k_task_format. After an error of the disk the file
 // is closed.
 // @retail 0x3c0a56
 HRESULT c_cache_task::run_open()
 {
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 	{
 		cache->busy = 0;
 		return result;
@@ -576,19 +576,19 @@ HRESULT c_cache_task::run_open()
 	result = client->task_continue(transfer);
 	if (result != 0)
 	{
-		state = STATE_DONE;
+		state = k_state_done;
 		if (SUCCEEDED(result))
 		{
 			long bad = 0;
-			if (FAILED(check_size(cache->block_count * BLOCK)) || FAILED(cache->check_file(&bad)) || bad != 0)
+			if (FAILED(check_size(cache->block_count * k_block)) || FAILED(cache->check_file(&bad)) || bad != 0)
 			{
 				transfer = 0;
-				prepare(TASK_FORMAT, 0, 0, 0, 1);
+				prepare(k_task_format, 0, 0, 0, 1);
 				start_format();
 			}
 		}
 	}
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 	{
 		release_cache();
 		if (FAILED(result) && cache != 0)
@@ -606,7 +606,7 @@ HRESULT c_cache_task::run_open()
 HRESULT c_cache_task::run_store()
 {
 	HRESULT error = 0;
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 	{
 		cache->busy = 0;
 		return result;
@@ -615,7 +615,7 @@ HRESULT c_cache_task::run_store()
 	if (result != 0 && SUCCEEDED(result))
 	{
 		transfer = 0;
-		if (state == STATE_STORING_DATA)
+		if (state == k_state_storing_data)
 		{
 			if (save == 1)
 			{
@@ -624,18 +624,18 @@ HRESULT c_cache_task::run_store()
 				if (SUCCEEDED(error))
 				{
 					result = 0;
-					state = STATE_STORING_KEY;
+					state = k_state_storing_key;
 				}
 			}
 			else
 			{
 				cache->enter_key(key);
 				cache->set_latest(key, data);
-				result = ONLINE_DONE;
-				state = STATE_DONE;
+				result = k_online_done;
+				state = k_state_done;
 			}
 		}
-		else if (state == STATE_STORING_KEY)
+		else if (state == k_state_storing_key)
 		{
 			if (g_online_cache_kinds[cache->kind].latest != 0)
 			{
@@ -644,21 +644,21 @@ HRESULT c_cache_task::run_store()
 				if (SUCCEEDED(error))
 				{
 					result = 0;
-					state = STATE_STORING_LATEST;
+					state = k_state_storing_latest;
 				}
 			}
 			else                      // twice only for the compiler: one condition for both gives other registers
-				state = STATE_DONE;
+				state = k_state_done;
 		}
 		else
-			state = STATE_DONE;
+			state = k_state_done;
 		if (FAILED(error))
 		{
 			result = error;
-			state = STATE_DONE;
+			state = k_state_done;
 		}
 	}
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 		release_cache();
 	return result;
 }
@@ -668,15 +668,15 @@ HRESULT c_cache_task::run_store()
 HRESULT c_cache_task::start_part(c_range *part)
 {
 	HRESULT result;
-	if (part->first_offset == 0 && part->last_offset == CONTENT - 1)
+	if (part->first_offset == 0 && part->last_offset == k_content - 1)
 	{
 		result = cache->write_part(part, (const byte **)&data, transfer);
-		state = STATE_WRITING;
+		state = k_state_writing;
 	}
 	else
 	{
 		result = cache->read_part(part, transfer);
-		state = STATE_READING;
+		state = k_state_reading;
 	}
 	return result;
 }
@@ -693,7 +693,7 @@ HRESULT c_cache_task::start_write_data()
 	if (FAILED(result))
 	{
 		this->result = result;
-		state = STATE_DONE;
+		state = k_state_done;
 		transfer = 0;
 	}
 	return result;
@@ -704,28 +704,28 @@ HRESULT c_cache_task::start_write_data()
 HRESULT c_cache_task::run_write_data()
 {
 	c_range part;
-	if (state != STATE_DONE)
+	if (state != k_state_done)
 	{
 		cache->get_part(&part);
 		result = client->task_continue(transfer);
 		if (result != 0)
 		{
 			if (FAILED(result))
-				state = STATE_DONE;
+				state = k_state_done;
 			else
 			{
-				HRESULT error = check_size((part.last_block - part.first_block + 1) * BLOCK);
+				HRESULT error = check_size((part.last_block - part.first_block + 1) * k_block);
 				if (SUCCEEDED(error))
 				{
 					transfer = 0;
-					if (state == STATE_READING)
+					if (state == k_state_reading)
 					{
 						transfer = &cache->transfer;
 						error = cache->write_part(&part, (const byte **)&data, transfer);
 						if (SUCCEEDED(error))
 						{
 							result = 0;
-							state = STATE_WRITING;
+							state = k_state_writing;
 						}
 					}
 					else if (cache->next_part())
@@ -737,37 +737,37 @@ HRESULT c_cache_task::run_write_data()
 							result = 0;
 					}
 					else
-						state = STATE_DONE;
+						state = k_state_done;
 				}
 				if (FAILED(error))
 				{
 					result = error;
-					state = STATE_DONE;
+					state = k_state_done;
 				}
 			}
 		}
-		if (state == STATE_DONE)
+		if (state == k_state_done)
 			transfer = 0;
 	}
 	return result;
 }
 
-// Run of all tasks of the cache files: 0 while they go on, then ONLINE_DONE or an error.
+// Run of all tasks of the cache files: 0 while they go on, then k_online_done or an error.
 // @retail 0x3c0d98
 HRESULT c_client::cache_task_run(c_cache_task *task)
 {
 	HRESULT result = 0;
 	switch (task->kind)
 	{
-	case TASK_OPEN: result = task->run_open(); break;
-	case TASK_STORE: result = task->run_store(); break;
-	case TASK_SAVE: result = task->run_save(); break;
-	case TASK_READ: result = task->run_read(); break;
-	case TASK_FORMAT: result = task->run_format(); break;
-	case TASK_SAVE_AND_CLOSE: result = task->run_save_and_close(); break;
-	case TASK_WRITE_DATA: result = task->run_write_data(); break;
-	case TASK_WRITE_KEY: result = task->run_write_key(); break;
-	case TASK_WRITE_LATEST: result = task->run_write_latest(); break;
+	case k_task_open: result = task->run_open(); break;
+	case k_task_store: result = task->run_store(); break;
+	case k_task_save: result = task->run_save(); break;
+	case k_task_read: result = task->run_read(); break;
+	case k_task_format: result = task->run_format(); break;
+	case k_task_save_and_close: result = task->run_save_and_close(); break;
+	case k_task_write_data: result = task->run_write_data(); break;
+	case k_task_write_key: result = task->run_write_key(); break;
+	case k_task_write_latest: result = task->run_write_latest(); break;
 	}
 	return result;
 }
@@ -776,7 +776,7 @@ HRESULT c_client::cache_task_run(c_cache_task *task)
 // @retail 0x3c0e11
 HRESULT c_client::cache_write_data(c_cache *cache, c_cache_task *task, void *data)
 {
-	task->prepare(TASK_WRITE_DATA, 0, data, 0, 1);
+	task->prepare(k_task_write_data, 0, data, 0, 1);
 	cache->find_data_place();
 	return task->start_write_data();
 }
@@ -810,28 +810,28 @@ HRESULT c_cache_task::start_store()
 	if (g_online_cache_kinds[cache->kind].data_size != 0)
 	{
 		error = client->cache_write_data(cache, &cache->task, data);
-		state = STATE_STORING_DATA;
+		state = k_state_storing_data;
 	}
 	else if (save == 1)
 	{
 		error = client->cache_write_key(cache, &cache->task, key);
-		state = STATE_STORING_KEY;
+		state = k_state_storing_key;
 	}
 	else
 	{
 		cache->enter_key(key);
 		cache->set_latest(key, data);
-		result = ONLINE_DONE;
-		state = STATE_DONE;
+		result = k_online_done;
+		state = k_state_done;
 		if (cache->event != 0)
 			SetEvent(cache->event);
 	}
 	if (FAILED(error))
 	{
 		result = error;
-		state = STATE_DONE;
+		state = k_state_done;
 	}
-	if (state == STATE_DONE)
+	if (state == k_state_done)
 		transfer = 0;
 	return error;
 }
@@ -845,7 +845,7 @@ HRESULT c_client::cache_open(dword kind, long (__stdcall *compare)(const void *,
 	c_cache_task *task = 0;
 	*out = 0;
 	*out_task = 0;
-	c_cache *cache = (c_cache *)(pooled != 0 ? heap_allocate_cleared(sizeof(c_cache), TAG_CACHE) : memory_allocate_cleared(sizeof(c_cache), TAG_CACHE));
+	c_cache *cache = (c_cache *)(pooled != 0 ? heap_allocate_cleared(sizeof(c_cache), k_tag_cache) : memory_allocate_cleared(sizeof(c_cache), k_tag_cache));
 	caches[kind] = cache;
 	if (cache == 0)
 		result = E_OUTOFMEMORY;
@@ -855,7 +855,7 @@ HRESULT c_client::cache_open(dword kind, long (__stdcall *compare)(const void *,
 		result = cache->init_cache(kind, compare, event, this);
 		if (FAILED(result))
 			goto done;
-		task = (c_cache_task *)(pooled != 0 ? heap_allocate(sizeof(c_cache_task), TAG_TASK) : memory_allocate(sizeof(c_cache_task), TAG_TASK));
+		task = (c_cache_task *)(pooled != 0 ? heap_allocate(sizeof(c_cache_task), k_tag_task) : memory_allocate(sizeof(c_cache_task), k_tag_task));
 		if (task == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -874,7 +874,7 @@ done:
 				if (pooled != 0)
 					heap_free(task);
 				else
-					memory_free(task, TAG_TASK);
+					memory_free(task, k_tag_task);
 			}
 		}
 		else
@@ -894,7 +894,7 @@ HRESULT c_client::cache_store(c_cache *cache, c_cache_task *task, void *key, voi
 {
 	if (cache->busy != 0)
 		return E_FAIL;
-	task->prepare(TASK_STORE, key, data, 0, save);
+	task->prepare(k_task_store, key, data, 0, save);
 	HRESULT result = task->start_store();
 	if (SUCCEEDED(result))
 		cache->busy = 1;

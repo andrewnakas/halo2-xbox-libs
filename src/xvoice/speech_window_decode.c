@@ -17,14 +17,14 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	short count, value, first, i, j, k, tries, at;
 	float sign;
 
-	if (start != NO_EPOCH)
+	if (start != k_no_epoch)
 		while (start + width - 1 < 0)
 			start += pitch;
 	if (no_first_window == 0 && part == 0)
 	{
 		count = 32;
 		value = 0;
-		if (start != NO_EPOCH)
+		if (start != k_no_epoch)
 			first = start - 16;
 		else
 			first = 0;
@@ -33,7 +33,7 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	{
 		count = 8;
 		value = 1;
-		if (start != NO_EPOCH)
+		if (start != k_no_epoch)
 			first = *next - 4;
 		else
 			first = 0;
@@ -42,13 +42,13 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	{
 		count = 16;
 		value = 0;
-		if (start != NO_EPOCH)
+		if (start != k_no_epoch)
 			first = start - 8;
 		else
 			first = 0;
 	}
 	short_fill(used, 1, samples);
-	if (start != NO_EPOCH)
+	if (start != k_no_epoch)
 	{
 		for (i = 0; i < 10; i++)
 		{

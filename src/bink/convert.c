@@ -158,8 +158,8 @@ static void __stdcall convert_and_copy_odd(u32 count)
 }
 
 // What was measured for the two ways to double the height, a number in s_converter::times
-#define HEIGHT_CHOSEN   1                  // the choice is made; the bits from 2 on count the rows since then
-#define HEIGHT_COPY     2                  // the choice: copy, else convert twice. Before: converting twice is measured now
+#define k_height_chosen   1                  // the choice is made; the bits from 2 on count the rows since then
+#define k_height_copy     2                  // the choice: copy, else convert twice. Before: converting twice is measured now
 #define HEIGHT_WINS(state) (((state) >> 2) & 63)      // where the comparison stands: 32 at first, 0 or 63 ends it
 #define HEIGHT_TIME(state) ((state) >> 8)             // how long convert_twice took
 
@@ -171,7 +171,7 @@ static void compare_heights(u32 time)
 	u32 state = *g_height_times;
 	u32 wins, other;
 
-	if (!(state & HEIGHT_COPY))
+	if (!(state & k_height_copy))
 	{
 		wins = HEIGHT_WINS(state);
 		other = HEIGHT_TIME(state);
@@ -179,14 +179,14 @@ static void compare_heights(u32 time)
 		{
 			if (wins == 0)
 			{
-				*g_height_times = HEIGHT_CHOSEN | HEIGHT_COPY;
+				*g_height_times = k_height_chosen | k_height_copy;
 				g_height_measuring = 0;
 				g_fast_even = convert_and_copy;
 				g_fast_odd = convert_and_copy_odd;
 			}
 			else
 			{
-				*g_height_times = (((wins - 1) & 63) << 2) | HEIGHT_COPY;
+				*g_height_times = (((wins - 1) & 63) << 2) | k_height_copy;
 				g_trial_even = convert_twice;
 				g_trial_odd = convert_twice_odd;
 			}
@@ -195,14 +195,14 @@ static void compare_heights(u32 time)
 		{
 			if (wins == 63)
 			{
-				*g_height_times = HEIGHT_CHOSEN;
+				*g_height_times = k_height_chosen;
 				g_height_measuring = 0;
 				g_fast_even = convert_twice;
 				g_fast_odd = convert_twice_odd;
 			}
 			else
 			{
-				*g_height_times = (((wins + 1) & 63) << 2) | HEIGHT_COPY;
+				*g_height_times = (((wins + 1) & 63) << 2) | k_height_copy;
 				g_trial_even = convert_twice;
 				g_trial_odd = convert_twice_odd;
 			}
@@ -250,10 +250,10 @@ static void choose_height(u32 *times, u32 height)
 		g_fast_even = convert_and_copy;
 		g_fast_odd = convert_and_copy_odd;
 	}
-	else if ((*times & HEIGHT_CHOSEN) && *times <= 2048 * 4)
+	else if ((*times & k_height_chosen) && *times <= 2048 * 4)
 	{
 		*times += height * 4;
-		if (*times & HEIGHT_COPY)
+		if (*times & k_height_copy)
 		{
 			g_fast_even = convert_and_copy;
 			g_fast_odd = convert_and_copy_odd;
@@ -269,7 +269,7 @@ static void choose_height(u32 *times, u32 height)
 		g_fast_even = measure_height;
 		g_fast_odd = measure_height_odd;
 		g_height_times = times;
-		*times = 32 << 2 | HEIGHT_COPY;
+		*times = 32 << 2 | k_height_copy;
 		g_trial_even = convert_twice;
 		g_trial_odd = convert_twice_odd;
 		g_height_measuring = 1;
@@ -306,7 +306,7 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 
 	g_height_measuring = 0;
 	PITCH = *pitch;
-	if (flags & MOVIE_SWAP_RED_BLUE)
+	if (flags & k_movie_swap_red_blue)
 	{
 		if (g_red_blue_swapped != 1)
 		{
@@ -332,13 +332,13 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 	} while (again);
 	if (g_movie_uses_mmx)
 	{
-		mode = flags & MOVIE_SIZE;
-		if (mode == SIZE_HIGH)
+		mode = flags & k_movie_size;
+		if (mode == k_size_high)
 		{
 			convert_need_rows(converter->pixel_size * width);
 			*pitch *= 2;
 			*rest = *pitch - converter->pixel_size * width;
-			if (flags & MOVIE_GRAY)
+			if (flags & k_movie_gray)
 			{
 				g_start_times = &converter->times[11];
 				choose_height(&converter->times[3], height);
@@ -359,10 +359,10 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 				g_fast_shift = most(converter->color.shift, converter->color_odd.shift);
 			}
 		}
-		else if (mode == SIZE_WIDE || mode == SIZE_WIDE_GAPS)
+		else if (mode == k_size_wide || mode == k_size_wide_gaps)
 		{
 			*rest = *pitch - converter->pixel_size * width * 2;
-			if (flags & MOVIE_GRAY)
+			if (flags & k_movie_gray)
 			{
 				g_start_times = &converter->times[15];
 				g_slow_row = converter->twice_wide.gray_row;
@@ -381,12 +381,12 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 				g_fast_shift = most(converter->wide.shift, converter->wide_odd.shift);
 			}
 		}
-		else if (mode == SIZE_BOTH)
+		else if (mode == k_size_both)
 		{
 			convert_need_rows(converter->pixel_size * width * 2);
 			*pitch *= 2;
 			*rest = *pitch - converter->pixel_size * width * 2;
-			if (flags & MOVIE_GRAY)
+			if (flags & k_movie_gray)
 			{
 				g_start_times = &converter->times[15];
 				choose_height(&converter->times[7], height);
@@ -410,7 +410,7 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 		else
 		{
 			*rest = *pitch - converter->pixel_size * width;
-			if (flags & MOVIE_GRAY)
+			if (flags & k_movie_gray)
 			{
 				g_start_times = &converter->times[11];
 				g_slow_row = converter->plain.gray_row;
@@ -435,9 +435,9 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 }
 
 // What was measured for the two places where the slow pixels in front of a row can end, a number in s_converter::times
-#define START_CHOSEN    1                  // the choice is made; the bits from 2 on count the rows since then
-#define START_ODD       2                  // the choice: up to an even pixel of the picture. Before: that place is measured now
-#define START_RUNNING   4                  // the time of these two rows is taken
+#define k_start_chosen    1                  // the choice is made; the bits from 2 on count the rows since then
+#define k_start_odd       2                  // the choice: up to an even pixel of the picture. Before: that place is measured now
+#define k_start_running   4                  // the time of these two rows is taken
 #define START_WINS(state) (((state) >> 3) & 31)       // where the comparison stands: 16 at first, 0 or 31 ends it
 #define START_TIME(state) ((state) >> 8)              // how long the other place took
 
@@ -449,29 +449,29 @@ static void compare_starts(void)
 	u32 state = *g_start_times;
 	u32 wins;
 
-	if (state & START_RUNNING)
+	if (state & k_start_running)
 	{
 		stop_time(&g_start_ticks);
-		if (state & START_ODD)
+		if (state & k_start_odd)
 		{
 			wins = START_WINS(state);
 			if (g_start_ticks < START_TIME(state))
 			{
 				if (wins == 0)
-					*g_start_times = START_CHOSEN | START_ODD;
+					*g_start_times = k_start_chosen | k_start_odd;
 				else
 					*g_start_times = ((wins - 1) & 31) << 3;
 			}
 			else
 			{
 				if (wins == 31)
-					*g_start_times = START_CHOSEN;
+					*g_start_times = k_start_chosen;
 				else
 					*g_start_times = ((wins + 1) & 31) << 3;
 			}
 		}
 		else
-			*g_start_times = (g_start_ticks << 8) | (state & 0xfd) | START_ODD;
+			*g_start_times = (g_start_ticks << 8) | (state & 0xfd) | k_start_odd;
 	}
 }
 
@@ -485,9 +485,9 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	u32 mode, state, start, odd, even, part, at, left;
 	s32 row_y, last, step, color_step, rest, row;
 
-	mode = flags & MOVIE_SIZE;
+	mode = flags & k_movie_size;
 	row = pitch;
-	if (mode == SIZE_HALF_ROWS)
+	if (mode == k_size_half_rows)
 	{
 		from_y = (u32)from_y >> 1;
 		height >>= 1;
@@ -524,7 +524,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 		}
 	}
 	TO = to + x * converter->pixel_size + row * y;
-	if (mode == SIZE_HIGH_GAPS || mode == SIZE_WIDE_GAPS)
+	if (mode == k_size_high_gaps || mode == k_size_wide_gaps)
 		pitch *= 2;
 	convert_prepare(width, height, flags, converter, &pitch, &rest);
 	TO_2 = TO + pitch;
@@ -536,7 +536,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	color_step = (plane_width >> 1) - (width >> 1);
 	if ((width & 1) && (from_x & 1))
 		color_step--;
-	if (flags & MOVIE_SWAP_RED_BLUE)
+	if (flags & k_movie_swap_red_blue)
 	{
 		FROM_U = planes + plane_width * plane_height;
 		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
@@ -548,7 +548,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	}
 	FROM_U += (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
 	FROM_V += (plane_width >> 1) * ((u32)from_y >> 1) + (from_x >> 1);
-	if (flags & MOVIE_SHOW_ALPHA)
+	if (flags & k_movie_show_alpha)
 	{
 		swapped = FROM;
 		FROM = ALPHA;
@@ -581,7 +581,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	if (odd > width)
 		odd = width;
 	state = *g_start_times;
-	if (state & START_CHOSEN)
+	if (state & k_start_chosen)
 	{
 		if (state > 2048 * 4)
 			*g_start_times = 16 << 3;
@@ -602,13 +602,13 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 				part = start;
 				goto chosen;
 			}
-			if (!(state & START_CHOSEN))
+			if (!(state & k_start_chosen))
 			{
-				*g_start_times = state | START_RUNNING;
+				*g_start_times = state | k_start_running;
 				start_time(&g_start_ticks);
 			}
 		}
-		part = state & START_ODD ? odd : start;
+		part = state & k_start_odd ? odd : start;
 chosen:
 		if (part != 0)
 		{
@@ -688,8 +688,8 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	old_plane_height = plane_height;
 	old_plane_width = plane_width;
 	old_pitch = pitch;
-	mode = flags & MOVIE_SIZE;
-	if (mode == SIZE_HALF_ROWS)
+	mode = flags & k_movie_size;
+	if (mode == k_size_half_rows)
 	{
 		from_y >>= 1;
 		height >>= 1;
@@ -703,13 +703,13 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 		mask_2 = 0;
 	g_place.surface = to;
 	TO = to + x * converter->pixel_size + old_pitch * y;
-	if (EITHER_WAY(mode == SIZE_HALF_ROWS || mode == SIZE_AS_IT_IS, mode == SIZE_HIGH_GAPS || mode == SIZE_WIDE_GAPS))
+	if (EITHER_WAY(mode == k_size_half_rows || mode == k_size_as_it_is, mode == k_size_high_gaps || mode == k_size_wide_gaps))
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);
 	pitch_16 = pitch;
 	convert_prepare(16, height, flags, converter, &pitch_16, &rest_16);
 	convert_prepare(32, height, flags, converter, &pitch, &rest_32);
-	if (mode == SIZE_WIDE || mode == SIZE_WIDE_GAPS || mode == SIZE_BOTH)
+	if (mode == k_size_wide || mode == k_size_wide_gaps || mode == k_size_both)
 		times = 2;
 	else
 		times = 1;
@@ -725,7 +725,7 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	row_step = plane_width * 15 - width + edge;
 	color_row_step = (plane_width >> 1) * 8 + ((width >> 1) & 7) - (width >> 1);
 	to_step = (edge - width) * (block >> 4) + pitch * 15;
-	if (flags & MOVIE_SWAP_RED_BLUE)
+	if (flags & k_movie_swap_red_blue)
 	{
 		FROM_U = (u8 *)planes + plane_width * plane_height;
 		FROM_V = FROM_U + (plane_width >> 1) * (plane_height >> 1);
@@ -737,7 +737,7 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	}
 	FROM_U += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
 	FROM_V += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
-	if (EITHER_WAY(from_y, flags & MOVIE_SHOW_ALPHA))
+	if (EITHER_WAY(from_y, flags & k_movie_show_alpha))
 	{
 		swapped = FROM;
 		FROM = ALPHA;
