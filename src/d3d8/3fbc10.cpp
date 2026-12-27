@@ -426,8 +426,9 @@ HRESULT __stdcall function_3fc930(const s_parameters *parameters, s_device *devi
 		}
 		if (separate)
 		{
-			size = function_3fde00(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
-			address = (dword)XMemAllocDefault(extra * size, 0xbe800000);
+			address = function_3fde00(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
+			size = address;
+			address = (dword)XMemAllocDefault(address * extra, 0xbe800000);
 			if (address == 0)
 				return 0x8007000e;
 			device->extra_memory = (void *)address;
@@ -545,13 +546,32 @@ __declspec(naked) float __stdcall function_3fcf70(float value)
 
 extern float data_475d40, data_475d44;     // 0.47, 1.47
 
-// one through the square root
+// one through the square root. The first step is hand-written: `mov eax, 0xbe800000; sub eax, [value]` and `mov; and; mov` on one stack slot
+// are not what this compiler makes of C at /O2 (it loads the value first and masks in memory), and the products are paired with an fxch
+// @asm 0x3fcf80
 float __stdcall function_3fcf80(float value)
 {
-	int half = (int)(0xbe800000 - *(dword *)&value) >> 1;
-	float guess = *(float *)&half;
-	guess = guess * (data_475d44 - data_475d40 * value * (guess * guess));
-	dword bits = *(dword *)&guess & 0x7fffffff;
-	guess = *(float *)&bits;
+	float guess;
+	__asm
+	{
+		mov eax, 0be800000h
+		sub eax, value
+		sar eax, 1
+		mov guess, eax
+		fld data_475d40
+		fmul value
+		fld guess
+		fld st(0)
+		fmul st(0), st(1)
+		fld data_475d44
+		fxch st(3)
+		fmulp st(1), st(0)
+		fsubp st(2), st(0)
+		fmulp st(1), st(0)
+		fstp guess
+		mov eax, guess
+		and eax, 7fffffffh
+		mov guess, eax
+	}
 	return guess * (3.0f - guess * guess * value) * 0.5f;
 }

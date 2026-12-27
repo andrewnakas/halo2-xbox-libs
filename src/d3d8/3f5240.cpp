@@ -394,8 +394,9 @@ void __stdcall function_3f5d20(dword stage, dword value)
 	dword mode = value & 0xffff0000;
 	if (mode != 0)
 	{
-		*push++ = 0x41964 + stage * 4;
-		*push++ = 0xff000000;
+		push[0] = 0x41964 + stage * 4;
+		push[1] = 0xff000000;
+		push += 2;
 		source = stage;
 		switch (mode)
 		{
@@ -417,7 +418,7 @@ void __stdcall function_3f5d20(dword stage, dword value)
 			__assume(0);
 		}
 	}
-	data_475cbd[stage] = *(volatile byte *)&source + 9;
+	data_475cbd[stage] = source + 9;
 	push[0] = 0xc03c0 + stage * 16;
 	push[1] = filter;
 	push[2] = filter;

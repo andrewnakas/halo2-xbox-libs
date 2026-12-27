@@ -63,12 +63,9 @@ dword __stdcall function_403360(dword place, dword flags, dword argument)
 		input = 1;
 		break;
 	case 4:
-	{
-		dword changed = data_404fe0.flags | 0x40;
 		input = 5;
-		data_404fe0.flags = changed;
+		*(volatile dword *)&data_404fe0.flags |= 0x40;
 		break;
-	}
 	case 5:
 		input = 13;
 		break;
@@ -85,5 +82,5 @@ dword __stdcall function_403360(dword place, dword flags, dword argument)
 	dword both = (place | flags | argument) >> 1 & 0x10;
 	both |= ((place ^ argument) & 0x10) << 1;
 	both |= place & 0x40;
-	return (both | input) << ((place >> 16 & 0xf) * 8);
+	return (both | input) << (place >> 13 & 0x78);
 }

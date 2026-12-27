@@ -657,9 +657,10 @@ __forceinline void touch(s_device *device, s_surface *surface)
 
 __forceinline push_dword *begin_push(s_device *device)
 {
-	if (device->put < device->limit)
-		return device->put;
-	return function_3faae0(data_408648 >> 1, data_408648);
+	push_dword *put = device->put;
+	if (put >= device->limit)
+		put = function_3faae0(data_408648 >> 1, data_408648);
+	return put;
 }
 
 // room for `count` dwords in one piece
