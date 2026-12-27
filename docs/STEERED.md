@@ -31,8 +31,8 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3d480f `xnet/3d35d5.cpp`: `((s_client_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice. IDIOMS: "the natural spelling is not known".
 - 3d6726 `xnet/3d5ebe.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: reason not recorded.
 - 3d915c `xnet/3d87e6.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: reason not recorded.
-- 409628 `xpp/4086c0_c.cpp`: `volatile s_host *shared = host`, used for two of the stores (`field_416` and one to a register). The registers are volatile already; the member of the host is plain memory. Why: reason not recorded (it can only fix the order of the stores).
-- 40ed27 `xpp/40ea9c.cpp`: `*(volatile byte *)&i ^ 1` on a local. Why: retail reads the byte once for the xor and once for the index.
+- 409628 `xpp/ohci_start.cpp`: `volatile s_host *shared = host`, used for two of the stores (`largest_packet` and one to a register). The registers are volatile already; the member of the host is plain memory. Why: reason not recorded (it can only fix the order of the stores).
+- 40ed27 `xpp/ohci_endpoints.cpp`: `*(volatile byte *)&i ^ 1` on a local. Why: retail reads the byte once for the xor and once for the index.
 - 3fc530 `d3d8/3fbc10.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
 - 3ff920 `d3d8/3ff920.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded.
 - 400a20 `d3d8/3ff920.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack.
@@ -133,8 +133,8 @@ The stand-ins are not in retail; they replace parts of the game or of a library 
 
 These may well be genuine; the evidence is only that the compiled code reads or writes the way volatile data does.
 
-- 4098c5 `xpp/4086c0.cpp`: `((volatile s_public_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
-- 410c10 `xpp/40fec2.cpp`: `volatile word status[8]` in the result of a transfer, read by the completion routine. The controller writes such words, but at that time it has finished. Why: retail reads the word a second time.
+- 4098c5 `xpp/input_devices.cpp`: `((volatile s_public_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
+- 410c10 `xpp/headset.cpp`: `volatile word status[8]` in the result of a transfer, read by the completion routine. The controller writes such words, but at that time it has finished. Why: retail reads the word a second time.
 - 387503 `wmadec/3873a0.cpp`: `dword *volatile completed`: the *pointer* is volatile; for a counter that another thread watches one would expect the thing pointed to.
 - `bink_lib.h`, `bink/3e8b40.c`: nearly every member of the file reader's state is volatile, also those that are set only when it is opened. It is shared with the reading thread or interrupt, so the habit is plausible, member by member it is not proven.
 - `xhv_lib.h` (`removed`, `change`, `packet_index`, `packet_count`, `talking`) and `other_lib.h` (counters of the locks): shared with other threads or deferred calls; taken as genuine.
@@ -150,7 +150,7 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.
 - 3c4ad8 `xonline/3c4ad8_b.cpp`: the file includes `3c2559.cpp` as a whole, because the bodies there must be visible. Meant to be moved into it.
-- 4093b3 `xpp/4086c0_c.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `40dd2a.cpp`). The two copies must stay equal.
+- 4093b3 `xpp/ohci_start.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `ohci_ports.cpp`). The two copies must stay equal.
 - 38b555 `wmadec/38b167.c`: needs a static copy of 3901a2, which also stands in `38f400.c`. The same rule.
 - 37c825 `dsound/37c4d2.cpp`: needs the body of 37bc89 in its file (comment there).
 - 3badc9 `xonline/3bab3a.cpp`: needs the bodies of both 3ba726 and 3ba75c in front of it, which are written in `3ba6a3.cpp` too. Which file held them in retail is not recorded.

@@ -142,5 +142,5 @@ def run(secs,seed,jobs=5,n=24,out=None,tr=False):
             pop.sort(key=lambda p:p[0]); del pop[150:]
     print('end',N,[p[2] for p in pop[:10]]); return pop
 if __name__=='__main__':
-    s=int(sys.argv[2]); r=run(float(sys.argv[1]),s,jobs=int(sys.argv[3]),out=f'/work/xlib/build/lane_F10/gp_{s}.c')
-    pickle.dump(r,open(f'/work/xlib/build/lane_F10/gp_{s}.pkl','wb'))
+    s=int(sys.argv[2]); r=run(float(sys.argv[1]),s,jobs=int(sys.argv[3]),out=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+f'/build/lane_F10/gp_{s}.c')
+    pickle.dump(r,open(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+f'/build/lane_F10/gp_{s}.pkl','wb'))

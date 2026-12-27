@@ -1,3 +1,4 @@
+import os
 import xb,gp,re,sys,random,time,pickle,copy,h
 from concurrent.futures import ThreadPoolExecutor
 def nz(t):
@@ -50,7 +51,7 @@ def text(b): return gp.HEAD+'\n'.join(gp.pr(b))+'\n}\n'
 def run(secs,seed,jobs=4,n=24):
     rnd=random.Random(seed); t0=time.time(); seen=set(); pop=[]; N=0; best=1e9; st=[base(0),base(2)]
     fit=lambda d,ab,b: d+0.3*ab+0.3*max(0,gp.size(b)-88)
-    out=f'/work/xlib/build/lane_F10/xg_{seed}'
+    out=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+f'/build/lane_F10/xg_{seed}'
     first=True
     with ThreadPoolExecutor(jobs) as ex:
         while time.time()-t0<secs and best>0.01:

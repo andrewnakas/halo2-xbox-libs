@@ -1,6 +1,6 @@
 """ev.py GEN.py SECONDS [JOBS]: like tools/lane/evolve.py for any function name; gen(R) gives the lines between the braces. env SEED INIT POP ONE=1 (one per compile)"""
 import sys,os,random,time,importlib.util
-R0='/work/xlib'
+R0=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0]=[R0+'/tools',R0+'/tools/qd']
 import search,re,xl
 _c=xl.canon

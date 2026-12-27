@@ -1,9 +1,28 @@
-// Input devices (state, feedback, attaching, polling, opening and closing) and memory units (attaching, mounting).
+// Input devices: attaching, polling, feedback, opening and closing.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// ---- input devices: state
+#pragma pack(push, 1)
+struct s_input_descriptor         // 0x10 bytes
+{
+	byte length;                  // 0x0
+	byte type;                    // 0x1
+	word version;                 // 0x2
+	byte id;                      // 0x4
+	byte subtype;                 // 0x5
+	byte in_size;                 // 0x6
+	byte out_size;                // 0x7
+	word alternate[4];
+};
+#pragma pack(pop)
+
+extern s_input_descriptor attach_descriptor_483ff4;
+extern s_request attach_request_484008;     // only one device is attached at a time
+extern byte attach_index_484038;
+extern KDPC attach_timer_dpc_484068;
+
+void __stdcall input_halt_cleared_40a353(s_request *request, void *context);
 
 // Copies the newest data of an input device.
 dword __stdcall get_input_state_409b6c(s_input *input, s_state *state)
@@ -35,268 +54,6 @@ dword __stdcall set_input_state_409bdf(s_input *input, s_feedback *feedback)
 	feedback->report[1] = input->type->out->size + 2;
 	return send_feedback_40a8f2(input, feedback);
 }
-
-// ---- memory units
-
-// Takes a unit from the free list.
-s_unit *__stdcall take_unit_409c12()
-{
-	s_unit *unit = unit_globals_480fd8.free;
-	if (unit != 0)
-	{
-		unit_globals_480fd8.free = unit->next;
-		unit->flags = 0;
-		unit->next = 0;
-	}
-	return unit;
-}
-
-// Clears a unit and puts it into the free list.
-void __stdcall free_unit_409c2d(s_unit *unit)
-{
-	memset(&unit->irp, 0, sizeof(s_unit) - 0x10);
-	unit->flags = 4;
-	unit->next = unit_globals_480fd8.free;
-	unit_globals_480fd8.free = unit;
-}
-
-// Driver attach: a memory unit was put in; looks for its two bulk endpoints.
-void __stdcall attach_unit_409c55(c_node *node)
-{
-	dword port = node->get_slot_40b29f();
-	dword which = 0;
-	if (port >= 16)
-	{
-		port -= 16;
-		which = 1;
-	}
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
-	s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint_40b229(2, 1, 0);
-	if (descriptor != 0)
-	{
-		slot->in_number = descriptor->address;
-		if (descriptor->packet_size != 0x40)
-		{
-			node->attach_done_40c8b2(USB_NOT_SUPPORTED);
-			return;
-		}
-		descriptor = (s_endpoint_descriptor *)node->find_endpoint_40b229(2, 0, 0);
-		if (descriptor != 0)
-		{
-			slot->out_number = descriptor->address;
-			if (descriptor->packet_size != 0x40)
-			{
-				node->attach_done_40c8b2(USB_NOT_SUPPORTED);
-				return;
-			}
-			node->set_extension_40b12e(slot);
-			slot->node = node;
-			slot->interface_number = node->interface_number_40b13b();
-			node->set_type_index_40b13f(0);
-			node->attach_done_40c8b2(0);
-			return;
-		}
-	}
-	node->attach_done_40c8b2(USB_NOT_SUPPORTED);
-}
-
-// The device object of the unit that is mounted at a port and slot.
-DEVICE_OBJECT *__stdcall unit_device_409ceb(dword port, dword which)
-{
-	return unit_globals_480fd8.slots[port * 2 + which].unit->device;
-}
-
-// Closes one endpoint after the other; each finished request calls it again.
-void __stdcall close_next_unit_endpoint_409d08(s_request *, void *context)
-{
-	s_unit *unit = (s_unit *)context;
-	s_unit_slot *slot = unit->slot;
-	if (unit->flags & 0x40000)
-	{
-		void *endpoint = unit->out_endpoint;
-		unit->out_endpoint = 0;
-		SET_CLOSE(&unit->close_request, endpoint, close_next_unit_endpoint_409d08, unit);
-		unit->flags &= ~0x40000;
-	}
-	else if (unit->flags & 0x20000)
-	{
-		void *endpoint = unit->in_endpoint;
-		unit->in_endpoint = 0;
-		SET_CLOSE(&unit->close_request, endpoint, close_next_unit_endpoint_409d08, unit);
-		unit->flags &= ~0x20000;
-	}
-	else if (unit->flags & 0x10000)
-	{
-		SET_CLOSE_CONTROL(&unit->close_request, close_next_unit_endpoint_409d08, unit);
-		unit->flags &= ~0x10000;
-	}
-	else
-	{
-		unit->flags &= ~0x80000;
-		unit->slot = 0;
-		if (unit->flags & 1)
-		{
-			slot->unit = 0;
-			KeSetEvent(&unit->closed, 0, 0);
-			unit->flags &= ~1;
-		}
-		if (unit->flags & 2)
-		{
-			slot->node->detach_done_40c4e6();
-			slot->node = 0;
-			unit->flags = unit->flags & ~2 | 4;
-		}
-		return;
-	}
-	slot->node->send_request_40b4df((s_request *)&unit->close_request);
-}
-
-// Begins to close the endpoints of a unit, once.
-void __fastcall begin_unit_close_409dda(s_unit *unit)
-{
-	if (!(unit->flags & 0x80000))
-	{
-		unit->flags |= 0x80000;
-		close_next_unit_endpoint_409d08(0, unit);
-	}
-}
-
-// Driver detach: a memory unit was taken out.
-void __stdcall detach_unit_409df4(c_node *node)
-{
-	s_unit_slot *slot = (s_unit_slot *)node->get_extension_40b12a();
-	s_unit *unit = slot->unit;
-	if (unit != 0 && !(unit->flags & 4))
-	{
-		unit->flags |= 2;
-		begin_unit_close_409dda(unit);
-	}
-	else
-	{
-		slot->node->detach_done_40c4e6();
-		slot->node = 0;
-	}
-}
-
-// Closes the endpoints of a unit, waits for that and frees it.
-void __stdcall unmount_unit_409e29(dword port, dword which)
-{
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_unit *unit = slot->unit;
-	if (unit->slot != 0)
-	{
-		unit->flags |= 1;
-		begin_unit_close_409dda(unit);
-		KfLowerIrql(irql);
-		KeWaitForSingleObject(&unit->closed, (KWAIT_REASON)0, 0, 0, 0);
-	}
-	else
-	{
-		slot->unit = 0;
-		KfLowerIrql(irql);
-	}
-	free_unit_409c2d(unit);
-}
-
-extern "C" void __stdcall unit_timed_out_40cfec(KDPC *, void *, void *, void *);
-
-// Opens the endpoints of the unit at a port and slot and gives the name of its device object.
-long __stdcall mount_unit_409e96(dword port, dword which, STRING *name)
-{
-	long result = 0;
-	s_unit_slot *slot = &unit_globals_480fd8.slots[port * 2 + which];
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_unit *unit = take_unit_409c12();
-	if (unit == 0)
-	{
-		result = STATUS_NO_MEMORY;
-		KfLowerIrql(irql);
-		return result;
-	}
-	if (slot->node == 0)
-	{
-		free_unit_409c2d(unit);
-		result = STATUS_DEVICE_NOT_CONNECTED;
-		KfLowerIrql(irql);
-		return result;
-	}
-	slot->unit = unit;
-	unit->slot = slot;
-	KeInitializeDpc(&unit->dpc, unit_timed_out_40cfec, unit);
-	KeInitializeTimerEx(&unit->timer, (TIMER_TYPE)0);
-	INIT_EVENT(&unit->closed, 0, 0);
-	SET_OPEN_CONTROL(&unit->request);
-	long status = slot->node->send_request_40b4df(&unit->request);
-	if (status >= 0)
-	{
-		unit->flags |= 0x10000;
-		SET_OPEN(&unit->request, slot->in_number, 2, 0, 0x40);
-		status = slot->node->send_request_40b4df(&unit->request);
-		if (status >= 0)
-		{
-			unit->flags |= 0x20000;
-			unit->in_endpoint = unit->request.endpoint;
-			SET_OPEN(&unit->request, slot->out_number, 2, 0, 0x40);
-			status = slot->node->send_request_40b4df(&unit->request);
-			if (status >= 0)
-			{
-				unit->flags |= 0x40000;
-				unit->out_endpoint = unit->request.endpoint;
-			}
-		}
-	}
-	if (status < 0)
-		result = nt_status_40b1b7(status);
-	KfLowerIrql(irql);
-	if ((result & 0xc0000000) == 0xc0000000)
-		unmount_unit_409e29(port, which);
-	else
-	{
-		name->Length = 12;
-		sprintf(name->Buffer, "\\Device\\MU_%x", unit->index);
-	}
-	return result;
-}
-
-extern DRIVER_OBJECT memory_unit_driver_4087e0;
-
-// Fills the table of the driver object; most requests are not supported.
-void __stdcall init_unit_driver_40a04a()
-{
-	PDRIVER_DISPATCH invalid = IoInvalidDeviceRequest;
-	memory_unit_driver_4087e0.MajorFunction[0] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[1] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[4] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[5] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[6] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[7] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[8] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[9] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[12] = invalid;
-	memory_unit_driver_4087e0.MajorFunction[13] = invalid;
-}
-
-// ---- input devices: attaching and polling
-
-#pragma pack(push, 1)
-struct s_input_descriptor         // 0x10 bytes
-{
-	byte length;                  // 0x0
-	byte type;                    // 0x1
-	word version;                 // 0x2
-	byte id;                      // 0x4
-	byte subtype;                 // 0x5
-	byte in_size;                 // 0x6
-	byte out_size;                // 0x7
-	word alternate[4];
-};
-#pragma pack(pop)
-
-extern s_input_descriptor attach_descriptor_483ff4;
-extern s_request attach_request_484008;     // only one device is attached at a time
-extern byte attach_index_484038;
-extern KDPC attach_timer_dpc_484068;
 
 // Gives the device that is being attached five seconds to answer.
 void __fastcall start_attach_timer_40a082()
@@ -392,8 +149,6 @@ void __stdcall close_next_input_endpoint_40a1e6(s_request *request, void *contex
 	}
 	node->send_request_40b4df(request);
 }
-
-void __stdcall input_halt_cleared_40a353(s_request *request, void *context);
 
 // A report has arrived: hands it to the type and asks for the next one. After an error the endpoint is cleared; the fourth
 // error in a row resets the device.

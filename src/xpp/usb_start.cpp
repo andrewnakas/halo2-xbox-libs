@@ -1,9 +1,50 @@
-// Start of the USB host stack: what the drivers need, the controllers, the tree of nodes.
+// Start of the USB stack: what the drivers need, the controllers, the memory for the nodes.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
 extern byte controller_count_484088;          // number of host controllers
+
+__forceinline void raise(byte *most, byte value)
+{
+	if (value > *most)
+		*most = value;
+}
+
+// keeps the four largest values of a field, sorted downwards, together with `count` new ones
+#define INSERT(field) \
+{ \
+	i = 0; \
+	left = count; \
+	while (left && i < 4) \
+	{ \
+		if (list[i].field > need->field) \
+			i++; \
+		else \
+		{ \
+			for (dword j = 4; j > i; j--) \
+				list[j].field = list[j - 1].field; \
+			list[i++].field = need->field; \
+			left--; \
+		} \
+	} \
+}
+
+__forceinline void *operator new[](unsigned int size, dword tag) { return allocate_at_start_40c1e9(size, tag); }
+
+extern "C" void __stdcall enumeration_timer_40cf98(KDPC *, void *, void *, void *);
+
+c_needs::c_needs(dword count, s_preallocation *in_types)
+{
+	type_count = count;
+	types = in_types;
+	node_count = 0;
+	most_interfaces = 0;
+	memset(normal, 0, sizeof(normal));
+	memset(more, 0, sizeof(more));
+	memset(other, 0, sizeof(other));
+	memset(&pool, 0, sizeof(pool));
+}
 
 // Starts everything: the drivers say what they need, then the memory, the nodes and the host controller are set up.
 void __stdcall start_usb_408c57(dword count, s_preallocation *types)
@@ -54,31 +95,6 @@ dword c_needs::preallocated_count_408d4d(void *type)
 long c_needs::no_preallocation_408d84()
 {
 	return types == 0;
-}
-
-__forceinline void raise(byte *most, byte value)
-{
-	if (value > *most)
-		*most = value;
-}
-
-// keeps the four largest values of a field, sorted downwards, together with `count` new ones
-#define INSERT(field) \
-{ \
-	i = 0; \
-	left = count; \
-	while (left && i < 4) \
-	{ \
-		if (list[i].field > need->field) \
-			i++; \
-		else \
-		{ \
-			for (dword j = 4; j > i; j--) \
-				list[j].field = list[j - 1].field; \
-			list[i++].field = need->field; \
-			left--; \
-		} \
-	} \
 }
 
 // Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept.
@@ -162,10 +178,6 @@ void c_needs::sum_needs_408f92()
 	pool.endpoints = endpoints + c;
 }
 
-__forceinline void *operator new[](unsigned int size, dword tag) { return allocate_at_start_40c1e9(size, tag); }
-
-extern "C" void __stdcall enumeration_timer_40cf98(KDPC *, void *, void *, void *);
-
 // Allocates the nodes and puts them all into the free list.
 void c_nodes::allocate_4090db(dword node_count, dword field)
 {
@@ -181,4 +193,3 @@ void c_nodes::allocate_4090db(dword node_count, dword field)
 	KeInitializeDpc(&dpc, enumeration_timer_40cf98, 0);
 	KeInitializeTimerEx(&timer, (TIMER_TYPE)0);
 }
-

@@ -4,7 +4,7 @@ You are a decompilation lane of a private research workbench: you write C, C++ (
 from retail machine code so that an old compiler (VC 7.1) reproduces the same bytes. Your prompt gives your lane name, your chunks
 (address ranges) and the library.
 
-1. `cd /work/xlib`. Read docs/GUIDE.md and docs/IDIOMS.md completely (IDIOMS is long, it saves
+1. `cd` into this repository. Read docs/GUIDE.md and docs/IDIOMS.md completely (IDIOMS is long, it saves
    you hours), then the model files and headers named in your prompt.
 2. One source file per chunk, named by its start address, in the library's folder; `_b`, `_c` files where a callee must not be seen.
    Get the listings with `./xl range A B`, one chunk at a time. Write the whole chunk, check, fix.

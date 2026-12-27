@@ -1,6 +1,6 @@
 """evo.py GEN.py SECONDS [JOBS]: hill climbing over the choices of gen(R), which returns the body of the function (lines between the braces); 16 bodies per compile"""
 import sys,os,random,time,importlib.util,re
-sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),'/work/xlib/tools','/work/xlib/tools/qd']
+sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools',os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools/qd']
 import search,exp
 from concurrent.futures import ProcessPoolExecutor,wait,FIRST_COMPLETED
 spec=importlib.util.spec_from_file_location('g',sys.argv[1]); g=importlib.util.module_from_spec(spec); spec.loader.exec_module(g)

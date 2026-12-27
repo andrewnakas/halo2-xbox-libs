@@ -1,6 +1,6 @@
 """vis.py SRC VA [k=2]: rows of VA when callees' bodies are taken out of the file (each alone, all, all but one, pairs) or __declspec(noinline) helpers of headers lose theirs"""
 import sys,re,os,itertools
-sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),'/work/xlib/tools','/work/xlib/tools/qd']
+sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools',os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools/qd']
 import exp,search,xl,cc
 from concurrent.futures import ThreadPoolExecutor
 src,va=sys.argv[1],int(sys.argv[2],16)

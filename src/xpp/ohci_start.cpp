@@ -1,7 +1,29 @@
-// Start of the host controller: its shared memory, its registers, the interrupt, the root hub.
+// Start of the host controller (OHCI): its shared memory, its registers, the interrupt, the root hub.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
+
+extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *, void *, void *);
+extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *, void *, void *);
+extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *);
+extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *);
+void __fastcall start_ports_4093b3(s_host *host);
+void __fastcall set_host_registers_409628(s_host *host);
+void __stdcall read_revision_409689(s_host *host);
+void __stdcall take_over_controller_409694(s_host *host);
+
+union s_control
+{
+	dword value;
+	struct
+	{
+		dword ratio : 2;
+		dword lists : 4;
+		dword state : 2;
+		dword interrupt_routing : 1;
+		dword rest : 23;
+	};
+};
 
 void __stdcall allocate_host_memory_40917e(s_pool_need *pool)
 {
@@ -21,15 +43,6 @@ void __stdcall find_controllers_40918a()
 		add_controller_408cd0(&resources, sizeof(s_host));
 	}
 }
-
-extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *, void *, void *);
-extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *, void *, void *);
-extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *);
-extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *);
-void __fastcall start_ports_4093b3(s_host *host);
-void __fastcall set_host_registers_409628(s_host *host);
-void __stdcall read_revision_409689(s_host *host);
-void __stdcall take_over_controller_409694(s_host *host);
 
 // Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
 long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resources)
@@ -82,18 +95,7 @@ long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resource
 	return 0;
 }
 
-// Driver start of the external hubs: 14 if the title may have more of them, else 6.
-void __stdcall start_hubs_409347(c_needs *)
-{
-	hub_count_484230 = more_hubs_4086f0 ? 14 : 6;
-	hubs_used_484232 = 0;
-	hubs_484234 = (s_hub *)allocate_at_start_40c1e9(hub_count_484230 * sizeof(s_hub), 'HBSU');
-	memset(hubs_484234, 0, hub_count_484230 * sizeof(s_hub));
-	KeInitializeTimerEx(&hub_timer_4841e0, (TIMER_TYPE)0);
-	new_hub_484228 = 0;
-}
-
-// Also in 40dd2a.cpp: its body has to be visible here (it does not keep the pointer to the changes).
+// Also in ohci_ports.cpp: its body has to be visible here (it does not keep the pointer to the changes).
 void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes)
 {
 	byte mask = 1;
@@ -238,6 +240,7 @@ void __fastcall set_host_registers_409628(s_host *host)
 	host->registers->bulk_head = 0;
 	host->registers->bulk_current = 0;
 	host->registers->done_head = 0;
+	// volatile only for the compiler: it keeps the order of these two stores (docs/STEERED.md)
 	volatile s_host *shared = host;
 	shared->largest_packet = 0x2772;
 	shared->registers->periodic_start = 0x2a29;
@@ -249,19 +252,6 @@ void __stdcall read_revision_409689(s_host *host)
 {
 	host->registers->revision;
 }
-
-union s_control
-{
-	dword value;
-	struct
-	{
-		dword ratio : 2;
-		dword lists : 4;
-		dword state : 2;
-		dword interrupt_routing : 1;
-		dword rest : 23;
-	};
-};
 
 // Makes the firmware give up the controller, or resumes a suspended one.
 void __stdcall take_over_controller_409694(s_host *host)
@@ -285,4 +275,3 @@ void __stdcall take_over_controller_409694(s_host *host)
 		KeDelayExecutionThread(0, 0, &delay);
 	}
 }
-

@@ -6,7 +6,7 @@
   ranks.py FILE VA --vary SPEC [N] [JOBS]   SPEC.py: SLOTS=[(old,[new,..]),..], IDS=lambda sorts: text; combinations with wrong rows and IDS
 Rule and use: docs/IDIOMS.md, "Order of two commutative operands". Uses localtools/h2m/c2trace (int3 probes in a copy of the back end)."""
 import os,re,struct,subprocess,sys,tempfile
-H='/work'; ROOT=H+'/xlib'; TMP=ROOT+'/build/ranks'; os.makedirs(TMP,exist_ok=True)
+H=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); ROOT=H+'/xlib'; TMP=ROOT+'/build/ranks'; os.makedirs(TMP,exist_ok=True)
 sys.path.insert(0,ROOT+'/tools'); import cc,coff,xl
 BINT=H+'/localtools/h2m/c2trace/bin'
 R=('eax','ecx','edx','ebx','esp','ebp','esi','edi','base')

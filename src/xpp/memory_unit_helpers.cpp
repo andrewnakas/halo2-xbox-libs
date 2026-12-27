@@ -1,28 +1,7 @@
-// USB host stack: walking the tree of nodes; small helpers of the memory units.
+// Memory units: small helpers. A file of its own: the callers do not see these functions.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
-
-c_node *c_node::get_parent_40b0d2()
-{
-	if (parent != 0x80)
-		return &usb_nodes_484090.nodes[parent];
-	return 0;
-}
-
-c_node *c_node::get_child_40b0e9()
-{
-	if (child != 0x80)
-		return &usb_nodes_484090.nodes[child];
-	return 0;
-}
-
-c_node *c_node::get_sibling_40b100()
-{
-	if (sibling != 0x80)
-		return &usb_nodes_484090.nodes[sibling];
-	return 0;
-}
 
 // The bytes of a dword in reverse order; SCSI sends the high byte first.
 dword __stdcall swap_dword_40b656(dword value)
@@ -66,4 +45,15 @@ byte __stdcall lowest_bit_40b76d(dword value)
 		if (value & mask)
 			break;
 	return count;
+}
+
+// Sends a command, or ends it at once if the unit is gone.
+void __fastcall run_unit_command_40d70e(s_unit *unit)
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (unit->flags & 6)
+		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
+	else
+		send_unit_command_40d465(unit);
+	KfLowerIrql(irql);
 }

@@ -1,52 +1,7 @@
-// The headset: detaching and closing. Start of the communicators. Memory units: the certificate file of a unit.
+// Memory units: reads from the first block of a unit's file system.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
-
-// Driver detach: the headset was taken out.
-void __stdcall detach_communicator_411295(c_node *node)
-{
-	c_communicator *communicator = (c_communicator *)node->get_extension_40b12a();
-	communicator->connected = 0;
-	communicator->removed = 1;
-	if (communicator->open)
-		communicator->begin_close_411173();
-	else if (!communicator->busy)
-	{
-		communicator->node = 0;
-		node->set_extension_40b12e(0);
-		node->detach_done_40c4e6();
-		communicator->removed = 0;
-	}
-}
-
-inline long decrement(long *number)
-{
-	__asm
-	{
-		mov eax, 0xffffffff
-		mov ecx, number
-		xadd [ecx], eax
-		dec eax
-	}
-}
-
-dword __stdcall c_communicator::release_4112dc()
-{
-	long left = decrement(&references);
-	if (left < 0)
-		return 0;
-	if (left == 0)
-		close_4111ce();
-	return left;
-}
-
-// @symbol _$E1 0x41130f
-// @symbol _$E3 0x41133f
-c_communicator microphones_4842b0[4];
-c_communicator earphones_484320[4];
-
-// ---- memory units: a signature that is kept on the unit
 
 extern RTL_CRITICAL_SECTION mount_lock_408920;
 extern dword mounted_units_480108;         // one bit per mounted unit

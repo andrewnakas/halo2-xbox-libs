@@ -1,0 +1,21 @@
+usb_start.cpp: 408c57 408cd0 408d4d 408d84 408d90 408f92 4090db | Start of the USB stack: what the drivers need, the controllers, the memory for the nodes.
+usb_nodes.cpp: 40aff0 40b040 40b054 40b09d 40b117-40b60b 40c1e9 40c263 40c295 | The tree of hubs, devices and interfaces, and the dispatch of their requests.
+usb_tree.cpp: 40b0d2 40b0e9 40b100 | Walking the tree of nodes. A file of its own: the callers do not see these functions.
+usb_enumeration.cpp: 40c359-40cf98 | Enumeration of new devices, one at a time: address, descriptors, interfaces, drivers.
+usb_hub.cpp: 409347 40dd2a-40e92b | The driver of external hubs: their ports are asked one after the other, new devices are handed to the enumeration.
+ohci_start.cpp: 40917e 40918a 4091cc 4093b3 409463 409628 409689 409694 | Start of the host controller (OHCI): its shared memory, its registers, the interrupt, the root hub.
+ohci_requests.cpp: 40d73c-40dc12 | Host controller: opening, closing and flushing of endpoints, cancelling of requests; the dispatcher of all requests.
+ohci_ports.cpp: 40ea0d 40ea9c 40eae9 40eb06 40eb31 | Host controller: the ports of the root hub.
+ohci_endpoints.cpp: 40ec0d 40ec4a 40ecb0 40ed27 40ef03 | Host controller: the lists of endpoints, and the bandwidth of those that are polled.
+ohci_interrupt.cpp: 40f07c 40f136-40f750 | Host controller: the interrupt, finished transfers, and what had to wait for the end of a frame.
+ohci_isochronous.cpp: 40f878-40fdd2 | Host controller: isochronous endpoints. A ring of descriptors followed by the endpoint, in one block.
+ohci_transfers.cpp: 40ff20-410422 | Host controller: transfers are cut into descriptors and queued.
+ohci_pool.cpp: 40ebf0 40ec9a 40f112 40f866 40fec2 40fee2 40ff01 | Host controller: the free lists, and small helpers. A file of its own: the callers do not see these functions.
+input_devices.cpp: 408a4c 409800-409994 | Input devices: start, the state of the ports, and the entries for the title.
+input_polling.cpp: 409b6c 409bdf 40a082-40ae42 | Input devices: attaching, polling, feedback, opening and closing.
+memory_unit.cpp: 408940 409c12-40a04a | Memory units: start, attaching, mounting.
+memory_unit_disk.cpp: 40b676 40b6d0 40b783 40b969-40c178 | Memory units: the disk requests of the kernel.
+memory_unit_command.cpp: 40cfec-40d50e | Memory units: one SCSI command, and the recovery after an error.
+memory_unit_helpers.cpp: 40b656 40b710 40b72c 40b753 40b76d 40d70e | Memory units: small helpers. A file of its own: the callers do not see these functions.
+memory_unit_header.cpp: 41136f | Memory units: reads from the first block of a unit's file system.
+headset.cpp: 4096f6 40975d 4104a8-4112dc | The headset: attaching, opening and closing, streams of voice.

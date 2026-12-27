@@ -1,51 +1,22 @@
-// Start of the memory units, input devices and communicators; reading the public state of a type of input device.
+// Input devices: start, the state of the ports, and the entries for the title.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
-
-extern s_need memory_unit_need_4087d0;
-extern DRIVER_OBJECT memory_unit_driver_4087e0;
-extern byte memory_unit_type_4087a8[];        // the public type of the memory units
-
-// Driver start of the memory units: makes one device object for each unit that may be mounted at the same time.
-void __stdcall start_memory_units_408940(c_needs *needs)
-{
-	STRING name;
-	DEVICE_OBJECT *device;
-	dword count;
-
-	memset(&unit_globals_480fd8, 0, sizeof(unit_globals_480fd8));
-	InitializeListHead(&unit_globals_480fd8.waiting);
-	unit_globals_480fd8.slots = (s_unit_slot *)allocate_at_start_40c1e9(8 * sizeof(s_unit_slot), '__UM');
-	memset(unit_globals_480fd8.slots, 0, 8 * sizeof(s_unit_slot));
-	if (needs->no_preallocation_408d84() || (count = needs->preallocated_count_408d4d(memory_unit_type_4087a8) + 1) > 8)
-		count = 8;
-	RtlInitAnsiString(&name, "\\Device\\MU_0");
-	for (dword i = 0; i < count; i++)
-	{
-		name.Buffer[11] = (char)(i > 9 ? i + 'A' : i + '0');
-		if (IoCreateDevice(&memory_unit_driver_4087e0, sizeof(s_unit), &name, 0x3a, 0, &device) < 0)
-			break;
-		s_unit *unit = (s_unit *)device->DeviceExtension;
-		memset(unit, 0, sizeof(*unit));
-		unit->device = device;
-		unit->index = i;
-		unit->flags = 4;
-		device->StackSize = 1;
-		device->Flags |= 4;
-		device->Flags &= ~0x10;
-		free_unit_409c2d(unit);
-	}
-	memory_unit_need_4087d0.count = (byte)count;
-	if (count > 1)
-		memory_unit_need_4087d0.bulk_descriptors <<= 1;
-	needs->add_need_408d90(&memory_unit_need_4087d0);
-}
 
 extern long input_started_408860;          // set once the input devices are initialised
 extern s_driver input_driver_408824;
 extern s_driver input_driver_b_40883c;
 extern s_need input_need_408854;
+
+#pragma pack(push, 1)
+struct s_capabilities             // 0x19 bytes
+{
+	byte subtype;                 // 0x0
+	word reserved;                // 0x1
+	byte in[0x10];                // 0x3
+	byte out[6];                  // 0x13
+};
+#pragma pack(pop)
 
 // Driver start of the input devices: counts how many may be open at once and takes the memory for them.
 void __stdcall start_input_devices_408a4c(c_needs *needs)
@@ -131,69 +102,6 @@ void __stdcall start_input_devices_408a4c(c_needs *needs)
 	KeInitializeTimerEx(&attach_timer_484040, (TIMER_TYPE)0);
 }
 
-// ---- communicators
-
-struct s_communicator             // 0x380 bytes
-{
-	s_communicator *next;
-	byte unknown_04[0x37c];
-};
-
-extern word earphones_left_408884;
-extern word microphones_left_408888;
-extern s_communicator *free_voice_streams_40888c;   // free ones
-extern dword headset_open_counts_4842ac;
-extern byte microphone_type_4088b0[], earphone_type_4088bc[], wide_microphone_type_4088c8[];   // public types
-extern s_need communicator_need_408910;
-extern long communicators_started_40891c;
-
-// Makes the list of free voice streams, one for each communicator that may be open.
-void __stdcall allocate_voice_streams_4096f6(dword inputs, dword outputs)
-{
-	s_communicator *communicator;
-	dword count = inputs + outputs;
-	if (count)
-		communicator = (s_communicator *)ExAllocatePoolWithTag(count * sizeof(s_communicator), 'kwah');
-	free_voice_streams_40888c = 0;
-	for (dword i = 0; i < count; i++)
-	{
-		communicator[i].next = free_voice_streams_40888c;
-		free_voice_streams_40888c = &communicator[i];
-	}
-	microphones_left_408888 = (word)inputs;
-	memset(&headset_open_counts_4842ac, 0, sizeof(headset_open_counts_4842ac));
-	earphones_left_408884 = (word)outputs;
-}
-
-// Driver start of the headsets: at most four microphones and four earphones.
-void __stdcall start_communicators_40975d(c_needs *needs)
-{
-	if (communicators_started_40891c)
-		return;
-	communicators_started_40891c = 1;
-	dword inputs, outputs;
-	if (needs->no_preallocation_408d84())
-		inputs = outputs = 4;
-	else
-	{
-		dword both = needs->preallocated_count_408d4d(wide_microphone_type_4088c8);
-		inputs = needs->preallocated_count_408d4d(microphone_type_4088b0);
-		outputs = needs->preallocated_count_408d4d(earphone_type_4088bc);
-		inputs += both;
-		if (inputs > 4)
-			inputs = 4;
-		if (outputs > 4)
-			outputs = 4;
-	}
-	communicator_need_408910.count = (byte)inputs;
-	needs->add_need_408d90(&communicator_need_408910);
-	communicator_need_408910.count = (byte)outputs;
-	needs->add_need_408d90(&communicator_need_408910);
-	allocate_voice_streams_4096f6(inputs, outputs);
-}
-
-// ---- input devices
-
 // The type of input device with this number, and its place among the types that are linked in.
 s_input_type *__fastcall find_input_type_409800(byte id, byte *index)
 {
@@ -265,6 +173,7 @@ long __stdcall get_device_changes_4098c5(s_public_type *type, dword *insertions,
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	*insertions = type->current & ~type->previous;
 	*removals = type->previous & ~type->current;
+	// volatile: a new change may come in from the interrupt side (docs/STEERED.md)
 	dword both = ((volatile s_public_type *)type)->changed & type->previous & type->current;
 	*removals |= both;
 	*insertions |= both;
@@ -299,16 +208,6 @@ void __stdcall close_input_device_409988(s_input *input)
 {
 	close_input_40a85e(input);
 }
-
-#pragma pack(push, 1)
-struct s_capabilities             // 0x19 bytes
-{
-	byte subtype;                 // 0x0
-	word reserved;                // 0x1
-	byte in[0x10];                // 0x3
-	byte out[6];                  // 0x13
-};
-#pragma pack(pop)
 
 // Asks the device which bits of its reports it uses, first of the output report, then of the input report.
 dword __stdcall get_input_capabilities_409994(s_input *input, s_capabilities *capabilities)

@@ -1,0 +1,491 @@
+// Host controller: the interrupt, finished transfers, and what had to wait for the end of a frame.
+// @flags /O1 /Oi /Ob1
+#include "xl.h"
+#include "xpp_lib.h"
+
+#define PHYSICAL(p) ((dword)(p) - host_memory_55f000.to_physical)
+#define VIRTUAL(type, address) ((type *)(host_memory_55f000.to_physical + (address)))
+#define ADDRESS(x) ((x) & ~0xf)   // the low four bits of a link are flags
+
+__forceinline s_interval *at(s_interval *intervals, byte index)
+{
+	return &intervals[index];
+}
+
+extern dword interrupt_count_48423c;         // number of interrupts
+
+// how many bytes of a descriptor were transferred
+__forceinline long transferred(s_transfer_descriptor *descriptor)
+{
+	if (descriptor->buffer != 0)
+	{
+		long from = descriptor->buffer & 0xfff;
+		long to = descriptor->end & 0xfff;
+		long count;
+		if (to >= from)
+			count = descriptor->length - to + from;
+		else
+			count = descriptor->length - to + from - 0x1000;
+		return count - 1;
+	}
+	return descriptor->length;
+}
+
+__forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
+{
+	MmLockUnlockPhysicalPage(descriptor->buffer, 1);
+	if ((descriptor->buffer ^ descriptor->end) & 0xfffff000)
+		MmLockUnlockPhysicalPage(descriptor->end, 1);
+}
+
+// Interrupt routine: keeps the count of frames and leaves the rest to host_interrupt_dpc.
+extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *context)
+{
+	s_host *host = (s_host *)context;
+	volatile s_registers *registers = host->registers;
+	interrupt_count_48423c++;
+	dword enabled = registers->interrupt_enable;
+	dword interrupts = registers->interrupt_status & enabled;
+	if (interrupts != 0 && enabled & 0x80000000)
+	{
+		registers->interrupt_disable = 0x80000000;
+		if (interrupts & 1)
+		{
+			registers->interrupt_status = 1;
+			interrupts &= ~1;
+		}
+		if (interrupts & 0x20)
+		{
+			host->frame_high += 0x10000 - ((host->shared->frame ^ host->frame_high) & 0x8000);
+			registers->interrupt_status = 0x20;
+			interrupts &= ~0x20;
+		}
+		if (interrupts != 0)
+		{
+			host->interrupts = interrupts;
+			KeInsertQueueDpc(&host->interrupt_dpc, 0, 0);
+		}
+		else
+			host->registers->interrupt_enable = 0x80000000;
+		return 1;
+	}
+	return 0;
+}
+
+// keeps the length of a frame in step with the clock of the sound chip
+void __fastcall follow_sound_clock_40f136(s_host *host)
+{
+	dword high = host->frame_high;
+	dword frame;
+	dword clock;
+	__asm cli
+	frame = host->shared->frame;
+	clock = *(volatile dword *)0xfe80200c;
+	__asm sti
+	frame = whole_frame(frame, high);
+	dword elapsed = frame - host->clock_frame;
+	if (elapsed < 20)
+		return;
+	long before = host->clock_offset;
+	long offset = frame * 48 - clock;
+	if (before == 0)
+	{
+		host->clock_drift = 0;
+		host->clock_offset = offset;
+		host->clock_frame = frame;
+		return;
+	}
+	long drift = offset - before;
+	if (drift < 0)
+		drift += 47;
+	drift /= 48;
+	long old_drift = host->clock_drift;
+	long change = drift - old_drift;
+	long adjust = 0;
+	if (change == 0)
+	{
+		if (drift != 0 && elapsed > 25000)
+		{
+			host->clock_frame = frame;
+			adjust = 1;
+		}
+	}
+	else
+	{
+		host->clock_drift = drift;
+		host->clock_frame = frame;
+		if (change > 3 || change < -3)
+		{
+			host->clock_drift = 0;
+			host->clock_offset = offset;
+			host->clock_frame = frame;
+		}
+		else if (drift != 0 && (change > 0 && old_drift >= 0 || change < 0 && old_drift <= 0))
+			adjust = 1;
+	}
+	if (adjust)
+	{
+		volatile s_registers *registers = host->registers;
+		s_frame_interval interval;
+		interval.value = registers->frame_interval;
+		if (drift > 0)
+		{
+			if (interval.interval < 12001)
+				interval.interval++;
+		}
+		else
+		{
+			if (interval.interval > 11985)
+				interval.interval--;
+		}
+		interval.toggle ^= 1;
+		registers->frame_interval = interval.value;
+	}
+}
+
+// The last descriptor of a request is through.
+void __fastcall request_done_40f249(s_host *host, s_endpoint *endpoint, s_request *request)
+{
+	endpoint->running--;
+	if (request->buffer != 0)
+		MmLockUnlockBufferPages(request->buffer, request->locked, 1);
+	if (request->flags & 1)
+	{
+		s_request *before = 0;
+		s_request *entry = host->cancelled;
+		while (entry != 0)
+		{
+			if (request == entry)
+				break;
+			before = entry;
+			entry = entry->queued;
+		}
+		if (entry != 0)
+		{
+			if (before == 0)
+				host->cancelled = entry->queued;
+			else
+				before->queued = entry->queued;
+			entry->queued = 0;
+			endpoint->pauses--;
+			if (endpoint->pauses == 0)
+			{
+				endpoint->flags &= ~0x20;
+				endpoint->control.skip = 0;
+			}
+		}
+	}
+	request->flags |= 8;
+	finish_request_40b040(request);
+}
+
+// A descriptor is free again: starts requests that had to wait for one.
+void __fastcall descriptor_done_40f2c5(s_host *host, s_endpoint *endpoint)
+{
+	switch (endpoint->type)
+	{
+	case ENDPOINT_INTERRUPT:
+		endpoint->used--;
+		start_interrupt_requests_41028a(host, endpoint);
+		break;
+	case ENDPOINT_BULK:
+		host_memory_55f000.bulk_left++;
+		start_bulk_requests_4102dd(host);
+		break;
+	case ENDPOINT_CONTROL:
+		host_memory_55f000.control_left++;
+		start_control_requests_41032a(host);
+		break;
+	}
+}
+
+// A descriptor ended with an error or a short packet: gives back the others of its request.
+void __fastcall transfer_failed_40f2f7(s_host *host, s_transfer_descriptor *descriptor)
+{
+	s_request *request = descriptor->request;
+	s_endpoint *endpoint = descriptor->endpoint;
+	byte failed = 1;
+	if (descriptor->control.condition == 9 && request->short_ok)
+	{
+		request->length += transferred(descriptor);
+		request->status = 0;
+		failed = 0;
+	}
+	else
+	{
+		if (descriptor->control.condition == 15)
+			request->status = USB_CANCELLED;
+		request->status = descriptor->control.condition | 0xc0000000;
+	}
+	dword next = ADDRESS(endpoint->head);
+	byte last;
+	do
+	{
+		last = descriptor->flags & 2;
+		free_descriptor_40ebf0(descriptor);
+		descriptor_done_40f2c5(host, endpoint);
+		descriptor = VIRTUAL(s_transfer_descriptor, next);
+		next = descriptor->next;
+	}
+	while (!(descriptor->kind == 2 && !failed) && !last);
+	endpoint->head = ADDRESS(descriptor->address) | endpoint->head & 0xf;
+	if (last)
+		request_done_40f249(host, endpoint, request);
+	if (endpoint->type == ENDPOINT_CONTROL || !failed)
+		endpoint->head &= ~1;
+}
+
+// The controller is through with a descriptor.
+void __fastcall transfer_done_40f3eb(s_host *host, s_transfer_descriptor *descriptor)
+{
+	s_endpoint *endpoint = descriptor->endpoint;
+	s_request *request = descriptor->request;
+	if (descriptor->kind == 1)
+	{
+		free_descriptor_40ebf0(VIRTUAL(s_transfer_descriptor, descriptor->end - 7));
+		host_memory_55f000.control_left++;
+	}
+	if (descriptor->control.condition != 0)
+	{
+		transfer_failed_40f2f7(host, descriptor);
+		return;
+	}
+	request->length += transferred(descriptor);
+	byte last = descriptor->flags & 2;
+	free_descriptor_40ebf0(descriptor);
+	descriptor_done_40f2c5(host, endpoint);
+	if (last)
+	{
+		request->status = 0;
+		request_done_40f249(host, endpoint, request);
+	}
+}
+
+// Takes the descriptors of cancelled requests out of their endpoints.
+byte __fastcall finish_cancelled_40f497(s_host *host, dword frame)
+{
+	s_request *left = 0;
+	while (host->cancelled != 0)
+	{
+		s_request *request = host->cancelled;
+		host->cancelled = request->queued;
+		s_endpoint *endpoint = (s_endpoint *)request->endpoint;
+		if (frame < endpoint->frame)
+		{
+			request->queued = left;
+			left = request;
+		}
+		else if (endpoint->flags & 0x40)
+		{
+			endpoint->frame = frame + 1;
+			endpoint->flags &= ~0x40;
+			request->queued = left;
+			left = request;
+		}
+		else
+		{
+			dword before = 0;
+			dword head = endpoint->head;
+			dword address = ADDRESS(head);
+			dword first = address;
+			s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
+			while (request != descriptor->request)
+			{
+				if (address == endpoint->tail)
+					break;
+				before = address;
+				address = descriptor->next;
+				descriptor = VIRTUAL(s_transfer_descriptor, address);
+			}
+			endpoint->head = ADDRESS(descriptor->next) | head & 0xf;
+			descriptor->control.condition = 15;
+			transfer_done_40f3eb(host, descriptor);
+			if (before != 0)
+			{
+				VIRTUAL(s_transfer_descriptor, before)->next = ADDRESS(endpoint->head);
+				endpoint->head = ADDRESS(first) | endpoint->head & 0xf;
+			}
+			endpoint->pauses--;
+			if (endpoint->pauses == 0)
+			{
+				endpoint->flags &= ~0x20;
+				endpoint->control.skip = 0;
+			}
+		}
+	}
+	host->cancelled = left;
+	return left != 0 ? 1 : 0;
+}
+
+// Cancels everything that the controller has of an endpoint.
+void __fastcall cancel_running_40f599(s_host *host, s_endpoint *endpoint)
+{
+	byte done = 0;
+	while (!done)
+	{
+		dword address = ADDRESS(endpoint->head);
+		if (address == 0)
+			break;
+		s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
+		if (address != endpoint->tail)
+		{
+			descriptor->control.condition = 15;
+			endpoint->head = ADDRESS(descriptor->next) | endpoint->head & 0xf;
+			transfer_done_40f3eb(host, descriptor);
+		}
+		else
+		{
+			endpoint->tail = 0;
+			endpoint->head &= 0xf;
+			free_descriptor_40ebf0(descriptor);
+			done = 1;
+		}
+	}
+}
+
+byte __fastcall finish_flushed_40f5ef(s_host *host, dword frame)
+{
+	s_request *left = 0;
+	while (host->flushed != 0)
+	{
+		s_request *request = host->flushed;
+		host->flushed = request->queued;
+		s_endpoint *endpoint = (s_endpoint *)request->endpoint;
+		if (frame < endpoint->frame)
+		{
+			request->close.link = left;
+			left = request;
+		}
+		else if (endpoint->flags & 0x40)
+		{
+			endpoint->frame = frame + 1;
+			endpoint->flags &= ~0x40;
+			request->close.link = left;
+			left = request;
+		}
+		else
+		{
+			cancel_running_40f599(host, endpoint);
+			endpoint->pauses--;
+			if (endpoint->pauses == 0)
+			{
+				endpoint->flags &= ~0x20;
+				endpoint->control.skip = 0;
+			}
+			request->status = 0;
+			finish_request_40b040(request);
+		}
+	}
+	host->flushed = left;
+	return left != 0 ? 1 : 0;
+}
+
+// Keeps the data toggle of closed endpoints and frees them.
+byte __fastcall finish_closed_40f676(s_host *host, dword frame)
+{
+	s_request *left = 0;
+	while (host->closed != 0)
+	{
+		s_request *request = host->closed;
+		host->closed = request->close.link;
+		s_endpoint *endpoint = (s_endpoint *)request->endpoint;
+		if (frame < endpoint->frame)
+		{
+			request->close.link = left;
+			left = request;
+		}
+		else if (endpoint->flags & 0x40)
+		{
+			endpoint->flags &= ~0x40;
+			request->close.link = left;
+			left = request;
+		}
+		else if (request->function == USB_CLOSE_ISOCHRONOUS)
+			free_isochronous_40fa69(host, request);
+		else
+		{
+			cancel_running_40f599(host, endpoint);
+			dword *toggle = request->close.toggle;
+			if (toggle != 0)
+			{
+				dword mask = 1 << endpoint->control.number;
+				if (endpoint->control.direction == 2)
+					mask <<= 16;
+				if (endpoint->head & 2)
+					*toggle |= mask;
+				else
+					*toggle &= ~mask;
+			}
+			endpoint->next = host_memory_55f000.endpoints;
+			host_memory_55f000.endpoints = endpoint;
+			request->status = 0;
+			finish_request_40b040(request);
+		}
+	}
+	host->closed = left;
+	return left != 0 ? 1 : 0;
+}
+
+// What follows an interrupt: finished transfers, requests that waited for the end of the frame, changes at the ports.
+extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *context, void *, void *)
+{
+	s_host *host = (s_host *)context;
+	volatile s_registers *registers = host->registers;
+	byte again = 0;
+	dword interrupts = host->interrupts;
+	host->interrupts = 0;
+	follow_sound_clock_40f136(host);
+	if (interrupts & 2)
+	{
+		s_transfer_descriptor *list = 0;
+		dword *done_head = &host->shared->done_head;
+		dword address = ADDRESS(*done_head);
+		*done_head = 0;
+		while (address != 0)
+		{
+			s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
+			address = descriptor->next;
+			descriptor->next = (dword)list;
+			list = descriptor;
+		}
+		while (list != 0)
+		{
+			s_transfer_descriptor *descriptor = list;
+			list = (s_transfer_descriptor *)list->next;
+			if (descriptor->control.isochronous)
+				isochronous_done_40fdd2(host, (s_isochronous_descriptor *)descriptor);
+			else
+				transfer_done_40f3eb(host, descriptor);
+		}
+		interrupts &= ~2;
+		registers->interrupt_status = 2;
+		host->registers->command_status = 6;
+	}
+	if (interrupts & 4)
+	{
+		interrupts &= ~4;
+		registers->interrupt_status = 4;
+		registers->interrupt_disable = 4;
+	}
+	dword frame = current_frame_40f112(host);
+	if (finish_cancelled_40f497(host, frame))
+		again = 1;
+	if (finish_flushed_40f5ef(host, frame))
+		again = 1;
+	if (finish_closed_40f676(host, frame))
+		again = 1;
+	if (again)
+	{
+		host->registers->interrupt_status = 4;
+		host->registers->interrupt_enable = 4;
+	}
+	if (interrupts & 0x40)
+	{
+		root_hub_changed_40eb31(host);
+		interrupts &= ~0x40;
+		registers->interrupt_status = 0x40;
+	}
+	if (interrupts != 0)
+		registers->interrupt_status = interrupts;
+	registers->interrupt_enable = 0x80000000;
+}

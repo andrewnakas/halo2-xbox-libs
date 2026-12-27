@@ -867,7 +867,12 @@ struct s_unit                     // 0x170 bytes: the extension of a memory unit
 		s_unit_slot *slot;        // 0x8
 		s_unit *next;
 	};
-	dword flags;                  // 0xc: high four bits = step of a write with partial blocks
+	dword flags;                  // 0xc: 1 being unmounted, 2 taken out, 4 free
+	                              // 0x100 timer runs, 0x200 and 0x400 first and second request under way, 0x800 an error waits for the other one
+	                              // 0x1000, 0x2000, 0x4000 step of the recovery after an error
+	                              // 0x10000, 0x20000, 0x40000 control, in and out endpoint open, 0x80000 being closed
+	                              // 0x2000000, 0x4000000 first and last block not whole, 0x8000000 inside one block
+	                              // the high four bits: step of a write with such blocks
 	IRP *irp;                     // 0x10
 	dword unknown_14;
 	dword head;                   // 0x18

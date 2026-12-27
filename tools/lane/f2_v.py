@@ -1,7 +1,7 @@
 """v.py FILE VA SPEC [N] [JOBS]: whole-file variants, one compile each. SLOTS=[(old,[new..])], or TEXTS list of full texts"""
 import sys,os,itertools,random,re
 from concurrent.futures import ThreadPoolExecutor
-R='/work/xlib'
+R=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0,R+'/tools')
 import xl
 TMP=R+'/build/lane_F2/t'; os.makedirs(TMP,exist_ok=True)

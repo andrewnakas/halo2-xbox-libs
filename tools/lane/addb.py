@@ -1,6 +1,6 @@
 # addb.py SRC VA OTHER:va,va [OTHER:va ..] : rows when the bodies of these callees (from other sources) stand in front, in all subsets
 import sys,re,os,itertools,shutil
-sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),'/work/xlib/tools','/work/xlib/tools/qd']
+sys.path[:0]=[os.path.dirname(os.path.abspath(__file__)),os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools',os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))+'/tools/qd']
 import iso,exp,search,xl
 src,va=sys.argv[1],int(sys.argv[2],16)
 base=open(src).read() if '--raw' in sys.argv else iso.iso(open(src).read(),'%06x'%va)

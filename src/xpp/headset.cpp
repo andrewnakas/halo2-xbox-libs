@@ -1,323 +1,136 @@
-// The host controller's driver: transfers are cut into descriptors and queued. The headset: attaching, opening, streams of voice.
+// The headset: attaching, opening and closing, streams of voice.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define VIRTUAL(type, address) ((type *)(host_memory_55f000.to_physical + (address)))
-#define ADDRESS(x) ((x) & ~0xf)
-
-// How many descriptors a request needs: one a packet, three more for a control request.
-dword __fastcall count_descriptors_40ff20(s_request *request, s_endpoint *endpoint)
-{
-	dword count = 0;
-	word packet_size = (word)endpoint->control.packet_size;
-	if (request->length != 0)
-	{
-		count = request->length / packet_size;
-		if (request->length % packet_size)
-			count++;
-	}
-	if (endpoint->type == ENDPOINT_CONTROL)
-		count += 3;
-	return count;
-}
-
-// the piece of the buffer up to the end of its page; returns the physical address
-dword __fastcall next_page_piece_40ff52(byte **buffer, dword *left, dword *count)
-{
-	dword address = MmGetPhysicalAddress(*buffer);
-	*count = 0x1000 - ((dword)*buffer & 0xfff);
-	if (*count > *left)
-		*count = *left;
-	*left -= *count;
-	*buffer += *count;
-	return address;
-}
-
-// Cuts a request into descriptors and hands them to the controller. A packet that crosses a page gets one descriptor with both
-// addresses.
-void __fastcall start_request_40ff8c(s_host *host, s_endpoint *endpoint, s_request *request)
-{
-	dword packet_size = endpoint->control.packet_size;
-	dword left = request->length;
-	dword count = 0;
-	byte toggle = 0;
-	byte index = (byte)host->index;
-	dword rest_address = 0;
-	dword rest = 0;
-	s_transfer_descriptor *last = 0;
-	s_transfer_descriptor *descriptor;
-	endpoint->pending--;
-	endpoint->running++;
-	request->flags = request->flags & ~2 | 4;
-	if (endpoint->tail != 0)
-		descriptor = VIRTUAL(s_transfer_descriptor, endpoint->tail);
-	else
-	{
-		descriptor = take_descriptor_40fec2(index);
-		endpoint->head = ADDRESS(descriptor->address) | endpoint->head & 0xf;
-	}
-	s_transfer_descriptor *first = descriptor;
-	if (endpoint->type == ENDPOINT_CONTROL)
-	{
-		s_transfer_descriptor *setup = take_descriptor_40fec2(0xfe - index);
-		((dword *)setup)[0] = ((dword *)&request->setup)[0];
-		((dword *)setup)[1] = ((dword *)&request->setup)[1];
-		descriptor = take_descriptor_40fec2(index);
-		toggle = 2;
-		first->control.condition = 14;
-		first->control.toggle = 2;
-		first->control.delay = 7;
-		first->control.errors = 0;
-		first->control.direction = 0;
-		first->control.rounding = 0;
-		first->buffer = setup->address;
-		first->next = descriptor->address;
-		first->end = setup->address + 7;
-		first->endpoint = endpoint;
-		first->flags = 0;
-		first->kind = 1;
-		first->length = 0;
-		first->request = request;
-	}
-	{
-		byte *buffer;
-		if (left != 0)
-		{
-			MmLockUnlockBufferPages(request->buffer, left, 0);
-			buffer = (byte *)request->buffer;
-		}
-		else
-			request->direction = 1;
-		if (left != 0)
-		{
-			do
-			{
-				dword address = next_page_piece_40ff52(&buffer, &left, &count);
-				while (count + rest >= packet_size || count != 0 && left == 0)
-				{
-					if (rest != 0)
-					{
-						dword take = packet_size - rest;
-						descriptor->buffer = rest_address;
-						if (count < take)
-							take = count;
-						descriptor->length = (byte)(rest + take);
-						address += take;
-						count -= take;
-						rest = 0;
-					}
-					else
-					{
-						descriptor->buffer = address;
-						if (count < packet_size)
-						{
-							descriptor->length = (byte)count;
-							address += count;
-							count = 0;
-						}
-						else
-						{
-							descriptor->length = (byte)packet_size;
-							address += packet_size;
-							count -= packet_size;
-						}
-					}
-					descriptor->end = address - 1;
-					descriptor->control.condition = 14;
-					descriptor->control.rounding = 0;
-					toggle ^= 1;
-					descriptor->control.toggle = toggle;
-					descriptor->endpoint = endpoint;
-					descriptor->flags = 0;
-					descriptor->kind = 0;
-					descriptor->control.delay = 7;
-					descriptor->control.direction = request->direction;
-					descriptor->control.errors = 0;
-					descriptor->request = request;
-					last = descriptor;
-					descriptor = take_descriptor_40fec2(index);
-					last->next = descriptor->address;
-				}
-				rest_address = address;
-				rest = count;
-			}
-			while (left != 0);
-			if (last != 0 && request->short_ok)
-				last->control.rounding = 1;
-		}
-	}
-	if (endpoint->type == ENDPOINT_CONTROL)
-	{
-		descriptor->control.rounding = 0;
-		descriptor->control.direction = request->direction == 2 ? 1 : 2;
-		descriptor->control.delay = request->immediate;
-		descriptor->control.toggle = 3;
-		descriptor->control.errors = 0;
-		descriptor->control.condition = 14;
-		descriptor->buffer = 0;
-		descriptor->end = 0;
-		descriptor->endpoint = endpoint;
-		descriptor->flags = 2;
-		descriptor->kind = 2;
-		descriptor->request = request;
-		descriptor->length = 0;
-		last = descriptor;
-		descriptor = take_descriptor_40fec2(index);
-		last->next = descriptor->address;
-	}
-	else
-	{
-		last->control.delay = request->immediate;
-		last->flags = 2;
-	}
-	descriptor->kind = 3;
-	request->locked = (word)request->length;
-	request->length = 0;
-	endpoint->tail = descriptor->address;
-	if (endpoint->pauses == 0)
-		endpoint->control.skip = 0;
-	if (endpoint->type == ENDPOINT_CONTROL)
-		host->registers->command_status = 2;
-	else if (endpoint->type == ENDPOINT_BULK)
-		host->registers->command_status = 4;
-}
-
-// until a request is handed to the controller, `locked` holds the number of descriptors it needs
-
-// Starts queued requests of an interrupt endpoint, up to three descriptors at a time.
-void __fastcall start_interrupt_requests_41028a(s_host *host, s_endpoint *endpoint)
-{
-	while (endpoint->queue != 0)
-	{
-		s_request *request = endpoint->queue;
-		if (endpoint->used + request->locked > 3)
-			break;
-		endpoint->queue = request->queued;
-		if (endpoint->queue == 0)
-			endpoint->queue_end = 0;
-		endpoint->used += request->locked;
-		start_request_40ff8c(host, endpoint, request);
-	}
-}
-
-// Starts queued bulk requests while there are descriptors.
-void __fastcall start_bulk_requests_4102dd(s_host *host)
-{
-	while (host->bulk_queue != 0)
-	{
-		s_request *request = host->bulk_queue;
-		if (!take_bulk_descriptors_40ff01(request->locked))
-			break;
-		host->bulk_queue = request->queued;
-		if (host->bulk_queue == 0)
-			host->bulk_queue_end = 0;
-		start_request_40ff8c(host, (s_endpoint *)request->endpoint, request);
-	}
-}
-
-// Starts queued control requests while there are descriptors.
-void __fastcall start_control_requests_41032a(s_host *host)
-{
-	while (host->control_queue != 0)
-	{
-		s_request *request = host->control_queue;
-		if (!take_control_descriptors_40fee2(request->locked))
-			break;
-		host->control_queue = request->queued;
-		if (host->control_queue == 0)
-			host->control_queue_end = 0;
-		start_request_40ff8c(host, (s_endpoint *)request->endpoint, request);
-	}
-}
-
-long __fastcall queue_interrupt_request_410377(s_host *host, s_endpoint *endpoint, s_request *request)
-{
-	if (request->locked > 3)
-		return USB_TOO_LONG;
-	if (endpoint->queue_end != 0)
-		endpoint->queue_end->queued = request;
-	else
-		endpoint->queue = request;
-	endpoint->queue_end = request;
-	start_interrupt_requests_41028a(host, endpoint);
-	return USB_PENDING;
-}
-
-long __fastcall queue_bulk_request_4103aa(s_host *host, s_request *request)
-{
-	if (request->locked > host_memory_55f000.bulk_limit)
-		return USB_TOO_LONG;
-	if (host->bulk_queue != 0)
-		host->bulk_queue_end->queued = request;
-	else
-		host->bulk_queue = request;
-	host->bulk_queue_end = request;
-	start_bulk_requests_4102dd(host);
-	return USB_PENDING;
-}
-
-long __fastcall queue_control_request_4103e6(s_host *host, s_request *request)
-{
-	if (request->locked > host_memory_55f000.control_limit)
-		return USB_TOO_LONG;
-	if (host->control_queue != 0)
-		host->control_queue_end->queued = request;
-	else
-		host->control_queue = request;
-	host->control_queue_end = request;
-	start_control_requests_41032a(host);
-	return USB_PENDING;
-}
-
-// Queues a control, bulk or interrupt transfer.
-long __fastcall transfer_410422(s_host *host, s_request *request)
-{
-	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
-	request->locked = (word)count_descriptors_40ff20(request, endpoint);
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	endpoint->pending++;
-	request->queued = 0;
-	request->flags = 2;
-	long result;
-	switch (endpoint->type)
-	{
-	case ENDPOINT_CONTROL:
-		result = queue_control_request_4103e6(host, request);
-		break;
-	case ENDPOINT_BULK:
-		result = queue_bulk_request_4103aa(host, request);
-		break;
-	case ENDPOINT_INTERRUPT:
-		result = queue_interrupt_request_410377(host, endpoint, request);
-		break;
-	default:
-		result = USB_FAILED;
-		break;
-	}
-	if (result < 0)
-	{
-		request->flags = 0;
-		endpoint->pending--;
-	}
-	KfLowerIrql(irql);
-	return result;
-}
-
-// ---- communicators
-
-extern word earphones_left_408884;          // how many outputs may still be opened
-extern word microphones_left_408888;          // inputs
-extern s_voice_stream *free_voice_streams_40888c;       // free ones
-extern byte headset_rates_4842a8[4];       // the rate of each headset
-extern byte headset_open_counts_4842ac[4];       // how many directions of it are open
-extern byte microphone_type_4088b0[], earphone_type_4088bc[], wide_microphone_type_4088c8[];   // public types: input, output, wide input
+extern word earphones_left_408884;            // how many may still be opened
+extern word microphones_left_408888;
+extern s_voice_stream *free_voice_streams_40888c;
+extern byte headset_rates_4842a8[4];          // the rate of each headset
+extern byte headset_open_counts_4842ac[4];    // how many directions of it are open
+extern byte microphone_type_4088b0[], earphone_type_4088bc[], wide_microphone_type_4088c8[];   // public types
+extern s_need communicator_need_408910;
+extern long communicators_started_40891c;
 struct s_voice_rate { word hertz; signed char frame_size; signed char period; };
 extern const s_voice_rate voice_rates_408890[8];
 
 typedef void (__stdcall *packet_function)(void *context, void *packet_context, dword status);
 void __stdcall function_37f38a(const s_media_packet *packet);
 void __stdcall function_37f3a8(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
+
+inline long increment(long *number)
+{
+	__asm
+	{
+		mov eax, 1
+		mov ecx, number
+		xadd [ecx], eax
+		inc eax
+	}
+}
+
+struct s_short_request            // 0x1c bytes: for the isochronous endpoints
+{
+	byte size;                    // 0x0
+	byte function;                // 0x1
+	word unknown_02;
+	long status;                  // 0x4
+	request_callback done;        // 0x8
+	void *context;                // 0xc
+	void *endpoint;               // 0x10
+	union
+	{
+		struct { byte address; byte number; word packet_size; word repeat; } open;    // 0x14
+		struct { dword frame; dword at_once; } start;
+		struct { byte delay; s_isochronous_buffer *buffer; } attach;
+	};
+};
+
+#define SET_SHORT(r, function_) \
+	((r)->size = 0x1c, (r)->function = (function_), (r)->done = 0, (r)->context = 0)
+
+__forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
+{
+	if (communicator->stream->idle & 1)
+	{
+		communicator->stream->idle &= ~1;
+		return &communicator->stream->transfers[0];
+	}
+	if (communicator->stream->idle & 2)
+	{
+		communicator->stream->idle &= ~2;
+		return &communicator->stream->transfers[1];
+	}
+	return 0;
+}
+
+void __stdcall voice_transfer_done_410c10(void *result, void *context);
+
+// volatile only for the compiler (docs/STEERED.md)
+struct s_isochronous_result { dword condition; dword count; volatile word status[8]; };
+
+struct s_wave_format { word format; word channels; dword samples_per_second; };
+
+inline long decrement(long *number)
+{
+	__asm
+	{
+		mov eax, 0xffffffff
+		mov ecx, number
+		xadd [ecx], eax
+		dec eax
+	}
+}
+
+// @symbol _$E1 0x41130f
+// @symbol _$E3 0x41133f
+c_communicator microphones_4842b0[4];
+c_communicator earphones_484320[4];
+
+// Makes the list of free voice streams, one for each communicator that may be open.
+void __stdcall allocate_voice_streams_4096f6(dword inputs, dword outputs)
+{
+	s_voice_stream *communicator;
+	dword count = inputs + outputs;
+	if (count)
+		communicator = (s_voice_stream *)ExAllocatePoolWithTag(count * sizeof(s_voice_stream), 'kwah');
+	free_voice_streams_40888c = 0;
+	for (dword i = 0; i < count; i++)
+	{
+		communicator[i].next = free_voice_streams_40888c;
+		free_voice_streams_40888c = &communicator[i];
+	}
+	microphones_left_408888 = (word)inputs;
+	memset(&headset_open_counts_4842ac, 0, sizeof(headset_open_counts_4842ac));
+	earphones_left_408884 = (word)outputs;
+}
+
+// Driver start of the headsets: at most four microphones and four earphones.
+void __stdcall start_communicators_40975d(c_needs *needs)
+{
+	if (communicators_started_40891c)
+		return;
+	communicators_started_40891c = 1;
+	dword inputs, outputs;
+	if (needs->no_preallocation_408d84())
+		inputs = outputs = 4;
+	else
+	{
+		dword both = needs->preallocated_count_408d4d(wide_microphone_type_4088c8);
+		inputs = needs->preallocated_count_408d4d(microphone_type_4088b0);
+		outputs = needs->preallocated_count_408d4d(earphone_type_4088bc);
+		inputs += both;
+		if (inputs > 4)
+			inputs = 4;
+		if (outputs > 4)
+			outputs = 4;
+	}
+	communicator_need_408910.count = (byte)inputs;
+	needs->add_need_408d90(&communicator_need_408910);
+	communicator_need_408910.count = (byte)outputs;
+	needs->add_need_408d90(&communicator_need_408910);
+	allocate_voice_streams_4096f6(inputs, outputs);
+}
 
 // Driver attach: an interface of a headset, either the microphone or the earphone.
 void __stdcall attach_communicator_4104a8(c_node *node)
@@ -365,17 +178,6 @@ void __stdcall attach_communicator_4104a8(c_node *node)
 	}
 	else
 		node->attach_done_40c8b2(USB_NOT_SUPPORTED);
-}
-
-inline long increment(long *number)
-{
-	__asm
-	{
-		mov eax, 1
-		mov ecx, number
-		xadd [ecx], eax
-		inc eax
-	}
 }
 
 dword __stdcall c_communicator::add_reference_41058f()
@@ -509,26 +311,6 @@ s_packet_entry *s_packet_list::take_first_410876()
 	return 0;
 }
 
-struct s_short_request            // 0x1c bytes: for the isochronous endpoints
-{
-	byte size;                    // 0x0
-	byte function;                // 0x1
-	word unknown_02;
-	long status;                  // 0x4
-	request_callback done;        // 0x8
-	void *context;                // 0xc
-	void *endpoint;               // 0x10
-	union
-	{
-		struct { byte address; byte number; word packet_size; word repeat; } open;    // 0x14
-		struct { dword frame; dword at_once; } start;
-		struct { byte delay; s_isochronous_buffer *buffer; } attach;
-	};
-};
-
-#define SET_SHORT(r, function_) \
-	((r)->size = 0x1c, (r)->function = (function_), (r)->done = 0, (r)->context = 0)
-
 // Takes a voice stream, opens the isochronous endpoint and starts it.
 long c_communicator::open_stream_41088c(dword count, dword rate)
 {
@@ -572,23 +354,6 @@ long c_communicator::open_stream_41088c(dword count, dword rate)
 	stream = opened;
 	return 0;
 }
-
-__forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
-{
-	if (communicator->stream->idle & 1)
-	{
-		communicator->stream->idle &= ~1;
-		return &communicator->stream->transfers[0];
-	}
-	if (communicator->stream->idle & 2)
-	{
-		communicator->stream->idle &= ~2;
-		return &communicator->stream->transfers[1];
-	}
-	return 0;
-}
-
-void __stdcall voice_transfer_done_410c10(void *result, void *context);
 
 // Hands the waiting packets to the controller, up to 8 ms in each transfer. A frame that crosses two packets goes through the
 // block.
@@ -691,8 +456,6 @@ void c_communicator::fill_transfers_4109de()
 	}
 	KfLowerIrql(irql);
 }
-
-struct s_isochronous_result { dword condition; dword count; volatile word status[8]; };
 
 // A transfer is through. A frame of the microphone that came short is filled up with its last sample, a lost one with silence.
 void __stdcall voice_transfer_done_410c10(void *result_, void *context)
@@ -809,8 +572,6 @@ done:
 	KfLowerIrql(irql);
 	return result;
 }
-
-struct s_wave_format { word format; word channels; dword samples_per_second; };
 
 // Opens a headset direction with one of the eight sample rates. Both directions of a headset must have the same one.
 long __stdcall create_communicator_410f0c(void *type, dword port, dword count, const s_wave_format *format, c_communicator **out)
@@ -1005,4 +766,31 @@ void c_communicator::close_4111ce()
 	stream->next = free_voice_streams_40888c;
 	free_voice_streams_40888c = stream;
 	stream = 0;
+}
+
+// Driver detach: the headset was taken out.
+void __stdcall detach_communicator_411295(c_node *node)
+{
+	c_communicator *communicator = (c_communicator *)node->get_extension_40b12a();
+	communicator->connected = 0;
+	communicator->removed = 1;
+	if (communicator->open)
+		communicator->begin_close_411173();
+	else if (!communicator->busy)
+	{
+		communicator->node = 0;
+		node->set_extension_40b12e(0);
+		node->detach_done_40c4e6();
+		communicator->removed = 0;
+	}
+}
+
+dword __stdcall c_communicator::release_4112dc()
+{
+	long left = decrement(&references);
+	if (left < 0)
+		return 0;
+	if (left == 0)
+		close_4111ce();
+	return left;
 }

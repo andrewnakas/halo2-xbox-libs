@@ -4,7 +4,7 @@ Goal: C/C++ source for the library code of a retail executable (the Xbox SDK lib
 written from the retail machine code alone, that VC 7.1 compiles to exactly the retail bytes. The referee compares every
 byte and every relocation target; nothing else counts.
 
-Work in `/work/xlib` (`cd` there first). `./xl` is the only tool you need:
+Work in the top folder of this repository. `./xl` is the only tool you need:
 
 | command | what |
 |---|---|
@@ -91,7 +91,20 @@ library, or of a part of it, correct this paragraph.
 
 XPP (4086c0..4117c0: USB host stack, host controller, input devices, memory units): `/O1 /Oi /Ob1`, C++, structures in `xpp_lib.h`. Only what is marked inline is inlined; the
 nodes of the device tree are a class with `__thiscall` members, almost everything else is `__stdcall`, small helpers `__fastcall`. Most small functions
-were in other source files than their callers (see the note on ecx/edx in IDIOMS), so a chunk here usually needs a `_b.cpp`.
+were in other source files than their callers (see the note on ecx/edx in IDIOMS); these stand in `usb_tree.cpp`, `ohci_pool.cpp` and `memory_unit_helpers.cpp`.
 
 ## What the compiler does (VC 7.1, /O1)
 Everything here was measured. Add new facts (one line each, with an example address) to `docs/IDIOMS.md`; read it first.
+
+## Names, comments, files by subject
+After the match a library is made readable; `src/xpp` is the example.
+1. Read the whole library. Write `docs/words/<library>.txt`: a name and a sentence for each function, names for globals and record fields.
+   `../.venv/bin/python tools/words.py apply docs/words/<library>.txt` puts them in everywhere; `words.py stat` counts what is left. The address
+   stays at the end of a name. A field is found by its record (the compiler says where it is used), so equal field names of other records are safe.
+2. A name says what the code does. What the code does not show stays `field_1c`, or gets a neutral name with a remark. No names from the
+   development kit, its symbols or leaked source; public Win32, NT, USB, OHCI and SCSI names are fine.
+3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header.
+4. `docs/files/<library>.txt` says which functions go into which file; `tools/resort.py` writes the new files to a folder of their own. Check them
+   there: a function may need another one in its file, or must not see it. Say so in the file.
+5. A place that is worded only for the compiler gets a remark in the source, and its line in `docs/STEERED.md`.
+6. `./xl lib src/<library>` after each step, `./xl all` at the end: nothing may be lost.

@@ -17,6 +17,21 @@ extern c_node *hub_port_device_4841d8;       // the device behind that port
 extern KDPC hub_timer_dpc_484208;
 extern dword hub_timer_purpose_484224;         // what the timer waits for: 0 a descriptor, 1 a reset, 2 the end of a port, 3 a new hub
 
+void __stdcall hub_device_connected_40e65e(s_request *request, void *context);
+
+void __stdcall hub_changes_read_40e364(s_request *request, void *context);
+
+// Driver start of the external hubs: 14 if the title may have more of them, else 6.
+void __stdcall start_hubs_409347(c_needs *)
+{
+	hub_count_484230 = more_hubs_4086f0 ? 14 : 6;
+	hubs_used_484232 = 0;
+	hubs_484234 = (s_hub *)allocate_at_start_40c1e9(hub_count_484230 * sizeof(s_hub), 'HBSU');
+	memset(hubs_484234, 0, hub_count_484230 * sizeof(s_hub));
+	KeInitializeTimerEx(&hub_timer_4841e0, (TIMER_TYPE)0);
+	new_hub_484228 = 0;
+}
+
 // The hub has taken the order to reset a port; the end of the reset comes as a change of the port.
 void __stdcall hub_reset_sent_40dd2a(s_request *request, void *context)
 {
@@ -32,8 +47,6 @@ void __stdcall hub_port_disabled_40dd56(s_request *request, void *context)
 	KeCancelTimer(&hub_timer_4841e0);
 	((c_node *)context)->port_disabled_40c7ad(request->status, hub_port_device_4841d8);
 }
-
-void __stdcall hub_device_connected_40e65e(s_request *request, void *context);
 
 // A device was connected: clears the change bit of the port, then hub_device_connected goes on.
 void __stdcall clear_connect_change_40dd7a(c_node *node)
@@ -235,8 +248,6 @@ void __stdcall close_hub_40e19b(c_node *node)
 	SET_CLOSE(&hub->request, hub->endpoint, close_hub_control_40e179, node);
 	node->send_request_40b4df(&hub->request);
 }
-
-void __stdcall hub_changes_read_40e364(s_request *request, void *context);
 
 // The halt of the interrupt endpoint is cleared: waits for changes again.
 void __stdcall hub_halt_cleared_40e1cd(s_request *request, void *context)
@@ -598,29 +609,4 @@ void __stdcall attach_hub_40e92b(c_node *node)
 	}
 	else
 		node->attach_done_40c8b2(USB_NO_MEMORY);
-}
-
-// Tells the enumeration which ports of the root hub have lost or got a device.
-void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes)
-{
-	byte mask = 1;
-	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
-	{
-		if (changes->changed & mask)
-		{
-			if (changes->connected & mask)
-			{
-				if (mask & host->connected)
-					root_port_removed_40c79a(host, i + 1);
-				else
-					host->connected |= mask;
-				root_port_connected_40c46a(host, i + 1);
-			}
-			else if (mask & host->connected)
-			{
-				host->connected &= ~mask;
-				root_port_removed_40c79a(host, i + 1);
-			}
-		}
-	}
 }

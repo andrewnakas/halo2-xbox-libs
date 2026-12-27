@@ -1,18 +1,7 @@
-// The host controller's driver: opening, closing and flushing of endpoints, cancelling of requests; the dispatcher of all requests.
+// Host controller: opening, closing and flushing of endpoints, cancelling of requests; the dispatcher of all requests.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
-
-// Sends a command, or ends it at once if the unit is gone.
-void __fastcall run_unit_command_40d70e(s_unit *unit)
-{
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (unit->flags & 6)
-		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
-	else
-		send_unit_command_40d465(unit);
-	KfLowerIrql(irql);
-}
 
 // Takes an endpoint from the free list.
 s_endpoint *__stdcall take_endpoint_40d73c()

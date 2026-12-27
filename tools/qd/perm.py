@@ -18,7 +18,7 @@ energy = lock + dist/100; accept better always, worse with exp(-delta/T). Every 
 Output: OUT/log.tsv (eval, op, lock, dist, sem, accepted), OUT/best.cpp, OUT/match_N.cpp for every MATCH."""
 import argparse, hashlib, math, os, random, re, subprocess, sys, time, concurrent.futures as cf
 
-L = '/work/h2m_out/lab/s11/lanes'
+L = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))+'/h2m_out/lab/s11/lanes'
 S = '/tmp/claude-1000/s/752863258055/scratchpad'
 ATOM = r'(?:[A-Za-z_]\w*(?:(?:->|\.)[A-Za-z_]\w*|\[[^\[\]\n]{1,40}\])*|0x[0-9a-fA-F]+|\d+(?:\.\d*)?f?)'
 CTRL = re.compile(r'^\s*(return|break|continue|case|default|if|for|while|do|else|switch|goto|\{|\}|#|//)')

@@ -1,6 +1,6 @@
 # exp.py SRC OUT : the source with the tree's own headers written into it (so that member declarations stand in the file: 16 variants per compile)
 import re,sys,os
-ROOT='/work/xlib'
+ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def expand(t,seen=None):
     seen=set() if seen is None else seen
     def f(m):
