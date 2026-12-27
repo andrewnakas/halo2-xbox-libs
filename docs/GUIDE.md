@@ -81,7 +81,7 @@ When you find the flags of a library, or of a part of it, correct its paragraph.
 unpacker 3cc049..3ccfd3, each one source whose functions see each other; and xonlines, 36c47d..36d1d6).
 
 **dsound** `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source, so small
-functions of other files must be visible, see `dsound_lib.h`).
+functions of other files must be visible, see `dsound_lib.h`). `audio_decoder.c` is the exception: C, over `wmadec_lib.h`.
 
 **xnet** `/O1 /Oi /Ob1`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists, error helpers), its public functions
 are `__stdcall`; only what is marked inline is inlined, the helpers of the header are `__forceinline`.
