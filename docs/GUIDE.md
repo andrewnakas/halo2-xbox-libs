@@ -4,7 +4,8 @@ Goal: C/C++ source for the library code of a retail executable (the Xbox SDK lib
 written from the retail machine code alone, that VC 7.1 compiles to exactly the retail bytes. The referee compares every
 byte and every relocation target; nothing else counts.
 
-Work in the top folder of this repository. `./xl` is the only tool you need:
+Work in the top folder of this repository. `./xl` is the tool for nearly everything. All commands run with this repository, the executable
+and the compiler, except `trace` and `whatif`: they need a tracing build of the workbench that is not part of the repository.
 
 | command | what |
 |---|---|
@@ -23,9 +24,9 @@ Work in the top folder of this repository. `./xl` is the only tool you need:
 | `./xl like VA` / `./xl grep 'REGEX'` | matched functions with similar code or a given instruction pattern, to copy the spelling |
 
 Ready scripts for stubborn functions (run with `../.venv/bin/python`, from `tools/`):
-- `from var import run; run('src/x/y.cpp', 0x3a174c, [(old_text, [new_1, new_2]), ...])`: all combinations of the replacements, sorted by
-  wrong rows (`write=True` keeps the best). Write a few lines with your ideas instead of trying them one by one.
-- `tools/lane/evolve.py GEN.py SECONDS [JOBS]`: hill climbing over whole bodies written by a generator `gen(R)`, where `R([a, b, c])` picks one spelling
+- `from var import run; run('../src/x/y.cpp', 0x3a174c, [(old_text, [new_1, new_2]), ...])`: the combinations of the replacements, sorted by
+  wrong rows (`write=True` keeps the best). At most 200 are tried, the original among them; of more it takes a random sample (`limit=`). Write a few lines with your ideas instead of trying them one by one.
+- `lane/evolve.py GEN.py SECONDS [JOBS]`: hill climbing over whole bodies written by a generator `gen(R)`, where `R([a, b, c])` picks one spelling
   (examples g_bc9e.py, g_93b3.py). For functions with many independent choices this beats everything else.
 - `order.py FILE VA`: which pieces of retail stand where in ours (block order problems). `gram.py FILE VA`: distance that ignores block order.
 - `flip.py FILE VA SECONDS SEED`: tries `break` / `goto done` / fall-through at every exit of a task state machine.
@@ -69,29 +70,59 @@ on entry (a C++ member, or fastcall with `ecx+edx`). `data_48480c` = a global, w
 - Scratch files: make your own subfolder `build/lane_<your name>/`, never use shared names.
 - Before respelling a stubborn function: is the body of a callee (or caller) visible in retail's source file? Paste neighbouring files
   together into one `w_*.cpp` and check that; library source files are often larger than our chunks (37c825 fell that way at once).
-- Do not commit, do not edit tools/ or config/, do not run anything else heavy. Other lanes work in other folders.
+- While several lanes match functions at the same time (naming and pull requests: see the last chapter): do not commit, do not edit tools/ or config/, do not run anything else heavy. Other lanes work in other folders.
 - Do not print big things twice. Prefer `./xl q` after the first check, and `./xl check FILE VA` for the one you work on.
 
 ## Libraries and flags known so far
-xonline: `/O1 /Oi`, C++; one client object `c_client`, shared records and constants in `xonline_lib.h`, `xonline_asn1.h`, `xonline_cache.h`; `docs/files/xonline.txt` says which functions must see each other (also its ASN.1 coder 3c9fe2..3cc048 and its LZX unpacker 3cc049..3ccfd3, each one source whose functions see each other; and xonlines, 36c47d..36d1d6). dsound: `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source,
-so small functions of other files must be visible, see `dsound_lib.h`). xnet: `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists,
-error helpers), its public functions are `__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there). wmadec: `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give the same code there;
-shared structures in `wmadec_lib.h`). xapilib: `/O1 /Oi` (checked on all of it, 2d07f2..2d6fc0 and 330310..3321bd; `/Ob1`, `/G6`, `/Gy`, `/GX` change nothing there; C and C++
-give the same code), all functions `extern "C"` and `__stdcall`; `xapi_lib.h` has the executable's header, the processor block behind `fs`, heap and content structures and the prototypes. xapi: `/O1`-like code (not yet checked for more). xvoice: C++ part (332706..337550) `/O1 /Oi`,
-complete, classes in `xhv_lib.h`; from 337550 on C (`.c` files, no `xl.h`), one flag set for each codec: the low-rate codec "SCMR3200/Nelly" (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header `nelly_lib.h`) `/O2`,
-many small source files; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1 /Oi`. Neither has `/QIfist` (`__ftol2` is called) or `/arch:SSE` where checked. Checked up to 341c65: all of it is C but the four memory functions 33e0eb..33e162 (`.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function.
-Nelly files that fill or copy a local array need `/O2 /QIf`: without `/QIf` our compiler aligns the stack (`and esp, -8`) as soon as a block of constant size in a local array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other Nelly files, so all of them may carry it). bink: C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp`
-(3e0400, 3e3120); its file-local functions take arguments in registers because all their callers are in the same file:
-`static` functions in the same source. d3d8 and zlib: link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b, 3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link,
-main file `src/d3d8/d3d8.cpp`. Its functions count when they match in the link with the whole game: `tools/gamelink.py link` through memgate (3-8 minutes, list in `config/gamelink_matched.csv`); the small link gives the same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (registers and frame slots of one function, with reasons), `tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp` is part of the result (`palette.cpp` last). libcmt: `/O1` without
-`/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++ classes also need `/GX`; qsort `/O2`;
-helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread data, format strings), `crt_eh.h`, `crt_exception.h`.
-Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`). When you find the flags of a
-library, or of a part of it, correct this paragraph.
+When you find the flags of a library, or of a part of it, correct its paragraph.
 
-XPP (4086c0..4117c0: USB host stack, host controller, input devices, memory units): `/O1 /Oi /Ob1`, C++, structures in `xpp_lib.h`. Only what is marked inline is inlined; the
-nodes of the device tree are a class with `__thiscall` members, almost everything else is `__stdcall`, small helpers `__fastcall`. Most small functions
-were in other source files than their callers (see the note on ecx/edx in IDIOMS); these stand in `usb_tree.cpp`, `ohci_pool.cpp` and `memory_unit_helpers.cpp`.
+**xonline** `/O1 /Oi`, C++; one client object `c_client`, shared records and constants in `xonline_lib.h`, `xonline_asn1.h`,
+`xonline_cache.h`; `docs/files/xonline.txt` says which functions must see each other (also its ASN.1 coder 3c9fe2..3cc048 and its LZX
+unpacker 3cc049..3ccfd3, each one source whose functions see each other; and xonlines, 36c47d..36d1d6).
+
+**dsound** `/O1 /Oi /Ob1` (only what is marked `inline` or written in a class is inlined; its files are parts of one source, so small
+functions of other files must be visible, see `dsound_lib.h`).
+
+**xnet** `/O1 /Oi`, C++; one stack object with members (`xnet.h`: sockets, packets, timers, lists, error helpers), its public functions are
+`__stdcall`; the helpers of the header must be `__forceinline` (checked on 3ccfe0..3d0cba, complete; `/Ob1` gives the same bytes there).
+
+**wmadec** `/O1 /Oi /Ob1` (checked on 3873a0..38b167; the file object 3873a0..387e31 is C++, the rest is written as C, both languages give
+the same code there; shared structures in `wmadec_lib.h`).
+
+**xapilib** `/O1 /Oi` (checked on all of it, 2d07f2..2d6fc0 and 330310..3321bd; `/Ob1`, `/G6`, `/Gy`, `/GX` change nothing there; C and C++
+give the same code), all functions `extern "C"` and `__stdcall`; `xapi_lib.h` has the executable's header, the processor block behind `fs`,
+heap and content structures and the prototypes.
+
+**xapi** `/O1`-like code (not yet checked for more).
+
+**xvoice** C++ part (332706..337550) `/O1 /Oi`, complete, classes in `xhv_lib.h`; from 337550 on C (`.c` files, no `xl.h`), one flag set for
+each codec: the low-rate codec "SCMR3200/Nelly" (337550..337ecd, 33bf10..33d3e4, 357960..358b41; functions start at multiples of 16, header
+`nelly_lib.h`) `/O2`, many small source files; the codec "wmav" (337ece..33bf08 and 33d3e5 on; functions packed, header `wmav_lib.h`) `/O1
+/Oi`. Neither has `/QIfist` (`__ftol2` is called) or `/arch:SSE` where checked. Checked up to 341c65: all of it is C but the four memory
+functions 33e0eb..33e162 (`.cpp`); the pitch search 33e42e has SSE and x87 `__asm` blocks inside a C function. Nelly files that fill or copy
+a local array need `/O2 /QIf`: without `/QIf` our compiler aligns the stack (`and esp, -8`) as soon as a block of constant size in a local
+array is filled or copied, retail never does (33c400, 34a740, 3581f0; it changes nothing in the other Nelly files, so all of them may carry
+it).
+
+**bink** C (`.c` files, no `xl.h`: include `bink_lib.h`), plain `/O2`, plus `/QIfist` where a float becomes an integer by `fistp` (3e0400,
+3e3120); its file-local functions take arguments in registers because all their callers are in the same file: `static` functions in the same
+source.
+
+**d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b,
+3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. Its functions count when they match in the link
+with the whole game: `tools/gamelink.py link` through memgate (3-8 minutes, list in `config/gamelink_matched.csv`); the small link gives the
+same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (registers and frame slots of one function, with reasons),
+`tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp` is part of the result (`palette.cpp` last).
+
+**libcmt** `/O1` without `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++
+classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (streams, handles, thread
+data, format strings), `crt_eh.h`, `crt_exception.h`. Its hand-written code is naked inline assembly, or an `.asm` file for `ml.exe` where
+that cannot give the bytes (jump tables, `cmp al, dl` as `38 /r`).
+
+**xpp** (4086c0..4117c0: USB host stack, host controller, input devices, memory units): `/O1 /Oi /Ob1`, C++, structures in `xpp_lib.h`. Only
+what is marked inline is inlined; the nodes of the device tree are a class with `__thiscall` members, almost everything else is `__stdcall`,
+small helpers `__fastcall`. Most small functions were in other source files than their callers (see the note on ecx/edx in IDIOMS); these
+stand in `usb_tree.cpp`, `ohci_pool.cpp` and `memory_unit_helpers.cpp`.
 
 ## What the compiler does (VC 7.1, /O1)
 Everything here was measured. Add new facts (one line each, with an example address) to `docs/IDIOMS.md`; read it first.
@@ -105,7 +136,8 @@ After the match a library is made readable; `src/xpp` is the example. The forms 
 2. A name says what the code does. What the code does not show stays `field_1c`, or gets a neutral name with a remark. No names from the
    development kit, its symbols or leaked source; public Win32, NT, USB, OHCI and SCSI names are fine.
 3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header.
-4. `docs/files/<library>.txt` says which functions go into which file; `tools/resort.py` writes the new files to a folder of their own. Check them
+4. `docs/files/<library>.txt` says which functions go into which file; `tools/resort.py` writes the new files to a folder of their own (it reads
+   `.cpp` files only; sort a C library by hand). Check them
    there: a function may need another one in its file, or must not see it. Say so in the file.
 5. A place that is worded only for the compiler gets a remark in the source, and its line in `docs/STEERED.md`.
 6. Read the names once more against the code: a wrong name matches too.

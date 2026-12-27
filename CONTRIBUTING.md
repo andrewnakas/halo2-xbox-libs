@@ -13,13 +13,16 @@ of it; one owner for each folder at a time. An issue without news for five days 
 [src/xpp](src/xpp) is the example, and [docs/GUIDE.md](docs/GUIDE.md#names-comments-files-by-subject) says how to get there.
 
 - **Functions** say what they do, with the subject in front: `usb_hub_attach`, `ohci_open_endpoint`. Methods need no subject.
-  `// @retail 0x40e92b` stands above each one. The checker takes the address from there.
+  `// @retail 0x40e92b` stands above each one. The checker takes the address from there. Constructors, destructors, operators and
+  tables of virtual functions have a line `// @symbol ??1c_stream@@UAE@XZ 0x3a1234` instead, with the compiler's own name.
 - **Types and variables:** `s_name`, `c_name`, `u_name`, `k_name`; globals `g_name`, listed in `config/globals.csv`.
 - **Unknown stays unknown:** `function_3b065b`, `data_48480c`, `field_1c`. Better no name than a guess.
-- **Comments:** a sentence or two above each function that say what it does, in plain words. Nothing about failed attempts.
-- **Files** by subject, with a first line that says what is in them.
+- **Comments:** a sentence or two above each function that say what it does, and what happens when it fails, in
+  plain words. Give the unit of a time or a size. Nothing about failed attempts.
+- **Files** by subject. The first lines say what is in them and where to begin reading.
 - **Worded only for the compiler?** Say so in the source, and in [docs/STEERED.md](docs/STEERED.md).
-- **Numbers with a meaning** become constants.
+- **A name holds for every use,** not only for the case one had in mind.
+- **Numbers with a meaning** become constants; look in the header first, the constant may be there already.
 
 Read the names once more against the code at the end. That finds mistakes that the checker cannot see: a wrong name matches too.
 
