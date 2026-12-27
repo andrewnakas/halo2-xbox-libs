@@ -204,17 +204,13 @@ void __stdcall function_3f8100(void *data)
 		dword right = size;
 		size = MINIMUM(viewport->y + viewport->height, surface->height());
 		dword bottom = size;
-		size = function_3fcf00((float)right * device->field_95c + 0.5f);
-		dword most = device->field_954;
-		if (size > most)
-			right = function_3fcf00((float)most / device->field_95c);
-		size = function_3fcf00((float)bottom * device->field_960 + 0.5f);
-		most = device->field_958;
-		if (size > most)
-			bottom = function_3fcf00((float)most / device->field_960);
+		if ((size = function_3fcf00((float)right * device->field_95c + 0.5f)) > device->field_954)
+			right = function_3fcf00((float)device->field_954 / device->field_95c);
+		if ((size = function_3fcf00((float)bottom * device->field_960 + 0.5f)) > device->field_958)
+			bottom = function_3fcf00((float)device->field_958 / device->field_960);
 		device->viewport_x = left;
-		device->viewport_width = right - left;
 		device->viewport_y = top;
+		device->viewport_width = right - left;
 		device->viewport_height = bottom - top;
 		device->viewport_near = viewport->near_z;
 		device->viewport_far = viewport->far_z;

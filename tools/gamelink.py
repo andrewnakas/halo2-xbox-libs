@@ -136,22 +136,39 @@ def defined(objs, out):
     return have, miss
 
 
-def title_memory(out):
-    """the title's own XMemAlloc and XMemFree (12280.. of the game) as its game build has them: the build that is compared function by
-    function marks XMemFree __forceinline, and the library's calls of it would disappear"""
-    name = 'unknown_012280'
-    gen, src = os.path.join(TREE, 'build', 'gen', name + '_tu.cpp'), os.path.join(TREE, 'src', name + '.cpp')
-    obj = os.path.join(out, 'title_memory.obj')
-    if not os.path.exists(obj):
-        run_link(['/c', '/GL', '/Gr', '/O2', '/DGAME_BUILD=1', *('/I' + cc.win(os.path.join(TREE, d)) for d in ('include', 'src')),
-                  '/I' + cc.win(os.path.join(XDK, 'include')), '/Fo' + cc.win(obj), cc.win(gen if os.path.exists(gen) else src)],
-                 out, 'title_memory.log', 'cl.exe')
+def changed_objects(out, thunks):
+    """the list of the game's objects with two changes. The title's own XMemFree (122c0): a small function that the linker would put in line
+    where the library calls it; retail calls it, so its file must not offer it. Kernel functions that the game calls through their thunk and
+    the library through its import: known by one name, `call [__imp__x]` becomes `call _x`; the game's thunk gets a name of its own."""
     lines = open(os.path.join(GAME, 'objects.rsp')).read().splitlines()
-    if not os.path.exists(obj) or not any(name + '.obj' in l for l in lines):
-        print('the title\'s memory functions stay as they are')
-        return os.path.join(GAME, 'objects.rsp')
+    name = 'unknown_012280'
+    k = next((k for k, l in enumerate(lines) if name + '.obj' in l), None)
+    src, obj = os.path.join(out, 'title_memory.cpp'), os.path.join(out, 'title_memory.obj')
+    if k is not None:
+        gen = os.path.join(TREE, 'build', 'gen', name + '_tu.cpp')
+        text = '#pragma auto_inline(off)\n' + open(gen).read()
+        if not os.path.exists(obj) or not os.path.exists(src) or open(src).read() != text:
+            open(src, 'w').write(text)
+            run_link(['/c', '/GL', '/Gr', '/O2', '/DGAME_BUILD=1', *('/I' + cc.win(os.path.join(TREE, d)) for d in ('include', 'src')),
+                      '/I' + cc.win(os.path.join(XDK, 'include')), '/Fo' + cc.win(obj), cc.win(src)], out, 'title_memory.log', 'cl.exe')
+        if os.path.exists(obj):
+            lines[k] = f'"{cc.win(obj)}"'
+        else:
+            print('title_memory.cpp does not compile, see title_memory.log')
+    for old, new in thunks:
+        for k, l in enumerate(lines):
+            f = l.strip().strip('"')
+            f = f[2:].replace('\\', '/') if f[1:2] == ':' else f
+            if not os.path.exists(f):
+                continue
+            data = open(f, 'rb').read()
+            old, new = old.lstrip('_'), new.lstrip('_')      # /GL code keeps the names without the underscore
+            if old.encode() in data:
+                g = os.path.join(out, 'thunk_' + os.path.basename(f))
+                open(g, 'wb').write(data.replace(old.encode(), new.encode()))
+                lines[k] = f'"{cc.win(g)}"'
     rsp = os.path.join(out, 'objects.rsp')
-    open(rsp, 'w').write('\n'.join(f'"{cc.win(obj)}"' if name + '.obj' in l else l for l in lines) + '\n')
+    open(rsp, 'w').write('\n'.join(lines) + '\n')
     return rsp
 
 
@@ -165,23 +182,15 @@ def link(src, out):
     for n in miss:
         if n not in gone and n not in funcs and n not in datas:
             (datas if n.startswith('__imp_') or '@@3' in n or '@@2' in n or re.match(r'_\w*data_[0-9a-f]{5,6}$', n) or n.startswith('??_7') else funcs).append(n)
-    # a kernel function that the game calls through its thunk and the library through its import: a local thunk would make the linker
-    # turn `call [__imp__x]` into `call _x`, so the name comes from an import library, as in retail
-    both = [n for n in funcs if '__imp_' + n in miss and '__imp_' + n in datas]
-    funcs, datas = [n for n in funcs if n not in both], [n for n in datas if n[6:] not in both]
-    imports = []
-    if both:
-        d, l = os.path.join(out, 'kernel.def'), os.path.join(out, 'kernel.lib')
-        open(d, 'w').write('LIBRARY xboxkrnl.exe\nEXPORTS\n' + ''.join(f'  {n[1:]}\n' for n in both))
-        run_link(['/MACHINE:X86', '/DEF:' + cc.win(d), '/OUT:' + cc.win(l)], out, 'lib.log', 'lib.exe')
-        imports = [cc.win(l)]
-    objects = title_memory(out)
+    both = [(n, re.sub(r'.@', 'Z@', n, count=1)) for n in funcs if '__imp_' + n in miss and '__imp_' + n in datas]
+    funcs = [dict(both).get(n, n) for n in funcs]
+    objects = changed_objects(out, both)
     exe, mp, st = (os.path.join(out, n) for n in ('new.exe', 'new.map', 'stub.obj'))
     libs = [cc.win(os.path.join(XDK, 'lib', l)) for l in ('libcmt.lib', 'libcpmt.lib')]
     for k in range(2):
         open(st, 'wb').write(ltcg.stub_obj(funcs, datas, []))
         r = run_link(['/LTCG', '/NODEFAULTLIB', '/ENTRY:entry', '/SUBSYSTEM:CONSOLE', '/MAP:' + cc.win(mp), '/FIXED:NO', '/FORCE', '/OPT:REF,NOICF', '/OUT:' + cc.win(exe),
-                      '@' + cc.win(objects), *map(cc.win, objs), cc.win(st), *imports, *libs], out, 'link.log')
+                      '@' + cc.win(objects), *map(cc.win, objs), cc.win(st), *libs], out, 'link.log')
         more = {a or b for a, b in ltcg.UNRES.findall(r)}
         print('open names', len(more), sorted(more)[:20])
         for l in r.splitlines():
@@ -194,7 +203,7 @@ def link(src, out):
         sys.exit(r[-2000:])
     for a, b in (('new.exe', 'game.exe'), ('new.map', 'game.map')):
         os.replace(os.path.join(out, a), os.path.join(out, b))
-    json.dump([funcs + both, datas + ['__imp_' + n for n in both]], open(os.path.join(out, 'stubs.json'), 'w'))
+    json.dump([funcs, datas], open(os.path.join(out, 'stubs.json'), 'w'))
 
 
 def load(out):
