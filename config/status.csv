@@ -5392,7 +5392,7 @@
 003feab0,matched,0,src/d3d8/3feab0.cpp
 003feac0,matched,0,src/d3d8/d3d8.cpp
 003febe0,matched,0,src/d3d8/d3d8.cpp
-003fecc0,near,2,src/d3d8/d3d8.cpp
+003fecc0,matched,0,src/d3d8/d3d8.cpp
 003fed90,matched,0,src/d3d8/d3d8.cpp
 003feea0,matched,0,src/d3d8/d3d8.cpp
 003feff0,matched,0,src/d3d8/d3d8.cpp

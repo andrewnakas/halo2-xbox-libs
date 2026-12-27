@@ -3,6 +3,8 @@
 #include "d3d8_miniport.h"
 #include <conio.h>
 #pragma intrinsic(_inp)
+extern "C" void _ReadWriteBarrier();
+#pragma intrinsic(_ReadWriteBarrier)
 
 extern const char data_404380[];
 extern const char data_404338[];
@@ -114,7 +116,8 @@ dword s_miniport::function_3fecc0()
 		set_register(&REGISTER(registers, 0x40071c), READ(registers, 0x40071c) | 2);
 		dword flip = flip_count + 1;
 		index = flip & 1;
-		flip_count = flip;
+		set_register(&flip_count, flip);
+		_ReadWriteBarrier();      // the count is seen before the next picture is looked at
 		count++;
 	}
 	return count;
