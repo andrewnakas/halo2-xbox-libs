@@ -628,6 +628,10 @@ chosen:
 	TO += bytes; \
 	TO_2 += bytes;
 
+// the same test in both arms of another one; no code is left of the other one, but it is what decides the registers of the function
+// below: `mode` before the plane's height, and the row before the column
+#define EITHER_WAY(other, test) (((other) || (test)) && (!(other) || (test)))
+
 void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
 {
@@ -655,7 +659,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		mask_2 = 0;
 	data_577ff0.surface = to;
 	TO = to + x * converter->pixel_size + old_pitch * y;
-	if (mode == 0x20000000 || mode == 0x50000000)
+	if (EITHER_WAY(mode == 0x60000000 || mode == 0x70000000, mode == 0x20000000 || mode == 0x50000000))
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);
 	pitch_16 = pitch;
@@ -689,7 +693,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	}
 	FROM_U += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
 	FROM_V += (plane_width >> 1) * (from_y >> 1) + (from_x >> 1);
-	if (flags & 0x800)
+	if (EITHER_WAY(from_y, flags & 0x800))
 	{
 		swapped = FROM;
 		FROM = ALPHA;
@@ -699,7 +703,7 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		ALPHA_2 = swapped;
 	}
 	last_y = from_y + height - 1;
-	last_x = from_x + width - 1;
+	last_x = width + from_x - 1;
 	block_mask = mask + (from_y >> 4) * mask_pitch + (s32)from_x / 16;
 	for (at_y = from_y; at_y + 15 <= last_y; at_y += 16)
 	{
@@ -764,10 +768,9 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 	{
 		rows = scale(height & ~15, old_height, height);
 		y += scale(rows, old_plane_width * pitch, old_pitch * plane_width);
-		from_y += rows;
 		old_height -= rows;
 		copy_picture_3e9c70(to, x, y, old_pitch, (u8 *)planes, from_x,
-			from_y, width, old_height, old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
+			from_y + rows, width, old_height, old_plane_width, old_plane_height, flags, (u8 *)alpha, converter);
 	}
 	if (data_5637dc)
 		__asm emms

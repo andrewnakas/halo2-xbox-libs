@@ -255,7 +255,8 @@ void __stdcall function_401690()
 		header.field_20 = 0;
 		header.pitch = function_3f7600(&target);
 		function_3fb640(front);
-		void *memory = XMemAllocDefault(bytes + 0x1ff & ~0x1ff, 0xae800000);
+		const dword &size = bytes + 0x1ff & ~0x1ff;
+		void *memory = XMemAllocDefault(size, 0xae800000);
 		*(void **)device->unknown_8dc = memory;
 		if (memory == 0)
 		{
