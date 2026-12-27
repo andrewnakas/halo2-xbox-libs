@@ -169,8 +169,7 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	u8 list[132];
 	u8 places[64];
 	u8 *start, *end, *at;
-	s8 *changed;
-	u8 count, place;
+	u8 count, total;
 	s8 high;
 	s32 i;
 	s32 found;
@@ -179,37 +178,24 @@ void __cdecl function_3ec770(s8 *block, s_bits *stream, s32 most)
 	BITS_LOCALS;
 
 	BITS_LOAD(stream);
-	if (left >= 3)
-	{
-		count = (u8)(bits & 7);
-		bits >>= 3;
-		left -= 3;
-	}
-	else
-	{
-		count = (u8)(((*from << left) | bits) & 7);
-		bits = *from >> (3 - left);
-		left += 29;
-		from++;
-	}
-	count++;
+	BITS_GET(total, u8, 3, 7)
+	total++;
 	start = list + 68;
 	end = start + 4;
 	start[0] = ENTRY(4, SIXTEEN);
 	start[1] = ENTRY(24, SIXTEEN);
 	start[2] = ENTRY(44, SIXTEEN);
 	start[3] = ENTRY(0, FOUR);
-	high = (s8)(1 << (count - 1));
 	found = 0;
-	for (; count > 0; count--)
+	high = (s8)(1 << (total - 1));
+	for (count = total; count > 0; count--)
 	{
 		for (i = 0; i < found; i++)
 		{
 			BITS_GET_1(bit)
 			if (bit)
 			{
-				changed = &block[places[i]];
-				*changed += (s8)(*changed < 0 ? -high : high);
+				block[places[i]] += (s8)(block[places[i]] < 0 ? -high : high);
 				if (changes++ == most)
 					goto done;
 			}

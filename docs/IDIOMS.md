@@ -734,3 +734,5 @@
 - Which of two pointers of one array walks and which becomes the distance (`neg eax; shl eax,2; fld [eax+ecx]; fmul [ecx]`) = the one that is mentioned later in the function comes first in the product, the LAST one of the product walks: give the inner loop its own pointer, set behind the other one (35a4a8, 358fea).
 - `picks[i] = ..; sum += t[picks[i]]; ..` written out instead of a named `at` gives the counter a higher priority than the pointer to `picks` (359e04: the last 11 rows).
 - `count / 5` written in the loop (`sizes[i] = count / 5;`) lies in a slot of its own as a full dword and is read back as one; a `short` variable set before the loop is read as a word (359873).
+- /O2: a copy that survives at the head of a block behind an `if` (`mov ebx,edi; shr edi,2; ..; sub ebx,ecx`, ours without the second variable) = the copy stands in BOTH arms, `if (part) { ..; left = width - part; even = left; } else even = left;`:
+  equal ends are merged after copies were replaced. Written once behind the `if` it always disappears (3e9c70, still 16 rows: there `left` takes eax instead of edi).
