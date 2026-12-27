@@ -1,0 +1,300 @@
+// Heap library: a bucket: the pages of one length of allocations that have room, sorted by address. Begin with new_from_page
+// and delete_from_page. In front stands the arithmetic between the number of an allocation in its page and its address, one
+// version for each kind of size; the constructor chooses. The locks are the business of c_cache.
+// @flags /O2 /GX
+#include "other_lib.h"
+
+// Chooses the arithmetic for allocations that do not fill their chunk.
+__forceinline void c_bucket::use_chunks()
+{
+	if (get_shift(chunk_size, &chunk_shift))
+	{
+		get_address = &c_bucket::chunk_address_by_shift;
+		get_index = &c_bucket::chunk_index_by_shift;
+	}
+	else
+	{
+		get_address = &c_bucket::chunk_address_by_multiplication;
+		get_index = &c_bucket::chunk_index_by_division;
+	}
+}
+
+// Bytes of an allocation, of a chunk, and of a page. Each has to fit into the next one, and the page must be a power of two,
+// otherwise that is reported.
+// @symbol ??0c_bucket@@QAE@JJJ@Z 0x32fd20
+c_bucket::c_bucket(long allocation, long chunk, long page)
+{
+	if (allocation > 0 && chunk >= allocation && chunk <= page && is_power_of_two(page))
+	{
+		allocation_size = allocation;
+		chunk_size = chunk;
+		page_size = page;
+		active_pages = 0;
+		allocation_shift = 0;
+		chunk_shift = 0;
+		if (get_shift(allocation, &allocation_shift))
+		{
+			if (chunk_size == page_size || chunk_size % allocation_size == 0)
+			{
+				get_address = &c_bucket::address_by_shift;
+				get_index = &c_bucket::index_by_shift;
+			}
+			else
+				use_chunks();
+		}
+		else
+		{
+			if (chunk_size == page_size || chunk_size % allocation_size == 0)
+			{
+				get_address = &c_bucket::address_by_multiplication;
+				get_index = &c_bucket::index_by_division;
+			}
+			else
+				use_chunks();
+		}
+		chunk_allocations = (short)(chunk_size / allocation_size);
+		allocations = (short)(page_size / chunk_size * chunk_allocations);
+		vector_size = (short)((allocations - 1) / k_allocations_in_word + 1);
+		size_key = -1;
+	}
+	else
+		report_failure("Configuration in constructor for BUCKET", true);
+}
+
+// The address of allocation number `index` in the page at `address`, if the length of an allocation is a power of two.
+// @retail 0x32f840
+void *c_bucket::address_by_shift(byte *address, long index)
+{
+	return address + (index << allocation_shift);
+}
+
+// The address of allocation number `index` in the page at `address`, if the length of an allocation is no power of two.
+// @retail 0x32f850
+void *c_bucket::address_by_multiplication(byte *address, long index)
+{
+	return address + index * allocation_size;
+}
+
+// The address of allocation number `index` in the page at `address`, if the page is divided into chunks whose length is a power
+// of two.
+// @retail 0x32f860
+void *c_bucket::chunk_address_by_shift(byte *address, long index)
+{
+	long chunk = index / chunk_allocations;
+	long rest = index - chunk * chunk_allocations;
+	return address + (chunk << chunk_shift) + rest * allocation_size;
+}
+
+// The address of allocation number `index` in the page at `address`, if the page is divided into chunks of any other length.
+// @retail 0x32f890
+void *c_bucket::chunk_address_by_multiplication(byte *address, long index)
+{
+	long chunk = index / chunk_allocations;
+	long rest = index - chunk * chunk_allocations;
+	return address + chunk * chunk_size + rest * allocation_size;
+}
+
+// The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the length of an
+// allocation is a power of two.
+// @retail 0x32f8c0
+long c_bucket::index_by_shift(long offset, bool *exact)
+{
+	long index = offset >> allocation_shift;
+	*exact = offset == index << allocation_shift;
+	return index;
+}
+
+// The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the length of an
+// allocation is no power of two.
+// @retail 0x32f8e0
+long c_bucket::index_by_division(long offset, bool *exact)
+{
+	long index = offset / allocation_size;
+	*exact = offset == index * allocation_size;
+	return index;
+}
+
+// The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the page is divided
+// into chunks whose length is a power of two.
+// @retail 0x32f900
+long c_bucket::chunk_index_by_shift(long offset, bool *exact)
+{
+	long chunk = offset >> chunk_shift;
+	long chunk_offset = chunk << chunk_shift;
+	long index = (offset - chunk_offset) / allocation_size;
+	long result = chunk * chunk_allocations + index;
+	*exact = offset == chunk_offset + index * allocation_size;
+	return result;
+}
+
+// The number of the allocation at an offset in a page, and in `exact` whether the offset is its start, if the page is divided
+// into chunks of any other length.
+// @retail 0x32f950
+long c_bucket::chunk_index_by_division(long offset, bool *exact)
+{
+	long chunk = offset / chunk_size;
+	long chunk_offset = chunk * chunk_size;
+	long index = (offset - chunk_offset) / allocation_size;
+	long result = chunk * chunk_allocations + index;
+	*exact = offset == chunk_offset + index * allocation_size;
+	return result;
+}
+
+// Frees an allocation in its page. False if the page has changed since `version` was read, or if nothing was allocated there.
+// @retail 0x32f9a0
+bool c_bucket::delete_from_page(void *address, c_page *page, long version)
+{
+	s_allocation allocation;
+	if (page->version == version && page->find_allocation(address, &allocation, own_find, false) != 0
+		&& page->delete_allocation(&allocation))
+		return true;
+	return false;
+}
+
+// Takes a page out of the list of pages with room. If there should be none, that is reported.
+// @retail 0x32f9f0
+void c_bucket::remove_page(c_page *page)
+{
+	if (--active_pages >= 0)
+	{
+		page->bucket_link.remove(&pages);
+		if (first_page() != 0)
+			first_page_end = first_page()->address + page_size - 1;
+		else
+			first_page_end = (byte *)-1;
+	}
+	else
+		report_failure("Active page count in DeleteFromBucketList", true);
+}
+
+// Puts a page into the list of pages with room, where its address belongs.
+// @retail 0x32fa40
+void c_bucket::insert_page(c_page *page)
+{
+	active_pages++;
+	if (first_page() != 0)
+	{
+		byte *address = page->address;
+		c_page *last = last_page();
+		if (address < last->address)
+		{
+			for (c_page *other = first_page(); other != 0; other = other->next())
+				if (address < other->address)
+				{
+					other->bucket_link.insert_before(&pages, &page->bucket_link);
+					break;
+				}
+		}
+		else
+			last->bucket_link.insert_after(&pages, &page->bucket_link);
+	}
+	else
+		page->bucket_link.insert_first(&pages);
+	first_page_end = first_page()->address + page_size - 1;
+}
+
+// Frees many allocations in their pages. `actual` gets how many could be freed. True if all.
+// @retail 0x32fab0
+bool c_bucket::multiple_delete(s_deleted *deleted, long *actual, long count)
+{
+	*actual = 0;
+	for (long i = 0; i < count; i++)
+	{
+		void *address = deleted[i].address;
+		c_page *page = deleted[i].page;
+		s_allocation allocation;
+		if (deleted[i].version == page->version && page->find_allocation(address, &allocation, own_find, false) != 0
+			&& page->delete_allocation(&allocation))
+			++*actual;
+	}
+	return *actual == count ? true : false;
+}
+
+// Makes allocations in the pages with room, and makes new pages when these are full. `actual` gets their number. False if there
+// is not even one.
+// @retail 0x32fb30
+bool c_bucket::multiple_new_from_pages(long *actual, void **addresses, long requested)
+{
+	*actual = 0;
+	do
+	{
+		c_page *next;
+		for (c_page *page = first_page(); page != 0; page = next)
+		{
+			next = page->next();
+			if ((page->size == k_usual_page || page->size == page_size) && page->multiple_new(actual, addresses, requested))
+				return true;
+		}
+	}
+	while (new_pages->create_page((c_cache *)this, k_usual_page) != 0);
+
+	if (*actual < requested)
+	{
+		if (*actual > 0)
+		{
+			// the pages fill the array from its end; move what there is to the front
+			long unused = requested - *actual;
+			for (long i = 0; i < *actual; i++)
+				addresses[i] = addresses[unused + i];
+		}
+		else
+			return false;
+	}
+	return true;
+}
+
+// Makes an allocation in the first page with room, or in a new one. `size` as in c_new_pages::create_page. Returns 0 if there
+// is no memory.
+// @retail 0x32fbd0
+void *c_bucket::new_from_page(bool split, long size)
+{
+	do
+	{
+		for (c_page *page = first_page(); page != 0; page = page->next())
+			if (page->size == k_usual_page || page->size == (size == k_usual_page ? page_size : size))
+				return page->new_allocation(split);
+	}
+	while (new_pages->create_page((c_cache *)this, size) != 0);
+	return 0;
+}
+
+// Deletes empty pages, the highest first, until no more than maximum_pages with room are left, or no empty ones.
+// @retail 0x32fc30
+void c_bucket::delete_empty_pages(long maximum_pages)
+{
+	if (active_pages > maximum_pages)
+	{
+		long count = active_pages;
+		c_page *previous;
+		for (c_page *page = last_page(); count > maximum_pages && page != 0; page = previous)
+		{
+			previous = page->previous();
+			if (page->allocated <= 0)
+			{
+				count--;
+				new_pages->delete_page(page);
+			}
+		}
+	}
+}
+
+// Finds the group of headers whose bit vector is long enough, and takes over the connections. If a page has too many
+// allocations for all groups, that is reported.
+// @retail 0x32fc70
+void c_bucket::connect_bucket(c_heap *new_heap, c_new_pages *pages, c_cache *new_parent, c_find *new_own_find, c_find *new_shared_find)
+{
+	short key = pages->find_group(allocations);
+	if (key != -1)
+	{
+		size_key = key;
+		set_connections(new_heap, pages, new_parent, new_own_find, new_shared_find);
+	}
+	else
+		report_failure("Bucket can't get a size key in UpdateBucket", true);
+}
+
+// Nothing to do; the pages have been deleted by c_new_pages.
+// @symbol ??1c_bucket@@QAE@XZ 0x32fcd0
+c_bucket::~c_bucket()
+{
+}

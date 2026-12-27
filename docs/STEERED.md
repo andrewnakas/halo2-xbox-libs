@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**104 entries** in groups A to F, which name 122 different functions (a few entries are about whole files or libraries); 16 more entries on matches that are fragile for other reasons (G).
+**104 entries** in groups A to F, which name 122 different functions (a few entries are about whole files or libraries); 17 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -148,7 +148,7 @@ The stand-ins are not in retail; they replace parts of the game or of a library 
 - d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. functions called from outside are not given the standard convention; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
 - 3fac30 `d3d8/push_buffer.cpp`: `(byte *)g_stopped_channel - 0x40`, with `g_stopped_channel` declared as an array of two dwords: "a stand-in for the registers of the channel". A made-up base for an address inside a structure.
 - 3762f0, 376a20, 377f00, 379720, 376a50, 3772f0, 376bf0 `initializers/register_objects.cpp`: the callees 01c4a0, 058e70, 2135c0, 0815e0, 0816f0, 147645, 0b62b0, 0b5cd0 have made-up bodies (they are the game's and match there; here they show as "near", which means nothing), `#pragma inline_depth(0)`, `@nopin`, and the undocumented option `/d2inlT-60`. Why: the callers pass the object in the same register only if the callee uses it in the same way. The options are not explained.
-- zlib as a whole (`zlib/2cb510.cpp`, 51 functions): `@nopin`, two invented callers `call_compress`, `call_uncompress`, and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: reason not recorded.
+- zlib as a whole (`zlib/one_call.cpp`, 51 functions): `@nopin`, two invented callers `call_compress`, `call_uncompress`, and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: reason not recorded.
 - 3f5d20, 3f9fc0, 3fb690, 3fd860, 3fd970, 4001f0, 403360, 403400 `d3d8`: `default: __assume(0);` in a `switch`. Plausible as a macro for "cannot happen". Why: without it there is a range check in front of the jump table (recorded for 3fd860).
 - `/QIf` on most files of the chat codec in `xvoice` (`chat_*.c`): an undocumented switch that turns the alignment of the stack off. Why: without it functions that fill a local array align the stack, retail never does. Plausible as a flag of the original, since it is needed in several functions; most of these files do not need it.
 - `#pragma auto_inline(off)` in 13 files of `libcmt`, `#pragma optimize("g", off)` around two parts of `libcmt/frame_jumps.cpp`. Plausible (GUIDE.md takes them as settings of these files). Why: retail inlines nothing there by itself, or loads every parameter again before each use.
@@ -166,11 +166,12 @@ These may well be genuine; the evidence is only that the compiled code reads or 
 Left out as genuine: registers of the graphics, sound, network and USB chips, the push buffer, memory shared with the sound processor, delay
 loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (`xapilib/memory.cpp`), which must touch memory.
 
-## G. Fragile for other reasons (16)
+## G. Fragile for other reasons (17)
 
 - 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h` stand at the end of these headers, and `xl.h` has none.
 - 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.
 - 3ddd6b `xnet/tcp_connection.cpp`: needs the body of 3dd35d (`tcp_measure_round_trip`) in its file. 3dffcc `xnet/icmp.cpp`: the opposite; it must not see the functions that it calls and has a file of its own.
+- 32da70 `other/heap_find.cpp`: the names of the locals `new_hash_bits` and `new_recent_bits` decide which of the two stands first on the stack; some other pairs of names cost 8 rows.
 - d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/convert.c` and the functions that call it: the callers match only through `bink/convert_all.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.

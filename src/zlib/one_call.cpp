@@ -1,5 +1,7 @@
-// zlib 1.1.4 (Jean-loup Gailly, Mark Adler; zlib licence, see orig/README), which D3DX brings along. The version is in retail's own strings.
-// The sources stand unchanged in orig/; this file links them and calls the two entries the game uses.
+// zlib 1.1.4 (Jean-loup Gailly and Mark Adler; zlib license, see orig/README): the version is in the texts of the executable. Its
+// sources stand unchanged in orig/. This file links them and holds the two entries that the game calls (1995a0, 199740): begin with
+// compress2 and uncompress, each does its whole work in one call. In zlib they have three parameters less; here the caller also says
+// where zlib gets its memory.
 // @flags /O2 /Gz /arch:SSE /d2inlT40
 // @ltcg
 // @nopin
@@ -66,14 +68,16 @@
 // @symbol inflate_codes 0x2cfd70
 // @symbol inflate_fast 0x2d0460
 extern "C" {
-// the header declares the original two with fewer parameters
+// the header declares zlib's own two, with fewer parameters
 #define compress2 zlib_compress2
 #define uncompress zlib_uncompress
 #include "orig/zlib.h"
 #undef compress2
 #undef uncompress
 
-// D3DX's versions of zlib's two one-call entries: the caller also gives the allocator
+// Compresses a piece of memory. *target_length is the room at `target` in bytes, and gets the length of the result. `level` is 0 to 9,
+// or -1 for the usual one. Returns Z_OK, Z_BUF_ERROR if there was not enough room, or another error of zlib; then *target_length has
+// not changed.
 int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length, int level,
 	alloc_func allocate, free_func release, voidpf opaque)
 {
@@ -101,6 +105,9 @@ int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong s
 	return result;
 }
 
+// Unpacks what compress2 made. *target_length is the room at `target` in bytes, and gets the length of the result. Returns Z_OK,
+// Z_BUF_ERROR if the room or the data ended too early, or another error of zlib (Z_DATA_ERROR: the data are damaged); then
+// *target_length has not changed.
 int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length,
 	alloc_func allocate, free_func release, voidpf opaque)
 {
@@ -136,6 +143,6 @@ extern int level_a, result_a;
 extern alloc_func allocate_a;
 extern free_func release_a;
 extern voidpf opaque_a;
-// stand-ins for the game's callers
+// Only for the compiler: stand-ins for the game's callers. How the arguments are passed depends on the callers (docs/STEERED.md, F).
 void call_compress() { result_a = compress2(target_a, &length_a, source_a, source_length_a, level_a, allocate_a, release_a, opaque_a); }
 void call_uncompress() { result_a = uncompress(target_a, &length_a, source_a, source_length_a, allocate_a, release_a, opaque_a); }

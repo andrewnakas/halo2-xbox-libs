@@ -1,0 +1,20 @@
+heap_front_end.cpp: 329e40-32a6f0 32a7b0 32a7d0 32a7f0 32a810 32a830 32a850 32ac90 32ae00 | The heap library as others see it: virtual functions. Begin here; the constructor at the end builds everything. include/other_lib.h explains the words.
+heap.cpp: 32be10-32cc40 | The heap: which cache serves which size, and everything that works on all caches together.
+heap_cache.cpp: 32e020-32eaa0 | A cache: a bucket with two stacks of allocations in front, so that most calls need no page.
+heap_bucket.cpp: 32f840-32fd20 | A bucket: the pages of one length that have room, and the arithmetic between addresses and numbers of allocations.
+heap_page.cpp: 32efb0-32f6e0 | A page and its bit vector.
+heap_connections.cpp: 32f740-32f820 | What a bucket belongs to.
+heap_new_pages.cpp: 32b0e0-32bd20 | All pages of a heap: headers in groups, memory from a larger cache or from the source.
+heap_find.cpp: 32cdf0-32deb0 | The tables that give the page of an address.
+heap_areas.cpp: 329d20-329e20 | The usual source of memory: the virtual memory of the machine.
+heap_lock.cpp: 32ec10-32ed60 | The lock of a whole heap, which also says whether the others are needed.
+heap_spinlock.cpp: 32ae90-32b070 | The lock for one thread at a time.
+heap_sharelock.cpp: 32fea0-330260 | The lock for many readers or one writer.
+heap_lists.cpp: 32ee70-32efa0 | Linked lists.
+heap_limits.cpp: 32edd0-32ee60 | Powers of two, and the constants of the system.
+heap_failures.cpp: 32ae20 32ae60 | How the heap library reports failures.
+havok_default_filter.cpp: 372ba0 372bb0 372bf0 | The end of the physics library's code: what makes its default collision filter.
+forwarding.cpp: 2d6fb0 36d1d7 | Two functions that only hand over.
+# The files of the heap library are cut as they were for the match: the functions of a file stand together in retail, and all have the flags /O2
+# /GX, heap_cache.cpp /arch:SSE too. Which functions must see each other was not tried.
+# zlib: src/zlib/one_call.cpp links src/zlib/orig, which is zlib 1.1.4 itself and stays as it is.

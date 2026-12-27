@@ -492,7 +492,7 @@
 379bfa destroy_no_memory_exception | The exception for "no memory" of operator new. The function that throws it first makes it, and registers this (src/libcmt/exception_objects.cpp).
 379c10 destroy_heap_area_source | Destroys it: that only sets the pointer to its methods again.
 379c20 destroy_heap_table_lock | Closes the semaphore of the lock, if threads ever had to wait for it.
-379c30 destroy_heap_table_guard | The guard inside that table. The first heap makes it, and registers this (src/other/329e40.cpp).
+379c30 destroy_heap_table_guard | The guard inside that table. The first heap makes it, and registers this (src/other/heap_front_end.cpp).
 379c40 destroy_havok_default_filter_type | Forgets the name that g_havok_default_filter_type may have been given.
 # --- globals
 411ec8 havok_callbacks_members | the settings that CinfoFunctions declares (ours)

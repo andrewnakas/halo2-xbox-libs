@@ -208,9 +208,9 @@ HRESULT __stdcall XOnlineFriendsRemove(long player, const s_user_id *who)
 	return g_online_client->friends_remove(player, who);
 }
 
-// The game calls it by this name, but it only takes invitations back; sending them is `XOnlineGameInviteSend`.
+// Takes invitations to a game back, from `count` friends, or from all with 0. Sending them is XOnlineGameInviteSend.
 // @retail 0x3a07e5
-HRESULT __stdcall XOnlineFriendsGameInvite(long player, qword session, dword count, const s_friend *friends)
+HRESULT __stdcall XOnlineFriendsCancelGameInvite(long player, qword session, dword count, const s_friend *friends)
 {
 	return g_online_client->friends_withdraw_invitations(player, session, count, friends);
 }

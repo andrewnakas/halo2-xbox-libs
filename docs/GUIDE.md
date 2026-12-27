@@ -126,6 +126,10 @@ same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (regis
 the result (`palette.cpp` last): do not move any. Functions and data that the game calls or uses keep their upstream names in the object files
 (`#define g_device data_404fe0` and the like), or `gamelink.py` does not find them.
 
+**other** the heap library (329d20..330310) `/O2 /GX`, C++, `heap_cache.cpp` `/arch:SSE` too; classes and a list of words in `other_lib.h`,
+files in `docs/files/other.txt`. The end of the physics library's code (372ba0..372c4a) has the same flags. zlib (`src/zlib/one_call.cpp`,
+which links `orig/`): `/O2 /Gz /arch:SSE /d2inlT40`.
+
 **libcmt** `/O1` without `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++
 classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (thread data, locks,
 errors), `crt_files.h` (streams, file handles), `crt_format.h`, `crt_float.h` (numbers and text), `crt_math.h`, `crt_eh.h` and

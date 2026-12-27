@@ -12,9 +12,9 @@ leaked material are in here or were used: see [LEGAL.md](LEGAL.md) and [PROVENAN
 
 Nearly every function has a name, a sentence that says what it does, and its address in the executable; the files are sorted by subject.
 Start with [docs/READING_THE_SOURCE.md](docs/READING_THE_SOURCE.md). Names and forms follow
-[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled). Not done yet: `src/other` and `src/zlib`. `python tools/words.py stat`
-counts what is left. Help is very welcome: [CONTRIBUTING.md](CONTRIBUTING.md), and the
-[issues](https://github.com/andrewnakas/halo2-xbox-libs/issues) say who works on what.
+[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled). `python tools/words.py stat` counts what is left. Help is very
+welcome: [CONTRIBUTING.md](CONTRIBUTING.md), and the [issues](https://github.com/andrewnakas/halo2-xbox-libs/issues) say who works on
+what.
 
 310 functions are assembly: 241 were hand-written in retail, 69 came from Intel's compiler. [docs/STEERED.md](docs/STEERED.md) lists the
 places in the C and C++ sources that are worded only for the compiler.

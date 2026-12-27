@@ -569,6 +569,7 @@ address,name,what it holds
 462a00,g_powers_of_ten,10 to the powers 1..7; 8..56; 64..448 and 512..3584: 7 for each digit of the exponent to the base of eight
 462b60,g_negative_powers_of_ten,the same with negative exponents
 462cbc,g_heap_area_source,an object of c_area_source; nothing else refers to it
+462cc0,g_heap_use_prefetch,true: the processor can load cache lines ahead. Nothing changes it
 462cc8,g_utf8_offsets,what the marks in the bytes of a sequence add up to
 462ce0,g_utf8_following_bytes,how many bytes follow the first byte of a UTF-8 character
 462de0,g_unicode_replacement,0xfffd; stands for a character that cannot be shown in UTF-16
@@ -902,6 +903,7 @@ address,name,what it holds
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
 480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
+480118,g_havok_allocator,where the objects of the physics library get their memory
 480120,g_havok_base_type_descriptor,Defines the root Havok serializable type descriptor inherited by physics classes
 480174,g_havok_service_registrations,Heads the list of records that create the shared services and say where each is stored
 480184,g_havok_callbacks_type,describes the record of callbacks that a class has
@@ -975,8 +977,18 @@ address,name,what it holds
 480ee4,g_create_lock,makes a critical section; returns 0 on failure
 480ee8,g_locale_code_page_wanted,the program asked for the code page of the locale
 480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text
+480ef0,g_heap_area_page_size,what c_area_source::get_page_size returns; 0 before the first call
+480ef8,g_heap_shared_find,room for the page table that heaps can share (a c_find)
+480f78,g_heap_shared_find_users,heaps that use that table now
 480f7c,g_heap_table_lock,guards the table that all heaps share
 480f90,g_heap_table_guard,what that table itself uses as its lock
+480fb8,g_heap_spinlock_semaphore_makers,threads that make a semaphore for a c_spinlock now
+480fbc,g_heap_system_limits_users,living objects with the base class c_system_limits; the first one fills in the four values behind
+480fc0,g_heap_area_alignment,0x10000 bytes. Never read
+480fc4,g_heap_processor_count,1. Never read
+480fc8,g_heap_machine_memory,0x4000000 bytes: 64 MB. Never read
+480fcc,g_heap_page_size,0x1000 bytes: the smallest page that a heap accepts
+480fd0,g_heap_sharelock_semaphore_makers,threads that make a semaphore for a c_sharelock now
 480fd8,g_unit_globals,
 483fe8,g_input_device_count,
 483fea,g_input_devices_used,
