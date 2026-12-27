@@ -548,7 +548,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 		if (flags == 0)
 			return;
 	}
-	if (flags & k_swap_draw)
+	if (flags & k_clear_depth)
 	{
 		switch (depth->format_code())
 		{
