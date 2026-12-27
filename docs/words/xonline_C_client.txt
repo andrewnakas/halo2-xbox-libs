@@ -1,0 +1,12 @@
+0 references | how often the library was started and not yet cleaned up | from the other files, not used here
+4 title_id | the title, as the servers get it | sure
+8 title_version | the version of the title; goes into the head of stored files and into the launch data for an update | sure
+1c domain | up to four letters and a zero; "GSRV" selects other sectors for the accounts and leaves out the memory units | sure (what the letters mean: open)
+94 settings | the handle of the disk that the settings sectors are read from | sure
+d0 users | the four users that are logged on, or 0 (3a0f6c returns it; elsewhere online_users) | sure
+724 account_file | the file with the time of the last logon of each account | sure
+728 account_file_task | the task that opens it | sure
+72c account_file_state | 1 opening, 2 open, 5 closing, 6 closed, 8 failed | sure
+13a8 states | four records of 0x48 bytes, one for each user; at 0x3c the teams of the user (info) | sure for 0x3c
+1850 storage_title_id | the title whose storage is used for files; begins as title_id | sure
+1854 team_title | the title the teams belong to; 0 = title_id is put in at the first use | sure

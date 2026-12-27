@@ -10,6 +10,77 @@ extern "C"
 	int __stdcall CloseHandle(void *);
 }
 
+// Results of the public functions and of the tasks: 0 = goes on
+#define STATUS_UNSUCCESSFUL        0xc0000001
+#define ONLINE_DONE                0x1500f0    // the task has ended well
+#define ONLINE_LOGGED_ON           0x1510f0
+#define ONLINE_USERS_CHANGING      0x1513f0    // the new tickets are in use, the gateway is told about the users
+#define ONLINE_USERS_CHANGED       0x1513f1
+#define ONLINE_NOT_LOGGED_ON       0x80150002
+#define ONLINE_NOT_STARTED         0x80150005  // there is no client
+#define ONLINE_FAILED              0x80150007
+#define ONLINE_NO_MEMORY           0x80150008
+#define ONLINE_CANNOT_LOG_ON       0x80151001  // what the caller sees of the details 0x801519xx
+#define ONLINE_PRESENCE_REFUSED    0x80151003  // the presence server answered 0x80152001
+#define ONLINE_CONNECTION_LOST     0x80151004
+#define ONLINE_CLOSED_BY_SERVER    0x80151005  // the connection was lost with reason 2
+#define ONLINE_SERVICE_NOT_WANTED  0x80151100  // the logon did not ask for this service
+#define ONLINE_CHANGE_FAILED       0x80151300  // change of the users
+#define LOGON_DETAILS              0x80151900  // the group of the following ones
+#define LOGON_NO_ADDRESS           0x80151901  // no complete network address
+#define LOGON_ACCOUNT_FAILED       0x80151906  // the account of the console
+#define LOGON_TICKET_FAILED        0x80151908  // the ticket for users and console
+#define LOGON_SERVICES_FAILED      0x8015190a  // the tickets of the services
+#define LOGON_ACCOUNT_OUTDATED     0x8015190c  // the servers want the console to get a new account
+#define LOGON_GATEWAY_FAILED       0x8015190e
+#define LOGON_PRESENCE_FAILED      0x8015190f
+#define LOGON_TIMEOUT              0x80151911
+#define LOGON_CONSOLE_FAILED       0x80151914  // the last request, the one for the console itself
+#define LOGON_TICKET_REFUSED       0x80151915  // the ticket is revoked, expired or damaged
+#define LOGON_NOT_SAVED            0x80151916  // only the saved ticket was wanted, and there is none
+#define LOGON_NO_ROUTER            0x80151917  // no router answered
+#define LOGON_ROUTER_FAILED        0x80151919
+#define PRESENCE_ERROR_2001        0x80152001  // answers of the presence server
+#define PRESENCE_ERROR_2005        0x80152005
+// How far a step of the logon is (the two-bit fields of s_logon_task)
+#define STEP_RUNNING               1
+#define STEP_DONE                  2
+#define STEP_FAILED                3
+// States of the tasks that get tickets
+#define TICKET_SEARCH_FILE         2           // looks for a saved ticket
+// States of the cache files
+#define FILE_OPENING               1
+#define FILE_OPEN                  2
+#define FILE_STORING               3           // a record is being stored
+#define FILE_STORED                4
+#define FILE_SAVING                5           // all blocks are being written
+#define FILE_SAVED                 6
+#define FILE_NONE                  8           // not to be used
+// States of the logon
+#define LOGON_ADDRESS              1           // waits until the console has an address
+#define LOGON_START_ACCOUNT        9
+#define LOGON_ACCOUNT              10          // waits for the account of the console
+#define LOGON_START_TICKET         11
+#define LOGON_TICKET               12          // waits for the ticket for users and console
+#define LOGON_START_SERVICES       13
+#define LOGON_SERVICES             14          // waits for the tickets of the services
+#define LOGON_TAKE_SERVICES        15          // puts the new tickets into use
+#define LOGON_GATEWAY              16          // waits for the secure connection
+#define LOGON_PRESENCE             17          // waits for the presence server
+#define LOGON_ASK_KEY              19          // asks for the signing key
+#define LOGON_KEY                  20
+#define LOGON_PROBE                21          // waits until the kind of router is known
+#define LOGON_OVER                 99          // logged on, or failed; the connection is watched
+// State of the secure connection, as function_3cfd65 gives it
+#define GATEWAY_LOST               1
+#define GATEWAY_ON                 6
+// Services by number
+#define SERVICE_PRESENCE           1
+#define SERVICE_SIGNATURES         12
+#define SERVICE_PROBE              20          // the second server that finds out the kind of router
+// User flags
+#define GUEST_NUMBER               3           // 0 = the user himself
+
 #pragma pack(push, 4)
 struct s_user                     // 0x70 bytes, four per console
 {
@@ -21,12 +92,12 @@ struct s_user                     // 0x70 bytes, four per console
 
 struct s_session                  // 0xdc bytes: what two consoles need to talk
 {
-	byte secret[0x60];
-	byte shared[0x60];            // 0x60
+	byte private_number[0x60];    // of the exchange of keys (Diffie-Hellman)
+	byte public_number[0x60];     // 0x60
 	byte key[16];                 // 0xc0
-	dword index;                  // 0xd0
-	byte *field_d4;
-	dword users;                  // 0xd8: a byte for each player
+	dword index;                  // 0xd0: of its ticket
+	byte *ticket_size;            // 0xd4: a number: of the ticket and what goes with it when it is sent
+	dword users;                  // 0xd8: a byte for each user: guest number and other flags, 0x20 = here, upper two bits = place in the ticket
 };
 
 struct s_services_ticket          // 0x6e0 bytes
@@ -44,7 +115,7 @@ struct s_services_ticket          // 0x6e0 bytes
 	byte unknown_64[0xdc - 0x64];
 	s_session session;            // 0xdc
 	dword address;                // 0x1b8
-	dword field_1bc;
+	dword send_limits;            // 0x1bc: bytes a second, and in the lowest byte how many seconds ahead
 	word short_ports[12];         // 0x1c0
 	word long_ports[4];           // 0x1d8
 	HRESULT user_results[4];      // 0x1e0
@@ -57,7 +128,7 @@ struct s_services_ticket          // 0x6e0 bytes
 	byte unknown_248[0x2b8 - 0x248];
 	byte key[16];                 // 0x2b8
 	byte digest[20];              // 0x2c8
-	byte *field_2dc;
+	byte *ticket_size;            // 0x2dc: a number
 	byte unknown_2e0[0x6e0 - 0x2e0];
 };
 
@@ -100,16 +171,16 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	s_lookup lookup;              // 0x38
 	HRESULT lookup_result;        // 0x50
 	byte unknown_54[0x688 - 0x54];
-	dword cache_only;             // 0x688
-	s_services_ticket *new_ticket;   // 0x68c
-	s_services_ticket *old_ticket;   // 0x690
+	dword file_only;              // 0x688: do not ask the servers
+	s_services_ticket *new_ticket;   // 0x68c: empty, takes the place of a saved one that is to be renewed
+	s_services_ticket *old_ticket;   // 0x690: stands in when the servers fail
 	s_services_ticket *ticket;    // 0x694
 };
 
 struct s_machine_task;
 struct s_console_task;
 struct s_request;
-struct s_connection;
+struct s_message_list;
 
 struct s_logon_task               // 0x414 bytes
 {
@@ -117,28 +188,28 @@ struct s_logon_task               // 0x414 bytes
 	void *cleanup;
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc: what the caller sees
-	HRESULT status;               // 0x10
+	HRESULT status;               // 0x10: the same in detail
 	dword state;                  // 0x14
 	byte timer[0x14];             // 0x18
 	dword deadline;               // 0x2c
-	dword no_network : 1;         // 0x30
-	dword flag_1 : 1;
+	dword no_network : 1;         // 0x30: from here to error the details of what went wrong
+	dword unknown_console : 1;
 	dword refused_console : 1;
 	dword no_memory : 1;
-	dword flag_4 : 16;
+	dword flag_4 : 16;            // refused user, state of the router, of the account, of ticket and services, their look-ups
 	dword services_lookup : 2;    // 20
-	dword flag_22 : 6;
+	dword flag_22 : 6;            // whether saved tickets were used
 	dword gateway_state : 2;      // 28
 	dword presence_state : 2;     // 30
 	dword error;                  // 0x34
-	dword saved_machine;          // 0x38
+	dword saved_machine;          // 0x38: may be used; the same for the next two
 	dword saved_ticket;           // 0x3c
 	dword saved_services;         // 0x40
-	dword field_44;
-	dword reconnected;            // 0x48
+	dword new_tickets;            // 0x44: a saved ticket must not stand in when the servers fail
+	dword reconnected;            // 0x48: the second try after the gateway failed
 	long socket;                  // 0x4c
-	void *buffer;                 // 0x50
-	void *field_54;
+	void *router_memory;          // 0x50
+	void *router_task;            // 0x54: asks the home router to forward our port
 	s_machine_task *machine_task; // 0x58
 	s_console_task *console_task; // 0x5c
 	void *console_ticket;         // 0x60
@@ -147,8 +218,8 @@ struct s_logon_task               // 0x414 bytes
 	s_services_task *services_task;   // 0xa8
 	s_services_ticket *services_ticket;   // 0xac
 	dword accounts_saved;         // 0xb0
-	void *presence_task;          // 0xb4
-	dword field_b8;
+	void *presence_task;          // 0xb4: tells the presence server and fetches the lists of friends
+	dword change_waits;           // 0xb8: a change of the users has begun; its event is set once the gateway is on
 	HRESULT user_results[4];      // 0xbc
 	s_user users[4];              // 0xcc
 	s_service services[16];       // 0x28c
@@ -160,17 +231,17 @@ struct s_logon_task               // 0x414 bytes
 struct s_machine { byte unknown_00[0x6c]; };
 
 struct s_network_address { byte unknown_00[0x24]; };
-struct s_network_status { byte unknown_00[0xc]; dword field_c; byte unknown_10[0x24]; dword field_34; dword field_38; };
+struct s_network_status { byte unknown_00[0xc]; dword router; byte unknown_10[0x24]; dword has_router; dword port; };
 struct s_account_record { qword id; int64 time; dword unknown_10, unknown_14; };
 
-struct s_player                   // 0x48 bytes
+struct s_player                   // 0x48 bytes: the lists of a user (seen from its flags on)
 {
-	dword flags;
+	dword flags;                  // 0x40: the list of messages must be fetched anew
 	byte unknown_04[0x28];
-	s_connection *connection;     // 0x2c
+	s_message_list *messages;     // 0x2c
 	byte unknown_30[0x18];
 };
-struct s_connection { byte unknown_00[8]; long event; };
+struct s_message_list { byte unknown_00[8]; long handle; };   // handle: of the event that tells of new messages
 
 struct c_events { void function_3bbacf(s_user *before, s_user *after); };
 
@@ -200,15 +271,15 @@ struct c_client
 	dword ticket_count;           // 0x5a8
 	s_services_ticket *tickets[16];   // 0x5ac
 	byte unknown_5ec[0x6b8 - 0x5ec];
-	byte user_marks[4];           // 0x6b8
+	byte user_marks[4];           // 0x6b8: bit 1: the servers have refused the user
 	byte signing_key[0x64];       // 0x6bc
 	dword signing_key_known;      // 0x720
 	void *account_file;           // 0x724
 	void *account_file_task;      // 0x728
-	dword account_file_state;     // 0x72c: 1 opening, 2 open, 5 closing, 6 closed, 8 failed
+	dword account_file_state;     // 0x72c
 	void *ticket_file;            // 0x730
 	void *ticket_file_task;       // 0x734
-	dword ticket_file_state;      // 0x738: 3 writing, 4 written
+	dword ticket_file_state;      // 0x738
 	dword ticket_file_dirty;      // 0x73c
 	byte unknown_740[0xca8 - 0x740];
 	void *services_file;          // 0xca8
@@ -220,20 +291,20 @@ struct c_client
 	byte unknown_14d4[0x1580 - 0x14d4];
 	c_events events;              // 0x1580
 	byte unknown_1581[0x1b9c - 0x1581];
-	dword field_1b9c;
+	dword server_address;         // 0x1b9c: that the name service gave for files
 
 	void function_3a33f0(s_services_task *task);
-	HRESULT function_3a346d(void *console_ticket, const dword *services, dword count, dword cache_only, void *event, s_services_task **out);
+	HRESULT function_3a346d(void *console_ticket, const dword *services, dword count, dword file_only, void *event, s_services_task **out);
 	void function_3a36ed();
 	void function_3a3700(s_logon_task *task);
 	long function_3a389d(qword id);
 	HRESULT function_3a38b7(dword id, s_service_info *info);
 	s_session *function_3a3920(dword id);
-	HRESULT function_3a3960(dword id, long, long, long, long, long);
-	HRESULT function_3a39b3(dword id, long, long, long, long, long, long);
+	HRESULT function_3a3960(dword id, long time, long data, long data_size, long out, long out_size);
+	HRESULT function_3a39b3(dword id, long times, long count, long out, long out_size, long data, long data_size);
 	s_session *function_3a3a09(dword id);
-	long function_3a3a0e(dword id, long, long, long, long, long);
-	long function_3a3a35(dword id, long, long, long, long, long, long);
+	long function_3a3a0e(dword id, long time, long data, long data_size, long out, long out_size);
+	long function_3a3a35(dword id, long times, long count, long out, long out_size, long data, long data_size);
 	dword function_3a3a5f(dword id);
 	HRESULT function_3a3a80(s_logon_task *task);
 
@@ -248,7 +319,7 @@ struct c_client
 	HRESULT function_3a1e60(s_machine_task *task);
 	HRESULT function_3a22d5(dword use_saved, void *event, s_machine_task **out);
 	HRESULT function_3a23e4(s_console_task *task);
-	HRESULT function_3a2a72(const s_machine *machine, dword cache_only, void *event, s_console_task **out);
+	HRESULT function_3a2a72(const s_machine *machine, dword file_only, void *event, s_console_task **out);
 	HRESULT function_3a2c1d(s_services_task *task);
 	void function_3ab2b5(s_logon_task *task);
 	void function_3b064a(void *task);
@@ -259,27 +330,27 @@ struct c_client
 	void function_3b8c8c(long player);
 	HRESULT function_3b9d63(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
 	HRESULT function_3ba54a(dword service, long, const char *path, long, dword *, long, long, dword *, long, dword timeout, void *event, long, s_request **);
-	HRESULT function_3bf5de(long);
+	HRESULT function_3bf5de(long kind);
 	HRESULT function_3c0452(void *file, void *task);
-	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long);
+	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long save);
 	void function_3c20d2(void *, dword tag);
 	void *function_3c20f9(dword size, dword tag);
 	void function_3c210d(void *);
-	HRESULT function_3c36e6(s_services_ticket *, long, long, long, long, long, long);
-	HRESULT function_3c4e48(s_services_ticket *, long, long, long, long, long);
-	HRESULT function_3c5081(void *, dword *);
+	HRESULT function_3c36e6(s_services_ticket *, long times, long count, long out, long out_size, long data, long data_size);
+	HRESULT function_3c4e48(s_services_ticket *, long time, long data, long data_size, long out, long out_size);
+	HRESULT function_3c5081(void *task, dword *port);
 	void function_3c58af(void *);
 	long function_3c5ef6(void *);
-	HRESULT function_3c6472(dword, dword, void *event, void *buffer);
+	HRESULT function_3c6472(dword router, dword port, void *event, void *memory);
 	long function_3cf91e(qword *ids);
 	long function_3cf94a(long player, void *event);
-	void function_3cf96f(dword, dword);
+	void function_3cf96f(dword rate, dword seconds);
 	void function_3cf985();
 	void function_3cf990(void *timer, void *event, dword milliseconds);
-	void function_3cf99b(long);
+	void function_3cf99b(long lock);
 	void function_3cfbc6(dword address, qword *ids, void *event);
-	dword function_3cfbd1(dword address, dword);
-	dword function_3cfd65(long, dword *reason);
+	dword function_3cfbd1(dword address, dword close);
+	dword function_3cfd65(long own_address, dword *reason);
 };
 
 void __stdcall function_2d61cb(void *event);
@@ -319,7 +390,7 @@ void c_client::function_3a33f0(s_services_task *task)
 	function_3c210d(task);
 }
 
-HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, dword count, dword cache_only, void *event, s_services_task **out)
+HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, dword count, dword file_only, void *event, s_services_task **out)
 {
 	HRESULT result;
 	dword i;
@@ -327,13 +398,13 @@ HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, d
 	if (task == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	function_3b064a(task);
 	task->result = 0;
 	task->event = event;
-	task->cache_only = cache_only;
+	task->file_only = file_only;
 	task->run = &c_client::function_3a2c1d;
 	task->cleanup = &c_client::function_3a33f0;
 	task->console_ticket = console_ticket;
@@ -341,14 +412,14 @@ HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, d
 	if (task->ticket == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	task->new_ticket = (s_services_ticket *)function_3c20f9(sizeof(s_services_ticket), 0x2018);
 	if (task->new_ticket == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	for (i = 0; i < user_count; i++)
@@ -396,9 +467,9 @@ HRESULT c_client::function_3a346d(void *console_ticket, const dword *services, d
 	if (console_ticket != 0)
 	{
 		task->lookup_result = function_3a1544(2, event, &task->lookup);
-		current->services_lookup = 1;
+		current->services_lookup = STEP_RUNNING;
 	}
-	task->state = 2;
+	task->state = TICKET_SEARCH_FILE;
 	function_3a2c1d(task);
 	*out = task;
 done:
@@ -425,16 +496,16 @@ void c_client::function_3a3700(s_logon_task *task)
 {
 	function_3cfd65(0, 0);
 	function_3cf990(task->timer, 0, -1);
-	field_1b9c = 0;
+	server_address = 0;
 	if (task->socket != -1)
 	{
 		function_3cd193(task->socket);
 		task->socket = -1;
 	}
-	if (task->field_54 != 0)
-		function_3b0670(task->field_54);
-	if (task->buffer != 0)
-		function_3c20d2(task->buffer, 0x8043);
+	if (task->router_task != 0)
+		function_3b0670(task->router_task);
+	if (task->router_memory != 0)
+		function_3c20d2(task->router_memory, 0x8043);
 	if (task->machine_task != 0)
 		function_3b0670(task->machine_task);
 	if (task->console_task != 0)
@@ -489,12 +560,12 @@ long c_client::function_3a389d(qword id)
 HRESULT c_client::function_3a38b7(dword id, s_service_info *info)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	if (logon == 0)
-		return 0x80150002;
+		return ONLINE_NOT_LOGGED_ON;
 	long i = find_service(services, id);
 	if (i == -1)
-		return 0x80151100;
+		return ONLINE_SERVICE_NOT_WANTED;
 	if (info != 0)
 		*info = *(s_service_info *)&services[i];
 	return services[i].result;
@@ -507,20 +578,20 @@ s_session *c_client::function_3a3920(dword id)
 	return ticket != 0 ? &ticket->session : 0;
 }
 
-HRESULT c_client::function_3a3960(dword id, long a, long b, long c, long d, long e)
+HRESULT c_client::function_3a3960(dword id, long time, long data, long data_size, long out, long out_size)
 {
 	long i = find_service(services, id);
 	if (i != -1 && services[i].ticket != 0)
-		return function_3c4e48(services[i].ticket, a, b, c, d, e);
-	return 0xc0000001;
+		return function_3c4e48(services[i].ticket, time, data, data_size, out, out_size);
+	return STATUS_UNSUCCESSFUL;
 }
 
-HRESULT c_client::function_3a39b3(dword id, long a, long b, long c, long d, long e, long f)
+HRESULT c_client::function_3a39b3(dword id, long times, long count, long out, long out_size, long data, long data_size)
 {
 	long i = find_service(services, id);
 	if (i != -1 && services[i].ticket != 0)
-		return function_3c36e6(services[i].ticket, a, b, c, d, e, f);
-	return 0xc0000001;
+		return function_3c36e6(services[i].ticket, times, count, out, out_size, data, data_size);
+	return STATUS_UNSUCCESSFUL;
 }
 
 s_session *c_client::function_3a3a09(dword id)
@@ -528,14 +599,14 @@ s_session *c_client::function_3a3a09(dword id)
 	return function_3a3920(id);
 }
 
-long c_client::function_3a3a0e(dword id, long a, long b, long c, long d, long e)
+long c_client::function_3a3a0e(dword id, long time, long data, long data_size, long out, long out_size)
 {
-	return SUCCEEDED(function_3a3960(id, a, b, c, d, e));
+	return SUCCEEDED(function_3a3960(id, time, data, data_size, out, out_size));
 }
 
-long c_client::function_3a3a35(dword id, long a, long b, long c, long d, long e, long f)
+long c_client::function_3a3a35(dword id, long times, long count, long out, long out_size, long data, long data_size)
 {
-	return SUCCEEDED(function_3a39b3(id, a, b, c, d, e, f));
+	return SUCCEEDED(function_3a39b3(id, times, count, out, out_size, data, data_size));
 }
 
 dword c_client::function_3a3a5f(dword id)
@@ -558,86 +629,86 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 	if (logon == task)
 	{
 		result = 0;
-		if (services_file_state == 1 || services_file_state == 3 || services_file_state == 5)
+		if (services_file_state == FILE_OPENING || services_file_state == FILE_STORING || services_file_state == FILE_SAVING)
 		{
 			result = function_3b065b(services_file_task);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
-				if (services_file_state == 1)
-					services_file_state = 2;
-				else if (services_file_state == 3)
-					services_file_state = 4;
-				else if (services_file_state == 5)
-					services_file_state = 6;
+				if (services_file_state == FILE_OPENING)
+					services_file_state = FILE_OPEN;
+				else if (services_file_state == FILE_STORING)
+					services_file_state = FILE_STORED;
+				else if (services_file_state == FILE_SAVING)
+					services_file_state = FILE_SAVED;
 			}
 		}
-		if (services_file_dirty && task->state >= 15 && (services_file_state == 2 || services_file_state == 4))
+		if (services_file_dirty && task->state >= LOGON_TAKE_SERVICES && (services_file_state == FILE_OPEN || services_file_state == FILE_STORED))
 		{
 			result = function_3c0452(services_file, services_file_task);
 			if (SUCCEEDED(result))
-				services_file_state = 5;
+				services_file_state = FILE_SAVING;
 			services_file_dirty = 0;
 		}
 		if (FAILED(result))
 			function_3a1171();
 
 		result = 0;
-		if (ticket_file_state == 1 || ticket_file_state == 3 || ticket_file_state == 5)
+		if (ticket_file_state == FILE_OPENING || ticket_file_state == FILE_STORING || ticket_file_state == FILE_SAVING)
 		{
 			result = function_3b065b(ticket_file_task);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
-				if (ticket_file_state == 1)
-					ticket_file_state = 2;
-				else if (ticket_file_state == 3)
-					ticket_file_state = 4;
-				else if (ticket_file_state == 5)
-					ticket_file_state = 6;
+				if (ticket_file_state == FILE_OPENING)
+					ticket_file_state = FILE_OPEN;
+				else if (ticket_file_state == FILE_STORING)
+					ticket_file_state = FILE_STORED;
+				else if (ticket_file_state == FILE_SAVING)
+					ticket_file_state = FILE_SAVED;
 			}
 		}
-		if (ticket_file_dirty && task->state >= 15 && (ticket_file_state == 2 || ticket_file_state == 4))
+		if (ticket_file_dirty && task->state >= LOGON_TAKE_SERVICES && (ticket_file_state == FILE_OPEN || ticket_file_state == FILE_STORED))
 		{
 			result = function_3c0452(ticket_file, ticket_file_task);
 			if (SUCCEEDED(result))
-				ticket_file_state = 5;
+				ticket_file_state = FILE_SAVING;
 			ticket_file_dirty = 0;
 		}
 		if (FAILED(result))
 			function_3a1134();
 
-		if (task->field_54 != 0 && function_3c5ef6(task->field_54))
+		if (task->router_task != 0 && function_3c5ef6(task->router_task))
 		{
-			result = function_3c5081(task->field_54, &value);
-			function_3c58af(task->field_54);
-			task->field_54 = 0;
-			function_3c20d2(task->buffer, 0x8043);
-			task->buffer = 0;
-			if (result == 0x1500f0 || result == 0x80151917)
+			result = function_3c5081(task->router_task, &value);
+			function_3c58af(task->router_task);
+			task->router_task = 0;
+			function_3c20d2(task->router_memory, 0x8043);
+			task->router_memory = 0;
+			if (result == ONLINE_DONE || result == LOGON_NO_ROUTER)
 				function_3cfce0(value);
 		}
 	}
 
-	if (account_file_state != 8)
+	if (account_file_state != FILE_NONE)
 	{
 		result = 0;
-		if (account_file_state == 1 || account_file_state == 5)
+		if (account_file_state == FILE_OPENING || account_file_state == FILE_SAVING)
 		{
 			result = function_3b065b(account_file_task);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
-				if (account_file_state == 1)
-					account_file_state = 2;
-				else if (account_file_state == 5)
-					account_file_state = 6;
+				if (account_file_state == FILE_OPENING)
+					account_file_state = FILE_OPEN;
+				else if (account_file_state == FILE_SAVING)
+					account_file_state = FILE_SAVED;
 			}
 		}
-		if (!task->accounts_saved && (account_file_state == 2 || account_file_state == 6))
+		if (!task->accounts_saved && (account_file_state == FILE_OPEN || account_file_state == FILE_SAVED))
 		{
 			memset(&record, 0, sizeof(record));
 			function_3303f3(&record.time);
 			for (i = 0; i < 4; i++)
 			{
-				if (task->users[i].id != 0 && !(task->users[i].flags & 3))
+				if (task->users[i].id != 0 && !(task->users[i].flags & GUEST_NUMBER))
 				{
 					record.id = task->users[i].id;
 					result = function_3c10f5(account_file, account_file_task, &record, 0, 0);
@@ -651,15 +722,15 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 			}
 			result = function_3c0452(account_file, account_file_task);
 			if (SUCCEEDED(result))
-				account_file_state = 5;
+				account_file_state = FILE_SAVING;
 			task->accounts_saved = 1;
 		}
 		if (FAILED(result))
 			function_3a10f7();
 	}
 
-	if (task->state > 1 && task->state < 99 && function_3314b0() >= task->deadline)
-		task->status = 0x80151911;
+	if (task->state > LOGON_ADDRESS && task->state < LOGON_OVER && function_3314b0() >= task->deadline)
+		task->status = LOGON_TIMEOUT;
 	else
 	{
 		long again;
@@ -668,7 +739,7 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 			again = 0;
 			switch (task->state)
 			{
-			case 1:
+			case LOGON_ADDRESS:
 			{
 				s_network_address address;
 				dword flags = function_3cd17d(&address);
@@ -677,55 +748,56 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					function_3cf990(task->timer, task->event, 200);
 					break;
 				}
+				// 0x20 = a gateway, 0x40 = a name server, 0x8000 = something is wrong with the network
 				if ((flags & 0x60) != 0x60 || (flags & 0x8000))
 				{
 					task->no_network = 1;
 					task->error = flags;
-					task->status = 0x80151901;
+					task->status = LOGON_NO_ADDRESS;
 					goto done;
 				}
 				if (logon == task)
 				{
 					s_network_status status;
 					function_3cd0b5(&status);
-					if (status.field_34 != 0)
+					if (status.has_router != 0)
 					{
-						if (FAILED(function_3c6472(status.field_c, status.field_38, task->event, task->buffer)))
+						if (FAILED(function_3c6472(status.router, status.port, task->event, task->router_memory)))
 						{
-							task->status = 0x80151919;
-							function_3c20d2(task->buffer, 0x8043);
-							task->buffer = 0;
+							task->status = LOGON_ROUTER_FAILED;
+							function_3c20d2(task->router_memory, 0x8043);
+							task->router_memory = 0;
 							goto done;
 						}
-						task->field_54 = task->buffer;
+						task->router_task = task->router_memory;
 					}
 				}
 				task->deadline = function_3314b0() + 90000;
 				function_3cf990(task->timer, task->event, 90000);
-				task->state = 9;
+				task->state = LOGON_START_ACCOUNT;
 				again = 1;
 				break;
 			}
-			case 9:
+			case LOGON_START_ACCOUNT:
 				if (FAILED(function_3a22d5(task->saved_machine, task->event, &task->machine_task)))
 				{
-					task->status = 0x80151906;
+					task->status = LOGON_ACCOUNT_FAILED;
 					goto done;
 				}
-				task->state = 10;
-			case 10:
+				task->state = LOGON_ACCOUNT;
+			case LOGON_ACCOUNT:
 				result = function_3a1e60(task->machine_task);
-				if (result == 0x1500f0)
+				if (result == ONLINE_DONE)
 				{
 					function_3b0670(task->machine_task);
 					task->machine_task = 0;
 					if (task->saved_machine)
-						task->state = 13;
+						task->state = LOGON_START_SERVICES;
 					else
 					{
 						task->saved_ticket = 0;
 						task->saved_services = 0;
-						task->state = 11;
+						task->state = LOGON_START_TICKET;
 					}
 					again = 1;
 				}
@@ -735,17 +807,17 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					goto done;
 				}
 				break;
-			case 11:
+			case LOGON_START_TICKET:
 				result = function_3a2a72(&machine, task->saved_ticket, task->event, &task->console_task);
 				if (FAILED(result))
 				{
 					task->status = result;
 					goto done;
 				}
-				task->state = 12;
-			case 12:
+				task->state = LOGON_TICKET;
+			case LOGON_TICKET:
 				result = function_3a23e4(task->console_task);
-				if (result == 0x1500f0)
+				if (result == ONLINE_DONE)
 				{
 					if (task->console_ticket != 0)
 						function_3c210d(task->console_ticket);
@@ -753,12 +825,12 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					function_3b0670(task->console_task);
 					task->console_task = 0;
 					task->saved_services = 0;
-					task->state = 13;
+					task->state = LOGON_START_SERVICES;
 					again = 1;
 				}
 				else if (FAILED(result))
 				{
-					if (result == 0x80151914)
+					if (result == LOGON_CONSOLE_FAILED)
 					{
 						function_3b0670(task->console_task);
 						task->console_task = 0;
@@ -767,22 +839,22 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							task->saved_machine = 0;
 							task->saved_ticket = 0;
 							task->saved_services = 0;
-							task->state = 9;
+							task->state = LOGON_START_ACCOUNT;
 							again = 1;
 						}
 						else
 						{
-							task->status = 0x80151908;
+							task->status = LOGON_TICKET_FAILED;
 							goto done;
 						}
 					}
-					else if (result == 0x80151916)
+					else if (result == LOGON_NOT_SAVED)
 					{
 						function_3b0670(task->console_task);
 						task->console_task = 0;
 						task->saved_ticket = 0;
 						task->saved_services = 0;
-						task->state = 9;
+						task->state = LOGON_START_ACCOUNT;
 						again = 1;
 					}
 					else
@@ -792,10 +864,11 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					}
 				}
 				break;
-			case 13:
+			case LOGON_START_SERVICES:
+				// without saved tickets of the services the ticket of the console is needed
 				if (!task->saved_services && task->console_ticket == 0)
 				{
-					task->state = 11;
+					task->state = LOGON_START_TICKET;
 					again = 1;
 					break;
 				}
@@ -809,10 +882,10 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					task->status = result;
 					goto done;
 				}
-				task->state = 14;
-			case 14:
+				task->state = LOGON_SERVICES;
+			case LOGON_SERVICES:
 				result = function_3a2c1d(task->services_task);
-				if (result == 0x1500f0)
+				if (result == ONLINE_DONE)
 				{
 					long k;
 					function_3a0ea2(task->services_task, &task->services_ticket, &value);
@@ -875,25 +948,25 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					s_session *session = &task->services_ticket->session;
 					memcpy(session->key, task->services_ticket->key, sizeof(session->key));
 					session->index = task->ticket_count;
-					session->field_d4 = task->services_ticket->field_2dc + 0x118;
+					session->ticket_size = task->services_ticket->ticket_size + 0x118;
 					if (task == change)
 					{
 						for (i = 0; i < 16; i++)
 						{
 							if (services[i].ticket != 0 && services[i].ticket->session.index == session->index)
 							{
-								memcpy(session->secret, services[i].ticket->session.secret, sizeof(session->secret));
-								memcpy(session->shared, services[i].ticket->session.shared, sizeof(session->shared));
+								memcpy(session->private_number, services[i].ticket->session.private_number, sizeof(session->private_number));
+								memcpy(session->public_number, services[i].ticket->session.public_number, sizeof(session->public_number));
 								break;
 							}
 						}
 					}
 					if (task == logon || i == 16)
 					{
-						function_3cd0c0(session->secret, sizeof(session->secret));
-						if (!function_36d206(session->shared, data_3e0190, session->secret, data_3e0130, 0x18))
+						function_3cd0c0(session->private_number, sizeof(session->private_number));
+						if (!function_36d206(session->public_number, data_3e0190, session->private_number, data_3e0130, 0x18))
 						{
-							task->status = 0x80150007;
+							task->status = ONLINE_FAILED;
 							goto done;
 						}
 					}
@@ -927,13 +1000,13 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						}
 					}
 					else
-						task->state = 15;
+						task->state = LOGON_TAKE_SERVICES;
 					again = 1;
 					break;
 				}
 				else if (FAILED(result))
 				{
-					if (result == 0x8015190c)
+					if (result == LOGON_ACCOUNT_OUTDATED)
 					{
 						function_3b0670(task->services_task);
 						task->services_task = 0;
@@ -943,28 +1016,28 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							task->saved_machine = 0;
 							task->saved_ticket = 0;
 							task->saved_services = 0;
-							task->state = 9;
+							task->state = LOGON_START_ACCOUNT;
 							again = 1;
 							break;
 						}
 						else
 						{
 							task->refused_console = 1;
-							task->status = 0x8015190c;
+							task->status = LOGON_ACCOUNT_OUTDATED;
 							goto done;
 						}
 					}
-					else if (result == 0x80151916)
+					else if (result == LOGON_NOT_SAVED)
 					{
 						function_3b0670(task->services_task);
 						task->services_task = 0;
 						function_3a0eda(task);
 						task->saved_services = 0;
-						task->state = 11;
+						task->state = LOGON_START_TICKET;
 						again = 1;
 						break;
 					}
-					else if (result == 0x80151915)
+					else if (result == LOGON_TICKET_REFUSED)
 					{
 						function_3b0670(task->services_task);
 						task->services_task = 0;
@@ -973,13 +1046,13 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							function_3a0eda(task);
 							task->saved_ticket = 0;
 							task->saved_services = 0;
-							task->state = 11;
+							task->state = LOGON_START_TICKET;
 							again = 1;
 							break;
 						}
 						else
 						{
-							task->status = 0x8015190a;
+							task->status = LOGON_SERVICES_FAILED;
 							goto done;
 						}
 					}
@@ -990,9 +1063,9 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					}
 				}
 				goto done;
-			case 15:
+			case LOGON_TAKE_SERVICES:
 			{
-				if (task->field_54 != 0)
+				if (task->router_task != 0)
 					break;
 				for (i = 0; i < 4; i++)
 				{
@@ -1016,27 +1089,28 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 				{
 					if (task->users[i].id != 0)
 					{
-						byte its = ((byte *)&task->users[i].flags)[1];
-						if (country == its)
+						byte its_country = ((byte *)&task->users[i].flags)[1];
+						if (country == its_country)
 							same = 1;
 						else
-							other = its;
+							other = its_country;
 					}
 				}
+				// the country of the console follows its users
 				if (!same && other != 0)
 				{
 					country = other;
 					function_3b0c03();
 				}
-				dword mask = task->tickets[0]->field_1bc;
-				function_3cf96f(mask & 0xffffff00, mask & 0xff);
+				dword limits = task->tickets[0]->send_limits;
+				function_3cf96f(limits & 0xffffff00, limits & 0xff);
 				if (task == change)
 				{
 					for (i = 0; i < 16; i++)
 					{
 						if (SUCCEEDED(services[i].result) && FAILED(task->services[i].result))
 						{
-							task->status = 0x80151300;
+							task->status = ONLINE_CHANGE_FAILED;
 							goto done;
 						}
 					}
@@ -1052,23 +1126,23 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					task->ticket_count = 0;
 					qword ids[4];
 					for (i = 0; i < 4; i++)
-						ids[i] = (task->users[i].flags & 3) ? 0 : task->users[i].id;
+						ids[i] = (task->users[i].flags & GUEST_NUMBER) ? 0 : task->users[i].id;
 					for (i = 0; i < 4; i++)
 						function_3b8c8c(i);
 					if (!function_3cf91e(ids))
 					{
-						task->status = 0x80151300;
+						task->status = ONLINE_CHANGE_FAILED;
 						goto done;
 					}
-					task->result = 0x1513f0;
+					task->result = ONLINE_USERS_CHANGING;
 					if (logon->event != 0)
 						for (i = 0; i < 4; i++)
-							if (players[i].connection != 0)
-								players[i].connection->event = function_3cf94a(i, logon->event);
+							if (players[i].messages != 0)
+								players[i].messages->handle = function_3cf94a(i, logon->event);
 					events.function_3bbacf(kept_users, task->users);
-					task->gateway_state = 1;
-					task->state = 16;
-					logon->field_b8 = 1;
+					task->gateway_state = STEP_RUNNING;
+					task->state = LOGON_GATEWAY;
+					logon->change_waits = 1;
 				}
 				else
 				{
@@ -1081,13 +1155,13 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					result = 0;
 					for (i = 0; i < 16; i++)
 					{
-						dword id, its;
-						if ((id = services[i].id) != 0 && (its = services[i].address) != 0 && services[i].result == 0)
+						dword id, remote;
+						if ((id = services[i].id) != 0 && (remote = services[i].address) != 0 && services[i].result == 0)
 						{
 							dword address;
-							if (function_3cd316(its, id, &address) != 0)
+							if (function_3cd316(remote, id, &address) != 0)
 							{
-								result = 0x8015190e;
+								result = LOGON_GATEWAY_FAILED;
 								break;
 							}
 							services[i].address = address;
@@ -1100,72 +1174,73 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					}
 					qword ids[4];
 					for (i = 0; i < 4; i++)
-						ids[i] = (task->users[i].flags & 3) ? 0 : task->users[i].id;
-					dword address = SUCCEEDED(function_3a38b7(1, &info)) ? info.address : 0;
+						ids[i] = (task->users[i].flags & GUEST_NUMBER) ? 0 : task->users[i].id;
+					dword address = SUCCEEDED(function_3a38b7(SERVICE_PRESENCE, &info)) ? info.address : 0;
 					if (address == 0)
-						address = SUCCEEDED(function_3a38b7(12, &info)) ? info.address : 0;
+						address = SUCCEEDED(function_3a38b7(SERVICE_SIGNATURES, &info)) ? info.address : 0;
 					function_3cfbc6(address, ids, task->event);
 					if (address == 0)
 					{
-						task->state = 19;
+						task->state = LOGON_ASK_KEY;
 						again = 1;
 					}
 					else
 					{
 						if (task->event != 0)
 							for (i = 0; i < 4; i++)
-								if (players[i].connection != 0)
-									players[i].connection->event = function_3cf94a(i, task->event);
-						task->gateway_state = 1;
-						task->state = 16;
+								if (players[i].messages != 0)
+									players[i].messages->handle = function_3cf94a(i, task->event);
+						task->gateway_state = STEP_RUNNING;
+						task->state = LOGON_GATEWAY;
 					}
 				}
-				if (function_3a38b7(1, &info) == 0x80151101)
+				// for this answer about the presence service (what it means is not visible here) the lists of messages are fetched anew
+				if (function_3a38b7(SERVICE_PRESENCE, &info) == 0x80151101)
 					for (i = 0; i < 4; i++)
-						if (players[i].connection != 0)
+						if (players[i].messages != 0)
 							players[i].flags |= 0x40;
 				break;
 			}
-			case 16:
+			case LOGON_GATEWAY:
 			{
 				dword gateway = function_3cfd65(0, 0);
-				if (gateway == 1)
+				if (gateway == GATEWAY_LOST)
 				{
-					task->gateway_state = 3;
+					task->gateway_state = STEP_FAILED;
 					if (!task->reconnected)
 					{
 						task->reconnected = 1;
 						function_3cf985();
 						for (i = 0; i < 4; i++)
-							if (players[i].connection != 0)
-								players[i].connection->event = 0;
+							if (players[i].messages != 0)
+								players[i].messages->handle = 0;
 						task->saved_services = 0;
-						task->state = 13;
+						task->state = LOGON_START_SERVICES;
 						again = 1;
 						break;
 					}
 					else
 					{
-						task->status = task == logon ? 0x8015190e : 0x80151300;
+						task->status = task == logon ? LOGON_GATEWAY_FAILED : ONLINE_CHANGE_FAILED;
 						goto done;
 					}
 				}
-				else if (gateway == 6)
+				else if (gateway == GATEWAY_ON)
 				{
-					task->gateway_state = 2;
-					if (SUCCEEDED(function_3a38b7(1, &info)))
+					task->gateway_state = STEP_DONE;
+					if (SUCCEEDED(function_3a38b7(SERVICE_PRESENCE, &info)))
 					{
-						task->presence_state = 1;
-						task->state = 17;
+						task->presence_state = STEP_RUNNING;
+						task->state = LOGON_PRESENCE;
 					}
 					else
-						task->state = 19;
+						task->state = LOGON_ASK_KEY;
 					again = 1;
 					break;
 				}
 				goto done;
 			}
-			case 17:
+			case LOGON_PRESENCE:
 			{
 				reason = 0;
 				switch (function_3cfd65(0, &reason))
@@ -1180,22 +1255,22 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 					task->presence_task = 0;
 					if (SUCCEEDED(result))
 					{
-						task->presence_state = 2;
-						task->state = 19;
+						task->presence_state = STEP_DONE;
+						task->state = LOGON_ASK_KEY;
 						again = 1;
 					}
-					else if (result == 0x80152005)
+					else if (result == PRESENCE_ERROR_2005)
 					{
 						function_3cf985();
 						function_3a36ed();
 						if (task == logon)
 						{
 							for (i = 0; i < 4; i++)
-								if (players[i].connection != 0)
-									players[i].connection->event = 0;
-							task->presence_state = 3;
-							task->error = 0x80152005;
-							task->status = 0x80151004;
+								if (players[i].messages != 0)
+									players[i].messages->handle = 0;
+							task->presence_state = STEP_FAILED;
+							task->error = PRESENCE_ERROR_2005;
+							task->status = ONLINE_CONNECTION_LOST;
 							goto done;
 						}
 						else
@@ -1203,75 +1278,75 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 							for (i = 0; i < 4; i++)
 							{
 								task->user_results[i] = task->users[i].result;
-								if (players[i].connection != 0)
-									players[i].connection->event = 0;
+								if (players[i].messages != 0)
+									players[i].messages->handle = 0;
 							}
-							task->presence_state = 3;
-							task->error = 0x80152005;
-							task->status = 0x80151300;
+							task->presence_state = STEP_FAILED;
+							task->error = PRESENCE_ERROR_2005;
+							task->status = ONLINE_CHANGE_FAILED;
 							goto done;
 						}
 					}
 					else
 					{
-						task->presence_state = 3;
+						task->presence_state = STEP_FAILED;
 						task->error = result;
 						if (task == change)
 						{
 							for (i = 0; i < 4; i++)
 								task->user_results[i] = task->users[i].result;
-							task->status = 0x80151300;
+							task->status = ONLINE_CHANGE_FAILED;
 							function_3cf985();
 							for (i = 0; i < 4; i++)
-								if (players[i].connection != 0)
-									players[i].connection->event = 0;
+								if (players[i].messages != 0)
+									players[i].messages->handle = 0;
 							goto done;
 						}
 						else
 						{
-							task->status = result == 0x80152001 ? 0x80151003 : 0x8015190f;
+							task->status = result == PRESENCE_ERROR_2001 ? ONLINE_PRESENCE_REFUSED : LOGON_PRESENCE_FAILED;
 							goto done;
 						}
 					}
 					break;
-				case 1:
+				case GATEWAY_LOST:
 					if (reason == 2 && task == logon)
 					{
 						function_3a36ed();
-						task->status = 0x80151005;
+						task->status = ONLINE_CLOSED_BY_SERVER;
 					}
 					else
-						task->status = 0x80151004;
+						task->status = ONLINE_CONNECTION_LOST;
 					goto done;
 				}
 				break;
 			}
-			case 19:
+			case LOGON_ASK_KEY:
 			{
 				task->key_request = 0;
-				long k = find_service(task->services, 12);
+				long k = find_service(task->services, SERVICE_SIGNATURES);
 				if (task != change && k != -1)
 				{
-					i = 0x400;
-					if (FAILED(function_3ba54a(12, 0, "/xsig/GetSigningKey.ashx", 0, &i, 0, 0, &i, 0, 10000, task->event, 1, &task->key_request)))
+					i = 0x400;                    // i holds the size of the answer here
+					if (FAILED(function_3ba54a(SERVICE_SIGNATURES, 0, "/xsig/GetSigningKey.ashx", 0, &i, 0, 0, &i, 0, 10000, task->event, 1, &task->key_request)))
 					{
-						services[k].result = 0x80151001;
+						services[k].result = ONLINE_CANNOT_LOG_ON;
 						task->key_request = 0;
 						again = 1;
 					}
 				}
 				else
 					again = 1;
-				task->state = 20;
+				task->state = LOGON_KEY;
 				break;
 			}
-			case 20:
+			case LOGON_KEY:
 				if (task->key_request != 0)
 				{
 					result = function_3b065b(task->key_request);
 					if (result == 0)
 						break;
-					if (result == 0x1500f0)
+					if (result == ONLINE_DONE)
 					{
 						byte *data;
 						function_3b9d63(task->key_request, &data, &i, 0, 0, 0, 0);
@@ -1280,76 +1355,77 @@ HRESULT c_client::function_3a3a80(s_logon_task *task)
 						signing_key_known = 1;
 					}
 					else
-						result = 0x80151001;
-					services[find_service(task->services, 12)].result = result;
+						result = ONLINE_CANNOT_LOG_ON;
+					services[find_service(task->services, SERVICE_SIGNATURES)].result = result;
 					function_3b0670(task->key_request);
 					task->key_request = 0;
 					again = 1;
 				}
 				else
 				{
-					task->state = 21;
+					task->state = LOGON_PROBE;
 					again = 1;
 				}
 				break;
-			case 21:
+			case LOGON_PROBE:
 			{
 				union { byte bytes[4]; dword value; } address = { 0 };
-				dword single = 0;
+				dword close = 0;
 				value = 0;
 				for (long k = 0; k < 16; k++)
 				{
-					if (services[k].id == 0x14)
+					if (services[k].id == SERVICE_PROBE)
 					{
 						if (FAILED(services[k].result))
 							break;
 						address.value = services[k].address;
-						single = services[k].ticket->count == 1;
+						close = services[k].ticket->count == 1;
 					}
 					else if (SUCCEEDED(services[k].result))
 						value = 1;
 				}
-				if (address.value != 0 && value && function_3cfbd1(address.value, single) == 4)
+				// value: another service is there, too
+				if (address.value != 0 && value && function_3cfbd1(address.value, close) == 4)
 				{
 					function_2d61cb(task->event);
 					break;
 				}
 				if (task == logon)
-					task->status = 0x1510f0;
+					task->status = ONLINE_LOGGED_ON;
 				else
 				{
 					function_2d61cb(logon->event);
-					task->status = 0x1513f1;
+					task->status = ONLINE_USERS_CHANGED;
 				}
 				memcpy(users, task->users, sizeof(users));
 				online_users = users;
-				task->state = 99;
+				task->state = LOGON_OVER;
 				break;
 			}
-			case 99:
+			case LOGON_OVER:
 				if (task == logon && SUCCEEDED(task->status))
 				{
 					reason = 0;
 					switch (function_3cfd65(0, &reason))
 					{
-					case 1:
+					case GATEWAY_LOST:
 						if (reason == 2 && task == logon)
 						{
 							function_3a36ed();
-							task->status = 0x80151005;
+							task->status = ONLINE_CLOSED_BY_SERVER;
 							goto done;
 						}
 						else
-							task->status = 0x80151004;
+							task->status = ONLINE_CONNECTION_LOST;
 						goto done;
-					case 6:
-						if (task->field_b8 == 1)
+					case GATEWAY_ON:
+						if (task->change_waits == 1)
 						{
-							task->field_b8 = 0;
+							task->change_waits = 0;
 							if (change != 0 && change->event != task->event)
 								function_2d61cb(change->event);
 						}
-						if (change == 0 || change->state == 99)
+						if (change == 0 || change->state == LOGON_OVER)
 							function_3ab2b5(task);
 						break;
 					}
@@ -1363,9 +1439,9 @@ done:
 	if (task->status != 0)
 	{
 		task->result = task->status;
-		if ((task->status & 0xffffff00) == 0x80151900)
-			task->result = 0x80151001;
-		task->state = 99;
+		if ((task->status & 0xffffff00) == LOGON_DETAILS)
+			task->result = ONLINE_CANNOT_LOG_ON;
+		task->state = LOGON_OVER;
 		if (task->presence_task != 0)
 		{
 			function_3b0670(task->presence_task);

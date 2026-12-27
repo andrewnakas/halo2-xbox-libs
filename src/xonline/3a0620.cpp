@@ -15,6 +15,65 @@ extern "C"
 	__declspec(dllimport) extern byte XboxHDKey[16];
 }
 
+// Results of the public functions and of the tasks: 0 = goes on
+#define E_OUTOFMEMORY                  0x8007000e
+#define E_FAIL                         0x80004005
+#define STATUS_LOGON_FAILURE           0xc000006d  // the answer is not to be trusted: wait for another one
+#define STATUS_INSUFFICIENT_RESOURCES  0xc000009a
+#define ONLINE_DONE                    0x1500f0    // the task has ended well
+#define ONLINE_NOT_LOGGED_ON           0x80150002
+#define ONLINE_NOT_STARTED             0x80150005  // there is no client
+#define ONLINE_NO_MEMORY               0x80150008
+#define ONLINE_USER_REFUSED            0x80151006  // user unknown, or wrong key
+#define LOGON_NAME_NOT_FOUND           0x80151903
+#define LOGON_NAME_TIMEOUT             0x80151904
+#define LOGON_TICKET_FAILED            0x80151908  // the ticket for users and console
+#define LOGON_TICKET_TIMEOUT           0x80151909
+// Error codes in the answers of the ticket servers (Kerberos, RFC 1510)
+#define KDC_ERR_C_PRINCIPAL_UNKNOWN    6
+#define KDC_ERR_PREAUTH_FAILED         0x18
+#define KDC_ERR_PREAUTH_REQUIRED       0x19
+#define KRB_AP_ERR_SKEW                0x25        // our clock is wrong; the answer has set it
+// Sockets
+#define AF_INET                        2
+#define WSAEINPROGRESS                 0x2734
+#define WSAETIMEDOUT                   0x274c
+#define PORT_KERBEROS                  0x5800      // 88 in network order
+// How far a step of the logon is (the two-bit fields of s_logon_task)
+#define STEP_DONE                      2
+#define STEP_FAILED                    3
+// What became of a request for a ticket (the three-bit fields of s_logon_task)
+#define REQUEST_SENT                   1
+#define REQUEST_DONE                   2
+#define REQUEST_REFUSED                3           // or a bad answer
+#define REQUEST_NOT_SENT               4
+#define REQUEST_NOT_RECEIVED           5
+#define REQUEST_NO_MEMORY              6
+#define REQUEST_TIMED_OUT              7
+// States of the tasks that get tickets
+#define TICKET_LOOKUP                  6           // waits for the address of the server
+#define TICKET_ANSWER                  8           // waits for the answer, repeats the request
+#define TICKET_DONE                    99
+// States of the cache files
+#define FILE_OPENING                   1
+#define FILE_NONE                      8           // not to be used
+// Services by number
+#define SERVICE_PRESENCE               1
+#define SERVICE_FILE_NAMES             14
+#define SERVICE_PROBE                  20          // the second server that finds out the kind of router
+// States of the look-up of a server
+#define SERVER_NEW                     0
+#define SERVER_ASKED                   1
+#define SERVER_TIMED_OUT               2
+#define SERVER_NOT_FOUND               3
+#define SERVER_KNOWN                   4
+// The kinds of router, seen from other consoles
+#define NAT_OPEN                       1
+#define NAT_MODERATE                   2           // the second server did not reach us
+#define NAT_STRICT                     3           // a new port for each target
+// User flags
+#define GUEST_NUMBER                   3           // 0 = the user himself
+
 // stores value if *slot holds expected; returns what was there
 inline long exchange_if(long *slot, long value, long expected)
 {
@@ -43,7 +102,7 @@ struct s_service                  // 0x14 bytes
 {
 	dword id;
 	dword address;
-	dword field_8;
+	dword port;                   // only its lower half
 	long result;
 	s_service_ticket *ticket;
 };
@@ -62,14 +121,14 @@ struct s_addresses                // 0x28 bytes: answer of a name lookup
 struct s_server                   // 0x44 bytes: a server of the logon service
 {
 	char name[0x18];
-	long state;                   // 0x18: 0 new, 1 looking up, 2 failed, 3 not found, 4 known
+	long state;                   // 0x18
 	s_addresses addresses;        // 0x1c
 };
 
 struct __single_inheritance c_client;
 struct s_lookup;
 typedef HRESULT (c_client::*lookup_callback)(s_lookup *);
-struct s_lookup                   // 0x18 bytes
+struct s_lookup                   // 0x18 bytes: a task that looks up the address of a server
 {
 	lookup_callback run;
 	void (c_client::*cleanup)(s_lookup *);
@@ -81,10 +140,10 @@ struct s_lookup                   // 0x18 bytes
 
 struct s_ticket                   // 0x568 bytes
 {
-	dword machine_low, machine_high;
+	dword machine_id_low, machine_id_high;
 	byte unknown_08[0xa8 - 8];
-	void *field_a8;
-	void *field_ac;
+	void *previous;               // 0xa8: the ticket for the users before this one
+	void *account;                // 0xac
 	byte unknown_b0[0x568 - 0xb0];
 };
 
@@ -101,7 +160,7 @@ struct s_ticket_task              // 0x670 bytes: asks for a service ticket
 	dword attempt;                // 0x18
 	dword deadline;               // 0x1c
 	byte timer[0x14];             // 0x20
-	long field_34;
+	long for_console;             // 0x34
 	void *user;                   // 0x38
 	s_lookup lookup;              // 0x3c
 	s_addresses *addresses;       // 0x54
@@ -117,11 +176,11 @@ struct s_console_task             // 0xb4 bytes: the step that logs the console 
 	byte unknown_00[0xc];
 	HRESULT result;
 	byte unknown_10[0x88 - 0x10];
-	void *field_88;
+	void *request;                // 0x88
 	byte unknown_8c[0xa4 - 0x8c];
 	dword cached;                 // 0xa4
 	byte unknown_a8[4];
-	void *field_ac;
+	void *old_ticket;             // 0xac
 	void *ticket;                 // 0xb0
 };
 
@@ -139,14 +198,12 @@ struct s_logon_task               // 0x414 bytes
 {
 	byte unknown_00[0xc];
 	HRESULT result;               // 0xc
-	byte unknown_10[0x24 - 0x10];
-	dword field_24, field_28;
-	byte unknown_2c[4];
-	dword flag_0 : 1;             // 0x30
-	dword flag_1 : 1;
-	dword flag_2 : 1;
+	byte unknown_10[0x30 - 0x10];
+	dword no_network : 1;         // 0x30: from here to error the details of what went wrong
+	dword unknown_console : 1;
+	dword refused_console : 1;
 	dword no_memory : 1;
-	dword flag_4 : 3;
+	dword refused_user : 3;       // its lowest bit; the upper two are the state of the router
 	dword machine_state : 3;      // 7
 	dword ticket_state : 3;       // 10
 	dword services_state : 3;     // 13
@@ -178,13 +235,13 @@ struct s_certificate              // of the running executable
 	dword domain;                 // 0x1d4
 };
 
-struct s_task_1398 { byte unknown_00[0x164]; void *field_164; byte unknown_168[8]; void *field_170; };
-struct s_task_18a4 { byte unknown_00[0x14d0]; void *field_14d0; };
-struct s_events_1580 { void function_3bbcd3(void *client); };
+struct s_content_task { byte unknown_00[0x164]; void *file_task; byte unknown_168[8]; void *field_170; };
+struct s_texts { byte unknown_00[0x14d0]; void *file_task; };
+struct c_events { void function_3bbcd3(void *client); };
 
 struct s_logon_record             // 0x204 bytes: who is on, for the title started next
 {
-	char kind;                    // 'L'
+	char kind;                    // always 'L'
 	byte version;
 	word size;
 	s_user users[4];              // 0x4
@@ -199,13 +256,13 @@ struct c_client
 	dword title_region;           // 0xc
 	char serial[12];              // 0x10
 	dword domain[2];              // 0x1c: four letters, null-terminated
-	dword machine_low;            // 0x24
-	dword machine_high;           // 0x28
+	dword machine_id_low;         // 0x24
+	dword machine_id_high;        // 0x28
 	byte unknown_2c[0x94 - 0x2c];
-	long field_94;                // 0x94
+	long settings;                // 0x94: the part of the hard disk that holds settings and accounts
 	void *heap;                   // 0x98
 	dword unknown_9c;
-	byte field_a0[0x20];
+	byte asn_module[0x20];        // 0xa0: description of the messages of the ticket servers
 	void *logon_event;            // 0xc0
 	s_logon_task *current;        // 0xc4
 	s_logon_task *logon;          // 0xc8
@@ -219,27 +276,30 @@ struct c_client
 	byte unknown_5a8[0x5ec - 0x5a8];
 	s_server servers[3];          // 0x5ec
 	byte unknown_6b8[0x724 - 0x6b8];
-	void *field_724, *field_728;
-	dword field_72c;
-	void *field_730, *field_734;
-	dword field_738;
+	void *account_file, *account_file_task;   // 0x724: which user was logged on when
+	dword account_file_state;     // 0x72c
+	void *ticket_file, *ticket_file_task;     // 0x730
+	dword ticket_file_state;      // 0x738
 	byte unknown_73c[0xca8 - 0x73c];
-	void *field_ca8, *field_cac;
-	dword field_cb0;
+	void *services_file, *services_file_task;   // 0xca8
+	dword services_file_state;    // 0xcb0
 	byte unknown_cb4[0x1398 - 0xcb4];
-	s_task_1398 *field_1398;
-	long field_139c;
+	s_content_task *content_task; // 0x1398
+	long content_busy;            // 0x139c: the task is the search for new content
 	byte unknown_13a0[0x14d8 - 0x13a0];
-	void *field_14d8;
+	void *friends_file_task;      // 0x14d8
 	dword unknown_14dc;
-	void *field_14e0;
+	void *blocked_file_task;      // 0x14e0
 	byte unknown_14e4[0x1580 - 0x14e4];
-	s_events_1580 field_1580;
+	c_events events;              // 0x1580
 	byte unknown_1581[0x1850 - 0x1581];
-	dword field_1850, field_1854, field_1858, field_185c;
+	dword title_1850;             // 0x1850: the title for signed files
+	dword team_title;             // 0x1854: 0 = this one
+	dword title_1858;             // 0x1858: the title for messages
+	dword title_count;            // 0x185c: of further titles
 	byte unknown_1860[0x10];
-	void *field_1870[13];
-	s_task_18a4 *field_18a4;
+	void *caches[13];             // 0x1870
+	s_texts *texts;               // 0x18a4
 	byte unknown_18a8[0x1ba0 - 0x18a8];
 
 	HRESULT function_3a0904(dword *heap_size);
@@ -277,14 +337,14 @@ struct c_client
 	void function_3b064a(void *task);
 	HRESULT function_3b065b(void *task);
 	HRESULT function_3b0670(void *task);
-	long function_3b07d9(void *data, const void *key);
+	long function_3b07d9(void *account, const void *vector);
 	HRESULT function_3b0a87(long, long);
 	HRESULT function_3b0fbe(long, long, long);
 	HRESULT function_3b314c(long, long, long);
 	HRESULT function_3b317e(long, long, long);
 	HRESULT function_3b31f8(long, long, long, long);
 	HRESULT function_3b32f9(long, long, long);
-	HRESULT function_3b381f(qword, long, long);
+	HRESULT function_3b381f(qword session, long, long);
 	HRESULT function_3b3a94(long, long, long, long, long, long, long, long);
 	HRESULT function_3b3b0f(qword, long, long, long, long, long, long, long, long);
 	HRESULT function_3b3b64(long, long, long, long, long, long, long);
@@ -315,15 +375,15 @@ struct c_client
 	void *function_3beca2(void *);
 	HRESULT function_3bf685(void *);
 	HRESULT function_3c0596(void *, void *task);
-	HRESULT function_3c0ff8(long, long, long, long, void **, void **);
+	HRESULT function_3c0ff8(long kind, long compare, long event, long pooled, void **file, void **task);
 	void function_3c210d(void *);
-	HRESULT function_3c2282(s_receive *, dword *size, long, long);
-	HRESULT function_3c248a(s_receive *, long);
-	HRESULT function_3c2507(long socket, s_buffer *, long count, long, void *event, s_receive *);
-	HRESULT function_3c3d33(long, void *user, void *data, dword *size, s_ticket *);
+	HRESULT function_3c2282(s_receive *, dword *size, long flags, long buffers);
+	HRESULT function_3c248a(s_receive *, long send);
+	HRESULT function_3c2507(long socket, s_buffer *, long count, long flags, void *event, s_receive *);
+	HRESULT function_3c3d33(long for_console, void *user, void *data, dword *size, s_ticket *);
 	HRESULT function_3c406d(void *data, dword size, s_ticket *);
 	void function_3cf913(void *);
-	dword function_3cfbd1(dword address, dword);
+	dword function_3cfbd1(dword address, dword close);
 	void function_3cf990(void *timer, void *event, dword milliseconds);
 };
 
@@ -353,78 +413,254 @@ void __stdcall function_3cd688();
 dword __stdcall function_3cd718();
 long __stdcall function_3cf8ae();
 void __stdcall function_3cf8fc(long);
-long __stdcall function_3cf9d6(long, dword, void *, dword size);
+long __stdcall function_3cf9d6(long disk, dword sector, void *, dword size);
 
-HRESULT __stdcall function_3a0620(void *task) { return data_48480c->function_3b065b(task); }
-HRESULT __stdcall function_3a062b(void *task) { return data_48480c->function_3b0670(task); }
-HRESULT __stdcall function_3a0636(long a, long b) { return data_48480c->function_3b0a87(a, b); }
-HRESULT __stdcall function_3a0641(long a, long b, long c, long d, long e) { return data_48480c->function_3a4fd5(a, b, c, d, e); }
-HRESULT __stdcall function_3a0650(s_logon_task *task) { return data_48480c->function_3a0f2c(task); }
-HRESULT __stdcall function_3a065b(long a, long b, long c) { return data_48480c->function_3a55d3(a, b, c); }
-HRESULT __stdcall function_3a0666(s_logon_task *task, long *results) { return data_48480c->function_3a0f41(task, results); }
-s_user *__stdcall function_3a0671() { return data_48480c->function_3a0f6c(); }
-HRESULT __stdcall function_3a067c(long a, long b) { return data_48480c->function_3a38b7(a, b); }
-HRESULT __stdcall function_3a0687(s_logon_record *record) { return data_48480c->function_3a105a(record); }
-HRESULT __stdcall function_3a0692(long a) { return data_48480c->function_3b05ef(a); }
-HRESULT __stdcall function_3a069d(long a, long b, long c) { return data_48480c->function_3b0fbe(a, b, c); }
-HRESULT __stdcall function_3a06a8(long a, long b, long c, long d, long e, long f, long g, long h) { return data_48480c->function_3b3a94(a, b, c, d, e, f, g, h); }
-HRESULT __stdcall function_3a06b7(qword a, long c, long d, long e, long f, long g, long h, long i, long j) { return data_48480c->function_3b3b0f(a, c, d, e, f, g, h, i, j); }
-HRESULT __stdcall function_3a06e7(long a, long b, long c) { return data_48480c->function_3b314c(a, b, c); }
-HRESULT __stdcall function_3a06f2(qword a, long c, long d) { return data_48480c->function_3b381f(a, c, d); }
-HRESULT __stdcall function_3a0710(qword a, long c, long d) { return data_48480c->function_3b3b7a(a, c, d); }
-HRESULT __stdcall function_3a072e(long a, long b, long c, long d, long e, long f, long g) { return data_48480c->function_3b3b64(a, b, c, d, e, f, g); }
-HRESULT __stdcall function_3a073d(long a, long b, long c) { return data_48480c->function_3b317e(a, b, c); }
-HRESULT __stdcall function_3a0748(long a, long b, long c, long d) { return data_48480c->function_3b31f8(a, b, c, d); }
-HRESULT __stdcall function_3a0753(long a, long b, long c) { return data_48480c->function_3b32f9(a, b, c); }
-HRESULT __stdcall function_3a075e(long a) { return data_48480c->function_3b4740(a); }
-HRESULT __stdcall function_3a0769(long a) { return data_48480c->function_3b474f(a); }
-HRESULT __stdcall function_3a0774(qword a, long c, long d, long e, long f) { return data_48480c->function_3b594b(a, c, d, e, f); }
-HRESULT __stdcall function_3a0798(long a, long b, long c) { return data_48480c->function_3b4763(a, b, c); }
-HRESULT __stdcall function_3a07a3(long a, long b) { return data_48480c->function_3b87be(a, b); }
-HRESULT __stdcall function_3a07ae(long a, long b, long c) { return data_48480c->function_3b87f3(a, b, c); }
-HRESULT __stdcall function_3a07b9(long a) { return data_48480c->function_3b499a(a); }
-HRESULT __stdcall function_3a07c4(long a, long b, long c) { return data_48480c->function_3b65f8(a, b, c); }
-HRESULT __stdcall function_3a07cf(long a, long b, long c, long d) { return data_48480c->function_3b49bd(a, b, c, d); }
-HRESULT __stdcall function_3a07da(long a, long b) { return data_48480c->function_3b6d0e(a, b); }
-HRESULT __stdcall function_3a07e5(qword a, long c, long d, long e) { return data_48480c->function_3b6e23(a, c, d, e); }
-HRESULT __stdcall function_3a0806(long a, long b, long c) { return data_48480c->function_3b7003(a, b, c); }
-HRESULT __stdcall function_3a0811(long a, long b, long c) { return data_48480c->function_3b71e4(a, b, c); }
-HRESULT __stdcall function_3a081c(long a, long b) { return data_48480c->function_3b5b90(a, b); }
-HRESULT __stdcall function_3a0827(long a) { return data_48480c->function_3b49ce(a); }
-HRESULT __stdcall function_3a0832(long a, long b, long c, long d, long e, long f) { return data_48480c->function_3b8b4f(a, b, c, d, e, f); }
-HRESULT __stdcall function_3a0841(long a, long b) { return data_48480c->function_3b8c0b(a, b); }
-HRESULT __stdcall function_3a084c(long a, xuid_t user) { return data_48480c->function_3b5bd8(a, user); }
-HRESULT __stdcall function_3a086e(long a, xuid_t user) { return data_48480c->function_3b5cf4(a, user); }
-HRESULT __stdcall function_3a0890(long a, xuid_t user, long b, long c, long d, long e) { return data_48480c->function_3b8efe(a, user, b, c, d, e); }
-HRESULT __stdcall function_3a08c0(long a, long b, long c, long d) { return data_48480c->function_3bb567(a, b, c, d); }
-HRESULT __stdcall function_3a08cb(long a, long b, long c, long d) { return data_48480c->function_3bb741(a, b, c, d); }
-HRESULT __stdcall function_3a08d6(long a, long b, long c, long d, long e) { return data_48480c->function_3ba817(a, b, c, d, e); }
+HRESULT __stdcall function_3a0620(void *task)
+{
+	return data_48480c->function_3b065b(task);
+}
 
-struct c_machine_task { byte unknown_00[0x24]; dword field_24, field_28; HRESULT function_3a08e5(dword *out); };
-HRESULT c_machine_task::function_3a08e5(dword *out)
+HRESULT __stdcall function_3a062b(void *task)
+{
+	return data_48480c->function_3b0670(task);
+}
+
+HRESULT __stdcall function_3a0636(long users, long count)
+{
+	return data_48480c->function_3b0a87(users, count);
+}
+
+HRESULT __stdcall function_3a0641(long users, long services, long service_count, long event, long task)
+{
+	return data_48480c->function_3a4fd5(users, services, service_count, event, task);
+}
+
+HRESULT __stdcall function_3a0650(s_logon_task *task)
+{
+	return data_48480c->function_3a0f2c(task);
+}
+
+HRESULT __stdcall function_3a065b(long users, long event, long task)
+{
+	return data_48480c->function_3a55d3(users, event, task);
+}
+
+HRESULT __stdcall function_3a0666(s_logon_task *task, long *results)
+{
+	return data_48480c->function_3a0f41(task, results);
+}
+
+s_user *__stdcall function_3a0671()
+{
+	return data_48480c->function_3a0f6c();
+}
+
+HRESULT __stdcall function_3a067c(long service, long info)
+{
+	return data_48480c->function_3a38b7(service, info);
+}
+
+HRESULT __stdcall function_3a0687(s_logon_record *record)
+{
+	return data_48480c->function_3a105a(record);
+}
+
+HRESULT __stdcall function_3a0692(long reason)
+{
+	return data_48480c->function_3b05ef(reason);
+}
+
+HRESULT __stdcall function_3a069d(long flags, long event, long task)
+{
+	return data_48480c->function_3b0fbe(flags, event, task);
+}
+
+HRESULT __stdcall function_3a06a8(long a, long b, long c, long d, long attribute_count, long attributes, long event, long task)
+{
+	return data_48480c->function_3b3a94(a, b, c, d, attribute_count, attributes, event, task);
+}
+
+HRESULT __stdcall function_3a06b7(qword session, long c, long d, long e, long f, long attribute_count, long attributes, long event, long task)
+{
+	return data_48480c->function_3b3b0f(session, c, d, e, f, attribute_count, attributes, event, task);
+}
+
+HRESULT __stdcall function_3a06e7(long answer, long session, long key)
+{
+	return data_48480c->function_3b314c(answer, session, key);
+}
+
+HRESULT __stdcall function_3a06f2(qword session, long event, long task)
+{
+	return data_48480c->function_3b381f(session, event, task);
+}
+
+HRESULT __stdcall function_3a0710(qword session, long event, long task)
+{
+	return data_48480c->function_3b3b7a(session, event, task);
+}
+
+HRESULT __stdcall function_3a072e(long view, long row_count, long attribute_count, long attributes, long answer_limit, long event, long task)
+{
+	return data_48480c->function_3b3b64(view, row_count, attribute_count, attributes, answer_limit, event, task);
+}
+
+HRESULT __stdcall function_3a073d(long task, long rows, long count)
+{
+	return data_48480c->function_3b317e(task, rows, count);
+}
+
+HRESULT __stdcall function_3a0748(long row, long size, long columns, long out)
+{
+	return data_48480c->function_3b31f8(row, size, columns, out);
+}
+
+HRESULT __stdcall function_3a0753(long rows, long count, long columns)
+{
+	return data_48480c->function_3b32f9(rows, count, columns);
+}
+
+HRESULT __stdcall function_3a075e(long title_id)
+{
+	return data_48480c->function_3b4740(title_id);
+}
+
+HRESULT __stdcall function_3a0769(long title_id)
+{
+	return data_48480c->function_3b474f(title_id);
+}
+
+HRESULT __stdcall function_3a0774(qword user_and_state, long session_low, long session_high, long size, long data)
+{
+	return data_48480c->function_3b594b(user_and_state, session_low, session_high, size, data);
+}
+
+HRESULT __stdcall function_3a0798(long user, long notice, long flags)
+{
+	return data_48480c->function_3b4763(user, notice, flags);
+}
+
+HRESULT __stdcall function_3a07a3(long event, long task)
+{
+	return data_48480c->function_3b87be(event, task);
+}
+
+HRESULT __stdcall function_3a07ae(long user, long event, long task)
+{
+	return data_48480c->function_3b87f3(user, event, task);
+}
+
+HRESULT __stdcall function_3a07b9(long task)
+{
+	return data_48480c->function_3b499a(task);
+}
+
+HRESULT __stdcall function_3a07c4(long user, long count, long friends)
+{
+	return data_48480c->function_3b65f8(user, count, friends);
+}
+
+HRESULT __stdcall function_3a07cf(long text_id, long language, long size, long text)
+{
+	return data_48480c->function_3b49bd(text_id, language, size, text);
+}
+
+HRESULT __stdcall function_3a07da(long user, long who)
+{
+	return data_48480c->function_3b6d0e(user, who);
+}
+
+HRESULT __stdcall function_3a07e5(qword user_and_session, long session_high, long count, long friends)
+{
+	return data_48480c->function_3b6e23(user_and_session, session_high, count, friends);
+}
+
+HRESULT __stdcall function_3a0806(long user, long who, long answer)
+{
+	return data_48480c->function_3b7003(user, who, answer);
+}
+
+HRESULT __stdcall function_3a0811(long user, long friend_, long answer)
+{
+	return data_48480c->function_3b71e4(user, friend_, answer);
+}
+
+HRESULT __stdcall function_3a081c(long user, long friend_)
+{
+	return data_48480c->function_3b5b90(user, friend_);
+}
+
+HRESULT __stdcall function_3a0827(long invite)
+{
+	return data_48480c->function_3b49ce(invite);
+}
+
+HRESULT __stdcall function_3a0832(long user, long unused, long event, long task, long blocked, long count)
+{
+	return data_48480c->function_3b8b4f(user, unused, event, task, blocked, count);
+}
+
+HRESULT __stdcall function_3a0841(long event, long task)
+{
+	return data_48480c->function_3b8c0b(event, task);
+}
+
+HRESULT __stdcall function_3a084c(long user, xuid_t who)
+{
+	return data_48480c->function_3b5bd8(user, who);
+}
+
+HRESULT __stdcall function_3a086e(long user, xuid_t who)
+{
+	return data_48480c->function_3b5cf4(user, who);
+}
+
+HRESULT __stdcall function_3a0890(long user, xuid_t about, long kind, long text, long event, long task)
+{
+	return data_48480c->function_3b8efe(user, about, kind, text, event, task);
+}
+
+HRESULT __stdcall function_3a08c0(long row_count, long rows, long event, long task)
+{
+	return data_48480c->function_3bb567(row_count, rows, event, task);
+}
+
+HRESULT __stdcall function_3a08cb(long row_count, long rows, long event, long task)
+{
+	return data_48480c->function_3bb741(row_count, rows, event, task);
+}
+
+HRESULT __stdcall function_3a08d6(long task, long row_count, long rows, long room, long out)
+{
+	return data_48480c->function_3ba817(task, row_count, rows, room, out);
+}
+
+// the client as this method sees it: its front only
+struct c_client_head { byte unknown_00[0x24]; dword machine_id_low, machine_id_high; HRESULT function_3a08e5(dword *out); };
+HRESULT c_client_head::function_3a08e5(dword *out)
 {
 	if (this == 0)
-		return 0x80150005;
-	out[0] = field_24;
-	out[1] = field_28;
+		return ONLINE_NOT_STARTED;
+	out[0] = machine_id_low;
+	out[1] = machine_id_high;
 	return 0;
 }
 
-__forceinline long get_settings(long handle, dword kind, void *data, dword size)
+__forceinline long get_settings(long disk, dword sector, void *data, dword size)
 {
-	return function_3cf9d6(handle, kind, data, size);
+	return function_3cf9d6(disk, sector, data, size);
 }
 
 HRESULT c_client::function_3a0904(dword *heap_size)
 {
-	byte settings[0x1ec];
+	byte sector[0x1ec];
 
 	if (heap_size != 0 && *heap_size != 0)
 		heap = HeapCreate(0, 0x1000, *heap_size);
 	else
 		heap = HeapCreate(0, 0x1000, 0x20000);
 	if (heap == 0)
-		return 0x8007000e;
+		return E_OUTOFMEMORY;
 
 	s_certificate *certificate = *(s_certificate **)0x10118;
 	title_id = certificate->title_id;
@@ -433,27 +669,27 @@ HRESULT c_client::function_3a0904(dword *heap_size)
 	if (certificate->domain != 0)
 		domain[0] = certificate->domain;
 	memcpy(serial, "999999999999", 12);
-	field_1850 = title_id;
-	field_1854 = 0;
-	field_1858 = title_id;
-	field_185c = 0;
+	title_1850 = title_id;
+	team_title = 0;
+	title_1858 = title_id;
+	title_count = 0;
 	for (dword i = 0; i < 3; i++)
 		function_3c1133(servers[i].name, sizeof(servers[i].name), data_4653c0[i], *(char *)domain == 0 ? "" : ".", domain);
 
-	field_94 = function_3cf8ae();
-	if (field_94 == -1)
-		return 0x80004005;
-	if (FAILED(function_3c0ff8(0, 0, 0, 0, &field_724, &field_728)))
+	settings = function_3cf8ae();
+	if (settings == -1)
+		return E_FAIL;
+	if (FAILED(function_3c0ff8(0, 0, 0, 0, &account_file, &account_file_task)))
 		function_3a10f7();
 	else
-		field_72c = 1;
-	if (get_settings(field_94, (domain[0] == 'VRSG' ? 12 : 0) + 1, settings, sizeof(settings)) != 0)
+		account_file_state = FILE_OPENING;
+	if (get_settings(settings, (domain[0] == 'VRSG' ? 12 : 0) + 1, sector, sizeof(sector)) != 0)
 	{
-		memcpy(&machine_low, settings, 0x70);
-		if (function_3b07d9(&machine_low, data_56ae28) == 0)
-			memset(&machine_low, 0, 0x6c);
+		memcpy(&machine_id_low, sector, 0x70);
+		if (function_3b07d9(&machine_id_low, data_56ae28) == 0)
+			memset(&machine_id_low, 0, 0x6c);
 	}
-	function_3bbd36(field_a0);
+	function_3bbd36(asn_module);
 	function_3cf913(this);
 	references = 1;
 	return 0;
@@ -462,60 +698,60 @@ HRESULT c_client::function_3a0904(dword *heap_size)
 long c_client::function_3a0a96()
 {
 	long idle = 1;
-	if (field_728 != 0)
-		function_3b0670(field_728);
-	if (field_734 != 0)
-		function_3b0670(field_734);
-	if (field_cac != 0)
-		function_3b0670(field_cac);
-	if (field_14d8 != 0)
+	if (account_file_task != 0)
+		function_3b0670(account_file_task);
+	if (ticket_file_task != 0)
+		function_3b0670(ticket_file_task);
+	if (services_file_task != 0)
+		function_3b0670(services_file_task);
+	if (friends_file_task != 0)
 	{
-		function_3b0670(field_14d8);
+		function_3b0670(friends_file_task);
 		idle = 0;
 	}
-	if (field_14e0 != 0)
+	if (blocked_file_task != 0)
 	{
-		function_3b0670(field_14e0);
+		function_3b0670(blocked_file_task);
 		idle = 0;
 	}
-	if (field_18a4 != 0 && field_18a4->field_14d0 != 0)
+	if (texts != 0 && texts->file_task != 0)
 	{
-		function_3b0670(field_18a4->field_14d0);
+		function_3b0670(texts->file_task);
 		idle = 0;
 	}
-	if (field_1398 != 0)
+	if (content_task != 0)
 	{
-		if (field_139c == 0)
+		if (content_busy == 0)
 		{
-			if (field_1398->field_164 != 0)
+			if (content_task->file_task != 0)
 			{
-				function_3b0670(field_1398->field_164);
+				function_3b0670(content_task->file_task);
 				idle = 0;
 			}
-			if (field_1398->field_170 != 0)
+			if (content_task->field_170 != 0)
 			{
-				function_3b0670(field_1398->field_170);
+				function_3b0670(content_task->field_170);
 				idle = 0;
 			}
 		}
-		else if (field_1398->field_164 != 0)
+		else if (content_task->file_task != 0)
 		{
-			function_3b0670(field_1398->field_164);
+			function_3b0670(content_task->file_task);
 			idle = 0;
 		}
 	}
 	for (int i = 0; i < 13; i++)
 	{
-		if (field_1870[i] != 0)
+		if (caches[i] != 0)
 		{
-			if (FAILED(function_3bf685(field_1870[i])))
+			if (FAILED(function_3bf685(caches[i])))
 			{
-				void *task = function_3beca2(field_1870[i]);
-				if (task != 0 && SUCCEEDED(function_3c0596(field_1870[i], task)))
+				void *task = function_3beca2(caches[i]);
+				if (task != 0 && SUCCEEDED(function_3c0596(caches[i], task)))
 					while (function_3b065b(task) == 0)
 						;
 			}
-			field_1870[i] = 0;
+			caches[i] = 0;
 		}
 	}
 	return idle;
@@ -524,7 +760,7 @@ long c_client::function_3a0a96()
 HRESULT c_client::function_3a0bc4(byte *serial)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	HRESULT result = 0;
 	dword type;
 	long status = function_2d6f9c(0x100, &type, serial, 12, (dword *)&serial);
@@ -535,8 +771,8 @@ HRESULT c_client::function_3a0bc4(byte *serial)
 
 void c_client::function_3a0bfa()
 {
-	if (field_94 != -1)
-		function_3cf8fc(field_94);
+	if (settings != -1)
+		function_3cf8fc(settings);
 	function_3a10f7();
 	function_3a0a96();
 	HeapDestroy(heap);
@@ -548,7 +784,7 @@ __forceinline HRESULT last_error()
 {
 	HRESULT result = HRESULT_FROM_WIN32(GetLastError());
 	if (SUCCEEDED(result))
-		result = 0x80004005;
+		result = E_FAIL;
 	return result;
 }
 
@@ -563,7 +799,7 @@ HRESULT __stdcall function_3a0c39(dword *heap_size)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		if (SUCCEEDED(result))
-			result = 0x80004005;
+			result = E_FAIL;
 	}
 	if (result == 0)
 	{
@@ -572,7 +808,7 @@ HRESULT __stdcall function_3a0c39(dword *heap_size)
 		{
 			client = (c_client *)function_3c205d(sizeof(c_client), 0x8001);
 			if (client == 0)
-				result = 0x8007000e;
+				result = E_OUTOFMEMORY;
 			else
 			{
 				memset(client, 0, sizeof(c_client));
@@ -592,7 +828,7 @@ HRESULT __stdcall function_3a0c39(dword *heap_size)
 		if (FAILED(result))
 			function_3cd688();
 		else
-			client->field_1580.function_3bbcd3(client);
+			client->events.function_3bbcd3(client);
 	}
 	data_484810 = 0;
 	return result;
@@ -605,10 +841,10 @@ HRESULT __stdcall function_3a0d36()
 		function_2d6426(0);
 	c_client *client = data_48480c;
 	if (client == 0)
-		result = 0x80150005;
+		result = ONLINE_NOT_STARTED;
 	else
 	{
-		client->field_1580.function_3bbcd3(0);
+		client->events.function_3bbcd3(0);
 		if (--client->references == 0)
 		{
 			client->function_3a0bfa();
@@ -623,7 +859,7 @@ HRESULT __stdcall function_3a0d36()
 
 HRESULT c_client::function_3a0da5(s_lookup *lookup, s_addresses **addresses)
 {
-	if (lookup->result == 0x1500f0)
+	if (lookup->result == ONLINE_DONE)
 		*addresses = &lookup->server->addresses;
 	else
 		*addresses = 0;
@@ -632,12 +868,12 @@ HRESULT c_client::function_3a0da5(s_lookup *lookup, s_addresses **addresses)
 
 HRESULT c_client::function_3a0dcd(s_ticket_task *task, s_ticket **ticket)
 {
-	if (task->result == 0x1500f0)
+	if (task->result == ONLINE_DONE)
 	{
-		if (task->ticket->field_a8 != 0)
+		if (task->ticket->previous != 0)
 		{
-			function_3c210d(task->ticket->field_a8);
-			task->ticket->field_a8 = 0;
+			function_3c210d(task->ticket->previous);
+			task->ticket->previous = 0;
 		}
 		*ticket = task->ticket;
 		task->ticket = 0;
@@ -649,10 +885,10 @@ HRESULT c_client::function_3a0dcd(s_ticket_task *task, s_ticket **ticket)
 
 void c_client::function_3a0e21(s_console_task *task)
 {
-	if (task->field_88 != 0)
-		function_3b0670(task->field_88);
-	if (task->field_ac != 0)
-		function_3c210d(task->field_ac);
+	if (task->request != 0)
+		function_3b0670(task->request);
+	if (task->old_ticket != 0)
+		function_3c210d(task->old_ticket);
 	if (task->ticket != 0)
 		function_3c210d(task->ticket);
 	function_3c210d(task);
@@ -660,7 +896,7 @@ void c_client::function_3a0e21(s_console_task *task)
 
 HRESULT c_client::function_3a0e6a(s_console_task *task, void **ticket, dword *cached)
 {
-	if (task->result == 0x1500f0)
+	if (task->result == ONLINE_DONE)
 	{
 		*cached = task->cached;
 		*ticket = task->ticket;
@@ -673,7 +909,7 @@ HRESULT c_client::function_3a0e6a(s_console_task *task, void **ticket, dword *ca
 
 HRESULT c_client::function_3a0ea2(s_services_task *task, void **ticket, dword *cached)
 {
-	if (task->result == 0x1500f0)
+	if (task->result == ONLINE_DONE)
 	{
 		*cached = task->cached;
 		*ticket = task->ticket;
@@ -697,14 +933,14 @@ void c_client::function_3a0eda(s_logon_task *task)
 HRESULT c_client::function_3a0f2c(s_logon_task *task)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	return task->result;
 }
 
 HRESULT c_client::function_3a0f41(s_logon_task *task, long *results)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	if (results != 0)
 		memcpy(results, task->user_results, sizeof(task->user_results));
 	return task->result;
@@ -720,7 +956,7 @@ s_user *c_client::function_3a0f6c()
 long c_client::function_3a0f7a(qword id)
 {
 	for (dword i = 0; i < 4; i++)
-		if (online_users[i].id == id && !(online_users[i].flags & 3))
+		if (online_users[i].id == id && !(online_users[i].flags & GUEST_NUMBER))
 			return i;
 	return -1;
 }
@@ -734,42 +970,43 @@ long c_client::function_3a0fa8()
 
 long c_client::function_3a0fb8()
 {
-	long result = 1;
+	long result = NAT_OPEN;
 	if (this == 0)
-		return 1;
+		return NAT_OPEN;
 
 	union { byte bytes[4]; dword value; } address = { 0 };
-	long other = 0;
-	dword single = 0;
+	long other_service = 0;
+	dword close = 0;
 	for (int i = 0; i < 16; i++)
 	{
-		if (services[i].id == 0x14)
+		if (services[i].id == SERVICE_PROBE)
 		{
 			if (FAILED(services[i].result))
-				return 1;
+				return NAT_OPEN;
 			address.value = services[i].address;
-			single = services[i].ticket->count == 1;
+			close = services[i].ticket->count == 1;
 		}
 		else if (SUCCEEDED(services[i].result))
-			other = 1;
+			other_service = 1;
 	}
-	if (address.value != 0 && other)
+	// without the two services, or as long as the probe runs, the answer is "open"
+	if (address.value != 0 && other_service)
 	{
-		switch (function_3cfbd1(address.value, single))
+		switch (function_3cfbd1(address.value, close))
 		{
 		case 0:
 		case 1:
-			return 1;
+			return NAT_OPEN;
 		case 3:
-			result = 3;
+			result = NAT_STRICT;
 			break;
 		case 2:
-			result = 2;
+			result = NAT_MODERATE;
 			break;
 		}
 	}
 	else
-		result = 1;
+		result = NAT_OPEN;
 	return result;
 }
 
@@ -777,9 +1014,9 @@ HRESULT c_client::function_3a105a(s_logon_record *record)
 {
 	HRESULT result = 0;
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	if (logon == 0)
-		result = 0x80150002;
+		result = ONLINE_NOT_LOGGED_ON;
 	else
 	{
 		memset(record, 0, sizeof(*record));
@@ -790,13 +1027,13 @@ HRESULT c_client::function_3a105a(s_logon_record *record)
 			memcpy(record->users, online_users, sizeof(record->users));
 		else
 			memcpy(record->users, logon->users, sizeof(record->users));
-		dword *list = record->services;
+		dword *ids = record->services;   // without those that the logon adds by itself
 		dword count = 0;
 		for (dword i = 0; i < 16; i++)
 		{
 			dword id = logon->services[i].id;
-			if (id != 0 && id != 1 && id != 0xe)
-				list[count++] = id;
+			if (id != 0 && id != SERVICE_PRESENCE && id != SERVICE_FILE_NAMES)
+				ids[count++] = id;
 		}
 	}
 	return result;
@@ -804,53 +1041,58 @@ HRESULT c_client::function_3a105a(s_logon_record *record)
 
 void c_client::function_3a10f7()
 {
-	if (field_728 != 0)
+	if (account_file_task != 0)
 	{
-		function_3b0670(field_728);
-		field_728 = 0;
+		function_3b0670(account_file_task);
+		account_file_task = 0;
 	}
-	if (field_724 != 0)
+	if (account_file != 0)
 	{
-		function_3bf685(field_724);
-		field_724 = 0;
+		function_3bf685(account_file);
+		account_file = 0;
 	}
-	field_72c = 8;
+	account_file_state = FILE_NONE;
 }
 
 void c_client::function_3a1134()
 {
-	if (field_734 != 0)
+	if (ticket_file_task != 0)
 	{
-		function_3b0670(field_734);
-		field_734 = 0;
+		function_3b0670(ticket_file_task);
+		ticket_file_task = 0;
 	}
-	if (field_730 != 0)
+	if (ticket_file != 0)
 	{
-		function_3bf685(field_730);
-		field_730 = 0;
+		function_3bf685(ticket_file);
+		ticket_file = 0;
 	}
-	field_738 = 8;
+	ticket_file_state = FILE_NONE;
 }
 
 void c_client::function_3a1171()
 {
-	if (field_cac != 0)
+	if (services_file_task != 0)
 	{
-		function_3b0670(field_cac);
-		field_cac = 0;
+		function_3b0670(services_file_task);
+		services_file_task = 0;
 	}
-	if (field_ca8 != 0)
+	if (services_file != 0)
 	{
-		function_3bf685(field_ca8);
-		field_ca8 = 0;
+		function_3bf685(services_file);
+		services_file = 0;
 	}
-	field_cb0 = 8;
+	services_file_state = FILE_NONE;
 }
 
-long __stdcall function_3a11ae() { return data_48480c->function_3a0fb8(); }
+long __stdcall function_3a11ae()
+{
+	return data_48480c->function_3a0fb8();
+}
 
+// the start value of the cipher, which it changes
 struct s_feedback { dword words[2]; };
 
+// ciphers 16 bytes with DES; the three keys are made of a secret of 16 bytes
 __forceinline void cipher_block(byte *block, const byte *secret, const byte *start, long encrypt)
 {
 	byte key[24];
@@ -911,32 +1153,32 @@ HRESULT c_client::function_3a1459(s_lookup *lookup)
 		if (answer == 0)
 		{
 			dword state = server->state;
-			if (state >= 4)
-				lookup->result = 0x1500f0;
-			else if (state == 2)
-				lookup->result = 0x80151904;
-			else if (state == 3)
-				lookup->result = 0x80151903;
+			if (state >= SERVER_KNOWN)
+				lookup->result = ONLINE_DONE;
+			else if (state == SERVER_TIMED_OUT)
+				lookup->result = LOGON_NAME_TIMEOUT;
+			else if (state == SERVER_NOT_FOUND)
+				lookup->result = LOGON_NAME_NOT_FOUND;
 		}
-		else if (answer->status != 0x2734)
+		else if (answer->status != WSAEINPROGRESS)
 		{
 			if (answer->status == 0)
 			{
 				memcpy(&server->addresses, answer, sizeof(server->addresses));
-				server->state = 4;
-				lookup->result = 0x1500f0;
+				server->state = SERVER_KNOWN;
+				lookup->result = ONLINE_DONE;
 			}
-			else if (answer->status == 0x274c)
+			else if (answer->status == WSAETIMEDOUT)
 			{
-				current->error = 0x274c;
-				server->state = 2;
-				lookup->result = 0x80151904;
+				current->error = WSAETIMEDOUT;
+				server->state = SERVER_TIMED_OUT;
+				lookup->result = LOGON_NAME_TIMEOUT;
 			}
 			else
 			{
 				current->error = answer->status;
-				server->state = 3;
-				lookup->result = 0x80151903;
+				server->state = SERVER_NOT_FOUND;
+				lookup->result = LOGON_NAME_NOT_FOUND;
 			}
 			lookup->answer = 0;
 			function_3cd13c(answer);
@@ -953,9 +1195,9 @@ void c_client::function_3a1512(s_lookup *lookup)
 		if (answer != 0)
 		{
 			function_3cd13c(answer);
-			lookup->server->state = 0;
+			lookup->server->state = SERVER_NEW;
 		}
-		lookup->result = 0x80151904;
+		lookup->result = LOGON_NAME_TIMEOUT;
 	}
 	lookup->answer = 0;
 	lookup->server = 0;
@@ -973,32 +1215,32 @@ HRESULT c_client::function_3a1544(long index, void *event, s_lookup *lookup)
 	lookup->server = server;
 	for (;;)
 	{
-		switch ((dword)exchange_if(&server->state, 1, 0))
+		switch ((dword)exchange_if(&server->state, SERVER_ASKED, SERVER_NEW))
 		{
-		case 3:
-			exchange_if(&server->state, 0, 3);
+		case SERVER_NOT_FOUND:
+			exchange_if(&server->state, SERVER_NEW, SERVER_NOT_FOUND);
 			continue;
-		case 2:
-			exchange_if(&server->state, 0, 2);
+		case SERVER_TIMED_OUT:
+			exchange_if(&server->state, SERVER_NEW, SERVER_TIMED_OUT);
 			continue;
-		case 1:
+		case SERVER_ASKED:
 			lookup->result = 0;
 			result = 0;
 			break;
-		case 4:
+		case SERVER_KNOWN:
 		case 5:
-			lookup->result = 0x1500f0;
+			lookup->result = ONLINE_DONE;
 			result = 0;
 			break;
-		case 0:
+		case SERVER_NEW:
 		{
 			lookup->event = event;
 			HRESULT status = function_3cd125(server, event, &lookup->answer);
 			if (status != 0 || lookup->answer == 0)
 			{
-				server->state = 3;
+				server->state = SERVER_NOT_FOUND;
 				lookup->answer = 0;
-				status = 0x80151903;
+				status = LOGON_NAME_NOT_FOUND;
 			}
 			result = status;
 			lookup->result = status;
@@ -1020,31 +1262,31 @@ HRESULT c_client::function_3a1630(s_ticket_task *task)
 	byte data[0x5c0];
 	dword size = sizeof(data);
 
-	HRESULT result = function_3c3d33(task->field_34, task->user, data, &size, task->ticket);
+	HRESULT result = function_3c3d33(task->for_console, task->user, data, &size, task->ticket);
 	if (FAILED(result))
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 	}
 	else
 	{
 		s_address address;
-		address.family = 2;
+		address.family = AF_INET;
 		address.address = task->addresses->list[task->attempt % task->addresses->count];
-		address.port = 0x5800;
+		address.port = PORT_KERBEROS;
 		s_buffer buffer;
 		buffer.size = size;
 		buffer.data = data;
 		task->send.event = task->event;
 		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 		{
-			current->ticket_state = 4;
+			current->ticket_state = REQUEST_NOT_SENT;
 			current->error = function_3cd718();
-			result = 0x80151908;
+			result = LOGON_TICKET_FAILED;
 		}
 		else
 		{
-			current->ticket_state = 1;
+			current->ticket_state = REQUEST_SENT;
 			task->deadline = function_3314b0() + data_4653d4[task->attempt];
 			function_3cf990(task->timer, task->event, data_4653d4[task->attempt]);
 		}
@@ -1057,12 +1299,12 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case 6:
+	case TICKET_LOOKUP:
 		result = function_3a1459(&task->lookup);
-		if (result == 0x1500f0)
+		if (result == ONLINE_DONE)
 		{
 			function_3a0da5(&task->lookup, &task->addresses);
-			current->ticket_lookup = 2;
+			current->ticket_lookup = STEP_DONE;
 			task->buffer.size = sizeof(task->reply);
 			task->buffer.data = task->reply;
 			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
@@ -1075,28 +1317,28 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 			result = function_3c248a(&task->receive, 0);
 			if (FAILED(result))
 			{
-				current->ticket_state = 4;
+				current->ticket_state = REQUEST_NOT_SENT;
 				current->error = result;
-				task->result = 0x80151908;
+				task->result = LOGON_TICKET_FAILED;
 				break;
 			}
-			task->state = 8;
+			task->state = TICKET_ANSWER;
 		}
 		else if (FAILED(result))
 		{
-			current->ticket_lookup = 3;
+			current->ticket_lookup = STEP_FAILED;
 			task->result = result;
 		}
 		break;
-	case 8:
+	case TICKET_ANSWER:
 		result = function_3b065b(&task->receive);
-		if (result == 0x1500f0)
+		if (result == ONLINE_DONE)
 		{
 			dword size = 0;
 			function_3c2282(&task->receive, &size, 0, 0);
 			result = function_3c406d(task->reply, size, task->ticket);
 			dword code = result & 0xffff;
-			if (code == 0x25 || code == 0x19)
+			if (code == KRB_AP_ERR_SKEW || code == KDC_ERR_PREAUTH_REQUIRED)
 			{
 				if (task->refused < 2)
 				{
@@ -1110,75 +1352,75 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 					result = function_3c248a(&task->receive, 0);
 					if (FAILED(result))
 					{
-						current->ticket_state = 4;
+						current->ticket_state = REQUEST_NOT_SENT;
 						current->error = result;
-						task->result = 0x80151908;
+						task->result = LOGON_TICKET_FAILED;
 						break;
 					}
 				}
 				else
 				{
-					current->ticket_state = 3;
+					current->ticket_state = REQUEST_REFUSED;
 					current->error = result;
-					task->result = 0x80151908;
+					task->result = LOGON_TICKET_FAILED;
 					break;
 				}
 			}
-			else if (result == 0xc000006d)
+			else if (result == STATUS_LOGON_FAILURE)
 			{
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
 				{
-					current->ticket_state = 4;
+					current->ticket_state = REQUEST_NOT_SENT;
 					current->error = result;
-					task->result = 0x80151908;
+					task->result = LOGON_TICKET_FAILED;
 					break;
 				}
 			}
-			else if (result == 0xc000009a)
+			else if (result == STATUS_INSUFFICIENT_RESOURCES)
 			{
-				current->ticket_state = 6;
-				task->result = 0x80150008;
+				current->ticket_state = REQUEST_NO_MEMORY;
+				task->result = ONLINE_NO_MEMORY;
 				break;
 			}
 			else if (FAILED(result))
 			{
-				current->ticket_state = 3;
+				current->ticket_state = REQUEST_REFUSED;
 				current->error = result;
-				if (task->field_34 == 0 && (code == 6 || code == 0x18))
+				if (task->for_console == 0 && (code == KDC_ERR_C_PRINCIPAL_UNKNOWN || code == KDC_ERR_PREAUTH_FAILED))
 				{
-					current->flag_4 |= 1;
-					task->result = 0x80151006;
+					current->refused_user |= 1;
+					task->result = ONLINE_USER_REFUSED;
 					break;
 				}
-				task->result = 0x80151908;
+				task->result = LOGON_TICKET_FAILED;
 				break;
 			}
 			else
 			{
-				current->ticket_state = 2;
-				task->state = 99;
-				task->result = 0x1500f0;
-				if (task->ticket->field_ac != 0)
+				current->ticket_state = REQUEST_DONE;
+				task->state = TICKET_DONE;
+				task->result = ONLINE_DONE;
+				if (task->ticket->account != 0)
 				{
-					function_3c210d(task->ticket->field_ac);
-					task->ticket->field_ac = 0;
+					function_3c210d(task->ticket->account);
+					task->ticket->account = 0;
 				}
 			}
 		}
 		else if (FAILED(result))
 		{
-			current->ticket_state = 5;
+			current->ticket_state = REQUEST_NOT_RECEIVED;
 			current->error = result;
-			task->result = 0x80151908;
+			task->result = LOGON_TICKET_FAILED;
 		}
 		else if (function_3314b0() >= task->deadline)
 		{
 			task->attempt++;
 			if (task->attempt >= data_4653cc)
 			{
-				current->ticket_state = 7;
-				task->result = 0x80151909;
+				current->ticket_state = REQUEST_TIMED_OUT;
+				task->result = LOGON_TICKET_TIMEOUT;
 			}
 			else
 			{
@@ -1190,6 +1432,6 @@ HRESULT c_client::function_3a174c(s_ticket_task *task)
 		break;
 	}
 	if (task->result != 0)
-		task->state = 99;
+		task->state = TICKET_DONE;
 	return task->result;
 }

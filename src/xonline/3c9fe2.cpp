@@ -14,13 +14,47 @@ extern "C"
 	int __cdecl sprintf(char *, const char *, ...);
 }
 
+// results, with the names of the public msasn1.h: 0 is good, above 0 a warning, below 0 an error
+#define ASN1_WRN_NOEOD           0x3ea        // 1002: the message ends before the data do
+#define ASN1_ERR_EOD             0xfffffc16   // -1002: the data end too early
+#define ASN1_ERR_CORRUPT         0xfffffc15   // -1003
+#define ASN1_ERR_LARGE           0xfffffc14   // -1004: a value, the message or its depth is too large
+#define ASN1_ERR_MEMORY          0xfffffc12   // -1006
+#define ASN1_ERR_OVERFLOW        0xfffffc11   // -1007: the buffer of the caller is full
+#define ASN1_ERR_BADPDU          0xfffffc10   // -1008: no such type, or it cannot be coded this way
+#define ASN1_ERR_BADARGS         0xfffffc0f   // -1009
+#define ASN1_ERR_BADTAG          0xfffffc0d   // -1011
+#define ASN1_ERR_RULE            0xfffffc0b   // -1013: rules that are not supported
+
+// rules of coding
+#define RULES_PACKED 3                        // 1 aligned, 2 unaligned
+#define RULES_TAGGED 0x700                    // 0x100 BER, 0x200 CER, 0x400 DER
+#define RULES_CER    0x200                    // structures have no length, two zeros end them
+
+// what to do with the buffer
+#define CODER_APPEND     1
+#define CODER_FROM_START 4
+#define CODER_SET_BUFFER 8                    // the buffer is the caller's
+#define CODER_OWN_BUFFER 0x10                 // the coder makes it
+
+// tags: the class in the top bits, the number in the low ones
+#define TAG_CONSTRUCTED      0x20000000       // the contents are values with tags of their own
+#define TAG_BIT_STRING       3
+#define TAG_OCTET_STRING     4
+#define TAG_BYTE_CONSTRUCTED 0x20             // the same bit in the first byte of a tag
+#define TAG_BYTE_LONG        0x1f             // the number follows in more bytes, 7 bits each
+
+#define PART_SIZE  1000                       // a longer string is written in parts
+#define PART_DEPTH 2                          // a string and its parts, but no parts of parts
+#define TOO_DEEP   (-1)
+
 struct s_bytes { dword length; byte *data; };
-struct s_bits { dword length; byte *data; };
-struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes
+struct s_bits { dword length; byte *data; };                     // length in bits
+struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes; offset in minutes
 
 struct s_arena                    // memory for one message
 {
-	dword unknown_0;
+	byte *start;
 	byte *end;                    // 0x4
 	byte *next;                   // 0x8
 };
@@ -33,12 +67,12 @@ typedef long (__stdcall *read_type)(s_decoder *, void *value);
 typedef long (__stdcall *read_tagged)(s_decoder *, dword tag, void *value);
 typedef void (__stdcall *release_type)(void *value);
 
-struct s_asn_module
+struct s_asn_module              // describes the messages: for each type its functions and its size
 {
 	dword name;
-	dword rules;                  // 0x4: 1, 2 packed; 0x100, 0x200, 0x400 with tags
-	dword flags;                  // 0x8
-	dword count;                  // 0xc
+	dword rules;                  // 0x4: RULES_..
+	dword flags;                  // 0x8: new coders begin with them
+	dword count;                  // 0xc: of the types
 	const release_type *release;  // 0x10
 	const dword *sizes;           // 0x14
 	const void *const *write;     // 0x18
@@ -48,37 +82,37 @@ struct s_asn_module
 struct s_encoder                  // 0x3c bytes
 {
 	s_arena *arena;
-	dword magic;                  // 0x4
+	dword magic;                  // 0x4: "ENCD"
 	dword unknown_8;
 	s_asn_module *module;         // 0xc
 	byte *buffer;                 // 0x10
 	dword size;                   // 0x14
-	dword length;                 // 0x18
-	long error;                   // 0x1c
-	dword bit;                    // 0x20
+	dword length;                 // 0x18: used of the buffer, set at the end
+	long error;                   // 0x1c: ASN1_..
+	dword bit;                    // 0x20: used of the current byte, for the packed rules
 	byte *at;                     // 0x24
-	dword reserved;               // 0x28
+	dword reserved;               // 0x28: bytes left free at the start of the buffer
 	dword rules;                  // 0x2c
-	dword flags;                  // 0x30: 1 append, 4 from the start, 8 buffer of the caller, 0x10 own buffer
-	s_encoder *parent;            // 0x34
+	dword flags;                  // 0x30: CODER_..
+	s_encoder *parent;            // 0x34: itself if there is none
 	s_encoder *child;             // 0x38
 };
 
 struct s_decoder                  // 0x54 bytes
 {
 	s_arena *arena;
-	dword magic;                  // 0x4
+	dword magic;                  // 0x4: "DECD"
 	dword unknown_8;
 	s_asn_module *module;         // 0xc
 	byte *buffer;                 // 0x10
 	dword size;                   // 0x14
-	dword length;                 // 0x18
-	long error;                   // 0x1c
-	dword bit;                    // 0x20
+	dword length;                 // 0x18: used of the buffer, set at the end
+	long error;                   // 0x1c: ASN1_..
+	dword bit;                    // 0x20: used of the current byte, for the packed rules
 	byte *at;                     // 0x24
 	dword rules;                  // 0x28
 	dword flags;                  // 0x2c
-	s_decoder *parent;            // 0x30
+	s_decoder *parent;            // 0x30: itself if there is none
 	s_decoder *child;             // 0x34
 	dword depth;                  // 0x38
 	long fixed;                   // 0x3c: values go to memory of the caller
@@ -86,10 +120,10 @@ struct s_decoder                  // 0x54 bytes
 	dword fixed_size;             // 0x44
 	byte *fixed_next;             // 0x48
 	dword fixed_left;             // 0x4c
-	dword total;                  // 0x50
+	dword total;                  // 0x50: memory that the message has taken
 };
 
-extern const dword data_466d58, data_466d5c;                      // the largest depth and size of a message
+extern const dword data_466d58, data_466d5c;                      // how deep decoders may stand in each other, and the largest message
 extern const byte data_56cd18[], data_56cd24[], data_56cd70[];   // the first n bits of a byte (twice), the last n bits
 extern const dword data_56cd2c[4];                                // sign extension of numbers of 1 to 4 bytes
 extern const dword data_56cd3c[5], data_56cd50[4], data_56cd60[4];   // first values that need one byte more: tags, lengths, numbers
@@ -172,7 +206,7 @@ void __stdcall function_3ca078(s_asn_module *module, dword, dword rules, dword f
 	module->count = count;
 	module->release = release;
 	module->sizes = sizes;
-	if ((rules & 3) || (rules & 0x700))
+	if ((rules & RULES_PACKED) || (rules & RULES_TAGGED))
 	{
 		module->write = write;
 		module->read = read;
@@ -479,12 +513,12 @@ long __stdcall function_3ca718(s_decoder *decoder, dword bits)
 {
 	if ((((__int64)decoder->at - (__int64)decoder->buffer) * 8 + decoder->bit + bits) >> 32 != 0)
 	{
-		function_3ca359(decoder, 0xfffffc14);
+		function_3ca359(decoder, ASN1_ERR_LARGE);
 		return 0;
 	}
 	if ((decoder->at - decoder->buffer) * 8 + decoder->bit + bits <= decoder->size * 8)
 		return 1;
-	function_3ca359(decoder, 0xfffffc16);
+	function_3ca359(decoder, ASN1_ERR_EOD);
 	return 0;
 }
 
@@ -499,13 +533,13 @@ long __stdcall function_3ca784(s_decoder *decoder)
 			decoder->at++;
 		else
 		{
-			function_3ca359(decoder, 0xfffffc15);
+			function_3ca359(decoder, ASN1_ERR_CORRUPT);
 			return 0;
 		}
 	}
 	decoder->length = decoder->at - decoder->buffer;
 	if (decoder->length < decoder->size)
-		function_3ca359(decoder, 0x3ea);
+		function_3ca359(decoder, ASN1_WRN_NOEOD);
 	return 1;
 }
 
@@ -562,13 +596,13 @@ long __stdcall function_3ca7de(s_encoder *encoder, dword bytes)
 		{
 			if (encoder->size - (encoder->bit != 0) - (dword)encoder->at + (dword)old >= bytes)
 				return 1;
-			if (encoder->flags & 8)
+			if (encoder->flags & CODER_SET_BUFFER)
 			{
-				function_3ca33c(encoder, 0xfffffc11);
+				function_3ca33c(encoder, ASN1_ERR_OVERFLOW);
 				return 0;
 			}
 			dword old_size = encoder->size;
-			if (encoder->rules & 3)
+			if (encoder->rules & RULES_PACKED)
 				encoder->size = encoder->size + (bytes > 0x80 ? bytes : 0x80);
 			else
 				encoder->size = encoder->size + ((bytes > old_size ? bytes : old_size) < 0x100 ? (bytes > old_size ? bytes : old_size) : 0x100);
@@ -591,7 +625,7 @@ long __stdcall function_3ca7de(s_encoder *encoder, dword bytes)
 			}
 			encoder->at = 0;
 		}
-		function_3ca33c(encoder, 0xfffffc12);
+		function_3ca33c(encoder, ASN1_ERR_MEMORY);
 		return 0;
 	}
 	return 1;
@@ -600,7 +634,7 @@ long __stdcall function_3ca7de(s_encoder *encoder, dword bytes)
 long __stdcall function_3ca92b(s_arena *arena, s_asn_module *module, s_decoder **out, byte *data, dword size, s_decoder *parent)
 {
 	if ((parent != 0 && parent->depth > data_466d58) || (data != 0 && size > data_466d5c))
-		return 0xfffffc14;
+		return ASN1_ERR_LARGE;
 	if (module != 0 && out != 0)
 	{
 		*out = 0;
@@ -615,7 +649,7 @@ long __stdcall function_3ca92b(s_arena *arena, s_asn_module *module, s_decoder *
 			decoder->module = module;
 			if (data != 0)
 			{
-				decoder->flags |= 8;
+				decoder->flags |= CODER_SET_BUFFER;
 				decoder->at = data;
 				decoder->buffer = data;
 				decoder->size = size;
@@ -636,16 +670,16 @@ long __stdcall function_3ca92b(s_arena *arena, s_asn_module *module, s_decoder *
 			*out = decoder;
 			return 0;
 		}
-		return 0xfffffc12;
+		return ASN1_ERR_MEMORY;
 	}
-	return 0xfffffc0f;
+	return ASN1_ERR_BADARGS;
 }
 
 long __stdcall function_3caa0b(s_decoder *decoder)
 {
 	decoder->length = decoder->at - decoder->buffer;
 	if (decoder->length < decoder->size)
-		function_3ca359(decoder, 0x3ea);
+		function_3ca359(decoder, ASN1_WRN_NOEOD);
 	return 1;
 }
 
@@ -653,7 +687,7 @@ long __stdcall function_3caa2e(s_decoder *decoder, dword bytes)
 {
 	if (decoder->at + bytes >= decoder->at && decoder->at + bytes <= decoder->buffer + decoder->size)
 		return 1;
-	function_3ca359(decoder, 0xfffffc16);
+	function_3ca359(decoder, ASN1_ERR_EOD);
 	return 0;
 }
 
@@ -682,7 +716,7 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 		dword kind = value & 0xe0;
 		dword number = value & 0x1f;
 		decoder->at++;
-		if (number == 0x1f)
+		if (number == TAG_BYTE_LONG)
 		{
 			dword next;
 			number = 0;
@@ -694,7 +728,7 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 				decoder->at++;
 				if (number & 0xe0000000)
 				{
-					function_3ca359(decoder, 0xfffffc0d);
+					function_3ca359(decoder, ASN1_ERR_BADTAG);
 					return 0;
 				}
 				number = (number << 7) | (next & 0x7f);
@@ -702,12 +736,12 @@ long __stdcall function_3caacd(s_decoder *decoder, dword tag, long *constructed)
 		}
 		if (constructed != 0)
 		{
-			*constructed = kind & 0x20;
-			kind &= ~0x20;
+			*constructed = kind & TAG_BYTE_CONSTRUCTED;
+			kind &= ~TAG_BYTE_CONSTRUCTED;
 		}
 		if (tag == ((kind << 24) | number))
 			return 1;
-		function_3ca359(decoder, 0xfffffc0d);
+		function_3ca359(decoder, ASN1_ERR_BADTAG);
 	}
 	return 0;
 }
@@ -758,7 +792,7 @@ long __stdcall function_3cab5f(s_decoder *decoder, dword *length, long *open)
 			return 1;
 		return function_3caa2e(decoder, *length);
 failed:
-		function_3ca359(decoder, 0xfffffc15);
+		function_3ca359(decoder, ASN1_ERR_CORRUPT);
 	}
 	return 0;
 }
@@ -769,7 +803,7 @@ long __stdcall function_3cac38(s_decoder *decoder, dword tag, s_decoder **inner,
 	long open;
 	if (inner != 0)
 		*inner = decoder;
-	if (function_3caacd(decoder, tag | 0x20000000, 0) && function_3cab5f(decoder, &length, &open))
+	if (function_3caacd(decoder, tag | TAG_CONSTRUCTED, 0) && function_3cab5f(decoder, &length, &open))
 	{
 		if (inner == 0)
 		{
@@ -791,7 +825,7 @@ long __stdcall function_3caca7(s_decoder *decoder, dword *tag)
 		dword kind = *start & 0xc0;
 		dword number = *start & 0x1f;
 		decoder->at = next;
-		if (number == 0x1f)
+		if (number == TAG_BYTE_LONG)
 		{
 			dword value;
 			number = 0;
@@ -804,7 +838,7 @@ long __stdcall function_3caca7(s_decoder *decoder, dword *tag)
 				decoder->at = next;
 				if (number & 0xe0000000)
 				{
-					function_3ca359(decoder, 0xfffffc0d);
+					function_3ca359(decoder, ASN1_ERR_BADTAG);
 					return 0;
 				}
 				number = (number << 7) | (value & 0x7f);
@@ -850,19 +884,19 @@ long __stdcall function_3cad32(s_decoder *decoder, dword tag, dword *value)
 					break;
 				}
 			default:
-				function_3ca359(decoder, 0xfffffc14);
+				function_3ca359(decoder, ASN1_ERR_LARGE);
 				return 0;
 			}
 			return 1;
 		}
-		function_3ca359(decoder, 0xfffffc15);
+		function_3ca359(decoder, ASN1_ERR_CORRUPT);
 	}
 	return 0;
 }
 
 long __stdcall function_3cae33(s_decoder *decoder, s_decoder *inner, byte *end)
 {
-	long error = 0xfffffc15;
+	long error = ASN1_ERR_CORRUPT;
 	if (inner == 0)
 		inner = decoder;
 	if (end != 0)
@@ -884,7 +918,7 @@ long __stdcall function_3cae33(s_decoder *decoder, s_decoder *inner, byte *end)
 		}
 	}
 	else
-		error = 0xfffffc16;
+		error = ASN1_ERR_EOD;
 	if (inner != 0 && inner != decoder)
 		function_3ca02f(inner);
 	if (error == 0)
@@ -923,7 +957,7 @@ void *__stdcall function_3caeed(s_decoder *decoder, dword size)
 	else
 		result = wanted > size ? 0 : allocate(decoder->arena, size);
 	if (result == 0)
-		function_3ca359(decoder, 0xfffffc12);
+		function_3ca359(decoder, ASN1_ERR_MEMORY);
 	return result;
 }
 
@@ -946,7 +980,7 @@ void *__stdcall function_3caf58(s_decoder *decoder, void *old, dword size)
 			result = allocate(decoder->arena, size);
 	}
 	if (result == 0)
-		function_3ca359(decoder, 0xfffffc12);
+		function_3ca359(decoder, ASN1_ERR_MEMORY);
 	return result;
 }
 
@@ -982,7 +1016,7 @@ long __stdcall function_3cb028(s_arena *arena, s_asn_module *module, s_encoder *
 			encoder->module = module;
 			if (data != 0 && size != 0)
 			{
-				encoder->flags |= 8;
+				encoder->flags |= CODER_SET_BUFFER;
 				encoder->buffer = data;
 				encoder->at = data;
 				encoder->size = size;
@@ -997,16 +1031,16 @@ long __stdcall function_3cb028(s_arena *arena, s_asn_module *module, s_encoder *
 				encoder->parent = encoder;
 				encoder->rules = module->rules;
 			}
-			if (!(encoder->flags & 8) && parent != 0)
+			if (!(encoder->flags & CODER_SET_BUFFER) && parent != 0)
 			{
-				if (encoder->rules & 3)
+				if (encoder->rules & RULES_PACKED)
 					;
-				else if (encoder->rules & 0x700)
+				else if (encoder->rules & RULES_TAGGED)
 					;
 				else
-					return 0xfffffc0b;
+					return ASN1_ERR_RULE;
 				if (!function_3ca7de(encoder, 1))
-					return 0xfffffc12;
+					return ASN1_ERR_MEMORY;
 				*encoder->buffer = 0;
 			}
 			if (parent != 0)
@@ -1014,9 +1048,9 @@ long __stdcall function_3cb028(s_arena *arena, s_asn_module *module, s_encoder *
 			*out = encoder;
 			return 0;
 		}
-		return 0xfffffc12;
+		return ASN1_ERR_MEMORY;
 	}
-	return 0xfffffc0f;
+	return ASN1_ERR_BADARGS;
 }
 
 long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dword flags, byte *data, dword size)
@@ -1026,11 +1060,11 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 	{
 		function_3ca359(decoder, 0);
 		*value = 0;
-		if (flags & 8)
+		if (flags & CODER_SET_BUFFER)
 		{
 			if (data == 0 || size == 0)
 			{
-				result = function_3ca359(decoder, 0xfffffc0f);
+				result = function_3ca359(decoder, ASN1_ERR_BADARGS);
 				goto done;
 			}
 			decoder->buffer = data;
@@ -1039,7 +1073,7 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 			decoder->length = 0;
 			decoder->bit = 0;
 		}
-		else if ((flags & 4) || !((decoder->flags | flags) & 1))
+		else if ((flags & CODER_FROM_START) || !((decoder->flags | flags) & CODER_APPEND))
 		{
 			decoder->at = decoder->buffer;
 			decoder->length = 0;
@@ -1047,7 +1081,7 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 		}
 		if (decoder->size > data_466d5c)
 		{
-			result = function_3ca359(decoder, 0xfffffc14);
+			result = function_3ca359(decoder, ASN1_ERR_LARGE);
 			goto done;
 		}
 		if (type < decoder->module->count)
@@ -1059,35 +1093,35 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 			*value = function_3caeed(decoder, bytes);
 			if (*value != 0)
 			{
-				if (decoder->rules & 3)
+				if (decoder->rules & RULES_PACKED)
 				{
 					read_type read = (read_type)decoder->module->read[type];
 					if (read == 0)
 					{
-						result = function_3ca359(decoder, 0xfffffc10);
+						result = function_3ca359(decoder, ASN1_ERR_BADPDU);
 						goto done;
 					}
 					if (read(decoder, *value))
 						function_3ca784(decoder);
 					else if (decoder->parent->error >= 0)
-						function_3ca359(decoder, 0xfffffc15);
+						function_3ca359(decoder, ASN1_ERR_CORRUPT);
 				}
-				else if (decoder->rules & 0x700)
+				else if (decoder->rules & RULES_TAGGED)
 				{
 					read_tagged read = (read_tagged)decoder->module->read[type];
 					if (read == 0)
 					{
-						result = function_3ca359(decoder, 0xfffffc10);
+						result = function_3ca359(decoder, ASN1_ERR_BADPDU);
 						goto done;
 					}
 					if (read(decoder, 0, *value))
 						function_3caa0b(decoder);
 					else if (decoder->parent->error >= 0)
-						function_3ca359(decoder, 0xfffffc15);
+						function_3ca359(decoder, ASN1_ERR_CORRUPT);
 				}
 				else
 				{
-					result = function_3ca359(decoder, 0xfffffc0b);
+					result = function_3ca359(decoder, ASN1_ERR_RULE);
 					goto done;
 				}
 				if (decoder->parent->error < 0)
@@ -1106,18 +1140,18 @@ long __stdcall function_3cb105(s_decoder *decoder, void **value, dword type, dwo
 			}
 			else
 			{
-				result = 0xfffffc12;
+				result = ASN1_ERR_MEMORY;
 				goto done;
 			}
 		}
 		else
 		{
-			result = function_3ca359(decoder, 0xfffffc10);
+			result = function_3ca359(decoder, ASN1_ERR_BADPDU);
 			goto done;
 		}
 	}
 	else
-		result = 0xfffffc0f;
+		result = ASN1_ERR_BADARGS;
 done:
 	if (result < 0 && value != 0)
 	{
@@ -1144,7 +1178,7 @@ long __stdcall function_3cb298(s_decoder *decoder, dword tag, s_bits *value, lon
 				return 0;
 			while (function_3caeae(inner, end))
 			{
-				if (function_3cb298(inner, 3, &part, in_place) && part.length != 0)
+				if (function_3cb298(inner, TAG_BIT_STRING, &part, in_place) && part.length != 0)
 				{
 					if (in_place)
 					{
@@ -1200,7 +1234,7 @@ long __stdcall function_3cb298(s_decoder *decoder, dword tag, s_bits *value, lon
 			value->data = 0;
 			return 1;
 		}
-		function_3ca359(decoder, 0xfffffc15);
+		function_3ca359(decoder, ASN1_ERR_CORRUPT);
 	}
 	return 0;
 }
@@ -1227,7 +1261,7 @@ long __stdcall function_3cb495(s_decoder *decoder, dword tag, s_bytes *value)
 				return 0;
 			while (function_3caeae(inner, end))
 			{
-				if (!function_3cb495(inner, 4, &part))
+				if (!function_3cb495(inner, TAG_OCTET_STRING, &part))
 					return 0;
 				if (part.length != 0)
 				{
@@ -1285,7 +1319,7 @@ long __stdcall function_3cb5c4(s_decoder *decoder, dword tag, long *value)
 			decoder->at += 4;
 			break;
 		default:
-			function_3ca359(decoder, length < 1 ? 0xfffffc15 : 0xfffffc14);
+			function_3ca359(decoder, length < 1 ? ASN1_ERR_CORRUPT : ASN1_ERR_LARGE);
 			return 0;
 		}
 		if (sign)
@@ -1311,7 +1345,7 @@ long __stdcall function_3cb698(s_decoder *decoder, dword tag, char **value)
 				return 0;
 			while (function_3caeae(inner, end))
 			{
-				if (!function_3cb698(inner, 4, &part))
+				if (!function_3cb698(inner, TAG_OCTET_STRING, &part))
 					return 0;
 				dword used = function_3ca325(*value);
 				dword more = function_3ca325(part);
@@ -1366,7 +1400,7 @@ long __stdcall function_3cb7fb(s_encoder *encoder, dword tag)
 		}
 		else
 		{
-			*encoder->at = (byte)(kind | 0x1f);
+			*encoder->at = (byte)(kind | TAG_BYTE_LONG);
 			encoder->at++;
 			switch (bytes)
 			{
@@ -1462,7 +1496,7 @@ __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, lon
 			decoder->at += length;
 			return 1;
 		}
-		if (length != 0)
+		if (length != 0)                  // not copied in this case either
 		{
 			value->data = decoder->at;
 			decoder->at += length;
@@ -1484,9 +1518,9 @@ __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, lon
 			s_bytes part;
 			part.length = 0;
 			part.data = 0;
-			long result = function_3cb9cd(inner, 4, &part, in_place, depth);
-			if (result == -1)
-				return -1;
+			long result = function_3cb9cd(inner, TAG_OCTET_STRING, &part, in_place, depth);
+			if (result == TOO_DEEP)
+				return TOO_DEEP;
 			if (result != 0 && part.length != 0)
 			{
 				if (in_place)
@@ -1509,16 +1543,16 @@ long __stdcall function_3cb9cd(s_decoder *decoder, dword tag, s_bytes *value, lo
 {
 	if (depth-- == 0)
 	{
-		function_3ca359(decoder, 0xfffffc15);
-		return -1;
+		function_3ca359(decoder, ASN1_ERR_CORRUPT);
+		return TOO_DEEP;
 	}
 	return read_parts(decoder, tag, value, in_place, depth);
 }
 
 long __stdcall function_3cbb06(s_decoder *decoder, dword tag, s_bytes *value, long in_place)
 {
-	long result = function_3cb9cd(decoder, tag, value, in_place, 2);
-	if (result == -1)
+	long result = function_3cb9cd(decoder, tag, value, in_place, PART_DEPTH);
+	if (result == TOO_DEEP)
 		result = 0;
 	return result;
 }
@@ -1530,9 +1564,9 @@ long __stdcall function_3cbb27(s_decoder *decoder, dword tag, s_bytes *value)
 
 long __stdcall function_3cbb3d(s_encoder *encoder, dword tag, dword *mark)
 {
-	if (function_3cb7fb(encoder, tag | 0x20000000) && function_3ca7de(encoder, 1))
+	if (function_3cb7fb(encoder, tag | TAG_CONSTRUCTED) && function_3ca7de(encoder, 1))
 	{
-		if (encoder->rules != 0x200)
+		if (encoder->rules != RULES_CER)
 		{
 			*mark = encoder->at - encoder->buffer;
 			encoder->at++;
@@ -1550,7 +1584,7 @@ long __stdcall function_3cbb3d(s_encoder *encoder, dword tag, dword *mark)
 
 long __stdcall function_3cbb94(s_encoder *encoder, dword mark)
 {
-	if (encoder->rules != 0x200)
+	if (encoder->rules != RULES_CER)
 	{
 		byte *start = encoder->buffer + mark;
 		dword length = encoder->at - start - 1;
@@ -1588,25 +1622,25 @@ long __stdcall function_3cbc32(s_encoder *encoder, const void *value, dword type
 	if (encoder != 0)
 	{
 		function_3ca33c(encoder, 0);
-		if (flags & 8)
+		if (flags & CODER_SET_BUFFER)
 		{
-			encoder->flags |= 8;
+			encoder->flags |= CODER_SET_BUFFER;
 			encoder->buffer = data;
 			encoder->at = data;
 			encoder->size = size;
 			encoder->length = 0;
 			encoder->bit = 0;
 		}
-		else if ((encoder->flags | flags) & 0x10)
+		else if ((encoder->flags | flags) & CODER_OWN_BUFFER)
 		{
-			encoder->flags &= ~8;
+			encoder->flags &= ~CODER_SET_BUFFER;
 			encoder->buffer = 0;
 			encoder->at = 0;
 			encoder->size = 0;
 			encoder->length = 0;
 			encoder->bit = 0;
 		}
-		else if ((flags & 4) || !((encoder->flags | flags) & 1))
+		else if ((flags & CODER_FROM_START) || !((encoder->flags | flags) & CODER_APPEND))
 		{
 			encoder->at = encoder->buffer;
 			encoder->length = 0;
@@ -1614,7 +1648,7 @@ long __stdcall function_3cbc32(s_encoder *encoder, const void *value, dword type
 		}
 		if (type < encoder->module->count)
 		{
-			if (encoder->rules & 3)
+			if (encoder->rules & RULES_PACKED)
 			{
 				write_type write = (write_type)encoder->module->write[type];
 				if (write == 0)
@@ -1622,9 +1656,9 @@ long __stdcall function_3cbc32(s_encoder *encoder, const void *value, dword type
 				if (write(encoder, value))
 					function_3caff1(encoder);
 				else if (encoder->parent->error >= 0)
-					function_3ca33c(encoder, 0xfffffc15);
+					function_3ca33c(encoder, ASN1_ERR_CORRUPT);
 			}
-			else if (encoder->rules & 0x700)
+			else if (encoder->rules & RULES_TAGGED)
 			{
 				write_tagged write = (write_tagged)encoder->module->write[type];
 				if (write == 0)
@@ -1632,13 +1666,13 @@ long __stdcall function_3cbc32(s_encoder *encoder, const void *value, dword type
 				if (write(encoder, 0, value))
 					function_3cb7ca(encoder);
 				else if (encoder->parent->error >= 0)
-					function_3ca33c(encoder, 0xfffffc15);
+					function_3ca33c(encoder, ASN1_ERR_CORRUPT);
 			}
 			else
-				return function_3ca33c(encoder, 0xfffffc0b);
+				return function_3ca33c(encoder, ASN1_ERR_RULE);
 			if (encoder->parent->error < 0)
 			{
-				if ((encoder->flags | flags) & 0x10)
+				if ((encoder->flags | flags) & CODER_OWN_BUFFER)
 				{
 					encoder->buffer = 0;
 					encoder->at = 0;
@@ -1659,9 +1693,9 @@ long __stdcall function_3cbc32(s_encoder *encoder, const void *value, dword type
 			return encoder->parent->error;
 		}
 bad_type:
-		return function_3ca33c(encoder, 0xfffffc10);
+		return function_3ca33c(encoder, ASN1_ERR_BADPDU);
 	}
-	return 0xfffffc0f;
+	return ASN1_ERR_BADARGS;
 }
 
 long __stdcall function_3cbd6c(s_decoder *decoder, dword tag, s_time *value)
@@ -1671,7 +1705,7 @@ long __stdcall function_3cbd6c(s_decoder *decoder, dword tag, s_time *value)
 	{
 		if (function_3ca529(value, text))
 			return 1;
-		function_3ca359(decoder, 0xfffffc15);
+		function_3ca359(decoder, ASN1_ERR_CORRUPT);
 	}
 	return 0;
 }
@@ -1689,7 +1723,7 @@ long __stdcall function_3cbdae(s_encoder *encoder, dword tag, dword length, cons
 
 long __stdcall function_3cbdf9(s_encoder *encoder, dword tag, dword length, const byte *data)
 {
-	if (length <= 1000)
+	if (length <= PART_SIZE)
 	{
 		if (function_3cb7fb(encoder, tag) && function_3cb8c6(encoder, length))
 		{
@@ -1705,8 +1739,8 @@ long __stdcall function_3cbdf9(s_encoder *encoder, dword tag, dword length, cons
 		{
 			while (length != 0)
 			{
-				dword part = length > 1000 ? 1000 : length;
-				if (!function_3cb7fb(encoder, 4))
+				dword part = length > PART_SIZE ? PART_SIZE : length;
+				if (!function_3cb7fb(encoder, TAG_OCTET_STRING))
 					return 0;
 				if (!function_3cb8c6(encoder, part))
 					return 0;

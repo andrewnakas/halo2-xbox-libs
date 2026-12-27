@@ -1,0 +1,182 @@
+# XOnline, lane G: cache files on the disk, the parts under the web requests, memory, signing in at the ticket services (3bec86..3c4e48)
+# --- cache files: a range of bytes in the content of a file, 500 bytes in each block of 512
+3bec86 cache_set_compare | Sets the function that compares keys; an error if a task uses the file.
+3beca2 cache_get_open_task | The task that opened the file.
+3bed09 skip_front | Takes bytes away at the front.
+3bed39 drop_back | Takes bytes away at the end.
+3bed58 skip_blocks | Leaves out the first blocks and counts from there: the place of the rest in a buffer of its own.
+3bed83 keep_blocks | Keeps only the first blocks and counts from the first one: their place in a buffer of its own.
+# --- cache files: tasks
+3bedb1 prepare | Sets what the task has to do.
+3bede1 check_size | The result of the transfer; an error if it moved fewer bytes than it should.
+3bee0f release_cache | The task is done: others may use the file.
+3bee1f wait_for_end | Waits for the transfer that still runs, then lets others use the file.
+# --- cache files: where things are, marks and signatures
+3bee68 close | Closes the file and frees the cache.
+3beed3 find_latest_place | Sets the range to the entry that is kept as the latest; it holds key and data.
+3bef50 find_key_place | Sets the range to an entry of the table. An entry never goes over the end of a block.
+3bf00a find_data_place | Sets the range to the data of the present entry.
+3bf0bb sign_blocks | Puts a signature with the key of the console behind the content of each block.
+3bf115 count_blocks | How many blocks hold so many bytes. One block too few if a single byte is left over.
+3bf12b lay_out | Works out where the table and the data begin.
+3bf1c1 get_part | The next piece of the range that fits into the buffer, at most four blocks.
+3bf20a copy_out | Copies content out of blocks, past the signatures.
+3bf263 copy_in | Copies content into blocks, past the signatures. Returns the source behind the copied bytes.
+3bf2d9 read_size | How many bytes a read of the data brings: the whole blocks for the memory of the caller, or the rest for the buffer.
+3bf31b unpack_data | Takes the data that were read out of their blocks. The marks in front and behind must be the one of the table, else the data are not whole.
+3bf475 check_signatures | Checks the signatures of the blocks that were read. It leaves out the last block of each read.
+3bf537 put_first_mark | Puts a new mark in front of a record: the old one plus one, but never the one that means empty.
+3bf57d put_last_mark | Puts the same mark behind the record.
+3bf5a5 is_key | True if the key of an entry is the wanted one: by the function of the caller, or by the first bytes.
+3bf5de cache_delete | Deletes the cache file of a kind; closes it first if it is open.
+3bf685 cache_close | Closes a cache file without writing; an error if a task uses it.
+3bf6a3 cache_task_free | Clean-up of a task: waits for its end and frees it.
+# --- cache files: parts of the tasks. Each start begins the transfer, each run looks whether it is done
+3bf6d2 start_save | Signs and writes head and table.
+3bf751 - | Waits until head and table are written.
+3bf79f start_save_and_close | Signs and writes head and table; if that cannot begin, the file is closed at once.
+3bf82d run_save_and_close | Waits until head and table are written, then closes the file.
+3bf887 run_write_latest | Waits until the latest entry is written.
+3bf8d7 run_write_key | Waits until the block of the table is written.
+3bf91d check_read | Checks size and signatures of what was read.
+3bf94e format | Makes an empty head and table in memory.
+3bfa36 open_file | Opens or creates the file; makes its folder if there is none. ERROR_ALREADY_EXISTS as the last error says that the file was there.
+3bfba2 count_all_blocks | The size of the whole file in blocks.
+3bfbf0 check_file | Looks whether size, head and signatures are right. Sets a wrong size right, but the file then counts as bad.
+3bfcdd find_latest | Looks for a key in the entry that is kept as the latest. Its data are at hand at once.
+3bfe71 find_key | Looks for a key in the table, from the start or behind the last find. If there is none it chooses the place for a new entry: an empty one, else the oldest.
+3c002a read_part | Reads the blocks of a piece into the buffer.
+3c007a pack_data | Puts the next data into the blocks of the buffer, with the marks around the record and zeros behind its end.
+3c012b enter_key | Writes mark, age and key into the table in memory.
+3c018c write_key | Enters the key and writes its block of the table.
+3c01f3 read_data | Reads the data of the entry that was found: into the memory of the caller if they are longer than the buffer.
+3c02af read_rest | Reads what did not fit into the memory of the caller into the buffer.
+3c030e set_latest | Makes a record the latest one, in memory.
+3c03e8 remove_entry | Marks the present entry as empty, in memory.
+# --- cache files: the operations
+3c0452 cache_save | Starts to write head and table.
+3c048b cache_find | Looks for a record. If its data need not be read it is complete then, and becomes the latest one.
+3c04ed cache_find_next | Looks for the next record behind the last one that was found.
+3c0540 cache_remove | Removes a record, in memory only.
+3c0596 cache_save_and_close | Waits for the task if it still runs, then starts to write head and table and to close the file.
+3c05d9 start_read
+3c060e run_read | Waits for the data, in two parts if they are longer than the buffer, and checks them. A damaged record is removed, a good one becomes the latest.
+3c06f6 start_format | Makes the file empty and writes head and table.
+3c077d start_write_latest | Makes the record the latest and writes the blocks in front of the table.
+3c0813 start_write_key
+3c0848 set_file_size | Gives the file its full size.
+3c0864 write_part | Packs, signs and writes one piece of the data. If it begins in the last block of the table, the copy of that block in memory is kept up to date.
+3c0936 cache_read | Starts to read the data of the record that cache_find has found.
+3c0971 cache_write_latest | Starts to write a record as the latest one.
+3c0990 cache_write_key | Starts to write the entry of the table.
+3c09ad start_open | Opens the file and starts to read its head. A new file gets its size and an empty head.
+3c0a56 run_open | Waits for the head and checks it; a bad file is made empty.
+3c0af3 run_store | Goes on with a record: after the data comes its entry in the table, then the latest entry.
+3c0be2 start_part | Writes a piece of the data. If it does not fill its blocks they are read first.
+3c0c28 start_write_data
+3c0c8b run_write_data | Writes the data piece by piece.
+3c0d98 cache_task_run | Run of all tasks of the cache files.
+3c0e11 cache_write_data | Starts to write the data of a record.
+3c0e3b init_cache_task | Fills in a task.
+3c0e75 start_store | Looks for the place of the record and starts with its data, or with its entry in the table if there are none. If it need not be saved now it is done at once.
+3c0f67 init_cache | Sets up a cache and the memory for its head and table.
+3c0ff8 cache_open | Opens the cache file of a kind; the task that comes back has to run until the head is read.
+3c10f5 cache_store | Starts to store a record. On wish the entry in the table stays in memory until cache_save.
+# --- text and time in the head of a web request
+3c1133 online_print | Writes text with a format; -1 if it does not fit.
+3c115b web_request_print_date | A time as it stands in the head of a web request.
+3c11d3 web_request_read_date | Reads such a time; true if it is right.
+3c133c web_request_print_get | Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since.
+3c1515 web_request_print_post | Writes the head of a POST.
+# --- how often a method of a service may be called
+3c164b web_request_begin_call | Notes a call of a method and says how long it has to wait. If the last call was too short a time ago, this one waits, is refused, or takes the place of the last one, as the flags of the method say.
+3c1756 web_request_end_call | A call is over: a later one need not stop it any more. Only for the last 8 calls, and never for the first one, which has the number 0.
+# --- taking a link apart
+3c17a8 web_url_find_path | The part of a link from the first slash on.
+3c17e0 web_url_read_address | Reads an address of four numbers with or without a port; without one it is 3074.
+# --- the answer, and the frame of a request
+3c18d4 web_request_read_line | Takes over what a line of the answer's head says: length, dates, an error, the status, the time between two calls. True for the empty line at the end.
+3c1b68 web_request_read_head | Takes the lines of the head out of the buffer and moves the content to its front. Says when content is there to be handed on.
+3c1d7f web_request_make_event | Makes an event for the request if it has none.
+3c1dd5 web_request_run_steps | Does the step for the state of a request, looks at the time-out, and at the end sets the result. Unless a transfer has just begun it sets the event, so that the next step follows at once.
+3c1ec3 web_request_get_address | The address in the form of the socket functions.
+3c1ef3 web_request_connect | Makes a socket and starts to connect to the server.
+3c1f83 web_request_shut_down | Closes socket, file and event of a request and tells its user.
+3c2032 web_request_free | Clean-up of a request: closes and frees it.
+# --- memory
+3c205d online_allocate | Memory from the title, with a tag that shows it belongs to this library.
+3c2073 online_free | Gives such memory back.
+3c209b memory_allocate | Memory from the title.
+3c20a0 memory_allocate_cleared | Memory from the title, filled with zeros.
+3c20d2 memory_free
+3c20d7 memory_free_untagged | The same for callers that do not know the tag.
+3c20e5 heap_allocate | Memory from the library's own heap; the tag is not used.
+3c20f9 heap_allocate_cleared | The same, filled with zeros.
+3c210d heap_free
+# --- asynchronous transfers of files
+3c2128 file_transfer_run | Looks whether the transfer is done.
+3c2184 file_transfer_free
+3c2195 file_transfer_start | Starts to read or write.
+3c21f5 file_transfer_init | Fills in a transfer.
+3c224d file_transfer_get_result | Size, memory and result of a transfer.
+# --- the same for sockets
+3c2271 socket_transfer_free
+3c2282 socket_transfer_get_result | Size, flags, memory and result of a transfer.
+3c22b3 socket_connect_run | Looks whether the socket is connected.
+3c235c socket_connect_start | Starts to connect, without waiting.
+3c23ea socket_connect_init | Fills in the task that connects.
+3c2429 socket_transfer_run | Looks whether the transfer is done.
+3c248a socket_transfer_start | Starts to send or receive.
+3c2507 socket_transfer_init | Fills in a transfer.
+# --- tickets: times, names, checksums, encryption
+3c2559 kerberos_find_item | Looks for the item of a type; 0 if there is none.
+3c257a kerberos_time_to_system | A time from a message as system time; 0 for an empty one or the start of 1970.
+3c262e kerberos_time_from_system | The way back; 0 becomes the start of 1970, years behind 2037 become 2037.
+3c26dd kerberos_end_coding | Closes an encoder or a decoder.
+3c2702 kerberos_swap_bytes | A number in the order of the network.
+3c2722 kerberos_get_new_time | The time. If the clock still stands as at the last call a few microseconds are added, so that no two calls get the same.
+3c276c kerberos_set_clock | Sets the clock of the console.
+3c277c kerberos_name_to_text | A name as text: the number of its kind and its parts, each with a zero behind it, and one more zero at the end.
+3c2813 kerberos_hmac_md5 | Checksum with a key (HMAC with MD5) over up to two blocks.
+3c2930 kerberos_decrypt_bytes | Decrypts with RC4 and compares the checksum. The number of the use goes into the key.
+3c2a0f kerberos_make_nonce_key | Makes the key for the items of a single request, out of a key and the nonce of the request.
+3c2a94 kerberos_add_key_proof | Adds an item that proves who asks: the time, a checksum of the name, and one of the time, both with the key of the account.
+3c2bba kerberos_add_error_data | Adds the data that came with an error of the server as an item.
+3c2c49 kerberos_add_versions | Adds the versions of library and title as a signed text.
+3c2d74 kerberos_make_request_key | Makes the key of a request that builds on an earlier ticket, out of the key of the account and that of the ticket.
+3c2dfe kerberos_begin_coding | Makes an encoder or a decoder for the messages.
+3c2e3f kerberos_encode | Codes a record as a message, into the memory of the caller or of the arena.
+3c2fb9 kerberos_decode | Decodes a message. A message that is cut short has an error code of its own.
+3c3021 kerberos_decrypt | Decrypts the encrypted part of a message with a key.
+3c3057 kerberos_make_name | Makes a name of one or two parts.
+3c30c3 kerberos_name_from_text | The way back from kerberos_name_to_text.
+3c3154 kerberos_encrypt_bytes | Puts checksum and random bytes in front of the data and encrypts with RC4. The number of the use goes into the key.
+3c3205 kerberos_sum_request_body | MD5 checksum of the body of a request; it goes into the authenticator.
+3c32e0 kerberos_decrypt_account | Decrypts the account of the console that came with an answer. The nonces of all requests so far are tried.
+3c33c9 kerberos_decrypt_services | The same for what the answer says about the services.
+3c34b5 kerberos_add_wish | Puts item 0x83 at the end of the list: yes or no, and with a yes the numbers 13 and 14. What they stand for is open.
+3c3558 kerberos_add_previous_ticket | Adds the ticket that the users before this one have.
+3c36e6 service_decode_reply | Checks the answer of a service: it must name one of the times of our requests. It ends with data for the console.
+3c3852 kerberos_decrypt_and_decode | Decrypts the encrypted part of an answer and decodes it.
+3c38ea kerberos_encrypt | Encrypts data as part of a message.
+3c3929 kerberos_add_time | Adds the time, encrypted with the key.
+3c3aff kerberos_add_wanted_services | Adds the numbers of the wanted services with title and users, encrypted with a key for this request.
+# --- tickets: the requests and their answers
+3c3d33 ticket_encode_request | Builds the request for the ticket of a user or of the console, on top of an earlier ticket if there is one. The versions are signed before the nonce is chosen, so always with 0.
+3c406d ticket_decode_reply | Reads the answer: takes ticket, key and times, and the account of the console if it comes along. An error about a wrong clock sets the clock.
+3c43f3 services_ticket_decode_reply | Reads the answer to the request for the services: ticket, key, times, and the result and port of each service.
+3c486f kerberos_make_authenticator | Makes the encrypted proof that the sender knows the key of a ticket: who, when, and a checksum.
+3c4956 kerberos_encode_ticket_use | Codes the message that shows a ticket, to the ticket service or to another one.
+3c4ad8 services_ticket_encode_request | Builds the request for the ticket of the services; the ticket for users and console goes with it.
+3c4e48 service_encode_request | Builds the message that shows the ticket to a service, with the time and a checksum of the caller.
+# --- data
+56bab0 online_cache_kinds | for each cache file: number of entries, whether the latest is kept apart, sizes of key and data
+56bb98 online_month_names | from 1 on
+56bbcc online_day_names | from Sunday on
+56bd68 online_service_versions | version of each service for the line User-Agent
+466c4c online_service_methods | for each service its methods, with the last calls and the time between two calls
+466ca0 online_known_encryptions | list of the kinds of encryption for a request; the only one is 23
+466ca8 online_end_of_time | a request asks for tickets that hold until then
+56bde0 online_library_version | 1.0.5849.12
+484840 online_last_time | what the clock said at the last call of kerberos_get_new_time
+484848 online_time_step | what is added while the clock stands still

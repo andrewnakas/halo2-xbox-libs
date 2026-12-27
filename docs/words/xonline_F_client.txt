@@ -1,0 +1,3 @@
+# fields of c_client that lane F uses: offset name | what it is | how sure
+4 title_id | goes into every request for statistics | sure
+a0 asn_module | description of the Kerberos messages for the ASN.1 coder, 0x20 bytes, filled by 3bbd36 | sure

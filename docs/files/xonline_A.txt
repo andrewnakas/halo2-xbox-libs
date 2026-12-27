@@ -1,0 +1,10 @@
+online_api.cpp: 3a0620-3a08d6 3a11ae | The exported entries of the online library: each hands over to the client.
+online_client.cpp: 3a08e5-3a0d36 3a0eda-3a10f7 3a1134 3a1171 | The client: start and end, its cache files, results and users of the logon, the kind of router.
+online_ticket_request.cpp: 3a0da5 3a0dcd 3a1459 3a1512 3a1544 3a1630 3a174c 3a1a49 3a1ad1 | Look-up of the ticket servers, and one request for a ticket.
+online_console_account.cpp: 3a1bcb 3a1e60 3a224d 3a22d5 | The account of the console: asked for once with serial number and key, then kept on the disk.
+online_console_ticket.cpp: 3a0e21 3a0e6a 3a11b9 3a1308 3a23e4 3a2a72 | The ticket for users and console: saved, or one request after the other; the ciphered keys of saved tickets.
+online_services_ticket.cpp: 3a0ea2 3a2b04 3a2c1d 3a33f0 3a346d | The ticket for the services of a logon.
+online_logon.cpp: 3a36ed-3a3a80 | The logon step by step and the watch over it; its services: result, address, keys, messages that show the ticket (for the network, too).
+online_logon_start.cpp: 3a4fd5 3a55d3 | Start of a logon and of a change of its users.
+online_text_check.cpp: 3a596e-3a5b82 | Asks the server whether texts such as the names of a team are allowed.
+online_presence_peers.cpp: 3a5ce4-3a6281 | The list of watched players: pool, groups by game, sort order, request; and small helpers of other requests.

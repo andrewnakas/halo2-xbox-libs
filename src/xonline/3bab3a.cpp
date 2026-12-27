@@ -16,6 +16,47 @@ extern "C"
 	int __stdcall MultiByteToWideChar(dword, dword, const char *, int, wchar *, int);
 }
 
+#define CP_UTF8 65001
+#define E_FAIL                0x80004005
+#define E_OUTOFMEMORY         0x8007000e
+#define ONLINE_DONE           0x1500f0     // the task is finished
+#define ONLINE_NOT_STARTED    0x80150005   // the library is not started
+#define ONLINE_MALFORMED      0x80150007   // an answer that does not fit the question
+#define ONLINE_BAD_REPLY      0x8015000a   // an answer that is cut off or of no known form
+#define STATS_FILE_WANTED     0x159203     // the statistics are written, a file has to follow
+
+#define COLUMN_ID_NAME 0xfffd              // the name of the player, up to 32 characters
+#define COLUMN_ID_TEXT 0xfffb              // up to 0x300 bytes of text
+
+// the type of a column, here and in the messages about columns
+enum { COLUMN_EMPTY, COLUMN_DWORD, COLUMN_QWORD, COLUMN_DOUBLE, COLUMN_TEXT, COLUMN_TYPE_COUNT };
+
+// the tag in front of a value in the stream of changes; the types of s_value have the same numbers
+enum { VALUE_EMPTY, VALUE_BYTE, VALUE_WORD, VALUE_DWORD, VALUE_QWORD, VALUE_DOUBLE, VALUE_TEXT, VALUE_USER };
+
+// kinds of changes with a form of their own. Two kinds share a form; what differs between them the server decides.
+#define CHANGE_USER        0x8001
+#define CHANGE_TEAM        0x8002
+#define CHANGE_USER_2      0x8003
+#define CHANGE_TEAM_2      0x8004
+#define CHANGE_USER_PAIR   0x8005
+#define CHANGE_TEAM_PAIR   0x8006
+#define CHANGE_USER_TEST   0x8007
+#define CHANGE_TEAM_TEST   0x8008
+
+#define STATS_SERVICE 7                    // number of the statistics servers
+#define STATS_COMMIT_METHOD 7              // their method for a file that is in place
+#define REQUEST_TIMEOUT 30000              // ms
+// kinds of the statistics task, see data_465514
+#define STATS_WRITE 0
+#define STATS_READ  1
+#define STATS_POST  4                      // the only kind that may wait for another task; nothing here starts one
+
+// tags of the memory
+#define MEMORY_BODY       0x30
+#define MEMORY_REPLY      0x31
+#define MEMORY_STATS_TASK 0x802f
+
 #pragma pack(push, 4)
 struct __single_inheritance c_client;
 struct s_stats_task;
@@ -23,8 +64,8 @@ struct s_commit_task;
 
 struct s_column                   // 0x10 bytes: a value and its column
 {
-	word id;                      // 0xfffd: the name of the player
-	long type;                    // 0x4
+	word id;                      // see COLUMN_ID_NAME
+	long type;                    // 0x4: COLUMN_..
 	union
 	{
 		dword value;              // 0x8
@@ -33,9 +74,9 @@ struct s_column                   // 0x10 bytes: a value and its column
 	};
 };
 
-struct s_row                      // 0x18 bytes: what is asked for one player on one board
+struct s_row                      // 0x18 bytes: what is asked or written for one player on one board
 {
-	qword id;                     // 0x0
+	qword id;                     // 0x0: the player
 	dword unknown_8;
 	dword board;                  // 0xc
 	dword count;                  // 0x10
@@ -44,7 +85,7 @@ struct s_row                      // 0x18 bytes: what is asked for one player on
 
 struct s_value                    // 0x18 bytes: a parameter of a transaction
 {
-	long type;                    // 0x0
+	long type;                    // 0x0: VALUE_..
 	dword unknown_4;
 	union
 	{
@@ -57,7 +98,7 @@ struct s_value                    // 0x18 bytes: a parameter of a transaction
 	dword unknown_10[2];
 };
 
-struct s_change                   // 0x88 bytes: one step of a transaction
+struct s_change                   // 0x88 bytes: one step of a transaction. The kinds say no more than their contents do.
 {
 	word kind;                    // 0x0
 	dword unknown_4;
@@ -68,57 +109,58 @@ struct s_change                   // 0x88 bytes: one step of a transaction
 			dword count;          // 0x8
 			s_value *values;      // 0xc
 		} list;
-		struct                    // 0x8001, 0x8003: columns of a player
+		struct                    // CHANGE_USER, CHANGE_USER_2: columns of a player
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
-			dword order;          // 0x18
+			dword field_18;       // 0x18: goes out as a word
 			dword count;          // 0x1c
 			s_column *columns;    // 0x20
 		} user;
-		struct                    // 0x8002, 0x8004: columns of a team
+		struct                    // CHANGE_TEAM, CHANGE_TEAM_2: columns of a team
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			dword order;          // 0x3c
+			dword field_3c;       // 0x3c: goes out as a word
 			dword count;          // 0x40
 			s_column *columns;    // 0x44
 		} team;
-		struct                    // 0x8005: result of a match of two players
+		struct                    // CHANGE_USER_PAIR: two players and three numbers, perhaps the result of a match
 		{
 			xuid_t first;         // 0x8
 			xuid_t second;        // 0x14
 			dword board;          // 0x20
-			dword order;          // 0x24
+			dword field_24;       // 0x24: goes out as a word
 			double values[3];     // 0x28
 		} pair;
-		struct                    // 0x8006: result of a match of two teams
+		struct                    // CHANGE_TEAM_PAIR: the same for two teams
 		{
 			xuid_t first[4];      // 0x8
 			xuid_t second[4];     // 0x38
 			dword board;          // 0x68
-			dword order;          // 0x6c
+			dword field_6c;       // 0x6c: goes out as a word
 			double values[3];     // 0x70
 		} teams;
-		struct                    // 0x8007: a condition on a column of a player
+		struct                    // CHANGE_USER_TEST: a column of a player, presumably a condition for other steps
 		{
 			xuid_t user;          // 0x8
 			dword board;          // 0x14
-			byte compare;         // 0x18
+			byte field_18;        // 0x18: perhaps the kind of comparison
 			dword unknown_1c;
 			s_column column;      // 0x20
 		} user_test;
-		struct                    // 0x8008: the same for a team
+		struct                    // CHANGE_TEAM_TEST: the same for a team
 		{
 			xuid_t users[4];      // 0x8
 			dword board;          // 0x38
-			byte compare;         // 0x3c
+			byte field_3c;        // 0x3c
 			s_column column;      // 0x40
 		} team_test;
 	};
 };
 
-struct s_change_head { word kind; word count; };
+// the message: a head, then the values with their tags
+struct s_change_head { word kind; word count; };           // count: values that follow
 
 #pragma pack(push, 1)
 struct s_changes { dword title_id; word count; byte data[1]; };
@@ -129,56 +171,62 @@ struct s_packed_request { dword title_id; qword id; dword board; dword count; };
 
 struct s_request { byte unknown_00[0x150]; };
 
-typedef HRESULT (c_client::*stats_step)(s_stats_task *);
-typedef HRESULT (c_client::*commit_step)(s_commit_task *);
+typedef HRESULT (c_client::*stats_callback)(s_stats_task *);
+typedef HRESULT (c_client::*commit_callback)(s_commit_task *);
 
-struct s_unit_answer { byte unknown_00[0xc]; word size; word count; byte data[0x3f0]; };
+struct s_file_report              // what the server is told when the file is in place; see s_commit_task of 3acd01.cpp
+{
+	byte unknown_00[0xc];         // title and sizes
+	word name_length;             // 0xc
+	word count;                   // 0xe: references behind the name, 12 bytes each
+	byte name[0x3f0];             // 0x10
+};
 
 struct s_stats_task               // 0x758 bytes
 {
-	stats_step run;               // 0x0
+	stats_callback run;           // 0x0
 	void (c_client::*cleanup)(s_stats_task *);// 0x4
 	void *event;                  // 0x8
 	dword unknown_c;
 	s_request request;            // 0x10
-	long running;                 // 0x160
-	dword kind;                   // 0x164
+	long request_open;            // 0x160
+	dword kind;                   // 0x164: STATS_..
 	byte *body;                   // 0x168
 	byte *reply;                  // 0x16c
 	dword body_size;              // 0x170
 	dword reply_size;             // 0x174
-	long start;                   // 0x178
+	long start;                   // 0x178: the request is still to be sent
 	union
 	{
-		void *before;             // 0x17c: kind 4 waits for this task
-		dword rows;
+		void *before;             // 0x17c: STATS_POST waits for this task
+		dword row_count;          // STATS_READ
 	};
 	dword unknown_180;
-	HRESULT result;               // 0x184
+	HRESULT result;               // 0x184: STATS_FILE_WANTED if a file has to follow
 	byte unknown_188[0x18];
-	s_unit_answer answer;         // 0x1a0
-	byte units[0x1b8];            // 0x5a0
+	s_file_report report;         // 0x1a0: part of the task that reports the file
+	byte file_name[0x1b8];        // 0x5a0: an s_file_name (3acd01.cpp): the name for the file that has to follow
 };
 
-struct s_commit_task              // the files of a transaction are in place
+struct s_commit_task              // tells the statistics server that the file is in place
 {
-	commit_step run;              // 0x0
+	commit_callback run;          // 0x0
 	void (c_client::*cleanup)(s_commit_task *);// 0x4
 	void *event;                  // 0x8
 	long state;                   // 0xc
 	s_request *request;           // 0x10
 	dword body_size;              // 0x14
-	byte body[4];                 // 0x18
-	dword field_1c;
-	dword field_20;
+	byte body[4];                 // 0x18: what is sent, from the title id on
+	dword packed_size;            // 0x1c
+	dword disk_size;              // 0x20
 };
 
-struct s_commit                   // the task that holds it
+struct s_sent_files               // the task that has sent the files, from its 0x1c0 on (s_files_task in 3ab6a6.cpp); it holds the other
 {
 	byte unknown_00[0x18];
-	dword field_18;
+	dword packed_size;            // 0x18
 	dword unknown_1c;
-	dword field_20;
+	dword disk_size;              // 0x20
 	byte unknown_24[0x21d98 - 0x24];
 	s_commit_task task;           // 0x21d98
 };
@@ -190,13 +238,13 @@ struct c_client
 	long references;              // 0x0
 	dword title_id;               // 0x4
 
-	HRESULT function_3ba7b3(s_stats_task *task, void **units, void **head, dword *count);
-	HRESULT function_3ba817(s_stats_task *task, dword count, s_row *rows, dword room, byte *out);
+	HRESULT function_3ba7b3(s_stats_task *task, void **file, void **references, dword *count);
+	HRESULT function_3ba817(s_stats_task *task, dword count, s_row *rows, dword texts_size, byte *texts);
 	void function_3baaa7(const xuid_t *users, qword *ids);
 	dword function_3bab3a(dword count, const s_column *columns, const s_change *);
-	HRESULT function_3bab61(dword, dword count, s_change *changes, dword index, dword *size, dword *group);
-	HRESULT function_3bad83(dword, dword count, s_change *changes, dword *size, dword *group);
-	void function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword room);
+	HRESULT function_3bab61(dword caller, dword count, s_change *changes, dword index, dword *size, dword *group);
+	HRESULT function_3bad83(dword caller, dword count, s_change *changes, dword *size, dword *group);
+	void function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword size);
 	HRESULT function_3bb26c(s_stats_task *task);
 	void function_3bb374(s_stats_task *task);
 	HRESULT function_3bb3f8(s_commit_task *task);
@@ -211,8 +259,8 @@ struct c_client
 	HRESULT function_3b065b(void *task);
 	void function_3b0670(void *task);
 	HRESULT function_3b9d63(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, qword *time);
-	HRESULT function_3ba40f(dword service, long, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
-	HRESULT function_3ba54a(dword service, long, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long pool, s_request **out);
+	HRESULT function_3ba40f(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
+	HRESULT function_3ba54a(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long pool, s_request **out);
 	void function_3c1f83(s_request *request);
 	void *function_3c20a0(dword size, dword tag);
 	void function_3c20d2(void *, dword tag);
@@ -220,9 +268,9 @@ struct c_client
 #pragma pack(pop)
 
 void __stdcall function_2d61cb(void *event);
-extern const dword data_56b640[5];           // sizes of the types
-extern const s_service data_56b658[8];
-extern const dword data_465514[6];
+extern const dword data_56b640[5];           // sizes of the types of columns; of a text the most
+extern const s_service data_56b658[8];       // the pages of the statistics servers
+extern const dword data_465514[6];           // which page a kind of task uses
 
 dword __stdcall function_3ba6ff(const s_column *column);
 void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword size);
@@ -236,47 +284,48 @@ dword c_client::function_3bab3a(dword count, const s_column *columns, const s_ch
 	return size;
 }
 
+// the top byte 0xfe: not a user; what these numbers stand for is not visible here, and the caller drops the answer
 __forceinline bool is_group(qword id)
 {
 	return (id & 0xff00000000000000) == 0xfe00000000000000;
 }
 #define IS_GROUP(x) is_group(*(qword *)&(x))
 
-HRESULT c_client::function_3bab61(dword, dword count, s_change *changes, dword index, dword *size, dword *group)
+HRESULT c_client::function_3bab61(dword caller, dword count, s_change *changes, dword index, dword *size, dword *group)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	*size += 4;
 	switch (changes[index].kind)
 	{
-	case 0x8001:
-	case 0x8003:
+	case CHANGE_USER:
+	case CHANGE_USER_2:
 		if (IS_GROUP(changes[index].user.user))
 			*group = 1;
 		*size += function_3bab3a(changes[index].user.count, changes[index].user.columns, &changes[index]) + 0x11;
 		break;
-	case 0x8002:
-	case 0x8004:
+	case CHANGE_TEAM:
+	case CHANGE_TEAM_2:
 		if (IS_GROUP(changes[index].team.users[0]))
 			*group = 1;
 		*size += function_3bab3a(changes[index].team.count, changes[index].team.columns, &changes[index]) + 0x2c;
 		break;
-	case 0x8005:
+	case CHANGE_USER_PAIR:
 		if (IS_GROUP(changes[index].pair.first))
 			*group = 1;
 		*size += 0x35;
 		break;
-	case 0x8006:
+	case CHANGE_TEAM_PAIR:
 		if (IS_GROUP(changes[index].teams.first[0]))
 			*group = 1;
 		*size += 0x6b;
 		break;
-	case 0x8007:
+	case CHANGE_USER_TEST:
 		if (IS_GROUP(changes[index].user_test.user))
 			*group = 1;
 		*size += function_3ba6ff(&changes[index].user_test.column) + 0x10;
 		break;
-	case 0x8008:
+	case CHANGE_TEAM_TEST:
 		if (IS_GROUP(changes[index].team_test.users[0]))
 			*group = 1;
 		*size += function_3ba6ff(&changes[index].team_test.column) + 0x2b;
@@ -287,29 +336,29 @@ HRESULT c_client::function_3bab61(dword, dword count, s_change *changes, dword i
 			*size += 1;
 			switch (changes[index].list.values[i].type)
 			{
-			case 1:
+			case VALUE_BYTE:
 				*size += 1;
 				break;
-			case 2:
+			case VALUE_WORD:
 				*size += 2;
 				break;
-			case 3:
+			case VALUE_DWORD:
 				*size += 4;
 				break;
-			case 4:
+			case VALUE_QWORD:
 				*size += 8;
 				break;
-			case 5:
+			case VALUE_DOUBLE:
 				*size += 8;
 				break;
-			case 6:
+			case VALUE_TEXT:
 				{
 					int length = wcslen(changes[index].list.values[i].text);
-					length = WideCharToMultiByte(65001, 0, changes[index].list.values[i].text, length, 0, 0, 0, 0);
+					length = WideCharToMultiByte(CP_UTF8, 0, changes[index].list.values[i].text, length, 0, 0, 0, 0);
 					*size += length + 2;
 				}
 				break;
-			case 7:
+			case VALUE_USER:
 				{
 					*size += 8;
 					qword id = changes[index].list.values[i].value64;
@@ -324,13 +373,13 @@ HRESULT c_client::function_3bab61(dword, dword count, s_change *changes, dword i
 	return 0;
 }
 
-HRESULT c_client::function_3bad83(dword title_id, dword count, s_change *changes, dword *size, dword *group)
+HRESULT c_client::function_3bad83(dword caller, dword count, s_change *changes, dword *size, dword *group)
 {
 	*group = 0;
 	*size = 6;
 	for (dword i = 0; i < count; i++)
 	{
-		HRESULT result = function_3bab61(title_id, count, changes, i, size, group);
+		HRESULT result = function_3bab61(caller, count, changes, i, size, group);
 		if (FAILED(result))
 			return result;
 	}
@@ -350,36 +399,36 @@ void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword
 	*cursor = to;
 }
 
-void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword room)
+void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword)
 {
-	function_3ba726(cursor, 2, &column->id, 2);
+	function_3ba726(cursor, VALUE_WORD, &column->id, 2);
 	switch (column->type)
 	{
-	case 0:
+	case COLUMN_EMPTY:
 		{
 			byte *to = *cursor;
-			*to++ = 0;
+			*to++ = VALUE_EMPTY;
 			*cursor = to;
 		}
 		break;
-	case 1:
-		function_3ba726(cursor, 3, &column->value, 4);
+	case COLUMN_DWORD:
+		function_3ba726(cursor, VALUE_DWORD, &column->value, 4);
 		break;
-	case 2:
-		function_3ba726(cursor, 4, &column->value, 8);
+	case COLUMN_QWORD:
+		function_3ba726(cursor, VALUE_QWORD, &column->value, 8);
 		break;
-	case 3:
-		function_3ba726(cursor, 5, &column->value, 8);
+	case COLUMN_DOUBLE:
+		function_3ba726(cursor, VALUE_DOUBLE, &column->value, 8);
 		break;
 	}
 }
 
 __forceinline void put_word(byte **cursor, word value)
 {
-	function_3ba726(cursor, 2, &value, 2);
+	function_3ba726(cursor, VALUE_WORD, &value, 2);
 }
 
-void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword room)
+void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword size)
 {
 	out->title_id = title_id;
 	out->count = (word)count;
@@ -393,75 +442,75 @@ void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s
 		cursor += sizeof(*head);
 		switch (change->kind)
 		{
-		case 0x8001:
-		case 0x8003:
+		case CHANGE_USER:
+		case CHANGE_USER_2:
 			{
 				head->count = (word)change->user.count * 2 + 3;
-				function_3ba726(&cursor, 7, &change->user.user, 8);
-				function_3ba726(&cursor, 3, &change->user.board, 4);
-				put_word(&cursor, (word)change->user.order);
+				function_3ba726(&cursor, VALUE_USER, &change->user.user, 8);
+				function_3ba726(&cursor, VALUE_DWORD, &change->user.board, 4);
+				put_word(&cursor, (word)change->user.field_18);
 				for (dword j = 0; j < change->user.count; j++)
-					function_3ba75c(&cursor, &change->user.columns[j], (byte *)out - cursor + room);
+					function_3ba75c(&cursor, &change->user.columns[j], (byte *)out - cursor + size);
 			}
 			break;
-		case 0x8002:
-		case 0x8004:
+		case CHANGE_TEAM:
+		case CHANGE_TEAM_2:
 			{
 				head->count = ((word)change->team.count + 3) * 2;
 				function_3baaa7(change->team.users, ids);
 				for (long k = 0; k < 4; k++)
-					function_3ba726(&cursor, 7, &ids[k], 8);
-				function_3ba726(&cursor, 3, &change->team.board, 4);
-				put_word(&cursor, (word)change->team.order);
+					function_3ba726(&cursor, VALUE_USER, &ids[k], 8);
+				function_3ba726(&cursor, VALUE_DWORD, &change->team.board, 4);
+				put_word(&cursor, (word)change->team.field_3c);
 				for (dword j = 0; j < change->team.count; j++)
-					function_3ba75c(&cursor, &change->team.columns[j], (byte *)out - cursor + room);
+					function_3ba75c(&cursor, &change->team.columns[j], (byte *)out - cursor + size);
 			}
 			break;
-		case 0x8005:
+		case CHANGE_USER_PAIR:
 			{
 				head->count = 7;
-				function_3ba726(&cursor, 7, &change->pair.first, 8);
-				function_3ba726(&cursor, 7, &change->pair.second, 8);
-				function_3ba726(&cursor, 3, &change->pair.board, 4);
-				put_word(&cursor, (word)change->pair.order);
-				function_3ba726(&cursor, 5, &change->pair.values[0], 8);
-				function_3ba726(&cursor, 5, &change->pair.values[1], 8);
-				function_3ba726(&cursor, 5, &change->pair.values[2], 8);
+				function_3ba726(&cursor, VALUE_USER, &change->pair.first, 8);
+				function_3ba726(&cursor, VALUE_USER, &change->pair.second, 8);
+				function_3ba726(&cursor, VALUE_DWORD, &change->pair.board, 4);
+				put_word(&cursor, (word)change->pair.field_24);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->pair.values[0], 8);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->pair.values[1], 8);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->pair.values[2], 8);
 			}
 			break;
-		case 0x8006:
+		case CHANGE_TEAM_PAIR:
 			{
 				long k;
 				head->count = 13;
 				function_3baaa7(change->teams.first, ids);
 				for (k = 0; k < 4; k++)
-					function_3ba726(&cursor, 7, &ids[k], 8);
+					function_3ba726(&cursor, VALUE_USER, &ids[k], 8);
 				function_3baaa7(change->teams.second, ids);
 				for (k = 0; k < 4; k++)
-					function_3ba726(&cursor, 7, &ids[k], 8);
-				function_3ba726(&cursor, 3, &change->teams.board, 4);
-				put_word(&cursor, (word)change->teams.order);
-				function_3ba726(&cursor, 5, &change->teams.values[0], 8);
-				function_3ba726(&cursor, 5, &change->teams.values[1], 8);
-				function_3ba726(&cursor, 5, &change->teams.values[2], 8);
+					function_3ba726(&cursor, VALUE_USER, &ids[k], 8);
+				function_3ba726(&cursor, VALUE_DWORD, &change->teams.board, 4);
+				put_word(&cursor, (word)change->teams.field_6c);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->teams.values[0], 8);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->teams.values[1], 8);
+				function_3ba726(&cursor, VALUE_DOUBLE, &change->teams.values[2], 8);
 			}
 			break;
-		case 0x8007:
+		case CHANGE_USER_TEST:
 			head->count = 5;
-			function_3ba726(&cursor, 7, &change->user_test.user, 8);
-			function_3ba726(&cursor, 3, &change->user_test.board, 4);
-			function_3ba726(&cursor, 1, &change->user_test.compare, 1);
-			function_3ba75c(&cursor, &change->user_test.column, (byte *)out - cursor + room);
+			function_3ba726(&cursor, VALUE_USER, &change->user_test.user, 8);
+			function_3ba726(&cursor, VALUE_DWORD, &change->user_test.board, 4);
+			function_3ba726(&cursor, VALUE_BYTE, &change->user_test.field_18, 1);
+			function_3ba75c(&cursor, &change->user_test.column, (byte *)out - cursor + size);
 			break;
-		case 0x8008:
+		case CHANGE_TEAM_TEST:
 			{
 				head->count = 8;
 				function_3baaa7(change->team_test.users, ids);
 				for (long k = 0; k < 4; k++)
-					function_3ba726(&cursor, 7, &ids[k], 8);
-				function_3ba726(&cursor, 3, &change->team_test.board, 4);
-				function_3ba726(&cursor, 1, &change->team_test.compare, 1);
-				function_3ba75c(&cursor, &change->team_test.column, (byte *)out - cursor + room);
+					function_3ba726(&cursor, VALUE_USER, &ids[k], 8);
+				function_3ba726(&cursor, VALUE_DWORD, &change->team_test.board, 4);
+				function_3ba726(&cursor, VALUE_BYTE, &change->team_test.field_3c, 1);
+				function_3ba75c(&cursor, &change->team_test.column, (byte *)out - cursor + size);
 			}
 			break;
 		default:
@@ -471,36 +520,36 @@ void c_client::function_3badc9(dword title_id, dword count, s_change *changes, s
 				s_value *value = &change->list.values[j];
 				switch (value->type)
 				{
-				case 0:
-					*cursor++ = 0;
+				case VALUE_EMPTY:
+					*cursor++ = VALUE_EMPTY;
 					break;
-				case 1:
-					function_3ba726(&cursor, 1, &value->value, 1);
+				case VALUE_BYTE:
+					function_3ba726(&cursor, VALUE_BYTE, &value->value, 1);
 					break;
-				case 2:
-					function_3ba726(&cursor, 2, &value->value, 2);
+				case VALUE_WORD:
+					function_3ba726(&cursor, VALUE_WORD, &value->value, 2);
 					break;
-				case 3:
-					function_3ba726(&cursor, 3, &value->value, 4);
+				case VALUE_DWORD:
+					function_3ba726(&cursor, VALUE_DWORD, &value->value, 4);
 					break;
-				case 4:
-					function_3ba726(&cursor, 4, &value->value, 8);
+				case VALUE_QWORD:
+					function_3ba726(&cursor, VALUE_QWORD, &value->value, 8);
 					break;
-				case 5:
-					function_3ba726(&cursor, 5, &value->value, 8);
+				case VALUE_DOUBLE:
+					function_3ba726(&cursor, VALUE_DOUBLE, &value->value, 8);
 					break;
-				case 6:
+				case VALUE_TEXT:
 					{
-						*cursor++ = 6;
+						*cursor++ = VALUE_TEXT;
 						int length = wcslen(value->text);
-						length = WideCharToMultiByte(65001, 0, value->text, length, (char *)cursor + 2, (byte *)out - cursor + room, 0, 0);
+						length = WideCharToMultiByte(CP_UTF8, 0, value->text, length, (char *)cursor + 2, (byte *)out - cursor + size, 0, 0);
 						byte *to = cursor;
 						*(word *)to = (word)length;
 						cursor = to + length + 2;
 					}
 					break;
-				case 7:
-					function_3ba726(&cursor, 7, &value->value, 8);
+				case VALUE_USER:
+					function_3ba726(&cursor, VALUE_USER, &value->value, 8);
 					break;
 				}
 			}
@@ -516,14 +565,14 @@ HRESULT c_client::function_3bb26c(s_stats_task *task)
 	if (task->start != 0)
 	{
 		dword index = data_465514[task->kind];
-		result = function_3ba40f(data_56b658[index].service, index, data_56b658[index].path, task->reply, task->reply_size, 0, 0, task->body, task->body_size, 30000, task->event, &task->request, 0, task->kind == 4 ? task->before : 0);
+		result = function_3ba40f(data_56b658[index].service, index, data_56b658[index].path, task->reply, task->reply_size, 0, 0, task->body, task->body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, task->kind == STATS_POST ? task->before : 0);
 		task->start = 0;
 		if (SUCCEEDED(result))
-			task->running = 1;
+			task->request_open = 1;
 		return result;
 	}
-	if (task->running == 0)
-		return 0x1500f0;
+	if (task->request_open == 0)
+		return ONLINE_DONE;
 	result = function_3b065b(&task->request);
 	if (result != 0)
 	{
@@ -537,11 +586,11 @@ HRESULT c_client::function_3bb26c(s_stats_task *task)
 			{
 				if (data != 0 && status == 200)
 				{
-					if (result == 0x159203)
+					if (result == STATS_FILE_WANTED)
 						result = function_3ad01c(task, data, size);
 				}
 				else
-					result = 0x8015000a;
+					result = ONLINE_BAD_REPLY;
 			}
 		}
 	}
@@ -550,27 +599,27 @@ HRESULT c_client::function_3bb26c(s_stats_task *task)
 
 void c_client::function_3bb374(s_stats_task *task)
 {
-	if (task->running != 0)
+	if (task->request_open != 0)
 	{
 		function_3c1f83(&task->request);
-		task->running = 0;
+		task->request_open = 0;
 	}
-	if (task->kind == 4 && task->before != 0)
+	if (task->kind == STATS_POST && task->before != 0)
 	{
 		function_3b0670(task->before);
 		task->before = 0;
 	}
 	if (task->body != 0)
 	{
-		function_3c20d2(task->body, 0x30);
+		function_3c20d2(task->body, MEMORY_BODY);
 		task->body = 0;
 	}
 	if (task->reply != 0)
 	{
-		function_3c20d2(task->reply, 0x31);
+		function_3c20d2(task->reply, MEMORY_REPLY);
 		task->reply = 0;
 	}
-	function_3c20d2(task, 0x802f);
+	function_3c20d2(task, MEMORY_STATS_TASK);
 }
 
 HRESULT c_client::function_3bb3f8(s_commit_task *task)
@@ -580,11 +629,11 @@ HRESULT c_client::function_3bb3f8(s_commit_task *task)
 	{
 	case 0:
 		{
-			s_commit *commit = (s_commit *)((byte *)task - 0x21d98);
-			task->field_1c = commit->field_18;
-			task->field_20 = commit->field_20;
+			s_sent_files *files = (s_sent_files *)((byte *)task - 0x21d98);
+			task->packed_size = files->packed_size;
+			task->disk_size = files->disk_size;
 			dword reply_size = task->body_size + 0x100;
-			result = function_3ba54a(7, 7, "/xstats/xstatscommitatt.ashx", 0, &reply_size, 0, 0, task->body, task->body_size, 30000, task->event, 1, &task->request);
+			result = function_3ba54a(STATS_SERVICE, STATS_COMMIT_METHOD, "/xstats/xstatscommitatt.ashx", 0, &reply_size, 0, 0, task->body, task->body_size, REQUEST_TIMEOUT, task->event, 1, &task->request);
 			if (SUCCEEDED(result))
 				task->state = 1;
 		}
@@ -597,15 +646,15 @@ HRESULT c_client::function_3bb3f8(s_commit_task *task)
 			result = 0;
 		}
 		break;
-	case 2:
+	case 2:                          // told; one step more to say so
 		task->state = 3;
-		result = 0x1500f0;
+		result = ONLINE_DONE;
 		break;
 	case 3:
-		result = 0x80004005;
+		result = E_FAIL;
 		break;
 	default:
-		result = 0x80004005;
+		result = E_FAIL;
 		break;
 	}
 	return result;
@@ -623,10 +672,10 @@ void c_client::function_3bb495(s_commit_task *task)
 HRESULT c_client::function_3bb4af(dword kind, dword body_size, dword reply_size, void *event, s_stats_task **out)
 {
 	HRESULT result = 0;
-	s_stats_task *task = (s_stats_task *)function_3c20a0(sizeof(s_stats_task), 0x802f);
+	s_stats_task *task = (s_stats_task *)function_3c20a0(sizeof(s_stats_task), MEMORY_STATS_TASK);
 	if (task == 0)
 	{
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 		goto done;
 	}
 	task->kind = kind;
@@ -634,16 +683,16 @@ HRESULT c_client::function_3bb4af(dword kind, dword body_size, dword reply_size,
 	task->run = &c_client::function_3bb26c;
 	task->cleanup = &c_client::function_3bb374;
 	task->event = event;
-	task->body = (byte *)function_3c20a0(body_size, 0x30);
+	task->body = (byte *)function_3c20a0(body_size, MEMORY_BODY);
 	if (task->body == 0)
 	{
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	task->reply = (byte *)function_3c20a0(reply_size, 0x31);
+	task->reply = (byte *)function_3c20a0(reply_size, MEMORY_REPLY);
 	if (task->reply == 0)
 	{
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 		goto done;
 	}
 	task->start = 1;
@@ -661,7 +710,7 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 {
 	HRESULT result;
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	dword size = 0;
 	s_stats_task *task = 0;
 	dword i, j;
@@ -672,7 +721,7 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 		for (dword l = 0; l < rows[k].count; l++)
 			size += data_56b640[rows[k].columns[l].type] + 3;
 	}
-	result = function_3bb4af(0, size, 0x388, event, &task);
+	result = function_3bb4af(STATS_WRITE, size, 0x388, event, &task);
 	if (FAILED(result))
 		goto done;
 	dword at = 0;
@@ -682,7 +731,7 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 		s_packed_request *request = (s_packed_request *)(task->body + at);
 		request->title_id = title_id;
 		request->id = row->id;
-		function_3a389d(request->id);
+		function_3a389d(request->id);        // the answer is not used
 		request->board = row->board;
 		request->count = row->count;
 		at += sizeof(s_packed_request);
@@ -693,9 +742,9 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 			packed->type = (byte)row->columns[j].type;
 			at += sizeof(s_packed_column);
 			s_column *column = &row->columns[j];
-			if (column->id == 0xfffd)
+			if (column->id == COLUMN_ID_NAME)
 			{
-				if (column->type == 4)
+				if (column->type == COLUMN_TEXT)
 				{
 					dword length = wcslen(column->text) * 2;
 					task->body[at++] = (byte)length;
@@ -705,6 +754,7 @@ HRESULT c_client::function_3bb567(dword count, s_row *rows, void *event, s_stats
 			}
 			else
 			{
+				// right for numbers only: of a text it would send the pointer and what is behind it
 				memcpy(task->body + at, &column->value, data_56b640[column->type]);
 				at += data_56b640[column->type];
 			}
@@ -724,7 +774,7 @@ HRESULT c_client::function_3bb741(dword count, s_row *rows, void *event, s_stats
 {
 	HRESULT result;
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	s_stats_task *task = 0;
 	dword columns = 0;
 	dword i, j;
@@ -738,18 +788,18 @@ HRESULT c_client::function_3bb741(dword count, s_row *rows, void *event, s_stats
 		for (j = 0; j < rows[i].count; j++)
 		{
 			word id = rows[i].columns[j].id;
-			if (id == 0xfffd)
-				reply_size += 0x44;
-			else if (id == 0xfffb)
-				reply_size += 0x305;
+			if (id == COLUMN_ID_NAME)
+				reply_size += 0x44;       // head, length, 32 wide characters
+			else if (id == COLUMN_ID_TEXT)
+				reply_size += 0x305;      // head, length as a word, text
 			else
-				reply_size += 11;
+				reply_size += 11;         // head, 8 bytes at most
 		}
 	}
-	result = function_3bb4af(1, size, reply_size, event, &task);
+	result = function_3bb4af(STATS_READ, size, reply_size, event, &task);
 	if (FAILED(result))
 		goto done;
-	task->rows = count;
+	task->row_count = count;
 	dword at = 0;
 	for (i = 0; i < count; i++)
 	{

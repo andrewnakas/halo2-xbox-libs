@@ -1,7 +1,50 @@
-// Online library: reading one attribute of a finished query (a value, or a string attachment to download), and the
-// attribute buffer a query sends: creating it, freeing it, adding an attribute.
+// Online library: messages between users. Reading one attribute of a message that has arrived (a value, or a file that has to be
+// downloaded), and writing a message: creating it, freeing it, setting an attribute.
 // @flags /O1 /Oi
 #include "xl.h"
+
+#define ONLINE_WRONG_SIZE            0x80150001 // a buffer, a list or an answer is too small
+#define ONLINE_NOT_STARTED           0x80150005 // there is no client
+#define ONLINE_UNEXPECTED            0x80150007
+#define ONLINE_NO_MEMORY             0x80150008
+#define ONLINE_BUSY                  0x80150009 // a request has not ended yet
+#define ONLINE_WRONG_TYPE            0x8015000c // the attribute has another type
+#define MESSAGES_IS_FILE             0x80155a02 // the attribute has to be downloaded
+#define MESSAGES_NO_ATTRIBUTE        0x80155a03
+#define MESSAGES_TOO_LARGE           0x80155a08 // more than 4 KB of attributes
+#define E_FAIL                       0x80004005
+#define E_INVALIDARG                 0x80070057
+
+// the types of messages
+#define MESSAGE_FROM_TITLE           1          // the text or the file of a title
+#define MESSAGE_FRIEND_REQUEST       2
+#define MESSAGE_GAME_INVITE          3
+#define MESSAGE_TEAM_RECRUIT         4
+#define MESSAGE_COMPETITION_REMINDER 5
+#define MESSAGE_COMPETITION_REQUEST  6
+#define MESSAGE_TYPE_7               7          // cannot be sent by a user
+#define MESSAGE_ABOUT_TEAM           0x40       // flag: the context is a team
+#define MESSAGE_ABOUT_COMPETITION    0x80       // flag: the context is a competition
+
+// the types of attributes; the type is the high byte of a key
+#define ATTRIBUTE_NOTHING            1
+#define ATTRIBUTE_BYTE               2
+#define ATTRIBUTE_WORD               3
+#define ATTRIBUTE_DWORD              4
+#define ATTRIBUTE_QWORD              5
+#define ATTRIBUTE_TEXT               6          // UTF-8 on the way, wide characters for the title
+#define ATTRIBUTE_QWORD_7            7          // handled like the type before
+#define ATTRIBUTE_BLOB               8          // a word for the size, then the bytes
+#define ATTRIBUTE_FILE               9          // stored apart, the message has its size and its name
+#define ATTRIBUTE_BOOL               10
+#define ATTRIBUTE_DWORD_11           11         // handled like a dword
+
+#define FILE_IS_PATH                 2          // flag of a file: the title gives a path, not the bytes
+#define FILE_NAME_SIZE               0x44
+#define MOST_FILES                   16         // of a message
+#define TASK_FINISHED                2          // state of a task
+#define TAG_DRAFT                    0x93       // tag of memory
+#define CP_UTF8                      0xfde9
 
 typedef unsigned short wchar;
 
@@ -17,24 +60,26 @@ extern "C"
 #pragma pack(push, 1)
 struct s_attribute { byte id; byte type; word offset; };       // the offset is the value itself for small types
 
-struct s_results                  // the reply of a query
+struct s_message_reply            // the reply with one message
 {
 	byte unknown_00[0x46];
-	word result_count;            // 0x46
+	word message_size;            // 0x46: of the attributes
 	byte unknown_48[0x10];
 	word count;                   // 0x58
-	word unknown_5a;
+	word used;                    // bytes behind the attributes
 	s_attribute attributes[1];    // 0x5c, then the data they refer to
 };
 
-struct s_attachment { dword size; byte flags; byte unknown_05[7]; char name[1]; };
+// an attached file as the message describes it
+struct s_named_file { dword size; byte flags; byte unknown_05[7]; char name[1]; };
 
-struct s_file_info { dword size; dword flags; dword kind; };
+// the same without the name
+struct s_attached_file { dword size; dword flags; dword name_length; };
 
-struct s_file                     // 0x10c bytes: a file sent with an attribute
+struct s_upload                   // 0x10c bytes: a file sent with an attribute
 {
-	dword field_0;
-	word index;                   // 0x4
+	dword task;                   // the upload
+	word attribute;               // 0x4: the place of the attribute
 	word unknown_06;
 	union
 	{
@@ -43,38 +88,39 @@ struct s_file                     // 0x10c bytes: a file sent with an attribute
 	};
 };
 
-struct s_context                  // the attributes to send
+struct s_draft                    // a message that is written, to be sent
 {
-	dword field_0;
-	qword id;                     // 0x4
-	dword field_c;
-	dword field_10;
+	dword task;                   // the task that sends it
+	qword context;                // 0x4: the team or the competition the message is about
+	dword uploaded_low;
+	dword uploaded_high;
 	dword flags;                  // 0x14
-	byte *data;                   // 0x18
-	word capacity;                // 0x1c
-	word limit;                   // 0x1e
-	word field_20;
-	word file_count;              // 0x22
-	s_file files[16];             // 0x24
-	byte kind;                    // 0x10e4
+	byte *data;                   // 0x18: of the attributes
+	word capacity;                // 0x1c: of the data
+	word limit;                   // 0x1e: how many attributes the title has announced
+	word minutes;                 // how long the message is kept
+	word upload_count;            // 0x22
+	s_upload uploads[MOST_FILES]; // 0x24
+	byte type;                    // 0x10e4
 	word count;                   // 0x10e5
-	word used;                    // 0x10e7
-	union { word key; s_attribute attribute; } items[1];   // 0x10e9
+	word used;                    // 0x10e7: bytes of the data
+	union { word key; s_attribute attribute; } items[1]; // 0x10e9
 };
 #pragma pack(pop)
 
-struct s_query { byte unknown_00[0x10]; long state; dword field_14; dword unknown_18; dword request; };
+// the task that has read a message
+struct s_message_task { byte unknown_00[0x10]; long state; dword user; dword unknown_18; dword request; };
 
 struct c_client
 {
-	HRESULT function_3a85d4(s_query *query, word key, dword size, void *value, dword *value_size, dword *value_flags);
-	HRESULT function_3a87b3(s_query *query, word key, void *buffer, dword size, dword, dword);
-	HRESULT function_3a88c7(dword a, dword b, dword c, dword d);
-	HRESULT function_3a88e3(byte kind, word limit, word capacity, qword id, dword flags, word field_20, s_context **out);
-	HRESULT function_3a89dd(s_context *context);
-	HRESULT function_3a8a17(s_context *context, word key, dword size, const void *value, dword flags);
+	HRESULT function_3a85d4(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags);
+	HRESULT function_3a87b3(s_message_task *task, word key, void *buffer, dword size, dword event, dword out);
+	HRESULT function_3a88c7(dword task, dword data, dword size, dword total);
+	HRESULT function_3a88e3(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out);
+	HRESULT function_3a89dd(s_draft *draft);
+	HRESULT function_3a8a17(s_draft *draft, word key, dword size, const void *value, dword flags);
 
-	HRESULT function_3b9d63(void *request, s_results **data, dword *size, qword *start, qword *end, dword *status, long);
+	HRESULT function_3b9d63(void *request, s_message_reply **data, dword *size, qword *start, qword *end, dword *status, long);
 	void *function_3c209b(dword size, dword tag);
 	void function_3c20d2(void *, dword tag);
 	HRESULT function_3c6f4d(long, dword, const wchar *name, void *buffer, dword size, long, dword, dword);
@@ -82,38 +128,38 @@ struct c_client
 
 HRESULT __stdcall function_3c70c5(dword, dword, dword, dword, long, long);
 
-HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *value, dword *value_size, dword *value_flags)
+HRESULT c_client::function_3a85d4(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
-	s_results *results;
-	dword attached;
+	s_message_reply *reply;
+	dword file_flags;
 	dword status;
-	dword results_size;
+	dword reply_size;
 	qword end, start;
 	if (this == 0)
-		return 0x80150005;
-	results = 0;
-	attached = 0;
-	if (query->state != 2)
-		return 0x80150009;
-	HRESULT result = function_3b9d63(&query->request, &results, &results_size, &start, &end, &status, 0);
+		return ONLINE_NOT_STARTED;
+	reply = 0;
+	file_flags = 0;
+	if (task->state != TASK_FINISHED)
+		return ONLINE_BUSY;
+	HRESULT result = function_3b9d63(&task->request, &reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		return result;
 	if (value_size != 0)
 		*value_size = 0;
-	result = 0x80155a03;
-	if (results->result_count > 0)
+	result = MESSAGES_NO_ATTRIBUTE;
+	if (reply->message_size > 0)
 	{
-		word count = results->count;
-		byte *data = (byte *)&results->attributes[count];
+		word count = reply->count;
+		byte *data = (byte *)&reply->attributes[count];
 		for (word i = 0; i < count; i++)
 		{
-			if (results->attributes[i].id == (byte)key)
+			if (reply->attributes[i].id == (byte)key)
 			{
-				s_attribute *attribute = &results->attributes[i];
+				s_attribute *attribute = &reply->attributes[i];
 				word type = attribute->type;
 				if ((byte)type != (byte)(key >> 8))
 				{
-					result = 0x8015000c;
+					result = ONLINE_WRONG_TYPE;
 					goto done;
 				}
 				const void *source;
@@ -121,57 +167,57 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 				long flag;
 				switch ((byte)type)
 				{
-				case 1:
+				case ATTRIBUTE_NOTHING:
 					length = 0;
 					source = 0;
 					break;
-				case 2:
+				case ATTRIBUTE_BYTE:
 					length = 1;
 					source = &attribute->offset;
 					break;
-				case 3:
+				case ATTRIBUTE_WORD:
 					length = 2;
 					source = &attribute->offset;
 					break;
-				case 4:
-				case 11:
+				case ATTRIBUTE_DWORD:
+				case ATTRIBUTE_DWORD_11:
 					length = 4;
 					source = data + attribute->offset;
 					break;
-				case 6:
+				case ATTRIBUTE_TEXT:
 					{
 						byte *text = data + attribute->offset;
-						int written = MultiByteToWideChar(0xfde9, 0, (char *)text + 2, *(word *)text, (wchar *)value, size >> 1);
+						int written = MultiByteToWideChar(CP_UTF8, 0, (char *)text + 2, *(word *)text, (wchar *)value, size >> 1);
 						if (written < 0)
 						{
-							result = 0x80004005;
+							result = E_FAIL;
 							goto done;
 						}
 						source = 0;
 						length = written;
 						break;
 					}
-				case 5:
-				case 7:
+				case ATTRIBUTE_QWORD:
+				case ATTRIBUTE_QWORD_7:
 					length = 8;
 					source = data + attribute->offset;
 					break;
-				case 8:
+				case ATTRIBUTE_BLOB:
 					{
 						byte *blob = data + attribute->offset;
 						length = *(word *)blob;
 						source = blob + 2;
 						break;
 					}
-				case 9:
+				case ATTRIBUTE_FILE:
 					{
-						s_attachment *file = (s_attachment *)(data + attribute->offset);
+						s_named_file *file = (s_named_file *)(data + attribute->offset);
 						length = file->size;
 						source = 0;
-						attached = *(dword *)&file->flags;
+						file_flags = *(dword *)&file->flags;
 						break;
 					}
-				case 10:
+				case ATTRIBUTE_BOOL:
 					flag = *(byte *)&attribute->offset != 0;
 					length = 4;
 					source = &flag;
@@ -181,8 +227,8 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 					length = 0;
 					break;
 				}
-				if (attribute->type == 9)
-					result = 0x80155a02;
+				if (attribute->type == ATTRIBUTE_FILE)
+					result = MESSAGES_IS_FILE;
 				else if (size >= length)
 				{
 					if (source != 0)
@@ -190,11 +236,11 @@ HRESULT c_client::function_3a85d4(s_query *query, word key, dword size, void *va
 					result = 0;
 				}
 				else
-					result = 0x80150001;
+					result = ONLINE_WRONG_SIZE;
 				if (value_size != 0)
 					*value_size = length;
 				if (value_flags != 0)
-					*value_flags = attached;
+					*value_flags = file_flags;
 				goto done;
 			}
 		}
@@ -203,53 +249,53 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3a87b3(s_query *query, word key, void *buffer, dword size, dword field_18, dword field_1c)
+HRESULT c_client::function_3a87b3(s_message_task *task, word key, void *buffer, dword size, dword event, dword out)
 {
-	s_results *results;
-	dword results_size;
+	s_message_reply *reply;
+	dword reply_size;
 	dword status;
 	qword end, start;
 	wchar name[0x100];
 	if (this == 0)
-		return 0x80150005;
-	results = 0;
-	if (query->state != 2)
-		return 0x80150009;
-	HRESULT result = function_3b9d63(&query->request, &results, &results_size, &start, &end, &status, 0);
+		return ONLINE_NOT_STARTED;
+	reply = 0;
+	if (task->state != TASK_FINISHED)
+		return ONLINE_BUSY;
+	HRESULT result = function_3b9d63(&task->request, &reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		goto done;
-	result = 0x80155a03;
-	if (results->result_count > 0)
+	result = MESSAGES_NO_ATTRIBUTE;
+	if (reply->message_size > 0)
 	{
-		word count = results->count;
-		byte *data = (byte *)&results->attributes[count];
+		word count = reply->count;
+		byte *data = (byte *)&reply->attributes[count];
 		for (word i = 0; i < count; i++)
 		{
-			if (results->attributes[i].id == (byte)key)
+			if (reply->attributes[i].id == (byte)key)
 			{
-				s_attribute *attribute = &results->attributes[i];
-				if (attribute->type != 9)
+				s_attribute *attribute = &reply->attributes[i];
+				if (attribute->type != ATTRIBUTE_FILE)
 				{
-					result = 0x8015000c;
+					result = ONLINE_WRONG_TYPE;
 					goto done;
 				}
-				s_attachment *file = (s_attachment *)(data + attribute->offset);
-				if (file->flags & 2)
+				s_named_file *file = (s_named_file *)(data + attribute->offset);
+				if (file->flags & FILE_IS_PATH)
 				{
-					result = 0x8015000c;
+					result = ONLINE_WRONG_TYPE;
 					goto done;
 				}
 				if (file->size > size)
 				{
-					result = 0x80150001;
+					result = ONLINE_WRONG_SIZE;
 					goto done;
 				}
 				if (MultiByteToWideChar(0, 0, file->name, -1, name, 0x100) <= 1)
 				{
-					result = 0x80150007;
+					result = ONLINE_UNEXPECTED;
 					goto done;
 				}
-				result = function_3c6f4d(2, query->field_14, name, buffer, size, 0, field_18, field_1c);
+				result = function_3c6f4d(2, task->user, name, buffer, size, 0, event, out);
 				goto done;
 			}
 		}
@@ -258,177 +304,177 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3a88c7(dword a, dword b, dword c, dword d)
+HRESULT c_client::function_3a88c7(dword task, dword data, dword size, dword total)
 {
-	return function_3c70c5(a, b, c, d, 0, 0);
+	return function_3c70c5(task, data, size, total, 0, 0);
 }
 
-HRESULT c_client::function_3a88e3(byte kind, word limit, word capacity, qword id, dword flags, word field_20, s_context **out)
+HRESULT c_client::function_3a88e3(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out)
 {
 	HRESULT result;
-	s_context *context = 0;
+	s_draft *draft = 0;
 	if (this == 0)
-		return 0x80150005;
-	switch (kind)
+		return ONLINE_NOT_STARTED;
+	switch (type)
 	{
-	case 1:
+	case MESSAGE_FROM_TITLE:
 		result = 0;
 		break;
-	case 2:
+	case MESSAGE_FRIEND_REQUEST:
 		result = 0;
 		break;
-	case 3:
+	case MESSAGE_GAME_INVITE:
 		result = 0;
 		break;
-	case 4:
-		if (!(flags & 0x40))
+	case MESSAGE_TEAM_RECRUIT:
+		if (!(flags & MESSAGE_ABOUT_TEAM))
 		{
-			result = 0x80070057;
+			result = E_INVALIDARG;
 			goto done;
 		}
 		result = 0;
 		break;
-	case 5:
-		if (!(flags & 0x80))
+	case MESSAGE_COMPETITION_REMINDER:
+		if (!(flags & MESSAGE_ABOUT_COMPETITION))
 		{
-			result = 0x80070057;
+			result = E_INVALIDARG;
 			goto done;
 		}
 		result = 0;
 		break;
-	case 6:
-		if (!(flags & 0x80))
+	case MESSAGE_COMPETITION_REQUEST:
+		if (!(flags & MESSAGE_ABOUT_COMPETITION))
 		{
-			result = 0x80070057;
+			result = E_INVALIDARG;
 			goto done;
 		}
 		result = 0;
 		break;
-	case 7:
-		result = 0x80070057;
+	case MESSAGE_TYPE_7:
+		result = E_INVALIDARG;
 		goto done;
 	default:
 		result = 0;
 		break;
 	}
-	context = (s_context *)function_3c209b(limit * sizeof(s_attribute) + 0x10e9, 0x93);
-	if (context == 0)
+	draft = (s_draft *)function_3c209b(limit * sizeof(s_attribute) + 0x10e9, TAG_DRAFT);
+	if (draft == 0)
 	{
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
-	context->id = id;
-	context->flags = flags;
-	context->field_0 = 0;
-	context->field_c = 0;
-	context->field_10 = 0;
+	draft->context = context;
+	draft->flags = flags;
+	draft->task = 0;
+	draft->uploaded_low = 0;
+	draft->uploaded_high = 0;
 	if (capacity > 0)
-		context->capacity = capacity;
+		draft->capacity = capacity;
 	else
-		context->capacity = 0x80;
-	context->data = (byte *)function_3c209b(context->capacity, 0x93);
-	if (context->data == 0)
+		draft->capacity = 0x80;
+	draft->data = (byte *)function_3c209b(draft->capacity, TAG_DRAFT);
+	if (draft->data == 0)
 	{
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
-	context->field_20 = field_20;
-	context->kind = kind;
-	context->limit = limit;
-	context->file_count = 0;
-	context->count = 0;
-	context->used = 0;
-	*out = context;
+	draft->minutes = minutes;
+	draft->type = type;
+	draft->limit = limit;
+	draft->upload_count = 0;
+	draft->count = 0;
+	draft->used = 0;
+	*out = draft;
 	result = 0;
 	goto exit;
 done:
 	if (FAILED(result))
 	{
-		if (context != 0)
-			function_3c20d2(context, 0x20);
+		if (draft != 0)
+			function_3c20d2(draft, 0x20);    // another tag than the one it was allocated with
 	}
 exit:
 	return result;
 }
 
-HRESULT c_client::function_3a89dd(s_context *context)
+HRESULT c_client::function_3a89dd(s_draft *draft)
 {
 	if (this == 0)
-		return 0x80150005;
-	if (context->data != 0)
-		function_3c20d2(context->data, 0x93);
-	function_3c20d2(context, 0x93);
+		return ONLINE_NOT_STARTED;
+	if (draft->data != 0)
+		function_3c20d2(draft->data, TAG_DRAFT);
+	function_3c20d2(draft, TAG_DRAFT);
 	return 0;
 }
 
-HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size, const void *value, dword flags)
+HRESULT c_client::function_3a8a17(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
 	HRESULT result;
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	word size = 0;
 	const void *source;
-	s_file_info info;
-	s_attribute *item = &context->items[context->count].attribute;
+	s_attached_file file;
+	s_attribute *item = &draft->items[draft->count].attribute;
 	*(word *)item = key;
 	switch ((byte)(key >> 8))
 	{
-	case 1:
+	case ATTRIBUTE_NOTHING:
 		item->offset = 0;
 		break;
-	case 2:
+	case ATTRIBUTE_BYTE:
 		item->offset = 0;
 		*(byte *)&item->offset = *(byte *)value;
 		break;
-	case 3:
+	case ATTRIBUTE_WORD:
 		item->offset = *(word *)value;
 		break;
-	case 4:
-	case 11:
+	case ATTRIBUTE_DWORD:
+	case ATTRIBUTE_DWORD_11:
 		size = 4;
 		source = value;
 		break;
-	case 6:
+	case ATTRIBUTE_TEXT:
 	{
 		int length = wcslen((const wchar *)value) + 1;
-		size = WideCharToMultiByte(0xfde9, 0, (const wchar *)value, length, 0, 0, 0, 0) + 2;
+		size = WideCharToMultiByte(CP_UTF8, 0, (const wchar *)value, length, 0, 0, 0, 0) + 2;
 		source = value;
 		break;
 	}
-	case 5:
-	case 7:
+	case ATTRIBUTE_QWORD:
+	case ATTRIBUTE_QWORD_7:
 		size = 8;
 		source = value;
 		break;
-	case 8:
+	case ATTRIBUTE_BLOB:
 		size = value_size + 2;
 		source = value;
 		goto check;
-	case 9:
-		if (context->file_count >= 16)
+	case ATTRIBUTE_FILE:
+		if (draft->upload_count >= MOST_FILES)
 		{
-			result = 0x80150001;
+			result = ONLINE_WRONG_SIZE;
 			goto done;
 		}
-		context->files[context->file_count].field_0 = 0;
-		context->files[context->file_count].index = context->count;
-		if (flags & 2)
+		draft->uploads[draft->upload_count].task = 0;
+		draft->uploads[draft->upload_count].attribute = draft->count;
+		if (flags & FILE_IS_PATH)
 		{
-			strncpy(context->files[context->file_count].path, (const char *)value, sizeof(context->files[0].path));
-			info.size = 0;
+			strncpy(draft->uploads[draft->upload_count].path, (const char *)value, sizeof(draft->uploads[0].path));
+			file.size = 0;
 		}
 		else
 		{
-			context->files[context->file_count].data = value;
-			info.size = value_size;
+			draft->uploads[draft->upload_count].data = value;
+			file.size = value_size;
 		}
-		context->file_count++;
-		info.flags = flags;
-		info.kind = 0x44;
-		size = 0x50;
+		draft->upload_count++;
+		file.flags = flags;
+		file.name_length = FILE_NAME_SIZE;
+		size = sizeof(s_attached_file) + FILE_NAME_SIZE;
 		source = 0;
 		break;
-	case 10:
+	case ATTRIBUTE_BOOL:
 		item->offset = 0;
 		if (*(long *)value != 0)
 			*(byte *)&item->offset = 1;
@@ -439,54 +485,54 @@ HRESULT c_client::function_3a8a17(s_context *context, word key, dword value_size
 check:
 	if (size > 0)
 	{
-		word left = context->capacity - context->used;
+		word left = draft->capacity - draft->used;
 		if (left < size)
 		{
-			word capacity = context->capacity - left + size;
-			if (capacity + context->count * sizeof(s_attribute) + 8 > 0x1000)
+			word capacity = draft->capacity - left + size;
+			if (capacity + draft->count * sizeof(s_attribute) + 8 > 0x1000)
 			{
-				result = 0x80155a08;
+				result = MESSAGES_TOO_LARGE;
 				goto done;
 			}
-			byte *data = (byte *)function_3c209b(capacity, 0x93);
+			byte *data = (byte *)function_3c209b(capacity, TAG_DRAFT);
 			if (data == 0)
 			{
-				result = 0x80150008;
+				result = ONLINE_NO_MEMORY;
 				goto done;
 			}
-			memcpy(data, context->data, context->used);
-			function_3c20d2(context->data, 0x93);
-			context->data = data;
-			context->capacity = capacity;
+			memcpy(data, draft->data, draft->used);
+			function_3c20d2(draft->data, TAG_DRAFT);
+			draft->data = data;
+			draft->capacity = capacity;
 		}
-		word offset = context->used;
+		word offset = draft->used;
 		item->offset = offset;
 		switch (item->type)
 		{
-		case 6:
+		case ATTRIBUTE_TEXT:
 		{
-			byte *to = context->data + offset;
+			byte *to = draft->data + offset;
 			*(word *)to = size - 2;
-			WideCharToMultiByte(0xfde9, 0, (const wchar *)source, value_size >> 1, (char *)to + 2, size, 0, 0);
+			WideCharToMultiByte(CP_UTF8, 0, (const wchar *)source, value_size >> 1, (char *)to + 2, size, 0, 0);
 			break;
 		}
-		case 8:
+		case ATTRIBUTE_BLOB:
 		{
-			byte *to = context->data + offset;
+			byte *to = draft->data + offset;
 			*(word *)to = (word)value_size;
 			memcpy(to + 2, source, (word)value_size);
 			break;
 		}
-		case 9:
-			*(s_file_info *)(context->data + offset) = info;
+		case ATTRIBUTE_FILE:
+			*(s_attached_file *)(draft->data + offset) = file;
 			break;
 		default:
-			memcpy(context->data + offset, source, size);
+			memcpy(draft->data + offset, source, size);
 			break;
 		}
 	}
-	context->count++;
-	context->used += size;
+	draft->count++;
+	draft->used += size;
 	result = 0;
 done:
 	return result;

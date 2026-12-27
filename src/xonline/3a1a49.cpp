@@ -12,18 +12,79 @@ extern "C"
 	__declspec(dllimport) extern struct { dword flags; dword revision; } XboxHardwareInfo;
 }
 
+// Results of the public functions and of the tasks: 0 = goes on
+#define STATUS_LOGON_FAILURE           0xc000006d  // the answer is not to be trusted: wait for another one
+#define STATUS_INSUFFICIENT_RESOURCES  0xc000009a
+#define ONLINE_DONE                    0x1500f0    // the task has ended well
+#define ONLINE_NO_MEMORY               0x80150008
+#define ONLINE_NOT_WRITTEN             0x8015000b  // the account of the console could not be written to the disk
+#define LOGON_CONSOLE_REFUSED          0x80151905  // unknown to the servers, or without an identity
+#define LOGON_ACCOUNT_FAILED           0x80151906  // the account of the console
+#define LOGON_ACCOUNT_TIMEOUT          0x80151907
+#define LOGON_TICKET_FAILED            0x80151908  // the ticket for users and console
+#define LOGON_SERVICES_FAILED          0x8015190a  // the tickets of the services
+#define LOGON_SERVICES_TIMEOUT         0x8015190b
+#define LOGON_CONSOLE_FAILED           0x80151914  // the last request, the one for the console itself
+#define LOGON_TICKET_REFUSED           0x80151915  // the ticket is revoked, expired or damaged
+#define LOGON_NOT_SAVED                0x80151916  // only the saved ticket was wanted, and there is none
+// Error codes in the answers of the ticket servers (Kerberos, RFC 1510)
+#define KDC_ERR_C_PRINCIPAL_UNKNOWN    6
+#define KDC_ERR_CLIENT_REVOKED         0x12
+#define KDC_ERR_TGT_REVOKED            0x14
+#define KDC_ERR_PREAUTH_FAILED         0x18
+#define KDC_ERR_PREAUTH_REQUIRED       0x19
+#define KRB_AP_ERR_BAD_INTEGRITY       0x1f
+#define KRB_AP_ERR_TKT_EXPIRED         0x20
+#define KRB_AP_ERR_SKEW                0x25        // our clock is wrong; the answer has set it
+// Sockets
+#define AF_INET                        2
+#define PORT_KERBEROS                  0x5800      // 88 in network order
+// How far a step of the logon is (the two-bit fields of s_logon_task)
+#define STEP_RUNNING                   1
+#define STEP_DONE                      2
+#define STEP_FAILED                    3
+// What became of a request for a ticket (the three-bit fields of s_logon_task)
+#define REQUEST_SENT                   1
+#define REQUEST_DONE                   2
+#define REQUEST_REFUSED                3           // or a bad answer
+#define REQUEST_NOT_SENT               4
+#define REQUEST_NOT_RECEIVED           5
+#define REQUEST_NO_MEMORY              6
+#define REQUEST_TIMED_OUT              7
+// Whether a saved ticket was used
+#define SAVED_NOT_WANTED               0
+#define SAVED_SEARCHED                 1
+#define SAVED_USED                     2
+#define SAVED_MISSING                  3
+// States of the tasks that get tickets
+#define TICKET_SEARCH_FILE             2           // looks for a saved ticket
+#define TICKET_READ_FILE               3           // it is being read
+#define TICKET_NOT_SAVED               4
+#define TICKET_ASK                     5
+#define TICKET_LOOKUP                  6           // waits for the address of the server
+#define TICKET_REQUESTS                7           // one request after the other: each user, then the console
+#define TICKET_ANSWER                  8           // waits for the answer, repeats the request
+#define TICKET_PAUSE                   0x12        // two seconds after a new account
+#define TICKET_DONE                    99
+// States of the cache files
+#define FILE_OPENING                   1
+#define FILE_OPEN                      2
+#define FILE_STORING                   3           // a record is being stored
+#define FILE_STORED                    4
+#define FILE_SAVED                     6
+
 #pragma pack(push, 4)
 struct s_user                     // 0x70 bytes, four per console; the console itself has one too
 {
 	qword id;
 	dword flags;                  // low two bits: guest number
-	char name[0x2c];              // 0xc
+	char name[0x2c];              // 0xc: from 0x24 on the domain
 	char realm[0x18];             // 0x38
 	byte key[16];                 // 0x50
 	byte unknown_60[0x10];
 };
 
-struct s_service { dword id, address, field_8; long result; void *ticket; };
+struct s_service { dword id, address, port; long result; void *ticket; };
 struct s_address { short family; word port; dword address; byte zero[8]; };
 struct s_buffer { dword size; void *data; };
 struct s_overlapped { dword internal, internal_high, offset, offset_high; void *event; };
@@ -55,24 +116,24 @@ struct s_lookup                   // 0x18 bytes
 	void *answer;                 // 0x14
 };
 
-struct s_machine_account
+struct s_machine_account          // 0x54 bytes: what the servers answer
 {
 	qword id;
-	byte field_8[16];
-	byte field_18[20];
-	byte field_2c[24];
-	byte field_44[16];
+	byte name[16];                // 0x8
+	byte domain[20];              // 0x18
+	byte realm[24];               // 0x2c
+	byte key[16];                 // 0x44
 };
 
 struct s_machine                  // 0x6c bytes: the console's identity
 {
 	qword id;                     // 0x0
 	byte unknown_08[4];
-	byte field_c[16];             // 0xc
+	byte name[16];                // 0xc
 	byte unknown_1c[8];
-	byte field_24[20];            // 0x24
-	byte field_38[24];            // 0x38
-	byte field_50[16];            // 0x50
+	byte domain[20];              // 0x24
+	byte realm[24];               // 0x38
+	byte key[16];                 // 0x50
 	byte unknown_60[0xc];
 };
 
@@ -83,11 +144,11 @@ struct s_ticket                   // 0x568 bytes: for the console and its users
 	int64 start;                  // 0x28
 	int64 end;                    // 0x30
 	byte unknown_38[0xa8 - 0x38];
-	void *field_a8;               // 0xa8
+	void *previous;               // 0xa8: the ticket for the users before this one
 	s_machine_account *account;   // 0xac
-	byte saved[0x90];             // 0xb0
-	byte key[16];                 // 0x140
-	byte digest[20];              // 0x150
+	byte file_data[0x90];         // 0xb0: from here on the data of its record in the file; the rest is the key
+	byte key[16];                 // 0x140: ciphered in the file
+	byte digest[20];              // 0x150: of the plain key
 	byte unknown_164[0x568 - 0x164];
 };
 
@@ -104,18 +165,18 @@ struct s_services_ticket          // 0x6e0 bytes
 	byte unknown_74[0xd8 - 0x74];
 	HRESULT status;               // 0xd8
 	byte unknown_dc[0x1b8 - 0xdc];
-	byte saved[0x48];             // 0x1b8
+	byte file_data[0x48];         // 0x1b8: from here on the data of its record in the file; the rest is the key
 	long results[16];             // 0x200
 	byte unknown_240[0x2b8 - 0x240];
-	byte key[16];                 // 0x2b8
-	byte digest[20];              // 0x2c8
+	byte key[16];                 // 0x2b8: ciphered in the file
+	byte digest[20];              // 0x2c8: of the plain key
 	byte unknown_2dc[0x6e0 - 0x2dc];
 };
 
 struct s_query                    // 0x14 bytes: a search in the ticket file
 {
 	dword found;
-	dword pending;
+	dword pending;                // the data are not in memory yet and must be read
 	const void *key;              // 0x8
 	dword data_size;
 	void *data;                   // 0x10
@@ -138,7 +199,7 @@ struct s_ticket_task              // 0x670 bytes: asks for a ticket
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10
-	dword refused;                // 0x14
+	dword refused;                // 0x14: how often it was sent again after an error in the answer
 	dword attempt;                // 0x18
 	dword deadline;               // 0x1c
 	byte timer[0x14];             // 0x20
@@ -160,7 +221,7 @@ struct s_machine_task             // 0x668 bytes: asks for the console's account
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10
-	dword refused;                // 0x14
+	dword refused;                // 0x14: how often it was sent again after an error in the answer
 	dword attempt;                // 0x18
 	dword deadline;               // 0x1c
 	byte timer[0x14];             // 0x20
@@ -182,13 +243,13 @@ struct s_console_task             // 0xb4 bytes: gets the ticket for the users a
 	dword state;                  // 0x10
 	s_machine machine;            // 0x14
 	dword unknown_80;
-	dword user;                   // 0x84
+	dword user;                   // 0x84: whose turn it is; user_count = the console, one more = all done
 	s_ticket_task *request;       // 0x88
 	s_query query;                // 0x8c
-	dword saved;                  // 0xa0
-	dword cached;                 // 0xa4
-	dword cache_only;             // 0xa8
-	s_ticket *old_ticket;         // 0xac
+	dword stored;                 // 0xa0: the new ticket was put into the file, or that was tried
+	dword from_file;              // 0xa4: the ticket is a saved one
+	dword file_only;              // 0xa8: do not ask the servers
+	s_ticket *old_ticket;         // 0xac: stands in when the servers fail
 	s_ticket *ticket;             // 0xb0
 };
 
@@ -199,7 +260,7 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10
-	dword refused;                // 0x14
+	dword refused;                // 0x14: how often it was sent again after an error in the answer
 	dword attempt;                // 0x18
 	dword deadline;               // 0x1c
 	byte timer[0x14];             // 0x20
@@ -212,11 +273,11 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	s_receive receive;            // 0x74
 	byte reply[0x5c0];            // 0xac
 	s_query query;                // 0x66c
-	dword saved;                  // 0x680
-	dword cached;                 // 0x684
-	dword cache_only;             // 0x688
-	s_services_ticket *new_ticket;   // 0x68c
-	s_services_ticket *old_ticket;   // 0x690
+	dword stored;                 // 0x680: the new tickets were put into the file, or that was tried
+	dword from_file;              // 0x684: the tickets are saved ones
+	dword file_only;              // 0x688: do not ask the servers
+	s_services_ticket *new_ticket;   // 0x68c: empty, takes the place of a saved one that is to be renewed
+	s_services_ticket *old_ticket;   // 0x690: stands in when the servers fail
 	s_services_ticket *ticket;    // 0x694
 };
 
@@ -225,12 +286,12 @@ struct s_logon_task               // 0x414 bytes
 	byte unknown_00[0xc];
 	HRESULT result;               // 0xc
 	byte unknown_10[0x30 - 0x10];
-	dword flag_0 : 1;             // 0x30
+	dword no_network : 1;         // 0x30: from here to error the details of what went wrong
 	dword unknown_console : 1;
 	dword refused_console : 1;
 	dword no_memory : 1;
-	dword flag_4 : 3;
-	dword machine_state : 3;      // 7: 1 sent, 2 done, 3 bad answer, 4 not sent, 5 not received, 6 no memory, 7 timeout
+	dword refused_user : 3;       // its lowest bit; the upper two are the state of the router
+	dword machine_state : 3;      // 7
 	dword ticket_state : 3;       // 10
 	dword services_state : 3;     // 13
 	dword machine_lookup : 2;     // 16
@@ -239,10 +300,10 @@ struct s_logon_task               // 0x414 bytes
 	dword machine_cache : 2;      // 22
 	dword ticket_cache : 2;       // 24
 	dword services_cache : 2;     // 26
-	dword flag_28 : 4;
+	dword flag_28 : 4;            // state of gateway and presence
 	dword error;                  // 0x34
 	byte unknown_38[0x44 - 0x38];
-	dword field_44;               // 0x44
+	dword new_tickets;            // 0x44: a saved ticket must not stand in when the servers fail
 	dword unknown_48;
 	long socket;                  // 0x4c
 };
@@ -263,7 +324,7 @@ struct c_client
 	dword domain[2];              // 0x1c
 	s_machine machine;            // 0x24
 	dword unknown_90;
-	long field_94;                // 0x94
+	long settings;                // 0x94: the part of the hard disk that holds settings and accounts
 	void *heap;                   // 0x98
 	byte unknown_9c[0xc0 - 0x9c];
 	void *logon_event;            // 0xc0
@@ -279,23 +340,23 @@ struct c_client
 	byte unknown_5a8[0x730 - 0x5a8];
 	void *ticket_file;            // 0x730
 	void *ticket_file_task;       // 0x734
-	dword ticket_file_state;      // 0x738: 1 opening, 2 open, 3 writing, 4 written, 5 closing, 6 closed, 8 failed
-	dword ticket_file_dirty;      // 0x73c
+	dword ticket_file_state;      // 0x738
+	dword ticket_file_dirty;      // 0x73c: has to be saved
 	s_ticket saved_ticket;        // 0x740
 	void *services_file;          // 0xca8
 	void *services_file_task;     // 0xcac
 	dword services_file_state;    // 0xcb0
-	dword services_file_dirty;    // 0xcb4
+	dword services_file_dirty;    // 0xcb4: has to be saved
 	s_services_ticket saved_services_ticket;   // 0xcb8
 
 	void function_3a1a49(s_ticket_task *task);
-	HRESULT function_3a1ad1(long for_console, s_ticket *before, const void *user, void *event, s_ticket_task **out);
+	HRESULT function_3a1ad1(long for_console, s_ticket *previous, const void *user, void *event, s_ticket_task **out);
 	HRESULT function_3a1bcb(s_machine_task *task);
 	HRESULT function_3a1e60(s_machine_task *task);
 	void function_3a224d(s_machine_task *task);
 	HRESULT function_3a22d5(dword use_saved, void *event, s_machine_task **out);
 	HRESULT function_3a23e4(s_console_task *task);
-	HRESULT function_3a2a72(const s_machine *machine, dword cache_only, void *event, s_console_task **out);
+	HRESULT function_3a2a72(const s_machine *machine, dword file_only, void *event, s_console_task **out);
 	HRESULT function_3a2b04(s_services_task *task);
 	HRESULT function_3a2c1d(s_services_task *task);
 
@@ -316,12 +377,12 @@ struct c_client
 	HRESULT function_3c048b(void *file, s_query *query);
 	HRESULT function_3c0540(void *file, s_query *query);
 	HRESULT function_3c0936(void *file, void *task, s_query *query);
-	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long);
+	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long save);
 	void *function_3c20f9(dword size, dword tag);
 	void function_3c210d(void *);
-	HRESULT function_3c2282(s_receive *, dword *size, long, long);
-	HRESULT function_3c248a(s_receive *, long);
-	HRESULT function_3c2507(long socket, s_buffer *, long count, long, void *event, s_receive *);
+	HRESULT function_3c2282(s_receive *, dword *size, long flags, long buffers);
+	HRESULT function_3c248a(s_receive *, long send);
+	HRESULT function_3c2507(long socket, s_buffer *, long count, long flags, void *event, s_receive *);
 	HRESULT function_3c3d33(long for_console, const void *user, void *data, dword *size, s_ticket *);
 	HRESULT function_3c406d(void *data, dword size, s_ticket *);
 	HRESULT function_3c43f3(s_ticket *console_ticket, void *data, dword size, s_services_ticket *);
@@ -359,22 +420,22 @@ void c_client::function_3a1a49(s_ticket_task *task)
 	{
 		if (task->ticket->account != 0)
 			function_3c210d(task->ticket->account);
-		if (task->ticket->field_a8 != 0)
-			function_3c210d(task->ticket->field_a8);
+		if (task->ticket->previous != 0)
+			function_3c210d(task->ticket->previous);
 		function_3c210d(task->ticket);
 	}
 	function_3cf990(task->timer, 0, -1);
 	function_3c210d(task);
 }
 
-HRESULT c_client::function_3a1ad1(long for_console, s_ticket *before, const void *user, void *event, s_ticket_task **out)
+HRESULT c_client::function_3a1ad1(long for_console, s_ticket *previous, const void *user, void *event, s_ticket_task **out)
 {
 	HRESULT result;
 	s_ticket_task *task = (s_ticket_task *)function_3c20f9(sizeof(s_ticket_task), 0x2015);
 	if (task == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	function_3b064a(task);
@@ -388,14 +449,14 @@ HRESULT c_client::function_3a1ad1(long for_console, s_ticket *before, const void
 	if (task->ticket == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	task->ticket->machine_id = machine.id;
-	task->ticket->field_a8 = before;
+	task->ticket->previous = previous;
 	result = function_3a1544(1, event, &task->lookup);
-	current->ticket_lookup = 1;
-	task->state = 6;
+	current->ticket_lookup = STEP_RUNNING;
+	task->state = TICKET_LOOKUP;
 	function_3a174c(task);
 	*out = task;
 done:
@@ -420,17 +481,17 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	struct { dword unknown_0; char serial[20]; byte key[24]; } identity;
 	byte digest[20];
 	s_user user;
-	long unknown = 0;
+	long no_identity = 0;         // no serial number, or no key of its own
 
 	if (FAILED(function_3a0bc4(identity.serial)))
-		unknown = 1;
+		no_identity = 1;
 	if (XboxHardwareInfo.flags & 2)
-		unknown = 1;
+		no_identity = 1;
 	dword type, type_size;
-	if (!unknown)
+	if (!no_identity)
 	{
 		if (memcmp(XboxHDKey, data_56aec4, 16) == 0 || function_2d6f9c(0x102, &type, identity.key, 16, &type_size) != 0)
-			unknown = 1;
+			no_identity = 1;
 		else
 		{
 			byte cipher[0x104];
@@ -439,8 +500,9 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 			function_36d1e8(cipher, 16, identity.key);
 		}
 	}
-	if (unknown)
+	if (no_identity)
 	{
+		// only an executable whose certificate names a domain (not the public one) may go on: with a number made of the address of the network card and a fixed key
 		if ((*(s_certificate **)0x10118)->domain != 0)
 		{
 			s_network_address address;
@@ -455,7 +517,7 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 		else
 		{
 			current->unknown_console = 1;
-			result = 0x80151905;
+			result = LOGON_CONSOLE_REFUSED;
 			goto done;
 		}
 	}
@@ -470,7 +532,7 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 		if (task->ticket == 0)
 		{
 			current->no_memory = 1;
-			result = 0x80150008;
+			result = ONLINE_NO_MEMORY;
 			goto done;
 		}
 	}
@@ -478,25 +540,25 @@ HRESULT c_client::function_3a1bcb(s_machine_task *task)
 	if (FAILED(result))
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	s_address address;
-	address.family = 2;
+	address.family = AF_INET;
 	address.address = task->addresses->list[task->attempt % task->addresses->count];
-	address.port = 0x5800;
+	address.port = PORT_KERBEROS;
 	s_buffer buffer;
 	buffer.size = size;
 	buffer.data = data;
 	task->send.event = task->event;
 	if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 	{
-		current->machine_state = 4;
+		current->machine_state = REQUEST_NOT_SENT;
 		current->error = function_3cd718();
-		result = 0x80151906;
+		result = LOGON_ACCOUNT_FAILED;
 		goto done;
 	}
-	current->machine_state = 1;
+	current->machine_state = REQUEST_SENT;
 	task->deadline = function_3314b0() + data_4653ec[task->attempt];
 	function_3cf990(task->timer, task->event, data_4653ec[task->attempt]);
 done:
@@ -508,12 +570,12 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 	HRESULT result;
 	switch (task->state)
 	{
-	case 6:
+	case TICKET_LOOKUP:
 		result = function_3a1459(&task->lookup);
-		if (result == 0x1500f0)
+		if (result == ONLINE_DONE)
 		{
 			function_3a0da5(&task->lookup, &task->addresses);
-			current->machine_lookup = 2;
+			current->machine_lookup = STEP_DONE;
 			task->buffer.size = sizeof(task->reply);
 			task->buffer.data = task->reply;
 			function_3c2507(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
@@ -526,27 +588,27 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			result = function_3c248a(&task->receive, 0);
 			if (FAILED(result))
 			{
-				current->machine_state = 4;
+				current->machine_state = REQUEST_NOT_SENT;
 				current->error = result;
-				task->result = 0x80151906;
+				task->result = LOGON_ACCOUNT_FAILED;
 				goto done;
 			}
-			task->state = 8;
+			task->state = TICKET_ANSWER;
 		}
 		else if (FAILED(result))
 		{
-			current->machine_lookup = 3;
+			current->machine_lookup = STEP_FAILED;
 			task->result = result;
 		}
 		break;
-	case 8:
+	case TICKET_ANSWER:
 		result = function_3b065b(&task->receive);
-		if (result == 0x1500f0)
+		if (result == ONLINE_DONE)
 		{
 			dword size = 0;
 			function_3c2282(&task->receive, &size, 0, 0);
 			result = function_3c406d(task->reply, size, task->ticket);
-			if ((result & 0xffff) == 0x25 || (result & 0xffff) == 0x19)
+			if ((result & 0xffff) == KRB_AP_ERR_SKEW || (result & 0xffff) == KDC_ERR_PREAUTH_REQUIRED)
 			{
 				if (task->refused < 2)
 				{
@@ -560,53 +622,53 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 					result = function_3c248a(&task->receive, 0);
 					if (FAILED(result))
 					{
-						current->machine_state = 4;
+						current->machine_state = REQUEST_NOT_SENT;
 						current->error = result;
-						task->result = 0x80151906;
+						task->result = LOGON_ACCOUNT_FAILED;
 						goto done;
 					}
 				}
 				else
 				{
-					current->machine_state = 3;
+					current->machine_state = REQUEST_REFUSED;
 					current->error = result;
-					task->result = 0x80151906;
+					task->result = LOGON_ACCOUNT_FAILED;
 					goto done;
 				}
 			}
-			else if (result == 0xc000006d)
+			else if (result == STATUS_LOGON_FAILURE)
 			{
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
 				{
-					current->machine_state = 4;
+					current->machine_state = REQUEST_NOT_SENT;
 					current->error = result;
-					task->result = 0x80151906;
+					task->result = LOGON_ACCOUNT_FAILED;
 					goto done;
 				}
 			}
-			else if (result == 0xc000009a)
+			else if (result == STATUS_INSUFFICIENT_RESOURCES)
 			{
-				current->machine_state = 6;
-				task->result = 0x80150008;
+				current->machine_state = REQUEST_NO_MEMORY;
+				task->result = ONLINE_NO_MEMORY;
 				goto done;
 			}
 			else if (FAILED(result))
 			{
-				current->machine_state = 3;
+				current->machine_state = REQUEST_REFUSED;
 				current->error = result;
-				if ((result & 0xffff) == 0x18 || (result & 0xffff) == 6 || (result & 0xffff) == 0x12)
+				if ((result & 0xffff) == KDC_ERR_PREAUTH_FAILED || (result & 0xffff) == KDC_ERR_C_PRINCIPAL_UNKNOWN || (result & 0xffff) == KDC_ERR_CLIENT_REVOKED)
 				{
 					current->refused_console = 1;
-					task->result = 0x80151905;
+					task->result = LOGON_CONSOLE_REFUSED;
 				}
 				else
-					task->result = 0x80151906;
+					task->result = LOGON_ACCOUNT_FAILED;
 			}
 			else if (task->ticket->account == 0)
 			{
-				current->machine_state = 3;
-				result = 0x80151906;
+				current->machine_state = REQUEST_REFUSED;
+				result = LOGON_ACCOUNT_FAILED;
 				current->error = result;
 				task->result = result;
 				goto done;
@@ -614,29 +676,29 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			else
 			{
 				machine.id = task->ticket->account->id;
-				memcpy(machine.field_c, task->ticket->account->field_8, 16);
-				memcpy(machine.field_24, task->ticket->account->field_18, 20);
-				memcpy(machine.field_38, task->ticket->account->field_2c, 24);
-				memcpy(machine.field_50, task->ticket->account->field_44, 16);
+				memcpy(machine.name, task->ticket->account->name, 16);
+				memcpy(machine.domain, task->ticket->account->domain, 20);
+				memcpy(machine.realm, task->ticket->account->realm, 24);
+				memcpy(machine.key, task->ticket->account->key, 16);
 				if (function_3b0c03() == 0)
 				{
-					current->machine_state = 3;
-					result = 0x8015000b;
+					current->machine_state = REQUEST_REFUSED;
+					result = ONLINE_NOT_WRITTEN;
 					current->error = result;
 					task->result = result;
 					goto done;
 				}
-				current->machine_state = 2;
-				task->state = 0x12;
+				current->machine_state = REQUEST_DONE;
+				task->state = TICKET_PAUSE;
 				task->deadline = function_3314b0() + 2000;
 				function_3cf990(task->timer, task->event, 2000);
 			}
 		}
 		else if (FAILED(result))
 		{
-			current->machine_state = 5;
+			current->machine_state = REQUEST_NOT_RECEIVED;
 			current->error = result;
-			task->result = 0x80151906;
+			task->result = LOGON_ACCOUNT_FAILED;
 			goto done;
 		}
 		else if (function_3314b0() >= task->deadline)
@@ -644,8 +706,8 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			task->attempt++;
 			if (task->attempt >= data_4653d0)
 			{
-				current->machine_state = 7;
-				task->result = 0x80151907;
+				current->machine_state = REQUEST_TIMED_OUT;
+				task->result = LOGON_ACCOUNT_TIMEOUT;
 			}
 			else
 			{
@@ -655,17 +717,17 @@ HRESULT c_client::function_3a1e60(s_machine_task *task)
 			}
 		}
 		break;
-	case 0x12:
+	case TICKET_PAUSE:
 		if (function_3314b0() >= task->deadline)
 		{
-			task->state = 99;
-			task->result = 0x1500f0;
+			task->state = TICKET_DONE;
+			task->result = ONLINE_DONE;
 		}
 		break;
 	}
 done:
 	if (task->result != 0)
-		task->state = 99;
+		task->state = TICKET_DONE;
 	return task->result;
 }
 
@@ -677,8 +739,8 @@ void c_client::function_3a224d(s_machine_task *task)
 		function_3cd206(current->socket);
 	if (task->ticket != 0)
 	{
-		if (task->ticket->field_a8 != 0)
-			function_3c210d(task->ticket->field_a8);
+		if (task->ticket->previous != 0)
+			function_3c210d(task->ticket->previous);
 		if (task->ticket->account != 0)
 			function_3c210d(task->ticket->account);
 		function_3c210d(task->ticket);
@@ -695,7 +757,7 @@ HRESULT c_client::function_3a22d5(dword use_saved, void *event, s_machine_task *
 	if (task == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	function_3b064a(task);
@@ -705,21 +767,21 @@ HRESULT c_client::function_3a22d5(dword use_saved, void *event, s_machine_task *
 	task->result = 0;
 	if (use_saved)
 	{
-		current->machine_cache = 1;
+		current->machine_cache = SAVED_SEARCHED;
 		if (machine.id != 0)
 		{
-			current->machine_cache = 2;
-			task->state = 99;
-			task->result = 0x1500f0;
+			current->machine_cache = SAVED_USED;
+			task->state = TICKET_DONE;
+			task->result = ONLINE_DONE;
 		}
 		else
-			current->machine_cache = 3;
+			current->machine_cache = SAVED_MISSING;
 	}
 	if (task->result == 0)
 	{
 		result = function_3a1544(0, event, &task->lookup);
-		current->machine_lookup = 1;
-		task->state = 6;
+		current->machine_lookup = STEP_RUNNING;
+		task->state = TICKET_LOOKUP;
 		function_3a1e60(task);
 	}
 	*out = task;
@@ -743,21 +805,21 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 		again = 0;
 		switch (task->state)
 		{
-		case 2:
-			if (ticket_file_state == 1)
+		case TICKET_SEARCH_FILE:
+			if (ticket_file_state == FILE_OPENING)
 				break;
-			if (ticket_file_state != 2 && ticket_file_state != 4)
+			if (ticket_file_state != FILE_OPEN && ticket_file_state != FILE_STORED)
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 				break;
 			}
-			current->ticket_cache = 1;
+			current->ticket_cache = SAVED_SEARCHED;
 			task->ticket = (s_ticket *)function_3c20f9(sizeof(s_ticket), 0x2014);
 			if (task->ticket == 0)
 			{
 				current->no_memory = 1;
-				task->result = 0x80150008;
+				task->result = ONLINE_NO_MEMORY;
 				goto done;
 			}
 			task->ticket->machine_id = task->machine.id;
@@ -767,7 +829,7 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			}
 			memset(&task->query, 0, sizeof(task->query));
 			task->query.data_size = 0x4b8;
-			task->query.data = task->ticket->saved;
+			task->query.data = task->ticket->file_data;
 			task->query.key = task->ticket;
 			if (SUCCEEDED(function_3c048b(ticket_file, &task->query)) && task->query.found)
 			{
@@ -775,7 +837,7 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 				if (task->ticket->end < now)
 				{
 					function_3c0540(ticket_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 				else if (task->query.pending)
@@ -786,108 +848,110 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 				else if (function_3a1308(task->ticket->key, task->ticket->digest))
 				{
 					s_ticket *ticket = task->ticket;
+					// a ticket whose life is more than half over is renewed
 					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						if (task->cache_only)
+						if (task->file_only)
 						{
-							task->state = 4;
+							task->state = TICKET_NOT_SAVED;
 							again = 1;
 						}
 						else
 						{
 							task->ticket = 0;
 							task->old_ticket = ticket;
-							current->ticket_cache = 0;
-							task->state = 5;
+							current->ticket_cache = SAVED_NOT_WANTED;
+							task->state = TICKET_ASK;
 							again = 1;
 						}
 					}
-					else if (task->cache_only)
+					else if (task->file_only)
 					{
-						current->ticket_cache = 2;
-						task->cached = 1;
-						task->result = 0x1500f0;
+						current->ticket_cache = SAVED_USED;
+						task->from_file = 1;
+						task->result = ONLINE_DONE;
 					}
 					else
 					{
-						current->ticket_cache = 0;
-						task->state = 5;
+						current->ticket_cache = SAVED_NOT_WANTED;
+						task->state = TICKET_ASK;
 						again = 1;
 					}
 				}
 				else
 				{
 					function_3c0540(ticket_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 			}
 			else
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 			}
 			break;
-		case 3:
+		case TICKET_READ_FILE:
 			result = function_3b065b(ticket_file_task);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
 				if (function_3a1308(task->ticket->key, task->ticket->digest))
 				{
 					function_3303f3(&now);
 					s_ticket *ticket = task->ticket;
+					// a ticket whose life is more than half over is renewed
 					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						if (task->cache_only)
+						if (task->file_only)
 						{
-							task->state = 4;
+							task->state = TICKET_NOT_SAVED;
 							again = 1;
 						}
 						else
 						{
 							task->ticket = 0;
 							task->old_ticket = ticket;
-							current->ticket_cache = 0;
-							task->state = 5;
+							current->ticket_cache = SAVED_NOT_WANTED;
+							task->state = TICKET_ASK;
 							again = 1;
 						}
 					}
-					else if (task->cache_only)
+					else if (task->file_only)
 					{
-						current->ticket_cache = 2;
-						task->cached = 1;
-						task->result = 0x1500f0;
+						current->ticket_cache = SAVED_USED;
+						task->from_file = 1;
+						task->result = ONLINE_DONE;
 						ticket_file_dirty = 1;
 					}
 					else
 					{
-						current->ticket_cache = 0;
-						task->state = 5;
+						current->ticket_cache = SAVED_NOT_WANTED;
+						task->state = TICKET_ASK;
 						again = 1;
 					}
 				}
 				else
 				{
 					function_3c0540(ticket_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 			}
 			else if (FAILED(result))
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 			}
 			break;
-		case 4:
-			if (task->cache_only)
-				current->ticket_cache = 3;
+		case TICKET_NOT_SAVED:
+			if (task->file_only)
+				current->ticket_cache = SAVED_MISSING;
 			else
-				current->ticket_cache = 0;
-		case 5:
-			if (task->cache_only)
+				current->ticket_cache = SAVED_NOT_WANTED;
+		case TICKET_ASK:
+			if (task->file_only)
 			{
-				task->result = 0x80151916;
+				task->result = LOGON_NOT_SAVED;
 				goto done;
 			}
 			if (task->ticket != 0)
@@ -906,13 +970,13 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 			}
 			else
 				again = 1;
-			task->state = 7;
+			task->state = TICKET_REQUESTS;
 			break;
-		case 7:
+		case TICKET_REQUESTS:
 			if (task->request != 0)
 			{
 				result = function_3a174c(task->request);
-				if (result == 0x1500f0)
+				if (result == ONLINE_DONE)
 				{
 					function_3a0dcd(task->request, &task->ticket);
 					function_3b0670(task->request);
@@ -931,8 +995,8 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 				}
 				else if (FAILED(result))
 				{
-					if (task->user > user_count && result == 0x80151908)
-						result = 0x80151914;
+					if (task->user > user_count && result == LOGON_TICKET_FAILED)
+						result = LOGON_CONSOLE_FAILED;
 					task->result = result;
 					goto done;
 				}
@@ -952,24 +1016,24 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 				}
 				else
 				{
-					task->state = 99;
-					task->result = 0x1500f0;
+					task->state = TICKET_DONE;
+					task->result = ONLINE_DONE;
 					again = 1;
 				}
 			}
 			break;
-		case 99:
-			if (task->result == 0x1500f0 && !task->cached && !task->saved &&
-				(ticket_file_state == 2 || ticket_file_state == 4 || ticket_file_state == 6))
+		case TICKET_DONE:
+			if (task->result == ONLINE_DONE && !task->from_file && !task->stored &&
+				(ticket_file_state == FILE_OPEN || ticket_file_state == FILE_STORED || ticket_file_state == FILE_SAVED))
 			{
 				memcpy(&saved_ticket, task->ticket, sizeof(saved_ticket));
 				function_3a11b9(saved_ticket.key, saved_ticket.digest);
-				if (SUCCEEDED(function_3c10f5(ticket_file, ticket_file_task, &saved_ticket, saved_ticket.saved, 1)))
+				if (SUCCEEDED(function_3c10f5(ticket_file, ticket_file_task, &saved_ticket, saved_ticket.file_data, 1)))
 				{
-					ticket_file_state = 3;
+					ticket_file_state = FILE_STORING;
 					ticket_file_dirty = 1;
 				}
-				task->saved = 1;
+				task->stored = 1;
 			}
 			break;
 		}
@@ -978,10 +1042,10 @@ HRESULT c_client::function_3a23e4(s_console_task *task)
 done:
 	if (task->result != 0)
 	{
-		task->state = 99;
-		if (FAILED(task->result) && !current->field_44 && task->old_ticket != 0)
+		task->state = TICKET_DONE;
+		if (FAILED(task->result) && !current->new_tickets && task->old_ticket != 0)
 		{
-			current->ticket_cache = 2;
+			current->ticket_cache = SAVED_USED;
 			if (task->ticket != 0)
 			{
 				function_3c210d(task->ticket);
@@ -989,14 +1053,14 @@ done:
 			}
 			task->ticket = task->old_ticket;
 			task->old_ticket = 0;
-			task->cached = 1;
-			task->result = 0x1500f0;
+			task->from_file = 1;
+			task->result = ONLINE_DONE;
 		}
 	}
 	return task->result;
 }
 
-HRESULT c_client::function_3a2a72(const s_machine *machine, dword cache_only, void *event, s_console_task **out)
+HRESULT c_client::function_3a2a72(const s_machine *machine, dword file_only, void *event, s_console_task **out)
 {
 	HRESULT result;
 	*out = 0;
@@ -1004,18 +1068,18 @@ HRESULT c_client::function_3a2a72(const s_machine *machine, dword cache_only, vo
 	if (task == 0)
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
 	function_3b064a(task);
 	task->result = 0;
 	task->event = event;
-	task->state = 7;
+	task->state = TICKET_REQUESTS;
 	task->run = &c_client::function_3a23e4;
 	task->cleanup = &c_client::function_3a0e21;
-	task->cache_only = cache_only;
+	task->file_only = file_only;
 	task->machine = *machine;
-	task->state = 2;
+	task->state = TICKET_SEARCH_FILE;
 	function_3a23e4(task);
 	*out = task;
 	result = 0;
@@ -1023,8 +1087,8 @@ done:
 	if (FAILED(result))
 	{
 		*out = 0;
-}
-return result;
+	}
+	return result;
 }
 
 HRESULT c_client::function_3a2b04(s_services_task *task)
@@ -1036,27 +1100,27 @@ HRESULT c_client::function_3a2b04(s_services_task *task)
 	if (FAILED(result))
 	{
 		current->no_memory = 1;
-		result = 0x80150008;
+		result = ONLINE_NO_MEMORY;
 	}
 	else
 	{
 		s_address address;
-		address.family = 2;
+		address.family = AF_INET;
 		address.address = task->addresses->list[task->attempt % task->addresses->count];
-		address.port = 0x5800;
+		address.port = PORT_KERBEROS;
 		s_buffer buffer;
 		buffer.size = size;
 		buffer.data = data;
 		task->send.event = task->event;
 		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 		{
-			current->services_state = 4;
+			current->services_state = REQUEST_NOT_SENT;
 			current->error = function_3cd718();
-			result = 0x8015190a;
+			result = LOGON_SERVICES_FAILED;
 		}
 		else
 		{
-			current->services_state = 1;
+			current->services_state = REQUEST_SENT;
 			task->deadline = function_3314b0() + data_4653d4[task->attempt];
 			function_3cf990(task->timer, task->event, data_4653d4[task->attempt]);
 		}
@@ -1072,10 +1136,10 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 	if (task->lookup.server != 0)
 	{
 		task->lookup_result = function_3a1459(&task->lookup);
-		if (task->lookup_result == 0x1500f0)
+		if (task->lookup_result == ONLINE_DONE)
 		{
 			function_3a0da5(&task->lookup, &task->addresses);
-			current->services_lookup = 2;
+			current->services_lookup = STEP_DONE;
 		}
 	}
 	long again;
@@ -1084,19 +1148,19 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 		again = 0;
 		switch (task->state)
 		{
-		case 2:
-			if (services_file_state == 1)
+		case TICKET_SEARCH_FILE:
+			if (services_file_state == FILE_OPENING)
 				break;
-			if (services_file_state != 2 && services_file_state != 4)
+			if (services_file_state != FILE_OPEN && services_file_state != FILE_STORED)
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 				break;
 			}
-			current->services_cache = 1;
+			current->services_cache = SAVED_SEARCHED;
 			memset(&task->query, 0, sizeof(task->query));
 			task->query.data_size = 0x528;
-			task->query.data = task->ticket->saved;
+			task->query.data = task->ticket->file_data;
 			task->query.key = task->ticket;
 			if (SUCCEEDED(function_3c048b(services_file, &task->query)) && task->query.found)
 			{
@@ -1104,7 +1168,7 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				if (task->ticket->end < now)
 				{
 					function_3c0540(services_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 				else if (task->query.pending)
@@ -1115,11 +1179,12 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				else if (function_3a1308(task->ticket->key, task->ticket->digest))
 				{
 					s_services_ticket *ticket = task->ticket;
+					// a ticket whose life is more than half over is renewed
 					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						if (task->cache_only)
+						if (task->file_only)
 						{
-							task->state = 4;
+							task->state = TICKET_NOT_SAVED;
 							again = 1;
 						}
 						else
@@ -1128,49 +1193,51 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 							task->new_ticket = 0;
 							task->old_ticket = ticket;
 							task->ticket = new_ticket;
-							current->services_cache = 0;
-							task->state = 5;
+							current->services_cache = SAVED_NOT_WANTED;
+							task->state = TICKET_ASK;
 							again = 1;
 						}
 					}
-					else if (task->cache_only)
+					else if (task->file_only)
 					{
-						current->services_cache = 2;
-						task->cached = 1;
-						task->result = 0x1500f0;
+						current->services_cache = SAVED_USED;
+						task->from_file = 1;
+						task->result = ONLINE_DONE;
 					}
 					else
 					{
-						current->services_cache = 0;
-						task->state = 5;
+						current->services_cache = SAVED_NOT_WANTED;
+						task->state = TICKET_ASK;
 						again = 1;
 					}
 				}
 				else
 				{
 					function_3c0540(services_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 			}
 			else
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 			}
 			break;
-		case 3:
+		case TICKET_READ_FILE:
+			// now is set only if state 2 ran in the same call; after a wait the age below is measured with what is on the stack
 			result = function_3b065b(services_file_task);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
 				if (function_3a1308(task->ticket->key, task->ticket->digest))
 				{
 					s_services_ticket *ticket = task->ticket;
+					// a ticket whose life is more than half over is renewed
 					if (now > ticket->start && (ticket->end - ticket->start) * 50 < (now - ticket->start) * 100)
 					{
-						if (task->cache_only)
+						if (task->file_only)
 						{
-							task->state = 4;
+							task->state = TICKET_NOT_SAVED;
 							again = 1;
 						}
 						else
@@ -1179,56 +1246,56 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 							task->new_ticket = 0;
 							task->old_ticket = ticket;
 							task->ticket = new_ticket;
-							current->services_cache = 0;
-							task->state = 5;
+							current->services_cache = SAVED_NOT_WANTED;
+							task->state = TICKET_ASK;
 							again = 1;
 						}
 					}
-					else if (task->cache_only)
+					else if (task->file_only)
 					{
-						current->services_cache = 2;
-						task->cached = 1;
-						task->result = 0x1500f0;
+						current->services_cache = SAVED_USED;
+						task->from_file = 1;
+						task->result = ONLINE_DONE;
 						services_file_dirty = 1;
 					}
 					else
 					{
-						current->services_cache = 0;
-						task->state = 5;
+						current->services_cache = SAVED_NOT_WANTED;
+						task->state = TICKET_ASK;
 						again = 1;
 					}
 				}
 				else
 				{
 					function_3c0540(services_file, &task->query);
-					task->state = 4;
+					task->state = TICKET_NOT_SAVED;
 					again = 1;
 				}
 			}
 			else if (FAILED(result))
 			{
-				task->state = 4;
+				task->state = TICKET_NOT_SAVED;
 				again = 1;
 			}
 			break;
-		case 4:
-			if (task->cache_only)
-				current->services_cache = 3;
+		case TICKET_NOT_SAVED:
+			if (task->file_only)
+				current->services_cache = SAVED_MISSING;
 			else
-				current->services_cache = 0;
-		case 5:
-			if (task->cache_only || task->console_ticket == 0)
+				current->services_cache = SAVED_NOT_WANTED;
+		case TICKET_ASK:
+			if (task->file_only || task->console_ticket == 0)
 			{
-				task->result = 0x80151916;
+				task->result = LOGON_NOT_SAVED;
 				goto done;
 			}
 			if (FAILED(task->lookup_result))
 			{
-				current->services_lookup = 3;
+				current->services_lookup = STEP_FAILED;
 				task->result = task->lookup_result;
 				goto done;
 			}
-			else if (task->lookup_result == 0x1500f0)
+			else if (task->lookup_result == ONLINE_DONE)
 			{
 				if (task->buffer.size == 0)
 				{
@@ -1245,71 +1312,71 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				result = function_3c248a(&task->receive, 0);
 				if (FAILED(result))
 				{
-					current->services_state = 4;
+					current->services_state = REQUEST_NOT_SENT;
 					current->error = result;
-					task->result = 0x8015190a;
+					task->result = LOGON_SERVICES_FAILED;
 					goto done;
 				}
-				task->state = 8;
+				task->state = TICKET_ANSWER;
 			}
 			break;
-		case 8:
+		case TICKET_ANSWER:
 			result = function_3b065b(&task->receive);
-			if (result == 0x1500f0)
+			if (result == ONLINE_DONE)
 			{
 				dword size = 0;
 				function_3c2282(&task->receive, &size, 0, 0);
 				result = function_3c43f3(task->console_ticket, task->reply, size, task->ticket);
-				if ((result & 0xffff) == 0x25)
+				if ((result & 0xffff) == KRB_AP_ERR_SKEW)
 				{
 					if (task->refused < 2)
 					{
 						task->refused++;
-						task->state = 5;
+						task->state = TICKET_ASK;
 						again = 1;
 						break;
 					}
-					current->services_state = 3;
+					current->services_state = REQUEST_REFUSED;
 					current->error = result;
-					task->result = 0x8015190a;
+					task->result = LOGON_SERVICES_FAILED;
 					goto done;
 				}
-				else if (result == 0xc000006d)
+				else if (result == STATUS_LOGON_FAILURE)
 				{
 					result = function_3c248a(&task->receive, 0);
 					if (FAILED(result))
 					{
-						current->services_state = 4;
+						current->services_state = REQUEST_NOT_SENT;
 						current->error = result;
-						task->result = 0x8015190a;
+						task->result = LOGON_SERVICES_FAILED;
 						goto done;
 					}
 				}
-				else if (result == 0xc000009a)
+				else if (result == STATUS_INSUFFICIENT_RESOURCES)
 				{
-					current->services_state = 6;
-					task->result = 0x80150008;
+					current->services_state = REQUEST_NO_MEMORY;
+					task->result = ONLINE_NO_MEMORY;
 				}
 				else if (FAILED(result))
 				{
-					current->services_state = 3;
+					current->services_state = REQUEST_REFUSED;
 					current->error = result;
-					if ((result & 0xffff) == 0x14 || (result & 0xffff) == 0x20 || (result & 0xffff) == 0x1f)
-						task->result = 0x80151915;
+					if ((result & 0xffff) == KDC_ERR_TGT_REVOKED || (result & 0xffff) == KRB_AP_ERR_TKT_EXPIRED || (result & 0xffff) == KRB_AP_ERR_BAD_INTEGRITY)
+						task->result = LOGON_TICKET_REFUSED;
 					else
-						task->result = 0x8015190a;
+						task->result = LOGON_SERVICES_FAILED;
 				}
 				else if (FAILED(task->ticket->status))
 				{
-					current->services_state = 3;
+					current->services_state = REQUEST_REFUSED;
 					current->error = task->ticket->status;
 					task->result = task->ticket->status;
 				}
 				else
 				{
-					current->services_state = 2;
-					task->result = 0x1500f0;
-					task->state = 99;
+					current->services_state = REQUEST_DONE;
+					task->result = ONLINE_DONE;
+					task->state = TICKET_DONE;
 					again = 1;
 					break;
 				}
@@ -1317,9 +1384,9 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 			}
 			else if (FAILED(result))
 			{
-				current->services_state = 5;
+				current->services_state = REQUEST_NOT_RECEIVED;
 				current->error = result;
-				task->result = 0x8015190a;
+				task->result = LOGON_SERVICES_FAILED;
 				goto done;
 			}
 			else if (function_3314b0() >= task->deadline)
@@ -1327,8 +1394,8 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				task->attempt++;
 				if (task->attempt >= data_4653cc)
 				{
-					current->services_state = 7;
-					task->result = 0x8015190b;
+					current->services_state = REQUEST_TIMED_OUT;
+					task->result = LOGON_SERVICES_TIMEOUT;
 					goto done;
 				}
 				else
@@ -1342,9 +1409,9 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				}
 			}
 			break;
-		case 99:
-			if (task->result == 0x1500f0 && !task->cached && !task->saved &&
-				(services_file_state == 2 || services_file_state == 4 || services_file_state == 6))
+		case TICKET_DONE:
+			if (task->result == ONLINE_DONE && !task->from_file && !task->stored &&
+				(services_file_state == FILE_OPEN || services_file_state == FILE_STORED || services_file_state == FILE_SAVED))
 			{
 				long incomplete = 0;
 				dword i;
@@ -1364,13 +1431,13 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 				{
 					memcpy(&saved_services_ticket, task->ticket, sizeof(saved_services_ticket));
 					function_3a11b9(saved_services_ticket.key, saved_services_ticket.digest);
-					if (SUCCEEDED(function_3c10f5(services_file, services_file_task, &saved_services_ticket, saved_services_ticket.saved, 1)))
+					if (SUCCEEDED(function_3c10f5(services_file, services_file_task, &saved_services_ticket, saved_services_ticket.file_data, 1)))
 					{
-						services_file_state = 3;
+						services_file_state = FILE_STORING;
 						services_file_dirty = 1;
 					}
 				}
-				task->saved = 1;
+				task->stored = 1;
 			}
 			break;
 		}
@@ -1379,10 +1446,10 @@ HRESULT c_client::function_3a2c1d(s_services_task *task)
 done:
 	if (task->result != 0)
 	{
-		task->state = 99;
-		if (FAILED(task->result) && !current->field_44 && task->old_ticket != 0)
+		task->state = TICKET_DONE;
+		if (FAILED(task->result) && !current->new_tickets && task->old_ticket != 0)
 		{
-			current->services_cache = 2;
+			current->services_cache = SAVED_USED;
 			if (task->ticket != 0)
 			{
 				function_3c210d(task->ticket);
@@ -1390,8 +1457,8 @@ done:
 			}
 			task->ticket = task->old_ticket;
 			task->old_ticket = 0;
-			task->cached = 1;
-			task->result = 0x1500f0;
+			task->from_file = 1;
+			task->result = ONLINE_DONE;
 		}
 	}
 	return task->result;

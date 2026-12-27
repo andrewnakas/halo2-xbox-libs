@@ -14,39 +14,51 @@ struct s_unpacker                 // 0x7994 bytes
 	byte *window;
 	dword window_size;            // 0x4
 	dword window_mask;            // 0x8
-	dword last_offsets[3];        // 0xc
+	dword last_offsets[3];        // 0xc: the last three distances
 	short main_table[0x400];      // 0x18: symbol, or minus the number of a node
 	short length_table[0x100];    // 0x818
 	byte main_lengths[0xa18];     // 0xa18: bits of each symbol
 	byte length_lengths[249];     // 0x1430
 	byte unknown_1529[3];
-	byte low_table[0x80];         // 0x152c
+	byte low_table[0x80];         // 0x152c: code for the low three bits of a distance
 	byte low_lengths[8];          // 0x15ac
 	short main_nodes[0x1430][2];  // 0x15b4
 	short length_nodes[498][2];   // 0x6674
 	const byte *input;            // 0x6e3c
 	const byte *input_end;        // 0x6e40
 	byte *output;                 // 0x6e44
-	dword position;               // 0x6e48
+	dword position;               // 0x6e48: bytes unpacked so far
 	byte old_main_lengths[0xa18]; // 0x6e4c
 	byte old_length_lengths[249]; // 0x7864
 	byte unknown_795d[3];
-	dword bits;                   // 0x7960
-	char bit_count;               // 0x7964
+	dword bits;                   // 0x7960: the next bits of the input, the first one on top
+	char bit_count;               // 0x7964: how many of them, less 16
 	byte unknown_7965[3];
-	dword slots;                  // 0x7968
+	dword slots;                  // 0x7968: for distances, by the size of the window
 	bool first_block;             // 0x796c
 	bool failed;                  // 0x796d
 	dword window_position;        // 0x7970
-	dword translated_size;        // 0x7974
+	dword translated_size;        // 0x7974: size of the program whose call addresses are packed as absolute ones; 0 = none
 	dword translated_position;    // 0x7978
-	dword frame;                  // 0x797c
+	dword frame;                  // 0x797c: how many blocks were unpacked
 	long block_size;              // 0x7980
 	long block_left;              // 0x7984
-	long block_type;              // 0x7988: 1 plain code, 2 with a code for the low bits, 3 not packed
-	long state;                   // 0x798c: 1 a block starts, 2 in a block
-	bool long_matches;            // 0x7990
+	long block_type;              // 0x7988: BLOCK_..
+	long state;                   // 0x798c: UNPACK_..
+	bool long_matches;            // 0x7990: matches over 257 bytes have a length of their own; never set
 };
+
+#define LITERALS 0x100                   // symbols of the main code that are bytes; behind them 8 for each slot of distances
+#define LENGTH_SYMBOLS 249
+// s_unpacker.state
+#define UNPACK_BLOCK_STARTS 1
+#define UNPACK_IN_BLOCK 2
+// s_unpacker.block_type: the three kinds of LZX
+#define BLOCK_VERBATIM 1
+#define BLOCK_ALIGNED 2                  // with a code for the low bits of the distance
+#define BLOCK_UNCOMPRESSED 3
+#define X86_CALL 0xe8
+#define TRANSLATED_FRAMES 0x8000         // after these many blocks calls stay as they are
 
 extern const byte data_56cbf0[];    // extra bits of each distance slot
 extern const dword data_56c760[];   // its first distance
@@ -67,11 +79,11 @@ void __stdcall function_3cc057(s_unpacker *unpacker, byte *data, long size)
 	byte saved[6];
 	byte *end = data + size;
 	memcpy(saved, end - 6, 6);
-	memset(end - 6, 0xe8, 6);
+	memset(end - 6, X86_CALL, 6);       // stops the search
 	dword stop = unpacker->translated_position + size - 6;
 	for (;;)
 	{
-		while (*data++ != 0xe8)
+		while (*data++ != X86_CALL)
 			unpacker->translated_position++;
 		dword position = unpacker->translated_position;
 		if (position >= stop)
@@ -93,7 +105,7 @@ void __stdcall function_3cc36f(s_unpacker *unpacker, long count);
 dword __stdcall function_3cc41c(s_unpacker *unpacker, long count);
 long __stdcall function_3cc440(s_unpacker *unpacker, long position, long size);
 bool __stdcall function_3cc493(s_unpacker *unpacker);
-long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long low_code);
+long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long aligned);
 void __stdcall function_3cc983(s_unpacker *unpacker, dword size, const byte *data);
 bool __stdcall function_3ccbd0(s_unpacker *unpacker);
 bool __stdcall function_3ccc84(s_unpacker *unpacker);
@@ -105,7 +117,7 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 	long total = 0;
 	while (size > 0)
 	{
-		if (unpacker->state == 1)
+		if (unpacker->state == UNPACK_BLOCK_STARTS)
 		{
 			if (unpacker->first_block)
 			{
@@ -119,7 +131,7 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 				else
 					unpacker->translated_size = 0;
 			}
-			if (unpacker->block_type == 3)
+			if (unpacker->block_type == BLOCK_UNCOMPRESSED)
 			{
 				if ((unpacker->block_size & 1) && unpacker->input < unpacker->input_end)
 					unpacker->input++;
@@ -131,22 +143,22 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 			dword middle = function_3cc41c(unpacker, 8);
 			dword low = function_3cc41c(unpacker, 8);
 			unpacker->block_left = unpacker->block_size = (((high << 8) + middle) << 8) + low;
-			if (unpacker->block_type == 2)
+			if (unpacker->block_type == BLOCK_ALIGNED)
 				function_3ccc84(unpacker);
-			if (unpacker->block_type == 1 || unpacker->block_type == 2)
+			if (unpacker->block_type == BLOCK_VERBATIM || unpacker->block_type == BLOCK_ALIGNED)
 			{
-				memcpy(unpacker->old_main_lengths, unpacker->main_lengths, unpacker->slots * 8 + 0x100);
+				memcpy(unpacker->old_main_lengths, unpacker->main_lengths, unpacker->slots * 8 + LITERALS);
 				memcpy(unpacker->old_length_lengths, unpacker->length_lengths, sizeof(unpacker->length_lengths));
 				function_3ccbd0(unpacker);
 			}
-			else if (unpacker->block_type == 3)
+			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
 			{
 				if (!function_3cc493(unpacker))
 					return -1;
 			}
 			else
 				return -1;
-			unpacker->state = 2;
+			unpacker->state = UNPACK_IN_BLOCK;
 		}
 		while (unpacker->block_left > 0 && size > 0)
 		{
@@ -155,11 +167,11 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 			if (part == 0)
 				return -1;
 			dword position = unpacker->window_position;
-			if (unpacker->block_type == 2)
+			if (unpacker->block_type == BLOCK_ALIGNED)
 				error = function_3cc4f2(unpacker, position, part, 1);
-			else if (unpacker->block_type == 1)
+			else if (unpacker->block_type == BLOCK_VERBATIM)
 				error = function_3cc4f2(unpacker, position, part, 0);
-			else if (unpacker->block_type == 3)
+			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
 				error = function_3cc440(unpacker, position, part);
 			else
 				error = -1;
@@ -170,7 +182,7 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 			total += part;
 		}
 		if (unpacker->block_left == 0)
-			unpacker->state = 1;
+			unpacker->state = UNPACK_BLOCK_STARTS;
 		if (size == 0)
 			function_3cc319(unpacker);
 	}
@@ -183,7 +195,7 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 
 void __stdcall function_3cc319(s_unpacker *unpacker)
 {
-	if (unpacker->block_type != 3)
+	if (unpacker->block_type != BLOCK_UNCOMPRESSED)
 	{
 		const byte *in = unpacker->input;
 		if (in + 4 <= unpacker->input_end)
@@ -274,7 +286,7 @@ bool __stdcall function_3cc493(s_unpacker *unpacker)
 	count -= (n); \
 	FILL_BITS()
 
-long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long low_code)
+long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long aligned)
 {
 	char count = unpacker->bit_count;
 	dword bits = unpacker->bits;
@@ -304,7 +316,7 @@ long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, l
 			return -1;
 		byte used = unpacker->main_lengths[symbol];
 		DROP_BITS(used);
-		symbol -= 0x100;
+		symbol -= LITERALS;
 		if (symbol < 0)
 			window[position++] = (byte)symbol;
 		else
@@ -334,7 +346,7 @@ long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, l
 			dword offset;
 			if (slot > 2)
 			{
-				if (low_code)
+				if (aligned)
 				{
 					if (data_56cbf0[slot] >= 3)
 					{
@@ -443,7 +455,7 @@ void __stdcall function_3cc983(s_unpacker *unpacker, dword size, const byte *dat
 	if (unpacker->output != 0)
 	{
 		memcpy(unpacker->output, data, size);
-		if (unpacker->translated_size != 0 && unpacker->frame < 0x8000)
+		if (unpacker->translated_size != 0 && unpacker->frame < TRANSLATED_FRAMES)
 			function_3cc057(unpacker, unpacker->output, size);
 	}
 }
@@ -529,15 +541,15 @@ bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old
 
 bool __stdcall function_3ccbd0(s_unpacker *unpacker)
 {
-	if (!function_3cc9d0(unpacker, 0x100, unpacker->old_main_lengths, unpacker->main_lengths))
+	if (!function_3cc9d0(unpacker, LITERALS, unpacker->old_main_lengths, unpacker->main_lengths))
 		return false;
-	if (!function_3cc9d0(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + 0x100, unpacker->main_lengths + 0x100))
+	if (!function_3cc9d0(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + LITERALS, unpacker->main_lengths + LITERALS))
 		return false;
-	if (!function_3cccca(unpacker, unpacker->slots * 8 + 0x100, unpacker->main_lengths, 10, unpacker->main_table, unpacker->main_nodes[0]))
+	if (!function_3cccca(unpacker, unpacker->slots * 8 + LITERALS, unpacker->main_lengths, 10, unpacker->main_table, unpacker->main_nodes[0]))
 		return false;
-	if (!function_3cc9d0(unpacker, 249, unpacker->old_length_lengths, unpacker->length_lengths))
+	if (!function_3cc9d0(unpacker, LENGTH_SYMBOLS, unpacker->old_length_lengths, unpacker->length_lengths))
 		return false;
-	if (!function_3cccca(unpacker, 249, unpacker->length_lengths, 8, unpacker->length_table, unpacker->length_nodes[0]))
+	if (!function_3cccca(unpacker, LENGTH_SYMBOLS, unpacker->length_lengths, 8, unpacker->length_table, unpacker->length_nodes[0]))
 		return false;
 	return true;
 }
@@ -572,10 +584,10 @@ bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *le
 		}
 		return false;
 	}
-	byte rest = 16 - bits;
+	byte unused_bits = 16 - bits;
 	for (i = 1; i <= bits; i++)
 	{
-		starts[i] >>= rest;
+		starts[i] >>= unused_bits;
 		counts[i] = 1 << (bits - i);
 	}
 	while (i <= 16)
@@ -583,7 +595,7 @@ bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *le
 		counts[i] = 1 << (16 - i);
 		i++;
 	}
-	i = starts[bits + 1] >> rest;
+	i = starts[bits + 1] >> unused_bits;
 	if (i != 0x10000)
 		memset(table + i, 0, ((1 << bits) - i) * 2);
 	long node = count;
@@ -605,7 +617,7 @@ bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *le
 		{
 			dword code = starts[length];
 			starts[length] = next;
-			short *place = &table[code >> rest];
+			short *place = &table[code >> unused_bits];
 			byte left = length - bits;
 			code <<= bits;
 			do

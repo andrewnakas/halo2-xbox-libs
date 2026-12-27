@@ -1,0 +1,14 @@
+# lane E: 3b5b90..3bbd35 (without the parts of the other lanes)
+blocked_users.cpp: 3b5bd8 3b5cf4 3b5e30 3b5fd4 | The users that a player has blocked: block, unblock, and the steps of the tasks that keep the list in a file and read it for the title.
+friends_entries.cpp: 3b6262-3b647e 3b67c2-3b6ce2 | The list of friends in memory: its order, and changes of single entries.
+friends_answers.cpp: 3b5b90 3b6554 3b65f8 3b6d0e-3b71e4 | What the title does with friends: join, remove, answer requests and invitations, take invitations back, get the list.
+friends_start.cpp: 3b5e0c 3b66b5 3b7462 3b82cc-3b8c0b | Start of all tasks of the friends service, those for blocked users too; the lists after a logon, a change of the players.
+friends_player_task.cpp: 3b661a 3b7b95 3b7e92 | The task that keeps the list of one player up to date, and the news it takes from the server.
+feedback.cpp: 3b8c8c-3b8efe | Feedback about other users.
+web_download.cpp: 3b9076 3b9136-3b9174 3b91a8 3b9328-3b9856 | Downloads: web requests whose answer goes to another task block by block.
+web_request.cpp: 3b9105 3b9187 3b987b-3ba635 | The usual web request: a POST, the answer goes into a buffer.
+player_events.cpp: 3bb89b-3bbb79 3bbc15-3bbd14 | News about messages and the queue of notices of each player.
+player_events_init.cpp: 3bbbf4 | The first state of the news of a player; its callers must not see it.
+# Tried out: with these files all functions match, if the friends and blocked files have the bodies of the small functions 3b4bc3 3b53cb 3b5465
+# 3b46fc 3b53e3 3b5439 3b5414 3b552e of lane D in front, as 3b5b90.cpp has them now (they are in 3b4763.cpp too). 3b8b4f, 3b8c0b and 3b87f3
+# must see the body of 3b82cc, and 3b7462 that of 3b66b5. 3b9781 and 3b9856 (now in 3b9781.cpp) want the callbacks of a download in s_request.

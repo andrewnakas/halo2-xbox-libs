@@ -1,0 +1,12 @@
+# lane F: 3ba6a3..3bb741 statistics, 3bbd36..3bec3c Kerberos messages, 3c9fe2..3cbf70 ASN.1 coder
+stats_results.cpp: 3ba6a3-3ba6ff 3ba7b3-3ba817 | Statistics of the players: the results of writing and reading, the sizes of columns, and a text as UTF-8.
+stats_changes.cpp: 3ba726-3ba75c 3baaa7-3badc9 | Statistics of the players: the changes for the arbitration, written as a stream of tagged values.
+stats_tasks.cpp: 3bb26c-3bb741 | Statistics of the players: the tasks that write, read, and report a file that is in place. (3ab6a6 and 3ad01c of lane C belong here.)
+kerberos_read.cpp: 3bbd36 3bbe52-3bc77a 3bc92d-3bd6b2 | The Kerberos messages of the logon as ASN.1: the module with its tables, and one function for each structure that is read.
+kerberos_write.cpp: 3bbd6c-3bbddf 3bc8a6 3bd704-3bec3c | The Kerberos messages of the logon as ASN.1: one function for each structure that is written.
+asn1_coder.cpp: 3c9fe2-3ca13c 3ca33c-3ca359 3ca718-3caa2e 3caeed-3cb105 3cb7ca 3cbc2d-3cbc32 | The coder behind the logon messages: encoders and decoders with their buffers, errors and memory, and the calls that code a whole message.
+asn1_time.cpp: 3ca325 3ca376-3ca529 | Times as text, as they stand in ASN.1 messages.
+asn1_read.cpp: 3caa5e-3caeae 3cb298-3cb698 3cb9cd-3cbb27 3cbd6c | Reading ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+asn1_write.cpp: 3cb7fb-3cb944 3cbb3d-3cbb94 3cbdae-3cbf70 | Writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times.
+# Tried out: with these files all functions match. 3bab3a must not see the body of 3ba6ff; 3badc9 must see those of 3ba726 and 3ba75c,
+# which then exist once only. The invented caller at the end of 3bbd36.cpp and the second 3bbddf can go. Helpers go with their callers.

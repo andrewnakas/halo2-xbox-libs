@@ -18,13 +18,45 @@ extern "C"
 	dword __stdcall GetFileSize(void *, dword *);
 }
 
+// Results
+#define E_FAIL 0x80004005
+#define E_OUTOFMEMORY 0x8007000e
+#define ONLINE_DONE 0x1500f0       // the task has ended well
+#define ERROR_ALREADY_EXISTS 0xb7
+#define STATUS_OBJECT_PATH_NOT_FOUND 0xc000003a
+// The file
 #define BLOCK 512
 #define CONTENT 500                // of a block, the signature follows
+#define BUFFER_BLOCKS 4            // as many go through the buffer of the cache at once
 #define EMPTY '*'                 // the mark of an entry that is not used
+#define KEY_AT 5                   // in an entry: before the key stand the mark and the age (for the latest: the number of the entry)
+#define LATEST_EXTRA 6             // the same, and the second mark at the end
+// Kinds of tasks
+#define TASK_OPEN 0
+#define TASK_STORE 1               // a record: data, key, latest
+#define TASK_SAVE 2                // head and table
+#define TASK_READ 3
+#define TASK_FORMAT 4
+#define TASK_SAVE_AND_CLOSE 5
+#define TASK_WRITE_DATA 6          // this one and the next two are the parts of TASK_STORE
+#define TASK_WRITE_KEY 7
+#define TASK_WRITE_LATEST 8
+// States of a task
+#define STATE_DONE 1
+#define STATE_READING 2
+#define STATE_WRITING 3
+#define STATE_READING_REST 4       // what did not fit into the memory of the caller
+#define STATE_STORING_LATEST 5
+#define STATE_STORING_KEY 6
+#define STATE_STORING_DATA 7
+// Tags of memory
+#define TAG_BLOCKS 0x13
+#define TAG_TASK 0x8011
+#define TAG_CACHE 0x8012
 
 union s_large { struct { dword low; long high; }; int64 value; };
 
-struct s_cache_kind
+struct s_cache_kind               // what the files of one kind look like
 {
 	word entries;
 	word latest;                  // 0x2: 1 when the latest entry is kept in the first blocks, too
@@ -48,7 +80,14 @@ struct s_transfer                 // an asynchronous read or write
 	byte unknown_00[0x34];
 };
 
-struct s_query { long found; long more; void *key; dword size; byte *data; };
+struct s_query                    // a search: what is wanted and what was found
+{
+	long found;
+	long pending;                 // 0x4: the data are not in memory and have to be read from the file
+	void *key;                    // 0x8: after a search the whole key of the entry
+	dword data_size;              // 0xc
+	byte *data;                   // 0x10
+};
 
 struct __single_inheritance c_client;
 struct c_cache_task;
@@ -88,17 +127,17 @@ struct c_cache_task               // 0x38 bytes
 	HRESULT (c_client::*run)(c_cache_task *);
 	void (c_client::*cleanup)(c_cache_task *);
 	void *event;                  // 0x8
-	dword kind;                   // 0xc
+	dword kind;                   // 0xc: TASK_...
 	struct c_cache *cache;        // 0x10
-	long state;                   // 0x14: 1 done, 2 reading, 3 writing, 4 reading the rest, 5-7 the parts of storing
+	long state;                   // 0x14: 0 not begun, else STATE_...
 	s_transfer *transfer;         // 0x18
 	s_query *query;               // 0x1c
 	void *key;                    // 0x20
 	void *data;                   // 0x24
-	long save;                    // 0x28
+	long save;                    // 0x28: 0 = the record stays in memory until the next TASK_SAVE
 	HRESULT result;               // 0x2c
 	c_client *client;             // 0x30
-	long pooled;                  // 0x34
+	long pooled;                  // 0x34: from the heap of the client
 
 	void function_3bedb1(dword kind, void *key, void *data, s_query *query, long save);
 	HRESULT function_3bede1(dword size);
@@ -138,15 +177,15 @@ struct c_cache                    // 0x8c8 bytes
 	dword table;                  // 0x18: where the table of keys starts
 	dword contents;               // 0x1c: where the data start
 	long (__stdcall *compare)(const void *, const void *);   // 0x20
-	byte buffer[4 * BLOCK];       // 0x24
-	c_range range;                // 0x824
+	byte buffer[BUFFER_BLOCKS * BLOCK];       // 0x24
+	c_range range;                // 0x824: of the entry or its data; what is still to be written begins at first_block
 	byte mark;                    // 0x83c: stands before and behind a record, a new one for each writing
-	long first_write;             // 0x840
-	dword entry;                  // 0x844
-	long is_latest;               // 0x848
+	long first_write;             // 0x840: the first mark has still to be put in front of the data
+	dword entry;                  // 0x844: the one at work: found, or the place for a new one
+	long is_latest;               // 0x848: the last search found its key in the latest entry
 	s_transfer transfer;          // 0x84c
-	c_cache_task task;            // 0x880
-	void *event;                  // 0x8b8
+	c_cache_task task;            // 0x880: for the parts of TASK_STORE
+	void *event;                  // 0x8b8: is set when a transfer ends
 	c_client *client;             // 0x8bc
 	long pooled;                  // 0x8c0
 	c_cache_task *open_task;      // 0x8c4
@@ -166,13 +205,13 @@ struct c_cache                    // 0x8c8 bytes
 	HRESULT function_3bf475(s_query *query, long rest);
 	void function_3bf537(byte *data, c_range *place);
 	void function_3bf57d(byte *data, c_range *place);
-	long function_3bf5a5(const void *a, const void *b);
+	long function_3bf5a5(const void *key, const void *entry_key);
 	void function_3bf94e();
 	HRESULT function_3bfa36();
 	dword function_3bfba2();
 	HRESULT function_3bfbf0(long *bad);
-	long function_3bfcdd(long copy, s_query *query);
-	long function_3bfe71(long copy, s_query *query, long first);
+	long function_3bfcdd(long copy_key, s_query *query);
+	long function_3bfe71(long copy_key, s_query *query, long from_start);
 	HRESULT function_3c002a(c_range *part, s_transfer *transfer);
 	const byte *function_3c007a(const byte *data, c_range *place, dword blocks, long last, byte *out);
 	void function_3c012b(const void *key);
@@ -184,9 +223,9 @@ struct c_cache                    // 0x8c8 bytes
 	HRESULT function_3c0848();
 	__forceinline long next_part()
 	{
-		if (range.last_block - range.first_block < 4)
+		if (range.last_block - range.first_block < BUFFER_BLOCKS)
 			return 0;
-		range.first_block += 4;
+		range.first_block += BUFFER_BLOCKS;
 		range.first_offset = 0;
 		return 1;
 	}
@@ -200,10 +239,12 @@ struct c_cache                    // 0x8c8 bytes
 struct c_client
 {
 	byte unknown_0000[0x1c];
-	char environment[0x1870 - 0x1c];   // 0x1c
-	c_cache *caches[13];          // 0x1870
+	char domain[8];               // 0x1c: four letters and a zero
+	byte unknown_0024[0x1870 - 0x24];
+	c_cache *caches[13];          // 0x1870: the open file of each kind
 
-	const char *suffix() const { return *(const dword *)environment == 'VRSG' ? environment : ""; }
+	// the title domain GSRV has cache files of its own
+	const char *suffix() const { return *(const dword *)domain == 'VRSG' ? domain : ""; }
 
 	HRESULT function_3bec86(c_cache *cache, long (__stdcall *compare)(const void *, const void *));
 	c_cache_task *function_3beca2(c_cache *cache);
@@ -274,7 +315,7 @@ HRESULT c_client::function_3bec86(c_cache *cache, long (__stdcall *compare)(cons
 {
 	HRESULT result = 0;
 	if (cache->busy != 0)
-		result = 0x80004005;
+		result = E_FAIL;
 	else
 		cache->compare = compare;
 	return result;
@@ -366,7 +407,7 @@ HRESULT c_cache_task::function_3bede1(dword size)
 	dword done = 0;
 	HRESULT result = client->function_3c224d(transfer, &done, 0);
 	if (SUCCEEDED(result) && done != size)
-		result = 0x80004005;
+		result = E_FAIL;
 	return result;
 }
 
@@ -384,7 +425,7 @@ void c_cache_task::function_3bee1f()
 		s_transfer *wait = transfer;
 		if (wait != 0)
 		{
-			if (state < 2 || state > 4)
+			if (state < STATE_READING || state > STATE_READING_REST)
 				wait = cache->task.transfer;
 			if (wait != 0)
 			{
@@ -406,20 +447,20 @@ void c_cache::function_3bee68()
 		if (pooled != 0)
 			client->function_3c210d(blocks);
 		else
-			client->function_3c20d2(blocks, 0x13);
+			client->function_3c20d2(blocks, TAG_BLOCKS);
 	}
 	client->caches[kind] = 0;
 	if (pooled != 0)
 		client->function_3c210d(this);
 	else
-		client->function_3c20d2(this, 0x8012);
+		client->function_3c20d2(this, TAG_CACHE);
 }
 
 long c_cache::function_3beed3(dword index)
 {
 	if (index < head->latest)
 	{
-		range.set((data_56bab0[kind].key_size + data_56bab0[kind].data_size + 6) * index + sizeof(s_cache_head), data_56bab0[kind].key_size + data_56bab0[kind].data_size + 6, index);
+		range.set((data_56bab0[kind].key_size + data_56bab0[kind].data_size + LATEST_EXTRA) * index + sizeof(s_cache_head), data_56bab0[kind].key_size + data_56bab0[kind].data_size + LATEST_EXTRA, index);
 		return 1;
 	}
 	return 0;
@@ -429,7 +470,7 @@ long c_cache::function_3bef50(dword index)
 {
 	if (index < head->entries)
 	{
-		dword size = data_56bab0[kind].key_size + 5;
+		dword size = data_56bab0[kind].key_size + KEY_AT;
 		dword start = table;
 		dword left = size * index;
 		dword room = CONTENT - start % CONTENT;
@@ -481,8 +522,8 @@ dword c_cache::function_3bf115(dword size)
 
 void c_cache::function_3bf12b()
 {
-	dword size = data_56bab0[kind].key_size + 5;
-	table = (data_56bab0[kind].data_size + data_56bab0[kind].key_size + 6) * data_56bab0[kind].latest + sizeof(s_cache_head);
+	dword size = data_56bab0[kind].key_size + KEY_AT;
+	table = (data_56bab0[kind].data_size + data_56bab0[kind].key_size + LATEST_EXTRA) * data_56bab0[kind].latest + sizeof(s_cache_head);
 	dword room = CONTENT - table % CONTENT;
 	if (room < size)
 	{
@@ -503,7 +544,7 @@ void c_cache::function_3bf12b()
 void c_cache::function_3bf1c1(c_range *part)
 {
 	*part = range;
-	if (part->last_block - part->first_block >= 4)
+	if (part->last_block - part->first_block >= BUFFER_BLOCKS)
 	{
 		part->last_block = part->first_block + 3;
 		part->last_offset = CONTENT - 1;
@@ -546,12 +587,12 @@ const byte *c_cache::function_3bf263(const byte *from, const c_range *place, byt
 dword c_cache::function_3bf2d9(s_query *query, long rest)
 {
 	dword count;
-	if (range.last_block - range.first_block >= 4)
+	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
 	{
 		if (rest != 0)
-			count = range.last_block - query->size / BLOCK - range.first_block + 1;
+			count = range.last_block - query->data_size / BLOCK - range.first_block + 1;
 		else
-			count = query->size / BLOCK;
+			count = query->data_size / BLOCK;
 	}
 	else
 		count = range.last_block - range.first_block + 1;
@@ -564,16 +605,16 @@ HRESULT c_cache::function_3bf31b(s_query *query)
 	byte *out = query->data;
 	HRESULT result = 0;
 	byte first, last;
-	if (range.last_block - range.first_block >= 4)
+	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
 	{
-		place.function_3bed83(query->size / BLOCK);
+		place.function_3bed83(query->data_size / BLOCK);
 		function_3bf20a(out, &place, 1, &first);
 		place.function_3bed09(1);
 		function_3bf20a(out, &place, place.size, out);
 		out += place.size;
 		place = range;
-		place.function_3bed58(query->size / BLOCK);
-		function_3bf20a(buffer, &place, (query->size + 1) % CONTENT + place.last_block * CONTENT, out);
+		place.function_3bed58(query->data_size / BLOCK);
+		function_3bf20a(buffer, &place, (query->data_size + 1) % CONTENT + place.last_block * CONTENT, out);
 		place.function_3bed09(place.size - 1);
 		function_3bf20a(buffer, &place, 1, &last);
 	}
@@ -583,14 +624,14 @@ HRESULT c_cache::function_3bf31b(s_query *query)
 		place.first_block = 0;
 		function_3bf20a(buffer, &place, 1, &first);
 		place.function_3bed09(1);
-		function_3bf20a(buffer, &place, query->size, out);
+		function_3bf20a(buffer, &place, query->data_size, out);
 		place.function_3bed09(place.size - 1);
 		function_3bf20a(buffer, &place, 1, &last);
 	}
 	if (last != first || first != mark)
 	{
 		query->found = 0;
-		result = 0x80004005;
+		result = E_FAIL;
 	}
 	return result;
 }
@@ -599,15 +640,15 @@ HRESULT c_cache::function_3bf475(s_query *query, long rest)
 {
 	c_range place(range);
 	byte *data = buffer;
-	if (range.last_block - range.first_block >= 4)
+	if (range.last_block - range.first_block >= BUFFER_BLOCKS)
 	{
 		if (rest == 0)
 		{
-			place.function_3bed83(query->size / BLOCK);
+			place.function_3bed83(query->data_size / BLOCK);
 			data = query->data;
 		}
 		else
-			place.function_3bed58(query->size / BLOCK);
+			place.function_3bed58(query->data_size / BLOCK);
 	}
 	else
 	{
@@ -619,7 +660,7 @@ HRESULT c_cache::function_3bf475(s_query *query, long rest)
 		if (!is_signed(data, i))
 		{
 			query->found = 0;
-			return 0x80004005;
+			return E_FAIL;
 		}
 	}
 	return 0;
@@ -640,14 +681,14 @@ void c_cache::function_3bf57d(byte *data, c_range *place)
 	place->function_3bed39(1);
 }
 
-long c_cache::function_3bf5a5(const void *a, const void *b)
+long c_cache::function_3bf5a5(const void *key, const void *entry_key)
 {
 	if (compare == 0)
 	{
-		int difference = memcmp(a, b, data_56bab0[kind].compared);
+		int difference = memcmp(key, entry_key, data_56bab0[kind].compared);
 		return difference == 0;
 	}
-	return compare(a, b);
+	return compare(key, entry_key);
 }
 
 HRESULT c_client::function_3bf5de(dword kind)
@@ -675,7 +716,7 @@ HRESULT c_client::function_3bf685(c_cache *cache)
 {
 	HRESULT result = 0;
 	if (cache->busy != 0)
-		result = 0x80004005;
+		result = E_FAIL;
 	else
 		cache->function_3bee68();
 	return result;
@@ -687,7 +728,7 @@ void c_client::function_3bf6a3(c_cache_task *task)
 	if (task->pooled != 0)
 		function_3c210d(task);
 	else
-		function_3c20d2(task, 0x8011);
+		function_3c20d2(task, TAG_TASK);
 }
 
 __forceinline HRESULT c_client::write(s_transfer *transfer)
@@ -719,22 +760,22 @@ HRESULT c_cache_task::function_3bf6d2()
 	if (FAILED(result))
 	{
 		transfer = 0;
-		state = 1;
+		state = STATE_DONE;
 		this->result = result;
 	}
 	else
-		state = 3;
+		state = STATE_WRITING;
 	return result;
 }
 
 HRESULT c_cache_task::run_save_3bf751()
 {
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
-			state = 1;
+			state = STATE_DONE;
 			if (SUCCEEDED(result))
 			{
 				HRESULT error = function_3bede1(cache->block_count * BLOCK);
@@ -742,7 +783,7 @@ HRESULT c_cache_task::run_save_3bf751()
 					result = error;
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			function_3bee0f();
 	}
 	return result;
@@ -756,23 +797,23 @@ HRESULT c_cache_task::function_3bf79f()
 	{
 		cache->function_3bee68();
 		cache = 0;
-		state = 1;
+		state = STATE_DONE;
 		this->result = result;
 		transfer = 0;
 	}
 	else
-		state = 3;
+		state = STATE_WRITING;
 	return result;
 }
 
 HRESULT c_cache_task::function_3bf82d()
 {
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
-			state = 1;
+			state = STATE_DONE;
 			if (SUCCEEDED(result))
 			{
 				HRESULT error = function_3bede1(cache->block_count * BLOCK);
@@ -780,7 +821,7 @@ HRESULT c_cache_task::function_3bf82d()
 					result = error;
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 		{
 			function_3bee0f();
 			cache->function_3bee68();
@@ -792,12 +833,12 @@ HRESULT c_cache_task::function_3bf82d()
 
 HRESULT c_cache_task::function_3bf887()
 {
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
-			state = 1;
+			state = STATE_DONE;
 			if (SUCCEEDED(result))
 			{
 				HRESULT error = function_3bede1(cache->function_3bf115(cache->table) * BLOCK);
@@ -805,7 +846,7 @@ HRESULT c_cache_task::function_3bf887()
 					result = error;
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			transfer = 0;
 	}
 	return result;
@@ -813,12 +854,12 @@ HRESULT c_cache_task::function_3bf887()
 
 HRESULT c_cache_task::function_3bf8d7()
 {
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
-			state = 1;
+			state = STATE_DONE;
 			if (SUCCEEDED(result))
 			{
 				HRESULT error = function_3bede1(BLOCK);
@@ -826,7 +867,7 @@ HRESULT c_cache_task::function_3bf8d7()
 					result = error;
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			transfer = 0;
 	}
 	return result;
@@ -878,16 +919,18 @@ HRESULT c_cache::function_3bfa36()
 		again = 0;
 		RtlInitAnsiString(&name, path);
 		InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
-		status = NtCreateFile(&file, 0xc0100080, &attributes, &io, 0, 0x80, 1, 3, 0x68);
+		status = NtCreateFile(&file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE | FILE_READ_ATTRIBUTES, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL,
+			FILE_SHARE_READ, FILE_OPEN_IF, FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_NO_INTERMEDIATE_BUFFERING);
 		if (file == (void *)-1)
 		{
-			if (status == 0xc000003a)
+			if (status == STATUS_OBJECT_PATH_NOT_FOUND)
 			{
 				char folder[100];
 				function_3c1133(folder, sizeof(folder), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\", client->suffix());
 				RtlInitAnsiString(&name, folder);
 				InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
-				status = NtCreateFile(&directory, 0x100001, &attributes, &io, 0, 0x80, 3, 2, 0x4021);
+				status = NtCreateFile(&directory, SYNCHRONIZE | FILE_LIST_DIRECTORY, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL,
+					FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_CREATE, FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT | FILE_DIRECTORY_FILE);
 				if (status >= 0)
 				{
 					NtClose(directory);
@@ -899,14 +942,13 @@ HRESULT c_cache::function_3bfa36()
 			else
 				result = HRESULT_FROM_WIN32(RtlNtStatusToDosError(status));
 		}
-		else if (io.Information == 1)
-			SetLastError(0xb7);
+		else if (io.Information == FILE_OPENED)
+			SetLastError(ERROR_ALREADY_EXISTS);
 	}
 	while (again);
 	return result;
 }
 
-// the blocks of the whole file
 dword c_cache::function_3bfba2()
 {
 	dword size = contents;
@@ -936,8 +978,7 @@ HRESULT c_cache::function_3bfbf0(long *bad)
 	return 0;
 }
 
-// looks at the entry that is kept apart
-long c_cache::function_3bfcdd(long copy, s_query *query)
+long c_cache::function_3bfcdd(long copy_key, s_query *query)
 {
 	void *key = query->key;
 	byte *found = buffer;
@@ -947,29 +988,29 @@ long c_cache::function_3bfcdd(long copy, s_query *query)
 	function_3beed3(0);
 	if ((blocks + range.first_block * BLOCK)[range.first_offset] != EMPTY)
 	{
-		function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, found);
-		found += 5;
+		function_3bf20a(blocks, &range, data_56bab0[kind].key_size + KEY_AT, found);
+		found += KEY_AT;
 		query->found = function_3bf5a5(key, found);
 		if (query->found != 0)
 		{
 			byte first, last;
-			if (copy != 0)
+			if (copy_key != 0)
 				memcpy(query->key, found, data_56bab0[kind].key_size);
 			function_3bf20a(blocks, &range, 1, &first);
 			range.function_3bed09(1);
 			function_3bf20a(blocks, &range, 4, &entry);
-			query->more = 1;
+			query->pending = 1;
 			range.function_3bed09(data_56bab0[kind].key_size + 4);
 			if (data_56bab0[kind].data_size > 0)
 			{
 				if (query->data != 0)
 				{
-					function_3bf20a(blocks, &range, query->size, query->data);
-					query->more = 0;
+					function_3bf20a(blocks, &range, query->data_size, query->data);
+					query->pending = 0;
 				}
 			}
 			else
-				query->more = 0;
+				query->pending = 0;
 			range.function_3bed09(data_56bab0[kind].data_size);
 			function_3bf20a(blocks, &range, 1, &last);
 			if (first != last)
@@ -984,15 +1025,14 @@ long c_cache::function_3bfcdd(long copy, s_query *query)
 	return query->found;
 }
 
-// looks for a key in the table; when it is not there, the place for a new entry: an empty one or the oldest
-long c_cache::function_3bfe71(long copy, s_query *query, long first)
+long c_cache::function_3bfe71(long copy_key, s_query *query, long from_start)
 {
 	dword oldest = 0xffffffff;
 	long empty = 0;
 	c_range best;
 	void *key = query->key;
 	query->found = 0;
-	if (first == 1)
+	if (from_start == 1)
 		entry = 0;
 	else
 		entry++;
@@ -1010,15 +1050,15 @@ long c_cache::function_3bfe71(long copy, s_query *query, long first)
 		else
 		{
 			byte *here = buffer;
-			function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, here);
-			byte *here_key = here + 5;
+			function_3bf20a(blocks, &range, data_56bab0[kind].key_size + KEY_AT, here);
+			byte *here_key = here + KEY_AT;
 			query->found = function_3bf5a5(key, here_key);
 			if (query->found != 0)
 			{
 				entry = range.index;
-				if (copy != 0)
+				if (copy_key != 0)
 					memcpy(query->key, here_key, data_56bab0[kind].key_size);
-				query->more = data_56bab0[kind].data_size > 0;
+				query->pending = data_56bab0[kind].data_size > 0;
 			}
 			else if (empty == 0)
 			{
@@ -1081,7 +1121,7 @@ void c_cache::function_3c012b(const void *key)
 	function_3bef50(entry);
 	byte *to = blocks + range.first_block * BLOCK + range.first_offset;
 	to[0] = mark;
-	memcpy(to + 5, key, data_56bab0[kind].key_size);
+	memcpy(to + KEY_AT, key, data_56bab0[kind].key_size);
 	dword age = head->next_age++;
 	*(dword *)(to + 1) = age;
 }
@@ -1098,9 +1138,9 @@ HRESULT c_cache::function_3c01f3(s_query *query, s_transfer *transfer)
 {
 	byte *data = buffer;
 	function_3bef50(entry);
-	function_3bf20a(blocks, &range, data_56bab0[kind].key_size + 5, data);
-	if (!function_3bf5a5(query->key, data + 5))
-		return 0x80004005;
+	function_3bf20a(blocks, &range, data_56bab0[kind].key_size + KEY_AT, data);
+	if (!function_3bf5a5(query->key, data + KEY_AT))
+		return E_FAIL;
 	mark = data[0];
 	function_3bf00a();
 	dword position = range.first_block * BLOCK;
@@ -1108,7 +1148,7 @@ HRESULT c_cache::function_3c01f3(s_query *query, s_transfer *transfer)
 	if (count >= 4)
 	{
 		data = query->data;
-		count = query->size / BLOCK;
+		count = query->data_size / BLOCK;
 	}
 	else
 		count++;
@@ -1118,8 +1158,8 @@ HRESULT c_cache::function_3c01f3(s_query *query, s_transfer *transfer)
 
 HRESULT c_cache::function_3c02af(s_query *query, s_transfer *transfer)
 {
-	client->function_3c21f5(file, buffer, (range.last_block - range.first_block - query->size / BLOCK + 1) * BLOCK,
-		at_position((range.first_block + query->size / BLOCK) * BLOCK), event, transfer);
+	client->function_3c21f5(file, buffer, (range.last_block - range.first_block - query->data_size / BLOCK + 1) * BLOCK,
+		at_position((range.first_block + query->data_size / BLOCK) * BLOCK), event, transfer);
 	return client->function_3c2195(transfer, 1);
 }
 
@@ -1164,8 +1204,8 @@ void c_cache::function_3c03e8()
 HRESULT c_client::function_3c0452(c_cache *cache, c_cache_task *task)
 {
 	if (cache->busy != 0)
-		return 0x80004005;
-	task->function_3bedb1(2, 0, 0, 0, 1);
+		return E_FAIL;
+	task->function_3bedb1(TASK_SAVE, 0, 0, 0, 1);
 	HRESULT result = task->function_3bf6d2();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -1176,13 +1216,13 @@ HRESULT c_client::function_3c048b(c_cache *cache, s_query *query)
 {
 	HRESULT result = 0;
 	if (cache->busy != 0)
-		result = 0x80004005;
+		result = E_FAIL;
 	else
 	{
 		cache->busy = 1;
 		if (!cache->function_3bfcdd(1, query))
 			cache->function_3bfe71(1, query, 1);
-		if (query->found != 0 && query->more == 0)
+		if (query->found != 0 && query->pending == 0)
 			cache->function_3c030e(query->key, query->data);
 		cache->busy = 0;
 	}
@@ -1193,12 +1233,12 @@ HRESULT c_client::function_3c04ed(c_cache *cache, s_query *query)
 {
 	HRESULT result = 0;
 	if (cache->busy != 0)
-		result = 0x80004005;
+		result = E_FAIL;
 	else
 	{
 		cache->busy = 1;
 		cache->function_3bfe71(1, query, 0);
-		if (query->found != 0 && query->more == 0)
+		if (query->found != 0 && query->pending == 0)
 			cache->function_3c030e(query->key, query->data);
 		cache->busy = 0;
 	}
@@ -1209,7 +1249,7 @@ HRESULT c_client::function_3c0540(c_cache *cache, s_query *query)
 {
 	HRESULT result = 0;
 	if (cache->busy != 0)
-		result = 0x80004005;
+		result = E_FAIL;
 	else
 	{
 		cache->busy = 1;
@@ -1230,7 +1270,7 @@ HRESULT c_client::function_3c0596(c_cache *cache, c_cache_task *task)
 		while (function_3b065b(task) == 0)
 			;
 	}
-	task->function_3bedb1(5, 0, 0, 0, 1);
+	task->function_3bedb1(TASK_SAVE_AND_CLOSE, 0, 0, 0, 1);
 	HRESULT result = task->function_3bf79f();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -1245,30 +1285,30 @@ HRESULT c_cache_task::function_3c05d9()
 	{
 		transfer = 0;
 		this->result = result;
-		state = 1;
+		state = STATE_DONE;
 	}
 	else
-		state = 2;
+		state = STATE_READING;
 	return result;
 }
 
 HRESULT c_cache_task::function_3c060e()
 {
 	HRESULT error = 0;
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
 			if (FAILED(result))
-				state = 1;
+				state = STATE_DONE;
 			else
 			{
-				if (state == 4)
-					state = 1;
-				if (state == 2)
+				if (state == STATE_READING_REST)
+					state = STATE_DONE;
+				if (state == STATE_READING)
 				{
-					if (cache->range.last_block - cache->range.first_block >= 4)
+					if (cache->range.last_block - cache->range.first_block >= BUFFER_BLOCKS)
 					{
 						error = function_3bf91d(0);
 						if (FAILED(error))
@@ -1278,12 +1318,12 @@ HRESULT c_cache_task::function_3c060e()
 						if (FAILED(error))
 							goto bad;
 						result = 0;
-						state = 4;
+						state = STATE_READING_REST;
 					}
 					else
-						state = 1;
+						state = STATE_DONE;
 				}
-				if (state == 1)
+				if (state == STATE_DONE)
 				{
 					error = function_3bf91d(1);
 					if (FAILED(error))
@@ -1300,11 +1340,11 @@ bad:
 				if (FAILED(error))
 				{
 					result = error;
-					state = 1;
+					state = STATE_DONE;
 				}
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			function_3bee0f();
 	}
 	return result;
@@ -1318,11 +1358,11 @@ HRESULT c_cache_task::function_3c06f6()
 	if (FAILED(result))
 	{
 		transfer = 0;
-		state = 1;
+		state = STATE_DONE;
 		this->result = result;
 	}
 	else
-		state = 3;
+		state = STATE_WRITING;
 	return result;
 }
 
@@ -1335,10 +1375,10 @@ HRESULT c_cache_task::function_3c077d()
 	{
 		transfer = 0;
 		this->result = result;
-		state = 1;
+		state = STATE_DONE;
 	}
 	else
-		state = 3;
+		state = STATE_WRITING;
 	return result;
 }
 
@@ -1350,10 +1390,10 @@ HRESULT c_cache_task::function_3c0813()
 	{
 		transfer = 0;
 		this->result = result;
-		state = 1;
+		state = STATE_DONE;
 	}
 	else
-		state = 3;
+		state = STATE_WRITING;
 	return result;
 }
 
@@ -1371,7 +1411,7 @@ HRESULT c_cache::function_3c0864(c_range *part, const byte **data, s_transfer *t
 	c_range place(*part);
 	place.last_block -= place.first_block;
 	place.first_block = 0;
-	*data = function_3c007a(*data, &place, 4, 1, buffer);
+	*data = function_3c007a(*data, &place, BUFFER_BLOCKS, 1, buffer);
 	if (part->first_block == block_count - 1)
 		memcpy(blocks + part->first_block * BLOCK + part->first_offset, buffer + part->first_offset, CONTENT - part->first_offset);
 	function_3bf0bb(buffer, 0, count - 1);
@@ -1382,8 +1422,8 @@ HRESULT c_cache::function_3c0864(c_range *part, const byte **data, s_transfer *t
 HRESULT c_client::function_3c0936(c_cache *cache, c_cache_task *task, s_query *query)
 {
 	if (cache->busy != 0)
-		return 0x80004005;
-	task->function_3bedb1(3, 0, 0, query, 1);
+		return E_FAIL;
+	task->function_3bedb1(TASK_READ, 0, 0, query, 1);
 	HRESULT result = task->function_3c05d9();
 	if (SUCCEEDED(result))
 		cache->busy = 1;
@@ -1392,13 +1432,13 @@ HRESULT c_client::function_3c0936(c_cache *cache, c_cache_task *task, s_query *q
 
 HRESULT c_client::function_3c0971(c_cache *cache, c_cache_task *task, void *key, void *data)
 {
-	task->function_3bedb1(8, key, data, 0, 1);
+	task->function_3bedb1(TASK_WRITE_LATEST, key, data, 0, 1);
 	return task->function_3c077d();
 }
 
 HRESULT c_client::function_3c0990(c_cache *cache, c_cache_task *task, void *key)
 {
-	task->function_3bedb1(7, key, 0, 0, 1);
+	task->function_3bedb1(TASK_WRITE_KEY, key, 0, 0, 1);
 	return task->function_3c0813();
 }
 
@@ -1407,36 +1447,36 @@ HRESULT c_cache_task::function_3c09ad()
 	HRESULT result = cache->function_3bfa36();
 	if (FAILED(result))
 		goto failed;
-	if (GetLastError() == 0xb7)
+	if (GetLastError() == ERROR_ALREADY_EXISTS)
 	{
 		transfer = &cache->transfer;
 		result = cache->read_head(transfer);
 		if (SUCCEEDED(result))
 		{
-			state = 2;
+			state = STATE_READING;
 			goto done;
 		}
 	}
 	result = cache->function_3c0848();
 	if (FAILED(result))
 		goto failed;
-	function_3bedb1(4, 0, 0, 0, 1);
+	function_3bedb1(TASK_FORMAT, 0, 0, 0, 1);
 	result = function_3c06f6();
 done:
 	if (FAILED(result))
 	{
 failed:
-		state = 1;
+		state = STATE_DONE;
 		this->result = result;
 	}
-	if (state == 1)
+	if (state == STATE_DONE)
 		transfer = 0;
 	return result;
 }
 
 HRESULT c_cache_task::function_3c0a56()
 {
-	if (state == 1)
+	if (state == STATE_DONE)
 	{
 		cache->busy = 0;
 		return result;
@@ -1444,19 +1484,19 @@ HRESULT c_cache_task::function_3c0a56()
 	result = client->function_3b065b(transfer);
 	if (result != 0)
 	{
-		state = 1;
+		state = STATE_DONE;
 		if (SUCCEEDED(result))
 		{
 			long bad = 0;
 			if (FAILED(function_3bede1(cache->block_count * BLOCK)) || FAILED(cache->function_3bfbf0(&bad)) || bad != 0)
 			{
 				transfer = 0;
-				function_3bedb1(4, 0, 0, 0, 1);
+				function_3bedb1(TASK_FORMAT, 0, 0, 0, 1);
 				function_3c06f6();
 			}
 		}
 	}
-	if (state == 1)
+	if (state == STATE_DONE)
 	{
 		function_3bee0f();
 		if (FAILED(result) && cache != 0)
@@ -1471,7 +1511,7 @@ HRESULT c_cache_task::function_3c0a56()
 HRESULT c_cache_task::function_3c0af3()
 {
 	HRESULT error = 0;
-	if (state == 1)
+	if (state == STATE_DONE)
 	{
 		cache->busy = 0;
 		return result;
@@ -1480,7 +1520,7 @@ HRESULT c_cache_task::function_3c0af3()
 	if (result != 0 && SUCCEEDED(result))
 	{
 		transfer = 0;
-		if (state == 7)
+		if (state == STATE_STORING_DATA)
 		{
 			if (save == 1)
 			{
@@ -1489,18 +1529,18 @@ HRESULT c_cache_task::function_3c0af3()
 				if (SUCCEEDED(error))
 				{
 					result = 0;
-					state = 6;
+					state = STATE_STORING_KEY;
 				}
 			}
 			else
 			{
 				cache->function_3c012b(key);
 				cache->function_3c030e(key, data);
-				result = 0x1500f0;
-				state = 1;
+				result = ONLINE_DONE;
+				state = STATE_DONE;
 			}
 		}
-		else if (state == 6)
+		else if (state == STATE_STORING_KEY)
 		{
 			if (data_56bab0[cache->kind].latest != 0)
 			{
@@ -1509,21 +1549,21 @@ HRESULT c_cache_task::function_3c0af3()
 				if (SUCCEEDED(error))
 				{
 					result = 0;
-					state = 5;
+					state = STATE_STORING_LATEST;
 				}
 			}
-			else
-				state = 1;
+			else                      // twice only for the compiler: one condition for both gives other registers
+				state = STATE_DONE;
 		}
 		else
-			state = 1;
+			state = STATE_DONE;
 		if (FAILED(error))
 		{
 			result = error;
-			state = 1;
+			state = STATE_DONE;
 		}
 	}
-	if (state == 1)
+	if (state == STATE_DONE)
 		function_3bee0f();
 	return result;
 }
@@ -1534,12 +1574,12 @@ HRESULT c_cache_task::function_3c0be2(c_range *part)
 	if (part->first_offset == 0 && part->last_offset == CONTENT - 1)
 	{
 		result = cache->function_3c0864(part, (const byte **)&data, transfer);
-		state = 3;
+		state = STATE_WRITING;
 	}
 	else
 	{
 		result = cache->function_3c002a(part, transfer);
-		state = 2;
+		state = STATE_READING;
 	}
 	return result;
 }
@@ -1554,7 +1594,7 @@ HRESULT c_cache_task::function_3c0c28()
 	if (FAILED(result))
 	{
 		this->result = result;
-		state = 1;
+		state = STATE_DONE;
 		transfer = 0;
 	}
 	return result;
@@ -1563,28 +1603,28 @@ HRESULT c_cache_task::function_3c0c28()
 HRESULT c_cache_task::function_3c0c8b()
 {
 	c_range part;
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		cache->function_3bf1c1(&part);
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
 			if (FAILED(result))
-				state = 1;
+				state = STATE_DONE;
 			else
 			{
 				HRESULT error = function_3bede1((part.last_block - part.first_block + 1) * BLOCK);
 				if (SUCCEEDED(error))
 				{
 					transfer = 0;
-					if (state == 2)
+					if (state == STATE_READING)
 					{
 						transfer = &cache->transfer;
 						error = cache->function_3c0864(&part, (const byte **)&data, transfer);
 						if (SUCCEEDED(error))
 						{
 							result = 0;
-							state = 3;
+							state = STATE_WRITING;
 						}
 					}
 					else if (cache->next_part())
@@ -1596,30 +1636,30 @@ HRESULT c_cache_task::function_3c0c8b()
 							result = 0;
 					}
 					else
-						state = 1;
+						state = STATE_DONE;
 				}
 				if (FAILED(error))
 				{
 					result = error;
-					state = 1;
+					state = STATE_DONE;
 				}
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			transfer = 0;
 	}
 	return result;
 }
 
-// the linker folded this one with run_save
+// the linker folded this one with run_save_3bf751
 HRESULT c_cache_task::run_format_3bf751()
 {
-	if (state != 1)
+	if (state != STATE_DONE)
 	{
 		result = client->function_3b065b(transfer);
 		if (result != 0)
 		{
-			state = 1;
+			state = STATE_DONE;
 			if (SUCCEEDED(result))
 			{
 				HRESULT error = function_3bede1(cache->block_count * BLOCK);
@@ -1627,7 +1667,7 @@ HRESULT c_cache_task::run_format_3bf751()
 					result = error;
 			}
 		}
-		if (state == 1)
+		if (state == STATE_DONE)
 			function_3bee0f();
 	}
 	return result;
@@ -1638,22 +1678,22 @@ HRESULT c_client::function_3c0d98(c_cache_task *task)
 	HRESULT result = 0;
 	switch (task->kind)
 	{
-	case 0: result = task->function_3c0a56(); break;
-	case 1: result = task->function_3c0af3(); break;
-	case 2: result = task->run_save_3bf751(); break;
-	case 3: result = task->function_3c060e(); break;
-	case 4: result = task->run_format_3bf751(); break;
-	case 5: result = task->function_3bf82d(); break;
-	case 6: result = task->function_3c0c8b(); break;
-	case 7: result = task->function_3bf8d7(); break;
-	case 8: result = task->function_3bf887(); break;
+	case TASK_OPEN: result = task->function_3c0a56(); break;
+	case TASK_STORE: result = task->function_3c0af3(); break;
+	case TASK_SAVE: result = task->run_save_3bf751(); break;
+	case TASK_READ: result = task->function_3c060e(); break;
+	case TASK_FORMAT: result = task->run_format_3bf751(); break;
+	case TASK_SAVE_AND_CLOSE: result = task->function_3bf82d(); break;
+	case TASK_WRITE_DATA: result = task->function_3c0c8b(); break;
+	case TASK_WRITE_KEY: result = task->function_3bf8d7(); break;
+	case TASK_WRITE_LATEST: result = task->function_3bf887(); break;
 	}
 	return result;
 }
 
 HRESULT c_client::function_3c0e11(c_cache *cache, c_cache_task *task, void *data)
 {
-	task->function_3bedb1(6, 0, data, 0, 1);
+	task->function_3bedb1(TASK_WRITE_DATA, 0, data, 0, 1);
 	cache->function_3bf00a();
 	return task->function_3c0c28();
 }
@@ -1682,28 +1722,28 @@ HRESULT c_cache_task::function_3c0e75()
 	if (data_56bab0[cache->kind].data_size != 0)
 	{
 		error = client->function_3c0e11(cache, &cache->task, data);
-		state = 7;
+		state = STATE_STORING_DATA;
 	}
 	else if (save == 1)
 	{
 		error = client->function_3c0990(cache, &cache->task, key);
-		state = 6;
+		state = STATE_STORING_KEY;
 	}
 	else
 	{
 		cache->function_3c012b(key);
 		cache->function_3c030e(key, data);
-		result = 0x1500f0;
-		state = 1;
+		result = ONLINE_DONE;
+		state = STATE_DONE;
 		if (cache->event != 0)
 			function_2d61cb(cache->event);
 	}
 	if (FAILED(error))
 	{
 		result = error;
-		state = 1;
+		state = STATE_DONE;
 	}
-	if (state == 1)
+	if (state == STATE_DONE)
 		transfer = 0;
 	return error;
 }
@@ -1720,9 +1760,9 @@ HRESULT c_cache::function_3c0f67(dword kind, long (__stdcall *compare)(const voi
 	entry = 0;
 	function_3bf12b();
 	dword count = function_3bf115(contents);
-	blocks = (byte *)(pooled != 0 ? client->function_3c20e5(count * BLOCK, 0x13) : client->function_3c209b(count * BLOCK, 0x13));
+	blocks = (byte *)(pooled != 0 ? client->function_3c20e5(count * BLOCK, TAG_BLOCKS) : client->function_3c209b(count * BLOCK, TAG_BLOCKS));
 	if (blocks == 0)
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 	else
 	{
 		block_count = count;
@@ -1737,20 +1777,20 @@ HRESULT c_client::function_3c0ff8(dword kind, long (__stdcall *compare)(const vo
 	c_cache_task *task = 0;
 	*out = 0;
 	*out_task = 0;
-	c_cache *cache = (c_cache *)(pooled != 0 ? function_3c20f9(sizeof(c_cache), 0x8012) : function_3c20a0(sizeof(c_cache), 0x8012));
+	c_cache *cache = (c_cache *)(pooled != 0 ? function_3c20f9(sizeof(c_cache), TAG_CACHE) : function_3c20a0(sizeof(c_cache), TAG_CACHE));
 	caches[kind] = cache;
 	if (cache == 0)
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 	else
 	{
 		cache->pooled = pooled;
 		result = cache->function_3c0f67(kind, compare, event, this);
 		if (FAILED(result))
 			goto done;
-		task = (c_cache_task *)(pooled != 0 ? function_3c20e5(sizeof(c_cache_task), 0x8011) : function_3c209b(sizeof(c_cache_task), 0x8011));
+		task = (c_cache_task *)(pooled != 0 ? function_3c20e5(sizeof(c_cache_task), TAG_TASK) : function_3c209b(sizeof(c_cache_task), TAG_TASK));
 		if (task == 0)
 		{
-			result = 0x8007000e;
+			result = E_OUTOFMEMORY;
 			goto done;
 		}
 		task->function_3c0e3b(cache, event, this);
@@ -1766,7 +1806,7 @@ done:
 				if (pooled != 0)
 					function_3c210d(task);
 				else
-					function_3c20d2(task, 0x8011);
+					function_3c20d2(task, TAG_TASK);
 			}
 		}
 		else
@@ -1782,8 +1822,8 @@ done:
 HRESULT c_client::function_3c10f5(c_cache *cache, c_cache_task *task, void *key, void *data, long save)
 {
 	if (cache->busy != 0)
-		return 0x80004005;
-	task->function_3bedb1(1, key, data, 0, save);
+		return E_FAIL;
+	task->function_3bedb1(TASK_STORE, key, data, 0, save);
 	HRESULT result = task->function_3c0e75();
 	if (SUCCEEDED(result))
 		cache->busy = 1;

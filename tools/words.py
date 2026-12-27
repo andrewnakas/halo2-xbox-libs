@@ -44,7 +44,7 @@ def parse(path):
     return funcs, fields
 
 
-DEF = r'^(?=[A-Za-z_])(?!return|else|extern (?!"C")|typedef)[^;\n#=]*\b(?:\w+::)?%s\([^;]*?\)[^;{]*?\r?\n\{'
+DEF = r'^(?=[A-Za-z_])(?!return|else|extern (?!"C")|typedef)[^;\n#=]*\b(?:\w+::)?%s\([^;]*?\)[^;{]*?\{'
 
 
 def apply(path, lib):

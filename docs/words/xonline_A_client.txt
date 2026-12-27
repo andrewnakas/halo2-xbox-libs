@@ -1,0 +1,55 @@
+# fields of c_client as lane A's files name them: offset name | what it is | how sure
+0 references | calls of XOnlineStartup that are still open | sure
+4 title_id | from the certificate of the executable | sure
+8 title_version | from the certificate | sure
+c title_region | from the certificate | sure
+10 serial | twelve times '9'; a console without an identity makes its number with it | sure
+1c domain | four letters of the certificate (0x1d4) and a zero | sure
+24 machine | account of the console, 0x6c bytes: id (24), name (30), domain (48), realm (5c), key (74) | sure
+90 country | of the console; follows the users | likely
+94 settings | handle of the part of the disk with settings and accounts | sure
+98 heap | as named | sure
+9c want_new_tickets | the next logon does not use saved tickets; nothing in lane A sets it | likely
+a0 asn_module | description of the messages of the ticket servers, 0x20 bytes | sure
+c0 logon_event | made by the logon if the caller gives none | sure
+c4 current | the logon task at work: logon or change | sure
+c8 logon | the task of the logon | sure
+cc change | the task of a change of users | sure
+d0 online_users | users, kept_users during a change, or 0 | sure
+d4 services | 16 of 0x14 bytes: id, address, port, result, ticket | sure
+214 users | 4 of 0x70 bytes | sure
+3d4 kept_users | users who stay at their place during a change | sure
+594 user_count | different accounts of the logon | sure
+598 user_list | 4 pointers to them, sorted by account number | sure
+5a8 ticket_count | as named | sure
+5ac tickets | 16 pointers: tickets of the services | sure
+5ec servers | 3 of 0x44 bytes: name, state and addresses of the ticket servers | sure
+6b8 user_marks | a byte for each user; bit 1 = refused by the servers | likely
+6bc signing_key | 0x64 bytes from GetSigningKey.ashx (another file calls it title_key) | sure
+720 signing_key_known | as named | sure
+724 account_file | cache file 0: which user was logged on when | sure
+728 account_file_task | as named | sure
+72c account_file_state | FILE_... | sure
+730 ticket_file | cache file 1: tickets for users and console | sure
+734 ticket_file_task | as named | sure
+738 ticket_file_state | FILE_... | sure
+73c ticket_file_dirty | has to be saved | sure
+740 saved_ticket | 0x568 bytes: the copy that is being stored | sure
+ca8 services_file | cache file 2: tickets of the services | sure
+cac services_file_task | as named | sure
+cb0 services_file_state | FILE_... | sure
+cb4 services_file_dirty | has to be saved | sure
+cb8 saved_services_ticket | 0x6e0 bytes: the copy that is being stored | sure
+1398 content_task | as named | sure
+139c content_busy | the task is the search for new content | likely
+13b4 players | the four user states of the other files (13a8), seen from their flags on | sure
+14d8 friends_file_task | as named | sure
+14e0 blocked_file_task | as named | sure
+1580 events | as named | sure
+1850 title_1850 | a title number: used for signed files | likely
+1854 team_title | 0 = this title | sure
+1858 title_1858 | a title number: used in messages | likely
+185c title_count | of the titles that follow | sure
+1870 caches | 13 pointers to the open cache files | sure
+18a4 texts | as named | sure
+1b9c server_address | of the server whose name was looked up last (3c8a68); the end of a logon clears it | likely

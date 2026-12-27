@@ -1,17 +1,33 @@
 // Online library: the Kerberos messages of the logon as ASN.1 (BER): the module with its tables, and one function for each
 // structure that writes or reads it. Tag 0 as an argument means the tag of the type itself.
+// Kerberos (RFC 4120) names the structures; the first bytes of one, present, say which of its optional members are there.
 // @flags /O1 /Oi
 #include "xl.h"
 
 extern "C" void *memset(void *, int, unsigned int);
+
+// tags as this coder keeps them: the class in the top bits, the number in the low ones
+#define APPLICATION(number) (0x40000000 | (number))
+#define CONTEXT(number) (0x80000000 | (number))
+#define TAG_BOOLEAN              1
+#define TAG_INTEGER              2
+#define TAG_BIT_STRING           3
+#define TAG_OCTET_STRING         4
+#define TAG_SEQUENCE             0x10
+#define TAG_GENERALIZED_TIME     0x18
+#define TAG_GENERAL_STRING       0x1b
+
+#define ASN1_RULES_DER 0x400                  // one way only to write each value
+#define ASN1_FLAGS_NO_ASSERT 0x1000
+#define KERBEROS_TYPE_COUNT 0x33
 
 struct s_asn_module;
 struct s_encoder;
 struct s_decoder;
 
 struct s_bytes { dword length; byte *data; };
-struct s_bits { dword length; byte *data; };
-struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes
+struct s_bits { dword length; byte *data; };                     // length in bits
+struct s_time { word year; byte month, day, hour, minute, second; word milliseconds; byte utc; short offset; };   // 14 bytes; offset in minutes
 
 struct s_int_list { s_int_list *next; long value; };
 struct s_string_list { s_string_list *next; char *value; };
@@ -19,17 +35,17 @@ struct s_typed_bytes { long type; s_bytes data; };               // an address, 
 struct s_typed_bytes_list { s_typed_bytes_list *next; s_typed_bytes value; };
 struct s_typed_time { long type; s_time time; };
 struct s_typed_time_list { s_typed_time_list *next; s_typed_time value; };
-struct s_principal { long type; s_string_list *names; };
+struct s_principal { long type; s_string_list *names; };         // the name of a user or a service
 
-struct s_encrypted                // 0x14 bytes
+struct s_encrypted                // EncryptedData, 0x14 bytes
 {
 	byte present[1];              // 0x80: version
-	long type;                    // 0x4
-	long version;                 // 0x8
+	long type;                    // 0x4: of the encryption
+	long version;                 // 0x8: of the key
 	s_bytes data;                 // 0xc
 };
 
-struct s_ticket                   // 0x2c bytes
+struct s_ticket                   // Ticket, 0x2c bytes
 {
 	byte present[1];              // 0x80: extensions
 	long version;                 // 0x4
@@ -39,7 +55,7 @@ struct s_ticket                   // 0x2c bytes
 	s_typed_bytes_list *extensions;   // 0x28
 };
 
-struct s_reply                    // the answer with a ticket, 0x5c bytes
+struct s_reply                    // AS-REP and TGS-REP, the answer with a ticket, 0x5c bytes
 {
 	byte present[1];              // 0x80: preauthentication
 	long version;                 // 0x4
@@ -51,7 +67,7 @@ struct s_reply                    // the answer with a ticket, 0x5c bytes
 	s_encrypted data;             // 0x48
 };
 
-struct s_reply_part               // its encrypted part, 0x7c bytes
+struct s_reply_part               // EncKDCRepPart, its encrypted part, 0x7c bytes
 {
 	byte present[1];              // 0x80: key expiration, 0x40: start, 0x20: renewal, 0x10: addresses, 8: preauthentication
 	s_typed_bytes key;            // 0x4
@@ -69,7 +85,7 @@ struct s_reply_part               // its encrypted part, 0x7c bytes
 	s_typed_bytes_list *preauthentication;   // 0x78
 };
 
-struct s_error                    // 0x60 bytes
+struct s_error                    // KRB-ERROR, 0x60 bytes
 {
 	byte present[1];              // from 0x80: client time, its microseconds, client realm, client name, text, data
 	long version;                 // 0x4
@@ -87,14 +103,14 @@ struct s_error                    // 0x60 bytes
 	s_bytes data;                 // 0x58
 };
 
-struct s_private                  // 0x1c bytes: a protected message
+struct s_application_reply        // AP-REP, the answer of a service to a ticket, 0x1c bytes
 {
 	long version;                 // 0x0
 	long type;                    // 0x4
 	s_encrypted data;             // 0x8
 };
 
-struct s_answer_part              // 0x28 bytes: the encrypted part of the application's answer
+struct s_application_reply_part   // EncAPRepPart, its encrypted part, 0x28 bytes
 {
 	byte present[1];              // 0x80: key, 0x40: sequence number
 	s_time client_time;           // 0x2
@@ -103,16 +119,16 @@ struct s_answer_part              // 0x28 bytes: the encrypted part of the appli
 	dword sequence;               // 0x20
 };
 
-struct s_features                 // what the client can do
+struct s_item_131                 // data of an item of type 131 for the preauthentication; what the two values ask for is not known
 {
 	byte present[1];              // 0x80: list
 	byte unknown_1;
-	byte include;                 // 0x2
+	byte flag;                    // 0x2
 	s_int_list *list;             // 0x4
 };
 
-void __stdcall function_3ca078(s_asn_module *, dword, dword, dword, dword count, const void *write, const void *read, const void *release, const void *sizes, dword name);
-extern const byte data_56b770[], data_56b840[], data_56b910[], data_56b9e0[];
+void __stdcall function_3ca078(s_asn_module *, dword version, dword rules, dword flags, dword count, const void *write, const void *read, const void *release, const void *sizes, dword name);
+extern const byte data_56b770[], data_56b840[], data_56b910[], data_56b9e0[];   // one entry for each type: writer, reader, release (none), size
 
 // writing: a structure is opened with its tag and closed with the mark of the start
 long __stdcall open_3cbb3d(s_encoder *to, dword tag, dword *mark);
@@ -136,18 +152,18 @@ long __stdcall read_time_3cbd6c(s_decoder *from, dword tag, s_time *value);
 
 void __stdcall function_3bbd36(s_asn_module *module)
 {
-	function_3ca078(module, 0x10000, 0x400, 0x1000, 0x33, data_56b770, data_56b840, data_56b910, data_56b9e0, 0x3562726b);
+	function_3ca078(module, 0x10000, ASN1_RULES_DER, ASN1_FLAGS_NO_ASSERT, KERBEROS_TYPE_COUNT, data_56b770, data_56b840, data_56b910, data_56b9e0, 0x3562726b);   // "krb5"
 }
 
 static long __stdcall write_types_3bbd6c(s_encoder *to, dword tag, s_int_list **value)
 {
 	dword mark, list;
-	if (!open_3cbb3d(to, tag ? tag : 0x80000001, &mark))
+	if (!open_3cbb3d(to, tag ? tag : CONTEXT(1), &mark))
 		return 0;
-	if (!open_3cbb3d(to, 0x10, &list))
+	if (!open_3cbb3d(to, TAG_SEQUENCE, &list))
 		return 0;
 	for (s_int_list *entry = *value; entry != 0; entry = entry->next)
-		if (!write_int_3cbf70(to, 2, entry->value))
+		if (!write_int_3cbf70(to, TAG_INTEGER, entry->value))
 			return 0;
 	if (!close_3cbb94(to, list))
 		return 0;
@@ -159,12 +175,12 @@ static long __stdcall write_types_3bbd6c(s_encoder *to, dword tag, s_int_list **
 static long __stdcall write_types_3bbddf(s_encoder *to, dword tag, s_int_list **value)
 {
 	dword mark, list;
-	if (!open_3cbb3d(to, tag ? tag : 0x80000008, &mark))
+	if (!open_3cbb3d(to, tag ? tag : CONTEXT(8), &mark))
 		return 0;
-	if (!open_3cbb3d(to, 0x10, &list))
+	if (!open_3cbb3d(to, TAG_SEQUENCE, &list))
 		return 0;
 	for (s_int_list *entry = *value; entry != 0; entry = entry->next)
-		if (!write_int_3cbf70(to, 2, entry->value))
+		if (!write_int_3cbf70(to, TAG_INTEGER, entry->value))
 			return 0;
 	if (!close_3cbb94(to, list))
 		return 0;
@@ -187,9 +203,9 @@ static long __stdcall read_names_3bbe52(s_decoder *from, dword tag, s_string_lis
 	s_decoder *outer, *body;
 	byte *outer_end, *body_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x80000001, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : CONTEXT(1), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	s_string_list **entry = value;
 	while (more_3caeae(body, body_end))
@@ -199,7 +215,7 @@ static long __stdcall read_names_3bbe52(s_decoder *from, dword tag, s_string_lis
 		*entry = (s_string_list *)allocate_3cbc2d(body, sizeof(s_string_list));
 		if (*entry == 0)
 			return 0;
-		if (!read_string_3cb698(body, 0x1b, &(*entry)->value))
+		if (!read_string_3cb698(body, TAG_GENERAL_STRING, &(*entry)->value))
 			return 0;
 		entry = &(*entry)->next;
 	}
@@ -215,10 +231,10 @@ static long __stdcall read_typed_time_3bbf0d(s_decoder *from, dword tag, s_typed
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->type));
-	READ_FIELD(0x80000001, read_time_3cbd6c(item, 0x18, &value->time));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
+	READ_FIELD(CONTEXT(1), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->time));
 	if (!close_3cae33(from, body, body_end))
 		return 0;
 	return 1;
@@ -228,10 +244,10 @@ static long __stdcall read_typed_bytes_3bbfc9(s_decoder *from, dword tag, s_type
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->type));
-	READ_FIELD(0x80000001, read_bytes_3cbb27(item, 4, &value->data));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
+	READ_FIELD(CONTEXT(1), read_bytes_3cbb27(item, TAG_OCTET_STRING, &value->data));
 	if (!close_3cae33(from, body, body_end))
 		return 0;
 	return 1;
@@ -242,7 +258,7 @@ static long __stdcall read_typed_bytes_list_3bc085(s_decoder *from, dword tag, s
 	s_decoder *body;
 	byte *body_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	s_typed_bytes_list **entry = value;
 	while (more_3caeae(body, body_end))
@@ -267,7 +283,7 @@ static long __stdcall read_typed_time_list_3bc10e(s_decoder *from, dword tag, s_
 	s_decoder *body;
 	byte *body_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	s_typed_time_list **entry = value;
 	while (more_3caeae(body, body_end))
@@ -291,9 +307,9 @@ static long __stdcall read_principal_3bc197(s_decoder *from, dword tag, s_princi
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->type));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
 	if (!read_names_3bbe52(body, 0, &value->names))
 		return 0;
 	if (!close_3cae33(from, body, body_end))
@@ -305,10 +321,10 @@ static long __stdcall read_preauthentication_3bc225(s_decoder *from, dword tag, 
 {
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
-	READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->type));
-	READ_FIELD(0x80000002, read_bytes_3cbb27(item, 4, &value->data));
+	READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
+	READ_FIELD(CONTEXT(2), read_bytes_3cbb27(item, TAG_OCTET_STRING, &value->data));
 	if (!close_3cae33(from, body, body_end))
 		return 0;
 	return 1;
@@ -319,53 +335,53 @@ long __stdcall read_error_3bc2e1(s_decoder *from, dword tag, s_error *value)
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x4000001e, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : APPLICATION(30), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->version));
-	READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->type));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->version));
+	READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000002)
+	if (next == CONTEXT(2))
 	{
 		value->present[0] |= 0x80;
-		READ_FIELD(0x80000002, read_time_3cbd6c(item, 0x18, &value->client_time));
+		READ_FIELD(CONTEXT(2), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->client_time));
 	}
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000003)
+	if (next == CONTEXT(3))
 	{
 		value->present[0] |= 0x40;
-		READ_FIELD(0x80000003, read_int_3cb5c4(item, 2, &value->client_microseconds));
+		READ_FIELD(CONTEXT(3), read_int_3cb5c4(item, TAG_INTEGER, &value->client_microseconds));
 	}
-	READ_FIELD(0x80000004, read_time_3cbd6c(item, 0x18, &value->server_time));
-	READ_FIELD(0x80000005, read_int_3cb5c4(item, 2, &value->server_microseconds));
-	READ_FIELD(0x80000006, read_int_3cb5c4(item, 2, &value->error));
+	READ_FIELD(CONTEXT(4), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->server_time));
+	READ_FIELD(CONTEXT(5), read_int_3cb5c4(item, TAG_INTEGER, &value->server_microseconds));
+	READ_FIELD(CONTEXT(6), read_int_3cb5c4(item, TAG_INTEGER, &value->error));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000007)
+	if (next == CONTEXT(7))
 	{
 		value->present[0] |= 0x20;
-		READ_FIELD(0x80000007, read_string_3cb698(item, 0x1b, &value->client_realm));
+		READ_FIELD(CONTEXT(7), read_string_3cb698(item, TAG_GENERAL_STRING, &value->client_realm));
 	}
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000008)
+	if (next == CONTEXT(8))
 	{
 		value->present[0] |= 0x10;
-		READ_FIELD(0x80000008, read_principal_3bc197(item, 0, &value->client));
+		READ_FIELD(CONTEXT(8), read_principal_3bc197(item, 0, &value->client));
 	}
-	READ_FIELD(0x80000009, read_string_3cb698(item, 0x1b, &value->realm));
-	READ_FIELD(0x8000000a, read_principal_3bc197(item, 0, &value->server));
+	READ_FIELD(CONTEXT(9), read_string_3cb698(item, TAG_GENERAL_STRING, &value->realm));
+	READ_FIELD(CONTEXT(10), read_principal_3bc197(item, 0, &value->server));
 	next_tag_3caca7(body, &next);
-	if (next == 0x8000000b)
+	if (next == CONTEXT(11))
 	{
 		value->present[0] |= 8;
-		READ_FIELD(0x8000000b, read_text_3cb495(item, 0x1b, &value->text));
+		READ_FIELD(CONTEXT(11), read_text_3cb495(item, TAG_GENERAL_STRING, &value->text));
 	}
 	next_tag_3caca7(body, &next);
-	if (next == 0x8000000c)
+	if (next == CONTEXT(12))
 	{
 		value->present[0] |= 4;
-		READ_FIELD(0x8000000c, read_bytes_3cbb27(item, 4, &value->data));
+		READ_FIELD(CONTEXT(12), read_bytes_3cbb27(item, TAG_OCTET_STRING, &value->data));
 	}
 	if (!close_3cae33(outer, body, body_end))
 		return 0;
@@ -379,30 +395,30 @@ long __stdcall read_encrypted_3bc77a(s_decoder *from, dword tag, s_encrypted *va
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->type));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000001)
+	if (next == CONTEXT(1))
 	{
 		value->present[0] |= 0x80;
-		READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->version));
+		READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->version));
 	}
-	READ_FIELD(0x80000002, read_bytes_3cbb27(item, 4, &value->data));
+	READ_FIELD(CONTEXT(2), read_bytes_3cbb27(item, TAG_OCTET_STRING, &value->data));
 	if (!close_3cae33(from, body, body_end))
 		return 0;
 	return 1;
 }
 
-long __stdcall write_features_3bc8a6(s_encoder *to, dword tag, s_features *value)
+long __stdcall write_item_131_3bc8a6(s_encoder *to, dword tag, s_item_131 *value)
 {
 	dword mark, item;
-	if (!open_3cbb3d(to, tag ? tag : 0x10, &mark))
+	if (!open_3cbb3d(to, tag ? tag : TAG_SEQUENCE, &mark))
 		return 0;
-	if (!open_3cbb3d(to, 0x80000000, &item))
+	if (!open_3cbb3d(to, CONTEXT(0), &item))
 		return 0;
-	if (!write_bool_3cb903(to, 1, value->include))
+	if (!write_bool_3cb903(to, TAG_BOOLEAN, value->flag))
 		return 0;
 	if (!close_3cbb94(to, item))
 		return 0;
@@ -421,9 +437,9 @@ static long __stdcall read_preauthentication_list_3bc92d(s_decoder *from, dword 
 	s_decoder *outer, *body;
 	byte *outer_end, *body_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x8000000c, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : CONTEXT(12), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	s_typed_bytes_list **entry = value;
 	while (more_3caeae(body, body_end))
@@ -450,9 +466,9 @@ static long __stdcall read_preauthentication_list_3bc9e7(s_decoder *from, dword 
 	s_decoder *outer, *body;
 	byte *outer_end, *body_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x80000002, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : CONTEXT(2), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	s_typed_bytes_list **entry = value;
 	while (more_3caeae(body, body_end))
@@ -479,20 +495,20 @@ long __stdcall read_ticket_3bcaa1(s_decoder *from, dword tag, s_ticket *value)
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x40000001, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : APPLICATION(1), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->version));
-	READ_FIELD(0x80000001, read_string_3cb698(item, 0x1b, &value->realm));
-	READ_FIELD(0x80000002, read_principal_3bc197(item, 0, &value->server));
-	READ_FIELD(0x80000003, read_encrypted_3bc77a(item, 0, &value->data));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->version));
+	READ_FIELD(CONTEXT(1), read_string_3cb698(item, TAG_GENERAL_STRING, &value->realm));
+	READ_FIELD(CONTEXT(2), read_principal_3bc197(item, 0, &value->server));
+	READ_FIELD(CONTEXT(3), read_encrypted_3bc77a(item, 0, &value->data));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000004)
+	if (next == CONTEXT(4))
 	{
 		value->present[0] |= 0x80;
-		READ_FIELD(0x80000004, read_typed_bytes_list_3bc085(item, 0, &value->extensions));
+		READ_FIELD(CONTEXT(4), read_typed_bytes_list_3bc085(item, 0, &value->extensions));
 	}
 	if (!close_3cae33(outer, body, body_end))
 		return 0;
@@ -506,22 +522,22 @@ static long __stdcall read_reply_3bcc8f(s_decoder *from, dword tag, s_reply *val
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->version));
-	READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->type));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->version));
+	READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000002)
+	if (next == CONTEXT(2))
 	{
 		value->present[0] |= 0x80;
 		if (!read_preauthentication_list_3bc9e7(body, 0, &value->preauthentication))
 			return 0;
 	}
-	READ_FIELD(0x80000003, read_string_3cb698(item, 0x1b, &value->realm));
-	READ_FIELD(0x80000004, read_principal_3bc197(item, 0, &value->client));
-	READ_FIELD(0x80000005, read_ticket_3bcaa1(item, 0, &value->ticket));
-	READ_FIELD(0x80000006, read_encrypted_3bc77a(item, 0, &value->data));
+	READ_FIELD(CONTEXT(3), read_string_3cb698(item, TAG_GENERAL_STRING, &value->realm));
+	READ_FIELD(CONTEXT(4), read_principal_3bc197(item, 0, &value->client));
+	READ_FIELD(CONTEXT(5), read_ticket_3bcaa1(item, 0, &value->ticket));
+	READ_FIELD(CONTEXT(6), read_encrypted_3bc77a(item, 0, &value->data));
 	if (!close_3cae33(from, body, body_end))
 		return 0;
 	return 1;
@@ -532,43 +548,43 @@ static long __stdcall read_reply_part_3bceaa(s_decoder *from, dword tag, s_reply
 	s_decoder *body, *item;
 	byte *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x10, &body, &body_end))
+	if (!open_3cac38(from, tag ? tag : TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_typed_bytes_3bbfc9(item, 0, &value->key));
-	READ_FIELD(0x80000001, read_typed_time_list_3bc10e(item, 0, &value->last_request));
-	READ_FIELD(0x80000002, read_int_3cb5c4(item, 2, &value->nonce));
+	READ_FIELD(CONTEXT(0), read_typed_bytes_3bbfc9(item, 0, &value->key));
+	READ_FIELD(CONTEXT(1), read_typed_time_list_3bc10e(item, 0, &value->last_request));
+	READ_FIELD(CONTEXT(2), read_int_3cb5c4(item, TAG_INTEGER, &value->nonce));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000003)
+	if (next == CONTEXT(3))
 	{
 		value->present[0] |= 0x80;
-		READ_FIELD(0x80000003, read_time_3cbd6c(item, 0x18, &value->key_expiration));
+		READ_FIELD(CONTEXT(3), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->key_expiration));
 	}
-	READ_FIELD(0x80000004, read_bits_3cb47f(item, 3, &value->flags));
-	READ_FIELD(0x80000005, read_time_3cbd6c(item, 0x18, &value->authenticated));
+	READ_FIELD(CONTEXT(4), read_bits_3cb47f(item, TAG_BIT_STRING, &value->flags));
+	READ_FIELD(CONTEXT(5), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->authenticated));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000006)
+	if (next == CONTEXT(6))
 	{
 		value->present[0] |= 0x40;
-		READ_FIELD(0x80000006, read_time_3cbd6c(item, 0x18, &value->start));
+		READ_FIELD(CONTEXT(6), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->start));
 	}
-	READ_FIELD(0x80000007, read_time_3cbd6c(item, 0x18, &value->end));
+	READ_FIELD(CONTEXT(7), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->end));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000008)
+	if (next == CONTEXT(8))
 	{
 		value->present[0] |= 0x20;
-		READ_FIELD(0x80000008, read_time_3cbd6c(item, 0x18, &value->renewal));
+		READ_FIELD(CONTEXT(8), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->renewal));
 	}
-	READ_FIELD(0x80000009, read_string_3cb698(item, 0x1b, &value->realm));
-	READ_FIELD(0x8000000a, read_principal_3bc197(item, 0, &value->server));
+	READ_FIELD(CONTEXT(9), read_string_3cb698(item, TAG_GENERAL_STRING, &value->realm));
+	READ_FIELD(CONTEXT(10), read_principal_3bc197(item, 0, &value->server));
 	next_tag_3caca7(body, &next);
-	if (next == 0x8000000b)
+	if (next == CONTEXT(11))
 	{
 		value->present[0] |= 0x10;
-		READ_FIELD(0x8000000b, read_typed_bytes_list_3bc085(item, 0, &value->addresses));
+		READ_FIELD(CONTEXT(11), read_typed_bytes_list_3bc085(item, 0, &value->addresses));
 	}
 	next_tag_3caca7(body, &next);
-	if (next == 0x8000000c)
+	if (next == CONTEXT(12))
 	{
 		value->present[0] |= 8;
 		if (!read_preauthentication_list_3bc92d(body, 0, &value->preauthentication))
@@ -579,17 +595,17 @@ static long __stdcall read_reply_part_3bceaa(s_decoder *from, dword tag, s_reply
 	return 1;
 }
 
-long __stdcall read_private_3bd2c8(s_decoder *from, dword tag, s_private *value)
+long __stdcall read_application_reply_3bd2c8(s_decoder *from, dword tag, s_application_reply *value)
 {
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
-	if (!open_3cac38(from, tag ? tag : 0x4000000f, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : APPLICATION(15), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
-	READ_FIELD(0x80000000, read_int_3cb5c4(item, 2, &value->version));
-	READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->type));
-	READ_FIELD(0x80000002, read_encrypted_3bc77a(item, 0, &value->data));
+	READ_FIELD(CONTEXT(0), read_int_3cb5c4(item, TAG_INTEGER, &value->version));
+	READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->type));
+	READ_FIELD(CONTEXT(2), read_encrypted_3bc77a(item, 0, &value->data));
 	if (!close_3cae33(outer, body, body_end))
 		return 0;
 	if (!close_3cae33(from, outer, outer_end))
@@ -597,29 +613,29 @@ long __stdcall read_private_3bd2c8(s_decoder *from, dword tag, s_private *value)
 	return 1;
 }
 
-long __stdcall read_answer_part_3bd402(s_decoder *from, dword tag, s_answer_part *value)
+long __stdcall read_application_reply_part_3bd402(s_decoder *from, dword tag, s_application_reply_part *value)
 {
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!open_3cac38(from, tag ? tag : 0x4000001b, &outer, &outer_end))
+	if (!open_3cac38(from, tag ? tag : APPLICATION(27), &outer, &outer_end))
 		return 0;
-	if (!open_3cac38(outer, 0x10, &body, &body_end))
+	if (!open_3cac38(outer, TAG_SEQUENCE, &body, &body_end))
 		return 0;
 	memset(value->present, 0, sizeof(value->present));
-	READ_FIELD(0x80000000, read_time_3cbd6c(item, 0x18, &value->client_time));
-	READ_FIELD(0x80000001, read_int_3cb5c4(item, 2, &value->client_microseconds));
+	READ_FIELD(CONTEXT(0), read_time_3cbd6c(item, TAG_GENERALIZED_TIME, &value->client_time));
+	READ_FIELD(CONTEXT(1), read_int_3cb5c4(item, TAG_INTEGER, &value->client_microseconds));
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000002)
+	if (next == CONTEXT(2))
 	{
 		value->present[0] |= 0x80;
-		READ_FIELD(0x80000002, read_typed_bytes_3bbfc9(item, 0, &value->key));
+		READ_FIELD(CONTEXT(2), read_typed_bytes_3bbfc9(item, 0, &value->key));
 	}
 	next_tag_3caca7(body, &next);
-	if (next == 0x80000003)
+	if (next == CONTEXT(3))
 	{
 		value->present[0] |= 0x40;
-		READ_FIELD(0x80000003, read_unsigned_3cad32(item, 2, &value->sequence));
+		READ_FIELD(CONTEXT(3), read_unsigned_3cad32(item, TAG_INTEGER, &value->sequence));
 	}
 	if (!close_3cae33(outer, body, body_end))
 		return 0;
@@ -628,9 +644,8 @@ long __stdcall read_answer_part_3bd402(s_decoder *from, dword tag, s_answer_part
 	return 1;
 }
 
-#define READ_WHOLE(name, own_tag, type, function) \
-long __stdcall name(s_decoder *from, dword tag, type *value) \
-{ \
+// the body of a reader that puts a tag of its own around another type
+#define READ_WHOLE(own_tag, function) \
 	s_decoder *body; \
 	byte *body_end; \
 	if (!open_3cac38(from, tag ? tag : own_tag, &body, &body_end)) \
@@ -639,13 +654,27 @@ long __stdcall name(s_decoder *from, dword tag, type *value) \
 		return 0; \
 	if (!close_3cae33(from, body, body_end)) \
 		return 0; \
-	return 1; \
+	return 1;
+
+long __stdcall read_as_reply_3bd5bc(s_decoder *from, dword tag, s_reply *value)
+{
+	READ_WHOLE(APPLICATION(11), read_reply_3bcc8f)
 }
 
-READ_WHOLE(read_logon_reply_3bd5bc, 0x4000000b, s_reply, read_reply_3bcc8f)
-READ_WHOLE(read_ticket_reply_3bd60e, 0x4000000d, s_reply, read_reply_3bcc8f)
-READ_WHOLE(read_logon_reply_part_3bd660, 0x40000019, s_reply_part, read_reply_part_3bceaa)
-READ_WHOLE(read_ticket_reply_part_3bd6b2, 0x4000001a, s_reply_part, read_reply_part_3bceaa)
+long __stdcall read_tgs_reply_3bd60e(s_decoder *from, dword tag, s_reply *value)
+{
+	READ_WHOLE(APPLICATION(13), read_reply_3bcc8f)
+}
+
+long __stdcall read_as_reply_part_3bd660(s_decoder *from, dword tag, s_reply_part *value)
+{
+	READ_WHOLE(APPLICATION(25), read_reply_part_3bceaa)
+}
+
+long __stdcall read_tgs_reply_part_3bd6b2(s_decoder *from, dword tag, s_reply_part *value)
+{
+	READ_WHOLE(APPLICATION(26), read_reply_part_3bceaa)
+}
 
 // stands in for the writer of a request (3be72e), so that the compiler keeps 3bbddf
 long __stdcall write_request_types(s_encoder *to, s_int_list **types)

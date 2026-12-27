@@ -24,20 +24,25 @@ struct c_client;
 
 #pragma pack(push, 4)
 struct s_socket_address { word family; word port; dword address; byte unknown_08[8]; };
-struct s_network_address { byte unknown_00[10]; byte id[6]; byte unknown_10[0x14]; };
-struct s_network_status { dword unknown_00; byte address[4]; byte unknown_08[0x34]; };
+struct s_network_address { byte unknown_00[10]; byte ethernet[6]; byte unknown_10[0x14]; };   // of this console
+struct s_network_status { dword unknown_00; byte address[4]; /* of this console */ byte unknown_08[0x34]; };
 struct s_sha { dword state[0x74 / 4]; };
 struct s_buffer { dword length; const char *data; };
 struct s_overlapped { dword unknown_00[4]; void *event; };
 struct s_timer { dword unknown_00[5]; };
 
+#define HEADER_COUNT 22
 struct s_headers                  // the fields of an answer, in the order of the table of their names
 {
-	char *values[22];
-	char *rest;                   // 0x58
+	char *values[HEADER_COUNT];
+	char *rest;                   // 0x58: the text behind the last line that was read
 };
-#define FIELD_LOCATION 3
-#define FIELD_SERVICE 5
+#define HEADER_CACHE_CONTROL 0
+#define HEADER_EXT 2
+#define HEADER_LOCATION 3
+#define HEADER_SERVER 4
+#define HEADER_SEARCH_TARGET 5       // ST
+#define HEADER_SERVICE_NAME 6        // USN
 
 struct s_element                  // 0x34 bytes: an element of the document
 {
@@ -51,18 +56,18 @@ struct s_element                  // 0x34 bytes: an element of the document
 struct s_search                   // what is looked for: a path of names, and room for the elements below it
 {
 	const char *const *path;
-	dword depth;                  // 0x4
+	dword depth;                  // 0x4: of the path
 	s_element *elements;          // 0x8
-	dword size;                   // 0xc
+	dword size;                   // 0xc: room in elements
 	dword count;                  // 0x10
 	long found;                   // 0x14
 };
 
-struct s_answer                   // 0x20c bytes
+struct s_answer                   // 0x20c bytes: what the text says
 {
-	dword status;
-	long description;             // 0x4
-	char url[0x200];              // 0x8
+	dword status;                 // of HTTP
+	long is_description;          // 0x4: the description of the gateway is read, not the reply to our request
+	char url[0x200];              // 0x8: where the service takes requests
 	HRESULT result;               // 0x208
 };
 
@@ -73,26 +78,26 @@ struct s_gateway                  // 0x38f4 bytes: the task that opens a port of
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
 	dword state;                  // 0x10
-	long tries;                   // 0x14
+	long tries;                   // 0x14: searches without an answer; later ports that were taken
 	dword started;                // 0x18
 	dword deadline;               // 0x1c
 	s_timer timer;                // 0x20
 	long socket;                  // 0x34
-	dword address;                // 0x38
-	word port;                    // 0x3c
-	word outer_port;              // 0x3e
-	word location_port;           // 0x40
-	word control_port;            // 0x42
+	dword address;                // 0x38: of the gateway
+	word port;                    // 0x3c: of this console
+	word outer_port;              // 0x3e: the port that the gateway is asked for
+	word description_port;        // 0x40: where the description is
+	word control_port;            // 0x42: where the requests go
 	s_overlapped overlapped;      // 0x44
 	s_buffer data;                // 0x58
 	byte receive[0x38];           // 0x60
 	byte request[0x150];          // 0x98
-	long dialup;                  // 0x1e8
-	char location[0x80];          // 0x1ec
-	char control[0x80];           // 0x26c
-	dword body_size;              // 0x2ec
+	long is_ppp;                  // 0x1e8: the service is WANPPPConnection, else WANIPConnection
+	char description_path[0x80];  // 0x1ec
+	char control_path[0x80];      // 0x26c
+	dword body_size;              // 0x2ec: of the request that is sent
 	char body[0x600];             // 0x2f0
-	long received;                // 0x8f0
+	long received;                // 0x8f0: bytes in the buffer
 	char buffer[0x3000];          // 0x8f4
 };
 
@@ -104,8 +109,8 @@ struct c_client
 	s_logon *current;             // 0xc4
 
 	HRESULT function_3c5081(s_gateway *task, word *port);
-	void function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *going);
-	void function_3c51a6(char *text, char **names, char **values, dword size, dword *count);
+	void function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *complete);
+	void function_3c51a6(char *text, char **names, char **values, dword most, dword *count);
 	char *function_3c52c1(char *name, s_element *elements, s_element *element, dword count);
 	long function_3c542e(char *name, const char *wanted, s_element *elements, s_element *element, dword count);
 	HRESULT function_3c5479(char *url, const dword *address, word port, s_socket_address *out, char **path);
@@ -113,7 +118,7 @@ struct c_client
 	HRESULT function_3c568b(s_gateway *task);
 	void function_3c583a(s_gateway *task, word port);
 	void function_3c58af(s_gateway *task);
-	void function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *going);
+	void function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *complete);
 	void function_3c59c7(char *text, s_search *search, s_answer *answer);
 	void function_3c5c99(s_gateway *task);
 	HRESULT function_3c5d34(s_gateway *task);
@@ -141,9 +146,21 @@ extern const char *const data_466d08[8];
 extern const char *const data_466d28[3];
 extern const char *const data_466d34[5];
 
-#define BAD_ANSWER 0x80151918
+#define ONLINE_DONE 0x1500f0             // the task is finished
+#define GATEWAY_BAD_ANSWER 0x80151918
+#define GATEWAY_NO_NETWORK 0x80151919    // sending or receiving failed
+#define GATEWAY_PORT_TAKEN 0x8015191a    // another device has the port
+#define HTTP_OK 200
+#define UPNP_CONFLICT_IN_MAPPING_ENTRY 718
+#define AF_INET 2
+#define SOCKET_ERROR -1
+#define INVALID_SOCKET -1
+#define NET_PORT_80 0x5000               // ports in the byte order of the network
+#define NET_PORT_1900 0x6c07
+#define PORT_ONLINE 3074
+#define NEVER 0xffffffff                 // for a timer: stops it
 #define IP_SERVICE "urn:schemas-upnp-org:service:WANIPConnection:1"
-#define DIALUP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
+#define PPP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
 
 void __stdcall function_3c4f59(char **text)
 {
@@ -190,7 +207,7 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 		{
 			*colon = 0;
 			function_3c4f59(&line);
-			for (long i = 0; i < 22; i++)
+			for (long i = 0; i < HEADER_COUNT; i++)
 			{
 				if (_stricmp(data_466cb0[i], line) == 0)
 				{
@@ -210,11 +227,11 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 
 HRESULT c_client::function_3c5081(s_gateway *task, word *port)
 {
-	*port = task->result == 0x1500f0 ? task->outer_port : 0;
+	*port = task->result == ONLINE_DONE ? task->outer_port : 0;
 	return task->result;
 }
 
-void c_client::function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *going)
+void c_client::function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
 	char *type = 0;
 	char *id = 0;
@@ -242,17 +259,17 @@ void c_client::function_3c50a3(s_search *search, s_answer *answer, s_element *el
 	{
 		if (_stricmp(type, IP_SERVICE) != 0)
 		{
-			if (_stricmp(type, DIALUP_SERVICE) != 0)
+			if (_stricmp(type, PPP_SERVICE) != 0)
 				return;
-			current->gateway->dialup = 1;
+			current->gateway->is_ppp = 1;
 		}
 		search->found = 1;
-		*going = 0;
+		*complete = 0;
 		strncpy(answer->url, url, sizeof(answer->url) - 1);
 	}
 }
 
-void c_client::function_3c51a6(char *text, char **names, char **values, dword size, dword *count)
+void c_client::function_3c51a6(char *text, char **names, char **values, dword most, dword *count)
 {
 	long in_value = 0;
 	long in_quotes = 0;
@@ -317,7 +334,7 @@ void c_client::function_3c51a6(char *text, char **names, char **values, dword si
 			else
 			{
 				(*count)++;
-				if (*count >= size)
+				if (*count >= most)
 					at = end;
 			}
 			break;
@@ -329,7 +346,7 @@ char *c_client::function_3c52c1(char *name, s_element *elements, s_element *elem
 {
 	char *rest;
 	dword i;
-	dword size;
+	dword value_length;
 	if (element != 0)
 	{
 		for (i = 0; i < element->attribute_count; i++)
@@ -338,7 +355,7 @@ char *c_client::function_3c52c1(char *name, s_element *elements, s_element *elem
 			if (length >= 7 && _strnicmp(element->names[i], "xmlns:", 6) == 0)
 			{
 				length -= 6;
-				if ((size = strlen(element->values[i])) != 0 && _strnicmp(name, element->names[i] + 6, length) == 0)
+				if ((value_length = strlen(element->values[i])) != 0 && _strnicmp(name, element->names[i] + 6, length) == 0)
 				{
 					rest = name + length;
 					if (*rest == ':')
@@ -357,7 +374,7 @@ char *c_client::function_3c52c1(char *name, s_element *elements, s_element *elem
 			if (length >= 7 && _strnicmp(elements[n].names[i], "xmlns:", 6) == 0)
 			{
 				length -= 6;
-				if ((size = strlen(elements[n].values[i])) != 0 && _strnicmp(name, elements[n].names[i] + 6, length) == 0)
+				if ((value_length = strlen(elements[n].values[i])) != 0 && _strnicmp(name, elements[n].names[i] + 6, length) == 0)
 				{
 					rest = name + length;
 					if (*rest == ':')
@@ -388,11 +405,11 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 	char *at;
 	char *host;
 	char saved;
-	long cut = 0;
-	long local = 0;
+	long host_ended = 0;
+	long same_server = 0;
 	memset(out, 0, sizeof(*out));
-	out->family = 2;
-	out->port = 0x5000;
+	out->family = AF_INET;
+	out->port = NET_PORT_80;
 	*path = 0;
 	if (_strnicmp(url, "http://", 7) == 0)
 	{
@@ -403,11 +420,11 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 	{
 		host = url;
 		at = url;
-		local = 1;
+		same_server = 1;
 	}
 	else
 	{
-		result = BAD_ANSWER;
+		result = GATEWAY_BAD_ANSWER;
 		goto done;
 	}
 	for (; *at != 0; at++)
@@ -429,7 +446,7 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 	}
 	if (*path == 0)
 		*path = at;
-	if (local)
+	if (same_server)
 	{
 		out->address = *address;
 		out->port = port;
@@ -438,17 +455,17 @@ HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_
 	{
 		saved = *at;
 		*at = 0;
-		cut = 1;
+		host_ended = 1;
 		out->address = function_3ce01e(host);
 		if (out->address == 0)
 		{
-			result = BAD_ANSWER;
+			result = GATEWAY_BAD_ANSWER;
 			goto done;
 		}
 	}
 	result = 0;
 done:
-	if (cut)
+	if (host_ended)
 		*at = saved;
 	return result;
 }
@@ -465,26 +482,26 @@ HRESULT c_client::function_3c558b(s_gateway *task)
 	s_buffer buffer;
 	dword sent;
 	const char *text;
-	address.family = 2;
+	address.family = AF_INET;
 	address.address = function_3ce01e("239.255.255.250");
-	address.port = 0x6c07;
+	address.port = NET_PORT_1900;
 	task->overlapped.event = task->event;
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANIPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
 	buffer.length = task->body_size;
 	buffer.data = text;
-	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == -1)
+	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
-		result = 0x80151919;
+		result = GATEWAY_NO_NETWORK;
 		goto done;
 	}
 	text = "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:urn:schemas-upnp-org:service:WANPPPConnection:1\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n";
 	task->body_size = strlen(text);
 	buffer.length = task->body_size;
 	buffer.data = text;
-	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == -1)
+	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
 	{
-		result = 0x80151919;
+		result = GATEWAY_NO_NETWORK;
 		goto done;
 	}
 	task->deadline = (task->tries + 1) * 1000 + task->started;
@@ -499,45 +516,45 @@ done:
 HRESULT c_client::function_3c568b(s_gateway *task)
 {
 	char *text = task->buffer;
-	char *word_;
+	char *token;
 	char *path;
 	s_headers headers;
 	s_socket_address address;
 	if (task->received >= (long)sizeof(task->buffer))
-		return BAD_ANSWER;
+		return GATEWAY_BAD_ANSWER;
 	text[task->received] = 0;
-	word_ = strtok(text, " \t\n");
-	if (word_ == 0)
-		return BAD_ANSWER;
-	if (_stricmp(word_, "HTTP/1.1") != 0 && _stricmp(word_, "HTTP/1.0") != 0)
-		return BAD_ANSWER;
-	word_ = strtok(0, " ");
-	if (word_ == 0)
-		return BAD_ANSWER;
-	if (_stricmp(word_, "200") != 0)
-		return BAD_ANSWER;
-	word_ = strtok(0, " \t\r");
-	if (word_ == 0)
-		return BAD_ANSWER;
-	if (_stricmp(word_, "OK") != 0)
-		return BAD_ANSWER;
+	token = strtok(text, " \t\n");
+	if (token == 0)
+		return GATEWAY_BAD_ANSWER;
+	if (_stricmp(token, "HTTP/1.1") != 0 && _stricmp(token, "HTTP/1.0") != 0)
+		return GATEWAY_BAD_ANSWER;
+	token = strtok(0, " ");
+	if (token == 0)
+		return GATEWAY_BAD_ANSWER;
+	if (_stricmp(token, "200") != 0)
+		return GATEWAY_BAD_ANSWER;
+	token = strtok(0, " \t\r");
+	if (token == 0)
+		return GATEWAY_BAD_ANSWER;
+	if (_stricmp(token, "OK") != 0)
+		return GATEWAY_BAD_ANSWER;
 	memset(&headers, 0, sizeof(headers));
-	function_3c4fa1(word_ + strlen(word_) + 2, &headers);
-	if (headers.values[0] == 0 || headers.values[2] == 0 || headers.values[FIELD_LOCATION] == 0 || headers.values[4] == 0 || headers.values[FIELD_SERVICE] == 0 || headers.values[6] == 0)
-		return BAD_ANSWER;
-	if (_stricmp(headers.values[FIELD_SERVICE], IP_SERVICE) != 0 && _stricmp(headers.values[FIELD_SERVICE], DIALUP_SERVICE) != 0)
-		return BAD_ANSWER;
-	HRESULT result = function_3c5479(headers.values[FIELD_LOCATION], &task->address, 0x5000, &address, &path);
+	function_3c4fa1(token + strlen(token) + 2, &headers);
+	if (headers.values[HEADER_CACHE_CONTROL] == 0 || headers.values[HEADER_EXT] == 0 || headers.values[HEADER_LOCATION] == 0 || headers.values[HEADER_SERVER] == 0 || headers.values[HEADER_SEARCH_TARGET] == 0 || headers.values[HEADER_SERVICE_NAME] == 0)
+		return GATEWAY_BAD_ANSWER;
+	if (_stricmp(headers.values[HEADER_SEARCH_TARGET], IP_SERVICE) != 0 && _stricmp(headers.values[HEADER_SEARCH_TARGET], PPP_SERVICE) != 0)
+		return GATEWAY_BAD_ANSWER;
+	HRESULT result = function_3c5479(headers.values[HEADER_LOCATION], &task->address, NET_PORT_80, &address, &path);
 	if (FAILED(result))
 		return result;
 	if (address.address != 0xffffffff && address.address != task->address)
-		return BAD_ANSWER;
+		return GATEWAY_BAD_ANSWER;
 	if (address.port == 0)
-		return BAD_ANSWER;
-	if (strlen(path) >= sizeof(task->location))
-		return BAD_ANSWER;
-	lstrcpynA(task->location, path, sizeof(task->location));
-	task->location_port = _byteswap_ushort(address.port);
+		return GATEWAY_BAD_ANSWER;
+	if (strlen(path) >= sizeof(task->description_path))
+		return GATEWAY_BAD_ANSWER;
+	lstrcpynA(task->description_path, path, sizeof(task->description_path));
+	task->description_port = _byteswap_ushort(address.port);
 	return 0;
 }
 
@@ -545,7 +562,7 @@ void c_client::function_3c583a(s_gateway *task, word port)
 {
 	s_network_status status;
 	function_3cd0b5(&status);
-	const char *service = task->dialup != 0 ? DIALUP_SERVICE : IP_SERVICE;
+	const char *service = task->is_ppp != 0 ? PPP_SERVICE : IP_SERVICE;
 	task->body_size = function_3c1133(task->body, sizeof(task->body),
 		"<s:Envelope\r\n"
 		"    xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"\r\n"
@@ -569,38 +586,38 @@ void c_client::function_3c583a(s_gateway *task, word port)
 
 void c_client::function_3c58af(s_gateway *task)
 {
-	function_3cf990(&task->timer, 0, 0xffffffff);
-	if (task->socket != -1)
+	function_3cf990(&task->timer, 0, NEVER);
+	if (task->socket != INVALID_SOCKET)
 		function_3cd193(task->socket);
 	function_3c1f83(task->request);
 }
 
-void c_client::function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *going)
+void c_client::function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
-	char *code = 0;
-	char *text = 0;
+	char *error_code = 0;
+	char *error_text = 0;
 	for (dword i = 0; i < search->count; i++)
 	{
 		s_element *element = &search->elements[i];
 		if (function_3c542e(element->name, "errorCode", elements, element, search->depth))
 		{
-			if (code == 0)
-				code = element->text;
+			if (error_code == 0)
+				error_code = element->text;
 		}
 		else if (function_3c542e(element->name, "errorDescription", elements, element, search->depth))
 		{
-			if (text == 0)
-				text = element->text;
+			if (error_text == 0)
+				error_text = element->text;
 		}
 	}
-	if (answer->status == 200)
+	if (answer->status == HTTP_OK)
 		answer->result = 0;
-	else if (code != 0 && text != 0)
-		answer->result = function_32173b(code) == 718 ? 0x8015191a : BAD_ANSWER;
+	else if (error_code != 0 && error_text != 0)
+		answer->result = function_32173b(error_code) == UPNP_CONFLICT_IN_MAPPING_ENTRY ? GATEWAY_PORT_TAKEN : GATEWAY_BAD_ANSWER;
 	else
-		answer->result = BAD_ANSWER;
+		answer->result = GATEWAY_BAD_ANSWER;
 	search->found = 1;
-	*going = 0;
+	*complete = 0;
 }
 
 void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
@@ -676,7 +693,7 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 				switch (depth - search->depth)
 				{
 				case 0:
-					if (answer->description)
+					if (answer->is_description)
 						function_3c50a3(search, answer, elements, &complete);
 					else
 						function_3c58e5(search, answer, elements, &complete);
@@ -712,7 +729,7 @@ next:
 	}
 	return;
 bad:
-	answer->result = BAD_ANSWER;
+	answer->result = GATEWAY_BAD_ANSWER;
 }
 
 void c_client::function_3c5c99(s_gateway *task)
@@ -722,10 +739,10 @@ void c_client::function_3c5c99(s_gateway *task)
 	dword hash[5];
 	function_3cd17d(&address);
 	function_2d6f90(&sha);
-	function_2d6f8a(&sha, address.id, sizeof(address.id));
+	function_2d6f8a(&sha, address.ethernet, sizeof(address.ethernet));
 	function_2d6f84(&sha, hash);
-	dword port = 3074;
-	dword step = (hash[0] & 0x7fff) + 1;
+	dword port = PORT_ONLINE;
+	dword step = (hash[0] & 0x7fff) + 1;      // consoles behind one gateway take different ports
 	long left = task->tries;
 	for (;;)
 	{
@@ -750,7 +767,7 @@ HRESULT c_client::function_3c5d34(s_gateway *task)
 		memset(elements, 0, sizeof(elements));
 		memset(&search, 0, sizeof(search));
 		search.elements = elements;
-		answer.description = 1;
+		answer.is_description = 1;
 		search.path = data_466d08;
 		search.depth = 8;
 		search.size = 10;
@@ -759,31 +776,31 @@ HRESULT c_client::function_3c5d34(s_gateway *task)
 	if (answer.result == 0)
 	{
 		s_socket_address address;
-		if (function_3c5479(answer.url, &task->address, (word)((task->location_port & 0xff) << 8 | (task->location_port >> 8 & 0xff)), &address, &path) == 0)
+		if (function_3c5479(answer.url, &task->address, (word)((task->description_port & 0xff) << 8 | (task->description_port >> 8 & 0xff)), &address, &path) == 0)
 		{
 			if (address.port != 0)
 			{
 				task->control_port = _byteswap_ushort(address.port);
 				if (answer.result == 0 && address.address != task->address)
-					answer.result = BAD_ANSWER;
+					answer.result = GATEWAY_BAD_ANSWER;
 			}
 			else
-				answer.result = BAD_ANSWER;
+				answer.result = GATEWAY_BAD_ANSWER;
 		}
 		else
 		{
 			path = answer.url;
-			task->control_port = task->location_port;
+			task->control_port = task->description_port;
 		}
 	}
 	if (answer.result != 0)
 		return answer.result;
-	if (*path != 0 && strlen(path) < sizeof(task->control))
+	if (*path != 0 && strlen(path) < sizeof(task->control_path))
 	{
-		lstrcpynA(task->control, path, sizeof(task->control));
+		lstrcpynA(task->control_path, path, sizeof(task->control_path));
 		return 0;
 	}
-	return BAD_ANSWER;
+	return GATEWAY_BAD_ANSWER;
 }
 
 HRESULT c_client::function_3c5e55(s_gateway *task, dword status)
@@ -795,7 +812,7 @@ HRESULT c_client::function_3c5e55(s_gateway *task, dword status)
 	memset(elements, 0, sizeof(elements));
 	answer.status = status;
 	memset(&search, 0, sizeof(search));
-	if (status == 200)
+	if (status == HTTP_OK)
 	{
 		search.path = data_466d28;
 		search.depth = 3;
@@ -809,6 +826,6 @@ HRESULT c_client::function_3c5e55(s_gateway *task, dword status)
 	search.size = 10;
 	function_3c59c7(task->buffer, &search, &answer);
 	if (search.found == 0)
-		answer.result = BAD_ANSWER;
+		answer.result = GATEWAY_BAD_ANSWER;
 	return answer.result;
 }

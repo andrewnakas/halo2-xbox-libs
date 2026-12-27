@@ -2,30 +2,32 @@
 // @flags /O1 /Oi
 #include "xl.h"
 
+#define NOTHING_SEEN 0x100
+
 #pragma pack(push, 1)
-struct s_notice { byte type; dword sender; dword flags; };
+struct s_notice { byte type; dword number; dword flags; };   // of a message
 #pragma pack(pop)
 
 #pragma pack(push, 4)
 struct s_user { xuid_t id; byte unknown_0c[0x70 - 0xc]; };
 
-struct s_message { byte unknown_00[0x14]; dword sender; dword flags; byte unknown_1c[8]; byte type; };
+struct s_message { byte unknown_00[0x14]; dword number; dword flags; byte unknown_1c[8]; byte type; };
 
-struct s_arrivals                 // the newest three of what came in
+struct s_message_news             // messages that came in, or that were removed
 {
-	dword count;                  // 0x0
-	dword senders[3];             // 0x4
-	dword types[3];               // 0x10
+	dword count;                  // 0x0: can be more than 3
+	dword numbers[3];             // 0x4: of the newest three, the oldest first
+	dword details[3];             // 0x10: flags, and the type in the high byte
 };
 
 struct c_client
 {
 	byte unknown_00[0x157c];
-	dword field_157c;
+	dword notices_without_lists;  // nothing sets it; if it is set, notices do not wait for the list of messages
 
-	dword get_157c() { return field_157c; }
+	dword get_notices_without_lists() { return notices_without_lists; }
 	long function_3a924f(byte type, dword flags);
-	void function_3cf934(dword user, dword *counters, dword count);
+	void function_3cf934(dword player, dword *counters, dword count);
 };
 
 struct c_notices                  // a ring of notifications, 0x54 bytes
@@ -36,27 +38,27 @@ struct c_notices                  // a ring of notifications, 0x54 bytes
 	s_notice list[8];             // 0xc
 
 	c_notices();
-	void function_3bb9e2(byte type, dword sender, dword flags);
-	long function_3bbb79(s_notice *out, long active, dword, dword *flags);
+	void function_3bb9e2(byte type, dword number, dword flags);
+	long function_3bbb79(s_notice *out, long loading, dword do_not_wait, dword *flags);
 };
 
 struct c_player_events            // 0xb0 bytes
 {
 	c_client *client;             // 0x0
-	long active;                  // 0x4
-	dword user;                   // 0x8
-	dword time;                   // 0xc: of the last look, in seconds
-	dword counters[15];           // 0x10
-	dword seen[4];                // 0x4c
+	long loading;                 // 0x4: the list of messages of the user is not complete yet
+	dword player;                 // 0x8
+	dword time;                   // 0xc: of the last look, in ms
+	dword counters[15];           // 0x10: they count in steps of 0x100
+	dword seen[4];                // 0x4c: the counters at the last look: not used, messages, their details, removed messages
 	c_notices notices;            // 0x5c
 
 	c_player_events();
-	long function_3bb89b(long typed, dword senders, dword types, dword *seen, dword *seen_type, s_arrivals *out);
+	long function_3bb89b(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out);
 	void function_3bb950();
 	long function_3bba68();
-	void function_3bba7b(byte type, dword sender, dword flags, long);
-	void function_3bbbf4(dword user, c_client *client);
-	long function_3bbc15(long note, s_arrivals *messages, s_arrivals *requests);
+	void function_3bba7b(byte type, dword number, dword flags, long);
+	void function_3bbbf4(dword player, c_client *client);
+	long function_3bbc15(long make_notices, s_message_news *added, s_message_news *removed);
 	long function_3bbcb4(s_notice *out, dword *flags);
 };
 
@@ -64,21 +66,21 @@ struct c_events
 {
 	c_player_events players[4];
 
-	long function_3bba92(long user);
-	void function_3bbaa8(long user, const s_message *message);
+	long function_3bba92(long player);
+	void function_3bbaa8(long player, const s_message *message);
 	void function_3bbacf(const s_user *before, const s_user *after);
 	void function_3bbcd3(c_client *client);
-	long function_3bbcf6(long user, s_notice *out, dword *flags);
-	long function_3bbd14(long user, long note, s_arrivals *messages, s_arrivals *requests);
+	long function_3bbcf6(long player, s_notice *out, dword *flags);
+	long function_3bbd14(long player, long make_notices, s_message_news *added, s_message_news *removed);
 };
 #pragma pack(pop)
 
-void c_player_events::function_3bbbf4(dword index, c_client *owner)
+void c_player_events::function_3bbbf4(dword place, c_client *owner)
 {
-	user = index;
+	player = place;
 	client = owner;
-	seen[0] = 0x100;
-	seen[1] = 0x100;
-	seen[2] = 0x100;
-	seen[3] = 0x100;
+	seen[0] = NOTHING_SEEN;
+	seen[1] = NOTHING_SEEN;
+	seen[2] = NOTHING_SEEN;
+	seen[3] = NOTHING_SEEN;
 }

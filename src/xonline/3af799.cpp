@@ -1,5 +1,6 @@
-// Online library: the second half of the teams (a member by id, sending the team data in front of a request), the exported
-// forwarders, statistics requests (attributes packed and unpacked), and starting another title or the online dashboard.
+// Online library: the second half of the teams (a member by id, asking for the teams of the users and adding them to a request),
+// the exported forwarders, searches at the query server (attributes packed, results unpacked), and starting another title or the
+// online dashboard.
 // @flags /O1 /Oi
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -61,7 +62,7 @@ struct s_user                     // 0x70 bytes, four per console
 	qword id;
 	dword flags;                  // 0x8: low two bits: guest number
 	byte unknown_0c[0x1c - 0xc];
-	dword options;                // 0x1c
+	dword options;                // 0x1c: the top four bits say which memory unit the account is on
 	byte unknown_20[0x60 - 0x20];
 	dword time;                   // 0x60
 	byte unknown_64[8];
@@ -71,23 +72,23 @@ struct s_user                     // 0x70 bytes, four per console
 struct s_account                  // 0x6c bytes: an account as it is stored
 {
 	qword id;
-	dword field_8;
+	dword flags;                  // 0x8
 	byte unknown_0c[0x1b - 0xc];
 	char name_end;                // 0x1b
 	byte unknown_1c[3];
-	byte field_1f;
+	byte options_high;            // 0x1f: the top byte of options
 	byte unknown_20[0x37 - 0x20];
 	char domain_end;              // 0x37
 	byte unknown_38[0x4f - 0x38];
 	char realm_end;               // 0x4f
 	byte key[16];                 // 0x50: enciphered
-	dword time;                   // 0x60
-	dword digest[2];              // 0x64
+	dword time;                   // 0x60: the newer of two copies is listed
+	dword digest[2];              // 0x64: of what is before it
 };
 
-struct s_account_place { dword used; qword key; };   // on the hard disk
-struct s_account_record { qword id; qword time; dword unknown_10, unknown_14; };
-struct s_account_query { dword unknown_00, unknown_04; s_account_record *record; dword unknown_0c, unknown_10; };
+struct s_account_place { dword used; qword vector; };   // on the hard disk; vector is the start value of the cipher
+struct s_account_record { qword id; qword last_used; dword unknown_10, unknown_14; };
+struct s_account_query { dword found, more; s_account_record *record; dword size, data; };
 
 #pragma pack(push, 1)
 struct s_time { dword low, high; };
@@ -100,7 +101,7 @@ struct s_team_member              // 0x92 bytes, what the game reads
 	s_time joined;                // 0x8a
 };
 
-struct s_member_entry { qword id; byte name_size; dword answered; };   // one member in the reply of the server
+struct s_member_entry { qword id; byte name_size; dword field_9; };   // one member in the reply of the server
 
 struct s_member_reply             // the members of a team
 {
@@ -111,7 +112,7 @@ struct s_member_reply             // the members of a team
 	byte entries[0x3bc6 - 0x2e];  // 0x2e
 };
 
-struct s_info_reply               // the teams of a user
+struct s_teams_answer             // the teams of a user
 {
 	dword type;                   // 0x0
 	dword size;                   // 0x4
@@ -120,7 +121,7 @@ struct s_info_reply               // the teams of a user
 	HRESULT result;               // 0x20
 	byte unknown_24[8];
 	word count;                   // 0x2c
-	word data_size;               // 0x2e
+	word data_size;               // 0x2e; then the numbers of the teams and the data
 };
 #pragma pack(pop)
 
@@ -135,7 +136,7 @@ struct s_member_list              // 0x43a8 bytes
 	s_member_index index[100];    // 0x3d68
 };
 
-struct s_team_info                // 0x58 bytes: what the consoles of a session tell about a user
+struct s_team_info                // 0x58 bytes: the teams of a user, as they are sent along with requests
 {
 	dword valid;
 	word count;                   // 0x4
@@ -147,7 +148,7 @@ struct s_team_info                // 0x58 bytes: what the consoles of a session 
 struct s_request                  // 0x150 bytes: a web request
 {
 	byte unknown_00[0x18];
-	dword timeout;                // 0x18
+	dword flags;                  // 0x18
 	byte unknown_1c[0x30 - 0x1c];
 	dword service;                // 0x30
 	dword address;                // 0x34
@@ -155,34 +156,34 @@ struct s_request                  // 0x150 bytes: a web request
 	byte *body;                   // 0x4c
 	dword body_size;              // 0x50
 	byte unknown_54[0xa8 - 0x54];
-	dword head_size;              // 0xa8
+	dword buffer_used;            // 0xa8
 	dword unknown_ac;
-	char *head;                   // 0xb0
-	dword head_capacity;          // 0xb4
+	char *buffer;                 // 0xb0: begins with the head of the request
+	dword buffer_size;            // 0xb4
 	byte unknown_b8[0xe8 - 0xb8];
-	qword content_size;           // 0xe8
+	qword size;                   // 0xe8: of the body
 	byte unknown_f0[0x150 - 0xf0];
 };
 
 struct __single_inheritance c_client;
-struct s_send_task;
+struct s_teams_task;
 struct s_task_head;
 
-struct s_send_task                // 0x310 bytes: asks for the teams of the users, then puts them in front of the request
+struct s_teams_task               // 0x310 bytes: asks for the teams of the users, then puts them in front of the request
 {
-	HRESULT (c_client::*run)(s_send_task *);
-	void (c_client::*cleanup)(s_send_task *);
+	HRESULT (c_client::*run)(s_teams_task *);
+	void (c_client::*cleanup)(s_teams_task *);
 	void *event;                  // 0x8
-	dword mask;                   // 0xc
+	dword mask;                   // 0xc: a bit for each user
 	s_request request;            // 0x10
 	dword request_open;           // 0x160
-	s_request *target;            // 0x164
+	s_request *target;            // 0x164: the request that waits for the teams, or 0
 	struct
 	{
 		dword type;               // 0x168
 		dword size;
 		long user;                // 0x170
-		byte address[0x14];       // 0x174
+		byte online_id[0x14];     // 0x174: of the console, from the network stack
 		qword id;                 // 0x188
 		dword title_id;           // 0x190
 	} body;
@@ -197,8 +198,8 @@ struct s_task_head
 	void *event;
 };
 
-struct s_column { dword id; dword size; };           // the kind of a column in the bits 20-23
-struct s_attribute                // 0x10 bytes
+struct s_column { dword id; dword size; };           // what the title wants to read; the kind of the value is in the bits 20-23, see VALUE_KIND
+struct s_attribute                // 0x10 bytes: a value that is searched for
 {
 	dword id;
 	dword unknown_04;
@@ -210,32 +211,32 @@ struct s_attribute                // 0x10 bytes
 	};
 };
 
-struct s_stats_body               // the request
+struct s_search_body              // the request
 {
 	dword title_id;
 	dword field_4;
 	dword field_8;
 	dword field_c;
-	dword rows;                   // 0x10
+	dword rows;                   // 0x10: the most rows of an answer
 	dword column_count;           // 0x14
 	dword attribute_count;        // 0x18
-	s_column columns[1];          // 0x1c
+	s_column columns[1];          // 0x1c; then the packed attributes
 };
 
-struct s_stats_reply { dword total; dword rows; dword field_8; byte data[1]; };
+struct s_search_reply { dword total; dword rows; dword field_8; byte data[1]; };   // each value has a dword, its length, and the bytes
 
-struct s_stats_task               // 0x1a0 bytes
+struct s_search_task              // 0x1a0 bytes
 {
 	byte unknown_00[0x168];
 	HRESULT result;               // 0x168
-	s_stats_body *body;           // 0x16c
+	s_search_body *body;          // 0x16c
 	dword body_size;              // 0x170
-	s_stats_reply *reply;         // 0x174
+	s_search_reply *reply;        // 0x174
 	dword reply_size;             // 0x178
 	dword unknown_17c;
 	dword tag;                    // 0x180
 	byte unknown_184[0x198 - 0x184];
-	void (c_client::*release)(s_stats_task *);   // 0x198
+	void (c_client::*release)(s_search_task *);   // 0x198
 	dword unknown_19c;
 };
 
@@ -246,7 +247,7 @@ struct s_launch_data              // 0xc00 bytes: what is left in memory for the
 	dword field_4;
 	dword field_8;
 	dword field_c;
-	union { dword field_10; dword title_id; };
+	union { dword logon_offset; dword title_id; };   // 0x10: where the logon record is in this block
 	dword field_14;
 	dword version;                // 0x18
 	byte data[0xc00 - 0x1c];      // 0x1c
@@ -259,7 +260,7 @@ struct s_user_state               // 0x48 bytes
 	byte unknown_40[8];
 };
 
-struct s_service_name { const char *name; dword unknown_04; dword field_8; dword unknown_0c[2]; };
+struct s_service_name { const char *service; dword method; dword path; dword unknown_0c[2]; };   // the number of the service, not a text
 
 struct c_title                    // which title the teams belong to
 {
@@ -294,25 +295,25 @@ struct c_client
 	c_title team_title;           // 0x1854
 
 	HRESULT function_3af799(s_member_list *list, s_user_id id, s_team_member *member);
-	HRESULT function_3af833(s_send_task *task);
-	HRESULT function_3afcc9(dword mask, void *event, s_request *target, byte *out, dword size, s_send_task **task);
-	HRESULT function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_send_task **task);
-	void function_3afd7c(s_stats_task *task);
+	HRESULT function_3af833(s_teams_task *task);
+	HRESULT function_3afcc9(dword mask, void *event, s_request *target, byte *out, dword size, s_teams_task **task);
+	HRESULT function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task);
+	void function_3afd7c(s_search_task *task);
 	dword function_3afdbb(dword rows, dword count, const s_column *columns);
 	dword function_3afe14(byte *out, dword count, const s_attribute *attributes, dword *written);
 	dword function_3aff20(dword count, const s_attribute *attributes);
-	HRESULT function_3aff8b(dword a, dword b, dword c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_stats_task **out);
-	HRESULT function_3b00d5(s_stats_task *task, dword *total, dword *rows, dword *size, byte *out);
-	HRESULT function_3b05ef(dword reason);
+	HRESULT function_3aff8b(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out);
+	HRESULT function_3b00d5(s_search_task *task, dword *total, dword *rows, dword *size, byte *out);
+	HRESULT function_3b05ef(dword field_4);
 	void function_3b064a(void *task);
 	void function_3b0658(long);
 	HRESULT function_3b065b(void *task);
 	HRESULT function_3b0670(void *task);
 	void function_3b0688();
-	void function_3b06bb(const s_account *account, dword options, s_user *user);
+	void function_3b06bb(const s_account *account, dword memory_unit, s_user *user);
 	void function_3b06e4(s_account *account, const qword *vector);
 	long function_3b07d9(s_account *account, const qword *vector);
-	void function_3b094c(s_account *account, const qword *vector, dword options, qword *times, s_user *users, dword *count);
+	void function_3b094c(s_account *account, const qword *vector, dword memory_unit, qword *last_used, s_user *users, dword *count);
 	HRESULT function_3b0a87(s_user *users, dword *count);
 
 	void function_3a0a96();
@@ -320,10 +321,10 @@ struct c_client
 	void function_3a10f7();
 	HRESULT function_3ae913(const s_member_entry *entry, s_team_member *member);
 	HRESULT function_3ae9ae(dword mask, byte *buffer, dword *size);
-	void function_3aeb6a(s_send_task *task);
+	void function_3aeb6a(s_teams_task *task);
 	HRESULT function_3aebbb(long, long, long, long, long, long);
 	HRESULT function_3aefe2(long user, s_user_id team, void *event, void **out);
-	HRESULT function_3af139(long user, s_user_id team, s_user_id member, void *blob, void *event, void **out);
+	HRESULT function_3af139(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out);
 	HRESULT function_3af2d3(long user, s_user_id team, s_user_id member, void *event, void **out);
 	HRESULT function_3af467(long user, s_user_id owner, void *event, void **out);
 	HRESULT function_3af5bc(void *list, s_user_id id, void *team);
@@ -337,7 +338,7 @@ struct c_client
 	void *function_3c20a0(dword size, dword tag);
 	void function_3c20d2(void *, dword tag);
 	void function_3c661e(void *task, s_service_name *service, void *event);
-	dword function_3cfd65(void *address, long);
+	dword function_3cfd65(void *online_id, long);
 };
 
 extern c_client *data_48480c;
@@ -357,22 +358,45 @@ long __stdcall function_3cf9d6(long, dword, void *, dword size);
 dword __stdcall input_get_devices(const void *type, long, long);
 HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dword first, dword size);
 
+#define ONLINE_DONE              0x1500f0     // the task is finished
+#define ONLINE_NOT_STARTED       0x80150005   // the library is not started
+#define ONLINE_MALFORMED         0x80150007   // an answer or a head that cannot be read
+#define ONLINE_BAD_REPLY         0x8015000a   // the answer of the server is not what was asked for
+#define ONLINE_TEAMS_UNKNOWN     0x80152102   // the teams of the users have to be asked for first
+#define E_FAIL                   0x80004005
+#define E_OUTOFMEMORY            0x8007000e
+#define E_BUFFER_TOO_SMALL       0x8007007a   // ERROR_INSUFFICIENT_BUFFER
+#define TEAMS_FOR_REQUEST 0x411                // the types of the request for the teams and of its answer
+#define TEAMS_FOR_REQUEST_REPLY 0x45c
+#define VALUE_KIND 0xf00000                   // in the number of a column or attribute
+#define VALUE_NUMBER 0                        // 8 bytes
+#define VALUE_TEXT 0x100000                   // UTF-16 here, UTF-8 on the way
+#define VALUE_BYTES 0x200000
+#define VALUE_NONE 0xf00000                   // is not sent
+#define CP_UTF8 65001
+#define ERROR_BAD_PARAMETER 87                // ERROR_INVALID_PARAMETER
+#define DOMAIN_GSRV 'VRSG'                     // the text "GSRV" in memory
+#define LAUNCH_WITH_LOGON 8                   // a type of launch data: the online dashboard gets the logon record
+#define LOGON_RECORD_OFFSET 0x9fc             // where it is in the launch data
+#define LAUNCH_UPDATE_DASHBOARD 1             // flags of online_launch_image
+#define LAUNCH_ALLOW_Y 2                      // paths on drive Y are allowed
+
 HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_member *member)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	HRESULT result = list->result;
 	if (SUCCEEDED(result))
 	{
 		dword count = list->reply_data.count;
-		result = 0x80004005;
+		result = E_FAIL;
 		for (dword i = 0; i < count; i++)
 		{
 			if (list->index[i].id == id.id)
 			{
 				result = function_3ae913(list->index[i].entry, member);
 				member->flags = list->index[i].flags;
-				if (list->index[i].entry->answered == 0)
+				if (list->index[i].entry->field_9 == 0)
 					member->flags |= 4;
 				break;
 			}
@@ -381,7 +405,7 @@ HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_memb
 	return result;
 }
 
-HRESULT c_client::function_3af833(s_send_task *task)
+HRESULT c_client::function_3af833(s_teams_task *task)
 {
 	HRESULT result;
 	dword size;
@@ -395,22 +419,22 @@ HRESULT c_client::function_3af833(s_send_task *task)
 		result = function_3b9d63(&task->request, &data, &size, 0, 0, &status, 0);
 		if (FAILED(result))
 			return result;
-		s_info_reply *reply = (s_info_reply *)data;
-		if (data == 0 || status != 200 || size < sizeof(s_info_reply))
-			return 0x8015000a;
-		size -= sizeof(s_info_reply);
-		if (reply->type != 0x45c || reply->user > 4)
-			return 0x8015000a;
+		s_teams_answer *reply = (s_teams_answer *)data;
+		if (data == 0 || status != 200 || size < sizeof(s_teams_answer))
+			return ONLINE_BAD_REPLY;
+		size -= sizeof(s_teams_answer);
+		if (reply->type != TEAMS_FOR_REQUEST_REPLY || reply->user > 4)
+			return ONLINE_BAD_REPLY;
 		result = reply->result;
 		if (FAILED(result))
 			return result;
 		if (reply->count > 8 || reply->count * 8u > size)
-			return 0x8015000a;
+			return ONLINE_BAD_REPLY;
 		size -= reply->count * 8;
 		if (reply->data_size > 8 || reply->data_size > size)
-			return 0x8015000a;
+			return ONLINE_BAD_REPLY;
 		size -= reply->data_size;
-		data += sizeof(s_info_reply);
+		data += sizeof(s_teams_answer);
 		s_team_info *info = states[reply->user].info;
 		info->count = reply->count;
 		memcpy(info->teams, data, reply->count * 8);
@@ -427,10 +451,10 @@ HRESULT c_client::function_3af833(s_send_task *task)
 	{
 		if (users[i].id != 0 && !(users[i].flags & 3) && (task->mask & (1 << i)) && !states[i].info->valid)
 		{
-			task->body.type = 0x411;
+			task->body.type = TEAMS_FOR_REQUEST;
 			task->body.size = 0xc;
 			task->body.user = i;
-			function_3cfd65(task->body.address, 0);
+			function_3cfd65(task->body.online_id, 0);
 			task->body.id = users[i].id;
 			task->body.title_id = team_title.get(title_id);
 			result = function_3ba40f(0x13, 4, "/xpnfront/xteams.srf", task->reply, sizeof(task->reply), 0, 0, &task->body, sizeof(task->body), 30000, task->event, &task->request, 0, 0);
@@ -442,7 +466,7 @@ HRESULT c_client::function_3af833(s_send_task *task)
 	}
 	s_request *target = task->target;
 	if (target == 0)
-		return 0x1500f0;
+		return ONLINE_DONE;
 	else
 	{
 		char url[0x100];
@@ -454,15 +478,15 @@ HRESULT c_client::function_3af833(s_send_task *task)
 			return result;
 		body_size += size;
 		target->body_size = body_size;
-		target->content_size = body_size;
-		target->head_size = target->head_capacity;
+		target->size = body_size;
+		target->buffer_used = target->buffer_size;
 		char *to = url;
-		const char *from = target->head;
+		const char *from = target->buffer;
 		while (*from != ' ')
 		{
 			if (*from == 0 || *from == '\n' || *from == '\r')
 			{
-				result = 0x80150007;
+				result = ONLINE_MALFORMED;
 				goto done;
 			}
 			from++;
@@ -472,7 +496,7 @@ HRESULT c_client::function_3af833(s_send_task *task)
 		{
 			if (*from == 0 || *from == '\n' || *from == '\r')
 			{
-				result = 0x80150007;
+				result = ONLINE_MALFORMED;
 				goto done;
 			}
 			*to = *from;
@@ -480,28 +504,28 @@ HRESULT c_client::function_3af833(s_send_task *task)
 			to++;
 		}
 		*to = 0;
-		function_3c1515(target->service, url, target->address, target->head, &target->head_size, 0, 0, target->content_size, target->timeout);
+		function_3c1515(target->service, url, target->address, target->buffer, &target->buffer_used, 0, 0, target->size, target->flags);
 	}
-	result = 0x1500f0;
+	result = ONLINE_DONE;
 done:
 	return result;
 }
 
-HRESULT __stdcall function_3afb80(long user, long team, long blob, long flags, long event, long out) { return data_48480c->function_3aebbb(user, team, blob, flags, event, out); }
+HRESULT __stdcall function_3afb80(long user, long team, long properties, long member_limit, long event, long out) { return data_48480c->function_3aebbb(user, team, properties, member_limit, event, out); }
 HRESULT __stdcall function_3afb8f(long user, s_user_id team, void *event, void **out) { return data_48480c->function_3aefe2(user, team, event, out); }
-HRESULT __stdcall function_3afbb9(long user, s_user_id team, s_user_id member, void *blob, void *event, void **out) { return data_48480c->function_3af139(user, team, member, blob, event, out); }
+HRESULT __stdcall function_3afbb9(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out) { return data_48480c->function_3af139(user, team, member, properties, event, out); }
 HRESULT __stdcall function_3afbf1(long user, s_user_id team, s_user_id member, void *event, void **out) { return data_48480c->function_3af2d3(user, team, member, event, out); }
 HRESULT __stdcall function_3afc26(long user, s_user_id owner, void *event, void **out) { return data_48480c->function_3af467(user, owner, event, out); }
 HRESULT __stdcall function_3afc50(void *list, s_user_id id, void *team) { return data_48480c->function_3af5bc(list, id, team); }
 HRESULT __stdcall function_3afc76(long user, s_user_id team, dword flags, void *event, void **out) { return data_48480c->function_3af63f(user, team, flags, event, out); }
 HRESULT __stdcall function_3afca3(s_member_list *list, s_user_id id, s_team_member *member) { return data_48480c->function_3af799(list, id, member); }
 
-HRESULT c_client::function_3afcc9(dword mask, void *event, s_request *target, byte *, dword, s_send_task **out)
+HRESULT c_client::function_3afcc9(dword mask, void *event, s_request *target, byte *, dword, s_teams_task **out)
 {
 	HRESULT result = 0;
-	s_send_task *task = (s_send_task *)function_3c209b(sizeof(s_send_task), 0xa5);
+	s_teams_task *task = (s_teams_task *)function_3c209b(sizeof(s_teams_task), 0xa5);
 	if (task == 0)
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 	else
 	{
 		function_3b064a(task);
@@ -517,11 +541,11 @@ HRESULT c_client::function_3afcc9(dword mask, void *event, s_request *target, by
 	return result;
 }
 
-HRESULT c_client::function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_send_task **task)
+HRESULT c_client::function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task)
 {
 	dword capacity = *size;
 	HRESULT result = function_3ae9ae(mask, out, size);
-	if (FAILED(result) && result == 0x80152102)
+	if (FAILED(result) && result == ONLINE_TEAMS_UNKNOWN)
 	{
 		*size = 0;
 		result = function_3afcc9(mask, event, target, out, capacity, task);
@@ -529,7 +553,7 @@ HRESULT c_client::function_3afd37(dword mask, void *event, s_request *target, by
 	return result;
 }
 
-void c_client::function_3afd7c(s_stats_task *task)
+void c_client::function_3afd7c(s_search_task *task)
 {
 	if (task->body != 0)
 	{
@@ -546,19 +570,19 @@ void c_client::function_3afd7c(s_stats_task *task)
 dword c_client::function_3afdbb(dword rows, dword count, const s_column *columns)
 {
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	dword size = 0;
 	for (dword i = 0; i < count; i++)
 	{
-		switch (columns[i].id & 0xf00000)
+		switch (columns[i].id & VALUE_KIND)
 		{
-		case 0:
+		case VALUE_NUMBER:
 			size += 8;
 			break;
-		case 0x100000:
+		case VALUE_TEXT:
 			size += columns[i].size * 2;
 			break;
-		case 0x200000:
+		case VALUE_BYTES:
 			size += columns[i].size + 2;
 			break;
 		}
@@ -573,9 +597,9 @@ dword c_client::function_3afe14(byte *out, dword count, const s_attribute *attri
 	for (dword i = 0; i < count; i++)
 	{
 		dword id = attributes[i].id;
-		switch (id & 0xf00000)
+		switch (id & VALUE_KIND)
 		{
-		case 0:
+		case VALUE_NUMBER:
 			*(dword *)out = id;
 			out += 4;
 			*(dword *)out = 8;
@@ -583,18 +607,18 @@ dword c_client::function_3afe14(byte *out, dword count, const s_attribute *attri
 			*(qword *)out = attributes[i].number;
 			out += 8;
 			break;
-		case 0x100000:
+		case VALUE_TEXT:
 		{
-			dword size = WideCharToMultiByte(65001, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
+			dword size = WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
 			*(dword *)out = attributes[i].id;
 			out += 4;
 			*(dword *)out = size;
 			out += 4;
-			WideCharToMultiByte(65001, 0, attributes[i].text, lstrlenW(attributes[i].text), (char *)out, size, 0, 0);
+			WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text), (char *)out, size, 0, 0);
 			out += size;
 			break;
 		}
-		case 0x200000:
+		case VALUE_BYTES:
 			*(dword *)out = id;
 			out += 4;
 			*(dword *)out = attributes[i].size;
@@ -605,7 +629,7 @@ dword c_client::function_3afe14(byte *out, dword count, const s_attribute *attri
 				out += attributes[i].size;
 			}
 			break;
-		case 0xf00000:
+		case VALUE_NONE:
 			(*written)--;
 			break;
 		}
@@ -619,15 +643,15 @@ dword c_client::function_3aff20(dword count, const s_attribute *attributes)
 	for (dword i = 0; i < count; i++)
 	{
 		size += 8;
-		switch (attributes[i].id & 0xf00000)
+		switch (attributes[i].id & VALUE_KIND)
 		{
-		case 0:
+		case VALUE_NUMBER:
 			size += 8;
 			break;
-		case 0x100000:
-			size += WideCharToMultiByte(65001, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
+		case VALUE_TEXT:
+			size += WideCharToMultiByte(CP_UTF8, 0, attributes[i].text, lstrlenW(attributes[i].text), 0, 0, 0, 0);
 			break;
-		case 0x200000:
+		case VALUE_BYTES:
 			size += attributes[i].size;
 			break;
 		}
@@ -635,31 +659,31 @@ dword c_client::function_3aff20(dword count, const s_attribute *attributes)
 	return size;
 }
 
-HRESULT c_client::function_3aff8b(dword a, dword b, dword c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_stats_task **out)
+HRESULT c_client::function_3aff8b(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
 {
 	HRESULT result = 0;
 	if (this == 0)
-		return 0x80150005;
-	s_stats_task *task = (s_stats_task *)function_3c20a0(sizeof(s_stats_task), 0x8055);
+		return ONLINE_NOT_STARTED;
+	s_search_task *task = (s_search_task *)function_3c20a0(sizeof(s_search_task), 0x8055);
 	if (task == 0)
-		result = 0x8007000e;
+		result = E_OUTOFMEMORY;
 	else
 	{
 		task->tag = 0x8055;
 		dword columns_size = column_count * sizeof(s_column);
 		task->body_size = function_3aff20(count, attributes) + columns_size + 0x1c;
-		s_stats_body *body = (s_stats_body *)function_3c20a0(task->body_size, 0x56);
+		s_search_body *body = (s_search_body *)function_3c20a0(task->body_size, 0x56);
 		body->title_id = title_id;
-		body->field_4 = a;
-		body->field_8 = b;
-		body->field_c = c;
+		body->field_4 = field_4;
+		body->field_8 = field_8;
+		body->field_c = field_c;
 		body->rows = rows;
 		body->column_count = column_count;
 		memcpy(body->columns, columns, columns_size);
 		function_3afe14((byte *)&body->columns[column_count], count, attributes, &body->attribute_count);
 		task->reply_size = function_3afdbb(rows, column_count, columns) + rows * column_count * 8 + 12;
 		task->reply_size = (task->reply_size > 0x200 ? task->reply_size : 0x200) + 300;
-		s_stats_reply *reply = (s_stats_reply *)function_3c20a0(task->reply_size, 0x57);
+		s_search_reply *reply = (s_search_reply *)function_3c20a0(task->reply_size, 0x57);
 		function_3c661e(task, &data_56b2dc, event);
 		task->reply = reply;
 		task->body = body;
@@ -669,16 +693,16 @@ HRESULT c_client::function_3aff8b(dword a, dword b, dword c, dword rows, dword c
 	return result;
 }
 
-HRESULT c_client::function_3b00d5(s_stats_task *task, dword *total, dword *rows, dword *size, byte *out)
+HRESULT c_client::function_3b00d5(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
 	if (this == 0)
-		return 0x80150005;
-	s_stats_body *body = task->body;
+		return ONLINE_NOT_STARTED;
+	s_search_body *body = task->body;
 	dword needed = function_3afdbb(body->rows, body->column_count, body->columns);
 	if (*size < needed)
 	{
 		*size = needed;
-		return 0x8007007a;
+		return E_BUFFER_TOO_SMALL;
 	}
 	*size = needed;
 	memset(out, 0, needed);
@@ -686,7 +710,7 @@ HRESULT c_client::function_3b00d5(s_stats_task *task, dword *total, dword *rows,
 		*rows = 0;
 	else
 	{
-		s_stats_reply *reply = task->reply;
+		s_search_reply *reply = task->reply;
 		*total = reply->total;
 		*rows = reply->rows;
 		const byte *data = task->reply->data;
@@ -698,19 +722,19 @@ HRESULT c_client::function_3b00d5(s_stats_task *task, dword *total, dword *rows,
 				data += 4;
 				dword length = *(dword *)data;
 				data += 4;
-				switch (body->columns[j].id & 0xf00000)
+				switch (body->columns[j].id & VALUE_KIND)
 				{
-				case 0:
+				case VALUE_NUMBER:
 					*(qword *)to = *(qword *)data;
 					data += 8;
 					to += 8;
 					break;
-				case 0x100000:
-					MultiByteToWideChar(65001, 0, (const char *)data, length, to, body->columns[j].size);
+				case VALUE_TEXT:
+					MultiByteToWideChar(CP_UTF8, 0, (const char *)data, length, to, body->columns[j].size);
 					data += length;
 					to += body->columns[j].size * 2;
 					break;
-				case 0x200000:
+				case VALUE_BYTES:
 					*(word *)to = (word)length;
 					to += 2;
 					memcpy(to, data, length < body->columns[j].size ? length : body->columns[j].size);
@@ -724,12 +748,12 @@ HRESULT c_client::function_3b00d5(s_stats_task *task, dword *total, dword *rows,
 	return task->result;
 }
 
-HRESULT __stdcall function_3b0254(dword a, dword b, dword c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_stats_task **out)
+HRESULT __stdcall function_3b0254(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
 {
-	return data_48480c->function_3aff8b(a, b, c, rows, column_count, columns, count, attributes, event, out);
+	return data_48480c->function_3aff8b(field_4, field_8, field_c, rows, column_count, columns, count, attributes, event, out);
 }
 
-HRESULT __stdcall function_3b0263(s_stats_task *task, dword *total, dword *rows, dword *size, byte *out)
+HRESULT __stdcall function_3b0263(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
 	return data_48480c->function_3b00d5(task, total, rows, size, out);
 }
@@ -746,7 +770,7 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 		{
 			if (data->type <= 5 || (data->type >= 0x100 && data->type < 0x10000))
 			{
-				if (EXECUTABLE->certificate->domain == 'VRSG')
+				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV)
 				{
 					path = 0;
 					drive = 0;
@@ -755,22 +779,22 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 			else
 			{
 				memset(data->data, 0, sizeof(data->data));
-				if (data->type == 8)
+				if (data->type == LAUNCH_WITH_LOGON)
 				{
-					data->field_10 = 0x9fc;
-					data_48480c->function_3a105a((s_logon_record *)((byte *)data + 0x9fc));
+					data->logon_offset = LOGON_RECORD_OFFSET;
+					data_48480c->function_3a105a((s_logon_record *)((byte *)data + LOGON_RECORD_OFFSET));
 				}
 				else
-					data->field_10 = 0;
+					data->logon_offset = 0;
 
 				NTSTATUS status = 0;
 				ANSI_STRING name;
 				OBJECT_ATTRIBUTES attributes;
 				IO_STATUS_BLOCK io;
 				HANDLE file;
-				if (EXECUTABLE->certificate->domain != 'VRSG')
+				if (EXECUTABLE->certificate->domain != DOMAIN_GSRV)
 				{
-					if (flags & 1)
+					if (flags & LAUNCH_UPDATE_DASHBOARD)
 						XapipUpdateDashIfNecessary(data);
 					RtlInitAnsiString(&name, "\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
@@ -784,7 +808,7 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 						NtClose(file);
 					}
 				}
-				if (EXECUTABLE->certificate->domain == 'VRSG' || !NT_SUCCESS(status))
+				if (EXECUTABLE->certificate->domain == DOMAIN_GSRV || !NT_SUCCESS(status))
 				{
 					RtlInitAnsiString(&name, "\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
 					attributes.RootDirectory = 0;
@@ -827,7 +851,7 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 			if (function_3c1133(full_path, sizeof(full_path), data_4654d0, title_id, path) < 0)
 				goto invalid;
 		}
-		else if ((flags & 2) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
+		else if ((flags & LAUNCH_ALLOW_Y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
 		{
 			path += 3;
 			if (function_3c1133(full_path, sizeof(full_path), "%s%s", data_4654a0, path) < 0)
@@ -852,7 +876,7 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 	}
 	return RtlNtStatusToDosError(status);
 invalid:
-	return 87;
+	return ERROR_BAD_PARAMETER;
 }
 
 HRESULT __stdcall function_3b056f(s_launch_data *data)
@@ -874,13 +898,13 @@ HRESULT __stdcall function_3b056f(s_launch_data *data)
 	return 0;
 }
 
-HRESULT c_client::function_3b05ef(dword reason)
+HRESULT c_client::function_3b05ef(dword field_4)
 {
 	s_launch_data page;
 	if (this == 0)
-		return 0x80150005;
+		return ONLINE_NOT_STARTED;
 	page.type = 0;
-	page.field_4 = reason;
+	page.field_4 = field_4;
 	page.field_8 = 0;
 	page.field_c = 0;
 	page.title_id = title_id;

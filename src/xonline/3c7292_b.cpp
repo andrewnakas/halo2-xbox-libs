@@ -2,10 +2,13 @@
 // @flags /O1 /Oi
 #include "xl.h"
 
+#define ONLINE_E_NO_CLIENT 0x80150005        // the library is not started
+#define LOOKUP_DONE 9                        // s_lookup_task.state
+
 #pragma pack(push, 4)
 struct s_server { dword address; word port; word unknown_6; dword unknown_8; };
 
-struct s_resolve_task
+struct s_lookup_task
 {
 	byte unknown_000[0x10];
 	dword state;                  // 0x10
@@ -15,13 +18,13 @@ struct s_resolve_task
 };
 #pragma pack(pop)
 
-struct c_client { HRESULT function_3c850a(s_resolve_task *task, s_server *out); };
+struct c_client { HRESULT function_3c850a(s_lookup_task *task, s_server *out); };
 
-HRESULT c_client::function_3c850a(s_resolve_task *task, s_server *out)
+HRESULT c_client::function_3c850a(s_lookup_task *task, s_server *out)
 {
 	if (this == 0)
-		return 0x80150005;
-	if (task->state == 9)
+		return ONLINE_E_NO_CLIENT;
+	if (task->state == LOOKUP_DONE)
 		*out = task->server;
 	return task->result;
 }

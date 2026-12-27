@@ -1,0 +1,13 @@
+# lane H: 3c4f59..3c9ea1 and 3cc049..3ccec2 of xonline; the file of xonlines (36c47d.cpp) stays whole, new name signature_file.cpp
+gateway_text.cpp: 3c4f59-3c5e55 | The home gateway (UPnP): the texts of the search, the description and the request for a port, with a small XML reader.
+gateway_task.cpp: 3c5ef6-3c6472 | The home gateway: the task that searches for it and has it open a port. Must not see the bodies of gateway_text.cpp.
+service_tasks.cpp: 3c64d5-3c690d | Requests to a service with a fixed page, and requests in one datagram that is repeated until the answer comes.
+storage_download.cpp: 3c6ae3-3c71b6 | Reading files from the storage server, as a package that is installed or as a block of memory.
+storage_names.cpp: 3c7292-3c7b28 | Names of files on the storage server: making and checking them, folders on the disk by kind, and the task that puts a request together.
+content_folders.cpp: 3c7d1d-3c8296 | Folders of downloaded content: paths, sizes, room on the disk, and the list of servers for a package.
+storage_lookup.cpp: 3c8489 3c8536-3c8ab3 | The server that a name stands for: from a file with earlier answers, or from the server for names.
+storage_lookup_result.cpp: 3c850a | The result of such a look-up. A file of its own, as now (3c7292_b.cpp): the caller 3c7761 must not see it, nor it the others. If that holds in storage_lookup.cpp too, put it there.
+folder_tasks.cpp: 3c8bc4-3c95f7 | Tasks that make or delete a folder, find files, or walk through a tree of folders.
+cabinet_files.cpp: 3c96ab-3c981a 3c9b5b-3c9ea1 | The running hash of a cabinet, and its list of files, read from the disk block by block.
+lzx.cpp: 3c984b-3c997f 3cc049-3ccec2 | The unpacker of downloaded packages (LZX). The first five functions stood apart in retail and may have to stay apart from the rest.
+content_signatures.cpp: 3c99e5-3c9b3a | Signatures with the key that the server gave at the logon, and the server's answer about signatures.

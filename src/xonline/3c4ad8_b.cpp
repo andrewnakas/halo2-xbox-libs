@@ -9,13 +9,13 @@
 
 struct c_ticket_client : c_client
 {
-	long function_3c4ad8(s_console_task *console, byte *out, dword *size, s_service_task *ticket);
-	long function_3c4e48(s_service_task *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size);
+	long function_3c4ad8(s_ticket *console_ticket, byte *out, dword *size, s_services_ticket *ticket);
+	long function_3c4e48(s_services_ticket *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size);
 };
 
 extern const int64 data_466ca8;
 
-long c_ticket_client::function_3c4ad8(s_console_task *console, byte *out, dword *size, s_service_task *ticket)
+long c_ticket_client::function_3c4ad8(s_ticket *console_ticket, byte *out, dword *size, s_services_ticket *ticket)
 {
 	long result;
 	char name[16];
@@ -23,38 +23,38 @@ long c_ticket_client::function_3c4ad8(s_console_task *console, byte *out, dword 
 	s_checksum checksum;
 	s_request message;
 	s_key key;
-	struct { dword options; s_proof item; dword size; byte *data; s_ticket *part; } local;
-	local.part = 0;
+	struct { dword options; s_item_list item; dword size; byte *data; s_kerberos_ticket *decoded; } local;
+	local.decoded = 0;
 	open_arena(&arena, _alloca(3000), 3000, out, *size);
 	memset(&local.item, 0, sizeof(local.item));
 	memset(&checksum, 0, sizeof(checksum));
 	arena.client = this;
 	memset(&message, 0, sizeof(message));
-	memcpy(ticket->unknown_2a0, console->realm, sizeof(ticket->unknown_2a0));
+	memcpy(ticket->server_realm, console_ticket->server_realm, sizeof(ticket->server_realm));
 	function_3c262e(&message.body.till, 0, &data_466ca8);
-	function_3c262e((s_time *)message.body.unknown_3c, 0, &data_466ca8);
+	function_3c262e((s_time *)message.body.renew_till, 0, &data_466ca8);
 	function_3cd0c0(&message.body.nonce, 4);
 	message.body.encryptions = data_466ca0;
-	if (function_3c1133(name, sizeof(name), "S%u", ticket->count <= 12 ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
+	if (function_3c1133(name, sizeof(name), "S%u", ticket->count <= COUNT_OF_SIMPLE_LIST ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
 		goto failed;
-	if (function_3c3057(&arena, &message.body.service, 2, "sg", name) != 0)
+	if (function_3c3057(&arena, &message.body.service, NAME_SERVICE, "sg", name) != 0)
 		goto failed;
-	message.body.flags |= 0x40;
-	local.options = function_3c2702(0x10000);
+	message.body.flags |= BODY_HAS_SERVICE;
+	local.options = function_3c2702(OPTION_CANONICALIZE);
 	message.body.option_bits = 32;
 	message.body.options = &local.options;
-	message.body.realm = (const char *)ticket->unknown_2a0;
-	key.kind = 0x17;
+	message.body.realm = (const char *)ticket->server_realm;
+	key.kind = RC4_HMAC;
 	key.size = 16;
-	key.data = console->ticket_key;
+	key.data = console_ticket->key;
 	open_section(&arena);
 	result = function_3c3205(&arena, &message.body, &checksum);
 	if (FAILED(result))
 		goto close;
-	if (function_3c2fb9(&arena, console->ticket, console->ticket_size, 0x1d, (void **)&local.part) != 0)
+	if (function_3c2fb9(&arena, console_ticket->ticket, console_ticket->ticket_size, TYPE_TICKET, (void **)&local.decoded) != 0)
 		goto not_built;
-	function_3c2722(&((int64 *)ticket->unknown_098)[ticket->type_count]);
-	if (function_3c4956(&arena, console->service, console->name, &key, message.body.nonce, &((int64 *)ticket->unknown_098)[ticket->type_count], local.part, 0, &checksum, 1, &local.item.item.size, &local.item.item.data) != 0)
+	function_3c2722(&((int64 *)ticket->request_times)[ticket->request_count]);
+	if (function_3c4956(&arena, console_ticket->client_name, console_ticket->client_realm, &key, message.body.nonce, &((int64 *)ticket->request_times)[ticket->request_count], local.decoded, 0, &checksum, 1, &local.item.item.size, &local.item.item.data) != 0)
 	{
 not_built:
 		result = NOT_BUILT;
@@ -75,8 +75,8 @@ close:
 	close_section(&arena);
 	RESTORE(&arena, &local.item.item.data, copy, item_size);
 	local.item.next = 0;
-	local.item.item.type = 1;
-	message.flags |= 0x80;
+	local.item.item.type = ITEM_TICKET_REQUEST;
+	message.flags |= REQUEST_HAS_ITEMS;
 	message.items = &local.item;
 	result = function_3c34b5(&arena, 0, &message.items);
 	if (FAILED(result))
@@ -84,30 +84,30 @@ close:
 	result = function_3c2c49(&arena, &key, message.body.nonce, &message.items);
 	if (FAILED(result))
 		goto done;
-	if (FAILED(function_3c3aff(&arena, &key, console, message.body.nonce, ticket, &message.items)))
+	if (FAILED(function_3c3aff(&arena, &key, console_ticket, message.body.nonce, ticket, &message.items)))
 		goto failed;
 	local.size = *size;
 	local.data = out;
-	message.version = 5;
-	message.type = 12;
-	if (function_3c2e3f(&arena, &message, 0x31, &local.size, &local.data) != 0)
+	message.version = KERBEROS_VERSION;
+	message.type = KRB_TGS_REQ;
+	if (function_3c2e3f(&arena, &message, TYPE_TGS_REQ, &local.size, &local.data) != 0)
 	{
 failed:
 		result = NOT_BUILT;
 		goto done;
 	}
 	*size = local.size;
-	ticket->types[ticket->type_count] = message.body.nonce;
-	ticket->type_count++;
+	ticket->nonces[ticket->request_count] = message.body.nonce;
+	ticket->request_count++;
 	result = 0;
 done:
 	return result;
 }
 
-long c_ticket_client::function_3c4e48(s_service_task *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size)
+long c_ticket_client::function_3c4e48(s_services_ticket *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size)
 {
 	long result = 0;
-	s_ticket *part = 0;
+	s_kerberos_ticket *decoded = 0;
 	s_arena arena;
 	s_key key;
 	s_checksum checksum;
@@ -115,22 +115,22 @@ long c_ticket_client::function_3c4e48(s_service_task *ticket, int64 *time, byte 
 	open_arena(&arena, _alloca(2000), 2000, out, *size);
 	arena.client = this;
 	function_3c2722(time);
-	key.kind = 0x17;
+	key.kind = RC4_HMAC;
 	key.size = 16;
-	key.data = ticket->ticket_key;
-	if (function_3c2fb9(&arena, ticket->ticket, ticket->ticket_size, 0x1d, (void **)&part) != 0)
+	key.data = ticket->key;
+	if (function_3c2fb9(&arena, ticket->ticket, ticket->ticket_size, TYPE_TICKET, (void **)&decoded) != 0)
 	{
 		result = NOT_BUILT;
 		goto done;
 	}
 	memset(&checksum, 0, sizeof(checksum));
-	checksum.kind = -131;
+	checksum.kind = DATA_FOR_SERVICE;
 	checksum.data = data;
 	checksum.size = data_size;
 	place = out;
 	{
 		dword left = *size;
-		if (function_3c4956(&arena, ticket->service, ticket->name, &key, 0, time, part, 0x20000000, &checksum, 0, &left, &place) != 0)
+		if (function_3c4956(&arena, ticket->client_name, ticket->client_realm, &key, 0, time, decoded, OPTION_MUTUAL, &checksum, 0, &left, &place) != 0)
 			result = NOT_BUILT;
 		else
 			*size = left;

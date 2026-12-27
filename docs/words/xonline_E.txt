@@ -1,0 +1,105 @@
+# XOnline, lane E: friends and blocked users, feedback, web requests, news and notices for the players (3b5b90..3bbd35)
+# --- joining a friend, blocked users
+3b5b90 friends_join_game | Keeps the invitation of a friend who plays another title in a file, for when that title is started. An error if he plays this one.
+3b5bd8 blocked_block_user | Tells the server that a user is blocked, and notes the change for the task that has the file.
+3b5cf4 blocked_unblock_user | Tells the server that a user is no longer blocked, and notes the change for the task that has the file.
+3b5e0c friends_sender_run | Run of the task that owns the messages under way: frees those that are finished, and says whether any are left.
+3b5e30 blocked_get_run | Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted for the first player are brought into the file before.
+3b5fd4 blocked_keeper_run | Run of the task that brings noted changes of the blocked users into the file, one player after the other. It is idle in between.
+# --- the list of friends
+3b6262 friends_compare | Order of two friends: who invites the user, has accepted, was invited, asks to be a friend, was asked, is online, plays this title; then by name. Those who are being removed come last.
+3b6362 friends_sort | Sorts a list: one pass brings the first to the front, then each one is moved to its place.
+3b647e friends_move_to_place | Moves one friend, who has changed, to his place in a sorted list.
+3b6554 friends_message_removed | Called for each message that comes or goes. When the invitation of a friend is removed his mark goes too, and the title is told.
+3b65f8 friends_get_latest | Copies the friends of a player for the title and returns how many there are.
+3b661a friends_player_task_end | Clean-up of the task of a player: lets it write the list into the file, then frees both.
+3b66b5 friends_take_list | Takes the list of friends from the answer of the server.
+3b67c2 friends_set_state | News of what a friend does: his state, title, session and the data of his title. The invitation of a friend counts only as long as he is in the session it was for.
+3b699d friends_set_entry | Adds a friend or a request to the list, or changes the entry if the news is not older than it.
+3b6ad2 friends_remove_entry | Takes a friend out of the list if the news is not older than his entry. Without a version he is only marked and moves to the end.
+3b6ba0 friends_change_marks | Clears and sets marks of one friend.
+3b6bf2 friends_set_invitation | A friend has invited the user: keeps the session and marks him.
+3b6c6b friends_clear_invitation | The invitation of a friend is answered or over, if he is still in that session.
+3b6ce2 friends_forget_our_invitations | Clears the marks of the user's own invitations and of the answers to them.
+3b6d0e friends_remove | Tells the server that a friend is removed, and marks him in the list.
+3b6e23 friends_withdraw_invitations | Takes back the user's invitations to his present session: those to the friends given, or all of them if the count is 0. Nothing is sent if none of them was invited.
+3b7003 friends_answer_request | Answers a friend request: yes, no, or no and never again.
+3b71e4 friends_answer_invitation | Answers the invitation of a friend; the third answer removes the friend. With a yes to another title the invitation is kept in a file, and the user's own invitations are forgotten.
+# --- the tasks
+3b7462 friends_lists_run | Run after a logon: takes the versions of the saved lists from the files, asks the server for the lists of all players at once, and saves those that have changed.
+3b7b95 friends_take_news | Takes the news about friends from the notification server: changes of the list, states, invitations, answers. The counters that come with them go to the network library.
+3b7e92 friends_player_run | Run of the task of one player: asks for news when some wait and tells the title when the list has changed. At the end it writes the list into the file.
+3b82cc friends_make_task | Makes a task of one of the six kinds.
+3b839a friends_lists_start | Makes the task that fetches the lists after a logon, with memory for the lists of each new player.
+3b8568 friends_change_players | After a change of the users: moves what is known about those who stay to their new places, frees the rest, and makes the task that tells the server who is gone and fetches the lists of the new ones.
+3b87be friends_start | Makes the task that owns the messages of the friends service.
+3b87f3 friends_enumerate_start | Makes the task that keeps the list of one player up to date. Reads the list from the file and waits for that; the states of an earlier logon are cleared.
+3b8b4f blocked_get_start | Makes the task that reads the blocked users of a player for the title.
+3b8c0b blocked_start | Makes the task that keeps the blocked users in the file.
+# --- feedback
+3b8c8c feedback_forget_sent | Forgets about whom a player has sent feedback.
+3b8cbb feedback_note_sent | Notes that a player sends feedback of this kind about a user; 0 if he did so before. The last 20 users are remembered, and for each a byte of kinds, so that kinds above 7 always count as new.
+3b8d80 feedback_run | Run: waits for the web request.
+3b8e19 feedback_end | Clean-up of the task.
+3b8e55 feedback_make_task | Makes the task with memory for its message.
+3b8efe feedback_send | Sends feedback about a user, with a text of up to 255 bytes. What was sent before is not sent again; the task is then finished at once.
+# --- downloads: web requests whose answer goes to another task block by block
+3b9076 web_download_wait_before | Step 0: runs the task that has to end before the request. It may say that no request is needed.
+3b9105 web_request_wait_delay | Step 1, for both kinds of requests: waits the time that the limits demand, then connects.
+3b9136 web_download_wait_after | Step 6: runs the task that has to end after the request.
+3b915c web_download_close | Step 7: closes the connection and whatever else the request has open.
+3b9174 web_download_run | Run of a download: does the step for its state.
+3b9187 web_request_forget_call | Takes the request out of the table of limits, if it is among the last 8 calls of its method.
+3b91a8 web_download_start | Starts a download. With a body it is a POST, else a GET, on wish from a place in the file on.
+3b9328 web_download_check_answer | Callback when the head of the answer is read: an error for a status from 400 on or an answer that is too large for the buffer. The size that is needed is stored.
+3b9377 web_download_wants_more | Callback: true until all is received.
+3b93a3 web_download_get_progress | How much is received, in bytes and percent.
+3b9441 web_download_connected | Step 2: when the connection is made the request is sent. If it fails a callback may give another server.
+3b94de web_download_sent | Step 3: when the request is sent the answer is received.
+3b958e web_download_received | Step 4: takes what was received; at the end, or when the buffer has to be emptied, the task for it comes next, else more is received.
+3b9781 web_download_block_done | Step 5: when the task for the block is finished, receives more or ends.
+3b9856 web_download_get | Starts a download without a body.
+# --- the usual web request: a POST, the answer goes into a buffer
+3b987b web_request_wait_before | Step 0: runs the task that has to end before the request. It may say that no request is needed.
+3b990e web_request_connected | Step 2: when the connection is made the first block of the body is asked for; it goes out together with the head.
+3b998c web_request_wait_after | Step 8: runs the task that has to end after the request.
+3b99b4 web_request_close | Step 9: closes the connection and whatever else the request has open.
+3b99cd web_request_run | Run of a request: does the step for its state.
+3b99e0 web_request_start | Starts a request that is filled in already: writes the head and a first part of the body into the buffer.
+3b9b4f web_request_has_more | Callback: true until the whole body is sent.
+3b9b7b web_request_no_callback | Callback that does nothing.
+3b9b80 web_request_copy_block | Callback before each block: copies the next part of the body from memory behind what is in the buffer.
+3b9be5 web_request_block_ready | Run of the wait for a block that comes from memory: it is there at once.
+3b9bed web_request_file_read | A part of the file is read: moves it to the end of what is in the buffer.
+3b9c7e web_request_file_run | Run of the wait for a block that comes from a file.
+3b9cc5 web_request_get_progress | How much of the body is sent, in bytes and percent.
+3b9d63 web_request_get_results | The answer of a request with its status, sizes and date. If it comes in parts the buffer is free for the next one after this.
+3b9dff web_request_send_block | Step 3: when the block is there it is sent.
+3b9e65 web_request_block_sent | Step 4: sends the rest of the block, asks for the next one, or receives the answer.
+3ba024 web_request_received | Step 5: receives until the answer is complete or the buffer is full.
+3ba1c7 web_request_part_received | Step 6: the same for an answer that comes in parts; when the buffer is full the caller is told to take it.
+3ba360 web_request_part_taken | Step 7: when the caller has taken the part, receives the next one or ends.
+3ba3f3 web_request_start_without_block | Starts a request whose buffer holds only the head at first.
+3ba40f web_request_init | Fills in a request whose body is in memory, looks up the address of the service and starts it.
+3ba54a web_request_send | Makes and starts a request with a body in memory. The answer goes into the caller's buffer or behind the request. If the start fails, a request from the heap of the library is not freed.
+3ba635 web_request_read_block | Callback before each block: starts to read the next sectors of the file into the buffer.
+# --- news and notices for the players
+3bb89b get_news | How much a counter has grown since the last look, and the last three numbers that came with it.
+3bb950 read_counters | Reads the counters of the player from the network library, unless that was done in the last 15 ms.
+3bb9e2 add | Puts a notice into the ring. If it is full the oldest one is lost.
+3bba68 peer_news_wait | True if news about the watched players wait at the server.
+3bba7b add_notice | Puts a notice about a message into the queue of the player.
+3bba92 events_peer_news_wait | True if news about the players that this player watches wait at the server.
+3bbaa8 events_add_notice | Puts a notice about a message into the queue of a player.
+3bbacf events_change_players | After a change of the users: moves counters and notices to the new places. New players start as if they had seen nothing.
+3bbb79 take | Takes the oldest notice out of the ring. The flags say whether more are there, whether some were lost, or that the messages are still being read.
+3bbbf4 init | Sets the place and the client of a player; all counts as new.
+3bbc15 get_message_news | The messages that came in and those that were removed since the last look. On wish makes notices of the new ones that the title wants to know of.
+3bbcb4 get_notice | The next notice for the player.
+3bbcd3 events_init | Sets places and client of the four players; all counts as new.
+3bbcf6 events_get_notice | The next notice for a player.
+3bbd14 events_get_message_news | The messages of a player that came in and those that were removed since the last look.
+# --- globals
+48482c online_no_session | eight zeros: the id of no session
+56b5f8 online_download_steps | the steps of a download, by its state
+56b618 online_request_steps | the steps of the usual request, by its state

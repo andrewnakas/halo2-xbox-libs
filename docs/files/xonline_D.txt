@@ -1,0 +1,9 @@
+machine_account.cpp: 3b0c03 | Writing the machine account. Belongs to the accounts in 3af799_b.cpp (3b06bb..3b0a87).
+content.cpp: 3b0ca0-3b0fbe | The question whether there is new content for the running title.
+package.cpp: 3b1165-3b1f84 | Installing of a package: the checks of its head, the callbacks of the request that brings it, other servers, unpacking, and the end.
+package_steps.cpp: 3b201f-3b2e89 | Installing of a package: receiving the head, the cache file and how it is used again, writing the files, and the start of it all.
+match.cpp: 3b303d-3b3b7a | Matchmaking: sessions of this console, searches, packing of attributes and reading of the results.
+title_names.cpp: 3b3bb9-3b3f83 3b45fc-3b474f | Names of titles: a small cache, filled from a file or by the message server. At the end small questions about messages and titles.
+friends_requests.cpp: 3b4763-3b499a 3b49bd 3b4bc3-3b4c15 3b4e51-3b4f6f 3b51b7-3b5395 3b54e0 | Friends: messages to the presence servers, their list in a task, and the end of the tasks.
+friends_files.cpp: 3b49ce 3b4cf9 3b4fbf-3b5123 | Friends: the files with the lists, and the accepted invitation that is kept for another title.
+friends_lists.cpp: 3b53cb-3b54a1 3b552e-3b5a06 | Friends: look-ups and changes in the lists, start and end of the service, the state of a user, the copy of a list for the title.

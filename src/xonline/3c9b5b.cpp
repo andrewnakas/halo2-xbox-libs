@@ -16,14 +16,14 @@ union s_large { struct { dword low; long high; }; int64 value; };
 
 struct s_digest { byte hash[20]; dword nonce[2]; };
 
-struct s_hash                     // 0x1a0 bytes
+struct s_hash                     // 0x1a0 bytes: a running hash over a part of a cabinet, which is decrypted at the same time
 {
 	dword size;                   // 0x0: -1 unknown
-	dword done;                   // 0x4
-	dword flags;                  // 0x8: 1 no key, no encryption
+	dword done;                   // 0x4: bytes that were added
+	dword flags;                  // 0x8: HASH_..
 	const byte *key;              // 0xc
 	dword key_size;               // 0x10
-	byte digest[20];              // 0x14
+	byte digest[20];              // 0x14: what the hash has to be
 	byte context[0x74];           // 0x28
 	byte cipher[0x104];           // 0x9c
 };
@@ -33,10 +33,10 @@ struct s_transfer                 // an asynchronous read or write, 0x34 bytes
 	byte unknown_00[0x34];
 };
 
-struct s_cabinet_file
+struct s_cabinet_file             // an entry of the list; its name follows
 {
 	dword size;
-	dword offset;
+	dword offset;                 // in the unpacked folder
 	word folder;                  // 0x8
 	word date;                    // 0xa: with time, the place in the target file
 	word time;                    // 0xc
@@ -47,16 +47,16 @@ struct s_file_list                // 0xa3c bytes
 {
 	void *file;
 	dword unknown_04;
-	s_large offset;               // 0x8
+	s_large offset;               // 0x8: where the next block is in the file
 	byte *buffer;                 // 0x10
 	dword buffer_size;            // 0x14
-	word index;                   // 0x18
-	word count;                   // 0x1a
-	word start;                   // 0x1c
+	word index;                   // 0x18: of the next entry
+	word count;                   // 0x1a: of the entries
+	word start;                   // 0x1c: what is in the buffer and not handed out yet
 	word end;                     // 0x1e
 	word unknown_20;
-	byte flags;                   // 0x22: 1 reading, 2 the first block
-	byte padding;                 // 0x23
+	byte flags;                   // 0x22: LIST_..
+	byte padding;                 // 0x23: so that the next entry begins at a multiple of 4
 	byte own_buffer[0x840];       // 0x24
 	s_hash hash;                  // 0x864
 	s_transfer transfer;          // 0xa04
@@ -82,6 +82,18 @@ struct c_client
 	HRESULT function_3c981a(const s_hash *hash, dword *left);
 };
 
+#define E_INVALID_DATA 0x8007000d
+#define E_MORE_DATA 0x800700ea
+#define ERROR_NO_MORE_ITEMS 0x103
+#define ERROR_IO_PENDING 0x3e5           // also as the result: the next block is on its way
+#define SECTOR_MASK 0x1ff
+
+// s_file_list.flags
+#define LIST_READING 1                   // a transfer is under way
+#define LIST_FIRST_BLOCK 2               // begins in the middle of a sector
+#define LIST_PLAIN 4                     // no encryption
+#define HASH_PLAIN 1                     // s_hash.flags
+
 void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
 
 HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list)
@@ -89,7 +101,7 @@ HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword fl
 	list->file = file;
 	list->offset.value = offset;
 	list->count = count;
-	list->flags = (byte)flags | 2;
+	list->flags = (byte)flags | LIST_FIRST_BLOCK;
 	list->event = event;
 	list->padding = 0;
 	list->index = 0;
@@ -105,14 +117,14 @@ HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword fl
 		list->buffer = list->own_buffer;
 		list->buffer_size = sizeof(list->own_buffer);
 	}
-	return function_3c96ab(key, key_size, size, (flags >> 2) & 1, digest, &list->hash);
+	return function_3c96ab(key, key_size, size, (flags >> 2) & 1 /* LIST_PLAIN */, digest, &list->hash);
 }
 
 HRESULT c_client::function_3c9be7(s_file_list *list)
 {
 	if (list->index < list->count)
-		return 0x800700ea;
-	if ((list->hash.flags & 1) && list->hash.size > list->hash.done)
+		return E_MORE_DATA;
+	if ((list->hash.flags & HASH_PLAIN) && list->hash.size > list->hash.done)
 	{
 		byte zeros[0x100];
 		dword left = list->hash.size - list->hash.done;
@@ -141,28 +153,28 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 {
 	HRESULT result;
 	if (list->index >= list->count)
-		return 0x103;
-	if (list->flags & 1)
+		return ERROR_NO_MORE_ITEMS;
+	if (list->flags & LIST_READING)
 	{
 		dword size;
 		byte *data = 0;
 		s_transfer *transfer = &list->transfer;
 		result = function_3b065b(transfer);
 		if (result == 0)
-			return 0x3e5;
-		list->flags &= ~1;
+			return ERROR_IO_PENDING;
+		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
 		result = function_3c224d(transfer, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
-			return 0x8007000d;
+			return E_INVALID_DATA;
 		list->offset.value += size;
-		if (list->flags & 2)
+		if (list->flags & LIST_FIRST_BLOCK)
 		{
 			size -= list->end;
-			list->flags &= ~2;
+			list->flags &= ~LIST_FIRST_BLOCK;
 		}
 		dword left;
 		result = function_3c981a(&list->hash, &left);
@@ -207,12 +219,12 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 	kept += list->padding;
 	list->start = list->padding;
 	list->end = (word)kept;
-	dword wanted = (list->buffer_size - kept) & ~0x1ff;
+	dword wanted = (list->buffer_size - kept) & ~SECTOR_MASK;
 	if (wanted == 0)
-		return 0x8007000d;
-	if (list->flags & 2)
+		return E_INVALID_DATA;
+	if (list->flags & LIST_FIRST_BLOCK)
 	{
-		dword first = list->offset.low & ~0x1ff;
+		dword first = list->offset.low & ~SECTOR_MASK;
 		list->start = (word)list->offset.low - (word)first;
 		list->end = list->start;
 		list->offset.low = first;
@@ -222,33 +234,33 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 	result = function_3c2195(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
-	list->flags |= 1;
-	return 0x3e5;
+	list->flags |= LIST_READING;
+	return ERROR_IO_PENDING;
 }
 
 HRESULT c_client::function_3c9ea1(s_file_list *list)
 {
 	HRESULT result;
-	if (list->flags & 1)
+	if (list->flags & LIST_READING)
 	{
 		dword size, left;
 		byte *data = 0;
 		result = function_3b065b(&list->transfer);
 		if (result == 0)
-			return 0x3e5;
-		list->flags &= ~1;
+			return ERROR_IO_PENDING;
+		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
 		result = function_3c224d(&list->transfer, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
-			return 0x8007000d;
+			return E_INVALID_DATA;
 		list->offset.value += size;
-		if (list->flags & 2)
+		if (list->flags & LIST_FIRST_BLOCK)
 		{
 			size -= list->end;
-			list->flags &= ~2;
+			list->flags &= ~LIST_FIRST_BLOCK;
 		}
 		result = function_3c981a(&list->hash, &left);
 		if (FAILED(result))
@@ -265,17 +277,17 @@ HRESULT c_client::function_3c9ea1(s_file_list *list)
 	}
 	list->start = 0;
 	list->end = 0;
-	if (list->flags & 2)
+	if (list->flags & LIST_FIRST_BLOCK)
 	{
-		dword first = list->offset.low & ~0x1ff;
+		dword first = list->offset.low & ~SECTOR_MASK;
 		list->start = (word)list->offset.low - (word)first;
 		list->end = list->start;
 		list->offset.low = first;
 	}
-	function_3c21f5(list->file, list->buffer, list->buffer_size & ~0x1ff, list->offset, list->event, &list->transfer);
+	function_3c21f5(list->file, list->buffer, list->buffer_size & ~SECTOR_MASK, list->offset, list->event, &list->transfer);
 	result = function_3c2195(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
-	list->flags |= 1;
-	return 0x3e5;
+	list->flags |= LIST_READING;
+	return ERROR_IO_PENDING;
 }

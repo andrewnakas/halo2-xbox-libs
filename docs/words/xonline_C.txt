@@ -1,0 +1,131 @@
+# XOnline, lane C: files on the storage server, arbitration, teams, searches, launching, tasks, accounts of the console (3ab6a6..3b0c02)
+# --- storage: public entries
+3ab6a6 XOnlineStatWriteGetResult | Public entry: the result of writing statistics, with the file that has to follow, if one is wanted.
+3ab6b1 XOnlineStorageCreateServerPath | Public entry: makes the name of a file on the storage server.
+3ab6db XOnlineStorageDownload | Public entry: brings a stored package into a folder.
+3ab6ea XOnlineStorageDownloadToMemory | Public entry: brings a stored block into memory.
+3ab6f9 XOnlineStorageDownloadToMemoryGetResults | Public entry: size and times of a block that was brought into memory.
+# --- storage: the task that packs the files of a folder and sends them
+3ab708 cabinet_write_file_entry | Writes the entry of one file into the list of a cabinet and adds it to the hash of that list.
+3ab7ff cabinet_fill_file_list | Fills the space between the list of files and the data of the first folder with zeros.
+3ab8c8 storage_put_upload_head | Puts together what the server gets in front of the cabinet: the name, then title, sizes and the hash of the signature.
+3ab9f4 storage_upload_count_file | Called for each file that is found: keeps its path, adds up the sizes and enters it into the signature file with an empty hash, so that the size of that file becomes known.
+3abb72 storage_upload_list_files | Step 0: goes through the files of the folder. At the end it writes the signature file once to learn its size, and checks the size of all against the limit.
+3abc79 storage_upload_wait_before | Step 1: waits for the task that came with the name to run first, if there is one.
+3abca3 storage_upload_find_server | Step 2: waits until the address of the server is known.
+3abce5 storage_upload_wait_teams | Step 3: waits until the teams of the user are known, if they had to be asked for.
+3abd12 storage_upload_start_signatures | Step 5: starts the signature file again, this time for the real hashes.
+3abdc0 storage_upload_block_read | Step 7: a block of the file is read: puts it behind the output, starts to write all whole sectors and to read the next block.
+3abf4c storage_upload_block_written | Step 8: the sectors are written: moves the rest to the front and goes on with the next block, or with the end of the file.
+3ac002 storage_upload_end_file | Step 9: closes the file and enters its hash into the signature file.
+3ac0cd storage_upload_last_written | Step 10: the last sector of the files is written.
+3ac130 storage_upload_add_signatures | Step 11: finishes the signature file and copies it into the first folder of the cabinet.
+3ac2d0 storage_upload_end_cabinet | Step 12: fills in the hashes, signs the head of the cabinet, writes head and folders, and cuts the file to its size.
+3ac4a2 storage_upload_send | Step 13: starts the web request that sends the cabinet.
+3ac62b storage_upload_sending | Step 14: waits until the cabinet is sent.
+3ac658 storage_upload_wait_after | Step 15: runs the task that came with the name to follow the transfer, if there is one.
+3ac682 storage_upload_clean_up | Step 16, and after an error: closes everything and deletes the cabinet and the signature file.
+3ac7cb storage_upload_step | Does the next step of the task. Unless a read or write is under way, it sets the event itself, so that the caller comes back at once.
+3ac847 storage_upload_close | Ends the task and frees it.
+3ac879 storage_upload_init | Fills in a new task: checks the name of the file and copies it with the tasks that come with it.
+3aca10 storage_upload_folder_start | Starts to send all files of a folder as one cabinet.
+3acd01 storage_upload_memory_start | Starts to send a block of memory as a file; its signature goes with the name.
+3acec8 storage_get_progress | How far a transfer is, for the three kinds of transfer tasks. A folder counts twice: written to the cabinet, then sent.
+3ad01c stats_prepare_file | The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server when the file is there.
+3ad149 XOnlineStorageUploadByServerPath | Public entry: sends the files of a folder.
+3ad176 XOnlineStorageUploadFromMemory | Public entry: sends a block of memory.
+3ad1a6 XOnlineStorageGetProgress | Public entry: how far a transfer is.
+3ad1b1 storage_upload_start_cabinet | Step 4: works out where everything goes in the cabinet, creates the file for it and checks the free space of the drive.
+3ad491 storage_upload_next_file | Step 6: opens the next file, writes its entry and starts to read. After the last one it finishes the folder and writes what is left.
+# --- arbitration
+3ad6ed arbitration_group_size | The size of a group in the message; 0 if its text is longer than 256 characters.
+3ad723 arbitration_get_server | The address of the server for a session: the number of the session picks one of 120 ports.
+3ad75c arbitration_close | Closes what a task of the arbitration has open and frees it.
+3ad7c0 arbitration_register_step | Waits for the answer to a registration and checks the list of consoles and users in it.
+3ad8da arbitration_extend_step | Waits for the answer to the request for more time.
+3ad95a arbitration_report_step | Waits for the answer to a report. If the web request fails without an answer, the part of the message that fits is sent by datagram.
+3adac5 arbitration_create_round_id | A random number that is not 0.
+3adaea arbitration_put_machines | Writes the numbers of consoles into a message, from their addresses.
+3adb18 arbitration_put_group | Writes a group into a message: text, consoles, users.
+3adbb2 arbitration_make_task | Allocates a task with room for the message and the answer.
+3adc4c XOnlineArbitrationCreateRoundID | Public entry: a new number for a round.
+3adc57 arbitration_register_start | Registers this console and its users for a round, by web request.
+3adde5 arbitration_extend_start | Asks for more time for a round, by datagram.
+3adf1f arbitration_report_start | Sends the result of a round: the changes of the statistics and what is reported about consoles and users. By web request, or by datagram with as much as fits.
+3ae32b XOnlineArbitrationRegister | Public entry: registers for a round.
+3ae33a XOnlineArbitrationExtendRound | Public entry: asks for more time.
+3ae345 arbitration_report_without_data | A report without the block of additional data.
+3ae36a XOnlineArbitrationReport | Public entry: reports the result of a round.
+# --- teams: requests and results
+3ae379 online_teams_request_method | Which method of the service a type of request belongs to; the limits for the rate of requests are kept by method.
+3ae3c2 teams_get_list | The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived.
+3ae52a teams_get_members | The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has arrived.
+3ae672 teams_request_step | Goes on with a request; at the end the result is the one in the answer.
+3ae699 teams_request_free_body | Frees the message of a request.
+3ae6bc teams_create_close | Ends the creation of a team and frees it.
+3ae6fa teams_create_step | Waits for the check of the four texts, then for the request that makes the team. A refused text gives the error for that text.
+3ae79c teams_check_properties | Checks the lengths of the texts and the data of a new team.
+3ae821 teams_unpack_team | Copies a team from the answer of the server into the form for the title.
+3ae913 teams_unpack_member | Copies a member from the answer of the server into the form for the title.
+3ae996 teams_forget_info | Marks what is known about the teams of a user as old.
+3ae9ae teams_pack_info | Packs the teams of the users in the mask for a request. If those of a user are not known, the result says so and the size is an upper limit.
+3aeb54 teams_message_arrived | A recruiting message for a user has come: what is known about his teams is old.
+3aeb6a teams_ask_close | Ends the task that asks for the teams, and frees it.
+3aeba5 XOnlineTeamEnumerateGetResults | Public entry: the teams that were listed.
+3aebb0 XOnlineTeamMembersEnumerateGetResults | Public entry: the members that were listed.
+3aebbb teams_create_start | Starts to make a team: prepares the request and has the texts checked first.
+3aefe2 teams_delete_start | Starts to delete a team.
+3af139 teams_set_member_start | Starts to change the privileges and the data of a member.
+3af2d3 teams_remove_member_start | Starts to remove a member. If it is a user of this console, what is known about his teams is old.
+3af467 teams_list_start | Starts to list the teams of a user.
+3af5bc teams_get_details | One team of a list.
+3af63f teams_list_members_start | Starts to list the members of a team.
+3af799 teams_get_member_details | One member of a list.
+3af833 teams_ask_step | Asks for the teams of one user after the other. Then it adds them to the request that waits for them, and writes the head of that request again for the new length.
+3afb80 XOnlineTeamCreate | Public entry: makes a team.
+3afb8f XOnlineTeamDelete | Public entry: deletes a team.
+3afbb9 XOnlineTeamMemberSetProperties | Public entry: changes a member.
+3afbf1 XOnlineTeamMemberRemove | Public entry: removes a member.
+3afc26 XOnlineTeamEnumerateByUserXUID | Public entry: lists the teams of a user.
+3afc50 XOnlineTeamGetDetails | Public entry: one team of a list.
+3afc76 XOnlineTeamMembersEnumerate | Public entry: lists the members of a team.
+3afca3 XOnlineTeamMemberGetDetails | Public entry: one member of a list.
+3afcc9 teams_ask_start | Makes the task that asks for the teams of the users in the mask; a request may wait for it.
+3afd37 teams_pack_or_ask | Packs the teams of the users for a request, or makes the task that asks for them first.
+# --- searches at the query server
+3afd7c query_free | Frees the message and the answer of a search.
+3afdbb query_results_size | The size of the results in memory, for a number of rows with these columns.
+3afe14 query_pack_attributes | Writes the values to search for into the message: number, length, bytes; texts as UTF-8.
+3aff20 query_attributes_size | The size of these values in the message.
+3aff8b query_start | Starts a search.
+3b00d5 query_get_results | Unpacks the rows of the answer into the buffer of the title. Too small a buffer only gives the size that is needed.
+3b0254 XOnlineQuerySearch | Public entry: starts a search.
+3b0263 XOnlineQuerySearchGetResults | Public entry: the rows that were found.
+# --- starting another executable
+3b0272 online_launch_image | Restarts the console with another executable, from the disc, the update folder of the title or drive Y; without a path the dashboard, or the online dashboard if the launch data ask for it. Returns only after an error.
+3b056f online_launch_title_update | Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If bit 4 of the flags of the executable is set, the dashboard is started instead.
+3b05ef title_update_start | Starts the update of the running title.
+# --- tasks
+3b064a task_init | Clears the head of a task.
+3b0658 task_no_op | Does nothing.
+3b065b task_continue | Lets a task do its next step: 0 while it runs, an error or a success code at the end.
+3b0670 task_close | Ends a task and frees what it has.
+# --- the accounts of the console
+3b0688 accounts_wait_for_file | Waits until the file with the times of the last logons is open, or gives it up after an error.
+3b06bb accounts_put_user | Makes the record of a user from an account, with the memory unit it was found on.
+3b06e4 accounts_seal | Signs an account and enciphers its key: with the key of the console, or with fixed keys if there is no start value.
+3b07d9 accounts_unseal | Deciphers the key of an account and checks the signature; true if the account is good.
+3b094c accounts_add | Adds an account to the list if it is good, the last used first. Of two copies the newer one stays.
+3b0a87 accounts_list | Lists the accounts of the console: eight places on the hard disk, then the memory units.
+# --- globals
+465480 online_arbitration_register_path | the path on the server for a registration
+465484 online_arbitration_extend_path | the path for more time
+465488 online_arbitration_report_path | the path for a report
+465490 online_teams_text_errors | the errors for a refused name, description, motto and URL
+4654a0 online_partition2_path | "\Device\Harddisk0\Partition2\", for paths on drive Y
+4654d0 online_update_path_format | the format of the path of a file in the update folder of a title
+56b0f8 online_storage_upload_steps | the 17 steps of the task that sends a folder
+56b1f0 online_teams_service | service and path for all requests about teams
+56b2dc online_query_service | service, method and path of a search
+56b4c0 online_memory_unit_cipher_key | enciphers the keys of accounts on memory units
+56b4d4 online_memory_unit_digest_key | signs accounts on memory units
