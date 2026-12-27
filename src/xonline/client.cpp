@@ -17,10 +17,10 @@ extern long g_online_client_lock;
 extern const char *const g_online_ticket_server_names[3];
 
 void __stdcall function_2d6426(dword milliseconds);
-long __stdcall function_3cd58d(dword version, void *);
-void __stdcall function_3cd688();
-long __stdcall function_3cf8ae();
-void __stdcall function_3cf8fc(long);
+long __stdcall WSAStartup(dword version, void *);
+void __stdcall WSACleanup();
+long __stdcall open_settings_disk();
+void __stdcall close_settings_disk(long);
 
 // The number of the console's account, in two halves; 0 before the console has one.
 // @retail 0x3a08e5
@@ -61,7 +61,7 @@ HRESULT c_client::client_start(dword *heap_size)
 	for (dword i = 0; i < 3; i++)
 		online_print(servers[i].name, sizeof(servers[i].name), g_online_ticket_server_names[i], domain[0] == 0 ? "" : ".", domain);
 
-	settings = function_3cf8ae();
+	settings = open_settings_disk();
 	if (settings == -1)
 		return E_FAIL;
 	if (FAILED(cache_open(0, 0, 0, 0, &account_file, &account_file_task)))
@@ -75,7 +75,7 @@ HRESULT c_client::client_start(dword *heap_size)
 			memset(&machine, 0, 0x6c);
 	}
 	kerberos_init_module(&asn_module);
-	function_3cf913(this);
+	network_set_client(this);
 	references = 1;
 	return 0;
 }
@@ -164,12 +164,12 @@ HRESULT c_client::console_get_serial(byte *serial)
 void c_client::client_stop()
 {
 	if (settings != -1)
-		function_3cf8fc(settings);
+		close_settings_disk(settings);
 	account_file_close();
 	client_flush_files();
 	HeapDestroy(heap);
 	heap = 0;
-	function_3cf913(0);
+	network_set_client(0);
 }
 
 // Starts the network and makes the client; further calls only count.
@@ -181,7 +181,7 @@ HRESULT __stdcall XOnlineStartup(dword *heap_size)
 	while (try_lock(&g_online_client_lock) != 0)
 		function_2d6426(0);
 	HRESULT result = 0;
-	if (function_3cd58d(0x200, network) != 0)
+	if (WSAStartup(0x200, network) != 0)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		if (SUCCEEDED(result))
@@ -212,7 +212,7 @@ HRESULT __stdcall XOnlineStartup(dword *heap_size)
 		else
 			client->references++;
 		if (FAILED(result))
-			function_3cd688();
+			WSACleanup();
 		else
 			client->events.events_init(client);
 	}
@@ -239,7 +239,7 @@ HRESULT __stdcall XOnlineCleanup()
 			online_free(client, 0x8001);
 			g_online_client = 0;
 		}
-		function_3cd688();
+		WSACleanup();
 	}
 	g_online_client_lock = 0;
 	return result;
@@ -329,7 +329,7 @@ long c_client::router_get_type()
 	// without the two services, or as long as the probe runs, the answer is "open"
 	if (address.value != 0 && other_service)
 	{
-		switch (function_3cfbd1(address.value, close))
+		switch (network_test_router(address.value, close))
 		{
 		case 0:
 		case 1:

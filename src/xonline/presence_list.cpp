@@ -62,7 +62,7 @@ HRESULT c_peer_list::prepare_stop_request()
 		body->size = 8;
 		body->user = user;
 		body->id = users[user].id;
-		if (client->function_3cfd65(body->address, 0) != 6)
+		if (client->network_poll_logon(body->address, 0) != 6)
 			result = E_FAIL;
 		else
 		{
@@ -93,7 +93,7 @@ HRESULT c_peer_list::prepare_news_request()
 		body->field_2a = 0;
 		body->most = MOST_PEERS;
 		body->room = NEWS_ROOM;
-		if (client->function_3cfd65(body->address, 0) != 6)
+		if (client->network_poll_logon(body->address, 0) != 6)
 			result = E_FAIL;
 		else
 		{
@@ -355,7 +355,7 @@ HRESULT c_peer_list::read_news()
 			result = ONLINE_UNEXPECTED;
 			goto done;
 		}
-		client->function_3cf93f(user, reply->counters, reply->counter_count);
+		client->network_store_notices(user, reply->counters, reply->counter_count);
 		byte *end = (byte *)reply + reply->size + 0x20;
 		byte *next = (byte *)&reply->counters[reply->counter_count];
 		if (next > end)

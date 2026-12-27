@@ -43,14 +43,14 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 		if (send_to(current->socket, &buffer, 1, &size, 0, &address, sizeof(address), &task->send, 0) == -1)
 		{
 			current->services_state = REQUEST_NOT_SENT;
-			current->error = function_3cd718();
+			current->error = WSAGetLastError();
 			result = LOGON_SERVICES_FAILED;
 		}
 		else
 		{
 			current->services_state = REQUEST_SENT;
 			task->deadline = function_3314b0() + g_online_ticket_timeouts[task->attempt];
-			function_3cf990(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
+			network_set_timer(&task->timer, task->event, g_online_ticket_timeouts[task->attempt]);
 		}
 	}
 	return result;
@@ -400,14 +400,14 @@ void c_client::services_ticket_free(s_services_task *task)
 	if (task->lookup.server != 0)
 		task_close(&task->lookup);
 	if (current->socket != -1)
-		function_3cd206(current->socket);
+		cancel_socket_requests(current->socket);
 	if (task->new_ticket != 0)
 		heap_free(task->new_ticket);
 	if (task->old_ticket != 0)
 		heap_free(task->old_ticket);
 	if (task->ticket != 0)
 		heap_free(task->ticket);
-	function_3cf990(&task->timer, 0, -1);
+	network_set_timer(&task->timer, 0, -1);
 	heap_free(task);
 }
 

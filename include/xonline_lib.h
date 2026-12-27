@@ -65,19 +65,19 @@ void __stdcall function_36d1ee(void *cipher, dword size, const void *key);      
 void __stdcall function_36d1f4(dword cipher, dword size, void *out, const void *in, void *table, dword encrypt, void *feedback);   // XcBlockCryptCBC
 void __stdcall function_36d1fa(dword cipher, void *table, const void *key);                                               // XcKeyTable
 void __stdcall function_36d200(void *key, dword size);                                                                    // XcDESKeyParity
-void __stdcall function_3cd0b5(struct s_network_status *);
-long __stdcall function_3cd0c0(void *out, dword size);                                                                    // random bytes
-dword __stdcall function_3cd17d(struct s_network_address *);
-long __stdcall function_3cd188(long family, long type, long protocol);                                                    // socket
-long __stdcall function_3cd193(long socket);                                                                              // closesocket
-long __stdcall function_3cd19e(long socket, long how);                                                                    // shutdown
-long __stdcall function_3cd1b4(long socket, long level, long option, const void *value, long size);                       // setsockopt
-long __stdcall function_3cd1dd(long socket, const struct s_socket_address *address, long size);                           // connect
-long __stdcall function_3cd206(long socket);
-long __stdcall function_3cd263(long socket, struct s_buffer *, long count, dword *sent, long, const struct s_socket_address *, long, struct s_overlapped *, long);   // WSASendTo
-HRESULT __stdcall function_3cd316(dword address, dword service, dword *out);
-dword __stdcall function_3cd718();                                                                                        // the last error of the sockets
-long __stdcall function_3cf9d6(long disk, dword sector, void *, dword size);                                              // reads a sector
+void __stdcall network_get_state(struct s_network_status *);
+long __stdcall network_random_bytes(void *out, dword size);                                                               // random bytes
+dword __stdcall network_get_own_address(struct s_network_address *);
+long __stdcall socket(long family, long type, long protocol);
+long __stdcall closesocket(long socket);
+long __stdcall shutdown(long socket, long how);
+long __stdcall setsockopt(long socket, long level, long option, const void *value, long size);
+long __stdcall connect(long socket, const struct s_socket_address *address, long size);
+long __stdcall cancel_socket_requests(long socket);
+long __stdcall WSASendTo(long socket, struct s_buffer *, long count, dword *sent, long, const struct s_socket_address *, long, struct s_overlapped *, long);
+HRESULT __stdcall network_address_for_server(dword address, dword service, dword *out);
+dword __stdcall WSAGetLastError();                                                                                        // the last error of the sockets
+long __stdcall read_settings_sector(long disk, dword sector, void *, dword size);                                         // reads a sector
 
 // results of the tasks and of the public functions: 0 = good, or the task goes on; below 0x80000000 a success
 #define ONLINE_DONE               0x1500f0    // the task has ended well
@@ -3108,24 +3108,24 @@ struct c_client
 	dword get_notices_without_lists() { return notices_without_lists; }
 
 	// of the network library, which keeps its state in the same object
-	void function_3cf913(void *);
-	long function_3cf91e(qword *ids);
-	dword function_3cf929(long player);
-	void function_3cf934(long player, dword *counters, dword count);
-	void function_3cf93f(long player, dword *counters, dword count);
-	long function_3cf94a(long player, void *event);
-	void function_3cf955(long player, long event_number);
-	void function_3cf960(long player, dword state, qword *session, long size, long data, long changed);
-	void function_3cf96f(dword rate, dword seconds);
-	void function_3cf97a();
-	void function_3cf985();
-	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
-	void function_3cf99b(long lock);
-	dword function_3cf9a6();
-	void function_3cfbc6(dword address, qword *ids, void *event);
-	dword function_3cfbd1(dword address, dword close);
-	void function_3cfd2e();
-	dword function_3cfd65(void *own_address, dword *reason);
+	void network_set_client(void *);
+	long network_change_users(qword *ids);
+	dword network_get_first_notice(long player);
+	void network_read_notices(long player, dword *counters, dword count);
+	void network_store_notices(long player, dword *counters, dword count);
+	long network_add_notice_event(long player, void *event);
+	void network_remove_notice_event(long player, long event_number);
+	void network_set_presence(long player, dword state, qword *session, long size, long data, long changed);
+	void network_set_send_rate(dword rate, dword seconds);
+	void network_read_system_time();
+	void network_log_off();
+	void network_set_timer(s_timer *timer, void *event, dword milliseconds);
+	void network_hold(long lock);
+	dword network_most_channel_data();
+	void network_log_on(dword address, qword *ids, void *event);
+	dword network_test_router(dword address, dword close);
+	void network_configure_if_idle();
+	dword network_poll_logon(void *own_address, dword *reason);
 
 	__forceinline void *allocate(long pooled, dword size, dword tag)
 	{
@@ -3349,7 +3349,7 @@ inline int compare_sessions(const void *a, const void *b) { int order = memcmp(a
 
 __forceinline long get_settings(long handle, dword kind, void *data, dword size)
 {
-	return function_3cf9d6(handle, kind, data, size);
+	return read_settings_sector(handle, kind, data, size);
 }
 
 inline s_large at_position(dword low)
@@ -3361,7 +3361,7 @@ inline s_large at_position(dword low)
 
 __forceinline long send_to(long socket, s_buffer *buffers, long count, dword *sent, long flags, const s_socket_address *address, long address_size, s_overlapped *overlapped, long done)
 {
-	return function_3cd263(socket, buffers, count, sent, flags, address, address_size, overlapped, done);
+	return WSASendTo(socket, buffers, count, sent, flags, address, address_size, overlapped, done);
 }
 
 __forceinline void close_task(c_client *client, void **task)

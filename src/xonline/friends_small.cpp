@@ -33,7 +33,7 @@ HRESULT c_client::friends_new_message(dword message, dword size, s_friends_messa
 	body->type = message;
 	body->size = size - MESSAGE_HEAD;
 	body->sequence = sequence++;
-	function_3cfd65(body->address, 0);
+	network_poll_logon(body->address, 0);
 	*out = body;
 	return 0;
 }

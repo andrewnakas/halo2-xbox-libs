@@ -23,35 +23,35 @@ struct s_wait { long seconds; long microseconds; };
 
 void *__stdcall function_012280(dword size, dword tag);
 void __stdcall function_0122c0(void *memory, dword tag);
-long __stdcall function_3cd1a9(long socket, long command, dword *argument);
-long __stdcall function_3cd1e8(long, s_socket_set *read, s_socket_set *write, s_socket_set *failed, const s_wait *wait);
-long __stdcall function_3cd1f7(long socket, s_overlapped *, dword *done, long wait, dword *flags);
-long __stdcall function_3cd21c(long socket, s_buffer *, dword count, dword *done, dword *flags, s_overlapped *, void *);
-long __stdcall function_3cd245(long socket, s_buffer *, dword count, dword *done, dword flags, s_overlapped *, void *);
+long __stdcall ioctlsocket(long socket, long command, dword *argument);
+long __stdcall select(long, s_socket_set *read, s_socket_set *write, s_socket_set *failed, const s_wait *wait);
+long __stdcall WSAGetOverlappedResult(long socket, s_overlapped *, dword *done, long wait, dword *flags);
+long __stdcall WSARecv(long socket, s_buffer *, dword count, dword *done, dword *flags, s_overlapped *, void *);
+long __stdcall WSASend(long socket, s_buffer *, dword count, dword *done, dword flags, s_overlapped *, void *);
 
 __forceinline long set_blocking(long socket, long command, dword *argument)
 {
-	return function_3cd1a9(socket, command, argument);
+	return ioctlsocket(socket, command, argument);
 }
 
 __forceinline long connect_to(long socket, const s_socket_address *address, long size)
 {
-	return function_3cd1dd(socket, address, size);
+	return connect(socket, address, size);
 }
 
 __forceinline long get_result(long socket, s_overlapped *overlapped, dword *done, long wait, dword *flags)
 {
-	return function_3cd1f7(socket, overlapped, done, wait, flags);
+	return WSAGetOverlappedResult(socket, overlapped, done, wait, flags);
 }
 
 __forceinline long send_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword flags, s_overlapped *overlapped, void *routine)
 {
-	return function_3cd245(socket, buffers, count, done, flags, overlapped, routine);
+	return WSASend(socket, buffers, count, done, flags, overlapped, routine);
 }
 
 __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword *flags, s_overlapped *overlapped, void *routine)
 {
-	return function_3cd21c(socket, buffers, count, done, flags, overlapped, routine);
+	return WSARecv(socket, buffers, count, done, flags, overlapped, routine);
 }
 
 // Memory from the title, with a tag that shows it belongs to this library.
@@ -174,9 +174,9 @@ HRESULT c_client::socket_connect_run(s_socket_transfer *receive)
 	failed.count = 1;
 	failed.sockets[0] = receive->socket;
 	receive->result = 0;
-	long count = function_3cd1e8(1, 0, &write, &failed, &wait);
+	long count = select(1, 0, &write, &failed, &wait);
 	if (count == SOCKET_ERROR)
-		receive->result = HRESULT_FROM_WIN32(function_3cd718());
+		receive->result = HRESULT_FROM_WIN32(WSAGetLastError());
 	else if (count != 0)
 	{
 		receive->result = ONLINE_DONE;
@@ -193,10 +193,10 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket
 	HRESULT result = 0;
 	dword on = 1;
 	if (set_blocking(receive->socket, FIONBIO, &on) == SOCKET_ERROR)
-		return HRESULT_FROM_WIN32(function_3cd718());
+		return HRESULT_FROM_WIN32(WSAGetLastError());
 	if (connect_to(receive->socket, address, sizeof(*address)) == SOCKET_ERROR)
 	{
-		dword error = function_3cd718();
+		dword error = WSAGetLastError();
 		if (error != WSAEWOULDBLOCK)
 			result = HRESULT_FROM_WIN32(error);
 	}
@@ -225,7 +225,7 @@ HRESULT c_client::socket_transfer_run(s_socket_transfer *receive)
 {
 	if (get_result(receive->socket, &receive->overlapped, &receive->done, 0, &receive->flags) == 0)
 	{
-		dword error = function_3cd718();
+		dword error = WSAGetLastError();
 		if (error == ERROR_IO_PENDING || error == ERROR_IO_INCOMPLETE)
 			receive->result = 0;
 		else
@@ -248,7 +248,7 @@ HRESULT c_client::socket_transfer_start(s_socket_transfer *receive, long send)
 		status = receive_buffers(receive->socket, receive->buffers, receive->count, &receive->done, &receive->flags, &receive->overlapped, 0);
 	if (status == SOCKET_ERROR)
 	{
-		dword error = function_3cd718();
+		dword error = WSAGetLastError();
 		if (error != ERROR_IO_PENDING)
 			result = HRESULT_FROM_WIN32(error);
 	}

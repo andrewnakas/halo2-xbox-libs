@@ -139,8 +139,8 @@ HRESULT c_client::friends_init()
 		memset(&players[i], 0, sizeof(s_player));
 		players[i].flags |= PLAYER_NEW;
 	}
-	function_3cd0c0(random_id, sizeof(random_id));
-	function_3cd0c0(random_key, sizeof(random_key));
+	network_random_bytes(random_id, sizeof(random_id));
+	network_random_bytes(random_key, sizeof(random_key));
 	random_id[0] = (random_id[0] & 0xf) | 0x80;
 	return 0;
 }
@@ -221,7 +221,7 @@ HRESULT c_client::notification_set_state(long player, dword state, qword session
 	if (0 == (state & FRIEND_ONLINE))           // this way round only for the compiler
 		state |= FRIEND_ONLINE | FRIEND_HIDDEN;
 	state = friends_count_guests(*(qword *)&online_users[player].id) << 5 | (state & ~FRIEND_GUESTS);
-	function_3cf960(player, state, &session, size, data, ((players[player].state ^ state) & 0x10) || memcmp(&players[player].session, &session, 8) != 0);
+	network_set_presence(player, state, &session, size, data, ((players[player].state ^ state) & 0x10) || memcmp(&players[player].session, &session, 8) != 0);
 	players[player].state = state;
 	players[player].session = session;
 	return 0;

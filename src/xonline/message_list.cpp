@@ -424,7 +424,7 @@ void c_client::messages_free_list(long user, s_message_list *list)
 	}
 	if (list->event_number != 0)
 	{
-		function_3cf955(user, list->event_number);
+		network_remove_notice_event(user, list->event_number);
 		list->event_number = 0;
 	}
 	memory_free(list, 0x8092);

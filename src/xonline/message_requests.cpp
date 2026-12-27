@@ -233,7 +233,7 @@ HRESULT c_client::message_request_new(long service, dword request, dword size, d
 		(*body)->type = request;
 		(*body)->size = size - 0x20;
 		(*body)->sequence = sequence++;
-		function_3cfd65((*body)->address, 0);
+		network_poll_logon((*body)->address, 0);
 		(*info)->result = 0;
 		(*info)->expected_reply = expected_reply;
 		(*info)->time = 0;

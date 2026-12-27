@@ -9,9 +9,9 @@
 #define PRESENCE_ERROR_2005        0x80152005
 
 long __stdcall function_36d206(void *result, const void *base, const void *exponent, const void *modulus, dword count);   // XcModExp
-void __stdcall function_3cfce0(dword);
+void __stdcall network_set_forwarded_port(dword);
 
-extern const byte data_3e0130[0x60], data_3e0190[0x60];
+extern const byte g_exchange_prime[0x60], g_exchange_base[0x60];
 
 __forceinline long find_service(const s_service *services, dword id)
 {
@@ -34,12 +34,12 @@ void c_client::services_file_delete()
 // @retail 0x3a3700
 void c_client::logon_free(s_logon_task *task)
 {
-	function_3cfd65(0, 0);
-	function_3cf990(&task->timer, 0, -1);
+	network_poll_logon(0, 0);
+	network_set_timer(&task->timer, 0, -1);
 	server_address = 0;
 	if (task->socket != -1)
 	{
-		function_3cd193(task->socket);
+		closesocket(task->socket);
 		task->socket = -1;
 	}
 	if (task->gateway_task != 0)
@@ -66,7 +66,7 @@ void c_client::logon_free(s_logon_task *task)
 		ticket_file_close();
 		services_file_close();
 		friends_shut_down();
-		function_3cf985();
+		network_log_off();
 		online_users = 0;
 		*(dword *)user_marks = 0;
 		for (dword i = 0; i < ticket_count; i++)
@@ -244,7 +244,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			memory_free(task->gateway, 0x8043);
 			task->gateway = 0;
 			if (result == ONLINE_DONE || result == GATEWAY_NOT_FOUND)
-				function_3cfce0(value);
+				network_set_forwarded_port(value);
 		}
 	}
 
@@ -302,10 +302,10 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			case LOGON_ADDRESS:
 			{
 				s_network_address address;
-				dword flags = function_3cd17d(&address);
+				dword flags = network_get_own_address(&address);
 				if (flags == 0)
 				{
-					function_3cf990(&task->timer, task->event, 200);
+					network_set_timer(&task->timer, task->event, 200);
 					break;
 				}
 				// 0x20 = a gateway, 0x40 = a name server, 0x8000 = something is wrong with the network
@@ -319,7 +319,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				if (logon == task)
 				{
 					s_network_status status;
-					function_3cd0b5(&status);
+					network_get_state(&status);
 					if (status.has_router != 0)
 					{
 						if (FAILED(gateway_start(status.router, status.port, task->event, task->gateway)))
@@ -333,7 +333,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					}
 				}
 				task->deadline = function_3314b0() + 90000;
-				function_3cf990(&task->timer, task->event, 90000);
+				network_set_timer(&task->timer, task->event, 90000);
 				task->state = LOGON_START_ACCOUNT;
 				again = 1;
 				break;
@@ -523,8 +523,8 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					}
 					if (task == logon || i == 16)
 					{
-						function_3cd0c0(session->private_number, sizeof(session->private_number));
-						if (!function_36d206(session->public_number, data_3e0190, session->private_number, data_3e0130, 0x18))
+						network_random_bytes(session->private_number, sizeof(session->private_number));
+						if (!function_36d206(session->public_number, g_exchange_base, session->private_number, g_exchange_prime, 0x18))
 						{
 							task->status = ONLINE_UNEXPECTED;
 							goto done;
@@ -663,7 +663,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					machine_account_save();
 				}
 				dword limits = task->tickets[0]->send_limits;
-				function_3cf96f(limits & 0xffffff00, limits & 0xff);
+				network_set_send_rate(limits & 0xffffff00, limits & 0xff);
 				if (task == change)
 				{
 					for (i = 0; i < 16; i++)
@@ -674,11 +674,11 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 							goto done;
 						}
 					}
-					function_3cf99b(1);
+					network_hold(1);
 					for (i = 0; i < 16; i++)
 						if (services[i].result == 0)
 							services[i].ticket = task->services[i].ticket;
-					function_3cf99b(0);
+					network_hold(0);
 					for (i = 0; i < ticket_count; i++)
 						heap_free(tickets[i]);
 					ticket_count = task->ticket_count;
@@ -689,7 +689,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						ids[i] = (task->users[i].flags & GUEST_NUMBER) ? 0 : task->users[i].id;
 					for (i = 0; i < 4; i++)
 						feedback_forget_sent(i);
-					if (!function_3cf91e(ids))
+					if (!network_change_users(ids))
 					{
 						task->status = ONLINE_CHANGE_FAILED;
 						goto done;
@@ -698,7 +698,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					if (logon->event != 0)
 						for (i = 0; i < 4; i++)
 							if (players[i].messages != 0)
-								players[i].messages->event_number = function_3cf94a(i, logon->event);
+								players[i].messages->event_number = network_add_notice_event(i, logon->event);
 					events.events_change_players(kept_users, task->users);
 					task->gateway_state = LOGON_STEP_RUNNING;
 					task->state = LOGON_GATEWAY;
@@ -719,7 +719,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						if ((id = services[i].id) != 0 && (remote = services[i].address) != 0 && services[i].result == 0)
 						{
 							dword address;
-							if (function_3cd316(remote, id, &address) != 0)
+							if (network_address_for_server(remote, id, &address) != 0)
 							{
 								result = LOGON_GATEWAY_FAILED;
 								break;
@@ -738,7 +738,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					dword address = SUCCEEDED(service_get_info(SERVICE_PRESENCE, &info)) ? info.address : 0;
 					if (address == 0)
 						address = SUCCEEDED(service_get_info(SERVICE_SIGNATURES, &info)) ? info.address : 0;
-					function_3cfbc6(address, ids, task->event);
+					network_log_on(address, ids, task->event);
 					if (address == 0)
 					{
 						task->state = LOGON_ASK_KEY;
@@ -749,7 +749,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						if (task->event != 0)
 							for (i = 0; i < 4; i++)
 								if (players[i].messages != 0)
-									players[i].messages->event_number = function_3cf94a(i, task->event);
+									players[i].messages->event_number = network_add_notice_event(i, task->event);
 						task->gateway_state = LOGON_STEP_RUNNING;
 						task->state = LOGON_GATEWAY;
 					}
@@ -763,14 +763,14 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			}
 			case LOGON_GATEWAY:
 			{
-				dword gateway = function_3cfd65(0, 0);
+				dword gateway = network_poll_logon(0, 0);
 				if (gateway == GATEWAY_LOST)
 				{
 					task->gateway_state = LOGON_STEP_FAILED;
 					if (!task->reconnected)
 					{
 						task->reconnected = 1;
-						function_3cf985();
+						network_log_off();
 						for (i = 0; i < 4; i++)
 							if (players[i].messages != 0)
 								players[i].messages->event_number = 0;
@@ -803,7 +803,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			case LOGON_PRESENCE:
 			{
 				reason = 0;
-				switch (function_3cfd65(0, &reason))
+				switch (network_poll_logon(0, &reason))
 				{
 				default:
 					if (task->presence_task == 0)
@@ -821,7 +821,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					}
 					else if (result == PRESENCE_ERROR_2005)
 					{
-						function_3cf985();
+						network_log_off();
 						services_file_delete();
 						if (task == logon)
 						{
@@ -856,7 +856,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 							for (i = 0; i < 4; i++)
 								task->user_results[i] = task->users[i].result;
 							task->status = ONLINE_CHANGE_FAILED;
-							function_3cf985();
+							network_log_off();
 							for (i = 0; i < 4; i++)
 								if (players[i].messages != 0)
 									players[i].messages->event_number = 0;
@@ -945,7 +945,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						value = 1;
 				}
 				// value: another service is there, too
-				if (address.value != 0 && value && function_3cfbd1(address.value, close) == 4)
+				if (address.value != 0 && value && network_test_router(address.value, close) == 4)
 				{
 					function_2d61cb(task->event);
 					break;
@@ -966,7 +966,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				if (task == logon && SUCCEEDED(task->status))
 				{
 					reason = 0;
-					switch (function_3cfd65(0, &reason))
+					switch (network_poll_logon(0, &reason))
 					{
 					case GATEWAY_LOST:
 						if (reason == 2 && task == logon)
@@ -1009,7 +1009,7 @@ done:
 		}
 		if (task->socket != -1)
 		{
-			function_3cd193(task->socket);
+			closesocket(task->socket);
 			task->socket = -1;
 		}
 		if (FAILED(task->status) && task == change && online_users == kept_users)

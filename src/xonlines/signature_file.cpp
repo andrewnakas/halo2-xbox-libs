@@ -124,7 +124,7 @@ void __stdcall function_2d6f8a(void *context, const void *data, dword size);    
 void __stdcall function_2d6f90(void *context);                                     // XcSHAInit
 
 extern const byte g_signature_file_upper_case[];           // letters folded to upper case
-extern void *data_48481c;                  // the network stack
+extern void *g_network_stack;                  // the network stack
 extern dword g_signature_file_first_hash;                  // the lowest number with a hash made here
 extern void *g_signature_file_handle;                  // the file
 extern dword g_signature_file_next_number;                  // the next number for the others
@@ -162,7 +162,7 @@ __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
 extern "C" dword __stdcall XNetGetEthernetLinkStatus()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (data_48481c == 0 && current_processor()->in_dpc == 0)
+	if (g_network_stack == 0 && current_processor()->in_dpc == 0)
 		PhyInitialize(FALSE, 0);
 	dword state = PhyGetLinkState(FALSE);
 	KfLowerIrql(irql);

@@ -171,7 +171,7 @@ HRESULT c_client::teams_ask_step(s_teams_task *task)
 			task->body.type = TEAMS_FOR_REQUEST;
 			task->body.size = 0xc;
 			task->body.user = i;
-			function_3cfd65(task->body.online_id, 0);
+			network_poll_logon(task->body.online_id, 0);
 			task->body.id = online_users[i].id;
 			task->body.title_id = team_title.get(title_id);
 			result = web_request_init(0x13, 4, "/xpnfront/xteams.srf", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->body, sizeof(task->body), 30000, task->event, &task->request, 0, 0);

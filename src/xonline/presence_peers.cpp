@@ -315,7 +315,7 @@ HRESULT c_peer_list::prepare_request()
 	body->user = user;
 	body->id = users[user].id;
 	body->count = (word)slot_count;
-	if (client->function_3cfd65(body->address, 0) != GATEWAY_ON)
+	if (client->network_poll_logon(body->address, 0) != GATEWAY_ON)
 		result = E_FAIL;
 	else
 	{

@@ -80,7 +80,7 @@ void c_player_events::read_counters()
 		counters[COUNTER_MESSAGES] = 15;
 		counters[COUNTER_DETAILS] = 0x1f;
 		counters[COUNTER_REMOVED] = 0x2f;
-		client->function_3cf934(player, counters, COUNTER_WORDS);
+		client->network_read_notices(player, counters, COUNTER_WORDS);
 		time = function_3314b0();
 	}
 }

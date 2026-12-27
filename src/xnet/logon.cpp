@@ -1,0 +1,748 @@
+// What the online library needs: the logon with the challenge of the server, the users and their notices, timers, the test of the
+// router. Begin with log_on, poll_logon and log_off; test_router at the end stands for itself.
+// @flags /O1 /Oi /Ob1
+#include "xnet.h"
+
+#define NAKED __declspec(naked)
+
+enum
+{
+	k_log_off_seconds = 5,        // so long log_off waits for the disc
+	k_event_timer_extra = 25,     // milliseconds that set_event_timer adds; the code does not show why
+};
+
+// the event of a handle, with a reference; 0 if there is none. It comes back in the place of the handle, where retail has it, too
+__forceinline void *reference_event(HANDLE &handle)
+{
+	if (handle != 0 && ObReferenceObjectByHandle(handle, &ExEventObjectType, &handle) == 0)
+		return handle;
+	return 0;
+}
+
+void __fastcall run_server_code(void *code, const void *version);
+
+extern OBJECT_STRING g_disc_drive_name;
+
+// closes the channel for the test of the router, if that is wanted, and forgets it
+__forceinline void end_router_test(c_stack *stack, long close)
+{
+	if (stack->router_channel != 0 && close)
+		stack->channel_close(stack->router_channel, k_close_by_stack);
+	stack->router_channel = 0;
+}
+
+// Takes over which online library is there; with 0 there is none any more, and the logon ends.
+// @retail 0x3d36f5
+void c_stack::set_client(c_client *client)
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (client == 0)
+		log_off();
+	this->client = client;
+	KfLowerIrql(irql);
+}
+
+// Begins the logon: connects the server at `address`, for the users in `ids` (0 to keep those that we have). The event is set at
+// each step, and poll_logon has to be called then; without a good event nothing happens. With 0 for the address the logon counts
+// as done at once; without a channel to a server at this address it has failed.
+// @retail 0x3d3b16
+void c_stack::log_on(dword address, const s_block8 *ids, HANDLE event_handle)
+{
+	s_irql irql;
+	irql.raise();
+	send_done_milliseconds = KeTickCount;
+	void *event = reference_event(event_handle);
+	logon_event = event;
+	if (event != 0)
+	{
+		if (address != 0)
+		{
+			server = channel_find(address);
+			if (server != 0 && (server->flags & k_channel_server))
+			{
+				if (ids != 0)
+				{
+					s_user *user = users;
+					for (s_user *end = user + k_user_count; user < end; user++, ids++)
+						user->id = *ids;
+				}
+				logon_state = k_logon_connecting;
+				channel_connect(server);
+			}
+			else
+			{
+				server = 0;
+				logon_state = k_logon_failed;
+				KeSetEvent((KEVENT *)event, 1, 0);
+			}
+		}
+		else
+		{
+			logon_state = k_logon_done;
+			KeSetEvent((KEVENT *)event, 1, 0);
+		}
+	}
+	irql.lower();
+}
+
+// Ends the logon, and forgets the users and all online channels. If a read from the disc is still running, it waits for that at
+// most five seconds.
+// @retail 0x3d30ee
+void c_stack::log_off()
+{
+	if (logon_state == k_logon_reading)
+	{
+		dword end = time + SECONDS(k_log_off_seconds);
+		while (challenge->status.Status == STATUS_PENDING && time <= end)
+		{
+			LARGE_INTEGER delay;
+			delay.QuadPart = MILLISECONDS_FROM_NOW(10);
+			KeWaitForSingleObject(logon_event, UserRequest, UserMode, 0, &delay);
+		}
+		if (challenge->device != 0)
+		{
+			ObfDereferenceObject(challenge->device);
+			challenge->device = 0;
+		}
+	}
+	s_irql irql;
+	irql.raise();
+	logon_state = k_logon_none;
+	server = 0;
+	if (router_state == k_router_unknown)
+		router_state = k_router_none;
+	router_channel = 0;
+	if (logon_event != 0)
+	{
+		ObfDereferenceObject(logon_event);
+		logon_event = 0;
+	}
+	for (long i = 0; i < k_user_count; i++)
+		for (long j = 0; j < k_notice_event_count; j++)
+			if (users[i].events[j] != 0)
+				ObfDereferenceObject(users[i].events[j]);
+	memset(users, 0, sizeof(users));
+	any_change = 0;
+	changes_number = 0;
+	notices_number = 0;
+	close_reason = 0;
+	if (challenge != 0)
+		memset(challenge, 0, sizeof(*challenge));
+	channels_close(1);
+	irql.lower();
+}
+
+// Does the next step of the logon, if one is due, and returns its state (k_logon_...). A step is due only after a challenge of
+// the server: its code, which must be signed, is run, a sector of the disc is read, and the results go back. The three pointers
+// may be 0: `own_id` gets the online id of this console, or zeros as long as it is not known; `changed` whether there is a lease
+// or a PPP session to be saved; `reason` why the server has closed the channel.
+// @retail 0x3d2d0f
+dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
+{
+	s_challenge *challenge = this->challenge;
+	// first step: runs the code, then begins to read the sector
+	if (logon_state == k_logon_challenged)
+	{
+		if (challenge->size > k_challenge_code)
+		{
+			byte digest[k_digest_size];
+			dword size = challenge->size - k_challenge_code;
+			sha1_digest(&size, sizeof(size), challenge->code, size, 0, 0, digest, sizeof(digest));
+			if (XcVerifyPKCS1Signature_36d20c(challenge->signature, XePublicKeyData, digest))
+			{
+				memset(challenge->signature, 0, sizeof(challenge->signature));
+				run_server_code(challenge->code, &XboxKrnlVersion);
+				KfLowerIrql(PASSIVE_LEVEL);    // the code may have raised it
+				memcpy(challenge->result, challenge->signature, sizeof(challenge->result));
+			}
+			else
+				challenge->result[0] = k_challenge_bad_signature;
+		}
+		logon_state = k_logon_reading;
+		challenge->status.Status = 0;
+		memset(challenge->code, 0, sizeof(challenge->code));
+		if (challenge->sector != 0)
+		{
+			void *device;
+			NTSTATUS status = ObReferenceObjectByName(&g_disc_drive_name, OBJ_CASE_INSENSITIVE, 0, 0, &device);
+			if (SUCCEEDED(status))
+			{
+				challenge->device = device;
+				LARGE_INTEGER offset;
+				offset.QuadPart = (qword)challenge->sector * k_disc_sector_size;
+				IRP *request = IoBuildSynchronousFsdRequest(IRP_MJ_READ, (DEVICE_OBJECT *)device, challenge->code, k_disc_sector_size, &offset, (KEVENT *)logon_event, &challenge->status);
+				challenge->status.Status = STATUS_PENDING;
+				if (request == 0)
+					status = STATUS_INSUFFICIENT_RESOURCES;
+				else
+					status = IofCallDriver((DEVICE_OBJECT *)device, request);
+			}
+			if (status != STATUS_PENDING)
+				challenge->status.Status = status;
+		}
+	}
+	// second step, when the sector is there: the digests go to the server
+	if (logon_state == k_logon_reading && challenge->status.Status != STATUS_PENDING)
+	{
+		if (SUCCEEDED(challenge->status.Status))
+		{
+			if (challenge->start < k_disc_sector_size)
+				sha1_digest(challenge->code + challenge->start, k_disc_sector_size - challenge->start, 0, 0, 0, 0, challenge->digest, sizeof(challenge->digest));
+			if (challenge->digest_start <= k_disc_sector_size - k_digest_size)
+				memcpy(challenge->other_digest, challenge->code + challenge->digest_start, sizeof(challenge->other_digest));
+		}
+		else
+		{
+			challenge->digest[0] = k_challenge_read_error;
+			*(NTSTATUS *)&challenge->digest[1] = challenge->status.Status;
+		}
+		if (challenge->device != 0)
+		{
+			ObfDereferenceObject(challenge->device);
+			challenge->device = 0;
+		}
+		s_irql irql;
+		irql.raise();
+		logon_state = k_logon_answered;
+		server->tries = tries_of(this, server);
+		start_channel_timer(this, server);
+		channel_send_message(server, k_message_challenge_answer, challenge->digest, k_challenge_answer_size, 0, 0);
+		irql.lower();
+	}
+	// what the caller wants to know
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (own_id != 0)
+	{
+		if (server != 0 && logon_state >= k_logon_done)
+			memcpy(own_id, server->outside.online_id, sizeof(server->outside.online_id));
+		else
+			memset(own_id, 0, sizeof(server->outside.online_id));
+	}
+	if (changed != 0)
+		*changed = HAS_FLAG(state_flags_low, k_search_has_news);
+	if (reason != 0)
+		*reason = close_reason;
+	dword result = logon_state;
+	KfLowerIrql(irql);
+	return result;
+}
+
+// Calls the code of a challenge. edi gives it the 256 bytes in front of it, s_challenge::signature, where it leaves its result,
+// and edx `version`. Afterwards the registers that belong to the caller and the flags are as before, and eax, ecx and edx are 0,
+// so that nothing of what the code has left there stays.
+// @asm 0x3d0c9f
+// @retail 0x3d0c9f
+NAKED void __fastcall run_server_code(void *code, const void *version)
+{
+	__asm
+	{
+		push ebp
+		pushfd
+		push esi
+		push edi
+		push ebx
+		mov ebp, ecx
+		lea edi, [ebp - k_challenge_signature_size]
+		call ebp
+		pop ebx
+		pop edi
+		pop esi
+		popfd
+		pop ebp
+		xor eax, eax
+		xor ecx, ecx
+		xor edx, edx
+		ret
+	}
+}
+
+// Takes over which users are signed in now: keeps what is known of those that stay, and renews the channels to all servers, or
+// asks again where a channel is not open yet. True if that has begun; when it is done, check_users_changed sets the event of the
+// logon. False if `ids` is 0 or the logon is not done.
+// @retail 0x3d3c01
+long c_stack::change_users(const qword *ids)
+{
+	long result;
+	s_irql irql;
+	irql.raise();
+	if (ids == 0)
+	{
+		result = 0;
+		goto done;
+	}
+	if (logon_state != k_logon_done)
+	{
+		result = 0;
+		goto done;
+	}
+	{
+		logon_state = k_logon_changing;
+
+		// the users, each with the news that the server has not confirmed. `s_watch` has the users and what stands behind them in c_stack:
+		// worded for the compiler, only for the registers (docs/STEERED.md)
+		struct s_watch { s_user users[k_user_count]; union { byte changes[k_user_count]; dword any_change; }; };
+		s_user new_users[k_user_count];
+		byte new_changes[k_user_count];
+		memset(new_users, 0, sizeof(new_users));
+		memset(new_changes, 0, sizeof(new_changes));
+		for (dword i = 0; i < k_user_count; i++)
+		{
+			dword j = 0;
+			s_watch *watch = (s_watch *)users;
+			for (s_user *user = users; user < &users[k_user_count]; user++, j++)
+				if (*(qword *)&user->id != 0 && *(qword *)&user->id == ids[i])
+				{
+					new_changes[i] = watch->changes[j];
+					new_users[i] = *user;
+					memset(user, 0, sizeof(*user));
+					break;
+				}
+			*(qword *)&new_users[i].id = ids[i];
+		}
+		memcpy(users, new_users, sizeof(users));
+		any_change = *(dword *)new_changes;
+
+		// the channels
+		s_channel *channel = channels;
+		for (dword count = parameters.max_channels; count > 0; count--)
+		{
+			if ((channel->flags & k_channel_server) && channel->state > k_channel_new)
+			{
+				if (channel->state == k_channel_connecting)
+				{
+					channel_close(channel, k_close_by_stack);
+					channel->state = k_channel_new;
+					channel_connect(channel);
+				}
+				else
+					channel_renew(channel);
+			}
+			channel++;
+		}
+		check_users_changed();
+		result = 1;
+	}
+done:
+	irql.lower();
+	return result;
+}
+
+// Ends the change of users as soon as no channel to a server is being connected or renewed any more: the logon is done again, and
+// its event is set.
+// @retail 0x3d192c
+void c_stack::check_users_changed()
+{
+	if (logon_state != k_logon_changing)
+		return;
+	s_channel *channel = channels;
+	for (dword count = parameters.max_channels; count > 0; count--)
+	{
+		if ((channel->flags & k_channel_server)
+			&& (channel->state == k_channel_renewing || (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)))
+			return;
+		channel++;
+	}
+	logon_state = k_logon_done;
+	KeSetEvent((KEVENT *)logon_event, 1, 0);
+}
+
+// Takes over what the service shall tell others about a user: state, session and some data. What has changed goes to the server
+// with the next keep-alive message, or at once if `now` is set and the logon is done. False if there is no such user or too much
+// data.
+// @retail 0x3d2fea
+long c_stack::set_presence(dword index, dword state, const s_block8 *session_id, dword size, const void *data, long now)
+{
+	long result;
+	s_irql irql;
+	irql.raise();
+	if (index < k_user_count && size <= sizeof(users[0].data))
+	{
+		s_user *user = &users[index];
+		byte *change = &changes[index];
+		if (user->state != state)
+		{
+			user->state = state;
+			*change |= k_user_state_changed;
+			changes_number = 0;
+		}
+		if (memcmp(&user->session_id, session_id, sizeof(*session_id)) != 0)
+		{
+			user->session_id = *session_id;
+			*change |= k_user_session_changed;
+			changes_number = 0;
+		}
+		if (size != user->size || memcmp(user->data, data, size) != 0)
+		{
+			user->size = size;
+			if (size > 0)
+				memcpy(user->data, data, size);
+			*change |= k_user_data_changed;
+			changes_number = 0;
+		}
+		if (now && server != 0 && logon_state >= k_logon_done && (notices_number != 0 || any_change != 0))
+			channel_send_presence(server);
+		result = 1;
+	}
+	else
+		result = 0;
+	irql.lower();
+	return result;
+}
+
+// Returns the first dword behind the header of the notice at place 0; 0 if there is no such user.
+// @retail 0x3d197f
+dword c_stack::get_first_notice(dword index)
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	long result = index < k_user_count ? users[index].notices[1] : 0;
+	KfLowerIrql(irql);
+	return result;
+}
+
+// Copies the newest notices of a user into a list of `count` dwords. Each header in the list says which notice is wanted there;
+// one that the user does not have comes back without a stamp and with zeros. The first header that does not fit ends this. False
+// only if there is no such user.
+// @retail 0x3d19ad
+long c_stack::read_notices(dword index, dword *notices, dword count)
+{
+	long result;
+	s_irql irql;
+	irql.raise();
+	if (index < k_user_count)
+	{
+		s_user *user = &users[index];
+		dword *list = notices;
+		dword left = count;
+		while (left > 0)
+		{
+			dword header = *list;
+			dword place = NOTICE_PLACE(header);
+			dword size = NOTICE_SIZE(header);
+			dword *entry = &user->notices[place];
+			if (size > left || size + place > k_notice_dwords)
+				break;
+			dword own = *entry;
+			dword stamp = NOTICE_STAMP(own);
+			if (NOTICE_STAMP(own) > 0 && (NOTICE_PLACE(own) != place || NOTICE_LESS_ONE(own) != size - 1))
+				break;
+			if (stamp > 0)
+				memcpy(list, entry, size * sizeof(dword));
+			else
+			{
+				*list = NOTICE_WITHOUT_STAMP(header);
+				if (size > 1)
+					memset(list + 1, 0, size * sizeof(dword) - sizeof(dword));
+			}
+			list += size;
+			left -= size;
+		}
+		result = 1;
+	}
+	else
+		result = 0;
+	irql.lower();
+	return result;
+}
+
+// Takes over the notices of a user, a list of `count` dwords, that are newer than the known ones, and if there are any, sets the
+// events that wait for them. False only if there is no such user.
+// @retail 0x3d1a9b
+long c_stack::store_notices(dword index, const dword *notices, dword count)
+{
+	long result;
+	s_irql irql;
+	irql.raise();
+	if (index < k_user_count)
+	{
+		s_user *user = &users[index];
+		const dword *list = notices;
+		dword left = count;
+		long changed = 0;
+		while (left > 0)
+		{
+			dword header = *list;
+			dword place = NOTICE_PLACE(header);
+			dword size = NOTICE_SIZE(header);
+			dword *entry = &user->notices[place];
+			dword stamp = NOTICE_STAMP(header);
+			if (size > left)
+				break;
+			if (stamp != 0 && size + place <= k_notice_dwords && stamp > NOTICE_STAMP(*entry))
+			{
+				memcpy(entry, list, size * sizeof(dword));
+				changed = 1;
+			}
+			list += size;
+			left -= size;
+		}
+		if (changed)
+			for (long i = 0; i < k_notice_event_count; i++)
+				if (user->events[i] != 0)
+					KeSetEvent((KEVENT *)user->events[i], 1, 0);
+		result = 1;
+	}
+	else
+		result = 0;
+	irql.lower();
+	return result;
+}
+
+// Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if there is no such user or no room. For a
+// handle that is no event a number comes back, too, but nothing will be set.
+// @retail 0x3d1b75
+long c_stack::add_notice_event(dword index, HANDLE handle)
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (index < k_user_count)
+	{
+		s_user *user = &users[index];
+		long i = 0;
+		void *event = reference_event(handle);
+		for (; i < k_notice_event_count; i++)
+			if (user->events[i] == 0)
+			{
+				user->events[i] = event;
+				KfLowerIrql(irql);
+				return i + 1;
+			}
+		ObfDereferenceObject(event);
+	}
+	KfLowerIrql(irql);
+	return 0;
+}
+
+// Forgets an event of add_notice_event. True if there was one with this number.
+// @retail 0x3d1bf3
+long c_stack::remove_notice_event(dword index, dword number)
+{
+	long result;
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	if (index < k_user_count && number > 0 && number <= k_notice_event_count)
+	{
+		s_user *user = &users[index];
+		if (user->events[number - 1] != 0)
+		{
+			ObfDereferenceObject(user->events[number - 1]);
+			user->events[number - 1] = 0;
+			result = 1;
+			goto done;
+		}
+	}
+	result = 0;
+done:
+	KfLowerIrql(irql);
+	return result;
+}
+
+// Sets how many bits a second may go out through online channels (0 = no limit), and how many seconds a packet may have to wait
+// for its turn at that rate; one that would have to wait longer is dropped.
+// @retail 0x3d1c46
+void c_stack::set_send_rate(dword rate, dword ahead)
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	send_rate = rate != 0 ? MINIMUM(MAXIMUM(rate, k_lowest_rate), k_highest_rate) : 0;
+	send_ahead = MINIMUM(MAXIMUM(ahead, 1), k_hour) * 1000;    // in milliseconds
+	send_done_milliseconds = KeTickCount;
+	KfLowerIrql(irql);
+}
+
+// Reads the clock again; the messages that open a channel carry its time.
+// @retail 0x3d1ccc
+void c_stack::read_system_time()
+{
+	KIRQL irql = KeRaiseIrqlToDpcLevel();
+	KeQuerySystemTime(&system_time);
+	KfLowerIrql(irql);
+}
+
+// Lets an event be set after `delay` milliseconds, by the ticks of the stack; INFINITE stops the timer.
+// @retail 0x3d1cef
+void c_stack::set_event_timer(s_event_timer *timer, HANDLE handle, dword delay)
+{
+	s_irql irql;
+	irql.raise();
+	if (timer->callback == 0)
+		timer->initialize(&c_stack::event_timer_due);
+	if (timer->event != 0)
+	{
+		ObfDereferenceObject(timer->event);
+		timer->event = 0;
+	}
+	if (delay != INFINITE)
+	{
+		// milliseconds to ticks: the first tick comes when the rest of the current one is over
+		dword passed = KeTickCount - last_tick_milliseconds;
+		if (passed > k_tick_milliseconds)
+			passed = k_tick_milliseconds;
+		dword left = k_tick_milliseconds - passed;
+		delay += k_event_timer_extra;
+		delay = delay < left ? 0 : (delay - left + k_tick_milliseconds - 1) * SECONDS(1) / 1000;    // rounded up; retail multiplies by the ticks of a second
+		delay = delay + time + 1;
+		timer->event = reference_event(handle);
+	}
+	timer_set(timer, delay);
+	irql.lower();
+}
+
+// Sets the event of a timer of set_event_timer when its time is over, and lets go of it.
+// @retail 0x3d0cba
+void c_stack::event_timer_due(s_timer *timer)
+{
+	s_event_timer *event_timer = (s_event_timer *)timer;
+	if (event_timer->event != 0)
+	{
+		KeSetEvent((KEVENT *)event_timer->event, 1, 0);
+		ObfDereferenceObject(event_timer->event);
+		event_timer->event = 0;
+	}
+}
+
+// Tests what the router does with the port of this console: compares how two servers see it, and asks the second one, at the
+// made-up address `other_address`, for an echo. Returns k_router_..., and has to be called again as long as that is
+// k_router_unknown; if the test cannot be made, k_router_open for lack of a second server and k_router_many_ports for lack of a
+// first one. `close`: the channel to the second server is closed at the end.
+// @retail 0x3d3d5c
+long c_stack::test_router(dword other_address, long close)
+{
+	long result;
+	s_irql irql;
+	irql.raise();
+	if (router_state > k_router_none)
+	{
+		// the test runs, or has a result. As long as it runs, the echo is asked for again; its answer sets k_router_open
+		// (receive_channel_message). Without an answer in the end the router is k_router_silent
+		if (router_state == k_router_unknown)
+		{
+			s_channel *channel = router_channel;
+			if (channel->state >= k_channel_open)
+			{
+				byte seconds = seconds_of(this, channel);
+				dword now = time;
+				if (now - router_time > (dword)SECONDS(seconds))
+				{
+					if (router_tries == 0)
+					{
+						router_state = k_router_silent;
+						if (close)
+							channel_close(channel, k_close_by_stack);
+						router_channel = 0;
+					}
+					else
+					{
+						router_tries--;
+						router_time = now;
+						channel_send_echo(channel);
+					}
+				}
+			}
+			else
+			{
+				router_state = k_router_open;
+				if (close)
+					channel_close(channel, k_close_by_stack);
+				router_channel = 0;
+			}
+		}
+		else
+			end_router_test(this, close);
+		result = router_state;
+	}
+	else
+	{
+		// begins the test. First a server that sees us already: that of the logon, or any other one but the second. If there is none yet,
+		// a channel that is being connected is waited for, or a new one is connected
+		s_channel *first = server;
+		if (first == 0)
+		{
+			s_channel *pending = 0;
+			s_channel *fresh = 0;
+			first = channels;
+			for (dword count = parameters.max_channels; count > 0; count--)
+			{
+				if (first->state != k_channel_free && (first->flags & k_channel_server) && first->service_id != 0x11 /* which one that is does not show here */ && first->service_id != k_service_second)
+				{
+					if (first->state >= k_channel_open)
+						goto found;
+					if (pending == 0 && first->state >= k_channel_connecting && first->state <= k_channel_challenged)
+						pending = first;
+					else if (fresh == 0 && first->state == k_channel_new)
+						fresh = first;
+				}
+				first++;
+			}
+			if (pending != 0)
+			{
+				result = k_router_unknown;
+				goto done;
+			}
+			if (fresh != 0)
+			{
+				channel_connect(fresh);
+				result = k_router_unknown;
+				goto done;
+			}
+			result = k_router_many_ports;
+			goto done;
+		}
+found:
+		if (first->outside.address == address.value)
+			result = k_router_none;
+		else if (forwarded_port != 0 && (state_flags_high & (k_search_port_is_good >> 8)))
+		{
+			router_state = k_router_open;
+			result = k_router_open;
+		}
+		else
+		{
+			// a router stands between, and nothing says that it passes a port on. Then the second server, which must have another address:
+			// does it see the same port? If so, the echo begins; if not, the test is over
+			s_channel *channel = router_channel;
+			if (channel == 0)
+			{
+				channel = channel_find(other_address);
+				if (channel == 0 || !(channel->flags & k_channel_server) || channel->remote_address.value == first->remote_address.value)
+				{
+					result = k_router_open;
+					goto done;
+				}
+			}
+			if (channel->state >= k_channel_open)
+			{
+				if (channel->outside.port != first->outside.port)
+				{
+					router_state = k_router_many_ports;
+					end_router_test(this, close);
+				}
+				else
+				{
+					router_state = k_router_unknown;
+					router_tries = tries_of(this, channel) - 1;
+					router_time = time;
+					router_channel = channel;
+					channel_send_echo(channel);
+				}
+				result = router_state;
+			}
+			else if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
+			{
+				result = k_router_unknown;
+				goto done;
+			}
+			else if (channel->state == k_channel_new)
+			{
+				channel_connect(channel);
+				router_channel = channel;
+				result = k_router_unknown;
+				goto done;
+			}
+			else
+			{
+				end_router_test(this, close);
+				result = k_router_open;
+			}
+		}
+	}
+done:
+	irql.lower();
+	return result;
+}

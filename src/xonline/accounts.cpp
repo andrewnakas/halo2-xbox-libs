@@ -34,11 +34,11 @@ __forceinline long is_clean(const s_account *account)
 	return account->realm[23] == 0;
 }
 
-long __stdcall function_3cfa8d(long, dword, const void *, dword size);
+long __stdcall write_settings_sector(long, dword, const void *, dword size);
 
 __forceinline long set_settings(long handle, dword kind, const void *data, dword size)
 {
-	return function_3cfa8d(handle, kind, data, size);
+	return write_settings_sector(handle, kind, data, size);
 }
 
 // Waits until the file with the times of the last logons is open, or gives it up after an error.

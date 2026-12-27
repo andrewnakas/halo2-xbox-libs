@@ -22,19 +22,19 @@ inline void *set_if_empty(void **slot, void *value)
 	}
 }
 
-long __stdcall function_3cd1d2(long socket, const void *address, long size);
+long __stdcall bind(long socket, const void *address, long size);
 
 __forceinline void s_logon_task::set_socket_error()
 {
 	machine_state = REQUEST_NOT_SENT;
 	ticket_state = REQUEST_NOT_SENT;
 	services_state = REQUEST_NOT_SENT;
-	error = function_3cd718();
+	error = WSAGetLastError();
 }
 
 __forceinline long bind_socket(long socket, const s_socket_address *address)
 {
-	return function_3cd1d2(socket, address, sizeof(*address));
+	return bind(socket, address, sizeof(*address));
 }
 
 // Starts a logon. Some services bring others with them, for example the one for teams needs the texts.
@@ -60,7 +60,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		result = ONLINE_NO_CABLE;
 		goto done;
 	}
-	function_3cfd2e();
+	network_configure_if_idle();
 	task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), 0x801a);
 	if (task == 0)
 	{
@@ -244,7 +244,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 			services_file_state = CACHE_OPENING;
 	}
 
-	task->socket = function_3cd188(AF_INET, SOCK_DGRAM, 0);
+	task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
 	if (task->socket == -1)
 	{
 		task->set_socket_error();
@@ -261,7 +261,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		task->result = ONLINE_UNEXPECTED;
 		goto done;
 	}
-	function_3cd1b4(task->socket, SOL_SOCKET, 0x4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, 0x4001, this, 4);
 	if (FAILED(friends_init()))
 	{
 		result = ONLINE_NO_MEMORY;
@@ -379,7 +379,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 	task->state = LOGON_ADDRESS;
 	*out = task;
 
-	task->socket = function_3cd188(AF_INET, SOCK_DGRAM, 0);
+	task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
 	if (task->socket == -1)
 	{
 		task->set_socket_error();
@@ -396,7 +396,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		result = ONLINE_UNEXPECTED;
 		goto done;
 	}
-	function_3cd1b4(task->socket, SOL_SOCKET, 0x4001, this, 4);
+	setsockopt(task->socket, SOL_SOCKET, 0x4001, this, 4);
 	if (FAILED(friends_change_players((long)users, task->users, task->event, (s_leave_task **)&task->presence_task)))
 	{
 		result = ONLINE_NO_MEMORY;

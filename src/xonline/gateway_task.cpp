@@ -43,13 +43,13 @@ HRESULT c_client::gateway_run(s_gateway *task)
 	switch (task->state)
 	{
 	case GATEWAY_OPEN_SOCKET:
-		task->socket = function_3cd188(AF_INET, SOCK_DGRAM, 0);
+		task->socket = ::socket(AF_INET, SOCK_DGRAM, 0);
 		if (task->socket == INVALID_SOCKET)
 		{
 			task->result = GATEWAY_NO_NETWORK;
 			break;
 		}
-		function_3cd1b4(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
+		setsockopt(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 		task->data.size = sizeof(task->buffer);
 		task->data.data = (byte *)task->buffer;
 		socket_transfer_init(task->socket, &task->data, 1, 0, task->event, &task->receive);
