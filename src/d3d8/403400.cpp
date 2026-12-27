@@ -4,8 +4,6 @@
 
 dword __stdcall function_403360(dword place, dword flags, dword argument);
 
-__forceinline dword combiner_input(dword argument, dword flags, dword place) { return function_403360(place, flags, argument); }
-
 struct s_combiners           // what goes into the push buffer: four groups of eight values with their method in front
 {
 	dword color_inputs_method;
@@ -68,10 +66,10 @@ dword __stdcall function_403400(s_device *device, dword changed)
 				}
 				break;
 			case 2:
-				input = combiner_input(argument1, flags, 0x30000) | 0x200000;
+				input = function_403360(0x30000, flags, argument1) | 0x200000;
 				break;
 			case 3:
-				input = combiner_input(argument2, flags, 0) | 0x2000;
+				input = function_403360(0, flags, argument2) | 0x2000;
 				break;
 			case 6:
 				output |= 0x20000;
@@ -80,100 +78,101 @@ dword __stdcall function_403400(s_device *device, dword changed)
 				output |= 0x10000;
 			case 4:
 modulate:
-				part = combiner_input(argument1, flags, 0x30000);
-				input = part | combiner_input(argument2, flags, 0x20000);
+				part = function_403360(0x30000, flags, argument1);
+				input = part | function_403360(0x20000, flags, argument2);
 				break;
 			case 9:
 				output |= 0x18000;
 			case 8:
 				output |= 0x8000;
 			case 7:
-				part = combiner_input(argument1, flags, 0x30000) | 0x202000;
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x202000;
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 10:
-				part = combiner_input(argument1, flags, 0x30000) | 0x204000;
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x204000;
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 11:
-				part = combiner_input(argument1, flags, 0x30000) | 0x200000;
-				part |= combiner_input(argument1, flags, 0x10010);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x200000;
+				part |= function_403360(0x10010, flags, argument1);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 12:
 			case 13:
 			case 14:
 			case 15:
 				more = operation - 12;
-				part = combiner_input(argument1, flags, 0x30000);
-				part |= combiner_input(more, flags, 0x20020);
-				part |= combiner_input(more, flags, 0x10030);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1);
+				part |= function_403360(0x20020, flags, more);
+				part |= function_403360(0x10030, flags, more);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 16:
-				part = combiner_input(argument1, flags, 0x30000) | 0x200000;
-				part |= combiner_input(2, flags, 0x10030);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x200000;
+				part |= function_403360(0x10030, flags, 2);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 17:
-				part = combiner_input(argument1, flags, 0x30000);
+				part = function_403360(0x30000, flags, argument1);
 				if (flags & 0x10)
-					part |= combiner_input(2, flags, 0x20000);
+					part |= function_403360(0x20000, flags, 2);
 				else
 					part |= 0x200000;
 				input = part;
 				break;
 			case 18:
-				part = combiner_input(argument1, flags, 0x30000) | 0x200000;
-				part |= combiner_input(argument1, flags, 0x10020);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x200000;
+				part |= function_403360(0x10020, flags, argument1);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 19:
 				more = 0x30000;
 				goto subtract;
 			case 20:
-				part = combiner_input(argument1, flags, 0x30000) | 0x200000;
-				part |= combiner_input(argument1, flags, 0x10030);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument1) | 0x200000;
+				part |= function_403360(0x10030, flags, argument1);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 21:
 				more = 0x30010;
 subtract:
-				part = combiner_input(argument1, flags, more);
-				part |= combiner_input(argument2, flags, 0x20000);
-				input = part | combiner_input(argument1, flags, 0x10020) | 0x20;
+				part = function_403360(more, flags, argument1);
+				part |= function_403360(0x20000, flags, argument2);
+				input = part | function_403360(0x10020, flags, argument1) | 0x20;
 				break;
 			case 22:
-				part = combiner_input(argument1, flags, 0x30040);
-				input = part | combiner_input(argument2, flags, 0x20040);
+				part = function_403360(0x30040, flags, argument1);
+				input = part | function_403360(0x20040, flags, argument2);
 				output = (usual_output | 0x820000) >> 4;
 				out[18] = 0;
 				out[27] = 0;
 				flags |= 0x80;
 				break;
 			case 23:
-				part = combiner_input(argument0, flags, 0x30000) | 0x200000;
-				part |= combiner_input(argument1, flags, 0x10000);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument0) | 0x200000;
+				part |= function_403360(0x10000, flags, argument1);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 24:
-				part = combiner_input(argument0, flags, 0x30000);
-				part |= combiner_input(argument1, flags, 0x20000);
-				part |= combiner_input(argument0, flags, 0x10010);
-				input = part | combiner_input(argument2, flags, 0);
+				part = function_403360(0x30000, flags, argument0);
+				part |= function_403360(0x20000, flags, argument1);
+				part |= function_403360(0x10010, flags, argument0);
+				input = part | function_403360(0, flags, argument2);
 				break;
 			case 25:
 			case 26:
-				input = combiner_input(1, flags, 0x30000) | 0x200000;
+				input = function_403360(0x30000, flags, 1) | 0x200000;
 				device->flags |= 0x10000;
 				break;
 			default:
 				__assume(0);
 			}
 			if ((input & 0xff000000) == 0xff000000)
-				input = (~flags & 0x10) << 23 | 0x4200000 | (flags & 0x20) << 23;
-			*(dword *)((byte *)out + (flags & 0x48)) = input;
-			*(dword *)((byte *)out + (flags & 0x48) + 0x24) = output;
+				input = ((byte)~flags & 0x10) << 23 | 0x4200000 | (flags & 0x20) << 23;
+			dword group = flags & 0x48;
+			*(dword *)((byte *)out + group) = input;
+			*(dword *)((byte *)out + group + 0x24) = output;
 			if (flags & 0x80)
 				break;
 			flags |= 0xe8;
@@ -193,7 +192,8 @@ subtract:
 	while (operation != 1);
 finish:
 	dword count = stage - first;
-	for (dword i = 8 - count; i != 0; i--)
+	dword i = 8 - count;
+	do
 	{
 		out[0] = 0;
 		out[9] = 0;
@@ -201,6 +201,7 @@ finish:
 		out[27] = 0;
 		out++;
 	}
+	while (--i != 0);
 	combiners.color_inputs_method = 0x200ac0;
 	combiners.color_outputs_method = 0x201e40;
 	combiners.alpha_inputs_method = 0x200260;
