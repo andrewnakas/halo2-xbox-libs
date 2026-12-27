@@ -192,7 +192,7 @@ struct ITitleXHV                // what the title implements
 {
 	virtual HRESULT __stdcall packet_ready(DWORD port, DWORD size, void *data) = 0;
 	virtual HRESULT __stdcall device_changed(DWORD port, DWORD event) = 0;
-	virtual HRESULT __stdcall unknown_08() = 0;
+	virtual HRESULT __stdcall unknown_08() = 0;    // nothing here calls it; the function that the game gives (0x55630) takes three parameters
 	virtual HRESULT __stdcall microphone_data(DWORD port, DWORD size, void *data, BOOL *talking) = 0;
 	virtual HRESULT __stdcall mail_recorded(DWORD port, DWORD duration, DWORD size) = 0;
 	virtual HRESULT __stdcall mail_stopped(DWORD port) = 0;

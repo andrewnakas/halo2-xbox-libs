@@ -42,9 +42,9 @@ HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, con
 
 // Public entry: size and times of a block that was brought into memory.
 // @retail 0x3ab6f9
-HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
+HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
 {
-	return g_online_client->storage_download_get_result(task, data, size, total, created, written);
+	return g_online_client->storage_download_get_result(task, data, size, total, out_8, out_86);
 }
 
 // Starts to send a block of memory as a file; its signature goes with the name. The title must keep the block until the task is over.

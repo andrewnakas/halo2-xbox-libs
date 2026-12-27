@@ -38,12 +38,12 @@ CHECK_SIZE(s_storage_install, 0x2a2fc);
 struct s_file_head                // 0x94 bytes: what the server puts in front of a file
 {
 	byte unknown_00[8];
-	s_time created;               // 0x8: the title gets these two times
+	s_time field_8;               // 0x8: the title gets these two; the game does not look at them
 	byte unknown_10[9];
 	byte field_19;                // 0x19: must be 0 for a package; it seems to be s_upload_head.field_9, which stands in front of the packing, too
 	long packing;                 // 0x1a: PACKING_..
 	byte unknown_1e[0x86 - 0x1e];
-	s_time written;               // 0x86
+	s_time field_86;              // 0x86
 	byte unknown_8e[6];
 };
 CHECK_SIZE(s_file_head, 0x94);
@@ -301,11 +301,11 @@ done:
 }
 
 // Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
-// block, and its times (0 as long as they have not come); each of them only if it is asked for. k_e_buffer_too_small if the block is
+// block, and two values of 8 bytes from its head (0 as long as they have not come); each of them only if it is asked for. k_e_buffer_too_small if the block is
 // larger than what was copied, because the memory is too small or not all has come yet. After a failed request its error, and
 // nothing is copied.
 // @retail 0x3c70c5
-HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
+HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
 {
 	HRESULT result = 0;
 	if (FAILED(task->request.result))
@@ -321,22 +321,22 @@ HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dw
 			result = k_storage_wrong_packing;
 			goto done;
 		}
-		if (created != 0)
-			*created = head->created;
-		if (written != 0)
-			*written = head->written;
+		if (out_8 != 0)
+			*out_8 = head->field_8;
+		if (out_86 != 0)
+			*out_86 = head->field_86;
 	}
 	else
 	{
-		if (created != 0)
+		if (out_8 != 0)
 		{
-			created->low = 0;
-			created->high = 0;
+			out_8->low = 0;
+			out_8->high = 0;
 		}
-		if (written != 0)
+		if (out_86 != 0)
 		{
-			written->low = 0;
-			written->high = 0;
+			out_86->low = 0;
+			out_86->high = 0;
 		}
 	}
 	dword whole = (dword)task->request.total;

@@ -149,21 +149,21 @@ HRESULT __stdcall XOnlineMatchSearchParse(s_match_row *row, long size, const s_q
 
 // How large the answer to a search can get, in bytes, for so many rows with these columns.
 // @retail 0x3a0753
-HRESULT __stdcall XOnlineMatchSearchResultsLen(dword rows, dword count, const s_query_column *columns)
+long __stdcall XOnlineMatchSearchResultsLen(dword rows, dword count, const s_query_column *columns)
 {
 	return g_online_client->match_search_results_length(rows, count, columns);
 }
 
 // True for the number of the running title.
 // @retail 0x3a075e
-HRESULT __stdcall XOnlineTitleIdIsSameTitle(dword other)
+long __stdcall XOnlineTitleIdIsSameTitle(dword other)
 {
 	return g_online_client->title_is_same(other);
 }
 
 // True if the upper half of a title's number is that of the running title.
 // @retail 0x3a0769
-HRESULT __stdcall online_title_id_is_same_publisher(dword other)
+long __stdcall online_title_id_is_same_publisher(dword other)
 {
 	return g_online_client->title_is_same_publisher(other);
 }
@@ -177,7 +177,7 @@ HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword se
 
 // The next notice for a user, see notification_get. 1 if there was one, else 0.
 // @retail 0x3a0798
-HRESULT __stdcall XOnlineGetNotificationEx(long player, long out, long flags)
+long __stdcall XOnlineGetNotificationEx(long player, long out, long flags)
 {
 	return g_online_client->notification_get(player, out, flags);
 }
@@ -205,7 +205,7 @@ HRESULT __stdcall XOnlineFriendsEnumerateFinish(s_friends_task *task)
 
 // Copies up to `count` friends of a player and returns how many were copied; 0 also if no friends task runs.
 // @retail 0x3a07c4
-HRESULT __stdcall XOnlineFriendsGetLatest(long player, dword count, s_friend *friends)
+long __stdcall XOnlineFriendsGetLatest(long player, dword count, s_friend *friends)
 {
 	return g_online_client->friends_get_latest(player, count, friends);
 }

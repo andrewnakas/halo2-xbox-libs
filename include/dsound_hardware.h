@@ -741,7 +741,7 @@ public:
 	union
 	{
 		dword mode_bits;
-		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1; dword filter_mode : 2; dword filter_kind : 3; dword : 11; };
+		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1; dword filter_mode : 2; dword filter_quality : 3; dword : 11; };
 	};
 	union
 	{

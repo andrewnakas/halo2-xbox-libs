@@ -58,7 +58,7 @@ HRESULT c_client::gateway_run(s_gateway *task)
 			task->result = k_gateway_no_network;
 			break;
 		}
-		setsockopt(task->socket, SOL_SOCKET, k_socket_option_4001, this, 4);
+		setsockopt(task->socket, SOL_SOCKET, k_option_plain, this, 4);
 		task->data.size = sizeof(task->buffer);
 		task->data.data = (byte *)task->buffer;
 		socket_transfer_init(task->socket, &task->data, 1, 0, task->event, &task->receive);

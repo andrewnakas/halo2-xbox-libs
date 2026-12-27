@@ -104,8 +104,8 @@ done:
 }
 
 // Sets an option of a socket: from a number of four bytes, or from one byte if `size` is less. SO_LINGER always needs four bytes.
-// k_option_plain counts only if `value` is the address of the online library's object, which no other caller knows; else nothing
-// happens, without an error.
+// k_option_plain counts only if `value` is the address of the online library's object, as a proof that the caller may ask for it; else
+// nothing happens, without an error. The game knows the address too, but never uses it.
 // @retail 0x3ce35a
 long c_stack::call_setsockopt(dword handle, long level, long option, const char *value, long size)
 {

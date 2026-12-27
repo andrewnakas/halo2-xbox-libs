@@ -299,7 +299,7 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 	else
 	{
 		values.mode = filter_mode;
-		values.kind = filter_kind;
+		values.quality = filter_quality;
 		values.coefficients[0] = filter_0;
 		values.coefficients[1] = filter_1;
 		values.coefficients[2] = filter_2;
@@ -309,7 +309,7 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 	if ((settings->flags & k_voice_first_64) && values.mode == k_filter_off)
 		values.mode = k_filter_for_reverb;
 	filter_mode = values.mode;
-	filter_kind = values.kind;
+	filter_quality = values.quality;
 	filter_bits = values.coefficients[0] & 0xffff;
 	filter_bits |= values.coefficients[1] << 16;
 	if (settings->result_3d && (settings->flags & k_voice_has_result))
