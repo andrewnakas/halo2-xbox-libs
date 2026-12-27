@@ -3,15 +3,17 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-void __stdcall function_40ebf0(s_transfer_descriptor *descriptor)
+// Puts a transfer descriptor into the free list.
+void __stdcall free_descriptor_40ebf0(s_transfer_descriptor *descriptor)
 {
 	descriptor->next = -1;
 	descriptor->unknown_1f = 0xff;
-	descriptor->free = data_55f000.descriptors;
-	data_55f000.descriptors = descriptor;
+	descriptor->free = host_memory_55f000.descriptors;
+	host_memory_55f000.descriptors = descriptor;
 }
 
-dword __fastcall function_40ec9a(dword count, dword value)
+// The lowest `count` bits in reverse order.
+dword __fastcall reverse_bits_40ec9a(dword count, dword value)
 {
 	dword result = 0;
 	for (dword i = 0; i < count; i++)
@@ -22,15 +24,16 @@ dword __fastcall function_40ec9a(dword count, dword value)
 	return result;
 }
 
-void *__stdcall function_40f866()
+void *__stdcall take_isochronous_block_40f866()
 {
-	void *block = data_55f000.isochronous_endpoints;
+	void *block = host_memory_55f000.isochronous_endpoints;
 	if (block != 0)
-		data_55f000.isochronous_endpoints = *(void **)block;
+		host_memory_55f000.isochronous_endpoints = *(void **)block;
 	return block;
 }
 
-dword __fastcall function_40f112(s_host *host)
+// The number of the current frame in 32 bits.
+dword __fastcall current_frame_40f112(s_host *host)
 {
 	dword high = host->frame_high;
 	dword frame = host->shared->frame;

@@ -3,13 +3,14 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define PHYSICAL(p) ((dword)(p) - data_55f000.to_physical)
-#define VIRTUAL(type, address) ((type *)(data_55f000.to_physical + (address)))
+#define PHYSICAL(p) ((dword)(p) - host_memory_55f000.to_physical)
+#define VIRTUAL(type, address) ((type *)(host_memory_55f000.to_physical + (address)))
 #define ADDRESS(x) ((x) & ~0xf)   // the low four bits of a link are flags
 
 // ---- ports of the root hub
 
-void __stdcall function_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
+// Resets a port of the root hub; `done` is called when that is over, or after 100 ms.
+void __stdcall reset_root_port_40ea9c(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
 {
 	host->port_done = done;
 	host->port_context = context;
@@ -19,14 +20,15 @@ void __stdcall function_40ea9c(s_host *host, dword port, void (__stdcall *done)(
 	start_timer(&host->port_timer, -1000000, &host->port_dpc);
 }
 
-void __stdcall function_40eae9(s_host *host, dword port)
+void __stdcall disable_root_port_40eae9(s_host *host, dword port)
 {
 	s_port_status status;
 	status.current = 1;
 	host->registers->root_port[port - 1] = status.value;
 }
 
-extern "C" void __stdcall function_40eb06(KDPC *, void *context, void *, void *)
+// Timer: the reset of a port has not come to an end.
+extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *context, void *, void *)
 {
 	s_host *host = (s_host *)context;
 	void (__stdcall *done)(long, void *) = host->port_done;
@@ -35,11 +37,12 @@ extern "C" void __stdcall function_40eb06(KDPC *, void *context, void *, void *)
 	{
 		host->port_done = 0;
 		host->port_context = 0;
-		done(0x80000600, port_context);
+		done(USB_FAILED, port_context);
 	}
 }
 
-void __fastcall function_40eb31(s_host *host)
+// The interrupt of the root hub: ends of resets, and devices put in or taken out.
+void __fastcall root_hub_changed_40eb31(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
 	dword count = host->port_count;
@@ -74,16 +77,17 @@ void __fastcall function_40eb31(s_host *host)
 		mask <<= 1;
 		registers->root_port[i] = status.value;
 	}
-	function_40ea0d(host, &changes);
+	report_port_changes_40ea0d(host, &changes);
 }
 
 // ---- transfer descriptors and lists of endpoints
 
-void __fastcall function_40ec0d(s_host *host, s_endpoint *endpoint)
+// Puts a control or bulk endpoint at the head of its list.
+void __fastcall link_endpoint_40ec0d(s_host *host, s_endpoint *endpoint)
 {
 	s_endpoint **list;
 	volatile dword *head;
-	if (endpoint->type == 0)
+	if (endpoint->type == ENDPOINT_CONTROL)
 	{
 		list = &host->control_list;
 		head = &host->registers->control_head;
@@ -102,11 +106,12 @@ void __fastcall function_40ec0d(s_host *host, s_endpoint *endpoint)
 	*head = endpoint->address;
 }
 
-void __fastcall function_40ec4a(s_host *host, s_endpoint *endpoint)
+// Takes a control or bulk endpoint out of its list.
+void __fastcall unlink_endpoint_40ec4a(s_host *host, s_endpoint *endpoint)
 {
 	s_endpoint **list;
 	volatile dword *head;
-	if (endpoint->type == 0)
+	if (endpoint->type == ENDPOINT_CONTROL)
 	{
 		list = &host->control_list;
 		head = &host->registers->control_head;
@@ -140,10 +145,11 @@ void __fastcall function_40ec4a(s_host *host, s_endpoint *endpoint)
 
 // ---- bandwidth of the endpoints that are polled
 
-void __fastcall function_40ecb0(s_host *host, dword address, byte index)
+// Makes the lists of all longer intervals below `index` go on at `address`.
+void __fastcall link_interval_40ecb0(s_host *host, dword address, byte index)
 {
 	if (index >= 32)
-		host->shared->periodic[function_40ec9a(5, index - 32)] = address;
+		host->shared->periodic[reverse_bits_40ec9a(5, index - 32)] = address;
 	else
 	{
 		byte below = index * 2 + 1;
@@ -151,7 +157,7 @@ void __fastcall function_40ecb0(s_host *host, dword address, byte index)
 		{
 			s_interval *interval = &host->intervals[below];
 			if (interval->first == 0)
-				function_40ecb0(host, address, below);
+				link_interval_40ecb0(host, address, below);
 			else
 				interval->last->next_address = address;
 			below = index << 1;
@@ -171,11 +177,12 @@ __forceinline long load(s_interval *interval)
 	return interval->below + interval->own;
 }
 
-long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
+// Gives an interrupt or isochronous endpoint its place in the tree of intervals, where the least bandwidth is used.
+long __fastcall link_periodic_endpoint_40ed27(s_host *host, s_endpoint *endpoint)
 {
 	byte index, last, end, i;
 	word best;
-	if (endpoint->type == 3)
+	if (endpoint->type == ENDPOINT_INTERRUPT)
 	{
 		s_interval *tree = host->intervals;
 		byte size;
@@ -199,8 +206,8 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 		index = 0;
 		best = host->intervals[0].below + host->intervals[0].own;
 	}
-	if (endpoint->bandwidth + best > host->field_414)
-		return 0x80000800;
+	if (endpoint->bandwidth + best > host->periodic_limit)
+		return USB_NO_BANDWIDTH;
 	s_interval *interval = at(host->intervals, index);
 	endpoint->interval_index = index;
 	interval->own += endpoint->bandwidth;
@@ -260,11 +267,12 @@ long __fastcall function_40ed27(s_host *host, s_endpoint *endpoint)
 		interval->first = endpoint;
 		endpoint->next_address = endpoint->next->address;
 	}
-	function_40ecb0(host, endpoint->address, index);
+	link_interval_40ecb0(host, endpoint->address, index);
 	return 0;
 }
 
-void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
+// Takes an endpoint out of the tree of intervals and gives its bandwidth back.
+void __fastcall unlink_periodic_endpoint_40ef03(s_host *host, s_endpoint *endpoint)
 {
 	byte first, last;
 	s_endpoint *before = 0;
@@ -308,7 +316,7 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 	if (before == 0)
 	{
 		interval->first = entry->next;
-		function_40ecb0(host, address, place);
+		link_interval_40ecb0(host, address, place);
 	}
 	else
 	{
@@ -355,13 +363,14 @@ void __fastcall function_40ef03(s_host *host, s_endpoint *endpoint)
 
 // ---- interrupt
 
-extern dword data_48423c;         // number of interrupts
+extern dword interrupt_count_48423c;         // number of interrupts
 
-extern "C" BOOLEAN __stdcall function_40f07c(KINTERRUPT *, void *context)
+// Interrupt routine: keeps the count of frames and leaves the rest to host_interrupt_dpc.
+extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *context)
 {
 	s_host *host = (s_host *)context;
 	volatile s_registers *registers = host->registers;
-	data_48423c++;
+	interrupt_count_48423c++;
 	dword enabled = registers->interrupt_enable;
 	dword interrupts = registers->interrupt_status & enabled;
 	if (interrupts != 0 && enabled & 0x80000000)
@@ -391,7 +400,7 @@ extern "C" BOOLEAN __stdcall function_40f07c(KINTERRUPT *, void *context)
 }
 
 // keeps the length of a frame in step with the clock of the sound chip
-void __fastcall function_40f136(s_host *host)
+void __fastcall follow_sound_clock_40f136(s_host *host)
 {
 	dword high = host->frame_high;
 	dword frame;
@@ -463,7 +472,8 @@ void __fastcall function_40f136(s_host *host)
 
 // ---- finished transfers
 
-void __fastcall function_40f249(s_host *host, s_endpoint *endpoint, s_request *request)
+// The last descriptor of a request is through.
+void __fastcall request_done_40f249(s_host *host, s_endpoint *endpoint, s_request *request)
 {
 	endpoint->running--;
 	if (request->buffer != 0)
@@ -495,24 +505,25 @@ void __fastcall function_40f249(s_host *host, s_endpoint *endpoint, s_request *r
 		}
 	}
 	request->flags |= 8;
-	function_40b040(request);
+	finish_request_40b040(request);
 }
 
-void __fastcall function_40f2c5(s_host *host, s_endpoint *endpoint)
+// A descriptor is free again: starts requests that had to wait for one.
+void __fastcall descriptor_done_40f2c5(s_host *host, s_endpoint *endpoint)
 {
 	switch (endpoint->type)
 	{
-	case 3:
+	case ENDPOINT_INTERRUPT:
 		endpoint->used--;
-		function_41028a(host, endpoint);
+		start_interrupt_requests_41028a(host, endpoint);
 		break;
-	case 2:
-		data_55f000.field_26++;
-		function_4102dd(host);
+	case ENDPOINT_BULK:
+		host_memory_55f000.bulk_left++;
+		start_bulk_requests_4102dd(host);
 		break;
-	case 0:
-		data_55f000.field_22++;
-		function_41032a(host);
+	case ENDPOINT_CONTROL:
+		host_memory_55f000.control_left++;
+		start_control_requests_41032a(host);
 		break;
 	}
 }
@@ -534,7 +545,8 @@ __forceinline long transferred(s_transfer_descriptor *descriptor)
 	return descriptor->length;
 }
 
-void __fastcall function_40f2f7(s_host *host, s_transfer_descriptor *descriptor)
+// A descriptor ended with an error or a short packet: gives back the others of its request.
+void __fastcall transfer_failed_40f2f7(s_host *host, s_transfer_descriptor *descriptor)
 {
 	s_request *request = descriptor->request;
 	s_endpoint *endpoint = descriptor->endpoint;
@@ -548,7 +560,7 @@ void __fastcall function_40f2f7(s_host *host, s_transfer_descriptor *descriptor)
 	else
 	{
 		if (descriptor->control.condition == 15)
-			request->status = 0xc000000f;
+			request->status = USB_CANCELLED;
 		request->status = descriptor->control.condition | 0xc0000000;
 	}
 	dword next = ADDRESS(endpoint->head);
@@ -556,47 +568,49 @@ void __fastcall function_40f2f7(s_host *host, s_transfer_descriptor *descriptor)
 	do
 	{
 		last = descriptor->flags & 2;
-		function_40ebf0(descriptor);
-		function_40f2c5(host, endpoint);
+		free_descriptor_40ebf0(descriptor);
+		descriptor_done_40f2c5(host, endpoint);
 		descriptor = VIRTUAL(s_transfer_descriptor, next);
 		next = descriptor->next;
 	}
 	while (!(descriptor->kind == 2 && !failed) && !last);
 	endpoint->head = ADDRESS(descriptor->address) | endpoint->head & 0xf;
 	if (last)
-		function_40f249(host, endpoint, request);
-	if (endpoint->type == 0 || !failed)
+		request_done_40f249(host, endpoint, request);
+	if (endpoint->type == ENDPOINT_CONTROL || !failed)
 		endpoint->head &= ~1;
 }
 
-void __fastcall function_40f3eb(s_host *host, s_transfer_descriptor *descriptor)
+// The controller is through with a descriptor.
+void __fastcall transfer_done_40f3eb(s_host *host, s_transfer_descriptor *descriptor)
 {
 	s_endpoint *endpoint = descriptor->endpoint;
 	s_request *request = descriptor->request;
 	if (descriptor->kind == 1)
 	{
-		function_40ebf0(VIRTUAL(s_transfer_descriptor, descriptor->end - 7));
-		data_55f000.field_22++;
+		free_descriptor_40ebf0(VIRTUAL(s_transfer_descriptor, descriptor->end - 7));
+		host_memory_55f000.control_left++;
 	}
 	if (descriptor->control.condition != 0)
 	{
-		function_40f2f7(host, descriptor);
+		transfer_failed_40f2f7(host, descriptor);
 		return;
 	}
 	request->length += transferred(descriptor);
 	byte last = descriptor->flags & 2;
-	function_40ebf0(descriptor);
-	function_40f2c5(host, endpoint);
+	free_descriptor_40ebf0(descriptor);
+	descriptor_done_40f2c5(host, endpoint);
 	if (last)
 	{
 		request->status = 0;
-		function_40f249(host, endpoint, request);
+		request_done_40f249(host, endpoint, request);
 	}
 }
 
 // ---- what had to wait for the end of a frame; the result tells whether something still waits
 
-byte __fastcall function_40f497(s_host *host, dword frame)
+// Takes the descriptors of cancelled requests out of their endpoints.
+byte __fastcall finish_cancelled_40f497(s_host *host, dword frame)
 {
 	s_request *left = 0;
 	while (host->cancelled != 0)
@@ -633,7 +647,7 @@ byte __fastcall function_40f497(s_host *host, dword frame)
 			}
 			endpoint->head = ADDRESS(descriptor->next) | head & 0xf;
 			descriptor->control.condition = 15;
-			function_40f3eb(host, descriptor);
+			transfer_done_40f3eb(host, descriptor);
 			if (before != 0)
 			{
 				VIRTUAL(s_transfer_descriptor, before)->next = ADDRESS(endpoint->head);
@@ -651,7 +665,8 @@ byte __fastcall function_40f497(s_host *host, dword frame)
 	return left != 0 ? 1 : 0;
 }
 
-void __fastcall function_40f599(s_host *host, s_endpoint *endpoint)
+// Cancels everything that the controller has of an endpoint.
+void __fastcall cancel_running_40f599(s_host *host, s_endpoint *endpoint)
 {
 	byte done = 0;
 	while (!done)
@@ -664,19 +679,19 @@ void __fastcall function_40f599(s_host *host, s_endpoint *endpoint)
 		{
 			descriptor->control.condition = 15;
 			endpoint->head = ADDRESS(descriptor->next) | endpoint->head & 0xf;
-			function_40f3eb(host, descriptor);
+			transfer_done_40f3eb(host, descriptor);
 		}
 		else
 		{
 			endpoint->tail = 0;
 			endpoint->head &= 0xf;
-			function_40ebf0(descriptor);
+			free_descriptor_40ebf0(descriptor);
 			done = 1;
 		}
 	}
 }
 
-byte __fastcall function_40f5ef(s_host *host, dword frame)
+byte __fastcall finish_flushed_40f5ef(s_host *host, dword frame)
 {
 	s_request *left = 0;
 	while (host->flushed != 0)
@@ -698,7 +713,7 @@ byte __fastcall function_40f5ef(s_host *host, dword frame)
 		}
 		else
 		{
-			function_40f599(host, endpoint);
+			cancel_running_40f599(host, endpoint);
 			endpoint->pauses--;
 			if (endpoint->pauses == 0)
 			{
@@ -706,14 +721,15 @@ byte __fastcall function_40f5ef(s_host *host, dword frame)
 				endpoint->control.skip = 0;
 			}
 			request->status = 0;
-			function_40b040(request);
+			finish_request_40b040(request);
 		}
 	}
 	host->flushed = left;
 	return left != 0 ? 1 : 0;
 }
 
-byte __fastcall function_40f676(s_host *host, dword frame)
+// Keeps the data toggle of closed endpoints and frees them.
+byte __fastcall finish_closed_40f676(s_host *host, dword frame)
 {
 	s_request *left = 0;
 	while (host->closed != 0)
@@ -732,11 +748,11 @@ byte __fastcall function_40f676(s_host *host, dword frame)
 			request->close.link = left;
 			left = request;
 		}
-		else if (request->function == 0x4a)
-			function_40fa69(host, request);
+		else if (request->function == USB_CLOSE_ISOCHRONOUS)
+			free_isochronous_40fa69(host, request);
 		else
 		{
-			function_40f599(host, endpoint);
+			cancel_running_40f599(host, endpoint);
 			dword *toggle = request->close.toggle;
 			if (toggle != 0)
 			{
@@ -748,24 +764,25 @@ byte __fastcall function_40f676(s_host *host, dword frame)
 				else
 					*toggle &= ~mask;
 			}
-			endpoint->next = data_55f000.endpoints;
-			data_55f000.endpoints = endpoint;
+			endpoint->next = host_memory_55f000.endpoints;
+			host_memory_55f000.endpoints = endpoint;
 			request->status = 0;
-			function_40b040(request);
+			finish_request_40b040(request);
 		}
 	}
 	host->closed = left;
 	return left != 0 ? 1 : 0;
 }
 
-extern "C" void __stdcall function_40f750(KDPC *, void *context, void *, void *)
+// What follows an interrupt: finished transfers, requests that waited for the end of the frame, changes at the ports.
+extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *context, void *, void *)
 {
 	s_host *host = (s_host *)context;
 	volatile s_registers *registers = host->registers;
 	byte again = 0;
 	dword interrupts = host->interrupts;
 	host->interrupts = 0;
-	function_40f136(host);
+	follow_sound_clock_40f136(host);
 	if (interrupts & 2)
 	{
 		s_transfer_descriptor *list = 0;
@@ -784,9 +801,9 @@ extern "C" void __stdcall function_40f750(KDPC *, void *context, void *, void *)
 			s_transfer_descriptor *descriptor = list;
 			list = (s_transfer_descriptor *)list->next;
 			if (descriptor->control.isochronous)
-				function_40fdd2(host, (s_isochronous_descriptor *)descriptor);
+				isochronous_done_40fdd2(host, (s_isochronous_descriptor *)descriptor);
 			else
-				function_40f3eb(host, descriptor);
+				transfer_done_40f3eb(host, descriptor);
 		}
 		interrupts &= ~2;
 		registers->interrupt_status = 2;
@@ -798,12 +815,12 @@ extern "C" void __stdcall function_40f750(KDPC *, void *context, void *, void *)
 		registers->interrupt_status = 4;
 		registers->interrupt_disable = 4;
 	}
-	dword frame = function_40f112(host);
-	if (function_40f497(host, frame))
+	dword frame = current_frame_40f112(host);
+	if (finish_cancelled_40f497(host, frame))
 		again = 1;
-	if (function_40f5ef(host, frame))
+	if (finish_flushed_40f5ef(host, frame))
 		again = 1;
-	if (function_40f676(host, frame))
+	if (finish_closed_40f676(host, frame))
 		again = 1;
 	if (again)
 	{
@@ -812,7 +829,7 @@ extern "C" void __stdcall function_40f750(KDPC *, void *context, void *, void *)
 	}
 	if (interrupts & 0x40)
 	{
-		function_40eb31(host);
+		root_hub_changed_40eb31(host);
 		interrupts &= ~0x40;
 		registers->interrupt_status = 0x40;
 	}
@@ -823,23 +840,24 @@ extern "C" void __stdcall function_40f750(KDPC *, void *context, void *, void *)
 
 // ---- isochronous endpoints: a ring of descriptors followed by the endpoint, in one block
 
-long __fastcall function_40f878(s_host *host, s_request *request)
+// Opens an isochronous endpoint with its ring of descriptors.
+long __fastcall open_isochronous_40f878(s_host *host, s_request *request)
 {
 	long result;
-	dword count = data_55f000.field_2c;
+	dword count = host_memory_55f000.ring_size;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	void *block = function_40f866();
+	void *block = take_isochronous_block_40f866();
 	if (block == 0)
-		result = 0x80000100;
+		result = USB_NO_MEMORY;
 	else
 	{
 		memset(block, 0, count * sizeof(s_isochronous_descriptor) + sizeof(s_endpoint));
 		s_endpoint *endpoint = (s_endpoint *)((s_isochronous_descriptor *)block + count);
 		endpoint->descriptors = (s_isochronous_descriptor *)block;
 		endpoint->address = PHYSICAL(endpoint);
-		endpoint->type = 1;
+		endpoint->type = ENDPOINT_ISOCHRONOUS;
 		endpoint->interval = 1;
-		endpoint->bandwidth = function_40b054(request->open_isochronous.packet_size, 1, 0);
+		endpoint->bandwidth = bus_time_40b054(request->open_isochronous.packet_size, 1, 0);
 		endpoint->limit = (byte)count;
 		endpoint->flags = request->open_isochronous.repeat & 1;
 		endpoint->control.address = request->open_isochronous.address;
@@ -865,14 +883,14 @@ long __fastcall function_40f878(s_host *host, s_request *request)
 		}
 		endpoint->descriptors[i - 1].next = 0;
 		endpoint->descriptors[0].previous = i - 1;
-		result = function_40ed27(host, endpoint);
+		result = link_periodic_endpoint_40ed27(host, endpoint);
 		if (result >= 0)
 			request->endpoint = endpoint;
 		else
 		{
 			request->endpoint = 0;
-			*(void **)block = data_55f000.isochronous_endpoints;
-			data_55f000.isochronous_endpoints = block;
+			*(void **)block = host_memory_55f000.isochronous_endpoints;
+			host_memory_55f000.isochronous_endpoints = block;
 		}
 	}
 	request->status = result;
@@ -880,16 +898,17 @@ long __fastcall function_40f878(s_host *host, s_request *request)
 	return result;
 }
 
-long __fastcall function_40fa25(s_host *host, s_request *request)
+// Closes an isochronous endpoint at the end of the frame.
+long __fastcall close_isochronous_40fa25(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	function_40ef03(host, endpoint);
-	function_40da29(host, endpoint);
+	unlink_periodic_endpoint_40ef03(host, endpoint);
+	pause_endpoint_40da29(host, endpoint);
 	request->close.link = host->closed;
 	host->closed = request;
 	KfLowerIrql(irql);
-	return 0x40000000;
+	return USB_PENDING;
 }
 
 __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
@@ -899,7 +918,8 @@ __forceinline void unlock_pages(s_isochronous_descriptor *descriptor)
 		MmLockUnlockPhysicalPage(descriptor->end, 1);
 }
 
-void __fastcall function_40fa69(s_host *, s_request *request)
+// Unlocks the buffers that are left and frees the block.
+void __fastcall free_isochronous_40fa69(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	dword index = endpoint->current - endpoint->attached + endpoint->limit;
@@ -912,19 +932,20 @@ void __fastcall function_40fa69(s_host *, s_request *request)
 	}
 	endpoint->attached--;
 	void *block = (s_isochronous_descriptor *)endpoint - endpoint->limit;
-	*(void **)block = data_55f000.isochronous_endpoints;
-	data_55f000.isochronous_endpoints = block;
+	*(void **)block = host_memory_55f000.isochronous_endpoints;
+	host_memory_55f000.isochronous_endpoints = block;
 	request->status = 0;
-	function_40b040(request);
+	finish_request_40b040(request);
 }
 
-long __fastcall function_40faf2(s_host *host, s_request *request)
+// Puts a buffer into the ring.
+long __fastcall attach_isochronous_buffer_40faf2(s_host *host, s_request *request)
 {
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (endpoint->limit == endpoint->attached)
-		result = 0xc0000d00;
+		result = USB_RING_FULL;
 	else
 	{
 		s_isochronous_descriptor *descriptor = &endpoint->descriptors[endpoint->current];
@@ -950,7 +971,7 @@ long __fastcall function_40faf2(s_host *host, s_request *request)
 			memcpy(descriptor->saved, descriptor->offsets, sizeof(descriptor->saved));
 		if (endpoint->flags & 2)
 		{
-			dword frame = function_40f112(host) + 1;
+			dword frame = current_frame_40f112(host) + 1;
 			if ((long)(endpoint->next_frame - frame) > 0)
 				frame = endpoint->next_frame;
 			descriptor->control.frame = frame;
@@ -962,22 +983,23 @@ long __fastcall function_40faf2(s_host *host, s_request *request)
 	}
 	KfLowerIrql(irql);
 	request->status = result;
-	function_40b040(request);
+	finish_request_40b040(request);
 	return result;
 }
 
-long __fastcall function_40fc59(s_host *host, s_request *request)
+// Starts an isochronous endpoint at a given frame or at the next one.
+long __fastcall start_isochronous_40fc59(s_host *host, s_request *request)
 {
 	long result = 0;
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (endpoint->flags & 2)
 	{
-		result = 0xc0000e00;
+		result = USB_ALREADY_RUNNING;
 		goto done;
 	}
 	dword frame;
-	frame = function_40f112(host);
+	frame = current_frame_40f112(host);
 	if (endpoint->flags & 4)
 	{
 		endpoint->flags &= ~4;
@@ -989,11 +1011,11 @@ long __fastcall function_40fc59(s_host *host, s_request *request)
 			KeDelayExecutionThread(0, 0, &delay);
 			irql = KeRaiseIrqlToDpcLevel();
 		}
-		frame = function_40f112(host);
+		frame = current_frame_40f112(host);
 	}
 	if (endpoint->flags & 1 && endpoint->limit != endpoint->attached)
 	{
-		result = 0xc0001000;
+		result = USB_RING_NOT_FULL;
 		goto done;
 	}
 	dword start;
@@ -1003,7 +1025,7 @@ long __fastcall function_40fc59(s_host *host, s_request *request)
 		long ahead = request->start.frame - start;
 		if (ahead < 0 || ahead > 0x400)
 		{
-			result = 0xc0000b00;
+			result = USB_BAD_FRAME;
 			goto done;
 		}
 		start = request->start.frame;
@@ -1023,11 +1045,11 @@ long __fastcall function_40fc59(s_host *host, s_request *request)
 done:
 	KfLowerIrql(irql);
 	request->status = result;
-	function_40b040(request);
+	finish_request_40b040(request);
 	return result;
 }
 
-long __fastcall function_40fd78(s_host *host, s_request *request)
+long __fastcall stop_isochronous_40fd78(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result = 0;
@@ -1035,20 +1057,21 @@ long __fastcall function_40fd78(s_host *host, s_request *request)
 	if (endpoint->flags & 2)
 	{
 		endpoint->control.skip = 1;
-		endpoint->frame = function_40f112(host) + 2;
+		endpoint->frame = current_frame_40f112(host) + 2;
 		endpoint->flags = endpoint->flags & ~2 | 4;
 	}
 	else
-		result = 0xc0000f00;
+		result = USB_NOT_RUNNING;
 	KfLowerIrql(irql);
 	request->status = result;
-	function_40b040(request);
+	finish_request_40b040(request);
 	return result;
 }
 
 struct s_isochronous_result { dword condition; dword count; word offsets[8]; };
 
-void __fastcall function_40fdd2(s_host *host, s_isochronous_descriptor *descriptor)
+// The controller is through with a buffer: links the descriptor again and calls the callback.
+void __fastcall isochronous_done_40fdd2(s_host *host, s_isochronous_descriptor *descriptor)
 {
 	s_endpoint *endpoint = descriptor->endpoint;
 	s_isochronous_result result;
@@ -1063,7 +1086,7 @@ void __fastcall function_40fdd2(s_host *host, s_isochronous_descriptor *descript
 	endpoint->descriptors[descriptor->previous].next = address;
 	if (endpoint->flags & 1)
 	{
-		dword frame = function_40f112(host) + 1;
+		dword frame = current_frame_40f112(host) + 1;
 		if ((long)(endpoint->next_frame - frame) >= 0)
 			frame = endpoint->next_frame;
 		descriptor->control.frame = frame;

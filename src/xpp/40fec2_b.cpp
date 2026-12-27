@@ -3,37 +3,40 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-s_transfer_descriptor *__stdcall function_40fec2(byte index)
+// Takes a transfer descriptor from the free list.
+s_transfer_descriptor *__stdcall take_descriptor_40fec2(byte index)
 {
-	s_transfer_descriptor *descriptor = data_55f000.descriptors;
+	s_transfer_descriptor *descriptor = host_memory_55f000.descriptors;
 	if (descriptor != 0)
-		data_55f000.descriptors = descriptor->free;
+		host_memory_55f000.descriptors = descriptor->free;
 	descriptor->control.isochronous = 0;
 	descriptor->unknown_1f = index;
 	return descriptor;
 }
 
-byte __stdcall function_40fee2(word count)
+// Reserves descriptors for a control request; false if there are not enough.
+byte __stdcall take_control_descriptors_40fee2(word count)
 {
 	long result;
-	if (data_55f000.field_22 < count)
+	if (host_memory_55f000.control_left < count)
 		result = 0;
 	else
 	{
-		data_55f000.field_22 -= count;
+		host_memory_55f000.control_left -= count;
 		result = 1;
 	}
 	return (byte)result;
 }
 
-byte __stdcall function_40ff01(word count)
+// The same for a bulk request.
+byte __stdcall take_bulk_descriptors_40ff01(word count)
 {
 	long result;
-	if (data_55f000.field_26 < count)
+	if (host_memory_55f000.bulk_left < count)
 		result = 0;
 	else
 	{
-		data_55f000.field_26 -= count;
+		host_memory_55f000.bulk_left -= count;
 		result = 1;
 	}
 	return (byte)result;

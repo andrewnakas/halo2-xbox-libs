@@ -305,12 +305,12 @@ HRESULT CLocalTalker::OnInsertion()
 
 	if (microphone)
 		OnRemoval();
-	result = function_411143(&data_4088b0, port, 2, &data_484290, function_3351a9, this, &microphone);
+	result = open_communicator_411143(&microphone_type_4088b0, port, 2, &data_484290, function_3351a9, this, &microphone);
 	if (FAILED(result))
 		goto done;
 	if (data_484390)
 	{
-		result = function_411143(&data_4088bc, port, 2, &data_484290, function_3351c0, this, &headphone);
+		result = open_communicator_411143(&earphone_type_4088bc, port, 2, &data_484290, function_3351c0, this, &headphone);
 		if (FAILED(result))
 			goto done;
 		if (headphone_buffer)

@@ -341,7 +341,7 @@ struct c_client
 };
 
 extern c_client *data_48480c;
-extern const byte data_4087a8[];
+extern const byte memory_unit_type_4087a8[];
 extern const char data_4654a0[];  // "\\Device\\Harddisk0\\Partition2\\"
 extern const char data_4654d0[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 extern const qword data_56ae28;
@@ -354,8 +354,8 @@ void __stdcall function_36d1fa(dword cipher, void *table, const void *key);     
 void __stdcall function_36d200(void *key, dword size);                                                                    // XcDESKeyParity
 int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
 long __stdcall function_3cf9d6(long, dword, void *, dword size);
-dword __stdcall function_409884(const void *type, long, long);
-HRESULT __stdcall function_41136f(dword port, dword slot, void *data, dword first, dword size);
+dword __stdcall get_devices_409884(const void *type, long, long);
+HRESULT __stdcall read_unit_header_41136f(dword port, dword slot, void *data, dword first, dword size);
 
 HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_member *member)
 {

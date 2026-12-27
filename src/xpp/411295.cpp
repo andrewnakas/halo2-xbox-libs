@@ -3,18 +3,19 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-void __stdcall function_411295(c_node *node)
+// Driver detach: the headset was taken out.
+void __stdcall detach_communicator_411295(c_node *node)
 {
-	c_communicator *communicator = (c_communicator *)node->function_40b12a();
+	c_communicator *communicator = (c_communicator *)node->get_extension_40b12a();
 	communicator->connected = 0;
 	communicator->removed = 1;
 	if (communicator->open)
-		communicator->function_411173();
+		communicator->begin_close_411173();
 	else if (!communicator->busy)
 	{
 		communicator->node = 0;
-		node->function_40b12e(0);
-		node->function_40c4e6();
+		node->set_extension_40b12e(0);
+		node->detach_done_40c4e6();
 		communicator->removed = 0;
 	}
 }
@@ -30,58 +31,59 @@ inline long decrement(long *number)
 	}
 }
 
-dword __stdcall c_communicator::function_4112dc()
+dword __stdcall c_communicator::release_4112dc()
 {
 	long left = decrement(&references);
 	if (left < 0)
 		return 0;
 	if (left == 0)
-		function_4111ce();
+		close_4111ce();
 	return left;
 }
 
 // @symbol _$E1 0x41130f
 // @symbol _$E3 0x41133f
-c_communicator data_4842b0[4];
-c_communicator data_484320[4];
+c_communicator microphones_4842b0[4];
+c_communicator earphones_484320[4];
 
 // ---- memory units: a signature that is kept on the unit
 
-extern RTL_CRITICAL_SECTION data_408920;
-extern dword data_480108;         // one bit per mounted unit
+extern RTL_CRITICAL_SECTION mount_lock_408920;
+extern dword mounted_units_480108;         // one bit per mounted unit
 void *__stdcall function_012280(dword size, dword flags);
 void __stdcall function_0122c0(void *memory, dword flags);
-long __stdcall function_409e96(dword port, dword which, STRING *name);
-void __stdcall function_409e29(dword port, dword which);
-DEVICE_OBJECT *__stdcall function_409ceb(dword port, dword which);
+long __stdcall mount_unit_409e96(dword port, dword which, STRING *name);
+void __stdcall unmount_unit_409e29(dword port, dword which);
+DEVICE_OBJECT *__stdcall unit_device_409ceb(dword port, dword which);
 
-dword __stdcall function_41136f(dword port, dword which, void *to, dword offset, dword length)
+// Mounts a memory unit if need be and copies a part of the first block of its file system.
+dword __stdcall read_unit_header_41136f(dword port, dword which, void *to, dword offset, dword length)
 {
 	long status;
 	char buffer[0x40];
 	STRING name;
 	byte letter = (byte)((port + 0x23) * 2 + which);
-	RtlEnterCriticalSection(&data_408920);
-	if (!(data_480108 & 1 << letter - 'F'))
+	RtlEnterCriticalSection(&mount_lock_408920);
+	if (!(mounted_units_480108 & 1 << letter - 'F'))
 	{
 		name.Length = 0;
 		name.MaximumLength = sizeof(buffer) - 2;
 		name.Buffer = buffer;
-		status = function_409e96(port, which, &name);
+		status = mount_unit_409e96(port, which, &name);
 	}
 	else
 		status = 0;
 	if (status >= 0)
 	{
 		DISK_GEOMETRY geometry;
-		DEVICE_OBJECT *device = function_409ceb(port, which);
-		status = IoSynchronousDeviceIoControlRequest(0x70000, device, 0, 0, &geometry, sizeof(geometry), 0, 0);
+		DEVICE_OBJECT *device = unit_device_409ceb(port, which);
+		status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_DRIVE_GEOMETRY, device, 0, 0, &geometry, sizeof(geometry), 0, 0);
 		if (status >= 0)
 		{
 			PARTITION_INFORMATION partition;
-			status = IoSynchronousDeviceIoControlRequest(0x74004, device, 0, 0, &partition, sizeof(partition), 0, 0);
+			status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_PARTITION_INFO, device, 0, 0, &partition, sizeof(partition), 0, 0);
 			if (partition.PartitionLength.QuadPart < 0x1000)
-				status = 0xc000014f;
+				status = STATUS_UNRECOGNIZED_VOLUME;
 			if (status >= 0)
 			{
 				byte *block = (byte *)function_012280(0x1000, 0x24830000);
@@ -98,17 +100,17 @@ dword __stdcall function_41136f(dword port, dword which, void *to, dword offset,
 							status = 0;
 						}
 						else
-							status = 0xc000014f;
+							status = STATUS_UNRECOGNIZED_VOLUME;
 					}
 					function_0122c0(block, 0x24830000);
 				}
 				else
-					status = 0xc000009a;
+					status = STATUS_INSUFFICIENT_RESOURCES;
 			}
 		}
-		if (!(data_480108 & 1 << letter - 'F'))
-			function_409e29(port, which);
+		if (!(mounted_units_480108 & 1 << letter - 'F'))
+			unmount_unit_409e29(port, which);
 	}
-	RtlLeaveCriticalSection(&data_408920);
+	RtlLeaveCriticalSection(&mount_lock_408920);
 	return RtlNtStatusToDosError(status);
 }

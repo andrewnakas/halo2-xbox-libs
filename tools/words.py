@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""words: gives names and comments to functions, data and record fields everywhere at once.
+  words.py apply FILE [LIBRARY]   apply a word list (docs/words/<library>.txt); fields are looked for in src/<LIBRARY>
+  words.py stat [LIBRARY..]       how much of each library has names and comments
+
+A word list has one entry a line, '#' starts a remark:
+  408940 start_memory_units | One sentence that says what the function does.
+  s_need.field_2 interfaces | what the field is
+The address stays at the end of a function's or global's name (start_memory_units_408940), because the referee reads it there.
+A field is renamed in its record; then the compiler says which uses no longer fit (error C2039), so only uses of that record change.
+Check afterwards with `xl.py lib src/<library>` and, for names other libraries use, `xl.py all`.
+"""
+import concurrent.futures as cf, glob, os, re, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cc
+ROOT = cc.ROOT
+rd = lambda p: open(p, encoding='utf-8', errors='surrogateescape', newline='').read()
+
+
+def wr(p, t):
+    open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t)
+
+
+def tree():
+    return [p for d in ('src', 'include') for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)
+            if p.endswith(('.c', '.cpp', '.h', '.asm', '.inc')) and '/orig/' not in p and 'xboxkrnl' not in p]
+
+
+def parse(path):
+    funcs, fields = {}, []
+    for n, l in enumerate(rd(path).splitlines(), 1):
+        l = l.split('#')[0].strip() if l.lstrip().startswith('#') else l.strip()
+        if not l:
+            continue
+        head, _, note = l.partition('|')
+        w = head.split()
+        if len(w) != 2:
+            sys.exit(f'{path}:{n}: {l}')
+        if re.fullmatch(r'[0-9a-f]{6}', w[0]):
+            funcs[w[0]] = (w[1], note.strip())
+        else:
+            fields.append((*w[0].split('.'), w[1], note.strip()))
+    return funcs, fields
+
+
+DEF = r'^(?=[A-Za-z_])(?!return|else|extern (?!"C")|typedef)[^;\n#=]*\b(?:\w+::)?%s\([^;]*?\)[^;{]*?\r?\n\{'
+
+
+def apply(path, lib):
+    funcs, fields = parse(path)
+    new = {}
+    for a, (name, _) in funcs.items():
+        new[a] = name if name == '-' else f'{name}_{a}'
+    pat = re.compile(r'\b([A-Za-z]\w*?)_([0-9a-f]{6})\b')   # also names of an earlier version of the list
+    used, commented = set(), set()
+    for p in tree():
+        t = old = rd(p)
+
+        def sub(m):
+            if new.get(m[2], '-') == '-':
+                return m[0]
+            used.add(m[2])
+            return new[m[2]]
+        t = pat.sub(sub, t)
+        if '/src/' in p and not p.endswith('.asm'):
+            for a in funcs:
+                name = new[a] if new[a] != '-' else f'function_{a}'
+                if not funcs[a][1] or name not in t:
+                    continue
+                m = re.search(DEF % name, t, re.M)
+                if m:
+                    commented.add(a)
+                    before = t[:m.start()].rstrip('\r\n ').splitlines()[-1:] or ['']
+                    if t[:m.start()].endswith('\n') and not t[:m.start()].endswith('\n\n') and before[0].startswith('//'):
+                        continue   # it has a comment already (delete it to get the list's)
+                    nl = '\r\n' if '\r\n' in t[:500] else '\n'
+                    t = t[:m.start()] + ''.join(f'// {x}{nl}' for x in wrap(funcs[a][1])) + t[m.start():]
+        if t != old:
+            wr(p, t)
+    for a in funcs:
+        if a not in used and new[a] != '-':
+            print(f'not found by number (named already?): {a} {funcs[a][0]}')
+        elif funcs[a][1] and a not in commented:
+            print(f'no definition for the comment: {a} {funcs[a][0]}')
+    for f in fields:
+        field(lib, *f)
+
+
+def wrap(s, width=125):
+    out, line = [], ''
+    for w in s.split():
+        if len(line) + len(w) + 1 > width:
+            out.append(line)
+            line = w
+        else:
+            line = (line + ' ' + w).strip()
+    return out + [line]
+
+
+def record(text, name):
+    m = re.search(r'^(?:struct|class|union)\s+%s\b[^;{]*\{' % name, text, re.M)
+    if not m:
+        return None
+    d = 0
+    for k in range(m.end() - 1, len(text)):
+        d += (text[k] == '{') - (text[k] == '}')
+        if d == 0:
+            return m.start(), k
+
+
+def compile_all(files):
+    def one(p):
+        fd, obj = tempfile.mkstemp(suffix='.obj', dir=ROOT + '/build')
+        os.close(fd)
+        msg = cc.compile_file(p, obj)
+        if os.path.exists(obj):
+            os.remove(obj)
+        return p, msg
+    with cf.ThreadPoolExecutor(6) as ex:
+        return list(ex.map(one, files))
+
+
+def field(lib, rec, old, name, note):
+    srcs = sorted(p for p in glob.glob(f'{ROOT}/src/{lib}/*') if p.endswith(('.c', '.cpp')))
+    heads = [p for p in glob.glob(f'{ROOT}/include/*.h')]
+    done = False
+    for p in heads + srcs:
+        t = rd(p)
+        r = record(t, rec)
+        if not r:
+            continue
+        body = t[r[0]:r[1]]
+        b2, k = re.subn(r'(?<![\w.>])%s\b(?=\s*[;\[:,])' % old, name, body, count=1)
+        if not k:
+            continue
+        if note:
+            b2 = re.sub(r'^(.*?\b%s\b[^;\n]*;)[ \t]*(//[ \t]*(0x[0-9a-f]+)?[^\n]*)?$' % name,
+                        lambda m: (m[1].ljust(33) if '\t' not in m[1] else m[1].ljust(31)) + '// ' + (m[3] + ': ' if m[3] else '') + note, b2, count=1, flags=re.M)
+        wr(p, t[:r[0]] + b2 + t[r[1]:])
+        done = True
+    if not done:
+        print(f'no such field: {rec}.{old}')
+        return
+    todo = srcs
+    for _ in range(12):
+        hits, other = {}, set()
+        for p, msg in compile_all(todo):
+            for l in msg.splitlines():
+                m = re.match(r"(.*?)\((\d+)\) : error C(\d+): '(\w+)' : (?:is not a member of '(?:\w+::)?(\w+)|undeclared)", l)
+                if m and m[4] == old and (m[3] == '2065' or m[5] == rec or m[3] == '2039'):
+                    f = p if os.path.basename(p) == os.path.basename(m[1].replace('\\', '/')) else f'{ROOT}/include/' + os.path.basename(m[1].replace('\\', '/'))
+                    hits.setdefault(f, set()).add(int(m[2]))
+                elif ' error C' in l:
+                    other.add(l)
+        if not hits:
+            for l in sorted(other):
+                print('  ', l)
+            return
+        for f, lines in hits.items():
+            L = rd(f).split('\n')
+            for n in lines:
+                # a statement may have begun on an earlier line
+                for k in range(n - 1, max(n - 6, -1), -1):
+                    x, c = re.subn(r'\b%s\b' % old, name, L[k])
+                    if c:
+                        if c > 1:
+                            print(f'   {os.path.basename(f)}:{k + 1}: {c} uses changed, look: {x.strip()}')
+                        L[k] = x
+                        break
+            wr(f, '\n'.join(L))
+        todo = srcs if any('/include/' in f for f in hits) else sorted(hits)
+    print(f'{rec}.{old}: not finished')
+
+
+def stat(libs):
+    print(f'{"library":14}{"files":>6}{"lines":>8}{"functions":>10}{"numbered":>10}{"commented":>10}{"field_X":>9}')
+    for d in sorted(glob.glob(ROOT + '/src/*')):
+        lib = os.path.basename(d)
+        if libs and lib not in libs:
+            continue
+        F = L = N = C = X = K = 0
+        for p in tree():
+            if f'/src/{lib}/' not in p:
+                continue
+            t = rd(p).replace('\r', '')
+            K += 1
+            L += t.count('\n')
+            X += len(re.findall(r'\b(?:field|unknown)_[0-9a-f]+\b', t))
+            for m in re.finditer(r'^(?=[A-Za-z_])(?!return|else|typedef|struct|union|class|enum)[^;\n#=]*?\b(~?\w+)\([^;{}]*\)[^;{}]*\n\{', t, re.M):
+                F += 1
+                N += bool(re.match(r'(function|sub)_[0-9a-f]+$', m[1]))
+                C += t[:m.start()].rstrip(' ').split('\n')[-2:][0].startswith('//') if m.start() else 0
+        print(f'{lib:14}{K:6}{L:8}{F:10}{N:10}{C:10}{X:9}')
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'apply':
+        apply(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else os.path.basename(sys.argv[2])[:-4])
+    else:
+        stat(sys.argv[2:])

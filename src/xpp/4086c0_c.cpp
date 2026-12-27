@@ -3,12 +3,13 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-void __stdcall function_40917e(s_pool_need *pool)
+void __stdcall allocate_host_memory_40917e(s_pool_need *pool)
 {
-	pool->function_409463();
+	pool->allocate_409463();
 }
 
-void __stdcall function_40918a()
+// Finds the interrupt of the USB controller and adds it. Hardware of revision 0xa1 is left alone.
+void __stdcall find_controllers_40918a()
 {
 	if (XboxHardwareInfo.McpRevision != 0xa1)
 	{
@@ -17,38 +18,39 @@ void __stdcall function_40918a()
 		resources.length = 0x1000;
 		resources.address = 0xfed00000;
 		resources.vector = HalGetInterruptVector(1, &resources.irql);
-		function_408cd0(&resources, sizeof(s_host));
+		add_controller_408cd0(&resources, sizeof(s_host));
 	}
 }
 
-extern "C" void __stdcall function_40f750(KDPC *, void *, void *, void *);
-extern "C" void __stdcall function_40eb06(KDPC *, void *, void *, void *);
-extern "C" BOOLEAN __stdcall function_40f07c(KINTERRUPT *, void *);
-extern "C" void __stdcall function_40da66(HAL_SHUTDOWN_REGISTRATION *);
-void __fastcall function_4093b3(s_host *host);
-void __fastcall function_409628(s_host *host);
-void __stdcall function_409689(s_host *host);
-void __stdcall function_409694(s_host *host);
+extern "C" void __stdcall host_interrupt_dpc_40f750(KDPC *, void *, void *, void *);
+extern "C" void __stdcall port_reset_timed_out_40eb06(KDPC *, void *, void *, void *);
+extern "C" BOOLEAN __stdcall host_interrupt_40f07c(KINTERRUPT *, void *);
+extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *);
+void __fastcall start_ports_4093b3(s_host *host);
+void __fastcall set_host_registers_409628(s_host *host);
+void __stdcall read_revision_409689(s_host *host);
+void __stdcall take_over_controller_409694(s_host *host);
 
-long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources)
+// Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time.
+long __stdcall start_host_4091cc(s_host *host, byte index, s_resources *resources)
 {
 	index--;
 	host->index = index;
 	host->resource = resources->length;
 	host->registers = (volatile s_registers *)resources->address;
-	function_409689(host);
-	function_409694(host);
+	read_revision_409689(host);
+	take_over_controller_409694(host);
 	volatile s_registers *registers = host->registers;
 	registers->root_a = 0x1200;
 	registers->root_b = 0;
-	registers->root_status = 0x80000000;
-	KeInitializeDpc(&host->interrupt_dpc, function_40f750, host);
-	host->hcca = data_55f000.areas[index];
+	registers->root_status = USB_WRONG_LENGTH;
+	KeInitializeDpc(&host->interrupt_dpc, host_interrupt_dpc_40f750, host);
+	host->hcca = host_memory_55f000.areas[index];
 	dword command = registers->command_status;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	registers->command_status = command | 1;
 	KeStallExecutionProcessor(10);
-	function_409628(host);
+	set_host_registers_409628(host);
 	registers->control = 0xbe;
 	s_frame_interval interval;
 	interval.value = registers->frame_interval;
@@ -60,38 +62,39 @@ long __stdcall function_4091cc(s_host *host, byte index, s_resources *resources)
 	{
 		for (long i = 0; i < 2; i++)
 		{
-			s_endpoint *endpoint = function_40d73c();
+			s_endpoint *endpoint = take_endpoint_40d73c();
 			memset(endpoint, 0, sizeof(*endpoint));
-			endpoint->address = (dword)endpoint - data_55f000.to_physical;
-			endpoint->type = 0;
+			endpoint->address = (dword)endpoint - host_memory_55f000.to_physical;
+			endpoint->type = ENDPOINT_CONTROL;
 			endpoint->control.packet_size = 8;
-			function_40ec0d(host, endpoint);
+			link_endpoint_40ec0d(host, endpoint);
 		}
 	}
 	KfLowerIrql(irql);
-	KeInitializeInterrupt(&data_55f000.interrupts[index], (PKSERVICE_ROUTINE)function_40f07c, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
-	KeConnectInterrupt(&data_55f000.interrupts[index]);
-	host->shutdown.NotificationRoutine = function_40da66;
+	KeInitializeInterrupt(&host_memory_55f000.interrupts[index], (PKSERVICE_ROUTINE)host_interrupt_40f07c, host, resources->vector, resources->irql, (KINTERRUPT_MODE)0, 0);
+	KeConnectInterrupt(&host_memory_55f000.interrupts[index]);
+	host->shutdown.NotificationRoutine = shut_down_host_40da66;
 	host->shutdown.Priority = 1;
 	InitializeListHead(&host->shutdown.ListEntry);
 	HalRegisterShutdownNotification(&host->shutdown, 1);
 	registers->interrupt_enable = 0x80000033;
-	function_4093b3(host);
+	start_ports_4093b3(host);
 	return 0;
 }
 
-void __stdcall function_409347(c_needs *)
+// Driver start of the external hubs: 14 if the title may have more of them, else 6.
+void __stdcall start_hubs_409347(c_needs *)
 {
-	data_484230 = data_4086f0 ? 14 : 6;
-	data_484232 = 0;
-	data_484234 = (s_hub *)function_40c1e9(data_484230 * sizeof(s_hub), 'HBSU');
-	memset(data_484234, 0, data_484230 * sizeof(s_hub));
-	KeInitializeTimerEx(&data_4841e0, (TIMER_TYPE)0);
-	data_484228 = 0;
+	hub_count_484230 = more_hubs_4086f0 ? 14 : 6;
+	hubs_used_484232 = 0;
+	hubs_484234 = (s_hub *)allocate_at_start_40c1e9(hub_count_484230 * sizeof(s_hub), 'HBSU');
+	memset(hubs_484234, 0, hub_count_484230 * sizeof(s_hub));
+	KeInitializeTimerEx(&hub_timer_4841e0, (TIMER_TYPE)0);
+	new_hub_484228 = 0;
 }
 
 // Also in 40dd2a.cpp: its body has to be visible here (it does not keep the pointer to the changes).
-void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
+void __fastcall report_port_changes_40ea0d(s_host *host, s_port_changes *changes)
 {
 	byte mask = 1;
 	for (byte i = 0; i < host->port_count; i++, mask <<= 1)
@@ -101,25 +104,26 @@ void __fastcall function_40ea0d(s_host *host, s_port_changes *changes)
 			if (changes->connected & mask)
 			{
 				if (mask & host->connected)
-					function_40c79a(host, i + 1);
+					root_port_removed_40c79a(host, i + 1);
 				else
 					host->connected |= mask;
-				function_40c46a(host, i + 1);
+				root_port_connected_40c46a(host, i + 1);
 			}
 			else if (mask & host->connected)
 			{
 				host->connected &= ~mask;
-				function_40c79a(host, i + 1);
+				root_port_removed_40c79a(host, i + 1);
 			}
 		}
 	}
 }
 
-void __fastcall function_4093b3(s_host *host)
+// Reads which ports have a device already and reports them.
+void __fastcall start_ports_4093b3(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
 	KeInitializeTimerEx(&host->port_timer, (TIMER_TYPE)0);
-	KeInitializeDpc(&host->port_dpc, function_40eb06, host);
+	KeInitializeDpc(&host->port_dpc, port_reset_timed_out_40eb06, host);
 	host->port_count = 4;
 	{
 		s_port_status status;
@@ -144,87 +148,90 @@ void __fastcall function_4093b3(s_host *host)
 	}
 	registers->interrupt_enable = 0x40;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	function_40ea0d(host, &changes);
+	report_port_changes_40ea0d(host, &changes);
 	KfLowerIrql(irql);
 }
 
-void s_pool_need::function_409463()
+// Takes one block of contiguous memory and cuts it into the area shared with the controller, isochronous rings, endpoints and
+// descriptors.
+void s_pool_need::allocate_409463()
 {
-	dword isochronous_size = (field_e << 6) + 0x30;
+	dword isochronous_size = (isochronous_descriptors << 6) + 0x30;
 	dword frames;
-	if (field_0 < field_4)
-		field_0 = field_4;
-	dword size = field_4 * isochronous_size + ((field_8 + 8) << 5) + field_0 * sizeof(s_endpoint);
+	if (endpoints < isochronous_endpoints)
+		endpoints = isochronous_endpoints;
+	dword size = isochronous_endpoints * isochronous_size + ((descriptors + 8) << 5) + endpoints * sizeof(s_endpoint);
 	dword pages = (size + 0xfff) >> 12;
 	if (pages << 12 < size + (pages << 4))
 		pages++;
 	size = pages << 12;
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
-	data_55f000.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
+	host_memory_55f000.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
 	byte *end;
 	dword bytes = size;
 	memset(memory, 0, bytes);
 	dword i;
-	data_55f000.areas[0] = memory;
+	host_memory_55f000.areas[0] = memory;
 	end = memory + bytes;
-	data_55f000.endpoints = 0;
-	frames = field_e;
+	host_memory_55f000.endpoints = 0;
+	frames = isochronous_descriptors;
 	memory += 0x100;
 	i = 0;
-	data_55f000.field_2c = frames;
-	data_55f000.isochronous_endpoints = 0;
-	for (; i < field_4; i++)
+	host_memory_55f000.ring_size = frames;
+	host_memory_55f000.isochronous_endpoints = 0;
+	for (; i < isochronous_endpoints; i++)
 	{
-		*(void **)memory = data_55f000.isochronous_endpoints;
-		data_55f000.isochronous_endpoints = memory;
+		*(void **)memory = host_memory_55f000.isochronous_endpoints;
+		host_memory_55f000.isochronous_endpoints = memory;
 		memory += isochronous_size;
-		((s_endpoint *)memory)->next = data_55f000.endpoints;
-		data_55f000.endpoints = (s_endpoint *)memory;
+		((s_endpoint *)memory)->next = host_memory_55f000.endpoints;
+		host_memory_55f000.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
-	for (; i < field_0; i++)
+	for (; i < endpoints; i++)
 	{
-		((s_endpoint *)memory)->next = data_55f000.endpoints;
-		data_55f000.endpoints = (s_endpoint *)memory;
+		((s_endpoint *)memory)->next = host_memory_55f000.endpoints;
+		host_memory_55f000.endpoints = (s_endpoint *)memory;
 		memory += sizeof(s_endpoint);
 	}
 	dword count = 0;
 	s_transfer_descriptor *last;
-	data_55f000.descriptors = 0;
-	data_55f000.first_descriptor = (s_transfer_descriptor *)memory;
+	host_memory_55f000.descriptors = 0;
+	host_memory_55f000.first_descriptor = (s_transfer_descriptor *)memory;
 	while (memory + sizeof(s_transfer_descriptor) <= end)
 	{
 		last = (s_transfer_descriptor *)memory;
-		last->address = (dword)last - data_55f000.to_physical;
-		function_40ebf0(last);
+		last->address = (dword)last - host_memory_55f000.to_physical;
+		free_descriptor_40ebf0(last);
 		memory += sizeof(s_transfer_descriptor);
 		count++;
 	}
-	data_55f000.last_descriptor = last;
-	data_55f000.field_18 = 0;
-	data_55f000.field_1c = 1000;
-	data_55f000.field_20 = field_c;
-	data_55f000.field_24 = field_d;
-	if (count > field_8)
+	host_memory_55f000.last_descriptor = last;
+	host_memory_55f000.field_18 = 0;
+	host_memory_55f000.field_1c = 1000;
+	host_memory_55f000.control_limit = control_descriptors;
+	host_memory_55f000.bulk_limit = bulk_descriptors;
+	if (count > descriptors)
 	{
-		byte rest = (byte)(count - field_8);
-		if (data_55f000.field_24 != 0)
+		byte rest = (byte)(count - descriptors);
+		if (host_memory_55f000.bulk_limit != 0)
 		{
 			byte half = rest >> 1;
-			data_55f000.field_24 += half;
+			host_memory_55f000.bulk_limit += half;
 			rest -= half;
 		}
-		data_55f000.field_20 += rest;
-		field_8 = count;
+		host_memory_55f000.control_limit += rest;
+		descriptors = count;
 	}
-	data_55f000.field_22 = data_55f000.field_20;
-	data_55f000.field_26 = data_55f000.field_24;
+	host_memory_55f000.control_left = host_memory_55f000.control_limit;
+	host_memory_55f000.bulk_left = host_memory_55f000.bulk_limit;
 }
 
-void __fastcall function_409628(s_host *host)
+// Points the controller to its shared memory and sets the timing of the frames.
+void __fastcall set_host_registers_409628(s_host *host)
 {
-	host->registers->hcca = (dword)host->hcca - data_55f000.to_physical;
+	host->registers->hcca = (dword)host->hcca - host_memory_55f000.to_physical;
 	host->registers->period_current = 0;
 	host->registers->control_head = 0;
 	host->registers->control_current = 0;
@@ -232,13 +239,13 @@ void __fastcall function_409628(s_host *host)
 	host->registers->bulk_current = 0;
 	host->registers->done_head = 0;
 	volatile s_host *shared = host;
-	shared->field_416 = 0x2772;
+	shared->largest_packet = 0x2772;
 	shared->registers->periodic_start = 0x2a29;
-	host->field_414 = 0x236f;
-	host->registers->low_speed_threshold = function_40b054(8, 3, 1);
+	host->periodic_limit = 0x236f;
+	host->registers->low_speed_threshold = bus_time_40b054(8, 3, 1);
 }
 
-void __stdcall function_409689(s_host *host)
+void __stdcall read_revision_409689(s_host *host)
 {
 	host->registers->revision;
 }
@@ -256,7 +263,8 @@ union s_control
 	};
 };
 
-void __stdcall function_409694(s_host *host)
+// Makes the firmware give up the controller, or resumes a suspended one.
+void __stdcall take_over_controller_409694(s_host *host)
 {
 	s_control control;
 	control.value = host->registers->control;

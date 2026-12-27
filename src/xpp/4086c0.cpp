@@ -3,27 +3,28 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern s_need data_4087d0;
-extern DRIVER_OBJECT data_4087e0;
-extern byte data_4087a8[];        // the public type of the memory units
+extern s_need memory_unit_need_4087d0;
+extern DRIVER_OBJECT memory_unit_driver_4087e0;
+extern byte memory_unit_type_4087a8[];        // the public type of the memory units
 
-void __stdcall function_408940(c_needs *needs)
+// Driver start of the memory units: makes one device object for each unit that may be mounted at the same time.
+void __stdcall start_memory_units_408940(c_needs *needs)
 {
 	STRING name;
 	DEVICE_OBJECT *device;
 	dword count;
 
-	memset(&data_480fd8, 0, sizeof(data_480fd8));
-	InitializeListHead(&data_480fd8.waiting);
-	data_480fd8.slots = (s_unit_slot *)function_40c1e9(8 * sizeof(s_unit_slot), '__UM');
-	memset(data_480fd8.slots, 0, 8 * sizeof(s_unit_slot));
-	if (needs->function_408d84() || (count = needs->function_408d4d(data_4087a8) + 1) > 8)
+	memset(&unit_globals_480fd8, 0, sizeof(unit_globals_480fd8));
+	InitializeListHead(&unit_globals_480fd8.waiting);
+	unit_globals_480fd8.slots = (s_unit_slot *)allocate_at_start_40c1e9(8 * sizeof(s_unit_slot), '__UM');
+	memset(unit_globals_480fd8.slots, 0, 8 * sizeof(s_unit_slot));
+	if (needs->no_preallocation_408d84() || (count = needs->preallocated_count_408d4d(memory_unit_type_4087a8) + 1) > 8)
 		count = 8;
 	RtlInitAnsiString(&name, "\\Device\\MU_0");
 	for (dword i = 0; i < count; i++)
 	{
 		name.Buffer[11] = (char)(i > 9 ? i + 'A' : i + '0');
-		if (IoCreateDevice(&data_4087e0, sizeof(s_unit), &name, 0x3a, 0, &device) < 0)
+		if (IoCreateDevice(&memory_unit_driver_4087e0, sizeof(s_unit), &name, 0x3a, 0, &device) < 0)
 			break;
 		s_unit *unit = (s_unit *)device->DeviceExtension;
 		memset(unit, 0, sizeof(*unit));
@@ -33,20 +34,21 @@ void __stdcall function_408940(c_needs *needs)
 		device->StackSize = 1;
 		device->Flags |= 4;
 		device->Flags &= ~0x10;
-		function_409c2d(unit);
+		free_unit_409c2d(unit);
 	}
-	data_4087d0.count = (byte)count;
+	memory_unit_need_4087d0.count = (byte)count;
 	if (count > 1)
-		data_4087d0.field_7 <<= 1;
-	needs->function_408d90(&data_4087d0);
+		memory_unit_need_4087d0.bulk_descriptors <<= 1;
+	needs->add_need_408d90(&memory_unit_need_4087d0);
 }
 
-extern long data_408860;          // set once the input devices are initialised
-extern s_driver data_408824;
-extern s_driver data_40883c;
-extern s_need data_408854;
+extern long input_started_408860;          // set once the input devices are initialised
+extern s_driver input_driver_408824;
+extern s_driver input_driver_b_40883c;
+extern s_need input_need_408854;
 
-void __stdcall function_408a4c(c_needs *needs)
+// Driver start of the input devices: counts how many may be open at once and takes the memory for them.
+void __stdcall start_input_devices_408a4c(c_needs *needs)
 {
 	void *types[20];
 	dword type_count = 0;
@@ -54,17 +56,17 @@ void __stdcall function_408a4c(c_needs *needs)
 	dword more = 0;
 	dword other = 0;
 
-	if (data_408860)
+	if (input_started_408860)
 		return;
-	data_408860 = 1;
-	long all = needs->function_408d84();
-	for (s_input_type **type = data_4086c4; type < data_4086cc; type++)
+	input_started_408860 = 1;
+	long all = needs->no_preallocation_408d84();
+	for (s_input_type **type = input_types_begin_4086c4; type < input_types_end_4086cc; type++)
 	{
-		if (*type != 0)
+		if (*type != NODE_ROOT)
 		{
 			types[type_count++] = (*type)->type;
 			if (!all)
-				(*type)->free_count = (byte)needs->function_408d4d((*type)->type);
+				(*type)->free_count = (byte)needs->preallocated_count_408d4d((*type)->type);
 			if ((*type)->start != 0)
 				(*type)->start();
 			if ((*type)->flags & 4)
@@ -76,11 +78,11 @@ void __stdcall function_408a4c(c_needs *needs)
 		}
 	}
 	if (other)
-		data_483fe8 = 12;
+		input_device_count_483fe8 = 12;
 	else if (more)
-		data_483fe8 = 8;
+		input_device_count_483fe8 = 8;
 	else
-		data_483fe8 = 4;
+		input_device_count_483fe8 = 4;
 	if (normal > 4)
 		normal = 4;
 	if (more > 4)
@@ -89,44 +91,44 @@ void __stdcall function_408a4c(c_needs *needs)
 	if (inputs > 8)
 		inputs = 8;
 	inputs += normal;
-	dword size = inputs * sizeof(s_input) + data_483fe8 * sizeof(s_input_device) + type_count * 4;
-	byte *memory = (byte *)function_40c1e9(size, '_DIX');
-	data_408824.field_10 = type_count;
-	data_40883c.field_10 = type_count;
-	data_408824.field_14 = memory;
-	data_40883c.field_14 = memory;
+	dword size = inputs * sizeof(s_input) + input_device_count_483fe8 * sizeof(s_input_device) + type_count * 4;
+	byte *memory = (byte *)allocate_at_start_40c1e9(size, '_DIX');
+	input_driver_408824.type_count = type_count;
+	input_driver_b_40883c.type_count = type_count;
+	input_driver_408824.types_memory = memory;
+	input_driver_b_40883c.types_memory = memory;
 	memcpy(memory, types, type_count * 4);
 	s_input *input = (s_input *)(memory + type_count * 4);
-	data_483ff0 = 0;
+	free_inputs_483ff0 = 0;
 	for (; inputs > 0; inputs--)
 	{
-		input->next = data_483ff0;
-		data_483ff0 = input;
+		input->next = free_inputs_483ff0;
+		free_inputs_483ff0 = input;
 		input++;
 	}
-	data_483fec = (s_input_device *)input;
-	data_483fea = 0;
-	for (dword i = 0; i < data_483fe8; i++)
-		data_483fec[i].flags &= ~1;
+	input_devices_483fec = (s_input_device *)input;
+	input_devices_used_483fea = 0;
+	for (dword i = 0; i < input_device_count_483fe8; i++)
+		input_devices_483fec[i].flags &= ~1;
 	if (normal)
 	{
-		data_408854.type = 0;
-		data_408854.count = (byte)normal;
-		needs->function_408d90(&data_408854);
+		input_need_408854.type = 0;
+		input_need_408854.count = (byte)normal;
+		needs->add_need_408d90(&input_need_408854);
 	}
 	if (other)
 	{
-		data_408854.type = 2;
-		data_408854.count = (byte)other;
-		needs->function_408d90(&data_408854);
+		input_need_408854.type = 2;
+		input_need_408854.count = (byte)other;
+		needs->add_need_408d90(&input_need_408854);
 	}
 	if (more)
 	{
-		data_408854.type = 1;
-		data_408854.count = (byte)more;
-		needs->function_408d90(&data_408854);
+		input_need_408854.type = 1;
+		input_need_408854.count = (byte)more;
+		needs->add_need_408d90(&input_need_408854);
 	}
-	KeInitializeTimerEx(&data_484040, (TIMER_TYPE)0);
+	KeInitializeTimerEx(&attach_timer_484040, (TIMER_TYPE)0);
 }
 
 // ---- communicators
@@ -137,66 +139,69 @@ struct s_communicator             // 0x380 bytes
 	byte unknown_04[0x37c];
 };
 
-extern word data_408884;
-extern word data_408888;
-extern s_communicator *data_40888c;   // free ones
-extern dword data_4842ac;
-extern byte data_4088b0[], data_4088bc[], data_4088c8[];   // public types
-extern s_need data_408910;
-extern long data_40891c;
+extern word earphones_left_408884;
+extern word microphones_left_408888;
+extern s_communicator *free_voice_streams_40888c;   // free ones
+extern dword headset_open_counts_4842ac;
+extern byte microphone_type_4088b0[], earphone_type_4088bc[], wide_microphone_type_4088c8[];   // public types
+extern s_need communicator_need_408910;
+extern long communicators_started_40891c;
 
-void __stdcall function_4096f6(dword inputs, dword outputs)
+// Makes the list of free voice streams, one for each communicator that may be open.
+void __stdcall allocate_voice_streams_4096f6(dword inputs, dword outputs)
 {
 	s_communicator *communicator;
 	dword count = inputs + outputs;
 	if (count)
 		communicator = (s_communicator *)ExAllocatePoolWithTag(count * sizeof(s_communicator), 'kwah');
-	data_40888c = 0;
+	free_voice_streams_40888c = 0;
 	for (dword i = 0; i < count; i++)
 	{
-		communicator[i].next = data_40888c;
-		data_40888c = &communicator[i];
+		communicator[i].next = free_voice_streams_40888c;
+		free_voice_streams_40888c = &communicator[i];
 	}
-	data_408888 = (word)inputs;
-	memset(&data_4842ac, 0, sizeof(data_4842ac));
-	data_408884 = (word)outputs;
+	microphones_left_408888 = (word)inputs;
+	memset(&headset_open_counts_4842ac, 0, sizeof(headset_open_counts_4842ac));
+	earphones_left_408884 = (word)outputs;
 }
 
-void __stdcall function_40975d(c_needs *needs)
+// Driver start of the headsets: at most four microphones and four earphones.
+void __stdcall start_communicators_40975d(c_needs *needs)
 {
-	if (data_40891c)
+	if (communicators_started_40891c)
 		return;
-	data_40891c = 1;
+	communicators_started_40891c = 1;
 	dword inputs, outputs;
-	if (needs->function_408d84())
+	if (needs->no_preallocation_408d84())
 		inputs = outputs = 4;
 	else
 	{
-		dword both = needs->function_408d4d(data_4088c8);
-		inputs = needs->function_408d4d(data_4088b0);
-		outputs = needs->function_408d4d(data_4088bc);
+		dword both = needs->preallocated_count_408d4d(wide_microphone_type_4088c8);
+		inputs = needs->preallocated_count_408d4d(microphone_type_4088b0);
+		outputs = needs->preallocated_count_408d4d(earphone_type_4088bc);
 		inputs += both;
 		if (inputs > 4)
 			inputs = 4;
 		if (outputs > 4)
 			outputs = 4;
 	}
-	data_408910.count = (byte)inputs;
-	needs->function_408d90(&data_408910);
-	data_408910.count = (byte)outputs;
-	needs->function_408d90(&data_408910);
-	function_4096f6(inputs, outputs);
+	communicator_need_408910.count = (byte)inputs;
+	needs->add_need_408d90(&communicator_need_408910);
+	communicator_need_408910.count = (byte)outputs;
+	needs->add_need_408d90(&communicator_need_408910);
+	allocate_voice_streams_4096f6(inputs, outputs);
 }
 
 // ---- input devices
 
-s_input_type *__fastcall function_409800(byte id, byte *index)
+// The type of input device with this number, and its place among the types that are linked in.
+s_input_type *__fastcall find_input_type_409800(byte id, byte *index)
 {
 	*index = 0;
 	byte count = 0;
-	for (s_input_type **type = data_4086c4; type < data_4086cc; type++)
+	for (s_input_type **type = input_types_begin_4086c4; type < input_types_end_4086cc; type++)
 	{
-		if (*type != 0)
+		if (*type != NODE_ROOT)
 		{
 			if ((*type)->id == id)
 			{
@@ -209,15 +214,17 @@ s_input_type *__fastcall function_409800(byte id, byte *index)
 	return 0;
 }
 
-s_input_type *__fastcall function_409837(s_public_type *public_type)
+// The type of input device behind a public type.
+s_input_type *__fastcall find_input_type_of_409837(s_public_type *public_type)
 {
-	for (s_input_type **type = data_4086c4; type < data_4086cc; type++)
-		if (*type != 0 && (*type)->type == public_type)
+	for (s_input_type **type = input_types_begin_4086c4; type < input_types_end_4086cc; type++)
+		if (*type != NODE_ROOT && (*type)->type == public_type)
 			return *type;
 	return 0;
 }
 
-void __stdcall function_409862(s_public_type *type, dword port, byte connected)
+// Notes in the public type that a device was connected to or taken from a port.
+void __stdcall device_changed_409862(s_public_type *type, dword port, byte connected)
 {
 	dword bit = 1 << port;
 	type->changed |= bit;
@@ -227,24 +234,27 @@ void __stdcall function_409862(s_public_type *type, dword port, byte connected)
 		type->current &= ~bit;
 }
 
-dword __stdcall function_409884(s_public_type *type, dword *previous, dword *unchanged)
+// The ports that have a device now; if asked, also those of the last look, and those whose device was exchanged.
+dword __stdcall get_devices_409884(s_public_type *type, dword *previous, dword *exchanged)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	dword current = type->current;
 	if (previous != 0)
 		*previous = type->previous;
-	if (unchanged != 0)
-		*unchanged = type->previous & type->changed & type->current;
+	if (exchanged != 0)
+		*exchanged = type->previous & type->changed & type->current;
 	KfLowerIrql(irql);
 	return current;
 }
 
-void __stdcall function_4098c0(dword count, s_preallocation *types)
+// Public entry: starts the USB stack with the title's list of device types.
+void __stdcall init_devices_4098c0(dword count, s_preallocation *types)
 {
-	function_408c57(count, types);
+	start_usb_408c57(count, types);
 }
 
-long __stdcall function_4098c5(s_public_type *type, dword *insertions, dword *removals)
+// The ports whose device was put in or taken out since the last call; true if there are any.
+long __stdcall get_device_changes_4098c5(s_public_type *type, dword *insertions, dword *removals)
 {
 	if (type->changed == 0)
 	{
@@ -264,13 +274,14 @@ long __stdcall function_4098c5(s_public_type *type, dword *insertions, dword *re
 	return (*insertions | *removals) != 0;
 }
 
-s_input *__stdcall function_409932(s_public_type *public_type, dword port, dword slot, s_polling *polling)
+// Opens the input device at a port and slot.
+s_input *__stdcall open_input_409932(s_public_type *public_type, dword port, dword slot, s_polling *polling)
 {
 	s_input *input = 0;
-	s_input_type *type = function_409837(public_type);
-	if (type == 0)
+	s_input_type *type = find_input_type_of_409837(public_type);
+	if (type == NODE_ROOT)
 	{
-		SetLastError(87);
+		SetLastError(ERROR_INVALID_PARAMETER);
 		return 0;
 	}
 	if (polling == 0)
@@ -278,15 +289,15 @@ s_input *__stdcall function_409932(s_public_type *public_type, dword port, dword
 	dword where = port;
 	if (slot == 1)
 		where += 16;
-	dword error = function_40abf2(type, where, &input, polling);
+	dword error = open_input_at_40abf2(type, where, &input, polling);
 	if (input == 0)
 		SetLastError(error);
 	return input;
 }
 
-void __stdcall function_409988(s_input *input)
+void __stdcall close_input_device_409988(s_input *input)
 {
-	function_40a85e(input);
+	close_input_40a85e(input);
 }
 
 #pragma pack(push, 1)
@@ -299,7 +310,8 @@ struct s_capabilities             // 0x19 bytes
 };
 #pragma pack(pop)
 
-dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
+// Asks the device which bits of its reports it uses, first of the output report, then of the input report.
+dword __stdcall get_input_capabilities_409994(s_input *input, s_capabilities *capabilities)
 {
 	s_request request;
 	KEVENT event;
@@ -319,8 +331,8 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 			size = device->type->out->size;
 			INIT_EVENT(&event, 0, 0);
 			request.size = 0x30;
-			request.function = 0x40;
-			request.done = function_40a4e6;
+			request.function = USB_CONTROL;
+			request.done = set_event_when_done_40a4e6;
 			request.context = &event;
 			request.endpoint = 0;
 			request.buffer = capabilities->out;
@@ -333,9 +345,9 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 			request.setup.value = 0x200;
 			request.setup.index = device->interface_number;
 			request.setup.length = (word)(size + 2);
-			device->node->function_40b4df(&request);
+			device->node->send_request_40b4df(&request);
 			KfLowerIrql(irql);
-			function_40a4f7(device->node, &request, &event);
+			wait_for_request_40a4f7(device->node, &request, &event);
 			irql = KeRaiseIrqlToDpcLevel();
 			if (input->device != 0 && !(device->flags & 2))
 			{
@@ -343,8 +355,8 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 				{
 					size = device->type->in->size;
 					request.size = 0x30;
-					request.function = 0x40;
-					request.done = function_40a4e6;
+					request.function = USB_CONTROL;
+					request.done = set_event_when_done_40a4e6;
 					request.context = &event;
 					request.endpoint = 0;
 					request.buffer = (byte *)capabilities + 1;
@@ -358,27 +370,27 @@ dword __stdcall function_409994(s_input *input, s_capabilities *capabilities)
 					request.setup.index = device->interface_number;
 					request.setup.length = (word)(size + 2);
 					INIT_EVENT(&event, 0, 0);
-					device->node->function_40b4df(&request);
+					device->node->send_request_40b4df(&request);
 					KfLowerIrql(irql);
-					function_40a4f7(device->node, &request, &event);
+					wait_for_request_40a4f7(device->node, &request, &event);
 					irql = KeRaiseIrqlToDpcLevel();
 					if (input->device != 0 && !(device->flags & 2))
 					{
 						if (request.status < 0)
-							result = function_40b149(request.status);
+							result = win32_error_40b149(request.status);
 					}
 					else
-						result = 0x48f;
+						result = ERROR_DEVICE_NOT_CONNECTED;
 				}
 				else
-					result = function_40b149(request.status);
+					result = win32_error_40b149(request.status);
 			}
 			else
-				result = 0x48f;
+				result = ERROR_DEVICE_NOT_CONNECTED;
 		}
 	}
 	else
-		result = 0x48f;
+		result = ERROR_DEVICE_NOT_CONNECTED;
 	capabilities->reserved = 0;
 	KfLowerIrql(irql);
 	return result;

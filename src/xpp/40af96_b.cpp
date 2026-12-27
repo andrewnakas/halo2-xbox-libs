@@ -3,28 +3,29 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-c_node *c_node::function_40b0d2()
+c_node *c_node::get_parent_40b0d2()
 {
 	if (parent != 0x80)
-		return &data_484090.nodes[parent];
+		return &usb_nodes_484090.nodes[parent];
 	return 0;
 }
 
-c_node *c_node::function_40b0e9()
+c_node *c_node::get_child_40b0e9()
 {
 	if (child != 0x80)
-		return &data_484090.nodes[child];
+		return &usb_nodes_484090.nodes[child];
 	return 0;
 }
 
-c_node *c_node::function_40b100()
+c_node *c_node::get_sibling_40b100()
 {
 	if (sibling != 0x80)
-		return &data_484090.nodes[sibling];
+		return &usb_nodes_484090.nodes[sibling];
 	return 0;
 }
 
-dword __stdcall function_40b656(dword value)
+// The bytes of a dword in reverse order; SCSI sends the high byte first.
+dword __stdcall swap_dword_40b656(dword value)
 {
 	dword swapped;
 	((byte *)&swapped)[0] = ((byte *)&value)[3];
@@ -34,28 +35,31 @@ dword __stdcall function_40b656(dword value)
 	return swapped;
 }
 
-void __stdcall function_40b710()
+// Goes on with the next write that needs the shared block.
+void __stdcall start_next_partial_write_40b710()
 {
-	if (!IsListEmpty(&data_480fd8.waiting))
+	if (!IsListEmpty(&unit_globals_480fd8.waiting))
 	{
-		IRP *irp = CONTAINING_RECORD(data_480fd8.waiting.Flink, IRP, Tail.Overlay.ListEntry);
+		IRP *irp = CONTAINING_RECORD(unit_globals_480fd8.waiting.Flink, IRP, Tail.Overlay.ListEntry);
 		s_unit *unit = (s_unit *)STACK(irp)->device->DeviceExtension;
 		unit->transfer.done(unit, 0);
 	}
 }
 
-void __fastcall function_40b72c(s_transfer *transfer)
+// Writes a mark into each sector that could not be read, so that a later read knows it.
+void __fastcall mark_corrupt_40b72c(s_transfer *transfer)
 {
 	for (dword i = 0; i < transfer->length; i += 0x1000)
 		memcpy(transfer->buffer + i, "951F0EF630DC46d9_CORRUPT_SECTOR", 32);
 }
 
-long __stdcall function_40b753(dword value)
+long __stdcall is_power_of_two_40b753(dword value)
 {
 	return value > 1 && !(value & (value - 1));
 }
 
-byte __stdcall function_40b76d(dword value)
+// The number of the lowest set bit, 32 if there is none.
+byte __stdcall lowest_bit_40b76d(dword value)
 {
 	byte count = 0;
 	for (dword mask = 1; count < 32; count++, mask <<= 1)

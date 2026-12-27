@@ -3,41 +3,44 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-void __fastcall function_40d70e(s_unit *unit)
+// Sends a command, or ends it at once if the unit is gone.
+void __fastcall run_unit_command_40d70e(s_unit *unit)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	if (unit->flags & 6)
-		unit->transfer.done(unit, 0xc000009d);
+		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 	else
-		function_40d465(unit);
+		send_unit_command_40d465(unit);
 	KfLowerIrql(irql);
 }
 
-s_endpoint *__stdcall function_40d73c()
+// Takes an endpoint from the free list.
+s_endpoint *__stdcall take_endpoint_40d73c()
 {
-	s_endpoint *endpoint = data_55f000.endpoints;
+	s_endpoint *endpoint = host_memory_55f000.endpoints;
 	if (endpoint != 0)
-		data_55f000.endpoints = endpoint->next;
+		host_memory_55f000.endpoints = endpoint->next;
 	return endpoint;
 }
 
-long __fastcall function_40d74f(s_host *host, s_request *request)
+// Opens a control, bulk or interrupt endpoint.
+long __fastcall open_endpoint_40d74f(s_host *host, s_request *request)
 {
 	long result = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_endpoint *endpoint = function_40d73c();
+	s_endpoint *endpoint = take_endpoint_40d73c();
 	if (endpoint == 0)
-		result = 0x80000100;
+		result = USB_NO_MEMORY;
 	else
 	{
 		memset(endpoint, 0, sizeof(*endpoint));
-		endpoint->address = (dword)endpoint - data_55f000.to_physical;
+		endpoint->address = (dword)endpoint - host_memory_55f000.to_physical;
 		endpoint->type = request->open.type;
 		endpoint->interval = request->open.interval;
-		endpoint->bandwidth = function_40b054(request->open.packet_size, endpoint->type, request->open.low_speed);
+		endpoint->bandwidth = bus_time_40b054(request->open.packet_size, endpoint->type, request->open.low_speed);
 		endpoint->control.address = request->open.address;
 		endpoint->control.number = request->open.number;
-		if (endpoint->type == 0)
+		if (endpoint->type == ENDPOINT_CONTROL)
 			endpoint->control.direction = 0;
 		else
 			endpoint->control.direction = request->open.number & 0x80 ? 2 : 1;
@@ -56,17 +59,17 @@ long __fastcall function_40d74f(s_host *host, s_request *request)
 			if (mask & *request->open.toggle)
 				endpoint->head = 2;
 		}
-		if (endpoint->type != 0 && endpoint->type != 2)
-			result = function_40ed27(host, endpoint);
+		if (endpoint->type != ENDPOINT_CONTROL && endpoint->type != ENDPOINT_BULK)
+			result = link_periodic_endpoint_40ed27(host, endpoint);
 		else
-			function_40ec0d(host, endpoint);
+			link_endpoint_40ec0d(host, endpoint);
 		if (result >= 0)
 			request->endpoint = endpoint;
 		else
 		{
 			request->endpoint = 0;
-			endpoint->next = data_55f000.endpoints;
-			data_55f000.endpoints = endpoint;
+			endpoint->next = host_memory_55f000.endpoints;
+			host_memory_55f000.endpoints = endpoint;
 		}
 	}
 	request->status = result;
@@ -74,7 +77,8 @@ long __fastcall function_40d74f(s_host *host, s_request *request)
 	return result;
 }
 
-long __fastcall function_40d8c3(s_host *, s_request *request)
+// 1 = halted, 2 = has requests.
+long __fastcall get_endpoint_state_40d8c3(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	request->state = endpoint->head & 1;
@@ -83,7 +87,8 @@ long __fastcall function_40d8c3(s_host *, s_request *request)
 	return 0;
 }
 
-long __fastcall function_40d8e4(s_host *, s_request *request)
+// Clears (4) or sets (8) the data toggle, and clears the halt unless 1 is asked for.
+long __fastcall set_endpoint_state_40d8e4(s_host *, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	dword state = request->state;
@@ -96,7 +101,8 @@ long __fastcall function_40d8e4(s_host *, s_request *request)
 	return 0;
 }
 
-void __fastcall function_40d912(s_host *host, s_request *request)
+// Takes a request out of the control queue.
+void __fastcall unlink_control_request_40d912(s_host *host, s_request *request)
 {
 	s_request *before = 0;
 	s_request *entry = host->control_queue;
@@ -113,7 +119,8 @@ void __fastcall function_40d912(s_host *host, s_request *request)
 		host->control_queue_end = before;
 }
 
-void __fastcall function_40d94b(s_host *host, s_request *request)
+// Takes a request out of the bulk queue.
+void __fastcall unlink_bulk_request_40d94b(s_host *host, s_request *request)
 {
 	s_request *before = 0;
 	s_request *entry = host->bulk_queue;
@@ -130,7 +137,8 @@ void __fastcall function_40d94b(s_host *host, s_request *request)
 		host->bulk_queue_end = before;
 }
 
-void __fastcall function_40d984(s_endpoint *endpoint, s_request *request)
+// Takes a request out of the queue of an interrupt endpoint.
+void __fastcall unlink_interrupt_request_40d984(s_endpoint *endpoint, s_request *request)
 {
 	s_request *before = 0;
 	s_request *entry = endpoint->queue;
@@ -147,7 +155,8 @@ void __fastcall function_40d984(s_endpoint *endpoint, s_request *request)
 		endpoint->queue_end = before;
 }
 
-void __fastcall function_40d9b3(s_host *host, s_endpoint *endpoint)
+// Cancels all requests of an endpoint that the controller does not have yet.
+void __fastcall cancel_queued_requests_40d9b3(s_host *host, s_endpoint *endpoint)
 {
 	if (endpoint->pending)
 	{
@@ -155,15 +164,15 @@ void __fastcall function_40d9b3(s_host *host, s_endpoint *endpoint)
 		s_request *request, *before;
 		switch (endpoint->type)
 		{
-		case 3:
+		case ENDPOINT_INTERRUPT:
 			link = &endpoint->queue;
 			end = &endpoint->queue_end;
 			break;
-		case 2:
+		case ENDPOINT_BULK:
 			link = &host->bulk_queue;
 			end = &host->bulk_queue_end;
 			break;
-		case 0:
+		case ENDPOINT_CONTROL:
 			link = &host->control_queue;
 			end = &host->control_queue_end;
 			break;
@@ -176,9 +185,9 @@ void __fastcall function_40d9b3(s_host *host, s_endpoint *endpoint)
 			if (request->endpoint == endpoint)
 			{
 				*link = request->queued;
-				request->status = 0xc000000f;
+				request->status = USB_CANCELLED;
 				endpoint->pending--;
-				function_40b040(request);
+				finish_request_40b040(request);
 			}
 			else
 			{
@@ -191,13 +200,14 @@ void __fastcall function_40d9b3(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-void __fastcall function_40da29(s_host *host, s_endpoint *endpoint)
+// Lets the controller skip an endpoint. Its list may be changed when the current frame is over.
+void __fastcall pause_endpoint_40da29(s_host *host, s_endpoint *endpoint)
 {
 	endpoint->pauses++;
 	if (!(endpoint->flags & 0x20))
 	{
 		endpoint->control.skip = 1;
-		endpoint->frame = function_40f112(host) + 1;
+		endpoint->frame = current_frame_40f112(host) + 1;
 		if (host->interrupts != 0)
 			endpoint->flags |= 0x40;
 		host->registers->interrupt_status = 4;
@@ -206,45 +216,47 @@ void __fastcall function_40da29(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-extern "C" void __stdcall function_40da66(HAL_SHUTDOWN_REGISTRATION *registration)
+// At a reboot: switches the interrupts and the controller off.
+extern "C" void __stdcall shut_down_host_40da66(HAL_SHUTDOWN_REGISTRATION *registration)
 {
 	s_host *host = CONTAINING_RECORD(registration, s_host, shutdown);
-	KIRQL irql = KfRaiseIrql(data_55f000.interrupts[host->index].Irql);
+	KIRQL irql = KfRaiseIrql(host_memory_55f000.interrupts[host->index].Irql);
 	host->registers->interrupt_disable = 0x80000033;
 	host->registers->control = 2;
 	KfLowerIrql(irql);
 }
 
-long __stdcall function_40daa1(s_host *host, s_request *request)
+// Cancels a request: at once if it is still queued, else at the end of the frame.
+long __stdcall cancel_host_request_40daa1(s_host *host, s_request *request)
 {
 	if (request->flags & 1)
-		return 0x40020000;
+		return USB_CANCELLING;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result;
 	if (endpoint->flags & 0x10)
-		result = 0x40020000;
+		result = USB_CANCELLING;
 	else if (request->flags & 2)
 	{
 		switch (endpoint->type)
 		{
-		case 0:
-			function_40d912(host, request);
+		case ENDPOINT_CONTROL:
+			unlink_control_request_40d912(host, request);
 			break;
-		case 2:
-			function_40d94b(host, request);
+		case ENDPOINT_BULK:
+			unlink_bulk_request_40d94b(host, request);
 			break;
-		case 3:
-			function_40d984(endpoint, request);
+		case ENDPOINT_INTERRUPT:
+			unlink_interrupt_request_40d984(endpoint, request);
 			break;
 		default:
-			result = 0x80000600;
+			result = USB_FAILED;
 			goto done;
 		}
 		endpoint->pending--;
 		request->flags |= 1;
-		request->status = 0xc000000f;
-		function_40b040(request);
+		request->status = USB_CANCELLED;
+		finish_request_40b040(request);
 		result = 0;
 	}
 	else
@@ -252,99 +264,102 @@ long __stdcall function_40daa1(s_host *host, s_request *request)
 		request->flags |= 1;
 		request->queued = host->cancelled;
 		host->cancelled = request;
-		function_40da29(host, endpoint);
-		result = 0x40020000;
+		pause_endpoint_40da29(host, endpoint);
+		result = USB_CANCELLING;
 	}
 done:
 	KfLowerIrql(irql);
 	return result;
 }
 
-long __fastcall function_40db58(s_host *host, s_request *request)
+// Closes an endpoint at the end of the frame.
+long __fastcall close_endpoint_40db58(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	endpoint->flags |= 0x10;
-	function_40d9b3(host, endpoint);
-	if (endpoint->type != 0 && endpoint->type != 2)
-		function_40ef03(host, endpoint);
+	cancel_queued_requests_40d9b3(host, endpoint);
+	if (endpoint->type != ENDPOINT_CONTROL && endpoint->type != ENDPOINT_BULK)
+		unlink_periodic_endpoint_40ef03(host, endpoint);
 	else
-		function_40ec4a(host, endpoint);
-	function_40da29(host, endpoint);
+		unlink_endpoint_40ec4a(host, endpoint);
+	pause_endpoint_40da29(host, endpoint);
 	request->close.link = host->closed;
 	host->closed = request;
 	KfLowerIrql(irql);
-	return 0x40000000;
+	return USB_PENDING;
 }
 
-long __fastcall function_40dbbf(s_host *host, s_request *request)
+// Cancels all requests of an endpoint.
+long __fastcall flush_endpoint_40dbbf(s_host *host, s_request *request)
 {
 	s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 	long result = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	function_40d9b3(host, endpoint);
+	cancel_queued_requests_40d9b3(host, endpoint);
 	if (endpoint->running)
 	{
 		request->close.link = host->flushed;
 		host->flushed = request;
-		function_40da29(host, endpoint);
-		result = 0x40000000;
+		pause_endpoint_40da29(host, endpoint);
+		result = USB_PENDING;
 	}
 	KfLowerIrql(irql);
 	return result;
 }
 
-long __stdcall function_40dc12(s_host *host, s_request *request)
+// Hands a request to the function that carries it out.
+long __stdcall dispatch_request_40dc12(s_host *host, s_request *request)
 {
 	long result;
 	switch (request->function)
 	{
-	case 0x02:
-		result = function_40d74f(host, request);
+	case USB_OPEN:
+		result = open_endpoint_40d74f(host, request);
 		break;
-	case 0x04:
-		result = function_40d8c3(host, request);
+	case USB_GET_STATE:
+		result = get_endpoint_state_40d8c3(host, request);
 		break;
-	case 0x05:
-		result = function_40d8e4(host, request);
+	case USB_SET_STATE:
+		result = set_endpoint_state_40d8e4(host, request);
 		break;
-	case 0x07:
-		request->state = function_40f112(host);
+	case USB_GET_FRAME:
+		request->state = current_frame_40f112(host);
 		result = 0;
 		break;
-	case 0x09:
-		result = function_40f878(host, request);
+	case USB_OPEN_ISOCHRONOUS:
+		result = open_isochronous_40f878(host, request);
 		break;
-	case 0x0b:
-		result = function_40faf2(host, request);
+	case USB_ATTACH_BUFFER:
+		result = attach_isochronous_buffer_40faf2(host, request);
 		break;
-	case 0x0c:
-		result = function_40fc59(host, request);
+	case USB_START:
+		result = start_isochronous_40fc59(host, request);
 		break;
-	case 0x0d:
-		result = function_40fd78(host, request);
+	case USB_STOP:
+		result = stop_isochronous_40fd78(host, request);
 		break;
-	case 0x40:
-	case 0x41:
-		result = function_410422(host, request);
+	case USB_CONTROL:
+	case USB_TRANSFER:
+		result = transfer_410422(host, request);
 		break;
-	case 0x43:
-		result = function_40db58(host, request);
+	case USB_CLOSE:
+		result = close_endpoint_40db58(host, request);
 		break;
-	case 0x46:
-		result = function_40dbbf(host, request);
+	case USB_FLUSH:
+		result = flush_endpoint_40dbbf(host, request);
 		break;
-	case 0x4a:
-		result = function_40fa25(host, request);
+	case USB_CLOSE_ISOCHRONOUS:
+		result = close_isochronous_40fa25(host, request);
 		break;
 	default:
-		result = 0x80000200;
+		result = USB_UNKNOWN_FUNCTION;
 		break;
 	}
 	if ((result & 0xc0000000) != 0x40000000)
 	{
 		request->status = result;
-		function_40b040(request);
+		finish_request_40b040(request);
 	}
 	return result;
 }

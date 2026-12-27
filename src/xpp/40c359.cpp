@@ -11,34 +11,38 @@ union u_kind                      // of a device or an interface, to look up its
 	struct { byte type, class_code, subclass, protocol; };
 };
 
-void __fastcall function_40c359()
+// Gives a request of the enumeration five seconds.
+void __fastcall start_enumeration_timer_40c359()
 {
-	data_484090.timer_state = 1;
-	start_timer(&data_484090.timer, -50000000, &data_484090.dpc);
+	usb_nodes_484090.timer_state = 1;
+	start_timer(&usb_nodes_484090.timer, -50000000, &usb_nodes_484090.dpc);
 }
 
-void __stdcall function_40c37b(long status, void *context)
+// The port is reset: the device gets 10 ms, then it is asked for its descriptor.
+void __stdcall port_reset_done_40c37b(long status, void *context)
 {
-	data_484090.state = 0x81;
+	usb_nodes_484090.state = 0x81;
 	if (status < 0)
-		function_40c7e0(0, context);
+		disable_port_40c7e0(0, context);
 	else
 	{
 		if (status == 0x1000000)
 			((c_node *)context)->port |= 0x80;
-		data_484090.timer_state = 2;
-		start_timer(&data_484090.timer, -100000, &data_484090.dpc);
+		usb_nodes_484090.timer_state = 2;
+		start_timer(&usb_nodes_484090.timer, -100000, &usb_nodes_484090.dpc);
 	}
 }
 
-void __stdcall function_40c3cc(s_request *, void *)
+// The endpoint of address 0 is closed: the device gets 2 ms to take its new address.
+void __stdcall address_closed_40c3cc(s_request *, void *)
 {
-	data_484090.state = 0x84;
-	data_484090.timer_state = 3;
-	start_timer(&data_484090.timer, -20000, &data_484090.dpc);
+	usb_nodes_484090.state = 0x84;
+	usb_nodes_484090.timer_state = 3;
+	start_timer(&usb_nodes_484090.timer, -20000, &usb_nodes_484090.dpc);
 }
 
-byte __fastcall function_40c3f7(s_controller *controller)
+// Takes a free device address, 1 to 127; 0 if there is none.
+byte __fastcall take_address_40c3f7(s_controller *controller)
 {
 	byte index = 0;
 	dword mask = 1;
@@ -61,7 +65,7 @@ byte __fastcall function_40c3f7(s_controller *controller)
 	return address;
 }
 
-void __fastcall function_40c428(s_controller *controller, byte address)
+void __fastcall free_address_40c428(s_controller *controller, byte address)
 {
 	byte index = 0;
 	address--;
@@ -73,290 +77,303 @@ void __fastcall function_40c428(s_controller *controller, byte address)
 	controller->addresses[index] &= ~(1 << address);
 }
 
-void function_40c45c()
+// One more hub is busy.
+void hub_active_40c45c()
 {
-	data_484090.field_e4++;
+	usb_nodes_484090.active_hubs++;
 }
 
-void function_40c463()
+// One hub less is busy.
+void hub_idle_40c463()
 {
-	data_484090.field_e4--;
+	usb_nodes_484090.active_hubs--;
 }
 
-void __stdcall function_40c46a(s_host *host, byte port)
+void __stdcall root_port_connected_40c46a(s_host *host, byte port)
 {
-	((s_controller *)host - 1)->root->function_40c295(port, 5);
+	((s_controller *)host - 1)->root->device_connected_40c295(port, 5);
 }
 
-void function_40c47f()
+// First step: resets the port of the current device.
+void reset_port_40c47f()
 {
-	c_node *node = data_484090.current;
+	c_node *node = usb_nodes_484090.current;
 	s_host *host = HOST(node->controller);
-	if (data_484090.field_1)
+	if (usb_nodes_484090.removed)
 	{
-		function_40c7e0(0, node);
+		disable_port_40c7e0(0, node);
 		return;
 	}
-	data_484090.state = 0;
-	c_node *hub = node->function_40b0d2();
-	if (hub->type == 0)
-		function_40ea9c(host, node->port & 0x7f, function_40c37b, node);
+	usb_nodes_484090.state = 0;
+	c_node *hub = node->get_parent_40b0d2();
+	if (hub->type == NODE_ROOT)
+		reset_root_port_40ea9c(host, node->port & 0x7f, port_reset_done_40c37b, node);
 	else
-		function_40e092(hub, node->port & ~0x80, node, 0);
+		set_hub_port_40e092(hub, node->port & ~0x80, node, 0);
 }
 
-void c_node::function_40c4e1(long status, c_node *node)
+// A hub has reset the port of a device.
+void c_node::hub_reset_done_40c4e1(long status, c_node *node)
 {
-	function_40c37b(status, node);
+	port_reset_done_40c37b(status, node);
 }
 
-void c_node::function_40c4e6()
+// The driver has let go of the node: reports the change and frees node and address.
+void c_node::detach_done_40c4e6()
 {
-	if (field_7 != 0xff)
+	if (type_index != 0xff)
 	{
-		s_public_type *public_type = driver->types[field_7];
+		s_public_type *public_type = driver->types[type_index];
 		if (public_type != 0)
-			function_409862(public_type, slot, 0);
+			device_changed_409862(public_type, slot, 0);
 	}
-	if (type == 5)
+	if (type == NODE_INTERFACE)
 	{
-		c_node *device = function_40b0d2();
-		if (!device->function_40b40e(this))
+		c_node *device = get_parent_40b0d2();
+		if (!device->remove_child_40b40e(this))
 		{
-			function_40c428(device->controller, device->address);
-			data_484090.function_40c263(device);
+			free_address_40c428(device->controller, device->address);
+			usb_nodes_484090.free_node_40c263(device);
 		}
 	}
 	else if (address != 0)
-		function_40c428(controller, address);
-	data_484090.function_40c263(this);
+		free_address_40c428(controller, address);
+	usb_nodes_484090.free_node_40c263(this);
 }
 
-void __stdcall function_40c55c(c_node *node)
+// Tells the drivers of a device that it is gone.
+void __stdcall detach_40c55c(c_node *node)
 {
-	if (node->type == 4)
+	if (node->type == NODE_COMPOSITE)
 	{
-		c_node *child = node->function_40b0e9();
+		c_node *child = node->get_child_40b0e9();
 		while (child != 0)
 		{
-			c_node *next = child->function_40b100();
+			c_node *next = child->get_sibling_40b100();
 			if (child->driver != 0)
 				child->driver->detach(child);
 			else
-				child->function_40c4e6();
+				child->detach_done_40c4e6();
 			child = next;
 		}
 	}
 	else if (node->driver != 0)
 		node->driver->detach(node);
 	else
-		node->function_40c4e6();
+		node->detach_done_40c4e6();
 }
 
-void __stdcall function_40c5ae(s_request *, void *context)
+// The current device is finished: takes the next one from the queue.
+void __stdcall enumerate_next_40c5ae(s_request *, void *context)
 {
-	if (data_484090.field_1)
-		function_40c55c((c_node *)context);
-	data_484090.field_1 = 0;
-	if (data_484090.waiting == 0)
+	if (usb_nodes_484090.removed)
+		detach_40c55c((c_node *)context);
+	usb_nodes_484090.removed = 0;
+	if (usb_nodes_484090.waiting == 0)
 	{
-		data_484090.current = 0;
-		data_484090.busy = 0;
+		usb_nodes_484090.current = 0;
+		usb_nodes_484090.busy = 0;
 	}
 	else
 	{
-		data_484090.current = data_484090.waiting;
-		data_484090.waiting = data_484090.current->next;
-		data_484090.port = data_484090.current->address;
-		data_484090.state = 0x80;
-		data_484090.current->type = 0xfd;
-		data_484090.current->next = 0;
-		data_484090.current->address = 0;
+		usb_nodes_484090.current = usb_nodes_484090.waiting;
+		usb_nodes_484090.waiting = usb_nodes_484090.current->next;
+		usb_nodes_484090.tries = usb_nodes_484090.current->address;
+		usb_nodes_484090.state = 0x80;
+		usb_nodes_484090.current->type = NODE_CURRENT;
+		usb_nodes_484090.current->next = 0;
+		usb_nodes_484090.current->address = 0;
 		LARGE_INTEGER now;
 		KeQuerySystemTime(&now);
-		if (now.QuadPart > data_484090.current->time.QuadPart)
-			function_40c47f();
+		if (now.QuadPart > usb_nodes_484090.current->time.QuadPart)
+			reset_port_40c47f();
 		else
 		{
-			data_484090.timer_state = 0;
-			KeSetTimer(&data_484090.timer, data_484090.current->time, &data_484090.dpc);
+			usb_nodes_484090.timer_state = 0;
+			KeSetTimer(&usb_nodes_484090.timer, usb_nodes_484090.current->time, &usb_nodes_484090.dpc);
 		}
 	}
 }
 
-void c_node::function_40c65d(byte in_port)
+// The device behind a port is gone, also if it is still in the queue or being enumerated.
+void c_node::device_removed_40c65d(byte in_port)
 {
-	c_node *node = function_40b395(in_port);
+	c_node *node = find_child_40b395(in_port);
 	if (node != 0)
 	{
-		function_40b40e(node);
-		if (node->type == 0xfe)
+		remove_child_40b40e(node);
+		if (node->type == NODE_WAITING)
 		{
-			if (data_484090.waiting == node)
-				data_484090.waiting = node->next;
+			if (usb_nodes_484090.waiting == node)
+				usb_nodes_484090.waiting = node->next;
 			else
 			{
-				c_node *before = data_484090.waiting;
+				c_node *before = usb_nodes_484090.waiting;
 				while (node != before->next)
 					before = before->next;
 				before->next = node->next;
 			}
 			node->next = 0;
-			data_484090.function_40c263(node);
+			usb_nodes_484090.free_node_40c263(node);
 		}
-		else if (data_484090.busy && data_484090.current == node)
-			data_484090.field_1 = 1;
+		else if (usb_nodes_484090.busy && usb_nodes_484090.current == node)
+			usb_nodes_484090.removed = 1;
 		else
-			function_40c55c(node);
+			detach_40c55c(node);
 	}
 }
 
-void c_node::function_40c6d4()
+// Treats a device that no longer answers as if it was taken out and put in again.
+void c_node::reset_device_40c6d4()
 {
 	c_node *device;
-	if (type == 5)
-		device = function_40b0d2();
+	if (type == NODE_INTERFACE)
+		device = get_parent_40b0d2();
 	else
 		device = this;
-	c_node *hub = device->function_40b0d2();
+	c_node *hub = device->get_parent_40b0d2();
 	if (hub != 0)
 	{
 		byte number = device->port & 0x7f;
-		hub->function_40c65d(number);
-		hub->function_40c295(number, 5);
+		hub->device_removed_40c65d(number);
+		hub->device_connected_40c295(number, 5);
 	}
 }
 
-void c_node::function_40c719()
+// The enumeration of this device failed: tries again if tries are left.
+void c_node::give_up_or_retry_40c719()
 {
 	byte tries = 0;
 	byte number = 0;
 	c_node *hub = 0;
-	data_484090.state = 10;
-	if (!data_484090.field_1)
+	usb_nodes_484090.state = 10;
+	if (!usb_nodes_484090.removed)
 	{
-		hub = function_40b0d2();
-		hub->function_40b40e(this);
-		if (data_484090.port)
+		hub = get_parent_40b0d2();
+		hub->remove_child_40b40e(this);
+		if (usb_nodes_484090.tries)
 		{
-			tries = data_484090.port;
+			tries = usb_nodes_484090.tries;
 			number = port & 0x7f;
 		}
 	}
 	if (address != 0)
-		function_40c428(controller, address);
-	data_484090.function_40c263(this);
+		free_address_40c428(controller, address);
+	usb_nodes_484090.free_node_40c263(this);
 	if (tries)
-		hub->function_40c295(number, tries - 1);
-	data_484090.field_1 = 0;
-	function_40c5ae(0, this);
+		hub->device_connected_40c295(number, tries - 1);
+	usb_nodes_484090.removed = 0;
+	enumerate_next_40c5ae(0, this);
 }
 
-void __stdcall function_40c79a(s_host *host, byte port)
+void __stdcall root_port_removed_40c79a(s_host *host, byte port)
 {
-	((s_controller *)host - 1)->root->function_40c65d(port);
+	((s_controller *)host - 1)->root->device_removed_40c65d(port);
 }
 
-void c_node::function_40c7ad(long status, c_node *node)
+void c_node::port_disabled_40c7ad(long status, c_node *node)
 {
-	data_484090.state = 9;
-	if (status < 0 && !data_484090.field_1)
+	usb_nodes_484090.state = 9;
+	if (status < 0 && !usb_nodes_484090.removed)
 		node->address = 0;
-	if (data_484090.field_1)
-		data_484090.port = 0;
-	node->function_40c719();
+	if (usb_nodes_484090.removed)
+		usb_nodes_484090.tries = 0;
+	node->give_up_or_retry_40c719();
 }
 
-void __stdcall function_40c7e0(s_request *, void *context)
+// The enumeration failed: disables the port, then tries again or gives up.
+void __stdcall disable_port_40c7e0(s_request *, void *context)
 {
-	data_484090.state = 8;
-	if (!data_484090.field_1)
+	usb_nodes_484090.state = 8;
+	if (!usb_nodes_484090.removed)
 	{
 		c_node *node = (c_node *)context;
-		c_node *hub = node->function_40b0d2();
-		if (hub->type == 0)
+		c_node *hub = node->get_parent_40b0d2();
+		if (hub->type == NODE_ROOT)
 		{
-			function_40eae9(HOST(node->controller), node->port & 0x7f);
-			node->function_40c7ad(0, node);
+			disable_root_port_40eae9(HOST(node->controller), node->port & 0x7f);
+			node->port_disabled_40c7ad(0, node);
 		}
 		else
-			function_40e092(hub, node->port & ~0x80, node, 1);
+			set_hub_port_40e092(hub, node->port & ~0x80, node, 1);
 	}
 	else
 	{
-		data_484090.port = 0;
-		((c_node *)context)->function_40c719();
+		usb_nodes_484090.tries = 0;
+		((c_node *)context)->give_up_or_retry_40c719();
 	}
 }
 
-void __stdcall function_40c84d(s_request *request, void *context)
+// Closes the control endpoint, after success to open it again at the new address.
+void __stdcall close_address_zero_40c84d(s_request *request, void *context)
 {
-	KeCancelTimer(&data_484090.timer);
-	data_484090.state = 3;
-	if (request->status >= 0 && !data_484090.field_1)
-		data_484090.request.done = function_40c3cc;
+	KeCancelTimer(&usb_nodes_484090.timer);
+	usb_nodes_484090.state = 3;
+	if (request->status >= 0 && !usb_nodes_484090.removed)
+		usb_nodes_484090.request.done = address_closed_40c3cc;
 	else
-		data_484090.request.done = function_40c7e0;
+		usb_nodes_484090.request.done = disable_port_40c7e0;
 	c_node *node = (c_node *)context;
-	data_484090.request.size = 0x1c;
-	data_484090.request.function = 0x43;
-	function_40dc12(HOST(node->controller), &data_484090.request);
+	usb_nodes_484090.request.size = 0x1c;
+	usb_nodes_484090.request.function = USB_CLOSE;
+	dispatch_request_40dc12(HOST(node->controller), &usb_nodes_484090.request);
 	node->endpoint = 0;
 }
 
-void c_node::function_40c8b2(long status)
+// The driver has taken the device or refused it: goes on with the next interface or the next device.
+void c_node::attach_done_40c8b2(long status)
 {
 	long again = 1;
-	data_484090.state = 7;
+	usb_nodes_484090.state = 7;
 	if (status < 0)
 	{
-		if (status == 0x80000400)
+		if (status == USB_NOT_SUPPORTED)
 			again = 0;
 		driver = 0;
 	}
-	else if (field_7 != 0xff)
+	else if (type_index != 0xff)
 	{
-		s_public_type *public_type = driver->types[field_7];
+		s_public_type *public_type = driver->types[type_index];
 		if (public_type != 0)
-			function_409862(public_type, slot, 1);
+			device_changed_409862(public_type, slot, 1);
 	}
-	if (type != 2 && type != 1)
+	if (type != NODE_DEVICE && type != NODE_HUB)
 	{
 		c_node *node = this;
 		void *old_endpoint = endpoint;
 		endpoint = 0;
-		request_callback done = function_40c5ae;
-		if (type == 5)
+		request_callback done = enumerate_next_40c5ae;
+		if (type == NODE_INTERFACE)
 		{
-			c_node *after = function_40b100();
-			node = function_40b0d2();
-			if (!data_484090.field_1)
+			c_node *after = get_sibling_40b100();
+			node = get_parent_40b0d2();
+			if (!usb_nodes_484090.removed)
 			{
 				if (driver == 0)
 				{
-					node->function_40b40e(this);
-					data_484090.function_40c263(this);
-					if (node->function_40b0e9() == 0)
+					node->remove_child_40b40e(this);
+					usb_nodes_484090.free_node_40c263(this);
+					if (node->get_child_40b0e9() == 0)
 					{
-						data_484090.port = 0;
-						function_40c7e0(0, node);
+						usb_nodes_484090.tries = 0;
+						disable_port_40c7e0(0, node);
 						return;
 					}
 				}
 				if (after != 0)
 				{
-					byte *descriptor = data_484090.interface_descriptor;
+					byte *descriptor = usb_nodes_484090.interface_descriptor;
 					do
 						descriptor += *descriptor;
 					while (descriptor[1] != 4);
-					data_484090.interface_descriptor = descriptor;
-					after->child = data_484090.interface_descriptor[2];
+					usb_nodes_484090.interface_descriptor = descriptor;
+					after->child = usb_nodes_484090.interface_descriptor[2];
 					u_kind kind;
-					kind.class_code = data_484090.interface_descriptor[5];
-					kind.subclass = data_484090.interface_descriptor[6];
-					kind.protocol = data_484090.interface_descriptor[7];
+					kind.class_code = usb_nodes_484090.interface_descriptor[5];
+					kind.subclass = usb_nodes_484090.interface_descriptor[6];
+					kind.protocol = usb_nodes_484090.interface_descriptor[7];
 					kind.type = 0x82;
-					after->function_40ca3e(kind.value);
+					after->attach_driver_40ca3e(kind.value);
 					return;
 				}
 			}
@@ -364,41 +381,42 @@ void c_node::function_40c8b2(long status)
 		else if (status < 0)
 		{
 			if (!again)
-				data_484090.port = 0;
-			done = function_40c7e0;
+				usb_nodes_484090.tries = 0;
+			done = disable_port_40c7e0;
 		}
-		data_484090.request.done = done;
-		data_484090.request.endpoint = old_endpoint;
-		data_484090.request.size = 0x1c;
-		data_484090.request.function = 0x43;
-		data_484090.request.context = node;
-		function_40dc12(HOST(node->controller), &data_484090.request);
+		usb_nodes_484090.request.done = done;
+		usb_nodes_484090.request.endpoint = old_endpoint;
+		usb_nodes_484090.request.size = 0x1c;
+		usb_nodes_484090.request.function = USB_CLOSE;
+		usb_nodes_484090.request.context = node;
+		dispatch_request_40dc12(HOST(node->controller), &usb_nodes_484090.request);
 	}
 	else if (status < 0)
 	{
 		if (!again)
-			data_484090.port = 0;
-		function_40c7e0(0, this);
+			usb_nodes_484090.tries = 0;
+		disable_port_40c7e0(0, this);
 	}
 	else
-		function_40c5ae(0, this);
+		enumerate_next_40c5ae(0, this);
 }
 
-void c_node::function_40ca3e(dword kind)
+// Looks for a driver by class and hands the node to it.
+void c_node::attach_driver_40ca3e(dword kind)
 {
-	function_40b60b();
+	set_slot_40b60b();
 	if (slot != 0x20)
 	{
-		driver = function_40b09d(kind);
+		driver = find_driver_40b09d(kind);
 		if (driver != 0)
 		{
 			driver->attach(this);
 			return;
 		}
-		function_40c8b2(0x80000400);
+		attach_done_40c8b2(USB_NOT_SUPPORTED);
 	}
 	else
-		function_40c8b2(0x80000400);
+		attach_done_40c8b2(USB_NOT_SUPPORTED);
 }
 
 #define SET_NEXT_CONTROL(r, buffer_, length_, done_, setup_type_, setup_request_, value_, index_, setup_length_) \
@@ -406,201 +424,209 @@ void c_node::function_40ca3e(dword kind)
 	(r)->setup.type = (setup_type_), (r)->setup.request = (setup_request_), (r)->setup.value = (value_), (r)->setup.index = (index_), \
 	(r)->setup.length = (setup_length_))
 
-void __stdcall function_40ca72(s_request *request, void *context)
+// The first 8 bytes of the device descriptor have arrived: sets the address.
+void __stdcall packet_size_read_40ca72(s_request *request, void *context)
 {
-	KeCancelTimer(&data_484090.timer);
-	data_484090.state = 2;
-	if (request->status >= 0 && !data_484090.field_1)
+	KeCancelTimer(&usb_nodes_484090.timer);
+	usb_nodes_484090.state = 2;
+	if (request->status >= 0 && !usb_nodes_484090.removed)
 	{
-		if (request->length >= 8 && data_484090.device.packet_size <= 0x40 && data_484090.device.type == 1
-			&& (data_484090.device.length == 8 || data_484090.device.length == 0x12))
+		if (request->length >= 8 && usb_nodes_484090.device.packet_size <= 0x40 && usb_nodes_484090.device.type == 1
+			&& (usb_nodes_484090.device.length == 8 || usb_nodes_484090.device.length == 0x12))
 		{
 			c_node *node = (c_node *)context;
-			node->packet_size = data_484090.device.packet_size;
-			node->address = function_40c3f7(node->controller);
-			SET_NEXT_CONTROL(&data_484090.request, 0, 0, function_40c84d, 0, 5, node->address, 0, 0);
-			function_40c359();
-			function_40dc12(HOST(node->controller), &data_484090.request);
+			node->packet_size = usb_nodes_484090.device.packet_size;
+			node->address = take_address_40c3f7(node->controller);
+			SET_NEXT_CONTROL(&usb_nodes_484090.request, 0, 0, close_address_zero_40c84d, 0, 5, node->address, 0, 0);
+			start_enumeration_timer_40c359();
+			dispatch_request_40dc12(HOST(node->controller), &usb_nodes_484090.request);
 			return;
 		}
-		request->status = 0x80000600;
+		request->status = USB_FAILED;
 	}
-	function_40c84d(request, context);
+	close_address_zero_40c84d(request, context);
 }
 
-void __stdcall function_40cb4d(s_request *request, c_node *node)
+// The device is configured: makes a node for each interface and looks for the drivers.
+void __stdcall configuration_set_40cb4d(s_request *request, c_node *node)
 {
-	KeCancelTimer(&data_484090.timer);
-	data_484090.state = 6;
-	if (request->status >= 0 && !data_484090.field_1)
+	KeCancelTimer(&usb_nodes_484090.timer);
+	usb_nodes_484090.state = 6;
+	if (request->status >= 0 && !usb_nodes_484090.removed)
 	{
 		node->toggle = 0;
-		byte *descriptor = data_484090.configuration;
+		byte *descriptor = usb_nodes_484090.configuration;
 		do
 		{
 			descriptor += *descriptor;
-			if (descriptor >= data_484090.configuration + sizeof(data_484090.configuration) || *descriptor == 0)
+			if (descriptor >= usb_nodes_484090.configuration + sizeof(usb_nodes_484090.configuration) || *descriptor == 0)
 			{
-				data_484090.port = 0;
-				request->status = 0x80000400;
-				function_40c84d(request, node);
+				usb_nodes_484090.tries = 0;
+				request->status = USB_NOT_SUPPORTED;
+				close_address_zero_40c84d(request, node);
 				return;
 			}
 		}
 		while (descriptor[1] != 4);
-		data_484090.interface_descriptor = descriptor;
-		if (data_484090.header.interface_count != 1 && data_484090.field_7b != 0)
+		usb_nodes_484090.interface_descriptor = descriptor;
+		if (usb_nodes_484090.header.interface_count != 1 && usb_nodes_484090.most_interfaces != 0)
 		{
-			node->type = 4;
+			node->type = NODE_COMPOSITE;
 			node->child = 0x80;
-			for (dword i = 0; i < data_484090.header.interface_count && data_484090.field_7b > i; i++)
+			for (dword i = 0; i < usb_nodes_484090.header.interface_count && usb_nodes_484090.most_interfaces > i; i++)
 			{
-				c_node *child = data_484090.function_40aff0();
+				c_node *child = usb_nodes_484090.take_node_40aff0();
 				if (child == 0)
 					break;
-				child->type = 5;
+				child->type = NODE_INTERFACE;
 				child->port = node->port & 0x80 | (byte)i + 1;
 				child->address = node->address;
 				child->endpoint = node->endpoint;
 				child->controller = node->controller;
 				child->packet_size = node->packet_size;
 				child->toggle = node->toggle;
-				node->function_40b3c6(child);
+				node->add_child_40b3c6(child);
 			}
 			node->endpoint = 0;
-			node = node->function_40b0e9();
+			node = node->get_child_40b0e9();
 		}
 		else
-			node->type = 3;
-		node->child = data_484090.interface_descriptor[2];
+			node->type = NODE_SINGLE;
+		node->child = usb_nodes_484090.interface_descriptor[2];
 		u_kind kind;
-		kind.class_code = data_484090.interface_descriptor[5];
-		kind.subclass = data_484090.interface_descriptor[6];
-		kind.protocol = data_484090.interface_descriptor[7];
+		kind.class_code = usb_nodes_484090.interface_descriptor[5];
+		kind.subclass = usb_nodes_484090.interface_descriptor[6];
+		kind.protocol = usb_nodes_484090.interface_descriptor[7];
 		kind.type = 0x82;
-		node->function_40ca3e(kind.value);
+		node->attach_driver_40ca3e(kind.value);
 	}
 	else
-		function_40c84d(request, node);
+		close_address_zero_40c84d(request, node);
 }
 
-void __stdcall function_40cd94(s_request *request, void *context);
+void __stdcall configuration_read_40cd94(s_request *request, void *context);
 
-void __fastcall function_40cc94(c_node *node)
+// Asks address 0 for the first 8 bytes of the device descriptor; they tell the size of a packet.
+void __fastcall ask_packet_size_40cc94(c_node *node)
 {
 	s_host *host = HOST(node->controller);
-	data_484090.state = 1;
-	if (data_484090.field_1)
+	usb_nodes_484090.state = 1;
+	if (usb_nodes_484090.removed)
 	{
-		function_40c7e0(0, node);
+		disable_port_40c7e0(0, node);
 		return;
 	}
 	node->toggle = 0;
-	s_request *request = &data_484090.request;
-	SET_OPEN(&data_484090.request, 0, 0, 0, 8);
-	data_484090.request.open.low_speed = node->port >> 7;
-	data_484090.request.open.address = 0;
-	function_40dc12(host, request);
-	node->endpoint = data_484090.request.endpoint;
-	SET_CONTROL_ON(&data_484090.request, node->endpoint, &data_484090.device, 8, 2, 0, function_40ca72, node, 0x80, 6, 0x100, 0, 8);
-	function_40c359();
-	function_40dc12(host, request);
+	s_request *request = &usb_nodes_484090.request;
+	SET_OPEN(&usb_nodes_484090.request, 0, 0, 0, 8);
+	usb_nodes_484090.request.open.low_speed = node->port >> 7;
+	usb_nodes_484090.request.open.address = 0;
+	dispatch_request_40dc12(host, request);
+	node->endpoint = usb_nodes_484090.request.endpoint;
+	SET_CONTROL_ON(&usb_nodes_484090.request, node->endpoint, &usb_nodes_484090.device, 8, 2, 0, packet_size_read_40ca72, node, 0x80, 6, 0x100, 0, 8);
+	start_enumeration_timer_40c359();
+	dispatch_request_40dc12(host, request);
 }
 
-void __stdcall function_40cd94(s_request *request, void *context)
+// The configuration descriptor has arrived: selects it.
+void __stdcall configuration_read_40cd94(s_request *request, void *context)
 {
-	KeCancelTimer(&data_484090.timer);
-	data_484090.state = 5;
-	if (request->status >= 0 && !data_484090.field_1)
+	KeCancelTimer(&usb_nodes_484090.timer);
+	usb_nodes_484090.state = 5;
+	if (request->status >= 0 && !usb_nodes_484090.removed)
 	{
-		if (data_484090.header.total_length > 0x50)
+		if (usb_nodes_484090.header.total_length > 0x50)
 		{
-			data_484090.port = 0;
-			request->status = 0x80000400;
-			function_40c84d(request, context);
+			usb_nodes_484090.tries = 0;
+			request->status = USB_NOT_SUPPORTED;
+			close_address_zero_40c84d(request, context);
 		}
-		else if (data_484090.header.total_length != request->length)
+		else if (usb_nodes_484090.header.total_length != request->length)
 		{
-			request->status = 0x80000000;
-			function_40c84d(request, context);
+			request->status = USB_WRONG_LENGTH;
+			close_address_zero_40c84d(request, context);
 		}
 		else
 		{
-			SET_NEXT_CONTROL(&data_484090.request, 0, 0, (request_callback)function_40cb4d, 0, 9, data_484090.header.value, 0, 0);
-			function_40c359();
-			function_40dc12(HOST(((c_node *)context)->controller), &data_484090.request);
+			SET_NEXT_CONTROL(&usb_nodes_484090.request, 0, 0, (request_callback)configuration_set_40cb4d, 0, 9, usb_nodes_484090.header.value, 0, 0);
+			start_enumeration_timer_40c359();
+			dispatch_request_40dc12(HOST(((c_node *)context)->controller), &usb_nodes_484090.request);
 		}
 	}
 	else
-		function_40c84d(request, context);
+		close_address_zero_40c84d(request, context);
 }
 
-void __fastcall function_40ce4d(s_request *, c_node *node)
+// The device has its address: a device class goes to its driver, otherwise the configuration is read.
+void __fastcall ask_configuration_40ce4d(s_request *, c_node *node)
 {
-	data_484090.state = 4;
-	if (data_484090.field_1)
+	usb_nodes_484090.state = 4;
+	if (usb_nodes_484090.removed)
 	{
-		function_40c7e0(0, node);
+		disable_port_40c7e0(0, node);
 		return;
 	}
-	if (data_484090.device.class_code != 0)
+	if (usb_nodes_484090.device.class_code != 0)
 	{
-		node->type = data_484090.device.class_code != 9 ? 2 : 1;
+		node->type = usb_nodes_484090.device.class_code != 9 ? 2 : 1;
 		u_kind kind;
-		kind.class_code = data_484090.device.class_code;
-		kind.subclass = data_484090.device.subclass;
-		kind.protocol = data_484090.device.protocol;
+		kind.class_code = usb_nodes_484090.device.class_code;
+		kind.subclass = usb_nodes_484090.device.subclass;
+		kind.protocol = usb_nodes_484090.device.protocol;
 		kind.type = 0x81;
-		node->function_40ca3e(kind.value);
+		node->attach_driver_40ca3e(kind.value);
 		return;
 	}
-	s_request *request = &data_484090.request;
-	SET_OPEN(&data_484090.request, 0, 0, 0, data_484090.device.packet_size);
-	data_484090.request.open.low_speed = node->port >> 7;
-	data_484090.request.open.address = node->address;
-	function_40dc12(HOST(node->controller), request);
-	node->endpoint = data_484090.request.endpoint;
-	SET_CONTROL_ON(&data_484090.request, node->endpoint, &data_484090.header, 0x50, 2, 1, function_40cd94, node, 0x80, 6, 0x200, 0, 0x50);
-	function_40c359();
-	function_40dc12(HOST(node->controller), request);
+	s_request *request = &usb_nodes_484090.request;
+	SET_OPEN(&usb_nodes_484090.request, 0, 0, 0, usb_nodes_484090.device.packet_size);
+	usb_nodes_484090.request.open.low_speed = node->port >> 7;
+	usb_nodes_484090.request.open.address = node->address;
+	dispatch_request_40dc12(HOST(node->controller), request);
+	node->endpoint = usb_nodes_484090.request.endpoint;
+	SET_CONTROL_ON(&usb_nodes_484090.request, node->endpoint, &usb_nodes_484090.header, 0x50, 2, 1, configuration_read_40cd94, node, 0x80, 6, 0x200, 0, 0x50);
+	start_enumeration_timer_40c359();
+	dispatch_request_40dc12(HOST(node->controller), request);
 }
 
-void __stdcall function_40cf98(KDPC *, void *, void *, void *)
+// Timer of the enumeration: a delay is over, or a request has taken too long.
+void __stdcall enumeration_timer_40cf98(KDPC *, void *, void *, void *)
 {
-	switch (data_484090.timer_state)
+	switch (usb_nodes_484090.timer_state)
 	{
 	case 0:
-		function_40c47f();
+		reset_port_40c47f();
 		break;
 	case 1:
-		function_40daa1(HOST(data_484090.current->controller), &data_484090.request);
+		cancel_host_request_40daa1(HOST(usb_nodes_484090.current->controller), &usb_nodes_484090.request);
 		break;
 	case 2:
-		function_40cc94(data_484090.current);
+		ask_packet_size_40cc94(usb_nodes_484090.current);
 		break;
 	case 3:
-		function_40ce4d(&data_484090.request, data_484090.current);
+		ask_configuration_40ce4d(&usb_nodes_484090.request, usb_nodes_484090.current);
 		break;
 	}
 }
 
 // ---- memory units: one SCSI command
 
-void __stdcall function_40cfec(KDPC *, void *context, void *, void *)
+// Timer: cancels the transfers that are under way.
+void __stdcall unit_timed_out_40cfec(KDPC *, void *context, void *, void *)
 {
 	s_unit *unit = (s_unit *)context;
 	unit->flags &= ~0x100;
 	if (unit->flags & 0x200)
-		unit->slot->node->function_40b117(&unit->request);
+		unit->slot->node->cancel_request_40b117(&unit->request);
 	if (unit->flags & 0x400)
-		unit->slot->node->function_40b117((s_request *)&unit->second_request);
+		unit->slot->node->cancel_request_40b117((s_request *)&unit->second_request);
 }
 
-void __stdcall function_40d50e(s_request *request, void *context);
-void __stdcall function_40d3fd(s_request *request, void *context);
-void __stdcall function_40d23a(s_request *request, void *context);
+void __stdcall unit_recovery_step_40d50e(s_request *request, void *context);
+void __stdcall unit_command_sent_40d3fd(s_request *request, void *context);
+void __stdcall unit_piece_done_40d23a(s_request *request, void *context);
 
-void __fastcall function_40d027(s_unit *unit, long status)
+// A command failed: resets the unit in three steps, then the command is tried again.
+void __fastcall begin_unit_recovery_40d027(s_unit *unit, long status)
 {
 	s_unit_slot *slot = unit->slot;
 	if (unit->flags & 0x100)
@@ -610,20 +636,21 @@ void __fastcall function_40d027(s_unit *unit, long status)
 	}
 	if (unit->flags & 6)
 	{
-		unit->transfer.done(unit, 0xc000009d);
+		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
 	unit->flags |= 0x1000;
 	unit->moved = status;
-	SET_STATE(&unit->request, unit->out_endpoint, 4);
-	slot->node->function_40b4df(&unit->request);
+	SET_STATE(&unit->request, unit->in_endpoint, 4);
+	slot->node->send_request_40b4df(&unit->request);
 	unit->flags |= 0x300;
 	start_timer(&unit->timer, -1000000, &unit->dpc);
-	SET_CONTROL(&unit->request, 0, 0, 0, 0, function_40d50e, unit, 2, 1, 0, slot->in_number, 0);
-	slot->node->function_40b4df(&unit->request);
+	SET_CONTROL(&unit->request, 0, 0, 0, 0, unit_recovery_step_40d50e, unit, 2, 1, 0, slot->in_number, 0);
+	slot->node->send_request_40b4df(&unit->request);
 }
 
-void __stdcall function_40d12d(s_request *request, void *context)
+// The status of a command has arrived.
+void __stdcall unit_status_read_40d12d(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	long result = 0;
@@ -634,51 +661,53 @@ void __stdcall function_40d12d(s_request *request, void *context)
 	}
 	unit->flags &= ~0x200;
 	if (request->status < 0)
-		result = function_40b1b7(request->status);
+		result = nt_status_40b1b7(request->status);
 	if (unit->status.signature != 'SBSU')
-		result = 0xc0000001;
+		result = STATUS_UNSUCCESSFUL;
 	if (unit->status.tag != unit->transfer.command.tag)
-		result = 0xc0000001;
+		result = STATUS_UNSUCCESSFUL;
 	if (unit->status.status == 2)
-		result = 0xc0000001;
+		result = STATUS_UNSUCCESSFUL;
 	if (unit->status.status == 1)
-		result = 0xc000003e;
+		result = STATUS_DATA_ERROR;
 	if ((result & 0xc0000000) == 0xc0000000)
-		function_40d027(unit, result);
+		begin_unit_recovery_40d027(unit, result);
 	else
 		unit->transfer.done(unit, 0);
 }
 
-void __fastcall function_40d1b1(s_unit *unit)
+// Asks for the status that ends each command.
+void __fastcall read_unit_status_40d1b1(s_unit *unit)
 {
-	SET_INTERRUPT(&unit->request, unit->out_endpoint, &unit->status, sizeof(unit->status), 2, 0, function_40d12d, unit);
+	SET_INTERRUPT(&unit->request, unit->in_endpoint, &unit->status, sizeof(unit->status), 2, 0, unit_status_read_40d12d, unit);
 	start_timer(&unit->timer, (int64)unit->transfer.timeout * -100000, &unit->dpc);
-	unit->slot->node->function_40b4df(&unit->request);
+	unit->slot->node->send_request_40b4df(&unit->request);
 }
 
-void __fastcall function_40d337(s_request *request, s_unit *unit)
+// Sends or receives the next 0x400 bytes. Bytes outside of the caller's buffer come from the shared block or go there.
+void __fastcall transfer_next_piece_40d337(s_request *request, s_unit *unit)
 {
 	void *endpoint;
 	byte direction;
 	if ((unit->transfer.direction & 3) == 1)
 	{
-		endpoint = unit->out_endpoint;
+		endpoint = unit->in_endpoint;
 		direction = 2;
 	}
 	else
 	{
-		endpoint = unit->in_endpoint;
+		endpoint = unit->out_endpoint;
 		direction = 1;
 	}
 	byte *buffer;
 	if (unit->transfer.direction & 4)
 	{
 		if (unit->moved < unit->transfer.skip_head)
-			buffer = data_480fd8.block + unit->moved;
+			buffer = unit_globals_480fd8.block + unit->moved;
 		else if (unit->moved < unit->transfer.skip_tail)
 			buffer = unit->transfer.buffer - unit->transfer.skip_head + unit->moved;
 		else
-			buffer = data_480fd8.block + (unit->transfer.skip_head - unit->transfer.skip_tail) + unit->moved;
+			buffer = unit_globals_480fd8.block + (unit->transfer.skip_head - unit->transfer.skip_tail) + unit->moved;
 	}
 	else
 		buffer = unit->transfer.buffer + unit->moved;
@@ -686,12 +715,13 @@ void __fastcall function_40d337(s_request *request, s_unit *unit)
 	if (length > 0x400)
 		length = 0x400;
 	unit->moved += length;
-	SET_INTERRUPT(request, endpoint, buffer, length, direction, 0, function_40d23a, unit);
+	SET_INTERRUPT(request, endpoint, buffer, length, direction, 0, unit_piece_done_40d23a, unit);
 	start_timer(&unit->timer, -1500000, &unit->dpc);
-	unit->slot->node->function_40b4df(request);
+	unit->slot->node->send_request_40b4df(request);
 }
 
-void __stdcall function_40d23a(s_request *request, void *context)
+// A piece is through: starts the next one. Two requests are always under way, so an error has to wait for the other one.
+void __stdcall unit_piece_done_40d23a(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	if (unit->flags & 0x800)
@@ -703,13 +733,13 @@ void __stdcall function_40d23a(s_request *request, void *context)
 		else
 			status = unit->request.status;
 		unit->flags &= ~0x600;
-		function_40d027(unit, function_40b1b7(status));
+		begin_unit_recovery_40d027(unit, nt_status_40b1b7(status));
 		return;
 	}
 	if (request->status >= 0 && !(unit->flags & 6))
 	{
 		if (unit->moved < unit->transfer.length)
-			function_40d337(request, unit);
+			transfer_next_piece_40d337(request, unit);
 		else
 		{
 			if (request == &unit->request)
@@ -725,7 +755,7 @@ void __stdcall function_40d23a(s_request *request, void *context)
 					return;
 			}
 			unit->flags |= 0x200;
-			function_40d1b1(unit);
+			read_unit_status_40d1b1(unit);
 		}
 		return;
 	}
@@ -735,7 +765,7 @@ void __stdcall function_40d23a(s_request *request, void *context)
 		if (unit->flags & 0x400)
 		{
 			unit->flags |= 0x800;
-			unit->slot->node->function_40b117((s_request *)&unit->second_request);
+			unit->slot->node->cancel_request_40b117((s_request *)&unit->second_request);
 			return;
 		}
 	}
@@ -745,14 +775,15 @@ void __stdcall function_40d23a(s_request *request, void *context)
 		if (unit->flags & 0x200)
 		{
 			unit->flags |= 0x800;
-			unit->slot->node->function_40b117(&unit->request);
+			unit->slot->node->cancel_request_40b117(&unit->request);
 			return;
 		}
 	}
-	function_40d027(unit, function_40b1b7(request->status));
+	begin_unit_recovery_40d027(unit, nt_status_40b1b7(request->status));
 }
 
-void __stdcall function_40d3fd(s_request *request, void *context)
+// The command was sent: starts the first two pieces of the data.
+void __stdcall unit_command_sent_40d3fd(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	if (request->status >= 0 && !(unit->flags & 6))
@@ -760,24 +791,25 @@ void __stdcall function_40d3fd(s_request *request, void *context)
 		if (unit->transfer.buffer != 0)
 		{
 			unit->moved = 0;
-			function_40d337(&unit->request, unit);
+			transfer_next_piece_40d337(&unit->request, unit);
 			if (unit->moved < unit->transfer.length)
 			{
 				unit->flags |= 0x400;
-				function_40d337((s_request *)&unit->second_request, unit);
+				transfer_next_piece_40d337((s_request *)&unit->second_request, unit);
 			}
 		}
 		else
-			function_40d1b1(unit);
+			read_unit_status_40d1b1(unit);
 	}
 	else
 	{
 		unit->flags &= ~0x200;
-		function_40d027(unit, function_40b1b7(request->status));
+		begin_unit_recovery_40d027(unit, nt_status_40b1b7(request->status));
 	}
 }
 
-void __fastcall function_40d465(s_unit *unit)
+// Sends the SCSI command in its wrapper.
+void __fastcall send_unit_command_40d465(s_unit *unit)
 {
 	s_command *command = &unit->transfer.command;
 	command->signature = 'CBSU';
@@ -789,11 +821,12 @@ void __fastcall function_40d465(s_unit *unit)
 	unit->flags |= 0x100;
 	start_timer(&unit->timer, -800000, &unit->dpc);
 	unit->flags |= 0x200;
-	SET_INTERRUPT(&unit->request, unit->in_endpoint, command, 0x1f, 1, 0, function_40d3fd, unit);
-	unit->slot->node->function_40b4df(&unit->request);
+	SET_INTERRUPT(&unit->request, unit->out_endpoint, command, 0x1f, 1, 0, unit_command_sent_40d3fd, unit);
+	unit->slot->node->send_request_40b4df(&unit->request);
 }
 
-void __stdcall function_40d50e(s_request *request, void *context)
+// Next step of the recovery: clears the output endpoint, resets the unit, sends the command again.
+void __stdcall unit_recovery_step_40d50e(s_request *request, void *context)
 {
 	s_unit *unit = (s_unit *)context;
 	s_unit_slot *slot = unit->slot;
@@ -806,32 +839,32 @@ void __stdcall function_40d50e(s_request *request, void *context)
 	}
 	if (unit->flags & 6)
 	{
-		unit->transfer.done(unit, 0xc000009d);
+		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
 	if (request->status < 0)
 	{
 		unit->flags &= ~0x7000;
-		slot->node->function_40c6d4();
-		unit->transfer.done(unit, 0xc000009d);
+		slot->node->reset_device_40c6d4();
+		unit->transfer.done(unit, STATUS_DEVICE_NOT_CONNECTED);
 		return;
 	}
 	switch (step)
 	{
 	case 0x1000:
 		unit->flags = unit->flags & ~0x1000 | 0x2000;
-		SET_STATE(&unit->request, unit->in_endpoint, 4);
-		slot->node->function_40b4df(&unit->request);
-		SET_CONTROL(&unit->request, 0, 0, 0, 0, function_40d50e, unit, 2, 1, 0, slot->out_number, 0);
+		SET_STATE(&unit->request, unit->out_endpoint, 4);
+		slot->node->send_request_40b4df(&unit->request);
+		SET_CONTROL(&unit->request, 0, 0, 0, 0, unit_recovery_step_40d50e, unit, 2, 1, 0, slot->out_number, 0);
 		break;
 	case 0x2000:
 		unit->flags = unit->flags & ~0x2000 | 0x4000;
-		SET_CONTROL(&unit->request, 0, 0, 1, 0, function_40d50e, unit, 0x21, 0xff, 0, slot->interface_number, 0);
+		SET_CONTROL(&unit->request, 0, 0, 1, 0, unit_recovery_step_40d50e, unit, 0x21, 0xff, 0, slot->interface_number, 0);
 		break;
 	case 0x4000:
 		unit->flags &= ~0x4000;
 		if (unit->transfer.retries-- != 0)
-			function_40d465(unit);
+			send_unit_command_40d465(unit);
 		else
 			unit->transfer.done(unit, unit->moved);
 		return;
@@ -841,5 +874,5 @@ void __stdcall function_40d50e(s_request *request, void *context)
 	unit->flags |= 0x300;
 	start_timer(&unit->timer, -1000000, &unit->dpc);
 	unit->flags |= 0x200;
-	slot->node->function_40b4df(&unit->request);
+	slot->node->send_request_40b4df(&unit->request);
 }
