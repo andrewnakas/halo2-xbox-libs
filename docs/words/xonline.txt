@@ -276,7 +276,7 @@
 3ab6b1 XOnlineStorageCreateServerPath | Public entry: makes the name of a file on the storage server; the size is in characters.
 3ab6db XOnlineStorageDownload | Public entry: brings a stored package into a folder.
 3ab6ea XOnlineStorageDownloadToMemory | Public entry: brings a stored block into memory.
-3ab6f9 XOnlineStorageDownloadToMemoryGetResults | Public entry: size of a block that was brought into memory, and two values from its head.
+3ab6f9 XOnlineStorageDownloadToMemoryGetResults | Public entry: size and times of a block that was brought into memory.
 # --- storage: the task that packs the files of a folder and sends them
 3ab708 cabinet_write_file_entry | Writes the entry of one file into the list of a cabinet and adds it to the hash of that list. The error of the system if it fails.
 3ab7ff cabinet_fill_file_list | Fills the space between the list of files and the data of the first folder with zeros; they belong to the hash of the list. The error of the system if it fails.
@@ -351,7 +351,7 @@
 3af2d3 teams_remove_member_start | Starts to remove a member. If it is a user of this console, what is known about his teams is old then. The errors as for teams_delete_start.
 3af467 teams_list_start | Starts to list the teams of a user, who need not be the one that asks. The task is an s_team_list, for teams_get_list. The errors as for teams_delete_start.
 3af5bc teams_get_details | One team of a list. E_FAIL if it is not in the index, or the error of the task.
-3af63f teams_list_members_start | Starts to list the members of a team. The task is an s_member_list, for teams_get_members. What the lowest bit of `flags` asks for is not known; the others are not used. The errors as for teams_delete_start.
+3af63f teams_list_members_start | Starts to list the members of a team. The task is an s_member_list, for teams_get_members. What the lowest bit of `flags` asks for is not known (the game sets it); the others are not used. The errors as for teams_delete_start.
 3af799 teams_get_member_details | One member of a list. E_FAIL if he is not in the index, or the error of the task.
 3af833 teams_ask_step | Run: asks for the teams of one user after the other. Then it adds them to the request that waits for them, if there is one, and writes the head of that request again for the new length. k_online_done at the end. k_online_bad_reply if an answer cannot be used, k_online_unexpected if the head of the waiting request has no path, else the error of the server or of the request.
 3afb80 XOnlineTeamCreate | Public entry: makes a team.
@@ -369,14 +369,14 @@
 3afdbb query_results_size | The size of the results in the title's memory, in bytes, for a number of rows with these columns; the size of a text column is in characters. Without a client the result is the number k_online_not_started.
 3afe14 query_pack_attributes | Writes the values to search for into the message: number, length, bytes; texts as UTF-8 without a zero. A value k_query_null is left out, so *written may be less than count. Returns the size in bytes.
 3aff20 query_attributes_size | The most bytes that these values take in the message: for a value k_query_null 8 are counted that are not written.
-3aff8b query_start | Starts a search; it is sent with the first step of the task. `rows` is the most rows that are wanted. What the first three numbers mean to the server is not visible here. E_OUTOFMEMORY without memory for the task; for the body and the answer that is not checked, as in the original.
+3aff8b query_start | Starts a search; it is sent with the first step of the task. `rows` is the most rows that are wanted. What the first three numbers mean to the server is not visible here (the game gives 0xaaaa, 1 and 0). E_OUTOFMEMORY without memory for the task; for the body and the answer that is not checked, as in the original.
 3b00d5 query_get_results | Unpacks the rows of the answer into the buffer of the title, column behind column: a number takes 8 bytes, a text its column with zeros behind it (none if it fills the column), bytes their column with a word for the length in front. *total is what the server has found, *rows what is in the answer. *size is the size of the buffer in bytes and becomes the size for as many rows as were asked for; k_e_buffer_too_small if that is more. If the search failed, its error, and *rows is 0. The lengths in the answer are not checked.
 3b0254 XOnlineQuerySearch | Public entry: starts a search.
 3b0263 XOnlineQuerySearchGetResults | Public entry: the rows that were found.
 # --- starting another executable
 3b0272 online_launch_image | Restarts the console with another executable: from the disc (d:\), the update folder of the title (t:\$u\) or, if allowed, drive Y. Without a path the dashboard, or if the type of the launch data is not one of the usual ones the online dashboard, from the hard disk or else from the disc. `type` (LDT_..) is that of the page in memory if there are data. Returns only after an error, a number of Win32: k_error_bad_parameter for any other path, or one that is too long.
-3b056f online_launch_title_update | Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag k_executable_starts_dashboard, the dashboard is started instead. Returns only after an error, and then 0 all the same.
-3b05ef title_update_start | Starts the update of the running title. `field_4` is a number of the caller that goes into the launch data as it is. Returns only after an error, and then 0 all the same; k_online_not_started without a client.
+3b056f online_launch_title_update | Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag k_executable_starts_dashboard, the dashboard is started instead, and shows an error. Returns only after an error, and then 0 all the same.
+3b05ef title_update_start | Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is. Returns only after an error, and then 0 all the same; k_online_not_started without a client.
 # --- tasks
 3b064a task_init | Clears the head of a task, all but its state.
 3b0658 task_no_op | Does nothing. Only web_request_get_results calls it.
@@ -549,7 +549,7 @@
 3b699d friends_set_entry | Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is k_friend_asked_by_us, k_friend_asks_us, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes; E_FAIL if the list is full and its last entry has a version.
 3b6ad2 friends_remove_entry | Takes a friend out of the list if the news is not older than his entry. Without a version (k_friend_no_version) he only loses his invitations and moves to the end. Always 0, also if he is not in the list.
 3b6ba0 friends_change_marks | Clears and sets marks (FRIEND_..) of one friend and moves him to his place. Nothing happens if he is not in the list.
-3b6bf2 friends_set_invitation | A friend has invited the user: keeps the session and marks him. Nothing happens if he is not in the list.
+3b6bf2 friends_set_invitation | A friend has invited the user: keeps the session and the time, and marks him. Nothing happens if he is not in the list.
 3b6c6b friends_clear_invitation | The invitation of a friend to this session is answered or over: his mark goes. Nothing happens if he is in another session by now.
 3b6ce2 friends_forget_our_invitations | Clears the marks of the user's own invitations and of the answers to them, for all friends, and sorts the list again.
 3b6d0e friends_remove | Tells the server that a friend is removed. In the list he only moves to the end, until the server confirms it. 1 if he is not in the list of a player for whom a friends task runs, else an error if the message cannot be sent; nothing is changed then.
@@ -1094,7 +1094,7 @@
 3cc41c lzx_take_bits | The next bits of the input as a number, 1 to 16 of them.
 3cc440 lzx_copy_plain | Copies bytes of a block that is not packed into the window. Returns 0, or -1 if the input has not so many.
 3cc493 lzx_read_distances | Head of a block that is not packed: reads the last three distances. False if the input ends there. The bit buffer has read two bytes too many by now, so it goes back first.
-3cc4f2 lzx_decode | The symbols from 256 on are matches: the low three bits are the length less 2 (7 = a symbol of the length code follows), the rest is the slot of the distance. Slots 0 to 2 are the last three distances; the others give the first distance and how many bits follow.
+3cc4f2 lzx_decode | The inner loop: bytes and matches of a packed block, with or without (`aligned`) a code of its own for the low three bits of the distance. Returns 0, -1 if the input ends too early, or how many bytes the last match goes too far; the caller takes both as bad data.  The symbols from 256 on are matches: the low three bits are the length less 2 (7 = a symbol of the length code follows), the rest is the slot of the distance. Slots 0 to 2 are the last three distances; the others give the first distance and how many bits follow.
 3cc983 lzx_write_output | Copies what is unpacked to the output and turns the call addresses back.
 3cc9d0 lzx_read_lengths | Reads `count` code lengths: each as the difference (modulo 17) to the one of the block before, runs shortened, and all of that in a code of its own, whose 20 lengths come first with 4 bits each. False if the input ends too early.
 3ccbd0 lzx_read_codes | Reads the main code and the code of the lengths, and makes their tables. False if the input ends too early or the lengths fit no code.

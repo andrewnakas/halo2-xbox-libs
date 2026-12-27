@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """words: gives names and comments to functions, data and record fields everywhere at once.
   words.py apply FILE [LIBRARY]   apply a word list (docs/words/<library>.txt); fields are looked for in src/<LIBRARY>
+  words.py take [--check] [FILE..]   the way back: brings names and sentences of functions and globals from the source into the word lists (all
+                                  of docs/words without FILE); --check only tells how many entries differ and ends with 1 if any does
   words.py stat [LIBRARY..]       how much of each library has names and comments (a line `// @retail` alone is no comment)
 
 A word list has one entry a line; a line that begins with '#' is a remark:
@@ -209,6 +211,79 @@ def field(lib, rec, old, name, note):
     print(f'{rec}.{old}: not finished')
 
 
+def said():
+    """what the source says: address -> (library, name, sentence), from the lines above each `// @retail`"""
+    out = {}
+    for p in tree():
+        if '/src/' not in p or p.endswith('.asm'):
+            continue
+        lines = rd(p).replace('\r', '').split('\n')
+        for i, l in enumerate(lines):
+            m = re.match(r'// @retail 0x([0-9a-f]{6})\b', l)
+            if not m:
+                continue
+            j = i + 1
+            while j < len(lines) and lines[j].startswith('//'):
+                j += 1
+            head = re.sub(r'/\*.*?\*/|//.*', '', ' '.join(lines[j:j + 8]))
+            head = re.sub(r'__declspec\([^()]*(?:\([^()]*\))?[^()]*\)|__attribute__\(\(.*?\)\)', '', head)
+            n = re.match(r'[^(;={]*?(?<![\w$])((?:\w+::)*(?:operator\s*[^\s(]+(?:\s\w+)?|~?[\w$]+))\s*\(', head)
+            if not n:
+                continue
+            k, note = i - 1, []
+            while k >= 0 and lines[k].startswith('// @'):
+                k -= 1
+            while k >= 0 and lines[k].startswith('//') and not re.match(r'// (@|----)', lines[k]):
+                note.insert(0, lines[k][2:].strip())
+                k -= 1
+            out[m[1]] = (p.split('/src/')[1].split('/')[0], n[1], ' '.join(note).strip())
+    return out
+
+
+def take(paths, check):
+    source = said()
+    rows = {}
+    for l in rd(ROOT + '/config/globals.csv').splitlines()[1:]:
+        a, name, note = (l.split(',', 2) + ['', ''])[:3]
+        rows[a] = name, note
+    differ = 0
+    for path in paths:
+        out = []
+        text = rd(path)
+        for l in text.split('\n'):
+            m = re.match(r'([0-9a-f]{6})\s+(\S+)\s*(?:\|\s*(.*))?$', l.rstrip('\r'))
+            if m:
+                a, name, note = m[1], m[2], (m[3] or '').strip()
+                if a in source:
+                    _, now, says = source[a]
+                    if '::' not in name:                   # the class stands in a list only where somebody has put it
+                        now = now.split('::')[-1]
+                    elif '::' not in now:
+                        now = name.rsplit('::', 1)[0] + '::' + now
+                    if ' ' in now or name == '-':          # an operator: a name in a list is one word; '-' asks for no name
+                        now = name
+                    says = says or note
+                elif a in rows:
+                    now = rows[a][0] if name.startswith('g_') else rows[a][0].removeprefix('g_')
+                    same = note.removesuffix(' (ours)').replace(',', ';') == rows[a][1]     # the table has no commas, and no such mark
+                    says = note if same else rows[a][1]
+                    says = says or note
+                else:
+                    now, says = name, note
+                if (now, says) != (name, note):
+                    differ += 1
+                    l = f'{a} {now}' + (f' | {says}' if says else '')
+            out.append(l)
+        if not check and '\n'.join(out) != text:
+            wr(path, '\n'.join(out))
+    listed = {a for p in glob.glob(ROOT + '/docs/words/*.txt') for a in re.findall(r'^([0-9a-f]{6}) ', rd(p), re.M)}
+    missing = sorted(set(source) - listed)
+    for a in missing:
+        print(f'in no list: {a} {source[a][1]} (src/{source[a][0]})')
+    print(f'{differ} entries {"differ" if check else "brought up to date"}; {len(missing)} functions of the source stand in no list')
+    return missing, differ
+
+
 def stat(libs):
     print(f'{"library":14}{"files":>6}{"lines":>8}{"functions":>10}{"numbered":>10}{"commented":>10}{"field_X":>9}')
     for d in sorted(glob.glob(ROOT + '/src/*')):
@@ -236,5 +311,9 @@ def stat(libs):
 if __name__ == '__main__':
     if sys.argv[1] == 'apply':
         apply(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else os.path.basename(sys.argv[2])[:-4])
+    elif sys.argv[1] == 'take':
+        files = [a for a in sys.argv[2:] if a != '--check']
+        files = files or sorted(p for p in glob.glob(ROOT + '/docs/words/*.txt') if not p.endswith('public_names.txt'))
+        sys.exit(1 if take(files, '--check' in sys.argv)[1] and '--check' in sys.argv else 0)
     else:
         stat(sys.argv[2:])

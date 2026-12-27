@@ -228,7 +228,7 @@
 3fe67f s_miniport::set_tile | Sets a tile in the memory controller and the graphics engine, again and again until both show the same. Always returns 1.
 3fe86a s_miniport::free_tile | Switches a tile off, in the same way. Always returns 1.
 3fe927 s_miniport::stop_pusher | Waits until the queue is empty and stops reading from the push buffer; `saved` is what the register was before.
-3fe98d s_miniport::set_alarm | Sets one of the two alarms of the chip's timer, in nanoseconds. The title's alarm comes so long from now; with `absolute` it is that of the retraces which the timer replaces, and `time` is a time. Each takes the place that the other one leaves. The earlier one goes to the timer.
+3fe98d s_miniport::set_alarm | Sets one of the two alarms, in nanoseconds: the title's, so long from now, or with `absolute` the driver's own, which stands for a retrace, at that time. Each takes the place that the other one leaves free. The earlier one goes to the chip's timer.
 # --- the driver: interrupts
 3feab0 s_miniport::read_processor_clock | Reads the processor's clock counter; only the low half is used.
 3feac0 d3d_handle_interrupt | The chip's interrupt: does what must be done at once, which is the address of the second half picture, and leaves the rest to d3d_handle_deferred. Returns 0 if the interrupt was not the chip's.

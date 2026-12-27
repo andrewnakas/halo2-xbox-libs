@@ -155,7 +155,7 @@
 3eda80 rgb32_color_rows | Two rows with colors.
 3edb70 movie_copy_picture_rgb32 | Copies a part of a picture to a surface of this format: 32 bits a pixel.
 3edbc0 movie_copy_blocks_rgb32 | Copies the changed blocks of a part of a picture to a surface of this format: 32 bits a pixel.
-3edc20 rgb32_mmx | With colors, 4 pixels at a time.
+3edc20 rgb32_mmx | in assembly, see the .asm files
 3ede70 rgb32_odd_mmx | The same for rows that begin with an odd pixel.
 # rgba32
 3ee160 rgba32_gray_row_wide | One row without colors, doubled in width.
@@ -176,7 +176,7 @@
 3eee10 rgba32_color_rows | Two rows with colors.
 3eef40 movie_copy_picture_rgba32 | Copies a part of a picture to a surface of this format: 32 bits a pixel, transparency in the upper 8.
 3eef90 movie_copy_blocks_rgba32 | Copies the changed blocks of a part of a picture to a surface of this format: 32 bits a pixel, transparency in the upper 8.
-3eeff0 rgba32_mmx | With colors, 4 pixels at a time.
+3eeff0 rgba32_mmx | in assembly, see the .asm files
 3ef290 rgba32_odd_mmx | The same for rows that begin with an odd pixel.
 # rgb16
 3ef5c0 rgb16_gray_row_high | One row without colors, doubled in height.
@@ -197,7 +197,7 @@
 3f0120 rgb16_color_rows | Two rows with colors.
 3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
 3f0280 movie_copy_blocks_rgb16 | Copies the changed blocks of a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
-3f02e0 rgb16_mmx | With colors, 4 pixels at a time.
+3f02e0 rgb16_mmx | in assembly, see the .asm files
 3f0530 rgb16_odd_mmx | The same for rows that begin with an odd pixel.
 # rgba4444
 3f0820 rgba4444_gray_row_high | One row without colors, doubled in height.
@@ -218,7 +218,7 @@
 3f15b0 rgba4444_color_rows | Two rows with colors.
 3f1700 movie_copy_picture_rgba4444 | Copies a part of a picture to a surface of this format: 4 bits each for transparency, red, green and blue.
 3f1750 movie_copy_blocks_rgba4444 | Copies the changed blocks of a part of a picture to a surface of this format: 4 bits each for transparency, red, green and blue.
-3f17b0 rgba4444_mmx | With colors, 4 pixels at a time.
+3f17b0 rgba4444_mmx | in assembly, see the .asm files
 3f1a10 rgba4444_odd_mmx | The same for rows that begin with an odd pixel.
 # rgba5551
 3f1d00 rgba5551_gray_row_high | One row without colors, doubled in height.
@@ -239,7 +239,7 @@
 3f2ac0 rgba5551_color_rows | Two rows with colors.
 3f2c20 movie_copy_picture_rgba5551 | Copies a part of a picture to a surface of this format: one bit of transparency and 5 bits each for red, green and blue.
 3f2c70 movie_copy_blocks_rgba5551 | Copies the changed blocks of a part of a picture to a surface of this format: one bit of transparency and 5 bits each for red, green and blue.
-3f2cd0 rgba5551_mmx | With colors, 4 pixels at a time.
+3f2cd0 rgba5551_mmx | in assembly, see the .asm files
 3f2f30 rgba5551_odd_mmx | The same for rows that begin with an odd pixel. As in the original the second row goes on with the transparency of the first one, whose pointer stays where it was.
 # yuy2
 3f3220 yuy2_gray_row_both | One row without colors, doubled in width and height.
@@ -260,7 +260,7 @@
 3f3c50 yuy2_color_rows | Two rows with colors.
 3f3d10 movie_copy_picture_yuy2 | Copies a part of a picture to a surface of this format: YUY2. The picture has to start at a whole pair of pixels: an odd column is left out.
 3f3d90 movie_copy_blocks_yuy2 | Copies the changed blocks of a part of a picture to a surface of this format: YUY2.
-3f3df0 yuy2_mmx | With colors, 8 pixels at a time.
+3f3df0 yuy2_mmx | in assembly, see the .asm files
 3f3ee0 yuy2_wide_gray_mmx | Doubled width without colors, 4 pixels at a time.
 3f3f80 yuy2_wide_mmx | Doubled width, 4 pixels at a time.
 3f4040 yuy2_gray_mmx | Without colors, 4 pixels at a time.

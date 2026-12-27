@@ -192,7 +192,7 @@
 3477db short_fill | Sets 16-bit values to a number.
 347807 float_fill | Sets values to a number.
 347821 bits_for_count | How many bits a number below the value needs, at most 32.
-347840 dot_product | The same as float_dot_product. (Defined in src/libcmt/row_product.cpp.)
+347840 dot_product | The same as float_dot_product: a[0] * b[0] + a[1] * b[1] + ..., as many products as `b` has values.
 347855 bits_get | Reads a number of up to 32 bits at a bit position, the highest bit first.
 3478aa bits_get_tree_code | Follows a code tree to a leaf: a leaf has its top bit set, a node holds the width of the next step and the distance to its children. k_wmav_need_data if the bits end first.
 347920 bits_get_numbers | Reads some numbers from low to high, each with as many bits as this range needs. k_wmav_need_data, and nothing is read, if they are not all there.

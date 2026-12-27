@@ -150,6 +150,7 @@ After the match a library is made readable; `src/xpp` is the example. The forms 
    `python tools/words.py apply docs/words/<library>.txt` puts them in everywhere: the plain name, `// @retail 0x..` above the definition, `g_`
    in front of a global and its row in `config/globals.csv`. A field is found by its record (the compiler says where it is used), so equal
    field names of other records are safe. `python tools/words.py stat` counts what is left. A list that exchanges two names must run only once.
+   Later the source is the truth: after changing a name or a comment there, `python tools/words.py take` brings the lists up to date (`take --check` only counts).
 2. A name says what the code does. What the code does not show stays `field_1c`, or gets a neutral name with a remark. No names from the
    development kit, its symbols or leaked source; public Win32, NT, USB, OHCI and SCSI names are fine.
 3. Bare numbers with a meaning (status codes, commands, types) become constants in the library's header: `k_name`, in an enum `_name`
