@@ -113,8 +113,8 @@ dword s_miniport::function_3fecc0()
 		}
 		set_register(&REGISTER(registers, 0x40071c), READ(registers, 0x40071c) | 2);
 		dword flip = flip_count + 1;
-		flip_count = flip;
 		index = flip & 1;
+		flip_count = flip;
 		count++;
 	}
 	return count;

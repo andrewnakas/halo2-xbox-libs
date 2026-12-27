@@ -441,20 +441,6 @@ __forceinline bool is_compressed(int format)
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 __forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
 
-__forceinline dword bytes_for(int format, dword width, dword bits)
-{
-	switch (format)
-	{
-	case 0xc:
-		return width * 2;
-	case 0xe:
-	case 0xf:
-		return width * 4;
-	default:
-		return width * bits >> 3;
-	}
-}
-
 // size and pitch of one level of a texture
 void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_width, dword *out_height, dword *out_depth, dword *out_pitch, dword *out_bytes)
 {
@@ -473,7 +459,18 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 		int least = is_compressed(code) ? 2 : 0;
 		dword columns = 1 << maximum(least, width);
 		dword rows = 1 << maximum(least, height);
-		*out_pitch = bytes_for(code, columns, bits);
+		switch (code)
+		{
+		case 0xc:
+			*out_pitch = columns * 2;
+			break;
+		case 0xe:
+		case 0xf:
+			*out_pitch = columns * 4;
+			break;
+		default:
+			*out_pitch = columns * bits >> 3;
+		}
 		*out_bytes = rows * columns * bits >> 3;
 	}
 	else
@@ -547,8 +544,9 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			dword w = width;
 			dword h = height;
 			dword d = depth;
+			dword i = (surface->format & 0xf0000) >> 16;
 			dword total = 0;
-			for (dword i = (surface->format & 0xf0000) >> 16; i != 0; i--)
+			for (; i != 0; i--)
 			{
 				total += (1 << (larger(w, least) + larger(h, least))) * bits >> 3;
 				if (w > 0)

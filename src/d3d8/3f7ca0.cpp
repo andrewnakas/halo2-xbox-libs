@@ -195,19 +195,30 @@ void __stdcall function_3f8100(void *data)
 	s_device *device = data_407488;
 	if (viewport != 0)
 	{
-		const s_surface *surface = device->render_target;
-		if (surface == device->back_buffer)
+		const s_surface *surface;
+		if (device->render_target == device->back_buffer)
 			surface = device->front_buffer;
+		else
+			surface = device->render_target;
 		dword left = larger(viewport->x, 0);
 		dword top = larger(viewport->y, 0);
-		dword size = MINIMUM(viewport->x + viewport->width, surface->width());
-		dword right = size;
-		size = MINIMUM(viewport->y + viewport->height, surface->height());
-		dword bottom = size;
-		if ((size = function_3fcf00((float)right * device->field_95c + 0.5f)) > device->field_954)
-			right = function_3fcf00((float)device->field_954 / device->field_95c);
-		if ((size = function_3fcf00((float)bottom * device->field_960 + 0.5f)) > device->field_958)
-			bottom = function_3fcf00((float)device->field_958 / device->field_960);
+		dword right, bottom, size;
+		right = size = MINIMUM(viewport->x + viewport->width, surface->width());
+		bottom = size = MINIMUM(viewport->y + viewport->height, surface->height());
+		{
+			float wide = (float)right * device->field_95c;
+			size = device->field_954;
+			dword pixels = function_3fcf00(wide + 0.5f);
+			if (pixels > size)
+				right = function_3fcf00((float)size / device->field_95c);
+		}
+		{
+			float high = (float)bottom * device->field_960;
+			size = device->field_958;
+			dword pixels = function_3fcf00(high + 0.5f);
+			if (pixels > size)
+				bottom = function_3fcf00((float)size / device->field_960);
+		}
 		device->viewport_x = left;
 		device->viewport_y = top;
 		device->viewport_width = right - left;

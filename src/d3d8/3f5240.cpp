@@ -497,11 +497,12 @@ struct s_six { dword values[6]; };
 push_dword *__stdcall function_3f5ff0(push_dword *push, s_device *device)
 {
 	dword stage = device->pixel_shader != 0;
-	for (dword method = 0x181b68; method <= 0x181be8; method += 0x40, stage++)
+	for (dword i = 0; i <= 2; i++)
 	{
-		push[0] = method;
+		push[0] = 0x181b68 + i * 0x40;
 		*(s_six *)(push + 1) = *(s_six *)&data_404dd0[stage][22];
 		push += 7;
+		stage++;
 	}
 	return push;
 }

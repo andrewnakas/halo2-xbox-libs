@@ -57,10 +57,11 @@ void __stdcall function_3f91d0(s_saved_state *saved)
 	s_device *device = data_407488;
 	function_3fa3d0(saved->pixel_shader);
 	dword recording = device->flags & 0x10;
-	if (saved->field_8 != data_404dd0[1][12])
+	dword operation = saved->field_8;
+	if (operation != data_404dd0[1][12])
 	{
-		data_407490 |= saved->field_8 < 0x19 ? 0x800 : 0x480f;
-		data_404dd0[1][12] = saved->field_8;
+		data_407490 |= operation < 0x19 ? 0x800 : 0x480f;
+		data_404dd0[1][12] = operation;
 	}
 	for (dword i = 0; i < 20; i++)
 	{
@@ -80,7 +81,8 @@ void __stdcall function_3f91d0(s_saved_state *saved)
 		{
 			for (dword i = 0; i < 57; i++)
 			{
-				if (saved->pixel_shader->definition[8] != 0 || saved->pixel_shader->definition[9] != 0 || i < 8 || i > 9)
+				const dword *definition = saved->pixel_shader->definition;
+				if (definition[8] != 0 || definition[9] != 0 || i < 8 || i > 9)
 					set_render_state(i, saved->pixel_states[i]);
 			}
 			set_render_state(136, saved->field_c);
@@ -95,14 +97,15 @@ void __stdcall function_3f91d0(s_saved_state *saved)
 	if (!(flags & 0x12))
 	{
 		push_1(push, 0x41e94, 4);
-		device->put = function_3f6190(device, push + 2);
+		push += 2;
 	}
 	else
 	{
 		push_2(push, 0x81e94, 6, flags & 1);
 		push_1(push + 3, 0x41ea0, device->field_79c);
-		device->put = function_3f6190(device, push + 5);
+		push += 5;
 	}
+	device->put = function_3f6190(device, push);
 }
 
 void __stdcall function_3f9450(s_device *device)
@@ -278,10 +281,9 @@ void __stdcall function_3f98f0(s_device *device, dword flags)
 void __stdcall function_3f9a70(s_device *device)
 {
 	dword count = device->buffer_count;
-	s_surface *buffer = (&device->back_buffer)[count - 1];
+	s_surface *buffer = (&device->back_buffer)[--count];
 	dword data = buffer->data;
 	dword time = buffer->lock;
-	count--;
 	s_surface **next = &(&device->back_buffer)[count - 1];
 	s_surface *previous;
 	do
@@ -289,9 +291,9 @@ void __stdcall function_3f9a70(s_device *device)
 		previous = *next;
 		buffer->data = previous->data;
 		buffer->lock = previous->lock;
+		buffer = previous;
 		count--;
 		next--;
-		buffer = previous;
 	}
 	while (count != 0);
 	previous->data = data;
@@ -558,12 +560,12 @@ void __stdcall function_3f9fc0(dword count, const s_rectangle *rectangles, dword
 		long end_y = rectangles->bottom < bottom ? rectangles->bottom : bottom;
 		if (x < end_x && y < end_y)
 		{
-			dword from_x = function_3fcf00((float)x * device->field_95c + 0.5f);
-			dword to_x = function_3fcf00((float)end_x * device->field_95c + 0.5f);
-			dword from_y = function_3fcf00((float)y * device->field_960 + 0.5f);
-			dword to_y = function_3fcf00((float)end_y * device->field_960 + 0.5f);
+			x = function_3fcf00((float)x * device->field_95c + 0.5f);
+			end_x = function_3fcf00((float)end_x * device->field_95c + 0.5f);
+			y = function_3fcf00((float)y * device->field_960 + 0.5f);
+			end_y = function_3fcf00((float)end_y * device->field_960 + 0.5f);
 			push_dword *push = begin_push(device);
-			push_2(push, 0x81d98, (to_x << 16) - 0x10000 | from_x, (to_y << 16) - 0x10000 | from_y);
+			push_2(push, 0x81d98, (end_x << 16) - 0x10000 | x, (end_y << 16) - 0x10000 | y);
 			push_3(push + 3, 0xc1d8c, depth_value | stencil, color, flags);
 			device->put = push + 7;
 		}

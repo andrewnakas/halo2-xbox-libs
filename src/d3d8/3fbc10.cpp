@@ -260,6 +260,13 @@ void s_device::function_3fc530()
 	memset(data_408458, 0, sizeof(data_408458));
 }
 
+// the loop of one pass keeps the address in a value of its own
+__forceinline void free_tiled_memory(void *memory)
+{
+	for (int i = 0; i < 1; i++)
+		XMemFreeDefault(memory, 0xa1800000);
+}
+
 void __stdcall function_3fc720(s_device *device)
 {
 	if (AvGetSavedDataAddress() == 0)
@@ -293,13 +300,13 @@ void __stdcall function_3fc720(s_device *device)
 	if (device->depth_memory != 0)
 	{
 		clear_tile(1);
-		XMemFreeDefault(device->depth_memory, 0xa1800000);
+		free_tiled_memory(device->depth_memory);
 		device->depth_memory = 0;
 	}
 	if (device->buffer_memory != 0)
 	{
 		clear_tile(0);
-		XMemFreeDefault(device->buffer_memory, 0xa1800000);
+		free_tiled_memory(device->buffer_memory);
 		device->buffer_memory = 0;
 	}
 	if (device->extra_memory != 0)

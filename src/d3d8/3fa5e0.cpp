@@ -49,8 +49,10 @@ HRESULT __stdcall function_3fa5e0(s_device *device)
 		bits++;
 	}
 	while (count != 0);
-	device->segment_mask = (1 << bits) - 1;
-	device->segments = (s_fence *)XMemAllocDefault((1 << bits) * sizeof(s_fence), 0x64800000);
+	dword segments = 1 << bits;
+	device->segment_mask = segments - 1;
+	const dword &size = segments * sizeof(s_fence);
+	device->segments = (s_fence *)XMemAllocDefault(size, 0x64800000);
 	return device->segments != 0 ? 0 : 0x8007000e;
 }
 
@@ -447,9 +449,9 @@ void __stdcall function_3faed0(dword type, dword start, dword count)
 	function_401030(device, 0);
 	dword batches = ((count - 1) >> 8) + 1;
 	push_dword *push = reserve_push(batches + 5);
-	push[0] = 0x417fc;
-	push[1] = type;
-	push[2] = (batches << 18) + 0x40001810;
+	push_1(push, 0x417fc, type);
+	push_dword *header = push + 2;
+	*header = (batches << 18) + 0x40001810;
 	while (count > 0x100)
 	{
 		push[3] = start | 0xff000000;

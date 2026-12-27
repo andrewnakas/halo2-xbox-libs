@@ -118,7 +118,7 @@ void __stdcall function_401230()
 	dword height = front->height();
 	dword width = front->width();
 	s_surface target;
-	function_4011e0(width >> shift, height >> shift, (narrow != 0) * 2 + 0x1c, *(dword *)device->unknown_8dc + 0x40 & 0xfffffff, 0, &target);
+	function_4011e0(width >> shift, height >> shift, narrow != 0 ? 0x1e : 0x1c, *(dword *)device->unknown_8dc + 0x40 & 0xfffffff, 0, &target);
 	function_3f9f00(&target, front, scales[shift]);
 	function_3fb640(front);
 	function_3fa970(data_407488->time, 2);
@@ -237,7 +237,7 @@ void __stdcall function_401690()
 		dword height = front->height();
 		dword width = front->width();
 		s_surface target;
-		function_4011e0(width >> shift, height >> shift, (narrow != 0) * 2 + 0x1c, 0, 0, &target);
+		function_4011e0(width >> shift, height >> shift, narrow != 0 ? 0x1e : 0x1c, 0, 0, &target);
 		dword bytes = function_3f7600(&target) * target.height() + 0x40;
 		s_bitmap_header header;
 		header.bytes = 0x28;
@@ -250,7 +250,7 @@ void __stdcall function_401690()
 		header.image_bytes = bytes;
 		data_408654 = bytes;
 		header.field_18 = 0;
-		header.bits = (narrow != 0) * 8 + 16;
+		header.bits = narrow != 0 ? 24 : 16;
 		header.field_1c = 0;
 		header.field_20 = 0;
 		header.pitch = function_3f7600(&target);

@@ -35,15 +35,17 @@ void __stdcall function_3ff920(s_device *device)
 		float b = as_float(data_407498[121]);
 		float c = as_float(data_407498[122]);
 		most -= least;
-		float factor = most / ((float)device->viewport_height * size);
+		float factor = (float)device->viewport_height;
+		factor = most / (factor * size);
 		factor *= factor;
 		start[0] = 0x200a30;
 		((float *)start)[1] = a * factor;
 		((float *)start)[2] = b * factor;
 		((float *)start)[3] = c * factor;
-		((volatile float *)start)[4] = most;
-		((volatile float *)start)[5] = most;
-		((volatile float *)start)[6] = most;
+		dword bits = *(volatile dword *)&most;
+		start[4] = bits;
+		start[5] = bits;
+		start[6] = bits;
 		((float *)start)[7] = -(least / most);
 		((float *)start)[8] = least;
 		push = start + 9;
@@ -56,73 +58,77 @@ void __stdcall function_3ff920(s_device *device)
 	device->put = push + 5;
 }
 
-__forceinline dword stage_program(dword control, dword operation)
-{
-	dword program = 1;
-	if (control & 0x80000000)
-		program = 0;
-	else if (operation == 0x19)
-		program = 6;
-	else if (operation == 0x1a)
-		program = 7;
-	else if (control & 4)
-		program = 3;
-	else if ((control & 0x40000000) || (control & 0xf0) == 0x30)
+// the program of a texture stage: a missing texture, bump mapping, a cube, a projected picture
+#define STAGE_PROGRAM(program, control, stage) \
+	control = device->field_c[stage]; \
+	program = 1; \
+	if (control & 0x80000000) \
+		program = 0; \
+	else if (data_404dd0[stage - 1][12] == 0x19) \
+		program = 6; \
+	else if (data_404dd0[stage - 1][12] == 0x1a) \
+		program = 7; \
+	else if (control & 4) \
+		program = 3; \
+	else if ((control & 0x40000000) || (control & 0xf0) == 0x30) \
 		program = 2;
-	return program;
-}
-
-__forceinline dword first_stage_program(dword control)
-{
-	dword program = 1;
-	if (control & 0x80000000)
-		program = 0;
-	else if (control & 4)
-		program = 3;
-	else if ((control & 0x40000000) || (control & 0xf0) == 0x30)
-		program = 2;
-	return program;
-}
 
 // a pixel shader's program made to fit the kind of texture that is set
-__forceinline dword fitting_program(dword program, dword control)
-{
-	if ((control & 0x80000000) && program != 4 && program != 5 && program != 10 && program != 17)
-		program = 0;
-	else if (program >= 1 && program <= 3)
-	{
-		if (control & 4)
-			program = 3;
-		else if (!(control & 0x40000000) && (control & 0xf0) != 0x30)
-			program = 1;
-		else
-			program = 2;
-	}
-	else if (program == 13 || program == 14)
+#define FITTING_PROGRAM(program, control, stage) \
+	control = device->field_c[stage]; \
+	program = programs >> (stage) * 5 & 0x1f; \
+	if ((control & 0x80000000) && program != 4 && program != 5 && program != 10 && program != 17) \
+		program = 0; \
+	else if (program >= 1 && program <= 3) \
+	{ \
+		if (control & 4) \
+			program = 3; \
+		else if (!(control & 0x40000000) && (control & 0xf0) != 0x30) \
+			program = 1; \
+		else \
+			program = 2; \
+	} \
+	else if (program == 13 || program == 14) \
 		program = control & 4 ? 14 : 13;
-	return program;
-}
 
 void __stdcall function_3ffa80(s_device *device)
 {
 	dword programs;
 	if (device->pixel_shader == 0)
 	{
-		programs = stage_program(device->field_c[3], data_404dd0[2][12]);
-		programs = programs << 5 | stage_program(device->field_c[2], data_404dd0[1][12]);
-		programs = programs << 5 | stage_program(device->field_c[1], data_404dd0[0][12]);
-		programs = programs << 5 | first_stage_program(device->field_c[0]);
+		dword all, program, control;
+		STAGE_PROGRAM(program, control, 3)
+		all = program;
+		STAGE_PROGRAM(program, control, 2)
+		all = all << 5 | program;
+		STAGE_PROGRAM(program, control, 1)
+		all = all << 5 | program;
+		control = device->field_c[0];
+		program = 1;
+		if (control & 0x80000000)
+			program = 0;
+		else if (control & 4)
+			program = 3;
+		else if ((control & 0x40000000) || (control & 0xf0) == 0x30)
+			program = 2;
+		all = all << 5 | program;
+		programs = all;
 	}
 	else
 	{
 		programs = device->field_790;
 		if (device->field_78c != 0)
 		{
-			dword fitted = fitting_program(programs >> 15 & 0x1f, device->field_c[3]);
-			fitted = fitted << 5 | fitting_program(programs >> 10 & 0x1f, device->field_c[2]);
-			fitted = fitted << 5 | fitting_program(programs >> 5 & 0x1f, device->field_c[1]);
-			fitted = fitted << 5 | fitting_program(programs & 0x1f, device->field_c[0]);
-			programs = fitted;
+			dword all, program, control;
+			FITTING_PROGRAM(program, control, 3)
+			all = program;
+			FITTING_PROGRAM(program, control, 2)
+			all = all << 5 | program;
+			FITTING_PROGRAM(program, control, 1)
+			all = all << 5 | program;
+			FITTING_PROGRAM(program, control, 0)
+			all = all << 5 | program;
+			programs = all;
 		}
 	}
 	push_dword *push = begin_push(device);
@@ -385,10 +391,10 @@ push_dword *__stdcall function_400900(push_dword *push)
 		((float *)push)[1] = a;
 		((float *)push)[2] = b;
 		((float *)push)[3] = a + 1.0f - b;
-		((float *)push)[4] = c;
-		((float *)push)[5] = d;
-		((float *)push)[6] = c + 1.0f - d;
 		push += 7;
+		((float *)push)[-3] = c;
+		((float *)push)[-2] = d;
+		((float *)push)[-1] = c + 1.0f - d;
 	}
 	return push;
 }
@@ -439,15 +445,15 @@ push_dword *__stdcall function_400750(push_dword *push, dword sources)
 			factor_green = 0.0f;
 			factor_blue = 0.0f;
 		}
-		((dword *)push)[0] = base_method;
+		push[0] = base_method;
 		((float *)push)[1] = red;
 		((float *)push)[2] = green;
 		((float *)push)[3] = blue;
-		((dword *)push)[4] = factor_method;
+		push[4] = factor_method;
 		((float *)push)[5] = factor_red;
 		((float *)push)[6] = factor_green;
 		((float *)push)[7] = factor_blue;
-		((dword *)push)[8] = alpha_method;
+		push[8] = alpha_method;
 		((float *)push)[9] = material->diffuse[3];
 		push += 10;
 		if (sides-- == 0)
