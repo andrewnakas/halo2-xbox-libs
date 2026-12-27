@@ -1,8 +1,8 @@
-// Direct3D: texture coordinate matrices.
+// Sending the matrices of the texture coordinates before a draw.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-// one row of the matrix; the graphics chip wants columns
+// one row for the chip, which is a column of the title's matrix
 __forceinline void push_row(push_dword *push, float a, float b, float c, float d)
 {
 	((float *)push)[0] = a;
@@ -11,39 +11,43 @@ __forceinline void push_row(push_dword *push, float a, float b, float c, float d
 	((float *)push)[3] = d;
 }
 
-void __stdcall function_4001f0(s_device *device)
+// Sends the matrices of the texture coordinates, rearranged for the number of coordinates that go in and come out. Vertex
+// programs do that themselves, so nothing is sent for them.
+// @retail 0x4001f0
+void __stdcall d3d_send_texture_matrices(s_device *device)
 {
-	if ((device->vertex_shader->flags & 0x12) || (device->field_1928 & ~0x10) == 1)
+	if ((device->vertex_shader->flags & (SHADER_TRANSFORMED | SHADER_PROGRAM)) || (device->constant_mode & ~CONSTANTS_NO_VIEWPORT) == CONSTANTS_ALL)
 		return;
 	for (dword i = 0; i < 4; i++)
 	{
-		dword transform = data_404dd0[i][21];
+		dword transform = g_stage_states[i][TS_TRANSFORM];
 		push_dword *start = begin_push(device);
 		if (transform == 0)
 		{
-			push_1(start, 0x40420 + i * 4, 0);
+			push_1(start, METHOD(1, NV097_SET_TEXTURE_MATRIX_ENABLE) + i * 4, 0);
 			device->put = start + 2;
 			continue;
 		}
-		dword index = data_404dd0[i][28];
+		dword index = g_stage_states[i][TS_COORDINATES];
 		dword inputs;
 		dword generated = index & 0xffff0000;
 		if (generated != 0)
-			inputs = 3;
+			inputs = 3;      // they are made from a normal, a position or a reflection
 		else
 		{
 			index &= 0xffff;
-			inputs = device->vertex_shader->field_10 >> (index * 8) & 0xff;
+			inputs = device->vertex_shader->coordinate_counts >> (index * 8) & 0xff;
 			if (inputs == 0)
 				inputs = 2;
 		}
-		push_1(start, 0x40420 + i * 4, 1);
-		const float (*m)[4] = (const float (*)[4])device->matrices[2 + i];
+		push_1(start, METHOD(1, NV097_SET_TEXTURE_MATRIX_ENABLE) + i * 4, 1);
+		const float (*m)[4] = (const float (*)[4])device->matrices[MATRIX_TEXTURE + i];
 		dword count = transform & 0xff;
-		dword projected = transform >> 8 & 1;
-		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);
-		start[2] = 0x4006c0 + i * 64;
+		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);      // coordinates in, coordinates out, projected
+		start[2] = METHOD(16, NV097_SET_TEXTURE_MATRIX) + i * 64;
 		push_dword *push = start + 19;
+		// Two coordinates that go in are (x, y, 1), and the title's third row moves them; the chip has (x, y, 0, 1), so that row goes to the
+		// fourth place. The chip divides by its fourth result: with a projected texture that is the last one that comes out.
 		switch (kind)
 		{
 		case 0x220:
@@ -95,7 +99,7 @@ void __stdcall function_4001f0(s_device *device)
 			push_row(start + 15, m[0][3], m[1][3], m[2][3], m[3][3]);
 			break;
 		default:
-			__assume(0);
+			__assume(0);      // for the compiler: there are no others
 		}
 		device->put = push;
 	}

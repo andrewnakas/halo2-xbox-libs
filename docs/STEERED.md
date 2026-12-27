@@ -36,10 +36,10 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3d915c `xnet/probes.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: the code of this comparison (9 rows).
 - 409628 `xpp/ohci_start.cpp`: `volatile s_host *shared = host`, used for two of the stores (`largest_packet` and one to a register). The registers are volatile already; the member of the host is plain memory. Why: reason not recorded (it can only fix the order of the stores).
 - 40ed27 `xpp/ohci_endpoints.cpp`: `*(volatile byte *)&i ^ 1` on a local. Why: retail reads the byte once for the xor and once for the index.
-- 3fc530 `d3d8/3fbc10.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
-- 3ff920 `d3d8/3ff920.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded.
-- 400a20 `d3d8/3ff920.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack.
-- 403360 `d3d8/403280.cpp`: `*(volatile dword *)&data_404fe0.flags |= 0x40`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function.
+- 3fc530 `d3d8/device.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
+- 3ff920 `d3d8/state_changes.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded.
+- 400a20 `d3d8/state_changes.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack.
+- 403360 `d3d8/patches.cpp`: `*(volatile dword *)&g_device.flags |= DEVICE_STAGES_USE_SPECULAR`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function.
 
 ## B. References to temporaries (6)
 
@@ -49,14 +49,14 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3aae77 `xonline/message_server.cpp`: the same line. Why: the same.
 - 3ab2b5 `xonline/message_server.cpp`: three of them, `void *const &answer`, `const dword &total`, `const long *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
 - 3c7394 `xonline/storage_names.cpp`: `byte *const &text = out + sizeof(s_storage_name)`. Why: the address is computed before the test and not inside the branch (33 rows).
-- 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
-- 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
+- 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
+- 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
 ## C. Tests, branches and stores without effect (19)
 
 ### Invented, or without any sense as they stand
 
-- 3fc720 `d3d8/3fbc10.cpp`: `for (int i = 0; i < 1; i++) XMemFreeDefault(..);` in the inline function `free_tiled_memory`, a loop of one pass. Why: the address must cross the border of a block to be pushed from eax while the scratch registers keep their turn.
+- 3fc720 `d3d8/device.cpp`: `for (int i = 0; i < 1; i++) XMemFreeDefault(..);` in the inline function `free_tiled_memory`, a loop of one pass. Why: the address must cross the border of a block to be pushed from eax while the scratch registers keep their turn.
 - 34077e `xvoice/34077e.c`: `if (last_type == 0) { .. }` in the loop: a whole branch of nine lines that never runs, because `last_type` is only ever 1. Why: it keeps the loop optimiser away from the loop and moves the numbers of the temporaries; it leaves no code. That *some* branch stood there is inferred from the code, its content is a guess (the comment says so).
 - 3ea0f0 `bink/convert.c`: the macro `EITHER_WAY(other, test)`, twice: the same test in both arms of an unrelated one. Why: no code is left, but it decides which variables get registers. The tests chosen as `other` have no meaning at their places.
 - 3ec770 `bink/block_reader.c`: `value = high > 0 ? high : (u16)high`, always `high`. Why: keeps the copy apart from `high` until registers are given out (the comment says so).
@@ -81,7 +81,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 
 ## D. Barrier and `volatile` that removes itself (2)
 
-- 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
+- 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
 ## E. Spellings chosen by trial (50)
@@ -132,21 +132,21 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3dd914 `xnet/tcp_connection.cpp`: `!HAS_FLAG(socket->flags, k_socket_ending)`, a shift, for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
 - 356650 `xvoice/356210.c`: `last = i == 0 ? 0 : found_count - 1;` as a named value. Plausible. Why: a variable does not move the rotation of the scratch registers, an expression does.
 - 3e0af0 `bink/movie.c`: `!(flags & MOVIE_IN_MEMORY)` twice although its copy `in_memory` exists. Plausible. Why: one temporary more; turns the operands in a later loop.
-- 3f8100 `d3d8/3f7ca0.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->field_954;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
-- 3f8760 `d3d8/3f7ca0.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 0x14`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant.
-- 3faed0 `d3d8/3fa5e0.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise.
-- 3fcf80 `d3d8/3fbc10.cpp`: the first step of the reciprocal square root is an `__asm` block, the second is C. Plausible (small float functions around it are assembly too). Why: this compiler does not make retail's `mov eax,K; sub eax,[value]` and the masking through one stack slot from C.
-- 3ff920 `d3d8/3ff920.cpp`: `factor = height; factor = most / (factor * size);`, one variable for two things. Plausible. Why: place of one `fstp`.
-- 3ffa80 `d3d8/3ff920.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
-- 400900 `d3d8/3ff920.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.
+- 3f8100 `d3d8/textures_and_viewport.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->target_height;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
+- 3f8760 `d3d8/textures_and_viewport.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 0x14`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant.
+- 3faed0 `d3d8/push_buffer.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise.
+- 3fcf80 `d3d8/device.cpp`: the first step of the reciprocal square root is an `__asm` block, the second is C. Plausible (small float functions around it are assembly too). Why: this compiler does not make retail's `mov eax,K; sub eax,[value]` and the masking through one stack slot from C.
+- 3ff920 `d3d8/state_changes.cpp`: `factor = height; factor = most / (factor * size);`, one variable for two things. Plausible. Why: place of one `fstp`.
+- 3ffa80 `d3d8/state_changes.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
+- 400900 `d3d8/state_changes.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.
 
 ## F. Stand-ins, flags and compiler hints (8)
 
 The stand-ins are not in retail; they replace parts of the game or of a library that the small link does not contain.
 
-- 3f7b30, 3f6cf0, 3f77c0, 3f7410 `d3d8/d3d8.cpp`: `caller_a` to `caller_d` with an array `arguments[]`: invented callers. Why: the convention of a function depends on its callers, and these are in the game.
+- 3f7b30, 3f6cf0, 3f77c0, 3f7410 `d3d8/d3d8.cpp`: `call_set_render_target`, `call_select_vertex_shader`, `call_reset`, `call_set_vertex_constants` with an array `arguments[]`: invented callers. Why: the convention of a function depends on its callers, and these are in the game.
 - d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. functions called from outside are not given the standard convention; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
-- 3fac30 `d3d8/3fa5e0.cpp`: `(byte *)data_407480 - 0x40`, with `data_407480` declared as an array of two dwords: "a stand-in for the registers of the channel". A made-up base for an address inside a structure.
+- 3fac30 `d3d8/push_buffer.cpp`: `(byte *)g_stopped_channel - 0x40`, with `g_stopped_channel` declared as an array of two dwords: "a stand-in for the registers of the channel". A made-up base for an address inside a structure.
 - 3762f0, 376a20, 377f00, 379720, 376a50, 3772f0, 376bf0 `initializers/3762f0.cpp`: the callees 01c4a0, 058e70, 2135c0, 0815e0, 0816f0, 147645, 0b62b0, 0b5cd0 have made-up bodies (they are the game's and match there; here they show as "near", which means nothing), `#pragma inline_depth(0)`, `@nopin`, and the undocumented option `/d2inlT-60`. Why: the callers pass the object in the same register only if the callee uses it in the same way. The options are not explained.
 - zlib as a whole (`zlib/2cb510.cpp`, 51 functions): `@nopin`, two invented callers `call_compress`, `call_uncompress`, and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: reason not recorded.
 - 3f5d20, 3f9fc0, 3fb690, 3fd860, 3fd970, 4001f0, 403360, 403400 `d3d8`: `default: __assume(0);` in a `switch`. Plausible as a macro for "cannot happen". Why: without it there is a range check in front of the jump table (recorded for 3fd860).

@@ -1,8 +1,11 @@
-// Direct3D runtime: access to palettes; retail holds these functions only in line in the game's functions.
+// Access to palettes. Like those in inlined.cpp, the executable has these functions only in line in the game's functions.
 // @flags /O2 /Gz
 #include "d3d8_lib.h"
 
-// The linker starts its walk through the calls at the last function of the last object. It has to reach the wait for a time (3fa970) before the
+#define LOCK_NO_WAIT 0x20                     // the title knows that the chip is done with it
+
+// The linker starts its walk through the calls at the last function of the last object. It has to reach the wait for a fence
+// (d3d_wait_for_fence) before the
 // other two functions of the push buffer's call cycle, as in retail: this function stands last.
 extern "C" void __stdcall D3DPalette_Unlock(s_resource *palette)
 {
@@ -10,16 +13,16 @@ extern "C" void __stdcall D3DPalette_Unlock(s_resource *palette)
 
 extern "C" dword *__stdcall D3DPalette_Lock2(s_resource *palette, dword flags)
 {
-	if (!(flags & 0x20))
+	if (!(flags & LOCK_NO_WAIT))
 	{
-		s_device *device = data_407488;
+		s_device *device = g_current_device;
 		if (device != 0)
 		{
-			if (palette->common & 0x780000)
-				function_3fa970(device->time, 2);
+			if (palette->common & RESOURCE_USES)
+				d3d_wait_for_fence(device->time, WAIT_FOR_ALL);
 			else if (palette->lock != 0)
-				function_3fa970(palette->lock, 0x10);
+				d3d_wait_for_fence(palette->lock, WAIT_FOR_RESOURCE);
 		}
 	}
-	return (dword *)(palette->data | 0x80000000);
+	return (dword *)(palette->data | CACHED_ADDRESS);
 }

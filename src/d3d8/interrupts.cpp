@@ -1,0 +1,470 @@
+// The driver: the chip's interrupts, and the software commands from the push buffer. Begin with d3d_handle_deferred, which calls a function for each
+// unit of the chip, and s_miniport::run_command. Pictures are shown in two steps: a software command puts the picture into `flips` with the
+// number of its retrace, and show_due_pictures, which the retrace calls, gives it to the display.
+// @flags /O2 /Ob1 /Gz
+#include "d3d8_miniport.h"
+#include <conio.h>
+#pragma intrinsic(_inp)
+extern "C" void _ReadWriteBarrier();
+#pragma intrinsic(_ReadWriteBarrier)
+
+extern const char g_text_chip_error[];
+extern const char g_text_error_details[];
+extern const char g_text_new_line[];
+extern dword g_patches_waiting;
+extern s_fence g_device_patches[];     // 64 records of 20 bytes, see d3d_run_patches; the type is right only for the address
+
+void __cdecl d3d_debug_print(const char *text, ...);
+
+// the `type` of an error
+#define ERROR_OF_ENGINE 0
+#define ERROR_OF_QUEUE 1
+#define ERROR_OF_COMMAND 3
+
+struct s_patch;
+#define PATCH_SIZE 20
+void __stdcall d3d_run_patches(s_patch *patch);
+
+// Reads the processor's clock counter; only the low half is used.
+// @asm 0x3feab0
+// @retail 0x3feab0
+dword s_miniport::read_processor_clock()
+{
+	__asm rdtsc
+}
+
+// asks which half picture is shown; the answer is the other way round at 50 hertz
+__forceinline void read_field(s_miniport *miniport)
+{
+	dword field = ~(_inp(FIELD_PORT) >> 5) & 1;
+	miniport->first_field = field;
+	if ((miniport->display_mode & DISPLAY_KIND) == DISPLAY_50_HERTZ)
+		miniport->first_field = field == 0;
+}
+
+// The chip's interrupt: does what must be done at once, which is the address of the second half picture, and leaves the rest to
+// d3d_handle_deferred. Returns 0 if the interrupt was not the chip's.
+// @retail 0x3feac0
+byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
+{
+	s_registers *registers = miniport->registers;
+	if (miniport->interrupts_enabled == 0 || READ(registers, NV_PMC_INTR_EN_0) == 0)
+		return 0;
+	dword kind = miniport->display_mode & DISPLAY_KIND;
+	dword interlaced = kind == DISPLAY_HIGH_DEFINITION && (miniport->mode_flags & MODE_INTERLACED) ? 1 : 0;
+	if (miniport->deferred_call_pending == 0 && ((miniport->mode_flags & MODE_FIELDS) || interlaced)
+		&& (READ(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC))
+	{
+		read_field(miniport);
+		dword index = miniport->flip_count & 1;
+		miniport->deferred_call_pending = 1;
+		if (miniport->flips[index].pending != 0 && miniport->flips[index].retrace == miniport->retrace_count + 1)
+			g_shown_picture = miniport->flips[index].address;
+		miniport->show_picture(g_shown_picture);
+	}
+	REGISTER(registers, NV_PMC_INTR_EN_0) = 0;
+	KeInsertQueueDpc((PKDPC)miniport->deferred_call, 0, 0);
+	return 1;
+}
+
+// The rest of the interrupt, at a lower level: calls the function for each unit until none has anything left, then allows
+// interrupts again.
+// @retail 0x3febe0
+void __stdcall d3d_handle_deferred(void *call, s_miniport *miniport, void *argument_1, void *argument_2)
+{
+	s_registers *registers = miniport->registers;
+	dword again;
+	do
+	{
+		dword status = REGISTER(registers, NV_PMC_INTR_0);
+		again = 0;
+		if (status & NV_PMC_INTR_0_PGRAPH)
+			again = miniport->handle_graphics();
+		if (status & ~NV_PMC_INTR_0_PGRAPH)
+		{
+			if (status & NV_PMC_INTR_0_PTIMER)
+				again |= miniport->handle_timer();
+			if (status & NV_PMC_INTR_0_PCRTC)
+			{
+				if (miniport->retrace_interval == 0)      // else the timer counts the retraces, and the real ones are only acknowledged
+					again |= miniport->handle_retrace();
+				else
+				{
+					do
+					{
+						REGISTER(registers, NV_PCRTC_INTR_0) = 1;
+						status = REGISTER(registers, NV_PMC_INTR_0);
+					}
+					while (status & NV_PMC_INTR_0_PCRTC);
+				}
+			}
+			if (status & NV_PMC_INTR_0_PFIFO)
+				again |= d3d_handle_fifo(miniport);
+			if (status & NV_PMC_INTR_0_PVIDEO)
+			{
+				s_registers *registers = miniport->registers;
+				if (REGISTER8(registers, NV_PVIDEO_INTR) & 1)
+					REGISTER(registers, NV_PVIDEO_INTR) = 1;
+			}
+		}
+	}
+	while (again != 0);
+	miniport->deferred_call_pending = again;
+	REGISTER(registers, NV_PMC_INTR_EN_0) = miniport->allowed_interrupts;
+}
+
+// Shows the pictures whose retrace has come, and their gamma table. Returns how many there were.
+// @retail 0x3fecc0
+dword s_miniport::show_due_pictures()
+{
+	dword count = 0;
+	s_registers *registers = this->registers;
+	dword index = flip_count & 1;
+	while (flips[index].pending != 0)
+	{
+		if (retrace_count != flips[index].retrace)
+			break;
+		flips[index].pending = 0;
+		g_shown_picture = flips[index].address;
+		show_picture(g_shown_picture);
+		dword next = flip_count & 1;
+		if (gamma_pending[next] == 1)
+		{
+			load_gamma(gamma[next]);
+			gamma_pending[next] = 0;
+		}
+		set_register(&REGISTER(registers, NV_PGRAPH_INCREMENT), READ(registers, NV_PGRAPH_INCREMENT) | NV_PGRAPH_INCREMENT_READ_3D);
+		dword flip = flip_count + 1;
+		index = flip & 1;
+		set_register(&flip_count, flip);
+		_ReadWriteBarrier();      // only for the compiler, which otherwise changes the order here; it makes no code
+		count++;
+	}
+	return count;
+}
+
+struct s_retrace { dword count, flips, kind; };      // for the title's callback
+
+#define RETRACE_NOTHING 0
+#define RETRACE_SHOWN 1       // a new picture is on the screen
+#define RETRACE_LATE 2        // one should be, but the title was not ready
+
+// A vertical retrace: counts it, shows what is due and calls the title's callback. Always returns 0.
+// @retail 0x3fed90
+dword s_miniport::handle_retrace()
+{
+	s_registers *registers = this->registers;
+	dword now = read_processor_clock();
+	if (retrace_clock != 0)
+		retrace_length = now - retrace_clock;
+	retrace_clock = now;
+	retrace_count++;
+	byte saved = READ8(registers, NV_PRMCIO_CRX);
+	dword kind = RETRACE_NOTHING;
+	if (show_due_pictures() != 0)
+		kind = RETRACE_SHOWN;
+	else if (retrace_count == next_flip_retrace)
+	{
+		next_flip_retrace++;
+		kind = RETRACE_LATE;
+	}
+	if (!(mode_flags & MODE_FIELDS))      // with half pictures the interrupt function has done it already
+		read_field(this);
+	do
+		REGISTER(registers, NV_PCRTC_INTR_0) = 1;
+	while (READ(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC);
+	KeSetEvent((PKEVENT)&retrace_event, 1, 0);
+	if (retrace_callback != 0)
+	{
+		s_retrace data;
+		data.count = retrace_count;
+		data.flips = flip_count;
+		data.kind = kind;
+		retrace_callback(&data);
+	}
+	REGISTER8(registers, NV_PRMCIO_CRX) = saved;
+	return 0;
+}
+
+// An alarm of the timer: either the title's, whose callback it calls, or that of a retrace that the timer replaces. Always
+// returns 0.
+// @retail 0x3feea0
+dword s_miniport::handle_timer()
+{
+	REGISTER(registers, NV_PTIMER_INTR_0) = 1;
+	if (next_alarm != -1 && alarms[next_alarm] != 0)
+	{
+		int round = 0;      // the other alarm may be due by now too
+		do
+		{
+			int index = next_alarm;
+			next_alarm = (index + 1) % 2;
+			alarms[index] = 0;
+			if (index == user_alarm)
+			{
+				void (__cdecl *callback)(void *) = alarm_callback;
+				user_alarm = -1;
+				if (callback != 0)
+				{
+					alarm_callback = 0;
+					callback(alarm_context);
+				}
+			}
+			else if (retrace_interval > 0)
+			{
+				next_retrace_time += retrace_interval;
+				set_alarm(next_retrace_time, 1);
+				handle_retrace();
+			}
+			qword time = alarms[next_alarm];
+			if (time == 0 || chip_time(registers) < time)
+				break;
+			round++;
+		}
+		while (round < 2);
+	}
+	else
+	{
+		REGISTER(registers, NV_PTIMER_INTR_EN_0) = 0;
+		timer_running = 0;
+	}
+	return 0;
+}
+
+// An interrupt of the graphics engine: a switch of channels, a software command from the push buffer, or an error. Methods that the chip does
+// not know are passed over. Returns the interrupts that are left.
+// @retail 0x3feff0
+dword s_miniport::handle_graphics()
+{
+	s_registers *registers = this->registers;
+	set_register(&REGISTER(registers, NV_PGRAPH_FIFO), 0);
+	dword status = REGISTER(registers, NV_PGRAPH_INTR);
+	dword method = REGISTER(registers, NV_PGRAPH_TRAPPED_ADDR);
+	dword source = REGISTER(registers, NV_PGRAPH_NSOURCE);
+	method &= NV_PGRAPH_TRAPPED_ADDR_MTHD;
+	if (status & NV_PGRAPH_INTR_CONTEXT_SWITCH)
+	{
+		dword channel = method >> 20 & 0x1f;      // as in the original: these bits are cut off above, so it is always channel 0
+		REGISTER(registers, NV_PGRAPH_INTR) = NV_PGRAPH_INTR_CONTEXT_SWITCH;
+		while (REGISTER(this->registers, NV_PGRAPH_STATUS) != 0)
+			;
+		switch_graphics_channel(channel);
+		status = REGISTER(registers, NV_PGRAPH_INTR);
+		if (status == 0)
+			goto done;
+	}
+	REGISTER(registers, NV_PGRAPH_INTR) = status;
+	if (source != 0 && (status & (NV_PGRAPH_INTR_ERROR | NV_PGRAPH_INTR_NOTIFY)))
+	{
+		dword data = REGISTER(registers, NV_PGRAPH_TRAPPED_DATA_LOW);
+		if (!(source & NV_PGRAPH_NSOURCE_ILLEGAL_MTHD))
+		{
+			if (method == NV097_NO_OPERATION)
+				run_command(data);
+			else
+				d3d_stop_on_error(ERROR_OF_ENGINE, source, method, data);
+		}
+	}
+done:
+	REGISTER(registers, NV_PGRAPH_FIFO) = 1;
+	return REGISTER(registers, NV_PGRAPH_INTR);
+}
+
+// prints what the chip was doing and stops in the debugger
+__forceinline void report_error(dword type, dword source, dword method, dword data)
+{
+	d3d_debug_print(g_text_chip_error);
+	dword status = REGISTER(CHIP_ADDRESS, NV_PGRAPH_CTX_SWITCH1);
+	d3d_debug_print(g_text_new_line);
+	d3d_debug_print(g_text_error_details, type, source, status & 0xff, method, data);
+	__asm int 3
+}
+
+// An interrupt of the queue: skips what it could not run and starts it again. Returns what is left.
+// @retail 0x3ff0b0
+dword __stdcall d3d_handle_fifo(s_miniport *miniport)
+{
+	s_registers *registers = miniport->registers;
+	dword status = READ(registers, NV_PFIFO_INTR_0);
+	if (status & NV_PFIFO_INTR_0_SEMAPHORE)
+		REGISTER(registers, NV_PFIFO_INTR_0) = NV_PFIFO_INTR_0_SEMAPHORE;
+	if (status & NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT)
+		REGISTER(registers, NV_PFIFO_INTR_0) = NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT;
+	status = READ(registers, NV_PFIFO_INTR_0);
+	if (status & NV_PFIFO_INTR_0_CACHE_ERROR)
+	{
+		dword busy = READ(registers, NV_PFIFO_CACHE1_PULL0);
+		REGISTER(registers, NV_PFIFO_CACHES) = 0;
+		REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
+		REGISTER(registers, NV_PFIFO_INTR_0) = NV_PFIFO_INTR_0_CACHE_ERROR;
+		dword i = 0xffff;      // looks no more often than that
+		do
+		{
+			if (!(busy & 0x1000))      // the queue is still looking up a handle
+				break;
+			busy = READ(registers, NV_PFIFO_CACHE1_PULL0);
+		}
+		while (--i != 0);
+		REGISTER(registers, NV_PFIFO_CACHE1_HASH) = 0;
+		REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 1;
+		REGISTER(registers, NV_PFIFO_CACHES) = 1;
+	}
+	if (status & NV_PFIFO_INTR_0_DMA_PUSHER)
+	{
+		report_error(ERROR_OF_QUEUE, 0, 0, 0);
+		REGISTER(registers, NV_PFIFO_INTR_0) = NV_PFIFO_INTR_0_DMA_PUSHER;
+		REGISTER(registers, NV_PFIFO_CACHE1_DMA_STATE) = 0;
+		if (READ(registers, NV_PFIFO_CACHE1_DMA_PUT) != READ(registers, NV_PFIFO_CACHE1_DMA_GET))
+			set_register(&REGISTER(registers, NV_PFIFO_CACHE1_DMA_GET), READ(registers, NV_PFIFO_CACHE1_DMA_GET) + 4);
+	}
+	if (READ(registers, NV_PFIFO_CACHE1_DMA_PUSH) & NV_PFIFO_CACHE1_DMA_PUSH_STATUS)
+	{
+		while (!(READ(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK) && READ(registers, NV_PFIFO_INTR_0) == 0)
+		{
+			if (READ(registers, NV_PGRAPH_INTR) != 0)
+				miniport->handle_graphics();
+			if (READ(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC)
+				miniport->handle_retrace();
+		}
+		if (READ8(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK)
+		{
+			while (READ8(registers, NV_PFIFO_CACHES) & 0x10)
+				;
+			set_register(&REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH), READ(registers, NV_PFIFO_CACHE1_DMA_PUSH) & ~NV_PFIFO_CACHE1_DMA_PUSH_STATUS);
+		}
+	}
+	if (READ(registers, NV_PFIFO_INTR_0) == 0)
+	{
+		REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 1;
+		REGISTER(registers, NV_PFIFO_CACHES) = 1;
+	}
+	status = READ(registers, NV_PFIFO_INTR_0);
+	return status | READ(registers, NV_PFIFO_CACHE_ERROR) & 1;
+}
+
+struct s_swap                 // for the title's callback
+{
+	dword count;              // pictures ordered until now
+	dword picture;            // the retrace at which this one is shown
+	dword late;               // retraces that it missed
+	dword time;               // processor clocks until then
+	dword frame_time;         // processor clocks of an interval
+};
+
+// Runs a software command from the push buffer (COMMAND_), for which the chip has stopped.
+// @retail 0x3ff240
+void s_miniport::run_command(dword data)
+{
+	s_registers *registers = this->registers;
+	dword argument = data >> 5;
+	switch (data & 0x1f)
+	{
+	case COMMAND_SHOW_PICTURE:
+	{
+		dword interval = argument & 7;
+		dword at_once = argument & SHOW_AT_ONCE;
+		dword address = argument & ~0xf;
+		dword picture = last_flip_retrace + interval;
+		dword late = 0;
+		int time = 0;
+		int distance = picture - retrace_count;
+		if (distance <= 0)
+		{
+			if (interval != 0)
+				late = 1 - distance;
+			picture = retrace_count;
+			if (at_once == 0)
+				picture = retrace_count + 1;
+			distance = picture - retrace_count;
+		}
+		next_flip_retrace = picture + interval;
+		last_flip_retrace = picture;
+		if (retrace_length != 0)
+		{
+			dword now = read_processor_clock();
+			time = retrace_length * distance + retrace_clock - now;
+			if (time < 0)
+				time = 0;
+		}
+		dword index = flips_ordered & 1;
+		flips[index].pending = 1;
+		flips[index].retrace = picture;
+		flips[index].address = address;
+		flips_ordered++;
+		show_due_pictures();
+		if (swap_callback != 0)
+		{
+			s_swap swap;
+			swap.count = flips_ordered;
+			swap.picture = picture;
+			swap.late = late;
+			swap.time = time;
+			swap.frame_time = retrace_length * interval;
+			swap_callback(&swap);
+		}
+		break;
+	}
+	case COMMAND_PATCH_OF_DEVICE:
+		g_patches_waiting--;
+		d3d_run_patches((s_patch *)((byte *)g_device_patches + argument * PATCH_SIZE));
+		d3d_flush_write_buffer();
+		break;
+	case COMMAND_PATCH_COUNTED:
+		g_patches_waiting--;
+	case COMMAND_PATCH:
+		d3d_run_patches((s_patch *)(argument | CACHED_ADDRESS));
+		d3d_flush_write_buffer();
+		break;
+	case COMMAND_SIGNAL_FENCE:
+		KeSetEvent((PKEVENT)&fence_event, 1, 0);
+		break;
+	case COMMAND_CALLBACK:
+	case COMMAND_CALLBACK_IDLE:
+	{
+		void (__cdecl *callback)(dword) = (void (__cdecl *)(dword))REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
+		callback(REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE));
+		break;
+	}
+	case COMMAND_NOISE:
+		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = 0xe00050;
+		REGISTER(registers, NV_PGRAPH_RDI_DATA) = argument;
+		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = 0xdf0008;
+		REGISTER(registers, NV_PGRAPH_RDI_DATA) = argument;
+		break;
+	case COMMAND_WRITE_REGISTER:
+	{
+		dword offset = REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
+		REGISTER(registers, offset) = REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE);
+		break;
+	}
+	case COMMAND_NOTHING:
+		break;
+	default:
+		report_error(ERROR_OF_COMMAND, 0, 0, data);
+		break;
+	}
+}
+
+// The console is about to restart: stops the driver.
+// @retail 0x3ff490
+void __stdcall d3d_shut_down(void **routine)
+{
+	s_miniport *miniport = (s_miniport *)((byte *)routine - (dword)&((s_miniport *)0)->shutdown_routine);
+	s_registers *registers = miniport->registers;
+	if (g_video_settings != 0)
+	{
+		if ((g_video_settings & MODE_CABLE) != AV_PACK_SCART && (g_video_settings & MODE_CABLE) != AV_PACK_VGA)
+			REGISTER(registers, 0x68084c) = 0x800080;      // a register without a public name; probably what black is for this cable
+		else
+			REGISTER(registers, 0x68084c) = 0;
+	}
+	REGISTER(registers, NV_PMC_INTR_EN_0) = 0;
+	miniport->stop();
+}
+
+// The graphics engine reports an error: prints what it is about and stops.
+// @retail 0x3ff500
+void __stdcall d3d_stop_on_error(dword type, dword source, dword method, dword data)
+{
+	report_error(type, source, method, data);
+}

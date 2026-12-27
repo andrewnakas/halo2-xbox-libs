@@ -121,6 +121,62 @@ address,name,what it holds
 3e02dc,g_disc_drive_name,the name of the disc drive for the kernel
 3e02e8,g_oldest_time,the oldest date that a clock which was set can show
 3e0300,g_md5_constants,one for each of the 64 steps of MD5
+4039c4,g_minification_filters,the chip's filter for each filter between levels and within one
+4039e8,g_tile_pitches,the pitches that a tile can have; in bytes
+403a50,g_format_properties,the FORMAT_ bits of each surface format
+403a98,g_identity_matrix,
+403ad8,g_detail_biases,what is added to the level of detail for each scale of the target; in halves
+403af8,g_render_state_functions,the functions of the render states from 136 on
+403b88,g_whole_viewport,larger than any target; D3DDevice_SetViewport cuts it
+403ca0,g_fixed_pipeline_constants,the vertex constants 60 to 62 for the fixed pipeline
+403cd0,g_pass_through_program,vertex program for transformed vertices with fog
+403d90,g_pass_through_program_affine,the same if the projection leaves w alone
+403e40,g_pass_through_program_no_fog,the same without fog
+403f00,g_coordinate_counts,the number of texture coordinates for each code in a vertex format
+403f10,g_changes_of_matrices,the CHANGED_ bits of each matrix
+403f38,g_quad_stage_states,texture stage states for them
+403f90,g_quad_render_states,render states for the library's own rectangles
+404030,g_quad_program,vertex program for them
+404050,g_palette_sizes,bytes of a palette of each size
+404060,g_first_stage_states,
+404080,g_first_render_states,from number 57 on
+404238,g_specular_slopes,by the logarithm of the power
+4042b8,g_specular_offsets,by the logarithm of the power
+404338,g_text_error_details,
+404380,g_text_chip_error,
+4043e0,g_video_modes,sorted by region; then by cable
+404e40,g_texture_coordinate_indices,the texture stage states with the number 28; one line for each stage
+404fd0,g_stop_after_kick,if it is not 0; the chip gets no commands after the first kick; nothing in the executable sets it
+405030,g_patches_waiting,in the device: how many of its patches are to be run
+405244,g_device_patches,in the device: 64 records of 20 bytes for d3d_run_patches
+405918,g_device_created,1 after Direct3D_CreateDevice; nothing reads it
+405f68,g_stage_textures,the textures of the device again: g_device.textures
+407480,g_stopped_channel,stands for the registers of the channel after that
+40748c,g_video_settings,what the kernel says about cable and region; 0 = not asked yet
+407730,g_chip_registers,nothing reads it
+408338,g_index_data,the indices of the next draw
+408340,g_format_shader,the shader record of the current vertex format
+408458,g_stream_sources,the vertex streams that the title has set
+408518,g_direct_shader,the shader record for elements that the title gives directly
+408630,g_soft_display_filter,what the encoder has now
+408638,g_flicker_filter,what the encoder has now
+40863c,g_soft_display_filter_known,0 after the video mode was switched: then the filter has to be set again
+408640,g_flicker_filter_known,the same for the flicker filter
+408644,g_private_data,the list of the private data of all resources
+40864c,g_push_buffer_size,bytes
+408650,g_shown_picture,address of the picture that the display shows
+408654,g_film_frame_size,bytes of a picture in the tool's memory; with its header
+408658,g_film_question,the last question of the tool
+40865c,g_film_status,of the last read or write
+408664,g_film_order_flags,the third word of the tool's order; nothing uses it
+408668,g_film_saved_interval,the title's presentation interval while the tool's is used; else -1
+408670,g_film_last_time,when the last picture was taken
+408678,g_film_frame_count,
+408680,g_film_interval,clock ticks from one picture to the next
+408688,g_film_order_last,the fourth word of the tool's order; nothing uses it
+408690,g_film_position,where the next picture goes in the file
+408698,g_film_file,
+40869c,g_film_options,FILM_ bits
 4086c4,g_input_types_begin,
 4086cc,g_input_types_end,
 4086d4,g_drivers_begin,
@@ -196,6 +252,10 @@ address,name,what it holds
 43e58c,g_dispatch_scale_up,1536.0
 43e594,g_dispatch_infinity,infinity
 43e59c,g_dispatch_zero,0.0
+43e5e8,g_changes_of_stage_states,the CHANGED_ bits of each texture stage state below 22
+43e640,g_changes_of_render_states,the CHANGED_ bits of each render state from 92 to 135
+43e6f0,g_render_state_methods,the method of each render state below 92
+4536c4,g_text_new_line,
 461180,g_runtime_initializers,functions that run first at the start
 46118c,g_runtime_initializers_end,end of that table
 461190,g_cpp_initializers,constructors of global objects
@@ -336,6 +396,12 @@ address,name,what it holds
 466eaa,g_largest_exponent,32767.5: from here on 2 to this power is too large even for 80 bits
 466ebe,g_dispatch_half,0.5
 466ec6,g_exp_description,name; number and jump table of exp
+475cb4,g_vertex_elements,the vertex element for each input of the chip: 16 for the fixed pipeline; of which the texture stages change four; then 16 for programs
+475cbd,g_texture_vertex_elements,the vertex element that each texture stage reads: part of the table g_vertex_elements
+475d40,g_root_guess_a,0.47
+475d44,g_root_guess_b,1.47
+475d78,g_film_file_name,
+48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
 480108,g_mounted_units,
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin

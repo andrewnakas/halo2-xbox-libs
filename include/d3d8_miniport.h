@@ -1,9 +1,219 @@
-// Direct3D: the functions of the display driver part.
+// The driver of the graphics chip, below Direct3D: the chip's registers and objects, and the inline functions that several files of the driver use.
+// The driver's own data is s_miniport in d3d8_lib.h.
+//
+// The chip's units, whose names begin the names of their registers:
+//   PMC      the whole chip: which units are on, which of them interrupts       PGRAPH   the graphics engine, which draws
+//   PBUS     the bus                                                             PCRTC    the display: address of the picture, retrace
+//   PFIFO    the queue: it fetches commands from the push buffer                 PRMCIO   the display's old VGA registers, through an index
+//   PVIDEO   the video overlay, which the library does not use                   PRAMDAC  clocks and output
+//   PTIMER   the clock, in nanoseconds, with an alarm                            PRMDIO   the gamma table
+//   PFB      the memory controller, with the tiles                               PRAMIN   the instance memory: objects and states of channels
+//
+// Names and numbers of the registers are those of public documents (nouveau, envytools, xemu, nxdk). A register that has none there stays a number.
 #pragma once
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
 #undef min
 #undef max
+
+#define NV_PMC_INTR_0 0x100
+#define NV_PMC_INTR_EN_0 0x140
+#define NV_PMC_ENABLE 0x200
+#define NV_PBUS_PCI_NV_0 0x1800
+#define NV_PBUS_PCI_NV_1 0x1804
+#define NV_PBUS_PCI_NV_2 0x1808
+#define NV_PFIFO_DELAY_0 0x2040
+#define NV_PFIFO_DMA_TIMESLICE 0x2044
+#define NV_PFIFO_TIMESLICE 0x204c
+#define NV_PFIFO_CACHE_ERROR 0x2080
+#define NV_PFIFO_INTR_0 0x2100
+#define NV_PFIFO_INTR_EN_0 0x2140
+#define NV_PFIFO_RAMHT 0x2210
+#define NV_PFIFO_RAMFC 0x2214
+#define NV_PFIFO_RUNOUT_STATUS 0x2400
+#define NV_PFIFO_RUNOUT_PUT 0x2410
+#define NV_PFIFO_RUNOUT_GET 0x2420
+#define NV_PFIFO_CACHES 0x2500
+#define NV_PFIFO_MODE 0x2504
+#define NV_PFIFO_DMA 0x2508
+#define NV_PFIFO_CACHE0_PUSH0 0x3000
+#define NV_PFIFO_CACHE0_PULL0 0x3050
+#define NV_PFIFO_CACHE0_HASH 0x3058
+#define NV_PFIFO_CACHE1_PUSH0 0x3200
+#define NV_PFIFO_CACHE1_PUSH1 0x3204
+#define NV_PFIFO_CACHE1_PUT 0x3210
+#define NV_PFIFO_CACHE1_STATUS 0x3214
+#define NV_PFIFO_CACHE1_DMA_PUSH 0x3220
+#define NV_PFIFO_CACHE1_DMA_FETCH 0x3224
+#define NV_PFIFO_CACHE1_DMA_STATE 0x3228
+#define NV_PFIFO_CACHE1_DMA_INSTANCE 0x322c
+#define NV_PFIFO_CACHE1_DMA_CTL 0x3230
+#define NV_PFIFO_CACHE1_DMA_PUT 0x3240
+#define NV_PFIFO_CACHE1_DMA_GET 0x3244
+#define NV_PFIFO_CACHE1_REF 0x3248
+#define NV_PFIFO_CACHE1_DMA_SUBROUTINE 0x324c
+#define NV_PFIFO_CACHE1_PULL0 0x3250
+#define NV_PFIFO_CACHE1_PULL1 0x3254
+#define NV_PFIFO_CACHE1_HASH 0x3258
+#define NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT 0x3260
+#define NV_PFIFO_CACHE1_ACQUIRE_TIMESTAMP 0x3264
+#define NV_PFIFO_CACHE1_ACQUIRE_VALUE 0x3268
+#define NV_PFIFO_CACHE1_SEMAPHORE 0x326c
+#define NV_PFIFO_CACHE1_GET 0x3270
+#define NV_PFIFO_CACHE1_ENGINE 0x3280
+#define NV_PVIDEO_INTR 0x8100
+#define NV_PVIDEO_LUMINANCE 0x8910
+#define NV_PVIDEO_CHROMINANCE 0x8918
+#define NV_PVIDEO_SIZE_IN 0x8928
+#define NV_PVIDEO_POINT_IN 0x8930
+#define NV_PVIDEO_DS_DX 0x8938
+#define NV_PVIDEO_DT_DY 0x8940
+#define NV_PTIMER_INTR_0 0x9100
+#define NV_PTIMER_INTR_EN_0 0x9140
+#define NV_PTIMER_NUMERATOR 0x9200
+#define NV_PTIMER_DENOMINATOR 0x9210
+#define NV_PTIMER_TIME_0 0x9400
+#define NV_PTIMER_TIME_1 0x9410
+#define NV_PTIMER_ALARM_0 0x9420
+#define NV_PFB_CFG0 0x100200
+#define NV_PFB_CFG1 0x100204
+#define NV_PFB_CSTATUS 0x10020c
+#define NV_PFB_TILE 0x100240
+#define NV_PFB_TILE_LIMIT 0x100244
+#define NV_PFB_TILE_PITCH 0x100248
+#define NV_PFB_ZCOMP 0x100300
+#define NV_PGRAPH_DEBUG_0 0x400080
+#define NV_PGRAPH_DEBUG_1 0x400084
+#define NV_PGRAPH_DEBUG_3 0x40008c
+#define NV_PGRAPH_DEBUG_4 0x400090
+#define NV_PGRAPH_INTR 0x400100
+#define NV_PGRAPH_NSOURCE 0x400108
+#define NV_PGRAPH_INTR_EN 0x400140
+#define NV_PGRAPH_CTX_CONTROL 0x400144
+#define NV_PGRAPH_CTX_USER 0x400148
+#define NV_PGRAPH_CTX_SWITCH1 0x40014c
+#define NV_PGRAPH_CTX_SWITCH2 0x400150
+#define NV_PGRAPH_CTX_SWITCH3 0x400154
+#define NV_PGRAPH_CTX_SWITCH4 0x400158
+#define NV_PGRAPH_STATUS 0x400700
+#define NV_PGRAPH_TRAPPED_ADDR 0x400704
+#define NV_PGRAPH_TRAPPED_DATA_LOW 0x400708
+#define NV_PGRAPH_INCREMENT 0x40071c
+#define NV_PGRAPH_FIFO 0x400720
+#define NV_PGRAPH_RDI_INDEX 0x400750
+#define NV_PGRAPH_RDI_DATA 0x400754
+#define NV_PGRAPH_CHANNEL_CTX_TABLE 0x400780
+#define NV_PGRAPH_CHANNEL_CTX_POINTER 0x400784
+#define NV_PGRAPH_CHANNEL_CTX_TRIGGER 0x400788
+#define NV_PGRAPH_TILE 0x400900
+#define NV_PGRAPH_TILE_LIMIT 0x400904
+#define NV_PGRAPH_TILE_PITCH 0x400908
+#define NV_PGRAPH_ZCOMP 0x400980
+#define NV_PGRAPH_CFG0 0x4009a4
+#define NV_PGRAPH_CFG1 0x4009a8
+#define NV_PGRAPH_COLORCLEARVALUE 0x40186c
+#define NV_PGRAPH_ZSTENCILCLEARVALUE 0x401a88
+#define NV_PCRTC_INTR_0 0x600100
+#define NV_PCRTC_INTR_EN_0 0x600140
+#define NV_PCRTC_START 0x600800
+#define NV_PCRTC_CONFIG 0x600804
+#define NV_PRMCIO_CRX 0x6013d4
+#define NV_PRMCIO_CR 0x6013d5
+#define NV_PRAMDAC_NVPLL_COEFF 0x680500
+#define NV_PRAMDAC_MPLL_COEFF 0x680504
+#define NV_PRAMDAC_VPLL_COEFF 0x680508
+#define NV_PRMDIO_WRITE_MODE_ADDRESS 0x6813c8
+#define NV_PRMDIO_PALETTE_DATA 0x6813c9
+#define NV_PRAMIN 0x700000
+
+// bits of the registers
+#define NV_PMC_INTR_0_PFIFO 0x100
+#define NV_PMC_INTR_0_PGRAPH 0x1000
+#define NV_PMC_INTR_0_PVIDEO 0x10000
+#define NV_PMC_INTR_0_PTIMER 0x100000
+#define NV_PMC_INTR_0_PCRTC 0x1000000         // the retrace
+#define NV_PMC_ENABLE_PGRAPH 0x1000
+#define NV_PFIFO_RAMHT_SEARCH_128 0x3000000
+#define NV_PFIFO_INTR_0_CACHE_ERROR 1
+#define NV_PFIFO_INTR_0_DMA_PUSHER 0x1000
+#define NV_PFIFO_INTR_0_SEMAPHORE 0x100000
+#define NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT 0x1000000
+#define NV_PFIFO_CACHE1_PUSH1_CHID 0x1f
+#define NV_PFIFO_CACHE1_PUSH1_MODE_DMA 0x100
+#define NV_PFIFO_CACHE1_DMA_PUSH_STATE 0x10   // it is reading just now
+#define NV_PFIFO_CACHE1_DMA_PUSH_STATUS 0x1000    // it was stopped by an error
+#define LOW_MARK 0x10                         // of NV_PFIFO_CACHE1_STATUS and NV_PFIFO_RUNOUT_STATUS: empty
+#define NV_PGRAPH_INTR_NOTIFY 1
+#define NV_PGRAPH_INTR_CONTEXT_SWITCH 0x1000
+#define NV_PGRAPH_INTR_ERROR 0x100000
+#define NV_PGRAPH_NSOURCE_ILLEGAL_MTHD 0x40
+#define NV_PGRAPH_TRAPPED_ADDR_MTHD 0x1ffc
+#define NV_PGRAPH_INCREMENT_READ_3D 2         // one more picture has left the display: it ends NV097_FLIP_STALL
+#define NV_PGRAPH_CHANNEL_CTX_TRIGGER_READ_IN 1
+#define NV_PGRAPH_CHANNEL_CTX_TRIGGER_WRITE_OUT 2
+#define NV_PGRAPH_CTX_CONTROL_DEVICE 0x10000000
+#define NV_PGRAPH_CTX_CONTROL_CHID 0x10000    // it has a channel
+#define NV_PGRAPH_CTX_CONTROL_TIME 0x100
+
+// NV_PGRAPH_RDI_INDEX and .._DATA reach memory inside the graphics engine: part in the high half, place in the low one. The engine has copies of the
+// memory controller's settings there
+#define RDI_CFG0 0xea0000
+#define RDI_CFG1 0xea0004
+#define RDI_ZCOMP_OFFSET 0xea000c
+#define RDI_TILE(index) ((index) * 4 + 0x10 & 0x1ffc | 0xea0000)
+#define RDI_TILE_LIMIT(index) ((index) * 4 + 0x30 & 0x1ffc | 0xea0000)
+#define RDI_TILE_PITCH(index) ((index) * 4 + 0x50 & 0x1ffc | 0xea0000)
+#define RDI_ZCOMP(index) ((index) * 4 + 0x90 & 0x1ffc | 0xea0000)
+
+// tiles: one more setting for compressed depth, in the memory controller and in the engine. The names are ours
+#define PFB_ZCOMP_OFFSET 0x100324
+#define PGRAPH_ZCOMP_OFFSET 0x4009a0
+#define TILE_VALID 1
+#define TILE_BANK 2
+#define ZCOMP_VALID 0x80000000
+
+// `display_mode`: which kind of mode it is, as the list of modes shows
+#define DISPLAY_KIND 0xc0000000
+#define DISPLAY_60_HERTZ 0
+#define DISPLAY_50_HERTZ 0x40000000
+#define DISPLAY_HIGH_DEFINITION 0x80000000    // the fourth kind is VGA
+
+#define QUEUE_NO_CHANNEL 1                    // the queue is switched to this channel, which nobody uses, when it has none
+
+#define FIELD_PORT 0x80c0                     // a port of the console: bit 5 tells which half picture is shown
+
+// the kinds of objects in the chip (classes), by their public names
+#define NV_DMA_FROM_MEMORY 2                  // memory objects: the chip reads there ..
+#define NV_DMA_TO_MEMORY 3                    // .. or writes ..
+#define NV_DMA_IN_MEMORY 0x3d                 // .. or both
+#define NV_DMA_PAGE_TABLE 0x1000              // their first dword: kind, these bits, the lowest 12 bits of the address in the highest ones
+#define NV_DMA_PAGE_ENTRY 0x2000
+#define NV_DMA_FLAGS_MAPPING_COHERENCY 0x8000
+#define NV_DMA_TARGET_PCI 0x20000
+#define NV_DMA_TARGET_AGP 0x30000
+#define NV012_CONTEXT_BETA 0x12
+#define NV019_CONTEXT_CLIP_RECTANGLE 0x19
+#define NV01_NULL 0x30
+#define NV039_MEMORY_TO_MEMORY_FORMAT 0x39
+#define NV043_CONTEXT_ROP 0x43
+#define NV044_CONTEXT_PATTERN 0x44
+#define NV057_CONTEXT_COLOR_KEY 0x57
+#define NV062_CONTEXT_SURFACES_2D 0x62
+#define NV072_CONTEXT_BETA4 0x72
+#define NV097_KELVIN_PRIMITIVE 0x97
+#define NV09F_IMAGE_BLIT 0x9f
+
+#define LAST_OF_MEMORY 0x7ffafff              // 128 MB without the last 20 KB, which are the chip's instance memory
+#define INSTANCE_MEMORY_SIZE 0x5000
+#define CHANNEL_STATE_SIZE 0x37f0             // the state of a channel in the graphics engine
+#define KELVIN_OBJECT_SIZE 0x330              // the 3-D object, all others have 16 bytes
+#define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
+#define ENGINE_GRAPHICS 1                     // `engine` of an object: the graphics engine, or none for memory objects
+
+// the second dword of an entry in the table of handles: channel in the bits from 24 on, engine from 16 on, then the address of the object / 16
+#define HANDLE_VALID 0x80000000
+
+#define CHIP_ADDRESS 0xfd000000               // where the console has the chip's registers
 
 // a register of the graphics chip by its byte offset
 #define REGISTER(base, offset) (*(volatile dword *)((byte *)(base) + (offset)))
@@ -26,36 +236,37 @@ __forceinline byte read_register8(const void *base, dword offset)
 
 __forceinline void set_register(volatile dword *place, dword value) { *place = value; }
 
-void __stdcall function_3fe32d(dword address, dword *base, dword *kind, dword flag);
-byte __stdcall function_3feac0(void *interrupt, s_miniport *miniport);
-void __stdcall function_3febe0(void *call, s_miniport *miniport, void *a, void *b);
-dword __stdcall function_3ff0b0(s_miniport *miniport);
-void __stdcall function_3ff490(void **routine);
-void __stdcall function_3ff500(dword channel, dword source, dword method, dword data);
+void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword agp);
+byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport);
+void __stdcall d3d_handle_deferred(void *call, s_miniport *miniport, void *argument_1, void *argument_2);
+dword __stdcall d3d_handle_fifo(s_miniport *miniport);
+void __stdcall d3d_shut_down(void **routine);
+void __stdcall d3d_stop_on_error(dword type, dword source, dword method, dword data);
 
 
 // the chip's clock: the high half is read twice, because it may change in between
 __forceinline qword chip_time(s_registers *registers)
 {
 	LARGE_INTEGER time;
-	time.HighPart = REGISTER(registers, 0x9410);
-	time.LowPart = REGISTER(registers, 0x9400);
-	time.HighPart = REGISTER(registers, 0x9410);
+	time.HighPart = REGISTER(registers, NV_PTIMER_TIME_1);
+	time.LowPart = REGISTER(registers, NV_PTIMER_TIME_0);
+	time.HighPart = REGISTER(registers, NV_PTIMER_TIME_1);
 	return time.QuadPart;
 }
 
-extern dword data_40748c;     // what the video encoder says about the cable and the console's region
-extern dword data_408650;     // the picture being shown
+extern dword g_video_settings;     // what the kernel says about cable, region and allowed modes (MODE_ bits), 0 = not asked yet
+extern dword g_shown_picture;      // the address of the picture that the display shows
 
 // lets the interrupt functions run by hand until the chip has emptied its queue
 __forceinline void drain(s_miniport *miniport, s_registers *registers)
 {
-	while (!(REGISTER8(registers, 0x3214) & 0x10) || !(REGISTER8(registers, 0x2400) & 0x10) || (REGISTER8(registers, 0x3220) & 0x10))
+	while (!(REGISTER8(registers, NV_PFIFO_CACHE1_STATUS) & LOW_MARK) || !(REGISTER8(registers, NV_PFIFO_RUNOUT_STATUS) & LOW_MARK)
+		|| (REGISTER8(registers, NV_PFIFO_CACHE1_DMA_PUSH) & NV_PFIFO_CACHE1_DMA_PUSH_STATE))
 	{
-		function_3ff0b0(miniport);
-		if (REGISTER(registers, 0x400100) != 0)
-			miniport->function_3feff0();
-		if (REGISTER(registers, 0x100) & 0x1000000)
-			miniport->function_3fed90();
+		d3d_handle_fifo(miniport);
+		if (REGISTER(registers, NV_PGRAPH_INTR) != 0)
+			miniport->handle_graphics();
+		if (REGISTER(registers, NV_PMC_INTR_0) & NV_PMC_INTR_0_PCRTC)
+			miniport->handle_retrace();
 	}
 }

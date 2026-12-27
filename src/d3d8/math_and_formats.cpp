@@ -1,22 +1,28 @@
-// Direct3D: vectors and matrices, specular power, facts about surface formats.
+// Calculations: vectors and matrices, the specular power, and the sizes and formats of surfaces and textures. Begin with d3d_level_size, and
+// for how a texture lies in memory with d3d_find_level: all levels of a face one behind the other, then the next face at a multiple of 128 bytes.
+//
+// Sizes of swizzled and compressed textures are logarithms. Compressed ones are stored in blocks of 4 x 4 pixels, so no size counts as less than 2.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-float __stdcall function_3fcf10(float value);
-float __stdcall function_3fcf70(float value);
-float __stdcall function_3fcf80(float value);
+float __stdcall d3d_exponential(float value);
+float __stdcall d3d_logarithm(float value);
+float __stdcall d3d_inverse_square_root(float value);
 
-void __stdcall function_3fcfe0(float *vector)
+// Gives a vector the length 1.
+// @retail 0x3fcfe0
+void __stdcall d3d_normalize(float *vector)
 {
-	float scale = function_3fcf80(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
+	float scale = d3d_inverse_square_root(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
 	vector[0] = scale * vector[0];
 	vector[1] = scale * vector[1];
 	vector[2] = scale * vector[2];
 }
 
-// a vector with a given fourth component times a matrix
+// Multiplies a vector, with `w` as its fourth component, with a matrix. The result has three components.
 // @asm 0x3fd020
-__declspec(naked) void __stdcall function_3fd020(float *result, const float *vector, float w, const float *matrix)
+// @retail 0x3fd020
+ASSEMBLY void __stdcall d3d_transform_vector(float *result, const float *vector, float w, const float *matrix)
 {
 	__asm
 	{
@@ -45,8 +51,10 @@ __declspec(naked) void __stdcall function_3fd020(float *result, const float *vec
 	}
 }
 
+// Multiplies two matrices, which must be aligned to 16 bytes.
 // @asm 0x3fd080
-__declspec(naked) void __stdcall function_3fd080(float *result, const float *a, const float *b)
+// @retail 0x3fd080
+ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, const float *b)
 {
 	__asm
 	{
@@ -121,9 +129,14 @@ __declspec(naked) void __stdcall function_3fd080(float *result, const float *a, 
 	}
 }
 
-// the inverse of a matrix; without `normalize` only the direction of the result is right
-dword __stdcall function_3fd180(float *result, const float *matrix, dword normalize)
+// Inverts a matrix. Without `normalize` the result is only right up to a positive factor, which is enough for normals that the
+// chip normalizes. Returns 0, or -1 if there is no inverse.
+// @retail 0x3fd180
+dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword normalize)
 {
+	// Each element of the inverse is a determinant of 3 x 3 elements, put together from those of 2 x 2 (d01 .. d23), first of the columns x and y,
+	// then of z and w. The variables are used again for other things on the way: y0 to y3 hold the column w too, and at the end z0 to z3 and
+	// y0 to y3 are results like a20 to a33. Which are shared decides the registers.
 	float x0 = matrix[0], y0 = matrix[1];
 	float x1 = matrix[4], y1 = matrix[5];
 	float x2 = matrix[8], y2 = matrix[9];
@@ -177,7 +190,7 @@ dword __stdcall function_3fd180(float *result, const float *matrix, dword normal
 		return 0xffffffff;
 	if (normalize != 0)
 	{
-		float scale = function_3fcf80(determinant * determinant);
+		float scale = d3d_inverse_square_root(determinant * determinant);      // one through its absolute value; the sign comes back below
 		determinant = as_float(as_dword(determinant) & 0x80000000 | as_dword(scale));
 		result[0] = determinant * z0;
 		result[4] = determinant * y0;
@@ -235,30 +248,36 @@ dword __stdcall function_3fd180(float *result, const float *matrix, dword normal
 	return 0;
 }
 
-extern const float data_4042b8[], data_404238[];
+// by the logarithm of the power, three entries for each factor of 2
+extern const float g_specular_offsets[], g_specular_slopes[];
+#define ENTRIES_PER_E 4.328084946f            // 3 / ln 2
+#define LOGARITHM_OF_64 4.158883095f
 
-// the two factors that stand for a specular power
-void __stdcall function_3fd6b0(float power, float *a, float *b)
+// Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
+// below 1 by a formula.
+// @retail 0x3fd6b0
+void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {
 	if (power < 1.0f)
 	{
-		float value = power == 0.0f ? 0.0f : function_3fcf10(-4.158883095f / power);
-		*a = -value;
-		*b = 1.0f - (1.0f - value) * power;
+		float value = power == 0.0f ? 0.0f : d3d_exponential(-LOGARITHM_OF_64 / power);
+		*offset = -value;
+		*slope = 1.0f - (1.0f - value) * power;
 	}
 	else
 	{
-		power = function_3fcf70(power) * 4.328084946f;
-		int index = function_3fcf00(power);
+		power = d3d_logarithm(power) * ENTRIES_PER_E;
+		int index = d3d_float_to_int(power);
 		float part = power - (float)index;
 		float rest = 1.0f - part;
-		*a = rest * data_4042b8[index] + part * data_4042b8[index + 1];
-		*b = rest * data_404238[index] + part * data_404238[index + 1];
+		*offset = rest * g_specular_offsets[index] + part * g_specular_offsets[index + 1];
+		*slope = rest * g_specular_slopes[index] + part * g_specular_slopes[index + 1];
 	}
 }
 
-// number of the lowest bit
-dword __fastcall function_3fd770(dword value)
+// Returns the number of the lowest bit that is set, which is the logarithm of a power of 2.
+// @retail 0x3fd770
+dword __fastcall d3d_lowest_bit(dword value)
 {
 	__asm
 	{
@@ -267,104 +286,110 @@ dword __fastcall function_3fd770(dword value)
 	}
 }
 
-// the format with lines in place of twiddled order
-dword __stdcall function_3fd780(dword format)
+// Returns the format with the same pixels that is stored line by line; others come back as they are.
+// @retail 0x3fd780
+dword __stdcall d3d_linear_format(dword format)
 {
 	switch (format)
 	{
-	case 6:
-		format = 0x12;
+	case FORMAT_A8R8G8B8:
+		format = FORMAT_LINEAR_A8R8G8B8;
 		break;
-	case 7:
-		format = 0x1e;
+	case FORMAT_X8R8G8B8:
+		format = FORMAT_LINEAR_X8R8G8B8;
 		break;
-	case 5:
-		format = 0x11;
+	case FORMAT_R5G6B5:
+		format = FORMAT_LINEAR_R5G6B5;
 		break;
-	case 3:
-		format = 0x1c;
+	case FORMAT_X1R5G5B5:
+		format = FORMAT_LINEAR_X1R5G5B5;
 		break;
-	case 2:
-		format = 0x10;
+	case FORMAT_A1R5G5B5:
+		format = FORMAT_LINEAR_A1R5G5B5;
 		break;
-	case 0x2c:
-		format = 0x30;
+	case FORMAT_D16:
+		format = FORMAT_LINEAR_D16;
 		break;
-	case 0x2a:
-		format = 0x2e;
+	case FORMAT_D24S8:
+		format = FORMAT_LINEAR_D24S8;
 		break;
-	case 0x2d:
-		format = 0x31;
+	case FORMAT_F16:
+		format = FORMAT_LINEAR_F16;
 		break;
-	case 0x2b:
-		format = 0x2f;
+	case FORMAT_F24S8:
+		format = FORMAT_LINEAR_F24S8;
 		break;
 	}
 	return format;
 }
 
-extern const dword data_4039e8[26];    // the pitches a tile can have
+extern const dword g_tile_pitches[26];    // the pitches a tile can have
 
-dword __stdcall function_3fd820(dword format, dword width)
+// Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain
+// pitch, rounded up to 64.
+// @retail 0x3fd820
+dword __stdcall d3d_tile_pitch(dword format, dword width)
 {
-	dword pitch = ((data_403a50[format] & 0x3c) * width >> 3) + 0x3f & ~0x3f;
+	dword pitch = ((g_format_properties[format] & PROPERTY_BITS) * width >> 3) + 63 & ~63;
 	for (dword i = 0; i < 26; i++)
 	{
-		if (pitch <= data_4039e8[i])
-			return data_4039e8[i];
+		if (pitch <= g_tile_pitches[i])
+			return g_tile_pitches[i];
 	}
 	return pitch;
 }
 
-// the size bits of a format without lines
+// the sizes of a swizzled surface: its logarithms at the places that NV097_SET_SURFACE_FORMAT wants, and NV097_SET_SURFACE_FORMAT_SWIZZLE
 #define SWIZZLED_SIZE(surface) (((surface)->format & 0xf00000 | 0x2000) >> 4 | (surface)->format & 0xf000000)
 
-// the format of the picture and of the depth buffer, as the graphics chip wants it
-dword __stdcall function_3fd860(s_surface *target, s_surface *depth)
+// Returns formats and arrangement of render target and depth buffer in the chip's form. Without a depth buffer it takes one
+// that fits the target's pixel size.
+// @retail 0x3fd860
+dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 {
 	dword mode;
 	bool swizzled;
 	int code = target->format_code();
 	switch (code)
 	{
-	case 6:
-		mode = 8;
+	case FORMAT_A8R8G8B8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8;
 		swizzled = true;
 		break;
-	case 0x12:
-		mode = 8;
+	case FORMAT_LINEAR_A8R8G8B8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_A8R8G8B8;
 		swizzled = false;
 		break;
-	case 7:
-		mode = 4;
+	case FORMAT_X8R8G8B8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X8R8G8B8_Z8R8G8B8;
 		swizzled = true;
 		break;
-	case 0x1e:
-		mode = 4;
+	case FORMAT_LINEAR_X8R8G8B8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X8R8G8B8_Z8R8G8B8;
 		swizzled = false;
 		break;
-	case 5:
-		mode = 3;
+	case FORMAT_R5G6B5:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5;
 		swizzled = true;
 		break;
-	case 0x11:
-		mode = 3;
+	case FORMAT_LINEAR_R5G6B5:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_R5G6B5;
 		swizzled = false;
 		break;
-	case 3:
-		mode = 1;
+	case FORMAT_X1R5G5B5:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X1R5G5B5_Z1R5G5B5;
 		swizzled = true;
 		break;
-	case 0x1c:
-		mode = 1;
+	case FORMAT_LINEAR_X1R5G5B5:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_X1R5G5B5_Z1R5G5B5;
 		swizzled = false;
 		break;
-	case 0x13:
-		mode = 9;
+	case FORMAT_LINEAR_L8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_B8;
 		swizzled = false;
 		break;
-	case 0x17:
-		mode = 10;
+	case FORMAT_LINEAR_G8B8:
+		mode = NV097_SET_SURFACE_FORMAT_COLOR_LE_G8B8;
 		swizzled = false;
 		break;
 	default:
@@ -373,52 +398,54 @@ dword __stdcall function_3fd860(s_surface *target, s_surface *depth)
 	if (swizzled)
 		mode |= SWIZZLED_SIZE(target);
 	else
-		mode |= 0x100;
+		mode |= NV097_SET_SURFACE_FORMAT_PITCH;
 	if (depth != 0)
 	{
 		switch (depth->format_code())
 		{
-		case 0x2a:
-		case 0x2b:
-		case 0x2e:
-		case 0x2f:
-			mode |= 0x20;
+		case FORMAT_D24S8:
+		case FORMAT_F24S8:
+		case FORMAT_LINEAR_D24S8:
+		case FORMAT_LINEAR_F24S8:
+			mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 			return mode;
-		case 0x2c:
-		case 0x2d:
-		case 0x30:
-		case 0x31:
-			mode |= 0x10;
+		case FORMAT_D16:
+		case FORMAT_F16:
+		case FORMAT_LINEAR_D16:
+		case FORMAT_LINEAR_F16:
+			mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z16;
 			return mode;
 		}
 		return mode;
 	}
-	if ((data_403a50[code] & 0x3c) == 0x20)
-		mode |= 0x20;
+	if ((g_format_properties[code] & PROPERTY_BITS) == 32)
+		mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z24S8;
 	else
-		mode |= 0x10;
+		mode |= NV097_SET_SURFACE_FORMAT_ZETA_Z16;
 	return mode;
 }
 
-void __stdcall function_3fd970(float *scale, s_surface *depth)
+// Finds the largest value that a depth buffer of this format can hold.
+// @retail 0x3fd970
+void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 {
 	switch (depth->format_code())
 	{
-	case 0x2c:
-	case 0x30:
-		*scale = 65535.0f;
+	case FORMAT_D16:
+	case FORMAT_LINEAR_D16:
+		*scale = HIGHEST_D16;
 		break;
-	case 0x2a:
-	case 0x2e:
-		*scale = 16777215.0f;
+	case FORMAT_D24S8:
+	case FORMAT_LINEAR_D24S8:
+		*scale = HIGHEST_D24;
 		break;
-	case 0x2d:
-	case 0x31:
-		*scale = 511.9375f;
+	case FORMAT_F16:
+	case FORMAT_LINEAR_F16:
+		*scale = HIGHEST_F16;
 		break;
-	case 0x2b:
-	case 0x2f:
-		*scale = 1e30f;
+	case FORMAT_F24S8:
+	case FORMAT_LINEAR_F24S8:
+		*scale = HIGHEST_F24;
 		break;
 	default:
 		__assume(0);
@@ -430,9 +457,9 @@ __forceinline bool is_compressed(int format)
 	bool compressed = false;
 	switch (format)
 	{
-	case 0xc:
-	case 0xe:
-	case 0xf:
+	case FORMAT_DXT1:
+	case FORMAT_DXT3:
+	case FORMAT_DXT5:
 		compressed = true;
 	}
 	return compressed;
@@ -441,8 +468,10 @@ __forceinline bool is_compressed(int format)
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 __forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
 
-// size and pitch of one level of a texture
-void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_width, dword *out_height, dword *out_depth, dword *out_pitch, dword *out_bytes)
+// Calculates size, pitch and bytes of one level of a surface.
+// @retail 0x3fd9c0
+void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_width, dword *out_height, dword *out_depth, dword *out_pitch,
+	dword *out_bytes)
 {
 	dword size = surface->size;
 	if (size == 0)
@@ -451,7 +480,7 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 		int width = (int)(format >> 20 & 0xf) - level;
 		int height = (int)(format >> 24 & 0xf) - level;
 		int depth = (int)(format >> 28) - level;
-		dword bits = data_403a50[surface->format_code()] & 0x3c;
+		dword bits = g_format_properties[surface->format_code()] & PROPERTY_BITS;
 		*out_height = 1 << (height <= 0 ? 0 : height);
 		*out_depth = 1 << (depth <= 0 ? 0 : depth);
 		*out_width = 1 << (width <= 0 ? 0 : width);
@@ -461,11 +490,11 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 		dword rows = 1 << maximum(least, height);
 		switch (code)
 		{
-		case 0xc:
+		case FORMAT_DXT1:
 			*out_pitch = columns * 2;
 			break;
-		case 0xe:
-		case 0xf:
+		case FORMAT_DXT3:
+		case FORMAT_DXT5:
 			*out_pitch = columns * 4;
 			break;
 		default:
@@ -483,28 +512,34 @@ void __stdcall function_3fd9c0(const s_surface *surface, int level, dword *out_w
 	}
 }
 
+// the public D3DUSAGE_ numbers
+#define USAGE_RENDER_TARGET 1
+#define USAGE_DEPTH_BUFFER 2
+
 struct s_description { dword format, type, usage, bytes, multisample, width, height; };
 
-void __stdcall function_3fdb20(const s_surface *surface, dword level, s_description *description)
+// Fills in the title's description of one level of a surface.
+// @retail 0x3fdb20
+void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_description *description)
 {
 	description->format = surface->format_code();
-	description->type = function_3fb690(surface);
+	description->type = d3d_resource_type(surface);
 	description->usage = 0;
 	if (level == 0)
 	{
-		byte properties = data_403a50[surface->format_code()];
-		if (properties & 0x80)
-			description->usage = 1;
-		else if (properties & 0x40)
-			description->usage = 2;
+		byte properties = g_format_properties[surface->format_code()];
+		if (properties & PROPERTY_TARGET)
+			description->usage = USAGE_RENDER_TARGET;
+		else if (properties & PROPERTY_DEPTH)
+			description->usage = USAGE_DEPTH_BUFFER;
 	}
-	s_device *device = data_407488;
+	s_device *device = g_current_device;
 	if (surface->data == device->back_buffer->data)
-		description->multisample = device->field_196c;
+		description->multisample = device->multisample;
 	else
-		description->multisample = 0x11;
+		description->multisample = MULTISAMPLE_NONE;
 	dword width, height, bytes, depth, pitch;
-	function_3fd9c0(surface, level, &width, &height, &depth, &pitch, &bytes);
+	d3d_level_size(surface, level, &width, &height, &depth, &pitch, &bytes);
 	description->width = width;
 	description->height = height;
 	description->bytes = bytes;
@@ -514,22 +549,24 @@ __forceinline dword level_bytes(int format, dword width, dword bits)
 {
 	switch (format)
 	{
-	case 0xc:
+	case FORMAT_DXT1:
 		return (1 << width) * 2;
-	case 0xe:
-	case 0xf:
+	case FORMAT_DXT3:
+	case FORMAT_DXT5:
 		return (1 << width) * 4;
 	default:
 		return (1 << width) * bits >> 3;
 	}
 }
 
-// where one level of one face of a texture is
-void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes, dword *out_format,
+// Finds one level of one face of a texture: its address, pitch and bytes, and the header words of a surface for it.
+// @retail 0x3fdbc0
+void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes,
+	dword *out_format,
 	dword *out_size)
 {
-	dword data = surface->data | 0x80000000;
-	dword bits = data_403a50[surface->format_code()] & 0x3c;
+	dword data = surface->data | CACHED_ADDRESS;
+	dword bits = g_format_properties[surface->format_code()] & PROPERTY_BITS;
 	dword size = surface->size;
 	dword pitch, bytes;
 	if (size == 0)
@@ -544,7 +581,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 			dword w = width;
 			dword h = height;
 			dword d = depth;
-			dword i = (surface->format & 0xf0000) >> 16;
+			dword i = (surface->format & HEADER_LEVELS) >> 16;
 			dword total = 0;
 			for (; i != 0; i--)
 			{
@@ -556,7 +593,7 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 				if (d > 0)
 					d--;
 			}
-			data += (total + 0x7f & ~0x7f) * face;
+			data += (total + 127 & ~127) * face;
 		}
 		for (dword i = level; i != 0; i--)
 		{
@@ -588,19 +625,22 @@ void __stdcall function_3fdbc0(const s_surface *surface, dword face, dword level
 	*out_bytes = bytes;
 }
 
-// the header words of a new texture; returns its size in bytes
-dword __stdcall function_3fde00(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume, dword *out_format,
+// Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels, a linear one a single level.
+// `pitch` counts only for linear ones; 0 = the width, rounded up to 64 bytes.
+// @retail 0x3fde00
+dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume,
+	dword *out_format,
 	dword *out_size)
 {
-	byte properties = data_403a50[format];
-	dword bits = properties & 0x3c;
+	byte properties = g_format_properties[format];
+	dword bits = properties & PROPERTY_BITS;
 	dword bytes = 0;
 	dword log_width, log_height, log_depth, line_width, line_height;
-	if ((properties & 1) || (int)format == 0xc || (int)format > 0xd && (int)format <= 0xf)
+	if ((properties & PROPERTY_SWIZZLED) || (int)format == FORMAT_DXT1 || (int)format > 0xd && (int)format <= FORMAT_DXT5)
 	{
-		log_width = function_3fd770(width);
-		log_height = function_3fd770(height);
-		log_depth = function_3fd770(depth);
+		log_width = d3d_lowest_bit(width);
+		log_height = d3d_lowest_bit(height);
+		log_depth = d3d_lowest_bit(depth);
 		line_width = 0;
 		line_height = 0;
 		dword least = is_compressed(format) ? 2 : 0;
@@ -620,7 +660,7 @@ dword __stdcall function_3fde00(dword width, dword height, dword depth, dword le
 				d--;
 		}
 		if (cube != 0)
-			bytes = (bytes + 0x7f & ~0x7f) * 6;
+			bytes = (bytes + 127 & ~127) * 6;
 	}
 	else
 	{
@@ -628,12 +668,14 @@ dword __stdcall function_3fde00(dword width, dword height, dword depth, dword le
 		if (levels == 0)
 			levels = 1;
 		if (pitch == 0)
-			pitch = (bits * width >> 3) + 0x3f & ~0x3f;
+			pitch = (bits * width >> 3) + 63 & ~63;
 		line_width = width;
 		line_height = height;
 		bytes = height * pitch;
 	}
-	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0 ? 3 : 2)) << 4 | (cube != 0 ? 4 : 0) | 9;
+	// from the highest bits down: the logarithms, levels, format, dimensions, HEADER_ bits
+	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0
+		? 3 : 2)) << 4 | (cube != 0 ? HEADER_CUBE : 0) | HEADER_NO_BORDER | HEADER_OBJECT_A;
 	if (line_width != 0)
 		*out_size = (((pitch >> 6) - 1) << 12 | line_height - 1) << 12 | line_width - 1;
 	else

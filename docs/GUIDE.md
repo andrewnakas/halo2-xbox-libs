@@ -112,11 +112,14 @@ arguments in registers when all their callers are in the same source; therefore 
 `convert_all.c`), and `docs/files/bink.txt` says which functions must see each other. A function that stands in an included file is checked in
 both. The hand-written MMX code is in `.asm` files; `orig/` is a public FFT package and stays as it is.
 
-**d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the display driver part (3fe005..3fea5b,
-3ff548..3ff914, 401c33..403277) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. Its functions count when they match in the link
+**d3d8 and zlib** link-time code generation, see tools/ltcg.py. d3d8: `/O2 /Ob1 /Gz`, the driver of the graphics chip (`miniport.cpp`,
+`video_mode.cpp`, `chip_setup.cpp`; not `interrupts.cpp`) `/O1 /Oi /Ob1 /Gz`; one link, main file `src/d3d8/d3d8.cpp`. The head of `d3d8_lib.h`
+explains the library and its words, `d3d8_miniport.h` the chip, `docs/files/d3d8.txt` the files. Its functions count when they match in the link
 with the whole game: `tools/gamelink.py link` through memgate (3-8 minutes, list in `config/gamelink_matched.csv`); the small link gives the
 same code, so work there: `tools/ltvar.py` (variants), `tools/lttrace.py` (registers and frame slots of one function, with reasons),
-`tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp` is part of the result (`palette.cpp` last).
+`tools/ltsearch.py` (random rewrites). The files' order in `d3d8.cpp`, and the order of functions and declarations, are part of
+the result (`palette.cpp` last): do not move any. Functions and data that the game calls or uses keep their upstream names in the object files
+(`#define g_device data_404fe0` and the like), or `gamelink.py` does not find them.
 
 **libcmt** `/O1` without `/Oi` (`#pragma intrinsic(memcpy)` or `(strlen, strcpy)` in the few files that have them inline); files with C++
 classes also need `/GX`; qsort `/O2`; helpers that change frames `#pragma optimize("g", off)`. Shared: `crt_lib.h` (thread data, locks,

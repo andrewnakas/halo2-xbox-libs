@@ -1,48 +1,50 @@
-// Direct3D runtime: this file links the library's sources. Retail built the game and the library with link-time code generation in one link,
-// so the functions the game calls need callers here as well: the stand-ins below pass their arguments the way the game does.
+// Puts the library's sources together. The game and the library were built in one link with link-time code generation: the compiler saw all
+// functions at once, and chose registers and calling conventions by who calls whom and in which order it met them. So the order of the files
+// below, and that of the declarations and functions in them, must stay. Four functions that only the game calls need a caller here; these stand-ins
+// pass their arguments as the game does. Only docs/files/d3d8.txt says what is in which file.
 // @flags /O2 /Ob1 /Gz
 // @ltcg
 // @nopin
 // @with inlined.cpp
-// @with 3f5240.cpp
-// @with 3f6840.cpp
-// @with 3f7ca0.cpp
-// @with 3f90f0.cpp
-// @with 3fa5e0.cpp
-// @with 3fbc10.cpp
-// @with 3fcfe0.cpp
-// @with 3fe005.cpp
-// @with 3feab0.cpp
-// @with 3ff548.cpp
-// @with 3ff920.cpp
-// @with 4001f0.cpp
-// @with 401230.cpp
-// @with 401c33.cpp
-// @with 403280.cpp
-// @with 403400.cpp
+// @with render_states.cpp
+// @with shaders_and_targets.cpp
+// @with textures_and_viewport.cpp
+// @with swap_and_clear.cpp
+// @with push_buffer.cpp
+// @with device.cpp
+// @with math_and_formats.cpp
+// @with miniport.cpp
+// @with interrupts.cpp
+// @with video_mode.cpp
+// @with state_changes.cpp
+// @with texture_matrices.cpp
+// @with film.cpp
+// @with chip_setup.cpp
+// @with patches.cpp
+// @with combiners.cpp
 // @with palette.cpp
 #include "d3d8_lib.h"
 
 extern dword arguments[16];
 
-void caller_a()
+void call_set_render_target()
 {
-	function_3f7b30((s_surface *)arguments[0], (s_surface *)arguments[1], 0);
+	D3DDevice_SetRenderTargetFast((s_surface *)arguments[0], (s_surface *)arguments[1], 0);
 }
 
-void caller_b()
+void call_select_vertex_shader()
 {
-	function_3f6cf0((const s_shader::s_slot *)arguments[0], arguments[1]);
+	D3DDevice_SelectVertexShaderDirect((const s_shader::s_slot *)arguments[0], arguments[1]);
 }
 
-void caller_c()
+void call_reset()
 {
-	function_3f77c0((const s_parameters *)arguments[0]);
+	D3DDevice_Reset((const s_parameters *)arguments[0]);
 }
 
-void function_3f7410(dword index, const float *values, dword count);
+void d3d_set_vertex_constants(dword index, const float *values, dword count);
 
-void caller_d()
+void call_set_vertex_constants()
 {
-	function_3f7410(arguments[0], (const float *)arguments[1], arguments[2]);
+	d3d_set_vertex_constants(arguments[0], (const float *)arguments[1], arguments[2]);
 }
