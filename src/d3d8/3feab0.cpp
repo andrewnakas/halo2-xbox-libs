@@ -112,8 +112,9 @@ dword s_miniport::function_3fecc0()
 			gamma_pending[next] = 0;
 		}
 		set_register(&REGISTER(registers, 0x40071c), READ(registers, 0x40071c) | 2);
-		flip_count++;
-		index = flip_count & 1;
+		dword flip = flip_count + 1;
+		flip_count = flip;
+		index = flip & 1;
 		count++;
 	}
 	return count;

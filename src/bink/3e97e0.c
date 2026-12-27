@@ -276,7 +276,7 @@ static __inline u32 most(u32 a, u32 b)
 }
 
 // sets up the converters for rows of `width` pixels; *rest: what is left of the surface's row behind them
-static void prepare_3e97e0(u32 width, u32 height, s_converter *converter, s32 *pitch, u32 flags, s32 *rest)
+static void prepare_3e97e0(u32 width, u32 height, u32 flags, s_converter *converter, s32 *pitch, s32 *rest)
 {
 	u32 mode;
 	s32 again;
@@ -488,7 +488,7 @@ static void copy_picture_3e9c70(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32
 	TO = to + x * converter->pixel_size + row * y;
 	if (mode == 0x20000000 || mode == 0x50000000)
 		pitch *= 2;
-	prepare_3e97e0(width, height, converter, &pitch, flags, &rest);
+	prepare_3e97e0(width, height, flags, converter, &pitch, &rest);
 	TO_2 = TO + pitch;
 	FROM = planes + from_y * plane_width + from_x;
 	FROM_2 = FROM + plane_width;
@@ -657,8 +657,8 @@ void __cdecl function_3ea0f0(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);
 	pitch_16 = pitch;
-	prepare_3e97e0(16, height, converter, &pitch_16, flags, &rest_16);
-	prepare_3e97e0(32, height, converter, &pitch, flags, &rest_32);
+	prepare_3e97e0(16, height, flags, converter, &pitch_16, &rest_16);
+	prepare_3e97e0(32, height, flags, converter, &pitch, &rest_32);
 	if ((flags & 0x70000000) == 0x30000000 || (flags & 0x70000000) == 0x50000000 || (flags & 0x70000000) == 0x40000000)
 		times = 2;
 	else

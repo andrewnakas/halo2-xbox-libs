@@ -427,7 +427,7 @@ void s_miniport::function_4026ce(dword requests, dword trigger, dword size, s_gr
 }
 
 // enters an object in the table of handles
-void s_miniport::function_402868(dword instance, dword channel, dword hash, dword handle, dword type)
+void s_miniport::function_402868(dword channel, dword instance, dword hash, dword handle, dword type)
 {
 	s_registers *registers = this->registers;
 	dword offset = field_130 + hash * 8;

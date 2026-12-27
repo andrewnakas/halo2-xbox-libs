@@ -16,8 +16,8 @@ void __stdcall function_403280(s_patch *patch)
 		*patch->place = (target & 0xfffffff) + 1;
 		if (target & 0x20000000)
 		{
-			byte *base = patch->base;
 			dword *data = patch->data;
+			byte *base = patch->base;
 			dword bytes = *data;
 			while (bytes != 0xffffffff)
 			{

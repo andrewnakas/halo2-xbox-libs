@@ -199,7 +199,7 @@ struct s_miniport           // the display side of the driver
 	void function_4024d6(dword a);
 	void function_4026ce(dword requests, dword trigger, dword size, s_graphics_object *object);
 	void function_402898();
-	void function_402868(dword instance, dword channel, dword hash, dword handle, dword type);
+	void function_402868(dword channel, dword instance, dword hash, dword handle, dword type);
 	HRESULT function_3ff6b1(dword width, dword height, dword a, dword b, dword format, dword pitch);
 	int function_3fe67f(dword index, dword memory, dword size, dword pitch, dword flags, dword start, dword offset);
 	int function_3fe86a(dword index, dword offset);

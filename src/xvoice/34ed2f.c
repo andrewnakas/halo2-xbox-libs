@@ -100,13 +100,11 @@ void best_reset(const float *signal, short first, const word *pitches, short *po
 	sums = work - first;
 	for (i = first; i < count; i++)
 	{
-		int next = pitches[HALF_OF(i)] + i;
-		const float *from = &signal[i];
-
-		if (next < count + first)
-			sums[i] = (signal[next] + *from) * 0.5f;
+		period = pitches[HALF_OF(i)];
+		if (period + i < count + first)
+			sums[i] = (signal[period + i] + signal[i]) * 0.5f;
 		else
-			sums[i] = *from;
+			sums[i] = signal[i];
 	}
 	most = 0.0f;
 	best = 0;

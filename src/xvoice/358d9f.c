@@ -716,15 +716,15 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 	short best_codes[4];
 	short positions[24];
 	short signs[24];
-	float first, second, total, a, b, value, inverse;
+	float c, first, second, total, a, b, value, inverse, x;
 	short mask, shift, tracks, code_count, bits, at, i, k, difference, left;
 	const short *sign;
 	float *to, *pitch_to;
 	short code = 0;
 
 	copy(filter, response, count);
-	for (k = 1, at = pitch; k * pitch < count; k++, at += pitch)
-		accumulate(filter, &response[at], count - at);
+	for (k = 1; k * pitch < count; k++)
+		accumulate(filter, &response[(short)(k * pitch)], count - k * pitch);
 	for (i = 0; i < number; i++)
 	{
 		at = start + i;
@@ -783,8 +783,7 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 				const float *pitch_with = &pitch_code[at];
 				word n;
 
-				second = 0.0f;
-				first = 0.0f;
+				first = second = 0.0f;
 				for (n = count - at; n; n--)
 				{
 					first += *with++ * *from;
@@ -816,11 +815,12 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 		{
 			for (k = 0; k <= i; k++)
 			{
-				if (positions[i] >= 0 && positions[k] >= 0)
+				at = positions[i];
+				if (at >= 0 && positions[k] >= 0)
 				{
-					difference = positions[i] - positions[k];
+					difference = at - positions[k];
 					difference = difference < 0 ? -difference : difference;
-					left = count - positions[k] < count - positions[i] ? count - positions[k] : count - positions[i];
+					left = count - at < count - positions[k] ? count - at : count - positions[k];
 					products[k * number + i] = function_3425b3(response, &response[difference], left);
 					if (signs[i] != signs[k])
 						products[k * number + i] = -products[k * number + i];
@@ -849,12 +849,11 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			bits = code;
 			for (i = 0; i < tracks; i++)
 			{
-				at = (bits & mask) * tracks + i;
+				picks[i] = (bits & mask) * tracks + i;
+				first += with_target[picks[i]];
+				second += with_pitch[picks[i]];
+				total += products[picks[i] * (number + 1)];
 				bits >>= shift;
-				picks[i] = at;
-				first += with_target[at];
-				second += with_pitch[at];
-				total += products[at * (number + 1)];
 			}
 			for (i = 0; i < tracks; i++)
 			{
@@ -862,10 +861,10 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 					total += products[picks[i] * number + picks[k]];
 			}
 			total *= 2.0f;
-			a = energy * total - second * second;
+			x = energy * total - second * second;
 			b = cross * total - second * first;
-			if (fabs_SpType(a) > 1e-32f)
-				a = b / a;
+			if (fabs_SpType(x) > 1e-32f)
+				a = b / x;
 			else
 			{
 				a = 0.0f;
@@ -879,9 +878,9 @@ void fcbsrch_windowed(const float *target, const float *signal, const float *fil
 			}
 			else if (a > 1.36f)
 			{
-				b = first - second * 1.36f;
+				c = first - second * 1.36f;
 				inverse = 1.0f / total;
-				value = (b * b) * inverse;
+				value = (c * c) * inverse;
 				a = 1.36f;
 			}
 			else

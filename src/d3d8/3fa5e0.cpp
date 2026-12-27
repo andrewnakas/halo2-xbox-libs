@@ -469,9 +469,9 @@ void __stdcall function_3fafa0(dword type, dword count, const word *indices)
 	s_device *device = data_407488;
 	function_401030(device, device->field_1c);
 	device->flags |= 0x800;
-	push_dword *push = reserve_push(0x209);
-	push_1(push, 0x417fc, type);
-	push += 2;
+	push_dword *start = reserve_push(0x209);
+	push_1(start, 0x417fc, type);
+	push_dword *push = start + 2;
 	dword unaligned = (dword)-(int)push >> 2 & 7;
 	if (count >= unaligned * 2 + 0x3e)
 	{
@@ -487,8 +487,8 @@ void __stdcall function_3fafa0(dword type, dword count, const word *indices)
 				mov ecx, unaligned
 				rep movsd
 			}
-			indices += unaligned * 2;
 			push += unaligned + 1;
+			indices += unaligned * 2;
 			count -= unaligned * 2;
 		}
 		dword words;
@@ -556,10 +556,11 @@ again:
 				dec ecx
 				jne again
 			}
-			count -= words * 2;
 			indices += words * 2;
+			count -= words * 2;
 			device->put = push + words + 1;
-			push = reserve_push(0x204);
+			push_dword *next = reserve_push(0x204);
+			push = next;
 			words = 0x1ff;
 		}
 		while (count >= 0x3fe);

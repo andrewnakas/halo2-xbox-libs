@@ -206,7 +206,7 @@ int s_miniport::function_3fe49b(const s_graphics_object *object)
 {
 	dword handle = object->handle;
 	dword hash = ((handle >> 11 ^ handle) >> 11 ^ handle) & 0x7ff;
-	function_402868(object->instance, channel_number, hash, handle, object->field_6);
+	function_402868(channel_number, object->instance, hash, handle, object->field_6);
 	return 1;
 }
 

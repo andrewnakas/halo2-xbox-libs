@@ -68,7 +68,7 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 	float limits[4];
 	float pitch_gain = 0.0f, gain = 0.0f, noise = 0.0f, signal = 0.0f, energy = 0.0f, factor = 1.0f;
 	float lag, step, predicted, size, error, spare, cross;
-	float *excitation, *out;
+	float *excitation, *out, *scaled;
 	const float *weighted_target;
 	const float *filter, *formant;
 	short offset = 0, aw_mode = 0, last_code = 0;
@@ -237,18 +237,19 @@ HRESULT prvExEBlockHypProcess(s_wmav_search *search)
 			search->field_494[k] = search->field_494[k - per_part];
 		for (k = 0; k < per_part; k++)
 			search->field_494[k] = MIN(MAX(factor, 0.05f), 5.0f);
+		scaled = &search->field_2fe4[688 + offset];
 		switch (search->field_1458s[i])
 		{
 		case 0:
 		case 1:
-			float_mul(code, gain, &search->field_2fe4[688 + offset], count);
+			float_mul(code, gain, scaled, count);
 			float_copy_WMSP(&search->field_2fe4[688 + offset], out, count);
 			break;
 		case 2:
 		case 4:
 		case 5:
 		case 6:
-			SpType_mul(&search->field_2fe4[688 + offset], gain, &search->field_2fe4[688 + offset], count);
+			SpType_mul(&search->field_2fe4[688 + offset], gain, scaled, count);
 			float_copy_WMSP(&search->field_2fe4[688 + offset], out, count);
 			break;
 		default:

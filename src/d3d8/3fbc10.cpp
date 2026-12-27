@@ -14,8 +14,17 @@ __forceinline void pause()
 #define WAIT_UNTIL_READ(device, position) \
 { \
 	s_channel *channel = (device)->channel; \
-	while ((channel->get & 0xfffffff) != ((dword)(position) & 0xfffffff)) \
-		pause(); \
+	dword get = channel->get; \
+	if (((dword)(position) ^ get) & 0xfffffff) \
+	{ \
+		dword wanted = (dword)(position) & 0xfffffff; \
+		do \
+		{ \
+			pause(); \
+			get = channel->get & 0xfffffff; \
+		} \
+		while (get != wanted); \
+	} \
 }
 
 __forceinline void create_object(s_miniport *miniport, dword handle, dword instance, dword kind, dword mode)
@@ -36,6 +45,15 @@ __forceinline void create_next_object(s_miniport *miniport, dword handle, dword 
 {
 	dword instance = miniport->next_instance++;
 	create_object(miniport, handle, instance, kind, mode);
+}
+
+__forceinline void create_context(s_miniport *miniport, dword handle)
+{
+	dword instance = miniport->next_instance;
+	miniport->next_instance = instance + 0x33;
+	miniport->contexts[miniport->channel_number] = instance;
+	miniport->function_402898();
+	create_object(miniport, handle, instance, 0x97, 0xa00);
 }
 
 struct s_debug_data
@@ -147,7 +165,7 @@ HRESULT __stdcall function_3fbc10(s_device *device, const s_parameters *paramete
 	*(volatile dword *)0x80000000 = ((dword)device->push_start & 0xfffffff) + 1;
 	__asm wbinvd
 	function_3fac30(device);
-	WAIT_UNTIL_READ(device, device->put)
+	WAIT_UNTIL_READ(device, *(push_dword *volatile *)&device->put)
 	*(volatile dword *)0x80000000 = 0xdeadbeef;
 	function_3fb910();
 	hr = function_3fc930(parameters, device);
@@ -200,7 +218,7 @@ void s_device::function_3fc530()
 		*device->put = ((dword)device->push_start & 0xfffffff) + 1;
 		device->put = device->push_start;
 		function_3fac30(device);
-		WAIT_UNTIL_READ(device, device->push_start)
+		WAIT_UNTIL_READ(device, *(push_dword *volatile *)&device->push_start)
 	}
 	s_miniport *miniport = &device->miniport;
 	dword index = miniport->flip_count & 1;

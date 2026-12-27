@@ -217,9 +217,8 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD fl
 {
 	s_content_header header;
 	BOOL valid = FALSE;
-	int length;
 	DWORD name_length;
-	char *end;
+	int length;
 	HANDLE file;
 	DWORD read, left;
 
@@ -230,16 +229,15 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD fl
 		return FALSE;
 	strcpy(data->directory, directory);
 	strcpy(data->directory + directory_length, data->file.name);
-	length = directory_length + name_length;
+	length = name_length + directory_length;
 	if ((DWORD)length < PATH_SIZE - 1)
 	{
-		data->directory[directory_length + 16] = '\\';
-		data->directory[directory_length + 16 + 1] = 0;
+		data->directory[name_length + directory_length] = '\\';
+		data->directory[name_length + directory_length + 1] = 0;
 	}
 	if (length < PATH_SIZE - 16)
 	{
-		end = data->directory + directory_length + name_length;
-		strcpy(end, data_416ef4);
+		strcpy(data->directory + name_length + directory_length, data_416ef4);
 		file = CreateFileA(data->directory, 0x80000000, 1, 0, 3, 0x80, 0);
 		if (file != INVALID_HANDLE_VALUE)
 		{
@@ -266,7 +264,7 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD fl
 			}
 			CloseHandle(file);
 		}
-		*end = 0;
+		data->directory[name_length + directory_length] = 0;
 	}
 	return valid;
 }
