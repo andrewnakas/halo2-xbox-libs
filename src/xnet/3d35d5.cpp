@@ -893,11 +893,11 @@ void c_stack::function_3d480f(s_packet *packet, s_ip_address address, word port,
 		return;
 	if ((const byte *)ticket - (const byte *)message + ticket->size != size)
 		return;
-	s_client_session *session = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
+	s_client_session *session = client != 0 ? client->network_get_session(channel->client_id) : 0;
 	if (session == 0)
 		return;
 	byte digest[20];
-	if (!client->function_3a3a35(channel->client_id, channel->server.times, channel->server.count < 8 ? channel->server.count : 8,
+	if (!client->network_check_reply(channel->client_id, channel->server.times, channel->server.count < 8 ? channel->server.count : 8,
 		digest, sizeof(digest), ticket + 1, ticket->size - 4))
 		return;
 	const byte *session_key = session->key;

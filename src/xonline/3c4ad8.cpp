@@ -108,23 +108,23 @@ struct c_client
 	byte unknown_00[0xc4];
 	s_logon *current;             // 0xc4
 
-	HRESULT function_3c5081(s_gateway *task, word *port);
-	void function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *complete);
-	void function_3c51a6(char *text, char **names, char **values, dword most, dword *count);
-	char *function_3c52c1(char *name, s_element *elements, s_element *element, dword count);
-	long function_3c542e(char *name, const char *wanted, s_element *elements, s_element *element, dword count);
-	HRESULT function_3c5479(char *url, const dword *address, word port, s_socket_address *out, char **path);
-	HRESULT function_3c558b(s_gateway *task);
-	HRESULT function_3c568b(s_gateway *task);
-	void function_3c583a(s_gateway *task, word port);
-	void function_3c58af(s_gateway *task);
-	void function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *complete);
-	void function_3c59c7(char *text, s_search *search, s_answer *answer);
-	void function_3c5c99(s_gateway *task);
-	HRESULT function_3c5d34(s_gateway *task);
-	HRESULT function_3c5e55(s_gateway *task, dword status);
+	HRESULT gateway_get_port(s_gateway *task, word *port);
+	void gateway_take_service(s_search *search, s_answer *answer, s_element *elements, long *complete);
+	void gateway_split_attributes(char *text, char **names, char **values, dword most, dword *count);
+	char *gateway_skip_prefix(char *name, s_element *elements, s_element *element, dword count);
+	long gateway_name_is(char *name, const char *wanted, s_element *elements, s_element *element, dword count);
+	HRESULT gateway_split_url(char *url, const dword *address, word port, s_socket_address *out, char **path);
+	HRESULT gateway_send_search(s_gateway *task);
+	HRESULT gateway_read_search_answer(s_gateway *task);
+	void gateway_write_request(s_gateway *task, word port);
+	void gateway_close(s_gateway *task);
+	void gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *complete);
+	void gateway_read_xml(char *text, s_search *search, s_answer *answer);
+	void gateway_choose_port(s_gateway *task);
+	HRESULT gateway_read_description(s_gateway *task);
+	HRESULT gateway_read_reply(s_gateway *task, dword status);
 
-	void function_3c1f83(void *request);
+	void web_request_shut_down(void *request);
 	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
 };
 #pragma pack(pop)
@@ -134,17 +134,17 @@ void __stdcall function_2d6f8a(s_sha *sha, const void *data, dword size);
 void __stdcall function_2d6f90(s_sha *sha);
 dword __stdcall function_3314b0();
 long __cdecl function_32173b(const char *);
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 void __stdcall function_3cd0b5(s_network_status *);
 dword __stdcall function_3cd17d(s_network_address *);
 long __stdcall function_3cd193(long socket);
 long __stdcall function_3cd263(long socket, s_buffer *, long count, dword *sent, long, const s_socket_address *, long, s_overlapped *, long);
 dword __stdcall function_3ce01e(const char *);
 
-extern const char *const data_466cb0[22];
-extern const char *const data_466d08[8];
-extern const char *const data_466d28[3];
-extern const char *const data_466d34[5];
+extern const char *const g_online_gateway_header_names[22];
+extern const char *const g_online_gateway_service_path[8];
+extern const char *const g_online_gateway_reply_path[3];
+extern const char *const g_online_gateway_error_path[5];
 
 #define ONLINE_DONE 0x1500f0             // the task is finished
 #define GATEWAY_BAD_ANSWER 0x80151918
@@ -162,7 +162,9 @@ extern const char *const data_466d34[5];
 #define IP_SERVICE "urn:schemas-upnp-org:service:WANIPConnection:1"
 #define PPP_SERVICE "urn:schemas-upnp-org:service:WANPPPConnection:1"
 
-void __stdcall function_3c4f59(char **text)
+// Takes blanks and tabs from both ends of a text.
+// @retail 0x3c4f59
+void __stdcall online_gateway_trim(char **text)
 {
 	if (**text != 0)
 	{
@@ -177,7 +179,9 @@ void __stdcall function_3c4f59(char **text)
 	}
 }
 
-void __stdcall function_3c4fa1(char *text, s_headers *headers)
+// Splits the head of an answer into its lines and keeps the values of the 22 known fields; the first of each name counts.
+// @retail 0x3c4fa1
+void __stdcall online_gateway_read_headers(char *text, s_headers *headers)
 {
 	char *at = text;
 	char *start = at;
@@ -206,15 +210,15 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 		if (colon != 0)
 		{
 			*colon = 0;
-			function_3c4f59(&line);
+			online_gateway_trim(&line);
 			for (long i = 0; i < HEADER_COUNT; i++)
 			{
-				if (_stricmp(data_466cb0[i], line) == 0)
+				if (_stricmp(g_online_gateway_header_names[i], line) == 0)
 				{
 					if (headers->values[i] == 0)
 					{
 						line = colon + 1;
-						function_3c4f59(&line);
+						online_gateway_trim(&line);
 						headers->values[i] = line;
 					}
 					break;
@@ -225,13 +229,17 @@ void __stdcall function_3c4fa1(char *text, s_headers *headers)
 	}
 }
 
-HRESULT c_client::function_3c5081(s_gateway *task, word *port)
+// The result of the task, and the port that the gateway has opened, or 0.
+// @retail 0x3c5081
+HRESULT c_client::gateway_get_port(s_gateway *task, word *port)
 {
 	*port = task->result == ONLINE_DONE ? task->outer_port : 0;
 	return task->result;
 }
 
-void c_client::function_3c50a3(s_search *search, s_answer *answer, s_element *elements, long *complete)
+// End of a service in the description: if it is a connection to the internet, keeps the address for requests.
+// @retail 0x3c50a3
+void c_client::gateway_take_service(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
 	char *type = 0;
 	char *id = 0;
@@ -269,7 +277,9 @@ void c_client::function_3c50a3(s_search *search, s_answer *answer, s_element *el
 	}
 }
 
-void c_client::function_3c51a6(char *text, char **names, char **values, dword most, dword *count)
+// Splits the attributes of an XML element into names and values.
+// @retail 0x3c51a6
+void c_client::gateway_split_attributes(char *text, char **names, char **values, dword most, dword *count)
 {
 	long in_value = 0;
 	long in_quotes = 0;
@@ -342,7 +352,10 @@ void c_client::function_3c51a6(char *text, char **names, char **values, dword mo
 	}
 }
 
-char *c_client::function_3c52c1(char *name, s_element *elements, s_element *element, dword count)
+// The part of an XML name behind its namespace prefix, if the element or one around it declares that prefix; else the whole
+// name.
+// @retail 0x3c52c1
+char *c_client::gateway_skip_prefix(char *name, s_element *elements, s_element *element, dword count)
 {
 	char *rest;
 	dword i;
@@ -389,17 +402,21 @@ done:
 	return rest;
 }
 
-long c_client::function_3c542e(char *name, const char *wanted, s_element *elements, s_element *element, dword count)
+// True if an XML name is the wanted one, with or without a namespace prefix.
+// @retail 0x3c542e
+long c_client::gateway_name_is(char *name, const char *wanted, s_element *elements, s_element *element, dword count)
 {
 	if (_stricmp(name, wanted) == 0)
 		return 1;
-	char *rest = function_3c52c1(name, elements, element, count);
+	char *rest = gateway_skip_prefix(name, elements, element, count);
 	if (rest > name)
 		return _stricmp(rest, wanted) == 0;
 	return 0;
 }
 
-HRESULT c_client::function_3c5479(char *url, const dword *address, word port, s_socket_address *out, char **path)
+// Takes a link apart: address, port and path. A link without a host means the server that it came from.
+// @retail 0x3c5479
+HRESULT c_client::gateway_split_url(char *url, const dword *address, word port, s_socket_address *out, char **path)
 {
 	HRESULT result;
 	char *at;
@@ -475,7 +492,9 @@ __forceinline long send_to(long socket, s_buffer *buffers, long count, dword *se
 	return function_3cd263(socket, buffers, count, sent, flags, address, address_size, overlapped, done);
 }
 
-HRESULT c_client::function_3c558b(s_gateway *task)
+// Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the answer.
+// @retail 0x3c558b
+HRESULT c_client::gateway_send_search(s_gateway *task)
 {
 	HRESULT result = 0;
 	s_socket_address address;
@@ -513,7 +532,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c568b(s_gateway *task)
+// Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself.
+// @retail 0x3c568b
+HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 {
 	char *text = task->buffer;
 	char *token;
@@ -539,12 +560,12 @@ HRESULT c_client::function_3c568b(s_gateway *task)
 	if (_stricmp(token, "OK") != 0)
 		return GATEWAY_BAD_ANSWER;
 	memset(&headers, 0, sizeof(headers));
-	function_3c4fa1(token + strlen(token) + 2, &headers);
+	online_gateway_read_headers(token + strlen(token) + 2, &headers);
 	if (headers.values[HEADER_CACHE_CONTROL] == 0 || headers.values[HEADER_EXT] == 0 || headers.values[HEADER_LOCATION] == 0 || headers.values[HEADER_SERVER] == 0 || headers.values[HEADER_SEARCH_TARGET] == 0 || headers.values[HEADER_SERVICE_NAME] == 0)
 		return GATEWAY_BAD_ANSWER;
 	if (_stricmp(headers.values[HEADER_SEARCH_TARGET], IP_SERVICE) != 0 && _stricmp(headers.values[HEADER_SEARCH_TARGET], PPP_SERVICE) != 0)
 		return GATEWAY_BAD_ANSWER;
-	HRESULT result = function_3c5479(headers.values[HEADER_LOCATION], &task->address, NET_PORT_80, &address, &path);
+	HRESULT result = gateway_split_url(headers.values[HEADER_LOCATION], &task->address, NET_PORT_80, &address, &path);
 	if (FAILED(result))
 		return result;
 	if (address.address != 0xffffffff && address.address != task->address)
@@ -558,12 +579,14 @@ HRESULT c_client::function_3c568b(s_gateway *task)
 	return 0;
 }
 
-void c_client::function_3c583a(s_gateway *task, word port)
+// Writes the SOAP text that asks the gateway to forward a UDP port to the same port of this console.
+// @retail 0x3c583a
+void c_client::gateway_write_request(s_gateway *task, word port)
 {
 	s_network_status status;
 	function_3cd0b5(&status);
 	const char *service = task->is_ppp != 0 ? PPP_SERVICE : IP_SERVICE;
-	task->body_size = function_3c1133(task->body, sizeof(task->body),
+	task->body_size = online_print(task->body, sizeof(task->body),
 		"<s:Envelope\r\n"
 		"    xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"\r\n"
 		"    s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">\r\n"
@@ -584,27 +607,31 @@ void c_client::function_3c583a(s_gateway *task, word port)
 		status.address[0], status.address[1], status.address[2], status.address[3], port, port);
 }
 
-void c_client::function_3c58af(s_gateway *task)
+// Stops the timer and closes the socket and the web request.
+// @retail 0x3c58af
+void c_client::gateway_close(s_gateway *task)
 {
 	function_3cf990(&task->timer, 0, NEVER);
 	if (task->socket != INVALID_SOCKET)
 		function_3cd193(task->socket);
-	function_3c1f83(task->request);
+	web_request_shut_down(task->request);
 }
 
-void c_client::function_3c58e5(s_search *search, s_answer *answer, s_element *elements, long *complete)
+// End of the reply to the request for a port: success, port taken (UPnP error 718), or failure.
+// @retail 0x3c58e5
+void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *complete)
 {
 	char *error_code = 0;
 	char *error_text = 0;
 	for (dword i = 0; i < search->count; i++)
 	{
 		s_element *element = &search->elements[i];
-		if (function_3c542e(element->name, "errorCode", elements, element, search->depth))
+		if (gateway_name_is(element->name, "errorCode", elements, element, search->depth))
 		{
 			if (error_code == 0)
 				error_code = element->text;
 		}
-		else if (function_3c542e(element->name, "errorDescription", elements, element, search->depth))
+		else if (gateway_name_is(element->name, "errorDescription", elements, element, search->depth))
 		{
 			if (error_text == 0)
 				error_text = element->text;
@@ -620,7 +647,10 @@ void c_client::function_3c58e5(s_search *search, s_answer *answer, s_element *el
 	*complete = 0;
 }
 
-void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
+// Reads an XML text in place. When an element with the wanted path ends, its direct children go to gateway_take_service or
+// gateway_take_reply.
+// @retail 0x3c59c7
+void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 {
 	char *start = 0;
 	dword depth = 0;
@@ -670,7 +700,7 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 					}
 				}
 				elements[depth].text = start + strlen(start) + 1;
-				function_3c51a6(start, elements[depth].names, elements[depth].values, 5, &elements[depth].attribute_count);
+				gateway_split_attributes(start, elements[depth].names, elements[depth].values, 5, &elements[depth].attribute_count);
 				if (_stricmp(elements[depth].name, "?xml") != 0)
 				{
 					depth++;
@@ -678,7 +708,7 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 					{
 						dword i;
 						for (i = 0; i < depth; i++)
-							if (!function_3c542e(elements[i].name, search->path[i], elements, 0, i + 1))
+							if (!gateway_name_is(elements[i].name, search->path[i], elements, 0, i + 1))
 								break;
 						if (i == depth)
 							complete = 1;
@@ -694,9 +724,9 @@ void c_client::function_3c59c7(char *text, s_search *search, s_answer *answer)
 				{
 				case 0:
 					if (answer->is_description)
-						function_3c50a3(search, answer, elements, &complete);
+						gateway_take_service(search, answer, elements, &complete);
 					else
-						function_3c58e5(search, answer, elements, &complete);
+						gateway_take_reply(search, answer, elements, &complete);
 					if (!complete)
 						return;
 					complete = 0;
@@ -732,7 +762,10 @@ bad:
 	answer->result = GATEWAY_BAD_ANSWER;
 }
 
-void c_client::function_3c5c99(s_gateway *task)
+// The next port to ask for, by the number of tries: 3074, then a row whose step comes from the console's Ethernet address. The
+// console's own port is left out.
+// @retail 0x3c5c99
+void c_client::gateway_choose_port(s_gateway *task)
 {
 	s_network_address address;
 	s_sha sha;
@@ -756,7 +789,9 @@ void c_client::function_3c5c99(s_gateway *task)
 	task->outer_port = (word)port;
 }
 
-HRESULT c_client::function_3c5d34(s_gateway *task)
+// Finds in the description of the gateway where requests go; another server than the gateway is refused.
+// @retail 0x3c5d34
+HRESULT c_client::gateway_read_description(s_gateway *task)
 {
 	s_answer answer;
 	char *path;
@@ -768,15 +803,15 @@ HRESULT c_client::function_3c5d34(s_gateway *task)
 		memset(&search, 0, sizeof(search));
 		search.elements = elements;
 		answer.is_description = 1;
-		search.path = data_466d08;
+		search.path = g_online_gateway_service_path;
 		search.depth = 8;
 		search.size = 10;
-		function_3c59c7(task->buffer, &search, &answer);
+		gateway_read_xml(task->buffer, &search, &answer);
 	}
 	if (answer.result == 0)
 	{
 		s_socket_address address;
-		if (function_3c5479(answer.url, &task->address, (word)((task->description_port & 0xff) << 8 | (task->description_port >> 8 & 0xff)), &address, &path) == 0)
+		if (gateway_split_url(answer.url, &task->address, (word)((task->description_port & 0xff) << 8 | (task->description_port >> 8 & 0xff)), &address, &path) == 0)
 		{
 			if (address.port != 0)
 			{
@@ -803,7 +838,9 @@ HRESULT c_client::function_3c5d34(s_gateway *task)
 	return GATEWAY_BAD_ANSWER;
 }
 
-HRESULT c_client::function_3c5e55(s_gateway *task, dword status)
+// The result in the reply to the request for a port.
+// @retail 0x3c5e55
+HRESULT c_client::gateway_read_reply(s_gateway *task, dword status)
 {
 	s_answer answer;
 	s_element elements[10];
@@ -814,17 +851,17 @@ HRESULT c_client::function_3c5e55(s_gateway *task, dword status)
 	memset(&search, 0, sizeof(search));
 	if (status == HTTP_OK)
 	{
-		search.path = data_466d28;
+		search.path = g_online_gateway_reply_path;
 		search.depth = 3;
 	}
 	else
 	{
-		search.path = data_466d34;
+		search.path = g_online_gateway_error_path;
 		search.depth = 5;
 	}
 	search.elements = elements;
 	search.size = 10;
-	function_3c59c7(task->buffer, &search, &answer);
+	gateway_read_xml(task->buffer, &search, &answer);
 	if (search.found == 0)
 		answer.result = GATEWAY_BAD_ANSWER;
 	return answer.result;

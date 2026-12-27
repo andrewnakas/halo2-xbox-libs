@@ -18,7 +18,7 @@
 import csv, difflib, os, re, sys, tempfile, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image as xbe, cc, coff, listing
-from referee import Referee
+from referee import Referee, MARKED
 ROOT = xbe.ROOT
 STATUS = os.path.join(ROOT, 'config', 'status.csv')
 
@@ -275,7 +275,8 @@ def source_key(path, seen=None):
     if top:
         fn = os.path.getmtime(os.path.join(ROOT, 'config', 'functions.csv'))
         tools = [os.path.getmtime(os.path.join(ROOT, 'tools', x)) for x in ('referee.py', 'ltcg.py', 'coff.py', 'cc.py')]
-        return hashlib.sha1(repr((sorted(seen.items()), fn, tools)).encode()).hexdigest()
+        # a target is checked by its name, so a name or address changed in any file counts too
+        return hashlib.sha1(repr((sorted(seen.items()), fn, tools, sorted(MARKED.items()))).encode()).hexdigest()
     return ''
 
 

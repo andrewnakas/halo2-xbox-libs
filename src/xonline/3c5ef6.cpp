@@ -29,6 +29,8 @@ extern "C"
 }
 
 struct __single_inheritance c_client;
+typedef HRESULT (c_client::*client_method)(void *);           // a step of a task or a call-back of a request, whatever it is given
+#define CLIENT_METHOD(name) reinterpret_cast<client_method>(&c_client::name)
 struct s_task;
 struct s_request;
 struct s_gateway;
@@ -61,9 +63,9 @@ struct s_receive                  // 0x38 bytes: an asynchronous transfer on a s
 struct s_stream                   // the callbacks of a download, then the tasks that it waits for
 {
 	void *failed;                 // 0x0: there is no connection
-	void (*answered)();           // 0x4: the head of the answer is read
-	void (*head_through)();       // 0x8
-	void (*more)();               // 0xc: 1 while something is to be received
+	client_method answered;           // 0x4: the head of the answer is read
+	client_method head_through;       // 0x8
+	client_method more;               // 0xc: 1 while something is to be received
 	void *notify;                 // 0x10
 	void *close;                  // 0x14
 	void *before;                 // 0x18: before the request, for each block, at the end
@@ -294,79 +296,80 @@ struct c_client
 	byte unknown_00c8[0x1850 - 0xc8];
 	dword storage_title_id;       // 0x1850
 
-	HRESULT function_3c5ef6(s_gateway *task);
-	HRESULT function_3c6472(dword address, word port, void *event, s_gateway *task);
-	void function_3c64d5(s_service_task *task, HRESULT method);
-	HRESULT function_3c64e3(s_service_task *task);
-	void function_3c65ae(s_service_task *task);
-	HRESULT function_3c65f4(s_datagram *task, const void **data, dword *size);
-	void function_3c661e(s_service_task *task, s_service_name *service, void *event);
-	HRESULT function_3c6669(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_options *address, long *shared_socket);
-	void function_3c6891(s_datagram *task, long close);
-	HRESULT function_3c690d(s_datagram *task);
-	HRESULT function_3c6ae3(s_limit_task *task);
-	void function_3c6b0b(s_install *task);
-	void function_3c6b10(s_file_request *task);
-	HRESULT function_3c6b41(s_request *request);
-	HRESULT function_3c6c13(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out);
-	HRESULT function_3c6f4d(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out);
-	HRESULT function_3c70c5(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written);
-	HRESULT function_3c71b6(s_install *task, const byte *data);
+	HRESULT gateway_run(s_gateway *task);
+	HRESULT gateway_start(dword address, word port, void *event, s_gateway *task);
+	void service_task_set_method(s_service_task *task, HRESULT method);
+	HRESULT service_task_run(s_service_task *task);
+	void service_task_close(s_service_task *task);
+	HRESULT datagram_get_result(s_datagram *task, const void **data, dword *size);
+	void service_task_init(s_service_task *task, s_service_name *service, void *event);
+	HRESULT datagram_start(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_options *address, long *shared_socket);
+	void datagram_close(s_datagram *task, long close);
+	HRESULT datagram_run(s_datagram *task);
+	HRESULT storage_limit_run(s_limit_task *task);
+	void storage_download_close(s_install *task);
+	void storage_file_request_close(s_file_request *task);
+	HRESULT storage_check_block_head(s_request *request);
+	HRESULT storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out);
+	HRESULT storage_download_to_memory(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out);
+	HRESULT storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written);
+	HRESULT package_check_plain_head(s_install *task, const byte *data);
 
-	HRESULT function_3a38b7(dword service, s_address *address);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b1165(const void *head);
-	void function_3b201f(s_install *task);
-	HRESULT function_3b2e89(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, s_limit_task *wait, dword end_task, void *event);
-	HRESULT function_3b91a8(const char *path, const char *headers, dword headers_size, const void *body, dword size, long, qword position, s_install *request);
-	HRESULT function_3b9856(const char *path, const char *headers, dword headers_size, long, qword position, s_request *request);
-	HRESULT function_3b9d63(s_request *request, void **data, dword *size, s_large *done, qword *total, dword *status, qword *time);
-	HRESULT function_3ba40f(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, s_options *options, s_task *before);
-	HRESULT function_3c164b(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
-	void function_3c1756(dword service, dword method, dword number, s_request *request, long started);
-	HRESULT function_3c1b68(void *request, dword size, long *body);
-	HRESULT function_3c1ec3(const s_address *address, s_socket_address *out);
-	void function_3c1f83(s_request *request);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void function_3c20d7(void *);
-	HRESULT function_3c2282(s_receive *receive, dword *size, dword *flags, s_buffer **buffers);
-	HRESULT function_3c248a(s_receive *receive, long send);
-	void function_3c2507(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
-	HRESULT function_3c558b(s_gateway *task);
-	HRESULT function_3c568b(s_gateway *task);
-	void function_3c583a(s_gateway *task, word port);
-	void function_3c58af(s_gateway *task);
-	void function_3c5c99(s_gateway *task);
-	HRESULT function_3c5d34(s_gateway *task);
-	HRESULT function_3c5e55(s_gateway *task, dword status);
-	HRESULT function_3c7394(long facility, long action, dword user, const char *name, long, long, dword, dword, s_time *time, const byte *hash, char *out, dword *size);
-	HRESULT function_3c75b1(long facility, const char *name, char *out, dword *size);
-	HRESULT function_3c77a3(s_file_request *task);
-	void function_3c791a(s_file_task *task);
-	HRESULT function_3c7955(long facility, dword user, char *out, dword *size, void *event, void **task);
-	HRESULT function_3c7b28(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, void *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*)(s_file_request *), void (c_client::*)(s_file_task *), HRESULT (c_client::*)(s_request *));
-	HRESULT function_3c8ab3(const wchar *name, long no_cache, long pooled, void *event, void **task);
+	HRESULT service_get_info(dword service, s_address *address);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT package_check_head(const void *head);
+	void package_close(s_install *task);
+	HRESULT package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, s_limit_task *wait, dword end_task, void *event);
+	HRESULT web_download_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, long, qword position, s_install *request);
+	HRESULT web_download_get(const char *path, const char *headers, dword headers_size, long, qword position, s_request *request);
+	HRESULT web_request_get_results(s_request *request, void **data, dword *size, s_large *done, qword *total, dword *status, qword *time);
+	HRESULT web_request_init(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, s_options *options, s_task *before);
+	HRESULT web_request_begin_call(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
+	void web_request_end_call(dword service, dword method, dword number, s_request *request, long started);
+	HRESULT web_request_read_head(void *request, dword size, long *body);
+	HRESULT web_request_get_address(const s_address *address, s_socket_address *out);
+	void web_request_shut_down(s_request *request);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void memory_free_untagged(void *);
+	HRESULT socket_transfer_get_result(s_receive *receive, dword *size, dword *flags, s_buffer **buffers);
+	HRESULT socket_transfer_start(s_receive *receive, long send);
+	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
+	HRESULT gateway_send_search(s_gateway *task);
+	HRESULT gateway_read_search_answer(s_gateway *task);
+	void gateway_write_request(s_gateway *task, word port);
+	void gateway_close(s_gateway *task);
+	void gateway_choose_port(s_gateway *task);
+	HRESULT gateway_read_description(s_gateway *task);
+	HRESULT gateway_read_reply(s_gateway *task, dword status);
+	HRESULT storage_write_name(long facility, long action, dword user, const char *name, long, long, dword, dword, s_time *time, const byte *hash, char *out, dword *size);
+	HRESULT storage_get_folder(long facility, const char *name, char *out, dword *size);
+	HRESULT storage_file_request_run(s_file_request *task);
+	void storage_block_close(s_file_task *task);
+	HRESULT storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task);
+	HRESULT storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, void *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*)(s_file_request *), void (c_client::*)(s_file_task *), HRESULT (c_client::*)(s_request *));
+	HRESULT storage_lookup_start(const wchar *name, long no_cache, long pooled, void *event, void **task);
 	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
 
 	__forceinline HRESULT start_request(s_service_task *task, s_service_name *service, s_task *before)
 	{
-		return function_3ba40f(service->service, task->request.method, service->path, task->reply, task->reply_size, service->headers, service->headers_size, task->body, task->body_size, 180000, task->event, &task->request, 0, before);
+		return web_request_init(service->service, task->request.method, service->path, task->reply, task->reply_size, service->headers, service->headers_size, task->body, task->body_size, 180000, task->event, &task->request, 0, before);
 	}
+
+	HRESULT web_download_check_answer(void *);
+	HRESULT web_download_wants_more(void *);
+	HRESULT web_request_no_callback(void *);
 };
 
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 void __stdcall function_2d61cb(void *event);
 void __stdcall function_2d6f84(s_sha *sha, void *hash);
 void __stdcall function_2d6f8a(s_sha *sha, const void *data, dword size);
 void __stdcall function_2d6f90(s_sha *sha);
 dword __stdcall function_3314b0();
-void function_3b9328();
-void function_3b9377();
-void function_3b9b7b();
-HRESULT __stdcall function_3c7640(dword limit, long);
+HRESULT __stdcall online_storage_remove_oldest(dword limit, long);
 long __stdcall function_3cd188(long family, long type, long protocol);
 long __stdcall function_3cd193(long socket);
 long __stdcall function_3cd1b4(long socket, long level, long option, const void *value, long size);
@@ -374,7 +377,7 @@ long __stdcall function_3cd1dd(long socket, const s_socket_address *address, lon
 long __stdcall function_3cd206(long socket);
 dword __stdcall function_3cd718();
 
-extern const char *data_466d48, *data_466d4c;
+extern const char *g_online_gateway_ip_headers, *g_online_gateway_ppp_headers;
 
 #define LAST_ERROR() HRESULT_FROM_WIN32(GetLastError())
 #define ONLINE_DONE 0x1500f0             // the task is finished
@@ -463,11 +466,14 @@ __forceinline HRESULT ask_for_port(c_client *client, s_gateway *task)
 	options.address.address = task->address;
 	options.address.port = task->control_port;
 	memset(&task->request, 0, sizeof(task->request));
-	int length = function_3c1133(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\n%s", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->control_port, task->is_ppp != 0 ? data_466d4c : data_466d48);
-	return client->function_3ba40f(-1, -1, task->control_path, task->buffer, sizeof(task->buffer), text, length, task->body, task->body_size, 5000, task->event, &task->request, &options, 0);
+	int length = online_print(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\n%s", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->control_port, task->is_ppp != 0 ? g_online_gateway_ppp_headers : g_online_gateway_ip_headers);
+	return client->web_request_init(-1, -1, task->control_path, task->buffer, sizeof(task->buffer), text, length, task->body, task->body_size, 5000, task->event, &task->request, &options, 0);
 }
 
-HRESULT c_client::function_3c5ef6(s_gateway *task)
+// The steps: search (six times), read the description, ask for the port. A port that is taken is replaced by another one, five
+// times.
+// @retail 0x3c5ef6
+HRESULT c_client::gateway_run(s_gateway *task)
 {
 	HRESULT result;
 	dword size;
@@ -486,35 +492,35 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 		function_3cd1b4(task->socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
 		task->data.length = sizeof(task->buffer);
 		task->data.data = task->buffer;
-		function_3c2507(task->socket, &task->data, 1, 0, task->event, &task->receive);
-		result = function_3c558b(task);
+		socket_transfer_init(task->socket, &task->data, 1, 0, task->event, &task->receive);
+		result = gateway_send_search(task);
 		if (FAILED(result))
 		{
 			task->result = result;
 			break;
 		}
-		if (FAILED(function_3c248a(&task->receive, 0)))
+		if (FAILED(socket_transfer_start(&task->receive, 0)))
 		{
 			task->result = GATEWAY_NO_NETWORK;
 			goto done;
 		}
 		task->state = GATEWAY_SEARCH;
 	case GATEWAY_SEARCH:
-		result = function_3b065b(&task->receive);
+		result = task_continue(&task->receive);
 		if (result == ONLINE_DONE)
 		{
 			task->received = 0;
-			function_3c2282(&task->receive, &task->received, 0, 0);
+			socket_transfer_get_result(&task->receive, &task->received, 0, 0);
 			size = task->received;
 			result = GATEWAY_BAD_ANSWER;
 			if (size < sizeof(task->buffer))
 			{
 				task->buffer[size] = 0;
-				result = function_3c568b(task);
+				result = gateway_read_search_answer(task);
 			}
 			if (result == GATEWAY_BAD_ANSWER)
 			{
-				if (SUCCEEDED(function_3c248a(&task->receive, 0)))
+				if (SUCCEEDED(socket_transfer_start(&task->receive, 0)))
 					break;
 				task->result = GATEWAY_NO_NETWORK;
 				goto done;
@@ -528,10 +534,10 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 				char text[0x80];
 				s_request *request = &task->request;
 				memset(request, 0, sizeof(*request));
-				int length = function_3c1133(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\nACCEPT-LANGUAGE: en\r\n", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->description_port);
+				int length = online_print(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\nACCEPT-LANGUAGE: en\r\n", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->description_port);
 				request->buffer = task->buffer;
 				request->buffer_size = sizeof(task->buffer);
-				function_3b064a(request);
+				task_init(request);
 				request->event = task->event;
 				request->address.id = NO_SERVICE;
 				request->result = 0;
@@ -548,13 +554,13 @@ HRESULT c_client::function_3c5ef6(s_gateway *task)
 				stream->before = 0;
 				stream->block = 0;
 				stream->after = 0;
-				stream->answered = function_3b9328;
-				stream->head_through = function_3b9b7b;
-				stream->more = function_3b9377;
+				stream->answered = CLIENT_METHOD(web_download_check_answer);
+				stream->head_through = CLIENT_METHOD(web_request_no_callback);
+				stream->more = CLIENT_METHOD(web_download_wants_more);
 				s_large position;
 				position.low = 0;
 				position.high = 0;
-				if (FAILED(function_3b9856(task->description_path, text, length, 0, position.value, request)))
+				if (FAILED(web_download_get(task->description_path, text, length, 0, position.value, request)))
 				{
 bad:
 					task->result = GATEWAY_BAD_ANSWER;
@@ -573,17 +579,17 @@ bad:
 				task->result = GATEWAY_NOT_FOUND;
 				break;
 			}
-			result = function_3c558b(task);
+			result = gateway_send_search(task);
 			if (FAILED(result))
 				task->result = result;
 		}
 		break;
 	case GATEWAY_DESCRIPTION:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == ONLINE_DONE)
 		{
-			result = function_3b9d63(&task->request, 0, 0, &done, &total, &status, 0);
-			function_3c1f83(&task->request);
+			result = web_request_get_results(&task->request, 0, 0, &done, &total, &status, 0);
+			web_request_shut_down(&task->request);
 			if (FAILED(result))
 			goto bad;
 			size = done.low;
@@ -593,41 +599,41 @@ bad:
 			task->buffer[size] = 0;
 			if (status != HTTP_OK)
 			goto bad;
-			if (FAILED(function_3c5d34(task)))
+			if (FAILED(gateway_read_description(task)))
 			goto bad;
 			task->tries = 0;
-			function_3c583a(task, task->outer_port);
+			gateway_write_request(task, task->outer_port);
 			if (FAILED(ask_for_port(this, task)))
 			goto bad;
 			task->state = GATEWAY_MAP_PORT;
 		}
 		else if (FAILED(result))
 		{
-			function_3c1f83(&task->request);
+			web_request_shut_down(&task->request);
 			task->result = GATEWAY_NO_NETWORK;
 			goto done;
 		}
 		break;
 	case GATEWAY_MAP_PORT:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == ONLINE_DONE || FAILED(result))
 		{
 			done.low = 0;
-			function_3b9d63(&task->request, 0, 0, &done, &total, &status, 0);
-			function_3c1f83(&task->request);
+			web_request_get_results(&task->request, 0, 0, &done, &total, &status, 0);
+			web_request_shut_down(&task->request);
 			size = done.low;
 			task->received = size;
 			if (size == 0 || size >= sizeof(task->buffer))
 			goto bad;
 			task->buffer[size] = 0;
-			result = function_3c5e55(task, status);
+			result = gateway_read_reply(task, status);
 			if (result == GATEWAY_PORT_TAKEN)
 			{
 				task->tries++;
 				if (task->tries > 5)
 				goto bad;
-				function_3c5c99(task);
-				function_3c583a(task, task->outer_port);
+				gateway_choose_port(task);
+				gateway_write_request(task, task->outer_port);
 				if (SUCCEEDED(ask_for_port(this, task)))
 					break;
 				goto bad;
@@ -654,28 +660,34 @@ done:
 	return task->result;
 }
 
-HRESULT c_client::function_3c6472(dword address, word port, void *event, s_gateway *task)
+// Starts to open a port at the gateway with this address.
+// @retail 0x3c6472
+HRESULT c_client::gateway_start(dword address, word port, void *event, s_gateway *task)
 {
-	function_3b064a(task);
+	task_init(task);
 	task->event = event;
 	task->address = address;
-	task->run = &c_client::function_3c5ef6;
-	task->cleanup = &c_client::function_3c58af;
+	task->run = &c_client::gateway_run;
+	task->cleanup = &c_client::gateway_close;
 	task->port = port;
 	task->outer_port = port;
 	task->started = function_3314b0();
 	task->result = 0;
 	current->gateway_state = ROUTER_SEARCHING;
-	function_3c5ef6(task);
+	gateway_run(task);
 	return 0;
 }
 
-void c_client::function_3c64d5(s_service_task *task, HRESULT method)
+// Sets which method of the service the request counts as.
+// @retail 0x3c64d5
+void c_client::service_task_set_method(s_service_task *task, HRESULT method)
 {
 	task->request.method = method;
 }
 
-HRESULT c_client::function_3c64e3(s_service_task *task)
+// Sends the request and waits for its answer. A task may have its own method for each step.
+// @retail 0x3c64e3
+HRESULT c_client::service_task_run(s_service_task *task)
 {
 	HRESULT result = 0;
 	service_step step = task->steps[task->state];
@@ -692,7 +704,7 @@ HRESULT c_client::function_3c64e3(s_service_task *task)
 			task->state = SERVICE_WAIT;
 			break;
 		case SERVICE_WAIT:
-			result = function_3b065b(&task->request);
+			result = task_continue(&task->request);
 			if (result == 0)
 				break;
 			task->state = SERVICE_ANSWERED;
@@ -713,22 +725,26 @@ HRESULT c_client::function_3c64e3(s_service_task *task)
 	return result;
 }
 
-void c_client::function_3c65ae(s_service_task *task)
+// Ends the request and frees the task.
+// @retail 0x3c65ae
+void c_client::service_task_close(s_service_task *task)
 {
 	if (task != 0)
 	{
 		dword tag = task->tag;
-		function_3c1f83(&task->request);
+		web_request_shut_down(&task->request);
 		if (task->close != 0)
 			(this->*task->close)(task);
 		if (tag != 0)
-			function_3c20d2(task, tag);
+			memory_free(task, tag);
 		else
-			function_3c20d7(task);
+			memory_free_untagged(task);
 	}
 }
 
-HRESULT c_client::function_3c65f4(s_datagram *task, const void **data, dword *size)
+// The answer and its size.
+// @retail 0x3c65f4
+HRESULT c_client::datagram_get_result(s_datagram *task, const void **data, dword *size)
 {
 	if (data != 0)
 		*data = task->reply.data;
@@ -737,13 +753,15 @@ HRESULT c_client::function_3c65f4(s_datagram *task, const void **data, dword *si
 	return task->result;
 }
 
-void c_client::function_3c661e(s_service_task *task, s_service_name *service, void *event)
+// Fills in the head of a task. The caller adds body, reply and the tag of the memory.
+// @retail 0x3c661e
+void c_client::service_task_init(s_service_task *task, s_service_name *service, void *event)
 {
-	function_3b064a(task);
+	task_init(task);
 	task->state = SERVICE_SEND;
 	task->before = 0;
-	task->run = &c_client::function_3c64e3;
-	task->cleanup = (service_step)&c_client::function_3c65ae;
+	task->run = &c_client::service_task_run;
+	task->cleanup = (service_step)&c_client::service_task_close;
 	task->event = event;
 	task->service = service;
 	task->request.method = service->method;
@@ -751,7 +769,10 @@ void c_client::function_3c661e(s_service_task *task, s_service_name *service, vo
 		function_2d61cb(event);
 }
 
-HRESULT c_client::function_3c6669(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_options *address, long *shared_socket)
+// Sends a request as a datagram, after a delay if the limits of the method demand it. The caller may lend a socket for several
+// requests.
+// @retail 0x3c6669
+HRESULT c_client::datagram_start(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_options *address, long *shared_socket)
 {
 	HRESULT result;
 	void *own_event = 0;
@@ -764,7 +785,7 @@ HRESULT c_client::function_3c6669(dword method, const void *body, dword size, vo
 	task->reply.data = reply;
 	task->tries = tries;
 	task->timeout = timeout;
-	function_3c1ec3(&address->address, &target);
+	web_request_get_address(&address->address, &target);
 	if (event == 0)
 	{
 		own_event = CreateEventA(0, 0, 0, 0);
@@ -790,14 +811,14 @@ HRESULT c_client::function_3c6669(dword method, const void *body, dword size, vo
 	}
 	if (function_3cd1dd(socket, &target, sizeof(target)) != 0)
 		{ result = socket_error(); goto failed; }
-	function_3c2507(socket, &task->reply, 1, 0, event, &task->receive);
-	function_3c2507(socket, &task->body, 1, 0, event, &task->send);
-	result = function_3c248a(&task->receive, 0);
+	socket_transfer_init(socket, &task->reply, 1, 0, event, &task->receive);
+	socket_transfer_init(socket, &task->body, 1, 0, event, &task->send);
+	result = socket_transfer_start(&task->receive, 0);
 	if (FAILED(result))
 		goto failed;
 	task->service = address->address.id;
 	task->method = method;
-	result = function_3c164b(task->service, method, 0, size, &delay, &task->number);
+	result = web_request_begin_call(task->service, method, 0, size, &delay, &task->number);
 	if (FAILED(result))
 		goto failed;
 	if (delay > 0)
@@ -808,7 +829,7 @@ HRESULT c_client::function_3c6669(dword method, const void *body, dword size, vo
 	else
 	{
 		task->time = function_3314b0();
-		result = function_3c248a(&task->send, 1);
+		result = socket_transfer_start(&task->send, 1);
 		if (FAILED(result))
 			goto failed;
 		task->state = DATAGRAM_SENDING;
@@ -827,11 +848,13 @@ done:
 	return result;
 }
 
-void c_client::function_3c6891(s_datagram *task, long close)
+// Ends the request. On wish the socket is closed, else only its transfers are given up.
+// @retail 0x3c6891
+void c_client::datagram_close(s_datagram *task, long close)
 {
 	if (task->state != DATAGRAM_CLOSED)
 	{
-		function_3c1756(task->service, task->method, task->number, 0, (long)task->state > DATAGRAM_DELAY);
+		web_request_end_call(task->service, task->method, task->number, 0, (long)task->state > DATAGRAM_DELAY);
 		if (task->own_event != 0)
 		{
 			CloseHandle(task->own_event);
@@ -852,7 +875,9 @@ void c_client::function_3c6891(s_datagram *task, long close)
 	}
 }
 
-HRESULT c_client::function_3c690d(s_datagram *task)
+// Waits for the answer and checks its head; without an answer the request is sent again after a time.
+// @retail 0x3c690d
+HRESULT c_client::datagram_run(s_datagram *task)
 {
 	HRESULT result;
 	dword size = 0;
@@ -862,14 +887,14 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 		if ((long)(function_3314b0() - task->time) <= 0)
 			return 0;
 		task->time = function_3314b0();
-		result = function_3c248a(&task->send, 1);
+		result = socket_transfer_start(&task->send, 1);
 		if (FAILED(result))
 			break;
 		function_3cf990(&task->timer, task->send.overlapped.event, task->timeout);
 		task->state = DATAGRAM_SENDING;
 		return 0;
 	case DATAGRAM_SENDING:
-		result = function_3b065b(&task->send);
+		result = task_continue(&task->send);
 		if (result != 0)
 		{
 			if (FAILED(result))
@@ -877,7 +902,7 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 			task->state = DATAGRAM_WAIT;
 		}
 	case DATAGRAM_WAIT:
-		result = function_3b065b(&task->receive);
+		result = task_continue(&task->receive);
 		if (result != 0)
 		{
 			dword received;
@@ -885,7 +910,7 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 			s_buffer *buffers;
 			if (FAILED(result))
 				break;
-			result = function_3c2282(&task->receive, &received, &flags, &buffers);
+			result = socket_transfer_get_result(&task->receive, &received, &flags, &buffers);
 			if (FAILED(result))
 				break;
 			if (task->raw)
@@ -903,7 +928,7 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 				request->address.id = task->service;
 				request->method = task->method;
 				request->head = HEAD_READING;
-				result = function_3c1b68(request, received, &body);
+				result = web_request_read_head(request, received, &body);
 				if (FAILED(result))
 					break;
 				if (body == 0)
@@ -928,7 +953,7 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 			}
 			task->tries--;
 			task->time = function_3314b0();
-			result = function_3c248a(&task->send, 1);
+			result = socket_transfer_start(&task->send, 1);
 			if (FAILED(result))
 				break;
 			function_3cf990(&task->timer, task->send.overlapped.event, task->timeout);
@@ -946,12 +971,14 @@ HRESULT c_client::function_3c690d(s_datagram *task)
 	return result;
 }
 
-HRESULT c_client::function_3c6ae3(s_limit_task *task)
+// Runs before an installation: for storage of the first kind it removes the oldest folders until at most 20 are left.
+// @retail 0x3c6ae3
+HRESULT c_client::storage_limit_run(s_limit_task *task)
 {
 	switch (task->facility)
 	{
 	case FACILITY_LIMITED:
-		HRESULT result = function_3c7640(LIMITED_FOLDERS, 0);
+		HRESULT result = online_storage_remove_oldest(LIMITED_FOLDERS, 0);
 		if (result == 1)
 			return 0;
 		if (FAILED(result))
@@ -960,26 +987,32 @@ HRESULT c_client::function_3c6ae3(s_limit_task *task)
 	return ONLINE_DONE;
 }
 
-void c_client::function_3c6b0b(s_install *task)
+// Callback when the request of an installation is closed: cleans up the package.
+// @retail 0x3c6b0b
+void c_client::storage_download_close(s_install *task)
 {
-	function_3b201f(task);
+	package_close(task);
 }
 
-void c_client::function_3c6b10(s_file_request *task)
+// Clean-up of the task that puts the request together: ends its two tasks.
+// @retail 0x3c6b10
+void c_client::storage_file_request_close(s_file_request *task)
 {
 	if (task->name_task != 0)
 	{
-		function_3b0670(task->name_task);
+		task_close(task->name_task);
 		task->name_task = 0;
 	}
 	if (task->teams_task != 0)
 	{
-		function_3b0670(task->teams_task);
+		task_close(task->teams_task);
 		task->teams_task = 0;
 	}
 }
 
-HRESULT c_client::function_3c6b41(s_request *request)
+// Callback when the head of the answer is read: the file must be one block of memory, not a cabinet.
+// @retail 0x3c6b41
+HRESULT c_client::storage_check_block_head(s_request *request)
 {
 	if (request->reply_used == 0 || request->reply_used != request->reply_size || ((s_file_head *)request->reply)->packing != PACKING_BLOCK)
 		return STORAGE_WRONG_PACKING;
@@ -987,7 +1020,8 @@ HRESULT c_client::function_3c6b41(s_request *request)
 }
 
 // the time of a package that is on the disk already
-void __stdcall function_3c6b6f(dword facility, const char *path, s_time *out)
+// @retail 0x3c6b6f
+void __stdcall online_storage_get_folder_time(dword facility, const char *path, s_time *out)
 {
 	char copy[0x100];
 	s_file_attributes attributes;
@@ -1015,7 +1049,9 @@ void __stdcall function_3c6b6f(dword facility, const char *path, s_time *out)
 	out->high = 0;
 }
 
-HRESULT c_client::function_3c6c13(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
+// Starts to bring a stored package into a folder. The server gets the time of the copy that is there already.
+// @retail 0x3c6c13
+HRESULT c_client::storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
@@ -1023,7 +1059,7 @@ HRESULT c_client::function_3c6c13(long facility, dword user, const wchar *name, 
 	dword length;
 	dword space;
 	s_time time;
-	s_install *task = (s_install *)function_3c20a0(0x2a2fc, 0x204c);
+	s_install *task = (s_install *)memory_allocate_cleared(0x2a2fc, 0x204c);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -1031,16 +1067,16 @@ HRESULT c_client::function_3c6c13(long facility, dword user, const wchar *name, 
 	}
 	{
 		s_limit_task *wait = &task->limit_task;
-		function_3b064a(wait);
+		task_init(wait);
 		wait->event = event;
-		wait->run = &c_client::function_3c6ae3;
+		wait->run = &c_client::storage_limit_run;
 		wait->cleanup = 0;
 		wait->facility = facility;
-		result = function_3b2e89(task, 0, storage_title_id, 0, 0, PLACE_GIVEN, PACKAGE_PLAIN, 30000, wait, 0, event);
+		result = package_init(task, 0, storage_title_id, 0, 0, PLACE_GIVEN, PACKAGE_PLAIN, 30000, wait, 0, event);
 		if (FAILED(result))
 			goto failed;
-		task->close = &c_client::function_3c6b0b;
-		result = function_3a38b7(SERVICE_STORAGE, &task->address);
+		task->close = &c_client::storage_download_close;
+		result = service_get_info(SERVICE_STORAGE, &task->address);
 		if (FAILED(result))
 			goto failed;
 		s_names *names = (s_names *)(wait + 1);
@@ -1070,7 +1106,7 @@ bad_name:
 		else
 		{
 			length = sizeof(names->path);
-			result = function_3c75b1(facility, names->name, path, &length);
+			result = storage_get_folder(facility, names->name, path, &length);
 			if (FAILED(result))
 				goto failed;
 		}
@@ -1078,25 +1114,25 @@ bad_name:
 		strcpy(task->output, path);
 		strcat(task->output, "cache.xcd");
 		DeleteFileA(task->output);
-		function_3c6b6f(facility, path, &time);
-		result = function_3c8ab3(name, 0, 1, event, &file_request->name_task);
+		online_storage_get_folder_time(facility, path, &time);
+		result = storage_lookup_start(name, 0, 1, event, &file_request->name_task);
 		if (FAILED(result))
 			goto failed;
 		length = sizeof(task->output);
 		char *output = task->output;
-		result = function_3c7394(facility, ACTION_READ, user, names->name, 0, 0, 0, 0, &time, 0, output, &length);
+		result = storage_write_name(facility, ACTION_READ, user, names->name, 0, 0, 0, 0, &time, 0, output, &length);
 		if (FAILED(result))
 			goto failed;
 		space = sizeof(task->output) - length;
-		if (SUCCEEDED(function_3c7955(facility, user, task->output + length, &space, event, &file_request->teams_task)))
+		if (SUCCEEDED(storage_add_teams(facility, user, task->output + length, &space, event, &file_request->teams_task)))
 			length += space;
-		function_3b064a(file_request);
+		task_init(file_request);
 		space = sizeof(task->output) - length;
 		file_request->event = event;
 		file_request->user = user;
 		file_request->body = output;
-		file_request->run = &c_client::function_3c77a3;
-		file_request->cleanup = &c_client::function_3c6b10;
+		file_request->run = &c_client::storage_file_request_run;
+		file_request->cleanup = &c_client::storage_file_request_close;
 		file_request->request = task;
 		const char *url = "/stfd/readfile.ashx";
 		file_request->url = url;
@@ -1106,7 +1142,7 @@ bad_name:
 		s_large position;
 		position.low = 0;
 		position.high = 0;
-		result = function_3b91a8(url, 0, 0, output, length, 0, position.value, task);
+		result = web_download_start(url, 0, 0, output, length, 0, position.value, task);
 		if (FAILED(result))
 			goto failed;
 		task->flag_bytes[2] |= REQUEST_FILLS_REPLY;
@@ -1118,13 +1154,15 @@ bad_name:
 	}
 failed:
 	if (task->file_request != 0)
-		function_3b0670(task->file_request);
-	function_3c20d7(task);
+		task_close(task->file_request);
+	memory_free_untagged(task);
 done:
 	return result;
 }
 
-HRESULT c_client::function_3c6f4d(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out)
+// Starts to read a stored block into memory.
+// @retail 0x3c6f4d
+HRESULT c_client::storage_download_to_memory(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out)
 {
 	long team = facility == FACILITY_TEAM;
 	if (this == 0)
@@ -1134,7 +1172,7 @@ HRESULT c_client::function_3c6f4d(long facility, dword user, const wchar *name, 
 	dword length = size + 0x510;
 	if (team)
 		length += TEAMS_SIZE;
-	s_file_task *task = (s_file_task *)function_3c20a0(length, 0x20a9);
+	s_file_task *task = (s_file_task *)memory_allocate_cleared(length, 0x20a9);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -1147,7 +1185,7 @@ HRESULT c_client::function_3c6f4d(long facility, dword user, const wchar *name, 
 		buffer = file_request->buffer;
 		size += 0x1f4;
 		char *body = (char *)buffer + size;
-		result = function_3a38b7(SERVICE_STORAGE, &task->request.address);
+		result = service_get_info(SERVICE_STORAGE, &task->request.address);
 		if (FAILED(result))
 			goto failed;
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
@@ -1157,17 +1195,17 @@ HRESULT c_client::function_3c6f4d(long facility, dword user, const wchar *name, 
 			goto failed;
 		}
 		length = 0x198;
-		result = function_3c7394(facility, ACTION_READ, user, text, 0, 0, 0, 0, 0, 0, body, &length);
+		result = storage_write_name(facility, ACTION_READ, user, text, 0, 0, 0, 0, 0, 0, body, &length);
 		if (FAILED(result))
 			goto failed;
 		dword space = 0x198;
 		if (team)
 			space += TEAMS_SIZE;
-		result = function_3c7b28(facility, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", buffer, size, 0, 0, flags, 60000, event, file_request, &c_client::function_3c77a3, &c_client::function_3c791a, &c_client::function_3c6b41);
+		result = storage_block_start(facility, user, task, name, body, length, space, sizeof(s_file_head), "/stfd/readfile.ashx", buffer, size, 0, 0, flags, 60000, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, &c_client::storage_check_block_head);
 		if (FAILED(result))
 		{
 failed:
-			function_3c20d7(task);
+			memory_free_untagged(task);
 		}
 		else
 			*out = task;
@@ -1176,7 +1214,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c70c5(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
+// Copies what has arrived into the caller's memory; an error if the block is larger. Also gives its size and times.
+// @retail 0x3c70c5
+HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *created, s_time *written)
 {
 	HRESULT result = 0;
 	if (FAILED(task->request.result))
@@ -1226,7 +1266,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c71b6(s_install *task, const byte *data)
+// Head of a package that is not encrypted: keeps it and asks a server whether its signature is good.
+// @retail 0x3c71b6
+HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 {
 	HRESULT result;
 	s_sha sha;
@@ -1246,10 +1288,10 @@ HRESULT c_client::function_3c71b6(s_install *task, const byte *data)
 		function_2d6f84(&sha, check->digest);
 		memcpy(check->signature, data + 0x80, sizeof(check->signature));
 	}
-	result = function_3ba40f(SERVICE_SIGNATURES, 1, "/xsig/VerifySignature.ashx", task->check_reply, 0x817d, 0, 0, &task->check, sizeof(task->check), 10000, task->event, &task->request, 0, 0);
+	result = web_request_init(SERVICE_SIGNATURES, 1, "/xsig/VerifySignature.ashx", task->check_reply, 0x817d, 0, 0, &task->check, sizeof(task->check), 10000, task->event, &task->request, 0, 0);
 	if (FAILED(result))
 		goto done;
-	result = function_3b1165(&(task->head = *(const s_cabinet *)data));
+	result = package_check_head(&(task->head = *(const s_cabinet *)data));
 	if (FAILED(result))
 		goto done;
 	return 0;

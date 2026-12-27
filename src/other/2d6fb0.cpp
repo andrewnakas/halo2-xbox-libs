@@ -6,8 +6,8 @@ void function_2d6fb0()
 	function_1edf40();
 }
 
-extern "C" void __stdcall XcspFreeEverything();
+extern "C" void __stdcall signature_file_reset();
 void function_36d1d7()
 {
-	XcspFreeEverything();
+	signature_file_reset();
 }

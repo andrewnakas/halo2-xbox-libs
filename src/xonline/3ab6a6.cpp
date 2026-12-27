@@ -45,6 +45,8 @@ extern "C"
 }
 
 struct __single_inheritance c_client;
+typedef HRESULT (c_client::*client_method)(void *);           // a step of a task or a call-back of a request, whatever it is given
+#define CLIENT_METHOD(name) reinterpret_cast<client_method>(&c_client::name)
 struct s_user;
 
 struct s_task                     // the head of every task
@@ -127,16 +129,16 @@ struct s_file_callback { HRESULT (c_client::*run)(s_file_callback *); void *clea
 
 struct s_stream                   // how the request gets its body
 {
-	void (*more)();
-	void (*received)();
-	void (*notify)();
+	client_method more;
+	client_method received;
+	client_method notify;
 	dword close;                  // 0xc
 	dword before;                 // 0x10: tasks to wait for before the start, before each block, at the end
 	void *block;                  // 0x14
 	dword after;                  // 0x18
 };
 
-struct s_wait_task { void (*run)(); void *unknown_04; void *event; dword state; };
+struct s_wait_task { client_method run; void *unknown_04; void *event; dword state; };
 
 struct s_upload                   // the web request that sends a file, 0x150 bytes
 {
@@ -244,6 +246,7 @@ struct s_upload_head              // 0x90 bytes, behind the name
 
 struct s_user { qword id; byte flags; byte field_9; byte unknown_0a[0x70 - 0xa]; };
 
+HRESULT __stdcall online_storage_check_file_name(s_file_name *name);
 struct c_client
 {
 	long references;              // 0x0
@@ -252,72 +255,72 @@ struct c_client
 	byte unknown_0c[0x1850 - 0xc];
 	dword storage_title_id;       // 0x1850: the title whose storage is used
 
-	HRESULT function_3ab8c8(s_files_task *task, byte field_9, dword packing, byte *out, dword *size);
-	HRESULT function_3ab9f4(s_file_callback *callback);
-	HRESULT function_3abb72(s_files_task *task);
-	HRESULT function_3abc79(s_files_task *task);
-	HRESULT function_3abca3(s_files_task *task);
-	HRESULT function_3abce5(s_files_task *task);
-	HRESULT function_3abd12(s_files_task *task);
-	HRESULT function_3abdc0(s_files_task *task);
-	HRESULT function_3abf4c(s_files_task *task);
-	HRESULT function_3ac002(s_files_task *task);
-	HRESULT function_3ac0cd(s_files_task *task);
-	HRESULT function_3ac130(s_files_task *task);
-	HRESULT function_3ac2d0(s_files_task *task);
-	HRESULT function_3ac4a2(s_files_task *task);
-	HRESULT function_3ac62b(s_files_task *task);
-	HRESULT function_3ac658(s_files_task *task);
-	HRESULT function_3ac682(s_files_task *task);
-	HRESULT function_3ac7cb(s_files_task *task);
-	void function_3ac847(s_files_task *task);
-	HRESULT function_3ac879(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event);
-	HRESULT function_3aca10(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out);
+	HRESULT storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *size);
+	HRESULT storage_upload_count_file(s_file_callback *callback);
+	HRESULT storage_upload_list_files(s_files_task *task);
+	HRESULT storage_upload_wait_before(s_files_task *task);
+	HRESULT storage_upload_find_server(s_files_task *task);
+	HRESULT storage_upload_wait_teams(s_files_task *task);
+	HRESULT storage_upload_start_signatures(s_files_task *task);
+	HRESULT storage_upload_block_read(s_files_task *task);
+	HRESULT storage_upload_block_written(s_files_task *task);
+	HRESULT storage_upload_end_file(s_files_task *task);
+	HRESULT storage_upload_last_written(s_files_task *task);
+	HRESULT storage_upload_add_signatures(s_files_task *task);
+	HRESULT storage_upload_end_cabinet(s_files_task *task);
+	HRESULT storage_upload_send(s_files_task *task);
+	HRESULT storage_upload_sending(s_files_task *task);
+	HRESULT storage_upload_wait_after(s_files_task *task);
+	HRESULT storage_upload_clean_up(s_files_task *task);
+	HRESULT storage_upload_step(s_files_task *task);
+	void storage_upload_close(s_files_task *task);
+	HRESULT storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event);
+	HRESULT storage_upload_folder_start(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out);
 
-	s_user *function_3a0f6c();
-	HRESULT function_3a38b7(long service, void *);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b99e0(const char *url, long, long, const byte *body, dword size, s_upload *upload);
-	HRESULT function_3ba7b3(dword, dword, dword, dword);
-	HRESULT function_3c164b(long service, long, s_upload *upload, int64 size, dword *, dword *);
-	void function_3c1f83(void *request);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d7(void *);
-	void *function_3c20f9(dword size, dword tag);
-	void function_3c210d(void *);
-	HRESULT function_3c2195(s_transfer *transfer, long write);
-	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT function_3c224d(s_transfer *transfer, dword *size, byte **data);
-	HRESULT function_3c6c13(dword, dword, dword, dword, dword, dword, dword);
-	HRESULT function_3c6f4d(dword, dword, dword, dword, dword, dword, dword, dword);
-	HRESULT function_3c70c5(dword, dword, dword, dword, dword, dword);
-	HRESULT function_3c72f2(s_file_name *name);
-	HRESULT function_3c737a(long facility);
-	HRESULT function_3c7394(long facility, long, long user, const char *name, long, long, long, long, qword *time, long, byte *out, dword *size);
-	HRESULT function_3c7761(void *task, void *out);
-	HRESULT function_3c7955(long facility, long user, byte *out, dword *size, void *event, void **task);
-	HRESULT function_3c79f2(dword, dword, dword, qword, dword, dword, dword);
-	HRESULT function_3c817c(void *file, dword size);
-	HRESULT function_3c8ab3(const wchar *name, long, long, void *event, void **task);
-	HRESULT function_3c95f7(const char *path, long, dword, long, long, s_file_callback *callback, void *event, s_find *find);
+	s_user *logon_get_users();
+	HRESULT service_get_info(long service, void *);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT web_request_start(const char *url, long, long, const byte *body, dword size, s_upload *upload);
+	HRESULT stats_write_get_result(dword, dword, dword, dword);
+	HRESULT web_request_begin_call(long service, long, s_upload *upload, int64 size, dword *, dword *);
+	void web_request_shut_down(void *request);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free_untagged(void *);
+	void *heap_allocate_cleared(dword size, dword tag);
+	void heap_free(void *);
+	HRESULT file_transfer_start(s_transfer *transfer, long write);
+	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
+	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
+	HRESULT storage_download(dword, dword, dword, dword, dword, dword, dword);
+	HRESULT storage_download_to_memory(dword, dword, dword, dword, dword, dword, dword, dword);
+	HRESULT storage_download_get_result(dword, dword, dword, dword, dword, dword);
+	HRESULT storage_check_facility(long facility);
+	HRESULT storage_write_name(long facility, long, long user, const char *name, long, long, long, long, qword *time, long, byte *out, dword *size);
+	HRESULT storage_get_server(void *task, void *out);
+	HRESULT storage_add_teams(long facility, long user, byte *out, dword *size, void *event, void **task);
+	HRESULT storage_make_path(dword, dword, dword, qword, dword, dword, dword);
+	HRESULT file_set_size(void *file, dword size);
+	HRESULT storage_lookup_start(const wchar *name, long, long, void *event, void **task);
+	HRESULT folder_walk_init(const char *path, long, dword, long, long, s_file_callback *callback, void *event, s_find *find);
+
+	HRESULT web_request_has_more(void *);
+	HRESULT web_request_no_callback(void *);
+	HRESULT web_request_file_run(void *);
+	HRESULT web_request_read_block(void *);
 };
 
-extern c_client *data_48480c;
-extern void *data_466d54;
-extern files_callback const data_56b0f8[17];
+extern c_client *g_online_client;
+extern void *g_signature_file_handle;
+extern files_callback const g_online_storage_upload_steps[17];
 
 void function_36d1d7();
-HRESULT __stdcall function_3c7357(s_file_name *name, dword *size);
+HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size);
 void __stdcall function_2d61cb(void *event);
 void __stdcall function_2d6f84(s_sha *sha, void *hash);
 void __stdcall function_2d6f8a(s_sha *sha, const void *data, dword size);
 void __stdcall function_2d6f90(s_sha *sha);
-void function_3b9b4f();
-void function_3b9b7b();
-void function_3b9c7e();
-void function_3ba635();
 
 #define ONLINE_DONE              0x1500f0     // the task is finished
 #define ONLINE_NO_USER           0x80150003   // nobody is logged on there
@@ -345,32 +348,44 @@ enum
 
 #define LAST_ERROR() HRESULT_FROM_WIN32(GetLastError())
 
-HRESULT __stdcall function_3ab6a6(dword task, dword files, dword references, dword count)
+// Public entry: the result of writing statistics, with the file that has to follow, if one is wanted.
+// @retail 0x3ab6a6
+HRESULT __stdcall XOnlineStatWriteGetResult(dword task, dword files, dword references, dword count)
 {
-	return data_48480c->function_3ba7b3(task, files, references, count);
+	return g_online_client->stats_write_get_result(task, files, references, count);
 }
 
-HRESULT __stdcall function_3ab6b1(dword facility, dword user_id_low, dword user_id_high, qword team_id, dword name, dword path, dword size)
+// Public entry: makes the name of a file on the storage server.
+// @retail 0x3ab6b1
+HRESULT __stdcall XOnlineStorageCreateServerPath(dword facility, dword user_id_low, dword user_id_high, qword team_id, dword name, dword path, dword size)
 {
-	return data_48480c->function_3c79f2(facility, user_id_low, user_id_high, team_id, name, path, size);
+	return g_online_client->storage_make_path(facility, user_id_low, user_id_high, team_id, name, path, size);
 }
 
-HRESULT __stdcall function_3ab6db(dword facility, dword user, dword name, dword directory, dword flags, dword event, dword out)
+// Public entry: brings a stored package into a folder.
+// @retail 0x3ab6db
+HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, dword name, dword directory, dword flags, dword event, dword out)
 {
-	return data_48480c->function_3c6c13(facility, user, name, directory, flags, event, out);
+	return g_online_client->storage_download(facility, user, name, directory, flags, event, out);
 }
 
-HRESULT __stdcall function_3ab6ea(dword facility, dword user, dword name, dword buffer, dword size, dword flags, dword event, dword out)
+// Public entry: brings a stored block into memory.
+// @retail 0x3ab6ea
+HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, dword name, dword buffer, dword size, dword flags, dword event, dword out)
 {
-	return data_48480c->function_3c6f4d(facility, user, name, buffer, size, flags, event, out);
+	return g_online_client->storage_download_to_memory(facility, user, name, buffer, size, flags, event, out);
 }
 
-HRESULT __stdcall function_3ab6f9(dword task, dword data, dword size, dword total, dword created, dword written)
+// Public entry: size and times of a block that was brought into memory.
+// @retail 0x3ab6f9
+HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(dword task, dword data, dword size, dword total, dword created, dword written)
 {
-	return data_48480c->function_3c70c5(task, data, size, total, created, written);
+	return g_online_client->storage_download_get_result(task, data, size, total, created, written);
 }
 
-HRESULT __stdcall function_3ab708(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes)
+// Writes the entry of one file into the list of a cabinet and adds it to the hash of that list.
+// @retail 0x3ab708
+HRESULT __stdcall cabinet_write_file_entry(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes)
 {
 	HRESULT result = 0;
 	s_cabinet_file file;
@@ -397,7 +412,9 @@ HRESULT __stdcall function_3ab708(s_files_task *task, dword offset, const char *
 	return result;
 }
 
-HRESULT __stdcall function_3ab7ff(s_files_task *task)
+// Fills the space between the list of files and the data of the first folder with zeros.
+// @retail 0x3ab7ff
+HRESULT __stdcall cabinet_fill_file_list(s_files_task *task)
 {
 	HRESULT result = 0;
 	dword size = task->folders[0].offset - task->entries_position.low;
@@ -422,10 +439,12 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3ab8c8(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size)
+// Puts together what the server gets in front of the cabinet: the name, then title, sizes and the hash of the signature.
+// @retail 0x3ab8c8
+HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size)
 {
 	dword size = 0;
-	HRESULT result = function_3c72f2(&task->name);
+	HRESULT result = online_storage_check_file_name(&task->name);
 	if (SUCCEEDED(result))
 	{
 		size = task->name.size;
@@ -434,7 +453,7 @@ HRESULT c_client::function_3ab8c8(s_files_task *task, byte field_9, dword packin
 			memcpy(out, task->name.body, size);
 			out += task->name.size;
 		}
-		s_user *users = function_3a0f6c();
+		s_user *users = logon_get_users();
 		if (users == 0)
 			return ONLINE_NO_USER;
 		dword i;
@@ -465,7 +484,10 @@ HRESULT c_client::function_3ab8c8(s_files_task *task, byte field_9, dword packin
 	return result;
 }
 
-HRESULT c_client::function_3ab9f4(s_file_callback *callback)
+// Called for each file that is found: keeps its path, adds up the sizes and enters it into the signature file with an empty
+// hash, so that the size of that file becomes known.
+// @retail 0x3ab9f4
+HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 {
 	s_files_task *task = (s_files_task *)((byte *)callback - 0x1424);
 	s_find *find = (s_find *)((byte *)callback - 0x378);
@@ -490,9 +512,12 @@ HRESULT c_client::function_3ab9f4(s_file_callback *callback)
 	return ONLINE_DONE;
 }
 
-HRESULT c_client::function_3abb72(s_files_task *task)
+// Step 0: goes through the files of the folder. At the end it writes the signature file once to learn its size, and checks the
+// size of all against the limit.
+// @retail 0x3abb72
+HRESULT c_client::storage_upload_list_files(s_files_task *task)
 {
-	HRESULT result = function_3b065b(&task->find);
+	HRESULT result = task_continue(&task->find);
 	if (result != 0 && SUCCEEDED(result))
 	{
 		if (task->file_count == 0)
@@ -537,12 +562,14 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3abc79(s_files_task *task)
+// Step 1: waits for the task that came with the name to run first, if there is one.
+// @retail 0x3abc79
+HRESULT c_client::storage_upload_wait_before(s_files_task *task)
 {
 	HRESULT result = 0;
 	if (task->name.before != 0)
 	{
-		result = function_3b065b((void *)task->name.before);
+		result = task_continue((void *)task->name.before);
 		if (result == 0 || FAILED(result))
 			goto done;
 		result = 0;
@@ -552,12 +579,14 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3abca3(s_files_task *task)
+// Step 2: waits until the address of the server is known.
+// @retail 0x3abca3
+HRESULT c_client::storage_upload_find_server(s_files_task *task)
 {
-	HRESULT result = function_3b065b(task->name_task);
+	HRESULT result = task_continue(task->name_task);
 	if (result != 0 && SUCCEEDED(result))
 	{
-		result = function_3c7761(task->name_task, task->upload.address);
+		result = storage_get_server(task->name_task, task->upload.address);
 		if (SUCCEEDED(result))
 		{
 			task->step = STEP_WAIT_TEAMS;
@@ -567,12 +596,14 @@ HRESULT c_client::function_3abca3(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3abce5(s_files_task *task)
+// Step 3: waits until the teams of the user are known, if they had to be asked for.
+// @retail 0x3abce5
+HRESULT c_client::storage_upload_wait_teams(s_files_task *task)
 {
 	HRESULT result = 0;
 	if (task->teams_task != 0)
 	{
-		result = function_3b065b(task->teams_task);
+		result = task_continue(task->teams_task);
 		if (result == 0 || FAILED(result))
 			goto done;
 		result = 0;
@@ -582,7 +613,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3abd12(s_files_task *task)
+// Step 5: starts the signature file again, this time for the real hashes.
+// @retail 0x3abd12
+HRESULT c_client::storage_upload_start_signatures(s_files_task *task)
 {
 	HRESULT result = 0;
 	strcpy(task->path, task->directory);
@@ -594,14 +627,16 @@ HRESULT c_client::function_3abd12(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3abdc0(s_files_task *task)
+// Step 7: a block of the file is read: puts it behind the output, starts to write all whole sectors and to read the next block.
+// @retail 0x3abdc0
+HRESULT c_client::storage_upload_block_read(s_files_task *task)
 {
 	dword size;
 	byte *data;
-	HRESULT result = function_3b065b(&task->read);
+	HRESULT result = task_continue(&task->read);
 	if (result == 0 || FAILED(result))
 		goto done;
-	result = function_3c224d(&task->read, &size, &data);
+	result = file_transfer_get_result(&task->read, &size, &data);
 	if (FAILED(result))
 		goto done;
 	function_2d6f8a(&task->file_sha, data, size);
@@ -616,14 +651,14 @@ HRESULT c_client::function_3abdc0(s_files_task *task)
 	task->folders[task->folder].block_count++;
 	function_2d6f8a(&task->folder_sha, block, size);
 	task->output_used += size;
-	function_3c21f5(task->write.file, task->output, task->output_used & ~0x1ff, task->write_position, task->event, &task->write);
-	result = function_3c2195(&task->write, 0);
+	file_transfer_init(task->write.file, task->output, task->output_used & ~0x1ff, task->write_position, task->event, &task->write);
+	result = file_transfer_start(&task->write, 0);
 	if (SUCCEEDED(result))
 	{
 		if (task->file_position.value < task->file_size)
 		{
-			function_3c21f5(task->read.file, task->input, 0x8000, task->file_position, task->event, &task->read);
-			result = function_3c2195(&task->read, 1);
+			file_transfer_init(task->read.file, task->input, 0x8000, task->file_position, task->event, &task->read);
+			result = file_transfer_start(&task->read, 1);
 			if (FAILED(result))
 				goto done;
 		}
@@ -635,14 +670,16 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3abf4c(s_files_task *task)
+// Step 8: the sectors are written: moves the rest to the front and goes on with the next block, or with the end of the file.
+// @retail 0x3abf4c
+HRESULT c_client::storage_upload_block_written(s_files_task *task)
 {
 	dword size;
 	byte *data;
-	HRESULT result = function_3b065b(&task->write);
+	HRESULT result = task_continue(&task->write);
 	if (result != 0 && SUCCEEDED(result))
 	{
-		result = function_3c224d(&task->write, &size, &data);
+		result = file_transfer_get_result(&task->write, &size, &data);
 		if (SUCCEEDED(result))
 		{
 			task->output_used -= size;
@@ -660,7 +697,9 @@ HRESULT c_client::function_3abf4c(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac002(s_files_task *task)
+// Step 9: closes the file and enters its hash into the signature file.
+// @retail 0x3ac002
+HRESULT c_client::storage_upload_end_file(s_files_task *task)
 {
 	HRESULT result = 0;
 	byte hash[0x14];
@@ -680,14 +719,16 @@ HRESULT c_client::function_3ac002(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac0cd(s_files_task *task)
+// Step 10: the last sector of the files is written.
+// @retail 0x3ac0cd
+HRESULT c_client::storage_upload_last_written(s_files_task *task)
 {
 	dword size;
 	byte *data;
-	HRESULT result = function_3b065b(&task->write);
+	HRESULT result = task_continue(&task->write);
 	if (result != 0 && SUCCEEDED(result))
 	{
-		result = function_3c224d(&task->write, &size, &data);
+		result = file_transfer_get_result(&task->write, &size, &data);
 		if (SUCCEEDED(result))
 		{
 			task->write_position.value += task->output_used;
@@ -700,13 +741,15 @@ HRESULT c_client::function_3ac0cd(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac130(s_files_task *task)
+// Step 11: finishes the signature file and copies it into the first folder of the cabinet.
+// @retail 0x3ac130
+HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 {
 	HRESULT result;
 	void *file = (void *)-1;
 	int64 size;
 	dword from, to, count;
-	if (!DuplicateHandle(0, data_466d54, 0, &file, 0, 0, 2))
+	if (!DuplicateHandle(0, g_signature_file_handle, 0, &file, 0, 0, 2))
 	{
 		result = LAST_ERROR();
 		goto close;
@@ -764,10 +807,12 @@ close:
 	return result;
 }
 
-HRESULT c_client::function_3ac2d0(s_files_task *task)
+// Step 12: fills in the hashes, signs the head of the cabinet, writes head and folders, and cuts the file to its size.
+// @retail 0x3ac2d0
+HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 {
 	task->cabinet.size = task->packed_size;
-	HRESULT result = function_3ab7ff(task);
+	HRESULT result = cabinet_fill_file_list(task);
 	if (FAILED(result))
 		return result;
 	function_2d6f84(&task->files_sha, task->cabinet.files_hash);
@@ -802,7 +847,7 @@ HRESULT c_client::function_3ac2d0(s_files_task *task)
 		return LAST_ERROR();
 	CloseHandle(task->cabinet_file);
 	task->cabinet_file = (void *)-1;
-	result = function_3c817c(task->write.file, task->packed_size);
+	result = file_set_size(task->write.file, task->packed_size);
 	if (SUCCEEDED(result))
 	{
 		task->written += task->folders[1].offset;
@@ -811,12 +856,14 @@ HRESULT c_client::function_3ac2d0(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac4a2(s_files_task *task)
+// Step 13: starts the web request that sends the cabinet.
+// @retail 0x3ac4a2
+HRESULT c_client::storage_upload_send(s_files_task *task)
 {
 	s_upload *upload = &task->upload;
 	upload->buffer = task->output;
 	upload->buffer_size = sizeof(task->output);
-	function_3b064a(upload);
+	task_init(upload);
 	upload->task.event = task->event;
 	upload->task.result = 0;
 	upload->final = 0;
@@ -826,37 +873,37 @@ HRESULT c_client::function_3ac4a2(s_files_task *task)
 	upload->sent = 0;
 	upload->timeout = 60000;
 	upload->method = 0;
-	HRESULT result = function_3c164b(15, 0, upload, upload->size, &upload->delay, &upload->call_number);
+	HRESULT result = web_request_begin_call(15, 0, upload, upload->size, &upload->delay, &upload->call_number);
 	if (SUCCEEDED(result))
 	{
 		upload->flags |= 0x10000;
 		if (upload->delay > 60000)
 			upload->delay = 60000;
-		function_3b064a(&upload->wait);
-		upload->wait.run = function_3b9c7e;
+		task_init(&upload->wait);
+		upload->wait.run = CLIENT_METHOD(web_request_file_run);
 		upload->wait.event = task->event;
 		upload->wait.state = 0;
 		s_stream *stream = &upload->stream;
-		stream->more = function_3b9b4f;
-		stream->received = function_3b9b7b;
-		stream->notify = function_3ba635;
+		stream->more = CLIENT_METHOD(web_request_has_more);
+		stream->received = CLIENT_METHOD(web_request_no_callback);
+		stream->notify = CLIENT_METHOD(web_request_read_block);
 		stream->close = 0;
 		stream->before = 0;
 		stream->block = &upload->wait;
 		stream->after = 0;
 		dword size = sizeof(task->input);
-		result = function_3ab8c8(task, 0, 0, task->input, &size);
+		result = storage_put_upload_head(task, 0, 0, task->input, &size);
 		if (SUCCEEDED(result))
 		{
 			if (task->name.facility == FACILITY_TEAM)
 			{
 				dword left = sizeof(task->input) - size;
-				result = function_3c7955(FACILITY_TEAM, task->user, task->input + size, &left, task->event, &task->teams_task);
+				result = storage_add_teams(FACILITY_TEAM, task->user, task->input + size, &left, task->event, &task->teams_task);
 				if (FAILED(result))
 					return result;
 				size += left;
 			}
-			result = function_3b99e0("/stfd/writefile.ashx", 0, 0, task->input, size, upload);
+			result = web_request_start("/stfd/writefile.ashx", 0, 0, task->input, size, upload);
 			if (SUCCEEDED(result))
 			{
 				task->flags |= FILES_WAIT;
@@ -867,9 +914,11 @@ HRESULT c_client::function_3ac4a2(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac62b(s_files_task *task)
+// Step 14: waits until the cabinet is sent.
+// @retail 0x3ac62b
+HRESULT c_client::storage_upload_sending(s_files_task *task)
 {
-	HRESULT result = function_3b065b(&task->upload);
+	HRESULT result = task_continue(&task->upload);
 	if (result != 0)
 	{
 		if (SUCCEEDED(result))
@@ -883,12 +932,14 @@ HRESULT c_client::function_3ac62b(s_files_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ac658(s_files_task *task)
+// Step 15: runs the task that came with the name to follow the transfer, if there is one.
+// @retail 0x3ac658
+HRESULT c_client::storage_upload_wait_after(s_files_task *task)
 {
 	HRESULT result = 0;
 	if (task->name.after != 0)
 	{
-		result = function_3b065b((void *)task->name.after);
+		result = task_continue((void *)task->name.after);
 		if (result == 0 || FAILED(result))
 			goto done;
 		result = 0;
@@ -907,9 +958,11 @@ __forceinline void close_file(void **file)
 	}
 }
 
-HRESULT c_client::function_3ac682(s_files_task *task)
+// Step 16, and after an error: closes everything and deletes the cabinet and the signature file.
+// @retail 0x3ac682
+HRESULT c_client::storage_upload_clean_up(s_files_task *task)
 {
-	function_3c1f83(&task->upload);
+	web_request_shut_down(&task->upload);
 	function_36d1d7();
 	close_file(&task->read.file);
 	close_file(&task->write.file);
@@ -922,38 +975,41 @@ HRESULT c_client::function_3ac682(s_files_task *task)
 	DeleteFileA(task->path);
 	if (task->name.before != 0)
 	{
-		function_3b0670((void *)task->name.before);
+		task_close((void *)task->name.before);
 		task->name.before = 0;
 	}
 	if (task->name.after != 0)
 	{
-		function_3b0670((void *)task->name.after);
+		task_close((void *)task->name.after);
 		task->name.after = 0;
 	}
 	if (task->name_task != 0)
 	{
-		function_3b0670(task->name_task);
+		task_close(task->name_task);
 		task->name_task = 0;
 	}
 	if (task->teams_task != 0)
 	{
-		function_3b0670(task->teams_task);
+		task_close(task->teams_task);
 		task->teams_task = 0;
 	}
 	task->step = STEP_DONE;
 	return 0;
 }
 
-HRESULT c_client::function_3ac7cb(s_files_task *task)
+// Does the next step of the task. Unless a read or write is under way, it sets the event itself, so that the caller comes back
+// at once.
+// @retail 0x3ac7cb
+HRESULT c_client::storage_upload_step(s_files_task *task)
 {
 	HRESULT result;
 	if (task->step < STEP_DONE)
-		result = (this->*data_56b0f8[task->step])(task);
+		result = (this->*g_online_storage_upload_steps[task->step])(task);
 	else if (task->step != STEP_DONE)
 		result = E_FAIL;
 	if (FAILED(result))
 	{
-		function_3ac682(task);
+		storage_upload_clean_up(task);
 		task->result = result;
 		task->step = STEP_DONE;
 	}
@@ -970,41 +1026,45 @@ HRESULT c_client::function_3ac7cb(s_files_task *task)
 	return result;
 }
 
-void c_client::function_3ac847(s_files_task *task)
+// Ends the task and frees it.
+// @retail 0x3ac847
+void c_client::storage_upload_close(s_files_task *task)
 {
-	function_3ac682(task);
+	storage_upload_clean_up(task);
 	task->state = 5;
 	if (task->upload.pooled)
-		function_3c210d(task);
+		heap_free(task);
 	else
-		function_3c20d7(task);
+		memory_free_untagged(task);
 }
 
-HRESULT c_client::function_3ac879(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
+// Fills in a new task: checks the name of the file and copies it with the tasks that come with it.
+// @retail 0x3ac879
+HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {
 	HRESULT result;
 	byte service[0xc];
 	dword size;
 	dword length = strlen(directory);
 	memset(task, 0, 0x21f58);
-	function_3b064a(task);
+	task_init(task);
 	task->step = STEP_LIST;
 	task->cabinet_file = (void *)-1;
 	task->event = event;
 	task->title_id = title_id;
 	task->user = user;
 	task->flags = flags;
-	task->run = &c_client::function_3ac7cb;
-	task->cleanup = &c_client::function_3ac847;
+	task->run = &c_client::storage_upload_step;
+	task->cleanup = &c_client::storage_upload_close;
 	task->state = 1;
-	result = function_3a38b7(15, service);
+	result = service_get_info(15, service);
 	if (SUCCEEDED(result))
 	{
-		if (FAILED(function_3c737a(name->facility)))
+		if (FAILED(storage_check_facility(name->facility)))
 			result = STORAGE_BAD_FACILITY;
 		else
 		{
-			result = function_3c7357(name, &size);
+			result = online_storage_get_name_size(name, &size);
 			if (SUCCEEDED(result))
 			{
 				memcpy(&task->name, name, size);
@@ -1052,11 +1112,13 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3aca10(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
+// Starts to send all files of a folder as one cabinet.
+// @retail 0x3aca10
+HRESULT c_client::storage_upload_folder_start(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	s_user *users = function_3a0f6c();
+	s_user *users = logon_get_users();
 	if (users == 0 || users[user].id == 0)
 		return ONLINE_NO_USER;
 	if (user >= 4)
@@ -1066,7 +1128,7 @@ HRESULT c_client::function_3aca10(long facility, dword user, const wchar *name, 
 	dword size = 0x2210c;
 	if (facility == FACILITY_TEAM)
 		size = 0x22160;
-	s_files_task *task = (s_files_task *)(pooled ? function_3c20f9(size, 0x20ac) : function_3c20a0(size, 0x20ac));
+	s_files_task *task = (s_files_task *)(pooled ? heap_allocate_cleared(size, 0x20ac) : memory_allocate_cleared(size, 0x20ac));
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
@@ -1082,7 +1144,7 @@ HRESULT c_client::function_3aca10(long facility, dword user, const wchar *name, 
 	}
 	s_file_name *file = (s_file_name *)task->extra;
 	file->size = 0x198;
-	result = function_3c7394(facility, 1, user, text, 0, 0, 0, 0, &time, 0, file->body, &file->size);
+	result = storage_write_name(facility, 1, user, text, 0, 0, 0, 0, &time, 0, file->body, &file->size);
 	if (FAILED(result))
 		goto failed;
 	file->size -= sizeof(s_upload_head);
@@ -1092,23 +1154,23 @@ HRESULT c_client::function_3aca10(long facility, dword user, const wchar *name, 
 	file->data_size = 0;
 	file->data = 0;
 	file->owner = 0;
-	result = function_3ac879(task, storage_title_id, user, file, directory, flags, event);
+	result = storage_upload_init(task, storage_title_id, user, file, directory, flags, event);
 	if (FAILED(result))
 		goto failed;
 	task->upload.pooled = pooled;
-	function_3b064a(&task->file_found);
+	task_init(&task->file_found);
 	task->file_found.event = event;
-	task->file_found.run = &c_client::function_3ab9f4;
+	task->file_found.run = &c_client::storage_upload_count_file;
 	task->file_found.cleanup = 0;
 	strcpy(task->path, task->directory);
-	result = function_3c95f7(task->path, 0, 0x200, 0, 0, &task->file_found, event, &task->find);
+	result = folder_walk_init(task->path, 0, 0x200, 0, 0, &task->file_found, event, &task->find);
 	if (FAILED(result))
 		goto failed;
-	result = function_3c8ab3(name, 0, 1, event, &task->name_task);
+	result = storage_lookup_start(name, 0, 1, event, &task->name_task);
 	if (FAILED(result))
 		goto failed;
 	size = sizeof(task->input);
-	result = function_3c7955(facility, user, task->input, &size, event, &task->teams_task);
+	result = storage_add_teams(facility, user, task->input, &size, event, &task->teams_task);
 	if (FAILED(result))
 		goto failed;
 	char path[0x200];
@@ -1122,11 +1184,11 @@ HRESULT c_client::function_3aca10(long facility, dword user, const wchar *name, 
 	result = LAST_ERROR();
 failed:
 	if (task->name_task != 0)
-		function_3b0670(task->name_task);
+		task_close(task->name_task);
 	if (pooled)
-		function_3c210d(task);
+		heap_free(task);
 	else
-		function_3c20d7(task);
+		memory_free_untagged(task);
 done:
 	return result;
 }

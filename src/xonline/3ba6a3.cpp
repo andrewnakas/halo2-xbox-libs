@@ -47,7 +47,7 @@ enum { VALUE_EMPTY, VALUE_BYTE, VALUE_WORD, VALUE_DWORD, VALUE_QWORD, VALUE_DOUB
 #define STATS_SERVICE 7                    // number of the statistics servers
 #define STATS_COMMIT_METHOD 7              // their method for a file that is in place
 #define REQUEST_TIMEOUT 30000              // ms
-// kinds of the statistics task, see data_465514
+// kinds of the statistics task, see g_online_stats_page_indices
 #define STATS_WRITE 0
 #define STATS_READ  1
 #define STATS_POST  4                      // the only kind that may wait for another task; nothing here starts one
@@ -237,41 +237,45 @@ struct c_client
 {
 	long references;              // 0x0
 	dword title_id;               // 0x4
+	byte *text_to_utf8(word *length, byte *out, const wchar *text);
 
-	HRESULT function_3ba7b3(s_stats_task *task, void **file, void **references, dword *count);
-	HRESULT function_3ba817(s_stats_task *task, dword count, s_row *rows, dword texts_size, byte *texts);
-	void function_3baaa7(const xuid_t *users, qword *ids);
-	HRESULT function_3bab61(dword caller, dword count, s_change *changes, dword index, dword *size, dword *group);
-	HRESULT function_3bad83(dword caller, dword count, s_change *changes, dword *size, dword *group);
-	void function_3badc9(dword title_id, dword count, s_change *changes, s_changes *out, dword size);
-	HRESULT function_3bb26c(s_stats_task *task);
-	void function_3bb374(s_stats_task *task);
-	HRESULT function_3bb3f8(s_commit_task *task);
-	void function_3bb495(s_commit_task *task);
-	HRESULT function_3bb4af(dword kind, dword body_size, dword reply_size, void *event, s_stats_task **out);
-	HRESULT function_3bb567(dword count, s_row *rows, void *event, s_stats_task **out);
-	HRESULT function_3bb741(dword count, s_row *rows, void *event, s_stats_task **out);
+	HRESULT stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count);
+	HRESULT stats_read_get_result(s_stats_task *task, dword count, s_row *rows, dword texts_size, byte *texts);
+	void stats_sort_users(const xuid_t *users, qword *ids);
+	HRESULT stats_add_change_size(dword caller, dword count, s_change *changes, dword index, dword *size, dword *group);
+	HRESULT stats_changes_size(dword caller, dword count, s_change *changes, dword *size, dword *group);
+	void stats_put_changes(dword title_id, dword count, s_change *changes, s_changes *out, dword size);
+	HRESULT stats_step(s_stats_task *task);
+	void stats_close(s_stats_task *task);
+	HRESULT stats_commit_step(s_commit_task *task);
+	void stats_commit_close(s_commit_task *task);
+	HRESULT stats_create_task(dword kind, dword body_size, dword reply_size, void *event, s_stats_task **out);
+	HRESULT stats_write_start(dword count, s_row *rows, void *event, s_stats_task **out);
+	HRESULT stats_read_start(dword count, s_row *rows, void *event, s_stats_task **out);
 
-	long function_3a389d(qword id);
-	HRESULT function_3ad01c(s_stats_task *task, byte *data, dword size);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b9d63(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, qword *time);
-	HRESULT function_3ba40f(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
-	HRESULT function_3ba54a(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long pool, s_request **out);
-	void function_3c1f83(s_request *request);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
+	long logon_has_user(qword id);
+	HRESULT stats_prepare_file(s_stats_task *task, byte *data, dword size);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT web_request_get_results(s_request *request, byte **data, dword *size, qword *done, qword *total, dword *status, qword *time);
+	HRESULT web_request_init(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
+	HRESULT web_request_send(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers, dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long pool, s_request **out);
+	void web_request_shut_down(s_request *request);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
 };
 #pragma pack(pop)
 
 void __stdcall function_2d61cb(void *event);
-extern const dword data_56b640[5];           // sizes of the types of columns; of a text the most
-extern const s_service data_56b658[8];       // the pages of the statistics servers
-extern const dword data_465514[6];           // which page a kind of task uses
+extern const dword g_online_stats_type_sizes[5];           // sizes of the types of columns; of a text the most
+extern const s_service g_online_stats_pages[8];       // the pages of the statistics servers
+extern const dword g_online_stats_page_indices[6];           // which page a kind of task uses
 
-byte *__stdcall function_3ba6a3(word *length, byte *out, const wchar *text)
+// Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one
+// that cannot be converted, has length 0.
+// @retail 0x3ba6a3
+byte *c_client::text_to_utf8(word *length, byte *out, const wchar *text)
 {
 	int size = lstrlenW(text);
 	if (*text == 0)
@@ -290,7 +294,10 @@ byte *__stdcall function_3ba6a3(word *length, byte *out, const wchar *text)
 	return out + (word)size;
 }
 
-dword __stdcall function_3ba6ff(const s_column *column)
+// How many bytes a column takes in the stream of changes, with its number and the two tags. 0 for a text, which cannot stand
+// there.
+// @retail 0x3ba6ff
+dword __stdcall online_stats_column_size(const s_column *column)
 {
 	switch (column->type)
 	{
@@ -306,7 +313,9 @@ dword __stdcall function_3ba6ff(const s_column *column)
 	return 0;
 }
 
-void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword size)
+// Writes a tag and the bytes of a value, and moves the cursor behind them.
+// @retail 0x3ba726
+void __stdcall online_stats_put_value(byte **cursor, byte type, const void *data, dword size)
 {
 	byte *to = *cursor;
 	*to++ = type;
@@ -318,9 +327,12 @@ void __stdcall function_3ba726(byte **cursor, byte type, const void *data, dword
 	*cursor = to;
 }
 
-void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword)
+// Writes a column into the stream of changes: its number, then its value. The last parameter, the room that is left, is not
+// used.
+// @retail 0x3ba75c
+void __stdcall online_stats_put_column(byte **cursor, const s_column *column, dword)
 {
-	function_3ba726(cursor, VALUE_WORD, &column->id, 2);
+	online_stats_put_value(cursor, VALUE_WORD, &column->id, 2);
 	switch (column->type)
 	{
 	case COLUMN_EMPTY:
@@ -331,18 +343,21 @@ void __stdcall function_3ba75c(byte **cursor, const s_column *column, dword)
 		}
 		break;
 	case COLUMN_DWORD:
-		function_3ba726(cursor, VALUE_DWORD, &column->value, 4);
+		online_stats_put_value(cursor, VALUE_DWORD, &column->value, 4);
 		break;
 	case COLUMN_QWORD:
-		function_3ba726(cursor, VALUE_QWORD, &column->value, 8);
+		online_stats_put_value(cursor, VALUE_QWORD, &column->value, 8);
 		break;
 	case COLUMN_DOUBLE:
-		function_3ba726(cursor, VALUE_DOUBLE, &column->value, 8);
+		online_stats_put_value(cursor, VALUE_DOUBLE, &column->value, 8);
 		break;
 	}
 }
 
-HRESULT c_client::function_3ba7b3(s_stats_task *task, void **file, void **references, dword *count)
+// The result of writing statistics. If the server wants a file, also its name on the server, and the users or teams that refer
+// to it.
+// @retail 0x3ba7b3
+HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
 {
 	void *name = 0;
 	dword reference_count = 0;
@@ -373,7 +388,10 @@ __forceinline s_column *find_column(s_row *row, word id)
 	return 0;
 }
 
-HRESULT c_client::function_3ba817(s_stats_task *task, dword count, s_row *rows, dword texts_size, byte *texts)
+// Copies the values from the answer of the server into the title's columns, the texts into its buffer. Every row must be for
+// the player and board that were asked for.
+// @retail 0x3ba817
+HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_row *rows, dword texts_size, byte *texts)
 {
 	HRESULT result;
 	if (this == 0)
@@ -383,7 +401,7 @@ HRESULT c_client::function_3ba817(s_stats_task *task, dword count, s_row *rows, 
 	dword texts_used = 0;
 	dword size, status;
 	qword done, total;
-	result = function_3b9d63(&task->request, &data, &size, &done, &total, &status, 0);
+	result = web_request_get_results(&task->request, &data, &size, &done, &total, &status, 0);
 	if (FAILED(result))
 		goto done;
 	result = 0;
@@ -432,13 +450,13 @@ HRESULT c_client::function_3ba817(s_stats_task *task, dword count, s_row *rows, 
 			column->type = packed->type;
 			if (column->type != COLUMN_TEXT)
 			{
-				if (size - at < data_56b640[packed->type])
+				if (size - at < g_online_stats_type_sizes[packed->type])
 				{
 					result = ONLINE_BAD_REPLY;
 					goto done;
 				}
-				memcpy(&column->value, data + at, data_56b640[packed->type]);
-				at += data_56b640[packed->type];
+				memcpy(&column->value, data + at, g_online_stats_type_sizes[packed->type]);
+				at += g_online_stats_type_sizes[packed->type];
 			}
 			else if (column->id == COLUMN_ID_NAME)
 			{
@@ -502,7 +520,9 @@ done:
 	return result;
 }
 
-void c_client::function_3baaa7(const xuid_t *users, qword *ids)
+// Copies up to four user ids in rising order; the first id 0 ends the list, and the rest is filled with 0.
+// @retail 0x3baaa7
+void c_client::stats_sort_users(const xuid_t *users, qword *ids)
 {
 	dword count;
 	for (count = 0; count < 4; count++)

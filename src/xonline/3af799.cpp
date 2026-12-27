@@ -294,66 +294,66 @@ struct c_client
 	byte unknown_14c8[0x1854 - 0x14c8];
 	c_title team_title;           // 0x1854
 
-	HRESULT function_3af799(s_member_list *list, s_user_id id, s_team_member *member);
-	HRESULT function_3af833(s_teams_task *task);
-	HRESULT function_3afcc9(dword mask, void *event, s_request *target, byte *out, dword size, s_teams_task **task);
-	HRESULT function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task);
-	void function_3afd7c(s_search_task *task);
-	dword function_3afdbb(dword rows, dword count, const s_column *columns);
-	dword function_3afe14(byte *out, dword count, const s_attribute *attributes, dword *written);
-	dword function_3aff20(dword count, const s_attribute *attributes);
-	HRESULT function_3aff8b(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out);
-	HRESULT function_3b00d5(s_search_task *task, dword *total, dword *rows, dword *size, byte *out);
-	HRESULT function_3b05ef(dword field_4);
-	void function_3b064a(void *task);
-	void function_3b0658(long);
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3b0670(void *task);
-	void function_3b0688();
-	void function_3b06bb(const s_account *account, dword memory_unit, s_user *user);
-	void function_3b06e4(s_account *account, const qword *vector);
-	long function_3b07d9(s_account *account, const qword *vector);
-	void function_3b094c(s_account *account, const qword *vector, dword memory_unit, qword *last_used, s_user *users, dword *count);
-	HRESULT function_3b0a87(s_user *users, dword *count);
+	HRESULT teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member);
+	HRESULT teams_ask_step(s_teams_task *task);
+	HRESULT teams_ask_start(dword mask, void *event, s_request *target, byte *out, dword size, s_teams_task **task);
+	HRESULT teams_pack_or_ask(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task);
+	void query_free(s_search_task *task);
+	dword query_results_size(dword rows, dword count, const s_column *columns);
+	dword query_pack_attributes(byte *out, dword count, const s_attribute *attributes, dword *written);
+	dword query_attributes_size(dword count, const s_attribute *attributes);
+	HRESULT query_start(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out);
+	HRESULT query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out);
+	HRESULT title_update_start(dword field_4);
+	void task_init(void *task);
+	void task_no_op(long);
+	HRESULT task_continue(void *task);
+	HRESULT task_close(void *task);
+	void accounts_wait_for_file();
+	void accounts_put_user(const s_account *account, dword memory_unit, s_user *user);
+	void accounts_seal(s_account *account, const qword *vector);
+	long accounts_unseal(s_account *account, const qword *vector);
+	void accounts_add(s_account *account, const qword *vector, dword memory_unit, qword *last_used, s_user *users, dword *count);
+	HRESULT accounts_list(s_user *users, dword *count);
 
-	void function_3a0a96();
-	HRESULT function_3a105a(s_logon_record *record);
-	void function_3a10f7();
-	HRESULT function_3ae913(const s_member_entry *entry, s_team_member *member);
-	HRESULT function_3ae9ae(dword mask, byte *buffer, dword *size);
-	void function_3aeb6a(s_teams_task *task);
-	HRESULT function_3aebbb(long, long, long, long, long, long);
-	HRESULT function_3aefe2(long user, s_user_id team, void *event, void **out);
-	HRESULT function_3af139(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out);
-	HRESULT function_3af2d3(long user, s_user_id team, s_user_id member, void *event, void **out);
-	HRESULT function_3af467(long user, s_user_id owner, void *event, void **out);
-	HRESULT function_3af5bc(void *list, s_user_id id, void *team);
-	HRESULT function_3af63f(long user, s_user_id team, dword flags, void *event, void **out);
-	HRESULT function_3b9d63(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
-	HRESULT function_3ba40f(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
-	HRESULT function_3c048b(void *file, s_account_query *query);
-	HRESULT function_3c1515(dword service, const char *url, dword address, void *out, dword *size, long, long, qword body_size, dword);
-	void function_3c1f83(s_request *request);
-	void *function_3c209b(dword size, dword tag);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void function_3c661e(void *task, s_service_name *service, void *event);
+	void client_flush_files();
+	HRESULT logon_save(s_logon_record *record);
+	void account_file_close();
+	HRESULT teams_unpack_member(const s_member_entry *entry, s_team_member *member);
+	HRESULT teams_pack_info(dword mask, byte *buffer, dword *size);
+	void teams_ask_close(s_teams_task *task);
+	HRESULT teams_create_start(long, long, long, long, long, long);
+	HRESULT teams_delete_start(long user, s_user_id team, void *event, void **out);
+	HRESULT teams_set_member_start(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out);
+	HRESULT teams_remove_member_start(long user, s_user_id team, s_user_id member, void *event, void **out);
+	HRESULT teams_list_start(long user, s_user_id owner, void *event, void **out);
+	HRESULT teams_get_details(void *list, s_user_id id, void *team);
+	HRESULT teams_list_members_start(long user, s_user_id team, dword flags, void *event, void **out);
+	HRESULT web_request_get_results(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT web_request_init(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
+	HRESULT cache_find(void *file, s_account_query *query);
+	HRESULT web_request_print_post(dword service, const char *url, dword address, void *out, dword *size, long, long, qword body_size, dword);
+	void web_request_shut_down(s_request *request);
+	void *memory_allocate(dword size, dword tag);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void service_task_init(void *task, s_service_name *service, void *event);
 	dword function_3cfd65(void *online_id, long);
 };
 
-extern c_client *data_48480c;
+extern c_client *g_online_client;
 extern const byte g_memory_unit_type[];
-extern const char data_4654a0[];  // "\\Device\\Harddisk0\\Partition2\\"
-extern const char data_4654d0[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
-extern const qword data_56ae28;
-extern const byte data_56ae58[16], data_56ae6c[16], data_56b4c0[16], data_56b4d4[16];
-extern s_service_name data_56b2dc;
+extern const char g_online_partition2_path[];  // "\\Device\\Harddisk0\\Partition2\\"
+extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
+extern const qword g_online_user_cipher_start;
+extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_memory_unit_cipher_key[16], g_online_memory_unit_digest_key[16];
+extern s_service_name g_online_query_service;
 
 void __stdcall function_2d6f96(const void *key, dword key_size, const void *, dword, const void *, dword, void *digest);   // XcHMAC
 void __stdcall function_36d1f4(dword cipher, dword size, void *out, const void *in, void *table, dword encrypt, void *feedback);   // XcBlockCryptCBC
 void __stdcall function_36d1fa(dword cipher, void *table, const void *key);                                               // XcKeyTable
 void __stdcall function_36d200(void *key, dword size);                                                                    // XcDESKeyParity
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 long __stdcall function_3cf9d6(long, dword, void *, dword size);
 dword __stdcall input_get_devices(const void *type, long, long);
 HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dword first, dword size);
@@ -381,7 +381,9 @@ HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dw
 #define LAUNCH_UPDATE_DASHBOARD 1             // flags of online_launch_image
 #define LAUNCH_ALLOW_Y 2                      // paths on drive Y are allowed
 
-HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_member *member)
+// One member of a list.
+// @retail 0x3af799
+HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -394,7 +396,7 @@ HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_memb
 		{
 			if (list->index[i].id == id.id)
 			{
-				result = function_3ae913(list->index[i].entry, member);
+				result = teams_unpack_member(list->index[i].entry, member);
 				member->flags = list->index[i].flags;
 				if (list->index[i].entry->field_9 == 0)
 					member->flags |= 4;
@@ -405,7 +407,10 @@ HRESULT c_client::function_3af799(s_member_list *list, s_user_id id, s_team_memb
 	return result;
 }
 
-HRESULT c_client::function_3af833(s_teams_task *task)
+// Asks for the teams of one user after the other. Then it adds them to the request that waits for them, and writes the head of
+// that request again for the new length.
+// @retail 0x3af833
+HRESULT c_client::teams_ask_step(s_teams_task *task)
 {
 	HRESULT result;
 	dword size;
@@ -413,10 +418,10 @@ HRESULT c_client::function_3af833(s_teams_task *task)
 	dword status;
 	if (task->request_open)
 	{
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == 0 || FAILED(result))
 			return result;
-		result = function_3b9d63(&task->request, &data, &size, 0, 0, &status, 0);
+		result = web_request_get_results(&task->request, &data, &size, 0, 0, &status, 0);
 		if (FAILED(result))
 			return result;
 		s_teams_answer *reply = (s_teams_answer *)data;
@@ -443,7 +448,7 @@ HRESULT c_client::function_3af833(s_teams_task *task)
 		memcpy(info->data, data, reply->data_size);
 		data += reply->data_size;
 		info->valid = 1;
-		function_3c1f83(&task->request);
+		web_request_shut_down(&task->request);
 		memset(&task->request, 0, sizeof(task->request));
 		task->request_open = 0;
 	}
@@ -457,7 +462,7 @@ HRESULT c_client::function_3af833(s_teams_task *task)
 			function_3cfd65(task->body.online_id, 0);
 			task->body.id = users[i].id;
 			task->body.title_id = team_title.get(title_id);
-			result = function_3ba40f(0x13, 4, "/xpnfront/xteams.srf", task->reply, sizeof(task->reply), 0, 0, &task->body, sizeof(task->body), 30000, task->event, &task->request, 0, 0);
+			result = web_request_init(0x13, 4, "/xpnfront/xteams.srf", task->reply, sizeof(task->reply), 0, 0, &task->body, sizeof(task->body), 30000, task->event, &task->request, 0, 0);
 			if (FAILED(result))
 				return result;
 			task->request_open = 1;
@@ -473,7 +478,7 @@ HRESULT c_client::function_3af833(s_teams_task *task)
 		dword size = 0x156;
 		dword body_size = target->body_size;
 		byte *body = target->body;
-		result = function_3ae9ae(task->mask, body + body_size, &size);
+		result = teams_pack_info(task->mask, body + body_size, &size);
 		if (FAILED(result))
 			return result;
 		body_size += size;
@@ -504,35 +509,53 @@ HRESULT c_client::function_3af833(s_teams_task *task)
 			to++;
 		}
 		*to = 0;
-		function_3c1515(target->service, url, target->address, target->buffer, &target->buffer_used, 0, 0, target->size, target->flags);
+		web_request_print_post(target->service, url, target->address, target->buffer, &target->buffer_used, 0, 0, target->size, target->flags);
 	}
 	result = ONLINE_DONE;
 done:
 	return result;
 }
 
-HRESULT __stdcall function_3afb80(long user, long team, long properties, long member_limit, long event, long out) { return data_48480c->function_3aebbb(user, team, properties, member_limit, event, out); }
-HRESULT __stdcall function_3afb8f(long user, s_user_id team, void *event, void **out) { return data_48480c->function_3aefe2(user, team, event, out); }
-HRESULT __stdcall function_3afbb9(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out) { return data_48480c->function_3af139(user, team, member, properties, event, out); }
-HRESULT __stdcall function_3afbf1(long user, s_user_id team, s_user_id member, void *event, void **out) { return data_48480c->function_3af2d3(user, team, member, event, out); }
-HRESULT __stdcall function_3afc26(long user, s_user_id owner, void *event, void **out) { return data_48480c->function_3af467(user, owner, event, out); }
-HRESULT __stdcall function_3afc50(void *list, s_user_id id, void *team) { return data_48480c->function_3af5bc(list, id, team); }
-HRESULT __stdcall function_3afc76(long user, s_user_id team, dword flags, void *event, void **out) { return data_48480c->function_3af63f(user, team, flags, event, out); }
-HRESULT __stdcall function_3afca3(s_member_list *list, s_user_id id, s_team_member *member) { return data_48480c->function_3af799(list, id, member); }
+// Public entry: makes a team.
+// @retail 0x3afb80
+HRESULT __stdcall XOnlineTeamCreate(long user, long team, long properties, long member_limit, long event, long out) { return g_online_client->teams_create_start(user, team, properties, member_limit, event, out); }
+// Public entry: deletes a team.
+// @retail 0x3afb8f
+HRESULT __stdcall XOnlineTeamDelete(long user, s_user_id team, void *event, void **out) { return g_online_client->teams_delete_start(user, team, event, out); }
+// Public entry: changes a member.
+// @retail 0x3afbb9
+HRESULT __stdcall XOnlineTeamMemberSetProperties(long user, s_user_id team, s_user_id member, void *properties, void *event, void **out) { return g_online_client->teams_set_member_start(user, team, member, properties, event, out); }
+// Public entry: removes a member.
+// @retail 0x3afbf1
+HRESULT __stdcall XOnlineTeamMemberRemove(long user, s_user_id team, s_user_id member, void *event, void **out) { return g_online_client->teams_remove_member_start(user, team, member, event, out); }
+// Public entry: lists the teams of a user.
+// @retail 0x3afc26
+HRESULT __stdcall XOnlineTeamEnumerateByUserXUID(long user, s_user_id owner, void *event, void **out) { return g_online_client->teams_list_start(user, owner, event, out); }
+// Public entry: one team of a list.
+// @retail 0x3afc50
+HRESULT __stdcall XOnlineTeamGetDetails(void *list, s_user_id id, void *team) { return g_online_client->teams_get_details(list, id, team); }
+// Public entry: lists the members of a team.
+// @retail 0x3afc76
+HRESULT __stdcall XOnlineTeamMembersEnumerate(long user, s_user_id team, dword flags, void *event, void **out) { return g_online_client->teams_list_members_start(user, team, flags, event, out); }
+// Public entry: one member of a list.
+// @retail 0x3afca3
+HRESULT __stdcall XOnlineTeamMemberGetDetails(s_member_list *list, s_user_id id, s_team_member *member) { return g_online_client->teams_get_member_details(list, id, member); }
 
-HRESULT c_client::function_3afcc9(dword mask, void *event, s_request *target, byte *, dword, s_teams_task **out)
+// Makes the task that asks for the teams of the users in the mask; a request may wait for it.
+// @retail 0x3afcc9
+HRESULT c_client::teams_ask_start(dword mask, void *event, s_request *target, byte *, dword, s_teams_task **out)
 {
 	HRESULT result = 0;
-	s_teams_task *task = (s_teams_task *)function_3c209b(sizeof(s_teams_task), 0xa5);
+	s_teams_task *task = (s_teams_task *)memory_allocate(sizeof(s_teams_task), 0xa5);
 	if (task == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
-		function_3b064a(task);
+		task_init(task);
 		task->event = event;
 		task->mask = mask;
-		task->run = &c_client::function_3af833;
-		task->cleanup = &c_client::function_3aeb6a;
+		task->run = &c_client::teams_ask_step;
+		task->cleanup = &c_client::teams_ask_close;
 		memset(&task->request, 0, sizeof(task->request));
 		task->target = target;
 		task->request_open = 0;
@@ -541,33 +564,39 @@ HRESULT c_client::function_3afcc9(dword mask, void *event, s_request *target, by
 	return result;
 }
 
-HRESULT c_client::function_3afd37(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task)
+// Packs the teams of the users for a request, or makes the task that asks for them first.
+// @retail 0x3afd37
+HRESULT c_client::teams_pack_or_ask(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task)
 {
 	dword capacity = *size;
-	HRESULT result = function_3ae9ae(mask, out, size);
+	HRESULT result = teams_pack_info(mask, out, size);
 	if (FAILED(result) && result == ONLINE_TEAMS_UNKNOWN)
 	{
 		*size = 0;
-		result = function_3afcc9(mask, event, target, out, capacity, task);
+		result = teams_ask_start(mask, event, target, out, capacity, task);
 	}
 	return result;
 }
 
-void c_client::function_3afd7c(s_search_task *task)
+// Frees the message and the answer of a search.
+// @retail 0x3afd7c
+void c_client::query_free(s_search_task *task)
 {
 	if (task->body != 0)
 	{
-		function_3c20d2(task->body, 0x56);
+		memory_free(task->body, 0x56);
 		task->body = 0;
 	}
 	if (task->reply != 0)
 	{
-		function_3c20d2(task->reply, 0x57);
+		memory_free(task->reply, 0x57);
 		task->reply = 0;
 	}
 }
 
-dword c_client::function_3afdbb(dword rows, dword count, const s_column *columns)
+// The size of the results in memory, for a number of rows with these columns.
+// @retail 0x3afdbb
+dword c_client::query_results_size(dword rows, dword count, const s_column *columns)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -590,7 +619,9 @@ dword c_client::function_3afdbb(dword rows, dword count, const s_column *columns
 	return size * rows;
 }
 
-dword c_client::function_3afe14(byte *out, dword count, const s_attribute *attributes, dword *written)
+// Writes the values to search for into the message: number, length, bytes; texts as UTF-8.
+// @retail 0x3afe14
+dword c_client::query_pack_attributes(byte *out, dword count, const s_attribute *attributes, dword *written)
 {
 	byte *start = out;
 	*written = count;
@@ -637,7 +668,9 @@ dword c_client::function_3afe14(byte *out, dword count, const s_attribute *attri
 	return out - start;
 }
 
-dword c_client::function_3aff20(dword count, const s_attribute *attributes)
+// The size of these values in the message.
+// @retail 0x3aff20
+dword c_client::query_attributes_size(dword count, const s_attribute *attributes)
 {
 	dword size = 0;
 	for (dword i = 0; i < count; i++)
@@ -659,20 +692,22 @@ dword c_client::function_3aff20(dword count, const s_attribute *attributes)
 	return size;
 }
 
-HRESULT c_client::function_3aff8b(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
+// Starts a search.
+// @retail 0x3aff8b
+HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
 {
 	HRESULT result = 0;
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	s_search_task *task = (s_search_task *)function_3c20a0(sizeof(s_search_task), 0x8055);
+	s_search_task *task = (s_search_task *)memory_allocate_cleared(sizeof(s_search_task), 0x8055);
 	if (task == 0)
 		result = E_OUTOFMEMORY;
 	else
 	{
 		task->tag = 0x8055;
 		dword columns_size = column_count * sizeof(s_column);
-		task->body_size = function_3aff20(count, attributes) + columns_size + 0x1c;
-		s_search_body *body = (s_search_body *)function_3c20a0(task->body_size, 0x56);
+		task->body_size = query_attributes_size(count, attributes) + columns_size + 0x1c;
+		s_search_body *body = (s_search_body *)memory_allocate_cleared(task->body_size, 0x56);
 		body->title_id = title_id;
 		body->field_4 = field_4;
 		body->field_8 = field_8;
@@ -680,25 +715,27 @@ HRESULT c_client::function_3aff8b(dword field_4, dword field_8, dword field_c, d
 		body->rows = rows;
 		body->column_count = column_count;
 		memcpy(body->columns, columns, columns_size);
-		function_3afe14((byte *)&body->columns[column_count], count, attributes, &body->attribute_count);
-		task->reply_size = function_3afdbb(rows, column_count, columns) + rows * column_count * 8 + 12;
+		query_pack_attributes((byte *)&body->columns[column_count], count, attributes, &body->attribute_count);
+		task->reply_size = query_results_size(rows, column_count, columns) + rows * column_count * 8 + 12;
 		task->reply_size = (task->reply_size > 0x200 ? task->reply_size : 0x200) + 300;
-		s_search_reply *reply = (s_search_reply *)function_3c20a0(task->reply_size, 0x57);
-		function_3c661e(task, &data_56b2dc, event);
+		s_search_reply *reply = (s_search_reply *)memory_allocate_cleared(task->reply_size, 0x57);
+		service_task_init(task, &g_online_query_service, event);
 		task->reply = reply;
 		task->body = body;
-		task->release = &c_client::function_3afd7c;
+		task->release = &c_client::query_free;
 		*out = task;
 	}
 	return result;
 }
 
-HRESULT c_client::function_3b00d5(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
+// Unpacks the rows of the answer into the buffer of the title. Too small a buffer only gives the size that is needed.
+// @retail 0x3b00d5
+HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	s_search_body *body = task->body;
-	dword needed = function_3afdbb(body->rows, body->column_count, body->columns);
+	dword needed = query_results_size(body->rows, body->column_count, body->columns);
 	if (*size < needed)
 	{
 		*size = needed;
@@ -748,17 +785,24 @@ HRESULT c_client::function_3b00d5(s_search_task *task, dword *total, dword *rows
 	return task->result;
 }
 
-HRESULT __stdcall function_3b0254(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
+// Public entry: starts a search.
+// @retail 0x3b0254
+HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_column *columns, dword count, const s_attribute *attributes, void *event, s_search_task **out)
 {
-	return data_48480c->function_3aff8b(field_4, field_8, field_c, rows, column_count, columns, count, attributes, event, out);
+	return g_online_client->query_start(field_4, field_8, field_c, rows, column_count, columns, count, attributes, event, out);
 }
 
-HRESULT __stdcall function_3b0263(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
+// Public entry: the rows that were found.
+// @retail 0x3b0263
+HRESULT __stdcall XOnlineQuerySearchGetResults(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
-	return data_48480c->function_3b00d5(task, total, rows, size, out);
+	return g_online_client->query_get_results(task, total, rows, size, out);
 }
 
-dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword flags, dword type)
+// Restarts the console with another executable, from the disc, the update folder of the title or drive Y; without a path the
+// dashboard, or the online dashboard if the launch data ask for it. Returns only after an error.
+// @retail 0x3b0272
+dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
 	char d_drive[360];
 	char full_path[360];
@@ -782,7 +826,7 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 				if (data->type == LAUNCH_WITH_LOGON)
 				{
 					data->logon_offset = LOGON_RECORD_OFFSET;
-					data_48480c->function_3a105a((s_logon_record *)((byte *)data + LOGON_RECORD_OFFSET));
+					g_online_client->logon_save((s_logon_record *)((byte *)data + LOGON_RECORD_OFFSET));
 				}
 				else
 					data->logon_offset = 0;
@@ -824,8 +868,8 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 				}
 			}
 		}
-		if (data_48480c != 0)
-			data_48480c->function_3a0a96();
+		if (g_online_client != 0)
+			g_online_client->client_flush_files();
 		return XWriteTitleInfoAndRebootA(path, drive, data != 0 ? 1 : -1, EXECUTABLE->certificate->title_id, data);
 	}
 
@@ -848,13 +892,13 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 			&& (path[4] == 'U' || path[4] == 'u') && path[5] == '\\')
 		{
 			path += 6;
-			if (function_3c1133(full_path, sizeof(full_path), data_4654d0, title_id, path) < 0)
+			if (online_print(full_path, sizeof(full_path), g_online_update_path_format, title_id, path) < 0)
 				goto invalid;
 		}
 		else if ((flags & LAUNCH_ALLOW_Y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
 		{
 			path += 3;
-			if (function_3c1133(full_path, sizeof(full_path), "%s%s", data_4654a0, path) < 0)
+			if (online_print(full_path, sizeof(full_path), "%s%s", g_online_partition2_path, path) < 0)
 				goto invalid;
 		}
 		else
@@ -869,8 +913,8 @@ dword __stdcall function_3b0272(const char *path, s_launch_data *data, dword fla
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
 	if (NT_SUCCESS(status))
 	{
-		if (data_48480c != 0)
-			data_48480c->function_3a0a96();
+		if (g_online_client != 0)
+			g_online_client->client_flush_files();
 		tell_monitor_reboot();
 		HalReturnToFirmware(HalQuickRebootRoutine);
 	}
@@ -879,7 +923,10 @@ invalid:
 	return ERROR_BAD_PARAMETER;
 }
 
-HRESULT __stdcall function_3b056f(s_launch_data *data)
+// Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If bit 4 of the
+// flags of the executable is set, the dashboard is started instead.
+// @retail 0x3b056f
+HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 {
 	if (EXECUTABLE->flags & 0x10)
 	{
@@ -894,11 +941,13 @@ HRESULT __stdcall function_3b056f(s_launch_data *data)
 	const char *path = "d:\\update.xbe";
 	if (SUCCEEDED(XapipUpdateDetectAndVerify("update.xbe", data->title_id, data->version, 0)))
 		path = "t:\\$u\\update.xbe";
-	function_3b0272(path, data, 0, 0);
+	online_launch_image(path, data, 0, 0);
 	return 0;
 }
 
-HRESULT c_client::function_3b05ef(dword field_4)
+// Starts the update of the running title.
+// @retail 0x3b05ef
+HRESULT c_client::title_update_start(dword field_4)
 {
 	s_launch_data page;
 	if (this == 0)
@@ -910,6 +959,6 @@ HRESULT c_client::function_3b05ef(dword field_4)
 	page.title_id = title_id;
 	page.field_14 = 0;
 	page.version = title_version;
-	function_3b056f(&page);
+	online_launch_title_update(&page);
 	return 0;
 }

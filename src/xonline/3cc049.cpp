@@ -60,16 +60,20 @@ struct s_unpacker                 // 0x7994 bytes
 #define X86_CALL 0xe8
 #define TRANSLATED_FRAMES 0x8000         // after these many blocks calls stay as they are
 
-extern const byte data_56cbf0[];    // extra bits of each distance slot
-extern const dword data_56c760[];   // its first distance
-extern const byte data_56cf64[];    // x modulo 17 for x from -17
+extern const byte g_lzx_distance_bits[];    // extra bits of each distance slot
+extern const dword g_lzx_first_distances[];   // its first distance
+extern const byte g_lzx_modulo_17[];    // x modulo 17 for x from -17
 
-void __stdcall function_3cc049(s_unpacker *unpacker)
+// Begins again to count the bytes for the call addresses.
+// @retail 0x3cc049
+void __stdcall lzx_reset_translation(s_unpacker *unpacker)
 {
 	unpacker->translated_position = 0;
 }
 
-void __stdcall function_3cc057(s_unpacker *unpacker, byte *data, long size)
+// Turns the addresses of x86 calls, which are packed as absolute ones, back into distances.
+// @retail 0x3cc057
+void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 {
 	if (size <= 6)
 	{
@@ -100,19 +104,21 @@ void __stdcall function_3cc057(s_unpacker *unpacker, byte *data, long size)
 	memcpy((byte *)((dword)end - 6), saved, 6);
 }
 
-void __stdcall function_3cc319(s_unpacker *unpacker);
-void __stdcall function_3cc36f(s_unpacker *unpacker, long count);
-dword __stdcall function_3cc41c(s_unpacker *unpacker, long count);
-long __stdcall function_3cc440(s_unpacker *unpacker, long position, long size);
-bool __stdcall function_3cc493(s_unpacker *unpacker);
-long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long aligned);
-void __stdcall function_3cc983(s_unpacker *unpacker, dword size, const byte *data);
-bool __stdcall function_3ccbd0(s_unpacker *unpacker);
-bool __stdcall function_3ccc84(s_unpacker *unpacker);
-bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *lengths, byte bits, short *table, short *nodes);
-bool __stdcall function_3ccec2(s_unpacker *unpacker, const byte *lengths, byte *table);
+void __stdcall lzx_start_bits(s_unpacker *unpacker);
+void __stdcall lzx_drop_bits(s_unpacker *unpacker, long count);
+dword __stdcall lzx_take_bits(s_unpacker *unpacker, long count);
+long __stdcall lzx_copy_plain(s_unpacker *unpacker, long position, long size);
+bool __stdcall lzx_read_distances(s_unpacker *unpacker);
+long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long aligned);
+void __stdcall lzx_write_output(s_unpacker *unpacker, dword size, const byte *data);
+bool __stdcall lzx_read_codes(s_unpacker *unpacker);
+bool __stdcall lzx_read_low_code(s_unpacker *unpacker);
+bool __stdcall lzx_make_table(s_unpacker *unpacker, dword count, const byte *lengths, byte bits, short *table, short *nodes);
+bool __stdcall lzx_make_low_table(s_unpacker *unpacker, const byte *lengths, byte *table);
 
-long __stdcall function_3cc105(s_unpacker *unpacker, long size)
+// Unpacks so many bytes, with the heads of the blocks that begin there, and hands them out. -1 = bad data.
+// @retail 0x3cc105
+long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 {
 	long total = 0;
 	while (size > 0)
@@ -122,10 +128,10 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 			if (unpacker->first_block)
 			{
 				unpacker->first_block = false;
-				if (function_3cc41c(unpacker, 1))
+				if (lzx_take_bits(unpacker, 1))
 				{
-					dword high = function_3cc41c(unpacker, 16);
-					dword low = function_3cc41c(unpacker, 16);
+					dword high = lzx_take_bits(unpacker, 16);
+					dword low = lzx_take_bits(unpacker, 16);
 					unpacker->translated_size = (high << 16) | low;
 				}
 				else
@@ -136,24 +142,24 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 				if ((unpacker->block_size & 1) && unpacker->input < unpacker->input_end)
 					unpacker->input++;
 				unpacker->block_type = 0;
-				function_3cc319(unpacker);
+				lzx_start_bits(unpacker);
 			}
-			unpacker->block_type = function_3cc41c(unpacker, 3);
-			dword high = function_3cc41c(unpacker, 8);
-			dword middle = function_3cc41c(unpacker, 8);
-			dword low = function_3cc41c(unpacker, 8);
+			unpacker->block_type = lzx_take_bits(unpacker, 3);
+			dword high = lzx_take_bits(unpacker, 8);
+			dword middle = lzx_take_bits(unpacker, 8);
+			dword low = lzx_take_bits(unpacker, 8);
 			unpacker->block_left = unpacker->block_size = (((high << 8) + middle) << 8) + low;
 			if (unpacker->block_type == BLOCK_ALIGNED)
-				function_3ccc84(unpacker);
+				lzx_read_low_code(unpacker);
 			if (unpacker->block_type == BLOCK_VERBATIM || unpacker->block_type == BLOCK_ALIGNED)
 			{
 				memcpy(unpacker->old_main_lengths, unpacker->main_lengths, unpacker->slots * 8 + LITERALS);
 				memcpy(unpacker->old_length_lengths, unpacker->length_lengths, sizeof(unpacker->length_lengths));
-				function_3ccbd0(unpacker);
+				lzx_read_codes(unpacker);
 			}
 			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
 			{
-				if (!function_3cc493(unpacker))
+				if (!lzx_read_distances(unpacker))
 					return -1;
 			}
 			else
@@ -168,11 +174,11 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 				return -1;
 			dword position = unpacker->window_position;
 			if (unpacker->block_type == BLOCK_ALIGNED)
-				error = function_3cc4f2(unpacker, position, part, 1);
+				error = lzx_decode(unpacker, position, part, 1);
 			else if (unpacker->block_type == BLOCK_VERBATIM)
-				error = function_3cc4f2(unpacker, position, part, 0);
+				error = lzx_decode(unpacker, position, part, 0);
 			else if (unpacker->block_type == BLOCK_UNCOMPRESSED)
-				error = function_3cc440(unpacker, position, part);
+				error = lzx_copy_plain(unpacker, position, part);
 			else
 				error = -1;
 			if (error != 0)
@@ -184,16 +190,18 @@ long __stdcall function_3cc105(s_unpacker *unpacker, long size)
 		if (unpacker->block_left == 0)
 			unpacker->state = UNPACK_BLOCK_STARTS;
 		if (size == 0)
-			function_3cc319(unpacker);
+			lzx_start_bits(unpacker);
 	}
 	if (unpacker->window_position == 0)
-		function_3cc983(unpacker, total, unpacker->window + unpacker->window_size - total);
+		lzx_write_output(unpacker, total, unpacker->window + unpacker->window_size - total);
 	else
-		function_3cc983(unpacker, total, unpacker->window + unpacker->window_position - total);
+		lzx_write_output(unpacker, total, unpacker->window + unpacker->window_position - total);
 	return total;
 }
 
-void __stdcall function_3cc319(s_unpacker *unpacker)
+// Takes the first 32 bits of the input; nothing in a block that is not packed.
+// @retail 0x3cc319
+void __stdcall lzx_start_bits(s_unpacker *unpacker)
 {
 	if (unpacker->block_type != BLOCK_UNCOMPRESSED)
 	{
@@ -207,12 +215,16 @@ void __stdcall function_3cc319(s_unpacker *unpacker)
 	}
 }
 
-void __stdcall function_3cc36a(s_unpacker *unpacker)
+// The same, before each block of the cabinet.
+// @retail 0x3cc36a
+void __stdcall lzx_start_frame(s_unpacker *unpacker)
 {
-	function_3cc319(unpacker);
+	lzx_start_bits(unpacker);
 }
 
-void __stdcall function_3cc36f(s_unpacker *unpacker, long count)
+// Goes on by some bits and fills up from the input.
+// @retail 0x3cc36f
+void __stdcall lzx_drop_bits(s_unpacker *unpacker, long count)
 {
 	unpacker->bits <<= count;
 	unpacker->bit_count -= (char)count;
@@ -240,14 +252,18 @@ void __stdcall function_3cc36f(s_unpacker *unpacker, long count)
 	}
 }
 
-dword __stdcall function_3cc41c(s_unpacker *unpacker, long count)
+// The next bits of the input as a number.
+// @retail 0x3cc41c
+dword __stdcall lzx_take_bits(s_unpacker *unpacker, long count)
 {
 	dword value = unpacker->bits >> (32 - count);
-	function_3cc36f(unpacker, count);
+	lzx_drop_bits(unpacker, count);
 	return value;
 }
 
-long __stdcall function_3cc440(s_unpacker *unpacker, long position, long size)
+// Copies bytes of a block that is not packed into the window.
+// @retail 0x3cc440
+long __stdcall lzx_copy_plain(s_unpacker *unpacker, long position, long size)
 {
 	const byte *in = unpacker->input;
 	long end = position + size;
@@ -260,7 +276,9 @@ long __stdcall function_3cc440(s_unpacker *unpacker, long position, long size)
 	return position - end;
 }
 
-bool __stdcall function_3cc493(s_unpacker *unpacker)
+// Head of a block that is not packed: reads the last three distances.
+// @retail 0x3cc493
+bool __stdcall lzx_read_distances(s_unpacker *unpacker)
 {
 	unpacker->input -= 2;
 	if (unpacker->input + 4 >= unpacker->input_end)
@@ -286,7 +304,10 @@ bool __stdcall function_3cc493(s_unpacker *unpacker)
 	count -= (n); \
 	FILL_BITS()
 
-long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, long aligned)
+// The inner loop: bytes and matches of a packed block, with or without a code of its own for the low three bits of the
+// distance.
+// @retail 0x3cc4f2
+long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long aligned)
 {
 	char count = unpacker->bit_count;
 	dword bits = unpacker->bits;
@@ -348,35 +369,35 @@ long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, l
 			{
 				if (aligned)
 				{
-					if (data_56cbf0[slot] >= 3)
+					if (g_lzx_distance_bits[slot] >= 3)
 					{
-						if (data_56cbf0[slot] - 3 != 0)
+						if (g_lzx_distance_bits[slot] - 3 != 0)
 						{
-							offset = bits >> (32 - (data_56cbf0[slot] - 3));
-							DROP_BITS(data_56cbf0[slot] - 3);
+							offset = bits >> (32 - (g_lzx_distance_bits[slot] - 3));
+							DROP_BITS(g_lzx_distance_bits[slot] - 3);
 						}
 						else
 							offset = 0;
-						offset = data_56c760[slot] + offset * 8;
+						offset = g_lzx_first_distances[slot] + offset * 8;
 						long low = (char)unpacker->low_table[bits >> 25];
 						DROP_BITS(unpacker->low_lengths[low]);
 						offset += low;
 					}
-					else if (data_56cbf0[slot] != 0)
+					else if (g_lzx_distance_bits[slot] != 0)
 					{
-						offset = bits >> (32 - data_56cbf0[slot]);
-						DROP_BITS(data_56cbf0[slot]);
-						offset += data_56c760[slot];
+						offset = bits >> (32 - g_lzx_distance_bits[slot]);
+						DROP_BITS(g_lzx_distance_bits[slot]);
+						offset += g_lzx_first_distances[slot];
 					}
 					else
-						offset = data_56c760[slot];
+						offset = g_lzx_first_distances[slot];
 				}
 				else if (slot > 3)
 				{
-					offset = bits >> (32 - data_56cbf0[slot]);
-					DROP_BITS(data_56cbf0[slot]);
+					offset = bits >> (32 - g_lzx_distance_bits[slot]);
+					DROP_BITS(g_lzx_distance_bits[slot]);
 					FILL_BITS();
-					offset += data_56c760[slot];
+					offset += g_lzx_first_distances[slot];
 				}
 				else
 					offset = 1;
@@ -450,27 +471,32 @@ long __stdcall function_3cc4f2(s_unpacker *unpacker, long position, long size, l
 	return position - end;
 }
 
-void __stdcall function_3cc983(s_unpacker *unpacker, dword size, const byte *data)
+// Copies what is unpacked to the output and turns the call addresses back.
+// @retail 0x3cc983
+void __stdcall lzx_write_output(s_unpacker *unpacker, dword size, const byte *data)
 {
 	if (unpacker->output != 0)
 	{
 		memcpy(unpacker->output, data, size);
 		if (unpacker->translated_size != 0 && unpacker->frame < TRANSLATED_FRAMES)
-			function_3cc057(unpacker, unpacker->output, size);
+			lzx_translate_calls(unpacker, unpacker->output, size);
 	}
 }
 
-bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old, byte *lengths)
+// Reads code lengths: each as the difference to the one of the block before, runs shortened, and all of that in a code of its
+// own.
+// @retail 0x3cc9d0
+bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *old, byte *lengths)
 {
 	short nodes[47][2];
 	short table[0x100];
 	byte code_lengths[24];
 	long i;
 	for (i = 0; i < 20; i++)
-		code_lengths[i] = (byte)function_3cc41c(unpacker, 4);
+		code_lengths[i] = (byte)lzx_take_bits(unpacker, 4);
 	if (unpacker->failed)
 		return false;
-	function_3cccca(unpacker, 20, code_lengths, 8, table, nodes[0]);
+	lzx_make_table(unpacker, 20, code_lengths, 8, table, nodes[0]);
 	for (i = 0; i < count; i++)
 	{
 		short symbol = table[unpacker->bits >> 24];
@@ -487,12 +513,12 @@ bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old
 				mask >>= 1;
 			} while (symbol < 0);
 		}
-		function_3cc36f(unpacker, code_lengths[symbol]);
+		lzx_drop_bits(unpacker, code_lengths[symbol]);
 		if (unpacker->failed)
 			return false;
 		if (symbol == 17)
 		{
-			long run = (byte)function_3cc41c(unpacker, 4) + 4;
+			long run = (byte)lzx_take_bits(unpacker, 4) + 4;
 			if (i + run >= count)
 				run = count - i;
 			while (run-- > 0)
@@ -501,7 +527,7 @@ bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old
 		}
 		else if (symbol == 18)
 		{
-			long run = (byte)function_3cc41c(unpacker, 5) + 20;
+			long run = (byte)lzx_take_bits(unpacker, 5) + 20;
 			if (i + run >= count)
 				run = count - i;
 			while (run-- > 0)
@@ -510,7 +536,7 @@ bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old
 		}
 		else if (symbol == 19)
 		{
-			long run = (byte)function_3cc41c(unpacker, 1) + 4;
+			long run = (byte)lzx_take_bits(unpacker, 1) + 4;
 			if (i + run >= count)
 				run = count - i;
 			symbol = table[unpacker->bits >> 24];
@@ -527,43 +553,50 @@ bool __stdcall function_3cc9d0(s_unpacker *unpacker, long count, const byte *old
 					mask >>= 1;
 				} while (symbol < 0);
 			}
-			function_3cc36f(unpacker, code_lengths[symbol]);
-			byte value = data_56cf64[17 + old[i] - symbol];
+			lzx_drop_bits(unpacker, code_lengths[symbol]);
+			byte value = g_lzx_modulo_17[17 + old[i] - symbol];
 			while (run-- > 0)
 				lengths[i++] = value;
 			i--;
 		}
 		else
-			lengths[i] = data_56cf64[17 + old[i] - symbol];
+			lengths[i] = g_lzx_modulo_17[17 + old[i] - symbol];
 	}
 	return unpacker->failed ? false : true;
 }
 
-bool __stdcall function_3ccbd0(s_unpacker *unpacker)
+// Reads the main code and the code of the lengths, and makes their tables.
+// @retail 0x3ccbd0
+bool __stdcall lzx_read_codes(s_unpacker *unpacker)
 {
-	if (!function_3cc9d0(unpacker, LITERALS, unpacker->old_main_lengths, unpacker->main_lengths))
+	if (!lzx_read_lengths(unpacker, LITERALS, unpacker->old_main_lengths, unpacker->main_lengths))
 		return false;
-	if (!function_3cc9d0(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + LITERALS, unpacker->main_lengths + LITERALS))
+	if (!lzx_read_lengths(unpacker, unpacker->slots * 8, unpacker->old_main_lengths + LITERALS, unpacker->main_lengths + LITERALS))
 		return false;
-	if (!function_3cccca(unpacker, unpacker->slots * 8 + LITERALS, unpacker->main_lengths, 10, unpacker->main_table, unpacker->main_nodes[0]))
+	if (!lzx_make_table(unpacker, unpacker->slots * 8 + LITERALS, unpacker->main_lengths, 10, unpacker->main_table, unpacker->main_nodes[0]))
 		return false;
-	if (!function_3cc9d0(unpacker, LENGTH_SYMBOLS, unpacker->old_length_lengths, unpacker->length_lengths))
+	if (!lzx_read_lengths(unpacker, LENGTH_SYMBOLS, unpacker->old_length_lengths, unpacker->length_lengths))
 		return false;
-	if (!function_3cccca(unpacker, LENGTH_SYMBOLS, unpacker->length_lengths, 8, unpacker->length_table, unpacker->length_nodes[0]))
+	if (!lzx_make_table(unpacker, LENGTH_SYMBOLS, unpacker->length_lengths, 8, unpacker->length_table, unpacker->length_nodes[0]))
 		return false;
 	return true;
 }
 
-bool __stdcall function_3ccc84(s_unpacker *unpacker)
+// Reads the code for the low three bits of the distances.
+// @retail 0x3ccc84
+bool __stdcall lzx_read_low_code(s_unpacker *unpacker)
 {
 	for (long i = 0; i < 8; i++)
-		unpacker->low_lengths[i] = (byte)function_3cc41c(unpacker, 3);
+		unpacker->low_lengths[i] = (byte)lzx_take_bits(unpacker, 3);
 	if (unpacker->failed)
 		return false;
-	return function_3ccec2(unpacker, unpacker->low_lengths, unpacker->low_table) ? true : false;
+	return lzx_make_low_table(unpacker, unpacker->low_lengths, unpacker->low_table) ? true : false;
 }
 
-bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *lengths, byte bits, short *table, short *nodes)
+// Makes the table of a code from its lengths. Longer codes than the table has bits go on in a tree. False if the lengths fit no
+// code.
+// @retail 0x3cccca
+bool __stdcall lzx_make_table(s_unpacker *unpacker, dword count, const byte *lengths, byte bits, short *table, short *nodes)
 {
 	dword counts[17];
 	dword starts[18];
@@ -640,7 +673,9 @@ bool __stdcall function_3cccca(s_unpacker *unpacker, dword count, const byte *le
 	return true;
 }
 
-bool __stdcall function_3ccec2(s_unpacker *, const byte *lengths, byte *table)
+// The same for the small code of the low three bits.
+// @retail 0x3ccec2
+bool __stdcall lzx_make_low_table(s_unpacker *, const byte *lengths, byte *table)
 {
 	word counts[17];
 	word starts[18];

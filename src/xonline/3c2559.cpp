@@ -400,12 +400,14 @@ struct c_client
 	byte unknown_10[0xa0 - 0x10];
 	byte asn_module[4];           // 0xa0: description of all messages for the coder
 
-	long function_3c36e6(s_services_ticket *ticket, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size);
-	long function_3c3d33(long for_console, const s_account *account, byte *out, dword *out_size, s_ticket *ticket);
-	long function_3c406d(const byte *data, dword size, s_ticket *ticket);
-	long function_3c43f3(const s_ticket *console_ticket, const byte *data, dword size, s_services_ticket *ticket);
+	long service_decode_reply(s_services_ticket *ticket, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size);
+	long ticket_encode_request(long for_console, const s_account *account, byte *out, dword *out_size, s_ticket *ticket);
+	long ticket_decode_reply(const byte *data, dword size, s_ticket *ticket);
+	long services_ticket_decode_reply(const s_ticket *console_ticket, const byte *data, dword size, s_services_ticket *ticket);
+	long services_ticket_encode_request(s_ticket *console_ticket, byte *out, dword *size, s_services_ticket *ticket);
+	long service_encode_request(s_services_ticket *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size);
 	void function_3cf97a();
-	void *function_3c20e5(dword size, dword tag);
+	void *heap_allocate(dword size, dword tag);
 };
 
 // memory of an arena, 0 when there is not enough
@@ -474,7 +476,7 @@ __forceinline void drop_section(s_arena *arena)
 		memcpy(memory_, copy, size); \
 	}
 
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 void __stdcall function_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
 void __stdcall function_2d6f90(void *context);
 void __stdcall function_2d6f8a(void *context, const void *data, dword size);
@@ -487,14 +489,14 @@ void __stdcall function_3dfdca(s_md5 *context);
 void __stdcall function_3303f3(int64 *time);
 long __cdecl function_32173b(const char *);
 long __stdcall function_3cd0c0(void *out, dword size);
-void __stdcall function_3ca00a(s_coder *encoder);
-void __stdcall function_3ca02f(s_coder *decoder);
-long __stdcall function_3ca92b(s_arena *arena, void *messages, s_coder **decoder, long, long, long);
-long __stdcall function_3cb028(s_arena *arena, void *messages, s_coder **encoder, long, long, long);
-long __stdcall function_3cb105(s_coder *decoder, void **value, dword type, dword flags, const void *data, dword size);
-long __stdcall function_3cbc32(s_coder *encoder, const void *value, dword type, dword flags, void *data, dword size);
-extern int64 data_484840;              // the last time that was handed out
-extern dword data_484848;              // and what is added while the clock stands still
+void __stdcall asn1_encoder_detach(s_coder *encoder);
+void __stdcall asn1_decoder_detach(s_coder *decoder);
+long __stdcall asn1_decoder_create(s_arena *arena, void *messages, s_coder **decoder, long, long, long);
+long __stdcall asn1_encoder_create(s_arena *arena, void *messages, s_coder **encoder, long, long, long);
+long __stdcall asn1_decode(s_coder *decoder, void **value, dword type, dword flags, const void *data, dword size);
+long __stdcall asn1_encode(s_coder *encoder, const void *value, dword type, dword flags, void *data, dword size);
+extern int64 g_online_last_time;              // the last time that was handed out
+extern dword g_online_time_step;              // and what is added while the clock stands still
 
 
 
@@ -514,7 +516,9 @@ __forceinline long is_unset(const s_time *time)
 	return 0;
 }
 
-s_item *__stdcall function_3c2559(dword type, s_item_list *list)
+// Looks for the item of a type; 0 if there is none.
+// @retail 0x3c2559
+s_item *__stdcall kerberos_find_item(dword type, s_item_list *list)
 {
 	while (list != 0)
 	{
@@ -525,7 +529,9 @@ s_item *__stdcall function_3c2559(dword type, s_item_list *list)
 	return list != 0 ? &list->item : 0;
 }
 
-void __stdcall function_3c257a(int64 *out, const s_time *time, long microseconds)
+// A time from a message as system time; 0 for an empty one or the start of 1970.
+// @retail 0x3c257a
+void __stdcall kerberos_time_to_system(int64 *out, const s_time *time, long microseconds)
 {
 	if (is_unset(time))
 		*out = 0;
@@ -545,7 +551,9 @@ void __stdcall function_3c257a(int64 *out, const s_time *time, long microseconds
 	}
 }
 
-void __stdcall function_3c262e(s_time *out, long *microseconds, const int64 *time)
+// The way back; 0 becomes the start of 1970, years behind 2037 become 2037.
+// @retail 0x3c262e
+void __stdcall kerberos_time_from_system(s_time *out, long *microseconds, const int64 *time)
 {
 	memset(out, 0, sizeof(*out));
 	if (*time == 0)
@@ -577,15 +585,19 @@ void __stdcall function_3c262e(s_time *out, long *microseconds, const int64 *tim
 	out->universal = 1;
 }
 
-void __stdcall function_3c26dd(s_coder *encoder, s_coder *decoder)
+// Closes an encoder or a decoder.
+// @retail 0x3c26dd
+void __stdcall kerberos_end_coding(s_coder *encoder, s_coder *decoder)
 {
 	if (encoder != 0)
-		function_3ca00a(encoder);
+		asn1_encoder_detach(encoder);
 	else if (decoder != 0)
-		function_3ca02f(decoder);
+		asn1_decoder_detach(decoder);
 }
 
-dword __stdcall function_3c2702(dword value)
+// A number in the order of the network.
+// @retail 0x3c2702
+dword __stdcall kerberos_swap_bytes(dword value)
 {
 	union { dword whole; byte bytes[4]; } out;
 	out.bytes[0] = ((byte *)&value)[3];
@@ -595,31 +607,37 @@ dword __stdcall function_3c2702(dword value)
 	return out.whole;
 }
 
-void __stdcall function_3c2722(int64 *out)
+// The time. If the clock still stands as at the last call a few microseconds are added, so that no two calls get the same.
+// @retail 0x3c2722
+void __stdcall kerberos_get_new_time(int64 *out)
 {
 	function_3303f3(out);
 	int64 time = *out;
-	if (time == data_484840)
+	if (time == g_online_last_time)
 	{
-		data_484848 += 10;
-		*out += data_484848;
+		g_online_time_step += 10;
+		*out += g_online_time_step;
 	}
 	else
 	{
-		data_484848 = 0;
-		data_484840 = time;
+		g_online_time_step = 0;
+		g_online_last_time = time;
 	}
 }
 
-void __stdcall function_3c276c(int64 time)
+// Sets the clock of the console.
+// @retail 0x3c276c
+void __stdcall kerberos_set_clock(int64 time)
 {
 	NtSetSystemTime((LARGE_INTEGER *)&time, 0);
 }
 
-long __stdcall function_3c277c(const s_name *name, dword size, char *out)
+// A name as text: the number of its kind and its parts, each with a zero behind it, and one more zero at the end.
+// @retail 0x3c277c
+long __stdcall kerberos_name_to_text(const s_name *name, dword size, char *out)
 {
 	long result = 0;
-	if (function_3c1133(out, size, "%d", name->kind) < 0)
+	if (online_print(out, size, "%d", name->kind) < 0)
 		result = NOT_BUILT;
 	else
 	{
@@ -642,7 +660,9 @@ done:
 	return result;
 }
 
-byte __stdcall function_3c2813(const void *key, dword key_size, const void *first, dword first_size, const void *second, dword second_size, void *digest)
+// Checksum with a key (HMAC with MD5) over up to two blocks.
+// @retail 0x3c2813
+byte __stdcall kerberos_hmac_md5(const void *key, dword key_size, const void *first, dword first_size, const void *second, dword second_size, void *digest)
 {
 	s_md5 context;
 	byte inner[64];
@@ -677,7 +697,9 @@ byte __stdcall function_3c2813(const void *key, dword key_size, const void *firs
 
 struct s_sealed { byte checksum[16]; byte random[8]; };       // in front of encrypted data
 
-long __stdcall function_3c2930(const void *key, dword key_size, dword usage, const byte *data, dword size, byte *out, dword *out_size)
+// Decrypts with RC4 and compares the checksum. The number of the use goes into the key.
+// @retail 0x3c2930
+long __stdcall kerberos_decrypt_bytes(const void *key, dword key_size, dword usage, const byte *data, dword size, byte *out, dword *out_size)
 {
 	byte state[260];
 	byte data_key[16];
@@ -686,32 +708,36 @@ long __stdcall function_3c2930(const void *key, dword key_size, dword usage, con
 	s_sealed head;
 	if (size < sizeof(head))
 		return NOT_ACCEPTED;
-	function_3c2813(key, key_size, &usage, 4, 0, 0, usage_key);
+	kerberos_hmac_md5(key, key_size, &usage, 4, 0, 0, usage_key);
 	memcpy(&head, data, sizeof(head));
 	*out_size = size - sizeof(head);
 	memmove(out, data + sizeof(head), size - sizeof(head));
-	function_3c2813(usage_key, 16, head.checksum, 16, 0, 0, data_key);
+	kerberos_hmac_md5(usage_key, 16, head.checksum, 16, 0, 0, data_key);
 	function_36d1ee(state, 16, data_key);
 	function_36d1e8(state, 8, head.random);
 	function_36d1e8(state, *out_size, out);
-	function_3c2813(usage_key, 16, head.random, 8, out, *out_size, digest);
+	kerberos_hmac_md5(usage_key, 16, head.random, 8, out, *out_size, digest);
 	return memcmp(head.checksum, digest, 16) == 0 ? 0 : NOT_ACCEPTED;
 }
 
-void __stdcall function_3c2a0f(s_arena *arena, const s_key *key, dword nonce, void *digest)
+// Makes the key for the items of a single request, out of a key and the nonce of the request.
+// @retail 0x3c2a0f
+void __stdcall kerberos_make_nonce_key(s_arena *arena, const s_key *key, dword nonce, void *digest)
 {
 	s_md5 context;
 	byte signature_key[16];
 	dword prefix = 0x402;
-	function_3c2813(key->data, key->size, "signaturekey", 13, 0, 0, signature_key);
+	kerberos_hmac_md5(key->data, key->size, "signaturekey", 13, 0, 0, signature_key);
 	function_3dfc5e(&context);
 	function_3dfc9c(&context, &prefix, 4);
 	function_3dfc9c(&context, &nonce, 4);
 	function_3dfdca(&context);
-	function_3c2813(signature_key, 16, context.digest, 16, 0, 0, digest);
+	kerberos_hmac_md5(signature_key, 16, context.digest, 16, 0, 0, digest);
 }
 
-long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *key, s_item_list **list)
+// Adds an item that proves who asks: the time, a checksum of the name, and one of the time, both with the key of the account.
+// @retail 0x3c2a94
+long __stdcall kerberos_add_key_proof(s_arena *arena, const char *name, const s_key *key, s_item_list **list)
 {
 	long result = 0;
 	s_item_list *entry = (s_item_list *)take(arena, sizeof(s_item_list));
@@ -732,7 +758,7 @@ long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *ke
 				text[i] = (char)toupper(name[i]);
 			function_2d6f96(key->data, key->size, text, 16, 0, 0, data + 8);
 			function_2d6f96(key->data, key->size, text, 16, text, 16, digest);
-			function_3c2722((int64 *)data);
+			kerberos_get_new_time((int64 *)data);
 			function_2d6f90(context);
 			function_2d6f8a(context, digest, 8);
 			function_2d6f8a(context, data, 8);
@@ -747,7 +773,9 @@ long __stdcall function_3c2a94(s_arena *arena, const char *name, const s_key *ke
 	return result;
 }
 
-long __stdcall function_3c2bba(s_arena *arena, dword size, const void *from, s_item_list **list)
+// Adds the data that came with an error of the server as an item.
+// @retail 0x3c2bba
+long __stdcall kerberos_add_error_data(s_arena *arena, dword size, const void *from, s_item_list **list)
 {
 	long result = 0;
 	s_item_list *entry = (s_item_list *)take(arena, sizeof(s_item_list));
@@ -773,10 +801,12 @@ long __stdcall function_3c2bba(s_arena *arena, dword size, const void *from, s_i
 
 __forceinline int write_versions(char *out, dword title_id, dword title_version)
 {
-	return function_3c1133(out, 0x80, "Xbox Version=%s Title=0x%08X TitleVersion=%d", "1.00.5849.12", title_id, title_version);
+	return online_print(out, 0x80, "Xbox Version=%s Title=0x%08X TitleVersion=%d", "1.00.5849.12", title_id, title_version);
 }
 
-long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword nonce, s_item_list **list)
+// Adds the versions of library and title as a signed text.
+// @retail 0x3c2c49
+long __stdcall kerberos_add_versions(s_arena *arena, const s_key *key, dword nonce, s_item_list **list)
 {
 	long result = 0;
 	s_item_list *entry = (s_item_list *)take(arena, sizeof(s_item_list));
@@ -791,7 +821,7 @@ long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword nonce, s_
 		{
 			byte digest[16];
 			open_section(arena);
-			function_3c2a0f(arena, key, nonce, digest);
+			kerberos_make_nonce_key(arena, key, nonce, digest);
 			long length = write_versions((char *)data + 0x14, arena->client->title_id, arena->client->title_version) + 1;
 			if (length < 0)
 			{
@@ -813,28 +843,32 @@ long __stdcall function_3c2c49(s_arena *arena, const s_key *key, dword nonce, s_
 	return result;
 }
 
-void __stdcall function_3c2d74(const s_key *key, const s_ticket *previous, void *digest)
+// Makes the key of a request that builds on an earlier ticket, out of the key of the account and that of the ticket.
+// @retail 0x3c2d74
+void __stdcall kerberos_make_request_key(const s_key *key, const s_ticket *previous, void *digest)
 {
 	s_md5 context;
 	byte signature_key[16];
 	dword prefix = 0x400;
-	function_3c2813(key->data, key->size, "signaturekey", 13, 0, 0, signature_key);
+	kerberos_hmac_md5(key->data, key->size, "signaturekey", 13, 0, 0, signature_key);
 	function_3dfc5e(&context);
 	function_3dfc9c(&context, &prefix, 4);
 	function_3dfc9c(&context, previous->key, 16);
 	function_3dfdca(&context);
-	function_3c2813(signature_key, 16, context.digest, 16, 0, 0, digest);
+	kerberos_hmac_md5(signature_key, 16, context.digest, 16, 0, 0, digest);
 }
 
-long __stdcall function_3c2dfe(s_arena *arena, s_coder **encoder, s_coder **decoder)
+// Makes an encoder or a decoder for the messages.
+// @retail 0x3c2dfe
+long __stdcall kerberos_begin_coding(s_arena *arena, s_coder **encoder, s_coder **decoder)
 {
 	long result = KRB_ERR_GENERIC;
 	void *module = arena->client->asn_module;
 	long error;
 	if (encoder != 0)
-		error = function_3cb028(arena, module, encoder, 0, 0, 0);
+		error = asn1_encoder_create(arena, module, encoder, 0, 0, 0);
 	else
-		error = function_3ca92b(arena, module, decoder, 0, 0, 0);
+		error = asn1_decoder_create(arena, module, decoder, 0, 0, 0);
 	if (error == 0)
 		result = 0;
 	return result;
@@ -852,10 +886,12 @@ __forceinline void restore(s_arena *arena, s_kept *kept)
 	}
 }
 
-long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dword *size, byte **data)
+// Codes a record as a message, into the memory of the caller or of the arena.
+// @retail 0x3c2e3f
+long __stdcall kerberos_encode(s_arena *arena, const void *value, dword type, dword *size, byte **data)
 {
 	s_coder *encoder = 0;
-	long result = function_3c2dfe(arena, &encoder, 0);
+	long result = kerberos_begin_coding(arena, &encoder, 0);
 	if (result == 0)
 	{
 		s_kept kept;
@@ -863,9 +899,9 @@ long __stdcall function_3c2e3f(s_arena *arena, const void *value, dword type, dw
 		open_section(arena);
 		kept.data = 0;
 		if (*data != 0)
-			error = function_3cbc32(encoder, value, type, CODER_USES_BUFFER, *data, *size);
+			error = asn1_encode(encoder, value, type, CODER_USES_BUFFER, *data, *size);
 		else
-			error = function_3cbc32(encoder, value, type, CODER_OWN_BUFFER, 0, 0);
+			error = asn1_encode(encoder, value, type, CODER_OWN_BUFFER, 0, 0);
 		if (error < 0)
 		{
 			result = KRB_ERR_GENERIC;
@@ -897,7 +933,7 @@ failed:
 			kept.size = bytes;
 			kept.data = copy;
 		}
-		function_3c26dd(encoder, 0);
+		kerberos_end_coding(encoder, 0);
 		close_section(arena);
 		restore(arena, &kept);
 	}
@@ -905,14 +941,16 @@ done:
 	return result;
 }
 
-long __stdcall function_3c2fb9(s_arena *arena, const void *data, dword size, dword type, void **value)
+// Decodes a message. A message that is cut short has an error code of its own.
+// @retail 0x3c2fb9
+long __stdcall kerberos_decode(s_arena *arena, const void *data, dword size, dword type, void **value)
 {
 	s_coder *decoder = 0;
-	long result = function_3c2dfe(arena, 0, &decoder);
+	long result = kerberos_begin_coding(arena, 0, &decoder);
 	if (result == 0)
 	{
 		*value = 0;
-		long error = function_3cb105(decoder, value, type, CODER_USES_BUFFER, data, size);
+		long error = asn1_decode(decoder, value, type, CODER_USES_BUFFER, data, size);
 		if (error < 0)
 		{
 			if (error != ASN1_BAD_ARGUMENT && error != ASN1_END_OF_DATA)
@@ -921,20 +959,24 @@ long __stdcall function_3c2fb9(s_arena *arena, const void *data, dword size, dwo
 				result = MESSAGE_INCOMPLETE;
 			*value = 0;
 		}
-		function_3c26dd(0, decoder);
+		kerberos_end_coding(0, decoder);
 	}
 	return result;
 }
 
-long __stdcall function_3c3021(s_arena *arena, const s_encrypted *from, const s_key *key, dword usage, dword *size, byte *out)
+// Decrypts the encrypted part of a message with a key.
+// @retail 0x3c3021
+long __stdcall kerberos_decrypt(s_arena *arena, const s_encrypted *from, const s_key *key, dword usage, dword *size, byte *out)
 {
 	long result = 0;
-	if (function_3c2930(key->data, key->size, usage, from->data, from->size, out, size) < 0)
+	if (kerberos_decrypt_bytes(key->data, key->size, usage, from->data, from->size, out, size) < 0)
 		result = NOT_ACCEPTED;
 	return result;
 }
 
-long __stdcall function_3c3057(s_arena *arena, s_name *name, long kind, const char *first, const char *second)
+// Makes a name of one or two parts.
+// @retail 0x3c3057
+long __stdcall kerberos_make_name(s_arena *arena, s_name *name, long kind, const char *first, const char *second)
 {
 	long result = 0;
 	name->kind = kind;
@@ -962,7 +1004,9 @@ long __stdcall function_3c3057(s_arena *arena, s_name *name, long kind, const ch
 	return result;
 }
 
-long __stdcall function_3c30c3(s_arena *arena, const char *from, s_name *name)
+// The way back from kerberos_name_to_text.
+// @retail 0x3c30c3
+long __stdcall kerberos_name_from_text(s_arena *arena, const char *from, s_name *name)
 {
 	long result = 0;
 	memset(name, 0, sizeof(*name));
@@ -989,25 +1033,29 @@ long __stdcall function_3c30c3(s_arena *arena, const char *from, s_name *name)
 	return result;
 }
 
-long __stdcall function_3c3154(s_arena *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size)
+// Puts checksum and random bytes in front of the data and encrypts with RC4. The number of the use goes into the key.
+// @retail 0x3c3154
+long __stdcall kerberos_encrypt_bytes(s_arena *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size)
 {
 	byte state[260];
 	byte data_key[16];
 	byte usage_key[16];
-	function_3c2813(key, key_size, &usage, 4, 0, 0, usage_key);
+	kerberos_hmac_md5(key, key_size, &usage, 4, 0, 0, usage_key);
 	memmove(out + sizeof(s_sealed), data, size);
 	*out_size = size + sizeof(s_sealed);
 	s_sealed *head = (s_sealed *)out;
 	memset(head->checksum, 0, 16);
 	function_3cd0c0(head->random, 8);
-	function_3c2813(usage_key, 16, head->random, *out_size - 16, 0, 0, head->checksum);
-	function_3c2813(usage_key, 16, head->checksum, 16, 0, 0, data_key);
+	kerberos_hmac_md5(usage_key, 16, head->random, *out_size - 16, 0, 0, head->checksum);
+	kerberos_hmac_md5(usage_key, 16, head->checksum, 16, 0, 0, data_key);
 	function_36d1ee(state, 16, data_key);
 	function_36d1e8(state, *out_size - 16, head->random);
 	return 0;
 }
 
-long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *out)
+// MD5 checksum of the body of a request; it goes into the authenticator.
+// @retail 0x3c3205
+long __stdcall kerberos_sum_request_body(s_arena *arena, const void *value, s_checksum *out)
 {
 	s_data coded = { 0, 0 };
 	long result = 0;
@@ -1020,7 +1068,7 @@ long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *ou
 		out->size = 16;
 		out->kind = CHECKSUM_MD5;
 		open_section(arena);
-		if (function_3c2e3f(arena, value, TYPE_REQUEST_BODY, &coded.size, &coded.data) != 0)
+		if (kerberos_encode(arena, value, TYPE_REQUEST_BODY, &coded.size, &coded.data) != 0)
 			result = NOT_BUILT;
 		else
 		{
@@ -1035,11 +1083,13 @@ long __stdcall function_3c3205(s_arena *arena, const void *value, s_checksum *ou
 	return result;
 }
 
-long __stdcall function_3c32e0(s_arena *arena, const s_item *item, const s_key *key, s_ticket *ticket)
+// Decrypts the account of the console that came with an answer. The nonces of all requests so far are tried.
+// @retail 0x3c32e0
+long __stdcall kerberos_decrypt_account(s_arena *arena, const s_item *item, const s_key *key, s_ticket *ticket)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
-	long result = function_3c2fb9(arena, item->data, item->size, TYPE_ENCRYPTED, (void **)&message);
+	long result = kerberos_decode(arena, item->data, item->size, TYPE_ENCRYPTED, (void **)&message);
 	if (result == 0)
 	{
 		dword i;
@@ -1053,8 +1103,8 @@ long __stdcall function_3c32e0(s_arena *arena, const s_item *item, const s_key *
 			answer_key.kind = RC4_HMAC;
 			answer_key.size = 16;
 			answer_key.data = digest;
-			function_3c2a0f(arena, key, ticket->nonces[i], digest);
-			if (function_3c3021(arena, message, &answer_key, USE_ACCOUNT, &size, ticket->account) == 0)
+			kerberos_make_nonce_key(arena, key, ticket->nonces[i], digest);
+			if (kerberos_decrypt(arena, message, &answer_key, USE_ACCOUNT, &size, ticket->account) == 0)
 			{
 				if (size != SIZE_ACCOUNT)
 					goto bad;
@@ -1073,11 +1123,13 @@ bad:
 	return result;
 }
 
-long __stdcall function_3c33c9(s_arena *arena, const s_item *item, const s_key *key, s_services_ticket *ticket, byte *out)
+// The same for what the answer says about the services.
+// @retail 0x3c33c9
+long __stdcall kerberos_decrypt_services(s_arena *arena, const s_item *item, const s_key *key, s_services_ticket *ticket, byte *out)
 {
 	s_encrypted *message = 0;
 	open_section(arena);
-	long result = function_3c2fb9(arena, item->data, item->size, TYPE_ENCRYPTED, (void **)&message);
+	long result = kerberos_decode(arena, item->data, item->size, TYPE_ENCRYPTED, (void **)&message);
 	if (result == 0)
 	{
 		dword i;
@@ -1091,8 +1143,8 @@ long __stdcall function_3c33c9(s_arena *arena, const s_item *item, const s_key *
 			answer_key.kind = RC4_HMAC;
 			answer_key.size = 16;
 			answer_key.data = digest;
-			function_3c2a0f(arena, key, ticket->nonces[i], digest);
-			if (function_3c3021(arena, message, &answer_key, USE_GRANTED_SERVICES, &size, out) == 0)
+			kerberos_make_nonce_key(arena, key, ticket->nonces[i], digest);
+			if (kerberos_decrypt(arena, message, &answer_key, USE_GRANTED_SERVICES, &size, out) == 0)
 			{
 				if (size != SIZE_GRANTED_SERVICES)
 					goto bad;
@@ -1123,7 +1175,9 @@ struct s_wish                     // a yes or no, with a yes a list of numbers
 
 struct s_wish_list { void *first; long kind; dword unknown_08; long value; };
 
-long __stdcall function_3c34b5(s_arena *arena, long yes, s_item_list **list)
+// Puts item 0x83 at the end of the list: yes or no, and with a yes the numbers 13 and 14. What they stand for is open.
+// @retail 0x3c34b5
+long __stdcall kerberos_add_wish(s_arena *arena, long yes, s_item_list **list)
 {
 	long result = 0;
 	s_wish wish;
@@ -1147,7 +1201,7 @@ long __stdcall function_3c34b5(s_arena *arena, long yes, s_item_list **list)
 	}
 	else
 		wish.yes = 0;
-	if (function_3c2e3f(arena, &wish, TYPE_WISH, &entry->item.size, &entry->item.data) != 0)
+	if (kerberos_encode(arena, &wish, TYPE_WISH, &entry->item.size, &entry->item.data) != 0)
 	{
 		result = NOT_BUILT;
 		goto done;
@@ -1169,7 +1223,9 @@ done:
 
 struct s_ticket_list { s_ticket_list *next; s_kerberos_ticket ticket; };
 
-long __stdcall function_3c3558(s_arena *arena, const s_ticket *previous, s_item_list **list)
+// Adds the ticket that the users before this one have.
+// @retail 0x3c3558
+long __stdcall kerberos_add_previous_ticket(s_arena *arena, const s_ticket *previous, s_item_list **list)
 {
 	long result = 0;
 	s_item_list *entry = (s_item_list *)take(arena, sizeof(s_item_list));
@@ -1179,14 +1235,14 @@ long __stdcall function_3c3558(s_arena *arena, const s_ticket *previous, s_item_
 	{
 		open_section(arena);
 		s_kerberos_ticket *decoded = 0;
-		if (function_3c2fb9(arena, previous->ticket, previous->ticket_size, TYPE_TICKET, (void **)&decoded) != 0)
+		if (kerberos_decode(arena, previous->ticket, previous->ticket_size, TYPE_TICKET, (void **)&decoded) != 0)
 			goto failed;
 		s_ticket_list *tickets = (s_ticket_list *)take(arena, sizeof(s_ticket_list));
 		if (tickets == 0)
 			goto failed;
 		tickets->ticket = *decoded;
 		tickets->next = 0;
-		if (function_3c2e3f(arena, &tickets, TYPE_TICKET_LIST, &entry->item.size, &entry->item.data) != 0)
+		if (kerberos_encode(arena, &tickets, TYPE_TICKET_LIST, &entry->item.size, &entry->item.data) != 0)
 		{
 failed:
 			result = NOT_BUILT;
@@ -1208,9 +1264,9 @@ done:
 
 void __stdcall function_3cfc76(long, long);
 extern "C" char *__cdecl strchr(const char *, int);
-extern const byte data_466ca0[];       // the kinds of encryption the console knows
-extern const int64 data_466ca8;        // the end of time
-extern const dword data_56bde0[2];     // version of the library
+extern const byte g_online_known_encryptions[];       // the kinds of encryption the console knows
+extern const int64 g_online_end_of_time;        // the end of time
+extern const dword g_online_library_version[2];     // version of the library
 
 // takes over a block; results go to the caller's buffer if there is one
 __forceinline void open_arena(s_arena *arena, void *memory, dword size, byte *spare, dword spare_size)
@@ -1226,7 +1282,9 @@ __forceinline void open_arena(s_arena *arena, void *memory, dword size, byte *sp
 		arena->spare_size = spare_size;
 }
 
-long c_client::function_3c36e6(s_services_ticket *ticket, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size)
+// Checks the answer of a service: it must name one of the times of our requests. It ends with data for the console.
+// @retail 0x3c36e6
+long c_client::service_decode_reply(s_services_ticket *ticket, const int64 *times, dword count, byte *out, dword out_size, const byte *data, dword size)
 {
 	s_arena arena;
 	long result;
@@ -1234,7 +1292,7 @@ long c_client::function_3c36e6(s_services_ticket *ticket, const int64 *times, dw
 	s_receipt *receipt = 0;
 	open_arena(&arena, _alloca(2000), 2000, 0, 0);
 	arena.client = this;
-	if (function_3c2fb9(&arena, data, size, TYPE_AP_REP, (void **)&message) != 0)
+	if (kerberos_decode(&arena, data, size, TYPE_AP_REP, (void **)&message) != 0)
 	{
 		result = NOT_BUILT;
 		goto done;
@@ -1246,14 +1304,14 @@ long c_client::function_3c36e6(s_services_ticket *ticket, const int64 *times, dw
 		key.kind = RC4_HMAC;
 		key.size = 16;
 		key.data = ticket->key;
-		long error = function_3c3021(&arena, &message->data, &key, USE_SERVICE_REPLY, &message->data.size, message->data.data);
+		long error = kerberos_decrypt(&arena, &message->data, &key, USE_SERVICE_REPLY, &message->data.size, message->data.data);
 		if (error != 0)
 		{
 			result = error == KRB_ERR_GENERIC ? NOT_BUILT : NOT_ACCEPTED;
 			goto done;
 		}
 	}
-	if (function_3c2fb9(&arena, message->data.data, message->data.size, TYPE_AP_REP_PART, (void **)&receipt) != 0)
+	if (kerberos_decode(&arena, message->data.data, message->data.size, TYPE_AP_REP_PART, (void **)&receipt) != 0)
 	{
 		result = NOT_BUILT;
 		goto done;
@@ -1263,7 +1321,7 @@ long c_client::function_3c36e6(s_services_ticket *ticket, const int64 *times, dw
 	{
 		s_time time;
 		long microseconds;
-		function_3c262e(&time, &microseconds, times);
+		kerberos_time_from_system(&time, &microseconds, times);
 		times++;
 		if (microseconds == receipt->microseconds && memcmp(&time, &receipt->time, sizeof(time)) == 0)
 			break;
@@ -1279,35 +1337,41 @@ done:
 	return result;
 }
 
-long __stdcall function_3c3852(s_arena *arena, const s_encrypted *from, const s_key *key, dword type, void **value)
+// Decrypts the encrypted part of an answer and decodes it.
+// @retail 0x3c3852
+long __stdcall kerberos_decrypt_and_decode(s_arena *arena, const s_encrypted *from, const s_key *key, dword type, void **value)
 {
 	*value = 0;
 	byte *data = take(arena, ALIGNED(from->size));
 	if (data == 0)
 		return KRB_ERR_GENERIC;
 	dword size = from->size;
-	long result = function_3c3021(arena, from, key, type == TYPE_AS_REP ? USE_FIRST_REPLY : USE_REPLY, &size, data);
+	long result = kerberos_decrypt(arena, from, key, type == TYPE_AS_REP ? USE_FIRST_REPLY : USE_REPLY, &size, data);
 	if (result == 0)
 	{
-		result = function_3c2fb9(arena, data, size, type, value);
+		result = kerberos_decode(arena, data, size, type, value);
 		if (result != 0 && type == TYPE_AS_REP_PART)
-			result = function_3c2fb9(arena, data, size, TYPE_TGS_REP_PART, value);
+			result = kerberos_decode(arena, data, size, TYPE_TGS_REP_PART, value);
 	}
 	if (result != 0 && *value != 0)
 		*value = 0;
 	return result;
 }
 
-long __stdcall function_3c38ea(s_arena *arena, s_encrypted *out, dword size, const void *data, dword kind, dword usage, const s_key *key)
+// Encrypts data as part of a message.
+// @retail 0x3c38ea
+long __stdcall kerberos_encrypt(s_arena *arena, s_encrypted *out, dword size, const void *data, dword kind, dword usage, const s_key *key)
 {
 	long result = 0;
 	out->kind = RC4_HMAC;
-	if (function_3c3154(arena, key->data, key->size, usage, data, size, out->data, &out->size) < 0)
+	if (kerberos_encrypt_bytes(arena, key->data, key->size, usage, data, size, out->data, &out->size) < 0)
 		result = KRB_ERR_GENERIC;
 	return result;
 }
 
-long __stdcall function_3c3929(s_arena *arena, const s_key *key, const int64 *time, s_item_list **list)
+// Adds the time, encrypted with the key.
+// @retail 0x3c3929
+long __stdcall kerberos_add_time(s_arena *arena, const s_key *key, const int64 *time, s_item_list **list)
 {
 	s_stamp stamp = { 0 };
 	s_encrypted sealed;
@@ -1321,9 +1385,9 @@ long __stdcall function_3c3929(s_arena *arena, const s_key *key, const int64 *ti
 	else
 	{
 		open_section(arena);
-		function_3c262e(&stamp.time, &stamp.microseconds, time);
+		kerberos_time_from_system(&stamp.time, &stamp.microseconds, time);
 		stamp.flags = STAMP_HAS_MICROSECONDS;
-		if (function_3c2e3f(arena, &stamp, TYPE_TIME_STAMP, &bytes, &data) != 0)
+		if (kerberos_encode(arena, &stamp, TYPE_TIME_STAMP, &bytes, &data) != 0)
 			goto failed;
 		sealed.size = bytes + sizeof(s_sealed);
 		sealed.data = take(arena, ALIGNED(sealed.size));
@@ -1332,9 +1396,9 @@ long __stdcall function_3c3929(s_arena *arena, const s_key *key, const int64 *ti
 			result = OUT_OF_SPACE;
 			goto drop;
 		}
-		if (function_3c38ea(arena, &sealed, bytes, data, key->kind, USE_TIME, key) != 0)
+		if (kerberos_encrypt(arena, &sealed, bytes, data, key->kind, USE_TIME, key) != 0)
 			goto failed;
-		if (function_3c2e3f(arena, &sealed, TYPE_ENCRYPTED, &entry->item.size, &entry->item.data) != 0)
+		if (kerberos_encode(arena, &sealed, TYPE_ENCRYPTED, &entry->item.size, &entry->item.data) != 0)
 		{
 failed:
 			result = NOT_BUILT;
@@ -1355,7 +1419,9 @@ done:
 	return result;
 }
 
-long __stdcall function_3c3aff(s_arena *arena, const s_key *key, const s_ticket *console_ticket, dword nonce, const s_services_ticket *ticket, s_item_list **list)
+// Adds the numbers of the wanted services with title and users, encrypted with a key for this request.
+// @retail 0x3c3aff
+long __stdcall kerberos_add_wanted_services(s_arena *arena, const s_key *key, const s_ticket *console_ticket, dword nonce, const s_services_ticket *ticket, s_item_list **list)
 {
 	long result = 0;
 	s_encrypted sealed;
@@ -1373,8 +1439,8 @@ long __stdcall function_3c3aff(s_arena *arena, const s_key *key, const s_ticket 
 		c_client *client = arena->client;
 		request->version = 1;
 		request->size = sizeof(s_service_request);
-		request->library[0] = data_56bde0[0];
-		request->library[1] = data_56bde0[1];
+		request->library[0] = g_online_library_version[0];
+		request->library[1] = g_online_library_version[1];
 		request->title_id = client->title_id;
 		request->title_version = client->title_version;
 		request->title_region = client->title_region;
@@ -1382,7 +1448,7 @@ long __stdcall function_3c3aff(s_arena *arena, const s_key *key, const s_ticket 
 			request->user_ids[i] = ((s_data *)console_ticket->user_ids)[i];
 		memcpy(request->ids, ticket->ids, sizeof(request->ids));
 		request->count = ticket->count;
-		function_3c2a0f(arena, key, nonce, digest);
+		kerberos_make_nonce_key(arena, key, nonce, digest);
 		request_key.data = digest;
 		request_key.kind = RC4_HMAC;
 		request_key.size = 16;
@@ -1393,9 +1459,9 @@ long __stdcall function_3c3aff(s_arena *arena, const s_key *key, const s_ticket 
 			result = OUT_OF_SPACE;
 			goto drop;
 		}
-		if (function_3c38ea(arena, &sealed, sizeof(s_service_request), request, request_key.kind, USE_WANTED_SERVICES, &request_key) != 0)
+		if (kerberos_encrypt(arena, &sealed, sizeof(s_service_request), request, request_key.kind, USE_WANTED_SERVICES, &request_key) != 0)
 			goto failed;
-		if (function_3c2e3f(arena, &sealed, TYPE_ENCRYPTED, &entry->item.size, &entry->item.data) != 0)
+		if (kerberos_encode(arena, &sealed, TYPE_ENCRYPTED, &entry->item.size, &entry->item.data) != 0)
 		{
 failed:
 			result = NOT_BUILT;
@@ -1416,7 +1482,10 @@ done:
 	return result;
 }
 
-long c_client::function_3c3d33(long for_console, const s_account *account, byte *out, dword *out_size, s_ticket *ticket)
+// Builds the request for the ticket of a user or of the console, on top of an earlier ticket if there is one. The versions are
+// signed before the nonce is chosen, so always with 0.
+// @retail 0x3c3d33
+long c_client::ticket_encode_request(long for_console, const s_account *account, byte *out, dword *out_size, s_ticket *ticket)
 {
 	s_arena arena;
 	s_request request;
@@ -1435,8 +1504,8 @@ long c_client::function_3c3d33(long for_console, const s_account *account, byte 
 	request.items = 0;
 	if (ticket->previous != 0)
 	{
-		function_3c2d74(&account_key, ticket->previous, ticket->request_key);
-		if (function_3c3558(&arena, ticket->previous, &request.items) < 0)
+		kerberos_make_request_key(&account_key, ticket->previous, ticket->request_key);
+		if (kerberos_add_previous_ticket(&arena, ticket->previous, &request.items) < 0)
 			return NOT_BUILT;
 	}
 	else
@@ -1444,35 +1513,35 @@ long c_client::function_3c3d33(long for_console, const s_account *account, byte 
 	request_key.kind = RC4_HMAC;
 	request_key.size = 16;
 	request_key.data = ticket->request_key;
-	long result = function_3c34b5(&arena, 1, &request.items);
+	long result = kerberos_add_wish(&arena, 1, &request.items);
 	if (result < 0)
 		return result;
-	function_3c2722(&time);
-	result = function_3c3929(&arena, &request_key, &time, &request.items);
+	kerberos_get_new_time(&time);
+	result = kerberos_add_time(&arena, &request_key, &time, &request.items);
 	if (result < 0)
 		return result;
-	result = function_3c2c49(&arena, &account_key, request.body.nonce, &request.items);
+	result = kerberos_add_versions(&arena, &account_key, request.body.nonce, &request.items);
 	if (result < 0)
 		return result;
-	result = function_3c2a94(&arena, account->name, &account_key, &request.items);
+	result = kerberos_add_key_proof(&arena, account->name, &account_key, &request.items);
 	if (result < 0)
 		return result;
 	if (ticket->error_data_size != 0)
 	{
-		result = function_3c2bba(&arena, ticket->error_data_size, ticket->error_data, &request.items);
+		result = kerberos_add_error_data(&arena, ticket->error_data_size, ticket->error_data, &request.items);
 		if (result < 0)
 			return result;
 	}
 	if (request.items != 0)
 		request.flags |= REQUEST_HAS_ITEMS;
-	options = function_3c2702(OPTION_CANONICALIZE);
+	options = kerberos_swap_bytes(OPTION_CANONICALIZE);
 	request.body.option_bits = 32;
 	request.body.options = &options;
 	function_3cd0c0(&request.body.nonce, 4);
-	function_3c262e(&request.body.till, 0, &data_466ca8);
+	kerberos_time_from_system(&request.body.till, 0, &g_online_end_of_time);
 	if (account->domain[0] != 0)
 	{
-		if (function_3c1133(name, sizeof(name), "%s@%s", account->name, account->domain) < 0)
+		if (online_print(name, sizeof(name), "%s@%s", account->name, account->domain) < 0)
 			return NOT_BUILT;
 	}
 	else
@@ -1480,12 +1549,12 @@ long c_client::function_3c3d33(long for_console, const s_account *account, byte 
 	char *blank;
 	while ((blank = strchr(name, ' ')) != 0)
 		*blank = '_';
-	if (function_3c3057(&arena, &request.body.name, NAME_ENTERPRISE, name, 0) != 0)
+	if (kerberos_make_name(&arena, &request.body.name, NAME_ENTERPRISE, name, 0) != 0)
 		return NOT_BUILT;
 	request.body.flags |= BODY_HAS_NAME;
 	const char *realm = for_console != 0 ? "XBOX.COM" : account->realm;
 	lstrcpynA(ticket->server_realm, realm, sizeof(ticket->server_realm));
-	if (function_3c3057(&arena, &request.body.service, NAME_SERVICE, "krbtgt", realm) != 0)
+	if (kerberos_make_name(&arena, &request.body.service, NAME_SERVICE, "krbtgt", realm) != 0)
 		return NOT_BUILT;
 	request.body.flags |= BODY_HAS_SERVICE;
 	request.body.realm = account->realm;
@@ -1493,8 +1562,8 @@ long c_client::function_3c3d33(long for_console, const s_account *account, byte 
 	coded.data = out;
 	request.version = KERBEROS_VERSION;
 	request.type = KRB_AS_REQ;
-	request.body.encryptions = data_466ca0;
-	if (function_3c2e3f(&arena, &request, TYPE_AS_REQ, &coded.size, &coded.data) != 0)
+	request.body.encryptions = g_online_known_encryptions;
+	if (kerberos_encode(&arena, &request, TYPE_AS_REQ, &coded.size, &coded.data) != 0)
 		return NOT_BUILT;
 	*out_size = coded.size;
 	dword count = 0;
@@ -1514,7 +1583,10 @@ long c_client::function_3c3d33(long for_console, const s_account *account, byte 
 	return 0;
 }
 
-long c_client::function_3c406d(const byte *data, dword size, s_ticket *ticket)
+// Reads the answer: takes ticket, key and times, and the account of the console if it comes along. An error about a wrong clock
+// sets the clock.
+// @retail 0x3c406d
+long c_client::ticket_decode_reply(const byte *data, dword size, s_ticket *ticket)
 {
 	s_arena arena;
 	long result = 0;
@@ -1524,9 +1596,9 @@ long c_client::function_3c406d(const byte *data, dword size, s_ticket *ticket)
 	s_error *error = 0;
 	open_arena(&arena, _alloca(2000), 2000, 0, 0);
 	arena.client = this;
-	if (function_3c2fb9(&arena, data, size, TYPE_AS_REP, (void **)&reply) != 0)
+	if (kerberos_decode(&arena, data, size, TYPE_AS_REP, (void **)&reply) != 0)
 	{
-		if (function_3c2fb9(&arena, data, size, TYPE_ERROR, (void **)&error) != 0)
+		if (kerberos_decode(&arena, data, size, TYPE_ERROR, (void **)&error) != 0)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
@@ -1553,8 +1625,8 @@ long c_client::function_3c406d(const byte *data, dword size, s_ticket *ticket)
 		if (code == KRB_AP_ERR_SKEW)
 		{
 			int64 time;
-			function_3c257a(&time, &error->time, error->microseconds);
-			function_3c276c(time);
+			kerberos_time_to_system(&time, &error->time, error->microseconds);
+			kerberos_set_clock(time);
 			function_3cf97a();
 			function_3cfc76(1, 0);
 		}
@@ -1568,13 +1640,13 @@ long c_client::function_3c406d(const byte *data, dword size, s_ticket *ticket)
 		if (reply->flags & REPLY_HAS_ITEMS)
 		{
 			open_section(&arena);
-			s_item *item = function_3c2559(ITEM_ACCOUNT, reply->items);
+			s_item *item = kerberos_find_item(ITEM_ACCOUNT, reply->items);
 			if (item != 0)
 			{
-				ticket->account = (byte *)function_3c20e5(SIZE_ACCOUNT, TAG_ACCOUNT);
+				ticket->account = (byte *)heap_allocate(SIZE_ACCOUNT, TAG_ACCOUNT);
 				if (ticket->account == 0)
 					goto not_built;
-				long error = function_3c32e0(&arena, item, &key, ticket);
+				long error = kerberos_decrypt_account(&arena, item, &key, ticket);
 				if (error != 0)
 				{
 					result = error;
@@ -1586,7 +1658,7 @@ long c_client::function_3c406d(const byte *data, dword size, s_ticket *ticket)
 		open_section(&arena);
 		ticket->ticket_size = 0;
 		coded = 0;
-		if (function_3c2e3f(&arena, reply->ticket, TYPE_TICKET, &ticket->ticket_size, &coded) != 0)
+		if (kerberos_encode(&arena, reply->ticket, TYPE_TICKET, &ticket->ticket_size, &coded) != 0)
 		{
 not_built:
 			result = NOT_BUILT;
@@ -1602,7 +1674,7 @@ failed:
 		}
 		memcpy(ticket->ticket, coded, ticket->ticket_size);
 		close_section(&arena);
-		if (function_3c3852(&arena, &reply->part, &key, TYPE_AS_REP_PART, (void **)&part) != 0)
+		if (kerberos_decrypt_and_decode(&arena, &reply->part, &key, TYPE_AS_REP_PART, (void **)&part) != 0)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
@@ -1617,20 +1689,22 @@ failed:
 			goto done;
 		}
 		memcpy(ticket->key, part->key, 16);
-		if (function_3c277c(&reply->name, sizeof(ticket->client_name), ticket->client_name) != 0 || strlen(reply->realm) > 23)
+		if (kerberos_name_to_text(&reply->name, sizeof(ticket->client_name), ticket->client_name) != 0 || strlen(reply->realm) > 23)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
 		}
 		lstrcpynA(ticket->client_realm, reply->realm, sizeof(ticket->client_realm));
-		function_3c257a(&ticket->end, &part->end, 0);
-		function_3c257a(&ticket->start, &part->start, 0);
+		kerberos_time_to_system(&ticket->end, &part->end, 0);
+		kerberos_time_to_system(&ticket->start, &part->start, 0);
 	}
 done:
 	return result;
 }
 
-long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data, dword size, s_services_ticket *ticket)
+// Reads the answer to the request for the services: ticket, key, times, and the result and port of each service.
+// @retail 0x3c43f3
+long c_client::services_ticket_decode_reply(const s_ticket *console_ticket, const byte *data, dword size, s_services_ticket *ticket)
 {
 	s_arena arena;
 	long result = 0;
@@ -1639,10 +1713,10 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 	byte *coded;
 	open_arena(&arena, _alloca(3000), 3000, 0, 0);
 	arena.client = this;
-	if (function_3c2fb9(&arena, data, size, TYPE_TGS_REP, (void **)&reply) != 0)
+	if (kerberos_decode(&arena, data, size, TYPE_TGS_REP, (void **)&reply) != 0)
 	{
 		s_error *error = 0;
-		if (function_3c2fb9(&arena, data, size, TYPE_ERROR, (void **)&error) != 0)
+		if (kerberos_decode(&arena, data, size, TYPE_ERROR, (void **)&error) != 0)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
@@ -1663,8 +1737,8 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 		if (error->code == KRB_AP_ERR_SKEW)
 		{
 			int64 time;
-			function_3c257a(&time, &error->time, error->microseconds);
-			function_3c276c(time);
+			kerberos_time_to_system(&time, &error->time, error->microseconds);
+			kerberos_set_clock(time);
 			function_3cf97a();
 			function_3cfc76(1, 0);
 		}
@@ -1675,14 +1749,14 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 		key.kind = RC4_HMAC;
 		key.size = 16;
 		key.data = (byte *)console_ticket->key;
-		s_item *item = function_3c2559(ITEM_GRANTED_SERVICES, reply->items);
+		s_item *item = kerberos_find_item(ITEM_GRANTED_SERVICES, reply->items);
 		if (item == 0)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
 		}
 		s_granted_services *answer = (s_granted_services *)_alloca(sizeof(s_granted_services));
-		long error = function_3c33c9(&arena, item, &key, ticket, (byte *)answer);
+		long error = kerberos_decrypt_services(&arena, item, &key, ticket, (byte *)answer);
 		if (error != 0)
 		{
 			result = error;
@@ -1751,7 +1825,7 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 		open_section(&arena);
 		coded = 0;
 		ticket->ticket_size = 0;
-		if (function_3c2e3f(&arena, reply->ticket, TYPE_TICKET, &ticket->ticket_size, &coded) != 0)
+		if (kerberos_encode(&arena, reply->ticket, TYPE_TICKET, &ticket->ticket_size, &coded) != 0)
 		{
 			result = NOT_BUILT;
 			close_section(&arena);
@@ -1765,7 +1839,7 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 		}
 		memcpy(ticket->ticket, coded, ticket->ticket_size);
 		close_section(&arena);
-		if (function_3c3852(&arena, &reply->part, &key, TYPE_TGS_REP_PART, (void **)&part) != 0)
+		if (kerberos_decrypt_and_decode(&arena, &reply->part, &key, TYPE_TGS_REP_PART, (void **)&part) != 0)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
@@ -1780,14 +1854,14 @@ long c_client::function_3c43f3(const s_ticket *console_ticket, const byte *data,
 			goto done;
 		}
 		memcpy(ticket->key, part->key, 16);
-		if (function_3c277c(&reply->name, sizeof(ticket->client_name), ticket->client_name) != 0 || strlen(reply->realm) > 23)
+		if (kerberos_name_to_text(&reply->name, sizeof(ticket->client_name), ticket->client_name) != 0 || strlen(reply->realm) > 23)
 		{
 			result = NOT_ACCEPTED;
 			goto done;
 		}
 		lstrcpynA(ticket->client_realm, reply->realm, sizeof(ticket->client_realm));
-		function_3c257a(&ticket->end, &part->end, 0);
-		function_3c257a(&ticket->start, &part->start, 0);
+		kerberos_time_to_system(&ticket->end, &part->end, 0);
+		kerberos_time_to_system(&ticket->start, &part->start, 0);
 	}
 done:
 	return result;
@@ -1804,17 +1878,19 @@ __forceinline long reserve(s_arena *arena, s_encrypted *out, dword size)
 	return result;
 }
 
-long __stdcall function_3c486f(s_arena *arena, const s_key *key, dword kind, dword number, const int64 *time, const char *name, const char *realm, const s_checksum *checksum, byte for_ticket_service, s_encrypted *out)
+// Makes the encrypted proof that the sender knows the key of a ticket: who, when, and a checksum.
+// @retail 0x3c486f
+long __stdcall kerberos_make_authenticator(s_arena *arena, const s_key *key, dword kind, dword number, const int64 *time, const char *name, const char *realm, const s_checksum *checksum, byte for_ticket_service, s_encrypted *out)
 {
 	s_authenticator authenticator;
 	out->data = 0;
 	memset(&authenticator, 0, sizeof(authenticator));
 	authenticator.version = KERBEROS_VERSION;
 	authenticator.realm = realm;
-	long result = function_3c30c3(arena, name, &authenticator.name);
+	long result = kerberos_name_from_text(arena, name, &authenticator.name);
 	if (result == 0)
 	{
-		function_3c262e(&authenticator.time, &authenticator.microseconds, time);
+		kerberos_time_from_system(&authenticator.time, &authenticator.microseconds, time);
 		authenticator.flags |= AUTHENTICATOR_HAS_NUMBER;
 		authenticator.number = number;
 		if (checksum != 0)
@@ -1824,18 +1900,20 @@ long __stdcall function_3c486f(s_arena *arena, const s_key *key, dword kind, dwo
 		}
 		dword size = 0;
 		byte *data = 0;
-		result = function_3c2e3f(arena, &authenticator, TYPE_AUTHENTICATOR, &size, &data);
+		result = kerberos_encode(arena, &authenticator, TYPE_AUTHENTICATOR, &size, &data);
 		if (result == 0)
 		{
 			result = reserve(arena, out, size);
 			if (result == 0)
-				result = function_3c38ea(arena, out, size, data, kind, for_ticket_service == 0 ? USE_SERVICE_REQUEST : USE_TICKET_REQUEST, key);
+				result = kerberos_encrypt(arena, out, size, data, kind, for_ticket_service == 0 ? USE_SERVICE_REQUEST : USE_TICKET_REQUEST, key);
 		}
 	}
 	return result;
 }
 
-long __stdcall function_3c4956(s_arena *arena, const char *name, const char *realm, const s_key *key, dword number, const int64 *time, const s_kerberos_ticket *ticket, dword option_bits, const s_checksum *checksum, long for_ticket_service, dword *size, byte **data)
+// Codes the message that shows a ticket, to the ticket service or to another one.
+// @retail 0x3c4956
+long __stdcall kerberos_encode_ticket_use(s_arena *arena, const char *name, const char *realm, const s_key *key, dword number, const int64 *time, const s_kerberos_ticket *ticket, dword option_bits, const s_checksum *checksum, long for_ticket_service, dword *size, byte **data)
 {
 	s_ticket_use message;
 	s_kept kept;
@@ -1845,16 +1923,16 @@ long __stdcall function_3c4956(s_arena *arena, const char *name, const char *rea
 	memset(&message, 0, sizeof(message));
 	message.version = KERBEROS_VERSION;
 	message.type = KRB_AP_REQ;
-	options = function_3c2702(option_bits);
+	options = kerberos_swap_bytes(option_bits);
 	message.option_bits = 32;
 	message.options = &options;
 	message.ticket = *ticket;
 	kept.data = 0;
 	open_section(arena);
-	result = function_3c486f(arena, key, key->kind, number, time, name, realm, checksum, (byte)for_ticket_service, &message.authenticator);
+	result = kerberos_make_authenticator(arena, key, key->kind, number, time, name, realm, checksum, (byte)for_ticket_service, &message.authenticator);
 	if (result != 0)
 		goto failed;
-	result = function_3c2e3f(arena, &message, TYPE_AP_REQ, size, data);
+	result = kerberos_encode(arena, &message, TYPE_AP_REQ, size, data);
 	if (result != 0)
 	{
 failed:
@@ -1872,6 +1950,136 @@ failed:
 	}
 	close_section(arena);
 	RESTORE(arena, kept.to, kept.data, kept.size);
+done:
+	return result;
+}
+
+extern const int64 g_online_end_of_time;
+
+// Builds the request for the ticket of the services; the ticket for users and console goes with it.
+// @retail 0x3c4ad8
+long c_client::services_ticket_encode_request(s_ticket *console_ticket, byte *out, dword *size, s_services_ticket *ticket)
+{
+	long result;
+	char name[16];
+	s_arena arena;
+	s_checksum checksum;
+	s_request message;
+	s_key key;
+	struct { dword options; s_item_list item; dword size; byte *data; s_kerberos_ticket *decoded; } local;
+	local.decoded = 0;
+	open_arena(&arena, _alloca(3000), 3000, out, *size);
+	memset(&local.item, 0, sizeof(local.item));
+	memset(&checksum, 0, sizeof(checksum));
+	arena.client = this;
+	memset(&message, 0, sizeof(message));
+	memcpy(ticket->server_realm, console_ticket->server_realm, sizeof(ticket->server_realm));
+	kerberos_time_from_system(&message.body.till, 0, &g_online_end_of_time);
+	kerberos_time_from_system((s_time *)message.body.renew_till, 0, &g_online_end_of_time);
+	function_3cd0c0(&message.body.nonce, 4);
+	message.body.encryptions = g_online_known_encryptions;
+	if (online_print(name, sizeof(name), "S%u", ticket->count <= COUNT_OF_SIMPLE_LIST ? ticket->ids[0] : ticket->short_ids[0] ? ticket->short_ids[0] : ticket->long_ids[0]) < 0)
+		goto failed;
+	if (kerberos_make_name(&arena, &message.body.service, NAME_SERVICE, "sg", name) != 0)
+		goto failed;
+	message.body.flags |= BODY_HAS_SERVICE;
+	local.options = kerberos_swap_bytes(OPTION_CANONICALIZE);
+	message.body.option_bits = 32;
+	message.body.options = &local.options;
+	message.body.realm = (const char *)ticket->server_realm;
+	key.kind = RC4_HMAC;
+	key.size = 16;
+	key.data = console_ticket->key;
+	open_section(&arena);
+	result = kerberos_sum_request_body(&arena, &message.body, &checksum);
+	if (FAILED(result))
+		goto close;
+	if (kerberos_decode(&arena, console_ticket->ticket, console_ticket->ticket_size, TYPE_TICKET, (void **)&local.decoded) != 0)
+		goto not_built;
+	kerberos_get_new_time(&((int64 *)ticket->request_times)[ticket->request_count]);
+	if (kerberos_encode_ticket_use(&arena, console_ticket->client_name, console_ticket->client_realm, &key, message.body.nonce, &((int64 *)ticket->request_times)[ticket->request_count], local.decoded, 0, &checksum, 1, &local.item.item.size, &local.item.item.data) != 0)
+	{
+not_built:
+		result = NOT_BUILT;
+close:
+		close_section(&arena);
+		goto done;
+	}
+	byte *copy;
+	dword item_size;
+	{
+		dword block = arena.spare_size >= local.item.item.size ? 0 : (dword)_alloca(local.item.item.size);
+		copy = (byte *)block;
+	}
+	item_size = local.item.item.size;
+	if (copy == 0)
+		copy = arena.spare;
+	memcpy(copy, local.item.item.data, item_size);
+	close_section(&arena);
+	RESTORE(&arena, &local.item.item.data, copy, item_size);
+	local.item.next = 0;
+	local.item.item.type = ITEM_TICKET_REQUEST;
+	message.flags |= REQUEST_HAS_ITEMS;
+	message.items = &local.item;
+	result = kerberos_add_wish(&arena, 0, &message.items);
+	if (FAILED(result))
+		goto done;
+	result = kerberos_add_versions(&arena, &key, message.body.nonce, &message.items);
+	if (FAILED(result))
+		goto done;
+	if (FAILED(kerberos_add_wanted_services(&arena, &key, console_ticket, message.body.nonce, ticket, &message.items)))
+		goto failed;
+	local.size = *size;
+	local.data = out;
+	message.version = KERBEROS_VERSION;
+	message.type = KRB_TGS_REQ;
+	if (kerberos_encode(&arena, &message, TYPE_TGS_REQ, &local.size, &local.data) != 0)
+	{
+failed:
+		result = NOT_BUILT;
+		goto done;
+	}
+	*size = local.size;
+	ticket->nonces[ticket->request_count] = message.body.nonce;
+	ticket->request_count++;
+	result = 0;
+done:
+	return result;
+}
+
+// Builds the message that shows the ticket to a service, with the time and a checksum of the caller.
+// @retail 0x3c4e48
+long c_client::service_encode_request(s_services_ticket *ticket, int64 *time, byte *data, dword data_size, byte *out, dword *size)
+{
+	long result = 0;
+	s_kerberos_ticket *decoded = 0;
+	s_arena arena;
+	s_key key;
+	s_checksum checksum;
+	byte *place;
+	open_arena(&arena, _alloca(2000), 2000, out, *size);
+	arena.client = this;
+	kerberos_get_new_time(time);
+	key.kind = RC4_HMAC;
+	key.size = 16;
+	key.data = ticket->key;
+	if (kerberos_decode(&arena, ticket->ticket, ticket->ticket_size, TYPE_TICKET, (void **)&decoded) != 0)
+	{
+		result = NOT_BUILT;
+		goto done;
+	}
+	memset(&checksum, 0, sizeof(checksum));
+	checksum.kind = DATA_FOR_SERVICE;
+	checksum.data = data;
+	checksum.size = data_size;
+	place = out;
+	{
+		dword left = *size;
+		if (kerberos_encode_ticket_use(&arena, ticket->client_name, ticket->client_realm, &key, 0, time, decoded, OPTION_MUTUAL, &checksum, 0, &left, &place) != 0)
+			result = NOT_BUILT;
+		else
+			*size = left;
+	}
 done:
 	return result;
 }

@@ -22,7 +22,41 @@ address,name,what it holds
 408910,g_communicator_need,
 40891c,g_communicators_started,
 408920,g_mount_lock,
+43b900,g_signature_file_upper_case,each letter as capital
+4653c0,g_online_ticket_server_names,formats of the names: accounts of consoles; tickets of users and console; tickets of services
+4653cc,g_online_ticket_tries,
+4653d0,g_online_account_tries,
+4653d4,g_online_ticket_timeouts,milliseconds; for each try
+4653ec,g_online_account_timeouts,milliseconds; for each try
+465404,g_online_text_check_path,
+465448,g_online_message_keys,for each type of message the ids with a fixed meaning and their types; the first entry holds for all types
+465478,g_online_message_extra_time,five hours in units of 100 ns
+465480,g_online_arbitration_register_path,the path on the server for a registration
+465484,g_online_arbitration_extend_path,the path for more time
+465488,g_online_arbitration_report_path,the path for a report
+465490,g_online_teams_text_errors,the errors for a refused name; description; motto and URL
+4654a0,g_online_partition2_path,"\Device\Harddisk0\Partition2\"; for paths on drive Y
+4654d0,g_online_update_path_format,the format of the path of a file in the update folder of a title
+465500,g_online_match_paths,Pages of the matchmaking servers: session; search; delete.
+46550c,g_online_presence_paths,Pages of the presence server and of the notification server.
+465514,g_online_stats_page_indices,which page each kind of statistics task uses: for 0 to 6 the page of the same number
+466c4c,g_online_service_methods,for each service its methods; with the last calls and the time between two calls
+466ca0,g_online_known_encryptions,list of the kinds of encryption for a request; the only one is 23
+466ca8,g_online_end_of_time,a request asks for tickets that hold until then
+466cb0,g_online_gateway_header_names,the 22 fields in the head of an answer that are kept
+466d08,g_online_gateway_service_path,from the root of the description to a service
+466d28,g_online_gateway_reply_path,to the reply when the port is open
+466d34,g_online_gateway_error_path,to the error
+466d48,g_online_gateway_ip_headers,head of the request to a WANIPConnection
+466d4c,g_online_gateway_ppp_headers,head of the request to a WANPPPConnection
+466d50,g_signature_file_first_hash,the lowest number of a hash made here; the numbers below are for the caller's signatures
+466d54,g_signature_file_handle,the open file; -1 = none
+466d58,g_asn1_largest_depth,5: so deep may decoders stand in each other
+466d5c,g_asn1_largest_message,2000 bytes: more is not decoded
 480108,g_mounted_units,
+48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
+480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
+480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
 480fd8,g_unit_globals,
 483fe8,g_input_device_count,
 483fea,g_input_devices_used,
@@ -50,4 +84,61 @@ address,name,what it holds
 4842ac,g_headset_open_counts,
 4842b0,g_microphones,
 484320,g_earphones,
+48480c,g_online_client,the client; 0 before XOnlineStartup
+484810,g_online_client_lock,held while the client is made or freed
+484820,g_online_messages_of_other_titles,not 0: messages of other titles are shown; nothing in the library sets it
+484824,g_online_messages_of_unknown_types,not 0: those of types that are not known too; nothing in the library sets it
+48482c,g_online_no_session,eight zeros: the id of no session
+484840,g_online_last_time,what the clock said at the last call of kerberos_get_new_time
+484848,g_online_time_step,what is added while the clock stands still
+4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
 55f000,g_host_memory,
+563580,g_signature_file_head,
+563610,g_signature_file_files,
+563620,g_signature_file_unnumbered,signatures without a number yet
+563640,g_signature_file_head_signature,
+5636c0,g_signature_file_folder,the folder of files that are given without their data; nothing writes it
+5637c8,g_signature_file_given_count,how many signatures the caller gave
+5637d0,g_signature_file_signatures,signatures by number
+56ae28,g_online_user_cipher_start,start value of the DES cipher under a user's key and for accounts
+56ae44,g_online_console_key_secret,with the key of the hard disk it gives the key that the console's own key is ciphered with
+56ae58,g_online_cipher_key_tail,makes the last 20 bytes of a DES key out of a secret
+56ae6c,g_online_cipher_key_head,makes the first 4 bytes of a DES key out of a secret
+56ae80,g_online_disk_cipher_start,start value of the DES cipher under the key of the hard disk
+56ae8c,g_online_ticket_digest_key,
+56aea0,g_online_test_console_key,key of a console without an identity; for titles that name a domain
+56aec4,g_online_empty_disk_key,zeros
+56af2c,g_online_message_services,0 presence; 1 notification; 2 teams: number of the service and path
+56b0f8,g_online_storage_upload_steps,the 17 steps of the task that sends a folder
+56b1f0,g_online_teams_service,service and path for all requests about teams
+56b2dc,g_online_query_service,service; method and path of a search
+56b4c0,g_online_memory_unit_cipher_key,enciphers the keys of accounts on memory units
+56b4d4,g_online_memory_unit_digest_key,signs accounts on memory units
+56b508,g_online_package_steps,The steps of a package; by its state.
+56b5f8,g_online_download_steps,the steps of a download; by its state
+56b618,g_online_request_steps,the steps of the usual request; by its state
+56b640,g_online_stats_type_sizes,bytes of a value by its type: nothing; 4; 8; 8; and at most 65 for a text
+56b658,g_online_stats_pages,service number and path of the eight statistics pages: write; read; list; reset; post; two for units; file is in place
+56b770,g_kerberos_writers,for each of the 51 types the function that writes it; or 0
+56b840,g_kerberos_readers,for each type the function that reads it; or 0
+56b910,g_kerberos_releasers,for each type the function that releases it: all 0
+56b9e0,g_kerberos_type_sizes,for each type the size of its record
+56bab0,g_online_cache_kinds,for each cache file: number of entries; whether the latest is kept apart; sizes of key and data
+56bb98,g_online_month_names,from 1 on
+56bbcc,g_online_day_names,from Sunday on
+56bd68,g_online_service_versions,version of each service for the line User-Agent
+56bde0,g_online_library_version,1.0.5849.12
+56c570,g_online_storage_folders,folders on the disk by kind of storage: none; $y; messages; team; title; user
+56c6fc,g_online_storage_lookup_headers,more lines for the head of the request for a server; none
+56c700,g_online_storage_lookup_headers_size,
+56c74c,g_online_folder_walk_steps,the four steps of a walk through a tree
+56c760,g_lzx_first_distances,the smallest distance of each slot; less 2
+56cbf0,g_lzx_distance_bits,how many bits follow a slot
+56cd18,g_asn1_first_bits,masks: the first n bits of a byte; for copying
+56cd24,g_asn1_first_bits_2,the same table again; for the last byte of a bit string
+56cd2c,g_asn1_sign_extension,the upper bits of a negative number of 1 to 4 bytes
+56cd3c,g_asn1_tag_limits,the first tag numbers that need one byte more
+56cd50,g_asn1_length_limits,the first lengths that need one byte more
+56cd60,g_asn1_unsigned_limits,the first numbers that need one byte more
+56cd70,g_asn1_last_bits,masks: the last n bits of a byte
+56cf64,g_lzx_modulo_17,x modulo 17; for x from 0 on

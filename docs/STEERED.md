@@ -149,7 +149,6 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
 - d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
 - 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.
-- 3c4ad8 `xonline/3c4ad8_b.cpp`: the file includes `3c2559.cpp` as a whole, because the bodies there must be visible. Meant to be moved into it.
 - 4093b3 `xpp/ohci_start.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `ohci_ports.cpp`). The two copies must stay equal.
 - 38b555 `wmadec/38b167.c`: needs a static copy of 3901a2, which also stands in `38f400.c`. The same rule.
 - 37c825 `dsound/37c4d2.cpp`: needs the body of 37bc89 in its file (comment there).

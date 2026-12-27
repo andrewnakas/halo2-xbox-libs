@@ -224,59 +224,59 @@ struct c_client
 	byte unknown_0724[0x1b9c - 0x724];
 	dword server_address;         // 0x1b9c: of the server whose name was looked up last
 
-	HRESULT function_3c8a68(dword address, dword *out);
-	HRESULT function_3c8ab3(const wchar *name, long no_cache, long pooled, void *event, s_lookup_task **out);
-	HRESULT function_3c8bc4(char *path, dword *length);
-	HRESULT function_3c8bee(char *path, dword end, dword *length);
-	HRESULT function_3c8c26(s_folder_task *task);
-	long function_3c8d39(const s_name_list *list, const char *name);
-	HRESULT function_3c8d6f(s_folder_task *task);
-	HRESULT function_3c904d(s_folder_task *task);
-	void function_3c916b(s_folder_task *task);
-	HRESULT function_3c9186(s_folder_task *task);
-	void function_3c91d4(s_folder_task *task);
-	HRESULT function_3c91f1(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task);
-	HRESULT function_3c92c3(s_walk_task *task);
-	HRESULT function_3c94e8(s_walk_task *task);
-	HRESULT function_3c950d(s_walk_task *task);
-	void function_3c9532(s_walk_task *task);
-	HRESULT function_3c956b(s_walk_task *task);
-	HRESULT function_3c9583(s_walk_task *task);
-	void function_3c95da(s_walk_task *task);
-	HRESULT function_3c95f7(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task);
-	HRESULT function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
-	HRESULT function_3c9760(s_hash *hash, byte *data, dword size);
-	HRESULT function_3c97bf(s_hash *hash);
-	HRESULT function_3c981a(const s_hash *hash, dword *left);
-	void function_3c98fd(s_unpacker *unpacker);
-	bool function_3c991f(byte *window, dword size, s_unpacker *unpacker);
-	bool function_3c997f(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written);
-	HRESULT function_3c99e5(s_request *request, HRESULT **results, dword *count);
-	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
-	HRESULT function_3c9be7(s_file_list *list);
-	void function_3c9c81(void **file);
-	HRESULT function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
-	HRESULT function_3c9ea1(s_file_list *list);
+	HRESULT storage_open_server(dword address, dword *out);
+	HRESULT storage_lookup_start(const wchar *name, long no_cache, long pooled, void *event, s_lookup_task **out);
+	HRESULT path_cut_last(char *path, dword *length);
+	HRESULT path_add_next(char *path, dword end, dword *length);
+	HRESULT folder_make_step(s_folder_task *task);
+	long folder_is_in_list(const s_name_list *list, const char *name);
+	HRESULT folder_delete_step(s_folder_task *task);
+	HRESULT folder_find_step(s_folder_task *task);
+	void folder_task_stop_search(s_folder_task *task);
+	HRESULT folder_task_run(s_folder_task *task);
+	void folder_task_close(s_folder_task *task);
+	HRESULT folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task);
+	HRESULT folder_walk_next(s_walk_task *task);
+	HRESULT folder_walk_run_folder_task(s_walk_task *task);
+	HRESULT folder_walk_run_file_task(s_walk_task *task);
+	void folder_walk_stop_search(s_walk_task *task);
+	HRESULT folder_walk_end(s_walk_task *task);
+	HRESULT folder_walk_run(s_walk_task *task);
+	void folder_walk_close(s_walk_task *task);
+	HRESULT folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task);
+	HRESULT content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
+	HRESULT content_hash_add(s_hash *hash, byte *data, dword size);
+	HRESULT content_hash_check(s_hash *hash);
+	HRESULT content_hash_get_rest(const s_hash *hash, dword *left);
+	void lzx_reset(s_unpacker *unpacker);
+	bool lzx_init(byte *window, dword size, s_unpacker *unpacker);
+	bool lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written);
+	HRESULT package_get_signature_results(s_request *request, HRESULT **results, dword *count);
+	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
+	HRESULT cabinet_files_end(s_file_list *list);
+	void file_close(void **file);
+	HRESULT cabinet_files_next(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
+	HRESULT cabinet_files_check(s_file_list *list);
 
 	__forceinline void *allocate(long pooled, dword size, dword tag)
 	{
-		return pooled ? function_3c20f9(size, tag) : function_3c20a0(size, tag);
+		return pooled ? heap_allocate_cleared(size, tag) : memory_allocate_cleared(size, tag);
 	}
 	const s_signing_key *get_signing_key() { return signing_key_known ? &signing_key : 0; }
 
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3b9d63(s_request *request, HRESULT **data, dword *size, qword *total, qword *position, dword *status, long);
-	HRESULT function_3c0ff8(long kind, long compare, void *event, long pooled, void **file, void **task);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void *function_3c20f9(dword size, dword tag);
-	void function_3c210d(void *);
-	HRESULT function_3c2195(s_transfer *transfer, long read);
-	void function_3c21f5(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer);
-	HRESULT function_3c224d(s_transfer *transfer, dword *size, byte **data);
-	void function_3c8489(s_lookup_task *task);
-	HRESULT function_3c85d2(s_lookup_task *task);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	HRESULT web_request_get_results(s_request *request, HRESULT **data, dword *size, qword *total, qword *position, dword *status, long);
+	HRESULT cache_open(long kind, long compare, void *event, long pooled, void **file, void **task);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void *heap_allocate_cleared(dword size, dword tag);
+	void heap_free(void *);
+	HRESULT file_transfer_start(s_transfer *transfer, long read);
+	void file_transfer_init(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer);
+	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
+	void storage_lookup_close(s_lookup_task *task);
+	HRESULT storage_lookup_run(s_lookup_task *task);
 };
 
 void __stdcall function_2d61cb(void *event);
@@ -286,19 +286,19 @@ void __stdcall function_2d6f8a(void *context, const void *data, dword size);    
 void __stdcall function_2d6f90(void *context);                                     // XcSHAInit
 void __stdcall function_36d1e8(void *cipher, dword size, void *data);              // XcRC4Crypt
 void __stdcall function_36d1ee(void *cipher, dword size, const void *key);         // XcRC4Key
-void __stdcall function_3c85a0(const wchar *from, wchar *name);
-void __stdcall function_3cc049(s_unpacker *unpacker);
-long __stdcall function_3cc105(s_unpacker *unpacker, dword size);
-void __stdcall function_3cc36a(s_unpacker *unpacker);
+void __stdcall online_storage_lookup_get_host(const wchar *from, wchar *name);
+void __stdcall lzx_reset_translation(s_unpacker *unpacker);
+long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, dword size);
+void __stdcall lzx_start_frame(s_unpacker *unpacker);
 HRESULT __stdcall function_3cd316(dword address, dword service, dword *out);
 void __stdcall function_3cd344(dword address);
 
-extern c_client *data_48480c;
-extern const walk_state data_56c74c[4];
-extern const byte data_56cbf0[];
-extern void *(__stdcall *data_48010c)(dword flags);
-extern dword (__stdcall *data_480110)(void *hash, const void *data, dword size);
-extern dword (__stdcall *data_480114)(void *hash, void *signature);
+extern c_client *g_online_client;
+extern const walk_state g_online_folder_walk_steps[4];
+extern const byte g_lzx_distance_bits[];
+extern void *(__stdcall *g_online_signature_begin_call)(dword flags);
+extern dword (__stdcall *g_online_signature_add_call)(void *hash, const void *data, dword size);
+extern dword (__stdcall *g_online_signature_end_call)(void *hash, void *signature);
 
 #define ONLINE_DONE 0x1500f0             // the task is finished
 #define ONLINE_E_NO_CLIENT 0x80150005    // the library is not started
@@ -352,7 +352,10 @@ extern dword (__stdcall *data_480114)(void *hash, void *signature);
 
 #define HASH_PLAIN 1                     // no key, no encryption: only SHA-1
 
-HRESULT c_client::function_3c8a68(dword address, dword *out)
+// Turns the address of a server into one that the network can use for the storage service, and keeps it. An earlier one is
+// given up.
+// @retail 0x3c8a68
+HRESULT c_client::storage_open_server(dword address, dword *out)
 {
 	HRESULT result = function_3cd316(address, SERVICE_STORAGE, &address);
 	if (result == 0)
@@ -368,7 +371,9 @@ HRESULT c_client::function_3c8a68(dword address, dword *out)
 	return result;
 }
 
-HRESULT c_client::function_3c8ab3(const wchar *name, long no_cache, long pooled, void *event, s_lookup_task **out)
+// Starts to look for the server of a path, with or without the file of earlier answers.
+// @retail 0x3c8ab3
+HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long pooled, void *event, s_lookup_task **out)
 {
 	HRESULT result;
 	if (this == 0)
@@ -380,17 +385,17 @@ HRESULT c_client::function_3c8ab3(const wchar *name, long no_cache, long pooled,
 		goto done;
 	}
 	task->pooled = pooled;
-	function_3c85a0(name, task->name);
-	function_3b064a(task);
+	online_storage_lookup_get_host(name, task->name);
+	task_init(task);
 	task->result = E_FAIL;
-	task->run = &c_client::function_3c85d2;
-	task->cleanup = &c_client::function_3c8489;
+	task->run = &c_client::storage_lookup_run;
+	task->cleanup = &c_client::storage_lookup_close;
 	task->event = event;
 	if (no_cache == 0)
 	{
 		task->state = LOOKUP_OPEN_CACHE;
 		task->request_pooled = 1;
-		result = function_3c0ff8(CACHE_SERVER_NAMES, 0, event, pooled, &task->cache, &task->cache_task);
+		result = cache_open(CACHE_SERVER_NAMES, 0, event, pooled, &task->cache, &task->cache_task);
 		if (SUCCEEDED(result))
 			goto started;
 		task->cache = 0;
@@ -402,7 +407,7 @@ HRESULT c_client::function_3c8ab3(const wchar *name, long no_cache, long pooled,
 	{
 		result = E_OUTOFMEMORY;
 		if (task->pooled)
-			function_3c210d(task);
+			heap_free(task);
 		goto done;
 	}
 	result = 0;
@@ -413,7 +418,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c8bc4(char *path, dword *length)
+// Cuts a path at its last backslash.
+// @retail 0x3c8bc4
+HRESULT c_client::path_cut_last(char *path, dword *length)
 {
 	dword left = *length;
 	char *at = path + left;
@@ -431,7 +438,9 @@ HRESULT c_client::function_3c8bc4(char *path, dword *length)
 	return E_FAIL;
 }
 
-HRESULT c_client::function_3c8bee(char *path, dword end, dword *length)
+// The way back: puts the backslash in again, so that the path has one part more. 1 = it is complete.
+// @retail 0x3c8bee
+HRESULT c_client::path_add_next(char *path, dword end, dword *length)
 {
 	dword used = *length;
 	char *at = path + used;
@@ -452,7 +461,9 @@ HRESULT c_client::function_3c8bee(char *path, dword end, dword *length)
 	return E_FAIL;
 }
 
-HRESULT c_client::function_3c8c26(s_folder_task *task)
+// Goes back to a part of the path that exists, then makes one folder after the other.
+// @retail 0x3c8c26
+HRESULT c_client::folder_make_step(s_folder_task *task)
 {
 	HRESULT result = 0;
 	if (!(task->flags & MAKE_FROM_HERE))
@@ -468,7 +479,7 @@ HRESULT c_client::function_3c8c26(s_folder_task *task)
 					result = E_INVALID_DATA;
 					goto done;
 				}
-				result = function_3c8bc4(task->path, &task->position);
+				result = path_cut_last(task->path, &task->position);
 				goto done;
 			}
 			if (strlen(task->path) != 2 || task->path[1] != ':')
@@ -486,7 +497,7 @@ HRESULT c_client::function_3c8c26(s_folder_task *task)
 	}
 	if (task->flags & MAKE_FROM_HERE)
 	{
-		result = function_3c8bee(task->path, task->size, &task->position);
+		result = path_add_next(task->path, task->size, &task->position);
 		if (FAILED(result))
 			goto done;
 		if (result == 1)
@@ -511,7 +522,9 @@ done:
 	return result;
 }
 
-long c_client::function_3c8d39(const s_name_list *list, const char *name)
+// True if a name is in the list; upper and lower case are the same.
+// @retail 0x3c8d39
+long c_client::folder_is_in_list(const s_name_list *list, const char *name)
 {
 	for (dword i = 0; i < list->count; i++)
 		if (_stricmp(name, list->names[i]) == 0)
@@ -519,7 +532,10 @@ long c_client::function_3c8d39(const s_name_list *list, const char *name)
 	return 0;
 }
 
-HRESULT c_client::function_3c8d6f(s_folder_task *task)
+// Deletes one file of a tree, or a folder that has become empty. The files of a folder go first, then those of the folders in
+// it.
+// @retail 0x3c8d6f
+HRESULT c_client::folder_delete_step(s_folder_task *task)
 {
 	s_found_file found;
 	HRESULT result = 0;
@@ -549,7 +565,7 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 		}
 		else
 		{
-			result = function_3c8bc4(task->path, &task->length);
+			result = path_cut_last(task->path, &task->length);
 		}
 	}
 	else
@@ -634,7 +650,7 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 					goto done;
 				}
 				strcpy(task->name + task->length + 1, found.name);
-				if (function_3c8d39(&task->kept_folders, task->name))
+				if (folder_is_in_list(&task->kept_folders, task->name))
 					task->name[0] = 0;
 				else
 					lstrcpynA(task->name, found.name, 0x200);
@@ -647,7 +663,7 @@ HRESULT c_client::function_3c8d6f(s_folder_task *task)
 		else
 		{
 			strcpy(task->path + task->length, found.name);
-			if (!function_3c8d39(&task->kept_files, task->path) && !DeleteFileA(task->path))
+			if (!folder_is_in_list(&task->kept_files, task->path) && !DeleteFileA(task->path))
 			{
 				result = HRESULT_FROM_WIN32(GetLastError());
 			}
@@ -661,7 +677,9 @@ out:
 	return result;
 }
 
-HRESULT c_client::function_3c904d(s_folder_task *task)
+// Finds the next file or folder and runs a task for it; at the end it runs a last one.
+// @retail 0x3c904d
+HRESULT c_client::folder_find_step(s_folder_task *task)
 {
 	s_found_file found;
 	HRESULT result = 0;
@@ -690,7 +708,7 @@ HRESULT c_client::function_3c904d(s_folder_task *task)
 no_more:
 				if (task->last_task != 0)
 				{
-					result = function_3b065b(task->last_task);
+					result = task_continue(task->last_task);
 					if (result == 0)
 						goto done;
 					if (FAILED(result))
@@ -716,7 +734,7 @@ no_more:
 	}
 	else
 	{
-		result = function_3b065b(task->found_task);
+		result = task_continue(task->found_task);
 		if (result == 0)
 			goto done;
 		if (FAILED(result))
@@ -729,7 +747,8 @@ done:
 	return result;
 }
 
-void c_client::function_3c916b(s_folder_task *task)
+// @retail 0x3c916b
+void c_client::folder_task_stop_search(s_folder_task *task)
 {
 	if (task->find != INVALID_HANDLE)
 	{
@@ -738,7 +757,9 @@ void c_client::function_3c916b(s_folder_task *task)
 	}
 }
 
-HRESULT c_client::function_3c9186(s_folder_task *task)
+// Does the next step: make, delete or find.
+// @retail 0x3c9186
+HRESULT c_client::folder_task_run(s_folder_task *task)
 {
 	HRESULT result = 0;
 	if (task->event != 0)
@@ -746,26 +767,30 @@ HRESULT c_client::function_3c9186(s_folder_task *task)
 	switch (task->kind)
 	{
 	case FOLDER_MAKE:
-		result = function_3c8c26(task);
+		result = folder_make_step(task);
 		break;
 	case FOLDER_DELETE:
-		result = function_3c8d6f(task);
+		result = folder_delete_step(task);
 		break;
 	case FOLDER_FIND:
-		result = function_3c904d(task);
+		result = folder_find_step(task);
 		break;
 	}
 	task->result = result;
 	return result;
 }
 
-void c_client::function_3c91d4(s_folder_task *task)
+// Ends the search and frees the task.
+// @retail 0x3c91d4
+void c_client::folder_task_close(s_folder_task *task)
 {
-	function_3c916b(task);
-	function_3c20d2(task, TAG_FOLDER_TASK);
+	folder_task_stop_search(task);
+	memory_free(task, TAG_FOLDER_TASK);
 }
 
-HRESULT c_client::function_3c91f1(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task)
+// Fills in a task that makes a folder, deletes one with everything in it, or finds files.
+// @retail 0x3c91f1
+HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task)
 {
 	memset(task, 0, sizeof(*task));
 	task->result = 0;
@@ -780,9 +805,9 @@ HRESULT c_client::function_3c91f1(long kind, char *path, dword size, dword capac
 	task->length = size;
 	task->position = size;
 	task->last_task = last_task;
-	function_3b064a(task);
-	task->run = &c_client::function_3c9186;
-	task->cleanup = &c_client::function_3c91d4;
+	task_init(task);
+	task->run = &c_client::folder_task_run;
+	task->cleanup = &c_client::folder_task_close;
 	task->event = event;
 	if (event != 0)
 		function_2d61cb(event);
@@ -791,7 +816,7 @@ HRESULT c_client::function_3c91f1(long kind, char *path, dword size, dword capac
 	case FOLDER_MAKE:
 		if (task->flags & MAKE_WITHOUT_LAST)
 		{
-			HRESULT result = function_3c8bc4(task->path, &task->position);
+			HRESULT result = path_cut_last(task->path, &task->position);
 			if (FAILED(result))
 				return result;
 		}
@@ -811,7 +836,9 @@ HRESULT c_client::function_3c91f1(long kind, char *path, dword size, dword capac
 	return 0;
 }
 
-HRESULT c_client::function_3c92c3(s_walk_task *task)
+// Step 0: the next file or folder. The path, and a second one if given, go down into each folder and up again at its end.
+// @retail 0x3c92c3
+HRESULT c_client::folder_walk_next(s_walk_task *task)
 {
 	HRESULT result;
 	dword depth = task->depth;
@@ -854,7 +881,7 @@ up:
 			task->depth = depth - 1;
 			task->length--;
 			task->path[task->length] = 0;
-			result = function_3c8bc4(task->path, &task->length);
+			result = path_cut_last(task->path, &task->length);
 			if (FAILED(result))
 				goto failed;
 			task->path[task->length] = '\\';
@@ -864,7 +891,7 @@ up:
 			{
 				task->target_length--;
 				task->target[task->target_length] = 0;
-				result = function_3c8bc4(task->target, &task->target_length);
+				result = path_cut_last(task->target, &task->target_length);
 				if (FAILED(result))
 					goto failed;
 				task->target[task->target_length] = '\\';
@@ -916,9 +943,11 @@ failed:
 	return result;
 }
 
-HRESULT c_client::function_3c94e8(s_walk_task *task)
+// Step 1: runs the caller's task for a folder.
+// @retail 0x3c94e8
+HRESULT c_client::folder_walk_run_folder_task(s_walk_task *task)
 {
-	HRESULT result = function_3b065b(task->folder_task);
+	HRESULT result = task_continue(task->folder_task);
 	if (result != 0)
 	{
 		if (FAILED(result))
@@ -931,9 +960,11 @@ HRESULT c_client::function_3c94e8(s_walk_task *task)
 	return 0;
 }
 
-HRESULT c_client::function_3c950d(s_walk_task *task)
+// Step 2: runs the caller's task for a file.
+// @retail 0x3c950d
+HRESULT c_client::folder_walk_run_file_task(s_walk_task *task)
 {
-	HRESULT result = function_3b065b(task->file_task);
+	HRESULT result = task_continue(task->file_task);
 	if (result != 0)
 	{
 		if (FAILED(result))
@@ -946,7 +977,9 @@ HRESULT c_client::function_3c950d(s_walk_task *task)
 	return 0;
 }
 
-void c_client::function_3c9532(s_walk_task *task)
+// Closes the searches in the folders above the present one.
+// @retail 0x3c9532
+void c_client::folder_walk_stop_search(s_walk_task *task)
 {
 	for (dword i = 0; i < task->depth; i++)
 	{
@@ -958,20 +991,24 @@ void c_client::function_3c9532(s_walk_task *task)
 	}
 }
 
-HRESULT c_client::function_3c956b(s_walk_task *task)
+// Step 3: the tree is through.
+// @retail 0x3c956b
+HRESULT c_client::folder_walk_end(s_walk_task *task)
 {
-	function_3c9532(task);
+	folder_walk_stop_search(task);
 	task->state = WALK_DONE;
 	return 0;
 }
 
-HRESULT c_client::function_3c9583(s_walk_task *task)
+// Does the next step.
+// @retail 0x3c9583
+HRESULT c_client::folder_walk_run(s_walk_task *task)
 {
 	HRESULT result = 0;
 	if (task->event != 0)
 		function_2d61cb(task->event);
 	if (task->state < WALK_DONE)
-		result = (this->*data_56c74c[task->state])(task);
+		result = (this->*g_online_folder_walk_steps[task->state])(task);
 	else if (task->state != WALK_DONE)
 	{
 		task->state = WALK_DONE;
@@ -986,13 +1023,17 @@ HRESULT c_client::function_3c9583(s_walk_task *task)
 	return result;
 }
 
-void c_client::function_3c95da(s_walk_task *task)
+// Ends the searches and frees the task.
+// @retail 0x3c95da
+void c_client::folder_walk_close(s_walk_task *task)
 {
-	function_3c9532(task);
-	function_3c20d2(task, TAG_FOLDER_TASK);
+	folder_walk_stop_search(task);
+	memory_free(task, TAG_FOLDER_TASK);
 }
 
-HRESULT c_client::function_3c95f7(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task)
+// Fills in a task that goes through a tree of folders and runs other tasks for its files and folders.
+// @retail 0x3c95f7
+HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task)
 {
 	memset(task, 0, sizeof(*task));
 	task->length = strlen(path);
@@ -1011,16 +1052,19 @@ HRESULT c_client::function_3c95f7(char *path, char *target, dword capacity, dwor
 	for (dword i = 0; i < 128; i++)
 		task->finds[i] = INVALID_HANDLE;
 	task->depth = 0;
-	function_3b064a(task);
-	task->run = &c_client::function_3c9583;
-	task->cleanup = &c_client::function_3c95da;
+	task_init(task);
+	task->run = &c_client::folder_walk_run;
+	task->cleanup = &c_client::folder_walk_close;
 	task->event = event;
 	if (event != 0)
 		function_2d61cb(event);
 	return 0;
 }
 
-HRESULT c_client::function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash)
+// Starts to check a part of a cabinet. With a key the bytes are RC4 with a key made from the expected hash, and the hash is an
+// HMAC; plain ones only have a SHA-1.
+// @retail 0x3c96ab
+HRESULT c_client::content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash)
 {
 	hash->size = size;
 	hash->done = 0;
@@ -1047,7 +1091,9 @@ HRESULT c_client::function_3c96ab(const byte *key, dword key_size, dword size, d
 	return 0;
 }
 
-HRESULT c_client::function_3c9760(s_hash *hash, byte *data, dword size)
+// Decrypts the next bytes in place and adds them to the hash. More than the announced size is an error.
+// @retail 0x3c9760
+HRESULT c_client::content_hash_add(s_hash *hash, byte *data, dword size)
 {
 	if (hash->size != -1 && hash->done + size > hash->size)
 		return E_BAD_LENGTH;
@@ -1062,7 +1108,9 @@ HRESULT c_client::function_3c9760(s_hash *hash, byte *data, dword size)
 	return 0;
 }
 
-HRESULT c_client::function_3c97bf(s_hash *hash)
+// At the end: the size and the hash must be the expected ones.
+// @retail 0x3c97bf
+HRESULT c_client::content_hash_check(s_hash *hash)
 {
 	byte digest[20];
 	if (hash->size != -1 && hash->done != hash->size)
@@ -1074,7 +1122,9 @@ HRESULT c_client::function_3c97bf(s_hash *hash)
 	return memcmp(hash->digest, digest, sizeof(digest)) == 0 ? 0 : E_INVALID_DATA;
 }
 
-HRESULT c_client::function_3c981a(const s_hash *hash, dword *left)
+// How many bytes are still to come, -1 if the size is not known.
+// @retail 0x3c981a
+HRESULT c_client::content_hash_get_rest(const s_hash *hash, dword *left)
 {
 	if (hash->size == -1)
 		*left = -1;
@@ -1085,7 +1135,9 @@ HRESULT c_client::function_3c981a(const s_hash *hash, dword *left)
 	return 0;
 }
 
-void __stdcall function_3c984b(s_unpacker *unpacker)
+// Sets the code lengths of all symbols, and those of the block before, to 0.
+// @retail 0x3c984b
+void __stdcall lzx_clear_lengths(s_unpacker *unpacker)
 {
 	memset(unpacker->main_lengths, 0, unpacker->slots * 8 + LITERALS);
 	memset(unpacker->old_main_lengths, 0, unpacker->slots * 8 + LITERALS);
@@ -1093,7 +1145,9 @@ void __stdcall function_3c984b(s_unpacker *unpacker)
 	memset(unpacker->old_length_lengths, 0, LENGTH_SYMBOLS);
 }
 
-void __stdcall function_3c98b8(s_unpacker *unpacker)
+// Back to the state before the first block.
+// @retail 0x3c98b8
+void __stdcall lzx_reset_state(s_unpacker *unpacker)
 {
 	unpacker->last_offsets[0] = 1;
 	unpacker->last_offsets[1] = 1;
@@ -1108,15 +1162,19 @@ void __stdcall function_3c98b8(s_unpacker *unpacker)
 	unpacker->failed = false;
 }
 
-void c_client::function_3c98fd(s_unpacker *unpacker)
+// Prepares the unpacker for new data that do not depend on the earlier ones.
+// @retail 0x3c98fd
+void c_client::lzx_reset(s_unpacker *unpacker)
 {
-	function_3c984b(unpacker);
-	function_3c98b8(unpacker);
-	function_3cc049(unpacker);
+	lzx_clear_lengths(unpacker);
+	lzx_reset_state(unpacker);
+	lzx_reset_translation(unpacker);
 	unpacker->frame = 0;
 }
 
-bool c_client::function_3c991f(byte *window, dword size, s_unpacker *unpacker)
+// Gives the unpacker its window. The size of the window decides how many slots there are for distances.
+// @retail 0x3c991f
+bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 {
 	unpacker->window = window;
 	unpacker->window_size = size;
@@ -1126,14 +1184,16 @@ bool c_client::function_3c991f(byte *window, dword size, s_unpacker *unpacker)
 	dword covered = 4;
 	do
 	{
-		covered += 1 << data_56cbf0[unpacker->slots];
+		covered += 1 << g_lzx_distance_bits[unpacker->slots];
 		unpacker->slots++;
 	} while (covered < size);
-	function_3c98fd(unpacker);
+	lzx_reset(unpacker);
 	return true;
 }
 
-bool c_client::function_3c997f(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written)
+// Unpacks one block of a cabinet; false if the data are bad.
+// @retail 0x3c997f
+bool c_client::lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written)
 {
 	bool result = true;
 	if (written != 0)
@@ -1141,8 +1201,8 @@ bool c_client::function_3c997f(s_unpacker *unpacker, dword unpacked_size, const 
 	unpacker->input = data;
 	unpacker->input_end = data + packed_size + 4;
 	unpacker->output = out;
-	function_3cc36a(unpacker);
-	long size = function_3cc105(unpacker, unpacked_size);
+	lzx_start_frame(unpacker);
+	long size = lzx_unpack_blocks(unpacker, unpacked_size);
 	if (size < 0)
 		result = false;
 	else
@@ -1155,12 +1215,14 @@ bool c_client::function_3c997f(s_unpacker *unpacker, dword unpacked_size, const 
 	return result;
 }
 
-HRESULT c_client::function_3c99e5(s_request *request, HRESULT **results, dword *count)
+// The server's answer about signatures: a list of results.
+// @retail 0x3c99e5
+HRESULT c_client::package_get_signature_results(s_request *request, HRESULT **results, dword *count)
 {
 	qword total;
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
-	HRESULT result = function_3b9d63(request, results, (dword *)&results, 0, &total, 0, 0);
+	HRESULT result = web_request_get_results(request, results, (dword *)&results, 0, &total, 0, 0);
 	if (FAILED(result))
 		return result;
 	*count = (dword)results >> 2;
@@ -1170,12 +1232,14 @@ HRESULT c_client::function_3c99e5(s_request *request, HRESULT **results, dword *
 __forceinline const s_signing_key *find_signing_key()
 {
 	const s_signing_key *key = 0;
-	if (data_48480c != 0)
-		key = data_48480c->get_signing_key();
+	if (g_online_client != 0)
+		key = g_online_client->get_signing_key();
 	return key;
 }
 
-void *__stdcall function_3c9a23(dword flags)
+// Starts a signature with the key that the server gave at the logon; -1 without a logon.
+// @retail 0x3c9a23
+void *__stdcall online_signature_begin(dword flags)
 {
 	const s_signing_key *key = find_signing_key();
 	s_signature_context *hash;
@@ -1200,10 +1264,11 @@ failed:
 
 __forceinline bool has_signing_key()
 {
-	return data_48480c != 0 && data_48480c->get_signing_key() != 0;
+	return g_online_client != 0 && g_online_client->get_signing_key() != 0;
 }
 
-dword __stdcall function_3c9a7c(s_signature_context *hash, const void *data, dword size)
+// @retail 0x3c9a7c
+dword __stdcall online_signature_add(s_signature_context *hash, const void *data, dword size)
 {
 	if (!has_signing_key())
 		return ERROR_NOT_READY;
@@ -1211,13 +1276,15 @@ dword __stdcall function_3c9a7c(s_signature_context *hash, const void *data, dwo
 	return 0;
 }
 
-dword __stdcall function_3c9ab7(s_signature_context *hash, s_signature *signature)
+// Writes the signature: the first 0x50 bytes of the key's record, then an HMAC of the hash. Frees the memory.
+// @retail 0x3c9ab7
+dword __stdcall online_signature_end(s_signature_context *hash, s_signature *signature)
 {
 	const s_signing_key *key;
 	byte digest[20];
-	if (data_48480c == 0)
+	if (g_online_client == 0)
 		return ERROR_NOT_READY;
-	key = data_48480c->get_signing_key();
+	key = g_online_client->get_signing_key();
 	if (key == 0)
 		return ERROR_NOT_READY;
 	if (signature != 0)
@@ -1232,10 +1299,12 @@ dword __stdcall function_3c9ab7(s_signature_context *hash, s_signature *signatur
 	return 0;
 }
 
-HRESULT __stdcall function_3c9b3a()
+// Makes the three functions above known to XCalculateSignature.
+// @retail 0x3c9b3a
+HRESULT __stdcall online_signature_install()
 {
-	data_48010c = function_3c9a23;
-	*(void **)&data_480110 = function_3c9a7c;
-	*(void **)&data_480114 = function_3c9ab7;
+	g_online_signature_begin_call = online_signature_begin;
+	*(void **)&g_online_signature_add_call = online_signature_add;
+	*(void **)&g_online_signature_end_call = online_signature_end;
 	return 0;
 }

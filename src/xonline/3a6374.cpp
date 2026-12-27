@@ -206,8 +206,8 @@ struct c_peer_pool
 	s_peer *free;                 // 0x109a0
 	s_peer *used;                 // 0x109a4
 
-	void function_3a5d58(s_peer *peer);
-	void function_3a6974();
+	void add_free(s_peer *peer);
+	void reset();
 };
 
 struct s_peer_group               // 0x14 bytes: peers in the same session
@@ -244,17 +244,17 @@ struct c_peer_list
 	s_peer_group no_group;        // 0x1c560
 	c_client *client;             // 0x1c574
 
-	HRESULT function_3a5ef0(long slot, long name);
-	void function_3a5f7c(long slot);
-	HRESULT function_3a5fa9(long slot);
-	void function_3a60ea(long slot);
-	void function_3a6264();
-	HRESULT function_3a6281();
-	HRESULT function_3a6374();
-	HRESULT function_3a641c();
-	HRESULT function_3a64d4(s_peer_entry *entry, const void *data);
-	HRESULT function_3a6cb6();
-	HRESULT function_3a6dcf(long slot, long removed, s_game_invite *message);
+	HRESULT fill_slot(long slot, long name);
+	void free_slot(long slot);
+	HRESULT join_group(long slot);
+	void leave_group(long slot);
+	void sort();
+	HRESULT prepare_request();
+	HRESULT prepare_stop_request();
+	HRESULT prepare_news_request();
+	HRESULT update_peer(s_peer_entry *entry, const void *data);
+	HRESULT read_news();
+	HRESULT apply_message(long slot, long removed, s_game_invite *message);
 };
 
 struct s_game_invite              // 0x34 bytes: an invitation as the title gives it
@@ -336,7 +336,7 @@ struct s_friend_data              // 0x56 bytes
 };
 #pragma pack(pop)
 
-struct c_events { long function_3bba92(long user); };
+struct c_events { long events_peer_news_wait(long user); };
 
 struct s_service_name { const char *service; dword method; dword path; dword unknown_0c[2]; };
 
@@ -356,74 +356,74 @@ struct c_client
 	byte unknown_1581[0x1840 - 0x1584];
 	c_peer_list *peer_lists[4];   // 0x1840
 
-	long function_3a666c(long user, s_message *message);
-	void function_3a66cc(c_peer_list *list, long user, s_game_invite *message, void *task);
-	void function_3a67ab(s_message_task *task, HRESULT result);
-	HRESULT function_3a680e(s_message_task *task);
-	HRESULT function_3a69a3(c_peer_list *list);
-	HRESULT function_3a6ba5(c_peer_list *list, dword order, dword count, s_peer_data *out);
-	HRESULT function_3a6f06(c_peer_list *list, long user, long removed, s_game_invite *message);
-	void function_3a6f70(s_message_task *task);
-	void function_3a6fb1(c_peer_list *list);
-	HRESULT function_3a7074(c_peer_list *list);
-	HRESULT function_3a7136(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body);
-	HRESULT function_3a71e3(long user, void *event, c_peer_list **out);
-	HRESULT function_3a743d(long user, dword count, s_user_id *users, qword session, dword, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a76ee(long user, s_game_invite *invite, long answer, void *event, s_message_task **out);
+	long messages_is_only_one(long user, s_message *message);
+	void presence_invite_details(c_peer_list *list, long user, s_game_invite *message, void *task);
+	void friends_request_by_name_done(s_message_task *task, HRESULT result);
+	HRESULT message_request_step(s_message_task *task);
+	HRESULT presence_submit(c_peer_list *list);
+	HRESULT presence_get_latest(c_peer_list *list, dword order, dword count, s_peer_data *out);
+	HRESULT presence_message_changed(c_peer_list *list, long user, long removed, s_game_invite *message);
+	void message_request_close(s_message_task *task);
+	void presence_close(c_peer_list *list);
+	HRESULT presence_step(c_peer_list *list);
+	HRESULT message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body);
+	HRESULT presence_start(long user, void *event, c_peer_list **out);
+	HRESULT game_invite_send(long user, dword count, s_user_id *users, qword session, dword, s_draft *draft, void *event, s_message_task **out);
+	HRESULT game_invite_answer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out);
 
-	s_user *function_3a0f6c();
-	HRESULT function_3a5ce4(long type, long);
-	HRESULT function_3a5d94(c_peer_list *list, dword order, dword count, s_user_id *users);
-	HRESULT function_3a5e3f(c_peer_list *list);
-	HRESULT function_3a5e69(const char *name, long user);
-	HRESULT function_3a5ea6(s_peer_task *task);
-	void function_3a5ecd(s_peer_task *task);
-	HRESULT function_3a85d4(void *object, dword id, dword size, void *value, long, long);
-	HRESULT function_3a88e3(long kind, long, long, long, long, long, long, s_draft **out);
-	void function_3a89dd(s_draft *draft);
-	HRESULT function_3a8a17(s_draft *draft, dword id, dword size, const void *value, long);
-	HRESULT function_3a8cfa(s_draft *draft, dword id, dword size, void *value, long, long);
-	void function_3a8ea5(long user, s_message **messages, dword *count);
-	void function_3a8ec9(message_listener, details_listener, long user, c_peer_list *list);
-	void function_3a8fac(message_listener, details_listener, long user, c_peer_list *list);
-	qword function_3a9010(s_draft *draft);
-	word function_3a901d(s_draft *draft);
-	void function_3a9033(s_message_task *task);
-	dword function_3a9044(s_draft *draft);
-	void function_3a906b(s_message_task *task, dword length, void *out);
-	HRESULT function_3a90cb(s_message_task *task);
-	s_request_info *function_3a91fc(s_message_task *task);
-	dword function_3a9208(void *task);
-	HRESULT function_3a9212(s_message_task *task, dword **data, dword *size);
-	HRESULT function_3a987c(const char *name, long user, s_draft *draft, dword count, const s_user_id *users);
-	void function_3a9e2f(s_message_task *task);
-	HRESULT function_3a9e34(s_message_task *task);
-	HRESULT function_3aa83a(const char *service, HRESULT method, dword path, dword info_size, dword size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body);
-	HRESULT function_3ae672(s_peer_task *task);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b463b(void *event, void **out);
-	HRESULT function_3b4cf9(long user, s_friend_data *);
-	long function_3b53cb(long user);
-	s_friend *function_3b5465(s_friend_list *list, qword id);
-	void function_3b6ba0(s_friend_list *list, qword id, dword, dword);
-	void function_3b6c6b(s_friend_list *list, qword id, qword session);
-	void function_3b6ce2(s_friend_list *list);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void function_3c64d5(s_peer_task *task, HRESULT);
-	void function_3c65ae(s_peer_task *task);
-	void function_3c661e(s_peer_task *task, s_service_name *service, void *event);
+	s_user *logon_get_users();
+	HRESULT message_get_method(long type, long);
+	HRESULT presence_add_names(c_peer_list *list, dword order, dword count, s_user_id *users);
+	HRESULT presence_clear_names(c_peer_list *list);
+	HRESULT logon_check_user(const char *name, long user);
+	HRESULT notification_continue(s_peer_task *task);
+	void presence_free_body(s_peer_task *task);
+	HRESULT messages_get_attribute(void *object, dword id, dword size, void *value, long, long);
+	HRESULT messages_draft_new(long kind, long, long, long, long, long, long, s_draft **out);
+	void messages_draft_free(s_draft *draft);
+	HRESULT messages_draft_set(s_draft *draft, dword id, dword size, const void *value, long);
+	HRESULT messages_draft_get(s_draft *draft, dword id, dword size, void *value, long, long);
+	void messages_get_list(long user, s_message **messages, dword *count);
+	void messages_add_listener(message_listener, details_listener, long user, c_peer_list *list);
+	void messages_remove_listener(message_listener, details_listener, long user, c_peer_list *list);
+	qword messages_draft_get_context(s_draft *draft);
+	word messages_draft_free_places(s_draft *draft);
+	void messages_draft_hand_over(s_message_task *task);
+	dword messages_draft_size(s_draft *draft);
+	void messages_draft_write(s_message_task *task, dword length, void *out);
+	HRESULT message_task_send(s_message_task *task);
+	s_request_info *message_task_get_info(s_message_task *task);
+	dword message_task_get_user(void *task);
+	HRESULT message_task_get_reply(s_message_task *task, dword **data, dword *size);
+	HRESULT messages_check_nothing(const char *name, long user, s_draft *draft, dword count, const s_user_id *users);
+	void message_task_close_carrier(s_message_task *task);
+	HRESULT message_task_step_carrier(s_message_task *task);
+	HRESULT message_task_new_carrier(const char *service, HRESULT method, dword path, dword info_size, dword size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body);
+	HRESULT teams_request_step(s_peer_task *task);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT title_names_start(void *event, void **out);
+	HRESULT friends_save_invitation(long user, s_friend_data *);
+	long friends_task_exists(long user);
+	s_friend *friends_find(s_friend_list *list, qword id);
+	void friends_change_marks(s_friend_list *list, qword id, dword, dword);
+	void friends_clear_invitation(s_friend_list *list, qword id, qword session);
+	void friends_forget_our_invitations(s_friend_list *list);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void service_task_set_method(s_peer_task *task, HRESULT);
+	void service_task_close(s_peer_task *task);
+	void service_task_init(s_peer_task *task, s_service_name *service, void *event);
 	void function_3cf93f(long user, dword *names, dword count);
 	dword function_3cfd65(void *address, long);
 };
 
-extern c_client *data_48480c;
-extern s_service_name data_56af2c[];
+extern c_client *g_online_client;
+extern s_service_name g_online_message_services[];
 
-HRESULT __stdcall function_3b46fc(long);
-HRESULT __stdcall function_3b4722(long);
+HRESULT __stdcall online_presence_method(long);
+HRESULT __stdcall online_notification_method(long);
 long __stdcall function_2d61cb(void *event);
 dword __stdcall function_3314b0();
 
@@ -431,7 +431,8 @@ dword __stdcall function_3314b0();
 inline int compare_sessions(const void *a, const void *b) { int order = memcmp(a, b, 8); return order; }
 
 // defined here too: the callers below rely on the registers it leaves alone
-void c_peer_list::function_3a60ea(long slot)
+// @retail 0x3a60ea
+void c_peer_list::leave_group(long slot)
 {
 	s_peer_group *group = slots[slot].group;
 	s_peer *peer = slots[slot].peer;
@@ -444,10 +445,12 @@ void c_peer_list::function_3a60ea(long slot)
 	}
 }
 
-HRESULT c_peer_list::function_3a6374()
+// Fills in the request that tells the server to watch nobody any more; an error without a gateway.
+// @retail 0x3a6374
+HRESULT c_peer_list::prepare_stop_request()
 {
 	HRESULT result = 0;
-	s_user *users = client->function_3a0f6c();
+	s_user *users = client->logon_get_users();
 	if (stop_task->state == PEER_TASK_IDLE)
 	{
 		stop_task->body_size = 0x28;
@@ -469,10 +472,12 @@ HRESULT c_peer_list::function_3a6374()
 	return result;
 }
 
-HRESULT c_peer_list::function_3a641c()
+// Fills in the request for news about the watched players, unless the last one still runs.
+// @retail 0x3a641c
+HRESULT c_peer_list::prepare_news_request()
 {
 	HRESULT result = 0;
-	s_user *users = client->function_3a0f6c();
+	s_user *users = client->logon_get_users();
 	if (news_task->state == PEER_TASK_IDLE)
 	{
 		news_task->body_size = 0x34;
@@ -497,7 +502,10 @@ HRESULT c_peer_list::function_3a641c()
 	return result;
 }
 
-HRESULT c_peer_list::function_3a64d4(s_peer_entry *entry, const void *data)
+// Takes the news about one player into all of his places in the list. If he is in another game now, his group changes and a
+// known invitation no longer counts.
+// @retail 0x3a64d4
+HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
 {
 	HRESULT result = 0;
 	if (entry->id == 0)
@@ -528,8 +536,8 @@ HRESULT c_peer_list::function_3a64d4(s_peer_entry *entry, const void *data)
 					if (compare_sessions(&first->data.session, &slots[i].group->session) != 0)
 					{
 						if (compare_sessions(none, &slots[i].group->session) != 0)
-							function_3a60ea(i);
-						function_3a5fa9(i);
+							leave_group(i);
+						join_group(i);
 					}
 					else
 						slots[i].group->joinable = slots[i].peer->data.state.joinable;
@@ -546,18 +554,22 @@ HRESULT c_peer_list::function_3a64d4(s_peer_entry *entry, const void *data)
 	return result;
 }
 
-long c_client::function_3a666c(long user, s_message *message)
+// True if the user has no other message of the same type from the same sender.
+// @retail 0x3a666c
+long c_client::messages_is_only_one(long user, s_message *message)
 {
 	s_message *messages;
 	dword count;
-	function_3a8ea5(user, &messages, &count);
+	messages_get_list(user, &messages, &count);
 	for (dword i = 0; i < count; i++)
 		if (messages[i].sender == message->sender && messages[i].type == message->type && messages[i].number != message->number)
 			return 0;
 	return 1;
 }
 
-void c_client::function_3a66cc(c_peer_list *list, long, s_game_invite *in, void *task)
+// The details of an invitation have come: the peer is marked if the invitation is for the game that he is in now.
+// @retail 0x3a66cc
+void c_client::presence_invite_details(c_peer_list *list, long, s_game_invite *in, void *task)
 {
 	s_message *message = (s_message *)in;
 	dword i;
@@ -570,7 +582,7 @@ void c_client::function_3a66cc(c_peer_list *list, long, s_game_invite *in, void 
 		s_peer_group *group = list->slots[i].group;
 		byte session[8];
 		memset(session, 0, 8);
-		if (message->type == MESSAGE_GAME_INVITE && SUCCEEDED(function_3a85d4(task, ATTRIBUTE_SESSION, 8, session, 0, 0)))
+		if (message->type == MESSAGE_GAME_INVITE && SUCCEEDED(messages_get_attribute(task, ATTRIBUTE_SESSION, 8, session, 0, 0)))
 		{
 			if (message->type == MESSAGE_GAME_INVITE && compare_sessions(session, &group->session) == 0)
 			{
@@ -585,10 +597,12 @@ void c_client::function_3a66cc(c_peer_list *list, long, s_game_invite *in, void 
 	}
 }
 
-void c_client::function_3a67ab(s_message_task *task, HRESULT result)
+// Ends the waiting of a friend request by name. The errors "exists" and "no such user" of the server get their public codes.
+// @retail 0x3a67ab
+void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result)
 {
-	s_request_info *info = function_3a91fc(task);
-	dword user = function_3a9208(task);
+	s_request_info *info = message_task_get_info(task);
+	dword user = message_task_get_user(task);
 	if (SUCCEEDED(result))
 		result = TASK_DONE;
 	else if (result == E_USER_EXISTS)
@@ -601,20 +615,23 @@ void c_client::function_3a67ab(s_message_task *task, HRESULT result)
 	function_2d61cb(task->event);
 }
 
-HRESULT c_client::function_3a680e(s_message_task *task)
+// Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the
+// friends service knows the result.
+// @retail 0x3a680e
+HRESULT c_client::message_request_step(s_message_task *task)
 {
-	s_request_info *info = function_3a91fc(task);
+	s_request_info *info = message_task_get_info(task);
 	HRESULT result = info->result;
 	dword *data;
 	dword size;
 	if (result == 0)
 	{
-		result = function_3a9e34(task);
+		result = message_task_step_carrier(task);
 		if (result == 0)
 			goto done;
 		if (FAILED(result))
 			goto failed;
-		result = function_3a9212(task, &data, &size);
+		result = message_task_get_reply(task, &data, &size);
 		if (FAILED(result))
 			goto failed;
 		if (info->expected_reply != 0)
@@ -666,14 +683,14 @@ HRESULT c_client::function_3a680e(s_message_task *task)
 	{
 		if (friends_task != 0)
 		{
-			result = function_3b065b(friends_task);
+			result = task_continue(friends_task);
 			if (FAILED(result))
 				goto failed;
 		}
-		dword user = function_3a9208(task);
+		dword user = message_task_get_user(task);
 		if (states[user].task != 0)
 		{
-			result = function_3b065b(states[user].task);
+			result = task_continue(states[user].task);
 			if (FAILED(result))
 			{
 failed:
@@ -688,7 +705,7 @@ failed:
 			if (function_3314b0() - info->time > 60000)
 			{
 				result = E_TIMEOUT;
-				function_3a67ab(task, result);
+				friends_request_by_name_done(task, result);
 			}
 			else
 				result = 0;
@@ -700,25 +717,32 @@ done:
 	return result;
 }
 
-HRESULT __stdcall function_3a695e(c_peer_list *list, dword order, dword count, s_user_id *users)
+// @retail 0x3a695e
+HRESULT __stdcall XOnlinePresenceAdd(c_peer_list *list, dword order, dword count, s_user_id *users)
 {
-	return data_48480c->function_3a5d94(list, order, count, users);
+	return g_online_client->presence_add_names(list, order, count, users);
 }
 
-HRESULT __stdcall function_3a6969(c_peer_list *list)
+// @retail 0x3a6969
+HRESULT __stdcall XOnlinePresenceClear(c_peer_list *list)
 {
-	return data_48480c->function_3a5e3f(list);
+	return g_online_client->presence_clear_names(list);
 }
 
-void c_peer_pool::function_3a6974()
+// Empties the pool and puts all peers into the free list.
+// @retail 0x3a6974
+void c_peer_pool::reset()
 {
 	memset(peers, 0, sizeof(peers));
 	used = 0;
 	for (dword i = 0; i < MOST_PEERS; i++)
-		function_3a5d58(&peers[i]);
+		add_free(&peers[i]);
 }
 
-HRESULT c_client::function_3a69a3(c_peer_list *list)
+// Makes the names that were added the watched ones: who is no longer wanted goes, new ones get a place, and the server is told.
+// Waits for a later step if the server is still being told.
+// @retail 0x3a69a3
+HRESULT c_client::presence_submit(c_peer_list *list)
 {
 	HRESULT result = 0;
 	if (this == 0)
@@ -726,7 +750,7 @@ HRESULT c_client::function_3a69a3(c_peer_list *list)
 	if (list->watch_task->state == PEER_TASK_IDLE && list->stop_task->state == PEER_TASK_IDLE)
 	{
 		if (list->wanted_count == 0)
-			return list->function_3a6374();
+			return list->prepare_stop_request();
 		dword i;
 		for (i = 0; i < list->slot_count; i++)
 		{
@@ -741,8 +765,8 @@ HRESULT c_client::function_3a69a3(c_peer_list *list)
 			}
 			if (!found)
 			{
-				list->function_3a60ea(i);
-				list->function_3a5f7c(i);
+				list->leave_group(i);
+				list->free_slot(i);
 				memset(&list->slots[i], 0, sizeof(list->slots[i]));
 			}
 		}
@@ -753,7 +777,7 @@ HRESULT c_client::function_3a69a3(c_peer_list *list)
 			{
 				while (slot < MOST_PEERS && list->slots[slot].peer != 0)
 					slot++;
-				result = list->function_3a5ef0(slot, i);
+				result = list->fill_slot(slot, i);
 				if (FAILED(result))
 					goto done;
 			}
@@ -775,7 +799,7 @@ HRESULT c_client::function_3a69a3(c_peer_list *list)
 			list->wanted[i].order = list->slots[i].order;
 		}
 		list->slot_count = list->wanted_count;
-		result = list->function_3a6281();
+		result = list->prepare_request();
 		if (SUCCEEDED(result))
 			list->submit_waiting = 0;
 	}
@@ -788,14 +812,17 @@ done:
 // an entry of the sorted list seen from its peer on: its own order stands in front
 struct s_slot_view { s_peer *peer; s_peer_group *group; dword next_order; };
 
-HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s_peer_data *out)
+// Copies the peers with this order number, sorted. Who hides himself looks offline unless he invites us, and who is offline
+// shows no game.
+// @retail 0x3a6ba5
+HRESULT c_client::presence_get_latest(c_peer_list *list, dword order, dword count, s_peer_data *out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	memset(out, 0, count * sizeof(s_peer_data));
 	if (list->changed)
 	{
-		list->function_3a6264();
+		list->sort();
 		list->changed = 0;
 	}
 	dword first;
@@ -831,7 +858,9 @@ HRESULT c_client::function_3a6ba5(c_peer_list *list, dword order, dword count, s
 	return 0;
 }
 
-HRESULT c_peer_list::function_3a6cb6()
+// Reads the news about the watched players: first the new counters of the user, then one entry for each player.
+// @retail 0x3a6cb6
+HRESULT c_peer_list::read_news()
 {
 	s_peer_task *task = news_task;
 	HRESULT result = task->result;
@@ -867,7 +896,7 @@ HRESULT c_peer_list::function_3a6cb6()
 			if (next > end || next > limit)
 				goto bad;
 			if (entry->size <= 0x20)
-				function_3a64d4(entry, entry->data);
+				update_peer(entry, entry->data);
 		}
 		if (next != end)
 bad:
@@ -877,7 +906,10 @@ done:
 	return result;
 }
 
-HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
+// A message from a peer has come or gone: sets or clears his mark for this type of message. True for a new invitation, because
+// its details are needed.
+// @retail 0x3a6dcf
+HRESULT c_peer_list::apply_message(long slot, long removed, s_game_invite *in)
 {
 	HRESULT result = 0;
 	s_message *message = (s_message *)in;
@@ -889,7 +921,7 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
 	case MESSAGE_COMPETITION_REQUEST:
 		if (removed)
 		{
-			if (client->function_3a666c(user, message))
+			if (client->messages_is_only_one(user, message))
 				peer->data.state.competition_request = 0;
 			else
 				changed = 0;
@@ -900,7 +932,7 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
 	case MESSAGE_COMPETITION_REMINDER:
 		if (removed)
 		{
-			if (client->function_3a666c(user, message))
+			if (client->messages_is_only_one(user, message))
 				peer->data.state.competition_reminder = 0;
 			else
 				changed = 0;
@@ -911,7 +943,7 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
 	case MESSAGE_TEAM_RECRUIT:
 		if (removed)
 		{
-			if (client->function_3a666c(user, message))
+			if (client->messages_is_only_one(user, message))
 				peer->data.state.team_recruit = 0;
 			else
 				changed = 0;
@@ -943,7 +975,7 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
 	case MESSAGE_FROM_TITLE:
 		if (removed)
 		{
-			if (client->function_3a666c(user, message))
+			if (client->messages_is_only_one(user, message))
 				peer->data.state.title_message = 0;
 			else
 				changed = 0;
@@ -958,7 +990,9 @@ HRESULT c_peer_list::function_3a6dcf(long slot, long removed, s_game_invite *in)
 	return result;
 }
 
-HRESULT c_client::function_3a6f06(c_peer_list *list, long, long removed, s_game_invite *message)
+// Listener of the messages: hands a message to the peer who sent it, if he is watched.
+// @retail 0x3a6f06
+HRESULT c_client::presence_message_changed(c_peer_list *list, long, long removed, s_game_invite *message)
 {
 	HRESULT result = 0;
 	dword i;
@@ -966,54 +1000,60 @@ HRESULT c_client::function_3a6f06(c_peer_list *list, long, long removed, s_game_
 		if (list->slots[i].peer->data.id == message->id)
 			break;
 	if (i != list->slot_count)
-		result = list->function_3a6dcf(i, removed, message);
+		result = list->apply_message(i, removed, message);
 	return result;
 }
 
-void c_client::function_3a6f70(s_message_task *task)
+// Frees a request that carries a message; the waiting of a friend request by name ends first.
+// @retail 0x3a6f70
+void c_client::message_request_close(s_message_task *task)
 {
-	s_request_info *info = function_3a91fc(task);
+	s_request_info *info = message_task_get_info(task);
 	if (info->time != 0)
-		function_3a67ab(task, info->result);
-	function_3a9e2f(task);
+		friends_request_by_name_done(task, info->result);
+	message_task_close_carrier(task);
 }
 
-HRESULT __stdcall function_3a6f9b(c_peer_list *list)
+// @retail 0x3a6f9b
+HRESULT __stdcall XOnlinePresenceSubmit(c_peer_list *list)
 {
-	return data_48480c->function_3a69a3(list);
+	return g_online_client->presence_submit(list);
 }
 
-HRESULT __stdcall function_3a6fa6(c_peer_list *list, dword order, dword count, s_peer_data *peers)
+// @retail 0x3a6fa6
+HRESULT __stdcall XOnlinePresenceGetLatest(c_peer_list *list, dword order, dword count, s_peer_data *peers)
 {
-	return data_48480c->function_3a6ba5(list, order, count, peers);
+	return g_online_client->presence_get_latest(list, order, count, peers);
 }
 
-void c_client::function_3a6fb1(c_peer_list *list)
+// Frees the list of watched players. The server is told, and gets up to 5 s for it.
+// @retail 0x3a6fb1
+void c_client::presence_close(c_peer_list *list)
 {
 	if (list->titles_task != 0)
 	{
-		function_3b0670(list->titles_task);
+		task_close(list->titles_task);
 		list->titles_task = 0;
 	}
 	if (list->watch_task != 0)
 	{
-		function_3c65ae(list->watch_task);
+		service_task_close(list->watch_task);
 		list->watch_task = 0;
 	}
 	if (list->news_task != 0)
 	{
-		function_3c65ae(list->news_task);
+		service_task_close(list->news_task);
 		list->news_task = 0;
 	}
 	if (list->watching != 0)
 	{
-		if (SUCCEEDED(list->function_3a6374()))
+		if (SUCCEEDED(list->prepare_stop_request()))
 		{
 			dword start = function_3314b0();
 			HRESULT result;
 			do
 			{
-				result = function_3b065b(list->stop_task);
+				result = task_continue(list->stop_task);
 				if (function_3314b0() - start > 5000)
 					break;
 			}
@@ -1022,54 +1062,57 @@ void c_client::function_3a6fb1(c_peer_list *list)
 	}
 	if (list->stop_task != 0)
 	{
-		function_3c65ae(list->stop_task);
+		service_task_close(list->stop_task);
 		list->stop_task = 0;
 	}
-	function_3a8fac(&c_client::function_3a6f06, &c_client::function_3a66cc, list->user, list);
+	messages_remove_listener(&c_client::presence_message_changed, &c_client::presence_invite_details, list->user, list);
 	peer_lists[list->user] = 0;
-	function_3c20d2(list, 0x808e);
+	memory_free(list, 0x808e);
 }
 
-HRESULT c_client::function_3a7074(c_peer_list *list)
+// Continues the requests of the list. Tells the title if there is something new, and asks for the news when the counters of the
+// user show that there are some.
+// @retail 0x3a7074
+HRESULT c_client::presence_step(c_peer_list *list)
 {
 	HRESULT result = list->changed ? TASK_NEWS : 0;
 	HRESULT status;
-	if (list->titles_task != 0 && function_3b065b(list->titles_task) == TASK_NEWS)
+	if (list->titles_task != 0 && task_continue(list->titles_task) == TASK_NEWS)
 		result = TASK_NEWS;
 	if (list->submit_waiting)
 	{
-		status = function_3a69a3(list);
+		status = presence_submit(list);
 		if (FAILED(status))
 			goto failed;
 	}
 	if (list->watch_task->state != PEER_TASK_IDLE)
 	{
-		status = function_3b065b(list->watch_task);
+		status = task_continue(list->watch_task);
 		if (FAILED(status))
 			goto failed;
 	}
 	if (list->stop_task->state != PEER_TASK_IDLE)
 	{
-		status = function_3b065b(list->stop_task);
+		status = task_continue(list->stop_task);
 		if (FAILED(status))
 			goto failed;
 	}
 	if (list->news_task->state != PEER_TASK_IDLE)
 	{
-		status = function_3b065b(list->news_task);
+		status = task_continue(list->news_task);
 		if (status != 0)
 		{
 			if (FAILED(status))
 				goto failed;
-			status = list->function_3a6cb6();
+			status = list->read_news();
 			if (FAILED(status))
 				goto failed;
 			result = TASK_NEWS;
 		}
 	}
-	if (events.function_3bba92(list->user))
+	if (events.events_peer_news_wait(list->user))
 	{
-		status = list->function_3a641c();
+		status = list->prepare_news_request();
 		if (FAILED(status))
 failed:
 			result = status;
@@ -1077,9 +1120,11 @@ failed:
 	return result;
 }
 
-HRESULT c_client::function_3a7136(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body)
+// Makes a request to one of the services in the table, with the head filled in and room for a reply. The caller adds the rest.
+// @retail 0x3a7136
+HRESULT c_client::message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body)
 {
-	HRESULT result = function_3aa83a(data_56af2c[service].service, function_3a5ce4(service, request), data_56af2c[service].path, 0xc, size, reply_size, user, draft, &c_client::function_3a680e, &c_client::function_3a6f70, event, task, info, body);
+	HRESULT result = message_task_new_carrier(g_online_message_services[service].service, message_get_method(service, request), g_online_message_services[service].path, 0xc, size, reply_size, user, draft, &c_client::message_request_step, &c_client::message_request_close, event, task, info, body);
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = request;
@@ -1093,104 +1138,108 @@ HRESULT c_client::function_3a7136(long service, dword request, dword size, dword
 	return result;
 }
 
-HRESULT c_client::function_3a71e3(long user, void *event, c_peer_list **out)
+// Makes the list of watched players with its three requests, and lets it listen to the messages.
+// @retail 0x3a71e3
+HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	c_peer_list *list = 0;
-	HRESULT result = function_3a5e69("XOnlinePresenceInit", user);
+	HRESULT result = logon_check_user("XOnlinePresenceInit", user);
 	if (FAILED(result))
 		goto done;
-	function_3a0f6c();
-	list = (c_peer_list *)function_3c20a0(sizeof(c_peer_list), 0x808e);
+	logon_get_users();
+	list = (c_peer_list *)memory_allocate_cleared(sizeof(c_peer_list), 0x808e);
 	if (list == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3b064a(list);
-	list->run = &c_client::function_3a7074;
-	list->cleanup = &c_client::function_3a6fb1;
+	task_init(list);
+	list->run = &c_client::presence_step;
+	list->cleanup = &c_client::presence_close;
 	list->user = user;
-	list->pool.function_3a6974();
+	list->pool.reset();
 
 	s_peer_task *task;
-	task = list->watch_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809c);
+	task = list->watch_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), 0x809c);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3c661e(task, &data_56af2c[SERVICE_PRESENCE], event);
-	function_3c64d5(task, function_3b46fc(REQUEST_WATCH_PEERS));
-	task->run = &c_client::function_3ae672;
-	task->release = &c_client::function_3a5ecd;
+	service_task_init(task, &g_online_message_services[SERVICE_PRESENCE], event);
+	service_task_set_method(task, online_presence_method(REQUEST_WATCH_PEERS));
+	task->run = &c_client::teams_request_step;
+	task->release = &c_client::presence_free_body;
 	task->tag = 0x809c;
 	task->state = PEER_TASK_IDLE;
 	task->body_size = 0x1f6a;
-	task->body = (s_peer_request *)function_3c20a0(task->body_size, 0x8f);
+	task->body = (s_peer_request *)memory_allocate_cleared(task->body_size, 0x8f);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
 
-	task = list->stop_task = (s_peer_task *)function_3c20a0(sizeof(s_peer_task), 0x809d);
+	task = list->stop_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), 0x809d);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3c661e(task, &data_56af2c[SERVICE_PRESENCE], event);
-	function_3c64d5(task, function_3b46fc(REQUEST_STOP_WATCHING));
-	task->run = &c_client::function_3ae672;
-	task->release = &c_client::function_3a5ecd;
+	service_task_init(task, &g_online_message_services[SERVICE_PRESENCE], event);
+	service_task_set_method(task, online_presence_method(REQUEST_STOP_WATCHING));
+	task->run = &c_client::teams_request_step;
+	task->release = &c_client::presence_free_body;
 	task->tag = 0x809d;
 	task->state = PEER_TASK_IDLE;
 	task->body_size = 0x28;
-	task->body = (s_peer_request *)function_3c20a0(task->body_size, 0x8f);
+	task->body = (s_peer_request *)memory_allocate_cleared(task->body_size, 0x8f);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
 
-	task = list->news_task = (s_peer_task *)function_3c20a0(0x1a50, 0x809e);
+	task = list->news_task = (s_peer_task *)memory_allocate_cleared(0x1a50, 0x809e);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3c661e(task, &data_56af2c[SERVICE_NOTIFICATION], event);
-	function_3c64d5(task, function_3b4722(REQUEST_PEER_NEWS));
-	task->run = &c_client::function_3a5ea6;
-	task->release = &c_client::function_3a5ecd;
+	service_task_init(task, &g_online_message_services[SERVICE_NOTIFICATION], event);
+	service_task_set_method(task, online_notification_method(REQUEST_PEER_NEWS));
+	task->run = &c_client::notification_continue;
+	task->release = &c_client::presence_free_body;
 	task->tag = 0x809e;
 	task->state = PEER_TASK_IDLE;
 	task->body_size = 0x34;
-	task->body = (s_peer_request *)function_3c20a0(task->body_size, 0x8f);
+	task->body = (s_peer_request *)memory_allocate_cleared(task->body_size, 0x8f);
 	if (task->body == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	result = function_3b463b(event, &list->titles_task);
+	result = title_names_start(event, &list->titles_task);
 	if (FAILED(result))
 		goto done;
 	list->client = this;
 	*out = list;
 	peer_lists[user] = list;
-	function_3a8ec9(&c_client::function_3a6f06, &c_client::function_3a66cc, user, list);
+	messages_add_listener(&c_client::presence_message_changed, &c_client::presence_invite_details, user, list);
 done:
 	if (FAILED(result))
 	{
 		if (list != 0)
-			function_3a6fb1(list);
+			presence_close(list);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3a743d(long user, dword count, s_user_id *targets, qword session, dword, s_draft *draft, void *event, s_message_task **out)
+// Invites users to a session. The session becomes an attribute of the message if the caller has not set it.
+// @retail 0x3a743d
+HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, qword session, dword, s_draft *draft, void *event, s_message_task **out)
 {
 	s_game_invite_request *body;
 	HRESULT result;
@@ -1202,14 +1251,14 @@ HRESULT c_client::function_3a743d(long user, dword count, s_user_id *targets, qw
 	qword given_session;
 	dword length;
 	*out = 0;
-	result = function_3a5e69("XOnlineGameInviteSend", user);
+	result = logon_check_user("XOnlineGameInviteSend", user);
 	if (SUCCEEDED(result))
 	{
 		if (draft != 0)
 		{
-			if (function_3a8cfa(draft, ATTRIBUTE_SESSION, 8, &given_session, 0, 0) != MESSAGES_NO_ATTRIBUTE)
+			if (messages_draft_get(draft, ATTRIBUTE_SESSION, 8, &given_session, 0, 0) != MESSAGES_NO_ATTRIBUTE)
 				goto check;
-			if (function_3a901d(draft) < 1)
+			if (messages_draft_free_places(draft) < 1)
 			{
 				result = ONLINE_WRONG_SIZE;
 				goto done;
@@ -1217,49 +1266,49 @@ HRESULT c_client::function_3a743d(long user, dword count, s_user_id *targets, qw
 		}
 		else
 		{
-			result = function_3a88e3(MESSAGE_GAME_INVITE, 1, 8, 0, 0, 0, 0, &own_draft);
+			result = messages_draft_new(MESSAGE_GAME_INVITE, 1, 8, 0, 0, 0, 0, &own_draft);
 			if (FAILED(result))
 				goto done;
 			draft = own_draft;
 		}
-		result = function_3a8a17(draft, ATTRIBUTE_SESSION, 8, &session, 0);
+		result = messages_draft_set(draft, ATTRIBUTE_SESSION, 8, &session, 0);
 		if (FAILED(result))
 			goto done;
 check:
-		result = function_3a987c("XOnlineGameInviteSend", user, draft, count, targets);
+		result = messages_check_nothing("XOnlineGameInviteSend", user, draft, count, targets);
 		if (FAILED(result))
 			goto done;
-		length = function_3a9044(draft);
-		result = function_3a7136(SERVICE_PRESENCE, REQUEST_GAME_INVITE, (word)length + count * 8 + 0x3c, 0, 0x100, user, draft, event, &task, &info, &body);
+		length = messages_draft_size(draft);
+		result = message_request_new(SERVICE_PRESENCE, REQUEST_GAME_INVITE, (word)length + count * 8 + 0x3c, 0, 0x100, user, draft, event, &task, &info, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = online_users[user].id;
-		body->target = function_3a9010(draft);
+		body->target = messages_draft_get_context(draft);
 		body->title_id = title_id;
-		body->flags = function_3a9208(draft);
+		body->flags = message_task_get_user(draft);
 		body->count = (word)count;
 		body->draft_size = (word)length;
 		qword *ids = body->targets;
 		dword i;
 		for (i = 0; i < count; i++)
 			*ids++ = targets[i].id;
-		function_3a906b(task, (word)length, ids);
-		result = function_3a90cb(task);
+		messages_draft_write(task, (word)length, ids);
+		result = message_task_send(task);
 		if (FAILED(result))
 			goto done;
 		if (own_draft != 0)
 		{
-			function_3a9033(task);
+			messages_draft_hand_over(task);
 			own_draft = 0;
 		}
 		states[user].last_session = session;
-		if (friends_task != 0 && function_3b53cb(user))
+		if (friends_task != 0 && friends_task_exists(user))
 		{
 			for (i = 0; i < count; i++)
 			{
-				s_friend *found = function_3b5465(states[user].friends, targets[i].id);
+				s_friend *found = friends_find(states[user].friends, targets[i].id);
 				if (found != 0 && found->version != -1 && !found->request)
-					function_3b6ba0(states[user].friends, targets[i].id, FRIEND_ANSWERED_INVITE, FRIEND_SENT_INVITE);
+					friends_change_marks(states[user].friends, targets[i].id, FRIEND_ANSWERED_INVITE, FRIEND_SENT_INVITE);
 			}
 			states[user].flags |= USER_FRIENDS_CHANGED;
 			function_2d61cb(states[user].task->event);
@@ -1270,27 +1319,29 @@ check:
 done:
 	if (own_draft != 0)
 	{
-		function_3a89dd(own_draft);
+		messages_draft_free(own_draft);
 		own_draft = 0;
 	}
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3a76ee(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
+// Answers an invitation. An invitation to another title that is accepted is saved for the start of that title.
+// @retail 0x3a76ee
+HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
 	HRESULT result;
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	s_message_task *task = 0;
 	*out = 0;
-	result = function_3a5e69("XOnlineGameInviteAnswer", user);
+	result = logon_check_user("XOnlineGameInviteAnswer", user);
 	if (FAILED(result))
 		goto done;
 	s_request_info *info;
 	s_game_invite_request *body;
-	result = function_3a7136(SERVICE_PRESENCE, REQUEST_ANSWER_INVITE, 0x3a, 0, 0x100, user, 0, event, &task, &info, &body);
+	result = message_request_new(SERVICE_PRESENCE, REQUEST_ANSWER_INVITE, 0x3a, 0, 0x100, user, 0, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -1310,21 +1361,21 @@ HRESULT c_client::function_3a76ee(long user, s_game_invite *invite, long answer,
 			entry.title_id = invite->title_id;
 			entry.session = invite->session;
 			entry.field_20 = invite->field_28;
-			result = function_3b4cf9(user, &entry);
+			result = friends_save_invitation(user, &entry);
 			if (FAILED(result))
 				goto done;
 		}
 	}
 	else
 		body->count = INVITE_NO;
-	result = function_3a90cb(task);
+	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
-	if (friends_task != 0 && function_3b53cb(user))
+	if (friends_task != 0 && friends_task_exists(user))
 	{
-		function_3b6c6b(states[user].friends, invite->id, invite->session);
+		friends_clear_invitation(states[user].friends, invite->id, invite->session);
 		if (answer == INVITE_YES)
-			function_3b6ce2(states[user].friends);
+			friends_forget_our_invitations(states[user].friends);
 		states[user].flags |= USER_FRIENDS_CHANGED;
 		function_2d61cb(states[user].task->event);
 	}
@@ -1332,7 +1383,7 @@ HRESULT c_client::function_3a76ee(long user, s_game_invite *invite, long answer,
 	task = 0;
 done:
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 #pragma pack(pop)

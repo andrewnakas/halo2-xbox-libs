@@ -266,52 +266,52 @@ struct c_client
 	byte unknown_14c8[0x1854 - 0x14c8];
 	c_title team_title;           // 0x1854
 
-	HRESULT function_3ae345(long id, long change_count, long changes, long groups, long flags, long event, long out);
-	HRESULT function_3ae3c2(s_team_list *list, dword *count, s_user_id *teams);
-	HRESULT function_3ae52a(s_member_list *list, dword *count, s_user_id *members);
-	HRESULT function_3ae672(s_task *task);
-	void function_3ae699(s_task *task);
-	void function_3ae6bc(s_team_create *task);
-	HRESULT function_3ae6fa(s_team_create *task);
-	HRESULT function_3ae79c(const char *name, const s_team_properties *team);
-	HRESULT function_3ae821(const s_team_entry *entry, s_team *team);
-	HRESULT function_3ae913(const s_member_entry *entry, s_team_member *member);
-	void function_3ae996(long user);
-	HRESULT function_3ae9ae(dword mask, byte *buffer, dword *size);
-	void function_3aeb54(long user, s_message *message);
-	void function_3aeb6a(s_teams_task *task);
-	HRESULT function_3aebbb(long user, s_team_properties *team, s_member_properties *properties, dword member_limit, void *event, s_team_create **out);
-	HRESULT function_3aefe2(long user, s_user_id team, void *event, s_task **out);
-	HRESULT function_3af139(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_task **out);
-	HRESULT function_3af2d3(long user, s_user_id team, s_user_id member, void *event, s_task **out);
-	HRESULT function_3af467(long user, s_user_id owner, void *event, s_task **out);
-	HRESULT function_3af5bc(s_team_list *list, s_user_id id, s_team *team);
-	HRESULT function_3af63f(long user, s_user_id team, dword flags, void *event, s_task **out);
+	HRESULT arbitration_report_without_data(long id, long change_count, long changes, long groups, long flags, long event, long out);
+	HRESULT teams_get_list(s_team_list *list, dword *count, s_user_id *teams);
+	HRESULT teams_get_members(s_member_list *list, dword *count, s_user_id *members);
+	HRESULT teams_request_step(s_task *task);
+	void teams_request_free_body(s_task *task);
+	void teams_create_close(s_team_create *task);
+	HRESULT teams_create_step(s_team_create *task);
+	HRESULT teams_check_properties(const char *name, const s_team_properties *team);
+	HRESULT teams_unpack_team(const s_team_entry *entry, s_team *team);
+	HRESULT teams_unpack_member(const s_member_entry *entry, s_team_member *member);
+	void teams_forget_info(long user);
+	HRESULT teams_pack_info(dword mask, byte *buffer, dword *size);
+	void teams_message_arrived(long user, s_message *message);
+	void teams_ask_close(s_teams_task *task);
+	HRESULT teams_create_start(long user, s_team_properties *team, s_member_properties *properties, dword member_limit, void *event, s_team_create **out);
+	HRESULT teams_delete_start(long user, s_user_id team, void *event, s_task **out);
+	HRESULT teams_set_member_start(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_task **out);
+	HRESULT teams_remove_member_start(long user, s_user_id team, s_user_id member, void *event, s_task **out);
+	HRESULT teams_list_start(long user, s_user_id owner, void *event, s_task **out);
+	HRESULT teams_get_details(s_team_list *list, s_user_id id, s_team *team);
+	HRESULT teams_list_members_start(long user, s_user_id team, dword flags, void *event, s_task **out);
 
-	s_user *function_3a0f6c();
-	HRESULT function_3a596e(s_name_task *task, long, HRESULT *results);
-	HRESULT function_3a5b82(word count, const wchar **names, word language, void *event, s_name_task **out);
-	HRESULT function_3a5e69(const char *name, long user);
-	void function_3a8ea5(long user, s_message **messages, dword *count);
-	HRESULT function_3adc57(long, long, long, long, long);
-	HRESULT function_3adde5(long, long, long, long);
-	HRESULT function_3adf1f(long, long, long, long, long, long, long, long, long);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	void function_3c1f83(s_request *);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void function_3c64d5(s_task *task, HRESULT);
-	HRESULT function_3c64e3(s_task *task);
-	void function_3c65ae(s_task *task);
-	void function_3c661e(s_task *task, s_service_name *service, void *event);
+	s_user *logon_get_users();
+	HRESULT text_check_get_results(s_name_task *task, long, HRESULT *results);
+	HRESULT text_check_start(word count, const wchar **names, word language, void *event, s_name_task **out);
+	HRESULT logon_check_user(const char *name, long user);
+	void messages_get_list(long user, s_message **messages, dword *count);
+	HRESULT arbitration_register_start(long, long, long, long, long);
+	HRESULT arbitration_extend_start(long, long, long, long);
+	HRESULT arbitration_report_start(long, long, long, long, long, long, long, long, long);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	void web_request_shut_down(s_request *);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void service_task_set_method(s_task *task, HRESULT);
+	HRESULT service_task_run(s_task *task);
+	void service_task_close(s_task *task);
+	void service_task_init(s_task *task, s_service_name *service, void *event);
 	dword function_3cfd65(void *online_id, long);
 };
 
-extern c_client *data_48480c;
-extern const HRESULT data_465490[4];
-extern s_service_name data_56b1f0;
+extern c_client *g_online_client;
+extern const HRESULT g_online_teams_text_errors[4];
+extern s_service_name g_online_teams_service;
 
 #define ONLINE_DONE              0x1500f0     // the task is finished
 #define ONLINE_NO_ROOM           0x80150001   // the buffer is too small
@@ -339,20 +339,30 @@ extern s_service_name data_56b1f0;
 #define TEAM_RECRUITS 1                       // a recruiting message of this team or member is here
 #define TEAM_INVITES 2                        // a game invitation of it is here
 
-HRESULT __stdcall function_3ae32b(long id, long seconds, long flags, long event, long out) { return data_48480c->function_3adc57(id, seconds, flags, event, out); }
-HRESULT __stdcall function_3ae33a(long id, long seconds, long event, long out) { return data_48480c->function_3adde5(id, seconds, event, out); }
+// Public entry: registers for a round.
+// @retail 0x3ae32b
+HRESULT __stdcall XOnlineArbitrationRegister(long id, long seconds, long flags, long event, long out) { return g_online_client->arbitration_register_start(id, seconds, flags, event, out); }
+// Public entry: asks for more time.
+// @retail 0x3ae33a
+HRESULT __stdcall XOnlineArbitrationExtendRound(long id, long seconds, long event, long out) { return g_online_client->arbitration_extend_start(id, seconds, event, out); }
 
-HRESULT c_client::function_3ae345(long id, long change_count, long changes, long groups, long flags, long event, long out)
+// A report without the block of additional data.
+// @retail 0x3ae345
+HRESULT c_client::arbitration_report_without_data(long id, long change_count, long changes, long groups, long flags, long event, long out)
 {
-	return function_3adf1f(id, change_count, changes, groups, 0, 0, flags, event, out);
+	return arbitration_report_start(id, change_count, changes, groups, 0, 0, flags, event, out);
 }
 
-HRESULT __stdcall function_3ae36a(long id, long change_count, long changes, long groups, long flags, long event, long out)
+// Public entry: reports the result of a round.
+// @retail 0x3ae36a
+HRESULT __stdcall XOnlineArbitrationReport(long id, long change_count, long changes, long groups, long flags, long event, long out)
 {
-	return data_48480c->function_3ae345(id, change_count, changes, groups, flags, event, out);
+	return g_online_client->arbitration_report_without_data(id, change_count, changes, groups, flags, event, out);
 }
 
-long __stdcall function_3ae379(long type)
+// Which method of the service a type of request belongs to; the limits for the rate of requests are kept by method.
+// @retail 0x3ae379
+long __stdcall online_teams_request_method(long type)
 {
 	switch (type)
 	{
@@ -375,7 +385,9 @@ long __stdcall function_3ae379(long type)
 	return 5;
 }
 
-HRESULT c_client::function_3ae3c2(s_team_list *list, dword *count, s_user_id *teams)
+// The numbers of the teams of a user. Notes for each team whether a recruiting message or a game invitation of it has arrived.
+// @retail 0x3ae3c2
+HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *teams)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -405,7 +417,7 @@ HRESULT c_client::function_3ae3c2(s_team_list *list, dword *count, s_user_id *te
 			long user = list->body->user;
 			s_message *messages;
 			dword message_count = 0;
-			function_3a8ea5(user, &messages, &message_count);
+			messages_get_list(user, &messages, &message_count);
 			if (message_count > 0)
 			{
 				for (i = 0; i < n; i++)
@@ -431,7 +443,10 @@ HRESULT c_client::function_3ae3c2(s_team_list *list, dword *count, s_user_id *te
 	return result;
 }
 
-HRESULT c_client::function_3ae52a(s_member_list *list, dword *count, s_user_id *members)
+// The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has
+// arrived.
+// @retail 0x3ae52a
+HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id *members)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -461,7 +476,7 @@ HRESULT c_client::function_3ae52a(s_member_list *list, dword *count, s_user_id *
 			long user = list->body->user;
 			s_message *messages;
 			dword message_count = 0;
-			function_3a8ea5(user, &messages, &message_count);
+			messages_get_list(user, &messages, &message_count);
 			if (message_count > 0)
 			{
 				for (i = 0; i < n; i++)
@@ -487,9 +502,11 @@ HRESULT c_client::function_3ae52a(s_member_list *list, dword *count, s_user_id *
 	return result;
 }
 
-HRESULT c_client::function_3ae672(s_task *task)
+// Goes on with a request; at the end the result is the one in the answer.
+// @retail 0x3ae672
+HRESULT c_client::teams_request_step(s_task *task)
 {
-	HRESULT result = function_3c64e3(task);
+	HRESULT result = service_task_run(task);
 	if (result != 0 && SUCCEEDED(result))
 	{
 		result = task->reply->result;
@@ -499,55 +516,62 @@ HRESULT c_client::function_3ae672(s_task *task)
 	return result;
 }
 
-void c_client::function_3ae699(s_task *task)
+// Frees the message of a request.
+// @retail 0x3ae699
+void c_client::teams_request_free_body(s_task *task)
 {
 	if (task->body != 0)
 	{
-		function_3c20d2(task->body, 0x84);
+		memory_free(task->body, 0x84);
 		task->body = 0;
 	}
 }
 
-void c_client::function_3ae6bc(s_team_create *task)
+// Ends the creation of a team and frees it.
+// @retail 0x3ae6bc
+void c_client::teams_create_close(s_team_create *task)
 {
 	if (task->names != 0)
 	{
-		function_3b0670(task->names);
+		task_close(task->names);
 		task->names = 0;
 	}
 	if (task->task != 0)
 	{
-		function_3c65ae(task->task);
+		service_task_close(task->task);
 		task->task = 0;
 	}
-	function_3c20d2(task, 0x808d);
+	memory_free(task, 0x808d);
 }
 
-HRESULT c_client::function_3ae6fa(s_team_create *task)
+// Waits for the check of the four texts, then for the request that makes the team. A refused text gives the error for that
+// text.
+// @retail 0x3ae6fa
+HRESULT c_client::teams_create_step(s_team_create *task)
 {
 	HRESULT result = 0;
 	switch (task->state)
 	{
 	case 0:
-		result = function_3b065b(task->names);
+		result = task_continue(task->names);
 		if (FAILED(result) && result != 0x80157102)     // after this failure the team is made without the check
 			break;
 		if (result == 0)
 			break;
 		{
 			HRESULT results[4];
-			if (function_3a596e(task->names, 4, results) == 1)
+			if (text_check_get_results(task->names, 4, results) == 1)
 				for (dword i = 0; i < 4; i++)
 					if (FAILED(results[i]))
-						return data_465490[i];
+						return g_online_teams_text_errors[i];
 		}
-		function_3b0670(task->names);
+		task_close(task->names);
 		result = 0;
 		task->names = 0;
 		task->state = 1;
 		break;
 	case 1:
-		result = function_3b065b(task->task);
+		result = task_continue(task->task);
 		if (result != 0 && SUCCEEDED(result))
 		{
 			result = task->task->reply->result;
@@ -559,7 +583,9 @@ HRESULT c_client::function_3ae6fa(s_team_create *task)
 	return result;
 }
 
-HRESULT c_client::function_3ae79c(const char *, const s_team_properties *team)
+// Checks the lengths of the texts and the data of a new team.
+// @retail 0x3ae79c
+HRESULT c_client::teams_check_properties(const char *, const s_team_properties *team)
 {
 	HRESULT result = 0;
 	if (team == 0 || wcslen(team->name) + 1 > 0x10
@@ -571,7 +597,9 @@ HRESULT c_client::function_3ae79c(const char *, const s_team_properties *team)
 	return result;
 }
 
-HRESULT c_client::function_3ae821(const s_team_entry *entry, s_team *team)
+// Copies a team from the answer of the server into the form for the title.
+// @retail 0x3ae821
+HRESULT c_client::teams_unpack_team(const s_team_entry *entry, s_team *team)
 {
 	memset(team, 0, sizeof(*team));
 	team->id.id = entry->id;
@@ -591,7 +619,9 @@ HRESULT c_client::function_3ae821(const s_team_entry *entry, s_team *team)
 	return 0;
 }
 
-HRESULT c_client::function_3ae913(const s_member_entry *entry, s_team_member *member)
+// Copies a member from the answer of the server into the form for the title.
+// @retail 0x3ae913
+HRESULT c_client::teams_unpack_member(const s_member_entry *entry, s_team_member *member)
 {
 	memset(member, 0, sizeof(*member));
 	member->id.id = entry->id;
@@ -605,13 +635,18 @@ HRESULT c_client::function_3ae913(const s_member_entry *entry, s_team_member *me
 	return 0;
 }
 
-void c_client::function_3ae996(long user)
+// Marks what is known about the teams of a user as old.
+// @retail 0x3ae996
+void c_client::teams_forget_info(long user)
 {
 	if (states[user].info != 0)
 		states[user].info->valid = 0;
 }
 
-HRESULT c_client::function_3ae9ae(dword mask, byte *buffer, dword *size)
+// Packs the teams of the users in the mask for a request. If those of a user are not known, the result says so and the size is
+// an upper limit.
+// @retail 0x3ae9ae
+HRESULT c_client::teams_pack_info(dword mask, byte *buffer, dword *size)
 {
 	HRESULT result = 0;
 	byte *cursor = buffer;
@@ -636,7 +671,7 @@ HRESULT c_client::function_3ae9ae(dword mask, byte *buffer, dword *size)
 			s_team_info *info = states[i].info;
 			if (info == 0)
 			{
-				s_team_info *fresh = (s_team_info *)function_3c20a0(sizeof(s_team_info), 0x80a6);
+				s_team_info *fresh = (s_team_info *)memory_allocate_cleared(sizeof(s_team_info), 0x80a6);
 				if (fresh == 0)
 					return E_OUTOFMEMORY;
 				states[i].info = fresh;
@@ -677,27 +712,37 @@ HRESULT c_client::function_3ae9ae(dword mask, byte *buffer, dword *size)
 	return result;
 }
 
-void c_client::function_3aeb54(long user, s_message *message)
+// A recruiting message for a user has come: what is known about his teams is old.
+// @retail 0x3aeb54
+void c_client::teams_message_arrived(long user, s_message *message)
 {
 	if (message->type == MESSAGE_TEAM_RECRUIT)
-		function_3ae996(user);
+		teams_forget_info(user);
 }
 
-void c_client::function_3aeb6a(s_teams_task *task)
+// Ends the task that asks for the teams, and frees it.
+// @retail 0x3aeb6a
+void c_client::teams_ask_close(s_teams_task *task)
 {
 	if (task->request_open)
 	{
-		function_3c1f83(&task->request);
+		web_request_shut_down(&task->request);
 		memset(&task->request, 0, sizeof(task->request));
 		task->request_open = 0;
 	}
-	function_3c20d2(task, 0xa5);
+	memory_free(task, 0xa5);
 }
 
-HRESULT __stdcall function_3aeba5(s_team_list *list, dword *count, s_user_id *teams) { return data_48480c->function_3ae3c2(list, count, teams); }
-HRESULT __stdcall function_3aebb0(s_member_list *list, dword *count, s_user_id *members) { return data_48480c->function_3ae52a(list, count, members); }
+// Public entry: the teams that were listed.
+// @retail 0x3aeba5
+HRESULT __stdcall XOnlineTeamEnumerateGetResults(s_team_list *list, dword *count, s_user_id *teams) { return g_online_client->teams_get_list(list, count, teams); }
+// Public entry: the members that were listed.
+// @retail 0x3aebb0
+HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dword *count, s_user_id *members) { return g_online_client->teams_get_members(list, count, members); }
 
-HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_member_properties *properties, dword member_limit, void *event, s_team_create **out)
+// Starts to make a team: prepares the request and has the texts checked first.
+// @retail 0x3aebbb
+HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_member_properties *properties, dword member_limit, void *event, s_team_create **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -708,10 +753,10 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_member_p
 	dword name_size, description_size, motto_size, url_size;
 	byte *data;
 	const wchar *names[4];
-	HRESULT result = function_3a5e69("XOnlineTeamCreate", user);
+	HRESULT result = logon_check_user("XOnlineTeamCreate", user);
 	if (FAILED(result))
 		goto done;
-	its = &function_3a0f6c()[user];
+	its = &logon_get_users()[user];
 	if (its->no_teams)
 	{
 		result = ONLINE_TEAMS_FORBIDDEN;
@@ -722,34 +767,34 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_member_p
 		result = E_INVALIDARG;
 		goto done;
 	}
-	result = function_3ae79c("XOnlineTeamCreate", team);
+	result = teams_check_properties("XOnlineTeamCreate", team);
 	if (FAILED(result))
 		goto done;
 
-	create = (s_team_create *)function_3c20a0(sizeof(s_team_create), 0x808d);
+	create = (s_team_create *)memory_allocate_cleared(sizeof(s_team_create), 0x808d);
 	if (create == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3b064a(create);
-	create->run = &c_client::function_3ae6fa;
-	create->cleanup = &c_client::function_3ae6bc;
-	task = (s_create_task *)function_3c20a0(sizeof(s_create_task), 0x8086);
+	task_init(create);
+	create->run = &c_client::teams_create_step;
+	create->cleanup = &c_client::teams_create_close;
+	task = (s_create_task *)memory_allocate_cleared(sizeof(s_create_task), 0x8086);
 	if (task == 0)
 	{
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	function_3c661e(task, &data_56b1f0, event);
-	task->release = &c_client::function_3ae699;
+	service_task_init(task, &g_online_teams_service, event);
+	task->release = &c_client::teams_request_free_body;
 	task->tag = 0x8086;
 	name_size = wcslen(team->name) * 2 + 2;
 	description_size = wcslen(team->description) * 2 + 2;
 	motto_size = wcslen(team->motto) * 2 + 2;
 	url_size = wcslen(team->url) * 2 + 2;
 	task->body_size = 0x3c + (word)name_size + team->size + properties->length + (word)description_size + (word)motto_size + (word)url_size;
-	body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+	body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 	task->body = body;
 	if (body == 0)
 	{
@@ -766,7 +811,7 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_member_p
 	body->size = 0x1c;
 	body->id = its->id;
 	body->title_id = team_title.get(title_id);
-	function_3c64d5(task, function_3ae379(body->type));
+	service_task_set_method(task, online_teams_request_method(body->type));
 	data = body->data;
 	body->name_size = (word)name_size;
 	body->size += (word)name_size;
@@ -812,35 +857,37 @@ HRESULT c_client::function_3aebbb(long user, s_team_properties *team, s_member_p
 	names[1] = team->description;
 	names[2] = team->motto;
 	names[3] = team->url;
-	result = function_3a5b82(4, names, (word)XGetLanguage(), event, &create->names);
+	result = text_check_start(4, names, (word)XGetLanguage(), event, &create->names);
 	if (FAILED(result))
 		goto done;
-	function_3ae996(user);
+	teams_forget_info(user);
 	*out = create;
 done:
 	if (FAILED(result) && create != 0)
-		function_3ae6bc(create);
+		teams_create_close(create);
 	return result;
 }
 
-HRESULT c_client::function_3aefe2(long user, s_user_id team, void *event, s_task **out)
+// Starts to delete a team.
+// @retail 0x3aefe2
+HRESULT c_client::teams_delete_start(long user, s_user_id team, void *event, s_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	HRESULT result = function_3a5e69("XOnlineTeamDelete", user);
+	HRESULT result = logon_check_user("XOnlineTeamDelete", user);
 	if (SUCCEEDED(result))
 	{
-		s_user *users = function_3a0f6c();
+		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)function_3c20a0(sizeof(s_short_task), 0x8088);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), 0x8088);
 		if (task == 0)
 			goto no_memory;
-		function_3c661e(task, &data_56b1f0, event);
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3ae699;
+		service_task_init(task, &g_online_teams_service, event);
+		task->run = &c_client::teams_request_step;
+		task->release = &c_client::teams_request_free_body;
 		task->tag = 0x8088;
 		task->body_size = 0x34;
-		body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 		task->body = body;
 		if (body == 0)
 		{
@@ -859,36 +906,38 @@ no_memory:
 		body->id = users[user].id;
 		body->team = team.id;
 		body->title_id = team_title.get(title_id);
-		function_3c64d5(task, function_3ae379(body->type));
+		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = (s_team_reply *)task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
-		function_3ae996(user);
+		teams_forget_info(user);
 		*out = task;
 done:
 		if (FAILED(result) && task != 0)
-			function_3ae699(task);
+			teams_request_free_body(task);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3af139(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_task **out)
+// Starts to change the privileges and the data of a member.
+// @retail 0x3af139
+HRESULT c_client::teams_set_member_start(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event, s_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	HRESULT result = function_3a5e69("XOnlineTeamMemberSetProperties", user);
+	HRESULT result = logon_check_user("XOnlineTeamMemberSetProperties", user);
 	if (SUCCEEDED(result))
 	{
-		s_user *users = function_3a0f6c();
+		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)function_3c20a0(sizeof(s_short_task), 0x8089);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), 0x8089);
 		if (task == 0)
 			goto no_memory;
-		function_3c661e(task, &data_56b1f0, event);
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3ae699;
+		service_task_init(task, &g_online_teams_service, event);
+		task->run = &c_client::teams_request_step;
+		task->release = &c_client::teams_request_free_body;
 		task->tag = 0x8089;
 		task->body_size = properties->length + 0x42;
-		body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 		task->body = body;
 		if (body == 0)
 		{
@@ -909,7 +958,7 @@ no_memory:
 		body->member = member.id;
 		body->privileges = properties->privileges;
 		body->title_id = team_title.get(title_id);
-		function_3c64d5(task, function_3ae379(body->type));
+		service_task_set_method(task, online_teams_request_method(body->type));
 		if (properties->length > 0)
 		{
 			body->member_data_size = properties->length;
@@ -921,29 +970,31 @@ no_memory:
 		*out = task;
 done:
 		if (FAILED(result) && task != 0)
-			function_3ae699(task);
+			teams_request_free_body(task);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3af2d3(long user, s_user_id team, s_user_id member, void *event, s_task **out)
+// Starts to remove a member. If it is a user of this console, what is known about his teams is old.
+// @retail 0x3af2d3
+HRESULT c_client::teams_remove_member_start(long user, s_user_id team, s_user_id member, void *event, s_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	HRESULT result = function_3a5e69("XOnlineTeamMemberRemove", user);
+	HRESULT result = logon_check_user("XOnlineTeamMemberRemove", user);
 	if (SUCCEEDED(result))
 	{
-		s_user *its = function_3a0f6c();
+		s_user *its = logon_get_users();
 		s_team_body *body;
-		s_short_task *task = (s_short_task *)function_3c20a0(sizeof(s_short_task), 0x808a);
+		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), 0x808a);
 		if (task == 0)
 			goto no_memory;
-		function_3c661e(task, &data_56b1f0, event);
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3ae699;
+		service_task_init(task, &g_online_teams_service, event);
+		task->run = &c_client::teams_request_step;
+		task->release = &c_client::teams_request_free_body;
 		task->tag = 0x808a;
 		task->body_size = 0x3c;
-		body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 		task->body = body;
 		if (body == 0)
 		{
@@ -963,48 +1014,50 @@ no_memory:
 		body->team = team.id;
 		body->member = member.id;
 		body->title_id = team_title.get(title_id);
-		function_3c64d5(task, function_3ae379(body->type));
+		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = (s_team_reply *)task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
 		for (dword i = 0; i < 4; i++)
 		{
 			if (users[i].id == member.id && !((users[i].flags ^ member.flags) & 3))
 			{
-				function_3ae996(i);
+				teams_forget_info(i);
 				break;
 			}
 		}
 		*out = task;
 done:
 		if (FAILED(result) && task != 0)
-			function_3ae699(task);
+			teams_request_free_body(task);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3af467(long user, s_user_id owner, void *event, s_task **out)
+// Starts to list the teams of a user.
+// @retail 0x3af467
+HRESULT c_client::teams_list_start(long user, s_user_id owner, void *event, s_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	HRESULT result = function_3a5e69("XOnlineTeamEnumerateByUserXUID", user);
+	HRESULT result = logon_check_user("XOnlineTeamEnumerateByUserXUID", user);
 	if (SUCCEEDED(result))
 	{
-		s_user *users = function_3a0f6c();
+		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_team_list *task = (s_team_list *)function_3c20a0(sizeof(s_team_list), 0x808b);
+		s_team_list *task = (s_team_list *)memory_allocate_cleared(sizeof(s_team_list), 0x808b);
 		if (task == 0)
 			goto no_memory;
 		task->body_size = 0x38;
-		task->body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+		task->body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 		if (task->body == 0)
 		{
 no_memory:
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		function_3c661e(task, &data_56b1f0, event);
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3ae699;
+		service_task_init(task, &g_online_teams_service, event);
+		task->run = &c_client::teams_request_step;
+		task->release = &c_client::teams_request_free_body;
 		task->tag = 0x808b;
 		body = task->body;
 		if (function_3cfd65(body->online_id, 0) != 6)
@@ -1020,18 +1073,20 @@ no_memory:
 		body->field_2c = 1;
 		qword *its_owner = &body->owner;
 		*its_owner = owner.id;
-		function_3c64d5(task, function_3ae379(body->type));
+		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = &task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
 		*out = task;
 done:
 		if (FAILED(result) && task != 0)
-			function_3ae699(task);
+			teams_request_free_body(task);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3af5bc(s_team_list *list, s_user_id id, s_team *team)
+// One team of a list.
+// @retail 0x3af5bc
+HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *team)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -1044,7 +1099,7 @@ HRESULT c_client::function_3af5bc(s_team_list *list, s_user_id id, s_team *team)
 		{
 			if (list->index[i].id == id.id)
 			{
-				result = function_3ae821(list->index[i].entry, team);
+				result = teams_unpack_team(list->index[i].entry, team);
 				team->flags = list->index[i].flags;
 				break;
 			}
@@ -1053,24 +1108,26 @@ HRESULT c_client::function_3af5bc(s_team_list *list, s_user_id id, s_team *team)
 	return result;
 }
 
-HRESULT c_client::function_3af63f(long user, s_user_id team, dword flags, void *event, s_task **out)
+// Starts to list the members of a team.
+// @retail 0x3af63f
+HRESULT c_client::teams_list_members_start(long user, s_user_id team, dword flags, void *event, s_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
-	HRESULT result = function_3a5e69("XOnlineTeamMembersEnumerate", user);
+	HRESULT result = logon_check_user("XOnlineTeamMembersEnumerate", user);
 	if (SUCCEEDED(result))
 	{
-		s_user *users = function_3a0f6c();
+		s_user *users = logon_get_users();
 		s_team_body *body;
-		s_member_list *task = (s_member_list *)function_3c20a0(sizeof(s_member_list), 0x808c);
+		s_member_list *task = (s_member_list *)memory_allocate_cleared(sizeof(s_member_list), 0x808c);
 		if (task == 0)
 			goto no_memory;
-		function_3c661e(task, &data_56b1f0, event);
-		task->run = &c_client::function_3ae672;
-		task->release = &c_client::function_3ae699;
+		service_task_init(task, &g_online_teams_service, event);
+		task->run = &c_client::teams_request_step;
+		task->release = &c_client::teams_request_free_body;
 		task->tag = 0x808c;
 		task->body_size = 0x38;
-		body = (s_team_body *)function_3c20a0(task->body_size, 0x84);
+		body = (s_team_body *)memory_allocate_cleared(task->body_size, 0x84);
 		task->body = body;
 		if (body == 0)
 		{
@@ -1090,13 +1147,13 @@ no_memory:
 		body->id = users[user].id;
 		body->title_id = team_title.get(title_id);
 		body->field_34 = flags & 1;
-		function_3c64d5(task, function_3ae379(body->type));
+		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = (s_team_reply *)&task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
 		*out = task;
 done:
 		if (FAILED(result) && task != 0)
-			function_3ae699(task);
+			teams_request_free_body(task);
 	}
 	return result;
 }

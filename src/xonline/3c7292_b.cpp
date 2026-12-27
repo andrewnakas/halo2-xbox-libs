@@ -18,9 +18,11 @@ struct s_lookup_task
 };
 #pragma pack(pop)
 
-struct c_client { HRESULT function_3c850a(s_lookup_task *task, s_server *out); };
+struct c_client { HRESULT storage_lookup_get_result(s_lookup_task *task, s_server *out); };
 
-HRESULT c_client::function_3c850a(s_lookup_task *task, s_server *out)
+// The server that was found.
+// @retail 0x3c850a
+HRESULT c_client::storage_lookup_get_result(s_lookup_task *task, s_server *out)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;

@@ -66,20 +66,20 @@ struct s_file_list                // 0xa3c bytes
 
 struct c_client
 {
-	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
-	HRESULT function_3c9be7(s_file_list *list);
-	void function_3c9c81(void **file);
-	HRESULT function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
-	HRESULT function_3c9ea1(s_file_list *list);
+	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list);
+	HRESULT cabinet_files_end(s_file_list *list);
+	void file_close(void **file);
+	HRESULT cabinet_files_next(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length);
+	HRESULT cabinet_files_check(s_file_list *list);
 
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3c2195(s_transfer *transfer, long read);
-	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT function_3c224d(s_transfer *transfer, dword *size, byte **data);
-	HRESULT function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
-	HRESULT function_3c9760(s_hash *hash, byte *data, dword size);
-	HRESULT function_3c97bf(s_hash *hash);
-	HRESULT function_3c981a(const s_hash *hash, dword *left);
+	HRESULT task_continue(void *task);
+	HRESULT file_transfer_start(s_transfer *transfer, long read);
+	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
+	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
+	HRESULT content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
+	HRESULT content_hash_add(s_hash *hash, byte *data, dword size);
+	HRESULT content_hash_check(s_hash *hash);
+	HRESULT content_hash_get_rest(const s_hash *hash, dword *left);
 };
 
 #define E_INVALID_DATA 0x8007000d
@@ -96,7 +96,9 @@ struct c_client
 
 void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
 
-HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list)
+// Prepares to read the list of files. The caller may give a larger buffer.
+// @retail 0x3c9b5b
+HRESULT c_client::cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, byte *buffer, dword buffer_size, const s_digest *digest, void *event, s_file_list *list)
 {
 	list->file = file;
 	list->offset.value = offset;
@@ -117,10 +119,12 @@ HRESULT c_client::function_3c9b5b(void *file, dword offset, word count, dword fl
 		list->buffer = list->own_buffer;
 		list->buffer_size = sizeof(list->own_buffer);
 	}
-	return function_3c96ab(key, key_size, size, (flags >> 2) & 1 /* LIST_PLAIN */, digest, &list->hash);
+	return content_hash_start(key, key_size, size, (flags >> 2) & 1 /* LIST_PLAIN */, digest, &list->hash);
 }
 
-HRESULT c_client::function_3c9be7(s_file_list *list)
+// When all entries are read: checks the hash of the list. For a plain one the space behind it counts as zeros.
+// @retail 0x3c9be7
+HRESULT c_client::cabinet_files_end(s_file_list *list)
 {
 	if (list->index < list->count)
 		return E_MORE_DATA;
@@ -137,10 +141,12 @@ HRESULT c_client::function_3c9be7(s_file_list *list)
 		}
 		list->hash.done = list->hash.size;
 	}
-	return function_3c97bf(&list->hash);
+	return content_hash_check(&list->hash);
 }
 
-void c_client::function_3c9c81(void **file)
+// Closes a file if it is open.
+// @retail 0x3c9c81
+void c_client::file_close(void **file)
 {
 	if (*file != (void *)-1 && *file != 0)
 	{
@@ -149,7 +155,9 @@ void c_client::function_3c9c81(void **file)
 	}
 }
 
-HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length)
+// The next entry with its name. If the next block has to be read first the result says so.
+// @retail 0x3c9c9e
+HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_file **entry, const char **name, dword *name_length)
 {
 	HRESULT result;
 	if (list->index >= list->count)
@@ -159,13 +167,13 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 		dword size;
 		byte *data = 0;
 		s_transfer *transfer = &list->transfer;
-		result = function_3b065b(transfer);
+		result = task_continue(transfer);
 		if (result == 0)
 			return ERROR_IO_PENDING;
 		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
-		result = function_3c224d(transfer, &size, &data);
+		result = file_transfer_get_result(transfer, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
@@ -177,12 +185,12 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 			list->flags &= ~LIST_FIRST_BLOCK;
 		}
 		dword left;
-		result = function_3c981a(&list->hash, &left);
+		result = content_hash_get_rest(&list->hash, &left);
 		if (FAILED(result))
 			return result;
 		if (size > left)
 			size = left;
-		result = function_3c9760(&list->hash, list->buffer + list->end, size);
+		result = content_hash_add(&list->hash, list->buffer + list->end, size);
 		if (FAILED(result))
 			return result;
 		list->end += (word)size;
@@ -230,28 +238,30 @@ HRESULT c_client::function_3c9c9e(s_file_list *list, dword *index, s_cabinet_fil
 		list->offset.low = first;
 		kept = 0;
 	}
-	function_3c21f5(list->file, list->buffer + kept, wanted, list->offset, list->event, &list->transfer);
-	result = function_3c2195(&list->transfer, 1);
+	file_transfer_init(list->file, list->buffer + kept, wanted, list->offset, list->event, &list->transfer);
+	result = file_transfer_start(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
 	list->flags |= LIST_READING;
 	return ERROR_IO_PENDING;
 }
 
-HRESULT c_client::function_3c9ea1(s_file_list *list)
+// Reads the whole list only to check its hash.
+// @retail 0x3c9ea1
+HRESULT c_client::cabinet_files_check(s_file_list *list)
 {
 	HRESULT result;
 	if (list->flags & LIST_READING)
 	{
 		dword size, left;
 		byte *data = 0;
-		result = function_3b065b(&list->transfer);
+		result = task_continue(&list->transfer);
 		if (result == 0)
 			return ERROR_IO_PENDING;
 		list->flags &= ~LIST_READING;
 		if (FAILED(result))
 			return result;
-		result = function_3c224d(&list->transfer, &size, &data);
+		result = file_transfer_get_result(&list->transfer, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (size == 0)
@@ -262,18 +272,18 @@ HRESULT c_client::function_3c9ea1(s_file_list *list)
 			size -= list->end;
 			list->flags &= ~LIST_FIRST_BLOCK;
 		}
-		result = function_3c981a(&list->hash, &left);
+		result = content_hash_get_rest(&list->hash, &left);
 		if (FAILED(result))
 			return result;
 		if (size > left)
 			size = left;
-		result = function_3c9760(&list->hash, list->buffer + list->end, size);
+		result = content_hash_add(&list->hash, list->buffer + list->end, size);
 		if (FAILED(result))
 			return result;
 		list->end += (word)size;
 		left -= size;
 		if (left == 0)
-			return function_3c97bf(&list->hash);
+			return content_hash_check(&list->hash);
 	}
 	list->start = 0;
 	list->end = 0;
@@ -284,8 +294,8 @@ HRESULT c_client::function_3c9ea1(s_file_list *list)
 		list->end = list->start;
 		list->offset.low = first;
 	}
-	function_3c21f5(list->file, list->buffer, list->buffer_size & ~SECTOR_MASK, list->offset, list->event, &list->transfer);
-	result = function_3c2195(&list->transfer, 1);
+	file_transfer_init(list->file, list->buffer, list->buffer_size & ~SECTOR_MASK, list->offset, list->event, &list->transfer);
+	result = file_transfer_start(&list->transfer, 1);
 	if (FAILED(result))
 		return result;
 	list->flags |= LIST_READING;

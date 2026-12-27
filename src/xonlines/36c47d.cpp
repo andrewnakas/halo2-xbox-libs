@@ -103,40 +103,40 @@ struct s_row { dword size, offset; };
 
 extern "C"
 {
-	void __stdcall XcspCleanTable(s_table *table, int (__stdcall *clean)(void *));
-	int __stdcall XcspCleanFile(void *file);
-	int __stdcall XcspCleanSignature(void *signature);
-	void __stdcall XcspFreeEverything();
-	int __stdcall XcspGrowTable(s_table *table, dword count);
-	s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size);
-	void __stdcall XcspDeleteSignature(s_signature *signature);
-	int __cdecl XcspCompareFiles(const void *, const void *);
-	s_file *__stdcall XcspLookupFile(const char *name, dword size);
-	int __stdcall XcspFixSignatureIndices();
-	byte *__stdcall XcspFillFileTableEntry(dword index, dword offset, s_tree_entry *entry);
-	word __stdcall XcspBuildFileTree(byte *tree, dword first, dword end);
-	void __stdcall XcspComputeSectionDigest(s_section *section, const void *data);
-	int __stdcall XcspWriteFileSection(s_section *section, const void *data);
+	void __stdcall signature_file_clean_table(s_table *table, int (__stdcall *clean)(void *));
+	int __stdcall signature_file_clean_file(void *file);
+	int __stdcall signature_file_clean_signature(void *signature);
+	void __stdcall signature_file_reset();
+	int __stdcall signature_file_grow_table(s_table *table, dword count);
+	s_signature *__stdcall signature_file_add_signature(long index, dword flags, dword size);
+	void __stdcall signature_file_remove_signature(s_signature *signature);
+	int __cdecl signature_file_compare_files(const void *, const void *);
+	s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size);
+	int __stdcall signature_file_give_numbers();
+	byte *__stdcall signature_file_write_entry(dword index, dword offset, s_tree_entry *entry);
+	word __stdcall signature_file_link_tree(byte *tree, dword first, dword end);
+	void __stdcall signature_file_hash_section(s_section *section, const void *data);
+	int __stdcall signature_file_write_section(s_section *section, const void *data);
 }
 
 void __stdcall function_2d6f84(void *context, void *digest);                       // XcSHAFinal
 void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
 void __stdcall function_2d6f90(void *context);                                     // XcSHAInit
 
-extern const byte data_43b900[];           // letters folded to upper case
+extern const byte g_signature_file_upper_case[];           // letters folded to upper case
 extern void *data_48481c;                  // the network stack
-extern dword data_466d50;                  // the lowest number with a hash made here
-extern void *data_466d54;                  // the file
-extern dword data_4848c0;                  // the next number for the others
-extern s_file_head data_563580;
-extern s_table data_563610;                // files
-extern s_table data_563620;                // signatures without a number
-extern s_head_signature data_563640;
+extern dword g_signature_file_first_hash;                  // the lowest number with a hash made here
+extern void *g_signature_file_handle;                  // the file
+extern dword g_signature_file_next_number;                  // the next number for the others
+extern s_file_head g_signature_file_head;
+extern s_table g_signature_file_files;                // files
+extern s_table g_signature_file_unnumbered;                // signatures without a number
+extern s_head_signature g_signature_file_head_signature;
 extern dword data_5636b0;
-extern char data_5636c0[0x104];            // the folder of the files
+extern char g_signature_file_folder[0x104];            // the folder of the files
 extern dword data_5637c4;
-extern dword data_5637c8;                  // signatures given by the caller
-extern s_table data_5637d0;                // signatures by number
+extern dword g_signature_file_given_count;                  // signatures given by the caller
+extern s_table g_signature_file_signatures;                // signatures by number
 
 #define SIGNATURE_OF_PART 1              // of a part of a file; else the caller only gives a number and the signature
 #define SIGNATURE_MADE_HERE 2            // the SHA-1 of the part
@@ -157,6 +157,8 @@ extern s_table data_5637d0;                // signatures by number
 struct s_processor { byte unknown_00[0x24c]; dword in_dpc; };
 __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
 
+// State of the network cable: speed and duplex, 0 without a link. Starts the hardware if the network is not started yet.
+// @retail 0x36c47d
 extern "C" dword __stdcall XNetGetEthernetLinkStatus()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
@@ -167,7 +169,9 @@ extern "C" dword __stdcall XNetGetEthernetLinkStatus()
 	return state & XNET_ETHERNET_LINK_ACTIVE ? state : 0;
 }
 
-void __stdcall XcspCleanTable(s_table *table, int (__stdcall *clean)(void *))
+// Empties a table. A function may say for each entry whether its memory is freed.
+// @retail 0x36c4c5
+void __stdcall signature_file_clean_table(s_table *table, int (__stdcall *clean)(void *))
 {
 	for (dword i = 0; i < table->count; i++)
 	{
@@ -181,41 +185,49 @@ void __stdcall XcspCleanTable(s_table *table, int (__stdcall *clean)(void *))
 	table->count = 0;
 }
 
-int __stdcall XcspCleanFile(void *item)
+// Frees the parts of a file, for signature_file_clean_table.
+// @retail 0x36c50a
+int __stdcall signature_file_clean_file(void *item)
 {
 	s_file *file = (s_file *)item;
-	XcspCleanTable(&file->parts, 0);
+	signature_file_clean_table(&file->parts, 0);
 	LocalFree(file->parts.entries);
 	return 1;
 }
 
-int __stdcall XcspCleanSignature(void *item)
+// One table less has the signature; true if it was the last one.
+// @retail 0x36c528
+int __stdcall signature_file_clean_signature(void *item)
 {
 	return --((s_signature *)item)->references == 0;
 }
 
-void __stdcall XcspFreeEverything()
+// Gives up everything. A signature file that is still open is emptied and closed.
+// @retail 0x36c538
+void __stdcall signature_file_reset()
 {
-	if (data_466d54 != NO_FILE)
+	if (g_signature_file_handle != NO_FILE)
 	{
-		SetFilePointer(data_466d54, 0, 0, 0);
-		SetEndOfFile(data_466d54);
-		CloseHandle(data_466d54);
-		data_466d54 = NO_FILE;
+		SetFilePointer(g_signature_file_handle, 0, 0, 0);
+		SetEndOfFile(g_signature_file_handle);
+		CloseHandle(g_signature_file_handle);
+		g_signature_file_handle = NO_FILE;
 	}
-	XcspCleanTable(&data_563610, XcspCleanFile);
-	XcspCleanTable(&data_5637d0, XcspCleanSignature);
-	XcspCleanTable(&data_563620, XcspCleanSignature);
-	data_466d50 = NO_INDEX;
-	data_4848c0 = 0;
-	data_5637c8 = 0;
+	signature_file_clean_table(&g_signature_file_files, signature_file_clean_file);
+	signature_file_clean_table(&g_signature_file_signatures, signature_file_clean_signature);
+	signature_file_clean_table(&g_signature_file_unnumbered, signature_file_clean_signature);
+	g_signature_file_first_hash = NO_INDEX;
+	g_signature_file_next_number = 0;
+	g_signature_file_given_count = 0;
 	data_5637c4 = 0;
-	memset(&data_563580, 0, sizeof(data_563580));
-	memset(&data_563640, 0, sizeof(data_563640));
+	memset(&g_signature_file_head, 0, sizeof(g_signature_file_head));
+	memset(&g_signature_file_head_signature, 0, sizeof(g_signature_file_head_signature));
 	data_5636b0 = 0;
 }
 
-int __stdcall XcspGrowTable(s_table *table, dword count)
+// Sets the length of a table and makes it larger if needed, in steps of 32.
+// @retail 0x36c5d0
+int __stdcall signature_file_grow_table(s_table *table, dword count)
 {
 	dword capacity = table->capacity;
 	if (count > capacity)
@@ -240,16 +252,19 @@ int __stdcall XcspGrowTable(s_table *table, dword count)
 	return 1;
 }
 
-s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size)
+// Makes a signature with a number from the caller, or without one yet. The caller's signatures have the low numbers, hashes made here
+// the high ones.
+// @retail 0x36c651
+s_signature *__stdcall signature_file_add_signature(long index, dword flags, dword size)
 {
 	s_table *table;
 	dword place;
 	if (index == -1)
 	{
-		table = &data_563620;
-		place = data_563620.count;
+		table = &g_signature_file_unnumbered;
+		place = g_signature_file_unnumbered.count;
 		index = -1 - place;
-		if (!(flags & SIGNATURE_MADE_HERE) && data_5637c8 >= data_466d50)
+		if (!(flags & SIGNATURE_MADE_HERE) && g_signature_file_given_count >= g_signature_file_first_hash)
 		{
 			SetLastError(ERROR_OTHER);
 			return 0;
@@ -257,27 +272,27 @@ s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size
 	}
 	else
 	{
-		table = &data_5637d0;     // retail gives `place` no value here
+		table = &g_signature_file_signatures;     // retail gives `place` no value here
 		if (flags & SIGNATURE_MADE_HERE)
 		{
-			if ((dword)index < data_4848c0)
+			if ((dword)index < g_signature_file_next_number)
 			{
 				SetLastError(ERROR_OTHER);
 				return 0;
 			}
-			data_466d50 = index;
+			g_signature_file_first_hash = index;
 		}
 		else
 		{
-			if ((dword)index >= data_466d50)
+			if ((dword)index >= g_signature_file_first_hash)
 			{
 				SetLastError(ERROR_OTHER);
 				return 0;
 			}
-			data_4848c0 = index + 1;
+			g_signature_file_next_number = index + 1;
 		}
 	}
-	if (!XcspGrowTable(table, place + 1))
+	if (!signature_file_grow_table(table, place + 1))
 		return 0;
 	s_signature **entry = (s_signature **)&table->entries[place];
 	if (*entry != 0)
@@ -294,29 +309,31 @@ s_signature *__stdcall XcspAllocateSignature(long index, dword flags, dword size
 	(*entry)->flags = flags;
 	if (!(flags & SIGNATURE_MADE_HERE))
 	{
-		data_5637c8++;
-		if (data_5637c8 > data_4848c0)
-			data_4848c0 = data_5637c8;
+		g_signature_file_given_count++;
+		if (g_signature_file_given_count > g_signature_file_next_number)
+			g_signature_file_next_number = g_signature_file_given_count;
 	}
 	return *entry;
 }
 
-void __stdcall XcspDeleteSignature(s_signature *signature)
+// Takes a signature out again.
+// @retail 0x36c733
+void __stdcall signature_file_remove_signature(s_signature *signature)
 {
 	s_table *table;
 	dword place;
 	if (signature->index < 0)
 	{
 		place = -1 - signature->index;
-		table = &data_563620;
+		table = &g_signature_file_unnumbered;
 	}
 	else
 	{
 		place = signature->index;
-		table = &data_5637d0;
+		table = &g_signature_file_signatures;
 	}
 	if (!(signature->flags & SIGNATURE_MADE_HERE))
-		data_5637c8--;
+		g_signature_file_given_count--;
 	LocalFree(table->entries[place]);
 	table->entries[place] = 0;
 	while (place > 0 && table->entries[place] == 0)
@@ -324,15 +341,17 @@ void __stdcall XcspDeleteSignature(s_signature *signature)
 	table->count = place + 1;
 }
 
-int __cdecl XcspCompareFiles(const void *a, const void *b)
+// Order of the files by name, upper and lower case the same; the root is the middle one.
+// @retail 0x36c793
+int __cdecl signature_file_compare_files(const void *a, const void *b)
 {
 	const s_file *left = *(const s_file *const *)a;
 	const s_file *right = *(const s_file *const *)b;
 	dword length = left->name_length < right->name_length ? right->name_length : left->name_length;
 	for (dword i = 0; i < length; i++)
 	{
-		byte left_letter = data_43b900[left->name[i]];
-		byte right_letter = data_43b900[right->name[i]];
+		byte left_letter = g_signature_file_upper_case[left->name[i]];
+		byte right_letter = g_signature_file_upper_case[right->name[i]];
 		if (left_letter != right_letter)
 			return left_letter - right_letter;
 	}
@@ -347,33 +366,37 @@ __forceinline void set_name(s_file *file, const char *name, const dword &length)
 	memcpy((char *)file->name, name, length);
 }
 
-s_file *__stdcall XcspLookupFile(const char *name, dword size)
+// The file with this name; makes it if there is none.
+// @retail 0x36c7f3
+s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size)
 {
 	s_file wanted;
 	s_file *key = &wanted;
 	wanted.name = name;
 	key->name_length = strlen(name);
 	dword i;
-	for (i = 0; i < data_563610.count; i++)
+	for (i = 0; i < g_signature_file_files.count; i++)
 	{
-		s_file *file = (s_file *)data_563610.entries[i];
-		if (XcspCompareFiles(&file, &key) == 0)
+		s_file *file = (s_file *)g_signature_file_files.entries[i];
+		if (signature_file_compare_files(&file, &key) == 0)
 			return file;
 	}
-	if (!XcspGrowTable(&data_563610, i + 1))
+	if (!signature_file_grow_table(&g_signature_file_files, i + 1))
 		return 0;
 	s_file *file = (s_file *)LocalAlloc(MEMORY_ZEROED, wanted.name_length + sizeof(s_file));
 	if (file == 0)
 	{
-		data_563610.count--;
+		g_signature_file_files.count--;
 		return 0;
 	}
-	data_563610.entries[i] = file;
+	g_signature_file_files.entries[i] = file;
 	set_name(file, name, wanted.name_length);
 	file->size = size;
 	return file;
 }
 
+// Adds a signature, or a part of a file whose hash is made here from the file or from memory.
+// @retail 0x36c8af
 extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, const void *hash, dword hash_size, const char *name, dword offset, dword size, const byte *data, dword data_size)
 {
 	void *handle = NO_FILE;
@@ -390,7 +413,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 	}
 	if (flags & SIGNATURE_MADE_HERE)
 		hash_size = HASH_SIZE;
-	s_signature *signature = XcspAllocateSignature(index, flags, hash_size);
+	s_signature *signature = signature_file_add_signature(index, flags, hash_size);
 	if (signature == 0)
 		return 0;
 	s_file *file;
@@ -399,7 +422,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 		if (data == 0)
 		{
 			char path[0x104];
-			sprintf(path, "%s\\%s", data_5636c0, name);
+			sprintf(path, "%s\\%s", g_signature_file_folder, name);
 			handle = CreateFileA(path, GENERIC_READ, SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 			if (handle == NO_FILE)
 				goto no_file;
@@ -407,7 +430,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 			if (data_size == 0xffffffff)
 				goto failed;
 		}
-		file = XcspLookupFile(name, data_size);
+		file = signature_file_find_or_add_file(name, data_size);
 		if (file == 0)
 			goto failed;
 		if (size == 0)
@@ -421,7 +444,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 		part->size = size;
 		part->index = signature->index;
 		dword count = file->parts.count;
-		if (!XcspGrowTable(&file->parts, count + 1))
+		if (!signature_file_grow_table(&file->parts, count + 1))
 			goto failed;
 		file->parts.entries[count] = part;
 		part = 0;
@@ -462,67 +485,75 @@ failed:
 	if (added)
 		file->parts.count--;
 no_file:
-	XcspDeleteSignature(signature);
+	signature_file_remove_signature(signature);
 	return 0;
 }
 
+// Begins a signature file. The folder must not be empty text; it is not kept.
+// @retail 0x36cb17
 extern "C" int __stdcall XcsCreateSignatureFile(const char *path, const char *folder)
 {
-	XcspFreeEverything();
+	signature_file_reset();
 	dword length = strlen(folder);
 	if (length == 0)
 		return 0;
-	data_466d54 = CreateFileA(path, GENERIC_READ_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
-	return data_466d54 != NO_FILE;
+	g_signature_file_handle = CreateFileA(path, GENERIC_READ_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+	return g_signature_file_handle != NO_FILE;
 }
 
+// Sets the numbers, the flags and the block of information in the head.
+// @retail 0x36cb61
 extern "C" int __stdcall XcsSetSignatureFileInformationEx(dword title_id, dword second, dword third, dword fourth, dword flags, const void *information, dword size)
 {
-	data_563580.information[0] = title_id;
-	data_563580.information[1] = second;
-	data_563580.information[2] = third;
-	data_563580.information[3] = fourth;
-	data_563580.flags = flags;
-	data_563580.sections[0].size = size;
+	g_signature_file_head.information[0] = title_id;
+	g_signature_file_head.information[1] = second;
+	g_signature_file_head.information[2] = third;
+	g_signature_file_head.information[3] = fourth;
+	g_signature_file_head.flags = flags;
+	g_signature_file_head.sections[0].size = size;
 	void *copy = LocalAlloc(0, size);
-	data_563580.sections[0].offset = (dword)copy;
+	g_signature_file_head.sections[0].offset = (dword)copy;
 	if (copy == 0)
 		return 0;
 	memcpy(copy, information, size);
 	return 1;
 }
 
-int __stdcall XcspFixSignatureIndices()
+// Gives the signatures without a number the free ones.
+// @retail 0x36cbc6
+int __stdcall signature_file_give_numbers()
 {
 	dword low = 0;
-	dword high = data_4848c0;
-	for (dword i = 0; i < data_563620.count; i++)
+	dword high = g_signature_file_next_number;
+	for (dword i = 0; i < g_signature_file_unnumbered.count; i++)
 	{
-		s_signature *signature = (s_signature *)data_563620.entries[i];
+		s_signature *signature = (s_signature *)g_signature_file_unnumbered.entries[i];
 		if (signature != 0 && signature->references <= 1)
 		{
 			dword *place = signature->flags & SIGNATURE_MADE_HERE ? &high : &low;
-			while (*place < data_5637d0.count && data_5637d0.entries[*place] != 0)
+			while (*place < g_signature_file_signatures.count && g_signature_file_signatures.entries[*place] != 0)
 				(*place)++;
 			if (high < low)
 				return 0;
 			dword index = *place;
-			if (!XcspGrowTable(&data_5637d0, index + 1))
+			if (!signature_file_grow_table(&g_signature_file_signatures, index + 1))
 				return 0;
 			signature->index = index;
-			data_5637d0.entries[index] = signature;
+			g_signature_file_signatures.entries[index] = signature;
 			signature->references++;
-			if (high < data_466d50)
-				data_466d50 = high;
+			if (high < g_signature_file_first_hash)
+				g_signature_file_first_hash = high;
 			*place = index + 1;
 		}
 	}
 	return 1;
 }
 
-byte *__stdcall XcspFillFileTableEntry(dword index, dword offset, s_tree_entry *entry)
+// Writes a file into the tree: size, parts, numbers of their signatures, name. Returns the place behind it.
+// @retail 0x36cc88
+byte *__stdcall signature_file_write_entry(dword index, dword offset, s_tree_entry *entry)
 {
-	s_file *file = (s_file *)data_563610.entries[index];
+	s_file *file = (s_file *)g_signature_file_files.entries[index];
 	file->offset = offset;
 	entry->size = file->size;
 	entry->part_count = (word)file->parts.count;
@@ -532,7 +563,7 @@ byte *__stdcall XcspFillFileTableEntry(dword index, dword offset, s_tree_entry *
 	{
 		s_part *part = (s_part *)file->parts.entries[i];
 		if (part->index < 0)
-			part->index = ((s_signature *)data_563620.entries[-1 - part->index])->index;
+			part->index = ((s_signature *)g_signature_file_unnumbered.entries[-1 - part->index])->index;
 		entry->parts[i].offset = part->offset;
 		entry->parts[i].size = part->size;
 		((word *)&entry->parts[entry->part_count])[i] = (word)part->index;
@@ -540,19 +571,22 @@ byte *__stdcall XcspFillFileTableEntry(dword index, dword offset, s_tree_entry *
 	return (byte *)entry + file->entry_size;
 }
 
-word __stdcall XcspBuildFileTree(byte *tree, dword first, dword end)
+// Links the sorted files from one number to another as a tree. Returns the offset of its root, 0 if there are none.
+// @retail 0x36cd3c
+word __stdcall signature_file_link_tree(byte *tree, dword first, dword end)
 {
 	if (first >= end)
 		return 0;
 	dword middle = (first + end) >> 1;
-	s_file *file = (s_file *)data_563610.entries[middle];
+	s_file *file = (s_file *)g_signature_file_files.entries[middle];
 	s_tree_entry *entry = (s_tree_entry *)(file->offset + tree);
-	entry->left = XcspBuildFileTree(tree, first, middle);
-	entry->right = XcspBuildFileTree(tree, middle + 1, end);
+	entry->left = signature_file_link_tree(tree, first, middle);
+	entry->right = signature_file_link_tree(tree, middle + 1, end);
 	return (word)file->offset;
 }
 
-void __stdcall XcspComputeSectionDigest(s_section *section, const void *data)
+// @retail 0x36cd8e
+void __stdcall signature_file_hash_section(s_section *section, const void *data)
 {
 	byte context[0x74];
 	function_2d6f90(context);
@@ -560,76 +594,80 @@ void __stdcall XcspComputeSectionDigest(s_section *section, const void *data)
 	function_2d6f84(context, section->hash);
 }
 
-int __stdcall XcspWriteFileSection(s_section *section, const void *data)
+// Writes a section, or without one the head and, if asked, its signature.
+// @retail 0x36cdc2
+int __stdcall signature_file_write_section(s_section *section, const void *data)
 {
 	s_section head;
 	dword written;
 	dword with_signature = 0;
 	if (section == 0)
 	{
-		with_signature = data_563580.flags >> 31;
+		with_signature = g_signature_file_head.flags >> 31;
 		section = &head;
-		head.size = data_563580.size;
+		head.size = g_signature_file_head.size;
 		head.offset = 0;
-		data = &data_563580;
+		data = &g_signature_file_head;
 		if (with_signature)
 		{
-			data_563580.sections[2].offset = data_563580.size;
-			data_563580.sections[2].size = sizeof(s_head_signature);
-			memset(data_563580.sections[2].hash, 0, sizeof(data_563580.sections[2].hash));
-			data_563580.sections[0].offset += sizeof(s_head_signature);
-			data_563580.sections[1].offset += sizeof(s_head_signature);
+			g_signature_file_head.sections[2].offset = g_signature_file_head.size;
+			g_signature_file_head.sections[2].size = sizeof(s_head_signature);
+			memset(g_signature_file_head.sections[2].hash, 0, sizeof(g_signature_file_head.sections[2].hash));
+			g_signature_file_head.sections[0].offset += sizeof(s_head_signature);
+			g_signature_file_head.sections[1].offset += sizeof(s_head_signature);
 		}
 		else
-			memset(&data_563580.sections[2], 0, sizeof(s_head_signature));
+			memset(&g_signature_file_head.sections[2], 0, sizeof(s_head_signature));
 	}
-	if (SetFilePointer(data_466d54, section->offset, 0, 0) != 0xffffffff
-		&& WriteFile(data_466d54, data, section->size, &written, 0)
+	if (SetFilePointer(g_signature_file_handle, section->offset, 0, 0) != 0xffffffff
+		&& WriteFile(g_signature_file_handle, data, section->size, &written, 0)
 		&& written == section->size)
 	{
 		int result = 1;
 		if (with_signature)
 		{
-			data_563640.size = sizeof(s_head_signature);
-			data_563640.version = 1;
-			data_563640.unknown_8 = 0;
-			data_563640.unknown_4 = 0;
+			g_signature_file_head_signature.size = sizeof(s_head_signature);
+			g_signature_file_head_signature.version = 1;
+			g_signature_file_head_signature.unknown_8 = 0;
+			g_signature_file_head_signature.unknown_4 = 0;
 			void *signature = XCalculateSignatureBegin(SIGN_WITH_LOGON_KEY);
 			if (signature == (void *)-1)
 				return 0;
-			XCalculateSignatureUpdate(signature, data_563580.information, data_563580.size - 0x24);
-			XCalculateSignatureUpdate(signature, &data_563640, 0xc);
-			XCalculateSignatureEnd(signature, data_563640.signature);
-			result = WriteFile(data_466d54, &data_563640, sizeof(data_563640), &written, 0) && written == sizeof(data_563640);
+			XCalculateSignatureUpdate(signature, g_signature_file_head.information, g_signature_file_head.size - 0x24);
+			XCalculateSignatureUpdate(signature, &g_signature_file_head_signature, 0xc);
+			XCalculateSignatureEnd(signature, g_signature_file_head_signature.signature);
+			result = WriteFile(g_signature_file_handle, &g_signature_file_head_signature, sizeof(g_signature_file_head_signature), &written, 0) && written == sizeof(g_signature_file_head_signature);
 		}
 		return result;
 	}
 	return 0;
 }
 
+// Gives out the numbers, puts signatures and files together, writes the file and gives up everything.
+// @retail 0x36cef2
 extern "C" int __stdcall XcsWriteSignatureFile()
 {
-	if (!XcspFixSignatureIndices())
+	if (!signature_file_give_numbers())
 		return 0;
 	dword i;
-	dword start = (data_5637d0.count - data_466d50) * HASH_SIZE + 0xc;
-	for (i = 0; i < data_466d50; i++)
+	dword start = (g_signature_file_signatures.count - g_signature_file_first_hash) * HASH_SIZE + 0xc;
+	for (i = 0; i < g_signature_file_first_hash; i++)
 	{
-		s_signature *signature = (s_signature *)data_5637d0.entries[i];
+		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
 		start += sizeof(s_row);
 		if (signature != 0)
 			start += signature->size;
 	}
 	start = (start + 3) & ~3;
 	dword total = 0;
-	for (i = 0; i < data_563610.count; i++)
+	for (i = 0; i < g_signature_file_files.count; i++)
 	{
 		if ((word)total != total)
 		{
 			SetLastError(ERROR_OTHER);
 			return 0;
 		}
-		s_file *file = (s_file *)data_563610.entries[i];
+		s_file *file = (s_file *)g_signature_file_files.entries[i];
 		file->entry_size = (file->name_length + file->parts.count * 10 + 0xf) & ~3;
 		total += file->entry_size;
 	}
@@ -637,24 +675,24 @@ extern "C" int __stdcall XcsWriteSignatureFile()
 	s_body *body = (s_body *)LocalAlloc(MEMORY_ZEROED, total);
 	if (body == 0)
 		return 0;
-	body->row_count = data_466d50;
-	body->plain_count = data_5637d0.count - data_466d50;
+	body->row_count = g_signature_file_first_hash;
+	body->plain_count = g_signature_file_signatures.count - g_signature_file_first_hash;
 	body->tree = start;
 	byte *to = body->data;
-	for (i = data_466d50; i < data_5637d0.count; i++)
+	for (i = g_signature_file_first_hash; i < g_signature_file_signatures.count; i++)
 	{
-		s_signature *signature = (s_signature *)data_5637d0.entries[i];
+		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
 		if (signature != 0)
 		{
 			memcpy(to, signature->hash, signature->size);
 			to += HASH_SIZE;
 		}
 	}
-	dword offset = data_466d50 * sizeof(s_row);
+	dword offset = g_signature_file_first_hash * sizeof(s_row);
 	byte *rows = body->data + body->plain_count * HASH_SIZE;
-	for (i = 0; i < data_466d50; i++)
+	for (i = 0; i < g_signature_file_first_hash; i++)
 	{
-		s_signature *signature = (s_signature *)data_5637d0.entries[i];
+		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
 		if (signature != 0)
 		{
 			((s_row *)(body->data + body->plain_count * HASH_SIZE))[i].size = signature->size;
@@ -663,37 +701,37 @@ extern "C" int __stdcall XcsWriteSignatureFile()
 			offset += signature->size;
 		}
 	}
-	qsort(data_563610.entries, data_563610.count, sizeof(void *), XcspCompareFiles);
-	dword middle = data_563610.count >> 1;
+	qsort(g_signature_file_files.entries, g_signature_file_files.count, sizeof(void *), signature_file_compare_files);
+	dword middle = g_signature_file_files.count >> 1;
 	byte *tree = (byte *)body + start;
-	byte *next = XcspFillFileTableEntry(middle, 0, (s_tree_entry *)tree);
-	for (i = 0; i < data_563610.count; i++)
+	byte *next = signature_file_write_entry(middle, 0, (s_tree_entry *)tree);
+	for (i = 0; i < g_signature_file_files.count; i++)
 		if (i != middle)
-			next = XcspFillFileTableEntry(i, next - tree, (s_tree_entry *)next);
-	((s_tree_entry *)tree)->left = XcspBuildFileTree(tree, 0, middle);
-	((s_tree_entry *)tree)->right = XcspBuildFileTree(tree, middle + 1, data_563610.count);
-	data_563580.size = sizeof(s_file_head);
-	data_563580.magic = 'FSCX';
-	data_563580.version = 1;
-	void *information = (void *)data_563580.sections[0].offset;
-	data_563580.sections[0].offset = sizeof(s_file_head);
-	XcspComputeSectionDigest(&data_563580.sections[0], information);
-	data_563580.sections[1].offset = (data_563580.sections[0].offset + data_563580.sections[0].size + 0x1f) & ~0x1f;
-	data_563580.sections[1].size = total;
-	XcspComputeSectionDigest(&data_563580.sections[1], body);
+			next = signature_file_write_entry(i, next - tree, (s_tree_entry *)next);
+	((s_tree_entry *)tree)->left = signature_file_link_tree(tree, 0, middle);
+	((s_tree_entry *)tree)->right = signature_file_link_tree(tree, middle + 1, g_signature_file_files.count);
+	g_signature_file_head.size = sizeof(s_file_head);
+	g_signature_file_head.magic = 'FSCX';
+	g_signature_file_head.version = 1;
+	void *information = (void *)g_signature_file_head.sections[0].offset;
+	g_signature_file_head.sections[0].offset = sizeof(s_file_head);
+	signature_file_hash_section(&g_signature_file_head.sections[0], information);
+	g_signature_file_head.sections[1].offset = (g_signature_file_head.sections[0].offset + g_signature_file_head.sections[0].size + 0x1f) & ~0x1f;
+	g_signature_file_head.sections[1].size = total;
+	signature_file_hash_section(&g_signature_file_head.sections[1], body);
 	int result = 0;
-	if (XcspWriteFileSection(0, 0)
-		&& XcspWriteFileSection(&data_563580.sections[0], information)
-		&& XcspWriteFileSection(&data_563580.sections[1], body))
+	if (signature_file_write_section(0, 0)
+		&& signature_file_write_section(&g_signature_file_head.sections[0], information)
+		&& signature_file_write_section(&g_signature_file_head.sections[1], body))
 		result = 1;
 	else
 	{
-		SetFilePointer(data_466d54, 0, 0, 0);
-		SetEndOfFile(data_466d54);
+		SetFilePointer(g_signature_file_handle, 0, 0, 0);
+		SetEndOfFile(g_signature_file_handle);
 	}
-	CloseHandle(data_466d54);
-	data_466d54 = NO_FILE;
-	data_563580.sections[0].offset = (dword)information;
-	XcspFreeEverything();
+	CloseHandle(g_signature_file_handle);
+	g_signature_file_handle = NO_FILE;
+	g_signature_file_head.sections[0].offset = (dword)information;
+	signature_file_reset();
 	return result;
 }

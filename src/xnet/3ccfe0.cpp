@@ -285,7 +285,7 @@ long c_stack::function_3cd2a6(long, void *data, void *event)
 		return k_error_not_started;
 	long error = k_error_access;
 	dword count = 1;
-	dword user = client != 0 ? client->function_3a3a5f(1) : 0;
+	dword user = client != 0 ? client->network_get_service_address(1) : 0;
 	dword users[1];
 	users[0] = user;
 	if (user != 0)

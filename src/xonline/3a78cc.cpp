@@ -155,40 +155,42 @@ struct c_client
 	byte unknown_14d4[0x1854 - 0x14d4];
 	c_title team_title;           // 0x1854
 
-	HRESULT function_3a78cc(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a7aeb(long user, const char *name, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a7da3(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a7fa5(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a81ad(long user, s_user_id team, long answer, void *event, s_message_task **out);
+	HRESULT friends_request(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out);
+	HRESULT friends_request_by_name(long user, const char *name, s_draft *draft, void *event, s_message_task **out);
+	HRESULT teams_recruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out);
+	HRESULT teams_recruit_by_name(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out);
+	HRESULT teams_answer_recruit(long user, s_user_id team, long answer, void *event, s_message_task **out);
 
-	HRESULT function_3a5e69(const char *name, long user);
-	void function_3a6f70(s_message_task *task);
-	HRESULT function_3a7136(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, void *body);
-	HRESULT function_3a71e3(long user, void *event, c_peer_list **out);
-	HRESULT function_3a743d(long user, dword count, s_user_id *users, qword session, dword, s_draft *draft, void *event, s_message_task **out);
-	HRESULT function_3a76ee(long user, s_game_invite *invite, long answer, void *event, s_message_task **out);
-	HRESULT function_3a88e3(byte kind, word entries, word capacity, qword id, dword flags, word, s_draft **out);
-	HRESULT function_3a89dd(s_draft *draft);
-	void function_3a8ea5(long user, s_message **messages, dword *count);
-	void function_3a9033(s_message_task *task);
-	dword function_3a9044(s_draft *draft);
-	void function_3a906b(s_message_task *task, dword length, void *out);
-	HRESULT function_3a90cb(s_message_task *task);
-	dword function_3a9208(void *draft);
-	HRESULT function_3a987c(const char *name, long user, s_draft *draft, dword count, const s_user_id *users);
-	void function_3ae996(long user);
-	long function_3b53cb(long user);
-	s_friend *function_3b5465(s_friend_list *list, qword id);
-	s_friend *function_3b54a1(s_friend_list *list, const char *name);
+	HRESULT logon_check_user(const char *name, long user);
+	void message_request_close(s_message_task *task);
+	HRESULT message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft, void *event, s_message_task **task, s_request_info **info, void *body);
+	HRESULT presence_start(long user, void *event, c_peer_list **out);
+	HRESULT game_invite_send(long user, dword count, s_user_id *users, qword session, dword, s_draft *draft, void *event, s_message_task **out);
+	HRESULT game_invite_answer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out);
+	HRESULT messages_draft_new(byte kind, word entries, word capacity, qword id, dword flags, word, s_draft **out);
+	HRESULT messages_draft_free(s_draft *draft);
+	void messages_get_list(long user, s_message **messages, dword *count);
+	void messages_draft_hand_over(s_message_task *task);
+	dword messages_draft_size(s_draft *draft);
+	void messages_draft_write(s_message_task *task, dword length, void *out);
+	HRESULT message_task_send(s_message_task *task);
+	dword message_task_get_user(void *draft);
+	HRESULT messages_check_nothing(const char *name, long user, s_draft *draft, dword count, const s_user_id *users);
+	void teams_forget_info(long user);
+	long friends_task_exists(long user);
+	s_friend *friends_find(s_friend_list *list, qword id);
+	s_friend *friends_find_by_name(s_friend_list *list, const char *name);
 };
 
-extern c_client *data_48480c;
-static int64 data_465478 = 180000000000;   // five hours in units of 100 ns
+extern c_client *g_online_client;
+static int64 g_online_message_extra_time = 180000000000;   // five hours in units of 100 ns
 
 void __stdcall function_3303f3(qword *);
 dword __stdcall function_3314b0();
 
-HRESULT c_client::function_3a78cc(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
+// Asks a user to be a friend. An error if he is one already or if the list has 100 friends.
+// @retail 0x3a78cc
+HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
 	s_friend_request *body;
 	HRESULT result;
@@ -199,7 +201,7 @@ HRESULT c_client::function_3a78cc(long user, s_user_id target, s_draft *draft, v
 	dword length;
 	s_request_info *info;
 	*out = 0;
-	result = function_3a5e69("XOnlineFriendsRequestEx", user);
+	result = logon_check_user("XOnlineFriendsRequestEx", user);
 	if (FAILED(result))
 		goto done;
 	if (friends_task == 0)
@@ -212,14 +214,14 @@ HRESULT c_client::function_3a78cc(long user, s_user_id target, s_draft *draft, v
 		result = FRIENDS_OWN_NAME;
 		goto done;
 	}
-	if (function_3b53cb(user))
+	if (friends_task_exists(user))
 	{
 		if (states[user].friends->count >= MOST_FRIENDS)
 		{
 			result = FRIENDS_LIST_FULL;
 			goto done;
 		}
-		s_friend *found = function_3b5465(states[user].friends, target.id);
+		s_friend *found = friends_find(states[user].friends, target.id);
 		if (found != 0 && found->version != FRIEND_BEING_REMOVED)
 		{
 			result = FRIENDS_KNOWN_ALREADY;
@@ -228,30 +230,30 @@ HRESULT c_client::function_3a78cc(long user, s_user_id target, s_draft *draft, v
 	}
 	if (draft == 0)
 	{
-		result = function_3a88e3(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
+		result = messages_draft_new(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
 	}
-	result = function_3a987c("XOnlineFriendsRequestEx", user, draft, 1, &target);
+	result = messages_check_nothing("XOnlineFriendsRequestEx", user, draft, 1, &target);
 	if (FAILED(result))
 		goto done;
-	length = function_3a9044(draft);
-	result = function_3a7136(SERVICE_PRESENCE, REQUEST_FRIEND, (word)length + 0x46, 0, 0x100, user, draft, event, &task, &info, &body);
+	length = messages_draft_size(draft);
+	result = message_request_new(SERVICE_PRESENCE, REQUEST_FRIEND, (word)length + 0x46, 0, 0x100, user, draft, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
 	body->target = target.id;
-	body->flags = function_3a9208(draft);
+	body->flags = message_task_get_user(draft);
 	body->draft_size = (word)length;
 	memset(body->name, 0, sizeof(body->name));
-	function_3a906b(task, (word)length, body->data);
-	result = function_3a90cb(task);
+	messages_draft_write(task, (word)length, body->data);
+	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
 	if (own_draft != 0)
 	{
-		function_3a9033(task);
+		messages_draft_hand_over(task);
 		own_draft = 0;
 	}
 	*out = task;
@@ -259,15 +261,17 @@ HRESULT c_client::function_3a78cc(long user, s_user_id target, s_draft *draft, v
 done:
 	if (own_draft != 0)
 	{
-		function_3a89dd(own_draft);
+		messages_draft_free(own_draft);
 		own_draft = 0;
 	}
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
+// The same with the name of the user; only one at a time for each player.
+// @retail 0x3a7aeb
+HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
 	HRESULT result;
 	s_friend_request *body;
@@ -279,7 +283,7 @@ HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, v
 	word name_length;
 	dword length;
 	*out = 0;
-	result = function_3a5e69("XOnlineFriendsRequestByNameEx", user);
+	result = logon_check_user("XOnlineFriendsRequestByNameEx", user);
 	if (FAILED(result))
 		goto done;
 	if (states[user].request_by_name != 0)
@@ -290,7 +294,7 @@ HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, v
 	name_length = strlen(name) + 1;
 	if (name_length > 1 && name_length <= 16)
 	{
-		if (friends_task != 0 && function_3b53cb(user))
+		if (friends_task != 0 && friends_task_exists(user))
 		{
 			if (_stricmp(name, online_users[user].name) == 0)
 			{
@@ -302,7 +306,7 @@ HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, v
 				result = FRIENDS_LIST_FULL;
 				goto done;
 			}
-			s_friend *found = function_3b54a1(states[user].friends, name);
+			s_friend *found = friends_find_by_name(states[user].friends, name);
 			if (found != 0 && found->version != FRIEND_BEING_REMOVED)
 			{
 				result = FRIENDS_KNOWN_ALREADY;
@@ -310,35 +314,35 @@ HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, v
 			}
 			if (draft == 0)
 			{
-				result = function_3a88e3(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
+				result = messages_draft_new(MESSAGE_FRIEND_REQUEST, 0, 0, 0, 0, 0, &own_draft);
 				if (FAILED(result))
 					goto done;
 				draft = own_draft;
 			}
-			result = function_3a987c("XOnlineFriendsRequestByNameEx", user, draft, 0, 0);
+			result = messages_check_nothing("XOnlineFriendsRequestByNameEx", user, draft, 0, 0);
 			if (FAILED(result))
 				goto done;
-			length = function_3a9044(draft);
-			result = function_3a7136(SERVICE_PRESENCE, REQUEST_FRIEND, (word)length + 0x46, 0, 0x100, user, draft, event, &task, &info, &body);
+			length = messages_draft_size(draft);
+			result = message_request_new(SERVICE_PRESENCE, REQUEST_FRIEND, (word)length + 0x46, 0, 0x100, user, draft, event, &task, &info, &body);
 			if (FAILED(result))
 				goto done;
 			body->user_id = online_users[user].id;
 			body->target = 0;
-			body->flags = function_3a9208(draft);
+			body->flags = message_task_get_user(draft);
 			body->draft_size = (word)length;
 			memcpy(body->name, name, name_length);
 			memset(body->name + name_length, 0, 16 - name_length);
-			function_3a906b(task, (word)length, body->data);
+			messages_draft_write(task, (word)length, body->data);
 			info->time = function_3314b0();
 			if (info->time == 0)
 				info->time++;
 			states[user].request_by_name = task;
-			result = function_3a90cb(task);
+			result = message_task_send(task);
 			if (FAILED(result))
 				goto done;
 			if (own_draft != 0)
 			{
-				function_3a9033(task);
+				messages_draft_hand_over(task);
 				own_draft = 0;
 			}
 			*out = task;
@@ -352,15 +356,17 @@ HRESULT c_client::function_3a7aeb(long user, const char *name, s_draft *draft, v
 done:
 	if (own_draft != 0)
 	{
-		function_3a89dd(own_draft);
+		messages_draft_free(own_draft);
 		own_draft = 0;
 	}
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3a7da3(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
+// Asks a user to join a team, with the properties that he would have there.
+// @retail 0x3a7da3
+HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
 	s_recruit_request *body;
 	HRESULT result;
@@ -371,22 +377,22 @@ HRESULT c_client::function_3a7da3(long user, s_user_id team, s_user_id target, s
 	dword length, total;
 	s_request_info *info;
 	*out = 0;
-	result = function_3a5e69("XOnlineTeamMemberRecruit", user);
+	result = logon_check_user("XOnlineTeamMemberRecruit", user);
 	if (FAILED(result))
 		goto done;
 	if (draft == 0)
 	{
-		result = function_3a88e3(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
+		result = messages_draft_new(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
 	}
-	result = function_3a987c("XOnlineTeamMemberRecruit", user, draft, 1, &target);
+	result = messages_check_nothing("XOnlineTeamMemberRecruit", user, draft, 1, &target);
 	if (FAILED(result))
 		goto done;
-	length = function_3a9044(draft);
+	length = messages_draft_size(draft);
 	total = properties->size + (word)length + 0x58;
-	result = function_3a7136(SERVICE_TEAMS, REQUEST_RECRUIT, total, REPLY_TEAM_RECRUIT, 0x100, user, draft, event, &task, &info, &body);
+	result = message_request_new(SERVICE_TEAMS, REQUEST_RECRUIT, total, REPLY_TEAM_RECRUIT, 0x100, user, draft, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -395,20 +401,20 @@ HRESULT c_client::function_3a7da3(long user, s_user_id team, s_user_id target, s
 	body->target = target.id;
 	memset(body->name, 0, sizeof(body->name));
 	body->privileges = properties->privileges;
-	body->flags = function_3a9208(draft);
+	body->flags = message_task_get_user(draft);
 	body->properties_size = properties->size;
 	body->draft_size = (word)length;
 	{
 		byte *data = body->data;
-		function_3a906b(task, (word)length, data);
+		messages_draft_write(task, (word)length, data);
 		memcpy(data + (word)length, properties->data, properties->size);
 	}
-	result = function_3a90cb(task);
+	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
 	if (own_draft != 0)
 	{
-		function_3a9033(task);
+		messages_draft_hand_over(task);
 		own_draft = 0;
 	}
 	*out = task;
@@ -416,15 +422,17 @@ HRESULT c_client::function_3a7da3(long user, s_user_id team, s_user_id target, s
 done:
 	if (own_draft != 0)
 	{
-		function_3a89dd(own_draft);
+		messages_draft_free(own_draft);
 		own_draft = 0;
 	}
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3a7fa5(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
+// The same with the name of the user.
+// @retail 0x3a7fa5
+HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
 	s_recruit_request *body;
 	HRESULT result;
@@ -435,22 +443,22 @@ HRESULT c_client::function_3a7fa5(long user, s_user_id team, const char *name, s
 	dword length, total;
 	s_request_info *info;
 	*out = 0;
-	result = function_3a5e69("XOnlineTeamMemberRecruitByName", user);
+	result = logon_check_user("XOnlineTeamMemberRecruitByName", user);
 	if (FAILED(result))
 		goto done;
 	if (draft == 0)
 	{
-		result = function_3a88e3(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
+		result = messages_draft_new(MESSAGE_TEAM_RECRUIT, 0, 0, team.id, MESSAGE_ABOUT_TEAM, 0, &own_draft);
 		if (FAILED(result))
 			goto done;
 		draft = own_draft;
 	}
-	result = function_3a987c("XOnlineTeamMemberRecruitByName", user, draft, 0, 0);
+	result = messages_check_nothing("XOnlineTeamMemberRecruitByName", user, draft, 0, 0);
 	if (FAILED(result))
 		goto done;
-	length = function_3a9044(draft);
+	length = messages_draft_size(draft);
 	total = properties->size + (word)length + 0x58;
-	result = function_3a7136(SERVICE_TEAMS, REQUEST_RECRUIT, total, REPLY_TEAM_RECRUIT, 0x100, user, draft, event, &task, &info, &body);
+	result = message_request_new(SERVICE_TEAMS, REQUEST_RECRUIT, total, REPLY_TEAM_RECRUIT, 0x100, user, draft, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -459,20 +467,20 @@ HRESULT c_client::function_3a7fa5(long user, s_user_id team, const char *name, s
 	body->target = 0;
 	strncpy(body->name, name, 16);
 	body->privileges = properties->privileges;
-	body->flags = function_3a9208(draft);
+	body->flags = message_task_get_user(draft);
 	body->properties_size = properties->size;
 	body->draft_size = (word)length;
 	{
 		byte *data = body->data;
-		function_3a906b(task, (word)length, data);
+		messages_draft_write(task, (word)length, data);
 		memcpy(data + (word)length, properties->data, properties->size);
 	}
-	result = function_3a90cb(task);
+	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
 	if (own_draft != 0)
 	{
-		function_3a9033(task);
+		messages_draft_hand_over(task);
 		own_draft = 0;
 	}
 	*out = task;
@@ -480,15 +488,18 @@ HRESULT c_client::function_3a7fa5(long user, s_user_id team, const char *name, s
 done:
 	if (own_draft != 0)
 	{
-		function_3a89dd(own_draft);
+		messages_draft_free(own_draft);
 		own_draft = 0;
 	}
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3a81ad(long user, s_user_id team, long answer, void *event, s_message_task **out)
+// Answers a team that recruits; there must be a message from it. After "no" or "never" what is known about the user's teams
+// counts as out of date.
+// @retail 0x3a81ad
+HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {
 	s_recruit_request *body;
 	HRESULT result;
@@ -500,10 +511,10 @@ HRESULT c_client::function_3a81ad(long user, s_user_id team, long answer, void *
 	s_request_info *info;
 	dword i;
 	*out = 0;
-	result = function_3a5e69("XOnlineTeamMemberAnswerRecruit", user);
+	result = logon_check_user("XOnlineTeamMemberAnswerRecruit", user);
 	if (FAILED(result))
 		goto done;
-	function_3a8ea5(user, &messages, &count);
+	messages_get_list(user, &messages, &count);
 	for (i = 0; i < count; i++)
 		if (messages[i].type == MESSAGE_TEAM_RECRUIT && messages[i].context == team.id)
 			break;
@@ -512,7 +523,7 @@ HRESULT c_client::function_3a81ad(long user, s_user_id team, long answer, void *
 		result = TEAMS_NOT_RECRUITED;
 		goto done;
 	}
-	result = function_3a7136(SERVICE_TEAMS, REQUEST_ANSWER_RECRUIT, 0x39, REPLY_ANSWER_RECRUIT, 0x100, user, 0, event, &task, &info, &body);
+	result = message_request_new(SERVICE_TEAMS, REQUEST_ANSWER_RECRUIT, 0x39, REPLY_ANSWER_RECRUIT, 0x100, user, 0, event, &task, &info, &body);
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
@@ -520,60 +531,70 @@ HRESULT c_client::function_3a81ad(long user, s_user_id team, long answer, void *
 	body->team = team.id;
 	body->number = messages[i].number;
 	body->answer = (byte)answer;
-	result = function_3a90cb(task);
+	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
 	if (answer == ANSWER_NO || answer == ANSWER_NEVER)
-		function_3ae996(user);
+		teams_forget_info(user);
 	*out = task;
 	task = 0;
 done:
 	if (task != 0)
-		function_3a6f70(task);
+		message_request_close(task);
 	return result;
 }
 
-HRESULT __stdcall function_3a8316(long user, void *event, c_peer_list **out)
+// @retail 0x3a8316
+HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
 {
-	return data_48480c->function_3a71e3(user, event, out);
+	return g_online_client->presence_start(user, event, out);
 }
 
-HRESULT __stdcall function_3a8321(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft, void *event, s_message_task **out)
+// @retail 0x3a8321
+HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a743d(user, count, users, session, flags, draft, event, out);
+	return g_online_client->game_invite_send(user, count, users, session, flags, draft, event, out);
 }
 
-HRESULT __stdcall function_3a834e(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
+// @retail 0x3a834e
+HRESULT __stdcall XOnlineGameInviteAnswer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a76ee(user, invite, answer, event, out);
+	return g_online_client->game_invite_answer(user, invite, answer, event, out);
 }
 
-HRESULT __stdcall function_3a835d(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
+// @retail 0x3a835d
+HRESULT __stdcall XOnlineFriendsRequestEx(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a78cc(user, target, draft, event, out);
+	return g_online_client->friends_request(user, target, draft, event, out);
 }
 
-HRESULT __stdcall function_3a838a(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
+// @retail 0x3a838a
+HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a7aeb(user, name, draft, event, out);
+	return g_online_client->friends_request_by_name(user, name, draft, event, out);
 }
 
-HRESULT __stdcall function_3a8399(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
+// @retail 0x3a8399
+HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a7da3(user, team, target, properties, draft, event, out);
+	return g_online_client->teams_recruit(user, team, target, properties, draft, event, out);
 }
 
-HRESULT __stdcall function_3a83d4(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
+// @retail 0x3a83d4
+HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a7fa5(user, team, name, properties, draft, event, out);
+	return g_online_client->teams_recruit_by_name(user, team, name, properties, draft, event, out);
 }
 
-HRESULT __stdcall function_3a8407(long user, s_user_id team, long answer, void *event, s_message_task **out)
+// @retail 0x3a8407
+HRESULT __stdcall XOnlineTeamMemberAnswerRecruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {
-	return data_48480c->function_3a81ad(user, team, answer, event, out);
+	return g_online_client->teams_answer_recruit(user, team, answer, event, out);
 }
 
-qword __stdcall function_3a8434(dword seconds)
+// Turns the seconds of the servers, which count from the start of 2003, into a time of the kernel.
+// @retail 0x3a8434
+qword __stdcall online_time_from_seconds(dword seconds)
 {
 	return ((qword)seconds + SECONDS_TO_2003) * SECOND;
 }
@@ -607,13 +628,15 @@ struct s_message_summary          // 0x40 bytes, as the game reads it
 	char name[0x10];              // 0x30
 };
 
-void __stdcall function_3a8453(const s_server_message *message, s_message_summary *summary, long listed)
+// Writes the summary of a message that the title gets.
+// @retail 0x3a8453
+void __stdcall online_message_summarize(const s_server_message *message, s_message_summary *summary, long listed)
 {
 	memset(summary, 0, sizeof(*summary));
 	summary->sender = message->sender;
 	summary->type = message->type;
 	summary->context = message->context;
-	summary->time = function_3a8434(message->time);
+	summary->time = online_time_from_seconds(message->time);
 	summary->number = message->number;
 	summary->flags = message->flags;
 	if (listed)
@@ -624,18 +647,22 @@ void __stdcall function_3a8453(const s_server_message *message, s_message_summar
 	strncpy(summary->name, message->name, 15);
 }
 
-void __stdcall function_3a84d8(word minutes, int64 *expiry)
+// Until when the files of a message have to be kept: its life from now on (30 days if none is given) and five hours more.
+// @retail 0x3a84d8
+void __stdcall online_message_file_end(word minutes, int64 *expiry)
 {
 	function_3303f3((qword *)expiry);
 	if (minutes == 0)
 		minutes = 43200;             // 30 days
 	*expiry += (int64)minutes * MINUTE;
-	*expiry += data_465478;
+	*expiry += g_online_message_extra_time;
 }
 
-long __stdcall function_3a851f(const s_server_message *message, const int64 *now)
+// True if the life of a message has ended.
+// @retail 0x3a851f
+long __stdcall online_message_is_over(const s_server_message *message, const int64 *now)
 {
-	int64 start = function_3a8434(message->time);
+	int64 start = online_time_from_seconds(message->time);
 	int64 over = *now - (int64)message->minutes * MINUTE - start;
 	return over > 0 ? 1 : 0;
 }
@@ -643,9 +670,11 @@ long __stdcall function_3a851f(const s_server_message *message, const int64 *now
 #pragma pack(push, 2)
 struct s_attribute_keys { word count; word *keys; };     // a key: the id in the low byte, the type in the high byte
 #pragma pack(pop)
-extern s_attribute_keys data_465448[8];
+extern s_attribute_keys g_online_message_keys[8];
 
-long __stdcall function_3a8574(byte kind, word key)
+// False if an id with a fixed meaning comes with another type than its own. Ids that are not known are allowed.
+// @retail 0x3a8574
+long __stdcall online_message_key_is_valid(byte kind, word key)
 {
 	if (!(key & ATTRIBUTE_PUBLIC))
 		return 1;
@@ -653,8 +682,8 @@ long __stdcall function_3a8574(byte kind, word key)
 		kind = 0;
 	else if (kind >= 8)
 		return 1;
-	word count = data_465448[kind].count;
-	word *keys = data_465448[kind].keys;
+	word count = g_online_message_keys[kind].count;
+	word *keys = g_online_message_keys[kind].keys;
 	for (word i = 0; i < count; i++)
 		if ((byte)key == (byte)keys[i] && key != keys[i])
 			return 0;

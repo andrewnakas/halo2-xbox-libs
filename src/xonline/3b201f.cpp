@@ -260,67 +260,67 @@ struct c_client
 	byte unknown_13a4[0x1b7c - 0x13a4];
 	qword own_sessions[4];        // 0x1b7c: made by this console, the last used first
 
-	void function_3b201f(s_install *task);
-	HRESULT function_3b2024(s_install *task);
-	HRESULT function_3b22c5(s_install *task);
-	HRESULT function_3b2460(s_install *task);
-	HRESULT function_3b260d(s_install *task);
-	HRESULT function_3b26ac(s_install *task);
-	HRESULT function_3b2731(s_install *task);
-	HRESULT function_3b2a0a(s_install *task);
-	HRESULT function_3b2b92(s_install *task);
-	HRESULT function_3b2cbb(s_install *task);
-	HRESULT function_3b2e12(s_package *package);
-	HRESULT function_3b2e89(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event);
-	HRESULT function_3b303d(qword session, long add);
-	HRESULT function_3b30b6(qword session);
-	HRESULT function_3b314c(s_match_task *task, qword *session, xuid_t *key);
-	HRESULT function_3b317e(s_match_task *task, byte ***rows, dword *count);
-	HRESULT function_3b31f8(s_match_row *row, long, const s_column *columns, byte *out);
-	HRESULT function_3b32f9(dword rows, dword count, const s_column *columns);
-	dword function_3b3356(long changed_only, dword count, const s_attribute *attributes);
+	void package_close(s_install *task);
+	HRESULT package_receive_head(s_install *task);
+	HRESULT package_open_file(s_install *task);
+	HRESULT package_write_file(s_install *task);
+	HRESULT package_old_deleted(s_install *task);
+	HRESULT package_create_cache(s_install *task);
+	HRESULT package_look_for_cache(s_install *task);
+	HRESULT package_resume(s_install *task);
+	HRESULT package_find_file(s_install *task);
+	HRESULT package_save_progress(s_install *task);
+	HRESULT package_run(s_package *package);
+	HRESULT package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event);
+	HRESULT match_touch_session(qword session, long add);
+	HRESULT match_forget_session(qword session);
+	HRESULT match_session_get_info(s_match_task *task, qword *session, xuid_t *key);
+	HRESULT match_search_get_results(s_match_task *task, byte ***rows, dword *count);
+	HRESULT match_search_parse(s_match_row *row, long, const s_column *columns, byte *out);
+	HRESULT match_search_results_length(dword rows, dword count, const s_column *columns);
+	dword match_packed_size(long changed_only, dword count, const s_attribute *attributes);
 
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3b132b(s_install *task, const byte *data);
-	HRESULT function_3b13de(s_package *package, dword folder);
-	void function_3b148c(s_package *package);
-	HRESULT function_3b14d3(s_install *task);
-	HRESULT function_3b1657(s_install *task);
-	HRESULT function_3b177c(s_install *task);
-	HRESULT function_3b1790(s_install *task);
-	HRESULT function_3b1f63(s_install *task, byte *data);
-	void function_3b1f84(s_install *task);
-	HRESULT function_3c133c(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, qword offset, long);
-	HRESULT function_3c1d7f(s_install *task, void **event);
-	HRESULT function_3c2195(s_transfer *transfer, long read);
-	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT function_3c224d(s_transfer *transfer, dword *size, byte **data);
-	HRESULT function_3c817c(void *file, dword size);
-	HRESULT function_3c91f1(long, const char *path, dword size, dword, void *buffer, long, long, long, void *event, s_transfer *);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	HRESULT package_take_folders(s_install *task, const byte *data);
+	HRESULT package_begin_folder(s_package *package, dword folder);
+	void package_start_over(s_package *package);
+	HRESULT package_try_next_server(s_install *task);
+	HRESULT package_answered(s_install *task);
+	HRESULT package_head_is_through(s_install *task);
+	HRESULT package_wants_more(s_install *task);
+	HRESULT package_take_head(s_install *task, byte *data);
+	void package_clean_up(s_install *task);
+	HRESULT web_request_print_get(dword service, const char *url, dword port, byte *data, dword *used, long, long, qword *time, qword offset, long);
+	HRESULT web_request_make_event(s_install *task, void **event);
+	HRESULT file_transfer_start(s_transfer *transfer, long read);
+	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
+	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, byte **data);
+	HRESULT file_set_size(void *file, dword size);
+	HRESULT folder_task_init(long, const char *path, dword size, dword, void *buffer, long, long, long, void *event, s_transfer *);
 	__forceinline HRESULT delete_folder(const char *path, dword size, void *name, dword name_size, void *event, s_transfer *transfer)
 	{
-		return function_3c91f1(1, path, size, name_size, name, 0, 0, 0, event, transfer);
+		return folder_task_init(1, path, size, name_size, name, 0, 0, 0, event, transfer);
 	}
 	__forceinline HRESULT make_folder(const char *path, dword size, void *event, s_transfer *transfer)
 	{
-		return function_3c91f1(0, path, size, 0, 0, 1, 0, 0, event, transfer);
+		return folder_task_init(0, path, size, 0, 0, 1, 0, 0, event, transfer);
 	}
 	__forceinline HRESULT unpack_first(s_package *package, dword size)
 	{
-		return function_3c9b5b(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
+		return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
 			package->key, 0x10, size, package->output, 0x8200, package->head.files_digest, package->event, package->files);
 	}
-	void function_3c991f(void *memory, dword size, void *unpacker);
-	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
-	HRESULT function_3c9c9e(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
+	void lzx_init(void *memory, dword size, void *unpacker);
+	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
+	HRESULT cabinet_files_next(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
 };
 
 dword __stdcall function_3314b0();
-HRESULT __stdcall function_3c7d1d(dword, dword, dword, dword folder, dword, dword *size, char *path);
-HRESULT __stdcall function_3c7ef2(dword, dword, dword, dword folder, const char *name, dword, dword *size, char *path);
+HRESULT __stdcall online_content_get_folder(dword, dword, dword, dword folder, dword, dword *size, char *path);
+HRESULT __stdcall online_content_get_path(dword, dword, dword, dword folder, const char *name, dword, dword *size, char *path);
 
-extern install_callback const data_56b508[19];           // the steps of the package, by its state
+extern install_callback const g_online_package_steps[19];           // the steps of the package, by its state
 
 inline s_large at_position(dword low)
 {
@@ -340,12 +340,16 @@ inline long increment(long *value)
 	}
 }
 
-void c_client::function_3b201f(s_install *task)
+// Callback when the request is closed: cleans up the package.
+// @retail 0x3b201f
+void c_client::package_close(s_install *task)
 {
-	function_3b1f84(task);
+	package_clean_up(task);
 }
 
-HRESULT c_client::function_3b2024(s_install *task)
+// State 8: receives the head, the folders and the list of files, checks them and writes them into the cache file.
+// @retail 0x3b2024
+HRESULT c_client::package_receive_head(s_install *task)
 {
 	HRESULT result;
 	s_package *package = &task->package;
@@ -357,31 +361,31 @@ HRESULT c_client::function_3b2024(s_install *task)
 			needed = (dword)task->total;
 		if (task->received < needed)
 			return ONLINE_DONE;
-		result = function_3b1f63(task, task->buffer);
+		result = package_take_head(task, task->buffer);
 		if (FAILED(result))
 			return result;
 		if ((dword)task->total != package->head.size)
 			return E_INVALID_DATA;
-		result = function_3b132b(task, task->buffer + FOLDERS_OFFSET);
+		result = package_take_folders(task, task->buffer + FOLDERS_OFFSET);
 		if (FAILED(result))
 			return result;
 		if (package->size > task->total)
 			return E_INVALID_DATA;
 		*(dword *)(task->buffer + PROGRESS_OFFSET) = 0;
-		result = function_3c817c(package->file.file, (package->size + 0x1ff) & ~0x1ff);
+		result = file_set_size(package->file.file, (package->size + 0x1ff) & ~0x1ff);
 		if (FAILED(result))
 			return result;
 	}
 	if (package->flags & PACKAGE_WRITING)
 	{
 		s_transfer *file = &package->file;
-		result = function_3b065b(file);
+		result = task_continue(file);
 		if (result != 0)
 		{
 			package->flags &= ~PACKAGE_WRITING;
 			if (FAILED(result))
 				return result;
-			result = function_3c224d(file, &size, 0);
+			result = file_transfer_get_result(file, &size, 0);
 			if (FAILED(result))
 				return result;
 			task->received -= package->block;
@@ -390,7 +394,7 @@ HRESULT c_client::function_3b2024(s_install *task)
 			package->position += package->block;
 			if (size >= package->size)
 			{
-				result = function_3b13de(package, 0);
+				result = package_begin_folder(package, 0);
 				if (FAILED(result))
 					return result;
 				size = package->size - package->head.files_offset;
@@ -419,8 +423,8 @@ HRESULT c_client::function_3b2024(s_install *task)
 			bytes = task->received & ~0x1ff;
 			package->block = bytes;
 		}
-		function_3c21f5(file->file, task->buffer, bytes, at_position(package->position), package->event, file);
-		result = function_3c2195(file, 0);
+		file_transfer_init(file->file, task->buffer, bytes, at_position(package->position), package->event, file);
+		result = file_transfer_start(file, 0);
 		if (FAILED(result))
 			return result;
 		package->flags |= PACKAGE_WRITING;
@@ -428,7 +432,10 @@ HRESULT c_client::function_3b2024(s_install *task)
 	return 0;
 }
 
-HRESULT c_client::function_3b22c5(s_install *task)
+// State 11: opens the target of the next entry, makes its folder if there is none, and sets the length of the file, at most 2
+// MB more at a time.
+// @retail 0x3b22c5
+HRESULT c_client::package_open_file(s_install *task)
 {
 	s_package *package = &task->package;
 	HRESULT result;
@@ -442,7 +449,7 @@ HRESULT c_client::function_3b22c5(s_install *task)
 		}
 		dword version = package->place;
 		dword size = 0x200;
-		result = function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, version, &size, package->path);
+		result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, version, &size, package->path);
 		if (FAILED(result))
 			return result;
 		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 4, 0x68000080, 0);
@@ -467,7 +474,7 @@ HRESULT c_client::function_3b22c5(s_install *task)
 	dword wanted = (package->size + 0x1ff) & ~0x1ff;
 	if (present.value < wanted && wanted - present.low > GROW_STEP)
 		wanted = ((present.low + 0x1ff) & ~0x1ff) + GROW_STEP;
-	result = function_3c817c(package->file.file, wanted);
+	result = file_set_size(package->file.file, wanted);
 	if (FAILED(result))
 		return result;
 	package->allocated = wanted;
@@ -475,7 +482,9 @@ HRESULT c_client::function_3b22c5(s_install *task)
 	return 0;
 }
 
-HRESULT c_client::function_3b2460(s_install *task)
+// State 12: writes the unpacked bytes, whole sectors as long as the file goes on. A complete file is cut to its length.
+// @retail 0x3b2460
+HRESULT c_client::package_write_file(s_install *task)
 {
 	s_package *package = &task->package;
 	s_transfer *file = &package->file;
@@ -483,13 +492,13 @@ HRESULT c_client::function_3b2460(s_install *task)
 	if (package->flags & PACKAGE_WRITING)
 	{
 		dword written;
-		result = function_3b065b(file);
+		result = task_continue(file);
 		if (result == 0)
 			return 0;
 		package->flags &= ~PACKAGE_WRITING;
 		if (FAILED(result))
 			return result;
-		result = function_3c224d(file, &written, 0);
+		result = file_transfer_get_result(file, &written, 0);
 		if (FAILED(result))
 			return result;
 		package->output_size -= package->block;
@@ -502,7 +511,7 @@ HRESULT c_client::function_3b2460(s_install *task)
 		{
 			if (package->position > package->size)
 			{
-				result = function_3c817c(package->file.file, package->size);
+				result = file_set_size(package->file.file, package->size);
 				if (FAILED(result))
 					return result;
 			}
@@ -529,28 +538,30 @@ HRESULT c_client::function_3b2460(s_install *task)
 		dword wanted = (package->size + 0x1ff) & ~0x1ff;
 		if (wanted - package->allocated > GROW_STEP)
 			wanted = package->allocated + GROW_STEP;
-		result = function_3c817c(package->file.file, wanted);
+		result = file_set_size(package->file.file, wanted);
 		if (FAILED(result))
 			return result;
 		package->allocated = wanted;
 	}
-	function_3c21f5(file->file, package->output, bytes, at_position(package->position), package->event, file);
-	result = function_3c2195(file, 0);
+	file_transfer_init(file->file, package->output, bytes, at_position(package->position), package->event, file);
+	result = file_transfer_start(file, 0);
 	if (FAILED(result))
 		return result;
 	package->flags |= PACKAGE_WRITING;
 	return 0;
 }
 
-HRESULT c_client::function_3b260d(s_install *task)
+// State 3: the old folder is deleted; makes the folder for the cache file.
+// @retail 0x3b260d
+HRESULT c_client::package_old_deleted(s_install *task)
 {
 	s_package *package = &task->package;
-	HRESULT result = function_3b065b(&package->folder_task);
+	HRESULT result = task_continue(&package->folder_task);
 	if (result == 0 || FAILED(result))
 		return result;
 	{
 		dword size = 0x200;
-		result = function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE, package->place, &size, package->path);
+		result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE, package->place, &size, package->path);
 		if (SUCCEEDED(result))
 		{
 			result = make_folder(package->path, size, package->event, &package->folder_task);
@@ -564,10 +575,12 @@ HRESULT c_client::function_3b260d(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b26ac(s_install *task)
+// State 4: the folder is made; creates the cache file.
+// @retail 0x3b26ac
+HRESULT c_client::package_create_cache(s_install *task)
 {
 	s_package *package = &task->package;
-	HRESULT result = function_3b065b(&package->folder_task);
+	HRESULT result = task_continue(&package->folder_task);
 	if (result == 0 || FAILED(result))
 		goto done;
 	result = 0;
@@ -583,13 +596,16 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b2731(s_install *task)
+// State 1: looks for the cache file of an earlier attempt. Without one it sees whether the package is installed, then deletes
+// the old folder and writes the request for the whole package.
+// @retail 0x3b2731
+HRESULT c_client::package_look_for_cache(s_install *task)
 {
 	s_package *package = &task->package;
 	s_transfer *file = &package->file;
 	dword size = 0x200;
 	s_large present;
-	HRESULT result = function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
+	HRESULT result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
 		package->place, &size, package->path);
 	if (FAILED(result))
 		goto done;
@@ -607,8 +623,8 @@ HRESULT c_client::function_3b2731(s_install *task)
 					package->size = CACHE_HEAD_SIZE;
 					if (present.low < CACHE_HEAD_SIZE)
 						package->size = present.low;
-					function_3c21f5(file->file, package->output, (package->size + 0x1ff) & ~0x1ff, at_position(0), package->event, file);
-					result = function_3c2195(file, 1);
+					file_transfer_init(file->file, package->output, (package->size + 0x1ff) & ~0x1ff, at_position(0), package->event, file);
+					result = file_transfer_start(file, 1);
 					if (FAILED(result))
 						goto done;
 					package->flags |= PACKAGE_RESUMED;
@@ -641,11 +657,11 @@ next:
 		{
 			task->request_size = task->buffer_size;
 			task->request_text = task->buffer;
-			result = function_3c133c(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, 0, 0, 0);
+			result = web_request_print_get(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, 0, 0, 0);
 			if (FAILED(result))
 				goto done;
 			size = 0x200;
-			result = function_3c7d1d(package->title_id, package->id_low, package->id_high, package->folder_path,
+			result = online_content_get_folder(package->title_id, package->id_low, package->id_high, package->folder_path,
 				package->place, &size, package->path);
 			if (FAILED(result))
 				goto done;
@@ -657,7 +673,7 @@ next:
 		else
 		{
 			size = 0x200;
-			result = function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
+			result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, CACHE_FILE,
 				package->place, &size, package->path);
 			if (FAILED(result))
 				goto done;
@@ -672,31 +688,34 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b2a0a(s_install *task)
+// State 2: checks the head in the cache file and writes the request for the rest, from the folder that was not finished. If
+// anything is wrong it starts over.
+// @retail 0x3b2a0a
+HRESULT c_client::package_resume(s_install *task)
 {
 	byte *data = 0;
 	s_package *package = &task->package;
 	dword size;
 	dword folder;
 	qword time;
-	HRESULT result = function_3b065b(&package->file);
+	HRESULT result = task_continue(&package->file);
 	if (result == 0)
 		goto done;
 	if (FAILED(result))
 		goto failed;
-	result = function_3c224d(&package->file, &size, &data);
+	result = file_transfer_get_result(&package->file, &size, &data);
 	if (FAILED(result))
 		goto failed;
-	result = function_3b1f63(task, data);
+	result = package_take_head(task, data);
 	if (FAILED(result))
 		goto failed;
-	result = function_3b132b(task, data + FOLDERS_OFFSET);
+	result = package_take_folders(task, data + FOLDERS_OFFSET);
 	if (FAILED(result))
 		goto failed;
 	folder = *(dword *)(data + PROGRESS_OFFSET);
 	if (folder >= package->head.folder_count || folder >= 100)
 		goto failed;
-	result = function_3b13de(package, folder);
+	result = package_begin_folder(package, folder);
 	if (FAILED(result))
 		goto failed;
 	if (!GetFileTime(package->file.file, 0, 0, &time))
@@ -711,23 +730,25 @@ HRESULT c_client::function_3b2a0a(s_install *task)
 	package->file.file = (void *)-1;
 	task->request_size = task->buffer_size;
 	task->request_text = task->buffer;
-	result = function_3c133c(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, &time, at_position(package->folders[folder].offset).value, 0);
+	result = web_request_print_get(task->service, package->url, task->address, task->buffer, &task->request_size, 0, 0, &time, at_position(package->folders[folder].offset).value, 0);
 	if (FAILED(result))
 		goto failed;
 	package->state = PACKAGE_STATE_CHECK_FILE_LIST;
 	goto done;
 failed:
-	function_3b148c(package);
+	package_start_over(package);
 	result = 0;
 done:
 	return result;
 }
 
-HRESULT c_client::function_3b2b92(s_install *task)
+// State 5: a resumed package looks in the list of files for the first one of its folder.
+// @retail 0x3b2b92
+HRESULT c_client::package_find_file(s_install *task)
 {
 	s_package *package = &task->package;
 	dword unused;
-	HRESULT result = function_3c9c9e(package->files, &unused, &package->entry, &package->entry_name, &package->entry_data);
+	HRESULT result = cabinet_files_next(package->files, &unused, &package->entry, &package->entry_name, &package->entry_data);
 	if (FAILED(result))
 		goto failed;
 	if (result == ERROR_IO_PENDING)
@@ -742,7 +763,7 @@ HRESULT c_client::function_3b2b92(s_install *task)
 	{
 		dword offset = package->entry->time << 16 | package->entry->date;
 		dword size = 0x200;
-		if (FAILED(function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, package->place, &size, package->path)))
+		if (FAILED(online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, package->entry_name, package->place, &size, package->path)))
 			goto failed;
 		package->file.file = CreateFileA(package->path, GENERIC_READ_WRITE, 1, 0, 3, 0x68000080, 0);
 		if (package->file.file == (void *)-1)
@@ -756,11 +777,13 @@ HRESULT c_client::function_3b2b92(s_install *task)
 	package->state = PACKAGE_STATE_WAIT;
 	return 0;
 failed:
-	function_3b148c(package);
+	package_start_over(package);
 	return 0;
 }
 
-HRESULT c_client::function_3b2cbb(s_install *task)
+// State 13: writes the number of the folder that begins now into the cache file.
+// @retail 0x3b2cbb
+HRESULT c_client::package_save_progress(s_install *task)
 {
 	s_package *package = &task->package;
 	HRESULT result;
@@ -769,33 +792,33 @@ HRESULT c_client::function_3b2cbb(s_install *task)
 	dword size;
 	if (package->flags & PACKAGE_READING)
 	{
-		result = function_3b065b(target);
+		result = task_continue(target);
 		if (result == 0)
 			return 0;
 		package->flags &= ~PACKAGE_READING;
 		if (FAILED(result))
 			return result;
-		result = function_3c224d(target, &size, &data);
+		result = file_transfer_get_result(target, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (size != 0x200)
 			return E_INVALID_DATA;
 		*(dword *)(data + PROGRESS_OFFSET) = package->folder;
-		function_3c21f5(target->file, data, 0x200, at_position(0), package->event, target);
-		result = function_3c2195(target, 0);
+		file_transfer_init(target->file, data, 0x200, at_position(0), package->event, target);
+		result = file_transfer_start(target, 0);
 		if (FAILED(result))
 			return result;
 		package->flags |= PACKAGE_WRITING;
 	}
 	else if (package->flags & PACKAGE_WRITING)
 	{
-		result = function_3b065b(target);
+		result = task_continue(target);
 		if (result == 0)
 			return 0;
 		package->flags &= ~PACKAGE_WRITING;
 		if (FAILED(result))
 			return result;
-		result = function_3c224d(target, &size, &data);
+		result = file_transfer_get_result(target, &size, &data);
 		if (FAILED(result))
 			return result;
 		if (package->flags & PACKAGE_CONTINUED)
@@ -808,8 +831,8 @@ HRESULT c_client::function_3b2cbb(s_install *task)
 	}
 	else
 	{
-		function_3c21f5(target->file, data, 0x200, at_position(0), package->event, target);
-		result = function_3c2195(target, 1);
+		file_transfer_init(target->file, data, 0x200, at_position(0), package->event, target);
+		result = file_transfer_start(target, 1);
 		if (FAILED(result))
 			return result;
 		package->flags |= PACKAGE_READING;
@@ -817,18 +840,20 @@ HRESULT c_client::function_3b2cbb(s_install *task)
 	return 0;
 }
 
-HRESULT c_client::function_3b2e12(s_package *package)
+// Run of the package: does the step for its state. After an error the package is cleaned up and stays at the end.
+// @retail 0x3b2e12
+HRESULT c_client::package_run(s_package *package)
 {
 	HRESULT result = 0;
 	s_install *task = (s_install *)((byte *)package - 0x290);
 	long state = task->package.state;
 	if (task->package.state < PACKAGE_STATE_DONE)
-		result = (this->*data_56b508[state])(task);
+		result = (this->*g_online_package_steps[state])(task);
 	else if (task->package.state != PACKAGE_STATE_DONE)
 		result = E_FAIL;
 	if (FAILED(result))
 	{
-		function_3b1f84(task);
+		package_clean_up(task);
 		task->result = result;
 		task->package.state = PACKAGE_STATE_DONE;
 	}
@@ -843,12 +868,15 @@ HRESULT c_client::function_3b2e12(s_package *package)
 	return result;
 }
 
-HRESULT c_client::function_3b2e89(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event)
+// Prepares a package and the request that brings it. The request runs the package before it starts, after each received part
+// and at the end.
+// @retail 0x3b2e89
+HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout, dword wait_task, dword end_task, void *event)
 {
 	HRESULT result;
 	memset(task, 0, sizeof(s_install));
 	s_package *package = &task->package;
-	function_3b064a(task);
+	task_init(task);
 	task->event = event;
 	task->buffer = package->input;
 	task->buffer_size = sizeof(package->input);
@@ -859,19 +887,19 @@ HRESULT c_client::function_3b2e89(s_install *task, dword method, dword title_id,
 	task->total = 0;
 	task->delay = 0;
 	task->method = method;
-	result = function_3c1d7f(task, &event);
+	result = web_request_make_event(task, &event);
 	if (FAILED(result))
 	{
-		function_3b1f84(task);
+		package_clean_up(task);
 		goto done;
 	}
-	function_3b064a(package);
+	task_init(package);
 	package->event = event;
 	package->title_id = title_id;
 	package->id_low = id_low;
 	package->id_high = id_high;
 	package->place = place;
-	package->run = &c_client::function_3b2e12;
+	package->run = &c_client::package_run;
 	package->state = PACKAGE_STATE_WAIT_SERVERS;
 	package->next_state = PACKAGE_STATE_DONE;
 	package->servers[0] = 0;
@@ -883,16 +911,16 @@ HRESULT c_client::function_3b2e89(s_install *task, dword method, dword title_id,
 	package->end_task = end_task;
 	if (flags & PACKAGE_FRESH)
 		package->state = PACKAGE_STATE_START;
-	task->callbacks[0] = &c_client::function_3b14d3;
-	task->callbacks[1] = &c_client::function_3b1657;
-	task->callbacks[2] = &c_client::function_3b177c;
-	task->callbacks[3] = &c_client::function_3b1790;
+	task->callbacks[0] = &c_client::package_try_next_server;
+	task->callbacks[1] = &c_client::package_answered;
+	task->callbacks[2] = &c_client::package_head_is_through;
+	task->callbacks[3] = &c_client::package_wants_more;
 	task->callbacks[4] = 0;
-	task->callbacks[5] = (install_callback)&c_client::function_3b201f;
+	task->callbacks[5] = (install_callback)&c_client::package_close;
 	task->tasks[0] = package;
 	task->tasks[1] = package;
 	task->tasks[2] = package;
-	function_3c991f(package->window, 0x8000, package->unpacker);
+	lzx_init(package->window, 0x8000, package->unpacker);
 	if (!(package->flags & PACKAGE_COUNTED))
 	{
 		increment(&install_count);
@@ -902,7 +930,10 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b303d(qword session, long add)
+// Puts a session in front of the list of the last four of this console. If it is not in the list it is added, or an error if
+// that is not wanted.
+// @retail 0x3b303d
+HRESULT c_client::match_touch_session(qword session, long add)
 {
 	for (dword i = 0; i < 4; i++)
 	{
@@ -920,7 +951,9 @@ HRESULT c_client::function_3b303d(qword session, long add)
 	return 0;
 }
 
-HRESULT c_client::function_3b30b6(qword session)
+// Takes a session out of the list; an error if it is not one of this console.
+// @retail 0x3b30b6
+HRESULT c_client::match_forget_session(qword session)
 {
 	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	for (dword i = 0; i < 4; i++)
@@ -935,7 +968,9 @@ HRESULT c_client::function_3b30b6(qword session)
 	return MATCH_E_NO_SUCH_SESSION;
 }
 
-HRESULT c_client::function_3b314c(s_match_task *task, qword *session, xuid_t *key)
+// The id and the key of a session that was made.
+// @retail 0x3b314c
+HRESULT c_client::match_session_get_info(s_match_task *task, qword *session, xuid_t *key)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
@@ -946,7 +981,9 @@ HRESULT c_client::function_3b314c(s_match_task *task, qword *session, xuid_t *ke
 	return 0;
 }
 
-HRESULT c_client::function_3b317e(s_match_task *task, byte ***rows, dword *count)
+// Cuts the answer of a search into its rows and gives the list of them.
+// @retail 0x3b317e
+HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dword *count)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
@@ -977,7 +1014,10 @@ HRESULT c_client::function_3b317e(s_match_task *task, byte ***rows, dword *count
 	return result;
 }
 
-HRESULT c_client::function_3b31f8(s_match_row *row, long, const s_column *columns, byte *out)
+// Copies the attributes of a session that was found into a record of the title, one behind the other in the order of the
+// columns.
+// @retail 0x3b31f8
+HRESULT c_client::match_search_parse(s_match_row *row, long, const s_column *columns, byte *out)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
@@ -1018,7 +1058,9 @@ HRESULT c_client::function_3b31f8(s_match_row *row, long, const s_column *column
 	return 0;
 }
 
-HRESULT c_client::function_3b32f9(dword rows, dword count, const s_column *columns)
+// How large the answer to a search can get, for so many rows with these columns.
+// @retail 0x3b32f9
+HRESULT c_client::match_search_results_length(dword rows, dword count, const s_column *columns)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
@@ -1042,7 +1084,9 @@ HRESULT c_client::function_3b32f9(dword rows, dword count, const s_column *colum
 	return size * rows + 0x5c;
 }
 
-dword c_client::function_3b3356(long changed_only, dword count, const s_attribute *attributes)
+// How many bytes the attributes take in a request; if wanted, only those that have changed.
+// @retail 0x3b3356
+dword c_client::match_packed_size(long changed_only, dword count, const s_attribute *attributes)
 {
 	dword size = 0;
 	for (dword i = 0; i < count; i++)

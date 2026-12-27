@@ -14,52 +14,64 @@ struct c_client
 	byte unknown_00[0x98];
 	void *heap;                   // 0x98
 
-	void *function_3c209b(dword size, dword tag);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *memory, dword tag);
-	void function_3c20d7(void *memory);
-	void *function_3c20e5(dword size, dword tag);
-	void *function_3c20f9(dword size, dword tag);
-	void function_3c210d(void *memory);
+	void *memory_allocate(dword size, dword tag);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *memory, dword tag);
+	void memory_free_untagged(void *memory);
+	void *heap_allocate(dword size, dword tag);
+	void *heap_allocate_cleared(dword size, dword tag);
+	void heap_free(void *memory);
 };
 
-void *__stdcall function_3c205d(dword size, dword tag);
-void __stdcall function_3c2073(void *memory, dword tag);
+void *__stdcall online_allocate(dword size, dword tag);
+void __stdcall online_free(void *memory, dword tag);
 
-void *c_client::function_3c209b(dword size, dword tag)
+// Memory from the title.
+// @retail 0x3c209b
+void *c_client::memory_allocate(dword size, dword tag)
 {
-	return function_3c205d(size, tag);
+	return online_allocate(size, tag);
 }
 
-void *c_client::function_3c20a0(dword size, dword tag)
+// Memory from the title, filled with zeros.
+// @retail 0x3c20a0
+void *c_client::memory_allocate_cleared(dword size, dword tag)
 {
-	void *memory = function_3c205d(size, tag);
+	void *memory = online_allocate(size, tag);
 	if (memory != 0)
 		memset(memory, 0, size);
 	return memory;
 }
 
-void c_client::function_3c20d2(void *memory, dword tag)
+// @retail 0x3c20d2
+void c_client::memory_free(void *memory, dword tag)
 {
-	function_3c2073(memory, tag);
+	online_free(memory, tag);
 }
 
-void c_client::function_3c20d7(void *memory)
+// The same for callers that do not know the tag.
+// @retail 0x3c20d7
+void c_client::memory_free_untagged(void *memory)
 {
-	function_3c2073(memory, 0);
+	online_free(memory, 0);
 }
 
-void *c_client::function_3c20e5(dword size, dword tag)
+// Memory from the library's own heap; the tag is not used.
+// @retail 0x3c20e5
+void *c_client::heap_allocate(dword size, dword tag)
 {
 	return RtlAllocateHeap(heap, 0, size);
 }
 
-void *c_client::function_3c20f9(dword size, dword tag)
+// The same, filled with zeros.
+// @retail 0x3c20f9
+void *c_client::heap_allocate_cleared(dword size, dword tag)
 {
 	return RtlAllocateHeap(heap, 8, size);
 }
 
-void c_client::function_3c210d(void *memory)
+// @retail 0x3c210d
+void c_client::heap_free(void *memory)
 {
 	if (memory != 0)
 		HeapFree(heap, 0, memory);

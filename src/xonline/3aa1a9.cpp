@@ -14,7 +14,7 @@
 
 #define MESSAGE_DETAILS_WANTED       0x200000   // set here: a listener waits for the attributes
 #define MESSAGE_FOR_ANY_TITLE        0x800000   // wanted even if it comes from another title
-#define WANTED_BY_ANY_TITLE          4          // flag for function_3a924f
+#define WANTED_BY_ANY_TITLE          4          // flag for messages_is_wanted
 
 #define TASK_UPLOADING               0          // states of a message task: the files go first
 #define TASK_SENT                    1          // the request is under way
@@ -254,8 +254,8 @@ struct c_events
 	dword unknown_00;
 	struct { dword loading; byte unknown_04[0xb0 - 4]; } users[4]; // loading: the messages have not been read since the logon
 
-	void function_3bbaa8(long user, s_message *message);
-	long function_3bbd14(long user, long silent, s_numbers *added, s_numbers *removed);
+	void events_add_notice(long user, s_message *message);
+	long events_get_message_news(long user, long silent, s_numbers *added, s_numbers *removed);
 };
 
 struct s_message_summary;
@@ -280,61 +280,64 @@ struct c_client
 	dword title_count;            // 0x185c: other titles whose messages the title wants
 	dword titles[1];              // 0x1860
 
-	void function_3aa1a9(s_draft *draft, s_user_id user, qword *total);
-	HRESULT function_3aa282(long user, s_message_summary *out, dword *count);
-	HRESULT function_3aa39b(long user, long number, long block);
-	HRESULT function_3aa54d(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out);
-	HRESULT function_3aa83a(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body);
-	HRESULT function_3aa93a(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out);
-	HRESULT function_3aaa12(s_message_task *task);
-	HRESULT function_3aae77(s_message_task *task);
-	long function_3ab026(s_message_task *task, long user, long number);
-	HRESULT function_3ab06f(long user, long number, dword set, dword clear, void *event, s_message_task **out);
-	HRESULT function_3ab112(long user, void *event, s_message_task **out);
-	HRESULT function_3ab1d9(long user, long number, void *event, s_message_task **out);
-	void function_3ab2b5(s_logon_task *logon_task);
+	void messages_draft_name_files(s_draft *draft, s_user_id user, qword *total);
+	HRESULT messages_enumerate(long user, s_message_summary *out, dword *count);
+	HRESULT messages_delete(long user, long number, long block);
+	HRESULT messages_send(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out);
+	HRESULT message_task_new_carrier(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body);
+	HRESULT messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out);
+	HRESULT messages_list_step(s_message_task *task);
+	HRESULT messages_fetch_step(s_message_task *task);
+	long messages_is_fetching(s_message_task *task, long user, long number);
+	HRESULT messages_details(long user, long number, dword set, dword clear, void *event, s_message_task **out);
+	HRESULT messages_list_start(long user, void *event, s_message_task **out);
+	HRESULT messages_fetch_start(long user, long number, void *event, s_message_task **out);
+	void messages_step(s_logon_task *logon_task);
 
-	s_user *function_3a0f6c();
-	HRESULT function_3a38b7(long service, void *);
-	HRESULT function_3a9299(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply);
-	void function_3a936e(s_message_task *task);
-	long function_3a924f(byte type, dword flags);
-	HRESULT function_3a9407(s_message_task *task);
-	HRESULT function_3a94b5(s_message_task *task);
-	long function_3a9881(s_message *message);
-	void function_3a9c60(long user, s_message *message);
-	long function_3a9e39(s_message *message, long *listed);
-	HRESULT function_3a9e99(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_request **body, void **reply);
-	HRESULT function_3a9f0c(s_message_task *task);
-	long function_3aa003(long user, s_message *message);
-	HRESULT function_3aca10(long, long user, const wchar *name, qword time, const char *path, dword flags, void *event, void **task);
-	HRESULT function_3acd01(long, long user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **task);
-	void function_3aeb54(long user, s_message *message);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b9d63(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
-	HRESULT function_3ba40f(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
-	void function_3c1f83(s_request *);
-	void *function_3c209b(dword size, dword tag);
-	void *function_3c20e5(dword size, dword tag);
-	void function_3b064a(void *task);
+	s_user *logon_get_users();
+	HRESULT service_get_info(long service, void *);
+	HRESULT message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply);
+	void message_task_close(s_message_task *task);
+	long messages_is_wanted(byte type, dword flags);
+	HRESULT messages_delete_step(s_message_task *task);
+	HRESULT messages_send_step(s_message_task *task);
+	long messages_is_valid(s_message *message);
+	void messages_tell_removed(long user, s_message *message);
+	long messages_is_for_us(s_message *message, long *listed);
+	HRESULT message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_request **body, void **reply);
+	HRESULT messages_details_step(s_message_task *task);
+	long messages_add(long user, s_message *message);
+	HRESULT storage_upload_folder_start(long, long user, const wchar *name, qword time, const char *path, dword flags, void *event, void **task);
+	HRESULT storage_upload_memory_start(long, long user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **task);
+	void teams_message_arrived(long user, s_message *message);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT web_request_get_results(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT web_request_init(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
+	void web_request_shut_down(s_request *);
+	void *memory_allocate(dword size, dword tag);
+	void *heap_allocate(dword size, dword tag);
+	void task_init(void *task);
 	dword function_3cfd65(void *address, long);
 };
 
-extern c_client *data_48480c;
+extern c_client *g_online_client;
 
 void __stdcall function_3303f3(qword *);
-void __stdcall function_3a8453(const s_message *message, s_message_summary *out, long listed);
-void __stdcall function_3a84d8(word minutes, qword *time);
-long __stdcall function_3a851f(const s_message *message, const qword *now);
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+void __stdcall online_message_summarize(const s_message *message, s_message_summary *out, long listed);
+void __stdcall online_message_file_end(word minutes, qword *time);
+long __stdcall online_message_is_over(const s_message *message, const qword *now);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 long __stdcall function_3cd0c0(void *out, dword size);
 
 struct s_message_summary { byte unknown_00[0x40]; };
 
 // The next three functions belong to 3a8cfa.cpp; both files are one source in retail, the callers here depend on their bodies.
 
-long c_client::function_3a9e39(s_message *message, long *listed)
+// True if the message is from this title or is wanted all the same. Says whether it is from one of the other titles that the
+// title has named.
+// @retail 0x3a9e39
+long c_client::messages_is_for_us(s_message *message, long *listed)
 {
 	*listed = 0;
 	if (message->title_id == title_id)
@@ -350,16 +353,19 @@ long c_client::function_3a9e39(s_message *message, long *listed)
 	dword flags = 0;
 	if (message->flags & MESSAGE_FOR_ANY_TITLE)
 		flags = WANTED_BY_ANY_TITLE;
-	return function_3a924f(message->type, flags);
+	return messages_is_wanted(message->type, flags);
 }
 
-HRESULT c_client::function_3a9299(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply)
+// Makes a task in one block with the data of its maker, the request and the reply. The library's own tasks come from its own
+// heap.
+// @retail 0x3a9299
+HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply)
 {
-	*task = (s_message_task *)(internal != 0 ? function_3c20e5(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK) : function_3c209b(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK));
+	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK) : memory_allocate(info_size + body_size + reply_size + 0x17c, TAG_MESSAGE_TASK));
 	if (*task == 0)
 		return E_OUTOFMEMORY;
 	(*task)->internal = internal;
-	function_3b064a(*task);
+	task_init(*task);
 	(*task)->run = run;
 	(*task)->cleanup = cleanup;
 	(*task)->event = event;
@@ -376,10 +382,12 @@ HRESULT c_client::function_3a9299(void *internal, dword info_size, dword body_si
 	return 0;
 }
 
-HRESULT c_client::function_3a9e99(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_request **body, void **reply)
+// Makes a task and fills in the head of its request.
+// @retail 0x3a9e99
+HRESULT c_client::message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_request **body, void **reply)
 {
 	void *info;
-	HRESULT result = function_3a9299(internal, 0, body_size, reply_size, user, run, &c_client::function_3a936e, event, task, (void **)body, &info, reply);
+	HRESULT result = message_task_new(internal, 0, body_size, reply_size, user, run, &c_client::message_task_close, event, task, (void **)body, &info, reply);
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = type;
@@ -390,7 +398,9 @@ HRESULT c_client::function_3a9e99(void *internal, dword type, dword body_size, d
 	return result;
 }
 
-void c_client::function_3aa1a9(s_draft *draft, s_user_id user, qword *total)
+// Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes.
+// @retail 0x3aa1a9
+void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *total)
 {
 	*total = 0;
 	if (draft->upload_count > 0)
@@ -402,7 +412,7 @@ void c_client::function_3aa1a9(s_draft *draft, s_user_id user, qword *total)
 		{
 			s_attribute *attribute = &draft->attributes.items[file->attribute].attribute;
 			s_attached_file *stored = (s_attached_file *)(draft->data + attribute->offset);
-			function_3c1133(stored->name, FILE_NAME_SIZE, "//msg.%02x/u:%016I64x/%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x_%02x",
+			online_print(stored->name, FILE_NAME_SIZE, "//msg.%02x/u:%016I64x/%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x_%02x",
 				(byte)(user.flags >> 8), user.id, guid.a, guid.b, guid.c, guid.d[0], guid.d[1], guid.d[2], guid.d[3],
 				guid.d[4], guid.d[5], guid.d[6], guid.d[7], attribute->id);
 			*total += stored->size;
@@ -410,7 +420,9 @@ void c_client::function_3aa1a9(s_draft *draft, s_user_id user, qword *total)
 	}
 }
 
-HRESULT c_client::function_3aa282(long user, s_message_summary *out, dword *count)
+// Copies the messages that the title may see. A success code of its own says that the list has not come from the server yet.
+// @retail 0x3aa282
+HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *count)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -427,18 +439,18 @@ HRESULT c_client::function_3aa282(long user, s_message_summary *out, dword *coun
 	while (left > 0)
 	{
 		left--;
-		if (function_3a851f(message, &now))
+		if (online_message_is_over(message, &now))
 		{
-			if (function_3a9e39(message, &listed))
-				function_3a9c60(user, message);
+			if (messages_is_for_us(message, &listed))
+				messages_tell_removed(user, message);
 			memcpy(message, message + 1, left * sizeof(s_message));
 			states[user].messages->count--;
 		}
 		else
 		{
-			if (function_3a9e39(message, &listed))
+			if (messages_is_for_us(message, &listed))
 			{
-				function_3a8453(message, next, listed);
+				online_message_summarize(message, next, listed);
 				written++;
 				next++;
 			}
@@ -450,7 +462,9 @@ HRESULT c_client::function_3aa282(long user, s_message_summary *out, dword *coun
 	return result;
 }
 
-HRESULT c_client::function_3aa39b(long user, long number, long block)
+// Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs.
+// @retail 0x3aa39b
+HRESULT c_client::messages_delete(long user, long number, long block)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -462,11 +476,11 @@ HRESULT c_client::function_3aa39b(long user, long number, long block)
 		if (message->number == number)
 		{
 			long listed;
-			if (function_3a9e39(message, &listed))
+			if (messages_is_for_us(message, &listed))
 			{
 				s_message_request *body;
 				void *reply;
-				result = function_3a9e99(0, REQUEST_DELETE, 0x30, 0x100, user, &c_client::function_3a9407, logon->event, &task, &body, &reply);
+				result = message_task_new_request(0, REQUEST_DELETE, 0x30, 0x100, user, &c_client::messages_delete_step, logon->event, &task, &body, &reply);
 				if (SUCCEEDED(result))
 				{
 					body->user_id = states[user].user_id;
@@ -476,7 +490,7 @@ HRESULT c_client::function_3aa39b(long user, long number, long block)
 						body->set |= BLOCK_SENDER;
 					if (states[user].messages->task == 0)
 					{
-						result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x100, 0, 0, body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x100, 0, 0, body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 							goto done;
 						task->request_open = 1;
@@ -489,14 +503,14 @@ HRESULT c_client::function_3aa39b(long user, long number, long block)
 						states[user].messages->waiting = task;
 					}
 					task = 0;
-					function_3a9c60(user, message);
+					messages_tell_removed(user, message);
 					states[user].messages->count--;
 					if (i < states[user].messages->count)
 						memmove(message, message + 1, (states[user].messages->count - i) * sizeof(s_message));
 				}
 done:
 				if (task != 0)
-					function_3a936e(task);
+					message_task_close(task);
 			}
 			break;
 		}
@@ -504,7 +518,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3aa54d(long user, s_draft *draft, dword count, const s_user_id *to, void *event, s_message_task **out)
+// Sends a message to one or more users.
+// @retail 0x3aa54d
+HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_user_id *to, void *event, s_message_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -526,11 +542,11 @@ HRESULT c_client::function_3aa54d(long user, s_draft *draft, dword count, const 
 	}
 	dword body_size = attributes_size + count * 8 + 0x4e;
 	dword reply_size = count * 12 + 0x126;
-	result = function_3a9e99(0, REQUEST_SEND, body_size, reply_size, user, &c_client::function_3a94b5, event, &task, (s_message_request **)&body, &reply);
+	result = message_task_new_request(0, REQUEST_SEND, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_request **)&body, &reply);
 	if (SUCCEEDED(result))
 	{
 		qword total;
-		function_3aa1a9(draft, online_users[user].id, &total);
+		messages_draft_name_files(draft, online_users[user].id, &total);
 		task->total_size = total + body_size;
 		body->user_id = states[user].user_id;
 		body->context = draft->context;
@@ -541,7 +557,7 @@ HRESULT c_client::function_3aa54d(long user, s_draft *draft, dword count, const 
 		body->user_count = (word)count;
 		body->type = draft->type;
 		memset(body->name, 0, sizeof(body->name));
-		s_user *me = function_3a0f6c();
+		s_user *me = logon_get_users();
 		strncpy(body->name, me[user].name, sizeof(body->name));
 		qword *ids = body->users;
 		const s_user_id *next = to;
@@ -559,18 +575,18 @@ HRESULT c_client::function_3aa54d(long user, s_draft *draft, dword count, const 
 			s_upload *file = &draft->uploads[draft->upload_count - 1];
 			s_attached_file *info = (s_attached_file *)(draft->data + draft->attributes.items[file->attribute].attribute.offset);
 			MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-			function_3a84d8(draft->minutes, &time);
+			online_message_file_end(draft->minutes, &time);
 			if (info->size == 0)
-				result = function_3aca10(FILE_OF_MESSAGE, user, name, time, file->path, 0, event, &file->task);
+				result = storage_upload_folder_start(FILE_OF_MESSAGE, user, name, time, file->path, 0, event, &file->task);
 			else
-				result = function_3acd01(FILE_OF_MESSAGE, user, name, time, file->data, info->size, 0, event, &file->task);
+				result = storage_upload_memory_start(FILE_OF_MESSAGE, user, name, time, file->data, info->size, 0, event, &file->task);
 			if (FAILED(result))
 				goto done;
 			task->state = TASK_UPLOADING;
 		}
 		else
 		{
-			result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_SEND, MESSAGE_PATH, reply, reply_size, 0, 0, body, body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+			result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_SEND, MESSAGE_PATH, reply, reply_size, 0, 0, body, body_size, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 			if (FAILED(result))
 				goto done;
 			task->request_open = 1;
@@ -583,11 +599,13 @@ HRESULT c_client::function_3aa54d(long user, s_draft *draft, dword count, const 
 	}
 done:
 	if (task != 0)
-		function_3a936e(task);
+		message_task_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3aa83a(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body)
+// Makes a task for a request to any service that may carry a message. The address is kept, since the files are stored first.
+// @retail 0x3aa83a
+HRESULT c_client::message_task_new_carrier(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body)
 {
 	qword total = 0;
 	s_draft *carried;
@@ -596,14 +614,14 @@ HRESULT c_client::function_3aa83a(dword service, dword method, const char *url, 
 	s_message_task *task;
 	s_post *post;
 	void *reply;
-	HRESULT result = function_3a9299(0, info_size + sizeof(s_post) - 4, body_size, reply_size, user, run, cleanup, event, &task, (void **)&post, body, &reply);
+	HRESULT result = message_task_new(0, info_size + sizeof(s_post) - 4, body_size, reply_size, user, run, cleanup, event, &task, (void **)&post, body, &reply);
 	if (SUCCEEDED(result))
 	{
 		if (draft != 0)
 		{
 			carried->task = task;
 			task->draft = carried;
-			function_3aa1a9(carried, online_users[task->user].id, &total);
+			messages_draft_name_files(carried, online_users[task->user].id, &total);
 		}
 		task->total_size = body_size + total;
 		post->service = service;
@@ -618,21 +636,23 @@ HRESULT c_client::function_3aa83a(dword service, dword method, const char *url, 
 	return result;
 }
 
-HRESULT c_client::function_3aa93a(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
+// Asks for a message with its attributes; the server can change its flags at the same time.
+// @retail 0x3aa93a
+HRESULT c_client::messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
 {
 	*out = 0;
 	s_message_task *task = 0;
 	s_message_request *body;
 	void *reply;
 	dword reply_size = size + 0x158;
-	HRESULT result = function_3a9e99(internal, REQUEST_DETAILS, 0x34, reply_size, user, &c_client::function_3a9f0c, event, &task, &body, &reply);
+	HRESULT result = message_task_new_request(internal, REQUEST_DETAILS, 0x34, reply_size, user, &c_client::messages_details_step, event, &task, &body, &reply);
 	if (SUCCEEDED(result))
 	{
 		body->user_id = states[user].user_id;
 		body->number = number;
 		body->set = set;
 		body->clear = clear;
-		result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, reply, reply_size, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, reply, reply_size, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -642,17 +662,20 @@ HRESULT c_client::function_3aa93a(void *internal, long user, long number, word s
 		}
 	}
 	if (task != 0)
-		function_3a936e(task);
+		message_task_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3aaa12(s_message_task *task)
+// Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes
+// on with the details of the first message that a listener wants.
+// @retail 0x3aaa12
+HRESULT c_client::messages_list_step(s_message_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
 	case TASK_SENT:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == 0)
 			break;
 		if (SUCCEEDED(result))
@@ -661,7 +684,7 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 			dword size;
 			qword start, end;
 			dword status;
-			result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				s_list_reply *reply;
@@ -686,9 +709,9 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 						word i, j;
 						for (i = 0; i < *count; message++, i++)
 						{
-							if (!function_3a9881(message))
+							if (!messages_is_valid(message))
 								goto bad;
-							if (!function_3a851f(message, &now))
+							if (!online_message_is_over(message, &now))
 							{
 								entry = list->messages;
 								for (j = 0; j < list->count; entry++, j++)
@@ -725,8 +748,8 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 									entry->flags &= ~MESSAGE_DETAILS_WANTED;
 									list->details_count--;
 								}
-								if (function_3a9e39(entry, &listed))
-									function_3a9c60(task->user, entry);
+								if (messages_is_for_us(entry, &listed))
+									messages_tell_removed(task->user, entry);
 							}
 						}
 						long wanted = 0;
@@ -738,10 +761,10 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 						entry = list->messages;
 						for (i = 0; i < *count; message++, i++)
 						{
-							if (!function_3a851f(message, &now))
+							if (!online_message_is_over(message, &now))
 							{
 								*entry = *message;
-								if (is_new[i] && function_3a9e39(entry, &listed))
+								if (is_new[i] && messages_is_for_us(entry, &listed))
 								{
 									long unwanted = 1;
 									for (dword k = 0; k < MOST_LISTENERS; k++)
@@ -766,9 +789,9 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 											}
 										}
 									}
-									function_3aeb54(task->user, entry);
+									teams_message_arrived(task->user, entry);
 									if (unwanted)
-										events.function_3bbaa8(task->user, entry);
+										events.events_add_notice(task->user, entry);
 								}
 								entry++;
 								list->count++;
@@ -778,10 +801,10 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 						}
 						if (wanted != 0)
 						{
-							function_3c1f83(&task->request);
+							web_request_shut_down(&task->request);
 							memset(&task->request, 0, sizeof(task->request));
 							task->request_open = 0;
-							task->run = &c_client::function_3a9f0c;
+							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
 							body->type = REQUEST_DETAILS;
 							body->size = 0x14;
@@ -792,7 +815,7 @@ HRESULT c_client::function_3aaa12(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, answer, wanted_size + 0x158, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, answer, wanted_size + 0x158, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -819,13 +842,15 @@ bad:
 	return result;
 }
 
-HRESULT c_client::function_3aae77(s_message_task *task)
+// Waits for one new message and adds it to the list. Goes on with its details if a listener wants them.
+// @retail 0x3aae77
+HRESULT c_client::messages_fetch_step(s_message_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
 	case TASK_SENT:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == 0)
 			break;
 		if (SUCCEEDED(result))
@@ -834,7 +859,7 @@ HRESULT c_client::function_3aae77(s_message_task *task)
 			dword size;
 			qword start, end;
 			dword status;
-			result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				s_message_reply *reply;
@@ -844,16 +869,16 @@ HRESULT c_client::function_3aae77(s_message_task *task)
 					if (SUCCEEDED(result))
 					{
 						s_message *message = &reply->message;
-						if (!function_3a9881(message))
+						if (!messages_is_valid(message))
 							goto bad;
-						if (function_3aa003(task->user, message))
+						if (messages_add(task->user, message))
 						{
 							long number = reply->message.number;
 							word message_size = reply->message.size;
-							function_3c1f83(&task->request);
+							web_request_shut_down(&task->request);
 							memset(&task->request, 0, sizeof(task->request));
 							task->request_open = 0;
-							task->run = &c_client::function_3a9f0c;
+							task->run = &c_client::messages_details_step;
 							s_message_request *body = &task->body;
 							body->type = REQUEST_DETAILS;
 							body->size = 0x14;
@@ -864,7 +889,7 @@ HRESULT c_client::function_3aae77(s_message_task *task)
 							body->set = 0;
 							body->clear = 0;
 							void *const &answer = body->reply;     // a reference only for the compiler
-							result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, answer, message_size + 0x158, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+							result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_DETAILS, MESSAGE_PATH, answer, message_size + 0x158, 0, 0, body, 0x34, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -891,29 +916,36 @@ bad:
 	return result;
 }
 
-long c_client::function_3ab026(s_message_task *task, long user, long number)
+// True if the task fetches the message with this number.
+// @retail 0x3ab026
+long c_client::messages_is_fetching(s_message_task *task, long user, long number)
 {
-	if (task->run != &c_client::function_3aae77)
+	if (task->run != &c_client::messages_fetch_step)
 		return 0;
 	return task->body.number == number;
 }
 
-HRESULT __stdcall function_3ab04a(long user, s_message_summary *out, dword *count)
+// @retail 0x3ab04a
+HRESULT __stdcall XOnlineMessageEnumerate(long user, s_message_summary *out, dword *count)
 {
-	return data_48480c->function_3aa282(user, out, count);
+	return g_online_client->messages_enumerate(user, out, count);
 }
 
-HRESULT __stdcall function_3ab055(long user, long number, long block)
+// @retail 0x3ab055
+HRESULT __stdcall XOnlineMessageDelete(long user, long number, long block)
 {
-	return data_48480c->function_3aa39b(user, number, block);
+	return g_online_client->messages_delete(user, number, block);
 }
 
-HRESULT __stdcall function_3ab060(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
+// @retail 0x3ab060
+HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
 {
-	return data_48480c->function_3aa54d(user, draft, count, users, event, out);
+	return g_online_client->messages_send(user, draft, count, users, event, out);
 }
 
-HRESULT c_client::function_3ab06f(long user, long number, dword set, dword clear, void *event, s_message_task **out)
+// Asks for the attributes of a message in the list; flags to set and to clear are sent along and changed here too.
+// @retail 0x3ab06f
+HRESULT c_client::messages_details(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -924,11 +956,11 @@ HRESULT c_client::function_3ab06f(long user, long number, dword set, dword clear
 		if (message->number == number)
 		{
 			long listed;
-			if (!function_3a9e39(message, &listed))
+			if (!messages_is_for_us(message, &listed))
 				break;
 			if (message->size == 0)
 				return MESSAGES_NO_DETAILS;
-			HRESULT result = function_3aa93a(0, user, message->number, message->size, set, clear, event, out);
+			HRESULT result = messages_details_start(0, user, message->number, message->size, set, clear, event, out);
 			if (SUCCEEDED(result))
 				message->flags = (message->flags | set) & ~clear;
 			return result;
@@ -937,18 +969,20 @@ HRESULT c_client::function_3ab06f(long user, long number, dword set, dword clear
 	return MESSAGES_NOT_FOUND;
 }
 
-HRESULT c_client::function_3ab112(long user, void *event, s_message_task **out)
+// Asks for all messages of a user.
+// @retail 0x3ab112
+HRESULT c_client::messages_list_start(long user, void *event, s_message_task **out)
 {
 	*out = 0;
 	s_message_task *task = 0;
 	s_message_request *body;
 	void *reply;
-	HRESULT result = function_3a9e99((void *)1, REQUEST_LIST, 0x34, 0x1a8a, user, &c_client::function_3aaa12, event, &task, &body, &reply);
+	HRESULT result = message_task_new_request((void *)1, REQUEST_LIST, 0x34, 0x1a8a, user, &c_client::messages_list_step, event, &task, &body, &reply);
 	if (SUCCEEDED(result))
 	{
 		body->size = 8;
 		body->user_id = states[user].user_id;
-		result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1a8a, 0, 0, body, 0x28, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1a8a, 0, 0, body, 0x28, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -958,23 +992,25 @@ HRESULT c_client::function_3ab112(long user, void *event, s_message_task **out)
 		}
 	}
 	if (task != 0)
-		function_3a936e(task);
+		message_task_close(task);
 	return result;
 }
 
-HRESULT c_client::function_3ab1d9(long user, long number, void *event, s_message_task **out)
+// Asks for one new message.
+// @retail 0x3ab1d9
+HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_message_task **out)
 {
 	*out = 0;
 	s_message_task *task = 0;
 	s_message_request *body;
 	void *reply;
-	HRESULT result = function_3a9e99((void *)1, REQUEST_ONE, 0x34, 0x1158, user, &c_client::function_3aae77, event, &task, &body, &reply);
+	HRESULT result = message_task_new_request((void *)1, REQUEST_ONE, 0x34, 0x1158, user, &c_client::messages_fetch_step, event, &task, &body, &reply);
 	if (SUCCEEDED(result))
 	{
 		body->size = 12;
 		body->user_id = states[user].user_id;
 		body->number = number;
-		result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1158, 0, 0, body, 0x2c, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+		result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, reply, 0x1158, 0, 0, body, 0x2c, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -984,16 +1020,20 @@ HRESULT c_client::function_3ab1d9(long user, long number, void *event, s_message
 		}
 	}
 	if (task != 0)
-		function_3a936e(task);
+		message_task_close(task);
 	return result;
 }
 
-HRESULT __stdcall function_3ab2a6(long user, long number, dword set, dword clear, void *event, s_message_task **out)
+// @retail 0x3ab2a6
+HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {
-	return data_48480c->function_3ab06f(user, number, set, clear, event, out);
+	return g_online_client->messages_details(user, number, set, clear, event, out);
 }
 
-void c_client::function_3ab2b5(s_logon_task *logon_task)
+// Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at
+// a time: deletions, the whole list, details, single messages.
+// @retail 0x3ab2b5
+void c_client::messages_step(s_logon_task *logon_task)
 {
 	long silent = 0;
 	long any = 0;
@@ -1016,9 +1056,9 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 			any = 1;
 			if (list->task != 0)
 			{
-				if (function_3b065b(list->task) != 0)
+				if (task_continue(list->task) != 0)
 				{
-					function_3b0670(list->task);
+					task_close(list->task);
 					list->task = 0;
 					while (list->waiting != 0)
 					{
@@ -1026,10 +1066,10 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 						list->waiting = task->next;
 						byte *body = task->data;
 						void *const &answer = body + 0x30;     // a reference only for the compiler
-						HRESULT result = function_3ba40f(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, answer, 0x100, 0, 0, body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
+						HRESULT result = web_request_init(MESSAGE_SERVICE, MESSAGE_METHOD_OTHER, MESSAGE_PATH, answer, 0x100, 0, 0, body, 0x30, REQUEST_TIMEOUT, task->event, &task->request, 0, 0);
 						if (FAILED(result))
 						{
-							function_3a936e(task);
+							message_task_close(task);
 							states[i].flags |= USER_READ_MESSAGES;
 						}
 						else
@@ -1048,7 +1088,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 			s_numbers added, removed;
 			memset(&added, 0, sizeof(added));
 			memset(&removed, 0, sizeof(removed));
-			if (events.function_3bbd14(i, silent, &added, &removed))
+			if (events.events_get_message_news(i, silent, &added, &removed))
 			{
 				if (added.count <= 3 && removed.count <= 3)
 				{
@@ -1061,8 +1101,8 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 							if (message->number == removed.numbers[j])
 							{
 								long listed;
-								if (function_3a9e39(message, &listed))
-									function_3a9c60(i, message);
+								if (messages_is_for_us(message, &listed))
+									messages_tell_removed(i, message);
 								list->count--;
 								if (index < list->count)
 									memmove(message, message + 1, (list->count - index) * sizeof(s_message));
@@ -1071,7 +1111,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 						}
 						if (index >= count)
 						{
-							if (list->task != 0 && function_3ab026(list->task, i, removed.numbers[j]))
+							if (list->task != 0 && messages_is_fetching(list->task, i, removed.numbers[j]))
 							{
 								states[i].flags |= USER_READ_MESSAGES;
 								added.count = 0;
@@ -1123,7 +1163,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 	}
 	if (any && !busy && !silent)
 	{
-		if (FAILED(function_3a38b7(MESSAGE_SERVICE, 0)))
+		if (FAILED(service_get_info(MESSAGE_SERVICE, 0)))
 		{
 			for (i = 0; i < 4; i++)
 			{
@@ -1145,7 +1185,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 					{
 						states[i].flags &= ~USER_READ_MESSAGES;
 						list->new_count = 0;
-						if (function_3ab112(i, logon_task->event, &list->task) == 0)
+						if (messages_list_start(i, logon_task->event, &list->task) == 0)
 							return;
 					}
 					if (list->details_count > 0)
@@ -1157,7 +1197,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 							{
 								message->flags &= ~MESSAGE_DETAILS_WANTED;
 								list->details_count--;
-								if (function_3aa93a((void *)1, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
+								if (messages_details_start((void *)1, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
 									return;
 							}
 						}
@@ -1173,7 +1213,7 @@ void c_client::function_3ab2b5(s_logon_task *logon_task)
 						list->new_count--;
 						if (list->new_count > 0)
 							memmove(&list->new_numbers[0], &list->new_numbers[1], list->new_count * sizeof(long));
-						if (function_3ab1d9(i, number, logon_task->event, &list->task) == 0)
+						if (messages_fetch_start(i, number, logon_task->event, &list->task) == 0)
 							return;
 					}
 				}

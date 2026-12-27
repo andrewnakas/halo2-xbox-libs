@@ -42,6 +42,8 @@ extern "C"
 }
 
 struct __single_inheritance c_client;
+typedef HRESULT (c_client::*client_method)(void *);           // a step of a task or a call-back of a request, whatever it is given
+#define CLIENT_METHOD(name) reinterpret_cast<client_method>(&c_client::name)
 struct s_file_request;
 struct s_file_task;
 struct s_lookup_task;
@@ -52,16 +54,16 @@ struct s_server { dword address; word port; word unknown_6; dword unknown_8; };
 
 struct s_stream                   // where the body comes from, and who is told
 {
-	void (*more)();
-	void (*received)();           // 0x4
-	void (*notify)();             // 0x8
-	void (*close)();              // 0xc
+	client_method more;
+	client_method received;           // 0x4
+	client_method notify;             // 0x8
+	client_method close;              // 0xc
 	void *before;                 // 0x10
 	void *block;                  // 0x14
 	void *after;                  // 0x18
 };
 
-struct s_wait_task { void (*run)(); void *cleanup; void *event; long state; };
+struct s_wait_task { client_method run; void *cleanup; void *event; long state; };
 
 struct s_request                  // 0x150 bytes: a web request
 {
@@ -274,61 +276,62 @@ struct c_client
 	byte unknown_0c[0x1850 - 0xc];
 	dword storage_title_id;       // 0x1850: the title whose storage is used
 
-	HRESULT function_3c737a(dword facility);
-	HRESULT function_3c7394(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size);
-	HRESULT function_3c75b1(dword facility, const char *name, char *out, dword *size);
-	HRESULT function_3c7761(void *task, s_address *out);
-	HRESULT function_3c77a3(s_file_request *task);
-	void function_3c791a(s_file_task *task);
-	HRESULT function_3c7955(long facility, dword user, char *out, dword *size, void *event, void **task);
-	HRESULT function_3c79f2(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size);
-	HRESULT function_3c7b28(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (*close)(), void (*received)());
-	HRESULT function_3c817c(void *file, dword size);
-	HRESULT function_3c81d1(const char *text, dword length, qword *out);
-	HRESULT function_3c8296(s_install *task, const byte *data, dword size);
-	void function_3c8489(s_lookup_task *task);
-	HRESULT function_3c850a(s_lookup_task *task, s_server *out);
-	HRESULT function_3c85d2(s_lookup_task *task);
+	HRESULT storage_check_facility(dword facility);
+	HRESULT storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size);
+	HRESULT storage_get_folder(dword facility, const char *name, char *out, dword *size);
+	HRESULT storage_get_server(void *task, s_address *out);
+	HRESULT storage_file_request_run(s_file_request *task);
+	void storage_block_close(s_file_task *task);
+	HRESULT storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task);
+	HRESULT storage_make_path(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size);
+	HRESULT storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), client_method close, client_method received);
+	HRESULT file_set_size(void *file, dword size);
+	HRESULT hex_to_number(const char *text, dword length, qword *out);
+	HRESULT package_read_server_list(s_install *task, const byte *data, dword size);
+	void storage_lookup_close(s_lookup_task *task);
+	HRESULT storage_lookup_get_result(s_lookup_task *task, s_server *out);
+	HRESULT storage_lookup_run(s_lookup_task *task);
 
-	void function_3a08e5(dword *out);
-	s_user *function_3a0f6c();
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3ae9ae(dword mask, char *buffer, dword *size);
-	HRESULT function_3afcc9(dword mask, void *event, s_request *target, char *out, dword size, void **task);
-	HRESULT function_3b99e0(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request);
-	HRESULT function_3ba40f(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
-	void function_3ba6a3(word *length, char *out, const wchar *text);
-	HRESULT function_3bec86(void *file, long (__stdcall *compare)(const void *, const void *));
-	void function_3bf685(void *file);
-	HRESULT function_3c048b(void *file, s_query *query);
-	HRESULT function_3c04ed(void *file, s_query *query);
-	HRESULT function_3c0540(void *file, s_query *query);
-	HRESULT function_3c0596(void *file, void *task);
-	HRESULT function_3c10f5(void *file, void *task, const void *key, const void *data, long);
-	HRESULT function_3c1515(dword service, const char *path, dword address, byte *out, dword *size, const char *headers, dword headers_size, qword length, dword flags);
-	HRESULT function_3c17a8(const char *url, dword length, const char **path, dword *path_length);
-	HRESULT function_3c17e0(const char *url, dword length, dword *address, word *port);
-	void function_3c1f83(s_request *request);
-	void function_3c20d2(void *, dword tag);
-	void *function_3c20f9(dword size, dword tag);
-	void function_3c210d(void *);
-	HRESULT function_3c8a68(dword id, dword *address);
-	HRESULT function_3c8ab3(const wchar *name, long, long, void *event, void **task);
+	HRESULT console_get_id(dword *out);
+	byte *text_to_utf8(word *length, byte *out, const wchar *text);
+	s_user *logon_get_users();
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT teams_pack_info(dword mask, char *buffer, dword *size);
+	HRESULT teams_ask_start(dword mask, void *event, s_request *target, char *out, dword size, void **task);
+	HRESULT web_request_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request);
+	HRESULT web_request_init(dword service, long, const char *path, void *reply, dword reply_size, const char *headers, dword headers_size, const void *body, dword body_size, dword timeout, void *event, s_request *request, void *options, void *before);
+	HRESULT cache_set_compare(void *file, long (__stdcall *compare)(const void *, const void *));
+	void cache_close(void *file);
+	HRESULT cache_find(void *file, s_query *query);
+	HRESULT cache_find_next(void *file, s_query *query);
+	HRESULT cache_remove(void *file, s_query *query);
+	HRESULT cache_save_and_close(void *file, void *task);
+	HRESULT cache_store(void *file, void *task, const void *key, const void *data, long);
+	HRESULT web_request_print_post(dword service, const char *path, dword address, byte *out, dword *size, const char *headers, dword headers_size, qword length, dword flags);
+	HRESULT web_url_find_path(const char *url, dword length, const char **path, dword *path_length);
+	HRESULT web_url_read_address(const char *url, dword length, dword *address, word *port);
+	void web_request_shut_down(s_request *request);
+	void memory_free(void *, dword tag);
+	void *heap_allocate_cleared(dword size, dword tag);
+	void heap_free(void *);
+	HRESULT storage_open_server(dword id, dword *address);
+	HRESULT storage_lookup_start(const wchar *name, long, long, void *event, void **task);
+
+	HRESULT web_request_has_more(void *);
+	HRESULT web_request_no_callback(void *);
+	HRESULT web_request_block_ready(void *);
+	HRESULT web_request_copy_block(void *);
 };
 
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...);
+int __cdecl online_print(char *out, dword size, const char *format, ...);
 void __stdcall function_2d61cb(void *event);
 void __stdcall function_3303f3(s_time *time);
-void function_3b9b4f();
-void function_3b9b7b();
-void function_3b9b80();
-void function_3b9be5();
 
-extern const char *const data_56c570[6];      // folders by kind
-extern const char *data_56c6fc;
-extern dword data_56c700;
+extern const char *const g_online_storage_folders[6];      // folders by kind
+extern const char *g_online_storage_lookup_headers;
+extern dword g_online_storage_lookup_headers_size;
 
 #define LAST_ERROR() HRESULT_FROM_WIN32(GetLastError())
 #define ONLINE_DONE 0x1500f0             // the task is finished
@@ -379,7 +382,9 @@ extern dword data_56c700;
 #define LOOKUP_FAILED 8
 #define LOOKUP_DONE 9
 
-HRESULT __stdcall function_3c7292(const byte *name, dword *size)
+// Checks that the lengths in the record of a name fit together, and gives the size that it should have.
+// @retail 0x3c7292
+HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 {
 	HRESULT result;
 	dword length = sizeof(s_name);
@@ -422,13 +427,16 @@ bad:
 	return result;
 }
 
-HRESULT __stdcall function_3c72f2(s_file_name *name)
+// The same for a record with its size in front.
+// @retail 0x3c72f2
+HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 {
-	return function_3c7292(name->body, &name->size);
+	return online_storage_check_name(name->body, &name->size);
 }
 
 // the part of a path behind the last slash
-HRESULT __stdcall function_3c7306(const char *path, char *out, dword *size)
+// @retail 0x3c7306
+HRESULT __stdcall online_storage_last_part(const char *path, char *out, dword *size)
 {
 	dword length = strlen(path);
 	const char *at = path + length - 1;
@@ -448,7 +456,9 @@ HRESULT __stdcall function_3c7306(const char *path, char *out, dword *size)
 	return STORAGE_BAD_TEXT;
 }
 
-HRESULT __stdcall function_3c7357(s_file_name *name, dword *size)
+// The size of the record of a name with its head; an error above 0x198 bytes.
+// @retail 0x3c7357
+HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size)
 {
 	if (name->size > 0x198)
 		return STORAGE_BAD_NAME;
@@ -456,14 +466,18 @@ HRESULT __stdcall function_3c7357(s_file_name *name, dword *size)
 	return 0;
 }
 
-HRESULT c_client::function_3c737a(dword facility)
+// An error if the kind of storage is not 1 to 5.
+// @retail 0x3c737a
+HRESULT c_client::storage_check_facility(dword facility)
 {
 	if (facility > 0 && facility <= FACILITY_USER)
 		return 0;
 	return STORAGE_BAD_FACILITY;
 }
 
-HRESULT c_client::function_3c7394(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size)
+// Makes the record that tells the server which file is meant, who asks from which console, and what is to be done.
+// @retail 0x3c7394
+HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size)
 {
 	HRESULT result = 0;
 	s_user *users;
@@ -479,8 +493,8 @@ HRESULT c_client::function_3c7394(long facility, word action, dword user, const 
 		head->version = 1;
 		head->service = SERVICE_STORAGE;
 		head->team = team;
-		function_3a08e5(head->machine);
-		users = function_3a0f6c();
+		console_get_id(head->machine);
+		users = logon_get_users();
 		if (users == 0)
 			return ONLINE_NO_USER;
 		if (user >= 4)
@@ -576,14 +590,16 @@ HRESULT c_client::function_3c7394(long facility, word action, dword user, const 
 	return result;
 }
 
-HRESULT c_client::function_3c75b1(dword facility, const char *name, char *out, dword *size)
+// The folder on the disk for a stored file: that of its kind of storage, then the last part of the name.
+// @retail 0x3c75b1
+HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out, dword *size)
 {
-	HRESULT result = function_3c737a(facility);
+	HRESULT result = storage_check_facility(facility);
 	if (FAILED(result))
 		return result;
 	if (facility > 0 && facility <= FACILITY_USER)
 	{
-		const char *folder = data_56c570[facility];
+		const char *folder = g_online_storage_folders[facility];
 		dword length = strlen(folder);
 		dword left;
 		if (length >= *size)
@@ -601,7 +617,7 @@ HRESULT c_client::function_3c75b1(dword facility, const char *name, char *out, d
 			}
 			while (c != 0);
 		}
-		result = function_3c7306(name, out + length, &left);
+		result = online_storage_last_part(name, out + length, &left);
 		length += left;
 		if (SUCCEEDED(result))
 		{
@@ -619,7 +635,8 @@ HRESULT c_client::function_3c75b1(dword facility, const char *name, char *out, d
 }
 
 // removes the oldest package when there are too many; 1 = there are more
-HRESULT __stdcall function_3c7640(dword limit, long)
+// @retail 0x3c7640
+HRESULT __stdcall online_storage_remove_oldest(dword limit, long)
 {
 	HRESULT result = 0;
 	dword count = 0;
@@ -657,53 +674,58 @@ HRESULT __stdcall function_3c7640(dword limit, long)
 	return result;
 }
 
-HRESULT c_client::function_3c7761(void *task, s_address *out)
+// The address of the server that a look-up has found, as an address of the storage service.
+// @retail 0x3c7761
+HRESULT c_client::storage_get_server(void *task, s_address *out)
 {
 	s_server server;
-	HRESULT result = function_3c850a((s_lookup_task *)task, &server);
+	HRESULT result = storage_lookup_get_result((s_lookup_task *)task, &server);
 	if (SUCCEEDED(result))
 	{
 		out->port = server.port;
 		out->unknown_a = 0;
 		out->id = SERVICE_STORAGE;
-		result = function_3c8a68(server.address, &out->address);
+		result = storage_open_server(server.address, &out->address);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3c77a3(s_file_request *task)
+// Runs before the request: waits for the address of the server and for the teams of the user, then writes the request with them
+// once more.
+// @retail 0x3c77a3
+HRESULT c_client::storage_file_request_run(s_file_request *task)
 {
 	HRESULT result = 0;
 	if (task->name_task != 0)
 	{
-		result = function_3b065b(task->name_task);
+		result = task_continue(task->name_task);
 		if (result != 0)
 		{
 			if (FAILED(result))
 				goto done;
-			result = function_3c7761(task->name_task, &task->request->address);
+			result = storage_get_server(task->name_task, &task->request->address);
 			if (FAILED(result))
 				goto done;
-			function_3b0670(task->name_task);
+			task_close(task->name_task);
 			task->name_task = 0;
 		}
 	}
 	if (task->teams_task != 0)
 	{
-		result = function_3b065b(task->teams_task);
+		result = task_continue(task->teams_task);
 		if (result != 0)
 		{
 			if (FAILED(result))
 				goto done;
 			s_request *request = task->request;
 			dword added = task->space - task->size;
-			result = function_3ae9ae(1 << task->user, task->body + task->size, &added);
+			result = teams_pack_info(1 << task->user, task->body + task->size, &added);
 			if (FAILED(result))
 				goto done;
-			function_3b0670(task->teams_task);
+			task_close(task->teams_task);
 			task->teams_task = 0;
 			qword length = request->size + task->size + added;
-			result = function_3c1515(request->address.id, task->url, request->address.address, request->buffer, &(request->used = request->buffer_size), 0, 0, length, request->flags);
+			result = web_request_print_post(request->address.id, task->url, request->address.address, request->buffer, &(request->used = request->buffer_size), 0, 0, length, request->flags);
 			if (FAILED(result))
 				goto done;
 			memcpy(request->buffer + request->used, task->body, task->size + added);
@@ -725,28 +747,33 @@ __forceinline void release(c_client *client, void **task)
 {
 	if (*task != 0)
 	{
-		client->function_3b0670(*task);
+		client->task_close(*task);
 		*task = 0;
 	}
 }
 
-void c_client::function_3c791a(s_file_task *task)
+// Callback when the request for a block is closed: ends the two tasks.
+// @retail 0x3c791a
+void c_client::storage_block_close(s_file_task *task)
 {
 	release(this, &task->file_request.name_task);
 	release(this, &task->file_request.teams_task);
 }
 
-HRESULT c_client::function_3c7955(long facility, dword user, char *out, dword *size, void *event, void **task)
+// Puts the teams of the user behind the name of a team's file. If they are not known a task is made that asks for them, and the
+// result says so.
+// @retail 0x3c7955
+HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task)
 {
 	HRESULT result = 0;
 	dword space = *size;
 	*task = 0;
 	if (facility == FACILITY_TEAM)
 	{
-		result = function_3ae9ae(1 << user, out, size);
+		result = teams_pack_info(1 << user, out, size);
 		if (result == ONLINE_TEAMS_UNKNOWN)
 		{
-			result = function_3afcc9(1 << user, event, 0, out, space, task);
+			result = teams_ask_start(1 << user, event, 0, out, space, task);
 			if (SUCCEEDED(result))
 				result = ONLINE_TEAMS_UNKNOWN;
 			else
@@ -760,7 +787,7 @@ HRESULT c_client::function_3c7955(long facility, dword user, char *out, dword *s
 failed:
 			if (*task != 0)
 			{
-				function_3b0670(*task);
+				task_close(*task);
 				*task = 0;
 			}
 		}
@@ -772,7 +799,9 @@ failed:
 	return result;
 }
 
-HRESULT c_client::function_3c79f2(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size)
+// Makes the name of a file on the server for a team, the title or a user.
+// @retail 0x3c79f2
+HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size)
 {
 	HRESULT result = 0;
 	if (this == 0)
@@ -822,20 +851,22 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c7b28(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (*close)(), void (*received)())
+// Starts a request that reads or writes one block of memory. It waits for the server's address and the teams first.
+// @retail 0x3c7b28
+HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), client_method close, client_method received)
 {
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
 	HRESULT result;
 	dword length;
 	s_request *request = &task->request;
-	function_3b064a(request);
+	task_init(request);
 	request->method = -1;
 	request->event = event;
 	request->buffer = buffer;
 	request->buffer_size = buffer_size;
 	request->timeout = timeout;
-	request->wait.run = function_3b9be5;
+	request->wait.run = CLIENT_METHOD(web_request_block_ready);
 	request->wait.state = 0;
 	request->result = 0;
 	request->sent = 0;
@@ -849,7 +880,7 @@ HRESULT c_client::function_3c7b28(long facility, dword user, s_file_task *task, 
 		request->reply_used = 0;
 		request->reply_size = reply_size;
 	}
-	function_3b064a(file_request);
+	task_init(file_request);
 	file_request->event = event;
 	file_request->run = run;
 	file_request->user = user;
@@ -859,22 +890,22 @@ HRESULT c_client::function_3c7b28(long facility, dword user, s_file_task *task, 
 	file_request->space = space;
 	file_request->cleanup = 0;
 	file_request->request = request;
-	function_3b064a(&request->wait);
+	task_init(&request->wait);
 	request->wait.event = event;
-	request->wait.run = function_3b9be5;
+	request->wait.run = CLIENT_METHOD(web_request_block_ready);
 	request->wait.state = 0;
 	s_stream *stream = &request->stream;
-	stream->more = function_3b9b4f;
-	stream->received = received != 0 ? received : function_3b9b7b;
+	stream->more = CLIENT_METHOD(web_request_has_more);
+	stream->received = received != 0 ? received : CLIENT_METHOD(web_request_no_callback);
 	stream->close = close;
 	stream->block = &request->wait;
-	stream->notify = function_3b9b80;
+	stream->notify = CLIENT_METHOD(web_request_copy_block);
 	stream->before = file_request;
 	stream->after = 0;
-	result = function_3c8ab3(name, 0, 1, event, &file_request->name_task);
+	result = storage_lookup_start(name, 0, 1, event, &file_request->name_task);
 	if (FAILED(result))
 		goto failed;
-	result = function_3c7955(facility, user, name_body + name_size, &space, event, &file_request->teams_task);
+	result = storage_add_teams(facility, user, name_body + name_size, &space, event, &file_request->teams_task);
 	if (SUCCEEDED(result))
 		length = *(volatile dword *)&name_size + space;     // volatile only for the compiler
 	else if (result == ONLINE_TEAMS_UNKNOWN)
@@ -884,19 +915,21 @@ HRESULT c_client::function_3c7b28(long facility, dword user, s_file_task *task, 
 	request->body = data;
 	request->body_size = size;
 	request->size = size;
-	result = function_3b99e0(url, 0, 0, name_body, length, request);
+	result = web_request_start(url, 0, 0, name_body, length, request);
 	if (FAILED(result))
 	{
 failed:
 		if (file_request->name_task != 0)
-			function_3b0670(file_request->name_task);
+			task_close(file_request->name_task);
 		if (file_request->teams_task != 0)
-			function_3b0670(file_request->teams_task);
+			task_close(file_request->teams_task);
 	}
 	return result;
 }
 
-HRESULT __stdcall function_3c7d1d(dword title_id, qword id, const char *given, dword place, dword *size, char *out)
+// The folder of a package or of an update, by a number for the place.
+// @retail 0x3c7d1d
+HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char *given, dword place, dword *size, char *out)
 {
 	dword length;
 	int printed;
@@ -907,7 +940,7 @@ HRESULT __stdcall function_3c7d1d(dword title_id, qword id, const char *given, d
 		length = 24;
 		if (*size <= length)
 			goto too_small;
-		printed = function_3c1133(out, *size, "%c:\\$c\\%016I64x\\", (char)(place == 1 ? 'u' : place == 0 ? 't' : 'd'), id);
+		printed = online_print(out, *size, "%c:\\$c\\%016I64x\\", (char)(place == 1 ? 'u' : place == 0 ? 't' : 'd'), id);
 		if (printed < 0)
 			goto too_small;
 		*size = printed;
@@ -916,7 +949,7 @@ HRESULT __stdcall function_3c7d1d(dword title_id, qword id, const char *given, d
 		length = 33;
 		if (*size <= length)
 			goto too_small;
-		printed = function_3c1133(out, *size, "d:\\$c\\%08x\\%016I64x\\", title_id, id);
+		printed = online_print(out, *size, "d:\\$c\\%08x\\%016I64x\\", title_id, id);
 		if (printed < 0)
 			goto too_small;
 		*size = printed;
@@ -940,7 +973,7 @@ HRESULT __stdcall function_3c7d1d(dword title_id, qword id, const char *given, d
 		length = 4;
 		if (*size <= length)
 			goto too_small;
-		printed = function_3c1133(out, *size, "y:\\");
+		printed = online_print(out, *size, "y:\\");
 		if (printed < 0)
 			goto too_small;
 		*size = printed;
@@ -977,7 +1010,7 @@ HRESULT __stdcall function_3c7d1d(dword title_id, qword id, const char *given, d
 		length = 23;
 		if (*size <= length)
 			goto too_small;
-		printed = function_3c1133(out, *size, "f:\\$c\\%016I64x\\", id);
+		printed = online_print(out, *size, "f:\\$c\\%016I64x\\", id);
 		if (printed < 0)
 			goto too_small;
 		*size = printed;
@@ -998,11 +1031,13 @@ done:
 	return 0;
 }
 
-HRESULT __stdcall function_3c7ef2(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
+// The same with the name of a file.
+// @retail 0x3c7ef2
+HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
 	dword used = *size;
 	dword length = strlen(name);
-	HRESULT result = function_3c7d1d(title_id, id, folder, place, &used, out);
+	HRESULT result = online_content_get_folder(title_id, id, folder, place, &used, out);
 	if (SUCCEEDED(result))
 	{
 		*size -= used;
@@ -1016,12 +1051,13 @@ HRESULT __stdcall function_3c7ef2(dword title_id, qword id, const char *folder, 
 }
 
 // how many clusters a folder takes
-dword __stdcall function_3c7f64(const char *path, dword cluster_size, long deep)
+// @retail 0x3c7f64
+dword __stdcall online_content_count_clusters(const char *path, dword cluster_size, long deep)
 {
 	char pattern[0x208];
 	s_find_data found;
 	dword count = 1;
-	if (function_3c1133(pattern, sizeof(pattern), "%s\\*.*", path) < 0)
+	if (online_print(pattern, sizeof(pattern), "%s\\*.*", path) < 0)
 		return 0;
 	void *handle = FindFirstFileA(pattern, &found);
 	if (handle == (void *)-1)
@@ -1030,8 +1066,8 @@ dword __stdcall function_3c7f64(const char *path, dword cluster_size, long deep)
 	{
 		if (!(found.attributes & FILE_IS_FOLDER))
 			count += (found.size + cluster_size - 1) / cluster_size;
-		else if (deep && found.name[0] != '.' && function_3c1133(pattern, sizeof(pattern), "%s\\%s", path, found.name) > 0)
-			count += function_3c7f64(pattern, cluster_size, 1);
+		else if (deep && found.name[0] != '.' && online_print(pattern, sizeof(pattern), "%s\\%s", path, found.name) > 0)
+			count += online_content_count_clusters(pattern, cluster_size, 1);
 	}
 	while (FindNextFileA(handle, &found));
 	CloseHandle(handle);
@@ -1039,7 +1075,8 @@ dword __stdcall function_3c7f64(const char *path, dword cluster_size, long deep)
 }
 
 // is there room for a package, with what an older version of it takes now
-HRESULT __stdcall function_3c8036(dword title_id, qword id, dword needed, dword *missing)
+// @retail 0x3c8036
+HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword needed, dword *missing)
 {
 	HRESULT result = 0;
 	char path[0x104];
@@ -1048,7 +1085,7 @@ HRESULT __stdcall function_3c8036(dword title_id, qword id, dword needed, dword 
 		return LAST_ERROR();
 	s_large total;
 	qword space;
-	dword used = function_3c7f64(path, CLUSTER_SIZE, 1);
+	dword used = online_content_count_clusters(path, CLUSTER_SIZE, 1);
 	if (used > 0)
 	{
 		dword length = strlen(path);
@@ -1082,7 +1119,9 @@ HRESULT __stdcall function_3c8036(dword title_id, qword id, dword needed, dword 
 	return result;
 }
 
-HRESULT c_client::function_3c817c(void *file, dword size)
+// Sets the end of an open file.
+// @retail 0x3c817c
+HRESULT c_client::file_set_size(void *file, dword size)
 {
 	IO_STATUS_BLOCK status_block;
 	FILE_END_OF_FILE_INFORMATION information;
@@ -1094,7 +1133,8 @@ HRESULT c_client::function_3c817c(void *file, dword size)
 }
 
 // a number in hexadecimal digits
-HRESULT c_client::function_3c81d1(const char *text, dword length, qword *out)
+// @retail 0x3c81d1
+HRESULT c_client::hex_to_number(const char *text, dword length, qword *out)
 {
 	HRESULT result;
 	dword count = length;
@@ -1127,7 +1167,10 @@ bad:
 	return result;
 }
 
-HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
+// Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later. Checks
+// the room on the disk.
+// @retail 0x3c8296
+HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dword size)
 {
 	HRESULT result;
 	long found = 0;
@@ -1140,7 +1183,7 @@ HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
 	package->folder_id = list->folder_id;
 	package->total = list->size;
 	package->needed_blocks = task->needed = list->needed;
-	result = function_3c8036(package->title_id, package->id, list->needed, &task->missing);
+	result = online_content_check_space(package->title_id, package->id, list->needed, &task->missing);
 	if (FAILED(result))
 		goto done;
 	if (list->count > 16)
@@ -1163,10 +1206,10 @@ HRESULT c_client::function_3c8296(s_install *task, const byte *data, dword size)
 			word port;
 			const char *url = mirror->url;
 			length--;
-			if (SUCCEEDED(function_3c17a8(url, length, &path, &path_length)) && path != url && path_length != 0)
+			if (SUCCEEDED(web_url_find_path(url, length, &path, &path_length)) && path != url && path_length != 0)
 			{
 				length -= path_length;
-				if (SUCCEEDED(function_3c17e0(url, length, &address, &port)))
+				if (SUCCEEDED(web_url_read_address(url, length, &address, &port)))
 				{
 					if (!found)
 					{
@@ -1201,32 +1244,35 @@ done:
 	return result;
 }
 
-void c_client::function_3c8489(s_lookup_task *task)
+// Ends a look-up and frees it.
+// @retail 0x3c8489
+void c_client::storage_lookup_close(s_lookup_task *task)
 {
 	release(this, &task->cache_task);
 	void **cache = &task->cache;
 	if (*cache != 0)
 	{
-		function_3bf685(*cache);
+		cache_close(*cache);
 		*cache = 0;
 	}
 	if (task->request != 0)
 	{
-		function_3c1f83(task->request);
+		web_request_shut_down(task->request);
 		if (task->request_pooled)
-			function_3c210d(task->request);
+			heap_free(task->request);
 		else
-			function_3c20d2(task->request, TAG_LOOKUP);
+			memory_free(task->request, TAG_LOOKUP);
 		task->request = 0;
 	}
 	if (task->pooled)
-		function_3c210d(task);
+		heap_free(task);
 	else
-		function_3c20d2(task, TAG_LOOKUP);
+		memory_free(task, TAG_LOOKUP);
 }
 
 // is the first name the beginning of the second one, up to a point
-long __stdcall function_3c8536(const void *a, const void *b)
+// @retail 0x3c8536
+long __stdcall online_storage_lookup_fits(const void *a, const void *b)
 {
 	const wchar *name = (const wchar *)a;
 	const wchar *prefix = (const wchar *)b;
@@ -1243,20 +1289,24 @@ long __stdcall function_3c8536(const void *a, const void *b)
 }
 
 // the server part of a name: between the second and the third slash
-void __stdcall function_3c85a0(const wchar *name, wchar *out)
+// @retail 0x3c85a0
+void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 {
 	const wchar *start = wcschr(name + 1, '/') + 1;
 	const wchar *end = wcschr(start, '/');
 	wcsncpy(out, start, end - start);
 }
 
-HRESULT c_client::function_3c85d2(s_lookup_task *task)
+// Looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the
+// server and stores the answer.
+// @retail 0x3c85d2
+HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {
 	HRESULT result = 0;
 	switch (task->state)
 	{
 	case LOOKUP_OPEN_CACHE:
-		result = function_3b065b(task->cache_task);
+		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (FAILED(result))
@@ -1277,10 +1327,10 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 			memset(&best, 0, sizeof(best));
 			function_3303f3(&now);
 			expired = 0;
-			function_3bec86(task->cache, function_3c8536);
+			cache_set_compare(task->cache, online_storage_lookup_fits);
 			task->query.key = task->record.name;
 			wcscpy(task->record.name, task->name);
-			result = function_3c048b(task->cache, &task->query);
+			result = cache_find(task->cache, &task->query);
 			if (FAILED(result))
 			{
 				task->result = result;
@@ -1297,7 +1347,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 				else
 					expired = 1;
 				wcscpy(task->record.name, task->name);
-				result = function_3c04ed(task->cache, &task->query);
+				result = cache_find_next(task->cache, &task->query);
 				if (FAILED(result))
 				{
 					task->result = result;
@@ -1314,7 +1364,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 			}
 			else
 			{
-				task->request = (s_request *)function_3c20f9(sizeof(s_request), TAG_LOOKUP);
+				task->request = (s_request *)heap_allocate_cleared(sizeof(s_request), TAG_LOOKUP);
 				if (task->request == 0)
 				{
 					result = E_OUTOFMEMORY;
@@ -1328,23 +1378,23 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 			if (expired)
 			{
 				memset(&best, 0, sizeof(best));
-				function_3bec86(task->cache, function_3c8536);
+				cache_set_compare(task->cache, online_storage_lookup_fits);
 				task->query.key = best.name;
 				wcscpy(best.name, task->name);
-				result = function_3c048b(task->cache, &task->query);
+				result = cache_find(task->cache, &task->query);
 				while (SUCCEEDED(result) && task->query.found)
 				{
 					if (CompareFileTime(&task->record.expires, &now) < 0)
-						function_3c0540(task->cache, &task->query);
+						cache_remove(task->cache, &task->query);
 					wcscpy(best.name, task->name);
-					result = function_3c04ed(task->cache, &task->query);
+					result = cache_find_next(task->cache, &task->query);
 				}
 			}
 		}
 		break;
 	case LOOKUP_ASK:
-		function_3ba6a3(&task->length, task->text, task->name);
-		result = function_3ba40f(SERVICE_LOOKUP, 0, "/stfd/resolvename.ashx", &task->answer, sizeof(task->answer), data_56c6fc, data_56c700, &task->length, task->length + 2, 60000, task->event, task->request, 0, 0);
+		text_to_utf8(&task->length, (byte *)task->text, task->name);
+		result = web_request_init(SERVICE_LOOKUP, 0, "/stfd/resolvename.ashx", &task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, &task->length, task->length + 2, 60000, task->event, task->request, 0, 0);
 		if (FAILED(result))
 		{
 			task->result = result;
@@ -1353,7 +1403,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 		task->state = LOOKUP_WAIT_ANSWER;
 		break;
 	case LOOKUP_WAIT_ANSWER:
-		result = function_3b065b(task->request);
+		result = task_continue(task->request);
 		if (result == 0)
 			break;
 		if (result != ONLINE_DONE)
@@ -1389,8 +1439,8 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 				task->state = LOOKUP_DONE;
 				break;
 			}
-			function_3bec86(task->cache, 0);
-			result = function_3c10f5(task->cache, task->cache_task, task->record.name, 0, 1);
+			cache_set_compare(task->cache, 0);
+			result = cache_store(task->cache, task->cache_task, task->record.name, 0, 1);
 			if (FAILED(result))
 			{
 				result = LOOKUP_FOUND;
@@ -1402,7 +1452,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 		}
 		break;
 	case LOOKUP_WAIT_STORE:
-		result = function_3b065b(task->cache_task);
+		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (FAILED(result))
@@ -1417,7 +1467,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 		function_2d61cb(task->event);
 		goto done;
 	case LOOKUP_SAVE_CACHE:
-		if (FAILED(function_3c0596(task->cache, task->cache_task)))
+		if (FAILED(cache_save_and_close(task->cache, task->cache_task)))
 		{
 			result = LOOKUP_FOUND;
 			task->result = result;
@@ -1426,7 +1476,7 @@ HRESULT c_client::function_3c85d2(s_lookup_task *task)
 		}
 		task->state = LOOKUP_WAIT_SAVE;
 	case LOOKUP_WAIT_SAVE:
-		result = function_3b065b(task->cache_task);
+		result = task_continue(task->cache_task);
 		if (result == 0)
 			break;
 		if (SUCCEEDED(result))

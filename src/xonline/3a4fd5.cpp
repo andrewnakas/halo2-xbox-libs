@@ -172,6 +172,11 @@ struct s_peer_task
 	byte reply_data[0x124];       // 0x1a0
 };
 
+long __stdcall online_teams_request_method(long type);
+dword __stdcall online_presence_method(dword message);
+dword __stdcall online_notification_method(dword);
+struct c_peer_list;
+
 struct c_client
 {
 	long references;              // 0x0
@@ -196,41 +201,40 @@ struct c_client
 	byte unknown_73c[0xca8 - 0x73c];
 	dword services_file, services_file_task, services_file_state;   // 0xca8
 
-	HRESULT function_3a4fd5(s_user *users, dword *services, long service_count, void *event, s_logon_task **out);
-	HRESULT function_3a55d3(s_user *users, void *event, s_logon_task **out);
-	HRESULT function_3a596e(s_name_task *task, long, HRESULT *results);
-	void function_3a59e0(s_name_task *task);
-	HRESULT function_3a5a13(s_name_task *task);
-	HRESULT function_3a5aea(word count, dword request_size, dword reply_size, name_callback run, void *event, s_name_task **out, void **request, void **reply);
-	HRESULT function_3a5b82(word count, const wchar **names, word language, void *event, s_name_task **out);
-	HRESULT function_3a5ce4(long service, long message);
-	HRESULT function_3a5e69(long caller, long index);
-	HRESULT function_3a5ea6(s_peer_task *task);
-	void function_3a5ecd(s_peer_task *task);
+	HRESULT logon_start(s_user *users, dword *services, long service_count, void *event, s_logon_task **out);
+	HRESULT logon_change_start(s_user *users, void *event, s_logon_task **out);
+	HRESULT text_check_get_results(s_name_task *task, long, HRESULT *results);
+	void text_check_free(s_name_task *task);
+	HRESULT text_check_continue(s_name_task *task);
+	HRESULT text_check_allocate(word count, dword request_size, dword reply_size, name_callback run, void *event, s_name_task **out, void **request, void **reply);
+	HRESULT text_check_start(word count, const wchar **names, word language, void *event, s_name_task **out);
+	HRESULT message_get_method(long service, long message);
+	HRESULT logon_check_user(long caller, long index);
+	HRESULT notification_continue(s_peer_task *task);
+	void presence_free_body(s_peer_task *task);
 
-	s_user *function_3a0f6c();
-	void function_3a1134();
-	void function_3a1171();
-	HRESULT function_3a3700(s_logon_task *);
-	HRESULT function_3a3a80(s_logon_task *);
-	HRESULT function_3ae379(long message);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3b46fc(long message);
-	HRESULT function_3b4722(long message);
-	HRESULT function_3b57b9();
-	HRESULT function_3b839a(s_user *, void *event, dword *);
-	HRESULT function_3b8568(s_user *, s_user *, void *event, dword *);
-	HRESULT function_3b9d63(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
-	HRESULT function_3ba40f(long, long, const char *, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
-	HRESULT function_3c0ff8(long, long, void *event, long, dword *, dword *);
-	void function_3c1f83(s_request *);
-	void *function_3c209b(dword size, dword tag);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	HRESULT function_3c64e3(s_peer_task *);
+	s_user *logon_get_users();
+	void ticket_file_close();
+	void services_file_close();
+	HRESULT logon_free(s_logon_task *);
+	HRESULT logon_continue(s_logon_task *);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	HRESULT friends_init();
+	HRESULT friends_lists_start(s_user *, void *event, dword *);
+	HRESULT friends_change_players(s_user *, s_user *, void *event, dword *);
+	HRESULT web_request_get_results(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT web_request_init(long, long, const char *, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
+	HRESULT cache_open(long, long, void *event, long, dword *, dword *);
+	void web_request_shut_down(s_request *);
+	void *memory_allocate(dword size, dword tag);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	HRESULT service_task_run(s_peer_task *);
 	void function_3cfd2e();
 	dword function_3cfd65(void *own_address, long reason);
+	HRESULT presence_add_names(c_peer_list *list, dword order, dword count, s_user_id *users);
+	HRESULT presence_clear_names(c_peer_list *list);
 };
 
 long __stdcall function_3cd188(long family, long type, long protocol);
@@ -238,7 +242,7 @@ long __stdcall function_3cd1b4(long socket, long level, long option, const void 
 long __stdcall function_3cd1d2(long socket, const void *address, long size);
 dword __stdcall function_3cd718();
 void __stdcall function_3303f3(qword *);
-extern const char *data_465404;
+extern const char *g_online_text_check_path;
 
 __forceinline void s_logon_task::set_socket_error()
 {
@@ -253,7 +257,9 @@ __forceinline long bind_socket(long socket, const s_address *address)
 	return function_3cd1d2(socket, address, sizeof(*address));
 }
 
-HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
+// Starts a logon. Some services bring others with them, for example the one for teams needs the texts.
+// @retail 0x3a4fd5
+HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {
 	HRESULT result;
 	long i, j;
@@ -275,7 +281,7 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 		goto done;
 	}
 	function_3cfd2e();
-	task = (s_logon_task *)function_3c20a0(sizeof(s_logon_task), 0x801a);
+	task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), 0x801a);
 	if (task == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -287,7 +293,7 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 		goto done;
 	}
 	current = logon;
-	task->router_memory = function_3c20a0(0x38f8, 0x8043);
+	task->router_memory = memory_allocate_cleared(0x38f8, 0x8043);
 	if (task->router_memory == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -404,9 +410,9 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 				user_list[j] = user;
 			}
 
-	function_3b064a(task);
-	task->run = &c_client::function_3a3a80;
-	task->cleanup = &c_client::function_3a3700;
+	task_init(task);
+	task->run = &c_client::logon_continue;
+	task->cleanup = &c_client::logon_free;
 	task->result = 0;
 	task->status = 0;
 	task->socket = -1;
@@ -443,17 +449,17 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 
 	if (ticket_file_state == 0 || ticket_file_state == FILE_NONE)
 	{
-		result = function_3c0ff8(1, 0, event, 0, &ticket_file, &ticket_file_task);
+		result = cache_open(1, 0, event, 0, &ticket_file, &ticket_file_task);
 		if (FAILED(result))
-			function_3a1134();
+			ticket_file_close();
 		else
 			ticket_file_state = FILE_OPENING;
 	}
 	if (services_file_state == 0 || services_file_state == FILE_NONE)
 	{
-		result = function_3c0ff8(2, 0, event, 0, &services_file, &services_file_task);
+		result = cache_open(2, 0, event, 0, &services_file, &services_file_task);
 		if (FAILED(result))
-			function_3a1171();
+			services_file_close();
 		else
 			services_file_state = FILE_OPENING;
 	}
@@ -476,17 +482,17 @@ HRESULT c_client::function_3a4fd5(s_user *in_users, dword *in_services, long in_
 		goto done;
 	}
 	function_3cd1b4(task->socket, SOL_SOCKET, 0x4001, this, 4);
-	if (FAILED(function_3b57b9()))
+	if (FAILED(friends_init()))
 	{
 		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
-	if (FAILED(function_3b839a(task->users, task->event, &task->presence_task)))
+	if (FAILED(friends_lists_start(task->users, task->event, &task->presence_task)))
 	{
 		result = ONLINE_NO_MEMORY;
 		goto done;
 	}
-	function_3a3a80(task);
+	logon_continue(task);
 	result = 0;
 done:
 	if (FAILED(result))
@@ -495,19 +501,21 @@ done:
 		if (task != 0)
 		{
 			if (task->router_memory != 0)
-				function_3c20d2(task->router_memory, 0x8043);
+				memory_free(task->router_memory, 0x8043);
 			if (logon == task)
 			{
 				logon = 0;
 				current = 0;
 			}
-			function_3c20d2(task, 0x801a);
+			memory_free(task, 0x801a);
 		}
 	}
 	return result;
 }
 
-HRESULT c_client::function_3a55d3(s_user *in_users, void *event, s_logon_task **out)
+// Starts a change of the users; the services stay. Until it is done only those who stay at their place count as logged on.
+// @retail 0x3a55d3
+HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task **out)
 {
 	HRESULT result;
 	long i, j;
@@ -515,7 +523,7 @@ HRESULT c_client::function_3a55d3(s_user *in_users, void *event, s_logon_task **
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 
-	s_logon_task *task = (s_logon_task *)function_3c20a0(sizeof(s_logon_task), 0x801a);
+	s_logon_task *task = (s_logon_task *)memory_allocate_cleared(sizeof(s_logon_task), 0x801a);
 	if (task == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -573,9 +581,9 @@ HRESULT c_client::function_3a55d3(s_user *in_users, void *event, s_logon_task **
 				user_list[j] = user;
 			}
 
-	function_3b064a(task);
-	task->run = &c_client::function_3a3a80;
-	task->cleanup = &c_client::function_3a3700;
+	task_init(task);
+	task->run = &c_client::logon_continue;
+	task->cleanup = &c_client::logon_free;
 	task->result = 0;
 	task->status = 0;
 	task->socket = -1;
@@ -609,7 +617,7 @@ HRESULT c_client::function_3a55d3(s_user *in_users, void *event, s_logon_task **
 		goto done;
 	}
 	function_3cd1b4(task->socket, SOL_SOCKET, 0x4001, this, 4);
-	if (FAILED(function_3b8568(users, task->users, task->event, &task->presence_task)))
+	if (FAILED(friends_change_players(users, task->users, task->event, &task->presence_task)))
 	{
 		result = ONLINE_NO_MEMORY;
 		goto done;
@@ -621,7 +629,7 @@ HRESULT c_client::function_3a55d3(s_user *in_users, void *event, s_logon_task **
 			kept_users[i] = users[i];
 	}
 	online_users = kept_users;
-	function_3a3a80(task);
+	logon_continue(task);
 	result = 0;
 done:
 	if (FAILED(result))
@@ -634,13 +642,15 @@ done:
 				change = 0;
 				current = 0;
 			}
-			function_3c20d2(task, 0x801a);
+			memory_free(task, 0x801a);
 		}
 	}
 	return result;
 }
 
-HRESULT c_client::function_3a596e(s_name_task *task, long, HRESULT *results)
+// A result for each text.
+// @retail 0x3a596e
+HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *results)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -651,7 +661,7 @@ HRESULT c_client::function_3a596e(s_name_task *task, long, HRESULT *results)
 	dword size;
 	qword start, end;
 	dword status;
-	HRESULT result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 	if (SUCCEEDED(result))
 	{
 		memcpy(results, data + 2, *(word *)data * 4);
@@ -661,23 +671,26 @@ HRESULT c_client::function_3a596e(s_name_task *task, long, HRESULT *results)
 	return result;
 }
 
-void c_client::function_3a59e0(s_name_task *task)
+// @retail 0x3a59e0
+void c_client::text_check_free(s_name_task *task)
 {
 	if (task->request_open)
 	{
-		function_3c1f83(&task->request);
+		web_request_shut_down(&task->request);
 		task->request_open = 0;
 	}
-	function_3c20d2(task, 0xa7);
+	memory_free(task, 0xa7);
 }
 
-HRESULT c_client::function_3a5a13(s_name_task *task)
+// Waits for the reply. The result is 1 if one of the texts was refused.
+// @retail 0x3a5a13
+HRESULT c_client::text_check_continue(s_name_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
 	case 0:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == 0)
 			return 0;
 		if (SUCCEEDED(result))
@@ -686,7 +699,7 @@ HRESULT c_client::function_3a5a13(s_name_task *task)
 			dword size;
 			qword start, end;
 			dword status;
-			result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				if (data != 0 && status == 200)
@@ -727,14 +740,16 @@ HRESULT c_client::function_3a5a13(s_name_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3a5aea(word count, dword request_size, dword reply_size, name_callback run, void *event, s_name_task **out, void **request, void **reply)
+// Memory for the task, its request and its reply, in one block.
+// @retail 0x3a5aea
+HRESULT c_client::text_check_allocate(word count, dword request_size, dword reply_size, name_callback run, void *event, s_name_task **out, void **request, void **reply)
 {
-	*out = (s_name_task *)function_3c209b(request_size + reply_size + 0x168, 0xa7);
+	*out = (s_name_task *)memory_allocate(request_size + reply_size + 0x168, 0xa7);
 	if (*out == 0)
 		return E_OUTOFMEMORY;
-	function_3b064a(*out);
+	task_init(*out);
 	(*out)->run = run;
-	(*out)->cleanup = &c_client::function_3a59e0;
+	(*out)->cleanup = &c_client::text_check_free;
 	(*out)->event = event;
 	(*out)->state = 1;
 	memset(&(*out)->request, 0, sizeof(s_request));
@@ -745,7 +760,9 @@ HRESULT c_client::function_3a5aea(word count, dword request_size, dword reply_si
 	return 0;
 }
 
-HRESULT c_client::function_3a5b82(word count, const wchar **names, word language, void *event, s_name_task **out)
+// Asks the server whether texts, such as the name of a team, are allowed.
+// @retail 0x3a5b82
+HRESULT c_client::text_check_start(word count, const wchar **names, word language, void *event, s_name_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -760,7 +777,7 @@ HRESULT c_client::function_3a5b82(word count, const wchar **names, word language
 	*out = 0;
 	size += count * 2 + 8;
 	dword reply_size = count * 4 + 0x102;
-	HRESULT result = function_3a5aea(count, size, reply_size, &c_client::function_3a5a13, event, &task, (void **)&request, &reply);
+	HRESULT result = text_check_allocate(count, size, reply_size, &c_client::text_check_continue, event, &task, (void **)&request, &reply);
 	if (SUCCEEDED(result))
 	{
 		request->title_id = title_id;
@@ -776,7 +793,7 @@ HRESULT c_client::function_3a5b82(word count, const wchar **names, word language
 			*(word *)name = (word)length;
 			name += length + 2;
 		}
-		result = function_3ba40f(SERVICE_TEXTS, 0, data_465404, reply, reply_size, 0, 0, request, size, 30000, event, &task->request, 0, 0);
+		result = web_request_init(SERVICE_TEXTS, 0, g_online_text_check_path, reply, reply_size, 0, 0, request, size, 30000, event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -786,23 +803,27 @@ HRESULT c_client::function_3a5b82(word count, const wchar **names, word language
 		}
 	}
 	if (task != 0)
-		function_3a59e0(task);
+		text_check_free(task);
 	return result;
 }
 
-HRESULT c_client::function_3a5ce4(long service, long message)
+// The number of the web method that a message belongs to: 0 = presence, 1 = notification, else teams.
+// @retail 0x3a5ce4
+HRESULT c_client::message_get_method(long service, long message)
 {
 	if (service == 0)
-		return function_3b46fc(message);
+		return online_presence_method(message);
 	if (service == 1)
-		return function_3b4722(message);
-	return function_3ae379(message);
+		return online_notification_method(message);
+	return online_teams_request_method(message);
 }
 
-HRESULT c_client::function_3a5e69(long, long index)
+// An error if there is no logon, no user at this place, or only a guest.
+// @retail 0x3a5e69
+HRESULT c_client::logon_check_user(long, long index)
 {
 	HRESULT result = 0;
-	s_user *user = function_3a0f6c();
+	s_user *user = logon_get_users();
 	if (user == 0)
 		result = ONLINE_NOT_LOGGED_ON;
 	else
@@ -816,9 +837,11 @@ HRESULT c_client::function_3a5e69(long, long index)
 	return result;
 }
 
-HRESULT c_client::function_3a5ea6(s_peer_task *task)
+// Continues a web request; then the error in the reply counts.
+// @retail 0x3a5ea6
+HRESULT c_client::notification_continue(s_peer_task *task)
 {
-	HRESULT result = function_3c64e3(task);
+	HRESULT result = service_task_run(task);
 	if (result != 0 && SUCCEEDED(result))
 	{
 		result = *(HRESULT *)(task->reply + 0x2a);
@@ -828,11 +851,13 @@ HRESULT c_client::function_3a5ea6(s_peer_task *task)
 	return result;
 }
 
-void c_client::function_3a5ecd(s_peer_task *task)
+// Frees the body of a request.
+// @retail 0x3a5ecd
+void c_client::presence_free_body(s_peer_task *task)
 {
 	if (task->body != 0)
 	{
-		function_3c20d2(task->body, 0x8f);
+		memory_free(task->body, 0x8f);
 		task->body = 0;
 	}
 }
@@ -862,10 +887,10 @@ struct c_peer_pool
 	s_peer *free;                 // 0x109a0
 	s_peer *used;                 // 0x109a4
 
-	void function_3a5d0d(s_peer *peer);
-	void function_3a5d2d(s_peer *peer);
-	void function_3a5d58(s_peer *peer);
-	s_peer *function_3a5d78();
+	void add_used(s_peer *peer);
+	void remove_used(s_peer *peer);
+	void add_free(s_peer *peer);
+	s_peer *take_free();
 };
 
 struct s_peer_group               // 0x14 bytes: peers in the same game
@@ -897,21 +922,16 @@ struct c_peer_list
 	s_peer_group no_group;        // 0x1c560: of those who are in no game
 	c_client *client;             // 0x1c574
 
-	HRESULT function_3a5ef0(long slot, long name);
-	void function_3a5f7c(long slot);
-	HRESULT function_3a5fa9(long slot);
-	void function_3a60ea(long slot);
-	void function_3a6264();
-	HRESULT function_3a6281();
+	HRESULT fill_slot(long slot, long name);
+	void free_slot(long slot);
+	HRESULT join_group(long slot);
+	void leave_group(long slot);
+	void sort();
+	HRESULT prepare_request();
 };
 
-struct c_peer_names
-{
-	HRESULT function_3a5d94(c_peer_list *list, dword order, dword count, s_user_id *users);
-	HRESULT function_3a5e3f(c_peer_list *list);
-};
-
-void c_peer_pool::function_3a5d0d(s_peer *peer)
+// @retail 0x3a5d0d
+void c_peer_pool::add_used(s_peer *peer)
 {
 	if (used == 0)
 		used = peer;
@@ -922,7 +942,8 @@ void c_peer_pool::function_3a5d0d(s_peer *peer)
 	}
 }
 
-void c_peer_pool::function_3a5d2d(s_peer *peer)
+// @retail 0x3a5d2d
+void c_peer_pool::remove_used(s_peer *peer)
 {
 	if (used == peer)
 		used = used->next;
@@ -935,7 +956,8 @@ void c_peer_pool::function_3a5d2d(s_peer *peer)
 	}
 }
 
-void c_peer_pool::function_3a5d58(s_peer *peer)
+// @retail 0x3a5d58
+void c_peer_pool::add_free(s_peer *peer)
 {
 	if (free == 0)
 		free = peer;
@@ -946,7 +968,9 @@ void c_peer_pool::function_3a5d58(s_peer *peer)
 	}
 }
 
-s_peer *c_peer_pool::function_3a5d78()
+// A free peer, 0 if there is none.
+// @retail 0x3a5d78
+s_peer *c_peer_pool::take_free()
 {
 	s_peer *result = 0;
 	s_peer *peer = free;
@@ -959,7 +983,9 @@ s_peer *c_peer_pool::function_3a5d78()
 	return result;
 }
 
-HRESULT c_peer_names::function_3a5d94(c_peer_list *list, dword order, dword count, s_user_id *users)
+// Adds users to those the game wants to watch, up to 1000. Who is there already with the same order number is left out.
+// @retail 0x3a5d94
+HRESULT c_client::presence_add_names(c_peer_list *list, dword order, dword count, s_user_id *users)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -979,7 +1005,8 @@ next:	;
 	return 0;
 }
 
-HRESULT c_peer_names::function_3a5e3f(c_peer_list *list)
+// @retail 0x3a5e3f
+HRESULT c_client::presence_clear_names(c_peer_list *list)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -988,10 +1015,12 @@ HRESULT c_peer_names::function_3a5e3f(c_peer_list *list)
 	return 0;
 }
 
-HRESULT c_peer_list::function_3a5ef0(long slot, long name)
+// Takes a peer for one of the wanted users. He is in no game at first.
+// @retail 0x3a5ef0
+HRESULT c_peer_list::fill_slot(long slot, long name)
 {
 	HRESULT result = 0;
-	s_peer *peer = pool.function_3a5d78();
+	s_peer *peer = pool.take_free();
 	if (peer == 0)
 		result = E_FAIL;
 	else
@@ -1001,22 +1030,25 @@ HRESULT c_peer_list::function_3a5ef0(long slot, long name)
 		slots[slot].group = &no_group;
 		no_group.count++;
 		slots[slot].peer->id = names[name].id;
-		pool.function_3a5d0d(peer);
+		pool.add_used(peer);
 	}
 	return result;
 }
 
-void c_peer_list::function_3a5f7c(long slot)
+// @retail 0x3a5f7c
+void c_peer_list::free_slot(long slot)
 {
-	pool.function_3a5d2d(slots[slot].peer);
-	pool.function_3a5d58(slots[slot].peer);
+	pool.remove_used(slots[slot].peer);
+	pool.add_free(slots[slot].peer);
 	slots[slot].peer = 0;
 }
 
 // the named result keeps the three-way value of the byte compare
 inline int compare_sessions(const byte *a, const byte *b) { int order = memcmp(a, b, 8); return order; }
 
-HRESULT c_peer_list::function_3a5fa9(long slot)
+// Puts a peer into the group of his game. If the group exists it only counts him: the slot does not learn which group it is.
+// @retail 0x3a5fa9
+HRESULT c_peer_list::join_group(long slot)
 {
 	s_peer *peer = slots[slot].peer;
 	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
@@ -1051,7 +1083,8 @@ HRESULT c_peer_list::function_3a5fa9(long slot)
 	return 0;
 }
 
-void c_peer_list::function_3a60ea(long slot)
+// @retail 0x3a60ea
+void c_peer_list::leave_group(long slot)
 {
 	s_peer_group *group = slots[slot].group;
 	s_peer *peer = slots[slot].peer;
@@ -1064,7 +1097,9 @@ void c_peer_list::function_3a60ea(long slot)
 	}
 }
 
-int __stdcall function_3a6122(const s_peer_group *a, const s_peer_group *b)
+// Order of the games: first those with invitations for us, then flag_4, then the larger ones.
+// @retail 0x3a6122
+int __stdcall online_compare_peer_groups(const s_peer_group *a, const s_peer_group *b)
 {
 	if (a == b)
 		return 0;
@@ -1085,7 +1120,9 @@ int __stdcall function_3a6122(const s_peer_group *a, const s_peer_group *b)
 
 struct s_peer_flags { byte unknown_00[0xc]; dword flags; };
 
-int __stdcall function_3a6180(const s_peer_flags *a, const s_peer_flags *b)
+// Order within a game: who invites us, has accepted, was invited, asks to be a friend, was asked; then who is online.
+// @retail 0x3a6180
+int __stdcall online_compare_peers(const s_peer_flags *a, const s_peer_flags *b)
 {
 	int order;
 	if (a->flags != b->flags)
@@ -1116,7 +1153,9 @@ int __stdcall function_3a6180(const s_peer_flags *a, const s_peer_flags *b)
 	return second - first;
 }
 
-int __cdecl function_3a622b(const void *left, const void *right)
+// For qsort: by order number, larger ones first, then by game, then by peer.
+// @retail 0x3a622b
+int __cdecl online_compare_peer_slots(const void *left, const void *right)
 {
 	const s_peer_slot *a = (const s_peer_slot *)left;
 	const s_peer_slot *b = (const s_peer_slot *)right;
@@ -1124,15 +1163,16 @@ int __cdecl function_3a622b(const void *left, const void *right)
 		return -1;
 	if (a->order < b->order)
 		return 1;
-	int order = function_3a6122(a->group, b->group);
+	int order = online_compare_peer_groups(a->group, b->group);
 	if (order == 0)
-		order = function_3a6180((const s_peer_flags *)a->peer, (const s_peer_flags *)b->peer);
+		order = online_compare_peers((const s_peer_flags *)a->peer, (const s_peer_flags *)b->peer);
 	return order;
 }
 
-void c_peer_list::function_3a6264()
+// @retail 0x3a6264
+void c_peer_list::sort()
 {
-	qsort(slots, slot_count, sizeof(s_peer_slot), function_3a622b);
+	qsort(slots, slot_count, sizeof(s_peer_slot), online_compare_peer_slots);
 }
 
 #pragma pack(push, 1)
@@ -1148,10 +1188,12 @@ struct s_peer_body
 };
 #pragma pack(pop)
 
-HRESULT c_peer_list::function_3a6281()
+// Fills in the request that tells the server whom to watch; an error without a gateway.
+// @retail 0x3a6281
+HRESULT c_peer_list::prepare_request()
 {
 	HRESULT result = 0;
-	s_user *users = client->function_3a0f6c();
+	s_user *users = client->logon_get_users();
 	task->body_size = slot_count * 8 + 0x2a;
 	s_peer_body *body = (s_peer_body *)task->body;
 	body->type = 0x412;                 // watch these peers

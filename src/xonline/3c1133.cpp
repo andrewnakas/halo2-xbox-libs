@@ -161,42 +161,42 @@ struct c_client
 	byte unknown_00[0x98];
 	void *heap;                   // 0x98
 
-	HRESULT function_3c115b(char *out, dword *size, const s_time *time);
-	int function_3c11d3(const char *text, s_time *out);
-	HRESULT function_3c133c(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags);
-	HRESULT function_3c1515(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content_size, dword flags);
-	HRESULT function_3c164b(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
-	void function_3c1756(dword service, dword method, dword number, s_request *request, long started);
-	HRESULT function_3c17a8(const char *url, dword length, const char **path, dword *path_length);
-	HRESULT function_3c17e0(const char *url, dword length, dword *address, word *port);
-	long function_3c18d4(char *line, s_request *request);
-	HRESULT function_3c1b68(s_request *request, dword size, long *body);
-	HRESULT function_3c1d7f(s_request *request, void **event);
-	HRESULT function_3c1dd5(s_request *request, const request_step *steps, dword count);
-	HRESULT function_3c1ec3(const s_address *address, s_socket_address *out);
-	HRESULT function_3c1ef3(s_request *request);
-	void function_3c1f83(s_request *request);
-	void function_3c2032(s_request *request);
-	void function_3c20d2(void *, dword tag);
-	void function_3c20d7(void *);
-	void function_3c210d(void *);
-	HRESULT function_3c2128(s_transfer *transfer);
-	void function_3c2184(s_transfer *transfer);
-	HRESULT function_3c2195(s_transfer *transfer, long read);
-	void function_3c21f5(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer);
-	HRESULT function_3c224d(s_transfer *transfer, dword *size, void **data);
-	void function_3c2271(s_receive *receive);
-	HRESULT function_3c2282(s_receive *receive, dword *size, dword *flags, s_buffer **buffers);
-	HRESULT function_3c22b3(s_receive *receive);
-	HRESULT function_3c235c(const s_socket_address *address, s_receive *receive);
-	void function_3c23ea(long socket, void *event, s_receive *receive);
-	HRESULT function_3c2429(s_receive *receive);
-	HRESULT function_3c248a(s_receive *receive, long send);
-	void function_3c2507(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
+	HRESULT web_request_print_date(char *out, dword *size, const s_time *time);
+	int web_request_read_date(const char *text, s_time *out);
+	HRESULT web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags);
+	HRESULT web_request_print_post(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content_size, dword flags);
+	HRESULT web_request_begin_call(dword service, dword method, s_request *request, qword size, dword *delay, dword *number);
+	void web_request_end_call(dword service, dword method, dword number, s_request *request, long started);
+	HRESULT web_url_find_path(const char *url, dword length, const char **path, dword *path_length);
+	HRESULT web_url_read_address(const char *url, dword length, dword *address, word *port);
+	long web_request_read_line(char *line, s_request *request);
+	HRESULT web_request_read_head(s_request *request, dword size, long *body);
+	HRESULT web_request_make_event(s_request *request, void **event);
+	HRESULT web_request_run_steps(s_request *request, const request_step *steps, dword count);
+	HRESULT web_request_get_address(const s_address *address, s_socket_address *out);
+	HRESULT web_request_connect(s_request *request);
+	void web_request_shut_down(s_request *request);
+	void web_request_free(s_request *request);
+	void memory_free(void *, dword tag);
+	void memory_free_untagged(void *);
+	void heap_free(void *);
+	HRESULT file_transfer_run(s_transfer *transfer);
+	void file_transfer_free(s_transfer *transfer);
+	HRESULT file_transfer_start(s_transfer *transfer, long read);
+	void file_transfer_init(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer);
+	HRESULT file_transfer_get_result(s_transfer *transfer, dword *size, void **data);
+	void socket_transfer_free(s_receive *receive);
+	HRESULT socket_transfer_get_result(s_receive *receive, dword *size, dword *flags, s_buffer **buffers);
+	HRESULT socket_connect_run(s_receive *receive);
+	HRESULT socket_connect_start(const s_socket_address *address, s_receive *receive);
+	void socket_connect_init(long socket, void *event, s_receive *receive);
+	HRESULT socket_transfer_run(s_receive *receive);
+	HRESULT socket_transfer_start(s_receive *receive, long send);
+	void socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive);
 
-	void function_3b064a(void *task);
-	void function_3b9187(s_request *request);
-	HRESULT function_3c81d1(const char *text, dword length, qword *out);
+	void task_init(void *task);
+	void web_request_forget_call(s_request *request);
+	HRESULT hex_to_number(const char *text, dword length, qword *out);
 	void function_3cf990(s_timer *timer, void *event, dword milliseconds);
 };
 #pragma pack(pop)
@@ -283,10 +283,10 @@ dword __stdcall function_3cd718();
 #define TAG_TRANSFER 0x8002
 #define TAG_SOCKET_TRANSFER 0x8003
 
-extern const char data_56bb98[13][4];      // months
-extern const char data_56bbcc[7][4];       // days
-extern const s_version data_56bd68[];      // of each service
-extern s_service *const data_466c4c[SERVICE_COUNT];
+extern const char g_online_month_names[13][4];      // months
+extern const char g_online_day_names[7][4];       // days
+extern const s_version g_online_service_versions[];      // of each service
+extern s_service *const g_online_service_methods[SERVICE_COUNT];
 
 __forceinline long set_blocking(long socket, long command, dword *argument)
 {
@@ -319,7 +319,9 @@ __forceinline void skip_blanks(char *&text)
 		text++;
 }
 
-int __cdecl function_3c1133(char *out, dword size, const char *format, ...)
+// Writes text with a format; -1 if it does not fit.
+// @retail 0x3c1133
+int __cdecl online_print(char *out, dword size, const char *format, ...)
 {
 	if (size > 0)
 	{
@@ -330,7 +332,9 @@ int __cdecl function_3c1133(char *out, dword size, const char *format, ...)
 	return -1;
 }
 
-HRESULT c_client::function_3c115b(char *out, dword *size, const s_time *time)
+// A time as it stands in the head of a web request.
+// @retail 0x3c115b
+HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *time)
 {
 	s_date date;
 	if (*size < 40)
@@ -339,7 +343,7 @@ HRESULT c_client::function_3c115b(char *out, dword *size, const s_time *time)
 		return E_BUFFER_TOO_SMALL;
 	}
 	FileTimeToSystemTime(time, &date);
-	int length = function_3c1133(out, *size, "%s, %02d %s %4d %02d:%02d:%02d GMT", data_56bbcc[date.weekday], date.day, data_56bb98[date.month], date.year, date.hour, date.minute, date.second);
+	int length = online_print(out, *size, "%s, %02d %s %4d %02d:%02d:%02d GMT", g_online_day_names[date.weekday], date.day, g_online_month_names[date.month], date.year, date.hour, date.minute, date.second);
 	if (length < 0)
 	{
 		*size = 40;
@@ -349,7 +353,9 @@ HRESULT c_client::function_3c115b(char *out, dword *size, const s_time *time)
 	return 0;
 }
 
-int c_client::function_3c11d3(const char *text, s_time *out)
+// Reads such a time; true if it is right.
+// @retail 0x3c11d3
+int c_client::web_request_read_date(const char *text, s_time *out)
 {
 	char copy[32];
 	s_date date;
@@ -366,7 +372,7 @@ int c_client::function_3c11d3(const char *text, s_time *out)
 	copy[25] = 0;
 	word i;
 	for (i = 0; i < 7; i++)
-		if (memcmp(data_56bbcc[i], copy, 3) == 0)
+		if (memcmp(g_online_day_names[i], copy, 3) == 0)
 			break;
 	if (i == 7)
 		return 0;
@@ -375,7 +381,7 @@ int c_client::function_3c11d3(const char *text, s_time *out)
 	if (date.day == 0)
 		return 0;
 	for (i = 1; i < 13; i++)
-		if (memcmp(data_56bb98[i], copy + 8, 3) == 0)
+		if (memcmp(g_online_month_names[i], copy + 8, 3) == 0)
 			break;
 	if (i == 13)
 		return 0;
@@ -387,7 +393,9 @@ int c_client::function_3c11d3(const char *text, s_time *out)
 	return SystemTimeToFileTime(&date, out) == 1;
 }
 
-HRESULT c_client::function_3c133c(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
+// Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since.
+// @retail 0x3c133c
+HRESULT c_client::web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
 {
 	char date[40];
 	char range[12];
@@ -397,7 +405,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	if (time != 0)
 	{
 		date_size = sizeof(date);
-		function_3c115b(date, &date_size, time);
+		web_request_print_date(date, &date_size, time);
 	}
 	dword needed = strlen(path) + 52;
 	if (!(flags & GET_WITHOUT_TYPE))
@@ -407,7 +415,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	if (headers != 0)
 		needed += headers_size;
 	if (time != 0)
-		needed += function_3c1133(range, sizeof(range), "%I64u", offset) + date_size + 32;
+		needed += online_print(range, sizeof(range), "%I64u", offset) + date_size + 32;
 	needed += 3;
 	dword left = *size;
 	if (left < needed)
@@ -415,12 +423,12 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 		*size = needed;
 		return E_BUFFER_TOO_SMALL;
 	}
-	const s_version *version = &data_56bd68[service];
+	const s_version *version = &g_online_service_versions[service];
 	word high = version->high;
 	word low = version->low;
 	const char *format = flags & GET_HTTP_1_0 ? "GET %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "GET %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
 	char *text = *(char *volatile *)&out;   // volatile only for the compiler
-	length = function_3c1133(text, left, format, path, service, high, low, BUILD);
+	length = online_print(text, left, format, path, service, high, low, BUILD);
 	if (length < 0)
 	{
 		*size = needed + 100;
@@ -430,7 +438,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	text += length;
 	if (!(flags & GET_WITHOUT_TYPE))
 	{
-		length = function_3c1133(text, left, "Content-type: xon/%x\r\n", service);
+		length = online_print(text, left, "Content-type: xon/%x\r\n", service);
 		if (length < 0)
 		{
 			*size = needed + 100;
@@ -442,7 +450,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	}
 	if (!(flags & GET_WITHOUT_HOST))
 	{
-		length = function_3c1133(text, left, "Host: %d.%d.%d.%d\r\n", ((byte *)&address)[0], ((byte *)&address)[1], ((byte *)&address)[2], ((byte *)&address)[3]);
+		length = online_print(text, left, "Host: %d.%d.%d.%d\r\n", ((byte *)&address)[0], ((byte *)&address)[1], ((byte *)&address)[2], ((byte *)&address)[3]);
 		if (length < 0)
 		{
 			*size = needed + 100;
@@ -454,7 +462,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 	}
 	if (time != 0)
 	{
-		length = function_3c1133(text, left, "If-Range: %s\r\n", date);
+		length = online_print(text, left, "If-Range: %s\r\n", date);
 		if (length < 0)
 		{
 			*size = needed + 100;
@@ -463,7 +471,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 		}
 		left -= length;
 		text += length;
-		length = function_3c1133(text, left, "Range: bytes=%s-\r\n", range);
+		length = online_print(text, left, "Range: bytes=%s-\r\n", range);
 		if (length < 0)
 		{
 			*size = needed + 100;
@@ -478,7 +486,7 @@ HRESULT c_client::function_3c133c(dword service, const char *path, dword address
 		memmove(text, headers, headers_size);
 		text += headers_size;
 	}
-	length = function_3c1133(text, left, "\r\n");
+	length = online_print(text, left, "\r\n");
 	if (length < 0)
 	{
 		*size = needed + 100;
@@ -491,7 +499,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c1515(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content_size, dword flags)
+// Writes the head of a POST.
+// @retail 0x3c1515
+HRESULT c_client::web_request_print_post(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, qword content_size, dword flags)
 {
 	char *text = out;
 	int length;
@@ -507,11 +517,11 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 		*size = needed;
 		return E_BUFFER_TOO_SMALL;
 	}
-	const s_version *version = &data_56bd68[service];
+	const s_version *version = &g_online_service_versions[service];
 	word high = version->high;
 	word low = version->low;
 	const char *format = flags & POST_HTTP_1_1 ? "POST %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "POST %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
-	length = function_3c1133(out, left, format, path, service, high, low, BUILD);
+	length = online_print(out, left, format, path, service, high, low, BUILD);
 	if (length < 0)
 	{
 		*size = needed + 100;
@@ -521,7 +531,7 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 	text = out + length;
 	if (!(flags & POST_WITHOUT_TYPE))
 	{
-		length = function_3c1133(text, left, "Content-type: xon/%x\r\n", service);
+		length = online_print(text, left, "Content-type: xon/%x\r\n", service);
 		if (length < 0)
 		{
 			*size = needed + 100;
@@ -530,7 +540,7 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 		left -= length;
 		text += length;
 	}
-	length = function_3c1133(text, left, "Content-Length: %I64u\r\n", content_size);
+	length = online_print(text, left, "Content-Length: %I64u\r\n", content_size);
 	if (length < 0)
 	{
 		*size = needed + 100;
@@ -543,7 +553,7 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 		memmove(text, headers, headers_size);
 		text += headers_size;
 	}
-	length = function_3c1133(text, left, "\r\n");
+	length = online_print(text, left, "\r\n");
 	if (length < 0)
 	{
 		*size = needed + 100;
@@ -553,14 +563,17 @@ HRESULT c_client::function_3c1515(dword service, const char *path, dword address
 	return 0;
 }
 
-HRESULT c_client::function_3c164b(dword service, dword method, s_request *request, qword size, dword *delay, dword *number)
+// Notes a call of a method and says how long it has to wait. If the last call was too short a time ago, this one waits, is
+// refused, or takes the place of the last one, as the flags of the method say.
+// @retail 0x3c164b
+HRESULT c_client::web_request_begin_call(dword service, dword method, s_request *request, qword size, dword *delay, dword *number)
 {
 	HRESULT result = 0;
 	dword wait = 0;
 	dword count = 0;
-	if (service != 0 && service != NO_SERVICE && method < data_466c4c[service]->count)
+	if (service != 0 && service != NO_SERVICE && method < g_online_service_methods[service]->count)
 	{
-		s_method *m = &data_466c4c[service]->methods[method];
+		s_method *m = &g_online_service_methods[service]->methods[method];
 		dword slot = m->count & 7;
 		dword now = function_3314b0();
 		if (m->count > 0)
@@ -610,13 +623,16 @@ done:
 	return result;
 }
 
-void c_client::function_3c1756(dword service, dword method, dword number, s_request *request, long started)
+// A call is over: a later one need not stop it any more. Only for the last 8 calls, and never for the first one, which has the
+// number 0.
+// @retail 0x3c1756
+void c_client::web_request_end_call(dword service, dword method, dword number, s_request *request, long started)
 {
 	if (service == 0 || service == NO_SERVICE)
 		return;
-	if (method >= data_466c4c[service]->count)
+	if (method >= g_online_service_methods[service]->count)
 		return;
-	s_method *m = &data_466c4c[service]->methods[method];
+	s_method *m = &g_online_service_methods[service]->methods[method];
 	if (number != 0 && (m->count <= 8 || m->count - number <= 8))
 	{
 		function_3314b0();
@@ -624,7 +640,9 @@ void c_client::function_3c1756(dword service, dword method, dword number, s_requ
 	}
 }
 
-HRESULT c_client::function_3c17a8(const char *url, dword length, const char **path, dword *path_length)
+// The part of a link from the first slash on.
+// @retail 0x3c17a8
+HRESULT c_client::web_url_find_path(const char *url, dword length, const char **path, dword *path_length)
 {
 	*path = 0;
 	*path_length = 0;
@@ -642,7 +660,9 @@ HRESULT c_client::function_3c17a8(const char *url, dword length, const char **pa
 	return E_INVALID_DATA;
 }
 
-HRESULT c_client::function_3c17e0(const char *url, dword length, dword *address, word *port)
+// Reads an address of four numbers with or without a port; without one it is 3074.
+// @retail 0x3c17e0
+HRESULT c_client::web_url_read_address(const char *url, dword length, dword *address, word *port)
 {
 	dword dots = 0;
 	dword number = 0;
@@ -707,7 +727,10 @@ bad:
 	return E_BAD_ADDRESS;
 }
 
-long c_client::function_3c18d4(char *line, s_request *request)
+// Takes over what a line of the answer's head says: length, dates, an error, the status, the time between two calls. True for
+// the empty line at the end.
+// @retail 0x3c18d4
+long c_client::web_request_read_line(char *line, s_request *request)
 {
 	skip_blanks(line);
 	if (*line == 0 || (*line == '\r' && line[1] == '\n'))
@@ -724,13 +747,13 @@ long c_client::function_3c18d4(char *line, s_request *request)
 	{
 		line += 14;
 		skip_blanks(line);
-		function_3c11d3(line, &request->modified);
+		web_request_read_date(line, &request->modified);
 	}
 	else if (_strnicmp(line, "Date:", 5) == 0)
 	{
 		line += 5;
 		skip_blanks(line);
-		function_3c11d3(line, &request->date);
+		web_request_read_date(line, &request->date);
 	}
 	else if (_strnicmp(line, "X-Err:", 6) == 0)
 	{
@@ -738,7 +761,7 @@ long c_client::function_3c18d4(char *line, s_request *request)
 			line++;
 		skip_blanks(line);
 		qword value;
-		function_3c81d1(line, strlen(line), &value);
+		hex_to_number(line, strlen(line), &value);
 		request->final = (HRESULT)value;
 	}
 	else if (_strnicmp(line, "X-Delay:", 8) == 0)
@@ -748,7 +771,7 @@ long c_client::function_3c18d4(char *line, s_request *request)
 		long delay = function_32173b(line);
 		if (delay >= 0 && delay <= MAX_DELAY && request->address.service < SERVICE_COUNT && request->address.service != 0)
 		{
-			s_service *service = data_466c4c[request->address.service];
+			s_service *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
 				service->methods[request->method].delay = delay;
 		}
@@ -758,11 +781,11 @@ long c_client::function_3c18d4(char *line, s_request *request)
 		line += 13;
 		skip_blanks(line);
 		qword value;
-		function_3c81d1(line, strlen(line), &value);
+		hex_to_number(line, strlen(line), &value);
 		dword flags = (dword)value;
 		if ((flags & ~LIMIT_FLAGS) != 0 && request->address.service < SERVICE_COUNT && request->address.service != 0)
 		{
-			s_service *service = data_466c4c[request->address.service];
+			s_service *service = g_online_service_methods[request->address.service];
 			if (request->method < service->count)
 				service->methods[request->method].flags = flags;
 		}
@@ -783,7 +806,9 @@ long c_client::function_3c18d4(char *line, s_request *request)
 	return 0;
 }
 
-HRESULT c_client::function_3c1b68(s_request *request, dword size, long *body)
+// Takes the lines of the head out of the buffer and moves the content to its front. Says when content is there to be handed on.
+// @retail 0x3c1b68
+HRESULT c_client::web_request_read_head(s_request *request, dword size, long *body)
 {
 	HRESULT result = 0;
 	*body = 0;
@@ -817,7 +842,7 @@ HRESULT c_client::function_3c1b68(s_request *request, dword size, long *body)
 				*text++ = 0;
 				*text++ = 0;
 				left -= 2;
-				if (function_3c18d4((char *)line, request) != 0)
+				if (web_request_read_line((char *)line, request) != 0)
 				{
 					request->head &= ~HEAD_READING;
 					if (request->flags & REQUEST_FILLS_REPLY)
@@ -872,7 +897,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c1d7f(s_request *request, void **event)
+// Makes an event for the request if it has none.
+// @retail 0x3c1d7f
+HRESULT c_client::web_request_make_event(s_request *request, void **event)
 {
 	if (request->event == 0)
 	{
@@ -886,7 +913,10 @@ HRESULT c_client::function_3c1d7f(s_request *request, void **event)
 	return 0;
 }
 
-HRESULT c_client::function_3c1dd5(s_request *request, const request_step *steps, dword count)
+// Does the step for the state of a request, looks at the time-out, and at the end sets the result. Unless a transfer has just
+// begun it sets the event, so that the next step follows at once.
+// @retail 0x3c1dd5
+HRESULT c_client::web_request_run_steps(s_request *request, const request_step *steps, dword count)
 {
 	HRESULT result = 0;
 	dword state = request->state;
@@ -939,7 +969,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3c1ec3(const s_address *address, s_socket_address *out)
+// The address in the form of the socket functions.
+// @retail 0x3c1ec3
+HRESULT c_client::web_request_get_address(const s_address *address, s_socket_address *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->family = AF_INET;
@@ -948,11 +980,13 @@ HRESULT c_client::function_3c1ec3(const s_address *address, s_socket_address *ou
 	return 0;
 }
 
-HRESULT c_client::function_3c1ef3(s_request *request)
+// Makes a socket and starts to connect to the server.
+// @retail 0x3c1ef3
+HRESULT c_client::web_request_connect(s_request *request)
 {
 	s_socket_address address;
 	s_receive *receive = &request->receive;
-	HRESULT result = function_3c1ec3(&request->address, &address);
+	HRESULT result = web_request_get_address(&request->address, &address);
 	if (FAILED(result))
 		return result;
 	long socket = function_3cd188(AF_INET, SOCK_STREAM, 0);
@@ -960,11 +994,13 @@ HRESULT c_client::function_3c1ef3(s_request *request)
 		return HRESULT_FROM_WIN32(GetLastError());
 	if (request->flags & REQUEST_SOCKET_OPTION)
 		function_3cd1b4(socket, SOL_SOCKET, SOCKET_OPTION_4001, this, 4);
-	function_3c23ea(socket, request->event, receive);
-	return function_3c235c(&address, receive);
+	socket_connect_init(socket, request->event, receive);
+	return socket_connect_start(&address, receive);
 }
 
-void c_client::function_3c1f83(s_request *request)
+// Closes socket, file and event of a request and tells its user.
+// @retail 0x3c1f83
+void c_client::web_request_shut_down(s_request *request)
 {
 	function_3cf990(&request->timer, 0, NEVER);
 	long *socket = &request->receive.socket;
@@ -982,7 +1018,7 @@ void c_client::function_3c1f83(s_request *request)
 	{
 		if (request->flags & REQUEST_COUNTED)
 		{
-			function_3b9187(request);
+			web_request_forget_call(request);
 			request->flags &= ~REQUEST_COUNTED;
 		}
 		if (request->download_close != 0)
@@ -992,7 +1028,7 @@ void c_client::function_3c1f83(s_request *request)
 	{
 		if (request->flags & REQUEST_COUNTED)
 		{
-			function_3b9187(request);
+			web_request_forget_call(request);
 			request->flags &= ~REQUEST_COUNTED;
 		}
 		if (request->close != 0)
@@ -1006,27 +1042,35 @@ void c_client::function_3c1f83(s_request *request)
 	}
 }
 
-void c_client::function_3c2032(s_request *request)
+// Clean-up of a request: closes and frees it.
+// @retail 0x3c2032
+void c_client::web_request_free(s_request *request)
 {
-	function_3c1f83(request);
+	web_request_shut_down(request);
 	if (request->pooled != 0)
-		function_3c210d(request);
+		heap_free(request);
 	else
-		function_3c20d7(request);
+		memory_free_untagged(request);
 }
 
-void *__stdcall function_3c205d(dword size, dword tag)
+// Memory from the title, with a tag that shows it belongs to this library.
+// @retail 0x3c205d
+void *__stdcall online_allocate(dword size, dword tag)
 {
 	return function_012280(size, tag | TAG_ONLINE);
 }
 
-void __stdcall function_3c2073(void *memory, dword tag)
+// Gives such memory back.
+// @retail 0x3c2073
+void __stdcall online_free(void *memory, dword tag)
 {
 	if (memory != 0)
 		function_0122c0(memory, tag != 0 ? tag | TAG_ONLINE : 0x21882000);
 }
 
-HRESULT c_client::function_3c2128(s_transfer *transfer)
+// Looks whether the transfer is done.
+// @retail 0x3c2128
+HRESULT c_client::file_transfer_run(s_transfer *transfer)
 {
 	if (GetOverlappedResult(transfer->file, &transfer->overlapped, &transfer->done, 0) == 0)
 	{
@@ -1041,12 +1085,15 @@ HRESULT c_client::function_3c2128(s_transfer *transfer)
 	return transfer->result;
 }
 
-void c_client::function_3c2184(s_transfer *transfer)
+// @retail 0x3c2184
+void c_client::file_transfer_free(s_transfer *transfer)
 {
-	function_3c20d2(transfer, TAG_TRANSFER);
+	memory_free(transfer, TAG_TRANSFER);
 }
 
-HRESULT c_client::function_3c2195(s_transfer *transfer, long read)
+// Starts to read or write.
+// @retail 0x3c2195
+HRESULT c_client::file_transfer_start(s_transfer *transfer, long read)
 {
 	HRESULT result = 0;
 	int done;
@@ -1065,7 +1112,9 @@ HRESULT c_client::function_3c2195(s_transfer *transfer, long read)
 	return result;
 }
 
-void c_client::function_3c21f5(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer)
+// Fills in a transfer.
+// @retail 0x3c21f5
+void c_client::file_transfer_init(void *file, void *data, dword size, qword position, void *event, s_transfer *transfer)
 {
 	memset(transfer, 0, sizeof(*transfer));
 	transfer->result = 0;
@@ -1075,13 +1124,15 @@ void c_client::function_3c21f5(void *file, void *data, dword size, qword positio
 	transfer->overlapped.offset = (dword)position;
 	transfer->overlapped.offset_high = (dword)(position >> 32);
 	transfer->overlapped.event = event;
-	function_3b064a(transfer);
+	task_init(transfer);
 	transfer->event = event;
-	transfer->run = &c_client::function_3c2128;
-	transfer->cleanup = &c_client::function_3c2184;
+	transfer->run = &c_client::file_transfer_run;
+	transfer->cleanup = &c_client::file_transfer_free;
 }
 
-HRESULT c_client::function_3c224d(s_transfer *transfer, dword *size, void **data)
+// Size, memory and result of a transfer.
+// @retail 0x3c224d
+HRESULT c_client::file_transfer_get_result(s_transfer *transfer, dword *size, void **data)
 {
 	if (size != 0)
 		*size = transfer->done;
@@ -1090,12 +1141,15 @@ HRESULT c_client::function_3c224d(s_transfer *transfer, dword *size, void **data
 	return transfer->result;
 }
 
-void c_client::function_3c2271(s_receive *receive)
+// @retail 0x3c2271
+void c_client::socket_transfer_free(s_receive *receive)
 {
-	function_3c20d2(receive, TAG_SOCKET_TRANSFER);
+	memory_free(receive, TAG_SOCKET_TRANSFER);
 }
 
-HRESULT c_client::function_3c2282(s_receive *receive, dword *size, dword *flags, s_buffer **buffers)
+// Size, flags, memory and result of a transfer.
+// @retail 0x3c2282
+HRESULT c_client::socket_transfer_get_result(s_receive *receive, dword *size, dword *flags, s_buffer **buffers)
 {
 	if (size != 0)
 		*size = receive->done;
@@ -1106,7 +1160,9 @@ HRESULT c_client::function_3c2282(s_receive *receive, dword *size, dword *flags,
 	return receive->result;
 }
 
-HRESULT c_client::function_3c22b3(s_receive *receive)
+// Looks whether the socket is connected.
+// @retail 0x3c22b3
+HRESULT c_client::socket_connect_run(s_receive *receive)
 {
 	s_socket_set write, failed;
 	s_wait wait = { 0, 0 };
@@ -1129,7 +1185,9 @@ HRESULT c_client::function_3c22b3(s_receive *receive)
 	return receive->result;
 }
 
-HRESULT c_client::function_3c235c(const s_socket_address *address, s_receive *receive)
+// Starts to connect, without waiting.
+// @retail 0x3c235c
+HRESULT c_client::socket_connect_start(const s_socket_address *address, s_receive *receive)
 {
 	HRESULT result = 0;
 	dword on = 1;
@@ -1146,19 +1204,23 @@ HRESULT c_client::function_3c235c(const s_socket_address *address, s_receive *re
 	return result;
 }
 
-void c_client::function_3c23ea(long socket, void *event, s_receive *receive)
+// Fills in the task that connects.
+// @retail 0x3c23ea
+void c_client::socket_connect_init(long socket, void *event, s_receive *receive)
 {
 	memset(receive, 0, sizeof(*receive));
 	receive->result = 0;
 	receive->socket = socket;
 	receive->overlapped.event = event;
-	function_3b064a(receive);
+	task_init(receive);
 	receive->event = event;
-	receive->run = &c_client::function_3c22b3;
-	receive->cleanup = &c_client::function_3c2271;
+	receive->run = &c_client::socket_connect_run;
+	receive->cleanup = &c_client::socket_transfer_free;
 }
 
-HRESULT c_client::function_3c2429(s_receive *receive)
+// Looks whether the transfer is done.
+// @retail 0x3c2429
+HRESULT c_client::socket_transfer_run(s_receive *receive)
 {
 	if (get_result(receive->socket, &receive->overlapped, &receive->done, 0, &receive->flags) == 0)
 	{
@@ -1173,7 +1235,9 @@ HRESULT c_client::function_3c2429(s_receive *receive)
 	return receive->result;
 }
 
-HRESULT c_client::function_3c248a(s_receive *receive, long send)
+// Starts to send or receive.
+// @retail 0x3c248a
+HRESULT c_client::socket_transfer_start(s_receive *receive, long send)
 {
 	HRESULT result = 0;
 	long status;
@@ -1190,7 +1254,9 @@ HRESULT c_client::function_3c248a(s_receive *receive, long send)
 	return result;
 }
 
-void c_client::function_3c2507(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive)
+// Fills in a transfer.
+// @retail 0x3c2507
+void c_client::socket_transfer_init(long socket, s_buffer *buffers, dword count, dword flags, void *event, s_receive *receive)
 {
 	memset(receive, 0, sizeof(*receive));
 	receive->result = 0;
@@ -1199,8 +1265,8 @@ void c_client::function_3c2507(long socket, s_buffer *buffers, dword count, dwor
 	receive->count = count;
 	receive->flags = flags;
 	receive->overlapped.event = event;
-	function_3b064a(receive);
+	task_init(receive);
 	receive->event = event;
-	receive->run = &c_client::function_3c2429;
-	receive->cleanup = &c_client::function_3c2271;
+	receive->run = &c_client::socket_transfer_run;
+	receive->cleanup = &c_client::socket_transfer_free;
 }

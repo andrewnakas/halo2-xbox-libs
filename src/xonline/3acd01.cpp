@@ -29,6 +29,8 @@ extern "C"
 }
 
 struct __single_inheritance c_client;
+typedef HRESULT (c_client::*client_method)(void *);           // a step of a task or a call-back of a request, whatever it is given
+#define CLIENT_METHOD(name) reinterpret_cast<client_method>(&c_client::name)
 struct s_user;
 
 struct s_task                     // the head of every task
@@ -107,16 +109,16 @@ struct s_file_callback { HRESULT (c_client::*run)(s_file_callback *); void *clea
 
 struct s_stream                   // how the request gets its body
 {
-	void (*more)();
-	void (*received)();
-	void (*notify)();
+	client_method more;
+	client_method received;
+	client_method notify;
 	dword close;                  // 0xc
 	dword before;                 // 0x10: tasks to wait for before the start, before each block, at the end
 	void *block;                  // 0x14
 	dword after;                  // 0x18
 };
 
-struct s_wait_task { void (*run)(); void *unknown_04; void *event; dword state; };
+struct s_wait_task { client_method run; void *unknown_04; void *event; dword state; };
 
 struct s_upload                   // the web request that sends a file, 0x150 bytes
 {
@@ -220,8 +222,8 @@ struct s_block_task               // a transfer that sends one block, 0x1314 byt
 #pragma pack(push, 2)
 struct s_commit_task              // 0x418 bytes: tells the statistics server that the file is in place
 {
-	void (*run)();
-	void (*cleanup)();
+	client_method run;
+	client_method cleanup;
 	void *event;                  // 0x8
 	dword state;                  // 0xc
 	dword unknown_10;             // 0x10: the request
@@ -333,77 +335,78 @@ struct s_arbitration_user { qword id; dword flags; };
 
 struct s_user { qword id; dword flags; byte unknown_0c[0x70 - 0xc]; };
 
+HRESULT __stdcall online_storage_check_name(const byte *name, dword *size);
 struct c_client
 {
 	long references;              // 0x0
 	dword title_id;               // 0x4
 
-	HRESULT function_3acd01(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out);
-	HRESULT function_3acec8(void *task, dword *percent, qword *out_done, qword *out_total);
-	HRESULT function_3ad01c(s_stats_task *task, const byte *answer, long);
-	HRESULT function_3ad1b1(s_files_task *task);
-	HRESULT function_3ad491(s_files_task *task);
-	int function_3ad6ed(const s_group *group);
-	HRESULT function_3ad723(s_address *address, qword session);
-	void function_3ad75c(s_arbitration_task *task);
-	HRESULT function_3ad7c0(s_arbitration_task *task);
-	HRESULT function_3ad8da(s_arbitration_task *task);
-	HRESULT function_3ad95a(s_arbitration_task *task);
-	HRESULT function_3adac5(qword *round);
-	byte *function_3adaea(byte count, const s_machine *machines, byte *out);
-	byte *function_3adb18(const s_group *group, byte *out);
-	HRESULT function_3adbb2(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out, void **body, void **reply);
-	HRESULT function_3adc57(const s_round_id *id, word seconds, dword flags, void *event, s_arbitration_task **out);
-	HRESULT function_3adde5(const s_round_id *id, word seconds, void *event, s_arbitration_task **out);
-	HRESULT function_3adf1f(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out);
+	HRESULT storage_upload_memory_start(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out);
+	HRESULT storage_get_progress(void *task, dword *percent, qword *out_done, qword *out_total);
+	HRESULT stats_prepare_file(s_stats_task *task, const byte *answer, long);
+	HRESULT storage_upload_start_cabinet(s_files_task *task);
+	HRESULT storage_upload_next_file(s_files_task *task);
+	int arbitration_group_size(const s_group *group);
+	HRESULT arbitration_get_server(s_address *address, qword session);
+	void arbitration_close(s_arbitration_task *task);
+	HRESULT arbitration_register_step(s_arbitration_task *task);
+	HRESULT arbitration_extend_step(s_arbitration_task *task);
+	HRESULT arbitration_report_step(s_arbitration_task *task);
+	HRESULT arbitration_create_round_id(qword *round);
+	byte *arbitration_put_machines(byte count, const s_machine *machines, byte *out);
+	byte *arbitration_put_group(const s_group *group, byte *out);
+	HRESULT arbitration_make_task(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out, void **body, void **reply);
+	HRESULT arbitration_register_start(const s_round_id *id, word seconds, dword flags, void *event, s_arbitration_task **out);
+	HRESULT arbitration_extend_start(const s_round_id *id, word seconds, void *event, s_arbitration_task **out);
+	HRESULT arbitration_report_start(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out);
 
-	HRESULT function_3a38b7(long service, void *);
-	HRESULT function_3ab708(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes);
-	HRESULT function_3ac7cb(s_files_task *task);
-	HRESULT function_3aca10(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out);
-	HRESULT function_3afd37(long, void *event, s_request *, byte *out, dword *size, void **task);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	void function_3b0670(void *task);
-	HRESULT function_3b9174(void *task);
-	HRESULT function_3b93a3(void *task, dword *percent, qword *done, qword *total);
-	HRESULT function_3b99cd(void *task);
-	HRESULT function_3b9cc5(void *task, dword *percent, qword *done, qword *total);
-	HRESULT function_3b9d63(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
-	HRESULT function_3ba40f(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, const s_address *, void *before);
-	HRESULT function_3bad83(const char *name, dword change_count, const void *changes, dword *size, dword *);
-	HRESULT function_3badc9(dword title_id, dword change_count, const void *changes, byte *out, dword size);
+	HRESULT service_get_info(long service, void *);
+	HRESULT cabinet_write_file_entry(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes);
+	HRESULT storage_upload_step(s_files_task *task);
+	HRESULT storage_upload_folder_start(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out);
+	HRESULT teams_pack_or_ask(long, void *event, s_request *, byte *out, dword *size, void **task);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	void task_close(void *task);
+	HRESULT web_download_run(void *task);
+	HRESULT web_download_get_progress(void *task, dword *percent, qword *done, qword *total);
+	HRESULT web_request_run(void *task);
+	HRESULT web_request_get_progress(void *task, dword *percent, qword *done, qword *total);
+	HRESULT web_request_get_results(s_request *, void *data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT web_request_init(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, const s_address *, void *before);
+	HRESULT stats_changes_size(const char *name, dword change_count, const void *changes, dword *size, dword *);
+	HRESULT stats_put_changes(dword title_id, dword change_count, const void *changes, byte *out, dword size);
 	dword function_3cf9a6();
-	HRESULT function_3c1515(dword service, const char *path, dword address, void *out, dword *size, const char *headers, dword headers_size, qword content, dword flags);
-	void function_3c1f83(void *request);
-	void *function_3c209b(dword size, dword tag);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	void function_3c20d7(void *);
-	void *function_3c20f9(dword size, dword tag);
-	void function_3c210d(void *);
-	HRESULT function_3c2195(s_transfer *transfer, long read);
-	void function_3c21f5(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
-	HRESULT function_3c65f4(s_request *, void *, dword *);
-	HRESULT function_3c6669(long, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_request *, const s_address *, long);
-	void function_3c6891(s_request *, long);
-	HRESULT function_3c690d(s_request *);
-	HRESULT function_3c7292(const byte *name, dword *size);
-	HRESULT function_3c7394(long facility, long, long user, const char *name, long, long, dword, dword, qword *time, const byte *hash, byte *out, dword *size);
-	HRESULT function_3c7b28(long facility, long user, void *task, const wchar *name, const byte *file, dword file_size, dword space, long, const char *url, byte *body, dword body_size, const void *data, dword size, dword flags, dword timeout, void *event, void *range, void (*)(), void (*)(), long);
+	HRESULT web_request_print_post(dword service, const char *path, dword address, void *out, dword *size, const char *headers, dword headers_size, qword content, dword flags);
+	void web_request_shut_down(void *request);
+	void *memory_allocate(dword size, dword tag);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	void memory_free_untagged(void *);
+	void *heap_allocate_cleared(dword size, dword tag);
+	void heap_free(void *);
+	HRESULT file_transfer_start(s_transfer *transfer, long read);
+	void file_transfer_init(void *file, void *data, dword size, s_large position, void *event, s_transfer *transfer);
+	HRESULT datagram_get_result(s_request *, void *, dword *);
+	HRESULT datagram_start(long, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_request *, const s_address *, long);
+	void datagram_close(s_request *, long);
+	HRESULT datagram_run(s_request *);
+	HRESULT storage_write_name(long facility, long, long user, const char *name, long, long, dword, dword, qword *time, const byte *hash, byte *out, dword *size);
+	HRESULT storage_block_start(long facility, long user, void *task, const wchar *name, const byte *file, dword file_size, dword space, long, const char *url, byte *body, dword body_size, const void *data, dword size, dword flags, dword timeout, void *event, void *range, client_method, client_method, long);
+
+	HRESULT stats_commit_step(void *);
+	HRESULT stats_commit_close(void *);
+	HRESULT storage_file_request_run(void *);
+	HRESULT storage_block_close(void *);
 };
 
-extern c_client *data_48480c;
-extern const char *data_465480, *data_465484, *data_465488;
+extern c_client *g_online_client;
+extern const char *g_online_arbitration_register_path, *g_online_arbitration_extend_path, *g_online_arbitration_report_path;
 
 void __stdcall function_2d6f84(s_sha *sha, void *hash);
 void __stdcall function_2d6f8a(s_sha *sha, const void *data, dword size);
 void __stdcall function_2d6f90(s_sha *sha);
-HRESULT __stdcall function_3ab708(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes);
-void function_3bb3f8();
-void function_3bb495();
-void function_3c77a3();
-void function_3c791a();
+HRESULT __stdcall cabinet_write_file_entry(s_files_task *task, dword offset, const char *name, dword size, word folder, word attributes);
 long __stdcall function_3cd0c0(void *out, dword size);
 long __stdcall function_3cd11a(const s_machine *machine, void *id);
 
@@ -440,7 +443,9 @@ enum
 
 #define LAST_ERROR() HRESULT_FROM_WIN32(GetLastError())
 
-HRESULT c_client::function_3acd01(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
+// Starts to send a block of memory as a file; its signature goes with the name.
+// @retail 0x3acd01
+HRESULT c_client::storage_upload_memory_start(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
 {
 	HRESULT result;
 	long team = facility == FACILITY_TEAM;
@@ -450,13 +455,13 @@ HRESULT c_client::function_3acd01(long facility, dword user, const wchar *name, 
 	dword length = 0x1314;
 	if (team)
 		length = 0x1368;
-	s_block_task *task = (s_block_task *)(pooled ? function_3c20f9(length, 0x20a8) : function_3c20a0(length, 0x20a8));
+	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, 0x20a8) : memory_allocate_cleared(length, 0x20a8));
 	byte *volatile body;                 // volatile only for the compiler
 	byte *next = task->body;
 	body = next;
 	byte *file = next + 0x1000;
 	task->upload.pooled = pooled;
-	result = function_3a38b7(15, task->upload.address);
+	result = service_get_info(15, task->upload.address);
 	if (FAILED(result))
 		goto failed;
 	char text[0x100];
@@ -474,14 +479,14 @@ HRESULT c_client::function_3acd01(long facility, dword user, const wchar *name, 
 		XCalculateSignatureUpdate(signature, data, size);
 		XCalculateSignatureEnd(signature, hash);
 		length = 0x198;
-		result = function_3c7394(facility, 1, user, text, 0, 1, size, size, &time, hash, file, &length);
+		result = storage_write_name(facility, 1, user, text, 0, 1, size, size, &time, hash, file, &length);
 		if (FAILED(result))
 			goto failed;
 		dword space = 0x198;
 		if (team)
 			space += 0x54;
 		void *range = task->range;
-		result = function_3c7b28(facility, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, range, function_3c77a3, function_3c791a, 0);
+		result = storage_block_start(facility, user, task, name, file, length, space, 0, "/stfd/writefile.ashx", body, 0x1000, data, size, flags, 60000, event, range, CLIENT_METHOD(storage_file_request_run), CLIENT_METHOD(storage_block_close), 0);
 		if (FAILED(result))
 			goto failed;
 		*out = task;
@@ -491,14 +496,16 @@ HRESULT c_client::function_3acd01(long facility, dword user, const wchar *name, 
 		result = E_FAIL;
 failed:
 	if (pooled)
-		function_3c210d(task);
+		heap_free(task);
 	else
-		function_3c20d7(task);
+		memory_free_untagged(task);
 done:
 	return result;
 }
 
-HRESULT c_client::function_3acec8(void *task, dword *percent, qword *out_done, qword *out_total)
+// How far a transfer is, for the three kinds of transfer tasks. A folder counts twice: written to the cabinet, then sent.
+// @retail 0x3acec8
+HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_done, qword *out_total)
 {
 	HRESULT result;
 	qword done, total;
@@ -506,11 +513,11 @@ HRESULT c_client::function_3acec8(void *task, dword *percent, qword *out_done, q
 		return ONLINE_NOT_STARTED;
 	s_files_task *files = (s_files_task *)task;
 	s_upload *upload = (s_upload *)task;
-	if (files->run == (files_callback)&c_client::function_3b9174)
-		result = function_3b93a3(task, percent, &done, &total);
-	else if (files->run == &c_client::function_3ac7cb)
+	if (files->run == (files_callback)&c_client::web_download_run)
+		result = web_download_get_progress(task, percent, &done, &total);
+	else if (files->run == &c_client::storage_upload_step)
 	{
-		result = function_3b9cc5(&files->upload, percent, &done, &total);
+		result = web_request_get_progress(&files->upload, percent, &done, &total);
 		done += files->written;
 		total = (long)(files->cabinet.size * 2);   // it is written once and sent once
 		if (percent != 0)
@@ -525,9 +532,9 @@ HRESULT c_client::function_3acec8(void *task, dword *percent, qword *out_done, q
 			}
 		}
 	}
-	else if (files->run == (files_callback)&c_client::function_3b99cd)
+	else if (files->run == (files_callback)&c_client::web_request_run)
 	{
-		result = function_3b9cc5(task, percent, &done, &total);
+		result = web_request_get_progress(task, percent, &done, &total);
 		done += upload->received;
 		total += upload->receive_size;
 		if (percent != 0)
@@ -551,10 +558,13 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3ad01c(s_stats_task *task, const byte *answer, long)
+// The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server
+// when the file is there.
+// @retail 0x3ad01c
+HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
 {
 	dword size = 0x198;
-	function_3c7292(answer, &size);
+	online_storage_check_name(answer, &size);
 	s_commit_task *commit = &task->commit;
 	memcpy(task->name, answer, size);
 	task->file_size = size;
@@ -564,10 +574,10 @@ HRESULT c_client::function_3ad01c(s_stats_task *task, const byte *answer, long)
 	task->file_before = 0;
 	task->file_after = commit;
 	task->file_owner = 0;
-	function_3b064a(commit);
+	task_init(commit);
 	answer += size;
-	commit->run = function_3bb3f8;
-	commit->cleanup = function_3bb495;
+	commit->run = CLIENT_METHOD(stats_commit_step);
+	commit->cleanup = CLIENT_METHOD(stats_commit_close);
 	commit->event = task->event;
 	commit->state = 0;
 	commit->title_id = title_id;
@@ -587,22 +597,30 @@ HRESULT c_client::function_3ad01c(s_stats_task *task, const byte *answer, long)
 	return STATS_FILE_WANTED;
 }
 
-HRESULT __stdcall function_3ad149(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
+// Public entry: sends the files of a folder.
+// @retail 0x3ad149
+HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
 {
-	return data_48480c->function_3aca10(facility, user, name, time, directory, flags, event, out);
+	return g_online_client->storage_upload_folder_start(facility, user, name, time, directory, flags, event, out);
 }
 
-HRESULT __stdcall function_3ad176(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
+// Public entry: sends a block of memory.
+// @retail 0x3ad176
+HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, const wchar *name, qword time, const void *data, dword size, dword flags, void *event, void **out)
 {
-	return data_48480c->function_3acd01(facility, user, name, time, data, size, flags, event, out);
+	return g_online_client->storage_upload_memory_start(facility, user, name, time, data, size, flags, event, out);
 }
 
-HRESULT __stdcall function_3ad1a6(void *task, dword *percent, qword *done, qword *total)
+// Public entry: how far a transfer is.
+// @retail 0x3ad1a6
+HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total)
 {
-	return data_48480c->function_3acec8(task, percent, done, total);
+	return g_online_client->storage_get_progress(task, percent, done, total);
 }
 
-HRESULT c_client::function_3ad1b1(s_files_task *task)
+// Step 4: works out where everything goes in the cabinet, creates the file for it and checks the free space of the drive.
+// @retail 0x3ad1b1
+HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 {
 	HRESULT result;
 	task->file_count++;
@@ -671,7 +689,7 @@ HRESULT c_client::function_3ad1b1(s_files_task *task)
 	task->write.file = file;
 	function_2d6f90(&task->folder_sha);
 	function_2d6f90(&task->files_sha);
-	result = ::function_3ab708(task, 0, "contentmeta.xbx", task->signature_size, 0, 0);
+	result = ::cabinet_write_file_entry(task, 0, "contentmeta.xbx", task->signature_size, 0, 0);
 	if (FAILED(result))
 	{
 failed:
@@ -683,7 +701,10 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3ad491(s_files_task *task)
+// Step 6: opens the next file, writes its entry and starts to read. After the last one it finishes the folder and writes what
+// is left.
+// @retail 0x3ad491
+HRESULT c_client::storage_upload_next_file(s_files_task *task)
 {
 	HRESULT result = 0;
 	void *file = (void *)-1;
@@ -711,11 +732,11 @@ HRESULT c_client::function_3ad491(s_files_task *task)
 		task->file_position.value = 0;
 		task->read.file = file;
 		function_2d6f90(&task->file_sha);
-		result = ::function_3ab708(task, task->folder_size, task->names + task->names_offset + strlen(task->directory), task->file_size, (word)task->folder, 0);
+		result = ::cabinet_write_file_entry(task, task->folder_size, task->names + task->names_offset + strlen(task->directory), task->file_size, (word)task->folder, 0);
 		if (FAILED(result))
 			goto failed;
-		function_3c21f5(task->read.file, task->input, 0x8000, task->file_position, task->event, &task->read);
-		result = function_3c2195(&task->read, 1);
+		file_transfer_init(task->read.file, task->input, 0x8000, task->file_position, task->event, &task->read);
+		result = file_transfer_start(&task->read, 1);
 		if (FAILED(result))
 			goto failed;
 		task->flags |= FILES_WAIT;
@@ -729,8 +750,8 @@ HRESULT c_client::function_3ad491(s_files_task *task)
 		task->folder++;
 		if (task->output_used != 0)
 		{
-			function_3c21f5(task->write.file, task->output, (task->output_used + 0x1ff) & ~0x1ff, task->write_position, task->event, &task->write);
-			result = function_3c2195(&task->write, 0);
+			file_transfer_init(task->write.file, task->output, (task->output_used + 0x1ff) & ~0x1ff, task->write_position, task->event, &task->write);
+			result = file_transfer_start(&task->write, 0);
 			if (FAILED(result))
 				goto failed;
 			task->flags |= FILES_WAIT;
@@ -747,7 +768,9 @@ done:
 	return result;
 }
 
-int c_client::function_3ad6ed(const s_group *group)
+// The size of a group in the message; 0 if its text is longer than 256 characters.
+// @retail 0x3ad6ed
+int c_client::arbitration_group_size(const s_group *group)
 {
 	int length;
 	if (group->text != 0)
@@ -761,10 +784,12 @@ int c_client::function_3ad6ed(const s_group *group)
 	return length + (group->user_count + group->machine_count) * 8 + 3;
 }
 
-HRESULT c_client::function_3ad723(s_address *address, qword session)
+// The address of the server for a session: the number of the session picks one of 120 ports.
+// @retail 0x3ad723
+HRESULT c_client::arbitration_get_server(s_address *address, qword session)
 {
 	memset(address, 0, sizeof(*address));
-	HRESULT result = function_3a38b7(16, &address->service);
+	HRESULT result = service_get_info(16, &address->service);
 	if (SUCCEEDED(result))
 	{
 		address->port += (word)(session % 120);
@@ -773,33 +798,37 @@ HRESULT c_client::function_3ad723(s_address *address, qword session)
 	return result;
 }
 
-void c_client::function_3ad75c(s_arbitration_task *task)
+// Closes what a task of the arbitration has open and frees it.
+// @retail 0x3ad75c
+void c_client::arbitration_close(s_arbitration_task *task)
 {
 	if (task->request_open)
 	{
-		function_3c1f83(&task->request);
+		web_request_shut_down(&task->request);
 		task->request_open = 0;
 	}
 	if (task->datagram_open)
 	{
-		function_3c6891(&task->request, 1);
+		datagram_close(&task->request, 1);
 		task->datagram_open = 0;
 	}
 	if (task->teams_task != 0)
 	{
-		function_3b0670(task->teams_task);
+		task_close(task->teams_task);
 		task->teams_task = 0;
 	}
-	function_3c20d2(task, 0x9b);
+	memory_free(task, 0x9b);
 }
 
-HRESULT c_client::function_3ad7c0(s_arbitration_task *task)
+// Waits for the answer to a registration and checks the list of consoles and users in it.
+// @retail 0x3ad7c0
+HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
 	case 0:
-		result = function_3b065b(&task->request);
+		result = task_continue(&task->request);
 		if (result == 0)
 			return 0;
 		if (SUCCEEDED(result))
@@ -808,7 +837,7 @@ HRESULT c_client::function_3ad7c0(s_arbitration_task *task)
 			dword size;
 			qword start, end;
 			dword status;
-			result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				if (data == 0 || status != 200 || size < 2)
@@ -859,13 +888,15 @@ finished:
 	return result;
 }
 
-HRESULT c_client::function_3ad8da(s_arbitration_task *task)
+// Waits for the answer to the request for more time.
+// @retail 0x3ad8da
+HRESULT c_client::arbitration_extend_step(s_arbitration_task *task)
 {
 	HRESULT result;
 	switch (task->state)
 	{
 	case 0:
-		result = function_3c690d(&task->request);
+		result = datagram_run(&task->request);
 		if (result == 0)
 			break;
 		if (FAILED(result))
@@ -877,10 +908,10 @@ HRESULT c_client::function_3ad8da(s_arbitration_task *task)
 		{
 			byte *data;
 			dword size;
-			function_3c65f4(&task->request, &data, &size);
+			datagram_get_result(&task->request, &data, &size);
 			result = ONLINE_DONE;
 		}
-		function_3c6891(&task->request, 1);
+		datagram_close(&task->request, 1);
 		task->datagram_open = 0;
 		task->request.result = result;
 		task->state = 1;
@@ -895,7 +926,10 @@ HRESULT c_client::function_3ad8da(s_arbitration_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3ad95a(s_arbitration_task *task)
+// Waits for the answer to a report. If the web request fails without an answer, the part of the message that fits is sent by
+// datagram.
+// @retail 0x3ad95a
+HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 {
 	HRESULT result;
 	byte *data;
@@ -908,11 +942,11 @@ HRESULT c_client::function_3ad95a(s_arbitration_task *task)
 			dword size;
 			qword start, end;
 			dword status;
-			result = function_3b065b(&task->request);
+			result = task_continue(&task->request);
 			if (result == 0)
 				break;
 			if (SUCCEEDED(result))
-				result = function_3b9d63(&task->request, &data, &size, &start, &end, &status, 0);
+				result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
 			else
 				status = task->request.status;
 			if (FAILED(result) && status == 0)
@@ -920,13 +954,13 @@ HRESULT c_client::function_3ad95a(s_arbitration_task *task)
 				struct { dword flags; dword address[3]; } address;
 				address.flags = task->request.flags;
 				memcpy(address.address, task->request.address, sizeof(address.address));
-				function_3c1f83(&task->request);
+				web_request_shut_down(&task->request);
 				task->request_open = 0;
 				memset(&task->request, 0, sizeof(task->request));
 				*task->body_flags = task->datagram_flags;
 				byte *body = task->data;
 				byte *reply = body + task->datagram_size;
-				result = function_3c6669(2, body, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->request, (s_address *)&address, 0);
+				result = datagram_start(2, body, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->request, (s_address *)&address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
@@ -937,7 +971,7 @@ HRESULT c_client::function_3ad95a(s_arbitration_task *task)
 		}
 		else
 		{
-			result = function_3c690d(&task->request);
+			result = datagram_run(&task->request);
 			if (result == 0)
 				break;
 			if (FAILED(result))
@@ -946,11 +980,11 @@ HRESULT c_client::function_3ad95a(s_arbitration_task *task)
 					result = ARBITRATION_TIMED_OUT;
 			}
 			else
-				result = function_3c65f4(&task->request, &data, &length);
+				result = datagram_get_result(&task->request, &data, &length);
 		}
 		if (task->datagram_open)
 		{
-			function_3c6891(&task->request, 1);
+			datagram_close(&task->request, 1);
 			task->datagram_open = 0;
 		}
 		task->request.result = result;
@@ -966,7 +1000,9 @@ HRESULT c_client::function_3ad95a(s_arbitration_task *task)
 	return result;
 }
 
-HRESULT c_client::function_3adac5(qword *round)
+// A random number that is not 0.
+// @retail 0x3adac5
+HRESULT c_client::arbitration_create_round_id(qword *round)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -976,7 +1012,9 @@ HRESULT c_client::function_3adac5(qword *round)
 	return 0;
 }
 
-byte *c_client::function_3adaea(byte count, const s_machine *machines, byte *out)
+// Writes the numbers of consoles into a message, from their addresses.
+// @retail 0x3adaea
+byte *c_client::arbitration_put_machines(byte count, const s_machine *machines, byte *out)
 {
 	const s_machine *machine = machines;
 	for (byte i = 0; i < count; i++)
@@ -988,7 +1026,9 @@ byte *c_client::function_3adaea(byte count, const s_machine *machines, byte *out
 	return out;
 }
 
-byte *c_client::function_3adb18(const s_group *group, byte *out)
+// Writes a group into a message: text, consoles, users.
+// @retail 0x3adb18
+byte *c_client::arbitration_put_group(const s_group *group, byte *out)
 {
 	byte *length = out++;
 	if (group->text != 0)
@@ -1000,7 +1040,7 @@ byte *c_client::function_3adb18(const s_group *group, byte *out)
 	else
 		*length = 0;
 	*out++ = group->machine_count;
-	out = function_3adaea(group->machine_count, group->machines, out);
+	out = arbitration_put_machines(group->machine_count, group->machines, out);
 	*out++ = group->user_count;
 	for (byte i = 0; i < group->user_count; i++)
 	{
@@ -1010,14 +1050,16 @@ byte *c_client::function_3adb18(const s_group *group, byte *out)
 	return out;
 }
 
-HRESULT c_client::function_3adbb2(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out, void **body, void **reply)
+// Allocates a task with room for the message and the answer.
+// @retail 0x3adbb2
+HRESULT c_client::arbitration_make_task(dword body_size, dword reply_size, arbitration_callback run, void *event, s_arbitration_task **out, void **body, void **reply)
 {
-	*out = (s_arbitration_task *)function_3c209b(body_size + reply_size + 0x178, 0x9b);
+	*out = (s_arbitration_task *)memory_allocate(body_size + reply_size + 0x178, 0x9b);
 	if (*out == 0)
 		return E_OUTOFMEMORY;
-	function_3b064a(*out);
+	task_init(*out);
 	(*out)->run = run;
-	(*out)->cleanup = &c_client::function_3ad75c;
+	(*out)->cleanup = &c_client::arbitration_close;
 	(*out)->event = event;
 	(*out)->state = 1;
 	memset(&(*out)->request, 0, sizeof(s_request));
@@ -1029,12 +1071,16 @@ HRESULT c_client::function_3adbb2(dword body_size, dword reply_size, arbitration
 	return 0;
 }
 
-HRESULT __stdcall function_3adc4c(qword *round)
+// Public entry: a new number for a round.
+// @retail 0x3adc4c
+HRESULT __stdcall XOnlineArbitrationCreateRoundID(qword *round)
 {
-	return data_48480c->function_3adac5(round);
+	return g_online_client->arbitration_create_round_id(round);
 }
 
-HRESULT c_client::function_3adc57(const s_round_id *id, word seconds, dword flags, void *event, s_arbitration_task **out)
+// Registers this console and its users for a round, by web request.
+// @retail 0x3adc57
+HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds, dword flags, void *event, s_arbitration_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -1048,10 +1094,10 @@ HRESULT c_client::function_3adc57(const s_round_id *id, word seconds, dword flag
 	dword with_teams = flags & REGISTER_TEAMS;
 	if (with_teams)
 		size = 0x170;
-	HRESULT result = function_3ad723(&address, id->session);
+	HRESULT result = arbitration_get_server(&address, id->session);
 	if (SUCCEEDED(result))
 	{
-		result = function_3adbb2(size, 0x3ac8, &c_client::function_3ad7c0, event, &task, (void **)&body, &reply);
+		result = arbitration_make_task(size, 0x3ac8, &c_client::arbitration_register_step, event, &task, (void **)&body, &reply);
 		if (SUCCEEDED(result))
 		{
 			body->version = 1;
@@ -1076,12 +1122,12 @@ HRESULT c_client::function_3adc57(const s_round_id *id, word seconds, dword flag
 			if (with_teams)
 			{
 				left = 0x156;
-				result = function_3afd37(15, event, &task->request, body->teams, &left, &task->teams_task);
+				result = teams_pack_or_ask(15, event, &task->request, body->teams, &left, &task->teams_task);
 				if (FAILED(result))
 					goto done;
 				size = left + 0x1a;
 			}
-			result = function_3ba40f(16, 0, data_465480, reply, 0x3ac8, 0, 0, body, size, 30000, task->event, &task->request, &address, task->teams_task);
+			result = web_request_init(16, 0, g_online_arbitration_register_path, reply, 0x3ac8, 0, 0, body, size, 30000, task->event, &task->request, &address, task->teams_task);
 			if (SUCCEEDED(result))
 			{
 				task->request_open = 1;
@@ -1092,7 +1138,7 @@ HRESULT c_client::function_3adc57(const s_round_id *id, word seconds, dword flag
 		}
 done:
 		if (task != 0)
-			function_3ad75c(task);
+			arbitration_close(task);
 	}
 	return result;
 }
@@ -1106,7 +1152,9 @@ static __forceinline qword large(dword low, dword high)
 	return value.value;
 }
 
-HRESULT c_client::function_3adde5(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
+// Asks for more time for a round, by datagram.
+// @retail 0x3adde5
+HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -1114,14 +1162,14 @@ HRESULT c_client::function_3adde5(const s_round_id *id, word seconds, void *even
 	byte *start;
 	void *reply;
 	s_address address;
-	HRESULT result = function_3ad723(&address, id->session);
+	HRESULT result = arbitration_get_server(&address, id->session);
 	if (SUCCEEDED(result))
 	{
 		dword size = 0x11a;
-		result = function_3adbb2(size, 0x100, &c_client::function_3ad8da, event, &task, (void **)&start, &reply);
+		result = arbitration_make_task(size, 0x100, &c_client::arbitration_extend_step, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
-			result = function_3c1515(16, data_465484, address.address, start, &size, 0, 0, large(0x1a, 0), address.flags);
+			result = web_request_print_post(16, g_online_arbitration_extend_path, address.address, start, &size, 0, 0, large(0x1a, 0), address.flags);
 			if (SUCCEEDED(result))
 			{
 				s_arbitration_body *body = (s_arbitration_body *)(start + size);
@@ -1132,7 +1180,7 @@ HRESULT c_client::function_3adde5(const s_round_id *id, word seconds, void *even
 				body->round = id->round;
 				body->seconds = seconds;
 				size += 0x1a;
-				result = function_3c6669(1, start, size, reply, 0x100, 3, 1000, task->event, &task->request, &address, 0);
+				result = datagram_start(1, start, size, reply, 0x100, 3, 1000, task->event, &task->request, &address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
@@ -1143,12 +1191,15 @@ HRESULT c_client::function_3adde5(const s_round_id *id, word seconds, void *even
 			}
 		}
 		if (task != 0)
-			function_3ad75c(task);
+			arbitration_close(task);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out)
+// Sends the result of a round: the changes of the statistics and what is reported about consoles and users. By web request, or
+// by datagram with as much as fits.
+// @retail 0x3adf1f
+HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
@@ -1185,7 +1236,7 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		}
 		if (groups->group_8 != 0)
 		{
-			part = function_3ad6ed(groups->group_8);
+			part = arbitration_group_size(groups->group_8);
 			size += part;
 			all_flags |= REPORT_GROUP_8;
 			if (!full && part + datagram_size <= limit)
@@ -1198,7 +1249,7 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		}
 		if (groups->group_c != 0)
 		{
-			part = function_3ad6ed(groups->group_c);
+			part = arbitration_group_size(groups->group_c);
 			size += part;
 			all_flags |= REPORT_GROUP_C;
 			if (!full && part + datagram_size <= limit)
@@ -1211,7 +1262,7 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		}
 		if (groups->group_10 != 0)
 		{
-			part = function_3ad6ed(groups->group_10);
+			part = arbitration_group_size(groups->group_10);
 			size += part;
 			all_flags |= REPORT_GROUP_10;
 			if (!full && part + datagram_size <= limit)
@@ -1226,7 +1277,7 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 	dword changes_size, unused;
 	if (change_count > 0)
 	{
-		result = function_3bad83("XOnlineArbitrationReport", change_count, changes, &changes_size, &unused);
+		result = stats_changes_size("XOnlineArbitrationReport", change_count, changes, &changes_size, &unused);
 		if (FAILED(result))
 			goto done;
 		all_flags |= REPORT_CHANGES;
@@ -1259,17 +1310,17 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		}
 	}
 	s_address address;
-	result = function_3ad723(&address, id->session);
+	result = arbitration_get_server(&address, id->session);
 	if (FAILED(result))
 		goto done;
 	byte *start;
 	void *reply;
-	result = function_3adbb2(size + 0x100, 0x3ac8, &c_client::function_3ad95a, event, &task, (void **)&start, &reply);
+	result = arbitration_make_task(size + 0x100, 0x3ac8, &c_client::arbitration_report_step, event, &task, (void **)&start, &reply);
 	if (FAILED(result))
 		goto done;
 	task->request.status = 0;
 	head_size = 0x100;
-	result = function_3c1515(16, data_465488, address.address, start, &head_size, 0, 0, datagram_size, address.flags);
+	result = web_request_print_post(16, g_online_arbitration_report_path, address.address, start, &head_size, 0, 0, datagram_size, address.flags);
 	if (FAILED(result))
 		goto done;
 	body = (s_arbitration_body *)(start + head_size);
@@ -1287,20 +1338,20 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		if (groups->machine_count > 0)
 		{
 			*next++ = groups->machine_count;
-			next = function_3adaea(groups->machine_count, groups->machines, next);
+			next = arbitration_put_machines(groups->machine_count, groups->machines, next);
 		}
 		if (groups->group_8 != 0)
-			next = function_3adb18(groups->group_8, next);
+			next = arbitration_put_group(groups->group_8, next);
 		if (groups->group_c != 0)
-			next = function_3adb18(groups->group_c, next);
+			next = arbitration_put_group(groups->group_c, next);
 		if (groups->group_10 != 0)
-			next = function_3adb18(groups->group_10, next);
+			next = arbitration_put_group(groups->group_10, next);
 	}
 	if (change_count > 0)
 	{
 		*(dword *)next = changes_size;
 		next += 4;
-		function_3badc9(title_id, change_count, changes, next, changes_size);
+		stats_put_changes(title_id, change_count, changes, next, changes_size);
 		next += changes_size;
 	}
 	if (data_size > 0)
@@ -1309,12 +1360,12 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 		next += 4;
 		memcpy(next, data, data_size);
 	}
-	result = function_3ba40f(16, 2, data_465488, reply, 0x3ac8, 0, 0, body, size, 30000, task->event, &task->request, &address, 0);
+	result = web_request_init(16, 2, g_online_arbitration_report_path, reply, 0x3ac8, 0, 0, body, size, 30000, task->event, &task->request, &address, 0);
 	if (FAILED(result))
 	{
 		memset(&task->request, 0, sizeof(task->request));
 		*task->body_flags = task->datagram_flags;
-		result = function_3c6669(2, start, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->request, &address, 0);
+		result = datagram_start(2, start, task->datagram_size, reply, 0x3ac8, 3, 1000, task->event, &task->request, &address, 0);
 		if (FAILED(result))
 			goto done;
 		task->datagram_open = 1;
@@ -1326,7 +1377,7 @@ HRESULT c_client::function_3adf1f(const s_round_id *id, dword change_count, cons
 	task = 0;
 done:
 	if (task != 0)
-		function_3ad75c(task);
+		arbitration_close(task);
 	return result;
 }
 #pragma pack(pop)

@@ -26,7 +26,7 @@ struct c_client
 	dword notices_without_lists;  // nothing sets it; if it is set, notices do not wait for the list of messages
 
 	dword get_notices_without_lists() { return notices_without_lists; }
-	long function_3a924f(byte type, dword flags);
+	long messages_is_wanted(byte type, dword flags);
 	void function_3cf934(dword player, dword *counters, dword count);
 };
 
@@ -38,8 +38,8 @@ struct c_notices                  // a ring of notifications, 0x54 bytes
 	s_notice list[8];             // 0xc
 
 	c_notices();
-	void function_3bb9e2(byte type, dword number, dword flags);
-	long function_3bbb79(s_notice *out, long loading, dword do_not_wait, dword *flags);
+	void add(byte type, dword number, dword flags);
+	long take(s_notice *out, long loading, dword do_not_wait, dword *flags);
 };
 
 struct c_player_events            // 0xb0 bytes
@@ -53,29 +53,31 @@ struct c_player_events            // 0xb0 bytes
 	c_notices notices;            // 0x5c
 
 	c_player_events();
-	long function_3bb89b(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out);
-	void function_3bb950();
-	long function_3bba68();
-	void function_3bba7b(byte type, dword number, dword flags, long);
-	void function_3bbbf4(dword player, c_client *client);
-	long function_3bbc15(long make_notices, s_message_news *added, s_message_news *removed);
-	long function_3bbcb4(s_notice *out, dword *flags);
+	long get_news(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out);
+	void read_counters();
+	long peer_news_wait();
+	void add_notice(byte type, dword number, dword flags, long);
+	void init(dword player, c_client *client);
+	long get_message_news(long make_notices, s_message_news *added, s_message_news *removed);
+	long get_notice(s_notice *out, dword *flags);
 };
 
 struct c_events
 {
 	c_player_events players[4];
 
-	long function_3bba92(long player);
-	void function_3bbaa8(long player, const s_message *message);
-	void function_3bbacf(const s_user *before, const s_user *after);
-	void function_3bbcd3(c_client *client);
-	long function_3bbcf6(long player, s_notice *out, dword *flags);
-	long function_3bbd14(long player, long make_notices, s_message_news *added, s_message_news *removed);
+	long events_peer_news_wait(long player);
+	void events_add_notice(long player, const s_message *message);
+	void events_change_players(const s_user *before, const s_user *after);
+	void events_init(c_client *client);
+	long events_get_notice(long player, s_notice *out, dword *flags);
+	long events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed);
 };
 #pragma pack(pop)
 
-void c_player_events::function_3bbbf4(dword place, c_client *owner)
+// Sets the place and the client of a player; all counts as new.
+// @retail 0x3bbbf4
+void c_player_events::init(dword place, c_client *owner)
 {
 	player = place;
 	client = owner;

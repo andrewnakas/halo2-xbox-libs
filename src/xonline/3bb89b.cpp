@@ -59,7 +59,7 @@ struct c_client
 	dword notices_without_lists;  // nothing sets it; if it is set, notices do not wait for the list of messages
 
 	dword get_notices_without_lists() { return notices_without_lists; }
-	long function_3a924f(byte type, dword flags);
+	long messages_is_wanted(byte type, dword flags);
 	void function_3cf934(dword player, dword *counters, dword count);
 };
 
@@ -71,8 +71,8 @@ struct c_notices                  // a ring of notifications, 0x54 bytes
 	s_notice list[MOST_NOTICES];  // 0xc
 
 	c_notices();
-	void function_3bb9e2(byte type, dword number, dword flags);
-	long function_3bbb79(s_notice *out, long loading, dword do_not_wait, dword *flags);
+	void add(byte type, dword number, dword flags);
+	long take(s_notice *out, long loading, dword do_not_wait, dword *flags);
 };
 
 struct c_player_events            // 0xb0 bytes
@@ -86,31 +86,33 @@ struct c_player_events            // 0xb0 bytes
 	c_notices notices;            // 0x5c
 
 	c_player_events();
-	long function_3bb89b(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out);
-	void function_3bb950();
-	long function_3bba68();
-	void function_3bba7b(byte type, dword number, dword flags, long);
-	void function_3bbbf4(dword player, c_client *client);
-	long function_3bbc15(long make_notices, s_message_news *added, s_message_news *removed);
-	long function_3bbcb4(s_notice *out, dword *flags);
+	long get_news(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out);
+	void read_counters();
+	long peer_news_wait();
+	void add_notice(byte type, dword number, dword flags, long);
+	void init(dword player, c_client *client);
+	long get_message_news(long make_notices, s_message_news *added, s_message_news *removed);
+	long get_notice(s_notice *out, dword *flags);
 };
 
 struct c_events
 {
 	c_player_events players[4];
 
-	long function_3bba92(long player);
-	void function_3bbaa8(long player, const s_message *message);
-	void function_3bbacf(const s_user *before, const s_user *after);
-	void function_3bbcd3(c_client *client);
-	long function_3bbcf6(long player, s_notice *out, dword *flags);
-	long function_3bbd14(long player, long make_notices, s_message_news *added, s_message_news *removed);
+	long events_peer_news_wait(long player);
+	void events_add_notice(long player, const s_message *message);
+	void events_change_players(const s_user *before, const s_user *after);
+	void events_init(c_client *client);
+	long events_get_notice(long player, s_notice *out, dword *flags);
+	long events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed);
 };
 #pragma pack(pop)
 
 dword __stdcall function_3314b0();
 
-long c_player_events::function_3bb89b(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out)
+// How much a counter has grown since the last look, and the last three numbers that came with it.
+// @retail 0x3bb89b
+long c_player_events::get_news(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out)
 {
 	if (out != 0)
 	{
@@ -145,7 +147,9 @@ long c_player_events::function_3bb89b(long with_details, dword numbers, dword de
 	return 0;
 }
 
-void c_player_events::function_3bb950()
+// Reads the counters of the player from the network library, unless that was done in the last 15 ms.
+// @retail 0x3bb950
+void c_player_events::read_counters()
 {
 	if (time == 0 || function_3314b0() - time >= LOOK_INTERVAL)
 	{
@@ -182,7 +186,9 @@ __forceinline void advance(dword *index)
 		*index = 0;
 }
 
-void c_notices::function_3bb9e2(byte type, dword number, dword flags)
+// Puts a notice into the ring. If it is full the oldest one is lost.
+// @retail 0x3bb9e2
+void c_notices::add(byte type, dword number, dword flags)
 {
 	dword notice_flags = 0;
 	if (end == start && list[end].number != 0)
@@ -202,28 +208,38 @@ void c_notices::function_3bb9e2(byte type, dword number, dword flags)
 	advance(&end);
 }
 
-long c_player_events::function_3bba68()
+// True if news about the watched players wait at the server.
+// @retail 0x3bba68
+long c_player_events::peer_news_wait()
 {
-	function_3bb950();
+	read_counters();
 	return counters[COUNTER_NEWS + 1] >> NEWS_OF_PEERS & 1;
 }
 
-void c_player_events::function_3bba7b(byte type, dword number, dword flags, long)
+// Puts a notice about a message into the queue of the player.
+// @retail 0x3bba7b
+void c_player_events::add_notice(byte type, dword number, dword flags, long)
 {
-	notices.function_3bb9e2(type, number, flags);
+	notices.add(type, number, flags);
 }
 
-long c_events::function_3bba92(long player)
+// True if news about the players that this player watches wait at the server.
+// @retail 0x3bba92
+long c_events::events_peer_news_wait(long player)
 {
-	return players[player].function_3bba68();
+	return players[player].peer_news_wait();
 }
 
-void c_events::function_3bbaa8(long player, const s_message *message)
+// Puts a notice about a message into the queue of a player.
+// @retail 0x3bbaa8
+void c_events::events_add_notice(long player, const s_message *message)
 {
-	players[player].function_3bba7b(message->type, message->number, message->flags, 0);
+	players[player].add_notice(message->type, message->number, message->flags, 0);
 }
 
-void c_events::function_3bbacf(const s_user *before, const s_user *after)
+// After a change of the users: moves counters and notices to the new places. New players start as if they had seen nothing.
+// @retail 0x3bbacf
+void c_events::events_change_players(const s_user *before, const s_user *after)
 {
 	c_player_events old[4];
 	memcpy(old, players, sizeof(players));
@@ -243,7 +259,10 @@ found:
 	}
 }
 
-long c_notices::function_3bbb79(s_notice *out, long loading, dword do_not_wait, dword *flags)
+// Takes the oldest notice out of the ring. The flags say whether more are there, whether some were lost, or that the messages
+// are still being read.
+// @retail 0x3bbb79
+long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flags)
 {
 	*flags = 0;
 	memset(out, 0, sizeof(*out));
@@ -269,10 +288,13 @@ long c_notices::function_3bbb79(s_notice *out, long loading, dword do_not_wait, 
 	return 1;
 }
 
-long c_player_events::function_3bbc15(long make_notices, s_message_news *added, s_message_news *removed)
+// The messages that came in and those that were removed since the last look. On wish makes notices of the new ones that the
+// title wants to know of.
+// @retail 0x3bbc15
+long c_player_events::get_message_news(long make_notices, s_message_news *added, s_message_news *removed)
 {
-	function_3bb950();
-	long result = function_3bb89b(1, COUNTER_MESSAGES, COUNTER_DETAILS, &seen[1], &seen[2], added);
+	read_counters();
+	long result = get_news(1, COUNTER_MESSAGES, COUNTER_DETAILS, &seen[1], &seen[2], added);
 	if (result != 0 && make_notices != 0)
 	{
 		dword count = added->count > 3 ? 3 : added->count;
@@ -280,30 +302,38 @@ long c_player_events::function_3bbc15(long make_notices, s_message_news *added, 
 		{
 			byte type = (byte)(added->details[i] >> 24);
 			dword flags = added->details[i] & 0xffffff;
-			if (client->function_3a924f(type, flags))
-				function_3bba7b(type, added->numbers[i], flags, 1);
+			if (client->messages_is_wanted(type, flags))
+				add_notice(type, added->numbers[i], flags, 1);
 		}
 	}
-	return function_3bb89b(0, COUNTER_REMOVED, 0, &seen[3], 0, removed) | result;
+	return get_news(0, COUNTER_REMOVED, 0, &seen[3], 0, removed) | result;
 }
 
-long c_player_events::function_3bbcb4(s_notice *out, dword *flags)
+// The next notice for the player.
+// @retail 0x3bbcb4
+long c_player_events::get_notice(s_notice *out, dword *flags)
 {
-	return notices.function_3bbb79(out, loading, client->get_notices_without_lists(), flags);
+	return notices.take(out, loading, client->get_notices_without_lists(), flags);
 }
 
-void c_events::function_3bbcd3(c_client *client)
+// Sets places and client of the four players; all counts as new.
+// @retail 0x3bbcd3
+void c_events::events_init(c_client *client)
 {
 	for (dword i = 0; i < 4; i++)
-		players[i].function_3bbbf4(i, client);
+		players[i].init(i, client);
 }
 
-long c_events::function_3bbcf6(long player, s_notice *out, dword *flags)
+// The next notice for a player.
+// @retail 0x3bbcf6
+long c_events::events_get_notice(long player, s_notice *out, dword *flags)
 {
-	return players[player].function_3bbcb4(out, flags);
+	return players[player].get_notice(out, flags);
 }
 
-long c_events::function_3bbd14(long player, long make_notices, s_message_news *added, s_message_news *removed)
+// The messages of a player that came in and those that were removed since the last look.
+// @retail 0x3bbd14
+long c_events::events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed)
 {
-	return players[player].function_3bbc15(make_notices, added, removed);
+	return players[player].get_message_news(make_notices, added, removed);
 }

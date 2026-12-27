@@ -66,11 +66,11 @@ void c_stack::function_3d4b08(s_packet *packet, s_ip_address address, word port,
 		return;
 	if ((const byte *)ticket - (const byte *)message + ticket->size != size)
 		return;
-	s_client_session *user = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
+	s_client_session *user = client != 0 ? client->network_get_session(channel->client_id) : 0;
 	if (ticket->type != 0x5883 || user == 0)
 		return;
 	byte digest_key[20];
-	if (!client->function_3a3a35(channel->client_id, channel->server.times, channel->server.count < 8 ? channel->server.count : 8,
+	if (!client->network_check_reply(channel->client_id, channel->server.times, channel->server.count < 8 ? channel->server.count : 8,
 		digest_key, sizeof(digest_key), ticket + 1, ticket->size - 4))
 		return;
 	const byte *key = user->key;
@@ -196,7 +196,7 @@ long c_stack::function_3d4ea9(long console_, long user_id, long id_, long out)
 		error = k_error_invalid;
 	else
 	{
-		s_client_session *user = client != 0 ? client->function_3a3a09(user_id) : 0;
+		s_client_session *user = client != 0 ? client->network_get_session(user_id) : 0;
 		if (user == 0)
 			error = k_error_invalid;
 		else

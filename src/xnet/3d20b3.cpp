@@ -205,7 +205,7 @@ void c_stack::function_3d2100(s_packet *packet, s_channel *channel, s_route **ro
 
 void c_stack::function_3d23ec(s_channel *channel)
 {
-	s_client_session *session = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
+	s_client_session *session = client != 0 ? client->network_get_session(channel->client_id) : 0;
 	if (session == 0)
 		return;
 	dword expected = session->ticket_size + 4;
@@ -236,7 +236,7 @@ void c_stack::function_3d23ec(s_channel *channel)
 	{
 		dword ticket_size = expected - 4;
 		s_block8 now;
-		if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
+		if (!client->network_make_request(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
 			return;
 		channel->server.times[channel->server.count & 7] = now;
 		channel->server.count++;
@@ -258,7 +258,7 @@ void c_stack::function_3d23ec(s_channel *channel)
 
 void c_stack::function_3d25bb(s_channel *channel)
 {
-	s_client_session *session = client != 0 ? client->function_3a3a09(channel->client_id) : 0;
+	s_client_session *session = client != 0 ? client->network_get_session(channel->client_id) : 0;
 	if (session == 0)
 		return;
 	const byte *session_key = session->key;
@@ -296,7 +296,7 @@ void c_stack::function_3d25bb(s_channel *channel)
 	{
 		dword ticket_size = expected - 4;
 		s_block8 now;
-		if (!client->function_3a3a0e(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
+		if (!client->network_make_request(channel->client_id, &now, digest, sizeof(digest), attribute + 1, &ticket_size))
 			return;
 		channel->server.times[channel->server.count & 7] = now;
 		channel->server.count++;
@@ -401,7 +401,7 @@ void c_stack::function_3d298f(s_channel *channel)
 	channel->tries = channel->is_server ? parameters.server_tries : parameters.connect_tries;
 	dword now = time;
 	function_3cfefc(&channel->timer, now + (to_server ? parameters.server_seconds : parameters.connect_seconds) * 5);
-	s_client_session *session = client->function_3a3a09(channel->client_id);
+	s_client_session *session = client->network_get_session(channel->client_id);
 	if (session == 0)
 		return;
 	s_renewal renewal;
@@ -410,7 +410,7 @@ void c_stack::function_3d298f(s_channel *channel)
 	byte digest[20];
 	memset(digest, 0, sizeof(digest));
 	dword ticket_size = sizeof(ticket);
-	if (!client->function_3a3a0e(channel->client_id, &renewal.time, digest, sizeof(digest), ticket, &ticket_size))
+	if (!client->network_make_request(channel->client_id, &renewal.time, digest, sizeof(digest), ticket, &ticket_size))
 		return;
 	channel->server.times[channel->server.count & 7] = renewal.time;
 	channel->server.count++;

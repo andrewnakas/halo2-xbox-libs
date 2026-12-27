@@ -1,6 +1,6 @@
 # XOnline, lane F: statistics (3ba6a3..3bb741), Kerberos messages (3bbd36..3bec3c), ASN.1 coder (3c9fe2..3cbf70)
 # --- statistics: values, columns, results
-3ba6a3 online_text_to_utf8 | Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one that cannot be converted, has length 0.
+3ba6a3 text_to_utf8 | Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one that cannot be converted, has length 0.
 3ba6ff online_stats_column_size | How many bytes a column takes in the stream of changes, with its number and the two tags. 0 for a text, which cannot stand there.
 3ba726 online_stats_put_value | Writes a tag and the bytes of a value, and moves the cursor behind them.
 3ba75c online_stats_put_column | Writes a column into the stream of changes: its number, then its value. The last parameter, the room that is left, is not used.

@@ -17,9 +17,9 @@ extern "C"
 	extern BOOL data_55f128;                 // switching off is wanted
 	extern BOOL data_55f12c;                 // the setting could not be read
 	extern unsigned __int64 data_55f140;     // the code selector before its limit was lowered
-	extern HANDLE (WINAPI *data_48010c)(DWORD flags);      // signatures of another library
-	extern DWORD (WINAPI *data_480110)(void *context, const void *data, DWORD size);
-	extern DWORD (WINAPI *data_480114)(void *context, void *signature);
+	extern HANDLE (WINAPI *g_online_signature_begin_call)(DWORD flags);      // signatures of another library
+	extern DWORD (WINAPI *g_online_signature_add_call)(void *context, const void *data, DWORD size);
+	extern DWORD (WINAPI *g_online_signature_end_call)(void *context, void *signature);
 
 	void WINAPI function_22d82c(PIDE_CHANNEL_OBJECT, PIRP);
 	unsigned int __cdecl wcslen(const wchar_t *);
@@ -667,7 +667,7 @@ extern "C" HANDLE WINAPI XCalculateSignatureBeginEx(DWORD flags, DWORD title_id)
 	case 4:
 		return XapipCalculateContentSignatureBegin();
 	case 8:
-		return data_48010c(flags);
+		return g_online_signature_begin_call(flags);
 	default:
 		SetLastError(50);
 		return SIGNATURE_ERROR;
@@ -690,7 +690,7 @@ extern "C" DWORD WINAPI XCalculateSignatureUpdate(s_signature_context *context, 
 	case 4:
 		return XapipCalculateContentSignatureUpdate(context, data, size);
 	case 8:
-		return data_480110(context, data, size);
+		return g_online_signature_add_call(context, data, size);
 	default:
 		return 50;
 	}
@@ -707,7 +707,7 @@ extern "C" DWORD WINAPI XCalculateSignatureEnd(s_signature_context *context, BYT
 	case 4:
 		return XapipCalculateContentSignatureEnd(context, signature);
 	case 8:
-		return data_480114(context, signature);
+		return g_online_signature_end_call(context, signature);
 	default:
 		return 50;
 	}

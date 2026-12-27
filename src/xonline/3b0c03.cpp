@@ -312,70 +312,70 @@ struct c_client
 	long content_started;         // 0x139c: somebody has asked for new content
 	long install_count;           // 0x13a0: packages that are being installed
 
-	long function_3b0c03();
-	HRESULT function_3b0ca0(s_content_task *task);
-	void function_3b0f54(s_content_task *task);
-	HRESULT function_3b0fbe(dword flags, void *event, s_content_task **out);
-	HRESULT function_3b1165(const s_cabinet *head);
-	HRESULT function_3b11a5(const s_package *package, const byte *head, const byte *signature);
-	HRESULT function_3b1229(s_install *task);
-	HRESULT function_3b1298(s_install *task, const byte *data);
-	HRESULT function_3b132b(s_install *task, const byte *data);
-	HRESULT function_3b13de(s_package *package, dword folder);
-	void function_3b148c(s_package *package);
-	HRESULT function_3b14d3(HRESULT error, s_install *task);
-	HRESULT function_3b1657(s_install *task);
-	long function_3b177c(s_install *task);
-	long function_3b1790(s_install *task);
-	HRESULT function_3b17a5(s_install *task);
-	HRESULT function_3b17f6(s_install *task);
-	HRESULT function_3b1bf7(s_install *task);
-	HRESULT function_3b1c1e(s_install *task);
-	HRESULT function_3b1c78(s_install *task);
-	HRESULT function_3b1cba(s_install *task);
-	HRESULT function_3b1d61(s_install *task);
-	HRESULT function_3b1e0f(s_install *task);
-	HRESULT function_3b1ea9(s_install *task);
-	HRESULT function_3b1ed6(s_install *task);
-	HRESULT function_3b1f63(s_install *task, const byte *data);
-	void function_3b1f84(s_install *task);
+	long machine_account_save();
+	HRESULT content_run(s_content_task *task);
+	void content_end(s_content_task *task);
+	HRESULT content_start(dword flags, void *event, s_content_task **out);
+	HRESULT package_check_head(const s_cabinet *head);
+	HRESULT package_check_signature(const s_package *package, const byte *head, const byte *signature);
+	HRESULT package_take_servers(s_install *task);
+	HRESULT package_take_signed_head(s_install *task, const byte *data);
+	HRESULT package_take_folders(s_install *task, const byte *data);
+	HRESULT package_begin_folder(s_package *package, dword folder);
+	void package_start_over(s_package *package);
+	HRESULT package_try_next_server(HRESULT error, s_install *task);
+	HRESULT package_answered(s_install *task);
+	long package_head_is_through(s_install *task);
+	long package_wants_more(s_install *task);
+	HRESULT package_wait_signature(s_install *task);
+	HRESULT package_unpack(s_install *task);
+	HRESULT package_file_folder_made(s_install *task);
+	HRESULT package_wait_servers(s_install *task);
+	HRESULT package_wait(s_install *task);
+	HRESULT package_check_installed(s_install *task);
+	HRESULT package_check_file_list(s_install *task);
+	HRESULT package_finish(s_install *task);
+	HRESULT package_wait_end(s_install *task);
+	HRESULT package_delete_cache(s_install *task);
+	HRESULT package_take_head(s_install *task, const byte *data);
+	void package_clean_up(s_install *task);
 
-	long function_3a0fa8();
-	HRESULT function_3a4fd5(s_user *users, dword *services, long service_count, void *event, void **out);
-	void function_3b064a(void *task);
-	HRESULT function_3b065b(void *task);
-	HRESULT function_3b0670(void *task);
-	void function_3b06e4(s_account *account, const qword *vector);
-	HRESULT function_3b0a87(s_user *users, dword *count);
-	HRESULT function_3b9d63(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
-	HRESULT function_3ba40f(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
-	void function_3bf685(void *file);
-	HRESULT function_3c0452(void *file, void *task);
-	HRESULT function_3c048b(void *file, s_record_query *query);
-	HRESULT function_3c0540(void *file, s_record_query *query);
-	HRESULT function_3c0ff8(long, long, void *event, long, void **file, void **task);
-	HRESULT function_3c133c(dword service, const char *url, dword address, byte *data, dword *used, long, long, qword *time, qword offset, long);
-	HRESULT function_3c17a8(const char *url, dword length, const char **path, dword *path_length);
-	HRESULT function_3c17e0(const char *url, dword length, dword *address, word *port);
-	void function_3c1f83(s_request *);
-	void *function_3c20a0(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	HRESULT function_3c71b6(s_install *task, const byte *data);
-	HRESULT function_3c8296(s_install *task, byte *data, dword size);
-	HRESULT function_3c96ab(const byte *key, dword key_size, dword size, dword plain, const byte *digest, void *hash);
-	HRESULT function_3c9760(void *hash, const void *data, dword size);
-	HRESULT function_3c97bf(void *hash);
-	void function_3c98fd(void *unpacker);
-	bool function_3c997f(void *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written);
-	HRESULT function_3c99e5(s_request *, HRESULT **results, dword *count);
-	HRESULT function_3c9b5b(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
-	HRESULT function_3c9be7(void *files);
-	void function_3c9c81(void *files);
-	HRESULT function_3c9c9e(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
-	HRESULT function_3c9ea1(void *files);
+	long logon_is_complete();
+	HRESULT logon_start(s_user *users, dword *services, long service_count, void *event, void **out);
+	void task_init(void *task);
+	HRESULT task_continue(void *task);
+	HRESULT task_close(void *task);
+	void accounts_seal(s_account *account, const qword *vector);
+	HRESULT accounts_list(s_user *users, dword *count);
+	HRESULT web_request_get_results(s_request *, byte **data, dword *size, qword *, qword *, dword *status, long);
+	HRESULT web_request_init(long, long, const char *url, void *reply, dword reply_size, long, long, void *request, dword request_size, dword timeout, void *event, s_request *, long, long);
+	void cache_close(void *file);
+	HRESULT cache_save(void *file, void *task);
+	HRESULT cache_find(void *file, s_record_query *query);
+	HRESULT cache_remove(void *file, s_record_query *query);
+	HRESULT cache_open(long, long, void *event, long, void **file, void **task);
+	HRESULT web_request_print_get(dword service, const char *url, dword address, byte *data, dword *used, long, long, qword *time, qword offset, long);
+	HRESULT web_url_find_path(const char *url, dword length, const char **path, dword *path_length);
+	HRESULT web_url_read_address(const char *url, dword length, dword *address, word *port);
+	void web_request_shut_down(s_request *);
+	void *memory_allocate_cleared(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	HRESULT package_check_plain_head(s_install *task, const byte *data);
+	HRESULT package_read_server_list(s_install *task, byte *data, dword size);
+	HRESULT content_hash_start(const byte *key, dword key_size, dword size, dword plain, const byte *digest, void *hash);
+	HRESULT content_hash_add(void *hash, const void *data, dword size);
+	HRESULT content_hash_check(void *hash);
+	void lzx_reset(void *unpacker);
+	bool lzx_unpack(void *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written);
+	HRESULT package_get_signature_results(s_request *, HRESULT **results, dword *count);
+	HRESULT cabinet_files_start(void *file, dword offset, word count, dword flags, const byte *key, dword key_size, dword size, void *buffer, dword buffer_size, const byte *digest, void *event, void *files);
+	HRESULT cabinet_files_end(void *files);
+	void file_close(void *files);
+	HRESULT cabinet_files_next(void *files, dword *, s_cabinet_file **entry, const char **name, void **data);
+	HRESULT cabinet_files_check(void *files);
 };
 
-extern const qword data_56ae28;
+extern const qword g_online_user_cipher_start;
 
 void __stdcall function_2d6f84(void *context, byte *digest);                       // XcSHAFinal
 void __stdcall function_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
@@ -383,8 +383,8 @@ void __stdcall function_2d6f90(void *context);                                  
 bool __stdcall function_36d20c(const byte *signature, const void *key, const byte *digest);   // XcVerifyPKCS1Signature
 dword __stdcall function_36d212(const void *key);                                  // XcPKGetKeyLen
 void __stdcall function_3303f3(qword *);
-HRESULT __stdcall function_3c7d1d(dword, dword, dword, dword folder, dword, dword *size, char *path);
-HRESULT __stdcall function_3c7ef2(dword, dword, dword, dword folder, const char *name, dword, dword *size, char *path);
+HRESULT __stdcall online_content_get_folder(dword, dword, dword, dword folder, dword, dword *size, char *path);
+HRESULT __stdcall online_content_get_path(dword, dword, dword, dword folder, const char *name, dword, dword *size, char *path);
 long __stdcall function_3cf9d6(long, dword, void *, dword size);
 long __stdcall function_3cfa8d(long, dword, const void *, dword size);
 
@@ -420,17 +420,23 @@ __forceinline long set_settings(long handle, dword kind, const void *data, dword
 	return function_3cfa8d(handle, kind, data, size);
 }
 
-long c_client::function_3b0c03()
+// Puts the data of the machine in front of the machine account in the settings, encrypts it and writes it back. True if it was
+// written.
+// @retail 0x3b0c03
+long c_client::machine_account_save()
 {
 	byte account[0x1ec];          // its first part is the data of the machine
 	if (get_settings(settings, (domain[0] == DOMAIN_GSRV ? 12 : 0) + 1, account, sizeof(account)) == 0)
 		memset(account, 0, sizeof(account));
 	memcpy(account, &machine, sizeof(machine));
-	function_3b06e4((s_account *)account, &data_56ae28);
+	accounts_seal((s_account *)account, &g_online_user_cipher_start);
 	return set_settings(settings, (domain[0] == DOMAIN_GSRV ? 12 : 0) + 1, account, sizeof(account)) != 0;
 }
 
-HRESULT c_client::function_3b0ca0(s_content_task *task)
+// Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there
+// is, the earlier answer is removed from the file.
+// @retail 0x3b0ca0
+HRESULT c_client::content_run(s_content_task *task)
 {
 	HRESULT result;
 	if (task->state == CONTENT_NO_ACCOUNT)
@@ -440,7 +446,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 	}
 	if (task->file_state == RECORDS_OPENING || task->file_state == RECORDS_WRITING)
 	{
-		result = function_3b065b(task->file_task);
+		result = task_continue(task->file_task);
 		if (result == ONLINE_DONE)
 		{
 			if (task->file_state == RECORDS_OPENING)
@@ -453,7 +459,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 	}
 	if (task->logon != 0 && task->state >= CONTENT_WAIT_LOGON && task->state <= CONTENT_WAIT_REPLY)
 	{
-		result = function_3b065b(task->logon);
+		result = task_continue(task->logon);
 		if (result == ONLINE_LOGGED_ON)
 		{
 			if (task->state == CONTENT_WAIT_LOGON)
@@ -479,7 +485,7 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				record.country = task->query.country;
 				memset(&query, 0, sizeof(query));
 				query.record = &record;
-				result = function_3c048b(task->file, &query);
+				result = cache_find(task->file, &query);
 				if (FAILED(result))
 					goto done;
 				if (query.found != 0)
@@ -500,13 +506,13 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				again = 1;
 				break;
 			case CONTENT_SEND:
-				result = function_3ba40f(CONTENT_SERVICE, 1, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, &task->query, CONTENT_QUERY_SIZE, 10000, task->event, &task->request, 0, 0);
+				result = web_request_init(CONTENT_SERVICE, 1, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, &task->query, CONTENT_QUERY_SIZE, 10000, task->event, &task->request, 0, 0);
 				if (FAILED(result))
 					goto done;
 				task->state = CONTENT_WAIT_REPLY;
 				break;
 			case CONTENT_WAIT_REPLY:
-				result = function_3b065b(&task->request);
+				result = task_continue(&task->request);
 				if (result == 0)
 					break;
 				if (result != CONTENT_IS_NEW)
@@ -519,8 +525,8 @@ HRESULT c_client::function_3b0ca0(s_content_task *task)
 				record.title_id = task->query.title_id;
 				record.country = task->query.country;
 				query.record = &record;
-				function_3c0540(task->file, &query);
-				result = function_3c0452(task->file, task->file_task);
+				cache_remove(task->file, &query);
+				result = cache_save(task->file, task->file_task);
 				if (FAILED(result))
 					goto done;
 				task->file_state = RECORDS_WRITING;
@@ -544,41 +550,46 @@ done:
 	return result;
 }
 
-void c_client::function_3b0f54(s_content_task *task)
+// Clean-up of the question for new content.
+// @retail 0x3b0f54
+void c_client::content_end(s_content_task *task)
 {
 	if (task != 0)
 	{
 		if (task->file_task != 0)
-			function_3b0670(task->file_task);
+			task_close(task->file_task);
 		if (task->file != 0)
-			function_3bf685(task->file);
+			cache_close(task->file);
 		if (task->logon != 0)
-			function_3b0670(task->logon);
-		function_3c1f83(&task->request);
+			task_close(task->logon);
+		web_request_shut_down(&task->request);
 		if (content_task == task)
 			content_task = 0;
-		function_3c20d2(task, CONTENT_TASK_TAG);
+		memory_free(task, CONTENT_TASK_TAG);
 	}
 }
 
-HRESULT c_client::function_3b0fbe(dword flags, void *event, s_content_task **out)
+// Starts the question whether there is new content for this title; only one can run at a time. It logs on by itself if nobody
+// is logged on, and ends at once if the console has no account.
+// @retail 0x3b0fbe
+HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 {
 	HRESULT result;
 	if (this == 0)
 		return ONLINE_E_NO_CLIENT;
 	*out = 0;
-	s_content_task *task = (s_content_task *)function_3c20a0(sizeof(s_content_task), CONTENT_TASK_TAG);
+	s_content_task *task = (s_content_task *)memory_allocate_cleared(sizeof(s_content_task), CONTENT_TASK_TAG);
 	if (task == 0)
 		return ONLINE_E_NO_MEMORY;
 	if (claim((void *volatile *)&content_task, task) != 0)
 	{
-		function_3c20d2(task, CONTENT_TASK_TAG);
+		memory_free(task, CONTENT_TASK_TAG);
 		return ONLINE_E_BUSY;
 	}
 	content_started = 1;
-	function_3b064a(task);
-	task->run = &c_client::function_3b0ca0;
-	task->cleanup = &c_client::function_3b0f54;
+	task_init(task);
+	task->run = &c_client::content_run;
+	task->cleanup = &c_client::content_end;
 	task->event = event;
 	task->state = CONTENT_READ_RECORD;
 	task->result = 0;
@@ -595,23 +606,23 @@ HRESULT c_client::function_3b0fbe(dword flags, void *event, s_content_task **out
 	task->query.country = country;
 	task->query.parental_control = XGetParentalControlSetting();
 	task->query.flags = flags;
-	if (!function_3a0fa8())
+	if (!logon_is_complete())
 	{
 		s_user accounts[16];
 		s_user users[4];
 		dword service = CONTENT_SERVICE;
 		dword count;
-		if (FAILED(function_3b0a87(accounts, &count)) || count == 0)
+		if (FAILED(accounts_list(accounts, &count)) || count == 0)
 			task->state = CONTENT_NO_ACCOUNT;
 		if (task->state != CONTENT_NO_ACCOUNT)
 		{
 			memset(users, 0, sizeof(users));
-			result = function_3a4fd5(users, &service, 1, task->event, &task->logon);
+			result = logon_start(users, &service, 1, task->event, &task->logon);
 			if (FAILED(result))
 				goto failed;
 		}
 	}
-	result = function_3c0ff8(CONTENT_FILE, 0, event, 0, &task->file, &task->file_task);
+	result = cache_open(CONTENT_FILE, 0, event, 0, &task->file, &task->file_task);
 	if (SUCCEEDED(result))
 	{
 		task->file_state = RECORDS_OPENING;
@@ -621,13 +632,15 @@ HRESULT c_client::function_3b0fbe(dword flags, void *event, s_content_task **out
 	else
 	{
 failed:
-		function_3b0f54(task);
+		content_end(task);
 		*out = 0;
 	}
 	return result;
 }
 
-HRESULT c_client::function_3b1165(const s_cabinet *head)
+// Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts.
+// @retail 0x3b1165
+HRESULT c_client::package_check_head(const s_cabinet *head)
 {
 	bool bad = head->signature != 'FCSM' || head->version != CABINET_VERSION || (head->flags & 7) != 4 || head->number != 0
 		|| head->head_extra != 0x158 || head->folder_extra != 0x1c;
@@ -641,7 +654,9 @@ __forceinline bool is_signed(const byte *signature, const void *key, const byte 
 	return (function_36d212(key) & 0x7fffffff) <= 0x4000 && function_36d20c(signature, key, digest);
 }
 
-HRESULT c_client::function_3b11a5(const s_package *package, const byte *head, const byte *signature)
+// Checks the signature over the first 0x7c bytes of the head with the public key from the list of servers.
+// @retail 0x3b11a5
+HRESULT c_client::package_check_signature(const s_package *package, const byte *head, const byte *signature)
 {
 	byte context[0x74];
 	byte digest[20];
@@ -656,14 +671,16 @@ HRESULT c_client::function_3b11a5(const s_package *package, const byte *head, co
 	return 0;
 }
 
-HRESULT c_client::function_3b1229(s_install *task)
+// The answer to the question for servers has arrived: takes the keys and the servers from it.
+// @retail 0x3b1229
+HRESULT c_client::package_take_servers(s_install *task)
 {
 	dword status = 0;
 	s_request *request = &task->request;
 	byte *data;
 	dword size;
 	qword total;
-	HRESULT result = function_3b9d63(request, &data, &size, 0, &total, &status, 0);
+	HRESULT result = web_request_get_results(request, &data, &size, 0, &total, &status, 0);
 	if (SUCCEEDED(result))
 	{
 		if (status != HTTP_OK)
@@ -675,28 +692,30 @@ HRESULT c_client::function_3b1229(s_install *task)
 		else if (request->server_result == 1)
 			result = E_NOT_FOUND;
 		else
-			result = function_3c8296(task, data, size);
+			result = package_read_server_list(task, data, size);
 	}
 	return result;
 }
 
-HRESULT c_client::function_3b1298(s_install *task, const byte *data)
+// Head of an encrypted package: checks the signature, decrypts the head and checks its hash and its fields.
+// @retail 0x3b1298
+HRESULT c_client::package_take_signed_head(s_install *task, const byte *data)
 {
 	s_package *package = &task->package;
-	HRESULT result = function_3b11a5(package, data, data + 0x80);
+	HRESULT result = package_check_signature(package, data, data + 0x80);
 	if (FAILED(result))
 		goto done;
 	memcpy(&package->head, data, sizeof(package->head));
-	result = function_3c96ab(package->key, sizeof(package->key), sizeof(package->head), 0, data + 0x60, package->hash);
+	result = content_hash_start(package->key, sizeof(package->key), sizeof(package->head), 0, data + 0x60, package->hash);
 	if (FAILED(result))
 		goto done;
-	result = function_3c9760(package->hash, &package->head, sizeof(package->head));
+	result = content_hash_add(package->hash, &package->head, sizeof(package->head));
 	if (FAILED(result))
 		goto done;
-	result = function_3c97bf(package->hash);
+	result = content_hash_check(package->hash);
 	if (FAILED(result))
 		goto done;
-	result = function_3b1165(&package->head);
+	result = package_check_head(&package->head);
 	if (FAILED(result))
 		goto done;
 	return 0;
@@ -704,20 +723,22 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b132b(s_install *task, const byte *data)
+// Copies the list of folders and checks its hash. Up to the first folder reaches what is kept in the cache file.
+// @retail 0x3b132b
+HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 {
 	HRESULT result;
 	dword size = task->package.head.folder_count * sizeof(s_cabinet_folder);
 	if (task->package.head.folder_count > 100)
 		goto bad;
 	memcpy(task->package.folders, data, size);
-	result = function_3c96ab(task->package.key, sizeof(task->package.key), size, task->package.plain, task->package.head.folders_digest, task->package.hash);
+	result = content_hash_start(task->package.key, sizeof(task->package.key), size, task->package.plain, task->package.head.folders_digest, task->package.hash);
 	if (FAILED(result))
 		goto done;
-	result = function_3c9760(task->package.hash, task->package.folders, size);
+	result = content_hash_add(task->package.hash, task->package.folders, size);
 	if (FAILED(result))
 		goto done;
-	result = function_3c97bf(task->package.hash);
+	result = content_hash_check(task->package.hash);
 	if (FAILED(result))
 		goto done;
 	task->package.size = task->package.folders[0].offset;
@@ -730,7 +751,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b13de(s_package *package, dword index)
+// Prepares a folder of the cabinet: a fresh hash over its bytes and a fresh unpacker.
+// @retail 0x3b13de
+HRESULT c_client::package_begin_folder(s_package *package, dword index)
 {
 	s_cabinet_folder *folder = &package->folders[index];
 	if (index >= package->head.folder_count)
@@ -739,16 +762,18 @@ HRESULT c_client::function_3b13de(s_package *package, dword index)
 	package->output_size = 0;
 	package->block = 0;
 	dword size = (index == package->head.folder_count - 1 ? package->head.size : folder[1].offset) - folder->offset;
-	HRESULT result = function_3c96ab(package->key, sizeof(package->key), size, package->plain, folder->digest, package->hash);
+	HRESULT result = content_hash_start(package->key, sizeof(package->key), size, package->plain, folder->digest, package->hash);
 	if (FAILED(result))
 		return result;
-	function_3c98fd(package->unpacker);
+	lzx_reset(package->unpacker);
 	package->folder = index;
 	package->folder_position = 0;
 	return 0;
 }
 
-void c_client::function_3b148c(s_package *package)
+// Gives up what an earlier attempt has left and begins the package anew.
+// @retail 0x3b148c
+void c_client::package_start_over(s_package *package)
 {
 	package->size = 0;
 	package->position = 0;
@@ -762,7 +787,10 @@ void c_client::function_3b148c(s_package *package)
 	package->state = PACKAGE_STATE_START;
 }
 
-HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
+// Callback when the request has failed: writes a request for the next server of the list, or returns the error if there is
+// none. A resumed package asks for the rest only.
+// @retail 0x3b14d3
+HRESULT c_client::package_try_next_server(HRESULT error, s_install *task)
 {
 	s_mirror *mirror = task->package.mirrors;
 	qword time;
@@ -791,11 +819,11 @@ HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
 		const char *path;
 		dword path_length;
 		dword length = mirror->length;
-		if (SUCCEEDED(function_3c17a8(mirror->url, mirror->length, &path, &path_length)) && path != mirror->url && path_length != 0)
+		if (SUCCEEDED(web_url_find_path(mirror->url, mirror->length, &path, &path_length)) && path != mirror->url && path_length != 0)
 		{
 			memcpy(task->package.url, path, path_length);
 			task->package.url[path_length] = 0;
-			if (SUCCEEDED(function_3c17e0(mirror->url, length - path_length, &task->address, &task->port)))
+			if (SUCCEEDED(web_url_read_address(mirror->url, length - path_length, &task->address, &task->port)))
 			{
 				task->service = 0;
 				task->field_3a = 0;
@@ -805,7 +833,7 @@ HRESULT c_client::function_3b14d3(HRESULT error, s_install *task)
 				task->request_size = task->buffer_size;
 				task->status = 0;
 				task->server_result = 0;
-				if (FAILED(function_3c133c(task->service, task->package.url, task->address, task->request_text, request_size, 0, 0, range_time, range_start, 0)))
+				if (FAILED(web_request_print_get(task->service, task->package.url, task->address, task->request_text, request_size, 0, 0, range_time, range_start, 0)))
 					goto done;
 				return REQUEST_AGAIN;
 			}
@@ -816,7 +844,9 @@ done:
 	return error;
 }
 
-HRESULT c_client::function_3b1657(s_install *task)
+// Callback when the head of the answer has arrived: decides by the HTTP status how the package goes on.
+// @retail 0x3b1657
+HRESULT c_client::package_answered(s_install *task)
 {
 	HRESULT result = 0;
 	s_package *package = &task->package;
@@ -837,7 +867,7 @@ HRESULT c_client::function_3b1657(s_install *task)
 		{
 			package->state = PACKAGE_STATE_RECEIVE_HEAD;
 			if (package->flags & PACKAGE_RESUMED)
-				function_3b148c(package);
+				package_start_over(package);
 		}
 		break;
 	case HTTP_PARTIAL:
@@ -855,30 +885,36 @@ HRESULT c_client::function_3b1657(s_install *task)
 		package->state = PACKAGE_STATE_FINISH;
 		break;
 	default:
-		result = function_3b14d3(E_BAD_NET_REPLY, task);
+		result = package_try_next_server(E_BAD_NET_REPLY, task);
 		break;
 	}
 	return result;
 }
 
-long c_client::function_3b177c(s_install *task)
+// Callback: true when the head of the answer is through, so that a received part can be handed to the package.
+// @retail 0x3b177c
+long c_client::package_head_is_through(s_install *task)
 {
 	return task->head_state == 0;
 }
 
-long c_client::function_3b1790(s_install *task)
+// Callback: true until the package is complete.
+// @retail 0x3b1790
+long c_client::package_wants_more(s_install *task)
 {
 	return !task->package.done;
 }
 
-HRESULT c_client::function_3b17a5(s_install *task)
+// State 9: waits for the server's word on the signature of a plain package.
+// @retail 0x3b17a5
+HRESULT c_client::package_wait_signature(s_install *task)
 {
-	HRESULT result = function_3b065b(&task->request);
+	HRESULT result = task_continue(&task->request);
 	if (result != 0)
 	{
 		HRESULT *results;
 		dword count;
-		result = function_3c99e5(&task->request, &results, &count);
+		result = package_get_signature_results(&task->request, &results, &count);
 		if (SUCCEEDED(result) && count == 1 && SUCCEEDED(results[0]))
 		{
 			task->package.state = PACKAGE_STATE_UNPACK;
@@ -888,7 +924,10 @@ HRESULT c_client::function_3b17a5(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b17f6(s_install *task)
+// State 10: takes the next entry of the list of files, or unpacks the next block. At the end of a folder its hash is checked;
+// after the first folder the content signatures are installed.
+// @retail 0x3b17f6
+HRESULT c_client::package_unpack(s_install *task)
 {
 	HRESULT result = 0;
 	s_package *package = &task->package;
@@ -898,7 +937,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 	char path[0x104];
 	if (package->entry == 0)
 	{
-		result = function_3c9c9e(&package->files, &folder, &package->entry, &package->entry_name, &package->entry_data);
+		result = cabinet_files_next(&package->files, &folder, &package->entry, &package->entry_name, &package->entry_data);
 		if (FAILED(result))
 			goto done;
 		if (result == ERROR_IO_PENDING)
@@ -908,10 +947,10 @@ HRESULT c_client::function_3b17f6(s_install *task)
 		}
 		if (result == ERROR_NO_MORE_ITEMS)
 		{
-			result = function_3c97bf(package->hash);
+			result = content_hash_check(package->hash);
 			if (FAILED(result))
 				goto done;
-			result = function_3c9be7(&package->files);
+			result = cabinet_files_end(&package->files);
 			if (FAILED(result))
 				goto done;
 			package->flags |= PACKAGE_DONE;
@@ -939,7 +978,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 		folder = package->entry->folder;
 		if (folder != package->folder)
 		{
-			result = function_3c97bf(package->hash);
+			result = content_hash_check(package->hash);
 			if (FAILED(result))
 				goto done;
 			if (package->folder == 0)
@@ -951,7 +990,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 					package->file.file = (void *)-1;
 				}
 				length = sizeof(path);
-				result = function_3c7d1d(package->title_id, package->id_low, package->id_high, package->folder_path, package->place, &length, path);
+				result = online_content_get_folder(package->title_id, package->id_low, package->id_high, package->folder_path, package->place, &length, path);
 				if (FAILED(result))
 					goto done;
 				if (!XInstallContentSignaturesEx(package->title_id, 0, path, 1))
@@ -959,7 +998,7 @@ HRESULT c_client::function_3b17f6(s_install *task)
 				if (package->flags & PACKAGE_UTILITY_DRIVE)
 				{
 					length = 0x200;
-					result = function_3c7ef2(package->title_id, package->id_low, package->id_high, package->folder_path, "target.xbx", package->place, &length, path);
+					result = online_content_get_path(package->title_id, package->id_low, package->id_high, package->folder_path, "target.xbx", package->place, &length, path);
 					if (FAILED(result))
 						goto done;
 					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, 3))
@@ -971,7 +1010,7 @@ not_installed:
 					}
 				}
 			}
-			result = function_3b13de(package, folder);
+			result = package_begin_folder(package, folder);
 			if (FAILED(result))
 				goto done;
 			package->state = PACKAGE_STATE_SAVE_PROGRESS;
@@ -989,7 +1028,7 @@ not_installed:
 			result = ONLINE_DONE;
 			goto done;
 		}
-		result = function_3c9760(package->hash, data, 8);
+		result = content_hash_add(package->hash, data, 8);
 		if (FAILED(result))
 			goto done;
 		*(qword *)&package->checksum = *(const qword *)data;
@@ -1001,7 +1040,7 @@ not_installed:
 	{
 		if (size >= package->packed_size)
 		{
-			result = function_3c9760(package->hash, data, package->packed_size);
+			result = content_hash_add(package->hash, data, package->packed_size);
 			if (FAILED(result))
 				goto done;
 			dword method = package->folders[package->folder].method;
@@ -1016,7 +1055,7 @@ not_installed:
 			goto done;
 		case 3:                                        // LZX
 			folder = 1 << ((method >> 8) & 0x1f);          // here the size of the window
-			if (folder > 0x8000 || !function_3c997f(package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
+			if (folder > 0x8000 || !lzx_unpack(package->unpacker, package->unpacked_size, data, package->packed_size, package->output + package->block, &package->output_size) || package->unpacked_size != package->output_size)
 			{
 				result = E_INVALID_DATA;
 				goto done;
@@ -1043,9 +1082,11 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b1bf7(s_install *task)
+// State 14: the folder of the next file is made; opens the file again.
+// @retail 0x3b1bf7
+HRESULT c_client::package_file_folder_made(s_install *task)
 {
-	HRESULT result = function_3b065b(&task->package.folder_task);
+	HRESULT result = task_continue(&task->package.folder_task);
 	if (result != 0 && SUCCEEDED(result))
 	{
 		result = 0;
@@ -1054,14 +1095,16 @@ HRESULT c_client::function_3b1bf7(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b1c1e(s_install *task)
+// State 0: waits for the list of servers, or until the request for a plain package is put together.
+// @retail 0x3b1c1e
+HRESULT c_client::package_wait_servers(s_install *task)
 {
-	HRESULT result = function_3b065b(task->package.flags & PACKAGE_PLAIN ? task->request_task : &task->request);
+	HRESULT result = task_continue(task->package.flags & PACKAGE_PLAIN ? task->request_task : &task->request);
 	if (result == 0 || FAILED(result))
 		return result;
 	if (!(task->package.flags & PACKAGE_PLAIN))
 	{
-		result = function_3b1229(task);
+		result = package_take_servers(task);
 		if (FAILED(result))
 			return result;
 	}
@@ -1071,11 +1114,14 @@ HRESULT c_client::function_3b1c1e(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b1c78(s_install *task)
+// State 7: waits for the other task, if there is one, then goes on with the next state. No request is sent if nothing is left
+// to do.
+// @retail 0x3b1c78
+HRESULT c_client::package_wait(s_install *task)
 {
 	if (task->package.wait_task != 0)
 	{
-		HRESULT result = function_3b065b(task->package.wait_task);
+		HRESULT result = task_continue(task->package.wait_task);
 		if (result == 0 || FAILED(result))
 			return result;
 	}
@@ -1083,14 +1129,17 @@ HRESULT c_client::function_3b1c78(s_install *task)
 	return task->package.next_state != PACKAGE_STATE_WAIT_END ? ONLINE_DONE : REQUEST_NOT_NEEDED;
 }
 
-HRESULT c_client::function_3b1cba(s_install *task)
+// State 6: there is no cache file. If the content signatures can be loaded the package is installed already; otherwise begins
+// to install it.
+// @retail 0x3b1cba
+HRESULT c_client::package_check_installed(s_install *task)
 {
 	void *signatures = 0;
 	if (!task->package.plain)
 	{
 		dword size = 0x8200;
 		char *path = (char *)task->package.output;
-		if (SUCCEEDED(function_3c7d1d(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, task->package.place, &size, path)))
+		if (SUCCEEDED(online_content_get_folder(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, task->package.place, &size, path)))
 		{
 			path[--size] = 0;
 			signatures = XLoadContentSignaturesEx(0, path);
@@ -1112,17 +1161,19 @@ HRESULT c_client::function_3b1cba(s_install *task)
 	return 0;
 }
 
-HRESULT c_client::function_3b1d61(s_install *task)
+// State 15: reads the list of files once to check its hash, then sets it to its beginning.
+// @retail 0x3b1d61
+HRESULT c_client::package_check_file_list(s_install *task)
 {
 	s_package *package = &task->package;
 	dword size;
-	HRESULT result = function_3c9ea1(&package->files);
+	HRESULT result = cabinet_files_check(&package->files);
 	if (FAILED(result))
 		goto failed;
 	if (result != 0)
 		goto done;
 	size = package->size - package->head.files_offset;
-	result = function_3c9b5b(package->files, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
+	result = cabinet_files_start(package->files, package->head.files_offset, package->head.file_count, package->flags & PACKAGE_PLAIN ? 4 : 0,
 		package->key, sizeof(package->key), size, 0, 0, package->head.files_digest, package->event, &package->files);
 	if (SUCCEEDED(result))
 	{
@@ -1134,24 +1185,26 @@ HRESULT c_client::function_3b1d61(s_install *task)
 	else
 	{
 failed:
-		function_3b148c(package);
+		package_start_over(package);
 	}
 done:
 	return 0;
 }
 
-HRESULT c_client::function_3b1e0f(s_install *task)
+// State 16: marks the content signatures as complete and closes the cache file.
+// @retail 0x3b1e0f
+HRESULT c_client::package_finish(s_install *task)
 {
 	char *path = (char *)task->package.output;
 	dword size = 0x8200;
-	HRESULT result = function_3c7d1d(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, task->package.place, &size, path);
+	HRESULT result = online_content_get_folder(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, task->package.place, &size, path);
 	if (SUCCEEDED(result))
 	{
 		if (!XInstallContentSignaturesEx(task->package.title_id, 0, path, 2))
 			result = HRESULT_FROM_WIN32(GetLastError());
 		else
 		{
-			function_3c9c81(&task->package.files);
+			file_close(&task->package.files);
 			result = 0;
 			task->package.state = PACKAGE_STATE_WAIT_END;
 		}
@@ -1159,12 +1212,14 @@ HRESULT c_client::function_3b1e0f(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b1ea9(s_install *task)
+// State 18: waits for the task that has to end before the package may end.
+// @retail 0x3b1ea9
+HRESULT c_client::package_wait_end(s_install *task)
 {
 	HRESULT result = 0;
 	if (task->package.end_task != 0)
 	{
-		result = function_3b065b(task->package.end_task);
+		result = task_continue(task->package.end_task);
 		if (result == 0 || FAILED(result))
 			goto done;
 		result = 0;
@@ -1174,11 +1229,13 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3b1ed6(s_install *task)
+// State 17: deletes the cache file.
+// @retail 0x3b1ed6
+HRESULT c_client::package_delete_cache(s_install *task)
 {
-	function_3c9c81(&task->package.files);
+	file_close(&task->package.files);
 	dword size = 0x200;
-	HRESULT result = function_3c7ef2(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, "cache.xcd", task->package.place, &size, task->package.path);
+	HRESULT result = online_content_get_path(task->package.title_id, task->package.id_low, task->package.id_high, task->package.folder_path, "cache.xcd", task->package.place, &size, task->package.path);
 	if (SUCCEEDED(result))
 	{
 		if (!DeleteFileA(task->package.path))
@@ -1193,14 +1250,18 @@ HRESULT c_client::function_3b1ed6(s_install *task)
 	return result;
 }
 
-HRESULT c_client::function_3b1f63(s_install *task, const byte *data)
+// Checks and takes the head: a plain package is checked by a server, an encrypted one here.
+// @retail 0x3b1f63
+HRESULT c_client::package_take_head(s_install *task, const byte *data)
 {
 	if (task->package.plain)
-		return function_3c71b6(task, data);
-	return function_3b1298(task, data);
+		return package_check_plain_head(task, data);
+	return package_take_signed_head(task, data);
 }
 
-void c_client::function_3b1f84(s_install *task)
+// Closes the files and requests of the package and clears it.
+// @retail 0x3b1f84
+void c_client::package_clean_up(s_install *task)
 {
 	s_package *package = &task->package;
 	if (package->file.file != (void *)-1)
@@ -1208,8 +1269,8 @@ void c_client::function_3b1f84(s_install *task)
 		CloseHandle(package->file.file);
 		package->file.file = (void *)-1;
 	}
-	function_3c9c81(&package->files);
-	function_3c1f83(&task->request);
+	file_close(&package->files);
+	web_request_shut_down(&task->request);
 	if (package->flags & PACKAGE_COUNTED)
 	{
 		package->flags &= ~PACKAGE_COUNTED;
@@ -1217,7 +1278,7 @@ void c_client::function_3b1f84(s_install *task)
 	}
 	if (task->request_task != 0)
 	{
-		function_3b0670(task->request_task);
+		task_close(task->request_task);
 		task->request_task = 0;
 	}
 	memset(package, 0, sizeof(*package));

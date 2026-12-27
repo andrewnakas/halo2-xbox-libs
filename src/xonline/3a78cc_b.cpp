@@ -113,22 +113,24 @@ struct s_message_task { byte unknown_00[0x10]; long state; dword user; dword unk
 
 struct c_client
 {
-	HRESULT function_3a85d4(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags);
-	HRESULT function_3a87b3(s_message_task *task, word key, void *buffer, dword size, dword event, dword out);
-	HRESULT function_3a88c7(dword task, dword data, dword size, dword total);
-	HRESULT function_3a88e3(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out);
-	HRESULT function_3a89dd(s_draft *draft);
-	HRESULT function_3a8a17(s_draft *draft, word key, dword size, const void *value, dword flags);
+	HRESULT messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags);
+	HRESULT messages_download_file(s_message_task *task, word key, void *buffer, dword size, dword event, dword out);
+	HRESULT messages_download_get_result(dword task, dword data, dword size, dword total);
+	HRESULT messages_draft_new(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out);
+	HRESULT messages_draft_free(s_draft *draft);
+	HRESULT messages_draft_set(s_draft *draft, word key, dword size, const void *value, dword flags);
 
-	HRESULT function_3b9d63(void *request, s_message_reply **data, dword *size, qword *start, qword *end, dword *status, long);
-	void *function_3c209b(dword size, dword tag);
-	void function_3c20d2(void *, dword tag);
-	HRESULT function_3c6f4d(long, dword, const wchar *name, void *buffer, dword size, long, dword, dword);
+	HRESULT web_request_get_results(void *request, s_message_reply **data, dword *size, qword *start, qword *end, dword *status, long);
+	void *memory_allocate(dword size, dword tag);
+	void memory_free(void *, dword tag);
+	HRESULT storage_download_to_memory(long, dword, const wchar *name, void *buffer, dword size, long, dword, dword);
+	HRESULT storage_download_get_result(dword task, dword data, dword size, dword total, long created, long written);
 };
 
-HRESULT __stdcall function_3c70c5(dword, dword, dword, dword, long, long);
 
-HRESULT c_client::function_3a85d4(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
+// Reads one attribute of a message whose details have come. A file only gives its size and flags.
+// @retail 0x3a85d4
+HRESULT c_client::messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
 	s_message_reply *reply;
 	dword file_flags;
@@ -141,7 +143,7 @@ HRESULT c_client::function_3a85d4(s_message_task *task, word key, dword size, vo
 	file_flags = 0;
 	if (task->state != TASK_FINISHED)
 		return ONLINE_BUSY;
-	HRESULT result = function_3b9d63(&task->request, &reply, &reply_size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, &reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		return result;
 	if (value_size != 0)
@@ -249,7 +251,9 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3a87b3(s_message_task *task, word key, void *buffer, dword size, dword event, dword out)
+// Starts the download of a file of such a message into a buffer.
+// @retail 0x3a87b3
+HRESULT c_client::messages_download_file(s_message_task *task, word key, void *buffer, dword size, dword event, dword out)
 {
 	s_message_reply *reply;
 	dword reply_size;
@@ -261,7 +265,7 @@ HRESULT c_client::function_3a87b3(s_message_task *task, word key, void *buffer, 
 	reply = 0;
 	if (task->state != TASK_FINISHED)
 		return ONLINE_BUSY;
-	HRESULT result = function_3b9d63(&task->request, &reply, &reply_size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, &reply, &reply_size, &start, &end, &status, 0);
 	if (FAILED(result))
 		goto done;
 	result = MESSAGES_NO_ATTRIBUTE;
@@ -295,7 +299,7 @@ HRESULT c_client::function_3a87b3(s_message_task *task, word key, void *buffer, 
 					result = ONLINE_UNEXPECTED;
 					goto done;
 				}
-				result = function_3c6f4d(2, task->user, name, buffer, size, 0, event, out);
+				result = storage_download_to_memory(2, task->user, name, buffer, size, 0, event, out);
 				goto done;
 			}
 		}
@@ -304,12 +308,15 @@ done:
 	return result;
 }
 
-HRESULT c_client::function_3a88c7(dword task, dword data, dword size, dword total)
+// @retail 0x3a88c7
+HRESULT c_client::messages_download_get_result(dword task, dword data, dword size, dword total)
 {
-	return function_3c70c5(task, data, size, total, 0, 0);
+	return storage_download_get_result(task, data, size, total, 0, 0);
 }
 
-HRESULT c_client::function_3a88e3(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out)
+// Begins a message. Messages for a team or about a competition must say so in their flags.
+// @retail 0x3a88e3
+HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out)
 {
 	HRESULT result;
 	s_draft *draft = 0;
@@ -357,7 +364,7 @@ HRESULT c_client::function_3a88e3(byte type, word limit, word capacity, qword co
 		result = 0;
 		break;
 	}
-	draft = (s_draft *)function_3c209b(limit * sizeof(s_attribute) + 0x10e9, TAG_DRAFT);
+	draft = (s_draft *)memory_allocate(limit * sizeof(s_attribute) + 0x10e9, TAG_DRAFT);
 	if (draft == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -372,7 +379,7 @@ HRESULT c_client::function_3a88e3(byte type, word limit, word capacity, qword co
 		draft->capacity = capacity;
 	else
 		draft->capacity = 0x80;
-	draft->data = (byte *)function_3c209b(draft->capacity, TAG_DRAFT);
+	draft->data = (byte *)memory_allocate(draft->capacity, TAG_DRAFT);
 	if (draft->data == 0)
 	{
 		result = ONLINE_NO_MEMORY;
@@ -391,23 +398,26 @@ done:
 	if (FAILED(result))
 	{
 		if (draft != 0)
-			function_3c20d2(draft, 0x20);    // another tag than the one it was allocated with
+			memory_free(draft, 0x20);    // another tag than the one it was allocated with
 	}
 exit:
 	return result;
 }
 
-HRESULT c_client::function_3a89dd(s_draft *draft)
+// @retail 0x3a89dd
+HRESULT c_client::messages_draft_free(s_draft *draft)
 {
 	if (this == 0)
 		return ONLINE_NOT_STARTED;
 	if (draft->data != 0)
-		function_3c20d2(draft->data, TAG_DRAFT);
-	function_3c20d2(draft, TAG_DRAFT);
+		memory_free(draft->data, TAG_DRAFT);
+	memory_free(draft, TAG_DRAFT);
 	return 0;
 }
 
-HRESULT c_client::function_3a8a17(s_draft *draft, word key, dword value_size, const void *value, dword flags)
+// Adds an attribute to a message; the memory grows up to 4 KB. Files are only noted here and stored when the message is sent.
+// @retail 0x3a8a17
+HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
 	HRESULT result;
 	if (this == 0)
@@ -494,14 +504,14 @@ check:
 				result = MESSAGES_TOO_LARGE;
 				goto done;
 			}
-			byte *data = (byte *)function_3c209b(capacity, TAG_DRAFT);
+			byte *data = (byte *)memory_allocate(capacity, TAG_DRAFT);
 			if (data == 0)
 			{
 				result = ONLINE_NO_MEMORY;
 				goto done;
 			}
 			memcpy(data, draft->data, draft->used);
-			function_3c20d2(draft->data, TAG_DRAFT);
+			memory_free(draft->data, TAG_DRAFT);
 			draft->data = data;
 			draft->capacity = capacity;
 		}
