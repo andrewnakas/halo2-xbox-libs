@@ -505,7 +505,7 @@ long __stdcall function_38a886(s_decoder *decoder, dword *size)
 					function_38c519(channel->field_0, channel->field_20, channel, codec->status);
 			}
 		}
-		codec->gain = function_38c0d5(codec->field_344);
+		codec->gain = decoder_gain_factor(codec->field_344);
 		for (i = 0; i < codec->channel_count; i++)
 		{
 			if (codec->channels[i].is_coded == 0)
@@ -614,7 +614,7 @@ long __stdcall function_38abac(s_decoder *decoder, dword *size)
 		result = function_38fb92(decoder, size);
 		if (result < 0)
 			break;
-		codec->gain = function_38c0d5(codec->field_344);
+		codec->gain = decoder_gain_factor(codec->field_344);
 		if (decoder->header_state != 6)
 			break;
 		for (k = 0; k < codec->channel_count; k++)

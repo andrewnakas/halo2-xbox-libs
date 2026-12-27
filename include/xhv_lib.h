@@ -117,16 +117,16 @@ struct s_stream_description     // 0x18 bytes
 };
 
 // sound library
-HRESULT __stdcall function_37d797(const void *device, s_sound **out, void *);
-ULONG __stdcall function_379f2a(s_sound *);
-HRESULT __stdcall function_37b60d(s_sound *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
-HRESULT __stdcall function_37b637(s_sound *, DWORD mixbin, DWORD);
-HRESULT __stdcall function_37b818(IMediaObject *stream, DWORD pause);
-HRESULT __stdcall function_37b81d(IMediaObject *stream, const _DSMIXBINS *);
-HRESULT __stdcall function_37b827(IMediaObject *stream, __int64 time, DWORD flags);
-void __stdcall function_37b844();
-HRESULT __stdcall function_37c70a(IMediaObject *stream, const _DSMIXBINS *);
-HRESULT __stdcall function_37d835(const s_stream_description *, IMediaObject **out);
+HRESULT __stdcall sound_create_device(const void *device, s_sound **out, void *);
+ULONG __stdcall sound_device_release(s_sound *);
+HRESULT __stdcall sound_device_set_effect_data(s_sound *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
+HRESULT __stdcall sound_device_set_mixbin_headroom(s_sound *, DWORD mixbin, DWORD);
+HRESULT __stdcall sound_stream_set_headroom(IMediaObject *stream, DWORD pause);
+HRESULT __stdcall sound_stream_set_mixbin_volumes(IMediaObject *stream, const _DSMIXBINS *);
+HRESULT __stdcall sound_stream_flush_at(IMediaObject *stream, __int64 time, DWORD flags);
+void __stdcall sound_run_events();
+HRESULT __stdcall sound_stream_set_mixbins(IMediaObject *stream, const _DSMIXBINS *);
+HRESULT __stdcall sound_create_stream(const s_stream_description *, IMediaObject **out);
 // devices
 struct s_device_type;
 extern s_device_type g_microphone_type;    // microphones

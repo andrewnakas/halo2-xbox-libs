@@ -22,11 +22,11 @@ void CRemoteTalker::ShutdownStream()
 {
 	if (stream)
 	{
-		function_37b827(stream, 0, 1);
+		sound_stream_flush_at(stream, 0, 1);
 		DWORD status = 0;
 		do
 		{
-			function_37b844();
+			sound_run_events();
 			stream->GetStatus(&status);
 		} while (status & 0x10000);
 		stream->Release();
@@ -108,7 +108,7 @@ void CRemoteTalker::StreamCallbackTriggerPacketsWork(void *context)
 			if (result == 1)
 			{
 				state = 3;
-				function_37b827(stream, 0, 1);
+				sound_stream_flush_at(stream, 0, 1);
 			}
 			else
 				field_58 = 0;
@@ -167,7 +167,7 @@ HRESULT CRemoteTalker::SetPlaybackPriority(DWORD port, DWORD priority)
 		}
 	}
 	IMediaObject *output = stream;
-	result = function_37c70a(output, &mixbins);
+	result = sound_stream_set_mixbins(output, &mixbins);
 	priorities[port] = priority;
 	KfLowerIrql(irql);
 done:
@@ -204,7 +204,7 @@ HRESULT CRemoteTalker::SetMixBinMapping(DWORD port, const _DSMIXBINS *in)
 		mixbins.count = in->count + 4;
 	}
 	IMediaObject *output = stream;
-	result = function_37c70a(output, &mixbins);
+	result = sound_stream_set_mixbins(output, &mixbins);
 	KfLowerIrql(irql);
 done:
 	return result;
@@ -223,7 +223,7 @@ void CRemoteTalker::Suspend(DWORD port)
 	}
 	bins.count = 4;
 	bins.pairs = silent;
-	function_37b81d(stream, &bins);
+	sound_stream_set_mixbin_volumes(stream, &bins);
 	KfLowerIrql(irql);
 }
 
@@ -234,7 +234,7 @@ void CRemoteTalker::Restart(DWORD port)
 
 	bins.count = 4;
 	bins.pairs = pairs;
-	function_37b81d(stream, &bins);
+	sound_stream_set_mixbin_volumes(stream, &bins);
 	KfLowerIrql(irql);
 }
 
@@ -243,11 +243,11 @@ void CRemoteTalker::StartStream()
 	DWORD status = 0;
 	do
 	{
-		function_37b844();
+		sound_run_events();
 		stream->GetStatus(&status);
 	} while (status & 0x10000);
-	function_37b844();
-	function_37b818(stream, 0);
+	sound_run_events();
+	sound_stream_set_headroom(stream, 0);
 
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	memset(stream_buffer, 0, 0x280);
@@ -284,7 +284,7 @@ HRESULT CRemoteTalker::function_335c63(DWORD size, const byte *data, BOOL headph
 		else
 			used = &mixbins;
 		IMediaObject *output = stream;
-		result = function_37c70a(output, used);
+		result = sound_stream_set_mixbins(output, used);
 		field_58 = 0;
 		KfLowerIrql(irql);
 		if (SUCCEEDED(result))
@@ -303,7 +303,7 @@ void CRemoteTalker::function_335cf1()
 	if (state == 2)
 	{
 		state = 3;
-		function_37b827(stream, 0, 1);
+		sound_stream_flush_at(stream, 0, 1);
 	}
 	KfLowerIrql(irql);
 }
@@ -384,9 +384,9 @@ HRESULT CRemoteTalker::InitializeStream(_DSMIXBINS *in, DWORD max_pairs, DWORD b
 	description.flags = 0x40000000;
 	description.context = this;
 	description.callback = buffer_count > 2 ? function_335d99 : function_335d82;
-	result = function_37d835(&description, &stream);
+	result = sound_create_stream(&description, &stream);
 	if (SUCCEEDED(result))
-		function_37b818(stream, 0);
+		sound_stream_set_headroom(stream, 0);
 done:
 	return result;
 }

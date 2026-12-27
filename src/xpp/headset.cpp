@@ -15,8 +15,8 @@ struct s_voice_rate { word hertz; signed char frame_size; signed char period; };
 extern const s_voice_rate g_voice_rates[8];
 
 typedef void (__stdcall *packet_function)(void *context, void *packet_context, dword status);
-void __stdcall function_37f38a(const s_media_packet *packet);
-void __stdcall function_37f3a8(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
+void __stdcall sound_packet_begin(const s_media_packet *packet);
+void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
 
 inline long increment(long *number)
 {
@@ -539,7 +539,7 @@ void __stdcall headset_voice_transfer_done(void *result_, void *context)
 		if (copy.done != 0)
 			done = *copy.done;
 		stream->free.append(packet);
-		function_37f3a8(&copy, done, communicator->callback, communicator->context, 0);
+		sound_packet_finish(&copy, done, communicator->callback, communicator->context, 0);
 	}
 	if (communicator->flags & 0x20)
 		communicator->fill_transfers();
@@ -557,7 +557,7 @@ void c_communicator::return_packets()
 	{
 		s_media_packet copy = *packet;
 		stream->free.append(packet);
-		function_37f3a8(&copy, 0, callback, context, 0x80004004);
+		sound_packet_finish(&copy, 0, callback, context, 0x80004004);
 		packet = stream->waiting.take_first();
 	}
 }
@@ -574,7 +574,7 @@ long __stdcall c_communicator::queue_packet(const s_media_packet *in, const s_me
 		s_packet_entry *entry = stream->free.take_first();
 		if (entry != 0)
 		{
-			function_37f38a(packet);
+			sound_packet_begin(packet);
 			*(s_media_packet *)entry = *packet;
 			stream->waiting.append(entry);
 			fill_transfers();
@@ -584,7 +584,7 @@ long __stdcall c_communicator::queue_packet(const s_media_packet *in, const s_me
 	}
 	else
 		result = 0x8007048f;
-	function_37f3a8(packet, 0, callback, context, 0x80004005);
+	sound_packet_finish(packet, 0, callback, context, 0x80004005);
 done:
 	KfLowerIrql(irql);
 	return result;

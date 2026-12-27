@@ -1,0 +1,47 @@
+// Looks at notifications and packets, and turns bytes into samples and back. These small functions stand in a file of their own
+// because the compiler must not see them when it compiles their callers.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+// True if the notification has been written. The processor does that, and c_hardware_voice::unlink for a voice that it takes out
+// itself.
+// @retail 0x37f407
+long c_notifier::is_done(dword index)
+{
+	switch (entries[index].state)
+	{
+	case NOTIFICATION_WRITTEN:
+		return 1;
+	case NOTIFICATION_PENDING:
+		return 0;
+	default:
+		return 0;
+	}
+}
+
+// Returns how many samples of each channel these bytes hold. A block that is not complete does not count.
+// @retail 0x37f425
+dword c_hardware_voice::bytes_to_samples(dword bytes)
+{
+	dword samples = bytes / settings->format.block_size;
+	if (settings->format.tag == WAVE_FORMAT_PACKED)
+		samples *= PACKED_BLOCK_SAMPLES;
+	return samples;
+}
+
+// Returns how many bytes so many samples of each channel take. Of compressed data only whole blocks of 64 samples count: less
+// than 64 give 0.
+// @retail 0x37f43e
+dword c_hardware_voice::samples_to_bytes(dword samples)
+{
+	if (settings->format.tag == WAVE_FORMAT_PACKED)
+		return samples / PACKED_BLOCK_SAMPLES * settings->format.block_size;
+	return settings->format.block_size * samples;
+}
+
+// True if packets wait or play.
+// @retail 0x37f460
+long c_hardware_stream::has_packets()
+{
+	return waiting.next != &waiting || parts_filled;
+}
