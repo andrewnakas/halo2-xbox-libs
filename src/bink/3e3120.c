@@ -34,23 +34,23 @@ typedef struct s_bins { u32 count; const s_bin *bins; } s_bins;
 
 typedef s32 (__stdcall *create_sound)(void *, void **, void *);
 
-s32 __stdcall function_37b66f(void *buffer, s32 volume);
-s32 __stdcall function_37b6a7(void *buffer, u32 headroom);
-s32 __stdcall function_37b6c3(void *buffer, const s_bins *bins);
-s32 __stdcall function_37b6df(void *buffer, u32, u32, u32 flags);
-s32 __stdcall function_37b703(void *buffer);
-s32 __stdcall function_37b75b(void *buffer, u32 *status);
-s32 __stdcall function_37b777(void *buffer, u32 *play, u32 *write);
-s32 __stdcall function_37b797(void *buffer, u32 position);
-s32 __stdcall function_37b7b3(void *buffer, u32 offset, u32 bytes, void **data, u32 *size, void **data_2, u32 *size_2, u32 flags);
-s32 __stdcall function_37c5c8(void *buffer, u32 rate);
-s32 __stdcall function_37c5e4(void *buffer, const s_bins *bins);
-s32 __stdcall function_37cc4a(void *buffer, void *data, u32 size);
-s32 __stdcall function_37d4be(void *system, const s_buffer_description *description, void **buffer, void *);
-s32 __stdcall function_37d797(void *, void **system, void *);
-u32 __stdcall function_379f2a(void *system);
-s32 __stdcall function_379f40(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
-u32 __stdcall function_379f45(void *buffer);
+s32 __stdcall sound_buffer_set_volume(void *buffer, s32 volume);
+s32 __stdcall sound_buffer_set_headroom(void *buffer, u32 headroom);
+s32 __stdcall sound_buffer_set_mixbin_volumes(void *buffer, const s_bins *bins);
+s32 __stdcall sound_buffer_play(void *buffer, u32, u32, u32 flags);
+s32 __stdcall sound_buffer_stop(void *buffer);
+s32 __stdcall sound_buffer_get_status(void *buffer, u32 *status);
+s32 __stdcall sound_buffer_get_play_position(void *buffer, u32 *play, u32 *write);
+s32 __stdcall sound_buffer_set_play_position(void *buffer, u32 position);
+s32 __stdcall sound_buffer_lock(void *buffer, u32 offset, u32 bytes, void **data, u32 *size, void **data_2, u32 *size_2, u32 flags);
+s32 __stdcall sound_buffer_set_rate(void *buffer, u32 rate);
+s32 __stdcall sound_buffer_set_mixbins(void *buffer, const s_bins *bins);
+s32 __stdcall sound_buffer_set_data(void *buffer, void *data, u32 size);
+s32 __stdcall sound_device_create_buffer(void *system, const s_buffer_description *description, void **buffer, void *);
+s32 __stdcall sound_create_device(void *, void **system, void *);
+u32 __stdcall sound_device_release(void *system);
+s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
+u32 __stdcall sound_buffer_release(void *buffer);
 
 static void *data_5709ec = (void *)-1;     // the sound system, -1 when none was chosen
 static s32 data_5709f0;            // the sound system is ours
@@ -92,9 +92,9 @@ static void update_3e3120(s_sound_output *output)
 		volume = output->volume;
 		if (volume > 0x7fff)
 			volume = 0x7fff;
-		function_37c5c8(output->buffer, rate);
-		function_37b66f(output->buffer, to_decibel(volume));
-		function_37b6a7(output->buffer, 0);
+		sound_buffer_set_rate(output->buffer, rate);
+		sound_buffer_set_volume(output->buffer, to_decibel(volume));
+		sound_buffer_set_headroom(output->buffer, 0);
 		bins.bins = entries;
 		if (output->bin_count == 0)
 		{
@@ -121,7 +121,7 @@ static void update_3e3120(s_sound_output *output)
 				entries[i].volume = 0;
 			}
 		}
-		function_37c5e4(output->buffer, &bins);
+		sound_buffer_set_mixbins(output->buffer, &bins);
 		if (output->bin_volume_count != 0)
 		{
 			bins.count = output->bin_volume_count;
@@ -130,7 +130,7 @@ static void update_3e3120(s_sound_output *output)
 				entries[i].bin = output->volume_bins[i];
 				entries[i].volume = output->bin_volumes[i];
 			}
-			function_37b6c3(output->buffer, &bins);
+			sound_buffer_set_mixbin_volumes(output->buffer, &bins);
 		}
 	}
 }
@@ -139,18 +139,18 @@ static __inline void lock_output(s_sound_output *output, u32 offset, u32 bytes)
 {
 	output->locked = 0;
 	output->locked_size = 0;
-	function_37b7b3(output->buffer, offset, bytes, &output->locked, &output->locked_size, &output->locked_2, &output->locked_size_2, 0);
+	sound_buffer_lock(output->buffer, offset, bytes, &output->locked, &output->locked_size, &output->locked_2, &output->locked_size_2, 0);
 }
 
 static __inline void stop_output(s_sound_output *output)
 {
-	function_37b703(output->buffer);
+	sound_buffer_stop(output->buffer);
 	output->paused = 1;
 }
 
 static __inline void unlock_output(s_sound_output *output)
 {
-	function_379f40(output->buffer, output->locked, output->locked_size, output->locked_2, output->locked_size_2);
+	sound_buffer_unlock(output->buffer, output->locked, output->locked_size, output->locked_2, output->locked_size_2);
 }
 
 // fills a part of the buffer with silence
@@ -173,9 +173,9 @@ static void get_position_3e3310(void *buffer, u32 *play_out, u32 *write_out)
 
 	do
 	{
-		function_37b777(buffer, &play_1, &write_1);
-		function_37b777(buffer, &play, &write);
-		function_37b777(buffer, &play, &write);
+		sound_buffer_get_play_position(buffer, &play_1, &write_1);
+		sound_buffer_get_play_position(buffer, &play, &write);
+		sound_buffer_get_play_position(buffer, &play, &write);
 	} while (play - play_1 >= 0x400 || write - write_1 >= 0x400);
 	*play_out = play;
 	*write_out = write;
@@ -258,22 +258,22 @@ static void start_3e35c0(s_sound_output *output)
 
 	output->playing = 1;
 	moved = 0;
-	function_37b6df(output->buffer, 0, 0, 1);
+	sound_buffer_play(output->buffer, 0, 0, 1);
 	output->paused = 0;
 	time = function_3e4560();
-	function_37b777(output->buffer, &play, &write);
+	sound_buffer_get_play_position(output->buffer, &play, &write);
 	do
 	{
-		function_37b777(output->buffer, &output->last_play, &output->last_write);
+		sound_buffer_get_play_position(output->buffer, &output->last_play, &output->last_write);
 		if (output->last_play != play)
 			moved = 1;
 		else if (!moved && function_3e4560() - time > 50)
 		{
 			moved = 0;
-			function_37b6df(output->buffer, 0, 0, 1);
+			sound_buffer_play(output->buffer, 0, 0, 1);
 			output->paused = 0;
 			time = function_3e4560();
-			function_37b777(output->buffer, &play, &write);
+			sound_buffer_get_play_position(output->buffer, &play, &write);
 		}
 	} while (output->last_play > output->chunk);
 	output->last_time = function_3e4560();
@@ -352,13 +352,13 @@ static s32 __stdcall turn_on_3e3850(s_sound *sound, s32 on)
 	}
 	else if (sound->on)
 	{
-		function_37b703(OUTPUT(sound)->buffer);
+		sound_buffer_stop(OUTPUT(sound)->buffer);
 		do
 		{
 			status = 0;
-			function_37b75b(OUTPUT(sound)->buffer, &status);
+			sound_buffer_get_status(OUTPUT(sound)->buffer, &status);
 		} while (status != 0);
-		function_37b797(OUTPUT(sound)->buffer, 0);
+		sound_buffer_set_play_position(OUTPUT(sound)->buffer, 0);
 		clear_3e3260(OUTPUT(sound), 0, OUTPUT(sound)->size);
 		sound->on = 0;
 	}
@@ -410,7 +410,7 @@ static __inline void close_system(void)
 {
 	if (--data_570a0c == 0 && data_5709f0 && data_5709ec != 0 && data_5709ec != (void *)-1)
 	{
-		function_379f2a(data_5709ec);
+		sound_device_release(data_5709ec);
 		data_5709ec = (void *)-1;
 	}
 }
@@ -420,7 +420,7 @@ static void __stdcall close_3e39a0(s_sound *sound)
 	if (OUTPUT(sound)->buffer != 0)
 	{
 		stop_output(OUTPUT(sound));
-		function_379f45(OUTPUT(sound)->buffer);
+		sound_buffer_release(OUTPUT(sound)->buffer);
 		OUTPUT(sound)->buffer = 0;
 		function_36d420(OUTPUT(sound)->memory);
 		close_system();
@@ -465,9 +465,9 @@ static s32 __stdcall open_3e3a10(s_sound *sound, u32 rate, s32 bits, s32 channel
 	description.flags = 0xa0;
 	description.bytes = 0;
 	description.format = &format;
-	if (function_37d4be(data_5709ec, &description, &OUTPUT(sound)->buffer, 0) < 0)
+	if (sound_device_create_buffer(data_5709ec, &description, &OUTPUT(sound)->buffer, 0) < 0)
 		return 0;
-	function_37cc4a(OUTPUT(sound)->buffer, OUTPUT(sound)->memory, OUTPUT(sound)->size);
+	sound_buffer_set_data(OUTPUT(sound)->buffer, OUTPUT(sound)->memory, OUTPUT(sound)->size);
 	sound->best_size = OUTPUT(sound)->chunk;
 	if (sound->bits == 8)
 		sound->best_size = OUTPUT(sound)->chunk * 2;
@@ -515,7 +515,7 @@ sound_open __stdcall function_3e3c90(void *parameter)
 	else
 	{
 		data_5709f0 = 1;
-		data_5709fc = function_37d797;
+		data_5709fc = sound_create_device;
 	}
 	if (!open_system_3e3950())
 		return 0;

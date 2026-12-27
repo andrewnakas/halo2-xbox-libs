@@ -152,7 +152,7 @@ HRESULT CLoopbackMode::function_333330()
 	_DSMIXBINS mixbins = {0};
 	s_mixbin_volume pairs[4];
 
-	function_37d797(0, &sound, 0);
+	sound_create_device(0, &sound, 0);
 	if (sound == 0)
 		result = E_NOMEMORY_;
 	else
@@ -184,7 +184,7 @@ void CLoopbackMode::Shutdown()
 	CBaseMode::Shutdown();
 	if (sound)
 	{
-		function_379f2a(sound);
+		sound_device_release(sound);
 		sound = 0;
 	}
 	if (remote)
@@ -417,7 +417,7 @@ HRESULT CVoiceChatMode::DSoundInitialize()
 	_DSMIXBINS mixbins = {0};
 	s_mixbin_volume pairs[5];
 
-	function_37d797(0, &sound, 0);
+	sound_create_device(0, &sound, 0);
 	if (sound == 0)
 		result = E_NOMEMORY_;
 	else
@@ -432,7 +432,7 @@ HRESULT CVoiceChatMode::DSoundInitialize()
 			s_effect_state *state = map->state;
 			pairs[i].mixbin = (state->output_offset - 0x1400) >> 5;
 			pairs[i].volume = -10000;
-			function_37b637(sound, pairs[i].mixbin, 0);
+			sound_device_set_mixbin_headroom(sound, pairs[i].mixbin, 0);
 			state->field_1c = 3;
 		}
 		pairs[4].mixbin = 2;
@@ -458,7 +458,7 @@ void CVoiceChatMode::Shutdown()
 	}
 	if (sound)
 	{
-		function_379f2a(sound);
+		sound_device_release(sound);
 		sound = 0;
 	}
 }

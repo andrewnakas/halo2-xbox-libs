@@ -11,7 +11,7 @@ double __cdecl cos(double);
 #pragma intrinsic(sqrt, pow, sin, cos)
 
 extern const float data_39b248[], data_39b364[];
-extern const float *const data_39b200[];
+extern const float *const g_sines_by_size[];
 extern const float data_3a0308[][16], data_3a0348[];
 extern float data_55f560[0x1000];
 extern float data_55f160[0x100];
@@ -167,7 +167,7 @@ long __stdcall function_39091b(s_codec *codec, s_channel *channel, long *unused)
 	{
 		if (bands[band] == 1)
 		{
-			weight = MUL(function_38c0d5(steps[noise_band]), weights[noise_band]);
+			weight = MUL(decoder_gain_factor(steps[noise_band]), weights[noise_band]);
 			edge = &edges[band + 1];
 			stop = *edge < codec->last_line ? *edge : codec->last_line;
 			while (line < stop)
@@ -582,7 +582,7 @@ long __stdcall function_3913cd(s_codec *codec, float *values, float scale, long 
 	middle = &values[count - 1];
 	if (count >= 64 && count <= 2048)
 	{
-		table = data_39b200[count>>7];
+		table = g_sines_by_size[count>>7];
 		scale = cosine;
 		cosine *= table[1];
 		sine = (float)(-scale * table[0]);

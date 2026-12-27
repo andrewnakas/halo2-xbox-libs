@@ -1,4 +1,73 @@
 address,name,what it holds
+385748,g_mixing_format,the format of buffers that mix other voices
+385760,g_two_pi,
+38576c,g_usual_mixbins,the speakers for 1; 2; 4 and 6 channels
+38577c,g_no_mixbins,an empty list; for voices that play into another buffer
+385784,g_silence_format,the format of the device's own four buffers
+385798,g_adpcm_guid,the kind of a compressed format
+3857a8,g_pcm_guid,the kind of a format with plain samples
+3857b8,g_default_reverb,
+3857ec,g_default_listener,
+385804,g_ahead,the direction straight ahead
+385828,g_default_voice_reverb,
+385854,g_default_voice_3d,
+38589c,g_space_voice_mixbins,the four speakers of voices in space; and the reverb
+3858a8,g_space_mixbins,the four mix bins of voices in space
+385a48,g_to_the_right,the direction to the right
+385a58,g_head_filters,two head filters for each three degrees; from straight behind (180) to straight ahead (0)
+38699c,g_list_registers,the registers of the processor's three lists of voices
+3869c0,g_plain_head_filter,lets the sound through unchanged
+3869e0,g_fraction_24,1.0 as a fraction of the signal processors
+3869e4,g_fraction_16,1.0 as a 16-bit fraction
+3869e8,g_reflections,the four early reflections of the reverb
+386a38,g_diffusion_signs,how the lines of the reverb are mixed with each other
+386a68,g_echo_times,the taps of the echo lines as parts of a second
+386a90,g_ring_sizes,the sizes of the two output rings in bytes: plain samples and the encoded stream
+386ab4,g_channel_registers,where the registers of the two channels begin
+386ac0,g_channel_interrupts,their bits in the codec's interrupt status
+386ad8,g_signal_processor_restarts,how often both signal processors had to be restarted
+386ae0,g_pool_bytes,bytes taken from the kernel's pool
+386ae4,g_contiguous_bytes,bytes of memory without gaps between its physical pages
+386ae8,g_heap_bytes,bytes of the memory in whose rest the shared heap works
+386aec,g_heap_used,bytes that the shared heap has given away
+386af0,g_free_voices,free processor voices that cannot be placed in space
+386af4,g_free_3d_voices,free processor voices that can
+386af8,g_free_pages,free entries in the page table of the voices
+386afc,g_encoder_restarts,how often the encoder's processor had to be restarted
+386b04,g_speaker_configuration,which speakers the console plays for; as SPEAKERS_ bits
+386b08,g_forced_speaker_configuration,the same; forced by the title; 0xffffffff = take that of the console
+386b0c,g_sound_shut_down,set when the console shuts down or restarts: from then on the methods that take the lock do nothing and return E_FAIL
+386b14,g_prepare_before_conversion,a switch that nothing in the executable sets; see reverb_convert
+386b18,g_sound_lock,the library's lock
+386b34,g_fpu_saves,how many of the library's objects want the floating point state kept at the moment
+386b38,g_default_effects_image,the effects image that comes with the library
+387104,g_last_mark,number of the last mark that was sent to the processor
+387108,g_encoder_guard,points to a word in the encoder's own memory that is 0xcccccc as long as its program is whole
+38710c,g_shared_heap,the heap in the rest of the shared memory
+387110,g_forced_ends,how many voices did not come to their end by themselves
+387120,g_output,the only output
+387128,g_output_interrupt,the interrupt of the codec
+387198,g_sound_device,the only device
+3871a0,g_fpu_state,the floating point state of the code that a deferred procedure has interrupted
+3871c0,g_contiguous_counter,reference to g_contiguous_bytes
+3871c4,g_pool_counter,reference to g_pool_bytes
+3871c8,g_offset_function,the chosen 3-D functions; the first gives the direction and distance of a voice
+3871cc,g_angles_function,
+3871d0,g_cone_angle_function,
+3871d4,g_speed_function,
+3871d8,g_distance_volume_function,
+3871dc,g_cone_volume_function,
+3871e0,g_pan_function,
+3871e4,g_center_function,
+3871e8,g_doppler_function,
+3871ec,g_head_filter_function,
+3871f8,g_processor_interrupt,the interrupt of the processor
+38726c,g_heap_used_counter,reference to g_heap_used
+387270,g_heap_counter,reference to g_heap_bytes
+387278,g_key_stream,the last number of the key stream
+387280,g_shared_memory,the 16 blocks that the processor shares; by the SHARED_ numbers
+3872b0,g_processor_voices,the 256 voices; as the processor keeps them: the address of the block SHARED_VOICES
+39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
 3e0130,g_exchange_prime,the prime of the key exchange; low dword first
 3e0190,g_exchange_base,the base of the key exchange; 2
 3e01f0,g_default_parameters,the parameters of the stack that the program does not give
@@ -111,6 +180,15 @@ address,name,what it holds
 5636c0,g_signature_file_folder,the folder of files that are given without their data; nothing writes it
 5637c8,g_signature_file_given_count,how many signatures the caller gave
 5637d0,g_signature_file_signatures,signatures by number
+563b80,g_encoder_start,goes to the start of the encoder's memory
+563ea0,g_encoder_program,goes to 0x600
+5644a0,g_encoder_part_0,
+565068,g_encoder_part_1,
+5671f0,g_encoder_part_2,
+568b38,g_encoder_part_3,
+56a688,g_encoder_part_4,
+56a978,g_encoder_part_5,
+56aca0,g_encoder_settings,
 56ae28,g_online_user_cipher_start,start value of the DES cipher under a user's key and for accounts
 56ae44,g_online_console_key_secret,with the key of the hard disk it gives the key that the console's own key is ciphered with
 56ae58,g_online_cipher_key_tail,makes the last 20 bytes of a DES key out of a secret

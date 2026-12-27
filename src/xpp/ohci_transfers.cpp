@@ -7,8 +7,8 @@
 #define ADDRESS(x) ((x) & ~0xf)
 
 typedef void (__stdcall *packet_function)(void *context, void *packet_context, dword status);
-void __stdcall function_37f38a(const s_media_packet *packet);
-void __stdcall function_37f3a8(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
+void __stdcall sound_packet_begin(const s_media_packet *packet);
+void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
 
 __forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
 {

@@ -1,0 +1,310 @@
+// 3-D sound. Begin with sound_3d_locate, which calculates where a voice stands relative to the listener, and then
+// sound_3d_compute: what that comes to in volumes, pitch and filters. Before them stand small functions that call the 3-D
+// functions which the title has chosen (see flat_3d.cpp).
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+inline bool differ(const s_vector *a, const s_vector *b) { return memcmp(a, b, sizeof(s_vector)) != 0; }
+
+// Calls the chosen function for the direction in which the listener hears a voice.
+// @retail 0x379da1
+void __stdcall sound_3d_angles(dword mode, const s_vector *front, const s_vector *top, const s_vector *right, const s_vector *offset, float distance, float *azimuth, float *elevation)
+{
+	g_angles_function(mode, front, top, right, offset, distance, azimuth, elevation);
+}
+
+// Calls the chosen function for the volume that is left at a distance.
+// @retail 0x379dca
+void __stdcall sound_3d_distance_volume(float rolloff, float min_distance, float max_distance, const float *points, dword count, float distance, dword mute, long *volume)
+{
+	g_distance_volume_function(rolloff, min_distance, max_distance, points, count, distance, mute, volume);
+}
+
+// Calls the chosen function for the volume that is left beside a voice's cone.
+// @retail 0x379e01
+void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_volume, float angle, long *volume)
+{
+	g_cone_volume_function(inside, outside, outside_volume, angle, volume);
+}
+
+// Calls the chosen function that shares a voice between the front and the rear speakers.
+// @retail 0x379e21
+void __stdcall sound_3d_pan(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
+{
+	g_pan_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
+}
+
+// Calls the chosen function that shares the front between the center speaker and the two beside it.
+// @retail 0x379e55
+void __stdcall sound_3d_center(float azimuth, float elevation, long *beside_center, long *center)
+{
+	g_center_function(azimuth, elevation, beside_center, center);
+}
+
+// Calls the chosen function for the change of the pitch of a voice that moves.
+// @retail 0x379e77
+void __stdcall sound_3d_doppler(float distance_factor, float doppler_factor, float speed, long *pitch)
+{
+	g_doppler_function(distance_factor, doppler_factor, speed, pitch);
+}
+
+// Calls the chosen function for the two head filters of a direction.
+// @retail 0x3808c2
+void __stdcall sound_3d_head_filters(float azimuth, float elevation, dword surround, const s_head_filter **out)
+{
+	g_head_filter_function(azimuth, elevation, surround, out);
+}
+
+// Calculates again where a voice stands relative to the listener, as far as a changed parameter asks for it. `voice` may be null:
+// then only the listener's right axis is calculated. There are two sets of CHANGED_ bits: `changed` has the values that are not
+// what they were, `known` those that were calculated at least once. Each step runs if a value on which it depends has changed, or
+// if its own result is not known yet; if the result is a new one, it marks that in `changed` for the steps behind it. The order
+// is: the listener's right axis, offset and distance, the angles in which the listener hears the voice, the angle to the voice's
+// cone, and the speed.
+// @retail 0x37ca0a
+void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
+{
+	c_fpu_state state;
+	s_listener new_listener;
+	s_voice_3d new_voice;
+	dword changed = listener->dirty;
+	dword known = listener->known;
+	if (voice)
+	{
+		changed |= voice->dirty;
+		known |= voice->known;
+	}
+
+	// the listener's right axis
+	if ((changed & CHANGED_LISTENER_ORIENTATION) || !(known & CHANGED_LISTENER_RIGHT))
+	{
+		cross_product(&listener->values.front, &listener->values.top, &new_listener.right);
+		if (differ(&new_listener.right, &listener->right))
+		{
+			changed |= CHANGED_LISTENER_RIGHT;
+			listener->right = new_listener.right;
+		}
+		known |= CHANGED_LISTENER_RIGHT;
+	}
+
+	// a new mode changes everything; without 3-D sound nothing else counts
+	if (changed & CHANGED_MODE)
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+			changed |= CHANGED_VOICE;
+		else
+			changed &= CHANGED_MODE;
+	}
+	if (voice && voice->values.mode != DS3DMODE_DISABLE)
+	{
+		// offset and distance
+		if ((changed & (CHANGED_POSITION | CHANGED_LISTENER_POSITION | CHANGED_MODE)) ||
+			(known & (CHANGED_OFFSET | CHANGED_DISTANCE)) != (CHANGED_OFFSET | CHANGED_DISTANCE))
+		{
+			g_offset_function(voice->values.mode, &listener->values.position, &voice->values.position, &new_voice.offset, &new_voice.distance);
+			if (differ(&new_voice.offset, &voice->offset))
+			{
+				changed |= CHANGED_OFFSET;
+				voice->offset = new_voice.offset;
+			}
+			if (new_voice.distance != voice->distance)
+			{
+				changed |= CHANGED_DISTANCE;
+				voice->distance = new_voice.distance;
+			}
+			known |= CHANGED_OFFSET | CHANGED_DISTANCE;
+		}
+		// the direction in which the listener hears the voice
+		if ((changed & (CHANGED_OFFSET | CHANGED_DISTANCE | CHANGED_LISTENER_ORIENTATION | CHANGED_LISTENER_RIGHT | CHANGED_MODE)) ||
+			(known & CHANGED_ANGLES) != CHANGED_ANGLES)
+		{
+			sound_3d_angles(voice->values.mode, &listener->values.front, &listener->values.top, &listener->right, &voice->offset, voice->distance,
+				&new_voice.azimuth, &new_voice.elevation);
+			if (new_voice.azimuth != voice->azimuth || new_voice.elevation != voice->elevation)
+			{
+				changed |= CHANGED_ANGLES;
+				voice->azimuth = new_voice.azimuth;
+				voice->elevation = new_voice.elevation;
+			}
+			known |= CHANGED_ANGLES;
+		}
+		// the angle to the voice's cone
+		if ((changed & (CHANGED_OFFSET | CHANGED_CONE_ORIENTATION)) || (known & CHANGED_CONE_ANGLE) != CHANGED_CONE_ANGLE)
+		{
+			g_cone_angle_function(&voice->values.cone_orientation, &voice->offset, &new_voice.cone_angle);
+			if (new_voice.cone_angle != voice->cone_angle)
+			{
+				changed |= CHANGED_CONE_ANGLE;
+				voice->cone_angle = new_voice.cone_angle;
+			}
+			known |= CHANGED_CONE_ANGLE;
+		}
+		// the speed on the line between the two
+		if ((changed & (CHANGED_OFFSET | CHANGED_VELOCITY | CHANGED_LISTENER_VELOCITY | CHANGED_MODE)) || (known & CHANGED_SPEED) != CHANGED_SPEED)
+		{
+			g_speed_function(voice->values.mode, &listener->values.velocity, &voice->values.velocity, &voice->offset, &new_voice.speed);
+			if (new_voice.speed != voice->speed)
+			{
+				changed |= CHANGED_SPEED;
+				voice->speed = new_voice.speed;
+			}
+			known |= CHANGED_SPEED;
+		}
+	}
+
+	// the low half of the bits goes back to the listener, the high half to the voice
+	if (changed & CHANGED_LISTENER_HALF)
+		listener->dirty = changed & CHANGED_LISTENER_HALF;
+	if (known & CHANGED_LISTENER_HALF)
+		listener->known = known & CHANGED_LISTENER_HALF;
+	if (changed & CHANGED_VOICE_HALF)
+		voice->dirty = changed & CHANGED_VOICE_HALF;
+	if (known & CHANGED_VOICE_HALF)
+		voice->known = known & CHANGED_VOICE_HALF;
+}
+
+// Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends
+// has changed; a new mode counts as a change of everything. In the mode DS3DMODE_DISABLE each step gives 0. If the result of a
+// step is not what it was, it goes into `out`, and `out->dirty` gets its RESULT_ bit.
+// @retail 0x37ae57
+void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb, s_voice_3d_result *out)
+{
+	c_fpu_state state;
+	s_voice_3d_result now;
+	dword changed = listener->dirty | voice->dirty;
+	if (changed & CHANGED_MODE)
+		changed |= CHANGED_VOICE_HALF;
+
+	// the volume that is left at this distance
+	if (changed & (CHANGED_DISTANCE | CHANGED_MIN_MAX_DISTANCE | CHANGED_ROLLOFF_FACTOR | CHANGED_ALL_ROLLOFF_FACTORS | CHANGED_SPEAKERS))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+			sound_3d_distance_volume(listener->values.rolloff_factor * voice->values.rolloff_factor, voice->values.min_distance, voice->values.max_distance,
+				voice->rolloff_points, voice->rolloff_count, voice->distance, (voice->flags >> 2) & 1 /* SPACE_MUTE_FAR */, &now.distance_volume);
+		else
+			now.distance_volume = 0;
+		if (now.distance_volume != out->distance_volume)
+		{
+			out->dirty |= RESULT_DISTANCE_VOLUME;
+			out->distance_volume = now.distance_volume;
+		}
+	}
+
+	// the volume that is left beside the voice's cone
+	if (changed & (CHANGED_CONE_ANGLE | CHANGED_CONE_SIZE | CHANGED_CONE_OUTSIDE_VOLUME))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+			sound_3d_cone_volume(voice->values.inside_cone, voice->values.outside_cone, voice->values.cone_outside_volume, voice->cone_angle, &now.cone_volume);
+		else
+			now.cone_volume = 0;
+		if (now.cone_volume != out->cone_volume)
+		{
+			out->dirty |= RESULT_CONE_VOLUME;
+			out->cone_volume = now.cone_volume;
+		}
+	}
+
+	// the shares of the front and the rear speakers
+	if (changed & (CHANGED_ANGLES | CHANGED_DISTANCE | CHANGED_DISTANCE_FACTOR | CHANGED_ALL_DISTANCE_FACTORS | CHANGED_SPEAKERS))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+			sound_3d_pan(listener->values.distance_factor * voice->values.distance_factor, voice->distance, voice->azimuth, voice->elevation,
+				voice->flags & SPACE_REAR_SPEAKERS, &now.front_volume, &now.rear_volume);
+		else
+		{
+			now.front_volume = 0;
+			now.rear_volume = 0;
+		}
+		if (now.front_volume != out->front_volume || now.rear_volume != out->rear_volume)
+		{
+			out->dirty |= RESULT_PAN;
+			out->front_volume = now.front_volume;
+			out->rear_volume = now.rear_volume;
+		}
+	}
+
+	// the shares of the center speaker and of those beside it
+	if (changed & (CHANGED_ANGLES | CHANGED_SPEAKERS))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE && (voice->flags & SPACE_CENTER_SPEAKER))
+			sound_3d_center(voice->azimuth, voice->elevation, &now.beside_center_volume, &now.center_volume);
+		else
+		{
+			now.beside_center_volume = 0;
+			now.center_volume = 0;
+		}
+		if (now.beside_center_volume != out->beside_center_volume || now.center_volume != out->center_volume)
+		{
+			out->dirty |= RESULT_CENTER;
+			out->beside_center_volume = now.beside_center_volume;
+			out->center_volume = now.center_volume;
+		}
+	}
+
+	// the Doppler effect
+	if (changed & (CHANGED_SPEED | CHANGED_DISTANCE_FACTOR | CHANGED_ALL_DISTANCE_FACTORS | CHANGED_DOPPLER_FACTOR | CHANGED_ALL_DOPPLER_FACTORS))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+			sound_3d_doppler(listener->values.distance_factor * voice->values.distance_factor, listener->values.doppler_factor * voice->values.doppler_factor,
+				voice->speed, &now.doppler_pitch);
+		else
+			now.doppler_pitch = 0;
+		if (now.doppler_pitch != out->doppler_pitch)
+		{
+			out->dirty |= RESULT_DOPPLER;
+			out->doppler_pitch = now.doppler_pitch;
+		}
+	}
+
+	// the direction, for the head filters
+	if (changed & CHANGED_ANGLES)
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+		{
+			now.azimuth = voice->azimuth;
+			now.elevation = voice->elevation;
+		}
+		else
+		{
+			now.azimuth = 0;
+			now.elevation = 0;
+		}
+		if (now.azimuth != out->azimuth || now.elevation != out->elevation)
+		{
+			out->dirty |= RESULT_ANGLES;
+			out->azimuth = now.azimuth;
+			out->elevation = now.elevation;
+		}
+	}
+
+	// the direct sound, and what goes to the reverb: volumes and low-pass filters
+	if (reverb && voice_reverb && ((changed & (CHANGED_DISTANCE | CHANGED_SPEAKERS)) ||
+		((reverb->dirty | voice_reverb->dirty) & (CHANGED_VOICE_REVERB | CHANGED_REVERB_ROLLOFF | CHANGED_REVERB_HF_REFERENCE))))
+	{
+		if (voice->values.mode != DS3DMODE_DISABLE)
+		{
+			sound_3d_reverb(voice->distance, reverb->values.room_rolloff_factor, reverb->values.hf_reference, voice_reverb, &now.direct_volume, &now.reverb_volume, &now.direct_filter, &now.reverb_filter);
+			if (voice->flags & SPACE_CENTER_SPEAKER)
+				now.reverb_filter = now.direct_filter;
+		}
+		else
+		{
+			now.direct_volume = 0;
+			now.reverb_volume = 0;
+			now.direct_filter = 0;
+			now.reverb_filter = 0;
+		}
+		if (now.direct_volume != out->direct_volume || now.reverb_volume != out->reverb_volume)
+		{
+			out->dirty |= RESULT_REVERB;
+			out->direct_volume = now.direct_volume;
+			out->reverb_volume = now.reverb_volume;
+		}
+		if (now.direct_filter != out->direct_filter || now.reverb_filter != out->reverb_filter)
+		{
+			out->dirty |= RESULT_FILTERS;
+			out->direct_filter = now.direct_filter;
+			out->reverb_filter = now.reverb_filter;
+		}
+	}
+}

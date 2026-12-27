@@ -1,0 +1,662 @@
+# The sound library (3321bd..332705, 379c60..385740). "Title" is the game, "processor" the console's audio processor.
+# --- lists, memory, the lock, units
+3321bd video_cable_kind | Returns the kind of video cable, as the system controller found it when the console started.
+379d2a c_object::release | Gives back one reference; the last one destroys the object. Returns the references that are left.
+379d19 c_object::destroy | Destroys the object. `release` calls this when the last reference is given back.
+379d9d lowest_set_bit | Returns the number of the lowest bit that is set. The mask must not be 0.
+3808be set_flags | Sets flags in one instruction, because the interrupt also changes them. That is what the cast is for: through the volatile pointer the compiler would load, change and store them.
+3824ea keep_flags | Clears all flags but these in one instruction, because the interrupt also changes them.
+379c60 list_unlink | Takes an entry out of its list and links it to itself, so that taking it out again does no harm. Returns the entry.
+37e612 list_move_to_tail | Moves an entry of one list to the end of another.
+37f3ec list_move_first | Moves the first entry of a list to the end of another one. Returns the entry, or `from` itself if that list is empty.
+37d88c sound_pool_allocate | Allocates from the kernel's pool and counts the bytes; with `zero` the memory is filled with 0. Null if there is no memory.
+37d8d3 sound_pool_free | Frees memory of sound_pool_allocate.
+37d8eb sound_contiguous_allocate | Allocates memory without gaps between its physical pages, which the hardware can read, and counts the bytes; with `zero` it is filled with 0. Null if there is none.
+37d93a sound_contiguous_free | Frees memory of sound_contiguous_allocate.
+37d952 sound_allocate | Allocates memory for the library itself: from the shared heap if that has room, else from the kernel's pool, with a mark in front that tells sound_free where the block came from. With `zero` it is filled with 0. Null if there is no memory.
+37d9ba sound_free | Frees memory of sound_allocate. The mark in front of the block tells where it came from; with any other mark there nothing happens.
+379e9e sound_take_lock | Takes the library's lock and returns 1. At a raised interrupt level nothing may wait for a lock: then it returns 0.
+379d4b float_to_long | Converts to an integer and cuts the fraction off.
+379d54 factor_to_volume | Turns a factor from 0 to 1 into a volume in hundredths of a decibel: 0 at full strength, -10000 (silence) at 0.
+3801df factor_to_pitch | Turns a factor on the speed of playing into a pitch: 0 for 1, and 4096 more for each octave.
+379f7a rate_to_pitch | Returns the pitch that a sample rate needs. The processor plays 48,000 samples a second, so that rate is pitch 0.
+37b16f object_add_reference | Adds a reference to an object and returns the object; null stays null.
+# --- the pages that the voices can read
+38025a c_page_pool::c_page_pool | Begins with two empty lists, one of ranges and one of records that are not used; open makes the records.
+38027a c_page_pool::~c_page_pool | Frees the records.
+3801fd c_page_pool::add_range | Fills in the record of a free range of `count` pages, from entry `first` of the page table on, and puts it into a list. Returns the record.
+38029c c_page_pool::open | Makes the records for a table of `count` pages. In the beginning the pages are one free range. Fails if there is no memory.
+380327 c_page_pool::take_range | Takes `count` pages out of the smallest free range that is large enough; `base` is the memory that they will show. Null if no range is large enough.
+3803f8 c_page_pool::join | Joins a free range with the free range behind it. Returns the first one.
+3806be c_page_pool::map | Lets the voices read `size` bytes of memory and returns the range that shows them. If there is a range already that begins at the same page and has as many pages, it only gets one more reference. Null if no single free range is large enough, even if enough pages are free in all.
+38074d c_page_pool::free_range | Makes a range free again and joins it with its free neighbors.
+38085d c_page_pool::unmap | Takes back one `map` of a range; after the last one its pages are free again.
+380419 pages_show | Locks memory in place and writes its physical pages into the page table of the voices, from entry `first` on.
+380486 pages_unlock | Unlocks memory that pages_show has locked. The entries of the page table stay as they are until they are used again.
+# --- the heap in memory that is left over
+38049d c_shared_heap::c_shared_heap | Registers the heap as the only one, g_shared_heap. It has no memory yet.
+3804c2 c_shared_heap::~c_shared_heap | Frees the pieces of memory in whose rest the heap worked, each as a whole.
+380233 c_shared_heap::add_block | Makes a free block of `size` bytes at `memory`, with its header, and puts it into a list. Returns the block.
+380523 c_shared_heap::add_region | Adds what is left behind the first `used` bytes of a piece of memory. True if the heap has taken it: then the whole piece belongs to the heap, which frees it at the end. False if too little is left to be worth it: then the piece stays with the caller.
+3805a7 c_shared_heap::allocate | Allocates `size` bytes from the smallest free block that is large enough. Null if there is none. What is left of the block stays free if it is worth a block of its own.
+380688 c_shared_heap::join | Joins a free block with the free block behind it. Returns the first one.
+3807c4 c_shared_heap::free | Frees memory of `allocate` and joins the block with its free neighbors.
+# --- globals
+386b18 sound_lock | the library's lock
+386b0c sound_shut_down | set when the console shuts down or restarts: from then on the methods that take the lock do nothing and return E_FAIL
+386b34 fpu_saves | how many of the library's objects want the floating point state kept at the moment
+3871a0 fpu_state | the floating point state of the code that a deferred procedure has interrupted
+386ad8 signal_processor_restarts | how often both signal processors had to be restarted
+386ae0 pool_bytes | bytes taken from the kernel's pool
+386ae4 contiguous_bytes | bytes of memory without gaps between its physical pages
+386ae8 heap_bytes | bytes of the memory in whose rest the shared heap works
+386aec heap_used | bytes that the shared heap has given away
+386af0 free_voices | free processor voices that cannot be placed in space
+386af4 free_3d_voices | free processor voices that can
+386af8 free_pages | free entries in the page table of the voices
+386afc encoder_restarts | how often the encoder's processor had to be restarted
+3871c0 contiguous_counter | reference to g_contiguous_bytes
+3871c4 pool_counter | reference to g_pool_bytes
+38726c heap_used_counter | reference to g_heap_used
+387270 heap_counter | reference to g_heap_bytes
+38710c shared_heap | the heap in the rest of the shared memory
+# --- fields
+# --- the 3-D functions of the title's choice
+379da1 sound_3d_angles | Calls the chosen function for the direction in which the listener hears a voice.
+379dca sound_3d_distance_volume | Calls the chosen function for the volume that is left at a distance.
+379e01 sound_3d_cone_volume | Calls the chosen function for the volume that is left beside a voice's cone.
+379e21 sound_3d_pan | Calls the chosen function that shares a voice between the front and the rear speakers.
+379e55 sound_3d_center | Calls the chosen function that shares the front between the center speaker and the two beside it.
+379e77 sound_3d_doppler | Calls the chosen function for the change of the pitch of a voice that moves.
+3808c2 sound_3d_head_filters | Calls the chosen function for the two head filters of a direction.
+37ca0a sound_3d_locate | Calculates again where a voice stands relative to the listener, as far as a changed parameter asks for it. `voice` may be null: then only the listener's right axis is calculated. There are two sets of CHANGED_ bits: `changed` has the values that are not what they were, `known` those that were calculated at least once. Each step runs if a value on which it depends has changed, or if its own result is not known yet; if the result is a new one, it marks that in `changed` for the steps behind it. The order is: the listener's right axis, offset and distance, the angles in which the listener hears the voice, the angle to the voice's cone, and the speed.
+37ae57 sound_3d_compute | Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends has changed; a new mode counts as a change of everything. In the mode DS3DMODE_DISABLE each step gives 0. If the result of a step is not what it was, it goes into `out`, and `out->dirty` gets its RESULT_ bit.
+# --- 3-D on flat ground
+37dae0 vector_length | Returns the length of a vector.
+37db07 rolloff_to_volume | Returns the volume that is left when the distance has grown by this factor of the minimum distance: about -600, six decibels, for 1. Below 0 it is the full volume, 0.
+37db3e share_to_volume | Turns a share of the sound's power, from 0 to 1, into a volume in hundredths of a decibel; half the power is about -300.
+37db87 cross_product | Calculates the cross product of b and a, in this order. The second name for b is worded for the compiler: it keeps the order of the factors.
+380168 normalize_on_ground | Sets the height to 0 and makes the rest a vector of length 1. Returns how long the rest was. If it is 0, or has the largest float in it, only the height changes.
+37debf flat_3d_offset | Calculates the direction from the listener to a voice, as a vector of length 1, and the distance. Height does not count.
+37def9 flat_3d_angles | Calculates the direction in which the listener hears a voice, in degrees: 0 is ahead, 90 to the right, -90 to the left. The elevation is always 0. In each eighth of the circle a straight line replaces the arc tangent.
+37dbc4 flat_3d_cone_angle | Calculates the full angle of the cone on whose rim the listener stands: 0 degrees if the cone points straight at the listener, 360 if it points away. Both vectors must have the length 1. A straight line replaces the arc tangent.
+37dc5a flat_3d_speed | Calculates how fast a voice moves away from the listener, in units of the title's space a second.
+37dca5 flat_3d_distance_volume | Calculates the volume that is left at a distance. Up to the minimum distance it is the full one, 0. From the maximum distance on it stays the same, or with `mute` the voice is silent. In between it follows the title's points if there are any, else the usual curve.
+37ddb6 flat_3d_cone_volume | Calculates the volume that is left at an angle to a voice's cone: all of it inside, `outside_volume` outside, and in between a straight line. The angles are full ones, in degrees.
+37de46 flat_3d_doppler | Calculates how much the Doppler effect changes the pitch of a voice; a positive speed means that it moves away. One that moves away as fast as sound (342 meters a second) or faster gets the lowest pitch, one that comes closer as fast goes up by an octave.
+37dfe1 flat_3d_pan | Shares a voice between the front and the rear speakers. Within half a meter around the listener both come closer to one half. Without `surround` all goes to the front.
+37e112 flat_3d_center | Leaves the center speaker silent.
+37e098 flat_3d_head_filters | Chooses the two head filters of a direction, for the left and for the right ear. With rear speakers (`surround`) the filters of the front are also used for the rear.
+37e126 flat_3d_install | Chooses the 3-D functions of this file.
+# --- the reverb
+37b138 reverb_convert | Calculates the parameters of the reverb effect from the listener's reverb. Also works in a deferred procedure. The functions of the converter stand in another file: this one does not see their bodies.
+383167 volume_to_factor | Turns a volume in hundredths of a decibel into a factor; 0 gives 1.
+3834f3 low_pass_pole | Calculates the pole of a low-pass filter that adds `high_volume` at `frequency`, as a 16-bit fraction. 0, no filter, if there is nothing to dampen, or nothing to hear because `volume` is silence.
+38368b sound_3d_reverb | Calculates what the reverb values of a voice come to: volume and low-pass filter of the direct sound, and of what goes to the reverb.
+3831b5 c_reverb_converter::set_echo_delays | Sets the taps of the four echo lines, and of the last line. The larger `time` is, a number without a unit, the further apart are the echoes, up to 2.5: from there on they stay the same.
+383243 c_reverb_converter::set_reflections_volume | Sets the volumes of the four early reflections. `factor` is that of all together, 1 = full strength.
+38327c c_reverb_converter::set_reflections_delay | Sets when the first reflection comes.
+38329a c_reverb_converter::set_reverb_volume | Sets the volume of the late reverb as a factor, 1 = full strength.
+3832d2 c_reverb_converter::set_reverb_delay | Sets when the late reverb starts, counted from the first reflection, and the times of the four reflections in between.
+38336c c_reverb_converter::set_diffusion | Sets how much the lines are mixed with each other, from 0, not at all, to 1.
+3833e9 c_reverb_converter::prepare | Turns the ends of the delay lines from bytes into samples, four bytes each, and clears field_0 of the filters.
+383436 c_reverb_converter::compute_low_pass | Calculates the two coefficients of a low-pass filter. `volume` is that at 0 Hz, and `high_volume`, which is 0 or below, is added to it at `frequency`; both in hundredths of a decibel. `rate` is in samples a second.
+38357f c_reverb_converter::set_input_filter | Sets the low-pass filter in front of the reverb: `volume` is that of the sound at `frequency`, 0 at 0 Hz.
+3835e0 c_reverb_converter::compute_decay_filter | Calculates the filter for a delay of `samples`, so that the reverb dies away in `decay` seconds. With a `ratio` below 1 the high frequencies take only so much of that time; a larger one changes nothing.
+3837ba c_reverb_converter::set_decay_filters | Sets the filters of all lines for the time in which the reverb dies away.
+3838a4 c_reverb_converter::convert | Calculates all parameters of the reverb effect from the public reverb values.
+# --- parameters of effects
+379fc4 to_fraction_24 | Turns a value from -1 to 1 into a signed 24-bit fraction, the numbers of the signal processors. Values beyond that are clamped.
+37a032 compute_peaking_filter | Calculates the five coefficients of a peaking filter, which raises or lowers one band of frequencies: `frequency` is its middle in hertz, `gain` the change in decibels, and a larger `q` makes the band narrower. The effect takes the coefficients halved, as 24-bit fractions.
+37ba6f sound_effect_set_parameters | Public entry: turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it. `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device, no such effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no such effect, it returns 0 and leaves `out` as it was.
+# --- globals
+3871c8 offset_function | the chosen 3-D functions; the first gives the direction and distance of a voice
+3871cc angles_function
+3871d0 cone_angle_function
+3871d4 speed_function
+3871d8 distance_volume_function
+3871dc cone_volume_function
+3871e0 pan_function
+3871e4 center_function
+3871e8 doppler_function
+3871ec head_filter_function
+385804 ahead | the direction straight ahead
+385a48 to_the_right | the direction to the right
+385a58 head_filters | two head filters for each three degrees, from straight behind (180) to straight ahead (0)
+385760 two_pi
+3869e0 fraction_24 | 1.0 as a fraction of the signal processors
+3869e4 fraction_16 | 1.0 as a 16-bit fraction
+3869e8 reflections | the four early reflections of the reverb
+386a38 diffusion_signs | how the lines of the reverb are mixed with each other
+386a68 echo_times | the taps of the echo lines as parts of a second
+# --- fields
+s_listener.dirty_4 known | bits of the worked out values that were worked out at least once
+s_voice_3d.dirty_4 known | bits of the worked out values that were worked out at least once
+s_voice_3d.field_6c speed | how fast it moves away from the listener
+s_reverb_values.field_0 room | volume of the whole effect
+s_reverb_values.field_4 room_hf | volume of its high frequencies
+s_reverb_values.field_8 room_rolloff_factor
+s_reverb_values.field_c decay_time | seconds
+s_reverb_values.field_10 decay_hf_ratio | of high frequencies, relative to decay_time
+s_reverb_values.field_14 reflections | volume of the early reflections
+s_reverb_values.field_18 reflections_delay | seconds
+s_reverb_values.field_1c reverb | volume of the late reverb
+s_reverb_values.field_20 reverb_delay | seconds
+s_reverb_values.field_24 diffusion | percent
+s_reverb_values.field_28 density | percent
+s_reverb_values.field_2c hf_reference | the frequency that counts as high
+s_voice_reverb_values.field_0 direct | volume of the direct sound
+s_voice_reverb_values.field_4 direct_hf | volume of its high frequencies
+s_voice_reverb_values.field_8 room | volume of what goes to the reverb
+s_voice_reverb_values.field_c room_hf | volume of its high frequencies; nothing here reads it
+s_voice_reverb_values.field_10 room_rolloff_factor
+s_voice_reverb_values.field_14 obstruction | something between voice and listener: volume of the high frequencies
+s_voice_reverb_values.field_18 obstruction_lf_ratio | the part of it that also holds for low frequencies
+s_voice_reverb_values.field_1c occlusion | a wall between them: the same, for the reverb, too
+s_voice_reverb_values.field_20 occlusion_lf_ratio
+s_voice_3d_result.field_14 beside_center_volume | of the front speakers beside the center
+s_voice_3d_result.field_18 center_volume
+s_voice_3d_result.field_1c direct_volume | what the reverb values leave of the direct sound
+s_voice_3d_result.field_20 reverb_volume | of what goes to the reverb
+s_voice_3d_result.field_30 direct_filter | low-pass filter of the direct sound
+s_voice_3d_result.field_34 reverb_filter | and of what goes to the reverb
+s_effect_map.field_0 reverb | number of the effect that is the listener's reverb, -1 = none
+s_reverb_filter.field_4 pole
+s_reverb_filter.field_8 gain
+s_reverb_program.tap reverb_tap
+s_reverb_program.pairs echo_taps
+s_reverb_program.field_150 line_taps
+s_reverb_program.field_160 last_line_tap
+s_reverb_program.signs mix_factors
+s_reverb_program.field_184 straight_factor
+s_reverb_program.field_188 mixed_factor
+s_reverb_program.field_18c reflections_volumes
+s_reverb_program.field_19c reverb_volume
+s_reverb_program.field_1a0 reverb_volume_2
+# --- the two signal processors: one runs the effects, the other one mixes down and encodes for the outputs
+383c2c c_signal_processor::c_signal_processor | Has no memory yet; `in_kind` is SIGNAL_PROCESSOR_ENCODER or SIGNAL_PROCESSOR_EFFECTS.
+383c46 c_signal_processor::free_scratch | Unlocks and frees the memory of allocate_scratch.
+383c74 c_signal_processor::map_memory | Fills the processor's page table with its memory and leaves the last `in_reserved` entries free, which map_blocks and allocate_scratch use.
+383d27 c_signal_processor::map_blocks | Lets the effects processor see `count` more blocks, a page of each. `offset` gets where it sees the first one, in bytes. The caller must have reserved enough entries; this function does not check it.
+383d79 c_signal_processor::write | Copies `size` bytes into the memory of the signal processor, to `offset` bytes from its start.
+383da1 c_signal_processor::allocate_scratch | Gives the effects `size` bytes of memory of their own, behind the blocks of map_blocks. Memory that is large enough already stays. The processor only sees whole pages of it: a rest is left out. Fails if there are too few reserved entries, or if there is no memory; in the second case the old memory is also lost.
+384588 physical_run | Returns the physical address of a piece of memory of `size` bytes. `offset` gets where in its page it begins, and `contiguous` how many of its bytes lie one after the other in the physical memory; both may be null.
+3845ff physical_next_page | Returns the physical address of a piece of memory and takes its first page off: `address` moves to the next page, or to the end if that comes first, and `size` becomes smaller by as many bytes. `used`, which may be null, gets their number.
+# --- the effects image
+37e195 c_effects::c_effects | Has no processor and no image yet; load_default_image and load_image do the rest.
+37e455 c_effects::~c_effects | Frees the effects processor, the image and its description.
+383e79 key_stream_next | Makes the next number of the key stream, a shift register of 64 bits, and copies its first `size` bytes to `out`, if that is not null. A seed other than 0 starts the stream anew.
+383ef2 make_image_key | Makes the 8 bytes of the key that all effects images are encrypted with.
+383f1f decrypt_image_part | Decrypts a part of an effects image of `size` bytes. The start vector comes from `vector`. With `own_vector` it comes from the first 8 bytes of the data, mixed with the key: `vector`, if it is not null, then receives it, and only the other bytes go to `out`. Returns 0, or -1 if the start vector has to come from `vector` and that is null.
+379ebc c_processor::load_effects_image | Loads the title's effects, and notes whether that has worked. On success `description` gets the table of the effects, see c_effects::load_image.
+37e1b4 c_effects::load_default_image | Makes the memory of the effects processor and copies the image into it that comes with the library. Does not check whether there is memory for the objects.
+37e229 c_effects::start_image | Starts the image that lies in the processor's memory: decrypts its effects, turns their addresses into those of the processor's own memories, and waits until the program has taken them. Fails if there is no memory. The parameter is not used.
+37e39e c_effects::find_effect | Gives the entry of an effect. Fails if there is no such effect. The title must have loaded an image before.
+37e3c5 c_effects::commit | Asks the running program to copy a range of parameters from the shared memory, `size` bytes from `start` on. A size of 0 stands for the range that set_data has collected; if there is none it does nothing. Waits until the program has done what it was asked before, but not for this copy.
+37e42a c_effects::map_encoder_input | Lets the effects processor see the encoder's input, in which it writes.
+37e43e c_effects::map_returns | Lets the effects processor see the memory from which voices play what the effects return.
+37e496 c_effects::load_image | Copies an effects image of `size` bytes into the processor's memory and starts it. `out` may be null; else it gets a pointer to the image's table of effects, which belongs to this object: the next image, or the end of the object, frees it. Fails as start_image does.
+37e52f c_effects::set_data | Changes `size` bytes of an effect's state, from `offset` on. With EFFECT_DEFERRED they only go into the shared memory, and `commit` brings them to the processor; without it they also go into the processor's own memory at once. Fails if there is no such effect.
+37e5d8 c_effects::get_data | Reads `size` bytes of an effect's state from the processor's own memory, from `offset` on. Fails if there is no such effect.
+# --- the encoder
+385502 c_encoder::c_encoder | Has no processor and no settings yet; open does the rest.
+38545e encoder_image_size | Returns how many bytes the encoder's program needs, without its input.
+385464 encoder_get_part | Gives one of the six parts of the encoder's program, and its size in dwords. For any other index both are 0.
+38550f c_encoder::get_settings | Gives the settings that the running encoder reads.
+385513 c_encoder::share_input | Tells the encoder where its input is, at `offset` bytes in its memory, and lets the effects processor see these three pages, because the effects write there.
+38558a c_encoder::set_analog_output | Tells the encoder into which output ring the plain samples go, and the size of that ring in bytes.
+3855b2 c_encoder::set_digital_output | Tells the encoder into which output ring the encoded stream goes, and the size of that ring in bytes.
+3855f7 c_encoder::close | Frees the signal processor of the encoder.
+385614 c_encoder::open | Copies the program with its table into the memory of the second signal processor and shares the input with the first one, which runs `in_effects`. Does not check whether there is memory for the object.
+# --- setting up the audio processor
+384721 c_hardware::c_hardware | Shares the settings; open does the rest.
+384744 c_hardware::~c_hardware | Frees the signal processors and all shared memory.
+383fee c_hardware::init_voices | Sets the registers of the part that plays the voices: its tables, and the mix bins of voices in space. Never fails.
+3840c1 c_hardware::init_effects | Sets up and starts the signal processor of the effects; the first time it also loads its program. Fails if there is no memory for the object; the processor starts all the same.
+384200 c_hardware::init_encoder | Sets up and starts the signal processor of the encoder; the first time it also loads its program. Also used to start it again after an error. Fails if there is no memory for the object; the processor starts all the same.
+3843a4 c_hardware::init_output | Opens the output and gives both channels the rings that they will play; c_hardware::open starts them. The digital channel gets the ring with the encoded stream if the console plays one, else both get the ring with the plain samples. Fails if the codec does not answer or there is no memory.
+38445d c_hardware::enable_interrupts | Lets the processor raise interrupts; with 0 it raises none.
+384494 c_hardware::hold_marks | Sets or clears bit 0 of APU_HOLD. It is set while the registers of a mark are written, and when the processor is shut down.
+3844cb c_hardware::set_front_end | Stops or starts the front end, the part of the processor that carries out the writes to the voice registers. `mode` is a FRONT_END_ number.
+384526 c_hardware::set_run_mode | Stops or starts the processing of voices and effects. `mode` is a RUN_ number.
+38463c shared_memory_allocate | Allocates a block that the processor shares, of the size that is set in it, and notes its physical address. Fails if there is no memory.
+38467b c_hardware::init_ring_registers | Sets where in the output rings the processor starts.
+3846f5 c_hardware::start_signal_processors | Starts both signal processors and gives them 10 milliseconds.
+3847e9 c_hardware::init_registers | Brings the processor's registers to their first values. Never fails.
+3848b6 c_hardware::allocate_shared_memory | Allocates the 16 blocks that the processor shares. If enough is left at the end of a block's last page, the shared heap takes the block over, to give away the rest; else the block stays with this object. Fails if there is no memory.
+384a36 c_hardware::set_idle | Lets the processor pass over the voices. Returns 1 if it was running; if not, it does nothing and returns 0. It waits until the processor reports that it has done so, about 0.7 milliseconds at most, or all this time if there is no memory for reports yet; the result does not show whether the report came. If `idle` is 0 the processor goes on with the voices, and the result means nothing.
+384b2e c_hardware::shut_down | Stops the processor and its two signal processors, and closes the output.
+384bab c_hardware::open | Sets up the whole audio processor and the output, and starts both. Fails if there is no memory or if the codec does not answer; what was made so far then stays until the end of the object.
+# --- the output: the bus master of an AC'97 codec
+384c17 c_output::c_output | Registers the object as the only one of its kind, g_output.
+385372 c_output::~c_output | Closes the output.
+384c1f codec_wait | Waits up to 20 ms until the codec can take a command; false if it does not.
+384c4c codec_reset | Takes the codec out of its reset and waits until it is ready; false if that takes more than 20 ms.
+384cb0 codec_write | Writes a register of the codec by its number; false if the codec takes no command.
+384c9c c_output::take_interrupts | Moves the numbers of played blocks from where the interrupt counts them to where the deferred procedure looks. Runs with the interrupt held off.
+384ccd c_output::power_up | Gives power to all parts of the codec. Fails if the codec takes no command.
+384e11 c_output::open_channel | Makes the object of one of the two channels; `out` gets it, if it is not null. Fails if there is no memory.
+38516b c_output::handle_interrupt | Checks which channels have played a block, and handles that at once or leaves it to the deferred procedure. The result is 0 if the interrupt was not the codec's; else it has OUTPUT_OURS and a bit for each channel that has played one.
+38523f c_output::finish_interrupts | Handles the blocks that the interrupt has only counted, and looks again until no more have come. Those of a channel that has been closed in the meantime are forgotten.
+3852b5 c_output::close_channel | Closes and frees a channel.
+3852f4 c_output::close | Gives back the interrupt, stops both channels and frees them.
+38537f c_output::open | Takes the codec into use: interrupt, power, and full volume. With OUTPUT_AT_ONCE the interrupt itself handles the blocks that were played. Fails if the codec does not answer or the interrupt is taken.
+384e03 output_take_interrupts | Calls take_interrupts for the kernel (KeSynchronizeExecution). The result 1 means nothing here.
+385298 output_interrupt | Handles an interrupt for the kernel. True if it was the codec's; the kernel asks because devices may share an interrupt.
+3852a9 output_dpc | Does for the kernel what the interrupt has left for later: the deferred procedure of the codec.
+385363 output_shut_down | Closes the output when the console shuts down or restarts.
+384ce5 c_output_channel::stop | Stops the channel where it is.
+384d14 c_output_channel::set_blocks | Notes which blocks are waiting, `count` from `first` on, and writes the first and the last one into the registers if asked to.
+384da4 c_output_channel::set_digital_format | Sets the status bits that a digital receiver gets with the samples. Only the digital channel has them.
+384dd5 c_output_channel::seek | Skips the first `bytes` of the current block.
+384e79 c_output_channel::add_block | Adds a block of samples behind the others; `address` is physical, `size` in bytes. A block that is only there to fill up (CHANNEL_FILLED_UP) is replaced. It does not check whether there is room: a channel has 32 blocks.
+384f0a c_output_channel::reset | Resets the channel and writes its registers again. It does not play until `start`.
+384f7c c_output_channel::clear | Stops the channel and forgets its blocks; if asked, also how much it has played.
+384fca c_output_channel::start | Plays the blocks, the first one from `bytes` on; with START_WHERE_IT_IS the channel goes on where it was.
+385024 c_output_channel::open | Allocates the list of blocks and resets the channel. `in_callback`, if it is not null, is called with `value` after each block. Fails if there is no memory.
+3850c6 c_output_channel::close | Stops the channel and frees its memory.
+385114 c_output_channel::block_done | Goes on to the next block when one has been played, and calls the callback if there is one. In a ring all blocks stay. In a queue the played one goes; with two or fewer the channel stops and forgets all of them.
+# --- globals
+385798 adpcm_guid | the kind of a compressed format
+3857a8 pcm_guid | the kind of a format with plain samples
+3858a8 space_mixbins | the four mix bins of voices in space
+386a90 ring_sizes | the sizes of the two output rings in bytes: plain samples and the encoded stream
+386ab4 channel_registers | where the registers of the two channels begin
+386ac0 channel_interrupts | their bits in the codec's interrupt status
+386b38 default_effects_image | the effects image that comes with the library
+387108 encoder_guard | points to a word in the encoder's own memory that is 0xcccccc as long as its program is whole
+387120 output | the only output
+387128 output_interrupt | the interrupt of the codec
+387278 key_stream | the last number of the key stream
+387280 shared_memory | the 16 blocks that the processor shares, by the SHARED_ numbers
+563b80 encoder_start | goes to the start of the encoder's memory
+563ea0 encoder_program | goes to 0x600
+5644a0 encoder_part_0
+565068 encoder_part_1
+5671f0 encoder_part_2
+568b38 encoder_part_3
+56a688 encoder_part_4
+56a978 encoder_part_5
+56aca0 encoder_settings
+# --- fields
+c_effects.field_0 encoder_input | where the effects processor sees the encoder's input
+c_effects.field_4 returns | and the memory from which voices play what the effects return
+s_effect_entry.field_0 code
+s_effect_entry.field_4 code_size
+s_effect_entry.field_10 data_2 | in the second of the processor's own data memories
+s_effect_entry.field_18 scratch | in the memory of allocate_scratch
+s_effect_program.field_0 to | 0x800: in dwords, in the processor's own memory
+s_effect_program.field_4 code_count | 0x804: dwords of code
+s_effect_program.field_8 from | 0x808: in bytes, in the shared memory
+s_effect_program.field_c data_count | 0x80c: dwords of data
+s_sample_block.field_4_30 underrun_policy | what is played when no block follows
+s_sample_block.field_4_31 interrupts | raises an interrupt when it has been played
+# --- the audio processor: 256 voices, timers, interrupts
+37e63c c_processor::c_processor | Prepares the lists; all processor voices are free. open does the rest.
+37ef65 c_processor::~c_processor | Stops the processor, then its interrupt, its timer and its deferred procedure.
+37e6d4 c_processor::stop | Stops all voices, then the processor.
+37e737 c_processor::take_voices | Gives a voice as many processor voices as its channels need: from the first 64, which can be placed in space, if it asks for that (VOICE_FIRST_64), else from the others. Fails if too few of these are free.
+37e7c8 c_processor::return_voices | Takes the processor voices back.
+37e835 c_processor::wait_for_marks | Waits until the processor has carried out all that stands in its queue: sends a number, the mark, and waits until it arrives in memory. Goes on after 100 microseconds even if it does not arrive.
+37e898 c_processor::poll_voices | Lets every voice that runs, or that has come to its end, look at what it has played (c_hardware_voice::poll).
+37e911 processor_take_interrupts | Moves the bits of the interrupts to where the deferred procedure looks. Runs with the interrupt held off. The result 1 means nothing here.
+37e93d c_processor::restart_encoder | Starts the encoder and both output channels again, after the encoder's processor has stopped with an error.
+37e9ab c_processor::restart_signal_processors | Starts both signal processors and both output channels again. c_processor::run_events does that when the encoder's memory was overwritten.
+37ea92 c_processor::voice_ended | Handles the end of a processor voice. If it is the one with the last channels of its voice, the voice leaves the list of those that run and is reported. Ignores the end while the lists are being changed, and for voices that stay in their list (FORMAT_STAYS).
+37eae2 c_processor::add_event | Puts an event into the list that run_events works off, if it does not stand there yet. Always true.
+37eb07 c_processor::remove_timer | Takes a timer out of the list. If it was the first one the kernel's timer is set for the next; if no timer is left it is stopped.
+37eb69 c_processor::run_timers | Calls the voices whose time has come, and sets the kernel's timer for the next one if there is one.
+37ebeb c_processor::run_events | Handles the events that wait. An event that repeats stays in the list and is handled again at the next call. Then checks whether the encoder's memory was overwritten, and if so starts both signal processors again.
+37ec93 c_processor::set_headroom | Sets the headroom register behind those of the 32 mix bins, 0 to 7. What it belongs to does not show here. Always returns 0.
+37ecca c_processor::update_headroom | Tells the processor the headroom of a mix bin from the settings. Always returns 0.
+37ed0f c_processor::join_group | Counts a voice among those that will start together. Fails if they would be more than 29 processor voices.
+37ed36 c_processor::leave_group | Counts a voice no longer among those that will start together.
+37ed47 c_processor::start_group | Starts all voices that wait for each other, at the same sample. Those that have another reason for a pause go on waiting for that. Fails if there is no memory for the list of their numbers.
+37ee86 c_processor::update_reverb | Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. If the effect's state cannot be read nothing happens.
+37ef3d processor_timer_dpc | Calls the voices whose time has come: what the kernel does when its timer has run out.
+37ef49 processor_shut_down | Stops the processor when the console shuts down or restarts. From now on the methods that take the library's lock do nothing and fail.
+37f010 c_processor::finish_interrupts | Lets the voices look at what they have played if an interrupt was about voices, and begins again until no more interrupts have come.
+37f052 c_processor::handle_trap | Carries out a method, a command that the processor leaves to the library. There is one that counts, METHOD_VOICE_ENDED: the processor voice `value` has come to its end. All others are ignored.
+37f068 c_processor::cancel_timer | Cancels a timer or an event. Does nothing if it does not wait.
+37f0ac processor_dpc | Does for the kernel what the interrupt has left for later: the deferred procedure of the processor.
+37f0d3 c_processor::handle_front_end | Handles the method at which the front end has stopped, and lets the front end go on.
+37f11a c_processor::add_timer | Puts a timer into the list, which is in the order of time. The time is a system time in units of 100 ns; a negative one counts from now. A timer that waits already gets the new time. False if the time is 0 or has passed.
+37f1f0 c_processor::handle_interrupt | Does what cannot wait: lets the front end go on, and starts the encoder again after an error. What concerns the voices is left to the deferred procedure. Returns 1 if the interrupt was the processor's, else 0.
+37f245 c_processor::start_timer | Starts a timer, or puts one without a time, an event, into the list of events. True if it waits now, false if the time of a timer is 0 or has passed.
+37f28c processor_interrupt | Handles an interrupt for the kernel. True if it was the processor's; the kernel asks because devices may share an interrupt.
+37f298 c_processor::open | Sets up the processor with its pages, timers and interrupt. Fails if there is no memory, if the codec does not answer, or if the interrupt is taken.
+# --- what the processor writes into memory about a voice
+37f407 c_notifier::is_done | True if the notification has been written. The processor does that, and c_hardware_voice::unlink for a voice that it takes out itself.
+3808e4 c_notifier::reset | Marks all notifications as not written yet.
+381a74 c_notifier::set | Chooses `count` notifications from number `first` on and resets them.
+381a92 c_notifier::set_voice | Chooses the four notifications of a processor voice.
+# --- the hardware side of a voice
+381e93 c_hardware_voice::c_hardware_voice | Shares processor and settings; has no processor voice yet. take_voices gets them.
+3822cb c_hardware_voice::~c_hardware_voice | Leaves the buffer that it plays into, and gives back settings and processor.
+380900 c_hardware_voice::open | Sets the first values of the registers and the format. `stream` is 1 for the hardware side of a stream, 0 for that of a buffer.
+38094b c_hardware_voice::set_format | Takes over the format from the settings. Fails if the voice has processor voices and the format needs another number of them.
+380a5e c_hardware_voice::return_voices | Clears the processor voices and gives them back. Does nothing if the voice has none.
+380ae6 c_hardware_voice::compute_mixbins | Packs the numbers of the eight mix bins into two register values. The voice's own come first, as they stand in the settings, also those that stand there twice. Each place that is left gets the lowest number that is not there yet.
+380b97 c_hardware_voice::compute_volumes | Calculates the volumes in the eight mix bins as the registers take them, three values for each processor voice (see WRITE_VOLUMES). Each processor voice plays only into the mix bins of its own channels and is silent in the others.
+380deb c_hardware_voice::compute_pitch | Calculates the pitch as the register takes it: the title's pitch and the Doppler effect, and if the voice plays into a buffer, the same two of that buffer. A buffer that reads a mix bin gets 0: its pitch goes to the voices that play into it.
+380e6d c_hardware_voice::find_place | Finds out into which of the processor's lists the voice belongs, and behind which other voice; 0 = at the head. A voice that plays into a buffer comes directly in front of that buffer, because the processor must play it first.
+380ee1 c_hardware_voice::unlink | Takes the voice out of the list that the processor works through, without stopping the processor. If the voice was stopped before, the stop is complete now. If not, it has come to its end: that is noted, and with `report` the deferred procedure looks at it afterwards.
+3810bd c_hardware_voice::end_now | Takes a voice out of the processor's list that does not leave it by itself, while the processor passes over the voices. Then looks at what the voice has played.
+381122 c_hardware_voice::release_note | Begins the release of the envelopes; the voice ends when that is over. Does nothing if the voice does not play.
+3811a6 c_hardware_voice::check_stop | Handles the event CHECK_STOP: takes a voice out of the processor's list if it was stopped half a second ago and still stands there. The event comes again until the voice has left the list.
+3811fa c_hardware_voice::set_pause | Sets the reasons for a pause; `how` holds bits of STATE_ANY_PAUSE, all others are ignored. Without any reason the voice goes on. Fails if the voice is to wait for a group and that becomes too large; the voice pauses all the same.
+3812e0 c_hardware_voice::update_head_filter | Sends the head filters for the voice's direction to the processor. A voice without 3-D sound, or with DS3DMODE_DISABLE, gets one that changes nothing. The voice has two places for the filters and uses these in turn, so that the one in use never changes.
+38144f c_hardware_voice::set_oscillator | Sets one of the two oscillators that move pitch, filter and volume. Any other index changes nothing.
+38157e c_hardware_voice::set_envelope | Sets one of the two envelopes. Any other index changes nothing.
+381710 c_hardware_voice::set_filter | Sets the filter. If `in` is null it sets the old values again. If the voice has a result of the 3-D sound, the low-pass filters of that take the place of the last two coefficients.
+38185a c_hardware_voice::play_position_bytes | Returns the place in the samples at which the processor is, in bytes. It goes back when a loop begins again. 0 if the voice has no processor voices, or if the processor has not begun with it yet.
+3818e5 c_hardware_voice::get_levels | Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices, and adds what the 3-D sound has given. Fails if the voice has no processor voices.
+381aa9 c_hardware_voice::take_voices | Takes processor voices, if the voice has none, and sets all their registers. Fails if too few are free.
+381c23 c_hardware_voice::update_mixbins | Sends mix bins and volumes to the processor. This function and the next five always return 0. As long as the voice has no processor voices they send nothing; take_voices does it later.
+381ce4 c_hardware_voice::update_volumes | Sends the volumes to the processor.
+381d7c c_hardware_voice::update_pitch | Sends the pitch to the processor; of a buffer that mixes other voices, the pitch of all these.
+381e0e c_hardware_voice::wait_for_stop | Waits until a voice that was stopped has left the processor's list, at most half a second: then check_stop takes it out.
+381e2a c_hardware_voice::apply_3d | Sends to the processor what the 3-D result marks as changed: volumes, pitch, head filters, and the low-pass filters. Then the marks are cleared.
+381ef8 c_hardware_voice::stop_voice | Stops the voice, and the buffer into which it plays if nothing else plays into that. The processor lets go of the voice a little later; with `wait` the function returns only then, else check_stop looks after it.
+382032 c_hardware_voice::update_3d | Calculates the 3-D sound of the voice anew and sends what has changed to the processor. Does nothing while the voice does not play; the changes stay marked and wait for the start.
+3820b7 c_hardware_voice::connect_output | Lets the voice play into the buffer that the settings name as its output. That buffer must be there and must have its hardware side; this function does not check it. If the voice plays it is stopped before. Always returns 0.
+3821c4 c_hardware_voice::disconnect_output | Takes the voice out of the inputs of the buffer into which it plays; if it plays it is stopped before. Does nothing without such a buffer. The settings still name the buffer at this moment, so what goes to the processor still counts with it, as in the executable. Always returns 0.
+382303 c_hardware_voice::start | Starts the voice: puts its processor voices into the right list of the processor. If it plays into a buffer it also starts that. Does nothing if it has been started already.
+37f425 c_hardware_voice::bytes_to_samples | Returns how many samples of each channel these bytes hold. A block that is not complete does not count.
+37f43e c_hardware_voice::samples_to_bytes | Returns how many bytes so many samples of each channel take. Of compressed data only whole blocks of 64 samples count: less than 64 give 0.
+# --- the hardware side of a buffer
+382b22 c_hardware_buffer::c_hardware_buffer | Shares the settings and prepares the timers.
+38308f c_hardware_buffer::~c_hardware_buffer | Frees the processor voices, ends the timers and gives back the settings.
+382863 c_hardware_buffer::pause | Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for PAUSE_BEFORE_START, and if the group becomes too large. For a buffer that does not play it does nothing and returns `mode` itself, as the executable does.
+3828d6 c_hardware_buffer::get_status | Tells what the buffer does at the moment, as BUFFER_ bits.
+382918 c_hardware_buffer::get_position | Tells where the buffer plays, and from which place on the title may write new samples; both in bytes, and either pointer may be null. The second place lies ahead of the first by one frame, or by one block of the format if that is larger, and goes on at the start of the loop or of the buffer. In a buffer that does not play both are where it will go on.
+3829f7 c_hardware_buffer::poll | Checks whether the buffer has come to its end, and if so stops it. True if it has.
+382a3e c_hardware_buffer::pass_events | Goes over the title's positions that lie before `to`, in bytes, and with `signal` signals their events. Ends at the first event that waits for the stop.
+382a9f c_hardware_buffer::signal_stop_events | Signals the events that wait for the stop (DSBPN_OFFSETSTOP). They stand at the end of the list, because it is sorted by the positions.
+382ad9 c_hardware_buffer::start_timer | Starts one of the buffer's timers, or one of its events, for which the time does not count; `index` is a number from BUFFER_CHECK_STOP to BUFFER_PAUSE. True if it waits now, false if the time of a timer is 0 or has passed.
+382b08 c_hardware_buffer::stop_timer | Ends one of the buffer's timers or events.
+382b7e c_hardware_buffer::map_data | Lets the processor read the samples. Fails if too few pages are free; that also stops the buffer.
+382be3 c_hardware_buffer::use_returns | Lets the buffer play what the effects return in its mix bin: one frame of 32 samples, which the effects write anew all the time.
+382c35 c_hardware_buffer::check_positions | Signals the events of all positions that were passed since the last look, and those that wait for the stop if the buffer has stopped.
+382cd4 c_hardware_buffer::prepare | Takes all that the buffer needs to play: processor voices, and pages through which the processor can read the samples. Fails if too few are free.
+382d22 c_hardware_buffer::play | Plays the buffer; `play_flags` holds PLAY_ bits. A buffer that reads a mix bin always loops. Fails if too few processor voices or pages are free, or if the group with which it is to start is too large.
+382dd2 c_hardware_buffer::stop | Stops the buffer, at once or by the release of its envelopes; `stop_flags` holds STOP_ bits.
+382e62 c_hardware_buffer::set_position | Goes on at another place, `to` bytes from the beginning. Behind the end of a loop the buffer leaves the loop. A buffer that does not play keeps the place for its next start.
+382f58 c_hardware_buffer::open | Sets the format and takes what the buffer needs, unless it is to do that only when it plays (VOICE_TAKES_LATE). Fails as prepare does.
+382f7c c_hardware_buffer::data_changed | Begins at the start of new samples: forgets the old position and takes what the buffer needs, unless it is to do that only when it plays. Fails as prepare does.
+382f96 c_hardware_buffer::free_resources | Stops the buffer, waits until the processor has let go of it, and gives back what it has taken.
+382fe3 c_hardware_buffer::set_format | Stops the buffer and takes over another format from the settings. If the new format needs another number of processor voices the old ones are given back first. Fails if too few are free.
+38303b c_hardware_buffer::stop_at | Stops the buffer at a time, or at once if the time is 0 or has passed; `stop_flags` holds STOP_ bits.
+383074 c_hardware_buffer::free_if_stopped | Handles the event BUFFER_FREE: gives back what the buffer has taken, if it no longer plays. The event comes again until that is done.
+3830cc c_hardware_buffer::release_data | Stops the buffer and lets go of its samples, because they will change. If there will be no new ones, a buffer with VOICE_TAKES_LATE also gives its processor voices back. Always returns 0.
+3830fd c_hardware_buffer::handle | Does what one of the buffer's timers or events stands for. `value` holds the flags or the mode that it was started with.
+3824ee c_hardware_buffer::set_address | Calculates where the processor sees the samples that begin `offset` bytes behind the start of the data. What the effects return lies in a page of its own.
+382560 c_hardware_buffer::unmap_data | Stops the buffer, waits until the processor has let go of it, and gives the pages of its samples back.
+3825a3 c_hardware_buffer::play_range | Sets the range that is played and starts the voice: with PLAY_LOOPING the loop, else all from the first sample to the end. Only PLAY_FROM_START also sets the position to 0.
+3826e4 c_hardware_buffer::play_from | Starts at a position, in bytes. The processor takes a position only for a voice that runs. So it first plays a silent loop of 32 samples, and when that runs the function sets the range, the volumes and the position.
+# --- the hardware side of a stream
+37f925 c_hardware_stream::c_hardware_stream | Shares the settings and prepares the lists of packets and the timers.
+37fe5a c_hardware_stream::~c_hardware_stream | Ends the timers, gives back all packets and frees the processor voices.
+379eeb c_hardware_stream::lookahead | Returns how many bytes the stream reads ahead: what it plays in two frames of the processor, or two blocks if these are larger.
+37f460 c_hardware_stream::has_packets | True if packets wait or play.
+37f478 c_hardware_stream::open | Sets the format, makes the room for packets, and takes processor voices unless it is to do that only when it plays (VOICE_TAKES_LATE). Fails if there is no memory, or if too few processor voices are free.
+37f51f c_hardware_stream::stop | Stops the stream, at once or by the release of its envelopes; `how` holds FLUSH_ bits. The packets come back later: by an event, or with FLUSH_AFTER_RELEASE when the release is over. Always returns 0.
+37f591 c_hardware_stream::get_status | Tells what the stream does at the moment, as STREAM_ bits.
+37f5eb c_hardware_stream::end | Stops the stream after its last packet. With VOICE_TAKES_LATE an event then gives its processor voices back.
+37f618 c_hardware_stream::add_to_part | Cuts a packet into pieces, each without a gap between its physical pages, and adds them to a part, as many as fit. Returns how many bytes were added. A packet that does not fit goes on waiting, and `position` says where it goes on; the packet belongs to the part that takes its last piece.
+37f77b c_hardware_stream::play_part | Tells the processor that a part is filled, and starts the stream if it does not play yet. The stream is not starved any more.
+37f850 c_hardware_stream::return_packet | Gives a packet back to the title: unlocks its memory and reports all its bytes as done. `status` only counts if the packet has none yet.
+37f89c c_hardware_stream::free_resources | Stops the stream, waits until the processor has let go of it, and gives its processor voices back.
+37f8dc c_hardware_stream::start_timer | Starts one of the stream's timers, or one of its events, for which the time does not count; `index` is a number from STREAM_CHECK_STOP to STREAM_PAUSE. True if it waits now, false if the time of a timer is 0 or has passed.
+37f90b c_hardware_stream::stop_timer | Ends one of the stream's timers or events.
+37f9d0 c_hardware_stream::stop_at | Stops the stream at a time, or at once if the time is 0 or has passed; `how` holds FLUSH_ bits.
+37fa09 c_hardware_stream::fill_part | Fills a part with the packets that wait and lets the processor play it. True if anything was added, false if the part is not empty or no packet waits. With VOICE_PACKET_PER_PART or VOICE_PACKETS_AT_ONCE a part gets only one packet.
+37fa70 c_hardware_stream::finish_packets | Moves all packets of a list to the finished ones and notes their status. If the list is that of the finished ones itself, it gives them back to the title. `status` then only counts for packets that have none yet.
+37fae6 c_hardware_stream::return_finished | Handles the event STREAM_RETURN_PACKETS: gives the finished packets back to the title. The event comes again as long as the stream plays.
+37fb0e c_hardware_stream::end_after_packets | Lets the stream stop after the last packet that it has, because no more will come. If it has none it stops at once.
+37fb3b c_hardware_stream::empty_part | Empties a part; its packets are finished with this status. Does nothing if the part is empty.
+37fbfe c_hardware_stream::flush | Stops the stream and gives all packets back with the status E_ABORT. At a raised interrupt level events do the last steps later: giving back the packets, and the processor voices with VOICE_TAKES_LATE. With `keep` the title can still see that the release has ended. Does nothing to a stream without processor voices.
+37fcde c_hardware_stream::flush_if_stopped | Handles the event STREAM_FLUSH: gives all packets back when the stream no longer plays. The event comes again until then.
+37fcee c_hardware_stream::turn_parts | Empties the parts that were played and fills them again, until there is nothing more to fill. Returns PART_PLAYED if something was played, and PART_FILLED if something was filled.
+37fdd2 c_hardware_stream::poll | Looks at what was played and goes on with the next packets. When the processor has ended the stream it gives all packets back; when the last packets were played it stops, or pauses until new ones come. Always returns 1.
+37feb7 c_hardware_stream::set_format | Gives all packets back and takes over another format from the settings. If the new format needs another number of processor voices the old ones are given back first. Fails if too few are free.
+37ffa6 c_hardware_stream::add_packet | Puts a packet of the title into the list of those that wait and fills the parts, which also starts the stream; while the title holds the stream back (PAUSE_BEFORE_START) the packet only waits. The caller must have seen STREAM_TAKES_PACKETS, because this function does not check whether there is room. Fails if too few processor voices are free; the packet's status is then E_PENDING all the same.
+380074 c_hardware_stream::pause | Pauses the stream or lets it go on; `mode` is a PAUSE_ number. Fails for any other number, or if the group with which the stream is to start becomes too large.
+380102 c_hardware_stream::handle | Does what one of the stream's timers or events stands for. `value` holds the flags or the mode that it was started with.
+37f38a sound_packet_begin | Reports to the title that a packet was taken: 0 bytes are done, and its status is E_PENDING. Leaves out what the title does not want.
+37f3a8 sound_packet_finish | Reports to the title that a packet is through: stores the number of bytes and the status, and calls the title's function. If there is none it signals the event in place of it, if the packet has one.
+# --- globals
+38699c list_registers | the registers of the processor's three lists of voices
+3869c0 plain_head_filter | lets the sound through unchanged
+3871f8 processor_interrupt | the interrupt of the processor
+387104 last_mark | number of the last mark that was sent to the processor
+387110 forced_ends | how many voices did not come to their end by themselves
+3872b0 processor_voices | the 256 voices, as the processor keeps them: the address of the block SHARED_VOICES
+# --- fields
+s_notification.field_e envelope_runs | 0 once the release of the envelope is over
+c_hardware_voice.field_14 format_bits | from here to 0x40: values of voice registers
+c_hardware_voice.field_18 mode_bits
+c_hardware_voice.field_1c envelope_2_attack_bits
+c_hardware_voice.field_20 envelope_2_decay_bits
+c_hardware_voice.field_24 envelope_attack_bits
+c_hardware_voice.field_28 envelope_decay_bits
+c_hardware_voice.field_2c lfo_delay_bits
+c_hardware_voice.field_30 lfo_delta_bits
+c_hardware_voice.field_34 lfo_amount_bits
+c_hardware_voice.field_38 filter_bits
+c_hardware_voice.field_3c filter_bits_2
+c_hardware_voice.field_40 start_bits
+c_hardware_voice.list_44 inputs | the voices that play into this one
+c_hardware_voice.list_4c active_entry | in the processor's list of the voices that run
+c_hardware_voice.list_54 ended_entry | in the list of those that came to their end
+c_hardware_voice.list_5c input_entry | among the inputs of another voice
+c_hardware_buffer.segment next_event | the first of the title's positions that has not been passed
+c_hardware_stream.field_84 piece_bits | how the processor reads the pieces of a part
+c_processor.field_58 free_voice_count
+c_processor.field_5c free_3d_voice_count
+c_processor.paused_count group_count | processor voices that will start together
+c_processor.pending taken_interrupts | the same, for the deferred procedure
+# --- settings: what the title has asked for
+37cc6a c_device_settings::c_device_settings | Sets all to its first value and finds out which speakers the console plays for.
+37c7d8 c_voice_settings::~c_voice_settings | Gives back the buffer that the voice plays into, and frees the values for a voice in space.
+37cecc c_buffer_settings::~c_buffer_settings | Frees the samples, unless they are the title's, and the positions.
+37a110 c_device_settings::set_effect_map | Notes which effects have a purpose for the library; without a map, none.
+37cdca c_voice_settings::open_voice | Takes over flags, format and mix bins, and sets all else to its first value. Fails if there is no memory for the values of a voice in space.
+37c825 c_voice_settings::set_format | Takes over a format and the pitch for its sample rate. If the format names its speakers and `take_speakers` is set, the channels go to these, but not those of a voice in the first 64 (VOICE_FIRST_64). True if they do.
+37bc89 c_voice_settings::set_mixbins | Sets the mix bins that the channels go to, with their volumes; without a list the usual ones for this kind of voice. If the voice plays into a buffer that others can play into, the mix bin of that is added. Has to stand in front of set_format: the compiler looks into it there, and the code of set_format comes out differently without that.
+37a4db c_voice_settings::set_mixbin_volumes | Sets the volumes of some mix bins, in hundredths of a decibel.
+37a500 c_voice_settings::fill_mixbins | Adds a mix bin to the list until it stands there once for each channel. A voice has eight places: if they do not suffice, the last entries make room.
+37bd54 c_voice_settings::set_output | Sets the buffer that the voice plays into, null for none. If others can play into it (VOICE_IS_OUTPUT), all channels go to the mix bin that it reads, and the volume there is shared among them. With any other buffer the mix bins stay as they are.
+37cef1 c_buffer_settings::open | Takes over the description of a buffer. Fails if there is no memory.
+37c8ab c_buffer_settings::set_data | Sets the samples of the buffer and plays all of them. The title's memory stays the title's, which must keep it as long as the buffer uses it. Without `in` memory of `in_size` bytes is allocated; with a size of 0 there are no samples. Fails if there is no memory.
+37c1b3 c_buffer_settings::set_play_region | Sets which part of the samples is played, in bytes; the loop is then all of it.
+37a68d c_buffer_settings::set_position_events | Keeps a copy of the positions at which the title wants to be told, sorted by position. With a count of 0 there are none. Fails if there is no memory.
+37d05e c_stream_settings::open | Takes over the description of a stream. Fails if there is no memory.
+37d9ee format_from_pcm | Takes over a format of plain samples.
+37da17 format_from_adpcm | Takes over a compressed format: four bits a sample, in blocks of 64 samples.
+37da3e format_from_extensible | Takes over a format that names its kind by a GUID. Returns the mask of its speakers. Of a kind that is neither plain samples nor compressed nothing is taken over.
+37da87 format_from_wave | Takes over the public wave format. Returns the mask of its speakers, 0 if the format has none. Of a format with another tag nothing is taken over.
+# --- voices of the title: what buffers and streams have in common
+37be27 c_voice::c_voice | Belongs to the device; attach does the rest.
+37a56e c_voice::~c_voice | Leaves the device's list and gives back hardware side, settings and device.
+37be6c c_voice::attach | Ties the voice to its hardware side and its settings. A voice in space also joins the device's list of these.
+37a5bb c_voice::set_pitch | Sets the pitch: 4096 for each octave above or below 48,000 samples a second.
+37a5d4 c_voice::set_volume | Sets the volume in hundredths of a decibel, 0 or below. The voice's headroom is taken off it.
+37a5f0 c_voice::set_oscillator | Sets one of the two oscillators.
+37a603 c_voice::set_envelope | Sets one of the two envelopes.
+37a616 c_voice::set_filter | Sets the filter.
+37a629 c_voice::set_headroom | Sets by how much the voice always stays below its volume, in hundredths of a decibel.
+37a64c c_voice::set_mixbin_volumes | Sets the volumes in single mix bins.
+37a669 c_voice::update_3d | Brings the changes that are marked to the processor, those of the place and those of the reverb. A voice that does not play keeps them for its start. Always returns 0.
+37a67a c_voice::get_levels | Reads the volumes and the pitch that the processor uses at the moment. Fails if the voice has no processor voices.
+37bf03 c_voice::set_rate | Sets the pitch by samples a second; 0 = as the format says.
+37bf27 c_voice::set_output | Lets the voice play into another buffer, null = not any more. A voice that plays is stopped first. Does nothing if it is the same buffer as before.
+37bf7b c_voice::set_mixbins | Sets the mix bins that the channels go to.
+37bf98 c_voice::set_cone_outside_volume | Sets the volume outside of the cone.
+37bfcb c_voice::set_max_distance | Sets the distance from which on the voice gets no quieter.
+37bffe c_voice::set_min_distance | Sets the distance up to which the voice is at its full volume.
+37c031 c_voice::set_3d_position | Sets where the voice is. This function and those below need a voice with VOICE_3D, because only that has the values. With DS3D_DEFERRED the change is only marked and waits for update_3d.
+37c083 c_voice::set_doppler_factor | Sets how strong the Doppler effect is.
+37c0b6 c_voice::set_rolloff_factor | Sets how fast the voice gets quieter with the distance.
+37c0e9 c_voice::set_reverb | Sets how the voice takes part in the listener's reverb.
+# --- buffers
+37c1d7 c_buffer::c_buffer | Belongs to the device; open does the rest.
+37a762 c_buffer::~c_buffer | Gives back the hardware side and the settings.
+37a795 c_buffer::release | Gives back one reference and returns those that are left; the last one frees the buffer. Returns E_FAIL after the shutdown.
+37cf56 c_buffer::open | Makes the settings and the hardware side from a description. Fails if there is no memory, or if too few processor voices are free.
+37a7df c_buffer::play | Starts to play; `flags` holds PLAY_ bits.
+37a830 c_buffer::stop | Stops at once. The buffer keeps its position for the next start.
+37a87f c_buffer::stop_at | Stops at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed.
+37a8d8 c_buffer::pause | Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. A buffer that does not play stays as it is.
+37a929 c_buffer::get_status | Tells what the buffer does at the moment, as BUFFER_ bits.
+37a97a c_buffer::get_play_position | Tells where the buffer plays, and from which place on the title may write new samples; both in bytes. Either pointer may be null.
+37a9cf c_buffer::lock | Tells where to write `size` bytes from `offset` on. Behind its end the buffer goes on at its beginning, so that may be two pieces; the second one is only given if the caller asks for it and its size. DSBLOCK_FROMWRITECURSOR takes the place from which the title may write in place of `offset`, and DSBLOCK_ENTIREBUFFER the size of the buffer in place of `size`. Nothing is locked: the buffer plays on.
+37aab1 c_buffer::set_play_position | Lets the buffer go on at another place, given in bytes. A stopped buffer begins there when it is started again.
+37b198 c_buffer::set_volume | Sets the volume in hundredths of a decibel, 0 or below.
+37b1e6 c_buffer::set_filter | Sets the filter.
+37b234 c_buffer::set_headroom | Sets by how much the buffer always stays below its volume, in hundredths of a decibel.
+37b282 c_buffer::set_mixbin_volumes | Sets the volumes in single mix bins.
+37b2d0 c_buffer::get_levels | Reads the volumes and the pitch that the processor uses at the moment. Fails if the buffer has no processor voices.
+37c225 c_buffer::set_rate | Sets how many samples of each channel are played in a second; 0 = as the format says.
+37c273 c_buffer::set_mixbins | Sets the mix bins that the channels go to.
+37c2c1 c_buffer::set_cone_outside_volume | Sets the volume outside of the cone.
+37c313 c_buffer::set_max_distance | Sets the distance from which on the buffer gets no quieter.
+37c369 c_buffer::set_min_distance | Sets the distance up to which the buffer is at its full volume.
+37c3bf c_buffer::set_3d_position | Sets where the buffer is. This function and those below need a buffer with VOICE_3D. With DS3D_DEFERRED the change waits for c_device::commit_deferred_settings.
+37c426 c_buffer::set_doppler_factor | Sets how strong the Doppler effect is.
+37c47c c_buffer::set_rolloff_factor | Sets how fast the buffer gets quieter with the distance.
+37c4d2 c_buffer::set_reverb | Sets how the buffer takes part in the listener's reverb.
+37c937 c_buffer::set_data | Stops the buffer and gives it other samples. Without `data` the buffer allocates memory of `size` bytes itself; with a size of 0 it has no samples. Does nothing if both are as before. Fails if there is no memory, or if too few processor voices or pages are free.
+# --- streams
+37c9e5 c_stream::c_stream | Belongs to the device; open does the rest.
+37ab02 c_stream::~c_stream | Gives back the hardware side and the settings.
+37ab40 c_stream::add_reference | Counts one more reference and returns how many there are. Returns E_FAIL after the shutdown.
+37ab87 c_stream::release | Gives back one reference and returns those that are left; the last one frees the stream. Returns E_FAIL after the shutdown.
+37d097 c_stream::open | Makes the settings and the hardware side from a description. The caller has the lock. Fails if there is no memory, or if too few processor voices are free.
+37abd5 c_stream::get_info | Tells how the stream wants its data: in blocks of how many bytes, and how many bytes it reads ahead.
+37ac3c c_stream::end_after_packets | Lets the stream end when all packets that it has are played.
+37ac89 c_stream::flush | Stops the stream at once and gives all packets back with the status E_ABORT.
+37acd4 c_stream::get_status | Tells what the stream does at the moment, as STREAM_ bits.
+37ad25 c_stream::add_packet | Hands a packet of samples to the stream, which plays it after those that it has. Fails if all places for packets are taken, or if too few processor voices are free. The second parameter is not used.
+37ad9c c_stream::pause | Pauses the stream or lets it go on; `mode` is a PAUSE_ number.
+37aded c_stream::flush_at | Stops the stream and gives its packets back; `flags` holds FLUSH_ bits, which say how. Without any it happens at once, whatever the time; else at the time, or at once if that is 0 or has passed.
+37b31e c_stream::set_pitch | Sets the pitch: 4096 for each octave above or below 48,000 samples a second.
+37b370 c_stream::set_volume | Sets the volume in hundredths of a decibel, 0 or below.
+37b3c2 c_stream::set_oscillator | Sets one of the two oscillators.
+37b414 c_stream::set_envelope | Sets one of the two envelopes.
+37b466 c_stream::set_filter | Sets the filter.
+37b4b8 c_stream::set_headroom | Sets by how much the stream always stays below its volume, in hundredths of a decibel.
+37b50a c_stream::set_mixbin_volumes | Sets the volumes in single mix bins.
+37b55c c_stream::get_levels | Reads the volumes and the pitch that the processor uses at the moment. Fails if the stream has no processor voices.
+37c524 c_stream::set_output | Lets the stream play into a buffer, null = not any more. A stream that plays is stopped first.
+37c576 c_stream::set_mixbins | Sets the mix bins that the channels go to.
+# --- the device
+37a132 c_device::c_device | Registers the device as the only one, g_sound_device; it has no voices yet. It begins with two references: the caller's, and one of its own.
+37a196 c_device::~c_device | Gives back the processor and the settings.
+37a14f c_device::add_reference | Counts one more reference and returns how many there are. Returns E_FAIL after the shutdown.
+37c70f c_device::release | Gives back one reference and returns those that are left, or E_FAIL after the shutdown. Its own reference and those of its four buffers do not keep the device: when only they are left it stops and frees the buffers, and then itself.
+37d5f1 c_device::open | Makes the settings, the processor, and four short buffers that play silence into all mix bins but the last, so that these always run. Fails if one of them cannot be made.
+37a1d0 c_device::get_caps | Tells how many processor voices and pages are free, and how much memory the library has taken.
+37a23c c_device::get_speaker_configuration | Tells which speakers the console plays for, as SPEAKERS_ bits.
+37a289 c_device::load_effects_image | Loads the title's effects. `map` tells which of them have a purpose for the library, null = none. On success `description` gets a pointer to a table of the effects, see c_effects::load_image.
+37a2ed c_device::set_effect_data | Changes `size` bytes of an effect's state, from `offset` on. With EFFECT_DEFERRED they take effect only with commit_effect_data. Fails if there is no such effect.
+37a34f c_device::get_effect_data | Reads `size` bytes of an effect's state, from `offset` on. Fails if there is no such effect.
+37a3ae c_device::commit_effect_data | Lets all parameters take effect that were set with EFFECT_DEFERRED.
+37a3fe c_device::set_mixbin_headroom | Sets the headroom of a mix bin. The headroom goes from 0 to 7.
+37a45d c_device::start_group | Starts all voices that wait for each other (PAUSE_FOR_GROUP), all at the same sample. Fails if there is no memory for the list of them.
+37a4aa c_device::run_events | Handles the events of the voices: what the library may not do in an interrupt, such as giving memory back.
+37cd15 c_device::commit_deferred_settings | Lets all 3-D and reverb values take effect that were set with DS3D_DEFERRED, those of the listener and those of the voices.
+37d159 c_device::create_buffer | Makes a buffer. If that fails `out` stays as it was. `outer` is not used.
+37d1f5 c_device::create_stream | Makes a stream. If that fails `out` stays as it was. `outer` is not used.
+37d286 c_device::set_distance_factor | Sets how many meters a unit of the title's space has. This value and the next four belong to the listener; with DS3D_DEFERRED a change waits for commit_deferred_settings.
+37d2e5 c_device::set_doppler_factor | Sets how strong the Doppler effect is.
+37d344 c_device::set_rolloff_factor | Sets how fast voices get quieter with the distance.
+37d3a3 c_device::set_orientation | Sets the direction in which the listener looks, and the one to the top of the head.
+37d430 c_device::set_position | Sets where the listener is.
+37d72a sound_share_device | Gives the only device; the first call makes it. A device whose open has failed is not freed, because its own reference is left: the next call gives it out as it is.
+# --- what the title calls
+37d797 sound_create_device | Public entry: gives the device; the first call makes it. Only `out` is used.
+379f2a sound_device_release | Public entry: gives the device back. Returns the references that are left.
+37b5ae sound_device_get_caps | Public entry: tells what is free and how much memory the library has taken.
+37b5ca sound_device_get_speaker_configuration | Public entry: tells which speakers the console plays for, as SPEAKERS_ bits.
+37b5e6 sound_device_get_effect_data | Public entry: reads `size` bytes of the state of an effect.
+37b60d sound_device_set_effect_data | Public entry: changes `size` bytes of the state of an effect; with EFFECT_DEFERRED the change waits for a commit.
+37b637 sound_device_set_mixbin_headroom | Public entry: sets the headroom of a mix bin. The headroom goes from 0 to 7.
+37b657 sound_device_start_group | Public entry: starts all voices that wait for each other (PAUSE_FOR_GROUP).
+37b86d sound_load_effects_image | Public entry: reads an effects image from a section of the executable or from a file, as `flags` says, and loads it. The memory into which it was read is freed again. Fails if there is no device, if the image cannot be read, or as c_effects::load_image does.
+37b844 sound_run_events | Public entry: handles what the library may not do in an interrupt. The title has to call it regularly. Does nothing without a device.
+379f5b sound_use_flat_3d | Public entry: chooses the 3-D functions that know no height and need no center speaker.
+37d141 sound_device_commit_deferred_settings | Public entry: lets all 3-D and reverb values take effect that were set with DS3D_DEFERRED.
+37d506 sound_device_set_distance_factor | Public entry: sets how many meters a unit of the title's space has.
+37d52a sound_device_set_doppler_factor | Public entry: sets how strong the Doppler effect is.
+37d5cd sound_device_set_rolloff_factor | Public entry: sets how fast voices get quieter with the distance.
+37d54e sound_device_set_orientation | Public entry: sets the direction in which the listener looks, and the one to the top of the head.
+37d598 sound_device_set_position | Public entry: sets where the listener is.
+37d4be sound_device_create_buffer | Public entry: makes a buffer, a voice that plays samples from one piece of memory.
+37d4e2 sound_device_create_stream | Public entry: makes a stream, a voice that plays packets one after the other.
+37d7de sound_create_buffer | Public entry: makes a buffer, and the device if there is none yet. The buffer holds the device.
+37d835 sound_create_stream | Public entry: makes a stream, and the device if there is none yet. The stream holds the device.
+379f45 sound_buffer_release | Public entry: gives a buffer back. Returns the references that are left.
+379f40 sound_buffer_unlock | Public entry: does nothing and returns 0. The title calls it when it has written the pieces that sound_buffer_lock gave it; the processor reads the memory itself.
+37b6df sound_buffer_play | Public entry: plays a buffer; `flags` holds PLAY_ bits.
+37b703 sound_buffer_stop | Public entry: stops a buffer at once.
+37b71b sound_buffer_stop_at | Public entry: stops a buffer at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed.
+37b73f sound_buffer_pause | Public entry: pauses a buffer or lets it go on; `mode` is a PAUSE_ number.
+37b75b sound_buffer_get_status | Public entry: tells what a buffer does at the moment, as BUFFER_ bits.
+37b777 sound_buffer_get_play_position | Public entry: tells where a buffer plays, and from which place on the title may write new samples; both in bytes.
+37b797 sound_buffer_set_play_position | Public entry: lets a buffer go on at another place, given in bytes.
+37b7b3 sound_buffer_lock | Public entry: tells where the title may write `size` bytes of samples, from `offset` on; at the end of the buffer in two pieces.
+37cc4a sound_buffer_set_data | Public entry: stops a buffer and gives it other samples, the title's or memory of its own.
+37b66f sound_buffer_set_volume | Public entry: sets the volume of a buffer in hundredths of a decibel, 0 or below.
+37c5c8 sound_buffer_set_rate | Public entry: sets how many samples of each channel a buffer plays in a second; 0 = as its format says.
+37b68b sound_buffer_set_filter | Public entry: sets the filter of a buffer.
+37b6a7 sound_buffer_set_headroom | Public entry: sets by how much a buffer always stays below its volume, in hundredths of a decibel.
+37c5e4 sound_buffer_set_mixbins | Public entry: sets the mix bins that the channels of a buffer go to.
+37b6c3 sound_buffer_set_mixbin_volumes | Public entry: sets the volumes of a buffer in single mix bins.
+37b7e3 sound_buffer_get_levels | Public entry: reads the volumes and the pitch that the processor uses for a buffer at the moment.
+37c600 sound_buffer_set_cone_outside_volume | Public entry: sets the volume outside of a buffer's cone.
+37c620 sound_buffer_set_max_distance | Public entry: sets the distance from which on a buffer gets no quieter.
+37c644 sound_buffer_set_min_distance | Public entry: sets the distance up to which a buffer is at its full volume.
+37c668 sound_buffer_set_3d_position | Public entry: sets where a buffer is. This function and the next six need a buffer with VOICE_3D.
+37c69d sound_buffer_set_doppler_factor | Public entry: sets how strong the Doppler effect of a buffer is.
+37c6c1 sound_buffer_set_rolloff_factor | Public entry: sets how fast a buffer gets quieter with the distance.
+37c6e5 sound_buffer_set_reverb | Public entry: sets how a buffer takes part in the listener's reverb.
+37b7ff sound_stream_set_volume | Public entry: sets the volume of a stream in hundredths of a decibel, 0 or below.
+37b804 sound_stream_set_pitch | Public entry: sets the pitch of a stream: 4096 for each octave above or below 48,000 samples a second.
+37b809 sound_stream_set_oscillator | Public entry: sets one of the two oscillators of a stream.
+37b80e sound_stream_set_envelope | Public entry: sets one of the two envelopes of a stream.
+37b813 sound_stream_set_filter | Public entry: sets the filter of a stream.
+37b818 sound_stream_set_headroom | Public entry: sets by how much a stream always stays below its volume, in hundredths of a decibel.
+37c70a sound_stream_set_mixbins | Public entry: sets the mix bins that the channels of a stream go to.
+37b81d sound_stream_set_mixbin_volumes | Public entry: sets the volumes of a stream in single mix bins.
+37c705 sound_stream_set_output | Public entry: lets a stream play into a buffer, null = not any more.
+37b822 sound_stream_pause | Public entry: pauses a stream or lets it go on; `mode` is a PAUSE_ number.
+37b827 sound_stream_flush_at | Public entry: stops a stream and gives its packets back; the FLUSH_ bits say how and when. Without any it happens at once, whatever the time.
+37b83f sound_stream_get_levels | Public entry: reads the volumes and the pitch that the processor uses for a stream at the moment.
+# --- globals
+386b04 speaker_configuration | which speakers the console plays for, as SPEAKERS_ bits
+386b08 forced_speaker_configuration | the same, forced by the title; 0xffffffff = take that of the console
+387198 sound_device | the only device
+385748 mixing_format | the format of buffers that mix other voices
+385784 silence_format | the format of the device's own four buffers
+38576c usual_mixbins | the speakers for 1, 2, 4 and 6 channels
+38577c no_mixbins | an empty list, for voices that play into another buffer
+38589c space_voice_mixbins | the four speakers of voices in space, and the reverb
+3857ec default_listener
+3857b8 default_reverb
+385854 default_voice_3d
+385828 default_voice_reverb
+# --- fields
+s_voice_format.field_8 block_size | bytes in a block: one sample of all channels, or 64 of compressed data
+c_stream_settings.field_c0 callback | the title's function for finished packets, 0 = none
+c_stream_settings.field_c4 callback_context | is handed to it
+s_stream_description.field_c callback
+s_stream_description.field_10 callback_context
+c_buffer_settings.segments position_events
+c_buffer_settings.segment_count position_event_count
+s_position_event.value event
+# --- the audio decoder: its two functions in this library have their names from config/functions_upstream.csv; these they use of src/wmadec
+38c0d5 decoder_gain_factor | Returns the factor of a gain in decibels: 10 ^ (step / 20) from 18 on, below that a rough value for each eight decibels.
+39b200 sines_by_size | sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
+# --- a global of the reverb
+386b14 prepare_before_conversion | a switch that nothing in the executable sets; see reverb_convert

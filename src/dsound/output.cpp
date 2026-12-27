@@ -1,0 +1,476 @@
+// The output: an AC'97 codec, whose bus master plays the output rings. Begin with c_output::open and c_output_channel::open. A
+// channel can also play a queue of blocks and call a function after each one, but the library uses neither.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+extern c_output *g_output;
+extern KINTERRUPT g_output_interrupt;
+extern const dword g_channel_interrupts[2];   // the bits of the two channels in the interrupt status
+
+#define CODEC_POLL_LIMIT        1000   // how often the codec is asked at most,
+#define CODEC_POLL_MICROSECONDS 20     // and how long the wait in between is: 20 milliseconds in all
+#define QUEUE_BUFFER_SIZE       0x2000 // of c_output_channel::buffer, in bytes
+
+#define FREE_CONTIGUOUS(p) if (p) { sound_contiguous_free(p); (p) = 0; }
+
+BOOLEAN __stdcall output_take_interrupts(void *output);
+BOOLEAN __stdcall output_interrupt(PKINTERRUPT, void *output);
+void __stdcall output_dpc(PKDPC, void *output, void *, void *);
+void __stdcall output_shut_down(HAL_SHUTDOWN_REGISTRATION *registration);
+
+// Registers the object as the only one of its kind, g_output.
+// @retail 0x384c17
+c_output::c_output()
+{
+	g_output = this;
+}
+
+// Closes the output.
+// @retail 0x385372
+c_output::~c_output()
+{
+	close();
+	g_output = 0;
+}
+
+// Takes the codec into use: interrupt, power, and full volume. With OUTPUT_AT_ONCE the interrupt itself handles the blocks that
+// were played. Fails if the codec does not answer or the interrupt is taken.
+// @retail 0x38537f
+HRESULT c_output::open(dword in_flags)
+{
+	HRESULT result = 0;
+	flags = in_flags;
+	if (!codec_reset())
+		result = DSERR_NODRIVER;
+	if (SUCCEEDED(result))
+		result = power_up();
+	if (SUCCEEDED(result))
+	{
+		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+			CODEC_BYTE(0x100 + g_channel_registers[i] + CHANNEL_CONTROL) = CHANNEL_CONTROL_RESET;
+		if (!(flags & OUTPUT_AT_ONCE))
+			KeInitializeDpc(&dpc, output_dpc, this);
+		KIRQL irql;
+		dword vector = HalGetInterruptVector(CODEC_INTERRUPT, &irql);
+		KeInitializeInterrupt(&g_output_interrupt, output_interrupt, this, vector, irql, LevelSensitive, 1);
+		if (!KeConnectInterrupt(&g_output_interrupt))
+			result = E_FAIL;
+		if (SUCCEEDED(result))
+		{
+			if (!codec_write(CODEC_MASTER_VOLUME, 0))
+				result = E_FAIL;
+		}
+		if (SUCCEEDED(result))
+		{
+			if (!codec_write(CODEC_SAMPLES_VOLUME, CODEC_SAMPLES_UNCHANGED))
+				result = E_FAIL;
+		}
+		if (SUCCEEDED(result))
+		{
+			shutdown.NotificationRoutine = output_shut_down;
+			HalRegisterShutdownNotification(&shutdown, 1);
+		}
+	}
+	return result;
+}
+
+// Gives back the interrupt, stops both channels and frees them.
+// @retail 0x3852f4
+void c_output::close()
+{
+	c_irql_lock lock;
+	if (g_output_interrupt.ServiceRoutine)
+	{
+		KeDisconnectInterrupt(&g_output_interrupt);
+		g_output_interrupt.ServiceRoutine = 0;
+	}
+	if (dpc.Type == DPC_OBJECT)
+	{
+		KeRemoveQueueDpc(&dpc);
+		dpc.Type = ~dpc.Type;
+	}
+	if (shutdown.NotificationRoutine)
+	{
+		HalRegisterShutdownNotification(&shutdown, 0);
+		shutdown.NotificationRoutine = 0;
+	}
+	for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+		close_channel(i);
+}
+
+// Gives power to all parts of the codec. Fails if the codec takes no command.
+// @retail 0x384ccd
+HRESULT c_output::power_up()
+{
+	HRESULT result = 0;
+	if (!codec_write(CODEC_POWER, 0))
+		result = E_FAIL;
+	return result;
+}
+
+// Waits up to 20 ms until the codec can take a command; false if it does not.
+// @retail 0x384c1f
+long __stdcall codec_wait()
+{
+	long tries = CODEC_POLL_LIMIT;
+	long result = 1;
+	while (CODEC(CODEC_ACCESS) & CODEC_ACCESS_BUSY)
+	{
+		if (!tries--)
+		{
+			result = 0;
+			break;
+		}
+		KeStallExecutionProcessor(CODEC_POLL_MICROSECONDS);
+	}
+	return result;
+}
+
+// Takes the codec out of its reset and waits until it is ready; false if that takes more than 20 ms.
+// @retail 0x384c4c
+long __stdcall codec_reset()
+{
+	dword control = CODEC(CODEC_GLOBAL_CONTROL);
+	long result = 1;
+	long tries = CODEC_POLL_LIMIT;
+	if (!(control & GLOBAL_CONTROL_RUN))
+	{
+		control |= GLOBAL_CONTROL_RUN;
+		CODEC(CODEC_GLOBAL_CONTROL) = control;
+	}
+	if (control & GLOBAL_CONTROL_LINK_OFF)
+	{
+		control &= ~(GLOBAL_CONTROL_LINK_OFF | GLOBAL_CONTROL_WARM_RESET);
+		CODEC(CODEC_GLOBAL_CONTROL) = control;
+	}
+	while (!(CODEC(CODEC_GLOBAL_STATUS) & GLOBAL_STATUS_READY))
+	{
+		if (!tries--)
+		{
+			result = 0;
+			break;
+		}
+		KeStallExecutionProcessor(CODEC_POLL_MICROSECONDS);
+	}
+	return result;
+}
+
+// Writes a register of the codec by its number; false if the codec takes no command.
+// @retail 0x384cb0
+long __stdcall codec_write(dword number, word value)
+{
+	long result = codec_wait();
+	if (result)
+		CODEC_WORD(number * 2) = value;
+	return result;
+}
+
+// Makes the object of one of the two channels; `out` gets it, if it is not null. Fails if there is no memory.
+// @retail 0x384e11
+HRESULT c_output::open_channel(dword index, c_output_channel **out)
+{
+	c_irql_lock lock;
+	channels[index] = new c_output_channel(index, this);
+	HRESULT result = HRESULT_FROM_POINTER(channels[index]);
+	if (SUCCEEDED(result) && out)
+		*out = channels[index];
+	return result;
+}
+
+// Closes and frees a channel.
+// @retail 0x3852b5
+void c_output::close_channel(dword index)
+{
+	c_irql_lock lock;
+	if (channels[index])
+	{
+		c_output_channel *channel = channels[index];
+		channel->close();
+		sound_free(channel);
+		channels[index] = 0;
+	}
+}
+
+// Checks which channels have played a block, and handles that at once or leaves it to the deferred procedure. The result is 0 if
+// the interrupt was not the codec's; else it has OUTPUT_OURS and a bit for each channel that has played one.
+// @retail 0x38516b
+dword c_output::handle_interrupt()
+{
+	dword result;
+	dword status = CODEC(CODEC_GLOBAL_STATUS) & GLOBAL_STATUS_INTERRUPTS;
+	if (status)
+	{
+		result = OUTPUT_OURS;
+		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+		{
+			if ((g_channel_interrupts[i] & status) && channels[i])
+			{
+				word state = CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + CHANNEL_STATUS);
+				if (state & CHANNEL_STATUS_BLOCK_DONE)
+				{
+					result |= 1 << i;
+					if (flags & OUTPUT_AT_ONCE)
+						channels[i]->block_done();
+					else
+						interrupts[i].seen++;
+				}
+				CODEC_WORD(0x100 + g_channel_registers[channels[i]->index] + CHANNEL_STATUS) = state;
+			}
+		}
+		if (!(flags & OUTPUT_AT_ONCE) && (result & OUTPUT_CHANNEL_MASK))
+			KeInsertQueueDpc(&dpc, 0, 0);
+		CODEC(CODEC_GLOBAL_STATUS) = status & ~1;
+	}
+	else
+		result = 0;
+	return result;
+}
+
+// Handles the blocks that the interrupt has only counted, and looks again until no more have come. Those of a channel that has
+// been closed in the meantime are forgotten.
+// @retail 0x38523f
+void c_output::finish_interrupts()
+{
+	long more;
+	do
+	{
+		KeSynchronizeExecution(&g_output_interrupt, output_take_interrupts, this);
+		more = 0;
+		for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+		{
+			if (interrupts[i].pending)
+			{
+				more = 1;
+				if (channels[i])
+				{
+					do
+						channels[i]->block_done();
+					while (--interrupts[i].pending);
+				}
+				else
+					interrupts[i].pending = 0;
+			}
+		}
+	} while (more);
+}
+
+// Moves the numbers of played blocks from where the interrupt counts them to where the deferred procedure looks. Runs with the
+// interrupt held off.
+// @retail 0x384c9c
+void c_output::take_interrupts()
+{
+	for (dword i = 0; i < OUTPUT_CHANNEL_COUNT; i++)
+	{
+		interrupts[i].pending += interrupts[i].seen;
+		interrupts[i].seen = 0;
+	}
+}
+
+// Calls take_interrupts for the kernel (KeSynchronizeExecution). The result 1 means nothing here.
+// @retail 0x384e03
+BOOLEAN __stdcall output_take_interrupts(void *output)
+{
+	((c_output *)output)->take_interrupts();
+	return 1;
+}
+
+// Handles an interrupt for the kernel. True if it was the codec's; the kernel asks because devices may share an interrupt.
+// @retail 0x385298
+BOOLEAN __stdcall output_interrupt(PKINTERRUPT, void *output)
+{
+	return ((c_output *)output)->handle_interrupt() != 0;
+}
+
+// Does for the kernel what the interrupt has left for later: the deferred procedure of the codec.
+// @retail 0x3852a9
+void __stdcall output_dpc(PKDPC, void *output, void *, void *)
+{
+	((c_output *)output)->finish_interrupts();
+}
+
+// Closes the output when the console shuts down or restarts.
+// @retail 0x385363
+void __stdcall output_shut_down(HAL_SHUTDOWN_REGISTRATION *registration)
+{
+	CONTAINING_RECORD(registration, c_output, shutdown)->close();
+}
+
+// Allocates the list of blocks and resets the channel. `in_callback`, if it is not null, is called with `value` after each block.
+// Fails if there is no memory.
+// @retail 0x385024
+HRESULT c_output_channel::open(dword in_flags, void (__stdcall *in_callback)(dword), dword value)
+{
+	c_irql_lock lock;
+	flags = in_flags;
+	callback = in_callback;
+	callback_value = value;
+	blocks = (s_sample_block *)sound_contiguous_allocate(BLOCKS_PER_CHANNEL * sizeof(s_sample_block), PAGE_SIZE, PAGE_READWRITE, 1);
+	HRESULT result = HRESULT_FROM_POINTER(blocks);
+	if (SUCCEEDED(result))
+	{
+		blocks_physical = MmGetPhysicalAddress(blocks);
+		if (in_flags & CHANNEL_QUEUE)
+		{
+			buffer = sound_contiguous_allocate(QUEUE_BUFFER_SIZE, PAGE_SIZE, PAGE_READWRITE, 1);
+			result = HRESULT_FROM_POINTER(buffer);
+		}
+		if (SUCCEEDED(result))
+			reset();
+	}
+	return result;
+}
+
+// Stops the channel and frees its memory.
+// @retail 0x3850c6
+void c_output_channel::close()
+{
+	c_irql_lock lock;
+	clear(1);
+	FREE_CONTIGUOUS(blocks);
+	FREE_CONTIGUOUS(buffer);
+	blocks_physical = 0;
+}
+
+// Plays the blocks, the first one from `bytes` on; with START_WHERE_IT_IS the channel goes on where it was.
+// @retail 0x384fca
+void c_output_channel::start(dword bytes)
+{
+	c_irql_lock lock;
+	if (CHANNEL_BYTE(CHANNEL_STATUS) & CHANNEL_STATUS_STOPPED)
+		reset();
+	if (bytes != START_WHERE_IT_IS)
+		seek(bytes);
+	CHANNEL_BYTE(CHANNEL_CONTROL) = CHANNEL_CONTROL_INTERRUPTS | CHANNEL_CONTROL_RUN;
+}
+
+// Stops the channel where it is.
+// @retail 0x384ce5
+void c_output_channel::stop()
+{
+	c_irql_lock lock;
+	CHANNEL_BYTE(CHANNEL_CONTROL) = 0;
+}
+
+// Resets the channel and writes its registers again. It does not play until `start`.
+// @retail 0x384f0a
+void c_output_channel::reset()
+{
+	c_irql_lock lock;
+	CHANNEL_BYTE(CHANNEL_CONTROL) = CHANNEL_CONTROL_RESET;
+	while (CHANNEL_BYTE(CHANNEL_CONTROL) & CHANNEL_CONTROL_RESET) {}
+	CHANNEL_DWORD(CHANNEL_BLOCKS) = blocks_physical;
+	if (index == OUTPUT_DIGITAL)
+		CODEC(CODEC_DIGITAL_FORMAT) = digital_format;
+	set_blocks(first, count, 1, 1);
+}
+
+// Stops the channel and forgets its blocks; if asked, also how much it has played.
+// @retail 0x384f7c
+void c_output_channel::clear(long forget_position)
+{
+	c_irql_lock lock;
+	stop();
+	reset();
+	set_blocks(0, 0, 1, 1);
+	flags &= ~CHANNEL_FILLED_UP;
+	if (forget_position)
+	{
+		position = 0;
+		field_2c = 0;
+	}
+}
+
+// Adds a block of samples behind the others; `address` is physical, `size` in bytes. A block that is only there to fill up
+// (CHANNEL_FILLED_UP) is replaced. It does not check whether there is room: a channel has 32 blocks.
+// @retail 0x384e79
+void c_output_channel::add_block(dword address, dword size)
+{
+	c_irql_lock lock;
+	if (flags & CHANNEL_FILLED_UP)
+	{
+		flags &= ~CHANNEL_FILLED_UP;
+		count--;
+	}
+	byte i = (first + count) & (BLOCKS_PER_CHANNEL - 1);
+	blocks[i].address = address;
+	blocks[i].count = size >> 1;
+	blocks[i].reserved = 0;
+	blocks[i].underrun_policy = 1;
+	blocks[i].interrupts = 1;
+	set_blocks(first, count + 1, 0, 1);
+}
+
+// Notes which blocks are waiting, `count` from `first` on, and writes the first and the last one into the registers if asked to.
+// @retail 0x384d14
+void c_output_channel::set_blocks(byte in_first, byte in_count, long set_first, long set_last)
+{
+	c_irql_lock lock;
+	byte last;
+	if (in_count)
+	{
+		last = in_first + in_count - 1;
+		if (flags & CHANNEL_QUEUE)
+		{
+			in_first &= BLOCKS_PER_CHANNEL - 1;
+			last &= BLOCKS_PER_CHANNEL - 1;
+		}
+		else
+		{
+			in_first %= in_count;
+			last %= in_count;
+		}
+	}
+	else
+	{
+		in_first = 0;
+		last = 0;
+	}
+	if (set_first)
+		CHANNEL_BYTE(CHANNEL_CURRENT) = in_first;
+	if (set_last)
+		CHANNEL_BYTE(CHANNEL_LAST) = last;
+	first = in_first;
+	count = in_count;
+}
+
+// Skips the first `bytes` of the current block.
+// @retail 0x384dd5
+void c_output_channel::seek(dword bytes)
+{
+	CHANNEL_WORD(CHANNEL_SAMPLES_LEFT) = (word)blocks[first].count - (word)(bytes >> 1);
+	field_2c = 0;
+}
+
+// Sets the status bits that a digital receiver gets with the samples. Only the digital channel has them.
+// @retail 0x384da4
+void c_output_channel::set_digital_format(dword value)
+{
+	c_irql_lock lock;
+	if (index == OUTPUT_DIGITAL)
+	{
+		digital_format = value;
+		CODEC(CODEC_DIGITAL_FORMAT) = value;
+	}
+}
+
+// Goes on to the next block when one has been played, and calls the callback if there is one. In a ring all blocks stay. In a
+// queue the played one goes; with two or fewer the channel stops and forgets all of them.
+// @retail 0x385114
+void c_output_channel::block_done()
+{
+	if (count)
+	{
+		position += blocks[first].count;
+		if (flags & CHANNEL_QUEUE)
+		{
+			if (count > 2)
+				set_blocks(first + 1, count - 1, 0, 0);
+			else
+				clear(0);
+		}
+		else
+			set_blocks(first + 1, count, 0, 0);
+		if (callback)
+			callback(callback_value);
+	}
+}

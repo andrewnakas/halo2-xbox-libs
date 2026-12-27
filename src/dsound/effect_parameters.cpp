@@ -1,0 +1,157 @@
+// The parameters of effects, from natural units such as hertz and decibels: begin with sound_effect_set_parameters. The reverb's
+// own calculation stands in reverb.cpp.
+// @flags /O1 /Oi /Ob1
+#include "dsound_lib.h"
+
+extern "C"
+{
+	double pow(double, double);
+	double sin(double);
+	double cos(double);
+	double sinh(double);
+}
+
+// @symbol __CIpow 0x372d48
+// @symbol __CIsinh 0x372d2c
+
+inline dword parameters_size() { return sizeof(((s_reverb_program *)0)->parameters); }
+
+extern dword g_prepare_before_conversion;
+
+extern double g_two_pi;
+
+// kinds of effects whose parameters the title may give in natural units
+enum { effect_two_filters = 4, effect_filter = 10, effect_reverb = 12 };
+
+struct s_effect_description
+{
+	dword type;
+	union
+	{
+		struct { float frequency, gain, q; } filter;
+		struct { float volume, frequency_1, gain_1, q_1, frequency_2, gain_2, q_2; } filters;
+		s_reverb_values reverb;
+		byte data[1];
+	};
+};
+
+// The same as the effect takes it: behind the type 0x14 bytes for a filter, 0x2c for two filters, 0x108 for the reverb.
+struct s_effect_result { dword type; byte data[1]; };
+
+// Gives the title the values that went to the effect, if it wants them. A macro: as a function it gives other code.
+#define COPY_RESULT(values, size) \
+	if (out) \
+	{ \
+		out->type = description->type; \
+		memcpy(out->data, values, size); \
+	}
+
+enum { filter_offset = 0x1c };   // where the coefficients stand in the state of an effect with filters, in bytes
+
+// Turns a value from -1 to 1 into a signed 24-bit fraction, the numbers of the signal processors. Values beyond that are clamped.
+// @retail 0x379fc4
+static dword __stdcall to_fraction_24(double value)
+{
+	if (value >= 1.0)
+		return 0x7fffff;
+	if (value <= -1.0)
+		return 0x800000;
+	if (value >= 0.0)
+		return (dword)(value * 8388608.0) & 0xffffff;
+	return 0xffffff - (dword)(value * -8388608.0);
+}
+
+// Calculates the five coefficients of a peaking filter, which raises or lowers one band of frequencies: `frequency` is its middle
+// in hertz, `gain` the change in decibels, and a larger `q` makes the band narrower. The effect takes the coefficients halved, as
+// 24-bit fractions.
+// @retail 0x37a032
+static void __stdcall compute_peaking_filter(float frequency, float q, float gain, dword *out)
+{
+	double amplitude = pow(10.0, gain * 0.025);   // the square root of the gain as a factor
+	double angle = g_two_pi * (frequency / (double)PROCESSOR_RATE);
+	double alpha = sinh(1.0 / (q + q)) * sin(angle);
+	double middle = cos(angle) * -2.0;
+	double low = alpha / amplitude;
+	double scale = 0.5 / (low + 1.0);
+	double high = alpha * amplitude;
+	out[0] = to_fraction_24((high + 1.0) * scale);
+	out[1] = to_fraction_24(scale * middle);
+	out[2] = to_fraction_24((1.0 - high) * scale);
+	out[3] = to_fraction_24(-(scale * middle));
+	out[4] = to_fraction_24(-((1.0 - low) * scale));
+}
+
+// Public entry: turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it.
+// `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device, no such
+// effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no such
+// effect, it returns 0 and leaves `out` as it was.
+// @symbol ?reverb_parameter_bytes@?1??sound_effect_set_parameters@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
+// @retail 0x37ba6f
+HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_description *description, s_effect_result *out)
+{
+	HRESULT result = 0;
+	static dword reverb_parameter_bytes = parameters_size();
+	union
+	{
+		dword filter[5];
+		struct { dword volume; dword filter_1[5]; dword filter_2[5]; } filters;
+	};
+	if (!g_sound_device)
+		result = DSERR_INVALIDCALL;
+	else
+	{
+		switch (description->type)
+		{
+		case effect_reverb:
+		{
+			s_reverb_program program;
+			s_reverb reverb;
+			c_reverb_converter converter;
+			if (FAILED(g_sound_device->get_effect_data(effect, 0, &program, REVERB_PARAMETERS)))
+				break;
+			reverb.values = description->reverb;
+			converter.convert(&reverb, &program);
+			program.flags |= REVERB_CHANGED;
+			result = g_sound_device->set_effect_data(effect, REVERB_FLAGS, &program.flags, sizeof(program.flags), EFFECT_DEFERRED);
+			if (SUCCEEDED(result))
+				result = g_sound_device->set_effect_data(effect, REVERB_PARAMETERS, program.parameters, reverb_parameter_bytes, EFFECT_DEFERRED);
+			if (SUCCEEDED(result))
+				result = g_sound_device->commit_effect_data();
+			COPY_RESULT(program.parameters, reverb_parameter_bytes)
+			break;
+		}
+		case effect_filter:
+		{
+			compute_peaking_filter(description->filter.frequency, description->filter.q, description->filter.gain, filter);
+			result = g_sound_device->set_effect_data(effect, filter_offset, filter, sizeof(filter), 0);
+			COPY_RESULT(filter, sizeof(filter))
+			break;
+		}
+		case effect_two_filters:
+		{
+			filters.volume = to_fraction_24(description->filters.volume);
+			compute_peaking_filter(description->filters.frequency_1, description->filters.q_1, description->filters.gain_1, filters.filter_1);
+			compute_peaking_filter(description->filters.frequency_2, description->filters.q_2, description->filters.gain_2, filters.filter_2);
+			result = g_sound_device->set_effect_data(effect, filter_offset, &filters, sizeof(filters), 0);
+			COPY_RESULT(&filters, sizeof(filters))
+			break;
+		}
+		default:
+			result = DSERR_INVALIDCALL;
+			break;
+		}
+	}
+	return result;
+}
+
+// Calculates the parameters of the reverb effect from the listener's reverb. Also works in a deferred procedure.
+// The functions of the converter stand in another file: this one does not see their bodies.
+// @retail 0x37b138
+void __stdcall reverb_convert(const s_reverb *reverb, s_reverb_program *program)
+{
+	c_reverb_converter converter;
+	c_fpu_state state;
+	if (g_prepare_before_conversion)
+		converter.prepare();      // never runs, because nothing sets the switch. Without a program yet it would write anywhere
+	converter.convert(reverb, program);
+}

@@ -500,5 +500,5 @@ extern "C"
 	BOOL WINAPI FileTimeToSystemTime(const s_file_time *time, s_system_time *fields);
 	BOOL WINAPI SystemTimeToFileTime(const s_system_time *fields, s_file_time *time);
 	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
-	DWORD WINAPI function_3321bd(void);      // the kind of video cable
+	DWORD WINAPI video_cable_kind(void);      // the kind of video cable
 }
