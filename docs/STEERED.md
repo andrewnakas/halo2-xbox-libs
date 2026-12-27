@@ -1,0 +1,188 @@
+# Matches that rest on steered spellings
+
+A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
+then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
+all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). 3fbc10 (Direct3D, still open) is left out.
+
+**81 entries** in groups A to F, which name 93 different functions (a few entries are about whole files or libraries); 15 more entries on matches that are fragile for other reasons (G).
+
+How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
+tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
+partly the comments and IDIOMS.md alone). Nothing was compiled for it:
+that a spelling is still *needed* is taken from IDIOMS.md or the comment, not tested again. What the search cannot find is listed at the end.
+
+"Why" is what IDIOMS.md or a comment in the source records. **Plausible** marks a spelling that a programmer could well have written;
+the others look like nobody's code. Addresses are retail addresses; paths are relative to `src/`.
+
+## A. `volatile` on ordinary data (19)
+
+A read or write is forced to happen, or to happen at its place, for data that neither hardware nor an interrupt touches.
+
+- 2d0834 `xapilib/2d07f2.cpp`: the first test of `*LaunchDataPage` through a volatile pointer. Why: retail compares in memory (`cmp [g],0`) and loads the value again for the second test; ours used one register for both.
+- 2d32e9 `xapilib/2d30d5.cpp`: `((s_heap_range *volatile &)previous)->address`, one of two reads of the local `previous`. Why: reason not recorded.
+- 328b2c `libcmt/328a07.cpp`: `volatile unsigned long lost`, a local of the shift loop. Why: retail stores the value and loads it again at once, while a less used value has a register. The caller 328ba7 depends on this match (IDIOMS: 31 rows).
+- 329798 `libcmt/3295f0.cpp`: `*(volatile unsigned long *)(p - 4)` as an argument of `__addl`. Why: the sum is read through the pointer that is passed as well, with the product already in eax.
+- 33f2e8 `xvoice/33e163.c`: `volatile int *closest = &nearest`, used in the loop only. Why: retail reads the index from its slot at every use although registers are free.
+- 3564c0 `xvoice/356210.c`: `found[i] = *(volatile int *)&index` on a parameter. Why: a second read from memory, so that the parameter is pushed and not passed in ebx. (See also C.)
+- 3834f3 `dsound/382863.cpp`: `*(volatile long *)&high_volume != 0` on a parameter. Why: reason not recorded.
+- 3acd01 `xonline/3acd01.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
+- 3c133c `xonline/3c1133.cpp`: `char *text = *(char *volatile *)&out` on a parameter. Why: otherwise the cursor is replaced by the parameter it was set from, and is loaded at another place. IDIOMS: "only" this gave it.
+- 3c7b28 `xonline/3c7292.cpp`: `*(volatile dword *)&file_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
+- 3d480f `xnet/3d35d5.cpp`: `((s_client_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice. IDIOMS: "the natural spelling is not known".
+- 3d6726 `xnet/3d5ebe.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: reason not recorded.
+- 3d915c `xnet/3d87e6.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: reason not recorded.
+- 409628 `xpp/4086c0_c.cpp`: `volatile s_host *shared = host`, used for two of the stores (`field_416` and one to a register). The registers are volatile already; the member of the host is plain memory. Why: reason not recorded (it can only fix the order of the stores).
+- 40ed27 `xpp/40ea9c.cpp`: `*(volatile byte *)&i ^ 1` on a local. Why: retail reads the byte once for the xor and once for the index.
+- 3fc530 `d3d8/3fbc10.cpp`: `*(push_dword *volatile *)&device->push_start` in the wait for the chip. Why: retail reads the member twice, once for the test and once in front of the loop.
+- 3ff920 `d3d8/3ff920.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded.
+- 400a20 `d3d8/3ff920.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack.
+- 403360 `d3d8/403280.cpp`: `*(volatile dword *)&data_404fe0.flags |= 0x40`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function.
+
+## B. References to temporaries (6)
+
+A computed value is bound to a constant reference. It means the same as a variable, but the compiler does not fold it back into its use.
+
+- 3aaa12 `xonline/3aa1a9.cpp`: `void *const &answer = body->reply`. Why: the address is computed before the pushes, in a register of its own.
+- 3aae77 `xonline/3aa1a9.cpp`: the same line. Why: the same.
+- 3ab2b5 `xonline/3aa1a9.cpp`: three of them, `void *const &answer`, `const dword &total`, `const long *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
+- 3c7394 `xonline/3c7292.cpp`: `byte *const &text = out + sizeof(s_name)`. Why: the address is computed before the test and not inside the branch (33 rows).
+- 3fa5e0 `d3d8/3fa5e0.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
+- 401690 `d3d8/401230.cpp`: `const dword &size = bytes + 0x1ff & ~0x1ff`. Why: the same cause.
+
+## C. Tests, branches and stores without effect (15)
+
+### Invented, or without any sense as they stand
+
+- 34077e `xvoice/34077e.c`: `if (last_type == 0) { .. }` in the loop: a whole branch of nine lines that never runs, because `last_type` is only ever 1. Why: it keeps the loop optimiser away from the loop and moves the numbers of the temporaries; it leaves no code. That *some* branch stood there is inferred from the code, its content is a guess (the comment says so).
+- 3ea0f0 `bink/3e97e0.c`: the macro `EITHER_WAY(other, test)`, twice: the same test in both arms of an unrelated one. Why: no code is left, but it decides which variables get registers. The tests chosen as `other` have no meaning at their places.
+- 3ec770 `bink/3ebe60.c`: `value = high > 0 ? high : (u16)high`, always `high`. Why: keeps the copy apart from `high` until registers are given out (the comment says so).
+- 3348d4 `xvoice/333aa6_b.cpp`: `if (size == 0) return 0; return 0;`. Why: an extra test with equal ends keeps a branch that would become `neg; sbb; and`.
+- 3cd9f9 `xnet/3ccfe0.cpp`: `if (FAILED(status) && send_size == 0) return status; return status;`. Why: naming the variable keeps its register to the end, so `pop esi` stands at the exit.
+- 3cddd8 `xnet/3ccfe0.cpp`: `if (wait < 0) ready |= waiting ? 0x2000 : 0; else ready |= waiting ? 0x2000 : 0;`. Why: keeps the lines from being sorted into one sum.
+- 3564c0 `xvoice/356210.c`: `*chosen = best;` in the middle, overwritten at the end by the same store, and `if (count)` around a loop that tests the same. Why: the store is removed late, so a jump lands on a known test as in retail; the `if` is one more reference to `count`.
+- 3e35c0 `bink/3e3120.c`: `moved = 0;` in a branch that is entered only when it is 0. Why: vanishes, but counts when registers are given out (two were swapped).
+
+### Without effect, but plausible
+
+- 3e97e0 `bink/3e97e0.c`: `do { again = 0; f(flags); } while (again);`, a loop that runs once. Plausible as what is left of a macro or a removed retry. Why: leaves the padding of a loop head in front of the block.
+- 33b88c `xvoice/33b6a4.c`: `if (used > decoder->bits_used) return WMAV_FAIL;` in front of `return WMAV_FAIL;`. Plausible (two error cases). Why: the pair is compared twice, which turns the operands of the first comparison.
+- 38c069 `wmadec/38b167.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`rate < 55`) has equal arms. Plausible. Why: reason not recorded.
+- 3d05e3 `xnet/3cf91e.cpp`: `else if (value == 0xffffffff) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: reason not recorded.
+- 349c50 `xvoice/349b90.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
+- 32116c, 3211fe `libcmt/3202bb.cpp`: `case 0: result |= 0; break;`. Plausible (the constant's name may stand for 0). Why: an empty case would vanish, retail tests for it.
+- 388777 `wmadec/387e3a.c`: `if (stream->block_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
+
+## D. Barrier and `volatile` that removes itself (2)
+
+- 3fecc0 `d3d8/3feab0.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
+- 3808be, 3824ea `dsound/380074.cpp` (3824ea again in `dsound/38144f.cpp`): the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
+
+## E. Spellings chosen by trial (30)
+
+Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
+IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
+
+- 332368 `dsound/3321d5.c`: `TIMES(a, b) ((a) * (b))` for every product. Why: parentheses move the numbers of temporaries, by which operands are sorted (+54).
+- 390ef1 `wmadec/390887.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: the same.
+- 391a77 `wmadec/390887.c`: `TIMES` on some of eight like lines, plain products on others. Why: moves the window of the scheduler (12 rows to 0).
+- 391ca6 `wmadec/391ca6.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
+- 3582a0 `xvoice/3582a0.c`: `product *= (1.0f - (r[i] * r[i]))`. Why: place of one constant load behind the unrolled loop.
+- 358bf8 `xvoice/358b42.c`: `(f(..) * 2.0f)` in parentheses, three times. Why: place of the pushes against an `fstp`.
+- 35a4a8 `xvoice/358d9f.c`: `twice = (x * 2.0f)` and `twice = (-(x * 2.0f))`. Why: a node without code at the end of both arms delays one `push`.
+- 38d3c3 `wmadec/38c519.c`: `wide = value; value = (float)wide;` with `double wide`, in macros used 34 times. Why: no instruction, but moves the float code by a row or two (230 rows).
+- 38baf0 `wmadec/38b167.c`: `wide = -sine; .. (float)wide`, the same device. Why: reason not recorded for this function.
+- 3518d8 `xvoice/351178.c`: `.. * scale + (double)bias` in four lines, assigned to floats. Why: about 70 more temporaries; turns a pair of address operands.
+- 347bf0 `xvoice/347b10.c`: `residual[i] = spectrum[i] - (double)mean[i]`. Why: shifts the numbers by which factors are sorted.
+- 349a10 `xvoice/349a10.c`: `(float)(y * cosine) - x`. Why: takes a place in the scheduler, no instruction.
+- 348af0 `xvoice/348af0.c`: `(float)(0.8f * pitch)` in one of two like comparisons. Why: the same.
+- 367d6e `xvoice/367d1a.c`: `(float)(a[p] * 2.0f)` in all equal blocks. Why: place of single instructions; in one block alone it turned the registers of the whole function.
+- 34fdb6 `xvoice/34fc71.c`: three arrays cleared by nested loops, while the same function uses `memset` for the same array later. Why: more temporaries (0 rows with two such loops).
+- 350490 `xvoice/34fc71.c`: which of its 28 loops share an index variable was found by random trial (IDIOMS: about 1 in 100 assignments fits).
+- 34434a `xvoice/343193.c`: three `goto done;` in a long if/else tree that would arrive there anyway; the places were found by script. Why: which of the equal blocks is kept.
+- 33e9a1 `xvoice/33e163.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain written out in every arm (more than 100 lines each). Plausible as a macro or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
+- 34685d `xvoice/346109.c`: `short unused` and `short codes[9]`, sizes chosen to fit the frame; `scale = 1.0f` set before `gain = 0.0f`, and `(float)(gain * scale)`. Why: place of slots, order of a product.
+- 3c0af3 `xonline/3bec86.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
+- 3d63fb `xnet/3d5ebe.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch.
+- 3dd914 `xnet/3dd1d2.cpp`: `!((socket->flags >> 24) & 1)` for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).
+- 356650 `xvoice/356210.c`: `last = i == 0 ? 0 : found_count - 1;` as a named value. Plausible. Why: a variable does not move the rotation of the scratch registers, an expression does.
+- 3e0af0 `bink/3e0400.c`: `!(flags & 0x4000000)` twice although its copy `in_memory` exists. Plausible. Why: one temporary more; turns the operands in a later loop.
+- 3f8100 `d3d8/3f7ca0.cpp`: `right = size = MINIMUM(..); bottom = size = MINIMUM(..);`, `size` being used later for something else, and `size = device->field_954;` as a statement of its own. Why: keeps a copy (`mov edi,edx`) and places a load.
+- 3f8760 `d3d8/3f7ca0.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 0x14`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant.
+- 3faed0 `d3d8/3fa5e0.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise.
+- 3ff920 `d3d8/3ff920.cpp`: `factor = height; factor = most / (factor * size);`, one variable for two things. Plausible. Why: place of one `fstp`.
+- 3ffa80 `d3d8/3ff920.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
+- 400900 `d3d8/3ff920.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.
+
+## F. Stand-ins, flags and compiler hints (9)
+
+The stand-ins are not in retail; they replace parts of the game or of a library that the small link does not contain.
+
+- 3f7b30, 3f6cf0, 3f77c0, 3f7410 `d3d8/d3d8.cpp`: `caller_a` to `caller_d` with an array `arguments[]`: invented callers. Why: the convention of a function depends on its callers, and these are in the game.
+- d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. functions called from outside are not given the standard convention; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
+- 3fac30 `d3d8/3fa5e0.cpp`: `(byte *)data_407480 - 0x40`, with `data_407480` declared as an array of two dwords: "a stand-in for the registers of the channel". A made-up base for an address inside a structure.
+- 3bbddf `xonline/3bbd36.cpp`: `write_request_types`, an invented caller. Why: a static function without a caller is dropped, and its arguments travel in registers only if the caller is seen. The function exists a second time in `3bd704.cpp`.
+- 3762f0, 376a20, 377f00, 379720, 376a50, 3772f0, 376bf0 `initializers/3762f0.cpp`: the callees 01c4a0, 058e70, 2135c0, 0815e0, 0816f0, 147645, 0b62b0, 0b5cd0 have made-up bodies (they are the game's and match there; here they show as "near", which means nothing), `#pragma inline_depth(0)`, `@nopin`, and the undocumented option `/d2inlT-60`. Why: the callers pass the object in the same register only if the callee uses it in the same way. The options are not explained.
+- zlib as a whole (`zlib/2cb510.cpp`, 51 functions): `@nopin`, two invented callers `call_compress`, `call_uncompress`, and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: reason not recorded.
+- 3f5d20, 3f9fc0, 3fb690, 3fd860, 3fd970, 4001f0, 403360, 403400 `d3d8`: `default: __assume(0);` in a `switch`. Plausible as a macro for "cannot happen". Why: without it there is a range check in front of the jump table (recorded for 3fd860).
+- `/QIf` on 42 files of the Nelly codec in `xvoice`: an undocumented switch that turns the alignment of the stack off. Why: without it functions that fill a local array align the stack, retail never does. Plausible as a flag of the original, since it is needed in several functions; most of the 42 files do not need it.
+- `#pragma auto_inline(off)` in 7 files of `libcmt`, `#pragma optimize("g", off)` around two parts of `libcmt/32200a.cpp`. Plausible (GUIDE.md takes them as settings of these files). Why: retail inlines nothing there by itself, or loads every parameter again before each use.
+
+## Doubtful `volatile`, not counted
+
+These may well be genuine; the evidence is only that the compiled code reads or writes the way volatile data does.
+
+- 4098c5 `xpp/4086c0.cpp`: `((volatile s_public_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
+- 410c10 `xpp/40fec2.cpp`: `volatile word status[8]` in the result of a transfer, read by the completion routine. The controller writes such words, but at that time it has finished. Why: retail reads the word a second time.
+- 387503 `wmadec/3873a0.cpp`: `dword *volatile completed`: the *pointer* is volatile; for a counter that another thread watches one would expect the thing pointed to.
+- `bink_lib.h`, `bink/3e8b40.c`: nearly every member of the file reader's state is volatile, also those that are set only when it is opened. It is shared with the reading thread or interrupt, so the habit is plausible, member by member it is not proven.
+- `xhv_lib.h` (`removed`, `change`, `packet_index`, `packet_count`, `talking`) and `other_lib.h` (counters of the locks): shared with other threads or deferred calls; taken as genuine.
+
+Left out as genuine: registers of the graphics, sound, network and USB chips, the push buffer, memory shared with the sound processor, delay
+loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (3317d9 file), which must touch memory.
+
+## G. Fragile for other reasons (15)
+
+- 3df3b2 `xnet/3df28f.cpp`: `struct s_certificate` is declared *in front of* `#include "xnet.h"`. The number of declarations before `function_3df850`, modulo 64, decides the order in which two registers are loaded. If `xnet.h` grows by more than 22 declarations in front of it, two rows come back.
+- 3d5b66 `xnet/3d4b08.cpp`, 3c8ab3 `xonline/3c8a68.cpp`: the same cause: the number of declarations in a header, or one more inline helper in the class. IDIOMS notes the effect for 3d5b66 "before its final form", so it may be over. Check both when a header grows.
+- d3d8, all functions: the order of the files in `d3d8/d3d8.cpp`, with `palette.cpp` last, and the order of declarations in the headers decide the order in which the linker compiles functions and thus their register conventions. The functions are counted in the small link; the link with the whole game (`tools/gamelink.py`) is the real test.
+- d3d8, `begin_push` in `d3d8_lib.h`: how this one helper is written (a local instead of two `return`s) decides the operand order in its callers (3fa680, 3f84d0, 3f5d20).
+- 3e9c70 `bink/3e97e0.c` and the functions that call it: the callers match only through `bink/3edb70.c`, which includes all converters into one file, because they pass an argument in a register. For 3e9c70 itself the order of the parameters of 3e97e0 (`flags` before `converter`) decides the registers.
+- 3c4ad8 `xonline/3c4ad8_b.cpp`: the file includes `3c2559.cpp` as a whole, because the bodies there must be visible. Meant to be moved into it.
+- 4093b3 `xpp/4086c0_c.cpp`: needs the body of 40ea0d in front of it, which therefore exists twice (also in `40dd2a.cpp`). The two copies must stay equal.
+- 38b555 `wmadec/38b167.c`: needs a static copy of 3901a2, which also stands in `38f400.c`. The same rule.
+- 37c825 `dsound/37c4d2.cpp`: needs the body of 37bc89 in its file (comment there).
+- 3badc9 `xonline/3bab3a.cpp`: needs the bodies of both 3ba726 and 3ba75c in front of it, which are written in `3ba6a3.cpp` too. Which file held them in retail is not recorded.
+- 2d4fff `xapilib/2d30d5.cpp`, 35a7d0 `xvoice/358d9f.c`, 3b5bd8, 3b6d0e, 3b7462, 3b7b95 `xonline/3b5b90.cpp`: match only as long as certain small functions stand in front of them in the same file (named in IDIOMS.md). Splitting or sorting these files breaks them.
+- The opposite, `_b`, `_c`, .. files in dsound, xpp, xonline, xvoice and xapilib: the callee must *not* be visible. Which functions shared a file in retail is known only from this effect.
+- `__declspec(noinline)` on the bodies in `dsound_lib.h` (379c90, 379cb2, 379cc9, 379cee) and on two empty constructors in `xnet.h` (3cd272): kept from being inlined by hand. That the bodies are visible to their callers is needed; the attribute is our way to have both.
+- 350490, 3518d8, 34fdb6 `xvoice`: several names for one address (`data_a_42d4d8`, `data_b_42d4d8`, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.
+- 37daca, 3808a8 `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.
+
+## Functions counted as assembly
+
+310 functions carry `@asm`: 241 as hand-written in retail, 69 as output of Intel's compiler. They are given as assembly (`.asm` files or
+`__asm`), so they say nothing about the original source. By library (as `config/functions.csv` assigns them):
+
+| library | hand-written | Intel output |
+|---|---:|---:|
+| libcmt | 93 | |
+| xvoice | 85 | 69 |
+| bink | 23 | |
+| other libraries | 17 | |
+| d3d8 | 13 | |
+| xnet | 4 | |
+| xapilib | 4 | |
+| wmadec | 2 | |
+| **all** | **241** | **69** |
+
+15 of the 17 "other" ones and 2 of xapilib are the thunks in `src/imports`.
+
+## What this list cannot say
+
+- It holds what a comment, a cast, a flag, IDIOMS.md or an equal pair of branches gives away. A statement written into both arms of an `if`,
+  the choice between a named value and an expression, the order of statements, `goto done` against `return`, local pointers to members:
+  hundreds of functions were matched by varying these. They are ordinary code and are not listed, but they are not evidence of the original either.
+- About 240 lines hold a cast such as `(float)(a * b)` or `(double)`. Some produce code, some only move it. Only the functions named in
+  IDIOMS.md are listed in E; the others were not told apart.
+- Whether an entry could be dropped today, after later changes around it, was not tried.
+- Functions credited to `upstream:` files in `config/status.csv` have no source here and were not looked at.
