@@ -94,8 +94,6 @@ extern const byte data_56cd18[], data_56cd24[], data_56cd70[];   // the first n 
 extern const dword data_56cd2c[4];                                // sign extension of numbers of 1 to 4 bytes
 extern const dword data_56cd3c[5], data_56cd50[4], data_56cd60[4];   // first values that need one byte more: tags, lengths, numbers
 
-// Allocates the nodes and puts them all into the free list.
-// @retail 0x4090db
 __forceinline byte *allocate(s_arena *arena, dword size)
 {
 	byte *result = arena->next;

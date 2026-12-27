@@ -69,13 +69,10 @@ def apply(path, lib):
                 return m[0]
             used.add(m[2])
             return new[m[2]]
-        t = pat.sub(sub, t)
+        # first the lines above the definitions, while the address still stands in the name: a plain name such as `release` may occur elsewhere
         if '/src/' in p and not p.endswith('.asm'):
-            for a in funcs:
-                name = new[a] if new[a] != '-' else f'function_{a}'
-                if name not in t:
-                    continue
-                m = re.search(DEF % name, t, re.M)
+            for a in [a for a in funcs if f'_{a}(' in t]:
+                m = re.search(DEF % (r'[A-Za-z]\w*?_' + a), t, re.M)
                 if m:
                     commented.add(a)
                     before = t[:m.start()].rstrip('\r\n ').splitlines()[-1:] or ['']
@@ -85,6 +82,7 @@ def apply(path, lib):
                     if new[a] != '-' and not before[0].startswith('// @retail'):
                         add += f'// @retail 0x{a}{nl}'
                     t = t[:m.start()] + add + t[m.start():]
+        t = pat.sub(sub, t)
         if t != old:
             wr(p, t)
     for a in funcs:

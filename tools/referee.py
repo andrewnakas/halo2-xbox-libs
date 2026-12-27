@@ -40,6 +40,10 @@ def marked():
                         sys.exit(f'{f}: no function below // @retail 0x{a:x}')
                     if d.setdefault(n[1], a) != a:
                         sys.exit(f'{f}: {n[1]} stands for 0x{d[n[1]]:x} and 0x{a:x}; give one of them another name')
+    at = {}
+    for n, a in d.items():
+        if at.setdefault(a, n) != n:
+            sys.exit(f'// @retail 0x{a:x} stands above {at[a]} and above {n}')
     p = os.path.join(xbe.ROOT, 'config', 'globals.csv')
     if os.path.exists(p):
         for l in open(p).read().splitlines()[1:]:

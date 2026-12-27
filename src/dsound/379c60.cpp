@@ -23,7 +23,6 @@ void *__cdecl operator new(unsigned int size)
 	return function_37d952(object_tag, size, 1);
 }
 
-// @retail 0x4112dc
 dword __stdcall c_object::release()
 {
 	if (references > 0 && --references == 0)
@@ -177,7 +176,6 @@ c_device::c_device() : c_object(2)
 	LIST_INIT(voices);
 }
 
-// @retail 0x41058f
 dword __stdcall c_device::add_reference()
 {
 	c_library_lock lock;
