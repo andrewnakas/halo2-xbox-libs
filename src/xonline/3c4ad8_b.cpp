@@ -4,6 +4,7 @@
 // @flags /O1 /Oi
 #include "3c2559.cpp"
 // @symbol _memmove 0x320890
+// @symbol _strchr 0x3219f0
 // @symbol __alloca_probe 0x320560
 
 struct c_ticket_client : c_client

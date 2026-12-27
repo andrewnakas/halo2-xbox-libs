@@ -5,6 +5,7 @@
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
 // @symbol _memmove 0x320890
+// @symbol _strchr 0x3219f0
 // @symbol __alloca_probe 0x320560
 
 extern "C"
@@ -1362,11 +1363,11 @@ long c_client::function_3c3d33(long second, const s_console *console, byte *out,
 	s_data coded;
 	open_arena(&arena, _alloca(2000), 2000, out, *out_size);
 	memset(&request, 0, sizeof(request));
-	request.items = 0;
 	arena.client = this;
 	console_key.kind = 23;
 	console_key.size = 16;
 	console_key.data = (byte *)console->key;
+	request.items = 0;
 	if (task->saved != 0)
 	{
 		function_3c2d74(&console_key, task->saved, task->session_key);
@@ -1374,7 +1375,7 @@ long c_client::function_3c3d33(long second, const s_console *console, byte *out,
 			return NOT_BUILT;
 	}
 	else
-		memcpy(task->session_key, console->key, 16);
+		memcpy(task->session_key, console_key.data, 16);
 	session_key.kind = 23;
 	session_key.size = 16;
 	session_key.data = task->session_key;
@@ -1417,9 +1418,7 @@ long c_client::function_3c3d33(long second, const s_console *console, byte *out,
 	if (function_3c3057(&arena, &request.body.name, 10, name, 0) != 0)
 		return NOT_BUILT;
 	request.body.flags |= 0x80;
-	const char *realm = "XBOX.COM";
-	if (second == 0)
-		realm = console->realm;
+	const char *realm = second != 0 ? "XBOX.COM" : console->realm;
 	lstrcpynA(task->realm, realm, sizeof(task->realm));
 	if (function_3c3057(&arena, &request.body.service, 2, "krbtgt", realm) != 0)
 		return NOT_BUILT;

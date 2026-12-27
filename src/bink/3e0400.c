@@ -396,7 +396,7 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	s_movie local;
 	s_movie *movie;
 	open_file open = function_3e9190;
-	u32 in_memory, i, j, count, rate, size, simulate, n;
+	u32 in_memory, i, j, count, rate, size, simulate, n, plane_height;
 	s32 all_keys;
 
 	if (!(flags & 0x4000))
@@ -440,9 +440,10 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.picture_height = header.height;
 	local.file_flags = header.flags;
 	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
-	local.plane_width = local.color_width * 2;
 	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
-	local.plane_height = local.color_height * 2;
+	local.plane_width = local.color_width * 2;
+	plane_height = local.color_height * 2;
+	local.plane_height = plane_height;
 	local.mask_pitch = local.plane_width / 16;
 	local.flags = ((header.flags & 0x20000) | flags) & 0x8fffffff;
 	if (!(header.flags & 0x100000))
@@ -491,8 +492,8 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	local.largest_frame = header.largest_frame;
 	local.file_rate = header.frame_rate;
 	local.file_rate_divisor = header.frame_rate_divisor;
-	local.mask_size = local.plane_width / 16 * (local.color_height * 2) / 16;
-	local.many_blocks = local.mask_pitch * (local.color_height * 2) / 16 / 4;
+	local.mask_size = local.plane_width / 16 * plane_height / 16;
+	local.many_blocks = local.mask_size / 4;
 	local.history_count = (header.frame_rate + header.frame_rate_divisor / 2) / header.frame_rate_divisor;
 	if (local.history_count == 0)
 		local.history_count = 1;
@@ -517,7 +518,7 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	function_36d220(&local.tables[6], (u32)local.tables[6]);
 	function_36d220(&local.tables[7], (u32)local.tables[7]);
 	function_36d220(&local.tables[8], (u32)local.tables[8]);
-	if (!in_memory)
+	if (!(flags & 0x4000000))
 	{
 		function_36d220(&local.offsets, local.offset_count * 4 + 4);
 		function_36d220(&local.track_sizes, local.track_count * 4);
@@ -526,14 +527,7 @@ s_movie *__stdcall function_3e0af0(const char *name, u32 flags)
 	}
 	movie = (s_movie *)allocate_3e0400(&local, sizeof(s_movie));
 	if (movie == 0)
-	{
-no_memory:
-		function_3e0420("Out of memory.");
-failed:
-		if (!(flags & 0x4000000))
-			local.io.close(&local.io);
-		return 0;
-	}
+		goto no_memory;
 
 	*movie = local;
 	movie->io.movie = movie;
@@ -568,10 +562,7 @@ failed:
 		function_36d220(&movie->planes[1], movie->plane_height * movie->plane_width + movie->color_height * movie->color_width * 2);
 	movie->planes[0] = allocate_3e0400(movie, movie->plane_height * movie->plane_width + movie->color_height * movie->color_width * 2);
 	if (movie->planes[0] == 0)
-	{
-		function_36d420(movie);
-		goto no_memory;
-	}
+		goto free_movie;
 	if (all_keys)
 	{
 		movie->planes[1] = movie->planes[0];
@@ -608,8 +599,7 @@ failed:
 			if (movie->preloaded == 0)
 			{
 				function_36d420(local.planes[0]);
-				function_36d420(movie);
-				goto no_memory;
+				goto free_movie;
 			}
 			movie->io.set_buffer(&movie->io, 0, 0, movie->file_size + 8, simulate);
 			movie->io.read_frame(&movie->io, 0, OFFSET(movie, 0), movie->preloaded, size);
@@ -738,6 +728,15 @@ failed:
 			;
 	}
 	return movie;
+
+free_movie:
+	function_36d420(movie);
+no_memory:
+	function_3e0420("Out of memory.");
+failed:
+	if (!(flags & 0x4000000))
+		local.io.close(&local.io);
+	return 0;
 }
 
 // reads some more of the file while there is time

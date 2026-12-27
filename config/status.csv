@@ -4338,7 +4338,7 @@
 003c38ea,matched,0,src/xonline/3c2559.cpp
 003c3929,matched,0,src/xonline/3c2559.cpp
 003c3aff,matched,0,src/xonline/3c2559.cpp
-003c3d33,near,36,src/xonline/3c2559.cpp
+003c3d33,matched,0,src/xonline/3c2559.cpp
 003c406d,matched,0,src/xonline/3c2559.cpp
 003c43f3,matched,0,src/xonline/3c2559.cpp
 003c486f,matched,0,src/xonline/3c2559.cpp
@@ -4982,7 +4982,7 @@
 003e0a80,matched,0,src/bink/3e0400.c
 003e0a90,matched,0,src/bink/3e0400.c
 003e0ab0,matched,0,src/bink/3e0400.c
-003e0af0,near,24,src/bink/3e0400.c
+003e0af0,matched,0,src/bink/3e0400.c
 003e1a10,matched,0,src/bink/3e0400.c
 003e22d0,matched,0,src/bink/3e0400.c
 003e2330,matched,0,src/bink/3e0400.c
