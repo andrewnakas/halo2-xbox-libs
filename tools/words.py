@@ -2,7 +2,8 @@
 """words: gives names and comments to functions, data and record fields everywhere at once.
   words.py apply FILE [LIBRARY]   apply a word list (docs/words/<library>.txt); fields are looked for in src/<LIBRARY>
   words.py take [--check] [FILE..]   the way back: brings names and sentences of functions and globals from the source into the word lists (all
-                                  of docs/words without FILE); --check only tells how many entries differ and ends with 1 if any does
+                                  of docs/words without FILE, and then what the head of each file says into docs/files, too); --check only
+                                  tells how many entries differ and ends with 1 if any does
   words.py stat [LIBRARY..]       how much of each library has names and comments (a line `// @retail` alone is no comment)
 
 A word list has one entry a line; a line that begins with '#' is a remark:
@@ -240,7 +241,36 @@ def said():
     return out
 
 
-def take(paths, check):
+def take_files(check):
+    """the same for docs/files: what is said about a file is the first paragraph of its head. What only the list says about functions that
+    must or must not see each other stays, behind it"""
+    differ = 0
+    for path in sorted(glob.glob(ROOT + '/docs/files/*.txt')):
+        lib = os.path.basename(path)[:-4].split('_')[0]
+        text, out = rd(path), []
+        for l in text.split('\n'):
+            source = f'{ROOT}/src/{lib}/{l.split(":")[0].strip()}'
+            if '|' in l and not l.startswith('#') and os.path.isfile(source):
+                left, note = (x.strip() for x in l.split('|', 1))
+                head = []
+                for c in rd(source).replace('\r', '').split('\n'):
+                    m = re.match(r'(?://|;) ?(.*)', c)
+                    if not m or not m[1].strip() or m[1].startswith('@') or re.search(r'\S {3,}\S|^ {2,}', m[1]):   # the end, or a table
+                        break
+                    head.append(m[1].strip())
+                head = ' '.join(head)
+                own = [s for s in re.split(r'(?<=[^.]\.) ', note) if re.search(r'\bmust\b', s, re.I) and s not in head]
+                now = ' '.join([head] + own)
+                if head and now != note:
+                    differ += 1
+                    l = f'{left} | {now}'
+            out.append(l)
+        if not check and '\n'.join(out) != text:
+            wr(path, '\n'.join(out))
+    return differ
+
+
+def take(paths, check, all_lists=False):
     source = said()
     rows = {}
     for l in rd(ROOT + '/config/globals.csv').splitlines()[1:]:
@@ -276,6 +306,8 @@ def take(paths, check):
             out.append(l)
         if not check and '\n'.join(out) != text:
             wr(path, '\n'.join(out))
+    if all_lists:
+        differ += take_files(check)
     listed = {a for p in glob.glob(ROOT + '/docs/words/*.txt') for a in re.findall(r'^([0-9a-f]{6}) ', rd(p), re.M)}
     missing = sorted(set(source) - listed)
     for a in missing:
@@ -314,6 +346,7 @@ if __name__ == '__main__':
     elif sys.argv[1] == 'take':
         files = [a for a in sys.argv[2:] if a != '--check']
         files = files or sorted(p for p in glob.glob(ROOT + '/docs/words/*.txt') if not p.endswith('public_names.txt'))
-        sys.exit(1 if take(files, '--check' in sys.argv)[1] and '--check' in sys.argv else 0)
+        everything = not [a for a in sys.argv[2:] if a != '--check']
+        sys.exit(1 if take(files, '--check' in sys.argv, everything)[1] and '--check' in sys.argv else 0)
     else:
         stat(sys.argv[2:])

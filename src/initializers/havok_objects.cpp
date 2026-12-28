@@ -3,7 +3,7 @@
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 
-#include <new>
+inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
 #include "layout_checks.h"
 
 // ---- services: objects that the library makes when it starts. Each has a record in a list, with the function that makes it
