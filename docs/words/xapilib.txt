@@ -117,7 +117,7 @@
 2d1f58 DuplicateHandle | Makes a second handle for the same object. Processes, access rights and inheritance are ignored: there is only one process. FALSE on failure.
 2d1f7e XapiCallThreadNotifyRoutines | Tells all registered routines that a thread begins (`create` is TRUE) or ends.
 2d1fb6 SetThreadPriority | Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, which for the kernel are the highest and the lowest of all. FALSE on failure.
-2d2008 ResumeThread | Lets a suspended thread run again. Returns how often the thread was suspended, or -1 on failure. (The upstream project's table calls this address SuspendThread, but it calls NtResumeThread.)
+2d2008 ResumeThread | Lets a suspended thread run again. Returns how often the thread was suspended, or -1 on failure.
 2d202e RaiseException | Raises an exception with at most 15 parameters; what is more is left out. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
 2d2084 SwitchToThread | Lets another thread run. FALSE if none was ready.
 2d2097 SetUnhandledExceptionFilter | Sets the title's function for exceptions that nobody handles, and returns the one before.

@@ -273,7 +273,7 @@ def source_key(path, seen=None):
         for d in (os.path.dirname(path), os.path.join(ROOT, 'include')):
             source_key(os.path.join(d, n), seen)
     if top:
-        fn = os.path.getmtime(os.path.join(ROOT, 'config', 'functions.csv'))
+        fn = [os.path.getmtime(os.path.join(ROOT, 'config', x)) for x in ('functions.csv', 'functions_upstream.csv')]
         tools = [os.path.getmtime(os.path.join(ROOT, 'tools', x)) for x in ('referee.py', 'ltcg.py', 'coff.py', 'cc.py')]
         # a target is checked by its name, so a name or address changed in any file counts too
         return hashlib.sha1(repr((sorted(seen.items()), fn, tools, sorted(MARKED.items()))).encode()).hexdigest()
