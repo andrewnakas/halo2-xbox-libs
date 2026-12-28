@@ -170,6 +170,10 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `330a92` `XapiFindValueInMetaFile` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are in the buffer when the file has ended are not searched if a line was skipped in front of them.
 - `330df2` `XCreateSaveGame` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): At `RemoveDirectoryA(path);`: as in the original: the file is still in the folder, which should be empty for this.
 
+## xnet (1)
+
+- `3d9596` `c_stack::same_name_first_half` ([address.cpp](../src/xnet/address.cpp)): Compares the first halves of two names in UTF-8 without regard to case; a mistake of the original, see below.
+
 ## xonline (99)
 
 - the whole file ([kerberos_read.cpp](../src/xonline/kerberos_read.cpp)): A function for a list or a member with a tag of its own is written out for each use, as in the original.
