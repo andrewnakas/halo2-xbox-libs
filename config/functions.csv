@@ -90,7 +90,7 @@ va,size,owner,name,row
 002d1f58,38,xdk:xapilib,_DuplicateHandle@28,002d1f58
 002d1f7e,56,xdk:xapilib,_XapiCallThreadNotifyRoutines@4,002d1f7e
 002d1fb6,82,xdk:xapilib,_SetThreadPriority@8,002d1fb6
-002d2008,38,xdk:xapilib,_SuspendThread@4,002d2008
+002d2008,38,xdk:xapilib,_ResumeThread@4,002d2008
 002d202e,86,xdk:xapilib,_RaiseException@16,002d202e
 002d2084,19,xdk:xapilib,_SwitchToThread@0,002d2084
 002d2097,18,xdk:xapilib,_SetUnhandledExceptionFilter@4,002d2097

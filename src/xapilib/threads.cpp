@@ -55,7 +55,6 @@ BOOL WINAPI SetThreadPriority(HANDLE thread, int priority)
 }
 
 // Lets a suspended thread run again. Returns how often the thread was suspended, or -1 on failure.
-// (The upstream project's table calls this address SuspendThread, but it calls NtResumeThread.)
 // @retail 0x2d2008
 DWORD WINAPI ResumeThread(HANDLE thread)
 {
