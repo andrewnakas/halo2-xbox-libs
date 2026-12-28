@@ -46,6 +46,7 @@ are not in this repository.
 - [docs/GUIDE.md](docs/GUIDE.md): the tools, the flags of each library, how a library is made readable
 - [docs/IDIOMS.md](docs/IDIOMS.md): what the compiler does with which spelling, measured
 - [docs/STEERED.md](docs/STEERED.md): spellings that exist only for the compiler
+- [docs/AS_IN_THE_ORIGINAL.md](docs/AS_IN_THE_ORIGINAL.md): what the libraries do and nobody would expect, probably mistakes; for ports
 
 ## License
 

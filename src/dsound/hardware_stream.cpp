@@ -180,7 +180,7 @@ long c_hardware_stream::fill_part(dword number)
 // Cuts what is left of a packet into pieces, each without a gap between its physical pages, and adds them to a part, as many as
 // fit. Returns how many bytes were added. A packet that does not fit goes on waiting, and `position` says where it goes on; the
 // packet belongs to the part that takes its last piece. A piece only takes whole blocks of samples. So the size of a packet must
-// be a multiple of a block: a smaller rest never fits, and the packet waits until the stream is flushed.
+// be a multiple of a block: as in the executable a smaller rest never fits, and the packet waits until the stream is flushed.
 // @retail 0x37f618
 dword c_hardware_stream::add_to_part(dword number, s_stream_packet *packet)
 {

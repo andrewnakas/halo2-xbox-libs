@@ -283,7 +283,7 @@ HRESULT __stdcall c_device::create_stream(const s_stream_description *descriptio
 
 // Brings all 3-D and reverb values to the processor that were set with k_ds3d_deferred, those of the listener and those of the
 // voices. A voice that does not play is left out. It keeps the marks of its own changes until it starts, but those of the
-// listener are cleared here: when it starts again it is not calculated anew for a listener that has moved in the meantime, unless
+// listener are cleared here, as in the executable: when it starts again it is not calculated anew for a listener that has moved in the meantime, unless
 // its own position was set, too.
 // @retail 0x37cd15
 HRESULT __stdcall c_device::commit_deferred_settings()
