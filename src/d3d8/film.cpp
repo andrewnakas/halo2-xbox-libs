@@ -73,10 +73,10 @@ extern int64 g_film_interval;            // ticks between frames
 extern dword g_film_order_last;
 extern LARGE_INTEGER g_film_position;    // where the next frame goes
 extern void *g_film_file;            // the film
-extern dword g_film_options;            // FILM_ bits, from the tool
+extern dword g_film_options;            // k_film_ bits, from the tool
 extern OBJECT_STRING g_film_file_name;
 
-// tells the tool that a frame is there and waits until it has it; after ten seconds the film ends
+// tells the tool that a frame is there and waits until it has it; after ten seconds it gives up, and a film that is being made ends
 __forceinline void wait_for_frame(s_device *device)
 {
 	device->tool_command = k_tool_frame;
@@ -95,7 +95,7 @@ __forceinline void wait_for_frame(s_device *device)
 }
 
 // Takes a frame for the tool: draws the front buffer small into the tool's memory and writes it to the film, or reads the
-// next one of the film.
+// next one of the film. Does nothing if the time for the next frame has not come. A frame of the film that cannot be read has the number 0.
 // @retail 0x401230
 void __stdcall d3d_film_frame()
 {
@@ -319,7 +319,7 @@ void __stdcall d3d_film_after_swap()
 		{
 			LARGE_INTEGER space;
 			g_film_file = (void *)-1;
-			if (!GetDiskFreeSpaceExA("t:", &space, 0, 0))
+			if (!GetDiskFreeSpaceExA("t:", &space, 0, 0))      // as in the original: it goes on, and `space` is what the stack holds
 				d3d_debug_print("GetDiskFreeSpaceEx failed with %08x\n", GetLastError());
 			if (space.QuadPart > k_largest_file)
 				space.QuadPart = k_largest_file;
@@ -327,7 +327,7 @@ void __stdcall d3d_film_after_swap()
 			attributes.RootDirectory = 0;
 			attributes.Attributes = k_case_insensitive;
 			attributes.ObjectName = &g_film_file_name;
-			// makes it new
+			// makes it new, for writing; `space` bytes, at most k_largest_file, are set aside for it at once
 			NTSTATUS status = NtCreateFile(&g_film_file, 0x40100100, &attributes, &g_film_status, &space, 0, 0, 0, k_unbuffered | k_not_a_directory);
 			if (status < 0)
 			{

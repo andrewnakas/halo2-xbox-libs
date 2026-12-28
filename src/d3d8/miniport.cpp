@@ -58,13 +58,13 @@ int s_miniport::start()
 int s_miniport::map_registers()
 {
 	registers = (s_registers *)k_chip_address;
-	set_register(&REGISTER(k_chip_address, NV_PBUS_PCI_NV_1), REGISTER(k_chip_address, NV_PBUS_PCI_NV_1) | 4);
+	set_register(&REGISTER(k_chip_address, NV_PBUS_PCI_NV_1), REGISTER(k_chip_address, NV_PBUS_PCI_NV_1) | 4);      // bit 2 of the PCI command: the chip may read memory itself
 	REGISTER(k_chip_address, NV_PCRTC_INTR_EN_0) = 0;
 	REGISTER(k_chip_address, NV_PTIMER_INTR_EN_0) = 0;
 	return 1;
 }
 
-// Reads number, revision and memory size of the chip. Always returns 1.
+// Reads number, revision and memory size (bytes) of the chip. Always returns 1.
 // @retail 0x3fe190
 int s_miniport::read_identity()
 {
@@ -148,7 +148,7 @@ void s_miniport::reset_gamma(dword index)
 #define k_place_agp 3           // never used
 #define k_agp_window 0x40000000
 
-// Turns an address into a physical one and says where it lies (PLACE_). With `agp` it is an address of the AGP window.
+// Turns an address into a physical one and says where it lies (k_place_). With `agp` it is an address of the AGP window.
 // @retail 0x3fe32d
 void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword agp)
 {
@@ -169,7 +169,8 @@ void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword
 	}
 }
 
-// Makes an object through which the chip may use a piece of memory; `limit` is its size - 1. Always returns 1.
+// Makes an object through which the chip may use a piece of memory; `limit` is its size - 1. It takes 16 bytes of instance memory, and `object` gets
+// what register_object needs. Always returns 1.
 // @retail 0x3fe374
 int s_miniport::create_memory_object(dword handle, dword kind, dword address, dword limit, s_graphics_object *object)
 {
@@ -228,7 +229,8 @@ int s_miniport::open_channel(s_graphics_object *object, s_channel **channel)
 	return 1;
 }
 
-// Enters an object into the table in which the chip looks handles up. Always returns 1.
+// Enters an object into the table in which the chip looks handles up. Always returns 1. As in the original, the place has 11 bits though the table
+// has only 512 entries (claim_instance_memory); it does no harm, because all handles are below 32.
 // @retail 0x3fe49b
 int s_miniport::register_object(const s_graphics_object *object)
 {
@@ -420,6 +422,8 @@ void s_miniport::stop_pusher(dword *saved)
 
 // Sets one of the two alarms, in nanoseconds: the title's, so long from now, or with `absolute` the driver's own, which stands for a retrace, at
 // that time. Each takes the place that the other one leaves free. The earlier one goes to the chip's timer.
+// As in the original: the timer gets only the low 32 bits, and handle_timer does not look whether the time has really come. So an alarm that is more
+// than 4.29 seconds away goes off too early.
 // @retail 0x3fe98d
 void s_miniport::set_alarm(qword time, dword absolute)
 {

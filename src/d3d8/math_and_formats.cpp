@@ -131,7 +131,7 @@ ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, con
 }
 
 // Inverts a matrix. Without `normalize` the result is only right up to a positive factor, which is enough for normals that the
-// chip normalizes. Returns 0, or -1 if there is no inverse.
+// chip normalizes. Returns 0, or -1 if there is no inverse; `result` is not written then.
 // @retail 0x3fd180
 dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword normalize)
 {
@@ -276,7 +276,7 @@ void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 	}
 }
 
-// Returns the number of the lowest bit that is set, which is the logarithm of a power of 2.
+// Returns the number of the lowest bit that is set, which is the logarithm of a power of 2. For 0 the result means nothing.
 // @retail 0x3fd770
 dword __fastcall d3d_lowest_bit(dword value)
 {
@@ -426,7 +426,7 @@ dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 	return mode;
 }
 
-// Finds the largest value that a depth buffer of this format can hold.
+// Finds the largest value that a depth buffer of this format can hold, as a float.
 // @retail 0x3fd970
 void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 {
@@ -470,7 +470,8 @@ __forceinline bool is_compressed(int format)
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 __forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
 
-// Calculates size, pitch and bytes of one level of a surface.
+// Calculates size, pitch and bytes of one level of a surface; of a volume the bytes of one slice. A linear surface has only one level, so `level` is
+// not looked at.
 // @retail 0x3fd9c0
 void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_width, dword *out_height, dword *out_depth, dword *out_pitch,
 	dword *out_bytes)
@@ -521,7 +522,7 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 struct s_description { dword format, type, usage, bytes, multisample, width, height; };
 CHECK_SIZE(s_description, 0x1c);
 
-// Fills in the title's description of one level of a surface.
+// Fills in the title's description of one level of a surface. The samples are those of the device if it is the back buffer, else one.
 // @retail 0x3fdb20
 void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_description *description)
 {
@@ -563,7 +564,8 @@ __forceinline dword level_bytes(int format, dword width, dword bits)
 	}
 }
 
-// Finds one level of one face of a texture: its address, pitch and bytes, and the header words of a surface for it.
+// Finds one level of one face of a texture: its address for the processor, pitch and bytes (of a volume those of one slice), and the header words
+// of a surface for it. A linear one has only one level and face, so the two numbers are not looked at.
 // @retail 0x3fdbc0
 void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes,
 	dword *out_format,
@@ -630,7 +632,8 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 }
 
 // Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels, a linear one a single level.
-// `pitch` counts only for linear ones; 0 = the width, rounded up to 64 bytes.
+// `pitch` counts only for linear ones; 0 = the width, rounded up to 64 bytes. Sizes of swizzled and compressed ones must be powers of 2, which is
+// not checked.
 // @retail 0x3fde00
 dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume,
 	dword *out_format,
@@ -677,7 +680,7 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 		line_height = height;
 		bytes = height * pitch;
 	}
-	// from the highest bits down: the logarithms, levels, format, dimensions, HEADER_ bits
+	// from the highest bits down: the logarithms, levels, format, dimensions, k_header_ bits
 	*out_format = (((((log_depth << 4 | log_height) << 4 | log_width) << 4 | levels) << 8 | format) << 4 | (volume != 0
 		? 3 : 2)) << 4 | (cube != 0 ? k_header_cube : 0) | k_header_no_border | k_header_object_a;
 	if (line_width != 0)

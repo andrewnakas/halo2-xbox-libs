@@ -122,7 +122,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 }
 
 // Commits memory from the first range of a segment that is large enough, or from the one at `wanted`, and makes one block of
-// it. `size` is in bytes and is rounded up to pages. Returns 0 if there is no such range or no memory.
+// it, which is in no list yet. `size` is in bytes and is rounded up to pages. Returns 0 if there is no such range or no memory.
 // @retail 0x2d32e9
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {
@@ -288,7 +288,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 }
 
 // Gets a free block of at least `size` bytes from the system: from what a segment has reserved, or from a new segment if the
-// heap may grow. Returns 0 if both fail.
+// heap may grow. The block is in the free lists already. Returns 0 if both fail.
 // @retail 0x2d3e3b
 s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 {
@@ -406,7 +406,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		RtlpInsertFreeBlock(heap, block, units);
 		return;
 	}
-	range = RtlpCreateUnCommittedRange(segment);
+	range = RtlpCreateUnCommittedRange(segment);   // only makes sure that there is a record for the pages; it goes back at once
 	if (range == 0)
 	{
 		RtlpInsertFreeBlock(heap, block, units);

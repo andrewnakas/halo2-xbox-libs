@@ -74,8 +74,10 @@ extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rew
 	return result;
 }
 
-// Finds the line "name=value" and copies the value, at most count - 1 characters. The file's position is behind that line then.
-// FALSE if there is none.
+// Finds "name=value", also in the middle of a line, and copies the value, at most count - 1 characters. The file's position is behind
+// that line then. FALSE if there is none, or if the line does not end within the buffer.
+// As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are
+// in the buffer when the file has ended are not searched if a line was skipped in front of them.
 // @retail 0x330a92
 extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, WCHAR *value, int count)
 {
@@ -183,8 +185,8 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 	return found;
 }
 
-// Checks that a file belongs to the saved game with this name. Returns 0, ERROR_NO_MATCH if it is another one, or why the file
-// cannot be opened. A missing file is made, and stays empty.
+// Checks that a file belongs to the saved game with this name. Returns 0, ERROR_NO_MATCH if it is another one or has no name, or why
+// the file cannot be opened. A missing file is made, and stays empty.
 // @retail 0x330d16
 extern "C" DWORD WINAPI XapiVerifyGameName(const char *path, const WCHAR *name)
 {
@@ -220,8 +222,9 @@ extern "C" void WINAPI XapiTouchDirectoryTimestamp(const char *path)
 	}
 }
 
-// Makes or opens the folder of a saved game and writes the file with its name. `result` gets the path with a backslash. Returns
-// 0 or an error code: ERROR_CANNOT_MAKE if the folder is there but not known to belong to this name.
+// Makes or opens the folder of a saved game and writes the file with its name. With `disposition` OPEN_EXISTING the folder must be
+// there, with CREATE_NEW it must not (ERROR_ALREADY_EXISTS); all other numbers accept both. `result` may be 0; it gets the path with a
+// backslash. Returns 0 or an error code: ERROR_CANNOT_MAKE if the folder is there but not known to belong to this name.
 // @retail 0x330df2
 extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size)
 {
@@ -291,7 +294,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 			{
 				error = GetLastError();
 				CloseHandle(file);
-				RemoveDirectoryA(path);
+				RemoveDirectoryA(path);              // as in the original: the file is still in the folder, which should be empty for this
 				return error;
 			}
 			left -= written;

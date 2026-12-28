@@ -8,7 +8,8 @@
 #define k_create_attributes 0x7fa7             // the attributes that a new file may get; the rest of the word are flags
 
 // Opens or makes a file. Returns INVALID_HANDLE_VALUE on failure. On success the last error is ERROR_ALREADY_EXISTS if
-// CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0.
+// CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0. TRUNCATE_EXISTING needs GENERIC_WRITE. A folder can be opened only with
+// FILE_FLAG_BACKUP_SEMANTICS. `security` and `model` are ignored.
 // @retail 0x2d2750
 HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *security, DWORD disposition, DWORD flags, HANDLE model)
 {
@@ -81,7 +82,8 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 }
 
 // Reads from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read returns TRUE
-// with 0 bytes, an overlapped one FALSE. An overlapped read that is still running gives FALSE with ERROR_IO_PENDING.
+// with 0 bytes, an overlapped one FALSE. An overlapped read that is still running gives FALSE with ERROR_IO_PENDING. `read` may be 0
+// only with `overlapped`.
 // @retail 0x2d2241
 BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAPPED *overlapped)
 {
@@ -140,7 +142,7 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 }
 
 // Writes to a file, with `overlapped` at the position that it names. FALSE on failure, and with ERROR_IO_PENDING if an
-// overlapped write is still running.
+// overlapped write is still running. `written` may be 0 only with `overlapped`.
 // @retail 0x2d232e
 BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *written, OVERLAPPED *overlapped)
 {

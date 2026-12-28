@@ -51,7 +51,7 @@ dword __stdcall d3d_video_settings()
 	return g_video_settings;
 }
 
-// Finds the first mode for the console's region and cable in the list.
+// Finds the first mode for the console's region and cable in the list; the last one of the list if there is none.
 // @retail 0x3ff638
 const s_video_mode *__stdcall d3d_first_video_mode()
 {
@@ -85,6 +85,7 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 	miniport->set_alarm(miniport->next_retrace_time, 1);
 }
 
+// for start_timer: nanoseconds from one retrace to the next
 #define k_interval_50_hertz 20000000
 #define k_interval_60_hertz 16683350            // 59.94 hertz
 
@@ -92,7 +93,9 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 #define SAME_BIT(a, b) (!((~(a) ^ ~(b)) & 1))
 
 // Finds the mode that fits the title's wishes and keeps it for the next swap, which switches to it. Returns E_FAIL if there is
-// none that the console's settings allow. `pitch` is that of the pictures.
+// none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable no mode is looked for, and `display_mode` is 0.
+// As in the original: k_show_emulate_refresh starts the timer even if the function then fails, and nothing stops it when a later call wants no
+// emulation; the timer goes on counting the retraces until the device is closed.
 // @retail 0x3ff6b1
 HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, dword flags, dword format, dword pitch)
 {

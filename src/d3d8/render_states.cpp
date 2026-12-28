@@ -5,10 +5,12 @@
 #include "d3d8_lib.h"
 #include "layout_checks.h"
 
+#define k_widest_line 511           // eighths of a pixel, the 9 bits that the chip has for it
+
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters);
 
 // Makes the only device: chooses the usual sizes of the push buffer if the title has set none, and opens the device. On failure
-// everything is closed again and the error is returned; `result` is then null.
+// everything is closed again and the error is returned; `*result` is then null. `result` itself may be null.
 // @retail 0x3f5240
 HRESULT __stdcall Direct3D_CreateDevice(dword adapter, dword type, void *window, dword flags, const s_parameters *parameters, s_device **result)
 {
@@ -192,14 +194,14 @@ void __stdcall D3DDevice_SetRenderState_TextureFactor(dword value)
 	g_render_states[_rs_texture_factor] = value;
 }
 
-// Sets the width of lines, a float in pixels. The chip gets eighths of a pixel, at most 511.
+// Sets the width of lines, a float in the title's pixels. The chip gets eighths of a pixel of the target, at most k_widest_line.
 // @retail 0x3f5730
 void __stdcall D3DDevice_SetRenderState_LineWidth(dword value)
 {
 	s_device *device = g_current_device;
 	dword width = d3d_float_to_int(as_float(value) * device->scale * 8.0f + 0.5f);
-	if (width > 511)
-		width = 511;
+	if (width > k_widest_line)
+		width = k_widest_line;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), width);
 	device->put = push + 2;
@@ -207,7 +209,7 @@ void __stdcall D3DDevice_SetRenderState_LineWidth(dword value)
 }
 
 // Switches the noise that hides the coarse colors of DXT1 textures. It is used only for targets of 32 bits a pixel, and is
-// switched by a software command.
+// switched by a software command. `value` must be 0 or 1: it is compared with the bit k_device_noise.
 // @retail 0x3f57a0
 void __stdcall D3DDevice_SetRenderState_Dxt1NoiseEnable(dword value)
 {
@@ -305,7 +307,7 @@ void __stdcall D3DDevice_SetRenderState_ZBias(dword value)
 	g_render_states[_rs_z_bias] = value;
 }
 
-// Sets how many samples the back buffer has for a pixel (a SAMPLES_ number).
+// Sets how many samples the back buffer has for a pixel (a k_samples_ number).
 // @retail 0x3f5a60
 void __stdcall D3DDevice_SetRenderState_MultiSampleMode(dword value)
 {
@@ -325,7 +327,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleRenderTargetMode(dword value)
 		d3d_update_scale(device, 0);
 }
 
-// Switches antialiasing. The viewport moves by half a pixel with it.
+// Switches antialiasing. If the target has several samples for a pixel, the viewport moves by half a pixel with it.
 // @retail 0x3f5ac0
 void __stdcall D3DDevice_SetRenderState_MultiSampleAntiAlias(dword value)
 {
@@ -423,7 +425,7 @@ void __stdcall D3DDevice_SetRenderState_VertexBlend(dword value)
 	g_render_states[_rs_vertex_blend] = value;
 }
 
-// Sets which program (PROGRAM_) each texture stage of the pixel shader runs, 5 bits for each stage.
+// Sets which program (k_program_) each texture stage of the pixel shader runs, 5 bits for each stage.
 // @retail 0x3f5cc0
 void __stdcall d3d_set_state_texture_programs(dword value)
 {
@@ -458,8 +460,8 @@ full:
 	}
 }
 
-// Sets where a stage gets its coordinates: one of the vertex, or generated ones (normal, position or reflection), which the
-// high half chooses.
+// Sets where a stage gets its coordinates: from a set of the vertex, whose number is the low half, or generated ones (k_coordinates_from_..), which
+// the high half chooses.
 // @retail 0x3f5d20
 void __stdcall D3DDevice_SetTextureStageState_TexCoordIndex(dword stage, dword value)
 {
@@ -510,7 +512,7 @@ void __stdcall D3DDevice_SetTextureStageState_TexCoordIndex(dword stage, dword v
 }
 
 // Sets a value of a stage's bump environment (matrix, scale, offset). Without a pixel shader the stage behind it uses the
-// value, so it goes there; the first unit of the chip has none.
+// value, so it goes there; the first unit of the chip has none. What belongs to no unit (stage 0 with a pixel shader, stage 3 without) is only kept.
 // @retail 0x3f5e30
 void __stdcall D3DDevice_SetTextureStageState_BumpEnv(dword stage, dword state, dword value)
 {
@@ -526,7 +528,7 @@ void __stdcall D3DDevice_SetTextureStageState_BumpEnv(dword stage, dword state, 
 	g_stage_states[stage][state] = value;
 }
 
-// Sets the color outside of a texture.
+// Sets the color outside of a texture. It goes to the chip as it is.
 // @retail 0x3f5ea0
 void __stdcall D3DDevice_SetTextureStageState_BorderColor(dword stage, dword value)
 {
@@ -601,7 +603,7 @@ push_dword *__stdcall d3d_push_bump_environments(push_dword *push, s_device *dev
 struct s_vector4 { float x, y, z, w; };
 CHECK_SIZE(s_vector4, 0x10);
 
-// Calculates offset and scale that turn the projected position into pixels and depth.
+// Calculates offset and scale that turn the projected position into pixels of the target and values of the depth buffer.
 // @retail 0x3f6060
 void __stdcall d3d_viewport_transform(s_vector4 *offset, s_vector4 *scale)
 {
@@ -628,7 +630,9 @@ void __stdcall d3d_viewport_transform(s_vector4 *offset, s_vector4 *scale)
 	scale->w = 0.0f;
 }
 
-// Writes the viewport and the range of depths outside of which is clipped. Returns the next free place.
+// Writes the viewport and the range of depths outside of which is clipped, which it calculates if the title has not set one. For programs and
+// transformed vertices the viewport is an offset and a scale (none if the title uses all constants); for the fixed pipeline only an offset, because
+// d3d_update_projection puts the scale into the matrix. Returns the next free place.
 // @retail 0x3f6190
 push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 {
@@ -729,6 +733,7 @@ void __stdcall d3d_send_depth_bits()
 	device->miniport.debug_registers[k_debug_depth] &= ~k_debug_depth_keep_uncompressed;
 	if (g_render_states[_rs_keep_uncompressed] != 0)
 		device->miniport.debug_registers[k_debug_depth] |= k_debug_depth_keep_uncompressed;
+	// 0x10000000 goes too, though nothing sets it
 	device->miniport.debug_registers[k_debug_depth_2] &= ~(k_debug_depth_2_read | k_debug_depth_2_always_read | 0x10000000);
 	if (g_render_states[_rs_depth_always_read] != 0)
 		device->miniport.debug_registers[k_debug_depth_2] |= k_debug_depth_2_always_read;
@@ -807,8 +812,8 @@ void __stdcall d3d_update_scale(s_device *device, void *viewport)
 		device->detail_bias = g_detail_biases[d3d_float_to_int(scale + scale + 0.5f)];
 		g_changes |= k_changed_textures | k_changed_points;
 		dword line = d3d_float_to_int(as_float(g_render_states[_rs_line_width]) * scale * 8.0f + 0.5f);
-		if (line > 511)
-			line = 511;
+		if (line > k_widest_line)
+			line = k_widest_line;
 		push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), line);
 		push += 2;
 	}

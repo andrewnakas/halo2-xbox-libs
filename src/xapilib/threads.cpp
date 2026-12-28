@@ -107,13 +107,13 @@ void WINAPI XapiThreadStartup(thread_start start, void *parameter)
 		result = start(parameter);
 		XapiCallThreadNotifyRoutines(FALSE);
 	}
-	__except (UnhandledExceptionFilter(_exception_info()))
+	__except (UnhandledExceptionFilter(_exception_info()))      // never 1, so nothing is handled here
 	{
 	}
 	PsTerminateSystemThread(result);
 }
 
-// Starts a thread. Returns 0 on failure; but at a raised interrupt level, or in a thread without variables of its own, a
+// Starts a thread. `stack_size` is in bytes, 0 means that of the title; `id` may be 0. Returns 0 on failure; but at a raised interrupt level, or in a thread without variables of its own, a
 // failure leaves the result undefined, as in the original.
 // @retail 0x2d21c6
 HANDLE WINAPI CreateThread(void *security, DWORD stack_size, thread_start start, void *parameter, DWORD flags, DWORD *id)

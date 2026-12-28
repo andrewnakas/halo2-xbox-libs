@@ -150,7 +150,8 @@ CHECK_SIZE(s_image_section, 0x28);
 extern "C" qword WINAPI XapiChangeCodeSelectorLimit(s_selector selector);   // code_selector.asm; returns the old one
 
 // Lowers the limit of the kernel's code selector to where its start-up code began, so that nothing behind it can be executed;
-// that code is the last section of the image and is not needed any more.
+// that code is the last section of the image and is not needed any more. As the limit is the last page that counts, the first page of
+// that section can still be executed.
 // @retail 0x2d1e10
 void WINAPI XapiRestrictCodeSelectorLimit(void)
 {

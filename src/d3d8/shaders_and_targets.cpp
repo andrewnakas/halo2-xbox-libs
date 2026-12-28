@@ -106,7 +106,7 @@ void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 	}
 }
 
-// Keeps copies of the constants and the program that a shader's push buffer code loads.
+// Keeps copies of the constants and the program that a shader's push buffer code loads. A dword 0 ends that code.
 // @retail 0x3f6ac0
 void __stdcall d3d_remember_shader(s_shader *shader, dword address)
 {
@@ -233,8 +233,9 @@ void __stdcall d3d_select_shader(dword handle, dword address)
 
 extern const dword g_fixed_pipeline_constants[12];
 
-// Sets how many constants vertex programs have (CONSTANTS_), and with k_constants_no_viewport that the library puts nothing of its own
-// there. k_constants_fixed restores what the fixed pipeline needs.
+// Sets how many constants vertex programs have (k_constants_), and with k_constants_no_viewport that the library puts nothing of its own
+// there. k_constants_fixed restores what the fixed pipeline needs: three constants from number 60 on, the planes of the texture
+// coordinates and of the fog, and the eye position.
 // @retail 0x3f6e10
 void __stdcall D3DDevice_SetShaderConstantMode(dword mode)
 {
@@ -267,8 +268,8 @@ extern const dword g_pass_through_program[48];
 extern const dword g_pass_through_program_affine[44];
 extern const dword g_pass_through_program_no_fog[48];
 
-// Loads the small vertex program for vertices that are transformed already, with scale and offset as its constants. Does
-// nothing for other vertices.
+// Loads the small vertex program for vertices that are transformed already, with scale and offset as its constants. There are three: one for
+// fog mode 0, and else one for a projection that leaves w alone and one for all others. Does nothing for other vertices.
 // @retail 0x3f6f40
 void __stdcall d3d_load_pass_through_program(s_device *device)
 {
@@ -310,8 +311,8 @@ void __stdcall d3d_load_pass_through_program(s_device *device)
 	device->put = d3d_push_program(push + 13, program, count);
 }
 
-// Sets the vertex shader: an odd handle is a shader record + 1, an even one a vertex format code. Colors that the vertices do
-// not have get usual values.
+// Sets the vertex shader: an odd handle is a shader record + 1, an even one a vertex format code. A shader with a program has it loaded to place 0.
+// For the others, colors that the vertices do not have become white (diffuse) or 0 (specular).
 // @retail 0x3f7060
 void __stdcall d3d_set_vertex_shader(dword handle)
 {
@@ -628,8 +629,8 @@ __forceinline void put_slot(push_dword *place, dword *format, const s_shader::s_
 	*format = (stream.stride << 8) + slot.format;
 }
 
-// Lets the vertices come from streams that the title gives directly, past the usual stream sources. Handle 0 goes back to
-// those.
+// Lets the vertices come from streams that the title gives directly, past the usual stream sources; each needs a buffer, and there may be 16. The
+// device holds a reference to each buffer. Handle 0 goes back to the usual sources.
 // @retail 0x3f7440
 void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream *streams)
 {
@@ -733,7 +734,7 @@ __forceinline bool is_compressed(int format)
 	return compressed;
 }
 
-// Returns the bytes of the first level of a surface.
+// Returns the bytes of the first level of a surface; of a cube one face, of a volume one slice.
 // @retail 0x3f7660
 dword __stdcall d3d_first_level_size(const s_surface *surface)
 {
@@ -787,7 +788,8 @@ void d3d_fill_unused_table()
 }
 
 // Gives the device other buffers and another video mode. Waits for the chip and for a picture that is still to be shown. On
-// failure of the buffers they are all freed again; the error is returned.
+// failure of the buffers they are all freed again; if there is no such video mode, the new buffers stay, but nothing makes them the render target.
+// The error is returned.
 // @retail 0x3f77c0
 HRESULT __stdcall D3DDevice_Reset(const s_parameters *parameters)
 {
@@ -813,7 +815,8 @@ HRESULT __stdcall D3DDevice_Reset(const s_parameters *parameters)
 	return 0;
 }
 
-// Sets target and depth buffer, null for the target keeps the old one. The viewport becomes the whole target.
+// Sets target and depth buffer; null for the target keeps the old one, null for the depth buffer means none. The device holds a reference to each.
+// The viewport becomes the whole target.
 // @retail 0x3f7870
 void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 {
@@ -877,7 +880,8 @@ void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 	D3DDevice_SetRenderState_Dxt1NoiseEnable(g_render_states[_rs_noise]);
 }
 
-// Sets target and depth buffer of the same size and format as before; only the addresses are sent.
+// Sets target and depth buffer of the same size and format as before; only the addresses are sent. The target must not be null here. `flags` is
+// not looked at.
 // @retail 0x3f7b30
 void __stdcall D3DDevice_SetRenderTargetFast(s_surface *target, s_surface *depth, dword flags)
 {

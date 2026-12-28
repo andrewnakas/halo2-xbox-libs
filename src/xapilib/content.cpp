@@ -33,16 +33,16 @@ void WINAPI XapiComputeContentMetadataFileName(const char *directory, char *path
 	strcpy(path + length, g_content_metadata_name);
 }
 
-// The key for the signatures of a title's content. It is made from the key of the console's disk, so content works on this
-// console only.
+// The key for the signatures of a title's content, k_digest_size bytes. It is made from the key of the console's disk, so content
+// works on this console only.
 // @retail 0x2d2919
 void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key)
 {
 	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), &title_id, sizeof(title_id), 0, 0, key);
 }
 
-// Signs the head of a signed file, from `magic` on; what is longer than an s_content_header is read from the file, behind its
-// position. FALSE if that fails.
+// Signs the head of a signed file, from `magic` on; what is longer than an s_content_header is read from the file, from its
+// present position on. `title_id` 0 means the title that the head names. FALSE if reading fails.
 // @retail 0x2d2938
 BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest)
 {
@@ -85,8 +85,9 @@ BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_con
 	return TRUE;
 }
 
-// Reads the head of a signed file and, if `verify` is set, checks its signature. FALSE on failure: ERROR_INVALID_DATA if it is
-// no such file, ERROR_ACCESS_DENIED if the signature is wrong.
+// Reads the head of a signed file and, if `verify` is set, checks its signature. A head shorter than an s_content_header is filled
+// up with 0. FALSE on failure: ERROR_INVALID_DATA if the magic number is wrong, ERROR_ACCESS_DENIED if the signature is wrong,
+// another error if the file is too short or cannot be read.
 // @retail 0x2d2a1d
 BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL verify, s_content_header *header)
 {
@@ -106,6 +107,7 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	size = header->header_size;
 	if (size > sizeof(*header))
 		size = sizeof(*header);
+	// as in the original: a header_size below k_first_read is not refused, and the length to read wraps around
 	status = NtReadFile(file, 0, 0, 0, &io, (BYTE *)header + k_first_read, size - k_first_read, 0);
 	if (!NT_SUCCESS(status))
 		goto failed;
@@ -140,8 +142,8 @@ done:
 	return result;
 }
 
-// Reads the options of content, if it has any, and calculates a digest over the head and the first 12 bytes of them. FALSE with
-// ERROR_INVALID_DATA if something is wrong with them.
+// Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first 12 bytes of
+// them. FALSE with ERROR_INVALID_DATA if they cannot be read or are not as expected; TRUE without options.
 // @retail 0x2d2afe
 extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_content_header *header, s_loaded_content *content)
 {
@@ -161,6 +163,7 @@ extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_conte
 		if (read != sizeof(*options) || options->size != sizeof(*options) || options->version != k_content_options_version)
 			goto failed;
 		XcSHAInit_2d6f90(context);
+		// as in the original: for a head longer than an s_content_header this reads past the record
 		XcSHAUpdate_2d6f8a(context, &header->title_id, header->header_size - k_title_id_at);
 		XcSHAUpdate_2d6f8a(context, options, k_options_signed);
 		XcSHAFinal_2d6f84(context, content->digest);
@@ -214,7 +217,8 @@ extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 	return 0;
 }
 
-// The folder for a piece of content, on T: for this title and on W: for the one that is connected there. `path` needs 23 bytes.
+// The folder for a piece of content, on T: for this title (or `title_id` 0) and on W: for the one that is connected there. `path`
+// needs 23 bytes.
 // FALSE with ERROR_ACCESS_DENIED for any other title.
 // @retail 0x2d2c8f
 extern "C" BOOL WINAPI XGetContentInstallLocationFromIDs(DWORD title_id, ULARGE_INTEGER offering, char *path)
@@ -234,8 +238,9 @@ extern "C" BOOL WINAPI XGetContentInstallLocationFromIDs(DWORD title_id, ULARGE_
 	return TRUE;
 }
 
-// Copies a signed file and signs it again for this console and title; without `source_path` the target itself is signed again.
-// FALSE on failure; a copy that was begun is deleted then.
+// Copies a signed file and signs it again for this console and for `title_id`, where 0 means this title; without `source_path` the
+// target itself is signed again. `flags` are k_install_ flags. FALSE on failure; a copy that was begun is deleted then, unless the
+// signing itself failed.
 // @retail 0x2d2ce1
 extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, const char *source_path, const char *target_path, DWORD flags)
 {
@@ -295,6 +300,8 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		header.flags |= k_content_usable;
 	else
 		header.flags &= ~k_content_usable;
+	// as in the original: if the old signature was checked, the file's position is behind the whole head already, so of a head longer
+	// than an s_content_header the wrong bytes are signed
 	if (!XapiComputeContentHeaderSignature(target, 0, &header, header.signature))
 		return FALSE;                        // as in the original: the target stays open
 	{
@@ -354,8 +361,9 @@ extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 	return FALSE;
 }
 
-// Loads the signatures of a piece of content and checks them. Returns 0 on failure. The caller frees them with
-// XCloseContentSignatures.
+// Loads the signatures of a piece of content and checks them; `title_id` 0 means this title. Returns 0 on failure:
+// ERROR_FILE_NOT_FOUND if the content is not usable or has no signatures; if their digest is wrong, no error is set. The caller
+// frees them with XCloseContentSignatures.
 // @retail 0x2d2f6d
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD title_id, const char *path)
 {

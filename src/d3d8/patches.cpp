@@ -1,14 +1,15 @@
-// Repairing recorded push buffers that are run again, text for the debugger, and the inputs of the color combiners for combiners.cpp.
+// Three functions that have nothing to do with each other: d3d_run_patches repairs recorded push buffers that are run again (s_miniport::run_command
+// calls it), d3d_debug_print writes text for the debugger, and d3d_combiner_input makes the inputs of the color combiners for combiners.cpp.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
 
 extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, char *arguments);
-void __cdecl function_36d1e2(const char *text);
+void __cdecl function_36d1e2(const char *text);      // the kernel's DbgPrint
 
 struct s_patch
 {
-	dword target;             // the address in the push buffer to which the recorded commands return, and PATCH_ bits
+	dword target;             // the address in the push buffer to which the recorded commands return, and k_patch_ bits
 	long next;                // another one, 0 or -1 = none
 	dword *place;             // the end of the recorded commands
 	dword *data;              // blocks: bytes, offset, contents; bytes 0xffffffff ends them
@@ -53,7 +54,7 @@ void __stdcall d3d_run_patches(s_patch *patch)
 	while ((dword)(next + 1) > 1);      // neither 0 nor -1
 }
 
-// Prints a text for the debugger, at most 259 characters.
+// Prints a text for the debugger, at most 259 characters: a longer one is cut, and has no 0 at its end then, as in the original.
 // @retail 0x403320
 void __cdecl d3d_debug_print(const char *format, ...)
 {

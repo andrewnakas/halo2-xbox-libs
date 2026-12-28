@@ -43,8 +43,8 @@ __forceinline void read_field(s_miniport *miniport)
 		miniport->first_field = field == 0;
 }
 
-// The chip's interrupt: does what must be done at once, which is the address of the second half picture, and leaves the rest to
-// d3d_handle_deferred. Returns 0 if the interrupt was not the chip's.
+// The chip's interrupt: does what must be done at once, which is the address for the half picture that comes now, if the mode has any, and leaves
+// the rest to d3d_handle_deferred. Until that is done the chip does not interrupt again. Returns 0 if the interrupt was not the chip's.
 // @retail 0x3feac0
 byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
 {
@@ -188,8 +188,8 @@ dword s_miniport::handle_retrace()
 	return 0;
 }
 
-// An alarm of the timer: either the title's, whose callback it calls, or that of a retrace that the timer replaces. Always
-// returns 0.
+// An alarm of the timer: either the title's, whose callback it calls once, or that of a retrace that the timer replaces. The alarm that was set
+// counts as due without a look at the clock. Always returns 0.
 // @retail 0x3feea0
 dword s_miniport::handle_timer()
 {
@@ -282,7 +282,8 @@ __forceinline void report_error(dword type, dword source, dword method, dword da
 	__asm int 3
 }
 
-// An interrupt of the queue: skips what it could not run and starts it again. Returns what is left.
+// An interrupt of the queue. After an error in the queue itself it starts it again; after an error in the push buffer it prints it, stops in the
+// debugger and then passes over one dword. Returns what is left, not 0 if there is more to do.
 // @retail 0x3ff0b0
 dword __stdcall d3d_handle_fifo(s_miniport *miniport)
 {
@@ -354,7 +355,7 @@ struct s_swap                 // for the title's callback
 };
 CHECK_SIZE(s_swap, 0x14);
 
-// Runs a software command from the push buffer (COMMAND_), for which the chip has stopped.
+// Runs a software command from the push buffer (k_command_), for which the chip has stopped. An unknown one is printed and stops in the debugger.
 // @retail 0x3ff240
 void s_miniport::run_command(dword data)
 {

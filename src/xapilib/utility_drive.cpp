@@ -21,7 +21,7 @@ extern "C"
 #define k_no_entry 0xffffffff
 
 // Chooses the partition for the utility drive and notes it in the table on the disk. The title keeps the one that it had; else
-// it gets one that no entry names, else the one used longest ago. `format` says whether that must be formatted. If the content
+// it gets one that no valid entry names, else the one used longest ago. `format` says whether that must be formatted. If the content
 // is `temporary`, the title's entry goes to the end of the table and is not valid, so the partition is the next to be taken.
 // @retail 0x2d592c
 NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *format)
@@ -182,8 +182,8 @@ extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 	return XapiFormatFATVolumeEx(&target, CLUSTER_SIZE);
 }
 
-// Connects drive N: with a second partition for temporary files and formats it. Drive Z: must be mounted already. FALSE on
-// failure.
+// Connects drive N: with a second partition for temporary files and formats it. Its entry in the table is not valid, so the next title
+// that needs a partition can take it. Drive Z: must be mounted already. FALSE on failure.
 // @retail 0x2d5d0a
 extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 {

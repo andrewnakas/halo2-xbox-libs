@@ -3,8 +3,8 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-// Allocates memory that is contiguous in physical memory too, at `address`, or anywhere if that is k_any_address. Returns 0 with
-// ERROR_NOT_ENOUGH_MEMORY on failure.
+// Allocates memory that is contiguous in physical memory too, at `address`, or anywhere if that is k_any_address; only then
+// `alignment` counts. Both are in bytes. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 // @retail 0x2d156a
 void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment, DWORD protect)
 {
@@ -26,7 +26,7 @@ void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment,
 	return memory;
 }
 
-// The same, between two physical addresses. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+// The same, between two physical addresses; `highest` is the last byte that may be used. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 // @retail 0x2d15ad
 void *WINAPI XPhysicalAllocEx(SIZE_T size, ULONG_PTR lowest, ULONG_PTR highest, ULONG_PTR alignment, DWORD protect)
 {

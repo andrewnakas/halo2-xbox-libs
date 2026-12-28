@@ -8,7 +8,7 @@ extern "C"
 	void *__cdecl memmove(void *, const void *, unsigned int);
 	unsigned long __cdecl _exception_code(void);
 
-	extern DWORD g_heap_debug_flags;                          // HEAP_DEBUG_ flags; nothing in this library sets them
+	extern DWORD g_heap_debug_flags;                          // k_heap_debug_ flags; nothing in this library sets them
 	extern SIZE_T g_heap_segment_reserve;                     // default: bytes that a new segment of a heap reserves
 	extern SIZE_T g_heap_segment_commit;                      // default: bytes of it that are committed at once
 	extern SIZE_T g_heap_decommit_total_threshold;            // default: with so many bytes free, freed pages go back to the kernel
@@ -37,8 +37,9 @@ extern "C"
 	if (settings.direct_threshold == 0 || settings.direct_threshold > k_maximum_direct_threshold) \
 		settings.direct_threshold = k_maximum_direct_threshold;
 
-// Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default.
-// Returns 0 on failure.
+// Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default. `lock` is
+// the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may be 0, and
+// count only if their length is right. Returns 0 on failure.
 // @retail 0x2d426c
 HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)
 {
@@ -225,7 +226,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	}
 	heap->lock = (PRTL_CRITICAL_SECTION)lock;
 	if (!RtlpInitializeHeapSegment(heap, (s_heap_segment *)((BYTE *)heap + size), 0, segment_flags, committed, uncommitted, (BYTE *)committed + reserve))
-		return 0;
+		return 0;                            // as in the original: the heap's own memory is not given back
 	heap->field_38 = 0;
 	heap->segment_reserve = settings.segment_reserve;
 	heap->segment_commit = settings.segment_commit;
@@ -239,7 +240,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	return heap;
 }
 
-// Gives all memory of a heap back to the system. Returns 0 always.
+// Gives all memory of a heap back to the system, except what the caller of RtlCreateHeap has brought. Returns 0 always.
 // @retail 0x2d3861
 HANDLE WINAPI RtlDestroyHeap(HANDLE handle)
 {

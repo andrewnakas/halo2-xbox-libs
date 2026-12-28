@@ -48,7 +48,7 @@ CHECK_SIZE(s_find_other, 0x10);
 
 // Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]"; the language's
 // value wins. `left` is the text's length in bytes and is counted down, `count` the room in `value` in characters, and language
-// 0 means the owner's. FALSE if the name does not occur.
+// 0 means the owner's. FALSE if the name does not occur; `value` can be written all the same.
 // @retail 0x3303f9
 extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, DWORD language, const WCHAR *name, WCHAR *value, int count)
 {
@@ -114,6 +114,7 @@ process:
 				cut = FALSE;
 			else if (*line == '[')
 			{
+				// as in the original: FALSE also if "[Default]" had a value and only the language's section did not
 				if ((found & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
 					return FALSE;
 				in_section = FALSE;
@@ -159,7 +160,7 @@ process:
 }
 
 // Adds to a found folder what its signed file says: offering, kind and name. FALSE if this is no usable content, or if none of
-// its bits is in `kind_bits`; 0 accepts all.
+// its bits is in `kind_bits`; 0 accepts all. The signature is not checked.
 // @retail 0x330659
 extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD kind_bits, const char *directory, DWORD directory_length)
 {

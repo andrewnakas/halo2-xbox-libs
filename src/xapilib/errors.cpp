@@ -39,7 +39,7 @@ DWORD WINAPI XapiSetLastNTError(NTSTATUS status)
 	return error;
 }
 
-// Raises an exception with at most 15 parameters.
+// Raises an exception with at most 15 parameters; what is more is left out. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
 // @retail 0x2d202e
 void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *arguments)
 {
@@ -72,8 +72,8 @@ exception_filter WINAPI SetUnhandledExceptionFilter(exception_filter filter)
 	return previous;
 }
 
-// Asks the debug monitor first and then the title's filter. Returns -1 if the filter wants to go on where the exception
-// happened, else 0: the search for a handler goes on.
+// Asks the debug monitor first and, unless that has dealt with the exception, the title's filter. Returns -1 if the filter wants to
+// go on where the exception happened, else 0: the search for a handler goes on, also if the monitor has dealt with it.
 // @retail 0x2d20f2
 LONG WINAPI UnhandledExceptionFilter(void *pointers)
 {

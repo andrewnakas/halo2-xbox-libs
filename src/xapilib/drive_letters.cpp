@@ -51,9 +51,9 @@ NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, co
 	return status;
 }
 
-// Connects a drive letter with the folder `name` below `directory`; both are made if they are missing and `create` is set. If
-// `title` is given, the title's name and pictures are written into the folder too, unless they are there. Returns the status of
-// the step that failed.
+// Connects a drive letter with the folder `name` below `directory`. `directory` is made if it is missing, `name` only if `create`
+// is set; `touch` sets the time of its last change to now. If `title` is given, the title's name and pictures are written into the
+// folder too, unless they are there. Returns the status of the step that failed.
 // @retail 0x2d174f
 NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title, BOOL touch)
 {

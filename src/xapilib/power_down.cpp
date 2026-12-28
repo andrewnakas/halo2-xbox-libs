@@ -35,7 +35,7 @@ extern "C" void WINAPI XapiAutoPowerDownTimeout(PKDPC, PVOID, PVOID, PVOID)
 		HalInitiateShutdown();
 }
 
-// Reads the setting and starts the timer. If the setting cannot be read, the console stays on.
+// Reads the setting and starts the timer. The console stays on if the setting cannot be read, and always if it is an arcade machine.
 // @retail 0x2d6031
 void WINAPI XapiInitAutoPowerDown(void)
 {

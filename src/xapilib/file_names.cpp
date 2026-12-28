@@ -194,7 +194,9 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 	} while (NT_SUCCESS(status));
 	if (status == STATUS_NO_MORE_FILES || status == STATUS_NO_SUCH_FILE)
 	{
-		memset(&basic, 0, sizeof(basic));    // the folder may be read only itself; the attributes are those of the last file in it
+		// the folder may be read only itself. As in the original the attributes are not its own but those of the last file in it, or
+		// what stood in the buffer before if it was empty
+		memset(&basic, 0, sizeof(basic));
 		basic.FileAttributes = (buffer->FileAttributes & KEPT_ATTRIBUTES) | FILE_ATTRIBUTE_NORMAL;
 		NtSetInformationFile(directory, &io, &basic, sizeof(basic), FileBasicInformation);
 		disposition.DeleteFile = TRUE;

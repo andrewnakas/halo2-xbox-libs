@@ -17,6 +17,6 @@ state_changes.cpp: 3ff920 3ffa80 3ffe00 400000 4005c0 400660 400900 400750 400a2
 texture_matrices.cpp: 4001f0 | One more part of that: the matrices of the texture coordinates.
 film.cpp: 401230 4015e0 401690 | Pictures and films for a tool on another computer: begin with d3d_film_after_swap.
 chip_setup.cpp: 401c33 401d96 401e96 401f65 401f9b 401fcb 40203c 4022b8 4022f7 402418 402451 4024d6 4026ce 402868 402898 | The driver: first values of the chip's registers, its instance memory, switching channels: begin with s_miniport::claim_instance_memory.
-patches.cpp: 403280 403320 403360 | Repairing recorded push buffers, text for the debugger, inputs of the color combiners.
+patches.cpp: 403280 403320 403360 | Three functions that have nothing to do with each other: repairing recorded push buffers that are run again, text for the debugger, inputs of the color combiners.
 combiners.cpp: 403400 | The texture stage states as a program of the color combiners (d3d_send_combiners), sent before a draw too.
 palette.cpp: | Access to palettes, only in line in the executable. Must be the last file.

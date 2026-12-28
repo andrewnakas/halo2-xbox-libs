@@ -7,7 +7,8 @@
 #include "d3d8_miniport.h"
 
 
-// Switches all units of the chip on and calculates the rates of its three clocks from their dividers.
+// Switches all units of the chip on, after keeping what was on for s_miniport::stop, and calculates the rates of its three clocks (memory, pixels,
+// core) from their dividers.
 // @retail 0x401c33
 void s_miniport::read_clocks()
 {

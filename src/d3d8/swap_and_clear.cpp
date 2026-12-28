@@ -59,8 +59,8 @@ void __stdcall d3d_save_states(s_saved_state *saved)
 	}
 }
 
-// Restores them, with the start of the vertex program that was overwritten. On a "pure" device there is no copy of the program and of the
-// pixel shader's states, so these stay as they are.
+// Restores them, with the start of the vertex program that was overwritten. On a "pure" device (k_device_no_copies) there is no copy of the program,
+// of the pixel shader's states and of the render states below k_first_marked_state, so these stay as d3d_set_quad_states has left them.
 // @retail 0x3f91d0
 void __stdcall d3d_restore_states(s_saved_state *saved)
 {
@@ -130,7 +130,7 @@ void __stdcall d3d_target_front_buffer(s_device *device)
 	D3DDevice_SetTexture(3, 0);
 }
 
-// Remembers targets, textures and viewport, with a reference to each.
+// Remembers targets, textures and viewport, with a reference to each surface.
 // @retail 0x3f94a0
 void __stdcall d3d_save_targets(s_device *device)
 {
@@ -184,7 +184,8 @@ __forceinline void set_vertex_data(dword index, float a, float b)
 	device->put = push_two(push, METHOD(2, NV097_SET_VERTEX_DATA2F_M) + index * 8, a, b);
 }
 
-// Draws the texture of stage 0 over the whole render target, as one triangle of four times the size, which the target cuts off.
+// Draws the texture of stage 0 over the whole render target, as one triangle of four times the width and height, which the target cuts off. The
+// scales of the back buffer say how many texels go into a pixel.
 // @retail 0x3f9620
 void __stdcall d3d_draw_screen_quad(s_device *device)
 {
@@ -211,8 +212,8 @@ void __stdcall d3d_draw_screen_quad(s_device *device)
 	D3DDevice_End();
 }
 
-// The command that shows the picture at `address`; its lowest bits say for how many retraces the last one stays, from the render state
-// for the interval.
+// The command that shows the picture at `address`; its lowest three bits say for how many retraces the last one stays (at most 3), from the render
+// state for the interval, and k_show_at_once that a late picture does not wait for the next retrace.
 __forceinline dword flip_command(dword address)
 {
 	dword interval = g_render_states[_rs_interval];
@@ -388,8 +389,7 @@ void __stdcall d3d_switch_display_mode(s_device *device)
 	device->miniport.mode_pending = 0;
 }
 
-// Remembers the fence of this swap, so that the title cannot get more than two pictures ahead, and switches the video mode if
-// that is still to be done.
+// Remembers the fence of this swap for next_picture, and switches the video mode if that is still to be done.
 // @retail 0x3f9cc0
 void __stdcall d3d_finish_swap(s_device *device)
 {
@@ -399,7 +399,7 @@ void __stdcall d3d_finish_swap(s_device *device)
 		d3d_switch_display_mode(device);
 }
 
-// Sets a fence, waits for the fence of an earlier swap (swap_times), and counts this one.
+// Sets a fence, waits for the fence of the swap before the last one, so that the title cannot get more than two pictures ahead, and counts this one.
 __forceinline void next_picture(s_device *device)
 {
 	d3d_set_fence(0);
@@ -410,7 +410,8 @@ __forceinline void next_picture(s_device *device)
 }
 
 // Shows the finished picture, either by exchanging the buffers or, with multisampling or scaling, by drawing it into the front
-// buffer. The SWAP_ bits divide this into steps; 0 does all. Returns the number of the swap.
+// buffer. The k_swap_ bits divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does anything. Returns the number of
+// the swap.
 // @retail 0x3f9d00
 dword __stdcall D3DDevice_Swap(dword flags)
 {
@@ -445,7 +446,8 @@ dword __stdcall D3DDevice_Swap(dword flags)
 	return device->swap_count;
 }
 
-// Lets the title draw into a smaller part of the back buffer; at the swap it is stretched to the whole picture.
+// Lets the title draw into a smaller part of the back buffer; at the swap it is stretched to the whole picture. The scales are parts of the picture's
+// width and height, 1 = all of it.
 // @retail 0x3f9df0
 void __stdcall D3DDevice_SetBackBufferScale(float scale_x, float scale_y)
 {
@@ -478,6 +480,8 @@ void __stdcall D3DDevice_SetBackBufferScale(float scale_x, float scale_y)
 }
 
 // Draws a texture into another surface, `scale` texels for each pixel, and restores the state.
+// As in the original: the gaussian filter is written into the stage's states after these were sent, and is not marked in g_changes. So only
+// d3d_draw_screen_quad sees it, for its offset; the chip keeps the filter for swaps (_rs_swap_filter).
 // @retail 0x3f9f00
 void __stdcall d3d_draw_scaled_copy(s_surface *target, s_surface *texture, float scale)
 {
@@ -510,8 +514,8 @@ __forceinline int clamp_depth(int value, int highest)
 	return value < 0 ? 0 : value;
 }
 
-// Clears the target, depth and stencil in the given rectangles, or in the whole viewport. What the CLEAR_ bits do not name
-// stays.
+// Clears the target, depth and stencil in the given rectangles, or in the whole viewport. The rectangles are cut to the viewport. What the k_clear_
+// bits do not name stays. `z` goes from 0 to 1, `stencil` from 0 to 255, which is not checked.
 // @retail 0x3f9fc0
 void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil)
 {
@@ -546,7 +550,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	{
 		flags &= ~(k_clear_depth | k_clear_stencil);
 		if (flags == 0)
-			return;
+			return;      // as in the original: for a swizzled target the format that was sent above is not taken back here
 	}
 	if (flags & k_clear_depth)
 	{
@@ -634,8 +638,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 
 #define k_shader_texture_programs 54     // in a definition; among the render states it has number _rs_texture_programs
 
-// Sets the pixel shader, null = the texture stage states make the combiners' program. Everything in the definition goes to the
-// chip at once.
+// Sets the pixel shader, null = the texture stage states make the combiners' program. The definition goes to the chip at once, but for the texture
+// programs, which are sent before the next draw. The shader is not copied: it must stay in memory as long as it is set.
 // @retail 0x3fa3d0
 void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader)
 {

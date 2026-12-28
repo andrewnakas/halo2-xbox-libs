@@ -78,7 +78,7 @@ struct s_executable
 	s_certificate *certificate;              // 0x118
 	DWORD section_count;                     // 0x11c
 	XBE_SECTION_HEADER *sections;            // 0x120
-	DWORD flags;                             // 0x124: EXECUTABLE_ flags
+	DWORD flags;                             // 0x124: k_executable_ flags
 	void *entry;                             // 0x128
 	s_tls_directory *tls;                    // 0x12c
 	DWORD stack_size;                        // 0x130
@@ -92,7 +92,7 @@ CHECK_SIZE(s_executable, 0x184);
 #define EXECUTABLE ((s_executable *)k_executable_base)
 
 #define k_executable_utility_drive 1           // the title wants drive Z: at its start
-#define k_executable_format_utility_drive 2    // formatted
+#define k_executable_format_utility_drive 2    // and formatted each time
 #define k_executable_no_disk 8                 // the title does without the disk
 #define k_executable_no_title_drives 0x10      // no drives T: and U:
 #define k_executable_cluster_shift 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
@@ -104,7 +104,7 @@ CHECK_SIZE(s_executable, 0x184);
 struct s_debug_monitor                       // only on consoles for developers
 {
 	BYTE unknown_00[0x14];
-	int (__stdcall *notify)(DWORD code, void *data);   // 0x14: a MONITOR_ code
+	int (__stdcall *notify)(DWORD code, void *data);   // 0x14: a k_monitor_ code
 	BYTE unknown_18[0x24 - 0x18];
 	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where in a thread's variables its last error is
 };
@@ -187,7 +187,7 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define FILE_FLAG_DELETE_ON_CLOSE 0x4000000
 #define FILE_FLAG_BACKUP_SEMANTICS 0x2000000
 
-// how the kernel is asked to open a file or folder: who else may use it, what is wanted (READ_), and the options (OPEN_)
+// how the kernel is asked to open a file or folder: who else may use it (k_share_), what is wanted (k_read_), and the options (k_open_)
 #define k_share_read_write (FILE_SHARE_READ | FILE_SHARE_WRITE)
 #define k_share_all (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
 #define k_read_directory (SYNCHRONIZE | FILE_LIST_DIRECTORY)
@@ -270,7 +270,7 @@ struct s_content_header                      // 0x88 bytes
 	DWORD magic;                             // 0x14: k_content_file_magic
 	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
 	DWORD content_type;                      // 0x1c
-	DWORD flags;                             // 0x20: CONTENT_ flags
+	DWORD flags;                             // 0x20: k_content_ flags
 	DWORD title_id;                          // 0x24
 	DWORD offering_low, offering_high;       // 0x28: the number under which it is offered
 	DWORD kind_bits;                         // 0x30: XFindFirstContent can look for some of them only
@@ -412,7 +412,7 @@ extern "C"
 
 struct s_signature_context                   // 0x7c bytes
 {
-	DWORD flags;                             // a SIGNATURE_ number
+	DWORD flags;                             // a k_signature_ number
 	const BYTE *key;                         // 0x4: k_key_size bytes; 0 for content
 	BYTE sha[0x74];                          // 0x8
 };

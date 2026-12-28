@@ -35,7 +35,8 @@ NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name)
 	return XapiValidateDiskPartitionEx(name, k_data_cluster_size);
 }
 
-// The free and the whole space of a disk in bytes; what may be used and what is free are the same here. FALSE on failure.
+// The free and the whole space of a disk in bytes; what may be used and what is free are the same here. Each result may be left out
+// with 0. FALSE on failure; the results are not written then.
 // @retail 0x2d5838
 BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free)
 {
@@ -116,7 +117,8 @@ CCHAR __fastcall lowest_bit_number(DWORD bits)
 }
 
 // Formats a volume: writes the header, an allocation table and an empty root folder, then makes the kernel forget what it knows
-// of it. The size of a cluster is in bytes. FALSE on failure: ERROR_DISK_FULL if the volume is too small.
+// of it. The size of a cluster is in bytes, a multiple of 4,096; less than that counts as 4,096. FALSE on failure: ERROR_DISK_FULL
+// if the volume is too small.
 // @retail 0x2d6c04
 BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 {
@@ -206,7 +208,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 	memset(block, 0xff, block_size);
 	block[0] = k_volume_magic;
 	block[3] = 1;                                              // the cluster of the root folder
-	block[2] = (UCHAR)(cluster_size >> sector_shift);          // sectors in a cluster
+	block[2] = (UCHAR)(cluster_size >> sector_shift);          // sectors in a cluster; as in the original one byte: 256 sectors become 0
 	*(WORD *)&block[4] = 0;
 	KeQuerySystemTime(&time);
 	block[1] = time.LowPart;                                   // the number of the volume

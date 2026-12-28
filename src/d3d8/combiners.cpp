@@ -52,7 +52,7 @@ CHECK_SIZE(s_combiners, 0x90);
 #define k_last_half 0x80
 
 // Turns the texture stage states into a program of the color combiners and sends it, if there is no pixel shader. Returns
-// `changed` with the bits of what has to be sent because of that.
+// `changed` with the bits of what has to be sent because of that; with a pixel shader it does nothing and returns `changed` as it is.
 // @retail 0x403400
 dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 {
@@ -140,7 +140,7 @@ modulate:
 			case _op_blend_current_alpha:
 			case _op_blend_texture_alpha:
 			case _op_blend_factor_alpha:
-				more = operation - _op_blend_diffuse_alpha;      // _argument_diffuse, _CURRENT, _TEXTURE, _FACTOR
+				more = operation - _op_blend_diffuse_alpha;      // _argument_diffuse, _argument_current, _argument_texture, _argument_factor
 				part = d3d_combiner_input(A, flags, argument1);
 				part |= d3d_combiner_input(B | ALPHA, flags, more);
 				part |= d3d_combiner_input(C | ALPHA | k_complement, flags, more);

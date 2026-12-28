@@ -11,9 +11,9 @@
 //                  last that the chip has written). A resource keeps the fence after its last use in `lock`: when the chip has written that, the
 //                  resource is free.
 //   segment        a part of the push buffer; a new one begins with a fence in a list of its own
-//   changes        a render state is either sent at once, or marked (CHANGED_ bits in g_changes) and sent before the next draw
+//   changes        a render state is either sent at once, or marked (k_changed_ bits in g_changes) and sent before the next draw
 //   software       NO_OPERATION with a value that is not 0 stops the chip and makes it interrupt the processor, which then does what the value
-//   command        says (COMMAND_ numbers, s_miniport::run_command)
+//   command        says (k_command_ numbers, s_miniport::run_command)
 //   swizzled       the pixels of a texture stand in an order that keeps neighbours together; sizes are powers of two. The opposite is linear.
 //   retrace        the moment at which the display goes back to the top; pictures are exchanged then
 //   tile           a piece of memory that the chip reads and writes faster, because it knows the pitch
@@ -79,7 +79,7 @@ enum e_rtype { _rtype_surface = 1, _rtype_volume, _rtype_texture, _rtype_volume_
 
 struct s_resource            // every resource starts with these three
 {
-	dword common;            // RESOURCE_ bits
+	dword common;            // k_resource_ bits
 	dword data;              // physical address
 	dword lock;              // the fence after its last use, 0 = not in use
 };
@@ -90,12 +90,12 @@ CHECK_SIZE(s_resource, 0xc);
 #define k_header_cube 4
 #define k_header_no_border 8                    // the color outside comes from the texture stage state, not from the texture
 #define k_header_dimensions 0xf0                // 2 or 3
-#define k_header_format 0xff00                  // FORMAT_ number
+#define k_header_format 0xff00                  // k_format_ number
 #define k_header_levels 0xf0000                 // then the logarithms of width, height and depth, four bits each
 
 struct s_surface : s_resource    // textures and surfaces
 {
-	dword format;            // HEADER_ bits
+	dword format;            // k_header_ bits
 	dword size;              // 0 for swizzled and compressed ones, else width - 1, height - 1 (12 bits each) and pitch / 64 - 1
 	s_resource *parent;      // the texture that a surface belongs to, or null
 
@@ -111,7 +111,7 @@ CHECK_SIZE(s_surface, 0x18);
 // the number of a surface's format; the compiler reads it from memory each time, if no variable stands between
 #define FORMAT_CODE(surface) (((surface)->format & k_header_format) >> 8)
 
-// formats: the chip's numbers. Those without LINEAR_ are swizzled.
+// formats: the chip's numbers. Those without linear_ are swizzled.
 #define k_format_a1r5g5b5 0x02
 #define k_format_x1r5g5b5 0x03
 #define k_format_r5g6b5 0x05
@@ -158,7 +158,7 @@ struct s_shader              // a vertex shader; its handle is the address + 1
 	struct s_slot { dword stream, offset, format, field_c; };
 
 	dword field_0;
-	dword flags;             // SHADER_ bits
+	dword flags;             // k_shader_ bits
 	dword field_8;
 	dword program_size;      // dwords
 	dword coordinate_counts; // of the four sets of texture coordinates, 8 bits each
@@ -197,13 +197,13 @@ CHECK_SIZE(s_stream_source, 0xc);
 struct s_parameters          // how the device is to be set up; the public D3DPRESENT_PARAMETERS
 {
 	dword width, height, format, buffer_count;
-	dword multisample;       // MULTISAMPLE_ bits
+	dword multisample;       // k_multisample_ bits
 	dword swap_effect;
 	dword window, windowed;  // not used here
 	dword has_depth, depth_format;
-	dword flags;             // SHOW_ bits
+	dword flags;             // k_show_ bits
 	dword refresh;           // retraces a second: 50 or 60, 0 = as the console does it
-	dword interval;          // INTERVAL_ number
+	dword interval;          // k_interval_ number
 	const s_surface *buffers[3];    // the title's own buffers, null = the library makes them
 	const s_surface *depth;
 };
@@ -347,7 +347,7 @@ struct s_miniport           // the driver: what lies below Direct3D
 	void (__cdecl *retrace_callback)(void *);
 	s_event retrace_event;
 	s_event fence_event;     // a thread waits for a fence
-	dword mode_flags;        // MODE_ bits
+	dword mode_flags;        // k_mode_ bits
 	dword mode_pending;      // the mode is chosen, but the encoder does not have it yet
 	dword flip_count;        // pictures shown
 	dword retrace_count;
@@ -435,8 +435,8 @@ struct s_device
 {
 	push_dword *put;             // next free dword of the push buffer
 	push_dword *limit;           // from here on begin_push asks for a new segment; see k_push_room
-	dword flags;                 // DEVICE_ bits
-	dword texture_kinds[4];      // KIND_ bits of the texture that is set
+	dword flags;                 // k_device_ bits
+	dword texture_kinds[4];      // k_kind_ bits of the texture that is set
 	dword base_index;            // is added to all indices
 	dword sent_base;             // the base for which the addresses of the streams were sent
 	dword *push_start;
@@ -464,7 +464,7 @@ struct s_device
 	struct s_pixel_shader *pixel_shader;
 	dword final_combiner;        // the pixel shader has a last combiner of its own, if this is not 0
 	dword fits_programs;         // the pixel shader wants its texture programs fitted to the textures
-	dword texture_programs;      // PROGRAM_ numbers of the pixel shader, 5 bits for each stage
+	dword texture_programs;      // k_program_ numbers of the pixel shader, 5 bits for each stage
 	s_shader *vertex_shader;
 	dword vertex_shader_handle;
 	dword program_start;         // first instruction of the vertex program
@@ -475,7 +475,7 @@ struct s_device
 	dword light_kinds;           // two bits for each light (NV097_SET_LIGHT_ENABLE_MASK), 0 = off
 	dword color_sources;         // see d3d_color_sources
 	struct s_report *reports[64];    // results of visibility tests, 256 in each block
-	volatile dword tool_command; // TOOL_ number: what the tool on another computer wants, and the answer
+	volatile dword tool_command; // k_tool_ number: what the tool on another computer wants, and the answer
 	dword tool_state;            // k_tool_films, k_tool_plays
 	void *tool_data;             // what the command is about; later the memory for a picture
 	byte unknown_8e0[0x924 - 0x8e0];
@@ -504,7 +504,7 @@ struct s_device
 	dword stream_count;
 	s_stream streams[16];
 	byte unknown_bc8[0xc60 - 0xbc8];
-	float matrices[10][16];      // MATRIX_ numbers
+	float matrices[10][16];      // k_matrix_ numbers
 	dword viewport_x;            // as s_viewport
 	dword viewport_y;
 	dword viewport_width;
@@ -521,7 +521,7 @@ struct s_device
 	dword constant_mode;         // as given to D3DDevice_SetShaderConstantMode, without bit 0x10
 	dword copy_state[8];         // for the 2-D objects: [0] the format for copies, 0 = by the size of the pixels
 	dword field_194c[8];
-	dword multisample;           // MULTISAMPLE_ bits
+	dword multisample;           // k_multisample_ bits
 	dword swap_effect;
 	dword swap_times[2];         // the fences of the last two swaps
 	dword stipple[32];
@@ -552,7 +552,7 @@ struct s_device
 	float fixed_clip_far;
 	float program_clip_near;     // .. and for programs and transformed vertices
 	float program_clip_far;
-	byte clip_flags;             // CLIP_ bits
+	byte clip_flags;             // k_clip_ bits
 	byte unknown_1c19[3];
 	dword field_1c1c;
 	s_channel *channel;
@@ -687,8 +687,8 @@ enum
 	_rs_specular_source, _rs_diffuse_source, _rs_ambient_source, _rs_emissive_source,
 	_rs_back_ambient, _rs_ambient, k_rs_point_size, k_rs_point_size_least, _rs_point_sprite, _rs_point_scale,
 	_rs_point_scale_a, _rs_point_scale_b, _rs_point_scale_c, k_rs_point_size_most,
-	_rs_swap_filter = 126,        // FILTER_ number for the back buffer at a swap by copy
-	_rs_interval,                 // INTERVAL_ number
+	_rs_swap_filter = 126,        // k_filter_ number for the back buffer at a swap by copy
+	_rs_interval,                 // k_interval_ number
 	_rs_texture_programs = 136, _rs_vertex_blend, _rs_fog_color, _rs_fill_mode, _rs_back_fill_mode, _rs_two_sided, _rs_normalize, _rs_depth_test,
 	_rs_stencil, _rs_stencil_fail, _rs_front_face, _rs_cull_mode, _rs_texture_factor, _rs_z_bias, _rs_logic_operation, _rs_edge_antialias,
 	_rs_antialias, _rs_multisample_mask, _rs_multisample_mode, _rs_target_multisample_mode, _rs_shadow_function, _rs_line_width, _rs_sample_alpha,
@@ -956,7 +956,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define NV09F_CONTROL_POINT_IN 0x300
 
 // ---- options of the kernel's AvSendTVEncoderOption, known by what they do here
-#define k_encoder_settings 6                    // asks for cable, region and allowed modes, as MODE_ bits
+#define k_encoder_settings 6                    // asks for cable, region and allowed modes, as k_mode_ bits
 #define k_encoder_blank 9                       // 1 = the screen stays black
 #define k_encoder_flicker_filter 0xb
 #define k_encoder_soft_filter 0xe
@@ -987,9 +987,9 @@ enum e_object { _object_notifier = 2, _object_memory, _object_memory_write, _obj
 #define g_device data_404fe0                  // the device, of which there is one
 #define g_current_device data_407488          // points to it, or null before it was made
 #define g_segment_size data_408648            // bytes of a segment of the push buffer
-#define g_changes data_407490                 // CHANGED_ bits: what has to be sent before the next draw
-#define g_stage_states data_404dd0            // by stage and TS_ number
-#define g_render_states data_407498           // by RS_ number
+#define g_changes data_407490                 // k_changed_ bits: what has to be sent before the next draw
+#define g_stage_states data_404dd0            // by stage and _ts_ number
+#define g_render_states data_407498           // by _rs_ number
 #define g_shader_constants data_407738        // a copy of the vertex shader constants
 
 extern "C" s_device g_device;
@@ -1000,10 +1000,10 @@ extern "C" dword g_changes;
 extern "C" dword g_stage_states[4][k_ts_count];
 extern dword g_texture_coordinate_indices[4][32];       // _ts_coordinates of each stage, seen as an array of its own
 extern dword g_device_created;                          // 1 = there is a device
-extern const byte g_format_properties[];     // PROPERTY_ bits, by FORMAT_ number
+extern const byte g_format_properties[];     // k_property_ bits, by k_format_ number
 extern const dword g_detail_biases[];                   // floats: `detail_bias` of the device for each multisampling
-extern const dword g_changes_of_stage_states[];         // CHANGED_ bits, by TS_ number
-extern byte g_texture_vertex_elements[];                // which set of coordinates each stage reads: ELEMENT_ numbers
+extern const dword g_changes_of_stage_states[];         // k_changed_ bits, by _ts_ number
+extern byte g_texture_vertex_elements[];                // which set of coordinates each stage reads: _element_ numbers
 extern s_resource *g_stage_textures[4];                 // the textures that are set, `textures` of the device
 
 // declared with C linkage, because the game writes them too: so the compiler moves no load over a store to them
@@ -1299,7 +1299,7 @@ __forceinline push_dword *reserve_push(dword count)
 }
 
 extern void (__stdcall *const g_render_state_functions[])(dword);      // of the render states from k_first_function_state on
-extern const dword g_changes_of_render_states[];     // CHANGED_ bits of the states from k_first_marked_state on
+extern const dword g_changes_of_render_states[];     // k_changed_ bits of the states from k_first_marked_state on
 extern const dword g_render_state_methods[];     // the method of each state before that
 
 // sets any render state: sends it, marks it, or calls its function

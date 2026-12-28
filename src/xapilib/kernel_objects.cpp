@@ -156,8 +156,9 @@ extern "C" BOOL WINAPI ReleaseMutex(HANDLE mutex)
 	return FALSE;
 }
 
-// Waits for an object, at most so many milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0, or
-// STATUS_TIMEOUT.
+// Waits for an object, at most so many milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0, STATUS_TIMEOUT,
+// STATUS_ABANDONED if the thread that owned a mutex has ended, or STATUS_USER_APC if an asynchronous call ended the wait; that needs
+// `alertable`. If the thread is alerted meanwhile, the whole time begins again.
 // @retail 0x2d62e4
 extern "C" DWORD WINAPI WaitForSingleObjectEx(HANDLE object, DWORD milliseconds, BOOL alertable)
 {
@@ -180,7 +181,7 @@ extern "C" DWORD WINAPI WaitForSingleObjectEx(HANDLE object, DWORD milliseconds,
 }
 
 // Waits for one or for all of at most 64 objects. Returns WAIT_FAILED on failure, else the kernel's status: the index of the
-// object, or STATUS_TIMEOUT.
+// object (for a mutex whose owner has ended STATUS_ABANDONED + the index), or as WaitForSingleObjectEx.
 // @retail 0x2d6328
 extern "C" DWORD WINAPI WaitForMultipleObjectsEx(DWORD count, const HANDLE *objects, BOOL all, DWORD milliseconds, BOOL alertable)
 {

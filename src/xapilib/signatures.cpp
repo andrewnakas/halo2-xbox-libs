@@ -116,7 +116,7 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD
 			if (title_id == certificate->alternate_title_ids[i])
 				break;
 		}
-		if (i >= sizeof(certificate->alternate_title_ids))      // as in the original: 64, the bytes, not 16, so this is never true
+		if (i >= sizeof(certificate->alternate_title_ids))      // as in the original: 64, the bytes, not 16, so this is never true: with 16 titles in the list, any other title gets a key behind the end of the table
 		{
 denied:
 			SetLastError(ERROR_ACCESS_DENIED);                 // as in the original: the context is not freed
@@ -258,7 +258,8 @@ extern "C" DWORD WINAPI XCalculateSignatureUpdate(s_signature_context *context, 
 	}
 }
 
-// Ends a signature, writes it and frees the context. Returns 0 or an error code.
+// Ends a signature, writes it and frees the context; with `signature` 0 those of this library only free it. XCalculateSignatureGetSize
+// says how many bytes are written. Returns 0 or an error code.
 // @retail 0x2d67c7
 extern "C" DWORD WINAPI XCalculateSignatureEnd(s_signature_context *context, BYTE *signature)
 {

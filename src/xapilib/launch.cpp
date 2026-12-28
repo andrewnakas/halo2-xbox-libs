@@ -31,8 +31,8 @@ int WINAPI XLaunchNewImageA(const char *path, void *data)
 }
 
 // Writes into the launch data page what is to be started next: the path, with the target of drive D: and a semicolon in front
-// if `with_d_drive` is set, and 3,072 bytes of data unless `type` is LDT_NONE. The page outlives the restart. STATUS_NO_MEMORY
-// if there is no page.
+// if `with_d_drive` is set, and 3,072 bytes of data unless `type` is LDT_NONE. Without `d_drive` the disc drive is the target; a path
+// that is too long is cut. The page outlives the restart. STATUS_NO_MEMORY if there is no page.
 // @retail 0x2d0834
 NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, BOOL with_d_drive, DWORD type, DWORD title_id, void *data)
 {
@@ -64,8 +64,8 @@ NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, B
 	return 0;
 }
 
-// Takes the data that the title before this one has left, and frees their page. ERROR_NOT_FOUND if there are none, or if they
-// are for another title.
+// Takes the data that the title before this one has left, 3,072 bytes, and frees their page. ERROR_NOT_FOUND if there are none, or if
+// they are for another title; the page stays then.
 // @retail 0x2d0915
 DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data)
 {
@@ -151,7 +151,8 @@ void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const 
 }
 
 // Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with k_launch_drive_y, on the partition of
-// the dashboard; into the dashboard if `path` is 0. Returns only on failure: ERROR_INVALID_PARAMETER for any other path.
+// the dashboard; into the dashboard if `path` is 0. `type` counts only with `data`. Returns only on failure: ERROR_INVALID_PARAMETER
+// for any other path.
 // @retail 0x2d111e
 DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD flags, DWORD type)
 {
@@ -196,6 +197,7 @@ DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD fla
 	}
 	NTSTATUS status;
 	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
+	// as in the original: `status` is looked at only afterwards, so without memory for the page this writes through a null pointer
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
 	if (NT_SUCCESS(status))
@@ -208,8 +210,8 @@ invalid:
 	return ERROR_INVALID_PARAMETER;
 }
 
-// Restarts into the dashboard, which gets a reason and two parameters. If this is the dashboard itself, the console restarts
-// with an error.
+// Restarts into the dashboard, which gets a reason (a number LDT_LAUNCH_DASHBOARD_REASON_) and two parameters. If this is the
+// dashboard itself, the console restarts with an error. Returns only if the page for the reason cannot be made.
 // @retail 0x2d1ad8
 void WINAPI XapiBootToDash(DWORD reason, DWORD parameter_1, DWORD parameter_2)
 {

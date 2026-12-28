@@ -87,7 +87,8 @@ extern "C" DWORD WINAPI lstrlenW(const WCHAR *text)
 }
 
 // Turns UTF-8 into UTF-16. `size` is in bytes, or -1 for a text that ends with 0; that 0 is converted too. Returns the number
-// of words, which is all it does if `result_size` is 0. Returns 0 with ERROR_INSUFFICIENT_BUFFER if they have no room.
+// of words, which is all it does if `result_size` is 0. Returns 0 with ERROR_INSUFFICIENT_BUFFER if they have no room; what fits is
+// written all the same. A character that is cut off at the end is left out.
 // @retail 0x331d50
 extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, int result_size)
 {
@@ -174,8 +175,8 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 }
 
 // Turns UTF-16 into UTF-8. `size` is in words, or -1 for a text that ends with 0; that 0 is converted too. Returns the number
-// of bytes, or 0 with ERROR_INSUFFICIENT_BUFFER if they have no room. The two halves of a pair become three bytes each, which
-// is not proper UTF-8.
+// of bytes, which is all it does if `result_size` is 0, or 0 with ERROR_INSUFFICIENT_BUFFER if they have no room. The two halves of a
+// pair become three bytes each, which is not proper UTF-8.
 // @retail 0x331ea6
 extern "C" int WINAPI UnicodeToUTF8(const WCHAR *text, int size, char *result, int result_size)
 {
@@ -224,7 +225,8 @@ extern "C" int WINAPI UnicodeToUTF8(const WCHAR *text, int size, char *result, i
 }
 
 // Turns a text into UTF-16. UTF-8 goes to UTF8ToUnicode, UTF-7 is refused, and all other code pages count as the kernel's own.
-// Returns the number of words with the 0 at the end, also if `size` did not count it, unlike Windows; 0 on failure.
+// Returns the number of words with the 0 at the end, also if `size` did not count it, unlike Windows; 0 on failure. With
+// `result_size` 0 it only counts.
 // @retail 0x331f5e
 extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const char *text, int size, WCHAR *result, int result_size)
 {

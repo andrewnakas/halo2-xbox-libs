@@ -244,7 +244,8 @@ void __stdcall d3d_shut_down(void **routine);
 void __stdcall d3d_stop_on_error(dword type, dword source, dword method, dword data);
 
 
-// the chip's clock: the high half is read twice, because it may change in between
+// the chip's clock, in nanoseconds. As in the original, the high half is read twice, but the first value is thrown away and not compared: if the
+// low half runs over between the last two reads (it does so every 4.29 seconds), the result is 2 to the power of 32 too large
 __forceinline qword chip_time(s_registers *registers)
 {
 	LARGE_INTEGER time;
@@ -254,7 +255,7 @@ __forceinline qword chip_time(s_registers *registers)
 	return time.QuadPart;
 }
 
-extern dword g_video_settings;     // what the kernel says about cable, region and allowed modes (MODE_ bits), 0 = not asked yet
+extern dword g_video_settings;     // what the kernel says about cable, region and allowed modes (k_mode_ bits), 0 = not asked yet
 extern dword g_shown_picture;      // the address of the picture that the display shows
 
 // lets the interrupt functions run by hand until the chip has emptied its queue

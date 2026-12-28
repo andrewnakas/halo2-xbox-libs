@@ -19,7 +19,7 @@ extern "C"
 #define k_short_path_size 360
 
 // Writes the path of a file of the title's update. If `path` is too short, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and
-// `size` says how many bytes are needed.
+// `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
 // @retail 0x2d0b60
 BOOL WINAPI BuildUpdateFilePath(const char *name, char *path, DWORD *size)
 {
@@ -54,7 +54,7 @@ HRESULT WINAPI XapipUpdateMountDashPartition(void)
 	return result;
 }
 
-// Reads the certificate of an executable file. Fails if the file cannot be read, or with ERROR_INVALID_DATA if it is too short.
+// Reads the certificate of an executable file; its last bytes, from k_certificate_read on, are not read. Fails if the file cannot be read, or with ERROR_INVALID_DATA if it is too short.
 // @retail 0x2d0c29
 HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 {
@@ -141,8 +141,8 @@ BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void
 	return found;
 }
 
-// Looks whether drive T: has an update for this version of the title: the signed file must list the version, and the program
-// must have the same title id. Any failure gives ERROR_INVALID_DATA.
+// Looks whether drive T: has an update for this version of the title: the signed file must be right and usable and list the version,
+// and the program `name` must have the same title id. Any failure gives ERROR_INVALID_DATA.
 // @retail 0x2d0f25
 HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWORD version, DWORD)
 {
@@ -218,8 +218,9 @@ void WINAPI XapipUpdateDashIfNecessary(void *data)
 	}
 }
 
-// At the start of a title: restarts into its update, if there is a valid one. Else, if a launch has saved the target of drive
-// D:, connects the drive with it again. Returns 0 always.
+// At the start of a title: restarts into its update, if there is a valid one with the same file name. Only a program that was
+// started from drive D: looks for one, so the update itself does not. Else, if a launch has saved the target of drive D:, connects the
+// drive with it again. Returns 0 always.
 // @retail 0x2d129f
 int WINAPI XapipUpdateRebootIfNecessary(void)
 {

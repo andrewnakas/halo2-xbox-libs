@@ -27,6 +27,7 @@ extern dword g_stopped_channel[2];     // a stand-in for the registers of the ch
 #define k_too_close 0x2000          // the chip may have read what would be changed
 
 #define k_indices_in_command 1022   // two in each of the 511 dwords that a command can have at most
+#define k_fewest_for_blocks 62      // indices from which on the copy in blocks of 64 bytes is worth it: two blocks without the header
 
 struct s_private_data             // what the title has attached to a resource
 {
@@ -56,7 +57,7 @@ void __stdcall d3d_set_stage_state(dword stage, dword state, dword value);
 void __stdcall D3DDevice_SetTextureStageState_TexCoordIndex(dword stage, dword value);
 
 // Takes memory for the push buffer and for the list of its segments, and puts the write position at the start. Returns
-// E_OUTOFMEMORY if there is none.
+// E_OUTOFMEMORY if there is none; what was taken until then stays for s_device::close.
 // @retail 0x3fa5e0
 HRESULT __stdcall d3d_create_push_buffer(s_device *device)
 {
@@ -117,7 +118,8 @@ dword __stdcall d3d_set_fence(dword flags)
 	return time;
 }
 
-// a push buffer address behind the write position belongs to the next round
+// makes places in the push buffer comparable, in bytes: what lies up to the write position was written in this round, so after all that lies above
+// it, which is left from the round before
 __forceinline dword unwrap(s_device *device, push_dword *push)
 {
 	if (push <= device->put)
@@ -241,7 +243,7 @@ push_dword *__stdcall d3d_read_position_for_wait(s_device *device, dword wait)
 }
 
 // Waits until the chip has reached a fence. If there is much left, the fence is changed into one that sets an event, and the
-// thread sleeps; else it looks again and again. The title's callback hears of both.
+// thread sleeps; else it looks again and again. The title's callback hears of both. A fence whose place has been used again counts as reached.
 // @retail 0x3fa970
 void __stdcall d3d_wait_for_fence(dword time, dword flags)
 {
@@ -305,7 +307,8 @@ spin:
 }
 
 // Makes room in the push buffer: at least `wanted` bytes, `size` if possible. At the end it begins again from the start; if the
-// chip is still in the way, it waits. Returns the write position.
+// chip is still in the way, it waits. Then a new segment begins with a fence, or in the middle of a primitive the fence is left for later. Returns
+// the write position.
 // @retail 0x3faae0
 push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 {
@@ -436,7 +439,8 @@ __forceinline bool is_set(const s_resource *resource)
 	return parent != 0 && (parent->common & k_resource_uses);
 }
 
-// Waits until the chip does not use a resource any more. One that the device holds is waited for as if it were used until now.
+// Waits until the chip does not use a resource any more. One that the device holds is waited for as if it were used until now. Without a device it
+// returns at once.
 // @retail 0x3fad50
 void __stdcall d3d_wait_for_resource(s_resource *resource)
 {
@@ -507,7 +511,7 @@ void __stdcall d3d_push_matrix(push_dword *push, dword method, const dword (*mat
 	push[16] = matrix[3][3];
 }
 
-// Draws `count` vertices from `start` on, 256 for each command.
+// Draws `count` vertices from `start` on, 256 for each value of the command. `count` must not be 0: it would count as 16777216 values.
 // @retail 0x3faed0
 void __stdcall D3DDevice_DrawVertices(dword type, dword start, dword count)
 {
@@ -544,7 +548,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 	push_1(start, METHOD(1, NV097_SET_BEGIN_END), type);
 	push_dword *push = start + 2;
 	dword unaligned = (dword)-(int)push >> 2 & 7;      // dwords
-	if (count >= unaligned * 2 + 62)
+	if (count >= unaligned * 2 + k_fewest_for_blocks)
 	{
 		if (unaligned != 0)
 		{
@@ -564,7 +568,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 		}
 		dword words;
 		dword rest = count - count / k_indices_in_command * k_indices_in_command;
-		if (rest >= 62)
+		if (rest >= k_fewest_for_blocks)
 			words = ((rest >> 1) + 1 & ~0xf) - 1;
 		else
 			words = k_indices_in_command / 2;
@@ -662,7 +666,7 @@ again:
 		d3d_set_fence(k_fence_new_segment);
 }
 
-// Sets two floats of a vertex element. Element 0, the position, finishes the vertex.
+// Sets two floats of a vertex element, given as their bits. Element 0, the position, finishes the vertex.
 // @retail 0x3fb280
 void __stdcall D3DDevice_SetVertexData2f(dword index, dword a, dword b)
 {
@@ -775,7 +779,8 @@ void __stdcall d3d_free_private_data(s_resource *owner)
 }
 
 // Frees a resource: waits until the chip does not use it, frees private data, memory and header. Memory that belongs to
-// somebody else stays.
+// somebody else stays: that of a texture's level, and of index buffers and patches, which goes with the header. Whether this library has made the
+// header (k_resource_allocated) is not looked at: the title must not give back the last reference to a resource that it has made itself.
 // @retail 0x3fb520
 void __stdcall d3d_destroy_resource(s_resource *resource)
 {
@@ -805,7 +810,8 @@ header:
 	XMemFree(resource, k_header_memory_freed);
 }
 
-// Gives back one of the device's own references; the resource is destroyed if the title has none either.
+// Gives back one of the device's own references; with the last one also that to the texture of a surface. The resource is destroyed if the title has
+// no reference either.
 // @retail 0x3fb5a0
 void __stdcall d3d_release_internal(s_resource *resource)
 {
@@ -876,7 +882,7 @@ __forceinline bool late(const s_device *device, dword time)
 	return device->time - time < device->time - gpu_time;
 }
 
-// True while the device holds the resource or the chip may still use it. Does not wait.
+// 1 while the device holds the resource or the chip may still use it, else 0. Does not wait.
 // @retail 0x3fb710
 dword __fastcall D3DResource_IsBusy(s_resource *resource)
 {

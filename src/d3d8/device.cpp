@@ -32,7 +32,7 @@ __forceinline void pause()
 }
 
 // Makes an object of a kind (NV.. class) in instance memory and enters it into the table of handles. All handles here are smaller than 32 and
-// all channels 0, so the place in the table is the handle itself; s_miniport::register_object does it for any handle.
+// all channels 0, so the place in the table is the handle itself; s_miniport::register_object calculates it.
 __forceinline void create_object(s_miniport *miniport, dword handle, dword instance, dword kind, dword mode)
 {
 	s_registers *registers = miniport->registers;
@@ -123,7 +123,9 @@ __forceinline dword gpu_get(s_channel *channel)
 extern s_registers *g_chip_registers;
 
 // Starts the device: notifiers and push buffer, the driver with its objects for the chip, buffers, video mode, first states;
-// then clears the picture. Returns an error code; the caller cleans up after a failure.
+// then clears depth and stencil. Returns an error code; the caller cleans up after a failure (s_device::close).
+// As in the original: whether the driver could be started is not looked at. And if the push buffer gets its memory but the list of its segments
+// does not, `put` is set while the chip has not been started: close then waits for a fence through registers that are not there.
 // @retail 0x3fbc10
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters)
 {
@@ -292,8 +294,8 @@ __forceinline void free_tiled_memory(void *memory)
 		XMemFreeDefault(memory, k_physical_memory_freed);
 }
 
-// Gives back the render target, the depth buffer, the buffers of the device and their memory. Blanks the screen first, unless a
-// picture is kept for the next title.
+// Gives back the render target, the depth buffer, the buffers of the device and their memory. The memory goes even if the title still has
+// references to the buffers. Blanks the screen first, unless a picture is kept for the next title.
 // @retail 0x3fc720
 void __stdcall d3d_free_buffers(s_device *device)
 {
@@ -366,7 +368,7 @@ __forceinline dword round_to_pages(dword size, dword pitch)
 
 // Makes the buffers that the parameters ask for, or takes over those that the title brings: back buffers, front buffer and
 // depth buffer, with their tiles. Returns E_OUTOFMEMORY if memory is missing; what was made until then stays for
-// d3d_free_buffers.
+// d3d_free_buffers. There may be two back buffers at most, which is not checked.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {

@@ -73,13 +73,13 @@ void __stdcall D3DDevice_KickPushBuffer()
 dword __stdcall D3DDevice_IsBusy()
 {
 	s_registers *registers = g_current_device->registers;
-	dword get = registers->queue_put;
-	if (get != registers->queue_get)
+	dword put = registers->queue_put;
+	if (put != registers->queue_get)
 		return 1;
 	return registers->graphics_status != 0;
 }
 
-// Sets the buffer of indices for the next draws, or none with null, and a number that is added to each index.
+// Sets the buffer of indices for the next draws, or none with null, and a number that is added to each index. The device holds a reference to it.
 void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 {
 	s_device *device = g_current_device;
@@ -93,7 +93,8 @@ void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 	device->base_index = base;
 }
 
-// Sets a pixel shader from its definition, without an object for it: the device has one of its own. Null for none.
+// Sets a pixel shader from its definition, without an object for it: the device has one of its own. Null for none. The definition is not copied: it
+// must stay in memory as long as the shader is set.
 void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 {
 	s_device *device = g_current_device;
@@ -170,7 +171,8 @@ void __stdcall D3DDevice_SetFlickerFilter(dword value)
 	}
 }
 
-// Sets the gamma table, 256 values each for red, green and blue, unless the one in use is equal. `flags` is not looked at.
+// Sets the gamma table, 256 values each for red, green and blue, unless the one in use is equal. The display gets it at once, without waiting for
+// a retrace. `flags` is not looked at.
 void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 {
 	s_device *device = g_current_device;
@@ -199,7 +201,7 @@ HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 	return 0;
 }
 
-// The back buffer, or the front buffer for the index -1, with a new reference. `type` is not looked at.
+// The first back buffer whatever the index is, or the front buffer for the index -1, with a new reference. `type` is not looked at.
 void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
@@ -215,7 +217,7 @@ s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 	return surface;
 }
 
-// Makes a palette; `size` is a number from 0 to 3, see g_palette_sizes. Null without memory.
+// Makes a palette; `size` is a number from 0 to 3, see g_palette_sizes. The caller gets the one reference. Null without memory.
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
 	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), k_header_memory);
@@ -233,7 +235,7 @@ s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 	return palette;
 }
 
-// Makes a texture of any type with its memory. Null if there is not enough.
+// Makes a texture of any type with its memory; the caller gets the one reference. Null if there is not enough memory.
 s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword depth, dword levels, dword usage, dword format, dword type)
 {
 	dword format_bits, size;
@@ -337,7 +339,7 @@ void __stdcall D3DVolumeTexture_UnlockBox(s_surface *texture, dword level)
 {
 }
 
-// Makes a surface for one level of a texture; it uses the texture's memory.
+// Makes a surface for one level of a texture; it uses the texture's memory and holds a reference to the texture. Null without memory for its header.
 s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level)
 {
 	dword bits, pitch, bytes, format, size;

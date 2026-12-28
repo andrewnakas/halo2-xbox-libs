@@ -1,4 +1,4 @@
-// Sending the state that was only marked (CHANGED_ bits in g_changes) until the next draw: points, texture programs and filters, fog, lights,
+// Sending the state that was only marked (k_changed_ bits in g_changes) until the next draw: points, texture programs and filters, fog, lights,
 // matrices, addresses of the vertex streams. Begin with d3d_send_changes, near the end. The functions d3d_push_.. write at the place that they
 // get and return the next free one; those named d3d_send_.. take room and store `put` themselves.
 // @flags /O2 /Ob1 /Gz
@@ -152,6 +152,7 @@ extern const dword g_minification_filters[];      // by the filter between level
 #define k_kernel_quincunx 0x2000
 #define k_kernel_gaussian 0x4000
 #define k_minify_convolution 0x70000
+#define k_magnify_convolution 4                 // where 1 is k_filter_point and 2 k_filter_linear
 #define k_signed_green_blue 0xc0000000
 
 // Sends address modes, filters and level of detail of each stage that is marked in the low four bits of `changed`.
@@ -195,7 +196,7 @@ void __stdcall d3d_send_texture_states(s_device *device, dword changed)
 						kernel = k_kernel_gaussian;
 					kernel |= k_minify_convolution;
 					minify = k_filter_linear;
-					magnify = 4;
+					magnify = k_magnify_convolution;
 				}
 			}
 			device->texture_controls[i] = control | k_texture_enabled;
@@ -331,7 +332,7 @@ CHECK_SIZE(s_material, 0x44);
 
 struct s_light                // the first part is the public D3DLIGHT8 ..
 {
-	dword kind;               // LIGHT_
+	dword kind;               // k_light_
 	float diffuse[4], specular[4], ambient[4];
 	float position[3], direction[3];
 	float range, falloff;
@@ -666,7 +667,8 @@ __forceinline push_dword *push_matrix(push_dword *push, dword method, const floa
 	return push + 17;
 }
 
-// the inverse of a matrix for the normals
+// the inverse of a matrix for the normals. As in the original, a matrix that has no inverse is not noticed: then the chip gets what `inverse` holds by
+// chance
 __forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix, float *inverse)
 {
 	d3d_invert_matrix(inverse, matrix, g_render_states[_rs_normalize] == 0);
@@ -676,7 +678,8 @@ __forceinline push_dword *push_inverse(push_dword *push, dword method, const flo
 }
 
 // Sends the matrices from model to eye and from model to screen, and the inverse for the normals if somebody needs them; with
-// vertex blending one for each matrix. Vertex programs use none of that.
+// vertex blending one for each matrix. Does nothing if the title sends its matrices itself (k_changed_own_matrices), or for vertex programs and
+// transformed vertices, which use none of that.
 // @retail 0x400d90
 void __stdcall d3d_send_matrices(dword changed, s_device *device)
 {
@@ -743,7 +746,8 @@ void __stdcall d3d_send_changes()
 
 extern const byte g_vertex_elements[];     // the vertex's element for each input of the chip: 16 for the fixed pipeline, 16 for programs
 
-// Sends all marked changes and then, if they have changed or another base index is used, the addresses of the vertex streams.
+// Sends all marked changes and then, if they have changed or another base index is used, the addresses of the vertex streams. `base` is added to all
+// indices by moving these addresses. Streams that the title has given directly were sent already; `base` does not count for them.
 // @retail 0x401030
 void __stdcall d3d_send_changes_and_streams(s_device *device, dword base)
 {
@@ -806,7 +810,7 @@ void __stdcall d3d_send_changes_and_streams(s_device *device, dword base)
 	device->put = push;
 }
 
-// Fills in the header of a surface whose memory is there already.
+// Fills in the header of a surface whose memory is there already; `data` is its physical address, `pitch` its bytes for a line or 0 for the usual ones.
 // @retail 0x4011e0
 void __stdcall d3d_make_surface_header(dword width, dword height, dword format, dword data, dword pitch, s_surface *surface)
 {

@@ -22,8 +22,8 @@ CHECK_SIZE(s_report, 0x10);
 
 // questions of d3d_answer_question: the kind in the highest byte, what is asked for in the others
 #define k_question_kind 0xff000000
-#define k_question_render_state 0x89000000      // + RS_ number
-#define k_question_stage_state 0x8a000000       // + stage * 256 + TS_ number
+#define k_question_render_state 0x89000000      // + _rs_ number
+#define k_question_stage_state 0x8a000000       // + stage * 256 + _ts_ number
 #define k_question_palette 0x8b000000           // + stage
 enum e_question
 {
@@ -43,13 +43,16 @@ void __stdcall d3d_send_changes();
 void __stdcall d3d_set_stage_state(dword stage, dword state, dword value);
 void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader);
 
+#define k_picture_header 64         // bytes in front of a picture for its s_surface, see d3d_create_picture
+
 #define k_copy_pitch 4096           // a surface that is copied whole goes in lines of this length ..
 #define k_largest_pitch 0x1fc0      // .. or in one line, if that is not longer than this
 
 // Copies rectangles from one surface to another, both of one format. Without rectangles all is copied, without points each goes
 // to the place it came from. Surfaces that are not stored line by line are copied whole.
-// As in the original: a whole surface of more than k_largest_pitch bytes loses what is left below a multiple of 4,096 bytes; and the
-// title's rectangles, though const, are overwritten if the surface is copied whole.
+// As in the original: a whole surface of more than k_largest_pitch bytes loses what is left below a multiple of 4,096 bytes. If a surface is copied
+// whole, the title's rectangles, though const, are overwritten, and without points one that did not begin at 0, 0 still moves the place where the
+// copy goes.
 // @retail 0x3f7ca0
 void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectangles, dword count, s_surface *target, const s_point *points)
 {
@@ -183,7 +186,8 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 
 extern const dword g_changes_of_matrices[10];    // what each matrix changes in g_changes
 
-// Sets one of the ten matrices. Of a projection it also finds out w at the near and far plane, and whether it leaves w alone.
+// Sets one of the ten matrices. Of a projection it also finds out w at the near and far plane (0 and 1 if the matrix gives none), and whether it
+// leaves w alone.
 // @retail 0x3f7ff0
 void __stdcall d3d_set_matrix(dword index, const float *matrix)
 {
@@ -216,7 +220,7 @@ void __stdcall D3DDevice_SetScissors(dword count, dword exclusive, const s_recta
 __forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
 
 // Sets the part of the target that is drawn to, cut to the size of the target, and takes the scissors away. With null the old
-// viewport is only sent again.
+// viewport is only sent again. As in the original, one that begins outside of the target is not noticed: its width or height becomes negative.
 // @retail 0x3f8100
 void __stdcall D3DDevice_SetViewport(void *data)
 {
@@ -262,7 +266,8 @@ void __stdcall D3DDevice_SetViewport(void *data)
 	device->put = d3d_push_viewport(device, push);
 }
 
-// Sets the texture of a stage, null = none. The device holds a reference; the old texture is marked with the current fence.
+// Sets the texture of a stage, null = none, which switches the stage off. The device holds a reference; the old texture is marked with the current
+// fence and loses its reference.
 // @retail 0x3f8320
 void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 {
@@ -375,7 +380,8 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 }
 
 // Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far,
-// k_error_test_not_finished is returned, and the push buffer is sent off.
+// k_error_test_not_finished is returned; if no fence was set since the end of the test, one is set, and the chip is told of it. The test must have been
+// ended before: if no memory was taken for this number, the function reads at an address near 0. `time` may be null.
 // @retail 0x3f8630
 HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, dword *time)
 {
@@ -421,7 +427,7 @@ void __stdcall d3d_set_tile(dword index, const s_tile *tile)
 }
 
 // Limits drawing to up to eight rectangles, or with `exclusive` to what is outside of them. Without rectangles the viewport is
-// the limit.
+// the limit. More than eight are not refused; they would be written behind the device's list.
 // @retail 0x3f8760
 void __stdcall D3DDevice_SetScissors(dword count, dword exclusive, const s_rectangle *rectangles)
 {
@@ -479,16 +485,16 @@ done:
 	device->scissors_exclusive = exclusive;
 }
 
-// Makes a surface header with its picture behind it in one piece of memory. Null if there is none.
+// Makes a surface header with its picture behind it in one piece of contiguous memory, which the caller owns. Null if there is not enough.
 // @retail 0x3f8a50
 s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 {
 	// `height` and `width` get the two words of the header, as in the original
 	dword size = d3d_make_format(width, height, 1, 1, format, 0, 0, 0, &height, &width);
-	s_surface *surface = (s_surface *)MmAllocateContiguousMemoryEx(size + 64, 0, 0x7ffffff, 64, PAGE_READWRITE | PAGE_WRITECOMBINE);
+	s_surface *surface = (s_surface *)MmAllocateContiguousMemoryEx(size + k_picture_header, 0, 0x7ffffff, k_picture_header, PAGE_READWRITE | PAGE_WRITECOMBINE);
 	if (surface == 0)
 		return 0;
-	surface->data = (dword)((byte *)surface + 64) & k_physical_bits;
+	surface->data = (dword)((byte *)surface + k_picture_header) & k_physical_bits;
 	surface->common = k_resource_own_picture | k_resource_allocated | k_type_surface | 1;
 	surface->format = height;
 	surface->size = width;
@@ -498,7 +504,7 @@ s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 }
 
 // Leaves the picture on the screen for the next title: copies it into memory of its own, which lives through the restart. Fails
-// with E_FAIL without a device or without memory.
+// with E_FAIL without a device or without memory; a picture that was kept before is freed even then.
 // @retail 0x3f8ad0
 HRESULT __stdcall D3DDevice_PersistDisplay()
 {
@@ -580,8 +586,9 @@ void __stdcall D3DDevice_SetStipple(const dword *pattern)
 struct s_gamma { byte values[0x300]; };
 CHECK_SIZE(s_gamma, 0x300);
 
-// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. Returns
-// E_INVALIDARG for questions that it does not know.
+// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile
+// an s_tile, of the gamma table 0x300 bytes, of a palette the number of colors and the colors. Returns E_INVALIDARG for questions that it does not
+// know; the number of a render state is not checked.
 // @retail 0x3f8d20
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 {
@@ -673,7 +680,8 @@ extern const s_setting g_quad_render_states[20];
 extern const s_setting g_quad_stage_states[11];
 extern const dword g_quad_program[8];
 
-// Sets the states for drawing the library's own rectangles, with a small vertex program.
+// Sets the states for drawing the library's own rectangles, with a small vertex program of two instructions, which it writes over the first two in
+// the chip. d3d_save_states and d3d_restore_states (swap_and_clear.cpp) stand around it.
 // @retail 0x3f8f60
 void __stdcall d3d_set_quad_states()
 {

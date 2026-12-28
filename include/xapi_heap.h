@@ -65,7 +65,7 @@ struct s_heap_block                          // one unit
 	WORD size;                               // in units, with this header
 	WORD previous_size;
 	BYTE segment;                            // index
-	BYTE flags;                              // BLOCK_ flags
+	BYTE flags;                              // k_block_ flags
 	BYTE unused_bytes;                       // the header, and what the caller did not ask for
 	BYTE tag;
 	LIST_ENTRY free;                         // 0x8: only while the block is free

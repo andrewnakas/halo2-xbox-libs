@@ -97,7 +97,8 @@ __forceinline void notify_monitor(DWORD code, void *memory, SIZE_T size)
 }
 
 // Joins a free block with the free blocks before and behind it, which leave their lists. `size` is in units and grows; `listed`
-// says that the block itself is in a list. Returns where the joined block begins; it is in no list.
+// says that the block itself is in a list. Returns where the joined block begins; it is in no list and not counted in `total_free`,
+// except if `listed` was set and there was nothing to join.
 // @retail 0x2d34a6
 s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed)
 {
@@ -167,7 +168,7 @@ void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 		{
 			units = k_maximum_units;
 			if (size == k_maximum_units + 1)
-				units -= 16;
+				units -= 16;                     // so that not a single unit is left over
 			block->flags = 0;
 		}
 		else
@@ -198,8 +199,8 @@ void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block)
 	return block + block->size - 1;
 }
 
-// Makes a block longer if the memory behind it is free or can be committed; what is left over becomes a free block. FALSE if
-// that is not possible.
+// Makes a block longer if the memory behind it is free or can be committed; what is left over becomes a free block. `bytes` is what
+// the caller wants to use, `units` the new length of the whole block. FALSE if that is not possible.
 // @retail 0x2d38f0
 BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *block, SIZE_T bytes, SIZE_T units)
 {
@@ -332,7 +333,7 @@ SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 }
 
 // Allocates a block: from the list of its size, else from the next larger one, from the large blocks, or from the system. Very
-// large blocks come straight from the kernel. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY with
+// large blocks come straight from the kernel, if the heap may grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY with
 // HEAP_GENERATE_EXCEPTIONS.
 // @retail 0x2d4690
 void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
@@ -351,6 +352,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 	NTSTATUS status;
 
 	flags |= heap->forced_flags;
+	// as in the original: a size less than 32 bytes below 4 GB is not refused, and the sum wraps around
 	bytes = ((size != 0 ? size : 1) + k_unit + (k_unit - 1)) & ~(k_unit - 1);
 	units = bytes >> 4;
 	__try
@@ -564,8 +566,8 @@ done:
 	return result;
 }
 
-// Frees a block and joins it with its free neighbours. FALSE only if the kernel does not take memory back that came straight
-// from it.
+// Frees a block and joins it with its free neighbours; `memory` may be 0. Whether the block is in use at all is not checked. FALSE
+// only if the kernel does not take memory back that came straight from it.
 // @retail 0x2d4e0b
 BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 {
@@ -632,7 +634,8 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 }
 
 // Changes the size of a block: in its place if possible, else the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it.
-// Returns where the block is now, or 0 on failure; the old block then stays as it was.
+// Returns where the block is now, or 0 on failure; the old block then stays as it was. 0 also for more than 2 GB and if `memory` is
+// 0. A block that is not in use comes back unchanged, as if all were well.
 // @retail 0x2d4fff
 void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T size)
 {
