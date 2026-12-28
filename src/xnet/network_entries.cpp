@@ -1,6 +1,8 @@
-// The public entries of the network and those for the online library. Each only hands its parameters on: the work is done, and
-// explained in full, in the files of each subject, under the same name without `network_`. The sockets have their entries in
-// socket_calls.cpp.
+// The public entries of the network, and those for the online library. Begin with the first group, the calls of the program; the
+// second one, `call_...`, only checks that there is a stack; the third one, from network_set_client on, belongs to the online
+// library. Nearly all of them only hand their parameters on: the work is done, and explained in full, in the files of each
+// subject, under the same name without `network_`. More is done here by probe_online_service and network_poll_logon. The sockets
+// have their entries in socket_calls.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -44,7 +46,7 @@ long __stdcall network_add_key(const s_block8 *id, const void *key)
 	return g_network_stack->call_add_key(id, key);
 }
 
-// Removes a key and closes all channels that use it.
+// Removes a key and closes the channels to consoles that use it, see remove_key for those to servers.
 // @retail 0x3cd0e1
 long __stdcall network_remove_key(const s_block8 *id)
 {
@@ -71,7 +73,7 @@ long __stdcall network_address_for_direct_server(const s_console_address *server
 	return stack->address_for_direct_server(server, service_id, key_id, out);
 }
 
-// Takes the id of the machine out of a console's address; an error if the console is not known to the online service.
+// Takes the id of the machine out of a console's address; an error if the address has no online part.
 // @retail 0x3cd11a
 long __stdcall network_get_machine_id(const s_console_address *console, s_block8 *out)
 {
@@ -200,7 +202,7 @@ long c_stack::call_add_key(const s_block8 *id, const void *key)
 	return add_key(id, key);
 }
 
-// Removes a key, with its listener and its channels.
+// Removes a key, with its listener and its channels to consoles.
 // @retail 0x3cd002
 long c_stack::call_remove_key(const s_block8 *id)
 {
@@ -309,7 +311,7 @@ long c_stack::call_get_channel_state(dword address)
 	return get_channel_state(address);
 }
 
-// Starts the probes for the service k_service_online: 24 answers are wanted, and every second pair of packets is 1 KB larger.
+// Starts the probes for the service k_service_online: 24 answers are wanted, and each packet of every second pair is 1 KB larger.
 // Returns WSAEACCES if the online library does not have the address of the service.
 // @retail 0x3cd2a6
 long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
@@ -335,8 +337,8 @@ void c_client::network_set_client(c_client *client)
 	g_network_stack->set_client(client);
 }
 
-// Takes over which users are signed in now, and renews the channels to all servers. True if that has begun; the event of the
-// logon is set when it is done. False if the logon is not done.
+// Takes over which users are signed in now, and renews or connects again the channels to all servers. True if that has begun; the
+// event of the logon is set when it is done. False if `ids` is 0 or the logon is not done.
 // @retail 0x3cf91e
 long c_client::network_change_users(const qword *ids)
 {
@@ -381,8 +383,9 @@ long c_client::network_remove_notice_event(dword user, dword number)
 	return g_network_stack->remove_notice_event(user, number);
 }
 
-// Sets what the online service tells others about a user: state, session and some data. It goes to the server with the next
-// keep-alive message, or at once if `now` is set and the logon is done. False if there is no such user or too much data.
+// Sets what the online service tells others about the user with this number (0 to 3): state, session and some data. It goes to
+// the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if the number or the size
+// of the data is too large.
 // @retail 0x3cf960
 long c_client::network_set_presence(dword user, dword state, const s_block8 *session_id, dword size, const void *data, long now)
 {
@@ -410,7 +413,7 @@ void c_client::network_log_off()
 	g_network_stack->log_off();
 }
 
-// Lets an event be set after a time in milliseconds; INFINITE stops the timer.
+// Lets an event be set after a time in milliseconds, or up to two ticks later, see set_event_timer; INFINITE stops the timer.
 // @retail 0x3cf990
 void c_client::network_set_timer(s_event_timer *timer, HANDLE event, dword milliseconds)
 {
@@ -448,8 +451,8 @@ long c_client::network_test_router(dword address, long close)
 	return g_network_stack->test_router(address, close);
 }
 
-// Does the next step of the logon, if one is due, and returns its state (k_logon_...). A lease or a PPP session that is new is
-// saved on the disk. `own_id` and `reason` as in poll_logon.
+// Does the next step of the logon, if one is due, and returns its state (k_logon_...). If there is a new lease or PPP session, it
+// tries to save that on the disk; the result does not tell whether this has worked. `own_id` and `reason` as in poll_logon.
 // @retail 0x3cfd65
 dword c_client::network_poll_logon(byte *own_id, dword *reason)
 {

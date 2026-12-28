@@ -5,8 +5,9 @@
 #include "xnet.h"
 
 // A call returns 0 or a number of bytes, or SOCKET_ERROR after an error, which WSAGetLastError tells. The exceptions: `socket`
-// returns a handle or INVALID_SOCKET, `select` the number of sockets that are ready or SOCKET_ERROR, WSAGetOverlappedResult true
-// or false, inet_addr an address or INADDR_NONE. The comments below say only what is not as everywhere.
+// returns a handle or INVALID_SOCKET; `select` how many entries of its sets are ready, so that a socket in two sets counts twice,
+// or SOCKET_ERROR; WSAGetOverlappedResult true or false; inet_addr an address or INADDR_NONE. The comments below say only what is
+// not as everywhere.
 
 // ---- the public entries. Their methods stand further down, or in socket_options.cpp and socket_select.cpp
 
@@ -94,7 +95,7 @@ long __stdcall recv(dword handle, char *data, dword size, dword flags)
 	return g_network_stack->call_recv(handle, data, size, flags);
 }
 
-// Receives into several buffers, if wanted as an overlapped request.
+// Receives into the first of `buffers`, if wanted as an overlapped request.
 // @retail 0x3cd21c
 long __stdcall WSARecv(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_overlapped *overlapped, void *completion)
 {
@@ -245,8 +246,9 @@ word __stdcall htons(word number)
 	return _byteswap_ushort(number);
 }
 
-// Marks a socket as used by a call and returns it; the caller has to put k_signature_free back at the end. Returns 0 if the
-// handle is no socket or another call uses it; the thread gets the error.
+// Marks a socket as used by a call and returns it. At the end the caller has to put k_signature_free back, unless it has closed
+// the socket, whose memory may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the
+// error.
 // @retail 0x3cd748
 s_socket *__stdcall acquire_socket(dword handle)
 {
@@ -265,15 +267,17 @@ s_socket *__stdcall acquire_socket(dword handle)
 	return 0;
 }
 
-// ---- the methods. Each begins with the same two steps, "are the sockets started?" and acquire_socket, and ends with letting go of the
-// socket and reporting the error. Worded for the compiler: they stand in each method because retail has them with exits of their own there
+// ---- the methods. Nearly all begin with the same two steps, "are the sockets started?" and acquire_socket, and end with letting go of the
+// socket and reporting the error. Not so call_socket, which makes the socket, call_closesocket, which closes it, and call_recvfrom and
+// call_sendto, which leave all that to the method that they call. Worded for the compiler: the steps stand in each method because retail has
+// them with exits of their own there
 
 // Makes a socket. Protocol k_protocol_split makes one for datagrams that begin with the size of their encrypted part. With 0 for
 // the type or the protocol, that follows from the other one; if both are 0, it is a stream.
 // @retail 0x3cf777
 dword c_stack::call_socket(long family, long type, long protocol)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return INVALID_SOCKET;
@@ -327,7 +331,7 @@ failed:
 // @retail 0x3cf621
 long c_stack::call_closesocket(dword handle)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -354,11 +358,12 @@ long c_stack::call_closesocket(dword handle)
 	return 0;
 }
 
-// Closes one or both directions of a socket (`how`: SD_RECEIVE, SD_SEND, anything else for both).
+// Closes one or both directions of a socket (`how`: SD_RECEIVE, SD_SEND, anything else for both). An error for a stream that is
+// not connected.
 // @retail 0x3cd893
 long c_stack::call_shutdown(dword handle, long how)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -393,11 +398,12 @@ done:
 	return 0;
 }
 
-// Gives a socket its port, or any free one for 0. An address cannot be chosen: only 0 is good.
+// Gives a socket its port, or any free one for 0. An address cannot be chosen: only 0 is good. An error if the socket has a port
+// already.
 // @retail 0x3ce595
 long c_stack::call_bind(dword handle, const s_address *address, long)
 {
-	long error = start_error();
+	long error = socket_start_error();
 	if (report_error(error))
 		return SOCKET_ERROR;
 	s_socket *socket = acquire_socket(handle);
@@ -416,11 +422,12 @@ long c_stack::call_bind(dword handle, const s_address *address, long)
 }
 
 // Connects a stream and waits until the connection stands or has failed; a non-blocking socket gets WSAEWOULDBLOCK at once if the
-// connect has begun. For datagrams it only sets the address of the other side, or takes it back for address and port 0.
+// connect has begun. For datagrams it only sets the address of the other side, or takes it back for address and port 0; that
+// throws away the datagrams that nobody has read, and gives the socket a port if it has none (udp_connect).
 // @retail 0x3ce619
 long c_stack::call_connect(dword handle, const s_address *address, long)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -467,7 +474,7 @@ long c_stack::call_connect(dword handle, const s_address *address, long)
 // @retail 0x3cefd1
 long c_stack::call_recv(dword handle, char *data, dword size, dword flags)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -494,7 +501,7 @@ long c_stack::call_recv(dword handle, char *data, dword size, dword flags)
 // @retail 0x3cf062
 long c_stack::call_wsa_recv(dword handle, s_buffer *buffers, dword, dword *bytes, dword *flags, s_overlapped *overlapped, void *)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -534,7 +541,7 @@ long c_stack::call_recvfrom(dword handle, char *data, dword size, dword flags, s
 // @retail 0x3cf0ff
 long c_stack::call_wsa_recv_from(dword handle, s_buffer *buffers, dword, dword *bytes, dword *flags, s_address *address, long *size, s_overlapped *overlapped, void *)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -568,7 +575,7 @@ long c_stack::call_wsa_recv_from(dword handle, s_buffer *buffers, dword, dword *
 // @retail 0x3cf1bd
 long c_stack::call_send(dword handle, const char *data, dword size, dword)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -597,7 +604,7 @@ long c_stack::call_send(dword handle, const char *data, dword size, dword)
 // @retail 0x3cf252
 long c_stack::call_wsa_send(dword handle, s_buffer *buffers, dword count, dword *bytes, dword, s_overlapped *overlapped, void *)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -643,7 +650,7 @@ long c_stack::call_sendto(dword handle, char *data, dword size, dword flags, con
 // @retail 0x3cf2ed
 long c_stack::call_wsa_send_to(dword handle, s_buffer *buffers, dword count, dword *bytes, dword, const s_address *address, long, s_overlapped *overlapped, void *)
 {
-	long error = start_error();
+	long error = socket_start_error();
 	if (report_error(error))
 		return SOCKET_ERROR;
 	s_socket *socket = acquire_socket(handle);
@@ -700,7 +707,7 @@ done:
 // @retail 0x3cea9b
 long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped, dword *bytes, long wait, dword *flags)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return 0;
@@ -735,7 +742,7 @@ long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped,
 // @retail 0x3ceb6f
 long c_stack::call_cancel_requests(dword handle)
 {
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;

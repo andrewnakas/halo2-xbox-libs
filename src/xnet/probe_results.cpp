@@ -18,7 +18,6 @@ struct s_channel_reply            // the answer to a probe through a channel; th
 	byte data[1];                 // 0x18
 };
 CHECK_SIZE(s_channel_reply, 0x1c);
-enum { k_channel_reply_head_size = 0x18 };
 
 enum                              // of the rates, in bits per second
 {
@@ -26,7 +25,7 @@ enum                              // of the rates, in bits per second
 	k_group_width = 5000,         // rates that lie closer together make a group
 };
 
-// finds the set of probes with this id; false if there is none
+// finds the set of probes with this id and stores it in `set`; false if there is none
 __forceinline bool find_set(const c_stack *stack, const s_block8 *id, s_probe_set *&set)
 {
 	for (set = stack->probe_sets; set != 0; set = set->next)
@@ -64,8 +63,20 @@ __forceinline void note_first_answer(c_stack *stack, s_probe *probe, const int64
 	probe->times[0] -= MINIMUM(probe->times[0], delay);
 }
 
-// Takes the answer of a console to a probe: the times of a pair, or the data that it wants to tell, with which the target is
-// through. The next probe goes out as soon as a pair is complete. What is not right is ignored.
+// Goes on after a complete pair: with the next pair, until enough of them have come or been sent; then it asks for the data, or
+// the target is through if there is none. `flags`: k_probe_... of the answer.
+__forceinline void go_on_after_pair(c_stack *stack, s_probe_set *set, s_probe_target *target, const byte &flags)
+{
+	if (target->received < set->wanted_count && target->sent < set->probe_count)
+		stack->probe_set_state(set, target, k_target_measuring);
+	else
+		stack->probe_set_state(set, target, flags & k_probe_no_data ? k_target_done : k_target_data);
+	stack->probe_send_next(set);
+}
+
+// Takes the answer of a console to a probe and checks it; a bad one is ignored. An answer has either the data that the console
+// wants to tell, with which its target is through, or the times of one probe. With the second one of these a pair is complete;
+// then the target wants another pair, or the data, or is through, and the set may send its next probe.
 // @retail 0x3d87e6
 void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -135,11 +146,7 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 			result->flags |= k_quality_answered;
 			probe_set_event(set);
 			result->received = (byte)target->received;
-			if (target->received < set->wanted_count && target->sent < set->probe_count)
-				probe_set_state(set, target, k_target_measuring);
-			else
-				probe_set_state(set, target, message->flags & k_probe_no_data ? k_target_done : k_target_data);
-			probe_send_next(set);
+			go_on_after_pair(this, set, target, message->flags);
 		}
 		else
 			note_first_answer(this, probe, now, message->delay);
@@ -219,19 +226,15 @@ void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel,
 				result->flags |= k_quality_half;
 				probe_set_event(set);
 			}
-			if (target->received < set->wanted_count && target->sent < set->probe_count)
-				probe_set_state(set, target, k_target_measuring);
-			else
-				probe_set_state(set, target, message->flags & k_probe_no_data ? k_target_done : k_target_data);
-			probe_send_next(set);
+			go_on_after_pair(this, set, target, message->flags);
 		}
 		else
 			note_first_answer(this, probe, now, message->delay);
 	}
 }
 
-// Takes the answer of a console to our invitation: from now on the probes go to the address that it comes from. What is not right
-// is ignored.
+// Takes the answer of a console to our invitation: from now on the probes go to the address that it comes from. A bad answer is
+// ignored.
 // @retail 0x3d8af1
 void c_stack::probe_receive_invitation(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {

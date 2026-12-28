@@ -12,6 +12,8 @@ extern "C"
 
 #define CP_UTF8 65001
 
+enum { k_link_local_first = 169, k_link_local_second = 254 };    // 169.254.x.x: a machine may choose one of these for itself (RFC 3927)
+
 // true for a hardware address of zeros: none
 __forceinline bool is_empty(const s_mac *mac)
 {
@@ -57,7 +59,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 			state_flags |= k_search_answers_echo;
 		if (start_flags & k_configure_collect_servers)
 		{
-			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + sizeof(ppp_offers->count), 'JTEN');
+			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + sizeof(ppp_offers->count), k_ppp_offers_tag);
 			if (ppp_offers == 0)
 			{
 				address_set_state(k_search_off, 0);
@@ -82,7 +84,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 	}
 	if (settings->ways & k_ways_own_mac)
 	{
-		if (!is_empty(&settings->mac) && !(settings->mac.bytes[0] & 1))
+		if (!is_empty(&settings->mac) && !(settings->mac.bytes[0] & k_mac_group))
 		{
 			link_state |= k_link_own_mac;
 			chip_set_mac(&settings->mac);
@@ -229,7 +231,9 @@ start:
 	return 0;
 }
 
-// Ends the connection and forgets everything about it: session, neighbors, routes, online channels, address.
+// Ends the connection: ends the PPP session, breaks the streams to real addresses, closes all channels but those on the local
+// network, and forgets the neighbors, the routes and the address. link_state stays, so that the program can still read how the
+// search has ended; configure clears it before a new one.
 // @retail 0x3daa3a
 void c_stack::address_reset()
 {
@@ -267,8 +271,10 @@ void c_stack::address_stop()
 	ppp_offers = 0;
 }
 
-// Goes to a state of the search, or enters the same one once more if `again` is set: does what the state needs and starts its
-// timer. A new state counts `transaction` up; who wants to go on with the old number counts it down before.
+// Enters a state of the search, or the same one once more if `again` is set: does what the state needs and starts its timer. The
+// search for a DHCP or PPP server and the choice of an address have a limited number of attempts. After the last one the search
+// ends with an error; but if there is no DHCP server, and the parameters allow it, we choose an address ourselves. A new state
+// counts `transaction` up; a caller that has to keep the old number counts it down first.
 // @retail 0x3da4de
 void c_stack::address_set_state(byte state, long again)
 {
@@ -315,9 +321,9 @@ void c_stack::address_set_state(byte state, long again)
 				address_set_state(k_search_off, 0);
 				return;
 			}
-			// the first try is always the same address for the same console, the others are by chance
-			((byte *)&new_address)[0] = 169;
-			((byte *)&new_address)[1] = 254;
+			// 169.254.x.x, where each x is 1 to 254. The first try is always the same address for the same console, the others are random
+			((byte *)&new_address)[0] = k_link_local_first;
+			((byte *)&new_address)[1] = k_link_local_second;
 			if (state_attempts == 1)
 			{
 				((byte *)&new_address)[2] = (byte)((mac.bytes[0] ^ mac.bytes[2] ^ mac.bytes[4]) % 254 + 1);
@@ -443,12 +449,16 @@ void c_stack::address_set_state(byte state, long again)
 	timer_set(&state_timer, when);
 }
 
-// Goes on when the time of a state is over: enters it once more, or goes to the next state if it had enough tries.
+// Goes on with the search when the time of a state is over: repeats the state, or goes to the next one after enough tries. The
+// states stand in four groups: a fixed address, DHCP, PPP, an address that we choose ourselves. `again`, in the middle of the
+// second group, is where all of them repeat the state.
 // @retail 0x3dbbe6
 void c_stack::address_timed_out(s_timer *timer)
 {
 	switch (search_state)
 	{
+	// a fixed address: a test (k_configure_test) looks whether the address is free and the router there; then, if the settings have no name
+	// servers, a DHCP server is asked for them
 	case k_search_fixed:
 		if (state_flags & k_search_is_test)
 			address_set_state(k_search_fixed_check, 0);
@@ -485,6 +495,8 @@ void c_stack::address_timed_out(s_timer *timer)
 		else
 			goto again;
 		break;
+
+	// DHCP: the saved lease, or a new one, which is renewed in time
 	case k_search_dhcp:
 		address_set_state(state_flags & k_search_has_lease ? k_search_saved_check : k_search_discover, 0);
 		break;
@@ -553,6 +565,8 @@ again:
 		state_flags &= ~k_search_has_lease;
 		discover_anew(this);
 		break;
+
+	// PPP: a server, a session, then the options of the link, the password and the addresses
 	case k_search_ppp:
 		ppp_next_state(k_search_ppp_server);
 		break;
@@ -593,6 +607,8 @@ again:
 			goto again;
 		}
 		break;
+
+	// an address that we choose ourselves: asks whether somebody has it, then says that it is ours
 	case k_search_choose:
 		new_routers[0].value = 0;
 		lease_server.value = 0;
@@ -648,8 +664,9 @@ void c_stack::address_settled()
 	}
 }
 
-// Goes on with the search because somebody has the address that arp_check has asked for. That is an address that we want for
-// ourselves and cannot have, or it is the router, as it should be.
+// Goes on with the search when another machine has the address that arp_check has asked for. If it is that of the router, the
+// router is there, as it should be. If it is one that we want for ourselves, we cannot have it; for an address that we have
+// chosen ourselves it is enough that another machine asks for it, too.
 // @retail 0x3da9b5
 void c_stack::address_taken(const s_mac *)
 {
@@ -679,8 +696,10 @@ void c_stack::address_taken(const s_mac *)
 	}
 }
 
-// Ends the search with an error: `reason` is added to link_state. If there is a connection already, or a lease that nobody has
-// renewed, the connection ends, and link_state begins anew without the reason.
+// Ends the search after a failure. A connection by a fixed address, a lease or PPP ends then, too, as does one whose lease no
+// server has renewed (k_search_rebind); link_state stays as it is, without `reason`. In all other states `reason` is added to
+// link_state, and while we log on to a PPP server it also counts as a refusal of the password. If the server that gave the lease
+// refuses to renew it (k_search_renew), only the search ends: the address stays in use.
 // @retail 0x3db0a1
 void c_stack::address_failed(dword reason)
 {
@@ -729,8 +748,9 @@ long c_stack::get_state(s_network_state *state)
 	return 0;
 }
 
-// Stores the PPP session and the lease in the settings; the lease only if the clock is right and enough time is left, else none
-// stands there. Returns 1. With 0 for `settings` it only tells whether there is something new to store.
+// Stores the PPP session and the lease in the settings and returns 1. The lease is stored only if the clock is right and enough
+// time is left; otherwise only lease_date becomes 0, which means that there is no lease, and its other fields stay as they are.
+// With 0 for `settings` it stores nothing and returns 1 if there is something new to store, else 0.
 // @retail 0x3d9873
 long c_stack::store_connection(s_settings *settings)
 {
@@ -813,10 +833,10 @@ long c_stack::copy_text(char *to, dword to_size, const char *from, dword from_si
 	return 1;
 }
 
-// Compares two names in UTF-8 without regard to case, but only their first halves, see below. True if these are equal and as long
-// as each other. An empty name equals only an empty one.
+// Compares the first halves of two names in UTF-8 without regard to case; a mistake of the original, see below. True if these are
+// equally long and equal. An empty name equals only an empty one.
 // @retail 0x3d9596
-long c_stack::same_name(const char *a, dword a_size, const char *b, dword b_size)
+long c_stack::same_name_first_half(const char *a, dword a_size, const char *b, dword b_size)
 {
 	enum { k_longest_text = 64 };
 	wchar_t wide_a[k_longest_text];

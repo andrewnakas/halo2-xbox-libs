@@ -15,8 +15,8 @@ inline long decrement(long *number)
 	}
 }
 
-// Finds the first route that fits an address and adds a reference to it, which route_release takes back; 0 if there is none. The
-// last answer is remembered.
+// Finds the first route that fits an address and adds a reference to it, which route_release takes back. Returns 0 if there is
+// none, and always for the address 0. The last answer is remembered.
 // @retail 0x3d108e
 s_route *c_stack::route_find(s_ip_address destination)
 {

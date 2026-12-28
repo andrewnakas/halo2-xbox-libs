@@ -116,7 +116,7 @@ void c_stack::base_stop()
 	set_flags(k_stack_base_stopped);
 }
 
-// Frees the memory for the challenge of the server.
+// Frees the memory for the challenge of the server, if there is any.
 // @retail 0x3d0a14
 void c_stack::free_challenge()
 {
@@ -166,8 +166,7 @@ void c_stack::tick()
 	{
 		if (now < timer->time)
 			break;
-		LINK_REMOVE((LIST_ENTRY *)timer);
-		timer->next = 0;
+		LINK_TAKE_OUT((LIST_ENTRY *)timer);
 		timer->time = k_never;
 		(this->*timer->callback)(timer);
 	}
@@ -181,10 +180,7 @@ void c_stack::tick()
 void c_stack::timer_set(s_timer *timer, dword time)
 {
 	if (timer->next != 0)
-	{
-		LINK_REMOVE((LIST_ENTRY *)timer);
-		timer->next = 0;
-	}
+		LINK_TAKE_OUT((LIST_ENTRY *)timer);
 	timer->time = time;
 	if (time < k_never)
 	{
@@ -212,7 +208,8 @@ dword c_stack::timer_set_before(s_timer *timer, dword delay)
 	return due;
 }
 
-// Takes a block from the stack's own heap, which is cut into units of 32 bytes (s_heap_block). Returns 0 if there is no room.
+// Takes a block from the stack's own heap, which is cut into units of 32 bytes (s_heap_block). Of `tag`, a name for the memory,
+// only the upper half is kept. Returns 0 if there is no room.
 // @retail 0x3d0130
 void *c_stack::heap_allocate(dword size, dword tag)
 {
@@ -220,7 +217,8 @@ void *c_stack::heap_allocate(dword size, dword tag)
 	s_heap_block *block;
 	s_irql irql;
 	dword asked = size;
-	size = (size + k_heap_header_size + k_heap_unit - 1) / k_heap_unit;   // in units from here on
+	// in units from here on. Worded for the compiler: a variable of its own for the units gives other code
+	size = (size + k_heap_header_size + k_heap_unit - 1) / k_heap_unit;
 	irql.raise();
 	if (size <= k_heap_small_limit)
 	{

@@ -22,7 +22,7 @@ struct s_reassembly               // a packet that is put together: 0x44 bytes a
 	s_timer timer;                // 0x14
 	dword source;                 // 0x24
 	dword destination;            // 0x28
-	dword id;                     // 0x2c: and the protocol
+	dword id_and_protocol;        // 0x2c: s_ip_header::id in the upper half, the protocol in the lower one
 	dword header_size;            // 0x30
 	dword size;                   // 0x34: of the data; 0 until the last piece has come
 	dword received_units;         // 0x38: how many units of data have come, each counted once
@@ -46,7 +46,7 @@ void c_stack::ip_receive_packet(s_packet *packet)
 	dword destination = ip->destination.value;
 	if ((version & 0xf0) != k_ip_version_4)
 		return;
-	dword header_size = (version & 0xf) * sizeof(dword);
+	dword header_size = ip_header_size(version);
 	if (header_size < sizeof(*ip) || header_size > size || size > packet->size)
 		return;
 	if ((packet->flags & k_packet_ppp) && destination != address.value)
@@ -107,11 +107,11 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	long more = HAS_FLAG(first, k_ip_more_pieces);
 	s_packet *whole = reassemblies.head;
 	first &= k_ip_piece_offset;
-	dword id = (_byteswap_ushort(ip->id) << 16) | ip->protocol;
+	dword id_and_protocol = (_byteswap_ushort(ip->id) << 16) | ip->protocol;
 #define PART ((s_reassembly *)whole)    // a macro: retail goes from the packet each time
 	// the packet that the piece belongs to
 	for (; whole != 0; whole = whole->next)
-		if (PART->id == id && PART->source == ip->source.value && PART->destination == ip->destination.value)
+		if (PART->id_and_protocol == id_and_protocol && PART->source == ip->source.value && PART->destination == ip->destination.value)
 			break;
 	// the first piece that comes makes the packet
 	if (whole == 0)
@@ -126,7 +126,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		PART->timer.initialize(&c_stack::reassembly_timed_out);
 		PART->source = ip->source.value;
 		PART->destination = ip->destination.value;
-		PART->id = id;
+		PART->id_and_protocol = id_and_protocol;
 		PART->header_size = 0;
 		PART->size = 0;
 		PART->received_units = 0;
@@ -155,7 +155,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		// does the data fit? The last piece tells how much there has to be
 		dword start = first * k_piece_unit;
 		dword end = start + size;
-		dword last = (size + k_piece_unit - 1) / k_piece_unit + first;
+		dword end_unit = (size + k_piece_unit - 1) / k_piece_unit + first;    // behind the last one
 		dword unit = first;
 		if (end + k_longest_ip_header > whole->size)
 			goto free_whole;
@@ -166,20 +166,20 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		}
 		else if (PART->size == 0)
 		{
-			if (PART->highest_end >= last)
+			if (PART->highest_end >= end_unit)
 				goto free_whole;
 			PART->size = end;
-			PART->expected_units = last;
+			PART->expected_units = end_unit;
 		}
 		else if (PART->size != end)
 			goto free_whole;
 		memcpy(whole->data + start + k_longest_ip_header, (byte *)ip + header_size, size);
-		if (PART->expected_units != 0 && last > PART->expected_units)
+		if (PART->expected_units != 0 && end_unit > PART->expected_units)
 			goto free_whole;
-		if (PART->highest_end < last)
-			PART->highest_end = last;
+		if (PART->highest_end < end_unit)
+			PART->highest_end = end_unit;
 		// counts the units; one that has come before does not count again
-		for (; unit < last; unit++)
+		for (; unit < end_unit; unit++)
 		{
 			byte *bits = &PART->bits[unit / 8];
 			dword bit = 1 << (unit % 8);
@@ -232,8 +232,9 @@ void c_stack::reassembly_free_all()
 }
 
 // Sends a packet the way that its destination asks for: to this console, to everybody, through a channel, or without protection
-// if it may go so (k_packet_plain). If the channel is not open yet, the packet waits for that. If no way is left, it is queued
-// without a next hop: then the output drops it and calls its `release`.
+// if it may go so (k_packet_plain). If the channel is not open yet, the packet waits for that; but not for a channel to a server
+// before the logon is done. If no way is left, as with a closed channel, the packet is queued without a next hop: then the output
+// drops it and calls its `release`.
 // @retail 0x3d3ff7
 void c_stack::send_packet(s_packet *packet, s_route **route)
 {
@@ -310,7 +311,7 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 {
 	s_ip_header *ip = (s_ip_header *)packet->data;
 	s_ip_address destination = ip->destination;
-	dword header_size = (ip->version & 0xf) * sizeof(dword);
+	dword header_size = ip_header_size(ip->version);
 	dword size = packet->size;
 	// the checksums: of the IP header, then of the UDP or TCP packet
 	ip->checksum = 0;
@@ -318,7 +319,7 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 	ip->checksum = (word)~checksum_add_3dfe90(0, ip, header_size);
 	size -= header_size;
 	s_pseudo_header pseudo;
-	if (packet->has_datagram() || (packet->flags & k_packet_type) >= k_packet_message)
+	if (packet->has_unsplit_datagram() || (packet->flags & k_packet_type) >= k_packet_message)
 	{
 		s_udp_header *udp = (s_udp_header *)((byte *)ip + header_size);
 		pseudo.fill(ip->source.value, destination.value, k_protocol_udp, _byteswap_ushort((word)size));

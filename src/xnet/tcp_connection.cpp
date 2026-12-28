@@ -22,7 +22,7 @@ __forceinline bool confirms_news(const s_socket *socket, const s_tcp_fields *tcp
 }
 
 // Checks a TCP header and its checksum, and hands a good packet to tcp_receive_packet. Packets to everybody, damaged ones and
-// those without an address of the sender are left out.
+// those without an address of the sender are left out. The checksum of a packet from this console itself is not looked at.
 // @retail 0x3d0f09
 void c_stack::tcp_check_packet(s_packet *packet, s_ip_header *ip, s_tcp_header *tcp, dword size)
 {
@@ -51,21 +51,23 @@ void c_stack::tcp_check_packet(s_packet *packet, s_ip_header *ip, s_tcp_header *
 	tcp_receive_packet(packet, ip, source, destination_port, &tcp->fields, (byte *)tcp + offset, size - offset);
 }
 
-// Takes a TCP packet: looks for the socket and acts by its state. A packet that fits nothing is answered with RST, unless it is a
-// RST itself. One without protection is dropped silently if the socket has not allowed that (k_socket_plain).
+// Takes a TCP packet: finds the socket and acts by its state. One without protection from outside of this console is dropped
+// silently unless there is a socket for it that has allowed that (k_socket_plain). Any other packet that fits nothing is answered
+// with a reset (RST), unless it is one itself. The steps: the socket; a connection that stands; one that begins, ends or breaks;
+// the confirmation of what has come; and, at `reject`, the reset.
 // @retail 0x3def9e
 void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, s_tcp_fields *tcp, byte *data, dword size)
 {
 	dword options_size = tcp_header_size(tcp) - sizeof(s_tcp_header);
 	s_socket *socket = socket_find(destination.value, ip->source.value, source.value, SOCK_STREAM, tcp->flags & k_tcp_syn);
-	// without protection only a socket that has asked for it can talk
+	// without protection only a socket that has asked for it can talk to the outside
 	if ((packet->flags & k_packet_type) < k_packet_message && !(packet->flags & k_packet_loopback) && (socket == 0 || !(socket->flags & k_socket_plain)))
 		return;
 	byte state;
 	if (socket == 0)
 		goto reject;
 	state = socket->state;
-	// the usual case first: the connection stands, and nothing but data and confirmations comes
+	// the usual case first: a connection that stands or comes to its end, and a packet with nothing but data and a confirmation
 	if (state >= k_state_established && !(tcp->flags & (k_tcp_fin | k_tcp_syn | k_tcp_rst)))
 	{
 		socket = tcp_receive_data(socket, tcp, data, size);
@@ -149,7 +151,7 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 			break;
 		}
 	}
-	// confirms at once if two full packets have come in (or k_confirm_now is set) or the window is closed, else in the next tick
+	// confirms at once if the bytes of two full packets have come in (or k_confirm_now is set) or the window is closed, else in the next tick
 	if (socket->unconfirmed > 0)
 	{
 		if (socket->unconfirmed < socket->receive_segment_size * 2 && socket->receive_window != 0)
@@ -159,7 +161,7 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 	}
 	return;
 reject:
-	// the RST has the number that the packet has confirmed, or else confirms the packet itself
+	// a reset, but not for a reset. Its number is the one that the packet has confirmed; if there is none, it confirms the packet itself
 	byte asked = tcp->flags;
 	if (!(asked & k_tcp_rst))
 	{
@@ -241,7 +243,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 	}
 	if (!answer)
 		socket->state = k_state_syn_sent;
-	// the window: a multiple of the largest packet
+	// the window: rounded up to whole packets of the largest size, but not above the limit of the parameters
 	socket->receive_segment_size = k_channel_data_limit;
 	socket->receive_size = ((dword)socket->receive_size + k_channel_data_limit - 1) / k_channel_data_limit * k_channel_data_limit;
 	if ((dword)socket->receive_size > (dword)parameters.max_receive_kilobytes * 1024)
@@ -317,7 +319,7 @@ long c_stack::tcp_receive_syn(s_socket *socket, const s_tcp_fields *tcp, const b
 }
 
 // Works out the mean round trip and its variation once the measured packet is confirmed, and from both the time after which a
-// packet is repeated (RFC 2988).
+// packet is repeated (RFC 2988). All are in ticks, but the mean is kept times 8 and the variation times 4.
 // @retail 0x3dd35d
 void c_stack::tcp_measure_round_trip(s_socket *socket)
 {
@@ -383,8 +385,9 @@ void c_stack::tcp_connected(s_socket *socket, const s_tcp_fields *tcp)
 		KeSetEvent(&parent->event, 1, 0);
 }
 
-// Takes a SYN for a listening socket: makes a socket for the connection and answers. False only if the options are damaged; if
-// there is no room for one more connection or no memory, the SYN is left without an answer, and the other side will repeat it.
+// Takes a SYN for a listening socket: makes a socket for the connection and answers. False only if the options are damaged: then
+// the caller sends a reset. If there is no room for one more connection or no memory, the result is true, too, but the SYN is
+// left without an answer, and the other side will repeat it.
 // @retail 0x3deee1
 long c_stack::tcp_accept(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword size)
 {
@@ -488,8 +491,9 @@ __forceinline long send_last(c_stack *stack, s_socket *socket, byte next_state)
 	return result;
 }
 
-// Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If there is data that
-// nobody has read, the whole connection is broken, and unless `quiet` is set that is an error. Returns 0 or a status.
+// Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If the direction to
+// receive is closed while there is data that nobody has read, the whole connection is broken, and unless `quiet` is set that is
+// an error. Returns 0 or a status; without memory for the FIN the direction to send stays open.
 // @retail 0x3de405
 long c_stack::tcp_shutdown(s_socket *socket, long how, long quiet)
 {
@@ -545,7 +549,8 @@ long c_stack::tcp_send_fin(s_socket *socket)
 	return 0;
 }
 
-// Takes a FIN: the other side has nothing more to send. Ends a waiting receive request and goes to the next state.
+// Takes a FIN: the other side has nothing more to send. Ends a waiting receive request and goes to the next state. If data in
+// front of the FIN is still missing, it is ignored; the other side will repeat it.
 // @retail 0x3ddca2
 void c_stack::tcp_receive_fin(s_socket *socket, dword sequence)
 {
@@ -582,8 +587,9 @@ void c_stack::tcp_receive_fin(s_socket *socket, dword sequence)
 	}
 }
 
-// Begins to close a connection. The data that waits may still be sent for some time (`linger_time`, or that of the parameters).
-// True if the socket can go at once: `now` is set, there is no connection, or the program wants no such time.
+// Begins to close a connection. False if the data that waits may still be sent for some time (`linger_time`, or that of the
+// parameters), until close_time. True if the socket can go at once: `now` is set, there is no connection, the program wants no
+// such time, or tcp_shutdown has failed.
 // @retail 0x3dec03
 long c_stack::tcp_close(s_socket *socket, long now)
 {
@@ -601,8 +607,8 @@ long c_stack::tcp_close(s_socket *socket, long now)
 	return 1;
 }
 
-// Gives up a connection that is lost: resets the socket and keeps the error in it. Returns 0 if the socket is gone, because the
-// program does not have it or has closed it.
+// Gives up a connection that is lost: resets the socket, keeps the error in it, and returns it. Returns 0 if the socket is gone,
+// because the program does not have it or has closed it.
 // @retail 0x3dd914
 s_socket *c_stack::tcp_break(s_socket *socket, dword status)
 {
@@ -633,7 +639,7 @@ s_socket *c_stack::tcp_break(s_socket *socket, dword status)
 	return 0;
 }
 
-// Sends a RST packet to an address; `socket` may be 0. `flags`: k_tcp_ack if `confirmed` counts.
+// Sends a RST packet to an address; `socket` may be 0. `flags`: k_tcp_ack if `confirmed` counts. Without memory nothing is sent.
 // @retail 0x3ddab2
 void c_stack::tcp_send_reset(s_socket *socket, s_ip_address address, word port, word remote_port, dword sequence, dword confirmed, byte flags)
 {
@@ -644,7 +650,7 @@ void c_stack::tcp_send_reset(s_socket *socket, s_ip_address address, word port, 
 		tcp->sequence = _byteswap_ulong(sequence);
 		tcp->acknowledge = _byteswap_ulong(confirmed);
 		tcp->flags = flags | k_tcp_rst;
-		tcp->offset = sizeof(s_tcp_header) / 4 << 4;
+		tcp->offset = TCP_OFFSET(sizeof(s_tcp_header));
 		tcp->window = 0;
 		send_ip_packet(packet, address, k_protocol_tcp, 0);
 	}

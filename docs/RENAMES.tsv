@@ -4077,7 +4077,7 @@ address	name	file	former file
 0x3d915c	c_stack::start_probe	xnet/probes.cpp	xnet/3d87e6.cpp
 0x3d9513	c_stack::address_stop	xnet/address.cpp	xnet/3d9513.cpp
 0x3d953a	c_stack::copy_text	xnet/address.cpp	xnet/3d9513.cpp
-0x3d9596	c_stack::same_name	xnet/address.cpp	xnet/3d9513.cpp
+0x3d9596	c_stack::same_name_first_half	xnet/address.cpp	xnet/3d9513.cpp
 0x3d961a	find_dhcp_option	xnet/dhcp.cpp	xnet/3d9513.cpp
 0x3d96b0	c_stack::get_state	xnet/address.cpp	xnet/3d9513.cpp
 0x3d97a0	c_stack::address_settled	xnet/address.cpp	xnet/3d9513.cpp

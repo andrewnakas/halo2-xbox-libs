@@ -6,10 +6,11 @@
 enum { k_few_events = 3 };        // for so many call_select has room of its own, without memory from the kernel
 enum                              // `wait` of socket_get_events: what to do if no event is there yet
 {
-	k_wait_with_others = -1,      // the event of the socket shall be set; the end of a connect is not reported yet
-	k_only_look = 0,
-	k_wait_alone = 1,             // the event of the socket shall be set
+	k_wait_with_others = -1,      // the event of the socket shall be set; the end of a connect does not count as reported yet
+	k_report = 0,                 // nothing; the caller tells the program what there is, so the end of a connect counts as reported
+	k_wait_alone = 1,             // the event of the socket shall be set; the end of a connect counts as reported
 };
+enum { k_select_tag = 'hTEN' };   // of all memory for one call
 
 // how many sockets are in a set; retail looks only at the low half of the number
 __forceinline dword size_of_set(const s_fd_set *set)
@@ -37,7 +38,7 @@ long c_stack::call_select(long count, s_fd_set *read, s_fd_set *write, s_fd_set 
 	KWAIT_BLOCK few_blocks[k_few_events];
 	long result = 0;
 	KWAIT_BLOCK *blocks = few_blocks;
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;
@@ -65,8 +66,8 @@ long c_stack::call_select(long count, s_fd_set *read, s_fd_set *write, s_fd_set 
 	}
 	else
 	{
-		entries = (s_select_entry *)allocate_zero(count * sizeof(s_select_entry), 'hTEN');
-		events = (KEVENT **)ExAllocatePoolWithTag(count * sizeof(KEVENT *), 'hTEN');
+		entries = (s_select_entry *)allocate_zero(count * sizeof(s_select_entry), k_select_tag);
+		events = (KEVENT **)ExAllocatePoolWithTag(count * sizeof(KEVENT *), k_select_tag);
 		if (entries == 0 || events == 0)
 		{
 			count = 0;
@@ -113,7 +114,7 @@ long c_stack::call_select(long count, s_fd_set *read, s_fd_set *write, s_fd_set 
 		{
 			if (event_count > k_few_events)
 			{
-				blocks = (KWAIT_BLOCK *)allocate_zero(event_count * sizeof(KWAIT_BLOCK), 'hTEN');
+				blocks = (KWAIT_BLOCK *)allocate_zero(event_count * sizeof(KWAIT_BLOCK), k_select_tag);
 				if (blocks == 0)
 				{
 					error = WSAENOBUFS;
@@ -139,7 +140,7 @@ long c_stack::call_select(long count, s_fd_set *read, s_fd_set *write, s_fd_set 
 	{
 		for (long i = 0; i < count; i++)
 		{
-			if (socket_get_events(entries[i].socket, entries[i].events, k_only_look) != 0)
+			if (socket_get_events(entries[i].socket, entries[i].events, k_report) != 0)
 			{
 				dword j;
 				for (j = 0; j < entries[i].set->count; j++)
@@ -214,8 +215,9 @@ long c_stack::select_add_set(s_fd_set *set, s_select_entry *entries, long count,
 	return 0;
 }
 
-// Tells which of the events in `mask` hold now. If none does, `wait` (k_wait_...) says whether the socket's event shall be set
-// when one comes. A broken stream gives k_event_failed even if that is not in `mask`, but not to a caller who asks for nothing
+// Tells which of the events in `mask` hold now. If none does, `wait` (k_wait_... or k_report) says whether the socket's event
+// shall be set when one comes. That a stream is connected (k_event_connected) is told only once: k_report and k_wait_alone note
+// it as reported. A broken stream gives k_event_failed even if that is not in `mask`, but not to a caller who asks for nothing
 // else after the program has been told how its connect ended.
 // @retail 0x3cddd8
 dword c_stack::socket_get_events(s_socket *socket, dword mask, long wait)

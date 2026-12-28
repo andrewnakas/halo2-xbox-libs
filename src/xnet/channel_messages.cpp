@@ -1,5 +1,7 @@
-// The messages that open a channel: to another console, to a server of the online service, to a server whose key the program
-// knows. Begin with receive_open_message for what comes in, and with the three channel_ask_... for our own questions.
+// The messages outside of a channel. Most of them open one: to another console, to a server of the online service, or to a server
+// whose key the program knows. An invitation prepares the way to a console for a channel or for probes; probes and their answers
+// are only handed on from here. Begin with receive_open_message for what comes in, and with the three channel_ask_... functions
+// for our own requests.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 #include "layout_checks.h"
@@ -29,6 +31,7 @@ struct s_direct_request           // k_message_ask_direct, 0x20 bytes; the ticke
 };
 CHECK_SIZE(s_direct_request, 0x20);
 
+enum { k_open_message_tag = 'qTEN' };     // of the memory for the packets of these messages
 enum { k_cipher_des = 1, k_cipher_triple_des = 2 };    // flags of the next two: which cipher the server wants
 
 struct s_server_answer            // k_message_answer_server, 0x40 bytes; number, challenge and ticket answer follow
@@ -70,9 +73,26 @@ __forceinline bool set_cipher(s_channel *channel, word flags)
 	return true;
 }
 
-// The end of a question to a server: puts the ticket for `digest`, the digest of the question, behind it, fills the packet up
-// with random bytes, and sends it. `expected` is the room for the ticket with its header; if it is shorter, the filler
-// (`padding`) is longer, or the packet shorter. Without a ticket nothing is sent.
+// The size of the filler that makes a request to a server k_request_size bytes long; 0 if the request, with its ticket, is so
+// long already. `total`: its size without the filler.
+__forceinline dword filler_size(dword total)
+{
+	return total + sizeof(dword) < k_request_size ? k_request_size - total : 0;
+}
+
+// Fills in the headers of the packet for a request to a server.
+__forceinline void fill_headers(c_stack *stack, const s_channel *channel, s_packet *packet, s_open_packet *open)
+{
+	stack->ip_begin_header(packet, channel->remote_address, k_protocol_udp);
+	open->ip.source = stack->address;
+	open->udp.source = stack->port;
+	open->udp.destination = k_channel_port;
+	open->udp.index = 0;
+}
+
+// Puts a ticket for `digest`, the digest of the request, behind a request to a server and sends the packet. Without a ticket
+// nothing is sent. `expected` is the room for the ticket with its header. If the ticket is shorter, the filler behind it, which
+// is `padding` bytes of random numbers, grows by the difference; a packet without a filler gets shorter instead.
 __forceinline void send_with_ticket(c_stack *stack, s_packet *packet, s_channel *channel, s_attribute *attribute, void *digest, dword expected, dword &padding)
 {
 	dword ticket_size = expected - sizeof(s_attribute);
@@ -96,7 +116,8 @@ __forceinline void send_with_ticket(c_stack *stack, s_packet *packet, s_channel 
 	stack->ip_send(packet, 0);
 }
 
-// the cipher works on blocks of 8 bytes. A function only because retail has a second copy of the size (docs/STEERED.md)
+// True if the size is a whole number of blocks of the cipher. Worded for the compiler: a function of its own, because retail has
+// a second copy of the size (docs/STEERED.md).
 __forceinline bool is_whole(dword size) { return size % sizeof(s_block8) == 0; }
 
 #pragma pack(push, 2)
@@ -114,6 +135,16 @@ struct s_direct_answer            // k_message_answer_direct, 0x24 bytes; the ti
 };
 CHECK_SIZE(s_direct_answer, 0x24);
 #pragma pack(pop)
+
+// True if the answer of a server is good: its ticket answer fits one of our last tickets, and its digest, which the online
+// library works out from that, is right.
+__forceinline bool is_good_answer(c_stack *stack, s_channel *channel, const s_service_session *session, const void *message, const s_attribute *ticket)
+{
+	byte expected_digest[k_digest_size];
+	return stack->client->network_check_reply(channel->service_id, channel->server.times, channel->server.count < k_last_tickets ? channel->server.count : k_last_tickets,
+		expected_digest, sizeof(expected_digest), ticket + 1, ticket->size - sizeof(*ticket))
+		&& hmac_is_right(session->key, k_key_size, message, (const byte *)ticket - (const byte *)message, 0, 0, expected_digest, sizeof(expected_digest));
+}
 
 // Takes a message outside of a channel and hands it on by its type. Address and port are those of the sender, or 0 if the server
 // has passed the message on; most types are good in only one of these cases. Anything else is ignored.
@@ -143,9 +174,9 @@ void c_stack::receive_open_message(s_packet *packet, s_ip_address address, s_por
 	}
 }
 
-// Sends a console the question for a channel, or the answer, by the state of the channel. If a first question through the
-// internet stayed without answer, the server also passes on an invitation, unless `without_invitation` is set. channel_timed_out
-// sends the message again.
+// Sends a console the request for a channel, or the answer, by the state of the channel. If a first request through the internet
+// stayed without answer, the server also passes on an invitation, unless `without_invitation` is set. Nothing is sent without
+// memory, nor through the internet before the logon is done; channel_timed_out tries again.
 // @retail 0x3d3286
 void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 {
@@ -154,7 +185,7 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 	dword size = sizeof(s_key_message) + k_digest_attribute_size;
 	if (!channel->is_online)
 		size += k_number_attribute_size;
-	s_packet *packet = packet_allocate('qTEN', k_packet_from_heap | k_packet_udp, size + sizeof(dword), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, size + sizeof(dword), 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
@@ -257,9 +288,9 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 	ip_send(packet, 0);
 }
 
-// Takes the question of another console for a channel, or its answer to ours, and checks it. After a question it makes the
-// channel and its keys and sends the answer; after an answer it makes the keys and opens the channel. What is not right is
-// ignored.
+// Takes the request of another console for a channel, or its answer to ours, and checks it; a bad message is ignored. For a
+// request it finds or makes the channel, makes the keys unless this request already has them, and sends the answer. After an
+// answer it makes the keys, unless it came already, and opens the channel.
 // @retail 0x3d430a
 void c_stack::receive_console_message(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -272,7 +303,7 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 		return;
 	s_channel *channel = 0;
 	s_security_key *key;
-	// a question has the key for us, an answer the channel
+	// a request has the key for us, an answer the channel
 	if (message->type == k_message_ask_console)
 	{
 		key = key_find(&message->key_id);
@@ -343,7 +374,8 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 	}
 	if (message->type == k_message_ask_console)
 	{
-		// a question: answers it, and gives up an older channel to the same console
+		// a request. A channel to this console that is new, still connecting, or already answering this same request is used again;
+		// any other one is closed, and a new one takes its place
 		s_channel *channel = channel_find_console(first, id);
 		if (channel != 0)
 		{
@@ -351,7 +383,7 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 				return;
 			if (channel->state == k_channel_connecting)
 			{
-				// both ask at the same time: the question of the higher hardware address counts, so ours if that is higher
+				// both ask at the same time: the request of the higher hardware address counts, so ours if that is higher
 				int order = memcmp(&mac, &message->consoles[0].mac, sizeof(mac));
 				if (order > 0)
 					return;
@@ -413,9 +445,10 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 	}
 }
 
-// Takes an invitation that the server has passed on, or the answer of a console to ours. An invitation is sent back directly:
-// that packet lets those of the other console through our router. After an answer for a channel, the question goes out again, now
-// to the address that the answer comes from; an answer for a probe goes to probe_receive_invitation.
+// Takes an invitation that the server has passed on, or the answer of a console to ours; a bad one is ignored. An invitation is
+// sent back directly, if there is memory: that packet lets those of the other console through our router. After an answer for a
+// channel, the request goes out again, now to the address that the answer comes from; an answer for a probe goes to
+// probe_receive_invitation.
 // @retail 0x3d37e6
 void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -437,8 +470,8 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 	word type = invite->type;
 	if (type == k_message_invitation)
 	{
-		// a console wants a channel: this packet to it opens the way through our router
-		s_packet *answer = packet_allocate('qTEN', k_packet_from_heap | k_packet_udp, invite->size + sizeof(dword), 0, 0, 0);
+		// a console wants a channel, or to measure us: with this packet to it our router lets its packets in
+		s_packet *answer = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, invite->size + sizeof(dword), 0, 0, 0);
 		if (answer == 0)
 			return;
 		answer->ethernet_header();    // the result is not used
@@ -469,7 +502,7 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 	}
 }
 
-// Sends a server of the online service the question for a channel, with a ticket from the online library. Without a ticket or
+// Sends a server of the online service the request for a channel, with a ticket from the online library. Without a ticket or
 // memory nothing is sent; channel_timed_out tries again.
 // @retail 0x3d25bb
 void c_stack::channel_ask_server(s_channel *channel)
@@ -482,17 +515,13 @@ void c_stack::channel_ask_server(s_channel *channel)
 	dword expected = session->ticket_size + sizeof(s_attribute);
 	dword user_bits = session->user_bits;
 	dword total = expected + sizeof(s_server_request);
-	dword padding = total + sizeof(dword) < k_request_size ? k_request_size - total : 0;
-	s_packet *packet = packet_allocate('qTEN', k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
+	dword padding = filler_size(total);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
 	s_server_request *request = (s_server_request *)(open + 1);
-	ip_begin_header(packet, channel->remote_address, k_protocol_udp);
-	open->ip.source = address;
-	open->udp.source = port;
-	open->udp.destination = k_channel_port;
-	open->udp.index = 0;
+	fill_headers(this, channel, packet, open);
 	request->header.type = k_message_ask_server;
 	request->header.size = sizeof(*request) - sizeof(request->number_header) - sizeof(request->number);
 	request->unused_4 = 0;
@@ -512,9 +541,9 @@ void c_stack::channel_ask_server(s_channel *channel)
 	send_with_ticket(this, packet, channel, attribute, digest, expected, padding);
 }
 
-// Takes the answer of a server of the online service: checks it, makes the keys and opens the channel. With the server of the
-// logon the logon is done, too, unless it has added a challenge: then the channel waits until that is answered (poll_logon). What
-// is not right is ignored.
+// Checks the answer of a server of the online service, makes the keys and opens the channel; a bad answer is ignored. If it is
+// the server of the logon, the logon is done, too, unless the answer has a challenge: then poll_logon has to answer that, and the
+// channel opens with the first packet that the server sends through it. A challenge with an impossible size counts as none.
 // @retail 0x3d480f
 void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -542,13 +571,9 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	s_service_session *session = service_session(channel->service_id);
 	if (session == 0)
 		return;
-	byte expected_digest[k_digest_size];
-	if (!client->network_check_reply(channel->service_id, channel->server.times, channel->server.count < k_last_tickets ? channel->server.count : k_last_tickets,
-		expected_digest, sizeof(expected_digest), ticket + 1, ticket->size - sizeof(*ticket)))
+	if (!is_good_answer(this, channel, session, message, ticket))
 		return;
 	const byte *session_key = session->key;
-	if (!hmac_is_right(session_key, k_key_size, message, (const byte *)ticket - (const byte *)message, 0, 0, expected_digest, sizeof(expected_digest)))
-		return;
 	// the message is good: makes the keys, with which the rest of it can be read
 	if (!set_cipher(channel, message->flags))
 		return;
@@ -568,11 +593,11 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	timer_set(&channel->timer, k_never);
 	if (channel == server)
 	{
-		const s_attribute *question = find_attribute(&message->header, size, k_attribute_challenge);
-		if (question != 0 && question->size >= k_challenge_code && question->size <= k_challenge_answer && is_whole(question->size - sizeof(*question)))
+		const s_attribute *sent_challenge = find_attribute(&message->header, size, k_attribute_challenge);
+		if (sent_challenge != 0 && sent_challenge->size >= k_challenge_code && sent_challenge->size <= k_challenge_answer && is_whole(sent_challenge->size - sizeof(*sent_challenge)))
 		{
-			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, (void *)(question + 1), question->size - sizeof(*question));
-			memcpy(challenge, question, question->size);
+			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, (void *)(sent_challenge + 1), sent_challenge->size - sizeof(*sent_challenge));
+			memcpy(challenge, sent_challenge, sent_challenge->size);
 			memset((byte *)challenge + k_challenge_answer, 0, OFFSET_OF(s_challenge, status) - k_challenge_answer);
 			logon_state = k_logon_challenged;
 			channel->state = k_channel_challenged;
@@ -585,7 +610,7 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 		channel_opened(channel, 1);
 }
 
-// Sends a server whose key the program knows the question for a channel, with a ticket from the online library. Without a ticket
+// Sends a server whose key the program knows the request for a channel, with a ticket from the online library. Without a ticket
 // or memory nothing is sent; channel_timed_out tries again.
 // @retail 0x3d23ec
 void c_stack::channel_ask_direct(s_channel *channel)
@@ -596,17 +621,13 @@ void c_stack::channel_ask_direct(s_channel *channel)
 	dword expected = session->ticket_size + sizeof(s_attribute);
 	dword user_bits = session->user_bits;
 	dword total = expected + sizeof(s_direct_request);
-	dword padding = total + sizeof(dword) < k_request_size ? k_request_size - total : 0;
-	s_packet *packet = packet_allocate('qTEN', k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
+	dword padding = filler_size(total);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
 	s_direct_request *request = (s_direct_request *)(open + 1);
-	ip_begin_header(packet, channel->remote_address, k_protocol_udp);
-	open->ip.source = address;
-	open->udp.source = port;
-	open->udp.destination = k_channel_port;
-	open->udp.index = 0;
+	fill_headers(this, channel, packet, open);
 	request->header.type = k_message_ask_direct;
 	request->header.size = sizeof(*request);
 	request->unused_4 = 0;
@@ -621,8 +642,7 @@ void c_stack::channel_ask_direct(s_channel *channel)
 	send_with_ticket(this, packet, channel, attribute, digest, expected, padding);
 }
 
-// Takes the answer of a server whose key the program knows: checks it, makes the keys and opens the channel. What is not right is
-// ignored.
+// Checks the answer of a server whose key the program knows, makes the keys and opens the channel; a bad answer is ignored.
 // @retail 0x3d4b08
 void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -644,13 +664,9 @@ void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word
 	s_service_session *session = service_session(channel->service_id);
 	if (ticket->type != k_attribute_ticket_answer || session == 0)
 		return;
-	byte expected_digest[k_digest_size];
-	if (!client->network_check_reply(channel->service_id, channel->server.times, channel->server.count < k_last_tickets ? channel->server.count : k_last_tickets,
-		expected_digest, sizeof(expected_digest), ticket + 1, ticket->size - sizeof(*ticket)))
+	if (!is_good_answer(this, channel, session, message, ticket))
 		return;
 	const byte *key = session->key;
-	if (!hmac_is_right(key, k_key_size, message, (const byte *)ticket - (const byte *)message, 0, 0, expected_digest, sizeof(expected_digest)))
-		return;
 	if (!set_cipher(channel, message->flags))
 		return;
 	channel->remote_nonce = message->remote_nonce;

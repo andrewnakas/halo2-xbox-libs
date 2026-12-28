@@ -13,8 +13,8 @@ __forceinline byte *behind_ip_header(const s_packet *packet)
 
 // Makes a packet with room for `size` bytes of data and for the headers that its type (k_packet_...) and the link need.
 // k_packet_secure_split has room for `clear_size` more bytes, which are not encrypted; the other types ignore that number.
-// `header`: size of the structure in front of all this, 0 for the usual one. `release`: 0 for packet_free. Returns 0 if there is
-// no memory.
+// `header`: size of the structure in front of all this, 0 for the usual one. `release`: 0 for packet_free. `tag`: a name for the
+// memory, see allocate_zero in xnet.h. Returns 0 if there is no memory.
 // @retail 0x3d0732
 s_packet *c_stack::packet_allocate(dword tag, dword flags, dword size, dword clear_size, dword header, packet_callback release)
 {
@@ -122,7 +122,7 @@ void s_packet::set_ports(word source, word destination)
 		dword secret_size = PACKET_SECRET_SIZE(flags);
 		dword padding = PACKET_PADDING(flags);
 		dword fields_size = count * 2 + (has_stream() ? k_tcp_fields_sent : 0);
-		ports += secret_size - (padding < fields_size ? padding : fields_size) + sizeof(s_secure_header);
+		ports += secret_size - fields_in_padding(padding, fields_size) + sizeof(s_secure_header);
 		if (count == 1)
 		{
 			source = _byteswap_ushort(source);
@@ -136,7 +136,8 @@ void s_packet::set_ports(word source, word destination)
 	((word *)ports)[1] = destination;
 }
 
-// Returns how many bytes each port takes in a protected packet: 0 if both are 1000, 1 if both are 1000 to 1255, else 2.
+// Returns how many bytes each port takes in a protected packet: 0 if both are 1000, 1 if both are 1000 to 1255, else 2. Both
+// ports are given in network order.
 // @retail 0x3d04b9
 long __stdcall port_size(word a, word b)
 {
@@ -154,7 +155,7 @@ byte *s_packet::payload()
 	byte *result = behind_ip_header(this);
 	if ((flags & k_packet_type) >= k_packet_message)
 		return result + sizeof(s_secure_header);
-	if (has_datagram())
+	if (has_unsplit_datagram())
 		return result + sizeof(s_udp_header);
 	if (has_stream())
 		return result + sizeof(s_tcp_header);
@@ -168,7 +169,7 @@ byte *s_packet::clear_payload()
 	dword secret_size = PACKET_SECRET_SIZE(flags);
 	dword padding = PACKET_PADDING(flags);
 	dword fields_size = PACKET_PORT_SIZE(flags) * 2;
-	return data + PACKET_OPTIONS_SIZE(flags) - (padding < fields_size ? padding : fields_size) + fields_size + secret_size + sizeof(s_ip_header) + sizeof(s_secure_header);
+	return data + PACKET_OPTIONS_SIZE(flags) - fields_in_padding(padding, fields_size) + fields_size + secret_size + sizeof(s_ip_header) + sizeof(s_secure_header);
 }
 
 // Returns the place of the TCP header without its ports; a protected packet has it at its end.
@@ -204,7 +205,7 @@ void s_packet::get_parts(dword *out_secret_size, dword *out_padding, dword *out_
 			code += k_code_tcp;
 			fields_size += k_tcp_fields_sent;
 		}
-		fields_inside = padding < fields_size ? padding : fields_size;
+		fields_inside = fields_in_padding(padding, fields_size);
 		if (type == k_packet_secure_split)
 		{
 			clear_size = size - fields_size - secret_size + fields_inside - sizeof(s_ip_header) - sizeof(s_secure_header) - sizeof(s_trailer);

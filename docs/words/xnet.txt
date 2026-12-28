@@ -5,10 +5,10 @@
 3cd0c0 network_random_bytes | Fills a buffer with random bytes, see random_bytes.
 3cd0cb network_make_key | Makes a new random key with its id, for consoles on the same network.
 3cd0d6 network_add_key | Adds a key. Two consoles that have the same key can open a channel.
-3cd0e1 network_remove_key | Removes a key and closes all channels that use it.
+3cd0e1 network_remove_key | Removes a key and closes the channels to consoles that use it, see remove_key for those to servers.
 3cd0ec network_address_for_console | Gives the made-up address for another console, with a key that both have.
 3cd103 network_address_for_direct_server | Gives the made-up address for a server whose key and port the program knows.
-3cd11a network_get_machine_id | Takes the id of the machine out of a console's address; an error if the console is not known to the online service.
+3cd11a network_get_machine_id | Takes the id of the machine out of a console's address; an error if the address has no online part.
 3cd125 network_start_lookup | Starts to ask the name servers for the addresses of a name. The result in `out` fills itself; `event`, which may be 0, is set at the end.
 3cd13c network_free_lookup | Frees the result of network_start_lookup, also while it still waits.
 3cd147 network_listen | Lets this console answer the probes for a key, changes how it does so and with what data, or stops that: `flags` (k_listen_...) say which.
@@ -37,7 +37,7 @@
 3cd1f7 WSAGetOverlappedResult | Gives the result of an overlapped request, and waits for it if `wait` is set.
 3cd206 cancel_socket_requests | Cancels the overlapped requests of a socket. Not a call of Windows Sockets.
 3cd211 recv | Receives into one buffer; 0 if a stream has ended.
-3cd21c WSARecv | Receives into several buffers, if wanted as an overlapped request.
+3cd21c WSARecv | Receives into the first of `buffers`, if wanted as an overlapped request.
 3cd22b recvfrom | Receives into one buffer and tells the address of the sender.
 3cd23a send | Sends one buffer.
 3cd245 WSASend | Sends several buffers, if wanted as an overlapped request.
@@ -53,7 +53,7 @@
 # --- the public entries behind a check
 3ccfe0 call_make_key | Makes a new random key for the local network, with its id.
 3ccff1 call_add_key | Adds a key to the table.
-3cd002 call_remove_key | Removes a key, with its listener and its channels.
+3cd002 call_remove_key | Removes a key, with its listener and its channels to consoles.
 3cd013 call_random_bytes | Fills a buffer with random bytes.
 3cd030 call_get_machine_id | Takes the id of the machine out of a console's address.
 3cd041 call_get_own_address | Gives the address of this console. k_own_no_address without a stack.
@@ -65,46 +65,46 @@
 3cd275 call_close_channel | Closes the channel behind a made-up address.
 3cd286 call_connect_channel | Begins to connect the channel behind a made-up address.
 3cd297 call_get_channel_state | Returns the state of the channel behind a made-up address, k_connect_state_none without a stack.
-3cd2a6 probe_online_service | Starts the probes for the service k_service_online: 24 answers are wanted, and every second pair of packets is 1 KB larger. Returns WSAEACCES if the online library does not have the address of the service.
+3cd2a6 probe_online_service | Starts the probes for the service k_service_online: 24 answers are wanted, and each packet of every second pair is 1 KB larger. Returns WSAEACCES if the online library does not have the address of the service.
 # --- entries for the online library
 3cf913 network_set_client | Tells the stack that `client` is the online library, or with 0 that it goes away.
-3cf91e network_change_users | Takes over which users are signed in now, and renews the channels to all servers. True if that has begun; the event of the logon is set when it is done. False if the logon is not done.
+3cf91e network_change_users | Takes over which users are signed in now, and renews or connects again the channels to all servers. True if that has begun; the event of the logon is set when it is done. False if `ids` is 0 or the logon is not done.
 3cf929 network_get_first_notice | Returns the first dword behind the header of the notice at place 0; its bits tell which lists of the online service have changed for the user. 0 if there is no such user.
 3cf934 network_read_notices | Copies the newest notices of a user into a list of `count` dwords; each header in it says which notice is wanted. False only if there is no such user.
 3cf93f network_store_notices | Takes over the notices of a user, `count` dwords, that are newer than the known ones, and sets the events that wait for them. False only if there is no such user.
 3cf94a network_add_notice_event | Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if there is no such user or no room.
 3cf955 network_remove_notice_event | Forgets the event with this number of network_add_notice_event. True if there was one.
-3cf960 network_set_presence | Sets what the online service tells others about a user: state, session and some data. It goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if there is no such user or too much data.
+3cf960 network_set_presence | Sets what the online service tells others about the user with this number (0 to 3): state, session and some data. It goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if the number or the size of the data is too large.
 3cf96f network_set_send_rate | Limits how many bits a second go out through the online channels; `seconds` is how long a packet may have to wait for its turn.
 3cf97a network_read_system_time | Reads the clock again; the messages that open a channel to a console carry its time.
 3cf985 network_log_off | Ends the logon and closes all channels of the online service.
-3cf990 network_set_timer | Lets an event be set after a time in milliseconds; INFINITE stops the timer.
+3cf990 network_set_timer | Lets an event be set after a time in milliseconds, or up to two ticks later, see set_event_timer; INFINITE stops the timer.
 3cf99b network_hold | Keeps the stack from running while the online library changes what it uses, or lets it go on if `hold` is 0.
 3cf9a6 network_most_channel_data | Returns the most data that one packet of a channel can carry, in bytes.
 3cfbc6 network_log_on | Begins the logon at the server with this made-up address; `event` is set at each step, then network_poll_logon has to be called.
 3cfbd1 network_test_router | Tests what the router does with the port of this console, with the help of a second server at the made-up address `address`, whose channel is closed afterwards if `close` is set. Returns k_router_..., and has to be called again as long as that is k_router_unknown.
 3cfd2e network_configure_if_idle | Starts the search for an address again, with the settings on the disk, if none is running or done (k_search_off).
-3cfd65 network_poll_logon | Does the next step of the logon, if one is due, and returns its state (k_logon_...). A lease or a PPP session that is new is saved on the disk. `own_id` and `reason` as in poll_logon.
+3cfd65 network_poll_logon | Does the next step of the logon, if one is due, and returns its state (k_logon_...). If there is a new lease or PPP session, it tries to save that on the disk; the result does not tell whether this has worked. `own_id` and `reason` as in poll_logon.
 # --- start and stop
-3cd370 start_stack | Makes the stack if nobody uses it yet, and counts one more user: of the sockets, or else of the network. Returns 0 or an error, see unlock_stack.
+3cd370 start_stack | Makes the stack if nobody uses it yet, and counts one more user: of the sockets, or else of the network. A new stack begins to look for an address with the settings on the disk, unless k_parameters_no_settings forbids that. Returns 0 or an error, see unlock_stack; if something fails, all that was started is stopped again.
 3cd5a8 stop_stack | Counts one user less: of the sockets, or else of the network. The last user of the sockets closes all of them; the last user of all saves the connection, stops all parts and frees the stack. Returns 0, or an error if there is no such user, see unlock_stack.
 3cd7a0 start | Starts all parts of the stack, the lowest first: each start function begins with that of the part below it. Returns a status, see NET_ERROR; after a failure stop() takes back what was done.
 3cf733 stop | Closes all sockets and stops all parts of the stack.
 3d3236 disconnect | Tells the other sides that this console goes away, gives these packets up to half a second to leave (chip_flush), then forgets the address and stops the output.
 3d600e run | Lets the ticks begin and the packets in, once everything is started.
 3dd052 set_flags | Sets bits of the stack's flags in one step.
-3d0d22 hold | Keeps timers and interrupts of the stack away by raising the interrupt level, or lowers the level again if `raise` is 0.
+3d0d22 hold | Keeps the ticks and all other work of the stack away: raises the interrupt level to dispatch level, or, if `raise` is 0, lowers it to PASSIVE_LEVEL. The level before is not kept, so the caller has to come with PASSIVE_LEVEL; s_irql keeps it.
 # --- the lowest part: settings of the program, timers, heap, random numbers
 3d087b base_start | Sets up the lowest part: takes over the program's parameters within their limits, starts the random numbers, makes the timer of the ticks (ticks_start starts it) and the heap. Returns 0, or a status if there is no memory for the heap.
 3d0701 base_stop | Stops the timer and frees the heap.
-3d0a14 free_challenge | Frees the memory for the challenge of the server.
+3d0a14 free_challenge | Frees the memory for the challenge of the server, if there is any.
 3d06a3 ticks_start | Starts the ticks, one every 200 ms.
 3d06c9 ticks_stop | Stops the ticks.
 3d086f tick_routine | Is called by the kernel (a deferred procedure call) each time its timer is due, and passes that on to the stack.
 3d0645 tick | One tick, every 200 ms: calls the timers that are due, then the parts that have something to do in every tick.
 3cfefc timer_set | Sets a timer to a time of the stack's clock (c_stack::time, in ticks), or stops it with k_never. The list stays sorted by time.
 3cff61 timer_set_before | Lets a timer go off after `delay` ticks, unless it is set to an earlier time already. Returns the time at which the delay is over, in either case.
-3d0130 heap_allocate | Takes a block from the stack's own heap, which is cut into units of 32 bytes (s_heap_block). Returns 0 if there is no room.
+3d0130 heap_allocate | Takes a block from the stack's own heap, which is cut into units of 32 bytes (s_heap_block). Of `tag`, a name for the memory, only the upper half is kept. Returns 0 if there is no room.
 3d0233 heap_allocate_zero | Takes a block as heap_allocate, and fills it with zeros. Returns 0 if there is no room.
 3d0265 heap_free | Gives a block back and joins it with free neighbors; does nothing for 0.
 3d031b random_start | Starts the random numbers: a stream of the cipher RC4 whose key is a digest of the bytes that the last start has saved, of the clock and of new noise. The first 256 bytes of the stream are thrown away. `start->random` gets new bytes, which the caller saves for the next start.
@@ -115,9 +115,9 @@
 3dcfe2 read_performance_counter | Reads the kernel's performance counter.
 3dcff4 counter_to_microseconds | Turns a difference of the performance counter into microseconds.
 # --- digests, ciphers and messages
-3cff82 sha1_digest | Makes the SHA-1 digest of up to three pieces of data and gives its first `out_size` bytes, at most 20.
-3d0003 hmac_digest | Makes the keyed digest (HMAC with SHA-1) of two pieces of data and gives its first `out_size` bytes, at most 20.
-3d0043 hmac_is_right | True if the first `expected_size` bytes, at most 20, of the keyed digest of two pieces of data are the expected ones.
+3cff82 sha1_digest | Makes the SHA-1 digest of up to three pieces of data and gives its first `out_size` bytes. The caller must not ask for more than k_digest_size, here and in the next two: nothing checks that.
+3d0003 hmac_digest | Makes the keyed digest (HMAC with SHA-1) of two pieces of data and gives its first `out_size` bytes.
+3d0043 hmac_is_right | True if the keyed digest of two pieces of data begins with the `expected_size` bytes of `expected`.
 3d0b83 cipher_run | Encrypts or decrypts data in place, in blocks of 8 bytes that depend on each other (CBC). DES for keys of 8 bytes, else triple DES.
 3d007c attributes_are_whole | True if the attributes fill the message exactly.
 3d00b4 find_attribute | Finds the first attribute of a type in a message that attributes_are_whole has checked. Returns 0 if there is none.
@@ -126,14 +126,14 @@
 3dfc9c md5_add | Adds data to an MD5 digest. False if it was not begun.
 3dfdca md5_finish | Ends an MD5 digest and stores it in `digest`. False if it was not begun.
 # --- packets
-3d0732 packet_allocate | Makes a packet with room for `size` bytes of data and for the headers that its type (k_packet_...) and the link need. k_packet_secure_split has room for `clear_size` more bytes, which are not encrypted; the other types ignore that number. `header`: size of the structure in front of all this, 0 for the usual one. `release`: 0 for packet_free. Returns 0 if there is no memory.
+3d0732 packet_allocate | Makes a packet with room for `size` bytes of data and for the headers that its type (k_packet_...) and the link need. k_packet_secure_split has room for `clear_size` more bytes, which are not encrypted; the other types ignore that number. `header`: size of the structure in front of all this, 0 for the usual one. `release`: 0 for packet_free. `tag`: a name for the memory, see allocate_zero in xnet.h. Returns 0 if there is no memory.
 3d03cf packet_free | Gives the memory of a packet back; most packets have this as their `release`.
 3cd848 packet_drop | Lets go of a packet that a socket does not need any more: frees it at once, or, if it is still on its way out, as soon as it is released there.
 3cfd9b get_parts | Works out the sizes of the parts of a protected packet from its flags and its size; see s_packet for the parts. The size of the clear part counts the size byte, if there is one. The last two pointers may be 0: `out_code` gets the code that goes into the index, `out_units` the size byte, but only if the packet has one.
 3d03ea ethernet_header | Returns the place of the Ethernet header, in front of the IP header or that of PPP.
 3d03fe transport_header | Returns the place of the header behind the IP header: UDP, TCP or that of a channel.
 3d040e set_ports | Writes both ports, given in network order, to the place that the type of the packet has for them. A protected packet has two, one or no bytes for each, see port_size.
-3d04b9 port_size | Returns how many bytes each port takes in a protected packet: 0 if both are 1000, 1 if both are 1000 to 1255, else 2.
+3d04b9 port_size | Returns how many bytes each port takes in a protected packet: 0 if both are 1000, 1 if both are 1000 to 1255, else 2. Both ports are given in network order.
 3d0501 payload | Returns the place where the data begins.
 3d0542 clear_payload | Returns the place where the clear part of a k_packet_secure_split begins: data that is signed but not encrypted.
 3d0821 tcp_fields | Returns the place of the TCP header without its ports; a protected packet has it at its end.
@@ -148,19 +148,19 @@
 3cf8ae open_settings_disk | Opens the whole hard disk; the settings lie in its sectors 8 to 31. Returns INVALID_HANDLE_VALUE if that fails.
 3cf8fc close_settings_disk | Closes the disk of open_settings_disk, if it is open. Always true.
 3cf9ac sum_dwords | Returns the sum of all dwords, with the carries added.
-3cf9d6 read_settings_sector | Reads the k_sector_data_size bytes of one of the 24 settings sectors; `data` must have room for all of them, since the size in the last parameter does not count. True if that worked; false, with nothing in `data`, if the disk is not open or cannot be read, or the sector is damaged or was never written.
-3cfa8d write_settings_sector | Writes k_sector_data_size bytes into one of the 24 settings sectors, with marks and checksum; the size in the last parameter does not count. True if it worked.
+3cf9d6 read_settings_sector | Reads the k_sector_data_size bytes of one of the 24 settings sectors; `data` must have room for all of them, since the size in the last parameter does not count. True if that worked. False if there is no sector with this number, the disk is not open or cannot be read, or the sector is damaged or was never written; `data` then stays as it was.
+3cfa8d write_settings_sector | Writes k_sector_data_size bytes into one of the 24 settings sectors, with marks and checksum; the size in the last parameter does not count. False if there is no sector with this number, or the disk is not open or cannot be written.
 3cfb30 save_settings | Signs a copy of the network settings with the key of this console and writes it to the disk. True if it worked.
-3cfbdc load_settings | Reads the network settings from the disk; if that fails or they are not signed by this console, new empty ones are made and saved. Always true: after a failure of the disk the caller has empty settings.
+3cfbdc load_settings | Reads the network settings from the disk. If their signature is not that of this console, the signed part is replaced by an empty one, and that is saved. Always true, even if the disk can neither be read nor written. Nobody looks whether the read has worked: if it has not, the signature is checked over what the caller has had in `settings`, and `random` keeps those bytes.
 3cfc76 save_connection | Saves the lease and the PPP session, so that the next start can go on with them; without `always` only if they are new. `forget_session` leaves the PPP session out. Always true, also if there is no stack or the disk cannot be written.
 # --- sockets: the work of the public calls
-3cd748 acquire_socket | Marks a socket as used by a call and returns it; the caller has to put k_signature_free back at the end. Returns 0 if the handle is no socket or another call uses it; the thread gets the error.
-3cd893 call_shutdown | Closes one or both directions of a socket (`how`: SD_RECEIVE, SD_SEND, anything else for both).
+3cd748 acquire_socket | Marks a socket as used by a call and returns it. At the end the caller has to put k_signature_free back, unless it has closed the socket, whose memory may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the error.
+3cd893 call_shutdown | Closes one or both directions of a socket (`how`: SD_RECEIVE, SD_SEND, anything else for both). An error for a stream that is not connected.
 3cd930 call_ioctlsocket | Does one of two commands: tells how much can be read (FIONREAD), or sets whether calls wait (FIONBIO). What can be read is all that a stream has got, or the first datagram; an empty datagram counts as one byte, so that it can be told from none.
 3cda55 call_getsockopt | Gives an option of a socket: a number of four bytes, or of one byte if there is no room for four; `size` tells which. SO_LINGER always gives four bytes, so there must be room for them.
-3ce35a call_setsockopt | Sets an option of a socket: from a number of four bytes, or from one byte if `size` is less. SO_LINGER always needs four bytes. k_option_plain counts only if `value` is the address of the online library's object, as a proof that the caller may ask for it; else nothing happens, without an error. The game knows the address too, but never uses it.
-3ce595 call_bind | Gives a socket its port, or any free one for 0. An address cannot be chosen: only 0 is good.
-3ce619 call_connect | Connects a stream and waits until the connection stands or has failed; a non-blocking socket gets WSAEWOULDBLOCK at once if the connect has begun. For datagrams it only sets the address of the other side, or takes it back for address and port 0.
+3ce35a call_setsockopt | Sets an option of a socket: from a number of four bytes, or from one byte if `size` is less. SO_LINGER always needs four bytes. k_option_plain lets the socket talk without protection. It counts only if `size` is four and `value` is the address of the online library's object, as a proof that the caller may ask for it; else nothing happens, without an error. The game knows the address, too, but never uses it. For a split socket this option is always an error.
+3ce595 call_bind | Gives a socket its port, or any free one for 0. An address cannot be chosen: only 0 is good. An error if the socket has a port already.
+3ce619 call_connect | Connects a stream and waits until the connection stands or has failed; a non-blocking socket gets WSAEWOULDBLOCK at once if the connect has begun. For datagrams it only sets the address of the other side, or takes it back for address and port 0; that throws away the datagrams that nobody has read, and gives the socket a port if it has none (udp_connect).
 3ce714 call_select | Waits until a socket of the three sets has an event. `timeout`: seconds and microseconds; two zeros only look, a null pointer waits without a limit. The sets then hold only the sockets with events, each once. What the caller gives for `count` does not matter. Returns how many entries of the sets had an event (0 if the time is over), or SOCKET_ERROR.
 3cea9b call_get_overlapped_result | Gives the result of an overlapped request, and waits for it if `wait` is set. True, with the number of bytes and the flags, if the request was good. False if there is no result yet (WSA_IO_INCOMPLETE) or the request has failed.
 3ceb6f call_cancel_requests | Ends the waiting requests of a socket with WSAECANCELLED.
@@ -183,17 +183,17 @@
 3cd9f9 socket_set_sizes | Sets how many bytes may wait to be sent and to be read, within the limits of the parameters. As soon as a stream has begun to connect, less than before to be read is an error (WSAEINVAL as a status), since the other side knows the window; the size for sending is set all the same.
 3cdbe1 socket_bind | Gives the socket a port; for port 0 the next free one of 1024 to 1255. Two sockets of the same kind can have the same port if the new one allows it (k_socket_reuse) and neither wants it alone (k_socket_exclusive). Returns 0, or WSAEADDRINUSE as a status if the port, or each one that was tried, is taken.
 3cdcfa select_add_set | Adds the sockets of a set to the list of `select`, from place `count` on. A socket that is in several sets has an entry for each, with the events of that set. Only the first of these entries acquires it and collects the events of all of them in `all_events`: with this one `select` waits. Returns 0 or an error, if one is no socket or in use.
-3cddd8 socket_get_events | Tells which of the events in `mask` hold now. If none does, `wait` (k_wait_...) says whether the socket's event shall be set when one comes. A broken stream gives k_event_failed even if that is not in `mask`, but not to a caller who asks for nothing else after the program has been told how its connect ended.
-3cdedd socket_keep_receive | Keeps a request that has to wait for data. An overlapped one is copied, since its caller goes on; the memory for the data and the s_overlapped have to stay. Returns k_status_pending; WSAEWOULDBLOCK if another request waits or the caller does not want to wait; or WSAENOBUFS.
+3cddd8 socket_get_events | Tells which of the events in `mask` hold now. If none does, `wait` (k_wait_... or k_report) says whether the socket's event shall be set when one comes. That a stream is connected (k_event_connected) is told only once: k_report and k_wait_alone note it as reported. A broken stream gives k_event_failed even if that is not in `mask`, but not to a caller who asks for nothing else after the program has been told how its connect ended.
+3cdedd socket_keep_receive | Keeps a request that has to wait for data. An overlapped one is copied, since its caller goes on; the memory for the data, that for the address of the sender, and the s_overlapped have to stay until the end. Returns k_status_pending; WSAEWOULDBLOCK if another request waits or the caller does not want to wait; or WSAENOBUFS.
 3cdf52 socket_keep_send | Keeps an overlapped request that has to wait until less data is under way. The list of buffers and the address are copied; the data and the s_overlapped have to stay. Returns k_status_pending; 0 if there is room now, so nothing was kept; WSAEWOULDBLOCK if another request waits; or WSAENOBUFS.
 3ce193 socket_wait | Waits until one of the events in `mask` holds, at most `timeout` milliseconds (0 = no limit). Returns 0, WSAETIMEDOUT as a status, or the status with which the stream was broken.
 3ce216 socket_finish_request | Ends a waiting request, of either kind: stores the result and wakes its caller. Does nothing for 0.
 3ce268 sockets_drop_address | Breaks all streams to an address that is no longer good; 0 stands for all real addresses, so that the channels stay.
 3ce2e6 socket_drop_all | Ends the waiting requests and throws away all data, received and not yet sent, and the route.
-3cebe3 socket_receive | Receives from either kind of socket. If there is no data yet, an overlapped request is kept (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Returns 0 or a status; `request->bytes` tells how much came.
+3cebe3 socket_receive | Receives from either kind of socket. Returns 0 or a status. If there is no data yet, an overlapped request is kept (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. If the other side of a stream has closed and all is read, the result is 0 without any bytes. `*request->bytes` gets how much came; for a request that is kept, its s_overlapped::bytes does at the end.
 3ced9f socket_send | Sends through either kind of socket. If too much is waiting to be sent already, an overlapped request is kept (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one or a request is kept already. Returns 0 or a status; `request->size` tells how much was taken.
 3ceeb8 socket_find | Finds the socket that a packet is for. One that is connected to the sender goes before one that takes packets from anybody. `type`: SOCK_STREAM or SOCK_DGRAM. `open_only`: leaves out streams that are closing. Returns 0 if there is none.
-3cef53 socket_close | Closes a socket. A connected stream first ends its connection, for which it has some time (tcp_close), unless `now` is set. The memory stays while the program holds the handle. Returns 0.
+3cef53 socket_close | Closes a socket. A connected stream first ends its connection, for which it has some time (tcp_close), unless `now` is set. The memory stays while the program holds the handle or a function of the stack still uses the socket (k_socket_held). Returns 0.
 3cf400 sockets_close_all | Closes all sockets without any time to end their connections.
 3cf450 socket_allocate | Makes a socket, for a stream or for datagrams; `pooled`: with memory from the stack's own heap. If there are too many, the closing stream whose time ends first is closed at once. Returns 0 if there is none or no memory.
 # --- streams (TCP)
@@ -201,29 +201,29 @@
 3dd22b tcp_read_options | Reads the options of a TCP header; the only one that counts is the largest segment, which `most` gets, or the usual size if there is none or it is too small. False if the options are damaged.
 3dd29e remove_child | Takes a connection out of the list of its listening socket.
 3dd2c2 insert_segment | Puts received data into the list, behind `after` or at the front.
-3dd2ef tcp_next_sequence | The sequence number for a packet without data: that of the next byte, but not beyond the window of the other side.
+3dd2ef tcp_next_sequence | Returns the sequence number for a packet without data: that of the next byte, but as soon as the connection stands not beyond the window of the other side.
 3dd31e tcp_move_window | Counts `size` more bytes as received, and works out the window: how much the other side may send now. Its end moves on only if that is by at least `window_step`, so that the other side does not send many small packets. With 0 for `size` it only counts the room that reading has made.
-3dd35d tcp_measure_round_trip | Works out the mean round trip and its variation once the measured packet is confirmed, and from both the time after which a packet is repeated (RFC 2988).
+3dd35d tcp_measure_round_trip | Works out the mean round trip and its variation once the measured packet is confirmed, and from both the time after which a packet is repeated (RFC 2988). All are in ticks, but the mean is kept times 8 and the variation times 4.
 3dd418 tcp_fill_gap | Puts data that was missing into the first gap of the list. Returns how many more bytes can be read now: these, and those behind them up to the next gap.
-3dd4ca tcp_keep_early | Keeps data that came too early, behind a gap.
-3dd56c tcp_give_data | Copies new data directly to a waiting request, and ends the request if it is full or the other side wants the data to be read (k_tcp_psh). Returns how much it took.
+3dd4ca tcp_keep_early | Keeps data that came too early, behind a gap. What is there already is not kept twice.
+3dd56c tcp_give_data | Copies new data directly to a waiting request and returns how much that took. Ends the request if it is full or the other side wants the data to be read at once (k_tcp_psh or k_tcp_urg in `flags`).
 3dd5d4 tcp_close_children | Closes the newest connections that nobody has accepted, until `count` are left.
-3dd620 tcp_read_segments | Copies received data, of which there must be some, to a request and frees what is read. Returns the number of bytes. If the other side wanted the data to be read (k_tcp_psh), `request->size` becomes 0: the request has what it needs.
+3dd620 tcp_read_segments | Copies received data, of which there must be some, to a request and frees what is read. Returns the number of bytes. If the other side wanted any of the data to be read at once (k_tcp_psh or k_tcp_urg), `request->size` becomes 0: the request has what it needs.
 3dd6d3 tcp_allocate_packet | Makes a packet for a stream, a protected one if the other side has a made-up address. `socket` may be 0. Returns 0 if there is no memory.
 3dd744 tcp_packet_sent | Is called when a packet has left the console or was dropped (s_packet::release); frees it if it is confirmed already.
 3dd756 tcp_send_packet | Fills in the TCP header and sends a packet of the queue; `again`: it has been sent before. If the last try has not left the console yet, or its encryption cannot be undone, nothing is sent, but the try counts. For the first packet of the queue the time is set after which it is repeated.
 3dd87b add_child | Notes a new connection of a listening socket; it takes over the settings.
 3dd8e5 first_connected_child | Returns the first connection that `accept` could give to the program, or 0.
-3dd914 tcp_break | Gives up a connection that is lost: resets the socket and keeps the error in it. Returns 0 if the socket is gone, because the program does not have it or has closed it.
+3dd914 tcp_break | Gives up a connection that is lost: resets the socket, keeps the error in it, and returns it. Returns 0 if the socket is gone, because the program does not have it or has closed it.
 3dda6e tcp_make_child | Makes the socket for a new connection of a listening one. Returns 0 if too many are waiting or there is no memory.
-3ddab2 tcp_send_reset | Sends a RST packet to an address; `socket` may be 0. `flags`: k_tcp_ack if `confirmed` counts.
+3ddab2 tcp_send_reset | Sends a RST packet to an address; `socket` may be 0. `flags`: k_tcp_ack if `confirmed` counts. Without memory nothing is sent.
 3ddb17 tcp_send_socket_reset | Tells the other side with a RST packet that the connection is broken.
 3ddb4c tcp_send_ack | Sends a packet without data that confirms what has arrived and tells the window. Without memory for it nothing is sent.
 3ddbd3 tcp_window_is_closed | Finds out if the window of the other side is still closed: true if the first packet of the queue does not fit into it. If it fits now and was sent before, it is sent again; one that was never sent is left to the caller.
 3ddc34 tcp_repeat_early | Repeats the first packet of the queue at once and slows down, because several confirmations in a row said the same, so it was lost (RFC 2581, fast retransmit).
-3ddca2 tcp_receive_fin | Takes a FIN: the other side has nothing more to send. Ends a waiting receive request and goes to the next state.
+3ddca2 tcp_receive_fin | Takes a FIN: the other side has nothing more to send. Ends a waiting receive request and goes to the next state. If data in front of the FIN is still missing, it is ignored; the other side will repeat it.
 3ddd6b tcp_connected | Makes a connection stand once our SYN is confirmed: sets the first values of the windows and wakes who waits for it.
-3dde78 tcp_receive | Gives a request the data that is there, or keeps the request (socket_keep_receive). Returns 0, k_status_pending or another status; 0 without any bytes means that the other side has closed and everything is read.
+3dde78 tcp_receive | Gives a request the data that is there, or keeps the request (socket_keep_receive). Returns 0, k_status_pending or another status. If the request has room for data, 0 without any bytes means that the other side has closed and everything is read.
 3ddf2a tcp_send_next | Sends the next packet if the windows allow it. False if it has to wait; if then nothing is on its way that could be confirmed, the timer is set to ask again.
 3de021 tcp_repeat | Sends the first packet of the queue again when no confirmation came in time, and starts slowly. If the window of the other side is closed, this only finds out whether it has room now, and may be the first try for this packet. After the last try the connection is broken. Returns 0 if the socket is gone then.
 3de0f0 tcp_queue_packet | Numbers a packet and puts it behind the others that wait to be sent or confirmed. If no other one waits to be sent, it goes out at once, as far as the windows allow that.
@@ -231,37 +231,37 @@
 3de265 tcp_send_syn | Asks for a connection with a SYN, or answers with SYN and ACK if `answer` is set. Returns 0; if there is no memory for the packet, the connection is broken and the status comes back.
 3de348 tcp_send_fin | Sends a FIN behind all data. Returns 0, or a status if there is no memory.
 3de391 tcp_receive_syn | Takes the answer to our SYN, with which the connection stands, or a SYN that crossed ours, which is answered. False if the options are damaged or there is no memory for the answer.
-3de405 tcp_shutdown | Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If there is data that nobody has read, the whole connection is broken, and unless `quiet` is set that is an error. Returns 0 or a status.
-3de502 tcp_send | Cuts data into packets and queues them; `flags` are more flags for the packets. If there is little room, only one packet is made; `request->size` tells how much was taken. Returns 0, or a status if nothing was taken for lack of memory or the connection is broken.
+3de405 tcp_shutdown | Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If the direction to receive is closed while there is data that nobody has read, the whole connection is broken, and unless `quiet` is set that is an error. Returns 0 or a status; without memory for the FIN the direction to send stays open.
+3de502 tcp_send | Cuts data into packets and queues them; `flags` are more flags for the packets. If there is not enough room for all, only one packet is made. Returns 0, and `request->size` tells how much was taken. Returns a status if nothing was taken for lack of memory or the connection is broken; in the second case `request->size` also counts what was not queued any more.
 3de6a1 tcp_receive_ack | Takes a confirmation of the other side, up to `confirmed`: frees the packets, adapts how much may be under way, and sends the next ones.
-3de91e tcp_receive_data | Takes a packet for a connection that stands or comes to its end: first what it confirms, then its data. Returns the socket, or 0 if there is nothing more to do with the packet: the socket is gone, or only waits for late packets (k_state_time_wait).
-3dec03 tcp_close | Begins to close a connection. The data that waits may still be sent for some time (`linger_time`, or that of the parameters). True if the socket can go at once: `now` is set, there is no connection, or the program wants no such time.
+3de91e tcp_receive_data | Takes a packet for a connection that stands or comes to its end. The steps: what it confirms, with the window of the other side; the next state if that was our FIN; then its data, cut to our window, straight to a waiting request as far as that goes, and the rest into the list of received data. Returns the socket, or 0 if there is nothing more to do with the packet: the connection is broken, the socket is gone, or it only waits for late packets (k_state_time_wait).
+3dec03 tcp_close | Begins to close a connection. False if the data that waits may still be sent for some time (`linger_time`, or that of the parameters), until close_time. True if the socket can go at once: `now` is set, there is no connection, the program wants no such time, or tcp_shutdown has failed.
 3dec98 tcp_connect | Begins a connection, or answers one that a listening socket got if `answer` is set. A socket without a port gets one. Returns 0 if the SYN is on its way (the connection stands only later, see tcp_connected), or a status.
-3deee1 tcp_accept | Takes a SYN for a listening socket: makes a socket for the connection and answers. False only if the options are damaged; if there is no room for one more connection or no memory, the SYN is left without an answer, and the other side will repeat it.
-3def9e tcp_receive_packet | Takes a TCP packet: looks for the socket and acts by its state. A packet that fits nothing is answered with RST, unless it is a RST itself. One without protection is dropped silently if the socket has not allowed that (k_socket_plain).
+3deee1 tcp_accept | Takes a SYN for a listening socket: makes a socket for the connection and answers. False only if the options are damaged: then the caller sends a reset. If there is no room for one more connection or no memory, the result is true, too, but the SYN is left without an answer, and the other side will repeat it.
+3def9e tcp_receive_packet | Takes a TCP packet: finds the socket and acts by its state. One without protection from outside of this console is dropped silently unless there is a socket for it that has allowed that (k_socket_plain). Any other packet that fits nothing is answered with a reset (RST), unless it is one itself. The steps: the socket; a connection that stands; one that begins, ends or breaks; the confirmation of what has come; and, at `reject`, the reset.
 # --- datagrams (UDP)
 3df28f udp_shutdown | Closes one or both directions of a socket for datagrams (`how`: k_socket_send_closed, k_socket_receive_closed) and ends its waiting requests. Returns 0.
 3df2f3 udp_receive | Gives a request the oldest datagram, or keeps the request if there is none (socket_keep_receive). If it does not fit, the rest is lost. Returns 0, WSAEMSGSIZE as a status in that case, or what socket_keep_receive gives.
 3df3b2 udp_send | Sends a datagram to the address of the request, or else to that of the socket. `flags`: more flags for the packet. What goes to a made-up address is protected; what goes to everybody, too, unless the socket may talk plainly; all else is plain, and leaves the console only if the socket may do that. Returns 0 if the packet is on its way, or a status. The steps: the address, the parts of a split datagram, the type of the packet, its size, then the packet itself.
-3df61c udp_connect | Sets the only address that the socket talks to, or takes it back if address and port are 0. A new address throws away the datagrams that nobody has read. A socket without a port gets one. Returns 0 or a status.
+3df61c udp_connect | Sets the address and port to which the socket sends if a request names no other, and the only ones from which it takes datagrams; 0 for both takes them back. Any change throws away the datagrams that nobody has read. With a new address a socket without a port gets one. Returns 0 or a status.
 3df710 udp_deliver | Gives a datagram to a waiting request, or keeps it if there is room; else it is lost. If it does not fit into the request, the rest is lost, and the request ends with WSAEMSGSIZE. `split` puts the size of the encrypted part in front, in two bytes.
 3df850 udp_packet_sent | Is called when a datagram has left the console or was dropped (s_packet::release): makes room in the socket, goes on with a request that waited for that, and frees the packet.
-3df8d3 udp_receive_packet | Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody. One without protection is dropped if the socket has not allowed that (k_socket_plain). `clear`: the clear part of a split datagram.
+3df8d3 udp_receive_packet | Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody. One without protection is dropped if the socket has not allowed that (k_socket_plain), unless it comes from this console itself. `clear`: the clear part of a split datagram.
 # --- IP, routes, the control protocol
 3d0fec ip_begin_header | Fills in the IP header of a packet, all but the source, the size and the checksum.
 3d1db3 ip_send | Finishes the headers of a packet (sizes, checksums), finds the next hop and queues it. A packet beyond the send rate, or without a route, is queued without a next hop, so that the output drops it. `cache` keeps the route of a socket for the next time; it may be 0.
-3d3ff7 send_packet | Sends a packet the way that its destination asks for: to this console, to everybody, through a channel, or without protection if it may go so (k_packet_plain). If the channel is not open yet, the packet waits for that. If no way is left, it is queued without a next hop: then the output drops it and calls its `release`.
+3d3ff7 send_packet | Sends a packet the way that its destination asks for: to this console, to everybody, through a channel, or without protection if it may go so (k_packet_plain). If the channel is not open yet, the packet waits for that; but not for a channel to a server before the logon is done. If no way is left, as with a closed channel, the packet is queued without a next hop: then the output drops it and calls its `release`.
 3d409b send_ip_packet | Fills in the IP header of a packet and sends it. `route`: where a socket keeps its route for the next packet, or 0.
 3d5991 ip_receive_packet | Checks a packet's IP header and hands the packet to its protocol: UDP, TCP or ICMP. Pieces are put together first. What is damaged or not for us is dropped.
 3d5b66 ip_receive_piece | Takes one piece of a packet; when the last missing one has come, the whole packet goes back to ip_receive_packet. If a piece does not fit the others, all of them are given up. Without room for one more packet or without memory the piece is dropped.
 3d0a25 reassembly_free | Frees a packet that was put together, or gives one up that is not finished.
 3d0a59 reassembly_timed_out | Gives up a packet that has waited too long for its missing pieces.
 3d1042 reassembly_free_all | Gives up all packets that are being put together.
-3d586b udp_check_packet | Checks a UDP header and hands the packet on: to receive_protected_packet if it came to the port of the channels, else to DHCP, to the name lookup, or to the sockets. A packet from this console itself has no checksum and never goes to DHCP or the lookup.
-3d0f09 tcp_check_packet | Checks a TCP header and its checksum, and hands a good packet to tcp_receive_packet. Packets to everybody, damaged ones and those without an address of the sender are left out.
-3dffcc icmp_receive | Takes an ICMP message: follows a router that names a better one (redirect), and answers echo requests ("ping") if that is switched on. All other messages are ignored.
+3d586b udp_check_packet | Checks a UDP header and hands the packet on: to receive_protected_packet if it came to the port of the channels, else to DHCP, to the name lookup, or to the sockets. A damaged one is dropped. For a packet from this console itself the checksum is not looked at, and it never goes to DHCP or the lookup.
+3d0f09 tcp_check_packet | Checks a TCP header and its checksum, and hands a good packet to tcp_receive_packet. Packets to everybody, damaged ones and those without an address of the sender are left out. The checksum of a packet from this console itself is not looked at.
+3dffcc icmp_receive | Takes an ICMP message: follows a router that names a better one (redirect), and answers echo requests ("ping") if that is switched on (k_configure_answer_echo). Damaged messages and all others are ignored, and an echo request also if there is no memory for the answer.
 3dfe90 - | Its name keeps the address, because it is in assembly: checksum_add_3dfe90 adds data to a sum of 16-bit words, as the protocols of the internet use it.
-3d108e route_find | Finds the first route that fits an address and adds a reference to it, which route_release takes back; 0 if there is none. The last answer is remembered.
+3d108e route_find | Finds the first route that fits an address and adds a reference to it, which route_release takes back. Returns 0 if there is none, and always for the address 0. The last answer is remembered.
 3d1114 route_add | Adds or replaces a route: packets for `destination` go to `gateway`, or for a k_route_direct straight to the machine. The list is sorted: the longest mask first, then the lowest metric. Does nothing if one of the addresses or the mask is not good, or there is no memory.
 3d1063 route_remove | Takes a route out of the list. Sockets that still keep it see that by its flag (k_route_removed).
 3d1fe7 route_remove_all | Removes all routes.
@@ -274,7 +274,7 @@
 3dcf8d output_start | Starts the chip, then the output and the list of neighbors. Returns 0 or a status.
 3dc710 output_halt | First half of the stop: no more output.
 3dc841 output_stop | Second half of the stop: frees what still waits, then stops the chip.
-3dcd64 receive_packet | Takes every packet that comes in, from the chip or the driver, and hands it on by its type in the Ethernet header.
+3dcd64 receive_packet | Takes every packet that comes in, from the chip or the driver, and hands it on by its type in the Ethernet header. A PPP packet that is damaged is dropped. What is for no part of the stack goes to `other_packets`, if there is such a function.
 3dc87d output_add | Queues a packet for the chip. `next_hop` is the address of the machine on the local network that gets it, and stands in front of the packet's data until then; 0 lets output_run drop the packet. It does not count for a packet that has its Ethernet header already (k_packet_has_ethernet, k_packet_ppp).
 3dc73f output_request | Lets the kernel call output_run soon (as a deferred procedure call).
 3dcf81 output_routine | Is called by the kernel after output_request.
@@ -282,9 +282,9 @@
 3dccd9 output_send | Sends an IP packet to a hardware address.
 3dc6a1 arp_reset | Forgets all neighbors. The packets that wait for them are released, or just freed if `quiet` is set.
 3dc8b9 arp_send | Sends a question or an answer about a hardware address (`operation`: k_arp_request or k_arp_reply), to the machine `to`, or to everybody if that is 0. If there is no memory for the packet, nothing is sent.
-3dc970 arp_find | Finds the entry of a neighbor. If there is none, `create` (k_neighbor_...) says whether to return 0, to make an entry, or to make one and ask the neighbor at once. A new entry may take the place of one that is not being asked; returns 0 if all five places are.
-3dca58 arp_timer_due | Looks through all entries: asks again who did not answer, gives up after the last try and releases the packets that wait for the answer, and forgets entries that are too old.
-3dcb0b arp_receive | Learns the address of the sender, answers questions for ours, and finds out if somebody else has the address that we want.
+3dc970 arp_find | Finds the entry of a neighbor. If there is none, `create` (k_neighbor_...) says whether to return 0, to make an entry, or to make one and ask the neighbor at once. A new entry goes to a free one of the five places where the address may stand. If none is free, it replaces one of the last four that is not being asked; the first place is never replaced. Returns 0 if all four are being asked.
+3dca58 arp_timer_due | Looks through all entries: asks again where no answer has come, gives up after the last try and releases the packets that wait for the answer, and forgets entries that are too old.
+3dcb0b arp_receive | Takes an ARP message: learns the hardware address of the sender, answers a question for ours, and finds out if somebody else has the address that we want. A damaged message is ignored.
 3dcd20 arp_check | Asks whether somebody has the address `target`, and listens for that: address_taken is called if so. 0 ends the listening. With k_address_everybody our own address is told to everybody instead. `strict`: somebody who asks for the same address counts, too.
 3dc62c capture_copy | Copies bytes into the ring, or out of it if `out` is set, or only steps over them if `data` is 0. Returns the place behind them; the end of the ring goes on at its start.
 3dc757 capture_packet | Keeps a copy of a packet in the ring, if there is one; the oldest ones make room. The second parameter is 1 for a packet that goes out and 0 for one that comes in, but nobody looks at it.
@@ -294,101 +294,101 @@
 3d657d chip_stop | Second half of the stop: frees the packets that are still on their way out, and the memory of the chip.
 3d5ebe chip_reset | Switches the chip off and clears its settings and interrupts.
 3d5e23 chip_enable | Switches the sender and the receiver on.
-3d5e4b chip_disable | Switches the sender and the receiver off, and waits at most 10 ms until they have stopped.
+3d5e4b chip_disable | Switches the sender and the receiver off and waits until they have stopped, at most 5 ms for them and 5 ms more for the chip to confirm it. It goes on in any case after that.
 3d5f3c chip_interrupt | Switches the interrupts of the chip off and leaves the rest to chip_run, which the kernel calls soon. Always true: the interrupt was for us.
 3d606e chip_interrupt_routine | Is called by the kernel for each interrupt of the chip. True if the interrupt was for us, so always.
-3d671a chip_routine | Is called by the kernel after chip_interrupt.
+3d671a chip_routine | Is called by the kernel soon after an interrupt, at dispatch level (a deferred procedure call): does the work that chip_interrupt has left.
 3d66be chip_run | Does the work after an interrupt: changes of the cable, packets that came in and packets that are sent, until there is nothing new; then switches the interrupts on again.
-3d5f55 chip_check_cable | Sets speed and duplex by the state of the cable, if that has changed; the chip is off meanwhile. `first` is set at the start: then the chip is still off and stays so.
+3d5f55 chip_check_cable | Sets speed and duplex by the state of the cable, if that has changed; the chip is off meanwhile. `first` is set at the start: then the chip is still off and stays so. The first parameter is not used.
 3d5fdb chip_has_room | True if one more packet can be sent. If not, output_run is called again as soon as there is room: by chip_finish_sent, or by the driver through s_adapter::has_room.
-3d607a chip_receive | Looks through the blocks that the chip has filled: hands the good packets for this console or for everybody to receive_packet, drops damaged ones and those for others, and gives the chip all buffers back.
+3d607a chip_receive | Looks through the blocks that the chip has filled: hands the packets for this console or for everybody to receive_packet, drops those for others and those with an error, and gives the chip all buffers back. A packet whose only error is that of its frame (some bits too many) is good all the same; the chip may then have counted one byte too many.
 3d61d3 chip_finish_sent | Releases the packets that the chip has sent, and goes on with the output if it waited for room.
 3d62a0 chip_send | Hands a packet to the chip. If it crosses into another page, it takes two blocks.
 3d63cd chip_tick | Wakes the sender and looks for received packets in every tick, in case an interrupt was lost. A driver does not need that.
-3d63fb chip_set_mac | Sets the hardware address: the wanted one, or our own if that is 0, all zeros or the address of a group. A driver gets what is wanted as it is, if it is new enough for that.
-3d64ac chip_flush | Sends what is queued and waits until the chip is through with it, at most half a second. A driver is only asked to do the same, if it is new enough for that.
+3d63fb chip_set_mac | Sets the hardware address: the wanted one, or our own if that is 0, all zeros or the address of a group. A driver gets what is wanted as it is, if its version is new enough (k_driver_set_mac_version).
+3d64ac chip_flush | Sends what is queued and waits until the chip is through with it, at most half a second. A driver is only asked to do that, and only if its version is new enough (k_driver_flush_version).
 3d660b system_shuts_down | Is called by the kernel when the console is switched off or started anew: saves the connection and ends it.
 3d603f get_address | Tells the driver the hardware address and the IP address of this console. Returns the bits of network_get_own_address.
 3d6660 packet_sent | Is called by the driver when it has sent a packet: releases it.
-3d6671 packet_received | Is called by the driver when it has received a packet; hands it on. `flags`: 1 for a packet to everybody.
+3d6671 packet_received | Is called by the driver when it has received a packet; hands it on. `flags`: k_driver_broadcast or 0. `type`: from the Ethernet header.
 3d66b3 has_room | Is called by the driver when it can take packets again: goes on with the output.
 # --- names (DNS)
 3d6b06 encode | Writes a name in the form of the messages: "www.name.com" becomes 3 "www" 4 "name" 3 "com" 0. False if it is not a good name.
-3d6b8c decode | Reads a name out of a message, from `from` on. A part that starts with two set bits points back to an earlier place, where the name goes on; what stands behind the name in the message comes after the first such pointer. Returns this place, or 0 if the name is damaged.
+3d6b8c decode | Reads a name out of a message, from `from` on. Returns the place behind it in the message, or 0 if the name is damaged. Where a part of the name should begin, a pointer may stand instead: a byte with its two highest bits set and one more, which give an earlier place in the message where the name goes on. The name then ends behind the first such pointer, else behind its 0.
 3d6c63 size | Returns the size of the name with the 0 at its end.
 3d6c7a matches | Compares two names without regard to case, but only as far as the shorter one goes: "www" matches "www.name.com". True if they match.
-3d7084 start_lookup | Starts to ask the name servers for the addresses of a name. `out` gets the place of the result, which the caller frees with free_lookup: its status is WSAEINPROGRESS until the lookup ends, with 0 or an error; then `event` is set, if it is not 0. Returns 0 if the lookup has begun, WSAEFAULT if it is not a good name, or another error.
+3d7084 start_lookup | Starts to ask the name servers for the addresses of a name. `out` gets the place of the result, which the caller frees with free_lookup: its status is WSAEINPROGRESS until the lookup ends, with 0 or an error; then `event` is set, if it is not 0. Returns 0 if the lookup has begun, WSAEFAULT if it is not a good name, WSASYSCALLFAILURE if `event` is no event, or WSAENOBUFS.
 3d6cf8 free_lookup | Frees a lookup by its result, also while it still waits. Returns 0, or WSAEINVAL if there is none.
 3d6d6b lookup_ask | Sends the question to the next name server and starts the timer for the answer. The lookup ends with WSAHOST_NOT_FOUND if we know no name server. Without memory for the packet no timer runs any more: the lookup then waits until it is freed.
-3d6e80 lookup_receive | Takes an answer of a name server: up to eight addresses, with which the lookup ends, or that there is no such name. After any other answer the lookup goes on until its time is over.
+3d6e80 lookup_receive | Takes an answer of a name server: up to k_lookup_address_count addresses, with which the lookup ends, or that there is no such name. After any other answer the lookup goes on until its time is over.
 3d705c lookup_timed_out | Asks again when no answer came in time, or gives up after the last try.
 3d6cc7 lookup_finish | Ends a lookup: stores its status and wakes who waits for it.
 # --- keys
 3d0a95 make_key | Makes a new random key for the local network, with its id. Always returns 0.
 3d127f add_key | Adds a key, and for one of the local network also the pair of numbers for the key exchange (Diffie-Hellman). Returns 0, WSAEINVAL if the id is of no known kind, WSAEALREADY if the key is there already, or WSAENOMORE if the table is full.
-3d35d5 remove_key | Removes a key, its listener and the channels that use it. The last key of the table takes its place. Returns 0 or WSAEINVAL.
+3d35d5 remove_key | Removes a key, its listener and the channels to consoles that use it. The last key of the table takes its place. Channels to servers whose key the program knows are left out: their s_channel::direct_key still points to the same place in the table, and so to another key. Returns 0, or WSAEINVAL if there is no such key.
 3d0abc key_find | Finds the entry of a key. Returns 0 if there is none.
 3d0aef key_derive | Makes from the secret of a key what is used in its messages: one part for the digest, one for the cipher. For a key of the local network, the secret alone is not enough: the key that all consoles with this program have (c_stack::key) goes in, too.
 3d00de is_weak_number | True for a public number of the key exchange that would give the secret away: 0, 1, the prime minus one, and all above it.
 # --- channels
 3d0d3c security_start | Starts the output, the search for an address and the list of routes; makes room for keys and channels, and the key for packets to everybody. Returns 0 or a status. If there is no memory, the bare error code comes back, which start() takes for a good status: so it is in retail.
-3d3725 security_stop | Takes down everything that security_start has made.
+3d3725 security_stop | Ends the connections and takes down what security_start has made: the search for an address, the routes, the keys, the channels and the output. The memory for a challenge stays; stop() frees it later, at the normal interrupt level (free_challenge).
 3d40d3 channel_allocate | Takes a free channel and gives it a new address. If there is none, it takes a closed one to another console: the one whose last packet came the longest time ago. Returns 0 if there is none of these either.
 3d4191 channel_new_console | Makes a channel to another console, on the local network or through the online service; the id of the key says which. Returns 0 if the table is full, as the next two.
 3d41fe channel_new_server | Makes a channel to a server of the online service.
 3d423e channel_new_direct | Makes a channel to a server whose key the program knows.
-3d2b81 channel_free | Closes a channel and forgets it.
+3d2b81 channel_free | Closes a channel and clears its record, so that its place in the table is free again. Does nothing if it is free already. `reason`: k_close_...
 3d14be channel_find | Finds the channel with a made-up address. Returns 0 if there is none.
 3d137b channel_find_console | Finds the channel to a console with a certain key. Returns 0 if there is none.
 3d13d1 channel_find_server | Finds the channel to a server, for this service or for another one with the same ticket. Returns 0 if there is none.
-3d1446 channel_find_direct | Finds the channel to a server whose key the program knows, for this service or for another one with the same ticket. Returns 0 if there is none.
+3d1446 channel_find_direct | Finds the channel to a server whose key the program knows, for this service or for another one with the same ticket. The port is not compared. Returns 0 if there is none.
 3d4cf3 address_for_console | Gives the made-up address for another console, and makes the channel if there is none; it is not connected yet. For this console itself the address is k_address_loopback. If a console of the online service has another address than before, its old channel is closed. Returns 0, WSAEINVAL if there is no such key or, with an online key, no online address, or WSAENOMORE if the table is full.
 3d4e14 address_for_server | Gives the made-up address for a server of the online service, and makes the channel if there is none; nothing is sent yet. Returns 0, WSAEINVAL if there is no ticket for the service or the address is our own or not that of a machine, or WSAENOMORE if the table is full.
 3d4ea9 address_for_direct_server | Gives the made-up address for a server whose key the program knows, and makes the channel if there is none; nothing is sent yet. The server's address and port stand in `console` as the online ones. Returns 0, WSAEINVAL if the address or the key is not good or there is no ticket, or WSAENOMORE if the table is full.
 3d2010 console_for_address | Gives the console, and the id of the key, behind a made-up address; for k_address_loopback this console. Both pointers may be 0. Returns 0, or WSAEINVAL if there is no channel to a console with this address or it is closed.
 3d1664 is_dead_address | True for a made-up address without a channel, or with a closed one.
-3d3699 close_channel | Closes the channel behind a made-up address. One to a server is forgotten, too. Returns 0, or WSAEINVAL if there is none, it is closed already, or it is the one of the logon, which stays.
-3d3a13 connect_channel | Begins to connect the channel behind a made-up address, if that has not begun yet. Returns 0, or WSAEINVAL if there is none or the one to a console is closed; one to a server begins anew.
+3d3699 close_channel | Closes the channel behind a made-up address and returns 0. One to a server is freed, too, even if it was closed already. Returns WSAEINVAL if there is no channel, if one to a console is closed already, or for the one of the logon, which stays open.
+3d3a13 connect_channel | Begins to connect the channel behind a made-up address, if that has not begun yet, and returns 0. A closed channel to a server of the online service is connected again. Returns WSAEINVAL if there is no channel or any other one is closed. Nothing happens to the channel of the logon.
 3d20b3 get_channel_state | Returns the state of the channel behind a made-up address: k_connect_state_...
 3d17c7 get_own_address | Gives the address of this console as others need it. Returns k_own_..., or 0 while the address is still looked for.
-3d18d5 get_machine_id | Takes the id of the machine out of a console's address, where it is a part of the online id. Returns 0, or WSAEINVAL and an id of zeros if the online part of the address is missing, because the online service does not know the console.
+3d18d5 get_machine_id | Copies the id of the machine from a console's address, where it is a part of the online id, and returns 0. Returns WSAEINVAL and an id of zeros unless both the local and the online address are those of a host and the online port is not 0.
 3d14fb channel_reset_times | Starts the times of a channel anew: last packet in and out, and after which time it counts as lost.
-3d398b channel_connect | Sends the first message of a channel, or sends it again.
+3d398b channel_connect | Begins to connect a new channel: starts its times and its timer, and sends the message that asks for it. For a channel that is being connected already it only sends the message again.
 3d3a8c channel_timed_out | Repeats the message that fits the state when no answer came in time, or closes the channel after the last try. A renewal counts its tries anew each time (channel_renew), so it goes on until the channel is lost for another reason.
 3d42b5 channel_opened | Opens a channel once the keys are agreed: sends the packets that have waited; if there are none and `tell` is set, an empty message, which shows the other side that we have the keys, too.
-3d3a6b channel_keep_packet | Keeps a packet until the channel is open, and starts to connect it.
+3d3a6b channel_keep_packet | Keeps a packet until the channel is open, and begins to connect the channel if that has not begun yet.
 3d428d channel_send_kept | Sends the packets that have waited for the channel.
-3d2a9b channel_close | Closes a channel: tells the other side, breaks its streams, drops its packets and forgets its keys, but keeps its place in the table; channel_free gives that back. If it is the channel of the logon, the logon has failed. Does nothing for one that is closed.
+3d2a9b channel_close | Closes a channel: breaks its streams and drops the packets that wait for it. An open one first tells the other side, unless that is done or came from there. The nonces and the numbers of the packets are cleared; the keys stay in the record until channel_free clears it and gives the place in the table back. If it is the channel of the logon, the logon has failed. Does nothing if the channel is free or closed.
 3d2ba1 channels_close | Tells the other sides that their channels end. With `online_only` this is done only for the channels of the online service (to consoles and to servers), and these are closed and forgotten; else for all, which stay as they are, because the whole stack stops.
-3d2c05 channels_scan | Looks at some of the channels in every tick, so that all have their turn in the time that the parameters give (`scan_seconds`). Those from which nothing has come for too long are closed; those that have sent nothing for some time send a keep-alive message.
+3d2c05 channels_scan | Looks after the open channels: closes those from which nothing has come for too long (`lost_delay`), and sends a keep-alive message through those that have sent nothing for some time (`keep_alive_delay`). The channel of the logon sends one after that time in any case if there is news for the server: notices to confirm, or changes of the users. Each tick looks only at some of the channels, so that all have their turn within `scan_seconds`.
 3d152d channel_derive_keys | Makes the keys of both directions of a channel to a console or to a server of the online service. The seed is the result of the key exchange or, for a k_channel_online, the addresses of both consoles, that of the one that has asked first. If the other side has sent the bare base as its number, our public number is the result.
 3d0bd8 channel_derive_direct_keys | Makes the keys of both directions for a channel to a server whose key the program knows. The seed is given (the caller takes the key that belongs to its ticket) and stays as it was.
 # --- the messages that open a channel
-3d3286 channel_ask_console | Sends a console the question for a channel, or the answer, by the state of the channel. If a first question through the internet stayed without answer, the server also passes on an invitation, unless `without_invitation` is set. channel_timed_out sends the message again.
-3d25bb channel_ask_server | Sends a server of the online service the question for a channel, with a ticket from the online library. Without a ticket or memory nothing is sent; channel_timed_out tries again.
-3d23ec channel_ask_direct | Sends a server whose key the program knows the question for a channel, with a ticket from the online library. Without a ticket or memory nothing is sent; channel_timed_out tries again.
+3d3286 channel_ask_console | Sends a console the request for a channel, or the answer, by the state of the channel. If a first request through the internet stayed without answer, the server also passes on an invitation, unless `without_invitation` is set. Nothing is sent without memory, nor through the internet before the logon is done; channel_timed_out tries again.
+3d25bb channel_ask_server | Sends a server of the online service the request for a channel, with a ticket from the online library. Without a ticket or memory nothing is sent; channel_timed_out tries again.
+3d23ec channel_ask_direct | Sends a server whose key the program knows the request for a channel, with a ticket from the online library. Without a ticket or memory nothing is sent; channel_timed_out tries again.
 3d4f6e receive_open_message | Takes a message outside of a channel and hands it on by its type. Address and port are those of the sender, or 0 if the server has passed the message on; most types are good in only one of these cases. Anything else is ignored.
-3d430a receive_console_message | Takes the question of another console for a channel, or its answer to ours, and checks it. After a question it makes the channel and its keys and sends the answer; after an answer it makes the keys and opens the channel. What is not right is ignored.
-3d480f receive_server_answer | Takes the answer of a server of the online service: checks it, makes the keys and opens the channel. With the server of the logon the logon is done, too, unless it has added a challenge: then the channel waits until that is answered (poll_logon). What is not right is ignored.
-3d4b08 receive_direct_answer | Takes the answer of a server whose key the program knows: checks it, makes the keys and opens the channel. What is not right is ignored.
-3d37e6 receive_invitation | Takes an invitation that the server has passed on, or the answer of a console to ours. An invitation is sent back directly: that packet lets those of the other console through our router. After an answer for a channel, the question goes out again, now to the address that the answer comes from; an answer for a probe goes to probe_receive_invitation.
+3d430a receive_console_message | Takes the request of another console for a channel, or its answer to ours, and checks it; a bad message is ignored. For a request it finds or makes the channel, makes the keys unless this request already has them, and sends the answer. After an answer it makes the keys, unless it came already, and opens the channel.
+3d480f receive_server_answer | Checks the answer of a server of the online service, makes the keys and opens the channel; a bad answer is ignored. If it is the server of the logon, the logon is done, too, unless the answer has a challenge: then poll_logon has to answer that, and the channel opens with the first packet that the server sends through it. A challenge with an impossible size counts as none.
+3d4b08 receive_direct_answer | Checks the answer of a server whose key the program knows, makes the keys and opens the channel; a bad answer is ignored.
+3d37e6 receive_invitation | Takes an invitation that the server has passed on, or the answer of a console to ours; a bad one is ignored. An invitation is sent back directly, if there is memory: that packet lets those of the other console through our router. After an answer for a channel, the request goes out again, now to the address that the answer comes from; an answer for a probe goes to probe_receive_invitation.
 # --- packets and messages in a channel
 3d0ce2 packet_vector | Makes the start value of the cipher for one packet from that of the channel and the packet's number, so that equal packets look different.
 3d2100 send_protected_packet | Encrypts and signs a packet and sends it through a channel; without a channel it goes to everybody on the local network with the key of the program. What the send rate does not allow is marked, so that ip_send lets it be dropped.
-3d16ad packet_unprotect | Decrypts a packet that was sent already, so that it can be changed and sent again; its digest is lost. False if the channel is not open any more or has other keys now: then the packet must not be sent.
-3d52d8 receive_protected_packet | Takes a packet on the port of the channels. A message outside of a channel goes to receive_open_message. Any other packet belongs to a channel, or went to everybody: finds the keys, refuses numbers that are too old or were there before, finds the parts of the packet, checks the digest, decrypts, and hands the content on. What is not right is dropped.
+3d16ad packet_unprotect | Decrypts a packet that was sent already, so that it can be changed and sent again. Its digest is lost. False if the packet must not be sent again: the channel is not open any more, the digest does not fit its keys, as when they have changed, or the secret part is not a whole number of blocks.
+3d52d8 receive_protected_packet | Takes a packet on the port of the channels. A message outside of a channel goes to receive_open_message. Any other packet belongs to a channel, or went to everybody on the local network. The steps: find the keys, and in a channel the whole number of the packet, which must not be too old, too far ahead or there already; find the parts of the packet; check the digest; decrypt the secret part and check its padding; note the packet in the channel, where the first one lets the packets go that have waited; hand the content to receive_channel_message, TCP or UDP. A packet that fails a check is dropped.
 3d27a0 channel_send_message | Sends a message of the stack itself through a channel: a header with the type and the size, then up to two pieces of data. Without memory nothing is sent.
 3d284d channel_send_close | Tells the other side that the channel is closed; `reason` is k_close_...
 3d2a84 channel_send_echo | Asks a server for an answer; see test_router.
 3d2869 channel_send_presence | Sends a server a keep-alive message. The one of the logon also gets the number of the packet that brought the last notices, and what has changed for the users (set_presence); the number of our packet is kept, so that its answer can confirm these changes.
 3d298f channel_renew | Sends a server a new ticket through the open channel, and starts the timer for the answer (k_message_renewed). Without a ticket nothing is sent; the timer tries again.
-3d5076 receive_channel_message | Takes a message for the stack itself: the other side closes the channel, sends notices for the users, passes on a message, answers a probe or an echo, or confirms that it has a new ticket. Messages that are damaged or of another type are ignored.
+3d5076 receive_channel_message | Takes a message for the stack itself: the other side closes the channel, shows that it is still there, sends notices for the users, passes on a message of another console, answers a probe or an echo, or confirms a new ticket. A message of another type or with a wrong size is ignored. If the last notice of a message is cut off, the complete ones in front of it count.
 # --- the logon to the online service
 3d36f5 set_client | Takes over which online library is there; with 0 there is none any more, and the logon ends.
 3d3b16 log_on | Begins the logon: connects the server at `address`, for the users in `ids` (0 to keep those that we have). The event is set at each step, and poll_logon has to be called then; without a good event nothing happens. With 0 for the address the logon counts as done at once; without a channel to a server at this address it has failed.
 3d30ee log_off | Ends the logon, and forgets the users and all online channels. If a read from the disc is still running, it waits for that at most five seconds.
-3d2d0f poll_logon | Does the next step of the logon, if one is due, and returns its state (k_logon_...). A step is due only after a challenge of the server: its code, which must be signed, is run, a sector of the disc is read, and the results go back. The three pointers may be 0: `own_id` gets the online id of this console, or zeros as long as it is not known; `changed` whether there is a lease or a PPP session to be saved; `reason` why the server has closed the channel.
-3d0c9f run_server_code | Calls the code of a challenge. edi gives it the 256 bytes in front of it, s_challenge::signature, where it leaves its result, and edx `version`. Afterwards the registers that belong to the caller and the flags are as before, and eax, ecx and edx are 0, so that nothing of what the code has left there stays.
+3d2d0f poll_logon | Returns the state of the logon (k_logon_...), and first does its next step if the server has sent a challenge. If that has code, the code is run, but only with a good signature; if it names a sector, that is read from the disc. The results, or what has gone wrong, go back as soon as the read is over, or at once without one. The three pointers may be 0: `own_id` gets the online id of this console, or zeros as long as it is not known; `changed` whether there is a lease or a PPP session to be saved; `reason` why the server has closed the channel.
+3d0c9f run_server_code | Calls the code of a challenge. edi gives it the 256 bytes in front of it, s_challenge::signature, where it leaves its result, and edx `version`. Afterwards the registers that belong to the caller are as before, and so are the control flags, such as that for the direction. eax, ecx and edx are 0, so that nothing of what the code has left there stays.
 3d3c01 change_users | Takes over which users are signed in now: keeps what is known of those that stay, and renews the channels to all servers, or asks again where a channel is not open yet. True if that has begun; when it is done, check_users_changed sets the event of the logon. False if `ids` is 0 or the logon is not done.
 3d192c check_users_changed | Ends the change of users as soon as no channel to a server is being connected or renewed any more: the logon is done again, and its event is set.
 3d197f get_first_notice | Returns the first dword behind the header of the notice at place 0; 0 if there is no such user.
@@ -396,46 +396,46 @@
 3d1a9b store_notices | Takes over the notices of a user, a list of `count` dwords, that are newer than the known ones, and if there are any, sets the events that wait for them. False only if there is no such user.
 3d1b75 add_notice_event | Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if there is no such user or no room. For a handle that is no event a number comes back, too, but nothing will be set.
 3d1bf3 remove_notice_event | Forgets an event of add_notice_event. True if there was one with this number.
-3d2fea set_presence | Takes over what the service shall tell others about a user: state, session and some data. What has changed goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if there is no such user or too much data.
+3d2fea set_presence | Takes over what the service shall tell others about the user at place `index` of `users`: state, session and some data. What has changed goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if there is no such place or too much data; nobody checks whether there is a user at this place.
 3d1c46 set_send_rate | Sets how many bits a second may go out through online channels (0 = no limit), and how many seconds a packet may have to wait for its turn at that rate; one that would have to wait longer is dropped.
 3d1ccc read_system_time | Reads the clock again; the messages that open a channel carry its time.
-3d1cef set_event_timer | Lets an event be set after `delay` milliseconds, by the ticks of the stack; INFINITE stops the timer.
+3d1cef set_event_timer | Lets an event be set at the first tick of the stack that is at least `delay` + 25 milliseconds away; INFINITE stops the timer. For a handle that is no event the timer runs, too, but nothing will be set.
 3d0cba event_timer_due | Sets the event of a timer of set_event_timer when its time is over, and lets go of it.
-3d3d5c test_router | Tests what the router does with the port of this console: compares how two servers see it, and asks the second one, at the made-up address `other_address`, for an echo. Returns k_router_..., and has to be called again as long as that is k_router_unknown; if the test cannot be made, k_router_open for lack of a second server and k_router_many_ports for lack of a first one. `close`: the channel to the second server is closed at the end.
+3d3d5c test_router | Tests what the router does with the port of this console: compares how two servers see it, and asks the second one, at the made-up address `other_address`, for an echo. Returns k_router_..., and has to be called again as long as that is k_router_unknown; if the test cannot be made, k_router_open for lack of a second server and k_router_many_ports for lack of a first one. `close`: the channel to the second server is closed at the end. The steps of the test: choose the first server; see whether there is a router at all; compare the port with that of the second server; wait for the echo. The last step stands first in the code, because it is done in later calls.
 # --- the search for an address
 3daaff configure | Takes new settings and begins the search for an address anew, by one of four ways: PPP, a fixed address, an address that we choose ourselves, or DHCP, for which the lease of the last time may still be good. `start_flags` are k_configure_... Without settings it only ends the answers to echo requests. Returns 0, or WSAENOBUFS; what is wrong with the settings stands in link_state afterwards.
-3daa3a address_reset | Ends the connection and forgets everything about it: session, neighbors, routes, online channels, address.
+3daa3a address_reset | Ends the connection: ends the PPP session, breaks the streams to real addresses, closes all channels but those on the local network, and forgets the neighbors, the routes and the address. link_state stays, so that the program can still read how the search has ended; configure clears it before a new one.
 3d9513 address_stop | Stops the timer of the search and frees the list of PPP servers.
-3da4de address_set_state | Goes to a state of the search, or enters the same one once more if `again` is set: does what the state needs and starts its timer. A new state counts `transaction` up; who wants to go on with the old number counts it down before.
-3dbbe6 address_timed_out | Goes on when the time of a state is over: enters it once more, or goes to the next state if it had enough tries.
+3da4de address_set_state | Enters a state of the search, or the same one once more if `again` is set: does what the state needs and starts its timer. The search for a DHCP or PPP server and the choice of an address have a limited number of attempts. After the last one the search ends with an error; but if there is no DHCP server, and the parameters allow it, we choose an address ourselves. A new state counts `transaction` up; a caller that has to keep the old number counts it down first.
+3dbbe6 address_timed_out | Goes on with the search when the time of a state is over: repeats the state, or goes to the next one after enough tries. The states stand in four groups: a fixed address, DHCP, PPP, an address that we choose ourselves. `again`, in the middle of the second group, is where all of them repeat the state.
 3d97a0 address_settled | Ends the search, once for each: takes over the address, the mask, the routers and the name servers that it found; without an address (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed.
-3da9b5 address_taken | Goes on with the search because somebody has the address that arp_check has asked for. That is an address that we want for ourselves and cannot have, or it is the router, as it should be.
-3db0a1 address_failed | Ends the search with an error: `reason` is added to link_state. If there is a connection already, or a lease that nobody has renewed, the connection ends, and link_state begins anew without the reason.
+3da9b5 address_taken | Goes on with the search when another machine has the address that arp_check has asked for. If it is that of the router, the router is there, as it should be. If it is one that we want for ourselves, we cannot have it; for an address that we have chosen ourselves it is enough that another machine asks for it, too.
+3db0a1 address_failed | Ends the search after a failure. A connection by a fixed address, a lease or PPP ends then, too, as does one whose lease no server has renewed (k_search_rebind); link_state stays as it is, without `reason`. In all other states `reason` is added to link_state, and while we log on to a PPP server it also counts as a refusal of the password. If the server that gave the lease refuses to renew it (k_search_renew), only the search ends: the address stays in use.
 3d96b0 get_state | Tells the program what the search has found so far, and whether the router should be asked to pass a port on to this console. The list of PPP servers stays ours: address_reset and address_stop free it. Returns 0.
-3d9873 store_connection | Stores the PPP session and the lease in the settings; the lease only if the clock is right and enough time is left, else none stands there. Returns 1. With 0 for `settings` it only tells whether there is something new to store.
+3d9873 store_connection | Stores the PPP session and the lease in the settings and returns 1. The lease is stored only if the clock is right and enough time is left; otherwise only lease_date becomes 0, which means that there is no lease, and its other fields stay as they are. With 0 for `settings` it stores nothing and returns 1 if there is something new to store, else 0.
 3d99be set_forwarded_port | Takes over that the router passes the port `number` on to this console; 0 stands for the usual port. If we have a lease and know the router, both go into the settings, too, and the result is true: they have to be saved.
 3d953a copy_text | Copies a text of the settings, which ends with a 0 or after `from_size` letters. False, and an empty text, if it does not fit.
-3d9596 same_name | Compares two names in UTF-8 without regard to case, but only their first halves, see below. True if these are equal and as long as each other. An empty name equals only an empty one.
+3d9596 same_name_first_half | Compares the first halves of two names in UTF-8 without regard to case; a mistake of the original, see below. True if these are equally long and equal. An empty name equals only an empty one.
 # --- DHCP
-3d9a57 dhcp_send | Sends the DHCP message that fits the state: discover, request, decline or inform. Only a renewal goes straight to the server, all others go to everybody. Without memory nothing is sent; the timer of the state sends it again.
-3db0f1 dhcp_receive | Takes an answer of a DHCP server and goes to the next state of the search: after an offer the lease is asked for; a confirmation brings the lease, or for a fixed address only the name servers; after a refusal the search begins anew, or a connection that stands ends. An answer that is damaged or does not fit the state only leaves its bit in link_state (k_dhcp_...).
+3d9a57 dhcp_send | Sends the DHCP message that fits the state: discover, request, decline or inform. Only a renewal goes straight to the server, all others go to everybody. Without memory nothing is sent; when the time of the state is over, address_timed_out decides whether there is another try.
+3db0f1 dhcp_receive | Takes an answer of a DHCP server and goes to the next state of the search: after an offer the lease is asked for; a confirmation brings the lease, or for a fixed address only the name servers; after a refusal the search begins again, or ends if the lease was to be renewed (address_failed). An answer that is too short, or belongs to another question or another machine, is ignored. One that is damaged in another way or does not fit the state only leaves its bit in link_state (k_dhcp_...).
 3d9c89 find_option | Looks for an option of the message, also in the two fields that the server may use for more options. True if it is there and has the right size.
-3d961a find_dhcp_option | Looks for an option in a row of options and gives its place. True if it is there and has the size `wanted`, or with `several` a multiple of it. `overload`, if it is not 0, gets the value of the option that says where more options are.
+3d961a find_dhcp_option | Looks for an option in a row of options. True if it is there and has the size `wanted` or, with `several`, once or more times that size; then `out` gets the place of its data, and `out_size`, which may be 0, the size in bytes. A damaged row ends the search. `overload`, which may be 0 too, gets the value of the option that says where more options are, but only if that one stands in front of the wanted one.
 # --- PPP over Ethernet
-3da86a ppp_next_state | Prepares the next step of a PPP connection and goes to it: the options of the link, the password, the options of the addresses, the end. A server that wants no password lets that step be left out; without an address at the end the search has failed.
+3da86a ppp_next_state | Prepares the next step of a PPP connection and goes to it: the options of the link, the password, the options of the addresses, the end. The step for the password is left out if the server wants none. Without an address at the end the search has failed.
 3d9d1a pppoe_send_discovery | Sends the message that looks for a PPP server, or asks the chosen one for a session (k_search_ppp_session). Without memory nothing is sent; the timer of the state sends it again.
-3dbf00 pppoe_receive | Takes a packet of PPP over Ethernet. In the search: the offer of a server, which is kept for the program or answered at once; the session that it gives us; or the end of the session. In a session: an IP packet, or a control message about options or the password. What does not fit the state is ignored, as is an offer if there is no memory to answer it; an offer or a session that is damaged leaves its bit in link_state (k_pppoe_...).
+3dbf00 pppoe_receive | Takes a packet of PPP over Ethernet. In the search: the offer of a server, which is kept for the program or answered at once; the session that it gives us; or the end of the session. In a session: an IP packet, or a control message about options or the password. What does not fit the state is ignored, as is an offer if there is no memory to answer it; an offer or a session that is damaged leaves its bit in link_state (k_pppoe_...). The steps, with a remark at each: is it a good answer to our question; its parts; an offer: is it what the settings want, keep it for the program, or take it; the session; and at the end packets of a session that stands.
 3d9ecf pppoe_send_end | Tells a server that a session is over. Without memory nothing is sent.
 3da37f ppp_end_session | Ends a session: the current one if `to` is 0, or one that a server believes to have with us. Does nothing if there is none.
 3da1ad ppp_send_message | Sends a PPP control message whose data is `a` to `d`, one after the other. It goes to the server of the session if `to` is 0. Without memory nothing is sent.
-3da404 ppp_send_options | Asks the server for the options that we want, of the link or of the addresses by the state, without those that it has refused.
+3da404 ppp_send_options | Asks the server for the options that we want, of the link or of the addresses by the state, without those that it has refused. Without memory nothing is sent; address_timed_out asks again.
 3d9f44 ppp_handle_option | Looks at one option of a message and tells what it is: damaged, unknown, one that we want to have another value, or good (k_option_...). `code` is that of the message: in a request the option belongs to the server, in an answer it is one of ours. There are three ways to call this: only to check (`answer` and `apply` 0); to take the value over (`apply` 1); or, with `answer` too, to add the value that we want to the answer, which moves on.
-3db524 ppp_receive_options | Takes a control message of the link or of the addresses. Most are about options: each side asks for its own and answers those of the other, and when both have agreed, ppp_next_state goes on. The others end the link or ask for an echo. A damaged message is ignored.
+3db524 ppp_receive_options | Takes a control message of the link or of the addresses. Most are about options: each side asks for its own and answers those of the other, and when both have agreed, ppp_next_state goes on. The others end the link or ask for an echo. A damaged message is ignored. The steps: the messages that are not about options; a first pass over the options, which only checks them; then the request of the server, which is accepted, or sent back with what we refuse or want to have changed; or its answer to our own.
 3da2f5 ppp_send_password | Sends name and password as they are. If the server wants a digest, this sends nothing: the server begins, with a challenge that ppp_receive_password answers.
-3db9b5 ppp_receive_password | Takes a message about name and password: answers the challenge of the server with a digest; goes on to the addresses when it has accepted us; or ends the search with an error when it has refused us.
+3db9b5 ppp_receive_password | Takes a message about name and password: answers the challenge of the server with a digest; goes on to the addresses when it has accepted us; or ends the search with an error when it has refused us. A damaged message only leaves its bit in link_state (k_ppp_password_bad_message).
 3dbb61 ppp_tick | Asks a silent server whether it is still there, and ends the connection if it stays silent too long. Called with every tick.
 # --- probes: measuring the way to others
-3d915c start_probe | Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. `out` gets the place of the results, which fill themselves until the caller frees them with free_probe. `event`, which may be 0, is set when an answer has come (from a server only for the first one and at half time) and when a target is through. A target that cannot be measured is through at once, without a result. `answers`: how many pairs shall come back from each target, 0 for the data only; `bits`: the rate for sending, 0 for the usual one. Returns 0, or WSAENOBUFS.
+3d915c start_probe | Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. Returns 0, or WSAENOBUFS. `out` gets the place of the results, which fill themselves until the caller frees them with free_probe. `answers`: how many pairs shall come back from each target, 0 for the data only. `bits`: the rate for sending in bits per second, 0 for the usual one. `event`, which may be 0, is set each time a target is through; before that for each complete pair of a console and for the first one of a server, and with k_probe_large_packets when half of the pairs of a server are there. A target that cannot be reached is through at once: its result is final, but has no times and no rates.
 3d8567 free_probe | Frees a set of probes that belongs to these results, whether it is through or not. Returns 0, or WSAEINVAL if there is none.
 3d8f61 probe_set_allocate | Makes a set with room for all targets, their results and their data, and its three packets. Nothing is known of the targets yet. Returns 0 if there is no memory.
 3d82a0 probe_set_free | Frees a set of probes with its packets. A channel that only the probes have kept goes, too.
@@ -448,10 +448,10 @@
 3d832c probe_set_state | Gives a target a state: one that has something to send goes to the end of the list `ready`, one that is through gets its result. The same state once more counts as one more try.
 3d7863 probe_send | Sends a probe directly to a console, or a pair of them if the times are wanted (is_pair). It is signed with the key of the target; its encrypted part was made in start_probe.
 3d7ab8 probe_send_invitation | Invites a console through the server to send us a packet, and sends the probe as well, which opens our router for the packets of that console.
-3d7bd6 probe_send_in_channel | Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second pair is larger.
-3d87e6 probe_receive_answer | Takes the answer of a console to a probe: the times of a pair, or the data that it wants to tell, with which the target is through. The next probe goes out as soon as a pair is complete. What is not right is ignored.
+3d7bd6 probe_send_in_channel | Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second one, of pairs and single probes alike, is larger by k_large_probe_extra zeros.
+3d87e6 probe_receive_answer | Takes the answer of a console to a probe and checks it; a bad one is ignored. An answer has either the data that the console wants to tell, with which its target is through, or the times of one probe. With the second one of these a pair is complete; then the target wants another pair, or the data, or is through, and the set may send its next probe.
 3d8bc0 probe_receive_channel_answer | Takes the answer of a server through its channel, as probe_receive_answer that of a console. With k_probe_large_packets it also works out a first result when half of the answers are there. The channel has checked and decrypted the message already.
-3d8af1 probe_receive_invitation | Takes the answer of a console to our invitation: from now on the probes go to the address that it comes from. What is not right is ignored.
+3d8af1 probe_receive_invitation | Takes the answer of a console to our invitation: from now on the probes go to the address that it comes from. A bad answer is ignored.
 3d8e9f probe_channel_changed | Is called when a channel was opened or closed: the targets that use it begin, or are through.
 3d7ec6 probe_target_done | Ends the probes for a target: works out its result, counts it as through, and sets the event.
 3d7dae probe_fill_quality | Fills in the result of a target from what was measured so far: the shortest and the middle time there and back, in milliseconds, and the rates in both directions. Without a complete pair the times are k_time_unknown and the rates stay 0.
@@ -463,9 +463,9 @@
 # --- the other side: answering probes
 3d83a7 listen | Makes the listener of a key, changes it, or stops it: `flags` (k_listen_...) say what, and which of the other parameters count. Data that is too long is cut off. Returns 0, WSAEINVAL if the key is unknown, or WSAENOBUFS.
 3d8269 listener_free | Frees a listener and its packets; does nothing for 0.
-3d7f2e listener_receive_probe | Takes the probe of another console: checks it and queues an answer; the answer to a pair waits for the second probe. If there is no room for one more console, or the probe is not right or too old, there is no answer.
+3d7f2e listener_receive_probe | Takes the probe of another console: checks it and queues an answer; the answer to a pair waits for the second probe. If there is no room for one more console, or the probe is a bad or an old one, there is no answer.
 3d7788 listener_answer_next | Sends the first answer of the queue, if the two packets are free and the rate allows it; else the timer or listener_packet_sent comes back here.
-3d74e0 listener_send_answer | Sends an answer: the times of a pair of probes, in two packets, so that the other side can measure their distance, too; or the data of this console in one packet.
+3d74e0 listener_send_answer | Sends an answer: the times of a pair of probes in two packets, or the data of this console in one. The second packet tells the time between the arrivals of the two probes here (`gap`), which gives the rate to this console. The other side takes the time between the arrivals of the two answers, and that gives the rate back.
 3d8246 listener_timer_due | Is called when the timer of a listener is due: sends the next answer.
 3d8256 listener_packet_sent | Is called when a packet of a listener has left the console and can be used again: sends the next answer.
 # --- globals
@@ -489,6 +489,7 @@ s_settings.field_194 ppp_mac | of the server of the last PPP session
 s_settings.field_19a ppp_session
 s_network_state.has_router port_is_wanted | the router should be asked to pass a port on to this console
 s_probe_target.through in_channel | the probes go through a channel
+s_reassembly.id id_and_protocol | s_ip_header::id in the upper half, the protocol in the lower one
 s_probe_set.field_50 wanted_count | pairs that have to come back from each target
 c_stack.asked_flag asked_strictly | somebody who asks for the same address counts, too
 c_stack.field_2a0 neighbors
@@ -501,6 +502,7 @@ c_stack.field_8f8 new_name_servers
 c_stack.field_908 new_routers
 c_stack.field_918 port_router_mac | of the router that passes forwarded_port on
 c_stack.field_91e forwarded_port
+c_stack.ppp_refused ppp_option_flags | k_ppp_without_..., k_ppp_wants_...
 c_stack.services users | who is signed in
 c_stack.changes_sent changes_number | of the packet that told the server about them, 0 = not told yet
 c_stack.field_d1c challenge | of the server of the logon

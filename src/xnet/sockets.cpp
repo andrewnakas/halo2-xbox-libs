@@ -3,15 +3,6 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// the event object behind the caller's handle, with a reference; 0 if there is none
-__forceinline KEVENT *reference_event(HANDLE handle)
-{
-	void *object;
-	if (handle != 0 && ObReferenceObjectByHandle(handle, &ExEventObjectType, &object) == 0)
-		return (KEVENT *)object;
-	return 0;
-}
-
 // from now on a request, of either kind, waits for data or for room
 __forceinline void begin_waiting(s_request *kept, long &status)
 {
@@ -19,6 +10,17 @@ __forceinline void begin_waiting(s_request *kept, long &status)
 	kept->overlapped->flags = 0;
 	kept->overlapped->request = kept;
 	kept->overlapped->status = status = k_status_pending;
+}
+
+// Ends an overlapped request that did not have to wait: stores the result, sets its event and gives the reference to that back.
+// The references are worded for the compiler.
+__forceinline void finish_at_once(s_overlapped *overlapped, KEVENT *const &event, const dword &flags, dword *const &bytes, dword status)
+{
+	overlapped->flags = flags;
+	overlapped->bytes = *bytes;
+	overlapped->status = status;
+	KeSetEvent(event, 0, 0);
+	ObfDereferenceObject(event);
 }
 
 // Makes a socket, for a stream or for datagrams; `pooled`: with memory from the stack's own heap. If there are too many, the
@@ -62,7 +64,7 @@ s_socket *c_stack::socket_allocate(long stream, long pooled)
 }
 
 // Closes a socket. A connected stream first ends its connection, for which it has some time (tcp_close), unless `now` is set. The
-// memory stays while the program holds the handle. Returns 0.
+// memory stays while the program holds the handle or a function of the stack still uses the socket (k_socket_held). Returns 0.
 // @retail 0x3cef53
 long c_stack::socket_close(s_socket *socket, long now)
 {
@@ -211,9 +213,10 @@ s_socket *c_stack::socket_find(word port, dword remote_address, word remote_port
 	return best;
 }
 
-// Receives from either kind of socket. If there is no data yet, an overlapped request is kept (k_status_pending); any other
-// caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Returns 0 or a status; `request->bytes` tells how
-// much came.
+// Receives from either kind of socket. Returns 0 or a status. If there is no data yet, an overlapped request is kept
+// (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. If the other side of a
+// stream has closed and all is read, the result is 0 without any bytes. `*request->bytes` gets how much came; for a request that
+// is kept, its s_overlapped::bytes does at the end.
 // @retail 0x3cebe3
 long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 {
@@ -276,13 +279,7 @@ long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 		}
 	}
 	else if (overlapped != 0)
-	{
-		overlapped->flags = request->flags;
-		overlapped->bytes = *request->bytes;
-		overlapped->status = status;
-		KeSetEvent(request->event, 0, 0);
-		ObfDereferenceObject(request->event);
-	}
+		finish_at_once(overlapped, request->event, request->flags, request->bytes, status);
 	return status;
 }
 
@@ -330,19 +327,13 @@ long c_stack::socket_send(s_socket *socket, s_send_request *request)
 		status = tcp_send(socket, request, 0);
 done:
 	if (overlapped != 0)
-	{
-		overlapped->flags = 0;
-		overlapped->bytes = request->size;
-		overlapped->status = status;
-		KeSetEvent(request->event, 0, 0);
-		ObfDereferenceObject(request->event);
-	}
+		finish_at_once(overlapped, request->event, 0, &request->size, status);
 	return status;
 }
 
-// Keeps a request that has to wait for data. An overlapped one is copied, since its caller goes on; the memory for the data and
-// the s_overlapped have to stay. Returns k_status_pending; WSAEWOULDBLOCK if another request waits or the caller does not want to
-// wait; or WSAENOBUFS.
+// Keeps a request that has to wait for data. An overlapped one is copied, since its caller goes on; the memory for the data, that
+// for the address of the sender, and the s_overlapped have to stay until the end. Returns k_status_pending; WSAEWOULDBLOCK if
+// another request waits or the caller does not want to wait; or WSAENOBUFS.
 // @retail 0x3cdedd
 long c_stack::socket_keep_receive(s_socket *socket, s_receive_request *request)
 {

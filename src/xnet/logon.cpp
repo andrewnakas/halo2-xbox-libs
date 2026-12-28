@@ -8,15 +8,19 @@
 enum
 {
 	k_log_off_seconds = 5,        // so long log_off waits for the disc
+	k_log_off_wait_milliseconds = 10,     // and after this time it looks again whether the read is over
 	k_event_timer_extra = 25,     // milliseconds that set_event_timer adds; the code does not show why
+	k_service_not_for_router_test = 0x11,     // test_router does not ask its servers; which service it is does not show here
 };
 
-// the event of a handle, with a reference; 0 if there is none. It comes back in the place of the handle, where retail has it, too
-__forceinline void *reference_event(HANDLE &handle)
+// lets go of the disc drive after the read for a challenge, if it is still there
+__forceinline void release_disc_drive(s_challenge *const &challenge)
 {
-	if (handle != 0 && ObReferenceObjectByHandle(handle, &ExEventObjectType, &handle) == 0)
-		return handle;
-	return 0;
+	if (challenge->device != 0)
+	{
+		ObfDereferenceObject(challenge->device);
+		challenge->device = 0;
+	}
 }
 
 void __fastcall run_server_code(void *code, const void *version);
@@ -96,14 +100,10 @@ void c_stack::log_off()
 		while (challenge->status.Status == STATUS_PENDING && time <= end)
 		{
 			LARGE_INTEGER delay;
-			delay.QuadPart = MILLISECONDS_FROM_NOW(10);
+			delay.QuadPart = MILLISECONDS_FROM_NOW(k_log_off_wait_milliseconds);
 			KeWaitForSingleObject(logon_event, UserRequest, UserMode, 0, &delay);
 		}
-		if (challenge->device != 0)
-		{
-			ObfDereferenceObject(challenge->device);
-			challenge->device = 0;
-		}
+		release_disc_drive(challenge);
 	}
 	s_irql irql;
 	irql.raise();
@@ -132,10 +132,11 @@ void c_stack::log_off()
 	irql.lower();
 }
 
-// Does the next step of the logon, if one is due, and returns its state (k_logon_...). A step is due only after a challenge of
-// the server: its code, which must be signed, is run, a sector of the disc is read, and the results go back. The three pointers
-// may be 0: `own_id` gets the online id of this console, or zeros as long as it is not known; `changed` whether there is a lease
-// or a PPP session to be saved; `reason` why the server has closed the channel.
+// Returns the state of the logon (k_logon_...), and first does its next step if the server has sent a challenge. If that has
+// code, the code is run, but only with a good signature; if it names a sector, that is read from the disc. The results, or what
+// has gone wrong, go back as soon as the read is over, or at once without one. The three pointers may be 0: `own_id` gets the
+// online id of this console, or zeros as long as it is not known; `changed` whether there is a lease or a PPP session to be
+// saved; `reason` why the server has closed the channel.
 // @retail 0x3d2d0f
 dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 {
@@ -196,11 +197,7 @@ dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 			challenge->digest[0] = k_challenge_read_error;
 			*(NTSTATUS *)&challenge->digest[1] = challenge->status.Status;
 		}
-		if (challenge->device != 0)
-		{
-			ObfDereferenceObject(challenge->device);
-			challenge->device = 0;
-		}
+		release_disc_drive(challenge);
 		s_irql irql;
 		irql.raise();
 		logon_state = k_logon_answered;
@@ -228,8 +225,8 @@ dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 }
 
 // Calls the code of a challenge. edi gives it the 256 bytes in front of it, s_challenge::signature, where it leaves its result,
-// and edx `version`. Afterwards the registers that belong to the caller and the flags are as before, and eax, ecx and edx are 0,
-// so that nothing of what the code has left there stays.
+// and edx `version`. Afterwards the registers that belong to the caller are as before, and so are the control flags, such as that
+// for the direction. eax, ecx and edx are 0, so that nothing of what the code has left there stays.
 // @asm 0x3d0c9f
 // @retail 0x3d0c9f
 NAKED void __fastcall run_server_code(void *code, const void *version)
@@ -346,9 +343,9 @@ void c_stack::check_users_changed()
 	KeSetEvent((KEVENT *)logon_event, 1, 0);
 }
 
-// Takes over what the service shall tell others about a user: state, session and some data. What has changed goes to the server
-// with the next keep-alive message, or at once if `now` is set and the logon is done. False if there is no such user or too much
-// data.
+// Takes over what the service shall tell others about the user at place `index` of `users`: state, session and some data. What
+// has changed goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if
+// there is no such place or too much data; nobody checks whether there is a user at this place.
 // @retail 0x3d2fea
 long c_stack::set_presence(dword index, dword state, const s_block8 *session_id, dword size, const void *data, long now)
 {
@@ -555,7 +552,8 @@ void c_stack::read_system_time()
 	KfLowerIrql(irql);
 }
 
-// Lets an event be set after `delay` milliseconds, by the ticks of the stack; INFINITE stops the timer.
+// Lets an event be set at the first tick of the stack that is at least `delay` + 25 milliseconds away; INFINITE stops the timer.
+// For a handle that is no event the timer runs, too, but nothing will be set.
 // @retail 0x3d1cef
 void c_stack::set_event_timer(s_event_timer *timer, HANDLE handle, dword delay)
 {
@@ -600,7 +598,9 @@ void c_stack::event_timer_due(s_timer *timer)
 // Tests what the router does with the port of this console: compares how two servers see it, and asks the second one, at the
 // made-up address `other_address`, for an echo. Returns k_router_..., and has to be called again as long as that is
 // k_router_unknown; if the test cannot be made, k_router_open for lack of a second server and k_router_many_ports for lack of a
-// first one. `close`: the channel to the second server is closed at the end.
+// first one. `close`: the channel to the second server is closed at the end. The steps of the test: choose the first server; see
+// whether there is a router at all; compare the port with that of the second server; wait for the echo. The last step stands
+// first in the code, because it is done in later calls.
 // @retail 0x3d3d5c
 long c_stack::test_router(dword other_address, long close)
 {
@@ -609,8 +609,9 @@ long c_stack::test_router(dword other_address, long close)
 	irql.raise();
 	if (router_state > k_router_none)
 	{
-		// the test runs, or has a result. As long as it runs, the echo is asked for again; its answer sets k_router_open
-		// (receive_channel_message). Without an answer in the end the router is k_router_silent
+		// the last step, or the result that is there already. As long as no echo has come, it is asked for again; when it comes,
+		// receive_channel_message sets k_router_open. After the last try the router is k_router_silent. If the channel is lost in the
+		// meantime, the test cannot be made
 		if (router_state == k_router_unknown)
 		{
 			s_channel *channel = router_channel;
@@ -649,8 +650,8 @@ long c_stack::test_router(dword other_address, long close)
 	}
 	else
 	{
-		// begins the test. First a server that sees us already: that of the logon, or any other one but the second. If there is none yet,
-		// a channel that is being connected is waited for, or a new one is connected
+		// the first server: that of the logon, or else any other one with an open channel. If there is none, a channel that is being
+		// connected is waited for, or else a new one is connected
 		s_channel *first = server;
 		if (first == 0)
 		{
@@ -659,7 +660,7 @@ long c_stack::test_router(dword other_address, long close)
 			first = channels;
 			for (dword count = parameters.max_channels; count > 0; count--)
 			{
-				if (first->state != k_channel_free && (first->flags & k_channel_server) && first->service_id != 0x11 /* which one that is does not show here */ && first->service_id != k_service_second)
+				if (first->state != k_channel_free && (first->flags & k_channel_server) && first->service_id != k_service_not_for_router_test && first->service_id != k_service_second)
 				{
 					if (first->state >= k_channel_open)
 						goto found;
@@ -685,6 +686,7 @@ long c_stack::test_router(dword other_address, long close)
 			goto done;
 		}
 found:
+		// is there a router? Not if the server sees our own address
 		if (first->outside.address == address.value)
 			result = k_router_none;
 		else if (forwarded_port != 0 && (state_flags_high & (k_search_port_is_good >> 8)))
@@ -694,8 +696,8 @@ found:
 		}
 		else
 		{
-			// a router stands between, and nothing says that it passes a port on. Then the second server, which must have another address:
-			// does it see the same port? If so, the echo begins; if not, the test is over
+			// there is one, and nothing says that it passes a port on. The second server, which must have another address than the first:
+			// if it sees another port, the test is over; if it sees the same one, it is asked for the echo
 			s_channel *channel = router_channel;
 			if (channel == 0)
 			{

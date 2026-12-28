@@ -92,7 +92,7 @@ void c_stack::listener_free(s_listener *listener)
 }
 
 // Takes the probe of another console: checks it and queues an answer; the answer to a pair waits for the second probe. If there
-// is no room for one more console, or the probe is not right or too old, there is no answer.
+// is no room for one more console, or the probe is a bad or an old one, there is no answer.
 // @retail 0x3d7f2e
 void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -124,8 +124,8 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 			return;
 	}
 
-	s_reply *oldest = 0;
-	s_reply *same = 0;
+	s_reply *fallback = 0;
+	s_reply *match = 0;
 	dword count = listener->reply_count;
 	s_reply *reply = listener->replies;
 	dword recent = time - SECONDS(parameters.reply_seconds);
@@ -148,9 +148,11 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 		goto ready;
 	}
 
-	// a first or a single probe: finds an entry for it. Those whose time is over become free: a first probe whose second one did not come,
-	// and an answer for which whoever asked has given up. An entry with the same set and target is taken before the oldest free one,
-	// but a probe that is not newer than that is dropped
+	// a first or a single probe: finds an entry for it. Entries whose time is over become free: a first probe whose second one did not
+	// come, and an answer for which whoever asked has given up. If an entry for this set and target has the same number or a higher one, the
+	// probe is an old one and is dropped. Best is an entry for this set and target that has the data in the queue, is free, or still waited
+	// for its second probe (`match`). Without one it is the oldest free entry, or one for this set and target whose times are in the queue
+	// and are then not sent (`fallback`)
 	old = time - SECONDS(parameters.probe_seconds * parameters.probe_tries);
 	for (; count > 0; count--, reply++)
 	{
@@ -161,8 +163,8 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 			LINK_TAKE_OUT(&reply->link);
 			reply->state = k_reply_free;
 		}
-		if (reply->state == k_reply_free && (oldest == 0 || oldest->time > reply->time))
-			oldest = reply;
+		if (reply->state == k_reply_free && (fallback == 0 || fallback->time > reply->time))
+			fallback = reply;
 		if (reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0)
 		{
 			if (reply->probe >= message->probe)
@@ -171,20 +173,20 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 				reply->state = k_reply_free;
 			if (reply->state == k_reply_free)
 			{
-				if (same == 0)
-					same = reply;
+				if (match == 0)
+					match = reply;
 			}
 			else if (reply->state == k_reply_data)
-				same = reply;
-			else if (oldest == 0 || (oldest->state == k_reply_pair && oldest->time > reply->time))
-				oldest = reply;
+				match = reply;
+			else if (fallback == 0 || (fallback->state == k_reply_pair && fallback->time > reply->time))
+				fallback = reply;
 		}
 	}
-	if (same != 0)
-		reply = same;
+	if (match != 0)
+		reply = match;
 	else
 	{
-		reply = oldest;
+		reply = fallback;
 		if (reply == 0)
 			return;
 	}
@@ -244,8 +246,9 @@ void c_stack::listener_answer_next(s_listener *listener)
 	timer_set(&listener->timer, when);
 }
 
-// Sends an answer: the times of a pair of probes, in two packets, so that the other side can measure their distance, too; or the
-// data of this console in one packet.
+// Sends an answer: the times of a pair of probes in two packets, or the data of this console in one. The second packet tells the
+// time between the arrivals of the two probes here (`gap`), which gives the rate to this console. The other side takes the time
+// between the arrivals of the two answers, and that gives the rate back.
 // @retail 0x3d74e0
 void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 {

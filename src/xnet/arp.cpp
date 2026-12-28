@@ -29,8 +29,9 @@ enum
 };
 
 // Finds the entry of a neighbor. If there is none, `create` (k_neighbor_...) says whether to return 0, to make an entry, or to
-// make one and ask the neighbor at once. A new entry may take the place of one that is not being asked; returns 0 if all five
-// places are.
+// make one and ask the neighbor at once. A new entry goes to a free one of the five places where the address may stand. If none
+// is free, it replaces one of the last four that is not being asked; the first place is never replaced. Returns 0 if all four are
+// being asked.
 // @retail 0x3dc970
 s_neighbor *c_stack::arp_find(s_ip_address address, long create)
 {
@@ -110,8 +111,8 @@ void c_stack::arp_send(word operation, s_ip_address source, dword target, const 
 	output_add(packet, 0);
 }
 
-// Looks through all entries: asks again who did not answer, gives up after the last try and releases the packets that wait for
-// the answer, and forgets entries that are too old.
+// Looks through all entries: asks again where no answer has come, gives up after the last try and releases the packets that wait
+// for the answer, and forgets entries that are too old.
 // @retail 0x3dca58
 void c_stack::arp_timer_due(s_timer *timer)
 {
@@ -149,7 +150,8 @@ void c_stack::arp_timer_due(s_timer *timer)
 	timer_set(timer, next);
 }
 
-// Learns the address of the sender, answers questions for ours, and finds out if somebody else has the address that we want.
+// Takes an ARP message: learns the hardware address of the sender, answers a question for ours, and finds out if somebody else
+// has the address that we want. A damaged message is ignored.
 // @retail 0x3dcb0b
 void c_stack::arp_receive(s_packet *packet)
 {
@@ -167,7 +169,7 @@ void c_stack::arp_receive(s_packet *packet)
 	if (sender->value != 0 && !sender->is_host())
 		return;
 	s_mac *sender_mac = &message->sender_mac;
-	if ((sender_mac->bytes[0] & 1) || memcmp(sender_mac, &mac, sizeof(mac)) == 0)    // a group, or we ourselves
+	if ((sender_mac->bytes[0] & k_mac_group) || memcmp(sender_mac, &mac, sizeof(mac)) == 0)    // the second: we ourselves
 		return;
 	s_ip_address *target = (s_ip_address *)&message->target;
 	if (target->value != 0 && !target->is_host())
