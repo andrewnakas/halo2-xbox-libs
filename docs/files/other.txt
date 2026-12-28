@@ -1,20 +1,20 @@
-heap_front_end.cpp: 329e40-32a6f0 32a7b0 32a7d0 32a7f0 32a810 32a830 32a850 32ac90 32ae00 | The heap library as others see it: virtual functions. Begin here; the constructor at the end builds everything. include/other_lib.h explains the words.
-heap.cpp: 32be10-32cc40 | The heap: which cache serves which size, and everything that works on all caches together.
-heap_cache.cpp: 32e020-32eaa0 | A cache: a bucket with two stacks of allocations in front, so that most calls need no page.
-heap_bucket.cpp: 32f840-32fd20 | A bucket: the pages of one length that have room, and the arithmetic between addresses and numbers of allocations.
-heap_page.cpp: 32efb0-32f6e0 | A page and its bit vector.
-heap_connections.cpp: 32f740-32f820 | What a bucket belongs to.
-heap_new_pages.cpp: 32b0e0-32bd20 | All pages of a heap: headers in groups, memory from a larger cache or from the source.
-heap_find.cpp: 32cdf0-32deb0 | The tables that give the page of an address.
-heap_areas.cpp: 329d20-329e20 | The usual source of memory: the virtual memory of the machine.
-heap_lock.cpp: 32ec10-32ed60 | The lock of a whole heap, which also says whether the others are needed.
-heap_spinlock.cpp: 32ae90-32b070 | The lock for one thread at a time.
-heap_sharelock.cpp: 32fea0-330260 | The lock for many readers or one writer.
-heap_lists.cpp: 32ee70-32efa0 | Linked lists.
-heap_limits.cpp: 32edd0-32ee60 | Powers of two, and the constants of the system.
-heap_failures.cpp: 32ae20 32ae60 | How the heap library reports failures.
-havok_default_filter.cpp: 372ba0 372bb0 372bf0 | The end of the physics library's code: what makes its default collision filter.
-forwarding.cpp: 2d6fb0 36d1d7 | Two functions that only hand over.
+heap_front_end.cpp: 329e40-32a6f0 32a7b0 32a7d0 32a7f0 32a810 32a830 32a850 32ac90 32ae00 | Heap library: the front end: the calls that others see, as virtual functions. Begin here, with the constructor at the end, which builds everything. Each call checks that the heap is alive. If an exception comes from inside, because somebody has written over the heap's memory or because a failure was reported, the heap is dead from then on: all calls fail, and its memory is lost.
+heap.cpp: 32be10-32cc40 | Heap library: the heap: which cache serves which size, and everything that works on all caches together. Begin with new_allocation and delete_allocation. The callers are the functions in heap_front_end.cpp.
+heap_cache.cpp: 32e020-32eaa0 | Heap library: a cache: a bucket with two stacks in front of it, one of allocations that are ready to be handed out and one of deleted ones that still have to go back to their pages. So most calls need no page at all. Begin with new_allocation and delete_allocation. The stacks are made with the first allocation; without room for them (stack_size) each call goes to the bucket. The game's heap has no such room.
+heap_bucket.cpp: 32f840-32fd20 | Heap library: a bucket: the pages of one length of allocations that have room, sorted by address. Begin with new_from_page and delete_from_page. In front stands the arithmetic between the number of an allocation in its page and its address, one version for each kind of size; the constructor chooses. The locks are the business of c_cache.
+heap_page.cpp: 32efb0-32f6e0 | Heap library: a page of allocations of one length. Its bit vector has two bits for each allocation: allocated, and split, which says that a smaller cache uses the allocation as one of its own pages. Begin with c_page::new_allocation and find_allocation. The locks are the business of the callers.
+heap_connections.cpp: 32f740-32f820 | Heap library: what a bucket belongs to: its heap, the pages, the parent cache, and the tables that give the page of an address.
+heap_new_pages.cpp: 32b0e0-32bd20 | Heap library: the pages of a heap. Their headers stand in blocks of memory of their own, sorted into groups by the length of the bit vector; headers without a page wait in a list of their group. The memory behind a page is an allocation of a larger cache, or an area from the source. Begin with create_page and delete_page.
+heap_find.cpp: 32cdf0-32deb0 | Heap library: finding the page of an address. A table of lists holds all pages by their addresses; a second one, `recent`, remembers the page of each address that was looked up, cut down to the smallest page size. The second one is used only after recent_threshold calls. If an address is not among the recent ones, the search begins at the page of the top cache and goes down from page to smaller page. Begin with find_allocation and delete_allocation.
+heap_areas.cpp: 329d20-329e20 | Heap library: the usual source of memory: areas of the virtual memory of the machine. A heap calls it through its table of virtual functions, so a program can give it another source, as the game does.
+heap_lock.cpp: 32ec10-32ed60 | Heap library: the lock of a whole heap (c_thread_safe), which also says whether the other locks have to be claimed at all. To have the whole heap for itself a thread calls claim_global, claims all other locks, and calls engage_global; release_global is the way back. c_heap::lock_all does that.
+heap_spinlock.cpp: 32ae90-32b070 | Heap library: the lock for one thread at a time. A claim that succeeds at once stands in the header (c_spinlock::claim); here is what happens if it does not: wait, where the thread sleeps on a semaphore, and wake, which the thread that gives the lock back calls.
+heap_sharelock.cpp: 32fea0-330260 | Heap library: the lock for many readers or one writer. A claim that succeeds at once stands in the header (c_sharelock::claim_shared, claim_exclusive); here is what happens if it does not: wait_shared and wait_exclusive, where the thread sleeps on a semaphore, one for readers and one for writers, and wake, which the thread that gives the lock back calls.
+heap_lists.cpp: 32ee70-32efa0 | Heap library: linked lists. A c_list is the head of a list or a link in it. In the head `first` and `last` are the two ends; in a link `first` is the next one and `last` the one before, 0 at the ends.
+heap_limits.cpp: 32edd0-32ee60 | Heap library: powers of two, and the base class that counts its objects and fills in the limits of the system. These are constants here; of the four only the page size is ever used.
+heap_failures.cpp: 32ae20 32ae60 | Heap library: how it reports failures.
+havok_default_filter.cpp: 372ba0 372bb0 372bf0 | The end of the physics library's code: what makes its default collision filter, the class hkNullCollisionFilter of its own tables. The filter has four interfaces, each asks one question about collisions, and the answer is always yes. Two of the three functions are the callbacks of the class (g_havok_default_filter_callback_table).
+forwarding.cpp: 2d6fb0 36d1d7 | Two functions that only hand over: one to a function of the game, one from the online library to its security part (src/xonlines). They stand alone because the compiler would put the body of a function that it sees in place of the call.
 # The files of the heap library are cut as they were for the match: the functions of a file stand together in retail, and all have the flags /O2
 # /GX, heap_cache.cpp /arch:SSE too. Which functions must see each other was not tried.
 # zlib: src/zlib/one_call.cpp links src/zlib/orig, which is zlib 1.1.4 itself and stays as it is.
