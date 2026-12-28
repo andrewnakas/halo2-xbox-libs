@@ -11,7 +11,10 @@ extern "C" int __cdecl abs(int);
 
 // The begin of a voice mail: "RIFF" with its size, "WAVE", "fmt " with 0x40 bytes, "data" with its size.
 #define k_mail_header_size 0x5c
+#define k_riff_head_size 8             // "RIFF" and the size, which counts only what follows
 #define k_mail_format_extra 0x2e       // bytes of the format after `extra_size`
+#define k_mail_bytes_per_second 625
+#define k_mail_buffer_packets 5        // over so many packets the encoder may save bits
 
 // what the mail codec returns; the last one from its decoder, meaning that the buffer for the samples is not full yet
 #define k_codec_block_done 4
@@ -47,7 +50,7 @@ BOOL c_chat_encoder::is_loud(byte *data, DWORD limit)
 }
 
 // Encodes a frame to a packet of 10 bytes: the number of the spurt (4 bits), the number of the frame (12 bits) and 8 bytes of
-// the codec. In a deferred call the codec runs on its own stack. Returns 0 always.
+// the codec. In a deferred call the codec runs on its own stack. Returns 0 always, also if the codec fails.
 // @retail 0x336d98
 HRESULT c_chat_encoder::encode(byte *in, DWORD time, byte *out)
 {
@@ -103,7 +106,7 @@ HRESULT c_chat_encoder::open()
 }
 
 // Finds out whether somebody speaks: a sample is loud, or was in the last 200 ms. A spurt ends with a pause or after 30
-// seconds.
+// seconds. As in the original the first 200 ms after the encoder was made count as voice too, because silence_time begins at 0.
 // @retail 0x336ea6
 BOOL c_chat_encoder::detect_voice(byte *data)
 {
@@ -142,7 +145,8 @@ void c_mail_encoder::close()
 }
 
 // Halves the sample rate of a frame and encodes it. `written` gets the bytes, often 0, because the codec collects frames to
-// blocks. E_FAIL if the codec fails.
+// blocks. E_FAIL if the codec fails, and *written is 0 then. As in the original the third parameter, the room in `out`, is not looked
+// at: the codec is told that there is room for a whole block.
 // @retail 0x336f26
 HRESULT c_mail_encoder::encode(byte *in, byte *out, DWORD, DWORD *written)
 {
@@ -160,7 +164,8 @@ HRESULT c_mail_encoder::encode(byte *in, byte *out, DWORD, DWORD *written)
 	return result;
 }
 
-// Writes the blocks that the codec still holds, and closes it. E_FAIL if the codec fails; then it stays open.
+// Writes the blocks that the codec still holds, as far as `size` bytes allow, and closes it. E_FAIL if the codec fails; then it stays
+// open, and *written is not set although blocks may have been written.
 // @retail 0x336f93
 HRESULT c_mail_encoder::flush(byte *out, DWORD size, DWORD *written)
 {
@@ -186,7 +191,8 @@ done:
 	return result;
 }
 
-// Writes the header of a mail, a RIFF file with one block of samples whose size is still 0. Returns its size, 92 bytes.
+// Writes the header of a mail, a RIFF file with one block of samples whose size is still 0. Returns its size, 92 bytes. The second
+// parameter, the room in `out`, is not looked at.
 // @retail 0x337004
 DWORD c_mail_encoder::write_header(byte *out, DWORD)
 {
@@ -231,11 +237,11 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 }
 
 // Writes the size of the mail into its header; as in the original the sizes count the header with them, although `size`
-// contains it already.
+// contains it already. So a decoder reads 92 bytes beyond the end of the mail.
 // @retail 0x3370b6
 void c_mail_encoder::write_sizes(byte *out, DWORD size)
 {
-	*(DWORD *)(out + 4) = size + k_mail_header_size - 8;
+	*(DWORD *)(out + 4) = size + k_mail_header_size - k_riff_head_size;
 	*(DWORD *)(out + k_mail_header_size - 4) = size;
 }
 
@@ -257,12 +263,13 @@ HRESULT c_mail_encoder::open(BOOL restart)
 	else
 	{
 		memset(&format, 0, sizeof(format));
-		format.samples_per_second = 8000;
+		format.samples_per_second = k_stream_rate;
 		format.channels = 1;
-		format.bytes_per_second = 625;
-		format.buffer_packets = 5;
+		format.bytes_per_second = k_mail_bytes_per_second;
+		format.buffer_packets = k_mail_buffer_packets;
 		format.mode = 1;
-		if (speech_encoder_init_format(&format, 8000, 1, 625, 5, 1) < 0 || speech_encoder_set_up(codec, &format) < 0)
+		if (speech_encoder_init_format(&format, k_stream_rate, 1, k_mail_bytes_per_second, k_mail_buffer_packets, 1) < 0
+			|| speech_encoder_set_up(codec, &format) < 0)
 			result = E_FAIL;
 	}
 	if (FAILED(result))
@@ -281,7 +288,8 @@ void c_chat_decoder::close()
 	}
 }
 
-// Decodes a packet to 160 samples. In a deferred call the codec runs on its own stack. E_FAIL if the codec fails.
+// Decodes a packet to 160 samples. In a deferred call the codec runs on its own stack. E_FAIL if the codec fails. The codec takes
+// the 8 bytes for a ring; it is told of a ninth, because in a full ring the place to read and the place to write would be the same.
 // @retail 0x33716a
 HRESULT c_chat_decoder::decode(byte *in, byte *out)
 {
@@ -332,7 +340,8 @@ void c_mail_decoder::close()
 	}
 }
 
-// Fills `out` with the next `size` bytes of samples. Returns 1 at the end of the mail and also after an error, else 0.
+// Fills `out` with the next `size` bytes of samples. Returns 1 at the end of the mail and also after an error, else 0; with 1 the
+// rest of `out` is left as it was. The codec always runs on its own stack.
 // @retail 0x337276
 HRESULT c_mail_decoder::decode(byte *out, DWORD size)
 {
@@ -400,7 +409,8 @@ done:
 	return result;
 }
 
-// Reads the header of a mail. E_FAIL if it is not exactly as c_mail_encoder writes it.
+// Reads the header of a mail. E_FAIL if its parts do not stand as c_mail_encoder writes them. The values for the codec are taken as
+// they are, and the size of the data too: the second parameter, the size that the title gave, is not looked at.
 // @retail 0x33739f
 HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 {
@@ -442,7 +452,7 @@ HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 								{
 									in += 4;
 									DWORD bytes = *(DWORD *)in;
-									if (bytes == size - (k_mail_header_size - 8))
+									if (bytes == size - (k_mail_header_size - k_riff_head_size))
 									{
 										in += 4;
 										chunk = 0;
@@ -478,8 +488,9 @@ done:
 	return result;
 }
 
-// Begins to decode a mail. E_FAIL if one is open already, if the header is wrong or if the codec refuses the format;
-// E_OUTOFMEMORY.
+// Begins to decode a mail; the data stays the caller's and must stay until the end. E_FAIL if one is open already, if the header is
+// wrong or if the codec refuses the format; E_OUTOFMEMORY. As in the original the codec stays open after a wrong header or format, so
+// that every further call fails until somebody calls close.
 // @retail 0x3374df
 HRESULT c_mail_decoder::open(const byte *in, DWORD size)
 {

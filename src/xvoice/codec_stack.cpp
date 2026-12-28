@@ -29,8 +29,8 @@ HRESULT __stdcall codec_stack_create()
 	return 0;
 }
 
-// Calls an encoder of chat_codec.c with the stack at `stack`, the end of the memory, because it needs more than the thread has. ebp keeps
-// the old one. Returns what the encoder returns.
+// Calls the encoder or the decoder of the chat codec with the stack at `stack`, the end of the memory, because it needs more than a
+// deferred call has. ebp keeps the old one. Returns what the codec returns.
 // @asm 0x336d39
 // @retail 0x336d39
 int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void *, s_chat_codec_io *, s_voice_effect_block *),

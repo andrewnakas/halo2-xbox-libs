@@ -1,9 +1,9 @@
-// The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode.
+// The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame, which
+// fills the queue every 20 ms, and run_work, which empties it.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-#define k_max_encoded_talkers 2        // local talkers whose voice is encoded in one frame
 
 // Queues the current frame of a local talker for encoding. It counts as two units of time, a frame to be decoded as one.
 // @retail 0x3334ed
@@ -225,7 +225,8 @@ HRESULT c_chat_mode::set_playback_priority(_XUID xuid, DWORD port, DWORD priorit
 	return result;
 }
 
-// Sets how many remote talkers are decoded in each frame. Returns 0.
+// Sets how many remote talkers are decoded in each frame. Returns 0. As in the original the number is not checked: `work` has room
+// for k_usual_streams of them, and is overrun if more than these have a packet at the same time.
 // @retail 0x333884
 HRESULT c_chat_mode::set_max_streams(DWORD count)
 {
@@ -523,7 +524,7 @@ void c_chat_mode::remove_talker(c_local_talker *talker)
 }
 
 // Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible: it needs half
-// a millisecond for a unit of time and has 19 ms.
+// a millisecond for a unit of time and has 19 ms. If no remote talker's packet is due, the frames decoded last are played once more.
 // @retail 0x333dcb
 void c_chat_mode::process_frame()
 {
@@ -536,7 +537,7 @@ void c_chat_mode::process_frame()
 		schedule_remote_talkers();
 	work_time = work_time % 2 == 0 ? work_time / 2 : work_time / 2 + 1;
 	LARGE_INTEGER time;
-	time.QuadPart = -(LONGLONG)((19 - work_time) * k_millisecond);
+	time.QuadPart = -(LONGLONG)((k_frame_time - 1 - work_time) * k_millisecond);
 	KeSetTimer(&timer, time, &dpc);
 }
 
@@ -599,7 +600,7 @@ void __stdcall c_chat_mode::timer_expired(_KDPC *, void *mode, void *, void *)
 }
 
 // Opens the mode with its sound and all remote talkers, at most 16 of which are heard at first. E_FAIL if the title wants no
-// remote talkers, E_OUTOFMEMORY or the error of open_sound; everything is freed then.
+// remote talkers, E_OUTOFMEMORY or the error of open_sound; everything is freed then. g_opens_headphones stays set.
 // @retail 0x333fa1
 HRESULT c_chat_mode::open()
 {

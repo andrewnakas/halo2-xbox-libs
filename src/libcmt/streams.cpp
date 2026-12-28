@@ -11,6 +11,8 @@ extern "C"
 	extern int g_new_stream_flags;
 }
 
+enum { k_new_file_permissions = 0x1a4 };                // octal 644; only the right of the owner to write has a meaning here
+
 #define LOCK_OF(stream) (((s_locked_stream *)(stream))->lock)
 
 // ---- opening and closing
@@ -44,8 +46,9 @@ extern "C" FILE *__cdecl fopen(const char *name, const char *mode)
 	return _fsopen(name, mode, _SH_DENYNO);
 }
 
-// Opens the file for a stream; `mode` is the text that fopen gets. Returns the stream, or 0 on failure. A letter that is
-// unknown or contradicts one before it ends the mode, but is no error.
+// Opens the file for a stream; `mode` is the text that fopen gets. Returns the stream, or 0 on failure; errno stays as it was if
+// the mode does not begin with r, w or a. A later letter that is unknown or contradicts one before it ends the mode, but is no
+// error.
 // @retail 0x324f7d
 extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int sharing, FILE *stream)
 {
@@ -152,7 +155,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			break;
 		}
 	}
-	if ((file = _sopen(name, open_flags, sharing, 0644)) < 0)
+	if ((file = _sopen(name, open_flags, sharing, k_new_file_permissions)) < 0)
 		return 0;
 	g_stream_changes++;
 	stream->_flag = flags;
@@ -217,7 +220,7 @@ extern "C" int __cdecl _fcloseall()
 	_lock(k_lock_streams);
 	__try
 	{
-		for (i = 3; i < g_stream_count; i++)
+		for (i = k_standard_streams; i < g_stream_count; i++)
 		{
 			if (g_streams[i] != 0)
 			{
@@ -243,8 +246,8 @@ extern "C" int __cdecl _fcloseall()
 
 // ---- the table of streams
 
-// Makes the table of streams at the start of the program: 512 entries, or 20 if there is no memory for that. Returns 0, or the
-// number of a fatal message.
+// Makes the table of streams at the start of the program: 512 entries, or 20 if there is no memory for that. A standard stream
+// whose handle belongs to no file gets file -1. Returns 0, or the number of a fatal message.
 // @retail 0x324ce9
 extern "C" int __cdecl __initstdio()
 {
@@ -261,7 +264,7 @@ extern "C" int __cdecl __initstdio()
 	}
 	for (i = 0; i < k_streams; i++)
 		g_streams[i] = &_iob[i];
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < k_standard_streams; i++)
 		if (FILE_HANDLE(i)->os_handle == -1 || FILE_HANDLE(i)->os_handle == 0)
 			_iob[i]._file = -1;
 	return 0;
@@ -276,7 +279,7 @@ extern "C" void __cdecl __endstdio()
 		_fcloseall();
 }
 
-// Finds a stream that is not used, or makes one, and locks it. Returns 0 if there is none.
+// Finds a stream that is not used, or makes one, and locks it. Returns 0 if there is none, no memory or no lock for it.
 // @retail 0x32516a
 extern "C" FILE *__cdecl _getstream()
 {
@@ -291,7 +294,7 @@ extern "C" FILE *__cdecl _getstream()
 			{
 				if (!IN_USE(g_streams[i]))
 				{
-					if (i > 2 && i < k_streams)
+					if (i > k_standard_streams - 1 && i < k_streams)
 						if (!_mtinitlocknum(i + k_lock_first_stream))
 							break;
 					lock_stream_number(i, g_streams[i]);

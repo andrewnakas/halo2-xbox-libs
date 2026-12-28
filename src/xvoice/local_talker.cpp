@@ -1,4 +1,5 @@
-// A local talker: the headset, its packets, and what the talker needs in each mode.
+// A local talker: the headset, its packets, and what the talker needs in each mode. Begin with prepare at the end; the sound comes
+// in through microphone_packet_done and goes out through headphone_packet_done.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -10,7 +11,7 @@ BOOL c_local_talker::process_mail_frame()
 	return input->process_mail_frame() && mail_state == _mail_recording;
 }
 
-// Adds a frame to the duration of the mail; false if the mail has no room for it.
+// Adds a frame to the duration of the mail; false if that would be longer than the title allowed.
 // @retail 0x3340bf
 BOOL c_local_talker::count_mail_frame()
 {
@@ -138,7 +139,8 @@ HRESULT c_local_talker::note_removal()
 	return 0;
 }
 
-// A headset is there; apply_device_changes opens it. Returns 0.
+// A headset is there; apply_device_changes opens it. Returns 0. While the microphone of the old one is still open, `change` stays as
+// it is: apply_device_changes then closes that one first, and the next look at the headsets finds the new one again.
 // @retail 0x334c25
 HRESULT c_local_talker::note_insertion()
 {
@@ -170,8 +172,8 @@ HRESULT c_local_talker::get_headphone_packet(s_media_packet *packet, DWORD index
 	return 0;
 }
 
-// The microphone has filled a packet: shows it to the title, which may change it, copies it and hands it back to the
-// microphone.
+// The microphone has filled a packet: shows it to the title, which may change it and say whether somebody speaks (else nobody does),
+// copies it and hands it back to the microphone.
 // @retail 0x334ca5
 void c_local_talker::microphone_packet_done(void *context)
 {
@@ -192,7 +194,8 @@ void c_local_talker::microphone_packet_done(void *context)
 
 // The headphone has played a packet: fills it with the next 320 samples of the effect for this port and hands it back. If the
 // effect has not made as many yet, the reading position is set anew, half a packet behind the writing position. If the mode
-// does not use the headphone, the packet is not handed back.
+// does not use the headphone, the packet is not handed back. As in the original the error of GetSRCInfo is not looked at: if the
+// title gave no map of its effects, `size` is 0 and is divided by.
 // @retail 0x334d1f
 void c_local_talker::headphone_packet_done(void *context)
 {
@@ -211,7 +214,7 @@ void c_local_talker::headphone_packet_done(void *context)
 		DWORD count = k_headset_packet_samples;
 		if (size - source_offset < k_effect_packet_size)
 		{
-			DWORD first = (size - source_offset) / 4;
+			DWORD first = (size - source_offset) / sizeof(DWORD);
 			for (DWORD i = 0; i < first; i++)
 				*to++ = (word)(*from++ >> 16);
 			from = (DWORD *)buffer;
@@ -228,7 +231,7 @@ void c_local_talker::headphone_packet_done(void *context)
 }
 
 // Enters a mode, or, while there is no headset, notes it for the time when there is one. The error of check_enabled if the mode
-// is not enabled.
+// is not enabled; then nothing changes.
 // @retail 0x334e0a
 HRESULT c_local_talker::set_mode(void *new_mode)
 {
@@ -243,7 +246,7 @@ HRESULT c_local_talker::set_mode(void *new_mode)
 	return result;
 }
 
-// See c_chat_encoder::set_voice_mask.
+// See c_microphone_input::set_voice_mask.
 // @retail 0x334e41
 HRESULT c_local_talker::set_voice_mask(const _XHV_VOICE_MASK *mask)
 {
@@ -284,7 +287,7 @@ HRESULT c_local_talker::detect_voice()
 	return E_FAIL;
 }
 
-// Encodes the current frame and puts the packet into the ring for the title.
+// Encodes the current frame and puts the packet into the ring for the title. In a full ring it overwrites the oldest one.
 // @retail 0x334eaf
 void c_local_talker::encode_packet()
 {
@@ -294,7 +297,7 @@ void c_local_talker::encode_packet()
 	increment(&packet_count);
 }
 
-// Writes what the encoder still holds to the end of the mail.
+// Writes what the encoder still holds to the end of the mail, as far as there is room. After an error nothing is added.
 // @retail 0x334f07
 void c_local_talker::flush_mail()
 {
@@ -304,7 +307,7 @@ void c_local_talker::flush_mail()
 	mail_written += written;
 }
 
-// Completes a mail whose recording has ended, and gives it to the title.
+// Completes a mail whose recording has ended, and gives it to the title. Does nothing if there is none in that state.
 // @retail 0x334f3a
 void c_local_talker::finish_mail()
 {
@@ -331,7 +334,7 @@ void c_local_talker::forget_packets()
 }
 
 // Gives the title all encoded packets, one by one. As in the original they come in the order of the ring; if it was full, that
-// is not the order of time.
+// is not the order of time. Packets that the timer adds while the title is told are lost, because the ring is emptied at the end.
 // @retail 0x334fd2
 void c_local_talker::send_packets(ITitleXHV *title)
 {
@@ -341,9 +344,10 @@ void c_local_talker::send_packets(ITitleXHV *title)
 	forget_packets();
 }
 
-// Begins to record a mail of at most `duration` ms into `buffer`, which has `size` bytes. E_FAIL if the talker is not in the
-// mail mode. As in the original an encoder that cannot be opened is not noticed: the error is taken for the size of the header,
-// and the mail ends with its first frame.
+// Begins to record a mail of at most `duration` ms into `buffer`, which has `size` bytes and stays the title's; it must have room
+// for the header of 92 bytes, which is not checked. E_FAIL if the talker is not in the mail mode. As in the original an encoder that
+// cannot be opened is not noticed: the error is taken for the size of the header, and the mail ends with its first frame, with the
+// error as its size.
 // @retail 0x335017
 HRESULT c_local_talker::start_mail(DWORD duration, DWORD size, byte *buffer)
 {
@@ -404,7 +408,7 @@ void __stdcall c_local_talker::headphone_callback(void *talker, void *packet, DW
 		((c_local_talker *)talker)->headphone_packet_done(packet);
 }
 
-// Makes what the loopback mode needs. E_OUTOFMEMORY.
+// Makes what the loopback mode needs. E_OUTOFMEMORY. The headphone's buffer stays until shut_down, also after an error.
 // @retail 0x3351d7
 HRESULT c_local_talker::prepare_loopback()
 {
@@ -425,7 +429,8 @@ done:
 	return result;
 }
 
-// Makes what the chat mode needs. E_OUTOFMEMORY, or E_FAIL if the title wants no packets.
+// Makes what the chat mode needs. E_OUTOFMEMORY, or E_FAIL if the title wants no packets. As in the original an error also deletes
+// the encoder that the loopback mode uses, if that one was enabled before.
 // @retail 0x335215
 HRESULT c_local_talker::prepare_chat()
 {
@@ -528,8 +533,8 @@ HRESULT c_local_talker::start_headphone()
 	return 0;
 }
 
-// Encodes the next frame of the mail that is being recorded. When its buffer is full or its time is over, the mail is finished;
-// after an error the title is told that it has ended.
+// Encodes the next frame of the mail that is being recorded. When its buffer is full or its time is over, the mail is finished.
+// After an error too, but then the title is told first that it was stopped.
 // @retail 0x3353bb
 void c_local_talker::encode_mail()
 {
@@ -611,7 +616,8 @@ done:
 }
 
 // Opens or closes the headset after a change, goes back to the mode it was in, and tells the title. A headset that was
-// exchanged is first gone and then there.
+// exchanged is first gone and then there. As in the original the error of handle_insertion is not looked at: the talker goes back to
+// its mode and the title hears of a headset, although it is closed again. The next look at the headsets then finds it anew.
 // @retail 0x3354fe
 void c_local_talker::apply_device_changes(ITitleXHV *title)
 {
@@ -636,7 +642,7 @@ void c_local_talker::apply_device_changes(ITitleXHV *title)
 	}
 }
 
-// Makes what the talker needs in any mode. E_OUTOFMEMORY.
+// Makes what the talker needs in any mode. E_OUTOFMEMORY; everything is freed then.
 // @retail 0x33556d
 HRESULT c_local_talker::prepare()
 {

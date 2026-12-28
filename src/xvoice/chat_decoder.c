@@ -32,7 +32,7 @@ word decoder_state_create(s_decoder_state **out, int value, int want_parameters)
 	decoder->next_time_scale = 1.0f;
 	decoder->time_scale = 1.0f;
 	decoder->needs_frame = 1;
-	decoder->position = 80.0f;
+	decoder->position = (float)k_chat_codec_block;
 	decoder->last_block_counts[0] = 1;
 	decoder->last_block_counts[1] = 1;
 	decoder->seed = 1;
@@ -51,7 +51,7 @@ word decoder_state_create(s_decoder_state **out, int value, int want_parameters)
 	return 0;
 }
 
-// Frees it. Returns 0.
+// Frees it. Returns 0. As in the original it always counts one user of the transforms' tables out, see encoder_state_free.
 // @retail 0x33cef0
 word decoder_state_free(s_decoder_state **out)
 {
@@ -111,8 +111,9 @@ static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameter
 	}
 }
 
-// Makes the samples for the parameters of a frame. `written` gets their number, 160; `reflections` gets 12 reflection coefficients and
-// `filter` 13 coefficients of the prediction filter, the first one 1.
+// Makes the samples for the parameters of a frame. `written` gets their number, 160, but only in its lower half: the caller must have
+// cleared the upper one. `reflections` gets 12 reflection coefficients and `filter` 13 coefficients of the prediction filter, the first
+// one 1.
 // @retail 0x33d010
 void decoder_synthesize_frame(s_decoder_state *decoder, s_frame_parameters *params, short *out, dword *written, float *reflections,
 	float *filter)
@@ -131,7 +132,7 @@ void decoder_synthesize_frame(s_decoder_state *decoder, s_frame_parameters *para
 	decoder_keep_frame(decoder, params, magnitude, phase);
 }
 
-// Copies `count` bits from a ring to whole bytes.
+// Copies `count` bits from a ring to whole bytes. Writes one byte more than count / 8: with the bits that are left, or 0.
 // @retail 0x33d0e0
 void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count, byte *out)
 {
@@ -150,8 +151,9 @@ void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count
 	code_bits_read(&bits, out, (short)count);
 }
 
-// Finds the end of the next `count` frames in the caller's ring. A CHAT_CODEC_ERROR_... for a wrong argument,
-// k_chat_codec_error_no_frame if the ring does not hold as many, k_chat_codec_error_lost if no end was found.
+// Finds the end of the next `count` frames in the caller's ring and puts it into `position` and `bit`; the ring's own position stays.
+// Returns 0, a k_chat_codec_error_... for a wrong argument, k_chat_codec_error_no_frame if the ring does not hold as many,
+// k_chat_codec_error_lost if no end was found.
 // @retail 0x33d150
 dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word *position, byte *bit)
 {

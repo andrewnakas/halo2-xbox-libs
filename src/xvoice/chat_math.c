@@ -92,7 +92,8 @@ float log2_fast(float value)
 	}
 }
 
-// The way back.
+// The way back. As in the original it is wrong for a negative number that is not whole: the number is cut off towards 0, and the rest
+// is taken for a positive one. -0.25 gives 1.5.
 // @retail 0x357a60
 float exp2_fast(float value)
 {

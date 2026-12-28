@@ -9,7 +9,7 @@ extern "C" int __stdcall chat_codec_make_voice_effect(s_voice_effect_block *effe
 	return voice_effect_from_mask(effect, mask);
 }
 
-// Opens an encoder.
+// Opens an encoder, see chat_encoder_create.
 // @retail 0x337570
 int __stdcall chat_encoder_open(s_chat_codec **codec, DWORD mode)
 {

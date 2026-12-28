@@ -1,4 +1,5 @@
-// The mail mode of the voice engine: recording and playing voice mail.
+// The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues the work
+// every 20 ms, and do_work does it.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -89,7 +90,8 @@ void c_mail_mode::shut_down()
 	}
 }
 
-// Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended.
+// Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended. If a talker was
+// unregistered meanwhile, _mail_work_stopped gives the title k_not_used as the port.
 // @retail 0x33426e
 void c_mail_mode::do_work()
 {
@@ -146,7 +148,7 @@ void c_mail_mode::add_talker(c_local_talker *talker)
 }
 
 // Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded is
-// finished first.
+// finished first. The title is not told that the old one was stopped, but it gets the finished mail.
 // @retail 0x334322
 HRESULT c_mail_mode::record_mail(c_local_talker *talker, DWORD duration, DWORD size, byte *buffer)
 {
@@ -160,7 +162,7 @@ HRESULT c_mail_mode::record_mail(c_local_talker *talker, DWORD duration, DWORD s
 }
 
 // Ends what the port does and begins to play a mail, see c_remote_talker::play_mail. If the mail goes to the speakers, a
-// recording goes on.
+// recording goes on; a mail that this port is still playing goes on too, and the new one fails with E_FAIL.
 // @retail 0x334363
 HRESULT c_mail_mode::play_mail(c_local_talker *talker, DWORD size, const byte *data, BOOL speakers)
 {
@@ -174,8 +176,7 @@ HRESULT c_mail_mode::play_mail(c_local_talker *talker, DWORD size, const byte *d
 	return remotes[talker->port].play_mail(size, data, speakers);
 }
 
-// Queues the end of a mail that was played. If the queue is full, process_frame tries again; so it is with all work but the
-// frames, which are lost.
+// Queues the end of a mail that was played. If the queue is full, process_frame tries again. All other work is lost then.
 // @retail 0x3343ae
 void c_mail_mode::queue_playback_end(DWORD port)
 {
@@ -190,7 +191,8 @@ void c_mail_mode::queue_playback_end(DWORD port)
 	}
 }
 
-// Queues the end of a mail that was recorded.
+// Queues the end of a mail that was recorded. As in the original it is lost if the queue is full, that is if the title has not called
+// DoWork for 160 ms: the mail is not finished then, and the title does not hear of it.
 // @retail 0x3343ec
 void c_mail_mode::queue_recording_end(c_local_talker *talker)
 {
@@ -243,7 +245,8 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 	}
 }
 
-// Queues what is to be done when the title ends a mail: the title is told, and a recording is finished.
+// Queues what is to be done when the title ends a mail: the title is told, and a recording is finished. If nothing is recorded the
+// title hears of the end of a played mail, whether there was one or not.
 // @retail 0x3344bc
 void c_mail_mode::queue_stop(c_local_talker *talker)
 {
@@ -268,7 +271,8 @@ void c_mail_mode::queue_stop(c_local_talker *talker)
 	}
 }
 
-// A local talker leaves the mode; a mail that is being recorded ends.
+// A local talker leaves the mode; a mail that is being recorded ends. As in the original mail_state is cleared before queue_stop looks
+// at it: the title hears that the mail was stopped, but it is not finished, and its header still has the size 0.
 // @retail 0x334531
 void c_mail_mode::remove_talker(c_local_talker *talker)
 {
@@ -280,7 +284,8 @@ void c_mail_mode::remove_talker(c_local_talker *talker)
 	c_mode::remove_talker(talker);
 }
 
-// Ends recording and playing at a port. With `notify` the title is told by do_work. Returns 0.
+// Ends recording and playing at a port. With `notify` the title is told by do_work, and do_work finishes a recording; without it the
+// caller does. Returns 0.
 // @retail 0x334563
 HRESULT c_mail_mode::stop_mail(c_local_talker *talker, BOOL notify)
 {

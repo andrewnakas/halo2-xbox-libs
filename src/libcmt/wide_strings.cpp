@@ -62,7 +62,8 @@ extern "C" int __cdecl wcscmp(const wchar_t *a, const wchar_t *b)
 	return order;
 }
 
-// Compares two strings without regard to case. Returns the difference of the first two letters that differ.
+// Compares two strings without regard to case. Returns the difference of the first two characters that differ, as small letters;
+// 0 if there are none.
 // @retail 0x320e4c
 extern "C" int __cdecl _wcsicmp(const wchar_t *a, const wchar_t *b)
 {
@@ -99,7 +100,7 @@ extern "C" wchar_t *__cdecl wcschr(const wchar_t *text, wchar_t c)
 	return 0;
 }
 
-// Compares at most `count` characters. Returns the difference of the first two that differ.
+// Compares at most `count` characters. Returns the difference of the first two that differ, 0 if there are none.
 // @retail 0x321ce4
 extern "C" int __cdecl wcsncmp(const wchar_t *a, const wchar_t *b, size_t count)
 {
@@ -134,7 +135,7 @@ extern "C" wchar_t *__cdecl wcsstr(const wchar_t *text, const wchar_t *part)
 	return 0;
 }
 
-// Compares at most `count` characters without regard to case. Returns the difference of the first two letters that differ.
+// Compares at most `count` characters without regard to case, with the same results as _wcsicmp.
 // @retail 0x321d77
 extern "C" int __cdecl _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t count)
 {

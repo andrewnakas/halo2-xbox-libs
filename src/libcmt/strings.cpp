@@ -86,7 +86,7 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 // ---- written by hand; the arguments are on the stack
 
 // Copies at most `count` characters and fills the rest up with zeros; there is no 0 at the end if the text is as long as that.
-// Returns `to`. // Works on four bytes at a time once `from` is aligned.
+// Returns `to`. Works on four bytes at a time once `from` is aligned.
 // @asm 0x3203e0
 extern "C" __declspec(naked) char *__cdecl strncpy(char *, const char *, unsigned int)
 {
@@ -361,7 +361,7 @@ extern "C" __declspec(naked) char *__cdecl strpbrk(const char *, const char *)
 	}
 }
 
-// The last `c` in the text, 0 if there is none.
+// The last `c` in the text, 0 if there is none. The 0 at the end can be looked for too.
 // @asm 0x321fa0
 extern "C" __declspec(naked) char *__cdecl strrchr(const char *, int)
 {

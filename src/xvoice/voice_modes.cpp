@@ -4,7 +4,7 @@
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-// Fails. Only the chat mode has remote talkers, and has its own function; so it is with most of the functions below.
+// Fails with E_FAIL. Only the chat mode has remote talkers, and has its own function; so it is with most of the functions below.
 // @retail 0x3330fd
 HRESULT c_mode::register_remote(_XUID)
 {
@@ -190,7 +190,7 @@ HRESULT c_loopback_mode::check_enabled()
 }
 
 // Makes for each port a remote talker that plays the voice of the local one. E_OUTOFMEMORY, also without a sound device, E_FAIL
-// if the title gave no map of its effects, or the error of the stream.
+// if the title gave no map of its effects, or the error of the stream. The caller frees what was made.
 // @retail 0x333330
 HRESULT c_loopback_mode::open_sound()
 {
@@ -251,7 +251,7 @@ void c_mail_mode::reset_talker(c_local_talker *talker)
 	remotes[talker->port].reset();
 }
 
-// Opens the mode with its sound. An error of a step is returned after everything was freed.
+// Opens the mode with its sound. An error of a step is returned after everything was freed; g_opens_headphones stays set.
 // @retail 0x3334bb
 HRESULT c_loopback_mode::open()
 {

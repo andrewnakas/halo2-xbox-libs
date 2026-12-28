@@ -4,7 +4,7 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these.
+// Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these, all but the gain.
 // @retail 0x33c050
 void frame_quantize(s_frame_codes *codes, s_encoder_state *encoder, s_frame_parameters *params)
 {
@@ -54,11 +54,11 @@ void frame_codes_pack(s_frame_codes *codes, byte *data, word *position, byte *bi
 	buffer.data = data;
 	codes->spectrum[12] = 0;
 	codes->check = (word)check;
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < k_frame_code_count; i++)
 		code_bits_write(&buffer, (byte)((int *)codes)[i], g_frame_code_bits[i]);
 }
 
-// Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on.
+// Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on. `check` gets the last one; nobody compares it.
 // @retail 0x33bfe0
 void frame_codes_unpack(s_frame_codes *codes, byte *data, word *position, byte *bits, word size, word *check)
 {
@@ -70,7 +70,7 @@ void frame_codes_unpack(s_frame_codes *codes, byte *data, word *position, byte *
 	buffer.read_byte = position;
 	buffer.read_bit = bits;
 	buffer.data = data;
-	for (i = 0; i < 17; i++)
+	for (i = 0; i < k_frame_code_count; i++)
 	{
 		code_bits_read(&buffer, &value, g_frame_code_bits[i]);
 		((int *)codes)[i] = value;

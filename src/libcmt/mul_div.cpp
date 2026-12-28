@@ -1,7 +1,8 @@
 // MulDiv, written by hand. For each combination of signs there is a piece of code that works with positive numbers.
 // @flags /O1
 
-// a * b / c with 64 bits in between, rounded to the nearest number; -1 if the result does not fit or c is 0.
+// a * b / c with 64 bits in between, rounded to the nearest number, from the middle away from 0; -1 if the result does not fit
+// or c is 0. As in the original: -2147483648 counts as not fitting, although it does.
 // @asm 0x373a40
 extern "C" __declspec(naked) int __stdcall MulDiv(int, int, int)
 {

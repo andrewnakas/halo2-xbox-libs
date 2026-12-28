@@ -48,7 +48,8 @@ enum { k_text_chunk = 1024 };       // bytes of a text that are written at once
 
 // ---- opening and closing
 
-// Opens a file and leaves its handle locked; *opened tells whether *result is one. Returns the handle, or -1 on failure.
+// Opens a file and leaves its handle locked; *opened tells whether *result is one, which can be so on failure too. Returns the
+// handle, or -1 on failure.
 // @retail 0x328354
 static int __cdecl open_file(int *opened, int *result, const char *name, int flags, int sharing, int mode)
 {
@@ -391,7 +392,8 @@ extern "C" int __cdecl _read(int file, void *buffer, unsigned int count)
 }
 
 // Writes to a file that the caller has locked. In a text file each line feed gets a carriage return in front. Returns the
-// number of bytes, without those added, or -1 on failure.
+// number of bytes, without those added, or -1 if none was written. As in the original: when a text file fails in the middle, the
+// number is too small, because the added characters of the piece that failed are taken off too.
 // @retail 0x326836
 extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int count)
 {
@@ -473,7 +475,8 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 	return total - newlines;
 }
 
-// Writes to a file. Returns the number of bytes, or -1 on failure.
+// Writes to a file. Returns the number of bytes, which is smaller than `count` if it failed on the way, or -1 if none was
+// written.
 // @retail 0x3269c1
 extern "C" int __cdecl _write(int file, const void *buffer, unsigned int count)
 {

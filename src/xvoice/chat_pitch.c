@@ -58,7 +58,7 @@ static int spectrum_find_bandwidth(const float *values, int count)
 }
 
 // Finds the pitch of a frame in its spectrum: at most three candidates are compared by how well they explain the lower
-// harmonics.
+// harmonics. `spectrum` has complex values; the result is a period in samples, and the state keeps it for the next frame.
 // @retail 0x349170
 float pitch_find(const float *spectrum, s_pitch_finder *state)
 {
@@ -104,7 +104,8 @@ float pitch_find(const float *spectrum, s_pitch_finder *state)
 	return state->pitch;
 }
 
-// The pitch between two frames: the mean if they are similar, else that of the frame with more voicing.
+// The pitch between two frames: the mean if they are similar, else that of the frame with more voicing. If that one is short (above
+// 267 Hz) and hardly voiced, the longer of the two.
 // @retail 0x34a0c0
 float pitch_between(float previous_pitch, float pitch, float previous_voicing, float voicing)
 {

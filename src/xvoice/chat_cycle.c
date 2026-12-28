@@ -27,7 +27,7 @@ void cycle_from_harmonics(const float *amplitudes, const int *phases, int count,
 }
 
 // Reads a period of 2^`order` samples again and again, `step` further each time, with a cubic B-spline between them. Returns
-// where it ended, as a part of the period.
+// where it ended, as a part of the period. `cycle` needs room for one more value in front and three behind; they are filled in here.
 // @retail 0x367920
 float cycle_resample(float *out, int count, float *cycle, int order, float step, float start)
 {

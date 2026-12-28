@@ -7,7 +7,7 @@
 #define k_effect_version 0x30100
 
 // Makes the effect for a mask and writes it in the caller's form, with its check sum. k_chat_codec_error_effect or
-// k_chat_codec_error_mask for a null pointer.
+// k_chat_codec_error_mask for a null pointer, else 0.
 // @retail 0x33bf10
 word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *mask)
 {
@@ -144,7 +144,7 @@ word voice_effect_export(const s_voice_effect *from, s_voice_effect_block *to)
 	return 0;
 }
 
-// Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong; it covers only the head.
+// Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong, else 0; it covers only the head.
 // @retail 0x33cb70
 word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 {

@@ -37,7 +37,7 @@ extern "C" int __cdecl toupper(int c)
 // ---- bytes and wide characters
 
 // One character of a text as a wide one. This version knows only characters of one byte. Returns the number of bytes, 0 at the
-// end of the text.
+// end of the text and without a text. `to` can be 0.
 // @retail 0x326289
 extern "C" int __cdecl mbtowc(wchar_t *to, const char *from, size_t count)
 {
@@ -55,7 +55,7 @@ extern "C" int __cdecl mbtowc(wchar_t *to, const char *from, size_t count)
 }
 
 // A wide character as bytes. This version knows only those below 256. Returns the number of bytes, -1 for any other (errno
-// EILSEQ).
+// EILSEQ), and 0 if `to` is 0.
 // @retail 0x3264b9
 extern "C" int __cdecl wctomb(char *to, wchar_t c)
 {

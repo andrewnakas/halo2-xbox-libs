@@ -9,7 +9,8 @@ void *memcpy(void *, const void *, unsigned int);
 
 extern const float g_pitch_window[];   // first half of a window for 291 samples, its middle too
 
-// Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
+// Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made. As in the
+// original it is not noticed if the memory for pitch_state, creak or onset is missing. `mode` is not used.
 // @retail 0x33c190
 short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 {
@@ -45,7 +46,8 @@ short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 	return 0;
 }
 
-// Frees it. Returns 0.
+// Frees it. Returns 0. As in the original it always counts one user of the transforms' tables out, also if encoder_state_create failed
+// before it had counted one in; other codecs can lose their tables by that.
 // @retail 0x33c270
 short encoder_state_free(s_encoder_state **state)
 {
@@ -78,8 +80,8 @@ static float encoder_find_pitch(s_sample_ring *input, s_pitch_finder *pitch_stat
 	return pitch_find(samples, pitch_state);
 }
 
-// Levels and phases of the spectrum, 256 of each, of a window that is as long as the pitch needs, moved to where speech begins.
-// `width` gets its length and `position` how far it was moved.
+// The spectrum, 256 real parts in `spectrum` and 256 imaginary parts in `phase`, of a window that is as long as the pitch needs, moved
+// away from the place where the voice changes. `width` gets its length and `position` how far it was moved, in samples.
 // @retail 0x33c360
 static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pitch, s_onset_finder *onset_state, float *phase,
 	int *width, int *position)
@@ -98,7 +100,7 @@ static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pi
 }
 
 // Finds envelope, voicing and the final pitch of the second half of the frame. The envelope is stretched here if the effect
-// wants it. `creak` gets 1 if the voice creaks; the pitch is halved then.
+// wants it. `creak` gets 1 if the voice creaks; the pitch is halved then. `magnitude` and `phase` come from encoder_get_spectrum.
 // @retail 0x33c400
 static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *input, float *magnitude, float *phase,
 	s_frame_parameters *params,
@@ -132,7 +134,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 
 		if (scale < 0.0)
 			scale = 1.0f;
-		envelope_to_filter(envelope, 12, &gain, coefficients, reflections);
+		envelope_to_filter(envelope, k_chat_codec_order, &gain, coefficients, reflections);
 		k = 256;
 		i = 0;
 		out = warped;
@@ -150,23 +152,23 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		}
 		memcpy(envelope, warped, sizeof(warped));
 	}
-	envelope_to_filter(envelope, 12, &params->gain, coefficients, reflections);
+	envelope_to_filter(envelope, k_chat_codec_order, &params->gain, coefficients, reflections);
 	if (encoder->uses_effect)
 		effect->gain_change = params->gain / gain;
-	reflections_to_angles(12, reflections, params->spectrum);
+	reflections_to_angles(k_chat_codec_order, reflections, params->spectrum);
 	sample_ring_get(input, position + k_chat_codec_delay, width, samples);
 	vector_scale(samples, width, 2.0f, samples);
 	window_hamming(samples, width);
 	pitch_refine_in_time(samples, width, half->pitch, peak, 0.0f);
 	half->voicing[0] = voicing_correct(*peak, half->voicing[0], encoder->last_voicing, half->pitch, encoder->last_pitch);
 	// the original took creak_detect for a function that returns a short
-	*creak = (short)creak_detect(params, encoder->creak, coefficients, 12);
+	*creak = (short)creak_detect(params, encoder->creak, coefficients, k_chat_codec_order);
 	if (*creak == 1)
 		half->pitch *= 0.5f;
 }
 
-// Changes voicing and pitch: whispering takes voicing away, a robot has always the same pitch, else the pitch is multiplied.
-// The result lies between 50 and 1000 Hz.
+// Changes voicing or pitch: whispering takes voicing away and leaves the pitch alone, a robot has always the same pitch, else the pitch
+// is multiplied. A changed pitch lies between 50 and 1000 Hz.
 // @retail 0x33c6e0
 static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pitch)
 {
@@ -196,7 +198,8 @@ static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pi
 }
 
 // Finds the parameters of the next frame. The result belongs to samples that came in about 18 ms before. 1 if the encoder is
-// not ready, which does not happen, else 0.
+// not ready, which does not happen, else 0. With an effect the gain, which is already that of the stretched envelope, is multiplied by
+// its change once more, as in the original; that makes the change larger instead of taking it back.
 // @retail 0x33c750
 short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame_parameters *params, int halve)
 {

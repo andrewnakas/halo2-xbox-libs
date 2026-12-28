@@ -1,12 +1,13 @@
-// Chat codec: finds where the voice changes in the next samples and moves the analysis window away from there.
+// Chat codec: finds where the voice changes near the middle of the analysis window, and moves the window away from there.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
 double fabs(double);
 void *memset(void *, int, unsigned int);
 
-// Finds where the voice changes most in the next 160 samples, by comparing neighbouring samples, and returns by how many
-// samples the window should be moved so that it does not cover both sides. At most 40.
+// Finds where the voice changes most in the 160 samples around the middle of the window, which lies `offset` before the newest one, by
+// comparing neighbouring samples. Returns by how many samples the window of `count` should be moved so that it does not cover both
+// sides, -40 to 40; a positive number means to an earlier place. `samples` is work space for 161 values.
 // @retail 0x3488c0
 int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int count, float *samples)
 {

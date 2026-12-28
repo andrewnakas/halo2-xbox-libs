@@ -49,7 +49,7 @@ __forceinline char *function_name(int operation)
 
 #pragma auto_inline(off)
 
-// Raises an exception of the system for a floating point error (FAULT_ in `flags`) of the mathematical function `operation`.
+// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`.
 // At least one flag must be set, else the code of the exception is not known.
 // The handler can change the result and the control word; both are taken back from the record.
 // @retail 0x324411
@@ -322,7 +322,8 @@ extern "C" double __cdecl _except1(unsigned int flags, int operation, double x, 
 }
 
 // An error of a function that is written for the floating point unit, with kind, name, arguments and result in `error`: raises
-// the exception or corrects the result, asks matherr, sets errno, restores the control word.
+// the exception or corrects the result, asks matherr, sets errno, restores the control word. An argument that is a quiet NaN
+// raises nothing; it counts as a domain error for matherr and errno only.
 // @retail 0x3293f0
 extern "C" void __cdecl _87except(int operation, struct _exception *error, unsigned short *control_word)
 {

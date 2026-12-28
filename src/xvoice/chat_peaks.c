@@ -6,6 +6,10 @@ double ceil(double);
 void *memcpy(void *, const void *, unsigned int);
 void *memset(void *, int, unsigned int);
 
+#define k_low_levels 97                  // values of the spectrum in which peaks_select looks, up to 1500 Hz
+#define k_max_low_peaks 48
+#define k_no_peak 0x7fff                 // a place behind all others, for the loops of pitch_rate
+
 // Finds the peaks of a spectrum with their exact frequencies, at most 100. `envelope` gets the energies. If there are fewer
 // than four, 36 at equal distances are taken.
 // @retail 0x34a900
@@ -116,18 +120,19 @@ static void filter_get_response(const float *filter, int order, float *envelope,
 	}
 }
 
-// Finds the peaks that stand out from a smooth envelope of order 7 at most. Four large numbers follow behind the last one.
+// Finds the peaks that stand out from a smooth envelope of order 7 at most, among the first `count` values. Four times k_no_peak
+// follows behind the last one. `value` is the largest value of the spectrum; peaks far below it do not count.
 // @retail 0x356cd0
 void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_count, float value)
 {
-	float envelope[97];
+	float envelope[k_low_levels];
 	float reflections[7];
 	float correlation[8];
 	float filter[7];
 	float error, minimum;
 	int order, i, n, at;
 
-	peaks_pick(magnitudes, 0, 0x61, 0x30, peaks, peak_count);
+	peaks_pick(magnitudes, 0, k_low_levels, k_max_low_peaks, peaks, peak_count);
 	order = (int)ceil(count * 0.052083332f);
 	if (order > 7)
 		order = 7;
@@ -145,9 +150,9 @@ void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_coun
 		if (at < count && envelope[at] * magnitudes[at] >= error && magnitudes[at] > minimum)
 			peaks[n++] = at;
 	}
-	peaks[n] = 0x7fff;
-	peaks[n + 1] = 0x7fff;
-	peaks[n + 2] = 0x7fff;
-	peaks[n + 3] = 0x7fff;
+	peaks[n] = k_no_peak;
+	peaks[n + 1] = k_no_peak;
+	peaks[n + 2] = k_no_peak;
+	peaks[n + 3] = k_no_peak;
 	*peak_count = n;
 }

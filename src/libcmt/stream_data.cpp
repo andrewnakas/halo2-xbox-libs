@@ -5,12 +5,15 @@
 
 #pragma intrinsic(memcpy)
 
+enum { k_inner_buffer_size = 2 };    // bytes of _charbuf that serve as a buffer without memory for one
+
 extern "C" extern char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
 
 // ---- blocks and lines
 
 // Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the
-// number of whole items.
+// number of whole items. As in the original: that size * count can be too large for 32 bits is not noticed; `count` comes back
+// then although less was read. The same is true of _fwrite_lk.
 // @retail 0x3223e5
 extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -421,7 +424,7 @@ extern "C" void __cdecl _getbuf(FILE *stream)
 	{
 		stream->_flag |= _IONBF;
 		stream->_base = (char *)&stream->_charbuf;
-		stream->_bufsiz = 2;
+		stream->_bufsiz = k_inner_buffer_size;
 	}
 	stream->_ptr = stream->_base;
 	stream->_cnt = 0;
@@ -440,8 +443,8 @@ extern "C" void __cdecl _freebuf(FILE *stream)
 	}
 }
 
-// Gives stdout or stderr a buffer for one call of printf, if it is the console and has none. Returns 1 if it did; then _ftbuf
-// must follow.
+// Gives stdout or stderr a buffer for one call of printf, if it is the console and has none: 4096 bytes, which are kept for the
+// next time, or without memory the two bytes inside the stream. Returns 1 if it did; then _ftbuf must follow. Else 0.
 // @retail 0x324e4a
 extern "C" int __cdecl _stbuf(FILE *stream)
 {
@@ -460,7 +463,7 @@ extern "C" int __cdecl _stbuf(FILE *stream)
 	if (g_console_buffers[index] == 0 && (g_console_buffers[index] = (char *)malloc(k_buffer_size)) == 0)
 	{
 		stream->_ptr = stream->_base = (char *)&stream->_charbuf;
-		stream->_cnt = stream->_bufsiz = 2;
+		stream->_cnt = stream->_bufsiz = k_inner_buffer_size;
 	}
 	else
 	{

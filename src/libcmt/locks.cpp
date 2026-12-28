@@ -1,4 +1,4 @@
-// The numbered locks of the library (LOCK_ in crt_lib.h), each of them a critical section of the kernel. Begin with _lock. Some
+// The numbered locks of the library (k_lock_.. in crt_lib.h), each of them a critical section of the kernel. Begin with _lock. Some
 // are made at the start, the others at their first use.
 // @flags /O1
 #include "crt_lib.h"
@@ -40,7 +40,7 @@ extern "C" int __cdecl _mtinitlocks()
 	return 1;
 }
 
-// Frees the critical sections that were made later.
+// Frees the memory of the critical sections that were made later. None of them is deleted for the kernel.
 // @retail 0x326ab5
 extern "C" void __cdecl _mtdeletelocks()
 {
@@ -55,14 +55,14 @@ extern "C" void __cdecl _mtdeletelocks()
 	}
 }
 
-// Releases a numbered lock (LOCK_).
+// Releases a numbered lock (k_lock_..).
 // @retail 0x326ade
 extern "C" void __cdecl _unlock(int number)
 {
 	RtlLeaveCriticalSection(g_locks[number].lock);
 }
 
-// Makes the critical section of a numbered lock, if it has none. Returns 0 without memory (errno ENOMEM).
+// Makes the critical section of a numbered lock, if it has none. Returns 1, or 0 on failure (errno ENOMEM).
 // @retail 0x326af0
 extern "C" int __cdecl _mtinitlocknum(int number)
 {
@@ -97,7 +97,7 @@ extern "C" int __cdecl _mtinitlocknum(int number)
 	return 1;
 }
 
-// Takes a numbered lock (LOCK_), and makes it first if necessary. The program ends if that fails.
+// Takes a numbered lock (k_lock_..), and makes it first if necessary. The program ends if that fails.
 // @retail 0x326b90
 extern "C" void __cdecl _lock(int number)
 {

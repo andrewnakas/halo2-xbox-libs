@@ -114,7 +114,7 @@ extern "C" double __cdecl _set_exp(double x, int exponent)
 	return result;
 }
 
-// What kind of special number this is (SPECIAL_), 0 for an ordinary one.
+// What kind of special number this is (_special_..), 0 for an ordinary one.
 // @retail 0x324ac3
 extern "C" int __cdecl _sptype(double x)
 {
@@ -130,7 +130,7 @@ extern "C" int __cdecl _sptype(double x)
 	return 0;
 }
 
-// Splits a number into a fraction, 0.5 or more but less than 1, and an exponent of 2.
+// Splits a number into a fraction, whose size is 0.5 or more but less than 1, and an exponent of 2. For 0 both are 0.
 // @retail 0x324b1e
 extern "C" double __cdecl _decomp(double x, int *result)
 {
@@ -198,7 +198,7 @@ extern "C" int __cdecl _fpclass(double x)
 
 // ---- pow
 
-// Is x a whole number (INTEGER_KIND_)?
+// Is x a whole number? _integer_kind_none, _integer_kind_odd or _integer_kind_even.
 // @retail 0x373843
 extern "C" int __cdecl _d_inttype(double x)
 {
@@ -216,7 +216,8 @@ extern "C" int __cdecl _d_inttype(double x)
 	return _integer_kind_none;
 }
 
-// x to the power of y if one of them is infinite. Returns 1 if there is no result, which is not a number then.
+// x to the power of y if one of them is infinite. Returns 0, or 1 if there is no result (1 or -1 to an infinite power), which is
+// not a number then.
 // @retail 0x3738a8
 extern "C" int __cdecl _powhlp(double x, double y, double *result)
 {

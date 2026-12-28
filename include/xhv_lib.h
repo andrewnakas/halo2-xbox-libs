@@ -14,8 +14,9 @@
 //   delay            how long the receiver keeps a packet before it plays it, so that late packets are still in time
 //   mix bin          one of the sound processor's inputs for mixing; each headphone has one for itself, the speakers have others
 //
-// The code runs in two places: DoWork in the title's thread, and the timer's deferred procedure call (c_chat_mode), which decodes
-// and encodes on a stack of its own. The class CXHVEngine and what begins with _XHV are the names the title sees; the rest is ours.
+// The code runs in two places: DoWork in the title's thread, and deferred procedure calls: that of the engine's timer every 20 ms
+// (DoDPCWork), and in between that of the chat mode's own timer (c_chat_mode::run_work), which decodes and encodes on a stack of its
+// own. The class CXHVEngine and what begins with _XHV are the names the title sees; the rest is ours. Ports are nowhere checked.
 // A comment that begins with a number gives the offset.
 #pragma once
 #include <xboxkrnl/xboxkrnl.h>
@@ -52,6 +53,8 @@ extern "C"
 #define k_mode_count 5
 
 // sizes in bytes. A headset takes and gives 16000 samples of 16 bits a second, a stream of a remote talker is played with 8000.
+#define k_headset_rate 16000
+#define k_stream_rate 8000             // also that of the voice mails
 #define k_headset_packet_samples 320
 #define k_headset_packet_size 0x280    // 20 ms
 #define k_headset_packet_count 2
@@ -59,6 +62,7 @@ extern "C"
 #define k_effect_packet_size 0x500     // what the sound processor writes in 20 ms: 32 bits for a sample
 #define k_stream_packet_size 0x140     // 20 ms
 #define k_stream_packet_count 2
+#define k_decoded_frames 2             // kept for a stream of chat or loopback: the one decoded last, and the one played next
 #define k_chat_header_size 2           // four bits for the spurt, twelve for the packet
 #define k_chat_code_size 8             // a frame of the codec
 #define k_chat_packet_size 10
@@ -86,6 +90,8 @@ extern "C"
 #define k_speakers 4                   // in place of a port: the loudspeakers instead of a headphone
 #define k_max_speaker_bins 4
 #define k_usual_streams 16             // remote talkers heard at once until the title sets another number
+#define k_max_encoded_talkers 2        // local talkers whose voice is encoded in one frame
+#define k_max_chat_work (k_max_encoded_talkers + k_usual_streams)
 #define k_max_voice_time 340           // ms of voice after which a player's own headphone is quietest
 
 // The output of an effect goes to a mix bin; MIXBIN_AT gives its number. The mix bins lie behind the first 0x1400 bytes of the
@@ -622,7 +628,7 @@ public:
 	c_mode *mode;                // 0x1c
 	c_mode *previous_mode;       // 0x20
 	volatile BOOL removed;       // 0x24
-	volatile DWORD change;       // 0x28  CHANGE_...
+	volatile DWORD change;       // 0x28  _change_...
 	DWORD source_offset;         // 0x2c  where to read next in the output of the headphone's effect
 	DWORD voice_time;            // 0x30  ms, grows with voice and falls with silence; the longer, the quieter the headphone
 	byte *packets;               // 0x34  encoded ones for the title, a ring
@@ -631,7 +637,7 @@ public:
 	volatile LONG packet_count;  // 0x40
 	DWORD field_44, field_48, field_4c;    // from here to 0x60: cleared at the start; nothing else uses them
 	DWORD field_50, field_54, field_58, field_5c, field_60;
-	DWORD mail_state;            // 0x64  MAIL_...
+	DWORD mail_state;            // 0x64  _mail_...
 	byte *mail_buffer;           // 0x68
 	DWORD mail_written;          // 0x6c  bytes, with the header
 	DWORD mail_size;             // 0x70
@@ -649,7 +655,7 @@ struct s_queue_settings              // 0x28 bytes
 	DWORD initial_delay;         // ms; 0 = 240
 	DWORD unknown_14;
 	double wanted_loss;          // share of packets that may come too late; 0 = 0.005
-	DWORD max_out_of_range;      // after so many packets with a wrong number the queue starts anew; 0 = 10
+	DWORD max_out_of_range;      // after more packets than that in a row with a wrong number the queue starts anew; 0 = 10
 	DWORD unknown_24;
 };
 CHECK_SIZE(s_queue_settings, 0x28);
@@ -729,7 +735,7 @@ public:
 	DWORD min_delay_packets;     // shortest delay, the one of losses[0]
 	DWORD in_use;                // 0x54
 	BOOL started;                // 0x58
-	double *losses;              // 0x5c  for each delay the share of packets that came too late with it, 1 = all
+	double *losses;              // 0x5c  for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
 	DWORD loss_count;            // 0x60
 	DWORD unknown_64;
 	double wanted_loss;          // the delay is chosen so that this share comes too late
@@ -804,7 +810,7 @@ public:
 	DWORD index;                 // 0x50  k_not_used, or the place in c_chat_mode::remotes or the port
 	c_mail_decoder *mail_decoder; // 0x54
 	DWORD mail_part;             // which third of the decoded 60 ms of a mail is played next
-	DWORD state;                 // 0x5c  MAIL_...
+	DWORD state;                 // 0x5c  _mail_...
 };
 CHECK_SIZE(c_remote_talker, 0x60);
 
@@ -932,7 +938,7 @@ public:
 	s_device *device;            // 0x24
 	KTIMER timer;                // 0x28
 	KDPC dpc;                    // 0x50
-	s_work work[18];             // 0x6c
+	s_work work[k_max_chat_work]; // 0x6c
 	DWORD work_count;            // 0xfc
 	DWORD work_time;             // 0x100  ms the work may still take
 };
