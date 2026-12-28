@@ -1,5 +1,5 @@
-// getsockopt, setsockopt and ioctlsocket. Both calls for options look first at the level, SOL_SOCKET or that of TCP, then at the
-// option. The sizes of the two buffers have rules of their own, see socket_set_sizes.
+// getsockopt, setsockopt and ioctlsocket. Begin with call_setsockopt: like call_getsockopt it looks first at the level,
+// SOL_SOCKET or that of TCP, then at the option. The sizes of the two buffers have rules of their own, see socket_set_sizes.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -8,7 +8,7 @@
 // @retail 0x3cda55
 long c_stack::call_getsockopt(dword handle, long level, long option, char *value, long *size)
 {
-	long error = start_error();
+	long error = socket_start_error();
 	if (report_error(error))
 		return SOCKET_ERROR;
 	s_socket *socket = acquire_socket(handle);
@@ -104,12 +104,13 @@ done:
 }
 
 // Sets an option of a socket: from a number of four bytes, or from one byte if `size` is less. SO_LINGER always needs four bytes.
-// k_option_plain counts only if `value` is the address of the online library's object, as a proof that the caller may ask for it; else
-// nothing happens, without an error. The game knows the address too, but never uses it.
+// k_option_plain lets the socket talk without protection. It counts only if `size` is four and `value` is the address of the
+// online library's object, as a proof that the caller may ask for it; else nothing happens, without an error. The game knows the
+// address, too, but never uses it. For a split socket this option is always an error.
 // @retail 0x3ce35a
 long c_stack::call_setsockopt(dword handle, long level, long option, const char *value, long size)
 {
-	long error = start_error();
+	long error = socket_start_error();
 	if (report_error(error))
 		return SOCKET_ERROR;
 	s_socket *socket = acquire_socket(handle);
@@ -246,7 +247,7 @@ done:
 long c_stack::call_ioctlsocket(dword handle, long command, dword *argument)
 {
 	long error = 0;
-	if (!started())
+	if (!sockets_started())
 	{
 		SetLastError(WSANOTINITIALISED);
 		return SOCKET_ERROR;

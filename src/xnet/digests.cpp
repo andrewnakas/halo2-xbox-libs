@@ -1,5 +1,5 @@
-// Digests (SHA-1, HMAC, MD5) and the cipher. MD5 takes three steps: md5_start, md5_add, md5_finish; all others are done with one
-// call.
+// Digests (SHA-1, HMAC, MD5) and the cipher (DES). Begin with hmac_digest and cipher_run, which every protected packet goes
+// through. MD5 is only for the password of PPP and takes three steps: md5_start, md5_add, md5_finish.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -22,13 +22,14 @@ extern "C" unsigned long __cdecl _lrotl(unsigned long, int);
 #pragma intrinsic(_lrotl)
 
 // the steps of the four rounds (RFC 1321)
-#define k_step(function, a, b, c, d, part, constant, shift) a = b + _lrotl(function(b, c, d) + (part) + (constant) + a, shift)
+#define STEP(function, a, b, c, d, part, constant, shift) { a = b + _lrotl(function(b, c, d) + (part) + (constant) + a, shift); }
 #define F(x, y, z) ((((y) ^ (z)) & (x)) ^ (z))
 #define G(x, y, z) ((((x) ^ (y)) & (z)) ^ (y))
 #define H(x, y, z) ((x) ^ (y) ^ (z))
 #define I(x, y, z) ((~(z) | (x)) ^ (y))
 
-// Makes the SHA-1 digest of up to three pieces of data and gives its first `out_size` bytes, at most 20.
+// Makes the SHA-1 digest of up to three pieces of data and gives its first `out_size` bytes. The caller must not ask for more
+// than k_digest_size, here and in the next two: nothing checks that.
 // @retail 0x3cff82
 void __stdcall sha1_digest(const void *a, dword a_size, const void *b, dword b_size, const void *c, dword c_size, void *out, dword out_size)
 {
@@ -45,7 +46,7 @@ void __stdcall sha1_digest(const void *a, dword a_size, const void *b, dword b_s
 	memcpy(out, digest, out_size);
 }
 
-// Makes the keyed digest (HMAC with SHA-1) of two pieces of data and gives its first `out_size` bytes, at most 20.
+// Makes the keyed digest (HMAC with SHA-1) of two pieces of data and gives its first `out_size` bytes.
 // @retail 0x3d0003
 void __stdcall hmac_digest(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *out, dword out_size)
 {
@@ -54,7 +55,7 @@ void __stdcall hmac_digest(const void *key, dword key_size, const void *a, dword
 	memcpy(out, digest, out_size);
 }
 
-// True if the first `expected_size` bytes, at most 20, of the keyed digest of two pieces of data are the expected ones.
+// True if the keyed digest of two pieces of data begins with the `expected_size` bytes of `expected`.
 // @retail 0x3d0043
 long __stdcall hmac_is_right(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *expected, dword expected_size)
 {
@@ -97,10 +98,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = -16;
 	do
 	{
-		k_step(F, a, b, c, d, parts[i + 16], constant[0], 7);
-		k_step(F, d, a, b, c, parts[i + 17], constant[1], 12);
-		k_step(F, c, d, a, b, parts[i + 18], constant[2], 17);
-		k_step(F, b, c, d, a, parts[i + 19], constant[3], 22);
+		STEP(F, a, b, c, d, parts[i + 16], constant[0], 7);
+		STEP(F, d, a, b, c, parts[i + 17], constant[1], 12);
+		STEP(F, c, d, a, b, parts[i + 18], constant[2], 17);
+		STEP(F, b, c, d, a, parts[i + 19], constant[3], 22);
 		constant += 4;
 		i += 4;
 	}
@@ -108,10 +109,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = -16;
 	do
 	{
-		k_step(G, a, b, c, d, parts[i + 17], constant[0], 5);
-		k_step(G, d, a, b, c, parts[i + 22], constant[1], 9);
-		k_step(G, c, d, a, b, parts[i + 27], constant[2], 14);
-		k_step(G, b, c, d, a, parts[i + 16], constant[3], 20);
+		STEP(G, a, b, c, d, parts[i + 17], constant[0], 5);
+		STEP(G, d, a, b, c, parts[i + 22], constant[1], 9);
+		STEP(G, c, d, a, b, parts[i + 27], constant[2], 14);
+		STEP(G, b, c, d, a, parts[i + 16], constant[3], 20);
 		constant += 4;
 		i += 4;
 	}
@@ -119,10 +120,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = 16;
 	do
 	{
-		k_step(H, a, b, c, d, parts[i + 5], constant[0], 4);
-		k_step(H, d, a, b, c, parts[i + 8], constant[1], 11);
-		k_step(H, c, d, a, b, parts[i + 11], constant[2], 16);
-		k_step(H, b, c, d, a, parts[i + 14], constant[3], 23);
+		STEP(H, a, b, c, d, parts[i + 5], constant[0], 4);
+		STEP(H, d, a, b, c, parts[i + 8], constant[1], 11);
+		STEP(H, c, d, a, b, parts[i + 11], constant[2], 16);
+		STEP(H, b, c, d, a, parts[i + 14], constant[3], 23);
 		constant += 4;
 		i -= 4;
 	}
@@ -130,10 +131,10 @@ long __stdcall md5_block(s_md5 *md5)
 	i = 16;
 	do
 	{
-		k_step(I, a, b, c, d, parts[i], constant[0], 6);
-		k_step(I, d, a, b, c, parts[i + 7], constant[1], 10);
-		k_step(I, c, d, a, b, parts[i + 14], constant[2], 15);
-		k_step(I, b, c, d, a, parts[i + 5], constant[3], 21);
+		STEP(I, a, b, c, d, parts[i], constant[0], 6);
+		STEP(I, d, a, b, c, parts[i + 7], constant[1], 10);
+		STEP(I, c, d, a, b, parts[i + 14], constant[2], 15);
+		STEP(I, b, c, d, a, parts[i + 5], constant[3], 21);
 		constant += 4;
 		i -= 4;
 	}
@@ -152,7 +153,7 @@ long __stdcall md5_start(s_md5 *md5)
 	md5->bits_high = 0;
 	md5->bits_low = 0;
 	memset(md5->block, 0, sizeof(md5->block));
-	md5->state[0] = 0x67452301;
+	md5->state[0] = 0x67452301;   // the start values of RFC 1321
 	md5->state[1] = 0xefcdab89;
 	md5->state[2] = 0x98badcfe;
 	md5->state[3] = 0x10325476;

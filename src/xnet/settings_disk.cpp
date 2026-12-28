@@ -90,8 +90,8 @@ __forceinline void set_checksum(s_sector *sector)
 }
 
 // Reads the k_sector_data_size bytes of one of the 24 settings sectors; `data` must have room for all of them, since the size in
-// the last parameter does not count. True if that worked; false, with nothing in `data`, if the disk is not open or cannot be
-// read, or the sector is damaged or was never written.
+// the last parameter does not count. True if that worked. False if there is no sector with this number, the disk is not open or
+// cannot be read, or the sector is damaged or was never written; `data` then stays as it was.
 // @retail 0x3cf9d6
 long __stdcall read_settings_sector(HANDLE disk, dword index, void *data, dword)
 {
@@ -114,7 +114,7 @@ long __stdcall read_settings_sector(HANDLE disk, dword index, void *data, dword)
 }
 
 // Writes k_sector_data_size bytes into one of the 24 settings sectors, with marks and checksum; the size in the last parameter
-// does not count. True if it worked.
+// does not count. False if there is no sector with this number, or the disk is not open or cannot be written.
 // @retail 0x3cfa8d
 long __stdcall write_settings_sector(HANDLE disk, dword index, const void *data, dword)
 {
@@ -152,8 +152,9 @@ long __stdcall save_settings(s_settings *settings)
 	return result;
 }
 
-// Reads the network settings from the disk; if that fails or they are not signed by this console, new empty ones are made and
-// saved. Always true: after a failure of the disk the caller has empty settings.
+// Reads the network settings from the disk. If their signature is not that of this console, the signed part is replaced by an
+// empty one, and that is saved. Always true, even if the disk can neither be read nor written. Nobody looks whether the read has
+// worked: if it has not, the signature is checked over what the caller has had in `settings`, and `random` keeps those bytes.
 // @retail 0x3cfbdc
 long __stdcall load_settings(s_settings *settings)
 {

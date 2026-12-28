@@ -13,9 +13,10 @@ extern const byte g_exchange_base[k_number_size];    // 2: a 2, then zeros
 __forceinline byte *first_keys(s_channel *channel, long initiator) { return initiator ? channel->send.hash_key : channel->receive.hash_key; }
 __forceinline byte *second_keys(s_channel *channel, long initiator) { return initiator ? channel->receive.hash_key : channel->send.hash_key; }
 
-// Works out the keys of both directions, each with two digests one behind the other (hash key and cipher key), and with a fifth
-// digest the start values of the cipher. All digests are over the seed, in whose first byte they differ, and the random numbers
-// of both sides. `out`: first_keys.
+// Makes the keys of both directions and the start values of the cipher from five digests of 20 bytes. Two of them, one behind the
+// other, fill the 40 bytes of each direction: 16 for the hash key, 24 for the cipher key. The fifth one gives the start values
+// (`vectors`). All digests are over the seed, whose first byte grows by one from digest to digest, and the random numbers of both
+// sides. `out`: first_keys.
 __forceinline void make_channel_keys(s_channel *channel, const void *key, dword key_size, byte *seed, dword seed_size, long initiator, byte *out, byte *vectors)
 {
 	for (long i = 0; i < 5; i++)
@@ -30,7 +31,7 @@ __forceinline void make_channel_keys(s_channel *channel, const void *key, dword 
 	}
 }
 
-// Makes the cipher keys good for DES and takes over the start values, one for each direction.
+// Sets the parity bits that DES wants in the cipher keys of both directions, and gives each direction its start value.
 __forceinline void finish_channel_keys(s_channel *channel, long initiator, const byte *vectors)
 {
 	XcDESKeyParity_36d200(channel->send.cipher_key, sizeof(channel->send.cipher_key));
@@ -87,7 +88,9 @@ long c_stack::add_key(const s_block8 *id, const void *secret)
 	return result;
 }
 
-// Removes a key, its listener and the channels that use it. The last key of the table takes its place. Returns 0 or WSAEINVAL.
+// Removes a key, its listener and the channels to consoles that use it. The last key of the table takes its place. Channels to
+// servers whose key the program knows are left out: their s_channel::direct_key still points to the same place in the table, and
+// so to another key. Returns 0, or WSAEINVAL if there is no such key.
 // @retail 0x3d35d5
 long c_stack::remove_key(const s_block8 *id)
 {

@@ -44,8 +44,9 @@ __forceinline long unlock_stack(long &error, long sockets)
 	return error;
 }
 
-// Makes the stack if nobody uses it yet, and counts one more user: of the sockets, or else of the network. Returns 0 or an error,
-// see unlock_stack.
+// Makes the stack if nobody uses it yet, and counts one more user: of the sockets, or else of the network. A new stack begins to
+// look for an address with the settings on the disk, unless k_parameters_no_settings forbids that. Returns 0 or an error, see
+// unlock_stack; if something fails, all that was started is stopped again.
 // @retail 0x3cd370
 long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parameters *parameters, long sockets, word version, s_version *out)
 {
@@ -242,7 +243,8 @@ void c_stack::set_flags(dword bits)
 	while (compare_exchange(&flags, old | bits, old) != old);
 }
 
-// Keeps timers and interrupts of the stack away by raising the interrupt level, or lowers the level again if `raise` is 0.
+// Keeps the ticks and all other work of the stack away: raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
+// it to PASSIVE_LEVEL. The level before is not kept, so the caller has to come with PASSIVE_LEVEL; s_irql keeps it.
 // @retail 0x3d0d22
 void c_stack::hold(long raise)
 {

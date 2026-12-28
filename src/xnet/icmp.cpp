@@ -10,7 +10,9 @@ enum                              // s_control_message::type
 	k_icmp_redirect = 5,
 	k_icmp_echo_request = 8,
 };
-enum                              // s_control_message::code of a redirect: what goes to the other router from now on
+// s_control_message::code of a redirect: what shall go to the other router. This stack makes no difference between them: it
+// always changes only the way to the one address that the message names.
+enum
 {
 	k_redirect_network = 0,
 	k_redirect_host = 1,
@@ -37,11 +39,12 @@ CHECK_SIZE(s_control_message, 0x1c);
 // size of an IP header; 0 if it is not one of version 4
 __forceinline dword header_size(const s_ip_header *header)
 {
-	return (header->version & 0xf0) == k_ip_version_4 ? (header->version & 0xf) * sizeof(dword) : 0;
+	return (header->version & 0xf0) == k_ip_version_4 ? ip_header_size(header->version) : 0;
 }
 
 // Takes an ICMP message: follows a router that names a better one (redirect), and answers echo requests ("ping") if that is
-// switched on. All other messages are ignored.
+// switched on (k_configure_answer_echo). Damaged messages and all others are ignored, and an echo request also if there is no
+// memory for the answer.
 // @retail 0x3dffcc
 void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword size)
 {
@@ -67,10 +70,10 @@ void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword 
 	{
 		if (!ip->source.is_host())
 			return;
-		dword options_size = (ip->version & 0xf) * sizeof(dword) - sizeof(*ip);
+		dword options_size = ip_header_size(ip->version) - sizeof(*ip);
 		if (options_size > 0 || size > k_echo_most_size)
 			return;
-		// the answer is a copy of the question with another type; send_ip_packet makes a new IP header
+		// the answer is a copy of the request with another type; send_ip_packet makes a new IP header
 		s_packet *answer = packet_allocate('kTEN', k_packet_plain | k_packet_from_heap | k_packet_ip, size, 0, 0, 0);
 		if (answer != 0)
 		{

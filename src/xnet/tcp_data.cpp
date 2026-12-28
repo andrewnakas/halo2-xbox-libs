@@ -43,6 +43,29 @@ __forceinline bool may_send(s_socket *socket, const s_stream_packet *packet)
 	return packet->data_size == 0 || (long)packet->data_size <= room_of(socket);
 }
 
+// notes that `packet`, the first one that waits to be sent, is under way
+__forceinline void step_behind(s_socket *socket, const s_stream_packet *packet)
+{
+	socket->send_next = packet->end_sequence;
+	socket->unsent = packet_or_none(packet->link.Flink, &socket->sending);
+}
+
+// cuts bytes off the end of received data
+__forceinline void cut_end(s_segment *segment, dword size)
+{
+	segment->size -= size;
+	segment->end_sequence -= size;
+}
+
+// true if received data reaches into the data behind it; `overlap` gets how many bytes both have
+__forceinline bool overlaps(const s_segment *segment, const s_segment *behind, dword &overlap)
+{
+	if (!is_after(segment->end_sequence, first_sequence(behind)))
+		return false;
+	overlap = segment->end_sequence - first_sequence(behind);
+	return true;
+}
+
 // after a loss: half of what is under way is the limit for the quick growth of the congestion window, but at least two packets
 __forceinline void lower_slow_start_limit(s_socket *socket)
 {
@@ -59,9 +82,9 @@ __forceinline void grow_congestion_window(s_socket *socket, dword more)
 		socket->congestion_window = k_tcp_max_window;
 }
 
-// Cuts data into packets and queues them; `flags` are more flags for the packets. If there is little room, only one packet is
-// made; `request->size` tells how much was taken. Returns 0, or a status if nothing was taken for lack of memory or the
-// connection is broken.
+// Cuts data into packets and queues them; `flags` are more flags for the packets. If there is not enough room for all, only one
+// packet is made. Returns 0, and `request->size` tells how much was taken. Returns a status if nothing was taken for lack of
+// memory or the connection is broken; in the second case `request->size` also counts what was not queued any more.
 // @retail 0x3de502
 long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 {
@@ -194,8 +217,7 @@ long c_stack::tcp_send_next(s_socket *socket)
 		}
 		packet->send_time = time;
 		tcp_send_packet(socket, packet, packet->tries != 0);
-		socket->send_next = packet->end_sequence;
-		socket->unsent = packet_or_none(packet->link.Flink, &socket->sending);
+		step_behind(socket, packet);
 		return 1;
 	}
 	if (socket->send_next == socket->confirmed)
@@ -206,7 +228,8 @@ long c_stack::tcp_send_next(s_socket *socket)
 	return 0;
 }
 
-// The sequence number for a packet without data: that of the next byte, but not beyond the window of the other side.
+// Returns the sequence number for a packet without data: that of the next byte, but as soon as the connection stands not beyond
+// the window of the other side.
 // @retail 0x3dd2ef
 dword c_stack::tcp_next_sequence(s_socket *socket)
 {
@@ -228,7 +251,7 @@ void c_stack::tcp_send_packet(s_socket *socket, s_stream_packet *packet, long ag
 		if (!again || (packet->flags & k_packet_type) < k_packet_message || packet_unprotect(packet, socket->remote_address.value))
 		{
 			s_tcp_fields *tcp = (s_tcp_fields *)packet->tcp_fields();
-			tcp->offset = ((dword)packet->header_size + 3) / 4 << 4;
+			tcp->offset = TCP_OFFSET((dword)packet->header_size + 3);
 			packet->set_ports(socket->port, socket->remote_port);
 			tcp->sequence = _byteswap_ulong(packet->sequence);
 			tcp->acknowledge = _byteswap_ulong(socket->receive_next);
@@ -279,8 +302,7 @@ s_socket *c_stack::tcp_repeat(s_socket *socket)
 		if (packet->tries == 0)   // it is sent although there is no room for it
 		{
 			tcp_send_packet(socket, packet, 0);
-			socket->send_next = packet->end_sequence;
-			socket->unsent = packet_or_none(packet->link.Flink, &socket->sending);
+			step_behind(socket, packet);
 			return socket;
 		}
 	}
@@ -411,7 +433,8 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 	}
 	else if (socket->confirmed != socket->send_next && !recovering)
 	{
-		// data is under way, but the confirmation says the same as the last one: a later packet has come before an earlier one
+		// data is under way, but the confirmation frees no packet: perhaps a later packet has come before an earlier one. If this happens
+		// several times in a row, the earlier one counts as lost
 		if (++socket->same_confirmations >= k_same_confirmations_limit)
 			tcp_repeat_early(socket);
 	}
@@ -421,8 +444,10 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 		;
 }
 
-// Takes a packet for a connection that stands or comes to its end: first what it confirms, then its data. Returns the socket, or
-// 0 if there is nothing more to do with the packet: the socket is gone, or only waits for late packets (k_state_time_wait).
+// Takes a packet for a connection that stands or comes to its end. The steps: what it confirms, with the window of the other
+// side; the next state if that was our FIN; then its data, cut to our window, straight to a waiting request as far as that goes,
+// and the rest into the list of received data. Returns the socket, or 0 if there is nothing more to do with the packet: the
+// connection is broken, the socket is gone, or it only waits for late packets (k_state_time_wait).
 // @retail 0x3de91e
 s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, byte *data, dword size)
 {
@@ -594,8 +619,8 @@ long c_stack::tcp_read_options(const byte *start, dword total, dword *most)
 	return 1;
 }
 
-// Copies new data directly to a waiting request, and ends the request if it is full or the other side wants the data to be read
-// (k_tcp_psh). Returns how much it took.
+// Copies new data directly to a waiting request and returns how much that took. Ends the request if it is full or the other side
+// wants the data to be read at once (k_tcp_psh or k_tcp_urg in `flags`).
 // @retail 0x3dd56c
 dword c_stack::tcp_give_data(s_socket *socket, dword flags, const byte *data, dword size)
 {
@@ -622,12 +647,9 @@ dword c_stack::tcp_fill_gap(s_socket *socket, dword sequence, s_segment *segment
 	while (before = previous_segment(socket, before), before != 0 && before->end_sequence != sequence)
 		;
 	s_segment *behind = next_segment(socket, before);
-	if (is_after(segment->end_sequence, first_sequence(behind)))
-	{
-		dword overlap = segment->end_sequence - first_sequence(behind);
-		segment->size -= overlap;
-		segment->end_sequence -= overlap;
-	}
+	dword overlap;
+	if (overlaps(segment, behind, overlap))
+		cut_end(segment, overlap);
 	socket->insert_segment(segment, before);
 	dword size = segment->size;
 	dword total = size;
@@ -645,7 +667,7 @@ dword c_stack::tcp_fill_gap(s_socket *socket, dword sequence, s_segment *segment
 	return total;
 }
 
-// Keeps data that came too early, behind a gap.
+// Keeps data that came too early, behind a gap. What is there already is not kept twice.
 // @retail 0x3dd4ca
 void c_stack::tcp_keep_early(s_socket *socket, dword sequence, s_segment *segment)
 {
@@ -655,16 +677,15 @@ void c_stack::tcp_keep_early(s_socket *socket, dword sequence, s_segment *segmen
 		while (before = previous_segment(socket, before), before != 0 && is_before(sequence, before->end_sequence))
 			;
 		s_segment *behind = next_segment(socket, before);
-		if (is_after(segment->end_sequence, first_sequence(behind)))
+		dword overlap;
+		if (overlaps(segment, behind, overlap))
 		{
-			dword overlap = segment->end_sequence - first_sequence(behind);
 			if (overlap >= segment->size)
 			{
 				heap_free(segment);
 				return;
 			}
-			segment->size -= overlap;
-			segment->end_sequence -= overlap;
+			cut_end(segment, overlap);
 		}
 		socket->insert_segment(segment, before);
 	}
@@ -714,14 +735,14 @@ void c_stack::tcp_send_ack(s_socket *socket)
 		tcp->sequence = _byteswap_ulong(sequence);
 		tcp->acknowledge = _byteswap_ulong(socket->receive_next);
 		tcp->flags = k_tcp_ack;
-		tcp->offset = sizeof(s_tcp_header) / 4 << 4;
+		tcp->offset = TCP_OFFSET(sizeof(s_tcp_header));
 		tcp->window = _byteswap_ushort((word)socket->receive_window);
 		send_ip_packet(packet, socket->remote_address, k_protocol_tcp, &socket->route);
 	}
 }
 
 // Gives a request the data that is there, or keeps the request (socket_keep_receive). Returns 0, k_status_pending or another
-// status; 0 without any bytes means that the other side has closed and everything is read.
+// status. If the request has room for data, 0 without any bytes means that the other side has closed and everything is read.
 // @retail 0x3dde78
 long c_stack::tcp_receive(s_socket *socket, s_receive_request *request)
 {
@@ -752,7 +773,8 @@ long c_stack::tcp_receive(s_socket *socket, s_receive_request *request)
 }
 
 // Copies received data, of which there must be some, to a request and frees what is read. Returns the number of bytes. If the
-// other side wanted the data to be read (k_tcp_psh), `request->size` becomes 0: the request has what it needs.
+// other side wanted any of the data to be read at once (k_tcp_psh or k_tcp_urg), `request->size` becomes 0: the request has what
+// it needs.
 // @retail 0x3dd620
 dword c_stack::tcp_read_segments(s_socket *socket, s_receive_request *request)
 {

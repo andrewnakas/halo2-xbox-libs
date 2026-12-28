@@ -22,6 +22,23 @@ __forceinline bool serves(c_stack *stack, const s_channel *channel, dword servic
 	return other != 0 && session->ticket_index == other->ticket_index;
 }
 
+// Finds the channel to the server at `address` that is good for this service, see serves. `flag`: k_channel_server or
+// k_channel_direct. Returns 0 if there is none.
+__forceinline s_channel *find_server(c_stack *stack, dword flag, const dword &address, dword service_id, const s_service_session *session)
+{
+	s_channel *channel = stack->channels;
+	for (dword count = stack->parameters.max_channels; count > 0; count--)
+	{
+		if (channel->state != k_channel_free && (channel->flags & flag) && channel->remote_address.value == address)
+		{
+			if (serves(stack, channel, service_id, session))
+				return channel;
+		}
+		channel++;
+	}
+	return 0;
+}
+
 // Frees memory of the kernel's pool; a null pointer is allowed.
 __forceinline void free_memory(void *memory)
 {
@@ -76,7 +93,8 @@ long c_stack::security_start(s_start *start)
 	return 0;
 }
 
-// Takes down everything that security_start has made.
+// Ends the connections and takes down what security_start has made: the search for an address, the routes, the keys, the channels
+// and the output. The memory for a challenge stays; stop() frees it later, at the normal interrupt level (free_challenge).
 // @retail 0x3d3725
 void c_stack::security_stop()
 {
@@ -285,8 +303,8 @@ long c_stack::is_dead_address(dword address)
 	return result;
 }
 
-// Closes the channel behind a made-up address. One to a server is forgotten, too. Returns 0, or WSAEINVAL if there is none, it is
-// closed already, or it is the one of the logon, which stays.
+// Closes the channel behind a made-up address and returns 0. One to a server is freed, too, even if it was closed already.
+// Returns WSAEINVAL if there is no channel, if one to a console is closed already, or for the one of the logon, which stays open.
 // @retail 0x3d3699
 long c_stack::close_channel(dword address)
 {
@@ -320,8 +338,9 @@ done:
 	return result;
 }
 
-// Begins to connect the channel behind a made-up address, if that has not begun yet. Returns 0, or WSAEINVAL if there is none or
-// the one to a console is closed; one to a server begins anew.
+// Begins to connect the channel behind a made-up address, if that has not begun yet, and returns 0. A closed channel to a server
+// of the online service is connected again. Returns WSAEINVAL if there is no channel or any other one is closed. Nothing happens
+// to the channel of the logon.
 // @retail 0x3d3a13
 long c_stack::connect_channel(dword address)
 {
@@ -418,8 +437,8 @@ dword c_stack::get_own_address(s_console_address *console)
 	return result;
 }
 
-// Takes the id of the machine out of a console's address, where it is a part of the online id. Returns 0, or WSAEINVAL and an id
-// of zeros if the online part of the address is missing, because the online service does not know the console.
+// Copies the id of the machine from a console's address, where it is a part of the online id, and returns 0. Returns WSAEINVAL
+// and an id of zeros unless both the local and the online address are those of a host and the online port is not 0.
 // @retail 0x3d18d5
 long c_stack::get_machine_id(const s_console_address *console, s_block8 *out)
 {
@@ -530,7 +549,8 @@ s_channel *c_stack::channel_new_direct(const s_server_address *server, dword ser
 	return channel;
 }
 
-// Closes a channel and forgets it.
+// Closes a channel and clears its record, so that its place in the table is free again. Does nothing if it is free already.
+// `reason`: k_close_...
 // @retail 0x3d2b81
 void c_stack::channel_free(s_channel *channel, dword reason)
 {
@@ -578,35 +598,15 @@ s_channel *c_stack::channel_find_console(const s_console_address *console, const
 // @retail 0x3d13d1
 s_channel *c_stack::channel_find_server(s_ip_address address, dword service_id, const s_service_session *session)
 {
-	s_channel *channel = channels;
-	for (dword count = parameters.max_channels; count > 0; count--)
-	{
-		if (channel->state != k_channel_free && (channel->flags & k_channel_server) && channel->remote_address.value == address.value)
-		{
-			if (serves(this, channel, service_id, session))
-				return channel;
-		}
-		channel++;
-	}
-	return 0;
+	return find_server(this, k_channel_server, address.value, service_id, session);
 }
 
-// Finds the channel to a server whose key the program knows, for this service or for another one with the same ticket. Returns 0
-// if there is none.
+// Finds the channel to a server whose key the program knows, for this service or for another one with the same ticket. The port
+// is not compared. Returns 0 if there is none.
 // @retail 0x3d1446
 s_channel *c_stack::channel_find_direct(const s_server_address *server, dword service_id, const s_service_session *session)
 {
-	s_channel *channel = channels;
-	for (dword count = parameters.max_channels; count > 0; count--)
-	{
-		if (channel->state != k_channel_free && (channel->flags & k_channel_direct) && channel->remote_address.value == server->address)
-		{
-			if (serves(this, channel, service_id, session))
-				return channel;
-		}
-		channel++;
-	}
-	return 0;
+	return find_server(this, k_channel_direct, server->address, service_id, session);
 }
 
 // Starts the times of a channel anew: last packet in and out, and after which time it counts as lost.
@@ -620,7 +620,8 @@ void c_stack::channel_reset_times(s_channel *channel)
 	channel->lost_delay = SECONDS(parameters.lost_time * k_lost_time_unit);
 }
 
-// Sends the first message of a channel, or sends it again.
+// Begins to connect a new channel: starts its times and its timer, and sends the message that asks for it. For a channel that is
+// being connected already it only sends the message again.
 // @retail 0x3d398b
 void c_stack::channel_connect(s_channel *channel)
 {
@@ -679,7 +680,7 @@ void c_stack::channel_opened(s_channel *channel, long tell)
 		channel_send_message(channel, k_message_alive, 0, 0, 0, 0);
 }
 
-// Keeps a packet until the channel is open, and starts to connect it.
+// Keeps a packet until the channel is open, and begins to connect the channel if that has not begun yet.
 // @retail 0x3d3a6b
 void c_stack::channel_keep_packet(s_channel *channel, s_packet *packet)
 {
@@ -699,9 +700,10 @@ void c_stack::channel_send_kept(s_channel *channel)
 	}
 }
 
-// Closes a channel: tells the other side, breaks its streams, drops its packets and forgets its keys, but keeps its place in the
-// table; channel_free gives that back. If it is the channel of the logon, the logon has failed. Does nothing for one that is
-// closed.
+// Closes a channel: breaks its streams and drops the packets that wait for it. An open one first tells the other side, unless
+// that is done or came from there. The nonces and the numbers of the packets are cleared; the keys stay in the record until
+// channel_free clears it and gives the place in the table back. If it is the channel of the logon, the logon has failed. Does
+// nothing if the channel is free or closed.
 // @retail 0x3d2a9b
 void c_stack::channel_close(s_channel *channel, dword reason)
 {
@@ -759,9 +761,10 @@ void c_stack::channels_close(long online_only)
 	}
 }
 
-// Looks at some of the channels in every tick, so that all have their turn in the time that the parameters give (`scan_seconds`).
-// Those from which nothing has come for too long are closed; those that have sent nothing for some time send a keep-alive
-// message.
+// Looks after the open channels: closes those from which nothing has come for too long (`lost_delay`), and sends a keep-alive
+// message through those that have sent nothing for some time (`keep_alive_delay`). The channel of the logon sends one after that
+// time in any case if there is news for the server: notices to confirm, or changes of the users. Each tick looks only at some of
+// the channels, so that all have their turn within `scan_seconds`.
 // @retail 0x3d2c05
 void c_stack::channels_scan()
 {

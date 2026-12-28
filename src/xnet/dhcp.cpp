@@ -100,8 +100,47 @@ __forceinline bool find_time(s_dhcp_message *message, dword size, const dword **
 	return message->find_option(size, k_dhcp_option_time, sizeof(dword), 0, (const byte **)out, 0) && _byteswap_ulong(**out) >= (dword)least_minutes * k_minute;
 }
 
+// Takes the routers and then the name servers out of a confirmation, each address once, as many as there is room for. The routers
+// of a fixed address stay, and so do fixed name servers.
+__forceinline void take_lists(c_stack *stack, s_dhcp_message *message, dword size)
+{
+	enum { k_most_listed = k_most_routers };    // the list of name servers has room for as many
+	s_ip_address *to = stack->new_routers;
+	byte code = k_dhcp_option_routers;
+	for (;;)
+	{
+		s_ip_address *out = to;
+		dword room = k_most_listed;
+		if (code != k_dhcp_option_routers || !(stack->link_state & k_link_fixed))
+		{
+			memset(to, 0, k_most_listed * sizeof(*to));
+			s_ip_address *part;
+			dword left;
+			if (message->find_option(size, code, sizeof(*part), 1, (const byte **)&part, &left))
+				for (left /= sizeof(*part); left > 0 && room > 0; left--, part++)
+					if (part->is_host())
+					{
+						s_ip_address *same;
+						for (same = to; same < out; same++)
+							if (same->value == part->value)
+								break;
+						if (same == out)
+						{
+							*out++ = *part;
+							room--;
+						}
+					}
+		}
+		if (code == k_dhcp_option_name_servers || (stack->state_flags & k_search_own_name_servers))
+			break;
+		to = stack->new_name_servers;
+		code = k_dhcp_option_name_servers;
+	}
+}
+
 // Sends the DHCP message that fits the state: discover, request, decline or inform. Only a renewal goes straight to the server,
-// all others go to everybody. Without memory nothing is sent; the timer of the state sends it again.
+// all others go to everybody. Without memory nothing is sent; when the time of the state is over, address_timed_out decides
+// whether there is another try.
 // @retail 0x3d9a57
 void c_stack::dhcp_send()
 {
@@ -209,13 +248,14 @@ void c_stack::dhcp_send()
 }
 
 // Takes an answer of a DHCP server and goes to the next state of the search: after an offer the lease is asked for; a
-// confirmation brings the lease, or for a fixed address only the name servers; after a refusal the search begins anew, or a
-// connection that stands ends. An answer that is damaged or does not fit the state only leaves its bit in link_state
+// confirmation brings the lease, or for a fixed address only the name servers; after a refusal the search begins again, or ends
+// if the lease was to be renewed (address_failed). An answer that is too short, or belongs to another question or another
+// machine, is ignored. One that is damaged in another way or does not fit the state only leaves its bit in link_state
 // (k_dhcp_...).
 // @retail 0x3db0f1
 void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 {
-	// is it the answer to our last question, and is it whole?
+	// is it the answer to our last question, is it whole, and does it say what it is and from which server?
 	if (size < k_dhcp_head_size)
 		return;
 	s_dhcp_message *message = (s_dhcp_message *)(udp + 1);
@@ -309,38 +349,7 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 	link_state |= k_dhcp_got_lease;
 	if (search_state != k_search_renew && search_state != k_search_rebind)
 	{
-		// the routers, then the name servers, each address once. A fixed address and fixed name servers keep their own
-		s_ip_address *to = new_routers;
-		byte code = k_dhcp_option_routers;
-		for (;;)
-		{
-			s_ip_address *out = to;
-			dword room = k_most_routers;
-			if (code != k_dhcp_option_routers || !(link_state & k_link_fixed))
-			{
-				memset(to, 0, sizeof(new_routers));
-				s_ip_address *part;
-				dword left;
-				if (message->find_option(size, code, sizeof(*part), 1, (const byte **)&part, &left))
-					for (left /= sizeof(*part); left > 0 && room > 0; left--, part++)
-						if (part->is_host())
-						{
-							s_ip_address *same;
-							for (same = to; same < out; same++)
-								if (same->value == part->value)
-									break;
-							if (same == out)
-							{
-								*out++ = *part;
-								room--;
-							}
-						}
-			}
-			if (code == k_dhcp_option_name_servers || (state_flags & k_search_own_name_servers))
-				break;
-			to = new_name_servers;
-			code = k_dhcp_option_name_servers;
-		}
+		take_lists(this, message, size);
 		if (search_state == k_search_inform)
 		{
 			lease_server = *server;
@@ -372,8 +381,10 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 	}
 }
 
-// Looks for an option in a row of options and gives its place. True if it is there and has the size `wanted`, or with `several` a
-// multiple of it. `overload`, if it is not 0, gets the value of the option that says where more options are.
+// Looks for an option in a row of options. True if it is there and has the size `wanted` or, with `several`, once or more times
+// that size; then `out` gets the place of its data, and `out_size`, which may be 0, the size in bytes. A damaged row ends the
+// search. `overload`, which may be 0 too, gets the value of the option that says where more options are, but only if that one
+// stands in front of the wanted one.
 // @retail 0x3d961a
 long __stdcall find_dhcp_option(const byte *options, dword size, byte code, dword wanted, long several, const byte **out, dword *out_size, byte *overload)
 {

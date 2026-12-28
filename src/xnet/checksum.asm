@@ -1,6 +1,7 @@
 ; The sum of 16-bit words that the protocols of the internet use as a checksum (RFC 1071: carries are added again), for data at any address.
-; It begins with the low half of `start`, so that data in several pieces can be added up. The result is the bare sum: a packet gets its
-; complement, and the sum over a packet with a good checksum in it is 0ffffh.
+; It begins with the low half of `start`, so that data in several pieces can be added up: each call gets the result of the one before. All
+; pieces but the last must then have an even number of bytes, because each call begins with a new word. The result is the bare sum: a packet
+; gets its complement, and the sum over a packet with a good checksum in it is 0ffffh.
 ; Whole dwords are added in blocks of 16, entered in the middle through a table; carries stay in the flag between them.
 ; unsigned long __stdcall checksum_add(unsigned long start, const void *data, unsigned long size)
 ; @asm 0x3dfe80

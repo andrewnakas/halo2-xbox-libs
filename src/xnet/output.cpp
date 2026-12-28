@@ -16,7 +16,8 @@ inline s_processor_block *processor_block()
 	__asm mov eax, fs:[0x20]
 }
 
-// Takes every packet that comes in, from the chip or the driver, and hands it on by its type in the Ethernet header.
+// Takes every packet that comes in, from the chip or the driver, and hands it on by its type in the Ethernet header. A PPP packet
+// that is damaged is dropped. What is for no part of the stack goes to `other_packets`, if there is such a function.
 // @retail 0x3dcd64
 void c_stack::receive_packet(s_packet *packet, dword type)
 {
@@ -98,7 +99,8 @@ void c_stack::output_run()
 			goto release;
 		if (hop.value == k_address_loopback || hop.value == address.value)
 		{
-			// the socket gets the packet itself; afterwards its flags must be the old ones, for the release
+			// the packet itself comes in here. Afterwards k_packet_loopback goes, and the old k_packet_layout comes back: `release` needs
+			// it, and so does the next try of a stream
 			packet->flags = (packet_flags & ~k_packet_layout) | k_packet_loopback | k_packet_ip;
 			ip_receive_packet(packet);
 			packet->flags = (packet->flags & ~(k_packet_loopback | k_packet_layout)) | (packet_flags & k_packet_layout);

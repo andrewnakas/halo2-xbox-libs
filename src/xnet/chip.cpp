@@ -15,8 +15,15 @@ enum
 	k_ethernet_most_size = 1518,      // with the header of 14 bytes and the checksum of 4
 	k_wrapped_type_start = 0x3aaaa,   // the bytes aa aa 03 00, see s_wrapped_type
 	k_chip_interrupt_line = 4,
+	k_stop_tries = 500,               // how often chip_disable looks whether the chip has stopped,
+	k_stop_microseconds = 10,         // and after what time it looks again
+	k_flush_tries = 10000,            // the same for chip_flush, which waits until all packets are sent
+	k_flush_microseconds = 50,
 	k_driver_magic = 0x58424436,      // "6DBX"
 	k_driver_more_magic = 0x58424456, // "VDBX"
+	k_driver_set_mac_version = 1,     // s_driver::version from which a driver has set_mac
+	k_driver_flush_version = 2,       // and from which it has flush
+	k_driver_broadcast = 1,           // flag of s_adapter::packet_received: a packet to everybody
 };
 
 struct s_short_packet             // the first part of s_packet: enough for a packet that comes in, which nobody keeps or releases
@@ -141,7 +148,7 @@ long c_stack::chip_start(s_start *start)
 		physical_offset = MmGetPhysicalAddress(blocks) - (dword)blocks;
 		next_send = done_send = first_send = blocks;
 		last_send = blocks + max_send_count - 1;
-		max_send_count--;             // one block stays free, so that a full ring can be told from an empty one
+		max_send_count--;             // one block is kept back, for a packet that needs two, see chip_send
 		next_receive = first_receive = blocks + k_most_blocks;
 		last_receive = first_receive + receive_count - 1;
 		dword address = (dword)blocks + physical_offset + PAGE_SIZE + k_chip_buffer_start;
@@ -254,7 +261,7 @@ void c_stack::chip_reset()
 	chip_disable();
 	volatile dword *chip = &CHIP(0);    // the registers as dwords: each stands at its offset / 4
 	chip[k_chip_command / 4] = k_command_reset;
-	KeStallExecutionProcessor(10);
+	KeStallExecutionProcessor(10);    // microseconds, as below
 	chip[k_chip_command / 4] = 0;
 	KeStallExecutionProcessor(10);
 	chip[k_chip_cable_mask / 4] = 0;
@@ -281,29 +288,30 @@ void c_stack::chip_enable()
 	CHIP(k_chip_command) = k_command_send | k_command_receive;
 }
 
-// Switches the sender and the receiver off, and waits at most 10 ms until they have stopped.
+// Switches the sender and the receiver off and waits until they have stopped, at most 5 ms for them and 5 ms more for the chip to
+// confirm it. It goes on in any case after that.
 // @retail 0x3d5e4b
 void c_stack::chip_disable()
 {
 	CHIP(k_chip_speed) = 0;
 	CHIP(k_chip_receive) = 0;
 	CHIP(k_chip_send) = 0;
-	long i = 500;                 // 10 microseconds each
+	long i = k_stop_tries;
 	do
 	{
 		i--;
-		if (!(CHIP(k_chip_receive_status) & 1) && !(CHIP(k_chip_send_status) & 1))
+		if (!(CHIP(k_chip_receive_status) & k_chip_busy) && !(CHIP(k_chip_send_status) & k_chip_busy))
 			break;
-		KeStallExecutionProcessor(10);    // microseconds
+		KeStallExecutionProcessor(k_stop_microseconds);
 	} while (i != 0);
 	CHIP(k_chip_command) = k_command_stop;
-	i = 500;
+	i = k_stop_tries;
 	do
 	{
 		i--;
 		if (CHIP(k_chip_command) & k_command_stopped)
 			break;
-		KeStallExecutionProcessor(10);
+		KeStallExecutionProcessor(k_stop_microseconds);
 	} while (i != 0);
 	CHIP(k_chip_command) = 0;
 }
@@ -325,7 +333,8 @@ BOOLEAN __stdcall chip_interrupt_routine(KINTERRUPT *, void *stack)
 	return ((c_stack *)stack)->chip_interrupt();
 }
 
-// Is called by the kernel after chip_interrupt.
+// Is called by the kernel soon after an interrupt, at dispatch level (a deferred procedure call): does the work that
+// chip_interrupt has left.
 // @retail 0x3d671a
 void __stdcall chip_routine(KDPC *, void *stack, void *, void *)
 {
@@ -357,7 +366,7 @@ void c_stack::chip_run()
 }
 
 // Sets speed and duplex by the state of the cable, if that has changed; the chip is off meanwhile. `first` is set at the start:
-// then the chip is still off and stays so.
+// then the chip is still off and stays so. The first parameter is not used.
 // @retail 0x3d5f55
 void c_stack::chip_check_cable(long, long first)
 {
@@ -381,8 +390,9 @@ void c_stack::chip_check_cable(long, long first)
 	chip_link = link;
 }
 
-// Looks through the blocks that the chip has filled: hands the good packets for this console or for everybody to receive_packet,
-// drops damaged ones and those for others, and gives the chip all buffers back.
+// Looks through the blocks that the chip has filled: hands the packets for this console or for everybody to receive_packet, drops
+// those for others and those with an error, and gives the chip all buffers back. A packet whose only error is that of its frame
+// (some bits too many) is good all the same; the chip may then have counted one byte too many.
 // @retail 0x3d607a
 void c_stack::chip_receive()
 {
@@ -417,7 +427,7 @@ void c_stack::chip_receive()
 				}
 				data = (byte *)(header + 1);
 				size -= sizeof(*header);
-				if (*(dword *)&header->destination.bytes[0] == 0xffffffff && *(word *)&header->destination.bytes[4] == 0xffff)
+				if (MAC_IS_EVERYBODY(header->destination))
 					packet_flags = k_packet_broadcast;
 				else if (memcmp(&header->destination, &mac, sizeof(mac)) != 0)
 					goto next;
@@ -510,26 +520,26 @@ void c_stack::chip_finish_sent()
 	}
 }
 
-// Sends what is queued and waits until the chip is through with it, at most half a second. A driver is only asked to do the same,
-// if it is new enough for that.
+// Sends what is queued and waits until the chip is through with it, at most half a second. A driver is only asked to do that, and
+// only if its version is new enough (k_driver_flush_version).
 // @retail 0x3d64ac
 void c_stack::chip_flush()
 {
 	if (driver != 0)
 	{
-		if (driver->more_magic == k_driver_more_magic && driver->version >= 2)
+		if (driver->more_magic == k_driver_more_magic && driver->version >= k_driver_flush_version)
 			driver->flush();
 	}
 	else if ((flags & k_stack_chip_started) && !(flags & k_stack_chip_halted))
 	{
 		output_run();
-		for (long i = 10000; i != 0; i--)    // 50 microseconds each
+		for (long i = k_flush_tries; i != 0; i--)
 		{
 			if (chip_packets.head == 0)
 				break;
 			CHIP(k_chip_command) = k_command_send;
 			chip_finish_sent();
-			KeStallExecutionProcessor(50);
+			KeStallExecutionProcessor(k_flush_microseconds);
 		}
 	}
 }
@@ -547,20 +557,20 @@ void c_stack::chip_tick()
 }
 
 // Sets the hardware address: the wanted one, or our own if that is 0, all zeros or the address of a group. A driver gets what is
-// wanted as it is, if it is new enough for that.
+// wanted as it is, if its version is new enough (k_driver_set_mac_version).
 // @retail 0x3d63fb
 void c_stack::chip_set_mac(const s_mac *wanted)
 {
 	if (driver != 0)
 	{
-		if (driver->more_magic == k_driver_more_magic && driver->version >= 1)
+		if (driver->more_magic == k_driver_more_magic && driver->version >= k_driver_set_mac_version)
 			driver->set_mac(wanted, &mac);
 	}
 	else
 	{
 		s_mac *current = &mac;        // the pointer is there for the code of the other branch (docs/STEERED.md)
 		s_mac copy = own_mac;
-		if (wanted != 0 && (*(const dword *)&wanted->bytes[0] != 0 || *(const word *)&wanted->bytes[4] != 0) && !(wanted->bytes[0] & 1))
+		if (wanted != 0 && (*(const dword *)&wanted->bytes[0] != 0 || *(const word *)&wanted->bytes[4] != 0) && !(wanted->bytes[0] & k_mac_group))
 			copy = *wanted;
 		if (memcmp(current, &copy, sizeof(copy)) != 0)
 		{
@@ -607,12 +617,13 @@ void s_adapter::packet_sent(s_packet *packet)
 	(AROUND(c_stack, adapter, this)->*packet->release)(packet);
 }
 
-// Is called by the driver when it has received a packet; hands it on. `flags`: 1 for a packet to everybody.
+// Is called by the driver when it has received a packet; hands it on. `flags`: k_driver_broadcast or 0. `type`: from the Ethernet
+// header.
 // @retail 0x3d6671
 void s_adapter::packet_received(dword flags, void *data, word size, dword type)
 {
 	s_short_packet packet;
-	packet.set(data, size, (flags & 1) * k_packet_broadcast);
+	packet.set(data, size, (flags & k_driver_broadcast) * k_packet_broadcast);
 	AROUND(c_stack, adapter, this)->receive_packet((s_packet *)&packet, type);
 }
 

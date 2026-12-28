@@ -51,7 +51,7 @@ CHECK_SIZE(s_name_message, 0xc);
 
 // Starts to ask the name servers for the addresses of a name. `out` gets the place of the result, which the caller frees with
 // free_lookup: its status is WSAEINPROGRESS until the lookup ends, with 0 or an error; then `event` is set, if it is not 0.
-// Returns 0 if the lookup has begun, WSAEFAULT if it is not a good name, or another error.
+// Returns 0 if the lookup has begun, WSAEFAULT if it is not a good name, WSASYSCALLFAILURE if `event` is no event, or WSAENOBUFS.
 // @retail 0x3d7084
 long c_stack::start_lookup(const char *name, HANDLE event, s_lookup_result **out)
 {
@@ -64,8 +64,7 @@ long c_stack::start_lookup(const char *name, HANDLE event, s_lookup_result **out
 		return WSAENOBUFS;
 	if (event != 0)
 	{
-		void *object;
-		lookup->event = ObReferenceObjectByHandle(event, &ExEventObjectType, &object) == 0 ? (KEVENT *)object : 0;
+		lookup->event = reference_event(event);
 		if (lookup->event == 0)
 		{
 			heap_free(lookup);
@@ -153,8 +152,8 @@ void c_stack::lookup_ask(s_lookup *lookup)
 	send_ip_packet(packet, server, k_protocol_udp, 0);
 }
 
-// Takes an answer of a name server: up to eight addresses, with which the lookup ends, or that there is no such name. After any
-// other answer the lookup goes on until its time is over.
+// Takes an answer of a name server: up to k_lookup_address_count addresses, with which the lookup ends, or that there is no such
+// name. After any other answer the lookup goes on until its time is over.
 // @retail 0x3d6e80
 void c_stack::lookup_receive(s_packet *packet, s_udp_header *udp, dword size)
 {
@@ -284,9 +283,9 @@ failed:
 	return 1;
 }
 
-// Reads a name out of a message, from `from` on. A part that starts with two set bits points back to an earlier place, where the
-// name goes on; what stands behind the name in the message comes after the first such pointer. Returns this place, or 0 if the
-// name is damaged.
+// Reads a name out of a message, from `from` on. Returns the place behind it in the message, or 0 if the name is damaged. Where a
+// part of the name should begin, a pointer may stand instead: a byte with its two highest bits set and one more, which give an
+// earlier place in the message where the name goes on. The name then ends behind the first such pointer, else behind its 0.
 // @retail 0x3d6b8c
 const byte *s_wire_name::decode(const void *message, const byte *end, const byte *from)
 {

@@ -18,7 +18,18 @@ enum { k_renew_ticket_size = 0x514 };    // room for the longest ticket that can
 // then the number of the packet and the index (4 bytes each, see s_trailer), and zeros up to a multiple of 4.
 __forceinline dword signed_size(dword readable_size) { return (readable_size + 2 * sizeof(dword) + 3) & ~3; }
 
-// returns the new flags
+// True if the digest in the trailer of an encrypted packet is the right one. It is lost afterwards: the fields that belong to the
+// digest take its place. `data` is where the secret part begins, `digest` is room for k_packet_digest_size bytes. The references
+// are worded for the compiler.
+__forceinline bool has_right_digest(const void *hash_key, const byte *data, const dword &secret_size, const dword &fields_size, const dword &fields_inside,
+	const dword &clear_size, s_trailer *trailer, dword sequence, const dword &index, byte *digest)
+{
+	memcpy(digest, trailer->digest, k_packet_digest_size);
+	trailer->begin_digest(sequence, index);
+	return hmac_is_right(hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size, digest, k_packet_digest_size) != 0;
+}
+
+// Changes the type of a packet and leaves its other flags alone. Returns all flags as they are then.
 __forceinline dword set_type(s_packet *packet, dword type)
 {
 	dword flags = (packet->flags & ~k_packet_type) | type;
@@ -73,7 +84,7 @@ void c_stack::send_protected_packet(s_packet *packet, s_channel *channel, s_rout
 			if (send_rate > 0 && channel != server)
 			{
 				dword flags = packet->flags;
-				if (packet->has_datagram() || packet->has_stream())
+				if (packet->has_unsplit_datagram() || packet->has_stream())
 				{
 					dword now = KeTickCount;
 					dword next = send_done_milliseconds;
@@ -127,8 +138,9 @@ void c_stack::send_protected_packet(s_packet *packet, s_channel *channel, s_rout
 	ip_send(packet, route);
 }
 
-// Decrypts a packet that was sent already, so that it can be changed and sent again; its digest is lost. False if the channel is
-// not open any more or has other keys now: then the packet must not be sent.
+// Decrypts a packet that was sent already, so that it can be changed and sent again. Its digest is lost. False if the packet must
+// not be sent again: the channel is not open any more, the digest does not fit its keys, as when they have changed, or the secret
+// part is not a whole number of blocks.
 // @retail 0x3d16ad
 long c_stack::packet_unprotect(s_packet *packet, dword address)
 {
@@ -142,9 +154,7 @@ long c_stack::packet_unprotect(s_packet *packet, dword address)
 	dword sequence = (packet->sequence_high << 16) | trailer->sequence;
 	byte *data = header + sizeof(s_secure_header);
 	byte digest[k_packet_digest_size];
-	memcpy(digest, trailer->digest, sizeof(digest));
-	trailer->begin_digest(sequence, ((s_secure_header *)header)->index);
-	if (!hmac_is_right(channel->send.hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size, digest, sizeof(digest)))
+	if (!has_right_digest(channel->send.hash_key, data, secret_size, fields_size, fields_inside, clear_size, trailer, sequence, ((s_secure_header *)header)->index, digest))
 		return 0;
 	if (secret_size > 0)
 	{
@@ -158,8 +168,10 @@ long c_stack::packet_unprotect(s_packet *packet, dword address)
 }
 
 // Takes a packet on the port of the channels. A message outside of a channel goes to receive_open_message. Any other packet
-// belongs to a channel, or went to everybody: finds the keys, refuses numbers that are too old or were there before, finds the
-// parts of the packet, checks the digest, decrypts, and hands the content on. What is not right is dropped.
+// belongs to a channel, or went to everybody on the local network. The steps: find the keys, and in a channel the whole number of
+// the packet, which must not be too old, too far ahead or there already; find the parts of the packet; check the digest; decrypt
+// the secret part and check its padding; note the packet in the channel, where the first one lets the packets go that have
+// waited; hand the content to receive_channel_message, TCP or UDP. A packet that fails a check is dropped.
 // @retail 0x3d52d8
 void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size)
 {
@@ -248,7 +260,7 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 			flags |= k_packet_secure_tcp;
 			fields_size += k_tcp_fields_sent;
 		}
-		fields_inside = padding < fields_size ? padding : fields_size;
+		fields_inside = fields_in_padding(padding, fields_size);
 		if (secret_size < fields_size - fields_inside + padding + sizeof(s_trailer))
 			return;
 		secret_size = fields_inside - fields_size + secret_size - sizeof(s_trailer);
@@ -260,8 +272,8 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 			if (type == k_code_split)
 			{
 				dword units = ((byte *)trailer)[-1];
-				flags |= (units << 8) | k_packet_has_size;    // PACKET_SET_SECRET_SIZE(units * 8), of which retail has no mask here
-				secret_size = units * 8;
+				flags |= (units << 8) | k_packet_has_size;    // PACKET_SET_SECRET_SIZE(secret_size); worded for the compiler, retail has no mask here
+				secret_size = units * sizeof(s_block8);
 				if (size < fields_size - fields_inside + secret_size + sizeof(s_trailer) + 1)
 					return;
 				clear_size = fields_inside - fields_size - secret_size + size - sizeof(s_trailer);
@@ -284,9 +296,7 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 		return;
 	// the digest
 	byte digest[k_packet_digest_size];
-	memcpy(digest, trailer->digest, sizeof(digest));
-	trailer->begin_digest(sequence, header->index);
-	if (!hmac_is_right(hash_key, k_key_size, payload + secret_size, signed_size(fields_size - fields_inside + clear_size), payload, secret_size, digest, sizeof(digest)))
+	if (!has_right_digest(hash_key, payload, secret_size, fields_size, fields_inside, clear_size, trailer, sequence, header->index, digest))
 	{
 		// another key: is it a console with this title, but another version of it?
 		if (broadcast)
@@ -517,8 +527,9 @@ void c_stack::channel_renew(s_channel *channel)
 	channel_send_message(channel, k_message_renew, &renewal.user_bits, sizeof(renewal) - sizeof(renewal.header), ticket, ticket_size);
 }
 
-// Takes a message for the stack itself: the other side closes the channel, sends notices for the users, passes on a message,
-// answers a probe or an echo, or confirms that it has a new ticket. Messages that are damaged or of another type are ignored.
+// Takes a message for the stack itself: the other side closes the channel, shows that it is still there, sends notices for the
+// users, passes on a message of another console, answers a probe or an echo, or confirms a new ticket. A message of another type
+// or with a wrong size is ignored. If the last notice of a message is cut off, the complete ones in front of it count.
 // @retail 0x3d5076
 void c_stack::receive_channel_message(s_packet *packet, s_channel *channel, dword sequence, void *data, dword size)
 {

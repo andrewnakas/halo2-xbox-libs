@@ -30,11 +30,40 @@ __forceinline long is_pair(const s_probe_set *set, const s_probe_target *target)
 	return set->probe_count > 0 && target->state != k_target_data;
 }
 
-// Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. `out` gets
-// the place of the results, which fill themselves until the caller frees them with free_probe. `event`, which may be 0, is set
-// when an answer has come (from a server only for the first one and at half time) and when a target is through. A target that
-// cannot be measured is through at once, without a result. `answers`: how many pairs shall come back from each target, 0 for the
-// data only; `bits`: the rate for sending, 0 for the usual one. Returns 0, or WSAENOBUFS.
+// Fills in the result of a target that is this console itself, if it has a listener for the key: what that would answer, and the
+// highest rates. The times stay 0.
+__forceinline void answer_for_ourselves(c_stack *stack, s_probe_set *set, s_probe_target *target, dword index)
+{
+	s_security_key *key = stack->key_find(&target->key_id);
+	if (key == 0)
+		return;
+	s_listener *listener = key->listener;
+	if (listener == 0)
+		return;
+	s_quality *result = &set->results.targets[index];
+	if (!listener->enabled)
+		result->flags |= k_quality_refused;
+	if (listener->data_size > 0)
+	{
+		memcpy(target->data, listener->data, listener->data_size);
+		result->data = target->data;
+		result->data_size = (word)listener->data_size;
+		result->flags |= k_quality_has_data;
+	}
+	result->sent = (word)set->wanted_count;
+	result->received = (word)set->wanted_count;
+	result->flags |= k_quality_final | k_quality_answered;
+	result->up_rate = k_highest_rate;
+	result->down_rate = k_highest_rate;
+	stack->probe_set_event(set);
+}
+
+// Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. Returns 0, or
+// WSAENOBUFS. `out` gets the place of the results, which fill themselves until the caller frees them with free_probe. `answers`:
+// how many pairs shall come back from each target, 0 for the data only. `bits`: the rate for sending in bits per second, 0 for
+// the usual one. `event`, which may be 0, is set each time a target is through; before that for each complete pair of a console
+// and for the first one of a server, and with k_probe_large_packets when half of the pairs of a server are there. A target that
+// cannot be reached is through at once: its result is final, but has no times and no rates.
 // @retail 0x3d915c
 long c_stack::start_probe(dword console_count, const s_console_address **consoles, const s_block8 **ids, const void **keys,
 	dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits, dword flags, HANDLE event, s_probe_results **out)
@@ -69,31 +98,8 @@ long c_stack::start_probe(dword console_count, const s_console_address **console
 			probe_set_state(set, target, k_target_done);
 		else if (memcmp(&mac, &target->console.mac, sizeof(mac)) == 0)
 		{
-			// this console itself: the listener can be asked without a packet
-			s_security_key *key = key_find(&target->key_id);
-			if (key != 0)
-			{
-				s_listener *listener = key->listener;
-				if (listener != 0)
-				{
-					s_quality *result = &set->results.targets[i];
-					if (!listener->enabled)
-						result->flags |= k_quality_refused;
-					if (listener->data_size > 0)
-					{
-						memcpy(target->data, listener->data, listener->data_size);
-						result->data = target->data;
-						result->data_size = (word)listener->data_size;
-						result->flags |= k_quality_has_data;
-					}
-					result->sent = (word)set->wanted_count;
-					result->received = (word)set->wanted_count;
-					result->flags |= k_quality_final | k_quality_answered;
-					result->up_rate = k_highest_rate;
-					result->down_rate = k_highest_rate;
-					probe_set_event(set);
-				}
-			}
+			// this console itself: no packet is needed
+			answer_for_ourselves(this, set, target, i);
 			probe_set_state(set, target, k_target_done);
 		}
 		else if (KEY_KIND(&target->key_id) == k_key_online)
@@ -213,6 +219,7 @@ s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dwor
 	dword probe_size = probe_count * sizeof(s_probe);
 	dword data_size = parameters.probe_data_size * k_probe_data_unit;
 	dword sort_size = probe_count != 0 ? probe_count * (2 * sizeof(dword) + sizeof(s_probe_group)) : 0;
+	// one block for all: the set, for each target its record, its result, its data and its pairs, and the room to sort
 	dword size = target_count * (sizeof(s_probe_target) + sizeof(s_quality) + data_size + probe_size) + sort_size + sizeof(s_probe_set) - sizeof(s_quality);
 	s_probe_set *set = (s_probe_set *)ExAllocatePoolWithTag(size, 'HTEN');
 	if (set == 0)
@@ -222,10 +229,7 @@ s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dwor
 	initialize_timer(&set->timer, &c_stack::probe_timer_due);
 	LINK_INITIALIZE(&set->ready);
 	LINK_INITIALIZE(&set->waiting);
-	{
-		void *object;
-		set->event = event != 0 && ObReferenceObjectByHandle((HANDLE)event, &ExEventObjectType, &object) == 0 ? (KEVENT *)object : 0;
-	}
+	set->event = reference_event((HANDLE)event);
 	set->flags = flags;
 	set->bits_per_second = bits != 0 ? MINIMUM(MAXIMUM(bits, k_lowest_rate), k_highest_rate) : parameters.probe_kilobits * 1000;
 	set->next_send_milliseconds = KeTickCount;
@@ -581,7 +585,8 @@ void c_stack::probe_send_invitation(s_probe_set *set, s_probe_target *target)
 	probe_send(set, target);
 }
 
-// Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second pair is larger.
+// Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second one, of pairs and
+// single probes alike, is larger by k_large_probe_extra zeros.
 // @retail 0x3d7bd6
 void c_stack::probe_send_in_channel(s_probe_set *set, s_probe_target *target)
 {

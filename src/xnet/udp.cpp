@@ -11,7 +11,8 @@ __forceinline bool is_secure_port(word port, word own)
 }
 
 // Checks a UDP header and hands the packet on: to receive_protected_packet if it came to the port of the channels, else to DHCP,
-// to the name lookup, or to the sockets. A packet from this console itself has no checksum and never goes to DHCP or the lookup.
+// to the name lookup, or to the sockets. A damaged one is dropped. For a packet from this console itself the checksum is not
+// looked at, and it never goes to DHCP or the lookup.
 // @retail 0x3d586b
 void c_stack::udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size)
 {
@@ -53,8 +54,8 @@ void c_stack::udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *
 }
 
 // Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody.
-// One without protection is dropped if the socket has not allowed that (k_socket_plain). `clear`: the clear part of a split
-// datagram.
+// One without protection is dropped if the socket has not allowed that (k_socket_plain), unless it comes from this console
+// itself. `clear`: the clear part of a split datagram.
 // @retail 0x3df8d3
 void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *clear, dword clear_size)
 {
@@ -234,7 +235,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		clear_size = size - secret_size - sizeof(secret_size);
 		size = secret_size;
 	}
-	// the type of the packet; send_ip_packet drops a plain one without k_packet_plain
+	// the type of the packet; a plain one without k_packet_plain gets only as far as this console, see send_packet
 	if (address.is_made_up())
 		flags |= split ? k_packet_secure_split : k_packet_secure_udp;
 	else if (address.value == k_address_everybody)
@@ -323,8 +324,9 @@ void c_stack::udp_packet_sent(s_packet *packet)
 	packet_free(packet);
 }
 
-// Sets the only address that the socket talks to, or takes it back if address and port are 0. A new address throws away the
-// datagrams that nobody has read. A socket without a port gets one. Returns 0 or a status.
+// Sets the address and port to which the socket sends if a request names no other, and the only ones from which it takes
+// datagrams; 0 for both takes them back. Any change throws away the datagrams that nobody has read. With a new address a socket
+// without a port gets one. Returns 0 or a status.
 // @retail 0x3df61c
 long c_stack::udp_connect(s_socket *socket, dword address, s_port port)
 {

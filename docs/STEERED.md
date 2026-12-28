@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**106 entries** in groups A to F, which name 124 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -122,13 +122,15 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3d63fb `xnet/chip.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch (8 rows).
 - 3d430a `xnet/channel_messages.cpp`: `channel->remote_port = (word)(dword &)port;` for a parameter of 16 bits. Why: retail loads the whole dword (1 row).
 - 3d480f `xnet/channel_messages.cpp`: `s_times *times = (s_times *)&channel->receive_time`, a structure of its own for two stores, and the inline function `is_whole` for `(size & 7) == 0`. Why: a register for the address (2 rows), and a second copy of the size (5 rows).
-- 3dbf00 `xnet/ppp.cpp`: four `if`s in a row with the same body in place of one condition with `||`. Plausible. Why: retail has the call four times (more than 100 rows).
+- 3dbf00 `xnet/ppp.cpp`: four `if`s in a row with the same body in place of one condition with `||`. Plausible. Why: retail has the call four times (more than 100 rows). In the same function the offer of a server is kept for the program in place and not by an inline function, because it goes on with variables of the function: with their own copies 21 rows are wrong.
 - 3d3c01 `xnet/logon.cpp`: `s_watch *watch = (s_watch *)users`, the users and the member behind them as one structure. Why: the array behind them is reached through the pointer to the users (22 rows).
 - 3d6e80, 3d6b8c `xnet/lookup.cpp`: `part - end == 0`, `found - k_lookup_address_count == 0`, `end - in == 0` for comparisons with `==`. Why: retail subtracts (2, 18 and 6 rows). In 3d6b8c also `count <= 0` for `== 0`, of a byte without a sign (1 row).
 - 3d03ea, 3cfd9b `xnet/packets.cpp`: `HAS_FLAG(flags, k_packet_ppp) << 3` for `* k_ppp_head_size`, and `fields_size <<= 1` for `*= 2`. Why: retail shifts (8 rows); other registers (28 rows).
 - 3da4de `xnet/address.cpp`: `SECONDS(parameters.guess_time) / SECONDS(1)` for a time that is given in ticks, twice. Plausible (a number of seconds in fifths). Why: retail multiplies by 5 and divides by 5 (6 rows).
 - 3d1664 `xnet/channels.cpp`: `address == 0 || (byte)address != 0` for `!is_made_up()`. Why: the order of two exits (6 rows).
-- 3d298f, 3d52d8 `xnet/channel_packets.cpp`: `channel->is_server`, a bit field, for the flag that all other places test with a mask; `units << 8` for `PACKET_SET_SECRET_SIZE(units * 8)`. Why: retail shifts the flag, and has no mask for the size (4 and 1 rows).
+- 3d298f, 3d52d8, 3d16ad `xnet/channel_packets.cpp`: `channel->is_server`, a bit field, for the flag that all other places test with a mask; `units << 8` for `PACKET_SET_SECRET_SIZE(secret_size)`. Why: retail shifts the flag, and has no mask for the size (4 and 1 rows). In 3d16ad the inline function `has_right_digest` takes numbers by reference, and the room for the old digest from its caller. Why: when the values are read (46 rows with plain values, 2 with a room of its own).
+- 3cebe3, 3ced9f `xnet/sockets.cpp`: the inline function `finish_at_once` takes the event, the flags and the number of bytes by reference or through a pointer. Why: retail reads each of them only when it is stored (43 and 19 rows).
+- 3d0130 `xnet/stack_base.cpp`: `size` counts bytes at first and units of 32 bytes later, and `asked` keeps the bytes. Plausible. Why: with a variable of its own for the units the compiler does not make the copy (6 rows).
 - 3d1cef, 3d19ad `xnet/logon.cpp`: `* SECONDS(1) / 1000` for `/ k_tick_milliseconds`, and `NOTICE_LESS_ONE(own) != size - 1` for `NOTICE_SIZE(own) != size`. Plausible. Why: retail has both steps (34 rows) and the subtraction (2 rows).
 - 3ce35a `xnet/socket_options.cpp`: two labels, `bad_default` and `bad`, at one place. Why: the order of the exits (5 rows).
 - 3dd914 `xnet/tcp_connection.cpp`: `!HAS_FLAG(socket->flags, k_socket_ending)`, a shift, for a flag tested with a mask elsewhere. Why: zero register and frame of the whole function (32 rows).

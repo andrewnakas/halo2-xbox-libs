@@ -1,6 +1,7 @@
 // A connection by PPP over Ethernet (RFC 2516 and 1661): the search for a server, the options of both sides, name and password.
-// The states (k_search_ppp_...) are in address.cpp. Begin with ppp_next_state for the way through them and with pppoe_receive for
-// packets that come in.
+// Begin with ppp_next_state for the way through the states (k_search_ppp_... in xnet.h) and with pppoe_receive for packets that
+// come in. address_set_state in address.cpp calls the functions that send for each state, and address_timed_out goes on when no
+// answer comes.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 #include "layout_checks.h"
@@ -58,6 +59,8 @@ enum
 	k_ppp_options_room = 0x1c,    // for the options that we send
 	k_ppp_control_size = 4,       // of s_ppp_control without its data
 	k_option_head_size = 2,       // of an option: its type and its size
+
+	k_pppoe_tag = 'ITEN',         // of the memory for packets of the search and the end
 };
 
 enum                              // what ppp_handle_option returns
@@ -139,8 +142,30 @@ __forceinline void apply_options(c_stack *stack, s_ppp_control *message, dword s
 	}
 }
 
+// Keeps the parts of an offer that have to stand in our answer (pppoe_send_discovery): the service and, unless they are 0, what
+// the server wants back. False if there is no memory.
+__forceinline bool keep_parts(c_stack *stack, const s_tag *service, const s_tag *cookie, const s_tag *relay)
+{
+	dword service_size = _byteswap_ushort(service->size) + sizeof(s_tag);
+	dword cookie_size = cookie != 0 ? _byteswap_ushort(cookie->size) + sizeof(s_tag) : 0;
+	dword relay_size = relay != 0 ? _byteswap_ushort(relay->size) + sizeof(s_tag) : 0;
+	dword parts_size = service_size + cookie_size + relay_size;
+	stack->heap_free(stack->ppp_offers);
+	stack->ppp_offers = (s_ppp_offers *)stack->heap_allocate(sizeof(stack->ppp_offers->count) + parts_size, k_ppp_offers_tag);
+	if (stack->ppp_offers == 0)
+		return false;
+	stack->ppp_offers->count = parts_size;
+	if (service_size > 0)
+		memcpy(stack->ppp_offers->parts, service, service_size);
+	if (cookie_size > 0)
+		memcpy(stack->ppp_offers->parts + service_size, cookie, cookie_size);
+	if (relay_size > 0)
+		memcpy(stack->ppp_offers->parts + cookie_size + service_size, relay, relay_size);
+	return true;
+}
+
 // Prepares the next step of a PPP connection and goes to it: the options of the link, the password, the options of the addresses,
-// the end. A server that wants no password lets that step be left out; without an address at the end the search has failed.
+// the end. The step for the password is left out if the server wants none. Without an address at the end the search has failed.
 // @retail 0x3da86a
 void c_stack::ppp_next_state(byte state)
 {
@@ -150,21 +175,21 @@ void c_stack::ppp_next_state(byte state)
 		ppp_link = k_ppp_asked;
 		ppp_receive_size = k_ppp_packet_size;
 		ppp_magic = ppp_magic != 0 ? ppp_magic : random_dword();
-		ppp_refused &= ~(k_ppp_without_magic | k_ppp_without_size | k_ppp_wants_plain | k_ppp_wants_digest);
+		ppp_option_flags &= ~(k_ppp_without_magic | k_ppp_without_size | k_ppp_wants_plain | k_ppp_wants_digest);
 		ppp_logon = k_ppp_logon_not_yet;
 		link_state = PPP_PHASE(link_state, k_ppp_phase_link);
 	}
 	if (state == k_search_ppp_password)
 	{
-		if (!(ppp_refused & (k_ppp_wants_plain | k_ppp_wants_digest)))
+		if (!(ppp_option_flags & (k_ppp_wants_plain | k_ppp_wants_digest)))
 		{
 			ppp_logon = k_ppp_logon_none;
 			state = k_search_ppp_address;
 		}
 		else
 		{
-			ppp_logon = ppp_refused & k_ppp_wants_plain ? k_ppp_logon_plain : k_ppp_logon_digest;
-			link_state = PPP_PHASE(link_state, k_ppp_phase_password) | (ppp_refused & k_ppp_wants_plain ? k_ppp_password_plain : k_ppp_password_digest);
+			ppp_logon = ppp_option_flags & k_ppp_wants_plain ? k_ppp_logon_plain : k_ppp_logon_digest;
+			link_state = PPP_PHASE(link_state, k_ppp_phase_password) | (ppp_option_flags & k_ppp_wants_plain ? k_ppp_password_plain : k_ppp_password_digest);
 		}
 	}
 	if (state == k_search_ppp_address)
@@ -173,7 +198,7 @@ void c_stack::ppp_next_state(byte state)
 		ppp_ip = k_ppp_asked;
 		link_state = PPP_PHASE(link_state, k_ppp_phase_address);
 		if (state_flags & k_search_own_name_servers)
-			ppp_refused |= k_ppp_without_name_servers;
+			ppp_option_flags |= k_ppp_without_name_servers;
 	}
 	if (state == k_search_ppp_ready)
 	{
@@ -204,7 +229,7 @@ void c_stack::pppoe_send_discovery()
 	// from the second try on a search goes out twice, with the official type and with the other one
 	for (long count = search && state_tries > 0 ? 2 : 1; count != 0; count--)
 	{
-		s_packet *packet = packet_allocate('ITEN', k_packet_has_ethernet | k_packet_from_heap, size + k_pppoe_head_size, 0, 0, 0);
+		s_packet *packet = packet_allocate(k_pppoe_tag, k_packet_has_ethernet | k_packet_from_heap, size + k_pppoe_head_size, 0, 0, 0);
 		if (packet == 0)
 			break;
 		s_discovery_packet *out = (s_discovery_packet *)packet->ethernet_header();
@@ -242,7 +267,9 @@ void c_stack::pppoe_send_discovery()
 // Takes a packet of PPP over Ethernet. In the search: the offer of a server, which is kept for the program or answered at once;
 // the session that it gives us; or the end of the session. In a session: an IP packet, or a control message about options or the
 // password. What does not fit the state is ignored, as is an offer if there is no memory to answer it; an offer or a session that
-// is damaged leaves its bit in link_state (k_pppoe_...).
+// is damaged leaves its bit in link_state (k_pppoe_...). The steps, with a remark at each: is it a good answer to our question;
+// its parts; an offer: is it what the settings want, keep it for the program, or take it; the session; and at the end packets of
+// a session that stands.
 // @retail 0x3dbf00
 void c_stack::pppoe_receive(s_packet *packet, dword type)
 {
@@ -255,6 +282,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 	{
 		if (message->code == k_pppoe_offer || message->code == k_pppoe_session)
 		{
+			// an answer to our question: it must fit the state, and only a session has a number
 			long is_offer = message->code == k_pppoe_offer;
 			if ((is_offer && search_state != k_search_ppp_server) || (!is_offer && search_state != k_search_ppp_session))
 				return;
@@ -303,7 +331,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 					if (tag->type == k_tag_service)
 					{
 						if ((wanted_size == 0 && (service == 0 || _byteswap_ushort(service->size) == 0))
-							|| (wanted_size != 0 && same_name(ppp_service, wanted_size, content, tag_size)))
+							|| (wanted_size != 0 && same_name_first_half(ppp_service, wanted_size, content, tag_size)))
 							service = tag;
 					}
 					else if (tag->type == k_tag_server_name)
@@ -350,17 +378,18 @@ bad:
 				const char *text = (const char *)(name + 1);
 				dword text_size = _byteswap_ushort(name->size);
 				dword own_size = strlen(ppp_server_name);
-				if (own_size != 0 && !same_name(ppp_server_name, own_size, text, text_size))
+				if (own_size != 0 && !same_name_first_half(ppp_server_name, own_size, text, text_size))
 				{
 					link_state |= k_pppoe_other_server;
 					return;
 				}
 				if (state_flags & k_search_collects_servers)
 				{
-					// keeps the offer for the program, once for each server. The message is read again, now for all of its services
+					// keeps the offer for the program, once for each server. The message is read again, now for all of its services. Worded for
+					// the compiler: this stands here and not in a function of its own, because it goes on with the variables from above
 					s_ppp_offer *offer = ppp_offers->offers;
 					for (dword count = ppp_offers->count; count > 0; count--, offer++)
-						if (same_name(text, text_size, offer->name, strlen(offer->name)))
+						if (same_name_first_half(text, text_size, offer->name, strlen(offer->name)))
 							return;
 					memcpy(offer->name, text, text_size > sizeof(offer->name) - 1 ? sizeof(offer->name) - 1 : text_size);
 					s_tag *part = first;
@@ -388,22 +417,9 @@ bad:
 					return;
 				}
 
-				// takes this server: keeps the parts of its offer that have to stand in our answer (pppoe_send_discovery)
-				dword service_size = _byteswap_ushort(service->size) + sizeof(s_tag);
-				dword cookie_size = cookie != 0 ? _byteswap_ushort(cookie->size) + sizeof(s_tag) : 0;
-				dword relay_size = relay != 0 ? _byteswap_ushort(relay->size) + sizeof(s_tag) : 0;
-				dword parts_size = service_size + cookie_size + relay_size;
-				heap_free(ppp_offers);
-				ppp_offers = (s_ppp_offers *)heap_allocate(sizeof(ppp_offers->count) + parts_size, 'JTEN');
-				if (ppp_offers == 0)
+				// takes this server
+				if (!keep_parts(this, service, cookie, relay))
 					return;
-				ppp_offers->count = parts_size;
-				if (service_size > 0)
-					memcpy(ppp_offers->parts, service, service_size);
-				if (cookie_size > 0)
-					memcpy(ppp_offers->parts + service_size, cookie, cookie_size);
-				if (relay_size > 0)
-					memcpy(ppp_offers->parts + cookie_size + service_size, relay, relay_size);
 				ppp_mac = ethernet->source;
 				address_set_state(k_search_ppp_session, 0);
 				return;
@@ -473,7 +489,7 @@ bad:
 // @retail 0x3d9ecf
 void c_stack::pppoe_send_end(const s_mac *to, word type, word session)
 {
-	s_packet *packet = packet_allocate('ITEN', k_packet_has_ethernet | k_packet_from_heap, k_pppoe_head_size, 0, 0, 0);
+	s_packet *packet = packet_allocate(k_pppoe_tag, k_packet_has_ethernet | k_packet_from_heap, k_pppoe_head_size, 0, 0, 0);
 	if (packet != 0)
 	{
 		s_ethernet_header *ethernet = (s_ethernet_header *)packet->ethernet_header();
@@ -559,6 +575,7 @@ void c_stack::ppp_send_message(word protocol, byte code, byte id, const void *a,
 }
 
 // Asks the server for the options that we want, of the link or of the addresses by the state, without those that it has refused.
+// Without memory nothing is sent; address_timed_out asks again.
 // @retail 0x3da404
 void c_stack::ppp_send_options()
 {
@@ -567,24 +584,24 @@ void c_stack::ppp_send_options()
 	word protocol;
 	if (search_state == k_search_ppp_link)
 	{
-		if (!(ppp_refused & k_ppp_without_size))
+		if (!(ppp_option_flags & k_ppp_without_size))
 		{
 			out[0] = k_lcp_size;
 			out[1] = k_option_size_word;
 			*(word *)(out + k_option_head_size) = _byteswap_ushort(ppp_receive_size);
 			out += out[1];
 		}
-		if (!(ppp_refused & k_ppp_without_magic))
+		if (!(ppp_option_flags & k_ppp_without_magic))
 			out = add_option(out, k_lcp_magic, &ppp_magic);
 		protocol = k_ppp_lcp;
 	}
 	else
 	{
-		if (!(ppp_refused & k_ppp_without_address))
+		if (!(ppp_option_flags & k_ppp_without_address))
 			out = add_option(out, k_ipcp_address, &new_address);
-		if (!(ppp_refused & k_ppp_without_name_server_1))
+		if (!(ppp_option_flags & k_ppp_without_name_server_1))
 			out = add_option(out, k_ipcp_name_server_1, &new_name_servers[0]);
-		if (!(ppp_refused & k_ppp_without_name_server_2))
+		if (!(ppp_option_flags & k_ppp_without_name_server_2))
 			out = add_option(out, k_ipcp_name_server_2, &new_name_servers[1]);
 		protocol = k_ppp_ipcp;
 	}
@@ -620,7 +637,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 				if (code != k_ppp_configure_reject && value <= k_ppp_packet_size)
 					ppp_receive_size = value;
 				else
-					ppp_refused |= k_ppp_without_size;
+					ppp_option_flags |= k_ppp_without_size;
 			}
 			return k_option_good;
 		}
@@ -651,7 +668,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			else if (apply && code != k_ppp_configure_ack)
 			{
 				if (code == k_ppp_configure_reject)
-					ppp_refused |= k_ppp_without_magic;
+					ppp_option_flags |= k_ppp_without_magic;
 				else
 					ppp_magic = random_dword();
 			}
@@ -668,7 +685,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			{
 				// this keeps an earlier wish and forgets what the server has refused
 				if (apply && out == 0)
-					ppp_refused = (digest ? k_ppp_wants_digest : 0) | (plain ? k_ppp_wants_plain : 0) | (ppp_refused & (k_ppp_wants_plain | k_ppp_wants_digest));
+					ppp_option_flags = (digest ? k_ppp_wants_digest : 0) | (plain ? k_ppp_wants_plain : 0) | (ppp_option_flags & (k_ppp_wants_plain | k_ppp_wants_digest));
 				return k_option_good;
 			}
 			else
@@ -718,7 +735,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 				if (code != k_ppp_configure_reject && value.is_host())
 					*to = value;
 				else
-					ppp_refused |= bit;
+					ppp_option_flags |= bit;
 			}
 		}
 		return k_option_good;
@@ -728,7 +745,8 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 
 // Takes a control message of the link or of the addresses. Most are about options: each side asks for its own and answers those
 // of the other, and when both have agreed, ppp_next_state goes on. The others end the link or ask for an echo. A damaged message
-// is ignored.
+// is ignored. The steps: the messages that are not about options; a first pass over the options, which only checks them; then the
+// request of the server, which is accepted, or sent back with what we refuse or want to have changed; or its answer to our own.
 // @retail 0x3db524
 void c_stack::ppp_receive_options(s_packet *packet, word protocol)
 {
@@ -796,7 +814,7 @@ void c_stack::ppp_receive_options(s_packet *packet, word protocol)
 
 		if (message->code == k_ppp_configure_request)
 		{
-			// the server tells its options; if it does so while we log on, it has begun the link anew
+			// the server asks for its options; if it does so while we log on, it has begun the link anew
 			if (search_state == k_search_ppp_password)
 				ppp_next_state(k_search_ppp_link);
 			link_state |= k_ppp_theirs_got;
@@ -871,8 +889,8 @@ next:
 		}
 		else
 		{
-			// the answer to our own options: agreed, or with other values or without some of them, and then we ask again. If we have
-			// agreed to those of the server already, this step is done
+			// the answer to our own options. If the server agrees and we have agreed to its options, this step is done; else we wait for
+			// those. If it wants other values or refuses some, we change our request and ask again
 			if (message->id != ppp_id || *state == k_ppp_both_stand || unknown || needs_change)
 				return;
 			ppp_id = ppp_next_id++;
@@ -912,7 +930,7 @@ next:
 // @retail 0x3da2f5
 void c_stack::ppp_send_password()
 {
-	if (!(ppp_refused & k_ppp_wants_digest))
+	if (!(ppp_option_flags & k_ppp_wants_digest))
 	{
 		ppp_id = ppp_next_id++;
 		byte user_size = (byte)strlen(ppp_user);
@@ -922,7 +940,8 @@ void c_stack::ppp_send_password()
 }
 
 // Takes a message about name and password: answers the challenge of the server with a digest; goes on to the addresses when it
-// has accepted us; or ends the search with an error when it has refused us.
+// has accepted us; or ends the search with an error when it has refused us. A damaged message only leaves its bit in link_state
+// (k_ppp_password_bad_message).
 // @retail 0x3db9b5
 void c_stack::ppp_receive_password(s_packet *packet, word protocol)
 {
@@ -939,8 +958,8 @@ void c_stack::ppp_receive_password(s_packet *packet, word protocol)
 		return;
 	}
 	packet->size = (word)size;
-	long plain = HAS_FLAG(ppp_refused, k_ppp_wants_plain);
-	long digest = HAS_FLAG(ppp_refused, k_ppp_wants_digest);
+	long plain = HAS_FLAG(ppp_option_flags, k_ppp_wants_plain);
+	long digest = HAS_FLAG(ppp_option_flags, k_ppp_wants_digest);
 	if (search_state < k_search_ppp_password || (search_state > k_search_ppp_password && !digest))
 		return;
 	if (plain != (protocol == k_ppp_pap))
