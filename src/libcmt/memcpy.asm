@@ -1,6 +1,6 @@
 ; C library: memcpy, which also copies overlapping ranges correctly. Whole words are moved with rep movsd from an aligned
-; destination; short ranges and the bytes at the ends go through jump tables that stand between the code.
-; void *memcpy(void *to, const void *from, unsigned count)
+; destination; fewer than 8 words and the bytes at the ends go through jump tables that stand between the code.
+; void *memcpy(void *to, const void *from, unsigned count): returns `to`; a count of 0 copies nothing
 ; @asm 0x320890
 
 	.686

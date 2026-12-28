@@ -1,5 +1,7 @@
 ; Intel's signal processing library: sums of products. `short` in a name: elements of 16 bits, with a sum of 64
-; bits unless it is `scaled`.
+; bits unless it is `scaled`; that is one of 32 bits, which may overflow. Vectors may stand at any address that suits their elements.
+; A count of 0 gives 0, except in sum_products_float, sum_products_short and sum_products_short_scaled: where `a` does not stand at a multiple of
+; 16 (float) or 8, these multiply elements even then, as in the original.
 ;
 ; Hand-written assembly: sums run ahead by one turn of the loop (the products of the last turn are added while the next ones are loaded),
 ; ebp serves as loop counter where the general registers do not suffice and waits in an MMX register or below the stack pointer
@@ -14,7 +16,7 @@
 	.model flat
 	option scoped
 
-; x, two long: divided by 2 to the power of ecx with rounding to the even neighbour, limited to 16 bits
+; x, two long: divided by 2 to the power of ecx, a half rounded to the even neighbour; limit_16 comes after it
 divide_rounded macro x, shift, half, one, sum
 	movd shift, ecx
 	pcmpeqd half, half
@@ -38,7 +40,8 @@ limit_16 macro x
 	psrad x, 16
 	endm
 
-; x, two long, times 2 to the power of -ecx, limited to 16 bits before the multiplication and (limit_16) after it
+; x, two long, times 2 to the power of -ecx, limited to 16 bits before the multiplication and (limit_16) after it. Right down to an ecx of -14:
+; -15 changes the sign, since 8000h is negative, and less gives 0, as in the original
 multiply_limited macro x, power, t
 	neg ecx
 	movd power, ecx
@@ -697,7 +700,8 @@ divided:
 _sum_products_real_complex_short_scaled	endp
 	align 16
 
-; void sum_products_short(const short *a, const short *b, int count, __int64 *sum): elements of 16 bits, the sum exact with 64 bits
+; void sum_products_short(const short *a, const short *b, int count, __int64 *sum): elements of 16 bits, a sum of 64 bits.
+; Exact but for two neighbours in the loop whose products are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. So in the two below, too
 ; ebx:ecx is the sum, ebp the counter
 ; @asm 0x366590
 	public _sum_products_short

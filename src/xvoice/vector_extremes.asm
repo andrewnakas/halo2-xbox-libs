@@ -1,4 +1,5 @@
 ; Intel's signal processing library: smallest and largest element of a vector, for processors with SSE; the result goes through a pointer.
+; The count is at least 1; for 0 the first element is read all the same (double: the result is 0). Nothing checks it here.
 ; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks behind the `ret`, `test` written
 ; as `and r, r`, epilogue in the middle, MASM's own filler.
 
@@ -111,7 +112,7 @@ name	endp
 	endm
 
 ; void name(const double *vector, int count, double *result): by integers, high halves first. if_winning_sign: jl (negative) for the
-; smallest, jge for the largest; if_worse: jumps where the element compared is no better
+; smallest, jge for the largest; if_worse: jumps where the element compared is worse. -0 counts as smaller than 0
 extreme_64f	macro name, if_winning_sign, if_worse, if_worse_2
 	public name
 name	proc near
@@ -171,7 +172,7 @@ one_3:
 	je equal_4
 	mov edi, [esi + 24]
 	mov edx, ecx
-	;; the best element has the other sign now: go on below
+	;; the best element has the other sign now: below, the same four are looked at once more, since negative numbers compare the other way round
 one_4:
 	and edx, edx
 	if_winning_sign other_loop_4

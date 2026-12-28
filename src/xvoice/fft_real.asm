@@ -78,8 +78,8 @@ fill	macro n
 
 _TEXT	segment para public 'CODE'
 
-; int fft_make_complex_tables(spec *spec, int order, const float *sine, int sine_order): the tables of a complex transform of length 2^order. sine: table
-; of sines, 0: one is made here and released again
+; int fft_make_complex_tables(spec *spec, int order, const float *sine, int sine_order): the tables of a complex transform of length 2^order and the
+; size of its work space. sine: table of sines, 0: one is made here and released again. 0, or -9 without memory; what was made then stays in the spec
 ; @asm 0x3552d8 intel
 	public _fft_make_complex_tables
 _fft_make_complex_tables	proc near
@@ -287,7 +287,8 @@ done:
 _fft_delete_spec	endp
 	fill 11
 
-; int __stdcall ippsFFTInitAlloc_R_32f(spec **result, int order, int flag, int hint): makes the description of a transform of 2^order real numbers. 0, or below 0 for wrong arguments or without memory
+; int __stdcall ippsFFTInitAlloc_R_32f(spec **result, int order, int flag, int hint): makes the description of a transform of 2^order real numbers,
+; order 0 to 30. 0, or below 0 for wrong arguments or without memory; *result is written only if all went well
 ; flag: where to divide by n: 1 forward, 2 inverse, 4 both by its root, 8 nowhere
 ; @asm 0x3554b8 intel
 	public _ippsFFTInitAlloc_R_32f@16
@@ -505,7 +506,8 @@ _ippsFFTInitAlloc_R_32f@16	endp
 	fill 7
 
 ; int __stdcall ippsFFTFwd_RToCCS_32f(const float *from, float *to, const spec *spec, byte *work): n real numbers to n/2 + 1 complex ones.
-; work: work space or 0, then it is allocated. edi: order, later n; esi: the work space at a multiple of 16
+; Element k is the sum of from[i] * exp(-2*pi*j*i*k/n), times the factor of the spec. to may be from, with room for n + 2 floats.
+; work: work space at any address, or 0, then it is allocated; not used up to n = 8. edi: order, later n; esi: the work space at a multiple of 16
 ; @asm 0x355708 intel
 	public _ippsFFTFwd_RToCCS_32f@16
 _ippsFFTFwd_RToCCS_32f@16	proc near
@@ -766,7 +768,9 @@ null_pointer:
 _ippsFFTFwd_RToCCS_32f@16	endp
 	fill 6
 
-; int __stdcall ippsFFTInv_CCSToR_32f(const float *from, float *to, const spec *spec, byte *work): the way back.
+; int __stdcall ippsFFTInv_CCSToR_32f(const float *from, float *to, const spec *spec, byte *work): the way back, n/2 + 1 complex
+; numbers to n real ones; without a factor in either direction they come back n times as large. to may be from. The imaginary parts of the first
+; and the last number are not read.
 ; Short lengths: the spectrum is packed into the result first (re n/2 goes to place 1), then transformed there. ebp: order, later n
 ; @asm 0x3559f8 intel
 	public _ippsFFTInv_CCSToR_32f@16
@@ -1038,7 +1042,7 @@ null_pointer:
 _ippsFFTInv_CCSToR_32f@16	endp
 	fill 5
 
-; int __stdcall ippsFFTGetBufSize_R_32f(const spec *spec, int *bytes): how much work space the transform needs
+; int __stdcall ippsFFTGetBufSize_R_32f(const spec *spec, int *bytes): how much work space the transform needs, 0 up to n = 8
 ; @asm 0x355cf8 intel
 	public _ippsFFTGetBufSize_R_32f@8
 _ippsFFTGetBufSize_R_32f@8	proc near
@@ -1074,7 +1078,8 @@ good:
 _ippsFFTGetBufSize_R_32f@8	endp
 	fill 4
 
-; int __stdcall ippsFFTFree_R_32f(spec *spec): releases a description that ippsFFTInitAlloc_R_32f has made
+; int __stdcall ippsFFTFree_R_32f(spec *spec): releases a description that ippsFFTInitAlloc_R_32f has
+; made; 0, -8 for a null pointer, -17 for something else
 ; @asm 0x355d38 intel
 	public _ippsFFTFree_R_32f@4
 _ippsFFTFree_R_32f@4	proc near
@@ -1147,7 +1152,8 @@ to	textequ <[ebx + 12]>
 _fft_real_1	endp
 	fill 12
 
-; int __stdcall ippsDotProd_32f(const float *a, const float *b, int count, float *result): the sum of the products a[i] * b[i]
+; int __stdcall ippsDotProd_32f(const float *a, const float *b, int count, float *result): the sum of the products a[i] * b[i];
+; 0, -8 for a null pointer, -6 for a count below 1
 ; @asm 0x355db8 intel
 	public _ippsDotProd_32f@16
 _ippsDotProd_32f@16	proc near

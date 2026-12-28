@@ -10,6 +10,7 @@
 ;
 ; The transforms take (const float *from, float *to) and, the `scaled` ones, a factor; a number is two floats, real part first. The first step
 ; of four numbers makes a0 +- a2 and a1 +- a3; the forward transform takes (a0 - a2) - i (a1 - a3) as element 1, the inverse as element 3.
+; `to` may be `from`. Without a factor, forward and inverse together multiply by the length.
 ; In the transforms of eight, even_2_i is the imaginary part of element 2 of the transform of the elements with even index.
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -23,7 +24,7 @@
 
 	extern _copy_bytes:near
 	extern _prefetch_for_one_use:near
-	extern _stream_copy_bytes:near	; void *(const byte *source, byte *dest, int bytes), `movntq` stores (vector_fill.asm)
+	extern _stream_copy_bytes:near	; int (const byte *source, byte *dest, int bytes), `movntq` stores (vector_fill.asm)
 	extern _g_minus_root_half:dword	; -sqrt(0.5)
 	extern _g_root_half:dword	; sqrt(0.5)
 
@@ -174,8 +175,8 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; int ippsCopy_16sc(const short *source, short *dest, int count): copies count complex numbers of 4 bytes. 2048 to 4095 of them with stores that
-; pass the cache, more also with prefetching; 0, or -8 for a null pointer, -6 for a count below 1
+; int __stdcall ippsCopy_16sc(const short *source, short *dest, int count): copies count complex numbers of 4 bytes; the areas must not overlap.
+; 2048 to 4095 of them with stores that pass the cache, more by copy_bytes_by_page; 0, or -8 for a null pointer, -6 for a count below 1
 ; @asm 0x352998 intel
 	public _ippsCopy_16sc@12
 _ippsCopy_16sc@12	proc near
@@ -245,7 +246,7 @@ _ippsCopy_16sc@12	endp
 	fill 5
 
 ; void *copy_bytes_by_page(const byte *source, byte *dest, int bytes): single bytes until dest is at a multiple of 8; from 0x5000 bytes on
-; the source is read into the cache a page of 4096 bytes at a time before it is copied. Returns dest
+; the source is read into the cache a page of 4096 bytes at a time before it is copied. Returns dest; copies nothing for a size below 1
 ; @asm 0x352a38 intel
 	public _copy_bytes_by_page
 _copy_bytes_by_page	proc near
@@ -294,7 +295,7 @@ aligned:
 	mov esp, ebx
 	pop ebx
 	ret
-	; bytes up to the next page of the source
+	; bytes up to the next page of the source; the lowest three bits of its address are left out, as in the original
 by_pages:
 	mov eax, ebp
 	and eax, 0ff8h

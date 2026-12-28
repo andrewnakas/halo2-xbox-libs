@@ -3,7 +3,8 @@
 ;
 ; The ordered ones (.._to) read the source through the table of bit-reversed indexes, work in the buffer in groups of 4 real and
 ; 4 imaginary parts and take these apart at the end. The others work in the two arrays themselves, or in the buffer if one of them
-; stands at no multiple of 16; a pass then has two moving pointers.
+; stands at no multiple of 16; a pass then has two moving pointers. Their source is in bit-reversed order. Lengths from 8 to 1024, the result in
+; natural order. The buffer has 8 bytes for an element and stands at a multiple of 16.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -210,7 +211,7 @@ name	endp
 
 ; ---- in place ----
 
-; four elements from offset `at` of both arrays: x real and imaginary parts of the first two, y of the other two
+; four elements from offset `at` of both arrays: x gets real and imaginary parts of the first and the third, y of the second and the fourth
 load_four macro x, y, t, at
 	movlps x, qword ptr [esi + at]
 	movhps x, qword ptr [edi + at]

@@ -1,5 +1,6 @@
 ; Intel's signal processing library: copy, clear and fill of vectors, and reading ahead. Two sets: MMX with plain stores, and one for
-; long vectors with `movntq`, which writes around the cache (Katmai instructions; names with `stream_`).
+; long vectors with `movntq`, which writes around the cache (Katmai instructions; names with `stream_`). Any address will do; a count of 0 writes
+; nothing. The fills return dest, the copies the number of bytes.
 ;
 ; Hand-written assembly: arguments are read once into registers, `nop`s behind `align` shift single loops by hand, the tails are ladders of
 ; blocks that no compiler lays out like this, and MASM's own long filler (`lea esp, [esp + 0]`, `add eax, 0`) stands between them.
@@ -249,7 +250,7 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; void *copy_bytes(const byte *source, byte *dest, int bytes): copies, the areas must not overlap; returns dest.
+; int copy_bytes(const byte *source, byte *dest, int bytes): copies, the areas must not overlap; returns `bytes`, not dest.
 ; From 64 bytes on the destination is brought to a multiple of 16; the loop then depends on how the source lies to it.
 ; @asm 0x35bb50
 	public _copy_bytes
@@ -321,7 +322,7 @@ source_odd:
 	add ecx, ebx
 	test ecx, 0ffffffc0h
 	je tail
-	; the source at 8 mod 16, or anywhere
+	; the source at a multiple of 8; the destination at one of 16, or anywhere behind source_odd
 by_8:
 	sub ecx, 64
 loop_8_8:
@@ -984,7 +985,7 @@ _fill_dwords	endp
 	prefetch_vector _prefetch_to_all_caches, prefetcht0
 	align 16
 
-; The same as copy_bytes for long vectors: `movntq` stores
+; int stream_copy_bytes(const byte *source, byte *dest, int bytes): the same as copy_bytes for long vectors: `movntq` stores; returns `bytes`
 ; @asm 0x35c540
 	public _stream_copy_bytes
 _stream_copy_bytes	proc near

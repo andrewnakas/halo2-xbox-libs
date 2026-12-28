@@ -31,6 +31,7 @@ fill	macro n
 _TEXT	segment para public 'CODE'
 
 ; int __stdcall ippsMinIndx_32f(const float *vector, int count, float *result, int *index): 0, -8 (null pointer) or -6 (count below 1).
+; index: of the first one if several are the largest; a null pointer if only the value is wanted.
 ; The variant for large vectors wants 34 elements at a multiple of 4
 ; @asm 0x356e24 intel
 	public _ippsMinIndx_32f@16
@@ -111,7 +112,8 @@ bad_count:
 _ippsMinIndx_32f@16	endp
 	fill 4
 
-; float find_largest_float(const float *vector, int count, int *index): single elements up to a multiple of 16, blocks of 800h elements, whose
+; float find_largest_float(const float *vector, int count, int *index): returns the largest element, index gets its place.
+; Single elements up to a multiple of 16, blocks of 800h elements, whose
 ; largest is found with the processor's SSE unit and looked up only if it beats the one before, a last block of a multiple of 8, the tail.
 ; esi: index of the largest so far; edi: elements done
 ; @asm 0x356ec4 intel

@@ -10,7 +10,7 @@
 	.model flat
 	option scoped
 
-; element ecx of a and b (ebx, edx) and the next three, real parts apart from imaginary parts, their product to eax.
+; element ecx of a and b (edx, ebx) and the next three, real parts apart from imaginary parts, their product to eax.
 ; ahead: distance of the cache lines that are fetched, 0 for none; store_4: how the result is written
 multiply_4 macro ahead, store_4
 	if ahead
@@ -57,7 +57,7 @@ store_around_cache macro x, at
 _TEXT	segment para public 'CODE'
 
 ; void scale_floats(float factor, float *vector, int count): multiplies a vector by a number, from its end to its beginning.
-; Single elements until the end of the rest stands at a multiple of 16, then 8 at a time.
+; Single elements until the end of the rest stands at a multiple of 16, then 8 at a time. A count of 0 changes nothing.
 ; @asm 0x365700
 	public _scale_floats
 _scale_floats	proc near
@@ -88,7 +88,7 @@ loop_8:
 	jge loop_8
 	jmp rest
 	align 16
-loop_long:			; the same with unaligned moves
+loop_long:			; from 4104 floats on with unaligned moves, though the address is aligned, as in the original
 	movups xmm0, [eax + ecx*4]
 	mulps xmm0, xmm7
 	movups xmm1, [eax + ecx*4 + 16]
@@ -115,8 +115,8 @@ done:
 _scale_floats	endp
 
 ; void multiply_complex(const complex *a, const complex *b, complex *dest, int count): dest[i] = a[i] * b[i], from the end to the
-; beginning. Short vectors plainly, long ones with prefetch; long ones that go to another vector whose end stands at a multiple of 16
-; around the cache.
+; beginning; dest may be a or b. Fewer than 516 elements plainly, more with prefetch; these go around the cache if the end of dest stands at a
+; multiple of 16 and dest is not b (whether it is a is not asked, as in the original).
 	align 16
 ; @asm 0x365790
 	public _multiply_complex

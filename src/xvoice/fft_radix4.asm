@@ -1,5 +1,6 @@
-; Intel's signal processing library: fast Fourier transform of complex float vectors, radix 4, in memory order from a vector whose elements
-; are already in bit-reversed order (fft_radix4_forward, fft_radix4_inverse) or that is read through the table of bit-reversed indexes (.._to).
+; Intel's signal processing library: fast Fourier transform of complex float vectors, radix 4. The result is in natural order; the elements of
+; the source are already in bit-reversed order (fft_radix4_forward, fft_radix4_inverse) or are read through the table of bit-reversed indexes (.._to).
+; The length is a power of two from 8 to 1024; nothing checks it, and a longer transform stays unfinished. Nothing is divided by the length.
 ;
 ; Hand-written assembly: seven general registers with ebp among them, all of xmm0 to xmm7 with the same roles in every pass, and the
 ; passes of one length after the other as copies that differ in distances only. The macros below are these copies.
@@ -134,7 +135,7 @@ restore_all macro
 	ret
 	endm
 
-; two pairs of elements from each half of the source, chosen by eax; ecx, edx, esi, edi point to its quarters
+; an element from each quarter of the source, chosen by eax: x from the first two quarters (esi, edi), y from the others (ecx, edx)
 load_ordered macro x, y
 	movlps x, qword ptr [esi + eax*4]
 	movhps x, qword ptr [edi + eax*4]
@@ -155,7 +156,8 @@ quarters_of_source macro
 	endm
 
 ; void name(const complex *source, complex *dest, int count, const float *factors, const int *order, float *buffer)
-; Works in `dest`; in `buffer` where dest is the source or stands at no multiple of 16.
+; Works in `dest`; in `buffer` (8 bytes for an element, at a multiple of 16) where dest is the source or stands at no multiple of 16.
+; order: from fft_make_order_table, factors: from fft_make_pass_factors. The result is in pairs.
 cfft_ordered macro name
 	public name
 name	proc near
@@ -248,8 +250,8 @@ load_straight macro x, y, from
 	endm
 
 ; void name(complex *vector, int count, const float *factors, float *buffer, int interleaved)
-; In place, or in `buffer` where the vector stands at no multiple of 16. interleaved 0: the result stays in groups of 4 real and 4 imaginary
-; parts (for the next step of a longer transform).
+; In place, or in `buffer` where the vector stands at no multiple of 16. interleaved 1: the result is in pairs, otherwise it stays in groups of 4
+; real and 4 imaginary parts (for the next step of a longer transform).
 cfft_in_place macro name
 	public name
 name	proc near

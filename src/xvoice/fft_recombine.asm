@@ -1,11 +1,18 @@
 ; Intel's signal processing library: the step between the Fourier transform of n real numbers and the complex transform of half that length.
-; From both ends of the spectrum at once, element k and element n - k are made from each other: with s and d the sum and the difference of
-; one and the conjugate of the other, s + w*d and the conjugate of s - w*d, up to a factor j that is part of the table; nothing is halved.
+; From both ends of the vector at once, elements k and m - k of its m = n/2 (a and b) are made from each other. Let d = a - conj(b), and p, q the two
+; parts of the factor k in the table.
+;   fft_recombine_real, forward:       conj(b) + (q - j*p)*d,            and the conjugate of a - (q - j*p)*d
+;   the same, other direction:         a - (q + j*p)*d,                  and the conjugate of conj(b) + (q + j*p)*d
+;   fft_recombine_real_to, forward:    a + conj(b) + j*(p + j*q)*d,      and the conjugate of a + conj(b) - j*(p + j*q)*d
+;   the same, other direction:         a + conj(b) + j*(p - j*q)*d,      and the conjugate of a + conj(b) - j*(p - j*q)*d
+; With the table of fft_make_real_factors the first makes the spectrum itself; with that of fft_make_spectrum_factors the last makes twice the
+; vector that the first began with. The other two do not fit these tables, and nothing here calls them.
+; Element 0 is left to the caller. count is m, a power of two; nothing checks it.
 ; Hand-written assembly: MASM's filler, stores of the last loop turn placed in front of the loop head, x87 code that is ordered by hand.
 ;
 ; esi runs up from element 1, edi (and ebp in the result) down from the end, 4 elements a turn; ecx is the middle. The fourth element of a
 ; turn is stored by the next one only (`store_upper`), since the middle is not to be written by the last.
-; factors (edx): for 4 elements real parts, then imaginary parts.
+; factors (edx): in groups of 4, p of four elements, then q, from k = 1 on; for m = 4 pairs from k = 0 on.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -94,7 +101,8 @@ product_of_four_2 macro last_1, last_2
 
 _TEXT	segment para public 'CODE'
 
-; void fft_recombine_real(complex *vector, int count, int direction, const float *factors): in place; direction 1 is forward
+; void fft_recombine_real(complex *vector, int count, int direction, const float *factors): in place; direction 1 is forward.
+; Forward the middle element is conjugated, otherwise it stays. A count below 2 changes nothing
 ; @asm 0x3659b0
 	public _fft_recombine_real
 _fft_recombine_real	proc near
@@ -242,8 +250,8 @@ done:
 	ret
 _fft_recombine_real	endp
 
-; void fft_recombine_real_to(const complex *source, complex *dest, int count, int direction, const float *factors): the same from one vector to another; the
-; middle element is taken twice, conjugated where direction is not 1
+; void fft_recombine_real_to(const complex *source, complex *dest, int count, int direction, const float *factors): from one vector to another or in
+; place, everything twice as large; the middle element is doubled, too, and conjugated where direction is not 1. A count below 2 writes nothing
 	align 16
 ; @asm 0x365c20
 	public _fft_recombine_real_to

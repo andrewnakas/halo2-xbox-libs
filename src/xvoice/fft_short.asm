@@ -1,6 +1,6 @@
 ; Intel's signal processing library: the Fourier transforms of 1, 2, 4 and 8 numbers that are written out. fft_split_..: complex
-; numbers, real and imaginary parts in two arrays; fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum. scaled: the
-; result is multiplied by a factor.
+; numbers, real and imaginary parts in two arrays; fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum (1: fft_real.asm).
+; scaled: the result is multiplied by a factor; without one, forward and inverse together multiply by the length. Each may work in place.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
 ; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` behind one saved register only keeps the

@@ -1,11 +1,15 @@
 ; Intel's signal processing library: bit reversal of a vector, the first (or last) step of a fast Fourier transform. swap_order_ works in place,
-; copy_order_ writes to another vector; the ending says what the elements are: 4, 8 or 16 bytes moved by integer registers, complex
-; numbers of two float or two double (MMX or the coprocessor), float and double.
+; copy_order_ writes to another vector; the ending says what the elements are: 4, 8 or 16 bytes, complex numbers of two float or two double, float
+; and double. Integer registers or the coprocessor move them; swap_order_4 takes SSE, swap_order_8 and both .._complex MMX at multiples of 8.
+;
+; count is a power of two, the one the table was made for; nothing checks it. swap_order_ does nothing for fewer than 4 elements, copy_order_
+; does not read the table for fewer than 8. A count of 0 is not allowed for copy_order_: it copies two elements even then, as in the original.
 ;
 ; Hand-written assembly: the same register plan and the same table walk in all thirteen, scaled indexes as they stand in the table, MASM's own
 ; long filler in front of the loops. The routines of one group were surely made from macros as here.
 ;
-; table: made by fft_make_swap_table and fft_make_order_table (fft_tables.asm). Entries are twice the index of an element. First pairs (i, j) of the
+; table: made by fft_make_swap_table (fft_tables.asm); that of fft_make_order_table is another one.
+; Entries are twice the index of an element. First pairs (i, j) of the
 ; lower half that change places, up to a pair with i = 0; then the indexes that stay where they are, up to 0. The first of these is 0
 ; itself, left in ecx by the end of the pairs. With m half the number of elements, one pair of the table stands for four moves:
 ; i and j; i + 1 and j + m; i + m and j + 1; i + m + 1 and j + m + 1.
@@ -207,7 +211,6 @@ done:
 	restore_all
 _swap_order_4	endp
 
-; the same with elements of 8 bytes
 	align 16
 ; elements of 8 bytes, in place
 ; @asm 0x35ec40
@@ -234,7 +237,6 @@ done:
 	restore_all
 _swap_order_8	endp
 
-; the same with elements of 16 bytes
 	align 16
 ; elements of 16 bytes, in place
 ; @asm 0x35edd0
@@ -257,7 +259,6 @@ done:
 	restore_all
 _swap_order_16	endp
 
-; the same with complex numbers of two float
 	align 16
 ; complex numbers of two float, in place
 ; @asm 0x35ef60
@@ -273,7 +274,6 @@ done:
 	restore_all
 _swap_order_complex	endp
 
-; the same with double
 	align 16
 ; double, in place
 ; @asm 0x35f0d0
@@ -299,7 +299,6 @@ done:
 	restore_all
 _swap_order_double	endp
 
-; the same with complex numbers of two double
 	align 16
 ; complex numbers of two double, in place
 ; @asm 0x35f170
@@ -445,9 +444,8 @@ done:
 name	endp
 	endm
 
-; void copy_order_4(const void *source, void *dest, int count, const int *table): elements of 4 bytes
 	align 16
-; void copy_order_4(const void *from, void *to, int count, const int *table): elements of 4 bytes, to another vector
+; void copy_order_4(const void *source, void *dest, int count, const int *table): elements of 4 bytes, to another vector
 ; @asm 0x35f240
 	public _copy_order_4
 _copy_order_4	proc near
@@ -480,13 +478,11 @@ done:
 	restore_all
 _copy_order_4	endp
 
-; the same with elements of 8 bytes
 	align 16
 ; elements of 8 bytes, to another vector
 ; @asm 0x35f320
 	to_other_dwords _copy_order_8, 4, 8, 2
 
-; the same with elements of 16 bytes
 	align 16
 ; elements of 16 bytes, to another vector
 ; @asm 0x35f480
@@ -541,13 +537,11 @@ done:
 name	endp
 	endm
 
-; the same with float
 	align 16
 ; float, to another vector
 ; @asm 0x35f6d0
 	to_other_real _copy_order_float, copy_float, 2, 4, <near ptr>
 
-; the same with complex numbers of two float
 	align 16
 ; complex numbers of two float, to another vector
 ; @asm 0x35f790
@@ -570,13 +564,11 @@ done:
 	restore_all
 _copy_order_complex	endp
 
-; the same with double
 	align 16
 ; double, to another vector
 ; @asm 0x35f990
 	to_other_real _copy_order_double, copy_double, 4, 8, <near ptr>
 
-; the same with complex numbers of two double
 	align 16
 ; complex numbers of two double, to another vector
 ; @asm 0x35fa50

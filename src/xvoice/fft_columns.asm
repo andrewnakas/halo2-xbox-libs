@@ -2,7 +2,8 @@
 ; `stride` elements. Four columns at a time are cut out and turned into rows of a buffer (fft_columns_to_rows, with the twiddle factors), transformed
 ; there and put back (fft_rows_to_columns). fft_.._join_halves is the last radix-2 step that joins the transforms of two halves.
 ; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions, MASM's
-; own filler. The numbers stand in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays.
+; own filler. The numbers stand in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is a multiple
+; of 4, for the joining steps of 16, and is not checked; factors and buffer stand at multiples of 16.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -122,6 +123,7 @@ rows:
 _TEXT	segment para public 'CODE'
 
 ; void fft_columns_to_rows(const float *source, complex *dest, const float *factors, int direction, int stride, int count)
+; factors: for each row four real parts, then four imaginary parts. dest: the four columns one behind the other, as pairs, `count` elements each.
 ; direction 1 is forward, otherwise the factors are conjugated
 ; @asm 0x36a180
 	public _fft_columns_to_rows
@@ -220,7 +222,7 @@ _fft_split_columns_to_rows	endp
 
 ; ---- rows back to columns ----
 
-; low and high halves from two places, woven
+; two floats from each of two places, woven: first, second, first, second
 load_woven macro x, t, first, second
 	movlps x, qword ptr [first]
 	movlps t, qword ptr [second]
@@ -269,7 +271,8 @@ rows:
 	endm
 
 ; void fft_rows_to_columns(float *dest, const float *source, int stride, int count, int interleaved)
-; the source is in groups of 4 real and 4 imaginary parts; interleaved 1: the result is in pairs, otherwise in groups, too
+; dest: four columns of the matrix, `stride` elements from row to row. The source is in groups of 4 real and 4 imaginary parts; interleaved 1: the
+; result is in pairs, otherwise in groups, too
 	align 16
 ; @asm 0x36acf0
 	public _fft_rows_to_columns
@@ -416,7 +419,8 @@ both_quarters macro move, combine, store, minus, plus
 	endm
 
 ; void name(float *vector, int count, const float *factors, int interleaved)
-; the two halves are transforms in groups of 4 real and 4 imaginary parts; interleaved 1: the result is in pairs
+; count: elements of the whole vector. The two halves are transforms in groups of 4 real and 4 imaginary parts; interleaved 1: the result is in
+; pairs, otherwise in groups. The factors reach over a quarter of a turn
 last_step macro name, minus, plus
 	public name
 name	proc near

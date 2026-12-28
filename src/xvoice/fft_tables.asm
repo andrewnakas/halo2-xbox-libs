@@ -100,7 +100,8 @@ load_negated macro x, y
 
 ; void name(spec *spec, float *vector, int count, const float *factors, float *buffer, int interleaved)
 ; Both halves of the vector are transformed, by itself down to 1024 elements, then joined by a radix-2 step. scaled: where the spec says
-; that the result of this direction is multiplied by a number (its offset 16)
+; that the result of this direction is multiplied by a number (its offset 16). count: 2048 or a larger power of two. interleaved 1: the result is
+; in pairs, otherwise in groups of 4 real and 4 imaginary parts
 blocks_l2	macro name, radix4, step_r2, scaled
 	public name
 name	proc near
@@ -194,7 +195,7 @@ join:
 name	endp
 	endm
 
-; void name(spec *spec, float *vector, int count, float *buffer)
+; void name(spec *spec, float *vector, int count, float *buffer): the result is in pairs
 start_l2	macro name, blocks
 	public name
 name	proc near
@@ -229,6 +230,7 @@ name	endp
 
 ; void name(spec *spec, complex *vector, int order, int level, float *buffer)
 ; The vector as a matrix: first the transforms of its rows, one after the other, then those of its columns, four at a time in the buffer.
+; row_count is the length of a column. The result is in pairs at level 0, in groups of 4 real and 4 imaginary parts below it.
 blocks	macro name, radix4, blocks_l2_of, scaled, forward
 	public name
 name	proc near
@@ -237,7 +239,7 @@ vector	textequ <[ebx + 12]>
 order	textequ <[ebx + 16]>
 level	textequ <[ebx + 20]>
 buffer	textequ <[ebx + 24]>
-columns	textequ <[esp + 36]>
+row_count	textequ <[esp + 36]>
 second_row	textequ <[esp + 40]>
 column	textequ <[esp + 44]>
 row_length	textequ <[esp + 48]>
@@ -263,7 +265,7 @@ interleaved	textequ <[esp + 72]>
 	jg long_rows
 	test edi, edi
 	jle columns_now
-	mov columns, edi
+	mov row_count, edi
 	mov edi, edx
 	fill 12
 	;; rows of up to 1024 elements
@@ -291,7 +293,7 @@ loop_short:
 next_short:
 	lea edi, [edi + esi*8]
 	inc ebp
-	mov eax, columns
+	mov eax, row_count
 	cmp ebp, eax
 	jl loop_short
 	mov edi, eax
@@ -302,7 +304,7 @@ long_rows:
 	jne divide
 	test edi, edi
 	jle columns_now
-	mov columns, edi
+	mov row_count, edi
 	mov edi, edx
 	fill 12
 	;; longer rows, by radix-2 steps
@@ -319,7 +321,7 @@ loop_l2:
 	call blocks_l2_of
 	lea edi, [edi + esi*8]
 	inc ebp
-	mov eax, columns
+	mov eax, row_count
 	cmp ebp, eax
 	jl loop_l2
 	mov edi, eax
@@ -331,7 +333,7 @@ divide:
 	mov ecx, level
 	lea ecx, [ecx + 1]
 	mov column, ecx
-	mov columns, edi
+	mov row_count, edi
 	mov second_row, eax
 	mov edi, edx
 loop_level:
@@ -347,7 +349,7 @@ loop_level:
 	call name
 	lea edi, [edi + esi*8]
 	inc ebp
-	mov eax, columns
+	mov eax, row_count
 	cmp ebp, eax
 	jl loop_level
 	mov edi, eax
@@ -461,7 +463,8 @@ done:
 name	endp
 	endm
 
-; void name(spec *spec, complex *vector, int order, float *buffer): a transform of order 11 and more
+; void name(spec *spec, complex *vector, int order, float *buffer): a transform of order 11 and more, in place. The elements stand in
+; bit-reversed order at the beginning, in natural order at the end; the factor of the spec is applied
 start_large	macro name, l2, blocks_of
 	public name
 name	proc near
@@ -513,8 +516,9 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; int *fft_make_swap_table(int order): table for swap_order_ and copy_order_ (fft_order.asm) with 2^(order - 2) entries and an end: pairs that change places, a 0,
-; indexes that stay, a 0. 0 if there is no memory
+; int *fft_make_swap_table(int order): table for swap_order_ and copy_order_ (fft_order.asm) with 2^(order - 2) entries and an end: pairs that change
+; places, a 0, indexes that stay, a 0. Entries are four times an index below 2^(order - 2). For orders below 2 one entry without a value. 0 if there
+; is no memory
 ; @asm 0x35cdc4 intel
 	public _fft_make_swap_table
 _fft_make_swap_table	proc near
@@ -605,7 +609,8 @@ no_memory:
 _fft_make_swap_table	endp
 	fill 2
 
-; int *fft_make_order_table(int order): for each index below 2^(order - 2) twice the index with its bits reversed, then a 0
+; int *fft_make_order_table(int order): table for fft_radix4_.._to and fft_split_radix4_.._to: for each index below 2^(order - 2) twice the index
+; with its bits reversed, then a 0. For orders below 2 one entry without a value. 0 if there is no memory
 ; @asm 0x35cec4 intel
 	public _fft_make_order_table
 _fft_make_order_table	proc near
@@ -668,7 +673,7 @@ _fft_make_order_table	endp
 	fill 15
 
 ; float *fft_make_sine_table(int order): sines of k/2^order turns for a quarter of a turn, both ends included; the upper half by the cosine
-; of the rest
+; of the rest. 0 if there is no memory
 ; @asm 0x35cf74 intel
 	public _fft_make_sine_table
 _fft_make_sine_table	proc near
@@ -763,7 +768,7 @@ _fft_make_sine_table	endp
 	fill 2
 
 ; float *fft_make_joining_factors(int order, const float *sine, int sine_order): factors of the radix-2 steps for transforms of order 11 and more,
-; the longest first: for each group of 4 four cosines, then four negated sines
+; the longest first: for each group of 4 four cosines, then four negated sines, over a quarter of a turn. 0 if there is no memory
 ; @asm 0x35d034 intel
 	public _fft_make_joining_factors
 _fft_make_joining_factors	proc near
@@ -962,7 +967,7 @@ _fft_make_joining_factors	endp
 	fill 15
 
 ; int fft_make_matrix_factors(spec *spec, int order, const float *sine, int sine_order, int level): tables of a long transform and of all levels
-; below it; returns 0 or -9 (no memory)
+; below it, and the largest buffer that its columns need (spec 24); returns 0 or -9 (no memory). row_count is the length of a column
 ; @asm 0x35d584 intel
 	public _fft_make_matrix_factors
 _fft_make_matrix_factors	proc near
@@ -972,8 +977,8 @@ sine	textequ <[ebx + 16]>
 sine_order	textequ <[ebx + 20]>
 level	textequ <[ebx + 24]>
 whole	textequ <[esp + 36]>
-rows	textequ <[esp + 60]>
-columns	textequ <[esp + 64]>
+row_length	textequ <[esp + 60]>
+row_count	textequ <[esp + 64]>
 block_bytes	textequ <[esp + 76]>
 block	textequ <[esp + 80]>
 bit_order	textequ <[esp + 84]>
@@ -1055,12 +1060,12 @@ this_level:
 	mov edx, 1
 	shl eax, cl
 	mov ecx, edi
-	mov rows, eax
+	mov row_length, eax
 	lea esi, [ebp + ebp]
 	add esi, esi
 	shl edx, cl
 	add esi, esi
-	mov columns, edx
+	mov row_count, edx
 	push esi
 	call _ippsMalloc_8u@4
 	mov esi, eax
@@ -1069,7 +1074,7 @@ this_level:
 	mov eax, level
 	mov edx, spec
 	mov [edx + eax*4 + 64], esi
-	mov edx, columns
+	mov edx, row_count
 	shl edx, 5
 	mov block_bytes, edx
 	push edx
@@ -1089,10 +1094,10 @@ this_level:
 	sub ecx, order
 	shl edi, cl
 	xor edx, edx
-	mov ecx, rows
+	mov ecx, row_length
 	test ecx, ecx
 	jle regroup
-	mov ecx, columns
+	mov ecx, row_count
 	lea eax, [ecx + ecx]
 	add eax, eax
 	add eax, eax
@@ -1130,7 +1135,7 @@ loop_row:
 	mov [esp + 72], edx
 loop_quarter:
 	xor ecx, ecx
-	mov eax, columns
+	mov eax, row_count
 	test eax, eax
 	jle no_columns
 	mov eax, block
@@ -1227,7 +1232,7 @@ fourth_quadrant:
 next_column:
 	add edx, [esp + 72]
 	inc ecx
-	mov ebp, columns
+	mov ebp, row_count
 	add eax, [esp + 96]
 	cmp ecx, ebp
 	jl loop_column
@@ -1236,7 +1241,7 @@ next_column:
 	mov esi, [esp + 96]
 reorder:
 	mov [esp], edi
-	mov edx, columns
+	mov edx, row_count
 	mov eax, bit_order
 	mov [esp + 4], edx
 	mov [esp + 8], eax
@@ -1247,7 +1252,7 @@ reorder:
 	jl loop_quarter
 	mov edx, [esp + 72]
 	xor ecx, ecx
-	mov eax, columns
+	mov eax, row_count
 	test eax, eax
 	jle near ptr next_rows
 	lea eax, [eax + ecx]
@@ -1287,14 +1292,14 @@ loop_weave:
 	add ebp, 8
 	mov [edx + 28], esi
 	add edx, 32
-	mov esi, columns
+	mov esi, row_count
 	cmp ecx, esi
 	jl loop_weave
 	mov factors, edx
 	mov edx, [esp + 72]
 next_rows:
 	add edx, 4
-	mov eax, rows
+	mov eax, row_length
 	cmp edx, eax
 	jl loop_row
 	mov ebp, whole
@@ -1424,7 +1429,8 @@ _fft_make_long_tables	endp
 	fill 5
 
 ; float *fft_make_pass_factors(int order, const float *sine, int sine_order): factors of the radix-4 passes (include/ipps_fft.inc), the shortest
-; pass first: for each group of 4 the third, the second and the fourth quarter's. The angles k, 2k, 3k are looked up by quadrant
+; pass first: for each group of 4 the third, the second and the fourth quarter's. The angles k, 2k, 3k are looked up by quadrant.
+; Orders up to 3 need none and get memory without values. 0 if there is no memory
 ; @asm 0x35e1d4 intel
 	public _fft_make_pass_factors
 _fft_make_pass_factors	proc near
@@ -1781,7 +1787,8 @@ no_memory:
 _fft_make_pass_factors	endp
 	fill 4
 
-; byte *ippsMalloc_8u(int count): memory at a multiple of 32; what malloc returned stands in front of it
+; byte *__stdcall ippsMalloc_8u(int count): memory at a multiple of 32; what malloc returned stands in front of it. 0 without memory or for a
+; count below 1
 ; @asm 0x35e6b4 intel
 	public _ippsMalloc_8u@4
 _ippsMalloc_8u@4	proc near
@@ -1813,7 +1820,7 @@ nothing:
 _ippsMalloc_8u@4	endp
 	fill 8
 
-; dword *ippsMalloc_32u(int count): the same for elements of 4 bytes
+; dword *__stdcall ippsMalloc_32u(int count): the same for elements of 4 bytes
 ; @asm 0x35e6f4 intel
 	public _ippsMalloc_32u@4
 _ippsMalloc_32u@4	proc near
@@ -1845,7 +1852,7 @@ nothing:
 _ippsMalloc_32u@4	endp
 	fill 4
 
-; void ippsFree(void *memory): releases what ippsMalloc has given
+; void __stdcall ippsFree(void *memory): releases what ippsMalloc has given; a null pointer is allowed
 ; @asm 0x35e734 intel
 	public _ippsFree@4
 _ippsFree@4	proc near
@@ -1867,8 +1874,8 @@ done:
 _ippsFree@4	endp
 	fill 15
 
-; float *fft_make_real_factors(int order, const float *sine): factors for fft_recombine_real, halved: cos/2 and 1/2 - sin/2.
-; For more than 8 elements in groups of 4 each and one angle further on
+; float *fft_make_real_factors(int order, const float *sine): factors for fft_recombine_real, halved: cos/2 and 1/2 - sin/2 of
+; k/2^order turns, 2^order/4 of each. Up to order 3 in pairs from k = 0 on, above it in groups of 4 each from k = 1 on. 0 if there is no memory
 ; @asm 0x35e764 intel
 	public _fft_make_real_factors
 _fft_make_real_factors	proc near
@@ -2015,7 +2022,7 @@ no_memory:
 _fft_make_real_factors	endp
 	fill 2
 
-; float *fft_make_spectrum_factors(int order, const float *sine): the same for fft_recombine_real_to: cos and -sin
+; float *fft_make_spectrum_factors(int order, const float *sine): the same for fft_recombine_real_to: cos and -sin, not halved
 ; @asm 0x35e994 intel
 	public _fft_make_spectrum_factors
 _fft_make_spectrum_factors	proc near

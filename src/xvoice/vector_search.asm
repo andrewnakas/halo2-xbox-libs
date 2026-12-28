@@ -13,7 +13,8 @@
 
 	extern _g_first_set_bits:dword	; index of the lowest bit that is set, for 4 bits
 
-; int name(const short *vector, int count): count is a multiple of 16; take: pminsw or pmaxsw. The caller sign-extends the result
+; int name(const short *vector, int count): count is a multiple of 16 and not 0; take: pminsw or pmaxsw. The result is in the low 16 bits, the
+; upper ones hold another element
 extreme_16s	macro name, take
 	public name
 name	proc near
@@ -60,7 +61,7 @@ last:
 name	endp
 	endm
 
-; float name(const float *vector, int count): count is a multiple of 8, vector at a multiple of 16
+; float name(const float *vector, int count): count is a multiple of 8 and not 0, vector at a multiple of 16
 extreme_32f	macro name, take
 	public name
 name	proc near
@@ -101,7 +102,8 @@ last:
 name	endp
 	endm
 
-; void name(const kind *vector, int count, int *index): index of the first smallest (better_if: jb) or largest (ja) element
+; kind name(const kind *vector, int count, int *index): returns the smallest (better_if: jb) or largest (ja) element, which stays on the x87
+; stack; index gets the place of the first one. count is at least 1
 index_of_extreme	macro name, better_if, kind, bytes, shift
 	public name
 name	proc near
@@ -166,7 +168,8 @@ _TEXT	segment para public 'CODE'
 	nop
 	nop
 
-; int find_short(const short *vector, short value): index of the first element equal to value, which must be there
+; int find_short(const short *vector, short value): index of the first element equal to value, which must be there: the search
+; has no other end, and 16 elements are read at a time
 ; @asm 0x366c83
 	public _find_short
 _find_short	proc near
