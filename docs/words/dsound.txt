@@ -16,7 +16,7 @@
 37d952 sound_allocate | Allocates memory for the library itself: from the shared heap if that has room, else from the kernel's pool, with a mark in front that tells sound_free where the block came from. With `zero` it is filled with 0. Null if there is no memory.
 37d9ba sound_free | Frees memory of sound_allocate, which must not be null. The mark in front of the block tells where it came from; with any other mark there nothing happens.
 379e9e sound_take_lock | Takes the library's lock and returns 1. At a raised interrupt level nothing may wait for a lock: then it returns 0.
-379d4b float_to_long | Converts a number to an integer by cutting its fraction off. The same function stands a second time in reverb.cpp, which says why; both must stay equal.
+379d4b float_to_long | Converts a number to an integer by cutting its fraction off. The same function stands in units.cpp, and both must stay equal. It stands here once more for the compiler: the code of the functions below depends on which registers this one leaves alone.
 379d54 factor_to_volume | Turns a factor from 0 to 1 into a volume in hundredths of a decibel: 0 at full strength, -10000 (silence) at 0.
 3801df factor_to_pitch | Turns a factor on the speed of playing, which must be above 0, into a pitch: 0 for 1, and 4096 more for each octave.
 379f7a rate_to_pitch | Returns the pitch that a sample rate needs. The processor plays 48,000 samples a second, so that rate is pitch 0.

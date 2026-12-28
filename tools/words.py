@@ -215,7 +215,7 @@ def field(lib, rec, old, name, note):
 def said():
     """what the source says: address -> (library, name, sentence), from the lines above each `// @retail`"""
     out = {}
-    for p in tree():
+    for p in sorted(tree(), reverse=True):      # a function that stands in two files: the first file by name counts
         if '/src/' not in p or p.endswith('.asm'):
             continue
         lines = rd(p).replace('\r', '').split('\n')
