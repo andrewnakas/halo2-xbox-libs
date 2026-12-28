@@ -173,7 +173,9 @@ void c_client::presence_free_body(s_service_task *task)
 	}
 }
 
-// Takes a peer for one of the wanted users; `name` is the place in `wanted`. He is in no game at first. E_FAIL if no peer is free.
+// Takes a peer for one of the wanted users; `name` is the place in `wanted`. He is in the group of those without a game at first. E_FAIL if
+// no peer is free. As in the original a peer that was used before is not cleared: until news come, he shows state, game and data of the
+// player who had him.
 // @retail 0x3a5ef0
 HRESULT c_peer_list::fill_slot(long slot, long name)
 {

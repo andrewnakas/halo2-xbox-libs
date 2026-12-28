@@ -45,7 +45,7 @@ struct s_arbitration_task         // then the message, then the room for the ans
 	HRESULT (c_client::*run)(s_arbitration_task *);
 	void (c_client::*cleanup)(s_arbitration_task *);
 	void *event;                  // 0x8
-	long state;                   // 0xc: ARBITRATION_..
+	long state;                   // 0xc: k_arbitration_..
 	union { s_request request; s_datagram datagram; }; // 0x10: a web request, or the task of the datagrams
 	long request_open;            // 0x160
 	long datagram_open;           // 0x164
@@ -507,7 +507,7 @@ done:
 }
 
 // Asks for more time for a round, by datagram: the head of a web request and the message in one packet. `seconds` goes to the server. The error
-// of a step if it cannot start.
+// of a step if it cannot start; `out` is not set then, unlike in the other two starts.
 // @retail 0x3adde5
 HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {

@@ -186,7 +186,7 @@ done:
 	return result;
 }
 
-// Answers a friend request: yes, no, or no and never again (REQUEST_..; another number is not caught, and the message is missing
+// Answers a friend request: yes, no, or no and never again (k_request_..; another number is not caught, and the message is missing
 // then). If a friends task runs for the player the list is asked first: k_friends_no_such_user if the user is not in it,
 // k_friends_own_request if it was the player who asked, 1 if there is no request. After a yes the entry changes only when the server
 // has confirmed it.
@@ -262,10 +262,12 @@ done:
 	return result;
 }
 
-// Answers the invitation of a friend (INVITE_..); the third answer removes the friend. After a yes the user's own invitations are
+// Answers the invitation of a friend (k_invite_..); the third answer removes the friend. After a yes the user's own invitations are
 // forgotten, and if the friend plays another title the invitation is kept in a file for that title. k_friends_no_such_user if the
 // friend is not in the list. Nothing is sent, and the result is 0, if there is no invitation or if the friend is in another session
-// than `who` says. If the file cannot be written the answer is not sent; its message is not freed then, as in the original.
+// than `who` says. If the file cannot be written the answer is not sent; its message is not freed then, as in the original. The list is
+// changed before the answer is sent, and stays so if that fails. Another number than the three is not caught: it goes out with a value for
+// the answer that nobody has set.
 // @retail 0x3b71e4
 HRESULT c_client::friends_answer_invitation(long player, s_friend_entry *who, long answer)
 {

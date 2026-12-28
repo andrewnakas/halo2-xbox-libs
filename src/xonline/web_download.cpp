@@ -1,5 +1,5 @@
 // Online library: downloads: web requests (GET, or POST with one block) whose answer goes to another task block by block.
-// Begin with web_download_start. From then on web_download_run does one step for each state DOWNLOAD_.. (the table
+// Begin with web_download_start. From then on web_download_run does one step for each state k_download_.. (the table
 // g_online_download_steps); the functions of the steps say their number. web_request_free is the clean-up. The caller fills in
 // s_download_calls: whom to ask and to tell, and up to three tasks that run before the request, for each full buffer, and at the end.
 //

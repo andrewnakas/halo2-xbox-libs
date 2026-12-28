@@ -57,7 +57,7 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	long team = facility == k_facility_team;
 	if (this == 0)
 		return k_online_not_started;
-	long pooled = (flags >> 30) & 1;      // from the heap of the library itself
+	long pooled = (flags >> k_storage_from_own_heap) & 1;
 	dword length = sizeof(s_block_task);
 	if (team)
 		length = sizeof(s_block_task) + k_teams_of_one_size;
@@ -80,7 +80,7 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	byte hash[0x14];
 	memset(hash, 0, sizeof(hash));
 	void *signature = XCalculateSignatureBegin(k_signature_of_block);
-	if (signature != (void *)-1)
+	if (signature != k_invalid_handle)
 	{
 		XCalculateSignatureUpdate(signature, data, size);
 		XCalculateSignatureEnd(signature, hash);

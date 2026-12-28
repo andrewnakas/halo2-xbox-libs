@@ -288,8 +288,8 @@ HRESULT c_cache::unpack_data(s_query *query)
 	return result;
 }
 
-// Checks the signatures of the blocks that were read. As in the original it leaves out the last block of each read. E_FAIL if one is wrong;
-// query->found is then 0.
+// Checks the signatures of the blocks that were read. As in the original it leaves out the last block of each read, so data that take only
+// one block are not checked at all. E_FAIL if one is wrong; query->found is then 0.
 // @retail 0x3bf475
 HRESULT c_cache::check_signatures(s_query *query, long rest)
 {

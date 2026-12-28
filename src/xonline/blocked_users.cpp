@@ -91,8 +91,8 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 
 // Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted
 // are brought into the file before, but only the notes of the first player are looked at, as in the original. 0 while it works,
-// k_online_done at the end, also if the file has no list of the player: nothing is copied then. After an error the task is cleaned up,
-// but not freed.
+// k_online_done at the end, also if the file has no list of the player: nothing is copied then. At the end and after an error the task is
+// cleaned up, but not freed.
 // @retail 0x3b5e30
 HRESULT c_client::blocked_get_run(s_friends_task *task)
 {

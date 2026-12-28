@@ -21,7 +21,7 @@ struct s_team                     // 0x6a2 bytes, what the game reads
 {
 	s_user_id id;
 	s_team_properties properties; // 0xc
-	dword flags;                  // 0x692: TEAM_..
+	dword flags;                  // 0x692: k_team_..
 	s_time created;               // 0x696
 	dword members;                // 0x69e
 };

@@ -68,7 +68,7 @@ long c_client::messages_is_for_us(s_message *message, long *listed)
 	return messages_is_wanted(message->type, flags);
 }
 
-// Makes a task and fills in the head of its request (REQUEST_..). `body_size` counts the head. E_OUTOFMEMORY without memory.
+// Makes a task and fills in the head of its request (k_request_..). `body_size` counts the head. E_OUTOFMEMORY without memory.
 // @retail 0x3a9e99
 HRESULT c_client::message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_head **body, void **reply)
 {

@@ -23,8 +23,9 @@
 #define k_stop_task_tag                0x809d
 #define k_news_task_tag                0x809e
 
-// Counts the peer of a slot out of its group, and his invitation too. A group without peers has no session and is free again. The
-// slot keeps its pointer to the group.
+// Counts the peer of a slot out of its group, and his invitation too. A group without peers has no session and is free again; as in the
+// original the invitation of the last peer stays counted, also for the next game that gets the group. The slot keeps its pointer to the
+// group.
 // @retail 0x3a60ea
 void c_peer_list::leave_group(long slot)
 {

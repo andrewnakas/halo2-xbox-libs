@@ -169,7 +169,7 @@ long __stdcall kerberos_add_versions(s_ticket_memory *arena, const s_typed_bytes
 	return result;
 }
 
-// Codes a record of the kind TYPE_.. as a message. If `data` holds a pointer, the message goes there, and `size` holds the room; if it
+// Codes a record of the kind k_type_.. as a message. If `data` holds a pointer, the message goes there, and `size` holds the room; if it
 // holds 0 the message goes into the arena. Afterwards `size` is that of the message in bytes. KRB_ERR_GENERIC if the coding fails.
 // @retail 0x3c2e3f
 long __stdcall kerberos_encode(s_ticket_memory *arena, const void *value, dword type, dword *size, byte **data)
@@ -372,7 +372,9 @@ done:
 	return result;
 }
 
-// Decrypts the encrypted part of an answer and decodes it.
+// Decrypts the encrypted part of an answer into the arena and decodes it as `type`; if k_type_as_rep_part does not fit, also as
+// k_type_tgs_rep_part. Returns 0 or an error; then *value is 0. As in the original `type` is compared with that of a whole answer, which no
+// caller gives, so that k_use_first_reply is never used; RFC 4757 has k_use_reply for both answers.
 // @retail 0x3c3852
 long __stdcall kerberos_decrypt_and_decode(s_ticket_memory *arena, const s_encrypted *from, const s_typed_bytes *key, dword type, void **value)
 {

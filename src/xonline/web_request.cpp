@@ -1,7 +1,7 @@
 // Online library: the usual web request: a POST, the answer goes into a buffer. Two ways in:
 //   web_request_send   makes the request, starts it and hands it to the caller
 //   web_request_init   the same for a request that is part of another task
-// From then on web_request_run does one step for each state REQUEST_STATE_.. (the table g_online_request_steps); the functions of the
+// From then on web_request_run does one step for each state k_request_state_.. (the table g_online_request_steps); the functions of the
 // steps say their number. When it returns something other than 0 the caller reads the answer with web_request_get_results; clean-up is
 // web_request_free. What both kinds of requests share stands in web_request_frame.cpp and web_request_head.cpp.
 //
@@ -305,7 +305,7 @@ HRESULT c_client::web_request_file_read(s_request *request)
 	return 0;
 }
 
-// Run of the task for a block that comes from a file: 0 until it is read, then k_online_done or the error.
+// Run of the task for a block that comes from a file: 0 until it is read, then k_online_done or the error; E_FAIL if no block was asked for.
 // @retail 0x3b9c7e
 HRESULT c_client::web_request_file_run(s_task *wait)
 {
@@ -547,7 +547,8 @@ failed:
 }
 
 // Step 6: the same for an answer that comes in parts. When the buffer is full, or all is there, it returns k_request_part_ready: the caller
-// has to take the part with web_request_get_results.
+// has to take the part with web_request_get_results. As in the original it is `done`, which counts from the first part on, that is
+// compared with the size of the buffer: after the first part each piece that arrives is handed over at once, however small it is.
 // @retail 0x3ba1c7
 HRESULT c_client::web_request_part_received(s_request *request)
 {

@@ -32,7 +32,7 @@ struct s_reply_friend             // one friend in the reply of the server
 {
 	qword id;
 	word name_size;               // 0x8
-	byte kind;                    // 0xa: REPLY_..
+	byte kind;                    // 0xa: k_reply_..
 };                                // the name follows
 CHECK_SIZE(s_reply_friend, 0xb);
 
@@ -402,7 +402,7 @@ failed:
 	return result;
 }
 
-// Makes a task of one of the six kinds (FRIENDS_TASK_..) for a player. The caller sets its state. E_OUTOFMEMORY without memory.
+// Makes a task of one of the six kinds (k_friends_task_..) for a player. The caller sets its state. E_OUTOFMEMORY without memory.
 // @retail 0x3b82cc
 HRESULT c_client::friends_make_task(s_friends_task **out, void *event, dword kind, long player)
 {
@@ -523,7 +523,8 @@ failed:
 // After a change of the users: moves what is known about those who stay to their new places, frees the rest, and makes the task
 // that tells the server who is gone and fetches the lists of the new ones. The friends task of a user who moves to another place ends;
 // the title has to start it again. The first parameter is not used. With an error `*out` is 0 and the users are moved all the same,
-// unless it was the memory for the task that was missing.
+// unless it was the memory for the task that was missing. As in the original the notes of blocked users of those who are gone
+// (s_player.changes) are not freed.
 // @retail 0x3b8568
 HRESULT c_client::friends_change_players(long, s_user *users, void *event, s_leave_task **out)
 {
@@ -640,7 +641,8 @@ HRESULT c_client::friends_start(void *event, s_friends_task **out)
 
 // Makes the task that keeps the list of one player up to date. Reads the list from the file and waits for that, and lets the other
 // friends tasks run meanwhile if one of them has the file; the states of an earlier logon are cleared. k_friends_not_started before
-// friends_start, E_FAIL if the file has no list of this player; after an error nothing is left of the task.
+// friends_start, E_FAIL if the file has no list of this player; after an error nothing is left of the task. That the player has no such task
+// yet is not checked.
 // @retail 0x3b87f3
 HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_task **out)
 {

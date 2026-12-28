@@ -172,8 +172,8 @@ HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title,
 }
 
 // Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is k_friend_asked_by_us,
-// k_friend_asks_us, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes; E_FAIL if the list is
-// full and its last entry has a version.
+// k_friend_asks_us, or 0 for a friend. E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes (of 16 the last becomes a
+// zero); E_FAIL if the list is full and its last entry has a version.
 // @retail 0x3b699d
 HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *name, dword name_size, dword request, dword version)
 {
@@ -247,7 +247,7 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 	return 0;
 }
 
-// Clears and sets marks (FRIEND_..) of one friend and moves him to his place. Nothing happens if he is not in the list.
+// Clears and sets marks (k_friend_..) of one friend and moves him to his place. Nothing happens if he is not in the list.
 // @retail 0x3b6ba0
 void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear, dword set)
 {

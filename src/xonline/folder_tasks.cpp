@@ -157,6 +157,8 @@ long c_client::folder_is_in_list(const s_name_list *list, const char *name)
 // Deletes one file of a tree, or a folder that has become empty. First the files of a folder go, and the first folder in it is kept in
 // task->name; then the task goes down into that one. When a folder is gone it tries to remove the one above, and looks through that once
 // more if it is not empty. Returns 0 while it goes on, then k_online_done, or an error; a folder that is not there is none.
+// The two lists of names that are kept are always empty in this library. As in the original a kept name would hold the task up for ever: the
+// folder around it never becomes empty and is looked through again and again.
 // @retail 0x3c8d6f
 HRESULT c_client::folder_delete_step(s_folder_task *task)
 {
@@ -414,7 +416,7 @@ void c_client::folder_task_close(s_folder_task *task)
 	memory_free(task, k_tag_folder_task);
 }
 
-// Fills in a task that makes a folder, deletes one with everything in it, or finds files (`kind` is FOLDER_..). `size` is the length of the
+// Fills in a task that makes a folder, deletes one with everything in it, or finds files (`kind` is k_folder_..). `size` is the length of the
 // path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes. The two tasks are
 // for k_folder_find: for each file, and for the end; the last may be 0. Returns 0, or E_FAIL if the path has no backslash but should have one.
 // @retail 0x3c91f1

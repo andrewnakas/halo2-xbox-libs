@@ -61,8 +61,8 @@ HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **files, vo
 }
 
 // The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server when the file is
-// there. The answer is the record of the name, a word with the number of references, and these. k_stats_file_wanted; k_storage_bad_name if
-// there are too many references, k_storage_bad_text if the name is too long.
+// there. The answer is the record of the name, a word with the number of references, and these; its size, the last parameter, is not looked
+// at. k_stats_file_wanted; k_storage_bad_name if there are too many references, k_storage_bad_text if the name is too long.
 // @retail 0x3ad01c
 HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
 {
@@ -102,7 +102,8 @@ HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, lon
 
 // Run of a statistics task: sends the request the first time, then waits for the answer. If the server wants a file, the task that reports the
 // file is prepared. At the end the result of the server, mostly k_online_done or k_stats_file_wanted. k_online_bad_reply without an answer or if
-// the status is not 200, else the error of the request.
+// the status is not 200, else the error of the request. As in the original, if the request cannot be started only this call returns the error;
+// each further one returns k_online_done.
 // @retail 0x3bb26c
 HRESULT c_client::stats_step(s_stats_task *task)
 {
@@ -180,7 +181,7 @@ HRESULT c_client::stats_commit_step(s_commit_task *task)
 	{
 	case k_commit_send:
 		{
-			s_sent_files *files = (s_sent_files *)((byte *)task - 0x21d98);
+			s_sent_files *files = (s_sent_files *)((byte *)task - (dword)&((s_sent_files *)0)->task);
 			task->report.packed_size = files->packed_size;
 			task->report.disk_size = files->disk_size;
 			dword reply_size = task->size + k_answer_room;

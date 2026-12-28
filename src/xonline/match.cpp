@@ -131,8 +131,8 @@ HRESULT c_client::match_session_get_info(s_match_task *task, qword *session, xui
 	return 0;
 }
 
-// Cuts the answer of a search into its rows and gives the list of them and their number. A row that is not complete ends the list.
-// k_match_failed if the server did not answer with status 200.
+// Cuts the answer of a search into its rows and gives the list of them and their number. A row that is not complete ends the list; that a row
+// is at least as large as its head is not checked. k_match_failed if the server did not answer with status 200, or has not answered yet.
 // @retail 0x3b317e
 HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dword *count)
 {
@@ -167,7 +167,8 @@ HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dwo
 
 // Copies the attributes of a session that was found into a record of the title, one behind the other in the order of the columns: a number
 // takes 8 bytes, a text or bytes the size of their column, bytes with a word for their length in front. An empty one takes the same room,
-// but only of bytes the length is cleared. Whether a value is larger than its column is not checked. Always 0.
+// but only of bytes the length is cleared. The size of a text column counts in bytes here, in match_search_results_length in characters.
+// Whether a value is larger than its column is not checked. 0, or k_online_not_started.
 // @retail 0x3b31f8
 HRESULT c_client::match_search_parse(s_match_row *row, long, const s_query_column *columns, byte *out)
 {
@@ -462,7 +463,8 @@ done:
 }
 
 // Tells the server that a session of this console is over. k_match_no_such_session if it is none of the last four, E_OUTOFMEMORY, or the error of
-// the request; in that case *out is set all the same, and the caller has to end the task. The other requests do so, too.
+// the request; in that case *out is set all the same, and the caller has to end the task. The other requests do so, too. The session is
+// forgotten first, so after any error a second try gives k_match_no_such_session.
 // @retail 0x3b381f
 HRESULT c_client::match_session_delete(qword session, void *event, s_match_task **out)
 {
@@ -487,8 +489,8 @@ HRESULT c_client::match_session_delete(qword session, void *event, s_match_task 
 	return result;
 }
 
-// Sends a session with its numbers of places and those attributes that have changed; these are not marked as changed any more, even if the
-// request cannot start.
+// Sends a session with its numbers of places and those attributes that have changed (`changed` must be 0 or 1); these are not marked as
+// changed any more, even if the request cannot start.
 // @retail 0x3b38a3
 HRESULT c_client::match_session_send(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {

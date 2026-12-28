@@ -1,4 +1,4 @@
-// Online library: memory. There are two sources: memory_allocate gets blocks from the title, with a tag that says what for (..._TAG);
+// Online library: memory. There are two sources: memory_allocate gets blocks from the title, with a tag that says what for (k_..._tag);
 // heap_allocate gets them from the library's own heap, which client_start makes. Each block goes back to where it came from. When
 // there is no memory, all of them return 0.
 // A file of its own: the callers do not see these functions.

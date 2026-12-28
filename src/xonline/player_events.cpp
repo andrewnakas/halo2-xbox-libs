@@ -194,7 +194,7 @@ found:
 	}
 }
 
-// Takes the oldest notice out of the ring: 1 if there was one, else 0 and `out` is all zero. The flags (NOTICES_..) say whether more
+// Takes the oldest notice out of the ring: 1 if there was one, else 0 and `out` is all zero. The flags (k_notices_..) say whether more
 // are there, whether some were lost, or that the messages are still being read; then no notice is given, unless `do_not_wait` is set.
 // @retail 0x3bbb79
 long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flags)

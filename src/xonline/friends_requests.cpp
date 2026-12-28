@@ -39,7 +39,7 @@ CHECK_SIZE(s_reply_copy, 0x54);
 #pragma pack(pop)
 
 // The next notice for a user: `out` is the address of an s_notice, `flags` that of a dword which tells how it stands with the queue
-// (NOTICES_.. in player_events.cpp). 1 if there was one, else 0.
+// (k_notices_.. in player_events.cpp). 1 if there was one, else 0.
 // @retail 0x3b4763
 long c_client::notification_get(long player, long out, long flags)
 {
@@ -48,7 +48,7 @@ long c_client::notification_get(long player, long out, long flags)
 	return events.events_get_notice(player, (s_notice *)out, (dword *)flags);
 }
 
-// Asks the notification server for one kind of news (NEWS_..) about the friends of a user, and puts the request in front of the list
+// Asks the notification server for one kind of news (k_news_..) about the friends of a user, and puts the request in front of the list
 // of the task. The task needs its buffers for that, else the result is k_online_unexpected. k_friends_no_buffers if the network has no
 // memory left.
 // @retail 0x3b4777

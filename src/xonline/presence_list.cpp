@@ -100,6 +100,8 @@ HRESULT c_peer_list::prepare_news_request()
 
 // Takes the news about one player into all of his places in the list (he can have several, with different order numbers). If he is
 // in another game now, his group changes and a known invitation no longer counts. Only the first of his places counts in the groups.
+// As in the original the mark of the invitation goes before leave_group looks at it, so the group that he leaves keeps it in `inviting`;
+// and who begins a game is not counted out of no_group.
 // E_INVALIDARG if the news have no id; news about somebody who is not watched are ignored.
 // @retail 0x3a64d4
 HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
@@ -388,7 +390,8 @@ done:
 }
 
 // A message from a peer has come or gone: sets or clears his mark for this type of message. A mark for messages of which there can be
-// several goes with the last one. 1 for a new invitation, because its details are needed (presence_invite_details), else 0.
+// several goes with the last one; that of an invitation goes with any that is removed, whatever game it was for. 1 for a new invitation,
+// because its details are needed (presence_invite_details), else 0.
 // @retail 0x3a6dcf
 HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 {
@@ -593,7 +596,7 @@ failed:
 }
 
 // Makes the list of watched players with its three requests, and lets it listen to the messages. An error if the user is not logged
-// on (logon_check_user) or if there is no memory; what was made is freed then.
+// on (logon_check_user) or if there is no memory; what was made is freed then, and `out` is not set.
 // @retail 0x3a71e3
 HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 {

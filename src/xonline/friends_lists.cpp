@@ -152,7 +152,8 @@ HRESULT c_client::friends_init()
 	return 0;
 }
 
-// Ends all tasks of the friends service and frees the lists of all users.
+// Ends all tasks of the friends service and frees the lists of all users. The memory of the tasks stays until the title closes them. As in
+// the original the notes of blocked users that are not in the file yet (s_player.changes) are lost without being freed.
 // @retail 0x3b5834
 void c_client::friends_shut_down()
 {
@@ -218,7 +219,7 @@ void c_client::friends_shut_down()
 	memset(players, 0, sizeof(players));
 }
 
-// Reports the state of a user (FRIEND_..) and his session to his friends, with up to 32 bytes from the title; `data` is their
+// Reports the state of a user (k_friend_..) and his session to his friends, with up to 32 bytes from the title; `data` is their
 // address. The number of his guests is added. A state without k_friend_online becomes "on, but hidden". It goes out with the next
 // message that keeps the connection alive, or at once if the session or k_friend_joinable has changed. Returns 0 even if the network
 // library refuses it because there are too many bytes.

@@ -34,7 +34,8 @@ CHECK_SIZE(s_mirror_list, 0x334);
 
 // The folder of a package or of an update, by a number for the place (s_package.place). Of the drives in the paths t: and u: are the
 // storage of the title and of the user, d: the disc. *size is the room in bytes, then the length of the path without its zero. If there
-// is too little the result is k_e_buffer_too_small and *size the length; else 0, also for an unknown place, and then nothing is written.
+// is too little the result is k_e_buffer_too_small and *size the length; else 0, also for an unknown place, and then nothing is written and
+// *size stays.
 // @retail 0x3c7d1d
 HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char *given, dword place, dword *size, char *out)
 {
@@ -138,7 +139,8 @@ done:
 	return 0;
 }
 
-// The same with the name of a file behind it. If there is too little room *size is the length that would be needed.
+// The same with the name of a file behind it. *size becomes the length of the whole path without its zero, also if there is too little room.
+// An unknown place gives k_e_buffer_too_small.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -157,8 +159,8 @@ HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *
 	return result;
 }
 
-// How many clusters a folder takes: one for itself and those of its files; with `deep` those of the folders in it, too. 0 if there is no
-// such folder.
+// How many clusters a folder takes: one for itself and those of its files; with `deep` those of the folders in it, too, except those whose
+// name begins with a point. 0 if nothing is found in it or there is no such folder.
 // @retail 0x3c7f64
 dword __stdcall online_content_count_clusters(const char *path, dword cluster_size, long deep)
 {

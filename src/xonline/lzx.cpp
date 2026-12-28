@@ -264,8 +264,8 @@ long __stdcall lzx_copy_plain(s_unpacker *unpacker, long position, long size)
 	return position - end;
 }
 
-// Head of a block that is not packed: reads the last three distances. False if the input ends there. The bit buffer has read two bytes too
-// many by now, so it goes back first.
+// Head of a block that is not packed: reads the last three distances, 12 bytes. The bit buffer has read two bytes too many by now, so it goes
+// back first. False if no more than 4 bytes are left; as in the original it does not look whether all 12 are there.
 // @retail 0x3cc493
 bool __stdcall lzx_read_distances(s_unpacker *unpacker)
 {

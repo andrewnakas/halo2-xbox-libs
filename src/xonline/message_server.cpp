@@ -344,7 +344,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						long known[k_most_messages], is_new[k_most_messages];   // by place in the old list, and in the reply
 						qword now;
 						long listed;
-						word *count = &reply->count;
+						word *count = &reply->count;     // as in the original it is not compared with k_most_messages, the size of the two lists
 						if (size < *count * sizeof(s_message) + k_list_reply_head)
 							goto bad;
 						memset(known, 0, sizeof(known));
@@ -687,8 +687,8 @@ HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword
 
 // Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at
 // a time: deletions, the whole list, details, single messages. Whenever the counters and the list do not fit together the whole list
-// is read again (k_player_read_messages). A request that cannot be started is dropped, without an error. Without the service for
-// messages in the logon the lists count as complete.
+// is read again (k_player_read_messages). A request that cannot be started is dropped, without an error, and one that has failed is only
+// closed: the list counts as complete then, too. Without the service for messages in the logon all lists do.
 // @retail 0x3ab2b5
 void c_client::messages_step(s_logon_task *logon_task)
 {

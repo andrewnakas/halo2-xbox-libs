@@ -353,7 +353,7 @@ long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder
 	return result;
 }
 
-// Decodes a message of the kind TYPE_..; `value` gets the record, which stands in the arena and may point into the message.
+// Decodes a message of the kind k_type_..; `value` gets the record, which stands in the arena and may point into the message.
 // k_message_incomplete if the message is cut short or empty, KRB_ERR_GENERIC (above 0!) for all other errors; then `value` is 0.
 // @retail 0x3c2fb9
 long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value)

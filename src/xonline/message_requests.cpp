@@ -1,7 +1,8 @@
 // Online library: requests to other services that may carry a message: invitations to a game, friend requests, recruiting for a team.
 // Each is behind a public function at the end of the file, and goes the same way: logon_check_user, a message of its own if the title
 // gives none, message_request_new, the fields of the request, message_task_send. The task that comes back runs message_request_step and
-// is closed by message_request_close. If a step fails, `*out` is 0, everything made so far is freed, and the error is returned.
+// is closed by message_request_close. If a step fails, `*out` is 0, everything made so far is freed, and the error is returned. As in the
+// original a message of its own is freed first, though the task still points to it and message_request_close writes into it once more.
 // The small functions of message_draft.cpp have to stay out of this file: the callers here do not know their bodies.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -339,7 +340,7 @@ done:
 	return result;
 }
 
-// Answers an invitation (INVITE_..; what is neither yes nor remove is a no). An invitation to another title that is accepted is saved
+// Answers an invitation (k_invite_..; what is neither yes nor remove is a no). An invitation to another title that is accepted is saved
 // for the start of that title; if that fails nothing is sent. The invitation is over in the list of friends then, and after a yes the
 // user's own invitations are, too.
 // @retail 0x3a76ee

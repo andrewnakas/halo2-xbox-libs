@@ -113,7 +113,8 @@ HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 // state below `count`; `count` itself is the state of a request that is over. Unless a transfer has just begun it sets the event, so
 // that the next step follows at once. Returns what the step returns, mostly 0. At the end it is the result of the request: its own error,
 // what the server said in X-Err, or k_online_done. A request that a later one has replaced returns k_online_replaced, one that has been in the
-// same state for longer than request->timeout ms k_e_timeout, and one with a state that does not exist E_NOTIMPL.
+// same state for longer than request->timeout ms k_e_timeout, and one with a state that does not exist E_NOTIMPL. The last three do not go
+// through the step that closes the connection: it stays open until the clean-up.
 // @retail 0x3c1dd5
 HRESULT c_client::web_request_run_steps(s_web_request *request, const request_step *steps, dword count)
 {

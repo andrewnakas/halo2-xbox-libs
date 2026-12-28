@@ -19,7 +19,7 @@ extern "C"
 
 #define k_build 5849                 // of the library; the servers get it as the last part of the version
 #define k_get_http_1_0 0x4000000     // s_request.flags: HTTP 1.0, else 1.1
-#define k_limit_flags 0x1f           // the bits of s_method.flags that have a meaning (LIMIT_.. in web_request_frame.cpp)
+#define k_limit_flags 0x1f           // the bits of s_method.flags that have a meaning (k_limit_.. in web_request_frame.cpp)
 #define k_max_delay 3600000          // ms: an hour
 #define k_date_length 29             // of a text like "Sun, 06 Nov 1994 08:49:37 GMT"
 #define k_date_room 40
@@ -136,7 +136,7 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 HRESULT c_client::web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
 {
 	char date[k_date_room];
-	char range[12];               // the offset as a number
+	char range[12];               // the offset as a number, up to 11 digits
 	dword date_size;
 	int length = 0;
 	HRESULT result;

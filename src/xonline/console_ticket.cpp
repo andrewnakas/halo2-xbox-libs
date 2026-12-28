@@ -107,8 +107,8 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 // the result is k_logon_not_saved. Without it the file is searched as well, but a ticket from it is only kept as `old_ticket` if it is past
 // half of its life; a newer one is thrown away, as in the original. Then the servers are asked for one user after the other and at last
 // for the console, and the new ticket is saved. If the servers fail, old_ticket stands in, unless the logon has to have new tickets.
-// Returns 0 while it runs, then k_online_done or the error of the request that failed; k_logon_console_failed if it was the one for the
-// console.
+// Returns 0 while it runs, then k_online_done or the error of the request that failed; k_logon_console_failed stands for
+// k_logon_ticket_failed if it was the one for the console.
 // @retail 0x3a23e4
 HRESULT c_client::console_ticket_continue(s_console_task *task)
 {

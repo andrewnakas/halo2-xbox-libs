@@ -8,7 +8,7 @@
 
 #define k_most_requested 4                     // names in one request
 #define k_most_failures 2                      // then the server is not asked again
-#define k_most_name 0x27                       // characters that are taken from an answer
+#define k_most_name 0x27                       // characters of a name in an answer; a longer one becomes an empty text
 #define k_title_names_version 1                // of the request
 #define k_notification_method 2                // of all messages to the notification server
 

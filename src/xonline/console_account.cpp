@@ -118,7 +118,7 @@ done:
 // Waits for the address of the server, then for the account, keeps it on the hard disk, and pauses for two seconds. The request is
 // repeated after four seconds without an answer, six tries in all, and up to twice if our clock was wrong or the server wants proof of
 // the key. Returns 0 while it runs, then k_online_done or the error: k_logon_console_refused if the servers do not take this console,
-// k_online_not_written if the disk fails, k_logon_account_timeout without any answer, else k_logon_account_failed, k_online_no_memory or an
+// k_online_not_written if the disk fails (the client has the new account in `machine` all the same), k_logon_account_timeout without any answer, else k_logon_account_failed, k_online_no_memory or an
 // error of the look-up.
 // @retail 0x3a1e60
 HRESULT c_client::console_account_continue(s_machine_task *task)

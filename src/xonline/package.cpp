@@ -1,6 +1,6 @@
 // Online library: installing of a package: the checks of its head, the callbacks of the request that brings it, other servers,
 // unpacking, and the end. Begin in package_steps.cpp: package_init fills in the task, package_run does one step for each state
-// PACKAGE_STATE_... The steps are in both files, each with the number of its state.
+// k_package_state_... The steps are in both files, each with the number of its state.
 //
 // A package is a cabinet that comes with one download (s_install is the download with the package behind it). While it is installed,
 // cache.xcd in its folder keeps the front of the cabinet and how far the installation has come; another attempt then asks only for the rest.
@@ -196,7 +196,8 @@ HRESULT c_client::package_begin_folder(s_package *package, dword index)
 	return 0;
 }
 
-// Gives up what an earlier attempt has left and begins the package anew. The cache file stays open for state 1, which closes it.
+// Gives up what an earlier attempt has left and begins the package anew. The cache file stays open for state 1, which closes it. As in the
+// original its handle replaces that of a file that state 5 has opened, which nobody closes then.
 // @retail 0x3b148c
 void c_client::package_start_over(s_package *package)
 {
@@ -274,6 +275,7 @@ done:
 //   206  the rest comes, as asked for
 //   416  there is no rest: all was there already
 //   else the next server is tried
+// As in the original, if a plain one has not changed its file is closed here, but the handle stays, so package_clean_up closes it once more.
 // Returns 0, k_request_again or k_e_bad_net_reply.
 // @retail 0x3b1657
 HRESULT c_client::package_answered(s_install *task)
@@ -358,6 +360,8 @@ HRESULT c_client::package_wait_signature(s_install *task)
 // State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet; state 12 writes it. At
 // the end of a folder its hash is checked. The first folder has the file with the content signatures: behind it they are installed, so
 // that the system can check the other files. k_online_done if a block is not complete in the buffer, and at the end of the package.
+// As in the original a block that is not packed goes to the front of `output`, not behind the bytes that are left of the block before, as
+// an unpacked one does; those are overwritten, and their number is added all the same.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
@@ -563,7 +567,7 @@ HRESULT c_client::package_wait(s_install *task)
 }
 
 // State 6: there is no cache file. If the content signatures can be loaded the package is installed already; otherwise begins
-// to install it.
+// to install it. A plain package never counts as installed.
 // @retail 0x3b1cba
 HRESULT c_client::package_check_installed(s_install *task)
 {
@@ -692,7 +696,8 @@ HRESULT c_client::package_take_head(s_install *task, const byte *data)
 	return package_take_signed_head(task, data);
 }
 
-// Closes the files and requests of the package and clears it. The memory belongs to the task around it.
+// Closes the files and requests of the package and clears it. The memory belongs to the task around it. As in the original the folder task is
+// cleared without its clean-up: if a folder is just being deleted, the search in it stays open.
 // @retail 0x3b1f84
 void c_client::package_clean_up(s_install *task)
 {

@@ -86,7 +86,7 @@ struct s_encoder                  // 0x3c bytes
 	byte *at;                     // 0x24
 	dword reserved;               // 0x28: bytes left free at the start of the buffer
 	dword rules;                  // 0x2c
-	dword flags;                  // 0x30: CODER_..
+	dword flags;                  // 0x30: k_coder_..
 	s_encoder *parent;            // 0x34: itself if there is none
 	s_encoder *child;             // 0x38
 };
@@ -244,7 +244,7 @@ CHECK_SIZE(s_principal, 0x8);
 
 struct s_encrypted                // EncryptedData, 0x14 bytes
 {
-	byte present[1];              // ENCRYPTED_HAS_..
+	byte present[1];              // k_encrypted_has_..
 	long type;                    // 0x4: of the encryption
 	long version;                 // 0x8: of the key
 	s_bytes data;                 // 0xc
@@ -253,7 +253,7 @@ CHECK_SIZE(s_encrypted, 0x14);
 
 struct s_kerberos_ticket          // Ticket, 0x2c bytes
 {
-	byte present[1];              // TICKET_HAS_..
+	byte present[1];              // k_ticket_has_..
 	long version;                 // 0x4
 	char *realm;                  // 0x8
 	s_principal server;           // 0xc
@@ -266,7 +266,7 @@ struct s_kerberos_ticket_list { s_kerberos_ticket_list *next; s_kerberos_ticket 
 CHECK_SIZE(s_kerberos_ticket_list, 0x30);
 struct s_kerberos_request_body    // KDC-REQ-BODY, 0x70 bytes
 {
-	byte present[1];              // BODY_HAS_..
+	byte present[1];              // k_body_has_..
 	s_bits options;               // 0x4
 	s_principal client;           // 0xc
 	char *realm;                  // 0x14
@@ -284,17 +284,17 @@ CHECK_SIZE(s_kerberos_request_body, 0x70);
 
 struct s_kerberos_request         // AS-REQ and TGS-REQ, 0x80 bytes: asks for a ticket
 {
-	byte present[1];              // REQUEST_HAS_..
+	byte present[1];              // k_request_has_..
 	long version;                 // 0x4
 	long type;                    // 0x8
-	s_typed_bytes_list *preauthentication; // 0xc: items that prove who asks, or say more about the request: ITEM_..
+	s_typed_bytes_list *preauthentication; // 0xc: items that prove who asks, or say more about the request: k_item_..
 	s_kerberos_request_body body; // 0x10
 };
 CHECK_SIZE(s_kerberos_request, 0x80);
 
 struct s_kerberos_reply           // AS-REP and TGS-REP, the answer with a ticket, 0x5c bytes
 {
-	byte present[1];              // REPLY_HAS_..
+	byte present[1];              // k_reply_has_..
 	long version;                 // 0x4
 	long type;                    // 0x8
 	s_typed_bytes_list *preauthentication; // 0xc: items that come with the answer
@@ -307,7 +307,7 @@ CHECK_SIZE(s_kerberos_reply, 0x5c);
 
 struct s_kerberos_reply_part      // EncKDCRepPart, its encrypted part, 0x7c bytes
 {
-	byte present[1];              // PART_HAS_..
+	byte present[1];              // k_part_has_..
 	s_typed_bytes key;            // 0x4
 	s_typed_time_list *last_request; // 0x10
 	long nonce;                   // 0x14
@@ -326,7 +326,7 @@ CHECK_SIZE(s_kerberos_reply_part, 0x7c);
 
 struct s_kerberos_error           // KRB-ERROR, 0x60 bytes
 {
-	byte present[1];              // ERROR_HAS_..
+	byte present[1];              // k_error_has_..
 	long version;                 // 0x4
 	long type;                    // 0x8
 	s_asn1_time client_time;      // 0xc
@@ -345,7 +345,7 @@ CHECK_SIZE(s_kerberos_error, 0x60);
 
 struct s_authenticator            // Authenticator, 0x48 bytes: proves that the sender of a ticket knows its key
 {
-	byte present[1];              // AUTHENTICATOR_HAS_..
+	byte present[1];              // k_authenticator_has_..
 	long version;                 // 0x4
 	char *realm;                  // 0x8
 	s_principal client;           // 0xc
@@ -378,7 +378,7 @@ CHECK_SIZE(s_application_reply, 0x1c);
 
 struct s_application_reply_part   // EncAPRepPart, its encrypted part, 0x24 bytes
 {
-	byte present[1];              // RECEIPT_HAS_..
+	byte present[1];              // k_receipt_has_..
 	s_asn1_time client_time;      // 0x2
 	long client_microseconds;     // 0x10
 	s_typed_bytes key;            // 0x14
@@ -388,7 +388,7 @@ CHECK_SIZE(s_application_reply_part, 0x24);
 
 struct s_time_stamp               // PA-ENC-TS-ENC, 0x14 bytes: the preauthentication with an encrypted time
 {
-	byte present[1];              // STAMP_HAS_..
+	byte present[1];              // k_stamp_has_..
 	s_asn1_time time;             // 0x2
 	long microseconds;            // 0x10
 };
@@ -396,7 +396,7 @@ CHECK_SIZE(s_time_stamp, 0x14);
 
 struct s_item_131                 // data of an item of type 131 for the preauthentication; what the two values ask for is not known
 {
-	byte present[1];              // WISH_HAS_..
+	byte present[1];              // k_wish_has_..
 	byte unknown_1;
 	byte flag;                    // 0x2
 	s_int_list *list;             // 0x4
@@ -405,7 +405,7 @@ CHECK_SIZE(s_item_131, 0x8);
 
 struct s_ticket_info              // KrbCredInfo, 0x6c bytes: what goes with a forwarded ticket
 {
-	byte present[2];              // INFO_HAS_..
+	byte present[2];              // k_info_has_..
 	s_typed_bytes key;            // 0x4
 	char *realm;                  // 0x10
 	s_principal client;           // 0x14
@@ -424,7 +424,7 @@ struct s_ticket_info_list { s_ticket_info_list *next; s_ticket_info value; };
 CHECK_SIZE(s_ticket_info_list, 0x70);
 struct s_credentials_part         // EncKrbCredPart, 0x38 bytes: the encrypted part of s_credentials
 {
-	byte present[1];              // CREDENTIALS_HAS_..
+	byte present[1];              // k_credentials_has_..
 	s_ticket_info_list *tickets;  // 0x4
 	long nonce;                   // 0x8
 	s_asn1_time time;             // 0xc

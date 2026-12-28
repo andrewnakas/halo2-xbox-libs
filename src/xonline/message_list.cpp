@@ -84,8 +84,8 @@ void c_client::messages_remove_listener(message_listener on_message, details_lis
 	}
 }
 
-// True if a message of another title is to be shown (WANTED_.. says why it may be). Friend requests always are, invitations to a game
-// with k_wanted_by_any_title.
+// True if a message of another title is to be shown (k_wanted_.. says why it may be). Friend requests always are, invitations to a game
+// with k_wanted_by_any_title. For all others two settings of the library decide, one of them for unknown types only.
 // @retail 0x3a924f
 long c_client::messages_is_wanted(byte type, dword flags)
 {
@@ -513,7 +513,8 @@ done:
 
 // Puts a new message in front of the list, which holds 125: if it is full the last one goes. Of a message that is known already only
 // the flags are taken, and one whose life has ended is ignored. Messages in the list that are over leave it on the way. The listeners
-// are told what goes and what comes. True if one of them wants the details; if not, the title gets its notice now.
+// are told what goes and what comes. True if one of them wants the details; if not, the title gets its notice now. As in the original
+// details_count is not lowered for a message that leaves the list while its details are still wanted.
 // @retail 0x3aa003
 long c_client::messages_add(long user, s_message *message)
 {

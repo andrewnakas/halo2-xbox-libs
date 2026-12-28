@@ -154,7 +154,7 @@ HRESULT c_cache_task::run_save()
 	return result;
 }
 
-// Signs and writes head and table; if that cannot begin, the file is closed at once.
+// Signs and writes head and table; if that cannot begin, the file is closed and the cache freed at once.
 // @retail 0x3bf79f
 HRESULT c_cache_task::start_save_and_close()
 {
@@ -352,7 +352,8 @@ HRESULT c_client::cache_remove(c_cache *cache, s_query *query)
 	return result;
 }
 
-// Waits for the task if it still runs, then starts to write head and table and to close the file.
+// Waits for the task if it still runs, then starts to write head and table and to close the file. The cache is freed also if that cannot
+// begin. As in the original the callers in friends_files.cpp do not know that: after such an error they close it once more.
 // @retail 0x3c0596
 HRESULT c_client::cache_save_and_close(c_cache *cache, c_cache_task *task)
 {
@@ -564,7 +565,7 @@ failed:
 }
 
 // Waits for the head and checks it; a bad file is made empty, and the run is then that of k_task_format. After an error of the disk the file
-// is closed.
+// is closed and the cache freed, though the caller still has its address and mostly closes it again, as in the original.
 // @retail 0x3c0a56
 HRESULT c_cache_task::run_open()
 {
@@ -601,7 +602,8 @@ HRESULT c_cache_task::run_open()
 }
 
 // Goes on with a record: after the data comes its entry in the table, then the latest entry. If `save` is 0 the last two are only changed
-// in memory.
+// in memory. As in the original an error of the writing is returned but does not end the task: the file counts as in use until the task is
+// closed or cache_save_and_close comes.
 // @retail 0x3c0af3
 HRESULT c_cache_task::run_store()
 {

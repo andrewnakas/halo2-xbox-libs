@@ -111,7 +111,8 @@ static dword __stdcall asn1_parse_fraction(const char *text, dword scale, const 
 }
 
 // Reads a time from its text. Minutes and seconds may be missing, and the last part may have a fraction. Returns 1, or 0 if the text is too
-// short or does not end where it should; then the time stays as it was. Whether such a time exists is not checked.
+// short or does not end where it should; then the time stays as it was. Whether such a time exists is not checked. As in the original two
+// digits are passed over even if only one is there at the end of the text, and the reading goes on behind its zero.
 // @retail 0x3ca529
 long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 {

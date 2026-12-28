@@ -1,5 +1,5 @@
 // Online library: the Kerberos messages of the logon as ASN.1: the module with its tables, and one function for each structure that is
-// read. kerberos_decode (kerberos.cpp) begins: it calls asn1_decode, which finds the function of a type TYPE_.. in the table
+// read. kerberos_decode (kerberos.cpp) begins: it calls asn1_decode, which finds the function of a type k_type_.. in the table
 // g_kerberos_readers; that one calls the functions of the members. The structures are in xonline_asn1.h, and RFC 4120 has their
 // description. Each function reads the value at the place where `from` stands and returns 1, or 0 at the first thing that is wrong; the
 // error stands in the decoder then (ASN1_ERR_..). Tag 0 as an argument means the tag of the type itself. Values may come in all ways that

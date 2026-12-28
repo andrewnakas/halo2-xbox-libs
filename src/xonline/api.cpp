@@ -316,7 +316,7 @@ HRESULT __stdcall XOnlineStatReadGetResult(s_stats_task *task, dword count, s_st
 	return g_online_client->stats_read_get_result(task, count, rows, texts_size, texts);
 }
 
-// How the home router treats other consoles, NAT_...
+// How the home router treats other consoles, k_nat_... (client.cpp). k_nat_open as long as that is not known, and without a client
 // @retail 0x3a11ae
 long __stdcall XOnlineGetNatType()
 {

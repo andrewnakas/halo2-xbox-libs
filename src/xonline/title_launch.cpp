@@ -192,8 +192,8 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 	return 0;
 }
 
-// Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is. Returns only after an
-// error, and then 0 all the same; k_online_not_started without a client.
+// Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is; what stands behind
+// `version` in them is not cleared. Returns only after an error, and then 0 all the same; k_online_not_started without a client.
 // @retail 0x3b05ef
 HRESULT c_client::title_update_start(dword number)
 {

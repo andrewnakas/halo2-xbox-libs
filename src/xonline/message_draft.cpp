@@ -98,7 +98,8 @@ long __stdcall online_message_key_is_valid(byte kind, word key)
 // for a text in characters. The flags are those of a file, else 0.
 // k_online_busy if the details have not come yet, k_messages_no_attribute if the message has no such id, k_online_wrong_type if the type is
 // another one, k_online_wrong_size if the room is too small. A file only gives its size and flags, with the result k_messages_is_file.
-// k_online_wrong_size never comes for a text, because its characters are compared with the bytes of the room.
+// k_online_wrong_size never comes for a text, because its characters are compared with the bytes of the room: of one that does not fit the
+// front is written, without a zero, and the result is 0 with `*value_size` 0, as in the original.
 // @retail 0x3a85d4
 HRESULT c_client::messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
@@ -286,7 +287,7 @@ HRESULT c_client::messages_download_get_result(s_file_task *task, void **data, d
 	return storage_download_get_result(task, data, size, total, 0, 0);
 }
 
-// Begins a message of a type (MESSAGE_..) with room for `limit` attributes and at first `capacity` bytes of data. Messages for a team
+// Begins a message of a type (k_message_..) with room for `limit` attributes and at first `capacity` bytes of data. Messages for a team
 // or about a competition must say so in their flags, and k_message_type_7 is not for users, else E_INVALIDARG. k_online_no_memory without
 // memory. `*out` is only set if all is well.
 // @retail 0x3a88e3
@@ -392,8 +393,9 @@ HRESULT c_client::messages_draft_free(s_draft *draft)
 // Adds an attribute to a message; the memory for the data grows, up to 4 KB for all attributes (k_messages_too_large). A text must end
 // with 0, and `value_size` is its size in bytes with that. Files are only noted here and stored when the message is sent, so the
 // bytes of a file must stay where they are; with the flag k_file_is_path `value` is a path, which is copied. k_online_wrong_size for more
-// than 16 files, k_online_no_memory without memory. The caller must not go beyond the number of attributes that he has announced: that
-// is not checked.
+// than 16 files, k_online_no_memory without memory. As in the original a file counts in `upload_count` even if there was no room for its
+// description. The caller must not go beyond the number of attributes that he has announced: that is not checked, and neither is a value
+// of 64 KB or more refused, whose size does not fit into the word. A path that fills its whole field is cut there and has no zero.
 // @retail 0x3a8a17
 HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
@@ -527,7 +529,8 @@ done:
 }
 
 // Reads back an attribute of a message to send, with the same errors for a missing id, another type and too little room as
-// messages_get_attribute. For a file it gives the bytes or, if it was named by a path, the path.
+// messages_get_attribute. For a file it gives the bytes or, if it was named by a path, the path. As in the original this works only until
+// the file is stored: then it is not among the uploads any more, and place and size have no value.
 // @retail 0x3a8cfa
 HRESULT c_client::messages_draft_get(s_draft *draft, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {

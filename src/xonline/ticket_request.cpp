@@ -113,7 +113,8 @@ HRESULT c_client::server_lookup_continue(s_lookup *lookup)
 	return lookup->result;
 }
 
-// Clean-up of a look-up; one that still runs is given up. The record belongs to another task and is not freed.
+// Clean-up of a look-up; one that still runs is given up. The record belongs to another task and is not freed. Another task that waits for
+// the same look-up is not told, as in the original: it gets no result until somebody asks for the server again.
 // @retail 0x3a1512
 void c_client::server_lookup_cancel(s_lookup *lookup)
 {
@@ -132,8 +133,8 @@ void c_client::server_lookup_cancel(s_lookup *lookup)
 }
 
 // Starts to look up a ticket server: 0 for accounts of consoles, 1 for the ticket of users and console, 2 for the services. An earlier
-// success is used again, and a look-up that runs is waited for. After an earlier failure the server is asked for once more. Returns 0,
-// or k_logon_name_not_found if the look-up cannot begin.
+// success is used again, and a look-up that runs is waited for, but `event` is not set at its end then. After an earlier failure the server
+// is asked for once more. Returns 0, or k_logon_name_not_found if the look-up cannot begin.
 // @retail 0x3a1544
 HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 {
@@ -184,9 +185,9 @@ HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 	return result;
 }
 
-// Sends the request as a datagram and sets the time until when to wait for the answer. Each try goes to the next address of the server
-// and is encoded anew, with a nonce of its own. Fails with k_online_no_memory if the message cannot be built, with k_logon_ticket_failed if it
-// cannot be sent.
+// Sends the request as a datagram and sets the time until when to wait for the answer. Each try goes to the next address of the server,
+// a repetition after an error in the answer to the same one. Each is encoded anew, with a nonce of its own. Fails with k_online_no_memory
+// if the message cannot be built, with k_logon_ticket_failed if it cannot be sent.
 // @retail 0x3a1630
 HRESULT c_client::ticket_request_send(s_ticket_task *task)
 {

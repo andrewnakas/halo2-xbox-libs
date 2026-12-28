@@ -1,5 +1,5 @@
 // Online library: the Kerberos messages of the logon as ASN.1 (DER): one function for each structure that is written. kerberos_encode
-// (kerberos_requests.cpp) begins: it calls asn1_encode, which finds the function of a type TYPE_.. in a table that kerberos_init_module
+// (kerberos_requests.cpp) begins: it calls asn1_encode, which finds the function of a type k_type_.. in a table that kerberos_init_module
 // (kerberos_read.cpp) enters; that one calls the functions of the members. The structures are in xonline_asn1.h.
 // Each function returns 1, or 0 at the first failure, with the error in the encoder (ASN1_ERR_..). Tag 0 as an argument means the tag of
 // the type itself. A function for a list or a member with a tag of its own is written out for each use, as in the original.

@@ -101,7 +101,8 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 
 // Run: looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server
 // and stores the answer. At the end k_lookup_found, also when only the storing has failed. An error if the file cannot be opened or
-// searched, or if the server does not answer; it is returned again with each further call.
+// searched, or if the server does not answer; it is returned again with each further call. After E_OUTOFMEMORY for the request the next call
+// searches once more.
 // @retail 0x3c85d2
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {

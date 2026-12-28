@@ -598,7 +598,7 @@ long __stdcall asn1_encoder_create(s_arena *arena, s_asn_module *module, s_encod
 	return ASN1_ERR_BADARGS;
 }
 
-// Decodes a message of the given type into new memory. `flags` CODER_..: where the data are. Returns 0, the warning ASN1_WRN_NOEOD if data
+// Decodes a message of the given type into new memory. `flags` k_coder_..: where the data are. Returns 0, the warning ASN1_WRN_NOEOD if data
 // are left, or an error below 0; then the inner decoders are taken off and `value` is 0.
 // @retail 0x3cb105
 long __stdcall asn1_decode(s_decoder *decoder, void **value, dword type, dword flags, byte *data, dword size)
@@ -709,7 +709,7 @@ done:
 	return result;
 }
 
-// The end of a message: notes its length, at least one byte.
+// The end of a message: notes its length, at least one byte. Without a buffer it only makes one and notes nothing.
 // @retail 0x3cb7ca
 long __stdcall asn1_finish_encoding(s_encoder *encoder)
 {
@@ -733,8 +733,8 @@ void *__stdcall asn1_allocate(s_decoder *decoder, dword size)
 	return asn1_decoder_allocate(decoder, size);
 }
 
-// Encodes a value of the given type into the caller's buffer or a new one, `flags` CODER_... The message is then in encoder->buffer and has
-// encoder->length bytes. Returns 0 or an error below 0.
+// Encodes a value of the given type into the caller's buffer or a new one, `flags` k_coder_... The message is then in encoder->buffer and has
+// encoder->length bytes. Returns 0 or an error below 0; after an error an encoder with k_coder_own_buffer has no buffer any more.
 // @retail 0x3cbc32
 long __stdcall asn1_encode(s_encoder *encoder, const void *value, dword type, dword flags, byte *data, dword size)
 {

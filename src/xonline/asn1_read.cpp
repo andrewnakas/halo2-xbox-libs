@@ -77,7 +77,7 @@ __forceinline long read_parts(s_decoder *decoder, dword tag, s_bytes *value, lon
 }
 
 // Begins to read contents. With a known length the same decoder goes on up to their end; with an open one a decoder of its own is
-// made, and the end is 0. `inner` gets the decoder to go on with.
+// made, and the end is 0. `inner` gets the decoder to go on with. 0 if none can be made; no error is set then.
 // @retail 0x3caa5e
 long __stdcall asn1_open_contents(s_decoder *decoder, dword length, long open, s_decoder **inner, byte **end)
 {
@@ -213,7 +213,8 @@ long __stdcall asn1_open_structure(s_decoder *decoder, dword tag, s_decoder **in
 }
 
 // The next tag, without reading it, so that a missing member can be noticed. The tag and the result are 0 at the end of the data; that sets
-// no error. The bit for constructed values is left out.
+// no error. The bit for constructed values is left out. If a tag of several bytes is cut off or too large (ASN1_ERR_BADTAG) the result is 0,
+// too, but the decoder then stands inside the tag.
 // @retail 0x3caca7
 long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 {
@@ -345,9 +346,9 @@ long __stdcall asn1_has_more(s_decoder *decoder, byte *end)
 	return 0;
 }
 
-// Reads a bit string, also one in parts, as a copy or, with `in_place`, as a pointer into the message; of several parts only the first one
-// that is not empty is taken then, as for byte strings. The length is in bits. The first byte of the contents says how many bits of the
-// last one do not count.
+// Reads a bit string, also one in parts, as a copy or, with `in_place`, as a pointer into the message; then only one part may have
+// contents and none may follow it, else it is an error, as for byte strings. The length is in bits. The first byte of the contents says
+// how many bits of the last one do not count.
 // @retail 0x3cb298
 long __stdcall asn1_read_bit_string(s_decoder *decoder, dword tag, s_bits *value, long in_place)
 {
@@ -523,7 +524,7 @@ long __stdcall asn1_read_int(s_decoder *decoder, dword tag, long *value)
 	return 0;
 }
 
-// Reads a string as a copy with a zero behind it; it may come in parts.
+// Reads a string as a copy with a zero behind it; it may come in parts. An empty one is a text of length 0, but 0 if it comes in parts.
 // @retail 0x3cb698
 long __stdcall asn1_read_string(s_decoder *decoder, dword tag, char **value)
 {

@@ -57,7 +57,7 @@ dword c_client::query_results_size(dword rows, dword count, const s_query_column
 }
 
 // Writes the values to search for into the message: number, length, bytes; texts as UTF-8 without a zero. A value k_query_null is left out, so
-// *written may be less than count. Returns the size in bytes.
+// *written may be less than count. Of bytes without an address only number and length are written. Returns the size in bytes.
 // @retail 0x3afe14
 dword c_client::query_pack_attributes(byte *out, dword count, const s_query_attribute *attributes, dword *written)
 {
@@ -171,7 +171,8 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 // Unpacks the rows of the answer into the buffer of the title, column behind column: a number takes 8 bytes, a text its column with zeros
 // behind it (none if it fills the column), bytes their column with a word for the length in front. *total is what the server has found,
 // *rows what is in the answer. *size is the size of the buffer in bytes and becomes the size for as many rows as were asked for;
-// k_e_buffer_too_small if that is more. If the search failed, its error, and *rows is 0. The lengths in the answer are not checked.
+// k_e_buffer_too_small if that is more. If the search failed, its error, *rows is 0 and *total is not set. Neither the lengths in the answer
+// are checked nor whether it has more rows than were asked for. Bytes that are cut to their column keep their full length in the word.
 // @retail 0x3b00d5
 HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {

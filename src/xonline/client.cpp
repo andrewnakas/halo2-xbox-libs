@@ -91,8 +91,8 @@ HRESULT c_client::client_start(dword *heap_size)
 }
 
 // Ends the tasks of all cache files and closes the files; waits for the disk. A file that still counts as busy is saved first. Is called
-// before the end of the library and before another program is started. Errors are not reported. True if no task was at work on the files
-// with friends, blocked users, names of titles or new content.
+// before the end of the library and before another program is started. Errors are not reported, and the pointers to the closed tasks stay.
+// True if no task was at work on the files with friends, blocked users, names of titles or new content.
 // @retail 0x3a0a96
 long c_client::client_flush_files()
 {
@@ -172,7 +172,8 @@ HRESULT c_client::console_get_serial(byte *serial)
 	return result;
 }
 
-// Gives back what client_start has set up, also if it had not come to its end. The client itself is freed by the caller.
+// Gives back what client_start has set up, also if it had not come to its end. The client itself is freed by the caller. As in the
+// original, without a heap `settings` is still 0 here and not -1, and 0 is closed as if it were a disk.
 // @retail 0x3a0bfa
 void c_client::client_stop()
 {
@@ -185,8 +186,9 @@ void c_client::client_stop()
 	network_set_client(0);
 }
 
-// Starts the network and makes the client. Each further call only counts, and needs a XOnlineCleanup of its own. `heap_size` as in
-// client_start, whose error comes back if it fails; or E_OUTOFMEMORY, or the error of the sockets. After an error nothing is left behind.
+// Starts the network and makes the client. Each further call only counts, and needs a XOnlineCleanup of its own; it also makes all
+// news about messages count as new again (events_init). `heap_size` as in client_start, whose error comes back if it fails; or
+// E_OUTOFMEMORY, or the error of the sockets. After an error nothing is left behind.
 // @retail 0x3a0c39
 HRESULT __stdcall XOnlineStartup(dword *heap_size)
 {
@@ -234,7 +236,8 @@ HRESULT __stdcall XOnlineStartup(dword *heap_size)
 	return result;
 }
 
-// The other side of XOnlineStartup: the last call frees the client. k_online_not_started if there is none.
+// The other side of XOnlineStartup: the last call frees the client. k_online_not_started if there is none. As in the original every call,
+// not only the last one, takes the pointer to the client out of `events`, though a client with open calls still uses it there.
 // @retail 0x3a0d36
 HRESULT __stdcall XOnlineCleanup()
 {
@@ -321,7 +324,7 @@ long c_client::logon_is_complete()
 	return online_users != 0;
 }
 
-// How the home router treats other consoles, NAT_... Also k_nat_open as long as that is not known.
+// How the home router treats other consoles, k_nat_... Also k_nat_open as long as that is not known.
 // @retail 0x3a0fb8
 long c_client::router_get_type()
 {

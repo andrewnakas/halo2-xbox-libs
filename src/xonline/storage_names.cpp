@@ -38,7 +38,7 @@ struct s_read_head                // 0x19 bytes: what stands behind the wish of 
 CHECK_SIZE(s_read_head, 0x19);
 #pragma pack(pop)
 
-extern const char *const g_online_storage_folders[6];      // folders by FACILITY_..
+extern const char *const g_online_storage_folders[6];      // folders by k_facility_..
 
 // Checks that the lengths in the record of a name fit together: it must be exactly *size bytes long, without a head behind it.
 // k_storage_bad_name if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
@@ -255,7 +255,9 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 }
 
 // The folder on the disk for a stored file: that of its kind of storage, then the last part of the name and a backslash. *size is the
-// room in bytes and becomes the length with the zero. k_e_buffer_too_small if it does not fit, k_storage_bad_facility or k_storage_bad_text.
+// room in bytes and becomes the length without the zero. k_e_buffer_too_small if that is more than the room, k_storage_bad_facility or
+// k_storage_bad_text. As in the original a length equal to the room counts as fitting: the name is then left out and the zero stands one byte
+// behind the room.
 // @retail 0x3c75b1
 HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out, dword *size)
 {
@@ -462,7 +464,7 @@ failed:
 }
 
 // Makes the name of a file on the server for a team, the title or a user; other kinds give k_storage_bad_facility. *size is the room in
-// characters and becomes the length with the zero; k_e_buffer_too_small if that is more. `out` may be 0 to learn the length.
+// characters and becomes the length with the zero; k_e_buffer_too_small if that is more. `out` may be 0 to learn the length; the result is the same.
 // @retail 0x3c79f2
 HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size)
 {

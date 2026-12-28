@@ -30,7 +30,7 @@ struct s_team_create              // 0x18 bytes: looks at the texts of a new tea
 	HRESULT (c_client::*run)(s_team_create *);
 	void (c_client::*cleanup)(s_team_create *);
 	void *event;                  // 0x8
-	dword state;                  // 0xc: CREATE_..
+	dword state;                  // 0xc: k_create_..
 	s_name_task *names;           // 0x10: checks the texts
 	s_service_task *task;         // 0x14: makes the team
 };

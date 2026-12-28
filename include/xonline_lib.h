@@ -14,7 +14,7 @@
 //   clean-up           `cleanup` ends a task at any time and frees it (task_close)
 //   the event          of a task: is set when it is worth while to call `run` again. An event of the kernel, from the caller
 //   to start           to make or fill in a task and do its first step. What is wrong at once is the result of the start
-//   a service          a server of the online service, by its number SERVICE_..
+//   a service          a server of the online service, by its number k_service_.. ("the services by number" below)
 //   a method           one kind of call of a service, mostly a page of its own. The table of limits says how often each may be called
 //   a request          a POST to a service, with the answer in memory (web_request.cpp). A download is a request whose answer goes
 //                      to another task part by part (web_download.cpp); a datagram is a request in one packet
@@ -669,6 +669,7 @@ long __stdcall read_settings_sector(long disk, dword sector, void *, dword size)
 // storage: sizes in bytes, names
 #define k_storage_name_most 0x198              // the record of a name with the head for the server behind it
 #define k_signature_file    "contentmeta.xbx"  // in each folder: the signatures of its files
+#define k_storage_from_own_heap 30             // number of the bit in the flags of an upload: the memory is from the heap of the library
 
 // sockets and network
 #define k_shut_down_sending  1           // SD_SEND of the sockets
@@ -950,8 +951,8 @@ struct s_web_request              // 0x140 bytes
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
 	HRESULT server_result;        // 0x10: an error that the head of the answer names (X-Err), or 0; becomes the result at the end
-	dword state;                  // 0x14: REQUEST_STATE_.. or DOWNLOAD_..
-	union { dword flags; byte flag_bytes[4]; };   // 0x18: REQUEST_..
+	dword state;                  // 0x14: k_request_state_.. or k_download_..
+	union { dword flags; byte flag_bytes[4]; };   // 0x18: k_request_..
 	dword timeout;                // 0x1c: ms for each state; 0 = none
 	dword started;                // 0x20: when the present state began
 	long method;                  // 0x24: its number in the table of limits
@@ -972,7 +973,7 @@ struct s_web_request              // 0x140 bytes
 	qword sent;                   // 0xe0
 	qword size;                   // 0xe8: bytes to send
 	dword used;                   // 0xf0: of the buffer; while sending: taken from the body
-	union { dword head; struct { byte head_state : 2; }; };   // 0xf4: bytes in front of the body; for the answer HEAD_..
+	union { dword head; struct { byte head_state : 2; }; };   // 0xf4: bytes in front of the body; for the answer k_head_..
 	byte *reply;                  // 0xf8: takes the first bytes of the content, if k_request_fills_reply is set
 	dword reply_used;             // 0xfc
 	dword reply_size;             // 0x100
@@ -992,7 +993,7 @@ struct s_request : s_web_request  // 0x150 bytes, then the buffer when the calle
 
 struct s_datagram                 // 0xbc bytes: a request in one packet, repeated until the answer comes
 {
-	dword state;                  // DATAGRAM_..
+	dword state;                  // k_datagram_..
 	void *own_event;              // 0x4: made here if the caller has none
 	long socket;                  // 0x8
 	s_buffer body;                // 0xc
@@ -1003,7 +1004,7 @@ struct s_datagram                 // 0xbc bytes: a request in one packet, repeat
 	union { dword timeout; dword size; }; // 0x90: ms before a repetition; at the end the size of the answer
 	dword time;                   // 0x94: when it was sent, or may be sent
 	s_timer timer;                // 0x98
-	dword service;                // 0xac: SERVICE_..
+	dword service;                // 0xac: k_service_..
 	dword method;                 // 0xb0
 	dword number;                 // 0xb4: of this call in the table of limits
 	long raw;                     // 0xb8: the answer has no head
@@ -1095,7 +1096,7 @@ struct s_addresses                // 0x28 bytes: answer of a name lookup
 struct s_server                   // 0x44 bytes: a server of the logon service
 {
 	char name[0x18];
-	long state;                   // 0x18: SERVER_..
+	long state;                   // 0x18: k_server_..
 	s_addresses addresses;        // 0x1c
 };
 
@@ -1293,7 +1294,7 @@ struct s_logon_task               // 0x414 bytes
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc: what the caller sees
 	HRESULT status;               // 0x10: the same in detail
-	dword state;                  // 0x14: LOGON_..
+	dword state;                  // 0x14: k_logon_..
 	s_timer timer;                // 0x18
 	dword deadline;               // 0x2c
 	union
@@ -1317,7 +1318,7 @@ struct s_logon_task               // 0x414 bytes
 			dword gateway_state : 2;      // 28
 			dword presence_state : 2;     // 30
 		};
-		struct { dword first_flags : 5; dword router_state : 2; dword last_flags : 25; };   // ROUTER_..
+		struct { dword first_flags : 5; dword router_state : 2; dword last_flags : 25; };   // k_router_..
 	};
 	dword error;                  // 0x34
 	dword saved_machine;          // 0x38: may be used; the same for the next two
@@ -1384,7 +1385,7 @@ struct s_message                  // 0x34 bytes
 	dword title_id;               // 0x1c
 	word minutes;                 // 0x20: how long it is kept
 	word size;                    // 0x22: of the attributes
-	byte type;                    // 0x24: MESSAGE_..
+	byte type;                    // 0x24: k_message_..
 	char name[15];                // 0x25
 };
 
@@ -1498,7 +1499,7 @@ struct s_message_task             // a request to the server that may carry a me
 	message_task_cleanup cleanup; // 0x4
 	void *event;                  // 0x8
 	void *internal;               // 0xc: not 0: begun by the library itself: memory from its own heap
-	long state;                   // 0x10: TASK_..
+	long state;                   // 0x10: k_task_..
 	long user;                    // 0x14
 	s_message_task *next;         // 0x18
 	s_request request;            // 0x1c
@@ -1553,7 +1554,7 @@ struct s_listener                 // someone who wants to know about messages, s
 // ---- what the server says about friends, invitations and messages
 
 #pragma pack(push, 1)
-struct s_notice { byte type; dword number; dword flags; };   // of a message; flags: NOTICE_..
+struct s_notice { byte type; dword number; dword flags; };   // of a message; flags: k_notice_..
 #pragma pack(pop)
 
 struct c_notices                  // a ring of notifications, 0x54 bytes
@@ -1574,7 +1575,7 @@ struct c_player_events            // 0xb0 bytes
 	long loading;                 // 0x4: the list of messages of the user is not complete yet
 	dword player;                 // 0x8
 	dword time;                   // 0xc: of the last look, in ms
-	dword counters[15];           // 0x10: COUNTER_..; they count in steps of 0x100
+	dword counters[15];           // 0x10: k_counter_..; they count in steps of 0x100
 	dword seen[4];                // 0x4c: the counters at the last look: not used, messages, their details, removed messages
 	c_notices notices;            // 0x5c
 
@@ -1609,7 +1610,7 @@ struct s_friend                   // 0x56 bytes: a friend as the title gets it
 	qword id;
 	dword id_flags;               // 0x8: with the id; the low two bits are the number of a guest
 	char name[16];                // 0xc
-	union { dword state; struct { dword state_bits : 30; dword request : 2; }; };   // 0x1c: FRIEND_..; request: not a friend yet
+	union { dword state; struct { dword state_bits : 30; dword request : 2; }; };   // 0x1c: k_friend_..; request: not a friend yet
 	qword field_20;               // comes with an invitation and goes when it is over; nothing here looks at it
 	qword session;                // 0x28: the friend is in it
 	dword title_id;               // 0x30: what the friend plays
@@ -1670,7 +1671,7 @@ struct s_player                   // 0x48 bytes: what the client knows about a u
 	dword sequence;               // 0x8: of the last question for the lists
 	union
 	{
-		dword flags;              // 0xc: PLAYER_..
+		dword flags;              // 0xc: k_player_..
 		struct { dword other_flags : 4; dword busy : 1; };   // busy = k_player_busy
 	};
 	dword state;                  // 0x10: that he reports
@@ -1721,7 +1722,7 @@ struct s_news_request             // 0x34 bytes: asks for one kind of news about
 	union { dword sequence; long user; };   // 0x8: about watched players the number of the user stands here
 	byte address[0x14];           // 0xc
 	qword user_id;                // 0x20
-	word kind;                    // 0x28: NEWS_..
+	word kind;                    // 0x28: k_news_..
 	dword field_2a;               // always 0; in the reply the result stands here
 	word most;                    // 0x2e: entries in the reply
 	dword room;                   // 0x30: bytes in the reply for counters and entries
@@ -1743,8 +1744,8 @@ struct s_friends_task             // 0x64 bytes
 	HRESULT (c_client::*run)(s_friends_task *);
 	void (c_client::*cleanup)(s_friends_task *);
 	void *event;                  // 0x8
-	dword kind;                   // 0xc: FRIENDS_TASK_..
-	dword state;                  // 0x10: FRIENDS_STATE_..
+	dword kind;                   // 0xc: k_friends_task_..
+	dword state;                  // 0x10: k_friends_state_..
 	long player;                  // 0x14
 	s_open_request *requests;     // 0x18
 	s_query query;                // 0x1c
@@ -1917,7 +1918,7 @@ struct s_service_task             // 0x1a0 bytes: one request with a fixed page 
 	dword unknown_0c;
 	s_request request;            // 0x10
 	s_service_name *service;      // 0x160
-	dword state;                  // 0x164: SERVICE_TASK_..
+	dword state;                  // 0x164: k_service_task_..
 	HRESULT result;               // 0x168
 	void *body;                   // 0x16c
 	dword body_size;              // 0x170
@@ -1954,7 +1955,7 @@ struct s_query_column { dword id; dword size; };           // what the title wan
 
 struct s_query_attribute          // 0x10 bytes: a property of a session
 {
-	dword id;                     // bits 20-23: QUERY_..
+	dword id;                     // bits 20-23: k_query_..
 	dword changed;                // 0x4: the server does not have the value yet
 	union
 	{
@@ -2005,7 +2006,7 @@ struct s_team_member              // 0x92 bytes, what the game reads
 	dword privileges;             // 0x1c
 	word size;                    // 0x20
 	byte data[0x64];              // 0x22
-	dword flags;                  // 0x86: TEAM_..
+	dword flags;                  // 0x86: k_team_..
 	s_time joined;                // 0x8a
 };
 
@@ -2065,7 +2066,7 @@ struct s_teams_task               // 0x310 bytes: asks for the teams of the user
 #pragma pack(push, 1)
 struct s_storage_name             // the record of a name: this, the name without a zero, a wish, and the head for the action
 {
-	word action;                  // 0x0: ACTION_..
+	word action;                  // 0x0: k_action_..
 	word version;                 // 0x2: 1
 	dword service;                // 0x4: k_service_storage
 	long team;                    // 0x8: 1 if the file belongs to a team
@@ -2088,7 +2089,7 @@ struct s_upload_head              // 0x90 bytes: what the server gets in front o
 	dword title_version;          // 0x4
 	byte user_flags;              // 0x8: bits 8 to 15 of the user's flags
 	byte field_9;                 // 0x9: always 0; s_file_head.field_19 seems to be the same value
-	dword packing;                // 0xa: PACKING_..
+	dword packing;                // 0xa: k_packing_..
 	byte hash[0x14];              // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
 	byte unknown_22[100];
 	dword disk_size;              // 0x86: bytes that it takes on the disk; of a block its size
@@ -2099,7 +2100,7 @@ struct s_upload_head              // 0x90 bytes: what the server gets in front o
 
 struct s_file_name                // the server name of a file
 {
-	long facility;                // FACILITY_..
+	long facility;                // k_facility_..
 	const byte *before;           // 0x4: a task to wait for before the transfer; both point into data
 	const byte *after;            // 0x8: a task that follows the transfer
 	dword data_size;              // 0xc
@@ -2160,7 +2161,7 @@ struct s_hash                     // 0x1a0 bytes: a running hash over a part of 
 {
 	dword size;                   // -1 unknown
 	dword done;                   // 0x4: bytes that were added
-	dword flags;                  // 0x8: HASH_..
+	dword flags;                  // 0x8: k_hash_..
 	const byte *key;              // 0xc
 	dword key_size;               // 0x10
 	byte digest[20];              // 0x14: what the hash has to be
@@ -2180,7 +2181,7 @@ struct s_file_list                // 0xa3c bytes: reads the list of files of a c
 	word start;                   // 0x1c: what is in the buffer and not handed out yet
 	word end;                     // 0x1e
 	word unknown_20;
-	byte flags;                   // 0x22: LIST_..
+	byte flags;                   // 0x22: k_list_..
 	byte padding;                 // 0x23: so that the next entry begins at a multiple of 4
 	byte own_buffer[0x840];       // 0x24
 	s_hash hash;                  // 0x864
@@ -2195,7 +2196,7 @@ struct s_folder_task              // 0x58 bytes: makes, deletes or searches a fo
 	void (c_client::*cleanup)(s_folder_task *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword kind;                   // 0x10: FOLDER_..
+	dword kind;                   // 0x10: k_folder_..
 	char *path;                   // 0x14: what is made or deleted; for a search first the pattern, then each name that is found
 	dword size;                   // 0x18: length of the whole path
 	dword capacity;               // 0x1c: room in path
@@ -2203,7 +2204,7 @@ struct s_folder_task              // 0x58 bytes: makes, deletes or searches a fo
 	dword name_length;            // 0x24
 	dword length;                 // 0x28: of the path of the folder that is being deleted
 	dword position;               // 0x2c: end of the part that is being made
-	dword flags;                  // 0x30: MAKE_.., DELETE_.., FIND_..
+	dword flags;                  // 0x30: k_make_.., k_delete_.., k_find_..
 	void *find;                   // 0x34
 	void *found_task;             // 0x38: runs for each file or folder that is found
 	void *last_task;              // 0x3c: runs at the end
@@ -2216,7 +2217,7 @@ struct s_walk_task                // 0x378 bytes: walks through a tree of folder
 	HRESULT (c_client::*run)(s_walk_task *);
 	void (c_client::*cleanup)(s_walk_task *);
 	void *event;                  // 0x8
-	dword state;                  // 0xc: WALK_..
+	dword state;                  // 0xc: k_walk_..
 	HRESULT result;               // 0x10
 	char *path;                   // 0x14
 	dword length;                 // 0x18
@@ -2248,7 +2249,7 @@ struct s_files_task               // 0x21f58 bytes, then the name: sends the fil
 	byte unknown_40[0x58 - 0x40];
 	word name_length;             // 0x58: s_storage_name.length
 	byte unknown_5a[0x1d4 - 0x5a];
-	long step;                    // 0x1d4: STEP_..
+	long step;                    // 0x1d4: _step_..
 	dword packed_size;            // 0x1d8: size of the files with the heads of their blocks; later the size of the cabinet so far
 	dword written;                // 0x1dc: bytes that are written to the cabinet, for the progress
 	dword disk_size;              // 0x1e0: the files in clusters of 16 KB
@@ -2343,7 +2344,7 @@ struct s_lookup_task              // 0x628 bytes: looks up the server that a nam
 	void (c_client::*cleanup)(s_lookup_task *);
 	void *event;                  // 0x8
 	s_request *request;           // 0xc
-	dword state;                  // 0x10: LOOKUP_..
+	dword state;                  // 0x10: k_lookup_..
 	HRESULT result;               // 0x14
 	long request_pooled;          // 0x18: the request is from the heap of the library itself
 	long pooled;                  // 0x1c: the task is
@@ -2397,8 +2398,8 @@ struct s_unpacker                 // 0x7994 bytes: LZX
 	dword frame;                  // 0x797c: how many blocks were unpacked
 	long block_size;              // 0x7980
 	long block_left;              // 0x7984
-	long block_type;              // 0x7988: BLOCK_..
-	long state;                   // 0x798c: UNPACK_..
+	long block_type;              // 0x7988: k_block_..
+	long state;                   // 0x798c: k_unpack_..
 	bool long_matches;            // 0x7990: matches over 257 bytes have a length of their own; never set
 };
 
@@ -2413,18 +2414,18 @@ struct s_package                  // 0x29d20 bytes: a package that is installed
 	void *event;                  // 0x8
 	dword title_id;               // 0xc: these four name the folder of the package
 	union { qword id; struct { dword id_low, id_high; }; };
-	dword place;                  // 0x18: kind of folder; 12: the path is folder_path
+	dword place;                  // 0x18: kind of folder, a number of online_content_get_folder; k_place_given: the path is folder_path
 	char url[0x200];              // 0x1c
 	byte key[16];                 // 0x21c
 	byte public_key[0x11c];       // 0x22c
 	byte unknown_348[8];
-	long state;                   // 0x350: PACKAGE_STATE_..
+	long state;                   // 0x350: k_package_state_..
 	dword size;                   // 0x354: of the file that is written, or of the package's head
 	dword position;               // 0x358
 	dword block;                  // 0x35c: bytes of the write under way, or in front of the next block
 	union
 	{
-		dword flags;              // 0x360: PACKAGE_..
+		dword flags;              // 0x360: k_package_..
 		struct { dword unknown_flags : 24; dword plain : 1; dword unknown_25 : 6; dword done : 1; };
 	};
 	union { dword folder_id; const char *folder_path; };   // 0x364: address of a text if place is 12; else a number from the list of servers
@@ -2469,7 +2470,7 @@ struct s_limit_task               // the task before an installation: makes room
 	HRESULT (c_client::*run)(s_limit_task *);
 	void *cleanup;
 	void *event;                  // 0x8
-	long facility;                // 0xc: FACILITY_..
+	long facility;                // 0xc: k_facility_..
 };
 
 struct s_install : s_web_request  // 0x29fc0 bytes: the transfer that brings a package, with the package
@@ -2516,7 +2517,7 @@ struct s_stats_task               // 0x758 bytes: statistics that are written or
 	dword unknown_c;
 	s_request request;            // 0x10
 	long request_open;            // 0x160
-	dword kind;                   // 0x164: STATS_..
+	dword kind;                   // 0x164: k_stats_..
 	byte *body;                   // 0x168
 	byte *reply;                  // 0x16c
 	dword body_size;              // 0x170
@@ -2540,7 +2541,7 @@ struct s_stats_task               // 0x758 bytes: statistics that are written or
 struct s_stats_column             // 0x10 bytes: a value and its column
 {
 	word id;                      // see k_column_id_name
-	long type;                    // 0x4: COLUMN_..
+	long type;                    // 0x4: _column_..
 	union
 	{
 		dword value;              // 0x8
@@ -2576,7 +2577,7 @@ struct s_match_task               // 0x50 bytes: a request to the matchmaking se
 	void (c_client::*cleanup)(s_match_task *);
 	void *event;                  // 0x8
 	s_request *request;           // 0xc
-	dword kind;                   // 0x10: MATCH_..
+	dword kind;                   // 0x10: k_match_..
 	dword id_low, id_high;        // 0x14: the session
 	dword key[4];                 // 0x1c
 	dword answer_size;            // 0x2c
@@ -2596,7 +2597,7 @@ struct s_gateway                  // 0x38f4 bytes: the task that opens a port of
 	void (c_client::*cleanup)(s_gateway *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword state;                  // 0x10: GATEWAY_..
+	dword state;                  // 0x10: k_gateway_..
 	dword tries;                  // 0x14: searches without an answer; later ports that were taken
 	dword started;                // 0x18: when the search began
 	dword deadline;               // 0x1c: when the search is sent once more
@@ -2639,9 +2640,9 @@ struct s_content_task             // 0x298 bytes: the question for new content
 	void *logon;                  // 0x160
 	c_cache_task *file_task;      // 0x164
 	c_cache *file;                // 0x168
-	dword file_state;             // 0x16c: RECORDS_..
+	dword file_state;             // 0x16c: k_records_..
 	dword has_record;             // 0x170: there was an earlier answer
-	long state;                   // 0x174: CONTENT_..
+	long state;                   // 0x174: k_content_..
 	HRESULT result;               // 0x178
 	HRESULT kept_result;          // 0x17c: the result, once the file is written
 	byte reply[0x100];            // 0x180
@@ -2653,7 +2654,7 @@ typedef void (__stdcall *release_type)(void *value);
 struct s_asn_module              // the messages that the ASN.1 coder knows: for each type its functions and its size
 {
 	dword name;
-	dword rules;                  // 0x4: RULES_..
+	dword rules;                  // 0x4: k_rules_..
 	dword flags;                  // 0x8: new coders begin with them
 	dword count;                  // 0xc: of the types
 	const release_type *release;   // 0x10
@@ -2713,12 +2714,12 @@ struct c_client
 	dword ticket_count;           // 0x5a8
 	s_services_ticket *tickets[16];   // 0x5ac
 	s_server servers[3];          // 0x5ec: the ticket servers
-	byte user_marks[4];           // 0x6b8: of each user, USER_..; nothing in the library reads them
+	byte user_marks[4];           // 0x6b8: of each user, k_user_..; nothing in the library reads them
 	s_signing_key signing_key;    // 0x6bc
 	dword signing_key_known;      // 0x720
 	c_cache *account_file;        // 0x724: which user was logged on when
 	c_cache_task *account_file_task;   // 0x728
-	dword account_file_state;     // 0x72c: CACHE_..; the same for the next two
+	dword account_file_state;     // 0x72c: k_cache_..; the same for the next two
 	c_cache *ticket_file;         // 0x730: tickets for users and console
 	c_cache_task *ticket_file_task;    // 0x734
 	dword ticket_file_state;      // 0x738
@@ -3510,7 +3511,7 @@ struct c_title_names              // 0x1784 bytes: names of titles, and the sear
 {
 	s_title_names_task *first;    // the tasks that wait for names
 	s_title_names_task *current;  // 0x4: the one that does the work
-	dword state;                  // 0x8: TITLE_NAMES_..
+	dword state;                  // 0x8: k_title_names_..
 	c_client *client;             // 0xc
 	dword title_id;               // 0x10: of the running title
 	dword count;                  // 0x14: of items
@@ -3554,7 +3555,7 @@ struct s_call { dword time; dword delay; s_web_request *request; }; // when, how
 
 struct s_method                   // 0x6c bytes: how often one method of a service was called lately
 {
-	dword flags;                  // LIMIT_...
+	dword flags;                  // k_limit_...
 	dword delay;                  // 0x4: milliseconds between two calls; the server sets it
 	dword count;                  // 0x8: all calls so far
 	s_call calls[8];              // 0xc: the last ones, a ring

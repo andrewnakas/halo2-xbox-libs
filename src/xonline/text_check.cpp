@@ -18,7 +18,7 @@ struct s_name_task
 	name_callback run;            // 0x0
 	void (c_client::*cleanup)(s_name_task *);
 	void *event;                  // 0x8
-	dword state;                  // 0xc: CHECK_..
+	dword state;                  // 0xc: k_check_..
 	s_request request;            // 0x10
 	dword request_open;           // 0x160: has to be closed
 	word count;                   // 0x164: of the names
@@ -193,7 +193,7 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
-			task->state = 0;
+			task->state = k_check_runs;
 			*out = task;
 			task = 0;
 		}

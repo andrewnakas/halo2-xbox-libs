@@ -28,7 +28,7 @@ struct s_friends_news             // 0x3e bytes: news about the friends of a use
 	dword sequence;               // 0x8
 	byte address[0x14];           // 0xc
 	qword user_id;                // 0x20
-	word kind;                    // 0x28: NEWS_..
+	word kind;                    // 0x28: k_news_..
 	HRESULT result;               // 0x2a
 	byte unknown_2e[6];
 	word entry_count;             // 0x34
@@ -44,7 +44,7 @@ struct s_change_entry             // a change of the list of friends
 {
 	dword version;
 	qword id;                     // 0x4
-	word kind;                    // 0xc: CHANGE_..
+	word kind;                    // 0xc: k_change_..
 	HRESULT result;               // 0xe
 	word name_size;               // 0x12
 	char name[1];                 // 0x14
@@ -80,7 +80,8 @@ CHECK_SIZE(s_answer_entry, 0x1a);
 #define k_state_head 0x1c
 
 // Clean-up of the task of a player: lets it write the list into the file, which is waited for, then frees both. If the title has not
-// ended it before, news that are under way are given up.
+// ended it before, news that are under way are given up. As in the original it goes by the place that the player had: if the users have
+// changed since, it frees the list of the one who has the place now.
 // @retail 0x3b661a
 void c_client::friends_player_task_end(s_friends_task *task)
 {
@@ -105,8 +106,8 @@ void c_client::friends_player_task_end(s_friends_task *task)
 
 // Takes the news about friends from the notification server: changes of the list, states, invitations, answers. The counters
 // that come with them go to the network library. k_online_wrong_size if the sizes do not fit; what stood in front of that place is
-// taken over all the same. k_online_unexpected if the server reports an error; E_INVALIDARG for an unknown change of the list, if no
-// good one follows. That the user is one of the four is not checked, as in the original.
+// taken over all the same. k_online_unexpected if the server reports an error; E_INVALIDARG for an unknown change of the list, or an error
+// of friends_set_entry, if no good one follows. That the user is one of the four is not checked, as in the original.
 // @retail 0x3b7b95
 HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 {

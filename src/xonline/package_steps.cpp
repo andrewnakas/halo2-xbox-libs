@@ -592,7 +592,7 @@ HRESULT c_client::package_run(s_package *package)
 }
 
 // Prepares a package and the download that brings it; the caller starts it with web_download_start. The download runs the package before it
-// starts, after each received part and at the end. `place` and the three ids name its folder, `flags` are PACKAGE_.., `timeout` is in ms.
+// starts, after each received part and at the end. `place` and the three ids name its folder, `flags` are k_package_.., `timeout` is in ms.
 // wait_task and end_task are addresses of tasks, or 0: the package waits for the first before the request, for the second before the end.
 // Returns 0 or the error of web_request_make_event.
 // @retail 0x3b2e89

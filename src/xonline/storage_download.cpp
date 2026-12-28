@@ -41,7 +41,7 @@ struct s_file_head                // 0x94 bytes: what the server puts in front o
 	s_time field_8;               // 0x8: the title gets these two; the game does not look at them
 	byte unknown_10[9];
 	byte field_19;                // 0x19: must be 0 for a package; it seems to be s_upload_head.field_9, which stands in front of the packing, too
-	long packing;                 // 0x1a: PACKING_..
+	long packing;                 // 0x1a: k_packing_..
 	byte unknown_1e[0x86 - 0x1e];
 	s_time field_86;              // 0x86
 	byte unknown_8e[6];
@@ -100,7 +100,8 @@ HRESULT c_client::storage_check_block_head(s_request *request)
 }
 
 // The time when the folder of a package on the disk was last written. 0 if there is no folder, if its signatures cannot be loaded, or
-// for the files of statistics and messages.
+// for the files of statistics and messages. As in the original a path of 256 characters is let through, one more than `copy` can hold
+// with its zero.
 // @retail 0x3c6b6f
 void __stdcall online_storage_get_folder_time(dword facility, const char *path, s_time *out)
 {
@@ -135,6 +136,9 @@ void __stdcall online_storage_get_folder_time(dword facility, const char *path, 
 // of memory: limit_task makes room, file_request finds the server and adds the teams, the download brings and installs the package.
 // k_storage_bad_text if the name cannot be converted or the path is too long, E_OUTOFMEMORY, or the error of a step; then nothing runs.
 // The caller's flags are not used.
+// As in the original three cases are not covered: without memory the end still reads task->file_request, at an address near 0; an error
+// after package_init frees the task without package_clean_up, so that install_count stays one too high; and a folder of 511 characters
+// without a backslash at its end gets its zero one byte behind `path`.
 // @retail 0x3c6c13
 HRESULT c_client::storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out)
 {
@@ -303,7 +307,7 @@ done:
 // Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
 // block, and two values of 8 bytes from its head (0 as long as they have not come); each of them only if it is asked for. k_e_buffer_too_small if the block is
 // larger than what was copied, because the memory is too small or not all has come yet. After a failed request its error, and
-// nothing is copied.
+// k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
 // @retail 0x3c70c5
 HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
 {

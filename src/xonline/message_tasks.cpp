@@ -9,7 +9,7 @@
 #include "message_small.cpp"
 #include "layout_checks.h"
 
-#define k_upload_from_own_heap         0x40000000 // flag: takes its memory from the heap of the library
+
 
 #pragma pack(push, 1)
 struct s_send_reply
@@ -262,9 +262,9 @@ bad:
 					MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
 					online_message_file_end(task->draft->minutes, (int64 *)&time);
 					if (info->size == 0)
-						result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, k_upload_from_own_heap, task->event, &file->task);
+						result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, 1 << k_storage_from_own_heap, task->event, &file->task);
 					else
-						result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, k_upload_from_own_heap, task->event, &file->task);
+						result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, 1 << k_storage_from_own_heap, task->event, &file->task);
 					if (FAILED(result))
 						goto finished;
 					goto running;

@@ -169,9 +169,9 @@ done:
 	return result;
 }
 
-// Sends feedback about a user, with a text of up to 255 bytes of UTF-8, or without one. What was sent before is not sent again; the
-// task is then finished at once. An error if there is no memory or if the request cannot be started; the feedback counts as sent
-// all the same.
+// Sends feedback about a user, with a text of up to 255 bytes of UTF-8 with its zero (a longer one is cut, without a zero), or without
+// one: then text->text is 0, `text` itself must not be. What was sent before is not sent again; the task is then finished at once. An
+// error if there is no memory or if the request cannot be started; the feedback counts as sent all the same.
 // @retail 0x3b8efe
 HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out)
 {

@@ -46,10 +46,12 @@ __forceinline long bind_socket(long socket, const s_socket_address *address)
 
 // Starts a logon of `in_users` (four places; no pointer = the console alone) to `in_count` services. Services are added that others cannot
 // do without: with users the presence and the messages, with matches the probe, with teams the texts, with messages the texts and the
-// storage, with storage the names of files. At most 16 may come together; that is not checked.
+// storage, with storage the names of files. Presence and names of files are added without a look whether the title has named them: then
+// they stand there twice. At most 16 may come together; that is not checked.
 // Fails with k_online_no_cable, k_online_busy if there is a logon already, k_online_bad_guest if a guest is there without his user, or
-// k_online_no_memory. If there is no socket, the original notes k_online_unexpected only in the task: the function returns the result that
-// it had from opening the files, and the task stays.
+// k_online_no_memory; the task is freed then. As in the original its socket and logon_event stay open, if it had come so far. If there is
+// no socket, the original notes k_online_unexpected only in the task: the function returns the result that it had from opening the files,
+// and the task stays unless that is an error.
 // @retail 0x3a4fd5
 HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {
@@ -312,7 +314,8 @@ done:
 
 // Starts a change of the users to the four `in_users`; the services stay. Until it is done only those who stay at their place count as
 // logged on. There has to be a logon: that is not checked. Fails with k_online_busy if there is a change already, k_online_bad_guest,
-// k_online_unexpected without a socket, or k_online_no_memory. An event of 0 stands for that of the logon.
+// k_online_unexpected without a socket, or k_online_no_memory. The task is freed then, but as in the original its socket stays open and
+// user_list still points into it. An event of 0 stands for that of the logon.
 // @retail 0x3a55d3
 HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task **out)
 {

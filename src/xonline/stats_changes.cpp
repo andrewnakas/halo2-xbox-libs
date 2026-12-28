@@ -32,7 +32,7 @@ enum e_value { _value_empty, _value_byte, _value_word, _value_dword, _value_qwor
 #pragma pack(push, 4)
 struct s_stats_value              // 0x18 bytes: a parameter of a transaction
 {
-	long type;                    // 0x0: VALUE_..
+	long type;                    // 0x0: _value_..
 	dword unknown_4;
 	union
 	{

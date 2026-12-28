@@ -6,7 +6,7 @@
 
 #define k_most_blocked 250                     // users in a list of blocked users
 
-// Which method of the presence service (PRESENCE_METHOD_..) a message to the presence server counts as. Each method has its own
+// Which method of the presence service (k_presence_method_..) a message to the presence server counts as. Each method has its own
 // shortest time between two calls.
 // @retail 0x3b46fc
 dword __stdcall online_presence_method(dword message)
@@ -24,7 +24,7 @@ dword __stdcall online_presence_method(dword message)
 }
 
 // Makes a message with its head; the caller fills in the content behind it. `size` counts both. E_OUTOFMEMORY without memory;
-// `out` stays as it was then.
+// `out` stays as it was then. The memory behind the head is not cleared.
 // @retail 0x3b4bc3
 HRESULT c_client::friends_new_message(dword message, dword size, s_friends_message **out)
 {

@@ -40,7 +40,8 @@ __forceinline HRESULT ask_for_port(c_client *client, s_gateway *task)
 
 // Run: searches (six times, once a second), reads the description of the gateway, asks for the port. A port that is taken is replaced by
 // another one, five times. Returns 0 while it goes on, then k_online_done, k_gateway_not_found if nobody answered, k_gateway_no_network if a
-// socket failed, or k_gateway_bad_answer for everything else. The result also goes into the state of the router in the logon task.
+// socket failed or the description could not be asked for, or k_gateway_bad_answer for everything else. The result also goes into the state of
+// the router in the logon task.
 // @retail 0x3c5ef6
 HRESULT c_client::gateway_run(s_gateway *task)
 {

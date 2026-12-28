@@ -204,7 +204,7 @@ dword c_client::network_get_service_address(dword id)
 // Each call also lets the work on the cache files and the search for the home router go on. Several states can pass in one call (`again`).
 // Returns 0 while the logon runs, then k_online_logged_on at each call until the connection is lost: then, or if the logon fails, the error.
 // A change of the users gives k_online_users_changing once their tickets are there, and at last k_online_users_changed or an error. Of the
-// errors LOGON_.. the caller sees only k_online_cannot_log_on; task->status keeps them. After 90 seconds the logon is given up.
+// errors k_logon_.. the caller sees only k_online_cannot_log_on; task->status keeps them. After 90 seconds the logon is given up.
 // @retail 0x3a3a80
 HRESULT c_client::logon_continue(s_logon_task *task)
 {
@@ -958,6 +958,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						break;
 					if (result == k_online_done)
 					{
+						// as in the original the size of the answer, in i, is not looked at
 						byte *data;
 						web_request_get_results(task->key_request, &data, &i, 0, 0, 0, 0);
 						memcpy(&signing_key, data, sizeof(signing_key));
@@ -1035,7 +1036,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						{
 							task->change_waits = 0;
 							if (change != 0 && change->event != task->event)
-								SetEvent(change->event);          // SetEvent
+								SetEvent(change->event);
 						}
 						if (change == 0 || change->state == k_logon_over)
 							messages_step(task);

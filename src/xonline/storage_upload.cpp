@@ -27,7 +27,7 @@ extern "C"
 
 #define k_files_wait 0x80000000                 // the end of a read or write sets the event: the task must not set it itself
 
-#define k_storage_from_own_heap 30              // number of the bit in the caller's flags: the memory is from the heap of the library
+
 
 #define k_cabinet_name "$.$$$"                  // of the file for the cabinet, in the folder that is sent
 #define k_cabinet_version 0x103                 // 1.3
@@ -209,7 +209,7 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 
 // Called for each file that is found: keeps its path, adds up the sizes and enters it into the signature file with an empty hash, so that
 // the size of that file becomes known. Leaves out the signature file and the cabinet of an earlier attempt. k_online_done when the file
-// is entered; k_e_too_many_names if the paths are more than 64 KB, or the error of the system.
+// is entered or left out; k_e_too_many_names if the paths are more than 64 KB, or the error of the system.
 // @retail 0x3ab9f4
 HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 {
@@ -722,7 +722,7 @@ HRESULT c_client::storage_upload_clean_up(s_files_task *task)
 // @retail 0x3ac7cb
 HRESULT c_client::storage_upload_step(s_files_task *task)
 {
-	HRESULT result;                      // has no value here if the task is over, as in the original; it is set again below
+	HRESULT result;                      // not set if the task is over, as in the original: the executable takes the address of the task, no error
 	if (task->step < _step_done)
 		result = (this->*g_online_storage_upload_steps[task->step])(task);
 	else if (task->step != _step_done)
@@ -760,7 +760,7 @@ void c_client::storage_upload_close(s_files_task *task)
 
 // Fills in a new task: checks the name of the file and copies it with the tasks that come with it. These stand in `data` of the name, and
 // `before` and `after` must point into it. k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of the
-// service.
+// service. `directory` must not be empty and has room for 510 characters; that is not checked.
 // @retail 0x3ac879
 HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {
@@ -837,7 +837,7 @@ done:
 // Starts to send all files of a folder as one cabinet. `time` goes to the server with the name. k_online_no_user or k_online_no_such_user
 // without a user, E_OUTOFMEMORY, k_storage_bad_text if the name cannot be converted, or the error of a step; then nothing runs. If the
 // teams of the user are not known the start fails with k_online_teams_unknown, though the task that asks for them has been made: it is not
-// ended, as in the original.
+// ended, as in the original. Neither is a signature file given up that was begun before the error.
 // @retail 0x3aca10
 HRESULT c_client::storage_upload_folder_start(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
 {
@@ -920,7 +920,7 @@ done:
 
 // Step 4: works out where everything goes in the cabinet, creates the file for it, checks the free space of drive T and enters the signature
 // file as the first file. The room for the signature file ends at a whole sector, where the files begin. k_e_disk_full or the error of the
-// system.
+// system. As in the original, if the entry cannot be written the file is closed here and by storage_upload_clean_up once more.
 // @retail 0x3ad1b1
 HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 {
@@ -1005,7 +1005,9 @@ done:
 
 // Step 6: opens the next file, writes its entry and starts to read. After the last one it finishes the folder and writes what is left, with
 // what stands behind it in the buffer up to a whole sector; step 12 cuts the file. k_e_file_invalid for a file of 4 GB and more, or the
-// error of the system.
+// error of the system. As in the original, if the entry or the first read fails the file is closed here and by storage_upload_clean_up once
+// more. Another oddity of the original: if nothing is left in the buffer it goes on with step 12 at once, so step 11 is left out, and
+// with it the folder of the signatures.
 // @retail 0x3ad491
 HRESULT c_client::storage_upload_next_file(s_files_task *task)
 {

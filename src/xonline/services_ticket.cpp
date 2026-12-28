@@ -66,7 +66,8 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 // The next step. With `file_only` only a saved ticket will do, and only as long as less than half of its life is over; else the result is
 // k_logon_not_saved. Without it the file is searched as well, but a ticket from it only stands in if the servers fail (old_ticket), and
 // only one past half of its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six
-// tries in all, and up to twice if our clock was wrong. A new ticket goes into the file if none of its services was refused.
+// tries in all, and up to twice if our clock was wrong. Without a ticket for users and console none can be made: k_logon_not_saved, too. A new
+// ticket goes into the file if none of its services was refused.
 // Returns 0 while it runs, then k_online_done or the error: k_logon_ticket_refused if the server does not take the ticket for users and
 // console any more, what the ticket says about all services together, k_logon_services_timeout, k_logon_services_failed, k_online_no_memory
 // or an error of the look-up.
