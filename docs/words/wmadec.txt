@@ -124,7 +124,7 @@
 38fb92 block_read_header | Reads the head of a block: the sizes of blocks, which channels have values, gain, noise bands, exponents or filters. If the data runs out (k_decoder_no_data) it goes on with the same part next time. Ends with header_state _header_done. k_decoder_bad_data is an error in the stream. As in the original, if the data of version 1 runs out in the middle of the exponents, the next call reads the first exponent once more, from bits that belong to the others.
 390118 channel_read_values | Reads the values of a channel, if it has any. Errors as in channel_read_values_to.
 390138 block_read_values | Reads the values of all channels. If the data runs out it goes on at the same place next time. Errors as in channel_read_values_to.
-3901a2 float_truncate | Turns a number into an integer and cuts the fraction off. A number that does not fit becomes 0x80000000.
+3901a2 float_truncate | The same as in codec_setup.c. A copy, because the compiler must see it when it compiles block_set_size.
 # --- values to spectrum
 3901ab channel_noise_levels | Calculates the levels of a channel's noise bands against the last one, from the exponents. These may come from a block of another size, with bands of its own. There is room for ten noise bands; nothing checks that.
 390507 codec_set_up_noise | Decides by sample rate and bit rate whether noise takes the place of values that were left out, and above which frequency; allocates memory for the noise bands. Returns 0, or E_OUTOFMEMORY; codec_free frees what is there by then.
