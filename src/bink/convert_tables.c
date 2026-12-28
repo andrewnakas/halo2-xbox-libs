@@ -76,9 +76,9 @@ static void test_time_stamp(void)
 	for (i = 0; i < 256; i++) \
 		(table)[i] = value;
 
-// Fills the tables that the converters for this pixel format need, if they are not filled already. As in the original the
-// 16-bit table for gray is only filled the first time, for the format of that time, and its brightest entries are 255
-// instead of white.
+// Fills the tables that the converters for this pixel format (k_surface_...) need, if they are not filled already; for any other
+// number those for 32 bits. As in the original the 16-bit table for gray is only filled the first time, for the format of that
+// time, and its brightest entries are 255 instead of white.
 // @retail 0x3eab30
 void __stdcall convert_set_surface(u32 surface)
 {

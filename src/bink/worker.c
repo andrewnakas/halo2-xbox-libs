@@ -147,8 +147,8 @@ static u32 __stdcall worker_main(void *parameter)
 	return 0;
 }
 
-// Makes a helper thread that runs its jobs `rate` times a second; it does not run before worker_resume. A negative rate
-// gives it a priority below normal. Returns 0 on failure.
+// Makes a helper thread that runs its jobs `rate` times a second, 1 to 1000; it does not run before worker_resume. A negative
+// rate gives it a priority below normal. worker_end ends and frees it. Returns 0 if there is no memory or no thread.
 // @retail 0x3e3ef0
 s_worker *__stdcall worker_create(s32 rate)
 {
@@ -184,7 +184,7 @@ s_worker *__stdcall worker_create(s32 rate)
 	return 0;
 }
 
-// Gives a helper thread one more job.
+// Gives a helper thread one more job, with a mutex of its own. The memory of the job stays the caller's.
 // @retail 0x3e3fa0
 void __stdcall worker_add_job(s_worker *worker, s_job *job, job_get_urgency get_urgency, job_run run)
 {
@@ -295,7 +295,7 @@ s32 __stdcall job_try_lock(s_worker *worker, s_job *job)
 	return 1;
 }
 
-// Waits until nobody has the job, and takes it.
+// Waits until nobody has the job, and takes it. Does nothing if the job has no mutex.
 // @retail 0x3e41b0
 void __stdcall job_lock(s_worker *worker, s_job *job)
 {
@@ -303,7 +303,7 @@ void __stdcall job_lock(s_worker *worker, s_job *job)
 		WaitForSingleObject(job->mutex, INFINITE);
 }
 
-// Waits until nobody has the two jobs, and takes them.
+// Waits until nobody has the two jobs, and takes them. Neither may be null, but one may have no mutex.
 // @retail 0x3e41e0
 void __stdcall job_lock_two(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b)
 {
@@ -400,7 +400,7 @@ static s32 worker_remove_job(s_worker *worker, s_job *job, s32 end)
 }
 
 // Takes a job from each of up to two threads, whichever are not null. With `end` a thread without jobs ends. Returns which
-// threads ended: 1 for the first, 2 for the second, 3 for both.
+// threads ended: 1 for the first, 2 for the second, 3 for both, 0 for none.
 // @retail 0x3e4380
 s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b, s32 end)
 {

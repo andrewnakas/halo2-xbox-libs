@@ -34,6 +34,9 @@ CHECK_SIZE(s_file_header, 0x2c);
 
 #define k_not_set 0xffffffff
 #define k_normal_speed 0x10000               // of s_track::speed
+#define k_silence_time 750                   // ms of silence and decoded sound that are ready when a track starts
+#define k_most_late_count 3                  // so many late pictures in a row are not copied
+#define k_sound_restart_time (5 * 60 * 1000) // ms after which a movie that begins anew starts its sound anew too
 
 static char g_movie_error[256];            // text of the last error
 
@@ -124,7 +127,7 @@ __forceinline s32 __stdcall movie_set_sound_system(sound_system system, void *pa
 }
 
 // Puts silence in front of the decoded sound, so that at least silence_size bytes are there. Returns how long the silence is
-// in milliseconds, 0 if none was needed.
+// in milliseconds, 0 if none was needed; for a track that plays 8 bits twice as much, because the ring holds 16. Nobody uses it.
 // @retail 0x3e04a0
 static u32 sound_add_silence(s_track *track)
 {
@@ -246,7 +249,8 @@ static __inline u32 frame_start(u32 offset)
 }
 
 // Gets the packed data of a frame; 1 is the first, and 0 means the same. When the movie begins anew more than 5 minutes
-// after the last such time, the next decoding starts the sound anew too.
+// after the last such time, the next decoding starts the sound anew too. An error in reading is only noticed by
+// movie_decode_frame.
 // @retail 0x3e0820
 static void movie_read_frame(s_movie *movie, u32 frame)
 {
@@ -263,7 +267,7 @@ static void movie_read_frame(s_movie *movie, u32 frame)
 		time = movie_get_time();
 		if (movie->begin_time == 0)
 			movie->begin_time = time;
-		if (time - movie->begin_time > 5 * 60 * 1000)
+		if (time - movie->begin_time > k_sound_restart_time)
 		{
 			movie->begin_time = time;
 			movie->restart_sound = 1;
@@ -387,8 +391,9 @@ static void __stdcall feeder_run(s_job *job, u32 round)
 }
 
 // Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie
-// itself in memory. Returns 0 on failure and keeps a text that says why. A track that cannot be played is left out, and is
-// no failure.
+// itself in memory, which must stay until movie_close. Returns 0 on failure and keeps a text that says why; a file that the game
+// had opened stays open then. A track that cannot be played is left out, and is no failure. As in the original some things are
+// not checked: a frame rate divisor of 0 in the file is a division by zero, and a track is kept without memory for its decoder.
 // @retail 0x3e0af0
 s_movie *__stdcall movie_open(const char *name, u32 flags)
 {
@@ -682,7 +687,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 						movie->tracks[n].write = movie->tracks[n].data;
 						movie->tracks[n].read = movie->tracks[n].data;
 						movie->tracks[n].silence_size = multiply_divide(rate * TRACK_CHANNELS(movie->track_types[movie->playing_tracks[n]]) * 2,
-							750 - movie->tracks[n].latency, 1000) & ~3;
+							k_silence_time - movie->tracks[n].latency, 1000) & ~3;
 						if (movie->tracks[n].silence_size > movie->tracks[n].size)
 							movie->tracks[n].silence_size = movie->tracks[n].size;
 						movie->tracks[n].decoder = track_decoder_open(TRACK_RATE(movie->track_types[movie->playing_tracks[n]]),
@@ -773,10 +778,12 @@ static __forceinline void read_more(s_movie *movie)
 #define BLOCKS(copy) copy(to, x, y, pitch, movie->mask, movie->mask_pitch, movie->pictures[movie->shown], from_x, from_y, width, height, \
 	movie->plane_width, movie->plane_height, movie->alphas[movie->shown], flags)
 
-// Copies a part of the current picture to a surface, in the pixel format that the low bits of `flags` name (SURFACE_...).
-// Only the changed blocks are copied if enough of them stayed the same. With sound, a picture that is more than two frames
-// late is not copied, but at most three times in a row. Returns 1 if the picture was left out, or if a late one was copied
-// only because of k_movie_no_skip; else 0.
+// Copies a part of the current picture to a surface, in the pixel format that the low bits of `flags` name (k_surface_...);
+// another format copies nothing. `pitch` is in bytes, less than 0 for a surface that stands upside down; only then to_height, its
+// number of rows, is used. All other numbers are pixels, and the part is given in those of the enlarged picture. Only the changed
+// blocks are copied if enough of them stayed the same. With sound, a picture that is more than two frames late is not copied,
+// but at most three times in a row. Returns 1 if the picture was left out, or if a late one was copied only because of
+// k_movie_no_skip; else 0.
 // @retail 0x3e1a10
 s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 from_x, u32 from_y, u32 width, u32 height, u32 flags)
 {
@@ -827,7 +834,7 @@ s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 			if (time > movie->two_frames)
 			{
 				movie->late_count++;
-				if (movie->late_count > 3)
+				if (movie->late_count > k_most_late_count)
 					movie->late_count = 0;
 				else if (!(flags & k_movie_no_skip) && !(movie->flags & k_movie_no_skip))
 				{
@@ -959,8 +966,9 @@ static void movie_end_frame(s_movie *movie, u32 time)
 }
 
 // Returns 1 while it is too early for the next frame, and uses the time to read ahead; 0 when the next frame is due. Always
-// 1 while the movie is paused or its sound is turned off, always 0 after an error. If the player is more than two frames
-// late, the clock is moved: at once without sound, bit by bit within a second with sound.
+// 1 while the movie is paused or its sound is turned off, always 0 after an error or without a movie;
+// and 0, unless it is paused, without a frame rate or before the first frame was decoded. If the player is more than two frames late, the clock is moved: at once without sound,
+// bit by bit within a second with sound.
 // @retail 0x3e2330
 s32 __stdcall movie_wait(s_movie *movie)
 {
@@ -1068,7 +1076,8 @@ static s32 movie_find_track(s_movie *movie, u32 id)
 	return -1;
 }
 
-// Sets the speakers (mix bins) that a track goes to; see sound_output_set_mixbins. Does nothing if the track does not play.
+// Sets the speakers (mix bins) that a track goes to; see sound_output_set_mixbins. `id` is that of the track in the file. Does
+// nothing if the track does not play.
 // @retail 0x3e2630
 void __stdcall movie_set_mixbins(s_movie *movie, u32 id, const u32 *bins, u32 count)
 {
@@ -1177,7 +1186,7 @@ static __inline s32 find_track(s_movie *movie, s32 track)
 }
 
 // Decodes the sound and the picture of the current frame, unless that is done already. Sound that finds no room pushes out
-// the oldest. Returns 1 if the file could not be read, else 0.
+// the oldest. Returns 1 if the file could not be read, now or before, and decodes nothing then; else 0.
 // @retail 0x3e2870
 s32 __stdcall movie_decode_frame(s_movie *movie)
 {
@@ -1317,7 +1326,7 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 }
 
 // Goes to the next frame and gets its data; the first one follows the last one. If the sound had run dry, it first fills
-// nine tenths of the ring of the file and starts the sound anew.
+// nine tenths of the ring of the file and starts the sound anew. An error in reading is only noticed by movie_decode_frame.
 // @retail 0x3e2e50
 void __stdcall movie_next_frame(s_movie *movie)
 {
@@ -1367,7 +1376,8 @@ void __stdcall movie_next_frame(s_movie *movie)
 	movie->io.player_works = 0;
 }
 
-// Closes a movie, ends the helper threads if this was the last one that needed them, and frees everything.
+// Closes a movie, ends the helper threads if this was the last one that needed them, and frees everything, but not a movie in
+// the game's memory, nor does it close a file that the game had opened. Null is allowed.
 // @retail 0x3e2ff0
 void __stdcall movie_close(s_movie *movie)
 {

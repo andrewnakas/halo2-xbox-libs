@@ -7,7 +7,7 @@
 void *__cdecl memmove(void *, const void *, unsigned int);
 
 // Decides how much is not heard at the beginning of a stream: the first block, or two frames if all channels are coded in it
-// but have only zeros.
+// but have only zeros. A block that takes over old exponents or filters does not count as silent.
 // @retail 0x38c440
 void __stdcall codec_drop_first_samples(s_codec *codec)
 {
@@ -99,8 +99,9 @@ void __stdcall channel_look_for_lines(float *spectrum, long count, s_channel *ch
 	}
 }
 
-// Makes the samples of a decoded block ready to be taken; `count` gets their number. Moves on past those that are not to be
-// heard, and turns the oscillators of the window by as much: by nothing or half of it, other parts do not come up.
+// Makes the samples of a decoded block ready to be taken; `count` gets their number for each channel. Moves on past those that
+// are not to be heard, and turns the oscillators of the window by as much: by the whole window or half of it, other parts do
+// not come up.
 // @retail 0x38c773
 void __stdcall block_finish(s_codec *codec, word *count)
 {
@@ -353,7 +354,8 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 	return 0;
 }
 
-// Writes the samples of all channels with channel_write_samples, which can do any number of them.
+// Writes the samples of all channels with channel_write_samples, which can do any number of them. `count` is for each channel, as
+// there. Returns 0.
 // @retail 0x38ca0c
 long __stdcall write_samples(s_codec *codec, short *to, short *count, dword size)
 {
@@ -365,8 +367,8 @@ long __stdcall write_samples(s_codec *codec, short *to, short *count, dword size
 	return result;
 }
 
-// Writes up to `count` samples for each channel, as many as fit into `size` bytes, with the channels alternating. `count` gets
-// their number. Returns 0.
+// Writes up to `count` samples for each channel, as many as fit into `size` bytes and at most 32,767, with the channels
+// alternating. `count` gets their number, 0 if the block has no more. Returns 0.
 // @retail 0x38ca58
 long __stdcall codec_take_samples(s_codec *codec, word *count, short *to, dword size)
 {

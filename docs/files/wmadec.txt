@@ -1,7 +1,7 @@
 audio_file.cpp: 3873a0-387e31 | The audio file object: begin with WmaCreateInMemoryDecoder, at the end, and then c_audio_file::add_packet, which fills the caller's buffers with samples.
 asf_stream.c: 387e3a 387ff7 3880de 38812a 388463 388533 3886b0 388777 388aa9 | The parser of the file while it plays: finds the superframes of the audio stream in the packets and feeds the decoder with them. Begin with asf_open and asf_decode_block.
 asf_header.c: 388b7d 388bb6 388205 388c29 388ce0 388dd1 388e8a 389181 389387 389427 389779 38985a | The header of the file: begin with asf_read_header, at the end.
-asf_packet.c: 3899c3 389dcb | The heads of packets and of the payloads in them.
+asf_packet.c: 3899c3 389dcb | The heads of packets and of the payloads in them: begin with asf_read_packet_header, then asf_read_payload_header once for each payload. asf_next_payload (asf_stream.c) calls both.
 decoder.c: 38a0c5 38a13f 38a16b 38a189 38a1a7 38a1cc 38a1f6 38a21a 38a4af 38a4e3 38a6bd 38a855 38a886 38abac 38ae2a 38b086 38ae77 | The decoder: superframes, frames and blocks. Begin with superframe_decode_block and block_decode.
 codec_memory.c: 38b167 38b17f 38b182 38b185 38b192 38c594 38b19f 38b43f 38a2d3 | The memory of the decoder: begin with codec_create. codec_allocate stands in codec_setup.c, because codec_set_up must see it.
 codec_setup.c: 3901a2 38b555 390507 38c5d1 38caf0 | What the format of a stream decides: begin with codec_set_up, at the end. It must see codec_allocate.

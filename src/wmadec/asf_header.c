@@ -36,6 +36,9 @@ extern const s_guid g_asf_extra;                     // not in the specification
 #define k_stream_properties_size 0x36           // without what belongs to the kind of stream
 #define k_text_sizes_size  0xa
 #define k_piece_size       0x80                 // the most that is read at once where a text or a name can be long
+#define k_stream_number_mask     0x7f           // of the flags in the stream properties
+#define k_audio_spread_size      8              // of the error correction data, without the silence behind it
+#define k_other_correction_size  9
 
 // The tags of the WAVE format, and the smallest sizes of the format.
 #define k_wave_version_1      0x160
@@ -65,14 +68,15 @@ extern const s_guid g_asf_extra;                     // not in the specification
 	GET_BYTE((to).d[6]); \
 	GET_BYTE((to).d[7])
 
-// Turns a time in units of 100 ns into milliseconds.
+// Turns a time in units of 100 ns into milliseconds, without the fraction.
 // @retail 0x388b7d
 dword __stdcall asf_time_to_ms(s_size time)
 {
 	return time.low / 10000 + float_truncate(time.high * 429496.7296f);
 }
 
-// Copies `size` bytes at `position` of the file, 128 at a time. Returns `size`, or 0 if not all of them can be read.
+// Copies `size` bytes at `position` of the file, 128 at a time. Returns `size`, or 0 if not all of them can be read or if `to`
+// is null.
 // @retail 0x388bb6
 dword __stdcall asf_copy_from_header(s_stream *stream, dword position, dword size, byte *to)
 {
@@ -99,7 +103,8 @@ dword __stdcall asf_copy_from_header(s_stream *stream, dword position, dword siz
 
 // Copies the five texts of the header (UTF-16). The caller sets the size of each of its buffers in bytes, 0 for a text it does
 // not want, and gets the size of the text; with a null buffer it gets the size alone. A text that is longer than the buffer is
-// cut. k_asf_read_failed if one cannot be read.
+// cut, without a zero at its end; the size is then still that of the whole text. An empty text becomes one zero character. If
+// the file has no such object all sizes become 0 and the buffers stay as they are. k_asf_read_failed if a text cannot be read.
 // @retail 0x388205
 dword __stdcall asf_get_texts(s_stream *stream, s_texts *texts)
 {
@@ -216,6 +221,7 @@ dword __stdcall asf_get_texts(s_stream *stream, s_texts *texts)
 }
 
 // Reads the head of the next object: its GUID and its size in bytes, which counts the 24 bytes of this head too.
+// k_asf_read_failed if it is not there.
 // @retail 0x388c29
 dword __stdcall asf_read_object_header(s_stream *stream, s_guid *id, s_size *size)
 {
@@ -231,7 +237,8 @@ dword __stdcall asf_read_object_header(s_stream *stream, s_guid *id, s_size *siz
 	return 0;
 }
 
-// Reads the header object, which holds all the others, and its size. k_asf_bad_header if the file does not begin with one.
+// Reads the head of the header object, which holds all the others, and notes its size in first_packet. k_asf_bad_header if the
+// file does not begin with one, k_asf_read_failed if it is too short. `load` is not used.
 // @retail 0x388ce0
 dword __stdcall asf_read_header_object(s_stream *stream, dword load)
 {
@@ -258,7 +265,7 @@ dword __stdcall asf_read_header_object(s_stream *stream, dword load)
 }
 
 // Reads the file properties: number and size of the packets, duration, preroll. k_asf_failed if there are no packets or if they
-// differ in size.
+// differ in size, k_asf_read_failed if the object is too short or not there. `load` is not used.
 // @retail 0x388dd1
 dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword load)
 {
@@ -275,8 +282,8 @@ dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword loa
 		return k_asf_read_failed;
 	data += 0x20;                                 // file id, size of the file, date
 	packets = *(s_size *)data;
-	data += 0x10;                                 // and the time for playing, which is passed over
-	duration = *(s_size *)data;
+	data += 0x10;                                 // and the time for playing, which counts the preroll and is passed over
+	duration = *(s_size *)data;                   // the time for sending
 	data += 8;
 	preroll = *(s_size *)data;
 	data += 0xc;                                  // and flags
@@ -293,8 +300,10 @@ dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword loa
 	return 0;
 }
 
-// Reads the properties of a stream. That of audio becomes the stream to be played, with its WAVE format: version 1 or 2 of the
-// codec; k_asf_failed for another one. Streams that are not audio are passed over.
+// Reads the properties of a stream. That of audio becomes the stream to be played, with its WAVE format; of several the last one
+// counts. Streams that are not audio are passed over. k_asf_failed for a format that is not version 1 or 2 of the codec, for an
+// unknown error correction and for data that is really spread over packets; k_asf_read_failed if the object is too short or not
+// there. As in the original a superframe size of 0, or no format at all, leads to a division by zero. `load` is not used.
 // @retail 0x388e8a
 dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword load)
 {
@@ -320,7 +329,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	data += 6;
 	if (SAME(type, g_asf_audio_media))
 	{
-		stream->stream_number = flags & 0x7f;
+		stream->stream_number = flags & k_stream_number_mask;
 		if (type_size > 0)
 		{
 			if (type_size + k_stream_properties_size > size)
@@ -329,6 +338,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 			if (count != type_size)
 				return k_asf_read_failed;
 			offset = count + k_stream_properties_size;
+			// WAVEFORMATEX: tag, channels, rate, bytes per second, block size, bits, size of the rest; from 0x12 on the codec's own
 			switch (*(word *)data)
 			{
 			case k_wave_version_1:
@@ -362,9 +372,9 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 		if (correction_size > 0)
 		{
 			if (SAME(correction, g_asf_other_correction))
-				count = 9;
+				count = k_other_correction_size;
 			else if (SAME(correction, g_asf_audio_spread))
-				count = 8;
+				count = k_audio_spread_size;
 			else
 				return k_asf_failed;
 			if (count + offset > size)
@@ -377,7 +387,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 			{
 				// as in the original it takes the address of the second factor, not its value
 				stream->spread_size = (word)(dword)(data + 1) * data[0];
-				if (data[0] > 1)
+				if (data[0] > 1)                  // over how many packets
 					return k_asf_failed;
 			}
 			else
@@ -389,8 +399,9 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	return 0;
 }
 
-// Reads the object about protection: secret data, kind of protection, key name; the address for a licence is passed over. As in
-// the original nothing checks that the three fit into their places.
+// Reads the object about protection: secret data, kind of protection, key name; the address for a licence is passed over.
+// k_asf_read_failed if a part is not there. As in the original nothing checks that the three fit into their places, and if the
+// address is not there the last loop does not end.
 // @retail 0x389181
 dword __stdcall asf_read_protection(s_stream *stream, dword size)
 {
@@ -472,7 +483,8 @@ dword __stdcall asf_read_protection(s_stream *stream, dword size)
 	return 0;
 }
 
-// Reads the sizes of the five texts and notes where they begin. asf_get_texts reads them.
+// Reads the sizes of the five texts in bytes and notes where they begin. asf_get_texts reads the texts. k_asf_read_failed if the
+// object is too short or not there.
 // @retail 0x389387
 dword __stdcall asf_read_text_sizes(s_stream *stream, dword size)
 {
@@ -495,9 +507,11 @@ dword __stdcall asf_read_text_sizes(s_stream *stream, dword size)
 	return 0;
 }
 
-// Reads the list of names with values (extended content description); only the first such object counts. As in the original a
-// name of more than 124 bytes goes wrong: `name` points to words, so that each further piece lands twice as far as it should,
-// behind the memory of the name.
+// Reads the list of names with values (extended content description); only the first such object counts. asf_close frees it.
+// k_asf_no_memory, or k_asf_read_failed if a part is not there. Two things go wrong as in the original. A name of more than 124
+// bytes: `name` points to words, so that each further piece lands twice as far as it should and can go over the end of the
+// memory; type and size of the value are then taken from a wrong place too. And after an error in the middle of the list the
+// other entries have pointers that nobody has set, which asf_close frees all the same.
 // @retail 0x389427
 dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 {
@@ -615,8 +629,9 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 	return 0;
 }
 
-// Reads an object whose meaning is not known: 4 bytes that are ignored, a size, and as many bytes, which are kept in `extra`.
-// Nothing here uses them.
+// Reads an object whose meaning is not known: 4 bytes that are ignored, a size, and as many bytes, which are kept in `extra`
+// until asf_close. Nothing here uses them. k_asf_unsupported if they are more than the object holds, k_asf_no_memory,
+// k_asf_read_failed if the object is too short or not there, k_asf_failed if the data ends in the middle.
 // @retail 0x389779
 dword __stdcall asf_read_extra(s_stream *stream, dword size)
 {
@@ -655,7 +670,8 @@ dword __stdcall asf_read_extra(s_stream *stream, dword size)
 }
 
 // Reads the whole header, object by object; unknown ones are passed over. With `load` 0 the attributes are passed over too. At
-// the end first_packet and data_start are the position of the first packet.
+// the end first_packet and data_start are the position of the first packet. The first error of a part ends it and is returned.
+// As in the original an unknown object with a size of 0 is read again and again without end.
 // @retail 0x38985a
 dword __stdcall asf_read_header(s_stream *stream, dword load)
 {

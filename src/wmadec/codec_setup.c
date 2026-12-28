@@ -12,7 +12,7 @@ extern dword g_transform_without_sse;
 #define k_alignment      32                     // bytes, of the spectra, for SSE
 #define k_smallest_block 128                    // samples
 
-// Turns a number into an integer and cuts the fraction off.
+// Turns a number into an integer and cuts the fraction off. A number that does not fit becomes 0x80000000.
 // @retail 0x3901a2
 dword __stdcall float_truncate(float value)
 {
@@ -240,7 +240,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 }
 
 // Decides by sample rate and bit rate whether noise takes the place of values that were left out, and above which frequency;
-// allocates memory for the noise bands. E_OUTOFMEMORY.
+// allocates memory for the noise bands. Returns 0, or E_OUTOFMEMORY; codec_free frees what is there by then.
 // @retail 0x390507
 long __stdcall codec_set_up_noise(s_codec *codec)
 {
@@ -413,7 +413,8 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 	return 0;
 }
 
-// Allocates the memory of a codec whose format is known, and calculates bands and noise. E_OUTOFMEMORY.
+// Allocates the memory of a codec whose format is known, and calculates bands and noise. Returns 0, or E_OUTOFMEMORY; codec_free
+// frees what is there by then.
 // @retail 0x38c5d1
 long __stdcall codec_allocate(s_codec *codec)
 {
@@ -489,7 +490,8 @@ done:
 }
 
 // Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do
-// the work. k_decoder_unsupported for more than two channels or if `unknown` is not 0, E_OUTOFMEMORY.
+// the work. byte_rate is in bytes per second, superframe_size in bytes. k_decoder_unsupported for more than two channels or if
+// `unknown` is not 0, E_OUTOFMEMORY. frame_samples must be 128 at least: below that it divides by zero.
 // @retail 0x38caf0
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, word unknown)
@@ -506,7 +508,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 		codec->has_block_sizes = codec->has_superframe_heads && (options & k_option_block_sizes);
 		if (codec->has_block_sizes)
 		{
-			codec->max_blocks = (options >> 3) & 3;
+			codec->max_blocks = (options >> 3) & 3;              // 0 to 3: how often the number below is doubled
 			if ((long)byte_rate / channels >= 4000)              // bytes per second for each channel
 				codec->max_blocks = 8 << codec->max_blocks;
 			else
@@ -572,7 +574,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			GET_LOG(n, size);                                    // of the bytes of a frame
 			codec->superframe_number = 0;
 			codec->carry_bits = n + 2;
-			codec->header_bits = codec->carry_bits + 11;
+			codec->header_bits = codec->carry_bits + k_fixed_head_bits;
 			codec->header_dwords = codec->header_bits / 32;
 			codec->header_bits_rest = codec->header_bits % 32;
 			make_root_tables(codec);

@@ -299,8 +299,10 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 // where a moved block stands in the last picture
 #define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
 
-// Decodes one plane, block by block: `to` is the new picture, `from` the last one. Sets the mask for each block that
-// changes. `unchanged_out` gets the number of blocks that did not. Returns the end of the plane's data.
+// Decodes one plane, block by block: `to` is the new picture, `from` the last one. Sets the mask for each block that changes.
+// `step` is 1 for the brightness and the transparency, 2 for a color plane. `unchanged_out` gets the number of blocks of 8x8
+// that did not change and whose place in the mask was not marked before. Returns the end of the plane's data. As in the
+// original nothing checks the data: runs, motion and lists can lead out of their memory.
 // @retail 0x3e6ae0
 static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start, u32 width, u32 height, u32 pitch, u32 step,
 	void *const *lists, const u8 *data, u32 flags, u32 *unchanged_out)

@@ -22,9 +22,10 @@
 #define k_usual_yield_period 1000               // blocks
 #define k_audio_file_takes_output 2             // of get_status
 #define k_spare_bytes        32                 // behind the end of a c_memory_reader's ring
+#define k_stream_size_known  0x10               // c_memory_reader::flags: field_5c - field_4c is the size of the stream in bytes
 
 // Marks of the memory, for the function that allocates it.
-#define _object_memory       0x6482a001
+#define k_object_memory       0x6482a001
 #define k_object_memory_freed 0x6482a000
 #define k_buffer_memory       0x64820002
 #define k_other_memory        0x64820003
@@ -148,10 +149,10 @@ struct c_memory_reader
 	byte *buffer;                 // 0x34: a ring
 	dword position;               // 0x38: in the stream, where was read last
 	byte unknown_3c[0x40 - 0x3c];
-	dword flags;                  // 0x40: 0x10 = the size of the stream is known: it is field_5c - field_4c
+	dword flags;                  // 0x40: k_stream_size_known; other bits are not known
 	byte unknown_44[0x4c - 0x44];
 	dword field_4c;               // two positions; what they count from is not visible
-	dword buffer_size;            // 0x50
+	dword buffer_size;            // 0x50: bytes
 	byte unknown_54[0x5c - 0x54];
 	dword field_5c;
 	byte unknown_60[0x88 - 0x60];
@@ -164,13 +165,13 @@ CHECK_SIZE(c_memory_reader, 0x8c);
 struct c_audio_file               // 0xcc bytes
 {
 	dword type;                   // 0x4: 1
-	dword is_discontinuous;       // 0x8: silence comes first, after a seek
+	dword is_discontinuous;       // 0x8: after a seek: silence comes first, but only if there is a file
 	s_stream_info info;           // 0xc
 	s_stream *stream;             // 0x34
 	byte *buffer;                 // 0x38: a part of the file
 	void *field_3c;               // is freed at the end, but nothing here sets it
 	dword buffer_position;        // 0x40: of the buffer in the file
-	dword wanted_position;        // 0x44: where was read last
+	dword wanted_position;        // 0x44: where was read last; stays 0 with a callback
 	read_callback callback;       // 0x48: null = there is a file
 	void *callback_context;       // 0x4c
 	void *pause_event;            // 0x50: the thread is to pause, or to go on
@@ -184,7 +185,7 @@ struct c_audio_file               // 0xcc bytes
 	void *thread;                 // 0x98: works on the queue; nothing here makes it
 	long references;              // 0x9c
 	long queued_count;            // 0xa0: packets that were ever queued
-	dword buffer_size;            // 0xa4
+	dword buffer_size;            // 0xa4: bytes; 0 with a callback
 	dword field_a8;               // set to 0; nothing reads it
 	LIST_ENTRY free_packets;      // 0xac
 	LIST_ENTRY queued_packets;    // 0xb4
@@ -195,7 +196,7 @@ struct c_audio_file               // 0xcc bytes
 
 	c_audio_file();
 	~c_audio_file();
-	void *operator new(unsigned int size) { return XMemAlloc(size, _object_memory); }
+	void *operator new(unsigned int size) { return XMemAlloc(size, k_object_memory); }
 	void operator delete(void *memory) { XMemFree(memory, k_object_memory_freed); }
 
 	virtual long __stdcall add_reference();
@@ -265,8 +266,8 @@ void c_audio_file::wait_for_packets()
 }
 
 // Begins the stream anew: waits for the queued packets, reads the beginning of the file (a callback needs no reading here) and
-// opens the parser with it. Fails with E_FAIL if the parser fails or if the stream is protected, and with the error of the
-// system if the file cannot be read.
+// opens the parser with it. Fails with E_FAIL if the parser fails, for any reason, or if the stream is protected, and with the
+// error of the system if the file cannot be read.
 // @retail 0x3873fa
 HRESULT __stdcall c_audio_file::restart()
 {
@@ -329,7 +330,9 @@ HRESULT __stdcall c_audio_file::restart()
 
 // Fills the caller's buffer with samples, block by block, and at most 2,048 for each channel at a time. The number of bytes and
 // the result go where the packet says, and its event is signalled; at the end of the stream there are fewer bytes and the
-// result is still 0. Returns 0 always.
+// result is still 0. After an error the result is E_FAIL, and the bytes before it count. If the reader has no data for the
+// moment it is asked again and again until there is some: only every yield_period blocks another thread gets a chance. Returns 0
+// always.
 // @retail 0x387503
 HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 {
@@ -373,9 +376,9 @@ HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 	return 0;
 }
 
-// Reads the part of the file that is wanted into `to`. The buffer moves on only if the wanted position is before it or in its
-// second half; if it does not move, nothing is read unless `always` is set. Fails with the error of the system; an asynchronous
-// read is not waited for here.
+// Reads the part of the file that is wanted, `size` bytes, into `to`. The buffer moves only if the wanted position is before it,
+// in its second half or behind it; if it does not move, nothing is read unless `always` is set. Fails with the error of the
+// system; an asynchronous read is not waited for here, and its errors are not seen.
 // @retail 0x3875f3
 HRESULT c_audio_file::fill_buffer(void *to, dword size, dword is_asynchronous, dword always)
 {
@@ -450,8 +453,8 @@ HRESULT __stdcall c_audio_file::get_description(s_audio_description *description
 	return 0;
 }
 
-// Returns the position in the file from which was read last, in bytes. The other two parameters are ignored: it does not move
-// anything.
+// Tells the position in the file from which was read last, in bytes; always 0 if there is a callback instead of a file. The other
+// two parameters are ignored: it does not move anything.
 // @retail 0x38774a
 HRESULT __stdcall c_audio_file::get_position(long offset, dword origin, dword *position)
 {
@@ -461,8 +464,9 @@ HRESULT __stdcall c_audio_file::get_position(long offset, dword origin, dword *p
 }
 
 // Continues at about the time `time` in milliseconds; `out` gets the time that was really reached. An asynchronous object first
-// has its thread pause, for which it waits up to 2 seconds, and drops the queued packets. Silence comes before the first
-// samples (fill_with_silence). E_FAIL if there is no stream or the thread does not answer.
+// has its thread pause, for which it waits up to 2 seconds, and drops the queued packets. What is left of the last block is still
+// handed out first. If there is a file, silence takes the place of the first samples (fill_with_silence). E_FAIL if there is no
+// stream or the thread does not answer; an error of asf_seek is not noticed and lands in `out`.
 // @retail 0x387760
 HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
 {
@@ -499,7 +503,7 @@ void __stdcall c_audio_file::ignore_number(dword)
 {
 }
 
-// Returns the size of the file in bytes. Fails with the error of the system.
+// Tells the size of the file in bytes. Fails with the error of the system, as it does if there is a callback instead of a file.
 // @retail 0x3877ff
 HRESULT __stdcall c_audio_file::get_size(dword *size)
 {
@@ -525,7 +529,7 @@ dword c_memory_reader::read(dword position, dword size, byte **out)
 	dword count = size;
 	if (offset + size > buffer_size + (has_no_spare ? 0 : k_spare_bytes))
 		count = buffer_size - offset;
-	if ((flags & 0x10) && position + size > field_5c - field_4c)
+	if ((flags & k_stream_size_known) && position + size > field_5c - field_4c)
 		return 0;
 	*out = buffer + offset;
 	this->position = position;
@@ -566,7 +570,7 @@ long __stdcall c_audio_file::add_reference()
 }
 
 // Overwrites the beginning of the caller's buffer with silence. After a seek g_silence_after_seek milliseconds are silent, if
-// need be over several buffers; then is_discontinuous goes back to 0.
+// need be over several buffers; then is_discontinuous goes back to 0. The samples that stood there are lost.
 // @retail 0x3879ca
 void c_audio_file::fill_with_silence(const s_packet *packet)
 {
@@ -579,9 +583,10 @@ void c_audio_file::fill_with_silence(const s_packet *packet)
 		is_discontinuous = 0;
 }
 
-// Fills the caller's buffer `out` with samples; `in` is not used. A synchronous object does it at once. An asynchronous one
-// only queues the packet: E_OUTOFMEMORY if the queue is full, and the packet's status becomes E_PENDING, but only if another
-// packet is waiting already.
+// Fills the caller's buffer `out` with samples; `in` is not used. A synchronous object does it at once; an error in the stream
+// only stands in the packet's status then, and an error in reading the file is returned. An asynchronous one only queues the
+// packet: E_OUTOFMEMORY if the queue is full, and the packet's status becomes E_PENDING, but only if another packet is waiting
+// already.
 // @retail 0x387a4b
 HRESULT __stdcall c_audio_file::add_packet(const s_packet *in, const s_packet *out)
 {
@@ -628,7 +633,8 @@ HRESULT __stdcall c_audio_file::add_packet(const s_packet *in, const s_packet *o
 }
 
 // Points `out` to `size` bytes at `position` of the file, through the callback or out of the buffer, which moves there if need
-// be. Returns the number of bytes, 0 on failure. As in the original it returns 0 without giving back the lock.
+// be. Returns the number of bytes, 0 on failure: so also if they begin in the buffer but reach over its end. As in the original
+// it returns 0 without giving back the lock, and does not notice if a synchronous read fails.
 // @retail 0x387b41
 dword c_audio_file::read(dword position, dword size, byte **out)
 {
@@ -657,7 +663,7 @@ dword c_audio_file::read(dword position, dword size, byte **out)
 	return size;
 }
 
-// Describes the samples that come out as a WAVE format: PCM with 16 bits.
+// Describes the samples that come out as a WAVE format: PCM with 16 bits. Returns 0.
 // @retail 0x387bff
 HRESULT __stdcall audio_file_get_format(c_audio_file *file, s_wave_format *format)
 {
@@ -701,7 +707,7 @@ long __stdcall c_audio_file::release()
 }
 
 // Points `out` to `size` bytes at `position` of the stream, from one of the two kinds of readers. Returns the number of bytes
-// that are there.
+// that are there, 0 if there are none. The memory belongs to the reader; the next call may change it.
 // @retail 0x387cea
 extern "C" dword __stdcall asf_read(s_stream *, void *reader, dword position, dword size, byte **out)
 {
@@ -744,8 +750,8 @@ c_audio_file::c_audio_file()
 }
 
 // Makes an audio file object that reads through a callback. The decoder yields to other threads after each `yield_period`
-// blocks, 1,000 if that is 0. `out` gets the object, null on failure: E_FAIL without a callback or if the stream cannot be
-// opened, E_OUTOFMEMORY.
+// blocks, 1,000 if that is 0. `out` gets the object, which the caller gives back with `release`. On failure it gets null: E_FAIL
+// without a callback or if the stream cannot be opened. E_OUTOFMEMORY if there is no memory; `out` stays as it is then.
 // @retail 0x387db0
 HRESULT __stdcall audio_file_create(read_callback callback, void *context, dword yield_period, s_wave_format *format, c_audio_file **out)
 {
@@ -771,7 +777,7 @@ HRESULT __stdcall audio_file_create(read_callback callback, void *context, dword
 }
 
 // Public entry, the only one that the game uses: makes an object that decodes a stream which the callback hands over piece by
-// piece.
+// piece. Parameters and errors are those of audio_file_create.
 // @retail 0x387e31
 HRESULT __stdcall WmaCreateInMemoryDecoder(read_callback callback, void *context, dword yield_period, s_wave_format *format, c_audio_file **out)
 {

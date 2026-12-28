@@ -117,7 +117,7 @@ extern const s32 g_transform_factors_moved[][64];
 	s32 t0, t1, t2, t3, t4, t5, t6, t7, t10, t11, t12, t13; \
 	s32 z5, z10, z11, z12, z13;
 
-// The inverse cosine transform of a block; writes 8x8 pixels.
+// The inverse cosine transform of a block; writes 8x8 pixels. As in the original a result outside of 0..255 is not cut.
 // @retail 0x3eb3a0
 static void transform_block(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 {
@@ -143,7 +143,8 @@ static void transform_block(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 }
 
 #define TWICE(value) ((value) | ((value) << 8))
-#define k_four(a, b) ((u8)PIXEL(a) | ((u8)PIXEL(b) << 16))
+// two pixels, with room for each to be doubled
+#define TWO_PIXELS(a, b) ((u8)PIXEL(a) | ((u8)PIXEL(b) << 16))
 
 // The same, but writes each pixel four times: 16x16 pixels.
 // @retail 0x3eb6d0
@@ -162,10 +163,10 @@ static void transform_block_doubled(u8 *out, u32 pitch, const s16 *in, const s32
 	for (i = 8; i != 0; i--)
 	{
 		ROW
-		p0 = k_four(t0 + t7, t1 + t6);
-		p3 = k_four(t1 - t6, t0 - t7);
-		p2 = k_four(t3 + t4, t2 - t5);
-		p1 = k_four(t2 + t5, t3 - t4);
+		p0 = TWO_PIXELS(t0 + t7, t1 + t6);
+		p3 = TWO_PIXELS(t1 - t6, t0 - t7);
+		p2 = TWO_PIXELS(t3 + t4, t2 - t5);
+		p1 = TWO_PIXELS(t2 + t5, t3 - t4);
 		p0 = TWICE(p0);
 		p3 = TWICE(p3);
 		p2 = TWICE(p2);

@@ -6,7 +6,8 @@
 extern const float g_exponents_down[];        // 10 ^ (-n / 16), times a power of two
 
 // Reads the next value and the zeros in front of it into `run`, `level` and `is_negative`: a code from the tree, a code and
-// both numbers in full, or the code for "only zeros from here on".
+// both numbers in full, or the code for "only zeros from here on". `size` is not used. k_decoder_no_data if the data has run out;
+// the call can be repeated.
 // @retail 0x38f46b
 long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *size)
 {
@@ -65,7 +66,7 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 }
 
 // Reads the values of a channel up to number `end`. If the data runs out it goes on at the same place next time.
-// k_decoder_bad_data if the zeros reach over the end.
+// k_decoder_bad_data if the zeros reach over the end, else the errors of channel_read_pair.
 // @retail 0x38f5c2
 long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, long unused, long end, dword *size)
 {
@@ -93,7 +94,7 @@ long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, lo
 	return result;
 }
 
-// Reads the values of a channel, if it has any.
+// Reads the values of a channel, if it has any. Errors as in channel_read_values_to.
 // @retail 0x390118
 long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword *size)
 {
@@ -104,7 +105,8 @@ long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword
 	return result;
 }
 
-// Reads the values of all channels.
+// Reads the values of all channels. If the data runs out it goes on at the same place next time. Errors as in
+// channel_read_values_to.
 // @retail 0x390138
 long __stdcall block_read_values(s_decoder *decoder, s_channel *channels, dword *size)
 {
@@ -139,8 +141,9 @@ float __stdcall channel_band_factor(s_codec *codec, s_channel *channel, long ban
 	return g_exponents_down[n] / (1 << (n >> 2)) * codec->gain_factor;
 }
 
-// Reads the values of a channel straight into its spectrum, each one times the factor of its band. k_decoder_bad_data if there
-// are no exponents yet; other errors come from the reader.
+// Reads the values of a channel straight into its spectrum, each one times the factor of its band. The lines without values
+// must be 0 already. If the data runs out it goes on at the same place next time. k_decoder_bad_data if there are no exponents
+// yet or if the block has no size; other errors come from channel_read_pair.
 // @retail 0x38c180
 long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *size)
 {

@@ -62,7 +62,7 @@ void *__stdcall decoder_allocate_aligned(dword size, dword alignment)
 	return aligned;
 }
 
-// Allocates the state of a codec and clears it. Null if there is no memory.
+// Allocates the state of a codec and clears it. Null if there is no memory. codec_free frees it.
 // @retail 0x38b19f
 s_codec *codec_create(void)
 {
@@ -185,7 +185,7 @@ s_codec *codec_create(void)
 	return codec;
 }
 
-// Frees the state of a codec and all its memory.
+// Frees the state of a codec and all its memory. Null is not allowed.
 // @retail 0x38b43f
 void __stdcall codec_free(s_codec *codec)
 {
@@ -206,7 +206,7 @@ void __stdcall codec_free(s_codec *codec)
 	decoder_free_memory(codec);
 }
 
-// Gives each channel its parts of the memory that all channels share, and clears the rest.
+// Gives each channel its parts of the memory that all channels share, and clears the rest. codec_allocate must have been there.
 // @retail 0x38a2d3
 void __stdcall codec_set_up_channels(s_codec *codec)
 {

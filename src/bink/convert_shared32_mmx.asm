@@ -1,4 +1,4 @@
-; MMX color converters of the movie player for both formats with 32 bits for each pixel: the ones without colors, and the
+; MMX converters of the movie player for both formats with 32 bits for each pixel: the ones without colors, and the
 ; ones that double the width of the picture.
 ; @asm 0x3f4980
 ; @asm 0x3f4b40

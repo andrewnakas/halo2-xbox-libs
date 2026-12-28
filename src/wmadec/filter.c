@@ -21,7 +21,8 @@ __forceinline float get_root(float x)
 	return TIMES(g_root_mantissas[(bits >> 11) & 0xfff], g_root_exponents[(bits >> 23) & 0xff]);
 }
 
-// Stretches or shrinks the weights of the block before to the size of the current one.
+// Stretches or shrinks the weights of the block before to the size of the current one, by repeating or leaving out some. Not for
+// the first block of a frame.
 // @retail 0x390887
 void __stdcall channel_stretch_weights(s_codec *codec, s_channel *channel)
 {
@@ -45,7 +46,7 @@ void __stdcall channel_stretch_weights(s_codec *codec, s_channel *channel)
 	}
 }
 
-// Joins the sum and the difference polynomial to the coefficients of the filter.
+// Joins the sum and the difference polynomial to the `count` coefficients of the filter. `count` must be even.
 // @retail 0x391656
 void __stdcall filter_from_polynomials(s_codec *codec, float *sums, float *differences, float *to, long count)
 {
@@ -58,8 +59,8 @@ void __stdcall filter_from_polynomials(s_codec *codec, float *sums, float *diffe
 	}
 }
 
-// Multiplies two symmetrical polynomials whose product has an odd number of coefficients. Only one half is calculated, the
-// other one is its mirror image.
+// Multiplies two symmetrical polynomials whose product has an odd number of coefficients, at most 199. Only one half is
+// calculated, the other one is its mirror image. `count` gets the number of coefficients; `to` may be one of the factors.
 // @retail 0x3916ae
 void __stdcall polynomial_multiply_odd(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count)
 {
@@ -163,7 +164,8 @@ void __stdcall filter_from_indices(s_codec *codec, byte *indices, float *to, lon
 	filter_from_polynomials(codec, sums, differences, to, count);
 }
 
-// Makes the tables of x ^ (-1/4), one for the mantissa and one for the exponent of a float.
+// Makes the tables of x ^ (-1/4), one for the mantissa and one for the exponent of a float. The first and the last exponent,
+// those of 0 and of infinity, get no entry.
 // @retail 0x391a1c
 void __stdcall make_root_tables(s_codec *codec)
 {

@@ -173,7 +173,8 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 		result = line; \
 	}
 
-// Decodes a block of all channels into 16-bit samples. Returns the number of bytes it took from `in`, a multiple of 4.
+// Decodes a block of all channels into 16-bit samples. Returns the number of bytes it took from `in`, a multiple of 4. As in the
+// original nothing checks where the data ends.
 // @retail 0x3e4a40
 static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32 *work, float *table, s16 *out, u8 *in, u32 band_count,
 	const u32 *bands, s32 type)
@@ -219,7 +220,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 
 // Makes the decoder of a sound track. The sample rate decides how long its blocks are: 2,048 samples from 44,100 Hz on,
 // 1,024 from 22,050 Hz on, else 512. With k_track_cosine each channel is transformed by itself, else both channels as one with
-// twice the rate. Returns 0 if there is no memory.
+// twice the rate. Returns 0 if there is no memory. track_decoder_close frees it.
 // @retail 0x3e4e00
 void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 {
@@ -289,7 +290,8 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 }
 
 // Decodes one block. `data` and `size` get the samples and their number of bytes, `in_end` the place behind the block's
-// data. The first 1/16 of a block is blended with the last 1/16 of the one before, which was held back for that.
+// data; each of the three may be null. The samples stand in the decoder's own memory until the next call. The first 1/16 of a
+// block is blended with the last 1/16 of the one before, which was held back for that.
 // @retail 0x3e5030
 void __stdcall track_decoder_decode(void *handle, u8 **data, u32 *size, u8 *in, u8 **in_end)
 {
@@ -315,7 +317,7 @@ void __stdcall track_decoder_decode(void *handle, u8 **data, u32 *size, u8 *in, 
 		*in_end = in + used;
 }
 
-// Frees the decoder of a sound track.
+// Frees the decoder of a sound track. Null is allowed.
 // @retail 0x3e5100
 void __stdcall track_decoder_close(void *decoder)
 {

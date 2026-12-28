@@ -21,7 +21,9 @@ __forceinline float get_root(float x)
 #define TIMES(a, b) ((a) * (b))
 
 // Calculates the weight of each line from the ten coefficients of a filter: the square root of the filter's gain at that
-// frequency. Each step of the loop makes sixteen of them. The largest one goes to `divisor`. E_FAIL if all are 0.
+// frequency. Each step of the loop makes sixteen of them. Without k_option_weights_by_block they are the weights for the lines
+// of a whole frame, also if the block is smaller. The largest one of the block's lines goes to `divisor`. E_FAIL if all of
+// these are 0.
 // @retail 0x391ca6
 long __stdcall filter_to_weights(s_codec *codec, float *values, s_channel *channel)
 {

@@ -88,7 +88,7 @@ typedef long s32;
 
 typedef struct s_job s_job;
 typedef u32 (__stdcall *job_get_urgency)(s_job *job, u32 round);   // the larger the more urgent; 0 = nothing to do
-typedef void (__stdcall *job_run)(s_job *job, u32 round);
+typedef void (__stdcall *job_run)(s_job *job, u32 round);          // is called with the job's mutex taken
 struct s_job                       // 0x18 bytes
 {
 	s_job *next;                   // 0x0
@@ -108,7 +108,7 @@ CHECK_SIZE(s_job, 0x18);
 
 typedef struct s_worker            // 0x24 bytes
 {
-	u32 state;                     // 0x0: WORKER_...
+	u32 state;                     // 0x0: k_worker_...
 	u32 period;                    // 0x4: milliseconds
 	void *wake;                    // 0x8: event, only used to end the thread
 	void *handle;                  // 0xc
@@ -224,7 +224,7 @@ struct s_movie_io                  // 0x13c bytes
 	u32 (__stdcall *read_ahead)(s_movie_io *);                                                    // 0x10
 	void (__stdcall *close)(s_movie_io *);                                                        // 0x14
 	s_movie *movie;                // 0x18
-	volatile s32 error;            // 0x1c: a reading brought less than it should
+	volatile s32 error;            // 0x1c: a reading brought less than it should; nothing is read any more then
 	volatile s32 reads_ahead;      // 0x20: read_ahead is waiting for the drive
 	volatile u32 bytes_read;       // 0x24: of the whole time
 	volatile s32 player_works;     // 0x28: the player is decoding or copying
@@ -265,7 +265,7 @@ struct s_movie                     // 0x394 bytes
 	u32 frame_rate;                // 0x14: divided by frame_rate_divisor: frames per second
 	u32 frame_rate_divisor;        // 0x18
 	s32 error;                     // 0x1c: the file could not be read
-	u32 flags;                     // 0x20: MOVIE_...
+	u32 flags;                     // 0x20: k_movie_...
 	u32 file_flags;                // 0x24: what the file says
 	u32 file_size;                 // 0x28: without the first 8 bytes
 	u8 unknown_2c[0xb4 - 0x2c];
@@ -297,7 +297,7 @@ struct s_movie                     // 0x394 bytes
 	u32 picture_height;            // 0x258
 	s32 *playing_tracks;           // 0x25c: for each playing track its number in the file
 	u32 *track_sizes;              // 0x260: for each track of the file: bytes that its ring should have
-	u32 *track_types;              // 0x264: TRACK_...
+	u32 *track_types;              // 0x264: what they are, see TRACK_RATE and below it
 	u32 *track_ids;                // 0x268
 	u32 field_26c;                 // 0x26c: nothing uses it
 	u32 decoded_count;             // 0x270: frames decoded so far
@@ -384,7 +384,7 @@ void __cdecl movie_choose_mmx(u32 flags);
 //      to, x, y, pitch       the surface, the place there in pixels, and the bytes from row to row
 //      planes, alpha         the picture and its transparency
 //      from_x .. height      the part of it that is copied
-//      flags                 MOVIE_...
+//      flags                 k_movie_..., one of k_size_..., and k_surface_... in the low four bits
 
 #define PICTURE_PARAMETERS \
 	u8 *to, u32 x, u32 y, s32 pitch, void *planes, u32 from_x, u32 from_y, u32 width, u32 height, u32 plane_width, u32 plane_height, \

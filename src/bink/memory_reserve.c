@@ -16,7 +16,8 @@ static u32 g_movie_block_room = k_first_room;    // of both lists
 static u32 g_movie_reserved_size;              // bytes of all blocks
 static u32 g_movie_block_count;
 
-// Adds a block to those that movie_memory_allocate_reserved allocates in one piece; its address goes to `pointer` then.
+// Adds a block of `size` bytes to those that movie_memory_allocate_reserved allocates in one piece; its address goes to where
+// `pointer` points then.
 // Sizes are rounded up so that the blocks begin on different lines of the cache. As in the original, from the sixth block on
 // all begin on the same line, and nothing checks whether the list could grow.
 // @retail 0x36d220
@@ -57,8 +58,9 @@ u32 __stdcall movie_memory_reserved_size(void)
 	return g_movie_reserved_size;
 }
 
-// Allocates a block of `size` bytes with all reserved ones behind it, and sets their pointers. They are freed together with
-// it. Returns 0 if there is no memory, and leaves the pointers as they were. The list is empty afterwards in both cases.
+// Allocates a block of `size` bytes with all reserved ones behind it, and sets their pointers. movie_memory_free frees them
+// together with it. Returns 0 if there is no memory, and leaves the pointers as they were. The list is empty afterwards in
+// both cases.
 // @retail 0x36d310
 void *__stdcall movie_memory_allocate_reserved(u32 size)
 {

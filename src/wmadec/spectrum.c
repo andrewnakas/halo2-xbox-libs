@@ -56,7 +56,7 @@ __forceinline float get_power(long x)
 }
 
 // Calculates the levels of a channel's noise bands against the last one, from the exponents. These may come from a block of
-// another size, with bands of its own.
+// another size, with bands of its own. There is room for ten noise bands; nothing checks that.
 // @retail 0x3901ab
 void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *edges, long *old_edges, s_block_ratio ratio)
 {
@@ -175,7 +175,8 @@ __forceinline long get_end(long band, long *edges, long bands, long log, long li
 }
 
 // Turns the values of a channel into its spectrum: times the factor of the band, with a little noise. Bands without values get
-// noise at their own level. For streams with exponents and noise. Returns 0.
+// noise at their own level. For streams with exponents and noise. Returns 0. As in the original it divides by zero if no block
+// with exponents came before; channel_read_spectrum checks that.
 // @retail 0x39091b
 long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *unused)
 {

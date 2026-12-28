@@ -42,7 +42,7 @@ extern s_convert_place g_place;
 #define ALPHA_2 g_place.alpha_2
 #define PITCH g_place.pitch
 
-// ---- tables, filled when a movie is opened
+// ---- tables, filled by convert_set_surface when a picture is copied
 
 extern u32 g_light_16[256];        // brightness, as an index for the next three; as in the original nothing fills it, so it stays 0
 extern u32 g_blue_16[];            // the parts of a 16-bit pixel in their places
@@ -60,7 +60,7 @@ extern s32 g_v_red[256];
 // ---- the converters of a format
 
 // One or two rows of `count` pixels; `x` is the column of the first one in the picture. The second gives back the column
-// behind them.
+// behind them; its `count` must not be 0.
 typedef void (*convert_row)(u32 x, u32 count);
 typedef u32 (*convert_rows)(u32 count, u32 x);
 

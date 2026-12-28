@@ -158,6 +158,8 @@ static void __stdcall convert_and_copy_odd(u32 count)
 	CONVERT_AND_COPY(g_single_odd)
 }
 
+#define k_rows_until_measured 2048           // so many rows are converted with a choice, then it is measured anew
+
 // What was measured for the two ways to double the height, a number in s_converter::times
 #define k_height_chosen   1                  // the choice is made; the bits from 2 on count the rows since then
 #define k_height_copy     2                  // the choice: copy, else convert twice. Before: converting twice is measured now
@@ -251,7 +253,7 @@ static void choose_height(u32 *times, u32 height)
 		g_fast_even = convert_and_copy;
 		g_fast_odd = convert_and_copy_odd;
 	}
-	else if ((*times & k_height_chosen) && *times <= 2048 * 4)
+	else if ((*times & k_height_chosen) && *times <= k_rows_until_measured * 4)
 	{
 		*times += height * 4;
 		if (*times & k_height_copy)
@@ -299,7 +301,8 @@ static __inline u32 most(u32 a, u32 b)
 }
 
 // Chooses the converters for rows of `width` pixels. `pitch` becomes the step between two rows of the picture, `rest` what
-// is left of it behind them; both in bytes. As in the original nothing is chosen without MMX, and `rest` is not set then.
+// is left of it behind them; both in bytes. As in the original nothing is chosen without MMX, also not the slow converters: those
+// of the last time stay, and `rest` is not set.
 // @retail 0x3e97e0
 static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *converter, s32 *pitch, s32 *rest)
 {
@@ -585,7 +588,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	state = *g_start_times;
 	if (state & k_start_chosen)
 	{
-		if (state > 2048 * 4)
+		if (state > k_rows_until_measured * 4)
 			*g_start_times = 16 << 3;
 		else
 			*g_start_times = state + height * 4;
@@ -676,7 +679,8 @@ chosen:
 #define EITHER_WAY(other, test) (((other) || (test)) && (!(other) || (test)))
 
 // Copies the blocks of 16x16 pixels that are marked in the mask, two neighbors at once where it can. What the blocks do not
-// cover at the right and at the bottom is always copied.
+// cover at the right and at the bottom is always copied. As in the original these two edges come from a wrong row with
+// k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture.
 // @retail 0x3ea0f0
 void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)

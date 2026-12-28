@@ -22,7 +22,7 @@ s32 __stdcall CloseHandle(void *handle);
 #define FILE_BEGIN 0
 #define FILE_CURRENT 1
 
-#define PART 0x4000                // what is read ahead at once, in bytes
+#define k_part_size 0x4000         // what is read ahead at once, in bytes
 
 typedef struct s_file              // the file system's own part of s_movie_io, `system`
 {
@@ -45,8 +45,9 @@ CHECK_SIZE(s_file, 0x38);
 
 #define FILE(io) ((s_file *)(io)->system)
 
-// Reads `size` bytes at `offset` of the movie straight into `data`, or where the last reading ended if it is -1. For the
-// header and its tables, before the ring is in use. Returns the number of bytes that were read.
+// Reads `size` bytes at `offset` of the movie straight into `data`, or where the last reading ended if it is k_where_it_is. For
+// the header and its tables, before the ring is in use. Returns the number of bytes that were read; `error` is not set if they
+// are fewer.
 // @retail 0x3e8b40
 static u32 __stdcall movie_file_read_header(s_movie_io *io, s32 offset, void *data, u32 size)
 {
@@ -91,7 +92,7 @@ static void movie_file_slow_down(s_movie_io *io, u32 size, u32 start)
 
 // Gives the player `size` bytes at `offset`: out of the ring as far as they are there, the rest straight from the file.
 // Another place than the next one empties the ring, unless it is in it already. Returns the number of bytes; if they are
-// fewer than wanted, `error` is set.
+// fewer than wanted, `error` is set. Reads nothing and returns 0 if it was set before. `frame` is not used.
 // @retail 0x3e8c60
 static u32 __stdcall movie_file_read_frame(s_movie_io *io, u32 frame, u32 offset, u8 *data, u32 size)
 {
@@ -186,7 +187,7 @@ copied:
 	got = FILE(io)->size - FILE(io)->read_position;
 	io->capacity = got < io->ring_size ? got : io->ring_size;
 	// no room or no data for another whole part: the ring does not get fuller than it is
-	if (io->used + PART > io->capacity)
+	if (io->used + k_part_size > io->capacity)
 		io->capacity = io->used;
 	if (locked && io->unlock != 0)
 		io->unlock(io);
@@ -197,17 +198,17 @@ copied:
 // @retail 0x3e8f40
 static u32 __stdcall movie_file_round_ring_size(s_movie_io *io, u32 size)
 {
-	return (size + PART - 1) / PART * PART;
+	return (size + k_part_size - 1) / k_part_size * k_part_size;
 }
 
-// Sets the memory of the ring, the size of the file, and the rate in bytes per second that a slower drive is imitated with,
-// 0 for none.
+// Sets the memory of the ring, the size of the file in bytes, and the rate in bytes per second that a slower drive is imitated
+// with, 0 for none. The size of the ring is cut to whole parts; the memory stays the caller's.
 // @retail 0x3e8f60
 static void __stdcall movie_file_set_ring(s_movie_io *io, u8 *ring, u32 size, u32 file_size, u32 rate)
 {
 	if (io->lock != 0)
 		io->lock(io);
-	size = size / PART * PART;
+	size = size / k_part_size * k_part_size;
 	FILE(io)->start = ring;
 	FILE(io)->read = ring;
 	FILE(io)->write = ring;
@@ -234,7 +235,8 @@ static void __stdcall movie_file_close(s_movie_io *io)
 }
 
 // Reads the next part of the file into the ring if there is room for it and as much left in the file. Returns the number of
-// bytes, 0 if nothing was read, -1 if somebody else works with the file.
+// bytes, 0 if nothing was read or after an error, -1 if somebody else works with the file or if `io` has no try_lock yet. If
+// fewer bytes come than a part has, `error` is set.
 // @retail 0x3e9000
 static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 {
@@ -247,13 +249,13 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 	if (io->try_lock != 0 && io->try_lock(io))
 	{
 		rest = FILE(io)->size - FILE(io)->position;
-		if (FILE(io)->free >= PART && rest >= PART)
+		if (FILE(io)->free >= k_part_size && rest >= k_part_size)
 		{
 			time = movie_get_time();
 			io->reads_ahead = 1;
-			ReadFile(FILE(io)->handle, FILE(io)->write, PART, &got, 0);
+			ReadFile(FILE(io)->handle, FILE(io)->write, k_part_size, &got, 0);
 			io->reads_ahead = 0;
-			if (got < PART)
+			if (got < k_part_size)
 				io->error = 1;
 			io->bytes_read += got;
 			FILE(io)->position += got;
@@ -288,7 +290,7 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 }
 
 // Opens the file of a movie by its name, or takes an open one (k_movie_name_is_handle) and begins where that stands. Fills in
-// the functions of `io`. Returns 0 if the file cannot be opened, else 1.
+// the functions of `io`; its `close` closes the file. Returns 0 if the file cannot be opened, else 1.
 // @retail 0x3e9190
 s32 __stdcall movie_file_open(s_movie_io *io, const char *name, u32 flags)
 {

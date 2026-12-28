@@ -9,7 +9,7 @@
 #define k_colors 0xff00ff00          // the color differences in two pixels
 #define k_no_colors 0x80008000       // and their values for gray
 
-#define k_one(y) ((y) << 16 | (y))   // the same brightness for both pixels
+#define BOTH_PIXELS(y) ((y) << 16 | (y))   // the same brightness for both pixels
 
 #define PUT_PAIRS(to, a, b) \
 	*(PIXEL *)(to) = (a); \
@@ -26,8 +26,8 @@ static void yuy2_gray_row_both(u32 x, u32 count)
 
 	while ((left -= 2) >= 0)
 	{
-		a = k_one(FROM[0]) | k_no_colors;
-		b = k_one(FROM[1]) | k_no_colors;
+		a = BOTH_PIXELS(FROM[0]) | k_no_colors;
+		b = BOTH_PIXELS(FROM[1]) | k_no_colors;
 		PUT_PAIRS(TO, a, b)
 		FROM += 2;
 		TO += 8;
@@ -43,11 +43,11 @@ static u32 yuy2_gray_rows_both(u32 count, u32 x)
 
 	do
 	{
-		a = k_one(FROM[0]) | k_no_colors;
-		b = k_one(FROM[1]) | k_no_colors;
+		a = BOTH_PIXELS(FROM[0]) | k_no_colors;
+		b = BOTH_PIXELS(FROM[1]) | k_no_colors;
 		PUT_PAIRS(TO, a, b)
-		a = k_one(FROM_2[0]) | k_no_colors;
-		b = k_one(FROM_2[1]) | k_no_colors;
+		a = BOTH_PIXELS(FROM_2[0]) | k_no_colors;
+		b = BOTH_PIXELS(FROM_2[1]) | k_no_colors;
 		PUT_PAIRS(TO_2, a, b)
 		FROM += 2;
 		FROM_2 += 2;
@@ -66,9 +66,9 @@ static void yuy2_gray_row_wide(u32 x, u32 count)
 
 	while ((left -= 2) >= 0)
 	{
-		value = k_one(FROM[0]) | k_no_colors;
+		value = BOTH_PIXELS(FROM[0]) | k_no_colors;
 		*(PIXEL *)TO = value;
-		value = k_one(FROM[1]) | k_no_colors;
+		value = BOTH_PIXELS(FROM[1]) | k_no_colors;
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
 		TO += 8;
@@ -84,14 +84,14 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 
 	do
 	{
-		value = k_one(FROM[0]) | k_no_colors;
+		value = BOTH_PIXELS(FROM[0]) | k_no_colors;
 		*(PIXEL *)TO = value;
-		value = k_one(FROM[1]) | k_no_colors;
+		value = BOTH_PIXELS(FROM[1]) | k_no_colors;
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
-		value = k_one(FROM_2[0]) | k_no_colors;
+		value = BOTH_PIXELS(FROM_2[0]) | k_no_colors;
 		*(PIXEL *)TO_2 = value;
-		value = k_one(FROM_2[1]) | k_no_colors;
+		value = BOTH_PIXELS(FROM_2[1]) | k_no_colors;
 		FROM_2 += 2;
 		*(PIXEL *)(TO_2 + 4) = value;
 		TO += 8;

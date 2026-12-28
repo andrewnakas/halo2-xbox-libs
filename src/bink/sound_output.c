@@ -79,6 +79,11 @@ static s32 g_sound_device_users;           // open tracks, and sound_output_syst
 #define k_usual_bin_count    6               // the mix bins 0 to 5: the speakers
 #define k_most_bins          8
 #define k_safe_distance      0x400           // so many bytes in front of the play position are not written
+#define k_buffer_time        600             // ms that the sound buffer holds
+#define k_chunk_time         50              // ms, the least that is worth writing
+#define k_late_percent       90              // of the sound buffer: with more room, or after more time, playing has overtaken the writing
+#define k_position_period    12              // ms between two questions for the positions
+#define k_start_timeout      50              // ms without a move, then the sound buffer is started again
 #define WAVE_FORMAT_PCM    1
 #define DSBCAPS_CTRLFREQUENCY 0x20
 #define DSBCAPS_CTRLVOLUME 0x80
@@ -213,8 +218,8 @@ static void sound_output_get_position(void *buffer, u32 *play_out, u32 *write_ou
 }
 
 // Tells whether the sound buffer takes data, and works out how much. It asks for the positions at most every 12 ms. If
-// playing has overtaken the writing, it clears a piece in front of the play position, goes on behind it, and sets
-// `ran_dry`. Returns 1 or 0.
+// playing has overtaken the writing, it clears two chunks from the hardware's write position on, goes on behind them, and sets
+// `ran_dry`. Returns 1, or 0 if there is too little room, if the track is paused or off, or if the positions make no sense.
 // @retail 0x3e3380
 static s32 __stdcall sound_output_ready(s_track *track)
 {
@@ -227,7 +232,7 @@ static s32 __stdcall sound_output_ready(s_track *track)
 		return 1;
 	write = OUTPUT(track)->last_write;
 	play = OUTPUT(track)->last_play;
-	if (movie_get_time() - OUTPUT(track)->last_time > 12)
+	if (movie_get_time() - OUTPUT(track)->last_time > k_position_period)
 	{
 		sound_output_get_position(OUTPUT(track)->buffer, &play, &write);
 		now = movie_get_time();
@@ -292,7 +297,7 @@ static s32 __stdcall sound_output_lock(s_track *track, u8 **data, u32 *size)
 }
 
 // Plays the sound buffer in a loop and waits until the play position is in the first chunk. Starts it again if nothing has
-// moved for 50 ms.
+// moved for 50 ms. As in the original it waits without a limit and without letting other threads run.
 // @retail 0x3e35c0
 static void sound_output_start(s_track_output *output)
 {
@@ -310,7 +315,7 @@ static void sound_output_start(s_track_output *output)
 		sound_buffer_get_play_position(output->buffer, &output->last_play, &output->last_write);
 		if (output->last_play != play)
 			moved = 1;
-		else if (!moved && movie_get_time() - time > 50)
+		else if (!moved && movie_get_time() - time > k_start_timeout)
 		{
 			moved = 0;          // it is 0 already: only for the compiler
 			sound_buffer_play(output->buffer, 0, 0, k_dsbplay_looping);
@@ -338,7 +343,7 @@ static s32 __stdcall sound_output_unlock(s_track *track, u32 size)
 	return 1;
 }
 
-// Sets the volume, 0 to 32767.
+// Sets the volume, 0 to 32767; more counts as 32767.
 // @retail 0x3e3700
 static void __stdcall sound_output_set_volume(s_track *track, s32 volume)
 {
@@ -490,8 +495,10 @@ static void __stdcall sound_output_close(s_track *track)
 	}
 }
 
-// Makes the sound buffer of a track: a ring for 600 ms, filled with silence. Fills in the functions of `track`. Returns 0 on
-// failure; as in the original the memory and the user of the device are not given back then.
+// Makes the sound buffer of a track: a ring for 600 ms, filled with silence. `rate` is in samples per second, `bits` 8 or 16.
+// Fills in the functions of `track`; its `close` gives back what was made here. Returns 0 if there is no device or no sound
+// buffer; as in the original the memory and the user of the device are not given back then, and nothing checks whether there
+// was memory.
 // @retail 0x3e3a10
 static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 channels, u32 flags, s_movie *movie)
 {
@@ -516,10 +523,10 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 	format.block_size = (u16)((format.bits >> 3) * format.channels);
 	track->ran_dry = 0;
 	format.extra = 0;
-	OUTPUT(track)->size = (format.bytes_per_second * 600 / 1000 + 1023) & ~1023;
-	OUTPUT(track)->chunk_size = (format.bytes_per_second * 50 / 1000 + 255) & ~255;
-	OUTPUT(track)->most_available = OUTPUT(track)->size * 90 / 100;
-	OUTPUT(track)->longest_time = 600 * 90 / 100;          // 90 % of the time that the buffer holds
+	OUTPUT(track)->size = (format.bytes_per_second * k_buffer_time / 1000 + 1023) & ~1023;
+	OUTPUT(track)->chunk_size = (format.bytes_per_second * k_chunk_time / 1000 + 255) & ~255;
+	OUTPUT(track)->most_available = OUTPUT(track)->size * k_late_percent / 100;
+	OUTPUT(track)->longest_time = k_buffer_time * k_late_percent / 100;
 	track->latency = 0;
 	// the bytes of the whole movie
 	if (movie->frame_rate != 0 && movie->frame_rate_divisor != 0)

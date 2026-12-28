@@ -24,8 +24,8 @@ static dword __stdcall float_truncate(float value)
 
 // Notes the sizes of the block behind the current one, of the one before it and of the current one itself. The last two only
 // come with the first block of a superframe and are else 0. `after` is 0 in streams without sizes: there each block is a whole
-// frame.
-// k_decoder_bad_data if the blocks reach over the end of the frame.
+// frame. Sets is_frame_done if the current block is the last one of its frame. k_decoder_bad_data if the blocks reach over the
+// end of the frame.
 // @retail 0x38aaef
 long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long current)
 {
@@ -69,7 +69,7 @@ long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long
 }
 
 // Sets everything that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out.
-// k_decoder_bad_data for a size that the stream should not have.
+// k_decoder_bad_data for a size that the stream should not have; an error of codec_choose_windows is not noticed.
 // @retail 0x38bdfe
 long __stdcall block_set_size(s_codec *codec)
 {
@@ -230,7 +230,9 @@ void __stdcall channel_choose_tree(s_decoder *decoder, s_channel *channel)
 }
 
 // Reads the weights of a block that come from a filter: ten numbers for each channel, turned into a weight for each line. A
-// block without such numbers takes over those of the block before, stretched to its own size.
+// block without such numbers takes over the weights of the block before, stretched to its own size; the first block of a frame
+// then leaves them as they are. A silent channel gets the weight 1 for all lines if the block has numbers. k_decoder_no_data
+// if the data has run out: the call can be repeated. E_FAIL if all weights are 0.
 // @retail 0x38f70e
 long __stdcall block_read_filters(s_decoder *decoder, dword *size)
 {
@@ -293,7 +295,8 @@ done:
 	return result;
 }
 
-// Reads for each channel which bands have only noise, and how loud: the first gain in full, the others as differences.
+// Reads for each channel which bands have only noise, and how loud: the first gain in full, the others as differences. If the
+// data runs out it goes on with the same number next time.
 // @retail 0x38f83c
 long __stdcall block_read_noise_bands(s_decoder *decoder, dword *size)
 {
@@ -442,8 +445,9 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 }
 
 // Reads the head of a block: the sizes of blocks, which channels have values, gain, noise bands, exponents or filters. If the
-// data runs out it goes on with the same part next time. Ends with header_state _header_done. k_decoder_bad_data is an error in
-// the stream.
+// data runs out (k_decoder_no_data) it goes on with the same part next time. Ends with header_state _header_done.
+// k_decoder_bad_data is an error in the stream. As in the original, if the data of version 1 runs out in the middle of the
+// exponents, the next call reads the first exponent once more, from bits that belong to the others.
 // @retail 0x38fb92
 long __stdcall block_read_header(s_decoder *decoder, dword *size)
 {
@@ -459,7 +463,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *size)
 
 	switch (decoder->header_state)
 	{
-	case k_header_sizes:
+	case _header_sizes:
 		if (codec->has_block_sizes)
 		{
 			GET_LOG(i, codec->max_blocks);

@@ -1,8 +1,9 @@
-// The heads of packets and of the payloads in them.
+// The heads of packets and of the payloads in them: begin with asf_read_packet_header, then asf_read_payload_header once for each
+// payload. asf_next_payload (asf_stream.c) calls both.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-// How a field in the head of a packet or payload is coded.
+// How a field in the head of a packet or payload is coded: not there, or in 1, 2 or 4 bytes.
 enum e_field { _field_none, _field_byte, _field_word, _field_dword };
 
 // Bits of the first byte, if it is about error correction.
@@ -17,7 +18,9 @@ enum e_field { _field_none, _field_byte, _field_word, _field_dword };
 #define k_send_time_size   6                    // send time and duration of the packet
 
 // Reads the head of the packet at `packet`: how its fields are coded, its length and padding, when it is to be played, and the
-// number of payloads. k_asf_failed for a form that is not supported, k_asf_read_failed if it is not there.
+// number of payloads. For a packet with opaque data it only sets has_opaque_data. k_asf_failed for a form that is not supported,
+// k_asf_read_failed if the packet is not there; as in the original not every read is checked. A field that is missing keeps the
+// value of an earlier packet, also as in the original: so the padding of one packet can be taken off the next one.
 // @retail 0x3899c3
 dword __stdcall asf_read_packet_header(s_stream *stream)
 {
@@ -165,7 +168,7 @@ dword __stdcall asf_read_packet_header(s_stream *stream)
 }
 
 // Reads the head of the payload at parse_offset of the packet and moves parse_offset behind the whole payload. k_asf_read_failed
-// if it is not there, k_asf_end if it does not fit into the packet.
+// if it is not there, k_asf_end if it does not fit into the packet or if the packet ends with it although more should follow.
 // @retail 0x389dcb
 dword __stdcall asf_read_payload_header(s_stream *stream)
 {
@@ -182,7 +185,7 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	if (READ_PACKET(stream->packet + header->parse_offset, 2) != 2)
 		return k_asf_read_failed;
 	payload->payload_offset = (word)header->parse_offset;
-	payload->payload_stream = data[0] & 3;        // as in the original only two of seven bits
+	payload->payload_stream = data[0] & 3;        // as in the original only two of seven bits: streams from 4 on are not found
 	payload->object_number = data[1];
 	switch (header->offset_type)
 	{
@@ -214,7 +217,7 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 		if (data[0] > 0)
 		{
 			if (header->has_many_payloads)
-				total = *(word *)(data + 1);
+				total = *(word *)(data + 1);      // as in the original a word, also where the length is only a byte
 			else
 				total = 0;
 		}

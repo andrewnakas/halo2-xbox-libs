@@ -1,5 +1,6 @@
 // The same as channel_write_samples, 16 samples at a time, for a stereo stream with SSE: begin with write_samples_16 and
-// stereo_write_samples_16.
+// stereo_write_samples_16. The window comes from a table here. As in the original the oscillators of s_channel::fade are not
+// moved along: if write_samples takes over in the middle of a window, it begins that window again.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -35,7 +36,8 @@
 	}
 
 // The same as channel_write_samples, but with a window from a table, and only 16 samples at a time where the blocks overlap.
-// Returns 1 if another number is wanted, and `count` is a multiple of 16 then; the caller begins again with write_samples.
+// Returns 1 if another number is wanted, and `count` is a multiple of 16 then; the caller begins again with write_samples. As in
+// the original that is 0 if fewer than 16 are wanted, which looks as if the block had no more samples.
 // @retail 0x38ddff
 long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, short *to, short *count, dword size)
 {
@@ -494,7 +496,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 }
 
 // Writes the samples of all channels with channel_write_samples_16. If the number does not fit that, write_samples takes over
-// from then on.
+// from then on. Returns 0.
 // @retail 0x38f400
 long __stdcall write_samples_16(s_codec *codec, short *to, short *count, dword size)
 {

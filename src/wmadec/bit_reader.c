@@ -1,4 +1,6 @@
-// Reads bits and codes. Begin with bits_read; bits_fetch brings new data.
+// Reads bits and codes. Begin with bits_read; bits_fetch brings new data. All functions with a result return a negative number
+// for an error, and 0 or k_data_new_superframe for success: the latter comes from bits_fetch and means nothing to their
+// callers.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -8,7 +10,7 @@ extern const dword g_low_bits[33];            // the lowest n bits
 static __forceinline byte header_bits(s_codec *codec)
 {
 	if (codec->has_superframe_heads)
-		return (byte)(codec->carry_bits + 11);
+		return (byte)(codec->carry_bits + k_fixed_head_bits);
 	return 0;
 }
 
@@ -132,7 +134,8 @@ done:
 	return result;
 }
 
-// Goes back to the beginning of the superframe, behind its head.
+// Goes back to the beginning of the superframe, behind its head. That only works as long as its first piece is still in `buffer`,
+// where the next one overwrites it.
 // @retail 0x38cffa
 void __stdcall bits_rewind(s_bit_reader *bits)
 {
@@ -148,8 +151,8 @@ void __stdcall bits_rewind(s_bit_reader *bits)
 	bits->bits_left = 8 - skip;
 }
 
-// Returns the next `count` bits at the upper end of `value`, without taking them. If there are fewer, as at the end of the
-// stream, zeros follow them.
+// Gives the next `count` bits, up to 25, at the upper end of `value`, without taking them. If there are fewer, as at the end of
+// the stream, zeros follow them. If there are none at all `value` gets old bits: a shift by 32 does nothing on this processor.
 // @retail 0x38d059
 long __stdcall bits_peek_some(s_bit_reader *bits, dword count, dword *value)
 {
@@ -189,8 +192,8 @@ long __stdcall bits_peek(s_bit_reader *bits, dword count, dword *value)
 	return result;
 }
 
-// k_decoder_no_data if there are not `count` bits, after it has asked for more once. So a part of a block is only begun when all
-// of it is there.
+// Makes sure that `count` bits are there, without taking them: k_decoder_no_data if not, after it has asked for more once. So a
+// part of a block is only begun when all of it is there.
 // @retail 0x38d15e
 long __stdcall bits_need(s_bit_reader *bits, dword count)
 {
@@ -265,7 +268,7 @@ long __stdcall bits_read_last(s_bit_reader *bits, dword high, dword count, dword
 	return result;
 }
 
-// Reads a value of up to 32 bits. k_decoder_no_data if there are not so many.
+// Reads a value of up to 32 bits. k_decoder_no_data if there are not so many; nothing is taken then.
 // @retail 0x38d2e5
 long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 {

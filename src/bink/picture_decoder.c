@@ -6,8 +6,9 @@
 // a multiple of 8
 #define EIGHTS(size) (((size) + 7) & ~7)
 
-// Decodes the picture of a frame: transparency, brightness, and the two planes of color differences. Returns how many blocks
-// of 16x16 did not change.
+// Decodes the picture of a frame: transparency, brightness, and the two planes of color differences. Marks the blocks that change
+// in `mask`, which the planes share; so the last plane gives the number for all of them. Returns how many blocks of 16x16 did not
+// change. There is no result for bad data. `key_frame` is not used.
 // @retail 0x3e89b0
 u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_alpha, u8 *mask, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u8 *data, s32 key_frame, void *const *lists, u32 flags, u32 file_flags)

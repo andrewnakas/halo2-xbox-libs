@@ -189,7 +189,8 @@ typedef struct s_packet_header   // 0x48 bytes, at 0xdc of the stream (asf_read_
 	dword sequence_offset;       // 0x104
 	dword sequence;              // 0x108
 	dword padding_offset;        // 0x10c
-	dword padding;               // 0x110: unused bytes at the end
+	dword padding;               // 0x110: unused bytes at the end. This, packet_length and sequence keep their old value if the
+	                             //        packet does not have the field
 	dword send_time;             // 0x114: ms
 	word send_duration;          // 0x118: ms
 	byte payload_length_type;    // 0x11a
@@ -212,13 +213,13 @@ typedef struct s_payload_header  // 0x24 bytes, at 0x124 of the stream (asf_read
 	byte replicated_size;        // 0x138: 1 = the payload is compressed
 	byte unknown_139;
 	word payload_size;           // 0x13a: of the data
-	word sub_payload_used;       // 0x13c
-	word sub_payload_total;      // 0x13e
-	byte sub_payload_state;      // 0x140: SUB_PAYLOAD_
+	word sub_payload_used;       // 0x13c: bytes of the small payloads so far, with their size bytes
+	word sub_payload_total;      // 0x13e: bytes of all of them
+	byte sub_payload_state;      // 0x140: e_sub
 	byte is_compressed;          // 0x141: it has small payloads of its own, each with a byte for its size in front
-	byte sub_payload_size;       // 0x142
+	byte sub_payload_size;       // 0x142: bytes
 	byte unknown_143;
-	word sub_payload_left;       // 0x144
+	word sub_payload_left;       // 0x144: bytes of it behind this superframe
 	word unknown_146;
 } s_payload_header;
 CHECK_SIZE(s_payload_header, 0x24);
@@ -250,7 +251,7 @@ struct s_stream                  // 0x160 bytes
 	dword packet_size;           // 0xc
 	dword spread_size;           // 0x10: from the error correction data, as bytes of samples; nothing uses it
 	dword packet_count;          // 0x14
-	dword duration;              // 0x18: ms
+	dword duration;              // 0x18: ms: the time for sending (asf_read_file_properties)
 	dword preroll;               // 0x1c: ms by which all times in the packets are too large
 	dword data_start;            // 0x20: the same as first_packet
 	dword last_packet;           // 0x24
@@ -262,7 +263,7 @@ struct s_stream                  // 0x160 bytes
 	word channels;               // 0x38
 	word unknown_3a;
 	dword superframe_samples;    // 0x3c: as the format states it; the decoder calculates its own numbers
-	word options;                // 0x40: OPTION_
+	word options;                // 0x40: k_option_
 	byte secret[0x64 - 0x42];    // 0x42
 	dword secret_size;           // 0x64
 	char protection[0x10];       // 0x68
@@ -282,7 +283,7 @@ struct s_stream                  // 0x160 bytes
 	word unknown_be;
 	void *header_reader;         // 0xc0: both are the file object or a c_memory_reader (asf_read)
 	void *packet_reader;         // 0xc4
-	dword state;                 // 0xc8: STREAM_
+	dword state;                 // 0xc8: _stream_
 	dword read_position;         // 0xcc: of the data for the decoder
 	dword object_left;           // 0xd0: bytes of the payload behind this superframe
 	dword is_new_superframe;     // 0xd4: nothing of it has been handed out yet
@@ -296,7 +297,7 @@ struct s_stream                  // 0x160 bytes
 	dword is_protected;          // 0x150
 	dword samples_done;          // 0x154: of each channel
 	s_decoder_handle *decoder;   // 0x158
-	byte waits_for;              // 0x15c: WAITS_FOR_
+	byte waits_for;              // 0x15c: e_waits_for
 	byte is_superframe_done;     // 0x15d: a new one must begin
 	byte has_superframe;         // 0x15e: one has been begun since the parser was made
 	byte unknown_15f;
@@ -384,7 +385,7 @@ struct s_channel                 // 0x70 bytes
 	short *values;               // 0x0: as they were read, without those of the noise bands; behind them comes the spectrum's end
 	long *exponents;             // 0x4: by band
 	byte *is_empty;              // 0x8: by band: 1 = without values, only noise. Entry 0 is the number of such bands
-	float *band_levels;          // 0xc: of the noise bands, against the last one
+	float *band_levels;          // 0xc: of the noise bands, against the last one, which has 1
 	long *band_gains;            // 0x10: of the noise bands, dB
 	const word *codes;           // 0x14: the code tree of the values
 	const word *runs;            // 0x18: the run and the level of each code
@@ -430,6 +431,9 @@ enum e_notice { _notice_made, _notice_set_up, _notice_freed };
 #define k_tree_middle 2            // less than 1.16, from 32,000 samples a second on
 #define k_tree_high   3            // all others
 
+// Bits of a superframe's head besides carry_bits: its number (4), the number of its frames (4), and 3 more of the last field.
+#define k_fixed_head_bits 11
+
 #define k_critical_bands 25
 #define k_band_edges   26          // places for each block size in all_band_edges
 #define k_filter_order 10
@@ -444,7 +448,7 @@ struct s_codec
 	long superframe_number;      // 0x4: -2 = none yet
 	long carry_bits;             // 0x8: the last field of a superframe's head has three bits more than this. It is the number of bits
 	                             //      that finish a frame of the superframe before
-	long header_bits;            // 0xc: bits of the head: carry_bits + 11
+	long header_bits;            // 0xc: bits of the head: carry_bits + k_fixed_head_bits
 	long header_dwords;          // 0x10: header_bits / 32 and the rest
 	long header_bits_rest;       // 0x14
 	dword superframe_bits;       // 0x18
@@ -460,7 +464,7 @@ struct s_codec
 	dword level_bits;            // 0x3c: of a level that is written in full, 9 to 13
 	dword level_mask;            // 0x40
 	dword version;               // 0x44: 1 or 2
-	dword status;                // 0x48: CODEC_
+	dword status;                // 0x48: k_codec_
 	dword field_4c;              // 1 after a loss and after a first block with a sound in it; nothing reads it
 	dword drops_next_block;      // 0x50: after a loss: the next block is not heard
 	long sample_rate;            // 0x54
@@ -498,7 +502,7 @@ struct s_codec
 	long frame_last_line;        // 0x330
 	dword has_exponents;         // 0x334: 1 = exponents, 0 = filters
 	dword is_sum_difference;     // 0x338: the channels are half the sum and half the difference of left and right
-	dword tree_index;            // 0x33c: TREE_
+	dword tree_index;            // 0x33c: k_tree_
 	float noise_level;           // 0x340: of the noise that is mixed into values
 	dword gain;                  // 0x344: dB
 	float field_348;             // 0.5; nothing reads it
@@ -558,7 +562,7 @@ enum e_block { _block_header, _block_values, _block_spectrum };
 // s_decoder::header_state: the part of a block's head that comes next
 enum e_header
 {
-	k_header_sizes,                // the sizes of blocks, and which channels have values
+	_header_sizes,                // the sizes of blocks, and which channels have values
 	_header_gain,
 	_header_noise_bands,          // which bands have only noise
 	_header_noise_gains,
@@ -583,7 +587,7 @@ struct s_decoder                 // 0x1a0 bytes. The states are kept because the
 	long state;                  // 0x14
 	long block_state;            // 0x18
 	long header_state;           // 0x1c
-	dword pair_state;            // 0x20: PAIR_
+	dword pair_state;            // 0x20: k_pair_
 	short channel;               // 0x24: the next channel ...
 	short index;                 // 0x26: ... and its next band or number, in the part that is being read
 	long is_at_end;              // 0x28: the reader had no data
@@ -597,7 +601,7 @@ struct s_decoder                 // 0x1a0 bytes. The states are kept because the
 };
 CHECK_SIZE(s_decoder, 0x1a0);
 
-// ---- the code trees of values (tree_read_code), by TREE_ and for the second channel if it is a difference. Each code from
+// ---- the code trees of values (tree_read_code), by k_tree_ and for the second channel if it is a difference. Each code from
 // k_code_pairs on stands for a pair: a run in the second table, a level in the third
 #define k_code_in_full 0           // run and level follow in full
 #define k_code_end     1           // only zeros from here on

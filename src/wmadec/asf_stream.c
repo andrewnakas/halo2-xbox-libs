@@ -7,7 +7,8 @@
 
 // Moves on to the next superframe of the audio stream: through the packets of the file and the payloads in them, past those of
 // other streams. Returns 0 when there is one, k_asf_end behind the last packet, k_asf_wait if the packet is not there yet (the same
-// packet is tried again next time), else an error.
+// packet is tried again next time), k_asf_bad_header for a packet with a bad head, k_asf_protected if the stream is protected. A
+// payload with a bad head is passed over.
 // @retail 0x387e3a
 static dword asf_next_payload(s_stream *stream)
 {
@@ -157,7 +158,7 @@ dword __stdcall asf_create(s_stream **out, void *reader)
 }
 
 // Copies what the file object wants to know of the header. k_asf_unsupported if the sample rate is not one of the seven usual
-// ones.
+// ones; `info` is then only filled up to there.
 // @retail 0x38812a
 dword __stdcall asf_get_info(s_stream *stream, s_stream_info *info)
 {
@@ -188,7 +189,7 @@ dword __stdcall asf_get_info(s_stream *stream, s_stream_info *info)
 
 // Continues at the packet for a time in milliseconds, calculated as if all packets were equally long. Returns the time at which
 // that packet begins, or the whole duration if that cannot be found out. As in the original the errors k_asf_failed and
-// k_asf_bad_argument (1 and 2) look like times.
+// k_asf_bad_argument (1 and 2) look like times, and it divides by zero if the packets are shorter than a millisecond.
 // @retail 0x388463
 dword __stdcall asf_seek(s_stream *stream, dword time)
 {
@@ -233,9 +234,11 @@ dword __stdcall asf_seek(s_stream *stream, dword time)
 	return result;
 }
 
-// Has the decoder decode the next block, whose samples asf_take_samples then hands out. Returns 0 also when the data has run
-// out for the moment: then there are no samples, and the next call goes on at the same place. k_asf_end at the end of the stream,
-// else an error.
+// Has the decoder decode the next block, whose samples asf_take_samples then hands out. Returns 0 also when the decoder's data
+// has run out for the moment: then there are no samples, and the next call goes on at the same place. It returns 0 without
+// samples too when a block cannot be decoded: the decoder is reset and goes on with the next superframe. k_asf_end at the end
+// of the stream, k_asf_failed if a superframe cannot be begun, else what asf_next_payload returns: so k_asf_wait if the first
+// packet after asf_open or asf_seek is not there yet.
 // @retail 0x388533
 dword __stdcall asf_decode_block(s_stream *stream)
 {
@@ -329,8 +332,9 @@ end_of_stream:
 	}
 }
 
-// Hands out up to `count` samples for each channel. With a `right` of its own a stereo stream is taken apart into two buffers,
-// half the number at a time; else the channels alternate in `left`. Returns the number for each channel.
+// Hands out up to `count` samples for each channel, at most 65,535. With a `right` of its own a stereo stream is taken apart into
+// two buffers, half the number at a time; `left` must have room for both channels, because the samples pass through it. Else the
+// channels alternate in `left`. Returns the number for each channel, 0 if there are none or without a decoder.
 // @retail 0x3886b0
 dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dword count)
 {
@@ -363,7 +367,7 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 
 // The decoder's reader: copies up to 128 bytes of the superframe to `copy`. Returns k_data_new_superframe for its first piece, 0
 // for the others and also, with a size of 0, while the next packet is not there yet. k_data_new_superframe with a size of 0 is
-// the end of the stream.
+// the end of the stream or an error in it. E_INVALIDARG if one of the first three parameters is null.
 // @retail 0x388777
 long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *copy)
 {
@@ -524,9 +528,10 @@ long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *co
 	return 0;
 }
 
-// Reads the header of the file and opens a decoder for its audio stream; the first packet comes next. k_asf_read_failed for any
-// trouble with the header, k_asf_unsupported for a format that the decoder does not know, k_asf_bad_protection if the stream is
-// protected by something else than "DRM", k_asf_failed if the decoder fails for another reason.
+// Reads the header of the file and opens a decoder for its audio stream; the first packet comes next. k_asf_read_failed for
+// any trouble with the header, k_asf_unsupported for a format that the decoder does not know, k_asf_bad_protection if the
+// stream is protected by something else than "DRM", k_asf_failed if the decoder fails for another reason. A stream protected
+// by "DRM" can be opened, but gives no data (k_asf_protected).
 // @retail 0x388aa9
 dword __stdcall asf_open(s_stream *stream)
 {

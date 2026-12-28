@@ -18,8 +18,9 @@ static __int64 g_clock_start;              // its first reading
 static u32 g_clock_last_time;              // the last result
 static u32 g_clock_last_ticks;             // GetTickCount at that time
 
-// Returns a time in milliseconds, from the fast clock if there is one. If that has moved away from the slow one by more than
-// 200 ms, it is set right. The time never goes back.
+// Returns a time in milliseconds. From the fast clock, if there is one, it counts from the first call, which returns 0; if that
+// clock has moved away from the slow one by more than 200 ms, it is set right. If it goes back a little the last time is returned
+// again. Without a fast clock the result is that of GetTickCount.
 // @retail 0x3e4560
 u32 __stdcall movie_get_time(void)
 {
