@@ -6,7 +6,7 @@
 #include "initializers_lib.h"
 
 #pragma warning(disable: 4291)
-#include <new>
+inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
 #include "layout_checks.h"
 
 typedef void (__cdecl *t_descriptor_callback)();        // make, prepare, clean up, save, load; the types differ

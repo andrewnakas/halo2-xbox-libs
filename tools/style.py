@@ -19,6 +19,7 @@ def is_code(value):
     """a macro that stands for a piece of a program (an expression that reads something, a type, several statements), not for a value"""
     v = re.sub(r'L?"[^"]*"|sizeof\s*\(.*\)', '0', re.sub(r'//.*|/\*.*?\*/', '', value)).strip()
     return (not v or v.endswith('\\') or bool(re.search(r'\bg_|->|\*\s*\(|[{};]|__|\boperator\b|\*\)(?!-?[\d(])', v))
+            or bool(re.search(r'\w\s*(?:[-+*/|&^]|<<|>>)?=(?!=)', v))            # an assignment
             or bool(re.fullmatch(r'[a-z]\w*(\s*\*)?', v)) or bool(re.search(r'[A-Z]\(', v)))
 
 
