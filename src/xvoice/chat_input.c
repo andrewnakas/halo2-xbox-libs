@@ -40,7 +40,7 @@ void input_high_pass(const short *input, float *output, int count, s_high_pass *
 	state->output = last_output;
 }
 
-// Makes the state of input_high_pass. `factor` just below 1 is the filter's pole. 1 without memory.
+// Makes the state of input_high_pass. `factor` just below 1 is the filter's pole. 1 without memory, else 0.
 // @retail 0x3495b0
 short input_high_pass_create(s_high_pass **state, float factor)
 {
@@ -66,7 +66,7 @@ void input_high_pass_free(s_high_pass **state)
 	*state = 0;
 }
 
-// Makes a ring for `size` samples. 1 without memory.
+// Makes a ring for `size` samples. 1 without memory, and *out is null then; else 0.
 // @retail 0x349610
 int sample_ring_create(int size, s_sample_ring **out)
 {
@@ -92,7 +92,7 @@ int sample_ring_create(int size, s_sample_ring **out)
 	return result;
 }
 
-// Frees it.
+// Frees it. The pointer stays as it is.
 // @retail 0x349680
 void sample_ring_free(s_sample_ring **buffer)
 {
@@ -103,7 +103,7 @@ void sample_ring_free(s_sample_ring **buffer)
 	}
 }
 
-// Puts samples into the ring, `offset` behind its position, and moves the position on.
+// Puts samples into the ring, `offset` behind its position, and moves the position on by `count`, which may not be more than the ring has.
 // @retail 0x3496b0
 void sample_ring_put(s_sample_ring *buffer, int offset, int count, const float *samples)
 {

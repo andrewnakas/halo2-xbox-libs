@@ -138,7 +138,7 @@
 320d00 _aulldiv | a / b without sign, 64 bits. Division by zero is an exception of the processor.
 320d70 _alldiv | a / b with sign, rounded towards zero.
 320e1a wcscmp | Compares two strings: -1, 0 or 1.
-320e4c _wcsicmp | Compares two strings without regard to case. Returns the difference of the first two letters that differ.
+320e4c _wcsicmp | Compares two strings without regard to case. Returns the difference of the first two characters that differ, as small letters; 0 if there are none.
 320ed4 add_exit_function | Appends a function to the exit list. A full list grows to twice its size, by 2048 bytes at most, or by 16 bytes if there is not enough memory for that. Returns 0 if there is none at all.
 320f54 __onexitinit | Makes the exit list with room for 32 functions. Returns 0, or the number of a fatal message.
 320f7c _onexit | Adds a function that is called when the program ends. Returns it, or 0 on failure.
@@ -176,9 +176,9 @@
 321c25 _fclose_lk | Closes a stream that the caller has locked: writes what is left, gives the buffer back, closes the file. Returns 0, or EOF on failure; the stream is free either way.
 321c71 fclose | Closes a stream. Returns 0, or EOF on failure and for a stream that only prints into memory.
 321cc2 wcschr | The first `c` in the text, 0 if there is none. The 0 at the end can be looked for too.
-321ce4 wcsncmp | Compares at most `count` characters. Returns the difference of the first two that differ.
+321ce4 wcsncmp | Compares at most `count` characters. Returns the difference of the first two that differ, 0 if there are none.
 321d19 wcsstr | The first place where `part` stands in `text`, 0 if there is none. An empty part is found at once.
-321d77 _wcsnicmp | Compares at most `count` characters without regard to case. Returns the difference of the first two letters that differ.
+321d77 _wcsnicmp | Compares at most `count` characters without regard to case, with the same results as _wcsicmp.
 321e15 iswspace | Is the wide character a space, tab or line end? Not 0: yes.
 321e23 iswalnum | Is the wide character a letter or a digit? Not 0: yes.
 321e34 _putwc_lk | Writes a wide character to a stream that the caller has locked: into a text file as the bytes of a multibyte character, else as it is. Returns it, or WEOF on failure.
@@ -199,9 +199,9 @@
 32231f IsExceptionObjectToBeDestroyed | 1 if no catch block that still runs uses the object, else 0.
 322340 _FindAndUnlinkFrame | Takes an entry out of the thread's chain; if it is not there, the program ends.
 32238c _CallCatchBlock2 | Runs a catch block with a guard frame around it. Returns the address where the function goes on, as the block itself does.
-3223e5 _fread_lk | Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the number of whole items.
+3223e5 _fread_lk | Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the number of whole items. As in the original: that size * count can be too large for 32 bits is not noticed; `count` comes back then although less was read. The same is true of _fwrite_lk.
 3224dd fread | Reads `count` items of `size` bytes. Returns how many whole ones there were; feof and ferror tell why it stopped.
-322529 _fseek_lk | Sets the position of a stream that the caller has locked. After it, a stream for reading fetches only 512 bytes at first. Returns 0, or -1 on failure.
+322529 _fseek_lk | Sets the position of a stream that the caller has locked. After it, a stream for reading fetches only 512 bytes at first. Returns 0, or -1 on failure. As in the original: a failure of _ftell_lk or _flush is not noticed; the -1 of the first is even added to `offset`.
 3225b8 fseek | Sets the position of a stream, in bytes from the start, the current position or the end (SEEK_). Returns 0, or -1 on failure.
 322601 _ftell_lk | The position of a stream that the caller has locked: that of the file, corrected by what is in the buffer. In a text file each line feed counts for two characters. -1 on failure.
 322763 ftell | The position of a stream in bytes, -1 on failure.
@@ -241,14 +241,14 @@
 32399e print_wide_character | Prints a character and counts it. After a failure *written is -1.
 3239c3 print_wide_repeated | Prints a character `count` times, or until something fails.
 3239e8 print_wide_text | Prints `length` characters, or until something fails.
-323a25 _woutput | Interprets a format string of wide characters and prints to a stream that the caller has locked. Returns the number of characters, or -1 on failure.
+323a25 _woutput | Interprets a format string of wide characters and prints to a stream that the caller has locked. %c and %s stand for wide text here, %C and %S for bytes; in _output it is the other way round. Returns the number of characters, or -1 on failure.
 3241e9 realloc | Changes the size of a block and keeps what is in it. Returns its new address, or 0 on failure, when the old block stays as it is. Without a block it is malloc, with size 0 free.
 3242d6 lock_exit_list | Takes the lock of the exit list.
 3242df unlock_exit_list | Releases the lock of the exit list.
 3242e8 exit_program | Ends the program: calls the exit list, last entry first, and the terminators, and stops the console. `quick` leaves out all but the last terminators; with `go_on` it returns.
 3243ac __buffer_overrun | Ends the program at once. g_fatal_exit points here too; the exit code that its callers push is ignored.
 3243b8 _msize | The size of a block in bytes, as it was asked for (rounded up if the heap is not _heap_of_system).
-324411 _raise_exc | Raises an exception of the system for a floating point error (FAULT_ in `flags`) of the mathematical function `operation`. At least one flag must be set, else the code of the exception is not known. The handler can change the result and the control word; both are taken back from the record.
+324411 _raise_exc | Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least one flag must be set, else the code of the exception is not known. The handler can change the result and the control word; both are taken back from the record.
 3246b5 _handle_exc | The answer to errors that are masked in `control`: sets the status bits and replaces the result by the one that IEEE 754 asks for. Returns 1 if nothing is left to raise, else 0.
 3248a2 _set_errno | Sets errno for a kind of error of matherr: EDOM or ERANGE; the others leave it.
 3248ca _errcode | The kind of error for matherr (_DOMAIN, _SING, ...) that the flags stand for; 0: none.
@@ -257,31 +257,31 @@
 3249e8 _except1 | The end of a function with one argument that has an error: raises the exception or corrects the result, then reports to matherr or errno. Restores the control word and returns the result.
 324a88 _frnd | Rounds to a whole number, as the control word says.
 324a99 _set_exp | The same fraction with another exponent: the size of the result is 0.5 or more, but less than 1, times 2 to the power of `exponent`.
-324ac3 _sptype | What kind of special number this is (SPECIAL_), 0 for an ordinary one.
-324b1e _decomp | Splits a number into a fraction, 0.5 or more but less than 1, and an exponent of 2.
+324ac3 _sptype | What kind of special number this is (_special_..), 0 for an ordinary one.
+324b1e _decomp | Splits a number into a fraction, whose size is 0.5 or more but less than 1, and an exponent of 2. For 0 both are 0.
 324bd2 _statfp | The status word of the floating point unit.
 324bdd _clrfp | The status word; clears its exceptions.
 324be9 _ctrlfp | Sets the bits of `mask` in the control word, in the unit's own form. Returns the old control word.
-324c0d _set_statfp | Sets exceptions in the status word (X87_) by calculations that have them. For a masked exception nothing else happens.
+324c0d _set_statfp | Sets exceptions in the status word (_x87_..) by calculations that have them; there is none for _x87_denormal. For a masked exception nothing else happens.
 324c63 _setdefaultprecision | Sets the precision to 53 bits.
 324c75 _amsg_exit | Prints the text of a fatal error for the debugger and ends the program.
 324c91 free | Gives a block back; 0 is allowed.
-324ce9 __initstdio | Makes the table of streams at the start of the program: 512 entries, or 20 if there is no memory for that. Returns 0, or the number of a fatal message.
+324ce9 __initstdio | Makes the table of streams at the start of the program: 512 entries, or 20 if there is no memory for that. A standard stream whose handle belongs to no file gets file -1. Returns 0, or the number of a fatal message.
 324d92 __endstdio | At the end of the program: flushes all streams, and closes them if the program goes on.
 324da6 lock_stream | Locks a stream. The first 20 have numbered locks, the others carry one behind them.
 324dd5 lock_stream_number | Locks a stream whose place in the table is known.
 324df8 unlock_stream | Unlocks a stream.
 324e27 unlock_stream_number | Unlocks a stream whose place in the table is known.
-324e4a _stbuf | Gives stdout or stderr a buffer for one call of printf, if it is the console and has none. Returns 1 if it did; then _ftbuf must follow.
+324e4a _stbuf | Gives stdout or stderr a buffer for one call of printf, if it is the console and has none: 4096 bytes, which are kept for the next time, or without memory the two bytes inside the stream. Returns 1 if it did; then _ftbuf must follow. Else 0.
 324ed2 _ftbuf | Ends what _stbuf began, if `buffered` (its result) is not 0: writes the buffer and takes it away again.
 324efc _ismbcspace | Is the character a space, tab or line end? Not 0: yes. Characters of two bytes are none.
 324f2c iswctype | Has the wide character one of the classes in `type`? Only characters below 256 have any.
 324f5c _isctype | Has the character one of the classes in `bits`? For -1..255; others have none.
-324f7d _openfile | Opens the file for a stream; `mode` is the text that fopen gets. Returns the stream, or 0 on failure. A letter that is unknown or contradicts one before it ends the mode, but is no error.
+324f7d _openfile | Opens the file for a stream; `mode` is the text that fopen gets. Returns the stream, or 0 on failure; errno stays as it was if the mode does not begin with r, w or a. A later letter that is unknown or contradicts one before it ends the mode, but is no error.
 3250e5 _errno | The address of this thread's errno.
 3250ee __doserrno | The address of the last error of the system, as this thread's C library saw it.
 3250f7 _dosmaperr | Notes an error of the system and sets errno to what comes closest, EINVAL if nothing does.
-32516a _getstream | Finds a stream that is not used, or makes one, and locks it. Returns 0 if there is none.
+32516a _getstream | Finds a stream that is not used, or makes one, and locks it. Returns 0 if there is none, no memory or no lock for it.
 32528c hex_digit | Turns A..F and a..f into the characters behind '9', so that '0' subtracted gives the value. Digits stay.
 3252be next_character | The next character of the input, EOF at its end.
 3252d4 _input | Interprets a format string and reads values from a stream that the caller has locked. Returns how many were stored, or EOF if the input ended before the first one.
@@ -293,25 +293,25 @@
 3260fb _freefls | Frees the data of a thread with all that hangs on it.
 3261c4 _freeptd | Frees the data of a thread, 0: of the running one, and forgets the running thread's data.
 326216 _mtinit | Prepares the library for threads: the locks, the data of the first thread, the notification of others. Always returns 0. As in the original, the test of the new data is the wrong way round: if there is memory the first values are left out, so rand starts from 0 here, and without memory it writes to address 0.
-326289 mbtowc | One character of a text as a wide one. This version knows only characters of one byte. Returns the number of bytes, 0 at the end of the text.
+326289 mbtowc | One character of a text as a wide one. This version knows only characters of one byte. Returns the number of bytes, 0 at the end of the text and without a text. `to` can be 0.
 3262c0 _ungetc_lk | Puts a character back into a stream that the caller has locked. In memory it must be the one that stands there. Returns it, or EOF if there is no room or the stream is not for reading.
 32632c _ioinit | Makes the first 32 file handles; 0, 1 and 2 are open and belong to the console, without a handle of the system. Returns 0, or -1 without memory.
 326391 _flswbuf | The same as _flsbuf for a wide character. Returns it, or WEOF on failure.
-3264b9 wctomb | A wide character as bytes. This version knows only those below 256. Returns the number of bytes, -1 for any other (errno EILSEQ).
+3264b9 wctomb | A wide character as bytes. This version knows only those below 256. Returns the number of bytes, -1 for any other (errno EILSEQ), and 0 if `to` is 0.
 3264e4 _getbuf | Gives a stream a buffer of 4096 bytes, or the two bytes inside the stream if there is no memory.
 326528 _set_osfhnd | Connects a file handle with one of the system. Returns 0, or -1 if it is not free (errno EBADF).
-32656e _free_osfhnd | Separates a file handle from that of the system. Returns 0, or -1 if it is not open.
-3265b7 _get_osfhandle | The system's handle of a file, -1 if it is not open.
+32656e _free_osfhnd | Separates a file handle from that of the system, which stays open. Returns 0, or -1 if it is not open or has none (errno EBADF).
+3265b7 _get_osfhandle | The system's handle of a file, -1 if it is not open (errno EBADF) or has none.
 3265f8 _lock_fhandle | Locks a file handle. Its critical section is made at the first use. Returns 0 only if that fails.
 326698 _unlock_fhandle | Unlocks a file handle.
-3266ba _alloc_osfhnd | Finds a file handle that is not used and locks it; makes a block of 32 more if all are. Returns its number, or -1 if there is no memory or all 2048 are used.
-326836 _write_lk | Writes to a file that the caller has locked. In a text file each line feed gets a carriage return in front. Returns the number of bytes, without those added, or -1 on failure.
-3269c1 _write | Writes to a file. Returns the number of bytes, or -1 on failure.
+3266ba _alloc_osfhnd | Finds a file handle that is not used and locks it; makes a block of 32 more if all are. Returns its number, or -1 if there is no memory, a lock cannot be made, or all 2048 are used. The caller marks it as open.
+326836 _write_lk | Writes to a file that the caller has locked. In a text file each line feed gets a carriage return in front. Returns the number of bytes, without those added, or -1 if none was written. As in the original: when a text file fails in the middle, the number is too small, because the added characters of the piece that failed are taken off too.
+3269c1 _write | Writes to a file. Returns the number of bytes, which is smaller than `count` if it failed on the way, or -1 if none was written.
 326a6c _mtinitlocks | Makes the critical sections of the locks that are always needed. Returns 1, or 0 on failure.
-326ab5 _mtdeletelocks | Frees the critical sections that were made later.
-326ade _unlock | Releases a numbered lock (LOCK_).
-326af0 _mtinitlocknum | Makes the critical section of a numbered lock, if it has none. Returns 0 without memory (errno ENOMEM).
-326b90 _lock | Takes a numbered lock (LOCK_), and makes it first if necessary. The program ends if that fails.
+326ab5 _mtdeletelocks | Frees the memory of the critical sections that were made later. None of them is deleted for the kernel.
+326ade _unlock | Releases a numbered lock (k_lock_..).
+326af0 _mtinitlocknum | Makes the critical section of a numbered lock, if it has none. Returns 1, or 0 on failure (errno ENOMEM).
+326b90 _lock | Takes a numbered lock (k_lock_..), and makes it first if necessary. The program ends if that fails.
 326bc0 type_matches | Does a catch block take an exception in the form of this type? The names must be equal, and const, volatile and "by reference only" must fit.
 326c32 unwind_filter | A C++ exception out of a destructor that runs because of another one ends the program. Others go on (0).
 326c50 __FrameUnwindToState | Destroys the objects of a frame, from its current state down to `target`. A state outside of the tables ends the program.
@@ -351,7 +351,7 @@
 328261 _FF_MSGBANNER | Prints what stands in front of such a text.
 328283 calloc | A block for `count` items of `size` bytes, filled with zeros, 0 if there is none. A product of more than 4 GB is not noticed.
 3282d0 _fcloseall | Closes all streams but stdin, stdout and stderr, and frees those behind the first 20. Returns how many were closed.
-328354 open_file | Opens a file and leaves its handle locked; *opened tells whether *result is one. Returns the handle, or -1 on failure.
+328354 open_file | Opens a file and leaves its handle locked; *opened tells whether *result is one, which can be so on failure too. Returns the handle, or -1 on failure.
 3285ea _sopen | Opens a file: `flags` _O_, `sharing` _SH_, `mode` _S_ for a new one. Returns its handle, or -1 on failure.
 32863f initialize_critical_section | Makes a critical section; the kernel has no use for the spin count. Always returns 1.
 32864f __crtInitCritSecAndSpinCount | Makes a critical section. Returns 0 on failure: any exception counts as one, and "no memory" also becomes the last error.
@@ -368,20 +368,20 @@
 328af8 _CopyMan | Copies a fraction.
 328b13 _IsZeroMan | 1 if the fraction is zero, else 0.
 328b2c _ShrMan | Shifts a fraction to the right by `count` bits.
-328ba7 _ld12cvt | From the inner form to double or float, as `format` says. Returns CONVERTED, _converted_too_large (it becomes infinite) or _converted_too_small (it becomes denormal or 0).
+328ba7 _ld12cvt | From the inner form to double or float, as `format` says. Returns k_converted, _converted_too_large (it becomes infinite) or _converted_too_small (it becomes denormal or 0).
 328cff long_double_to_double | From the inner form to double, with the results of _ld12cvt.
 328d15 long_double_to_float | From the inner form to float, with the results of _ld12cvt.
-328d2b text_to_double | The double that a text begins with, with the results of _ld12cvt.
-328d58 text_to_float | The float that a text begins with, with the results of _ld12cvt.
-328d85 __strgtold12 | Reads a decimal number, as far as the text goes on as one; *end is the first character behind it. `scale` is added to the exponent if the text has none, `decimals` of the digits stand behind the point if it has none, and with `short_exponent` a sign alone starts an exponent. Returns 0, or what is wrong (k_no_number, ...).
+328d2b text_to_double | The double that a text begins with, with the results of _ld12cvt. A text without a number gives 0 and k_converted.
+328d58 text_to_float | The float that a text begins with, with the results of _ld12cvt. A text without a number gives 0 and k_converted.
+328d85 __strgtold12 | Reads a decimal number, as far as the text goes on as one; *end is the first character behind it. `scale` is added to the exponent if the text has none, `decimals` of the digits stand behind the point if it has none, and with `short_exponent` a sign alone starts an exponent. `keep_extra` is for __multtenpow12. Returns 0, or what is wrong: k_no_number (the number is 0 then), k_number_overflow (infinite) or k_number_underflow (0).
 3291fc can_read | 1 if the memory can be read, else 0.
 329217 can_write | 1 if the memory can be written, else 0.
 329232 _ValidateExecute | 1 if the address can be read, else 0. Whether it holds code is not tested.
-329249 _fptostr | Copies `count` digits and rounds the last one. The first character is there for a carry: with one the exponent grows, without one the rest moves up.
+329249 _fptostr | Copies `count` digits and rounds the last one. The first character is there for a carry: with one the exponent grows, without one the rest moves up. As in the original: the text of an infinite number is rounded too, since nobody looks at is_number; "%.2f" makes 1.#J of 1#INF.
 3292c8 __dtold | From double to 80 bits. Nothing is lost.
 329382 _fltout2 | The 17 decimal digits of a number, its sign and its exponent. Returns `number`; is_number is 0 for infinite ones and those that are no numbers, whose digits are a text such as "1#INF".
 3293e7 float_not_loaded | Ends the program: printf or scanf needs floating point numbers, but the conversions are not linked in.
-3293f0 _87except | An error of a function that is written for the floating point unit, with kind, name, arguments and result in `error`: raises the exception or corrects the result, asks matherr, sets errno, restores the control word.
+3293f0 _87except | An error of a function that is written for the floating point unit, with kind, name, arguments and result in `error`: raises the exception or corrects the result, asks matherr, sets errno, restores the control word. An argument that is a quiet NaN raises nothing; it counts as a domain error for matherr and errno only.
 3294cd _chsize_lk | Sets the length of a file that the caller has locked: cuts it, or appends zeros. The position stays. Returns 0, or -1 on failure.
 3295f0 __addl | Adds two longs. Returns the carry.
 329611 __add_12 | a += b over all 96 bits.
@@ -400,8 +400,8 @@
 373150 _allrem | a % b with sign; the result has the sign of a.
 373202 strtok | Cuts a text into parts at the characters in `delimiters`: the first call gives the text, the others 0. Returns the next part, or 0 at the end. Each thread has its own place.
 3732b0 _allshl | Shifts edx:eax to the left by cl bits.
-373843 _d_inttype | Is x a whole number (INTEGER_KIND_)?
-3738a8 _powhlp | x to the power of y if one of them is infinite. Returns 1 if there is no result, which is not a number then.
+373843 _d_inttype | Is x a whole number? _integer_kind_none, _integer_kind_odd or _integer_kind_even.
+3738a8 _powhlp | x to the power of y if one of them is infinite. Returns 0, or 1 if there is no result (1 or -1 to an infinite power), which is not a number then.
 3739fa XGetAudioFlags | The sound settings of the owner, corrected for the video cable that is plugged in. Settings that cannot be read count as 0, which is stereo.
 373a40 MulDiv | a * b / c with 64 bits in between, rounded to the nearest number; -1 if the result does not fit or c is 0.
 373b74 fmod_finite | The remainder of two finite numbers: st(1) by st. fprem is repeated until it has finished.

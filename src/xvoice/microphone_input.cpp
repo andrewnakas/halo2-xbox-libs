@@ -1,4 +1,5 @@
-// The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail.
+// The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail. add_packet brings them in;
+// each frame one of the functions process_.._frame or skip_frame goes on with them, then encode_packet or encode_mail.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
@@ -22,7 +23,7 @@ HRESULT c_microphone_input::add_packet(byte *data, BOOL is_talking)
 {
 	memcpy(input[input_index].data, data, k_headset_packet_size);
 	talking = is_talking;
-	input_index = (input_index - 1) & 1;
+	input_index = (input_index - 1) & (k_headset_packet_count - 1);
 	return 0;
 }
 
@@ -32,12 +33,12 @@ BOOL c_microphone_input::take_packet()
 {
 	memcpy(output.data, input[output_index].data, output.size);
 	output.time = frame;
-	output_index = (output_index - 1) & 1;
+	output_index = (output_index - 1) & (k_headset_packet_count - 1);
 	frame = (frame + 1) & k_packet_number_mask;
 	return 1;
 }
 
-// Encodes `output` to a chat packet, which stays valid until the next call.
+// Encodes `output` to a chat packet, which stays valid until the next call. The packet belongs to this object.
 // @retail 0x334710
 byte *c_microphone_input::encode_packet()
 {
@@ -45,7 +46,8 @@ byte *c_microphone_input::encode_packet()
 	return encoded.data;
 }
 
-// Encodes the next waiting frame of a mail. E_FAIL if the encoder fails; `written` gets the bytes.
+// Encodes the next waiting frame of a mail. E_FAIL if the encoder fails; `written` gets the bytes. Nobody looks whether a frame
+// waits: if the title is late by more than the ring holds, newer frames have taken the place of the oldest.
 // @retail 0x334729
 HRESULT c_microphone_input::encode_mail(byte *out, DWORD size, DWORD *written)
 {
@@ -63,7 +65,8 @@ HRESULT c_microphone_input::flush_mail(byte *out, DWORD size, DWORD *written)
 	return mail_encoder->flush(out, size, written);
 }
 
-// Finds out whether somebody speaks, or takes the title's word for it if it wanted that.
+// Finds out whether somebody speaks, or takes the title's word for it if it wanted that. In the second case the spurts are not
+// counted: all packets have the same number of a spurt, and the receiver never fits its delay to the network.
 // @retail 0x334796
 void c_microphone_input::detect_voice()
 {
@@ -73,7 +76,7 @@ void c_microphone_input::detect_voice()
 		encoder->detect_voice(output.data);
 }
 
-// Takes the next frame and finds out whether somebody speaks.
+// Takes the next frame and finds out whether somebody speaks, see is_voice_detected. True always.
 // @retail 0x3347b2
 BOOL c_microphone_input::process_chat_frame()
 {
@@ -85,7 +88,7 @@ BOOL c_microphone_input::process_chat_frame()
 	return 0;
 }
 
-// Takes the next frame and puts it into the ring of four for the encoder of the mail. True.
+// Takes the next frame and puts it into the ring of four for the encoder of the mail. Returns restarts_codec, which is always 1.
 // @retail 0x3347ce
 BOOL c_microphone_input::process_mail_frame()
 {
@@ -98,7 +101,7 @@ BOOL c_microphone_input::process_mail_frame()
 	return 0;
 }
 
-// Counts a frame that nobody uses.
+// Counts a frame that nobody uses. True always.
 // @retail 0x33481b
 BOOL c_microphone_input::skip_frame()
 {
@@ -128,7 +131,7 @@ HRESULT c_microphone_input::start_mail(byte *buffer, DWORD size)
 	return E_FAIL;
 }
 
-// Writes the size of the mail into its header.
+// Writes the size of the mail into its header, see c_mail_encoder::write_sizes.
 // @retail 0x3348ac
 void c_microphone_input::finish_mail(byte *buffer, DWORD size)
 {
@@ -166,7 +169,8 @@ HRESULT c_microphone_input::c_packet_buffer::allocate(DWORD bytes)
 	return 0;
 }
 
-// Takes the next frame; if nobody speaks, it becomes silence.
+// Takes the next frame; if nobody speaks, it becomes silence. True always. The test for an encoder comes too late, as in the
+// original: detect_voice has used it already.
 // @retail 0x3348f9
 BOOL c_microphone_input::process_loopback_frame()
 {
@@ -196,7 +200,7 @@ done:
 	return result;
 }
 
-// Deletes the encoder of the chat.
+// Deletes the encoder of the chat. The buffer `encoded` stays; as in the original it is lost if open_encoder makes a new one.
 // @retail 0x3349ac
 void c_microphone_input::close_encoder()
 {
@@ -207,7 +211,7 @@ void c_microphone_input::close_encoder()
 	}
 }
 
-// Deletes the encoder of the mails.
+// Deletes the encoder of the mails. Its buffers stay; as in the original they are lost if open_mail_encoder makes new ones.
 // @retail 0x3349c3
 void c_microphone_input::close_mail_encoder()
 {
@@ -218,7 +222,7 @@ void c_microphone_input::close_mail_encoder()
 	}
 }
 
-// Makes the encoder of the chat, if there is none yet. E_OUTOFMEMORY; nothing is left then.
+// Makes the encoder of the chat, which loopback uses too, if there is none yet. E_OUTOFMEMORY; nothing is left then.
 // @retail 0x3349da
 HRESULT c_microphone_input::open_encoder()
 {

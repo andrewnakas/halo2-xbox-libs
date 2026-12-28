@@ -1,5 +1,5 @@
 // The control word (rounding, precision, which exceptions are masked) and the status word (exceptions that have happened) of
-// the floating point unit. Begin with _control87. The bits of float.h (_EM_, _RC_, _PC_) are not those of the unit (X87_). At
+// the floating point unit. Begin with _control87. The bits of float.h (_EM_, _RC_, _PC_) are not those of the unit (_x87_..). At
 // the end stands the preparation of floating point at the start of the program.
 // @flags /O1
 #include "crt_format.h"
@@ -156,7 +156,8 @@ extern "C" int __cdecl _ctrlfp(unsigned int control, unsigned int mask)
 	return (short)old;
 }
 
-// Sets exceptions in the status word (X87_) by calculations that have them. For a masked exception nothing else happens.
+// Sets exceptions in the status word (_x87_..) by calculations that have them; there is none for _x87_denormal. For a masked
+// exception nothing else happens.
 // @retail 0x324c0d
 extern "C" void __cdecl _set_statfp(unsigned int flags)
 {

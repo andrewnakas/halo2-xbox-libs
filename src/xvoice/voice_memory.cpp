@@ -3,11 +3,14 @@
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-// Allocates memory and clears it. `tag` says who has it. Null if there is none.
+#define k_voice_heap_attributes 0x218a0000 // for XMemAlloc and XMemFree; the tag stands in the lower half
+#define k_no_tag 0x2000                    // instead of 0
+
+// Allocates `size` bytes and clears them. `tag` says who has the memory; voice_engine_free wants the same. Null if there is none.
 // @retail 0x33463f
 void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 {
-	void *p = XMemAlloc(size, tag | 0x218a0000);
+	void *p = XMemAlloc(size, tag | k_voice_heap_attributes);
 	if (p)
 		memset(p, 0, size);
 	return p;
@@ -18,7 +21,7 @@ void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 void __stdcall voice_engine_free(void *p, DWORD tag)
 {
 	if (p)
-		XMemFree(p, tag ? tag | 0x218a0000 : 0x218a2000);
+		XMemFree(p, tag ? tag | k_voice_heap_attributes : k_no_tag | k_voice_heap_attributes);
 }
 
 // Does nothing.

@@ -247,7 +247,8 @@ extern "C" char *__cdecl _cfltcvt(s_double_bits *value, char *buffer, int format
 // ---- the digits
 
 // Copies `count` digits and rounds the last one. The first character is there for a carry: with one the exponent grows, without
-// one the rest moves up.
+// one the rest moves up. As in the original: the text of an infinite number is rounded too, since nobody looks at is_number;
+// "%.2f" makes 1.#J of 1#INF.
 // @retail 0x329249
 extern "C" void __cdecl _fptostr(char *to, int count, s_decimal *number)
 {

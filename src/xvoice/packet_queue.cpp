@@ -1,5 +1,5 @@
 // The queue between the network and the decoder: puts the packets of a remote talker into order, keeps them until late ones can
-// have come too, and fits that delay to what the network does.
+// have come too, and fits that delay to what the network does. Begin with add_packet and take_packet at the end.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 #include "layout_checks.h"
@@ -257,7 +257,8 @@ void c_packet_queue::add_free(s_queued_packet *buffer)
 }
 
 // Between two spurts: notes which share of the packets came too late with the current delay, and makes the delay a packet
-// longer or shorter if the share with that one is nearer to the wanted share.
+// longer or shorter if the share with that one is nearer to the wanted share. A delay that was never tried counts as if it had
+// exactly the wanted share, so it is tried.
 // @retail 0x3365bb
 void c_packet_queue::adapt_delay()
 {
@@ -497,8 +498,10 @@ s_queued_packet *c_packet_queue::take_free()
 }
 
 // Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet that
-// is too late is only counted; one that is far off is dropped, but after max_out_of_range of them in a row the queue starts
-// anew. E_FAIL if there is one for the same time already; 0 also when it was dropped.
+// is too late is only counted; one that is far off is dropped, but with more than max_out_of_range of them in a row the queue starts
+// anew. E_FAIL if there is one for the same time already; 0 also when it was dropped, or when no free packet is left. As in the
+// original every other number of a spurt counts as a new one, also that of the spurt before in a packet that comes late; so the test
+// for a late packet's spurt is always true.
 // @retail 0x336bed
 HRESULT c_packet_queue::add_packet(byte *packet)
 {

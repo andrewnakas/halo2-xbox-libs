@@ -25,7 +25,9 @@ enum
 {
 	k_format_buffer = 512,          // characters
 	k_float_length = 0x15d,         // the longest number besides its decimals
-	k_no_precision = -1
+	k_no_precision = -1,
+	k_usual_decimals = 6,           // of e, f and g without a precision
+	k_pointer_digits = 8            // of %p
 };
 
 struct s_counted_string { short length; short capacity; char *text; };      // for %Z; the length is in bytes

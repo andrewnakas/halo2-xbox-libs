@@ -4,18 +4,19 @@
 
 void *memset(void *, int, unsigned int);
 
-#define k_memory_tag 0x21890000          // goes with each CHAT_MEMORY_...
+#define k_memory_tag 0x21890000          // goes with each k_chat_memory_...
+#define k_no_tag 0x2000                  // instead of 0
 
 // @symbol _XMemAlloc@8 0x12280
 void *__stdcall XMemAlloc(dword size, dword tag);
 // @symbol _XMemFree@8 0x122c0
 void __stdcall XMemFree(void *pointer, dword tag);
 
-// Allocates memory and clears it. `tag` says who has it. Null if there is none.
+// Allocates `size` bytes and clears them. `tag` says who has them; chat_codec_free wants the same. Null if there is no memory.
 // @retail 0x33d340
 void *chat_codec_allocate(dword size, dword tag)
 {
-	void *result = XMemAlloc(size, tag | 0x21890000);
+	void *result = XMemAlloc(size, tag | k_memory_tag);
 
 	if (result != 0)
 		memset(result, 0, size);
@@ -27,5 +28,5 @@ void *chat_codec_allocate(dword size, dword tag)
 void chat_codec_free(void *pointer, dword tag)
 {
 	if (pointer != 0)
-		XMemFree(pointer, tag ? tag | 0x21890000 : 0x21892000);
+		XMemFree(pointer, tag ? tag | k_memory_tag : k_no_tag | k_memory_tag);
 }

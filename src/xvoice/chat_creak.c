@@ -7,7 +7,8 @@ void *memset(void *, int, unsigned int);
 
 extern const float g_cepstrum_weights[12];
 
-// Notes the pitch of a frame, and for how long it has been steady.
+// Notes the pitch of a frame, and for how many frames it has been steady. After a jump a voiced frame begins with its voicing as the
+// count, and one more if the pitch of its first half was the same.
 // @retail 0x348af0
 void creak_note_frame(s_frame_parameters *params, s_creak_detector *state)
 {
@@ -64,7 +65,7 @@ static void creak_compare_spectrum(float *cepstrum, float *distance, const float
 	}
 }
 
-// Makes the state of creak_detect. 1 without memory.
+// Makes the state of creak_detect. 1 without memory; the caller must free what was made.
 // @retail 0x348e50
 short creak_detector_create(s_creak_detector **out)
 {

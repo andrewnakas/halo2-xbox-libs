@@ -51,8 +51,8 @@ static void print_wide_text(const wchar_t *text, int length, FILE *stream, int *
 	}
 }
 
-// Interprets a format string of wide characters and prints to a stream that the caller has locked. Returns the number of
-// characters, or -1 on failure.
+// Interprets a format string of wide characters and prints to a stream that the caller has locked. %c and %s stand for wide text
+// here, %C and %S for bytes; in _output it is the other way round. Returns the number of characters, or -1 on failure.
 // @retail 0x323a25
 extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arguments)
 {
@@ -276,7 +276,7 @@ plain:
 				flags |= _format_signed;
 				text.bytes = buffer.bytes;
 				if (precision < 0)
-					precision = 6;
+					precision = k_usual_decimals;
 				else if (precision == 0 && c == 'g')
 					precision = 1;
 				else
@@ -316,7 +316,7 @@ plain:
 				radix = 10;
 				goto integer;
 			case 'p':
-				precision = 8;
+				precision = k_pointer_digits;
 			case 'X':
 				digit_offset = 'A' - '9' - 1;
 				goto hexadecimal;

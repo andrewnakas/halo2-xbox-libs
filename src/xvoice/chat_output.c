@@ -19,7 +19,7 @@ void output_give_held(const float *in, int count, short *out)
 	}
 }
 
-// Gives out the new samples when 160 are there, and holds the rest back.
+// Gives out the new samples when 160 are there, and holds the rest back. `written` gets 160, or 0 if there are not enough.
 // @retail 0x34b3b0
 void output_give_new(float *buffer, int *held, int count, short *out, short *written)
 {

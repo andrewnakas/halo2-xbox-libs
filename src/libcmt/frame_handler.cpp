@@ -22,7 +22,7 @@ CHECK_SIZE(s_displacement, 0xc);
 
 struct s_catchable_type           // a type in whose form an exception can be caught
 {
-	unsigned int properties;      // 0x0: TYPE_
+	unsigned int properties;      // 0x0: _type_..
 	const s_type_name *type;      // 0x4
 	s_displacement displacement;  // 0x8
 	int size;                     // 0x14
@@ -40,7 +40,7 @@ typedef int (__cdecl *forward_handler)(EHExceptionRecord *, EHRegistrationNode *
 
 struct s_throw_info               // what a throw tells about its object
 {
-	unsigned int attributes;      // 0x0: THROWN_
+	unsigned int attributes;      // 0x0: _thrown_..
 	void *destroy;                // 0x4: the destructor
 	forward_handler forward;      // 0x8: searches in place of the frame handler, for exceptions of a newer form
 	const s_catchable_types *types;                     // 0xc
@@ -51,7 +51,7 @@ enum { _thrown_const = 1, _thrown_volatile = 2 };
 
 struct s_catch                    // 0x10 bytes: one catch block
 {
-	unsigned int adjectives;      // 0x0: CATCH_
+	unsigned int adjectives;      // 0x0: _catch_..
 	const s_type_name *type;      // 0x4: 0, or an empty name: catch (...)
 	int object_offset;            // 0x8: in the frame, 0: the object has no name
 	void *handler;                // 0xc

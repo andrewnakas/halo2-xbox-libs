@@ -31,6 +31,7 @@ enum                              // s_file_handle::flags
 
 enum
 {
+	k_standard_streams = 3,         // stdin, stdout and stderr; also the first three file handles
 	k_streams = 20,                 // those with a place of their own: _iob
 	k_max_streams = 512,
 	k_buffer_size = 0x1000,

@@ -34,9 +34,10 @@ enum { k_converted = 0, _converted_too_large = 1, _converted_too_small = 2 };   
 
 // Reads a decimal number, as far as the text goes on as one; *end is the first character behind it. `scale` is added to the
 // exponent if the text has none, `decimals` of the digits stand behind the point if it has none, and with `short_exponent` a
-// sign alone starts an exponent. Returns 0, or what is wrong (k_no_number, ...).
+// sign alone starts an exponent. `keep_extra` is for __multtenpow12. Returns 0, or what is wrong: k_no_number (the number is 0
+// then), k_number_overflow (infinite) or k_number_underflow (0).
 // @retail 0x328d85
-extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char **end, const char *text, int multiply,
+extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char **end, const char *text, int keep_extra,
 	int scale, int decimals, int short_exponent)
 {
 	char digits[k_max_read_digits];
@@ -379,7 +380,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				underflow = 1;
 			else
 			{
-				__multtenpow12((u_long_double *)&parsed, exponent, multiply);
+				__multtenpow12((u_long_double *)&parsed, exponent, keep_extra);
 				extra = parsed.extra;
 				low = parsed.low;
 				high = parsed.high;
@@ -517,8 +518,8 @@ extern "C" void __cdecl _ShrMan(unsigned long *fraction, int count)
 	}
 }
 
-// From the inner form to double or float, as `format` says. Returns CONVERTED, _converted_too_large (it
-// becomes infinite) or _converted_too_small (it becomes denormal or 0).
+// From the inner form to double or float, as `format` says. Returns k_converted, _converted_too_large (it becomes infinite) or
+// _converted_too_small (it becomes denormal or 0).
 // @retail 0x328ba7
 extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *format)
 {
@@ -606,7 +607,7 @@ extern "C" int __cdecl long_double_to_float(s_long_double *from, unsigned long *
 	return _ld12cvt(from, to, &g_single_format);
 }
 
-// The double that a text begins with, with the results of _ld12cvt.
+// The double that a text begins with, with the results of _ld12cvt. A text without a number gives 0 and k_converted.
 // @retail 0x328d2b
 extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 {
@@ -616,7 +617,7 @@ extern "C" int __cdecl text_to_double(s_double_bits *result, const char *text)
 	return long_double_to_double(&value, result);
 }
 
-// The float that a text begins with, with the results of _ld12cvt.
+// The float that a text begins with, with the results of _ld12cvt. A text without a number gives 0 and k_converted.
 // @retail 0x328d58
 extern "C" int __cdecl text_to_float(unsigned long *result, const char *text)
 {

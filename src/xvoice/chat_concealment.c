@@ -6,8 +6,9 @@ void *memcpy(void *, const void *, unsigned int);
 
 extern float g_first_noise[12];        // the spectrum of the pauses until one was heard
 
-// Puts noise like that of the pauses in place of a missing frame, and lets the voice come back softly after it. As long as no
-// frame is missing it only learns how the pauses sound.
+// Puts noise like that of the pauses in place of a missing frame, and is meant to let the voice come back softly after it. As in the
+// original `countdown` begins at 1 and is 0 when it is used, so the voice comes back at once. As long as no frame is missing the
+// function only learns how the pauses sound: the lowest gain, which rises a little with each unvoiced frame.
 // @retail 0x33cc20
 void conceal_frame(s_concealment *fade, s_frame_parameters *frame)
 {
@@ -47,7 +48,7 @@ void conceal_frame(s_concealment *fade, s_frame_parameters *frame)
 	fade->is_good = 1;
 }
 
-// Makes the state of conceal_frame. 1 without memory.
+// Makes the state of conceal_frame. 1 without memory; the caller must free what was made.
 // @retail 0x33cd10
 word concealment_create(s_concealment **out)
 {

@@ -9,7 +9,7 @@ double sqrt(double);
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
 // Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which the samples resemble themselves
-// most. `peak` gets how much, up to 1.
+// most, and returns it. `peak` gets how much, up to about 1. With a `share` of 0 it only measures the given pitch.
 // @retail 0x34a160
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
 {
@@ -63,8 +63,8 @@ float pitch_refine_in_time(const float *samples, int count, float pitch, float *
 	return result;
 }
 
-// Tries pitches around the given one in two rounds, the second one finer. `error` gets the share of the peaks that the best one
-// explains. Returns 0.
+// Tries pitches around the given one in two rounds, the second one finer. `refined` gets the best one, `error` the share of the peaks
+// that it explains, 0 to 1, and `sum` the sum of all heights. Returns 0.
 // @retail 0x3571e0
 short pitch_refine_in_spectrum(float pitch, const float *heights, const float *frequencies, int count, float *sum, float *refined,
 	float *error)
@@ -120,7 +120,8 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 }
 
 // Copies the peaks and adds the distances between neighbours and next neighbours as if they were peaks, so that a missing
-// fundamental does no harm. Small ones are dropped if there are ten or more.
+// fundamental does no harm. Small ones are dropped if there are ten or more; as in the original the bound is 0.05 and `limit` is not
+// used. At most 100 come out.
 // @retail 0x357440
 void peaks_add_differences(const float *heights, const float *frequencies, int count, float limit, float *out_heights,
 	float *out_frequencies,

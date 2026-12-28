@@ -34,7 +34,7 @@ float table_get(const float *table, int count, int index)
 	return table[index];
 }
 
-// The place of the nearest pair of values in a table.
+// The place of the nearest pair of values in a table. The distances are compared as integers, which gives the same for positive numbers.
 // @retail 0x352400
 int pair_find_nearest(const float *values, const float *table, int count)
 {

@@ -83,7 +83,8 @@ void window_hamming(float *samples, int count)
 	window_cosine(samples, count, scale * 0.54f, scale * 0.46f);
 }
 
-// How many samples the window has for a pitch: at least two and a half periods, 161 to 261.
+// How many samples the window has for a pitch: at least two and a half periods, but 261 at most, which is less than that for a pitch
+// above 104. 161 at least.
 // @retail 0x349c50
 int window_length_for_pitch(float pitch)
 {

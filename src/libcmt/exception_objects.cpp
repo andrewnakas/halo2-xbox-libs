@@ -124,7 +124,8 @@ exception::exception(const char *const &what)
 	owns_text = 1;
 }
 
-// A copy of the text if the other object owns one, else the same text.
+// A copy of the text if the other object owns one, else the same text. As in the original: one that had no memory for its text
+// also counts as owner, and copying it reads address 0.
 exception::exception(const exception &other)
 {
 	owns_text = other.owns_text;

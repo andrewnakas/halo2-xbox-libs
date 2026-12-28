@@ -48,7 +48,7 @@ struct s_signature                // the hash follows
 	long index;                   // below 0: without a number yet, -1 - its place in the second table
 	dword references;             // 0x4: how many of the two tables have it
 	dword size;                   // 0x8
-	dword flags;                  // 0xc: SIGNATURE_..
+	dword flags;                  // 0xc: k_signature_..
 	byte hash[1];                 // 0x10
 };
 CHECK_SIZE(s_signature, 0x14);
@@ -160,6 +160,7 @@ extern s_table g_signature_file_signatures;            // signatures by number
 #define k_signature_of_part 1              // of a part of a file; else the caller only gives a number and the signature
 #define k_signature_made_here 2            // the SHA-1 of the part
 #define k_hash_size 20
+#define k_hash_context_size 0x74           // bytes in which the kernel keeps a hash that is being made
 #define k_table_step 32                    // entries by which a table grows
 #define k_part_size 10                     // bytes of a part in the tree: offset, size and the number of its signature
 #define k_head_is_signed 0x80000000        // a signature follows the head
@@ -423,7 +424,8 @@ s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size)
 // Adds a signature, and with k_signature_of_part the part of the file `name` that it is for: `size` bytes from `offset` on, size 0 = up to the
 // end. With k_signature_made_here the signature is the SHA-1 of the part, else the `hash_size` bytes of the caller. `data` is the whole file in
 // memory with its size, or 0: then the file is opened, in a folder whose name nothing sets. `index` is the number of the signature, or -1
-// for any. If something fails the signature and the part are taken out again.
+// for any. If something fails the signature and the part are taken out again; the memory of a part that was in its table is lost, as in the
+// original.
 // @retail 0x36c8af
 extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, const void *hash, dword hash_size, const char *name, dword offset, dword size, const byte *data, dword data_size)
 {
@@ -462,7 +464,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 		if (file == 0)
 			goto failed;
 		if (size == 0)
-			size = file->size - offset;
+			size = file->size - offset;         // as in the original: an `offset` behind the end is not noticed then
 		if (offset + size > file->size)
 			goto failed;
 		part = (s_part *)LocalAlloc(0, sizeof(s_part));
@@ -480,7 +482,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 	}
 	if (flags & k_signature_made_here)
 	{
-		byte context[0x74];
+		byte context[k_hash_context_size];
 		XcSHAInit_2d6f90(context);
 		if (data == 0)
 		{
@@ -619,7 +621,7 @@ word __stdcall signature_file_link_tree(byte *tree, dword first, dword end)
 // @retail 0x36cd8e
 void __stdcall signature_file_hash_section(s_section *section, const void *data)
 {
-	byte context[0x74];
+	byte context[k_hash_context_size];
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, data, section->size);
 	XcSHAFinal_2d6f84(context, section->hash);
@@ -677,7 +679,9 @@ int __stdcall signature_file_write_section(s_section *section, const void *data)
 
 // Gives out the numbers, puts signatures and files together, writes the file, closes it and gives up everything. If it fails before the
 // writing, because the entries of the files take more than 64 KB or without memory, the file stays open; if the writing
-// fails it is left empty. The memory for the second section is not freed, as in the original.
+// fails it is left empty. The memory for the second section is not freed, as in the original. Also as in the original: there must be at
+// least one signature without a number of its own or one hash made here; otherwise g_signature_file_first_hash is still k_no_index, and the
+// first loop runs far behind the table.
 // @retail 0x36cef2
 extern "C" int __stdcall XcsWriteSignatureFile()
 {

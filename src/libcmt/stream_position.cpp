@@ -7,7 +7,8 @@ enum { _flush_written = 0, _flush_all = 1 };              // for flush_streams
 // ---- the position
 
 // Sets the position of a stream that the caller has locked. After it, a stream for reading fetches only 512 bytes at first.
-// Returns 0, or -1 on failure.
+// Returns 0, or -1 on failure. As in the original: a failure of _ftell_lk or _flush is not noticed; the -1 of the first is even
+// added to `offset`.
 // @retail 0x322529
 extern "C" int __cdecl _fseek_lk(FILE *stream, long offset, int origin)
 {

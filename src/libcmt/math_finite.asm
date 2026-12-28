@@ -265,7 +265,7 @@ __ctrandisp2	proc near
 	wait
 	fnstcw saved_control
 	or call_flags, TWO_ARGUMENTS
-	mov byte ptr [ebp - 8fh], 1
+	mov byte ptr [ebp - 8fh], 1   ; nobody reads it
 	call __trandisp2
 	call _math_finish
 	pop ebx
@@ -357,7 +357,7 @@ report:
 	mov ebx, function
 	inc ebx   ; the name follows its length
 	mov error_name, ebx
-	test call_flags, 1
+	test call_flags, FROM_REGISTERS
 	jne arguments_ready
 	cld
 	lea esi, [ebp + 8]

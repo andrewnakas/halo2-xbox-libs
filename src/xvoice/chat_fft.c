@@ -99,7 +99,8 @@ void fft_inverse(float *data, int order, int flag)
 	}
 }
 
-// Makes the tables of the transforms, once for all codecs, and counts their users. 0, or not 0 if something failed.
+// Makes the tables of the transforms, once for all codecs, and counts their users. 0, or not 0 if something failed; the caller is
+// counted then, too, and must call fft_free_tables.
 // @retail 0x3484d0
 int fft_create_tables(void)
 {

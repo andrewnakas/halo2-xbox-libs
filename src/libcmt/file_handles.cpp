@@ -23,7 +23,7 @@ extern "C" int __cdecl _ioinit()
 		handle->peeked = '\n';
 		handle->lock_ready = 0;
 	}
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < k_standard_streams; i++)
 	{
 		handle = g_file_handles[0] + i;
 		handle->flags = FILE_OPEN | _file_text;
@@ -32,8 +32,8 @@ extern "C" int __cdecl _ioinit()
 	return 0;
 }
 
-// Finds a file handle that is not used and locks it; makes a block of 32 more if all are. Returns its number, or -1
-// if there is no memory or all 2048 are used.
+// Finds a file handle that is not used and locks it; makes a block of 32 more if all are. Returns its number, or -1 if there is
+// no memory, a lock cannot be made, or all 2048 are used. The caller marks it as open.
 // @retail 0x3266ba
 extern "C" int __cdecl _alloc_osfhnd()
 {
@@ -126,7 +126,8 @@ extern "C" int __cdecl _set_osfhnd(int file, long os_handle)
 	return -1;
 }
 
-// Separates a file handle from that of the system. Returns 0, or -1 if it is not open.
+// Separates a file handle from that of the system, which stays open. Returns 0, or -1 if it is not open or has none (errno
+// EBADF).
 // @retail 0x32656e
 extern "C" int __cdecl _free_osfhnd(int file)
 {
@@ -140,7 +141,7 @@ extern "C" int __cdecl _free_osfhnd(int file)
 	return -1;
 }
 
-// The system's handle of a file, -1 if it is not open.
+// The system's handle of a file, -1 if it is not open (errno EBADF) or has none.
 // @retail 0x3265b7
 extern "C" intptr_t __cdecl _get_osfhandle(int file)
 {

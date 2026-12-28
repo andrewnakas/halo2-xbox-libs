@@ -59,7 +59,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	void *target = 0;
 	void *start;
 	int c = 0;
-	char matched = 0;              // conversions and characters found in the input
+	char matched = 0;              // conversions that found something, with those that store nothing (%*)
 	int position = 0;              // characters read
 	int assigned = 0;
 	int type;
@@ -68,7 +68,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	unsigned char previous;
 	int started, width_given, width, is_64;
 	char inverted, negative, suppressed, done, to_wide, wide;
-	char size;                     // 0: short; 1: int, float; 2: long, double
+	char size;                     // 0: short; 1: int, float; 2: long, double; -1 (%hh): int, as in the original
 	va_list this_argument;
 	const unsigned char *set;
 	unsigned char in_set, last;
@@ -219,7 +219,7 @@ unknown:
 							table[']' >> 3] = 1 << (']' & 7);
 						}
 					}
-					while (*set != ']')
+					while (*set != ']')    // as in the original: without ']' it runs past the end of the format string
 					{
 						in_set = *set++;
 						if (in_set != '-' || !previous || *set == ']')
@@ -329,7 +329,7 @@ after_sign_x:
 							if (type != 'x')
 							{
 								if (width_given && !--width)
-									done++;
+									done++;        // as in the original: the character behind the 0 is lost (%1i)
 								type = 'o';
 							}
 							else
@@ -464,7 +464,7 @@ store_number:
 					break;
 
 				case 'n':
-					number = position;
+					number = position;     // as in the original: %I64n does not store this, but 0
 					if (!suppressed)
 						goto store_number;
 					break;

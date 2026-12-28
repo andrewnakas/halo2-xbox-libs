@@ -31,5 +31,5 @@ NEGATIVE	equ 4   ; in cl and ch
 
 ; description of a function: length of the name, name, and
 DESCRIPTION_ARGUMENTS	equ 0dh   ; number of arguments
-DESCRIPTION_NUMBER	equ 0eh   ; number of the function (OPERATION_ in crt_math.h)
+DESCRIPTION_NUMBER	equ 0eh   ; number of the function (_operation_.. in crt_math.h)
 DESCRIPTION_TABLE	equ 10h   ; jump table: for ordinary numbers, 0, NaN, infinite; with two arguments 4 times as many, the class of the first counts 4

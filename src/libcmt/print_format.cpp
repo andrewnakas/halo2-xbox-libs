@@ -276,7 +276,7 @@ plain:
 				flags |= _format_signed;
 				text.bytes = buffer.bytes;
 				if (precision < 0)
-					precision = 6;
+					precision = k_usual_decimals;
 				else if (precision == 0 && c == 'g')
 					precision = 1;
 				else
@@ -316,7 +316,7 @@ plain:
 				radix = 10;
 				goto integer;
 			case 'p':
-				precision = 8;
+				precision = k_pointer_digits;
 			case 'X':
 				digit_offset = 'A' - '9' - 1;
 				goto hexadecimal;

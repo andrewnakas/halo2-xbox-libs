@@ -2,7 +2,8 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-// Writes the low `count` bits of a value, at most 8, to a ring; the lowest bit first.
+// Writes a value of `count` bits, at most 8, to a ring; the lowest bit first. The value must not have other bits: they are not cut off.
+// At the begin of a byte the rest of it becomes 0.
 // @retail 0x347990
 void code_bits_write(s_bit_ring *buffer, int value, int count)
 {
@@ -38,7 +39,7 @@ void code_bits_write(s_bit_ring *buffer, int value, int count)
 	}
 }
 
-// Reads `count` bits, at most 8, from a ring.
+// Reads `count` bits, at most 8, from a ring. With 0 bits `value` becomes 0.
 // @retail 0x347a30
 void code_bits_read(s_bit_ring *buffer, byte *value, int count)
 {
@@ -68,7 +69,7 @@ void code_bits_read(s_bit_ring *buffer, byte *value, int count)
 	else
 	{
 		*value = (*at >> *bit) & mask;
-		if (total == 8)
+		if (total == 8)            // never: `total` is less than 8 here
 		{
 			total = 0;
 			(*position)++;

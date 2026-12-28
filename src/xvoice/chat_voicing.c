@@ -82,7 +82,7 @@ int voicing_get_band(int count, float pitch)
 	return band;
 }
 
-// 0 to 1 for a signal to noise ratio between `low` and `high` dB; `error` is the share that a pitch explains.
+// 0 to 1 for a signal to noise ratio between `low` and `high` dB; `error` is, in spite of its name, the share that a pitch explains.
 // @retail 0x349d00
 static float voicing_from_error(float low, float high, float error)
 {
@@ -236,7 +236,8 @@ static float voicing_between(float previous_voicing, float voicing, float *last_
 	return result;
 }
 
-// Finds pitch and voicing of the first half of a frame.
+// Finds pitch and voicing of the first half of a frame. The middle of its window lies `offset` samples before the newest one. `peak`
+// is how much the second half resembles itself; `creak` as encoder_find_parameters found it.
 // @retail 0x34ab70
 void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused, float peak, int creak)
 {

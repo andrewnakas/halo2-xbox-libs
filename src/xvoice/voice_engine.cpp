@@ -1,4 +1,5 @@
-// The voice engine itself: the object with the talkers, the modes and the timer, and the entries for the title.
+// The voice engine itself: the object with the talkers, the modes and the timer, and the entries for the title. Begin with
+// XHVEngineCreate and InitEngine at the end; DoWork and DoDPCWork do the work.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -28,7 +29,8 @@ CXHVEngine::CXHVEngine() :
 }
 
 // Makes a mode usable: opens it and prepares all local talkers for it. Must come before the first talker registers, else
-// E_FAIL. If a step fails, the mode is shut down again and the error of the step returned. 0 if it was enabled already.
+// E_FAIL. If a step fails, the mode is shut down again and the error of the step returned. 0 if it was enabled already. The mode is
+// an object of the title and is not freed.
 // @retail 0x33275e
 HRESULT CXHVEngine::EnableProcessingMode(void *p)
 {
@@ -189,7 +191,7 @@ HRESULT CXHVEngine::SetPlaybackPriority(_XUID xuid, DWORD port, DWORD priority)
 	return E_FAIL;
 }
 
-// Sets how many remote talkers can be heard at the same time.
+// See c_chat_mode::set_max_streams.
 // @retail 0x332a2c
 HRESULT CXHVEngine::SetMaxPlaybackStreamsCount(DWORD count)
 {
@@ -215,7 +217,7 @@ void CXHVEngine::ShutdownProcessingModes()
 	}
 }
 
-// Stops the timer, puts all local talkers into the inactive mode and frees everything.
+// Stops the timer, puts all local talkers into the inactive mode and frees everything but the engine itself.
 // @retail 0x332af2
 void CXHVEngine::ShutdownEngine()
 {
@@ -283,7 +285,8 @@ HRESULT CXHVEngine::CheckDeviceChanges()
 	return 0;
 }
 
-// Has all local talkers open or close their headsets after a change; the title is told. E_FAIL without a callback interface.
+// Has all local talkers open or close their headsets after a change; the title is told. E_FAIL without a callback interface; an error
+// of a headset is not returned.
 // @retail 0x332c3c
 HRESULT CXHVEngine::NotifyDeviceChanges()
 {
@@ -295,7 +298,7 @@ HRESULT CXHVEngine::NotifyDeviceChanges()
 	return 0;
 }
 
-// Takes the local talker away from a port and closes the headset.
+// Takes the local talker away from a port and closes the headset. There must be one.
 // @retail 0x332c6c
 void CXHVEngine::DisableLocalTalker(DWORD port)
 {
@@ -345,7 +348,8 @@ HRESULT CXHVEngine::VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL
 	return E_FAIL;
 }
 
-// Ends recording or playing; the title is told in one of the next calls of DoWork. Fails as VoiceMailRecord does.
+// Ends recording or playing; the title is told in the next call of DoWork, also if nothing was going on. Fails as VoiceMailRecord
+// does.
 // @retail 0x332d5b
 HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 {
@@ -546,10 +550,10 @@ HRESULT CXHVEngine::InitEngine(_XHV_RUNTIME_PARAMS *in)
 		g_opens_headphones = 1;
 	g_headset_format.extra_size = 0;
 	g_headset_format.channels = 1;
-	g_headset_format.samples_per_second = 16000;
+	g_headset_format.samples_per_second = k_headset_rate;
 	g_headset_format.bits_per_sample = 16;
 	g_headset_format.block_align = 2;
-	g_headset_format.bytes_per_second = 32000;
+	g_headset_format.bytes_per_second = k_headset_rate * 2;
 	g_headset_format.tag = WAVE_FORMAT_PCM;
 	result = codec_stack_create();
 	if (SUCCEEDED(result))

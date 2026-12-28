@@ -12,8 +12,9 @@ extern const float g_cycle_correction[];         // levels for the interpolation
 extern const float g_unvoiced_levels[6];
 extern const float g_unvoiced_level_pitches[5];
 
-// Makes 80 samples twice. The first ones are still made with the second half of the frame before, the others with the first
-// half of this one.
+// Makes 80 samples twice: the first ones with the first half of the frame, half way between the levels of the last frame and its own,
+// the others with its second half. The second half of the last frame would be used only at a position that does not happen. `count`
+// grows by the samples made.
 // @retail 0x34b4e0
 void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *params, float *output, float *magnitude, float *phase,
 	int *count)

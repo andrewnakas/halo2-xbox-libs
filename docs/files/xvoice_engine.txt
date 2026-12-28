@@ -1,15 +1,15 @@
 # The voice engine, the codec of its chat packets, and Intel's functions that only this codec uses. The other codec has its own list.
 # --- the engine: begin with voice_engine.cpp
-voice_engine.cpp: 332706-3330f8 | The voice engine itself: the object with the talkers, the modes and the timer, and the entries for the title.
+voice_engine.cpp: 332706-3330f8 | The voice engine itself: the object with the talkers, the modes and the timer, and the entries for the title. Begin with XHVEngineCreate and InitEngine at the end; DoWork and DoDPCWork do the work.
 voice_modes.cpp: 3330fd-3332a9 3332be-3334ec | What all modes of the voice engine have in common, and the two simple ones: the inactive mode, and loopback, in which players hear themselves.
-chat_mode.cpp: 3334ed-3340a3 | The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode.
-mail_mode.cpp: 3340db-3345ff | The mail mode of the voice engine: recording and playing voice mail.
+chat_mode.cpp: 3334ed-3340a3 | The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame, which fills the queue every 20 ms, and run_work, which empties it.
+mail_mode.cpp: 3340db-3345ff | The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues the work every 20 ms, and do_work does it.
 voice_memory.cpp: 33463f 334677 3361a4 | The memory of the voice engine. c_microphone_input::clean_up is here because microphone_input.cpp must not see that it is empty: the compiler would leave the call out.
-microphone_input.cpp: 334606-33463e 33469f-334ab1 3350e8 335161 | The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail.
-local_talker.cpp: 3340a4 3340bf 334ac9-3350e7 3351a9-33560d | A local talker: the headset, its packets, and what the talker needs in each mode.
+microphone_input.cpp: 334606-33463e 33469f-334ab1 3350e8 335161 | The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail. add_packet brings them in; each frame one of the functions process_.._frame or skip_frame goes on with them, then encode_packet or encode_mail.
+local_talker.cpp: 3340a4 3340bf 334ac9-3350e7 3351a9-33560d | A local talker: the headset, its packets, and what the talker needs in each mode. Begin with prepare at the end; the sound comes in through microphone_packet_done and goes out through headphone_packet_done.
 codec_stack.cpp: 33560e 33563b 336d39 33721a 337241 | The stack of its own on which the codecs run in a deferred call.
-remote_talker.cpp: 3356e8-336190 | A remote talker: the stream that plays him, his volume for each port, and what he needs in each mode.
-packet_queue.cpp: 336191 3361a5-336235 33626e-336d38 | The queue between the network and the decoder: puts the packets of a remote talker into order, keeps them until late ones can have come too, and fits that delay to what the network does.
+remote_talker.cpp: 3356e8-336190 | A remote talker: the stream that plays him, his volume for each port, and what he needs in each mode. Begin with the three functions prepare_..; then the stream asks for sound through chat_packet_done or mail_packet_done.
+packet_queue.cpp: 336191 3361a5-336235 33626e-336d38 | The queue between the network and the decoder: puts the packets of a remote talker into order, keeps them until late ones can have come too, and fits that delay to what the network does. Begin with add_packet and take_packet at the end.
 queue_start.cpp: 336236 | The start time that all packet queues share. Not in packet_queue.cpp, or the compiler puts the function into its caller.
 voice_codecs.cpp: 336d51-337219 337262-33754f | The engine's side of the two codecs, one for the chat and one for voice mail, and the header of a mail.
 chat_codec_entries.cpp: 337550 337570 | Two entries of the chat codec; the others are in chat_codec.c.
@@ -33,7 +33,7 @@ chat_window.c: 349880 349a10-349b90 349c50 | Windows for the samples that are tr
 chat_math.c: 3487f0 349bd0 356810 3579d0 357a50 357a60 367150 | Vectors, and quick logarithms, powers and roots.
 chat_processor.c: 348810 348890 | Asks the processor what it can, because the transforms use SSE.
 chat_input.c: 349310-349750 | The samples on their way into the encoder: a high pass takes the constant part out, then a ring keeps the last ones.
-chat_onset.c: 3488c0-348ad0 | Finds where the voice changes in the next samples and moves the analysis window away from there.
+chat_onset.c: 3488c0-348ad0 | Finds where the voice changes near the middle of the analysis window, and moves the window away from there.
 chat_creak.c: 348af0-348ee0 | Finds a creaky voice, where the pitch seems to be twice as long as before.
 chat_pitch.c: 349010-349170 34a0c0 366ff0 | Finds the pitch of a frame in its spectrum. pitch_find asks chat_pitch_list.c for up to three candidates and takes the one that explains the lower harmonics best.
 chat_pitch_list.c: 356210-356650 366890 3669a0 | The pitches of a frame that are worth a closer look. pitch_list_candidates rates all 89 pitches of the table by the peaks of the spectrum and lists the best. The two functions that rate are hand-written SSE in retail: one block of inline assembly each.

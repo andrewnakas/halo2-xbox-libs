@@ -1,6 +1,6 @@
 ; C library: the entries of sinh, cosh, tanh, exp and fmod. Each has two: one for the argument on the stack, as in C, and one
 ; with a name that begins with __CI, which compiled code calls with the argument on the floating point stack. They hand the
-; description of the function (name, number, jump table) to the dispatcher in math_finite.asm.
+; description of the function (name, number, jump table) to the frames in math_finite.asm, which call the dispatcher.
 
 	.686
 	.model flat
@@ -71,6 +71,7 @@ __CItanh	endp
 _TEXT	ends
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
+; exp, argument on the stack; the second jump is the entry for an argument in st
 ; @asm 0x372ff8
 	public _exp
 _exp	proc near
@@ -87,6 +88,7 @@ _exp	endp
 _TEXT2	ends
 
 _TEXT3	segment para public 'CODE'   ; at an address of its own, as in the original
+; fmod, arguments on the stack; behind it the entry for arguments in st(1) and st
 ; @asm 0x373b60
 	public _fmod
 _fmod	proc near

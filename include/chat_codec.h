@@ -30,6 +30,8 @@ typedef unsigned long dword;
 #define k_chat_codec_frame 160           // samples of a frame
 #define k_chat_codec_block 80            // samples of half a frame
 #define k_chat_codec_frame_bits 64
+#define k_chat_codec_frame_bytes 8
+#define k_chat_codec_rate 8000           // samples per second
 #define k_chat_codec_delay 145           // samples: the middle of the encoder's window lies this far before the newest one
 #define k_chat_codec_order 12            // coefficients of the prediction filter
 #define k_chat_codec_levels 65           // levels or phases of the decoder's spectrum, both ends included
@@ -169,6 +171,7 @@ typedef struct s_voice_mask            // 0x10 bytes: each 0 to 1, or negative: 
 } s_voice_mask;
 CHECK_SIZE(s_voice_mask, 0x10);
 
+#define k_frame_code_count 17
 typedef struct s_frame_codes           // 0x44 bytes: the 17 numbers that are packed for a frame
 {
 	int gain;                          // 0x0
@@ -277,7 +280,7 @@ typedef struct s_concealment           // 0x14 bytes: see conceal_frame
 	int was_good;                      // 0x4   the same for the frame before
 	float gain;                        // 0x8   loudness of the pauses
 	float *spectrum;                   // 0xc   how the pauses sound, 12 values
-	int countdown;                     // 0x10  frames in which the voice comes back
+	int countdown;                     // 0x10  frames in which the voice comes back; never more than 1
 } s_concealment;
 CHECK_SIZE(s_concealment, 0x14);
 
@@ -309,7 +312,7 @@ typedef struct s_decoder_state         // 0x94 bytes
 	float next_time_scale;             // 0x58  always 1; another value would make the voice slower or faster
 	float time_scale;                  // 0x5c
 	int needs_frame;                   // 0x60  the parameters are used up
-	float position;                    // 0x64  in the frame, samples; begins in the middle of the first block
+	float position;                    // 0x64  in the frame, samples: the end of the block that is made next, 80 at the begin
 	int unknown_68;
 	int restart_requested;             // 0x6c  the phases start anew with the next frame; never set
 	int last_restart_requested;        // 0x70  its value for this frame; nothing reads it
@@ -584,7 +587,7 @@ int random_next(int *seed);
 extern const float g_gains[64];                       // for the gain of a frame
 extern const float g_voicings[8];
 extern const float g_pitches[k_pitch_count];            // samples, from short to long
-extern const short g_frame_code_bits[17];             // how many bits each number of s_frame_codes has
+extern const short g_frame_code_bits[k_frame_code_count]; // how many bits each number of s_frame_codes has
 extern int g_frame_steps[];                           // distances from frame to frame in bytes, 0 at the end
 extern const float *const g_sine_table;               // 256 values for a circle
 extern const float *const g_cosine_table;

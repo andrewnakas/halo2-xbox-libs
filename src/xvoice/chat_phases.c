@@ -167,7 +167,7 @@ void phases_randomize(float *phases, int total, int voiced, int *seed)
 		phases[i] = random_next(seed) * 2.92583624e-09f;
 }
 
-// Adds to the phase of every second harmonic above 1500 Hz, which makes the pulses less sharp.
+// Adds to the phase of every second harmonic, which makes the pulses less sharp: 0.32 radians, and more and more above 1500 Hz.
 // @retail 0x367490
 void phases_disperse(float pitch, float *phases, int regenerated, int count)
 {
