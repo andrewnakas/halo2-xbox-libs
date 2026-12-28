@@ -7,6 +7,7 @@
 3808be set_flags | Sets flags in one instruction, because the interrupt also changes them. That is what the cast is for: through the volatile pointer the compiler would load, change and store them.
 3824ea keep_flags | Clears all flags but these in one instruction, because the interrupt also changes them.
 379c60 list_unlink | Takes an entry out of its list and links it to itself, so that taking it out again does no harm. Returns the entry.
+379c7f - | Allocates memory for the library's objects, filled with 0. Null if there is none.
 37e612 list_move_to_tail | Moves an entry of one list to the end of another.
 37f3ec list_move_first | Moves the first entry of a list to the end of another one. Returns the entry, or `from` itself if that list is empty.
 37d88c sound_pool_allocate | Allocates `size` bytes from the kernel's pool and adds what the block really takes to g_pool_bytes. With `zero` the memory is filled with 0. Null if there is no memory.

@@ -735,7 +735,7 @@ public:
 	DWORD min_delay_packets;     // shortest delay, the one of losses[0]
 	DWORD in_use;                // 0x54
 	BOOL started;                // 0x58
-	double *losses;              // 0x5c  for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
+	double *losses;               // 0x5c: for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
 	DWORD loss_count;            // 0x60
 	DWORD unknown_64;
 	double wanted_loss;          // the delay is chosen so that this share comes too late

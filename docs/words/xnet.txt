@@ -503,7 +503,7 @@ c_stack.field_908 new_routers
 c_stack.field_918 port_router_mac | of the router that passes forwarded_port on
 c_stack.field_91e forwarded_port
 c_stack.ppp_refused ppp_option_flags | k_ppp_without_..., k_ppp_wants_...
-c_stack.services users | who is signed in
+c_stack.users users | who is signed in
 c_stack.changes_sent changes_number | of the packet that told the server about them, 0 = not told yet
 c_stack.field_d1c challenge | of the server of the logon
 c_stack.probe_state router_state | k_router_...

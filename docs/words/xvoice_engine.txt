@@ -3,6 +3,7 @@
 # include/xhv_lib.h, those of the codec at the head of include/chat_codec.h.
 # --- the engine
 332706 CXHVEngine::GetEffectMap | Finds one of the title's effects in the map of its sound effects image, counted from _XHV_RUNTIME_PARAMS::first_effect. Null if the title gave no map.
+33271e CXHVEngine::CXHVEngine | An engine without talkers, modes and title, with one reference.
 33275e CXHVEngine::EnableProcessingMode | Makes a mode usable: opens it and prepares all local talkers for it. Must come before the first talker registers, else E_FAIL. If a step fails, the mode is shut down again and the error of the step returned. 0 if it was enabled already. The mode is an object of the title and is not freed.
 332801 CXHVEngine::RegisterLocalTalker | Gives a port one of the local talkers. E_FAIL without a callback interface, if all talkers are in use or if the port has one.
 33286e CXHVEngine::SetProcessingMode | Puts a local talker into a mode, see c_local_talker::set_mode. E_FAIL if nobody is registered at the port.
@@ -140,6 +141,8 @@
 334531 c_mail_mode::remove_talker | A local talker leaves the mode; a mail that is being recorded ends. As in the original mail_state is cleared before queue_stop looks at it: the title hears that the mail was stopped, but it is not finished, and its header still has the size 0.
 334563 c_mail_mode::stop_mail | Ends recording and playing at a port. With `notify` the title is told by do_work, and do_work finishes a recording; without it the caller does. Returns 0.
 3345b5 c_mail_mode::process_frame | Takes a frame of all who record, and looks which mails have been played to their end.
+334606 s_encoder_input::s_encoder_input | Nobody has spoken yet, and the voice is not changed.
+334629 c_chat_encoder::c_chat_encoder | Not open yet.
 # --- what comes from the microphone
 33463f voice_engine_allocate | Allocates `size` bytes and clears them. `tag` says who has the memory; voice_engine_free wants the same. Null if there is none.
 334677 voice_engine_free | Frees memory; null is allowed.
@@ -163,6 +166,7 @@
 3349c3 c_microphone_input::close_mail_encoder | Deletes the encoder of the mails. Its buffers stay; as in the original they are lost if open_mail_encoder makes new ones.
 3349da c_microphone_input::open_encoder | Makes the encoder of the chat, which loopback uses too, if there is none yet. E_OUTOFMEMORY; nothing is left then.
 334a37 c_microphone_input::open_mail_encoder | Makes the encoder of the mails and its ring of frames, if there is none yet. E_OUTOFMEMORY; no encoder is left then.
+334ac9 c_local_talker::c_local_talker | A talker that belongs to no port and has no headset.
 3361a4 c_microphone_input::clean_up | Does nothing.
 # --- local talkers
 334b23 c_local_talker::skip_frame | Counts a frame that nobody uses.
@@ -189,6 +193,8 @@
 334fd2 c_local_talker::send_packets | Gives the title all encoded packets, one by one. As in the original they come in the order of the ring; if it was full, that is not the order of time. Packets that the timer adds while the title is told are lost, because the ring is emptied at the end.
 335017 c_local_talker::start_mail | Begins to record a mail of at most `duration` ms into `buffer`, which has `size` bytes and stays the title's; it must have room for the header of 92 bytes, which is not checked. E_FAIL if the talker is not in the mail mode. As in the original an encoder that cannot be opened is not noticed: the error is taken for the size of the header, and the mail ends with its first frame, with the error as its size.
 3350a8 c_local_talker::stop_mail | Ends the recording; finish_mail must follow. Returns 0.
+3350e8 c_microphone_input::c_microphone_input | With `custom` the title says whether somebody speaks.
+335161 c_microphone_input::~c_microphone_input | Its packet buffers free themselves.
 3351a9 c_local_talker::microphone_callback | Callback of the microphone: a packet is full. Nothing happens if it has failed.
 3351c0 c_local_talker::headphone_callback | Callback of the headphone: a packet was played. Nothing happens if it has failed.
 3351d7 c_local_talker::prepare_loopback | Makes what the loopback mode needs. E_OUTOFMEMORY. The headphone's buffer stays until shut_down, also after an error.
@@ -231,6 +237,7 @@
 335fc8 c_remote_talker::shut_down_mail | Frees what the mail mode needed.
 336000 c_remote_talker::prepare_loopback | Makes what the loopback mode needs and starts the stream. The queue waits for 40 ms only. An error of a step is returned after everything was freed.
 336116 c_remote_talker::prepare_mail | Makes what the mail mode needs. An error of a step is returned after everything was freed. `packet` gets 187 bytes, but nothing is put into it in this mode; `reset` needs it.
+336191 s_queued_packet::s_queued_packet | An empty one, in no list.
 # --- the queue of packets
 3361a5 s_last_packet::free | Frees the copy.
 3361bb s_last_packet::allocate | Allocates the copy. False if there is no memory.
@@ -536,7 +543,7 @@ c_packet_queue.initial_high_water initial_delay | ms
 c_packet_queue.high_water_packets delay_packets | `delay` in packets
 c_packet_queue.field_4c max_delay_packets | longest delay; packets further off are out of range
 c_packet_queue.field_50 min_delay_packets | shortest delay, the one of losses[0]
-c_packet_queue.losses losses | for each delay the share of packets that came too late with it, 1 = all
+c_packet_queue.losses losses | for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
 c_packet_queue.field_68 wanted_loss | the delay is chosen so that this share comes too late
 c_packet_queue.field_70 packet_weight | how much a packet counts in `losses`: its part of 30 seconds
 c_packet_queue.field_78 last_weight | weight of the last spurt; nothing reads it

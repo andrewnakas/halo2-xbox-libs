@@ -309,7 +309,8 @@ def take(paths, check, all_lists=False):
     if all_lists:
         differ += take_files(check)
     listed = {a for p in glob.glob(ROOT + '/docs/words/*.txt') for a in re.findall(r'^([0-9a-f]{6}) ', rd(p), re.M)}
-    missing = sorted(set(source) - listed)
+    game = {r.split(',')[0][2:] for r in rd(ROOT + '/config/functions_upstream.csv').splitlines() if r.split(',')[2:3] == ['game']}
+    missing = sorted(set(source) - listed - game)          # the game's own functions stand here only as stand-ins for the compiler
     for a in missing:
         print(f'in no list: {a} {source[a][1]} (src/{source[a][0]})')
     print(f'{differ} entries {"differ" if check else "brought up to date"}; {len(missing)} functions of the source stand in no list')
